@@ -1306,7 +1306,7 @@ export class AnalysePanel {
    * it is still fresh, and the scene up-axis its grid is drawn in. Read only;
    * for the Results shelf, which lists results without exporting them.
    */
-  resultRef(): { readonly result: AnalyseContoursResult; readonly scanId: string | null; readonly sources: readonly string[] | null; readonly fresh: boolean; readonly filename: string | null; readonly sceneUpAxis: 'z' | 'y' | null; readonly worldOrigin: { readonly x: number; readonly y: number } | null } | null {
+  resultRef(): { readonly result: AnalyseContoursResult; readonly scanId: string | null; readonly sources: readonly string[] | null; readonly fresh: boolean; readonly filename: string | null; readonly sceneUpAxis: 'z' | 'y' | null; readonly worldOrigin: { readonly x: number; readonly y: number } | null; readonly wkt?: string | null } | null {
     if (!this._result) return null;
     return {
       result: this._result,
@@ -1316,6 +1316,7 @@ export class AnalysePanel {
       filename: this._resultName,
       sceneUpAxis: this._cb.getMapContext?.()?.sceneUpAxis ?? null,
       worldOrigin: this._cb.getMapContext?.()?.worldOrigin ?? null,
+      wkt: this._cb.getMapContext?.()?.wkt ?? null,
     };
   }
 
@@ -2643,7 +2644,7 @@ export class AnalysePanel {
       const svgLike = fmt === 'svg' || fmt === 'png';
       const svgSheet = svgLike ? await (await loadSvgSheet()).buildSvgSheet(sheetStyle(), result.dtm) : null;
       // True north under the arrow, by the map sheet's rule.
-      const trueNorth = svgLike && result.dtm ? (await loadSheetInputs()).sheetTrueNorth(result.dtm, result.model.bbox, worldOrigin, mapCtx?.sceneUpAxis ?? 'z') : null;
+      const trueNorth = svgLike && result.dtm ? (await loadSheetInputs()).sheetTrueNorth(result.dtm, result.model.bbox, worldOrigin, mapCtx?.sceneUpAxis ?? 'z', mapCtx?.wkt ?? null) : null;
       const file = serializeContours(result.model, svgLike ? 'svg' : fmt, {
           svgSheet,
           trueNorth,

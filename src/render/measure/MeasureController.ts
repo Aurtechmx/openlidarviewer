@@ -703,8 +703,13 @@ export class MeasureController {
   private _projectedCrs = false;
   /** The projected CRS's EPSG code, or null; the distance bearing states true north from it. */
   private _projectedEpsg: number | null = null;
-  /** True north from grid at a CRS point of a projected EPSG code, degrees east positive; null: none stated. */
-  private _trueNorthAt: ((epsg: number, x: number, y: number) => number | null) | null = null;
+  /** The projected CRS's WKT, or null; true north is read from it when OLV holds no definition for the code. */
+  private _projectedWkt: string | null = null;
+  /**
+   * True north from grid at a CRS point of a projected EPSG code (with the
+   * CRS's WKT when there is one), degrees east positive; null: none stated.
+   */
+  private _trueNorthAt: ((epsg: number, x: number, y: number, wkt?: string | null) => number | null) | null = null;
   /**
    * The CRS offset of a measurement's points, from the layers they were picked
    * on: null when those layers place it differently, undefined when it records
@@ -1081,16 +1086,18 @@ export class MeasureController {
   }
 
   /** Flag the active scan's CRS as projected with an EPSG code (see the field doc). */
-  setProjectedCrs(projected: boolean, epsg: number | null = null): void {
+  setProjectedCrs(projected: boolean, epsg: number | null = null, wkt: string | null = null): void {
     const code = projected ? epsg : null;
-    if (projected === this._projectedCrs && code === this._projectedEpsg) return;
+    const text = code !== null ? wkt : null;
+    if (projected === this._projectedCrs && code === this._projectedEpsg && text === this._projectedWkt) return;
     this._projectedCrs = projected;
     this._projectedEpsg = code;
+    this._projectedWkt = text;
     this._emitChange();
   }
 
   /** Set how true north is worked out for a grid bearing; null states none. */
-  setTrueNorthResolver(fn: ((epsg: number, x: number, y: number) => number | null) | null): void {
+  setTrueNorthResolver(fn: ((epsg: number, x: number, y: number, wkt?: string | null) => number | null) | null): void {
     if (fn === this._trueNorthAt) return;
     this._trueNorthAt = fn;
     this._emitChange();
@@ -1170,6 +1177,7 @@ export class MeasureController {
       verticalRefused: this._verticalRefused,
       projected: this._projectedCrs,
       ...(this._projectedEpsg !== null ? { projectedEpsg: this._projectedEpsg } : {}),
+      ...(this._projectedEpsg !== null && this._projectedWkt !== null ? { projectedWkt: this._projectedWkt } : {}),
       verticalReference: this._verticalReference,
       up: this._worldUp,
     };
@@ -1233,6 +1241,7 @@ export class MeasureController {
       this._verticalRefused = f.verticalRefused;
       this._projectedCrs = f.projected;
       this._projectedEpsg = f.projected ? f.projectedEpsg ?? null : null;
+      this._projectedWkt = this._projectedEpsg !== null ? f.projectedWkt ?? null : null;
       this._verticalReference = f.verticalReference ?? 'unknown';
     };
     set(own);
@@ -2770,7 +2779,7 @@ export class MeasureController {
         const base = this._worldBaseOf?.(m);
         const o = base === undefined ? this._origin : base, at = this._trueNorthAt;
         const convergence = frame === 'grid' && o && at && this._projectedEpsg !== null
-          ? at(this._projectedEpsg, (p[0][0] + p[1][0]) / 2 + o[0], (p[0][1] + p[1][1]) / 2 + o[1])
+          ? at(this._projectedEpsg, (p[0][0] + p[1][0]) / 2 + o[0], (p[0][1] + p[1][1]) / 2 + o[1], this._projectedWkt)
           : null;
         const bearing = formatFramedBearing(az, frame, convergence);
         return bearing ? `${len} · ${bearing}` : len;

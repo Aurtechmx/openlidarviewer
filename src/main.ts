@@ -674,7 +674,7 @@ stage.canvas.addEventListener('contextmenu', (e) => {
 let compassFailureSaid = false; const compass = createCompassController({
   host: () => stage.overlay, urlParams, onView: (view, o) => navWiring.callbacks.onStandardView(view, o), // same path (and Plan View rule) as the NavBar buttons
   onOrient: (_t, o) => navWiring.onOrientView(o.dir), onHome: () => navWiring.callbacks.onReset(),
-  cardinalsAreGeographic: () => crsIsKnown(crsService.current()), northFrame: () => crsService.context(), // local scans show truthful view names; the north face states true north
+  cardinalsAreGeographic: () => crsIsKnown(crsService.current()), northFrame: () => { const c = crsService.context(); return { kind: c.kind, epsg: c.epsg ?? null, wkt: crsService.current()?.wkt ?? null }; }, // local scans show truthful view names; the north face states true north
   onLoadFailed: (explicit) => { if (explicit || !compassFailureSaid) reportChunkFailure('The view cube'); compassFailureSaid = true; }, // refresh retries on many events: said once unless asked for
 });
 void viewerLoaded.then((v) => compass.attachViewer(v));
@@ -1457,7 +1457,7 @@ const measureMount = createMeasurePanelMount({
   recordUsage, getScanBaseName: () => activeScanName(),
   workbenchStage: stage,
   onWorkbenchClose: () => analyseProfileVisibility.restore(),
-  areaAnalysis: { runner: () => terrainRunner, showPanel: () => { analyseExpanded = true; workspaceShell?.openAnalysePage('terrain'); return ensureAnalysePanel().then((p) => { p.setVisible(true); p.expand(); return p; }); } }, onUseAsClip: (id) => clipFlow.isolate(id), terrainFor: (m) => { const r = analysePanel?.resultRef(); const ok = !!r?.fresh && !!r.scanId && ownershipOf(m, ownershipViewOf(viewer, runtime.layerIdentity.stableIdFor, r.scanId)).kind === 'own'; return ok ? { result: r!.result, sceneUpAxis: r!.sceneUpAxis, worldOrigin: r!.worldOrigin } : null; },
+  areaAnalysis: { runner: () => terrainRunner, showPanel: () => { analyseExpanded = true; workspaceShell?.openAnalysePage('terrain'); return ensureAnalysePanel().then((p) => { p.setVisible(true); p.expand(); return p; }); } }, onUseAsClip: (id) => clipFlow.isolate(id), terrainFor: (m) => { const r = analysePanel?.resultRef(); const ok = !!r?.fresh && !!r.scanId && ownershipOf(m, ownershipViewOf(viewer, runtime.layerIdentity.stableIdFor, r.scanId)).kind === 'own'; return ok ? { result: r!.result, sceneUpAxis: r!.sceneUpAxis, worldOrigin: r!.worldOrigin, horizontalWkt: r!.wkt ?? null } : null; },
 });
 // Save the AnalysePanel's visibility when a profile hides it, and restore that
 // exact state on the workbench close (kind-change fires on open, not on close).

@@ -22,6 +22,8 @@ export interface GridConvergenceInput {
   readonly kind: CrsKind;
   /** The horizontal CRS's EPSG code, when it has one. */
   readonly epsg?: number | null;
+  /** The horizontal CRS's WKT, read when OLV holds no definition for the code or there is no code. */
+  readonly wkt?: string | null;
   /** Whether the scan is Z-up, so its X and Y are easting and northing. */
   readonly upIsZ: boolean;
   /** The scan centre in CRS coordinates; null when its position is not known. */
@@ -41,7 +43,13 @@ export type GridConvergenceGap =
 /** The convergence at the scan centre, or why there is none. */
 export type GridConvergence =
   | { readonly kind: 'stated'; readonly trueNorthFromGridDeg: number }
-  | { readonly kind: 'none'; readonly reason: GridConvergenceGap; readonly epsg?: number | null };
+  | {
+    readonly kind: 'none';
+    readonly reason: GridConvergenceGap;
+    readonly epsg?: number | null;
+    /** Set on 'no-definition' when the CRS has a WKT OLV cannot read the projection from. */
+    readonly wkt?: true;
+  };
 
 /** The convergence at the scan centre, from the projection the CRS names. */
 export function gridConvergenceAt(input: GridConvergenceInput): GridConvergence {
@@ -50,25 +58,34 @@ export function gridConvergenceAt(input: GridConvergenceInput): GridConvergence 
   if (input.kind !== 'projected') return { kind: 'none', reason: 'unknown-crs' };
   if (!input.upIsZ) return { kind: 'none', reason: 'not-grid' };
   const epsg = input.epsg ?? null;
-  if (epsg == null) return { kind: 'none', reason: 'no-definition', epsg: null };
+  const wkt = typeof input.wkt === 'string' && input.wkt.trim() !== '' ? input.wkt : null;
+  const noDefinition: GridConvergence = { kind: 'none', reason: 'no-definition', epsg, ...(wkt ? { wkt: true as const } : {}) };
+  if (epsg == null && !wkt) return noDefinition;
+  const defined = hasProjectionFor(epsg, wkt);
   if (!input.centre || !Number.isFinite(input.centre.x) || !Number.isFinite(input.centre.y)) {
-    return { kind: 'none', reason: hasProjectionFor(epsg) ? 'no-position' : 'no-definition', epsg };
+    return defined ? { kind: 'none', reason: 'no-position', epsg } : noDefinition;
   }
-  if (!hasProjectionFor(epsg)) return { kind: 'none', reason: 'no-definition', epsg };
-  const deg = trueNorthFromGridDeg(epsg, input.centre.x, input.centre.y);
+  if (!defined) return noDefinition;
+  const deg = trueNorthFromGridDeg(epsg, input.centre.x, input.centre.y, wkt);
   return deg != null ? { kind: 'stated', trueNorthFromGridDeg: deg } : { kind: 'none', reason: 'not-converted', epsg };
 }
 
 /** Why no figure is given, in words. */
-function gapText(reason: GridConvergenceGap, epsg: number | null | undefined): string {
+function gapText(reason: GridConvergenceGap, epsg: number | null | undefined, wkt: boolean): string {
   switch (reason) {
     case 'geographic': return 'the coordinate system is geographic (longitude and latitude), so north is along the meridian';
     case 'local': return 'the coordinates are a local frame, so north is the scan’s +Y axis';
     case 'unknown-crs': return 'the coordinate system is unknown, so north is the scan’s +Y axis';
     case 'not-grid': return 'this scan is Y-up, so its horizontal axes are not a map grid';
-    case 'no-definition': return epsg != null
-      ? `OLV has no projection definition for EPSG:${epsg}`
-      : 'the coordinate system has no EPSG code OLV can project with';
+    case 'no-definition':
+      if (epsg != null) {
+        return wkt
+          ? `OLV has no projection definition for EPSG:${epsg} and cannot read the projection from its WKT`
+          : `OLV has no projection definition for EPSG:${epsg}, and the coordinate system has no WKT to read one from`;
+      }
+      return wkt
+        ? 'the coordinate system has no EPSG code, and OLV cannot read the projection from its WKT'
+        : 'the coordinate system has no EPSG code or WKT OLV can project with';
     case 'no-position': return 'the scan’s position in its coordinate system is not known';
     case 'not-converted': return 'the scan centre does not convert in this projection';
   }
@@ -79,7 +96,7 @@ function gapText(reason: GridConvergenceGap, epsg: number | null | undefined): s
  * 1.29° west of grid north at the scan centre.", or why there is no figure.
  */
 export function convergenceSentence(c: GridConvergence): string {
-  if (c.kind === 'none') return `No grid convergence figure: ${gapText(c.reason, c.epsg)}.`;
+  if (c.kind === 'none') return `No grid convergence figure: ${gapText(c.reason, c.epsg, c.wkt === true)}.`;
   const d = c.trueNorthFromGridDeg;
   const abs = Math.abs(d).toFixed(2);
   if (abs === '0.00') return 'True north is 0.00° from grid north at the scan centre.';

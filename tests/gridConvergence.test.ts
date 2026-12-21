@@ -80,9 +80,9 @@ describe('convergenceSentence', () => {
     const yUp = gridConvergenceAt({ kind: 'projected', epsg: 32612, upIsZ: false, centre: { x: 719413.70, y: 5431792.86 } });
     expect(convergenceSentence(yUp)).toBe('No grid convergence figure: this scan is Y-up, so its horizontal axes are not a map grid.');
     const noDef = gridConvergenceAt({ kind: 'projected', epsg: 99999999, upIsZ: true, centre: { x: 500000, y: 4000000 } });
-    expect(convergenceSentence(noDef)).toBe('No grid convergence figure: OLV has no projection definition for EPSG:99999999.');
+    expect(convergenceSentence(noDef)).toBe('No grid convergence figure: OLV has no projection definition for EPSG:99999999, and the coordinate system has no WKT to read one from.');
     const noEpsg = gridConvergenceAt({ kind: 'projected', epsg: null, upIsZ: true, centre: { x: 500000, y: 4000000 } });
-    expect(convergenceSentence(noEpsg)).toBe('No grid convergence figure: the coordinate system has no EPSG code OLV can project with.');
+    expect(convergenceSentence(noEpsg)).toBe('No grid convergence figure: the coordinate system has no EPSG code or WKT OLV can project with.');
     const noPos = gridConvergenceAt({ kind: 'projected', epsg: 32612, upIsZ: true, centre: null });
     expect(convergenceSentence(noPos)).toBe('No grid convergence figure: the scan’s position in its coordinate system is not known.');
   });

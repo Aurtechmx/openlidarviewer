@@ -121,11 +121,11 @@ export interface CompassControllerOptions {
   /** The Home control. Defaults to the viewer's `frameAll`. */
   onHome?: () => void;
   /**
-   * The active scan's horizontal CRS. With it, the cube's north face states
-   * where true north lies from grid north at the scan centre, or why no figure
-   * is given (app/scanConvergence.ts).
+   * The active scan's horizontal CRS: its shape, EPSG code and WKT. With it,
+   * the cube's north face states where true north lies from grid north at the
+   * scan centre, or why no figure is given (app/scanConvergence.ts).
    */
-  northFrame?: () => { readonly kind: CrsKind; readonly epsg?: number | null };
+  northFrame?: () => { readonly kind: CrsKind; readonly epsg?: number | null; readonly wkt?: string | null };
 }
 
 export interface CompassController {

@@ -94,9 +94,10 @@ export function frameScalars(ctx: SpatialContext): Pick<ExportFrame, 'unitToMetr
  * scalars and permissions as {@link frameScalars}, so a panel row and an
  * exported value of one measurement use one factor. `crsKnown` is the linear
  * unit alone (the trust grade's scale signal); the grade applies the
- * geographic refusal separately.
+ * geographic refusal separately. `wkt` is the resolved CRS's WKT, carried
+ * beside the projected EPSG code for true north.
  */
-export function measureUnitFrameOf(ctx: SpatialContext): MeasureUnitFrame {
+export function measureUnitFrameOf(ctx: SpatialContext, wkt?: string | null): MeasureUnitFrame {
   const s = frameScalars(ctx);
   return {
     unitToMetres: s.unitToMetres,
@@ -108,6 +109,7 @@ export function measureUnitFrameOf(ctx: SpatialContext): MeasureUnitFrame {
     verticalRefused: s.verticalRefused,
     projected: ctx.kind === 'projected' && ctx.epsg != null,
     ...(ctx.kind === 'projected' && ctx.epsg != null ? { projectedEpsg: ctx.epsg } : {}),
+    ...(ctx.kind === 'projected' && ctx.epsg != null && typeof wkt === 'string' && wkt.trim() !== '' ? { projectedWkt: wkt } : {}),
     // The surface heights are measured from, as the datum resolves it; a
     // profile records it. Unknown stays unstated, the frame's absent value.
     ...(ctx.verticalReference !== 'unknown' ? { verticalReference: ctx.verticalReference } : {}),

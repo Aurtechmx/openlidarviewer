@@ -109,6 +109,8 @@ export function reliefNorthNote(
     readonly isGeographic?: boolean;
     readonly sceneUpAxis?: 'y' | 'z' | null;
     readonly crs?: { readonly epsg?: number; readonly kind?: CrsKind } | null;
+    /** The resolved CRS's WKT; read when OLV holds no definition for the code. */
+    readonly wkt?: string | null;
   } | null | undefined,
 ): string {
   const epsg = dtm.horizontalEpsg ?? ctx?.crs?.epsg ?? null;
@@ -118,7 +120,7 @@ export function reliefNorthNote(
   const centre = o
     ? { x: dtm.originH1 + (dtm.cols * dtm.cellSizeM) / 2 + o.x, y: dtm.originH2 + (dtm.rows * dtm.cellSizeM) / 2 + o.y }
     : null;
-  return convergenceSentence(gridConvergenceAt({ kind, epsg, upIsZ: ctx?.sceneUpAxis !== 'y', centre }));
+  return convergenceSentence(gridConvergenceAt({ kind, epsg, wkt: ctx?.wkt ?? null, upIsZ: ctx?.sceneUpAxis !== 'y', centre }));
 }
 
 /** The DTM cell a click landed on, on a north-up raster; null off the canvas. */

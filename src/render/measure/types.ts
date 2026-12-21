@@ -638,6 +638,8 @@ export interface MeasureUnitFrame {
   readonly projected: boolean;
   /** That EPSG code, when `projected`; true north is worked from it. */
   readonly projectedEpsg?: number;
+  /** The CRS's WKT, when `projected`; true north is read from it when OLV holds no definition for the code. */
+  readonly projectedWkt?: string;
   /**
    * The surface the layer's heights are measured from, resolved from its
    * vertical datum (`verticalReferenceFromDatum`). Absent: unknown. Recorded
@@ -727,7 +729,10 @@ export function pickedUnitFrame(own: readonly MeasureUnitFrame[], hasDistinctLay
   const refUnits: MeasureUnitFrame = ref0 !== undefined && own.every((f) => f.verticalReference === ref0) ? same : sameRest;
   // So does a projected EPSG code, which true north is worked from.
   const { projectedEpsg: epsg0, ...noEpsg } = refUnits;
-  const units: MeasureUnitFrame = epsg0 !== undefined && own.every((f) => f.projectedEpsg === epsg0) ? refUnits : noEpsg;
+  const byEpsg: MeasureUnitFrame = epsg0 !== undefined && own.every((f) => f.projectedEpsg === epsg0) ? refUnits : noEpsg;
+  // And the WKT beside it.
+  const { projectedWkt: wkt0, ...noWkt } = byEpsg;
+  const units: MeasureUnitFrame = wkt0 !== undefined && byEpsg.projectedEpsg !== undefined && own.every((f) => f.projectedWkt === wkt0) ? byEpsg : noWkt;
   // The up axis is the layers' own, never the scene's: a Z-up survey keeps Z
   // while a Y-up scan drives navigation. Layers that disagree share no vertical.
   // A layer with no resolved up axis withholds every axis-dependent figure.

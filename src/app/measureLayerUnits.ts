@@ -91,14 +91,15 @@ export function bindMeasureUnitFrames(measure: MeasureController, src: LayerUnit
         const up = c ? measureUpFieldsOf(resolveLayerUpFrame({
           format: c.sourceFormat, crs: resolved === undefined ? layerCrsFromContext(context) : resolved,
         })) : {};
-        out = { ...measureUnitFrameOf(context), ...up, horizontalIdentity: measurementHorizontalIdentity(resolved) };
+        out = { ...measureUnitFrameOf(context, resolved?.wkt), ...up, horizontalIdentity: measurementHorizontalIdentity(resolved) };
       }
     }
     memo.set(layerId, out);
     return out;
   };
   measure.setUnitResolver(resolve);
-  // A grid bearing states true north, worked from the projection.
+  // A grid bearing states true north, worked from the projection (OLV's
+  // definition for the code, else the CRS's WKT).
   measure.setTrueNorthResolver(trueNorthFromGridDeg);
   measure.setWorldBaseResolver((m) => measurementWorldBase(m, src));
   // Read live, not memoised: a layer can be placed without the layer set changing.
@@ -110,7 +111,7 @@ export function bindMeasureUnitFrames(measure: MeasureController, src: LayerUnit
   return {
     onCrsChange() {
       memo.clear();
-      const f = measureUnitFrameOf(src.crs.context());
+      const f = measureUnitFrameOf(src.crs.context(), src.crs.current?.()?.wkt);
       // One notification, after the frame, the layer up axis and the re-cut of
       // results derived along the old axis have all settled: a subscriber is
       // never told about the new frame while a profile or volume still holds
@@ -123,7 +124,7 @@ export function bindMeasureUnitFrames(measure: MeasureController, src: LayerUnit
         measure.setVerticalUnitKnown(f.verticalUnitKnown);
         measure.setCrsKnown(f.crsKnown);
         measure.setGeographicCrs(f.geographic, f.verticalRefused);
-        measure.setProjectedCrs(f.projected, f.projectedEpsg ?? null);
+        measure.setProjectedCrs(f.projected, f.projectedEpsg ?? null, f.projectedWkt ?? null);
         measure.setVerticalReference(f.verticalReference ?? 'unknown');
         // A CRS assigned, replaced or cleared can move a layer's up axis, so
         // navigation re-aligns first and the cached frames above are dropped;

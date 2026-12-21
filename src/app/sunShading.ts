@@ -26,7 +26,7 @@ import type { SurfaceFrame } from '../render/sunShading/surfaceNormals';
 import { computeSunNormals, NoSurfaceError } from '../render/sunShading/sunNormalsWorkerClient';
 import { createSunShadingControl, type SunShadingControl } from '../ui/inspector/sunShadingControl';
 import { bindSunShading, unbindSunShading } from './sunShadingSession';
-import { scanConvergenceNote } from './scanConvergence';
+import { northFrameOf, scanConvergenceNote } from './scanConvergence';
 
 type SunViewer = Pick<Viewer,
   'clouds' | 'getCloud' | 'colorModeOf' | 'isStreamingActive' | 'refreshProjectSharedElevation' | 'requestFrame' | 'onColorContextChanged'>
@@ -226,7 +226,7 @@ export function mountSunShading(slot: HTMLElement, host: SunShadingHost): SunSha
   let control: SunShadingControl | null = null;
   const v = host.viewer;
   const northNote = host.northNote ?? scanConvergenceNote({
-    crs: () => host.crs.context(),
+    crs: () => northFrameOf(host.crs),
     sceneOrigin: () => v.measure?.sceneOrigin ?? null,
     sceneBounds: () => v.mergedVisibleBounds?.(true) ?? null,
     upIsZ: () => v.cameraOrientation?.().upIsZ ?? true,
