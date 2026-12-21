@@ -192,6 +192,7 @@ notices are included below.
 | vite-plugin-javascript-obfuscator | ^3.1.0 | 3.1.0 | MIT | https://github.com/elmesutupu/vite-plugin-javascript-obfuscator |
 | @playwright/test | ^1.66.0 | 1.66.0 | Apache-2.0 | https://github.com/microsoft/playwright |
 | @types/three | ^0.187.0 | 0.187.0 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
+| meshoptimizer | 1.1.1 | 1.1.1 | MIT | https://github.com/zeux/meshoptimizer |
 | rollup-plugin-visualizer | ^7.3.0 | 7.3.0 | MIT | https://github.com/btd/rollup-plugin-visualizer |
 | @vitest/coverage-v8 | ^5.1.2 | 5.1.2 | MIT | https://github.com/vitest-dev/vitest |
 | @stryker-mutator/core | ^10.1.1 | 10.1.1 | Apache-2.0 | https://github.com/stryker-mutator/stryker-js |
