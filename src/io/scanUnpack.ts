@@ -8,8 +8,11 @@
  *  - before the output is opened, when the scan and its streaming index do not
  *    fit in the storage the browser reports, less the reserve every index
  *    build keeps (storagePreflight.ts). A gzip states its size only modulo
- *    4 GiB, so the same limit is applied again to the bytes written;
- *  - past MAX_UNPACKED_BYTES, or past MAX_UNPACK_RATIO times the packed size;
+ *    4 GiB, so the same limit is applied again to the bytes written, and a cut
+ *    gzip states any size, so a lack of space is stated for one only when its
+ *    size is established (ScanSize);
+ *  - past MAX_UNPACKED_BYTES, or past MAX_UNPACK_RATIO times the packed size
+ *    once the content is past the in-memory limit;
  *  - when a ZIP entry does not unpack to its declared size and CRC-32, or a
  *    gzip stream is damaged, cut, or disagrees with the size in its trailer.
  * The caller deletes the directory after any failure, and cancels by ending the
@@ -20,12 +23,13 @@ import { displayEntryName } from '../export/safeText';
 import { archiveRefusal } from './archivePick';
 import { detectCopc } from './copc/copcDetect';
 import { formatByteSize } from './formatByteSize';
-import { damagedGzip, GzipTarStream } from './gunzipFile';
+import { damagedGzip, GzipTarStream, lasSizeFromHeader } from './gunzipFile';
 import { gzipSizeFloor, readGzipIsize } from './gzipSize';
 import { decodeContext } from './lasDecodeShared';
 import { lasOriginFor } from './lasDataOrigin';
 import { parseLasHeaderFields } from './lasHeader';
 import { LoadError, type LoadErrorCategory } from './loadErrors';
+import { MAX_WHOLE_FILE_BYTES } from './loadPlan';
 import type { OpfsDirHandle, OpfsFileHandle } from './heavy/opfsSpillStore';
 import { estimateIndexDiskDemand, STORAGE_HEADROOM_FLOOR_BYTES, STORAGE_HEADROOM_FRACTION, type StorageEstimateReading } from './heavy/storagePreflight';
 import { tileSchemaForHeader } from './heavy/tileRecord';
@@ -51,6 +55,19 @@ export interface UnpackEnv {
   /** Overrides for tests. */
   readonly maxBytes?: number;
   readonly maxRatio?: number;
+  /** The most a compressed file is opened at in memory. */
+  readonly memoryBytes?: number;
+}
+
+/** The size of a scan before it is unpacked. */
+interface ScanSize {
+  readonly bytes: number;
+  /**
+   * Set when `bytes` rests on the trailer of a gzip, or when memory could hold
+   * the scan. Reads the gzip to its end without keeping it, refuses a damaged
+   * one, and resolves with the scan's size.
+   */
+  readonly confirm?: () => Promise<number>;
 }
 
 export interface UnpackedScan {
@@ -73,11 +90,16 @@ function tooLargeUnpacked(name: string, maxBytes: number): LoadError {
 }
 
 function tooCompressed(name: string, ratio: number): LoadError {
-  return archiveRefusal(`"${displayEntryName(name)}" unpacks to more than ${ratio} times its compressed size, the most an archive is unpacked to. ${EXTRACT}.`, 'memory-constraint');
+  return archiveRefusal(`"${displayEntryName(name)}" unpacks to more than ${ratio} times its compressed size, the most an archive of this size is unpacked to. ${EXTRACT}.`, 'memory-constraint');
 }
 
 function outOfStorage(name: string, cause?: unknown): LoadError {
   return archiveRefusal(`Browser storage ran out while "${displayEntryName(name)}" was being unpacked. ${EXTRACT}, or free disk space and open the archive again.`, 'memory-constraint', cause);
+}
+
+/** The bytes written reached `limitBytes`, the usable storage less the index. */
+function pastUsableStorage(name: string, limitBytes: number): LoadError {
+  return archiveRefusal(`"${displayEntryName(name)}" unpacks to more than the ${formatByteSize(limitBytes)} of browser storage that can be used for it. ${EXTRACT}, or free disk space and open the archive again.`, 'memory-constraint');
 }
 
 function notEnoughStorage(name: string, scanBytes: number, indexBytes: number, usableBytes: number): LoadError {
@@ -174,13 +196,14 @@ class ScanSink {
   private output: Output | null = null;
   private readonly env: UnpackEnv;
   private readonly name: string;
-  private readonly declared: number;
+  private readonly sizeFrom: (head: Uint8Array) => ScanSize;
+  private size: ScanSize = { bytes: 0 };
 
-  /** `declared` is the scan's size, or the least it can be. */
-  constructor(env: UnpackEnv, name: string, declared: number) {
+  /** `sizeFrom` gives the scan's size, or the least it can be, from its first bytes. */
+  constructor(env: UnpackEnv, name: string, sizeFrom: (head: Uint8Array) => ScanSize) {
     this.env = env;
     this.name = name;
-    this.declared = declared;
+    this.sizeFrom = sizeFrom;
   }
 
   async write(part: Uint8Array): Promise<void> {
@@ -209,10 +232,12 @@ class ScanSink {
 
   private async open(): Promise<Output> {
     const head = this.buffer.subarray(0, this.filled);
+    this.size = this.sizeFrom(head);
     const usable = usableStorage(await this.env.estimate());
     if (usable !== null) {
       const index = indexBytesFor(head);
-      const scan = Math.max(this.declared, this.filled);
+      let scan = Math.max(this.size.bytes, this.filled);
+      if (scan + index > usable && this.size.confirm) scan = await this.size.confirm();
       if (scan + index > usable) throw notEnoughStorage(this.name, scan, index, usable);
       this.limit = usable - index;
     }
@@ -227,10 +252,18 @@ class ScanSink {
 
   private async flush(): Promise<void> {
     this.output ??= await this.open();
-    if (this.written + this.filled > this.limit) throw outOfStorage(this.name);
+    if (this.written + this.filled > this.limit) {
+      await this.confirmIfSmall();
+      throw pastUsableStorage(this.name, this.limit);
+    }
     await this.stored(() => this.output!.write(this.buffer.subarray(0, this.filled)));
     this.written += this.filled;
     this.filled = 0;
+  }
+
+  /** Refuses a damaged gzip that memory could hold so far, before storage is given as the reason. */
+  private async confirmIfSmall(): Promise<void> {
+    if (this.written <= (this.env.memoryBytes ?? MAX_WHOLE_FILE_BYTES)) await this.size.confirm?.();
   }
 
   /** Run a storage call, with its failure as a refusal the user can act on. */
@@ -238,6 +271,7 @@ class ScanSink {
     try {
       await call();
     } catch (err) {
+      await this.confirmIfSmall();
       if ((err as { name?: unknown } | null)?.name === 'QuotaExceededError') throw outOfStorage(this.name, err);
       throw archiveRefusal(`"${displayEntryName(this.name)}" could not be written to browser storage. ${EXTRACT}.`, 'memory-constraint', err);
     }
@@ -258,6 +292,7 @@ function guardedReader(
 ): ReadableStreamDefaultReader<Uint8Array> {
   const maxBytes = env.maxBytes ?? MAX_UNPACKED_BYTES;
   const maxRatio = env.maxRatio ?? MAX_UNPACK_RATIO;
+  const memoryBytes = env.memoryBytes ?? MAX_WHOLE_FILE_BYTES;
   let read = 0;
   let reported = 0;
   const count = new TransformStream<Uint8Array, Uint8Array>({
@@ -275,7 +310,7 @@ function guardedReader(
     transform(chunk, out) {
       total += chunk.byteLength;
       if (total > maxBytes) throw tooLargeUnpacked(name, maxBytes);
-      if (total > packed.size * maxRatio) throw tooCompressed(name, maxRatio);
+      if (total > memoryBytes && total > packed.size * maxRatio) throw tooCompressed(name, maxRatio);
       out.enqueue(chunk);
     },
     flush: () => atEnd?.(total),
@@ -313,9 +348,24 @@ async function eachChunk(reader: ReadableStreamDefaultReader<Uint8Array>, damage
   }
 }
 
+/** Read the gzip `file` to its end, keeping nothing, and return the size of its content. Refuses a damaged one. */
+async function gzipContentBytes(file: File, name: string, env: UnpackEnv): Promise<number> {
+  let total = 0;
+  await eachChunk(gzipReader(file, name, env), damagedGzip, async (chunk) => {
+    total += chunk.byteLength;
+  });
+  return total;
+}
+
 async function unpackGzipLas(req: Extract<UnpackRequest, { kind: 'gzip-las' }>, env: UnpackEnv): Promise<ScanSink> {
-  const size = gzipSizeFloor(req.file.size, await readGzipIsize(req.file));
-  const sink = new ScanSink(env, req.name, size);
+  const isize = await readGzipIsize(req.file);
+  const sink = new ScanSink(env, req.name, (head) => {
+    const byHeader = lasSizeFromHeader(head);
+    const bytes = gzipSizeFloor(req.file.size, isize, byHeader);
+    // The LAS header and the gzip trailer agreeing to the byte establishes the size.
+    if (byHeader > 0 && bytes === byHeader) return { bytes };
+    return { bytes, confirm: () => gzipContentBytes(req.file, req.name, env) };
+  });
   await guardSink(sink, () => eachChunk(gzipReader(req.file, req.name, env), damagedGzip, (chunk) => sink.write(chunk)));
   return sink;
 }
@@ -326,7 +376,13 @@ async function unpackGzipTar(req: Extract<UnpackRequest, { kind: 'gzip-tar' }>, 
   try {
     await readTarGzScan(stream, {
       keep: (entry, name) => {
-        const s = new ScanSink(env, name, entry.size);
+        const { size: bytes } = entry;
+        const confirm = async (): Promise<number> => {
+          await gzipContentBytes(req.file, req.file.name, env);
+          return bytes;
+        };
+        // The size is from a tar header whose checksum matched.
+        const s = new ScanSink(env, name, () => (bytes > (env.memoryBytes ?? MAX_WHOLE_FILE_BYTES) ? { bytes } : { bytes, confirm }));
         sink = s;
         return (part) => s.write(part);
       },
@@ -353,7 +409,7 @@ async function unpackZip(req: Extract<UnpackRequest, { kind: 'zip' }>, env: Unpa
     // Chrome 80 to 102 has DecompressionStream without deflate-raw.
     throw archiveRefusal(`This browser cannot unpack a compressed ZIP file. ${EXTRACT}.`, 'unsupported-format', err);
   }
-  const sink = new ScanSink(env, req.name, req.size);
+  const sink = new ScanSink(env, req.name, () => ({ bytes: req.size }));
   let total = 0;
   let crc = 0;
   await guardSink(sink, async () => {

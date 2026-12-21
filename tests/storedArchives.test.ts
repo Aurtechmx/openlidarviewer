@@ -11,6 +11,7 @@ import { gzipSizeFloor } from '../src/io/gzipSize';
 import { runStartupOocJanitor, sweepStoredScans } from '../src/io/heavy/opfsStoreJanitor';
 import type { LockManagerLike } from '../src/io/heavy/oocStoreLiveness';
 import type { StorageEstimateReading } from '../src/io/heavy/storagePreflight';
+import { formatByteSize } from '../src/io/formatByteSize';
 import { LoadError } from '../src/io/loadErrors';
 import { answerUnpack, indexBytesFor, type UnpackEnv } from '../src/io/scanUnpack';
 import type { runScanUnpack } from '../src/io/scanUnpackWorkerClient';
@@ -44,6 +45,7 @@ function harness(opfs: FakeOpfsOptions = {}, env: Partial<UnpackEnv> & { reading
       getRoot: async () => fake.root,
       estimate: async () => env.reading ?? roomy,
       onProgress,
+      memoryBytes: LIMIT,
       ...env,
     })) as Awaited<ReturnType<typeof runScanUnpack>>;
   const store = vi.fn<StoreScan>((request, lastModified) =>
@@ -213,6 +215,112 @@ describe('damaged archives past the limit', () => {
     const tar = tarOf([{ name: 'a.las', data: las }, { name: 'b.las', data: las.subarray(0, 2000) }]);
     const err = await refusal(scanFromTarGz(fileOf(await gzipBytes(tar), 'job.tar.gz'), { maxBytes: LIMIT, store: h.store }));
     expect(err.message).toContain('This tar archive holds 2 scans');
+    expect(h.fake.topLevel()).toEqual([]);
+  });
+});
+
+/** Too little storage for any scan past the limit. */
+const low: StorageEstimateReading = { available: true, quotaBytes: 1024 * MIB, usageBytes: 0 };
+
+/** Cuts of `gz` whose last four bytes state a size past the real 1 GiB limit that the packed size allows. */
+function cutsStatingPastLimit(gz: Uint8Array, count: number): Uint8Array[] {
+  const view = new DataView(gz.buffer, gz.byteOffset, gz.byteLength);
+  const cuts: Uint8Array[] = [];
+  for (let end = gz.length - 1000; end > gz.length * 0.75 && cuts.length < count; end--) {
+    if (gzipSizeFloor(end, view.getUint32(end - 4, true)) > 1024 * MIB) cuts.push(gz.slice(0, end));
+  }
+  expect(cuts).toHaveLength(count);
+  return cuts;
+}
+
+describe('a small archive cut short whose last bytes state gigabytes', () => {
+  const DAMAGED = 'This gzip file is damaged and cannot be decompressed.';
+  // The real 1 GiB limit applies here, so none of these archives is past it.
+  const real = { memoryBytes: undefined };
+  const noise = new Uint8Array(3 * MIB);
+  for (let i = 0, seed = 7; i < noise.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    noise[i] = seed >>> 24;
+  }
+  const cases = [
+    { kind: '.las.gz', inner: las, open: (bytes: Uint8Array, store: StoreScan) => gunzipLasOrTar(fileOf(bytes, 'site.las.gz'), { store }) },
+    // The cut falls in the entry after the scan.
+    { kind: '.tar.gz', inner: tarOf([{ name: 'site.las', data: las.subarray(0, 200_000) }, { name: 'z.bin', data: noise }]), open: (bytes: Uint8Array, store: StoreScan) => scanFromTarGz(fileOf(bytes, 'job.tar.gz'), { store }) },
+  ];
+  it.each(cases)('is refused as damaged for a $kind, whatever storage there is', async ({ inner, open }) => {
+    const cuts = cutsStatingPastLimit(await gzipBytes(inner), 4);
+    for (const bytes of cuts) {
+      const tries = [
+        harness({}, real, { getRoot: async () => null }),
+        harness({}, real, { locks: null }),
+        harness({}, { ...real, reading: low }),
+        harness({}, { ...real, reading: { available: true, quotaBytes: 0, usageBytes: 0 } }),
+        harness({ quotaBytes: 1000 }, { ...real, reading: { available: false } }),
+        harness({}, real),
+      ];
+      for (const h of tries) {
+        expect((await refusal(open(bytes, h.store))).message).toBe(DAMAGED);
+        expect(h.store).toHaveBeenCalledTimes(1);
+        expect(h.fake.topLevel()).toEqual([]);
+      }
+    }
+  });
+
+  it('is refused as damaged when it unpacks to more than the ratio below the limit', async () => {
+    const h = harness({}, { ...real, maxRatio: 1.01 });
+    const [bytes] = cutsStatingPastLimit(await gzipBytes(las), 1);
+    expect((await refusal(cases[0]!.open(bytes!, h.store))).message).toBe(DAMAGED);
+  });
+});
+
+describe('the size a storage refusal states', () => {
+  /** The refusal, and how many times the gzip was read. */
+  const read = async (bytes: Uint8Array, h: { store: StoreScan }): Promise<{ message: string; reads: number }> => {
+    const file = fileOf(bytes, 'site.las.gz');
+    const stream = vi.spyOn(file, 'stream');
+    const { message } = await refusal(h.store({ kind: 'gzip-las', file, name: 'site.las' }, WHEN));
+    return { message, reads: stream.mock.calls.length };
+  };
+
+  it('is the measured size when the LAS header does not match the gzip trailer', async () => {
+    const longer = new Uint8Array(las.length + 2 * MIB);
+    longer.set(las);
+    const h = harness({}, { reading: { available: true, quotaBytes: 256 * MIB, usageBytes: 0 } });
+    const { message, reads } = await read(await gzipBytes(longer), h);
+    expect(message).toContain(`(${formatByteSize(longer.length)} for the scan`);
+    // Read a second time to measure it, and nothing was written.
+    expect(reads).toBe(2);
+    expect(h.fake.stats.syncOpens).toBe(0);
+  });
+
+  it('is the size in the LAS header past 4 GiB, without measuring the gzip', async () => {
+    // 32-byte records, and 2^27 more of them in the header than in the file: 4 GiB, which the trailer drops.
+    const records = 262_144;
+    const big = new Uint8Array(227 + records * 32);
+    big.set(las.subarray(0, 227));
+    for (let i = 227, seed = 3; i < big.length; i++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      big[i] = seed >>> 24;
+    }
+    const view = new DataView(big.buffer);
+    expect(view.getUint32(96, true)).toBe(227);
+    view.setUint16(105, 32, true);
+    view.setUint32(107, records + 2 ** 27, true);
+    const gz = await gzipBytes(big);
+    const h = harness({}, { reading: low });
+    const { message, reads } = await read(gz, h);
+    expect(message).toContain(`(${formatByteSize(227 + (records + 2 ** 27) * 32)} for the scan`);
+    expect(reads).toBe(1);
+    expect(h.fake.stats.syncOpens).toBe(0);
+  });
+
+  it('does not say storage ran out when the space kept for the index and the reserve is reached', async () => {
+    const gz = (await gzipBytes(las)).slice();
+    new DataView(gz.buffer).setUint32(gz.length - 4, 3000, true);
+    const quotaBytes = 256 * MIB + indexBytesFor(las) + 1.5 * MIB;
+    const h = harness({}, { reading: { available: true, quotaBytes, usageBytes: 0 } });
+    expect((await read(gz, h)).message).toMatch(/^"site\.las" unpacks to more than the 1\.5 Mi?B of browser storage that can be used for it\. Extract the file/);
+    expect(h.fake.stats.bytesWritten).toBeGreaterThan(0);
     expect(h.fake.topLevel()).toEqual([]);
   });
 });

@@ -80,22 +80,34 @@ function isPastMemoryLimit(err: unknown): boolean {
 }
 
 /**
- * Read a scan in memory, or have `toStorage` unpack it when it is past the
- * in-memory limit. The refusal stands when storage is not available.
+ * Past the in-memory limit by the size in the gzip trailer alone. A cut or
+ * damaged file can state any size there, so this is a reason to try storage
+ * and is never shown.
  */
-export async function inMemoryOrStored<T>(inMemory: () => Promise<T>, toStorage: (() => Promise<File | null>) | undefined): Promise<T | File> {
+export class StatedPastLimit extends Error {}
+
+/**
+ * Read a scan in memory, or have `toStorage` unpack it when it is past the
+ * in-memory limit. The refusal stands when storage is not available. With
+ * `stopEarly`, `inMemory` may reject with StatedPastLimit before it gathers
+ * anything. When storage is not available after that, it runs again without
+ * `stopEarly`, and the bytes decide between damaged and too large.
+ */
+export async function inMemoryOrStored<T>(inMemory: (stopEarly: boolean) => Promise<T>, toStorage: (() => Promise<File | null>) | undefined): Promise<T | File> {
   try {
-    return await inMemory();
+    return await inMemory(toStorage !== undefined);
   } catch (err) {
-    if (!toStorage || !isPastMemoryLimit(err)) throw err;
+    const stated = err instanceof StatedPastLimit;
+    if (!toStorage || !(stated || isPastMemoryLimit(err))) throw err;
     const stored = await toStorage();
     if (stored) return stored;
+    if (stated) return inMemory(false);
     throw err;
   }
 }
 
 /** The size the LAS header in `head` describes, or 0: a LAZ, or a header that does not parse. */
-function lasSizeFromHeader(head: Uint8Array): number {
+export function lasSizeFromHeader(head: Uint8Array): number {
   // The compression bit of the point format marks a LAZ, whose size its header does not give.
   if (head.byteLength < 105 || (head[104]! & 0xc0) !== 0) return 0;
   try {
@@ -173,7 +185,7 @@ export async function gunzipLasOrTar(
 ): Promise<File | 'tar'> {
   const { store } = opts;
   return inMemoryOrStored(
-    () => readLasOrTar(file, opts.maxBytes ?? MAX_WHOLE_FILE_BYTES, opts.signal, store !== undefined),
+    (stopEarly) => readLasOrTar(file, opts.maxBytes ?? MAX_WHOLE_FILE_BYTES, opts.signal, stopEarly),
     store && (() => store({ kind: 'gzip-las', file, name: innerName(file.name) }, file.lastModified)),
   );
 }
@@ -200,7 +212,7 @@ async function readLasOrTar(file: File, maxBytes: number, signal: AbortSignal | 
         if (inner === null) throw new LoadError('unsupported-format', GZIP_NOT_LAS, undefined, { userFacing: true });
         if (inner === 'tar') break;
         if (stopEarly && gzipSizeFloor(file.size, await readGzipIsize(file), lasSizeFromHeader(headOf(parts))) > maxBytes) {
-          throw new LoadError('memory-constraint', gzipTooLargeMessage(maxBytes, 'las'), undefined, { userFacing: true });
+          throw new StatedPastLimit();
         }
       }
       if (total > maxBytes) {
@@ -215,7 +227,7 @@ async function readLasOrTar(file: File, maxBytes: number, signal: AbortSignal | 
     }
   } catch (err) {
     reader.cancel().catch(() => {});
-    if (err instanceof LoadError || (signal?.aborted ?? false)) throw err;
+    if (err instanceof LoadError || err instanceof StatedPastLimit || (signal?.aborted ?? false)) throw err;
     throw damagedGzip(err);
   }
   if (inner === 'tar') {

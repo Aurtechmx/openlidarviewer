@@ -19,7 +19,7 @@ import { rememberArchiveName } from './archiveSource';
 import { archiveRefusal, isArchiveMetadata, isScanName, pickOneScan, scanFileName } from './archivePick';
 import { DEFAULT_TAR_READ_LIMITS, notRegularError, readTarEntries, readTarStream, tarEntryBlob, TarReadError, type TarEntry, type TarReadLimits, type TarPart, type TarStreamRead } from './tarRead';
 import { gzipSizeFloor, readGzipIsize } from './gzipSize';
-import { gzipTooLargeMessage, GzipTarStream, inMemoryOrStored } from './gunzipFile';
+import { gzipTooLargeMessage, GzipTarStream, inMemoryOrStored, StatedPastLimit } from './gunzipFile';
 import type { StoreScan } from './storedScans';
 
 function fromTarError(e: TarReadError): LoadError {
@@ -105,25 +105,32 @@ export async function scanFromTarGz(
 ): Promise<File> {
   const { store } = opts;
   const inner = await inMemoryOrStored(
-    () => tarGzScanInMemory(file, { ...opts, maxBytes: opts.maxBytes ?? MAX_WHOLE_FILE_BYTES }),
+    (stopEarly) => tarGzScanInMemory(file, { ...opts, maxBytes: opts.maxBytes ?? MAX_WHOLE_FILE_BYTES }, stopEarly),
     store && (() => store({ kind: 'gzip-tar', file }, file.lastModified)),
   );
   rememberArchiveName(inner, opts.archiveName ?? file.name);
   return inner;
 }
 
-/** The in-memory half of scanFromTarGz. With a `store`, a tar known to pass the limit is refused before its scan is gathered. */
+/**
+ * The in-memory half of scanFromTarGz. With `stopEarly`, a tar past the limit
+ * by its gzip trailer or by the size of its scan is refused before the scan is
+ * gathered.
+ */
 async function tarGzScanInMemory(
   file: File,
-  opts: { limits?: TarReadLimits; maxBytes: number; signal?: AbortSignal; store?: StoreScan },
+  opts: { limits?: TarReadLimits; maxBytes: number; signal?: AbortSignal },
+  stopEarly: boolean,
 ): Promise<File> {
-  const tooLarge = (): LoadError => new LoadError('memory-constraint', gzipTooLargeMessage(opts.maxBytes, 'tar'), undefined, { userFacing: true });
-  if (opts.store && gzipSizeFloor(file.size, await readGzipIsize(file)) > opts.maxBytes) throw tooLarge();
+  if (stopEarly && gzipSizeFloor(file.size, await readGzipIsize(file)) > opts.maxBytes) throw new StatedPastLimit();
   const { entry, parts } = await readTarGzScan(new GzipTarStream(file, opts.maxBytes, opts.signal), {
     limits: opts.limits,
     signal: opts.signal,
     keep: (e) => {
-      if (opts.store && e.size > opts.maxBytes) throw tooLarge();
+      // The size is from a tar header whose checksum matched.
+      if (stopEarly && e.size > opts.maxBytes) {
+        throw new LoadError('memory-constraint', gzipTooLargeMessage(opts.maxBytes, 'tar'), undefined, { userFacing: true });
+      }
       return true;
     },
   });
