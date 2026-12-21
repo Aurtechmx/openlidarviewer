@@ -25,6 +25,8 @@ export interface SourceCredit {
 /** What is known about where a layer came from. */
 interface LayerSource {
   readonly address: string | null;
+  /** True when `address` leaves out a query string, user name or password. */
+  readonly partial: boolean;
   readonly credits: readonly SourceCredit[];
 }
 
@@ -33,7 +35,11 @@ const NONE: readonly SourceCredit[] = [];
 
 /** Record the address a layer was opened from, as {@link canonicalSource} keeps it, and the credit it carries. */
 export function bindSource(layer: object, address: string | null, credits: readonly SourceCredit[]): void {
-  bound.set(layer, { address: address === null ? null : canonicalSource(address), credits });
+  bound.set(layer, {
+    address: address === null ? null : canonicalSource(address),
+    partial: address !== null && canonicalSourceIsPartial(address),
+    credits,
+  });
 }
 
 /** Give a layer made from another its source. */
@@ -49,6 +55,11 @@ export function sourceCreditsOf(layer: object | null | undefined): readonly Sour
 
 export function sourceAddressOf(layer: object): string | null {
   return bound.get(layer)?.address ?? null;
+}
+
+/** Whether the kept address of a layer leaves out part of the one it was opened from. */
+export function sourceAddressIsPartial(layer: object): boolean {
+  return bound.get(layer)?.partial ?? false;
 }
 
 /** An S3 object version: names the data and grants no access. Other values are dropped. */
@@ -73,6 +84,18 @@ export function canonicalSource(address: string): string {
   u.search = '';
   if (version !== null && VERSION_ID.test(version)) u.searchParams.set('versionId', version);
   return u.toString();
+}
+
+/**
+ * Whether {@link canonicalSource} leaves out a query string, user name or
+ * password of `address`, so the kept address may not open the same file. A
+ * fragment never reaches the server, so dropping one does not count.
+ */
+export function canonicalSourceIsPartial(address: string): boolean {
+  let u: URL;
+  try { u = new URL(address); } catch { return canonicalSource(address) !== address.replace(/#[\s\S]*$/, ''); }
+  if (u.username !== '' || u.password !== '') return true;
+  return u.search !== '' && new URL(canonicalSource(address)).search !== u.search;
 }
 
 const JOIN = ' | ';

@@ -42,8 +42,21 @@ describe('parseReviewManifest', () => {
     const r = parseReviewManifest(m, baseDir());
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.manifest.sources[0]!.remote).toEqual({ address: 'https://h.test/a/scan.copc.laz', headFingerprint: 'copc:v1:abc', etag: '"e1"' });
+    expect(r.manifest.sources[0]!.remote).toEqual({ address: 'https://h.test/a/scan.copc.laz', addressPartial: true, headFingerprint: 'copc:v1:abc', etag: '"e1"' });
     expect(compareRemote(r.manifest.sources[0]!.remote, { address: 'https://h.test/a/scan.copc.laz', headFingerprint: 'copc:v1:abc', etag: '"e1"' })?.same).toBe(true);
+  });
+
+  it('keeps the mark of an address that was shortened when the package was made', () => {
+    const m = base();
+    const remote = { address: 'https://h.test/a/scan.copc.laz', headFingerprint: 'copc:v1:abc' };
+    const read = (r: object) => {
+      m.sources = [{ id: 's1', name: 'scan.copc.laz', sha256: null, sha256Note: 'streamed', remote: r }];
+      const out = parseReviewManifest(m, baseDir());
+      return out.ok ? out.manifest.sources[0]!.remote : null;
+    };
+    expect(read({ ...remote, addressPartial: true })).toEqual({ ...remote, addressPartial: true });
+    expect(read({ ...remote, addressPartial: 'yes' })).toEqual(remote);
+    expect(read(remote)).toEqual(remote);
   });
 
   it('accepts a complete minimal package', () => {

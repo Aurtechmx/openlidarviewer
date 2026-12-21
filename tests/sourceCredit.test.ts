@@ -4,7 +4,7 @@
  * known source gets none, whatever it is called.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { acquisitionPeriod, bindSource, compactCredit, canonicalSource, creditLine, creditLines, creditText, creditsOfLayers, inheritSource, parseSourceCredit, shortCredit, sourceAddressOf, sourceCreditsOf, type SourceCredit } from '../src/model/sourceCredit';
+import { acquisitionPeriod, bindSource, compactCredit, canonicalSource, canonicalSourceIsPartial, creditLine, creditLines, creditText, creditsOfLayers, inheritSource, parseSourceCredit, shortCredit, sourceAddressOf, sourceCreditsOf, type SourceCredit } from '../src/model/sourceCredit';
 import { CURATED_LOCATIONS, bindRemoteSource, creditForUrl, curatedCreditFor, curatedCreditText, noteAcquisition } from '../src/io/catalog/curatedLocations';
 import { applyImportedCredits, forgetImportedCredits, parseSessionCredits, rememberSessionCredits, restoreSessionCredits, sessionCreditsOf } from '../src/io/sessionCredits';
 import { parseSession, serializeSession } from '../src/io/session';
@@ -321,6 +321,22 @@ describe('a map image', () => {
     const lines = wrapCredit('one two three four', 90, (t) => t.length * 10);
     expect(lines.length).toBeGreaterThan(1);
     expect(lines.join(' ')).toBe('one two three four');
+  });
+});
+
+describe('an address kept without part of the URL', () => {
+  it.each([
+    ['https://h.test/download?file=siteA.copc.laz', true],
+    ['https://h.test/a.copc.laz?versionId=3&key=S', true],
+    ['https://u:p@h.test/a.copc.laz', true],
+    ['https://[bad?key=S', true],
+    ['https://h.test/a.copc.laz', false],
+    ['https://h.test/a.copc.laz?', false],
+    ['https://h.test/a.copc.laz#view', false],
+    ['https://h.test/a.copc.laz?versionId=3', false],
+    ['not a url', false],
+  ])('%s is partial: %s', (address, partial) => {
+    expect(canonicalSourceIsPartial(address)).toBe(partial);
   });
 });
 

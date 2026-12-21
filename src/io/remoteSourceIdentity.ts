@@ -17,6 +17,8 @@
 export interface RemoteIdentity {
   /** Address without credentials, query and fragment, as `canonicalSource` keeps it. */
   readonly address: string;
+  /** Set when the address leaves out a query string or sign-in the stream was opened with. Not compared. */
+  readonly addressPartial?: true;
   /** Fingerprint of the head and root hierarchy page, as `sourceDigest`. */
   readonly headFingerprint: string;
   /** Strong ETag at open, verbatim. */
@@ -35,9 +37,9 @@ export function strongEtagOf(stream: object): string | null {
 }
 
 /** The identity of an open stream, or null without an address or fingerprint. */
-export function remoteIdentity(address: string | null, headFingerprint: string | null | undefined, etag: string | null): RemoteIdentity | null {
+export function remoteIdentity(address: string | null, headFingerprint: string | null | undefined, etag: string | null, addressPartial = false): RemoteIdentity | null {
   if (!address || !headFingerprint) return null;
-  return { address, headFingerprint, ...(etag ? { etag } : {}) };
+  return { address, ...(addressPartial ? { addressPartial: true as const } : {}), headFingerprint, ...(etag ? { etag } : {}) };
 }
 
 /** What was compared and what differed, for the restore and its dialog. */

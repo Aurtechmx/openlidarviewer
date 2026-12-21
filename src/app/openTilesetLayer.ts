@@ -31,6 +31,7 @@
  */
 
 import { bindRemoteSource } from '../io/catalog/curatedLocations';
+import { canonicalSource } from '../model/sourceCredit';
 import { UrlFieldMessage } from '../ui/urlFieldMessage';
 import { LoadCancelledError } from '../io/loadFile';
 import { describeLoadError } from '../io/loadErrors';
@@ -42,6 +43,7 @@ import { validateRemoteTilesetUrl } from '../io/tiles3d/tilesetUrl';
 import { PntsChunkDecoder } from '../io/tiles3d/pntsDecode';
 import { pntsDeviceDecodeLimits } from '../io/tiles3d/pnts';
 import { TilesetStreamingSource } from '../render/streaming/TilesetStreamingSource';
+import { nextStreamingScanId } from '../render/streaming/streamingScanId';
 import {
   describeCloudFrame,
   FRAME_UNKNOWN_NOTE,
@@ -99,11 +101,11 @@ export function tilesetStatusMessage(err: unknown): string | null {
 /** The name shown for the scan, taken from the document's own URL. */
 export function tilesetDisplayName(url: string): string {
   try {
-    const path = new URL(url).pathname;
-    const last = path.split('/').filter(Boolean).pop();
-    return last ?? url;
+    const u = new URL(url);
+    const last = u.pathname.split('/').filter(Boolean).pop();
+    return last ?? u.host;
   } catch {
-    return url;
+    return canonicalSource(url);
   }
 }
 
@@ -239,7 +241,7 @@ export async function openRemoteTileset(
     }
     if (controller.signal.aborted) throw new LoadCancelledError();
 
-    const cloud = new TilesetStreamingSource(url, tilesetDisplayName(url), url, transport, tileset);
+    const cloud = new TilesetStreamingSource(nextStreamingScanId(), tilesetDisplayName(url), url, transport, tileset);
     bindRemoteSource(cloud, url);
     if (cloud.octree.nodes().length === 0) {
       throw new TilesetRefusal('This tileset declares no tile with point content.');

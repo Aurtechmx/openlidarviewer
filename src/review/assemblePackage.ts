@@ -184,7 +184,7 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
   }));
   if (a.includeScans) {
     for (const s of a.sources) {
-      if (!s.file) notes.push(`${s.name} is not included: it was not opened from a local file${s.remote ? ', so the package refers to its address' : ''}.`);
+      if (!s.file) notes.push(`${s.name} is not included: it was not opened from a local file${s.remote ? `, so the package refers to its address${s.remote.addressPartial ? ' without the query string or sign-in' : ''}` : ''}.`);
       else if (!s.sha256) notes.push(`${s.name} is not included: it has no whole-file SHA-256 (${s.sha256Note ?? 'not computed'}).`);
       else scans.push({ sourceId: s.id, path: scanPath(s.name, taken), file: s.file, sha256: s.sha256 });
     }
