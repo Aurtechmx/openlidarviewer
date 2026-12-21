@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { directTests } from '../config/vitest.stryker.config';
 
 const ROOT = process.cwd();
 const conf = JSON.parse(readFileSync(join(ROOT, 'config/stryker.conf.json'), 'utf8'));
@@ -30,5 +31,18 @@ describe('the mutation configuration', () => {
     expect(publish).toContain('secrets.STRYKER_DASHBOARD_API_KEY');
     expect(publish).not.toMatch(/\bnpm\b|\bnode\b|actions\/checkout/);
     expect(mutation).not.toContain('STRYKER_DASHBOARD_API_KEY');
+    // Only a 2xx answer counts as stored, and the key follows no redirect.
+    expect(publish).toContain('!= 2??');
+    expect(publish).not.toMatch(/--location|-L\b/);
+  });
+
+  it('runs the test files that import a mutated module, each module covered by one at least', () => {
+    for (const path of conf.mutate as string[]) {
+      const module = path.replace(/^src\//, '').replace(/\.ts$/, '');
+      const own = directTests.filter((t) => readFileSync(join(ROOT, t), 'utf8').includes(`/${module}'`));
+      expect(own.length, module).toBeGreaterThan(0);
+    }
+    expect(directTests).toContain('tests/numerics.test.ts');
+    expect(directTests).not.toContain('tests/presentationInvariance.test.ts');
   });
 });

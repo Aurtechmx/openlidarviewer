@@ -70,7 +70,8 @@ jobs:
       # vitepress's nested esbuild, neither of which this job uses, so install
       # scripts are skipped.
       - run: npm ci --ignore-scripts
-      # The suite includes the GDAL tests, which fail without these tools.
+      # Kept so that a test that needs GDAL, PROJ or their Python bindings can
+      # import a mutated module and still run here.
       - name: Install GDAL, PROJ and Python GDAL
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
@@ -101,16 +102,6 @@ jobs:
             reports/mutation/
             docs/validation/mutation-evidence.json
 
-      # The report the dashboard job sends, alone in its artifact. Skipped when
-      # the run failed.
-      - name: Hand the JSON report to the dashboard job
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mutation-report-json
-          retention-days: 7
-          if-no-files-found: error
-          path: reports/mutation/mutation.json
-
       # The single file the next job consumes, alone in its artifact so that
       # job downloads one data file and nothing else. Skipped when the run
       # failed: a failed run records nothing.
@@ -121,6 +112,16 @@ jobs:
           retention-days: 7
           if-no-files-found: error
           path: docs/validation/mutation-evidence.json
+
+      # The report the dashboard job sends, alone in its artifact. Skipped when
+      # the run failed.
+      - name: Hand the JSON report to the dashboard job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report-json
+          retention-days: 7
+          if-no-files-found: error
+          path: reports/mutation/mutation.json
 
   # Only from the default branch, and only when the figure actually moved.
   # A dispatch against a feature branch still produces the artifacts above;
@@ -202,9 +203,17 @@ jobs:
         run: |
           set -euo pipefail
           jq -e 'type == "object" and (.schemaVersion | type == "string") and (.files | type == "object")' incoming/mutation.json > /dev/null
-          curl --fail-with-body --silent --show-error --retry 3 \
+          # A redirect is not followed, so the key goes to one host only, and it
+          # counts as a failure: the report was not stored.
+          STATUS="$(curl --silent --show-error --retry 3 \
             -X PUT \
             -H "X-Api-Key: ${STRYKER_DASHBOARD_API_KEY}" \
             -H 'Content-Type: application/json' \
             --data-binary @incoming/mutation.json \
-            "${REPORT_URL}" > /dev/null
+            --output response.txt --write-out '%{http_code}' \
+            "${REPORT_URL}")"
+          if [[ "${STATUS}" != 2?? ]]; then
+            echo "::error::The dashboard answered ${STATUS}."
+            head -c 2000 response.txt
+            exit 1
+          fi

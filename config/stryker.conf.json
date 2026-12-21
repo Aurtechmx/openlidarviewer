@@ -11,7 +11,7 @@
     "progress",
     "json"
   ],
-  "_dashboard_comment": "The mutate list IS the numeric/terrain core, so this project score is the core score, not a repo-wide figure — the README badge is labelled 'core mutation score' to say so. The dashboard reporter is not a default: a local run writes its report to disk only. The mutation workflow adds it with --reporters and supplies STRYKER_DASHBOARD_API_KEY from a secret.",
+  "_dashboard_comment": "The mutate list IS the numeric/terrain core, so this project score is the core score, not a repo-wide figure — the README badge is labelled 'core mutation score' to say so. The dashboard reporter is not a default: a local run writes its report to disk only. The mutation workflow uploads the JSON report from a separate job, the only one that holds the dashboard key.",
   "dashboard": {
     "project": "github.com/Aurtechmx/openlidarviewer",
     "version": "main"
@@ -43,7 +43,7 @@
     "test-results",
     ".claude"
   ],
-  "_dryRunTimeout_comment": "The instrumented dry run of the whole unit suite took 9 min 18 s on the CI runner before it stopped at a failing test, against a 10 min limit. 20 min leaves room for the suite to grow; a hung run still stops.",
+  "_dryRunTimeout_comment": "The initial run covers the test files that import a mutated module directly (config/vitest.stryker.config.ts) and took 1 min 20 s on a 14-core machine. The limit stops a hung run.",
   "dryRunTimeoutMinutes": 20,
   "_ts7_comment": "tsconfigFile names a path the project does not carry, so Stryker skips its tsconfig rewrite. That rewrite calls ts.parseConfigFileTextToJson, which TypeScript 7 removed. Nothing here needs the rewrite: the sandbox resolves through the copied tree. Remove this once Stryker supports TypeScript 7."
 }
