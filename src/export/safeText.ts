@@ -1,5 +1,6 @@
 /**
- * safeText.ts: text taken from a file made safe to write into another file.
+ * safeText.ts: text taken from a file made safe to write into another file
+ * or to show in a message.
  *
  * File names, CRS names and similar strings come from the input file, and a
  * newline in one of them would start a new line in a text header or a ZIP
@@ -47,6 +48,29 @@ const utf8Length = (s: string): number => new TextEncoder().encode(s).length;
  */
 export function singleLine(text: string): string {
   return text.replace(CONTROL, ' ').replace(INVISIBLE, '');
+}
+
+/** Longest file name shown in a message, in UTF-16 code units, before the ellipsis. */
+export const MAX_DISPLAY_NAME_CHARS = 120;
+
+/**
+ * A name read from an archive, ready to show in a message. Control and
+ * invisible characters become U+FFFD, so a newline or a right-to-left override
+ * in the name shows as a mark, and a name longer than `max` is cut with an
+ * ellipsis. Every replaced character is one UTF-16 code unit, so the name is
+ * cut before it is cleaned.
+ */
+export function displayEntryName(name: string, max = MAX_DISPLAY_NAME_CHARS): string {
+  let shown = name;
+  let cut = false;
+  if (shown.length > max) {
+    shown = shown.slice(0, max);
+    // Keep whole code points: drop a high surrogate left at the end.
+    if (/[\ud800-\udbff]$/.test(shown)) shown = shown.slice(0, -1);
+    cut = true;
+  }
+  shown = shown.replace(CONTROL, '\ufffd').replace(INVISIBLE, '\ufffd');
+  return cut ? `${shown}\u2026` : shown;
 }
 
 /**

@@ -13,13 +13,14 @@ import type { LoadError } from './loadErrors';
 import { MAX_WHOLE_FILE_BYTES } from './loadPlan';
 import { DEFAULT_ZIP_READ_LIMITS, readZipDirectory, readZipEntry, zipEntryBlob, ZipReadError, type ZipDirEntry, type ZipReadLimits } from './zipRead';
 import { rememberArchiveName } from './archiveSource';
+import { displayEntryName } from '../export/safeText';
 import { archiveBaseName as baseName, archiveRefusal as refuse, isArchiveMetadata as isMetadata, pickOneScan } from './archivePick';
 
 const REVIEW_MANIFEST = 'review.json';
 
 /** The refusal for a deflated scan past the in-memory limit. */
 export function zipScanTooLargeMessage(name: string, maxBytes: number): string {
-  return `"${name}" in this ZIP is compressed and larger than ${formatSize(maxBytes)}, the most a compressed file can be opened at. Extract it and open the file, which streams from disk.`;
+  return `"${displayEntryName(name)}" in this ZIP is compressed and larger than ${formatSize(maxBytes)}, the most a compressed file can be opened at. Extract it and open the file, which streams from disk.`;
 }
 
 function formatSize(bytes: number): string {
@@ -27,10 +28,10 @@ function formatSize(bytes: number): string {
 }
 
 function fromZipError(e: ZipReadError): LoadError {
-  const name = e.entry ?? 'A file';
+  const name = e.entry === null ? 'A file' : `"${displayEntryName(e.entry)}"`;
   switch (e.code) {
-    case 'encrypted': return refuse(`"${name}" in this ZIP is encrypted. Extract it and open the file.`, 'unsupported-format', e);
-    case 'method': return refuse(`"${name}" in this ZIP uses a compression method OLV does not read. Only stored and deflated files are opened; extract it and open the file.`, 'unsupported-format', e);
+    case 'encrypted': return refuse(`${name} in this ZIP is encrypted. Extract it and open the file.`, 'unsupported-format', e);
+    case 'method': return refuse(`${name} in this ZIP uses a compression method OLV does not read. Only stored and deflated files are opened; extract it and open the file.`, 'unsupported-format', e);
     case 'not-zip': return refuse('This file is named .zip but is not a readable ZIP archive.', 'malformed-file', e);
     default: return refuse(`This ZIP cannot be read: ${e.message}`, e.code === 'unsupported' ? 'unsupported-format' : 'malformed-file', e);
   }

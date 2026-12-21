@@ -12,6 +12,7 @@
  * only its bytes; the archive's name is recorded beside it (archiveSource.ts).
  */
 import type { LoadError } from './loadErrors';
+import { displayEntryName } from '../export/safeText';
 import { rememberArchiveName } from './archiveSource';
 import { archiveBaseName, archiveRefusal, isArchiveMetadata, isScanName, pickOneScan } from './archivePick';
 import { DEFAULT_TAR_READ_LIMITS, notRegularError, readTarEntries, readTarStream, tarEntryBlob, TarReadError, type TarEntry, type TarReadLimits, type TarStreamRead } from './tarRead';
@@ -87,7 +88,7 @@ export async function scanFromTarGz(
   }
   const entry = pickScanEntry(read.entries);
   const parts = read.kept.get(entry);
-  if (!parts) throw new Error(`The bytes of "${entry.name}" were not kept from the tar archive.`);
+  if (!parts) throw new Error(`The bytes of "${displayEntryName(entry.name)}" were not kept from the tar archive.`);
   const inner = new File(parts as BlobPart[], archiveBaseName(entry.name), { lastModified: file.lastModified });
   rememberArchiveName(inner, opts.archiveName ?? file.name);
   return inner;

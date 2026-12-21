@@ -15,7 +15,7 @@
  * declared size, and each entry read in memory is checked against its CRC-32.
  */
 import { crc32 } from '../convert/zipStore';
-import { unsafeEntryName } from '../export/safeText';
+import { displayEntryName, unsafeEntryName } from '../export/safeText';
 
 export type ZipReadErrorCode = 'not-zip' | 'encrypted' | 'method' | 'name' | 'duplicate' | 'limit' | 'corrupt' | 'crc' | 'unsupported';
 
@@ -263,24 +263,24 @@ export async function readZipDirectory(blob: Blob, limits: ZipReadLimits = DEFAU
       if (headerOffset === U32_SENTINEL) headerOffset = fields.next64();
       const disk64 = diskStart === U16_SENTINEL ? fields.next32() : diskStart;
       if (size === null || compressedSize === null || headerOffset === null || disk64 === null) {
-        throw new ZipReadError('corrupt', `"${name}" has a damaged ZIP64 size or offset.`, name);
+        throw new ZipReadError('corrupt', `"${displayEntryName(name)}" has a damaged ZIP64 size or offset.`, name);
       }
       if (disk64 !== 0) throw new ZipReadError('unsupported', 'Split or multi-part ZIP archives are not supported.');
     }
-    if (flags & 0x0001) throw new ZipReadError('encrypted', `"${name}" is encrypted.`, name);
+    if (flags & 0x0001) throw new ZipReadError('encrypted', `"${displayEntryName(name)}" is encrypted.`, name);
     if (name.endsWith('/') && size === 0 && compressedSize === 0) continue;
     if (method !== 0 && method !== 8) {
-      throw new ZipReadError('method', `"${name}" uses a compression method OLV does not read.`, name);
+      throw new ZipReadError('method', `"${displayEntryName(name)}" uses a compression method OLV does not read.`, name);
     }
     const unsafe = unsafeEntryName(name);
     if (unsafe) throw new ZipReadError('name', `A file in the archive has an unsafe name: ${unsafe}.`, name);
-    if (seen.has(name)) throw new ZipReadError('duplicate', `"${name}" appears more than once.`, name);
+    if (seen.has(name)) throw new ZipReadError('duplicate', `"${displayEntryName(name)}" appears more than once.`, name);
     seen.add(name);
-    if (method === 0 && compressedSize !== size) throw new ZipReadError('corrupt', `"${name}" has inconsistent sizes.`, name);
+    if (method === 0 && compressedSize !== size) throw new ZipReadError('corrupt', `"${displayEntryName(name)}" has inconsistent sizes.`, name);
     if (method === 8 && size > Math.max(compressedSize, 1) * limits.maxRatio) {
-      throw new ZipReadError('limit', `"${name}" expands far more than a normal file.`, name);
+      throw new ZipReadError('limit', `"${displayEntryName(name)}" expands far more than a normal file.`, name);
     }
-    if (headerOffset + 30 + nameLen + compressedSize > cdOffset) throw new ZipReadError('corrupt', `"${name}" lies outside the archive data.`, name);
+    if (headerOffset + 30 + nameLen + compressedSize > cdOffset) throw new ZipReadError('corrupt', `"${displayEntryName(name)}" lies outside the archive data.`, name);
     total += size;
     if (total > limits.maxTotalBytes) throw new ZipReadError('limit', 'The archive unpacks to more data than is allowed.');
     found.push({ name, method, compressedSize, size, crc, headerOffset, nameBytes: nameLen });
@@ -295,7 +295,7 @@ export async function readZipDirectory(blob: Blob, limits: ZipReadLimits = DEFAU
     const next = byOffset[k + 1];
     const limit = next ? next.headerOffset : cdOffset;
     if (next && cur.headerOffset + 30 + cur.nameBytes + cur.compressedSize > limit) {
-      throw new ZipReadError('corrupt', `"${next.name}" overlaps another file in the archive.`, next.name);
+      throw new ZipReadError('corrupt', `"${displayEntryName(next.name)}" overlaps another file in the archive.`, next.name);
     }
     limitOf.set(cur.name, limit);
   }
@@ -315,13 +315,13 @@ async function dataStart(blob: Blob, entry: ZipDirEntry): Promise<number> {
   const head = await bytesAt(blob, entry.headerOffset, entry.headerOffset + 30);
   const hv = new DataView(head.buffer, head.byteOffset, head.byteLength);
   if (head.length < 30 || hv.getUint32(0, true) !== LFH_SIG) {
-    throw new ZipReadError('corrupt', `"${entry.name}" has a damaged header.`, entry.name);
+    throw new ZipReadError('corrupt', `"${displayEntryName(entry.name)}" has a damaged header.`, entry.name);
   }
   const nameLen = hv.getUint16(26, true);
   const extraLen = hv.getUint16(28, true);
   const nameBytes = await bytesAt(blob, entry.headerOffset + 30, entry.headerOffset + 30 + nameLen);
   if (new TextDecoder().decode(nameBytes) !== entry.name || hv.getUint16(8, true) !== entry.method) {
-    throw new ZipReadError('corrupt', `"${entry.name}" has a header that does not match the directory.`, entry.name);
+    throw new ZipReadError('corrupt', `"${displayEntryName(entry.name)}" has a header that does not match the directory.`, entry.name);
   }
   // A ZIP64 local header sets both 32-bit sizes to 0xFFFFFFFF and carries both
   // in its 0x0001 extra field. They must match the directory, unless the sizes
@@ -337,20 +337,20 @@ async function dataStart(blob: Blob, entry: ZipDirEntry): Promise<number> {
     const size = localSize === U32_SENTINEL ? size64 : localSize;
     const packed = localPacked === U32_SENTINEL ? packed64 : localPacked;
     if (size !== entry.size || packed !== entry.compressedSize) {
-      throw new ZipReadError('corrupt', `"${entry.name}" has a header that does not match the directory.`, entry.name);
+      throw new ZipReadError('corrupt', `"${displayEntryName(entry.name)}" has a header that does not match the directory.`, entry.name);
     }
   }
   const start = entry.headerOffset + 30 + nameLen + extraLen;
-  if (start + entry.compressedSize > blob.size) throw new ZipReadError('corrupt', `"${entry.name}" is truncated.`, entry.name);
+  if (start + entry.compressedSize > blob.size) throw new ZipReadError('corrupt', `"${displayEntryName(entry.name)}" is truncated.`, entry.name);
   if (start + entry.compressedSize > entry.dataLimit) {
-    throw new ZipReadError('corrupt', `"${entry.name}" runs into the next file or the central directory.`, entry.name);
+    throw new ZipReadError('corrupt', `"${displayEntryName(entry.name)}" runs into the next file or the central directory.`, entry.name);
   }
   return start;
 }
 
 /** A stored entry as a slice of the archive, without reading it. */
 export async function zipEntryBlob(blob: Blob, entry: ZipDirEntry): Promise<Blob> {
-  if (entry.method !== 0) throw new ZipReadError('method', `"${entry.name}" is compressed and cannot be opened in place.`, entry.name);
+  if (entry.method !== 0) throw new ZipReadError('method', `"${displayEntryName(entry.name)}" is compressed and cannot be opened in place.`, entry.name);
   const start = await dataStart(blob, entry);
   return blob.slice(start, start + entry.size);
 }
@@ -362,7 +362,7 @@ export async function readZipEntry(
   limits: ZipReadLimits = DEFAULT_ZIP_READ_LIMITS,
 ): Promise<Uint8Array> {
   if (entry.size > limits.maxEntryBytes) {
-    throw new ZipReadError('limit', `"${entry.name}" is too large to open in memory.`, entry.name);
+    throw new ZipReadError('limit', `"${displayEntryName(entry.name)}" is too large to open in memory.`, entry.name);
   }
   const start = await dataStart(blob, entry);
   const packed = blob.slice(start, start + entry.compressedSize);
@@ -381,7 +381,7 @@ export async function readZipEntry(
         const { done, value } = await reader.read();
         if (done) break;
         if (filled + value.length > entry.size) {
-          throw new ZipReadError('corrupt', `"${entry.name}" unpacks to more than its declared size.`, entry.name);
+          throw new ZipReadError('corrupt', `"${displayEntryName(entry.name)}" unpacks to more than its declared size.`, entry.name);
         }
         bytes.set(value, filled);
         filled += value.length;
@@ -389,10 +389,10 @@ export async function readZipEntry(
     } catch (e) {
       await reader.cancel().catch(() => undefined);
       if (e instanceof ZipReadError) throw e;
-      throw new ZipReadError('corrupt', `"${entry.name}" could not be unpacked.`, entry.name);
+      throw new ZipReadError('corrupt', `"${displayEntryName(entry.name)}" could not be unpacked.`, entry.name);
     }
-    if (filled !== entry.size) throw new ZipReadError('corrupt', `"${entry.name}" unpacks to less than its declared size.`, entry.name);
+    if (filled !== entry.size) throw new ZipReadError('corrupt', `"${displayEntryName(entry.name)}" unpacks to less than its declared size.`, entry.name);
   }
-  if (crc32(bytes) !== entry.crc) throw new ZipReadError('crc', `"${entry.name}" is damaged (checksum mismatch).`, entry.name);
+  if (crc32(bytes) !== entry.crc) throw new ZipReadError('crc', `"${displayEntryName(entry.name)}" is damaged (checksum mismatch).`, entry.name);
   return bytes;
 }

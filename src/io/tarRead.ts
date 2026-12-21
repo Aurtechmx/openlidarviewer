@@ -24,7 +24,7 @@
  * key. A global header that sets `size`, `path` or `linkpath` is refused,
  * since it would give every entry the same size, name or link target.
  */
-import { unsafeEntryName } from '../export/safeText';
+import { displayEntryName, unsafeEntryName } from '../export/safeText';
 
 export type TarReadErrorCode = 'not-tar' | 'checksum' | 'number' | 'name' | 'duplicate' | 'limit' | 'truncated' | 'unsupported' | 'corrupt';
 
@@ -186,7 +186,7 @@ function decodeName(bytes: Uint8Array): string {
   try {
     return utf8.decode(bytes);
   } catch {
-    throw new TarReadError('name', `The name "${latin1.decode(bytes)}" is not valid UTF-8.`);
+    throw new TarReadError('name', `The name "${displayEntryName(latin1.decode(bytes))}" is not valid UTF-8.`);
   }
 }
 
@@ -305,13 +305,13 @@ const DEVICE_TYPES = new Set(['3', '4', '6']);
 /** The refusal for a link, device or FIFO entry that the caller needs as a file. */
 export function notRegularError(entry: TarEntry): TarReadError {
   return entry.kind === 'link'
-    ? new TarReadError('unsupported', `"${entry.name}" is a link. Only regular files are read from a tar archive.`, entry.name)
-    : new TarReadError('unsupported', `"${entry.name}" is a device or FIFO. Only regular files are read from a tar archive.`, entry.name);
+    ? new TarReadError('unsupported', `"${displayEntryName(entry.name)}" is a link. Only regular files are read from a tar archive.`, entry.name)
+    : new TarReadError('unsupported', `"${displayEntryName(entry.name)}" is a device or FIFO. Only regular files are read from a tar archive.`, entry.name);
 }
 
 function typeRefusal(type: string, name: string): TarReadError {
-  if (type === 'S') return new TarReadError('unsupported', `"${name}" is a sparse file, which OLV does not read.`, name);
-  return new TarReadError('unsupported', `"${name}" has the tar entry type "${type}", which OLV does not read.`, name);
+  if (type === 'S') return new TarReadError('unsupported', `"${displayEntryName(name)}" is a sparse file, which OLV does not read.`, name);
+  return new TarReadError('unsupported', `"${displayEntryName(name)}" has the tar entry type "${displayEntryName(type)}", which OLV does not read.`, name);
 }
 
 function entryKind(type: string): TarEntry['kind'] | null {
@@ -448,7 +448,7 @@ async function walkTar(
     const paxSize = paxValue(pax, globalPax, 'size');
     if (paxSize !== undefined) {
       const v = latin1.decode(paxSize);
-      if (!/^\d{1,16}$/.test(v) || Number(v) > Number.MAX_SAFE_INTEGER) throw new TarReadError('number', `The pax size of "${raw}" is not a whole number.`, raw);
+      if (!/^\d{1,16}$/.test(v) || Number(v) > Number.MAX_SAFE_INTEGER) throw new TarReadError('number', `The pax size of "${displayEntryName(raw)}" is not a whole number.`, raw);
       size = Number(v);
     }
     const sparse = isSparse(pax, globalPax);
@@ -470,9 +470,9 @@ async function walkTar(
     if (!(isDir && (name === '' || name === '.'))) {
       // The archive root (`./`) names nothing to read, so it is not listed.
       const unsafe = unsafeEntryName(name);
-      if (unsafe) throw new TarReadError('name', `"${raw}" cannot be read: ${unsafe}.`, raw);
+      if (unsafe) throw new TarReadError('name', `A file in the tar archive has an unsafe name: ${unsafe}.`, raw);
       if (!isDir) {
-        if (seen.has(name)) throw new TarReadError('duplicate', `"${name}" appears twice in this tar archive.`, name);
+        if (seen.has(name)) throw new TarReadError('duplicate', `"${displayEntryName(name)}" appears twice in this tar archive.`, name);
         seen.add(name);
       }
       if (entries.length >= limits.maxEntries) throw new TarReadError('limit', `The tar archive holds more than ${limits.maxEntries} entries.`);
@@ -486,7 +486,7 @@ async function walkTar(
         got = await source.skip(size);
       }
       pos += got;
-      if (got < size) throw new TarReadError('truncated', `"${name}" runs past the end of the tar archive.`, name);
+      if (got < size) throw new TarReadError('truncated', `"${displayEntryName(name)}" runs past the end of the tar archive.`, name);
       entries.push(entry);
     }
     await skipPadding(size);

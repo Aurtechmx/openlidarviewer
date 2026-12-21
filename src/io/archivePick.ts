@@ -6,6 +6,7 @@
  * are ignored. An archive with no LAS, LAZ or COPC file, or with more than
  * one, is refused with a reason naming what it holds.
  */
+import { displayEntryName } from '../export/safeText';
 import { LoadError } from './loadErrors';
 
 const SCAN_NAME = /\.(las|laz)$/i;
@@ -33,7 +34,7 @@ export function isScanName(path: string): boolean {
 }
 
 function listNames(names: readonly string[]): string {
-  const shown = names.slice(0, NAMES_SHOWN).join(', ');
+  const shown = names.slice(0, NAMES_SHOWN).map((n) => displayEntryName(n)).join(', ');
   return names.length > NAMES_SHOWN ? `${shown} and ${names.length - NAMES_SHOWN} more` : shown;
 }
 

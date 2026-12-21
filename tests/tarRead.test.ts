@@ -127,9 +127,9 @@ describe('reading a tar archive', () => {
 
   it('refuses a name that climbs out of the archive or is absolute', async () => {
     let err = await refusal(scanFromTar(tarFile([{ name: '../evil.las', data: enc('LASF') }])));
-    expect(err.message).toBe('This tar archive cannot be read: "../evil.las" cannot be read: the name has an empty, "." or ".." path segment.');
+    expect(err.message).toBe('This tar archive cannot be read: A file in the tar archive has an unsafe name: the name has an empty, "." or ".." path segment.');
     err = await refusal(scanFromTar(tarFile([{ name: '/etc/scan.las', data: enc('LASF') }])));
-    expect(err.message).toBe('This tar archive cannot be read: "/etc/scan.las" cannot be read: the name is an absolute path.');
+    expect(err.message).toBe('This tar archive cannot be read: A file in the tar archive has an unsafe name: the name is an absolute path.');
     err = await refusal(scanFromTar(tarFile([{ name: 'x', pax: { path: 'a/../../b.las' }, data: enc('LASF') }])));
     expect(err.message).toContain('path segment');
   });
