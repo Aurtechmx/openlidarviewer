@@ -15,14 +15,14 @@ name: Mutation
 # 30532907233 scored 96.81, retried a rejected push three times, and lost the
 # measurement to a red run that had passed its own threshold.
 #
-# Two jobs, split by what each one is trusted with. `mutation` executes the
+# Three jobs, split by what each one is trusted with. `mutation` executes the
 # repository's code and its dev dependencies (Stryker, vitest, their plugins),
-# so it holds read-only repository access, no stored git credential, and the
-# one dashboard secret on the one step that needs it. `open-pr` holds the write
-# permissions but runs no repository code and no npm: it downloads the
-# evidence file as data, checks its shape, and opens the pull request. A
-# compromised dev dependency can therefore not push a branch or open a pull
-# request, because the token that could is never in the job that runs it.
+# so it holds read-only repository access, no stored git credential and no
+# secret. `open-pr` holds the write permissions and `publish-dashboard` holds
+# the dashboard key, and neither runs repository code or npm: each downloads
+# one file as data, checks its shape, and acts on it. A compromised dev
+# dependency can therefore not push a branch, open a pull request or read the
+# dashboard key, because none of them is in the job that runs it.
 #
 # This fails, it does not merely report. `config/stryker.conf.json` sets break: 75
 # against a measured 87.23; the runner breaks on it and
@@ -83,13 +83,10 @@ jobs:
       # evidence step below re-checks the same threshold, so neither a
       # swallowed exit code nor a loosened runner config can turn a regression
       # into a green run.
+      # No dashboard reporter here: the JSON report is uploaded below and the
+      # publish-dashboard job sends it, so this step holds no secret.
       - name: Mutation run
-        env:
-          # Lets the dashboard reporter publish the core score. The reporter
-          # is named here, not in config/stryker.conf.json, so a local run sends
-          # nothing. Scoped to this step only.
-          STRYKER_DASHBOARD_API_KEY: ${{ secrets.STRYKER_DASHBOARD_API_KEY }}
-        run: npm run mutation -- --reporters clear-text,progress,json,dashboard
+        run: npm run mutation -- --reporters clear-text,progress,json
 
       - name: Record the score, the commit, and this run
         run: node scripts/collect-mutation-evidence.mjs
@@ -103,6 +100,16 @@ jobs:
           path: |
             reports/mutation/
             docs/validation/mutation-evidence.json
+
+      # The report the dashboard job sends, alone in its artifact. Skipped when
+      # the run failed.
+      - name: Hand the JSON report to the dashboard job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report-json
+          retention-days: 7
+          if-no-files-found: error
+          path: reports/mutation/mutation.json
 
       # The single file the next job consumes, alone in its artifact so that
       # job downloads one data file and nothing else. Skipped when the run
@@ -170,3 +177,34 @@ jobs:
             --head "${BRANCH}" \
             --title "Record mutation score ${SCORE}" \
             --body "Written by run ${GITHUB_RUN_ID} of the mutation workflow. The record names the commit it was measured at, so merging it onto a newer tip changes nothing it asserts."
+
+  # Sends the core score to the Stryker dashboard for the README badge. Only
+  # from the default branch, because the report is filed as version "main".
+  # The only job that holds the dashboard key, and it runs no repository code
+  # and no npm: it downloads the JSON report as data, checks that it is a
+  # mutation report, and uploads it with curl, as Stryker's dashboard reporter
+  # does (PUT with an X-Api-Key header).
+  publish-dashboard:
+    needs: mutation
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mutation-report-json
+          path: incoming
+      - name: Upload the report
+        env:
+          STRYKER_DASHBOARD_API_KEY: ${{ secrets.STRYKER_DASHBOARD_API_KEY }}
+          REPORT_URL: https://dashboard.stryker-mutator.io/api/reports/github.com/Aurtechmx/openlidarviewer/main
+        run: |
+          set -euo pipefail
+          jq -e 'type == "object" and (.schemaVersion | type == "string") and (.files | type == "object")' incoming/mutation.json > /dev/null
+          curl --fail-with-body --silent --show-error --retry 3 \
+            -X PUT \
+            -H "X-Api-Key: ${STRYKER_DASHBOARD_API_KEY}" \
+            -H 'Content-Type: application/json' \
+            --data-binary @incoming/mutation.json \
+            "${REPORT_URL}" > /dev/null
