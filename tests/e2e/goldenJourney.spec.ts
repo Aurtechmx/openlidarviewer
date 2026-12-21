@@ -217,15 +217,18 @@ test.describe('golden journey', () => {
 /**
  * Soak: repeat open → analyse → close N times (OLV_SOAK_CYCLES, default 10).
  *
- * Heap is read after a forced GC through CDP (Runtime.getHeapUsage), which is
- * Chromium-only, so other engines skip the heap check and keep the point-count
- * check. SOAK_HEAP_BOUND is the allowed growth of the post-close heap over the
- * post-close heap of cycle 1 (the first cycle pays one-off lazy-chunk and cache
- * costs, so it, not the pre-open page, is the baseline).
+ * Heap is read after a forced GC as the sum of a CDP heap snapshot's nodes
+ * other than compiled code, which is Chromium-only, so other engines skip the
+ * heap check and keep the point-count check. Compiled code is left out because
+ * V8 tiers functions up as they get hot, which grew the code space by about
+ * 3.7 MB over 10 cycles without keeping any object alive. SOAK_HEAP_BOUND is
+ * the allowed growth of the post-close heap over the post-close heap of cycle
+ * 1 (the first cycle pays one-off lazy-chunk and cache costs, so it, not the
+ * pre-open page, is the baseline).
  *
- * Measured 2026-09-25, 10 cycles, Chromium, macOS, 3 runs: post-close heap
- * 13.64 MB on every cycle of every run (growth 0.00 MB), displayed points
- * 900 open / 0 closed. Growth was nil, so the bound is a fixed 2 MB allowance
+ * Measured 2026-12-21, 10 cycles, Chromium, macOS, 2 runs: post-close heap
+ * without compiled code about 17.15 MB at cycle 1, largest growth 0.14 MB and
+ * 0.35 MB, displayed points 900 open / 0 closed. The bound is a fixed 2 MB allowance
  * for GC and lazy-chunk noise on other machines, not a multiple of it.
  */
 const SOAK_CYCLES = Number(process.env.OLV_SOAK_CYCLES ?? 10);
@@ -253,8 +256,27 @@ test.describe('golden journey soak @soak', () => {
       if (!cdp) return null;
       await cdp.send('HeapProfiler.collectGarbage');
       await cdp.send('HeapProfiler.collectGarbage');
-      const { usedSize } = await cdp.send('Runtime.getHeapUsage');
-      return usedSize;
+      // Sum the heap snapshot's nodes other than compiled code: functions tier
+      // up as they get hot over the cycles, which grows the code space without
+      // keeping any object alive.
+      const chunks: string[] = [];
+      const onChunk = (e: { chunk: string }): void => { chunks.push(e.chunk); };
+      cdp.on('HeapProfiler.addHeapSnapshotChunk', onChunk);
+      await cdp.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false });
+      cdp.off('HeapProfiler.addHeapSnapshotChunk', onChunk);
+      const snap = JSON.parse(chunks.join('')) as {
+        snapshot: { meta: { node_fields: string[]; node_types: [string[]] } };
+        nodes: number[];
+      };
+      const fields = snap.snapshot.meta.node_fields;
+      const types = snap.snapshot.meta.node_types[0];
+      const typeAt = fields.indexOf('type');
+      const sizeAt = fields.indexOf('self_size');
+      let bytes = 0;
+      for (let k = 0; k < snap.nodes.length; k += fields.length) {
+        if (types[snap.nodes[k + typeAt]] !== 'code') bytes += snap.nodes[k + sizeAt];
+      }
+      return bytes;
     };
 
     const heaps: (number | null)[] = [];
