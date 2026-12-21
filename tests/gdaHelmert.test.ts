@@ -1,7 +1,8 @@
 /**
  * gdaHelmert.test.ts: GDA94 to GDA2020 by EPSG:8048 matches PROJ 9.8.1 to the
  * millimetre, and an image moves between GDA94 and GDA2020 MGA zones where
- * PROJ puts it. Other datum pairs stay refused with their reasons.
+ * PROJ puts it. NAD27, NAD83 against ETRS89 and NAD83 against NAD83(2011)
+ * stay refused with their reasons.
  *
  * Reference values come from PROJ 9.8.1 with PROJ_NETWORK=OFF and no grids
  * installed, so the only usable operation is EPSG:8048 (`projinfo -s EPSG:4283
@@ -89,7 +90,7 @@ describe('planImageReprojection between GDA94 and GDA2020', () => {
   it('keeps the other datum pairs refused with their reasons', () => {
     const reason = (p: ReturnType<typeof planImageReprojection>) => (p.ok ? null : p.reason);
     expect(reason(planImageReprojection(info(26712), resolved(32612)))).toBe('This needs a datum transformation between NAD27 and WGS84 that OLV does not carry, so the image is not reprojected.');
-    expect(reason(planImageReprojection(info(26912), resolved(32612)))).toBe('This needs a datum transformation between NAD83 and WGS84 that OLV does not carry, so the image is not reprojected.');
+    expect(reason(planImageReprojection(info(26912), resolved(25832)))).toBe('This needs a datum transformation between NAD83 and ETRS89 that OLV does not carry, so the image is not reprojected.');
     expect(reason(planImageReprojection(info(26912), resolved(6341)))).toBe('This needs a transformation between NAD83 and NAD83(2011) that OLV does not carry, so the image is not reprojected.');
   });
 });

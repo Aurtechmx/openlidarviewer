@@ -14,6 +14,7 @@ import proj4 from 'proj4';
 import { utmConverter, decodeUtmEpsg } from '../geo/UtmConverter';
 import { epsgToProj4, epsgDatumFamily, datumShiftCaveat, type DatumFamily } from '../convert/epsg';
 import { applyWgs84Transformation, geographicBaseEpsg, selectWgs84Transformation, WGS84_TRANSFORMATIONS, type Wgs84Transformation } from '../geo/datumToWgs84';
+import { DATUM_LABEL, NULL_SHIFT_SIZE, driftSentence, nullTransformationSize, transformationClause } from '../geo/datumNotes';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 
 const WGS84_LONLAT = '+proj=longlat +datum=WGS84 +no_defs';
@@ -163,19 +164,6 @@ export function declaredLocalFrameName(resolved: ResolvedCrs | null): string | n
   return resolved.localFrameName ?? resolved.name ?? null;
 }
 
-const DATUM_LABEL: Record<DatumFamily, string> = {
-  WGS84: 'WGS 84',
-  NAD83: 'NAD83',
-  NAD27: 'NAD27',
-  ETRS89: 'ETRS89',
-  GDA94: 'GDA94',
-  GDA2020: 'GDA2020',
-  NZGD2000: 'NZGD2000',
-  CGCS2000: 'CGCS2000',
-  OSGB36: 'OSGB36',
-  RGF93: 'RGF93',
-};
-
 const NEEDS_TRANSFORM =
   'Longitude and latitude export needs a datum transformation that OLV does not apply yet.';
 const REPROJECT_ELSEWHERE = 'Reproject the scan to WGS 84 with PROJ, GDAL or PDAL, then open the result.';
@@ -212,25 +200,6 @@ function nad83Note(epsg: number): string | null {
     : null;
 }
 
-/**
- * Datums whose proj4 definitions here are a null shift to WGS 84
- * (`+towgs84=0,0,0`, or none for the geographic forms), and how far they
- * have moved from WGS 84. Each is fixed to a plate at a reference epoch while
- * WGS 84 follows ITRF, so the difference grows every year. Sizes are PROJ
- * time-dependent pipelines to ITRF2014 at epoch 2026.75: ETRS89 0.93 m at
- * (10 E, 50 N), GDA2020 0.40 m and GDA94 1.97 m at (145 E, 37 S). RGF93 v2b
- * is aligned to ETRS89. NZGD2000 needs the New Zealand deformation model,
- * which PROJ does not have offline; New Zealand moves several centimetres a
- * year, about 1 m since 2000.
- */
-const NULL_SHIFT_SIZE: Partial<Record<DatumFamily, string>> = {
-  ETRS89: 'about 1 m',
-  RGF93: 'about 1 m',
-  GDA94: 'about 2 m',
-  GDA2020: 'about 0.4 m',
-  NZGD2000: 'about 1 m',
-};
-
 function nullShiftNote(family: DatumFamily): string | null {
   const size = NULL_SHIFT_SIZE[family];
   if (!size) return null;
@@ -240,16 +209,6 @@ function nullShiftNote(family: DatumFamily): string | null {
     + `year; no ${label} to WGS 84 transformation was applied.`;
 }
 
-/** How the source datum differs from WGS 84, after a transformation is applied. */
-function driftSentence(family: DatumFamily): string {
-  if (family === 'NAD83') {
-    return 'NAD83 and WGS 84 differ by about 1 to 2 m (0.9 to 1.6 m for NAD83(2011) against WGS 84 in the '
-      + 'conterminous United States in 2026).';
-  }
-  const label = DATUM_LABEL[family];
-  return `${label} is fixed to its tectonic plate, so its difference from WGS 84 grows each year.`;
-}
-
 /**
  * The note for a source on which an EPSG transformation to WGS 84 was applied:
  * its name, code, method and published accuracy. A null transformation leaves
@@ -257,14 +216,9 @@ function driftSentence(family: DatumFamily): string {
  * difference from WGS 84.
  */
 function appliedTransformationNote(family: DatumFamily, t: Wgs84Transformation): string {
-  const head = `the source CRS is on ${DATUM_LABEL[family]}. Datum transformation applied: ${t.name} (EPSG:${t.epsg}), `;
-  if (t.method === 'geocentric-translation') {
-    return `Approximate positions (up to ${t.accuracyMetres} m): ${head}`
-      + `a geocentric translation with a published accuracy of ${t.accuracyMetres} m.`;
-  }
-  const size = family === 'NAD83' ? 'about 1 to 2 m' : NULL_SHIFT_SIZE[family] ?? `up to ${t.accuracyMetres} m`;
-  return `Approximate positions (${size}): ${head}a null transformation with a published accuracy of `
-    + `${t.accuracyMetres} m, so the longitude and latitude are unchanged. ${driftSentence(family)}`;
+  const head = `the source CRS is on ${DATUM_LABEL[family]}. Datum transformation applied: ${transformationClause(t)}.`;
+  if (t.method === 'geocentric-translation') return `Approximate positions (up to ${t.accuracyMetres} m): ${head}`;
+  return `Approximate positions (${nullTransformationSize(family, t)}): ${head} ${driftSentence(family)}`;
 }
 
 /**

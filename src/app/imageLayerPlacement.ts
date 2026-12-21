@@ -17,7 +17,8 @@ import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import { resolvedFromCrsInfo } from '../geo/CoordinateTypes';
 import { measurementHorizontalIdentity } from '../model/compatibilityFrame';
 import type { Affine } from '../io/geotiffRead';
-import { datumShiftCaveat, epsgDatumFamily, epsgToProj4, isGeocentricProj4, isGeographicProj4 } from '../convert/epsg';
+import { epsgDatumFamily, epsgToProj4, isGeocentricProj4, isGeographicProj4 } from '../convert/epsg';
+import { geographicBaseEpsg } from '../geo/datumToWgs84';
 
 export interface ScanFrame {
   /** The active scan's resolved CRS (metadata with any correction applied). */
@@ -80,10 +81,17 @@ export type ReprojectionPlan = { readonly ok: true; readonly from: number; reado
 /**
  * Whether an image in `imageCrs` can be reprojected onto the scan's CRS. Both
  * need an EPSG code with a bundled definition, the scan a projected frame, and
- * the pair no datum transformation that OLV does not carry. GDA94 against
- * GDA2020 is carried: the reprojection applies EPSG:8048 (`gdaHelmert.ts`).
- * GDA94 against any other datum is refused: GDA94 is defined here as a null
- * shift to WGS 84, about 1.8 m from WGS 84 in 2026.
+ * the pair no datum transformation that OLV does not carry. Carried:
+ * - GDA94 against GDA2020, by EPSG:8048 (`gdaHelmert.ts`);
+ * - WGS 84 against a datum with an EPSG transformation to WGS 84 in
+ *   `datumToWgs84.ts` (NAD83, NAD83(2011), ETRS89, Slovenia 1996, GDA94,
+ *   GDA2020, NZGD2000, RGF93), by the transformation PROJ selects at each point.
+ * Refused: NAD27 against any other datum (no grids); NAD83 against
+ * NAD83(2011); NAD83, NAD83(2011) and GDA94 against any datum other than their
+ * own, WGS 84 and, for GDA94, GDA2020. NAD83 and GDA94 are defined here as null
+ * shifts to WGS 84 and differ from it and from the other datums by 1 to 2 m.
+ * Whether the image lies inside the transformation's area of use is checked
+ * when it is reprojected (`imageReproject.ts`).
  */
 export function planImageReprojection(imageCrs: CrsInfo, scanCrs: ResolvedCrs | null): ReprojectionPlan {
   const refuse = (why: string): ReprojectionPlan => ({ ok: false, reason: `${why}, so the image is not reprojected.` });
@@ -99,24 +107,27 @@ export function planImageReprojection(imageCrs: CrsInfo, scanCrs: ResolvedCrs | 
   const a = epsgDatumFamily(from);
   const b = epsgDatumFamily(to);
   if (a === null || b === null) return refuse(`The datum of EPSG:${a === null ? from : to} is not known to OLV, so the need for a datum transformation cannot be checked`);
-  const gdaPair = (a === 'GDA94' && b === 'GDA2020') || (a === 'GDA2020' && b === 'GDA94');
-  const gda94Shift = !gdaPair && a !== b && (a === 'GDA94' || b === 'GDA94');
-  if (gda94Shift || (!gdaPair && datumShiftCaveat(from, to) !== null)) return refuse(`This needs a datum transformation between ${a} and ${b} that OLV does not carry`);
-  const ra = nad83Realisation(from);
-  const rb = nad83Realisation(to);
-  if (ra !== null && rb !== null && ra !== rb) return refuse(`This needs a transformation between ${ra} and ${rb} that OLV does not carry`);
-  return { ok: true, from, to };
+  const planned: ReprojectionPlan = { ok: true, from, to };
+  if ((a === 'GDA94' && b === 'GDA2020') || (a === 'GDA2020' && b === 'GDA94')) return planned;
+  const baseA = geographicBaseEpsg(from);
+  const baseB = geographicBaseEpsg(to);
+  if (a === b) {
+    // The original NAD83 and NAD83(2011) differ by up to about a metre.
+    if (a === 'NAD83' && baseA !== baseB) {
+      return refuse(`This needs a transformation between ${nad83Label(baseA)} and ${nad83Label(baseB)} that OLV does not carry`);
+    }
+    return planned;
+  }
+  const needs = `This needs a datum transformation between ${a} and ${b} that OLV does not carry`;
+  if (a === 'NAD27' || b === 'NAD27') return refuse(needs);
+  if ((a === 'WGS84' && baseB !== null) || (b === 'WGS84' && baseA !== null)) return planned;
+  if (a === 'NAD83' || b === 'NAD83' || a === 'GDA94' || b === 'GDA94') return refuse(needs);
+  return planned;
 }
 
-/**
- * The NAD83 realisation behind an EPSG code: the original NAD83 or
- * NAD83(2011). The two differ by up to about a metre and OLV carries no
- * transformation between them.
- */
-function nad83Realisation(epsg: number): 'NAD83' | 'NAD83(2011)' | null {
-  if (epsg === 4269 || epsg === 5070 || (epsg >= 26901 && epsg <= 26923)) return 'NAD83';
-  if (epsg === 6318 || epsg === 6349 || (epsg >= 6330 && epsg <= 6348)) return 'NAD83(2011)';
-  return null;
+/** The NAD83 realisation of a geographic base CRS. */
+function nad83Label(base: number | null): string {
+  return base === 6318 ? 'NAD83(2011)' : 'NAD83';
 }
 
 /** Image pixel (column, row), corner-based, under a scene XY point, or null outside the image. */

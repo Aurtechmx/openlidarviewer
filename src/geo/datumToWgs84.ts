@@ -1,6 +1,8 @@
 /**
  * datumToWgs84.ts: the EPSG transformation from a scan's geographic datum to
- * WGS 84 (EPSG:4326) that the KML and RFC 7946 GeoJSON exports apply.
+ * WGS 84 (EPSG:4326) that the KML and RFC 7946 GeoJSON exports apply, and
+ * that an image layer reprojected between such a datum and WGS 84 takes
+ * (`src/app/imageReproject.ts`).
  *
  * The operations are those PROJ 9.8.1 can use for the pair with network
  * access off and no grids installed (`projinfo -s EPSG:<source> -t EPSG:4326
@@ -168,4 +170,18 @@ export function applyWgs84Transformation(t: Wgs84Transformation, lon: number, la
   const [x, y, z] = geodeticToEcef(GRS80, lon, lat);
   const [tx, ty, tz] = t.translation;
   return ecefToGeodetic(WGS84, x + tx, y + ty, z + tz);
+}
+
+/**
+ * The inverse of {@link applyWgs84Transformation}: longitude and latitude on
+ * WGS 84 back to the source datum (degrees). A null transformation returns
+ * them unchanged. A geocentric translation goes to WGS 84 geocentric at height
+ * 0, subtracts the translation and comes back to geodetic on GRS80, dropping
+ * the height as the forward does.
+ */
+export function invertWgs84Transformation(t: Wgs84Transformation, lon: number, lat: number): [number, number] {
+  if (t.method === 'null') return [lon, lat];
+  const [x, y, z] = geodeticToEcef(WGS84, lon, lat);
+  const [tx, ty, tz] = t.translation;
+  return ecefToGeodetic(GRS80, x - tx, y - ty, z - tz);
 }
