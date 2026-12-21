@@ -9,14 +9,13 @@
  * by the inner file and holds only its bytes, so its digest is the inner
  * file's; the archive's name is recorded beside it (archiveSource.ts).
  */
-import { LoadError } from './loadErrors';
+import type { LoadError } from './loadErrors';
 import { MAX_WHOLE_FILE_BYTES } from './loadPlan';
 import { DEFAULT_ZIP_READ_LIMITS, readZipDirectory, readZipEntry, zipEntryBlob, ZipReadError, type ZipDirEntry, type ZipReadLimits } from './zipRead';
 import { rememberArchiveName } from './archiveSource';
+import { archiveBaseName as baseName, archiveRefusal as refuse, isArchiveMetadata as isMetadata, pickOneScan } from './archivePick';
 
 const REVIEW_MANIFEST = 'review.json';
-const SCAN_NAME = /\.(las|laz)$/i;
-const NAMES_SHOWN = 5;
 
 /** The refusal for a deflated scan past the in-memory limit. */
 export function zipScanTooLargeMessage(name: string, maxBytes: number): string {
@@ -25,24 +24,6 @@ export function zipScanTooLargeMessage(name: string, maxBytes: number): string {
 
 function formatSize(bytes: number): string {
   return bytes >= 1024 * 1024 * 1024 ? `${bytes / (1024 * 1024 * 1024)} GiB` : `${Math.round(bytes / 1024)} KiB`;
-}
-
-function baseName(path: string): string {
-  return path.slice(path.lastIndexOf('/') + 1);
-}
-
-function isMetadata(path: string): boolean {
-  const base = baseName(path);
-  return path.startsWith('__MACOSX/') || base.startsWith('._') || base === '.DS_Store' || base === '';
-}
-
-function listNames(names: readonly string[]): string {
-  const shown = names.slice(0, NAMES_SHOWN).join(', ');
-  return names.length > NAMES_SHOWN ? `${shown} and ${names.length - NAMES_SHOWN} more` : shown;
-}
-
-function refuse(message: string, category: 'unsupported-format' | 'memory-constraint' | 'malformed-file' = 'unsupported-format', cause?: unknown): LoadError {
-  return new LoadError(category, message, undefined, { userFacing: true, ...(cause ? { cause } : {}) });
 }
 
 function fromZipError(e: ZipReadError): LoadError {
@@ -82,16 +63,7 @@ export async function scanFromZip(file: File, opts: { maxBytes?: number } = {}):
   if (files.some((e) => e.name === REVIEW_MANIFEST)) {
     throw refuse('This ZIP is a review package. Rename it to end in .olvreview and open it.');
   }
-  const scans = files.filter((e) => SCAN_NAME.test(e.name));
-  if (scans.length === 0) {
-    throw refuse(files.length === 0
-      ? 'This ZIP holds no LAS, LAZ or COPC file. It is empty.'
-      : `This ZIP holds no LAS, LAZ or COPC file. It holds: ${listNames(files.map((e) => e.name))}.`);
-  }
-  if (scans.length > 1) {
-    throw refuse(`This ZIP holds ${scans.length} scans (${listNames(scans.map((e) => e.name))}). Only a ZIP with one LAS, LAZ or COPC file is opened; extract the scans and open them.`);
-  }
-  const entry = scans[0]!;
+  const entry = pickOneScan(files, 'ZIP');
   const name = baseName(entry.name);
   if (entry.method === 8 && entry.size > maxBytes) throw refuse(zipScanTooLargeMessage(name, maxBytes), 'memory-constraint');
   let inner: File;

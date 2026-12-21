@@ -1064,3 +1064,6 @@ export const loadGunzipFile = () => import('./io/gunzipFile');
 
 /** The reader for a scan inside a .zip; openScan.ts loads it only for a .zip that starts with a ZIP signature. */
 export const loadUnzipScan = () => import('./io/unzipScan');
+
+/** The reader for a scan inside a tar archive; openScan.ts loads it only for a file whose head carries the ustar magic. */
+export const loadUntarScan = () => import('./io/untarScan');

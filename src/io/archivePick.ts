@@ -1,0 +1,50 @@
+/**
+ * archivePick.ts: the exactly-one-scan rule shared by the ZIP and tar
+ * readers (unzipScan.ts, untarScan.ts).
+ *
+ * Directory entries and macOS metadata (`__MACOSX/`, `._` files, `.DS_Store`)
+ * are ignored. An archive with no LAS, LAZ or COPC file, or with more than
+ * one, is refused with a reason naming what it holds.
+ */
+import { LoadError } from './loadErrors';
+
+const SCAN_NAME = /\.(las|laz)$/i;
+const NAMES_SHOWN = 5;
+
+export type ArchiveRefusalCategory = 'unsupported-format' | 'memory-constraint' | 'malformed-file';
+
+export function archiveRefusal(message: string, category: ArchiveRefusalCategory = 'unsupported-format', cause?: unknown): LoadError {
+  return new LoadError(category, message, undefined, { userFacing: true, ...(cause ? { cause } : {}) });
+}
+
+export function archiveBaseName(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1);
+}
+
+/** True for macOS metadata and names that end in a slash (directories). */
+export function isArchiveMetadata(path: string): boolean {
+  const base = archiveBaseName(path);
+  return path.startsWith('__MACOSX/') || base.startsWith('._') || base === '.DS_Store' || base === '';
+}
+
+function listNames(names: readonly string[]): string {
+  const shown = names.slice(0, NAMES_SHOWN).join(', ');
+  return names.length > NAMES_SHOWN ? `${shown} and ${names.length - NAMES_SHOWN} more` : shown;
+}
+
+/**
+ * The one scan among `files` (metadata already removed). `label` names the
+ * archive in the refusal: `ZIP` or `tar archive`.
+ */
+export function pickOneScan<T extends { readonly name: string }>(files: readonly T[], label: string): T {
+  const scans = files.filter((e) => SCAN_NAME.test(e.name));
+  if (scans.length === 0) {
+    throw archiveRefusal(files.length === 0
+      ? `This ${label} holds no LAS, LAZ or COPC file. It is empty.`
+      : `This ${label} holds no LAS, LAZ or COPC file. It holds: ${listNames(files.map((e) => e.name))}.`);
+  }
+  if (scans.length > 1) {
+    throw archiveRefusal(`This ${label} holds ${scans.length} scans (${listNames(scans.map((e) => e.name))}). Only a ${label} with one LAS, LAZ or COPC file is opened; extract the scans and open them.`);
+  }
+  return scans[0]!;
+}

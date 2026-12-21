@@ -135,7 +135,7 @@ function withMemberSources(groups: SessionLayerGroup[], deps: SessionSnapshotDep
   });
 }
 
-/** `{ sourceArchive }` when the scan was read from inside a ZIP. */
+/** `{ sourceArchive }` when the scan was read from inside a ZIP or tar archive. */
 function sourceArchiveField(cloud: object): { sourceArchive?: string } {
   const archive = archiveNameOf(cloudFileOf(cloud));
   return archive ? { sourceArchive: archive } : {};

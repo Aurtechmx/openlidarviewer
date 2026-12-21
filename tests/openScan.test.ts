@@ -27,6 +27,7 @@ import type { Viewer } from '../src/render/Viewer';
 import type { ClassScope } from '../src/render/class/classScope';
 import { buildZip } from '../src/convert/zipStore';
 import { archiveNameOf } from '../src/io/archiveSource';
+import { tarOf } from './helpers/tarBuild';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // The two pure decisions the extraction exposes — the only load-pipeline logic
@@ -582,5 +583,51 @@ describe('openScan: a scan inside a .zip', () => {
     await openScan(pkg, deps);
     expect(openReviewPackage).toHaveBeenCalledWith(pkg);
     expect(calls.loadLocalSource).not.toHaveBeenCalled();
+  });
+});
+
+describe('openScan: a scan inside a tar archive', () => {
+  const lasBytes = (): Uint8Array => {
+    const b = new Uint8Array(400);
+    b.set([0x4c, 0x41, 0x53, 0x46]);
+    return b;
+  };
+  async function gzip(bytes: Uint8Array): Promise<Uint8Array> {
+    const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new CompressionStream('gzip'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+
+  it('opens the one LAS a .tar holds through the scan loader, under the inner name', async () => {
+    const { deps, calls } = makeDeps();
+    const las = lasBytes();
+    const tar = new File([tarOf([{ name: 'job/._scan.las', data: new Uint8Array(4) }, { name: 'job/scan.las', data: las }]) as BlobPart], 'job.tar');
+    await openScan(tar, deps);
+    expect(calls.loadLocalSource).toHaveBeenCalledTimes(1);
+    const opened = (calls.loadLocalSource.mock.calls[0] as unknown as [File])[0];
+    expect(opened.name).toBe('scan.las');
+    expect(new Uint8Array(await opened.arrayBuffer())).toEqual(las);
+    expect(archiveNameOf(opened)).toBe('job.tar');
+    expect(calls.setLoading).toHaveBeenLastCalledWith(false);
+  });
+
+  it('opens the one LAS a .tar.gz holds, with the .tar.gz recorded as its source', async () => {
+    const { deps, calls } = makeDeps();
+    const las = lasBytes();
+    const gz = new File([await gzip(tarOf([{ name: 'scan.las', data: las }])) as BlobPart], 'job.tar.gz');
+    await openScan(gz, deps);
+    expect(calls.loadLocalSource).toHaveBeenCalledTimes(1);
+    const opened = (calls.loadLocalSource.mock.calls[0] as unknown as [File])[0];
+    expect(opened.name).toBe('scan.las');
+    expect(new Uint8Array(await opened.arrayBuffer())).toEqual(las);
+    expect(archiveNameOf(opened)).toBe('job.tar.gz');
+  });
+
+  it('refuses a tar with two scans on the drop zone, without the scan loader', async () => {
+    const { deps, calls } = makeDeps();
+    const tar = new File([tarOf([{ name: 'a.las', data: lasBytes() }, { name: 'b.las', data: lasBytes() }]) as BlobPart], 'job.tar');
+    await openScan(tar, deps);
+    expect(calls.loadLocalSource).not.toHaveBeenCalled();
+    expect(String(calls.setError.mock.calls.at(-1)?.[0])).toContain('This tar archive holds 2 scans (a.las, b.las).');
+    expect(calls.setLoading).toHaveBeenLastCalledWith(false);
   });
 });
