@@ -622,6 +622,37 @@ describe('openScan: a scan inside a tar archive', () => {
     expect(archiveNameOf(opened)).toBe('job.tar.gz');
   });
 
+  it('stops the tar header walk on Cancel and ends the open quietly', async () => {
+    const { deps, calls } = makeDeps();
+    let cancel: (() => void) | null = null;
+    calls.setCancelHandler.mockImplementation((h: (() => void) | null) => { if (h) cancel = h; });
+    const entries = [...Array.from({ length: 20 }, (_, i) => ({ name: `d${i}/`, type: '5' })), { name: 'scan.las', data: lasBytes() }];
+    const bytes = tarOf(entries);
+    let headerReads = 0;
+    let readsAfterCancel = 0;
+    let cancelled = false;
+    /** The dropped tar; the user presses Cancel as the walk reads its second header. */
+    class CancelOnWalk extends File {
+      override slice(start?: number, end?: number, type?: string): Blob {
+        if (start !== undefined && end !== undefined && end - start === 512) {
+          if (cancelled) readsAfterCancel++;
+          if (++headerReads === 2) {
+            cancelled = true;
+            cancel?.();
+          }
+        }
+        return super.slice(start, end, type);
+      }
+    }
+    await openScan(new CancelOnWalk([bytes as BlobPart], 'job.tar'), deps);
+    expect(cancelled).toBe(true);
+    expect(readsAfterCancel).toBe(0);
+    expect(calls.loadLocalSource).not.toHaveBeenCalled();
+    expect(calls.setError).not.toHaveBeenCalled();
+    expect(calls.setProgress).toHaveBeenLastCalledWith(null);
+    expect(calls.setLoading).toHaveBeenLastCalledWith(false);
+  });
+
   it('refuses a tar with two scans on the drop zone, without the scan loader', async () => {
     const { deps, calls } = makeDeps();
     const tar = new File([tarOf([{ name: 'a.las', data: lasBytes() }, { name: 'b.las', data: lasBytes() }]) as BlobPart], 'job.tar');

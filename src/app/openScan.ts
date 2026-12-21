@@ -373,7 +373,7 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
     if (!fromZip && isTarHead(headSlice)) {
       // A tar opens as the one scan it holds (untarScan.ts), under the inner
       // name, with the dropped file's name recorded as its source.
-      file = await (await loadUntarScan()).scanFromTar(file, { archiveName: droppedName });
+      file = await (await loadUntarScan()).scanFromTar(file, { archiveName: droppedName, signal: controller.signal });
       headSlice = await file.slice(0, HEADER_PEEK_BYTES).arrayBuffer();
     }
     if (detectCopc(headSlice).isCopc) {
@@ -513,7 +513,8 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
   } catch (err) {
     deps.dropZone.setCancelHandler(null);
     if (preview) takeDownPreview(deps, preview);
-    if (err instanceof LoadCancelledError) {
+    // The gzip and tar readers reject a cancelled open with the signal's AbortError.
+    if (err instanceof LoadCancelledError || (controller.signal.aborted && (err as { name?: unknown } | null)?.name === 'AbortError')) {
       // A cancelled load is a quiet no-op — no error toast, nothing was added.
       showCancelled(deps);
       // A COPC open shows its panel before its first read; with no stream

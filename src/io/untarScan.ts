@@ -28,12 +28,16 @@ function fromTarError(e: TarReadError): LoadError {
  * file. Refuses an archive with no scan, more than one, a scan that is a
  * link, device or FIFO, or a header or entry it cannot read. `archiveName` is
  * the name recorded as the source; it defaults to `file.name` and is the
- * .tar.gz name when the tar was unpacked from one.
+ * .tar.gz name when the tar was unpacked from one. `signal` stops the header
+ * walk; an aborted walk rejects with the signal's reason.
  */
-export async function scanFromTar(file: File, opts: { archiveName?: string; limits?: TarReadLimits } = {}): Promise<File> {
+export async function scanFromTar(
+  file: File,
+  opts: { archiveName?: string; limits?: TarReadLimits; signal?: AbortSignal } = {},
+): Promise<File> {
   let entries: TarEntry[];
   try {
-    entries = await readTarEntries(file, opts.limits ?? DEFAULT_TAR_READ_LIMITS);
+    entries = await readTarEntries(file, opts.limits ?? DEFAULT_TAR_READ_LIMITS, opts.signal);
   } catch (e) {
     throw e instanceof TarReadError ? fromTarError(e) : e;
   }

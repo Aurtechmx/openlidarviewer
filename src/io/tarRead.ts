@@ -203,8 +203,15 @@ function entryKind(type: string): TarEntry['kind'] | null {
   return null;
 }
 
-/** Read and check every header in the archive. */
-export async function readTarEntries(blob: Blob, limits: TarReadLimits = DEFAULT_TAR_READ_LIMITS): Promise<TarEntry[]> {
+/**
+ * Read and check every header in the archive. `signal` is checked before each
+ * header is read; an aborted walk rejects with the signal's reason.
+ */
+export async function readTarEntries(
+  blob: Blob,
+  limits: TarReadLimits = DEFAULT_TAR_READ_LIMITS,
+  signal?: AbortSignal,
+): Promise<TarEntry[]> {
   if (blob.size < BLOCK) throw new TarReadError('not-tar', 'The file is not a tar archive.');
   const entries: TarEntry[] = [];
   const seen = new Set<string>();
@@ -217,6 +224,7 @@ export async function readTarEntries(blob: Blob, limits: TarReadLimits = DEFAULT
   const maxHeaders = limits.maxEntries * 4;
   let headers = 0;
   for (;;) {
+    if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
     const pending = pax !== null || longName !== null || longLink;
     if (pos + BLOCK > blob.size) {
       // An archive that stops after a whole entry, with or without its block padding or end blocks, is read as ended; a cut header is not.

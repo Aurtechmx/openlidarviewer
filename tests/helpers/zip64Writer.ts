@@ -229,3 +229,23 @@ export class SparseBlob {
     return this as unknown as Blob;
   }
 }
+
+/**
+ * `inner` as a Blob whose `failOn`-th read rejects, as a browser read of a
+ * file that changed on disk or could not be allocated does. Reads are counted
+ * across every slice.
+ */
+export function failingReads(inner: Blob, failOn: number): Blob {
+  let reads = 0;
+  const wrap = (part: Blob): Blob => ({
+    size: part.size,
+    type: '',
+    slice: (start?: number, end?: number) => wrap(part.slice(start, end)),
+    arrayBuffer: async () => {
+      if (++reads === failOn) throw new DOMException('The requested file could not be read.', 'NotReadableError');
+      return part.arrayBuffer();
+    },
+    stream: () => part.stream(),
+  }) as unknown as Blob;
+  return wrap(inner);
+}

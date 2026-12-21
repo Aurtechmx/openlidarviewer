@@ -12,7 +12,7 @@ import { loadLas } from '../src/io/loadLas';
 import { scanFromZip, zipScanReadLimits, zipScanTooLargeMessage } from '../src/io/unzipScan';
 import { MAX_WHOLE_FILE_BYTES } from '../src/io/loadPlan';
 import { readZipDirectory, zipEntryBlob } from '../src/io/zipRead';
-import { SparseBlob, zip64Layout, zipBytes } from './helpers/zip64Writer';
+import { failingReads, SparseBlob, zip64Layout, zipBytes } from './helpers/zip64Writer';
 import { isZipScanCandidate } from '../src/io/gzipMagic';
 import { archiveNameOf, readFromArchiveText } from '../src/io/archiveSource';
 import { buildDatasetSummary } from '../src/report/ReportMetadataSection';
@@ -245,6 +245,22 @@ describe('opening a scan inside a .zip', () => {
     const err = await refusal(scanFromZip(SparseBlob.of(layout).asBlob() as File));
     expect(err.message).toBe(zipScanTooLargeMessage('big.las', MAX_WHOLE_FILE_BYTES));
     expect(err.category).toBe('memory-constraint');
+  });
+
+  it('refuses a 3 GiB archive whose one entry declares a directory spanning the file, without reading it', async () => {
+    const entries = [{ name: 'big.las', length: 3 * 1024 ** 3, head: enc('LASF') }];
+    const recordAt = zip64Layout(entries).size - 98;
+    const blob = SparseBlob.of(zip64Layout(entries, { record: { cdOffset: 0, cdSize: recordAt } })).asBlob();
+    const err = await refusal(scanFromZip(blob as File));
+    expect(err.message).toBe('This ZIP cannot be read: The ZIP central directory is damaged.');
+    expect(err.category).toBe('malformed-file');
+  });
+
+  it('refuses a ZIP the browser cannot read with the plain reason', async () => {
+    const file = failingReads(await zipFile([{ name: 'scan.las', data: fixture('tiny.las') }]), 2) as File;
+    const err = await refusal(scanFromZip(file));
+    expect(err.message).toBe('This ZIP cannot be read: Part of the archive could not be read from the file.');
+    expect(err.category).toBe('malformed-file');
   });
 
   it('reads a stored scan over 4 GiB with the zipped-scan limits, as a slice of the archive', async () => {

@@ -287,3 +287,46 @@ describe('opening a .tar.gz', () => {
     expect(err.message).toBe(GZIP_NOT_LAS);
   });
 });
+
+describe('cancelling a tar header walk', () => {
+  /** `inner` as a Blob that counts header-sized reads and runs `onRead` with the count before each one. */
+  function countedReads(inner: Blob, onRead: (n: number) => void): { blob: Blob; reads: () => number } {
+    let n = 0;
+    const blob = {
+      size: inner.size,
+      type: '',
+      slice: (start?: number, end?: number) => {
+        const part = inner.slice(start, end);
+        return { size: part.size, arrayBuffer: async () => { onRead(++n); return part.arrayBuffer(); } };
+      },
+    } as unknown as Blob;
+    return { blob, reads: () => n };
+  }
+  const manyDirs = (): Blob => new Blob([tarOf(Array.from({ length: 20 }, (_, i) => ({ name: `d${i}/`, type: '5' }))) as BlobPart]);
+
+  it('stops at the next header once the signal is aborted, with the signal\'s reason', async () => {
+    const controller = new AbortController();
+    const reason = new DOMException('The user cancelled.', 'AbortError');
+    const { blob, reads } = countedReads(manyDirs(), (n) => { if (n === 3) controller.abort(reason); });
+    const err = await readTarEntries(blob, undefined, controller.signal).then(() => null, (e: unknown) => e);
+    expect(err).toBe(reason);
+    expect(reads()).toBe(3);
+  });
+
+  it('reads nothing when the signal is already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const { blob, reads } = countedReads(manyDirs(), () => {});
+    const err = await readTarEntries(blob, undefined, controller.signal).then(() => null, (e: unknown) => e);
+    expect((err as Error).name).toBe('AbortError');
+    expect(reads()).toBe(0);
+  });
+
+  it('passes the signal through scanFromTar and rejects with the abort, not a tar refusal', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const err = await scanFromTar(tarFile([{ name: 'a.las', data: fixture('tiny.las') }]), { signal: controller.signal }).then(() => null, (e: unknown) => e);
+    expect(err).not.toBeInstanceOf(LoadError);
+    expect((err as Error).name).toBe('AbortError');
+  });
+});

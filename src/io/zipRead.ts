@@ -10,7 +10,8 @@
  *
  * Every limit is checked from the central directory before any entry is read:
  * entry count, total and per-entry unpacked size, and the declared expansion
- * ratio. Names must be safe relative paths and unique. Inflation stops at the
+ * ratio. The directory's declared size must fit its entry count before it is
+ * read, and a read the browser refuses is reported as a ZipReadError. Names must be safe relative paths and unique. Inflation stops at the
  * declared size, and each entry read in memory is checked against its CRC-32.
  */
 import { crc32 } from '../convert/zipStore';
@@ -77,8 +78,18 @@ const U32_SENTINEL = 0xffffffff;
 /** High 32 bits of Number.MAX_SAFE_INTEGER (2^53 - 1). */
 const MAX_SAFE_HIGH = 0x1fffff;
 
+/** The fixed part of a central directory header, the smallest one can be. */
+const CDH_FIXED = 46;
+/** The largest central directory header: the fixed part plus a full name, extra field and comment. */
+const CDH_MAX = CDH_FIXED + 3 * 0xffff;
+
+/** Bytes of the archive. A read the browser refuses (a file changed on disk, an allocation failure) is a ZipReadError. */
 async function bytesAt(blob: Blob, start: number, end: number): Promise<Uint8Array> {
-  return new Uint8Array(await blob.slice(start, end).arrayBuffer());
+  try {
+    return new Uint8Array(await blob.slice(start, end).arrayBuffer());
+  } catch {
+    throw new ZipReadError('corrupt', 'Part of the archive could not be read from the file.');
+  }
 }
 
 function damagedDirectory(): ZipReadError {
@@ -213,6 +224,9 @@ export async function readZipDirectory(blob: Blob, limits: ZipReadLimits = DEFAU
   if (count > limits.maxEntries) {
     throw new ZipReadError('limit', `The archive holds ${count} files; at most ${limits.maxEntries} are allowed.`);
   }
+  // Each header takes 46 to 46 + 3 * 65,535 bytes, so the declared size must
+  // fit the entry count before the directory is read into memory.
+  if (cdSize < count * CDH_FIXED || cdSize > count * CDH_MAX) throw damagedDirectory();
   if (cdOffset + cdSize > cdEnd) throw damagedDirectory();
 
   const cd = await bytesAt(blob, cdOffset, cdOffset + cdSize);
@@ -223,7 +237,7 @@ export async function readZipDirectory(blob: Blob, limits: ZipReadLimits = DEFAU
   let total = 0;
   let p = 0;
   for (let i = 0; i < count; i++) {
-    if (p + 46 > cd.length || cv.getUint32(p, true) !== CDH_SIG) throw damagedDirectory();
+    if (p + CDH_FIXED > cd.length || cv.getUint32(p, true) !== CDH_SIG) throw damagedDirectory();
     const flags = cv.getUint16(p + 8, true);
     const method = cv.getUint16(p + 10, true);
     const crc = cv.getUint32(p + 16, true);
@@ -354,7 +368,7 @@ export async function readZipEntry(
   const packed = blob.slice(start, start + entry.compressedSize);
   let bytes: Uint8Array;
   if (entry.method === 0) {
-    bytes = new Uint8Array(await packed.arrayBuffer());
+    bytes = await bytesAt(blob, start, start + entry.compressedSize);
   } else {
     if (typeof DecompressionStream === 'undefined') {
       throw new ZipReadError('unsupported', 'This browser cannot unpack compressed ZIP entries.', entry.name);
