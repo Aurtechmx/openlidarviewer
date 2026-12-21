@@ -198,6 +198,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - Measurement GeoJSON and KML write an area or volume with an edge through a pole, in a polar azimuthal frame, with a vertex at the pole.
 - An image layer on NAD83 is refused on a NAD83(2011) Conus Albers scan (EPSG:6350), and an image layer on CGCS2000 is refused against another datum.
 - Flow Pulse drainage lines, traced paths and catchments, and the Terrain Access map and route, are drawn in 3D centred on the DTM cells they were computed from.
+- Closing a large LAS or LAZ, or an archive that holds one, while its preview is on screen stops the index build. The scan does not come back, and the partly built index and the decompressed copy of an archive are deleted.
 
 ## Known limits
 

@@ -240,6 +240,79 @@ describe('heavy open — preview-first attach and swap', () => {
   });
 });
 
+describe('closing the scan while its preview is on screen', () => {
+  // As the Viewer does: a detach closes the source while it is still the stream,
+  // and an attach commits by detaching the old stream and mounting the new one
+  // in the same synchronous step, unless its signal has aborted.
+  function closingViewer() {
+    const made = makeDeps();
+    let current: { close?(): Promise<void> } | null = null;
+    const detach = (): void => {
+      void current?.close?.();
+      current = null;
+      made.viewer.hasStreamingCloud = false;
+    };
+    made.detachStreamingCloud.mockImplementation(detach);
+    made.attachStreamingCloud.mockImplementation(async (source: unknown, ...rest: unknown[]) => {
+      await Promise.resolve();
+      if ((rest[4] as AbortSignal | undefined)?.aborted) throw new DOMException('cancelled before commit', 'AbortError');
+      detach();
+      current = source as { close?(): Promise<void> };
+      made.viewer.hasStreamingCloud = true;
+      made.attached.push(source);
+    });
+    return { ...made, closeScan: detach };
+  }
+
+  it('ends the index build, so the closed scan does not come back', async () => {
+    const buffer = lasBytes(400_000);
+    const { file } = spyFile('heavy.las', buffer.byteLength);
+    const { deps, viewer, attached, closeScan } = closingViewer();
+    const gate = deferred<void>();
+    let build: AbortSignal | undefined;
+    const { env, opfs } = makeEnv({ range: new ArrayBufferRangeSource(buffer), gate: gate.promise });
+    const run = env.runIndex!;
+    env.runIndex = (req) => { build = req.signal; return run(req); };
+    const cancel = new AbortController();
+
+    const open = openLocalHeavyLas(file, cancel.signal, deps, env);
+    await waitFor(() => build !== undefined);
+    expect(attached[0]).toBeInstanceOf(PreviewCloudSource);
+    closeScan();
+    await Promise.resolve();
+    expect(build!.aborted).toBe(true);
+    expect(cancel.signal.aborted).toBe(false);
+    gate.resolve();
+
+    expect((await open).status).toBe('cancelled');
+    expect(attached).toHaveLength(1);
+    expect(viewer.hasStreamingCloud).toBe(false);
+    expect(opfs.topLevel()).toEqual([]);
+  });
+
+  it('does not take the finished source replacing the preview for a close', async () => {
+    const buffer = lasBytes(400_000);
+    const { file } = spyFile('heavy.las', buffer.byteLength);
+    const { deps, viewer, attached } = closingViewer();
+    const { env } = makeEnv({ range: new ArrayBufferRangeSource(buffer) });
+
+    expect((await openLocalHeavyLas(file, new AbortController().signal, deps, env)).status).toBe('attached');
+    expect(attached).toHaveLength(2);
+    expect(attached[1]).toBeInstanceOf(OlvTileSource);
+    expect(viewer.hasStreamingCloud).toBe(true);
+  });
+
+  it('reports a build that fails under a preview as failed, not cancelled', async () => {
+    const buffer = lasBytes(400_000);
+    const { file } = spyFile('heavy.las', buffer.byteLength);
+    const { deps } = closingViewer();
+    const { env } = makeEnv({ range: new ArrayBufferRangeSource(buffer) });
+    env.runIndex = async () => { throw new Error('index build failed'); };
+
+    expect((await openLocalHeavyLas(file, new AbortController().signal, deps, env)).status).toBe('failed');
+  });
+});
+
 describe('heavy open over a stream that is already on screen', () => {
   // The preview attaches as a stream, and a stream attach disposes the one on
   // screen. A build that then failed or was cancelled detached the preview and
