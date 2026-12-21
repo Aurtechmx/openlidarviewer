@@ -11,6 +11,7 @@
  * so a file that asks for too much is refused before the decoder is loaded.
  */
 import { GLTF_COMPONENT_BYTES, GLTF_TYPE_COMPONENTS } from '../gltfComponents';
+import { instanceAccessors } from '../gltfInstancing';
 import { LoadError } from '../loadErrors';
 
 const KHR_MESHOPT = 'KHR_meshopt_compression';
@@ -153,7 +154,7 @@ export function primitivesOf(document: Record<string, unknown>): Primitive[] {
 
 /**
  * The accessors that place points: positions, their morph targets, skin
- * weights and inverse bind matrices.
+ * weights, inverse bind matrices and the transforms of GPU instances.
  */
 export function placingAccessors(document: Record<string, unknown>): Set<number> {
   const out = new Set<unknown>();
@@ -167,6 +168,7 @@ export function placingAccessors(document: Record<string, unknown>): Set<number>
   }
   const skins = (Array.isArray(document.skins) ? document.skins : []) as ({ inverseBindMatrices?: unknown } | null)[];
   for (const skin of skins) out.add(skin?.inverseBindMatrices);
+  for (const { name, accessor } of instanceAccessors(document)) if (/^(?:TRANSLATION|ROTATION|SCALE)$/.test(name)) out.add(accessor);
   return out as Set<number>;
 }
 
@@ -176,7 +178,7 @@ export function accessorsOf(document: Record<string, unknown>): Accessor[] {
 }
 
 /**
- * A view with no stride of its own is read tightly packed. Vertex data whose
+ * A view with no stride of its own is read tightly packed. Vertex or instance data whose
  * compressed stride does not divide its element size would then be read from
  * the wrong places, so the file is refused. `strides` holds the compressed
  * stride of each such view.
@@ -184,20 +186,20 @@ export function accessorsOf(document: Record<string, unknown>): Accessor[] {
 function assertPackedVertexData(document: Record<string, unknown>, strides: ReadonlyMap<number, number>): void {
   if (strides.size === 0) return;
   const accessors = accessorsOf(document);
+  const read = new Set<unknown>(instanceAccessors(document).map(({ accessor }) => accessor));
   for (const primitive of primitivesOf(document)) {
     const targets = (Array.isArray(primitive.targets) ? primitive.targets : []) as (Record<string, unknown> | null)[];
-    for (const attributes of [primitive.attributes, ...targets]) {
-      for (const index of Object.values(attributes ?? {})) {
-        const accessor = accessors[index as number] as Accessor | null | undefined;
-        if (!accessor) continue;
-        const size = GLTF_COMPONENT_BYTES[accessor.componentType] * GLTF_TYPE_COMPONENTS[accessor.type];
-        for (const view of [accessor.bufferView, accessor.sparse?.values?.bufferView]) {
-          const stride = strides.get(view as number);
-          // An unknown component type gives NaN, which the storage check refuses.
-          if (stride !== undefined && size % stride > 0) {
-            badMeshopt(`Buffer view ${view} is compressed with a byte stride of ${stride} and has no byte stride of its own, but its vertex data takes ${size} bytes per element.`);
-          }
-        }
+    for (const attributes of [primitive.attributes, ...targets]) for (const index of Object.values(attributes ?? {})) read.add(index);
+  }
+  for (const index of read) {
+    const accessor = accessors[index as number] as Accessor | null | undefined;
+    if (!accessor) continue;
+    const size = GLTF_COMPONENT_BYTES[accessor.componentType] * GLTF_TYPE_COMPONENTS[accessor.type];
+    for (const view of [accessor.bufferView, accessor.sparse?.values?.bufferView]) {
+      const stride = strides.get(view as number);
+      // An unknown component type gives NaN, which the storage check refuses.
+      if (stride !== undefined && size % stride > 0) {
+        badMeshopt(`Buffer view ${view} is compressed with a byte stride of ${stride} and has no byte stride of its own, but its vertex data takes ${size} bytes per element.`);
       }
     }
   }

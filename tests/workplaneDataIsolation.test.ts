@@ -78,6 +78,7 @@ describe('the reference plane cannot reach a data path', () => {
       'src/io/wktParser.ts': 'WKT parse tree',
       'src/io/crs.ts': 'WKT parse tree',
       'src/io/loadGltf.ts': 'glTF JSON node tree',
+      'src/io/gltfInstancing.ts': 'glTF JSON node tree',
       'src/io/gltfSkin.ts': 'glTF JSON node tree (joint ancestors)',
       'src/io/e57/schema.ts': 'E57 XML tree',
       'src/io/e57/xml.ts': 'E57 XML tree',

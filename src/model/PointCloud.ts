@@ -395,8 +395,9 @@ export interface CloudMetadata {
   dracoPositionStep?: DracoPositionStep;
   /**
    * glTF only: the step of positions the file stores as integers
-   * (KHR_mesh_quantization) or rounded by the meshopt EXPONENTIAL filter, in
-   * the scan's units after the node transform. Absent for float positions the
+   * (KHR_mesh_quantization) or rounded by the meshopt EXPONENTIAL filter, or
+   * places its GPU instances at with that filter, in the scan's units after
+   * the node and instance transforms. Absent for float positions the
    * file gives no step for. A stated decoding fact: no accuracy figure or
    * evidence level reads it.
    */

@@ -28,9 +28,11 @@
  * Normals the decoder returns (float32 NORMAL, or NORMAL_OCT16P decoded to
  * unit vectors) are carried into the cloud's normal channel when every one is
  * finite and unit length; otherwise the channel is dropped and the points are
- * kept. Batch ids are not carried: `PointCloud` has no channel for them, and
- * manufacturing one from a batch table would be inventing a semantic the tile
- * never declared.
+ * kept. Batch ids and batch-table properties are not carried: `PointCloud` has
+ * no channel for them, and manufacturing one from a batch table would be
+ * inventing a semantic the tile never declared. The open names what is left
+ * out in a load warning, whether the values are in the batch table's own
+ * binary or in the tile's Draco stream.
  *
  * A Draco-compressed tile decodes through the lazily loaded Draco chunk. When
  * its positions were quantised, the step is stated in the cloud metadata as
@@ -39,9 +41,25 @@
  */
 
 import { PointCloud } from '../model/PointCloud';
-import { decodePnts, type PntsTile } from './tiles3d/pnts';
+import { DRACO_EXTENSION, decodePnts, type PntsTile } from './tiles3d/pnts';
+import { listNotKeptNames } from './notKeptNames';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
 import { authoredNormals } from './authoredNormals';
+
+/** The load warning naming the batch data the cloud does not keep, or undefined when the tile has none. */
+function batchNotKeptWarning({ batchTable, batchIds }: PntsTile): string | undefined {
+  const names = new Set<string>(batchTable?.dracoProperties);
+  for (const name of Object.keys(batchTable?.json ?? {})) if (name !== 'extensions' && name !== 'extras') names.add(name);
+  // Another extension on the batch table holds properties of its own, such as a hierarchy.
+  const extensions = batchTable?.json.extensions;
+  if (typeof extensions === 'object' && extensions !== null) {
+    for (const name of Object.keys(extensions)) if (name !== DRACO_EXTENSION) names.add(name);
+  }
+  const list = [...names];
+  if (list.length === 0) return batchIds ? 'The PNTS batch ids are not kept.' : undefined;
+  const one = list.length === 1;
+  return `The PNTS batch-table propert${one ? 'y' : 'ies'} ${listNotKeptNames(list)} ${one ? 'is' : 'are'} not kept${batchIds ? ', and neither are the batch ids' : ''}.`;
+}
 
 /**
  * Load one `.pnts` tile into a `PointCloud`.
@@ -86,6 +104,10 @@ function loadPntsSync(tile: PntsTile, name: string): PointCloud {
   // `PointCloud`, and the gate counts the property name rather than the type.
   const { positions, attributes, origin, warning } = sanitizeAndRecenter(global, { colors, normals });
 
+  const declared = tile.dracoPositionStep !== undefined
+    ? { dracoPositionStep: { step: tile.dracoPositionStep, largestAxis: false } }
+    : undefined;
+
   return new PointCloud({
     positions,
     colors: attributes.colors,
@@ -93,11 +115,6 @@ function loadPntsSync(tile: PntsTile, name: string): PointCloud {
     origin,
     sourceFormat: 'pnts',
     name,
-    metadata: withLoadWarning(
-      tile.dracoPositionStep !== undefined
-        ? { dracoPositionStep: { step: tile.dracoPositionStep, largestAxis: false } }
-        : undefined,
-      warning,
-    ),
+    metadata: withLoadWarning(withLoadWarning(declared, batchNotKeptWarning(tile)), warning),
   });
 }

@@ -4,7 +4,8 @@
  * Reads a (binary) glTF asset with `@loaders.gl/gltf`, walks every node in the
  * scene graph applying world transforms, and concatenates the mesh-primitive
  * vertices into a single point set: every `POSITION` vertex of an unindexed
- * primitive, and each vertex an indexed primitive references, once.
+ * primitive, and each vertex an indexed primitive references, once. A node
+ * with GPU instances (`gltfInstancing.ts`) places its mesh once per instance.
  *
  * Morph targets with nonzero weights are applied first (`gltfMorph.ts`), then
  * a skin's rest pose (`gltfSkin.ts`): the cloud is the static shape the file
@@ -33,6 +34,9 @@ import { LoadError } from './loadErrors';
 import type { SourceAlphaFacts } from './sourceSpectral';
 import { DRACO_EXTENSION, planGltfDraco } from './draco/gltfDracoPlan';
 import { accessorNumbers, addPositionDeltas, morphedNormals, primitiveMorph, type GltfAccessor, type PrimitiveMorph } from './gltfMorph';
+import {
+  instanceMatrix, instancingWarning, nodeInstances, planGltfInstancing, tooManyVertices, type InstancingPlan, type NodeInstances,
+} from './gltfInstancing';
 import { primitiveSkin, skinGraph, skinMatrix, type PrimitiveSkin, type SkinGraph } from './gltfSkin';
 
 /** A postprocessed glTF node — only the fields this loader touches. */
@@ -140,8 +144,10 @@ interface NodeWalk {
   maxVertices: number;
   /** Every primitive the walk emits, in order, with its node's world matrix. */
   placed: PlacedPrimitive[];
-  /** Sum of the placed primitives' vertex counts. */
+  /** Sum of the placed primitives' vertex counts, each times its instances. */
   vertexCount: number;
+  /** The planned instances of each instanced node. */
+  instancing: ReadonlyMap<GltfNode, InstancingPlan>;
   /** The postprocessed accessors, which morph targets name by index. */
   accessors?: GltfAccessor[];
   /** The node graph skin joints are found in. */
@@ -154,7 +160,7 @@ interface PlacedPrimitive {
   /** The primitive's POSITION values. */
   src: ArrayLike<number>;
   world: Matrix4;
-  /** Vertices emitted: the referenced ones. */
+  /** Vertices emitted for each instance: the referenced ones. */
   vertexCount: number;
   /** Vertices in the POSITION accessor. */
   sourceCount: number;
@@ -164,6 +170,16 @@ interface PlacedPrimitive {
   morph: PrimitiveMorph | null;
   /** The node's skin, or null. When set it places the vertices and `world` is not used. */
   skin: PrimitiveSkin | null;
+  /** The node's instances, each placed relative to `world`, or null for the one placing at `world`. */
+  instances: NodeInstances | null;
+}
+
+/** How many times a primitive is placed under its node. */
+const copiesOf = (p: PlacedPrimitive): number => p.instances?.count ?? 1;
+
+/** The matrix of one placing of an unskinned primitive; an instance's is written into `out`. */
+function placing(p: PlacedPrimitive, copy: number, out: number[]): number[] {
+  return p.instances ? instanceMatrix(p.instances, copy, p.world.elements, out) : p.world.elements;
 }
 
 /**
@@ -258,10 +274,10 @@ function notATree(): Error {
 
 /**
  * The Draco position quantisation step in the scan's units: each placed
- * primitive's step times the length its node transform gives a unit step
- * along each local axis. One value when every axis of every primitive agrees,
- * else the largest, flagged as such. Undefined when no placed primitive's
- * positions were quantised.
+ * primitive's step times the length its node transform, or each instance's,
+ * gives a unit step along each local axis. One value when every axis of every
+ * primitive agrees, else the largest, flagged as such. Undefined when no
+ * placed primitive's positions were quantised.
  */
 function placedDracoStep(
   placed: readonly PlacedPrimitive[], steps: ReadonlyMap<number, number>, accessors: readonly GltfAccessor[] | undefined,
@@ -273,15 +289,18 @@ function placedDracoStep(
   }
   let largest = 0;
   let smallest = Infinity;
+  const scratch = new Array<number>(16);
   for (const p of placed) {
     const step = byAccessor.get(p.primitive.attributes.POSITION as GltfAccessor);
     if (step === undefined || p.vertexCount === 0) continue;
-    const e = p.world.elements;
-    for (let axis = 0; axis < 3; axis++) {
-      const s = step * Math.hypot(e[axis * 4], e[axis * 4 + 1], e[axis * 4 + 2]);
-      if (!Number.isFinite(s)) return undefined;
-      largest = Math.max(largest, s);
-      smallest = Math.min(smallest, s);
+    for (let copy = 0; copy < copiesOf(p); copy++) {
+      const e = placing(p, copy, scratch);
+      for (let axis = 0; axis < 3; axis++) {
+        const s = step * Math.hypot(e[axis * 4], e[axis * 4 + 1], e[axis * 4 + 2]);
+        if (!Number.isFinite(s)) return undefined;
+        largest = Math.max(largest, s);
+        smallest = Math.min(smallest, s);
+      }
     }
   }
   if (!(largest > 0)) return undefined;
@@ -312,7 +331,9 @@ const SAME_STEP = 1e-5;
  * float ones the meshopt EXPONENTIAL filter rounded (`exponents`, by accessor
  * index), each times the length the vertex's transform gives a unit step along
  * a local axis. For a skinned vertex the transform is the blend of its joints'
- * matrices. A vertex no index names and a joint with no weight place no point,
+ * matrices. An instance's TRANSLATION that filter rounded moves every point of
+ * the instance, so its step counts too, times the length the node's transform
+ * gives it. A vertex no index names and a joint with no weight place no point,
  * so neither counts. Undefined when no point's position is stored at a step
  * the file states.
  */
@@ -328,28 +349,38 @@ function placedStoredStep(
   }
   let largest = 0;
   let smallest = Infinity;
+  let finite = true;
+  /** Count a stored step along one local axis of the transform `e`; NO_EXPONENT states none. */
+  const count = (unit: number | undefined, exponent: number, e: readonly number[], axis: number): void => {
+    if (unit === undefined && exponent === NO_EXPONENT) return;
+    const o = axis * 4;
+    const s = (unit ?? 2 ** exponent) * Math.sqrt(e[o] * e[o] + e[o + 1] * e[o + 1] + e[o + 2] * e[o + 2]);
+    if (!Number.isFinite(s)) finite = false;
+    if (s > largest) largest = s;
+    if (s < smallest) smallest = s;
+  };
   const scratch = new Array<number>(16);
+  const instance = new Array<number>(16);
   for (const p of placed) {
+    if (p.vertexCount === 0) continue;
     const accessor = p.primitive.attributes.POSITION as GltfAccessor;
     const draco = p.primitive.extensions?.[DRACO_EXTENSION] !== undefined;
     const unit = draco ? undefined : integerStep(accessor);
     const stored = unit === undefined ? byAccessor.get(accessor) : undefined;
-    if (unit === undefined && !stored) continue;
+    const moved = p.instances?.translation ? byAccessor.get(p.instances.translation) : undefined;
+    if (unit === undefined && !stored && !moved) continue;
     // Integer positions under one matrix have the same step at every vertex.
-    const vertices = unit !== undefined && !p.skin ? Math.min(1, p.vertexCount) : p.vertexCount;
-    for (let i = 0; i < vertices; i++) {
-      const vertex = p.used ? p.used[i] : i;
-      const e = p.skin ? skinMatrix(p.skin, vertex, scratch) : p.world.elements;
-      for (let axis = 0; axis < 3; axis++) {
-        const exponent = stored ? stored[vertex * 3 + axis] : 0;
-        if (exponent === NO_EXPONENT) continue;
-        const o = axis * 4;
-        const s = (unit ?? 2 ** exponent) * Math.sqrt(e[o] * e[o] + e[o + 1] * e[o + 1] + e[o + 2] * e[o + 2]);
-        if (!Number.isFinite(s)) return undefined;
-        if (s > largest) largest = s;
-        if (s < smallest) smallest = s;
+    const vertices = unit !== undefined && !p.skin ? 1 : unit !== undefined || stored ? p.vertexCount : 0;
+    for (let copy = 0; copy < copiesOf(p); copy++) {
+      for (let axis = 0; moved && axis < 3; axis++) count(undefined, moved[copy * 3 + axis], p.world.elements, axis);
+      const place = p.skin ? null : placing(p, copy, instance);
+      for (let i = 0; i < vertices; i++) {
+        const vertex = p.used ? p.used[i] : i;
+        const e = place ?? skinMatrix(p.skin!, vertex, scratch);
+        for (let axis = 0; axis < 3; axis++) count(unit, stored ? stored[vertex * 3 + axis] : 0, e, axis);
       }
     }
+    if (!finite) return undefined;
   }
   if (!(largest > 0)) return undefined;
   return { step: largest, largest: largest - smallest > largest * SAME_STEP };
@@ -373,19 +404,19 @@ function collectNode(node: GltfNode, parentWorld: Matrix4, walk: NodeWalk, depth
   const world = new Matrix4().multiplyMatrices(parentWorld, localMatrix(node));
 
   if (node.mesh) {
+    const plan = walk.instancing.get(node);
+    let instances: NodeInstances | null = null;
     for (const primitive of node.mesh.primitives) {
       const posAttr = primitive.attributes.POSITION;
       if (!posAttr) continue;
       const sourceCount = Math.floor(posAttr.value.length / 3);
       const used = referencedVertices(primitive, sourceCount);
       const vertexCount = used ? used.length : sourceCount;
-      if (walk.vertexCount + vertexCount > walk.maxVertices) {
-        throw new LoadError(
-          'memory-constraint',
-          `glTF asset emits more than ${walk.maxVertices} vertices across its nodes; it is too large to open.`,
-        );
-      }
-      walk.vertexCount += vertexCount;
+      const emitted = vertexCount * (plan?.count ?? 1);
+      if (walk.vertexCount + emitted > walk.maxVertices) throw tooManyVertices(walk.maxVertices);
+      walk.vertexCount += emitted;
+      // Read only for a mesh that emits points, so what is read stays within the vertex limit.
+      if (plan && vertexCount > 0) instances ??= nodeInstances(plan, walk.accessors);
       const morph = primitiveMorph(primitive, node.mesh.weights, node.weights, walk.accessors, sourceCount, DRACO_EXTENSION);
       // A skinned mesh is placed by its joints; the node's own transform is
       // not applied to it, as the format says.
@@ -394,10 +425,11 @@ function collectNode(node: GltfNode, parentWorld: Matrix4, walk: NodeWalk, depth
       const skin = skinned ? primitiveSkin(node.skin, primitive, walk.skins, sourceCount, used, DRACO_EXTENSION) : null;
       // A quantized mesh (KHR_mesh_quantization) may store normalized integer
       // positions; they are decoded before the node transform, as the format says.
-      walk.placed.push({ primitive, src: accessorNumbers(posAttr), world, vertexCount, sourceCount, used, morph, skin });
+      walk.placed.push({ primitive, src: accessorNumbers(posAttr), world, vertexCount, sourceCount, used, morph, skin, instances });
     }
   }
 
+  // A child takes the node's transform. The node's instances are of its own mesh alone.
   if (node.children) {
     for (const child of node.children) collectNode(child, world, walk, depth + 1);
   }
@@ -418,15 +450,18 @@ function normalMatrix(m: readonly number[]): number[] {
 
 /**
  * Write one placed primitive's transformed positions, colours and normals into
- * the staging arrays at the cursor. Drops the normal channel (sets it to null)
- * when the primitive has no usable normals, since a partial channel would
- * misalign with the positions.
+ * the staging arrays at the cursor, one instance after another. Drops the
+ * normal channel (sets it to null) when the primitive has no usable normals,
+ * since a partial channel would misalign with the positions.
  */
-function stagePrimitive({ primitive, src, world, vertexCount, sourceCount, used, morph, skin }: PlacedPrimitive, out: Staging): void {
-  const base = out.at;
-  // The matrix that places source vertex `s`: the node's, or the skin's blend for that vertex.
+function stagePrimitive(placed: PlacedPrimitive, out: Staging): void {
+  const { primitive, src, vertexCount, sourceCount, used, morph, skin } = placed;
+  const copies = copiesOf(placed);
+  // The matrix that places source vertex `s`: the node's, the instance's, or the skin's blend for that vertex.
   const scratch: number[] = new Array<number>(16);
-  const matrixOf = (s: number): number[] => (skin ? skinMatrix(skin, s, scratch) : world.elements);
+  const instance: number[] = new Array<number>(16);
+  let place: number[] = [];
+  const matrixOf = (s: number): number[] => (skin ? skinMatrix(skin, s, scratch) : place);
   const colAttr = primitive.attributes.COLOR_0;
   // postProcessGLTF reports the per-element width as `components`
   // (VEC3 = 3, VEC4 = 4); reading a VEC4 colour at a stride of 3 walks
@@ -455,7 +490,7 @@ function stagePrimitive({ primitive, src, world, vertexCount, sourceCount, used,
   }
   const alpha = materialAlpha(primitive.material);
   const readsVertexAlpha = colSize === 4 && alpha.mode !== 'OPAQUE';
-  if (alpha.mode !== 'OPAQUE' && alpha.textured) out.textured += vertexCount;
+  if (alpha.mode !== 'OPAQUE' && alpha.textured) out.textured += vertexCount * copies;
   const normAttr = primitive.attributes.NORMAL;
   // A quantized mesh (KHR_mesh_quantization) may store normals as normalized
   // signed bytes or shorts; they are decoded before morphing and the unit check.
@@ -468,28 +503,32 @@ function stagePrimitive({ primitive, src, world, vertexCount, sourceCount, used,
     // det * inverse-transpose, so it stays defined for a singular node; the
     // sign of det keeps a mirrored node's normals facing out. A skinned
     // vertex's normal turns with that vertex's blended matrix.
-    const rigid = normalMatrix(world.elements);
-    const normals = out.nrm;
-    for (let i = 0; normals && i < vertexCount; i++) {
-      const s = used ? used[i] : i;
-      const [c00, c01, c02, c10, c11, c12, c20, c21, c22, sign] = skin ? normalMatrix(matrixOf(s)) : rigid;
-      const x = primNormals[s * 3];
-      const y = primNormals[s * 3 + 1];
-      const z = primNormals[s * 3 + 2];
-      const nx = c00 * x + c10 * y + c20 * z;
-      const ny = c01 * x + c11 * y + c21 * z;
-      const nz = c02 * x + c12 * y + c22 * z;
-      const len = Math.hypot(nx, ny, nz);
-      // A singular node can flatten a normal to zero; it has no direction
-      // left, so the channel is dropped rather than carried as non-unit.
-      if (!(len > 1e-12)) {
-        out.nrm = null;
-        break;
+    for (let copy = 0; out.nrm && copy < copies; copy++) {
+      place = placing(placed, copy, instance);
+      const rigid = normalMatrix(place);
+      const normals: Float32Array = out.nrm;
+      const base = out.at + copy * vertexCount;
+      for (let i = 0; i < vertexCount; i++) {
+        const s = used ? used[i] : i;
+        const [c00, c01, c02, c10, c11, c12, c20, c21, c22, sign] = skin ? normalMatrix(matrixOf(s)) : rigid;
+        const x = primNormals[s * 3];
+        const y = primNormals[s * 3 + 1];
+        const z = primNormals[s * 3 + 2];
+        const nx = c00 * x + c10 * y + c20 * z;
+        const ny = c01 * x + c11 * y + c21 * z;
+        const nz = c02 * x + c12 * y + c22 * z;
+        const len = Math.hypot(nx, ny, nz);
+        // A singular node can flatten a normal to zero; it has no direction
+        // left, so the channel is dropped rather than carried as non-unit.
+        if (!(len > 1e-12)) {
+          out.nrm = null;
+          break;
+        }
+        const o = (base + i) * 3;
+        normals[o] = (sign * nx) / len;
+        normals[o + 1] = (sign * ny) / len;
+        normals[o + 2] = (sign * nz) / len;
       }
-      const o = (base + i) * 3;
-      normals[o] = (sign * nx) / len;
-      normals[o + 1] = (sign * ny) / len;
-      normals[o + 2] = (sign * nz) / len;
     }
   } else {
     out.nrm = null;
@@ -497,48 +536,52 @@ function stagePrimitive({ primitive, src, world, vertexCount, sourceCount, used,
 
   const { xyz, rgb } = out;
   const p: [number, number, number] = [0, 0, 0];
-  for (let i = 0; i < vertexCount; i++) {
-    // Morph deltas first, in the mesh's own frame; then the node's world
-    // transform (or the skin's blend) so multi-node scans line up.
-    const s = used ? used[i] : i;
-    p[0] = src[s * 3 + 0];
-    p[1] = src[s * 3 + 1];
-    p[2] = src[s * 3 + 2];
-    if (morph) addPositionDeltas(morph, s, p);
-    const [x, y, z] = p;
-    const e = matrixOf(s);
-    const o = (base + i) * 3;
-    xyz[o] = e[0] * x + e[4] * y + e[8] * z + e[12];
-    xyz[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
-    xyz[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+  for (let copy = 0; copy < copies; copy++) {
+    place = placing(placed, copy, instance);
+    const base = out.at;
+    for (let i = 0; i < vertexCount; i++) {
+      // Morph deltas first, in the mesh's own frame; then the node's world
+      // transform, the instance's or the skin's blend, so multi-node scans line up.
+      const s = used ? used[i] : i;
+      p[0] = src[s * 3 + 0];
+      p[1] = src[s * 3 + 1];
+      p[2] = src[s * 3 + 2];
+      if (morph) addPositionDeltas(morph, s, p);
+      const [x, y, z] = p;
+      const e = matrixOf(s);
+      const o = (base + i) * 3;
+      xyz[o] = e[0] * x + e[4] * y + e[8] * z + e[12];
+      xyz[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+      xyz[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
 
-    if (rgb) {
-      if (colAttr) {
-        // linearToSrgb clamps to [0, 1], so a gamut excursion or a
-        // out-of-range value cannot overflow the Uint8 stride.
-        rgb[o] = Math.round(255 * linearToSrgb(colAttr.value[s * colSize + 0] * colScale));
-        rgb[o + 1] = Math.round(255 * linearToSrgb(colAttr.value[s * colSize + 1] * colScale));
-        rgb[o + 2] = Math.round(255 * linearToSrgb(colAttr.value[s * colSize + 2] * colScale));
-      } else {
-        // Pad with opaque white so the colour buffer stays aligned even
-        // when only some primitives carry COLOR_0.
-        rgb[o] = rgb[o + 1] = rgb[o + 2] = 255;
+      if (rgb) {
+        if (colAttr) {
+          // linearToSrgb clamps to [0, 1], so a gamut excursion or a
+          // out-of-range value cannot overflow the Uint8 stride.
+          rgb[o] = Math.round(255 * linearToSrgb(colAttr.value[s * colSize + 0] * colScale));
+          rgb[o + 1] = Math.round(255 * linearToSrgb(colAttr.value[s * colSize + 1] * colScale));
+          rgb[o + 2] = Math.round(255 * linearToSrgb(colAttr.value[s * colSize + 2] * colScale));
+        } else {
+          // Pad with opaque white so the colour buffer stays aligned even
+          // when only some primitives carry COLOR_0.
+          rgb[o] = rgb[o + 1] = rgb[o + 2] = 255;
+        }
+      }
+
+      if (alpha.mode !== 'OPAQUE') {
+        const va = readsVertexAlpha && colAttr ? colAttr.value[s * colSize + 3] * colScale : 1;
+        const effective = va * alpha.factor;
+        const lost = alpha.mode === 'BLEND' ? effective < 1 : effective < alpha.cutoff;
+        if (lost) {
+          if (alpha.mode === 'BLEND') out.translucent++;
+          else out.masked++;
+          if (va < 1) out.vertexAlpha = true;
+          if (alpha.factor < 1) out.materialOpacity = true;
+        }
       }
     }
-
-    if (alpha.mode !== 'OPAQUE') {
-      const va = readsVertexAlpha && colAttr ? colAttr.value[s * colSize + 3] * colScale : 1;
-      const effective = va * alpha.factor;
-      const lost = alpha.mode === 'BLEND' ? effective < 1 : effective < alpha.cutoff;
-      if (lost) {
-        if (alpha.mode === 'BLEND') out.translucent++;
-        else out.masked++;
-        if (va < 1) out.vertexAlpha = true;
-        if (alpha.factor < 1) out.materialOpacity = true;
-      }
-    }
+    out.at += vertexCount;
   }
-  out.at += vertexCount;
 }
 
 const GLB_CHUNK_JSON = 0x4e4f534a;
@@ -780,28 +823,6 @@ function usesGeospatialExtension(document: unknown): boolean {
   return [...used, ...root].some((x) => typeof x === 'string' && GEOSPATIAL_EXTENSIONS.has(x));
 }
 
-const INSTANCING_EXTENSION = 'EXT_mesh_gpu_instancing';
-
-const INSTANCING_MESSAGE =
-  'This glTF places its meshes with GPU instancing (EXT_mesh_gpu_instancing), which this viewer does not apply, ' +
-  'so the instances would be missing or in the wrong place. Export it again with the instances expanded to separate mesh nodes.';
-
-/**
- * Whether the glTF places a mesh with EXT_mesh_gpu_instancing: the extension is
- * required, or a node carries it. The parser does not apply instance
- * transforms, so such a node would open as one copy at the node's own place.
- * When the extension is only listed as used, a reader that ignores it shows
- * that one copy, which drops every instance; both cases are refused.
- */
-function usesGpuInstancing(doc: { extensionsRequired?: unknown; nodes?: unknown }): boolean {
-  if (Array.isArray(doc.extensionsRequired) && doc.extensionsRequired.includes(INSTANCING_EXTENSION)) return true;
-  const nodes = Array.isArray(doc.nodes) ? doc.nodes : [];
-  return nodes.some((node) => {
-    const ext = (node as { extensions?: unknown } | null)?.extensions;
-    return !!ext && typeof ext === 'object' && INSTANCING_EXTENSION in ext;
-  });
-}
-
 interface StorageView {
   buffer: number;
   byteLength: number;
@@ -1000,9 +1021,9 @@ export async function loadGltf(
   // kept in another file is refused below, only when the load would read it.
   refuseExternal(externalGltfUris(document, (buffer) => isMeshoptFallback(buffer as object | null)));
   const maxVertices = options.maxVertices ?? MAX_GLTF_VERTICES;
-  if (document && typeof document === 'object' && usesGpuInstancing(document)) {
-    throw new LoadError('unsupported-format', INSTANCING_MESSAGE, INSTANCING_MESSAGE, { userFacing: true });
-  }
+  // Instances multiply a mesh's vertices, so they are held to the limit by the
+  // counts the JSON declares, before anything is parsed or decoded.
+  const instancing = planGltfInstancing(document, maxVertices);
   // A meshopt file is checked as it reads once decoded, before any of it is.
   const meshoptPlan = planGltfMeshopt(document, maxVertices, glb?.bin?.byteLength);
   refuseExternal(externalGltfUris(document, (_, index) => meshoptPlan !== null && !meshoptPlan.needed.has(index)));
@@ -1099,6 +1120,7 @@ export async function loadGltf(
     placed: [],
     vertexCount: 0,
     accessors: gltf.accessors,
+    instancing: new Map([...(instancing?.nodes ?? [])].map(([index, plan]) => [gltf.nodes![index], plan])),
     skins: skinGraph(gltf.nodes ?? [], localMatrix, gltf.accessors),
   };
 
@@ -1201,6 +1223,6 @@ export async function loadGltf(
     origin: clean.origin,
     sourceFormat: sourceFormat as SourceFormat,
     name,
-    metadata: withLoadWarning(withLoadWarning(declared, alphaWarning), clean.warning),
+    metadata: withLoadWarning(withLoadWarning(withLoadWarning(declared, alphaWarning), instancingWarning(instancing)), clean.warning),
   });
 }

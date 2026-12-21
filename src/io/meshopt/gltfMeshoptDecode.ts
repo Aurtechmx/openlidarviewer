@@ -12,6 +12,7 @@
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { LoadError } from '../loadErrors';
 import { GLTF_COMPONENT_BYTES, GLTF_FLOAT, GLTF_TYPE_COMPONENTS } from '../gltfComponents';
+import { instanceAccessors } from '../gltfInstancing';
 import {
   NO_EXPONENT, accessorsOf, badMeshopt, placingAccessors, primitivesOf, type Accessor, type MeshoptPlan, type MeshoptStream,
 } from './gltfMeshoptPlan';
@@ -30,8 +31,8 @@ export interface MeshoptDecoded {
   /** Decoded bytes by buffer index in the rewritten document. */
   buffers: Map<number, Uint8Array<ArrayBuffer>>;
   /**
-   * For each POSITION accessor with values stored by the EXPONENTIAL filter:
-   * the exponent of each vertex's x, y and z, or `NO_EXPONENT`. A value was
+   * For each POSITION accessor, and each TRANSLATION of GPU instances, with values stored by the EXPONENTIAL filter:
+   * the exponent of each vertex's or instance's x, y and z, or `NO_EXPONENT`. A value was
    * rounded to a multiple of 2^exponent.
    */
   positionExponents: Map<number, Int8Array>;
@@ -172,6 +173,7 @@ export async function decodeGltfMeshopt(
   }
   const accessors = accessorsOf(plan.document);
   const positions = new Set(primitivesOf(plan.document).map((p) => p.attributes?.POSITION as number));
+  for (const { name, accessor } of instanceAccessors(plan.document)) if (name === 'TRANSLATION') positions.add(accessor);
   const placing = placingAccessors(plan.document);
   const views = plan.document.bufferViews as { buffer: number; byteOffset?: number; byteStride?: number }[];
   const byView = new Map(plan.streams.map((stream) => [stream.view, stream]));

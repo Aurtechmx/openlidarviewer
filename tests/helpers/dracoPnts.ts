@@ -158,14 +158,15 @@ export function dracoPntsTile(
   return buf;
 }
 
-/** Assemble the same points as an uncompressed float32 POSITION (+ RGB) tile. */
-export function plainPntsTile(positions: Float32Array, rgb?: Uint8Array): ArrayBuffer {
+/** Assemble the same points as an uncompressed float32 POSITION (+ RGB) tile, with a batch-table JSON section when one is given. */
+export function plainPntsTile(positions: Float32Array, rgb?: Uint8Array, batchTable?: Record<string, unknown>): ArrayBuffer {
   const points = positions.length / 3;
   const ft: Record<string, unknown> = { POINTS_LENGTH: points, POSITION: { byteOffset: 0 } };
   if (rgb) ft.RGB = { byteOffset: positions.byteLength };
   const ftJson = jsonBytes(ft);
   const binLength = Math.ceil((positions.byteLength + (rgb?.length ?? 0)) / 8) * 8;
-  const total = 28 + ftJson.length + binLength;
+  const btJson = batchTable ? jsonBytes(batchTable) : new Uint8Array(0);
+  const total = 28 + ftJson.length + binLength + btJson.length;
   const buf = new ArrayBuffer(total);
   const view = new DataView(buf);
   view.setUint32(0, 0x73746e70, true);
@@ -173,11 +174,13 @@ export function plainPntsTile(positions: Float32Array, rgb?: Uint8Array): ArrayB
   view.setUint32(8, total, true);
   view.setUint32(12, ftJson.length, true);
   view.setUint32(16, binLength, true);
+  view.setUint32(20, btJson.length, true);
   const bytes = new Uint8Array(buf);
   bytes.set(ftJson, 28);
   const binStart = 28 + ftJson.length;
   for (let i = 0; i < positions.length; i++) view.setFloat32(binStart + i * 4, positions[i], true);
   if (rgb) bytes.set(rgb, binStart + positions.byteLength);
+  bytes.set(btJson, binStart + binLength);
   return buf;
 }
 

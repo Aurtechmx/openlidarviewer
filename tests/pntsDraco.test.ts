@@ -12,6 +12,7 @@ import { decodePnts, parsePnts } from '../src/io/tiles3d/pnts';
 import { loadPnts } from '../src/io/loadPnts';
 import { PntsChunkDecoder, type PntsDecodeMetadata } from '../src/io/tiles3d/pntsDecode';
 import { getDracoDecoder } from '../src/io/draco/dracoDecoderModule';
+import { globalPoints } from './helpers/meshFileBytes';
 import { DRACO_PNTS, dracoPntsTile, encodePntsDraco, plainPntsTile, withHugeSymbolTable } from './helpers/dracoPnts';
 
 /** Six points spanning 3 x 1.5 x 0.75: Draco quantises over the largest extent, 3. */
@@ -175,16 +176,24 @@ describe('decodePnts: Draco refusals', () => {
     await expect(decodePnts(tile, { maxDecodedBytes: peak })).resolves.toBeTruthy();
   });
 
-  it('refuses a Draco batch table when the batch table is kept, and ignores it when it is not', async () => {
-    const encoded = await encodePntsDraco({ positions });
-    const tile = dracoPntsTile(encoded, POINTS, {
-      batchTable: { extensions: { [DRACO_PNTS]: { properties: { height: 5 } } } },
-    });
-    await expect(decodePnts(tile)).rejects.toThrow(
-      'PNTS Draco compression of batch-table properties is not supported in this build',
-    );
+  it.each([
+    ['an id the stream does not hold', { height: 5 }, 'PNTS: the Draco stream has no attribute 5 for height.'],
+    ['an id a semantic has', { height: 0 }, 'PNTS: 3DTILES_draco_point_compression names attribute 0 twice.'],
+    ['one id for two properties', { height: 1, name: 1 }, 'PNTS: 3DTILES_draco_point_compression names attribute 1 twice.'],
+    ['an id that is not a uint32', { height: -1 }, 'PNTS: 3DTILES_draco_point_compression id for height is not a uint32.'],
+    ['properties that are not an object', [1], 'PNTS: 3DTILES_draco_point_compression.properties is not an object.'],
+  ])('refuses a kept Draco batch table with %s, and ignores it when it is not kept', async (_, properties, message) => {
+    const encoded = await encodePntsDraco({ positions, extra: [new Uint8Array(POINTS).fill(3)] });
+    const tile = dracoPntsTile(encoded, POINTS, { batchTable: { extensions: { [DRACO_PNTS]: { properties } } } });
+    await expect(decodePnts(tile)).rejects.toThrow(message);
     const streamed = await decodePnts(tile, { keepBatchMetadata: false });
     expect(streamed.pointsLength).toBe(POINTS);
+  });
+
+  it('refuses batch-table properties in a Draco stream the tile does not have', () => {
+    const tile = plainPntsTile(positions, undefined, { extensions: { [DRACO_PNTS]: { properties: { height: 1 } } } });
+    expect(() => parsePnts(tile)).toThrow('names properties, but the tile has no Draco stream');
+    expect(parsePnts(tile, { keepBatchMetadata: false }).pointsLength).toBe(POINTS);
   });
 
   it('refuses a POSITION id that names an attribute of another type', async () => {
@@ -285,6 +294,67 @@ describe('loadPnts and the streaming decoder: Draco tiles', () => {
   it('loadPnts states no step for an uncompressed tile', async () => {
     const cloud = await loadPnts(plainPntsTile(positions, rgb));
     expect(cloud.metadata?.dracoPositionStep).toBeUndefined();
+  });
+
+  it.each([true, false])(
+    'loadPnts opens a tile whose stream also holds batch-table properties and names what it does not keep (sequential %s)',
+    async (sequential) => {
+      const encoded = await encodePntsDraco({ positions, rgb, sequential, extra: [new Uint8Array(POINTS).fill(3), new Uint8Array(POINTS).fill(4)] });
+      const tile = dracoPntsTile(encoded, POINTS, {
+        batchTable: {
+          Name: ['a'],
+          Intensity: { byteOffset: 0, componentType: 'UNSIGNED_BYTE', type: 'SCALAR' },
+          Height: { byteOffset: 0, componentType: 'UNSIGNED_BYTE', type: 'SCALAR' },
+          extensions: { [DRACO_PNTS]: { properties: { Intensity: 2, Height: 3 } } },
+        },
+      });
+      const cloud = await loadPnts(tile);
+      expect(cloud.pointCount).toBe(POINTS);
+      const points = globalPoints(cloud);
+      for (let i = 0; i < POINTS; i++) {
+        // The kd-tree method reorders points, so each source point is looked for.
+        const nearest = Math.min(...points.map((p) => Math.max(...p.map((v, a) => Math.abs(v - positions[i * 3 + a])))));
+        expect(nearest).toBeLessThanOrEqual(step14);
+      }
+      expect(cloud.metadata?.dracoPositionStep?.step).toBeCloseTo(step14, 9);
+      expect(cloud.metadata?.loadWarnings).toEqual(['The PNTS batch-table properties Intensity, Height, Name are not kept.']);
+      // The table names the properties whose values its binary section does not hold.
+      expect((await decodePnts(tile)).batchTable?.dracoProperties).toEqual(['Intensity', 'Height']);
+    },
+  );
+
+  it('charges the batch-table properties of a kept batch table against the byte ceiling', async () => {
+    const encoded = await encodePntsDraco({ positions, rgb, extra: [new Uint8Array(POINTS).fill(3)] });
+    const tile = dracoPntsTile(encoded, POINTS, { batchTable: { extensions: { [DRACO_PNTS]: { properties: { Intensity: 2 } } } } });
+    // Stored POSITION 12, RGB 3, Intensity 1 bytes a point, an int32 for each of
+    // the 7 components, and three copies of the decoded 15 bytes a point.
+    const peak = tile.byteLength + encoded.bytes.length + POINTS * (16 + 28) + POINTS * 15 * 3;
+    await expect(decodePnts(tile, { maxDecodedBytes: peak - 1 })).rejects.toThrow(/decoded byte ceiling/);
+    await expect(decodePnts(tile, { maxDecodedBytes: peak })).resolves.toBeTruthy();
+  });
+
+  it('refuses an attribute that neither the feature table nor the batch table names', async () => {
+    const encoded = await encodePntsDraco({ positions, extra: [new Uint8Array(POINTS), new Uint8Array(POINTS)] });
+    const tile = dracoPntsTile(encoded, POINTS, { batchTable: { extensions: { [DRACO_PNTS]: { properties: { Intensity: 1 } } } } });
+    await expect(loadPnts(tile)).rejects.toThrow('the Draco stream holds attribute 2, which 3DTILES_draco_point_compression does not name');
+  });
+
+  it('loadPnts names an uncompressed batch table the same way', async () => {
+    const named = async (table: Record<string, unknown>) => (await loadPnts(plainPntsTile(positions, rgb, table))).metadata?.loadWarnings;
+    expect(await named({ Height: [1] })).toEqual(['The PNTS batch-table property Height is not kept.']);
+    expect(await named({ Height: [1], extensions: { '3DTILES_batch_table_hierarchy': {} }, extras: {} }))
+      .toEqual(['The PNTS batch-table properties Height, 3DTILES_batch_table_hierarchy are not kept.']);
+    const many = Object.fromEntries(Array.from({ length: 23 }, (_, i) => [i === 0 ? 'x'.repeat(90) : `p${i}`, [0]]));
+    expect((await named(many))?.[0]).toMatch(/ x{60}\.\.\., p1, .*, p19 and 3 more are not kept\.$/);
+    expect(await named({})).toBeUndefined();
+  });
+
+  it('loadPnts says that batch ids are not kept', async () => {
+    const encoded = await encodePntsDraco({ positions, batchIds: new Uint16Array([0, 1, 0, 1, 0, 1]) });
+    const load = async (batchTable?: Record<string, unknown>) =>
+      (await loadPnts(dracoPntsTile(encoded, POINTS, { featureTable: { BATCH_LENGTH: 2 }, batchTable }))).metadata?.loadWarnings;
+    expect(await load()).toEqual(['The PNTS batch ids are not kept.']);
+    expect(await load({ Name: ['a', 'b'] })).toEqual(['The PNTS batch-table property Name is not kept, and neither are the batch ids.']);
   });
 
   it('PntsChunkDecoder decodes a Draco tile and keeps the largest placed step', async () => {
