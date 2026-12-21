@@ -14,7 +14,7 @@ import { MAX_WHOLE_FILE_BYTES } from './loadPlan';
 import { DEFAULT_ZIP_READ_LIMITS, readZipDirectory, readZipEntry, zipEntryBlob, ZipReadError, type ZipDirEntry, type ZipReadLimits } from './zipRead';
 import { rememberArchiveName } from './archiveSource';
 import { displayEntryName } from '../export/safeText';
-import { archiveBaseName as baseName, archiveRefusal as refuse, isArchiveMetadata as isMetadata, pickOneScan } from './archivePick';
+import { archiveRefusal as refuse, isArchiveMetadata as isMetadata, pickOneScan, scanFileName } from './archivePick';
 
 const REVIEW_MANIFEST = 'review.json';
 
@@ -65,7 +65,7 @@ export async function scanFromZip(file: File, opts: { maxBytes?: number } = {}):
     throw refuse('This ZIP is a review package. Rename it to end in .olvreview and open it.');
   }
   const entry = pickOneScan(files, 'ZIP');
-  const name = baseName(entry.name);
+  const name = scanFileName(entry.name);
   if (entry.method === 8 && entry.size > maxBytes) throw refuse(zipScanTooLargeMessage(name, maxBytes), 'memory-constraint');
   let inner: File;
   try {

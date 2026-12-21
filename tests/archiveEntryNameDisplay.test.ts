@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { crc32 } from '../src/convert/zipStore';
 import { displayEntryName, MAX_DISPLAY_NAME_CHARS } from '../src/export/safeText';
-import { pickOneScan } from '../src/io/archivePick';
+import { MAX_SCAN_FILE_NAME_CHARS, pickOneScan, scanFileName } from '../src/io/archivePick';
 import { LoadError } from '../src/io/loadErrors';
 import { readTarEntries, TarReadError } from '../src/io/tarRead';
 import { scanFromTar } from '../src/io/untarScan';
@@ -54,6 +54,29 @@ describe('displayEntryName', () => {
     expect(cut).toBe(`${'x'.repeat(MAX_DISPLAY_NAME_CHARS)}\u2026`);
     const astral = `${'x'.repeat(MAX_DISPLAY_NAME_CHARS - 1)}\u{1f600}tail`;
     expect(displayEntryName(astral)).toBe(`${'x'.repeat(MAX_DISPLAY_NAME_CHARS - 1)}\u2026`);
+  });
+});
+
+describe('names that show as nothing beyond the unsafe-name classes', () => {
+  it('replaces the grapheme joiner, variation selectors, annotation and tag characters', () => {
+    expect(displayEntryName('a\u034fb\ufe0fc\ufff9d\u{e0041}e\u3164f.las')).toBe('a\ufffdb\ufffdc\ufffdd\ufffde\ufffdf.las');
+  });
+});
+
+describe('the name of the scan opened from an archive', () => {
+  it('keeps a short base name whole and cuts a long one before its extension', () => {
+    expect(scanFileName('site/tile 01.las')).toBe('tile 01.las');
+    const cut = scanFileName(`dir/${LONG}`);
+    expect(cut.length).toBe(MAX_SCAN_FILE_NAME_CHARS);
+    expect(cut.endsWith('\u2026.las')).toBe(true);
+    expect(scanFileName(`${'z'.repeat(200)}`)).toBe(`${'z'.repeat(MAX_SCAN_FILE_NAME_CHARS - 1)}\u2026`);
+  });
+
+  it('gives a tar scan with a 60,000-character name a short name that keeps its extension', async () => {
+    const las = new Uint8Array(400);
+    const out = await scanFromTar(new File([tarOf([{ name: 'short', pax: { path: LONG }, data: las }]) as BlobPart], 'a.tar'));
+    expect(out.name.length).toBe(MAX_SCAN_FILE_NAME_CHARS);
+    expect(out.name.endsWith('.las')).toBe(true);
   });
 });
 

@@ -22,6 +22,26 @@ export function archiveBaseName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
 }
 
+/** Longest name, in UTF-16 code units, given to the scan opened from an archive. */
+export const MAX_SCAN_FILE_NAME_CHARS = 120;
+
+/**
+ * The name of the File opened from an archive entry: its base name, cut to
+ * {@link MAX_SCAN_FILE_NAME_CHARS} with an ellipsis before the extension, so
+ * the format is still read from the extension and the name stays short where
+ * it is shown.
+ */
+export function scanFileName(path: string, max = MAX_SCAN_FILE_NAME_CHARS): string {
+  const base = archiveBaseName(path);
+  if (base.length <= max) return base;
+  const dot = base.lastIndexOf('.');
+  const ext = dot > 0 && base.length - dot <= 16 ? base.slice(dot) : '';
+  let stem = base.slice(0, max - ext.length - 1);
+  // Keep whole code points: drop a high surrogate left at the end.
+  if (/[\ud800-\udbff]$/.test(stem)) stem = stem.slice(0, -1);
+  return `${stem}\u2026${ext}`;
+}
+
 /** True for macOS metadata and names that end in a slash (directories). */
 export function isArchiveMetadata(path: string): boolean {
   const base = archiveBaseName(path);

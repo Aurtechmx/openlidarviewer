@@ -11,7 +11,7 @@
  * are checked per file when each is read.
  */
 import type { RemoteIdentity } from '../io/remoteSourceIdentity';
-import { unsafeEntryName } from '../export/safeText';
+import { displayEntryName, unsafeEntryName } from '../export/safeText';
 import type { ZipDirEntry } from '../io/zipRead';
 
 export const REVIEW_PACKAGE_FORMAT = 'olv-review-package';
@@ -185,7 +185,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
       continue;
     }
     if (unsafeEntryName(a.path) || a.path === REVIEW_MANIFEST_PATH) {
-      fail(`The artifact path "${a.path}" is not allowed.`);
+      fail(`The artifact path "${displayEntryName(a.path)}" is not allowed.`);
       continue;
     }
     if (!['session', 'report', 'thumbnail', 'attachment', 'comparison', 'source', 'image'].includes(a.type)) {

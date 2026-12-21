@@ -50,6 +50,16 @@ export function singleLine(text: string): string {
   return text.replace(CONTROL, ' ').replace(INVISIBLE, '');
 }
 
+/**
+ * More characters that show as nothing, replaced only where an archive name is
+ * shown in a message: the combining grapheme joiner, the Hangul fillers, the
+ * Khmer inherent vowels, variation selectors, the interlinear annotation
+ * characters and the tag characters (U+E0000 to U+E007F, as surrogate pairs).
+ * They stay out of the unsafe-name check because emoji and flag sequences use
+ * some of them.
+ */
+const DISPLAY_INVISIBLE = /[\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0\ufe00-\ufe0f\ufff9-\ufffb]|\udb40[\udc00-\udc7f]/g;
+
 /** Longest file name shown in a message, in UTF-16 code units, before the ellipsis. */
 export const MAX_DISPLAY_NAME_CHARS = 120;
 
@@ -69,7 +79,7 @@ export function displayEntryName(name: string, max = MAX_DISPLAY_NAME_CHARS): st
     if (/[\ud800-\udbff]$/.test(shown)) shown = shown.slice(0, -1);
     cut = true;
   }
-  shown = shown.replace(CONTROL, '\ufffd').replace(INVISIBLE, '\ufffd');
+  shown = shown.replace(CONTROL, '\ufffd').replace(INVISIBLE, '\ufffd').replace(DISPLAY_INVISIBLE, '\ufffd');
   return cut ? `${shown}\u2026` : shown;
 }
 
