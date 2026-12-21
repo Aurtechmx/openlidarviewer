@@ -65,6 +65,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 ### Fixed
 
+- A saved session, its data credits and a review package keep a remote scan's URL without its user name, password, query string and fragment, built-in catalog addresses included, so a key or token in the URL is not written to the file. An S3 `versionId` of letters, digits, `.`, `_` and `-` stays. Reading a session or review package drops the query from each address in it, and a review package's stream address matches the reopened stream.
 - Flow Pulse drainage lines, traced paths and catchments, and the Terrain Access map and route, are drawn in 3D centred on the DTM cells they were computed from, the same placement as the contours drawn over that terrain.
 - Closing a scan releases the analysis result that the Analyse panel's map tiles held.
 - On a scan whose heights are in US survey feet, an imperial Height measurement reads in US survey feet, labelled "US ft", on screen and in the scan report.
