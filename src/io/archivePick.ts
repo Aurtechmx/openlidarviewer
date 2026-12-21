@@ -27,6 +27,11 @@ export function isArchiveMetadata(path: string): boolean {
   return path.startsWith('__MACOSX/') || base.startsWith('._') || base === '.DS_Store' || base === '';
 }
 
+/** True for a name the archive readers open as a scan: `.las` or `.laz`, COPC included. */
+export function isScanName(path: string): boolean {
+  return SCAN_NAME.test(path);
+}
+
 function listNames(names: readonly string[]): string {
   const shown = names.slice(0, NAMES_SHOWN).join(', ');
   return names.length > NAMES_SHOWN ? `${shown} and ${names.length - NAMES_SHOWN} more` : shown;
@@ -37,7 +42,7 @@ function listNames(names: readonly string[]): string {
  * archive in the refusal: `ZIP` or `tar archive`.
  */
 export function pickOneScan<T extends { readonly name: string }>(files: readonly T[], label: string): T {
-  const scans = files.filter((e) => SCAN_NAME.test(e.name));
+  const scans = files.filter((e) => isScanName(e.name));
   if (scans.length === 0) {
     throw archiveRefusal(files.length === 0
       ? `This ${label} holds no LAS, LAZ or COPC file. It is empty.`

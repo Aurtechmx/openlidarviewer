@@ -103,6 +103,9 @@ ELITE_*.md
 !/tests/fixtures/copc/terrain-access-utm.copc.laz
 # laspy's paged-hierarchy COPC test file (33 KB), used by the COPC range tests.
 !/tests/fixtures/las-laspy/simple_with_page.copc.laz
+# Small tar archives made by bsdtar, used by the tar reader tests.
+!/tests/fixtures/tar/*.tar
+!/tests/fixtures/tar/*.tar.gz
 
 # Generated reproducibility artifacts (regenerate with npm run repro)
 benchmarks/out/

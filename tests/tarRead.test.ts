@@ -138,13 +138,13 @@ describe('reading a tar archive', () => {
     expect(err.code).toBe('duplicate');
   });
 
-  it('refuses links, devices, FIFOs, sparse files and global pax headers', async () => {
+  it('refuses a link, device or FIFO named as a scan, a sparse file and a global pax header', async () => {
     const cases: Array<[TarTestEntry, string]> = [
       [{ name: 'a.las', type: '2' }, '"a.las" is a link. Only regular files are read from a tar archive. Extract the scan and open it.'],
       [{ name: 'a.las', type: '1' }, '"a.las" is a link. Only regular files are read from a tar archive. Extract the scan and open it.'],
-      [{ name: 'dev', type: '3' }, '"dev" is a device or FIFO. Only regular files are read from a tar archive. Extract the scan and open it.'],
-      [{ name: 'dev', type: '4' }, '"dev" is a device or FIFO. Only regular files are read from a tar archive. Extract the scan and open it.'],
-      [{ name: 'fifo', type: '6' }, '"fifo" is a device or FIFO. Only regular files are read from a tar archive. Extract the scan and open it.'],
+      [{ name: 'dev.las', type: '3' }, '"dev.las" is a device or FIFO. Only regular files are read from a tar archive. Extract the scan and open it.'],
+      [{ name: 'dev.laz', type: '4' }, '"dev.laz" is a device or FIFO. Only regular files are read from a tar archive. Extract the scan and open it.'],
+      [{ name: 'fifo.las', type: '6' }, '"fifo.las" is a device or FIFO. Only regular files are read from a tar archive. Extract the scan and open it.'],
       [{ name: 'a.las', type: 'S', gnu: true }, '"a.las" is a sparse file, which OLV does not read. Extract the scan and open it.'],
       [{ name: 'a.las', pax: { 'GNU.sparse.major': '1', 'GNU.sparse.minor': '0' } }, '"a.las" is a sparse file, which OLV does not read. Extract the scan and open it.'],
       [{ name: 'pax_global_header', type: 'g' }, 'This tar archive has a global pax header, which OLV does not read. Extract the scan and open it.'],
@@ -157,10 +157,64 @@ describe('reading a tar archive', () => {
     }
   });
 
+  it('skips links, devices and FIFOs that are not named as scans', async () => {
+    const laz = fixture('tiny.laz');
+    const out = await scanFromTar(tarFile([
+      { name: 'survey/tiny.laz', data: laz },
+      { name: 'latest', type: '2' },
+      { name: 'copy', type: '1' },
+      { name: 'dev', type: '3' },
+      { name: 'pipe', type: '6' },
+      { name: 'deep', type: '2', gnu: true, longLink: `${'survey/'.repeat(20)}tiny.laz` },
+    ]));
+    expect(out.name).toBe('tiny.laz');
+    expect(new Uint8Array(await out.arrayBuffer())).toEqual(laz);
+  });
+
+  it('opens archives made by bsdtar with binary extended attributes', async () => {
+    // pier/tiny.laz and pier/readme.txt with AppleDouble files and SCHILY.xattr records holding binary values.
+    const laz = fixture('tiny.laz');
+    let out = await scanFromTar(new File([fixture('tar/bsdtar-default.tar') as BlobPart], 'pier.tar'));
+    expect(out.name).toBe('tiny.laz');
+    expect(new Uint8Array(await out.arrayBuffer())).toEqual(laz);
+
+    const tar = await gunzipIfGzip(new File([fixture('tar/bsdtar-default.tar.gz') as BlobPart], 'pier.tar.gz'));
+    expect(tar.name).toBe('pier.tar');
+    out = await scanFromTar(tar, { archiveName: 'pier.tar.gz' });
+    expect(new Uint8Array(await out.arrayBuffer())).toEqual(laz);
+
+    // The same folder beside a symbolic link `latest -> pier/tiny.laz`.
+    out = await scanFromTar(new File([fixture('tar/bsdtar-symlink.tar') as BlobPart], 'pier.tar'));
+    expect(out.name).toBe('tiny.laz');
+    expect(new Uint8Array(await out.arrayBuffer())).toEqual(laz);
+  });
+
+  it('skips pax values that are not UTF-8 under keys it does not use, but not in a path', async () => {
+    const binary = new Uint8Array([0x01, 0x02, 0x00, 0xd4, 0xff, 0xfe, 0x80]);
+    const las = fixture('tiny.las');
+    const out = await scanFromTar(tarFile([{ name: 'tiny.las', pax: { 'SCHILY.xattr.com.apple.provenance': binary, 'LIBARCHIVE.xattr.x': 'AQIA' }, data: las }]));
+    expect(new Uint8Array(await out.arrayBuffer())).toEqual(las);
+    const err = await tarError(readTarEntries(tarFile([{ name: 'x', pax: { path: new Uint8Array([0x61, 0xff, 0x2e, 0x6c, 0x61, 0x73]) }, data: enc('LASF') }])));
+    expect(err.code).toBe('name');
+  });
+
+  it('reads a last entry with no block padding', async () => {
+    const tar = tarOf([{ name: 'a.las', data: enc('LASF') }], { end: false }).slice(0, 512 + 4);
+    const entries = await readTarEntries(new Blob([tar as BlobPart]));
+    expect(entries.map((e) => [e.name, e.size])).toEqual([['a.las', 4]]);
+  });
+
   it('refuses an archive past the entry cap', async () => {
     const entries = Array.from({ length: 4 }, (_, i) => ({ name: `f${i}.txt`, data: enc('x') }));
     const err = await tarError(readTarEntries(tarFile(entries), { maxEntries: 3, maxMetaBytes: 1024 }));
     expect(err.code).toBe('limit');
+    expect(err.message).toBe('The tar archive holds more than 3 entries.');
+  });
+
+  it('names headers, not entries, when the header cap is reached', async () => {
+    const roots = Array.from({ length: 5 }, () => ({ name: './', type: '5' }));
+    const err = await tarError(readTarEntries(tarFile(roots), { maxEntries: 1, maxMetaBytes: 1024 }));
+    expect(err.message).toBe('The tar archive has more than 4 headers.');
   });
 
   it('refuses a pax header past the size cap', async () => {
@@ -204,9 +258,17 @@ describe('opening a .tar.gz', () => {
     expect(archiveNameOf(out)).toBe('job.tar.gz');
   });
 
-  it('names the tar inside a .tgz', async () => {
-    const gz = new File([await gzip(tarOf([{ name: 'a.las', data: fixture('tiny.las') }])) as BlobPart], 'job.tgz');
-    expect((await gunzipIfGzip(gz)).name).toBe('job.tar');
+  it('names the tar inside a .tgz, and inside a misnamed .las.gz', async () => {
+    const tar = await gzip(tarOf([{ name: 'a.las', data: fixture('tiny.las') }]));
+    expect((await gunzipIfGzip(new File([tar as BlobPart], 'job.tgz'))).name).toBe('job.tar');
+    expect((await gunzipIfGzip(new File([tar as BlobPart], 'site.las.gz'))).name).toBe('site.tar');
+  });
+
+  it('names the tar when the cap is reached before one whole tar header', async () => {
+    const head = tarHeader({ name: 'a.las' }, 0).slice(0, 300);
+    const gz = new File([await gzip(head) as BlobPart], 'job.tar.gz');
+    const err = await refusal(gunzipIfGzip(gz, { maxBytes: 299 }));
+    expect(err.message).toBe(gzipTooLargeMessage(299, 'tar'));
   });
 
   it('refuses a .tar.gz past the gzip cap, naming the tar', async () => {

@@ -7,10 +7,12 @@
  *
  * Every header is checked before it is trusted: the ustar magic, the header
  * checksum, and octal (or GNU base-256) number fields. A pax `path` or `size`
- * record and a GNU long name (`L`) override the header fields. Names must be
- * safe relative paths (export/safeText.ts) and unique. Sparse files, hard and
- * symbolic links, devices, FIFOs, global pax headers and other entry types
- * are refused, as is an entry whose data runs past the end of the file.
+ * record and a GNU long name (`L`) override the header fields; other pax
+ * records (extended attributes, times) are skipped undecoded. Names must be
+ * safe relative paths (export/safeText.ts) and unique. Links, devices and
+ * FIFOs are listed with no data for the caller to judge (untarScan.ts).
+ * Sparse files, global pax headers and other entry types are refused, as is
+ * an entry whose data runs past the end of the file.
  */
 import { unsafeEntryName } from '../export/safeText';
 
@@ -40,11 +42,14 @@ export const DEFAULT_TAR_READ_LIMITS: TarReadLimits = {
   maxMetaBytes: 64 * 1024,
 };
 
-/** One regular file or directory in the archive. */
+/**
+ * One entry in the archive. `link` is a hard or symbolic link and `special` a
+ * device or FIFO; neither has data to read.
+ */
 export interface TarEntry {
   /** Relative path with `/` separators; a directory has no trailing slash. */
   readonly name: string;
-  readonly kind: 'file' | 'directory';
+  readonly kind: 'file' | 'directory' | 'link' | 'special';
   /** Data size in bytes. */
   readonly size: number;
   /** Offset of the entry's first data byte in the archive. */
@@ -137,9 +142,14 @@ function decodeName(bytes: Uint8Array): string {
   }
 }
 
-/** Parse pax records (`<length> <key>=<value>\n`), each length counting the whole record. */
-function parsePax(data: Uint8Array): Map<string, string> {
-  const out = new Map<string, string>();
+/**
+ * Parse pax records (`<length> <key>=<value>\n`), each length counting the
+ * whole record. Values stay as bytes: extended attribute records
+ * (`SCHILY.xattr.*`, `LIBARCHIVE.xattr.*`) hold binary data, so only the
+ * values this reader uses are decoded.
+ */
+function parsePax(data: Uint8Array): Map<string, Uint8Array> {
+  const out = new Map<string, Uint8Array>();
   let pos = 0;
   while (pos < data.length) {
     if (data[pos] === 0) break;
@@ -156,14 +166,7 @@ function parsePax(data: Uint8Array): Map<string, string> {
     const record = data.subarray(p + 1, pos + len - 1);
     const eq = record.indexOf(0x3d);
     if (eq <= 0) throw new TarReadError('corrupt', 'A pax header record has no key.');
-    const key = latin1.decode(record.subarray(0, eq));
-    let value: string;
-    try {
-      value = utf8.decode(record.subarray(eq + 1));
-    } catch {
-      throw new TarReadError('name', `The pax ${key} value is not valid UTF-8.`);
-    }
-    out.set(key, value);
+    out.set(latin1.decode(record.subarray(0, eq)), record.subarray(eq + 1));
     pos += len;
   }
   return out;
@@ -179,13 +182,25 @@ function stripDotSlash(name: string): string {
 const LINK_TYPES = new Set(['1', '2']);
 const DEVICE_TYPES = new Set(['3', '4', '6']);
 
+/** The refusal for a link, device or FIFO entry that the caller needs as a file. */
+export function notRegularError(entry: TarEntry): TarReadError {
+  return entry.kind === 'link'
+    ? new TarReadError('unsupported', `"${entry.name}" is a link. Only regular files are read from a tar archive.`, entry.name)
+    : new TarReadError('unsupported', `"${entry.name}" is a device or FIFO. Only regular files are read from a tar archive.`, entry.name);
+}
+
 function typeRefusal(type: string, name: string): TarReadError {
-  if (type === 'K') return new TarReadError('unsupported', 'This tar archive holds a link. Only regular files are read from a tar archive.');
-  if (LINK_TYPES.has(type)) return new TarReadError('unsupported', `"${name}" is a link. Only regular files are read from a tar archive.`, name);
-  if (DEVICE_TYPES.has(type)) return new TarReadError('unsupported', `"${name}" is a device or FIFO. Only regular files are read from a tar archive.`, name);
   if (type === 'S') return new TarReadError('unsupported', `"${name}" is a sparse file, which OLV does not read.`, name);
   if (type === 'g') return new TarReadError('unsupported', 'This tar archive has a global pax header, which OLV does not read.');
   return new TarReadError('unsupported', `"${name}" has the tar entry type "${type}", which OLV does not read.`, name);
+}
+
+function entryKind(type: string): TarEntry['kind'] | null {
+  if (type === '0' || type === '7') return 'file';
+  if (type === '5') return 'directory';
+  if (LINK_TYPES.has(type)) return 'link';
+  if (DEVICE_TYPES.has(type)) return 'special';
+  return null;
 }
 
 /** Read and check every header in the archive. */
@@ -193,65 +208,80 @@ export async function readTarEntries(blob: Blob, limits: TarReadLimits = DEFAULT
   if (blob.size < BLOCK) throw new TarReadError('not-tar', 'The file is not a tar archive.');
   const entries: TarEntry[] = [];
   const seen = new Set<string>();
-  let pax: Map<string, string> | null = null;
+  let pax: Map<string, Uint8Array> | null = null;
   let longName: string | null = null;
+  let longLink = false;
+  let sawEntry = false;
   let pos = 0;
-  // Each file can carry a pax and a long-name header, so the header count is capped at three per entry.
-  const maxHeaders = limits.maxEntries * 3;
+  // Each entry can carry a pax, a long-name and a long-link header, so the header count is capped at four per entry.
+  const maxHeaders = limits.maxEntries * 4;
   let headers = 0;
   for (;;) {
+    const pending = pax !== null || longName !== null || longLink;
     if (pos + BLOCK > blob.size) {
-      // An archive cut at a block boundary after a whole entry is read as ended; a cut header is not.
-      if (pos === blob.size && pax === null && longName === null && entries.length > 0) break;
+      // An archive that stops after a whole entry, with or without its block padding or end blocks, is read as ended; a cut header is not.
+      if (pos >= blob.size && !pending && sawEntry) break;
       throw new TarReadError('truncated', 'The tar archive ends inside a header.');
     }
     const h = new Uint8Array(await blob.slice(pos, pos + BLOCK).arrayBuffer());
     if (isZeroBlock(h)) {
-      if (pax !== null || longName !== null) throw new TarReadError('corrupt', 'The tar archive ends after a pax or long-name header with no file.');
+      if (pending) throw new TarReadError('corrupt', 'The tar archive ends after a pax or long-name header with no file.');
       break;
     }
     if (!hasUstarMagic(h)) {
       throw new TarReadError(pos === 0 ? 'not-tar' : 'corrupt', pos === 0 ? 'The file is not a ustar, pax or GNU tar archive.' : 'A tar header has no ustar magic.');
     }
-    if (++headers > maxHeaders) throw new TarReadError('limit', `The tar archive holds more than ${limits.maxEntries} entries.`);
+    if (++headers > maxHeaders) throw new TarReadError('limit', `The tar archive has more than ${maxHeaders} headers.`);
     if (!checksumOk(h)) throw new TarReadError('checksum', 'A tar header checksum does not match.');
     const type = h[156] === 0 ? '0' : String.fromCharCode(h[156]!);
     let size = readNumber(h, 124, 12, 'size');
     const dataOffset = pos + BLOCK;
 
-    if (type === 'x' || type === 'L') {
-      if (size > limits.maxMetaBytes) throw new TarReadError('limit', `A ${type === 'x' ? 'pax header' : 'long name'} is larger than ${limits.maxMetaBytes} bytes.`);
-      if ((type === 'x' && pax !== null) || (type === 'L' && longName !== null)) {
+    if (type === 'x' || type === 'L' || type === 'K') {
+      if (size > limits.maxMetaBytes) throw new TarReadError('limit', `A ${type === 'x' ? 'pax header' : type === 'L' ? 'long name' : 'long link target'} is larger than ${limits.maxMetaBytes} bytes.`);
+      if ((type === 'x' && pax !== null) || (type === 'L' && longName !== null) || (type === 'K' && longLink)) {
         throw new TarReadError('corrupt', 'Two pax or long-name headers in a row describe the same file.');
       }
       if (dataOffset + size > blob.size) throw new TarReadError('truncated', 'The tar archive ends inside a header.');
-      const data = new Uint8Array(await blob.slice(dataOffset, dataOffset + size).arrayBuffer());
-      if (type === 'x') pax = parsePax(data);
-      else longName = decodeName(cString(data, 0, data.length));
+      if (type === 'K') {
+        // A GNU long link target: the target is never followed, so it is not read.
+        longLink = true;
+      } else {
+        const data = new Uint8Array(await blob.slice(dataOffset, dataOffset + size).arrayBuffer());
+        if (type === 'x') pax = parsePax(data);
+        else longName = decodeName(cString(data, 0, data.length));
+      }
       pos = dataOffset + Math.ceil(size / BLOCK) * BLOCK;
       continue;
     }
 
     let raw: string;
-    if (pax?.has('path')) raw = pax.get('path')!;
+    const paxPath = pax?.get('path');
+    if (paxPath !== undefined) raw = decodeName(paxPath);
     else if (longName !== null) raw = longName;
     else {
       const base = decodeName(cString(h, 0, 100));
       const prefix = isPosixUstar(h) ? decodeName(cString(h, 345, 155)) : '';
       raw = prefix ? `${prefix}/${base}` : base;
     }
-    if (pax?.has('size')) {
-      const v = pax.get('size')!;
+    const paxSize = pax?.get('size');
+    if (paxSize !== undefined) {
+      const v = latin1.decode(paxSize);
       if (!/^\d{1,16}$/.test(v) || Number(v) > Number.MAX_SAFE_INTEGER) throw new TarReadError('number', `The pax size of "${raw}" is not a whole number.`, raw);
       size = Number(v);
     }
     const sparse = pax !== null && [...pax.keys()].some((k) => k.startsWith('GNU.sparse.'));
     pax = null;
     longName = null;
+    longLink = false;
+    sawEntry = true;
 
     if (sparse) throw typeRefusal('S', raw);
     const isDir = type === '5';
-    if (!isDir && type !== '0' && type !== '7') throw typeRefusal(type, raw);
+    const kind = entryKind(type);
+    if (kind === null) throw typeRefusal(type, raw);
+    // A symbolic link, device or FIFO has no data. A hard link can carry data in a pax archive, which is stepped over.
+    if (type === '2' || kind === 'special') size = 0;
 
     let name = stripDotSlash(raw);
     if (isDir) name = name.replace(/\/+$/, '');
@@ -267,7 +297,7 @@ export async function readTarEntries(blob: Blob, limits: TarReadLimits = DEFAULT
       if (entries.length >= limits.maxEntries) throw new TarReadError('limit', `The tar archive holds more than ${limits.maxEntries} entries.`);
       if (isDir) size = 0;
       if (dataOffset + size > blob.size) throw new TarReadError('truncated', `"${name}" runs past the end of the tar archive.`, name);
-      entries.push({ name, kind: isDir ? 'directory' : 'file', size, dataOffset });
+      entries.push({ name, kind, size, dataOffset });
     }
     pos = dataOffset + Math.ceil((isDir ? 0 : size) / BLOCK) * BLOCK;
   }

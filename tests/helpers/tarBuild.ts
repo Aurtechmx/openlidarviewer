@@ -14,10 +14,12 @@ export interface TarTestEntry {
   prefix?: string;
   gnu?: boolean;
   badChecksum?: boolean;
-  /** pax records written in an `x` header before this entry. */
-  pax?: Record<string, string>;
+  /** pax records written in an `x` header before this entry; a byte value is written as is. */
+  pax?: Record<string, string | Uint8Array>;
   /** GNU long name written in an `L` header before this entry. */
   longName?: string;
+  /** GNU long link target written in a `K` header before this entry. */
+  longLink?: string;
 }
 
 function octal(value: number, width: number): string {
@@ -54,15 +56,25 @@ export function tarPadded(data: Uint8Array): Uint8Array {
   return out;
 }
 
-function paxRecords(records: Record<string, string>): Uint8Array {
-  let text = '';
+function concat(parts: readonly Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+}
+
+function paxRecords(records: Record<string, string | Uint8Array>): Uint8Array {
+  const out: Uint8Array[] = [];
   for (const [k, v] of Object.entries(records)) {
-    const body = ` ${k}=${v}\n`;
+    const body = concat([enc(` ${k}=`), typeof v === 'string' ? enc(v) : v, enc('\n')]);
     let len = body.length + 1;
     while (String(len).length + body.length !== len) len = String(len).length + body.length;
-    text += `${len}${body}`;
+    out.push(enc(String(len)), body);
   }
-  return enc(text);
+  return concat(out);
 }
 
 /** A tar archive built in memory. `end: false` leaves out the two zero blocks. */
@@ -73,6 +85,10 @@ export function tarOf(entries: TarTestEntry[], opts: { end?: boolean } = {}): Ui
       const recs = paxRecords(e.pax);
       parts.push(tarHeader({ name: 'PaxHeader', type: 'x', gnu: e.gnu }, recs.length), tarPadded(recs));
     }
+    if (e.longLink !== undefined) {
+      const target = enc(`${e.longLink}\0`);
+      parts.push(tarHeader({ name: '././@LongLink', type: 'K', gnu: true }, target.length), tarPadded(target));
+    }
     if (e.longName !== undefined) {
       const nameBytes = enc(`${e.longName}\0`);
       parts.push(tarHeader({ name: '././@LongLink', type: 'L', gnu: true }, nameBytes.length), tarPadded(nameBytes));
@@ -81,12 +97,5 @@ export function tarOf(entries: TarTestEntry[], opts: { end?: boolean } = {}): Ui
     parts.push(tarHeader(e, data.length), tarPadded(data));
   }
   if (opts.end !== false) parts.push(new Uint8Array(1024));
-  const total = parts.reduce((n, p) => n + p.length, 0);
-  const out = new Uint8Array(total);
-  let o = 0;
-  for (const p of parts) {
-    out.set(p, o);
-    o += p.length;
-  }
-  return out;
+  return concat(parts);
 }

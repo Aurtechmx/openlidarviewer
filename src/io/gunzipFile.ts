@@ -34,11 +34,12 @@ const HEAD_BYTES = 512;
 
 /**
  * `site.las.gz` becomes `site.las`; a `.gz` with no inner extension becomes LAS.
- * A tar is named `site.tar` from `site.tar.gz`, `site.tgz` or `site.gz`.
+ * A tar is named `site.tar` from `site.tar.gz`, `site.tgz`, `site.gz` or a
+ * misnamed `site.las.gz`.
  */
 function innerName(name: string, inner: 'las' | 'tar'): string {
   if (inner === 'tar') {
-    const bare = name.replace(/\.tgz$/i, '').replace(/\.(gz|gzip)$/i, '');
+    const bare = name.replace(/\.tgz$/i, '').replace(/\.(gz|gzip)$/i, '').replace(/\.(las|laz)$/i, '');
     return /\.tar$/i.test(bare) ? bare : `${bare}.tar`;
   }
   const bare = name.replace(/\.(gz|gzip)$/i, '');
@@ -84,7 +85,10 @@ export async function gunzipIfGzip(
         inner = classify(await headOf(parts));
         if (inner === null) throw new LoadError('unsupported-format', GZIP_NOT_LAS, undefined, { userFacing: true });
       }
-      if (total > maxBytes) throw new LoadError('memory-constraint', gzipTooLargeMessage(maxBytes, inner ?? 'las'), undefined, { userFacing: true });
+      if (total > maxBytes) {
+        const known = inner ?? classify(await headOf(parts)) ?? 'las';
+        throw new LoadError('memory-constraint', gzipTooLargeMessage(maxBytes, known), undefined, { userFacing: true });
+      }
     }
   } catch (err) {
     reader.cancel().catch(() => {});
