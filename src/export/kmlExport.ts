@@ -52,6 +52,9 @@ import {
   ANTIMERIDIAN_SPLIT_NOTE,
   poleRingNote,
   poleVertexNote,
+  poleEdgeNote,
+  poleEdgeRing,
+  type PoleEdgeRing,
   ringFrame,
   type RingFrame,
   type RingParts,
@@ -497,21 +500,22 @@ function kmlLineParts(m: Measurement, input: KmlExportInput, withAltitude: boole
  * An area's ring split at the 180° meridian into counterclockwise polygons,
  * the GeoJSON writer's rule (see antimeridianRingParts), or why it is
  * withheld. A ring round a pole is closed along 180° and that pole; a vertex
- * at a pole is written as two vertices there. Altitude is kept only when it
- * is written.
+ * at a pole, or one put on an edge through a pole (`poleEdge`), is written
+ * as two vertices there. Altitude is kept only when it is written.
  */
 function kmlRingParts(
   m: Measurement,
   input: KmlExportInput,
   withAltitude: boolean,
   frame: () => RingFrame,
+  poleEdge: PoleEdgeRing | null,
 ): RingParts | { withheld: string } {
   const crossing = ringCrossingWithheld(m, input.up, input.unitToMetres, input.verticalUnitToMetres);
   if (crossing) return { withheld: crossing };
-  return antimeridianRingParts(m.points.map((p) => input.toLonLat(p)), (q, d) => {
+  return antimeridianRingParts(poleEdge?.positions ?? m.points.map((p) => input.toLonLat(p)), (q, d) => {
     const r = [Number(fmtDeg(q[0], d)), Number(fmtDeg(q[1], d))];
     return withAltitude ? [...r, q[2]] : r;
-  }, frame);
+  }, poleEdge?.frame ?? frame);
 }
 
 /** A <Polygon> with one outer ring, its altitude mode on the Polygon and on the ring. */
@@ -606,15 +610,20 @@ function measurementPlacemark(m: Measurement, input: KmlExportInput): string | n
   // edge test as the GeoJSON writer, on the coordinates as written here. A
   // line or an area is split at 180° into parts; an area round a pole is
   // closed along 180° and the pole. An area with a vertex at a pole that the
-  // source frame holds as one point takes the same path.
+  // source frame holds as one point takes the same path, and so does one with
+  // an edge through such a pole, which gets a vertex there.
   const area = isAreaKind(m.kind);
   let frame: RingFrame | undefined;
   const ringFrameOnce = (): RingFrame => (frame ??= ringFrame(m.points, input.up, (p) => input.toLonLat(p)));
   const poleVertex = area && m.points.length >= 3 && m.points.some((p, i) => atPole(input.toLonLat(p)) && ringFrameOnce().poleIsPoint[i]);
-  const crossing = poleVertex || (m.points.length >= (area ? 3 : 2)
+  // An edge through a pole, with no vertex there, gets one at the pole.
+  const poleEdge = area && m.points.length >= 3
+    ? poleEdgeRing(m.points, m.points.map((p) => input.toLonLat(p)), (p) => input.toLonLat(p), ringFrameOnce)
+    : null;
+  const crossing = poleVertex || poleEdge !== null || (m.points.length >= (area ? 3 : 2)
     && crossesAntimeridian(area ? 'Polygon' : 'LineString', writtenPlan(m.points, input)));
   const split: { parts: number[][][]; decimals?: number; pole?: 1 | -1 | null; poleVertex?: 1 | -1 | null; cut?: boolean } | { withheld: string } | null = !crossing ? null
-    : area ? kmlRingParts(m, input, withAltitude, ringFrameOnce) : kmlLineParts(m, input, withAltitude);
+    : area ? kmlRingParts(m, input, withAltitude, ringFrameOnce, poleEdge) : kmlLineParts(m, input, withAltitude);
   let flat: string | null;
   if (split) flat = 'withheld' in split ? split.withheld : null;
   else flat = withAltitude ? null : kmlCollapse(m, input);
@@ -631,7 +640,7 @@ function measurementPlacemark(m: Measurement, input: KmlExportInput): string | n
     : area ? (parts.length > 1 ? ANTIMERIDIAN_RING_SPLIT_NOTE : ANTIMERIDIAN_RING_CUT_NOTE)
     : parts.length > 1 ? ANTIMERIDIAN_SPLIT_NOTE : null;
   const note = collapsed ?? (pole !== null ? poleRingNote(pole)
-    : atPoleVertex !== null ? poleVertexNote(atPoleVertex, cut) : splitNote);
+    : atPoleVertex !== null ? (poleEdge ? poleEdgeNote(atPoleVertex, cut) : poleVertexNote(atPoleVertex, cut)) : splitNote);
   const desc = description(note ? [...lines, note] : lines);
   if (collapsed) return ['<Placemark>', `<name>${esc(m.name)}</name>`, desc, '</Placemark>'].join('');
   if (parts) {
