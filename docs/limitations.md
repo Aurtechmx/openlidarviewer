@@ -127,11 +127,11 @@ extract it and open the LAS, which streams from disk. This holds for ZIP64
 archives too: archive tools compress a LAS when they zip it, so a ZIP of a large
 LAS made with default settings holds a deflated entry and is refused above
 1 GiB. A scan stored without compression is read in place at any size. A
-`.tar.gz` is decompressed whole in memory, so one whose tar is larger than 1 GiB is
-refused. A ZIP or tar archive opens only when it holds exactly one LAS, LAZ or
+`.tar.gz` is read as it decompresses and only the scan's bytes are held in
+memory; one whose tar decompresses to more than 1 GiB is refused. A ZIP or tar archive opens only when it holds exactly one LAS, LAZ or
 COPC file. Split ZIP archives are not opened. A tar archive is refused when
-that file is a link, device or FIFO, or when the archive holds a sparse file or
-a global pax header.
+that file is a link, device or FIFO, when the archive holds a sparse file, or
+when a global pax header sets the size, name or link target of every entry.
 
 An E57 is decoded whole in memory under a 2,000,000,000-byte ceiling, so a file
 of about 900 MB or more is refused on every device. A smaller file that does not
@@ -151,8 +151,10 @@ positions, normals and vertex colours are decoded, and every decoded vertex
 opens, used by a triangle or not.
 Cancel stops a decode like any other load. The decoder's working memory is not
 bounded by the app. A Draco PNTS tile is checked before decoding against the
-per-tile byte ceiling, charged its stream plus four times its decoded size, and
-the decoder's memory keeps its largest size for the session. The point count in
+per-tile byte ceiling, charged its stream plus four times its decoded size. For
+a single `.pnts` file the decoder's memory keeps its largest size for the
+session; a streamed tileset decodes its Draco tiles in a worker of its own,
+whose memory is released when the tileset is closed. The point count in
 the Draco header must equal POINTS_LENGTH before the decoder runs, and a stream
 that carries Draco metadata or is not a bitstream version 2.0 to 2.3 point cloud
 is refused.

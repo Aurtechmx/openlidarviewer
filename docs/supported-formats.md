@@ -24,7 +24,7 @@ This page lists the formats the viewer reads and writes, and the limits of each.
 | `EPT` | Entwine Point Tile | `ept.json` manifest + hierarchy + tiles; binary and laszip tile decode; local and remote: see [streaming.md](streaming.md) |
 | `.las.gz` | Gzipped LAS | Opens as the LAS or LAZ it holds; decompressed in memory, up to 1 GiB |
 | `.zip` | Zipped scan | Opens when it holds exactly one LAS, LAZ or COPC file, under that file's name; classic and ZIP64 archives are read; a stored file is read in place, including one over 4 GiB; a deflated one is decompressed in memory up to 1 GiB, in either format; a ZIP with no scan or several, split archives, encrypted entries or other compression methods is refused with what it holds |
-| `.tar`, `.tar.gz`, `.tgz` | Tar archive | Opens when it holds exactly one LAS, LAZ or COPC file, under that file's name; ustar, pax and GNU headers are read, extended attributes included; the scan is read in place from a `.tar`, and a `.tar.gz` is decompressed in memory up to 1 GiB; directories, macOS metadata and links, devices or FIFOs not named as a scan are ignored; an archive with no scan or several, a scan that is a link, a sparse file or a global pax header is refused with the reason |
+| `.tar`, `.tar.gz`, `.tgz` | Tar archive | Opens when it holds exactly one LAS, LAZ or COPC file, under that file's name; ustar, pax and GNU headers are read, extended attributes and global pax headers included; the scan is read in place from a `.tar`, and a `.tar.gz` is read as it decompresses, holding only the scan's bytes, with the whole tar capped at 1 GiB; directories, macOS metadata and links, devices or FIFOs not named as a scan are ignored; an archive with no scan or several, a scan that is a link, a sparse file or a global pax header that sets the size, name or link target of every entry is refused with the reason |
 
 ## Plain-text point files
 
@@ -184,7 +184,7 @@ Implicit tiling (a hierarchy described by a subdivision scheme and subtree files
 
 A tile whose content is a nested external `tileset.json` is followed, so a set split across several documents opens as one scene. The count of external documents, the nesting depth and the bytes of one document each have a ceiling that refuses by name, and a document that references itself, directly or around a cycle, is refused.
 
-Other 3D Tiles content does not open. B3DM, I3DM, CMPT and glTF content are refused by name, because mesh tiles need a renderer this viewer does not have. Draco-compressed point tiles stream, and the scan report states the largest position quantisation step of the tiles decoded so far. A streamed tile's batch ids and batch table are not read, so Draco compression of batch-table properties does not stop it opening.
+Other 3D Tiles content does not open. B3DM, I3DM, CMPT and glTF content are refused by name, because mesh tiles need a renderer this viewer does not have. Draco-compressed point tiles stream, decoded in a background worker that closes with the tileset, and the scan report states the largest position quantisation step of the tiles decoded so far. A streamed tile's batch ids and batch table are not read, so Draco compression of batch-table properties does not stop it opening.
 
 Both the single `content` and the 3D Tiles 1.1 `contents[]` array are read, and a tile whose entries are all point clouds streams all of them.
 
@@ -253,7 +253,7 @@ Archives:
 
 - A `.las.gz`, and a deflated scan inside a `.zip`, is decompressed in memory, so one whose scan is larger than 1 GiB is refused. Extract it and open the LAS, which streams from disk. A `.tar.gz` whose tar is larger than 1 GiB is refused the same way.
 - A gzip file holding anything other than LAS, LAZ or a tar archive is not opened.
-- A tar archive whose scan is a link, device or FIFO, or that holds a sparse file or a global pax header, is refused.
+- A tar archive whose scan is a link, device or FIFO, that holds a sparse file, or whose global pax header sets the size, name or link target of every entry, is refused.
 
 ## Notes
 
