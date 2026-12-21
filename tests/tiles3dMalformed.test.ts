@@ -11,7 +11,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { parseTileset } from '../src/io/tiles3d/tileset';
-import { parsePnts } from '../src/io/tiles3d/pnts';
+import { decodePnts, parsePnts } from '../src/io/tiles3d/pnts';
 
 const tileset = (over: Record<string, unknown> = {}, rootOver: Record<string, unknown> = {}) => ({
   asset: { version: '1.0' },
@@ -842,25 +842,25 @@ const withBatchTableJson = (ft: Record<string, unknown>, btJson: Record<string, 
   assemble({ ftJson: ftJsonBytes(ft), ftBin: new Uint8Array(24), btJson: ftJsonBytes(btJson) });
 
 const DRACO = '3DTILES_draco_point_compression';
-const DRACO_MESSAGE = 'PNTS Draco point compression is not supported in this build';
+const BATCH_DRACO_MESSAGE = 'PNTS Draco compression of batch-table properties is not supported in this build';
 
-describe('PNTS Draco refusal', () => {
-  it('refuses a feature table that declares the extension', () => {
+describe('PNTS Draco perimeter', () => {
+  it('refuses a Draco tile on the synchronous path, which cannot decode the stream', () => {
     expect(() =>
-      parsePnts(attributes({ ...twoPoints, extensions: { [DRACO]: { properties: {}, byteOffset: 0, byteLength: 24 } } })),
-    ).toThrow(DRACO_MESSAGE);
+      parsePnts(attributes({ ...twoPoints, extensions: { [DRACO]: { properties: { POSITION: 0 }, byteOffset: 0, byteLength: 24 } } })),
+    ).toThrow(/decodes through decodePnts/);
   });
 
   it('refuses a batch table that declares the extension', () => {
     expect(() => parsePnts(withBatchTableJson(twoPoints, { extensions: { [DRACO]: {} } }))).toThrow(
-      DRACO_MESSAGE,
+      BATCH_DRACO_MESSAGE,
     );
   });
 
-  it('refuses the tile rather than decoding the compressed bytes as positions', () => {
+  it('refuses the tile rather than decoding the compressed bytes as positions', async () => {
     // A tile whose accessors all fit and whose POSITION bytes would decode to
-    // three finite floats. Without the refusal this returns those numbers, and
-    // they are codec state rather than coordinates.
+    // three finite floats. Read as float32 they are codec state rather than
+    // coordinates; decoded as Draco they are not a stream at all.
     const ftBin = new Uint8Array(24);
     new DataView(ftBin.buffer).setFloat32(0, 1.5, true);
     const compressed = assemble({
@@ -870,16 +870,20 @@ describe('PNTS Draco refusal', () => {
       }),
       ftBin,
     });
-    expect(() => parsePnts(compressed)).toThrow(DRACO_MESSAGE);
+    expect(() => parsePnts(compressed)).toThrow(/decodes through decodePnts/);
+    await expect(decodePnts(compressed)).rejects.toThrow(/does not start with the DRACO header/);
   });
 
-  it('refuses the extension before anything else in the feature table is read', () => {
+  it('checks the extension before anything else in the feature table is read', () => {
     // POINTS_LENGTH is nonsense and there is no position array at all, and the
-    // message is still about the compression: on a Draco tile the accessors do
+    // message is still about the extension: on a Draco tile the accessors do
     // not describe the binary, so no complaint about them would be true.
     expect(() =>
       parsePnts(assemble({ ftJson: ftJsonBytes({ POINTS_LENGTH: 0, extensions: { [DRACO]: {} } }) })),
-    ).toThrow(DRACO_MESSAGE);
+    ).toThrow(/3DTILES_draco_point_compression\.properties is not an object/);
+    expect(() =>
+      parsePnts(assemble({ ftJson: ftJsonBytes({ POINTS_LENGTH: 0, extensions: { [DRACO]: { properties: {} } } }) })),
+    ).toThrow(/3DTILES_draco_point_compression names no attributes/);
   });
 
   it('accepts an extensions object that does not declare it', () => {

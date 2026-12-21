@@ -13,6 +13,8 @@ import proj4 from 'proj4';
 
 import { utmConverter, decodeUtmEpsg } from '../geo/UtmConverter';
 import { epsgToProj4, epsgDatumFamily, datumShiftCaveat, type DatumFamily } from '../convert/epsg';
+import { applyWgs84Transformation, geographicBaseEpsg, selectWgs84Transformation, WGS84_TRANSFORMATIONS, type Wgs84Transformation } from '../geo/datumToWgs84';
+import { DATUM_LABEL, NULL_SHIFT_SIZE, driftSentence, nullTransformationSize, transformationClause } from '../geo/datumNotes';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 
 const WGS84_LONLAT = '+proj=longlat +datum=WGS84 +no_defs';
@@ -42,9 +44,10 @@ export class LonLatConversionError extends Error {}
  * either prove the vertical reference themselves or decline to publish it.
  *
  * `datumCaveat`, when set, says the output is NOT exact WGS 84: the source is
- * on a datum (NAD83, ETRS89, GDA94, GDA2020, NZGD2000, RGF93) that is treated
- * as WGS 84 without a transformation. Every
- * file that states WGS 84 longitude/latitude must carry it.
+ * on a datum (NAD83, ETRS89, GDA94, GDA2020, NZGD2000, RGF93). It names the
+ * EPSG transformation to WGS 84 that was applied and its published accuracy,
+ * or says that none was applied. Every file that states WGS 84
+ * longitude/latitude must carry it.
  */
 export type LocalToLonLatSourceZ = ((
   p: readonly [number, number, number],
@@ -161,19 +164,6 @@ export function declaredLocalFrameName(resolved: ResolvedCrs | null): string | n
   return resolved.localFrameName ?? resolved.name ?? null;
 }
 
-const DATUM_LABEL: Record<DatumFamily, string> = {
-  WGS84: 'WGS 84',
-  NAD83: 'NAD83',
-  NAD27: 'NAD27',
-  ETRS89: 'ETRS89',
-  GDA94: 'GDA94',
-  GDA2020: 'GDA2020',
-  NZGD2000: 'NZGD2000',
-  CGCS2000: 'CGCS2000',
-  OSGB36: 'OSGB36',
-  RGF93: 'RGF93',
-};
-
 const NEEDS_TRANSFORM =
   'Longitude and latitude export needs a datum transformation that OLV does not apply yet.';
 const REPROJECT_ELSEWHERE = 'Reproject the scan to WGS 84 with PROJ, GDAL or PDAL, then open the result.';
@@ -210,25 +200,6 @@ function nad83Note(epsg: number): string | null {
     : null;
 }
 
-/**
- * Datums whose proj4 definitions here are a null shift to WGS 84
- * (`+towgs84=0,0,0`, or none for the geographic forms), and how far they
- * have moved from WGS 84. Each is fixed to a plate at a reference epoch while
- * WGS 84 follows ITRF, so the difference grows every year. Sizes are PROJ
- * time-dependent pipelines to ITRF2014 at epoch 2026.75: ETRS89 0.93 m at
- * (10 E, 50 N), GDA2020 0.40 m and GDA94 1.97 m at (145 E, 37 S). RGF93 v2b
- * is aligned to ETRS89. NZGD2000 needs the New Zealand deformation model,
- * which PROJ does not have offline; New Zealand moves several centimetres a
- * year, about 1 m since 2000.
- */
-const NULL_SHIFT_SIZE: Partial<Record<DatumFamily, string>> = {
-  ETRS89: 'about 1 m',
-  RGF93: 'about 1 m',
-  GDA94: 'about 2 m',
-  GDA2020: 'about 0.4 m',
-  NZGD2000: 'about 1 m',
-};
-
 function nullShiftNote(family: DatumFamily): string | null {
   const size = NULL_SHIFT_SIZE[family];
   if (!size) return null;
@@ -236,6 +207,67 @@ function nullShiftNote(family: DatumFamily): string | null {
   return `Approximate positions (${size}): the source CRS is on ${label}, which is treated here as `
     + `identical to WGS 84. ${label} is fixed to its tectonic plate, so the difference grows each `
     + `year; no ${label} to WGS 84 transformation was applied.`;
+}
+
+/**
+ * The note for a source on which an EPSG transformation to WGS 84 was applied:
+ * its name, code, method and published accuracy. A null transformation leaves
+ * the values unchanged, so the note says so and keeps the size of the
+ * difference from WGS 84.
+ */
+function appliedTransformationNote(family: DatumFamily, t: Wgs84Transformation): string {
+  const head = `the source CRS is on ${DATUM_LABEL[family]}. Datum transformation applied: ${transformationClause(t)}.`;
+  if (t.method === 'geocentric-translation') return `Approximate positions (up to ${t.accuracyMetres} m): ${head}`;
+  return `Approximate positions (${nullTransformationSize(family, t)}): ${head} ${driftSentence(family)}`;
+}
+
+/**
+ * The transformation to WGS 84 at each point, and the note the export carries.
+ * As in PROJ, each point takes the transformation whose area of use holds it
+ * (see {@link selectWgs84Transformation}), so a scan that crosses the edge of
+ * an area of use gets the right one on each side. The note names the
+ * transformation at the origin, or keeps the gate's note when none applies
+ * there, and says when points elsewhere can take another or none.
+ */
+function transformationAt(
+  epsg: number | undefined,
+  lon: number,
+  lat: number,
+  gateCaveat: string | null,
+): { readonly select: (lon: number, lat: number) => Wgs84Transformation | null; readonly caveat: string | null } {
+  const family = epsg != null ? epsgDatumFamily(epsg) : null;
+  if (!family || family === 'WGS84') return { select: () => null, caveat: gateCaveat };
+  const base = epsg != null ? geographicBaseEpsg(epsg) : null;
+  const operations = base != null ? WGS84_TRANSFORMATIONS[base] ?? [] : [];
+  const select = (x: number, y: number): Wgs84Transformation | null => selectWgs84Transformation(epsg, x, y);
+  // Null transformations leave longitude and latitude unchanged, so the choice
+  // only moves points where the datum also has a geocentric translation.
+  const shifts = operations.some((o) => o.method === 'geocentric-translation');
+  const t = select(lon, lat);
+  if (t) {
+    const others = shifts ? ' Each point takes the transformation PROJ selects where it lies, so points elsewhere in the scan can take another one or none.' : '';
+    return { select, caveat: appliedTransformationNote(family, t) + others };
+  }
+  if (!shifts) return { select, caveat: gateCaveat };
+  // The gate's note says no transformation was applied, which is not true of
+  // points inside the area of use of a geocentric translation.
+  const moved = operations.filter((o) => o.method === 'geocentric-translation');
+  const widest = Math.max(...moved.map((o) => o.accuracyMetres));
+  const list = moved.map((o) => `${o.name} (EPSG:${o.epsg}, ${o.accuracyMetres} m)`).join(' or ');
+  return {
+    select,
+    caveat: `Approximate positions (up to ${widest} m): the source CRS is on ${DATUM_LABEL[family]}. No EPSG transformation `
+      + `to WGS 84 applies at the scan origin, so positions there are unchanged. ${driftSentence(family)} A point inside `
+      + `the area of use of ${list} is moved by that geocentric translation.`,
+  };
+}
+
+/** Apply the transformation that holds at a converted point, when there is one. */
+function toWgs84(select: (lon: number, lat: number) => Wgs84Transformation | null, q: [number, number, number]): [number, number, number] {
+  const t = select(q[0], q[1]);
+  if (!t) return q;
+  const [lon, lat] = applyWgs84Transformation(t, q[0], q[1]);
+  return [lon, lat, q[2]];
 }
 
 /**
@@ -336,13 +368,16 @@ export function resolveLocalToLonLat(
     } catch (e) {
       return { ok: false, reason: (e as Error).message };
     }
+    const { select, caveat } = transformationAt(resolved.epsg, ox, oy, gate.caveat);
     const map = withCaveat((p) => {
       const lon = p[0] + ox;
       const lat = p[1] + oy;
       checkedLonLat(lon, lat, 'A point');
-      return [lon, lat, p[2] + oz];
-    }, gate.caveat);
-    return { ok: true, map, datumCaveat: gate.caveat };
+      const q = toWgs84(select, [lon, lat, p[2] + oz]);
+      checkedLonLat(q[0], q[1], 'A point');
+      return q;
+    }, caveat);
+    return { ok: true, map, datumCaveat: caveat };
   }
   if (resolved.kind === 'projected') {
     const family = resolved.epsg != null ? epsgDatumFamily(resolved.epsg) : null;
@@ -354,12 +389,13 @@ export function resolveLocalToLonLat(
     // or a grid with no family such as CH1903+ or S-JTSK) carries a real
     // Helmert shift in its proj4 definition and passes uncaveated.
     const gate = datumNote(resolved.epsg);
-    const caveat = gate.ok ? gate.caveat : null;
+    const gateCaveat = gate.ok ? gate.caveat : null;
     // Fast path: the vendored UTM converter handles WGS 84 and NAD83 UTM zones
     // without proj4's general machinery. It uses WGS 84 constants for both, so
     // a NAD83 zone carries the caveat.
     const probe = utmConverter.toGeographic({ x: ox, y: oy, z: oz }, resolved);
     if (probe.ok) {
+      const { select, caveat } = transformationAt(resolved.epsg, probe.value.lon, probe.value.lat, gateCaveat);
       const map = projectedMapper((p) => {
         const r = utmConverter.toGeographic(
           { x: p[0] + ox, y: p[1] + oy, z: p[2] + oz },
@@ -369,7 +405,7 @@ export function resolveLocalToLonLat(
         // Source Z, deliberately UNCONVERTED and deliberately not called an
         // altitude. The converter's `elevation` is the same value passed back
         // out, so preferring it only made the passthrough harder to see.
-        return [r.value.lon, r.value.lat, p[2] + oz];
+        return toWgs84(select, [r.value.lon, r.value.lat, p[2] + oz]);
       }, probe.value.lon, `EPSG:${resolved.epsg} point`, caveat);
       return { ok: true, map, datumCaveat: caveat };
     }
@@ -389,19 +425,24 @@ export function resolveLocalToLonLat(
     if (datumType === PJD_NODATUM && family !== 'WGS84') {
       return { ok: false, reason: lonLatDatumRefusal(resolved.epsg) };
     }
-    const toWgs84 = proj4(def, WGS84_LONLAT);
+    // The proj4 definitions of the datums with an EPSG transformation carry a
+    // null shift, so this gives longitude and latitude on the source datum;
+    // the transformation is applied after it.
+    const projToLonLat = proj4(def, WGS84_LONLAT);
     let originLon = Number.NaN;
+    let originLat = Number.NaN;
     try {
-      const o = toWgs84.forward([ox, oy]);
-      if (Number.isFinite(o[1])) originLon = o[0];
+      const o = projToLonLat.forward([ox, oy]);
+      if (Number.isFinite(o[1])) [originLon, originLat] = o;
     } catch {
       originLon = Number.NaN;
     }
     if (!Number.isFinite(originLon)) return { ok: false, reason: LONLAT_UNSUPPORTED_CRS };
+    const { select, caveat } = transformationAt(resolved.epsg, originLon, originLat, gateCaveat);
     const map = projectedMapper((p) => {
       let out: number[];
       try {
-        out = toWgs84.forward([p[0] + ox, p[1] + oy]);
+        out = projToLonLat.forward([p[0] + ox, p[1] + oy]);
       } catch (e) {
         throw new LonLatConversionError(
           `EPSG:${resolved.epsg} point could not be reprojected to lon/lat: ${(e as Error).message}`,
@@ -412,7 +453,7 @@ export function resolveLocalToLonLat(
           `EPSG:${resolved.epsg} reprojected to a non-finite lon/lat`,
         );
       }
-      return [out[0], out[1], p[2] + oz];
+      return toWgs84(select, [out[0], out[1], p[2] + oz]);
     }, originLon, `EPSG:${resolved.epsg} point`, caveat);
     return { ok: true, map, datumCaveat: caveat };
   }

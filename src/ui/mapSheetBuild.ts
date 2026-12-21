@@ -52,6 +52,8 @@ interface MapSheetEnv {
     readonly linearUnit?: MapSheetInput['linearUnit'];
     readonly sceneUpAxis?: MapSheetInput['sceneUpAxis'];
     readonly verticalUnitToMetres?: number | null;
+    /** The resolved CRS's WKT; true north is read from it when OLV holds no definition for the code. */
+    readonly wkt?: string | null;
   } | undefined;
   readonly basename: () => string | undefined;
   readonly analysedBasis: AnalysedBasis | null;
@@ -103,7 +105,7 @@ export async function buildMapSheet(env: MapSheetEnv, result: AnalyseContoursRes
   const { buildContourSheetPdf, exportLocale } = await loadMapSheetPdf();
   // The styled sheets draw the analysed grid under the contours. Every style
   // draws a true-north arrow on a projected Z-up scan.
-  const { relief, trueNorth } = (await loadSheetInputs()).styledSheetInputs(opts.style, result.dtm, result.model.bbox, opts.worldOrigin, sceneUpAxis);
+  const { relief, trueNorth } = (await loadSheetInputs()).styledSheetInputs(opts.style, result.dtm, result.model.bbox, opts.worldOrigin, sceneUpAxis, mapCtx?.wkt ?? null);
   const { buildExportProvenance, contourArtifactClaims, notPlacedProvenance } = await loadExportProvenance();
   // The unified provenance, from the SAME result the sheet plots.
   const built = buildExportProvenance(result, {

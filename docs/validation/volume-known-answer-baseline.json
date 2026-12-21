@@ -1,22 +1,22 @@
 {
   "schemaVersion": 1,
   "label": "volume-known-answer-baseline",
-  "generatedAt": "2026-12-18",
-  "revision": "fix/volume-band-coverage",
+  "generatedAt": "2026-12-21",
+  "revision": "79c0df43a",
   "test": "tests/benchmark/volumeKnownAnswerBaseline.test.ts",
   "runCommand": "npx vitest run tests/benchmark/volumeKnownAnswerBaseline.test.ts",
-  "method": "olv.volume.stockpile@4",
-  "workload": "Two known-answer scenes for the cut-fill volume. Points are drawn from a fixed-seed LCG, so every figure is deterministic. truthM3 is the closed form; legacyM3 is the point-weighted v1/v2 arithmetic on the same input; recordedM3 is the shipping area-weighted figure at this revision; recordedSurfaceSigmaM3 is the surface term of its band; toleranceRel bounds |recorded - truth| / truth. Band coverage is measured in volume-band-coverage-results.json.",
+  "method": "olv.volume.stockpile@5",
+  "workload": "Two known-answer scenes for the cut-fill volume. Points are drawn from a fixed-seed LCG, so every figure is deterministic. truthM3 is the closed form; legacyM3 is the point-weighted v1/v2 arithmetic on the same input; recordedM3 is the shipping area-weighted figure at this revision; recordedSurfaceSigmaM3 is the surface term of its band; toleranceRel bounds |recorded - truth| / truth. Band coverage is measured in volume-band-curvature-results.json.",
   "cases": [
     {
       "id": "dense-half-sparse-half",
       "description": "10 m x 10 m polygon, reference z = 0; 900 points at z = 1 uniform on x < 5, 100 points at z = 0 uniform on x > 5 (LCG seed 12345).",
       "truthM3": 50,
       "legacyM3": 90,
-      "recordedM3": 56.314,
+      "recordedM3": 56.299,
       "toleranceRel": 0.2,
       "interpolationVerdict": "ok",
-      "recordedSurfaceSigmaM3": 0
+      "recordedSurfaceSigmaM3": 0.05
     },
     {
       "id": "l-shaped-lasso",

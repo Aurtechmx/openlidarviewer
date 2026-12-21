@@ -48,6 +48,8 @@ import {
   type CloudFrameProvenance,
 } from '../geo/frame/frameProvenance';
 import type { AnalysisRow } from '../analysis/ModuleApi';
+import type { DracoPositionStep } from '../model/PointCloud';
+import { dracoPositionStepText } from '../io/draco/dracoPositionStepText';
 import {
   activateCommittedStreamingCloud,
   enterStreamingInspectorMode,
@@ -142,6 +144,17 @@ export function tilesetFrameReportRows(
     rows.push({ label: 'Vertical reference', value: FRAME_UNKNOWN_NOTE, status: 'warn' });
   }
   return rows;
+}
+
+/**
+ * The one-time notice for a streamed tileset whose tiles store Draco-quantised
+ * positions. Pure, so the wording is testable without an open.
+ */
+export function tilesetDracoStepNotice(step: DracoPositionStep): string {
+  return (
+    `This tileset stores Draco-quantised positions: step ${dracoPositionStepText(step)} ` +
+    'on the tiles decoded so far. The Scan Report states the largest step as more tiles load.'
+  );
 }
 
 /**
@@ -242,6 +255,30 @@ export async function openRemoteTileset(
       );
     }
 
+    // The Draco position step of the tiles decoded so far. Tiles decode as the
+    // camera needs them, so the step is known only after the first Draco tile
+    // and can grow. Each change republishes the Scan Report, which states it,
+    // and the first one is announced once, so quantised coordinates are never
+    // shown without saying so. Nothing is published before the commit.
+    let dracoStep: DracoPositionStep | undefined;
+    let dracoStepAnnounced = false;
+    let republishReport: (() => void) | null = null;
+    const announceDracoStep = (): void => {
+      if (dracoStep === undefined || dracoStepAnnounced) return;
+      dracoStepAnnounced = true;
+      deps.showToast(tilesetDracoStepNotice(dracoStep));
+    };
+    const noteDracoStep = (step: DracoPositionStep): void => {
+      dracoStep = step;
+      if (republishReport === null || deps.getViewer().streamingCloud !== cloud) return;
+      try {
+        republishReport();
+        announceDracoStep();
+      } catch (err) {
+        if (deps.debug) console.warn('[inspector] Draco step republish (tileset) threw', err);
+      }
+    };
+
     const viewer = deps.getViewer();
     // Captured BEFORE the attach commits, so the post-commit cancel handling
     // below knows which scene the user would still have.
@@ -263,6 +300,7 @@ export async function openRemoteTileset(
         // desktop default, which the scheduler's `ASSUMED_TILE_POINTS` estimate
         // cannot catch before the body is fetched.
         decodeLimits: pntsDeviceDecodeLimits(deps.isPhone()),
+        onDracoPositionStep: noteDracoStep,
       }),
       deps.getStreamingQuality(),
       deps.isPhone(),
@@ -324,6 +362,7 @@ export async function openRemoteTileset(
       sourcePointCount: cloud.sourcePointCount,
       maxDepth: () => cloud.maxDepth(),
       octree: { nodes: () => cloud.octree.nodes() },
+      dracoPositionStep: () => dracoStep,
     };
     deps.setLastStreamingReportCloud(reportCloud);
     // One report, built once. `setReport` replaces the Inspector's rows rather
@@ -332,24 +371,36 @@ export async function openRemoteTileset(
     // for a different reason: the frame statement says whether which way is up
     // was ever established, and losing it because an unrelated module threw
     // would leave a user reading heights with nothing to warn them.
-    let streamingRows: AnalysisRow[] | Promise<AnalysisRow[]> = [];
-    try {
-      streamingRows = deps.runStreamingModules(
-        reportCloud,
-        deps.classLegendPanel.getVisibility().isFiltered(),
-      );
-    } catch (err) {
-      if (deps.debug) console.warn('[inspector] runStreamingModules (tileset) threw', err);
-    }
-    try {
-      const frameRows = tilesetFrameReportRows(cloud.frameProvenance);
-      // Rows arrive as a Promise only before the report chunk has loaded; a
-      // failed load keeps the frame statement, as a throwing module does above.
-      deps.inspector.setReport(Array.isArray(streamingRows)
-        ? [...streamingRows, ...frameRows]
-        : streamingRows.then((r) => [...r, ...frameRows], () => frameRows));
-    } catch (err) {
-      if (deps.debug) console.warn('[inspector] setReport (tileset) threw', err);
+    const publishReport = (): void => {
+      let streamingRows: AnalysisRow[] | Promise<AnalysisRow[]> = [];
+      try {
+        streamingRows = deps.runStreamingModules(
+          reportCloud,
+          deps.classLegendPanel.getVisibility().isFiltered(),
+        );
+      } catch (err) {
+        if (deps.debug) console.warn('[inspector] runStreamingModules (tileset) threw', err);
+      }
+      try {
+        const frameRows = tilesetFrameReportRows(cloud.frameProvenance);
+        // Rows arrive as a Promise only before the report chunk has loaded; a
+        // failed load keeps the frame statement, as a throwing module does above.
+        deps.inspector.setReport(Array.isArray(streamingRows)
+          ? [...streamingRows, ...frameRows]
+          : streamingRows.then((r) => [...r, ...frameRows], () => frameRows));
+      } catch (err) {
+        if (deps.debug) console.warn('[inspector] setReport (tileset) threw', err);
+      }
+    };
+    publishReport();
+    republishReport = publishReport;
+    // A Draco tile decoded before the commit is stated here, once.
+    if (dracoStep !== undefined) {
+      try {
+        announceDracoStep();
+      } catch (err) {
+        if (deps.debug) console.warn('[streaming] Draco step notice (tileset) threw', err);
+      }
     }
 
     // The left rail. `revealAnalysePanel` is the only call that reaches the

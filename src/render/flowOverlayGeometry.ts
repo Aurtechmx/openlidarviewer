@@ -2,10 +2,14 @@
  * flowOverlayGeometry.ts — pure buffers for drawing routed flow in the scene.
  *
  * Three products, three buffer builders, one placement rule. A cell (col,row)
- * sits at world `(originH1 + col·cellSize, originH2 + row·cellSize, elevation)`
- * in the canonical Z-up survey frame the terrain gather always builds in —
- * `originH1` / `originH2` / `cellSizeM` come straight off the DTM the flow grid
- * was built from. `place()` below carries that into the SCENE frame the same
+ * is centred at world `(originH1 + (col + 0.5)·cellSize,
+ * originH2 + (row + 0.5)·cellSize, elevation)` in the canonical Z-up survey
+ * frame the terrain gather always builds in. That is where the DTM keeps the
+ * cell's value (`contoursAt.ts` places its contour vertices the same way) and
+ * the middle of the span `[col, col + 1)` its points were binned into
+ * (`terrain/ground/gridCell.ts`), so an overlay cell covers the ground that
+ * went into it. `originH1` / `originH2` / `cellSizeM` come straight off the
+ * DTM the flow grid was built from. `place()` below carries that into the SCENE frame the same
  * way `contourOverlayGeometry.ts` does for contour lines: `verticalAxis: 'z'`
  * for the survey formats, `'y'` plus a negated northing for a Y-up mesh scan —
  * the same pairing, so a flow overlay can never disagree with the contours
@@ -33,6 +37,8 @@
  */
 
 import { CELL_NODATA } from '../simulation/flowPulse/flowTypes';
+import type { GridCell } from '../simulation/flowPulse/flowGridCursor';
+import { gridCellIndex } from '../terrain/ground/gridCell';
 import type { AccumulationResult } from '../simulation/flowPulse/flowAccumulation';
 import type { D8Result } from '../simulation/flowPulse/d8Flow';
 import type { FlowGrid } from '../simulation/flowPulse/flowTypes';
@@ -151,14 +157,53 @@ function place(
   out: Float32Array,
   o: number,
 ): void {
-  const x = frame.originH1 + col * frame.cellSizeM;
-  const north = frame.originH2 + row * frame.cellSizeM;
+  const x = frame.originH1 + (col + 0.5) * frame.cellSizeM;
+  const north = frame.originH2 + (row + 0.5) * frame.cellSizeM;
   const n = frame.negateNorthing ? -north : north;
   if (frame.verticalAxis === 'y') {
     out[o] = x; out[o + 1] = elevation; out[o + 2] = n;
   } else {
     out[o] = x; out[o + 1] = n; out[o + 2] = elevation;
   }
+}
+
+/** A point in the scene frame, as `Viewer.pickPoint` returns it. */
+export interface FlowScenePoint {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+/**
+ * The cell under a scene point. It undoes the Y-up axis swap and the negated
+ * northing of `place()`, then puts the point in a cell by the rule the DTM
+ * bins its ground points with (`gridCellIndex`), so the picked cell is
+ * the one the clicked ground went into. The DTM origin is already in the
+ * scene's project frame (the terrain gather folds every layer placement in),
+ * so a placed layer needs no second offset here, as the overlay is drawn
+ * with none.
+ *
+ * A point on the grid's far edge belongs to the last cell. A point outside
+ * the grid keeps its out-of-range address and is never moved onto the edge,
+ * so the click guard refuses it as off the grid. Null for a non-finite point
+ * or a frame with no usable cell size.
+ */
+export function sceneToFlowCell(
+  frame: FlowOverlayFrame,
+  point: FlowScenePoint,
+  cols: number,
+  rows: number,
+): GridCell | null {
+  if (!(frame.cellSizeM > 0) || !Number.isFinite(frame.cellSizeM)) return null;
+  const n = frame.verticalAxis === 'y' ? point.z : point.y;
+  const north = frame.negateNorthing ? -n : n;
+  const colF = (point.x - frame.originH1) / frame.cellSizeM;
+  const rowF = (north - frame.originH2) / frame.cellSizeM;
+  if (!Number.isFinite(colF) || !Number.isFinite(rowF)) return null;
+  const col = gridCellIndex(colF, cols);
+  const row = gridCellIndex(rowF, rows);
+  if (col >= 0 && row >= 0) return { col, row };
+  return { col: Math.floor(colF), row: Math.floor(rowF) };
 }
 
 /** log1p-normalised t ∈ [0, 1] for a skewed positive value against its max. */

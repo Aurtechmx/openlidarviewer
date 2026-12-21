@@ -12,11 +12,13 @@
  * and shows the math behind each:
  *
  *   1. SURFACE term: the volume integrates each grid cell's median height
- *      (stockpileAreaGrid.ts), and the term is sqrt(Σ a_c² · Var(median_c)),
- *      Var(median_c) = v_n · NMAD_c² / (d_n · n_c) for normal heights, a
- *      single-return cell taking the pooled per-point variance, and a_c the
+ *      with the local curvature taken out (stockpileAreaGrid.ts), and the
+ *      term is sqrt(Σ a_c² · Var(median_c)), Var(median_c) = v_n · NMAD_c² /
+ *      (d_n · n_c) for normal heights with NMAD_c from the detrended heights
+ *      (or the raw heights where the cell's range holds its height),
+ *      a single-return cell taking the pooled per-point variance, and a_c the
  *      cell's area plus the interpolated area its median carries. Measured
- *      coverage: docs/validation/volume-band-coverage-results.json. Sparse
+ *      coverage: docs/validation/volume-band-curvature-results.json. Sparse
  *      footprints have a larger band.
  *      INDEPENDENCE ASSUMPTION: the √N reduction treats per-point thickness
  *      residuals as spatially INDEPENDENT. Real scan noise is correlated
@@ -174,7 +176,7 @@ export interface StockpileVolumeResult {
   /**
    * Combined model band on `volume` (surface and base terms in quadrature),
    * native units³. Its measured ±1σ coverage is in
-   * docs/validation/volume-band-coverage-results.json.
+   * docs/validation/volume-band-curvature-results.json.
    */
   readonly sigma: number;
   /** Volume − 1σ, native units³ (clamped at 0). */

@@ -128,8 +128,8 @@ export function footprintsToGeoJson(
       product: 'building-footprint-candidates',
       note: options.datumCaveat
         ? 'Derived footprint candidates from classified building points; not surveyed outlines. '
-          + 'Coordinates are longitude/latitude computed without a datum transformation to WGS 84, '
-          + 'so they are approximate; datumCaveat states by how much.'
+          + 'Coordinates are longitude/latitude from a source datum other than WGS 84, so they are approximate; '
+          + 'datumCaveat names the datum transformation applied, if any, and by how much.'
         : 'Derived footprint candidates from classified building points; not surveyed outlines. Coordinates are WGS 84 longitude/latitude per RFC 7946.',
       ...(options.datumCaveat ? { datumCaveat: options.datumCaveat } : {}),
       ...(options.withheld && typeof options.withheld.withheldExcluded === 'number' && options.withheld.withheldExcluded > 0

@@ -12,7 +12,7 @@
  *     simplify + smooth — never the panel's on-screen default style), each at its
  *     OWN per-purpose tolerance (`generalizeToleranceCells`). The stamp names the
  *     transformation the pipeline actually runs: `olv.contour.generalize@1` for
- *     the uniform Douglas–Peucker tolerance, or `olv.contour.generalize.terrain-adaptive@1`
+ *     the uniform Douglas–Peucker tolerance, or `olv.contour.generalize.terrain-adaptive@2`
  *     when the surface's `generalizeMode` is 'terrain-aware' — the honesty-gated
  *     styler then scales that tolerance DOWN per feature (never up), which is a
  *     real production path, so the stamp is honest either way.

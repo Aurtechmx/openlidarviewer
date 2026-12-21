@@ -103,10 +103,23 @@ export function stableGroundCheck(
   const { diff, width, height, cellSizeM } = cmp.result;
   const picked: number[] = [];
   if (Number.isFinite(cellSizeM) && cellSizeM > 0) {
-    const c0 = Math.max(0, Math.ceil((area.minX - grid.originH1) / cellSizeM - 0.5));
-    const c1 = Math.min(width - 1, Math.floor((area.maxX - grid.originH1) / cellSizeM - 0.5));
-    const r0 = Math.max(0, Math.ceil((area.minY - grid.originH2) / cellSizeM - 0.5));
-    const r1 = Math.min(height - 1, Math.floor((area.maxY - grid.originH2) / cellSizeM - 0.5));
+    // Compare the represented centres directly. Inverting a rounded projected
+    // coordinate can move an inclusive edge by a whole cell.
+    const bound = (origin: number, count: number, edge: number, upper: boolean): number => {
+      if (!Number.isFinite(origin) || Number.isNaN(edge)) return Number.NaN;
+      let lo = 0, hi = count;
+      while (lo < hi) {
+        const mid = lo + Math.floor((hi - lo) / 2);
+        const centre = origin + (mid + 0.5) * cellSizeM;
+        if (centre < edge || (upper && centre === edge)) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    };
+    const c0 = bound(grid.originH1, width, area.minX, false);
+    const c1 = bound(grid.originH1, width, area.maxX, true) - 1;
+    const r0 = bound(grid.originH2, height, area.minY, false);
+    const r1 = bound(grid.originH2, height, area.maxY, true) - 1;
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
         const v = diff[r * width + c];

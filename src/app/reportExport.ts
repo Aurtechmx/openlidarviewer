@@ -77,7 +77,7 @@ export { ownershipOf, ownershipViewOf, handOverLayerWork } from './measurementOw
 // engine or the DOM, so `tests/reportExport.test.ts` pins each one directly.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** `{ sourceArchive }` when the scan was read from inside a ZIP, to spread into the metadata. */
+/** `{ sourceArchive }` when the scan was read from inside a ZIP or tar archive, to spread into the metadata. */
 function archiveField(cloud: object): { sourceArchive?: string } {
   const archive = archiveNameOf(cloudFileOf(cloud));
   return archive ? { sourceArchive: archive } : {};

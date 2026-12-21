@@ -221,7 +221,7 @@ describe('presentStockpileAreaGrid', () => {
     expect(v.authority).toBe('measured');
     expect(v.coverage).toBe('measured');
     expect(v.volumeM3).toBeCloseTo(20 * 10 * 3, 6);
-    expect(v.method).toBe('olv.volume.stockpile-area-grid@5');
+    expect(v.method).toBe('olv.volume.stockpile-area-grid@6');
     expect(v.supportFraction).toBeCloseTo(1, 6);
   });
 
@@ -369,7 +369,7 @@ describe('stockpileGridForLasso', () => {
     const { suffix: fromLasso, view } = stockpileGridForLasso(RECT, pts);
     expect(fromLasso).toBe(suffix);
     expect(view?.authority).toBe('measured');
-    expect(view?.method).toBe('olv.volume.stockpile-area-grid@5');
+    expect(view?.method).toBe('olv.volume.stockpile-area-grid@6');
   });
 
   test('view is null under the same gate that empties the suffix', () => {

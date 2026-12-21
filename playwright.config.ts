@@ -131,6 +131,7 @@ export default defineConfig({
     // port nothing was listening on.
     baseURL: SERVER_URL,
     trace: 'on-first-retry',
+    screenshot: 'only-on-failure',
     // Pre-seed localStorage so the onboarding tour overlay (which
     // auto-launches on first session per browser and intercepts
     // pointer events) is treated as already-completed for every
@@ -176,8 +177,8 @@ export default defineConfig({
     // trajectories, which only means something on a real GPU and outlasts the
     // test timeout on a software renderer, so no CI job selects this project.
     { name: 'bench', use: { ...devices['Desktop Chrome'] }, grep: /@bench/, testIgnore: /firefoxWebglPreflight/ },
-    // Long-session soak (golden journey repeated). Minutes long, so no CI job
-    // selects it; run with `npm run test:e2e:soak`.
+    // Long-session soak (golden journey repeated). Minutes long, so only the
+    // weekly scan-soak workflow selects it; run with `npm run test:e2e:soak`.
     { name: 'soak', use: { ...devices['Desktop Chrome'] }, grep: /@soak/, testIgnore: /firefoxWebglPreflight/ },
     {
       name: 'firefox',

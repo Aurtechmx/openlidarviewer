@@ -59,10 +59,11 @@ describe('planImageReprojection', () => {
     expect(reason(planImageReprojection(info(2180), resolved(32633)))).toMatch(/no definition for EPSG:2180/);
     expect(reason(planImageReprojection(info(32612), resolved(4326, true)))).toMatch(/geographic coordinates/);
     expect(reason(planImageReprojection(info(4978), resolved(32612)))).toMatch(/geocentric/);
-    // NAD27 has no datum grids here, and NAD83 is held equal to WGS 84: no shift is invented.
+    // NAD27 has no datum grids here, and OLV carries no NAD83 to NAD83(2011) transformation: no shift is invented.
     expect(reason(planImageReprojection(info(26712), resolved(32612)))).toMatch(/datum transformation between NAD27 and WGS84/);
-    expect(reason(planImageReprojection(info(26912), resolved(32612)))).toMatch(/datum transformation between NAD83 and WGS84/);
+    expect(planImageReprojection(info(26912), resolved(32612))).toEqual({ ok: true, from: 26912, to: 32612 });
     expect(reason(planImageReprojection(info(26912), resolved(6341)))).toMatch(/transformation between NAD83 and NAD83\(2011\)/);
+    expect(reason(planImageReprojection(info(26912), resolved(6350)))).toMatch(/transformation between NAD83 and NAD83\(2011\)/);
     expect(planImageReprojection(info(26911), resolved(26912))).toEqual({ ok: true, from: 26911, to: 26912 });
     // Krovak's datum family is not catalogued, so the need for a shift cannot be checked.
     expect(reason(planImageReprojection(info(5514), resolved(32633)))).toMatch(/datum of EPSG:5514 is not known/);

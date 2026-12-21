@@ -45,6 +45,8 @@ export interface ProfileTerrainRef {
   readonly sceneUpAxis: 'z' | 'y' | null;
   /** Placed origin of the analysis frame; null when the scan is not placed. */
   readonly worldOrigin?: { readonly x: number; readonly y: number } | null;
+  /** The resolved CRS's WKT; true north is read from it when OLV holds no definition for the code. */
+  readonly horizontalWkt?: string | null;
 }
 
 /** The raw-to-sheet conversion read off a sample pair: chainage × f, (height + datum) × vf. */
@@ -326,9 +328,9 @@ export async function profileSheetExtras(
     plan: {
       relief: sheetReliefFromDtm(t.dtm),
       a: [a.x, a.y], b: [b.x, b.y], unitToMetres: frame.f, corridorM: summary.profileCorridorWidthM ?? null, contours: t.model,
-      // True north at the line's midpoint, by the map sheet's rule: a placed Z-up scan on a CRS with a projection definition.
+      // True north at the line's midpoint, by the map sheet's rule: a placed Z-up scan on a CRS with a projection definition or a readable WKT.
       trueNorthDeg: terrain.worldOrigin && up === 'z'
-        ? trueNorthFromGridDeg(t.dtm.horizontalEpsg ?? null, (a.x + b.x) / 2 + terrain.worldOrigin.x, (a.y + b.y) / 2 + terrain.worldOrigin.y)
+        ? trueNorthFromGridDeg(t.dtm.horizontalEpsg ?? null, (a.x + b.x) / 2 + terrain.worldOrigin.x, (a.y + b.y) / 2 + terrain.worldOrigin.y, terrain.horizontalWkt ?? null)
         : null,
     },
     indexCrossings,

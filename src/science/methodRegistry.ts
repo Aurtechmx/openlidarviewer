@@ -434,25 +434,32 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
   },
   'olv.volume.stockpile': {
     id: 'olv.volume.stockpile',
-    version: 4,
+    version: 5,
     name: 'Stockpile cut-fill volume with model sensitivity band',
     summary:
       'Cut-fill volume of a footprint above a base plane, integrated over a ' +
       'regular horizontal grid: each cell holding at least one point contributes ' +
-      'its footprint-clipped area times its median height above the base, so a ' +
-      'densely sampled cell weighs no more than a sparse one; within-cell sampling ' +
-      'and surface variation can still bias the estimate. Cells without points are ' +
+      'its footprint-clipped area times its height above the base, so a ' +
+      'densely sampled cell weighs no more than a sparse one. The height is the ' +
+      'median of the cell heights with the local surface curvature taken out and ' +
+      'its mean over the cell added back (olv.volume.stockpile-area-grid v6); ' +
+      'within-cell sampling, steps and creases can still bias the estimate. ' +
+      'Cells without points are ' +
       'never read as zero: inside the convex extent of the covered cells they ' +
       'take a surface interpolated from the nearest covered cells (inverse-' +
       'distance weighting); outside it they are excluded and their area ' +
       'reported. The interpolated share is reported with every volume; above ' +
       '25% the volume is low-confidence and above 50% it is withheld. The ' +
       'model sensitivity band combines the surface term of ' +
-      'olv.volume.stockpile-area-grid v5 (the variance of each cell median ' +
+      'olv.volume.stockpile-area-grid v6 (the variance of each cell median ' +
       'from its NMAD and point count, interpolated cells through their ' +
       'weights) with a heuristic base-height term over the covered area ' +
       '(sample standard deviations, n-1); its measured coverage is in ' +
-      'docs/validation/volume-band-coverage-results.json. v4 changes the band ' +
+      'docs/validation/volume-band-curvature-results.json. v5 moves the volume ' +
+      'by the curvature term of olv.volume.stockpile-area-grid v6: a v4 median ' +
+      'read high on a cap and low in a bowl, and its band covered the true ' +
+      'volume in 181 of 300 held-out trials on a smooth mound ' +
+      '(docs/validation/volume-band-coverage-results.json). v4 changes the band ' +
       'only: v3 summed (A_c * NMAD_c / sqrt(n_c))^2, which is the standard ' +
       'error of a mean, gave single-return and interpolated cells no variance, ' +
       'and covered the true volume in 60.5% of 400 synthetic trials against a ' +
@@ -469,13 +476,13 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
   },
   'olv.volume.stockpile-area-grid': {
     id: 'olv.volume.stockpile-area-grid',
-    version: 5,
+    version: 6,
     name: 'Area-weighted stockpile volume (grid integration)',
     summary:
       'Cut-fill volume by integrating over a regular horizontal grid: each cell ' +
-      'contributes its polygon-clipped area times a robust (median) surface height ' +
+      'contributes its polygon-clipped area times a median-based surface height ' +
       'above the base, so area weighting removes unequal weighting between cells; ' +
-      'within-cell sampling and surface variation can still bias the estimate. ' +
+      'within-cell sampling, steps and creases can still bias the estimate. ' +
       'Unobserved cells reduce reported coverage rather than reading as zero. ' +
       'From olv.volume.stockpile v3 the cut-fill tools integrate the same grid. ' +
       'v2 excludes cells whose centre falls outside a concave footprint and ' +
@@ -500,7 +507,27 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
       'holding two or more; an interpolated cell adds its area to each covered ' +
       'cell in proportion to its weight; sigma_V^2 = sum_c (carried area_c)^2 ' +
       'Var(median_c). v4 summed (A_c * NMAD_c / sqrt(n_c))^2 over covered ' +
-      'cells only. The volume is unchanged.',
+      'cells only; v5 left the volume as v4 had it. v6 adds a curvature term. ' +
+      'The local Hessian H comes from second differences of the medians of ' +
+      'whole cells that leave out the cell itself, at each anchor: a cell ' +
+      'whose 3 x 3 block is whole and covered. A covered cell that is not an ' +
+      'anchor takes the nearest anchor exactly two cells away, whose ' +
+      'differences do not read its own median; a cell with none takes no ' +
+      'term. Each covered cell takes the median of z - 1/2 d^T H d, d the ' +
+      'offset from the centroid of its part inside the footprint, plus 1/2 tr(H ' +
+      'M), M that part\'s second moments per unit area: the area mean of a ' +
+      'quadratic surface, where the plain median reads the surface along the ' +
+      'level line through the cell, high on a cap and low in a bowl. The ' +
+      'height is held to the range of the cell\'s own point heights, so a step ' +
+      'or crease, which is not quadratic, cannot push it outside them. An ' +
+      'interpolated cell thinner than the point spacing adds the difference ' +
+      'of the local quadratic model (gradient from centred differences, ' +
+      'Hessian averaged over the anchors within two cells) between its part ' +
+      'and each covered cell it is interpolated from, with the same weights, ' +
+      'held to the range of those cells\' point heights, so the height of a ' +
+      'thin gap on the rim of a mound follows the slope down to the gap. The ' +
+      'spread of each cell is the NMAD of the detrended heights, or of its raw ' +
+      'heights where the range holds the height.',
     citation:
       'Internal composition (area-weighted DEM-of-difference integration; ' +
       'Sutherland & Hodgman (1974) polygon clipping); standard earthworks method.',
@@ -558,12 +585,12 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
   },
   'olv.change.stable-ground-offset': {
     id: 'olv.change.stable-ground-offset',
-    version: 1,
+    version: 2,
     name: 'Vertical offset over ground marked stable (diagnostic)',
     summary:
       'Median, NMAD (1.4826 x median absolute deviation) and mean of the two-epoch difference ' +
-      '(after minus before) over the cells inside a plan area the user marks as stable (a ' +
-      'Keep-inside clip box), counting only cells measured in both epochs. Fewer than 30 cells ' +
+      '(after minus before) over the cells whose centre lies inside or on the edge of a plan area ' +
+      'the user marks as stable (a Keep-inside clip box), counting only cells measured in both epochs. Fewer than 30 cells ' +
       'give no figures. A median beyond the applied level of detection is reported as an offset ' +
       'that suggests a datum difference or sensor bias. Diagnostic only: nothing is subtracted, ' +
       'and the change totals, classes, threshold and registration term are unchanged.',
@@ -707,7 +734,7 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
   },
   'olv.contour.generalize.dp': {
     id: 'olv.contour.generalize.dp',
-    version: 1,
+    version: 2,
     name: 'Douglas–Peucker contour simplification',
     summary:
       'Per-feature Douglas–Peucker line simplification of the analytical contours ' +
@@ -733,7 +760,7 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
   },
   'olv.contour.generalize.terrain-adaptive': {
     id: 'olv.contour.generalize.terrain-adaptive',
-    version: 1,
+    version: 2,
     name: 'Terrain-adaptive contour generalization',
     summary:
       'Cartographic generalization whose Douglas–Peucker tolerance is scaled per ' +

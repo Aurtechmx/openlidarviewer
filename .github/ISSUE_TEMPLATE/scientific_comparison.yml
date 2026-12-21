@@ -1,0 +1,51 @@
+name: Scientific comparison
+description: Report agreement or disagreement with a reference tool or a published result.
+title: "[Comparison] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Results that match and results that differ are both useful. An issue starts a review; evidence levels change only through the project's validation process.
+        Keep private coordinates, signed URLs and restricted datasets out of public issues.
+  - type: input
+    id: build
+    attributes:
+      label: Viewer release or full commit SHA
+      placeholder: "v0.7.2"
+    validations:
+      required: true
+  - type: input
+    id: method
+    attributes:
+      label: Method, claim ID or published figure
+      placeholder: "DTM gridding, measured cells"
+    validations:
+      required: true
+  - type: textarea
+    id: inputs
+    attributes:
+      label: Inputs and extent
+      description: Give a public dataset identifier or synthetic recipe. Include the sampled area, CRS, units, vertical datum and whether the entire file was loaded. Say which of these you do not know.
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: Reference and steps to reproduce
+      description: Name the reference tool and version or the original study. Give commands, settings and relevant platform details.
+    validations:
+      required: true
+  - type: textarea
+    id: comparison
+    attributes:
+      label: What did you observe?
+      description: Include both results, units, number compared, missing values and the tolerance used, if any. Link public logs or outputs if available.
+    validations:
+      required: true
+  - type: checkboxes
+    id: permission
+    attributes:
+      label: Public sharing
+      options:
+        - label: I can share the materials included or linked in this report publicly.
+          required: true

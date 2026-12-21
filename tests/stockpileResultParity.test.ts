@@ -165,7 +165,7 @@ describe('one lasso result on every surface', () => {
     const out = lassoStockpileResult(ps, inputs, 1);
     expect(out.record.gridAuthority).toBe('measured');
     expect(out.record.resultSchema).toBe(STOCKPILE_RESULT_SCHEMA);
-    expect(out.record.method).toBe('olv.volume.stockpile-area-grid@5');
+    expect(out.record.method).toBe('olv.volume.stockpile-area-grid@6');
     expect(out.record.crossCheck).toEqual({ fill: ps.fill, cut: ps.cut, net: ps.net, method: ps.method });
     expect(out.headline).toContain('(area-weighted grid)');
     expectParity(out.record, out.headline);

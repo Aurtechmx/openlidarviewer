@@ -31,13 +31,9 @@ validation note is possible. None of this is an obligation.
 
 ## How to start
 
-Open an issue or a discussion on
-[GitHub](https://github.com/Aurtechmx/openlidarviewer), describing what you want
-to test and what data you have. Email <info@aurtech.mx> first for anything you
+[Report a comparison](https://github.com/Aurtechmx/openlidarviewer/issues/new?template=scientific_comparison.yml) with the dataset, method, settings and results. To plan a study, [start a discussion](https://github.com/Aurtechmx/openlidarviewer/discussions). Email <info@aurtech.mx> first for anything you
 would rather not post publicly.
 
 ## Citing the work
 
-Use the Cite this repository button on the repository page, which reads
-[CITATION.cff](../../CITATION.cff) and gives you the current reference, including
-BibTeX. Cite the software version and its DOI when you use the tool.
+Cite the version DOI in the [release notes for the build you ran](https://github.com/Aurtechmx/openlidarviewer/releases). Check that [CITATION.cff](../../CITATION.cff) matches that version before using the citation GitHub offers. For an unpublished build, include the full commit SHA.

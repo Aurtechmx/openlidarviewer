@@ -5,9 +5,19 @@
  * Four scenarios, 300 trials each, none of them the M3 slab the band model was
  * diagnosed on. A trial is covered when the result is not withheld and
  * |volume - truth| <= sigma. The counts are recorded in
- * docs/validation/volume-band-coverage-results.json; a plain run recomputes
- * them and holds them to the record, so the result cannot drift from the code.
- * OLV_UPDATE_BASELINE=1 rewrites the record from this run.
+ * docs/validation/volume-band-coverage-results.json. While the shipping
+ * methods are the ones the record names, a plain run recomputes the counts and
+ * holds them to the record, so the result cannot drift from the code. Once a
+ * method version moves, the record stands as the result for the versions it
+ * names: the run checks that they are older than the shipping ones, leaves
+ * the file as it is, and runs the same scenes against the shipping methods.
+ * Those scenes are seen, so that run is the development target of
+ * docs/validation/volume-band-curvature-protocol.json, not evidence; its
+ * counts are pinned below and copied into
+ * docs/validation/volume-band-curvature-results.json. The held-out check of
+ * that protocol is tests/benchmark/volumeBandCurvatureHeldOut.test.ts.
+ * OLV_UPDATE_BASELINE=1 rewrites the record only while the shipping methods
+ * are the ones it names.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -167,8 +177,39 @@ function runScenario(s: Scenario): ScenarioResult {
   };
 }
 
+/** Covered counts of the shipping methods on these scenes, of 300 each. */
+const DEVELOPMENT_COVERED: Record<string, number> = {
+  'ho-tilted-plane': 202,
+  'ho-pentagon-laplace': 217,
+  'ho-paraboloid-mound': 201,
+  'ho-density-step': 198,
+};
+
+const versionOf = (tag: string): number => Number(tag.slice(tag.lastIndexOf('@') + 1));
+const idOf = (tag: string): string => tag.slice(0, tag.lastIndexOf('@'));
+
 describe('volume band held-out coverage', () => {
   it('runs the frozen protocol and matches the recorded result', () => {
+    const shipping = [CUT_FILL_VOLUME_METHOD, methodTag(methodRef('olv.volume.stockpile-area-grid'))];
+    const recordedMethods = (JSON.parse(readFileSync(RESULTS_PATH, 'utf8')) as { methods: string[] }).methods;
+    if (recordedMethods.join() !== shipping.join()) {
+      // The record is the result for the versions it names, all older than
+      // the shipping ones, which give other counts on the same scenes. It is
+      // never rewritten, a baseline refresh included: the held-out result of
+      // the shipping versions goes in a new record.
+      expect(recordedMethods.map(idOf)).toEqual(shipping.map(idOf));
+      recordedMethods.forEach((tag, i) => expect(versionOf(tag)).toBeLessThan(versionOf(shipping[i])));
+      // Development target of the curvature protocol on these seen scenes:
+      // every count inside 184 to 225 of 300, and the mound's mean volume
+      // error at most 0.25 times its RMS sigma.
+      for (const r of SCENARIOS.map(runScenario)) {
+        expect(r.covered, r.id).toBe(DEVELOPMENT_COVERED[r.id]);
+        expect(r.inRange99, r.id).toBe(true);
+        expect(r.withheld, r.id).toBe(0);
+        if (r.id === 'ho-paraboloid-mound') expect(Math.abs(r.meanErrorM3)).toBeLessThanOrEqual(0.25 * r.rmsSigmaM3);
+      }
+      return;
+    }
     const protocol = JSON.parse(readFileSync(PROTOCOL_PATH, 'utf8'));
     expect(protocol.heldOutSet.scenarios.map((s: { id: string }) => s.id)).toEqual(SCENARIOS.map((s) => s.id));
     expect(protocol.heldOutSet.totalTrials).toBe(TRIALS * SCENARIOS.length);
@@ -184,7 +225,7 @@ describe('volume band held-out coverage', () => {
       protocol: 'docs/validation/volume-band-coverage-protocol.json',
       test: 'tests/benchmark/volumeBandCoverageHeldOut.test.ts',
       runCommand: 'npx vitest run tests/benchmark/volumeBandCoverageHeldOut.test.ts',
-      methods: [CUT_FILL_VOLUME_METHOD, methodTag(methodRef('olv.volume.stockpile-area-grid'))],
+      methods: shipping,
       nominalCoverage: protocol.nominalCoverage,
       diagnosisSet: { trials: 400, coveredBefore: 242, coveredAfter: 278, source: 'tests/reproPack.test.ts (M3)' },
       heldOut: {

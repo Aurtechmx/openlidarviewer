@@ -408,7 +408,7 @@ claims:
     units: [metres, degrees]
     crsDatum: "WGS-84 geodetic in, WGS-84 UTM out. The same datum on both sides, so no datum transformation is performed."
     assumptions: ["the input latitude and longitude are already on WGS 84", "latitude lies inside the UTM domain of 80S to 84N"]
-    failureModes: ["latitude outside the UTM domain, which is refused rather than extrapolated", "a coordinate on a datum other than WGS 84, which is projected as if it were WGS 84 (the longitude/latitude exports refuse NAD27 and unlisted datums, and label NAD83, ETRS89, RGF93, GDA94, GDA2020 and NZGD2000 output approximate with the size of the difference; no datum transformation is applied)"]
+    failureModes: ["latitude outside the UTM domain, which is refused rather than extrapolated", "a coordinate on a datum other than WGS 84, which is projected as if it were WGS 84 (the longitude/latitude exports refuse NAD27 and unlisted datums, and label NAD83, ETRS89, RGF93, GDA94, GDA2020 and NZGD2000 output approximate, naming the EPSG transformation to WGS 84 applied and its published accuracy of 1 to 8 m; all but two of those transformations are null)"]
     exportAllowed: true
     userLabel: "Cross-implementation validated UTM projection"
     softwareStatus: shipping
@@ -482,12 +482,13 @@ claims:
       supported:
         - "Area weighting removes unequal weighting between cells: a densely sampled cell weighs no more than a sparse one (cells are area-weighted, not point-weighted)."
         - "Unsupported cells lower the reported footprint support instead of reading as zero."
+        - "With a known base, the ±1σ band is a 68% interval for independent height noise and curvature inside a cell: it covered the true volume in 1,203 of 1,800 held-out synthetic trials (66.8%) against a nominal 68.3%, inside the frozen acceptance range, with every scenario inside its range and its mean volume error within a quarter of its band (docs/validation/volume-band-curvature-results.json)."
       unsupported:
         - "Base-surface uncertainty, which is unquantified."
-        - "Invariance to where points fall inside a cell: within-cell sampling and surface variation can still bias the estimate (tests/stockpileWithinCellSampling.test.ts)."
+        - "Invariance to where points fall inside a cell: within-cell sampling, and a step or crease inside a cell, can still bias the estimate (tests/stockpileWithinCellSampling.test.ts)."
         - "Coverage gaps below the support thresholds; the figure is then a preview or withheld."
-        - "Any validated uncertainty interval on the reported volume."
-        - "Calibrated coverage of the model band: with a known base its ±1σ band covered the true volume in 798 of 1,200 held-out synthetic trials (66.5%) against a nominal 68.3%, and in 181 of 300 (60%) on a smooth mound, below the frozen acceptance range (docs/validation/volume-band-coverage-results.json)."
+        - "Any validated uncertainty interval on the volume the tools report, which sits on a fitted base whose height term is a heuristic."
+        - "Coverage of the band under spatially correlated noise or with a step or crease inside a cell."
 
   # ── Ground / terrain surfaces ───────────────────────────────────────────────
   - claimId: GROUND-FILTER
@@ -778,7 +779,7 @@ claims:
     softwareStatus: shipping
     evidenceLevel: E2_ANALYTICALLY_VERIFIED
     externalValidationStatus: none
-    approvedClaim: "Contours simplified by Douglas-Peucker at a recorded tolerance, with per-feature displacement measured and bounded by that tolerance."
+    approvedClaim: "Contours simplified by Douglas-Peucker at a recorded tolerance, with per-feature displacement measured. The tolerance bounds the simplification step; the Chaikin corner-cutting that follows moves vertices further."
     prohibitedClaim: ["survey-grade contours", "cross-implemented contours", "contours agreeing with GDAL within 0.05 m"]
     scope:
       supported: []

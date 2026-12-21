@@ -32,9 +32,9 @@ export function reliefFromDtm(d: SheetDtm): SheetReliefInput {
 /**
  * Relief and true north for a map sheet in `style`. Classic draws no relief, so
  * its relief is null. True north needs the world origin (the map centre in
- * CRS coordinates) and a CRS with a projection definition here. A Y-up scan's
- * +Y is not grid north, so it gets none either. Without it the sheet draws
- * grid north.
+ * CRS coordinates) and a CRS with a projection definition here, or a WKT
+ * (`wkt`) whose projection OLV reads. A Y-up scan's +Y is not grid north, so
+ * it gets none either. Without it the sheet draws grid north.
  */
 export function styledSheetInputs(
   style: SheetStyle,
@@ -42,22 +42,25 @@ export function styledSheetInputs(
   bbox: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number } | null,
   worldOrigin: { readonly x: number; readonly y: number } | null,
   sceneUpAxis: 'y' | 'z' = 'z',
+  wkt: string | null = null,
 ): { relief: SheetReliefInput | null; trueNorth: { convergenceDeg: number } | null } {
-  return { relief: style === 'classic' ? null : reliefFromDtm(dtm), trueNorth: sheetTrueNorth(dtm, bbox, worldOrigin, sceneUpAxis) };
+  return { relief: style === 'classic' ? null : reliefFromDtm(dtm), trueNorth: sheetTrueNorth(dtm, bbox, worldOrigin, sceneUpAxis, wkt) };
 }
 
 /**
  * True north at the centre of `bbox` (local frame), as an angle from grid
- * north. Null without a world origin, on a Y-up scan, or on a CRS with no
- * projection definition here.
+ * north. Null without a world origin, on a Y-up scan, or on a CRS with
+ * neither a projection definition here nor a WKT (`wkt`) whose projection OLV
+ * reads.
  */
 export function sheetTrueNorth(
   dtm: Pick<SheetDtm, 'horizontalEpsg'>,
   bbox: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number } | null,
   worldOrigin: { readonly x: number; readonly y: number } | null,
   sceneUpAxis: 'y' | 'z' = 'z',
+  wkt: string | null = null,
 ): { convergenceDeg: number } | null {
   if (!bbox || !worldOrigin || sceneUpAxis === 'y') return null;
-  const deg = trueNorthFromGridDeg(dtm.horizontalEpsg ?? null, (bbox.minX + bbox.maxX) / 2 + worldOrigin.x, (bbox.minY + bbox.maxY) / 2 + worldOrigin.y);
+  const deg = trueNorthFromGridDeg(dtm.horizontalEpsg ?? null, (bbox.minX + bbox.maxX) / 2 + worldOrigin.x, (bbox.minY + bbox.maxY) / 2 + worldOrigin.y, wkt);
   return deg == null ? null : { convergenceDeg: deg };
 }

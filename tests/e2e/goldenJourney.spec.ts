@@ -217,24 +217,44 @@ test.describe('golden journey', () => {
 /**
  * Soak: repeat open → analyse → close N times (OLV_SOAK_CYCLES, default 10).
  *
- * Heap is read after a forced GC (Chromium CDP) — performance.memory is
+ * Heap is read after a forced GC as the sum of a CDP heap snapshot's nodes,
+ * leaving out every node of snapshot type 'code'. The snapshot is
  * Chromium-only, so other engines skip the heap check and keep the point-count
- * check. SOAK_HEAP_BOUND is the allowed growth of the post-close heap over the
- * post-close heap of cycle 1 (the first cycle pays one-off lazy-chunk and cache
- * costs, so it, not the pre-open page, is the baseline).
+ * check. The 'code' type is wider than compiled code: it also holds function
+ * metadata (SharedFunctionInfo, Script, ScopeInfo), bytecode, constant pools,
+ * feedback vectors and inline-cache handlers, so growth in any of those is not
+ * counted here. A leak that keeps closures alive still shows through its
+ * JSFunction and Context objects, which are counted; one that keeps only
+ * scripts or function metadata alive does not. The 'code' nodes are left out
+ * because V8 tiers functions up as they get hot, which grew them by about
+ * 3.7 MB over 10 cycles without keeping any object alive. SOAK_HEAP_BOUND is
+ * the allowed growth of the post-close heap over the post-close heap of cycle
+ * 1 (the first cycle pays one-off lazy-chunk and cache costs, so it, not the
+ * pre-open page, is the baseline).
  *
- * Measured 2026-09-25, 10 cycles, Chromium, macOS, 3 runs: post-close heap
- * 13.64 MB on every cycle of every run (growth 0.00 MB), displayed points
- * 900 open / 0 closed. Growth was nil, so the bound is a fixed 2 MB allowance
+ * Measured 2026-12-21, 10 cycles, Chromium, macOS, 2 runs: post-close heap
+ * without 'code' nodes about 17.15 MB at cycle 1, largest growth 0.14 MB and
+ * 0.35 MB, displayed points 900 open / 0 closed. The bound is a fixed 2 MB allowance
  * for GC and lazy-chunk noise on other machines, not a multiple of it.
+ *
+ * What the 'code' growth is, measured 2026-12-21, 4 cycles, Chromium, macOS,
+ * 2 runs: the 'code' nodes grew by about 1.6 MB from cycle 1 to cycle 4.
+ * InstructionStream (machine code) was 69% of that, other compiled-code
+ * objects (Code, TrustedByteArray, ProtectedFixedArray) 20%, feedback vectors
+ * and inline-cache handlers 10%, function metadata and bytecode
+ * (SharedFunctionInfo, Script, ScopeInfo, BytecodeArray, uncompiled data)
+ * together 0.2%, and the rest under 1%.
  */
 const SOAK_CYCLES = Number(process.env.OLV_SOAK_CYCLES ?? 10);
+if (!Number.isSafeInteger(SOAK_CYCLES) || SOAK_CYCLES < 2) {
+  throw new Error('OLV_SOAK_CYCLES must allow a baseline and at least one comparison');
+}
 const SOAK_HEAP_BOUND = 2 * 1024 * 1024;
 
 async function shownPoints(page: Page): Promise<number> {
   const text = (await page.locator('.olv-debug').textContent()) ?? '';
   const m = /points\s+([\d,  ]+)\s+shown/.exec(text);
-  return m ? Number(m[1].replace(/[^\d]/g, '')) : 0;
+  return m ? Number(m[1].replace(/[^\d]/g, '')) : Number.NaN;
 }
 
 test.describe('golden journey soak @soak', () => {
@@ -250,7 +270,28 @@ test.describe('golden journey soak @soak', () => {
       if (!cdp) return null;
       await cdp.send('HeapProfiler.collectGarbage');
       await cdp.send('HeapProfiler.collectGarbage');
-      return page.evaluate(() => (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? null);
+      // Sum the heap snapshot's nodes other than type 'code'. That type holds
+      // compiled code, which grows as functions tier up over the cycles, and
+      // also function metadata, bytecode and feedback, which are left out with
+      // it (see the block comment above).
+      const chunks: string[] = [];
+      const onChunk = (e: { chunk: string }): void => { chunks.push(e.chunk); };
+      cdp.on('HeapProfiler.addHeapSnapshotChunk', onChunk);
+      await cdp.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false });
+      cdp.off('HeapProfiler.addHeapSnapshotChunk', onChunk);
+      const snap = JSON.parse(chunks.join('')) as {
+        snapshot: { meta: { node_fields: string[]; node_types: [string[]] } };
+        nodes: number[];
+      };
+      const fields = snap.snapshot.meta.node_fields;
+      const types = snap.snapshot.meta.node_types[0];
+      const typeAt = fields.indexOf('type');
+      const sizeAt = fields.indexOf('self_size');
+      let bytes = 0;
+      for (let k = 0; k < snap.nodes.length; k += fields.length) {
+        if (types[snap.nodes[k + typeAt]] !== 'code') bytes += snap.nodes[k + sizeAt];
+      }
+      return bytes;
     };
 
     const heaps: (number | null)[] = [];
@@ -276,8 +317,11 @@ test.describe('golden journey soak @soak', () => {
     test.info().annotations.push({ type: 'soak', description: report });
 
     expect(points.every((p) => p === 0)).toBe(true);
-    const worst = Math.max(...growth.map((g) => g ?? 0));
-    expect(worst, report).toBeLessThanOrEqual(SOAK_HEAP_BOUND);
+    if (cdp) {
+      expect(heaps.every((h) => h !== null && Number.isFinite(h) && h > 0), report).toBe(true);
+      const worst = Math.max(...growth.map((g) => g ?? Number.NaN));
+      expect(worst, report).toBeLessThanOrEqual(SOAK_HEAP_BOUND);
+    }
     expect(log.errors, log.errors.join('\n')).toEqual([]);
   });
 });

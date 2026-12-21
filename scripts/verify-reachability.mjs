@@ -87,14 +87,31 @@ function judgeCoverageClaim(claim, ledgerDir) {
     return { state: 'not-executed', detail: 'no ledger entry from this run', problems: [] };
   }
   const entry = JSON.parse(readFileSync(path, 'utf8'));
+  const invalid = (why) => ({ state: 'unreached', detail: why, problems: [why] });
+  if (!entry || entry.id !== claim.id || entry.mode !== 'coverage' || entry.suite !== claim.suite) {
+    return invalid('ledger identity or suite differs from the registered claim');
+  }
   if (entry.state === 'not-executed') {
     return { state: 'not-executed', detail: entry.reason ?? '', problems: [] };
   }
-  const missing = (entry.missing ?? []).map((m) => `${m.file}:${m.fn}`);
+  if (!Array.isArray(entry.entered) || !Array.isArray(entry.missing)
+      || !Array.isArray(claim.functions) || claim.functions.length === 0) {
+    return invalid('missing witness arrays or empty registered function list');
+  }
+  const problems = [];
+  if (entry.state !== 'witnessed') problems.push('ledger did not report witnessed');
+  if (entry.missing.length !== 0) problems.push('ledger reports missing calls');
+  if (entry.entered.length !== claim.functions.length) problems.push('entered count differs from registry');
+  for (const { file, fn } of claim.functions) {
+    const hits = entry.entered.filter((e) => e?.file === file && e.fn === fn);
+    if (hits.length !== 1 || !Number.isSafeInteger(hits[0].calls) || hits[0].calls <= 0) {
+      problems.push(`expected one positive call count for ${file}:${fn}`);
+    }
+  }
   return {
-    state: missing.length === 0 ? 'witnessed' : 'unreached',
-    detail: (entry.entered ?? []).map((e) => `${e.fn}×${e.calls}`).join(' '),
-    problems: missing.map((m) => `never entered ${m}`),
+    state: problems.length === 0 ? 'witnessed' : 'unreached',
+    detail: entry.entered.map((e) => `${e?.fn}×${e?.calls}`).join(' '),
+    problems,
     recordedAt: entry.recordedAt,
   };
 }

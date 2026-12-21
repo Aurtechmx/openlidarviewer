@@ -17,6 +17,11 @@ on:
 # rather than the repository default.
 permissions: {}
 
+# Only successive revisions of the same pull request share a group.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Static checks + both build contracts. Cheap and fast; everything else
   # depends on it so a typecheck or bundle regression fails before the heavier
@@ -288,17 +293,26 @@ jobs:
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           ./node_modules/.bin/playwright install --with-deps chromium
       - name: Smoke tests (normal build)
-        run: npm run test:smoke
+        run: |
+          rm -f playwright-results/results.json
+          npm run test:smoke
+          node scripts/assert-playwright-ran.mjs playwright-results/results.json
       - name: Smoke tests (live / obfuscated artifact)
         # Boots the build users actually get: the obfuscator scrambles dynamic
         # import() / worker-URL string literals, so a chunk that loads fine in
         # the plain build can 404 only on the live build. This is the gate that
         # catches that class of live-only breakage.
-        run: npm run test:smoke:live
+        run: |
+          rm -f playwright-results/results.json
+          npm run test:smoke:live
+          node scripts/assert-playwright-ran.mjs playwright-results/results.json
       - name: Mobile responsive smoke (320 / 375 viewports — blocking)
         # Deterministic layout/touch-target checks at the smallest viewports.
         # Backs the mobile-usability claims in the release notes.
-        run: npm run test:smoke:mobile
+        run: |
+          rm -f playwright-results/results.json
+          npm run test:smoke:mobile
+          node scripts/assert-playwright-ran.mjs playwright-results/results.json
 
   e2e-deterministic:
     runs-on: ubuntu-latest
@@ -322,7 +336,10 @@ jobs:
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           ./node_modules/.bin/playwright install --with-deps chromium
       - name: Deterministic end-to-end tests (blocking)
-        run: npm run test:e2e
+        run: |
+          rm -f playwright-results/results.json
+          npm run test:e2e
+          node scripts/assert-playwright-ran.mjs playwright-results/results.json
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -355,6 +372,41 @@ jobs:
           ./node_modules/.bin/playwright install --with-deps chromium
       - name: GPU-variable end-to-end tests (advisory)
         run: npm run test:e2e:gpu
+      - name: Show GPU test availability
+        if: ${{ !cancelled() }}
+        run: |
+          node --input-type=module <<'JS'
+          import { appendFileSync, readFileSync, existsSync } from 'node:fs';
+          const summary = line => appendFileSync(process.env.GITHUB_STEP_SUMMARY, line + '\n\n');
+          summary('### GPU tests (advisory)');
+          const path = 'playwright-results/results.json';
+          if (!existsSync(path)) {
+            summary('No Playwright report was produced. GPU execution is unverified.');
+            process.exit(1);
+          }
+          const { expected, unexpected, flaky, skipped } = JSON.parse(readFileSync(path, 'utf8')).stats;
+          const total = expected + unexpected + flaky;
+          summary(`Ran ${total} tests. Expected outcomes ${expected}, failures ${unexpected}, flaky ${flaky}, skipped ${skipped}.`);
+          if (!total) {
+            summary('**No GPU tests ran.**');
+            console.log('::warning::No GPU tests ran. This job provides no GPU validation.');
+          }
+          const file = 'benchmark-results/backends/leg-gpu.json';
+          const leg = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+          summary(leg?.executedBackend === 'gpu'
+            ? 'The backend probe recorded GPU execution. Check the comparison artifact for agreement.'
+            : 'GPU execution unconfirmed. A CPU fallback is not evidence of GPU agreement.');
+          JS
+      - name: Preserve backend and Playwright results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gpu-evidence
+          path: |
+            playwright-results/results.json
+            benchmark-results/backends/
+          retention-days: 7
+          if-no-files-found: warn
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

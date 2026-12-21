@@ -44,13 +44,16 @@ and `docs/validation/evidence/holdout-interval-coverage-*.json`.
 ### Volumes
 
 A step inside one cell can read high by up to one cell width times the step,
-and points clustered on one side of a sloping cell shift the median. The ± band
-is a diagnostic, not a confidence interval. With a known base it covered the
-true volume in 798 of 1,200 held-out synthetic trials (66.5%) against a nominal
-68.3%, and in 181 of 300 (60%) on a smooth mound, where the median of a curved
-cell reads high and the band carries no term for it. It leaves out spatially
-correlated noise, and its base-height term is a heuristic. See
-[volume-band-coverage-results.json](../validation/volume-band-coverage-results.json).
+and points clustered on one side of a sloping cell shift the median. Each cell
+height takes out the local curvature of the surface, which a plain median
+reads high on a cap and low in a bowl. With a known base the ± band is a 68%
+interval for independent height noise and curvature inside a cell: it covered
+the true volume in 1,203 of 1,800 held-out synthetic trials (66.8%) against a
+nominal 68.3%, inside the frozen acceptance range, and in 123 to 150 of 200 on
+each of nine surfaces. It leaves out spatially correlated noise and steps or
+creases inside a cell, and its base-height term is a heuristic, so with the
+fitted base of the lasso and polygon tools it is a diagnostic. See
+[volume-band-curvature-results.json](../validation/volume-band-curvature-results.json).
 
 ### Change detection
 
@@ -76,8 +79,10 @@ RMSE, including the epoch's own bias, not checkpoint accuracy.
 ### Checkpoints
 
 The checkpoint figures describe this terrain at these checkpoints and are not a
-survey accuracy class. An interpolated cell's difference describes the
-interpolation as well as the ground. See
+survey accuracy class. The pooled figures include checkpoints on interpolated
+cells, whose differences describe the interpolation as well as the ground; the
+dialog adds the figures over measured cells when 20 or more checkpoints lie on
+them. See
 [checkpoints.md](../methods/checkpoints.md).
 
 ### Coordinates
@@ -88,13 +93,19 @@ withheld in the panel and every export. Multi-layer mounting is enabled for laye
 that declare the same projected CRS, and a placement whose 32-bit step would
 pass 1 mm is refused.
 
-KML and GeoJSON exports apply no datum transformation, and OLV has no geoid
-model. Compass, hillshade, sun shading and aspect azimuths are measured from
+KML and GeoJSON exports apply the EPSG transformation to WGS 84 that PROJ
+9.8.1 selects for the scan's datum at each point, and state the code and
+published accuracy, 1 to 8 m. Except NAD83 to WGS 84 (2) and (3), for the
+western Aleutian Islands and Hawaii, these are null transformations: the
+coordinates are unchanged and differ from WGS 84 by about 1 to 2 m, more each
+year for a datum fixed to its plate. A point outside every area of use is not
+transformed, and the export says so. OLV
+has no geoid model. Compass, hillshade, sun shading and aspect azimuths are measured from
 grid north. The view cube, Sun shading and the Relief (hillshade) tile state the
 angle to true north at the scan centre, and a distance bearing gives its bearing
 from true north beside the grid one. A geographic, local or unknown CRS, a Y-up
-scan or a CRS with no projection definition in OLV gets no figure, with the
-reason.
+scan, or a projected CRS with neither a projection definition in OLV nor a WKT
+whose projection OLV reads gets no figure, with the reason.
 
 ### Storage history
 
@@ -113,18 +124,21 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 ## What this release does not do
 
 - An image is not reprojected when either CRS has no definition in OLV, or
-  when it needs a datum transformation OLV does not carry (NAD27, NAD83
-  against WGS 84 or NAD83(2011), GDA94 against WGS 84 or any datum other than
-  GDA2020). Between GDA94 and GDA2020 the conformal
-  transformation EPSG:8048 is applied and the distortion model is not.
+  when OLV carries no transformation for the datum pair: NAD27 or CGCS2000
+  against another datum, NAD83 against NAD83(2011), and NAD83, NAD83(2011) or
+  GDA94 against a datum other than WGS 84 (or GDA2020 for GDA94). Against
+  WGS 84 most of the transformations are null, so the datum difference, about
+  1 to 2 m, stays in the image. Between GDA94 and GDA2020 the distortion model
+  is not applied.
 - Only one streamed source is open at a time, and it cannot share the view
   with static layers.
 - An area or volume is written with no geometry in the GeoJSON and KML
-  exports when its boundary winds round a pole more than once, which makes it
-  cross itself, passes through a pole more than once or through both poles, or
-  passes through one pole while it encircles the other. So is a boundary round
-  a pole, or through one, when the conversion to longitude and latitude does
-  not keep one orientation along it.
+  exports when its boundary winds round a pole more than once, passes through
+  a pole more than once or through both poles, or passes through one pole
+  while it encircles the other, or when the conversion to longitude and
+  latitude does not keep one orientation along it at a pole. An edge through a
+  pole is found only in polar azimuthal frames; in other frames it is written
+  straight in longitude and latitude.
 - Flow Pulse and Terrain Access have not been benchmarked on a phone or
   tablet.
 - Observatory is a preview. No-return evidence comes only from structured

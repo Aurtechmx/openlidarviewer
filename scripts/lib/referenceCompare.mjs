@@ -37,10 +37,18 @@ const HEADER = new Set([...SIZE, ...PLACE, 'nodata_value']);
 
 function parseAsciiGrid(text) {
   const head = {}, values = [];
+  // These reference grids contain decimal values, possibly in scientific notation.
+  const numeric = (token) => /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(token)
+    ? Number(token) : NaN;
   for (const line of text.split(/\r?\n/)) {
     const m = /^\s*([A-Za-z_]+)\s+(\S+)\s*$/.exec(line);
-    if (m && !values.length && HEADER.has(m[1].toLowerCase())) { head[m[1].toLowerCase()] = Number(m[2]); continue; }
-    for (const t of line.trim().split(/\s+/)) if (t !== '') values.push(Number(t));
+    if (m && !values.length && HEADER.has(m[1].toLowerCase())) {
+      const key = m[1].toLowerCase();
+      if (Object.hasOwn(head, key)) return { error: `duplicate grid field ${key}` };
+      head[key] = numeric(m[2]);
+      continue;
+    }
+    for (const t of line.trim().split(/\s+/)) if (t !== '') values.push(numeric(t));
   }
   return { head, values };
 }
@@ -49,7 +57,14 @@ function parseAsciiGrid(text) {
 function gridProblem({ head, values }, gone, domain) {
   for (const k of SIZE) if (!Number.isInteger(head[k]) || head[k] < 1) return `${k} is not a positive whole number`;
   for (const k of PLACE) if (k in head && !Number.isFinite(head[k])) return `${k} is not a finite number`;
-  if (!('cellsize' in head) && !('dx' in head && 'dy' in head)) return 'the grid has no cell size';
+  const corner = 'xllcorner' in head && 'yllcorner' in head;
+  const center = 'xllcenter' in head && 'yllcenter' in head;
+  if (!(corner || center) || (corner && ('xllcenter' in head || 'yllcenter' in head))
+      || (center && ('xllcorner' in head || 'yllcorner' in head))) return 'expected one complete origin';
+  if ('cellsize' in head) {
+    if (!(head.cellsize > 0) || 'dx' in head || 'dy' in head) return 'invalid or conflicting cell size';
+  } else if (!(head.dx > 0 && head.dy > 0)) return 'expected positive dx and dy';
+  if ('nodata_value' in head && !Number.isFinite(head.nodata_value)) return 'invalid NoData marker';
   if (values.length !== head.ncols * head.nrows) return `${values.length} cells, ${head.ncols * head.nrows} expected`;
   for (let i = 0; i < values.length; i++) {
     if (gone(values[i])) continue;
@@ -61,6 +76,7 @@ function gridProblem({ head, values }, gone, domain) {
 
 export function compareAsciiGrids(expected, actual, tol) {
   const a = parseAsciiGrid(expected), b = parseAsciiGrid(actual);
+  if (a.error || b.error) return { ok: false, reason: a.error ?? b.error };
   for (const k of HEADER) if (!Object.is(a.head[k], b.head[k])) return { ok: false, reason: `grid differs: ${k} ${a.head[k]} and ${b.head[k]}` };
   const gone = (v) => Object.is(v, a.head.nodata_value);
   for (const [which, g] of [['committed', a], ['rerun', b]]) {

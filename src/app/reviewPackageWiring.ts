@@ -74,7 +74,7 @@ function closePanel(): void {
 const fileStem = (name: string): string => name.replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'review';
 
 /** Every open scan as a package source. */
-/** `{ archive }` when the scan's file was read from inside a ZIP. */
+/** `{ archive }` when the scan's file was read from inside a ZIP or tar archive. */
 function archiveField(file: File | undefined): { archive?: string } {
   const archive = archiveNameOf(file);
   return archive ? { archive } : {};

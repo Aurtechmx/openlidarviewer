@@ -47,6 +47,7 @@ import {
 import { catchmentClick, traceClick, type FlowCatchmentTrace, type FlowClickRefusal, type FlowPathTrace } from '../../simulation/flowPulse/flowClickGuard';
 import {
   cellAnnouncement,
+  inBounds,
   statusLabel,
   type ElevationReference,
   type GridCell,
@@ -69,10 +70,13 @@ import {
   buildFlowCatchmentBuffers,
   buildFlowPathBuffers,
   flowOverlayFrame,
+  sceneToFlowCell,
   type FlowOverlayFrame,
   type FlowOverlayLineBuffers,
   type FlowOverlayMeshBuffers,
+  type FlowScenePoint,
 } from '../../render/flowOverlayGeometry';
+import { createFlowScanPick, type FlowScanPickTarget } from '../../app/fieldSimulation/flowScanPick';
 import { FlowOverlay, type FlowOverlayHost } from '../../render/FlowOverlay';
 import type { HorizontalScale } from '../../simulation/flowPulse/dtmFlowGrid';
 import type { AnalyseContoursResult } from '../../terrain/contour/analyseContours';
@@ -139,6 +143,12 @@ export interface FlowPulseLabInput {
    * carries every interaction.
    */
   readonly overlayHost?: FlowOverlayHost | null;
+  /**
+   * The viewer and canvas for picking a cell by clicking the live scan.
+   * Absent/null: the Pick on the scan control is not offered; the 2D result
+   * grid still picks cells.
+   */
+  readonly scanPick?: FlowScanPickTarget | null;
   /**
    * Whether the terrain behind this input has changed since it was captured —
    * evaluated fresh at the moment of each click, not cached. Absent means the
@@ -1322,6 +1332,61 @@ function mountFlowPulseInteractive(
     }
   }
 
+  const SCAN_PICK_WHILE_RUNNING = 'Pick not taken: a Flow Pulse run is in progress.';
+  const SCAN_PICK_NO_RESULT = 'Pick not taken: there is no Flow Pulse result to pick from.';
+  // Picking on the live scan: the clicked scene point maps back to a cell
+  // through the overlay frame and takes the same path as a pointer click on
+  // the map above, so every refusal the guards give still applies.
+  const scanPickToggle = button(
+    'Pick on the scan', 'olv-flow-scan-pick olv-lt-chip',
+    'Click a point on the scan to pick its cell, as a click on the map does. Click again to stop.',
+  );
+  const scanPickNote = el('p', { className: 'olv-flow-scan-pick-note olv-lt-note' });
+  scanPickNote.hidden = true;
+  const setScanPickNote = (text: string): void => {
+    scanPickNote.textContent = text;
+    scanPickNote.hidden = text === '';
+    if (text) announce(text);
+  };
+  const scanPick = input.scanPick
+    ? createFlowScanPick(input.scanPick, {
+      onPoint: (p) => handleScanPoint(p),
+      onMiss: (message) => setScanPickNote(message),
+      onStop: (message) => { syncScanPickToggle(); setScanPickNote(message); },
+    })
+    : null;
+  function syncScanPickToggle(): void {
+    scanPickToggle.setAttribute('aria-pressed', scanPick?.active ? 'true' : 'false');
+  }
+  syncScanPickToggle();
+  scanPickToggle.addEventListener('click', () => {
+    if (!scanPick) return;
+    if (scanPick.active) {
+      scanPick.cancel();
+      syncScanPickToggle();
+      setScanPickNote('');
+      return;
+    }
+    const refused = scanPick.begin();
+    syncScanPickToggle();
+    setScanPickNote(refused ?? 'Click a point on the scan to pick its cell.');
+  });
+
+  function handleScanPoint(point: FlowScenePoint): void {
+    // The page body is replaced while a run is in flight, so these two
+    // reasons go to the live region only.
+    if (busy) { announce(SCAN_PICK_WHILE_RUNNING); return; }
+    if (!outcome.ok || !overlayFrame) { announce(SCAN_PICK_NO_RESULT); return; }
+    const cell = sceneToFlowCell(overlayFrame, point, outcome.grid.cols, outcome.grid.rows);
+    if (!cell) {
+      setScanPickNote('The picked point has no usable position on the grid.');
+      return;
+    }
+    setScanPickNote('');
+    if (inBounds(outcome.grid.cols, outcome.grid.rows, cell.col, cell.row)) grid.setCursor(cell);
+    handleActivate(cell, 'pointer');
+  }
+
   const exportButton = button('Export package (ZIP)', 'olv-flow-export olv-lt-quiet', 'ZIP: flow rasters, depression table, run record, config and README, plus the traced path and catchment if you drew them.');
   let exportBusy = false;
 
@@ -1529,7 +1594,7 @@ function mountFlowPulseInteractive(
     setBody(
       grid.element,
       flowPulseStats(outcome, edge),
-      el('div', { className: 'olv-lab-controls' }, [modeCtl.caption, modeCtl.element, snapToggle, gridHint]),
+      el('div', { className: 'olv-lab-controls' }, [modeCtl.caption, modeCtl.element, snapToggle, ...(scanPick ? [scanPickToggle, scanPickNote] : []), gridHint]),
       selectionPanel,
       rainCtl.element,
       el('div', { className: 'olv-lab-controls olv-flow-cond-row' }, [conditioningCtl.caption, conditioningCtl.element, conditioningHint]),
@@ -1646,6 +1711,7 @@ function mountFlowPulseInteractive(
       // A run in flight is stopped and its worker freed; its answer is dropped.
       runs += 1;
       runner.dispose();
+      scanPick?.cancel();
       if (rainFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rainFrame);
       rainFrame = 0;
       grid.dispose();

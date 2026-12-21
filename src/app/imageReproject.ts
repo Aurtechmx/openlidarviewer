@@ -8,13 +8,30 @@
  * pixel moves by up to half a pixel. Output pixels that fall outside the image
  * stay transparent. Rows are done in bounded slices, yielding to the page
  * between slices. The point transform is the converter's proj4 definition for
- * each EPSG code. Between a GDA94 and a GDA2020 CRS the datum leg is EPSG:8048
- * (see `gdaHelmert.ts`), run on longitude and latitude between the two
- * projections; no other datum shift is added here.
+ * each EPSG code, with a datum leg run on longitude and latitude between the
+ * two projections for two kinds of pair:
+ * - GDA94 and GDA2020: EPSG:8048 (see `gdaHelmert.ts`).
+ * - WGS 84 and a datum with EPSG transformations to WGS 84 (see
+ *   `datumToWgs84.ts`): at each point the transformation PROJ selects there,
+ *   or its inverse. The image is refused when part of it lies outside the area
+ *   of use of every transformation for a datum that has a geocentric
+ *   translation (NAD83), as no shift is known there. For a datum whose
+ *   transformations are all null, longitude and latitude are unchanged
+ *   everywhere and the note says where none applies.
+ * No other datum shift is added here.
  */
 import proj4 from 'proj4';
-import { epsgDatumFamily, epsgToProj4 } from '../convert/epsg';
+import { epsgDatumFamily, epsgToProj4, type DatumFamily } from '../convert/epsg';
 import { gda2020ToGda94, gda94ToGda2020 } from '../geo/gdaHelmert';
+import {
+  WGS84_TRANSFORMATIONS,
+  applyWgs84Transformation,
+  geographicBaseEpsg,
+  invertWgs84Transformation,
+  selectWgs84Transformation,
+  type Wgs84Transformation,
+} from '../geo/datumToWgs84';
+import { DATUM_LABEL, driftSentence, nullTransformationSize, transformationClause } from '../geo/datumNotes';
 import type { Affine, DecodedImage } from '../io/geotiffRead';
 
 /** Most output pixels a reprojection draws. */
@@ -44,12 +61,121 @@ interface PointTransform {
   readonly inverse: (p: Xy) => Xy;
   /** Added to the layer note when the transform carries a datum leg. */
   readonly datumNote: string | null;
+  /** Set when the datum leg is a transformation to WGS 84. */
+  readonly wgs84?: Wgs84Leg;
+}
+
+interface Wgs84Leg {
+  /** Datum family of the side that is not WGS 84. */
+  readonly family: DatumFamily;
+  /** True when the image is the WGS 84 side, so the inverse of each transformation applies. */
+  readonly inverse: boolean;
+  /** Some transformation for the datum is a geocentric translation. */
+  readonly shifts: boolean;
+  /** The transformations PROJ lists for the datum, in its order. */
+  readonly operations: readonly Wgs84Transformation[];
+  /** The transformation selected at an image point (image CRS coordinates), or null outside every area of use. */
+  readonly at: (p: Xy) => Wgs84Transformation | null;
 }
 
 /** Geographic CRS of each side of the GDA94 / GDA2020 pair. */
 const GDA_GEOGRAPHIC = { GDA94: 4283, GDA2020: 7844 } as const;
 
 const GDA_NOTE = 'moved between GDA94 and GDA2020 by EPSG:8048 GDA94 to GDA2020 (1), the conformal 7-parameter Helmert with a stated accuracy of 0.01 m; the distortion model is not applied';
+
+/** Longitude and latitude on GRS80 with no datum, so proj4 adds no datum step; every datum with a transformation to WGS 84 here is on GRS80. */
+const GRS80_LONLAT = '+proj=longlat +ellps=GRS80 +no_defs';
+const WGS84_LONLAT = '+proj=longlat +datum=WGS84 +no_defs';
+
+/**
+ * The point transform between WGS 84 and a datum with EPSG transformations to
+ * WGS 84, or null for any other pair. Down to longitude and latitude on the
+ * source side, the transformation selected at the point on the datum side (or
+ * its inverse), then up onto the target plane.
+ */
+function wgs84Transform(from: number, to: number, fromDef: string, toDef: string): PointTransform | null {
+  const a = epsgDatumFamily(from);
+  const b = epsgDatumFamily(to);
+  if (a === b || (a !== 'WGS84' && b !== 'WGS84')) return null;
+  const datum = a === 'WGS84' ? to : from;
+  const family = a === 'WGS84' ? b : a;
+  const base = geographicBaseEpsg(datum);
+  if (family === null || base === null) return null;
+  const operations = WGS84_TRANSFORMATIONS[base] ?? [];
+  const shifts = operations.some((o) => o.method === 'geocentric-translation');
+  const select = (q: Xy): Wgs84Transformation | null => selectWgs84Transformation(datum, q[0], q[1]);
+  const keep = (q: Xy): Xy => q;
+  // Datum longitude and latitude to WGS 84.
+  const toWgs84 = (q: Xy): Xy => {
+    const t = select(q);
+    return t ? applyWgs84Transformation(t, q[0], q[1]) : q;
+  };
+  // WGS 84 to the datum: the transformation whose selection at the point it
+  // gives is itself. Across the edge of an area of use the piecewise map can
+  // leave a gap; a point in the gap takes the transformation selected at it.
+  const fromWgs84 = (q: Xy): Xy => {
+    const first = select(q);
+    const undo = (t: Wgs84Transformation | null): Xy => (t ? invertWgs84Transformation(t, q[0], q[1]) : q);
+    const p = undo(first);
+    if (select(p) === first) return p;
+    for (const t of [...operations, null]) {
+      if (t === first) continue;
+      const r = undo(t);
+      if (select(r) === t) return r;
+    }
+    return p;
+  };
+  // Null transformations leave longitude and latitude unchanged, so only a
+  // datum with a geocentric translation needs the selection at every pixel.
+  const there = shifts ? toWgs84 : keep;
+  const back = shifts ? fromWgs84 : keep;
+  if (b === 'WGS84') {
+    const down = proj4(fromDef, GRS80_LONLAT);
+    const up = proj4(WGS84_LONLAT, toDef);
+    return {
+      forward: (p) => up.forward(there(down.forward(p) as Xy)) as Xy,
+      inverse: (p) => down.inverse(back(up.inverse(p) as Xy)) as Xy,
+      datumNote: null,
+      wgs84: { family, inverse: false, shifts, operations, at: (p) => select(down.forward(p) as Xy) },
+    };
+  }
+  const down = proj4(fromDef, WGS84_LONLAT);
+  const up = proj4(GRS80_LONLAT, toDef);
+  return {
+    forward: (p) => up.forward(back(down.forward(p) as Xy)) as Xy,
+    inverse: (p) => down.inverse(there(up.inverse(p) as Xy)) as Xy,
+    datumNote: null,
+    wgs84: { family, inverse: true, shifts, operations, at: (p) => select(fromWgs84(down.forward(p) as Xy)) },
+  };
+}
+
+/**
+ * The layer note for a WGS 84 leg: each transformation the image takes, by
+ * name, code, method and published accuracy, and the difference from WGS 84
+ * that a null transformation, or none, leaves in place.
+ */
+function wgs84Note(leg: Wgs84Leg, used: readonly Wgs84Transformation[], outside: boolean): string {
+  const label = DATUM_LABEL[leg.family];
+  const clauses = used.map((t) => `${leg.inverse ? 'inverse of ' : ''}${transformationClause(t)}`);
+  const parts: string[] = [];
+  if (used.length === 0) {
+    parts.push(`no EPSG transformation between ${label} and WGS 84 applies where the image lies, so ${label} is treated there as identical to WGS 84`);
+  } else if (used.length === 1) {
+    parts.push(`datum transformation between ${label} and WGS 84: ${clauses[0]}`);
+  } else {
+    parts.push(`datum transformations between ${label} and WGS 84, each pixel taking the one PROJ selects where it lies: ${clauses.join('; ')}`);
+  }
+  if (outside && used.length > 0) parts.push(`no EPSG transformation to WGS 84 applies to part of the image, where ${label} is treated as identical to WGS 84`);
+  const nullUsed = used.find((t) => t.method === 'null');
+  const drift = driftSentence(leg.family).replace(/\.$/, '');
+  if (nullUsed || outside) {
+    const size = nullTransformationSize(leg.family, nullUsed ?? leg.operations[0]!);
+    parts.push(leg.family === 'NAD83' ? drift : `approximate positions (${size}): ${drift}`);
+  } else {
+    parts.push(`approximate positions (up to ${Math.max(...used.map((t) => t.accuracyMetres))} m)`);
+  }
+  return parts.join('; ');
+}
 
 /** The point transform from EPSG `from` to `to`, or null when either has no definition. */
 function pointTransform(from: number, to: number): PointTransform | null {
@@ -58,6 +184,8 @@ function pointTransform(from: number, to: number): PointTransform | null {
   if (!fromDef || !toDef) return null;
   const a = epsgDatumFamily(from);
   const b = epsgDatumFamily(to);
+  const leg = wgs84Transform(from, to, fromDef, toDef);
+  if (leg) return leg;
   if ((a === 'GDA94' && b === 'GDA2020') || (a === 'GDA2020' && b === 'GDA94')) {
     // Source map plane to its own longitude and latitude, the Helmert, then onto the target plane.
     const down = proj4(fromDef, epsgToProj4(GDA_GEOGRAPHIC[a])!);
@@ -94,6 +222,24 @@ export async function reprojectImage(image: DecodedImage, from: number, to: numb
   const { width: w, height: h } = image;
   const ring: [number, number][] = [];
   const edges: [number, number, number, number][] = [[0, 0, w, 0], [w, 0, w, h], [w, h, 0, h], [0, h, 0, 0]];
+  // For a WGS 84 leg, the transformation selected at each sample and at the centre.
+  const leg = conv.wgs84;
+  const hit = new Set<Wgs84Transformation>();
+  let samples = 0;
+  let outsideSamples = 0;
+  const select = (sx: number, sy: number): void => {
+    if (!leg) return;
+    let op: Wgs84Transformation | null = null;
+    try {
+      op = leg.at([sx, sy]);
+    } catch {
+      op = null;
+    }
+    samples++;
+    if (op) hit.add(op);
+    else outsideSamples++;
+  };
+  select(t.a * (w / 2) + t.b * (h / 2) + t.c, t.d * (w / 2) + t.e * (h / 2) + t.f);
   for (const [c0, r0, c1, r1] of edges) {
     for (let k = 0; k < EDGE_SAMPLES; k++) {
       const col = c0 + ((c1 - c0) * k) / EDGE_SAMPLES;
@@ -105,7 +251,16 @@ export async function reprojectImage(image: DecodedImage, from: number, to: numb
       const tol = 1e-6 * Math.max(1, Math.abs(sx), Math.abs(sy));
       if (!p || !back || Math.abs(back[0] - sx) > tol || Math.abs(back[1] - sy) > tol) return failed;
       ring.push(p);
+      select(sx, sy);
     }
+  }
+  let datumNote = conv.datumNote;
+  if (leg) {
+    if (leg.shifts && outsideSamples > 0) {
+      const where = outsideSamples === samples ? 'The image lies' : 'Part of the image lies';
+      return { ok: false, reason: `${where} outside the area of use of every EPSG transformation between ${DATUM_LABEL[leg.family]} and WGS 84, so it is not reprojected.` };
+    }
+    datumNote = wgs84Note(leg, leg.operations.filter((o) => hit.has(o)), outsideSamples > 0);
   }
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, twiceArea = 0;
   ring.forEach(([x, y], i) => {
@@ -152,6 +307,6 @@ export async function reprojectImage(image: DecodedImage, from: number, to: numb
   return {
     ok: true,
     image: { width: outW, height: outH, rgba, transform: { a: px, b: 0, c: minX, d: 0, e: -px, f: maxY }, ...(image.stretch ? { stretch: image.stretch } : {}) },
-    note: `reprojected from EPSG:${from} to EPSG:${to}; nearest-neighbour resampling moves each pixel by up to half a pixel${conv.datumNote ? `; ${conv.datumNote}` : ''}`,
+    note: `reprojected from EPSG:${from} to EPSG:${to}; nearest-neighbour resampling moves each pixel by up to half a pixel${datumNote ? `; ${datumNote}` : ''}`,
   };
 }

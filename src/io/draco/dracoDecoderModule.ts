@@ -20,6 +20,10 @@ export interface DracoAttribute {
   /** 0 when the stream has no attribute with the id asked for. */
   ptr: number;
   num_components(): number;
+  /** The stored component type, one of the module's DT_* values. */
+  data_type(): number;
+  /** The attribute type, such as the module's POSITION value. */
+  attribute_type(): number;
 }
 
 /** Reads the quantisation a decoded attribute was stored with. */

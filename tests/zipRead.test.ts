@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import { buildZip, crc32 } from '../src/convert/zipStore';
 import { readZipDirectory, readZipEntry, zipEntryBlob, ZipReadError, DEFAULT_ZIP_READ_LIMITS } from '../src/io/zipRead';
+import { failingReads, SparseBlob, zip64ExtraBlock, zip64Layout, zipBlob, type Zip64Entry } from './helpers/zip64Writer';
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const blobOf = (bytes: Uint8Array) => new Blob([bytes as Uint8Array<ArrayBuffer>]);
@@ -126,9 +127,17 @@ describe('readZipDirectory', () => {
     expect(await codeOf(readZipDirectory(blobOf(enc('not a zip at all, just text'))))).toBe('not-zip');
   });
 
-  it('refuses ZIP64 archives', async () => {
+  it('reads a classic archive with exactly 65,535 entries, which has no ZIP64 records', async () => {
+    const zip = buildZip(Array.from({ length: 0xffff }, (_, i) => ({ name: `f${i}`, bytes: new Uint8Array(0) })));
+    expect(await codeOf(readZipDirectory(blobOf(zip)))).toBe('limit');
+    const dir = await readZipDirectory(blobOf(zip), { ...DEFAULT_ZIP_READ_LIMITS, maxEntries: 0xffff });
+    expect(dir).toHaveLength(0xffff);
+    expect(dir.at(-1)!.name).toBe('f65534');
+  });
+
+  it('refuses a classic count of 65,535 that does not match the directory', async () => {
     const zip = rawZip([{ name: 'a', data: enc('x') }], { count: 0xffff });
-    expect(await codeOf(readZipDirectory(blobOf(zip)))).toBe('zip64');
+    expect(await codeOf(readZipDirectory(blobOf(zip), { ...DEFAULT_ZIP_READ_LIMITS, maxEntries: 0xffff }))).toBe('corrupt');
   });
 
   it('refuses encrypted entries', async () => {
@@ -267,5 +276,216 @@ describe('zipEntryBlob', () => {
     const [entry] = await readZipDirectory(blob);
     const part = await zipEntryBlob(blob, entry!);
     expect(new Uint8Array(await part.arrayBuffer())).toEqual(new Uint8Array([9, 8, 7, 6]));
+  });
+});
+
+const GiB = 1024 * 1024 * 1024;
+const SCAN_LIMITS = { ...DEFAULT_ZIP_READ_LIMITS, maxTotalBytes: Number.MAX_SAFE_INTEGER };
+
+describe('ZIP64 archives', () => {
+  it('lists and reads stored and deflated entries whose sizes and offsets are in ZIP64 fields', async () => {
+    const text = enc('review package '.repeat(200));
+    const blob = zipBlob(zip64Layout([
+      { name: 'a.txt', data: enc('hello') },
+      { name: 'b.txt', data: await deflateRaw(text), method: 8, size: text.length, crc: crc32(text) },
+    ]));
+    const dir = await readZipDirectory(blob);
+    expect(dir.map((e) => [e.name, e.size, e.method])).toEqual([['a.txt', 5, 0], ['b.txt', text.length, 8]]);
+    expect(new TextDecoder().decode(await readZipEntry(blob, dir[0]!))).toBe('hello');
+    expect(await readZipEntry(blob, dir[1]!)).toEqual(text);
+    expect(new TextDecoder().decode(await (await zipEntryBlob(blob, dir[0]!)).arrayBuffer())).toBe('hello');
+  });
+
+  it('reads the ZIP64 extra field in order when only some central fields hold 0xFFFFFFFF', async () => {
+    const blob = zipBlob(zip64Layout([
+      { name: 'a.txt', data: enc('one'), central: { offset: true } },
+      { name: 'b.txt', data: enc('two'), central: { compressedSize: true } },
+      { name: 'c.txt', data: enc('three'), central: { size: true, offset: true } },
+      { name: 'd.txt', data: enc('four'), central: {}, localZip64: false },
+    ]));
+    const dir = await readZipDirectory(blob);
+    const texts = await Promise.all(dir.map(async (e) => new TextDecoder().decode(await readZipEntry(blob, e))));
+    expect(texts).toEqual(['one', 'two', 'three', 'four']);
+  });
+
+  it('reads an archive whose classic end record holds real values beside ZIP64 records', async () => {
+    // As a streamed archive is written: local sizes are 0xFFFFFFFF with zeros
+    // in the extra field, and the real sizes follow in a data descriptor.
+    const blob = zipBlob(zip64Layout(
+      [{ name: 'a.txt', data: enc('hello'), flags: 0x0808, localSizes: [0, 0], central: {} }],
+      { sentinels: false },
+    ));
+    const [entry] = await readZipDirectory(blob);
+    expect(new TextDecoder().decode(await readZipEntry(blob, entry!))).toBe('hello');
+  });
+
+  it('reads more than 65,535 entries from the ZIP64 end record', async () => {
+    const entries: Zip64Entry[] = Array.from({ length: 70_000 }, (_, i) => ({ name: `f${i}`, data: new Uint8Array(0) }));
+    const blob = zipBlob(zip64Layout(entries));
+    expect(await codeOf(readZipDirectory(blob))).toBe('limit');
+    const dir = await readZipDirectory(blob, { ...DEFAULT_ZIP_READ_LIMITS, maxEntries: 70_000 });
+    expect(dir).toHaveLength(70_000);
+    expect(dir.at(-1)!.name).toBe('f69999');
+  });
+
+  it('refuses a locator that does not point at a ZIP64 end record', async () => {
+    const blob = zipBlob(zip64Layout([{ name: 'a.txt', data: enc('x') }], { locator: { offset: 0 } }));
+    expect(await codeOf(readZipDirectory(blob))).toBe('corrupt');
+  });
+
+  it('refuses a ZIP64 end record with the wrong signature', async () => {
+    const blob = zipBlob(zip64Layout([{ name: 'a.txt', data: enc('x') }], { record: { signature: 0x12345678 } }));
+    expect(await codeOf(readZipDirectory(blob))).toBe('corrupt');
+  });
+
+  it('refuses a ZIP64 central directory offset past the end of the file', async () => {
+    const blob = zipBlob(zip64Layout([{ name: 'a.txt', data: enc('x') }], { record: { cdOffset: 2 ** 40 } }));
+    expect(await codeOf(readZipDirectory(blob))).toBe('corrupt');
+  });
+
+  it.each([
+    ['the end record', { record: { cdOffset: 2 ** 53 } }, {}],
+    ['the locator', { locator: { offset: 2 ** 53 } }, {}],
+    ['a central extra field', {}, { size: 2 ** 53, localSizes: [5, 5] as const }],
+  ])('refuses a 64-bit value above Number.MAX_SAFE_INTEGER in %s as corrupt', async (_where, opts, entry) => {
+    const e: Zip64Entry = { name: 'a.txt', data: enc('hello'), ...entry };
+    expect(await codeOf(readZipDirectory(zipBlob(zip64Layout([e], opts))))).toBe('corrupt');
+  });
+
+  it('refuses a 0xFFFFFFFF central field with no ZIP64 extra field', async () => {
+    const blob = zipBlob(zip64Layout([{ name: 'a.txt', data: enc('x'), centralExtra: new Uint8Array([0x75, 0x70, 0, 0]) }]));
+    expect(await codeOf(readZipDirectory(blob))).toBe('corrupt');
+  });
+
+  it('refuses a ZIP64 extra field too short for the fields it must hold', async () => {
+    const blob = zipBlob(zip64Layout([{ name: 'a.txt', data: enc('x'), centralExtra: zip64ExtraBlock([1]) }]));
+    expect(await codeOf(readZipDirectory(blob))).toBe('corrupt');
+  });
+
+  it('refuses a classic end record value that disagrees with the ZIP64 record', async () => {
+    const blob = zipBlob(zip64Layout([{ name: 'a.txt', data: enc('x') }], { classic: { count: 2 } }));
+    expect(await codeOf(readZipDirectory(blob))).toBe('corrupt');
+  });
+
+  it('refuses local ZIP64 sizes that disagree with the directory', async () => {
+    const blob = zipBlob(zip64Layout([{ name: 'a.txt', data: enc('hello'), localSizes: [4, 4] }]));
+    const [entry] = await readZipDirectory(blob);
+    expect(await codeOf(readZipEntry(blob, entry!))).toBe('corrupt');
+    expect(await codeOf(zipEntryBlob(blob, entry!))).toBe('corrupt');
+  });
+
+  it('refuses a split ZIP64 archive', async () => {
+    const blob = zipBlob(zip64Layout([{ name: 'a.txt', data: enc('x') }], { locator: { disks: 2 } }));
+    expect(await codeOf(readZipDirectory(blob))).toBe('unsupported');
+  });
+
+  it('keeps the overlap, ratio, total, name and CRC checks', async () => {
+    const overlap = zip64Layout([{ name: 'a.txt', data: enc('xxxx') }, { name: 'b.txt', data: enc('yyyy'), centralOffset: 0 }]);
+    expect(await codeOf(readZipDirectory(zipBlob(overlap)))).toBe('corrupt');
+    const bomb = zip64Layout([{ name: 'bomb', data: new Uint8Array(10), method: 8, size: 10_000_000 }]);
+    expect(await codeOf(readZipDirectory(zipBlob(bomb)))).toBe('limit');
+    const two = zip64Layout([{ name: 'a', data: new Uint8Array(100) }, { name: 'b', data: new Uint8Array(100) }]);
+    expect(await codeOf(readZipDirectory(zipBlob(two), { ...DEFAULT_ZIP_READ_LIMITS, maxTotalBytes: 150 }))).toBe('limit');
+    expect(await codeOf(readZipDirectory(zipBlob(zip64Layout([{ name: '../evil', data: enc('x') }]))))).toBe('name');
+    expect(await codeOf(readZipDirectory(zipBlob(zip64Layout([{ name: 'a', data: enc('x') }, { name: 'a', data: enc('y') }]))))).toBe('duplicate');
+    const bad = zipBlob(zip64Layout([{ name: 'a.txt', data: enc('hello'), crc: 1234 }]));
+    const [entry] = await readZipDirectory(bad);
+    expect(await codeOf(readZipEntry(bad, entry!))).toBe('crc');
+  });
+});
+
+describe('ZIP64 archives over 4 GiB', () => {
+  const marker = enc('LASF');
+  const big = (): SparseBlob => SparseBlob.of(zip64Layout([
+    { name: 'scan.las', length: 5 * GiB, head: marker },
+    { name: 'after.txt', data: enc('past 4 GiB') },
+  ]));
+
+  it('hands on a stored entry over 4 GiB as a slice of the archive', async () => {
+    const blob = big().asBlob();
+    const dir = await readZipDirectory(blob, SCAN_LIMITS);
+    expect(dir.map((e) => [e.name, e.size])).toEqual([['scan.las', 5 * GiB], ['after.txt', 10]]);
+    expect(dir[1]!.headerOffset).toBeGreaterThan(0xffffffff);
+    const part = await zipEntryBlob(blob, dir[0]!);
+    expect(part.size).toBe(5 * GiB);
+    expect(new Uint8Array(await part.slice(0, 4).arrayBuffer())).toEqual(marker);
+    expect(new TextDecoder().decode(await readZipEntry(blob, dir[1]!))).toBe('past 4 GiB');
+  });
+
+  it('keeps the 4 GiB total under the default limits', async () => {
+    expect(await codeOf(readZipDirectory(big().asBlob()))).toBe('limit');
+  });
+
+  it('refuses a stored entry over 4 GiB whose declared size runs into the central directory', async () => {
+    const extra = zip64ExtraBlock([6 * GiB, 6 * GiB, 0]);
+    const blob = SparseBlob.of(zip64Layout([{ name: 'scan.las', length: 5 * GiB, centralExtra: extra }])).asBlob();
+    expect(await codeOf(readZipDirectory(blob, SCAN_LIMITS))).toBe('corrupt');
+  });
+});
+
+/** `inner` as a Blob that records the start and end of every slice it serves. */
+function sliceLog(inner: Blob): { blob: Blob; slices: [number, number][] } {
+  const slices: [number, number][] = [];
+  const blob = {
+    size: inner.size,
+    type: '',
+    slice: (start = 0, end = inner.size) => {
+      slices.push([start, end]);
+      return inner.slice(start, end);
+    },
+  } as unknown as Blob;
+  return { blob, slices };
+}
+
+describe('central directory size against the entry count', () => {
+  /** Offset of the real central directory: the segment that ends where the ZIP64 end record starts. */
+  const cdOffsetOf = (layout: ReturnType<typeof zip64Layout>): number => {
+    const recordAt = layout.size - 98;
+    return layout.segments.find((s) => s.bytes.length > 0 && s.offset + s.bytes.length === recordAt)!.offset;
+  };
+
+  it('refuses a directory larger than its entries could fill, before reading it', async () => {
+    // One entry declares a directory spanning a 3 GiB archive from its first byte.
+    const entries: Zip64Entry[] = [{ name: 'scan.las', length: 3 * GiB, head: enc('LASF') }];
+    const recordAt = zip64Layout(entries).size - 98;
+    const blob = SparseBlob.of(zip64Layout(entries, { record: { cdOffset: 0, cdSize: recordAt } })).asBlob();
+    const err = await readZipDirectory(blob, SCAN_LIMITS).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(ZipReadError);
+    expect((err as ZipReadError).code).toBe('corrupt');
+    expect((err as ZipReadError).message).toBe('The ZIP central directory is damaged.');
+  });
+
+  it('refuses a directory over 46 + 3 * 65,535 bytes per entry without reading it', async () => {
+    const entries: Zip64Entry[] = [{ name: 'a.txt', data: new Uint8Array(300_000) }];
+    const recordAt = zip64Layout(entries).size - 98;
+    const { blob, slices } = sliceLog(zipBlob(zip64Layout(entries, { record: { cdOffset: 0, cdSize: recordAt } })));
+    expect(await codeOf(readZipDirectory(blob))).toBe('corrupt');
+    expect(slices.some(([start, end]) => start === 0 && end === recordAt)).toBe(false);
+  });
+
+  it('refuses a directory under 46 bytes per entry without reading it', async () => {
+    const layout = zip64Layout([{ name: 'a.txt', data: enc('x') }, { name: 'b.txt', data: enc('y') }], { record: { cdSize: 46 } });
+    const cdOffset = cdOffsetOf(layout);
+    const { blob, slices } = sliceLog(zipBlob(layout));
+    expect(await codeOf(readZipDirectory(blob))).toBe('corrupt');
+    expect(slices.some(([start]) => start === cdOffset)).toBe(false);
+  });
+});
+
+describe('a read the browser refuses', () => {
+  it('is a ZipReadError when the central directory cannot be read', async () => {
+    const blob = failingReads(blobOf(buildZip([{ name: 'a.txt', bytes: enc('hello') }])), 2);
+    const err = await readZipDirectory(blob).then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(ZipReadError);
+    expect((err as ZipReadError).message).toBe('Part of the archive could not be read from the file.');
+  });
+
+  it.each([
+    ['local header', 3],
+    ['stored data', 5],
+  ])('is a ZipReadError when an entry\'s %s cannot be read', async (_part, failOn) => {
+    const blob = failingReads(blobOf(buildZip([{ name: 'a.txt', bytes: enc('hello') }])), failOn);
+    const [entry] = await readZipDirectory(blob);
+    expect(await codeOf(readZipEntry(blob, entry!))).toBe('corrupt');
   });
 });

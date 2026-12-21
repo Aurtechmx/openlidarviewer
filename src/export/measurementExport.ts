@@ -144,7 +144,7 @@ export interface MeasurementExportContext {
  * first two are converted. `withAltitude` is true only when the vertical
  * reference is proven (the KML `absolute` rule), and `altitudeNote` says which
  * way it went. `datumCaveat` is the mapper's note when the source datum is
- * treated as WGS 84 without a transformation (NAD83 and its kin).
+ * not WGS 84 (NAD83 and its kin): the transformation applied, or none.
  */
 export interface GeoJsonLonLat {
   readonly map: (p: readonly [number, number, number]) => [number, number, number];
@@ -880,7 +880,7 @@ export const POLE_WINDING_WITHHELD =
 
 /** Why a ring round a pole, or through one, is not written: the side that holds the measured area is not decided. */
 export const POLE_RING_WITHHELD =
-  'The boundary encircles a pole or has a vertex at a pole, and the side that holds the measured area is not decided, '
+  'The boundary encircles a pole or passes through one, and the side that holds the measured area is not decided, '
   + 'because the boundary has no plan area in the source frame or the conversion to longitude/latitude does not keep one orientation along it. '
   + 'No geometry is written. The measured values are kept with the feature.';
 
@@ -902,6 +902,15 @@ export function poleVertexNote(pole: Pole, cut: boolean): string {
   const [name, lat] = pole === 1 ? ['North', '90°'] : ['South', '-90°'];
   return `The boundary has a vertex at the ${name} Pole, where longitude is undefined. That vertex is written as two vertices at latitude ${lat}, `
     + `at the longitudes of the edges that meet there, joined by an edge along latitude ${lat} that is added and is not a measured boundary. `
+    + (cut ? 'The boundary is written cut at the 180° meridian (the date line), with the vertices at 180° interpolated along it. ' : '')
+    + 'The measured values are unchanged.';
+}
+
+/** Why an area with an edge through a pole is written with an edge along the pole. */
+export function poleEdgeNote(pole: Pole, cut: boolean): string {
+  const [name, lat] = pole === 1 ? ['North', '90°'] : ['South', '-90°'];
+  return `An edge of the boundary passes through the ${name} Pole, where longitude is undefined. The pole is written on that edge as two vertices at latitude ${lat}, `
+    + `at the longitudes of the edge ends, joined by an edge along latitude ${lat} that is added and is not a measured boundary. `
     + (cut ? 'The boundary is written cut at the 180° meridian (the date line), with the vertices at 180° interpolated along it. ' : '')
     + 'The measured values are unchanged.';
 }
@@ -1009,6 +1018,160 @@ export function ringFrame(points: readonly Vec3[], up: Vec3, toLonLat: (p: Vec3)
   });
   const flat = !(Math.abs(area) > 1e-12 * span * span);
   return { side: flat || mixed || sign === 0 ? null : ((Math.sign(area) * sign) as 1 | -1), poleIsPoint };
+}
+
+/** A ring with a vertex at the pole put on each edge through one; see {@link poleEdgeRing}. */
+export interface PoleEdgeRing {
+  /** The unrounded longitude, latitude and height, open, with a vertex at the pole on each edge through one. */
+  readonly lonLat: LonLatZ[];
+  /** The ring's frame, each added vertex held as one point. */
+  readonly frame: () => RingFrame;
+}
+
+/** Plan steps along an edge to find whether it passes through a pole. */
+const POLE_EDGE_STEPS = 64;
+/** Degrees of latitude within which a point on an edge counts as at a pole. */
+const POLE_EDGE_LATITUDE = 1e-9;
+/** Degrees of longitude within which a point on an edge counts as on the meridian of an edge end. */
+const POLE_EDGE_MERIDIAN = 1e-6;
+/**
+ * Fraction of an edge's length, in degrees of arc along its meridians, within
+ * which a point on it counts as at the pole or as on the meridian of an edge
+ * end. Near the pole a sideways offset far below the precision of the plan
+ * turns into a large error in longitude, so there the test is by distance.
+ */
+const POLE_EDGE_ARC = 1e-9;
+/** Degrees of longitude short of 180° within which an edge's ends count as 180° apart. */
+const POLE_EDGE_ENDS = 1e-7;
+
+/**
+ * Where a straight plan edge from `pa` to `pb` passes through a pole: the
+ * fraction along it and the pole, or null when it does not. Its ends `a` and
+ * `b` are 180° of longitude apart. Every plan step along it lies on the
+ * meridian of `a` up to the pole and on the meridian of `b` after it, as an
+ * edge through the pole in a frame that holds the pole as one point does.
+ * A step counts as on a meridian when its longitude is within
+ * {@link POLE_EDGE_MERIDIAN} of it, or when it lies within
+ * {@link POLE_EDGE_ARC} of the edge length of that meridian; it counts as at
+ * the pole within that distance of it, or where no plan position lies
+ * between a step on one meridian and a step on the other.
+ */
+function edgeThroughPole(
+  pa: Vec3,
+  pb: Vec3,
+  a: readonly number[],
+  b: readonly number[],
+  toLonLat: (p: Vec3) => readonly number[],
+): { t: number; pole: Pole } | null {
+  const dLon = (x: number, y: number): number => ((((x - y) % 360) + 540) % 360) - 180;
+  // The edge length in degrees of arc through the nearer pole, and the distance that counts as on it.
+  const length = 180 - Math.abs(a[1]) - Math.abs(b[1]);
+  const near = Math.max(POLE_EDGE_LATITUDE, POLE_EDGE_ARC * length);
+  // Distance in degrees of arc from a point at colatitude `c` to a meridian `d` degrees of longitude away.
+  const rad = Math.PI / 180;
+  const offMeridian = (c: number, d: number): number => Math.asin(Math.sin(c * rad) * Math.sin(Math.min(Math.abs(d), 90) * rad)) / rad;
+  const onMeridian = (q: readonly number[], m: number, c: number): boolean => {
+    const d = dLon(q[0], m);
+    return Math.abs(d) <= POLE_EDGE_MERIDIAN || (Math.abs(d) < 90 && offMeridian(c, d) <= near);
+  };
+  const pointAt = (t: number): Vec3 => [pa[0] + t * (pb[0] - pa[0]), pa[1] + t * (pb[1] - pa[1]), pa[2] + t * (pb[2] - pa[2])];
+  // -1 on the meridian of a, 1 on that of b, 0 at a pole, null elsewhere.
+  const sideAt = (t: number): { s: -1 | 0 | 1; lat: number } | null => {
+    const q = toLonLat(pointAt(t));
+    if (!Number.isFinite(q[1])) return null;
+    const c = 90 - Math.abs(q[1]);
+    if (c <= near) return { s: 0, lat: q[1] };
+    if (!Number.isFinite(q[0])) return null;
+    if (onMeridian(q, a[0], c)) return { s: -1, lat: q[1] };
+    if (onMeridian(q, b[0], c)) return { s: 1, lat: q[1] };
+    return null;
+  };
+  let lo = 0;
+  let hi = 1;
+  let found: { t: number; lat: number } | null = null;
+  for (let k = 1; k < POLE_EDGE_STEPS; k++) {
+    const t = k / POLE_EDGE_STEPS;
+    const at = sideAt(t);
+    if (!at) return null;
+    if (at.s === 0) {
+      if (hi < 1) return null;
+      found ??= { t, lat: at.lat };
+    } else if (at.s === -1) {
+      if (found || hi < 1) return null;
+      lo = t;
+    } else if (hi === 1) {
+      hi = t;
+    }
+  }
+  // No step landed at the pole: halve the step between the two meridians
+  // until one does, or until no plan position lies between them.
+  for (let i = 0; i < 80 && !found; i++) {
+    const t = (lo + hi) / 2;
+    if (t <= lo || t >= hi) {
+      found = { t: lo, lat: toLonLat(pointAt(lo))[1] };
+      break;
+    }
+    const at = sideAt(t);
+    if (!at) return null;
+    if (at.s === 0) found = { t, lat: at.lat };
+    else if (at.s === -1) lo = t;
+    else hi = t;
+  }
+  return found && Number.isFinite(found.lat) && found.lat !== 0 ? { t: found.t, pole: found.lat > 0 ? 1 : -1 } : null;
+}
+
+/**
+ * The ring's unrounded positions (open) with a vertex at the pole put on each
+ * edge that passes through a pole in the source plan, or null when none does.
+ * Such an edge has ends 180° of longitude apart and runs along the meridian
+ * of one end up to the pole and along that of the other end from it; written
+ * straight in longitude/latitude it would follow neither. The added vertex
+ * takes the height interpolated along the edge, and the returned frame holds
+ * it as one point, so the ring is written as a ring with a vertex at a pole
+ * (see {@link antimeridianRingParts}). An edge with an end at a pole is left
+ * as it is.
+ */
+export function poleEdgeRing(
+  points: readonly Vec3[],
+  unrounded: readonly (readonly number[])[],
+  toLonLat: (p: Vec3) => readonly number[],
+  frame: () => RingFrame,
+): PoleEdgeRing | null {
+  const n = points.length;
+  if (n < 3 || unrounded.length !== n) return null;
+  const positions: LonLatZ[] = [];
+  const added: boolean[] = [];
+  let any = false;
+  for (let i = 0; i < n; i++) {
+    const a = unrounded[i];
+    const b = unrounded[(i + 1) % n];
+    positions.push([a[0], a[1], a[2] ?? 0]);
+    added.push(false);
+    const finite = [a[0], a[1], b[0], b[1]].every(Number.isFinite);
+    if (!finite || atPole(a) || atPole(b)) continue;
+    const step = Math.abs(((((b[0] - a[0]) % 360) + 540) % 360) - 180);
+    if (step < 180 - POLE_EDGE_ENDS) continue;
+    const through = edgeThroughPole(points[i], points[(i + 1) % n], a, b, toLonLat);
+    if (!through) continue;
+    const za = a[2] ?? 0;
+    const zb = b[2] ?? 0;
+    positions.push([a[0], 90 * through.pole, za + through.t * (zb - za)]);
+    added.push(true);
+    any = true;
+  }
+  if (!any) return null;
+  let found: RingFrame | undefined;
+  return {
+    lonLat: positions,
+    frame: () => {
+      found ??= (() => {
+        const base = frame();
+        let k = 0;
+        return { side: base.side, poleIsPoint: added.map((x) => x || base.poleIsPoint[k++] === true) };
+      })();
+      return found;
+    },
+  };
 }
 
 /**
@@ -1184,22 +1347,33 @@ function geometryFor(
   // split at the meridian into a MultiLineString, a ring into a MultiPolygon.
   // A ring round a pole is closed along 180° and the pole. A vertex at a pole
   // that the source frame holds as one point has no longitude, so a ring with
-  // one takes the same path.
+  // one takes the same path, and so does a ring with an edge through such a
+  // pole, which gets a vertex there.
   let frame: RingFrame | undefined;
   const ringFrameOnce = (): RingFrame =>
     (frame ??= ringFrame(g.points, ctx.up, (p) => lonLat.map(ctx.toOutput(p, m))));
   const poleVertex = g.type === 'Polygon' && unrounded.some((q, i) => atPole(q) && ringFrameOnce().poleIsPoint[i]);
-  if (poleVertex || crossesAntimeridian(g.type, positions)) {
+  const poleEdge = g.type === 'Polygon'
+    ? poleEdgeRing(g.points, unrounded, (p) => lonLat.map(ctx.toOutput(p, m)), ringFrameOnce)
+    : null;
+  if (poleVertex || poleEdge || crossesAntimeridian(g.type, positions)) {
     if (g.type === 'Polygon') {
       const crossing = ringCrossingWithheld(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres);
       if (crossing) return { geometry: null, withheld: crossing, elevations };
-      const split = antimeridianRingParts(unrounded, (q, d) =>
-        writtenAt(lonLat.withAltitude ? [q[0], q[1], Math.round(q[2] * 1e4) / 1e4] : [q[0], q[1]], d), ringFrameOnce);
+      const split = antimeridianRingParts(poleEdge?.lonLat ?? unrounded, (q, d) =>
+        writtenAt(lonLat.withAltitude ? [q[0], q[1], Math.round(q[2] * 1e4) / 1e4] : [q[0], q[1]], d), poleEdge?.frame ?? ringFrameOnce);
       if ('withheld' in split) return { geometry: null, withheld: split.withheld, elevations };
       const ordered = split.reversed ? elevations.slice().reverse() : elevations;
       const geometry: GeoJsonGeometry = split.parts.length === 1
         ? { type: 'Polygon', coordinates: split.parts }
         : { type: 'MultiPolygon', coordinates: split.parts.map((r) => [r]) };
+      if (split.poleVertex !== null && poleEdge) {
+        const pole = poleEdgeNote(split.poleVertex, split.cut);
+        const note = lonLat.sourceHeights
+          ? `${pole} elevations_source lists the measured vertices only, not the vertices at the pole${split.cut ? ' or at 180°' : ''}.`
+          : pole;
+        return { geometry, withheld: null, elevations: ordered, note };
+      }
       if (split.poleVertex !== null) {
         const pole = poleVertexNote(split.poleVertex, split.cut);
         const note = lonLat.sourceHeights

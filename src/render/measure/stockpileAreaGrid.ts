@@ -17,10 +17,15 @@
  * where each cell `c` of a regular horizontal grid contributes its polygon-clipped
  * area A_c and a robust (median) surface height from the points that fall in it.
  * Every cell counts once, regardless of how many points sampled it, so a density
- * difference between cells no longer weights the result. Within a cell it can
+ * difference between cells does not weight the result. Within a cell it can
  * still bias it: the median is the area-average height only when the points
  * are spread evenly over the cell or the surface is flat inside it
- * (tests/stockpileWithinCellSampling.test.ts). Cells with too little support are NOT
+ * (tests/stockpileWithinCellSampling.test.ts). Over a curved cell the median
+ * reads the surface along the level line through the cell, high on a cap and
+ * low in a bowl; the curvature term (v6) takes the local quadratic surface out
+ * of the heights before the median and adds back its mean over the cell
+ * (tests/stockpileCurvatureTerm.test.ts). A step or crease inside a cell is not
+ * quadratic and keeps its bias. Cells with too little support are NOT
  * interpolated to zero — they are recorded as unobserved and reduce the reported
  * coverage, so a footprint with a hole cannot masquerade as a full measurement.
  *
@@ -31,7 +36,7 @@
  * SCOPE: this is the analytically-verified integration core. Uncertainty is
  * reported as an explicit, deliberately INCOMPLETE model (a surface-noise term
  * only); see {@link StockpileAreaGridResult} and
- * docs/validation/volume-band-coverage-results.json for its measured coverage.
+ * docs/validation/volume-band-curvature-results.json for its measured coverage.
  */
 
 import { anchoredShoelace } from './polygonHygiene';
@@ -135,12 +140,22 @@ export interface StockpileCell {
   readonly iy: number;
   /** Polygon-clipped horizontal area of the cell, source-unit². */
   readonly areaSrc: number;
-  /** Robust (median) surface height in the cell, source unit; NaN when unsupported. */
+  /**
+   * Surface height of the cell, source unit; NaN when unsupported: the median
+   * of the cell heights with the local quadratic part of the surface removed,
+   * plus that part's mean over the cell (see {@link curvatureZ}).
+   */
   readonly surfaceZ: number;
   /** Points that fell in the cell. */
   readonly support: number;
-  /** Local surface spread (NMAD of the cell heights), source unit; 0 when <2 points. */
+  /** Local surface spread (NMAD of the detrended cell heights, or of the raw heights where the cell's range holds its height), source unit; 0 when <2 points. */
   readonly spread: number;
+  /**
+   * The curvature term: surfaceZ minus the plain median of the cell heights,
+   * source unit. Negative on a cap, positive in a bowl, 0 on a plane and for
+   * an unsupported cell.
+   */
+  readonly curvatureZ: number;
 }
 
 export interface StockpileAreaGridResult {
@@ -186,8 +201,9 @@ export interface StockpileAreaGridResult {
    * Uncertainty is an explicit INCOMPLETE model: `surfaceTermM3` is the 1σ of
    * the volume from independent height noise in the cell medians, interpolated
    * cells included through their weights. It does NOT include a base-surface
-   * term, spatially correlated noise or the discretisation error of a median
-   * over a curved or stepped cell, so it is not a total 1σ.
+   * term, spatially correlated noise, the error of the curvature term's
+   * Hessian, or the discretisation error of a median over a stepped or creased
+   * cell, so it is not a total 1σ.
    */
   readonly uncertaintyModel: 'incomplete';
   readonly surfaceTermM3: number;
@@ -644,6 +660,201 @@ function idwFill(
   return out;
 }
 
+/**
+ * Cells (Chebyshev distance) over which an anchor's quadratic model is used.
+ * Two reaches every cell of a whole-cell footprint from the anchors one cell
+ * in from its edge, and the thin last column and row the bounding box cuts.
+ */
+const MODEL_REACH = 2;
+
+/** A covered cell awaiting its curvature-corrected height. */
+interface SupportedCell {
+  /** Index into the result's cell list. */
+  readonly at: number;
+  readonly ix: number;
+  readonly iy: number;
+  readonly areaSrc: number;
+  /** A whole grid cell inside the footprint (its clipped area is the full square). */
+  readonly full: boolean;
+  /** Centroid of the cell's part inside the footprint. */
+  readonly cx: number;
+  readonly cy: number;
+  /** Second central moments of that part per unit area, source-unit². */
+  readonly mxx: number;
+  readonly mxy: number;
+  readonly myy: number;
+  /** Plain median of the cell heights. */
+  readonly rawZ: number;
+}
+
+/** Centroid and second central moments per unit area of a simple polygon. */
+function regionMoments(poly: ReadonlyArray<Vec2>): { cx: number; cy: number; mxx: number; mxy: number; myy: number } {
+  const c = polygonCentroid(poly);
+  const n = poly.length;
+  let a = 0, ixx = 0, ixy = 0, iyy = 0;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const x0 = poly[j].x - c.x, y0 = poly[j].y - c.y;
+    const x1 = poly[i].x - c.x, y1 = poly[i].y - c.y;
+    const cr = x0 * y1 - x1 * y0;
+    a += cr;
+    ixx += cr * (x0 * x0 + x0 * x1 + x1 * x1);
+    iyy += cr * (y0 * y0 + y0 * y1 + y1 * y1);
+    ixy += cr * (x0 * y1 + 2 * x0 * y0 + 2 * x1 * y1 + x1 * y0);
+  }
+  a *= 0.5;
+  if (Math.abs(a) < 1e-12) return { cx: c.x, cy: c.y, mxx: 0, mxy: 0, myy: 0 };
+  return { cx: c.x, cy: c.y, mxx: ixx / (12 * a), mxy: ixy / (24 * a), myy: iyy / (12 * a) };
+}
+
+/** Largest point count over the supported cells. */
+function maxSupport(supported: ReadonlyArray<SupportedCell>, cellStart: Int32Array, nx: number): number {
+  let m = 0;
+  for (const c of supported) {
+    const k = c.iy * nx + c.ix;
+    m = Math.max(m, cellStart[k + 1] - cellStart[k]);
+  }
+  return m;
+}
+
+/**
+ * The local quadratic surface at every grid cell from the plain medians of
+ * whole cells: the centred differences
+ *
+ *   gx  = (m[i+1,j] - m[i-1,j]) / (2 s),  gy likewise,
+ *   Hxx = (m[i+1,j+1] - 2 m[i,j+1] + m[i-1,j+1]
+ *          + m[i+1,j-1] - 2 m[i,j-1] + m[i-1,j-1]) / (2 s^2),  Hyy likewise,
+ *   Hxy = (m[i+1,j+1] - m[i+1,j-1] - m[i-1,j+1] + m[i-1,j-1]) / (4 s^2),
+ *
+ * at each cell whose 3 x 3 block is nine whole covered cells, the anchor of
+ * the model, which is q(p) = g.(p - p_a) + 1/2 (p - p_a)^T H (p - p_a) about
+ * the anchor's centre p_a. None of the differences reads the anchor's own
+ * median: a Hessian that did would move with that median's sampling error and
+ * correct the same cell by it. The medians of a curved cell share one offset
+ * to first order, which the differences cancel. Every other cell within
+ * MODEL_REACH cells (Chebyshev distance) of an anchor takes the model of the
+ * nearest one (fixed breadth-first order); `src` names it, -1 beyond that
+ * reach, where the gradient and Hessian are 0 and the curvature term
+ * vanishes. A Taylor model is a statement about the neighbourhood it was
+ * taken from, so it is not carried across the grid.
+ */
+function cellQuadratics(
+  supported: ReadonlyArray<SupportedCell>,
+  nx: number,
+  ny: number,
+  s: number,
+): { gx: Float64Array; gy: Float64Array; xx: Float64Array; xy: Float64Array; yy: Float64Array; src: Int32Array } {
+  const n = nx * ny;
+  const m = new Float64Array(n).fill(Number.NaN);
+  for (const c of supported) if (c.full) m[c.iy * nx + c.ix] = c.rawZ;
+  const xx = new Float64Array(n), xy = new Float64Array(n), yy = new Float64Array(n);
+  const gx = new Float64Array(n), gy = new Float64Array(n);
+  const src = new Int32Array(n).fill(-1);
+  const queue = new Int32Array(n);
+  let head = 0, tail = 0;
+  const s2 = s * s;
+  for (let iy = 1; iy < ny - 1; iy++) {
+    for (let ix = 1; ix < nx - 1; ix++) {
+      const k = iy * nx + ix;
+      let ok = true;
+      for (let oy = -1; oy <= 1 && ok; oy++)
+        for (let ox = -1; ox <= 1 && ok; ox++) ok = Number.isFinite(m[k + oy * nx + ox]);
+      if (!ok) continue;
+      xx[k] = (m[k + nx + 1] - 2 * m[k + nx] + m[k + nx - 1] + m[k - nx + 1] - 2 * m[k - nx] + m[k - nx - 1]) / (2 * s2);
+      yy[k] = (m[k + nx + 1] - 2 * m[k + 1] + m[k - nx + 1] + m[k + nx - 1] - 2 * m[k - 1] + m[k - nx - 1]) / (2 * s2);
+      xy[k] = (m[k + nx + 1] - m[k - nx + 1] - m[k + nx - 1] + m[k - nx - 1]) / (4 * s2);
+      gx[k] = (m[k + 1] - m[k - 1]) / (2 * s);
+      gy[k] = (m[k + nx] - m[k - nx]) / (2 * s);
+      src[k] = k;
+      queue[tail++] = k;
+    }
+  }
+  const reach = new Int32Array(n);
+  while (head < tail) {
+    const i = queue[head++];
+    if (reach[i] >= MODEL_REACH) continue;
+    const ix = i % nx, iy = (i / nx) | 0;
+    for (let oy = -1; oy <= 1; oy++) {
+      const jy = iy + oy;
+      if (jy < 0 || jy >= ny) continue;
+      for (let ox = -1; ox <= 1; ox++) {
+        const jx = ix + ox;
+        if ((ox === 0 && oy === 0) || jx < 0 || jx >= nx) continue;
+        const j = jy * nx + jx;
+        if (src[j] >= 0) continue;
+        src[j] = src[i];
+        reach[j] = reach[i] + 1;
+        xx[j] = xx[src[i]];
+        xy[j] = xy[src[i]];
+        yy[j] = yy[src[i]];
+        gx[j] = gx[src[i]];
+        gy[j] = gy[src[i]];
+        queue[tail++] = j;
+      }
+    }
+  }
+  return { gx, gy, xx, xy, yy, src };
+}
+
+/**
+ * The anchor whose model a covered cell uses: the cell itself when it is an
+ * anchor, otherwise the nearest anchor (Euclidean, then fixed row order) at
+ * Chebyshev distance exactly MODEL_REACH. An anchor one cell away reads this
+ * cell's median in its differences, so its Hessian would move with that
+ * median's sampling error. -1 when there is none.
+ */
+function ownFreeAnchor(src: Int32Array, k: number, nx: number, ny: number): number {
+  if (src[k] === k) return k;
+  if (src[k] < 0) return -1;
+  const ix = k % nx, iy = (k / nx) | 0;
+  const r = MODEL_REACH;
+  let best = -1, bestD = Infinity;
+  for (let jy = iy - r; jy <= iy + r; jy++) {
+    if (jy < 0 || jy >= ny) continue;
+    for (let jx = ix - r; jx <= ix + r; jx++) {
+      if (jx < 0 || jx >= nx) continue;
+      if (Math.max(Math.abs(jx - ix), Math.abs(jy - iy)) !== r) continue;
+      const j = jy * nx + jx;
+      if (src[j] !== j) continue;
+      const d = (jx - ix) ** 2 + (jy - iy) ** 2;
+      if (d < bestD) { bestD = d; best = j; }
+    }
+  }
+  return best;
+}
+
+/**
+ * The Hessian averaged over the anchors within Chebyshev distance `r` of each
+ * anchor (the anchor included), for the interpolated cells.
+ */
+function smoothedHessian(
+  quad: { xx: Float64Array; xy: Float64Array; yy: Float64Array; src: Int32Array },
+  nx: number,
+  ny: number,
+  r: number,
+): { xx: Float64Array; xy: Float64Array; yy: Float64Array } {
+  const n = nx * ny;
+  const xx = new Float64Array(n), xy = new Float64Array(n), yy = new Float64Array(n);
+  for (let k = 0; k < n; k++) {
+    if (quad.src[k] !== k) continue;
+    const ix = k % nx, iy = (k / nx) | 0;
+    let cnt = 0, sxx = 0, sxy = 0, syy = 0;
+    for (let jy = Math.max(0, iy - r); jy <= Math.min(ny - 1, iy + r); jy++) {
+      for (let jx = Math.max(0, ix - r); jx <= Math.min(nx - 1, ix + r); jx++) {
+        const j = jy * nx + jx;
+        if (quad.src[j] !== j) continue;
+        cnt++;
+        sxx += quad.xx[j];
+        sxy += quad.xy[j];
+        syy += quad.yy[j];
+      }
+    }
+    xx[k] = sxx / cnt;
+    xy[k] = sxy / cnt;
+    yy[k] = syy / cnt;
+  }
+  return { xx, xy, yy };
+}
+
 function baseZ(base: StockpileBase, x: number, y: number): number {
   return base.kind === 'constant' ? base.zM : base.a * x + base.b * y + base.c;
 }
@@ -708,9 +919,9 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
   const nx = Math.max(1, Math.ceil(spanX / cell));
   const ny = Math.max(1, Math.ceil(spanY / cell));
 
-  // Bin point heights into cells by counting sort: one cell index per point,
-  // then every cell's heights contiguous in one Float64Array. No per-cell or
-  // per-point JS objects, so memory is ~12 bytes per point.
+  // Bin points into cells by counting sort: one cell index per point, then
+  // every cell's heights and positions contiguous in Float64Arrays. No
+  // per-cell or per-point JS objects, so memory is ~28 bytes per point.
   const pointCell = new Int32Array(pointCount);
   const cellStart = new Int32Array(nx * ny + 1);
   for (let i = 0; i < pointCount; i++) {
@@ -730,18 +941,25 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
   }
   for (let k = 0; k < nx * ny; k++) cellStart[k + 1] += cellStart[k];
   const binned = new Float64Array(cellStart[nx * ny]);
+  const binnedX = new Float64Array(cellStart[nx * ny]);
+  const binnedY = new Float64Array(cellStart[nx * ny]);
   {
     const cursor = cellStart.slice(0, nx * ny);
     for (let i = 0; i < pointCount; i++) {
       const k = pointCell[i];
-      if (k >= 0) binned[cursor[k]++] = pz(i);
+      if (k >= 0) {
+        const at = cursor[k]++;
+        binned[at] = pz(i);
+        binnedX[at] = px(i);
+        binnedY[at] = py(i);
+      }
     }
   }
   const heightsOf = (k: number): Float64Array => binned.subarray(cellStart[k], cellStart[k + 1]);
 
   const cells: StockpileCell[] = [];
   /** Unsupported cells inside the footprint, with their clipped centroid. */
-  const gaps: Array<{ ix: number; iy: number; areaSrc: number; cx: number; cy: number; short: boolean }> = [];
+  const gaps: Array<{ ix: number; iy: number; areaSrc: number; cx: number; cy: number; mxx: number; mxy: number; myy: number; short: boolean }> = [];
   let fillSrc = 0;
   let cutSrc = 0;
   let supportedAreaSrc = 0;
@@ -753,6 +971,7 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
   const termArea: number[] = [];
   const termSupport: number[] = [];
   const termSpread: number[] = [];
+  const supported: SupportedCell[] = [];
 
   // Cells a footprint edge can touch are clipped exactly; every other cell is
   // wholly inside or wholly outside, decided by its centre. Clipping every
@@ -780,8 +999,8 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
       const hs = heightsOf(iy * nx + ix);
       if (hs.length < minSupport) {
         // Observed-but-unsupported: recorded, NOT interpolated to zero.
-        cells.push({ ix, iy, areaSrc, surfaceZ: Number.NaN, support: hs.length, spread: 0 });
-        const c = polygonCentroid(clipped);
+        cells.push({ ix, iy, areaSrc, surfaceZ: Number.NaN, support: hs.length, spread: 0, curvatureZ: 0 });
+        const c = regionMoments(clipped);
         // A part of a cell inside the footprint that is thinner than the point
         // spacing the cell size is derived from can hold no point at all: the
         // last column and row, which end at the footprint's bounding box, and
@@ -790,22 +1009,20 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
         const spacing = cell / SPACING_MULTIPLIER;
         const short = Math.min(cx1 - cx0, cy1 - cy0) < spacing
           || (boundary[iy * nx + ix] === 1 && areaSrc < spacing * longestExtent(clipped));
-        gaps.push({ ix, iy, areaSrc, cx: c.x, cy: c.y, short });
+        gaps.push({ ix, iy, areaSrc, cx: c.cx, cy: c.cy, mxx: c.mxx, mxy: c.mxy, myy: c.myy, short });
         continue;
       }
-      const med = median(hs);
-      const spread = nmad(hs, med);
       // A linear base plane's mean over a region equals the plane evaluated
       // at the region's centroid. For a boundary cell the clipped polygon
       // (not the full grid-cell square) IS the region actually inside the
       // footprint, so the base must be sampled at ITS centroid — the plain
       // cell-centre is only correct for a full interior cell, where the two
-      // coincide.
-      const { x: bcx, y: bcy } = polygonCentroid(clipped);
-      const bz = baseZ(input.base, bcx, bcy);
-      const dz = med - bz;
-      if (dz >= 0) fillSrc += areaSrc * dz;
-      else cutSrc += areaSrc * -dz;
+      // coincide. The same centroid and the region's second moments about it
+      // carry the curvature term (below).
+      const full = areaSrc >= cell * cell * (1 - 1e-9);
+      const mom = full
+        ? { cx: (cx0 + cx1) / 2, cy: (cy0 + cy1) / 2, mxx: (cell * cell) / 12, mxy: 0, myy: (cell * cell) / 12 }
+        : regionMoments(clipped);
       supportedAreaSrc += areaSrc;
       // A cell holding ONE return has no spread to estimate: `nmad` answers 0
       // for fewer than two values, and 0 is not "no scatter", it is "not
@@ -822,9 +1039,69 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
       termCell.push(iy * nx + ix);
       termArea.push(areaSrc * unit * unit);
       termSupport.push(hs.length);
-      termSpread.push(spread * unit);
-      cells.push({ ix, iy, areaSrc, surfaceZ: med, support: hs.length, spread });
+      termSpread.push(0);
+      supported.push({ at: cells.length, ix, iy, areaSrc, full, ...mom, rawZ: median(hs) });
+      cells.push({ ix, iy, areaSrc, surfaceZ: Number.NaN, support: hs.length, spread: 0, curvatureZ: 0 });
     }
+  }
+
+  // Curvature term. The median of a cell's heights is its area-mean height
+  // only when the surface is linear inside the cell: over a curved cell it
+  // reads the surface along the level line through the cell, not over the
+  // whole cell (high on a cap, low in a bowl). With H the local Hessian (see
+  // cellQuadratics) and d the offset from the centroid of the cell's part
+  // inside the footprint, each cell takes the median of z - 1/2 d^T H d and
+  // adds back that quadratic's mean over the part, 1/2 (Hxx Mxx + 2 Hxy Mxy +
+  // Hyy Myy) with M the part's second moments per unit area. For a noise-free
+  // quadratic surface the result is the area mean of a whole cell whatever the
+  // point layout; on a plane it is the plain median. The spread is
+  // taken from the same detrended heights, or from the raw heights where the
+  // range of the cell's heights holds the result. The linear part stays in the
+  // heights: removing it with a gradient from neighbouring medians added
+  // more sampling error than it took out.
+  const quad = cellQuadratics(supported, nx, ny, cell);
+  const anchorX = (a: number): number => xmin + ((a % nx) + 0.5) * cell;
+  const anchorY = (a: number): number => ymin + (((a / nx) | 0) + 0.5) * cell;
+  const detrended = new Float64Array(maxSupport(supported, cellStart, nx));
+  /** Lowest and highest point height of each covered cell, by supported index. */
+  const cellLo = new Float64Array(supported.length);
+  const cellHi = new Float64Array(supported.length);
+  for (let t = 0; t < supported.length; t++) {
+    const c = supported[t];
+    const k = c.iy * nx + c.ix;
+    const from = cellStart[k], to = cellStart[k + 1];
+    const a = ownFreeAnchor(quad.src, k, nx, ny);
+    const hxx = a < 0 ? 0 : quad.xx[a], hxy = a < 0 ? 0 : quad.xy[a], hyy = a < 0 ? 0 : quad.yy[a];
+    const d = detrended.subarray(0, to - from);
+    for (let i = from; i < to; i++) {
+      const dx = binnedX[i] - c.cx, dy = binnedY[i] - c.cy;
+      d[i - from] = binned[i] - 0.5 * (hxx * dx * dx + 2 * hxy * dx * dy + hyy * dy * dy);
+    }
+    const med = median(d);
+    // The area mean of a cell lies between the lowest and highest surface in
+    // it, and the cell's points sample that surface, so the result is held to
+    // the range of the cell's own heights. Where the surface is smooth the
+    // term is far inside that range; next to a step or a crease the quadratic
+    // model of the neighbouring medians does not describe the cell, and the
+    // range keeps it from moving the cell past what its points show.
+    let lo = Infinity, hi = -Infinity;
+    for (let i = from; i < to; i++) {
+      if (binned[i] < lo) lo = binned[i];
+      if (binned[i] > hi) hi = binned[i];
+    }
+    const modelled = med + 0.5 * (hxx * c.mxx + 2 * hxy * c.mxy + hyy * c.myy);
+    const z = Math.min(hi, Math.max(lo, modelled));
+    // Where the range holds the cell, the quadratic model does not describe
+    // it, so its heights minus that model are not scatter about the surface:
+    // the spread comes from the cell's own heights.
+    const spread = z === modelled && lo < hi ? nmad(d, med) : nmad(binned.subarray(from, to), c.rawZ);
+    cellLo[t] = lo;
+    cellHi[t] = hi;
+    const dz = z - baseZ(input.base, c.cx, c.cy);
+    if (dz >= 0) fillSrc += c.areaSrc * dz;
+    else cutSrc += c.areaSrc * -dz;
+    termSpread[t] = spread * unit;
+    cells[c.at] = { ix: c.ix, iy: c.iy, areaSrc: c.areaSrc, surfaceZ: z, support: to - from, spread, curvatureZ: z - c.rawZ };
   }
 
   // Gap filling. Interpolated cells add volume but never support: the
@@ -882,14 +1159,59 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
       const tCell: number[] = [];
       const tW: number[] = [];
       const est = idwFill(surf, nx, ny, (g, c, w) => { tGap.push(g); tCell.push(c); tW.push(w); });
+      // Each covered cell's height is its area mean; the gap's area mean
+      // differs from it by the local quadratic model at the gap, from the
+      // gap's nearest anchor a: q(p_g) - q(p_c) + 1/2 tr(H (M_g - M_c)). The
+      // terms enter with the weights of the heights, so the gradient part is
+      // g.(p_g - weighted centroid of the cells used): near 0 for a gap
+      // surrounded evenly, and the slope across the offset for a gap on the
+      // rim of a mound, which would otherwise take the height of cells further
+      // up the slope. The Hessian here is the mean over the anchors within two
+      // cells of a: the quadratic part reaches cells up to three cells away,
+      // where a single stencil's noise would outweigh the curvature.
+      const gapAt = new Int32Array(nx * ny).fill(-1);
+      for (const k of fillable) if (gaps[k].short) gapAt[gaps[k].iy * nx + gaps[k].ix] = k;
+      const supAt = new Int32Array(nx * ny).fill(-1);
+      for (let t = 0; t < supported.length; t++) supAt[supported[t].iy * nx + supported[t].ix] = t;
+      const smooth = smoothedHessian(quad, nx, ny, 2);
+      const shift = new Float64Array(nx * ny);
+      const shiftW = new Float64Array(nx * ny);
+      const gapLo = new Float64Array(nx * ny).fill(Infinity);
+      const gapHi = new Float64Array(nx * ny).fill(-Infinity);
+      for (let t = 0; t < tGap.length; t++) {
+        const kg = gapAt[tGap[t]];
+        const ks = supAt[tCell[t]];
+        const a = quad.src[tGap[t]];
+        if (kg < 0 || ks < 0 || a < 0) continue;
+        const g = gaps[kg], c = supported[ks];
+        const ax = anchorX(a), ay = anchorY(a);
+        const gx = quad.gx[a], gy = quad.gy[a];
+        const hxx = smooth.xx[a], hxy = smooth.xy[a], hyy = smooth.yy[a];
+        const q = (x: number, y: number): number => {
+          const dx = x - ax, dy = y - ay;
+          return gx * dx + gy * dy + 0.5 * (hxx * dx * dx + 2 * hxy * dx * dy + hyy * dy * dy);
+        };
+        const d = q(g.cx, g.cy) - q(c.cx, c.cy)
+          + 0.5 * (hxx * (g.mxx - c.mxx) + 2 * hxy * (g.mxy - c.mxy) + hyy * (g.myy - c.myy));
+        shift[tGap[t]] += tW[t] * d;
+        shiftW[tGap[t]] += tW[t];
+        gapLo[tGap[t]] = Math.min(gapLo[tGap[t]], cellLo[ks]);
+        gapHi[tGap[t]] = Math.max(gapHi[tGap[t]], cellHi[ks]);
+      }
       const gapAreaM2 = new Float64Array(nx * ny);
       for (const k of fillable) {
         const g = gaps[k];
-        const z = est[g.iy * nx + g.ix];
+        const gi = g.iy * nx + g.ix;
+        // Held to the heights of the points it is interpolated from, as a
+        // covered cell is held to its own: across a crease the model of the
+        // neighbouring medians can run past anything the scan shows.
+        const z = shiftW[gi] > 0
+          ? Math.min(gapHi[gi], Math.max(gapLo[gi], est[gi] + shift[gi] / shiftW[gi]))
+          : est[gi];
         const dz = z - baseZ(input.base, g.cx, g.cy);
         if (dz >= 0) fillSrc += g.areaSrc * dz;
         else cutSrc += g.areaSrc * -dz;
-        if (Number.isFinite(z)) gapAreaM2[g.iy * nx + g.ix] = g.areaSrc * unit * unit;
+        if (Number.isFinite(z)) gapAreaM2[gi] = g.areaSrc * unit * unit;
       }
       const wSum = new Float64Array(nx * ny);
       for (let t = 0; t < tGap.length; t++) wSum[tGap[t]] += tW[t];

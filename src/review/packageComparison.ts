@@ -354,6 +354,9 @@ export function parseComparisonSummary(raw: unknown): ComparisonSummary | null {
   if (!isRec(lod) || !fin(lod.valueM) || !txt(lod.basis, 300) || !txts(lod.missingTerms) || typeof lod.defaultFloor !== 'boolean') return null;
   const cov = raw.coverage;
   if (!isRec(cov) || !fin(cov.cells) || !fin(cov.comparable) || !fin(cov.comparableFraction) || !(cov.comparableAreaM2 === null || fin(cov.comparableAreaM2)) || !(cov.cellSizeM === null || fin(cov.cellSizeM))) return null;
+  if (!Number.isSafeInteger(cov.cells) || !Number.isSafeInteger(cov.comparable) ||
+      cov.comparable < 0 || cov.comparable > cov.cells ||
+      cov.comparableFraction < 0 || cov.comparableFraction > 1) return null;
   const q = raw.quantities;
   if (q !== null && !(isRec(q) && ['gainM3', 'lossM3', 'rawNetM3', 'thresholdedNetM3', 'areaAboveLodFraction', 'maxGainM', 'maxLossM'].every((k) => fin(q[k])))) return null;
   if (!(raw.quantitiesWithheld === null || txt(raw.quantitiesWithheld))) return null;
@@ -367,6 +370,19 @@ export function parseComparisonSummary(raw: unknown): ComparisonSummary | null {
   if (raw.stableGround !== undefined && !stableGroundOk(raw.stableGround)) return null;
   if (raw.surveyOrder !== undefined && !surveyOrderOk(raw.surveyOrder)) return null;
   if (raw.verticalCorrection !== undefined && !verticalCorrectionOk(raw.verticalCorrection)) return null;
+  // Earlier summaries can omit either optional record. Where both are
+  // present the applied offset must describe the recorded stable area.
+  const correction = raw.verticalCorrection;
+  const check = raw.stableGround;
+  if (isRec(correction)) {
+    if (!Number.isSafeInteger(correction.cells) || !fin(correction.cells) || correction.cells > cov.comparable) return null;
+    if (isRec(check)) {
+      if (check.status !== 'figures' || correction.offsetM !== check.medianM || correction.cells !== check.cells ||
+          !fin(check.minCells) || correction.cells < check.minCells) return null;
+      const from = check.area, to = correction.area;
+      if (!isRec(from) || !isRec(to) || ['minX', 'minY', 'maxX', 'maxY'].some(k => from[k] !== to[k])) return null;
+    }
+  }
   return raw as unknown as ComparisonSummary;
 }
 

@@ -817,33 +817,33 @@ function unitsRows(): Map<string, UnitsRow> {
  * and nothing an estimator change would do.
  */
 const LADDER: Record<string, readonly [number, number, number, number, number]> = {
-  'cone/uniform/1': [-0.0357, 0.1097, -0.0252, 0.0498, 0.984],
-  'cone/uniform/10': [0.0060, 0.0275, -0.0025, 0.0054, 0.998],
-  'cone/uniform/100': [-0.0005, 0.0061, -0.0000, 0.0002, 0.998],
-  'cone/clustered/1': [-0.0486, 0.2992, 0.0450, 0.1435, 0.776],
-  'cone/clustered/10': [-0.0315, 0.1056, -0.0048, 0.0098, 0.968],
-  'cone/clustered/100': [-0.0077, 0.0100, 0.0000, 0.0002, 0.996],
-  'cone/gradient/1': [-0.2438, 0.2520, -0.0107, 0.0731, 0.929],
-  'cone/gradient/10': [-0.1780, 0.1812, 0.0014, 0.0056, 0.954],
-  'cone/gradient/100': [-0.1855, 0.1859, -0.0003, 0.0006, 0.959],
-  'frustum/uniform/1': [-0.0089, 0.1018, -0.0384, 0.0648, 0.987],
-  'frustum/uniform/10': [0.0055, 0.0373, -0.0078, 0.0096, 0.998],
-  'frustum/uniform/100': [0.0039, 0.0101, -0.0001, 0.0006, 0.998],
-  'frustum/clustered/1': [-0.0883, 0.2786, 0.0332, 0.1577, 0.741],
-  'frustum/clustered/10': [0.0151, 0.0776, -0.0033, 0.0090, 0.972],
+  'cone/uniform/1': [-0.0357, 0.1097, -0.0199, 0.0471, 0.984],
+  'cone/uniform/10': [0.0060, 0.0275, -0.0004, 0.0048, 0.998],
+  'cone/uniform/100': [-0.0005, 0.0061, 0.0002, 0.0003, 0.998],
+  'cone/clustered/1': [-0.0486, 0.2992, 0.0448, 0.1437, 0.776],
+  'cone/clustered/10': [-0.0315, 0.1056, -0.0031, 0.0089, 0.968],
+  'cone/clustered/100': [-0.0077, 0.0100, 0.0003, 0.0003, 0.996],
+  'cone/gradient/1': [-0.2438, 0.2520, -0.0098, 0.0703, 0.929],
+  'cone/gradient/10': [-0.1780, 0.1812, 0.0027, 0.0062, 0.954],
+  'cone/gradient/100': [-0.1855, 0.1859, -0.0001, 0.0005, 0.959],
+  'frustum/uniform/1': [-0.0089, 0.1018, -0.0319, 0.0595, 0.987],
+  'frustum/uniform/10': [0.0055, 0.0373, -0.0068, 0.0088, 0.998],
+  'frustum/uniform/100': [0.0039, 0.0101, -0.0000, 0.0006, 0.998],
+  'frustum/clustered/1': [-0.0883, 0.2786, 0.0338, 0.1579, 0.741],
+  'frustum/clustered/10': [0.0151, 0.0776, -0.0027, 0.0088, 0.972],
   'frustum/clustered/100': [-0.0090, 0.0257, -0.0001, 0.0006, 0.996],
-  'frustum/gradient/1': [-0.2350, 0.2525, -0.0041, 0.0732, 0.929],
-  'frustum/gradient/10': [-0.1989, 0.2006, 0.0000, 0.0071, 0.951],
+  'frustum/gradient/1': [-0.2350, 0.2525, -0.0052, 0.0707, 0.929],
+  'frustum/gradient/10': [-0.1989, 0.2006, 0.0009, 0.0069, 0.951],
   'frustum/gradient/100': [-0.1936, 0.1941, -0.0006, 0.0008, 0.956],
-  'mound/uniform/1': [-0.0156, 0.0873, -0.0150, 0.0451, 0.988],
-  'mound/uniform/10': [0.0045, 0.0221, -0.0019, 0.0048, 0.998],
-  'mound/uniform/100': [-0.0007, 0.0059, -0.0002, 0.0003, 0.998],
-  'mound/clustered/1': [-0.0841, 0.2346, 0.0123, 0.1214, 0.763],
-  'mound/clustered/10': [0.0063, 0.0544, -0.0037, 0.0062, 0.968],
-  'mound/clustered/100': [-0.0053, 0.0294, 0.0000, 0.0003, 0.997],
-  'mound/gradient/1': [-0.2115, 0.2224, 0.0155, 0.0511, 0.932],
-  'mound/gradient/10': [-0.1832, 0.1846, -0.0026, 0.0054, 0.949],
-  'mound/gradient/100': [-0.1652, 0.1653, -0.0001, 0.0003, 0.954],
+  'mound/uniform/1': [-0.0156, 0.0873, -0.0160, 0.0431, 0.988],
+  'mound/uniform/10': [0.0045, 0.0221, -0.0006, 0.0043, 0.998],
+  'mound/uniform/100': [-0.0007, 0.0059, -0.0001, 0.0002, 0.998],
+  'mound/clustered/1': [-0.0841, 0.2346, 0.0101, 0.1208, 0.763],
+  'mound/clustered/10': [0.0063, 0.0544, -0.0026, 0.0055, 0.968],
+  'mound/clustered/100': [-0.0053, 0.0294, 0.0002, 0.0004, 0.997],
+  'mound/gradient/1': [-0.2115, 0.2224, 0.0056, 0.0478, 0.932],
+  'mound/gradient/10': [-0.1832, 0.1846, -0.0016, 0.0048, 0.949],
+  'mound/gradient/100': [-0.1652, 0.1653, -0.0000, 0.0003, 0.954],
 };
 const LADDER_TOL = 0.0015;
 
@@ -852,18 +852,18 @@ const CUT_RUNS: Record<string, number> = { 'cone/clustered/1': 1, 'mound/cluster
 
 /** Single runs as measured: [point-sample fill m³, grid fill m³, grid support, authority]. */
 const SINGLE: Record<string, readonly [number, number, number, StockpileAuthority]> = {
-  'R01-tilted-plane': [22920.15, 23154.54, 0.997, 'measured'],
-  'R02-rolling-incommensurate': [27338.78, 27563.66, 0.997, 'measured'],
-  'R03-ridge-with-canopy': [53688.14, 49155.30, 0.997, 'measured'],
-  'R04-variable-density': [4450.06, 7287.94, 0.929, 'measured'],
-  'C02-block-uplift': [40.00, 33.84, 1.000, 'measured'],
-  'C07-holes': [33.35, 33.86, 0.958, 'measured'],
-  'C08-ramp': [292.41, 340.69, 1.000, 'measured'],
-  'pc-16-estonia-boreal': [245739.99, 238219.93, 0.993, 'measured'],
-  'full coverage': [108.40, 112.10, 0.993, 'measured'],
-  'one quadrant unobserved': [102.73, 119.48, 0.848, 'measured'],
-  'east of x = -3 unobserved': [31.23, 38.84, 0.455, 'withheld'],
-  'notched lasso': [120.61, 111.85, 0.906, 'measured'],
+  'R01-tilted-plane': [22920.15, 23156.17, 0.997, 'measured'],
+  'R02-rolling-incommensurate': [27338.78, 27564.92, 0.997, 'measured'],
+  'R03-ridge-with-canopy': [53688.14, 49353.14, 0.997, 'measured'],
+  'R04-variable-density': [4450.06, 7289.64, 0.929, 'measured'],
+  'C02-block-uplift': [40.00, 33.91, 1.000, 'measured'],
+  'C07-holes': [33.35, 33.83, 0.958, 'measured'],
+  'C08-ramp': [292.41, 340.65, 1.000, 'measured'],
+  'pc-16-estonia-boreal': [245739.99, 238880.97, 0.993, 'measured'],
+  'full coverage': [108.40, 112.33, 0.993, 'measured'],
+  'one quadrant unobserved': [102.73, 119.88, 0.848, 'measured'],
+  'east of x = -3 unobserved': [31.23, 39.51, 0.455, 'withheld'],
+  'notched lasso': [120.61, 112.22, 0.906, 'measured'],
 };
 
 function expectSingle(id: string, d: DualAnswer): void {
@@ -1045,9 +1045,9 @@ describe('repository fixtures', () => {
 
   it('on real airborne returns and on a canopy the two disagree with no truth to settle it', () => {
     const forest = fixtureRows().get('pc-16-estonia-boreal')!.d;
-    expect(forest.grid.fill / forest.ps.fill - 1).toBeCloseTo(-0.031, 3);
+    expect(forest.grid.fill / forest.ps.fill - 1).toBeCloseTo(-0.028, 3);
     const canopy = fixtureRows().get('R03-ridge-with-canopy')!.d;
-    expect(canopy.grid.fill / canopy.ps.fill - 1).toBeCloseTo(-0.084, 3);
+    expect(canopy.grid.fill / canopy.ps.fill - 1).toBeCloseTo(-0.081, 3);
   });
 });
 

@@ -379,9 +379,9 @@ export interface CloudMetadata {
    */
   loadWarnings?: readonly string[];
   /**
-   * Draco-compressed glTF only: the position quantisation step the decoder
-   * reports, in the scan's units after the node transform. Absent when the
-   * positions are not quantised. A stated decoding fact: no accuracy figure or
+   * Draco-compressed glTF and PNTS only: the position quantisation step the
+   * decoder reports, in the scan's units after the node transform. Absent when
+   * the positions are not quantised. A stated decoding fact: no accuracy figure or
    * evidence level reads it.
    */
   dracoPositionStep?: DracoPositionStep;

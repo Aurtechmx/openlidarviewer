@@ -44,6 +44,7 @@ import { SurfaceTiles } from './analyseSurfaceTiles';
 // importing it as a type never pulls three.js into this panel's own chunk —
 // the same discipline `contourLayerService.ts` uses for `ContourOverlay`.
 import type { SceneOverlayHost } from '../render/sceneLineOverlay';
+import type { FlowScanPickTarget } from '../app/fieldSimulation/flowScanPick';
 
 export type { ContourLayerControls } from './contourLayerCard';
 import type { ContourLayerCard, ContourLayerControls } from './contourLayerCard';
@@ -288,6 +289,11 @@ export interface AnalysePanelCallbacks {
    * Lab's own 2D result grid still carries every interaction.
    */
   getDerivedLayerHost?: () => SceneOverlayHost | null;
+  /**
+   * The viewer and canvas, for the Flow Pulse Lab's Pick on the scan control.
+   * Omitted: cells are picked on the Lab's own map only.
+   */
+  getScanPickTarget?: () => FlowScanPickTarget | null;
   /** Context for the printable map sheet (world origin, title block fields). */
   getMapContext?: () => {
     /**
@@ -1306,7 +1312,7 @@ export class AnalysePanel {
    * it is still fresh, and the scene up-axis its grid is drawn in. Read only;
    * for the Results shelf, which lists results without exporting them.
    */
-  resultRef(): { readonly result: AnalyseContoursResult; readonly scanId: string | null; readonly sources: readonly string[] | null; readonly fresh: boolean; readonly filename: string | null; readonly sceneUpAxis: 'z' | 'y' | null; readonly worldOrigin: { readonly x: number; readonly y: number } | null } | null {
+  resultRef(): { readonly result: AnalyseContoursResult; readonly scanId: string | null; readonly sources: readonly string[] | null; readonly fresh: boolean; readonly filename: string | null; readonly sceneUpAxis: 'z' | 'y' | null; readonly worldOrigin: { readonly x: number; readonly y: number } | null; readonly wkt?: string | null } | null {
     if (!this._result) return null;
     return {
       result: this._result,
@@ -1316,6 +1322,7 @@ export class AnalysePanel {
       filename: this._resultName,
       sceneUpAxis: this._cb.getMapContext?.()?.sceneUpAxis ?? null,
       worldOrigin: this._cb.getMapContext?.()?.worldOrigin ?? null,
+      wkt: this._cb.getMapContext?.()?.wkt ?? null,
     };
   }
 
@@ -1457,6 +1464,7 @@ export class AnalysePanel {
     readonly filename: string | null;
     readonly sceneUpAxis: 'z' | 'y' | null;
     readonly overlayHost: SceneOverlayHost | null;
+    readonly scanPick: FlowScanPickTarget | null;
     /** Probe interpretation level and data basis of the analysed scan, for export provenance. */
     readonly sourceInterpretation: SourceInterpretationRecord;
     readonly exportDigests: TerrainExportDigests;
@@ -1487,6 +1495,7 @@ export class AnalysePanel {
       filename: this._resultName,
       sceneUpAxis: ctx.sceneUpAxis ?? null,
       overlayHost: this._cb.getDerivedLayerHost?.() ?? null,
+      scanPick: this._cb.getScanPickTarget?.() ?? null,
       sourceInterpretation: labSourceInterpretation(this._contourFrame?.analysedBasis, result.dtm.coverageMode),
       exportDigests: () => terrainExportDigests(this._cb, result),
       isStale: () => this._freshnessBreach() !== null || this._resultScanId !== scanId,
@@ -1621,6 +1630,8 @@ export class AnalysePanel {
       clearBusyScan(this._readinessRow);
       this._runBtn.disabled = false;
       this._busy = false;
+      // Drop the map tiles too: they hold the cleared result.
+      this._renderSurface();
       this._notifyResult();
       return;
     }
@@ -2132,7 +2143,10 @@ export class AnalysePanel {
     this._reliefRepaintCancel = null;
     this._surfaceRow.replaceChildren();
     const r = this._result;
-    if (!r?.surface) return;
+    if (!r?.surface) {
+      this._surfaceTiles.clear();
+      return;
+    }
     const mounted = this._surfaceTiles.render(r);
     this._surfaceRow.append(...mounted.elements);
     this._reliefRepaintCancel = mounted.cancelRepaint;
@@ -2638,7 +2652,7 @@ export class AnalysePanel {
       const svgLike = fmt === 'svg' || fmt === 'png';
       const svgSheet = svgLike ? await (await loadSvgSheet()).buildSvgSheet(sheetStyle(), result.dtm) : null;
       // True north under the arrow, by the map sheet's rule.
-      const trueNorth = svgLike && result.dtm ? (await loadSheetInputs()).sheetTrueNorth(result.dtm, result.model.bbox, worldOrigin, mapCtx?.sceneUpAxis ?? 'z') : null;
+      const trueNorth = svgLike && result.dtm ? (await loadSheetInputs()).sheetTrueNorth(result.dtm, result.model.bbox, worldOrigin, mapCtx?.sceneUpAxis ?? 'z', mapCtx?.wkt ?? null) : null;
       const file = serializeContours(result.model, svgLike ? 'svg' : fmt, {
           svgSheet,
           trueNorth,

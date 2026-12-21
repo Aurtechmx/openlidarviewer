@@ -18,7 +18,7 @@
  * v0.6 decomposition (see `docs/architecture/architecture-map.md`).
  */
 
-import { isGzipHead, isZipScanCandidate } from '../io/gzipMagic';
+import { isGzipHead, isTarHead, isZipScanCandidate } from '../io/gzipMagic';
 import { takeReloadBudget } from './fullFileActions';
 import { classCountSampleOf, legendProvenance } from './classLegendRefresh';
 import { sourcePositions } from '../model/pointFrames';
@@ -69,7 +69,7 @@ import type { LayerIdentityService } from './layerIdentityService';
 import type { InspectorCardRefreshers } from './inspectorCardRefreshers';
 import type { CrsCoordinator } from './crsCoordinator';
 import type { ViewBookmarksService } from './viewBookmarks';
-import { loadPreviewCloud, loadLoadDiagnostics, loadGunzipFile, loadUnzipScan } from '../lazyChunks';
+import { loadPreviewCloud, loadLoadDiagnostics, loadGunzipFile, loadUnzipScan, loadUntarScan } from '../lazyChunks';
 import { prefetchDigestWhenIdle } from './sourceDigestPrefetch';
 import type { PreviewCloudHandle, PreviewCloudViewer } from './previewCloud';
 import type { PreviewChunk } from '../io/loadLas';
@@ -357,13 +357,23 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
     // times, sequentially, on the main thread. The range-source module for
     // COPC is part of the lazy COPC chunk.
     let headSlice = await file.slice(0, HEADER_PEEK_BYTES).arrayBuffer();
+    const droppedName = file.name;
+    let fromZip = false;
     // A .las.gz opens as the LAS it holds (gunzipFile.ts), read from its own head.
+    // A .tar.gz unpacks to the tar it holds, which the tar branch below opens.
     if (isGzipHead(headSlice)) {
       file = await (await loadGunzipFile()).gunzipIfGzip(file, { signal: controller.signal });
       headSlice = await file.slice(0, HEADER_PEEK_BYTES).arrayBuffer();
     } else if (isZipScanCandidate(file.name, headSlice)) {
       // A .zip opens as the one scan it holds (unzipScan.ts), under the inner name.
       file = await (await loadUnzipScan()).scanFromZip(file);
+      headSlice = await file.slice(0, HEADER_PEEK_BYTES).arrayBuffer();
+      fromZip = true;
+    }
+    if (!fromZip && isTarHead(headSlice)) {
+      // A tar opens as the one scan it holds (untarScan.ts), under the inner
+      // name, with the dropped file's name recorded as its source.
+      file = await (await loadUntarScan()).scanFromTar(file, { archiveName: droppedName, signal: controller.signal });
       headSlice = await file.slice(0, HEADER_PEEK_BYTES).arrayBuffer();
     }
     if (detectCopc(headSlice).isCopc) {
@@ -503,7 +513,8 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
   } catch (err) {
     deps.dropZone.setCancelHandler(null);
     if (preview) takeDownPreview(deps, preview);
-    if (err instanceof LoadCancelledError) {
+    // The gzip and tar readers reject a cancelled open with the signal's AbortError.
+    if (err instanceof LoadCancelledError || (controller.signal.aborted && (err as { name?: unknown } | null)?.name === 'AbortError')) {
       // A cancelled load is a quiet no-op — no error toast, nothing was added.
       showCancelled(deps);
       // A COPC open shows its panel before its first read; with no stream

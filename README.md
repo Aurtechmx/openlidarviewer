@@ -1,34 +1,27 @@
 # OpenLiDARViewer
 
+**[Open the viewer](https://app.openlidarviewer.org/)** · [User guide](docs/USER_GUIDE.md) · [Formats](#formats--requirements) · [Run locally](#getting-started) · [Validation](#validation--reproducibility) · [Contribute](#contributing)
+
+Inspect LiDAR scans in your browser, measure a cross-section and export terrain maps. Local files stay on your device.
+
 <p align="center"><img src="docs/assets/olv-hero.jpg" alt="Ljubljana city centre in OpenLiDARViewer, coloured by class on the left and by elevation on the right" width="100%"></p>
 
-A browser-native LiDAR and point-cloud viewer for fast local inspection, 3D navigation, measurement, and terrain analysis. Local files are not uploaded.
-
 [![CI](https://github.com/Aurtechmx/openlidarviewer/actions/workflows/ci.yml/badge.svg)](https://github.com/Aurtechmx/openlidarviewer/actions/workflows/ci.yml)
-[![Clean clone](https://github.com/Aurtechmx/openlidarviewer/actions/workflows/clean-clone.yml/badge.svg)](https://github.com/Aurtechmx/openlidarviewer/actions/workflows/clean-clone.yml)
-[![Benchmark portability](https://github.com/Aurtechmx/openlidarviewer/actions/workflows/benchmark-portability.yml/badge.svg)](https://github.com/Aurtechmx/openlidarviewer/actions/workflows/benchmark-portability.yml)
-
-[![Security scan](https://github.com/Aurtechmx/openlidarviewer/actions/workflows/security.yml/badge.svg)](https://github.com/Aurtechmx/openlidarviewer/actions/workflows/security.yml)
-[![Coverage](https://img.shields.io/codecov/c/github/Aurtechmx/openlidarviewer?label=coverage&color=3fb950)](https://codecov.io/gh/Aurtechmx/openlidarviewer)
-[![Core mutation score](https://img.shields.io/endpoint?style=flat&label=core%20mutation%20score&url=https%3A%2F%2Fbadge-api.stryker-mutator.io%2Fgithub.com%2FAurtechmx%2Fopenlidarviewer%2Fmain)](https://dashboard.stryker-mutator.io/reports/github.com/Aurtechmx/openlidarviewer/main)
-[![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=Aurtechmx_openlidarviewer&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=Aurtechmx_openlidarviewer)
-
 [![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.21544619-1682D4)](https://doi.org/10.5281/zenodo.21544619)
-[![fair-software.eu](https://img.shields.io/badge/fair--software.eu-%E2%97%8F%20%20%E2%97%8F%20%20%E2%97%8B%20%20%E2%97%8F%20%20%E2%97%8B-orange)](https://fair-software.eu)
 [![Latest release](https://img.shields.io/github/v/release/Aurtechmx/openlidarviewer?color=2F6BFF)](https://github.com/Aurtechmx/openlidarviewer/releases/latest)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
 
 ## Open a file in the hosted app
 
-The hosted app needs no install or account. Open [app.openlidarviewer.org](https://app.openlidarviewer.org/), then drag a `.las`, `.laz`, or `.copc.laz` file onto the page, or enter a remote COPC, `ept.json` or `tileset.json` URL in the Open from URL field. The cloud opens in the browser tab, and a local file is read on your device without being uploaded.
+Drop a local scan into the [viewer](https://app.openlidarviewer.org/) or choose **Launch a sample**. No account or installation is required. To stream your own data, use **Open from URL** with a COPC file, `ept.json` or `tileset.json`.
 
-If you are new, the [User guide](docs/USER_GUIDE.md) covers opening and measuring a scan. It also covers terrain analysis, comparing two scans and sharing your work. Full documentation, the format matrix, and the scientific validation record live at the [docs site](https://openlidarviewer.org/).
+Start with the [user guide](docs/USER_GUIDE.md) or [browse the documentation](docs/README.md).
 
 ## What it is
 
 OpenLiDARViewer opens LiDAR and point-cloud datasets straight in the browser. You inspect a scan, navigate it in 3D, change how it is coloured, measure, run terrain analysis and export the results, with no desktop GIS to set up. Files are read and rendered locally, so there is no server to upload to.
 
-It is a viewer and inspection tool; GIS editing and survey-grade processing are out of scope. Each result states the data it was computed from, and terrain and contour exports are gated on the evidence behind them.
+OpenLiDARViewer is for viewing and checking scans. It does not edit GIS data, and its measurements are not survey-grade. Terrain and contour exports say when they are previews, for example when only part of the scan was loaded.
 
 ## Features
 
@@ -66,24 +59,41 @@ All images use the GURS CLSS 2023 survey of Slovenia (© GURS. Surveying and Map
 
 ## Formats & requirements
 
-| | Formats |
+| Task | Formats and outputs |
 |---|---|
-| Import | `LAS`, `LAZ`, `E57`, `PLY`, `OBJ`, `GLB`, `GLTF`, `XYZ`, `CSV`, `PCD`, `PTX`, `PTS` |
-| Stream | COPC (`.copc.laz`), EPT (`ept.json`), 3D Tiles PNTS (`tileset.json`), very large LAS and LAZ indexed in the browser |
-| Export | `LAS` (1.2 / 1.4), `PLY`, `OBJ`, `XYZ`, `CSV`, `PNG` snapshots |
+| Open a local scan | LAS, LAZ, E57, PLY, OBJ, GLB, glTF, XYZ, CSV, ASC, TXT, PCD, PTX, PTS |
+| Stream | COPC, EPT, 3D Tiles PNTS or large LAS and LAZ indexed in the browser |
+| Export points | LAS 1.2 or 1.4, PLY, OBJ, XYZ, ASC, CSV |
+| Hand over findings | PDF reports and sheets, PNG images and `.olvsession` sessions |
+| Export terrain | GeoTIFF and ASCII Grid in the DEM package, contour vectors in GeoJSON, DXF or SVG |
 
-A browser with WebGL 2.0 and hardware acceleration is required; WebGPU is used where available. The format matrix is in [`docs/supported-formats.md`](docs/supported-formats.md), and system requirements and mobile support are in [docs/FEATURES.md](docs/FEATURES.md#formats--requirements).
+See the [format matrix](docs/supported-formats.md), [terrain export rules](docs/USER_GUIDE.md#analyse-the-terrain) and [system requirements](docs/FEATURES.md#formats--requirements). Use a browser with WebGL 2 and hardware acceleration. The viewer uses WebGPU when available.
 
 ## Getting started
+
+**Self-host the built viewer.** From the [latest published release](https://github.com/Aurtechmx/openlidarviewer/releases/latest), choose the ZIP containing `-deploy-` and ending in `-root.zip`. Serve its contents from your site's root. Choose the `-source-` ZIP for the source tree. The [release asset guide](docs/release/RELEASE_ASSETS.md) explains the checksums, manifest and test records.
+
+**Develop on main.** Use the Node version in [.nvmrc](.nvmrc) and the npm version specified in [package.json](package.json). With nvm installed, run
 
 ```bash
 git clone https://github.com/Aurtechmx/openlidarviewer.git
 cd openlidarviewer
-npm install
+nvm install
+npm ci
 npm run dev
 ```
 
-Open the local URL it prints, then drop a scan onto the page or press "Launch a sample". `npm run build` writes plain static files for any host. A walkthrough is in [`docs/usage.md`](docs/usage.md).
+Open the local URL it prints. To build static files, run `npm run build`. See the [reproducibility guide](docs/governance/REPRODUCIBILITY.md#environment) for the release toolchain.
+
+### Embed the viewer
+
+For a self-hosted viewer at the root of the same origin as your page, use
+
+```html
+<iframe src="/?embed=1" title="LiDAR viewer" width="100%" height="600"></iframe>
+```
+
+The canvas starts empty. Use the [message bridge](docs/usage.md#embedding) to load a scan after the viewer signals readiness. Cross-origin hosting requires [explicit origin settings](docs/usage.md#embedding-origin-and-security). For the public app, [link to a dataset](docs/usage.md#opening-a-dataset-by-link) from your page.
 
 ## Limitations
 
@@ -93,9 +103,26 @@ The open gaps of this release, and what its measured values do not show, are in 
 
 ## Validation & reproducibility
 
+**Published software** · [Latest stable release](https://github.com/Aurtechmx/openlidarviewer/releases/latest) · [All releases and version DOIs](https://github.com/Aurtechmx/openlidarviewer/releases)
+
+**Main branch**
+
 The current release is **v0.7.3-alpha.1**, a development cut on the way to v0.7.3; the latest published release is v0.7.2 ([release notes](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/RELEASE_NOTES_v0.7.2.md), [validation report](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/VALIDATION_REPORT_v0.7.2.md), [known limitations](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/KNOWN_LIMITATIONS_v0.7.2.md)). The dated history is in [CHANGELOG.md](CHANGELOG.md), and per-release records live in [`docs/releases/`](docs/releases/).
 
-For reviewers:
+<details>
+<summary>Build checks, test coverage and research software indicators</summary>
+
+[![Clean clone](https://github.com/Aurtechmx/openlidarviewer/actions/workflows/clean-clone.yml/badge.svg)](https://github.com/Aurtechmx/openlidarviewer/actions/workflows/clean-clone.yml)
+[![Benchmark portability](https://github.com/Aurtechmx/openlidarviewer/actions/workflows/benchmark-portability.yml/badge.svg)](https://github.com/Aurtechmx/openlidarviewer/actions/workflows/benchmark-portability.yml)
+[![Security scan](https://github.com/Aurtechmx/openlidarviewer/actions/workflows/security.yml/badge.svg)](https://github.com/Aurtechmx/openlidarviewer/actions/workflows/security.yml)
+[![Coverage](https://img.shields.io/codecov/c/github/Aurtechmx/openlidarviewer?label=coverage&color=3fb950)](https://codecov.io/gh/Aurtechmx/openlidarviewer)
+[![Core mutation score](https://img.shields.io/endpoint?style=flat&label=core%20mutation%20score&url=https%3A%2F%2Fbadge-api.stryker-mutator.io%2Fgithub.com%2FAurtechmx%2Fopenlidarviewer%2Fmain)](https://dashboard.stryker-mutator.io/reports/github.com/Aurtechmx/openlidarviewer/main)
+[![Quality gate](https://sonarcloud.io/api/project_badges/measure?project=Aurtechmx_openlidarviewer&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=Aurtechmx_openlidarviewer)
+[![fair-software.eu](https://img.shields.io/badge/fair--software.eu-%E2%97%8F%20%20%E2%97%8F%20%20%E2%97%8B%20%20%E2%97%8F%20%20%E2%97%8B-orange)](https://fair-software.eu)
+
+</details>
+
+### Review the evidence
 
 - [REVIEWER_QUICKSTART.md](docs/governance/REVIEWER_QUICKSTART.md): install and run the offline test suite from a clean clone.
 - [VALIDATION_REPORT_v0.7.3-alpha.1.md](docs/releases/VALIDATION_REPORT_v0.7.3-alpha.1.md): what this release validates and what it does not.
@@ -106,7 +133,9 @@ For reviewers:
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](.github/CONTRIBUTING.md), the [security policy](.github/SECURITY.md), and the [code of conduct](.github/CODE_OF_CONDUCT.md). The codebase is strict TypeScript with Vitest unit tests and Playwright end-to-end tests, and modules are kept behind explicit boundaries.
+[Ask a question](https://github.com/Aurtechmx/openlidarviewer/discussions) · [Report a bug](https://github.com/Aurtechmx/openlidarviewer/issues/new?template=bug_report.yml) · [Share a scientific comparison](docs/collaboration/RESEARCH_COLLABORATION.md)
+
+See [CONTRIBUTING.md](.github/CONTRIBUTING.md), the [security policy](.github/SECURITY.md), and the [code of conduct](.github/CODE_OF_CONDUCT.md). The code is strict TypeScript, tested with Vitest and Playwright.
 
 ## Acknowledgements
 
@@ -120,7 +149,7 @@ Format specifications OLV builds against (no conformance claimed): ASPRS (LAS/LA
 
 ## Citation & research collaboration
 
-OpenLiDARViewer v0.6.7 and later is licensed under AGPL-3.0-only. If the software, its validation framework, algorithms or documentation helped your work, please cite it. GitHub's "Cite this repository" button reads [CITATION.cff](CITATION.cff) and gives the current reference, including BibTeX.
+OpenLiDARViewer v0.6.7 and later is licensed under AGPL-3.0-only. If you use it in published work, cite the version you ran. Its DOI is in the [release notes for that version](https://github.com/Aurtechmx/openlidarviewer/releases); the DOI badge covers all versions. GitHub reads [CITATION.cff](CITATION.cff) from the default branch, which can describe a development build, so for an unpublished build record the full commit SHA.
 
 Independent reproduction, surveyed-checkpoint datasets, cross-checks against reference tools and method comparisons are welcome. Open an issue or a discussion; details are in [docs/collaboration/RESEARCH_COLLABORATION.md](docs/collaboration/RESEARCH_COLLABORATION.md).
 

@@ -14,7 +14,7 @@ OpenLiDARViewer is a viewer for inspecting and documenting point clouds. It does
 
 ## Measurement and terrain
 
-- Measurement is for visual inspection and is not survey-grade. Measurements are kept for the browser session; export the session JSON to keep them.
+- Measurement is for visual inspection and is not survey-grade. Measurements are kept in this browser's recovery journal, while recovery is on, for up to seven days, and offered again when the same scan reopens (see [Work held for a scan that is not open](#work-held-for-a-scan-that-is-not-open)). Save session writes the only copy that moves to another browser or device.
 - Terrain products (DTM, DSM, canopy height, slope, hillshade, contours, DEM export) carry a Good, Preview, Limited or Blocked verdict. Confidence is a data-quality estimate, not a survey certification. Treat results as deliverable-ready only when the verdict is Good, and validate Preview and Limited results independently. See [terrain-intelligence.md](terrain-intelligence.md) and [validation/terrain-validation-matrix.md](validation/terrain-validation-matrix.md).
 - Volumes are area-weighted per cell. The uncertainty band is a diagnostic of height noise, not a confidence interval.
 - Noise and Withheld points. Epoch change and the volume tools leave out ASPRS noise classes 7 and 18 and Withheld points, and state the counts. A voxel-reduced cloud keeps them in centroids of their own, and the counts are of those centroids. A volume saved by an earlier version on a voxel-reduced cloud was measured without either exclusion and says so when restored.
@@ -123,8 +123,15 @@ CRS and no datum. See
 #### Archives and large files
 
 A `.las.gz`, or a deflated scan inside a `.zip`, larger than 1 GiB is refused;
-extract it and open the LAS, which streams from disk. A ZIP opens only when it
-holds exactly one LAS, LAZ or COPC file. Tar archives are not opened.
+extract it and open the LAS, which streams from disk. This holds for ZIP64
+archives too: archive tools compress a LAS when they zip it, so a ZIP of a large
+LAS made with default settings holds a deflated entry and is refused above
+1 GiB. A scan stored without compression is read in place at any size. A
+`.tar.gz` is decompressed whole in memory, so one whose tar is larger than 1 GiB is
+refused. A ZIP or tar archive opens only when it holds exactly one LAS, LAZ or
+COPC file. Split ZIP archives are not opened. A tar archive is refused when
+that file is a link, device or FIFO, or when the archive holds a sparse file or
+a global pax header.
 
 An E57 is decoded whole in memory under a 2,000,000,000-byte ceiling, so a file
 of about 900 MB or more is refused on every device. A smaller file that does not
@@ -137,12 +144,21 @@ spherical coordinates is skipped with a warning.
 A glTF or GLB with GPU instancing is refused; export it again with the instances
 expanded. A skinned mesh opens in its file pose, without animation.
 
-Measurements on a Draco-compressed glTF or GLB inherit the exporter's position
-quantisation step. Only positions, normals and vertex colours are decoded, and
-every decoded vertex opens, used by a triangle or not.
+Measurements on a Draco-compressed glTF, GLB or PNTS tile inherit the exporter's
+position quantisation step. On a streamed tileset the stated step is the largest
+of the tiles decoded so far, and it can grow as more tiles load. For glTF, only
+positions, normals and vertex colours are decoded, and every decoded vertex
+opens, used by a triangle or not.
 Cancel stops a decode like any other load. The decoder's working memory is not
-bounded by the app.
-Draco PNTS tiles and meshopt-compressed glTF are refused.
+bounded by the app. A Draco PNTS tile is checked before decoding against the
+per-tile byte ceiling, charged its stream plus four times its decoded size, and
+the decoder's memory keeps its largest size for the session. The point count in
+the Draco header must equal POINTS_LENGTH before the decoder runs, and a stream
+that carries Draco metadata or is not a bitstream version 2.0 to 2.3 point cloud
+is refused.
+Draco compression of PNTS batch-table properties is refused for a single `.pnts`
+file. A streamed tileset does not read the batch table or batch ids, so such
+tiles open there with their points. Meshopt-compressed glTF is refused.
 
 A PTX whose registration transform is not affine, or whose rotation is singular
 or nearly so, is refused; correct it in the scanner software. A transform that
@@ -202,10 +218,20 @@ defines is reprojected onto the scan's CRS with nearest-neighbour resampling,
 which moves each pixel by up to half a pixel, up to 16,777,216 output pixels
 and 8192 pixels a side. Between GDA94 and GDA2020 it applies EPSG:8048, the
 conformal 7-parameter Helmert with a stated accuracy of 0.01 m, without the
-distortion model. It is refused with the reason when it needs a datum
-transformation OLV does not carry (NAD27, NAD83 against WGS 84 or NAD83(2011),
-GDA94 against WGS 84 or any datum other than GDA2020)
-or when the transform fails. Up to four image layers are
+distortion model. Between WGS 84 and a datum in the table under
+[Longitude and latitude exports](#longitude-and-latitude-exports) it applies,
+at each point, the EPSG transformation PROJ 9.8.1 selects there or its
+inverse, and the layer info names each one with its published accuracy. The
+null transformations leave longitude and latitude unchanged, so the datum
+difference stays in the image. The geocentric translations for NAD83 in Hawaii
+(EPSG:1252, 4 m) and the Aleutian Islands west of 172.54° W (EPSG:1251, 8 m) move positions by
+about 0.7 m and 0.9 m. A NAD83 image that lies partly or wholly outside the
+area of use of every NAD83 to WGS 84 transformation, as in Puerto Rico, is
+refused; for the other datums the layer info says where no transformation
+applies. It is refused with the reason when it needs a datum transformation OLV
+does not carry (NAD27 or CGCS2000 against another datum; NAD83 against NAD83(2011); NAD83, NAD83(2011) or GDA94
+against any datum other than WGS 84 and, for GDA94, GDA2020) or when the
+transform fails. Up to four image layers are
 shown at once, each from an image of at most 33,554,432 pixels and 8192 pixels
 a side, and together they hold at most 67,108,864 decoded pixels, reprojected
 copies counted. A layer whose copy reprojected for a new scan CRS would pass
@@ -289,19 +315,51 @@ north is 1.29° west of grid north at the scan centre." The contour SVG and PNG
 and the profile sheet plan strip print the true-north angle, and the
 Measurements bearing gives the bearing from true north beside the grid bearing,
 as in "042° grid · 043° true · true N 1.29° W of grid". All of these need a
-projected CRS with a projection definition in OLV and a Z-up scan; otherwise
+projected CRS with a projection definition in OLV, or a WKT whose projection
+OLV reads, and a Z-up scan (the Measurements bearing reads a WKT only when the
+CRS also has an EPSG code); otherwise
 the panels say why no figure is given, a local frame's bearing reads "(local
 axes)" and a geographic CRS shows no bearing. The angle is worked out from the
 projection at that point and agrees with PROJ to 0.001° at UTM zone centres and
 edges, the widened zones 32V and 33X, British National Grid, Lambert-93, NZTM
-and Conus Albers (EPSG:5070 and 6350).
+and Conus Albers (EPSG:5070 and 6350). For a CRS with no definition in OLV the
+projection is read from its WKT for transverse Mercator, Lambert conformal
+conic, oblique stereographic, Hotine oblique Mercator, Lambert azimuthal equal
+area, Albers equal area, Cassini-Soldner and Mercator. It agrees with PROJ
+9.8.1 to 0.000001° for EPSG:2227 in US survey feet (WKT1 and WKT2) and for
+WKT2 of NZTM, Stereo70, CH1903+ / LV95, LAEA Europe and Australian Albers.
+Polar stereographic, Krovak and south- or west-orientated grids are not read
+from WKT, because OLV's WKT reader gives a wrong angle or point for them.
 
 #### Longitude and latitude exports
 
-KML and GeoJSON exports apply no datum transformation. NAD83, ETRS89, RGF93,
-GDA94, GDA2020 and NZGD2000 are written as WGS 84, with the difference named: about 1 to 2 m
-for NAD83 and, at epoch 2026.75, about 0.9 m for ETRS89, 0.4 m for GDA2020,
-2.0 m for GDA94 and 1 m for NZGD2000, growing every year. British National
+KML and GeoJSON exports apply the EPSG transformation to WGS 84 (EPSG:4326)
+that PROJ 9.8.1 selects at each point, and the KML description and the
+GeoJSON metadata name the one at the scan origin with its published accuracy:
+
+| Source datum | Transformation | Accuracy |
+|---|---|---|
+| NAD83 | NAD83 to WGS 84 (1), EPSG:1188 | 4 m |
+| NAD83, Hawaii | NAD83 to WGS 84 (3), EPSG:1252, geocentric translation | 4 m |
+| NAD83, Aleutian Islands west of 172.54° W | NAD83 to WGS 84 (2), EPSG:1251, geocentric translation | 8 m |
+| NAD83(2011) | NAD83(2011) to WGS 84 (1), EPSG:9774 | 2 m |
+| ETRS89 | ETRS89 to WGS 84 (1), EPSG:1149 | 1 m |
+| Slovenia 1996 (EPSG:3794) | Slovenia 1996 to WGS 84 (1), EPSG:15976 | 1 m |
+| GDA94 | GDA94 to WGS 84 (1), EPSG:1150 | 3 m |
+| GDA2020 | GDA2020 to WGS 84 (2), EPSG:8450 | 3 m |
+| NZGD2000 | NZGD2000 to WGS 84 (1), EPSG:1565 | 1 m |
+| RGF93 v1 | RGF93 v1 to WGS 84 (1), EPSG:1671 | 1 m |
+
+All but EPSG:1252 and 1251 are null transformations, so the coordinates are
+unchanged and differ from WGS 84 by about 1 to 2 m for NAD83 and, at epoch
+2026.75, about 0.9 m for ETRS89, 0.4 m for GDA2020, 2.0 m for GDA94 and 1 m
+for NZGD2000, growing every year. None is time-dependent. PROJ picks the
+operation by its area of use and accuracy; a point outside every area of use
+is not transformed. When no transformation applies at the scan origin, the
+note says so and, for NAD83, names the geocentric translations that apply
+elsewhere. The results agree with
+PROJ 9.8.1 `cs2cs` to 1 mm at 35 geographic and 16 projected test points
+([references](../validation/external-oracles/datum-wgs84/references/datum-to-wgs84.json)). British National
 Grid, CH1903+ and S-JTSK use an approximate Helmert shift and carry no datum
 note. NAD27, unlisted datums and projected CRS with no datum are refused;
 without grids NAD27 would be tens of metres wrong (34.6 m at 100 W, 40 N).
@@ -317,13 +375,20 @@ closed along ±180° and latitude 90° (or -90°), so it covers the pole on the
 side that holds the measured area, the side bounded in the source frame. That
 holds when the boundary reaches or crosses the equator. A vertex at a pole,
 where the source frame holds the pole as one point, is written as two
-vertices at the pole on the meridians of the edges that meet there. Those
-added edges are not measured. An area is written with no geometry when its
-boundary winds round a pole more than once, which makes it cross itself;
-passes through a pole more than once, through both poles, or through one pole
-while it encircles the other; encircles or passes through a pole where the
-conversion to longitude and latitude does not keep one orientation along it;
-or spans 360° of longitude without encircling a pole. A measurement that
+vertices at the pole on the meridians of the edges that meet there. An edge
+through a pole in such a frame gets a vertex at the pole, written the same
+way on the meridians of the edge ends, with its height interpolated along the
+edge. Those added edges are not measured. An edge counts as through a pole
+when its ends are 180° of longitude apart and it runs along their meridians
+to and from the pole, within a billionth of its length. An edge that passes
+farther from a pole is written straight in longitude and latitude, so near
+the pole it does not follow the edge as drawn. An area is written with no
+geometry when its boundary winds round a pole more than once, which makes it
+cross itself; passes through a pole more than once, at vertices or along
+edges, through both poles, or through one pole while it encircles the other;
+encircles or passes through a pole where the conversion to longitude and
+latitude does not keep one orientation along it; or spans 360° of longitude
+without encircling a pole. A measurement that
 collapses to one position when rounded is also written with no geometry.
 
 OLV has no geoid model. The measurement GeoJSON writes 3D positions only for
@@ -378,13 +443,16 @@ extent are interpolated; cells outside it are left out. Above 25% interpolated a
 volume is low-confidence, and above 50% it is withheld.
 
 A step inside one cell can read high by up to one cell width times the step,
-and points clustered on one side of a sloping cell shift the median. The ± band
-is a diagnostic, not a confidence interval. With a known base it covered the
-true volume in 798 of 1,200 held-out synthetic trials (66.5%) against a nominal
-68.3%, and in 181 of 300 (60%) on a smooth mound, where the median of a curved
-cell reads high and the band carries no term for it. It leaves out spatially
-correlated noise, and its base-height term is a heuristic. See
-[volume-band-coverage-results.json](validation/volume-band-coverage-results.json).
+and points clustered on one side of a sloping cell shift the median. Each cell
+height takes out the local curvature of the surface, which a plain median
+reads high on a cap and low in a bowl. With a known base the ± band is a 68%
+interval for independent height noise and curvature inside a cell: it covered
+the true volume in 1,203 of 1,800 held-out synthetic trials (66.8%) against a
+nominal 68.3%, inside the frozen acceptance range, and in 123 to 150 of 200 on
+each of nine surfaces. It leaves out spatially correlated noise and steps or
+creases inside a cell, and its base-height term is a heuristic, so with the
+fitted base of the lasso and polygon tools it is a diagnostic. See
+[volume-band-curvature-results.json](validation/volume-band-curvature-results.json).
 
 The lasso base is the 5th percentile of the heights inside the footprint, and in
 an oblique view the footprint is shifted from the drawn outline; draw in plan
@@ -482,9 +550,8 @@ flood model. Accumulation counts cells, not water. Its peak flow is a
 rational-method estimate that assumes uniform, constant rain and one runoff
 coefficient, with no timing or channel hydraulics. Above 0.8 km² it is
 indicative only, and a catchment reaching the survey edge gives a lower bound.
-Paths may cross interpolated ground, flat cells are reported unresolved, and
-there is no click-to-pulse on the live scan. Without a horizontal scale, areas
-and peak flow are withheld. Grids above 4,000,000 cells are refused. See
+Paths may cross interpolated ground and flat cells are reported unresolved.
+Without a horizontal scale, areas and peak flow are withheld. Grids above 4,000,000 cells are refused. See
 [terrain-flow-pulse.md](terrain-flow-pulse.md).
 
 #### Terrain Access
@@ -588,9 +655,14 @@ the cell that contains it, with no interpolation and no datum or unit
 conversion. Only
 independent checkpoints enter the figures, which need at least 20 with a
 height, pooled and per stratum. A checkpoint over a cell with no height lowers
-the share within tolerance. An interpolated cell's difference describes the
-interpolation as well as the ground. The figures describe this terrain at these
-checkpoints and are not a survey accuracy class. See
+the share within tolerance. The pooled figures include checkpoints on
+interpolated cells, whose differences describe the interpolation as well as the
+ground. Each row says which kind of cell it is, and the dialog also shows a
+figure over measured cells only when it has at least 20 checkpoints; that
+figure covers only those checkpoints and is not written to the results CSV.
+Cells are interpolated where the scan has no ground returns, so the gap between
+the two figures is not a measure of interpolation error. The figures describe
+this terrain at these checkpoints and are not a survey accuracy class. See
 [checkpoints.md](methods/checkpoints.md).
 
 ### Exports and sheets

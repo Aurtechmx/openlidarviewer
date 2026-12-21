@@ -155,3 +155,18 @@ describe('the reference check', () => {
     expect(r.code).toBe(1);
   });
 });
+
+describe('reference grid metadata', () => {
+  it('rejects conflicting origins and resolutions even when the last one matches', () => {
+    for (const prefix of ['xllcorner 1', 'CELLSIZE 50']) {
+      expect(compareReference('slope', SLOPE, prefix + '\n' + SLOPE).ok).toBe(false);
+    }
+  });
+  it('rejects zero spacing, a missing origin and hexadecimal grid values', () => {
+    const grid = 'ncols 1\nnrows 1\nxllcorner 0\nyllcorner 0\ncellsize 1\n1';
+    for (const bad of [grid.replace('cellsize 1', 'cellsize 0'), grid.replace('xllcorner 0\n', '')]) {
+      expect(compareReference('slope', bad, bad).ok).toBe(false);
+    }
+    expect(compareReference('slope', grid, grid.slice(0, -1) + '0x1').ok).toBe(false);
+  });
+});

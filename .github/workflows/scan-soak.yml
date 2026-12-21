@@ -1,0 +1,36 @@
+name: Repeat scan lifecycle
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '27 5 * * 3'
+
+permissions: {}
+
+jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.nvmrc'
+      - run: npm ci --ignore-scripts
+      - run: ./node_modules/.bin/playwright install --with-deps chromium
+      - run: npm run test:e2e:soak -- --retries=0
+      - run: node scripts/assert-playwright-ran.mjs
+      - name: Keep cycle measurements
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scan-soak-${{ github.sha }}
+          path: |
+            playwright-results/results.json
+            playwright-report/
+          if-no-files-found: error
+          retention-days: 21

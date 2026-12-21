@@ -184,6 +184,25 @@ describe('the correction travels with the exports', () => {
     expect(parseComparisonSummary({ ...JSON.parse(JSON.stringify(sec.summary)), verticalCorrection: { offsetM: 'x' } })).toBeNull();
   });
 
+  test('a reopened package refuses a correction that contradicts its stable-ground check or coverage', async () => {
+    const before = { sourceId: 's1', name: 'a.laz', acquired: null };
+    const after = { sourceId: 's2', name: 'b.laz', acquired: null };
+    const sec = await buildComparisonSection({ before, after, comparison: c, horizontalUnitToMetres: 1, resultLines: panel(c), stableGround: sg });
+    const base = JSON.parse(JSON.stringify(sec.summary));
+    expect(parseComparisonSummary(base)).not.toBeNull();
+    const edit = (f: (s: any) => void) => { const s = JSON.parse(JSON.stringify(base)); f(s); return parseComparisonSummary(s); };
+    expect(edit((s) => { s.verticalCorrection.offsetM += 1; })).toBeNull();
+    expect(edit((s) => { s.verticalCorrection.cells -= 1; })).toBeNull();
+    expect(edit((s) => { s.verticalCorrection.cells += 0.5; })).toBeNull();
+    expect(edit((s) => { s.verticalCorrection.area.maxX += 1; })).toBeNull();
+    expect(edit((s) => { s.stableGround.status = 'too-few'; s.stableGround.medianM = null; s.stableGround.nmadM = null; s.stableGround.meanM = null; s.stableGround.beyondLevelOfDetection = null; })).toBeNull();
+    expect(edit((s) => { s.coverage.comparableFraction = 2; })).toBeNull();
+    expect(edit((s) => { s.coverage.comparable = s.coverage.cells + 1; })).toBeNull();
+    // A package written before either record existed still opens.
+    expect(edit((s) => { delete s.stableGround; })).not.toBeNull();
+    expect(edit((s) => { delete s.stableGround; delete s.verticalCorrection; })).not.toBeNull();
+  });
+
   test('a package made without applying it records no correction', async () => {
     const before = { sourceId: 's1', name: 'a.laz', acquired: null };
     const after = { sourceId: 's2', name: 'b.laz', acquired: null };

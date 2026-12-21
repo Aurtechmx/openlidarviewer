@@ -191,8 +191,9 @@ src/
     loadFile.ts            File -> PointCloud: preflight + the parse worker.
     parseWorker.ts         The persistent Web Worker entry.
     lazPerfWasm.ts         laz-perf WASM glue for LAZ decoding.
-    draco/                 Draco glTF decoding: the plan read from the JSON,
-                           the embedded draco3d decoder and the decode step.
+    draco/                 Draco decoding for glTF and PNTS tiles: the plan
+                           read from the JSON, the embedded draco3d decoder,
+                           the shared quantisation helpers and the decode steps.
     exporters.ts           PointCloud -> PLY / OBJ / XYZ / CSV text.
     session.ts             Versioned `.olvsession` schema + serialise/parse helpers.
   model/
@@ -441,7 +442,7 @@ a second module with the same `id` throws. Add a matching
   | `@loaders.gl/ply` | PLY parsing |
   | `@loaders.gl/obj` | OBJ parsing |
   | `@loaders.gl/gltf` | glTF and GLB parsing |
-  | `draco3d` | Draco-compressed glTF decoding |
+  | `draco3d` | Draco-compressed glTF and PNTS decoding |
   | `laz-perf` | LAZ decompression (WASM) |
   | `pdf-lib` | PDF report rendering |
   | `@pdf-lib/fontkit` | Font embedding for PDF exports |

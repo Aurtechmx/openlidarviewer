@@ -104,6 +104,12 @@ computation from the terrain, not a surveyed pond.
 Click a cell to trace its downstream path; pick an outlet to draw its
 catchment. Animation speed is for display only.
 
+Pick on the scan takes the cell from a click on the 3D scan: the clicked
+point maps to the grid cell its ground was binned into, which is the cell
+the overlay draws under it, and the click then works as a click on the map. A point outside the grid, a cell with no elevation, or an
+out-of-date result is refused with the same reason the map gives. While a
+measure, inspect or annotate tool is taking clicks, picking stops.
+
 In catchment mode a click moves the outlet to the cell with the most upstream
 cells within 2 cells, so a click beside a channel still picks the channel. The
 page says where the outlet moved from and shows the area at both cells. Snap

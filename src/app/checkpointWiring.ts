@@ -4,12 +4,13 @@
  * Reads the Analyse panel's current result and its frame. Refuses when there
  * is no current terrain, when the terrain has no world position, when its
  * coordinate system is geographic, for a Y-up scan, or when the height unit
- * differs from the horizontal unit.
+ * differs from the horizontal unit. Compare and Save both refuse once the
+ * terrain on screen has changed.
  */
 import { triggerDownload } from '../io/download';
 import { spreadsheetCsvBlob } from '../io/spreadsheetCsv';
 import { UNIT_FACTORS } from '../units/units';
-import { checkpointResultsCsv, sampleCheckpoints, summariseCheckpoints } from '../validation/checkpointTerrain';
+import { checkpointResultsCsv, resultsCsvDecimals, sampleCheckpoints, summariseCheckpoints } from '../validation/checkpointTerrain';
 import { openCheckpointDialog } from '../ui/checkpointDialog';
 import type { AnalyseContoursResult } from '../terrain/contour/analyseContours';
 
@@ -61,16 +62,20 @@ export async function openCheckpointCheck(shell: CheckpointShell): Promise<void>
   }
   const dtm = inp.result.dtm;
   const stem = (inp.filename ?? 'terrain').replace(/\.[^.]+$/, '') || 'terrain';
+  const requireCurrentTerrain = (): void => {
+    if (inp.isStale()) throw new Error('The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.');
+  };
   openCheckpointDialog({
     crsLabel: dtm.crs ?? inp.crsName ?? 'the scan\'s coordinate system',
     unitLabel: unit,
     compare: (rows, tolerance, meaning) => {
-      if (inp.isStale()) throw new Error('The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.');
+      requireCurrentTerrain();
       const samples = sampleCheckpoints(dtm, { x: ox, y: oy, z: oz }, rows, tolerance);
-      return { samples, summary: summariseCheckpoints(samples, tolerance, meaning) };
+      return { samples, summary: summariseCheckpoints(samples, tolerance, meaning), tolerance };
     },
-    save: (samples) => {
-      triggerDownload(spreadsheetCsvBlob(checkpointResultsCsv(samples, 3)), `${stem}-checkpoints.csv`);
+    save: ({ samples, summary, tolerance }) => {
+      requireCurrentTerrain();
+      triggerDownload(spreadsheetCsvBlob(checkpointResultsCsv(samples, summary, resultsCsvDecimals(tolerance))), `${stem}-checkpoints.csv`);
     },
   });
 }

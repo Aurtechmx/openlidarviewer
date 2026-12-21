@@ -1,0 +1,53 @@
+name: Scientific records check
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 5 * * 2'
+
+permissions: {}
+
+jobs:
+  records:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: '.nvmrc'
+      - run: npm ci --ignore-scripts
+      - name: Recheck committed evidence and protocol history
+        run: node scripts/verify-scientific-records.mjs --out reports/scientific
+      - name: Publish verification state
+        if: ${{ !cancelled() }}
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync, appendFileSync } from 'node:fs';
+          const append = s => appendFileSync(process.env.GITHUB_STEP_SUMMARY, s + '\n');
+          append('### Verification of existing records');
+          append('This job checks stored evidence and history. It does not rerun the scientific experiments.');
+          const report = JSON.parse(readFileSync('reports/scientific/scientific-records.json','utf8'));
+          append('');
+          append('**' + report.overall + '**');
+          append('');
+          append('| Check | Status |');
+          append('|---|---|');
+          for (const step of report.steps) append(`| ${step.name} | ${step.status} |`);
+          append('');
+          append('A valid template or an empty study directory does not establish a scientific result.');
+          if (report.overall !== 'PASS') process.exitCode = 1;
+          JS
+      - name: Keep machine-readable verification results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scientific-records-${{ github.sha }}
+          path: reports/scientific/
+          if-no-files-found: error
+          retention-days: 30

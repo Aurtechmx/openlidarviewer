@@ -1,5 +1,6 @@
 /**
- * Areas and volumes whose boundary encircles a pole or has a vertex at one.
+ * Areas and volumes whose boundary encircles a pole, has a vertex at one, or
+ * has an edge through one.
  *
  * A ring that winds once round the Earth's axis is written cut at the 180°
  * meridian and closed along ±180° and the latitude of the pole on the side
@@ -8,12 +9,15 @@
  * Polygons. That side is the one bounded in the source plan, so a ring that
  * reaches or crosses the equator is written too. A vertex at a pole that the
  * source frame holds as one point is written as two vertices at the pole, on
- * the meridians of the edges that meet there. Every ring is closed and
+ * the meridians of the edges that meet there. An edge through a pole, in a
+ * frame that holds the pole as one point, gets a vertex at the pole that is
+ * written the same way, on the meridians of the edge ends. Every ring is closed and
  * counterclockwise, inside -180 to 180 and -90 to 90, and carries a note that
  * the edges along 180° and the pole are added. The measured values are the
  * ones written for the same ring away from the pole. A ring whose side is not
  * decided, that winds round a pole more than once, or that passes through
- * both poles keeps null geometry and its reason.
+ * both poles keeps null geometry and its reason. In a frame that holds the
+ * pole as a line, edges 180° apart are written as drawn.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -130,6 +134,23 @@ const turned: Map3 = (p) => {
   return [deg(Math.atan2(y, x)), Math.abs(z) >= 1 - 1e-15 ? 90 * Math.sign(z) : deg(Math.asin(z)), p[2]];
 };
 const BOTH_POLES: Vec3[] = [[0, 0, 0], [90, 10, 0], [180, 0, 0], [90, -10, 0]];
+// An edge from 180° to 0° through the pole, with no vertex there. The part of
+// the cap between 0° and 180° east and the pole is inside: 270 square degrees.
+const THROUGH: Vec3[] = [at(0, 89, 4), at(90, 88, 5), at(180, 89, 6)];
+/** Polar x/y where latitude falls from the pole, rises between radius 0.59 and 1.41, then falls again. */
+const kinked: Map3 = (p) => {
+  const r = Math.hypot(p[0], p[1]);
+  return [deg(Math.atan2(p[1], p[0])), 90 - (r - 1.2 * r * r + 0.4 * r ** 3), p[2]];
+};
+// An edge through the pole of {@link kinked} from radius 1 at 180° to radius 1 at 0°.
+const KINKED: Vec3[] = [[1, 0, 0], [0, 2, 0], [-1, 0, 0]];
+// An edge from 180° at 88°N to 0° at 89°N that passes through the pole two
+// thirds of the way along, with no vertex there: 315 square degrees.
+const OFFSET: Vec3[] = [at(0, 89, 4), at(90, 88, 5), at(180, 88, 7)];
+/** Local x/y in metres round the North Pole, 100 km to a degree of latitude, longitude by bearing. */
+const northMetres: Map3 = (p) => [deg(Math.atan2(p[1], p[0])), 90 - Math.hypot(p[0], p[1]) / 1e5, p[2]];
+/** The local point in metres at a bearing and a distance from the pole. */
+const atMetres = (lon: number, r: number): Vec3 => [r * Math.cos((lon * Math.PI) / 180), r * Math.sin((lon * Math.PI) / 180), 0];
 
 describe('measurement GeoJSON: an area round a pole', () => {
   it.each([['counterclockwise', SQUARE], ['clockwise', SQUARE.slice().reverse()]])('a square round the North Pole drawn %s is one polygon closed along 180° and 90°N', (_k, points) => {
@@ -304,6 +325,116 @@ describe('measurement GeoJSON: an area with a vertex at a pole', () => {
   });
 });
 
+describe('measurement GeoJSON: an area with an edge through a pole', () => {
+  it.each([['counterclockwise', THROUGH], ['clockwise', THROUGH.slice().reverse()]])('drawn %s, the pole is two vertices at 90°N on the meridians of the edge ends', (_k, points) => {
+    const [f] = features([ring('e', points)], north);
+    expect(f.geometry!.type).toBe('Polygon');
+    const [r] = rings(f);
+    expect(validAreas([r])).toEqual([expect.closeTo(270, 6)]);
+    expect(r.slice(0, -1).map((q) => `${q[0]},${q[1]}`).sort()).toEqual(['0,89', '0,90', '180,89', '180,90', '90,88']);
+    expect(f.properties.geometry_withheld).toBeUndefined();
+    expect(f.properties.geometry_note).toMatch(/edge of the boundary passes through the North Pole, where longitude is undefined.*two vertices at latitude 90°.*not a measured boundary.*measured values are unchanged/s);
+  });
+
+  it('the same ring west of 0°, and turned across 180°, holds the same 270 square degrees of the cap', () => {
+    const west: Vec3[] = [at(0, 89), at(-90, 88), at(180, 89)];
+    const across: Vec3[] = [at(10, 89), at(100, 88), at(-170, 89)];
+    for (const [points, corners] of [[west, [[0, 90], [-180, 90]]], [across, [[10, 90], [180, 90], [-180, 90], [-170, 90]]]] as const) {
+      const [f] = features([ring('e', points)], north);
+      const rs = rings(f);
+      const areas = validAreas(rs);
+      expect(areas.reduce((a, b) => a + b, 0)).toBeCloseTo(270, 6);
+      expect(rs.flat()).toEqual(expect.arrayContaining(corners.map((c) => [...c])));
+      expect(f.properties.geometry_note).toMatch(/passes through the North Pole/);
+    }
+  });
+
+  it('in a polar frame with its central meridian at 45°W, the edge is found through the rounding of its longitudes', () => {
+    const wrap = (lon: number): number => lon - 360 * Math.ceil((lon - 180) / 360);
+    const north45: Map3 = (p) => [wrap(deg(Math.atan2(p[1], p[0])) - 45), 90 - Math.hypot(p[0], p[1]), p[2]];
+    const points: Vec3[] = [at(45 + 30, 89), at(45 + 120, 88), at(45 - 150, 89)];
+    const [f] = features([ring('e', points)], north45);
+    const rs = rings(f);
+    expect(validAreas(rs).reduce((a, b) => a + b, 0)).toBeCloseTo(270, 6);
+    expect(rs.flat()).toEqual(expect.arrayContaining([[30, 90], [180, 90], [-180, 90], [-150, 90]]));
+    expect(f.properties.geometry_note).toMatch(/passes through the North Pole.*cut at the 180° meridian/s);
+  });
+
+  it('an edge through the South Pole is closed along 90°S', () => {
+    const [f] = features([ring('e', THROUGH)], south);
+    const [r] = rings(f);
+    expect(validAreas([r])).toEqual([expect.closeTo(270, 6)]);
+    expect(r).toContainEqual([0, -90]);
+    expect(r).toContainEqual([180, -90]);
+    expect(f.properties.geometry_note).toMatch(/passes through the South Pole.*latitude -90°/s);
+  });
+
+  it('the vertices at the pole carry the height along the edge, and the source elevations list the measured vertices only', () => {
+    const [f] = features([ring('e', THROUGH)], north, true, true);
+    const [r] = rings(f);
+    expect(r.filter((q) => q[1] === 90).map((q) => q[2])).toEqual([5, 5]);
+    expect(f.properties.elevations_source).toHaveLength(3);
+    expect(f.properties.geometry_note).toMatch(/elevations_source lists the measured vertices only, not the vertices at the pole\.$/);
+  });
+
+  it('the measured values are the ones written for the same ring away from the pole', () => {
+    for (const kind of ['area', 'volume'] as const) {
+      const [pole] = features([ring('v', THROUGH, kind)], north, false, true);
+      const [off] = features([ring('v', THROUGH, kind)], away, false, true);
+      expect([pole.geometry!.type, off.geometry!.type]).toEqual(['Polygon', 'Polygon']);
+      const { geometry_note: note, ...rest } = pole.properties;
+      expect(note).toMatch(/North Pole/);
+      expect(rest).toEqual(off.properties);
+    }
+  });
+
+  it('an edge that passes through the pole away from its middle gets the vertex at the pole', () => {
+    const cases: [Vec3[], Map3, number][] = [
+      [OFFSET, north, 315],
+      [OFFSET.slice().reverse(), north, 315],
+      [[at(30, 89), at(120, 88), at(-150, 88)], north, 315],
+      [[atMetres(0, 50e3), atMetres(90, 80e3), atMetres(180, 70e3)], northMetres, 126],
+      [[atMetres(25, 50e3), atMetres(115, 80e3), atMetres(-155, 70e3)], northMetres, 126],
+    ];
+    for (const [points, map, area] of cases) {
+      const [f] = features([ring('e', points)], map);
+      const rs = rings(f);
+      expect(validAreas(rs).reduce((a, b) => a + b, 0)).toBeCloseTo(area, 6);
+      expect(rs.flat().filter((q) => q[1] === 90).length).toBeGreaterThanOrEqual(2);
+      expect(f.properties.geometry_note).toMatch(/edge of the boundary passes through the North Pole/);
+    }
+  });
+
+  it('the vertices at the pole carry the height interpolated where the edge meets the pole', () => {
+    const [f] = features([ring('e', OFFSET)], north, true);
+    const [r] = rings(f);
+    expect(r.filter((q) => q[1] === 90).map((q) => q[2])).toEqual([5, 5].map((z) => expect.closeTo(z, 9)));
+  });
+
+  it('an edge through one pole and a vertex at the other keep null geometry and say why', () => {
+    const [f] = features([ring('b', [[-1, 0, 0], [2, 0, 0], [90, 10, 0], [180, 0, 0], [90, -10, 0]])], turned);
+    expect(f.geometry).toBeNull();
+    expect(f.properties.geometry_withheld).toBe(POLE_VERTEX_WITHHELD);
+  });
+
+  it('an edge through a pole where the conversion turns orientation along the ring keeps null geometry and says why', () => {
+    const [f] = features([ring('k', KINKED)], kinked);
+    expect(f.geometry).toBeNull();
+    expect(f.properties.geometry_withheld).toBe(POLE_RING_WITHHELD);
+  });
+
+  it('in a frame that holds the pole as a line, edges 180° apart and along 90° are written as drawn', () => {
+    const cases: Vec3[][] = [[[-90, 80, 0], [90, 80, 0], [0, 85, 0]], [[0, 80, 0], [180, 80, 0], [180, 90, 0], [0, 90, 0]]];
+    for (const points of cases) {
+      const [f] = features([ring('l', points)], identity);
+      expect(f.geometry!.type).toBe('Polygon');
+      expect(rings(f)[0].slice(0, -1).map((q) => `${q[0]},${q[1]}`).sort()).toEqual(points.map((q) => `${q[0]},${q[1]}`).sort());
+      expect(f.properties.geometry_note).toBeUndefined();
+      expect(f.properties.geometry_withheld).toBeUndefined();
+    }
+  });
+});
+
 describe('measurement KML: an area round a pole', () => {
   it('clamped, a square round each pole is the Polygon the GeoJSON writes, with the note', () => {
     for (const map of [north, south]) {
@@ -344,8 +475,41 @@ describe('measurement KML: an area round a pole', () => {
     expect(pac).toMatch(/cut at the 180° meridian/);
   });
 
-  it('a ring whose side is not decided, or through both poles, draws no shape and says why', () => {
-    for (const [points, map, reason] of [[FOLDED, folded, POLE_RING_WITHHELD], [BOTH_POLES, turned, POLE_VERTEX_WITHHELD]] as const) {
+  it('an edge through a pole is the Polygon or MultiGeometry the GeoJSON writes, with the note', () => {
+    for (const points of [THROUGH, [at(10, 89), at(100, 88), at(-170, 89)]]) {
+      const text = kml([ring('e', points)], { toLonLat: north });
+      expect(kmlRings(text)).toEqual(rings(features([ring('e', points)], north)[0]));
+      expect(validAreas(kmlRings(text)).reduce((a, b) => a + b, 0)).toBeCloseTo(270, 6);
+      expect(text).toMatch(/edge of the boundary passes through the North Pole/);
+    }
+  });
+
+  it('an area or volume with an edge through the pole away from its middle is the shape the GeoJSON writes, with the note', () => {
+    const cases: [Vec3[], Map3][] = [
+      [OFFSET, north],
+      [[at(30, 89), at(120, 88), at(-150, 88)], north],
+      [[atMetres(0, 50e3), atMetres(90, 80e3), atMetres(180, 70e3)], northMetres],
+    ];
+    for (const [points, map] of cases) {
+      for (const kind of ['area', 'volume'] as const) {
+        const text = kml([ring('e', points, kind)], { toLonLat: map });
+        expect(kmlRings(text)).toEqual(rings(features([ring('e', points, kind)], map)[0]));
+        expect(kmlRings(text).flat().filter((q) => q[1] === 90).length).toBeGreaterThanOrEqual(2);
+        expect(text).toMatch(/edge of the boundary passes through the North Pole/);
+      }
+    }
+  });
+
+  it('in a frame that holds the pole as a line, an area with edges 180° apart is drawn as written', () => {
+    const points: Vec3[] = [[0, 80, 0], [180, 80, 0], [180, 90, 0], [0, 90, 0]];
+    const text = kml([ring('l', points)]);
+    expect(text).not.toContain('<MultiGeometry>');
+    expect(kmlRings(text)[0].slice(0, -1).map((q) => `${q[0]},${q[1]}`).sort()).toEqual(points.map((q) => `${q[0]},${q[1]}`).sort());
+    expect(text).not.toMatch(/Pole/);
+  });
+
+  it('a ring whose side is not decided, with or without an edge through a pole, or through both poles, draws no shape and says why', () => {
+    for (const [points, map, reason] of [[FOLDED, folded, POLE_RING_WITHHELD], [KINKED, kinked, POLE_RING_WITHHELD], [BOTH_POLES, turned, POLE_VERTEX_WITHHELD]] as const) {
       const text = kml([ring('x', points)], { toLonLat: map });
       expect(text).not.toMatch(/<(Polygon|LineString|MultiGeometry)>/);
       expect(text).toContain(reason);

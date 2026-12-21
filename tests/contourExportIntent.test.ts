@@ -50,7 +50,7 @@ describe('contourExportIntentFromState', () => {
     expect(intent.shapeStyle).toBe('generalized');
     expect(intent.generalizeMode).toBe('terrain-aware');
     expect(intent.methodId).toBe('olv.contour.generalize.terrain-adaptive');
-    expect(intent.methodTag).toBe('olv.contour.generalize.terrain-adaptive@1');
+    expect(intent.methodTag).toBe('olv.contour.generalize.terrain-adaptive@2');
   });
 
   it('terrain-aware on the EXACT (survey) path still reports uniform — it generalizes nothing', () => {

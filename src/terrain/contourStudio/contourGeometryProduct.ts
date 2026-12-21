@@ -178,7 +178,8 @@ function douglasPeucker(points: ReadonlyArray<Pt>, tol: number): Pt[] {
   const first = points[0];
   const last = points.at(-1)!;
   for (let i = 1; i < points.length - 1; i++) {
-    const d = perpendicularDistance(points[i], first, last);
+    // A bend can project beyond either endpoint. Measure against the finite chord.
+    const d = segmentDistance(points[i], first, last);
     if (d > maxDist) {
       maxDist = d;
       idx = i;
@@ -190,17 +191,6 @@ function douglasPeucker(points: ReadonlyArray<Pt>, tol: number): Pt[] {
     return [...left.slice(0, -1), ...right];
   }
   return [[first[0], first[1]], [last[0], last[1]]];
-}
-
-function perpendicularDistance(p: Pt, a: Pt, b: Pt): number {
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const len2 = dx * dx + dy * dy;
-  if (len2 === 0) return Math.hypot(p[0] - a[0], p[1] - a[1]);
-  const t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2;
-  const cx = a[0] + t * dx;
-  const cy = a[1] + t * dy;
-  return Math.hypot(p[0] - cx, p[1] - cy);
 }
 
 /** Minimum distance from a point to a polyline (min over its segments). */
