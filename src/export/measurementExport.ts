@@ -1034,6 +1034,13 @@ const POLE_EDGE_STEPS = 64;
 const POLE_EDGE_LATITUDE = 1e-9;
 /** Degrees of longitude within which a point on an edge counts as on the meridian of an edge end. */
 const POLE_EDGE_MERIDIAN = 1e-6;
+/**
+ * Fraction of an edge's length, in degrees of arc along its meridians, within
+ * which a point on it counts as at the pole or as on the meridian of an edge
+ * end. Near the pole a sideways offset far below the precision of the plan
+ * turns into a large error in longitude, so there the test is by distance.
+ */
+const POLE_EDGE_ARC = 1e-9;
 /** Degrees of longitude short of 180° within which an edge's ends count as 180° apart. */
 const POLE_EDGE_ENDS = 1e-7;
 
@@ -1043,6 +1050,11 @@ const POLE_EDGE_ENDS = 1e-7;
  * `b` are 180° of longitude apart. Every plan step along it lies on the
  * meridian of `a` up to the pole and on the meridian of `b` after it, as an
  * edge through the pole in a frame that holds the pole as one point does.
+ * A step counts as on a meridian when its longitude is within
+ * {@link POLE_EDGE_MERIDIAN} of it, or when it lies within
+ * {@link POLE_EDGE_ARC} of the edge length of that meridian; it counts as at
+ * the pole within that distance of it, or where no plan position lies
+ * between a step on one meridian and a step on the other.
  */
 function edgeThroughPole(
   pa: Vec3,
@@ -1052,16 +1064,26 @@ function edgeThroughPole(
   toLonLat: (p: Vec3) => readonly number[],
 ): { t: number; pole: Pole } | null {
   const dLon = (x: number, y: number): number => ((((x - y) % 360) + 540) % 360) - 180;
-  const near = (x: number, y: number): boolean => Math.abs(dLon(x, y)) <= POLE_EDGE_MERIDIAN;
+  // The edge length in degrees of arc through the nearer pole, and the distance that counts as on it.
+  const length = 180 - Math.abs(a[1]) - Math.abs(b[1]);
+  const near = Math.max(POLE_EDGE_LATITUDE, POLE_EDGE_ARC * length);
+  // Distance in degrees of arc from a point at colatitude `c` to a meridian `d` degrees of longitude away.
+  const rad = Math.PI / 180;
+  const offMeridian = (c: number, d: number): number => Math.asin(Math.sin(c * rad) * Math.sin(Math.min(Math.abs(d), 90) * rad)) / rad;
+  const onMeridian = (q: readonly number[], m: number, c: number): boolean => {
+    const d = dLon(q[0], m);
+    return Math.abs(d) <= POLE_EDGE_MERIDIAN || (Math.abs(d) < 90 && offMeridian(c, d) <= near);
+  };
   const pointAt = (t: number): Vec3 => [pa[0] + t * (pb[0] - pa[0]), pa[1] + t * (pb[1] - pa[1]), pa[2] + t * (pb[2] - pa[2])];
   // -1 on the meridian of a, 1 on that of b, 0 at a pole, null elsewhere.
   const sideAt = (t: number): { s: -1 | 0 | 1; lat: number } | null => {
     const q = toLonLat(pointAt(t));
     if (!Number.isFinite(q[1])) return null;
-    if (Math.abs(q[1]) >= 90 - POLE_EDGE_LATITUDE) return { s: 0, lat: q[1] };
+    const c = 90 - Math.abs(q[1]);
+    if (c <= near) return { s: 0, lat: q[1] };
     if (!Number.isFinite(q[0])) return null;
-    if (near(q[0], a[0])) return { s: -1, lat: q[1] };
-    if (near(q[0], b[0])) return { s: 1, lat: q[1] };
+    if (onMeridian(q, a[0], c)) return { s: -1, lat: q[1] };
+    if (onMeridian(q, b[0], c)) return { s: 1, lat: q[1] };
     return null;
   };
   let lo = 0;
@@ -1081,16 +1103,21 @@ function edgeThroughPole(
       hi = t;
     }
   }
-  // No step landed at the pole: halve the step between the two meridians until one does.
-  for (let i = 0; i < 60 && !found; i++) {
+  // No step landed at the pole: halve the step between the two meridians
+  // until one does, or until no plan position lies between them.
+  for (let i = 0; i < 80 && !found; i++) {
     const t = (lo + hi) / 2;
+    if (t <= lo || t >= hi) {
+      found = { t: lo, lat: toLonLat(pointAt(lo))[1] };
+      break;
+    }
     const at = sideAt(t);
     if (!at) return null;
     if (at.s === 0) found = { t, lat: at.lat };
     else if (at.s === -1) lo = t;
     else hi = t;
   }
-  return found ? { t: found.t, pole: found.lat > 0 ? 1 : -1 } : null;
+  return found && Number.isFinite(found.lat) && found.lat !== 0 ? { t: found.t, pole: found.lat > 0 ? 1 : -1 } : null;
 }
 
 /**

@@ -144,6 +144,13 @@ const kinked: Map3 = (p) => {
 };
 // An edge through the pole of {@link kinked} from radius 1 at 180° to radius 1 at 0°.
 const KINKED: Vec3[] = [[1, 0, 0], [0, 2, 0], [-1, 0, 0]];
+// An edge from 180° at 88°N to 0° at 89°N that passes through the pole two
+// thirds of the way along, with no vertex there: 315 square degrees.
+const OFFSET: Vec3[] = [at(0, 89, 4), at(90, 88, 5), at(180, 88, 7)];
+/** Local x/y in metres round the North Pole, 100 km to a degree of latitude, longitude by bearing. */
+const northMetres: Map3 = (p) => [deg(Math.atan2(p[1], p[0])), 90 - Math.hypot(p[0], p[1]) / 1e5, p[2]];
+/** The local point in metres at a bearing and a distance from the pole. */
+const atMetres = (lon: number, r: number): Vec3 => [r * Math.cos((lon * Math.PI) / 180), r * Math.sin((lon * Math.PI) / 180), 0];
 
 describe('measurement GeoJSON: an area round a pole', () => {
   it.each([['counterclockwise', SQUARE], ['clockwise', SQUARE.slice().reverse()]])('a square round the North Pole drawn %s is one polygon closed along 180° and 90°N', (_k, points) => {
@@ -381,6 +388,35 @@ describe('measurement GeoJSON: an area with an edge through a pole', () => {
     }
   });
 
+  it('an edge that passes through the pole away from its middle gets the vertex at the pole', () => {
+    const cases: [Vec3[], Map3, number][] = [
+      [OFFSET, north, 315],
+      [OFFSET.slice().reverse(), north, 315],
+      [[at(30, 89), at(120, 88), at(-150, 88)], north, 315],
+      [[atMetres(0, 50e3), atMetres(90, 80e3), atMetres(180, 70e3)], northMetres, 126],
+      [[atMetres(25, 50e3), atMetres(115, 80e3), atMetres(-155, 70e3)], northMetres, 126],
+    ];
+    for (const [points, map, area] of cases) {
+      const [f] = features([ring('e', points)], map);
+      const rs = rings(f);
+      expect(validAreas(rs).reduce((a, b) => a + b, 0)).toBeCloseTo(area, 6);
+      expect(rs.flat().filter((q) => q[1] === 90).length).toBeGreaterThanOrEqual(2);
+      expect(f.properties.geometry_note).toMatch(/edge of the boundary passes through the North Pole/);
+    }
+  });
+
+  it('the vertices at the pole carry the height interpolated where the edge meets the pole', () => {
+    const [f] = features([ring('e', OFFSET)], north, true);
+    const [r] = rings(f);
+    expect(r.filter((q) => q[1] === 90).map((q) => q[2])).toEqual([5, 5].map((z) => expect.closeTo(z, 9)));
+  });
+
+  it('an edge through one pole and a vertex at the other keep null geometry and say why', () => {
+    const [f] = features([ring('b', [[-1, 0, 0], [2, 0, 0], [90, 10, 0], [180, 0, 0], [90, -10, 0]])], turned);
+    expect(f.geometry).toBeNull();
+    expect(f.properties.geometry_withheld).toBe(POLE_VERTEX_WITHHELD);
+  });
+
   it('an edge through a pole where the conversion turns orientation along the ring keeps null geometry and says why', () => {
     const [f] = features([ring('k', KINKED)], kinked);
     expect(f.geometry).toBeNull();
@@ -445,6 +481,22 @@ describe('measurement KML: an area round a pole', () => {
       expect(kmlRings(text)).toEqual(rings(features([ring('e', points)], north)[0]));
       expect(validAreas(kmlRings(text)).reduce((a, b) => a + b, 0)).toBeCloseTo(270, 6);
       expect(text).toMatch(/edge of the boundary passes through the North Pole/);
+    }
+  });
+
+  it('an area or volume with an edge through the pole away from its middle is the shape the GeoJSON writes, with the note', () => {
+    const cases: [Vec3[], Map3][] = [
+      [OFFSET, north],
+      [[at(30, 89), at(120, 88), at(-150, 88)], north],
+      [[atMetres(0, 50e3), atMetres(90, 80e3), atMetres(180, 70e3)], northMetres],
+    ];
+    for (const [points, map] of cases) {
+      for (const kind of ['area', 'volume'] as const) {
+        const text = kml([ring('e', points, kind)], { toLonLat: map });
+        expect(kmlRings(text)).toEqual(rings(features([ring('e', points, kind)], map)[0]));
+        expect(kmlRings(text).flat().filter((q) => q[1] === 90).length).toBeGreaterThanOrEqual(2);
+        expect(text).toMatch(/edge of the boundary passes through the North Pole/);
+      }
     }
   });
 
