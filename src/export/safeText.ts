@@ -53,12 +53,14 @@ export function singleLine(text: string): string {
 /**
  * More characters that show as nothing, replaced only where an archive name is
  * shown in a message: the combining grapheme joiner, the Hangul fillers, the
- * Khmer inherent vowels, variation selectors, the interlinear annotation
- * characters and the tag characters (U+E0000 to U+E007F, as surrogate pairs).
+ * Khmer inherent vowels, variation selectors (Mongolian and supplementary ones
+ * included), the deprecated format characters, the blank Braille pattern, the
+ * interlinear annotation characters, the shorthand and musical format controls
+ * and the tag characters (the last three groups as surrogate pairs).
  * They stay out of the unsafe-name check because emoji and flag sequences use
  * some of them.
  */
-const DISPLAY_INVISIBLE = /[\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0\ufe00-\ufe0f\ufff9-\ufffb]|\udb40[\udc00-\udc7f]/g;
+const DISPLAY_INVISIBLE = /[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\u180f\u2065\u206a-\u206f\u2800\u3164\uffa0\ufe00-\ufe0f\ufff9-\ufffb]|\ud82f[\udca0-\udca3]|\ud834[\udd73-\udd7a]|\udb40[\udc00-\udfff]/g;
 
 /** Longest file name shown in a message, in UTF-16 code units, before the ellipsis. */
 export const MAX_DISPLAY_NAME_CHARS = 120;
@@ -67,8 +69,7 @@ export const MAX_DISPLAY_NAME_CHARS = 120;
  * A name read from an archive, ready to show in a message. Control and
  * invisible characters become U+FFFD, so a newline or a right-to-left override
  * in the name shows as a mark, and a name longer than `max` is cut with an
- * ellipsis. Every replaced character is one UTF-16 code unit, so the name is
- * cut before it is cleaned.
+ * ellipsis. Cleaning never lengthens the name, so it is cut first.
  */
 export function displayEntryName(name: string, max = MAX_DISPLAY_NAME_CHARS): string {
   let shown = name;

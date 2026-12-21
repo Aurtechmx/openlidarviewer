@@ -60,6 +60,10 @@ describe('displayEntryName', () => {
 describe('names that show as nothing beyond the unsafe-name classes', () => {
   it('replaces the grapheme joiner, variation selectors, annotation and tag characters', () => {
     expect(displayEntryName('a\u034fb\ufe0fc\ufff9d\u{e0041}e\u3164f.las')).toBe('a\ufffdb\ufffdc\ufffdd\ufffde\ufffdf.las');
+    for (const hidden of ['\u180b', '\u180f', '\u2065', '\u206a', '\u206f', '\u2800', '\u{1bca0}', '\u{1d173}', '\u{e0100}', '\u{e01ef}']) {
+      expect(displayEntryName(`a${hidden}b.las`)).toBe('a\ufffdb.las');
+    }
+    expect(displayEntryName('caf\u00e9 \u{1f600}.las')).toBe('caf\u00e9 \u{1f600}.las');
   });
 });
 
@@ -68,8 +72,23 @@ describe('the name of the scan opened from an archive', () => {
     expect(scanFileName('site/tile 01.las')).toBe('tile 01.las');
     const cut = scanFileName(`dir/${LONG}`);
     expect(cut.length).toBe(MAX_SCAN_FILE_NAME_CHARS);
-    expect(cut.endsWith('\u2026.las')).toBe(true);
-    expect(scanFileName(`${'z'.repeat(200)}`)).toBe(`${'z'.repeat(MAX_SCAN_FILE_NAME_CHARS - 1)}\u2026`);
+    expect(cut).toMatch(/\u2026x{24}\.las$/);
+    expect(scanFileName('z'.repeat(200))).toBe(`${'z'.repeat(MAX_SCAN_FILE_NAME_CHARS - 25)}\u2026${'z'.repeat(24)}`);
+  });
+
+  it('keeps names that differ only at the end apart, and ".copc.laz" whole', () => {
+    const a = scanFileName(`${'a'.repeat(130)}_A.las`), b = scanFileName(`${'a'.repeat(130)}_B.las`);
+    expect(a).not.toBe(b);
+    expect(a.endsWith('_A.las')).toBe(true);
+    const copc = scanFileName(`${'a'.repeat(130)}.copc.laz`);
+    expect(copc.length).toBe(MAX_SCAN_FILE_NAME_CHARS);
+    expect(copc).toMatch(/\u2026a{24}\.copc\.laz$/);
+  });
+
+  it('never cuts inside a character', () => {
+    for (const shift of ['', 'x', 'xx']) {
+      expect(scanFileName(`${shift}${'\u{1f600}'.repeat(100)}${shift}y.las`)).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/);
+    }
   });
 
   it('gives a tar scan with a 60,000-character name a short name that keeps its extension', async () => {
