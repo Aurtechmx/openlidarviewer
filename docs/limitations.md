@@ -152,9 +152,13 @@ opens, used by a triangle or not.
 Cancel stops a decode like any other load. The decoder's working memory is not
 bounded by the app. A Draco PNTS tile is checked before decoding against the
 per-tile byte ceiling, charged its stream plus four times its decoded size, and
-the decoder's memory keeps its largest size for the session.
-Draco compression of PNTS batch-table properties and meshopt-compressed glTF are
-refused.
+the decoder's memory keeps its largest size for the session. The point count in
+the Draco header must equal POINTS_LENGTH before the decoder runs, and a stream
+that carries Draco metadata or is not a bitstream version 2.0 to 2.3 point cloud
+is refused.
+Draco compression of PNTS batch-table properties is refused for a single `.pnts`
+file. A streamed tileset does not read the batch table or batch ids, so such
+tiles open there with their points. Meshopt-compressed glTF is refused.
 
 A PTX whose registration transform is not affine, or whose rotation is singular
 or nearly so, is refused; correct it in the scanner software. A transform that

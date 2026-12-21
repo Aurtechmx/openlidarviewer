@@ -172,7 +172,7 @@ Georeferenced drone LiDAR surveys in `LAS` and `LAZ` work today, including large
 
 `EPT` (Entwine Point Tile) is a streaming source alongside COPC: a `ept.json` URL opens an EPT dataset progressively. A hierarchy of more than 2,000,000 nodes is read only up to that point, and the open reports it. Both `binary` and `laszip` tile dataTypes are supported. Remote EPT URLs get the same checks as remote COPC. See [streaming.md](streaming.md).
 
-`3D Tiles` / `PNTS`: a single `.pnts` tile opens today. It is detected by its `pnts` magic bytes (so a tile saved under another name still opens, and a file that only borrows the extension is refused rather than read as a tile) and placed by its `RTC_CENTER`. A Draco-compressed tile (`3DTILES_draco_point_compression`) opens with the decoded (quantised) positions, colour, normals and batch ids, and states its position quantisation step. Draco compression of batch-table properties is refused when the batch table is read.
+`3D Tiles` / `PNTS`: a single `.pnts` tile opens today. It is detected by its `pnts` magic bytes (so a tile saved under another name still opens, and a file that only borrows the extension is refused rather than read as a tile) and placed by its `RTC_CENTER`. A Draco-compressed tile (`3DTILES_draco_point_compression`) opens with the decoded (quantised) positions, colour, normals and batch ids, and states its position quantisation step. The stream's Draco header must declare `POINTS_LENGTH` points and be a bitstream version 2.0 to 2.3 point cloud, written with the sequential or kd-tree method and without Draco metadata; anything else is refused before decoding. Draco compression of batch-table properties is refused for a single tile.
 
 A whole `tileset.json` opens by URL when it falls within a narrow subset of the specification: a streamed 3D Tiles 1.0 or 1.1 tileset whose content is PNTS. It then streams as COPC and EPT do: only the tiles the view needs, within the point budget. A document declaring any other `asset.version` is refused by name.
 
@@ -184,7 +184,7 @@ Implicit tiling (a hierarchy described by a subdivision scheme and subtree files
 
 A tile whose content is a nested external `tileset.json` is followed, so a set split across several documents opens as one scene. The count of external documents, the nesting depth and the bytes of one document each have a ceiling that refuses by name, and a document that references itself, directly or around a cycle, is refused.
 
-Other 3D Tiles content does not open. B3DM, I3DM, CMPT and glTF content are refused by name, because mesh tiles need a renderer this viewer does not have. Draco-compressed point tiles stream, and the scan report states the largest position quantisation step of the tiles decoded so far.
+Other 3D Tiles content does not open. B3DM, I3DM, CMPT and glTF content are refused by name, because mesh tiles need a renderer this viewer does not have. Draco-compressed point tiles stream, and the scan report states the largest position quantisation step of the tiles decoded so far. A streamed tile's batch ids and batch table are not read, so Draco compression of batch-table properties does not stop it opening.
 
 Both the single `content` and the 3D Tiles 1.1 `contents[]` array are read, and a tile whose entries are all point clouds streams all of them.
 
