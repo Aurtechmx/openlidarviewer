@@ -25,26 +25,43 @@ test('Pick on the scan traces a path from a clicked scan point', async ({ page }
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 
-  const box = (await page.locator('.olv-canvas').boundingBox())!;
+  // The stage canvas only: the Lab's own map and the relief tiles are canvases too.
+  const stageCanvas = page.locator('canvas.olv-canvas');
+  await expect(stageCanvas).toHaveCount(1);
+  const box = (await stageCanvas.boundingBox())!;
   const c = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  // Spots where the scan canvas itself is under the pointer, not a panel.
+  // Spots where the stage canvas itself is under the pointer, not a panel or another canvas.
   const onCanvas = await page.evaluate(({ x, y }) => {
     const out: Array<[number, number]> = [];
     for (let dy = -240; dy <= 240; dy += 20) for (let dx = -320; dx <= 320; dx += 20) {
-      if (document.elementFromPoint(x + dx, y + dy)?.tagName === 'CANVAS') out.push([dx, dy]);
+      const hit = document.elementFromPoint(x + dx, y + dy);
+      if (hit instanceof HTMLCanvasElement && hit.classList.contains('olv-canvas')) out.push([dx, dy]);
     }
     return out.sort((p, q) => Math.hypot(p[0], p[1]) - Math.hypot(q[0], q[1]));
   }, c);
-  expect(onCanvas.length, 'some of the scan canvas is in view beside the lab').toBeGreaterThan(0);
+  expect(onCanvas.length, 'some of the stage canvas is in view beside the lab').toBeGreaterThan(0);
+
+  // Record where each release lands, so a trace can only count if every click hit the stage canvas.
+  await page.evaluate(() => {
+    const seen: boolean[] = [];
+    (window as unknown as { __olvScanPickTargets: boolean[] }).__olvScanPickTargets = seen;
+    document.addEventListener('pointerup', (e) => {
+      seen.push(e.target instanceof HTMLCanvasElement && e.target.classList.contains('olv-canvas'));
+    }, { capture: true });
+  });
 
   // A miss reports "No scan point" and keeps picking, so try the nearest spots.
   const selection = labPage.locator('.olv-flow-selection');
+  await expect(selection).not.toContainText('Path cells');
   let traced = false;
   for (const [dx, dy] of onCanvas.slice(0, 40)) {
     await page.mouse.click(c.x + dx, c.y + dy);
     if (((await selection.textContent()) ?? '').includes('Path cells')) { traced = true; break; }
   }
-  expect(traced, 'a click on the scan traced a path').toBe(true);
+  expect(traced, 'a click on the stage canvas traced a path').toBe(true);
+  const targets = await page.evaluate(() => (window as unknown as { __olvScanPickTargets: boolean[] }).__olvScanPickTargets);
+  expect(targets.length, 'each click released once').toBeGreaterThan(0);
+  expect(targets.every(Boolean), 'every click was released on the stage canvas').toBe(true);
   await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 
   await toggle.click();

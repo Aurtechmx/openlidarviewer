@@ -247,6 +247,26 @@ describe('Analyse home', () => {
     expect(shell.find((e) => e === second)).toBe(second);
   });
 
+  it('closing the scan closes every open lab once, which runs each lab teardown', async () => {
+    const { openLabSurface } = await import('../src/ui/labSurface');
+    const t = await make(['dtm']);
+    const flow = vi.fn();
+    const access = vi.fn();
+    const flowBody = new FakeEl('div');
+    openLabSurface('flow-pulse', 'Flow Pulse', flowBody as unknown as HTMLElement, flow);
+    openLabSurface('terrain-access', 'Terrain Access', new FakeEl('div') as unknown as HTMLElement, access);
+    t.aw.refresh();
+    expect(flow).not.toHaveBeenCalled();
+    expect(access).not.toHaveBeenCalled();
+    t.setState({ facts: null, view: undefined, produced: new Set<ProductId>() });
+    expect(flow).toHaveBeenCalledTimes(1);
+    expect(access).toHaveBeenCalledTimes(1);
+    expect(t.host.find((e) => e.dataset.page === 'flow-pulse')!.find((e) => e === flowBody)).toBeUndefined();
+    t.aw.refresh();
+    expect(flow).toHaveBeenCalledTimes(1);
+    expect(access).toHaveBeenCalledTimes(1);
+  });
+
   it('repaints when Process Studio repaints: a terrain run unblocks the labs', async () => {
     const t = await make();
     expect(t.row('flow-pulse').hasClass('is-needs')).toBe(true);
