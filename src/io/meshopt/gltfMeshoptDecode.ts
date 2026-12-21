@@ -13,7 +13,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { LoadError } from '../loadErrors';
 import { GLTF_COMPONENT_BYTES, GLTF_FLOAT, GLTF_TYPE_COMPONENTS } from '../gltfComponents';
 import {
-  NO_EXPONENT, accessorsOf, badMeshopt, primitivesOf, type Accessor, type MeshoptPlan, type MeshoptStream,
+  NO_EXPONENT, accessorsOf, badMeshopt, placingAccessors, primitivesOf, type Accessor, type MeshoptPlan, type MeshoptStream,
 } from './gltfMeshoptPlan';
 
 const UNREADABLE_MESSAGE =
@@ -78,7 +78,7 @@ function exponentsOf(words: Uint8Array, span: Span): Int8Array {
   return out;
 }
 
-/** glTF allows no infinity or NaN in accessor data: a float value that is one comes from a damaged stream. */
+/** glTF allows no infinity or NaN in accessor data. One that would place a point refuses the file. */
 function assertFinite(bytes: Uint8Array, span: Span, components: number): void {
   for (let i = 0; i < span.count; i++) {
     const start = span.byteOffset + i * span.stride;
@@ -111,27 +111,43 @@ function replacedVertices(acc: Accessor, document: Record<string, unknown>, byte
   return out;
 }
 
-/** A decoded index must name a vertex: a damaged stream can decode to indices that name none. */
-function assertIndicesNameVertices(plan: MeshoptPlan, byView: ReadonlyMap<number, MeshoptStream>, buffers: MeshoptDecoded['buffers']): void {
+/**
+ * A decoded index must name a vertex: a damaged stream can decode to indices
+ * that name none. Every index accessor with decoded data is checked, whichever
+ * mode compressed it, and a sparse one by the values it ends up with.
+ */
+function assertIndicesNameVertices(
+  plan: MeshoptPlan, byView: ReadonlyMap<number, MeshoptStream>, bytesIn: (buffer: number) => Uint8Array,
+): void {
   const accessors = accessorsOf(plan.document);
+  const views = plan.document.bufferViews as { buffer: number; byteOffset?: number; byteStride?: number }[];
   const checked = new Set<string>();
   for (const primitive of primitivesOf(plan.document)) {
-    const indices = accessors[primitive.indices as number];
+    const indices = accessors[primitive.indices as number] as Accessor | undefined;
     const vertices = accessors[primitive.attributes?.POSITION as number]?.count;
-    const stream = indices?.sparse == null ? byView.get(indices?.bufferView as number) : undefined;
-    if (!stream || stream.mode === 'ATTRIBUTES' || vertices === undefined) continue;
+    if (!indices || vertices === undefined) continue;
+    const stream = byView.get(indices.bufferView as number);
+    const sparse = indices.sparse;
+    if (!stream && !(sparse && (byView.has(sparse.values.bufferView) || byView.has(sparse.indices.bufferView)))) continue;
     const key = `${primitive.indices as number}/${vertices}`;
     if (checked.has(key)) continue;
     checked.add(key);
-    const bytes = buffers.get(stream.target)!;
-    const width = indices.componentType === 5125 ? 4 : indices.componentType === 5123 ? 2 : 0;
-    if (width !== stream.byteStride) badMeshopt('An index accessor has a different width from its compressed data.');
-    if ((indices.byteOffset ?? 0) % width !== 0) badMeshopt('An index accessor starts between two indices.');
-    const values = width === 4 ? new Uint32Array(bytes.buffer) : new Uint16Array(bytes.buffer);
-    const from = (indices.byteOffset ?? 0) / width;
-    for (let i = from; i < from + indices.count; i++) {
-      if (values[i] >= vertices) unreadable();
+    const width = GLTF_COMPONENT_BYTES[indices.componentType];
+    if (stream && stream.mode !== 'ATTRIBUTES' && width !== stream.byteStride) {
+      badMeshopt('An index accessor has a different width from its compressed data.');
     }
+    if ((indices.byteOffset ?? 0) % width !== 0) badMeshopt('An index accessor starts between two indices.');
+    const check = (view: number, byteOffset: number, count: number, skip?: ReadonlySet<number>): void => {
+      const { buffer, byteOffset: start = 0, byteStride } = views[view];
+      const bytes = bytesIn(buffer);
+      const stride = byteStride || width;
+      for (let i = 0; i < count; i++) {
+        if (!skip?.has(i) && indexAt(bytes, start + byteOffset + i * stride, width) >= vertices) unreadable();
+      }
+    };
+    const replaced = sparse ? new Set(replacedVertices(indices, plan.document, bytesIn)) : undefined;
+    if (indices.bufferView !== undefined) check(indices.bufferView, indices.byteOffset ?? 0, indices.count, replaced);
+    if (sparse) check(sparse.values.bufferView, sparse.values.byteOffset ?? 0, sparse.count);
   }
 }
 
@@ -156,6 +172,7 @@ export async function decodeGltfMeshopt(
   }
   const accessors = accessorsOf(plan.document);
   const positions = new Set(primitivesOf(plan.document).map((p) => p.attributes?.POSITION as number));
+  const placing = placingAccessors(plan.document);
   const views = plan.document.bufferViews as { buffer: number; byteOffset?: number; byteStride?: number }[];
   const byView = new Map(plan.streams.map((stream) => [stream.view, stream]));
 
@@ -194,11 +211,12 @@ export async function decodeGltfMeshopt(
       for (const h of stored) (h.sparse ? replaced : positionExponents).set(h.accessor, exponentsOf(target, h.span));
     }
     decodeInto(target, stream, source, stream.filter);
-    for (const h of held) assertFinite(target, h.span, h.components);
+    for (const h of held) if (placing.has(h.accessor)) assertFinite(target, h.span, h.components);
     buffers.set(stream.target, target);
   }
   signal?.throwIfAborted();
-  assertIndicesNameVertices(plan, byView, buffers);
+  const bytesIn = (buffer: number): Uint8Array => buffers.get(buffer) ?? bytesOf(buffer);
+  assertIndicesNameVertices(plan, byView, bytesIn);
 
   // A replaced position has the exponent of its replacement, or none.
   accessors.forEach((acc, index) => {
@@ -206,7 +224,7 @@ export async function decodeGltfMeshopt(
     const values = replaced.get(index);
     const stepped = values !== undefined || positionExponents.has(index);
     if (!stepped && !byView.has(acc.sparse.indices.bufferView)) return;
-    const vertices = replacedVertices(acc, plan.document, (buffer) => buffers.get(buffer) ?? bytesOf(buffer));
+    const vertices = replacedVertices(acc, plan.document, bytesIn);
     if (!stepped) return;
     const exponents = positionExponents.get(index) ?? new Int8Array(acc.count * 3).fill(NO_EXPONENT);
     vertices.forEach((vertex, i) => {

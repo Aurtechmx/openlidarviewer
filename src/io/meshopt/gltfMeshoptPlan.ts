@@ -78,7 +78,7 @@ const whole = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 
 /** True when the buffer is marked as the placeholder for decoded bytes. */
-function isFallback(buffer: DeclaredBuffer | undefined): boolean {
+export function isMeshoptFallback(buffer: DeclaredBuffer | null | undefined): boolean {
   return MESHOPT_EXTENSIONS.some((name) => buffer?.extensions?.[name]?.fallback === true);
 }
 
@@ -151,6 +151,25 @@ export function primitivesOf(document: Record<string, unknown>): Primitive[] {
   return meshes.flatMap((mesh) => (Array.isArray(mesh?.primitives) ? (mesh.primitives as Primitive[]) : [])).filter(Boolean);
 }
 
+/**
+ * The accessors that place points: positions, their morph targets, skin
+ * weights and inverse bind matrices.
+ */
+export function placingAccessors(document: Record<string, unknown>): Set<number> {
+  const out = new Set<unknown>();
+  for (const primitive of primitivesOf(document)) {
+    const targets = (Array.isArray(primitive.targets) ? primitive.targets : []) as (Record<string, unknown> | null)[];
+    for (const attributes of [primitive.attributes, ...targets]) {
+      for (const [name, index] of Object.entries(attributes ?? {})) {
+        if (name === 'POSITION' || name.startsWith('WEIGHTS_')) out.add(index);
+      }
+    }
+  }
+  const skins = (Array.isArray(document.skins) ? document.skins : []) as ({ inverseBindMatrices?: unknown } | null)[];
+  for (const skin of skins) out.add(skin?.inverseBindMatrices);
+  return out as Set<number>;
+}
+
 /** The document's accessor table. */
 export function accessorsOf(document: Record<string, unknown>): Accessor[] {
   return (Array.isArray(document.accessors) ? document.accessors : []) as Accessor[];
@@ -201,7 +220,7 @@ export function planGltfMeshopt(document: unknown, maxVertices: number, binLengt
     if (!whole(buffer?.byteLength)) badMeshopt('A buffer has an invalid length.');
     if (typeof buffer.uri === 'string') return true;
     if (i === 0 && binLength !== undefined && binLength >= buffer.byteLength) return true;
-    if (!isFallback(buffer)) badMeshopt('A buffer has no data in the file.');
+    if (!isMeshoptFallback(buffer)) badMeshopt('A buffer has no data in the file.');
     return false;
   });
 

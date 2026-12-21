@@ -175,6 +175,26 @@ describe('meshopt glTF: indices', () => {
     expect(err.category).toBe('malformed-file');
     expect(describeLoadError(err)).toMatch(/meshopt data that cannot be decoded/);
   });
+
+  test('the same holds for indices compressed as attributes and for sparse indices', async () => {
+    const build = async (last: number, sparse: boolean): Promise<ArrayBuffer> => {
+      const { file, rest } = await floatPoints(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]));
+      const base = file.view({ stored: Uint32Array.of(0, 1, sparse ? 9 : last), count: 3, stride: 4 });
+      delete file.views[base].byteStride;
+      const indices = file.accessor(base, 5125, 'SCALAR', 3);
+      if (sparse) {
+        const at = file.plainView(Uint16Array.of(2, 0));
+        const values = file.view({ stored: Uint32Array.of(last, 0, 0), count: 3, stride: 4, mode: 'INDICES' });
+        file.accessors[indices].sparse = { count: 1, indices: { bufferView: at, componentType: 5123 }, values: { bufferView: values } };
+      }
+      const { attributes } = (rest.meshes as { primitives: { attributes: Record<string, number> }[] }[])[0].primitives[0];
+      return file.build(POINTS(attributes, { mode: 4, indices }));
+    };
+    for (const sparse of [false, true]) {
+      expect((await loadGltf(await build(3, sparse), 'glb')).pointCount).toBe(3);
+      expect((await refusal(await build(9, sparse))).category).toBe('malformed-file');
+    }
+  });
 });
 
 describe('meshopt glTF: KHR_mesh_quantization positions', () => {
@@ -618,6 +638,30 @@ describe('meshopt glTF: refusals', () => {
     const err = await refusal(file.build(rest));
     expect(err.category).toBe('malformed-file');
     expect(describeLoadError(err)).toMatch(/meshopt data that cannot be decoded/);
+  });
+
+  test('a NaN in data that places no point opens, as it does in an uncompressed file', async () => {
+    const { file, rest } = await floatPoints(source);
+    const n = source.length / 3;
+    const tangents = file.accessor(file.view({ stored: new Float32Array(n * 4).fill(NaN), count: n, stride: 16 }), 5126, 'VEC4', n);
+    const { attributes } = (rest.meshes as { primitives: { attributes: Record<string, number> }[] }[])[0].primitives[0];
+    expect(worst(await loadGltf(file.build(POINTS({ ...attributes, TANGENT: tangents })), 'glb'), source)).toBeLessThan(FLOAT32);
+  });
+
+  test('a fallback kept in another file is not needed, unless an uncompressed view reads it', async () => {
+    const { file, rest } = await floatPoints(source);
+    const withUri = (more: object[] = []): ArrayBuffer => {
+      const buffers = [
+        { byteLength: file.settings(0).byteLength },
+        { byteLength: source.byteLength, uri: 'scene.fallback.bin', extensions: { [file.name]: { fallback: true } } },
+      ];
+      return file.build({ ...rest, buffers, bufferViews: [...file.views, ...more] }, { required: false });
+    };
+    const fetched = vi.fn();
+    vi.stubGlobal('fetch', fetched);
+    expect(worst(await loadGltf(withUri(), 'glb'), source)).toBeLessThan(FLOAT32);
+    expect((await refusal(withUri([{ buffer: 1, byteLength: 12 }]))).message).toMatch(/external files/);
+    expect(fetched).not.toHaveBeenCalled();
   });
 
   test('a sparse replacement that decodes to NaN, or to an index past the accessor, refuses the file', async () => {

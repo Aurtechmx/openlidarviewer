@@ -8,7 +8,7 @@ OpenLiDARViewer is a viewer for inspecting and documenting point clouds. It does
 - Streaming. COPC and EPT, local or on a CORS-enabled host, stream progressively. A very large uncompressed LAS, or a chunked LAZ, is indexed into browser storage and streamed the same way. That index is a cache the browser may clear, and when storage is too small an evenly spread sample of the file opens instead, labelled as a sample. One streamed source is open at a time.
 - LAZ speed is bounded by the decoder. Fast load lowers the memory peak of a large LAZ but does not make it proportionally faster.
 - E57 covers common terrestrial-scanner files (Cartesian or spherical coordinates with colour, intensity, classification, normals and return numbers). A file of about 900 MB or more is refused; convert it to LAS, LAZ or COPC. A scan with no complete coordinate triple is skipped with a warning. Uncommon schema features may not load.
-- Meshes. OBJ and glTF are shown as their vertices; faces and materials are not drawn. A glTF must be GLB or self-contained. A Draco-compressed glTF opens with the decoded positions, which are quantised by the compression; a glTF that requires meshopt compression is refused.
+- Meshes. OBJ and glTF are shown as their vertices; faces and materials are not drawn. A glTF must be GLB or self-contained. A Draco-compressed glTF opens with the decoded positions, which are quantised by the compression; a meshopt-compressed glTF opens with the positions its streams decode to. Positions stored as integers (KHR_mesh_quantization) or rounded by the meshopt EXPONENTIAL filter are no finer than their stored step, which the Project ready card and the scan report state.
 - Other formats may need conversion first. See [supported-formats.md](supported-formats.md).
 - Remote URLs that point at private or local network hosts are refused.
 
@@ -173,7 +173,13 @@ that carries Draco metadata or is not a bitstream version 2.0 to 2.3 point cloud
 is refused.
 Draco compression of PNTS batch-table properties is refused for a single `.pnts`
 file. A streamed tileset does not read the batch table or batch ids, so such
-tiles open there with their points. Meshopt-compressed glTF is refused.
+tiles open there with their points.
+
+Meshopt data in a glTF has no checksum. A stream the decoder rejects, or one that
+decodes to a value or index glTF does not allow, refuses the file, but a damaged
+stream that still decodes to allowed values opens with wrong positions and no
+warning. The stored position step of integer positions is one stored unit; an
+encoder that rounded more coarsely before storing them is not detected.
 
 A PTX whose registration transform is not affine, or whose rotation is singular
 or nearly so, is refused; correct it in the scanner software. A transform that

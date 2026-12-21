@@ -19,7 +19,7 @@
 import { parse } from '@loaders.gl/core';
 import { loadGltfDracoDecode } from './draco/lazyChunks';
 import { loadGltfMeshoptDecode } from './meshopt/lazyChunks';
-import { NO_EXPONENT, planGltfMeshopt, type MeshoptPlan } from './meshopt/gltfMeshoptPlan';
+import { NO_EXPONENT, isMeshoptFallback, planGltfMeshopt, type MeshoptPlan } from './meshopt/gltfMeshoptPlan';
 import { GLTF_COMPONENT_BYTES, GLTF_TYPE_COMPONENTS } from './gltfComponents';
 import { GLTFLoader, postProcessGLTF } from '@loaders.gl/gltf';
 import { LOCAL_ONLY_LOADER_OPTIONS } from './loaderConfig';
@@ -633,18 +633,20 @@ function parseGltfJson(bytes: Uint8Array): unknown {
  * resolves nothing outside the file: loaders.gl would otherwise fetch an
  * absolute http(s) URI, which sends a request to a host the file names
  * without the user asking. Takes the parsed glTF document (see `gltfJson`).
+ * `unread` tells a listed buffer that the load never reads, which is left out.
  */
-export function externalGltfUris(document: unknown): string[] {
+export function externalGltfUris(document: unknown, unread: (buffer: unknown, index: number) => boolean = () => false): string[] {
   const doc = document as { buffers?: unknown; images?: unknown } | null;
   if (!doc || typeof doc !== 'object') return [];
   const out: string[] = [];
   for (const list of [doc.buffers, doc.images]) {
     // glTF 1.0 keys these by id instead of listing them; read both shapes.
     const entries = Array.isArray(list) ? list : list && typeof list === 'object' ? Object.values(list) : [];
-    for (const entry of entries) {
+    entries.forEach((entry: unknown, index) => {
+      if (list === doc.buffers && unread(entry, index)) return;
       const uri = (entry as { uri?: unknown } | null)?.uri;
       if (typeof uri === 'string' && !/^data:/i.test(uri.trim())) out.push(uri);
-    }
+    });
   }
   return out;
 }
@@ -991,13 +993,19 @@ export async function loadGltf(
   if (document !== null && !(typeof version === 'string' && /^2\./.test(version))) {
     throw new LoadError('unsupported-format', UNSUPPORTED_GLTF_VERSION_MESSAGE, UNSUPPORTED_GLTF_VERSION_MESSAGE);
   }
-  if (externalGltfUris(document).length > 0) throw new LoadError('unsupported-format', EXTERNAL_GLTF_MESSAGE, EXTERNAL_GLTF_MESSAGE);
+  const refuseExternal = (uris: string[]): void => {
+    if (uris.length > 0) throw new LoadError('unsupported-format', EXTERNAL_GLTF_MESSAGE, EXTERNAL_GLTF_MESSAGE);
+  };
+  // A meshopt fallback buffer holds what the compressed data decodes to. One
+  // kept in another file is refused below, only when the load would read it.
+  refuseExternal(externalGltfUris(document, (buffer) => isMeshoptFallback(buffer as object | null)));
   const maxVertices = options.maxVertices ?? MAX_GLTF_VERTICES;
   if (document && typeof document === 'object' && usesGpuInstancing(document)) {
     throw new LoadError('unsupported-format', INSTANCING_MESSAGE, INSTANCING_MESSAGE, { userFacing: true });
   }
   // A meshopt file is checked as it reads once decoded, before any of it is.
   const meshoptPlan = planGltfMeshopt(document, maxVertices, glb?.bin?.byteLength);
+  refuseExternal(externalGltfUris(document, (_, index) => meshoptPlan !== null && !meshoptPlan.needed.has(index)));
   const readable = meshoptPlan?.document ?? document;
   // Draco primitives are found in the JSON and their declared vertex total is
   // held to the limit here, before the file is parsed or the decoder loaded.
