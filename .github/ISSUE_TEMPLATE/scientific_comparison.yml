@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Reports of matching and differing results are both welcome. This issue starts a review. Evidence levels change only through the project's validation process.
+        Results that match and results that differ are both useful. An issue starts a review; evidence levels change only through the project's validation process.
         Keep private coordinates, signed URLs and restricted datasets out of public issues.
   - type: input
     id: build
@@ -25,7 +25,7 @@ body:
     id: inputs
     attributes:
       label: Inputs and extent
-      description: Give a public dataset identifier or synthetic recipe. Include the sampled area, CRS, units, vertical datum and whether the entire file was loaded. Mark unknowns explicitly.
+      description: Give a public dataset identifier or synthetic recipe. Include the sampled area, CRS, units, vertical datum and whether the entire file was loaded. Say which of these you do not know.
     validations:
       required: true
   - type: textarea

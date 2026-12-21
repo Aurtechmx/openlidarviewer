@@ -21,7 +21,7 @@ Start with the [user guide](docs/USER_GUIDE.md) or [browse the documentation](do
 
 OpenLiDARViewer opens LiDAR and point-cloud datasets straight in the browser. You inspect a scan, navigate it in 3D, change how it is coloured, measure, run terrain analysis and export the results, with no desktop GIS to set up. Files are read and rendered locally, so there is no server to upload to.
 
-It is a viewer and inspection tool; GIS editing and survey-grade processing are out of scope. Each result states the data it was computed from, and terrain and contour exports are gated on the evidence behind them.
+OpenLiDARViewer is for viewing and checking scans. It does not edit GIS data, and its measurements are not survey-grade. Terrain and contour exports say when they are previews, for example when only part of the scan was loaded.
 
 ## Features
 
@@ -105,7 +105,7 @@ The open gaps of this release, and what its measured values do not show, are in 
 
 **Published software** · [Latest stable release](https://github.com/Aurtechmx/openlidarviewer/releases/latest) · [All releases and version DOIs](https://github.com/Aurtechmx/openlidarviewer/releases)
 
-**This checkout**
+**Main branch**
 
 The current release is **v0.7.3-alpha.1**, a development cut on the way to v0.7.3; the latest published release is v0.7.2 ([release notes](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/RELEASE_NOTES_v0.7.2.md), [validation report](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/VALIDATION_REPORT_v0.7.2.md), [known limitations](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/KNOWN_LIMITATIONS_v0.7.2.md)). The dated history is in [CHANGELOG.md](CHANGELOG.md), and per-release records live in [`docs/releases/`](docs/releases/).
 
@@ -135,7 +135,7 @@ The current release is **v0.7.3-alpha.1**, a development cut on the way to v0.7.
 
 [Ask a question](https://github.com/Aurtechmx/openlidarviewer/discussions) · [Report a bug](https://github.com/Aurtechmx/openlidarviewer/issues/new?template=bug_report.yml) · [Share a scientific comparison](docs/collaboration/RESEARCH_COLLABORATION.md)
 
-See [CONTRIBUTING.md](.github/CONTRIBUTING.md), the [security policy](.github/SECURITY.md), and the [code of conduct](.github/CODE_OF_CONDUCT.md). The codebase is strict TypeScript with Vitest unit tests and Playwright end-to-end tests, and modules are kept behind explicit boundaries.
+See [CONTRIBUTING.md](.github/CONTRIBUTING.md), the [security policy](.github/SECURITY.md), and the [code of conduct](.github/CODE_OF_CONDUCT.md). The code is strict TypeScript, tested with Vitest and Playwright.
 
 ## Acknowledgements
 
@@ -149,7 +149,7 @@ Format specifications OLV builds against (no conformance claimed): ASPRS (LAS/LA
 
 ## Citation & research collaboration
 
-OpenLiDARViewer v0.6.7 and later is licensed under AGPL-3.0-only. If the software, its validation framework, algorithms or documentation helped your work, please cite it. Use the version DOI listed in the [release notes for the version you ran](https://github.com/Aurtechmx/openlidarviewer/releases). The DOI badge identifies the project across versions. GitHub reads [CITATION.cff](CITATION.cff) from the default branch, which can describe a development build. For an unpublished build, record the full commit SHA.
+OpenLiDARViewer v0.6.7 and later is licensed under AGPL-3.0-only. If you use it in published work, cite the version you ran. Its DOI is in the [release notes for that version](https://github.com/Aurtechmx/openlidarviewer/releases); the DOI badge covers all versions. GitHub reads [CITATION.cff](CITATION.cff) from the default branch, which can describe a development build, so for an unpublished build record the full commit SHA.
 
 Independent reproduction, surveyed-checkpoint datasets, cross-checks against reference tools and method comparisons are welcome. Open an issue or a discussion; details are in [docs/collaboration/RESEARCH_COLLABORATION.md](docs/collaboration/RESEARCH_COLLABORATION.md).
 
