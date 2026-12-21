@@ -45,6 +45,8 @@ import { compoundWkt, isUsableWkt, wktForEpsg } from '../io/epsgWkt';
 import { extraBytesRecordForRecords } from '../io/lasExtraBytes';
 import { CLASS_LOOKUP_RECORD_ID, encodeClassLookup, type ClassLookupEntry } from '../io/lasClassLookup';
 import { epsgCrsKind, isGeoTiffEpsgCode } from './epsg';
+import { epsgUnitConflict } from './epsgUnitConflict';
+import type { CrsLinearUnit } from '../io/crs';
 
 const HEADER_SIZE = 227; // LAS 1.2 public header block
 const HEADER_SIZE_14 = 375; // LAS 1.4 public header block (R15)
@@ -163,6 +165,12 @@ export interface WriteLas14Options extends WriteLasOptions {
    */
   readonly wkt?: string | null;
   /**
+   * The unit the source states for these coordinates, when they are written
+   * unmoved in its own CRS; 'unknown' when it states none that can be used. A
+   * WKT is built from `epsg` only when the code is defined in that unit.
+   */
+  readonly statedUnit?: CrsLinearUnit | null;
+  /**
    * Set global-encoding bit 3: the return numbers written were generated. The
    * caller decides from the source's own declaration or from the step that
    * made the return numbers; the writer never copies a source's word.
@@ -193,7 +201,14 @@ export type Las14CrsPlan =
       /** True when a WKT was given but was not usable, so one was built from `epsg`. */
       readonly sourceWktRejected: boolean;
     }
-  | { readonly ok: false; readonly message: string };
+  | {
+      readonly ok: false;
+      /** `no-definition`: no WKT is held for the code; `other`: any other refusal. */
+      readonly reason: 'no-definition' | 'other';
+      readonly message: string;
+      /** The reason alone, without the statement that nothing was written. */
+      readonly detail: string;
+    };
 
 /** The vertical CRS code and unit code the GeoKey VLR records for these options. */
 function writtenVertical(opts: WriteLasOptions): { code: number | null; unit: number | null } {
@@ -235,6 +250,8 @@ const LAS12_ALTERNATIVE = ' Choose LAS 1.2, which records it as GeoTIFF keys.';
  *     6360);
  *   - a vertical code with no stored VERT_CS is refused, since the WKT would
  *     drop its datum and unit;
+ *   - a code whose own unit is not the one the source states is refused, since
+ *     the WKT would contradict the coordinates;
  *   - a height unit with no vertical datum is written only when it is the
  *     unit a WKT reader assumes for Z (the horizontal linear unit, or metres
  *     under a geographic CRS); otherwise refused, because no datum is invented
@@ -248,15 +265,24 @@ export function planLas14Crs(opts: WriteLas14Options): Las14CrsPlan {
   const fit = (wkt: string, origin: 'source' | 'constructed', compound: boolean): Las14CrsPlan => ({
     ok: true, wkt, origin, compound, evlr: utf8(wkt).length + 1 > VLR_PAYLOAD_MAX, sourceWktRejected: given && !usable,
   });
-  const refuse = (message: string): Las14CrsPlan => ({ ok: false, message: `LAS 1.4 was not written. ${message}` });
+  const refuse = (message: string, reason: 'no-definition' | 'other' = 'other'): Las14CrsPlan =>
+    ({ ok: false, reason, detail: message, message: `LAS 1.4 was not written. ${message}` });
 
   // The source WKT is kept as written: names in it may hold any Unicode
   // character, and the record stores them as UTF-8.
   const source = usable ? (opts.wkt as string).trim() : null;
   if (source != null && COMPOUND_ROOT.test(source)) return fit(source, 'source', true);
-  const stored = epsg != null ? wktForEpsg(epsg) : null;
+  const held = epsg != null ? wktForEpsg(epsg) : null;
+  const conflict = held != null ? epsgUnitConflict(epsg, { unit: opts.statedUnit, geographic: opts.isGeographic }) : null;
+  const stored = conflict == null ? held : null;
   const horizontal = source ?? stored;
   if (horizontal == null) {
+    if (conflict != null) {
+      return refuse(
+        `${conflict} A WKT for the code would state a unit the source does not. ` +
+          'Assign the EPSG code of the CRS the coordinates are in, or choose LAS 1.2, which records the code as GeoTIFF keys.',
+      );
+    }
     if (epsg != null) {
       return refuse(
         'Point formats 6 to 10 require the coordinate system as OGC WKT, ' +
@@ -265,6 +291,7 @@ export function planLas14Crs(opts: WriteLas14Options): Las14CrsPlan {
           (isGeoTiffEpsgCode(epsg)
             ? ' Choose LAS 1.2, which records the EPSG code as GeoTIFF keys, or reproject to a CRS this build defines.'
             : ' Reproject to a CRS this build defines.'),
+        'no-definition',
       );
     }
     if (given) {

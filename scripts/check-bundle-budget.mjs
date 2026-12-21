@@ -57,6 +57,9 @@ const BUDGETS = [
   // that has meshopt-compressed buffer views. One file for the page, one for
   // the parse worker.
   { prefix: 'gltfMeshoptDecode', maxKiB: 80, warnKiB: 72 },    // 57 KiB across 2 files on the live build
+  // The packed WKT table of the projected EPSG codes, loaded with the LAS 1.4
+  // check, the converter and the terrain packages. It grows with the EPSG set.
+  { prefix: 'epsgWkt', maxKiB: 200, warnKiB: 192 },            // 183 KiB on the live build
 ];
 
 function listJs() {

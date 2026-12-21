@@ -48,13 +48,13 @@ describe('ASCII export .prj sidecar', () => {
   }
 
   it('assign to a code with no definition writes no .prj and says so', () => {
-    const { file, report } = convertCloud(cloud(), { format: 'xyz', crsMode: 'assign', targetEpsg: 2229 });
+    const { file, report } = convertCloud(cloud(), { format: 'xyz', crsMode: 'assign', targetEpsg: 6247 });
     expect(file).not.toBeNull();
     expect(file?.prj).toBeUndefined();
     expect(report.log.map((l) => l.message)).toContain(
-      'EPSG:2229 recorded in the file header only; no .prj written (no definition available).',
+      'EPSG:6247 recorded in the file header only; no .prj written (no definition available).',
     );
-    expect(text(file!.bytes)).toContain('EPSG:2229');
+    expect(text(file!.bytes)).toContain('EPSG:6247');
   });
 
   describe('keep mode with a resolver', () => {
@@ -86,14 +86,28 @@ describe('ASCII export .prj sidecar', () => {
       }
     });
 
+    it('keep mode with a State Plane code writes its definition, in the unit of the code only', () => {
+      const zone5 = { epsg: 2229, linearUnit: 'us-survey-foot', linearUnitToMetres: 1200 / 3937 };
+      const written = convertCloud(cloud(), { format: 'xyz', crsMode: 'keep', resolvedSourceCrs: resolved(zone5) });
+      expect(written.file?.prj).toContain('UNIT["US survey foot",0.304800609601219');
+      // The file declares metres for a code defined in US survey feet.
+      const { file, report } = convertCloud(cloud(), {
+        format: 'xyz', crsMode: 'keep', resolvedSourceCrs: resolved({ ...zone5, linearUnit: 'unknown', linearUnitToMetres: 1 }),
+      });
+      expect(file).not.toBeNull();
+      expect(file?.prj).toBeUndefined();
+      expect(report.log.filter((l) => l.level === 'warn').map((l) => l.message).join('\n'))
+        .toContain('EPSG:2229 recorded in the file header only; no .prj written. EPSG:2229 is defined in US survey feet');
+    });
+
     it('keep mode with an unknown code and no WKT writes no .prj and says why', () => {
       const { file, report } = convertCloud(cloud(), {
-        format: 'xyz', crsMode: 'keep', resolvedSourceCrs: resolved({ epsg: 2229 }),
+        format: 'xyz', crsMode: 'keep', resolvedSourceCrs: resolved({ epsg: 6247 }),
       });
       expect(file).not.toBeNull();
       expect(file?.prj).toBeUndefined();
       expect(report.log.map((l) => l.message)).toContain(
-        'EPSG:2229 recorded in the file header only; no .prj written (no definition available).',
+        'EPSG:6247 recorded in the file header only; no .prj written (no definition available).',
       );
     });
 
@@ -133,11 +147,11 @@ describe('batch conversion writes the converter\'s .prj', () => {
   });
 
   it('assign to a code with no definition: no .prj, and the report says so', async () => {
-    const [r] = await runBatch(input, { format: 'xyz', crsMode: 'assign', targetEpsg: 2229 }, decode);
+    const [r] = await runBatch(input, { format: 'xyz', crsMode: 'assign', targetEpsg: 6247 }, decode);
     expect(r.file).not.toBeNull();
     expect(r.sidecar).toBeUndefined();
     expect(r.report.log.map((l) => l.message)).toContain(
-      'EPSG:2229 recorded in the file header only; no .prj written (no definition available).',
+      'EPSG:6247 recorded in the file header only; no .prj written (no definition available).',
     );
   });
 });

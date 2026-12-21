@@ -655,7 +655,8 @@ taken from `validation/datasets/dataset-register.yaml`.
 ## EPSG coordinate-system parameters
 
 OpenLiDARViewer derives OGC WKT for a set of EPSG codes from their published
-parameters (`src/io/epsgWkt.ts`, `src/convert/epsg.ts`). The EPSG Geodetic
+parameters (`src/io/epsgWkt.ts`, `src/io/epsgWktTable.ts`,
+`src/io/epsgProjectedWktTable.ts`, `src/convert/epsg.ts`). The EPSG Geodetic
 Parameter Dataset is © International Association of Oil & Gas Producers (IOGP);
 see the EPSG Dataset Terms of Use at <https://epsg.org/terms-of-use.html>. IOGP
 does not endorse this software, and recipients of the derived parameters are

@@ -538,6 +538,12 @@ function chunkEmissionGuard(devFlags: boolean, testSeam: boolean) {
     // `src/app/sessionScanFacts.ts` (deliberately eager: the hot scan-open path in
     // `openScan.ts` calls `scanFactsFromStatic` synchronously on every load).
     'src/app/sessionIo.ts',
+    // The WKT definitions of about 5,200 projected EPSG codes are read only by
+    // the export and terrain package chunks.
+    'src/io/epsgWkt.ts',
+    'src/io/epsgWktTable.ts',
+    'src/io/epsgProjectedWkt.ts',
+    'src/io/epsgProjectedWktTable.ts',
   ];
 
   return {

@@ -74,9 +74,9 @@ describe('LAS 1.4 CRS conformance', () => {
   });
 
   it('refuses, rather than writing GeoKeys under a clear bit 4, when no WKT can be built', () => {
-    // EPSG:2231 (NAD83 / Colorado North (ftUS)) has no built-in definition.
-    expect(() => writeLas14(points(), { epsg: 2231, linearUnitCode: 9003 })).toThrow(LasCrsError);
-    expect(() => writeLas14(points(), { epsg: 2231, linearUnitCode: 9003 })).toThrow(/EPSG:2231/);
+    // EPSG:6201 (NAD27 / Michigan Central) has no WKT1 form.
+    expect(() => writeLas14(points(), { epsg: 6201, linearUnitCode: 9003 })).toThrow(LasCrsError);
+    expect(() => writeLas14(points(), { epsg: 6201, linearUnitCode: 9003 })).toThrow(/EPSG:6201/);
   });
 
   it('builds the ETRS89 / UTM 29N WKT on its own datum', () => {

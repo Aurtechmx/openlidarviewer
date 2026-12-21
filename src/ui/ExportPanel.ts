@@ -949,6 +949,7 @@ export class ExportPanel {
       sourceEpsg: resolved?.epsg ?? null,
       sourceWkt: resolved?.wkt ?? null,
       targetEpsg: parseEpsg(this._targetEpsg),
+      sourceCrs: resolved ?? null,
     };
     const outEpsg = mode === 'keep' ? request.sourceEpsg : request.targetEpsg;
     this._las14.run(mode !== 'keep' && outEpsg == null ? null : request);
