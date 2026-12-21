@@ -46,9 +46,13 @@ const SHIPPED_DOC = /docs\/releases\/(RELEASE_NOTES|KNOWN_LIMITATIONS|VALIDATION
  * method version supersedes them. Each names the versions it was run on, and
  * its own test checks that they are older than the registry's, so the tags
  * are a record of what was measured, not a stamp on a current figure. Listed
- * by exact path.
+ * by exact path, with the only tags each may hold: any other tag in the file,
+ * such as a refresh that restamped it with the shipping versions, is checked
+ * against the registry like everywhere else.
  */
-const FROZEN_RECORDS = new Set(['docs/validation/volume-band-coverage-results.json']);
+const FROZEN_RECORDS = new Map([
+  ['docs/validation/volume-band-coverage-results.json', new Set(['olv.volume.stockpile@4', 'olv.volume.stockpile-area-grid@5'])], // method-literal-ok: the tags the frozen record holds
+]);
 const SCANNED = new Set(['.ts', '.tsx', '.mjs', '.js', '.md', '.json']);
 
 /** id -> declared version, parsed from the registry source. */
@@ -98,7 +102,7 @@ for (const root of ROOTS) {
 for (const file of files) {
   if (file === REGISTRY) continue;
   if (SHIPPED_DOC.test(relative(ROOT, file).split(sep).join('/'))) continue;
-  if (FROZEN_RECORDS.has(relative(ROOT, file).split(sep).join('/'))) continue;
+  const frozenTags = FROZEN_RECORDS.get(relative(ROOT, file).split(sep).join('/'));
   const lines = readFileSync(file, 'utf8').split('\n');
   lines.forEach((line, i) => {
     // An explicit, per-site exemption for a tag that is QUOTED rather than
@@ -110,6 +114,7 @@ for (const file of files) {
     const tag = /(olv\.[\w.-]+)@(\d+)/g;
     for (let m = tag.exec(line); m !== null; m = tag.exec(line)) {
       const [, id, ver] = m;
+      if (frozenTags?.has(`${id}@${ver}`)) continue;
       const declared = versions.get(id);
       if (declared === undefined) {
         problems.push(`${relative(ROOT, file)}:${i + 1} names ${id}@${ver}, which the registry does not define.`);

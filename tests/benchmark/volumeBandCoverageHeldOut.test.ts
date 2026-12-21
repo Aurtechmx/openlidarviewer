@@ -191,9 +191,11 @@ describe('volume band held-out coverage', () => {
   it('runs the frozen protocol and matches the recorded result', () => {
     const shipping = [CUT_FILL_VOLUME_METHOD, methodTag(methodRef('olv.volume.stockpile-area-grid'))];
     const recordedMethods = (JSON.parse(readFileSync(RESULTS_PATH, 'utf8')) as { methods: string[] }).methods;
-    if (!UPDATE && recordedMethods.join() !== shipping.join()) {
+    if (recordedMethods.join() !== shipping.join()) {
       // The record is the result for the versions it names, all older than
-      // the shipping ones, which give other counts on the same scenes.
+      // the shipping ones, which give other counts on the same scenes. It is
+      // never rewritten, a baseline refresh included: the held-out result of
+      // the shipping versions goes in a new record.
       expect(recordedMethods.map(idOf)).toEqual(shipping.map(idOf));
       recordedMethods.forEach((tag, i) => expect(versionOf(tag)).toBeLessThan(versionOf(shipping[i])));
       // Development target of the curvature protocol on these seen scenes:
