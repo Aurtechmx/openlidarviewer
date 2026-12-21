@@ -151,7 +151,12 @@ positions, normals and vertex colours are decoded, and every decoded vertex
 opens, used by a triangle or not.
 Cancel stops a decode like any other load. The decoder's working memory is not
 bounded by the app. A Draco PNTS tile is checked before decoding against the
-per-tile byte ceiling, charged its stream plus four times its decoded size. For
+per-tile byte ceiling, charged its stream, every attribute its stream declares
+at its stored size plus four bytes a component, and three times its decoded
+size. The charge leaves out the rest of the decoder's working memory, so a
+tile's decode can take more than the ceiling. A stream that holds an attribute
+the extension does not name, or a named attribute whose component count or
+data type the decode does not accept, is refused before decoding. For
 a single `.pnts` file the decoder's memory keeps its largest size for the
 session; a streamed tileset decodes its Draco tiles in a worker of its own,
 whose memory is released when the tileset is closed. The point count in
