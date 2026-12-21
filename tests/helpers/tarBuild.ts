@@ -66,7 +66,8 @@ function concat(parts: readonly Uint8Array[]): Uint8Array {
   return out;
 }
 
-function paxRecords(records: Record<string, string | Uint8Array>): Uint8Array {
+/** pax records (`<length> <key>=<value>\n`); a byte value is written as is. */
+export function paxRecords(records: Record<string, string | Uint8Array>): Uint8Array {
   const out: Uint8Array[] = [];
   for (const [k, v] of Object.entries(records)) {
     const body = concat([enc(` ${k}=`), typeof v === 'string' ? enc(v) : v, enc('\n')]);

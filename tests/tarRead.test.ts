@@ -15,7 +15,7 @@ import { scanFromTar, scanFromTarGz } from '../src/io/untarScan';
 import { isTarHead } from '../src/io/gzipMagic';
 import { gunzipIfGzip, gunzipLasOrTar, gzipInner, GZIP_NOT_LAS, GzipTarStream, gzipTooLargeMessage } from '../src/io/gunzipFile';
 import { archiveNameOf } from '../src/io/archiveSource';
-import { tarHeader, tarOf, tarPadded, type TarTestEntry } from './helpers/tarBuild';
+import { paxRecords, tarHeader, tarOf, tarPadded, type TarTestEntry } from './helpers/tarBuild';
 
 const fixture = (name: string): Uint8Array => new Uint8Array(readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url))));
 const enc = (s: string): Uint8Array => new TextEncoder().encode(s);
@@ -139,7 +139,7 @@ describe('reading a tar archive', () => {
     expect(err.code).toBe('duplicate');
   });
 
-  it('refuses a link, device or FIFO named as a scan, a sparse file and a global pax header', async () => {
+  it('refuses a link, device or FIFO named as a scan and a sparse file', async () => {
     const cases: Array<[TarTestEntry, string]> = [
       [{ name: 'a.las', type: '2' }, '"a.las" is a link. Only regular files are read from a tar archive. Extract the scan and open it.'],
       [{ name: 'a.las', type: '1' }, '"a.las" is a link. Only regular files are read from a tar archive. Extract the scan and open it.'],
@@ -148,7 +148,6 @@ describe('reading a tar archive', () => {
       [{ name: 'fifo.las', type: '6' }, '"fifo.las" is a device or FIFO. Only regular files are read from a tar archive. Extract the scan and open it.'],
       [{ name: 'a.las', type: 'S', gnu: true }, '"a.las" is a sparse file, which OLV does not read. Extract the scan and open it.'],
       [{ name: 'a.las', pax: { 'GNU.sparse.major': '1', 'GNU.sparse.minor': '0' } }, '"a.las" is a sparse file, which OLV does not read. Extract the scan and open it.'],
-      [{ name: 'pax_global_header', type: 'g' }, 'This tar archive has a global pax header, which OLV does not read. Extract the scan and open it.'],
       [{ name: 'vol', type: 'V', gnu: true }, '"vol" has the tar entry type "V", which OLV does not read. Extract the scan and open it.'],
     ];
     for (const [entry, message] of cases) {
@@ -243,6 +242,90 @@ describe('reading a tar archive', () => {
     expect(err.message).toBe('This tar archive holds no LAS, LAZ or COPC file. It holds: readme.txt.');
     err = await refusal(scanFromTar(tarFile([{ name: 'docs', type: '5' }])));
     expect(err.message).toBe('This tar archive holds no LAS, LAZ or COPC file. It is empty.');
+  });
+});
+
+describe('reading global pax headers', () => {
+  const globalHeader = (records: Record<string, string | Uint8Array>): TarTestEntry =>
+    ({ name: 'pax_global_header', type: 'g', data: paxRecords(records) });
+
+  it('opens a tar written by git archive, whose global header holds the commit id', async () => {
+    // pier/tiny.las committed to a one-file repository and written with `git archive --format=tar`.
+    const tar = fixture('tar/git-archive.tar');
+    expect(new TextDecoder().decode(tar.subarray(0, 17))).toBe('pax_global_header');
+    expect(String.fromCharCode(tar[156]!)).toBe('g');
+    const file = new File([tar as BlobPart], 'pier.tar');
+    expect((await readTarEntries(file)).map((e) => [e.name, e.kind])).toEqual([['pier', 'directory'], ['pier/tiny.las', 'file']]);
+    const out = await scanFromTar(file);
+    expect(out.name).toBe('tiny.las');
+    expect(new Uint8Array(await out.arrayBuffer())).toEqual(fixture('tiny.las'));
+    expect(archiveNameOf(out)).toBe('pier.tar');
+
+    const tarGz = await gunzipIfGzip(new File([await gzip(tar) as BlobPart], 'pier.tar.gz'));
+    const viaGz = await scanFromTar(tarGz, { archiveName: 'pier.tar.gz' });
+    expect(new Uint8Array(await viaGz.arrayBuffer())).toEqual(fixture('tiny.las'));
+  });
+
+  it('applies global records to every later entry, with an x header path over a global comment', async () => {
+    const las = fixture('tiny.las');
+    const entries = await readTarEntries(tarFile([
+      globalHeader({ comment: '15eeb995eb8e6a7c02f98354d2d2658f2d6b0fe5', mtime: '1767225600', 'SCHILY.xattr.a': new Uint8Array([0xff, 0x00]) }),
+      { name: 'short', pax: { comment: 'entry', path: 'survey/2026/tiny.las' }, data: las },
+      { name: 'readme.txt', data: enc('x') },
+    ]));
+    expect(entries.map((e) => [e.name, e.size])).toEqual([['survey/2026/tiny.las', las.length], ['readme.txt', 1]]);
+
+    // A global sparse record marks every later entry until an x header or a later global header removes it.
+    const sparse = globalHeader({ 'GNU.sparse.major': '1' });
+    let err = await tarError(readTarEntries(tarFile([sparse, { name: 'a.txt', data: enc('a') }])));
+    expect(err.message).toBe('"a.txt" is a sparse file, which OLV does not read.');
+    err = await tarError(readTarEntries(tarFile([sparse, { name: 'a.txt', pax: { 'GNU.sparse.major': '' }, data: enc('a') }, { name: 'b.txt', data: enc('b') }])));
+    expect(err.message).toBe('"b.txt" is a sparse file, which OLV does not read.');
+  });
+
+  it('removes a key given an empty value', async () => {
+    const entries = await readTarEntries(tarFile([
+      globalHeader({ 'GNU.sparse.major': '1', comment: 'abc' }),
+      globalHeader({ 'GNU.sparse.major': '', size: '', path: '' }),
+      { name: 'a.txt', data: enc('a') },
+      // An empty path in an x header falls back to the header name.
+      { name: 'b.txt', pax: { path: '' }, data: enc('b') },
+    ]));
+    expect(entries.map((e) => e.name)).toEqual(['a.txt', 'b.txt']);
+  });
+
+  it('refuses a global header that sets size, path or linkpath', async () => {
+    for (const key of ['size', 'path', 'linkpath']) {
+      const tar = tarFile([globalHeader({ comment: 'abc', [key]: '4' }), { name: 'b.laz', data: fixture('tiny.laz') }]);
+      const err = await tarError(readTarEntries(tar));
+      expect(err.code).toBe('unsupported');
+      expect(err.message).toBe(`This tar archive has a global pax header that sets "${key}" for every entry, which OLV does not read.`);
+      const refused = await refusal(scanFromTar(tar));
+      expect(refused.message).toBe(`${err.message} Extract the scan and open it.`);
+      expect(refused.category).toBe('unsupported-format');
+    }
+  });
+
+  it('refuses a global header past the size cap, global records past it together, and a cut global header', async () => {
+    const limits = { maxEntries: 10, maxMetaBytes: 1024 };
+    let err = await tarError(readTarEntries(tarFile([globalHeader({ comment: 'x'.repeat(2000) }), { name: 'a.txt', data: enc('a') }]), limits));
+    expect(err.code).toBe('limit');
+    expect(err.message).toBe('A global pax header is larger than 1024 bytes.');
+    err = await tarError(readTarEntries(tarFile([globalHeader({ a: 'x'.repeat(600) }), globalHeader({ b: 'x'.repeat(600) }), { name: 'a.txt', data: enc('a') }]), limits));
+    expect(err.code).toBe('limit');
+    expect(err.message).toBe('The global pax records in this tar archive are larger than 1024 bytes.');
+    // A later global header that replaces a record stays under the cap.
+    const replaced = await readTarEntries(tarFile([globalHeader({ a: 'x'.repeat(600) }), globalHeader({ a: 'y'.repeat(600) }), { name: 'a.txt', data: enc('a') }]), limits);
+    expect(replaced.map((e) => e.name)).toEqual(['a.txt']);
+    const cut = tarOf([globalHeader({ comment: 'x'.repeat(600) })], { end: false }).slice(0, 512 + 100);
+    err = await tarError(readTarEntries(new Blob([cut as BlobPart])));
+    expect(err.code).toBe('truncated');
+  });
+
+  it('counts global headers toward the header cap', async () => {
+    const globals = Array.from({ length: 5 }, () => globalHeader({ comment: 'abc' }));
+    const err = await tarError(readTarEntries(tarFile([...globals, { name: 'a.txt', data: enc('a') }]), { maxEntries: 1, maxMetaBytes: 1024 }));
+    expect(err.message).toBe('The tar archive has more than 4 headers.');
   });
 });
 

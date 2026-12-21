@@ -14,8 +14,15 @@
  * records (extended attributes, times) are skipped undecoded. Names must be
  * safe relative paths (export/safeText.ts) and unique. Links, devices and
  * FIFOs are listed with no data for the caller to judge (untarScan.ts).
- * Sparse files, global pax headers and other entry types are refused, as is
- * an entry whose data runs past the end of the file.
+ * Sparse files and other entry types are refused, as is an entry whose data
+ * runs past the end of the file.
+ *
+ * A global pax header (`g`, which `git archive` writes to hold the commit id
+ * as a `comment` record) is read with POSIX rules: its records apply to every
+ * later entry until a later global header replaces them, an extended (`x`)
+ * header overrides them for its own entry, and an empty value removes the
+ * key. A global header that sets `size`, `path` or `linkpath` is refused,
+ * since it would give every entry the same size or name.
  */
 import { unsafeEntryName } from '../export/safeText';
 
@@ -36,7 +43,10 @@ export class TarReadError extends Error {
 export interface TarReadLimits {
   /** Files and directories, not counting pax or long-name headers. */
   readonly maxEntries: number;
-  /** Size of one pax extended header or GNU long name. */
+  /**
+   * Size of one pax extended or global header or GNU long name, and of the
+   * global pax records in force at one time.
+   */
   readonly maxMetaBytes: number;
 }
 
@@ -217,6 +227,41 @@ function stripDotSlash(name: string): string {
   return n;
 }
 
+/** Records a global pax header may not set: each would apply to every later entry. */
+const GLOBAL_LAYOUT_KEYS = ['size', 'path', 'linkpath'] as const;
+
+/**
+ * Merge a global pax header into the records in force: an empty value removes
+ * the key. Refuses a header that sets a layout key, and records in force
+ * larger than `maxBytes`.
+ */
+function mergeGlobalPax(global: Map<string, Uint8Array>, records: Map<string, Uint8Array>, maxBytes: number): void {
+  for (const key of GLOBAL_LAYOUT_KEYS) {
+    const v = records.get(key);
+    if (v !== undefined && v.length > 0) {
+      throw new TarReadError('unsupported', `This tar archive has a global pax header that sets "${key}" for every entry, which OLV does not read.`);
+    }
+  }
+  for (const [k, v] of records) {
+    if (v.length === 0) global.delete(k);
+    else global.set(k, v);
+  }
+  let bytes = 0;
+  for (const [k, v] of global) bytes += k.length + v.length;
+  if (bytes > maxBytes) throw new TarReadError('limit', `The global pax records in this tar archive are larger than ${maxBytes} bytes.`);
+}
+
+/**
+ * The value of pax `key` for one entry: its extended header first, then the
+ * global records. An empty value in the extended header removes the key, so
+ * the header field is used.
+ */
+function paxValue(pax: Map<string, Uint8Array> | null, global: Map<string, Uint8Array>, key: string): Uint8Array | undefined {
+  const local = pax?.get(key);
+  if (local !== undefined) return local.length > 0 ? local : undefined;
+  return global.get(key);
+}
+
 const LINK_TYPES = new Set(['1', '2']);
 const DEVICE_TYPES = new Set(['3', '4', '6']);
 
@@ -229,7 +274,6 @@ export function notRegularError(entry: TarEntry): TarReadError {
 
 function typeRefusal(type: string, name: string): TarReadError {
   if (type === 'S') return new TarReadError('unsupported', `"${name}" is a sparse file, which OLV does not read.`, name);
-  if (type === 'g') return new TarReadError('unsupported', 'This tar archive has a global pax header, which OLV does not read.');
   return new TarReadError('unsupported', `"${name}" has the tar entry type "${type}", which OLV does not read.`, name);
 }
 
@@ -284,11 +328,14 @@ async function walkTar(
   const kept = new Map<TarEntry, Uint8Array[]>();
   const seen = new Set<string>();
   let pax: Map<string, Uint8Array> | null = null;
+  // Records from global pax headers, in force for every later entry.
+  const globalPax = new Map<string, Uint8Array>();
   let longName: string | null = null;
   let longLink = false;
   let sawEntry = false;
   let pos = 0;
   // Each entry can carry a pax, a long-name and a long-link header, so the header count is capped at four per entry.
+  // Global pax headers count toward the same cap.
   const maxHeaders = limits.maxEntries * 4;
   let headers = 0;
   /** Step over the block padding after `size` data bytes; an archive may end inside it. */
@@ -320,6 +367,15 @@ async function walkTar(
     pos += BLOCK;
     const dataOffset = pos;
 
+    if (type === 'g') {
+      if (size > limits.maxMetaBytes) throw new TarReadError('limit', `A global pax header is larger than ${limits.maxMetaBytes} bytes.`);
+      if (dataOffset + size > blob.size) throw new TarReadError('truncated', 'The tar archive ends inside a header.');
+      const data = new Uint8Array(await blob.slice(dataOffset, dataOffset + size).arrayBuffer());
+      mergeGlobalPax(globalPax, parsePax(data), limits.maxMetaBytes);
+      pos = dataOffset + Math.ceil(size / BLOCK) * BLOCK;
+      continue;
+    }
+
     if (type === 'x' || type === 'L' || type === 'K') {
       if (size > limits.maxMetaBytes) throw new TarReadError('limit', `A ${type === 'x' ? 'pax header' : type === 'L' ? 'long name' : 'long link target'} is larger than ${limits.maxMetaBytes} bytes.`);
       if ((type === 'x' && pax !== null) || (type === 'L' && longName !== null) || (type === 'K' && longLink)) {
@@ -343,7 +399,7 @@ async function walkTar(
     }
 
     let raw: string;
-    const paxPath = pax?.get('path');
+    const paxPath = paxValue(pax, globalPax, 'path');
     if (paxPath !== undefined) raw = decodeName(paxPath);
     else if (longName !== null) raw = longName;
     else {
@@ -351,13 +407,14 @@ async function walkTar(
       const prefix = isPosixUstar(h) ? decodeName(cString(h, 345, 155)) : '';
       raw = prefix ? `${prefix}/${base}` : base;
     }
-    const paxSize = pax?.get('size');
+    const paxSize = paxValue(pax, globalPax, 'size');
     if (paxSize !== undefined) {
       const v = latin1.decode(paxSize);
       if (!/^\d{1,16}$/.test(v) || Number(v) > Number.MAX_SAFE_INTEGER) throw new TarReadError('number', `The pax size of "${raw}" is not a whole number.`, raw);
       size = Number(v);
     }
-    const sparse = pax !== null && [...pax.keys()].some((k) => k.startsWith('GNU.sparse.'));
+    const sparse = (pax !== null || globalPax.size > 0)
+      && [...new Set([...(pax?.keys() ?? []), ...globalPax.keys()])].some((k) => k.startsWith('GNU.sparse.') && paxValue(pax, globalPax, k) !== undefined);
     pax = null;
     longName = null;
     longLink = false;
