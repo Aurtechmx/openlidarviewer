@@ -167,9 +167,10 @@ describe('decodePnts: Draco refusals', () => {
     const tile = dracoPntsTile(encoded, POINTS);
     await expect(decodePnts(tile, { maxPoints: POINTS - 1 })).rejects.toThrow(/exceeds the 5 point ceiling/);
     // Body, plus the stream copied into the decoder, plus the decoder's copy of
-    // the 15 attribute bytes a point, plus three live copies of the decoded 15
-    // bytes a point.
-    const peak = tile.byteLength + encoded.bytes.length + POINTS * 15 + POINTS * 15 * 3;
+    // the attributes (POSITION 12 + 3 x 4 and RGB 3 + 3 x 4 bytes a point:
+    // stored bytes plus an int32 a component), plus three live copies of the
+    // decoded 15 bytes a point.
+    const peak = tile.byteLength + encoded.bytes.length + POINTS * (24 + 15) + POINTS * 15 * 3;
     await expect(decodePnts(tile, { maxDecodedBytes: peak - 1 })).rejects.toThrow(/decoded byte ceiling/);
     await expect(decodePnts(tile, { maxDecodedBytes: peak })).resolves.toBeTruthy();
   });
@@ -453,8 +454,9 @@ describe('decodePnts: the Draco attribute descriptors are read before the decode
     const tile = dracoPntsTile(encoded, POINTS, { featureTable: { BATCH_LENGTH: 3 } });
     // RGB is named but not read (RGBA outranks it) and BATCH_ID is not read
     // when batch metadata is dropped; the decoder still decodes both. Stored
-    // sizes: POSITION 12, RGB 3, RGBA 4, BATCH_ID 2 bytes a point.
-    const attributeBytes = POINTS * (12 + 3 + 4 + 2);
+    // sizes: POSITION 12, RGB 3, RGBA 4, BATCH_ID 2 bytes a point, each plus
+    // an int32 a component (3, 3, 4 and 1 components).
+    const attributeBytes = POINTS * (12 + 3 + 4 + 2 + 4 * (3 + 3 + 4 + 1));
     // Decoded: position 12, colour 3 and batch id 4 bytes a point.
     const decoded = POINTS * (12 + 3 + 4);
     const peak = tile.byteLength + encoded.bytes.length + attributeBytes + decoded * 3;
@@ -494,6 +496,38 @@ describe('decodePnts: the Draco attribute descriptors are read before the decode
     const spy = vi.spyOn(draco.Decoder.prototype, 'DecodeArrayToPointCloud');
     const bytes = patchedAt(encoded.bytes, offset, ...values);
     await expect(decodePnts(dracoPntsTile({ bytes, ids: encoded.ids }, POINTS))).rejects.toThrow(message);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  // POSITION then the second attribute: its descriptor is bytes 22 to 26, and
+  // byte 24 its component count.
+  it.each([
+    [
+      'a 255-component BATCH_ID when batch metadata is dropped',
+      { batchIds: new Uint16Array([0, 1, 2, 1, 0, 2]) },
+      { keepBatchMetadata: false },
+      { featureTable: { BATCH_LENGTH: 3 } },
+      'PNTS: the Draco attribute 1 does not hold BATCH_ID data.',
+    ],
+    [
+      'a 255-component RGB beside RGBA',
+      { rgb, rgba: new Uint8Array(POINTS * 4).fill(9) },
+      {},
+      {},
+      'PNTS: the Draco attribute 1 does not hold RGB data.',
+    ],
+  ])('refuses %s, which the decode does not read, before calling the decoder', async (_name, src, opts, tileOpts, message) => {
+    const draco = await getDracoDecoder();
+    const encoded = await encodePntsDraco({ positions, ...src });
+    expect(encoded.ids).toMatchObject({ POSITION: 0 });
+    expect(Object.values(encoded.ids)).toContain(1);
+    expect(encoded.bytes[24]).toBeLessThan(255);
+    const spy = vi.spyOn(draco.Decoder.prototype, 'DecodeArrayToPointCloud');
+    const dracoDecode = await spiedDecode();
+    const bytes = patchedAt(encoded.bytes, 24, 255);
+    const tile = dracoPntsTile({ bytes, ids: encoded.ids }, POINTS, tileOpts);
+    await expect(decodePnts(tile, { ...opts, dracoDecode })).rejects.toThrow(message);
+    expect(dracoDecode).not.toHaveBeenCalled();
     expect(spy).not.toHaveBeenCalled();
   });
 

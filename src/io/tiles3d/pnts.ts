@@ -691,7 +691,8 @@ const NORMAL_DECODED_BYTES = 12;
 const BATCH_ID_DECODED_BYTES = 4;
 /**
  * Live copies of a Draco tile's decoded bytes at the decode's peak, beside the
- * decoder's own copy of every attribute; see readPntsLayout.
+ * decoder's own copy of every attribute, which is charged at least the
+ * decoded size of each semantic the decode reads; see readPntsLayout.
  */
 const DRACO_DECODE_COPIES = 3;
 
@@ -787,26 +788,33 @@ const DRACO_SEMANTIC_LAYOUT: Readonly<Record<PntsDracoSemantic, { components: nu
 };
 
 /**
+ * Bytes the decoder holds for each component of an attribute on top of its
+ * stored-type values: the int32 value it decodes an integer or quantised
+ * attribute to. Every attribute is charged it, including a float32 one stored
+ * without quantisation, which the decoder does not convert.
+ */
+const DRACO_PORTABLE_BYTES_PER_COMPONENT = 4;
+
+/**
  * Read the Draco stream's header and attribute descriptors, before the
- * decoder is loaded, and return the bytes one point of every attribute in the
- * stream takes at its stored type.
+ * decoder is loaded, and return the bytes the decoder holds for one point of
+ * every attribute in the stream: each component at its stored type plus
+ * {@link DRACO_PORTABLE_BYTES_PER_COMPONENT}.
  *
  * The decoder decodes every attribute in the stream, so an attribute the
- * extension does not name is refused. Each semantic the decode reads must be
- * in the stream with the component count and data type the decode accepts
- * for it, the same checks the decode applies to the decoded attribute.
+ * extension does not name is refused. Each semantic the extension names must
+ * be in the stream with the component count and data type the decode accepts
+ * for it, the same checks the decode applies to a decoded attribute. This
+ * holds for a semantic the decode does not read (RGB beside RGBA, or BATCH_ID
+ * when batch metadata is dropped), because the decoder decodes it all the
+ * same.
  */
-function readDracoStreamAttributes(buffer: ArrayBuffer, plan: DracoPlan, pointsLength: number, keepBatchMetadata: boolean): number {
+function readDracoStreamAttributes(buffer: ArrayBuffer, plan: DracoPlan, pointsLength: number): number {
   const header = readDracoPointCloudHeader(new Uint8Array(buffer, plan.start, plan.byteLength), pointsLength);
   const { ids } = plan;
-  const read: PntsDracoSemantic[] = [];
-  if (ids.POSITION !== undefined) read.push('POSITION');
-  if (ids.RGBA !== undefined) read.push('RGBA');
-  else if (ids.RGB !== undefined) read.push('RGB');
-  if (ids.NORMAL !== undefined) read.push('NORMAL');
-  if (keepBatchMetadata && ids.BATCH_ID !== undefined) read.push('BATCH_ID');
-  for (const semantic of read) {
-    const id = ids[semantic] as number;
+  for (const semantic of Object.keys(DRACO_SEMANTIC_LAYOUT) as PntsDracoSemantic[]) {
+    const id = ids[semantic];
+    if (id === undefined) continue;
     const found = header.attributes.find((a) => a.uniqueId === id);
     if (found === undefined) {
       throw new LoadError('malformed-file', `PNTS: the Draco stream has no attribute ${id} for ${semantic}.`);
@@ -828,7 +836,7 @@ function readDracoStreamAttributes(buffer: ArrayBuffer, plan: DracoPlan, pointsL
         `PNTS: the Draco stream holds attribute ${attribute.uniqueId}, which ${DRACO_EXTENSION} does not name.`,
       );
     }
-    bytesPerPoint += attribute.bytesPerPoint;
+    bytesPerPoint += attribute.bytesPerPoint + attribute.components * DRACO_PORTABLE_BYTES_PER_COMPONENT;
   }
   return bytesPerPoint;
 }
@@ -1017,19 +1025,23 @@ function readPntsLayout(buffer: ArrayBuffer, options: ParsePntsOptions, decodesD
   // decoded-only check. Bound body + decoded against the budget.
   //
   // A Draco tile is charged its stream again, every attribute in the stream at
-  // its stored size, and its decoded bytes DRACO_DECODE_COPIES times. The
-  // stream is copied into the decoder's heap. The decoder decodes every
-  // attribute the stream declares, not only the ones the extension names, so
-  // the attributes are read from the stream's descriptors here, before the
-  // decoder is loaded. While one attribute is copied out, the decoder still
-  // holds every attribute, the copy-out buffer in its heap and the JavaScript
-  // copy of that buffer are both live, and the attributes already copied out
-  // sit alongside. The decoder's heap keeps its largest size while the thread
-  // that runs it lives (a tileset's Draco worker closes with the tileset), so
-  // this bounds one tile's decode, not what is held after it.
+  // its stored size plus an int32 value a component, and its decoded bytes
+  // DRACO_DECODE_COPIES times. The stream is copied into the decoder's heap.
+  // The decoder decodes every attribute the stream declares, not only the ones
+  // the decode reads, so the attributes are read from the stream's descriptors
+  // here, before the decoder is loaded. For every semantic the decode reads,
+  // the decoder's charge is at least its decoded size. Other working memory
+  // of the decoder, such as its entropy-decoding tables and the rounding of
+  // its heap growth, is not charged. While one attribute is copied out, the
+  // decoder still holds every attribute, the copy-out buffer in its heap and
+  // the JavaScript copy of that buffer are both live, and the attributes
+  // already copied out sit alongside. The decoder's heap keeps its largest
+  // size while the thread that runs it lives (a tileset's Draco worker closes
+  // with the tileset), so this charge covers one tile's decode, not what is
+  // held after it.
   const maxDecodedBytes = options.maxDecodedBytes ?? MAX_PNTS_DECODED_BYTES;
   const dracoAttributeBytes =
-    draco === null ? 0 : pointsLength * readDracoStreamAttributes(buffer, draco, pointsLength, keepBatchMetadata);
+    draco === null ? 0 : pointsLength * readDracoStreamAttributes(buffer, draco, pointsLength);
   const decodedBytes = pointsLength * decodedBytesPerPoint(ft, draco) * (draco === null ? 1 : DRACO_DECODE_COPIES);
   const peakBytes = byteLength + (draco === null ? 0 : draco.byteLength + dracoAttributeBytes) + decodedBytes;
   if (peakBytes > maxDecodedBytes) {

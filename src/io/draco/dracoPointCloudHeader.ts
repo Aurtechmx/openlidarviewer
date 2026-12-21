@@ -80,8 +80,8 @@ const ENDS_INSIDE = 'the Draco stream ends inside its attribute descriptors.';
 
 /**
  * Read an unsigned Draco varint at `at`: seven bits a byte, least significant
- * group first, the top bit set on every byte but the last. A value past 32
- * bits is refused, because the decoder would wrap it.
+ * group first, the top bit set on every byte but the last. The decoder wraps a
+ * value past 32 bits; it is refused here. The encoder never writes one.
  */
 function readVarint(stream: Uint8Array, at: number): { value: number; next: number } {
   let value = 0;
@@ -165,6 +165,8 @@ function readAttributeDescriptors(stream: Uint8Array): DracoAttributeDescriptor[
     if (components === 0) bad('a Draco attribute descriptor declares no components.');
     const id = readVarint(stream, at + 4);
     at = id.next;
+    // The decoder looks an id up by its first match; an id held twice is
+    // refused here. The encoder never writes one.
     if (ids.has(id.value)) bad(`the Draco stream holds attribute ${id.value} twice.`);
     ids.add(id.value);
     attributes.push({ attributeType, dataType, components, uniqueId: id.value, bytesPerPoint: components * typeBytes });
