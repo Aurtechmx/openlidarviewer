@@ -9,7 +9,10 @@ import { describe, expect, it } from 'vitest';
 import { crc32 } from '../src/convert/zipStore';
 import { LoadError } from '../src/io/loadErrors';
 import { loadLas } from '../src/io/loadLas';
-import { scanFromZip, zipScanTooLargeMessage } from '../src/io/unzipScan';
+import { scanFromZip, zipScanReadLimits, zipScanTooLargeMessage } from '../src/io/unzipScan';
+import { MAX_WHOLE_FILE_BYTES } from '../src/io/loadPlan';
+import { readZipDirectory, zipEntryBlob } from '../src/io/zipRead';
+import { SparseBlob, zip64Layout, zipBytes } from './helpers/zip64Writer';
 import { isZipScanCandidate } from '../src/io/gzipMagic';
 import { archiveNameOf, readFromArchiveText } from '../src/io/archiveSource';
 import { buildDatasetSummary } from '../src/report/ReportMetadataSection';
@@ -219,8 +222,37 @@ describe('opening a scan inside a .zip', () => {
     expect(err.message).toBe('"a.laz" in this ZIP uses a compression method OLV does not read. Only stored and deflated files are opened; extract it and open the file.');
   });
 
-  it('refuses a ZIP64 archive', async () => {
-    const err = await refusal(scanFromZip(await zipFile([{ name: 'a.las', data: fixture('tiny.las') }], 'site.zip', { count: 0xffff })));
-    expect(err.message).toBe('This ZIP uses the ZIP64 format, which OLV does not read. Extract the scan and open it.');
+  it('opens a stored scan from a ZIP64 archive', async () => {
+    const las = fixture('tiny.las');
+    const zip = new File([zipBytes(zip64Layout([{ name: 'survey/a.las', data: las }])) as BlobPart], 'site.zip');
+    const out = await scanFromZip(zip);
+    expect(out.name).toBe('a.las');
+    expect(new Uint8Array(await out.arrayBuffer())).toEqual(las);
+  });
+
+  it('opens a deflated scan from a ZIP64 archive', async () => {
+    const las = fixture('tiny.las');
+    const packed = await deflateRaw(las);
+    const zip = new File([zipBytes(zip64Layout([{ name: 'a.las', data: packed, method: 8, size: las.length, crc: crc32(las) }])) as BlobPart], 'site.zip');
+    expect(new Uint8Array(await (await scanFromZip(zip)).arrayBuffer())).toEqual(las);
+  });
+
+  it('still refuses a deflated scan over 1 GiB in a ZIP64 archive', async () => {
+    // A tool that compresses a large LAS writes a deflated entry; it is
+    // unpacked in memory, so the 1 GiB cap holds whatever the archive format.
+    const size = 5 * 1024 ** 3;
+    const layout = zip64Layout([{ name: 'big.las', length: Math.ceil(size / 1000), method: 8, size }]);
+    const err = await refusal(scanFromZip(SparseBlob.of(layout).asBlob() as File));
+    expect(err.message).toBe(zipScanTooLargeMessage('big.las', MAX_WHOLE_FILE_BYTES));
+    expect(err.category).toBe('memory-constraint');
+  });
+
+  it('reads a stored scan over 4 GiB with the zipped-scan limits, as a slice of the archive', async () => {
+    const size = 5 * 1024 ** 3;
+    const blob = SparseBlob.of(zip64Layout([{ name: 'big.las', length: size, head: enc('LASF') }])).asBlob();
+    const [entry] = await readZipDirectory(blob, zipScanReadLimits(MAX_WHOLE_FILE_BYTES));
+    const part = await zipEntryBlob(blob, entry!);
+    expect(part.size).toBe(size);
+    expect(new TextDecoder().decode(await part.slice(0, 4).arrayBuffer())).toBe('LASF');
   });
 });

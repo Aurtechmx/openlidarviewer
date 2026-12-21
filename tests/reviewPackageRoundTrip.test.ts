@@ -7,6 +7,7 @@ import { buildZip } from '../src/convert/zipStore';
 import { buildReviewPackage, sha256OfBytes, type ReviewPackageInput } from '../src/review/buildPackage';
 import { openReviewPackage, ReviewPackageError } from '../src/review/openPackage';
 import { readZipDirectory, readZipEntry } from '../src/io/zipRead';
+import { SparseBlob, zip64Layout, zipBlob } from './helpers/zip64Writer';
 
 const enc = (s: string) => new TextEncoder().encode(s);
 
@@ -76,6 +77,25 @@ describe('review package round trip', () => {
     const pkg = await openReviewPackage(await withMember(blob, 'views/v1.png', new Uint8Array([1, 2, 3, 4, 5])));
     expect(await pkg.readArtifact('views/v1.png')).toMatchObject({ ok: false, reason: 'digest' });
     expect((await pkg.readArtifact('report/report.pdf')).ok).toBe(true);
+  });
+
+  it('opens a package rewritten as a ZIP64 archive', async () => {
+    const { blob, manifest } = await buildReviewPackage(await input(true));
+    const dir = await readZipDirectory(blob);
+    const entries = [];
+    for (const e of dir) entries.push({ name: e.name, data: await readZipEntry(blob, e) });
+    const pkg = await openReviewPackage(zipBlob(zip64Layout(entries)));
+    expect(pkg.manifest).toEqual(manifest);
+    for (const a of manifest.artifacts.filter((x) => x.type !== 'source')) expect((await pkg.readArtifact(a.path)).ok).toBe(true);
+    expect((await pkg.sourceFile('s1'))?.size).toBe(5000);
+  });
+
+  it('refuses a ZIP64 package that unpacks to more than 4 GiB', async () => {
+    const big = SparseBlob.of(zip64Layout([
+      { name: 'review.json', data: enc('{}') },
+      { name: 'sources/scan.laz', length: 5 * 1024 ** 3 },
+    ]));
+    await expect(openReviewPackage(big.asBlob())).rejects.toThrow(/unpacks to more data than is allowed/);
   });
 
   it('refuses a ZIP with no manifest, naming why', async () => {
