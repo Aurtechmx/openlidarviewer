@@ -208,7 +208,7 @@ at each point, the EPSG transformation PROJ 9.8.1 selects there or its
 inverse, and the layer info names each one with its published accuracy. The
 null transformations leave longitude and latitude unchanged, so the datum
 difference stays in the image. The geocentric translations for NAD83 in Hawaii
-(EPSG:1252, 4 m) and the Aleutian Islands (EPSG:1251, 8 m) move positions by
+(EPSG:1252, 4 m) and the Aleutian Islands west of 172.54° W (EPSG:1251, 8 m) move positions by
 about 0.7 m and 0.9 m. A NAD83 image that lies partly or wholly outside the
 area of use of every NAD83 to WGS 84 transformation, as in Puerto Rico, is
 refused; for the other datums the layer info says where no transformation
@@ -316,7 +316,7 @@ GeoJSON metadata name the one at the scan origin with its published accuracy:
 |---|---|---|
 | NAD83 | NAD83 to WGS 84 (1), EPSG:1188 | 4 m |
 | NAD83, Hawaii | NAD83 to WGS 84 (3), EPSG:1252, geocentric translation | 4 m |
-| NAD83, Aleutian Islands | NAD83 to WGS 84 (2), EPSG:1251, geocentric translation | 8 m |
+| NAD83, Aleutian Islands west of 172.54° W | NAD83 to WGS 84 (2), EPSG:1251, geocentric translation | 8 m |
 | NAD83(2011) | NAD83(2011) to WGS 84 (1), EPSG:9774 | 2 m |
 | ETRS89 | ETRS89 to WGS 84 (1), EPSG:1149 | 1 m |
 | Slovenia 1996 (EPSG:3794) | Slovenia 1996 to WGS 84 (1), EPSG:15976 | 1 m |
@@ -329,8 +329,10 @@ All but EPSG:1252 and 1251 are null transformations, so the coordinates are
 unchanged and differ from WGS 84 by about 1 to 2 m for NAD83 and, at epoch
 2026.75, about 0.9 m for ETRS89, 0.4 m for GDA2020, 2.0 m for GDA94 and 1 m
 for NZGD2000, growing every year. None is time-dependent. PROJ picks the
-operation by its area of use and accuracy; outside every area of use no
-transformation is applied, and the export says so. The results agree with
+operation by its area of use and accuracy; a point outside every area of use
+is not transformed. When no transformation applies at the scan origin, the
+note says so and, for NAD83, names the geocentric translations that apply
+elsewhere. The results agree with
 PROJ 9.8.1 `cs2cs` to 1 mm at 35 geographic and 16 projected test points
 ([references](../validation/external-oracles/datum-wgs84/references/datum-to-wgs84.json)). British National
 Grid, CH1903+ and S-JTSK use an approximate Helmert shift and carry no datum

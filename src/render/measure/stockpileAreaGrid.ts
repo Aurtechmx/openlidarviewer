@@ -148,7 +148,7 @@ export interface StockpileCell {
   readonly surfaceZ: number;
   /** Points that fell in the cell. */
   readonly support: number;
-  /** Local surface spread (NMAD of the detrended cell heights), source unit; 0 when <2 points. */
+  /** Local surface spread (NMAD of the detrended cell heights, or of the raw heights where the cell's range holds its height), source unit; 0 when <2 points. */
   readonly spread: number;
   /**
    * The curvature term: surfaceZ minus the plain median of the cell heights,
@@ -1052,9 +1052,9 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
   // cellQuadratics) and d the offset from the centroid of the cell's part
   // inside the footprint, each cell takes the median of z - 1/2 d^T H d and
   // adds back that quadratic's mean over the part, 1/2 (Hxx Mxx + 2 Hxy Mxy +
-  // Hyy Myy) with M the part's second moments per unit area. For a quadratic
-  // surface the result is the area mean of a whole cell whatever the point
-  // layout and noise level; on a plane it is the plain median. The spread is
+  // Hyy Myy) with M the part's second moments per unit area. For a noise-free
+  // quadratic surface the result is the area mean of a whole cell whatever the
+  // point layout; on a plane it is the plain median. The spread is
   // taken from the same detrended heights, or from the raw heights where the
   // range of the cell's heights holds the result. The linear part stays in the
   // heights: removing it with a gradient from neighbouring medians added

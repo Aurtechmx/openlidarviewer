@@ -159,7 +159,7 @@ function maximalResult(): AnalyseContoursResult {
 const MAX_OPTS = {
   ...OPTS,
   classScope: 'Ground + Road (classes 2, 11) - 82% of points',
-  contourMethod: 'olv.contour.generalize.terrain-adaptive@1',
+  contourMethod: 'olv.contour.generalize.terrain-adaptive@2',
   deliverablePurpose: 'engineering-preview',
   exportPermit: {
     status: 'exploratory',

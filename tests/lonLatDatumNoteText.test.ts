@@ -21,7 +21,7 @@ const NOTES: [kind: 'geographic' | 'projected', epsg: number, x: number, y: numb
   ["geographic", 4269, 178, 52,
     "Approximate positions (up to 8 m): the source CRS is on NAD83. Datum transformation applied: NAD83 to WGS 84 (2) (EPSG:1251), a geocentric translation with a published accuracy of 8 m. Each point takes the transformation PROJ selects where it lies, so points elsewhere in the scan can take another one or none."],
   ["geographic", 4269, -66.1, 18.4,
-    "Approximate positions (about 1 to 2 m): the source CRS is on NAD83. NAD83 is treated here as identical to WGS 84, but the two differ by about 1 to 2 m (0.9 to 1.6 m for NAD83(2011) against WGS 84 in the conterminous United States in 2026); no NAD83 to WGS 84 transformation was applied. No EPSG transformation to WGS 84 applies at the scan origin; a point inside the area of use of one takes it."],
+    "Approximate positions (up to 8 m): the source CRS is on NAD83. No EPSG transformation to WGS 84 applies at the scan origin, so positions there are unchanged. NAD83 and WGS 84 differ by about 1 to 2 m (0.9 to 1.6 m for NAD83(2011) against WGS 84 in the conterminous United States in 2026). A point inside the area of use of NAD83 to WGS 84 (3) (EPSG:1252, 4 m) or NAD83 to WGS 84 (2) (EPSG:1251, 8 m) is moved by that geocentric translation."],
   ["geographic", 6318, -100, 40,
     "Approximate positions (about 1 to 2 m): the source CRS is on NAD83. Datum transformation applied: NAD83(2011) to WGS 84 (1) (EPSG:9774), a null transformation with a published accuracy of 2 m, so the longitude and latitude are unchanged. NAD83 and WGS 84 differ by about 1 to 2 m (0.9 to 1.6 m for NAD83(2011) against WGS 84 in the conterminous United States in 2026)."],
   ["geographic", 6318, 10, 50,

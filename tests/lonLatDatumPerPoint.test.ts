@@ -47,6 +47,10 @@ describe('per-point datum transformation', () => {
     const [lon, lat] = applyWgs84Transformation(t, -152, 20);
     expect(moved[0]).toBeCloseTo(lon, 12);
     expect(moved[1]).toBeCloseTo(lat, 12);
-    expect(r.datumCaveat).toContain('No EPSG transformation to WGS 84 applies at the scan origin; a point inside the area of use of one takes it.');
+    expect(r.datumCaveat).toContain('No EPSG transformation to WGS 84 applies at the scan origin, so positions there are unchanged.');
+    expect(r.datumCaveat).toContain('NAD83 to WGS 84 (3) (EPSG:1252, 4 m)');
+    expect(r.datumCaveat).toContain('NAD83 to WGS 84 (2) (EPSG:1251, 8 m)');
+    expect(r.datumCaveat).toMatch(/^Approximate positions \(up to 8 m\)/);
+    expect(r.datumCaveat).not.toContain('no NAD83 to WGS 84 transformation was applied');
   });
 });

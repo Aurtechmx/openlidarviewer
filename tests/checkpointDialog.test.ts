@@ -49,7 +49,7 @@ describe('checkpoint result lines', () => {
     const a = pooled(split);
     expect(a).toContain('median (nearest rank) 1.000 m');
     expect(a).toContain('95th percentile of |difference| 3.000 m (nearest rank).');
-    expect(a).toContain('NMAD 0.000 m');
+    expect(a).toContain('NMAD (about the nearest-rank median) 0.000 m');
     expect(a).toMatch(/NMAD is zero even though the residuals vary\.$/);
     expect(pooled(split.map((z) => -z))).toMatch(/median \(nearest rank\) -3\.000 m.*NMAD is zero even though the residuals vary\.$/);
     const constant = pooled(Array(20).fill(-0.25));

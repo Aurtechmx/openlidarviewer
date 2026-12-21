@@ -178,6 +178,11 @@ function expectNote(note: string | null, t: Wgs84Transformation | null, label: s
     expect(note, label).toContain(`Datum transformation applied: ${t.name} (EPSG:${t.epsg})`);
     expect(note, label).toContain(`published accuracy of ${t.accuracyMetres} m`);
     expect(note, label).not.toMatch(/transformation was applied/);
+  } else if (label.startsWith('EPSG:4269 ')) {
+    // NAD83 has geocentric translations elsewhere, so the note says positions
+    // at the origin are unchanged and names those translations.
+    expect(note, label).toContain('No EPSG transformation to WGS 84 applies at the scan origin, so positions there are unchanged.');
+    expect(note, label).not.toMatch(/transformation was applied/);
   } else {
     expect(note, label).toMatch(/no .* to WGS 84 transformation was applied/);
     expect(note, label).not.toMatch(/EPSG:\d+\)/);

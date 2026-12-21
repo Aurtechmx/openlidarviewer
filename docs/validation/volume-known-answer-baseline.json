@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "label": "volume-known-answer-baseline",
   "generatedAt": "2026-12-21",
-  "revision": "fix/volume-band-curvature",
+  "revision": "79c0df43a",
   "test": "tests/benchmark/volumeKnownAnswerBaseline.test.ts",
   "runCommand": "npx vitest run tests/benchmark/volumeKnownAnswerBaseline.test.ts",
   "method": "olv.volume.stockpile@5",

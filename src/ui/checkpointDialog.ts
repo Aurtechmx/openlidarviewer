@@ -60,7 +60,7 @@ function statsLine(s: AccuracyStats, u: string): string {
     (s.maxAbsResidual > Math.abs(s.medianResidual) || (s.bias !== null && Math.abs(s.bias - s.medianResidual) > 1e-12 * Math.max(1, s.maxAbsResidual)))
     ? ' NMAD is zero even though the residuals vary.'
     : '';
-  return `RMSE ${f(s.rmse)} ${u}, mean ${f(s.bias)} ${u}${ci}, median (nearest rank) ${f(s.medianResidual)} ${u}, NMAD ${f(s.nmad)} ${u}, 95th percentile of |difference| ${f(s.p95AbsResidual)} ${u} (nearest rank).${note}`;
+  return `RMSE ${f(s.rmse)} ${u}, mean ${f(s.bias)} ${u}${ci}, median (nearest rank) ${f(s.medianResidual)} ${u}, NMAD (about the nearest-rank median) ${f(s.nmad)} ${u}, 95th percentile of |difference| ${f(s.p95AbsResidual)} ${u} (nearest rank).${note}`;
 }
 
 /**

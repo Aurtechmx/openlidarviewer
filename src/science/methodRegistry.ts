@@ -480,7 +480,7 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
     name: 'Area-weighted stockpile volume (grid integration)',
     summary:
       'Cut-fill volume by integrating over a regular horizontal grid: each cell ' +
-      'contributes its polygon-clipped area times a robust surface height ' +
+      'contributes its polygon-clipped area times a median-based surface height ' +
       'above the base, so area weighting removes unequal weighting between cells; ' +
       'within-cell sampling, steps and creases can still bias the estimate. ' +
       'Unobserved cells reduce reported coverage rather than reading as zero. ' +
@@ -760,7 +760,7 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
   },
   'olv.contour.generalize.terrain-adaptive': {
     id: 'olv.contour.generalize.terrain-adaptive',
-    version: 1,
+    version: 2,
     name: 'Terrain-adaptive contour generalization',
     summary:
       'Cartographic generalization whose Douglas–Peucker tolerance is scaled per ' +

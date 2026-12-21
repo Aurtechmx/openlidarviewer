@@ -54,7 +54,7 @@ afterAll(() => {
   const next = {
     ...baseline,
     generatedAt: new Date().toISOString().slice(0, 10),
-    revision: 'fix/volume-band-curvature',
+    revision: '79c0df43a',
     method: CUT_FILL_VOLUME_METHOD,
     cases: baseline.cases.map((c) => ({ ...c, ...measured.get(c.id) })),
   };

@@ -40,7 +40,7 @@ const ROOTS = ['src', 'tests', 'scripts', 'docs'].map((d) => join(ROOT, d));
  * The current release's own documents stay in scope: they describe a tree that
  * has not shipped yet, so correcting them is the point.
  */
-const SHIPPED_DOC = /docs\/releases\/(RELEASE_NOTES|KNOWN_LIMITATIONS|VALIDATION_REPORT|REPRODUCIBILITY)_v0\.(?!7\.0-alpha\.1)/;
+const SHIPPED_DOC = /docs\/releases\/(?:archive\/)?(RELEASE_NOTES|KNOWN_LIMITATIONS|VALIDATION_REPORT|REPRODUCIBILITY)_v0\.(?!7\.0-alpha\.1)/;
 /**
  * Results of a frozen validation protocol, kept byte-identical once a later
  * method version supersedes them. Each names the versions it was run on, and

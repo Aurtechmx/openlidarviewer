@@ -16,7 +16,8 @@
  * counts are pinned below and copied into
  * docs/validation/volume-band-curvature-results.json. The held-out check of
  * that protocol is tests/benchmark/volumeBandCurvatureHeldOut.test.ts.
- * OLV_UPDATE_BASELINE=1 rewrites the record from this run.
+ * OLV_UPDATE_BASELINE=1 rewrites the record only while the shipping methods
+ * are the ones it names.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';

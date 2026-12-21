@@ -118,7 +118,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - The first download of a page load inside an in-app browser (Facebook, Messenger, Instagram, LinkedIn, Line, WeChat, TikTok, Snapchat or an Android WebView, read from the user agent) shows a notice that downloads may not save there and to open the page in Safari or Chrome. The download still runs.
 - A tab left open across a new deploy notices the new version when shown again, or within 35 minutes while it stays in front (checked at most once every 30 minutes), and offers a reload that first says what it would discard. The page is not reloaded on its own.
 
-- KML and GeoJSON exports from a scan on NAD83, NAD83(2011), ETRS89, GDA94, GDA2020, NZGD2000 or RGF93 v1 apply the EPSG transformation to WGS 84 that PROJ 9.8.1 selects at each point, and state its code and published accuracy.
+- KML and GeoJSON exports from a scan on NAD83, NAD83(2011), ETRS89, Slovenia 1996, GDA94, GDA2020, NZGD2000 or RGF93 v1 apply the EPSG transformation to WGS 84 that PROJ 9.8.1 selects at each point, and state its code and published accuracy.
 - An image layer is reprojected between WGS 84 and NAD83, NAD83(2011), ETRS89, Slovenia 1996, GDA94, GDA2020, NZGD2000 or RGF93 by the same transformations, and the layer info names each one with its published accuracy.
 - Volumes take out the curvature of the surface inside each grid cell, where a plain median reads a cap high and a bowl low. With a known base the ± band is a 68% interval for independent height noise and curvature inside a cell.
 

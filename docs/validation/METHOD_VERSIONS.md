@@ -9,7 +9,7 @@ The Contour Studio geometry products carry these method ids on the product and i
 - `olv.contour.analytical@2`: exact isolines of the terrain grid (marching squares, cell-centre registration). No smoothing or displacement. Levels are multiples of the interval in world elevation; `@1` placed them on multiples in the recentred local frame, which put a 5-unit interval at 334, 339, … whenever the floored origin was not itself a multiple.
 - `olv.contour.generalize@1`: the shipped cartographic generalization: simplification at a bounded per-purpose tolerance (each Contour Studio purpose maps to a tolerance in grid cells) followed by Chaikin corner-cutting. This is the id stamped on every generalized Contour Studio export.
 - `olv.contour.generalize.dp@2`: a Douglas to Peucker variant with a fixed tolerance, available in the geometry-product library. It measures each vertex against the finite chord between the kept endpoints, so a bend that lies beyond either end of the chord is kept when it is farther than the tolerance; `@1` measured against the infinite line through the endpoints and could drop such a bend, leaving a displacement above the tolerance.
-- `olv.contour.generalize.terrain-adaptive@1`: a per-feature variant that scales tolerance by support, confidence, closure, and length within a bounded band, then applies the same Chaikin corner-cutting. This is the id stamped when a surface selects terrain-aware generalization, which reaches the shipped export path.
+- `olv.contour.generalize.terrain-adaptive@2`: a per-feature variant that scales tolerance by support, confidence, closure, and length within a bounded band, then applies the same Chaikin corner-cutting. This is the id stamped when a surface selects terrain-aware generalization, which reaches the shipped export path. Its simplification measures against the finite chord, as `olv.contour.generalize.dp@2` does; `@1` measured against the infinite line.
 
 These ids are stamped by the geometry-product builders.
 
@@ -29,9 +29,11 @@ A terrain record names the ground path that ran: `olv.ground.asprs-class2@1` whe
 
 `olv.volume.stockpile-area-grid@6` takes each covered cell's height as the median of its heights with the local quadratic surface taken out, plus that quadratic's mean over the cell, and corrects a gap thinner than the point spacing by the same local model; `@5` used the plain median, which reads high on a cap and low in a bowl. `olv.volume.stockpile@5` integrates that grid; `@4` integrated the `@5` grid. The coverage of the band is in `docs/validation/volume-band-curvature-results.json`.
 
+The cell spread changed after the held-out run recorded in `volume-band-curvature-results.json`, before release, under the same `@6`: a cell whose modelled height lies outside the range of its heights, or whose heights are all equal, takes the NMAD of its raw heights. The held-out result reproduces unchanged under it; `tests/benchmark/volumeBandCurvatureHeldOut.test.ts` compares the whole record.
+
 ## Stable-ground cell selection (unreleased)
 
-`olv.change.stable-ground-offset@2` selects the cells whose centre, origin plus (index + 0.5) cells, lies inside or on the edge of the stable box, comparing those centres with the box edges directly. `@1` computed the index range by dividing the box edges by the cell size, and at a projected origin such as an easting of 500,000 m the rounding could leave out a whole edge row or column. The statistics over the selected cells are unchanged.
+`olv.change.stable-ground-offset@2` selects the cells whose centre, origin plus (index + 0.5) cells, lies inside or on the edge of the stable box, comparing those centres with the box edges directly. `@1` computed the index range by dividing the box edges by the cell size, and at a projected origin such as an easting of 500,000 m the rounding could leave out a whole edge row or column. The statistics over the selected cells are unchanged. `olv.change.stable-ground-correction@1` subtracts the median over the cells `@2` selects, so a corrected volume can change with the selection.
 
 ## Stability rule
 

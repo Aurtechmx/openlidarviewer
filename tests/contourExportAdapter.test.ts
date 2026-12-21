@@ -165,7 +165,7 @@ describe('ContourExportAdapter — gated dispatch', () => {
     const { host, calls } = fakeHost();
     new ContourExportAdapter(host).handle(
       'svg', btn(),
-      intent({ shapeStyle: 'generalized', methodId: 'olv.contour.generalize.terrain-adaptive', methodTag: 'olv.contour.generalize.terrain-adaptive@1', purpose: 'Presentation Map' }),
+      intent({ shapeStyle: 'generalized', methodId: 'olv.contour.generalize.terrain-adaptive', methodTag: 'olv.contour.generalize.terrain-adaptive@2', purpose: 'Presentation Map' }),
       okFrame,
     );
     expect(calls.vector[0].fmt).toBe('svg');

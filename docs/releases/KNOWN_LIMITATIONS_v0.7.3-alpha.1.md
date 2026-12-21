@@ -96,9 +96,10 @@ pass 1 mm is refused.
 KML and GeoJSON exports apply the EPSG transformation to WGS 84 that PROJ
 9.8.1 selects for the scan's datum at each point, and state the code and
 published accuracy, 1 to 8 m. Except NAD83 to WGS 84 (2) and (3), for the
-Aleutian Islands and Hawaii, these are null transformations: the coordinates
-are unchanged and differ from WGS 84 by up to the stated accuracy. Outside
-every area of use no transformation is applied, and the export says so. OLV
+western Aleutian Islands and Hawaii, these are null transformations: the
+coordinates are unchanged and differ from WGS 84 by about 1 to 2 m, more each
+year for a datum fixed to its plate. A point outside every area of use is not
+transformed, and the export says so. OLV
 has no geoid model. Compass, hillshade, sun shading and aspect azimuths are measured from
 grid north. The view cube, Sun shading and the Relief (hillshade) tile state the
 angle to true north at the scan centre, and a distance bearing gives its bearing

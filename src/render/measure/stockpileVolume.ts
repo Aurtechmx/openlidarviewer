@@ -14,7 +14,8 @@
  *   1. SURFACE term: the volume integrates each grid cell's median height
  *      with the local curvature taken out (stockpileAreaGrid.ts), and the
  *      term is sqrt(Σ a_c² · Var(median_c)), Var(median_c) = v_n · NMAD_c² /
- *      (d_n · n_c) for normal heights with NMAD_c from the detrended heights,
+ *      (d_n · n_c) for normal heights with NMAD_c from the detrended heights
+ *      (or the raw heights where the cell's range holds its height),
  *      a single-return cell taking the pooled per-point variance, and a_c the
  *      cell's area plus the interpolated area its median carries. Measured
  *      coverage: docs/validation/volume-band-curvature-results.json. Sparse

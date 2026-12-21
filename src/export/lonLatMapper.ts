@@ -248,8 +248,18 @@ function transformationAt(
     const others = shifts ? ' Each point takes the transformation PROJ selects where it lies, so points elsewhere in the scan can take another one or none.' : '';
     return { select, caveat: appliedTransformationNote(family, t) + others };
   }
-  const inside = shifts ? ' No EPSG transformation to WGS 84 applies at the scan origin; a point inside the area of use of one takes it.' : '';
-  return { select, caveat: gateCaveat === null ? (inside ? inside.trim() : null) : gateCaveat + inside };
+  if (!shifts) return { select, caveat: gateCaveat };
+  // The gate's note says no transformation was applied, which is not true of
+  // points inside the area of use of a geocentric translation.
+  const moved = operations.filter((o) => o.method === 'geocentric-translation');
+  const widest = Math.max(...moved.map((o) => o.accuracyMetres));
+  const list = moved.map((o) => `${o.name} (EPSG:${o.epsg}, ${o.accuracyMetres} m)`).join(' or ');
+  return {
+    select,
+    caveat: `Approximate positions (up to ${widest} m): the source CRS is on ${DATUM_LABEL[family]}. No EPSG transformation `
+      + `to WGS 84 applies at the scan origin, so positions there are unchanged. ${driftSentence(family)} A point inside `
+      + `the area of use of ${list} is moved by that geocentric translation.`,
+  };
 }
 
 /** Apply the transformation that holds at a converted point, when there is one. */
