@@ -484,6 +484,9 @@ function chunkEmissionGuard(devFlags: boolean, testSeam: boolean) {
     'src/io/draco/dracoQuantization.ts',
     'src/io/draco/gltfDracoDecode.ts',
     'src/io/draco/pntsDracoDecode.ts',
+    // The meshopt decoder must only arrive when a meshopt-compressed glTF is opened.
+    '/three/examples/jsm/libs/meshopt_decoder',
+    'src/io/meshopt/gltfMeshoptDecode.ts',
     // Visual Export Studio orchestration must only arrive via export chunk.
     'src/export/index.ts',
     'src/export/ExportRegistry.ts',

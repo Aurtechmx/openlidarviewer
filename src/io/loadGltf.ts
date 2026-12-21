@@ -18,10 +18,12 @@
 
 import { parse } from '@loaders.gl/core';
 import { loadGltfDracoDecode } from './draco/lazyChunks';
+import { loadGltfMeshoptDecode } from './meshopt/lazyChunks';
+import { planGltfMeshopt, type MeshoptPlan } from './meshopt/gltfMeshoptPlan';
 import { GLTFLoader, postProcessGLTF } from '@loaders.gl/gltf';
 import { LOCAL_ONLY_LOADER_OPTIONS } from './loaderConfig';
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { PointCloud, type DracoPositionStep } from '../model/PointCloud';
+import { PointCloud, type DracoPositionStep, type StoredPositionStep } from '../model/PointCloud';
 import { formatSpecificationCrs } from '../geo/CoordinateTypes';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
 import { authoredNormals } from './authoredNormals';
@@ -285,6 +287,60 @@ function placedDracoStep(
   return { step: largest, largestAxis: largest - smallest > largest * 1e-9 };
 }
 
+/** The step an integer POSITION accessor stores its values at, in the accessor's units; undefined for float. */
+function integerStep(accessor: GltfAccessor): number | undefined {
+  const v = accessor.value;
+  if (v instanceof Float32Array) return undefined;
+  if (!accessor.normalized) return 1;
+  if (v instanceof Int8Array) return 1 / 127;
+  if (v instanceof Uint8Array) return 1 / 255;
+  if (v instanceof Int16Array) return 1 / 32767;
+  return 1 / 65535;
+}
+
+/**
+ * The largest step the placed positions are stored at, in the scan's units:
+ * one integer unit for KHR_mesh_quantization positions, the rounding step of
+ * the meshopt EXPONENTIAL filter (`exponential`, by accessor index) for float
+ * ones, each times the length its transform gives a unit step along a local
+ * axis. A skinned vertex moves by a weighted mean of its joints' matrices,
+ * which lengthens a step by no more than the largest of them does. Undefined
+ * when no placed primitive's positions are stored at a step the file states.
+ */
+function placedStoredStep(
+  placed: readonly PlacedPrimitive[],
+  exponential: ReadonlyMap<number, { step: number; varies: boolean }> | undefined,
+  accessors: readonly GltfAccessor[] | undefined,
+): StoredPositionStep | undefined {
+  const byAccessor = new Map<GltfAccessor, { step: number; varies: boolean }>();
+  for (const [index, step] of exponential ?? []) {
+    const accessor = accessors?.[index];
+    if (accessor) byAccessor.set(accessor, step);
+  }
+  let largest = 0;
+  let smallest = Infinity;
+  let varies = false;
+  for (const p of placed) {
+    const accessor = p.primitive.attributes.POSITION as GltfAccessor;
+    const draco = p.primitive.extensions?.[DRACO_EXTENSION] !== undefined;
+    const unit = draco ? undefined : integerStep(accessor);
+    const stored = unit === undefined ? byAccessor.get(accessor) : { step: unit, varies: false };
+    if (!stored || p.vertexCount === 0) continue;
+    varies ||= stored.varies;
+    const matrices = p.skin ? p.skin.jointMatrices : p.world.elements;
+    for (let m = 0; m < matrices.length; m += 16) {
+      for (let axis = m; axis < m + 12; axis += 4) {
+        const s = stored.step * Math.hypot(matrices[axis], matrices[axis + 1], matrices[axis + 2]);
+        if (!Number.isFinite(s)) return undefined;
+        largest = Math.max(largest, s);
+        smallest = Math.min(smallest, s);
+      }
+    }
+  }
+  if (!(largest > 0)) return undefined;
+  return { step: largest, largest: varies || largest - smallest > largest * 1e-9 };
+}
+
 /**
  * Recursively list the mesh primitives a node and its descendants place, with
  * each node's world matrix, and refuse the walk once their summed vertex count
@@ -488,8 +544,8 @@ const NO_JSON_CHUNK_MESSAGE = 'This GLB has no readable JSON chunk.';
 interface GlbChunks {
   /** The one JSON chunk's bytes. */
   readonly json: Uint8Array;
-  /** Length of the binary chunk, when the file has one. */
-  readonly binLength?: number;
+  /** The binary chunk's bytes, when the file has one. */
+  readonly bin?: Uint8Array;
 }
 
 /**
@@ -515,7 +571,7 @@ function glbChunks(file: ArrayBuffer): GlbChunks {
   let offset = 12;
   let json: Uint8Array | undefined;
   let jsonChunks = 0;
-  let binLength: number | undefined;
+  let bin: Uint8Array | undefined;
   let binChunks = 0;
   while (offset + 8 <= total) {
     const length = view.getUint32(offset, true);
@@ -529,13 +585,13 @@ function glbChunks(file: ArrayBuffer): GlbChunks {
       json = new Uint8Array(file, offset, length);
     } else if (known) {
       binChunks++;
-      binLength = length;
+      bin = new Uint8Array(file, offset, length);
     }
     offset += 4 * Math.ceil(length / 4);
   }
   if (!json || jsonChunks !== 1) malformed(json ? 'This GLB has more than one JSON chunk.' : NO_JSON_CHUNK_MESSAGE);
   if (binChunks > 1) malformed('This GLB has more than one binary chunk.');
-  return { json, binLength };
+  return { json, bin };
 }
 
 /** True when the first non-blank byte (after an optional BOM) opens a JSON object. */
@@ -647,6 +703,46 @@ function dataUriOnlyFetch(url: string): Promise<Response> {
   }
 }
 
+/** The parts of a loaders.gl parse result this loader reads. */
+interface RawGltf {
+  json: { buffers?: { byteLength: number }[]; asset?: { generator?: string }; images?: unknown[]; materials?: unknown[] };
+  buffers: { arrayBuffer: ArrayBuffer; byteOffset: number; byteLength: number }[];
+}
+
+/**
+ * Decode a meshopt file's compressed buffer views and assemble what the parser
+ * returns for a file without them: the rewritten document and the bytes of
+ * each of its buffers. The parser is not run on such a file. It would
+ * allocate the fallback buffer at its declared size, and the rest of what it
+ * does is images and extensions this loader does not read.
+ */
+async function readMeshoptGltf(
+  document: unknown, plan: MeshoptPlan, bin: Uint8Array | undefined, signal: AbortSignal | undefined,
+): Promise<{ raw: RawGltf; steps: ReadonlyMap<number, { step: number; varies: boolean }> }> {
+  const declared = (document as { buffers: { byteLength: number; uri?: string | null }[] }).buffers;
+  const held = new Map<number, Uint8Array>();
+  for (const i of plan.needed) {
+    const uri = declared[i].uri;
+    let bytes: Uint8Array;
+    try {
+      bytes = uri == null ? bin! : decodeDataUri(uri);
+    } catch {
+      malformed(MALFORMED_DATA_URI_MESSAGE);
+    }
+    if (bytes.byteLength < declared[i].byteLength) badStorage('An embedded buffer is shorter than its declared length.');
+    held.set(i, bytes);
+  }
+  // Loaded only for a file that has meshopt streams.
+  const { decodeGltfMeshopt } = await loadGltfMeshoptDecode();
+  const decoded = await decodeGltfMeshopt(plan, (i) => held.get(i)!, signal);
+  const json = plan.document as RawGltf['json'];
+  const buffers = json.buffers!.map((_, i) => {
+    const bytes = decoded.buffers.get(i) ?? held.get(i) ?? new Uint8Array(0);
+    return { arrayBuffer: bytes.buffer as ArrayBuffer, byteOffset: bytes.byteOffset, byteLength: bytes.byteLength };
+  });
+  return { raw: { json, buffers }, steps: decoded.positionSteps };
+}
+
 /** True when the bytes start with the GLB magic `glTF`. */
 function hasGlbMagic(buffer: ArrayBuffer): boolean {
   const b = new Uint8Array(buffer, 0, Math.min(4, buffer.byteLength));
@@ -667,12 +763,6 @@ function usesGeospatialExtension(document: unknown): boolean {
   const root = doc.extensions && typeof doc.extensions === 'object' ? Object.keys(doc.extensions) : [];
   return [...used, ...root].some((x) => typeof x === 'string' && GEOSPATIAL_EXTENSIONS.has(x));
 }
-
-const MESHOPT_EXTENSIONS: ReadonlySet<string> = new Set(['EXT_meshopt_compression', 'KHR_meshopt_compression']);
-
-const MESHOPT_MESSAGE =
-  'This glTF requires meshopt compression, which this viewer does not decode, so its points cannot be read. ' +
-  'Re-export the model without meshopt compression, or as a PLY or OBJ file.';
 
 const INSTANCING_EXTENSION = 'EXT_mesh_gpu_instancing';
 
@@ -749,9 +839,11 @@ function assertStorageSpan(
  * never gave, so it is refused rather than read.
  *
  * The bytes the buffers do not back are held to `maxVertices * 12` (the size of
- * the POSITION array the vertex cap itself permits). Meshopt compression, which
- * the viewer does not decode, is refused here too: a meshopt buffer view would
- * read as zeros.
+ * the POSITION array the vertex cap itself permits).
+ *
+ * `backed`, when given, says every buffer's bytes are held outside the
+ * document: a meshopt file is checked as it reads once decoded, and its
+ * decoded buffers have neither a URI nor a binary chunk.
  *
  * `dracoOwned` lists the accessors Draco primitives reference. One with no
  * buffer view holds its data only in a Draco stream: `gltfDracoDecode` backs
@@ -760,40 +852,25 @@ function assertStorageSpan(
  * `planGltfDraco` and by the decode step.
  */
 function assertGltfJsonAdmissible(
-  document: unknown, maxVertices: number, binLength?: number, dracoOwned?: ReadonlySet<number>,
+  document: unknown, maxVertices: number, binLength?: number, dracoOwned?: ReadonlySet<number>, backed = false,
 ): void {
   const doc = document as {
-    extensionsUsed?: unknown;
     extensionsRequired?: unknown;
-    buffers?: { byteLength: number; uri?: string; extensions?: Record<string, { fallback?: unknown } | undefined> }[];
+    buffers?: { byteLength: number; uri?: string }[];
     bufferViews?: StorageView[];
     accessors?: unknown;
   } | null;
   if (!doc || typeof doc !== 'object') return;
-
-  if (Array.isArray(doc.extensionsRequired) && doc.extensionsRequired.some((x) => typeof x === 'string' && MESHOPT_EXTENSIONS.has(x))) {
-    throw new LoadError('unsupported-format', MESHOPT_MESSAGE, MESHOPT_MESSAGE);
-  }
-  if (usesGpuInstancing(doc)) {
-    throw new LoadError('unsupported-format', INSTANCING_MESSAGE, INSTANCING_MESSAGE, { userFacing: true });
-  }
 
   const buffers = doc.buffers ?? [];
   const views = doc.bufferViews ?? [];
   if (!Array.isArray(buffers) || !Array.isArray(views)) badStorage('Invalid buffer table.');
   for (const [i, buffer] of buffers.entries()) {
     if (!whole(buffer?.byteLength)) badStorage('Invalid buffer length.');
+    if (backed) continue;
     if (buffer.uri == null) {
       // Otherwise loaders.gl allocates this declared size even for a tiny JSON file.
       if (buffer.byteLength > 0 && (i !== 0 || binLength === undefined || binLength < buffer.byteLength)) {
-        // A meshopt fallback buffer with no data of its own holds points only
-        // after decoding the compressed buffer, which this viewer does not do.
-        // One that carries data is the uncompressed copy and reads as any buffer.
-        for (const name of MESHOPT_EXTENSIONS) {
-          if (buffer.extensions?.[name]?.fallback === true) {
-            throw new LoadError('unsupported-format', MESHOPT_MESSAGE, MESHOPT_MESSAGE);
-          }
-        }
         badStorage('A buffer has no matching binary chunk.');
       }
     } else if (typeof buffer.uri !== 'string' || !/^data:/i.test(buffer.uri.trim())) {
@@ -875,12 +952,14 @@ const EXTERNAL_GLTF_MESSAGE =
  * @param buffer       Raw file bytes.
  * @param sourceFormat Either `'glb'` or `'gltf'`.
  * @param name         Display name (defaults to `"cloud.<format>"`).
+ * @param options      `maxVertices` replaces the vertex limit. `signal` is read
+ *                     between meshopt streams; an aborted load rejects with its reason.
  */
 export async function loadGltf(
   buffer: ArrayBuffer,
   sourceFormat: 'glb' | 'gltf',
   name = `cloud.${sourceFormat}`,
-  options: { maxVertices?: number } = {},
+  options: { maxVertices?: number; signal?: AbortSignal } = {},
 ): Promise<PointCloud> {
   // Nothing here touches images: the loader keeps vertex geometry only, and
   // the image paths need the DOM `Image` constructor, which the parse worker
@@ -905,11 +984,18 @@ export async function loadGltf(
   }
   if (externalGltfUris(document).length > 0) throw new LoadError('unsupported-format', EXTERNAL_GLTF_MESSAGE, EXTERNAL_GLTF_MESSAGE);
   const maxVertices = options.maxVertices ?? MAX_GLTF_VERTICES;
+  if (document && typeof document === 'object' && usesGpuInstancing(document)) {
+    throw new LoadError('unsupported-format', INSTANCING_MESSAGE, INSTANCING_MESSAGE, { userFacing: true });
+  }
+  // A meshopt file is checked as it reads once decoded, before any of it is.
+  const meshoptPlan = planGltfMeshopt(document, maxVertices, glb?.bin?.byteLength);
+  const readable = meshoptPlan?.document ?? document;
   // Draco primitives are found in the JSON and their declared vertex total is
   // held to the limit here, before the file is parsed or the decoder loaded.
-  const dracoPlan = planGltfDraco(document, maxVertices);
-  assertGltfJsonAdmissible(document, maxVertices, glb?.binLength, dracoPlan?.owned);
-  const raw = await parse(buffer, GLTFLoader, {
+  const dracoPlan = planGltfDraco(readable, maxVertices);
+  assertGltfJsonAdmissible(readable, maxVertices, glb?.bin?.byteLength, dracoPlan?.owned, meshoptPlan !== null);
+  const meshopt = meshoptPlan ? await readMeshoptGltf(document, meshoptPlan, glb?.bin, options.signal) : null;
+  const raw: RawGltf = meshopt?.raw ?? await parse(buffer, GLTFLoader, {
     ...LOCAL_ONLY_LOADER_OPTIONS,
     fetch: dataUriOnlyFetch,
     gltf: {
@@ -952,7 +1038,7 @@ export async function loadGltf(
     const { decodeGltfDraco } = await loadGltfDracoDecode();
     dracoSteps = await decodeGltfDraco(raw as unknown as Parameters<typeof decodeGltfDraco>[0], dracoPlan, maxVertices);
   }
-  const gltf = postProcessGLTF(raw) as unknown as {
+  const gltf = postProcessGLTF(raw as Parameters<typeof postProcessGLTF>[0]) as unknown as {
     /**
      * The DEFAULT scene, already dereferenced. glTF's top-level `scene` is an
      * index into `scenes`; loaders.gl resolves it to the scene object when the
@@ -970,16 +1056,14 @@ export async function loadGltf(
   // Read the source glTF JSON too (loaders.gl keeps it on the parse result); it
   // is the most reliable place for asset.generator, images, and materials
   // regardless of what postProcessGLTF preserves.
-  const rawJson = (raw as {
-    json?: { asset?: { generator?: string }; images?: unknown[]; materials?: unknown[] };
-  }).json;
+  const rawJson = raw.json;
   // The glTF `asset.generator` string (a capture app's name)
   // is the capture app's stamp, and it belongs in the
   // same declared-software field a LAS "Generating Software" record uses. The
   // display profile reads it (via metadata.sourceSoftware) for high-confidence
   // handheld-capture identification. Many exports omit it, in which case the
   // profile falls back to the geometry signal.
-  const generator = (rawJson?.asset?.generator ?? gltf.asset?.generator)?.trim();
+  const generator = (rawJson.asset?.generator ?? gltf.asset?.generator)?.trim();
   // Whether the asset carried a texture/material. The loader keeps only vertex
   // geometry (dropping textures), so this flag is the only surviving signal that
   // a bare-looking point set was a textured capture — the display profile uses
@@ -988,8 +1072,8 @@ export async function loadGltf(
   // over-triggers toward "capture" rather than under — the profile treats it as
   // supporting evidence, never a sole determinant.
   const hasTexture =
-    (rawJson?.images?.length ?? gltf.images?.length ?? 0) > 0
-    || (rawJson?.materials?.length ?? gltf.materials?.length ?? 0) > 0;
+    (rawJson.images?.length ?? gltf.images?.length ?? 0) > 0
+    || (rawJson.materials?.length ?? gltf.materials?.length ?? 0) > 0;
 
   const identity = new Matrix4();
   const walk: NodeWalk = {
@@ -1038,6 +1122,7 @@ export async function loadGltf(
   if (walk.vertexCount === 0) {
     throw new Error('glTF asset contains no mesh POSITION data');
   }
+  const storedPositionStep = placedStoredStep(walk.placed, meshopt?.steps, gltf.accessors);
   const dracoPositionStep = dracoSteps?.size ? placedDracoStep(walk.placed, dracoSteps, gltf.accessors) : undefined;
 
   // Stage into arrays sized from the walk's total. Colours are kept when any
@@ -1086,6 +1171,7 @@ export async function loadGltf(
     ...(generator ? { sourceSoftware: generator } : {}),
     ...(hasTexture ? { hasTexture: true } : {}),
     ...(dracoPositionStep ? { dracoPositionStep } : {}),
+    ...(storedPositionStep ? { storedPositionStep } : {}),
     // Transparency no export writes: an export then needs the reduced-copy choice and names the loss.
     ...(alphaLost ? { spectral: { alpha: true as const, alphaFacts } } : {}),
   };

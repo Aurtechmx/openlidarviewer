@@ -298,6 +298,36 @@ Copyright 2015–2018 Christopher Brown.
 
 The MIT permission text is reproduced below with the package notices.
 
+### meshoptimizer decoder
+
+The app contains two copies of the meshoptimizer decoder. three 0.187.0 ships
+the one from meshoptimizer 1.1 (`examples/jsm/libs/meshopt_decoder.module.js`),
+which decodes meshopt-compressed glTF and loads only for such a file.
+@loaders.gl/gltf 4.5.5 imports the one from meshoptimizer 1.2.0, which is in the
+glTF loader's code. Both carry the licence below.
+
+MIT License
+
+Copyright (c) 2016-2026 Arseny Kapoulkine
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ## License texts
 
 The full licence texts, each bundled package's copyright lines, and the NOTICE

@@ -216,13 +216,14 @@ describe('loadGltf — readable files keep opening', () => {
   });
 });
 
-describe('loadGltf — meshopt the viewer cannot decode', () => {
-  test.each(['EXT_meshopt_compression', 'KHR_meshopt_compression'])('refuses a required %s, naming it', async (name) => {
+describe('loadGltf — meshopt data the file does not hold', () => {
+  test.each(['EXT_meshopt_compression', 'KHR_meshopt_compression'])('a %s view whose bytes are not a meshopt stream is refused, not read as zeros', async (name) => {
     const json = doc({ count: 1, bufferView: 0 }, {
       extensionsUsed: [name], extensionsRequired: [name],
-      buffers: [{ byteLength: 12 }], bufferViews: [{ buffer: 0, byteLength: 12 }],
+      buffers: [{ byteLength: 48 }, { byteLength: 12, extensions: { [name]: { fallback: true } } }],
+      bufferViews: [{ buffer: 1, byteLength: 12, extensions: { [name]: { buffer: 0, byteLength: 48, byteStride: 12, count: 1, mode: 'ATTRIBUTES' } } }],
     });
-    await expect(loadGltf(glb(json, new Uint8Array(12)), 'glb')).rejects.toMatchObject({ category: 'unsupported-format', message: expect.stringMatching(/meshopt/) });
+    await expect(loadGltf(glb(json, new Uint8Array(48)), 'glb')).rejects.toMatchObject({ category: 'malformed-file', message: expect.stringMatching(/meshopt data that cannot be decoded/) });
   });
 });
 
@@ -351,15 +352,15 @@ describe('loadGltf — byte strides the parser reads correctly keep opening', ()
   });
 });
 
-describe('loadGltf — a meshopt fallback buffer is named as meshopt', () => {
-  test('a fallback buffer flagged by the extension gets the meshopt message, not a corruption one', async () => {
+describe('loadGltf — a meshopt fallback buffer', () => {
+  test('an empty fallback buffer read by a view with no compressed data is refused', async () => {
     const json = doc({ count: 3, bufferView: 0 }, {
       extensionsUsed: ['EXT_meshopt_compression'],
       buffers: [{ byteLength: 36 }, { byteLength: 36, extensions: { EXT_meshopt_compression: { fallback: true } } }],
       bufferViews: [{ buffer: 1, byteLength: 36 }],
     });
     await expect(loadGltf(glb(json, new Uint8Array(36)), 'glb')).rejects.toMatchObject({
-      category: 'unsupported-format', message: expect.stringMatching(/meshopt/),
+      category: 'malformed-file', message: expect.stringMatching(/invalid buffer data/),
     });
   });
 

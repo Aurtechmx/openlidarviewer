@@ -53,6 +53,10 @@ const BUDGETS = [
   // The PNTS Draco decode worker: the Draco decoder glue and its embedded
   // WebAssembly, started on a tileset's first Draco tile.
   { prefix: 'pntsDracoWorker', maxKiB: 470, warnKiB: 450 },    // 412 KiB on the dev build
+  // The meshopt decoder with its embedded WebAssembly, loaded only for a glTF
+  // that has meshopt-compressed buffer views. One file for the page, one for
+  // the parse worker.
+  { prefix: 'gltfMeshoptDecode', maxKiB: 80, warnKiB: 72 },    // 57 KiB across 2 files on the live build
 ];
 
 function listJs() {

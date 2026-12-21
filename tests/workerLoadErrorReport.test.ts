@@ -1,17 +1,18 @@
 /**
  * workerLoadErrorReport.test.ts
  *
- * A LoadError that carries a report wrote its message for the user (a glTF that
- * requires meshopt compression says the viewer does not decode it). The parse
+ * A LoadError that carries a report wrote its message for the user (a glTF with
+ * damaged meshopt data says that data cannot be decoded). The parse
  * worker sends the report with the category across the thread boundary, in
  * both directions, so the page shows the reason, not the category's generic
- * line, "This file type isn't supported yet."
+ * line, "This file could not be read: it may be malformed or incomplete."
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { loadFile, decodeFullViaWorker, __setParseWorkerFactoryForTests } from '../src/io/loadFile';
 import { LoadError, describeLoadError } from '../src/io/loadErrors';
+import { floatPoints } from './helpers/meshoptGlb';
 
-const REASON = 'This glTF requires meshopt compression, which this viewer does not decode, so its points cannot be read.';
+const REASON = 'This glTF has meshopt data that cannot be decoded. The file may be damaged. Export or download it again.';
 
 class FakeParseWorker {
   onmessage: ((event: MessageEvent) => void) | null = null;
@@ -37,7 +38,7 @@ async function waitForPost(worker: FakeParseWorker): Promise<void> {
 afterEach(() => __setParseWorkerFactoryForTests(undefined));
 
 describe('the page rebuilds a worker LoadError with its report', () => {
-  const reply = { type: 'error', error: REASON, category: 'unsupported-format', report: REASON };
+  const reply = { type: 'error', error: REASON, category: 'malformed-file', report: REASON };
 
   it('loadFile: the user-facing message is the reason, not the category line', async () => {
     const worker = new FakeParseWorker();
@@ -72,27 +73,22 @@ describe('the page rebuilds a worker LoadError with its report', () => {
 });
 
 describe('the worker sends the report with the category', () => {
-  it('a meshopt GLB posts an error reply that carries both', async () => {
+  it('a GLB with a damaged meshopt stream posts an error reply that carries both', async () => {
     const posted: unknown[] = [];
     const scope = { postMessage: (m: unknown) => posted.push(m), onmessage: null as ((e: MessageEvent) => void) | null };
     vi.stubGlobal('self', scope);
     vi.resetModules();
     await import('../src/io/parseWorker');
-    const doc = { asset: { version: '2.0' }, extensionsRequired: ['EXT_meshopt_compression'] };
-    const json = new TextEncoder().encode(JSON.stringify(doc).padEnd(Math.ceil(JSON.stringify(doc).length / 4) * 4, ' '));
-    const glb = new Uint8Array(20 + json.length);
-    const v = new DataView(glb.buffer);
-    v.setUint32(0, 0x46546c67, true); v.setUint32(4, 2, true); v.setUint32(8, glb.length, true);
-    v.setUint32(12, json.length, true); v.setUint32(16, 0x4e4f534a, true);
-    glb.set(json, 20);
-    scope.onmessage!({ data: { buffer: glb.buffer, format: 'glb', name: 'meshopt.glb' } } as MessageEvent);
+    const { file, view, rest } = await floatPoints(new Float32Array([0, 0, 0, 1, 2, 3]));
+    file.stream(view).fill(0xff);
+    scope.onmessage!({ data: { buffer: file.build(rest), format: 'glb', name: 'meshopt.glb' } } as MessageEvent);
     const isFinal = (m: unknown): boolean => ['error', 'done'].includes((m as { type: string }).type);
     for (let i = 0; i < 500 && !posted.some(isFinal); i++) await new Promise((r) => setTimeout(r, 2));
     vi.unstubAllGlobals();
     const last = posted.find(isFinal) as { type: string; category?: string; report?: string; error: string };
     expect(last.type).toBe('error');
-    expect(last.category).toBe('unsupported-format');
-    expect(last.report).toContain('meshopt compression');
+    expect(last.category).toBe('malformed-file');
+    expect(last.report).toBe(REASON);
     expect(last.error).toBe(last.report);
   });
 });

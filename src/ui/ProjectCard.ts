@@ -2,6 +2,7 @@ import { el, formatCount } from './dom';
 import { announcePolite } from './politeAnnounce';
 import { truncationText, type Truncation } from '../io/truncation';
 import { dracoPositionStepText } from '../io/draco/dracoPositionStepText';
+import { STORED_POSITION_STEP_LABEL, storedPositionStepText } from '../io/storedPositionStepText';
 import type { CloudMetadata } from '../model/PointCloud';
 import { appTransientLane } from './transientLane';
 
@@ -124,12 +125,14 @@ function summaryGrid(info: ProjectInfo): HTMLElement {
     : `${formatCount(info.shownCount)} / ${formatCount(info.totalCount)}`;
 
   const step = info.source?.metadata?.dracoPositionStep;
+  const stored = info.source?.metadata?.storedPositionStep;
   return el('div', { className: 'olv-pc-grid' }, [
     row('Format', info.format.toUpperCase()),
     row('Points', points),
     row('Size', `${info.width.toFixed(1)} × ${info.depth.toFixed(1)} × ${info.height.toFixed(1)} ${info.sizeUnit}`),
     row('Attributes', attrs.length ? attrs.join(', ') : 'positions only'),
     ...(step ? [row('Draco position step', dracoPositionStepText(step))] : []),
+    ...(stored ? [row(STORED_POSITION_STEP_LABEL, storedPositionStepText(stored))] : []),
   ]);
 }
 

@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadGltf } from '../src/io/loadGltf';
 import { gltfFile, globalPoints } from './helpers/meshFileBytes';
+import { floatPoints } from './helpers/meshoptGlb';
 
 const TRIANGLE = [0.125, 0, 0, 1.125, 0, 0, 0.125, 1, 0];
 
@@ -46,8 +47,9 @@ describe('glTF GPU instancing', () => {
     expect(pts[3][0]).toBeCloseTo(20.125, 5);
   });
 
-  it('keeps refusing a file that requires meshopt compression', async () => {
-    const file = gltfFile({ positions: TRIANGLE, extensionsUsed: ['EXT_meshopt_compression'], extensionsRequired: ['EXT_meshopt_compression'] }, 'glb');
-    await expect(loadGltf(file, 'glb')).rejects.toThrow(/meshopt compression/);
+  it('refuses instancing in a meshopt-compressed file too', async () => {
+    const { file, rest } = await floatPoints(new Float32Array(TRIANGLE));
+    const bytes = file.build({ ...rest, nodes: [{ mesh: 0, extensions: { EXT_mesh_gpu_instancing: { attributes: { TRANSLATION: 0 } } } }] });
+    await expect(loadGltf(bytes, 'glb')).rejects.toThrow(/EXT_mesh_gpu_instancing/);
   });
 });

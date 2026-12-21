@@ -251,6 +251,14 @@ export interface DracoPositionStep {
   readonly largestAxis: boolean;
 }
 
+/** The step a glTF stores its positions at, in the scan's units. */
+export interface StoredPositionStep {
+  /** The distance between neighbouring stored values, times the node scale. */
+  readonly step: number;
+  /** Set when the step differs by axis, vertex or primitive: `step` is then the largest. */
+  readonly largest: boolean;
+}
+
 /**
  * Provenance metadata recovered from a file header, when the format carries
  * it. Every field is optional — most scan files fill in only some, or none.
@@ -385,6 +393,14 @@ export interface CloudMetadata {
    * evidence level reads it.
    */
   dracoPositionStep?: DracoPositionStep;
+  /**
+   * glTF only: the step of positions the file stores as integers
+   * (KHR_mesh_quantization) or rounded by the meshopt EXPONENTIAL filter, in
+   * the scan's units after the node transform. Absent for float positions the
+   * file gives no step for. A stated decoding fact: no accuracy figure or
+   * evidence level reads it.
+   */
+  storedPositionStep?: StoredPositionStep;
   /**
    * E57 only: the per-scan rule that mapped intensity onto the 0–65535 store.
    * Exports that write intensity name it as normalised from this.
