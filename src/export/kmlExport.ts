@@ -512,7 +512,7 @@ function kmlRingParts(
 ): RingParts | { withheld: string } {
   const crossing = ringCrossingWithheld(m, input.up, input.unitToMetres, input.verticalUnitToMetres);
   if (crossing) return { withheld: crossing };
-  return antimeridianRingParts(poleEdge?.positions ?? m.points.map((p) => input.toLonLat(p)), (q, d) => {
+  return antimeridianRingParts(poleEdge?.lonLat ?? m.points.map((p) => input.toLonLat(p)), (q, d) => {
     const r = [Number(fmtDeg(q[0], d)), Number(fmtDeg(q[1], d))];
     return withAltitude ? [...r, q[2]] : r;
   }, poleEdge?.frame ?? frame);

@@ -1022,8 +1022,8 @@ export function ringFrame(points: readonly Vec3[], up: Vec3, toLonLat: (p: Vec3)
 
 /** A ring with a vertex at the pole put on each edge through one; see {@link poleEdgeRing}. */
 export interface PoleEdgeRing {
-  /** The unrounded positions, open, with a vertex at the pole on each edge through one. */
-  readonly positions: LonLatZ[];
+  /** The unrounded longitude, latitude and height, open, with a vertex at the pole on each edge through one. */
+  readonly lonLat: LonLatZ[];
   /** The ring's frame, each added vertex held as one point. */
   readonly frame: () => RingFrame;
 }
@@ -1162,7 +1162,7 @@ export function poleEdgeRing(
   if (!any) return null;
   let found: RingFrame | undefined;
   return {
-    positions,
+    lonLat: positions,
     frame: () => {
       found ??= (() => {
         const base = frame();
@@ -1360,7 +1360,7 @@ function geometryFor(
     if (g.type === 'Polygon') {
       const crossing = ringCrossingWithheld(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres);
       if (crossing) return { geometry: null, withheld: crossing, elevations };
-      const split = antimeridianRingParts(poleEdge?.positions ?? unrounded, (q, d) =>
+      const split = antimeridianRingParts(poleEdge?.lonLat ?? unrounded, (q, d) =>
         writtenAt(lonLat.withAltitude ? [q[0], q[1], Math.round(q[2] * 1e4) / 1e4] : [q[0], q[1]], d), poleEdge?.frame ?? ringFrameOnce);
       if ('withheld' in split) return { geometry: null, withheld: split.withheld, elevations };
       const ordered = split.reversed ? elevations.slice().reverse() : elevations;
