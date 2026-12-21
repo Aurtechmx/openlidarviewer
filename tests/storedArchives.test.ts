@@ -376,6 +376,29 @@ describe('the start-up sweep', () => {
     expect((await bytesOf(file)).length).toBe(las.length);
   });
 
+  it('waits for the file a worker of the last page still has open', async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = fakeOpfs({ syncAccess: true });
+      await fake.root.getDirectoryHandle(`${STORED_SCAN_PREFIX}left`, { create: true });
+      const openUntil = Date.now() + 2_100;
+      const root = new Proxy(fake.root, {
+        get(target, key) {
+          if (key !== 'removeEntry') return Reflect.get(target, key);
+          return (name: string, opts?: { recursive?: boolean }) => (Date.now() < openUntil
+            ? Promise.reject(new DOMException('the file is open', 'NoModificationAllowedError'))
+            : target.removeEntry(name, opts));
+        },
+      });
+      const swept = sweepStoredScans(root, fakeLocks());
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(await swept).toEqual([`${STORED_SCAN_PREFIX}left`]);
+      expect(fake.topLevel()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('deletes nothing without Web Locks', async () => {
     const fake = fakeOpfs();
     await fake.root.getDirectoryHandle(`${STORED_SCAN_PREFIX}x`, { create: true });

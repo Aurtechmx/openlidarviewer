@@ -274,6 +274,27 @@ export async function runStartupOocJanitor(
   return [...removed, ...(await sweepStoredScans(root, options.locks !== undefined ? options.locks : resolveLockManager()))];
 }
 
+/** Tries at deleting a directory whose file handle an ended worker has yet to release. Chromium took 1.7 to 2.1 s after a reload. */
+const REMOVE_TRIES = 20;
+const REMOVE_WAIT_MS = 250;
+
+/**
+ * Delete the directory of an unpacked scan. The worker that wrote it, ended by
+ * a cancel or with the page before this one, can hold the file open for a
+ * moment longer, and the browser refuses to delete an open file.
+ */
+export async function removeStoredScan(root: OpfsDirHandle, name: string): Promise<void> {
+  for (let left = REMOVE_TRIES - 1; ; left--) {
+    try {
+      await removeOpfsStore(root, name);
+      return;
+    } catch (err) {
+      if (left === 0) throw err;
+      await new Promise((resolve) => setTimeout(resolve, REMOVE_WAIT_MS));
+    }
+  }
+}
+
 /**
  * Delete the unpacked scans (scanStore.ts) no tab has open, and return their
  * names. A tab holds a lock on its own from before the directory exists until
@@ -286,7 +307,7 @@ export async function sweepStoredScans(root: OpfsDirHandle, locks: LockManagerLi
   for await (const name of root.keys()) if (name.startsWith(STORED_SCAN_PREFIX)) names.push(name);
   const removed: string[] = [];
   for (const name of names) {
-    if (await removeStoreIfIdle(locks, name, (n) => removeOpfsStore(root, n))) removed.push(name);
+    if (await removeStoreIfIdle(locks, name, (n) => removeStoredScan(root, n))) removed.push(name);
   }
   return removed;
 }

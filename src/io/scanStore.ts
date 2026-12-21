@@ -14,16 +14,12 @@
  * is unpacked and the caller refuses the archive.
  */
 import { acquireStoreResidency, resolveLockManager, type LockManagerLike } from './heavy/oocStoreLiveness';
-import { removeOpfsStore, type OpfsDirHandle } from './heavy/opfsSpillStore';
-import { opfsRoot, sweepStoredScans } from './heavy/opfsStoreJanitor';
+import type { OpfsDirHandle } from './heavy/opfsSpillStore';
+import { opfsRoot, removeStoredScan, sweepStoredScans } from './heavy/opfsStoreJanitor';
 import { LoadError } from './loadErrors';
 import { STORED_SCAN_FILE, unpackFailed } from './scanUnpack';
 import { runScanUnpack } from './scanUnpackWorkerClient';
 import { registerStoredScan, STORED_SCAN_PREFIX, type UnpackRequest } from './storedScans';
-
-/** Tries at deleting a directory whose file handle an ended worker has yet to release. */
-const REMOVE_TRIES = 6;
-const REMOVE_WAIT_MS = 250;
 
 export interface StoreScanOptions {
   readonly signal?: AbortSignal;
@@ -35,18 +31,6 @@ export interface StoreScanOptions {
   readonly getRoot?: () => Promise<OpfsDirHandle | null>;
   readonly locks?: LockManagerLike | null;
   readonly run?: typeof runScanUnpack;
-}
-
-async function removeDirectory(root: OpfsDirHandle, name: string): Promise<void> {
-  for (let left = REMOVE_TRIES - 1; ; left--) {
-    try {
-      await removeOpfsStore(root, name);
-      return;
-    } catch (err) {
-      if (left === 0) throw err;
-      await new Promise((resolve) => setTimeout(resolve, REMOVE_WAIT_MS));
-    }
-  }
 }
 
 /**
@@ -67,7 +51,7 @@ export async function storeArchivedScan(request: UnpackRequest, opts: StoreScanO
   const release = await acquireStoreResidency(locks, store, opts.signal);
   const remove = async (): Promise<void> => {
     try {
-      await removeDirectory(root, store);
+      await removeStoredScan(root, store);
     } finally {
       await release();
     }
