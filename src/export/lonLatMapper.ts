@@ -13,7 +13,7 @@ import proj4 from 'proj4';
 
 import { utmConverter, decodeUtmEpsg } from '../geo/UtmConverter';
 import { epsgToProj4, epsgDatumFamily, datumShiftCaveat, type DatumFamily } from '../convert/epsg';
-import { applyWgs84Transformation, selectWgs84Transformation, type Wgs84Transformation } from '../geo/datumToWgs84';
+import { applyWgs84Transformation, geographicBaseEpsg, selectWgs84Transformation, WGS84_TRANSFORMATIONS, type Wgs84Transformation } from '../geo/datumToWgs84';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 
 const WGS84_LONLAT = '+proj=longlat +datum=WGS84 +no_defs';
@@ -268,23 +268,39 @@ function appliedTransformationNote(family: DatumFamily, t: Wgs84Transformation):
 }
 
 /**
- * The transformation to WGS 84 for a source at its origin (longitude and
- * latitude on the source datum), and the note the export carries: the
- * transformation's note when one applies there, the gate's note otherwise.
+ * The transformation to WGS 84 at each point, and the note the export carries.
+ * As in PROJ, each point takes the transformation whose area of use holds it
+ * (see {@link selectWgs84Transformation}), so a scan that crosses the edge of
+ * an area of use gets the right one on each side. The note names the
+ * transformation at the origin, or keeps the gate's note when none applies
+ * there, and says when points elsewhere can take another or none.
  */
 function transformationAt(
   epsg: number | undefined,
   lon: number,
   lat: number,
   gateCaveat: string | null,
-): { readonly transformation: Wgs84Transformation | null; readonly caveat: string | null } {
+): { readonly select: (lon: number, lat: number) => Wgs84Transformation | null; readonly caveat: string | null } {
   const family = epsg != null ? epsgDatumFamily(epsg) : null;
-  const t = family && family !== 'WGS84' ? selectWgs84Transformation(epsg, lon, lat) : null;
-  return t && family ? { transformation: t, caveat: appliedTransformationNote(family, t) } : { transformation: null, caveat: gateCaveat };
+  if (!family || family === 'WGS84') return { select: () => null, caveat: gateCaveat };
+  const base = epsg != null ? geographicBaseEpsg(epsg) : null;
+  const operations = base != null ? WGS84_TRANSFORMATIONS[base] ?? [] : [];
+  const select = (x: number, y: number): Wgs84Transformation | null => selectWgs84Transformation(epsg, x, y);
+  // Null transformations leave longitude and latitude unchanged, so the choice
+  // only moves points where the datum also has a geocentric translation.
+  const shifts = operations.some((o) => o.method === 'geocentric-translation');
+  const t = select(lon, lat);
+  if (t) {
+    const others = shifts ? ' Each point takes the transformation PROJ selects where it lies, so points elsewhere in the scan can take another one or none.' : '';
+    return { select, caveat: appliedTransformationNote(family, t) + others };
+  }
+  const inside = shifts ? ' No EPSG transformation to WGS 84 applies at the scan origin; a point inside the area of use of one takes it.' : '';
+  return { select, caveat: gateCaveat === null ? (inside ? inside.trim() : null) : gateCaveat + inside };
 }
 
-/** Apply the transformation, when there is one, to a converted point. */
-function toWgs84(t: Wgs84Transformation | null, q: [number, number, number]): [number, number, number] {
+/** Apply the transformation that holds at a converted point, when there is one. */
+function toWgs84(select: (lon: number, lat: number) => Wgs84Transformation | null, q: [number, number, number]): [number, number, number] {
+  const t = select(q[0], q[1]);
   if (!t) return q;
   const [lon, lat] = applyWgs84Transformation(t, q[0], q[1]);
   return [lon, lat, q[2]];
@@ -388,12 +404,12 @@ export function resolveLocalToLonLat(
     } catch (e) {
       return { ok: false, reason: (e as Error).message };
     }
-    const { transformation, caveat } = transformationAt(resolved.epsg, ox, oy, gate.caveat);
+    const { select, caveat } = transformationAt(resolved.epsg, ox, oy, gate.caveat);
     const map = withCaveat((p) => {
       const lon = p[0] + ox;
       const lat = p[1] + oy;
       checkedLonLat(lon, lat, 'A point');
-      const q = toWgs84(transformation, [lon, lat, p[2] + oz]);
+      const q = toWgs84(select, [lon, lat, p[2] + oz]);
       checkedLonLat(q[0], q[1], 'A point');
       return q;
     }, caveat);
@@ -415,7 +431,7 @@ export function resolveLocalToLonLat(
     // a NAD83 zone carries the caveat.
     const probe = utmConverter.toGeographic({ x: ox, y: oy, z: oz }, resolved);
     if (probe.ok) {
-      const { transformation, caveat } = transformationAt(resolved.epsg, probe.value.lon, probe.value.lat, gateCaveat);
+      const { select, caveat } = transformationAt(resolved.epsg, probe.value.lon, probe.value.lat, gateCaveat);
       const map = projectedMapper((p) => {
         const r = utmConverter.toGeographic(
           { x: p[0] + ox, y: p[1] + oy, z: p[2] + oz },
@@ -425,7 +441,7 @@ export function resolveLocalToLonLat(
         // Source Z, deliberately UNCONVERTED and deliberately not called an
         // altitude. The converter's `elevation` is the same value passed back
         // out, so preferring it only made the passthrough harder to see.
-        return toWgs84(transformation, [r.value.lon, r.value.lat, p[2] + oz]);
+        return toWgs84(select, [r.value.lon, r.value.lat, p[2] + oz]);
       }, probe.value.lon, `EPSG:${resolved.epsg} point`, caveat);
       return { ok: true, map, datumCaveat: caveat };
     }
@@ -458,7 +474,7 @@ export function resolveLocalToLonLat(
       originLon = Number.NaN;
     }
     if (!Number.isFinite(originLon)) return { ok: false, reason: LONLAT_UNSUPPORTED_CRS };
-    const { transformation, caveat } = transformationAt(resolved.epsg, originLon, originLat, gateCaveat);
+    const { select, caveat } = transformationAt(resolved.epsg, originLon, originLat, gateCaveat);
     const map = projectedMapper((p) => {
       let out: number[];
       try {
@@ -473,7 +489,7 @@ export function resolveLocalToLonLat(
           `EPSG:${resolved.epsg} reprojected to a non-finite lon/lat`,
         );
       }
-      return toWgs84(transformation, [out[0], out[1], p[2] + oz]);
+      return toWgs84(select, [out[0], out[1], p[2] + oz]);
     }, originLon, `EPSG:${resolved.epsg} point`, caveat);
     return { ok: true, map, datumCaveat: caveat };
   }

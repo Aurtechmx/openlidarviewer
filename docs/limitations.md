@@ -299,8 +299,8 @@ and Conus Albers (EPSG:5070 and 6350).
 #### Longitude and latitude exports
 
 KML and GeoJSON exports apply the EPSG transformation to WGS 84 (EPSG:4326)
-that PROJ 9.8.1 selects at the scan origin, and the KML description and the
-GeoJSON metadata name it with its published accuracy:
+that PROJ 9.8.1 selects at each point, and the KML description and the
+GeoJSON metadata name the one at the scan origin with its published accuracy:
 
 | Source datum | Transformation | Accuracy |
 |---|---|---|

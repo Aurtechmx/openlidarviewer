@@ -92,7 +92,7 @@ that declare the same projected CRS, and a placement whose 32-bit step would
 pass 1 mm is refused.
 
 KML and GeoJSON exports apply the EPSG transformation to WGS 84 that PROJ
-9.8.1 selects for the scan's datum at the scan origin, and state its code and
+9.8.1 selects for the scan's datum at each point, and state the code and
 published accuracy, 1 to 8 m. Except NAD83 to WGS 84 (2) and (3), for the
 Aleutian Islands and Hawaii, these are null transformations: the coordinates
 are unchanged and differ from WGS 84 by up to the stated accuracy. Outside
