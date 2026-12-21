@@ -871,7 +871,7 @@ describe('PNTS Draco perimeter', () => {
       ftBin,
     });
     expect(() => parsePnts(compressed)).toThrow(/decodes through decodePnts/);
-    await expect(decodePnts(compressed)).rejects.toThrow(/does not decode as a point cloud/);
+    await expect(decodePnts(compressed)).rejects.toThrow(/does not start with the DRACO header/);
   });
 
   it('checks the extension before anything else in the feature table is read', () => {

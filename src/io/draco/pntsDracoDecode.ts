@@ -25,6 +25,8 @@ export interface PntsDracoRequest {
   readonly ids: Readonly<Partial<Record<PntsDracoSemantic, number>>>;
   /** The tile's POINTS_LENGTH, which the stream must match. */
   readonly pointsLength: number;
+  /** Checked before and after the decode; an aborted signal throws its reason. */
+  readonly signal?: AbortSignal;
 }
 
 /** What the stream held, each null when the request did not ask for it. */
@@ -43,6 +45,60 @@ export interface PntsDracoAttributes {
 
 function bad(message: string): never {
   throw new LoadError('malformed-file', `PNTS: ${message}`);
+}
+
+/** The Draco header fields read before the decoder runs. */
+export interface DracoPointCloudHeader {
+  readonly versionMajor: number;
+  readonly versionMinor: number;
+  /** 0 sequential, 1 kd-tree. */
+  readonly method: number;
+  /** The point count the stream declares. */
+  readonly points: number;
+}
+
+/** Bytes of the header plus the int32 point count that follows it. */
+const DRACO_HEADER_BYTES = 15;
+/** The flags bit that says metadata follows the header. */
+const DRACO_METADATA_FLAG = 0x8000;
+/** The newest point-cloud bitstream minor version for major version 2. */
+const DRACO_POINT_CLOUD_MINOR_MAX = 3;
+const DRACO_POINT_CLOUD = 0;
+const DRACO_SEQUENTIAL = 0;
+const DRACO_KD_TREE = 1;
+
+/**
+ * Read a Draco point-cloud header: the magic 'DRACO', the major and minor
+ * bitstream version, the encoder type, the method, the uint16 flags and, for
+ * a version 2 point cloud with no metadata, the int32 point count at byte 11.
+ *
+ * The decoder sizes its memory from that point count, so the count is
+ * compared with POINTS_LENGTH here, before the decoder is loaded or called.
+ * A stream that is not a version 2.0 to 2.3 point cloud, uses another
+ * method, or carries metadata (which sits between the flags and the point
+ * count) is refused, because its point count cannot be read here.
+ */
+export function readDracoPointCloudHeader(stream: Uint8Array, pointsLength: number): DracoPointCloudHeader {
+  if (stream.byteLength < DRACO_HEADER_BYTES) bad('the Draco stream is shorter than its header.');
+  const view = new DataView(stream.buffer, stream.byteOffset, DRACO_HEADER_BYTES);
+  const magic = String.fromCharCode(stream[0], stream[1], stream[2], stream[3], stream[4]);
+  if (magic !== 'DRACO') bad('the Draco stream does not start with the DRACO header.');
+  const versionMajor = view.getUint8(5);
+  const versionMinor = view.getUint8(6);
+  if (versionMajor !== 2 || versionMinor > DRACO_POINT_CLOUD_MINOR_MAX) {
+    bad(`the Draco stream is bitstream version ${versionMajor}.${versionMinor}; versions 2.0 to 2.3 are read.`);
+  }
+  if (view.getUint8(7) !== DRACO_POINT_CLOUD) bad('the Draco stream is not a point cloud.');
+  const method = view.getUint8(8);
+  if (method !== DRACO_SEQUENTIAL && method !== DRACO_KD_TREE) {
+    bad(`the Draco stream uses encoding method ${method}; sequential and kd-tree are read.`);
+  }
+  if (view.getUint16(9, true) & DRACO_METADATA_FLAG) bad('the Draco stream carries metadata, which is not read.');
+  const points = view.getInt32(11, true);
+  if (points !== pointsLength) {
+    bad(`the Draco stream holds ${points} points where POINTS_LENGTH is ${pointsLength}.`);
+  }
+  return { versionMajor, versionMinor, method, points };
 }
 
 /** Copy one attribute out of the decoder's memory as `dataType`. */
@@ -70,7 +126,9 @@ function copyAttribute(
 /** Decode the stream and return the attributes the request names. */
 export async function decodePntsDraco(request: PntsDracoRequest): Promise<PntsDracoAttributes> {
   const { ids, pointsLength } = request;
+  readDracoPointCloudHeader(request.stream, pointsLength);
   const draco = await getDracoDecoder();
+  request.signal?.throwIfAborted();
   const data = new Int8Array(request.stream.buffer, request.stream.byteOffset, request.stream.byteLength);
   const decoder = new draco.Decoder();
   let geometry: DracoGeometry | undefined;
@@ -110,8 +168,9 @@ export async function decodePntsDraco(request: PntsDracoRequest): Promise<PntsDr
     let positionStep: number | null = null;
     if (ids.POSITION !== undefined) {
       // With its transform skipped, a quantised POSITION reports the integer
-      // type it was stored as; an unquantised one stays float32.
-      const att = attribute('POSITION', 3, [draco.DT_FLOAT32, draco.DT_INT32]);
+      // type it was stored as (int32 from the sequential method, uint32 from
+      // the kd-tree method); an unquantised one stays float32.
+      const att = attribute('POSITION', 3, [draco.DT_FLOAT32, draco.DT_INT32, draco.DT_UINT32]);
       // Only a POSITION-typed attribute keeps its quantised integers, so any
       // other type would come out dequantised and its step would go unstated.
       if (att.attribute_type() !== draco.POSITION) bad(`the Draco attribute ${ids.POSITION} is not a POSITION attribute.`);
@@ -159,6 +218,7 @@ export async function decodePntsDraco(request: PntsDracoRequest): Promise<PntsDr
       batchIds = new Uint32Array(copyAttribute(draco, decoder, decoded, att, draco.DT_UINT32, points * 4, 'BATCH_ID'));
     }
 
+    request.signal?.throwIfAborted();
     return { positions, positionStep, colors, normals, batchIds };
   } finally {
     if (geometry) draco.destroy(geometry);

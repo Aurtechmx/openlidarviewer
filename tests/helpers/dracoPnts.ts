@@ -18,8 +18,6 @@ interface EncoderModule {
   NORMAL: number;
   COLOR: number;
   GENERIC: number;
-  POINT_CLOUD_SEQUENTIAL_ENCODING: number;
-  POINT_CLOUD_KD_TREE_ENCODING: number;
   PointCloud: new () => object;
   PointCloudBuilder: new () => Builder;
   Encoder: new () => {
@@ -30,6 +28,13 @@ interface EncoderModule {
   DracoInt8Array: new () => { GetValue(i: number): number };
   destroy(object: object): void;
 }
+
+/**
+ * Draco's point-cloud encoding methods. The encoder build exports no names
+ * for them, so they are the numbers the bitstream stores at byte 8.
+ */
+const POINT_CLOUD_SEQUENTIAL_ENCODING = 0;
+const POINT_CLOUD_KD_TREE_ENCODING = 1;
 
 let encoderModule: Promise<EncoderModule> | undefined;
 function encoder(): Promise<EncoderModule> {
@@ -74,7 +79,7 @@ export async function encodePntsDraco(src: DracoPntsSource): Promise<DracoPntsEn
   const bits = src.positionBits ?? 14;
   if (bits > 0) e.SetAttributeQuantization(enc.POSITION, bits);
   e.SetAttributeQuantization(enc.NORMAL, 10);
-  e.SetEncodingMethod(src.sequential === false ? enc.POINT_CLOUD_KD_TREE_ENCODING : enc.POINT_CLOUD_SEQUENTIAL_ENCODING);
+  e.SetEncodingMethod(src.sequential === false ? POINT_CLOUD_KD_TREE_ENCODING : POINT_CLOUD_SEQUENTIAL_ENCODING);
   const out = new enc.DracoInt8Array();
   const size = e.EncodePointCloudToDracoBuffer(cloud, false, out);
   if (size <= 0) throw new Error('Draco encoding failed');

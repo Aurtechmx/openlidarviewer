@@ -1113,23 +1113,36 @@ export function parsePnts(buffer: ArrayBuffer, options: ParsePntsOptions = {}): 
   return finishPnts(layout, null);
 }
 
+/** {@link decodePnts} options: the parse options plus a cancel signal. */
+export interface DecodePntsOptions extends ParsePntsOptions {
+  /**
+   * Checked before the Draco decoder is loaded and before and after the
+   * Draco decode; an aborted signal throws its reason. An uncompressed tile
+   * does not read it.
+   */
+  readonly signal?: AbortSignal;
+}
+
 /**
  * Decode a PNTS tile, uncompressed or Draco-compressed. The Draco decoder is
  * loaded only for a tile that carries the extension, and only after the
  * header, JSON, point count and decoded-size ceilings have been checked.
  */
-export async function decodePnts(buffer: ArrayBuffer, options: ParsePntsOptions = {}): Promise<PntsTile> {
+export async function decodePnts(buffer: ArrayBuffer, options: DecodePntsOptions = {}): Promise<PntsTile> {
   const layout = readPntsLayout(buffer, options);
   const plan = layout.draco;
   if (plan === null) return finishPnts(layout, null);
   const ids: Partial<Record<PntsDracoSemantic, number>> = { ...plan.ids };
   // Batch ids nothing will index are not decoded.
   if (!layout.keepBatchMetadata) delete ids.BATCH_ID;
+  const { signal } = options;
+  signal?.throwIfAborted();
   const { decodePntsDraco } = await loadPntsDracoDecode();
   const fromDraco = await decodePntsDraco({
     stream: new Uint8Array(layout.buffer, plan.start, plan.byteLength),
     ids,
     pointsLength: layout.pointsLength,
+    ...(signal ? { signal } : {}),
   });
   return finishPnts(layout, fromDraco);
 }

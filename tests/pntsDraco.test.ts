@@ -6,10 +6,12 @@
  * uncompressed. Decoded positions are the decoder's reconstruction, so they
  * are held to the quantisation step the encoder was given, never to equality.
  */
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decodePnts, parsePnts } from '../src/io/tiles3d/pnts';
 import { loadPnts } from '../src/io/loadPnts';
 import { PntsChunkDecoder, type PntsDecodeMetadata } from '../src/io/tiles3d/pntsDecode';
+import { getDracoDecoder } from '../src/io/draco/dracoDecoderModule';
 import { DRACO_PNTS, dracoPntsTile, encodePntsDraco, plainPntsTile } from './helpers/dracoPnts';
 
 /** Six points spanning 3 x 1.5 x 0.75: Draco quantises over the largest extent, 3. */
@@ -136,7 +138,8 @@ describe('decodePnts: Draco refusals', () => {
 
   it('refuses a truncated stream rather than reading it as positions', async () => {
     const encoded = await encodePntsDraco({ positions });
-    const truncated = { ...encoded, bytes: encoded.bytes.slice(0, 12) };
+    // Past the 15 header bytes, so the decoder itself meets the cut.
+    const truncated = { ...encoded, bytes: encoded.bytes.slice(0, 20) };
     await expect(decodePnts(dracoPntsTile(truncated, POINTS))).rejects.toThrow(/does not decode as a point cloud/);
   });
 
@@ -257,6 +260,24 @@ describe('loadPnts and the streaming decoder: Draco tiles', () => {
     expect(cloud.metadata?.dracoPositionStep?.largestAxis).toBe(false);
   });
 
+  it('loadPnts opens the committed tiny-draco.pnts fixture with the values FIXTURES.md records', async () => {
+    const bytes = readFileSync(new URL('./fixtures/tiny-draco.pnts', import.meta.url));
+    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const tile = await decodePnts(buffer);
+    expect(tile.pointsLength).toBe(64);
+    const step = 3.5 / 16383;
+    expect(tile.dracoPositionStep).toBeCloseTo(step, 12);
+    const colors = tile.colors as Uint8Array;
+    for (let j = 0; j < 8; j++) {
+      for (let i = 0; i < 8; i++) {
+        const p = j * 8 + i;
+        const expected = [i * 0.5, j * 0.5, ((i + j) % 8) * 0.045];
+        for (let a = 0; a < 3; a++) expect(Math.abs(tile.positions[p * 3 + a] - expected[a])).toBeLessThanOrEqual(step);
+        expect([...colors.subarray(p * 3, p * 3 + 3)]).toEqual([i * 32, j * 32, 128]);
+      }
+    }
+  });
+
   it('loadPnts states no step for an uncompressed tile', async () => {
     const cloud = await loadPnts(plainPntsTile(positions, rgb));
     expect(cloud.metadata?.dracoPositionStep).toBeUndefined();
@@ -280,5 +301,116 @@ describe('loadPnts and the streaming decoder: Draco tiles', () => {
     await decoder.decode(dracoPntsTile(encoded, POINTS), meta(stretched));
     expect(decoder.dracoPositionStep?.step).toBeCloseTo(3 * step14, 12);
     expect(decoder.dracoPositionStep?.largestAxis).toBe(true);
+  });
+});
+
+describe('decodePnts: the Draco header is read before the decoder runs', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** A copy of the stream with one header byte, or the int32 at `offset`, replaced. */
+  function patched(bytes: Uint8Array, offset: number, value: number, int32 = false): Uint8Array {
+    const copy = bytes.slice();
+    const view = new DataView(copy.buffer);
+    if (int32) view.setInt32(offset, value, true);
+    else view.setUint8(offset, value);
+    return copy;
+  }
+
+  it.each([
+    ['sequential', true, 0],
+    ['kd-tree', false, 1],
+  ])('decodes a %s stream, whose header names that method', async (_name, sequential, method) => {
+    const encoded = await encodePntsDraco({ positions, rgb, sequential });
+    expect(String.fromCharCode(...encoded.bytes.subarray(0, 5))).toBe('DRACO');
+    expect(encoded.bytes[8]).toBe(method);
+    expect(new DataView(encoded.bytes.buffer).getInt32(11, true)).toBe(POINTS);
+    const tile = await decodePnts(dracoPntsTile(encoded, POINTS));
+    expect(tile.pointsLength).toBe(POINTS);
+    expect(tile.dracoPositionStep).toBeCloseTo(step14, 12);
+  });
+
+  it.each([true, false])(
+    'refuses a stream whose header point count differs from POINTS_LENGTH without calling the decoder (sequential %s)',
+    async (sequential) => {
+      const draco = await getDracoDecoder();
+      const encoded = await encodePntsDraco({ positions, rgb, sequential });
+      const bytes = patched(encoded.bytes, 11, 0x01000000, true);
+      const heapBefore = draco.HEAPU8.length;
+      const spy = vi.spyOn(draco.Decoder.prototype, 'DecodeArrayToPointCloud');
+      await expect(decodePnts(dracoPntsTile({ bytes, ids: encoded.ids }, POINTS))).rejects.toThrow(
+        /holds 16777216 points where POINTS_LENGTH is 6/,
+      );
+      expect(spy).not.toHaveBeenCalled();
+      expect(draco.HEAPU8.length).toBe(heapBefore);
+    },
+  );
+
+  it.each([
+    ['an unknown major version', 5, 3, /bitstream version 3\.3/],
+    ['an unknown minor version', 6, 9, /bitstream version 2\.9/],
+    ['a mesh encoder type', 7, 1, /not a point cloud/],
+    ['an unknown method', 8, 2, /encoding method 2/],
+    ['the metadata flag', 10, 0x80, /carries metadata/],
+    ['a wrong magic', 0, 0x45, /DRACO header/],
+  ])('refuses %s before calling the decoder', async (_name, offset, value, message) => {
+    const draco = await getDracoDecoder();
+    const encoded = await encodePntsDraco({ positions });
+    const spy = vi.spyOn(draco.Decoder.prototype, 'DecodeArrayToPointCloud');
+    const bytes = patched(encoded.bytes, offset, value);
+    await expect(decodePnts(dracoPntsTile({ bytes, ids: encoded.ids }, POINTS))).rejects.toThrow(message);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('refuses a stream shorter than its header', async () => {
+    const encoded = await encodePntsDraco({ positions });
+    const bytes = encoded.bytes.slice(0, 12);
+    await expect(
+      decodePnts(dracoPntsTile({ bytes, ids: encoded.ids }, POINTS, { byteLength: 12 })),
+    ).rejects.toThrow(/shorter than its header/);
+  });
+});
+
+describe('decodePnts: a cancelled Draco decode', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('skips the decode when the signal is already aborted', async () => {
+    const draco = await getDracoDecoder();
+    const encoded = await encodePntsDraco({ positions, rgb });
+    const spy = vi.spyOn(draco.Decoder.prototype, 'DecodeArrayToPointCloud');
+    const controller = new AbortController();
+    controller.abort();
+    await expect(decodePnts(dracoPntsTile(encoded, POINTS), { signal: controller.signal })).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    const decoder = new PntsChunkDecoder();
+    await expect(decoder.decode(dracoPntsTile(encoded, POINTS), meta(), controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(spy).not.toHaveBeenCalled();
+    expect(decoder.dracoPositionStep).toBeUndefined();
+  });
+
+  it('drops the result when the signal aborts during the decode', async () => {
+    const draco = await getDracoDecoder();
+    const encoded = await encodePntsDraco({ positions, rgb });
+    const controller = new AbortController();
+    const original = draco.Decoder.prototype.DecodeArrayToPointCloud;
+    vi.spyOn(draco.Decoder.prototype, 'DecodeArrayToPointCloud').mockImplementation(function (this: unknown, ...args) {
+      controller.abort();
+      return original.apply(this, args);
+    });
+    await expect(decodePnts(dracoPntsTile(encoded, POINTS), { signal: controller.signal })).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+  });
+
+  it('decodes as before with a signal that is not aborted', async () => {
+    const encoded = await encodePntsDraco({ positions, rgb });
+    const tile = await decodePnts(dracoPntsTile(encoded, POINTS), { signal: new AbortController().signal });
+    expect(tile.pointsLength).toBe(POINTS);
   });
 });

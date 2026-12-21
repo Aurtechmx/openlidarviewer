@@ -371,7 +371,7 @@ export class PntsChunkDecoder implements ChunkDecoder {
     };
   }
 
-  async decode(chunk: ArrayBuffer, meta: unknown): Promise<DecodedChunk> {
+  async decode(chunk: ArrayBuffer, meta: unknown, signal?: AbortSignal): Promise<DecodedChunk> {
     if (!isPntsMetadata(meta)) {
       throw new Error('PntsChunkDecoder was handed metadata for another format.');
     }
@@ -381,6 +381,9 @@ export class PntsChunkDecoder implements ChunkDecoder {
     // batch-table binary section per tile on the path that never reads it.
     const tile = await decodePnts(chunk, {
       keepBatchMetadata: false,
+      // A Draco tile checks it around the decode, so a node the scheduler
+      // has cancelled skips the decode or its result.
+      ...(signal ? { signal } : {}),
       // Device-sized ceilings when the shell supplied them: on mobile a single
       // legal-but-large tile is refused here on its true decoded size, before
       // the first position array is allocated, rather than admitted at the
