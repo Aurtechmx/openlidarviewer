@@ -405,10 +405,11 @@ async function walkTar(
 
     if (type === 'g') {
       if (size > limits.maxMetaBytes) throw new TarReadError('limit', `A global pax header is larger than ${limits.maxMetaBytes} bytes.`);
-      if (dataOffset + size > blob.size) throw new TarReadError('truncated', 'The tar archive ends inside a header.');
-      const data = new Uint8Array(await blob.slice(dataOffset, dataOffset + size).arrayBuffer());
+      const data = await source.read(size);
+      pos += data.byteLength;
+      if (data.byteLength < size) throw new TarReadError('truncated', 'The tar archive ends inside a header.');
       mergeGlobalPax(globalPax, parsePax(data), limits.maxMetaBytes);
-      pos = dataOffset + Math.ceil(size / BLOCK) * BLOCK;
+      await skipPadding(size);
       continue;
     }
 

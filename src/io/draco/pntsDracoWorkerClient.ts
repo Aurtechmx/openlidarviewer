@@ -3,8 +3,7 @@
  *
  * The page side of `pntsDracoWorker.ts`: one worker per tileset layer that
  * decodes the layer's Draco PNTS tiles in turn, so a burst of Draco tiles
- * leaves the main thread free. One worker holds one decoder heap, the same
- * count the page held when it decoded the tiles itself.
+ * leaves the main thread free. One worker holds one decoder heap per layer.
  *
  * A thin adapter over {@link DecodeWorkerPool}, which owns request ids,
  * queueing, cancellation, worker failure and disposal. The tile body is

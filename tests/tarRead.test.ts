@@ -261,9 +261,9 @@ describe('reading global pax headers', () => {
     expect(new Uint8Array(await out.arrayBuffer())).toEqual(fixture('tiny.las'));
     expect(archiveNameOf(out)).toBe('pier.tar');
 
-    const tarGz = await gunzipIfGzip(new File([await gzip(tar) as BlobPart], 'pier.tar.gz'));
-    const viaGz = await scanFromTar(tarGz, { archiveName: 'pier.tar.gz' });
+    const viaGz = await scanFromTarGz(new File([await gzip(tar) as BlobPart], 'pier.tar.gz'));
     expect(new Uint8Array(await viaGz.arrayBuffer())).toEqual(fixture('tiny.las'));
+    expect(archiveNameOf(viaGz)).toBe('pier.tar.gz');
   });
 
   it('applies global records to every later entry, with an x header path over a global comment', async () => {
