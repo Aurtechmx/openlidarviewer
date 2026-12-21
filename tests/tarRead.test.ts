@@ -10,10 +10,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { LoadError } from '../src/io/loadErrors';
 import { loadLas } from '../src/io/loadLas';
-import { readTarEntries, TarReadError } from '../src/io/tarRead';
+import { readTarEntries, readTarStream, TarReadError } from '../src/io/tarRead';
 import { scanFromTar, scanFromTarGz } from '../src/io/untarScan';
 import { isTarHead } from '../src/io/gzipMagic';
-import { gunzipIfGzip, gzipInner, GZIP_NOT_LAS, gzipTooLargeMessage } from '../src/io/gunzipFile';
+import { gunzipIfGzip, gunzipLasOrTar, gzipInner, GZIP_NOT_LAS, GzipTarStream, gzipTooLargeMessage } from '../src/io/gunzipFile';
 import { archiveNameOf } from '../src/io/archiveSource';
 import { tarHeader, tarOf, tarPadded, type TarTestEntry } from './helpers/tarBuild';
 
@@ -297,6 +297,68 @@ describe('opening a .tar.gz', () => {
     }
     expect(built).toEqual([las.length]);
     expect(new Uint8Array(await out.arrayBuffer())).toEqual(las);
+  });
+
+  it('keeps exactly the scan\'s bytes from the stream, and no other entry\'s', async () => {
+    const scan = new Uint8Array(32 * 1024);
+    scan.set(fixture('tiny.las'));
+    const noise = (seed: number): Uint8Array => {
+      const b = new Uint8Array(256 * 1024);
+      for (let i = 0; i < b.length; i++) b[i] = ((i + seed) * 2654435761) >>> 24;
+      return b;
+    };
+    const before = noise(1);
+    const after = noise(2);
+    const gz = await gzFile(tarOf([{ name: 'ortho.tif', data: before }, { name: 'scan.las', data: scan }, { name: 'dem.tif', data: after }]));
+    const stream = new GzipTarStream(gz);
+    const read = await readTarStream(stream, { keep: (e) => e.name === 'scan.las' });
+    await stream.drain();
+    expect(read.entries.map((e) => e.name)).toEqual(['ortho.tif', 'scan.las', 'dem.tif']);
+    expect([...read.kept.keys()].map((e) => e.name)).toEqual(['scan.las']);
+    const [entry, parts] = [...read.kept.entries()][0]!;
+    expect(parts.reduce((n, p) => n + p.byteLength, 0)).toBe(entry.size);
+    const joined = new Uint8Array(entry.size);
+    let at = 0;
+    for (const p of parts) {
+      joined.set(p, at);
+      at += p.byteLength;
+    }
+    expect(joined).toEqual(scan);
+    // The kept parts are views of decompressed chunks: the chunks they hold
+    // cover the scan and at most a chunk either side, never another member.
+    const held = (bufs: Iterable<ArrayBufferLike>): number => [...new Set(bufs)].reduce((n, b) => n + b.byteLength, 0);
+    expect(held(parts.map((p) => p.buffer))).toBeLessThan(before.length);
+    // The stream itself holds no more than the chunk it is reading.
+    const own: ArrayBufferLike[] = [];
+    for (const v of Object.values(stream) as unknown[]) {
+      if (v instanceof Uint8Array) own.push(v.buffer);
+      else if (Array.isArray(v)) for (const x of v) if (x instanceof Uint8Array) own.push(x.buffer);
+    }
+    expect(held(own)).toBeLessThan(before.length);
+  });
+
+  it('reports a tar header error before a damaged gzip end that follows it', async () => {
+    const las = fixture('tiny.las');
+    const tar = tarOf([{ name: 'a.las', data: las }, { name: 'b.txt', data: enc('x'), badChecksum: true }]);
+    const gz = await gzip(tar);
+    const err = await refusal(scanFromTarGz(new File([gz.slice(0, gz.length - 4) as BlobPart], 'cut.tar.gz')));
+    expect(err.message).toBe('This tar archive cannot be read: A tar header checksum does not match.');
+    expect(err.category).toBe('malformed-file');
+  });
+
+  it('tells a LAS from a tar in the same read that decompresses the LAS', async () => {
+    const las = fixture('tiny.las');
+    const out = await gunzipLasOrTar(await gzFile(las, 'tiny.las.gz'));
+    expect(out).toBeInstanceOf(File);
+    expect((out as File).name).toBe('tiny.las');
+    expect(new Uint8Array(await (out as File).arrayBuffer())).toEqual(las);
+    expect(await gunzipLasOrTar(await gzFile(tarOf([{ name: 'a.las', data: las }])))).toBe('tar');
+    // A tar is handed to the tar reader, which applies its own cap.
+    const big = new Uint8Array(300_000);
+    big.set(las);
+    expect(await gunzipLasOrTar(await gzFile(tarOf([{ name: 'big.las', data: big }])), { maxBytes: 100_000 })).toBe('tar');
+    const err = await refusal(gunzipLasOrTar(await gzFile(big, 'big.las.gz'), { maxBytes: 100_000 }));
+    expect(err.message).toBe(gzipTooLargeMessage(100_000, 'las'));
   });
 
   it('makes the checks and refusals of a .tar on the same archive compressed', async () => {

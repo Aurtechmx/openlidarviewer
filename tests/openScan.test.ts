@@ -622,6 +622,46 @@ describe('openScan: a scan inside a tar archive', () => {
     expect(archiveNameOf(opened)).toBe('job.tar.gz');
   });
 
+  it('opens a tar held as the scan member of a .tar or .tar.gz as that member, not the tar inside it', async () => {
+    const innerTar = tarOf([{ name: 'inner.las', data: lasBytes() }]);
+    const outer = tarOf([{ name: 'scan.las', data: innerTar }]);
+    const opens: File[] = [];
+    for (const file of [
+      new File([outer as BlobPart], 'job.tar'),
+      new File([await gzip(outer) as BlobPart], 'job.tar.gz'),
+    ]) {
+      const { deps, calls } = makeDeps();
+      await openScan(file, deps);
+      expect(calls.loadLocalSource).toHaveBeenCalledTimes(1);
+      opens.push((calls.loadLocalSource.mock.calls[0] as unknown as [File])[0]);
+    }
+    for (const [i, opened] of opens.entries()) {
+      expect(opened.name).toBe('scan.las');
+      expect(opened.size).toBe(innerTar.length);
+      expect(new Uint8Array(await opened.arrayBuffer())).toEqual(innerTar);
+      expect(archiveNameOf(opened)).toBe(i === 0 ? 'job.tar' : 'job.tar.gz');
+    }
+  });
+
+  it('decompresses a .las.gz once', async () => {
+    const { deps, calls } = makeDeps();
+    const las = lasBytes();
+    const bytes = await gzip(las);
+    let streams = 0;
+    class CountingFile extends File {
+      override stream(): ReadableStream<Uint8Array<ArrayBuffer>> {
+        streams++;
+        return super.stream();
+      }
+    }
+    await openScan(new CountingFile([bytes as BlobPart], 'site.las.gz'), deps);
+    expect(calls.loadLocalSource).toHaveBeenCalledTimes(1);
+    const opened = (calls.loadLocalSource.mock.calls[0] as unknown as [File])[0];
+    expect(opened.name).toBe('site.las');
+    expect(new Uint8Array(await opened.arrayBuffer())).toEqual(las);
+    expect(streams).toBe(1);
+  });
+
   it('keeps only the scan from a .tar.gz: no Blob or File holding the decompressed tar is made', async () => {
     const { deps, calls } = makeDeps();
     const las = lasBytes();

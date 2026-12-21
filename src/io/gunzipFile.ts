@@ -108,13 +108,30 @@ export async function gzipInner(file: File, opts: { signal?: AbortSignal } = {})
  * The LAS or LAZ a gzip holds when `file` is gzip, otherwise `file` itself.
  * Refuses a gzip that does not hold LAS or LAZ, that is damaged, or that
  * decompresses past `maxBytes`. A tar inside opens through scanFromTarGz
- * (untarScan.ts), which keeps only the scan; gzipInner tells the two apart.
+ * (untarScan.ts), which keeps only the scan; gunzipLasOrTar tells the two
+ * apart in the same read.
  */
 export async function gunzipIfGzip(
   file: File,
   opts: { maxBytes?: number; signal?: AbortSignal } = {},
 ): Promise<File> {
   if (!isGzipHead(await file.slice(0, 2).arrayBuffer())) return file;
+  const out = await gunzipLasOrTar(file, opts);
+  if (out === 'tar') throw new LoadError('unsupported-format', 'A tar inside a gzip opens through scanFromTarGz.');
+  return out;
+}
+
+/**
+ * The LAS or LAZ the gzip `file` holds, or 'tar' when it holds a tar, judged
+ * from the first decompressed bytes in the same read: a LAS is decompressed
+ * once, and the read stops at the first tar header for a tar. Refuses a gzip
+ * that holds anything else, that is damaged, or whose LAS decompresses past
+ * `maxBytes`.
+ */
+export async function gunzipLasOrTar(
+  file: File,
+  opts: { maxBytes?: number; signal?: AbortSignal } = {},
+): Promise<File | 'tar'> {
   const maxBytes = opts.maxBytes ?? MAX_WHOLE_FILE_BYTES;
   const reader = decompressedReader(file);
   const parts: Uint8Array[] = [];
@@ -130,10 +147,15 @@ export async function gunzipIfGzip(
       if (inner === null && total >= HEAD_BYTES) {
         inner = classify(headOf(parts));
         if (inner === null) throw new LoadError('unsupported-format', GZIP_NOT_LAS, undefined, { userFacing: true });
-        if (inner === 'tar') throw new LoadError('unsupported-format', 'A tar inside a gzip opens through scanFromTarGz.');
+        if (inner === 'tar') break;
       }
       if (total > maxBytes) {
         const known = inner ?? classify(headOf(parts)) ?? 'las';
+        // The tar reader applies its own cap to a tar.
+        if (known === 'tar') {
+          inner = 'tar';
+          break;
+        }
         throw new LoadError('memory-constraint', gzipTooLargeMessage(maxBytes, known), undefined, { userFacing: true });
       }
     }
@@ -142,10 +164,14 @@ export async function gunzipIfGzip(
     if (err instanceof LoadError || (opts.signal?.aborted ?? false)) throw err;
     throw damaged(err);
   }
+  if (inner === 'tar') {
+    reader.cancel().catch(() => {});
+    return 'tar';
+  }
   // A file shorter than one tar header can still be a LAS.
   if (inner === null && parts.length > 0) inner = classify(headOf(parts));
   if (inner === null) throw new LoadError('unsupported-format', GZIP_NOT_LAS, undefined, { userFacing: true });
-  if (inner === 'tar') throw new LoadError('unsupported-format', 'A tar inside a gzip opens through scanFromTarGz.');
+  if (inner === 'tar') return 'tar';
   return new File(parts as BlobPart[], innerName(file.name), { lastModified: file.lastModified });
 }
 

@@ -358,23 +358,27 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
     // COPC is part of the lazy COPC chunk.
     let headSlice = await file.slice(0, HEADER_PEEK_BYTES).arrayBuffer();
     const droppedName = file.name;
-    let fromZip = false;
+    // Set once a scan is taken out of an archive, so an archive inside it is not opened.
+    let fromArchive = false;
     // A .las.gz opens as the LAS it holds (gunzipFile.ts), read from its own head.
     // A .tar.gz opens as the one scan its tar holds (untarScan.ts), read as it
     // decompresses so only the scan is kept, with the .tar.gz name as its source.
     if (isGzipHead(headSlice)) {
-      const gunzip = await loadGunzipFile();
-      file = await gunzip.gzipInner(file, { signal: controller.signal }) === 'tar'
-        ? await (await loadUntarScan()).scanFromTarGz(file, { archiveName: droppedName, signal: controller.signal })
-        : await gunzip.gunzipIfGzip(file, { signal: controller.signal });
+      const inner = await (await loadGunzipFile()).gunzipLasOrTar(file, { signal: controller.signal });
+      if (inner === 'tar') {
+        file = await (await loadUntarScan()).scanFromTarGz(file, { archiveName: droppedName, signal: controller.signal });
+        fromArchive = true;
+      } else {
+        file = inner;
+      }
       headSlice = await file.slice(0, HEADER_PEEK_BYTES).arrayBuffer();
     } else if (isZipScanCandidate(file.name, headSlice)) {
       // A .zip opens as the one scan it holds (unzipScan.ts), under the inner name.
       file = await (await loadUnzipScan()).scanFromZip(file);
       headSlice = await file.slice(0, HEADER_PEEK_BYTES).arrayBuffer();
-      fromZip = true;
+      fromArchive = true;
     }
-    if (!fromZip && isTarHead(headSlice)) {
+    if (!fromArchive && isTarHead(headSlice)) {
       // A tar opens as the one scan it holds (untarScan.ts), under the inner
       // name, with the dropped file's name recorded as its source.
       file = await (await loadUntarScan()).scanFromTar(file, { archiveName: droppedName, signal: controller.signal });
