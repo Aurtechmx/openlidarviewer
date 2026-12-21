@@ -1332,6 +1332,8 @@ function mountFlowPulseInteractive(
     }
   }
 
+  const SCAN_PICK_WHILE_RUNNING = 'Pick not taken: a Flow Pulse run is in progress.';
+  const SCAN_PICK_NO_RESULT = 'Pick not taken: there is no Flow Pulse result to pick from.';
   // Picking on the live scan: the clicked scene point maps back to a cell
   // through the overlay frame and takes the same path as a pointer click on
   // the map above, so every refusal the guards give still applies.
@@ -1371,7 +1373,10 @@ function mountFlowPulseInteractive(
   });
 
   function handleScanPoint(point: FlowScenePoint): void {
-    if (!outcome.ok || busy || !overlayFrame) return;
+    // The page body is replaced while a run is in flight, so these two
+    // reasons go to the live region only.
+    if (busy) { announce(SCAN_PICK_WHILE_RUNNING); return; }
+    if (!outcome.ok || !overlayFrame) { announce(SCAN_PICK_NO_RESULT); return; }
     const cell = sceneToFlowCell(overlayFrame, point, outcome.grid.cols, outcome.grid.rows);
     if (!cell) {
       setScanPickNote('The picked point has no usable position on the grid.');

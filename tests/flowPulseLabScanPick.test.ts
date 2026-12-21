@@ -136,8 +136,8 @@ describe('Pick on the scan', () => {
   it('traces from the cell under a Y-up scan point (north drawn at -Z)', async () => {
     const p = await openPage('y');
     press(toggle(p));
-    // Cell (0, 2): x 100, north 204, drawn at z = -204.
-    pickAt(p, { x: 100, y: 9, z: -204 });
+    // Cell (0, 2): centre x 101, north 205, drawn at z = -205.
+    pickAt(p, { x: 101, y: 9, z: -205 });
     expect(text(p)).toContain('Path traced: 3 cell(s).');
     p.close();
   });
@@ -180,6 +180,21 @@ describe('Pick on the scan', () => {
     expect(text(p)).toContain(SCAN_PICK_STOPPED);
     expect(toggle(p).getAttribute('aria-pressed')).toBe('false');
     expect(p.canvas.count()).toBe(0);
+    p.close();
+  });
+
+  it('says why a pick is not taken while a run is in flight', async () => {
+    const p = await openPage();
+    press(toggle(p));
+    const live = p.root.find('olv-flow-live')!;
+    press(p.root.findByText('Raw terrain')[0]!);
+    pickAt(p, { x: 100.4, y: 200.3, z: 9 });
+    expect(live.textContent).toBe('Pick not taken: a Flow Pulse run is in progress.');
+    expect(pathShown(p.host)).toBe(false);
+    FakeFieldWorker.last().answer();
+    await settle();
+    pickAt(p, { x: 100.4, y: 200.3, z: 9 });
+    expect(live.textContent).toBe('Path traced: 3 cell(s).');
     p.close();
   });
 

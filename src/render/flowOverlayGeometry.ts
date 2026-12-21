@@ -2,10 +2,14 @@
  * flowOverlayGeometry.ts — pure buffers for drawing routed flow in the scene.
  *
  * Three products, three buffer builders, one placement rule. A cell (col,row)
- * sits at world `(originH1 + col·cellSize, originH2 + row·cellSize, elevation)`
- * in the canonical Z-up survey frame the terrain gather always builds in —
- * `originH1` / `originH2` / `cellSizeM` come straight off the DTM the flow grid
- * was built from. `place()` below carries that into the SCENE frame the same
+ * is centred at world `(originH1 + (col + 0.5)·cellSize,
+ * originH2 + (row + 0.5)·cellSize, elevation)` in the canonical Z-up survey
+ * frame the terrain gather always builds in. That is where the DTM keeps the
+ * cell's value (`contoursAt.ts` places its contour vertices the same way) and
+ * the middle of the span `[col, col + 1)` its points were binned into
+ * (`terrain/ground/gridCell.ts`), so an overlay cell covers the ground that
+ * went into it. `originH1` / `originH2` / `cellSizeM` come straight off the
+ * DTM the flow grid was built from. `place()` below carries that into the SCENE frame the same
  * way `contourOverlayGeometry.ts` does for contour lines: `verticalAxis: 'z'`
  * for the survey formats, `'y'` plus a negated northing for a Y-up mesh scan —
  * the same pairing, so a flow overlay can never disagree with the contours
@@ -33,7 +37,8 @@
  */
 
 import { CELL_NODATA } from '../simulation/flowPulse/flowTypes';
-import { clampCell, type GridCell } from '../simulation/flowPulse/flowGridCursor';
+import type { GridCell } from '../simulation/flowPulse/flowGridCursor';
+import { gridCellIndex } from '../terrain/ground/gridCell';
 import type { AccumulationResult } from '../simulation/flowPulse/flowAccumulation';
 import type { D8Result } from '../simulation/flowPulse/d8Flow';
 import type { FlowGrid } from '../simulation/flowPulse/flowTypes';
@@ -152,8 +157,8 @@ function place(
   out: Float32Array,
   o: number,
 ): void {
-  const x = frame.originH1 + col * frame.cellSizeM;
-  const north = frame.originH2 + row * frame.cellSizeM;
+  const x = frame.originH1 + (col + 0.5) * frame.cellSizeM;
+  const north = frame.originH2 + (row + 0.5) * frame.cellSizeM;
   const n = frame.negateNorthing ? -north : north;
   if (frame.verticalAxis === 'y') {
     out[o] = x; out[o + 1] = elevation; out[o + 2] = n;
@@ -170,17 +175,18 @@ export interface FlowScenePoint {
 }
 
 /**
- * The cell under a scene point: the exact inverse of `place()`. It undoes the
- * Y-up axis swap and the negated northing, then divides out the origin and the
- * cell size. The DTM origin is already in the scene's project frame (the
- * terrain gather folds every layer placement in), so a placed layer needs no
- * second offset here, as the overlay is drawn with none.
+ * The cell under a scene point. It undoes the Y-up axis swap and the negated
+ * northing of `place()`, then puts the point in a cell by the rule the DTM
+ * bins its ground points with (`gridCellIndex`), so the picked cell is
+ * the one the clicked ground went into. The DTM origin is already in the
+ * scene's project frame (the terrain gather folds every layer placement in),
+ * so a placed layer needs no second offset here, as the overlay is drawn
+ * with none.
  *
- * A drawn cell covers half a cell either side of its centre. A point inside
- * that footprint resolves to the nearest cell, clamped so a point on the far
- * edge stays on the grid. A point outside it keeps its out-of-range address
- * and is never snapped to the edge, so the click guard refuses it as off the
- * grid. Null for a non-finite point or a frame with no usable cell size.
+ * A point on the grid's far edge belongs to the last cell. A point outside
+ * the grid keeps its out-of-range address and is never moved onto the edge,
+ * so the click guard refuses it as off the grid. Null for a non-finite point
+ * or a frame with no usable cell size.
  */
 export function sceneToFlowCell(
   frame: FlowOverlayFrame,
@@ -194,11 +200,10 @@ export function sceneToFlowCell(
   const colF = (point.x - frame.originH1) / frame.cellSizeM;
   const rowF = (north - frame.originH2) / frame.cellSizeM;
   if (!Number.isFinite(colF) || !Number.isFinite(rowF)) return null;
-  const onGrid = cols > 0 && rows > 0
-    && colF >= -0.5 && colF <= cols - 0.5
-    && rowF >= -0.5 && rowF <= rows - 0.5;
-  if (onGrid) return clampCell(cols, rows, colF, rowF);
-  return { col: Math.round(colF), row: Math.round(rowF) };
+  const col = gridCellIndex(colF, cols);
+  const row = gridCellIndex(rowF, rows);
+  if (col >= 0 && row >= 0) return { col, row };
+  return { col: Math.floor(colF), row: Math.floor(rowF) };
 }
 
 /** log1p-normalised t ∈ [0, 1] for a skewed positive value against its max. */

@@ -105,8 +105,8 @@ Click a cell to trace its downstream path; pick an outlet to draw its
 catchment. Animation speed is for display only.
 
 Pick on the scan takes the cell from a click on the 3D scan: the clicked
-point maps to the grid cell drawn under it, and the click then works as a
-click on the map. A point outside the grid, a cell with no elevation, or an
+point maps to the grid cell its ground was binned into, which is the cell
+the overlay draws under it, and the click then works as a click on the map. A point outside the grid, a cell with no elevation, or an
 out-of-date result is refused with the same reason the map gives. While a
 measure, inspect or annotate tool is taking clicks, picking stops.
 

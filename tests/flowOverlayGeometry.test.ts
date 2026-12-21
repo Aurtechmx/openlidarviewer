@@ -97,11 +97,11 @@ const t0 = logScale(1, 2);
 const s0 = channelStrength(t0);
 const hw0 = ribbonWidthCells(t0) / 2;
 
-/** Vertex `v`'s (column, row, elevation) back in grid terms, for a Z-up frame. */
+/** Vertex `v`'s (column, row, elevation) back in grid terms, for a Z-up frame. A cell's centre is at index + 0.5. */
 function gridOf(verts: Float32Array, v: number, frame: { originH1: number; originH2: number; cellSizeM: number }): [number, number, number] {
   return [
-    (verts[v * 3]! - frame.originH1) / frame.cellSizeM,
-    (verts[v * 3 + 1]! - frame.originH2) / frame.cellSizeM,
+    (verts[v * 3]! - frame.originH1) / frame.cellSizeM - 0.5,
+    (verts[v * 3 + 1]! - frame.originH2) / frame.cellSizeM - 0.5,
     verts[v * 3 + 2]!,
   ];
 }
@@ -148,7 +148,7 @@ function distanceToLine(points: Float64Array, c: number, r: number): number {
 
 describe('buildFlowAccumulationBuffers — placement and NoData', () => {
 
-  it('places a Z-up cell at originH + index·cellSize, lifted off the terrain on Z', () => {
+  it('places a Z-up cell at its centre, originH + (index + 0.5)·cellSize, lifted off the terrain on Z', () => {
     const result = slope();
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -159,12 +159,12 @@ describe('buildFlowAccumulationBuffers — placement and NoData', () => {
     // Two rows plus two caps of 3 new casing and 3 new line vertices each.
     expect(buffers.verts.length / 3).toBe(2 * ROW + 2 * 6);
     // Vertex 3: the line centre at cell (0,0), draped at its elevation plus the lift.
-    expect(buffers.verts[9]).toBeCloseTo(100); // x
-    expect(buffers.verts[10]).toBeCloseTo(200); // y (north, un-negated)
+    expect(buffers.verts[9]).toBeCloseTo(101); // x: origin + half a 2 m cell
+    expect(buffers.verts[10]).toBeCloseTo(201); // y (north, un-negated)
     expect(buffers.verts[11]).toBeCloseTo(4 + FLOW_NETWORK_LIFT_CELLS * 2); // z = elevation + lift
     // Vertex 0: the casing's left edge there, half the casing width across the line.
-    expect(buffers.verts[0]).toBeCloseTo(100);
-    expect(buffers.verts[1]).toBeCloseTo(200 + (hw0 + FLOW_CASING_EXTRA_CELLS) * 2);
+    expect(buffers.verts[0]).toBeCloseTo(101);
+    expect(buffers.verts[1]).toBeCloseTo(201 + (hw0 + FLOW_CASING_EXTRA_CELLS) * 2);
   });
 
   it('rotates into a Y-up scene: elevation on Y, northing negated', () => {
@@ -172,9 +172,9 @@ describe('buildFlowAccumulationBuffers — placement and NoData', () => {
     if (!result.ok) throw new Error('fixture must run');
     const frame = flowOverlayFrame('y', 100, 200, 2);
     const buffers = buildFlowAccumulationBuffers(result.grid, result.routed, result.accumulation, frame);
-    expect(buffers.verts[9]).toBeCloseTo(100); // x unchanged
-    expect(buffers.verts[10]).toBeCloseTo(4 + FLOW_NETWORK_LIFT_CELLS * 2); // elevation now on Y
-    expect(buffers.verts[11]).toBeCloseTo(-200); // northing negated
+    expect(buffers.verts[9]).toBeCloseTo(101); // x unchanged
+    expect(buffers.verts[10]).toBeCloseTo(4 + FLOW_NETWORK_LIFT_CELLS * 2); // elevation on Y
+    expect(buffers.verts[11]).toBeCloseTo(-201); // northing negated
     const z = flowOverlayFrame('z', 100, 200, 2);
     const zb = buildFlowAccumulationBuffers(result.grid, result.routed, result.accumulation, z);
     for (let v = 0; v < zb.verts.length; v += 3) {
@@ -214,8 +214,8 @@ describe('buildFlowAccumulationBuffers — drainage network', () => {
     // Row 0, line left (2) and right (4): the width at the head cell.
     expect(Math.hypot(v[6]! - v[12]!, v[7]! - v[13]!)).toBeCloseTo(2 * hw0, 6);
     // Row 1, line centre (vertex 8) sits on the outlet cell's centre.
-    expect(v[24]).toBeCloseTo(1);
-    expect(v[25]).toBeCloseTo(0);
+    expect(v[24]).toBeCloseTo(1.5);
+    expect(v[25]).toBeCloseTo(0.5);
     // Colours: casing dark; the line's edges a step down the ramp, its centre a step up.
     expect(col[0]).toBeCloseTo(FLOW_CASING_RGB[0] / 255);
     const { edge, core } = flowRibbonShades(s0);

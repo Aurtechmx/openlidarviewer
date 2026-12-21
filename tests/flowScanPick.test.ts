@@ -1,11 +1,12 @@
 /**
  * flowScanPick.test.ts: picking a Flow Pulse cell on the live scan.
  *
- * `sceneToFlowCell` must be the exact inverse of the overlay's own placement,
- * so the cell a click on the scan resolves to is the cell the overlay draws
- * there, Z-up and Y-up, with and without a layer placement. A point off the
- * drawn grid keeps its out-of-range address, so the click guard still
- * refuses it. The pick controller follows the reference plane's click rules.
+ * `sceneToFlowCell` must put a scan point in the cell the DTM binned that
+ * ground into (`rasterizeDtm`, through `gridCellIndex`), and that must be the
+ * cell the overlay draws there, Z-up and Y-up, with and without a layer
+ * placement. A point off the grid keeps its out-of-range address, so the
+ * click guard still refuses it. The pick controller follows the reference
+ * plane's click rules.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -24,6 +25,7 @@ import {
   type FlowScanPickCanvas,
 } from '../src/app/fieldSimulation/flowScanPick';
 import { catchmentClick, traceClick } from '../src/simulation/flowPulse/flowClickGuard';
+import { rasterizeDtm } from '../src/terrain/ground/rasterizeDtm';
 import { FLOW_PULSE_DEFAULTS, runFlowPulse, type FlowPulseResult } from '../src/simulation/flowPulse/flowPulseRunner';
 import type { FlowGrid } from '../src/simulation/flowPulse/flowTypes';
 import {
@@ -76,11 +78,11 @@ describe('sceneToFlowCell inverts the overlay placement', () => {
 
   it('reads the Y-up northing from the negated scene Z, not from Y', () => {
     const frame = flowOverlayFrame('y', 0, 0, 1);
-    // Cell (2, 3): x = 2, elevation in Y, north 3 drawn at z = -3.
-    expect(sceneToFlowCell(frame, { x: 2, y: 999, z: -3 }, cols, rows)).toEqual({ col: 2, row: 3 });
-    // The same scene point read as Z-up is off the grid (north -3 sits before row 0).
-    const zUp = sceneToFlowCell(flowOverlayFrame('z', 0, 0, 1), { x: 2, y: -3, z: 999 }, cols, rows);
-    expect(zUp).toEqual({ col: 2, row: -3 });
+    // Cell (2, 3): centre x = 2.5, elevation in Y, north 3.5 drawn at z = -3.5.
+    expect(sceneToFlowCell(frame, { x: 2.5, y: 999, z: -3.5 }, cols, rows)).toEqual({ col: 2, row: 3 });
+    // The same scene point read as Z-up is off the grid (north -3.5 sits before row 0).
+    const zUp = sceneToFlowCell(flowOverlayFrame('z', 0, 0, 1), { x: 2.5, y: -3.5, z: 999 }, cols, rows);
+    expect(zUp).toEqual({ col: 2, row: -4 });
   });
 
   for (const axis of ['z', 'y'] as const) {
@@ -102,14 +104,16 @@ describe('sceneToFlowCell inverts the overlay placement', () => {
     });
   }
 
-  it('clamps the far edge of the drawn grid onto the last cell', () => {
+  it('puts a point on the far edge in the last cell and one on the near edge in the first', () => {
     const frame = flowOverlayFrame('z', 0, 0, 1);
-    // x = cols - 0.5 rounds to cols, which is past the last cell.
-    expect(sceneToFlowCell(frame, { x: cols - 0.5, y: rows - 0.5, z: 0 }, cols, rows)).toEqual({ col: cols - 1, row: rows - 1 });
-    expect(sceneToFlowCell(frame, { x: -0.5, y: -0.5, z: 0 }, cols, rows)).toEqual({ col: 0, row: 0 });
+    expect(sceneToFlowCell(frame, { x: cols, y: rows, z: 0 }, cols, rows)).toEqual({ col: cols - 1, row: rows - 1 });
+    expect(sceneToFlowCell(frame, { x: 0, y: 0, z: 0 }, cols, rows)).toEqual({ col: 0, row: 0 });
+    // Half a cell before the grid is off it, not on its first cell.
+    expect(sceneToFlowCell(frame, { x: -0.5, y: -0.5, z: 0 }, cols, rows)).toEqual({ col: -1, row: -1 });
+    expect(sceneToFlowCell(frame, { x: cols + 0.25, y: 1, z: 0 }, cols, rows)).toEqual({ col: cols, row: 1 });
   });
 
-  it('keeps an off-grid address instead of clamping it to the edge', () => {
+  it('keeps an off-grid address and does not move it onto the edge', () => {
     const frame = flowOverlayFrame('z', 0, 0, 1);
     expect(sceneToFlowCell(frame, { x: cols + 3, y: 1, z: 0 }, cols, rows)).toEqual({ col: cols + 3, row: 1 });
     expect(sceneToFlowCell(frame, { x: 1, y: -0.6, z: 0 }, cols, rows)).toEqual({ col: 1, row: -1 });
@@ -120,6 +124,56 @@ describe('sceneToFlowCell inverts the overlay placement', () => {
     expect(sceneToFlowCell(frame, { x: Number.NaN, y: 0, z: 0 }, cols, rows)).toBeNull();
     expect(sceneToFlowCell(frame, { x: 0, y: Infinity, z: 0 }, cols, rows)).toBeNull();
     expect(sceneToFlowCell(flowOverlayFrame('z', 0, 0, 0), { x: 0, y: 0, z: 0 }, cols, rows)).toBeNull();
+  });
+});
+
+describe('sceneToFlowCell picks the cell the DTM binned the ground into', () => {
+  // 3x3 cells of 2 units from (0, 0): the grid covers x and y from 0 to 6.
+  const spec = { originH1: 0, originH2: 0, cols: 3, rows: 3, cellSizeM: 2 } as const;
+  const frame = flowOverlayFrame('z', spec.originH1, spec.originH2, spec.cellSizeM);
+
+  /** The cell `rasterizeDtm` put a single ground point in, or null when it rejected the point. */
+  const dtmCellOf = (x: number, y: number): { col: number; row: number } | null => {
+    const raster = rasterizeDtm([{ x, y, z: 50 }], Uint8Array.of(1), { grid: spec });
+    const k = Array.from(raster.counts).findIndex((n) => n > 0);
+    return k < 0 ? null : { col: k % spec.cols, row: Math.floor(k / spec.cols) };
+  };
+  const onGrid = (c: { col: number; row: number }): boolean =>
+    c.col >= 0 && c.row >= 0 && c.col < spec.cols && c.row < spec.rows;
+
+  it('agrees with the DTM at points either side of each cell centre', () => {
+    // (1.8, 0.2) is in DTM cell (0, 0); (5.5, 5.5) in (2, 2); x = -0.8 is outside the grid.
+    expect(dtmCellOf(1.8, 0.2)).toEqual({ col: 0, row: 0 });
+    expect(sceneToFlowCell(frame, { x: 1.8, y: 0.2, z: 50 }, spec.cols, spec.rows)).toEqual({ col: 0, row: 0 });
+    expect(dtmCellOf(5.5, 5.5)).toEqual({ col: 2, row: 2 });
+    expect(sceneToFlowCell(frame, { x: 5.5, y: 5.5, z: 50 }, spec.cols, spec.rows)).toEqual({ col: 2, row: 2 });
+    expect(dtmCellOf(-0.8, 1)).toBeNull();
+    const off = sceneToFlowCell(frame, { x: -0.8, y: 1, z: 50 }, spec.cols, spec.rows);
+    expect(off && onGrid(off)).toBe(false);
+  });
+
+  it('agrees with the DTM over a sweep across and past the grid', () => {
+    let inside = 0, outside = 0;
+    for (let x = -1.3; x <= 7.3; x += 0.1) {
+      for (let y = -1.3; y <= 7.3; y += 0.35) {
+        const dtm = dtmCellOf(x, y);
+        const pick = sceneToFlowCell(frame, { x, y, z: 50 }, spec.cols, spec.rows);
+        expect(pick).not.toBeNull();
+        if (dtm) { inside++; expect(pick).toEqual(dtm); } else { outside++; expect(onGrid(pick!)).toBe(false); }
+      }
+    }
+    expect(inside).toBeGreaterThan(100);
+    expect(outside).toBeGreaterThan(100);
+  });
+
+  it('draws each cell, centre and corners, over the ground the DTM binned into that cell', () => {
+    const grid = gridOf(spec.cols, spec.rows);
+    for (let i = 0; i < spec.cols * spec.rows; i++) {
+      const want = { col: i % spec.cols, row: Math.floor(i / spec.cols) };
+      const c = drawnCentre(grid, frame, i);
+      expect(dtmCellOf(c.x, c.y)).toEqual(want);
+      for (const p of drawnCornersInside(grid, frame, i)) expect(dtmCellOf(p.x, p.y)).toEqual(want);
+    }
   });
 });
 
