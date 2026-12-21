@@ -9,7 +9,8 @@
  * queueing, cancellation, worker failure and disposal. The tile body is
  * transferred to the worker and comes back transferred with the result. An
  * aborted job rejects with its signal's reason at once; a decode already
- * running in the worker stops at its next check and its reply is dropped.
+ * running in the worker completes and its reply is dropped; one still queued
+ * there is skipped.
  *
  * Holds the `new Worker(new URL(...))` literal, so it is registered in
  * `src/workers/workerRegistry.ts`. Loaded through `src/io/draco/lazyChunks.ts`

@@ -10,8 +10,9 @@
  *
  * The messages follow the decode worker pool (`workerPool/DecodeWorkerPool.ts`):
  * `{ type: 'decode', requestId, job }` in, and exactly one of `decoded`,
- * `error` or `cancelled` back per request. A `cancel` for a running request
- * aborts it at the decode's next check, and the reply is then `cancelled`.
+ * `error` or `cancelled` back per request. A `cancel` that arrives before the
+ * decode starts skips it, and the reply is then `cancelled`. A decode already
+ * running in WebAssembly completes, and the pool drops its reply.
  *
  * Pure: no `Worker`, no WebAssembly. The worker module passes the decoder in,
  * so this file runs in Node against a fake worker and the page that imports
@@ -111,6 +112,11 @@ export function createPntsDracoMessageHandler(
     const controller = new AbortController();
     running.set(requestId, controller);
     try {
+      // A cancel is its own message event. Yield one macrotask so a cancel
+      // posted right behind this decode is handled before the decode starts;
+      // once the decoder module is loaded the decode itself runs without a yield.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      controller.signal.throwIfAborted();
       const attributes = await decode({
         stream: new Uint8Array(job.buffer, job.byteOffset, job.byteLength),
         ids: job.ids,

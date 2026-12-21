@@ -262,7 +262,8 @@ function mergeGlobalPax(global: GlobalPax, records: Map<string, Uint8Array>, max
       global.records.delete(k);
       global.sparseKeys.delete(k);
     } else {
-      global.records.set(k, v);
+      // A copy, so a kept record does not hold the rest of its header's payload.
+      global.records.set(k, v.slice());
       global.bytes += k.length + v.length;
       if (k.startsWith(SPARSE_PREFIX)) global.sparseKeys.add(k);
     }

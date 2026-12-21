@@ -124,6 +124,25 @@ describe('the Draco worker message protocol', () => {
     await running;
     expect(posted).toEqual([{ type: 'cancelled', requestId: 3 }]);
   });
+
+  it('skips a decode whose cancel is the next message event, with the decoder already loaded', async () => {
+    const encoded = await encodePntsDraco({ positions });
+    const tile = (): ArrayBuffer => dracoPntsTile(encoded, POINTS);
+    const start = 28 + new DataView(tile()).getUint32(12, true);
+    const job = (buffer: ArrayBuffer) => ({ buffer, byteOffset: start, byteLength: encoded.bytes.length, ids: encoded.ids, pointsLength: POINTS });
+    const posted: PntsDracoReply[] = [];
+    const handle = createPntsDracoMessageHandler(decodePntsDraco, (reply) => posted.push(reply));
+    // A worker delivers each message as its own event (a macrotask).
+    const deliver = (m: PntsDracoInMessage): Promise<void> =>
+      new Promise((resolve) => setTimeout(() => resolve(handle(m)), 0));
+    // Warm the decoder module with a first tile.
+    await (await deliver({ type: 'decode', requestId: 1, job: job(tile()) }));
+    const decode = deliver({ type: 'decode', requestId: 2, job: job(tile()) });
+    const cancel = deliver({ type: 'cancel', requestId: 2 });
+    await Promise.all([decode, cancel]);
+    await (await decode);
+    expect(posted.map((r) => [r.type, r.requestId])).toEqual([['decoded', 1], ['cancelled', 2]]);
+  });
 });
 
 describe('the tileset decoder with a Draco worker', () => {
