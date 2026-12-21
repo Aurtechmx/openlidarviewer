@@ -149,19 +149,25 @@ position quantisation step. On a streamed tileset the stated step is the largest
 of the tiles decoded so far, and it can grow as more tiles load. For glTF, only
 positions, normals and vertex colours are decoded, and every decoded vertex
 opens, used by a triangle or not.
-Cancel stops a decode like any other load. The decoder's working memory is not
-bounded by the app. A Draco PNTS tile is checked before decoding against the
+Cancel stops a decode like any other load. The decoder's working memory for a
+glTF is not bounded by the app. A Draco PNTS tile is checked before decoding against the
 per-tile byte ceiling, charged its stream, every attribute its stream declares
 at its stored size plus four bytes a component, and three times its decoded
 size. The charge leaves out the rest of the decoder's working memory, so a
-tile's decode can take more than the ceiling. A stream with a named attribute
+tile's decode can take more than the ceiling. That memory is limited to 48 MiB
+plus twice the stream, its attributes and their copy, and a tile that needs more
+is refused. A stream with a named attribute
 whose component count or data type the decode does not accept is refused before
 decoding, and so is a single `.pnts` file whose stream holds an attribute the
 extension does not name. A streamed tileset counts such an attribute against
 the ceiling and does not read it. For
 a single `.pnts` file the decoder's memory keeps its largest size for the
 session; a streamed tileset decodes its Draco tiles in a worker of its own,
-whose memory is released when the tileset is closed. The point count in
+whose memory is released when the tileset is closed. If that worker stops while
+decoding a tile, the tile is not shown until the tileset is opened again, and a
+new worker decodes the rest. If the third replacement also stops, or where the
+worker cannot be loaded, the tileset's Draco tiles decode on the page's main
+thread, where a tile that stops a worker can also stop the page. The point count in
 the Draco header must equal POINTS_LENGTH before the decoder runs, and a stream
 that carries Draco metadata or is not a bitstream version 2.0 to 2.3 point cloud
 is refused.

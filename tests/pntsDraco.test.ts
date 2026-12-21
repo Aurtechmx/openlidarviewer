@@ -12,7 +12,7 @@ import { decodePnts, parsePnts } from '../src/io/tiles3d/pnts';
 import { loadPnts } from '../src/io/loadPnts';
 import { PntsChunkDecoder, type PntsDecodeMetadata } from '../src/io/tiles3d/pntsDecode';
 import { getDracoDecoder } from '../src/io/draco/dracoDecoderModule';
-import { DRACO_PNTS, dracoPntsTile, encodePntsDraco, plainPntsTile } from './helpers/dracoPnts';
+import { DRACO_PNTS, dracoPntsTile, encodePntsDraco, plainPntsTile, withHugeSymbolTable } from './helpers/dracoPnts';
 
 /** Six points spanning 3 x 1.5 x 0.75: Draco quantises over the largest extent, 3. */
 const positions = new Float32Array([
@@ -586,5 +586,46 @@ describe('decodePnts: the Draco attribute descriptors are read before the decode
       // RGBA outranks RGB.
       expect([...colors.subarray(i * 3, i * 3 + 3)]).toEqual([...rgba.subarray(j * 4, j * 4 + 3)]);
     }
+  });
+});
+
+describe('decodePnts: the decoder memory limit', () => {
+  const hostile = async (runs: number) => {
+    const encoded = await encodePntsDraco({ positions });
+    return dracoPntsTile({ bytes: withHugeSymbolTable(encoded.bytes, runs), ids: encoded.ids }, POINTS);
+  };
+
+  it('decodes a stream with a small padded symbol table, so the hostile one is refused for its size alone', async () => {
+    const tile = await decodePnts(await hostile(16));
+    expect(tile.pointsLength).toBe(POINTS);
+  });
+
+  it('refuses a small tile whose symbol table needs far more memory than its points, and releases that memory', async () => {
+    const before = await getDracoDecoder();
+    const tile = await hostile(256 * 1024);
+    expect(tile.byteLength).toBeLessThan(300_000);
+    await expect(decodePnts(tile)).rejects.toThrow(/needs more than \d+ MiB of decoder memory/);
+    expect(before.HEAPU8.length).toBeLessThanOrEqual(64 * 2 ** 20);
+    const after = await getDracoDecoder();
+    expect(after).not.toBe(before);
+    expect(after.HEAPU8.length).toBeLessThan(32 * 2 ** 20);
+    const encoded = await encodePntsDraco({ positions, rgb });
+    const good = await decodePnts(dracoPntsTile(encoded, POINTS));
+    expect([...(good.colors as Uint8Array)]).toEqual([...rgb]);
+  });
+
+  it.each([true, false])('leaves room for an ordinary 300,000-point tile with every semantic (sequential %s)', async (sequential) => {
+    const n = 300_000;
+    const at = (i: number) => (Math.imul(i + 1, 2654435761) >>> 0) / 2 ** 32;
+    const big = {
+      positions: Float32Array.from({ length: n * 3 }, (_, i) => at(i) * 500),
+      rgba: Uint8Array.from({ length: n * 4 }, (_, i) => at(i) * 256),
+      normals: Float32Array.from({ length: n * 3 }, (_, i) => at(i) - 0.5),
+      positionBits: 22,
+      sequential,
+    };
+    const tile = await decodePnts(dracoPntsTile(await encodePntsDraco(big), n));
+    expect(tile.pointsLength).toBe(n);
+    expect((await getDracoDecoder()).HEAPU8.length).toBeGreaterThan(2 ** 24);
   });
 });

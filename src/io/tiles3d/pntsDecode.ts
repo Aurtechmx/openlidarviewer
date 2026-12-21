@@ -419,7 +419,7 @@ export class PntsChunkDecoder implements ChunkDecoder {
    * they share one restart and one worker runs at a time.
    *
    * The tile the worker held is refused from then on. The scheduler retries a
-   * failed node a few times, and the calling thread is no place for that retry:
+   * failed node a few times, and a retry in the calling thread is refused too:
    * what took the worker down could take the page down.
    *
    * A worker that died before its module ran says nothing about the tile. No

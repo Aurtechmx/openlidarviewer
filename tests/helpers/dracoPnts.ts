@@ -180,3 +180,36 @@ export function plainPntsTile(positions: Float32Array, rgb?: Uint8Array): ArrayB
   if (rgb) bytes.set(rgb, binStart + positions.byteLength);
   return buf;
 }
+
+/**
+ * Rewrite a sequential, quantised, POSITION-only stream so its symbol table
+ * declares 64 unused symbols for each of `runs` bytes. Every point decodes to
+ * symbol 0. The table takes the decoder about 12 bytes a symbol.
+ */
+export function withHugeSymbolTable(bytes: Uint8Array, runs: number): Uint8Array {
+  // Header (11), point count (4), decoder count, attribute count, one
+  // five-byte descriptor, the attribute's decoder type; then the prediction
+  // method, its transform and the entropy-coded flag.
+  const symbolsAt = 11 + 4 + 1 + 1 + 5 + 1 + 3;
+  // After the symbols: the wrap transform's two int32 bounds, the three
+  // minimum values, the range and the quantisation bits.
+  const tail = bytes.slice(bytes.length - (8 + 12 + 4 + 1));
+  const varint: number[] = [];
+  for (let v = 1 + 64 * runs; ; v = Math.floor(v / 128)) {
+    if (v < 128) { varint.push(v); break; }
+    varint.push((v % 128) | 0x80);
+  }
+  const head = [
+    ...bytes.slice(0, symbolsAt),
+    1, // raw symbols, one table
+    18, // bits per symbol, which selects a 20-bit table precision
+    ...varint,
+    0x02, 0x00, 0x40, // symbol 0 takes the whole 2^20 probability
+  ];
+  const out = new Uint8Array(head.length + runs + 2 + tail.length);
+  out.set(head);
+  out.fill(0xff, head.length, head.length + runs);
+  out.set([1, 0], head.length + runs); // one byte of entropy-coded data
+  out.set(tail, head.length + runs + 2);
+  return out;
+}

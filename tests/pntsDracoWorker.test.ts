@@ -430,3 +430,17 @@ describe('the tileset decoder when its Draco worker dies', () => {
     expect(workers).toHaveLength(2);
   });
 });
+
+describe('the Draco worker module', () => {
+  it('posts one ready message when it has run, before any decode', async () => {
+    const posted: unknown[] = [];
+    vi.stubGlobal('self', { postMessage: (m: unknown) => posted.push(m), location: { origin: '' }, onmessage: null });
+    try {
+      vi.resetModules();
+      await import('../src/io/draco/pntsDracoWorker');
+      expect(posted).toEqual([{ type: 'ready' }]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

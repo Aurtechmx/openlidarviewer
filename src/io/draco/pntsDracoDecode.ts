@@ -12,9 +12,9 @@
  * Loaded only for a tile that carries the extension.
  */
 import { LoadError } from '../loadErrors';
-import { getDracoDecoder, type DracoAttribute, type DracoDecoder, type DracoGeometry, type DracoModule } from './dracoDecoderModule';
+import { dracoMemoryRefused, getDracoDecoder, withDracoMemoryLimit, type DracoAttribute, type DracoDecoder, type DracoGeometry, type DracoModule } from './dracoDecoderModule';
 import { dequantize, quantizationOf, quantizationStep } from './dracoQuantization';
-import { readDracoPointCloudHeader } from './dracoPointCloudHeader';
+import { readDracoPointCloudHeader, type DracoPointCloudHeader } from './dracoPointCloudHeader';
 
 /** The feature-table semantics the extension may compress. */
 export type PntsDracoSemantic = 'POSITION' | 'RGBA' | 'RGB' | 'NORMAL' | 'BATCH_ID';
@@ -70,12 +70,39 @@ function copyAttribute(
   }
 }
 
+/** Decoder memory a decode may use whatever its size: the module starts at 16 MiB. */
+const DECODER_BASE_BYTES = 48 * 2 ** 20;
+
+/**
+ * The most decoder memory a stream may take. Ordinary streams measured from
+ * 1,000 to 1,000,000 points stay under 16 MiB plus 0.8 times `charge`: the
+ * stream, every attribute at its stored size plus four bytes a component, and
+ * four bytes a component copied out. The limit is 48 MiB plus twice that. A
+ * stream can declare symbol tables far larger than itself, and those are read
+ * only inside the decoder, so the limit is what refuses them.
+ */
+export function dracoMemoryLimit(stream: Uint8Array, header: DracoPointCloudHeader): number {
+  let perPoint = 0;
+  for (const a of header.attributes) perPoint += a.bytesPerPoint + 8 * a.components;
+  return DECODER_BASE_BYTES + 2 * (stream.byteLength + header.points * perPoint);
+}
+
 /** Decode the stream and return the attributes the request names. */
 export async function decodePntsDraco(request: PntsDracoRequest): Promise<PntsDracoAttributes> {
-  const { ids, pointsLength } = request;
-  readDracoPointCloudHeader(request.stream, pointsLength);
+  const header = readDracoPointCloudHeader(request.stream, request.pointsLength);
   const draco = await getDracoDecoder();
   request.signal?.throwIfAborted();
+  const limit = dracoMemoryLimit(request.stream, header);
+  const run = withDracoMemoryLimit(draco, limit, () => decodeStream(draco, request));
+  if (run.overLimit) {
+    bad(`the Draco stream needs more than ${Math.floor(limit / 2 ** 20)} MiB of decoder memory, far more than a tile of its size takes.`);
+  }
+  return run.value;
+}
+
+/** The decode itself. It does not yield, so the memory limit covers all of it. */
+function decodeStream(draco: DracoModule, request: PntsDracoRequest): PntsDracoAttributes {
+  const { ids, pointsLength } = request;
   const data = new Int8Array(request.stream.buffer, request.stream.byteOffset, request.stream.byteLength);
   const decoder = new draco.Decoder();
   let geometry: DracoGeometry | undefined;
@@ -168,7 +195,9 @@ export async function decodePntsDraco(request: PntsDracoRequest): Promise<PntsDr
     request.signal?.throwIfAborted();
     return { positions, positionStep, colors, normals, batchIds };
   } finally {
-    if (geometry) draco.destroy(geometry);
-    draco.destroy(decoder);
+    if (!dracoMemoryRefused(draco)) {
+      if (geometry) draco.destroy(geometry);
+      draco.destroy(decoder);
+    }
   }
 }
