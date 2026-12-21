@@ -50,6 +50,9 @@ const BUDGETS = [
   // same writer for the in-thread fallback where no worker starts.
   { prefix: 'lazWriteWorker', maxKiB: 64, warnKiB: 56 },       // 41.9 KiB on the dev build
   { prefix: 'lazWriteWorkerClient', maxKiB: 64, warnKiB: 56 }, // 42.2 KiB on the dev build
+  // The PNTS Draco decode worker: the Draco decoder glue and its embedded
+  // WebAssembly, started on a tileset's first Draco tile.
+  { prefix: 'pntsDracoWorker', maxKiB: 470, warnKiB: 450 },    // 412 KiB on the dev build
 ];
 
 function listJs() {

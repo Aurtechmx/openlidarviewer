@@ -13,8 +13,9 @@
  *
  * Draco point compression (3DTILES_draco_point_compression on the feature
  * table) is decoded by {@link decodePnts}: the extension's byte range of the
- * feature-table binary is decoded as a Draco point cloud in a lazily loaded
- * chunk, and POSITION, RGBA or RGB, NORMAL and BATCH_ID are taken from it by
+ * feature-table binary is decoded as a Draco point cloud, in a lazily loaded
+ * chunk or in the worker a caller passes as `dracoDecode`, and POSITION, RGBA
+ * or RGB, NORMAL and BATCH_ID are taken from it by
  * the attribute ids the extension names. The synchronous {@link parsePnts}
  * refuses such a tile rather than read the compressed stream as uncompressed
  * arrays, which would return coordinates rather than an error.
@@ -44,7 +45,9 @@
  */
 import { LoadError } from '../loadErrors';
 import { loadPntsDracoDecode } from '../draco/lazyChunks';
+import { readDracoPointCloudHeader } from '../draco/dracoPointCloudHeader';
 import type { PntsDracoAttributes, PntsDracoSemantic } from '../draco/pntsDracoDecode';
+import type { PntsDracoDecodeFn } from '../draco/pntsDracoProtocol';
 
 const HEADER_BYTES = 28;
 const MAGIC = 0x73746e70; // 'pnts' little-endian
@@ -940,8 +943,9 @@ function readPntsLayout(buffer: ArrayBuffer, options: ParsePntsOptions): PntsLay
   // While one attribute is copied out, the decoder still holds every
   // attribute, the copy-out buffer in its heap and the JavaScript copy of that
   // buffer are both live, and the attributes already copied out sit alongside.
-  // The decoder's heap keeps its largest size for the session, so this bounds
-  // one tile's decode, not what the page holds after it.
+  // The decoder's heap keeps its largest size while the thread that runs it
+  // lives (a tileset's Draco worker closes with the tileset), so this bounds
+  // one tile's decode, not what is held after it.
   const maxDecodedBytes = options.maxDecodedBytes ?? MAX_PNTS_DECODED_BYTES;
   const decodedBytes = pointsLength * decodedBytesPerPoint(ft, draco) * (draco === null ? 1 : DRACO_DECODE_COPIES);
   const peakBytes = byteLength + (draco === null ? 0 : draco.byteLength) + decodedBytes;
@@ -1113,7 +1117,7 @@ export function parsePnts(buffer: ArrayBuffer, options: ParsePntsOptions = {}): 
   return finishPnts(layout, null);
 }
 
-/** {@link decodePnts} options: the parse options plus a cancel signal. */
+/** {@link decodePnts} options: the parse options, a cancel signal and the Draco decode to use. */
 export interface DecodePntsOptions extends ParsePntsOptions {
   /**
    * Checked before the Draco decoder is loaded and before and after the
@@ -1121,12 +1125,32 @@ export interface DecodePntsOptions extends ParsePntsOptions {
    * does not read it.
    */
   readonly signal?: AbortSignal;
+  /**
+   * Runs the Draco decode of a compressed tile. It takes the tile buffer and
+   * hands it back in its result, so it may transfer the buffer to a worker.
+   * Omitted, the stream decodes in the calling thread
+   * ({@link decodePntsDracoInThread}).
+   */
+  readonly dracoDecode?: PntsDracoDecodeFn;
 }
+
+/** The Draco decode in the calling thread, through the lazily loaded Draco chunk. */
+export const decodePntsDracoInThread: PntsDracoDecodeFn = async (job) => {
+  const { decodePntsDraco } = await loadPntsDracoDecode();
+  const attributes = await decodePntsDraco({
+    stream: new Uint8Array(job.buffer, job.byteOffset, job.byteLength),
+    ids: job.ids,
+    pointsLength: job.pointsLength,
+    ...(job.signal ? { signal: job.signal } : {}),
+  });
+  return { attributes, buffer: job.buffer };
+};
 
 /**
  * Decode a PNTS tile, uncompressed or Draco-compressed. The Draco decoder is
  * loaded only for a tile that carries the extension, and only after the
- * header, JSON, point count and decoded-size ceilings have been checked.
+ * header, JSON, point count, decoded-size ceilings and the Draco stream's own
+ * header have been checked in the calling thread.
  */
 export async function decodePnts(buffer: ArrayBuffer, options: DecodePntsOptions = {}): Promise<PntsTile> {
   const layout = readPntsLayout(buffer, options);
@@ -1135,14 +1159,20 @@ export async function decodePnts(buffer: ArrayBuffer, options: DecodePntsOptions
   const ids: Partial<Record<PntsDracoSemantic, number>> = { ...plan.ids };
   // Batch ids nothing will index are not decoded.
   if (!layout.keepBatchMetadata) delete ids.BATCH_ID;
+  readDracoPointCloudHeader(new Uint8Array(layout.buffer, plan.start, plan.byteLength), layout.pointsLength);
   const { signal } = options;
   signal?.throwIfAborted();
-  const { decodePntsDraco } = await loadPntsDracoDecode();
-  const fromDraco = await decodePntsDraco({
-    stream: new Uint8Array(layout.buffer, plan.start, plan.byteLength),
+  const decode = options.dracoDecode ?? decodePntsDracoInThread;
+  const result = await decode({
+    buffer: layout.buffer,
+    byteOffset: plan.start,
+    byteLength: plan.byteLength,
     ids,
     pointsLength: layout.pointsLength,
     ...(signal ? { signal } : {}),
   });
-  return finishPnts(layout, fromDraco);
+  // A worker hands back the buffer it was given, transferred: the channels
+  // read beside the stream are read from that one.
+  const back = result.buffer === layout.buffer ? layout : { ...layout, buffer: result.buffer, view: new DataView(result.buffer) };
+  return finishPnts(back, result.attributes);
 }

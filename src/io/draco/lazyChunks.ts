@@ -11,3 +11,9 @@ export const loadGltfDracoDecode = () => import('./gltfDracoDecode');
 
 /** Load the PNTS Draco decode step. Called only for a tile that carries the extension. */
 export const loadPntsDracoDecode = () => import('./pntsDracoDecode');
+
+/**
+ * Load the worker client that decodes a tileset layer's Draco PNTS tiles off
+ * the main thread. Called on the layer's first Draco tile.
+ */
+export const loadPntsDracoWorkerClient = () => import('./pntsDracoWorkerClient');

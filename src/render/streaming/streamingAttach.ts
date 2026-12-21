@@ -272,9 +272,14 @@ export async function buildStreamingSession(
  * file handle / range source). `close()` is async and may reject if the reader
  * is already gone; detach is synchronous and best-effort, so fire it and
  * swallow the rejection rather than block teardown.
+ *
+ * A tileset layer's decoder holds the layer's Draco worker, which is closed
+ * here. The COPC and EPT decode workers serve every scan of the page session
+ * and are left running.
  */
 export function disposeStreamingSession(session: StreamingSession): void {
   session.scheduler.stop();
   session.renderer.dispose();
+  if (session.decoder instanceof PntsChunkDecoder) session.decoder.dispose();
   void session.cloud.close?.().catch(() => {});
 }

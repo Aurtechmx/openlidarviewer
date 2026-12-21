@@ -24,10 +24,13 @@
  * the point inspector and the resident-snapshot export reach a streamed tileset
  * the same way they reach a static cloud.
  *
- * A Draco-compressed tile (3DTILES_draco_point_compression) decodes through
- * the lazily loaded Draco chunk before the steps below. Each tile carries its
- * own position quantisation step; the decoder keeps the largest one seen so
- * far, scaled by the tile's placement, as {@link PntsChunkDecoder.dracoPositionStep}.
+ * A Draco-compressed tile (3DTILES_draco_point_compression) decodes before
+ * the steps below. In a page the stream decodes in the layer's Draco worker,
+ * started on the layer's first Draco tile and closed by {@link
+ * PntsChunkDecoder.dispose}; without `Worker` it decodes in the calling
+ * thread. Each tile carries its own position quantisation step; the decoder
+ * keeps the largest one seen so far, scaled by the tile's placement, as
+ * {@link PntsChunkDecoder.dracoPositionStep}.
  *
  * Positions arrive tile-local. The tile's own `RTC_CENTER`, then its cumulative
  * placement down the tileset tree, then the render origin are applied in
@@ -52,10 +55,12 @@
  * view all keep reading "this states no colour"; only the on-screen colour
  * buffer is filled, and only flat.
  *
- * Pure: no fetch, no DOM.
+ * No fetch, no DOM.
  */
 
-import { decodePnts, type PntsTile } from './pnts';
+import { decodePnts, decodePntsDracoInThread, type PntsTile } from './pnts';
+import { loadPntsDracoWorkerClient } from '../draco/lazyChunks';
+import type { PntsDracoDecodeFn } from '../draco/pntsDracoProtocol';
 import type { DracoPositionStep } from '../../model/PointCloud';
 import { transformNormal } from './tileTransform';
 import type { ChunkDecoder, DecodedChunk } from '../copc/copcChunkDecode';
@@ -305,6 +310,28 @@ export interface PntsChunkDecoderOptions {
    * shows quantised coordinates without saying so.
    */
   readonly onDracoPositionStep?: (step: DracoPositionStep) => void;
+  /**
+   * Starts the worker that decodes this layer's Draco tiles, called once, on
+   * the first Draco tile. Null, or a throw, decodes the tiles in the calling
+   * thread. Omitted, a page starts the app's Draco worker and a context
+   * without `Worker` decodes in the calling thread.
+   */
+  readonly dracoWorker?: () => PntsDracoWorker | null | Promise<PntsDracoWorker | null>;
+}
+
+/** The part of `PntsDracoWorkerClient` the decoder uses. */
+export interface PntsDracoWorker {
+  readonly decode: PntsDracoDecodeFn;
+  /** True once the worker is gone and cannot be replaced. */
+  readonly broken: boolean;
+  dispose(): void;
+}
+
+/** The app's Draco worker in a page, or null where there is no `Worker`. */
+async function startDracoWorker(): Promise<PntsDracoWorker | null> {
+  if (typeof Worker === 'undefined') return null;
+  const { PntsDracoWorkerClient } = await loadPntsDracoWorkerClient();
+  return new PntsDracoWorkerClient();
 }
 
 /**
@@ -330,13 +357,60 @@ export class PntsChunkDecoder implements ChunkDecoder {
   private _dracoStepLargest = 0;
   private _dracoStepSmallest = Infinity;
   private readonly _onDracoPositionStep: ((step: DracoPositionStep) => void) | undefined;
+  private readonly _startDracoWorker: () => PntsDracoWorker | null | Promise<PntsDracoWorker | null>;
+  private _dracoWorker: Promise<PntsDracoWorker | null> | null = null;
+  private _dracoWorkerStarted: PntsDracoWorker | null = null;
+  private _disposed = false;
 
   constructor(options: PntsChunkDecoderOptions = {}) {
     this._onColourNotice = options.onColourNotice;
     this._onDracoPositionStep = options.onDracoPositionStep;
     this._onNormalsNotice = options.onNormalsNotice;
     this._decodeLimits = options.decodeLimits;
+    this._startDracoWorker = options.dracoWorker ?? startDracoWorker;
   }
+
+  /**
+   * Close the layer's Draco worker, if one was started. Its queued and running
+   * decodes reject, and a Draco tile decoded after this is refused. Called
+   * when the layer's streaming session is disposed.
+   */
+  dispose(): void {
+    this._disposed = true;
+    this._dracoWorkerStarted?.dispose();
+    this._dracoWorkerStarted = null;
+  }
+
+  /** The layer's Draco worker, started on first use; null decodes in the calling thread. */
+  private _worker(): Promise<PntsDracoWorker | null> {
+    this._dracoWorker ??= (async () => {
+      let worker: PntsDracoWorker | null;
+      try {
+        worker = await this._startDracoWorker();
+      } catch {
+        worker = null;
+      }
+      // Closed while the worker was starting: it is closed at once.
+      if (worker && this._disposed) worker.dispose();
+      else this._dracoWorkerStarted = worker;
+      return worker;
+    })();
+    return this._dracoWorker;
+  }
+
+  /**
+   * The Draco decode this layer's tiles use: the worker while it lives, the
+   * calling thread when no worker could be started or the worker has failed.
+   * The tile whose decode the worker failed on is refused; the scheduler's
+   * retry decodes it in the calling thread.
+   */
+  private readonly _dracoDecode: PntsDracoDecodeFn = async (job) => {
+    if (this._disposed) throw new Error('The PNTS Draco decode worker has been closed.');
+    const worker = await this._worker();
+    if (this._disposed) throw new Error('The PNTS Draco decode worker has been closed.');
+    if (worker === null || worker.broken) return decodePntsDracoInThread(job);
+    return worker.decode(job);
+  };
 
   /** The layer's colour meaning as the tiles decoded so far have settled it. */
   get colourConsensus(): TilesetColourConsensus {
@@ -384,6 +458,7 @@ export class PntsChunkDecoder implements ChunkDecoder {
       // A Draco tile checks it around the decode, so a node the scheduler
       // has cancelled skips the decode or its result.
       ...(signal ? { signal } : {}),
+      dracoDecode: this._dracoDecode,
       // Device-sized ceilings when the shell supplied them: on mobile a single
       // legal-but-large tile is refused here on its true decoded size, before
       // the first position array is allocated, rather than admitted at the
