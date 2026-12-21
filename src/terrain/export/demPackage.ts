@@ -52,6 +52,7 @@ import {
 import { writeAsciiGrid } from './demAsciiGrid';
 import { crsFromWkt, rasterHorizontalWkt } from '../../io/crs';
 import { compoundWkt, wktForEpsg } from '../../io/epsgWkt';
+import { definitionForStatedUnit } from '../../convert/epsgUnitConflict';
 import {
   isGeoTiffEpsgCode,
   verticalUnitGeoKeyCode,
@@ -316,6 +317,11 @@ export interface DemReadmeOptions {
    * written. Omitted or null prints no line.
    */
   readonly unstoredEpsg?: { readonly epsg: number; readonly inPrj: boolean } | null;
+  /**
+   * Why no .prj was built from the EPSG code: the code's unit is not the one the
+   * source states. Omitted or null prints no line.
+   */
+  readonly prjWithheld?: string | null;
   /**
    * True when the GeoTIFFs carry no CRS key but each raster's .prj holds the
    * CRS: a GIS reading the GeoTIFF alone finds none. Default false.
@@ -736,6 +742,9 @@ export function buildDemReadme(opts: DemReadmeOptions): string {
         : opts.sourceCoordinates
           ? ['  Frame          scan source coordinates; no CRS resolved; rasters carry no CRS']
           : []),
+    ...(opts.prjWithheld
+      ? labelledReadmeLines('.prj', `Not written. ${opts.prjWithheld} The GeoTIFFs record the code alone, and GIS software reads their coordinates in the unit of the code. Confirm the unit of the source before use.`)
+      : []),
     // GDAL's GeoTIFF driver does not read a .prj beside a .tif, and the
     // evidence raster has no .prj of its own: the CHM's holds the horizontal CRS.
     // A stored vertical code still gives the DTM and DSM their vertical keys.
@@ -921,10 +930,13 @@ export function assembleDemPackage(
   // A code the GeoTIFF keys cannot hold is not written to the rasters, and no
   // .prj is derived from it: only a source WKT can supply one.
   const unstorableEpsg = epsg != null && !isGeoTiffEpsgCode(epsg);
+  // A definition built from the code states the code's unit, so it is withheld
+  // where the source states another, and the README says why.
+  const fromCode = !placed || options.wkt != null || unstorableEpsg
+    ? { wkt: null, conflict: null }
+    : definitionForStatedUnit(wktForEpsg(epsg), epsg, { unit: options.linearUnit, geographic: isGeographic });
   // ASCII Grid readers discover a .prj only under the raster's own stem.
-  const horizontalWkt = placed
-    ? rasterHorizontalWkt(options.wkt ?? (unstorableEpsg ? null : wktForEpsg(epsg)))
-    : null;
+  const horizontalWkt = placed ? rasterHorizontalWkt(options.wkt ?? fromCode.wkt) : null;
   let elevationWkt = horizontalWkt;
   if (horizontalWkt && verticalGeoKeys.status === 'written') {
     // Prefer a verified definition in the unit actually exported. A WKT2
@@ -1184,6 +1196,7 @@ export function assembleDemPackage(
     verticalUnitToMetres: options.verticalUnitToMetres ?? null,
     verticalGeoKeys,
     unstoredEpsg: unstorableEpsg ? { epsg, inPrj: horizontalWkt != null || !!options.wkt } : null,
+    prjWithheld: fromCode.conflict,
     crsInPrjOnly: placed && !isGeoTiffEpsgCode(epsg) && horizontalWkt != null,
     noData: packageNoData,
     surfaceDigestInput: {

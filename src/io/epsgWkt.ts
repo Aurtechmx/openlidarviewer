@@ -12,7 +12,7 @@
  * table for the projected codes (epsgProjectedWktTable.ts). The generator
  * compared every one of them with projinfo. The projected set is every EPSG
  * projected CRS that is not deprecated, is in metres, feet or US survey feet,
- * and survives a round trip through WKT1.
+ * and that PROJ reads back from its WKT1 as the same projection on the same axes.
  *
  * Any other code returns null: a datum is not something to guess at when the
  * difference is metres on the ground, and the LAS 1.4 writer then refuses

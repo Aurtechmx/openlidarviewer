@@ -460,6 +460,8 @@ function chunkEmissionGuard(devFlags: boolean, testSeam: boolean) {
     'vendor-pdf',
     'vendor-laz',
     'vendor-three-webgpu',
+    // Pinned for its own budget line in scripts/check-bundle-budget.mjs.
+    'epsgWkt',
   ];
 
   // Application-owned source modules that must NEVER end up in the
@@ -726,6 +728,9 @@ export default defineConfig(({ mode }) => {
           // analysis chunk and the DEM export chunk; keeping it beside
           // cellConfidence stops it becoming one more chunk the shell lists.
           if (id.includes('/terrain/quality/dtmCellStatus')) return 'cellConfidence';
+          // The EPSG WKT tables are shared by the converter and the terrain
+          // packages. The fixed name is the one the bundle budget reads.
+          if (/\/src\/io\/epsg(Projected)?Wkt(Table)?\.ts$/.test(id)) return 'epsgWkt';
           // LocalFileRangeSource is reached only through lazyChunks' dynamic
           // import, and rolldown emits it as its own chunk today. Pinning it
           // states that boundary explicitly: rolldown 1.2.6 changed its

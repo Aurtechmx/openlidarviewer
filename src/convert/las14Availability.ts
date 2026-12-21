@@ -51,9 +51,9 @@ export function las14OutputEpsg(r: Pick<Las14Request, 'mode' | 'sourceEpsg' | 't
   return r.mode === 'keep' ? r.sourceEpsg : r.targetEpsg;
 }
 
-/** Whether the converter has a transform between the two codes of this request. */
+/** Whether the converter moves the coordinates for this request: two different codes with a transform between them. */
 function canReproject(r: Las14Request): boolean {
-  return r.sourceEpsg != null && r.targetEpsg != null && epsgToProj4(r.sourceEpsg) != null && epsgToProj4(r.targetEpsg) != null;
+  return r.sourceEpsg != null && r.targetEpsg != null && r.sourceEpsg !== r.targetEpsg && epsgToProj4(r.sourceEpsg) != null && epsgToProj4(r.targetEpsg) != null;
 }
 
 /**
@@ -79,8 +79,8 @@ function unitOptions(r: Las14Request, epsg: number | null): Partial<WriteLas14Op
 
 /** Whether LAS 1.4 can be written for this request, and why not when it cannot. */
 export function las14Availability(r: Las14Request): Las14Availability {
-  // With no transform between the codes the converter leaves the coordinates
-  // in the source CRS and writes the source code.
+  // With no transform between the codes, or one code for both, the converter
+  // leaves the coordinates in the source CRS and writes the source code.
   const skipped = r.mode === 'reproject' && r.sourceCrs !== undefined && r.sourceEpsg != null && r.targetEpsg != null && !canReproject(r);
   const epsg = skipped ? r.sourceEpsg : las14OutputEpsg(r);
   // The source WKT describes the output only while the CRS is kept.

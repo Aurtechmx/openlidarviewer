@@ -40,8 +40,9 @@
  */
 
 import { creditLines, type SourceCredit } from '../model/sourceCredit';
-import { rasterHorizontalWkt } from '../io/crs';
+import { rasterHorizontalWkt, type CrsLinearUnit } from '../io/crs';
 import { wktForEpsg } from '../io/epsgWkt';
+import { definitionForStatedUnit } from '../convert/epsgUnitConflict';
 import { epsgFromCrsLabel } from '../export/crsIdentifier';
 import { safeEntryName } from './safeText';
 import { SOURCE_NOT_SUPPLIED_NOTE, sourceSha256Text, type ExportDigests } from '../science/exportDigestRecord';
@@ -110,6 +111,12 @@ export interface FlowPulsePackageOptions {
    * `.prj` at all, rather than one with an empty or guessed CRS.
    */
   readonly wkt?: string | null;
+  /**
+   * The resolved horizontal unit of the scan, 'unknown' when its own statements
+   * disagree. A `.prj` is built from the EPSG code only when the code is defined
+   * in this unit. Omitted or null makes no statement.
+   */
+  readonly linearUnit?: CrsLinearUnit | null;
   /**
    * The resolved vertical unit every fill-depth/elevation figure in this
    * package (the summary and depression CSVs, and the Lab's own limitation
@@ -449,6 +456,8 @@ function buildFlowReadme(result: FlowPulseResult, opts: {
   readonly credits?: readonly SourceCredit[];
   readonly crsName: string | null;
   readonly hasWkt: boolean;
+  /** Why no .prj was built from the EPSG code, or null. */
+  readonly prjWithheld: string | null;
   readonly verticalUnitLabel: 'm' | 'ft' | 'units';
   readonly hasPath: boolean;
   readonly hasCatchment: boolean;
@@ -518,6 +527,7 @@ function buildFlowReadme(result: FlowPulseResult, opts: {
     `  Cells read     ${r.source.basis.readableCells} of ${r.source.basis.totalCells}`,
     `  Withheld excluded   ${r.source.basis.withheldExcluded === null ? 'not recorded' : String(r.source.basis.withheldExcluded)}`,
     `  CRS            ${crsLine(opts.crsName, opts.placed, opts.hasWkt)}`,
+    opts.prjWithheld ? `  .prj           not written. ${opts.prjWithheld}` : null,
     ...(opts.sourceInterpretation.crsOrigin ? [`  ${crsOriginLine(opts.sourceInterpretation.crsOrigin)}`] : []),
     `  Vertical unit  ${opts.verticalUnitLabel === 'units' ? 'unresolved: every fill-depth/elevation figure below is in source units' : opts.verticalUnitLabel}`,
     `  Terrain verdict    ${opts.terrainCaveat ? terrainVerdictLine(opts.terrainCaveat) : 'not flagged Blocked or Preview'}`,
@@ -869,7 +879,12 @@ export function buildFlowPulsePackage(
 
   // A .prj beside rasters in local metres would make a GIS place them at the CRS origin.
   // Same rule as the DEM: with no source WKT, build it from the EPSG code.
-  const wkt = placedOrigin ? (options.wkt ?? wktForEpsg(epsgFromCrsLabel(options.crsName))) : null;
+  // Withheld where the scan states another unit than the code's own.
+  const code = epsgFromCrsLabel(options.crsName);
+  const fromCode = placedOrigin && options.wkt == null
+    ? definitionForStatedUnit(wktForEpsg(code), code, { unit: options.linearUnit })
+    : { wkt: null, conflict: null };
+  const wkt = placedOrigin ? (options.wkt ?? fromCode.wkt) : null;
   if (placedOrigin && wkt) {
     entries.push({ name: `${basename}.prj`, bytes: new TextEncoder().encode(wkt) });
     const horizontal = rasterHorizontalWkt(wkt);
@@ -883,7 +898,7 @@ export function buildFlowPulsePackage(
 
   const readme = buildFlowReadme(result, {
     basename, generationDateIso, softwareName, softwareVersion, build, credits: options.digests?.credits,
-    crsName: options.crsName ?? null, hasWkt: placedOrigin != null && !!wkt,
+    crsName: options.crsName ?? null, hasWkt: placedOrigin != null && !!wkt, prjWithheld: fromCode.conflict,
     verticalUnitLabel: options.verticalUnitLabel ?? 'units', hasPath, hasCatchment, sourceInterpretation,
     elevationOrigin, terrainCaveat: options.terrainCaveat ?? null, rasterCellSize: frame?.cellSize ?? null,
     pathFrame: pathFrameName(placedOrigin, options.crsName != null),

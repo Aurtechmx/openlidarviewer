@@ -45,7 +45,7 @@ import { compoundWkt, isUsableWkt, wktForEpsg } from '../io/epsgWkt';
 import { extraBytesRecordForRecords } from '../io/lasExtraBytes';
 import { CLASS_LOOKUP_RECORD_ID, encodeClassLookup, type ClassLookupEntry } from '../io/lasClassLookup';
 import { epsgCrsKind, isGeoTiffEpsgCode } from './epsg';
-import { epsgUnitConflict } from './epsgUnitConflict';
+import { definitionForStatedUnit } from './epsgUnitConflict';
 import type { CrsLinearUnit } from '../io/crs';
 
 const HEADER_SIZE = 227; // LAS 1.2 public header block
@@ -272,9 +272,7 @@ export function planLas14Crs(opts: WriteLas14Options): Las14CrsPlan {
   // character, and the record stores them as UTF-8.
   const source = usable ? (opts.wkt as string).trim() : null;
   if (source != null && COMPOUND_ROOT.test(source)) return fit(source, 'source', true);
-  const held = epsg != null ? wktForEpsg(epsg) : null;
-  const conflict = held != null ? epsgUnitConflict(epsg, { unit: opts.statedUnit, geographic: opts.isGeographic }) : null;
-  const stored = conflict == null ? held : null;
+  const { wkt: stored, conflict } = definitionForStatedUnit(wktForEpsg(epsg), epsg, { unit: opts.statedUnit, geographic: opts.isGeographic });
   const horizontal = source ?? stored;
   if (horizontal == null) {
     if (conflict != null) {

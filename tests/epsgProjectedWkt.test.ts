@@ -82,7 +82,10 @@ describe('the projected WKT table', () => {
 
   it('holds no code PROJ cannot write as WKT1 or reads back changed', () => {
     expect(NO_WKT1_EPSG).toContain(6247); // MAGNA-SIRGAS / Bogota urban grid
-    expect(WKT1_CHANGED_EPSG).toContain(5513); // S-JTSK / Krovak: WKT1 loses its south and west axes
+    // S-JTSK / Krovak and the Gusterberg and St. Stephen grids count south and west, which their WKT1 does not say.
+    for (const c of [5513, 8044, 8045]) expect(WKT1_CHANGED_EPSG).toContain(c);
+    // Polar grids whose WKT1 PROJ labels with other axis directions, for the same easting and northing.
+    for (const c of [3408, 3409, 27702]) expect(wktForEpsg(c), `EPSG:${c}`).not.toBeNull();
     for (const c of [...NO_WKT1_EPSG, ...WKT1_CHANGED_EPSG]) expect(wktForEpsg(c), `EPSG:${c}`).toBeNull();
   });
 

@@ -5,7 +5,9 @@
  * One code for each projection method the WKT table holds. The WKT must read
  * back as the same EPSG code, unit and projection as the code itself gives in
  * the same library, and the coordinates must be those of the source and of the
- * LAS 1.2 file of the same scan.
+ * LAS 1.2 file of the same scan. Then every projected code held: a position in
+ * its area of use must land on the same x and y through the WKT as through the
+ * code.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -14,6 +16,7 @@ import { convertCloud } from '../src/convert/convertCloud';
 import { writeLas } from '../src/convert/writeLas';
 import { epsgCrsKind } from '../src/convert/epsg';
 import { metresPerLinearUnit } from '../src/io/crs';
+import { projectedWktCodes, wktForEpsg } from '../src/io/epsgWkt';
 import { parseLasHeader } from '../src/io/lasHeader';
 import { PointCloud } from '../src/model/PointCloud';
 import { GDAL_PYTHON, requireGdalTools } from './helpers/requireGdal';
@@ -115,6 +118,35 @@ for code, wkt in json.load(sys.stdin).items():
 json.dump(out, sys.stdout)
 `;
 
+/**
+ * Projects one position per code through the code and through the WKT, each
+ * from its own base CRS, and lists the codes that differ by a millimetre or
+ * more. Codes this PROJ release does not know are counted apart.
+ */
+const PLACE = `
+import json, sys, warnings
+warnings.filterwarnings('ignore')
+from pyproj import CRS, Transformer
+from pyproj.exceptions import CRSError
+compared, unknown, moved = 0, [], []
+def place(crs, lon, lat):
+    return Transformer.from_crs(crs.geodetic_crs, crs, always_xy=True).transform(lon, lat)
+for code, wkt in json.load(sys.stdin).items():
+    try:
+        ref = CRS.from_epsg(int(code))
+    except CRSError:
+        unknown.append(int(code))
+        continue
+    a = ref.area_of_use
+    east = a.east if a.east >= a.west else a.east + 360
+    lon = ((a.west + east) / 2 + 180) % 360 - 180 + 0.1
+    lat = max(-89, min(89, (a.south + a.north) / 2)) + 0.1
+    compared += 1
+    if not all(abs(p - q) < 1e-3 for p, q in zip(place(ref, lon, lat), place(CRS.from_wkt(wkt), lon, lat))):
+        moved.append(int(code))
+json.dump({'compared': compared, 'unknown': unknown, 'moved': moved}, sys.stdout)
+`;
+
 const HAS_GDAL = requireGdalTools(['python3 osgeo.gdal + numpy', 'python3 pyproj']);
 
 describe('LAS 1.4 from a GeoKey-only scan', () => {
@@ -149,5 +181,26 @@ describe('LAS 1.4 from a GeoKey-only scan', () => {
       expect(Math.abs((r.gdalUnit as number) - factor), `EPSG:${code}`).toBeLessThan(1e-12);
       expect(r.gdalRefUnit, `EPSG:${code}`).toBe(r.gdalUnit);
     }
+  });
+
+  it.skipIf(!HAS_GDAL)('every projected WKT places a position where its code does', () => {
+    const input = JSON.stringify(Object.fromEntries(projectedWktCodes().map((c) => [c, wktForEpsg(c)])));
+    const run = spawnSync(GDAL_PYTHON, ['-I', '-c', PLACE], { input, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+    expect(run.stderr).toBe('');
+    const read = JSON.parse(run.stdout) as { compared: number; unknown: number[]; moved: number[] };
+    expect(read.moved).toEqual([]);
+    expect(read.compared).toBeGreaterThan(5000);
+  }, 120_000);
+
+  // Both count south and west; their WKT1 has no AXIS clause and reads as east and north.
+  it.each([8044, 8045])('EPSG:%i is refused, and XYZ gets no .prj', (code) => {
+    const scan = geoKeyScan(code);
+    const las14 = convertCloud(scan, { format: 'las14', crsMode: 'keep' });
+    expect(las14.file).toBeNull();
+    expect(las14.report.log.map((l) => l.message).join(' ')).toContain('Choose LAS 1.2');
+    expect(convertCloud(scan, { format: 'las', crsMode: 'keep' }).file).not.toBeNull();
+    const xyz = convertCloud(scan, { format: 'xyz', crsMode: 'keep' });
+    expect(xyz.file).not.toBeNull();
+    expect(xyz.file?.prj).toBeUndefined();
   });
 });

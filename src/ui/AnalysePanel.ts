@@ -1457,6 +1457,7 @@ export class AnalysePanel {
     readonly worldOriginZ: number | null;
     readonly wkt: string | null;
     readonly crsName: string | null;
+    readonly linearUnit: DxfLinearUnit | null;
     readonly resolvedUnitToMetres: number | null;
     /** Metres per Z unit, or null when the height unit is not known. */
     readonly verticalUnitToMetres: number | null;
@@ -1489,6 +1490,7 @@ export class AnalysePanel {
       worldOriginZ: ctx.worldOrigin?.z ?? null,
       wkt: ctx.wkt ?? null,
       crsName: ctx.resolvedCrsLabel ?? null,
+      linearUnit: ctx.linearUnit ?? null,
       resolvedUnitToMetres: ctx.resolvedUnitToMetres ?? null,
       verticalUnitToMetres: ctx.verticalUnitToMetres ?? null,
       layerId: scanId,
@@ -1521,6 +1523,7 @@ export class AnalysePanel {
     readonly worldOriginZ: number | null;
     readonly wkt: string | null;
     readonly crsName: string | null;
+    readonly linearUnit: DxfLinearUnit | null;
     readonly layerId: string | null;
     readonly filename: string | null;
     readonly sceneUpAxis: 'z' | 'y' | null;
@@ -1559,6 +1562,7 @@ export class AnalysePanel {
       worldOriginZ: ctx.worldOrigin?.z ?? null,
       wkt: ctx.wkt ?? null,
       crsName: ctx.resolvedCrsLabel ?? null,
+      linearUnit: ctx.linearUnit ?? null,
       layerId: scanId,
       filename: this._resultName,
       sceneUpAxis: ctx.sceneUpAxis ?? null,

@@ -32,6 +32,7 @@
 import { analysisInputsOf } from '../../io/streamedClouds';
 import type { ExportDigests } from '../../science/exportDigestRecord';
 import type { SourceInterpretationRecord } from '../../science/sourceInterpretation';
+import type { CrsLinearUnit } from '../../io/crs';
 import { showBusyScan } from '../busyScan';
 import { showRunCard } from '../runCard';
 import { el } from '../dom';
@@ -125,6 +126,8 @@ export interface FlowPulseLabInput {
   readonly wkt?: string | null;
   /** A human-readable CRS label for the export README/passport; null when unresolved. */
   readonly crsName?: string | null;
+  /** The resolved horizontal unit, 'unknown' when withheld; decides whether a `.prj` can be built from the EPSG code. */
+  readonly linearUnit?: CrsLinearUnit | null;
   /** Metres per source unit from the resolved frame; null when unknown. */
   readonly resolvedUnitToMetres: number | null;
   readonly layerId: string | null;
@@ -304,6 +307,7 @@ export interface FlowPulseGeoref {
   readonly worldOrigin: { readonly x: number; readonly y: number } | null;
   readonly crsName: string | null;
   readonly wkt: string | null;
+  readonly linearUnit?: CrsLinearUnit | null;
   /** See {@link runFlowPulse}'s parameter of the same name. Defaults to `'units'`. */
   readonly verticalUnitLabel?: 'm' | 'ft' | 'units';
   /** World Z of the load-time recentring origin, so exported elevations match the readout. */
@@ -329,6 +333,7 @@ export function flowPulseGeorefOf(input: FlowPulseLabInput, digests: ExportDiges
       : null,
     crsName: input.crsName ?? null,
     wkt: input.wkt ?? null,
+    linearUnit: input.linearUnit ?? null,
     verticalUnitLabel: flowElevationReference(input).unitLabel,
     elevationOrigin: input.worldOriginZ ?? null,
     terrainCaveat: terrainCaveatOf(input),
@@ -384,6 +389,7 @@ export function buildFlowPulseExport(
     worldOrigin: georef?.worldOrigin ?? null,
     crsName: georef?.crsName ?? null,
     wkt: georef?.wkt ?? null,
+    linearUnit: georef?.linearUnit ?? null,
     verticalUnitLabel: georef?.verticalUnitLabel ?? 'units',
     elevationOrigin: georef?.elevationOrigin ?? null,
     terrainCaveat: georef?.terrainCaveat ?? null,

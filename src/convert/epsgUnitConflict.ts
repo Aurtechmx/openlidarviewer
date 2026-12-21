@@ -41,3 +41,16 @@ export function epsgUnitConflict(epsg: number | null, stated: StatedHorizontalUn
     ? `${defined}, but the source does not confirm that unit: the unit it declares differs or cannot be read.`
     : `${defined}, but the source gives its coordinates in ${UNIT_NAME[stated.unit]}.`;
 }
+
+export interface CodeDefinition {
+  /** WKT for the code, or null when none is held or it cannot describe the coordinates. */
+  readonly wkt: string | null;
+  /** Why a held definition is withheld, as a sentence; null when it is not. */
+  readonly conflict: string | null;
+}
+
+/** `held`, the definition of `epsg` (`wktForEpsg`), for coordinates in the unit stated: withheld when the two disagree. */
+export function definitionForStatedUnit(held: string | null, epsg: number | null, stated: StatedHorizontalUnit): CodeDefinition {
+  const conflict = held == null ? null : epsgUnitConflict(epsg, stated);
+  return { wkt: conflict == null ? held : null, conflict };
+}

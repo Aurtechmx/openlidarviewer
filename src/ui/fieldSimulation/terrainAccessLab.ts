@@ -35,6 +35,7 @@
 
 import type { ExportDigests } from '../../science/exportDigestRecord';
 import type { SourceInterpretationRecord } from '../../science/sourceInterpretation';
+import type { CrsLinearUnit } from '../../io/crs';
 import { showBusyScan } from '../busyScan';
 import { showRunCard } from '../runCard';
 import { el } from '../dom';
@@ -153,6 +154,8 @@ export interface TerrainAccessLabInput {
   readonly worldOriginZ?: number | null;
   readonly wkt?: string | null;
   readonly crsName?: string | null;
+  /** The resolved horizontal unit, 'unknown' when withheld; decides whether a `.prj` can be built from the EPSG code. */
+  readonly linearUnit?: CrsLinearUnit | null;
 }
 
 /**
@@ -342,6 +345,7 @@ export interface TerrainAccessGeoref {
   readonly gridPlacement?: TerrainAccessGridPlacement | null;
   readonly crsName: string | null;
   readonly wkt: string | null;
+  readonly linearUnit?: CrsLinearUnit | null;
 }
 
 /** The grid's placement in the scan, read from the DTM the run was built on. */
@@ -371,6 +375,7 @@ export function buildTerrainAccessExport(
     gridPlacement: georef?.gridPlacement ?? null,
     crsName: georef?.crsName ?? null,
     wkt: georef?.wkt ?? null,
+    linearUnit: georef?.linearUnit ?? null,
     sourceInterpretation: georef?.sourceInterpretation ?? null,
     digests: georef?.digests ?? null,
   });
@@ -1261,6 +1266,7 @@ export function mountTerrainAccessInteractive(
           gridPlacement: terrainAccessGridPlacement(input.dtm),
           crsName: input.crsName ?? null,
           wkt: input.wkt ?? null,
+          linearUnit: input.linearUnit ?? null,
           sourceInterpretation: input.sourceInterpretation,
           digests,
         } : null,

@@ -9,7 +9,9 @@ import { analyseContours } from '../src/terrain/contour/analyseContours';
 import type { TerrainPoint } from '../src/terrain/TerrainContracts';
 import type { AnalysedBasis } from '../src/terrain/export/analysedBasis';
 import { buildLabPreview } from '../src/ui/fieldSimulation/terrainAccessLab';
-import { flowPulseGeorefOf, runLabFlowPulse } from '../src/ui/fieldSimulation/flowPulseLab';
+import { buildFlowPulseExport, flowPulseGeorefOf, runLabFlowPulse } from '../src/ui/fieldSimulation/flowPulseLab';
+import { buildFlowPulsePackage } from '../src/export/flowPulsePackage';
+import { extractEntry } from './helpers/zipReader';
 import type { TerrainAccessProfile } from '../src/simulation/terrainAccess/terrainAccessTypes';
 import { installAnalysePanelDom } from './helpers/analysePanelDom';
 import { announceTerrainSurfaces, labSurfaceStanding } from '../src/app/results/resultSignals';
@@ -28,9 +30,9 @@ const PROFILE = (): TerrainAccessProfile => ({
 const SAMPLE_LIMITATION = 'The terrain behind this run was built from a sample of the source';
 const AREA_LIMITATION = 'Only the drawn area was analysed, so results describe the ground inside it, not the whole scan.';
 
-async function panelWith(basis: AnalysedBasis) {
+async function panelWith(basis: AnalysedBasis, frame: Record<string, unknown> = {}) {
   const { AnalysePanel } = await import('../src/ui/AnalysePanel');
-  const panel = new AnalysePanel({ getActiveScanId: () => 'a', getMapContext: () => ({ resolvedUnitToMetres: 1 }) as never });
+  const panel = new AnalysePanel({ getActiveScanId: () => 'a', getMapContext: () => ({ resolvedUnitToMetres: 1, ...frame }) as never });
   const result = analyseContours(plane(), { cellSizeM: 2, crs: 'EPSG:32610', verticalDatum: 'EPSG:5703' });
   expect(result.dtm.coverageMode).toBe('full');
   panel.update({ ...result, horizontalScaleResolved: true, verticalScaleResolved: true, dtm: { ...result.dtm, verticalUnitToMetres: 1 } }); // a projected metre frame
@@ -85,6 +87,22 @@ describe('lab inputs on a sampled terrain run', () => {
     } finally {
       announceTerrainSurfaces(() => ({ held: null, current: null }));
     }
+  });
+});
+
+describe('lab inputs on a scan whose unit contradicts its EPSG code', () => {
+  const full: AnalysedBasis = { analysedPointCount: 441, declaredPointCount: 441, coverage: 'full', loadStride: null };
+  const frame = (linearUnit: string) => ({ linearUnit, resolvedCrsLabel: 'EPSG:2229', wkt: null, worldOrigin: { x: 6500000, y: 1900000, z: 0 } });
+
+  it.each([['unknown', false], ['us-survey-foot', true]] as const)('unit %s: both labs are given it, and the flow package writes a .prj: %s', async (unit, written) => {
+    const panel = await panelWith(full, frame(unit));
+    expect((panel.terrainAccessInput() as { linearUnit?: string }).linearUnit).toBe(unit);
+    const fp = panel.flowPulseInput()!;
+    const run = runLabFlowPulse(fp as never);
+    expect(run.ok).toBe(true);
+    const out = buildFlowPulseExport(run, false, null, null, 'site', 'a', buildFlowPulsePackage, flowPulseGeorefOf(fp as never, null));
+    if (!out.ok) throw new Error(out.reason);
+    expect(extractEntry(out.bytes, 'site.prj') !== null).toBe(written);
   });
 });
 

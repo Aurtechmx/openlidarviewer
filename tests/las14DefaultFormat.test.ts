@@ -125,6 +125,18 @@ describe('las14Availability', () => {
     expect(las14OutputEpsg({ mode: 'reproject', sourceEpsg: 2229, targetEpsg: 32613 })).toBe(32613);
   });
 
+  it('judges a reprojection to the same code as the converter does: the coordinates stay in the source unit', () => {
+    const known = { ...UTM13N, verticalEpsg: 5703, verticalLinearUnit: 'metre', verticalUnitToMetres: 1 } as ResolvedCrs;
+    // EPSG:32613 is in metres and the file states another unit.
+    const contradicted = { ...known, linearUnit: 'unknown' } as ResolvedCrs;
+    for (const [sourceCrs, ok] of [[known, true], [contradicted, false]] as const) {
+      const request = { mode: 'reproject', sourceEpsg: 32613, sourceWkt: null, targetEpsg: 32613, sourceCrs } as const;
+      const written = (format: 'las14' | 'las') =>
+        convertCloud(scan(), { format, crsMode: 'reproject', targetEpsg: 32613, resolvedSourceCrs: sourceCrs }).file !== null;
+      expect([las14Availability(request).ok, written('las14'), written('las')]).toEqual([ok, ok, true]);
+    }
+  });
+
   it('requires a usable WKT or a representable EPSG for LAS 1.4', () => {
     expect(las14Availability({ mode: 'keep', sourceEpsg: null, sourceWkt: null, targetEpsg: null }).ok).toBe(false);
     expect(las14Availability({ mode: 'assign', sourceEpsg: null, sourceWkt: null, targetEpsg: null }).ok).toBe(false);
