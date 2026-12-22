@@ -14,11 +14,14 @@ import { fakeStreaming, lasBytes, makeDeps, makeEnv } from './heavyLasFakes';
 import { openScan, type OpenScanDeps } from '../../src/app/openScan';
 import { createLayerIdentityService } from '../../src/app/layerIdentityService';
 import { createViewBookmarks } from '../../src/app/viewBookmarks';
-import type { AppContext, StoredView } from '../../src/app/appContext';
+import { createAppContext, type StoredView } from '../../src/app/appContext';
 import { importSession as runImport, restoreHeldSessionWork, type SessionIoDeps } from '../../src/app/sessionIo';
 import { restoreHeldWorkOntoStream } from '../../src/app/heldWorkRestore';
 import { heldSessionWork, holdSessionWork, clearPendingSessionRestore, replaceWaitingSessions } from '../../src/app/pendingSessionRestore';
-import { projectFrameInputFrom, sessionImportOrigins } from '../../src/app/projectFrame';
+import { createProjectFrameService, projectFrameInputFrom, sceneOriginFor, sessionImportOrigins } from '../../src/app/projectFrame';
+import { createLayerService } from '../../src/app/LayerService';
+import { resolvedFromCrsInfo, unknownCrs } from '../../src/geo/CoordinateTypes';
+import type { CrsInfo } from '../../src/io/crs';
 import { serializeActiveSession } from '../../src/app/sessionSnapshot';
 import * as sessionModule from '../../src/io/session';
 import { loadHeldWorkRestore, loadSessionOwnership, loadSessionSourceGate } from '../../src/lazyChunks';
@@ -31,7 +34,7 @@ import type { WorkOwnership } from '../../src/model/workOwnership';
 import type { Measurement } from '../../src/render/measure/types';
 import type { ViewStateBundle } from '../../src/io/viewState';
 import type { LoadResult } from '../../src/io/loadFile';
-import { ownershipViewOf, releaseOpenStreamMarks } from '../../src/app/measurementOwnership';
+import { handOverLayerWork, ownershipViewOf, releaseOpenStreamMarks } from '../../src/app/measurementOwnership';
 
 /** The storage the next open runs in. */
 export const heavy: { env: unknown } = { env: null };
@@ -117,12 +120,29 @@ export function stores() {
   return { measure, annotate, ownerOf: () => ownerOf?.() };
 }
 
-export interface StaticLayer { id: string; name: string; origin: V3 }
+/**
+ * What the file of a layer declares: one compound CRS (`shared`), the same CRS
+ * with no vertical part (`flat`), another CRS (`other`), or nothing (`none`).
+ * Layers of the first kind share one frame in all three axes, `flat` layers in
+ * X and Y, and the rest are each drawn from their own origin.
+ */
+export type LayerCrs = 'shared' | 'flat' | 'other' | 'none';
+const UTM = { source: 'wkt', linearUnit: 'metre', linearUnitToMetres: 1, isGeographic: false } as const;
+const CRS_OF: Record<LayerCrs, CrsInfo | null> = {
+  shared: { ...UTM, name: 'WGS 84 / UTM zone 33N + EGM2008', epsg: 32633, verticalEpsg: 3855, verticalUnitToMetres: 1 } as CrsInfo,
+  flat: { ...UTM, name: 'WGS 84 / UTM zone 33N', epsg: 32633 } as CrsInfo,
+  other: { ...UTM, name: 'WGS 84 / UTM zone 34N', epsg: 32634 } as CrsInfo,
+  none: null,
+};
+
+export interface StaticLayer { id: string; name: string; origin: V3; crs?: LayerCrs }
 export interface AppOptions {
   /** The replacement sample's own origin; the preview's when absent. */
   sampleOrigin?: V3;
   /** Static layers open first: viewer id and origin. */
   statics?: StaticLayer[];
+  /** What the file of the sample declares; `shared` when absent. */
+  sampleCrs?: LayerCrs;
   /** Why the sample load fails, when it does. */
   loadError?: Error;
   /** Runs while the sample loads. */
@@ -147,13 +167,13 @@ export function makeApp(opts: AppOptions) {
   const work = { ...fakes, ...(opts.annotate ? { annotate: opts.annotate as unknown as typeof fakes.annotate } : {}), ...(opts.measure ? { measure: opts.measure as unknown as typeof fakes.measure } : {}) };
   const clouds = new Map<string, PointCloud>();
   let stream: { renderOrigin: V3; close?(): Promise<void> } | null = null;
-  let anchor = opts.statics?.[0]?.origin ?? null;
-  // Two open layers share one frame, and the one that stays keeps it.
-  let shared = false;
-  const cloudOf = (name: string, origin: V3): PointCloud => ({
-    name, pointCount: 1000, declaredPointCount: N, sourceFormat: 'las', sourceOrigin: origin, origin,
-    metadata: null, bounds: () => ({ min: [0.5, 0.5, 0], max: [290, 440, 4.8] }), attributes: {},
+  // `dense`: read at a higher density, so the extent of the points is larger.
+  const cloudOf = (name: string, origin: V3, crs: LayerCrs = 'shared', dense = false): PointCloud => ({
+    name, pointCount: dense ? 9000 : 1000, declaredPointCount: N, sourceFormat: 'las', sourceOrigin: origin, origin, rebaseQuantum: () => ({ horizontal: 0, vertical: 0 }),
+    metadata: { crs: CRS_OF[crs] }, bounds: () => ({ min: [0.5, 0.5, 0], max: dense ? [290.25, 440.5, 4.875] : [290, 440, 4.8] }), attributes: {},
   } as unknown as PointCloud);
+  /** Where the layer service placed each layer in the project frame. */
+  const placements = new Map<string, V3>();
   const detach = (): void => { const s = stream; stream = null; void s?.close?.(); };
   const viewer = {
     ...base.viewer, measure: work.measure, annotate: work.annotate,
@@ -163,20 +183,30 @@ export function makeApp(opts: AppOptions) {
     detachStreamingCloud: detach,
     clouds: () => [...clouds.keys()],
     getCloud: (id: string) => clouds.get(id),
-    addCloud: (c: PointCloud) => { const id = opening?.id ?? `cloud_${clouds.size}`; clouds.set(id, c); if (clouds.size === 1) { anchor = opts.statics ? c.sourceOrigin as V3 : anchor; shared = false; } else shared = true; return id; },
-    layerProjectOffset: (id: string) => (anchor && shared ? sub(clouds.get(id)!.sourceOrigin, anchor) : null),
+    addCloud: (c: PointCloud) => { const id = opening?.id ?? `cloud_${added++}`; clouds.set(id, c); return id; },
+    layerProjectOffset: (id: string) => placements.get(id) ?? null,
+    setLayerPlacement: (id: string, p: { sourceToProject: V3 } | null) => { if (p) placements.set(id, [...p.sourceToProject]); else placements.delete(id); },
+    setCloudMounted: () => {}, setCloudCompatibility: () => {}, isCloudLocked: () => false, setCloudVisible: () => {},
+    refreshProjectSharedElevation: () => {}, projectSharedElevationRange: () => null, projectSharedElevation: false,
     setCoverageGrid: () => {}, setColorMode: () => {}, elevationExtent: () => null, intensityExtent: () => null, reconfigureForClouds: () => {},
   };
   const identity = createLayerIdentityService();
   let activeId: string | null = null;
-  let opening: StaticLayer | null = null;
-  const openStatic = async (s: StaticLayer): Promise<void> => {
+  let opening: (StaticLayer & { dense?: boolean }) | null = null;
+  let added = 0;
+  const openStatic = async (s: StaticLayer & { dense?: boolean }): Promise<void> => {
     opening = s;
     heavy.env = {};
     await openScan(new File([lasBytes(10)], s.name), deps);
     opening = null;
   };
-  const context = { viewBookmarks: { savedViews: [], viewCounter: 0 } } as unknown as AppContext;
+  const context = createAppContext();
+  const projectFrame = createProjectFrameService(context);
+  const quiet = new Proxy({}, { get: () => () => {} });
+  const layerService = createLayerService({
+    getViewer: () => viewer as never, getInspector: () => quiet as never, context, refreshCompass: () => {}, projectFrame,
+    resolveCrs: (_name, detected) => resolvedFromCrsInfo(detected ?? undefined, 'las-vlr') ?? unknownCrs(),
+  });
   const bookmarks = createViewBookmarks(context);
   const views = (): readonly StoredView[] => context.viewBookmarks.savedViews;
   const toasts: string[] = [];
@@ -184,11 +214,11 @@ export function makeApp(opts: AppOptions) {
   let cancel: (() => void) | null = null;
   const listed = { views: [] as string[] };
   const s = fakeStreaming(viewer as never);
-  const frame = () => (anchor && shared && clouds.size > 0 ? { projectOrigin: anchor } : null);
-  const placement = () => (frame() ? { vertical: true } : null);
+  const frame = () => projectFrame.frame;
+  const placement = layerService.placementOf;
   const sceneOrigin = (): V3 => {
     const c = activeId ? clouds.get(activeId) : undefined;
-    return frame()?.projectOrigin ?? (c?.sourceOrigin as V3 | undefined) ?? stream?.renderOrigin ?? [0, 0, 0];
+    return c ? sceneOriginFor(frame()?.projectOrigin, c.sourceOrigin, placement(activeId!)) : stream?.renderOrigin ?? [0, 0, 0];
   };
   const confirm = vi.fn(async () => true);
   /** The live camera and clip box a save records, and those the last import applied. */
@@ -222,11 +252,11 @@ export function makeApp(opts: AppOptions) {
       setCancelHandler: (f: (() => void) | null) => { cancel = f ?? cancel; }, setError: (m: string) => { errors.push(m); },
     },
     loadLocalSource: async (s: { name?: string }): Promise<LoadResult> => {
-      if (opening) return { cloud: cloudOf(opening.name, opening.origin), originalPointCount: 1000, downsampled: false };
+      if (opening) return { cloud: cloudOf(opening.name, opening.origin, opening.crs, opening.dense), originalPointCount: 1000, downsampled: false };
       sampled++;
       opts.duringSample?.();
       if (opts.loadError) throw opts.loadError;
-      return { cloud: cloudOf(s.name ?? NAME, opts.sampleOrigin ?? previewOrigin), originalPointCount: N, downsampled: true };
+      return { cloud: cloudOf(s.name ?? NAME, opts.sampleOrigin ?? previewOrigin, opts.sampleCrs), originalPointCount: N, downsampled: true };
     },
     closeStreaming: detach,
     scans: { setActive: (id: string) => { activeId = id; }, get activeId() { return activeId; } },
@@ -237,7 +267,7 @@ export function makeApp(opts: AppOptions) {
     crsCoordinator: { refreshCrsForStaticCloud: () => {} },
     navBar: { element: { classList: { add: () => {}, remove: () => {} } }, setMode: () => {}, flashHelp: () => {}, flashFirstUseHint: () => {} },
     stage: { hideEmptyState: () => {}, showEmptyState: () => {} },
-    bookmarks, layerService: { refreshCrsFlags: () => {} },
+    bookmarks, layerService,
     setLayerVisible: () => {}, rememberSourceFile: () => {}, rememberReduced: () => {}, refreshAnnotationPanel: () => {}, setCurrentColorMode: () => {},
     loadApplyDisplayProfile: async () => ({ applyDisplayProfile: () => {} }), runModules: async () => [], currentClassScope: () => ({}),
     prewarmExportStudio: () => {}, getPendingShareState: () => null, bareMode: true, revealAnalysePanel: () => {}, refreshClassLegend: () => {},
@@ -268,12 +298,29 @@ export function makeApp(opts: AppOptions) {
     onWithheld: (m) => { toasts.push(`withheld: ${m}`); },
     projectFrame: (force) => projectFrameInputFrom({ frame: frame(), layerIds: [...clouds.keys()], cloud: (id) => clouds.get(id), record: identity.recordFor, placement }, force),
   }));
+  const removeStatic = (id: string): void => {
+    clouds.delete(id);
+    placements.delete(id);
+    if (activeId === id) activeId = [...clouds.keys()][0] ?? null;
+    layerService.refreshCrsFlags();
+    if (clouds.size === 0) releaseOpenStreamMarks(viewer as never);
+  };
+  /** Read the layer again at a higher density, as the Export panel does. `during` runs while both copies are open. */
+  const reload = async (id: string, during?: (copy: string) => void): Promise<string> => {
+    const c = clouds.get(id)!;
+    const crs = (Object.keys(CRS_OF) as LayerCrs[]).find((k) => CRS_OF[k] === (c.metadata?.crs ?? null))!;
+    const copy = `${id}+`;
+    await openStatic({ id: copy, name: c.name, origin: [...c.sourceOrigin] as V3, crs, dense: true });
+    during?.(copy);
+    if (!handOverLayerWork(identity, viewer, id, copy, null, views())) throw new Error('the reload was refused');
+    removeStatic(id);
+    return copy;
+  };
   return {
-    removeStatic: (id: string) => { clouds.delete(id); if (activeId === id) activeId = [...clouds.keys()][0] ?? null; if (clouds.size === 0) releaseOpenStreamMarks(viewer as never); },
-    open, openStatic, save, live, viewer, work, clouds, bookmarks, views, toasts, errors, listed, identity, confirm, io, deps,
+    removeStatic, reload, open, openStatic, save, live, viewer, work, clouds, bookmarks, views, toasts, errors, listed, identity, confirm, io, deps,
     cancel: () => cancel?.(), active: () => activeId, sampled: () => sampled, sceneOrigin, closeScan: () => {
       // What Close scan does once its question is answered.
-      detach(); clouds.clear(); activeId = null; work.measure.clear(); work.annotate.reset(); bookmarks.clear(); clearPendingSessionRestore();
+      detach(); clouds.clear(); placements.clear(); activeId = null; layerService.refreshCrsFlags(); work.measure.clear(); work.annotate.reset(); bookmarks.clear(); clearPendingSessionRestore();
     },
   };
 }

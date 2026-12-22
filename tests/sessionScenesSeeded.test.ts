@@ -4,7 +4,11 @@
  *
  * After each step every measurement, note and saved view is at its survey
  * position on its own scan, or held for it, or a message said it was left out.
- * After an import the camera and the clip box are too.
+ * After an import the camera and the clip box are too. Each seed gives the
+ * files their coordinate systems: one shared, one with no vertical part, none,
+ * or a mix, so layers share a frame, share it in X and Y, or share none. A
+ * layer may be read again at a higher density. Some files are imported in the
+ * form OLV 0.7.2 writes, which names the scan of no view and not of all work.
  *
  * SESSION_SEEDS="start:count" runs other seeds.
  */
@@ -19,7 +23,7 @@ import type { StoredView } from '../src/app/appContext';
 import { importSession as runImport } from '../src/app/sessionIo';
 import { restoreStoredHeldWork } from '../src/app/heldWorkRestore';
 import { heldWorkToJson } from '../src/app/heldWorkDoc';
-import { heldSessionWork } from '../src/app/pendingSessionRestore';
+import { heldSessionWork, sessionSaveRefusal } from '../src/app/pendingSessionRestore';
 import { ownerIdsOf, type OwnedItem } from '../src/app/measurementOwnership';
 import { streamRecordOf } from '../src/io/previewRecord';
 import { recordBase, type SessionLayerRecord } from '../src/io/sessionFrame';
@@ -27,7 +31,7 @@ import type { Annotation } from '../src/render/annotate/types';
 import type { Measurement } from '../src/render/measure/types';
 import {
   add, app, BYTES, NAME, OTHER, pickMarks, quota, reset, SECOND, sessionFile, settled, sub, useSessionScenes,
-  type App, type Doc, type StaticLayer, type V3,
+  type App, type Doc, type LayerCrs, type StaticLayer, type V3,
 } from './support/sessionScenes';
 
 useSessionScenes();
@@ -35,6 +39,9 @@ useSessionScenes();
 const POOL: StaticLayer[] = [OTHER, { id: 's3', name: 'third.las', origin: [401200, 5198500, 30] }, { id: 's4', name: 'far.las', origin: [402500, 5203000, 30] }];
 const BIG = [{ name: NAME, bytes: BYTES }, { name: 'second.las', bytes: SECOND }];
 const SAMPLE_ORIGINS: Array<V3 | undefined> = [undefined, [399990, 5199990, 50]];
+
+/** The coordinate systems of the files of one seed: every file one of these. */
+const CRS_SETS: LayerCrs[][] = [['shared'], ['flat'], ['none'], ['shared', 'flat', 'other', 'none']];
 
 /** A pinned pseudo-random source in [0, 1) (mulberry32). */
 function randomOf(seed: number): () => number {
@@ -47,8 +54,9 @@ function randomOf(seed: number): () => number {
   };
 }
 
-interface Truth { readonly key: string; readonly scan: string; readonly at: V3 }
-interface Found { readonly key: string; readonly scan: string | null; readonly at: readonly number[]; readonly where: 'scene' | 'held'; readonly names?: readonly (string | null)[] }
+/** An item: its scan and its survey position. `unsaid`: its file does not name the scan. */
+interface Truth { readonly key: string; readonly scan: string; readonly at: V3; readonly unsaid?: boolean }
+interface Found { readonly key: string; readonly scan: string | null; readonly at: readonly number[]; readonly where: 'scene' | 'held'; readonly names?: readonly (string | null)[]; readonly local?: readonly number[] }
 
 const NEAR = 1e-4;
 const same = (a: readonly number[], b: readonly number[]): boolean => a.every((c, i) => Math.abs(c - b[i]!) < NEAR);
@@ -64,7 +72,7 @@ async function run(seed: number): Promise<string[]> {
   let serial = 0;
   let a!: App;
   // The scan and the scene origin of each record id met on this page.
-  let bases = new Map<string, { name: string; at: V3 }>();
+  let bases = new Map<string, { name: string; at: V3; source?: V3 }>();
   // Work waits with nothing open or for a refused file, so an item may be absent.
   let loose = false;
   let asked = false;
@@ -84,9 +92,12 @@ async function run(seed: number): Promise<string[]> {
   };
   // One file, one origin: its sample is drawn from the same one on every page.
   const sampleOrigin = pick(SAMPLE_ORIGINS);
+  const crsSet = pick(CRS_SETS);
+  const crsOf = new Map([...POOL.map((l) => l.name), NAME].map((n) => [n, pick(crsSet)]));
+  steps.push([...crsOf].map(([n, c]) => `${n} ${c}`).join(' '));
   const freshPage = async (): Promise<void> => {
     reset();
-    a = await app({ statics: [], sampleOrigin });
+    a = await app({ statics: [], sampleOrigin, sampleCrs: crsOf.get(NAME) });
     // The replace question says what it discards, and every sequence answers yes.
     a.io.confirmReplace = async () => { asked = true; loose = true; return 'replace'; };
     bases = new Map();
@@ -104,8 +115,9 @@ async function run(seed: number): Promise<string[]> {
       const [id] = ownerIdsOf(x);
       const b = id ? bases.get(id) : sole();
       // A note that names no scan among several layers is drawn from the origin they share.
-      const shared = b ?? { name: null, at: a.active() ? layerBase(a.active()!) : [0, 0, 0] as V3 };
-      out.push({ key, scan: shared.name, at: add(p, shared.at), where: 'scene' });
+      const shared: { name: string | null; at: V3; source?: V3 } = b ?? { name: null, at: a.active() ? layerBase(a.active()!) : [0, 0, 0] as V3 };
+      const from = shared.source && x.owner?.frame === 'source-local' ? shared.source : shared.at;
+      out.push({ key, scan: shared.name, at: add(p, from), where: 'scene', local: p });
     };
     const spot = (n: Annotation): V3 => [n.localPosition.x, n.localPosition.y, n.localPosition.z];
     for (const m of a.work.measure.getMeasurements()) scene(m.id, m, m.points[0]!);
@@ -166,6 +178,9 @@ async function run(seed: number): Promise<string[]> {
       if (at.length === 0) { missing.push(t.key); continue; }
       if (at.length > 1) flag(`${t.key} is there ${at.length} times: ${at.map((f) => f.where).join(', ')}`);
       for (const f of at) {
+        // Read as work of the active layer, and still where it was drawn on its own scan.
+        const own = t.unsaid && f.where === 'scene' ? [...bases.values()].find((b) => b.name === t.scan) : undefined;
+        if (own && f.local && same(add(f.local, own.at), t.at)) continue;
         if (f.scan !== t.scan && !(f.scan === null && f.where === 'scene' && t.key.startsWith('a'))) flag(`${t.key} of ${t.scan} is ${f.where} on ${f.scan}`);
         if (!same(f.at, t.at)) flag(`${t.key} of ${t.scan} is ${f.where} at ${f.at.join(',')}, not ${t.at.join(',')}`);
         // An item is placed once every scan it names is open: the one it is on, and the one that was active.
@@ -174,7 +189,7 @@ async function run(seed: number): Promise<string[]> {
     }
     for (const k of seen.keys()) if (!truth.has(k)) flag(`${k} is not a known item`);
     if (missing.length > 0 && !loose) {
-      const counted = toasts.reduce((n, t) => n + [...t.matchAll(/(\d+) [^.]*?(?:left out|not restored)/g)].reduce((c, m) => c + Number(m[1]), 0), 0);
+      const counted = toasts.flatMap((t) => [...t.matchAll(/\d+ [^.]*?(?:left out|not restored)/g)]).flatMap((m) => [...m[0].matchAll(/(\d+) (?:item|measurement|annotation|saved view)/g)]).reduce((n, m) => n + Number(m[1]), 0);
       if (counted < missing.length) flag(`${missing.join(', ')} gone without a message: ${toasts.join(' | ')}`);
       for (const k of missing) truth.delete(k);
     }
@@ -200,7 +215,7 @@ async function run(seed: number): Promise<string[]> {
     else if (kind === 'a') {
       const id = a.work.annotate.layerOf(cloud);
       const owner = id ? { layerId: id, frame: on === null ? 'source-local' as const : 'project' as const } : a.work.ownerOf();
-      a.work.annotate.getAnnotations().push({ id: key, title: 'N', note: '', type: 'note', createdAt: 1, updatedAt: 1, localPosition: { x: p[0], y: p[1], z: p[2] }, worldPosition: { x: at[0], y: at[1], z: at[2] }, ...(owner ? { owner } : {}) } as unknown as Annotation);
+      a.work.annotate.getAnnotations().push({ id: key, title: 'N', note: '', type: 'note', createdAt: 1, updatedAt: 1, layerId: scan, localPosition: { x: p[0], y: p[1], z: p[2] }, worldPosition: { x: at[0], y: at[1], z: at[2] }, ...(owner ? { owner } : {}) } as unknown as Annotation);
     } else {
       const eye = add(p, [serial, 5, 9]);
       a.bookmarks.add({ pose: { target: p, position: eye } as StoredView['pose'], state: { clip: { box: { min: p, max: add(p, [9, 9, 3]) }, mode: 'keep-inside', enabled: true } } });
@@ -213,7 +228,7 @@ async function run(seed: number): Promise<string[]> {
 
   let camera: Truth | null = null;
   const save = (): Doc | null => {
-    if (openNames().length === 0 && !heldSessionWork()) return null;
+    if (sessionSaveRefusal({ hasScan: openNames().length > 0, heldWork: heldSessionWork() !== null, savedViews: a.views().length }) !== null) return null;
     const active = a.active();
     camera = null;
     a.live.state = {};
@@ -233,6 +248,7 @@ async function run(seed: number): Promise<string[]> {
     const counted = a.toasts.slice(before).reduce((n, t) => n + Number(/withheld: (\d+)/.exec(t)?.[1] ?? 0), 0);
     if (!loose && counted !== lost.length) flag(`the file leaves out ${lost.join(', ') || 'nothing'}, and the notice counts ${counted}: ${a.toasts.slice(before).join(' | ')}`);
     savedTruth = new Map([...truth].filter(([k]) => inFile.has(k)));
+    checkFile(doc);
     return doc;
   };
   let savedTruth = new Map<string, Truth>();
@@ -252,9 +268,18 @@ async function run(seed: number): Promise<string[]> {
     const s = pick(POOL);
     if (openNames().includes(s.name)) return null;
     makeRoom();
-    await a.openStatic(s);
+    const dense = random() < 0.25;
+    await a.openStatic({ ...s, crs: crsOf.get(s.name), dense });
     await settled();
-    return `open ${s.name}`;
+    return `open ${s.name}${dense ? ' (dense)' : ''}`;
+  };
+  const reloadStatic = async (): Promise<string | null> => {
+    const id = a.viewer.clouds().find((i) => POOL.some((l) => l.name === nameOf(i)) && a.clouds.get(i)!.pointCount < 9000);
+    if (id === undefined) return null;
+    const name = nameOf(id);
+    await a.reload(id, () => { if (random() < 0.4) placeSome(); });
+    await settled();
+    return `reload ${name}`;
   };
   const openStream = async (work: boolean): Promise<string | null> => {
     const f = pick(BIG);
@@ -273,8 +298,60 @@ async function run(seed: number): Promise<string[]> {
   let file: { doc: Doc; truth: Map<string, Truth>; camera: Truth | null } | null = null;
   const keepDoc = (doc: Doc | null): void => { if (doc) file = { doc, truth: savedTruth, camera }; };
 
-  const importFile = async (): Promise<void> => {
-    const f = file!;
+  /** Every item of the file is at its survey position on the record it names, or on the one scan of a file with no record. */
+  const checkFile = (doc: Doc): void => {
+    const at = (key: string, id: string | undefined, local: boolean, p: readonly number[]): void => {
+      const t = truth.get(key);
+      if (!t) return;
+      const rec = doc.projectFrame?.layers.find((l) => l.layerId === id);
+      if (doc.projectFrame && !rec && !key.startsWith('a')) flag(`the file does not name the scan of ${key}`);
+      const from = rec ? local ? rec.sourceOrigin : recordBase(rec) : doc.origin;
+      if (rec && rec.sourceName !== t.scan) flag(`${key} of ${t.scan} is saved on ${rec.sourceName}`);
+      if (!same(add(p, from), t.at)) flag(`${key} of ${t.scan} is saved at ${add(p, from).join(',')}, not ${t.at.join(',')}`);
+    };
+    for (const m of doc.measurements) at(m.id, m.owner?.layerId, m.owner?.frame === 'source-local', m.points[0]!);
+    for (const n of doc.annotations) at(n.id, n.owner?.layerId, n.owner?.frame === 'source-local', [n.localPosition.x, n.localPosition.y, n.localPosition.z]);
+    const summary = doc.projectFrame?.layers.find((l) => l.sourceName === doc.scanSummary?.fileName && l.layerId.startsWith('preview-'));
+    for (const v of doc.views) {
+      const key = viewKey(v.camera.target, v.camera.position);
+      if (v.layerId || !summary) at(key, v.layerId, false, v.camera.target);
+      else at(key, summary.layerId, true, v.camera.target);
+    }
+  };
+
+  /** The file as OLV 0.7.2 writes it: no record and no origin of the streamed scan, and no scan named by its work. Null when no scan was streamed beside layers of one frame. */
+  const olderForm = (f: NonNullable<typeof file>): typeof file => {
+    const { doc } = f;
+    const layers = doc.projectFrame?.layers ?? [];
+    const statics = layers.filter((l) => !l.layerId.startsWith('preview-'));
+    const stream = layers.find((l) => l.layerId.startsWith('preview-') && l.sourceName === doc.scanSummary?.fileName);
+    if (!doc.scanSummary?.streamOrigin || !stream || statics.length === 0 || statics.some((l) => !same(recordBase(l), recordBase(statics[0]!)))) return null;
+    const { streamOrigin: _o, ...scanSummary } = doc.scanSummary;
+    const alone = statics.length === 1;
+    const said = new Map(f.truth);
+    const bare = <T extends { readonly id: string } & OwnedItem>(x: T, note: boolean): T[] => {
+      const id = x.owner?.layerId;
+      const onStream = id === stream.layerId;
+      if (id?.startsWith('preview-') && !onStream) { said.delete(x.id); return []; }
+      if (!onStream && (!alone || random() < 0.5)) return [x];
+      const { owner: _w, pickLayers: _p, ...rest } = x;
+      const t = said.get(x.id);
+      if (t && !note) said.set(x.id, { ...t, unsaid: true });
+      return [{ ...rest, ...(alone ? {} : { owner: { layerId: statics[0]!.layerId, frame: 'project' as const } }) } as T];
+    };
+    for (const v of doc.views) if (v.layerId) said.delete(viewKey(v.camera.target, v.camera.position));
+    const older = {
+      ...doc, scanSummary, projectFrame: { ...doc.projectFrame!, layers: statics }, views: doc.views.filter((v) => !v.layerId),
+      measurements: doc.measurements.flatMap((m) => bare(m, false)), annotations: doc.annotations.flatMap((n) => bare(n, true)),
+    } as unknown as Doc;
+    return { doc: older, truth: said, camera: f.camera };
+  };
+
+  /** Import the file; true when it was in the older form, whose work may read as another scan's from here. */
+  const importFile = async (): Promise<boolean> => {
+    const older = random() < 0.3 ? olderForm(file!) : null;
+    if (older) steps.push('older form');
+    const f = older ?? file!;
     const heldBefore = new Map([...truth].filter(([k]) => found().some((x) => x.key === k && x.where === 'held')));
     // The replace question names the work it discards. A file that places nothing asks nothing.
     const inScene = new Map([...truth].filter(([k]) => found().some((x) => x.key === k && x.where === 'scene')));
@@ -287,9 +364,11 @@ async function run(seed: number): Promise<string[]> {
       steps.push('import refused');
       loose = true;
       awaited = f.truth;
-      return;
+      return older !== null;
     }
     awaited = openNames().length > 0 ? new Map() : f.truth;
+    // With no scan open, the work stays in the frame of its file.
+    if (openNames().length === 0) bases = new Map((f.doc.projectFrame?.layers ?? []).map((l) => [l.layerId, { name: l.sourceName, at: [...recordBase(l)] as V3, source: [...l.sourceOrigin] as V3 }]));
     loose = false;
     const kept = new Set(found().map((x) => x.key));
     const dropped = [...inScene.keys()].filter((k) => !kept.has(k));
@@ -305,16 +384,19 @@ async function run(seed: number): Promise<string[]> {
       const o = mine ?? (id ? layerBase(id) : null);
       const name = saved.scan;
       if (!c?.camera || !c.clip) {
-        if (o) flag(`the camera of ${name} was not applied, and it is open: ${text}`);
-        else if (!text.includes(`those of “${name}”`)) flag(`the camera of ${name} was not applied, without a message: ${text}`);
+        if (o && !(older && mine === null)) flag(`the camera of ${name} was not applied, and it is open: ${text}`);
+        else if (!text.includes(`of “${name}”, so they were not applied`)) flag(`the camera of ${name} was not applied, without a message: ${text}`);
       } else {
-        // Static layers are drawn from one origin, so a camera of a closed one keeps its survey position.
-        const at = o ?? layerBase(a.active()!);
+        if (!o) { flag(`the camera of ${name} was applied, and it is not open`); return true; }
+        const at = o;
         if (!same(add(c.camera.target, at), saved.at)) flag(`the camera of ${name} is at ${add(c.camera.target, at).join(',')}, not ${saved.at.join(',')}`);
         if (!same(add(c.clip.box.min, at), saved.at)) flag(`the clip box of ${name} is at ${add(c.clip.box.min, at).join(',')}, not ${saved.at.join(',')}`);
       }
     }
+    // With no scan open, the work of an older file waits as its numbers stand.
+    if (older && open.length === 0) return true;
     check(`import into ${open.join('+') || 'nothing'}`);
+    return older !== null;
   };
 
   await freshPage();
@@ -326,7 +408,7 @@ async function run(seed: number): Promise<string[]> {
         : r < 0.65 ? await openStream(true)
           : r < 0.75 && a.viewer.clouds().length > 1 ? (() => { const id = pick(a.viewer.clouds()); const n = nameOf(id); noteBases(); a.removeStatic(id); return `close ${n}`; })()
             : r < 0.85 && a.viewer.clouds().length > 0 ? (() => { const id = pick(a.viewer.clouds()); a.deps.scans.setActive(id); return `activate ${nameOf(id)}`; })()
-              : null;
+              : r < 0.93 ? await reloadStatic() : null;
       if (step) check(step);
       if (openNames().length > 0 && random() < 0.7) { placeSome(); check('place'); }
     }
@@ -354,7 +436,7 @@ async function run(seed: number): Promise<string[]> {
         steps.push('save');
       }
     }
-    if (random() < 0.85) await importFile();
+    if (random() < 0.85 && await importFile()) break;
   }
   return flags;
 }

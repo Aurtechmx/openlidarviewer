@@ -24,7 +24,7 @@
 import type { InspectionSession, SessionLayerGroup } from './session';
 import { isPreviewRecord } from './previewRecord';
 import { frameAnchorLayerId, frameLayer, recordBase, shiftAnnotation, shiftMeasurement, type SessionLayerRecord, type SessionLayerSource, type SessionProjectFrame } from './sessionFrame';
-import { fingerprintKey } from '../model/layerFingerprintKey';
+import { fingerprintKey, nameAndCount } from '../model/layerFingerprintKey';
 import { sessionContentsDiffer } from './sourceFingerprint';
 import { sourceLocalOwnership, type WorkOwnership } from '../model/workOwnership';
 import type { Measurement } from '../render/measure/types';
@@ -229,6 +229,10 @@ export function layersNeedingDigest(
  * carried by exactly one open layer, and that layer must not already be the
  * key match of another record; a layer with no digest never matches this way.
  *
+ * A record that still has no layer is the one open layer, itself unmatched, with
+ * the same frame, sampled content fingerprint, file name and declared point
+ * count: one file read at another density has other extents, so another key.
+ *
  * A record of work placed on a large file streamed from disk may have no
  * SHA-256, and its key may hold the extents of a preview. It is the one open
  * layer in the same frame with the same key or the same digest, or the one with
@@ -258,6 +262,13 @@ export function mapSessionLayers(
     if (same.length > 1) ambiguousByDigest.add(rec.layerId);
     else if (same.length === 1 && !keyMatched.has(same[0]!.layerId)) candidates.set(rec.layerId, same);
   }
+  // A record still unmatched: the same file, read at another density.
+  const claimed = new Set([...candidates.values()].flat().map((l) => l.layerId));
+  for (const rec of records) {
+    if (!rec.contentFingerprint || ambiguousByDigest.has(rec.layerId) || candidates.get(rec.layerId)!.length > 0) continue;
+    candidates.set(rec.layerId, live.filter((l) => !claimed.has(l.layerId) && l.contentFingerprint === rec.contentFingerprint
+      && nameAndCount(l.fingerprint) === nameAndCount(rec.sourceFingerprint) && sameFrame(rec, l)));
+  }
   // Where the sampled facts allow several pairings, the one with equal digests is the pairing.
   const digestOf = new Map(records.map((r) => [r.layerId, r.sha256]));
   for (const [savedId, c] of candidates) {
@@ -285,7 +296,6 @@ export function mapSessionLayers(
 /** The open layer a record of work on a streamed large file is, by {@link mapSessionLayers}'s rule for one. */
 function streamedRecordMatch(rec: SessionLayerSource, live: readonly LiveLayerEvidence[]): PersistedLayerMatch {
   const digest = normDigest(rec.sha256);
-  const nameAndCount = (key: string): string => key.split('\0').slice(0, 3).join('\0');
   const same = live.filter((l) => (sameFrame(rec, l) && (
     (keyHasContentFacts(rec.sourceFingerprint) && l.fingerprint === rec.sourceFingerprint)
     || (digest !== null && normDigest(l.sha256) === digest)))
@@ -319,6 +329,24 @@ export function alignStreamRecords(session: InspectionSession, mapping: SessionL
     projectFrame: { ...session.projectFrame!, layers: session.projectFrame!.layers.map((l) => moves.get(l.layerId)?.record ?? l) },
     measurements: session.measurements.map((m) => { const d = moveOf(m); return d ? shiftMeasurement(m, d, 'z') : m; }),
     annotations: session.annotations.map((a) => { const d = moveOf(a); return d ? shiftAnnotation(a, d) : a; }),
+  };
+}
+
+/**
+ * The session with each measurement picked on one recorded static layer owned by
+ * that layer. A file may name the layer that was active, or none, beside the
+ * pick; the points are on the layer they were picked on.
+ */
+export function ownedByPicks(session: InspectionSession): InspectionSession {
+  const recorded = new Set((session.projectFrame?.layers ?? []).map((l) => l.layerId).filter((id) => !isPreviewRecord(id)));
+  if (recorded.size === 0) return session;
+  return {
+    ...session,
+    measurements: session.measurements.map((m) => {
+      const [picked, another] = new Set(m.pickLayers ?? []);
+      return !picked || another || !recorded.has(picked) || m.owner?.layerId === picked || m.owner?.frame === 'source-local' ? m
+        : { ...m, owner: { layerId: picked, frame: 'project' } };
+    }),
   };
 }
 

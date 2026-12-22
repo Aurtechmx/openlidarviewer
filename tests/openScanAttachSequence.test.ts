@@ -660,16 +660,16 @@ describe('what the completed attach leaves behind', () => {
       }
     });
 
-    it('offers held work only when the waiting session did not apply', async () => {
+    it('offers the held work that is left once the waiting session was applied or refused', async () => {
       for (const applied of [true, false]) {
         const h = harness();
         const restoreHeldWork = vi.fn(async () => 0);
         holdSessionWork({ upAxis: 'z', projectOrigin: [0, 0, 0], layers: [], measurements: [{ id: 'm' } as never], annotations: [] });
         keepSessionForItsScan(waiting);
         try {
-          await openScan(fakeFile(), { ...h.deps, restoreHeldWork, importSession: vi.fn(async () => applied) });
+          await openScan(fakeFile(), { ...h.deps, restoreHeldWork, importSession: vi.fn(async () => { expect(restoreHeldWork).not.toHaveBeenCalled(); return applied; }) });
           await settle();
-          expect(restoreHeldWork).toHaveBeenCalledTimes(applied ? 0 : 1);
+          expect(restoreHeldWork).toHaveBeenCalledTimes(1);
         } finally {
           replaceWaitingSessions();
           clearPendingSessionRestore();

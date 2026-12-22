@@ -40,7 +40,7 @@ useSessionScenes();
 describe('the browser runs out of storage during the build', () => {
   it.each<[string, V3 | undefined]>([
     ['the same render origin', undefined],
-    ['another render origin', [398750.5, 5201200.25, 12.75]],
+    ['another render origin', [398750, 5201200, 12]],
   ])('keeps the work on the sample at its survey coordinates, with %s', async (_what, sampleOrigin) => {
     const a = await app({ sampleOrigin });
     let from: V3 = [0, 0, 0];
@@ -57,7 +57,7 @@ describe('the browser runs out of storage during the build', () => {
   });
 
   it('names the sample as the owner, and the outputs and a saved session hold the work', async () => {
-    const a = await app({ sampleOrigin: [398750.5, 5201200.25, 12.75] });
+    const a = await app({ sampleOrigin: [398750, 5201200, 12] });
     await a.open((o) => { place(a, o); return quota(); });
     const id = a.identity.stableIdFor(a.active()!);
     expect(id).toBeTruthy();
@@ -74,7 +74,7 @@ describe('the browser runs out of storage during the build', () => {
 
   it('beside a static layer, places the work in the shared frame and leaves the layer its own', async () => {
     const A: V3 = [399000, 5199000, 10];
-    const a = await app({ statics: [{ id: 's1', name: 'other.las', origin: A }], sampleOrigin: [398750.5, 5201200.25, 12.75] });
+    const a = await app({ statics: [{ id: 's1', name: 'other.las', origin: A }], sampleOrigin: [398750, 5201200, 12] });
     a.work.measure.getMeasurements().push({ id: 'old', kind: 'distance', name: 'Distance 1', closed: false, points: [[1, 2, 3]] } as unknown as Measurement);
     const s1 = a.identity.stableIdFor('s1')!;
     await a.open((o) => {
@@ -334,7 +334,7 @@ describe('the index completes over the preview', () => {
     const { followPreviewWork } = await import('../src/app/previewWork');
     const a = await app();
     const from: V3 = [400000, 5200000, 55];
-    const to: V3 = [398750.5, 5201200.25, 12.75];
+    const to: V3 = [398750, 5201200, 12];
     const source = { name: NAME, renderOrigin: from } as unknown as PreviewCloudSource;
     const { deps } = makeDeps();
     const record = { layerId: 'preview-x', sourceFingerprint: 'f', sourceName: NAME, sourceOrigin: from, sourceToProject: [0, 0, 0] as V3, upAxis: 'z' as const };
@@ -350,7 +350,7 @@ describe('which work is the preview\'s', () => {
 
   it.each<[string, (a: App) => Error | void]>([['Cancel', (a) => { a.cancel(); }], ['a storage failure', () => quota()]])(
     'a lasso volume on the one static layer stays that layer\'s after %s', async (_what, end) => {
-      const a = await app({ statics: [OTHER], sampleOrigin: [398750.5, 5201200.25, 12.75] });
+      const a = await app({ statics: [OTHER], sampleOrigin: [398750, 5201200, 12] });
       await a.open(() => { a.work.measure.getMeasurements().push(lasso()); return end(a); });
       const m = a.work.measure.getMeasurements()[0]!;
       expect(m.points[0]).toEqual([1, 1, 1]);
@@ -361,7 +361,7 @@ describe('which work is the preview\'s', () => {
 
   it.each<[string, (a: App) => Error | void]>([['the index completes', () => {}], ['Cancel', (a) => { a.cancel(); }], ['a storage failure', () => quota()]])(
     'a note on a static layer with the same file name stays on it when %s', async (_what, end) => {
-      const a = await app({ statics: [OTHER, { id: 's2', name: NAME, origin: [400000, 5200000, 55] }], sampleOrigin: [398750.5, 5201200.25, 12.75] });
+      const a = await app({ statics: [OTHER, { id: 's2', name: NAME, origin: [400000, 5200000, 55] }], sampleOrigin: [398750, 5201200, 12] });
       const s2 = a.identity.stableIdFor('s2')!;
       const l = sub(P1, OTHER.origin);
       const note = { id: 'n', title: 'N', note: '', type: 'note', createdAt: 1, updatedAt: 1, layerId: NAME, localPosition: { x: l[0], y: l[1], z: l[2] }, owner: { layerId: s2, frame: 'project' } } as unknown as Annotation;
@@ -463,7 +463,7 @@ describe('work held after the preview', () => {
       await a.open((o) => { place(a, o); a.cancel(); });
       const doc = a.save();
       reset();
-      const b = await app({ sampleOrigin: [398750.5, 5201200.25, 12.75] });
+      const b = await app({ sampleOrigin: [398750, 5201200, 12] });
       await b.open(async () => { expect(await runImport(sessionFile(doc), {}, b.io)).toBe(true); return end(b); });
       if (b.sampled() === 0 && !b.viewer.hasStreamingCloud) {
         expect(b.toasts.at(-1)).toBe(KEPT);
@@ -604,7 +604,7 @@ describe('a session saved on the sample', () => {
   it.each<[string, (a: App) => Error | void]>([['the sample opens', () => quota()], ['the index completes', () => {}]])(
     'is the preview\'s work when imported on the preview, and is kept when %s', async (_what, end) => {
       const doc = await onSample();
-      const b = await app({ sampleOrigin: [398750.5, 5201200.25, 12.75] });
+      const b = await app({ sampleOrigin: [398750, 5201200, 12] });
       await b.open(async () => { expect(await runImport(sessionFile(doc), { skipScanConfirm: true }, b.io)).toBe(true); return end(b); });
       expectWhole(b);
     });
@@ -1201,7 +1201,7 @@ describe('the tools open on the preview', () => {
   }
 
   it('a note open in the card goes to the sample', async () => {
-    const t: Awaited<ReturnType<typeof withCard>> = await withCard({ sampleOrigin: [398750.5, 5201200.25, 12.75], duringSample: () => { if (t.shown()) t.save(); } });
+    const t: Awaited<ReturnType<typeof withCard>> = await withCard({ sampleOrigin: [398750, 5201200, 12], duringSample: () => { if (t.shown()) t.save(); } });
     await t.a.open((o) => { t.click(o); t.edit(); return quota(); });
     expect(t.at(t.a.sceneOrigin())).toEqual([P1]);
     expect(t.annotate.getAnnotations()[0]!.type).toBe('warning');

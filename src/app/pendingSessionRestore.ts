@@ -138,6 +138,9 @@ function previewHeldWork(placed?: ReadonlySet<string>, placedViews: readonly Hel
 
 const count = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+/** The parts as one list: "a, b and c". */
+export const inWords = (parts: readonly string[]): string => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
+
 /** The kinds of work present, counted: "1 measurement and 2 saved views". */
 export function countedWork(measurements: number, annotations: number, views: number): string {
   const parts = [
@@ -145,11 +148,11 @@ export function countedWork(measurements: number, annotations: number, views: nu
     ...(annotations > 0 ? [count(annotations, 'annotation')] : []),
     ...(views > 0 ? [count(views, 'saved view')] : []),
   ];
-  return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+  return inWords(parts);
 }
 
 /** The same view held twice: one name, one record, one camera to within a micrometre. */
-function sameHeldView(a: HeldView, b: HeldView): boolean {
+export function sameHeldView(a: HeldView, b: HeldView): boolean {
   const near = (p: readonly number[], q: readonly number[]): boolean => p.every((v, i) => Math.abs(v - q[i]!) < 1e-6);
   return a.layerId === b.layerId && a.view.name === b.view.name && near(a.view.camera.position, b.view.camera.position) && near(a.view.camera.target, b.view.camera.target);
 }
@@ -340,8 +343,14 @@ export function dropPendingSessionForStream(showToast: (message: string) => void
   showToast('The imported session was not applied to this streamed scan, so its work was cleared. Import it again to check it against this scan.');
 }
 
-/** Saved views or held work still make a session worth writing with no scan. */
+/**
+ * Why the session cannot be saved, or null. Saved views or held work still make
+ * a session worth writing with no scan. Work of a session imported with no scan
+ * open is in that file's frame, which the open scene does not state, so nothing
+ * is written while it waits for its scan.
+ */
 export function sessionSaveRefusal(s: { hasScan: boolean; heldWork: boolean; savedViews: number }): string | null {
+  if (pending) return 'The imported session is waiting for its scan. Open the scan, then save the session. The file you imported keeps the work until then.';
   return s.hasScan || s.heldWork || s.savedViews > 0 ? null : 'Open a scan first. A session records work on an open scan.';
 }
 

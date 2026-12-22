@@ -90,3 +90,6 @@ export function factsOfFingerprintKey(key: string): FingerprintKeyFacts | null {
   if (p[7]) out.crs = p[7];
   return out;
 }
+
+/** The file name and declared point count of a key: the parts that stay the same when a file is read at another density. */
+export const nameAndCount = (key: string): string => key.split('\0').slice(0, 3).join('\0');

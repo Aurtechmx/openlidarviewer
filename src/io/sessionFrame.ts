@@ -29,6 +29,7 @@
  * Pure (no DOM, no three.js), so it is unit-tested in Node.
  */
 
+import { nameAndCount } from '../model/layerFingerprintKey';
 import { sessionContentFingerprint, sessionContentsDiffer } from './sourceFingerprint';
 import { parseResolvedCrs, type SerializedResolvedCrs } from './sessionCrs';
 import { isPreviewRecord } from './previewRecord';
@@ -563,6 +564,11 @@ export function recordBase(r: SessionLayerRecord): Vec3 {
   return [r.sourceOrigin[0] - r.sourceToProject[0], r.sourceOrigin[1] - r.sourceToProject[1], r.sourceOrigin[2] - r.sourceToProject[2]];
 }
 
+/** Whether two layer records are of one file read at any density: its sampled content, name and declared point count. */
+const sameSampledFile = (a: SessionLayerRecord, b: SessionLayerRecord): boolean =>
+  isPreviewRecord(a.layerId) === isPreviewRecord(b.layerId) && !!a.contentFingerprint && a.contentFingerprint === b.contentFingerprint
+  && nameAndCount(a.sourceFingerprint) === nameAndCount(b.sourceFingerprint);
+
 const sameOrigin = (a: Vec3, b: Vec3): boolean => [0, 1, 2].every((k) => Math.abs(a[k]! - b[k]!) <= 1e-6);
 
 /**
@@ -572,8 +578,9 @@ const sameOrigin = (a: Vec3, b: Vec3): boolean => [0, 1, 2].every((k) => Math.ab
  * same placement it had (horizontal and vertical placement kept as recorded),
  * and its work is moved by exactly the change of the origin it is local to, so
  * every world coordinate is unchanged. When one layer of the new frame carries
- * the same source (fingerprint, origin and axis), the held work is that
- * layer's and is written under its id instead of a second record. The layer
+ * the same source (fingerprint, origin and axis, or the same file read at another
+ * density), the held work is that layer's and is written under its id, with no
+ * second record. The layer
  * with the record's own id is taken before another copy of the file.
  */
 export function carryHeldSessionWork(
@@ -589,7 +596,7 @@ export function carryHeldSessionWork(
   const newRec = new Map<string, SessionLayerRecord>();
   for (const r of held.layers) {
     // Work on another revision keeps its own record, so a later restore still asks.
-    const alike = frame.layers.filter((l) => l.sourceFingerprint === r.sourceFingerprint && !sessionContentsDiffer(l.contentFingerprint, r.contentFingerprint) && sameOrigin(l.sourceOrigin, r.sourceOrigin) && l.upAxis === r.upAxis);
+    const alike = frame.layers.filter((l) => (l.sourceFingerprint === r.sourceFingerprint ? !sessionContentsDiffer(l.contentFingerprint, r.contentFingerprint) : sameSampledFile(l, r)) && sameOrigin(l.sourceOrigin, r.sourceOrigin) && l.upAxis === r.upAxis);
     const byDigest = alike.filter((l) => l.sha256 === r.sha256);
     const same = alike.find((l) => l.layerId === r.layerId && (!l.sha256 || !r.sha256 || l.sha256 === r.sha256)) ?? (byDigest.length === 1 ? byDigest[0] : undefined);
     if (same) {

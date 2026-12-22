@@ -32,7 +32,7 @@ import { actionsForLayout, findDuplicateIds, type Action } from './ui/actionRegi
 import { runSceneTool, type SceneTool } from './app/toggleTool';
 import type { SessionIoDeps } from './app/sessionIo';
 import type { SessionSnapshotDeps } from './app/sessionSnapshot';
-import { openScan, clearPendingSessionRestore, heldSessionClassChanges, heldSessionWork, heldWorkRecovery, sessionSaveRefusal, snapshotRefusal, sourceDigestReady, type OpenScanDeps } from './app/openScan';
+import { openScan, clearPendingSessionRestore, heldSessionClassChanges, heldSessionWork, heldWorkRecovery, pendingSessionWaits, sessionSaveRefusal, snapshotRefusal, sourceDigestReady, type OpenScanDeps } from './app/openScan';
 import { compareLoadedLayers as runCompareLoadedLayers, compareSuggestionAllowed, refreshCompareRefusal } from './app/compareExport';
 import {
   openStreamingCopc as runOpenStreamingCopc,
@@ -2243,7 +2243,7 @@ const exportPanel = new ExportPanel({
   // snapshot just to test it for null.
   isStreamingPending: () => viewer?.streamingCloud != null && viewer.exportFrontierPointTotal() === 0, streamCrop: { sourceTotal: () => (viewer && viewer.clouds().length === 0 && ((viewer.streamingCloud?.kind === 'copc' && viewer.streamingDecoder) || streamedFileHeld(viewer.streamingCloud)) ? viewer.streamingCloud!.sourcePointCount : null), wholeFile: () => viewer?.streamingCloud?.kind === 'tiles', read: (c, signal, progress) => loadStreamCropExport().then((m) => (viewer?.streamingCloud?.kind === 'tiles' ? m.readStreamFileCrop : m.readStreamCrop)(viewer, c, signal, progress)) }, // full resolution of a streamed COPC inside the clip box, or of a LAS or LAZ streamed from disk read again from its file (app/streamCropExport.ts)
   getActiveClip: () => viewer.getClip(), getActiveClipOffset: () => (scans.activeId ? viewer.layerProjectOffset(scans.activeId) : null), getActiveScanId: () => scans.activeExportTargetId(), runAction: (id) => ensureActionRegistry().then((r) => r.find((a) => a.id === id)?.run()),
-  ...exportLayerHooks({ scans: { get activeId() { return scans.activeId; }, setActive: activateLayer }, viewer: () => viewer, sourceFiles: sourceFileById, reduced: reducedById, reopen: handleFile, removeLayer: removeCloud, notify: showLassoToast, findingsRevision: (id) => exportPanel.findingsLedger()?.revisionFor(id) ?? 0, inCompare: (id) => inspector.compareDifference.involves(id), handOver: (from, to) => handOverLayerWork(runtime.layerIdentity, viewer, from, to, inspector) }),
+  ...exportLayerHooks({ scans: { get activeId() { return scans.activeId; }, setActive: activateLayer }, viewer: () => viewer, sourceFiles: sourceFileById, reduced: reducedById, reopen: handleFile, removeLayer: removeCloud, notify: showLassoToast, findingsRevision: (id) => exportPanel.findingsLedger()?.revisionFor(id) ?? 0, inCompare: (id) => inspector.compareDifference.involves(id), handOver: (from, to) => handOverLayerWork(runtime.layerIdentity, viewer, from, to, inspector, viewBookmarks.savedViews) }),
   hasClassEdits: () => activeScanHasClassEdits(scans.activeId, viewer), pointExportRefusal: () => pointExportRefusalOf(viewer?.streamingCloud, scans.activeId),
   // A streaming snapshot exports only resident points, so it is a reduced subset
   // until the whole cloud lands, by the same test as the story's scope (a
@@ -3693,4 +3693,4 @@ runtime.lifetime.own({
 // Crash/reload recovery (src/app/recovery): journals the Save session JSON, never the cloud.
 let recovery: import('./app/recovery/recoveryController').RecoveryHandle | null = null;
 if (!bareMode) void loadRecovery().then((m) => { recovery = m.startRecovery({ lifetime: runtime.lifetime, isLoading: () => loading, heldWork: heldWorkRecovery(sessionIoDeps), restore: (json) => importSession(new File([json], 'recovery.olvsession')),
-  serialize: async () => (scans.activeExportTargetId() ? (await loadSessionSnapshot()).serializeActiveSession({ ...(await loadSession()), ...(analysePanel?.currentResultForProvenance() ? await loadExportProvenance() : {}) }, sessionSnapshotDeps) : null) }); }, () => {});
+  serialize: async () => (scans.activeExportTargetId() && !pendingSessionWaits() ? (await loadSessionSnapshot()).serializeActiveSession({ ...(await loadSession()), ...(analysePanel?.currentResultForProvenance() ? await loadExportProvenance() : {}) }, sessionSnapshotDeps) : null) }); }, () => {});

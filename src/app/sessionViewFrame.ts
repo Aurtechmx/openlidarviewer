@@ -11,7 +11,8 @@
  * scan the session's summary names, which is the streamed one while it is open.
  */
 import type { InspectionSession } from '../io/session';
-import { recordBase, streamedBesideLayers, type SessionLayerRecord } from '../io/sessionFrame';
+import { recordBase, shiftAnnotation, streamedBesideLayers, type SessionLayerRecord } from '../io/sessionFrame';
+import type { Annotation } from '../render/annotate/types';
 import { isPreviewRecord } from '../io/previewRecord';
 import { knownSha256Field } from '../io/sourceFiles';
 import { isZUpFormat, type SourceFormat } from '../io/sniffFormat';
@@ -57,6 +58,53 @@ export function sceneShiftOf(session: InspectionSession, drawn: DrawnScan): [num
     ? session.scanSummary?.streamOrigin ?? rec?.sourceOrigin ?? drawn.file
     : rec ? recordBase(rec) : session.origin;
   return [from[0]! - drawn.scene[0], from[1]! - drawn.scene[1], from[2]! - drawn.scene[2]];
+}
+
+/** The work of an older file saved with a scan streamed beside layers, split by what the file says of its scan. */
+export interface OlderStreamWork {
+  /** The session without the work that is not placed on a layer. */
+  readonly work: InspectionSession;
+  /** Notes made on the streamed scan, local to the origin it is drawn from here. */
+  readonly onStream: Annotation[];
+  /** Notes made on the streamed scan, which is not open. */
+  readonly closed: number;
+  /** Work that may be on the streamed scan or on a layer. */
+  readonly unsure: { readonly measurements: number; readonly annotations: number };
+}
+
+/**
+ * Read the work of a file that does not state where its streamed scan is (OLV
+ * 0.7.2 and earlier). A note names the file it was made on. A measurement is on
+ * a layer when it names the layer it was picked on, or names an owner in a file
+ * of one layer. Any other may be on the streamed scan, and so may all work of a
+ * file with no layer record. Its numbers are right only while each scan is drawn
+ * from the origin it had: `same` says so of a layer record, or of the file's one
+ * origin (null). `streamAt` is the origin of the streamed scan here, null when it
+ * is not open.
+ */
+export function olderStreamWork(session: InspectionSession, statics: readonly SessionLayerRecord[], streamAt: Vec3 | null, same: (r: SessionLayerRecord | null) => boolean): OlderStreamWork {
+  const name = session.scanSummary?.fileName;
+  const asSaved = streamAt !== null && (statics.length > 0 ? statics.every(same) : same(null));
+  const ownerSays = (x: { readonly owner?: { readonly layerId?: string } }): boolean =>
+    !!x.owner?.layerId && (statics.length === 1 || isPreviewRecord(x.owner.layerId));
+  const measurements = session.measurements.filter((m) => asSaved || ownerSays(m) || (statics.length > 0 && (m.pickLayers?.length ?? 0) > 0));
+  const onStream: Annotation[] = [];
+  let closed = 0;
+  let unsure = 0;
+  const annotations = session.annotations.flatMap((a): Annotation[] => {
+    if (a.layerId === name && !(a.owner?.layerId && isPreviewRecord(a.owner.layerId)) && !statics.some((r) => r.sourceName === name)) {
+      const { worldPosition: w, localPosition: l } = a;
+      if (!w || !streamAt) closed++;
+      else onStream.push(shiftAnnotation({ ...a, owner: undefined }, [w.x - streamAt[0] - l.x, w.y - streamAt[1] - l.y, w.z - streamAt[2] - l.z]));
+      return [];
+    }
+    const [on, another] = a.owner?.frame === 'source-local' ? [] : statics.filter((r) => r.sourceName === a.layerId);
+    if (on && !another) return [{ ...a, owner: { layerId: on.layerId, frame: 'project' } }];
+    if (asSaved || ownerSays(a)) return [a];
+    unsure++;
+    return [];
+  });
+  return { work: { ...session, measurements, annotations }, onStream, closed, unsure: { measurements: session.measurements.length - measurements.length, annotations: unsure } };
 }
 
 /** What {@link openLayerRecord} reads from the running app. */

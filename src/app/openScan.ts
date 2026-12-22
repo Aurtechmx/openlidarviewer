@@ -26,7 +26,7 @@ import { isReviewPackageFile, isSessionFile } from '../io/sessionFile';
 import { scanFactsFromStatic } from './sessionScanFacts';
 import { offerSessionAwaitingScan, sessionRestoreOvertaken, sessionRestoreSince, sessionWorkWaits, takePendingSessionRestore } from './pendingSessionRestore';
 import { applyImportedCredits } from '../io/sessionCredits';
-export { clearPendingSessionRestore, heldSessionClassChanges, heldSessionWork, sessionSaveRefusal, snapshotRefusal } from './pendingSessionRestore';
+export { clearPendingSessionRestore, heldSessionClassChanges, heldSessionWork, pendingSessionWaits, sessionSaveRefusal, snapshotRefusal } from './pendingSessionRestore';
 // The shell binds held work to the recovery journal and to a streamed open through this.
 export { heldWorkRecovery } from './heldWorkRecoveryDeps';
 import { rememberCloudFile } from '../io/sourceFiles';
@@ -1048,9 +1048,10 @@ export async function attachStaticCloud(
   const offered = pendingSession ? null : offerSessionAwaitingScan(deps.importSession);
 
   // Work an earlier import held because its scan was not open is placed on
-  // this scan when it maps to it. A waiting session is applied first.
+  // this scan when it maps to it. A waiting session is applied first, and does
+  // not hold all of it.
   if (!pendingSession && sessionWorkWaits()) {
-    if (offered) void offered.then((applied) => { if (!applied && sessionWorkWaits()) void deps.restoreHeldWork?.(id); });
+    if (offered) void offered.then(() => { if (sessionWorkWaits()) void deps.restoreHeldWork?.(id); });
     else void deps.restoreHeldWork?.(id);
   }
 

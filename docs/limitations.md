@@ -926,17 +926,29 @@ held for it, and its coordinate system and view are not applied.
 A saved view belongs to the streamed scan if one is open when the view is made,
 else to the active layer. A saved session records that scan for each view. The
 camera and the clip box belong to the scan the session's summary names, which is
-the streamed scan while one is open. When that scan is not open, the camera and
-the clip box are not applied; a view waits for its own scan. A view of a closed
-layer is left out of a saved session, with a notice, when the layers that remain
-cannot place it.
+the streamed scan while one is open. When that scan is not open, the camera, the
+clip box, the coordinate system, the filters, the reference plane and the flight
+path are not applied, and the import names the scan; a view waits for its own
+scan. A view of a closed layer is left out of a saved session, with a notice,
+when the layers that remain cannot place it.
+
+Importing a session replaces work an earlier import left waiting for a scan. The
+import says how many items it replaced.
 
 A session saved by OLV 0.7.2 or earlier does not record the scan of a view. Its
-views, camera and clip box are read as those of the scan its summary names. A
-view made on a static layer beside a streamed scan is therefore placed as a view
-of the streamed scan, and can be off by the distance between the two origins.
-When the streamed scan is not open, these views are left out and the import says
-so.
+views, camera and clip box are read as those of the scan its summary names, or
+of an open layer that shares that scan's frame. A view made on a static layer
+beside a streamed scan is therefore placed as a view of the streamed scan, and
+can be off by the distance between the two origins. When the streamed scan is not
+open, these views are left out and the import says so.
+
+In such a file, a measurement made while a scan was streamed beside layers may
+not say which of them it is on. It is placed only when the same scans are open in
+the same order, where it reads as work of the active layer; else it is left out
+and the import says so. The same holds for a note that names no file.
+
+A session imported with no scan open waits for its scan. Until a scan opens, Save
+session and the recovery copy are refused; the imported file keeps the work.
 
 A streamed scan is matched to held work by name, point count (within 0.5%) and
 extent (within 1%), which does not prove it is the same file, so you are asked

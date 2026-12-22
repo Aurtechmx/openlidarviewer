@@ -16,6 +16,7 @@
  */
 
 import type { Measurement } from '../render/measure/types';
+import type { StoredView } from './appContext';
 import { isPreviewRecord, streamRecordOf } from '../io/previewRecord';
 
 /**
@@ -247,8 +248,9 @@ export function relabelWorkLayer(items: readonly RelabelableWork[], from: string
  * Hand the identity of a reloaded layer to its replacement and move any work
  * stamped with the replacement's own id onto the kept one. `rows` (the Layers
  * panel) moves the replacement into the original's group and records the kept
- * stable id on its row. False when the identity service refuses (no identity,
- * or not the same source).
+ * stable id on its row. A saved view made on the replacement names the kept id
+ * too. False when the identity service refuses (no identity, or not the same
+ * source).
  */
 export function handOverLayerWork(
   identity: { handOver(from: string, to: string): { readonly kept: string; readonly released: string } | null },
@@ -256,11 +258,13 @@ export function handOverLayerWork(
   fromViewerId: string,
   toViewerId: string,
   rows?: { handOverLayer(from: string, to: string, stableId: string | null): void } | null,
+  views: readonly StoredView[] = [],
 ): boolean {
   const ids = identity.handOver(fromViewerId, toViewerId);
   if (!ids) return false;
   // The Layers panel keys groups and cached stable ids by viewer id.
   rows?.handOverLayer(fromViewerId, toViewerId, ids.kept);
+  for (const v of views) if (v.scan?.layerId === ids.released) v.scan = { ...v.scan, layerId: ids.kept };
   if (stores && ids.released !== ids.kept) {
     relabelWorkLayer(stores.measure.getMeasurements(), ids.released, ids.kept);
     relabelWorkLayer(stores.annotate.getAnnotations(), ids.released, ids.kept);

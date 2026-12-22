@@ -14,7 +14,7 @@ import type { StoredView } from '../src/app/appContext';
 import { importSession as runImport } from '../src/app/sessionIo';
 import { restoreStoredHeldWork } from '../src/app/heldWorkRestore';
 import { heldWorkToJson } from '../src/app/heldWorkDoc';
-import { heldSessionWork } from '../src/app/pendingSessionRestore';
+import { heldSessionWork, sessionSaveRefusal } from '../src/app/pendingSessionRestore';
 import type { Measurement } from '../src/render/measure/types';
 import {
   add, app, NAME, OTHER, P1, P2, pickMarks, place, quota, reset, sessionFile, settled, sub, useSessionScenes,
@@ -274,6 +274,62 @@ describe('a file that does not say which scan a view was made on', () => {
   });
 });
 
+describe('a file that does not say where its streamed scan is, with a sample of it open', () => {
+  it('asks for the full file, and then places the view and the camera on it', async () => {
+    const a = await app({ statics: [THIRD] });
+    await a.open(() => {});
+    saveView(a, NAME, P1, P2);
+    setCamera(a);
+    const doc = a.save();
+    reset();
+    const { streamOrigin: _o, ...scanSummary } = doc.scanSummary as unknown as Record<string, unknown>;
+    const old = { ...doc, scanSummary, projectFrame: { ...doc.projectFrame, layers: doc.projectFrame!.layers.filter((l) => !l.layerId.startsWith('preview-')) } } as unknown as Doc;
+    const b = await app({ statics: [THIRD] });
+    await b.open(() => quota());
+    b.deps.scans.setActive(THIRD.id);
+    await load(b, old);
+    expect(b.views()).toEqual([]);
+    expect(b.toasts.at(-1)).toContain(`1 saved view was not restored: the session does not record where “${NAME}” is. The open layer of that name does not show it. Open the full file, then import the session again.`);
+    b.removeStatic(b.viewer.clouds().find((c) => b.clouds.get(c)!.name === NAME)!);
+    await b.open(() => {});
+    await load(b, old);
+    expect(b.views()).toHaveLength(1);
+    expectView(b, 0, NAME, P1, P2);
+    expectCamera(b, NAME);
+  });
+});
+
+describe('a file of two layers in one frame that does not say which layer a view was made on', () => {
+  it('puts the view on the open layer when the layer its summary names is not open', async () => {
+    const a = await app({ statics: [THIRD, OTHER] });
+    saveView(a, THIRD.name, T, T_EYE);
+    a.deps.scans.setActive(OTHER.id);
+    const doc = a.save();
+    reset();
+    const b = await app({ statics: [THIRD] });
+    await load(b, { ...doc, views: doc.views.map(({ layerId: _l, ...v }) => v) } as unknown as Doc);
+    expect(heldSessionWork()).toBeNull();
+    expectView(b, 0, THIRD.name, T, T_EYE);
+  });
+});
+
+describe('a session imported with no scan open', () => {
+  it('is not saved until its scan opens, and says so', async () => {
+    const a = await app({ statics: [THIRD, OTHER] });
+    saveView(a, THIRD.name, T, T_EYE);
+    const doc = a.save();
+    reset();
+    const b = await app();
+    await load(b, doc);
+    const state = { hasScan: false, heldWork: false, savedViews: b.views().length };
+    expect(sessionSaveRefusal(state)).toContain('The imported session is waiting for its scan. Open the scan, then save the session.');
+    await b.openStatic(THIRD);
+    await settled();
+    expect(sessionSaveRefusal({ ...state, hasScan: true })).toBeNull();
+    expectView(b, 0, THIRD.name, T, T_EYE);
+  });
+});
+
 describe('work of one scan', () => {
   it('held after Cancel goes on a sample of that scan when a waiting session of another scan is refused on it', async () => {
     const a = await app({ statics: [THIRD, FAR] });
@@ -317,5 +373,256 @@ describe('work of one scan', () => {
     const [m] = b.work.measure.getMeasurements();
     near(add(m!.points[0]!, drawnFrom(b, THIRD.name)), T);
     expect(heldSessionWork()).toBeNull();
+  });
+});
+
+/** A measurement picked on the scan `name`, from `p` to `T_EYE`, in survey coordinates. */
+function measure(a: App, id: string, name: string, p: V3): void {
+  const o = drawnFrom(a, name);
+  const cloud = a.viewer.clouds().map((c) => a.clouds.get(c)!).find((c) => c.name === name) ?? a.viewer.streamingCloud;
+  a.work.measure.getMeasurements().push({ id, kind: 'distance', name: 'D', closed: false, points: [sub(p, o), sub(T_EYE, o)], ...pickMarks(a, cloud) } as Measurement);
+}
+/** The measurement `id` is in the scene, at `p` on the scan `name`. */
+function expectMeasured(a: App, id: string, name: string, p: V3): void {
+  const m = a.work.measure.getMeasurements().find((x) => x.id === id);
+  expect(m, `${id} is in the scene`).toBeDefined();
+  near(add(m!.points[0]!, drawnFrom(a, name)), p);
+}
+const NO_CRS: StaticLayer = { ...THIRD, crs: 'none' };
+const NO_CRS_2: StaticLayer = { ...OTHER, crs: 'none' };
+
+describe('layers that share no coordinate system', () => {
+  const pages: Array<[string, StaticLayer[]]> = [['the same order', [NO_CRS, NO_CRS_2]], ['the reverse order', [NO_CRS_2, NO_CRS]], ['a file with another CRS second', [NO_CRS, { ...FAR, crs: 'other' }]]];
+  it.each(pages)('a view and a measurement of the layer that is not active go back on it, opened in %s', async (_what, statics) => {
+    const a = await app({ statics: [NO_CRS, NO_CRS_2] });
+    saveView(a, THIRD.name, T, T_EYE);
+    a.deps.scans.setActive(OTHER.id);
+    measure(a, 'm', THIRD.name, T);
+    const doc = a.save();
+    reset();
+    const b = await app({ statics });
+    await load(b, doc);
+    expectView(b, 0, THIRD.name, T, T_EYE);
+    expectMeasured(b, 'm', THIRD.name, T);
+    expect(heldSessionWork()).toBeNull();
+    expect(doc.projectFrame?.layers.map((l) => [l.sourceName, l.sourceToProject])).toEqual([[THIRD.name, [0, 0, 0]], [OTHER.name, [0, 0, 0]]]);
+  });
+
+  it('a view of a layer goes back on it beside a sample of a streamed file', async () => {
+    const a = await app({ statics: [NO_CRS], sampleCrs: 'none' });
+    saveView(a, THIRD.name, T, T_EYE);
+    await a.open(() => quota());
+    const doc = a.save();
+    reset();
+    const b = await app({ statics: [NO_CRS], sampleCrs: 'none' });
+    await b.open(() => quota());
+    await load(b, doc);
+    expectView(b, 0, THIRD.name, T, T_EYE);
+  });
+
+  it('keep their views, and the streamed scan its measurement, with a scan streamed beside them', async () => {
+    const a = await app({ statics: [NO_CRS, NO_CRS_2] });
+    saveView(a, THIRD.name, T, T_EYE);
+    a.deps.scans.setActive(OTHER.id);
+    await a.open(() => {});
+    measure(a, 'm', NAME, P1);
+    const doc = a.save();
+    expect(a.toasts.filter((t) => t.startsWith('withheld'))).toEqual([]);
+    expect(doc.views).toHaveLength(1);
+    a.closeScan();
+    const b = await app({ statics: [NO_CRS, NO_CRS_2] });
+    await b.open(() => {});
+    await load(b, doc);
+    expectView(b, 0, THIRD.name, T, T_EYE);
+    expectMeasured(b, 'm', NAME, P1);
+  });
+});
+
+describe('a layer read again at another density', () => {
+  it.each<[string, boolean, boolean]>([
+    ['the default density', false, false], ['the higher density', true, false],
+    ['the default density beside a streamed scan', false, true], ['the higher density beside a streamed scan', true, true],
+  ])('keeps its view and its measurement when the file is imported at %s', async (_what, dense, stream) => {
+    const a = await app({ statics: stream ? [THIRD] : [OTHER, THIRD] });
+    a.deps.scans.setActive(THIRD.id);
+    saveView(a, THIRD.name, T, T_EYE);
+    measure(a, 'm', THIRD.name, T);
+    if (stream) await a.open(() => {});
+    await a.reload(THIRD.id);
+    const doc = a.save();
+    expect(doc.projectFrame!.layers.filter((l) => l.sourceName === THIRD.name)).toHaveLength(1);
+    a.closeScan();
+    const b = await app({ statics: stream ? [] : [OTHER] });
+    await b.openStatic({ ...THIRD, dense });
+    if (stream) await b.open(() => {});
+    await load(b, doc);
+    expect(heldSessionWork()).toBeNull();
+    expectView(b, 0, THIRD.name, T, T_EYE);
+    expectMeasured(b, 'm', THIRD.name, T);
+    expect(b.toasts.at(-1)).not.toContain('waiting for');
+  });
+
+  it('is not asked for when the open file of its name is another one', async () => {
+    const a = await app({ statics: [OTHER, THIRD] });
+    saveView(a, OTHER.name, T, T_EYE);
+    const doc = a.save();
+    reset();
+    const b = await app({ statics: [THIRD, { ...OTHER, origin: [399500, 5199500, 10] }] });
+    await load(b, doc);
+    expect(b.views()).toEqual([]);
+    expect(heldSessionWork()?.views).toHaveLength(1);
+    expect(b.toasts.at(-1)).toContain('1 item was made on “other.las”, and the open file of that name does not match, so it was not placed. Saving the session keeps it.');
+    expect(b.toasts.at(-1)).not.toContain('waiting for');
+  });
+});
+
+describe('a measurement made on the one layer after a scan was streamed beside it', () => {
+  const FLAT: StaticLayer = { id: 's5', name: 'flat.las', origin: [401900, 5197000, 90] };
+  const F: V3 = [401950, 5197100, 95];
+  const saved = async (crs: StaticLayer['crs']): Promise<Doc> => {
+    const a = await app({ statics: [{ ...FLAT, crs }] });
+    await a.open(() => {});
+    measure(a, 'm', FLAT.name, F);
+    const doc = a.save();
+    reset();
+    return doc;
+  };
+  /** The same file with the pick and no owner, as earlier builds write it. */
+  const noOwner = (doc: Doc): Doc => ({ ...doc, measurements: doc.measurements.map(({ owner: _o, ...m }) => m) });
+
+  it.each<[string, NonNullable<StaticLayer['crs']>, boolean]>([
+    ['with no CRS', 'none', false], ['with a horizontal CRS', 'flat', false], ['with a compound CRS', 'shared', false],
+    ['with no CRS, from a file that names its pick alone', 'none', true], ['with a horizontal CRS, from a file that names its pick alone', 'flat', true],
+  ])('goes back on it beside a sample of the streamed file, %s', async (_what, crs, bare) => {
+    const doc = await saved(crs);
+    const b = await app({ statics: [{ ...FLAT, crs }], sampleCrs: crs });
+    await b.open(() => quota());
+    await load(b, bare ? noOwner(doc) : doc);
+    expectMeasured(b, 'm', FLAT.name, F);
+  });
+});
+
+describe('work on a streamed scan in a file that does not say so', () => {
+  const Q: V3 = [400050, 5200060, 57];
+  /** The file as v0.7.2 writes it: no owner on work made on the streamed scan beside one layer, and no record of that scan. */
+  const oldFile = async (): Promise<Doc> => {
+    const a = await app({ statics: [THIRD] });
+    await a.open(() => {});
+    measure(a, 'm', NAME, Q);
+    place(a, drawnFrom(a, NAME), '2');
+    const doc = a.save();
+    reset();
+    const { streamOrigin: _o, ...scanSummary } = doc.scanSummary as unknown as Record<string, unknown>;
+    const bare = <T extends object>(x: T): T => { const { owner: _w, pickLayers: _p, ...rest } = x as T & { owner?: unknown; pickLayers?: unknown }; return rest as T; };
+    return {
+      ...doc, scanSummary, projectFrame: { ...doc.projectFrame, layers: doc.projectFrame!.layers.filter((l) => !l.layerId.startsWith('preview-')) },
+      measurements: doc.measurements.filter((m) => m.id === 'm').map(bare), annotations: doc.annotations.map(bare), views: [],
+    } as unknown as Doc;
+  };
+  const noted = (b: App): V3 => { const n = b.work.annotate.getAnnotations()[0]!; return [n.localPosition.x, n.localPosition.y, n.localPosition.z]; };
+
+  it('is placed when the same scans are open', async () => {
+    const doc = await oldFile();
+    const b = await app({ statics: [THIRD] });
+    await b.open(() => {});
+    await load(b, doc);
+    expectMeasured(b, 'm', NAME, Q);
+    near(add(noted(b), drawnFrom(b, NAME)), P1);
+  });
+
+  it.each<[string, StaticLayer[]]>([['alone', []], ['beside layers opened in another order', [OTHER, THIRD]]])(
+    'leaves the measurement out, with a notice, and places the note, with the streamed scan open %s', async (_what, statics) => {
+      const doc = await oldFile();
+      const b = await app({ statics });
+      await b.open(() => {});
+      await load(b, doc);
+      expect(b.work.measure.getMeasurements()).toEqual([]);
+      near(add(noted(b), drawnFrom(b, NAME)), P1);
+      expect(b.toasts.at(-1)).toContain(`1 measurement was not restored: the session does not record whether it was made on “${NAME}” or on a layer beside it. Open the scans that were open when it was saved, in the same order, then import it again.`);
+    });
+
+  it('is left out, with a notice, when only the layer is open', async () => {
+    const doc = await oldFile();
+    const b = await app({ statics: [THIRD] });
+    await load(b, doc);
+    expect(b.work.measure.getMeasurements()).toEqual([]);
+    expect(b.work.annotate.getAnnotations()).toEqual([]);
+    expect(b.toasts.at(-1)).toContain(`1 annotation was not restored: the session does not record where “${NAME}” is.`);
+    expect(b.toasts.at(-1)).toContain('1 measurement was not restored');
+  });
+});
+
+describe('what an import leaves out', () => {
+  it('names the scan whose camera, clip box, coordinate system and filters are not applied', async () => {
+    const a = await app({ statics: [THIRD] });
+    await a.open(() => {});
+    setCamera(a);
+    const doc = { ...a.save(), crs: { kind: 'projected', epsg: 32634, source: 'user-override', userConfirmed: true, confidence: 'high', name: 'X', linearUnit: 'metre', linearUnitToMetres: 1 }, classFilter: [2] } as unknown as Doc;
+    reset();
+    const b = await app({ statics: [THIRD] });
+    const set = vi.fn(() => null);
+    Object.assign(b.io, { setCrsOverride: set });
+    await load(b, doc);
+    expect(set).not.toHaveBeenCalled();
+    expect(b.live.applied?.classFilter).toBeUndefined();
+    expect(b.toasts.at(-1)).toContain(`Its camera, clip box, coordinate system and filters are those of “${NAME}”, so they were not applied.`);
+  });
+
+  it('leaves the camera alone when the layer it is of is not open', async () => {
+    const a = await app({ statics: [THIRD, OTHER] });
+    a.deps.scans.setActive(OTHER.id);
+    a.live.state = { camera: lookAt(drawnFrom(a, OTHER.name), P1, P2) };
+    const doc = a.save();
+    reset();
+    const b = await app({ statics: [THIRD] });
+    await load(b, doc);
+    expect(b.live.applied?.camera).toBeUndefined();
+    expect(b.toasts.at(-1)).toContain('Its camera is that of “other.las”, so it was not applied.');
+  });
+
+  it('counts the work of an earlier import that was still waiting', async () => {
+    const a = await app({ statics: [THIRD, OTHER] });
+    measure(a, 'm', OTHER.name, T);
+    const first = a.save();
+    reset();
+    const c = await app({ statics: [THIRD] });
+    saveView(c, THIRD.name, T, T_EYE);
+    const second = c.save();
+    reset();
+    const b = await app({ statics: [THIRD] });
+    await load(b, first);
+    expect(heldSessionWork()?.measurements).toHaveLength(1);
+    await load(b, second);
+    expect(heldSessionWork()).toBeNull();
+    expect(b.toasts.at(-1)).toContain('1 item of an earlier session, waiting for “other.las”, was left out: this session replaced it.');
+  });
+
+  it('is no view of a preview that is held already', async () => {
+    const a = await app();
+    let doc!: Doc;
+    await a.open(() => { saveView(a, NAME, P1, P2); doc = a.save(); a.cancel(); });
+    expect(heldSessionWork()?.views).toHaveLength(1);
+    await load(a, doc);
+    expect(a.views().length + (heldSessionWork()?.views?.length ?? 0)).toBe(1);
+  });
+});
+
+describe('work held for a scan that opens while a session waits', () => {
+  it.each<[string, () => Error | void]>([['as a sample', () => quota()], ['in full', () => {}]])('is placed too when that session is applied on the scan, opened %s', async (_what, end) => {
+    const a = await app({ statics: [THIRD] });
+    await a.open(() => {});
+    saveView(a, NAME, P1, P2);
+    const doc = a.save();
+    reset();
+    const b = await app({ statics: [FAR] });
+    // Held from a preview that was cancelled.
+    await b.open(() => { saveView(b, NAME, T, T_EYE); b.cancel(); });
+    expect(await runImport(sessionFile(doc), {}, b.io)).toBe(false);
+    await b.open(() => end());
+    await settled();
+    expect(heldSessionWork()).toBeNull();
+    expect(b.views()).toHaveLength(2);
+    const at = b.views().map((v) => add(v.pose.target, drawnFrom(b, NAME)));
+    for (const p of [P1, T]) expect(at.some((x) => x.every((c, k) => Math.abs(c - p[k]!) < 1e-6)), `${p.join()} among ${at.join(' ')}`).toBe(true);
   });
 });
