@@ -1879,6 +1879,12 @@ export class MeasureController {
     return id;
   }
 
+  /** Why a lasso volume over `points` states no figure at its scan's position step, in the words its saved row uses, or null. */
+  lassoUnresolved(points: ReadonlyArray<Vec3>, volume: VolumeRecord): string | null {
+    const owner = this._newOwner();
+    return this._unresolvedHeadline({ id: '', kind: 'volume', name: '', points: [...points], volume, ...(owner ? { owner } : {}) });
+  }
+
   /** Rename a measurement. The overlay shows no names, so no redraw is needed. */
   renameMeasurement(id: string, name: string): void {
     const trimmed = name.trim();
@@ -2761,6 +2767,7 @@ export class MeasureController {
 
   /** The headline value string for a measurement, shown in the panel. */
   /** The figures of `m` withheld on its scan's position step, in its own frame. */ private _unresolved(m: Measurement): string[] { return unresolvedKeysFor(m, this._positionSteps?.(m) ?? null, this.upFor(m), this._ownUnitFrame(m) ?? this._activeUnitFrame()); }
+  private _unresolvedHeadline(m: Measurement): string | null { return unresolvedHeadlineFor(m, this._positionSteps?.(m) ?? null, this.upFor(m), this._ownUnitFrame(m) ?? this._activeUnitFrame()); }
   private _headlineText(m: Measurement): string {
     if (this._crossFrameRefusal) return crossFrameRefusalText(m.kind, this._upRefusalText);
     const p = m.points;
@@ -2768,7 +2775,7 @@ export class MeasureController {
     // on the isotropic points, so a compound CRS reads what the export writes.
     const q = this._iso(p);
     if (this._upRefusalText !== null && upAxisRefusesKind(m.kind)) return this._upRefusalText;
-    const unresolved = unresolvedHeadlineFor(m, this._positionSteps?.(m) ?? null, this.upFor(m), this._ownUnitFrame(m) ?? this._activeUnitFrame()); if (unresolved !== null) return unresolved;
+    const unresolved = this._unresolvedHeadline(m); if (unresolved !== null) return unresolved;
     switch (m.kind) {
       case 'distance': {
         if (p.length < 2) return '—';
