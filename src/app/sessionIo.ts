@@ -756,7 +756,10 @@ export async function importSession(
       ?? (live && !session.projectFrame && scanVerified && deps.getActiveLayerId()
         ? ownershipModule.mapSingleScanSession(session, deps.getActiveLayerId())
         : null);
-    let work = session;
+    // The file was accepted for the work it holds on the open stream, and its
+    // coordinate system, view and axes are those of another scan.
+    const otherScan = onStream && !frameVerified && !scanVerified;
+    let work = haveCloud && viewer.clouds().length === 0 && scanVerified ? ownershipModule.withoutSingleScanMarks(session) : session;
     let held: { measurements: Measurement[]; annotations: Annotation[] } = { measurements: [], annotations: [] };
     let waiting = 0;
     let ambiguous = 0;
@@ -922,7 +925,7 @@ export async function importSession(
     // Inspector. When it changes the scan's CRS or unit the user is told.
     const sessionCrs = session.crs;
     if (
-      sessionCrs &&
+      sessionCrs && !otherScan &&
       sessionCrs.userConfirmed === true &&
       sessionCrs.source === 'user-override' &&
       (sessionCrs.kind === 'local' ||
@@ -1059,7 +1062,7 @@ export async function importSession(
     // Profiles and volumes cut along an up axis the reopened layer no longer
     // resolves to are re-cut along its frame, or withheld with the reason.
     const recut = viewer.measure.recutDerived?.() ?? { recut: 0, withheld: 0 };
-    const axisNote = sessionUpAxisNote({ recorded: session.upFrame, formatAxis: session.upAxis, live: haveCloud ? deps.activeUpFrame?.() ?? null : null, recut });
+    const axisNote = sessionUpAxisNote({ recorded: session.upFrame, formatAxis: session.upAxis, live: haveCloud && !otherScan ? deps.activeUpFrame?.() ?? null : null, recut });
     viewer.annotate.loadAnnotations([...ownedAnnotations, ...drawnAnnotations]);
     applied = true;
     // Work that names a scan not open here is kept, unplaced, with the frame
@@ -1122,11 +1125,11 @@ export async function importSession(
     if (groups) deps.restoreLayerGroups(groups.groups);
     else if (work.layerGroups) deps.restoreLayerGroups(work.layerGroups);
     // A view setting, additive within v8: absent leaves the plane as it is.
-    if (session.referencePlane) deps.restoreReferencePlane?.(session.referencePlane);
+    if (session.referencePlane && !otherScan) deps.restoreReferencePlane?.(session.referencePlane);
     // The flight path shown at export time, additive within v8: absent leaves
     // the view with no path. Drawn against whichever scan is open once the
     // lazily-loaded flight path module resolves.
-    if (session.flightPath) deps.restoreFlightPath?.(session.flightPath);
+    if (session.flightPath && !otherScan) deps.restoreFlightPath?.(session.flightPath);
     // The job's fields, additive within v8. The session's own job, or none: a
     // sheet must not carry the client of the work that was open before.
     setJobDetails(session.job ?? {});
@@ -1160,7 +1163,7 @@ export async function importSession(
     // settings) restores what's there without assuming the rest, and the
     // camera is applied LAST so nothing re-frames after it. A v1 / v2 file
     // has none of these — fall through to the existing behaviour.
-    deps.applyViewState({
+    if (!otherScan) deps.applyViewState({
       render: session.render,
       colorMode: session.colorMode,
       classFilter: session.classFilter,
@@ -1182,8 +1185,9 @@ export async function importSession(
     const streamWaits = streamed.m + streamed.a + streamed.v;
     const countedStream = countedWork(streamed.m, streamed.a, streamed.v);
     waiting -= streamed.m + streamed.a;
-    const waitingFor = unmatchedNames(held, work.projectFrame, mapping, 'missing');
+    const waitingFor = unmatchedNames({ measurements: held.measurements.filter((x) => !onRecord(x)), annotations: held.annotations.filter((x) => !onRecord(x)) }, work.projectFrame, mapping, 'missing');
     const wantFile = session.scanSummary?.fileName;
+    const otherScanNote = otherScan && wantFile ? ` Its view and coordinate system are those of “${wantFile}”, so they were not applied.` : '';
     // When the user reached here via "Apply anyway", record that the restore
     // proceeded on an unverified scan match rather than a confirmed one.
     const appliedNote = (opts.skipScanConfirm ? ' Applied despite an unverified scan match.' : '')
@@ -1192,13 +1196,13 @@ export async function importSession(
     // Disclosure when the session was captured in a different scan's frame and
     // its geometry was shifted to line up with the loaded cloud — an honest
     // note that a non-obvious transform happened, not a silent relocation.
-    const frameNote = rebased
+    const frameNote = rebased && !otherScan
       ? ' Its measurements were realigned to the loaded scan’s origin.'
       : '';
     // Work the file marks as placed in a project frame it does not record is
     // left out, because there is no way to tell where that frame was anchored.
     const refusedCount = geo.refused.length;
-    const refusedNote = (refusedCount > 0
+    const refusedNote = otherScanNote + (refusedCount > 0
       ? ` ${refusedCount} item${refusedCount === 1 ? ' was' : 's were'} not restored: ` + (session.projectFrame
         ? 'the session’s project frame has no record of the scan they were placed on.'
         : 'the session does not record the multi-scan project frame they were placed in.')
@@ -1220,8 +1224,9 @@ export async function importSession(
       + (heldFrame && waiting > 0
         ? ` ${waiting} item${waiting === 1 ? ' is' : 's are'} waiting for ${waiting === 1 ? 'its scan' : 'their scans'}`
           + (waitingFor.length > 0 ? ` (${waitingFor.join(', ')})` : '')
-          + ': open it and import the session again. Saving the session keeps '
-          + (waiting === 1 ? 'it.' : 'them.')
+          + ': open it and import the session again.'
+          // A session of a streamed scan alone has no layer record to write held work beside.
+          + (haveCloud && viewer.clouds().length === 0 ? '' : ` Saving the session keeps ${waiting === 1 ? 'it' : 'them'}.`)
         : '')
       + (heldFrame && ambiguous > 0
         ? ` ${ambiguous} item${ambiguous === 1 ? ' names a scan' : 's name scans'} that more than one open scan matches, `

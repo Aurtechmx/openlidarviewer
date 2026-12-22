@@ -117,8 +117,9 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
   };
   const takeOut = (work: { measurements: readonly Measurement[]; annotations: readonly Annotation[] }): void => {
     const out = new Set([...work.measurements, ...work.annotations].map((x) => x.id));
-    if (work.measurements.length > 0) measure.loadMeasurements(measure.getMeasurements().filter((m) => !out.has(m.id)));
-    // An undo step must not bring back a note in the frame of the preview.
+    // An undo step must not bring back work in the frame of the preview. Loading
+    // the list ends the undo of a delete, so with no other scan open it is always loaded.
+    if (work.measurements.length > 0 || viewer.clouds().length === 0) measure.loadMeasurements(measure.getMeasurements().filter((m) => !out.has(m.id)));
     if (work.annotations.length > 0) annotate.loadAnnotations(annotate.getAnnotations().filter((a) => !out.has(a.id)));
     else annotate.forgetHistoryOf(isMine);
   };

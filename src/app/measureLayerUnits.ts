@@ -86,10 +86,13 @@ export function bindMeasureUnitFrames(measure: MeasureController, src: LayerUnit
     let out: MeasureUnitFrame = UNRESOLVED_UNIT_FRAME;
     if (stream && streamId === layerId) {
       // Work on a stream beside static layers reads in the stream's own frame. It is a LAS or LAZ, so Z-up.
+      // The stream is never placed in the project frame, so picks on it and on
+      // a static layer share no coordinates, whatever their CRS: its horizontal
+      // identity is its own.
       const crs = src.crs.resolveFor({ name: stream.name ?? '', detected: stream.crs?.() ?? undefined, source: 'las-vlr' });
       out = {
         ...measureUnitFrameOf(spatialContextFrom(crs), crs.wkt), ...measureUpFieldsOf(resolveLayerUpFrame({ format: 'las', crs })),
-        horizontalIdentity: measurementHorizontalIdentity(crs),
+        horizontalIdentity: `stream:${streamId}`,
       };
     } else if (matches.length === 1) {
       const id = matches[0]!;

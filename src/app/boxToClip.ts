@@ -15,6 +15,8 @@ export interface BoxToClipDeps {
   /** Completed measurements (never the draft). */
   readonly measurements: () => readonly BoxMeasurementLike[];
   readonly activeLayerId: () => string | null;
+  /** The id work on the open streamed scan names, or null. */
+  readonly streamLayerId?: () => string | null;
   readonly layerCount: () => number;
   /** The scan's vertical extent in the clip's frame, or null when unknown. */
   readonly verticalExtent?: () => VerticalExtent | null;
@@ -42,6 +44,7 @@ export function useBoxAsClip(deps: BoxToClipDeps, id: string, opts: BoxToClipOpt
   const m = deps.measurements().find((x) => x.id === id);
   const result = clipFromBoxMeasurement(m, {
     activeLayerId: deps.activeLayerId(),
+    streamLayerId: deps.streamLayerId?.() ?? null,
     layerCount: deps.layerCount(),
     vertical: deps.verticalExtent?.() ?? null,
     fullHeight: opts.fullHeight === true || (m as { clipRegion?: boolean } | undefined)?.clipRegion === true,

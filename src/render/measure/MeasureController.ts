@@ -1875,6 +1875,9 @@ export class MeasureController {
     // Same source-local ownership a hand-drawn volume gets (see `_commitDraft`).
     const owner = this._newOwner();
     if (owner) m.owner = owner;
+    // A lasso figure is cut along the scene's up axis, whichever layer it is on.
+    const axis = axisOfUp(this._worldUp);
+    if (axis) m.derivedUpAxis = axis;
     this._measurements.push(m);
     this._updateHint();
     this._emitChange();

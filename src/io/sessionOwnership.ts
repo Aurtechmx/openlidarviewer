@@ -324,6 +324,23 @@ export function mapSingleScanSession(
 }
 
 /**
+ * A session with no project frame, saved on a static layer and imported on the
+ * same scan streamed with nothing else open. Work on such a stream names no
+ * layer, so the marks naming the saved layer come off. Work placed in a project
+ * frame the file does not record keeps its mark, and a file naming several
+ * layers is returned as it is.
+ */
+export function withoutSingleScanMarks(session: InspectionSession): InspectionSession {
+  if (session.projectFrame || sessionWorkLayerIds(session).size !== 1) return session;
+  const plain = <T extends { owner?: WorkOwnership; pickLayers?: readonly string[] }>(x: T): T => {
+    if (x.owner?.frame === 'project') return x;
+    const { owner: _owner, pickLayers: _picks, ...rest } = x;
+    return rest as T;
+  };
+  return { ...session, measurements: session.measurements.map(plain), annotations: session.annotations.map(plain) };
+}
+
+/**
  * Records for the layers a session with no project frame names, so work held
  * from it can be written into a frame and read back in the same place.
  *

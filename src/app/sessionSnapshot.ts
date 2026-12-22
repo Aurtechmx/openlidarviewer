@@ -25,7 +25,7 @@ import { isZUpFormat } from '../io/sniffFormat';
 import { resolveLayerUpFrame } from '../geo/frame/layerUpFrame';
 import { TERRAIN_METRIC_VERSION } from '../terrain/datasetIntelligence';
 import { ownerIdsOf, partitionSessionWork, type OwnedItem, type OwnershipView } from './measurementOwnership';
-import { streamRecordOf } from '../io/previewRecord';
+import { isPreviewRecord, streamRecordOf } from '../io/previewRecord';
 import { buildSessionProjectFrame, carryHeldSessionWork, type HeldSessionWork, type SessionFrameInput, type SessionLayerSource, type SessionProjectFrame } from '../io/sessionFrame';
 import { overlayRegistry } from './overlayRegistry';
 import { volumeUnitFactorsOf, withVolumeUnits } from '../render/measure/volumeRecordCheck';
@@ -257,6 +257,8 @@ export function serializeActiveSession(
   const streamRecord = view ? streamRecordOf(streamingCloud) : null;
   const naming = (all: boolean) => (x: OwnedItem): boolean => { const ids = ownerIdsOf(x); return ids.length > 0 && (all ? ids.every((id) => id === streamRecord?.layerId) : ids.includes(streamRecord?.layerId ?? '')); };
   const onStream = naming(true);
+  // Points on the stream and on a static layer share no frame, so no record can hold both.
+  const across = (x: OwnedItem): boolean => naming(false)(x) && !onStream(x);
   const beside = view?.layers.some((l) => !l.stream) === true;
   const noMarks = <T extends OwnedItem>(x: T): T => { const { owner: _owner, pickLayers: _picks, ...rest } = x; return rest as T; };
   // Each volume record carries the unit factors of the layer it is saved on,
@@ -273,6 +275,11 @@ export function serializeActiveSession(
     measurements = measurements.map((x) => (onStream(x) ? noMarks(x) : x));
     annotations = annotations.map((x) => (onStream(x) ? noMarks(x) : x));
   } else if (streamRecord && [...measurements, ...annotations].some(naming(false))) {
+    const split = measurements.filter(across).length;
+    if (split > 0) {
+      measurements = measurements.filter((x) => !across(x));
+      deps.onWithheld?.(`${split} measurement${split === 1 ? '' : 's'} left out of the session: ${split === 1 ? 'it has' : 'they have'} points on “${streamRecord.sourceName}” and on another open scan, and the two are not placed in one frame.`);
+    }
     const owner = { layerId: streamRecord.layerId, frame: 'source-local' as const };
     streamed = {
       upAxis: 'z', projectOrigin: streamRecord.sourceOrigin, layers: [{ ...streamRecord, ...knownSha256Field(streamingCloud!) }],
@@ -291,6 +298,14 @@ export function serializeActiveSession(
   const o = deps.origin();
   let projectFrame = liveProjectFrame(deps, held !== null || streamed !== null)
     ?? (held && !viewer.streamingCloud && deps.projectFrame?.('sources') === null ? { projectOrigin: [o[0], o[1], o[2]] as const, layers: [] } : undefined);
+  // Beside work on a streamed scan, work on the one static layer that records
+  // no scan names it, so a reopen cannot read it as the streamed scan's.
+  const [sole, second] = projectFrame?.layers ?? [];
+  if (sole && !second && (streamed || held?.layers.some((l) => isPreviewRecord(l.layerId)))) {
+    const owned = <T extends OwnedItem>(x: T): T => (ownerIdsOf(x).length > 0 ? x : { ...x, owner: { layerId: sole.layerId, frame: 'project' as const } });
+    measurements = measurements.map(owned);
+    annotations = annotations.map(owned);
+  }
   let heldViews: SavedView[] = [];
   const carry = (work: HeldSessionWork): void => {
     const carried = carryHeldSessionWork(projectFrame!, work);

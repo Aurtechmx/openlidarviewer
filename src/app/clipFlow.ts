@@ -21,6 +21,7 @@
  */
 
 import { RELOAD_COST } from '../io/loadErrors';
+import { streamRecordOf } from '../io/previewRecord';
 import { useBoxAsClip, type BoxToClipDeps } from './boxToClip';
 import { buildResultModel } from './measureResultModel';
 import { MeasureResultCard } from '../ui/MeasureResultCard';
@@ -288,6 +289,7 @@ export function createClipFlowFromShell(sh: ClipFlowShell): ClipFlow {
     box: {
       measurements: () => v().measure.getMeasurements(),
       activeLayerId: sh.activeLayerId,
+      streamLayerId: () => streamRecordOf(v().streamingCloud)?.layerId ?? null,
       layerCount: () => v().clouds().length,
       verticalExtent: () => v().clipVerticalExtent(sh.activeId?.()),
       adoptClip: (c) => sh.clipPanel.adoptBounds(c),

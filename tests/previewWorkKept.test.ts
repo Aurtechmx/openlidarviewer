@@ -33,6 +33,7 @@ import { projectFrameInputFrom, sessionImportOrigins } from '../src/app/projectF
 import { annotationsOwnedByActive, measurementsOwnedByActive, ownershipViewOf } from '../src/app/measurementOwnership';
 import { serializeActiveSession } from '../src/app/sessionSnapshot';
 import * as sessionModule from '../src/io/session';
+import { loadHeldWorkRestore, loadSessionOwnership, loadSessionSourceGate } from '../src/lazyChunks';
 import { AttachmentStore, type AttachmentRef } from '../src/model/annotationAttachments';
 import type { PointCloud } from '../src/model/PointCloud';
 import type { Annotation } from '../src/render/annotate/types';
@@ -51,6 +52,8 @@ const NAME = 'big.las';
 const P1: V3 = [400012.125, 5200034.5, 57.25];
 const P2: V3 = [400090.0625, 5200101.75, 58.5];
 
+// Loaded first, so the wait after an open covers the restore and not its imports.
+beforeAll(() => Promise.all([loadHeldWorkRestore(), loadSessionOwnership(), loadSessionSourceGate()]));
 beforeAll(() => {
   const body = { classList: { add: () => {}, remove: () => {} } };
   (globalThis as unknown as { document: unknown }).document = { body };
@@ -742,6 +745,26 @@ describe('work held after the preview', () => {
       expect(b.toasts.join(' ')).not.toContain('was not applied');
     });
 
+  it.each<[string, (a: App) => Error | void]>([['the sample opens', () => quota()], ['the index completes', () => {}], ['the build is cancelled', (a) => { a.cancel(); }]])(
+    'a session saved after Cancel and imported on the preview is there once when %s', async (_what, end) => {
+      const a = await app();
+      await a.open((o) => { place(a, o); a.cancel(); });
+      const doc = a.save();
+      reset();
+      const b = await app({ sampleOrigin: [398750.5, 5201200.25, 12.75] });
+      await b.open(async () => { expect(await runImport(sessionFile(doc), {}, b.io)).toBe(true); return end(b); });
+      if (b.sampled() === 0 && !b.viewer.hasStreamingCloud) {
+        expect(b.toasts.at(-1)).toBe(KEPT);
+        expect(b.work.measure.getMeasurements()).toEqual([]);
+        await b.open(() => {});
+      }
+      expectPlaced(b, b.sceneOrigin(), '', false);
+      expect(b.work.measure.getMeasurements()).toHaveLength(1);
+      expect(b.work.annotate.getAnnotations()).toHaveLength(1);
+      expect(b.views().map((v) => add(v.pose.target, b.sceneOrigin()))).toEqual([P1]);
+      expect(heldSessionWork()).toBeNull();
+    });
+
   it('a session saved after Cancel and imported on the finished scan is placed after one question', async () => {
     const a = await app();
     await a.open((o) => { place(a, o); a.cancel(); });
@@ -791,6 +814,158 @@ describe('work held after the preview', () => {
     expectPlaced(a, a.sceneOrigin());
     expect(heldSessionWork()).toBeNull();
     expect(a.toasts.join(' ')).not.toContain('still waiting');
+  });
+});
+
+/** A LAS whose header declares every point of `N` and whose file ends before them. */
+const truncated = (): ArrayBuffer => BYTES.slice(0, Math.floor(BYTES.byteLength * 0.9));
+
+/** A LAS with zero header bounds and one point 30 m up, at a record the preview does not sample. */
+function noHeaderBounds(): ArrayBuffer {
+  const bytes = BYTES.slice(0);
+  const v = new DataView(bytes);
+  for (let at = 179; at < 227; at += 8) v.setFloat64(at, 0, true);
+  const [first, length, scale, offset] = [v.getUint32(96, true), v.getUint16(105, true), v.getFloat64(147, true), v.getFloat64(171, true)];
+  v.setInt32(first + SKIPPED_RECORD * length + 8, Math.round((85 - offset) / scale), true);
+  return bytes;
+}
+const SKIPPED_RECORD = N - 1;
+
+describe('the finished scan states other facts than its preview', () => {
+  it.each<[string, () => ArrayBuffer]>([['a truncated file', truncated], ['a file with no usable header bounds', noHeaderBounds]])(
+    'puts the work held after Cancel back on %s when its index completes', async (_what, make) => {
+      const bytes = make();
+      const a = await app();
+      let height = 0;
+      await a.open((o) => {
+        const b = (a.viewer.streamingCloud as unknown as PreviewCloudSource).dataBounds();
+        height = b[5] - b[2];
+        place(a, o); a.cancel();
+      }, bytes);
+      expect(height).toBeLessThan(6);
+      await a.open(() => {}, bytes);
+      expect(a.confirm).toHaveBeenCalledTimes(1);
+      expectPlaced(a, a.sceneOrigin());
+      expect(a.views()).toHaveLength(1);
+      expect(heldSessionWork()).toBeNull();
+    });
+
+  it('leaves the work held when another file of the same name opens', async () => {
+    const a = await app();
+    await a.open((o) => { place(a, o); a.cancel(); });
+    await a.open(() => {}, lasBytes(N / 2));
+    expect(a.confirm).not.toHaveBeenCalled();
+    expect(a.work.measure.getMeasurements()).toEqual([]);
+    expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['m']);
+  });
+});
+
+describe('a session saved on the sample', () => {
+  const onSample = async (): Promise<Doc> => {
+    const a = await app({ sampleOrigin: [399990, 5199990, 50] });
+    await a.open((o) => { place(a, o); return quota(); });
+    const doc = a.save();
+    reset();
+    return doc;
+  };
+  const expectWhole = (a: App): void => {
+    expectPlaced(a, a.sceneOrigin(), '', false);
+    a.toasts.length = 0;
+    const doc = a.save();
+    expect(a.toasts).toEqual([]);
+    expect(savedAt(doc, 'm')).toEqual([P1, P2]);
+    expect(savedAt(doc, 'a')).toEqual([P1]);
+  };
+
+  it('belongs to the finished scan it is imported on, for outputs and the next save', async () => {
+    const doc = await onSample();
+    const b = await app();
+    await b.open(() => {});
+    // The sample's origin differs from the stream's, which the import asks about.
+    await runImport(sessionFile(doc), { skipScanConfirm: true }, b.io);
+    const view = ownershipViewOf(b.viewer, b.identity.stableIdFor, b.active());
+    expect(measurementsOwnedByActive(b.work.measure.getMeasurements(), view).withheld).toBeNull();
+    expect(annotationsOwnedByActive(b.work.annotate.getAnnotations(), view).withheld).toBeNull();
+    expectWhole(b);
+  });
+
+  it.each<[string, (a: App) => Error | void]>([['the sample opens', () => quota()], ['the index completes', () => {}]])(
+    'is the preview\'s work when imported on the preview, and is kept when %s', async (_what, end) => {
+      const doc = await onSample();
+      const b = await app({ sampleOrigin: [398750.5, 5201200.25, 12.75] });
+      await b.open(async () => { expect(await runImport(sessionFile(doc), { skipScanConfirm: true }, b.io)).toBe(true); return end(b); });
+      expectWhole(b);
+    });
+
+  it('is held after Cancel when imported on the preview', async () => {
+    const doc = await onSample();
+    const b = await app();
+    await b.open(async () => { await runImport(sessionFile(doc), { skipScanConfirm: true }, b.io); b.cancel(); });
+    expect(b.toasts.at(-1)).toBe(KEPT);
+    expect(b.work.measure.getMeasurements()).toEqual([]);
+    expect(b.work.annotate.getAnnotations()).toEqual([]);
+    await b.open(() => {});
+    expectWhole(b);
+  });
+});
+
+describe('a session saved beside a static layer after the build ended', () => {
+  const staticWork = (a: App): void => {
+    a.work.measure.getMeasurements().push({ id: 'old', kind: 'distance', name: 'D', closed: false, points: [[1, 2, 3], [4, 5, 6]] } as unknown as Measurement);
+    a.work.annotate.getAnnotations().push({ id: 'oldNote', title: 'N', note: '', type: 'note', createdAt: 1, updatedAt: 1, layerId: OTHER.name, localPosition: { x: 1, y: 2, z: 3 } } as unknown as Annotation);
+  };
+  const saved = async (end: (a: App) => Error | void): Promise<Doc> => {
+    const a = await app({ statics: [OTHER] });
+    staticWork(a);
+    await a.open((o) => { place(a, o); return end(a); });
+    const doc = { ...a.save(), crs: { epsg: 2263, name: 'NAD83 / New York Long Island (ftUS)', kind: 'projected', linearUnit: 'us-survey-foot', linearUnitToMetres: 1200 / 3937, source: 'user-override', confidence: 'user-confirmed', userConfirmed: true } } as unknown as Doc;
+    reset();
+    return doc;
+  };
+  const ends: Array<[string, (a: App) => Error | void]> = [['Cancel', (a) => { a.cancel(); }], ['a failed build', () => new Error('bad chunk')]];
+
+  it.each(ends)('after %s, puts only the streamed scan\'s work on it and keeps the rest for its own scan', async (_what, end) => {
+    const doc = await saved(end);
+    const b = await app();
+    const override = vi.fn(() => null);
+    const applied = vi.fn();
+    Object.assign(b.io, { setCrsOverride: override, applyViewState: applied });
+    await b.open(() => {});
+    expect(await runImport(sessionFile(doc), {}, b.io)).toBe(true);
+    await settled();
+    expect(b.work.measure.getMeasurements().map((m) => m.id)).toEqual(['m']);
+    expect(b.work.annotate.getAnnotations().map((n) => n.id)).toEqual(['a']);
+    expectPlaced(b, b.sceneOrigin(), '', false);
+    expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['old']);
+    expect(heldSessionWork()?.annotations.map((n) => n.id)).toEqual(['oldNote']);
+    // The coordinate system and display of the file are those of the other scan.
+    expect(override).not.toHaveBeenCalled();
+    expect(applied).not.toHaveBeenCalled();
+    // Only the scan that is not open is waited for, and nothing is promised that a save cannot do.
+    const said = b.toasts.find((t) => t.includes('waiting for'))!;
+    expect(said).toContain('(“other.las”)');
+    expect(said).not.toContain('Saving the session keeps');
+  });
+
+  it('after Cancel, reads back on the static layer where it was', async () => {
+    const doc = await saved((a) => { a.cancel(); });
+    expect(savedAt(doc, 'old')).toEqual([add([1, 2, 3], OTHER.origin), add([4, 5, 6], OTHER.origin)]);
+    const b = await app({ statics: [OTHER] });
+    expect(await runImport(sessionFile({ ...doc, crs: undefined } as Doc), {}, b.io)).toBe(true);
+    expect(b.work.measure.getMeasurements().map((m) => [m.id, m.points])).toEqual([['old', [[1, 2, 3], [4, 5, 6]]]]);
+    expect(savedAt(b.save(), 'old')).toEqual(savedAt(doc, 'old'));
+    expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['m']);
+  });
+
+  it('leaves out a measurement with points on both scans, and says so', async () => {
+    const a = await app({ statics: [OTHER] });
+    await a.open((o) => {
+      const ids = [a.work.measure.layerOf(a.clouds.get('s1'))!, a.work.measure.layerOf(a.viewer.streamingCloud)!];
+      a.work.measure.getMeasurements().push({ id: 'both', kind: 'distance', name: 'D', closed: false, points: [[10, 20, 3], sub(P1, o)], pickLayers: ids } as unknown as Measurement);
+    });
+    const doc = a.save();
+    expect(doc.measurements).toEqual([]);
+    expect(a.toasts).toContain('withheld: 1 measurement left out of the session: it has points on “big.las” and on another open scan, and the two are not placed in one frame.');
   });
 });
 
@@ -919,5 +1094,88 @@ describe('the tools open on the preview', () => {
     await a.open((o) => { for (const p of RING) measure.addPoint(sub(p, o), a.viewer.streamingCloud); a.cancel(); });
     expect(measure.drafting).toBe(false);
     expect(heldSessionWork()?.measurements.map((m) => m.kind)).toEqual(['area']);
+  });
+
+  it('Undo does not bring back a measurement deleted on the preview once the preview has ended', async () => {
+    const { a, measure } = await measuring('distance', []);
+    let removed: ReturnType<typeof measure.removeMeasurement> = null;
+    await a.open((o) => {
+      measure.addPoint(sub(P1, o), a.viewer.streamingCloud); measure.addPoint(sub(P2, o), a.viewer.streamingCloud);
+      removed = measure.removeMeasurement(measure.getMeasurements()[0]!.id);
+      // A draft cleared with Esc is not brought back either.
+      measure.addPoint(sub(P1, o), a.viewer.streamingCloud);
+      expect(measure.dropDraft()).toBe(true);
+      a.cancel();
+    });
+    expect(removed).not.toBeNull();
+    expect(measure.restoreMeasurement(removed!)).toBe(false);
+    measure.undoLastPoint();
+    expect(measure.drafting).toBe(false);
+    expect(measure.getMeasurements()).toEqual([]);
+  });
+
+  it('a lasso volume on the streamed points keeps its figure through a saved session', async () => {
+    const { a, measure } = await measuring('distance', [OTHER]);
+    const volume = { cut: 5, fill: 8, net: 3, referenceZ: 1, footprintArea: 64, pointsInPolygon: 640, densityNative: 10, confidence: 'medium' };
+    await a.open((o) => { measure.addLassoVolumeMeasurement({ polygon: RING.map((p) => sub(p, o)), volume: volume as never, residentOnly: true, stream: a.viewer.streamingCloud }); });
+    const doc = a.save();
+    expect(doc.measurements[0]!.volume).toMatchObject({ cut: 5, fill: 8, net: 3 });
+    for (const statics of [[OTHER], []]) {
+      reset();
+      const b = await measuring('distance', statics);
+      await b.a.open(() => {});
+      expect(await runImport(sessionFile(doc), {}, b.a.io)).toBe(true);
+      await settled();
+      const m = b.measure.getMeasurements()[0]!;
+      expect(m.derivedWithheld).toBeUndefined();
+      expect(m.volume).toMatchObject({ cut: 5, fill: 8, net: 3 });
+    }
+  });
+
+  it('a box drawn on the preview beside a static layer becomes the clip once the index completes', async () => {
+    const { createClipFlowFromShell } = await import('../src/app/clipFlow');
+    const a = await app({ statics: [OTHER] });
+    let corners: V3[] = [];
+    await a.open((o) => {
+      corners = [sub(P1, o), sub(P2, o)];
+      a.work.measure.getMeasurements().push({ id: 'box', kind: 'box', name: 'Box 1', closed: false, points: corners, ...pickMarks(a, a.viewer.streamingCloud) } as unknown as Measurement);
+    });
+    const adopted: unknown[] = [];
+    const said: string[] = [];
+    const viewer = Object.assign(a.viewer, { clipVerticalExtent: () => null, frameClip: () => true, measureElements: { hint: new FakeEl('div') }, measureMode: false });
+    const flow = createClipFlowFromShell({
+      clipPanel: { setOnDrawBox: () => {}, adoptBounds: (c: unknown) => { adopted.push(c); } }, overlay: new FakeEl('div'),
+      viewer: () => viewer, ready: () => false, activeLayerId: () => a.identity.stableIdFor(a.active()!), openPage: () => {}, measurePanel: () => null,
+      deleteMeasurement: () => false, toggleMeasure: () => {}, toast: (m: string) => { said.push(m); }, crs: { current: () => null, context: () => null },
+    } as unknown as Parameters<typeof createClipFlowFromShell>[0]);
+    expect(flow.isolate('box')).toBe(true);
+    expect(adopted).toEqual([{ box: { min: corners[0], max: corners[1] }, mode: 'keep-inside', enabled: true }]);
+    expect(said.join(' ')).toMatch(/^Clipping to the box/);
+  });
+
+  it('a distance between a static layer and the streamed scan states no figure, in one CRS too', async () => {
+    const { bindMeasureUnitFrames } = await import('../src/app/measureLayerUnits');
+    const { CrsService } = await import('../src/geo/CrsService');
+    const { a, measure } = await measuring('distance', [OTHER]);
+    const utm = { source: 'wkt', name: 'WGS 84 / UTM zone 32N', epsg: 32632, linearUnit: 'metre', linearUnitToMetres: 1, isGeographic: false, verticalUnitToMetres: 1 };
+    const s1 = Object.assign(a.clouds.get('s1')!, { metadata: { crs: utm } });
+    const crs = new CrsService({ get: () => undefined, set: () => {}, clear: () => {} } as never);
+    crs.resolveForScan({ name: OTHER.name, detected: utm as never, source: 'las-vlr' });
+    const rows = (): string[] => measure.getSummaries().map((r) => r.value);
+    await a.open((o) => {
+      Object.assign(a.viewer.streamingCloud!, { crs: () => utm });
+      bindMeasureUnitFrames(measure, {
+        activeId: a.active, clouds: () => a.viewer.clouds(), cloud: (id) => a.clouds.get(id), stableIdFor: a.identity.stableIdFor, crs,
+        streaming: () => a.viewer.streamingCloud as never,
+      });
+      measure.addPoint([10, 20, 3], s1); measure.addPoint(sub(P1, o), a.viewer.streamingCloud);
+      // A distance on the streamed scan alone keeps its figure.
+      measure.addPoint(sub(P1, o), a.viewer.streamingCloud); measure.addPoint(sub(P2, o), a.viewer.streamingCloud);
+      expect(rows()[0]).toContain('Not available: the picked scans have no verified common horizontal coordinate system');
+      expect(rows()[1]).toMatch(/^102\.\d+ m/);
+    });
+    Object.assign(a.viewer.streamingCloud!, { crs: () => utm });
+    measure.refreshUnitFrames();
+    expect(rows()[0]).toContain('Not available: the picked scans have no verified common horizontal coordinate system');
   });
 });

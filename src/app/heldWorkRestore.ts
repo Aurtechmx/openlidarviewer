@@ -11,10 +11,11 @@
  *     LAS or LAZ streamed from its index, alone or beside static layers. A
  *     stream has no layer identity and, when it is remote, no whole-file
  *     SHA-256, so the exact match the static path makes is not available. The
- *     stream is matched to the held records on the facts both sides state (file name, point count, extents, EPSG code, a
- *     sampled fingerprint of the same kind, and position), and the work is
- *     placed only after the source question the session import asks, unless a
- *     whole-file SHA-256 of a local stream equals the recorded one.
+ *     stream is matched to the held records on the facts both sides state (file
+ *     name, point count, extents, EPSG code, a sampled fingerprint of the same
+ *     kind, and position), and the work is placed only after the source question
+ *     the session import asks, unless a whole-file SHA-256 of a local stream
+ *     equals the recorded one.
  *   - A copy of held work the recovery journal kept across a page reload. It
  *     is read back through the session parser and restored through the same
  *     two paths, out of its own slot, so it never replaces work this page
@@ -38,6 +39,9 @@ import type { Annotation } from '../render/annotate/types';
 type Vec3 = readonly [number, number, number];
 type Stream = StreamingScanSource & { readonly kind?: string };
 
+/** The file name and declared point count of a fingerprint key, joined. */
+const nameAndCount = (key: string): string => key.split('\0').slice(0, 3).join('\0');
+
 /** Every layer an item names, as owner or pick layer. */
 const namedLayers = (x: Measurement | Annotation): string[] =>
   [x.owner?.layerId, ...('pickLayers' in x ? x.pickLayers ?? [] : [])].filter((id): id is string => !!id);
@@ -53,6 +57,10 @@ const namedLayers = (x: Measurement | Annotation): string[] =>
  * 0.5 %, no differing EPSG code, no differing fingerprint of the same kind),
  * both are Z-up, and the record's file origin lies within one scan span of the
  * stream's extent. `origin` is the origin the stream's bounds are local to.
+ * A record of work on a large LAS or LAZ also answers when the open stream is
+ * of a file with the same name, declared point count and sampled content
+ * fingerprint: the record states the count the header declares and the extents
+ * of a sample, and a finished index those of the points it could read.
  * For a COPC or EPT stream, two records answering is no answer.
  */
 export function streamRecordsFor(
@@ -65,10 +73,12 @@ export function streamRecordsFor(
   const facts = scanFactsFromStreaming(stream);
   if (!facts.fileName || !Number.isFinite(facts.sourcePoints)) return [];
   const b = stream.dataBounds();
+  const file = streamRecordOf(stream);
   const reach = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
   const fits = held.layers.filter((r) => {
     const saved = factsOfFingerprintKey(r.sourceFingerprint);
     const placedOnStream = isPreviewRecord(r.layerId);
+    if (placedOnStream && file?.contentFingerprint && file.contentFingerprint === r.contentFingerprint && nameAndCount(file.sourceFingerprint) === nameAndCount(r.sourceFingerprint)) return true;
     // Such a record states its own axis and frame, whatever work it is held beside.
     if (!placedOnStream && (stream.kind === 'tiles' || held.upAxis !== 'z')) return false;
     if (!saved || r.upAxis !== 'z' || saved.fileName === '' || saved.sourcePoints === undefined) return false;
