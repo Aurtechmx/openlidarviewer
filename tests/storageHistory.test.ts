@@ -96,6 +96,45 @@ describe('recoverStoredIntegers', () => {
     expect(rec.ok).toBe(false);
     if (!rec.ok) expect(rec.reason).toBe('stored integers not recoverable from the loaded positions');
   });
+  it('refuses integers whose neighbour loads as the same Float32', () => {
+    const at = (scale: number, x: readonly number[]): StorageHistoryRequest => {
+      const xy = new Float32Array(2 * x.length);
+      // The loader's expression: N * scale + offset - origin, stored as Float32.
+      x.forEach((n, i) => { xy[2 * i] = n * scale + OFFSET[0] - OFFSET[0]; xy[2 * i + 1] = 1; });
+      return { xy, sourceOrigin: OFFSET, scale: [scale, scale], offset: OFFSET, unitToMetres: 1 };
+    };
+    const reason = 'neighbouring stored integers load as the same position';
+    // 32768.001 and 32768 share one Float32, so 32768 cannot be told from it.
+    expect(Math.fround(32768.001)).toBe(Math.fround(32768));
+    expect(recoverStoredIntegers(at(0.001, [32_768_001, 5_000]))).toEqual({ ok: false, reason });
+    expect(recoverStoredIntegers(at(0.001, [32_768_000]))).toEqual({ ok: false, reason });
+    // At 0.0001 the steps merge from about 2 km.
+    expect(recoverStoredIntegers(at(0.0001, [30_000_000]))).toEqual({ ok: false, reason });
+    // The same on Y alone.
+    const x = at(0.001, [32_768_000]);
+    expect(recoverStoredIntegers({ ...x, xy: Float32Array.of(1, x.xy[0]) })).toEqual({ ok: false, reason });
+    // Below those distances whole-metre positions stay unambiguous.
+    expect(recoverStoredIntegers(at(0.001, [16_000_000, 8_000_000]))).toMatchObject({ ok: true });
+    expect(recoverStoredIntegers(at(0.0001, [10_000_000]))).toMatchObject({ ok: true });
+  });
+  it('keeps the off-grid reason when a position is both off the grid and ambiguous', () => {
+    const xy = Float32Array.of(32768, 1, 100.0004, 1);
+    expect(recoverStoredIntegers({ xy, sourceOrigin: OFFSET, scale: [0.001, 0.001], offset: OFFSET, unitToMetres: 1 }))
+      .toEqual({ ok: false, reason: 'stored integers not recoverable from the loaded positions' });
+  });
+  it.each([[3_000, 0.001], [3_000, 0.01], [60_000, 0.01], [500, 0.0001]])('recovers every integer of a %d m tile stored at %d', (sizeM, scale) => {
+    const r = rng(5);
+    const n = 5_000;
+    const want = new Int32Array(2 * n);
+    const xy = new Float32Array(2 * n);
+    for (let i = 0; i < 2 * n; i++) {
+      want[i] = Math.round((r() * sizeM) / scale);
+      xy[i] = want[i] * scale + OFFSET[i % 2] - OFFSET[i % 2];
+    }
+    const rec = recoverStoredIntegers({ xy, sourceOrigin: OFFSET, scale: [scale, scale], offset: OFFSET, unitToMetres: 1 });
+    expect(rec.ok).toBe(true);
+    if (rec.ok) expect(rec.nx.every((v, i) => v === want[2 * i] && rec.ny[i] === want[2 * i + 1])).toBe(true);
+  });
   it('refuses a degenerate footprint before any window is packed', () => {
     expect(windowUnitsFor(new Int32Array([1, 1, 1, 1]), new Int32Array([1, 2, 3, 4]))).toBeNull();
   });
