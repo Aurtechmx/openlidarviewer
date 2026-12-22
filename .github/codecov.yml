@@ -6,6 +6,12 @@
 # to coverage without running the suite. Setting it to block as well would give
 # two systems a veto over the same measurement, and the one with the weaker
 # claim would win arguments.
+codecov:
+  notify:
+    # One upload per coverage shard in ci.yml. A report on fewer would show a
+    # drop that is only a missing shard.
+    after_n_builds: 3
+
 coverage:
   status:
     project:
@@ -26,6 +32,7 @@ coverage:
 
 comment:
   layout: "condensed_header, diff, flags, components"
+  after_n_builds: 3
   require_changes: true
 
 # Excluded from the measurement because a percentage over them says nothing

@@ -485,11 +485,14 @@ jobs:
     permissions:
       contents: read
     needs: verify
-    # The hosted run took about 30 minutes before the selected-area terrain
-    # tests, which run whole analyses under instrumentation, were added. The
-    # sheet PDF tests (every export language and sheet style) take several
-    # minutes each under instrumentation.
-    timeout-minutes: 90
+    # Three shards, each a third of the test files. The whole suite takes over
+    # 90 minutes under instrumentation on one runner; the longest shard takes
+    # about 40, with a single file (the watershed report PDF) at over 20.
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/3", "2/3", "3/3"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -520,8 +523,14 @@ jobs:
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends gdal-bin proj-bin python3-gdal python3-numpy python3-pyproj
+      # A shard covers part of the source, so the thresholds are off here. The
+      # release gate applies them to the whole suite.
       - name: Collect coverage
-        run: npm run coverage
+        run: >-
+          npm run coverage -- --shard=${{ matrix.shard }}
+          --coverage.thresholds.lines=0 --coverage.thresholds.functions=0
+          --coverage.thresholds.statements=0 --coverage.thresholds.branches=0
+      # Codecov merges the uploads of one commit.
       - name: Upload to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
