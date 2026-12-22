@@ -49,7 +49,7 @@ describe('storageHistoryRow', () => {
     expect(row.detail).toContain('amplitude ratio 0.97');
     expect(row.detail).toContain('20 windows, 12,000 points');
     expect(row.detail).toContain('compatible with');
-    expect(row.detail).toContain('olv.storage.grid-history@1');
+    expect(row.detail).toContain('olv.storage.grid-history@2');
     for (const o of [SUPPORTED, { kind: 'none', candidatesTested: 31, windows: 20, points: 12_000 } as const]) {
       const r = storageHistoryRow(o);
       expect(`${r.value} ${r.detail}`).not.toMatch(CERTAINTY);

@@ -35,6 +35,14 @@ The cell spread changed after the held-out run recorded in `volume-band-curvatur
 
 `olv.change.stable-ground-offset@2` selects the cells whose centre, origin plus (index + 0.5) cells, lies inside or on the edge of the stable box, comparing those centres with the box edges directly. `@1` computed the index range by dividing the box edges by the cell size, and at a projected origin such as an easting of 500,000 m the rounding could leave out a whole edge row or column. The statistics over the selected cells are unchanged. `olv.change.stable-ground-correction@1` subtracts the median over the cells `@2` selects, so a corrected volume can change with the selection.
 
+## Elevation difference at the threshold (unreleased)
+
+`olv.change.dtm-difference@5` and `olv.change.dtm-difference.raw-net@5` grid both epochs above one shared height origin and count a cell as changed only when its difference exceeds the level of detection by more than the Float32 rounding of its two heights. `@4` gridded absolute heights and compared the rounded difference directly, so a change equal to the threshold could read as gain, loss or unchanged depending on the elevation. The GRASS comparison of `tests/changeGrassAgreement.test.ts` gives the same differences, classes and volumes under both. `olv.change.stable-ground-offset@2` applies the same tie rule to its median.
+
+## Storage grid history (unreleased)
+
+`olv.storage.grid-history@2` does not run when a neighbouring stored integer loads as the same Float32 position as a recovered one; `@1` checked only that each recovered value lay within 0.25 of an integer.
+
 ## Stability rule
 
 An id is stable; a behavioural change bumps the `@version`. A number produced by `id@N` must not silently change meaning under the same id and version. When a method changes, its entry in `docs/science/METHOD_REGISTRY.md` and the version stamp move together.

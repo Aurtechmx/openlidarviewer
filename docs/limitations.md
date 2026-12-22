@@ -227,8 +227,10 @@ when the loaded tiles carry it. See
 The scan report's Storage history row tests a fixed set of earlier storage
 grids. "None detected" means none fitted, not that no earlier grid exists. It cannot tell international and US survey feet apart, and its
 p-values are model figures, not calibrated probabilities. It reads "not tested"
-on anything but a resident LAS or LAZ. A supported grid does not say who made
-the file or whether it was edited.
+on anything but a resident LAS or LAZ, and when points lie so far from the load
+origin that two neighbouring stored integers load as the same position (from
+16.4 km at a 0.001 scale). A supported grid does not say who made the file or
+whether it was edited.
 
 #### Scan type
 
@@ -421,6 +423,10 @@ OLV has no geoid model. The measurement GeoJSON writes 3D positions only for
 WGS 84 ellipsoidal heights in metres (EPSG:4979). The site KML writes absolute
 altitude only for EGM96 heights in metres and clamps other heights to ground.
 Apply a geoid model yourself (for NAVD88, GEOID18) for ellipsoidal heights.
+In Mexico, INEGI's
+[GGM25](https://isgeoid.polimi.it/Geoid/America/Mexico/mexico25_g.html) (2025,
+a 1 arc-minute grid, stated accuracy 10 cm inside Mexico) substitutes GGM10. An
+ellipsoidal height minus the GGM25 geoid height is not an NAVD88 height.
 
 #### Position precision and multi-layer mounting
 
@@ -482,7 +488,11 @@ fitted base of the lasso and polygon tools it is a diagnostic. See
 
 The lasso base is the 5th percentile of the heights inside the footprint, and in
 an oblique view the footprint is shifted from the drawn outline; draw in plan
-view. A volume saved by an earlier version on a voxel-reduced cloud was
+view. That percentile counts points, not area, so on a slope a side sampled more
+densely pulls the base toward its own height and changes the fill; a result
+states an equal-area base when the change is more than 5% of the fill and
+sampling noise does not explain it. On a regular grid of points the ± band's
+surface term does not cover the shift of the cell medians. A volume saved by an earlier version on a voxel-reduced cloud was
 measured without noise or Withheld filtering and says so when restored; draw it
 again to apply both. A restored volume
 withholds its figures when they are inconsistent or the scan's units differ from
@@ -664,7 +674,10 @@ is at least 0.1 m and labelled incomplete, or a fixed 0.1 m labelled "assumed,
 not measured" when no term is known. Only cells with measured ground in both
 epochs are differenced, so cells under dense vegetation can drop out. Grids
 that do not match exactly are refused, not resampled, and the shared cell is at
-least twice the mean point spacing of the sparser epoch.
+least twice the mean point spacing of the sparser epoch. A change equal to the
+level of detection reads as unchanged, and so does one beyond it by less than
+the single-precision rounding of the two heights, under 0.03 mm for heights
+within 100 m of the scans' lowest height origin.
 
 A review package records the Compare result as run. Per-cell uncertainty reads
 Unquantified unless every level-of-detection term is known. Gain, loss, net,

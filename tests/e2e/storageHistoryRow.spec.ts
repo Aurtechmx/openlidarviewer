@@ -49,7 +49,7 @@ test.describe('Storage history row', () => {
     await expect(value).toHaveText('coordinates supported on a 0.01 m grid');
     const title = await value.getAttribute('title');
     expect(title?.startsWith('Preview.')).toBe(true);
-    expect(title).toContain('olv.storage.grid-history@1');
+    expect(title).toContain('olv.storage.grid-history@2');
   });
 
   test('says "not tested (too few points)" for tiny.las', async ({ page }) => {

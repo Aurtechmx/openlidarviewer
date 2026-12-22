@@ -44,7 +44,7 @@ export type StorageHistoryOutcome =
 export const STORAGE_HISTORY_LABEL = 'Storage history';
 
 /** The method tag the detail cites; the version is the registry's (`olv.storage.grid-history`). */
-export const STORAGE_HISTORY_METHOD_TAG = 'olv.storage.grid-history@1';
+export const STORAGE_HISTORY_METHOD_TAG = 'olv.storage.grid-history@2';
 
 const COMPATIBILITY_NOTE =
   'A supported grid is one the stored integers are compatible with; it does not say which process produced the file.';

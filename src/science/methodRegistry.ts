@@ -540,7 +540,7 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
   // and should be preferred for new net-volume figures.
   'olv.change.dtm-difference': {
     id: 'olv.change.dtm-difference',
-    version: 4,
+    version: 5,
     name: 'DTM-of-difference cut/fill (thresholded gain/loss/net)',
     summary:
       'Per-cell two-epoch elevation difference, classified against a Level-of-Detection ' +
@@ -556,14 +556,17 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
       'cell) and reports how many cells were left out because either surface there is ' +
       'interpolated or extrapolated, on a shared grid whose cell is at least twice the mean ' +
       'point spacing of the sparser epoch; v3 and earlier also differenced filled cells, ' +
-      'including fills extrapolated past one epoch\'s footprint, on a cell of extent/256.',
+      'including fills extrapolated past one epoch\'s footprint, on a cell of extent/256. v5 grids ' +
+      'both epochs above one shared height origin and counts a cell as changed only when its ' +
+      'difference exceeds the threshold by more than the Float32 rounding of its two heights, so a ' +
+      'change equal to the threshold is unchanged at every elevation.',
     citation: 'Anderson (2019), pubs.usgs.gov/publication/70202166 (LoD thresholding for gross change); Wheaton et al. (2010), doi:10.1002/esp.1886 (propagated minimum LoD)',
     category: 'change',
     implementation: ['src/terrain/change/changeDetection.ts', 'src/terrain/change/compareDtms.ts'],
   },
   'olv.change.dtm-difference.raw-net': {
     id: 'olv.change.dtm-difference.raw-net',
-    version: 4,
+    version: 5,
     name: 'DTM-of-difference cut/fill (raw net + thresholded gross)',
     summary:
       'Same per-cell two-epoch difference as olv.change.dtm-difference, but reports the ' +
@@ -578,7 +581,8 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
       'never below the known terms; band σ = LoD/1.96 when incomplete) and grid-identity check; ' +
       'the raw net is unthresholded and unaffected. v4 sums only cells measured in both ' +
       'epochs (the olv.change.dtm-difference v4 cell rule); v3 also summed interpolated and ' +
-      'extrapolated cells.',
+      'extrapolated cells. v5 applies the olv.change.dtm-difference v5 shared height origin and ' +
+      'threshold rule.',
     citation: 'Anderson (2019), pubs.usgs.gov/publication/70202166 (thresholded gross vs raw net); Wheaton et al. (2010), doi:10.1002/esp.1886 (propagated minimum LoD)',
     category: 'change',
     implementation: ['src/terrain/change/changeDetection.ts', 'src/terrain/change/compareDtms.ts'],
@@ -790,7 +794,7 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
   },
   'olv.storage.grid-history': {
     id: 'olv.storage.grid-history',
-    version: 1,
+    version: 2,
     name: 'Storage grid history',
     summary:
       'Tests whether the stored integer X and Y of a LAS or LAZ file are compatible with an ' +
@@ -802,7 +806,8 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
       'candidates and held below 0.01, and the median measured-to-predicted amplitude must sit ' +
       'in [0.5, 2]. At most 12 000 points in at least 20 windows and 300 null wavevectors enter. ' +
       'The coarsest supported step of a system is reported. States compatibility with a grid, ' +
-      'not how or by whom the file was produced.',
+      'not how or by whom the file was produced. v2 does not run when a neighbouring stored ' +
+      'integer loads as the same Float32 position; v1 checked only the distance from an integer.',
     citation:
       'Internal composition (lattice visibility |sinc(k1) sinc(k2)| with an incoherent window spectrum, an empirical null and Fisher\'s method); no single source method.',
     category: 'storage',
