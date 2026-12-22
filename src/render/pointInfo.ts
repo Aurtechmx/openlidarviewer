@@ -557,8 +557,10 @@ export function pointInfoCopyText(
 function framedCoordLines(info: PointInfo, crs: ResolvedCrs | undefined): string[] {
   const l = worldCoordLabels(crs);
   const georef = crs !== undefined && crs.kind !== 'local' && crs.kind !== 'unknown';
+  // A resolved name can already carry its code ("UTM 15N (EPSG:6344)").
+  const code = typeof crs?.epsg === 'number' && !new RegExp(`\\bEPSG:${crs.epsg}\\b`).test(crs.name) ? ` (EPSG:${crs.epsg})` : '';
   return [
-    ...(georef ? [`CRS: ${crs.name}${typeof crs.epsg === 'number' ? ` (EPSG:${crs.epsg})` : ''}`] : []),
+    ...(georef ? [`CRS: ${crs.name}${code}`] : []),
     `${l.x}: ${info.x}${l.xUnit}`,
     `${l.y}: ${info.y}${l.yUnit}`,
     `${heightRowLabel(crs)}: ${info.z}${l.zUnit}`,

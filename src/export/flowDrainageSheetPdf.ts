@@ -36,7 +36,7 @@ import {
 } from './watershedReport/pageKit';
 import { drainageWords, type DrainageWords } from './localizeDrainage';
 import { SOURCE_NOT_SUPPLIED_NOTE, sourceSha256Text } from '../science/exportDigestRecord';
-import type { CrsOriginRecord } from '../science/crsOrigin';
+import { crsNameAndCode, type CrsOriginRecord } from '../science/crsOrigin';
 import { knownVerticalCrs } from '../geo/height';
 import { sourceInterpretationOf } from '../science/sourceInterpretation';
 import { BUILD_IDENTITY, buildIdentityProvenance } from '../build/buildIdentity';
@@ -230,7 +230,7 @@ export function sheetAssumptions(conditioning: 'raw' | 'priority-flood'): string
 export function crsLabel(crsName: string | null, origin: CrsOriginRecord | undefined): string | null {
   if (crsName == null) return null;
   if (!origin || origin.name === 'unknown' || origin.epsg === 'unknown') return crsName;
-  const full = `${origin.name} (${origin.epsg})`;
+  const full = crsNameAndCode(origin.name, origin.epsg);
   return crsName === origin.epsg || crsName === origin.name || crsName === full ? full : crsName;
 }
 

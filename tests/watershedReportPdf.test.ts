@@ -205,6 +205,15 @@ describe('buildWatershedReportPdf', () => {
     if (deep > 0 && shallow > 0) expect(all).toContain(`plus ${shallow} shallower than 0.1 m`);
   }, 240_000);
 
+  it('prints the count of the shallower hollows on one line across the table', async () => {
+    const v = valleys.en!;
+    const s = v.model.sections[0]!;
+    const deep = { ...s.depressions[0]!, maxFillDepth: 0.4, maxFillDepthM: 0.4 };
+    const shallow = Array.from({ length: 119 }, (_, i) => ({ ...deep, rank: i + 2, maxFillDepth: 0.02, maxFillDepthM: 0.02 }));
+    const model = { ...v.model, sections: [{ ...s, depressions: [deep, ...shallow] }] } as WatershedReportModel;
+    expect((await drawnTexts(model, v)).map((x) => x.replace(/\u00a0/g, ' '))).toContain('plus 119 shallower than 0.1 m');
+  }, 240_000);
+
   it('lists terrain storage to spill beside each hollow, in cubic metres', async () => {
     const v = buildValley({ verticalUnitLabel: 'm' });
     const all = joined(await drawnTexts(v.model, v)).replace(/\u00a0/g, ' ');

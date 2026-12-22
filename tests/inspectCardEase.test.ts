@@ -184,6 +184,11 @@ describe('the copied text', () => {
     expect(lines.some((l) => /^[XYZ]: /.test(l))).toBe(false);
   });
 
+  it('states the EPSG code once when the CRS name already carries it', () => {
+    const text = pointInfoCopyText(info([1, 2, 3]), undefined, { crs: utm(26913, 'NAD83 / UTM zone 13N (EPSG:26913)') });
+    expect(text.split('\n')).toContain('CRS: NAD83 / UTM zone 13N (EPSG:26913)');
+  });
+
   it('keeps X, Y, Z and no CRS line for a local frame', () => {
     const text = pointInfoCopyText(info([1, 2, 3]), undefined, { crs: undefined });
     expect(text).not.toMatch(/^CRS:/m);

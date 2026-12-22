@@ -733,9 +733,9 @@ function drawDetails(c: PageCursor, s: CatchmentSection, model: WatershedReportM
       storageText(loc, d),
       t(loc.lang, d.onFlowLine ? 'table.yes' : 'table.no'),
     ]);
-    // The count row sits under the depth and storage columns, the widest pair.
-    if (rest > 0) rows.push(['', '', '', t(loc.lang, 'network.plusShallower', { count: rest, depth: formatHeight(loc.numberStyle, 0.1) }), '']);
     right = table(right, hollowsColumns(loc, right.right - right.left), rows, fonts, { size: sc.table, headerSize: HOLLOWS_HEADER_SIZE });
+    // The count of the shallower hollows spans the table.
+    if (rest > 0) right = caption(right, t(loc.lang, 'network.plusShallower', { count: rest, depth: formatHeight(loc.numberStyle, 0.1) }), fonts);
   }
 }
 

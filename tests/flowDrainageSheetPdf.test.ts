@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
 
 import {
-  buildDrainageSheetModel, buildFlowDrainageSheetPdf, drainageChannelMask, drainageSheetFilename,
+  buildDrainageSheetModel, buildFlowDrainageSheetPdf, crsLabel, drainageChannelMask, drainageSheetFilename,
   tracedUnavailableReason, type FlowDrainageSheetOptions,
 } from '../src/export/flowDrainageSheetPdf';
 import { readFile } from 'node:fs/promises';
@@ -106,6 +106,13 @@ describe('placement', () => {
     });
     expect(m.map).toMatchObject({ placed: true, ox: 500010, oy: 4000020, cellX: 2, crsText: 'EPSG:32633', linearUnit: 'metre' });
     expect(m.map?.gridText).toContain('EPSG:32633');
+  });
+
+  it('states the EPSG code once when the CRS name already ends with it', () => {
+    const code = 'EPSG:32613', full = 'WGS 84 / UTM zone 13N (EPSG:32613)';
+    const origin = { source: 'file-geokeys', name: full, epsg: code, verticalDatum: 'unknown', units: 'metre' } as never;
+    for (const given of [code, full]) expect(crsLabel(given, origin)).toBe(full);
+    expect(crsLabel(code, { ...(origin as object), name: 'WGS 84 / UTM zone 13N' } as never)).toBe(full);
   });
 
   it('names the linear unit from metres per unit', () => {
