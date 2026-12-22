@@ -2021,9 +2021,10 @@ export class ExportPanel {
     this._showNotes(null);
   }
 
-  /** Clear the last export's warnings when the format moves to `next`: they describe the format it wrote. */
+  /** Clear the last export's warnings or refusal when the format moves to `next`: they describe the format it was for. */
   private _dropNotesFor(next: ConvertFormat): void {
-    if (next !== this._format && this._notes.children.length > 0) this._setStatus(STATUS_IDLE);
+    if (next === this._format) return;
+    if (this._notes.children.length > 0 || this._status.className.includes('is-error')) this._setStatus(STATUS_IDLE);
   }
 
   private _showNotes(notes: HTMLElement | null): void {

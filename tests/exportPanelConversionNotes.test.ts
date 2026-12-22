@@ -120,6 +120,19 @@ describe('ExportPanel: the format changes after an export with warnings', () => 
     expect(status(root).className).toContain('is-info');
   });
 
+  it('drops the error of a refused export', async () => {
+    const root = await panelFor(lossyCloud());
+    pickFormat(root, 'LAS 1.2');
+    await pressExport(root);
+    expect(hoisted.downloads).toEqual([]);
+    expect(status(root).className).toContain('is-error');
+    pickFormat(root, 'LAS 1.2');
+    expect(status(root).className).toContain('is-error');
+    pickFormat(root, 'XYZ');
+    expect(status(root).textContent).toBe('Export the open scan to another format.');
+    expect(status(root).className).toContain('is-info');
+  });
+
   it('keeps the status of an export that warned about nothing', async () => {
     const plain = new PointCloud({ positions: new Float32Array([0, 0, 0]), origin: [0, 0, 0], sourceFormat: 'las', name: 'p.las' });
     const root = await panelFor(plain, { getResolvedSourceCrs: () => ({ epsg: 32612 }) });
