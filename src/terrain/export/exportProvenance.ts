@@ -38,6 +38,7 @@ import {
   type TerrainStatus,
   type ExportReadinessStatus,
 } from '../contour/terrainAssessment';
+import { groundDensityText } from '../quality/demAccuracyStandards';
 import { readinessLine } from '../quality/readinessEngine';
 import { contourShapeStyleLabel, type ContourShapeStyle } from '../contour/contourShapeStyle';
 import { exportGate, EVIDENCE_REGISTRY } from '../../validation/evidenceRegistry';
@@ -1091,7 +1092,7 @@ export function provenanceLines(p: ExportProvenance, opts?: { readonly notPlaced
     // stride-scaled, not the scan's all-returns point density.
     kv(
       'Ground density',
-      p.pointDensityPerM2 != null ? `${p.pointDensityPerM2.toFixed(1)} pts/m²` : 'unknown',
+      p.pointDensityPerM2 != null ? `${groundDensityText(p.pointDensityPerM2)} pts/m²` : 'unknown',
     ),
   ];
   // Coordinate-transform disclosure — present ONLY when the export path

@@ -54,6 +54,7 @@
  */
 
 import type { AnalyseContoursResult } from './analyseContours';
+import { groundDensityText } from '../quality/demAccuracyStandards';
 import { analysedEveryPointRead, isSampledBasis, type AnalysedBasis } from '../export/analysedBasis';
 
 /**
@@ -341,8 +342,8 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
         densityInMetres == null || densityInMetres <= 0
           ? 'unknown'
           : coverageMode === 'resident-only'
-            ? `${densityInMetres.toFixed(1)} pts/m² in loaded points`
-            : `${densityInMetres.toFixed(1)} pts/m²`,
+            ? `${groundDensityText(densityInMetres)} pts/m² in loaded points`
+            : `${groundDensityText(densityInMetres)} pts/m²`,
       rating:
         densityInMetres == null || densityInMetres <= 0 || coverageMode === 'resident-only'
           ? 'unknown'

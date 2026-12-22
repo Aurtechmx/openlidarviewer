@@ -46,6 +46,7 @@ import { assessmentOnBasis, densityRefNoteFor, readinessOnBasis } from './analys
 import { blockedCiClause } from '../validate/holdoutCiText';
 import { BLOCKED_CV_PARAMS, type AnalyseContoursResult } from '../contour/analyseContours';
 import { terrainAssessment } from '../contour/terrainAssessment';
+import { groundDensityText } from '../quality/demAccuracyStandards';
 import { readinessLine } from '../quality/readinessEngine';
 import { recommendedWorkflows, type WorkflowItem } from '../contour/recommendedWorkflow';
 import { terrainProducts } from '../contour/terrainProducts';
@@ -401,7 +402,7 @@ export function buildTerrainReportContent(
       { label: 'Grid extent', value: gridExtent },
       {
         label: 'Ground density (measured and interpolated cells, stride-scaled)',
-        value: density != null ? `${density.toFixed(1)} pts/m²` : DASH,
+        value: density != null ? `${groundDensityText(density)} pts/m²` : DASH,
       },
       ...intelligenceRows,
       {

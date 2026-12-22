@@ -37,6 +37,7 @@
  */
 
 import { UNIT_FACTORS } from '../../units/units';
+import { groundDensityText } from '../quality/demAccuracyStandards';
 import { computeVRM } from './vectorRuggedness';
 import { computeTPI, TPI_CLASS, type TpiClassName } from './terrainPositionIndex';
 import type { ComplexityMetaInput } from './complexityEnvelope';
@@ -88,9 +89,8 @@ export const COMPLEXITY_DENSITY_THRESHOLD_PTS_M2 = 4;
 export function densityReliabilityCaveat(densityPerM2: number | null | undefined): string | null {
   if (densityPerM2 == null || !Number.isFinite(densityPerM2) || densityPerM2 <= 0) return null;
   if (densityPerM2 >= COMPLEXITY_DENSITY_THRESHOLD_PTS_M2) return null;
-  const d = densityPerM2 >= 10 ? Math.round(densityPerM2).toString() : densityPerM2.toFixed(1);
   return (
-    `point density ${d} pts/m² is below the ≥4 pts/m² reliability threshold ` +
+    `point density ${groundDensityText(densityPerM2)} pts/m² is below the ≥4 pts/m² reliability threshold ` +
     'reported for detailed terrain/vegetation complexity (Münzinger et al. 2022, ' +
     'doi:10.1016/j.ufug.2022.127637); treat complexity as indicative'
   );
