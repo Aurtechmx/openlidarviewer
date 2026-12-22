@@ -8,6 +8,10 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import proj4 from 'proj4';
+import { epsgToProj4 } from '../src/convert/epsg';
+import { trueNorthFromGridDeg } from '../src/export/sheetKit/trueNorth';
+import { trueBearingFromGrid } from '../src/render/measure/format';
 import { buildKml, type KmlExportInput, type KmlViewpoint, kmlAltitudeMode } from '../src/export/kmlExport';
 import type { Annotation } from '../src/render/annotate/types';
 import type { Measurement } from '../src/render/measure/types';
@@ -153,6 +157,58 @@ describe('buildKml — coordinates', () => {
     expect(kml).toContain('<longitude>105</longitude>');
     expect(kml).toContain('<latitude>55</latitude>');
     expect(kml).toContain('<altitude>0</altitude>');
+  });
+});
+
+describe('a saved view keeps its camera angles', () => {
+  /** The written heading and tilt of a view from `position` to `target`, both offsets from a point in a UTM zone. */
+  const angles = (epsg: number, lon: number, lat: number, position: [number, number, number], target: [number, number, number], over: Partial<KmlExportInput> = {}) => {
+    const utm = proj4(epsgToProj4(epsg)!);
+    const [x, y] = utm.forward([lon, lat]);
+    const kml = buildKml(input({
+      annotations: [], measurements: [], viewpoints: [{ name: 'V', position, target }],
+      toLonLat: ([dx, dy, z]) => [...utm.inverse([x! + dx, y! + dy]), z] as [number, number, number], ...over,
+    }));
+    return { heading: Number(/<heading>(.*?)<\/heading>/.exec(kml)![1]), tilt: Number(/<tilt>(.*?)<\/tilt>/.exec(kml)![1]), x: x!, y: y! };
+  };
+
+  it.each([
+    ['north', [0, -100, 100], 0], ['east', [-100, 0, 100], 90], ['south', [0, 100, 100], 180], ['west', [100, 0, 100], 270],
+  ] as const)('looking %s and down at 45 degrees', (_n, position, heading) => {
+    expect(angles(32612, -111, 40, [...position], [0, 0, 0])).toMatchObject({ heading, tilt: 45 });
+  });
+
+  it('looking straight down is tilt 0', () => {
+    expect(angles(32612, -111, 40, [0, 0, 100], [0, 0, 0])).toMatchObject({ heading: 0, tilt: 0 });
+    // The orbit camera stops a hair short of the pole, which still gives it a direction.
+    expect(angles(32612, -111, 40, [-1e-4, 0, 100], [0, 0, 0])).toMatchObject({ heading: 90, tilt: 0 });
+  });
+
+  it('a view along or above the horizon is tilt 90', () => {
+    expect(angles(32612, -111, 40, [0, -100, 0], [0, 0, 0]).tilt).toBe(90);
+    expect(angles(32612, -111, 40, [0, -100, 0], [0, 0, 80]).tilt).toBe(90);
+    expect(angles(32612, -111, 40, [0, 0, 0], [0, 0, 80]).tilt).toBe(90);
+  });
+
+  it.each([[32612, -108.2, 40], [32612, -113.8, 40], [32712, -108.2, -40]])('the heading is from true north: EPSG:%i at %f, %f', (epsg, lon, lat) => {
+    const a = angles(epsg, lon, lat, [-100, 0, 100], [0, 0, 0]);
+    const convergence = trueNorthFromGridDeg(epsg, a.x, a.y)!;
+    expect(Math.abs(convergence)).toBeGreaterThan(1.5);
+    expect(a.heading).toBeCloseTo(trueBearingFromGrid(90, convergence), 1);
+  });
+
+  it('heights in feet over metres horizontally are converted', () => {
+    expect(angles(32612, -111, 40, [0, -100, 100 / 0.3048], [0, 0, 0], { verticalUnitToMetres: 0.3048 }).tilt).toBe(45);
+  });
+
+  it('a scan in longitude and latitude', () => {
+    const kml = buildKml(input({
+      annotations: [], measurements: [], geographic: true, toLonLat: (p) => [10 + p[0], 60 + p[1], p[2]],
+      viewpoints: [{ name: 'V', position: [-0.002, -0.001, 0], target: [0, 0, 0] }],
+    }));
+    // At 60 degrees north a degree of longitude is half as long as one of latitude.
+    expect(Number(/<heading>(.*?)<\/heading>/.exec(kml)![1])).toBeCloseTo(45, 0);
+    expect(kml).toContain('<tilt>90</tilt>');
   });
 });
 

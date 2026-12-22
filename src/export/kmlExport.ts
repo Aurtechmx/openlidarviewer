@@ -686,6 +686,35 @@ function measurementPlacemark(m: Measurement, input: KmlExportInput): string | n
   ].join('');
 }
 
+/** A step, in projected CRS units, long enough for the map conversion to resolve its direction. */
+const HEADING_STEP = 100;
+
+/**
+ * A viewpoint's heading (degrees clockwise from true north) and tilt (0 is
+ * straight down, 90 the horizon, which a view looking up is written as). Both
+ * are measured between the mapped eye and target, so the heading includes the
+ * grid convergence. A view with no sideways offset has no direction and gets
+ * heading 0. A viewpoint without a target keeps an oblique 45 degree tilt.
+ */
+function lookAngles(v: KmlViewpoint, input: KmlExportInput): { heading: string; tilt: string } {
+  if (!v.target) return { heading: '0', tilt: '45' };
+  const target = v.target;
+  const dx = target[0] - v.position[0], dy = target[1] - v.position[1], length = Math.hypot(dx, dy);
+  const down = (v.position[2] - target[2]) * (input.verticalUnitToMetres ?? input.unitToMetres);
+  if (length === 0) return { heading: '0', tilt: down < 0 ? '90' : '0' };
+  const at = input.toLonLat(target);
+  /** East and north in metres of `k` times the eye-to-target offset, ending at the target. */
+  const look = (k: number): [number, number] => {
+    const from = input.toLonLat([target[0] - dx * k, target[1] - dy * k, target[2]]);
+    return [(at[0] - from[0]) * metresPerDegreeLongitude(at[1]), (at[1] - from[1]) * metresPerDegreeLatitude(at[1])];
+  };
+  const deg = 180 / Math.PI;
+  const [east, north] = look(input.geographic ? 1 : HEADING_STEP / length);
+  const heading = Math.round(Math.atan2(east, north) * deg * 10) / 10;
+  const tilt = Math.min(90, Math.atan2(Math.hypot(...look(1)), down) * deg);
+  return { heading: fmt((heading + 360) % 360), tilt: fmt(Math.round(tilt * 10) / 10) };
+}
+
 /** One viewpoint → a <LookAt> placemark anchored at its target (or eye). */
 function viewpointPlacemark(v: KmlViewpoint, input: KmlExportInput): string {
   const eye = input.toLonLat(v.position);
@@ -702,6 +731,7 @@ function viewpointPlacemark(v: KmlViewpoint, input: KmlExportInput): string {
     Math.hypot(dLon * metresPerDegreeLongitude(lat), dLat * metresPerDegreeLatitude(lat)),
     1,
   );
+  const { heading, tilt } = lookAngles(v, input);
   return [
     '<Placemark>',
     `<name>${esc(v.name)}</name>`,
@@ -713,8 +743,8 @@ function viewpointPlacemark(v: KmlViewpoint, input: KmlExportInput): string {
     // policy the geometry applies, so the camera cannot restate a claim the
     // features were denied.
     `<altitude>${altMode(input).mode === 'absolute' ? fmt(anchor[2]) : '0'}</altitude>`,
-    '<heading>0</heading>',
-    '<tilt>45</tilt>',
+    `<heading>${heading}</heading>`,
+    `<tilt>${tilt}</tilt>`,
     `<range>${fmt(range)}</range>`,
     // The same policy the geometry uses. Hardcoding `absolute` here put the
     // camera on a sea-level altitude in the very files whose features were
