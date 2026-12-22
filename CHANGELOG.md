@@ -175,6 +175,8 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - A LAS 1.2 export of a streamed COPC display sample asks for Allow class numbers to change meaning when it holds a class whose meaning differs, as an export of a loaded file does.
 - Reproject is refused when OLV has no projection definition for the source or target EPSG code. A scan with a declared height unit was written in its source coordinates, with a warning.
 - An ESRI or GRASS ASCII raster grid, and an E57 with no valid points, are refused with their own reason.
+- A terrain surface from a file that stores its coordinates as 32-bit floats in steps over 10 mm is graded Preview at best, and its exports are marked exploratory. The verdict, the terrain report, the DEM README, the GeoTIFF metadata and the JSON provenance state the step. The surface could be graded Good.
+- A LAS, LAZ, XYZ, ASC, PLY or OBJ export, the text file beside a CSV, and the export summary state the step of 32-bit source coordinates when it is over 1 mm. A LAS at 0.001 m scale can hold points 0.25 m apart.
 - Choosing another export format clears the warnings of the last export and the refusal of a write in the earlier format. A refusal that holds for every format, such as too little memory, stays.
 - Batch convert checks the target EPSG code of a Reproject before the run, and disables Convert with the reason when OLV has no projection definition for it.
 - The message after a lasso volume withholds the figures that the saved measurement withholds, with the same reason.
