@@ -686,6 +686,12 @@ function measurementPlacemark(m: Measurement, input: KmlExportInput): string | n
   ].join('');
 }
 
+/** How far the eye is above the target, in metres. A vertical unit that cannot be read leaves the horizontal one, enough to place a camera. */
+function eyeAboveTarget(v: KmlViewpoint, input: KmlExportInput): number {
+  if (!v.target) return 0;
+  return (v.position[2] - v.target[2]) * ((input.verticalScaleInvalid ? undefined : input.verticalUnitToMetres) ?? input.unitToMetres);
+}
+
 /** A step, in projected CRS units, long enough for the map conversion to resolve its direction. */
 const HEADING_STEP = 100;
 
@@ -700,7 +706,7 @@ function lookAngles(v: KmlViewpoint, input: KmlExportInput): { heading: string; 
   if (!v.target) return { heading: '0', tilt: '45' };
   const target = v.target;
   const dx = target[0] - v.position[0], dy = target[1] - v.position[1], length = Math.hypot(dx, dy);
-  const down = (v.position[2] - target[2]) * (input.verticalUnitToMetres ?? input.unitToMetres);
+  const down = eyeAboveTarget(v, input);
   if (length === 0) return { heading: '0', tilt: down < 0 ? '90' : '0' };
   const at = input.toLonLat(target);
   /** East and north in metres of `k` times the eye-to-target offset, ending at the target. */
@@ -721,14 +727,12 @@ function viewpointPlacemark(v: KmlViewpoint, input: KmlExportInput): string {
   const anchor = v.target ? input.toLonLat(v.target) : eye;
   const dLon = eye[0] - anchor[0];
   const dLat = eye[1] - anchor[1];
-  const dAlt = eye[2] - anchor[2];
-  // Degrees are not metres; combine the planar great-circle estimate with the
-  // altitude delta and a 1 m floor. A viewpoint hint, not a survey value —
-  // consistent with the not-survey-grade caveat.
+  // The eye-to-target distance in metres: the planar great-circle estimate
+  // combined with the height difference, with a 1 m floor. A viewpoint hint,
+  // not a survey value, consistent with the not-survey-grade caveat.
   const lat = anchor[1];
   const range = Math.max(
-    Math.abs(dAlt),
-    Math.hypot(dLon * metresPerDegreeLongitude(lat), dLat * metresPerDegreeLatitude(lat)),
+    Math.hypot(dLon * metresPerDegreeLongitude(lat), dLat * metresPerDegreeLatitude(lat), eyeAboveTarget(v, input)),
     1,
   );
   const { heading, tilt } = lookAngles(v, input);

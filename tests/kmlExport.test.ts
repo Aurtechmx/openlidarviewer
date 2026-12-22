@@ -201,6 +201,32 @@ describe('a saved view keeps its camera angles', () => {
     expect(angles(32612, -111, 40, [0, -100, 100 / 0.3048], [0, 0, 0], { verticalUnitToMetres: 0.3048 }).tilt).toBe(45);
   });
 
+  describe('the range is the eye-to-target distance in metres', () => {
+    const range = (position: [number, number, number], over: Partial<KmlExportInput> = {}) => {
+      const metresPerDegree = 111_320;
+      const kml = buildKml(input({
+        annotations: [], measurements: [], viewpoints: [{ name: 'V', position, target: [0, 0, 0] }],
+        toLonLat: ([x, y, z]) => [10 + x / metresPerDegree, y / metresPerDegree, z], ...over,
+      }));
+      return Number(/<range>(.*?)<\/range>/.exec(kml)![1]);
+    };
+
+    it('combines the plan distance and the height difference', () => {
+      // 300 across and 400 up: 500, within the 1 % the length of a degree varies.
+      expect(Math.abs(range([300, 0, 400]) - 500)).toBeLessThan(3);
+    });
+
+    it('converts heights in feet', () => {
+      expect(range([0, 0, 1000], { verticalUnitToMetres: 0.3048 })).toBeCloseTo(304.8, 6);
+      expect(range([0, 0, 1000], { unitToMetres: 0.3048 })).toBeCloseTo(304.8, 6);
+    });
+
+    it('is a number when the vertical unit cannot be read, and at least 1 m', () => {
+      expect(range([0, 0, 1000], { verticalUnitToMetres: Number.NaN, verticalScaleInvalid: true })).toBe(1000);
+      expect(range([0, 0, 0])).toBe(1);
+    });
+  });
+
   it('a scan in longitude and latitude', () => {
     const kml = buildKml(input({
       annotations: [], measurements: [], geographic: true, toLonLat: (p) => [10 + p[0], 60 + p[1], p[2]],
