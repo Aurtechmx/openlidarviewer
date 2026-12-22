@@ -5213,6 +5213,7 @@ body:has(.olv-colorbar.olv-colorbar-floating) .olv-project-card {
 .olv-review-source, .olv-review-finding {
   display: flex; flex-direction: column; gap: var(--space-xs);
   padding: var(--space-sm) 0; border-top: 0.5px solid var(--hairline);
+  font-size: var(--text-sm);
 }
 .olv-review-status { font-size: var(--text-sm); }
 .olv-review-bad { color: var(--warn); }
@@ -5235,6 +5236,7 @@ body:has(.olv-colorbar.olv-colorbar-floating) .olv-project-card {
   padding: var(--space-md) var(--space-lg); border-top: 0.5px solid var(--hairline);
 }
 .olv-review-dialog { display: flex; flex-direction: column; gap: var(--space-md); max-height: 70vh; overflow-y: auto; }
+.olv-review-dialog h3 { margin: 0; font-size: var(--text-sm); font-weight: 600; }
 .olv-review-dialog-field { display: flex; flex-direction: column; gap: var(--space-xs); font-size: var(--text-sm); }
 .olv-review-dialog-field input, .olv-review-dialog-finding select {
   background: var(--hover-wash); color: var(--text);
@@ -8228,6 +8230,8 @@ body:has(.olv-anno-editor:not(.olv-hidden)) .olv-toast.olv-recovery-notice { dis
   font: inherit; font-size: var(--text-xs); font-weight: 500;
   padding: var(--space-md) var(--space-2xl); border-radius: var(--radius-sm); cursor: pointer;
 }
+/* Inside a row or a list, where the full padding is too tall. */
+.olv-modal-btn-small { padding: var(--space-xs) var(--space-md); }
 /* Quiet secondary — Cancel. */
 .olv-modal-cancel {
   color: var(--text-dim); background: rgba(255, 255, 255, 0.04); border: 0.5px solid var(--hairline);
@@ -10365,6 +10369,7 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
   content: ''; position: absolute; inset: 3.5px; border-radius: 50%;
   background: var(--accent);
 }
+@media (prefers-reduced-motion: reduce) { .olv-analyse-xhair { animation: none; } }
 @keyframes olv-xhair-in { from { opacity: 0; transform: translate(-50%, -50%) scale(0.6); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
 /* Hover affordance: a faint ring signals the raster is interactive. */
 .olv-analyse-raster.is-samplable:hover { outline: 1px solid var(--accent-soft); outline-offset: -1px; }
@@ -11708,7 +11713,7 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
   border-color: transparent;
 }
 .olv-cs-ladder-row.is-blocked .olv-cs-ladder-mark {
-  color: #fff;
+  color: var(--on-accent);
   background: var(--rating-blocked, #d24b4b);
   border-color: transparent;
 }
@@ -13090,6 +13095,9 @@ body.olv-cvd .olv-layerhealth-report-line[data-status="warn"] { color: #e69f00; 
       color 180ms ease-out,
       box-shadow 180ms ease-out,
       transform 150ms ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .olv-msheet-tab { transition: none; }
   }
   /* The active marker is a short straight bar under the label, drawn the same
      way the active dock tool draws its own. An `inset` box-shadow followed the

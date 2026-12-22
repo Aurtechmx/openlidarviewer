@@ -34,8 +34,8 @@ export function splitAtAntimeridian(line: readonly LonLatZ[]): LonLatZ[][] {
       const a = line[i - 1];
       const ka = turn(a[0]);
       // One boundary per step between turns; a step never spans more.
-      for (let k = ka; k !== kb; k += kb > ka ? 1 : -1) {
-        const east = kb > ka;
+      const east = kb > ka;
+      for (let k = ka; east ? k < kb : k > kb; k += east ? 1 : -1) {
         const edge = 180 + 360 * (east ? k : k - 1);
         const t = (edge - a[0]) / (b[0] - a[0]);
         const lat = a[1] + t * (b[1] - a[1]);

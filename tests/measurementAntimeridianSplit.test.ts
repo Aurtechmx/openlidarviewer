@@ -142,3 +142,9 @@ describe('measurement KML: a line across the 180° meridian', () => {
     expect(lineStrings(text)).toEqual(['179.5,10,100 180,10,150', '-180,10,150 -179.5,10,200']);
   });
 });
+
+describe('a line with a longitude that is not a number', () => {
+  it('ends, and keeps the parts it can place', () => {
+    expect(splitAtAntimeridian([[170, 0, 0], [Number.NaN, 0, 0], [-170, 0, 0]]).length).toBeGreaterThan(0);
+  });
+});

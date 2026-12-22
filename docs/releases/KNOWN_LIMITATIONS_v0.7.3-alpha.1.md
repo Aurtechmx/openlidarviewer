@@ -43,8 +43,9 @@ and `docs/validation/evidence/holdout-interval-coverage-*.json`.
 
 ### Volumes
 
-A step inside one cell can read high by up to one cell width times the step,
-and points clustered on one side of a sloping cell shift the median. Each cell
+A step inside one cell can shift the volume either way, high or low, by up to
+one cell width times the step along its length, and points clustered on one side
+of a sloping cell shift the median. Each cell
 height takes out the local curvature of the surface, which a plain median
 reads high on a cap and low in a bowl. With a known base the ± band is a 68%
 interval for independent height noise and curvature inside a cell: it covered

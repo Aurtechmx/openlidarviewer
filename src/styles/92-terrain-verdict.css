@@ -428,6 +428,7 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
   content: ''; position: absolute; inset: 3.5px; border-radius: 50%;
   background: var(--accent);
 }
+@media (prefers-reduced-motion: reduce) { .olv-analyse-xhair { animation: none; } }
 @keyframes olv-xhair-in { from { opacity: 0; transform: translate(-50%, -50%) scale(0.6); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
 /* Hover affordance: a faint ring signals the raster is interactive. */
 .olv-analyse-raster.is-samplable:hover { outline: 1px solid var(--accent-soft); outline-offset: -1px; }

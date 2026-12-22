@@ -245,7 +245,7 @@
   border-color: transparent;
 }
 .olv-cs-ladder-row.is-blocked .olv-cs-ladder-mark {
-  color: #fff;
+  color: var(--on-accent);
   background: var(--rating-blocked, #d24b4b);
   border-color: transparent;
 }
