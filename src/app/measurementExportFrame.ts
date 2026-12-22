@@ -24,7 +24,7 @@ import { layerUpFrameOf } from './layerUpFrames';
 import { measurementHorizontalIdentity } from '../model/compatibilityFrame';
 import { spatialUpAxisOf } from '../geo/frame/layerUpFrame';
 import { geoContextForCloud } from './reportExport';
-import { spatialContextFrom, verticalMetresPerUnit, type SpatialContext, type SpatialUpAxis } from '../geo/SpatialContext';
+import { groundMetresPermitted, spatialContextFrom, verticalMetresPerUnit, type SpatialContext, type SpatialUpAxis } from '../geo/SpatialContext';
 import type { MeasureUnitFrame } from '../render/measure/types';
 
 /** One scan's complete export frame. */
@@ -85,7 +85,7 @@ export function frameScalars(ctx: SpatialContext): Pick<ExportFrame, 'unitToMetr
     verticalScaleInvalid: invalid,
     geographic: ctx.horizontalMetricRefused,
     verticalRefused: ctx.verticalMetricRefused,
-    unitsVerified: ctx.linearUnitKnown && !ctx.horizontalMetricRefused,
+    unitsVerified: groundMetresPermitted(ctx),
   };
 }
 
@@ -93,8 +93,8 @@ export function frameScalars(ctx: SpatialContext): Pick<ExportFrame, 'unitToMetr
  * The live Measure tool's unit frame for a resolved spatial context: the same
  * scalars and permissions as {@link frameScalars}, so a panel row and an
  * exported value of one measurement use one factor. `crsKnown` is the linear
- * unit alone (the trust grade's scale signal); the grade applies the
- * geographic refusal separately. `wkt` is the resolved CRS's WKT, carried
+ * unit alone, with a usable factor (the trust grade's scale signal); the grade
+ * applies the geographic refusal separately. `wkt` is the resolved CRS's WKT, carried
  * beside the projected EPSG code for true north.
  */
 export function measureUnitFrameOf(ctx: SpatialContext, wkt?: string | null): MeasureUnitFrame {
@@ -104,7 +104,7 @@ export function measureUnitFrameOf(ctx: SpatialContext, wkt?: string | null): Me
     verticalUnitToMetres: s.verticalUnitToMetres,
     verticalUnitKnown: verticalMetresPerUnit(ctx, 'none') !== undefined,
     verticalUnitInvalid: s.verticalScaleInvalid,
-    crsKnown: ctx.linearUnitKnown,
+    crsKnown: ctx.linearUnitKnown && Number.isFinite(ctx.linearUnitToMetres) && ctx.linearUnitToMetres > 0,
     geographic: s.geographic,
     verticalRefused: s.verticalRefused,
     projected: ctx.kind === 'projected' && ctx.epsg != null,
@@ -280,6 +280,16 @@ export function framesOfApp(src: AppFrameSource): ExportFrames {
     geoOf: geoContextForCloud,
     epochOf: src.classificationEpoch,
   });
+}
+
+/**
+ * Metres per source unit for the profile section, or null when there is no
+ * honest factor: the linear unit is unknown, the CRS is geographic, where
+ * X and Y are degrees and the linear factor does not apply to them, or the
+ * frame refuses horizontal ground distances, as a Mercator grid does.
+ */
+export function profileMetresPerUnit(ctx: SpatialContext): number | null {
+  return !ctx.isGeographic && groundMetresPermitted(ctx) ? ctx.linearUnitToMetres : null;
 }
 
 /**

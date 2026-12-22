@@ -5,7 +5,7 @@
  * consumer that is about to make a metric claim — a distance in metres, an area
  * in m², a volume in m³, a density in pts/m², an elevation against a datum — can
  * read a single object instead of re-deriving unit, datum, axis and frame from
- * `metadata.crs` five different ways. The inventory tracks 21 consumers; 18 of
+ * `metadata.crs` five different ways. The inventory tracks 23 consumers; 18 of
  * them used to reach into a `CrsInfo` / `ResolvedCrs` and re-answer the same
  * questions, and the reference plane and the draw precision check read the context from the start (see docs/architecture/spatial-context-consumers.md, which
  * `scripts/lint-spatial-context.mjs` holds to the tree); the divergence between
@@ -246,7 +246,7 @@ export interface SpatialContextPlacement {
  * project-frame placement. A `null` / `undefined` CRS fails closed: the context
  * resolves to `unknown`, and `metricClaimsPermitted` is `false`.
  *
- * Accepting both inputs is what lets all 21 consumers route through this one
+ * Accepting both inputs is what lets all 23 consumers route through this one
  * façade without hand-building anything: a `CrsInfo` is bridged through the
  * canonical `resolvedFromCrsInfo` mapper, while a `ResolvedCrs` — which already
  * carries the resolved `kind` (including `local` / `unknown`, which a `CrsInfo`
@@ -390,14 +390,16 @@ export function mercatorGridOfContext(ctx: SpatialContext): MercatorGrid | null 
 
 /**
  * Whether horizontal spans may be printed as ground metres and densities as
- * pts/m²: the linear unit is real AND the frame is a ground plane. A Web
- * Mercator grid or a geocentric frame declares metres yet fails the second
- * half (its reason is {@link horizontalGroundRefusal}). Keys off
+ * pts/m²: the linear unit is real, its factor is a finite number above 0, AND
+ * the frame is a ground plane. A Web Mercator grid or a geocentric frame
+ * declares metres yet fails the last part (its reason is
+ * {@link horizontalGroundRefusal}). Keys off
  * `linearUnitKnown`, not `metricClaimsPermitted`, so the extent reports keep
  * their documented behaviour on every other frame.
  */
 export function groundMetresPermitted(ctx: SpatialContext): boolean {
-  return ctx.linearUnitKnown && !ctx.horizontalMetricRefused;
+  return ctx.linearUnitKnown && !ctx.horizontalMetricRefused
+    && Number.isFinite(ctx.linearUnitToMetres) && ctx.linearUnitToMetres > 0;
 }
 
 /**

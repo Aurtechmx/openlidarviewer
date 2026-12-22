@@ -246,7 +246,7 @@ export function routeUnitFrame(
    * reference there by its WKT. Omitted, no `horizontalCrs` is offered.
    */
   resolved?: () => LayerCrs | null | undefined,
-): Pick<ScanRouteFramePort, 'linearUnitToMetres' | 'verticalUnitToMetres' | 'linearUnitKnown' | 'groundGrid' | 'horizontalCrs'> {
+): Pick<ScanRouteFramePort, 'linearUnitToMetres' | 'verticalUnitToMetres' | 'linearUnitKnown' | 'groundGrid' | 'heightUnitAssumed' | 'horizontalCrs'> {
   return {
     linearUnitToMetres: () => context().linearUnitToMetres,
     verticalUnitToMetres: () => {
@@ -261,6 +261,7 @@ export function routeUnitFrame(
       const c = context();
       return c.verticalScaleState === 'invalid' ? null : mercatorGridOfContext(c);
     },
+    heightUnitAssumed: () => context().verticalScaleState === 'absent',
     ...(resolved ? { horizontalCrs: () => hasHorizontalCrs(resolved()) } : {}),
   };
 }
@@ -279,6 +280,8 @@ export interface ScanRouteFramePort {
   linearUnitKnown(): boolean;
   /** The Mercator grid the scan is on, when its units are not ground metres; absent or null otherwise. */
   groundGrid?(): string | null;
+  /** Whether no height unit is declared, so heights on a {@link groundGrid} use the grid's; absent reads as declared. */
+  heightUnitAssumed?(): boolean;
   /**
    * Whether the resolved CRS fixes a horizontal reference. The routing gather
    * settles its up axis by the same rule (`gatherUpAxis.ts`): under one, a glTF
@@ -400,6 +403,8 @@ interface ReportFrame {
   readonly verticalUnitToMetres: number;
   readonly unitKnown: boolean;
   readonly groundGrid: string | null;
+  /** True only on a {@link groundGrid}, whose report states it. */
+  readonly heightUnitAssumed: boolean;
   readonly horizontal: boolean;
 }
 
@@ -550,16 +555,20 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
     clipTimer = null;
   };
 
-  const currentFrame = (): ReportFrame => ({
-    unitToMetres: frame.linearUnitToMetres(),
-    verticalUnitToMetres: frame.verticalUnitToMetres(),
-    unitKnown: frame.linearUnitKnown(),
-    groundGrid: frame.groundGrid?.() ?? null,
-    horizontal: frame.horizontalCrs?.() ?? false,
-  });
+  const currentFrame = (): ReportFrame => {
+    const groundGrid = frame.groundGrid?.() ?? null;
+    return {
+      unitToMetres: frame.linearUnitToMetres(),
+      verticalUnitToMetres: frame.verticalUnitToMetres(),
+      unitKnown: frame.linearUnitKnown(),
+      groundGrid,
+      heightUnitAssumed: groundGrid !== null && (frame.heightUnitAssumed?.() ?? false),
+      horizontal: frame.horizontalCrs?.() ?? false,
+    };
+  };
   const sameFrame = (a: ReportFrame, b: ReportFrame): boolean =>
     a.unitToMetres === b.unitToMetres && a.verticalUnitToMetres === b.verticalUnitToMetres
-    && a.unitKnown === b.unitKnown && a.groundGrid === b.groundGrid && a.horizontal === b.horizontal;
+    && a.unitKnown === b.unitKnown && a.groundGrid === b.groundGrid && a.heightUnitAssumed === b.heightUnitAssumed && a.horizontal === b.horizontal;
 
   const clearPerScan = (): void => {
     streamingSettledRouted = false;
@@ -576,18 +585,16 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
    */
   function measureReport(inputs: ReportInputs): void {
     const { points, shape, spaceKind } = inputs;
-    const unitToMetres = frame.linearUnitToMetres();
-    const verticalUnitToMetres = frame.verticalUnitToMetres();
+    const measured = currentFrame();
+    const { unitToMetres, verticalUnitToMetres, groundGrid: grid, heightUnitAssumed } = measured;
     const unitKnown = frame.linearUnitKnown();
-    const grid = frame.groundGrid?.() ?? null;
-    const measured: ReportFrame = { unitToMetres, verticalUnitToMetres, unitKnown, groundGrid: grid, horizontal: frame.horizontalCrs?.() ?? false };
     const space = spaceMetrics(points, {
       upAxis: shape.up,
       spaceKind,
       unitToMetres,
       verticalUnitToMetres,
       unitKnown,
-      ...(grid !== null ? { groundGrid: grid } : {}),
+      ...(grid !== null ? { groundGrid: grid, heightUnitAssumed } : {}),
       hasRgb: inputs.hasRgb,
       sourcePointCount: inputs.totalPoints,
       densitySourceCount: inputs.densitySourceCount,

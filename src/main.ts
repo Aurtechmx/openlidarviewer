@@ -1112,7 +1112,7 @@ const crsCoordinator = createCrsCoordinator({
   getViewer: () => viewer,
   isViewerReady: () => viewerReady,
   getActiveId: () => scans.activeId,
-  debug, onOverrideApplied: () => { layerService.refreshCrsFlags(); layerService.applyVisibility(); workspaceShell?.refreshAnalyse(); terrainRunner.refreshRunRefusal(); refreshCompareRefusal(); }, notify: (m, a) => appToast().show(m, a), showSuggestion: (s, a) => inspector.setCrsSuggestion(s, a), showIdentityCheck: (c, a) => inspector.setCrsIdentityCheck(c, a), onFrameChange: [(src) => inspectorCards.refreshDatasetIntelligenceForFrame(src), () => routeCoordinator.remeasureForFrame(), (src) => projectCard.remeasure(src)], // a new CRS on the scan re-measures the summaries built under the old one, each on its own
+  debug, onOverrideApplied: () => { layerService.refreshCrsFlags(); layerService.applyVisibility(); workspaceShell?.refreshAnalyse(); terrainRunner.refreshRunRefusal(); refreshCompareRefusal(); }, notify: (m, a) => appToast().show(m, a), showSuggestion: (s, a) => inspector.setCrsSuggestion(s, a), showIdentityCheck: (c, a) => inspector.setCrsIdentityCheck(c, a), onFrameChange: [(src) => inspectorCards.refreshDatasetIntelligenceForFrame(src), (src) => inspectorCards.refreshProvenanceForFrame(src), () => routeCoordinator.remeasureForFrame(), (src) => projectCard.remeasure(src)], // a new CRS on the scan re-measures the summaries built under the old one, each on its own
 });
 
 // v0.3.9 — workflow recorder. The host owns the controller so it can

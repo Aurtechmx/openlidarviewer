@@ -84,6 +84,11 @@ export interface CaptureProvenanceStore {
    */
   setScan(scan: CaptureProvenanceScan | null): void;
   /**
+   * Replace the stored scan's signals, read again under a new frame. The shape
+   * verdict and the user's pick stay. Does nothing when no scan is stored.
+   */
+  setSignals(signals: ScanSignals): void;
+  /**
    * Whether the stored scan is `layerId` (`null` for the streaming source).
    * False whenever no scan is stored, so an empty store owns nothing.
    */
@@ -154,6 +159,11 @@ export function createCaptureProvenance(): CaptureProvenanceStore {
       scan = next;
       verdict = null;
       override = null;
+      notify();
+    },
+    setSignals(signals) {
+      if (scan === null) return;
+      scan = { layerId: scan.layerId, signals };
       notify();
     },
     ownedBy: (layerId) => scan !== null && scan.layerId === layerId,

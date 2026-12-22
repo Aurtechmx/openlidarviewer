@@ -311,9 +311,12 @@ reproject.
 On the four refused grids the Profile Workbench axes, the dataset story, the
 space and object report, feature candidates, the ground points spacing and the
 observatory voxel edge give plan figures in source units or leave them out. The
-space report gives no enclosed volume and the floor plan is refused. Heights
-keep the unit the file declares, except in the object report, which is in source
-units throughout.
+space report gives no enclosed volume and the floor plan is refused. The capture
+type is not read from density or area, the observatory gives no frontier area,
+and a derived classification applies its metre thresholds in grid units and says
+so. Heights keep the unit the file declares, except in the object report, which
+is in source units throughout; the space report says when no height unit is
+declared and the grid's is assumed.
 
 Terrain analysis scales Web Mercator by the WGS 84 ground scale at the scan's
 latitude and refuses when the error this leaves passes 1%; zoom in, or

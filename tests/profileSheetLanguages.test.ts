@@ -201,6 +201,20 @@ describe('the profile set in every export language', () => {
       }
     }, 60_000);
 
+    it(`${locale.lang}: the covered part of a line in unverified units states the unit once and needs no second notes sheet`, async () => {
+      const w = profileWords(locale);
+      const samples = wave(64, 120, 2, 9).map((s, i) => (i < 3 || i > 55 ? { ...s, height: Number.NaN, count: 0 } : s));
+      // The longest title block fits on A3 in every language but Spanish.
+      const cases = [['a3', {}], ['tabloid', {}], ...(locale.lang === 'es' ? [] : [['a3', { deliverable: OWN }] as const])] as const;
+      for (const [paper, over] of cases) {
+        const { ts, missed } = await drawn(base({ locale, paper, samples, unitSystem: 'unverified', crs: null, ...over }));
+        expect(missed).toEqual([]);
+        const all = ts.map((t) => t.text);
+        expect(all.join(' ')).toContain(w.say('rEndpointRange', { t_a: '', p: '5.7143', q: '104.76', c: `120 ${w.say('vUnverified')}` }).trim());
+        expect(all, paper).not.toContain(w.say('technicalNotesMore'));
+      }
+    }, 60_000);
+
     it(`${locale.lang}: sheet one gives the count of returns when the notes do not all fit`, async () => {
       const { ts } = await drawn(base({ ...STATES.thinned, samples: wave(64, 120, 2, 9), locale }));
       const one = ts.filter((t) => t.page === ts[0]!.page).map((t) => t.text).join(' ');

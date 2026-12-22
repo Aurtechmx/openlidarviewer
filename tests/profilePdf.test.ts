@@ -960,6 +960,12 @@ describe('endpoint gradient on the sheet', () => {
     expect(text).not.toContain('missing station');
   });
 
+  it('names an unverified unit once in the covered part of the line', async () => {
+    const samples = ramp(5).map((s, i) => (i === 0 || i === 4 ? { ...s, height: NaN } : s));
+    const text = drawnPdfProse(await buildProfilePdf({ name: 'Open', samples, unitSystem: 'unverified', generatedAt: FIXED_DATE }));
+    expect(text).toContain('The net grade covers 2 to 6 of 8 (unit unverified).');
+  });
+
   it('adds no gap wording when every station between the endpoints is covered', async () => {
     const text = drawnPdfProse(await buildProfilePdf({ name: 'Whole', samples: ramp(5), generatedAt: FIXED_DATE }));
     expect(text).not.toContain('net grade covers');

@@ -47,7 +47,7 @@ import type { StreamingQuality } from '../render/streaming/streamingBudget';
 import type { StreamingBenchmark } from '../render/streaming/streamingBenchmark';
 import type { CopcWorkerClient } from '../io/copc/worker/copcWorkerClient';
 import type { EptLaszipWorkerClient } from '../io/ept/worker/eptLaszipWorkerClient';
-import type { CrsInfo, CrsLinearUnit } from '../io/crs';
+import type { CrsInfo } from '../io/crs';
 import type { AnalysisRow } from '../analysis/ModuleApi';
 import type { Viewer } from '../render/Viewer';
 import type { Inspector } from '../ui/Inspector';
@@ -510,7 +510,7 @@ export type StreamingReportInput = {
     readonly captureSensor?: string;
     readonly sourceSoftware?: string;
   };
-  readonly crs?: () => { readonly linearUnit?: CrsLinearUnit; readonly linearUnitToMetres?: number; readonly verticalUnitToMetres?: number } | null;
+  readonly crs?: () => CrsInfo | null;
   readonly maxDepth?: () => number;
   readonly octree?: { nodes: () => readonly unknown[] };
   /** The largest Draco position step of the tiles decoded so far, on a Draco tileset. */

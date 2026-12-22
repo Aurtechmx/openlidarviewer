@@ -139,6 +139,12 @@ export interface DeriveClassificationOptions {
    */
   readonly linearUnitAssumed?: boolean;
   /**
+   * The Mercator grid the points are on, when its units are not ground metres.
+   * The cell size is then stated in source units and the run carries a warning
+   * and the `grid-units-not-ground-metres` cue; no threshold and no class changes.
+   */
+  readonly groundGrid?: string;
+  /**
    * Optional per-point RGB(A) colours (uint8 or uint16; only ratios are used,
    * so the scale is immaterial), in the SAME point order as `positions`. When
    * present, a vegetation-greenness index (normalised Excess-Green) supplements
@@ -449,6 +455,7 @@ const DEFAULTS: ClassifierParams = CURRENT_PARAMS;
 /** Which optional cues a run actually had data for, in a stable order. */
 const CUE_RGB = 'rgb-greenness';
 const CUE_UNIT_ASSUMED = 'linear-unit-assumed';
+const CUE_GROUND_GRID = 'grid-units-not-ground-metres';
 const CUE_RETURNS = 'multi-return';
 const CUE_PRESERVED = 'producer-classes-preserved';
 const CUE_NOISE_EXCLUDED = 'producer-noise-excluded';
@@ -1112,12 +1119,19 @@ export function deriveClassification(
   // diagonal scan. Support is measured only where points are.
   const lowSupportFraction = supportN > 0 ? lowSupportN / supportN : 0;
   const warnings: string[] = [];
+  const cellUnit = o.groundGrid !== undefined ? 'source units' : 'm';
   // First, because the one-line summaries show only the first caveat, and an
   // assumed unit changes what every threshold meant.
   if (o.linearUnitAssumed) {
     warnings.push(
       'Linear unit unconfirmed. Thresholds set in metres were applied in source ' +
         'units, so the same geometry in another unit would classify differently.',
+    );
+  }
+  if (o.groundGrid !== undefined) {
+    warnings.push(
+      `${o.groundGrid} grid units are not ground metres. Horizontal thresholds set in metres were ` +
+        'applied in grid units, so the same object can classify differently at another latitude.',
     );
   }
   if (lowSupportFraction > 0.25) {
@@ -1137,7 +1151,7 @@ export function deriveClassification(
   }
   if (cell > 1.5) {
     warnings.push(
-      `Coarse classification grid (${cell.toFixed(1)} m): fine structure may be missed.`,
+      `Coarse classification grid (${cell.toFixed(1)} ${cellUnit}): fine structure may be missed.`,
     );
   }
   if (despiked > 0) {
@@ -1163,6 +1177,7 @@ export function deriveClassification(
   if (preserved) cues.push(CUE_PRESERVED);
   if (surfaceExcluded > 0) cues.push(CUE_NOISE_EXCLUDED);
   if (o.linearUnitAssumed) cues.push(CUE_UNIT_ASSUMED);
+  if (o.groundGrid !== undefined) cues.push(CUE_GROUND_GRID);
 
   const classifier: ClassifierProvenance = {
     method: CLASSIFIER_METHOD_TAG,
@@ -1187,7 +1202,7 @@ export function deriveClassification(
     derived: true,
     provenance:
       `Derived (heuristic) classification: progressive morphological ground ` +
-      `filter + height-above-ground at ${cell.toFixed(2)} m grid${modeSuffix}. ` +
+      `filter + height-above-ground at ${cell.toFixed(2)} ${cellUnit} grid${modeSuffix}. ` +
       `${CLASSIFIER_METHOD_TAG}, preset ${CLASSIFIER_PRESET.id}. ` +
       `Not a survey-grade or producer classification; validate before relying on it.`,
     confidence,

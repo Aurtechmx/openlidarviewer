@@ -91,11 +91,7 @@ export interface ScanReportUnitBasis {
  * A frame whose unit is real but whose X/Y are not a ground plane in metres
  * (Web Mercator, geocentric) is refused too, through `groundMetresPermitted`.
  *
- * NOTE: the gate is `linearUnitKnown`, NOT `metricClaimsPermitted`. The two agree
- * on every well-formed CRS but diverge on a corrupt `linearUnit: 'metre'` with a
- * non-finite `linearUnitToMetres`, where the ladder blocks the metric headline
- * yet the unit name is still "known"; the report's fail-closed rule keys off the
- * declared unit, so preserving the prior behaviour means reading `linearUnitKnown`.
+ * A named unit whose factor is not a finite number above 0 is refused as well.
  */
 export function scanReportUnitBasis(ctx: SpatialContext): ScanReportUnitBasis {
   // A Web Mercator grid or a geocentric frame names metres, but its X/Y spans
@@ -118,16 +114,14 @@ export function scanReportUnitBasis(ctx: SpatialContext): ScanReportUnitBasis {
  * Whether a density in ground metres may be stated for this frame, by the
  * Scan Report's own gate: X/Y are ground metres and the frame has a local
  * vertical. Takes a resolved context or a CRS, so a caller holding only the
- * file's CRS reads the same rule. A bare unit record (no CRS name) carries
- * nothing this gate reads and passes; its unit is checked by the caller.
+ * file's CRS reads the same rule.
  */
 export function scanReportDensityPermitted(
-  crs: SpatialContext | CrsInfo | { readonly linearUnit?: string } | null | undefined,
+  crs: SpatialContext | CrsInfo | null | undefined,
 ): boolean {
   if (!crs) return false;
-  const ctx = 'horizontalMetricRefused' in crs ? crs
-    : 'name' in crs ? spatialContextFrom(crs as CrsInfo) : null;
-  return ctx === null || (groundMetresPermitted(ctx) && heightUnitsPermitted(ctx));
+  const ctx = 'horizontalMetricRefused' in crs ? crs : spatialContextFrom(crs);
+  return groundMetresPermitted(ctx) && heightUnitsPermitted(ctx);
 }
 
 /**

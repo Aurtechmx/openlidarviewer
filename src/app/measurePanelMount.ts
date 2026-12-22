@@ -25,8 +25,8 @@ import { float32SourceOf, positionStepsResolver, stepLayersOf } from './measurem
 import type { AxisSteps } from '../render/measure/geometry';
 import type { Measurement } from '../render/measure/types';
 import { layerUpFrameOf, layerUpVectorResolver } from './layerUpFrames';
-import { profileVerticalScale } from './measurementExportFrame';
-export { verticalUnitDeclared } from './measurementExportFrame';
+import { profileMetresPerUnit, profileVerticalScale } from './measurementExportFrame';
+export { profileMetresPerUnit, verticalUnitDeclared } from './measurementExportFrame';
 import { upVectorOf } from '../geo/frame/layerUpFrame';
 import { cloudUpAxisMoved, setCloudUpResolver } from '../render/layerUpRegistry';
 import { bindMeasureUnitFrames, chainUnitFrame, type LayerUnitSource, type MeasureUnitFrames } from './measureLayerUnits';
@@ -650,15 +650,4 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
       });
     },
   };
-}
-
-/**
- * Metres per source unit for the profile section, or null when there is no
- * honest factor: the linear unit is unknown, the CRS is geographic, where
- * X and Y are degrees and the linear factor does not apply to them, or the
- * frame refuses horizontal ground distances, as a Mercator grid does.
- */
-export function profileMetresPerUnit(ctx: { readonly linearUnitKnown: boolean; readonly linearUnitToMetres: number; readonly isGeographic: boolean; readonly horizontalMetricRefused?: boolean }): number | null {
-  if (ctx.isGeographic || ctx.horizontalMetricRefused) return null;
-  return ctx.linearUnitKnown === true ? ctx.linearUnitToMetres : null;
 }

@@ -268,7 +268,8 @@ export function spacingRowFor(
     // would be latitude-dependent and is not defined here.
     return copcRow('— (geographic CRS)', 'Spacing is not a linear distance for a geographic (degrees) CRS.');
   }
-  if (crs?.horizontalMetricRefused) {
+  // A file's own CRS record carries no verdict, so its context is asked.
+  if (isCrsInfo(crs) ? spatialContextFrom(crs).horizontalMetricRefused : crs?.horizontalMetricRefused) {
     return copcRow(`${spacing.toFixed(2)} (source units)`, 'This frame\'s grid units are not ground metres. Spacing is in source units.');
   }
   if (crs?.linearUnit === 'metre') {

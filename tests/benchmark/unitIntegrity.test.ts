@@ -892,7 +892,7 @@ describe('unit integrity: cross-path agreement', () => {
     // A real foot CRS declares its linear unit; the refreshers now fail closed
     // on an unknown unit, so the fixture must name it (an under-specified crs
     // with only a factor is treated as unconfirmed and yields no bboxVolume).
-    const crs = { linearUnit: 'foot' as const, linearUnitToMetres: M_PER_FT, verticalUnitToMetres: M_PER_FT };
+    const crs = { source: 'wkt' as const, name: 'Site grid', isGeographic: false, linearUnit: 'foot' as const, linearUnitToMetres: M_PER_FT, verticalUnitToMetres: M_PER_FT };
     // A 100 x 100 x 20 m box, expressed in feet.
     const minFt: [number, number, number] = [0, 0, 0];
     const maxFt: [number, number, number] = [100 / M_PER_FT, 100 / M_PER_FT, 20 / M_PER_FT];

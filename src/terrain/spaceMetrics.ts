@@ -188,7 +188,7 @@ export type SpaceNote =
   | { readonly code: 'stream' }
   | { readonly code: 'stream-partial' }
   | { readonly code: 'unit-unverified' }
-  | { readonly code: 'grid-not-ground'; readonly grid: string; readonly spaceKind: 'interior' | 'object' }
+  | { readonly code: 'grid-not-ground'; readonly grid: string; readonly spaceKind: 'interior' | 'object'; readonly heightAssumed?: boolean }
   | { readonly code: 'too-few-points' }
   | { readonly code: 'stray-excluded'; readonly count: number }
   | {
@@ -280,6 +280,8 @@ export interface SpaceMetricsParams {
    * Ignored when {@link unitKnown} is false.
    */
   readonly groundGrid?: string;
+  /** Whether the file declares no height unit, so heights use the grid's. Read with {@link groundGrid} only. */
+  readonly heightUnitAssumed?: boolean;
   /** Whether the scan carries colour. */
   readonly hasRgb?: boolean;
   /** Honest loaded/resident count the measured subset was drawn from. */
@@ -339,9 +341,11 @@ const PARTIAL_STREAM_CAVEAT =
 const UNVERIFIED_UNIT_CAVEAT =
   'Coordinate units are unverified, so dimensions, areas, volumes and densities are reported in the source file\'s own units, not in metres. Confirm the source CRS to state them in metres.';
 
-/** Which figures of a report on a Mercator grid are in source units. The report's `noteGridInterior` and `noteGridObject` say the same. */
-const gridNotGroundCaveat = (grid: string, kind: 'interior' | 'object'): string => (kind === 'interior'
-  ? `${grid} grid units are not ground metres, so plan dimensions, areas, spacing and density are in source units and no enclosed volume is given. Heights are in metres.`
+const HEIGHT_ASSUMED = 'The file declares no height unit, so heights assume the unit of the grid and are given in metres.';
+
+/** Which figures of a report on a Mercator grid are in source units. The report's `noteGridInterior`, `noteGridInteriorAssumed` and `noteGridObject` say the same. */
+const gridNotGroundCaveat = (grid: string, kind: 'interior' | 'object', heightAssumed: boolean): string => (kind === 'interior'
+  ? `${grid} grid units are not ground metres, so plan dimensions, areas, spacing and density are in source units and no enclosed volume is given. ${heightAssumed ? HEIGHT_ASSUMED : 'Heights are in metres.'}`
   : `${grid} grid units are not ground metres, so dimensions, areas, volumes, spacing and density are in source units.`);
 
 const upOffsets = (a: Axis): { v: number; h1: number; h2: number } => {
@@ -456,7 +460,11 @@ export function spaceMetrics(
   // after the stream caveat so `reasons[0]` (the partial-stream lead contract)
   // is untouched; the panel promotes this caveat to the visible lead itself.
   if (params.unitKnown === false) { reasons.push(UNVERIFIED_UNIT_CAVEAT); notes.push({ code: 'unit-unverified' }); }
-  if (grid !== undefined) { reasons.push(gridNotGroundCaveat(grid, spaceKind)); notes.push({ code: 'grid-not-ground', grid, spaceKind }); }
+  if (grid !== undefined) {
+    const heightAssumed = spaceKind === 'interior' && params.heightUnitAssumed === true;
+    reasons.push(gridNotGroundCaveat(grid, spaceKind, heightAssumed));
+    notes.push({ code: 'grid-not-ground', grid, spaceKind, ...(heightAssumed ? { heightAssumed } : {}) });
+  }
   const blankQuality: CaptureQuality = {
     sampledPointCount: 0, sourcePointCount, densityPerM2: 0,
     meanSpacingM: 0, coveragePct: 0, hasRgb,

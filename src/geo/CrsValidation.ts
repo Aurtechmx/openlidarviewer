@@ -408,11 +408,11 @@ export function shouldBlockMetricHeadline(result: CrsValidationResult): boolean 
 
 /**
  * The Mercator grid of a CRS as the verdict above decides it, or null when its
- * units are ground metres, are unknown or are degrees. A record with no CRS
- * name says nothing about its grid and gives null.
+ * units are ground metres, are unknown or are degrees. It reads the CRS name, so
+ * it takes a CRS; a spatial context goes to `mercatorGridOfContext`.
  */
-export function mercatorGridOfCrs(crs: CrsInfo | ResolvedCrs | { readonly linearUnit?: string } | null | undefined): MercatorGrid | null {
-  if (!crs || !('name' in crs) || typeof crs.name !== 'string') return null;
+export function mercatorGridOfCrs(crs: CrsInfo | ResolvedCrs | null | undefined): MercatorGrid | null {
+  if (!crs || typeof crs.name !== 'string') return null;
   const resolved = 'kind' in crs ? crs : resolvedFromCrsInfo(crs, 'las-vlr');
   return resolved && validateCrsForMeasurement(resolved).validity === 'grid-only' ? mercatorGridOf(resolved) : null;
 }

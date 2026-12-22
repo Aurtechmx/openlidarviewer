@@ -279,22 +279,33 @@ function surfaceOnGrid(scan: ScanFacts, p: ProductId): ProductCapability | null 
     : cap(p, 'blocked', GRID_CODE, `${gridFact(grid)}, so terrain analysis does not run on this grid. Reproject the scan to a local projected system first.`);
 }
 
+/**
+ * What the point total, the grid and the coverage say of a surface, or null
+ * when none of them limits it. A scan with no points and a grid terrain analysis
+ * refuses block it whatever part of the scan is loaded. On Web Mercator a
+ * coverage limit keeps its code and its reason, with the grid stated after it.
+ */
+function surfaceLimit(scan: ScanFacts, p: ProductId): ProductCapability | null {
+  const points = pointTotalCondition(scan, p, 'grid');
+  if (points?.readiness === 'blocked') return points;
+  const grid = surfaceOnGrid(scan, p);
+  if (grid?.readiness === 'blocked') return grid;
+  const coverage = points ?? (isFullCoverage(scan) ? null : partialCoverage(
+    p,
+    scan,
+    'review',
+    RESIDENT_SURFACE_REASON,
+    'Only a sample of the scan was read, so a surface can be built for inspection but a whole-dataset product is withheld until the full cloud is analysed.',
+  ));
+  if (coverage === null) return grid;
+  return grid === null ? coverage : cap(p, coverage.readiness, coverage.reasonCode, `${coverage.reason} ${grid.reason}`);
+}
+
 /** Bare-earth DTM — needs ground and full coverage; unit gates georeferenced use. */
 function dtm(scan: ScanFacts): ProductCapability {
   const p: ProductId = 'dtm';
-  const points = pointTotalCondition(scan, p, 'grid');
-  if (points !== null) return points;
-  if (!isFullCoverage(scan)) {
-    return partialCoverage(
-      p,
-      scan,
-      'review',
-      RESIDENT_SURFACE_REASON,
-      'Only a sample of the scan was read, so a surface can be built for inspection but a whole-dataset product is withheld until the full cloud is analysed.',
-    );
-  }
-  const grid = surfaceOnGrid(scan, p);
-  if (grid !== null) return grid;
+  const limit = surfaceLimit(scan, p);
+  if (limit !== null) return limit;
   if (!isLinearUnitKnown(scan.crs)) {
     return cap(p, 'review', 'UNIT_UNKNOWN', 'The linear unit is unconfirmed, so the surface can be built for inspection but its georeferenced export is withheld.');
   }
@@ -311,19 +322,8 @@ function dtm(scan: ScanFacts): ProductCapability {
 /** Upper-surface DSM — needs full coverage; no ground requirement. */
 function dsm(scan: ScanFacts): ProductCapability {
   const p: ProductId = 'dsm';
-  const points = pointTotalCondition(scan, p, 'grid');
-  if (points !== null) return points;
-  if (!isFullCoverage(scan)) {
-    return partialCoverage(
-      p,
-      scan,
-      'review',
-      RESIDENT_SURFACE_REASON,
-      'Only a sample of the scan was read, so a surface can be built for inspection but a whole-dataset product is withheld until the full cloud is analysed.',
-    );
-  }
-  const grid = surfaceOnGrid(scan, p);
-  if (grid !== null) return grid;
+  const limit = surfaceLimit(scan, p);
+  if (limit !== null) return limit;
   if (!isLinearUnitKnown(scan.crs)) {
     return cap(p, 'review', 'UNIT_UNKNOWN', 'The linear unit is unconfirmed, so the surface can be built for inspection but its georeferenced export is withheld.');
   }

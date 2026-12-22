@@ -21,7 +21,7 @@ function lastSummary(cloud: Parameters<ReturnType<typeof createInspectorCardRefr
 }
 
 const bounds = () => ({ min: [0, 0, 0] as [number, number, number], max: [100, 100, 10] as [number, number, number] });
-const METRE = { linearUnit: 'metre', linearUnitToMetres: 1 };
+const METRE = { source: 'wkt', name: 'Site grid', isGeographic: false, linearUnit: 'metre', linearUnitToMetres: 1 };
 
 describe('a truncated scan on the Analyse page', () => {
   // A truncated copy: header 1,001,685 records, body 600,000.

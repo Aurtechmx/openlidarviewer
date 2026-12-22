@@ -9,6 +9,8 @@
  * so the density follows the frame both ways.
  */
 import { describe, it, expect, vi } from 'vitest';
+import { spatialContextFrom } from '../src/geo/SpatialContext';
+import type { CrsInfo } from '../src/io/crs';
 import { createInspectorCardRefreshers } from '../src/app/inspectorCardRefreshers';
 import { setStreamingScopeBannerShown, summariseDataset } from '../src/terrain/datasetIntelligence';
 
@@ -25,9 +27,9 @@ function makeInspector() {
 
 // A 100 × 100 × 10 source box. In metres that is 100 000 m³; in US survey feet
 // (0.3048006 m per foot) the same span is ~2 831.7 m³ — the factor the tier reads.
-const METRE = { linearUnit: 'metre', linearUnitToMetres: 1 };
-const FOOT = { linearUnit: 'us-ft', linearUnitToMetres: 0.30480060960121924 };
-const UNKNOWN = { linearUnit: 'unknown', linearUnitToMetres: 1 };
+const METRE: CrsInfo = { source: 'wkt', name: 'Site grid', isGeographic: false, linearUnit: 'metre', linearUnitToMetres: 1 };
+const FOOT: CrsInfo = { source: 'wkt', name: 'Site grid', isGeographic: false, linearUnit: 'us-survey-foot', linearUnitToMetres: 0.30480060960121924 };
+const UNKNOWN: CrsInfo = { source: 'wkt', name: 'Site grid', isGeographic: false, linearUnit: 'unknown', linearUnitToMetres: 1 };
 const staticCloud = {
   pointCount: 1000,
   declaredPointCount: 1000,
@@ -38,7 +40,7 @@ const staticCloud = {
 describe('Dataset Intelligence density tier — resolved CRS authority', () => {
   it('static: a resolved FOOT override drives the m³ volume, not the declared metre CRS', () => {
     const { inspector, last } = makeInspector();
-    const cards = createInspectorCardRefreshers(inspector, () => FOOT);
+    const cards = createInspectorCardRefreshers(inspector, () => spatialContextFrom(FOOT));
     cards.refreshDatasetIntelligenceFromStaticCloud(staticCloud);
     expect(last().bboxVolume).toBeCloseTo(2831.69, 1); // foot factor applied
     expect(last().bboxVolume).not.toBeCloseTo(100000, 0); // NOT the declared-metre volume
@@ -46,7 +48,7 @@ describe('Dataset Intelligence density tier — resolved CRS authority', () => {
 
   it('static: a resolved UNKNOWN unit fails closed — no volume, no wrong tier', () => {
     const { inspector, last } = makeInspector();
-    const cards = createInspectorCardRefreshers(inspector, () => UNKNOWN);
+    const cards = createInspectorCardRefreshers(inspector, () => spatialContextFrom(UNKNOWN));
     cards.refreshDatasetIntelligenceFromStaticCloud(staticCloud);
     expect(last().bboxVolume).toBeUndefined();
   });
@@ -60,7 +62,7 @@ describe('Dataset Intelligence density tier — resolved CRS authority', () => {
 
   it('streaming: a resolved FOOT override drives the m³ volume, not the source crs()', () => {
     const { inspector, last } = makeInspector();
-    const cards = createInspectorCardRefreshers(inspector, () => FOOT);
+    const cards = createInspectorCardRefreshers(inspector, () => spatialContextFrom(FOOT));
     cards.refreshDatasetIntelligenceFromStreamingCloud({
       sourcePointCount: 1000,
       metadata: { header: { min: [0, 0, 0], max: [100, 100, 10] } },
@@ -77,7 +79,7 @@ describe('Dataset Intelligence density follows a CRS change on the same scan', (
   /** The resolved frame, switched by the test the way an override switches it. */
   function switchableFrame(initial: typeof METRE | typeof UNKNOWN) {
     const frame = { crs: initial as typeof METRE | typeof UNKNOWN | typeof FOOT };
-    return { frame, resolved: () => frame.crs };
+    return { frame, resolved: () => spatialContextFrom(frame.crs) };
   }
   const phoneCloud = { ...staticCloud, metadata: { crs: null } };
   const stream = {
@@ -160,7 +162,7 @@ describe('Dataset Intelligence density follows a CRS change on the same scan', (
       clearDatasetIntelligence: vi.fn(),
       setProvenance: vi.fn(),
     } as never;
-    const cards = createInspectorCardRefreshers(inspector, () => METRE);
+    const cards = createInspectorCardRefreshers(inspector, () => spatialContextFrom(METRE));
     cards.refreshDatasetIntelligenceForFrame(phoneCloud);
     expect(calls).toHaveLength(0);
   });
@@ -169,7 +171,7 @@ describe('Dataset Intelligence density follows a CRS change on the same scan', (
 describe('Dataset Intelligence card and the terrain streaming verdict', () => {
   it('pushes whether the verdict states the streamed-in scope, again when it changes', () => {
     const { inspector, last } = makeInspector();
-    const cards = createInspectorCardRefreshers(inspector, () => METRE);
+    const cards = createInspectorCardRefreshers(inspector, () => spatialContextFrom(METRE));
     cards.refreshDatasetIntelligenceFromStaticCloud(staticCloud);
     const flag = (): boolean | undefined => (last() as { scopeStatedByBanner?: boolean }).scopeStatedByBanner;
     expect(flag()).toBe(false);

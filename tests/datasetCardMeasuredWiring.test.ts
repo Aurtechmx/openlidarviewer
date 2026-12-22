@@ -6,6 +6,7 @@
  * metric stability and the engine status.
  */
 import { describe, it, expect, vi } from 'vitest';
+import type { CrsInfo } from '../src/io/crs';
 import { createInspectorCardRefreshers } from '../src/app/inspectorCardRefreshers';
 import {
   summariseDataset,
@@ -24,7 +25,7 @@ function makeInspector() {
   return { inspector, last: () => calls[calls.length - 1] };
 }
 
-const METRE = { linearUnit: 'metre', linearUnitToMetres: 1 };
+const METRE: CrsInfo = { source: 'wkt', name: 'Site grid', isGeographic: false, linearUnit: 'metre', linearUnitToMetres: 1 };
 /** A 53.7 M-point file loaded with a display stride — 2.88 M resident. */
 const stridedCloud = {
   pointCount: 2_880_000,

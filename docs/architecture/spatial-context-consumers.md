@@ -49,7 +49,7 @@ duplicates that context.
   `carrier` path must be free of the deprecated predicates listed below.
 - Reads: the context fields it now uses.
 
-## Inventory (21 consumers)
+## Inventory (23 consumers)
 
 | # | Consumer | Status | Routes through | Reads |
 |---|----------|--------|----------------|-------|
@@ -64,9 +64,9 @@ duplicates that context.
 | 9 | PDF reports | migrated | `src/app/reportExport.ts` | `linearUnitKnown`, `linearUnitToMetres`, `verticalUnitToMetres` |
 | 10 | LAS and point-list export | migrated | `src/convert/convertCloud.ts`, `src/convert/lasOutputUnits.ts`, `src/convert/writeAscii.ts`, `src/convert/lasVerticalIdentity.ts`, `src/io/sourceCoordinateStep.ts` (the source step line) | `linearUnit`, `linearUnitKnown`, `linearUnitToMetres`, `horizontalMetricRefused`, `metricValidity`, `verticalLinearUnit`, `verticalEpsg`, `kind`, `isGeographic`, `verticalScaleState`, `verticalMetresPerUnit` |
 | 11 | GeoJSON / KML / DXF export | migrated | `src/main.ts`, `src/app/kmlActions.ts`, `src/app/measurementExportActions.ts`, `src/app/measurementExportFrame.ts`, `src/export/scanFootprint.ts`, `src/ui/featureCandidatesMount.ts`, `src/app/layerUpFrames.ts`, `src/geo/frame/layerUpFrame.ts` | `isGeographic`, `verticalDatum`, `verticalMetresPerUnit`, `upAxis` (from the per-layer up frame: format, then the layer's own CRS), `kind`, `epsg`, `crsName` |
-| 12 | Measurement labels | migrated | `src/app/measureLayerUnits.ts`, `src/main.ts` | `linearUnitToMetres`, `linearUnitKnown`, `isGeographic`, `verticalMetresPerUnit` |
+| 12 | Measurement labels | migrated | `src/app/measureLayerUnits.ts`, `src/app/measurementExportFrame.ts` (profile section axes), `src/main.ts` | `linearUnitToMetres`, `linearUnitKnown`, `isGeographic`, `verticalMetresPerUnit` |
 | 13 | Elevation colorbars | migrated | `src/main.ts`, `src/app/terrainAnalysisRunner.ts` | `verticalMetresPerUnit`, `kind` |
-| 14 | Classification | migrated | `src/render/class/classifierCues.ts` | `linearUnitToMetres`, `verticalMetresPerUnit` |
+| 14 | Classification | migrated | `src/render/class/classifierCues.ts` | `linearUnitToMetres`, `verticalMetresPerUnit`, `mercatorGridOfContext` |
 | 15 | Streaming scan report | migrated | `src/analysis/streamingExtentRows.ts`, `src/app/streamingScanReport.ts`, `src/app/streamingReportSeam.ts`, `src/ui/StreamingPanel.ts` (Extent row) | `linearUnitKnown`, `linearUnitToMetres`, `verticalMetresPerUnit`, `isGeographic` |
 | 16 | Tool preflight | migrated | `src/process/toolPreflight.ts` | `metricClaimsPermitted`, `verticalReferenceKnown`, `crsName` |
 | 17 | Cross-CRS project placement | migrated | `src/geo/projectPlacement.ts` | vertical verdict delegated to `src/geo/frameCompatibility.ts` |
@@ -74,6 +74,8 @@ duplicates that context.
 | 19 | Reference plane | migrated | `src/render/workplane/workplaneReadout.ts`, `src/app/workplaneController.ts` | `isGeographic`, `metricClaimsPermitted`, `linearUnit`, `verticalMetresPerUnit` |
 | 20 | Draw precision check | migrated | `src/app/precisionCheck.ts` | `groundMetresPermitted`, `linearUnitToMetres`, `verticalUnitToMetres`, `verticalScaleState`, `epsg`, `upAxis` |
 | 21 | Sun shading of height colours | migrated | `src/app/sunShading.ts` | `verticalMetresPerUnit`, `linearUnitToMetres` (the height to horizontal ratio only; display, no figure is stated) |
+| 22 | Capture type and Dataset Intelligence density | migrated | `src/app/inspectorCardRefreshers.ts` | `groundMetresPermitted`, `horizontalGroundRefusal`, `linearUnitToMetres`, `verticalUnitToMetres` |
+| 23 | Observatory metres per unit | migrated | `src/app/observatoryLiveDeps.ts` | `groundMetresPermitted`, `mercatorGridOfContext`, `kind`, `linearUnitToMetres` |
 
 ## Deprecated predicates
 

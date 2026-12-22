@@ -1063,6 +1063,8 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
   // a magnitude, so `formatElevation` (fixed two decimals) serves both.
   const lenStr = (m: number | null): string => (m == null ? '—' : formatElevation(m, system, foot));
   const elevStr = lenStr;
+  // A figure in a list whose last one states that the unit is unverified.
+  const listedStr = (m: number): string => (system === 'unverified' ? lenStr(m).replace(` ${UNIT_UNVERIFIED}`, '') : lenStr(m));
   const riseStr = (m: number): string =>
     system === 'unverified' ? lenStr(m) : formatRise(m, k, unit);
   // Relief from the printed extremes, so max minus min reads true on the page.
@@ -1567,7 +1569,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
         (stats.meanGradeGaps === 0
           ? 'Net grade between the first and last covered stations. Local grades reach the maximum below.'
           : `Net grade between the first and last covered stations; it spans ${stats.meanGradeGaps} missing ${stats.meanGradeGaps === 1 ? 'station' : 'stations'}, so it is not an observed slope. Local grades reach the maximum below.`)
-        + (gradeRange ? ` The net grade covers ${lenStr(gradeRange.from)} to ${lenStr(gradeRange.to)} of ${lenStr(gradeRange.end)}.` : ''),
+        + (gradeRange ? ` The net grade covers ${listedStr(gradeRange.from)} to ${listedStr(gradeRange.to)} of ${lenStr(gradeRange.end)}.` : ''),
     },
     // The card's summary prints the same row, under the same rule.
     ...(pickedRiseShown(input.pickedRiseM, intel.endpointRiseM)

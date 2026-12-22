@@ -114,6 +114,7 @@ export function createObservatoryRunner(deps: ObservatoryRunnerDeps): Observator
       declaredStepBudget: opts.declaredStepBudget ?? DEFAULT_STEP_BUDGET,
       filename: opts.filename,
       metresPerUnit: opts.metresPerUnit,
+      ...(opts.metresWithheld !== undefined ? { metresWithheld: opts.metresWithheld } : {}),
       buildTag: opts.buildTag,
       ...(opts.planning !== undefined ? { planning: opts.planning } : {}),
     };

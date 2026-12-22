@@ -115,6 +115,8 @@ const EN = {
     'Coordinate units are unverified, so dimensions, areas, volumes and densities are reported in the source file\'s own units, not in metres. Confirm the source CRS to state them in metres.',
   noteGridInterior:
     '{grid} grid units are not ground metres, so plan dimensions, areas, spacing and density are in source units and no enclosed volume is given. Heights are in metres.',
+  noteGridInteriorAssumed:
+    '{grid} grid units are not ground metres, so plan dimensions, areas, spacing and density are in source units and no enclosed volume is given. The file declares no height unit, so heights assume the unit of the grid and are given in metres.',
   noteGridObject:
     '{grid} grid units are not ground metres, so dimensions, areas, volumes, spacing and density are in source units.',
   noteTooFewPoints: 'Too few points to measure this space yet.',
@@ -263,6 +265,8 @@ const ES: Catalog = {
     + 'de origen para expresarlos en metros.',
   noteGridInterior:
     'Las unidades de la cuadrícula {grid} no son metros sobre el terreno, así que las dimensiones en planta, las áreas, el espaciado y la densidad se dan en unidades de origen y no se da un volumen encerrado. Las alturas están en metros.',
+  noteGridInteriorAssumed:
+    'Las unidades de la cuadrícula {grid} no son metros sobre el terreno, así que las dimensiones en planta, las áreas, el espaciado y la densidad se dan en unidades de origen y no se da un volumen encerrado. El archivo no declara la unidad de altura, así que las alturas suponen la unidad de la cuadrícula y se dan en metros.',
   noteGridObject:
     'Las unidades de la cuadrícula {grid} no son metros sobre el terreno, así que dimensiones, áreas, volúmenes, espaciado y densidad se dan en unidades de origen.',
   noteTooFewPoints: 'Todavía hay muy pocos puntos para medir este espacio.',
@@ -407,6 +411,8 @@ const PT: Catalog = {
     + 'origem para expressá-los em metros.',
   noteGridInterior:
     'As unidades da grade {grid} não são metros no terreno, então as dimensões em planta, as áreas, o espaçamento e a densidade são dados em unidades de origem e nenhum volume fechado é dado. As alturas estão em metros.',
+  noteGridInteriorAssumed:
+    'As unidades da grade {grid} não são metros no terreno, então as dimensões em planta, as áreas, o espaçamento e a densidade são dados em unidades de origem e nenhum volume fechado é dado. O arquivo não declara a unidade de altura, então as alturas supõem a unidade da grade e são dadas em metros.',
   noteGridObject:
     'As unidades da grade {grid} não são metros no terreno, então dimensões, áreas, volumes, espaçamento e densidade são dados em unidades de origem.',
   noteTooFewPoints: 'Ainda não há pontos suficientes para medir este espaço.',
@@ -551,6 +557,8 @@ const FR: Catalog = {
     + "pour les exprimer en mètres.",
   noteGridInterior:
     "Les unités de la grille {grid} ne sont pas des mètres au sol : dimensions en plan, surfaces, espacement et densité sont donnés en unités source et aucun volume clos n'est donné. Les hauteurs sont en mètres.",
+  noteGridInteriorAssumed:
+    "Les unités de la grille {grid} ne sont pas des mètres au sol : dimensions en plan, surfaces, espacement et densité sont donnés en unités source et aucun volume clos n'est donné. Le fichier ne déclare pas d'unité de hauteur : les hauteurs supposent l'unité de la grille et sont données en mètres.",
   noteGridObject:
     'Les unités de la grille {grid} ne sont pas des mètres au sol : dimensions, surfaces, volumes, espacement et densité sont donnés en unités source.',
   noteTooFewPoints: "Trop peu de points pour mesurer cet espace pour l'instant.",
@@ -695,6 +703,8 @@ const DE: Catalog = {
     + 'um sie in Metern anzugeben.',
   noteGridInterior:
     'Die Rastereinheiten von {grid} sind keine Meter im Gelände, daher sind Grundrissmaße, Flächen, Punktabstand und Dichte in Quelleinheiten angegeben und es wird kein umschlossenes Volumen angegeben. Höhen sind in Metern.',
+  noteGridInteriorAssumed:
+    'Die Rastereinheiten von {grid} sind keine Meter im Gelände, daher sind Grundrissmaße, Flächen, Punktabstand und Dichte in Quelleinheiten angegeben und es wird kein umschlossenes Volumen angegeben. Die Datei gibt keine Höheneinheit an, daher wird für Höhen die Einheit des Rasters angenommen; sie sind in Metern angegeben.',
   noteGridObject:
     'Die Rastereinheiten von {grid} sind keine Meter im Gelände, daher sind Abmessungen, Flächen, Volumen, Punktabstand und Dichte in Quelleinheiten angegeben.',
   noteTooFewPoints: 'Noch zu wenige Punkte, um diesen Raum zu messen.',

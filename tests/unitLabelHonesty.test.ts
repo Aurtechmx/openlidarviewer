@@ -110,9 +110,11 @@ describe('profile CSV on a geographic CRS', () => {
   });
 
   it('gives the profile section no metres-per-unit factor on a geographic CRS', () => {
-    expect(profileMetresPerUnit({ linearUnitKnown: true, linearUnitToMetres: 1, isGeographic: true })).toBeNull();
-    expect(profileMetresPerUnit({ linearUnitKnown: true, linearUnitToMetres: 0.3048, isGeographic: false })).toBe(0.3048);
-    expect(profileMetresPerUnit({ linearUnitKnown: false, linearUnitToMetres: 1, isGeographic: false })).toBeNull();
+    const frame = (linearUnit: CrsInfo['linearUnit'], linearUnitToMetres: number, isGeographic: boolean) =>
+      spatialContextFrom({ source: 'wkt', name: 'Site grid', linearUnit, linearUnitToMetres, isGeographic });
+    expect(profileMetresPerUnit(frame('metre', 1, true))).toBeNull();
+    expect(profileMetresPerUnit(frame('foot', 0.3048, false))).toBe(0.3048);
+    expect(profileMetresPerUnit(frame('unknown', 1, false))).toBeNull();
   });
 });
 

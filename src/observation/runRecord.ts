@@ -57,8 +57,10 @@ export interface ObservationRunSource {
   readonly sourceDigest?: string | null;
   /** `TerrainCoverageMode`-shaped ('full' | 'resident-only' | 'sampled'), carried as a plain string so this module stays import-free of `TerrainContracts`. */
   readonly basis: string;
-  /** Metres per source linear unit, or `null` when unknown (OB-INV-10: every metric figure downstream is withheld when this is null). */
+  /** Metres per source linear unit, or `null` when unknown or not ground metres (OB-INV-10: every metric figure downstream is withheld when this is null). */
   readonly metresPerUnit: number | null;
+  /** Why `metresPerUnit` is null when the unit itself is known. Absent when metres are given or the unit is unknown. */
+  readonly metresWithheld?: string;
 }
 
 /** The shadow-frontier summary folded into the record, without the full voxel-key list (kept in the export's own `frontier.csv`). */

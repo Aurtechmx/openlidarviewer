@@ -10,6 +10,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { ResolvedCrs } from '../src/geo/CoordinateTypes';
 import { spatialContextFrom } from '../src/geo/SpatialContext';
+import type { CrsInfo } from '../src/io/crs';
+import { installRecordingDom } from './helpers/recordingDom';
 import { FakeEl } from './support/objectPanelDom';
 
 const crsOf = (epsg: number, name: string, over: Partial<ResolvedCrs> = {}): ResolvedCrs => ({
@@ -73,10 +75,11 @@ describe('space and object report', () => {
     const { spaceMetrics } = await import('../src/terrain/spaceMetrics');
     const f = routeUnitFrame(() => ctxOf(crs));
     const groundGrid = f.groundGrid?.() ?? undefined;
+    const heightUnitAssumed = f.heightUnitAssumed?.() ?? false;
     return {
       groundGrid,
       space: spaceMetrics(room(12, 8, 2.8 / f.verticalUnitToMetres()), {
-        upAxis: 'z', spaceKind, unitToMetres: f.linearUnitToMetres(), verticalUnitToMetres: f.verticalUnitToMetres(), unitKnown: f.linearUnitKnown(), groundGrid,
+        upAxis: 'z', spaceKind, unitToMetres: f.linearUnitToMetres(), verticalUnitToMetres: f.verticalUnitToMetres(), unitKnown: f.linearUnitKnown(), groundGrid, heightUnitAssumed,
       }),
     };
   }
@@ -92,6 +95,33 @@ describe('space and object report', () => {
     expect(space.enclosedVolumeM3).toBeNull();
     expect(space.reasons.join(' ')).toContain(`${name} grid units are not ground metres`);
     expect(space.reasons.join(' ')).not.toContain('Coordinate units are unverified');
+  });
+
+  it('the note says the height unit is assumed when the file declares none, in all five languages', async () => {
+    const { buildSpaceReportContent } = await import('../src/terrain/space/spaceReportLayout');
+    const bare: ResolvedCrs = { ...WORLD };
+    delete (bare as { verticalUnitToMetres?: number }).verticalUnitToMetres;
+    const ASSUMED: Record<string, [string, string]> = {
+      en: ['The file declares no height unit, so heights assume the unit of the grid and are given in metres.', 'Heights are in metres.'],
+      es: ['El archivo no declara la unidad de altura, así que las alturas suponen la unidad de la cuadrícula y se dan en metros.', 'Las alturas están en metros.'],
+      pt: ['O arquivo não declara a unidade de altura, então as alturas supõem a unidade da grade e são dadas em metros.', 'As alturas estão em metros.'],
+      fr: ["Le fichier ne déclare pas d'unité de hauteur : les hauteurs supposent l'unité de la grille et sont données en mètres.", 'Les hauteurs sont en mètres.'],
+      de: ['Die Datei gibt keine Höheneinheit an, daher wird für Höhen die Einheit des Rasters angenommen; sie sind in Metern angegeben.', 'Höhen sind in Metern.'],
+    };
+    const assumed = (await measured(bare)).space, declared = (await measured(WORLD)).space;
+    for (const [lang, [yes, no]] of Object.entries(ASSUMED)) {
+      const note = (space: typeof assumed): string => buildSpaceReportContent({ space, unitToMetres: 1, locale: { lang, numberStyle: 'point' } as never }).caveats.join(' ');
+      expect(note(assumed), lang).toContain(yes);
+      expect(note(assumed), lang).not.toContain(no);
+      expect(note(declared), lang).toContain(no);
+      expect(note(declared), lang).not.toContain(yes);
+    }
+    expect(assumed.reasons.join(' ')).toContain(ASSUMED.en![0]);
+    expect(assumed.dims.heightM).toBeCloseTo(2.8, 1);
+    expect((await measured(bare, 'object')).space.reasons.join(' ')).not.toContain('height unit');
+    const localBare: ResolvedCrs = { ...UTM };
+    delete (localBare as { verticalUnitToMetres?: number }).verticalUnitToMetres;
+    expect((await measured(localBare)).space.reasons).toEqual((await measured(UTM)).space.reasons);
   });
 
   it('an unreadable height unit keeps the unconfirmed-unit report', async () => {
@@ -181,6 +211,16 @@ describe('space and object report', () => {
     c.remeasureForFrame();
     expect(c.spaceExport()!.groundGrid).toBeUndefined();
     expect(c.spaceExport()!.space.enclosedVolumeM3).toBeGreaterThan(200);
+    frame = ctxOf({ ...WORLD, verticalUnitToMetres: FOOT_HEIGHT });
+    // The same factors, the height unit declared or not: the note follows.
+    const bare: ResolvedCrs = { ...WORLD };
+    delete (bare as { verticalUnitToMetres?: number }).verticalUnitToMetres;
+    for (const [i, [crs, said]] of ([[WORLD, false], [bare, true], [WORLD, false]] as const).entries()) {
+      frame = ctxOf(crs);
+      rev = 10 + i;
+      c.remeasureForFrame();
+      expect(c.spaceExport()!.space.reasons.join(' ').includes('declares no height unit')).toBe(said);
+    }
     frame = ctxOf({ ...WORLD, verticalUnitToMetres: FOOT_HEIGHT });
     c.setTypeOverride('object');
     expect(c.spaceExport()!.object!.obb.lengthM).toBeCloseTo(Math.hypot(12, 0), 0);
@@ -295,6 +335,56 @@ describe('Observatory', () => {
     expect(opts(UTM).metresPerUnit).toBe(1);
   });
 
+  /** One run through the live options of `crs`: the panel text, the package README and the sealed source. */
+  async function run(crs: ResolvedCrs | null) {
+    const { observatoryLiveDeps } = await import('../src/app/observatoryLiveDeps');
+    const { runObservatoryOverCloud } = await import('../src/app/observatoryFromCloud');
+    const { createObservatoryRunner } = await import('../src/app/observatoryRunner');
+    const { renderObservatoryPanel } = await import('../src/ui/observatory/observatoryPanel');
+    const { buildObservatoryPackage } = await import('../src/export/observatoryPackage');
+    const positions = new Float32Array([5, 0.2, 0.2, 5, 0.21, 0.2, 5, 0.19, 0.2, 5, 0.2, 0.21, 5, 0.2, 0.19, 2, 0, 0]);
+    const cloud = {
+      name: 'room.ptx', positions, sourceOrigin: [0, 0, 0], bounds: () => ({ min: [0, -1, -1], max: [6, 1, 1] }),
+      acquisitionStations: { kind: 'acquisition-stations', stations: [{ id: 's1', source: 'ptx-block', pose: { worldTranslation: [0, 0, 0], localPositionSource: 'not-applicable' }, recordRange: { start: 0, end: 6 }, originStatus: 'DECLARED' }] },
+    } as never;
+    const live = observatoryLiveDeps({ activeCloud: () => cloud, activeId: 'a' }, { crsRevision: () => 1, context: () => spatialContextFrom(crs) }, 't', () => 0.5);
+    const runner = createObservatoryRunner({ ...live, compute: runObservatoryOverCloud });
+    const state = runner.run();
+    if (state.phase !== 'committed' || state.outcome.status !== 'ok') throw new Error('the run did not finish');
+    const o = state.outcome;
+    const zip = new TextDecoder('latin1').decode(buildObservatoryPackage(o.record, o.rows, o.frontier.frontierVoxelKeys, { basename: 'o', generationDateIso: '2026-01-01T00:00:00.000Z' }));
+    const g = globalThis as unknown as Record<string, unknown>;
+    const { document, HTMLInputElement, HTMLAnchorElement } = g;
+    installRecordingDom();
+    g.HTMLInputElement = class {};
+    g.HTMLAnchorElement = class {};
+    const panel = (renderObservatoryPanel(state, { run: () => undefined, onExport: () => undefined }) as unknown as FakeEl).textContent;
+    Object.assign(g, { document, HTMLInputElement, HTMLAnchorElement });
+    return { panel, zip, source: o.record.source };
+  }
+
+  it.each(GRIDS)('%s: the panel and the package name the grid as the reason, not an unknown unit', async (name, crs) => {
+    const r = await run(crs);
+    const why = `${name} grid units are not ground metres`;
+    expect(r.panel).toContain(`Frontier area: unresolved (${why})`);
+    expect(r.panel).not.toContain('unknown linear unit');
+    expect(r.zip).toContain(`Metres/unit    none (${why}; metric figures withheld, OB-INV-10)`);
+    expect(r.zip).toContain(`voxels, area withheld (${why})`);
+    expect(r.zip).not.toMatch(/unit unknown|Metres\/unit {4}unknown/);
+    expect(r.source).toMatchObject({ metresPerUnit: null, metresWithheld: why });
+  });
+
+  it('a local survey grid gives the area, and a scan with no CRS says the unit is unknown', async () => {
+    const utm = await run(UTM);
+    expect(utm.panel).toMatch(/Frontier area: \d+\.\d\d m²/);
+    expect(utm.zip).toContain('Metres/unit    1\n');
+    expect(utm.source).not.toHaveProperty('metresWithheld');
+    const none = await run(null);
+    expect(none.panel).toContain('Frontier area: unresolved (unknown linear unit)');
+    expect(none.zip).toContain('Metres/unit    unknown (metric figures withheld, OB-INV-10)');
+    expect(none.source).not.toHaveProperty('metresWithheld');
+  });
+
   it('the field names the unit the edge is applied in', async () => {
     const { voxelEdgeUnit, resolveVoxelEdgeInput } = await import('../src/ui/observatory/observatoryPanel');
     expect(voxelEdgeUnit(1)).toBe('m');
@@ -341,6 +431,40 @@ describe('process capabilities and quality checks', () => {
     }
   });
 
+  const PARTIAL = [
+    ['resident-only', 'RESIDENT_ONLY', { kind: 'streaming', coverage: 'resident-only' }],
+    ['sampled', 'SAMPLED', { coverage: 'sampled' }],
+    ['truncated', 'TRUNCATED', { coverage: 'partial' }],
+    ['no stated total', 'POINT_TOTAL_UNSTATED', { kind: 'streaming', coverage: 'resident-only', pointCount: null }],
+  ] as const;
+  describe.each(PARTIAL)('%s', (_c, code, over) => {
+    it.each(GRIDS)('%s: a grid terrain analysis refuses blocks the surfaces, Web Mercator names the grid beside the coverage', async (name, crs) => {
+      const { evaluateCapabilities, capabilityFor } = await import('../src/process/processCapabilities');
+      const of = (c: ResolvedCrs, p: string) => capabilityFor(evaluateCapabilities({ scans: [{ ...(facts(c) as object), ...over } as never] }), p as never)!;
+      for (const p of ['dtm', 'dsm']) {
+        const local = of(UTM, p);
+        expect(local).toMatchObject({ readiness: 'review', reasonCode: code });
+        expect(local.reason).not.toContain('Mercator');
+        const got = of(crs, p);
+        if (name === 'Web Mercator') {
+          expect(got).toMatchObject({ readiness: 'review', reasonCode: code });
+          expect(got.reason).toBe(`${local.reason} Web Mercator grid units are not ground metres. Distances on the surface are scaled to the ground at the scan's latitude.`);
+        } else {
+          expect(got).toMatchObject({ readiness: 'blocked', reasonCode: 'GRID_NOT_GROUND' });
+          expect(got.reason).toContain(`${name} grid units are not ground metres, so terrain analysis does not run on this grid.`);
+        }
+      }
+      expect(of(crs, 'contours').readiness).toBe(name === 'Web Mercator' ? 'review' : 'blocked');
+      expect(of(UTM, 'contours')).toMatchObject({ readiness: 'review', reasonCode: 'DTM_REVIEW' });
+    });
+  });
+
+  it('an empty scan on a refused grid says it has no points', async () => {
+    const { evaluateCapabilities, capabilityFor } = await import('../src/process/processCapabilities');
+    const plan = evaluateCapabilities({ scans: [{ ...(facts(WORLD) as object), pointCount: 0 } as never] });
+    expect(capabilityFor(plan, 'dtm')).toMatchObject({ readiness: 'blocked', reasonCode: 'NO_POINTS' });
+  });
+
   it('a local survey grid is judged as before', async () => {
     const { evaluateCapabilities, capabilityFor } = await import('../src/process/processCapabilities');
     const plan = evaluateCapabilities({ scans: [facts(UTM)] });
@@ -372,12 +496,156 @@ describe('process capabilities and quality checks', () => {
   });
 });
 
+describe('derived classification', () => {
+  async function derive(crs: ResolvedCrs) {
+    const { classifierOptions } = await import('../src/render/class/classifierCues');
+    const { deriveClassification } = await import('../src/render/class/deriveClassification');
+    const t: number[] = [];
+    for (let x = 0; x <= 100; x += 2) for (let y = 0; y <= 100; y += 2) t.push(x, y, 0.01 * x);
+    const positions = Float32Array.from(t);
+    return deriveClassification(positions, t.length / 3, classifierOptions({}, ctxOf(crs)));
+  }
+
+  it.each(GRIDS)('%s: the cell size is in source units and the first warning says how the thresholds were applied', async (name, crs) => {
+    const r = await derive(crs);
+    expect(r.warnings[0]).toBe(`${name} grid units are not ground metres. Horizontal thresholds set in metres were applied in grid units, so the same object can classify differently at another latitude.`);
+    expect(r.warnings.join(' ')).toMatch(/Coarse classification grid \(\d\.\d source units\)/);
+    expect(r.provenance).toMatch(/height-above-ground at \d\.\d\d source units grid/);
+    expect(r.provenance + r.warnings.join(' ')).not.toMatch(/\d m\b/);
+    expect(r.classifier.cues).toContain('grid-units-not-ground-metres');
+    expect(r.classifier.cues).not.toContain('linear-unit-assumed');
+    const utm = await derive(UTM);
+    expect(Array.from(r.codes)).toEqual(Array.from(utm.codes));
+  });
+
+  it('a local survey grid states metres and no grid warning', async () => {
+    const r = await derive(UTM);
+    expect(r.provenance).toMatch(/height-above-ground at \d\.\d\d m grid/);
+    expect(r.warnings.join(' ')).toMatch(/Coarse classification grid \(\d\.\d m\)/);
+    expect(r.warnings.join(' ')).not.toMatch(/Mercator|grid units/);
+    expect(r.classifier.cues).toEqual([]);
+  });
+});
+
 describe('capture type', () => {
-  it.each(GRIDS)('%s: the capture signals get no metre factor', async (_n, crs) => {
+  /** The card's facts for a 200 x 200 unit scan, read through the frame the app resolves. */
+  async function card(crs: ResolvedCrs, pointCount: number, streamed = false): Promise<{ label: string; text: string }> {
+    const { CrsService } = await import('../src/geo/CrsService');
+    const { createInspectorCardRefreshers } = await import('../src/app/inspectorCardRefreshers');
+    const { captureProvenance } = await import('../src/diagnostics/captureProvenance');
+    const info: CrsInfo = { source: 'epsg', epsg: crs.epsg, name: crs.name, isGeographic: false, linearUnit: crs.linearUnit, linearUnitToMetres: crs.linearUnitToMetres, verticalUnitToMetres: 1 };
+    const service = new CrsService({ get: () => undefined, set: () => undefined, clear: () => undefined });
+    service.resolveForScan({ name: 'scan.las', detected: info, source: 'las-vlr' });
+    expect(service.context().epsg).toBe(crs.epsg);
+    captureProvenance.clear();
+    const shown: { label: string; signals: readonly string[] }[] = [];
+    const cards = createInspectorCardRefreshers({ setProvenance: (f: never) => shown.push(f), clearProvenance: () => undefined } as never, () => service.context());
+    if (streamed) cards.refreshProvenanceFromStreaming({ kind: 'copc', sourcePointCount: pointCount, dataBounds: () => [0, 0, 0, 200, 200, 30], crs: () => info } as never);
+    else cards.refreshProvenance({ sourceFormat: 'las', pointCount, bounds: () => ({ min: [0, 0, 0], max: [200, 200, 30] }), metadata: { crs: info } } as never, 'a');
+    captureProvenance.clear();
+    return { label: shown.at(-1)!.label, text: shown.at(-1)!.signals.join(' ') };
+  }
+
+  it.each(GRIDS)('%s: the card states no density, no area and no type read from them', async (_n, crs) => {
+    for (const streamed of [false, true]) for (const n of [4_000_000, 1_200_000]) {
+      const c = await card(crs, n, streamed);
+      expect(c.text).not.toMatch(/pts\/m²| ha\b/);
+      // A COPC file is read as airborne by its format alone.
+      expect(c.label).toBe(streamed ? 'Aerial / airborne LiDAR (ALS)' : 'Unknown capture type');
+    }
+  });
+
+  it('a local survey grid keeps its density, area and capture type', async () => {
+    expect(await card(UTM, 4_000_000)).toMatchObject({ label: 'Drone-mounted LiDAR (UAV ALS)', text: expect.stringContaining('100.0 pts/m² over a 4.0 ha') });
+    expect(await card(UTM, 1_200_000)).toMatchObject({ label: 'Aerial / airborne LiDAR (ALS)', text: expect.stringContaining('30.0 pts/m² over a 4.0 ha') });
+    const ft = crsOf(2263, 'NAD83 / New York Long Island (ftUS)', { linearUnit: 'us-survey-foot', linearUnitToMetres: 1200 / 3937 });
+    expect((await card(ft, 400_000)).text).toContain('pts/m²');
+  });
+
+  it('follows the CRS of the scan that opens, and a corrected CRS, across a grid and a local system', async () => {
+    const { CrsService } = await import('../src/geo/CrsService');
+    const { createCrsCoordinator } = await import('../src/app/crsCoordinator');
+    const { createInspectorCardRefreshers } = await import('../src/app/inspectorCardRefreshers');
+    const { captureProvenance } = await import('../src/diagnostics/captureProvenance');
+    const store = new Map<string, never>();
+    const service = new CrsService({
+      get: (k) => store.get(k),
+      set: (k, o) => { store.set(k, { ...o, updatedAt: 1 } as never); },
+      clear: (k) => { store.delete(k); },
+    });
+    captureProvenance.clear();
+    const cards = createInspectorCardRefreshers({ setProvenance: () => undefined, clearProvenance: () => undefined } as never, () => service.context());
+    let active: object;
+    const coordinator = createCrsCoordinator({
+      crsService: service,
+      getViewer: () => ({ streamingCloud: null, getCloud: () => active, setInspectCoordinateContext: () => undefined }) as never,
+      isViewerReady: () => true, getActiveId: () => 'a', debug: false,
+      onFrameChange: [(src) => cards.refreshProvenanceForFrame(src)],
+    });
+    /** The order an open uses: the capture card first, then the CRS. */
+    const open = (crs: ResolvedCrs): string => {
+      const cloud = {
+        name: `${crs.epsg}.las`, sourceFormat: 'las', pointCount: 4_000_000, bounds: () => ({ min: [0, 0, 0], max: [200, 200, 30] }),
+        metadata: { crs: { source: 'epsg', epsg: crs.epsg, name: crs.name, isGeographic: false, linearUnit: crs.linearUnit, linearUnitToMetres: crs.linearUnitToMetres, verticalUnitToMetres: 1 } },
+      };
+      active = cloud;
+      cards.refreshProvenance(cloud as never, 'a');
+      coordinator.refreshCrsForStaticCloud(cloud as never);
+      return text();
+    };
+    const text = (): string => captureProvenance.fingerprint()!.signals.join(' ');
+    const DENSITY = '100.0 pts/m² over a 4.0 ha';
+    const first = open(UTM);
+    expect(open(crsOf(32633, 'WGS 84 / UTM zone 33N'))).toContain(DENSITY);
+    expect(open(WORLD)).not.toContain('pts/m²');
+    expect(open(UTM)).toContain(DENSITY);
+    captureProvenance.setVerdict('object');
+    coordinator.handleCrsOverride({ epsg: 3857, kind: 'projected' });
+    expect(text()).not.toContain('pts/m²');
+    expect(captureProvenance.verdict()).toBe('object');
+    coordinator.handleCrsOverride({ epsg: null, kind: 'detected' });
+    expect(text()).toContain(DENSITY);
+    captureProvenance.clear();
+    expect(first).not.toContain('Mercator');
+  });
+});
+
+describe('streaming panel', () => {
+  it.each(GRIDS)('%s: the COPC root spacing stays in source units when the panel is given the CRS of the file', async (_n, crs) => {
+    const { spacingRowFor } = await import('../src/ui/StreamingPanel');
+    const info = (c: ResolvedCrs): CrsInfo => ({ source: 'epsg', epsg: c.epsg, name: c.name, isGeographic: false, linearUnit: c.linearUnit, linearUnitToMetres: c.linearUnitToMetres });
+    expect(spacingRowFor('copc', 2.5, info(crs)).value).toBe('2.50 (source units)');
+    expect(spacingRowFor('copc', 2.5, info(UTM)).value).toBe('2.50 m');
+  });
+});
+
+describe('the grid lookups', () => {
+  it('take only the object they can read', async () => {
+    const { mercatorGridOfCrs } = await import('../src/geo/CrsValidation');
+    const { mercatorGridOfContext } = await import('../src/geo/SpatialContext');
     const { captureMetresPerUnit } = await import('../src/app/inspectorCardRefreshers');
-    expect(captureMetresPerUnit(crs)).toBeNull();
-    expect(captureMetresPerUnit(UTM)).toBe(1);
-    expect(captureMetresPerUnit(null)).toBeNull();
+    const { observatoryMetresPerUnit } = await import('../src/app/observatoryLiveDeps');
+    const { profileMetresPerUnit } = await import('../src/app/measurePanelMount');
+    const ctx = ctxOf(WORLD);
+    expect(mercatorGridOfCrs(WORLD)).toBe('World Mercator');
+    expect(mercatorGridOfContext(ctx)).toBe('World Mercator');
+    expect(captureMetresPerUnit(ctx)).toBeNull();
+    // Each call below passes the wrong object. The compiler refuses it.
+    const wrong = (): unknown[] => [
+      // @ts-expect-error a spatial context has no CRS name
+      mercatorGridOfCrs(ctx),
+      // @ts-expect-error a unit record names no CRS
+      mercatorGridOfCrs({ linearUnit: 'metre' }),
+      // @ts-expect-error a resolved CRS carries no verdict
+      mercatorGridOfContext(WORLD),
+      // @ts-expect-error a resolved CRS carries no verdict
+      captureMetresPerUnit(WORLD),
+      // @ts-expect-error a resolved CRS carries no verdict
+      profileMetresPerUnit(WORLD),
+      // @ts-expect-error a frame must say whether it refuses horizontal metres
+      observatoryMetresPerUnit({ crsRevision: () => 1, context: () => ({ linearUnitToMetres: 1, linearUnitKnown: true }) }),
+    ];
+    expect(wrong).toBeTypeOf('function');
   });
 });
 

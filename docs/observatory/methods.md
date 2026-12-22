@@ -423,7 +423,7 @@ state.
 None of its own beyond the ledger's voxel edge `h`, which sets the area
 estimate `h` squared per exposed face (OB-SH-02, `areaSquareMetres` in
 `shadowFrontier.ts`'s `ShadowFrontierResult`, withheld to `null` when the
-linear unit is unknown, OB-INV-10). `exposedFaceCount` (a face, not a voxel,
+linear unit is unknown or its grid units are not ground metres, OB-INV-10). `exposedFaceCount` (a face, not a voxel,
 per qualifying neighbour) is the quantity the area multiplies, not the
 frontier voxel count itself, since one frontier voxel can be adjacent to more
 than one qualifying neighbour.

@@ -199,7 +199,7 @@ function shadowSection(record: ObservationRunRecord | null, nz = 0, onLevel?: (i
     body.append(el('p', { text: `Frontier voxels: ${f.frontierVoxelCount}` }));
     body.append(el('p', { text: `Shadowed voxels: ${record.stateCounts.SHADOWED}` }));
     body.append(el('p', { text: `Not addressed: ${record.stateCounts.UNADDRESSED}` }));
-    body.append(el('p', { text: f.areaSquareMetres != null ? `Frontier area: ${f.areaSquareMetres.toFixed(2)} m²` : 'Frontier area: unresolved (unknown linear unit)' }));
+    body.append(el('p', { text: f.areaSquareMetres != null ? `Frontier area: ${f.areaSquareMetres.toFixed(2)} m²` : `Frontier area: unresolved (${record.source.metresWithheld ?? 'unknown linear unit'})` }));
     if (nz > 0) body.append(sliceControl(nz, onLevel));
   }
   return sectionCard('Shadow', body);

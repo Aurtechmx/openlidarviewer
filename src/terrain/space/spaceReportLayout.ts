@@ -503,7 +503,7 @@ export function noteText(n: SpaceNote, w: ReportWords): string {
     case 'stream': return w.t('noteStream');
     case 'stream-partial': return w.t('noteStreamPartial');
     case 'unit-unverified': return w.t('noteUnitUnverified');
-    case 'grid-not-ground': return w.t(n.spaceKind === 'interior' ? 'noteGridInterior' : 'noteGridObject', { grid: n.grid });
+    case 'grid-not-ground': return w.t(n.spaceKind !== 'interior' ? 'noteGridObject' : n.heightAssumed ? 'noteGridInteriorAssumed' : 'noteGridInterior', { grid: n.grid });
     case 'too-few-points': return w.t('noteTooFewPoints');
     case 'stray-excluded': return w.t('noteStrayExcluded', { count: w.i0(n.count) });
     case 'density-scaled':
