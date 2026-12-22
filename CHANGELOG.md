@@ -163,6 +163,12 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - An image layer and a flight path are placed over a streamed scan.
 - Export ground points says that a streamed scan is not supported.
 - The preview shown while a large LAS or LAZ is indexed carries the coordinate system the file declares, where it read "CRS unknown".
+- Measurements, annotations and saved views placed on the preview of a large LAS or LAZ, and a note still open in its card, stay with the file when the preview ends. They go to the finished scan or to the sample that opens in its place. After a cancelled or failed index build they are held, with a notice, until the same file opens, and Save session writes them even with no scan open.
+- Work picked on a LAS or LAZ streamed beside another scan belongs to the streamed scan, and a session writes it at its own survey coordinates. A session could place it on the other scan. Measurement exports and reports leave it out, with the reason, until the other scans are closed.
+- A session saved on the sample of a large LAS or LAZ can be imported on the finished scan, and the next exports, reports and session include its work.
+- A session that holds work on a streamed LAS or LAZ and on another scan places only the streamed scan's work when that scan is the only one open. The other scan's work and saved views wait for it, and its coordinate system and view are not applied.
+- A distance between two open scans that are not placed in one frame states no figure when one of them is a streamed LAS or LAZ in the same coordinate system.
+- A lasso volume records the up axis it was cut along. A cut and fill on streamed points keeps its figure through a saved session, and a lasso volume on a scan whose up axis changes afterwards is cut again or withheld with the reason, as a drawn volume is.
 - A 32-bit GeoTIFF image layer whose NoData value is written as a rounded decimal, such as -3.40282346639e+38, is drawn with those pixels transparent. They were drawn as data and set the display stretch.
 - The title of a Light or Dark contour map sheet wraps a long file name inside the side panel, where it ran over the panel's edge.
 - The volume finding in the scan report states the held-out coverage of the current grid method (`olv.volume.stockpile-area-grid@6`), 1,203 of 1,800 trials.

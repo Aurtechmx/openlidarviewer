@@ -893,8 +893,8 @@ the streamed scan. A session keeps it. Measurement exports and reports leave it
 out until the other scans are closed. The two scans are not placed in one frame,
 so a measurement with points on both states no figure, and a saved session
 leaves it out and says so. Importing that session with only the streamed scan
-open places the streamed scan's work; the coordinate system and view saved for
-the other scan are not applied.
+open places the streamed scan's work. The other scan's work and saved views are
+held for it, and its coordinate system and view are not applied.
 
 A streamed scan is matched to held work by name, point count (within 0.5%) and
 extent (within 1%), which does not prove it is the same file, so you are asked

@@ -219,6 +219,8 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 
 - You can open a COPC file or a large LAS or LAZ from a review package, from your own copy or the included one, and its findings are restored. A COPC file opened from disk can be included in a package.
 - While a large LAS or LAZ is indexed, its preview shows the coordinate system the file declares.
+- Measurements, annotations and saved views placed on the preview of a large LAS or LAZ stay with the file when the index completes, when a sample opens in its place, and when you cancel. After a cancel they are held until you open the file again.
+- Work on a LAS or LAZ streamed beside another scan is saved in the session at its own survey coordinates. Measurement exports and reports leave it out until the other scans are closed.
 - A 32-bit GeoTIFF whose NoData value is written as a rounded decimal, such as -3.40282346639e+38, is drawn with those pixels transparent.
 - A long file name in a contour map title wraps inside the side panel.
 - The volume finding in the scan report states the coverage measured for the grid method it uses.
