@@ -627,9 +627,10 @@ export async function importSession(
     const streamRecords = (session.projectFrame?.layers ?? []).filter((l) => isPreviewRecord(l.layerId));
     const heldRestore = streamRecords.length > 0 && viewer.streamingCloud ? await loadHeldWorkRestore() : null;
     if (overtaken()) return false;
-    const onStream = !!heldRestore && !!viewer.streamingCloud && heldRestore.streamRecordsFor(
-      { upAxis: session.upAxis, projectOrigin: session.projectFrame!.projectOrigin, layers: streamRecords, measurements: [], annotations: [] },
-      viewer.streamingCloud, streamRecordOf(viewer.streamingCloud)?.sourceOrigin ?? deps.exportOrigin(), matchSessionToScan).length > 0;
+    const openRecords = heldRestore && viewer.streamingCloud ? heldRestore.streamRecordsFor(
+      { upAxis: session.upAxis, projectOrigin: session.projectFrame!.projectOrigin, layers: session.projectFrame!.layers, measurements: [], annotations: [] },
+      viewer.streamingCloud, streamRecordOf(viewer.streamingCloud)?.sourceOrigin ?? deps.exportOrigin(), matchSessionToScan) : [];
+    const onStream = openRecords.some((l) => isPreviewRecord(l.layerId));
     const frameVerified = !!frameMapping && [...frameMapping.byId.values()].some((m) => m.kind === 'resolved');
     // Guard the rebase: a session's geometry is local to the scan it was
     // captured over, so realigning it onto the loaded cloud is only correct when
@@ -758,7 +759,9 @@ export async function importSession(
         : null);
     // The file was accepted for the work it holds on the open stream, and its
     // coordinate system, view and axes are those of another scan.
-    const otherScan = onStream && !frameVerified && !scanVerified;
+    // A sample of the open file is no other scan.
+    const otherScan = onStream && !frameVerified && !scanVerified
+      && !openRecords.some((l) => !isPreviewRecord(l.layerId) && l.sourceName === session.scanSummary?.fileName);
     let work = haveCloud && viewer.clouds().length === 0 && scanVerified ? ownershipModule.withoutSingleScanMarks(session) : session;
     let held: { measurements: Measurement[]; annotations: Annotation[] } = { measurements: [], annotations: [] };
     let waiting = 0;
@@ -769,12 +772,16 @@ export async function importSession(
       held = part.held;
       waiting = part.missing;
     }
-    // A file that records one such stream and no other scan holds that scan's views.
+    // A file that records one such stream and no other scan holds that scan's
+    // views. The views of another scan wait for it, with its other work.
     const [streamRecord] = streamRecords;
-    const streamViews = streamRecord && session.projectFrame!.layers.length === 1
-      ? session.views.map((v): HeldView => ({ layerId: streamRecord.layerId, view: shiftSavedView(v, [0, 1, 2].map((k) => session.origin[k]! - streamRecord.sourceOrigin[k]!) as [number, number, number]) }))
+    const otherRecords = otherScan ? session.projectFrame!.layers.filter((l) => !openRecords.includes(l) && !isPreviewRecord(l.layerId)) : [];
+    const viewRecord = streamRecord && session.projectFrame!.layers.length === 1 ? streamRecord
+      : otherRecords.find((l) => l.sourceName === session.scanSummary?.fileName) ?? otherRecords[0];
+    const waitingViews = viewRecord
+      ? session.views.map((v): HeldView => ({ layerId: viewRecord.layerId, view: shiftSavedView(v, [0, 1, 2].map((k) => session.origin[k]! - viewRecord.sourceOrigin[k]!) as [number, number, number]) }))
       : [];
-    const viewsWait = streamViews.length > 0 && mapping?.byId.get(streamRecord!.layerId)?.kind !== 'resolved';
+    const viewsWait = waitingViews.length > 0 && mapping?.byId.get(viewRecord!.layerId)?.kind !== 'resolved';
     if (viewsWait) work = { ...work, views: [] };
     if (mapping && live) {
       const liveIds = new Set(live.map((l) => l.layerId));
@@ -1083,7 +1090,7 @@ export async function importSession(
     }
     if (held.measurements.length + held.annotations.length > 0 || viewsWait) {
       const named = heldLayerIds(held);
-      if (viewsWait) named.add(streamRecord!.layerId);
+      if (viewsWait) named.add(viewRecord!.layerId);
       holdImportedSessionWork({
         upAxis: session.upAxis,
         projectOrigin: heldFrame ? heldFrame.projectOrigin : [session.origin[0], session.origin[1], session.origin[2]],
@@ -1092,10 +1099,10 @@ export async function importSession(
         // stored heights move only along the axis they were cut along.
         measurements: heldCutAxes(held.measurements, session.upFrame, session.layerId ?? null),
         annotations: held.annotations,
-        ...(viewsWait ? { views: streamViews } : {}),
+        ...(viewsWait ? { views: waitingViews } : {}),
       }, placedIds);
     } else {
-      holdImportedSessionWork(null, placedIds, streamViews);
+      holdImportedSessionWork(null, placedIds, waitingViews);
     }
     placeOnStream = onStream;
     // With no scan open the work waits, in the session's own frame, for its
@@ -1107,7 +1114,7 @@ export async function importSession(
     // into the in-memory shape so restoring by name reapplies the lot. A
     // v6 file's views have no bundle fields, so `buildViewState` returns
     // undefined and they stay exactly the camera-only bookmarks they were.
-    deps.bookmarks.restore(
+    if (!otherScan) deps.bookmarks.restore(
       geo.views.map((v) => {
         const { name, camera, ...state } = v;
         return { name, pose: camera, state: buildViewState(state) };
@@ -1180,11 +1187,12 @@ export async function importSession(
     const restored =
       geo.measurements.length + geo.annotations.length + geo.views.length;
     // Counted apart: held work of a streamed large file is placed when it opens, with no second import.
-    const onRecord = (x: { owner?: WorkOwnership }): boolean => streamRecords.some((l) => l.layerId === x.owner?.layerId);
-    const streamed = { m: held.measurements.filter(onRecord).length, a: held.annotations.filter(onRecord).length, v: viewsWait ? streamViews.length : 0 };
+    const onRecord = (x: { owner?: WorkOwnership }): boolean => [...streamRecords, ...openRecords].some((l) => l.layerId === x.owner?.layerId);
+    const viewsOnStream = viewRecord === streamRecord;
+    const streamed = { m: held.measurements.filter(onRecord).length, a: held.annotations.filter(onRecord).length, v: viewsWait && viewsOnStream ? waitingViews.length : 0 };
     const streamWaits = streamed.m + streamed.a + streamed.v;
     const countedStream = countedWork(streamed.m, streamed.a, streamed.v);
-    waiting -= streamed.m + streamed.a;
+    waiting += (viewsWait && !viewsOnStream ? waitingViews.length : 0) - streamed.m - streamed.a;
     const waitingFor = unmatchedNames({ measurements: held.measurements.filter((x) => !onRecord(x)), annotations: held.annotations.filter((x) => !onRecord(x)) }, work.projectFrame, mapping, 'missing');
     const wantFile = session.scanSummary?.fileName;
     const otherScanNote = otherScan && wantFile ? ` Its view and coordinate system are those of “${wantFile}”, so they were not applied.` : '';

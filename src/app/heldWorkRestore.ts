@@ -60,7 +60,8 @@ const namedLayers = (x: Measurement | Annotation): string[] =>
  * A record of work on a large LAS or LAZ also answers when the open stream is
  * of a file with the same name, declared point count and sampled content
  * fingerprint: the record states the count the header declares and the extents
- * of a sample, and a finished index those of the points it could read.
+ * of a sample, and a finished index those of the points it could read. The
+ * record of a Z-up sample opened as a layer answers on the same three facts.
  * For a COPC or EPT stream, two records answering is no answer.
  */
 export function streamRecordsFor(
@@ -75,10 +76,12 @@ export function streamRecordsFor(
   const b = stream.dataBounds();
   const file = streamRecordOf(stream);
   const reach = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
+  const sameFile = (r: SessionLayerRecord): boolean => !!file?.contentFingerprint && file.contentFingerprint === r.contentFingerprint
+    && nameAndCount(file.sourceFingerprint) === nameAndCount(r.sourceFingerprint) && (isPreviewRecord(r.layerId) || (r.upAxis === 'z' && held.upAxis === 'z'));
   const fits = held.layers.filter((r) => {
     const saved = factsOfFingerprintKey(r.sourceFingerprint);
     const placedOnStream = isPreviewRecord(r.layerId);
-    if (placedOnStream && file?.contentFingerprint && file.contentFingerprint === r.contentFingerprint && nameAndCount(file.sourceFingerprint) === nameAndCount(r.sourceFingerprint)) return true;
+    if (sameFile(r)) return true;
     // Such a record states its own axis and frame, whatever work it is held beside.
     if (!placedOnStream && (stream.kind === 'tiles' || held.upAxis !== 'z')) return false;
     if (!saved || r.upAxis !== 'z' || saved.fileName === '' || saved.sourcePoints === undefined) return false;
@@ -88,7 +91,7 @@ export function streamRecordsFor(
     const summary = { ...saved, ...(r.contentFingerprint ? { contentFingerprint: r.contentFingerprint } : {}) } as SessionScanSummary;
     return match(summary, facts).verdict === 'strong';
   });
-  return fits.length === 1 || fits.every((r) => isPreviewRecord(r.layerId)) ? fits : [];
+  return fits.length === 1 ? fits : fits.filter((r) => isPreviewRecord(r.layerId) || sameFile(r));
 }
 
 /**

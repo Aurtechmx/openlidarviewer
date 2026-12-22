@@ -897,6 +897,29 @@ describe('a session saved on the sample', () => {
       expectWhole(b);
     });
 
+  it.each<[string, (a: App) => void]>([['Cancel', (a) => a.cancel()], ['the index completes', () => {}]])(
+    'goes on the finished scan with the work of a second open of the file, saved after %s', async (_what, end) => {
+      const a = await app();
+      await a.open(() => quota());
+      const o = a.sceneOrigin();
+      a.work.measure.getMeasurements().push({ id: 's', kind: 'distance', name: 'D', closed: false, points: [sub(P1, o), sub(P2, o)] } as unknown as Measurement);
+      await a.open((at) => { place(a, at); end(a); });
+      const doc = a.save();
+      expect(doc.projectFrame?.layers.map((l) => l.sourceName)).toEqual([NAME, NAME]);
+      reset();
+      const b = await app();
+      await b.open(() => {});
+      expect(await runImport(sessionFile(doc), {}, b.io)).toBe(true);
+      await settled();
+      expect(b.work.measure.getMeasurements().map((m) => m.id).sort()).toEqual(['m', 's']);
+      expectPlaced(b, b.sceneOrigin(), '', false);
+      expect(heldSessionWork()).toBeNull();
+      expect(b.toasts.filter((t) => t.includes('waiting for') || t.includes('were not applied'))).toEqual([]);
+      const again = b.save();
+      expect(savedAt(again, 's')).toEqual([P1, P2]);
+      expect(savedAt(again, 'm')).toEqual([P1, P2]);
+    });
+
   it('is held after Cancel when imported on the preview', async () => {
     const doc = await onSample();
     const b = await app();
@@ -945,6 +968,32 @@ describe('a session saved beside a static layer after the build ended', () => {
     const said = b.toasts.find((t) => t.includes('waiting for'))!;
     expect(said).toContain('(“other.las”)');
     expect(said).not.toContain('Saving the session keeps');
+  });
+
+  it('keeps the other scan\'s saved view for that scan, and leaves the views of the open scan alone', async () => {
+    const a = await app({ statics: [OTHER] });
+    staticWork(a);
+    a.bookmarks.add({ pose: { position: [5, 6, 7], target: [1, 2, 3] } as StoredView['pose'] });
+    await a.open((o) => {
+      a.work.measure.getMeasurements().push({ id: 'm', kind: 'distance', name: 'D', closed: false, points: [sub(P1, o), sub(P2, o)], ...pickMarks(a, a.viewer.streamingCloud) } as Measurement);
+      a.cancel();
+    });
+    const doc = a.save();
+    reset();
+    const b = await app();
+    await b.open(() => {});
+    b.bookmarks.add({ pose: { position: [9, 9, 9], target: [8, 8, 8] } as StoredView['pose'] });
+    expect(await runImport(sessionFile(doc), {}, b.io)).toBe(true);
+    await settled();
+    expect(b.work.measure.getMeasurements().map((m) => m.id)).toEqual(['m']);
+    expect(b.views().map((v) => v.pose.target)).toEqual([[8, 8, 8]]);
+    expect(b.toasts.some((t) => t.includes('3 items are waiting for their scans (“other.las”)'))).toBe(true);
+    // The view goes back with the other work when its scan opens.
+    await b.openStatic(OTHER);
+    await settled();
+    const at = b.views().map((v) => add(v.pose.target, b.sceneOrigin()));
+    expect(at).toContainEqual(add([1, 2, 3], OTHER.origin));
+    expect(heldSessionWork()).toBeNull();
   });
 
   it('after Cancel, reads back on the static layer where it was', async () => {
