@@ -116,7 +116,7 @@ describe('validationDeliverableJson', () => {
 });
 
 const studioCtx = (over: Record<string, unknown> = {}) => ({
-  contourMethod: 'olv.contour.generalize@1',
+  contourMethod: 'olv.contour.generalize@2',
   purpose: 'presentation-map',
   interval: 0.5,
   intervalUnit: 'm',
@@ -135,7 +135,7 @@ describe('contourStudioDeliverableJson', () => {
     expect(j.interpolation).toBe('idw');
     expect(j.aggregation).toBe('median');
     expect(j.generalizeToleranceCells).toBe(1.5);
-    expect(j.contourMethod).toBe('olv.contour.generalize@1');
+    expect(j.contourMethod).toBe('olv.contour.generalize@2');
     expect(j.purpose).toBe('presentation-map');
   });
 

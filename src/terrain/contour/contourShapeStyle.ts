@@ -499,7 +499,9 @@ export function styleContourLayer(
   const ringKept = new Uint8Array(count);
   const styledAt = (i: number, epsilon: number): ContourPolyline => {
     const simplified = simplifyPolyline(polylines[i], epsilon);
-    if (polylines[i].closed && simplified.appliedEpsilon < epsilon) ringKept[i] = 1;
+    // Counted only when the lower tolerance kept a vertex the asked one drops.
+    if (polylines[i].closed && simplified.appliedEpsilon < epsilon
+      && simplified.vertices.length !== simplifyAt(polylines[i], epsilon, EVIDENCE_THRESHOLDS.solid).vertices.length) ringKept[i] = 1;
     return chaikinSmooth(simplified, { iterations: recipes[i].iterations });
   };
   const full = recipes.map((r, i) => styledAt(i, r.epsilon));

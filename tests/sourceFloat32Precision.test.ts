@@ -224,10 +224,10 @@ describe('survey coordinates stored as 32-bit floats', () => {
     expect(card.remeasure!().storedStep).toBe('0.250 m (largest)');
   });
 
-  it('degrees stored as 32-bit floats are stated in source units', async () => {
+  it('degrees stored as 32-bit floats are stated in degrees', async () => {
     const cloud = await plyFloat([[-104.5, 28.5, 500], [-104.4, 28.6, 501]]);
     const degrees = { source: 'epsg', epsg: 4326, name: 'WGS 84', isGeographic: true, linearUnit: 'unknown', linearUnitToMetres: 1 } as CrsInfo;
-    expect(reportRow(cloud, degrees)?.value).toMatch(/source units \(largest\)$/);
+    expect(reportRow(cloud, degrees)?.value).toBe('0.00000763 degrees (largest)');
   });
 
   it('is read through the layer: placed, picked, or restored in its own frame', async () => {

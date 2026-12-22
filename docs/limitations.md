@@ -425,8 +425,7 @@ altitude only for EGM96 heights in metres and clamps other heights to ground.
 Apply a geoid model yourself (for NAVD88, GEOID18) for ellipsoidal heights.
 In Mexico, INEGI's
 [GGM25](https://isgeoid.polimi.it/Geoid/America/Mexico/mexico25_g.html) (2025,
-a 1 arc-minute grid, stated accuracy 10 cm inside Mexico) substitutes GGM10. An
-ellipsoidal height minus the GGM25 geoid height is not an NAVD88 height.
+a 1 arc-minute grid, stated accuracy 10 cm inside Mexico) replaces GGM10.
 
 #### Position precision and multi-layer mounting
 
@@ -498,8 +497,10 @@ The lasso base is the 5th percentile of the heights inside the footprint, and in
 an oblique view the footprint is shifted from the drawn outline; draw in plan
 view. That percentile counts points, not area, so on a slope a side sampled more
 densely pulls the base toward its own height and changes the fill; a result
-states an equal-area base when the change is more than 5% of the fill and
-sampling noise does not explain it. On a regular grid of points the ± band's
+states an equal-area base when the estimated change is 5% of the fill or more
+and sampling noise does not explain it. A scan void over the low part of a
+footprint can also raise that statement, and small density differences can go
+unstated. On a regular grid of points the ± band's
 surface term does not cover the shift of the cell medians. A volume saved by an earlier version on a voxel-reduced cloud was
 measured without noise or Withheld filtering and says so when restored; draw it
 again to apply both. A restored volume
@@ -684,8 +685,9 @@ epochs are differenced, so cells under dense vegetation can drop out. Grids
 that do not match exactly are refused, not resampled, and the shared cell is at
 least twice the mean point spacing of the sparser epoch. A change equal to the
 level of detection reads as unchanged, and so does one beyond it by less than
-the single-precision rounding of the two heights, under 0.03 mm for heights
-within 100 m of the scans' lowest height origin.
+the single-precision rounding of the two heights, about 0.05 mm for heights
+within 100 m of the height origin when both scans load near it. A scan loaded
+far from its own heights has a coarser rounding.
 
 A review package records the Compare result as run. Per-cell uncertainty reads
 Unquantified unless every level-of-detection term is known. Gain, loss, net,

@@ -151,7 +151,7 @@ const OPTS = {
   softwareVersion: '9.9.9',
   metricVersion: 'v0.4.1',
   verticalUnitToMetres: 1,
-  contourMethod: 'olv.contour.generalize@1',
+  contourMethod: 'olv.contour.generalize@2',
   deliverablePurpose: 'survey-review',
 } as const;
 
@@ -382,7 +382,7 @@ describe('accuracy — the declared parameters are the parameters that ran', () 
     const result = readyResult();
     const p = buildExportProvenance(result, OPTS);
     const contourOp = processingManifestFromProvenance(p).ops.at(-1);
-    expect(contourOp?.method).toBe('olv.contour.generalize@1');
+    expect(contourOp?.method).toBe('olv.contour.generalize@2');
     expect(contourOp?.params.generalizeToleranceCells).toBe(
       (result.generationParams as unknown as { generalizeToleranceCells: number })
         .generalizeToleranceCells,

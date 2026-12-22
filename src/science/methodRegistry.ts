@@ -596,7 +596,8 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
       '(after minus before) over the cells whose centre lies inside or on the edge of a plan area ' +
       'the user marks as stable (a Keep-inside clip box), counting only cells measured in both epochs. Fewer than 30 cells ' +
       'give no figures. A median beyond the applied level of detection is reported as an offset ' +
-      'that suggests a datum difference or sensor bias. Diagnostic only: nothing is subtracted, ' +
+      'that suggests a datum difference or sensor bias; a median equal to it, within Float32 ' +
+      'rounding, is not. Diagnostic only: nothing is subtracted, ' +
       'and the change totals, classes, threshold and registration term are unchanged.',
     citation: 'Höhle & Höhle (2009), doi:10.1016/j.isprsjprs.2009.02.003 (NMAD as a robust accuracy measure)',
     category: 'change',
@@ -742,20 +743,25 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
     name: 'Douglas–Peucker contour simplification',
     summary:
       'Per-feature Douglas–Peucker line simplification of the analytical contours ' +
-      'at a fixed tolerance, recording per-feature displacement statistics.',
+      'at a fixed tolerance, recording displacement statistics pooled over every ' +
+      'feature. A geometry-product library method: exported generalized contours come ' +
+      'from `olv.contour.generalize` or `olv.contour.generalize.terrain-adaptive`, ' +
+      'neither of which measures displacement.',
     citation: 'Douglas & Peucker (1973), The Canadian Cartographer 10(2):112–122',
     category: 'contour',
     implementation: ['src/terrain/contourStudio/contourGeometryProduct.ts'],
   },
   'olv.contour.generalize': {
     id: 'olv.contour.generalize',
-    version: 1,
+    version: 2,
     name: 'Uniform contour generalization',
     summary:
       'Cartographic generalization at one uniform Douglas–Peucker tolerance across ' +
       'every feature, followed by two iterations of Chaikin corner-cutting. The ' +
       'Chaikin pass moves vertices, so a generalized line is displaced from the ' +
-      'analytical isoline by both steps and not by simplification alone.',
+      'analytical isoline by both steps and not by simplification alone. v2 ' +
+      'simplifies less a ring that would lose its area and a line that would ' +
+      'cross itself or another line; v1 did not check either.',
     citation:
       'Douglas & Peucker (1973), The Canadian Cartographer 10(2):112–122 (uniform-tolerance application); ' +
       'Chaikin (1974), Computer Graphics and Image Processing 3(4):346–349 (corner cutting)',
@@ -771,7 +777,7 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
       'feature by measurement confidence and feature scale: smoothing measured, ' +
       'long contours more and low-confidence or small closed features less: ' +
       'followed by the same two iterations of Chaikin corner-cutting the uniform ' +
-      'variant applies.',
+      'variant applies, with the same check of rings and crossings.',
     citation:
       'Internal composition (per-feature Douglas–Peucker tolerance scaled by terrain confidence and feature scale, then Chaikin corner-cutting); no single source method.',
     category: 'contour',

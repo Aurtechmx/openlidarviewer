@@ -31,7 +31,7 @@ describe('contourExportIntentFromState', () => {
     // Every purpose defaults to the UNIFORM-tolerance simplify, so the stamp is
     // `olv.contour.generalize`; terrain-adaptive is opt-in via generalizeMode.
     expect(intent.methodId).toBe('olv.contour.generalize');
-    expect(intent.methodTag).toBe('olv.contour.generalize@1');
+    expect(intent.methodTag).toBe('olv.contour.generalize@2');
     expect(intent.generalizeMode).toBe('uniform');
     expect(intent.generalizeToleranceCells).toBe(1.0); // strongest preset
     expect(intent.labelsIndexOnly).toBe(true); // presentation maps label index lines only

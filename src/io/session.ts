@@ -2093,6 +2093,9 @@ const GRID_AUTHORITY: ReadonlySet<unknown> = new Set(['measured', 'preview', 'wi
 const finiteFields = (o: Record<string, unknown>, keys: readonly string[]): boolean =>
   keys.every((k) => isFiniteNum(o[k]));
 
+/** Largest base-height difference a volume record restores: above any relief on Earth in metres or feet. */
+const MAX_BASE_OFFSET = 1e5;
+
 /**
  * Parse a persisted volume cut/fill record, or `undefined` when malformed. All
  * numeric fields must be finite; an unknown confidence band is dropped so the
@@ -2179,7 +2182,7 @@ function parseVolumeRecord(v: unknown): VolumeRecord | undefined {
   if (isFiniteNum(v.resultSchema)) record.resultSchema = v.resultSchema;
   if (isFiniteNum(v.baseUncertainty) && v.baseUncertainty >= 0) record.baseUncertainty = v.baseUncertainty;
   // Meaningful only beside the figures it qualifies.
-  if (hasVolumeNums && isFiniteNum(v.equalAreaBaseOffset) && v.equalAreaBaseOffset !== 0) record.equalAreaBaseOffset = v.equalAreaBaseOffset;
+  if (hasVolumeNums && isFiniteNum(v.equalAreaBaseOffset) && v.equalAreaBaseOffset !== 0 && Math.abs(v.equalAreaBaseOffset) <= MAX_BASE_OFFSET) record.equalAreaBaseOffset = v.equalAreaBaseOffset;
   // The layer's unit factors when the session was saved. The restore compares
   // them with the reopened layer's; a record without them is restored as saved.
   if (isFiniteNum(v.horizontalUnitToMetres) && v.horizontalUnitToMetres > 0) record.horizontalUnitToMetres = v.horizontalUnitToMetres;

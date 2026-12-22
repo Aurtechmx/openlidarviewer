@@ -5,7 +5,7 @@
  * simplified less than its style sets.
  */
 import { describe, it, expect } from 'vitest';
-import { applyContourShapeStyle, simplifyPolyline, type ContourShapeStyleOptions, type ContourShapeStyle } from '../src/terrain/contour/contourShapeStyle';
+import { applyContourShapeStyle, simplifyPolyline, styleContourLayer, type ContourShapeStyleOptions, type ContourShapeStyle } from '../src/terrain/contour/contourShapeStyle';
 import { chaikinSmooth } from '../src/terrain/contour/smoothing';
 import { contoursAt } from '../src/terrain/contour/contoursAt';
 import { computeTerrainCore, contoursFromCore } from '../src/terrain/contour/analyseContours';
@@ -92,6 +92,14 @@ describe('a small closed ring', () => {
     const out = simplifyPolyline(flat, 0.5);
     expect(out.vertices).toEqual(flat.vertices);
     expect(out.retainedIndices).toEqual([0, 1, 2, 3]);
+  });
+
+  it('is counted as simplified less only when its shape differs', () => {
+    const style = SIMPLIFYING[2];
+    // Weak vertices are never removed, and this ring encloses no area.
+    const weak = line([v(0, 0, 40), v(1, 0, 40), v(2, 0, 40)], true);
+    expect(styleContourLayer([weak], style[1], style[2]).linesSimplifiedLess).toBe(0);
+    expect(styleContourLayer([thinRing], style[1], style[2]).linesSimplifiedLess).toBe(1);
   });
 
   it('names the source vertices it kept, in order', () => {

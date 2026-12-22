@@ -1689,7 +1689,9 @@ function volumeBaseLevelField(m: Measurement, ctx: MeasurementExportContext, uni
     const value = height === null || !Number.isFinite(vv) || vv <= 0 ? null : roundMeasured(height * vv);
     return value === null ? {} : { [unitsKnown ? key : sourceUnitKey(key)]: value };
   };
-  const pct = equal === null ? undefined : equalAreaFillPercent(m.volume!);
+  // A share of a refused fill is refused with it.
+  const fillRefused = geographicRefuses(m, ctx.geographic, ctx.verticalRefused, ctx.verticalScaleInvalid);
+  const pct = equal === null || fillRefused ? undefined : equalAreaFillPercent(m.volume!);
   return { ...put('base_level_m', level), ...put('equal_area_base_m', equal), ...(pct === undefined ? {} : { equal_area_fill_pct: pct }) };
 }
 

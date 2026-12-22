@@ -236,7 +236,7 @@ describe('where the notice is carried', () => {
     const older = load((v) => { delete v.equalAreaBaseOffset; });
     expect(older.fill).toBe(rec.fill);
     expect(volumeCaveatClauses(older).join()).not.toContain('uneven point density');
-    for (const bad of ['0.1', null, Number.MAX_VALUE * 10, { z: 1 }]) {
+    for (const bad of ['0.1', null, Number.MAX_VALUE * 10, { z: 1 }, 1e300, -2e5]) {
       expect(load((v) => { v.equalAreaBaseOffset = bad; }).equalAreaBaseOffset).toBeUndefined();
     }
     const moved = shiftMeasurement(measurement(rec), [10, 20, 30], 'z').volume!;
@@ -288,6 +288,9 @@ describe('where the notice is carried', () => {
     expect(source.equal_area_base_source).toBe('400.087');
     expect(source.equal_area_base_m).toBeUndefined();
     expect(cells(measurementsToCsv([m], { ...ctx, verticalRefused: true })).equal_area_base_m).toBeFalsy();
+    const refused = cells(measurementsToCsv([m], { ...ctx, geographic: true }));
+    expect(refused.fill_m3).toBeFalsy();
+    expect(refused.equal_area_fill_pct).toBeFalsy();
     const gj = JSON.parse(measurementsToGeoJSON([m], { ...ctx, lonLat: { map: (p) => [p[0] / 1e5, p[1] / 1e5, p[2]], withAltitude: false, altitudeNote: '', datumCaveat: null } })) as { features: Array<{ properties: Record<string, unknown> }> };
     expect(gj.features[0]!.properties).toMatchObject({ equal_area_base_m: 400.087, equal_area_fill_pct: 9 });
   });

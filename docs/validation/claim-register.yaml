@@ -765,28 +765,28 @@ claims:
     algorithm: Douglas-Peucker generalization of the analytical contours
     methodId: olv.contour.generalize
     algorithmVersion: v0.6.x
-    claim: "Analytical contours simplified for legibility, with per-feature displacement recorded."
+    claim: "Analytical contours simplified for legibility at a recorded tolerance. The displacement of the exported lines is not measured."
     currentEvidence: E2_ANALYTICALLY_VERIFIED
     requiredEvidence: E4_CROSS_IMPLEMENTATION_VALIDATED
-    supportingTests: [tests/contourGeometryProduct.test.ts, tests/contourAdaptiveGeneralize.test.ts, tests/benchmark/contourCorrectness.test.ts]
+    supportingTests: [tests/contourGeometryProduct.test.ts, tests/contourAdaptiveGeneralize.test.ts, tests/contourCrossings.test.ts, tests/contourLayerCrossings.test.ts, tests/benchmark/contourCorrectness.test.ts]
     supportingDatasets: [synthetic contour geometry]
     supportingStudies: []
     units: [metres]
     crsDatum: metric
     assumptions: ["depends on DTM validity", "depends on the analytical contours it simplifies"]
-    failureModes: ["tolerance too large collapses a closed ring", "displacement moves a line off the measured iso-elevation"]
+    failureModes: ["a large tolerance flattens small rings and bends", "displacement moves a line off the measured iso-elevation"]
     exportAllowed: true
     userLabel: "Generalized contours"
     softwareStatus: shipping
     evidenceLevel: E2_ANALYTICALLY_VERIFIED
     externalValidationStatus: none
-    approvedClaim: "Contours simplified by Douglas-Peucker at a recorded tolerance, with per-feature displacement measured. The tolerance bounds the simplification step; the Chaikin corner-cutting that follows moves vertices further."
+    approvedClaim: "Contours simplified by Douglas-Peucker at a recorded tolerance. The tolerance bounds the simplification step; the Chaikin corner-cutting that follows moves vertices further. A ring that would lose its area, or a line that would cross itself or another line, is simplified less, and the export states how many lines that is. The displacement of the exported lines is not measured."
     prohibitedClaim: ["survey-grade contours", "cross-implemented contours", "contours agreeing with GDAL within 0.05 m"]
     scope:
       supported: []
       unsupported:
         - "The CONTOURS cross-implementation. That study (OLV-XS-002-CONTOURS-GDAL-PLANE) ran on the ANALYTICAL geometry; generalization deliberately moves vertices away from it, so the 0.05 m agreement does not carry over."
-        - "Iso-elevation position. A generalized vertex is displaced from the elevation it is labelled with, by up to the recorded tolerance."
+        - "Iso-elevation position. A generalized line is displaced from the elevation it is labelled with, by up to the recorded tolerance in the simplification and further in the smoothing."
         - "Real terrain. The evidence is synthetic geometry."
         - "Survey-grade contours."
 

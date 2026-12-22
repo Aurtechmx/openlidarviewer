@@ -76,9 +76,8 @@ given. To measure it, load a smaller tile of the source, or a COPC file.
 
 A binary PLY or PCD, a single-precision E57, a PNTS tile, a glTF and some EPT
 datasets can store each coordinate as a 32-bit float. At easting 400000 such a
-file moves in steps of 0.031 m, and at northing 3200000 in steps of 0.25 m,
-whatever OLV does with it. OLV reads the step at the coordinates the file
-holds, per axis, and uses the coarser of that step and the in-memory one when
+file stores positions 0.031 m apart, and at northing 3200000 0.25 m apart. OLV
+reads the step at the coordinates the file holds, per axis, and uses the coarser of that step and the in-memory one when
 it decides whether a measured figure can be given. A figure withheld for this
 reason says that the file stores 32-bit coordinates: a smaller tile of it holds
 the same steps, so measure on a version with 64-bit or scaled integer

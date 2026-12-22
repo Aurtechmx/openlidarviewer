@@ -18,12 +18,17 @@ export function storedPositionStepText(s: StoredPositionStep): string {
   return `${s.step.toPrecision(3)} m${s.largest ? ' (largest)' : ''}`;
 }
 
-/** The 32-bit step along the coarsest axis, in metres or source units, and that step in metres for the thresholds. */
-function float32Step(s: SourceFloat32Step, ctx: SpatialContext): { step: number; unit: 'm' | 'source units'; metres: number } {
+/** The 32-bit step along the coarsest axis, in its own unit, and that step in metres for the thresholds. */
+function float32Step(s: SourceFloat32Step, ctx: SpatialContext): { step: number; unit: 'm' | 'degrees' | 'source units'; metres: number } {
   const [x, y, z] = s.step;
+  if (ctx.isGeographic) {
+    const degrees = Math.max(x, y);
+    if (degrees * METRES_PER_DEGREE >= z) return { step: degrees, unit: 'degrees', metres: degrees * METRES_PER_DEGREE };
+    return { step: z, unit: 'source units', metres: z };
+  }
   if (!groundMetresPermitted(ctx)) {
     const step = Math.max(x, y, z);
-    return { step, unit: 'source units', metres: ctx.isGeographic ? Math.max(Math.max(x, y) * METRES_PER_DEGREE, z) : step };
+    return { step, unit: 'source units', metres: step };
   }
   const h = ctx.linearUnitToMetres;
   const v = verticalMetresPerUnit(ctx, 'horizontal') ?? h;

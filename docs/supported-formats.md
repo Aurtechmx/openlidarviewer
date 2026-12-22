@@ -230,7 +230,7 @@ E57:
 PLY:
 
 - A PLY opens with position, colour, normals, intensity and classification. An alpha below fully opaque, and any other vertex property (a custom scalar, a list, texture coordinates), is not kept. The open names it, and every export is refused until you allow a reduced copy. Intensity or classification values outside the store's range are kept only by LAS 1.4, as extra bytes.
-- Coordinates declared `float` in a binary body are 32-bit: at survey coordinates they are centimetres to decimetres apart, and measurements finer than that are withheld (see [Coordinate precision](coordinate-precision.md#files-that-store-32-bit-coordinates)). The same applies to `F` 4 fields of a binary PCD. An ASCII body, or `double`, is read in full.
+- Coordinates declared `float` in a binary body are 32-bit: at survey coordinates they are centimetres to decimetres apart, and a figure that such a step leaves uncertain by more than 10 mm is withheld, whatever its length (see [Coordinate precision](coordinate-precision.md#files-that-store-32-bit-coordinates)). The same applies to `F` 4 fields of a binary PCD. An ASCII body, or `double`, is read in full.
 - Refused: a header longer than 64 KiB, an element with records but no properties, a body that cannot be read through the last vertex, and an ASCII body line holding more or fewer values than its element declares or a body holding more or fewer records than the header.
 
 glTF and GLB:
