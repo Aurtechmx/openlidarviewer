@@ -95,6 +95,22 @@ describe('axes and spellings read as the same grid', () => {
     expect(trueNorthFromGridDeg(null, e, n, wkt)).toBeCloseTo(30, 6);
   });
 
+  // `proj -V` on the two WKTs with the scale factor gives convergence -30 at (30, -75) and (-75, 72).
+  it('the ESRI pole names with a scale factor of 1 beside the standard parallel', () => {
+    for (const { esri, rows } of [south, byId('EPSG:3413')]) {
+      const wkt = swap(esri, 'PARAMETER["Standard_Parallel_1"', 'PARAMETER["Scale_Factor",1.0],PARAMETER["Standard_Parallel_1"');
+      expect(polarOrKrovakDefinition(wkt)).toEqual(polarOrKrovakDefinition(esri));
+      expect(trueNorthFromGridDeg(null, rows[0]![2], rows[0]![3], wkt)).toBeCloseTo(30, 6);
+    }
+  });
+
+  it('WKT2 polar axes along the meridians of the central meridian, or both along those of central meridian 0', () => {
+    const { wkt2, rows } = byId('EPSG:3413');
+    const [, , x, y] = rows[0]!;
+    const zero = swap(swap(wkt2, 'south,MERIDIAN[45,', 'south,MERIDIAN[90,'), 'south,MERIDIAN[135,', 'south,MERIDIAN[180,');
+    for (const wkt of [wkt2, zero]) expect(trueNorthFromGridDeg(null, x, y, wkt)).toBeCloseTo(30, 6);
+  });
+
   it('a degree written with fewer digits', () => {
     const wkt = swap(south.gdal, 'UNIT["degree",0.0174532925199433]', 'UNIT["degree",0.0174532925]');
     expect(trueNorthFromGridDeg(null, e, n, wkt)).toBeCloseTo(30, 6);
@@ -140,6 +156,9 @@ describe('a polar stereographic or Krovak WKT that is not certain gets no figure
 
   it('a standard parallel with a scale factor other than 1', () => {
     refused(swap(north.gdal, 'PARAMETER["false_easting"', 'PARAMETER["scale_factor",0.97],PARAMETER["false_easting"'));
+    for (const { esri } of [north, byId('EPSG:3031')]) {
+      refused(swap(esri, 'PARAMETER["Standard_Parallel_1"', 'PARAMETER["Scale_Factor",0.994],PARAMETER["Standard_Parallel_1"'));
+    }
   });
 
   it('polar axes in another orientation', () => {
@@ -149,6 +168,14 @@ describe('a polar stereographic or Krovak WKT that is not certain gets no figure
     refused(`${gdal.slice(0, -1)},AXIS["Easting",EAST],AXIS["Northing",UP]]`);
     refused(swap(north.wkt2, 'AXIS["easting (X)",south,MERIDIAN[45,', 'AXIS["easting (X)",south,MERIDIAN[-135,'));
     refused(swap(north.wkt2, 'AXIS["easting (X)",south', 'AXIS["easting (X)",north'));
+  });
+
+  it('polar axes that follow two different central meridians', () => {
+    refused(swap(north.wkt2, 'south,MERIDIAN[135,', 'south,MERIDIAN[180,'));
+    refused(swap(north.wkt2, 'south,MERIDIAN[45,', 'south,MERIDIAN[90,'));
+    // Central meridian 180 with easting along 90 and northing along 0: a left-handed pair.
+    const at180 = swap(north.wkt2, 'PARAMETER["Longitude of origin",-45', 'PARAMETER["Longitude of origin",180');
+    refused(swap(swap(at180, 'south,MERIDIAN[45,', 'south,MERIDIAN[90,'), 'south,MERIDIAN[135,', 'south,MERIDIAN[0,'));
   });
 
   it('axes in two units, a base CRS in grads, a definition in an extension, cut-off text', () => {

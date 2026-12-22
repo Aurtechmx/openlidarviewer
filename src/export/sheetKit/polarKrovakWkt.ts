@@ -97,7 +97,9 @@ function polarDefinition(method: string, wkt1: boolean, crs: WktNode, p: Params)
   let pole: number, size: string;
   if (method === 'polarstereographicvariantb' || method === 'stereographicnorthpole' || method === 'stereographicsouthpole') {
     // PROJ does not read the variant B name in WKT1, nor the ESRI pole names in WKT2.
-    if (wkt1 === (method === 'polarstereographicvariantb') || !hasOnly(p, ['parallel', 'lon', 'fe', 'fn'])) return null;
+    if (wkt1 === (method === 'polarstereographicvariantb') || !hasOnly(p, ['parallel', 'lon', 'fe', 'fn'], ['scale'])) return null;
+    // The standard parallel sets the scale, so a scale factor beside it has to be 1.
+    if (p.scale !== undefined && p.scale !== 1) return null;
     pole = Math.sign(p.parallel!);
     if (method === 'stereographicnorthpole' && pole !== 1) return null;
     if (method === 'stereographicsouthpole' && pole !== -1) return null;
@@ -124,12 +126,14 @@ function polarDefinition(method: string, wkt1: boolean, crs: WktNode, p: Params)
  * order. Both point away from the pole, so their names tell them apart, and
  * the meridian WKT2 gives each has to be the one its name runs along. A WKT2
  * written by PROJ from a PROJ string or WKT1 gives the meridians of a grid
- * with central meridian 0 at any central meridian, so those pass too.
+ * with central meridian 0 at any central meridian, so those pass too. Both
+ * axes have to follow the same one of the two.
  */
 function polarAxes(axes: readonly WktNode[], pole: number, lon0: number, wkt1: boolean): boolean {
   if (axes.length === 0) return wkt1;
   const outward = pole > 0 ? 'SOUTH' : 'NORTH';
   const seen = new Set<'E' | 'N'>();
+  let centrals = [lon0, 0];
   for (const a of axes) {
     const name = plain(wktNodeName(a));
     const kind = /^(e|x|ex|easting|eastingx|eastinge)$/.test(name) ? 'E' : /^(n|y|ny|northing|northingy|northingn)$/.test(name) ? 'N' : null;
@@ -141,7 +145,8 @@ function polarAxes(axes: readonly WktNode[], pole: number, lon0: number, wkt1: b
       const at = wktFirstNumber(meridian);
       if (dir !== outward || at === undefined || (unit && !near(wktFirstNumber(unit), DEG, 1e-9))) return false;
       const fromCentral = kind === 'E' ? 90 : pole > 0 ? 180 : 0;
-      if (!sameTurn(at, lon0 + fromCentral) && !sameTurn(at, fromCentral)) return false;
+      centrals = centrals.filter((c) => sameTurn(at, c + fromCentral));
+      if (centrals.length === 0) return false;
     } else if (![outward, 'UNKNOWN', 'UNSPECIFIED', 'OTHER', kind === 'E' ? 'EAST' : 'NORTH'].includes(dir)) {
       return false;
     }

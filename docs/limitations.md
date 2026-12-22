@@ -366,7 +366,8 @@ easting and its Y as northing, whatever axis order the WKT states. Krovak in
 its south and west orientated form (EPSG:5513), polar stereographic variant C,
 modified Krovak and south-orientated transverse Mercator are not read from WKT,
 and neither is a polar stereographic or Krovak WKT with a missing or unknown
-parameter.
+parameter, or a polar stereographic WKT that gives a scale factor other than 1
+beside a standard parallel.
 
 #### Longitude and latitude exports
 
