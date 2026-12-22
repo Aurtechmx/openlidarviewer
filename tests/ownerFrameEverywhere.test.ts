@@ -447,3 +447,42 @@ describe('a projected frame that refuses only the vertical (depth-positive-down)
     expect(rows.filter((r) => /not available/.test(r.value)).map((r) => r.name).sort()).toEqual(['height', 'profile', 'slope', 'vol']);
   });
 });
+
+describe('one measurement has the same figures and names in KML, GeoJSON and CSV', () => {
+  const own = (id: string, kind: Measurement['kind'], points: Measurement['points']): Measurement =>
+    ({ id, name: id, kind, points, pickLayers: ['layer-a'], owner: { layerId: 'layer-a', frame: 'project' } });
+  const ms = [
+    own('line', 'distance', [[0, 0, 0], [30, 40, 5]]),
+    own('rise', 'height', [[0, 0, 0], [3, 4, 5]]),
+    own('plot', 'area', [[0, 0, 0], [20, 0, 0], [20, 10, 0], [0, 10, 0]]),
+  ];
+  const FIGURE = /_(m|m2|m3|source|source2|source3|pct|deg)$/;
+  /** The figures of a record under their written names, blanks and vertex heights left out. */
+  const figures = (pairs: Iterable<readonly [string, unknown]>): Record<string, number> => Object.fromEntries(
+    [...pairs].filter(([k, v]) => FIGURE.test(k) && k !== 'elevations_source' && v !== null && v !== '').map(([k, v]) => [k, Number(v)]));
+
+  test.each([
+    ['a metre scan', utm, 'vertical_m'],
+    ['a UTM grid in feet', { ...utm, linearUnit: 'foot', linearUnitToMetres: 0.3048, verticalUnitToMetres: 0.3048 } as CrsInfo, 'vertical_m'],
+    ['a Web Mercator scan', mercator, 'vertical_source'],
+    ['a scan whose unit is not verified', { ...utm, linearUnit: 'unknown' } as CrsInfo, 'vertical_source'],
+  ])('%s', async (_n, crs, heightKey) => {
+    const w = world(crs, utm, { active: 'a', ms });
+    await exportMeasurementsFile('csv', w.deps);
+    await exportMeasurementsFile('geojson', w.deps);
+    const kml = (await kmlOf(w)).text!;
+    expect(w.refusals).toEqual([]);
+    const file = (ext: string): string => w.files.find((f) => f.name.endsWith(ext))!.text;
+    const [header, ...rows] = file('.csv').split('\n').map((l) => l.split(','));
+    const features = JSON.parse(file('json')).features as { properties: Record<string, unknown> }[];
+    ms.forEach((m, i) => {
+      const placemark = kml.split('<Placemark>').find((p) => p.startsWith(`<name>${m.name}</name>`))!;
+      const line = /Measured \(.*?\): ([^&]*)/.exec(placemark)?.[1] ?? '';
+      const inKml = figures([...line.matchAll(/(\w+)=(-?[\d.]+\d|-?\d)/g)].map((x) => [x[1]!, x[2]!] as const));
+      const row = rows.find((r) => r[0] === m.id)!;
+      expect(inKml, m.id).toEqual(figures(Object.entries(features[i]!.properties)));
+      expect(inKml, m.id).toEqual(figures(header!.map((k, c) => [k, row[c]] as const)));
+      if (m.id === 'rise') expect(Object.keys(inKml)).toContain(heightKey);
+    });
+  });
+});

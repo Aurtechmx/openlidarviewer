@@ -205,6 +205,34 @@ describe('a saved view keeps its camera angles', () => {
     expect(Number(/<heading>(.*?)<\/heading>/.exec(kml)![1])).toBeCloseTo(heading, 0);
   });
 
+  describe('beside longitude 180 in a projection that wraps the longitude', () => {
+    /** A view from `dx` map units east of the target, which lies at `lon`, `lat`. */
+    const angles = (epsg: number, lon: number, lat: number, dx: number) => {
+      const [x, y] = proj4(epsgToProj4(epsg)!).forward([lon, lat]);
+      const mapper = resolveLocalToLonLat({ kind: 'projected', epsg, name: `EPSG:${epsg}`, linearUnit: 'metre', linearUnitToMetres: 1 } as never, [x!, y!, 0]);
+      if (!mapper.ok) throw new Error(mapper.reason);
+      const kml = buildKml(input({ annotations: [], measurements: [], viewpoints: [{ name: 'V', position: [dx, 0, 10], target: [0, 0, 0] }], toLonLat: mapper.map }));
+      const read = (tag: string): number => Number(new RegExp(`<${tag}>(.*?)</${tag}>`).exec(kml)![1]);
+      return { heading: read('heading'), tilt: read('tilt'), range: read('range') };
+    };
+
+    it.each([
+      [3857, 179.99999, 1, 0.5, 270], [3857, -179.99999, 1, -0.5, 90],
+      [2193, 179.99999, -40, 0.5, 270], [2193, -179.99999, -40, -0.5, 90],
+    ])('EPSG:%i, target at %f, %f with the eye %f units east has heading %i', (epsg, lon, lat, dx, heading) => {
+      // Grid north of EPSG:2193 is 4.5 degrees from true north there.
+      expect(Math.abs(angles(epsg, lon, lat, dx).heading - heading)).toBeLessThan(5);
+    });
+
+    it.each([[3857, 1], [2193, -40]])('EPSG:%i: an eye across the meridian keeps its heading, tilt and range', (epsg, lat) => {
+      const across = angles(epsg, 179.99999, lat, 50);
+      const inland = angles(epsg, 179.9, lat, 50);
+      expect(across.heading).toBeCloseTo(inland.heading, 0);
+      expect(across.tilt).toBeCloseTo(inland.tilt, 0);
+      expect(across.range).toBeCloseTo(inland.range, 0);
+    });
+  });
+
   it('a step that leaves the range on both sides falls back to the eye-to-target offset', () => {
     const toLonLatNarrow = ([x, y, z]: readonly [number, number, number]): [number, number, number] => {
       if (Math.abs(x) > 20) throw new Error('outside');

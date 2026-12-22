@@ -13,6 +13,8 @@ import { buildExportProvenance, provenanceJson } from '../src/terrain/export/exp
 import { buildTerrainReportContent } from '../src/terrain/export/terrainReportContent';
 import { localizeTerrainReport } from '../src/terrain/export/localizeTerrainReport';
 import { readyStep } from '../src/terrain/export/analysedBasis';
+import { recommendedWorkflows } from '../src/terrain/contour/recommendedWorkflow';
+import { terrainProducts } from '../src/terrain/contour/terrainProducts';
 import type { AnalyseContoursResult } from '../src/terrain/contour/analyseContours';
 import { gentlePlane, METRE_GRID, scanFacts, terrainRunnerHarness } from './helpers/terrainRunnerHarness';
 import { installAnalysePanelDom } from './helpers/analysePanelDom';
@@ -195,11 +197,39 @@ describe('a surface that would otherwise read Good', () => {
     const panel = new AnalysePanel({ getActiveScanId: () => 'scan-1' });
     Object.assign(panel, { _result: r, _resultScanId: 'scan-1' });
     const facts = panel.storyFacts()!;
-    expect(facts.products.filter((p) => p.status === 'Ready').map((p) => p.label)).toContain('Measurements');
+    expect(facts.products.filter((p) => p.status === 'Ready').map((p) => p.label)).toEqual(['Profiles', 'Terrain review']);
     const inputs = gatherScanStoryInputs({
       cloud: null, streaming: null, facts: () => facts, datasetIntelligence: () => null, crs: () => null, streamDecoderOnly: () => false,
     });
     expect(buildScanStory(inputs).bestFor).toEqual(['Profile review', 'Terrain inspection']);
+    expect(buildScanStory(inputs).useCaution).toContain('Measurements');
+  });
+
+  it('grades measurement with caution in the workflow and the products, with the reason, in every language', () => {
+    const plain = terrainAssessment(good({ quality: { readiness: 'previewOnly', reasons: ['Preview only: mean confidence is low.'] } }));
+    expect(recommendedWorkflows(plain).find((w) => w.label === 'Measurement review')).toEqual({ label: 'Measurement review', status: 'good' });
+    const a = terrainAssessment(good({ sourceStep: step }));
+    const workflows = recommendedWorkflows(a);
+    expect(workflows.slice(0, 3)).toEqual([
+      { label: 'Profile analysis', status: 'good' },
+      { label: 'Measurement review', status: 'caution', note: 'source coordinates too coarse for some figures' },
+      { label: 'Surface sampling / inspection', status: 'good' },
+    ]);
+    expect(terrainProducts(a, workflows).find((p) => p.label === 'Measurements')).toMatchObject({ status: 'preview', statusWord: 'Preview', reason: NOTE });
+    const content = buildTerrainReportContent(good({ sourceStep: step }), REPORT_OPTS);
+    expect(content.workflows.find((w) => w.label === 'Measurement review')).toMatchObject({ mark: '⚠' });
+    expect(content.products.find((p) => p.label === 'Measurements')).toMatchObject({ availability: 'Preview' });
+    for (const lang of ['es', 'pt', 'fr', 'de'] as const) {
+      const out = localizeTerrainReport(content, { lang, numberStyle: 'comma' });
+      expect(out.missed, lang).toBeNull();
+      expect(JSON.stringify(out.content.sections), lang).not.toContain('source coordinates too coarse');
+    }
+  });
+
+  it('a partial stream with a coarse step keeps the partial stream note', () => {
+    const quality = { readiness: 'ready', reasons: [], coverageMode: 'resident-only' };
+    const r = good({ dtm: { coverageMode: 'resident-only' }, sourceStep: step });
+    expect(recommendedWorkflows(terrainAssessment(r), quality as never)[1]).toMatchObject({ status: 'caution', note: 'preliminary: partial stream' });
   });
 
   it('names the step in a sentence of its own beside a gate reason, and keeps the gate cause', () => {

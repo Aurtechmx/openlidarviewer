@@ -228,6 +228,44 @@ describe('createToastHost', () => {
     });
   });
 
+  it.each([
+    ['a message comes before it when the dialog opens with it', false, 50, true],
+    ['a message waits when the dialog opens later', false, 400, false],
+    ['a suggestion waits', true, 50, false],
+  ])('phone layout, another card on screen, a dialog opens after the message: %s', (_what, suggestion, opensAt, front) => {
+    overDialogs((dialogs) => {
+      const g = globalThis as { matchMedia?: unknown };
+      g.matchMedia = () => ({ matches: true });
+      const card = new FakeEl('div') as unknown as HTMLElement;
+      const body = new FakeEl('body');
+      for (let el = appTransientLane().front(); el; el = appTransientLane().front()) appTransientLane().release(el);
+      try {
+        appTransientLane().claim(card);
+        const toast = createToastHost(() => body as unknown as HTMLElement);
+        toast.show('Not exported: the reason', suggestion ? { label: 'Go', onClick: () => {} } : undefined);
+        const root = body.children[0];
+        root.box = { left: 0, right: 300, top: 4, bottom: 75 };
+        expect(root.classes.has('olv-lane-wait')).toBe(true);
+        vi.advanceTimersByTime(opensAt);
+        dialogs.push({ left: 0, right: 300, top: 47, bottom: 500 });
+        vi.advanceTimersByTime(100);
+        expect(root.classes.has('olv-lane-wait')).toBe(!front);
+        expect((card as unknown as FakeEl).classes.has('olv-lane-wait')).toBe(front);
+        expect('clear' in root.dataset).toBe(front);
+        // Its own 6 s start when it is on screen; the card returns after it.
+        vi.advanceTimersByTime(5_500);
+        expect(root.classes.has('olv-visible')).toBe(true);
+        vi.advanceTimersByTime(1_000);
+        expect(root.classes.has('olv-visible')).toBe(!front);
+        expect((card as unknown as FakeEl).classes.has('olv-lane-wait')).toBe(false);
+      } finally {
+        appTransientLane().release(body.children[0] as unknown as HTMLElement);
+        appTransientLane().release(card);
+        delete g.matchMedia;
+      }
+    });
+  });
+
   it('dismisses after 6 s for a message and 8 s when an action is present', () => {
     vi.useFakeTimers();
     try {

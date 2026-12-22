@@ -90,6 +90,7 @@ import type { ProfileChartSample } from './types';
 import { UNIT_UNVERIFIED, feetPerMetre, unitLabel, type DisplayUnits, type FootKind } from './format';
 import {
   computeCivilProfileStats,
+  endpointCoveredRange,
   formatGradePercent,
   formatGradeRatio,
   formatGradeDegrees,
@@ -1073,6 +1074,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
         : `${shownSpan(stats.minElevation, stats.maxElevation, k)} ${unit}`;
   const intel = computeProfileSummary(input.samples);
   const gapCount = stats.stations.filter((s) => s.elevation == null).length;
+  const gradeRange = endpointCoveredRange(stats.stations);
   // How the loaded cloud was reduced, if it was: the record's, else the one
   // the series was sampled under. One fact, one answer.
   const reduction: SourceReduction | undefined = input.withheld?.reduction ?? record?.reduction;
@@ -1562,9 +1564,10 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
       item: 'Endpoint gradient',
       value: `${formatGradePercent(stats.meanGrade)}  (${formatGradeRatio(stats.meanGrade)}, ${formatGradeDegrees(stats.meanGrade)})`,
       remark:
-        stats.meanGradeGaps === 0
+        (stats.meanGradeGaps === 0
           ? 'Net grade between the first and last covered stations. Local grades reach the maximum below.'
-          : `Net grade between the first and last covered stations; it spans ${stats.meanGradeGaps} missing ${stats.meanGradeGaps === 1 ? 'station' : 'stations'}, so it is not an observed slope. Local grades reach the maximum below.`,
+          : `Net grade between the first and last covered stations; it spans ${stats.meanGradeGaps} missing ${stats.meanGradeGaps === 1 ? 'station' : 'stations'}, so it is not an observed slope. Local grades reach the maximum below.`)
+        + (gradeRange ? ` The net grade covers ${lenStr(gradeRange.from)} to ${lenStr(gradeRange.to)} of ${lenStr(gradeRange.end)}.` : ''),
     },
     // The card's summary prints the same row, under the same rule.
     ...(pickedRiseShown(input.pickedRiseM, intel.endpointRiseM)

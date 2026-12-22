@@ -222,8 +222,11 @@ describe('confirm dialog touch targets', () => {
       expect(at, query).toBeGreaterThan(-1);
       const block = text.slice(at, text.indexOf('\n}', at));
       expect(block, query).toContain('.olv-modal-x::before { width: 44px; height: 44px; }');
-      expect(block, query).toContain('.olv-bc-close, .olv-shortcuts-close, .olv-wfc-close { min-width: 44px; min-height: 44px; }');
+      expect(block, query).toContain('.olv-bc-close, .olv-shortcuts-close, .olv-wfc-close, .olv-help-close, .olv-verify-backdrop button { min-width: 44px; min-height: 44px; }');
     }
+  });
+  it('names the report verifier dialog by the class its backdrop carries', () => {
+    expect(src('src/ui/reportVerifier.ts')).toContain("backdrop.className = 'olv-verify-backdrop';");
   });
   it('keeps 44 px buttons on any coarse pointer, not only below 768px', () => {
     expect(css('80-modal-system.css')).toMatch(/@media \(pointer: coarse\) \{\s*\.olv-confirm-cancel, \.olv-confirm-ok \{\s*min-height: 44px;/);

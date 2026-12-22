@@ -114,6 +114,19 @@ describe('renderTerrainProducts', () => {
     { label: 'Map sheet', status: 'blocked', statusWord: 'Blocked', glyph: '✕', reason: 'quality gate stopped this surface' },
   ];
 
+  it('calls a grade shared only when every row of the group has it', async () => {
+    const { renderTerrainProducts } = await load();
+    const row = (label: string, status: 'ready' | 'preview', productClass: 'inspection' | 'deliverable'): TerrainProduct =>
+      ({ label, status, statusWord: status === 'ready' ? 'Ready' : 'Preview', glyph: status === 'ready' ? '✓' : '⚠', productClass });
+    const card = renderTerrainProducts([
+      row('Profiles', 'ready', 'inspection'), row('Measurements', 'preview', 'inspection'),
+      row('Contours', 'preview', 'deliverable'), row('Map sheet', 'preview', 'deliverable'),
+    ]) as unknown as FakeEl;
+    expect(card.findAll('olv-analyse-products-group-head').map((h) => h.textContent)).toEqual([
+      'Inspection products', 'Deliverable products: one shared grade',
+    ]);
+  });
+
   it('renders real list semantics: one <ul> with one <li> per product', async () => {
     const { renderTerrainProducts } = await load();
     const card = renderTerrainProducts(PRODUCTS) as unknown as FakeEl;

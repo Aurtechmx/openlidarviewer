@@ -240,6 +240,7 @@ export const TERRAIN_REPORT_TEXT = rows({
   wfContour: ['Contour generation', 'Generación de curvas de nivel', 'Geração de curvas de nível', 'Génération de courbes de niveau', 'Erzeugung von Höhenlinien'],
   wfSheet: ['Map sheet (PDF)', 'Hoja de mapa (PDF)', 'Folha de mapa (PDF)', 'Feuille de carte (PDF)', 'Kartenblatt (PDF)'],
   notePartial: ['preliminary: partial stream', 'preliminar: transmisión parcial', 'preliminar: transmissão parcial', 'préliminaire : flux partiel', 'vorläufig: unvollständiger Datenstrom'],
+  noteCoarse: ['source coordinates too coarse for some figures', 'coordenadas de origen demasiado gruesas para algunas cifras', 'coordenadas de origem grosseiras demais para alguns valores', 'coordonnées source trop grossières pour certaines valeurs', 'Quellkoordinaten für einige Werte zu grob'],
   noteGate: ['quality gate stopped this surface', 'el control de calidad detuvo esta superficie', 'o controle de qualidade barrou esta superfície', 'le contrôle qualité a arrêté cette surface', 'die Qualitätsprüfung hat diese Fläche gestoppt'],
   noteGeoref: ['georeferencing incomplete', 'georreferenciación incompleta', 'georreferenciamento incompleto', 'géoréférencement incomplet', 'Georeferenzierung unvollständig'],
   notePreview: ['preview only: additional validation recommended', 'solo vista previa: se recomienda validación adicional', 'somente prévia: recomenda-se validação adicional', 'aperçu seulement : validation supplémentaire recommandée', 'nur Vorschau: zusätzliche Validierung empfohlen'],

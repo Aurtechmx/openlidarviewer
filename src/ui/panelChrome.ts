@@ -513,7 +513,7 @@ export function createToastHost(host: () => HTMLElement = () => document.body): 
     // turn; on a larger screen the toast takes the front from the first-use
     // hint, which returns after it.
     const lane = appTransientLane();
-    lane.claim(shown, () => {
+    const onFront = (): void => {
       if (timer !== null) clearTimeout(timer);
       liftAboveNavbar(shown);
       // Only the time on screen counts: a dialog can hold the toast out of sight.
@@ -535,19 +535,29 @@ export function createToastHost(host: () => HTMLElement = () => document.body): 
         cancelHide = hideWhenFocusLeaves(shown, () => hide(shown));
       };
       timer = setTimeout(tick, step);
-    }, {
+    };
+    // Sent back behind the Project card: the timer stops, so the toast is
+    // not dropped while it waits, and restarts when it returns.
+    const onBack = (): void => {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+    };
+    lane.claim(shown, onFront, {
       // A tool hint the user asked for takes the front, and so does a message
       // raised over an open dialog; a passive notice waits its turn, and so
       // does a suggestion, which the dialog hides.
       first: first || (over && !suggestion) || !lane.active(),
       allLayouts: true,
-      // Sent back behind the Project card: the timer stops, so the toast is
-      // not dropped while it waits, and restarts when it returns.
-      onBack: () => {
-        if (timer !== null) clearTimeout(timer);
-        timer = null;
-      },
+      onBack,
     });
+    if (suggestion || lane.front() === shown) return;
+    // A message waiting behind another card takes the front when a dialog
+    // opens with it. Reaching the front earlier replaces this timer.
+    timer = setTimeout(() => {
+      timer = null;
+      over = openDialogs().length > 0;
+      if (over) lane.claim(shown, onFront, { first: true, allLayouts: true, onBack });
+    }, OPENS_WITH_MS);
   }
 }
 

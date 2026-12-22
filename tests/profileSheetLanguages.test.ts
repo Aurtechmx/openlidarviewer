@@ -65,6 +65,9 @@ const STATES: Record<string, object> = {
   outside: { extras: extras({ returns: { count: 3, chainageM: [1, 50, 90], heightM: [100, 900, 100], ground: [1, 0, 1] } }) },
   thinned: { extras: extras({ returns: { count: 3, chainageM: [1, 50, 90], heightM: [100, 101, 100], accepted: 9 } }) },
   gapEnd: { samples: wave(64, 120, 2, 9).map((s, i) => (i === 63 ? { ...s, height: Number.NaN } : s)) },
+  openStart: { samples: wave(64, 120, 2).map((s, i) => (i < 3 ? { ...s, height: Number.NaN } : s)) },
+  openEndsFeet: { unitSystem: 'imperial', samples: wave(64, 120, 2, 1).map((s, i) => (i < 3 || i > 60 ? { ...s, height: Number.NaN } : s)) },
+  openEndsUnverified: { unitSystem: 'unverified', crs: null, samples: wave(64, 120, 2).map((s, i) => (i < 3 || i > 60 ? { ...s, height: Number.NaN } : s)) },
   feet: { unitSystem: 'imperial' },
   unverified: { unitSystem: 'unverified', crs: null, verticalDatum: null, corridorWidthM: null, groundPercentile: null },
   noDatum: { verticalDatum: null, crs: null },
@@ -183,6 +186,20 @@ describe('the profile set in every export language', () => {
         noOverlap(ts);
       }, 60_000);
     }
+
+    it(`${locale.lang}: the endpoint gradient states the part of the line it covers, and the notes keep to one sheet`, async () => {
+      const w = profileWords(locale);
+      const at = (n: number): string => `${((n * 120) / 63).toFixed(2)} m`;
+      for (const paper of ['a3', 'tabloid'] as const) for (const [from, to] of [[0, 55], [3, 63], [3, 55]] as const) {
+        const samples = wave(64, 120, 2, 9).map((s, i) => (i < from || i > to ? { ...s, height: Number.NaN, count: 0 } : s));
+        const { ts, missed } = await drawn(base({ locale, paper, samples, deliverable: OWN }));
+        expect(missed).toEqual([]);
+        noOverlap(ts);
+        const all = ts.map((t) => t.text);
+        expect(all.join(' ')).toContain(w.say('rEndpointRange', { t_a: '', p: at(from), q: at(to), c: '120.00 m' }).trim());
+        expect(all).not.toContain(w.say('technicalNotesMore'));
+      }
+    }, 60_000);
 
     it(`${locale.lang}: sheet one gives the count of returns when the notes do not all fit`, async () => {
       const { ts } = await drawn(base({ ...STATES.thinned, samples: wave(64, 120, 2, 9), locale }));

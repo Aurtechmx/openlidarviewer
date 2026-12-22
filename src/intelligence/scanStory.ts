@@ -550,8 +550,8 @@ export function buildScanStory(i: ScanStoryInputs): ScanStory {
   // With no Ready product, a Preview or Limited surface still has the uses the
   // terrain report's Best for row names, so the Story and the report give one
   // answer. Use with caution still lists the products as preliminary, as the
-  // report does. A surface capped by the source step always takes them, because
-  // its Ready products include Measurements.
+  // report does. A surface capped by the source step always takes them, so both
+  // name its uses in the same words.
   const reportBestFor = i.sourceStepCap ? STEP_BEST_FOR : i.surfaceTier === 'Preview' ? PREVIEW_BEST_FOR : i.surfaceTier === 'Limited' ? LIMITED_BEST_FOR : null;
   const bestFor = (ready.length === 0 || i.sourceStepCap) && !stale && reportBestFor && products.length > 0
     ? reportBestFor

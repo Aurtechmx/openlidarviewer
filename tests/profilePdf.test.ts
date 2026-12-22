@@ -949,8 +949,20 @@ describe('endpoint gradient on the sheet', () => {
     expect(text).not.toContain('Mean grade');
   });
 
+  it.each([
+    ['both ends', [0, 4], 'The net grade covers 2.00 m to 6.00 m of 8.00 m.'],
+    ['the start', [0], 'The net grade covers 2.00 m to 8.00 m of 8.00 m.'],
+    ['the end', [4], 'The net grade covers 0.00 m to 6.00 m of 8.00 m.'],
+  ])('states the covered part of the line when %s of it has no ground', async (_n, missing, sentence) => {
+    const samples = ramp(5).map((s, i) => (missing.includes(i) ? { ...s, height: NaN } : s));
+    const text = drawnPdfProse(await buildProfilePdf({ name: 'Open', samples, generatedAt: FIXED_DATE }));
+    expect(text).toContain(sentence);
+    expect(text).not.toContain('missing station');
+  });
+
   it('adds no gap wording when every station between the endpoints is covered', async () => {
     const text = drawnPdfProse(await buildProfilePdf({ name: 'Whole', samples: ramp(5), generatedAt: FIXED_DATE }));
+    expect(text).not.toContain('net grade covers');
     expect(text).toContain('Endpoint gradient');
     expect(text).not.toContain('missing station');
   });

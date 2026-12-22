@@ -703,6 +703,12 @@ function eyeAboveTarget(v: KmlViewpoint, input: KmlExportInput): number {
   return (v.position[2] - v.target[2]) * ((input.verticalScaleInvalid ? undefined : input.verticalUnitToMetres) ?? input.unitToMetres);
 }
 
+/** Degrees of longitude from `from` to `to`, the short way across the 180° meridian. */
+function longitudeStep(from: number, to: number): number {
+  const d = to - from;
+  return d - 360 * Math.round(d / 360);
+}
+
 /** A step, in projected CRS units, long enough for the map conversion to resolve its direction. */
 const HEADING_STEP = 100;
 
@@ -739,7 +745,7 @@ function lookAngles(v: KmlViewpoint, input: KmlExportInput): { heading: string; 
   /** East and north in metres of `k` times the eye-to-target offset, ending at the target. */
   const look = (k: number): [number, number] => {
     const from = input.toLonLat([target[0] - dx * k, target[1] - dy * k, target[2]]);
-    return [(at[0] - from[0]) * metresPerDegreeLongitude(at[1]), (at[1] - from[1]) * metresPerDegreeLatitude(at[1])];
+    return [longitudeStep(from[0], at[0]) * metresPerDegreeLongitude(at[1]), (at[1] - from[1]) * metresPerDegreeLatitude(at[1])];
   };
   const deg = 180 / Math.PI;
   const [east, north] = input.geographic ? look(1) : lookDirection(look, HEADING_STEP / length);
@@ -752,7 +758,7 @@ function lookAngles(v: KmlViewpoint, input: KmlExportInput): { heading: string; 
 function viewpointPlacemark(v: KmlViewpoint, input: KmlExportInput): string {
   const eye = input.toLonLat(v.position);
   const anchor = v.target ? input.toLonLat(v.target) : eye;
-  const dLon = eye[0] - anchor[0];
+  const dLon = longitudeStep(anchor[0], eye[0]);
   const dLat = eye[1] - anchor[1];
   // The eye-to-target distance in metres: the planar great-circle estimate
   // combined with the height difference, with a 1 m floor. A viewpoint hint,

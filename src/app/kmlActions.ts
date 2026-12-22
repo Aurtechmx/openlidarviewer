@@ -47,7 +47,7 @@ import type { KmlExportInput, KmlSiteOutline, KmlViewpoint } from '../export/kml
 import type { GeoExportContext } from './reportExport';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import { mercatorGridOfCrs } from '../geo/CrsValidation';
-import { spatialContextFrom, type SpatialUpAxis } from '../geo/SpatialContext';
+import { groundMetresPermitted, spatialContextFrom, type SpatialUpAxis } from '../geo/SpatialContext';
 import type { Annotation } from '../render/annotate/types';
 import type { Measurement, Vec3 } from '../render/measure/types';
 import type { loadKmlExport } from '../lazyChunks';
@@ -155,27 +155,11 @@ export interface KmlActionDeps {
 const NOT_SURVEY_GRADE =
   'Estimates only: not survey-grade. Validate against ground control where survey-grade accuracy is required.';
 
-/**
- * Whether a length in this frame may be labelled metres.
- *
- * Requires a PROJECTED frame with a declared linear unit. A geographic frame is
- * excluded on its own terms: its coordinates are angular, so there is no scalar
- * metres-per-unit to apply, and 0.001 degrees is not a distance a factor of 1
- * turns into metres.
- */
-function linearScaleIsMetric(resolved: ResolvedCrs | null): boolean {
-  return resolved != null
-    && resolved.kind === 'projected'
-    && spatialContextFrom(resolved).linearUnitKnown
-    && Number.isFinite(resolved.linearUnitToMetres)
-    && resolved.linearUnitToMetres > 0;
-}
-
-/** The unit the file states for its figures. On a Mercator grid only heights are written, so the label says which unit is theirs. */
-function kmlUnitLabel(resolved: ResolvedCrs | null): string {
-  if (!linearScaleIsMetric(resolved)) return 'source units (scale unverified)';
-  const grid = mercatorGridOfCrs(resolved);
-  return grid === null ? 'm' : `heights in m; ${grid} grid units are not ground metres`;
+/** The unit the file states for its figures, with the reason when they are in source units. */
+function kmlUnitLabel(resolved: ResolvedCrs | null, metres: boolean): string {
+  if (metres) return 'm';
+  const grid = resolved === null ? null : mercatorGridOfCrs(resolved);
+  return `source units (${grid === null ? 'scale unverified' : `${grid} grid units are not ground metres`})`;
 }
 
 /** True when the resolved CRS is a real-world frame (projected / geographic). */
@@ -338,6 +322,7 @@ export async function exportSiteKml(deps: KmlActionDeps): Promise<void> {
   // copy below is moved into the scene frame.
   const stepsOf = activeScanPositionSteps(deps.sceneOffset?.() ?? null, deps.sourceScan ? float32SourceOf(...deps.sourceScan()) : null);
   const stepsById = new Map(owned.own.map((m) => [m.id, stepsOf(m)]));
+  const unitsVerified = groundMetresPermitted(spatialContextFrom(crs));
   const input: KmlExportInput = {
     positionSteps: (m) => stepsById.get(m.id) ?? null,
     annotations: notes.own.map((a) => inSceneFrame(structuredClone(a), d)),
@@ -352,9 +337,10 @@ export async function exportSiteKml(deps: KmlActionDeps): Promise<void> {
     // projected frame with a known unit converts; a local or unknown-unit scan
     // has an inert factor of 1, and an angular frame has no scalar factor at
     // all, so neither may be published as metres in a file a reader will take
-    // at face value.
-    unitsVerified: linearScaleIsMetric(crs),
-    unitLabel: kmlUnitLabel(crs),
+    // at face value. The rule is the one the GeoJSON and the CSV follow, so a
+    // Web Mercator grid gives its figures in source units in all three.
+    unitsVerified,
+    unitLabel: kmlUnitLabel(crs, unitsVerified),
     up: deps.worldUp(),
     unitToMetres: deps.unitToMetres(),
     // The RESOLVED vertical unit, not the measurement controller's. That one

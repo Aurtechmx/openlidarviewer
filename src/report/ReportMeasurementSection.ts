@@ -31,6 +31,7 @@ import {
   profileSampleCovered,
   // The profile sheet's endpoint gradient, printed here as the net grade.
   computeCivilProfileStats,
+  endpointCoveredRange,
 } from '../render/measure/profileStations';
 // Area formatting is single-sourced from the live measurement formatter so a
 // polygon reads the same units in the PDF report as on the overlay — the same
@@ -329,12 +330,11 @@ function buildProfileExtras(
 
   // The net grade covers only the part of the line between the first and last
   // covered stations, so a line whose ends have no ground states that part.
-  const covered = ends?.stations.filter((s) => s.elevation !== null) ?? [];
-  const lineEnd = ends?.stations.at(-1)?.chainage ?? 0;
+  const range = ends ? endpointCoveredRange(ends.stations) : null;
   const chainageText = (v: number): string =>
-    verified ? formatLengthInBandOf(v * f, lineEnd * f, system, foot) : formatLinear(v * f, system, verified, foot);
-  const netRange = covered.length > 1 && (covered[0]!.chainage !== ends!.stations[0]!.chainage || covered.at(-1)!.chainage !== lineEnd)
-    ? `, ${chainageText(covered[0]!.chainage)} to ${chainageText(covered.at(-1)!.chainage)} of ${chainageText(lineEnd)}`
+    verified ? formatLengthInBandOf(v * f, range!.end * f, system, foot) : formatLinear(v * f, system, verified, foot);
+  const netRange = range
+    ? `, ${chainageText(range.from)} to ${chainageText(range.to)} of ${chainageText(range.end)}`
     : '';
 
   const signPrefix = (v: number): string => (v >= 0 ? '+' : '');

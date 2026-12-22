@@ -40,7 +40,7 @@ import { profileSampleCovered } from './civilProfileStats';
 
 /** The coverage rule and the section figures, re-exported for the report builder. */
 export { profileSampleCovered };
-export { computeCivilProfileStats } from './civilProfileStats';
+export { computeCivilProfileStats, endpointCoveredRange } from './civilProfileStats';
 import {
   buildProfileFrame,
   positionAtProfileChainage,

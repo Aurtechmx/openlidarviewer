@@ -92,7 +92,9 @@ as its points allow, and so is a file stored about a survey origin that it decla
 Terrain analysis reads the same step, taking the coarsest of the scans in the
 run. When it passes 10 mm on any axis the surface is graded Preview at best, its
 exports are marked exploratory, and the reason states the step in the scan's
-unit and in metres. The DEM README, the GeoTIFF metadata
+unit and in metres. The terrain products list grades Measurements as Preview
+too, because figures along a coarse axis are withheld. The DEM README, the
+GeoTIFF metadata
 (`SOURCE_COORDINATE_STEP`), the JSON provenance and the terrain report state it
 too. The run and the export are not refused, because a smaller tile of the file
 holds the same steps. On a Web Mercator scan the metres are ground metres at the
