@@ -167,6 +167,9 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - Work picked on a LAS or LAZ streamed beside another scan belongs to the streamed scan, and a session writes it at its own survey coordinates. A session could place it on the other scan. Measurement exports and reports leave it out, with the reason, until the other scans are closed.
 - A session saved on the sample of a large LAS or LAZ can be imported on the finished scan, and the next exports, reports and session include its work.
 - A session that holds work on a streamed LAS or LAZ and on another scan places only the streamed scan's work when that scan is the only one open. The other scan's work and saved views wait for it, and its coordinate system and view are not applied.
+- A session saved with a large LAS or LAZ streamed beside other layers restores its saved views, camera and clip box at their survey position on that scan. They came back displaced by the distance between the two scans' origins. A session saved by v0.7.2 does not say which scan a view was made on, so its views are read as views of the streamed scan.
+- A session records the scan each saved view was made on when several are open, and a view whose scan is not open waits for it.
+- The recovery journal keeps the saved views of a scan that is not open. When the entry would pass its size limit, the views are left out and the measurements and annotations stay.
 - A distance between two open scans that are not placed in one frame states no figure when one of them is a streamed LAS or LAZ in the same coordinate system.
 - A lasso volume records the up axis it was cut along. A cut and fill on streamed points keeps its figure through a saved session, and a lasso volume on a scan whose up axis changes afterwards is cut again or withheld with the reason, as a drawn volume is.
 - A 32-bit GeoTIFF image layer whose NoData value is written as a rounded decimal, such as -3.40282346639e+38, is drawn with those pixels transparent. They were drawn as data and set the display stretch.
@@ -174,14 +177,19 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - The volume finding in the scan report states the held-out coverage of the current grid method (`olv.volume.stockpile-area-grid@6`), 1,203 of 1,800 trials.
 - The buttons of the review, attachment, flight path, checkpoint and ground points dialogs and of the image layer rows have the app's button style.
 - The Survey Summary and Technical Report give a profile's net grade from the first and last sampled stations with ground, as the profile sheet does, and state how many stations between them are missing. A line that crossed a building or another gap got the grade of the covered parts only: -2.00% for a line that falls 4.88%.
+- The net grade in those reports, and the endpoint gradient in the profile sheet's technical notes, state the covered part of the line when an end has no ground, as in "10.000 m to 90.000 m of 100.00 m".
 - The profile sheet says that a gap has no accepted return, and names the classes left out. It said there were no returns. Returns drawn counts the returns inside the plotted range and states how many lie outside it.
 - The measurement CSV, GeoJSON, KML, JSON report and findings withhold fill, cut and net where the Measure panel does, when a file's 32-bit coordinates cannot resolve the footprint.
 - Save session works in a tab left open while a new version is uploaded, once the files it needs have loaded in the background. They load after a scan opens.
 - A LAS export of a streamed COPC or EPT display sample names the fields it writes as 0, such as scan angle and user data, in the export summary and in the file.
 - A LAS 1.2 export of a streamed COPC display sample asks for Allow class numbers to change meaning when it holds a class whose meaning differs, as an export of a loaded file does.
 - Reproject is refused when OLV has no projection definition for the source or target EPSG code. A scan with a declared height unit was written in its source coordinates, with a warning.
+- Scans in World Mercator (EPSG:3395), PDC Mercator (EPSG:3832) and Mercator 41 (EPSG:3994) give no ground lengths, areas, slopes, densities or volumes, as Web Mercator scans do, and the reason names the grid. A grid metre there is not a ground metre: at 60° N, 100 m on the World Mercator grid are about 50 m on the ground. Terrain analysis and Compare elevation refuse these three grids.
+- On those grids and on Web Mercator, the Profile Workbench, the dataset story, the capture card, the space and object reports, the feature candidates, the ground points export, the cursor readout and the scan QA give plan figures in source units or leave them out. They gave grid units as metres.
+- Web Mercator is recognised when a file names it as Esri software does, such as WGS_1984_Web_Mercator_Auxiliary_Sphere, with no EPSG code. Such a scan was measured in ground metres.
+- Mercator grids made for one area, such as EPSG:3002, 5330 and 5641, are measured in metres.
 - An ESRI or GRASS ASCII raster grid, and an E57 with no valid points, are refused with their own reason.
-- A terrain surface from a file that stores its coordinates as 32-bit floats in steps over 10 mm is graded Preview at best, and its exports are marked exploratory. The verdict, the terrain report, the DEM README, the GeoTIFF metadata and the JSON provenance state the step. The surface could be graded Good.
+- A terrain surface from a file that stores its coordinates as 32-bit floats in steps over 10 mm is graded Preview at best, and its exports are marked exploratory. The verdict, the terrain report, the DEM README, the GeoTIFF metadata and the JSON provenance state the step, and measurement is graded with caution. The surface could be graded Good.
 - A LAS, LAZ, XYZ, ASC, PLY or OBJ export, the text file beside a CSV, and the export summary state the step of 32-bit source coordinates when it is over 1 mm. A LAS at 0.001 m scale can hold points 0.25 m apart.
 - Choosing another export format clears the warnings of the last export and the refusal of a write in the earlier format. A refusal that holds for every format, such as too little memory, stays.
 - Batch convert checks the target EPSG code of a Reproject before the run, and disables Convert with the reason when OLV has no projection definition for it.
@@ -189,17 +197,19 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - Map sheets in Spanish, Portuguese, French and German print true bearings, the true-north offset and the up axis in the sheet's language.
 - The drainage sheet prints the EPSG code once, and its count of shallower hollows on one line.
 - The Site KML writes the heading and tilt of each saved view, and its distance from the target in metres. It wrote heading 0 and tilt 45 for all of them.
+- The Site KML gives measured figures in source units, with names such as `area_source2`, where the GeoJSON and CSV do: on a scan whose unit is not verified and on a Mercator grid.
 - The review panel prints the date from a scan's GPS time in that scan's line, with its source.
 - An image layer that does not meet the scan shows a message, and the camera stays on the scan.
 - Choosing Distance right after Measure opens keeps the tool on, as the Quick start guide describes. It closed the Measure bar.
 - View capture of a scan whose coordinate system is an EPSG code without WKT is a placed top-down ZIP with its world file and projection. A capture that cannot be placed has `-view-capture` in its name, and a message gives the reason. It was named orthographic and gave none.
 - Image exports started one after another run in turn, and a notice says when one is waiting. A second export could leave the scene in the wrong colours.
+- An image whose world file cannot be packaged is saved with a message that says so.
 - Opening a session shows its units and leaves the stored unit preference unchanged. An imperial session opened in metric.
 - The Colour by chip and caption match the colouring shown after a session or earlier work is restored.
 - A suggestion is not drawn over an open dialog, and neither is a message that was on screen before the dialog and would cover it. Both appear when the dialog closes. A message raised with a dialog, or while one is open, is shown at the top edge.
 - The annotations list shows the title of a row that has a severity badge and a linked measurement.
 - The Clip page and both guides name the Isolate this box step.
-- The close button of a dialog, of batch convert, of the shortcut sheet and of the workflow recorder settings has a touch area of at least 44 px on phones and touch screens.
+- The close buttons of dialogs, Help, batch convert, the shortcut sheet and the workflow recorder settings, and the buttons of the report check, have a touch area of at least 44 px on phones and touch screens.
 - The mark of a blocked step in Contour Studio has dark text on its light background.
 - A review package in which a file's local header, through its extra field or a UTF-8 name, places the file's data over the next file or the central directory is refused, so two files cannot read the same bytes.
 - A GeoTIFF image layer whose strip or tile holds less data than the image needs is refused instead of drawn with the missing pixels filled with zeros. An internal mask with tiles larger than 4096 pixels, a short block table, a compression other than none, LZW or Deflate, or more than 1 bit per pixel is refused. Field values the reader does not use are not loaded, a repeated field keeps its first entry, and directories whose field values together exceed 256 MiB are refused.
