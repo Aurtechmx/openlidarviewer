@@ -516,6 +516,7 @@
 .olv-review-source, .olv-review-finding {
   display: flex; flex-direction: column; gap: var(--space-xs);
   padding: var(--space-sm) 0; border-top: 0.5px solid var(--hairline);
+  font-size: var(--text-sm);
 }
 .olv-review-status { font-size: var(--text-sm); }
 .olv-review-bad { color: var(--warn); }
