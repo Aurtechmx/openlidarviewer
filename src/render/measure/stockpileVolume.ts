@@ -52,6 +52,7 @@ import { capConfidenceByCoverage } from './measureDerivations';
 import { interpolatedSharePercent, outsideSharePercent } from './volumeSupportRules';
 import { WelfordStats } from '../../process/numerics';
 import { quantileSorted } from '../../terrain/quantile';
+import { densityShiftedBase } from './stockpileBaseWeighting';
 
 /** How the base (reference) height under the pile is chosen. */
 export type BasePlaneMode =
@@ -135,6 +136,12 @@ export interface StockpileBreakdown {
   readonly baseMode: BasePlaneMode;
   /** 1σ uncertainty of the base height, m (0 for an explicit base). */
   readonly baseUncertainty: number;
+  /**
+   * The base with the footprint counted by area rather than by point, present
+   * only for a lowest-percentile base that uneven point density moves by more
+   * than 5% of the fill (stockpileBaseWeighting.ts). The volume uses `baseZ`.
+   */
+  readonly equalAreaBaseZ?: number;
   /** Mean pile thickness above the base across inside points, m. */
   readonly meanThickness: number;
   /** Sample std (n−1) of the per-point thickness, m. */
@@ -247,6 +254,8 @@ export function stockpileVolume(input: StockpileInput): StockpileVolumeResult {
   const upLen = Math.hypot(up[0], up[1], up[2]) || 1;
   const n = input.positions.length / 3;
   const insideHeights: number[] = [];
+  const insideX: number[] = [];
+  const insideY: number[] = [];
   for (let i = 0; i < n; i++) {
     const px = input.positions[i * 3];
     const py = input.positions[i * 3 + 1];
@@ -262,6 +271,8 @@ export function stockpileVolume(input: StockpileInput): StockpileVolumeResult {
       hy = px * basis.north[0] + py * basis.north[1] + pz * basis.north[2];
     }
     if (!pointInPolygon2D(hx, hy, projPoly)) continue;
+    insideX.push(hx);
+    insideY.push(hy);
     insideHeights.push(zUp ? pz : (px * up[0] + py * up[1] + pz * up[2]) / upLen);
   }
 
@@ -339,6 +350,9 @@ export function stockpileVolume(input: StockpileInput): StockpileVolumeResult {
 
   const volume = v.fill;
   const relativeError = volume > 0 ? sigma / volume : 0;
+  const equalAreaBaseZ = baseMode === 'lowest-percentile'
+    ? densityShiftedBase({ xs: insideX, ys: insideY, zs: insideHeights }, projPoly, basePct, { base: baseZ, coveredArea: covered, fill: volume })
+    : undefined;
   // `v.densityNative` is points per NATIVE horizontal-unit². The confidence bar is a
   // points/m² threshold, so convert before grading — otherwise a dense foot
   // survey (≈11 pts/m² per pt/ft²) is graded as if 1 pt/ft² were 1 pt/m² and
@@ -381,6 +395,7 @@ export function stockpileVolume(input: StockpileInput): StockpileVolumeResult {
       baseZ,
       baseMode,
       baseUncertainty,
+      ...(equalAreaBaseZ !== undefined ? { equalAreaBaseZ } : {}),
       meanThickness: meanThk,
       thicknessStdDev: stdThk,
       samplingError,

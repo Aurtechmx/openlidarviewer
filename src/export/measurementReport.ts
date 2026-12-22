@@ -18,7 +18,7 @@
 import type { ExportDigests } from '../science/exportDigestRecord';
 import { formatGroupedInt } from '../science/withheldCounts';
 import type { Measurement, Vec3 } from '../render/measure/types';
-import { volumeMethodHasShares, areaWithheldNote, boxVolumeWithheldNote, footprintWithheldNote, formatVolumeNumber, measurementMetrics, withCheckedVolumes, refusalNote, roundMeasured, reducedSampleCaveat, sharePercent, interpolatedSharePercent, outsideSharePercent, supportVerdict, unresolvedMetricKeys, unresolvedNote, type AxisSteps } from './measurementExport';
+import { volumeMethodHasShares, areaWithheldNote, boxVolumeWithheldNote, equalAreaBaseClause, footprintWithheldNote, formatVolumeNumber, measurementMetrics, withCheckedVolumes, refusalNote, roundMeasured, reducedSampleCaveat, sharePercent, interpolatedSharePercent, outsideSharePercent, supportVerdict, unresolvedMetricKeys, unresolvedNote, type AxisSteps } from './measurementExport';
 import {
   buildReportManifest,
   canonicalize,
@@ -271,6 +271,12 @@ export function measurementsToFindings(
         if (vol.crossCheck && vol.gridAuthority !== 'withheld') {
           caveats.push(
             `Cut-fill cross-check (${vol.crossCheck.method}): cut ${formatVolumeNumber((vol.crossCheck.cut * V))} ${u('m³')} / fill ${formatVolumeNumber((vol.crossCheck.fill * V))} ${u('m³')}.`,
+          );
+        }
+        const density = equalAreaBaseClause(vol);
+        if (density) {
+          caveats.push(
+            `${density[0].toUpperCase()}${density.slice(1)}. That base is ${(Math.abs(vol.equalAreaBaseOffset!) * Vv).toFixed(2)} ${u('m')} ${vol.equalAreaBaseOffset! < 0 ? 'lower' : 'higher'} than the lowest-ground base the volume uses.`,
           );
         }
         caveats.push(GRID_KNOWN_LIMITATIONS, GRID_ACCURACY_EVIDENCE);

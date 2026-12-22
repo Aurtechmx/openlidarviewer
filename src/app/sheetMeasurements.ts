@@ -38,6 +38,7 @@ export function sheetMeasurements(viewer: Viewer, view: OwnershipView): SheetMea
     if (!s || m.points.length === 0) continue;
     const notes: string[] = [];
     if (s.volumeBaseLevel) notes.push(s.volumeBaseLevel);
+    if (s.volumeEqualAreaBase) notes.push(s.volumeEqualAreaBase);
     if (s.volumeResidentOnly) notes.push('Sampled from the streamed points loaded so far; may change as more load.');
     if (s.unitUnverified) notes.push('Unit unverified: the scan has no resolved linear unit.');
     out.push({

@@ -39,7 +39,7 @@ export {
 } from './volumeRecordCheck';
 export type { MeasurementTrust };
 /** How a footprint share is printed, for the exports that print one. */
-export { interpolatedSharePercent, outsideSharePercent, sharePercent } from './volumeSupportRules';
+export { equalAreaBaseClause, equalAreaFillPercent, interpolatedSharePercent, outsideSharePercent, sharePercent } from './volumeSupportRules';
 
 /** The measurement kinds the toolkit supports. */
 export type MeasurementKind =
@@ -323,6 +323,14 @@ export interface VolumeRecord {
    * record saved before it was kept.
    */
   baseUncertainty?: number;
+  /**
+   * Lasso only: the equal-area base minus `referenceZ`, native vertical units,
+   * kept when uneven point density moves the base by more than 5% of the fill
+   * (stockpileBaseWeighting.ts). A difference, so moving the record between
+   * frames leaves it as it is. Absent on an evenly sampled footprint, on the
+   * polygon Volume tool and on a record saved before it was kept.
+   */
+  equalAreaBaseOffset?: number;
   /**
    * Metres per horizontal unit of the layer the record was saved on, written
    * by the session writer. A restore onto a layer with another factor

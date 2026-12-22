@@ -14,7 +14,7 @@
 
 import { DISPLAY_SIG_FIGS, formatVolumeNumber, reducedSampleClause, type UnitSystem, type VolumeRecord } from './types';
 import { noiseExcludedClause } from '../../terrain/ground/classificationFilter';
-import { interpolatedSharePercent, outsideSharePercent } from './volumeSupportRules';
+import { equalAreaBaseClause, interpolatedSharePercent, outsideSharePercent } from './volumeSupportRules';
 // Metres → feet, single-sourced: this module used to keep its own copy.
 import { FT_PER_M as FEET_PER_METRE, UNIT_FACTORS } from '../../units/units';
 
@@ -600,7 +600,8 @@ const EXCLUDED_FRACTION_SHOWN = 0.005;
 /**
  * The caveat clauses that follow a volume's fill / cut / net figures, in the
  * headline's order: interpolated share (and low confidence), the share left
- * out as outside the scan, PREVIEW (with its reason when one is stated),
+ * out as outside the scan, PREVIEW (with its reason when one is stated), what
+ * an equal-area base does to a lasso fill when point density is uneven,
  * noise points excluded, and the reduced-sample notice. Empty clauses are
  * dropped; join with " · ".
  */
@@ -618,6 +619,8 @@ export function volumeCaveatClauses(v: VolumeRecord): string[] {
   if (v.gridAuthority === 'preview') {
     out.push(v.gridAuthorityReason ? `PREVIEW (${v.gridAuthorityReason})` : 'PREVIEW');
   }
+  const density = equalAreaBaseClause(v);
+  if (density) out.push(density);
   const noise = noiseExcludedClause(v.withheld?.noiseExcluded);
   if (noise) out.push(noise);
   const reduced = reducedSampleClause(v.withheld);
@@ -638,6 +641,11 @@ export function volumeBaseLevelClause(level: string, datumKnown: boolean, lowest
   const rule = !lowestGround ? "median of the outline's vertex heights"
     : lowestGround.spread ? `lowest ground, ±${lowestGround.spread}` : 'lowest ground';
   return `Base level ${level}${datumKnown ? '' : ', local'} (${rule})`;
+}
+
+/** The equal-area base a lasso volume carries beside its base level when uneven point density moves it materially. */
+export function volumeEqualAreaBaseText(level: string, datumKnown: boolean): string {
+  return `Equal-area base ${level}${datumKnown ? '' : ', local'}`;
 }
 
 /** True when the record carries no fill / cut / net (a withheld grid figure). */

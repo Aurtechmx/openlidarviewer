@@ -1599,6 +1599,13 @@ export class MeasurePanel {
         title: 'The horizontal plane cut and fill are measured against, as an elevation when the scan has a datum. The brackets name how it was chosen.',
       }));
     }
+    if (s.volumeEqualAreaBase) {
+      breakdownEls.push(el('div', {
+        className: 'olv-mp-breakdown olv-mp-base-level',
+        text: s.volumeEqualAreaBase,
+        title: 'The same low percentile of the heights with the footprint counted by area rather than by point. The volume uses the base level above.',
+      }));
+    }
 
     if (s.profileChartWithheld) breakdownEls.push(el('div', { className: 'olv-mp-chart-caveat', text: s.profileChartWithheld }));
     // Profile-only: render a compact height-vs-distance chart strip

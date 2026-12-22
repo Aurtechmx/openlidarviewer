@@ -20,7 +20,7 @@
 import { sourceRecordText } from '../model/sourceRecord';
 import type { Measurement, Vec3 } from '../render/measure/types';
 import { atPole, openAtPole, orientPolarRing, polarRingClosed, ringCrossesMeridian, ringTurns, splitAtAntimeridian, splitPolarRing, splitRingAtAntimeridian, unwrapLongitudes, unwrapRing, type LonLatZ, type Pole } from '../geo/antimeridian';
-import { GEOGRAPHIC_NOT_AVAILABLE, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE, checkedVolumeFigures, footprintVolumeReason, frameRefusalText, geographicRefusesKind, isComplete, reductionExportFields, volumeFootprintPlanVerdict, volumeMethodHasShares, withheldVolumeRecord } from '../render/measure/types';
+import { GEOGRAPHIC_NOT_AVAILABLE, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE, checkedVolumeFigures, equalAreaFillPercent, footprintVolumeReason, frameRefusalText, geographicRefusesKind, isComplete, reductionExportFields, volumeFootprintPlanVerdict, volumeMethodHasShares, withheldVolumeRecord } from '../render/measure/types';
 import {
   evidenceNote,
   evidenceStatus,
@@ -32,7 +32,7 @@ import {
 
 /** The refusal rule and wording, for the report and KML serializers. */
 export { GEOGRAPHIC_NOT_AVAILABLE, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE, geographicRefusesKind, volumeMethodHasShares };
-export { formatVolumeNumber, interpolatedSharePercent, outsideSharePercent, reducedSampleCaveat, sharePercent } from '../render/measure/types';
+export { equalAreaBaseClause, formatVolumeNumber, interpolatedSharePercent, outsideSharePercent, reducedSampleCaveat, sharePercent } from '../render/measure/types';
 /** The position-step rule, for the report serializers. */
 export { HEADLINE_METRIC_KEY, unresolvedMetricKeys, unresolvedReason, type AxisSteps };
 import { lightProvenance, type LightProvenanceInput } from './lightProvenance';
@@ -1672,23 +1672,34 @@ export function sourceUnitKey(key: string): string {
  * carried to the output through the same mapping as the vertices, then put in
  * metres with the vertical factor like every other figure. Keyed `base_level_m`,
  * or `base_level_source` (unconverted) when the scale is not verified. Empty
- * for every other kind, and when the frame refuses heights.
+ * for every other kind, and when the frame refuses heights. A lasso volume
+ * whose base moves with point density adds `equal_area_base_m`, in the same
+ * frame, and `equal_area_fill_pct`, about how much that base changes the fill.
  */
 function volumeBaseLevelField(m: Measurement, ctx: MeasurementExportContext, unitsKnown: boolean): Record<string, number> {
   const level = volumeBaseLevel(m, ctx);
+  const equal = hasEqualAreaBase(m) ? volumeBaseLevel(m, ctx, m.volume!.equalAreaBaseOffset) : null;
   const vv = unitsKnown ? ctx.verticalUnitToMetres ?? ctx.unitToMetres : 1;
-  const value = level === null || !Number.isFinite(vv) || vv <= 0 ? null : roundMeasured(level * vv);
-  if (value === null) return {};
-  return unitsKnown ? { base_level_m: value } : { base_level_source: value };
+  const put = (key: string, height: number | null): Record<string, number> => {
+    const value = height === null || !Number.isFinite(vv) || vv <= 0 ? null : roundMeasured(height * vv);
+    return value === null ? {} : { [unitsKnown ? key : sourceUnitKey(key)]: value };
+  };
+  const pct = equal === null ? undefined : equalAreaFillPercent(m.volume!);
+  return { ...put('base_level_m', level), ...put('equal_area_base_m', equal), ...(pct === undefined ? {} : { equal_area_fill_pct: pct }) };
 }
 
-/** The base level in the output frame's own vertical unit, or null. */
-function volumeBaseLevel(m: Measurement, ctx: MeasurementExportContext): number | null {
+/** Whether a lasso volume states an equal-area base beside its base level. */
+function hasEqualAreaBase(m: Measurement): boolean {
+  return m.kind === 'volume' && m.volume !== undefined && equalAreaFillPercent(m.volume) !== undefined;
+}
+
+/** The base level, or a height `offset` above it, in the output frame's own vertical unit, or null. */
+function volumeBaseLevel(m: Measurement, ctx: MeasurementExportContext, offset = 0): number | null {
   const v = m.volume;
   const p = m.points[0];
   if (m.kind !== 'volume' || !v || !p || !Number.isFinite(v.referenceZ) || ctx.verticalRefused || ctx.verticalScaleInvalid) return null;
   const up = ctx.up;
-  const d = v.referenceZ - (p[0] * up[0] + p[1] * up[1] + p[2] * up[2]);
+  const d = v.referenceZ + offset - (p[0] * up[0] + p[1] * up[1] + p[2] * up[2]);
   const onPlane: Vec3 = [p[0] + d * up[0], p[1] + d * up[1], p[2] + d * up[2]];
   // The height is read along the frame's up as the output carries it: a Y-up
   // layer keeps its height in Y unless the output rotates it, and a point one
@@ -1775,8 +1786,10 @@ export function measurementsToCsv(
   const reducedColumns = measurements.some((m) => m.kind === 'volume' && m.volume?.withheld?.reduction)
     ? REDUCTION_CSV_COLUMNS
     : [];
+  // The same rule for the equal-area base: only when some volume states one.
+  const equalAreaColumns = measurements.some(hasEqualAreaBase) ? ['equal_area_base_m', 'equal_area_fill_pct'] : [];
   const supportColumns = ctx.supportOf ? (['support_grade', 'support'] as const) : [];
-  const columns = [...(unitsKnown ? CSV_COLUMNS : CSV_COLUMNS.map(sourceUnitKey)), ...reducedColumns, ...supportColumns];
+  const columns = [...(unitsKnown ? CSV_COLUMNS : CSV_COLUMNS.map(sourceUnitKey)), ...reducedColumns, ...(unitsKnown ? equalAreaColumns : equalAreaColumns.map(sourceUnitKey)), ...supportColumns];
   const rows: string[] = [columns.join(',')];
   // Route the CSV through the SAME one gate the GeoJSON path uses (PR §19):
   // measurements sit below their required evidence level, so every row carries

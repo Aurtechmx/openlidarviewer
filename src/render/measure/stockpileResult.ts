@@ -44,6 +44,8 @@ export interface StockpileGridFigure {
   readonly excludedFraction?: number;
   /** Spread of the lowest-ground base, native vertical units. */
   readonly baseUncertaintyNative?: number;
+  /** Equal-area base minus the base, native vertical units, when density moves it materially. */
+  readonly equalAreaBaseOffset?: number;
 }
 
 /**
@@ -98,6 +100,7 @@ export function withStockpileGrid(
     enriched.fill = grid.fillNative;
     enriched.cut = grid.cutNative;
     enriched.net = grid.netNative;
+    if (grid.equalAreaBaseOffset !== undefined) enriched.equalAreaBaseOffset = grid.equalAreaBaseOffset;
   }
   return enriched;
 }

@@ -82,6 +82,7 @@ import {
   UNIT_UNVERIFIED_MEASURE_NOTICE,
   GEOGRAPHIC_CRS_MEASURE_NOTICE,
   volumeBaseLevelClause,
+  volumeEqualAreaBaseText,
   volumeCaveatClauses,
   volumeFiguresWithheld,
   volumeWithheldClause,
@@ -463,6 +464,8 @@ export interface MeasurementSummary {
    * copied text and the PDF row all carry it.
    */
   volumeBaseLevel?: string;
+  /** Lasso volume only: the equal-area base, when uneven point density moves the base materially. Printed after `volumeBaseLevel`. */
+  volumeEqualAreaBase?: string;
   /** Profile only: the foot the scan's heights are in, so imperial elevations read in it. */
   profileFoot?: FootKind;
   /** The foot imperial distances, areas and volumes read in; absent is the international foot. */
@@ -1339,7 +1342,7 @@ export class MeasureController {
       ...(m.kind === 'profile' && m.points.length >= 2 && metricsOk && !this._unitUnverified() ? { profilePickedRiseM: ((q) => profileMetrics(q[0], q[1], this._worldUp).verticalDrop * f)(this._iso([m.points[0], m.points[1]])) } : {}),
       ...(m.kind === 'profile' && m.points.length >= 2 && metricsOk ? { profileNote: this._profileNote(m) } : {}),
       volumeResidentOnly: m.volumeResidentOnly,
-      volumeBaseLevel: this._volumeBaseLevel(m),
+      volumeBaseLevel: this._volumeBaseLevel(m), volumeEqualAreaBase: this._volumeBaseLevel(m, true),
       trust: m.trust, sourceRecord: m.sourceRecord,
     };
   }
@@ -1352,12 +1355,17 @@ export class MeasureController {
     return formatProfileHeadlineNote(pm.length3d * f, pm.verticalDrop * f, pm.lengthHorizontal * f, this._units, this._unitUnverified() ? formatUnitUnverified : undefined, this._foot());
   }
 
-  /** The volume's base level as an elevation, through the datum offset the profile rows use; local without a datum. */
-  private _volumeBaseLevel(m: Measurement): string | undefined {
+  /** The volume's base level as an elevation, through the datum offset the profile rows use; local without a datum. With `equalArea`, the equal-area base when the record states one. */
+  private _volumeBaseLevel(m: Measurement, equalArea = false): string | undefined {
     const v = m.volume;
     if (m.kind !== 'volume' || !v || !Number.isFinite(v.referenceZ) || this._verticalRefused || this._verticalUnitInvalid) return undefined;
     const level = (v.referenceZ + (this._originUp ?? 0)) * this._effVertical();
     const fmt = (n: number): string => (this._unitUnverified() || this._heightUnverified() ? formatUnitUnverified(n) : formatElevation(n, this._units, this._foot()));
+    if (equalArea) {
+      // Withheld figures carry no equal-area base, so it is read from the checked record the headline prints.
+      const offset = checkedVolumeRecord(v, m.points, this._worldUp).equalAreaBaseOffset;
+      return offset === undefined ? undefined : volumeEqualAreaBaseText(fmt(level + offset * this._effVertical()), this._originUp !== null);
+    }
     // A lasso record (result schema, base spread, or a grid verdict other than withheld, which polygon records get too) sits on the lowest ground.
     const lasso = v.resultSchema !== undefined || Number.isFinite(v.baseUncertainty) || (v.gridAuthority !== undefined && v.gridAuthority !== 'withheld');
     const spread = Number.isFinite(v.baseUncertainty) ? fmt(v.baseUncertainty! * this._effVertical()) : null;

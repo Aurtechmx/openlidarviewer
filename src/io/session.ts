@@ -2178,6 +2178,8 @@ function parseVolumeRecord(v: unknown): VolumeRecord | undefined {
   if (typeof v.method === 'string' && v.method.length > 0) record.method = v.method;
   if (isFiniteNum(v.resultSchema)) record.resultSchema = v.resultSchema;
   if (isFiniteNum(v.baseUncertainty) && v.baseUncertainty >= 0) record.baseUncertainty = v.baseUncertainty;
+  // Meaningful only beside the figures it qualifies.
+  if (hasVolumeNums && isFiniteNum(v.equalAreaBaseOffset) && v.equalAreaBaseOffset !== 0) record.equalAreaBaseOffset = v.equalAreaBaseOffset;
   // The layer's unit factors when the session was saved. The restore compares
   // them with the reopened layer's; a record without them is restored as saved.
   if (isFiniteNum(v.horizontalUnitToMetres) && v.horizontalUnitToMetres > 0) record.horizontalUnitToMetres = v.horizontalUnitToMetres;

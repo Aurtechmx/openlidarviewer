@@ -196,6 +196,8 @@ export const MAP_SHEET_TEXT = rows({
   noteBaseLowestLocal: ['Base level {n}, local (lowest ground, ±{n_spread})', 'Nivel base {n}, local (terreno más bajo, ±{n_spread})', 'Nível de base {n}, local (terreno mais baixo, ±{n_spread})', 'Niveau de base {n}, local (sol le plus bas, ±{n_spread})', 'Basishöhe {n}, lokal (tiefster Boden, ±{n_spread})'],
   noteBaseLowestBare: ['Base level {n} (lowest ground)', 'Nivel base {n} (terreno más bajo)', 'Nível de base {n} (terreno mais baixo)', 'Niveau de base {n} (sol le plus bas)', 'Basishöhe {n} (tiefster Boden)'],
   noteBaseLowestBareLocal: ['Base level {n}, local (lowest ground)', 'Nivel base {n}, local (terreno más bajo)', 'Nível de base {n}, local (terreno mais baixo)', 'Niveau de base {n}, local (sol le plus bas)', 'Basishöhe {n}, lokal (tiefster Boden)'],
+  noteEqualArea: ['Equal-area base {n}', 'Base ponderada por área {n}', 'Base ponderada por área {n}', 'Base pondérée par la surface {n}', 'Flächengewichtete Basis {n}'],
+  noteEqualAreaLocal: ['Equal-area base {n}, local', 'Base ponderada por área {n}, local', 'Base ponderada por área {n}, local', 'Base pondérée par la surface {n}, local', 'Flächengewichtete Basis {n}, lokal'],
 
   // ── a measurement's figure, clause by clause ───────────────────────────
   vGridBearing: ['{n} grid', '{n} cuadrícula', '{n} quadrícula', '{n} quadrillage', '{n} Gitter'],
@@ -210,6 +212,7 @@ export const MAP_SHEET_TEXT = rows({
   vNetCut: ['net {n} cut', 'neto {n} corte', 'líquido {n} corte', 'net {n} déblai', 'netto {n} Abtrag'],
   vInterpLow: ['{n}% interpolated (low confidence)', '{n} % interpolado (confianza baja)', '{n} % interpolado (confiança baixa)', '{n} % interpolé (confiance faible)', '{n} % interpoliert (geringe Zuverlässigkeit)'],
   vOutside: ['{n}% outside scan, left out', '{n} % fuera del escaneo, omitido', '{n} % fora da varredura, omitido', '{n} % hors du scan, écarté', '{n} % außerhalb des Scans, ausgelassen'],
+  vEqualArea: ['uneven point density: an equal-area base changes the fill by about {n}%', 'densidad de puntos desigual: una base ponderada por área cambia el relleno en cerca de {n} %', 'densidade de pontos desigual: uma base ponderada por área altera o aterro em cerca de {n} %', "densité de points inégale : une base pondérée par la surface change le remblai d'environ {n} %", 'ungleichmäßige Punktdichte: Eine flächengewichtete Basis ändert den Auftrag um etwa {n} %'],
   vPreview: ['PREVIEW', 'VISTA PRELIMINAR', 'PRÉVIA', 'APERÇU', 'VORSCHAU'],
   vPreviewWhy: ['PREVIEW ({t_why})', 'VISTA PRELIMINAR ({t_why})', 'PRÉVIA ({t_why})', 'APERÇU ({t_why})', 'VORSCHAU ({t_why})'],
   vWithheld: ['volume withheld', 'volumen no informado', 'volume não informado', 'volume non communiqué', 'Volumen zurückgehalten'],
