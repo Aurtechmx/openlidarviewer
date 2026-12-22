@@ -39,8 +39,9 @@ New in this build:
 - Checkpoint comparisons follow `docs/methods/checkpoints.md` and are covered by
   unit tests on controlled records. They describe agreement at the checkpoints
   supplied, not a survey accuracy class.
-- Review packages check every file against its recorded SHA-256 and open a scan
-  only after its identity matches the package. Changed, missing and unreadable
+- Review packages check each file against its recorded SHA-256, an included scan
+  when it is opened, and open a scan only after its identity matches the
+  package. Changed, missing and unreadable
   files are covered by unit tests, including a round trip from creating a
   package to reopening it.
 

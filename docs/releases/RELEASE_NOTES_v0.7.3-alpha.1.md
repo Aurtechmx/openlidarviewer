@@ -102,7 +102,6 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - Compare elevation matches vertical datums by EPSG code. It refuses two scans whose codes name different references, a scan whose vertical name and code disagree, depth codes, and two different geoid models on one datum. A datum it cannot confirm gives no figures.
 - A saved session or review package keeps a remote scan's URL without its user name, password, query string and fragment. A scan behind a signed or keyed URL must be opened from its full URL again.
 - Generalized contour lines do not cross each other or themselves where the traced lines do not, so some are simplified less than the style sets, and the export states how many.
-- In the checkpoint results CSV, `in_accuracy` is `yes` only for rows that entered a reported figure. The `eligible` and `accuracy_status` columns are new.
 - `angle_deg` in measurement exports is rounded to three decimals, and Flow Pulse draws a cell whose estimated peak flow is exactly the 1 L/s line threshold.
 - The public dataset list holds three COPC datasets. Channel Islands, San Francisco, Boulder and north Front Range, and Grand Canyon National Park are not in it. An EPT dataset opens from Open from URL.
 

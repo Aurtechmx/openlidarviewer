@@ -26,19 +26,46 @@ export function releaseNotesProblem(text, path, releaseMode) {
   return null;
 }
 
-/** Sentences that describe the document's own version as not yet released. */
-const PRERELEASE_STATE = /\bis a development cut\b|\bA development cut on the way\b|\bIt has no tag\b/;
+/** Wording that describes a version as not yet released. */
+export const PRERELEASE_PROSE = /development cut|on the way to v|\bno tag\b|\bno DOI\b|no publication date|not release-authoritative|published release is|is the current published release/i;
 
 /**
- * The problem a release document poses when it still says its version is a
- * development cut, or null. A version with a pre-release suffix may say so.
- * @param {string} text the document
+ * The problem a release document poses when it still reads as a pre-release, or
+ * null. A version with a pre-release suffix may say so.
+ * @param {string} text the document, or the part of it to check
  * @param {string} path the document path, for the message
  * @param {string} version the package version
+ * @param {number} firstLine the line of the document `text` starts at
  * @returns {string | null}
  */
-export function prereleaseStateProblem(text, path, version) {
+export function prereleaseStateProblem(text, path, version, firstLine = 1) {
   if (version.includes('-')) return null;
-  const line = text.split('\n').findIndex((l) => PRERELEASE_STATE.test(l));
-  return line < 0 ? null : `${path}:${line + 1} still describes v${version} as a development cut with no tag. State the release before tagging.`;
+  const lines = text.split('\n');
+  const at = lines.findIndex((l) => PRERELEASE_PROSE.test(l));
+  if (at < 0) return null;
+  const words = PRERELEASE_PROSE.exec(lines[at])[0];
+  return `${path}:${firstLine + at} still reads as a pre-release of v${version} ("${words}"). State the release before tagging.`;
+}
+
+/**
+ * The pre-release wording left in the public documents of `version`: its
+ * release documents, its docs-site page, README.md and its CHANGELOG section.
+ * @param {string} version the package version
+ * @param {(path: string) => string | null} read a document's text, or null when it is absent
+ * @returns {string[]} one problem per document
+ */
+export function prereleaseStateProblems(version, read) {
+  const problems = [
+    ...['RELEASE_NOTES', 'KNOWN_LIMITATIONS', 'VALIDATION_REPORT', 'REPRODUCIBILITY'].map((d) => `docs/releases/${d}_v${version}.md`),
+    `docs-site/releases/v${version}.md`,
+    'README.md',
+  ].map((path) => prereleaseStateProblem(read(path) ?? '', path, version));
+  const lines = (read('CHANGELOG.md') ?? '').split('\n');
+  const start = lines.findIndex((l) => l.startsWith(`## [${version}]`));
+  if (start >= 0) {
+    const next = lines.findIndex((l, i) => i > start && l.startsWith('## ['));
+    const section = lines.slice(start, next < 0 ? undefined : next).join('\n');
+    problems.push(prereleaseStateProblem(section, 'CHANGELOG.md', version, start + 1));
+  }
+  return problems.filter((p) => p !== null);
 }

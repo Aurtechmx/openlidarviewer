@@ -15,7 +15,7 @@ import {
   type GeoJsonLonLat,
 } from '../src/export/measurementExport';
 import { buildKml, type KmlExportInput } from '../src/export/kmlExport';
-import { splitAtAntimeridian, unwrapLongitudes } from '../src/geo/antimeridian';
+import { splitAtAntimeridian, splitPolarRing, unwrapLongitudes } from '../src/geo/antimeridian';
 import type { Measurement, Vec3 } from '../src/render/measure/types';
 
 type Feature = { geometry: { type: string; coordinates: unknown } | null; properties: Record<string, unknown> };
@@ -143,8 +143,17 @@ describe('measurement KML: a line across the 180° meridian', () => {
   });
 });
 
-describe('a line with a longitude that is not a number', () => {
-  it('ends, and keeps the parts it can place', () => {
-    expect(splitAtAntimeridian([[170, 0, 0], [Number.NaN, 0, 0], [-170, 0, 0]]).length).toBeGreaterThan(0);
+describe('longitudes that are not usable numbers of degrees', () => {
+  // Adding a turn of 360 to 1e19 leaves it unchanged, so a loop by turns would not end.
+  it.each([NaN, Infinity, -Infinity, 1e7, 1e19])('refuses %s', (lon) => {
+    expect(() => splitAtAntimeridian([[0, 0, 0], [lon, 0, 0]])).toThrow(RangeError);
+    expect(() => unwrapLongitudes([[0, 0, 0], [lon, 0, 0]])).toThrow(RangeError);
+    expect(() => splitPolarRing([[0, 80, 0], [120, 80, 0], [lon, 80, 0]], 1)).toThrow(RangeError);
+  });
+
+  it('reads a line that winds round a pole many times', () => {
+    const line = Array.from({ length: 60 }, (_, i): [number, number, number] => [i * 90, 89, 0]);
+    expect(splitAtAntimeridian(line).length).toBeGreaterThan(14);
+    expect(unwrapLongitudes(line)[59]![0]).toBe(5310);
   });
 });

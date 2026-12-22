@@ -9,6 +9,7 @@
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { createToastHost } from '../src/ui/panelChrome';
+import { appTransientLane } from '../src/ui/transientLane';
 
 interface Box { left: number; right: number; top: number; bottom: number }
 
@@ -199,6 +200,33 @@ describe('createToastHost', () => {
         expect(root.classes.has('olv-visible')).toBe(false);
       });
     });
+
+  it.each([
+    ['a message raised over a dialog comes before it', true, false, true],
+    ['a message with no dialog open waits for it', false, false, false],
+    ['a suggestion raised over a dialog waits for it', true, true, false],
+  ])('phone layout, another card on screen: %s', (_what, dialogOpen, suggestion, front) => {
+    overDialogs((dialogs) => {
+      const g = globalThis as { matchMedia?: unknown };
+      g.matchMedia = () => ({ matches: true });
+      const card = new FakeEl('div') as unknown as HTMLElement;
+      const body = new FakeEl('body');
+      // The lane is shared, and the tests above leave their toasts in it.
+      for (let el = appTransientLane().front(); el; el = appTransientLane().front()) appTransientLane().release(el);
+      try {
+        appTransientLane().claim(card);
+        if (dialogOpen) dialogs.push({ left: 0, right: 300, top: 47, bottom: 500 });
+        const toast = createToastHost(() => body as unknown as HTMLElement);
+        toast.show('Not exported: the reason', suggestion ? { label: 'Go', onClick: () => {} } : undefined);
+        expect(body.children[0].classes.has('olv-lane-wait')).toBe(!front);
+        expect((card as unknown as FakeEl).classes.has('olv-lane-wait')).toBe(front);
+      } finally {
+        appTransientLane().release(body.children[0] as unknown as HTMLElement);
+        appTransientLane().release(card);
+        delete g.matchMedia;
+      }
+    });
+  });
 
   it('dismisses after 6 s for a message and 8 s when an action is present', () => {
     vi.useFakeTimers();

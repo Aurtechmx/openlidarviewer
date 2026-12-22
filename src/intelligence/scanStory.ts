@@ -155,6 +155,8 @@ export interface ScanStoryInputs {
    * and the report give; absent otherwise.
    */
   readonly terrainVerdictNote?: string;
+  /** The step of 32-bit source coordinates caps the surface at Preview. */
+  readonly sourceStepCap?: boolean;
   /**
    * Why the latest current terrain run drew no contour lines, or absent when it
    * drew some. Its contour sheet and PNG are refused, so the review names the
@@ -165,6 +167,9 @@ export interface ScanStoryInputs {
 
 /** The terrain report's Best for uses on a Preview surface, as Story labels. */
 export const PREVIEW_BEST_FOR: readonly string[] = ['Profile review', 'Measurement', 'Terrain inspection'];
+
+/** The same uses when the surface is capped by the step of 32-bit source coordinates: measurement is not one of them. */
+export const STEP_BEST_FOR: readonly string[] = ['Profile review', 'Terrain inspection'];
 
 /** The terrain report's Best for use on a Limited surface, as a Story label. */
 export const LIMITED_BEST_FOR: readonly string[] = ['Visual inspection only'];
@@ -541,9 +546,10 @@ export function buildScanStory(i: ScanStoryInputs): ScanStory {
   // With no Ready product, a Preview or Limited surface still has the uses the
   // terrain report's Best for row names, so the Story and the report give one
   // answer. Use with caution still lists the products as preliminary, as the
-  // report does.
-  const reportBestFor = i.surfaceTier === 'Preview' ? PREVIEW_BEST_FOR : i.surfaceTier === 'Limited' ? LIMITED_BEST_FOR : null;
-  const bestFor = ready.length === 0 && !stale && reportBestFor && products.length > 0
+  // report does. A surface capped by the source step always takes them, because
+  // its Ready products include Measurements.
+  const reportBestFor = i.sourceStepCap ? STEP_BEST_FOR : i.surfaceTier === 'Preview' ? PREVIEW_BEST_FOR : i.surfaceTier === 'Limited' ? LIMITED_BEST_FOR : null;
+  const bestFor = (ready.length === 0 || i.sourceStepCap) && !stale && reportBestFor && products.length > 0
     ? reportBestFor
     : ready;
   const useCaution = stale ? [] : products.filter((p) => p.status === 'Preview').map((p) => p.label);

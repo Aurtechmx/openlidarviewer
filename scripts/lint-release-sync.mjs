@@ -29,7 +29,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { requireBinaryOnPath } from './lib/binaryOnPath.mjs';
-import { prereleaseStateProblem, releaseNotesProblem } from './lib/releaseNotesState.mjs';
+import { prereleaseStateProblems, releaseNotesProblem } from './lib/releaseNotesState.mjs';
 
 // Spawned programs are resolved to an absolute path by reading PATH, so the
 // path that runs is a value this script can name rather than whatever the OS
@@ -104,14 +104,9 @@ if (!existsSync(resolve(ROOT, notesPath))) {
   else if (notes) console.warn(`lint:release-sync note (release-mode blocker): ${notes.message}`);
 }
 
-// 4b. The other documents of this version must not call it a development cut.
-for (const path of [
-  ...['RELEASE_NOTES', 'KNOWN_LIMITATIONS', 'VALIDATION_REPORT', 'REPRODUCIBILITY'].map((d) => `docs/releases/${d}_v${version}.md`),
-  `docs-site/releases/v${version}.md`,
-]) {
-  if (!existsSync(resolve(ROOT, path))) continue;
-  const message = prereleaseStateProblem(read(path), path, version);
-  if (message === null) continue;
+// 4b. The documents of this version, the README and its CHANGELOG section must
+// not read as a pre-release.
+for (const message of prereleaseStateProblems(version, (path) => (existsSync(resolve(ROOT, path)) ? read(path) : null))) {
   if (process.env.OLV_GATE_MODE === 'release') problems.push(message);
   else console.warn(`lint:release-sync note (release-mode blocker): ${message}`);
 }

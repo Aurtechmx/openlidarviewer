@@ -184,6 +184,24 @@ describe('a surface that would otherwise read Good', () => {
     expect(readyStep(a.exportReadiness, a, 'full', null)).toBe('To mark them Ready, open a source whose coordinates are stored in steps of 10 mm or finer.');
   });
 
+  it('is not best for measurement, in the report and in the Dataset Story', async () => {
+    expect(terrainAssessment(good({ quality: { readiness: 'previewOnly', reasons: ['Preview only: mean confidence is low.'] } })).bestFor).toContain('measurement');
+    const r = good({ sourceStep: step });
+    expect(terrainAssessment(r).bestFor).toBe('profile review and terrain inspection');
+    installAnalysePanelDom({ ns: true });
+    const { AnalysePanel } = await import('../src/ui/AnalysePanel');
+    const { buildScanStory } = await import('../src/intelligence/scanStory');
+    const { gatherScanStoryInputs } = await import('../src/app/scanSummaryFacts');
+    const panel = new AnalysePanel({ getActiveScanId: () => 'scan-1' });
+    Object.assign(panel, { _result: r, _resultScanId: 'scan-1' });
+    const facts = panel.storyFacts()!;
+    expect(facts.products.filter((p) => p.status === 'Ready').map((p) => p.label)).toContain('Measurements');
+    const inputs = gatherScanStoryInputs({
+      cloud: null, streaming: null, facts: () => facts, datasetIntelligence: () => null, crs: () => null, streamDecoderOnly: () => false,
+    });
+    expect(buildScanStory(inputs).bestFor).toEqual(['Profile review', 'Terrain inspection']);
+  });
+
   it('names the step in a sentence of its own beside a gate reason, and keeps the gate cause', () => {
     const quality = { readiness: 'previewOnly', reasons: ['Preview only: mean confidence is low.'] };
     const a = terrainAssessment(good({ quality, sourceStep: step }));

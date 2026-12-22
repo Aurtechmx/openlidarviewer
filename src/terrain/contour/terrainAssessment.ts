@@ -526,7 +526,8 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
           ? 'DEM export, measurement and inspection'
           : 'terrain products, DEM export, measurement and inspection';
   } else if (status === 'Preview') {
-    bestFor = 'profile review, measurement and terrain inspection';
+    // Coarse source coordinates withhold horizontal distances, so measurement is not named.
+    bestFor = sourceStep ? 'profile review and terrain inspection' : 'profile review, measurement and terrain inspection';
   } else if (status === 'Limited') {
     bestFor = 'visual inspection only';
   } else {

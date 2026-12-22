@@ -11,6 +11,7 @@ import type { ResolvedCrs } from '../src/geo/CoordinateTypes';
 import { spatialContextFrom, volumeClaimRefusal } from '../src/geo/SpatialContext';
 import {
   crsCaveatLine,
+  isWorldMapGrid,
   shouldBlockMetricHeadline,
   validateCrsForMeasurement,
 } from '../src/geo/CrsValidation';
@@ -174,5 +175,24 @@ describe('shouldBlockMetricHeadline — convenience predicate', () => {
         validateCrsForMeasurement(make({ linearUnitToMetres: 0 })),
       ),
     ).toBe(true);
+  });
+});
+
+describe('isWorldMapGrid', () => {
+  it.each([
+    ['WGS 84 / Pseudo-Mercator', 3857],
+    ['EPSG:3395', 3395],
+    ['WGS 84 / World Equidistant Cylindrical', 4087],
+    ['WGS 84 / Plate Carree', 32662],
+    ['World_Mollweide', undefined],
+  ])('is true for %s', (name, epsg) => {
+    expect(isWorldMapGrid(make({ name, epsg }))).toBe(true);
+  });
+
+  it('is false for transverse and oblique Mercator grids and for a conic', () => {
+    const wkt = 'PROJCS["WGS 84 / UTM zone 12N",GEOGCS["WGS 84",DATUM["World Geodetic System 1984"]],PROJECTION["Transverse_Mercator"]]';
+    expect(isWorldMapGrid(make({ name: 'WGS 84 / UTM zone 12N', epsg: 32612, wkt }))).toBe(false);
+    expect(isWorldMapGrid(make({ name: 'NAD83 / Michigan Oblique Mercator', epsg: 3078 }))).toBe(false);
+    expect(isWorldMapGrid(make({ name: 'NAD83 / Conus Albers', epsg: 5070 }))).toBe(false);
   });
 });

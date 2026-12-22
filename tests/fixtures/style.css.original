@@ -8286,6 +8286,8 @@ body:has(.olv-anno-editor:not(.olv-hidden)) .olv-toast.olv-recovery-notice { dis
   .olv-modal { width: 100%; }
   .olv-modal-btn { min-height: 44px; }
   .olv-modal-x::before { width: 44px; height: 44px; }
+  /* Dialogs with their own close button: batch convert, shortcuts, workflow recorder. */
+  .olv-bc-close, .olv-shortcuts-close, .olv-wfc-close { min-width: 44px; min-height: 44px; }
   /* Touch-sized confirm buttons (>= 44px tap target). */
   .olv-confirm-cancel, .olv-confirm-ok {
     min-height: 44px;
@@ -8303,6 +8305,8 @@ body:has(.olv-anno-editor:not(.olv-hidden)) .olv-toast.olv-recovery-notice { dis
   }
   .olv-modal-btn { min-height: 44px; }
   .olv-modal-x::before { width: 44px; height: 44px; }
+  /* Dialogs with their own close button: batch convert, shortcuts, workflow recorder. */
+  .olv-bc-close, .olv-shortcuts-close, .olv-wfc-close { min-width: 44px; min-height: 44px; }
   .olv-modal-input { font-size: var(--text-xl); }
   .olv-modal-check { width: 24px; height: 24px; }
   .olv-modal-field:has(> .olv-modal-check) > .olv-modal-label {

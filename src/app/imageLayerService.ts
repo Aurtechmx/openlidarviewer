@@ -12,6 +12,7 @@
  */
 import { decodeGeoTiff, readGeoTiffInfo, GeoTiffError, type Affine, type DecodedImage, type GeoTiffInfo } from '../io/geotiffRead';
 import { placeAffine, placeImage, planImageReprojection, type ImagePlacement, type ReprojectionPlan, type ScanFrame } from './imageLayerPlacement';
+import { isWorldMapGrid, validateCrsForMeasurement } from '../geo/CrsValidation';
 import { formatLength } from '../render/measure/format';
 import type { ImageLayerOverlay } from '../render/ImageLayerOverlay';
 import type { SceneOverlayHost } from '../render/sceneLineOverlay';
@@ -107,7 +108,11 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
     h.row.setState({ placed: false, reason, visible: h.visible, opacity: h.opacity, detail: h.detail });
   };
 
-  /** "outside the scan's extent, 706 km away" when the drawn box does not meet the scan, else null. */
+  /**
+   * "outside the scan's extent, 706 km away" when the drawn box does not meet
+   * the scan, else null. The distance is left out where a grid distance is not
+   * a ground distance: degrees, an unknown unit, or a world map projection.
+   */
   const apartNote = (box: readonly number[]): string | null => {
     const scan = deps.scanFrame();
     const w = deps.scanWorldBounds?.();
@@ -119,7 +124,7 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
     const distance = Math.hypot(gap[0]!, gap[1]!);
     if (!(distance > 0)) return null;
     const crs = scan.crs;
-    const known = crs && crs.linearUnit !== 'unknown';
+    const known = crs && validateCrsForMeasurement(crs).canDisplayMetric && !isWorldMapGrid(crs);
     return `outside the scan’s extent${known ? `, ${formatLength(distance * crs.linearUnitToMetres, 'metric')} away` : ''}`;
   };
 

@@ -2279,6 +2279,7 @@ export class AnalysePanel {
     basisNote?: string; basisHold?: BasisHold; basisTruncatedScans?: readonly string[]; // what part of the scan the basis read; the truncated scans the run read, by name
     staleNote?: string; noContourReason?: string; // why a current run drew no contour lines
     verdictNote?: string; // the terrain verdict's cause as the panel states it: SMRF ground, the source coordinate step, or the gate's own Preview cause
+    sourceStepCap?: true; // the step of 32-bit source coordinates caps the surface at Preview
     runCoverage: AnalyseContoursResult['dtm']['coverageMode'];
   } | null {
     if (!this._result || this.runIsForOtherScan()) return null;
@@ -2316,6 +2317,7 @@ export class AnalysePanel {
         ? { verdictNote: GROUND_FROM_SMRF_NOTE }
         : a.status === 'Preview' && this._result.quality.readiness === 'previewOnly' && a.reason.startsWith('Preview only: ') ? { verdictNote: a.reason }
         : a.status === 'Preview' && this._result.sourceStep ? { verdictNote: sourceStepNote(this._result.sourceStep) } : {}),
+      ...(a.status === 'Preview' && this._result.sourceStep ? { sourceStepCap: true as const } : {}),
       ...(frameMovedSince(this._resultStamp, this._cb.crsRevision?.() ?? 0) ? {} : { crsKnown: !!this._result.quality.crsKnown, datumKnown: !!this._result.quality.datumKnown }), // the frame in force, also when another stale fact is named first
       // The area the data covers: the grid's covered cells times the cell area,
       // stated only on a projected frame whose unit resolved (degree cells are not square).

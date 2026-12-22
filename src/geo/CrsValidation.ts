@@ -80,6 +80,19 @@ export function isWebMercator(crs: Pick<ResolvedCrs, 'epsg' | 'name' | 'wkt'>): 
   return /pseudo[ -_]?mercator|popular[ _]visuali[sz]ation/.test(text);
 }
 
+/**
+ * Whether `crs` is a world map projection whose grid distance can be far from
+ * the distance on the ground: Web Mercator, any other Mercator that is not
+ * transverse or oblique, a cylindrical projection, Mollweide, Robinson or
+ * Equal Earth. At latitude 60 a World Mercator metre is half a metre on the
+ * ground.
+ */
+export function isWorldMapGrid(crs: Pick<ResolvedCrs, 'epsg' | 'name' | 'wkt'>): boolean {
+  if (isWebMercator(crs)) return true;
+  const text = `${crs.name} ${crs.wkt ?? ''}`.replace(/(?:transverse|oblique)[ _]mercator/gi, '');
+  return crs.epsg === 3395 || /mercator|cylindrical|plate[ _]carr|mollweide|robinson|equal[ _]earth/i.test(text);
+}
+
 /** The refusal reason for a Web Mercator grid. */
 export const WEB_MERCATOR_REASON =
   'Web Mercator grid units are not ground metres (the scale grows with latitude), so horizontal lengths, areas, slopes and volumes are refused.';

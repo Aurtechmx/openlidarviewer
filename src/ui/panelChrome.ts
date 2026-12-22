@@ -536,9 +536,10 @@ export function createToastHost(host: () => HTMLElement = () => document.body): 
       };
       timer = setTimeout(tick, step);
     }, {
-      // A tool hint the user asked for takes the front; a passive notice
-      // waits its turn.
-      first: first || !lane.active(),
+      // A tool hint the user asked for takes the front, and so does a message
+      // raised over an open dialog; a passive notice waits its turn, and so
+      // does a suggestion, which the dialog hides.
+      first: first || (over && !suggestion) || !lane.active(),
       allLayouts: true,
       // Sent back behind the Project card: the timer stops, so the toast is
       // not dropped while it waits, and restarts when it returns.

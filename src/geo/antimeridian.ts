@@ -9,14 +9,26 @@
 /** A position: longitude and latitude in degrees, and a height. */
 export type LonLatZ = [number, number, number];
 
+/** Largest longitude read, in degrees: 1000 turns, more than a line winding round a pole reaches. */
+const MAX_LONGITUDE = 360_000;
+
+/** Refuse a longitude the turn-by-turn loops below cannot finish on. */
+function checkLongitudes(line: readonly LonLatZ[]): void {
+  for (const [lon] of line) {
+    if (!(Math.abs(lon) <= MAX_LONGITUDE)) throw new RangeError(`Longitude ${lon} is not a usable number of degrees.`);
+  }
+}
+
 /**
  * Split a line of continuous longitudes at the antimeridian (RFC 7946 section
  * 3.1.9). Each crossing ends one part at +/-180 and starts the next at the
  * opposite sign, with latitude and height interpolated linearly in degrees.
  * Every part is wrapped into -180 to 180. A line that never crosses comes back
- * as one part, unchanged.
+ * as one part, unchanged. Throws a RangeError for a longitude that is not finite
+ * or is beyond 360,000 degrees.
  */
 export function splitAtAntimeridian(line: readonly LonLatZ[]): LonLatZ[][] {
+  checkLongitudes(line);
   // Which 360-degree turn a longitude sits in; +180 belongs to turn 0.
   const turn = (lon: number): number => Math.ceil((lon - 180) / 360);
   const k0 = line.length > 0 ? turn(line[0][0]) : 0;
@@ -55,8 +67,10 @@ export function splitAtAntimeridian(line: readonly LonLatZ[]): LonLatZ[][] {
  * The line with continuous longitudes: each vertex is moved by whole turns of
  * 360° so that every step runs the short way, at most 180° of longitude. The
  * first vertex keeps its longitude. A step of exactly 180° is left as it is.
+ * Throws a RangeError as {@link splitAtAntimeridian} does.
  */
 export function unwrapLongitudes(line: readonly LonLatZ[]): LonLatZ[] {
+  checkLongitudes(line);
   const out: LonLatZ[] = [];
   for (const q of line) {
     const prev = out[out.length - 1];
@@ -255,6 +269,7 @@ export function polarRingClosed(ring: readonly LonLatZ[], pole: Pole, periods = 
  * on the meridian counts as just west of it.
  */
 export function splitPolarRing(ring: readonly LonLatZ[], pole: Pole): LonLatZ[][] | null {
+  checkLongitudes(ring);
   // Wrapped into (-180, 180]: a vertex on the meridian sits at +180.
   const wrap = (lon: number): number => lon - 360 * Math.ceil((lon - 180) / 360);
   type Node = { q: LonLatZ; side: number; exit: boolean; tie: number };

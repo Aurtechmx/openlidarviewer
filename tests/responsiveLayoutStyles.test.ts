@@ -215,6 +215,16 @@ describe('Close scan on phone layouts', () => {
 });
 
 describe('confirm dialog touch targets', () => {
+  it('gives every dialog close button 44 px on phones and on any coarse pointer', () => {
+    const text = css('80-modal-system.css');
+    for (const query of ['@media (max-width: 767px) {', '@media (pointer: coarse) {']) {
+      const at = text.lastIndexOf(query);
+      expect(at, query).toBeGreaterThan(-1);
+      const block = text.slice(at, text.indexOf('\n}', at));
+      expect(block, query).toContain('.olv-modal-x::before { width: 44px; height: 44px; }');
+      expect(block, query).toContain('.olv-bc-close, .olv-shortcuts-close, .olv-wfc-close { min-width: 44px; min-height: 44px; }');
+    }
+  });
   it('keeps 44 px buttons on any coarse pointer, not only below 768px', () => {
     expect(css('80-modal-system.css')).toMatch(/@media \(pointer: coarse\) \{\s*\.olv-confirm-cancel, \.olv-confirm-ok \{\s*min-height: 44px;/);
   });

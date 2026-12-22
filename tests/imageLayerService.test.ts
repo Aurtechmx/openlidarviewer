@@ -130,6 +130,16 @@ describe('image layer service', () => {
     expect(toasts).toHaveLength(1);
   });
 
+  it.each([['Web Mercator', 3857], ['World Mercator', 3395]])('gives no distance to a %s scan, whose grid metres are not ground metres', async (_name, epsg) => {
+    frame = { ...frame!, crs: crs(epsg) };
+    bounds = [506002, 4108002, 506050, 4108050];
+    const s = service();
+    await s.open(tinyGeoTiff(epsg) as File);
+    expect(toasts).toEqual(['ortho.tif lies outside the scan’s extent; check its georeferencing. Fit in its Layers row shows it.']);
+    expect((rows[0]!.state as { detail: string }).detail).toMatch(/outside the scan’s extent$/);
+    expect(framed).toHaveLength(0);
+  });
+
   it('hides the image with the reason when the frame stops matching', async () => {
     const s = service();
     await s.open(tinyGeoTiff(32612) as File);
