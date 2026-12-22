@@ -27,7 +27,7 @@
  */
 
 import { epsgCrsKind } from '../convert/epsg';
-import { epsgNameQualifiers, isEllipsoidalCode, resolveVerticalEpsg, saysMoreThanCode, statedBeyondCode, verticalCodeOfName, verticalDatumFamily } from './height';
+import { epsgNameQualifiers, isEllipsoidalCode, nameContradictsCode, resolveVerticalEpsg, statedBeyondCode, verticalCodeOfName, verticalDatumFamily } from './height';
 import { geoidModelIn, gravityModelIn, nameQualifiers } from './verticalNames';
 import { compareHorizontalKeys, horizontalKey } from '../model/layerCompatibility';
 import { localFrameKey } from './CoordinateTypes';
@@ -153,9 +153,9 @@ interface VerticalSide {
 
 function verticalSide(d: VerticalDeclaration): VerticalSide {
   const name = d.verticalDatum?.trim() ?? '';
-  const code = resolveVerticalEpsg({ verticalEpsg: d.verticalEpsg ?? undefined, verticalDatum: name });
-  const family = code === undefined ? undefined : verticalDatumFamily(code);
   const named = verticalCodeOfName(name);
+  const code = resolveVerticalEpsg({ verticalEpsg: d.verticalEpsg ?? undefined, verticalDatum: name }) ?? named;
+  const family = code === undefined ? undefined : verticalDatumFamily(code);
   const elsewhere = d.verticalGeoid ? nameQualifiers(d.verticalGeoid).models : [];
   return {
     name,
@@ -199,20 +199,25 @@ function geoidVerdict(a: VerticalSide, b: VerticalSide): VerticalVerdict | null 
 
 /**
  * What a label states that its code does not, for two spellings of one code:
- * a word that makes it another reference ("local", "derived"), a year or epoch
- * the other does not state, or a depth. Null when neither says more.
+ * a word that makes it another reference ("local", "derived"), a number such as
+ * a year that the other does not have, or a depth. Null when neither says more.
  */
 function qualifierVerdict(a: VerticalSide, b: VerticalSide): VerticalVerdict | null {
   const [sa, sb] = [a, b].map((s) => (s.family === undefined ? { years: [], words: [] } : statedBeyondCode(s.name, s.family)));
   for (const [side, { words }] of [[a, sa], [b, sb]] as const) {
     if (words.length > 0) return unconfirmed(`"${side.name}" calls the reference ${words.join(' and ')}, which EPSG:${side.code} does not`);
   }
-  if (sa.years.join() !== sb.years.join()) {
-    const side = sa.years.length > 0 ? a : b;
-    return unconfirmed(`"${side.name}" states a year or epoch that EPSG:${side.code} does not`);
-  }
   const depth = (s: VerticalSide): boolean => /\bdepth\b/.test(s.label);
   const named = (s: VerticalSide): boolean => s.label !== '' && !/^epsg:\d+$/.test(s.label);
+  if (sa.years.join() !== sb.years.join()) {
+    // The EPSG names of a code newer than the table are not known here, so
+    // only two names can be compared.
+    if (a.family !== undefined && epsgCrsKind(a.family).kind !== 'vertical' && !isEllipsoidalCode(a.family)) {
+      return named(a) && named(b) ? unconfirmed(`"${a.name}" and "${b.name}" have different numbers`) : null;
+    }
+    const side = sa.years.length > 0 ? a : b;
+    return unconfirmed(`"${side.name}" has a number that the EPSG name of EPSG:${side.code} does not`);
+  }
   if (named(a) && named(b) && depth(a) !== depth(b)) return unconfirmed('only one of them is named as a depth');
   return null;
 }
@@ -228,23 +233,18 @@ function verticalVerdict(da: VerticalDeclaration, db: VerticalDeclaration): Vert
   const loose = sides.find((s) => s.looseCode);
   const looseCause = loose && `EPSG:${loose.code} was read from the name "${loose.name}", which the file gives no code for`;
   if (!sameCode && bothCoded) {
-    // Under one label, a code read from that label shows a difference only when
-    // the label fits it. "Baltic 1957 height" reads as 5705 (Baltic 1977) and
-    // states a year 5705 does not have, so the 8357 of the other file stands.
-    const declared = sides.find((s) => !s.looseCode);
-    if (sameLabel && loose && looseCause) {
-      const misread = declared && saysMoreThanCode(loose.name, loose.code) && !saysMoreThanCode(declared.name, declared.code);
-      return misread ? { agreement: 'same' } : unconfirmed(looseCause);
-    }
+    // A code read from part of a name does not prove a difference.
+    if (looseCause) return unconfirmed(looseCause);
     const stray = sides.find((s) => !isVerticalReference(s.family!));
     return stray ? unconfirmed(`EPSG:${stray.code} is not a vertical CRS code`) : { agreement: 'different' };
   }
   if (!sameCode && !bothCoded) {
     const uncoded = sides.find((s) => s.code === undefined)!;
-    if (a.label === '' || b.label === '') return unconfirmed(`"${uncoded.name}" gives no code and is not a known datum name`);
     if (GENERIC_LABEL.test(uncoded.label)) return unconfirmed(`"${uncoded.name}" names no datum`);
-    if (!sameLabel) return { agreement: 'different' };
+    if (!sameLabel) return unconfirmed(`"${uncoded.name}" has no EPSG code in the file, and the name does not identify one`);
   }
+  const contradicted = sides.find((s) => s.code !== undefined && isVerticalReference(s.family!) && nameContradictsCode(s.name, s.code));
+  if (contradicted) return unconfirmed(`"${contradicted.name}" is the name of another reference than EPSG:${contradicted.code}`);
   const geoid = geoidVerdict(a, b);
   if (geoid) return geoid;
   if (sameLabel) return { agreement: 'same' };
@@ -265,10 +265,11 @@ function verticalVerdict(da: VerticalDeclaration, db: VerticalDeclaration): Vert
  * `'unconfirmed'` when one names neither.
  *
  * With one code, two different geoid models are two references. A geoid model
- * on one side only, a word such as "local", or a year the EPSG name does not
+ * on one side only, a word such as "local", or a number the EPSG name does not
  * have is `'unconfirmed'`: it does not show the heights differ, and it does not
- * show they agree. So is a code read from a name that says more than the datum
- * ("NAVD88 surface model"), where the file gives none.
+ * show they agree. So is a label that is the EPSG name of another code, a name
+ * that has no code and is not an EPSG name, and a code read from a name that
+ * says more than the datum ("NAVD88 surface model"), where the file gives none.
  */
 export function compareVerticalReferences(a: VerticalDeclaration, b: VerticalDeclaration): VerticalAgreement {
   return verticalVerdict(a, b).agreement;

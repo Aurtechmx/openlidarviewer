@@ -39,8 +39,8 @@ import {
 } from './wktParser';
 import { getCrsEntry } from '../geo/CrsRegistry';
 import { epsgCrsKind } from '../convert/epsg';
-import { epsgNameQualifiers, isVerticalReferenceCode, knownVerticalCrs, resolveVerticalEpsg, sameDatumVariantInUnit, saysMoreThanCode, verticalCodeOfName, verticalDatumFamily } from '../geo/height';
-import { geoidModelIn, nameQualifiers } from '../geo/verticalNames';
+import { isVerticalReferenceCode, knownVerticalCrs, nameContradictsCode, resolveVerticalEpsg, sameDatumVariantInUnit, saysMoreThanCode, verticalCodeOfName, verticalDatumFamily } from '../geo/height';
+import { geoidModelIn } from '../geo/verticalNames';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -119,9 +119,9 @@ export interface CrsInfo {
   readonly verticalEpsg?: number;
   /**
    * Set when a WKT names a vertical CRS and gives no EPSG code for it, so
-   * {@link verticalEpsg} was read from the name. That match is loose ("NAVD88
-   * surface model" reads as 5703), so it does not show on its own that two
-   * files share a datum.
+   * {@link verticalEpsg} was read from the name. That match can be loose
+   * ("NAVD88 surface model" reads as 5703), and then it does not show on its
+   * own that two files share a datum.
    */
   readonly verticalEpsgFromName?: true;
   /**
@@ -226,8 +226,9 @@ export interface CrsInfo {
   readonly geocentric?: boolean;
   /**
    * Set when the vertical CRS's axis points DOWN (a depth axis, e.g. NAVD88
-   * depth, MSL depth), whether a WKT AXIS[..., DOWN] or a WKT name that says
-   * depth. A known depth code is refused by the code itself. Elevation workflows assume positive-up heights and refuse it.
+   * depth, MSL depth), whether a WKT AXIS[..., DOWN], or a WKT name or GeoTIFF
+   * citation that says depth. An EPSG depth code is refused by the code itself.
+   * Elevation workflows assume positive-up heights and refuse it.
    */
   readonly verticalAxisDown?: boolean;
 }
@@ -407,8 +408,8 @@ export function crsFromProjectionRecords(records: ProjectionRecords): CrsInfo | 
 function crsFromHeldRecords(records: ProjectionRecords): CrsInfo | null {
   const { wkt: wktPayload, geokeys: geokeyBytes, geoAscii: geoAsciiBytes, geoDouble: geoDoubleBytes } = records;
   if (wktPayload) {
-    const fromWkt = crsFromWkt(wktPayload);
-    if (geokeyBytes == null) return fromWkt;
+    const wktCrs = crsFromWkt(wktPayload);
+    if (geokeyBytes == null) return wktCrs;
     // LAS 1.4 permits a WKT VLR and a GeoKeyDirectory VLR in the same file,
     // and this app's own 1.4 writer uses that: most WKT, including every WKT
     // `wktForEpsg` derives, describes the horizontal frame only, so the
@@ -419,14 +420,21 @@ function crsFromHeldRecords(records: ProjectionRecords): CrsInfo | null {
     // the sole authority on the horizontal frame and on any vertical axis it
     // does declare; only the vertical fields it leaves empty are filled here.
     const fromKeys = crsFromGeoTiff(geokeyBytes, geoAsciiBytes, geoDoubleBytes);
+    const fromWkt = withDeclaredVerticalCode(wktCrs, fromKeys.verticalEpsg);
     // The keys' geoid model belongs to the keys' datum, so it is taken when the
-    // WKT leaves the datum to the keys or both name one datum. In the second
-    // case the keys also state the code a WKT name was read as.
-    const sameDatum = fromWkt.verticalEpsg != null && fromKeys.verticalEpsg != null
-      && verticalDatumFamily(fromWkt.verticalEpsg) === verticalDatumFamily(fromKeys.verticalEpsg);
-    const reference: Pick<CrsInfo, 'verticalGeoid' | 'verticalEpsgFromName'> = {
+    // WKT leaves the datum to the keys or both name one datum. So is a citation
+    // that says more than the code ("NAVD88 local adjustment").
+    const keysCode = fromKeys.verticalEpsg ?? (fromKeys.verticalDatum ? verticalEpsgFromName(fromKeys.verticalDatum) : undefined);
+    const sameDatum = fromWkt.verticalEpsg != null && keysCode != null
+      && verticalDatumFamily(fromWkt.verticalEpsg) === verticalDatumFamily(keysCode);
+    const citationAdds = sameDatum && saysMoreThanCode(fromKeys.verticalDatum, keysCode) && !saysMoreThanCode(fromWkt.verticalDatum, keysCode);
+    const wktNamesNone = fromWkt.verticalEpsg == null && fromWkt.verticalDatum == null;
+    const conflict = fromWkt.verticalReferenceConflict ?? fromKeys.verticalReferenceConflict;
+    const reference: Pick<CrsInfo, 'verticalDatum' | 'verticalGeoid' | 'verticalReferenceConflict' | 'verticalAxisDown'> = {
+      ...(citationAdds ? { verticalDatum: fromKeys.verticalDatum } : {}),
       ...(!fromWkt.verticalGeoid && fromKeys.verticalGeoid && (sameDatum || fromWkt.verticalEpsg == null) ? { verticalGeoid: fromKeys.verticalGeoid } : {}),
-      ...(fromWkt.verticalEpsgFromName && sameDatum ? { verticalEpsgFromName: undefined } : {}),
+      ...(conflict ? { verticalReferenceConflict: conflict } : {}),
+      ...(wktNamesNone && fromKeys.verticalAxisDown ? { verticalAxisDown: true } : {}),
     };
     if (fromWkt.verticalEpsg != null && fromWkt.verticalLinearUnit != null) return { ...fromWkt, ...reference };
     const verticalEpsg = fromWkt.verticalEpsg ?? fromKeys.verticalEpsg;
@@ -448,6 +456,20 @@ function crsFromHeldRecords(records: ProjectionRecords): CrsInfo | null {
   }
   if (geokeyBytes) return crsFromGeoTiff(geokeyBytes, geoAsciiBytes, geoDoubleBytes);
   return null;
+}
+
+/**
+ * A WKT frame whose vertical code was read from the name alone, given the code
+ * the GeoKeys declare beside it. The declared code is the one reported, and a
+ * WKT name for another reference than that code is a conflict.
+ */
+function withDeclaredVerticalCode(fromWkt: CrsInfo, declared: number | undefined): CrsInfo {
+  if (!fromWkt.verticalEpsgFromName || declared === undefined || fromWkt.verticalReferenceConflict) return fromWkt;
+  if (epsgCrsKind(declared).kind !== 'vertical' && !isVerticalReferenceCode(declared)) return fromWkt;
+  const { verticalEpsgFromName: _fromName, verticalEpsg, ...rest } = fromWkt;
+  if (verticalDatumFamily(verticalEpsg!) === verticalDatumFamily(declared)) return { ...rest, verticalEpsg };
+  const conflict = verticalNameConflict(fromWkt.verticalDatum, declared);
+  return { ...rest, verticalEpsg: declared, ...(conflict ? { verticalReferenceConflict: conflict } : {}) };
 }
 
 /**
@@ -953,8 +975,8 @@ function sourceOfBoundCrs(node: WktNode): WktNode {
  * a VERT_CS node.
  *
  * The node's own AUTHORITY / ID (never a nested VERT_DATUM authority) is the
- * code when it names a vertical CRS: a name match is loose, and "Baltic 1957
- * height" (8357) is not Baltic 1977. Some writers put the DATUM code there
+ * code when it names a vertical CRS: a name match can be loose, and "NAVD88
+ * surface model" need not be NAVD88. Some writers put the DATUM code there
  * (5103 for NAVD88, 5171 for EGM96); that is not a vertical CRS, so the name
  * decides, and the code is used only when the name is not a known datum.
  * `fromName` marks a code that no code on the node supports.
@@ -983,14 +1005,10 @@ function extractVerticalFromNode(
 /**
  * How a vertical CRS name and the code beside it state different references,
  * or undefined. A datum code (5103) does not state an axis direction, so
- * "NAVD88 depth" does not contradict it, and a name with the geoid model of
- * its code ("CGVD2013_CGG2013a_height" with 9245) agrees with it.
+ * "NAVD88 depth" does not contradict it.
  */
 function verticalNameConflict(name: string | undefined, code: number | undefined): string | undefined {
-  const named = name ? verticalCodeOfName(name) : undefined;
-  if (named === undefined || code === undefined || verticalDatumFamily(named) === verticalDatumFamily(code)) return undefined;
-  const ofCode = epsgNameQualifiers(code);
-  if (nameQualifiers(name!).models.some((m) => ofCode.includes(m))) return undefined;
+  if (!name || code === undefined || !nameContradictsCode(name, code)) return undefined;
   const isCrs = epsgCrsKind(code).kind === 'vertical';
   if (!isCrs && (!isVerticalReferenceCode(code) || namesDepth(name))) return undefined;
   return `the vertical CRS is named "${name}" but its code is EPSG:${code}`;
@@ -1035,11 +1053,13 @@ function verticalUnitClause(vert: WktNode): DeclaredVerticalUnit | undefined {
   return found;
 }
 
-/** Map a vertical-datum name to its EPSG code (the common geoids/datums). */
+/** Map a vertical-datum name to its EPSG code: an EPSG name, else a common datum the name contains. */
 function verticalEpsgFromName(name: string): number | undefined {
   // The shared vertical CRS table first, so "NAVD88 depth" is 6357, not 5703.
   const known = resolveVerticalEpsg({ verticalDatum: name });
   if (known !== undefined && knownVerticalCrs(known)) return known;
+  const named = verticalCodeOfName(name);
+  if (named !== undefined && epsgCrsKind(named).kind === 'vertical') return named;
   const n = name.toLowerCase();
   // The loose matches below name height datums. A depth axis they do not know
   // is left to the node's own AUTHORITY.
@@ -1515,6 +1535,7 @@ export function crsFromGeoTiff(
     ...(verticalGeoid ? { verticalGeoid } : {}),
     ...(verticalReferenceConflict ? { verticalReferenceConflict } : {}),
     ...verticalUnitFields(vUnit),
+    ...(namesDepth(vCite) ? { verticalAxisDown: true } : {}),
     ...(geocentric ? { geocentric: true } : {}),
   };
 }

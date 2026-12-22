@@ -11,9 +11,10 @@ import { compareSuggestionAllowed, epochUnitMismatchLines, prepareEpochFrames } 
 import { VERTICAL_EPSG_RANGES } from '../src/convert/epsgCrsKindTable';
 import { CrsService, datasetIdentity } from '../src/geo/CrsService';
 import { compareSpatialFrames, compareVerticalReferences } from '../src/geo/frameCompatibility';
-import { verticalDatumFamily } from '../src/geo/height';
+import { EPSG_VERTICAL_NAMES } from '../src/geo/epsgVerticalNameTable';
+import { verticalCodeOfName, verticalDatumFamily } from '../src/geo/height';
 import { DEPTH_AXIS_REFUSAL, spatialContextFrom, verticalMetresPerUnit } from '../src/geo/SpatialContext';
-import { crsFromGeoTiff, crsFromWkt, type CrsInfo } from '../src/io/crs';
+import { crsFromGeoTiff, crsFromProjectionRecords, crsFromWkt, type CrsInfo } from '../src/io/crs';
 import { wktForEpsg } from '../src/io/epsgWkt';
 import { compareDtms, summarizeChange } from '../src/terrain/change/compareDtms';
 import { runEpochComparison } from '../src/terrain/change/epochComparison';
@@ -28,12 +29,27 @@ function wkt(name: string, code: number | null, toMetres = 1): CrsInfo {
   return crsFromWkt(`COMPD_CS["c",${wktForEpsg(32614)!},VERT_CS["${name}",VERT_DATUM["d",2005],UNIT["${unit}",${toMetres}],AXIS["Up",UP]${authority}]]`);
 }
 
-/** UTM 14N from GeoKeys with a vertical code and an optional vertical citation. */
-function keys(code: number, citation = ''): CrsInfo {
-  const entries = [[1024, 0, 1, 1], [3072, 0, 1, 32614], [3076, 0, 1, 9001], [4096, 0, 1, code]];
+/** GeoKey records for UTM 14N with a vertical code and citation, either of them optional. */
+function keyRecords(code: number | null, citation = '') {
+  const entries = [[1024, 0, 1, 1], [3072, 0, 1, 32614], [3076, 0, 1, 9001]];
+  if (code !== null) entries.push([4096, 0, 1, code]);
   if (citation) entries.push([4097, 34737, citation.length + 1, 0]);
   const u16 = new Uint16Array([1, 1, 0, entries.length, ...entries.flat()]);
-  return crsFromGeoTiff(new Uint8Array(u16.buffer), citation ? new TextEncoder().encode(`${citation}|`) : null, null);
+  return { geokeys: new Uint8Array(u16.buffer), geoAscii: citation ? new TextEncoder().encode(`${citation}|`) : null };
+}
+
+/** UTM 14N from GeoKeys with a vertical code and an optional vertical citation. */
+function keys(code: number | null, citation = ''): CrsInfo {
+  const { geokeys, geoAscii } = keyRecords(code, citation);
+  return crsFromGeoTiff(geokeys, geoAscii, null);
+}
+
+/** A LAS 1.4 file that holds a WKT record and GeoKeys: horizontal WKT, or one with this vertical name and code. */
+function both(vertical: readonly [string, number | null] | null, code: number | null, citation = ''): CrsInfo {
+  const horizontal = wktForEpsg(32614)!;
+  const authority = vertical?.[1] == null ? '' : `,AUTHORITY["EPSG","${vertical[1]}"]`;
+  const text = vertical ? `COMPD_CS["c",${horizontal},VERT_CS["${vertical[0]}",VERT_DATUM["d",2005],UNIT["metre",1],AXIS["Up",UP]${authority}]]` : horizontal;
+  return crsFromProjectionRecords({ wkt: text, wktFromEvlr: false, geoDouble: null, geokeysFromEvlr: false, ...keyRecords(code, citation) })!;
 }
 
 /** The same declaration with its vertical label replaced or removed. */
@@ -124,6 +140,22 @@ describe('one reference declared two ways', () => {
     ['WGS 84 ellipsoidal height by its EPSG and GeoTIFF codes', wkt('height', 4979), wkt('WGS 84 ellipsoid', 5030)],
     ['the Yellow Sea 1956 datum code', wkt('Yellow Sea', 5104), keys(5736)],
     ['the Caspian datum code', keys(5106), wkt('Caspian height', 5611)],
+    ['a later EPSG name of the code, and GeoKeys', keys(5941), wkt('NN2000:2018 height', 5941)],
+    ['a later and an earlier EPSG name', wkt('NN2000 height', 5941), wkt('NN2000:2018 height', 5941)],
+    ['a later EPSG name and an Esri name', wkt('NN2000_height', 5941), wkt('NN2000:2018 height', 5941)],
+    ['a later EPSG name in a citation', keys(5941, 'NN2000 height'), keys(5941, 'NN2000:2018 height')],
+    ['a year only the Esri name has', keys(5725), wkt('Fahud_Height_Datum_1993', 5725)],
+    ['NAD 1983 in the vertical label', keys(5703, 'NAD_1983_2011_UTM_Zone_14N + NAVD88 height'), wkt('NAVD88 height', 5703)],
+    ['an Esri name without a code', keys(5703), wkt('NAVD_1988', null)],
+    ['EPSG names without a code: AHD', keys(5711), wkt('AHD height', null)],
+    ['EPSG names without a code: NN2000', keys(5941), wkt('NN2000 height', null)],
+    ['EPSG names without a code: RH2000', keys(5613), wkt('RH2000 height', null)],
+    ['EPSG names without a code: DHHN2016', keys(7837), wkt('DHHN2016 height', null)],
+    ['a citation without a code', keys(null, 'AHD height'), keys(5711)],
+    ['a code newer than the EPSG table, in two spellings', wkt('JGD2024 (vertical) height', 11317), keys(11317)],
+    ['a WKT name without a code beside GeoKeys with one', both(['Baltic 1957 height', null], 8357), keys(8357)],
+    ['a WKT name known only in part beside GeoKeys with a code', both(['Baltic datum', null], 8357), keys(8357)],
+    ['the first part of an EPSG name', wkt('Baltic', 8357), keys(8357)],
   ])('is suggested and compared: %s', (_label, a, b) => {
     for (const [x, y] of [[a, b], [b, a]]) {
       const r = compare(x, y);
@@ -249,11 +281,12 @@ describe('a label that says more than its code', () => {
     ['AHD height', 'AHD height, adjusted', 5711, 'calls the reference adjusted, which EPSG:5711 does not'],
     ['AHD height', 'AHD-derived height', 5711, 'calls the reference derived, which EPSG:5711 does not'],
     ['NAVD88 height', 'NAVD88 height adj.', 5703, 'calls the reference adjusted, which EPSG:5703 does not'],
-    ['NAP height', 'NAP 2005 height', 5709, 'states a year or epoch that EPSG:5709 does not'],
-    ['NAVD88 height', 'NAVD88 height epoch 2022', 5703, 'states a year or epoch that EPSG:5703 does not'],
-    ['NAVD88 height', 'NAVD88 height (2004.65)', 5703, 'states a year or epoch that EPSG:5703 does not'],
-    ['Baltic 1977 height', 'Baltic 1957 height', 5705, 'states a year or epoch that EPSG:5705 does not'],
-    ['EVRF2007 height', 'EVRF2000 height', 5621, 'states a year or epoch that EPSG:5621 does not'],
+    ['NAP height', 'NAP 2005 height', 5709, 'has a number that the EPSG name of EPSG:5709 does not'],
+    ['NAVD88 height', 'NAVD88 height epoch 2022', 5703, 'has a number that the EPSG name of EPSG:5703 does not'],
+    ['NAVD88 height', 'NAVD88 height (2004.65)', 5703, 'has a number that the EPSG name of EPSG:5703 does not'],
+    ['NAVD88 height', 'NAVD88 (ftUS) zone 14', 5703, 'has a number that the EPSG name of EPSG:5703 does not'],
+    ['NAVD88 height', 'NAVD88 height minus 10 m', 5703, 'has a number that the EPSG name of EPSG:5703 does not'],
+    ['NN2000 height', 'NN2000:2025 height', 5941, 'has a number that the EPSG name of EPSG:5941 does not'],
   ])('"%s" and "%s" with one code are unconfirmed', (plain, more, code, cause) => {
     for (const other of [wkt(plain, code), keys(code)]) {
       for (const [a, b] of [[other, wkt(more, code)], [wkt(more, code), other]]) {
@@ -265,6 +298,12 @@ describe('a label that says more than its code', () => {
         expect(r.text).not.toMatch(FIGURES);
       }
     }
+  });
+
+  it('is not said of a code the EPSG table does not hold', () => {
+    const r = compare(wkt('Harbour 2024 height', 11999), wkt('Harbour 2025 height', 11999));
+    expect(r.verdict).toBe('unconfirmed');
+    expect(r.text).toContain('"Harbour 2024 height" and "Harbour 2025 height" have different numbers');
   });
 
   it('is kept when the declared unit has its own code', () => {
@@ -310,9 +349,25 @@ describe('a code read from the name alone', () => {
     expect(compare(wkt('NAVD88 height (US survey foot)', null, FT_US), wkt('NAVD88 height (ftUS)', 6360, FT_US)).verdict).toBe('compared');
   });
 
-  it('does not prove a difference from a code under the same name', () => {
+  it('is the code of the EPSG name', () => {
     expect(compare(wkt('Baltic 1957 height', null), wkt('Baltic 1957 height', 8357)).verdict).toBe('compared');
-    expect(compare(wkt('Baltic 1957 height', null), wkt('Baltic 1977 height', 5705)).verdict).toBe('unconfirmed');
+    expect(compare(wkt('Baltic 1957 height', null), wkt('Baltic 1977 height', 5705)).verdict).toBe('refused');
+    expect(compare(wkt('NAP height', null), keys(5703)).verdict).toBe('refused');
+  });
+
+  it.each([
+    ['Harbour datum', 5703, '"Harbour datum" has no EPSG code in the file, and the name does not identify one'],
+    ['AHD height, Queensland grid', 5711, '"AHD height, Queensland grid" has no EPSG code in the file, and the name does not identify one'],
+    ['Newlyn datum surface', 5711, 'EPSG:5701 was read from the name "Newlyn datum surface", which the file gives no code for'],
+  ])('"%s" is not called different from %i', (name, code, cause) => {
+    for (const [a, b] of [[wkt(name, null), keys(code)], [keys(code), wkt(name, null)]]) {
+      const r = compare(a, b);
+      expect(r.verdict).toBe('unconfirmed');
+      expect(r.suggested).toBe(false);
+      expect(r.text).toContain(cause);
+      expect(r.text).not.toMatch(/references differ|datum differs/);
+      expect(r.text).not.toMatch(FIGURES);
+    }
   });
 
   it('leaves one name with a declared code of another datum unconfirmed', () => {
@@ -348,6 +403,50 @@ describe('a vertical CRS named as a depth', () => {
     });
 });
 
+describe('a depth code in GeoKeys', () => {
+  it.each([5706, 5866, 5861, 7976, 8378])('%i is refused as positive down', (code) => {
+    for (const crs of [keys(code), both(null, code)]) {
+      const r = compare(crs, crs);
+      expect(r.verdict).toBe('refused');
+      expect(r.suggested).toBe(false);
+      expect(r.text).toContain(DEPTH_AXIS_REFUSAL);
+    }
+  });
+
+  it('is refused by its citation when the keys give no code', () => {
+    for (const crs of [keys(null, 'MLLW depth'), both(null, null, 'MLLW depth')]) {
+      expect(compare(crs, crs).text).toContain(DEPTH_AXIS_REFUSAL);
+    }
+  });
+});
+
+describe('a WKT and GeoKeys in one file', () => {
+  it('keep the geoid model of a citation without a vertical code', () => {
+    const wktNavd: [string, number] = ['NAVD88 height', 5703];
+    const r = compare(both(wktNavd, null, 'NAVD88 - Geoid12B'), both(wktNavd, null, 'NAVD88 - Geoid18'));
+    expect(r.verdict).toBe('refused');
+    expect(r.text).toMatch(/Geoid12B.* vs .*Geoid18/);
+  });
+
+  it('keep the qualifying word of the citation', () => {
+    for (const code of [5703, null]) {
+      const local = both(['NAVD88 height', 5703], code, 'NAVD88 local adjustment');
+      for (const [a, b] of [[local, keys(5703)], [keys(5703), local]]) {
+        const r = compare(a, b);
+        expect(r.verdict).toBe('unconfirmed');
+        expect(r.suggested).toBe(false);
+        expect(r.text).toContain('calls the reference local and adjusted');
+      }
+    }
+  });
+
+  it('take the declared code before one read from the WKT name', () => {
+    const crs = both(['Baltic datum', null], 8357);
+    expect([crs.verticalEpsg, crs.verticalEpsgFromName, crs.verticalReferenceConflict]).toEqual([8357, undefined, undefined]);
+    expect(both(['NAVD88 height', 5703], 3855).verticalEpsg).toBe(5703);
+  });
+});
+
 describe('the frame verdict and the grid notes give one reason', () => {
   it.each([
     ['one geoid model', wkt('NAVD88 height - Geoid12B (m)', 5703), keys(5703)],
@@ -370,10 +469,64 @@ describe('a scan whose vertical name and code disagree', () => {
     expect(compare(bad, fine).text).toContain(`in the Before scan the vertical CRS is named "${name}" but its code is EPSG:${code}`);
   });
 
+  it('is never the same as a plain code, for any EPSG name of another datum', () => {
+    for (const code of [5703, 5711, 5709, 5773, 3855]) {
+      for (const entry of EPSG_VERTICAL_NAMES.split(/\s/)) {
+        const [epsg, names] = entry.split(':');
+        for (const name of names.split(',')) {
+          if (verticalCodeOfName(name) === code || verticalDatumFamily(Number(epsg)) === code) continue;
+          const [named, plain] = [{ verticalEpsg: code, verticalDatum: name }, { verticalEpsg: code }];
+          expect(compareVerticalReferences(named, plain), `${name} ${code}`).not.toBe('same');
+          expect(compareVerticalReferences(plain, named), `${name} ${code}`).not.toBe('same');
+          expect(keys(code, name).verticalReferenceConflict, `${name} ${code}`).toBeDefined();
+        }
+      }
+    }
+  });
+
   it('is refused for a GeoTIFF citation and code', () => {
     const r = compare(keys(3855, 'EGM96 height'), keys(3855));
     expect(r.verdict).toBe('refused');
     expect(r.text).toContain('in the Before scan the vertical CRS is named "EGM96 height" but its code is EPSG:3855');
+  });
+
+  it.each([
+    ['NAP height', 5703], ['AHD height', 5703], ['MLLW', 5703], ['Normaal Amsterdams Peil', 5703], ['NN2000:2018 height', 5703],
+    ['NAVD_1988', 5711], ['Baltic 1957 height', 5705], ['EVRF2000 height', 5621], ['NAP height (m)', 5773], ['NAP height', 5103],
+    ['ETRS89 / UTM zone 14N + NAP height', 5703], ['Baltic', 5703], ['INAGeoid2020 v2 height', 9471],
+  ])('is refused for the EPSG name of another datum: "%s" with %i', (name, code) => {
+    const plain = keys(code);
+    for (const bad of [wkt(name, code), keys(code, name)]) {
+      for (const [a, b, which] of [[plain, bad, 'After'], [bad, plain, 'Before']] as const) {
+        const r = compare(a, b);
+        expect(r.verdict).toBe('refused');
+        expect(r.suggested).toBe(false);
+        expect(r.text).toContain(`in the ${which} scan the vertical CRS is named "${name}" but its code is EPSG:${code}`);
+      }
+    }
+    expect(compareVerticalReferences({ verticalEpsg: code, verticalDatum: name }, { verticalEpsg: code })).toBe('unconfirmed');
+  });
+
+  it.each([
+    ['a horizontal WKT', null, 3855, 'EGM96 height'],
+    ['a horizontal WKT and NAVD88 keys', null, 5703, 'EGM96 height'],
+    ['a horizontal WKT and a depth name', null, 5703, 'NAVD88 depth'],
+    ['a WKT with the same code', ['NAVD88 height', 5703], 5703, 'EGM96 height'],
+  ] as const)('is refused for GeoKeys beside %s', (_label, vertical, code, citation) => {
+    const bad = both(vertical, code, citation);
+    for (const [a, b] of [[bad, keys(code)], [keys(code), bad]]) {
+      const r = compare(a, b);
+      expect(r.verdict).toBe('refused');
+      expect(r.suggested).toBe(false);
+      expect(r.text).not.toMatch(FIGURES);
+    }
+    expect(bad.verticalReferenceConflict).toContain(`"${citation}" but its code is EPSG:${code}`);
+  });
+
+  it('is refused for a WKT name without a code beside GeoKeys for another datum', () => {
+    const r = compare(both(['NAP height', null], 5703), keys(5703));
+    expect(r.verdict).toBe('refused');
+    expect(r.text).toContain('is named "NAP height" but its code is EPSG:5703');
   });
 
   const good = wkt('EGM96 height', 5773);

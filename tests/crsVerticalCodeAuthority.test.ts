@@ -8,6 +8,9 @@
 import { describe, expect, it } from 'vitest';
 import { convertCloud } from '../src/convert/convertCloud';
 import { CrsService } from '../src/geo/CrsService';
+import { EPSG_DEPTH_CODES, EPSG_VERTICAL_NAMES } from '../src/geo/epsgVerticalNameTable';
+import { verticalCodeOfName, verticalDatumFamily } from '../src/geo/height';
+import { DEPTH_AXIS_REFUSAL, elevationWorkflowRefusal, spatialContextFrom } from '../src/geo/SpatialContext';
 import { crsFromGeoTiff, crsFromWkt, parseCrsFromVlrs, type CrsInfo } from '../src/io/crs';
 import { wktForEpsg } from '../src/io/epsgWkt';
 import { parseLasHeader } from '../src/io/lasHeader';
@@ -125,6 +128,46 @@ describe('a code the file does not state', () => {
     svc.setOverride({ override: { epsg: 32614, kind: 'projected' }, detected: loose, source: 'user-override' });
     expect(svc.context().verticalEpsgFromName).toBe(true);
     expect(parseResolvedCrs(JSON.parse(JSON.stringify(svc.current())))?.verticalEpsgFromName).toBe(true);
+  });
+});
+
+describe('a depth axis', () => {
+  it('stays with a CRS restored from a session', () => {
+    for (const [name, code] of [['NAVD88 depth', 5703], ['Caspian depth', 5706]] as const) {
+      const detected = crsFromWkt(wkt1(name, code).replace('AXIS["Up",UP],', ''));
+      const svc = new CrsService(memoryPort());
+      svc.resolveForScan({ name: 'a.las', detected, source: 'las-vlr' });
+      const restored = parseResolvedCrs(JSON.parse(JSON.stringify(svc.current())))!;
+      expect(restored.verticalAxisDown).toBe(true);
+      expect(elevationWorkflowRefusal(spatialContextFrom(restored))).toBe(DEPTH_AXIS_REFUSAL);
+    }
+    expect(parseResolvedCrs(JSON.parse(JSON.stringify(new CrsService(memoryPort()).resolveForScan({ name: 'a.las', detected: fromKeys(5703), source: 'las-vlr' }))))?.verticalAxisDown).toBeUndefined();
+  });
+});
+
+describe('the EPSG names of the vertical codes', () => {
+  it('hold every vertical code, and name two height datums only by the Esri names that begin both', () => {
+    const entries = EPSG_VERTICAL_NAMES.split(/\s/).map((e) => e.split(':')).map(([code, keys]) => [Number(code), keys.split(',')] as const);
+    expect(entries).toHaveLength(299);
+    const heights = new Map<string, Set<number>>();
+    for (const [code, names] of entries.filter(([c]) => !EPSG_DEPTH_CODES.includes(c))) {
+      for (const name of names) heights.set(name, (heights.get(name) ?? new Set()).add(verticalDatumFamily(code)));
+    }
+    expect([...heights].filter(([, families]) => families.size > 1).map(([name]) => name).sort()).toEqual(['baltic', 'cgvd2013', 'dunedin', 'ign1988', 'ngnc']);
+  });
+
+  it.each([
+    ['NAP height', 5709], ['Normaal_Amsterdams_Peil', 5709], ['NAVD_1988', 5703], ['North American Vertical Datum of 1988', 5703],
+    ['NN2000:2018 height', 5941], ['Baltic 1957 height', 8357], ['COH88_2025_(NAVD88)_height - Geoid18', 10918],
+    ['CGVD2013(CGG2013a) height', 9245], ['MLLW depth', 5866], ['MLLW', undefined], ['Baltic', undefined], ['height', undefined],
+    ['NAP height local', undefined], ['Geoid18', undefined],
+  ])('read "%s" as %s', (name, code) => {
+    expect(verticalCodeOfName(name)).toBe(code);
+  });
+
+  it('mark a code read from the name of the WKT', () => {
+    const crs = crsFromWkt(`COMPD_CS["c",${wktForEpsg(32614)!},VERT_CS["Baltic 1957 height",VERT_DATUM["d",2005],UNIT["metre",1]]]`);
+    expect([crs.verticalEpsg, crs.verticalEpsgFromName]).toEqual([8357, true]);
   });
 });
 

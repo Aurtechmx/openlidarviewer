@@ -100,6 +100,8 @@ export function parseResolvedCrs(v: unknown): SerializedResolvedCrs | null {
     ...(typeof v.verticalReferenceConflict === 'string' && v.verticalReferenceConflict.length > 0
       ? { verticalReferenceConflict: v.verticalReferenceConflict }
       : {}),
+    // A depth axis under a code or name that does not say depth on its own.
+    ...(v.verticalAxisDown === true ? { verticalAxisDown: true as const } : {}),
     // A declared vertical unit that could not be read was saved as a
     // non-finite factor, which JSON writes as null. It comes back invalid
     // (NaN), never absent: absent would let heights borrow the horizontal unit.

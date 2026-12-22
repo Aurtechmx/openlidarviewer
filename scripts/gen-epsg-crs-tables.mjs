@@ -9,8 +9,9 @@
  *   src/convert/epsgCrsKindTable.ts     projected, geocentric, compound,
  *                                       vertical and engineering codes, and
  *                                       the projected codes not in metres
- *   src/geo/epsgVerticalNameTable.ts    the years, geoid models and qualifying
- *                                       words in each vertical CRS's EPSG names
+ *   src/geo/epsgVerticalNameTable.ts    the names of each vertical CRS, the
+ *                                       years, geoid models and qualifying
+ *                                       words in them, and the depth codes
  *   src/io/epsgWktTable.ts              WKT1 for the geographic, geocentric
  *                                       and vertical codes stored whole
  *   src/io/epsgProjectedWktTable.ts     WKT1 for the projected codes, packed
@@ -37,7 +38,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { nameQualifiers } from '../src/geo/verticalNames.ts';
+import { nameQualifiers, verticalNameKey } from '../src/geo/verticalNames.ts';
 import { readProjectedWkt } from '../src/io/epsgProjectedWkt.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -137,27 +138,77 @@ emit(
 
 // ── Vertical CRS names ────────────────────────────────────────────────────
 
-/** Per code, what its CRS name and its datum name state, as src/geo/verticalNames.ts reads a file's label. */
-const verticalNames = sql(`select v.code, v.name, d.name from vertical_crs v
+/**
+ * Names the EPSG dataset gives a code in another version than this one: v13.102
+ * (PROJ 9.9.0) for 5941, 9287, 9288 and 9651, and v10.028 (PROJ 8.1.1) for the
+ * others.
+ */
+const OTHER_VERSION_NAMES = {
+  5193: ['Incheon height', 'Incheon'],
+  5774: ['NG-L height', 'Nivellement General du Luxembourg'],
+  5941: ['NN2000:2018 height', 'Norway Normal Null 2000:2018'],
+  9245: ['CGVD2013(CGG2013a) height', 'Canadian Geodetic Vertical Datum of 2013 (CGG2013a)'],
+  9287: ['LAT-NLD depth'],
+  9288: ['MSL-NLD depth'],
+  9471: ['INAGeoid2020 height', 'Indonesian Geoid 2020'],
+  9651: ['PL-EVRF2007 height'],
+};
+
+const verticalRows = sql(`select v.code, v.name, d.name from vertical_crs v
     join vertical_datum d on d.auth_name = v.datum_auth_name and d.code = v.datum_code
   where v.auth_name = 'EPSG' order by cast(v.code as int)`)
   .map((l) => l.split('|'))
-  .map(([code, ...names]) => {
+  .map(([code, ...names]) => ({ code: Number(code), names: [...names, ...(OTHER_VERSION_NAMES[code] ?? [])] }));
+// The Esri name of a code is one of its names too. One that begins the EPSG
+// name of another code ("Baltic", "Dunedin", "IGN_1988") does not say which of
+// them it is, so it is listed for all of them.
+const epsgKeys = verticalRows.flatMap(({ code, names }) => names.map((n) => [code, verticalNameKey(n)]));
+for (const [code, esri] of sql(`select code, alt_name from alias_name
+  where table_name = 'vertical_crs' and auth_name = 'EPSG' and source = 'ESRI' order by alt_name`).map((l) => l.split('|'))) {
+  const key = verticalNameKey(esri);
+  // A name the EPSG dataset has in full is that one code's or datum's.
+  const others = epsgKeys.some(([, k]) => k === key) ? [] : epsgKeys.filter(([, k]) => k.startsWith(key)).map(([c]) => c);
+  for (const row of verticalRows.filter((r) => r.code === Number(code) || others.includes(r.code))) row.names.push(esri);
+}
+
+/** Per code, the keys src/geo/verticalNames.ts gives its names, to compare with the key of a file's label. */
+const verticalKeys = verticalRows.map(({ code, names }) => `${code}:${[...new Set(names.map(verticalNameKey))].join(',')}`);
+
+/** Per code, what its names state, as src/geo/verticalNames.ts reads a file's label. */
+const verticalNames = verticalRows
+  .map(({ code, names }) => {
     const stated = names.map(nameQualifiers).flatMap((n) => [...n.models, ...n.years, ...n.words]);
     return [code, [...new Set(stated)].sort()];
   })
   .filter(([, stated]) => stated.length > 0)
   .map(([code, stated]) => `${code}:${stated.join(',')}`);
 
+const depthCodes = codes(`select cast(c.code as int) from vertical_crs c join axis a
+     on a.coordinate_system_auth_name = c.coordinate_system_auth_name and a.coordinate_system_code = c.coordinate_system_code
+  where c.auth_name = 'EPSG' and a.orientation = 'down'`);
+const wrapEntries = (entries) => entries.join(' ').replace(/(.{1,120}) /g, '$1\n');
+
 emit(
   join(ROOT, 'src/geo/epsgVerticalNameTable.ts'),
-  banner('epsgVerticalNameTable.ts: the geoid models, years and qualifying words in the\n * EPSG names of the vertical CRSs.') +
+  banner('epsgVerticalNameTable.ts: the names of the vertical CRSs, what those names\n * state beside the datum, and the codes whose axis is a depth.') +
     `\n/**
- * ${verticalNames.length} codes, each as code:qualifier,qualifier from the names of the CRS and of
- * its datum, as nameQualifiers in verticalNames.ts reads them. A vertical code
- * not listed has none.
+ * ${verticalKeys.length} codes, each as code:key,key from the EPSG name of the CRS, the name of its
+ * datum, its Esri name and its name in another EPSG version, as verticalNameKey
+ * in verticalNames.ts writes them.
  */
-export const EPSG_VERTICAL_NAME_QUALIFIERS = \`${verticalNames.join(' ').replace(/(.{1,120}) /g, '$1\n')}\`;
+export const EPSG_VERTICAL_NAMES = \`${wrapEntries(verticalKeys)}\`;
+
+/**
+ * ${verticalNames.length} codes, each as code:qualifier,qualifier from the same names, as
+ * nameQualifiers in verticalNames.ts reads them. A vertical code not listed has
+ * none.
+ */
+export const EPSG_VERTICAL_NAME_QUALIFIERS = \`${wrapEntries(verticalNames)}\`;
+
+/** The ${depthCodes.length} vertical CRSs whose axis points down. */
+export const EPSG_DEPTH_CODES: readonly number[] = [
+${wrapList(depthCodes)}
+];
 `,
 );
 

@@ -1,6 +1,6 @@
 /**
- * epsgVerticalNameTable.ts: the geoid models, years and qualifying words in the
- * EPSG names of the vertical CRSs.
+ * epsgVerticalNameTable.ts: the names of the vertical CRSs, what those names
+ * state beside the datum, and the codes whose axis is a depth.
  *
  * Source: the EPSG dataset v12.029 (2025-10-02) as shipped in PROJ
  * 9.8.1's proj.db, deprecated codes included (files written before a
@@ -9,21 +9,139 @@
  */
 
 /**
- * 174 codes, each as code:qualifier,qualifier from the names of the CRS and of
- * its datum, as nameQualifiers in verticalNames.ts reads them. A vertical code
- * not listed has none.
+ * 299 codes, each as code:key,key from the EPSG name of the CRS, the name of its
+ * datum, its Esri name and its name in another EPSG version, as verticalNameKey
+ * in verticalNames.ts writes them.
+ */
+export const EPSG_VERTICAL_NAMES = `3855:egm2008,egm2008geoid 3886:fao1979 3900:n2000 4440:nzvd2009,newzealandverticaldatum2009
+4458:dunedinbluff1960,dunedin 5193:kvd1964,koreanverticaldatum1964,incheon 5195:trieste 5214:genoa1942,genoa
+5237:slvd,srilankaverticaldatum 5317:fvr09,faroeislandsverticalreference2009 5336:blackseadepth,blacksea
+5597:fcsvr10,fehmarnbeltverticalreference2010 5600:ngpf,nivellementgeneraldepolynesiefrancaise 5601:ign1966
+5602:mooreasau1981 5603:raiateasau2001 5604:maupitisau2001 5605:huahinesau2001 5606:tahaasau2001 5607:boraborasau2001
+5608:igld1955,greatlakesdatum1955 5609:igld1985,greatlakesdatum1985
+5610:hvrs71,croatianverticalreferencedatum1971,hvrs1971 5611:caspian,caspiansea
+5612:baltic1977depth,baltic1977,baltic,balticdepth 5613:rh2000,riketshojdsystem2000 5614:kocwddepth,kocwelldatum
+5615:rh00,riketshojdsystem1900,rh1900 5616:ign1988ls,ign1988 5617:ign1988mg,ign1988 5618:ign1992ld
+5619:ign1988sb,ign1988 5620:ign1988sm,ign1988 5621:evrf2007,europeanverticalreferenceframe2007
+5701:odn,ordnancedatumnewlyn,newlyn 5702:ngvd29,nationalgeodeticverticaldatum1929,ngvd1929
+5703:navd88,northamericanverticaldatum1988,navd1988 5704:yellowsea,yellowsea1956 5705:baltic1977,baltic
+5706:caspiandepth,caspiansea,caspian 5709:nap,normaalamsterdamspeil 5710:ostend,oostende 5711:ahd,australiandatum
+5712:ahdtasmania,australiandatumtasmania 5713:cgvd28,canadiangeodeticverticaldatum1928,cgvd1928 5714:msl,meansealevel
+5715:msldepth,meansealevel 5716:piraeus,piraeusharbour1986 5717:n60,helsinki1960 5718:rh70,riketshojdsystem1970
+5719:ngflallemand,nivellementgeneraldelafrancelallemand 5720:ngfign69,nivellementgeneraldelafranceign69
+5721:ngfign78,nivellementgeneraldelafranceign78 5722:maputo 5723:jsld69,japanesestandardlevellingdatum1969
+5724:phd93,pdodatum1993 5725:fahudhd,fahuddatum,fahuddatum1993 5726:hatien1960 5727:hondau1992
+5728:ln02,landesnivellement1902,ln1902 5729:lhn95,landeshohennetz1995
+5730:evrf2000,europeanverticalreferenceframe2000,evrs2000 5731:malinhead 5732:belfast,belfastlough
+5733:dnn,dansknormalnul 5734:aioc95depth,aioc1995 5735:blacksea 5736:yellowsea1956 5737:yellowsea1985
+5738:hkpd,hongkongprincipaldatum 5739:hkcddepth,hongkongchartdatum
+5740:odnorkney,ordnancedatumnewlynorkneyisles,newlynorkneyisles 5741:fairisle 5742:lerwick 5743:foula 5744:suleskerry
+5745:northrona 5746:stornoway 5747:stkilda 5748:flannanisles 5749:stmarys 5750:douglas 5751:fao 5752:bandarabbas
+5753:ngnc69,nivellementgeneraldenouvellecaledonie,ngnc 5754:poolbeg 5755:ngg1977,nivellementgeneralguyanais1977
+5756:martinique1987,ign1987 5757:guadeloupe1988,ign1988 5758:reunion1989,ign1989 5759:auckland1946,auckland
+5760:bluff1955,bluff 5761:dunedin1958,dunedin 5762:gisborne1926,gisborne 5763:lyttelton1937,lyttelton
+5764:moturiki1953,moturiki 5765:napier1962,napier 5766:nelson1955,nelson 5767:onetreepoint1964,onetreepoint
+5768:tararu1952,tararu 5769:taranaki1970,taranaki 5770:wellington1953,wellington
+5771:chathamisland1959,waitangichathamisland1959,chathamisland 5772:stewartisland1977,stewartisland
+5773:egm96,egm96geoid 5774:ng95,nivellementgeneralduluxembourg1995,ngl,nivellementgeneralduluxembourg 5775:antalya
+5776:nn54,norwaynormalnull1954 5777:durres 5778:gha,gebrauchshohenadria 5779:svs2000,slovenianverticalsystem2000
+5780:cascais 5781:constanta 5782:alicante 5783:dhhn92,deutscheshaupthoehennetz1992
+5784:dhhn85,deutscheshaupthoehennetz1985 5785:snn76,staatlichennivellementnetzes1976 5786:baltic1982,baltic
+5787:eoma1980,baltic1980,baltic 5788:kuwaitpwd 5789:kocwddepth,kocwelldatum 5790:koccd,kocconstructiondatum
+5791:ngc1948,nivellementgeneraldelacorse1948 5792:danger1950 5793:mayotte1950 5794:martinique1955 5795:guadeloupe1951
+5796:lagos1955 5797:aioc95,aioc1995 5798:egm84,egm84geoid 5799:dvr90,danskvertikalreference1990ensemble
+5829:instantaneouswaterlevel 5831:instantaneouswaterleveldepth,instantaneouswaterlevel 5843:rasghumays
+5861:latdepth,lowestastronomicaltide 5862:llwltdepth,lowerlowwaterlargetide 5863:islwdepth,indianspringlowwater
+5864:mllwsdepth,meanlowerlowwaterspringtides 5865:mlwsdepth,meanlowwaterspringtides 5866:mllwdepth,meanlowerlowwater
+5867:mlwdepth,meanlowwater 5868:mhw,meanhighwater 5869:mhhw,meanhigherhighwater 5870:mhws,meanhighwaterspringtides
+5871:hhwlt,higherhighwaterlargetide 5872:hat,highestastronomicaltide 5873:lowwaterdepth,lowwater 5874:highwater
+5941:nn2000,norwaynormalnull2000,nn20002018,norwaynormalnull20002018 6130:gcvd54,grandcaymanverticaldatum1954
+6131:lcvd61,littlecaymanverticaldatum1961 6132:cbvd61,caymanbracverticaldatum1961
+6178:caisdapontinha,caisdapontinhafunchal 6179:caisdavila,caisdavilaportosanto 6180:caisdasvelas 6181:horta
+6182:caisdamadalena 6183:santacruzdagraciosa 6184:caisdafigueirinha,caisdafigueirinhaangradoheroismo
+6185:santacruzdasflores 6186:caisdaviladoporto 6187:pontadelgada 6357:navd88depth,northamericanverticaldatum1988
+6358:navd88depth,northamericanverticaldatum1988 6359:ngvd29depth,nationalgeodeticverticaldatum1929
+6360:navd88,northamericanverticaldatum1988 6638:tutuila1962,tutuilaverticaldatum1962 6639:guam1963,guamverticaldatum1963
+6640:nmvd03,northernmarianasverticaldatum2003 6641:prvd02,puertoricoverticaldatum2002
+6642:vivd09,virginislandsverticaldatum2009 6643:asvd02,americansamoaverticaldatum2002 6644:guvd04,guamverticaldatum2004
+6647:cgvd2013cgg2013,canadiangeodeticverticaldatum2013cgg2013,cgvd2013 6693:jsld72,japanesestandardlevellingdatum1972
+6694:jgd2000vertical,japanesegeodeticdatum2000vertical 6695:jgd2011vertical,japanesegeodeticdatum2011vertical
+6916:shd,singaporedatum 7446:famagusta1960 7447:png08 7651:kumul34 7652:kiunga 7699:dhhn12,deutscheshaupthoehennetz1912
+7700:latvia2000,latviansystem2000 7707:odnoffshore,ordnancedatumnewlynoffshore 7832:pom96,portmoresby1996
+7837:dhhn2016,deutscheshaupthoehennetz2016 7839:nzvd2016,newzealandverticaldatum2016 7841:pom08,portmoresby2008
+7888:jamestown1971 7889:sthelenatritan2011,sthelenatritanverticaldatum2011 7890:shvd2015,sthelenaverticaldatum2015
+7962:poolbeg 7968:ngvd29,nationalgeodeticverticaldatum1929,ngvd1929 7976:hkpddepth,hongkongprincipaldatum
+7979:kocwd,kocwelldatum 8050:msl,meansealevel 8051:msldepth,meansealevel 8052:msl,meansealevel
+8053:msldepth,meansealevel 8089:ish2004,landshaedarkerfiislands2004 8228:navd88,northamericanverticaldatum1988
+8266:gvr2000,greenlandverticalreference2000 8267:gvr2016,greenlandverticalreference2016 8357:baltic1957,baltic
+8358:baltic1957depth,baltic1957,baltic 8378:epsgexamplewellborelocalverticalcrs,epsgexamplewellboreverticaldatum
+8434:macao,macaodatum 8675:n43,helsinki1943 8690:svs2010,slovenianverticalsystem2010
+8691:srbvrs12,serbianverticalreferencesystem2012 8841:mvgc,momraverticalgeodeticcontrol 8881:vienna,wienernull
+8897:epsgexamplewellborelocalverticalcrs,epsgexamplewellboreverticaldatum 8904:twvd2001,taiwanverticaldatum2001
+8911:dacr52,datumaltimetricodecostarica1952 9130:ign2008ld
+9245:cgvd2013a2010,canadiangeodeticverticaldatum2013cgg2013aepoch2010,cgvd2013cgg2013a,canadiangeodeticverticaldatum2013cgg2013a,cgvd2013
+9255:srvn16,sistemadereferenciaverticalnacional2016 9274:evrf2000austria,europeanverticalreferenceframe2000austria
+9279:salld,southafricalandlevellingdatum 9287:latnldepth,lowestastronomicaltidenetherlands,latnlddepth
+9288:mslnldepth,meansealevelnetherlands,mslnlddepth 9303:hs2vrf,hs2verticalreferenceframe
+9335:ksavrf14,kingdomsaudiarabiaverticalreferenceframejeddah2014
+9351:ngnc08,nivellementgeneraldenouvellecaledonie2008,ngnc 9389:evrf2019,europeanverticalreferenceframe2019
+9390:evrf2019meantide,europeanverticalreferenceframe2019meantide 9392:mallorca 9393:menorca 9394:ibiza 9395:lanzarote
+9396:fuerteventura 9397:grancanaria 9398:tenerife 9399:lagomera 9400:lapalma 9401:elhierro 9402:ceuta2
+9451:bi,britishislesensemble 9458:avws,australianverticalworkingsurface
+9471:inageoid2020v1,indonesiangeoid2020version1,inageoid2020,indonesiangeoid2020 9650:baltic1986,baltic
+9651:evrf2007pl,europeanverticalreferenceframe2007poland,plevrf2007 9663:eh2000,estoniansystem2000
+9666:las07,lithuaniansystem2007 9669:bgs2005,bulgariansystem2005 9672:cdnorwaydepth,norwegianchartdatum
+9675:pagopago2020,localtidaldatumatpagopago2020 9681:nvd1992,nationalverticaldatum1992 9721:catania1965
+9722:cagliari1956 9923:gntrans 9927:gntrans2016 10150:mslukirelandvorf08depth,meansealevelukirelandvorf08
+10151:cdukirelandvorf08depth,chartdatumukirelandvorf08 10190:nga2022,nivellementgeneraldelalgerie2022
+10349:zhportugaldepth,chartdatumportugal 10352:formentera 10353:alboran 10354:melilla 10364:cascaisdepth,cascais
+10370:caisdapontinhadepth,caisdapontinha 10371:caisdaviladepth,caisdavila
+10372:santacruzdasfloresdepth,santacruzdasflores 10373:hortadepth,horta 10374:caisdamadalenadepth,caisdamadalena
+10375:caisdasvelasdepth,caisdasvelas 10376:santacruzdagraciosadepth,santacruzdagraciosa
+10377:caisdafigueirinhadepth,caisdafigueirinha 10378:pontadelgadadepth,pontadelgada
+10379:caisdaviladoportodepth,caisdaviladoporto 10482:dvr902000,danskvertikalreference19902000
+10483:dvr902002,danskvertikalreference19902002 10484:dvr902013,danskvertikalreference19902013
+10485:dvr902023,danskvertikalreference19902023 10547:dkmsl2022depth,denmarkmeansealevel2022
+10548:dklat2022depth,denmarklowestastronomicaltide2022 10549:dkmsl2023depth,denmarkmeansealevel2023
+10550:dklat2023depth,denmarklowestastronomictide2023 10551:dkmsldepth,denmarkmeansealevel
+10552:dklatdepth,denmarklowestastronomicaltide 10565:gllmsl2022,greenlandlocalmeansealevel2022
+10588:cgvd28htv20,canadiangeodeticverticaldatum1928transformationversion20 10642:saba,sabaverticaldatum
+10649:glmsl2023depth,greenlandmeansealevel2023 10650:gllat2023depth,greenlandlowestastronomictide2023
+10678:bscd2000depth,balticseachartdatum2000,baltic 10740:sinteustatius,sinteustatiusverticaldatum
+10763:bonaire,bonaireverticaldatum 10900:asse2025,asseverticaldatum2025
+10918:coh882025navd88,derivedcaliforniaorthometric1988epoch2025
+10919:coh882025navd88,derivedcaliforniaorthometric1988epoch2025 10999:svd2024,svalbardverticaldatum2024
+11157:ign2023mayotte 20000:svd2006,svalbardverticaldatum2006
+20034:cgvd2013a2002,canadiangeodeticverticaldatum2013cgg2013aepoch2002,cgvd2013
+20035:cgvd2013a1997,canadiangeodeticverticaldatum2013cgg2013aepoch1997,cgvd2013
+20036:inageoid2020v2,indonesiangeoid2020version2`;
+
+/**
+ * 175 codes, each as code:qualifier,qualifier from the same names, as
+ * nameQualifiers in verticalNames.ts reads them. A vertical code not listed has
+ * none.
  */
 export const EPSG_VERTICAL_NAME_QUALIFIERS = `3855:egm08 3886:79 3900:00 4440:09 4458:60 5193:64 5214:42 5317:09 5597:10 5601:66 5602:81 5603:01 5604:01 5605:01
 5606:01 5607:01 5608:55 5609:85 5610:71 5612:77 5613:00 5615:00 5616:88 5617:88 5618:92 5619:88 5620:88 5621:07 5702:29
-5703:88 5704:56 5705:77 5713:28 5716:86 5717:60 5718:70 5720:69 5721:78 5723:69 5724:93 5726:60 5727:92 5728:02 5729:95
-5730:00 5734:95 5736:56 5737:85 5753:69 5755:77 5756:87 5757:88 5758:89 5759:46 5760:55 5761:58 5762:26 5763:37 5764:53
-5765:62 5766:55 5767:64 5768:52 5769:70 5770:53 5771:59 5772:77 5773:egm96 5774:95 5776:54 5779:00 5783:92 5784:85
-5785:76 5786:82 5787:80 5791:48 5792:50 5793:50 5794:55 5795:51 5796:55 5797:95 5798:egm84 5799:90 5941:00 6130:54
-6131:61 6132:61 6357:88 6358:88 6359:29 6360:88 6638:62 6639:63 6640:03 6641:02 6642:09 6643:02 6644:04 6647:13,cgg13
-6693:72 6694:00 6695:11 7446:60 7447:08 7651:34 7699:12 7700:00 7832:96 7837:16 7839:16 7841:08 7888:71 7889:11 7890:15
-7968:29 8089:04 8228:88 8266:00 8267:16 8357:57 8358:57 8378:local 8675:43 8690:10 8691:12 8897:local 8904:01 8911:52
-9130:08 9245:10,13,cgg13a 9255:16 9274:00 9335:14 9351:08 9389:19 9390:19,tidal 9471:geoid20,inageoid20 9650:86 9651:07
-9663:00 9666:07 9669:05 9675:20,local 9681:92 9721:65 9722:56 9927:16 10150:08 10151:08 10190:22 10482:00,90 10483:02,90
-10484:13,90 10485:23,90 10547:22 10548:22 10549:23 10550:23 10565:22,local 10588:28 10649:23 10650:23 10678:00 10900:25
-10918:25,88,derived 10919:25,88,derived 10999:24 11157:23 20000:06 20034:02,13,cgg13a 20035:13,97,cgg13a
+5703:88 5704:56 5705:77 5713:28 5716:86 5717:60 5718:70 5720:69 5721:78 5723:69 5724:93 5725:93 5726:60 5727:92 5728:02
+5729:95 5730:00 5734:95 5736:56 5737:85 5753:69 5755:77 5756:87 5757:88 5758:89 5759:46 5760:55 5761:58 5762:26 5763:37
+5764:53 5765:62 5766:55 5767:64 5768:52 5769:70 5770:53 5771:59 5772:77 5773:egm96 5774:95 5776:54 5779:00 5783:92
+5784:85 5785:76 5786:82 5787:80 5791:48 5792:50 5793:50 5794:55 5795:51 5796:55 5797:95 5798:egm84 5799:90 5941:00,18
+6130:54 6131:61 6132:61 6357:88 6358:88 6359:29 6360:88 6638:62 6639:63 6640:03 6641:02 6642:09 6643:02 6644:04
+6647:13,cgg13 6693:72 6694:00 6695:11 7446:60 7447:08 7651:34 7699:12 7700:00 7832:96 7837:16 7839:16 7841:08 7888:71
+7889:11 7890:15 7968:29 8089:04 8228:88 8266:00 8267:16 8357:57 8358:57 8378:local 8675:43 8690:10 8691:12 8897:local
+8904:01 8911:52 9130:08 9245:10,13,cgg13a 9255:16 9274:00 9335:14 9351:08 9389:19 9390:19,tidal 9471:geoid20,inageoid20
+9650:86 9651:07 9663:00 9666:07 9669:05 9675:20,local 9681:92 9721:65 9722:56 9927:16 10150:08 10151:08 10190:22
+10482:00,90 10483:02,90 10484:13,90 10485:23,90 10547:22 10548:22 10549:23 10550:23 10565:22,local 10588:28 10649:23
+10650:23 10678:00 10900:25 10918:25,88,derived 10919:25,88,derived 10999:24 11157:23 20000:06 20034:02,13,cgg13a
+20035:13,97,cgg13a
 20036:geoid20,inageoid20`;
+
+/** The 52 vertical CRSs whose axis points down. */
+export const EPSG_DEPTH_CODES: readonly number[] = [
+  5336, 5612, 5614, 5706, 5715, 5734, 5739, 5789, 5831, 5861, 5862, 5863,
+  5864, 5865, 5866, 5867, 5873, 6357, 6358, 6359, 7976, 8051, 8053, 8358,
+  8378, 8897, 9287, 9288, 9672, 10150, 10151, 10349, 10364, 10370, 10371, 10372,
+  10373, 10374, 10375, 10376, 10377, 10378, 10379, 10547, 10548, 10549, 10550, 10551,
+  10552, 10649, 10650, 10678,
+];

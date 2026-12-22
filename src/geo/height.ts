@@ -18,8 +18,8 @@
  */
 
 import { UNIT_FACTORS } from '../units/units';
-import { EPSG_VERTICAL_NAME_QUALIFIERS } from './epsgVerticalNameTable';
-import { nameQualifiers, withoutGeoidModel, type NameQualifiers } from './verticalNames';
+import { EPSG_DEPTH_CODES, EPSG_VERTICAL_NAME_QUALIFIERS, EPSG_VERTICAL_NAMES } from './epsgVerticalNameTable';
+import { nameQualifiers, verticalNameKey, withoutGeoidModel, type NameQualifiers } from './verticalNames';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -161,6 +161,8 @@ const SAME_DATUM_VARIANTS: readonly (readonly number[])[] = [
   [10918, 10919], // COH88 2025 (NAVD88) height: m, ftUS
   [7962, 5754], // Poolbeg height: m, ft(Br36)
   [5736, 5704], // Yellow Sea 1956 height and its deprecated duplicate
+  [5789, 5614], // KOC WD depth: m, ft
+  [8378, 8897], // EPSG example wellbore depth: m, ft
 ];
 
 /**
@@ -212,10 +214,8 @@ const ORTHOMETRIC_EPSG: ReadonlySet<number> = new Set(
   Object.entries(KNOWN_VERTICAL_CRS).filter(([, v]) => v.axis === 'height').map(([k]) => Number(k)),
 );
 
-/** Depth (downward) vertical CRS codes. */
-const DEPTH_EPSG: ReadonlySet<number> = new Set(
-  Object.entries(KNOWN_VERTICAL_CRS).filter(([, v]) => v.axis === 'depth').map(([k]) => Number(k)),
-);
+/** Depth (downward) vertical CRS codes: every one of the EPSG dataset. */
+const DEPTH_EPSG: ReadonlySet<number> = new Set(EPSG_DEPTH_CODES);
 
 /**
  * Ellipsoidal-height vertical CRS codes. Deliberately narrow, like the RFC-7946
@@ -351,24 +351,73 @@ export function resolveVerticalEpsg(d: VerticalDatumRef): number | undefined {
   return undefined;
 }
 
+/** A generated table of `code:value,value` entries. */
+const readCodeTable = (table: string): [number, string[]][] => table.split(/\s/).map((entry) => {
+  const [code, values] = entry.split(':');
+  return [Number(code), values.split(',')];
+});
+
+let familiesByName: ReadonlyMap<string, readonly number[]> | null = null;
+
 /**
- * The EPSG code a datum NAME states on its own, with a geoid clause set aside:
- * "NAVD88 via Geoid09" is NAVD88 (5703). Undefined for a name that is not a
- * known datum or that carries any other qualifier ("NAVD88 local adjustment").
+ * The vertical references ({@link verticalDatumFamily}) an EPSG or Esri name
+ * stands for. A height and a depth can share a datum name, and the Esri name
+ * "Baltic" begins the EPSG names of several datums.
  */
-export function verticalCodeOfName(name: string): number | undefined {
-  return resolveVerticalEpsg({ verticalDatum: withoutGeoidModel(name) });
+function familiesNamed(name: string): readonly number[] {
+  if (!familiesByName) {
+    const index = new Map<string, number[]>();
+    for (const [code, keys] of readCodeTable(EPSG_VERTICAL_NAMES)) {
+      const family = verticalDatumFamily(code);
+      for (const key of keys) index.set(key, [...new Set([...(index.get(key) ?? []), family])]);
+    }
+    familiesByName = index;
+  }
+  const key = verticalNameKey(name);
+  // "MLLW" is the name of 5866, MLLW depth, with its axis left out.
+  return key === '' ? [] : familiesByName.get(key) ?? familiesByName.get(`${key}depth`) ?? [];
 }
 
-let epsgNames: ReadonlyMap<number, readonly string[]> | null = null;
+/**
+ * The EPSG code a datum NAME states on its own, by the EPSG and Esri names of
+ * the vertical CRSs or the short table, with a geoid clause set aside: "NAVD88
+ * via Geoid09" is NAVD88 (5703), "NAP height" is 5709. A depth is given only
+ * for a name that says depth. Undefined for a name that is not a known datum or
+ * that carries any other qualifier ("NAVD88 local adjustment").
+ */
+export function verticalCodeOfName(name: string): number | undefined {
+  const depth = /depth/i.test(name);
+  const datum = withoutGeoidModel(name);
+  for (const text of [name, datum]) {
+    const families = familiesNamed(text).filter((family) => DEPTH_EPSG.has(family) === depth);
+    if (families.length === 1) return families[0];
+  }
+  return resolveVerticalEpsg({ verticalDatum: datum });
+}
+
+let qualifiersByCode: ReadonlyMap<number, readonly string[]> | null = null;
 
 /** The geoid models, years and qualifying words in the EPSG names of a vertical code. */
 export function epsgNameQualifiers(code: number): readonly string[] {
-  epsgNames ??= new Map(EPSG_VERTICAL_NAME_QUALIFIERS.split(/\s/).map((entry) => {
-    const [epsg, stated] = entry.split(':');
-    return [Number(epsg), stated.split(',')];
-  }));
-  return epsgNames.get(verticalDatumFamily(code)) ?? [];
+  qualifiersByCode ??= new Map(readCodeTable(EPSG_VERTICAL_NAME_QUALIFIERS));
+  return qualifiersByCode.get(verticalDatumFamily(code)) ?? [];
+}
+
+/**
+ * Whether a name is the name of another vertical reference than its code:
+ * "EGM96 height" with 3855, "NAP height" with 5703. A datum with the geoid model
+ * of its code ("CGVD2013 via CGG2013a" with 9245) agrees with it.
+ */
+export function nameContradictsCode(name: string, code: number): boolean {
+  const family = verticalDatumFamily(code);
+  const full = familiesNamed(name);
+  if (full.length > 0) return !full.includes(family);
+  const datum = withoutGeoidModel(name);
+  const known = resolveVerticalEpsg({ verticalDatum: datum });
+  const named = [...familiesNamed(datum), ...(known === undefined ? [] : [verticalDatumFamily(known)])];
+  if (named.length === 0 || named.includes(family)) return false;
+  const ofCode = epsgNameQualifiers(code);
+  return !nameQualifiers(name).models.some((m) => ofCode.includes(m));
 }
 
 /**

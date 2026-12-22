@@ -87,7 +87,7 @@ const QUALIFYING_WORDS: readonly (readonly [string, RegExp])[] = [
 ];
 
 /** Parts of a name that say nothing of the vertical reference: codes, horizontal datums, the British foot. */
-const NOT_VERTICAL = /epsg:\s*\d+|\bnad\s?(?:27|83)\b(?:\s?\([^()]*\))?(?:,?\s*epoch:?\s*\d{4}(?:\.\d+)?)?|\bwgs\s?(?:19)?84\b|\betrs\s?(?:19)?89\b|\butm\b(?:\s+zone)?(?:\s+\d{1,2}[ns]?\b)?|\(br\s?36\)/gi;
+const NOT_VERTICAL = /epsg:\s*\d+|\bnad\s?(?:19)?(?:27|83)\b(?:\s?\([^()]*\)|\s(?:2011|harn|cors96|nsrs2007|pa11|ma11)\b)?(?:,?\s*epoch:?\s*\d{4}(?:\.\d+)?)?|\bwgs\s?(?:19)?84\b|\betrs\s?(?:19)?89\b|\bgda\s?(?:(?:19)?94|2020)\b|\butm\b(?:\s+zone)?(?:\s+\d{1,2}[ns]?\b)?|\(br\s?36\)/gi;
 
 /**
  * What a name states beside its datum. Models are keys to compare; years are two
@@ -97,6 +97,22 @@ export interface NameQualifiers {
   readonly models: readonly string[];
   readonly years: readonly string[];
   readonly words: readonly string[];
+}
+
+/** Words that do not tell one datum from another: the height axis, linear units, "of". */
+const COMMON_WORDS = new Set([
+  'height', 'heights', 'elevation', 'of', 'm', 'metre', 'metres', 'meter', 'meters',
+  'ft', 'foot', 'feet', 'ftus', 'usft', 'ift', 'ftintl', 'us', 'survey', 'intl', 'international',
+]);
+
+/**
+ * A vertical name in the form two spellings of it share: "NAVD_1988",
+ * "NAVD 1988 height (m)" and "NAD83 / UTM zone 14N + NAVD_1988" are "navd1988".
+ * "depth" is kept. Empty for a name of an axis or a unit alone.
+ */
+export function verticalNameKey(name: string): string {
+  return spaced(name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(NOT_VERTICAL, ' ')
+    .split(/[\s\-/(),.:;&'"+[\]]+/).filter((word) => !COMMON_WORDS.has(word)).join('');
 }
 
 const sorted = (values: Iterable<string>): string[] => [...new Set(values)].sort();
