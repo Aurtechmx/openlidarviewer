@@ -101,6 +101,7 @@ describe('LAS export of a streamed COPC display sample', () => {
     expect(out.event).toMatchObject({ kind: 'dropped', level: 'warn', points: N });
     expect(out.event!.message).toContain(LAS14_LOSS);
     expect(out.text).toContain(LAS14_LOSS);
+    expect(out.event!.message).toContain('Convert at full resolution with a Keep inside clip box keeps them when this scan is the only one open.');
   });
 
   it('LAS 1.2 leaves out the scanner channel, which it has no field for', async () => {
@@ -140,6 +141,8 @@ describe('LAS export of a streamed EPT display sample', () => {
     const out = convert(eptSnapshot(EPT_ANGLES), 'las');
     expect(out.event!.message).toContain('Scan angle, user data and scan direction are written as 0');
     expect(out.text).toContain('Scan angle, user data and scan direction are written as 0');
+    // An EPT scan is not read again, so no way to keep them is offered.
+    expect(out.event!.message).toMatch(/do not hold the source values\.$/);
   });
 
   it('says nothing when the schema declares none', () => {
@@ -148,6 +151,19 @@ describe('LAS export of a streamed EPT display sample', () => {
 });
 
 describe('Export panel summary of a streamed scan', () => {
+  it('offers no full-resolution read for an EPT scan', async () => {
+    const { streamedExportFacts } = await import('../src/ui/ExportPanel');
+    const root = await panelFor(null as never, {
+      summaryInfo: () => ({
+        pointCount: N, hasRgb: false, hasGpsTime: true, crsName: null, hasWkt: true, classProvenance: 'source',
+        ...streamedExportFacts({ kind: 'ept', metadata: { schema: EPT_ANGLES } } as never),
+      }),
+    });
+    pickFormat(root, 'LAS 1.2');
+    expect(exportNote(root).textContent).toContain('Scan angle, user data and scan direction are written as 0');
+    expect(exportNote(root).textContent).not.toContain('Convert at full resolution');
+  });
+
   it('names the fields before the export', async () => {
     const { streamedExportFacts } = await import('../src/ui/ExportPanel');
     const cloud = await openCopc();
@@ -159,6 +175,7 @@ describe('Export panel summary of a streamed scan', () => {
     });
     pickFormat(root, 'LAS 1.2');
     expect(exportNote(root).textContent).toContain(LAS12_LOSS);
+    expect(exportNote(root).textContent).toContain('with a Keep inside clip box');
     pickFormat(root, 'LAS 1.4');
     expect(exportNote(root).textContent).toContain(LAS14_LOSS);
     pickFormat(root, 'XYZ');

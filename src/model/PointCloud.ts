@@ -299,6 +299,8 @@ export interface CloudMetadata {
   pointFormat?: number;
   /** The acquisition fields (scan angle, user data and so on) an EPT schema declares. Absent for other sources. */
   acquisitionFields?: readonly AcquisitionField[];
+  /** True for the display sample of a streamed COPC scan. */
+  streamedCopc?: true;
   /**
    * How the source declared its GPS time: Adjusted Standard GPS Time or GPS
    * Week Time, from Global Encoding bit 0. Absent where the source cannot say.

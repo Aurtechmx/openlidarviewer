@@ -73,7 +73,7 @@ import {
   FULL_RES_CLASS_EDITS_MID_EXPORT_REFUSAL,
 } from '../export/fullResClassGuard';
 import { needsNativeChannels, withNativeChannels, NATIVE_CHANNELS_MISMATCH } from '../convert/nativeChannels';
-import { acquisitionForTarget, acquisitionNotHeld, acquisitionNotReadEvent, streamedAcquisition, type AcquisitionField } from '../convert/acquisitionFields';
+import { acquisitionForTarget, acquisitionNotHeld, acquisitionNotReadEvent, streamedAcquisition, type AcquisitionField, type AcquisitionSource } from '../convert/acquisitionFields';
 import { RGB_DEPTH_UNKNOWN_LOSS, spectralLosses, spectralLossSentence, SPECTRAL_LOSS_OPT_IN, validityUnconfirmedPanelLine, validityUnconfirmedShown } from '../convert/spectralLoss';
 import { streamedSpectral, type SourceSpectral } from '../io/sourceSpectral';
 import { truncationOf, type Truncation } from '../io/truncation';
@@ -141,6 +141,8 @@ export interface ExportCloudSummary {
   spectral?: SourceSpectral;
   /** Acquisition fields the source format carries and the loaded points do not hold. */
   acquisitionNotHeld?: readonly AcquisitionField[];
+  /** What a streamed source says about those fields, for the notice's advice. Absent for a loaded file. */
+  acquisitionSource?: AcquisitionSource;
   /** The source file held fewer records than it declares; null for a complete read. */
   truncation?: Truncation | null;
 }
@@ -172,8 +174,9 @@ export function exportClassFacts(
 }
 
 /** What a streamed source holds that its display sample does not, for the export summary. */
-export function streamedExportFacts(source: Parameters<typeof streamedSpectral>[0]): Pick<ExportCloudSummary, 'spectral' | 'acquisitionNotHeld'> {
-  return { spectral: streamedSpectral(source), acquisitionNotHeld: acquisitionNotHeld({ metadata: streamedAcquisition(source) }) };
+export function streamedExportFacts(source: Parameters<typeof streamedSpectral>[0]): Pick<ExportCloudSummary, 'spectral' | 'acquisitionNotHeld' | 'acquisitionSource'> {
+  const acquisitionSource = streamedAcquisition(source);
+  return { spectral: streamedSpectral(source), acquisitionNotHeld: acquisitionNotHeld({ metadata: acquisitionSource }), acquisitionSource };
 }
 
 const missingCounts = new WeakMap<PointCloud, { intensity: number; colour: number; time: number; timeUnknown: number }>();
@@ -1288,7 +1291,7 @@ export class ExportPanel {
       // Named before writing when the export will not read these fields again.
       acquisitionNotRead: rereads || (this._fullRes && this._fullAvailable())
         ? null
-        : acquisitionNotReadEvent(acquisitionForTarget(info.acquisitionNotHeld ?? [], this._format), info.pointCount)?.message ?? null,
+        : acquisitionNotReadEvent(acquisitionForTarget(info.acquisitionNotHeld ?? [], this._format), info.pointCount, info.acquisitionSource)?.message ?? null,
     };
     const s = buildExportSummary(input);
     // The CRS step's own reason leads, so the line under the summary is the

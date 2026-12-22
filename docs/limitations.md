@@ -804,12 +804,14 @@ metre, foot or US survey foot get no vertical CRS or band unit.
 #### What a streamed scan exports
 
 EPT, 3D Tiles, and COPC beside another scan export only the display sample. A
-LAS export of a COPC or EPT display sample writes scan angle, user data, scanner
-channel, scan direction and edge of flight line as 0, and says so. A full read
-of a local LAS or LAZ streamed from disk, or of a COPC open alone in a Keep
-inside clip box, is refused above 1 GiB of records (about 35,791,394 points for
-30-byte records), and a COPC read above 100,000 nodes. A refused or failed read
-writes nothing. See
+LAS export of a COPC or EPT display sample writes scan angle, user data, scan
+direction and edge of flight line as 0, and in LAS 1.4 the scanner channel too;
+LAS 1.2 has no field for it. The export names each of these fields the source
+has: all of them for COPC, and for EPT the ones its schema declares, so an EPT
+that declares none gets no notice. A full read of a local LAS or LAZ streamed
+from disk, or of a COPC open alone in a Keep inside clip box, is refused above
+1 GiB of records (about 35,791,394 points for 30-byte records), and a COPC read
+above 100,000 nodes. A refused or failed read writes nothing. See
 [supported-formats.md](supported-formats.md#point-cloud-export). A returns
 export of a streamed scan holds only the loaded points, and one whose CSV would
 pass 1 GiB is refused. Where measured intensity was not kept, a returns export

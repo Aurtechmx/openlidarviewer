@@ -416,7 +416,7 @@ export function convertCloud(
   // Acquisition fields the source format carries and the points do not hold
   // are written as 0. The export reads them from the source where it can; when
   // it could not, the fields are named here and in the file.
-  const notRead = acquisitionNotReadEvent(acquisitionMissing({ ...g, metadata: cloud.metadata }, opts.format), g.count);
+  const notRead = acquisitionNotReadEvent(acquisitionMissing({ ...g, metadata: cloud.metadata }, opts.format), g.count, cloud.metadata);
   if (notRead) record(notRead);
   // A streamed snapshot leaves out a channel some loaded chunks lack. A clip
   // of the snapshot is a new cloud, so the scope basis is read too.

@@ -29,6 +29,8 @@ export interface AcquisitionSource {
   readonly pointFormat?: number;
   /** The fields an EPT schema declares. They are named there, not by a point format. */
   readonly acquisitionFields?: readonly AcquisitionField[];
+  /** True for a streamed COPC scan, read again only inside a Keep inside clip box. */
+  readonly streamedCopc?: true;
 }
 
 /** The EPT dimensions that hold each acquisition field. */
@@ -53,7 +55,7 @@ export function streamedAcquisition(source: { readonly kind: string; readonly me
   } | undefined;
   if (source.kind === 'copc') {
     const pointFormat = meta?.header?.pointDataRecordFormat;
-    return pointFormat === undefined ? {} : { pointFormat };
+    return pointFormat === undefined ? {} : { pointFormat, streamedCopc: true };
   }
   if (source.kind !== 'ept') return {};
   const declared = new Set((meta?.schema ?? []).map((d) => EPT_DIMENSIONS[d.name]));
@@ -116,11 +118,20 @@ export function acquisitionLoss(fields: readonly AcquisitionField[]): string | n
   return `${list} ${names.length === 1 ? 'is' : 'are'} written as 0`;
 }
 
+/** How an export of the same source keeps the fields, or '' for an EPT scan, which is not read again. */
+function keepAdvice(source: AcquisitionSource | undefined): string {
+  if (source?.acquisitionFields) return '';
+  return source?.streamedCopc
+    ? ' Convert at full resolution with a Keep inside clip box keeps them when this scan is the only one open.'
+    : ' Convert at full resolution keeps them where the source can be read again.';
+}
+
 /**
  * The warning for a LAS write whose points do not hold acquisition fields the
- * source carries: they are written as 0, and the file says so.
+ * source carries: they are written as 0, and the file says so. `source` picks
+ * the advice on how to keep them.
  */
-export function acquisitionNotReadEvent(fields: readonly AcquisitionField[], points: number): ConversionEvent | null {
+export function acquisitionNotReadEvent(fields: readonly AcquisitionField[], points: number, source?: AcquisitionSource): ConversionEvent | null {
   const loss = acquisitionLoss(fields);
   if (!loss) return null;
   return {
@@ -128,7 +139,7 @@ export function acquisitionNotReadEvent(fields: readonly AcquisitionField[], poi
     kind: 'dropped',
     level: 'warn',
     points,
-    message: `${loss.charAt(0).toUpperCase()}${loss.slice(1)}: the points written do not hold the source values. Convert at full resolution keeps them where the source can be read again.`,
+    message: `${loss.charAt(0).toUpperCase()}${loss.slice(1)}: the points written do not hold the source values.${keepAdvice(source)}`,
     acknowledged: false,
   };
 }
