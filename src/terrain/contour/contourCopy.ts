@@ -71,8 +71,8 @@ export const METRIC_TOOLTIPS = {
     'not independent survey checkpoints.',
   vva:
     'VVA-style (hold-out): the ASPRS vegetated vertical accuracy formula ' +
-    '(95th percentile), computed over all hold-out residuals, not ' +
-    'vegetated-class checkpoints.',
+    '(95th percentile with linear interpolation, type 7), computed over all ' +
+    'hold-out residuals, not vegetated-class checkpoints.',
   densityReference:
     'USGS density reference: which 3DEP nominal-pulse-density floor the ' +
     'measured ground-return density clears, as context only. Ground-return ' +

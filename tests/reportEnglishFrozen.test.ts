@@ -32,10 +32,11 @@ const loadFont = async (n: string): Promise<Uint8Array> => new Uint8Array(await 
 // narrower-than-nominal note.
 // They moved again on 2026-12-18: the reliability row calls the interval a diagnostic
 // interval and states that it held the true share in 350 of 600 held-out synthetic trials.
+// The VVA definition names its percentile rule: linear interpolation, type 7.
 const FROZEN: Record<string, string> = {
-  'terrain classic': '88aa7df65ef19c76ae87aef03b0634aecee535f91801af5d18cee74f08bb7a40',
-  'terrain light': 'ee20608906903d998aae928114cf94e6fcc9162e0886ca41040901e943582f1b',
-  'terrain dark': '09c03db4eb7b191927596a7fb935349601dee0859a4687565db0dae3cb5a0227',
+  'terrain classic': '1480b88927a634b35891e7a144bff253894056b1eebda5ab5edc30203d4ee192',
+  'terrain light': '96cc0b1b344ba1e83d31e584b1444124d50ce745f71118fc98df5f76ddac0a24',
+  'terrain dark': '8742c92bf73e303444e44e580e5ab83c24fe468b93248fc97ce8cd99c7291d79',
   'studio classic': '020b8df1bc69e4055f52d02989c36bf905d52b2029b7151be6eecdd7a2e85a15',
   'studio light': 'cf2118b7576de4d12834b569f3771c51a606bd1da5e2c8e563c6326541f65353',
   'studio dark': 'bd711dc1faa4f17db3b39107491a2571a4c0d042e1b92a1dea4782bbfbdb8437',

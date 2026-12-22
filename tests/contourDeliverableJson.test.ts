@@ -56,6 +56,13 @@ describe('validationDeliverableJson', () => {
     expect(String(j.scope)).toMatch(/not survey-grade/i);
   });
 
+  it('names the percentile rule behind p95', () => {
+    // Checkpoint results take the nearest rank, so the bare figure is ambiguous.
+    const j = validationDeliverableJson(report());
+    expect(j.p95).toBe(0.3);
+    expect(j.p95Convention).toMatch(/linear interpolation.*type 7/);
+  });
+
   it('records WHICH treatment produced the figures, and why there are none', () => {
     // The package shipped the numbers without either field. A reader could not
     // tell a train-only hold-out from a whole-cloud one — the distinction

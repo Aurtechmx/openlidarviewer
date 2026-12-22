@@ -4,6 +4,8 @@
  * bracketing order statistics (NumPy / R / Excel PERCENTILE.INC).
  */
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { quantile, quantileSorted } from '../src/terrain/quantile';
 
@@ -75,5 +77,23 @@ describe('quantileSorted — p clamping at and beyond the boundaries', () => {
   });
   it('an empty input is NaN, never 0', () => {
     expect(Number.isNaN(quantileSorted([], 0.5))).toBe(true);
+  });
+});
+
+describe('quantileSorted against the archived R output', () => {
+  const dir = join(__dirname, '../validation/external-oracles/statistics');
+  const read = (f: string) => JSON.parse(readFileSync(join(dir, f), 'utf8'));
+  const cases = read('residuals.json').cases as { id: string; residuals: number[] }[];
+  const r = read('references/r-accuracy.json') as { quantileType: number; results: { caseId: string; p95AbsResidual: number }[] };
+
+  it('reads six cases, computed in R with quantile type 7', () => {
+    expect(cases).toHaveLength(6);
+    expect(r.quantileType).toBe(7);
+  });
+
+  it.each(cases.map((c) => [c.id, c.residuals] as const))('p95 of |residual| matches R for %s', (id, residuals) => {
+    const abs = residuals.map(Math.abs).sort((a, b) => a - b);
+    const want = r.results.find((x) => x.caseId === id)!.p95AbsResidual;
+    expect(Math.abs(quantileSorted(abs, 0.95) - want)).toBeLessThan(1e-12);
   });
 });
