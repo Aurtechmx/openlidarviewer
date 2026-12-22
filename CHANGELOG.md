@@ -181,6 +181,15 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - The Site KML writes the heading and tilt of each saved view. It wrote heading 0 and tilt 45 for all of them.
 - The review panel prints the date from a scan's GPS time in that scan's line, with its source.
 - An image layer that does not meet the scan shows a message, and the camera stays on the scan.
+- Choosing Distance right after Measure opens keeps the tool on, as the Quick start guide describes. It closed the Measure bar.
+- View capture of a scan whose coordinate system is an EPSG code without WKT is a placed top-down ZIP with its world file and projection. A capture that cannot be placed has `-view-capture` in its name, and a message gives the reason. It was named orthographic and gave none.
+- Image exports started one after another run in turn, and a notice says when one is waiting. A second export could leave the scene in the wrong colours.
+- Opening a session shows its units and leaves the stored unit preference unchanged. An imperial session opened in metric.
+- The Colour by chip and caption match the colouring shown after a session or earlier work is restored.
+- A suggestion or a message is not drawn over an open dialog. One that would cover the dialog appears when it closes.
+- The annotations list shows the title of a row that has a severity badge and a linked measurement.
+- The Clip page and both guides name the Isolate this box step.
+- The close button of a dialog has a 44 px touch area on phones and touch screens.
 - The mark of a blocked step in Contour Studio has dark text on its light background.
 - A review package in which a file's local header, through its extra field or a UTF-8 name, places the file's data over the next file or the central directory is refused, so two files cannot read the same bytes.
 - A GeoTIFF image layer whose strip or tile holds less data than the image needs is refused instead of drawn with the missing pixels filled with zeros. An internal mask with tiles larger than 4096 pixels, a short block table, a compression other than none, LZW or Deflate, or more than 1 bit per pixel is refused. Field values the reader does not use are not loaded, a repeated field keeps its first entry, and directories whose field values together exceed 256 MiB are refused.

@@ -200,9 +200,9 @@ describe('the map sheet draws the up axis', () => {
     expect(t).toMatch(/Up axis: Y, rotated to Z for/);
   }, 120_000);
 
-  it('on a Spanish Light sheet, with the label translated and the axis value as written', async () => {
+  it('on a Spanish Light sheet, with the label and the axis value translated', async () => {
     const t = (await drawnTexts('light', { lang: 'es', numberStyle: 'point' })).join(' ');
-    expect(t).toMatch(/Eje vertical: Y, rotated to Z for/);
+    expect(t).toMatch(/Eje vertical: Y, girado a Z para/);
     expect(t).not.toMatch(/Up axis:/);
   }, 120_000);
 });

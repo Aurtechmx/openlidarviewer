@@ -38,8 +38,9 @@ import type { Vec3 } from '../navMath';
 import type { ProfileChartSample } from './types';
 import { profileSampleCovered } from './civilProfileStats';
 
-/** The coverage rule this module applies, re-exported for the report builder. */
+/** The coverage rule and the section figures, re-exported for the report builder. */
 export { profileSampleCovered };
+export { computeCivilProfileStats } from './civilProfileStats';
 import {
   buildProfileFrame,
   positionAtProfileChainage,

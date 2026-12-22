@@ -29,9 +29,9 @@ import {
   profileHorizontalLength,
   // The sample-coverage rule the profile sheet and slope line use.
   profileSampleCovered,
+  // The profile sheet's endpoint gradient, printed here as the net grade.
+  computeCivilProfileStats,
 } from '../render/measure/profileStations';
-// The profile sheet's endpoint gradient, printed here as the net grade.
-import { computeCivilProfileStats } from '../render/measure/civilProfileStats';
 // Area formatting is single-sourced from the live measurement formatter so a
 // polygon reads the same units in the PDF report as on the overlay — the same
 // surface that produced it. Length and volume keep this module's own
