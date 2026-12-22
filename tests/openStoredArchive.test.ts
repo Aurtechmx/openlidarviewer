@@ -121,7 +121,7 @@ describe('openScan with an archive past the in-memory limit', () => {
     expect(fake.topLevel()).toEqual([]);
   });
 
-  it('stops quietly on Cancel while unpacking, and leaves nothing in storage', async () => {
+  it('stops on Cancel while unpacking, shows no error and leaves nothing in storage', async () => {
     const { deps, setError, setStageProgress, setCancelled, cancel } = makeDeps();
     setStageProgress.mockImplementation(() => cancel());
     await openScan(await zipFile(), deps);

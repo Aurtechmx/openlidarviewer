@@ -349,7 +349,7 @@ describe('an address kept without part of the URL', () => {
   it.each([
     ['https://h.test/download?file=siteA.copc.laz', true],
     ['https://h.test/a.copc.laz?versionId=3&key=S', true],
-    ['https://u:p@h.test/a.copc.laz', true],
+    ['https://u:p@localhost/a.copc.laz', true],
     ['https://[bad?key=S', true],
     ['https://h.test/a.copc.laz', false],
     ['https://h.test/a.copc.laz?', false],

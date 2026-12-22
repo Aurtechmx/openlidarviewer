@@ -216,7 +216,7 @@ describe('loadGltf — readable files keep opening', () => {
   });
 });
 
-describe('loadGltf — meshopt data the file does not hold', () => {
+describe('loadGltf: meshopt data the file does not hold', () => {
   test.each(['EXT_meshopt_compression', 'KHR_meshopt_compression'])('a %s view whose bytes are not a meshopt stream is refused, not read as zeros', async (name) => {
     const json = doc({ count: 1, bufferView: 0 }, {
       extensionsUsed: [name], extensionsRequired: [name],
@@ -352,7 +352,7 @@ describe('loadGltf — byte strides the parser reads correctly keep opening', ()
   });
 });
 
-describe('loadGltf — a meshopt fallback buffer', () => {
+describe('loadGltf: a meshopt fallback buffer', () => {
   test('an empty fallback buffer read by a view with no compressed data is refused', async () => {
     const json = doc({ count: 3, bufferView: 0 }, {
       extensionsUsed: ['EXT_meshopt_compression'],

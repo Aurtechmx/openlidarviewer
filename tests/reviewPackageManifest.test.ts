@@ -38,12 +38,12 @@ const baseDir = () => dir({ 'review.json': 10, 'session/review.olvsession': 100,
 describe('parseReviewManifest', () => {
   it('reads a remote source address without its query, so it matches the reopened stream', () => {
     const m = base();
-    m.sources = [{ id: 's1', name: 'scan.copc.laz', sha256: null, sha256Note: 'streamed', remote: { address: 'https://u:p@h.test/a/scan.copc.laz?key=SECRET9#v', headFingerprint: 'copc:v1:abc', etag: '"e1"', extra: 1 } }];
+    m.sources = [{ id: 's1', name: 'scan.copc.laz', sha256: null, sha256Note: 'streamed', remote: { address: 'https://u:p@localhost/a/scan.copc.laz?key=SECRET9#v', headFingerprint: 'copc:v1:abc', etag: '"e1"', extra: 1 } }];
     const r = parseReviewManifest(m, baseDir());
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.manifest.sources[0]!.remote).toEqual({ address: 'https://h.test/a/scan.copc.laz', addressPartial: true, headFingerprint: 'copc:v1:abc', etag: '"e1"' });
-    expect(compareRemote(r.manifest.sources[0]!.remote, { address: 'https://h.test/a/scan.copc.laz', headFingerprint: 'copc:v1:abc', etag: '"e1"' })?.same).toBe(true);
+    expect(r.manifest.sources[0]!.remote).toEqual({ address: 'https://localhost/a/scan.copc.laz', addressPartial: true, headFingerprint: 'copc:v1:abc', etag: '"e1"' });
+    expect(compareRemote(r.manifest.sources[0]!.remote, { address: 'https://localhost/a/scan.copc.laz', headFingerprint: 'copc:v1:abc', etag: '"e1"' })?.same).toBe(true);
   });
 
   it('keeps the mark of an address that was shortened when the package was made', () => {
