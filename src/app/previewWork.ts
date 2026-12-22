@@ -21,12 +21,13 @@ import type { WorkOwnership } from '../model/workOwnership';
 import type { StoredView } from './appContext';
 import type { HeavyLasBridgeDeps } from './heavyLasTypes';
 import type { StreamingSource } from '../render/streaming/StreamingSource';
-import { PREVIEW_RECORD, isPreviewRecord, setStreamRecord } from '../io/previewRecord';
+import { PREVIEW_RECORD, isPreviewRecord, setStreamRecord, streamRecordOf } from '../io/previewRecord';
 import { fingerprintKey } from '../model/layerFingerprintKey';
 import { shiftAnnotation, shiftMeasurement, shiftSavedView, withSavedViews, type HeldSessionWork, type HeldView, type SessionLayerRecord } from '../io/sessionFrame';
 import { ownByStream, ownerIdsOf, releaseStreamMarks } from './measurementOwnership';
 import { countedWork, heldSessionWork, holdSessionWork, joinPreviewWork, pendingSessionWaits } from './pendingSessionRestore';
 import { scanFactsFromStreaming } from './sessionScanFacts';
+import { settleViewFrames } from './sessionViewFrame';
 
 type Vec3 = readonly [number, number, number];
 
@@ -98,6 +99,7 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
   const { measure, annotate } = viewer;
   const startedAlone = viewer.clouds().length === 0;
   const listedViews = (): readonly StoredView[] => deps.savedViews?.list() ?? [];
+  if (!startedAlone) settleViewFrames(listedViews(), streamRecordOf(viewer.streamingCloud));
   const before = new Set<unknown>([...measure.getMeasurements().map((m) => m.id), ...annotate.getAnnotations().map((a) => a.id), ...listedViews()]);
   const isNew = (x: { readonly id: string }): boolean => !before.has(x.id);
   const newViews = (): StoredView[] => listedViews().filter((v) => !before.has(v));
@@ -149,6 +151,7 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
     // Beside a static layer a view frames that layer too, so it stays in the list.
     const views = statics.length === 0 ? newViews() : [];
     const listed = statics.length === 0 ? 0 : newViews().length;
+    if (listed > 0) settleViewFrames(newViews(), own);
     // Picks on the one static layer go back to the form work on a lone layer has.
     const sole = statics.length === 1 ? deps.stableLayerId?.(statics[0]!) ?? null : null;
     for (const x of [...measure.getMeasurements(), ...annotate.getAnnotations()]) {

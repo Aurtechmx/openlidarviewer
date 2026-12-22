@@ -174,7 +174,7 @@ export async function restoreHeldWorkOntoStream(deps: SessionIoDeps, slot: HeldW
   slot.set({ ...held, layers: held.layers.filter((l) => named.has(l.layerId)), ...rest, views: views.rest.length > 0 ? views.rest : undefined });
   deps.refreshMeasurePanel();
   deps.refreshAnnotationPanel();
-  const left = rest.measurements.length + rest.annotations.length;
+  const left = rest.measurements.length + rest.annotations.length + views.rest.length;
   deps.showToast(
     restoredSentence(records, { measurements: measurements.length, annotations: annotations.length, views: views.count }, `the streamed scan “${record.sourceName || stream.name}”`)
       + (items.length > 0 ? ' Its source is not confirmed as the same file, so each item records its original source.' : '')

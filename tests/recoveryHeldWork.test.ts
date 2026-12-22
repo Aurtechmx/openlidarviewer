@@ -19,7 +19,7 @@ vi.mock('../src/app/recovery/recoveryJournal', async (importOriginal) => {
 });
 
 import { startRecovery, type RecoveryHandle } from '../src/app/recovery/recoveryController';
-import { buildEntry, buildHeldWorkEntry, evict, heldWorkItemIds, MAX_ENTRY_BYTES, entryMatchesSource, fingerprintKey } from '../src/app/recovery/recoveryJournal';
+import { buildEntry, buildHeldWorkEntry, evict, heldWorkItemIds, LOCAL_STORAGE_MAX_BYTES, MAX_ENTRY_BYTES, entryMatchesSource, fingerprintKey } from '../src/app/recovery/recoveryJournal';
 import { recoveryStatus, setRecoveryEnabled } from '../src/app/recovery/recoveryStatus';
 import { clearPendingSessionRestore, heldSessionWork, holdSessionWork, watchHeldSessionWork } from '../src/app/pendingSessionRestore';
 import { factsOfFingerprintKey, fingerprintKey as layerKey, legacyFingerprintKey } from '../src/model/layerFingerprintKey';
@@ -171,6 +171,24 @@ describe('held session work is copied to the recovery journal', () => {
     // An out-of-date copy is not left behind either.
     expect(s.entries.size).toBe(0);
     expect(recoveryStatus()).toBe('on:indexeddb:skipped-too-large');
+  });
+
+  /** Held work of `a.las`, with a view of `b.las` whose name is `size` characters long. */
+  const withView = (size: number): string => JSON.stringify({
+    ...JSON.parse(heldDoc([])), measurements: [{ id: 'm1', owner: { layerId: 'l0', frame: 'source-local' } }],
+    views: [{ name: 'v'.repeat(size), layerId: 'l1', camera: { position: [1, 2, 3], target: [4, 5, 6] } }],
+    projectFrame: { projectOrigin: [0, 0, 0], layers: [{ layerId: 'l0', sourceName: 'a.las' }, { layerId: 'l1', sourceName: 'b.las' }] },
+  });
+
+  it.each([['indexeddb', MAX_ENTRY_BYTES], ['localstorage', LOCAL_STORAGE_MAX_BYTES]] as const)('leaves the held views out of a copy over the size cap of %s, and keeps the measurements', async (backend, cap) => {
+    const s = fakeStore();
+    const app = await start({ ...s.store, backend });
+    await app.hold(withView(10));
+    expect(s.held().map((e) => [e.measurements, e.views, e.fileName])).toEqual([[1, 1, 'a.las and b.las']]);
+    await app.hold(withView(cap + 1));
+    expect(s.held().map((e) => [e.measurements, e.views, e.fileName])).toEqual([[1, 0, 'a.las']]);
+    expect(heldWorkItemIds(s.held()[0]!.json)).toEqual(['m1']);
+    expect(recoveryStatus()).toBe(`on:${backend}`);
   });
 
   it('is kept beside the live entry of the open scan, and a live write never evicts it', async () => {

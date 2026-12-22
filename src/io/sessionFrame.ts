@@ -535,6 +535,17 @@ export interface HeldSessionWork {
   readonly views?: readonly HeldView[];
 }
 
+/**
+ * Whether a session's summary is of a scan streamed beside static layers. A
+ * file that does not state that scan's render origin shows it by an up frame,
+ * written only with a static layer active, beside a summary without bounds,
+ * which a static layer's always has.
+ */
+export function streamedBesideLayers(session: { readonly scanSummary?: { readonly streamOrigin?: Vec3; readonly boundsMin?: Vec3 }; readonly upFrame?: unknown }): boolean {
+  const s = session.scanSummary;
+  return !!s && (!!s.streamOrigin || (!s.boundsMin && !!session.upFrame));
+}
+
 /** The origin a record's project-frame work is local to: `sourceOrigin - sourceToProject`. */
 export function recordBase(r: SessionLayerRecord): Vec3 {
   return [r.sourceOrigin[0] - r.sourceToProject[0], r.sourceOrigin[1] - r.sourceToProject[1], r.sourceOrigin[2] - r.sourceToProject[2]];

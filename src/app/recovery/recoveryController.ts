@@ -37,6 +37,7 @@ import {
   heldKey,
   heldWorkItemIds,
   isSizeRefusal,
+  LOCAL_STORAGE_MAX_BYTES,
   openRecoveryStore,
   removeLocalFallback,
   pruneStale,
@@ -403,7 +404,8 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       }
       for (const e of same) await s.remove(e.key).catch(() => {});
     }
-    const built = buildHeldWorkEntry(json, Date.now(), heldWorkKey ?? undefined);
+    const cap = s.backend === 'localstorage' && json.length > LOCAL_STORAGE_MAX_BYTES ? LOCAL_STORAGE_MAX_BYTES : undefined;
+    const built = buildHeldWorkEntry(json, Date.now(), heldWorkKey ?? undefined, cap);
     if ('skip' in built) {
       if (built.skip === 'too-large') setRecoveryStatus(`on:${s.backend}:skipped-too-large`);
       return dropCopy();

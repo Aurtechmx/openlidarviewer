@@ -66,6 +66,7 @@ import type { NavBar } from '../ui/NavBar';
 import type { DebugOverlay } from '../ui/DebugOverlay';
 import type { DropZone, LoadContext } from '../ui/DropZone';
 import { announceProjectReady } from '../ui/ProjectCard';
+import { settleViewFrames } from './sessionViewFrame';
 import { restoreEmptyStateAfterStream } from '../ui/streamingScanReveal';
 import type { Stage } from '../ui/Stage';
 import type { ScanService } from './ScanService';
@@ -745,6 +746,7 @@ export async function attachStaticCloud(
     // addCloud sized walk speed, clip planes, point attenuation and the orbit
     // pivot over the stream as well. Close the stream, then size them again
     // for the static clouds that remain.
+    if (prior.length > 0) settleViewFrames(savedViewsOf(deps.bookmarks)?.list() ?? [], streamRecordOf(viewer.streamingCloud));
     deps.closeStreaming();
     // A stream that was the whole scene is replaced, and its clip box and
     // filters go with it; static layers beside it keep theirs.

@@ -61,6 +61,7 @@ import {
   parseSessionLayerSource,
   parseSessionProjectFrame,
   serializeSessionProjectFrame,
+  streamedBesideLayers,
 } from './sessionFrame';
 import type { SessionLayerSource, SessionProjectFrame } from './sessionFrame';
 import { parseWorkOwnership, serializeWorkOwnership } from '../model/workOwnership';
@@ -220,6 +221,12 @@ export interface SessionScanSummary {
    * in source-CRS units. Two tiles with one name and one size differ here.
    */
   boundsMin?: [number, number, number];
+  /**
+   * The render origin of a scan streamed beside static layers. The saved views,
+   * the camera and the clip box are local to it on that scan, and to the
+   * session's origin on the static layers. Additive within v8.
+   */
+  streamOrigin?: [number, number, number];
   /** SHA-256 of the source bytes, when known at save time. */
   sha256?: string;
   /** Versioned fingerprint of sampled source bytes, distinct from a whole-file SHA-256. */
@@ -319,7 +326,11 @@ export interface ViewStateBundle {
 export interface SavedView extends Omit<ViewStateBundle, 'camera'> {
   name: string;
   camera: SavedCameraState;
-  /** The project-frame record of the scan a view was held for when the file was saved. Additive within v8. */
+  /**
+   * The project-frame record of the scan a view was held for when the file was
+   * saved, or of the static layer it shows when another scan was streamed beside
+   * it. Additive within v8.
+   */
   layerId?: string;
 }
 
@@ -985,6 +996,8 @@ export interface RebaseTarget {
   layerOrigin?: (layerId: string) => readonly number[] | null;
   /** The reopened scene's project origin, or null when there is none. */
   projectOrigin?: readonly number[] | null;
+  /** The move of the views, the camera and the clip box, when it is not that of the project origin. */
+  sceneShift?: Vec3 | null;
 }
 
 export function rebaseSessionGeometry(
@@ -1017,7 +1030,7 @@ export function rebaseSessionGeometry(
   const projectShift: Vec3 | null = savedProject && targetProject
     ? [0, 1, 2].map((k) => savedProject[k]! - (targetProject[k] ?? 0)) as Vec3
     : null;
-  const shiftVec = shiftBy(projectShift ?? [dx, dy, dz]);
+  const shiftVec = shiftBy(target.sceneShift ?? projectShift ?? [dx, dy, dz]);
   const shiftCamera = (c: SavedCameraState, shift = shiftVec): SavedCameraState => ({
     ...c,
     position: shift(c.position),
@@ -1210,11 +1223,13 @@ export interface ScanFacts {
  * The origin a session stored for the scan its summary describes. A multi-scan
  * v8 file records each layer's own source origin in its project frame, and the
  * top-level origin there is the project origin, so the layer named like the
- * summary's file is used. Null when that layer cannot be told apart.
+ * summary's file is used. Null when that layer cannot be told apart, and for a
+ * scan streamed beside static layers whose own origin the file does not state.
  */
 export function sessionScanOrigin(session: InspectionSession): readonly [number, number, number] | null {
+  if (session.scanSummary?.streamOrigin) return session.scanSummary.streamOrigin;
   const frame = session.projectFrame;
-  if (!frame) return session.origin;
+  if (!frame) return streamedBesideLayers(session) ? null : session.origin;
   const name = session.scanSummary?.fileName.toLowerCase();
   const hits = name ? frame.layers.filter((l) => l.sourceName.toLowerCase() === name) : [];
   return hits.length === 1 ? hits[0]!.sourceOrigin : null;
@@ -2493,6 +2508,9 @@ function parseScanSummary(v: unknown): SessionScanSummary | null {
   if (typeof v.crsUnit === 'string' && v.crsUnit.length > 0) out.crsUnit = v.crsUnit;
   if (Array.isArray(v.boundsMin) && v.boundsMin.length === 3 && v.boundsMin.every(isFiniteNumber)) {
     out.boundsMin = [v.boundsMin[0], v.boundsMin[1], v.boundsMin[2]];
+  }
+  if (Array.isArray(v.streamOrigin) && v.streamOrigin.length === 3 && v.streamOrigin.every(isFiniteNumber)) {
+    out.streamOrigin = [v.streamOrigin[0], v.streamOrigin[1], v.streamOrigin[2]];
   }
   if (typeof v.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(v.sha256)) out.sha256 = v.sha256.toLowerCase();
   const contentFingerprint = sessionContentFingerprint(v.contentFingerprint);

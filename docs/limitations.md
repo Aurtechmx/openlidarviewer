@@ -900,9 +900,12 @@ Measurements, annotations and saved views placed on the preview of a large LAS
 or LAZ are held for that file when its index does not complete, and closing
 every scan keeps them. When the same file opens, they are placed after you
 confirm it is the same file; if you decline, they stay held. The recovery
-journal keeps the saved views with the other held work. While a static layer is
+journal keeps the saved views with the other held work, and leaves the views out
+when the entry would pass its size limit. While a static layer is
 open beside the preview, saved views stay in the list and are not moved, so they
-may not frame a sample opened in the preview's place. Undo does not bring back a
+may not frame a sample opened in the preview's place. A saved session records
+the scan each of them was made on, so they frame it when the session is
+imported. Undo does not bring back a
 measurement deleted on the preview once the preview has ended. Save session
 leaves held work out, and says so, while the open scan has no recorded identity,
 as with a streamed scan alone.

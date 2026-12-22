@@ -26,7 +26,8 @@ import { resolveLayerUpFrame } from '../geo/frame/layerUpFrame';
 import { TERRAIN_METRIC_VERSION } from '../terrain/datasetIntelligence';
 import { ownerIdsOf, partitionSessionWork, type OwnedItem, type OwnershipView } from './measurementOwnership';
 import { isPreviewRecord, streamRecordOf } from '../io/previewRecord';
-import { buildSessionProjectFrame, carryHeldSessionWork, type HeldSessionWork, type SessionFrameInput, type SessionLayerSource, type SessionProjectFrame } from '../io/sessionFrame';
+import { buildSessionProjectFrame, carryHeldSessionWork, recordBase, shiftSavedView, type HeldSessionWork, type SessionFrameInput, type SessionLayerRecord, type SessionLayerSource, type SessionProjectFrame } from '../io/sessionFrame';
+import { sameFile, viewFrameOf } from './sessionViewFrame';
 import { overlayRegistry } from './overlayRegistry';
 import { volumeUnitFactorsOf, withVolumeUnits } from '../render/measure/volumeRecordCheck';
 import { sheetStyle } from '../export/sheetKit/sessionStyle';
@@ -178,6 +179,8 @@ export function serializeActiveSession(
   const exportFileName = streamingCloud?.name ?? (cloud ? cloud.name : null);
 
   let scanSummary: SessionScanSummary | undefined;
+  const view = deps.ownershipView?.();
+  const beside = view?.layers.some((l) => !l.stream) === true;
   if (streamingCloud && streamingCloud.sourcePointCount !== null) {
     // Tight data AABB, not the octree cube. No summary without a source total.
     const b = streamingCloud.dataBounds();
@@ -192,6 +195,7 @@ export function serializeActiveSession(
       width: b[3] - b[0],
       depth: b[4] - b[1],
       height: b[5] - b[2],
+      ...(beside ? { streamOrigin: [streamingCloud.renderOrigin[0], streamingCloud.renderOrigin[1], streamingCloud.renderOrigin[2]] } : {}),
       ...(crs ? { crs: crs.name, crsUnit: crs.linearUnit, ...(crs.epsg != null ? { epsg: crs.epsg } : {}) } : {}),
     };
   } else if (cloud) {
@@ -244,7 +248,6 @@ export function serializeActiveSession(
   const viewState = deps.captureViewState();
   // Work taken on a scan that is no longer open is never written under this
   // scan's name, origin and frame: it is left out, and the reason is given.
-  const view = deps.ownershipView?.();
   const m = view ? partitionSessionWork(viewer.measure.getMeasurements(), view) : { keep: viewer.measure.getMeasurements(), leftOut: 0 };
   const a = view ? partitionSessionWork(viewer.annotate.getAnnotations(), view) : { keep: viewer.annotate.getAnnotations(), leftOut: 0 };
   if (m.leftOut + a.leftOut > 0) {
@@ -259,7 +262,6 @@ export function serializeActiveSession(
   const onStream = naming(true);
   // Points on the stream and on a static layer share no frame, so no record can hold both.
   const across = (x: OwnedItem): boolean => naming(false)(x) && !onStream(x);
-  const beside = view?.layers.some((l) => !l.stream) === true;
   const noMarks = <T extends OwnedItem>(x: T): T => { const { owner: _owner, pickLayers: _picks, ...rest } = x; return rest as T; };
   // Each volume record carries the unit factors of the layer it is saved on,
   // so a reopen under other units can withhold its figures.
@@ -271,10 +273,15 @@ export function serializeActiveSession(
   let measurements = m.keep.map(withUnits);
   let annotations = a.keep;
   let streamed: HeldSessionWork | null = null;
+  // Beside static layers, a view made on another scan than the one the summary names is written with the record of its scan.
+  const saved = deps.savedViews();
+  const awayOf = (v: object): SessionLayerRecord | null => { const r = viewFrameOf(v); return beside && r && !(streamRecord && sameFile(r, streamRecord)) ? r : null; };
+  const onLayers = beside && streamingCloud ? saved.filter((v) => viewFrameOf(v) === null) : [];
+  const apart = onLayers.length > 0 || saved.some(awayOf);
   if (streamRecord && !beside) {
     measurements = measurements.map((x) => (onStream(x) ? noMarks(x) : x));
     annotations = annotations.map((x) => (onStream(x) ? noMarks(x) : x));
-  } else if (streamRecord && [...measurements, ...annotations].some(naming(false))) {
+  } else if (streamRecord && ([...measurements, ...annotations].some(naming(false)) || saved.some((v) => !onLayers.includes(v) && !awayOf(v)))) {
     const split = measurements.filter(across).length;
     if (split > 0) {
       measurements = measurements.filter((x) => !across(x));
@@ -296,16 +303,18 @@ export function serializeActiveSession(
   // is told rather than it vanishing.
   const held = deps.heldWork?.() ?? null;
   const o = deps.origin();
-  let projectFrame = liveProjectFrame(deps, held !== null || streamed !== null)
+  let projectFrame = liveProjectFrame(deps, held !== null || streamed !== null || apart)
     ?? (held && !viewer.streamingCloud && deps.projectFrame?.('sources') === null ? { projectOrigin: [o[0], o[1], o[2]] as const, layers: [] } : undefined);
   // Beside work on a streamed scan, work on the one static layer that records
   // no scan names it, so a reopen cannot read it as the streamed scan's.
   const [sole, second] = projectFrame?.layers ?? [];
-  if (sole && !second && (streamed || held?.layers.some((l) => isPreviewRecord(l.layerId)))) {
+  if (sole && !second && (streamed || apart || held?.layers.some((l) => isPreviewRecord(l.layerId)))) {
     const owned = <T extends OwnedItem>(x: T): T => (ownerIdsOf(x).length > 0 ? x : { ...x, owner: { layerId: sole.layerId, frame: 'project' as const } });
     measurements = measurements.map(owned);
     annotations = annotations.map(owned);
   }
+  const activeId = view?.layers.find((l) => l.viewerId === view.activeViewerId)?.stableId;
+  const shown = (projectFrame?.layers.find((l) => l.layerId === activeId) ?? sole)?.layerId;
   let heldViews: SavedView[] = [];
   const carry = (work: HeldSessionWork): void => {
     const carried = carryHeldSessionWork(projectFrame!, work);
@@ -328,7 +337,21 @@ export function serializeActiveSession(
       deps.onWithheld?.(`${n} restored item${n === 1 ? '' : 's'} waiting for ${n === 1 ? 'its scan' : 'their scans'} left out of the session: no open scan has a proven identity to record ${n === 1 ? 'it' : 'them'} against.`);
     }
   }
-  const views = [...deps.savedViews().map((v) => ({ name: v.name, camera: v.pose, ...(v.state ?? {}) })), ...heldViews];
+  const listed = saved.map((v): SavedView => {
+    const view: SavedView = { name: v.name, camera: v.pose, ...(v.state ?? {}) };
+    const r = awayOf(v);
+    if (!r || !projectFrame) return shown && onLayers.includes(v) ? { ...view, layerId: shown } : view;
+    // A sample of the same file opened as a layer: the view is that layer's.
+    const sample = projectFrame.layers.find((l) => !isPreviewRecord(l.layerId) && sameFile(l, r));
+    if (sample) {
+      const to = recordBase(sample);
+      return { ...shiftSavedView(view, [r.sourceOrigin[0] - to[0], r.sourceOrigin[1] - to[1], r.sourceOrigin[2] - to[2]]), layerId: sample.layerId };
+    }
+    const carried = carryHeldSessionWork(projectFrame, { upAxis: 'z', projectOrigin: r.sourceOrigin, layers: [r], measurements: [], annotations: [], views: [{ layerId: r.layerId, view }] });
+    projectFrame = carried.frame;
+    return carried.views[0]!;
+  });
+  const views = [...listed, ...heldViews];
   const layerGroups = withMemberSources(deps.layerGroups(), deps);
   const limits = typeof deps.classChanges === 'object' ? deps.classChanges : {};
   // The stable layer id tells two open copies of one file apart on a restore.

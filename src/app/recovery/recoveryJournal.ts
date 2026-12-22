@@ -152,15 +152,33 @@ export function heldWorkItemIds(json: string): string[] {
   }
 }
 
+/** A held-work document without its views and the scans only they name, or null when it has no views or nothing else. */
+function withoutViews(json: string): string | null {
+  type Item = { owner?: { layerId?: string }; pickLayers?: string[] };
+  try {
+    const doc = JSON.parse(json) as { views?: Item['owner'][]; measurements?: Item[]; annotations?: Item[]; projectFrame?: { layers: Array<{ layerId: string }> } };
+    const items = [...(doc.measurements ?? []), ...(doc.annotations ?? [])];
+    if (!doc.views?.length || items.length === 0) return null;
+    const named = new Set(items.flatMap((x) => [x.owner?.layerId, ...(x.pickLayers ?? [])]));
+    const viewed = new Set(doc.views.map((v) => v?.layerId));
+    const frame = doc.projectFrame;
+    return JSON.stringify({ ...doc, views: [], ...(frame ? { projectFrame: { ...frame, layers: frame.layers.filter((l) => named.has(l.layerId) || !viewed.has(l.layerId)) } } : {}) });
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Turn a held-work document (`app/heldWorkDoc.ts`) into a journal entry under
- * `key`, or say why it is not kept. The same size cap as a live entry applies.
+ * `key`, or say why it is not kept. The same size cap as a live entry applies,
+ * and a document over it is kept without its views when that makes it fit.
  * The entry is named after every scan the work names: all of them must be
  * open for it to be placed.
  */
 export function buildHeldWorkEntry(json: string, now: number, key = `held-work#${now}`, maxBytes = MAX_ENTRY_BYTES): BuildResult {
   if (json.length > maxBytes || (json.length * 3 > maxBytes && new TextEncoder().encode(json).length > maxBytes)) {
-    return { skip: 'too-large' };
+    const items = withoutViews(json);
+    return items === null ? { skip: 'too-large' } : buildHeldWorkEntry(items, now, key, maxBytes);
   }
   let doc: { measurements?: unknown[]; annotations?: unknown[]; views?: unknown[]; projectFrame?: { layers?: Array<{ sourceName?: unknown }> } };
   try {
