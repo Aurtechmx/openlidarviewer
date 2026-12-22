@@ -141,7 +141,7 @@ interface StyledProfileSheet {
   readonly figures: ProfileFigures;
   /** The steepest grade over the base length, where it is. */
   readonly steepest: { readonly fromChainage: number; readonly toChainage: number } | null;
-  /** CRS, coverage and the like, one short sentence each, after the notes. */
+  /** CRS, coverage and the like, one short sentence each, after the notes. The count of the returns drawn is added to them. */
   readonly facts: readonly string[];
   /** The sheet's notes, every one of them, in order. */
   readonly notes: readonly string[];
@@ -367,7 +367,12 @@ export async function drawStyledProfileSheet(page: PDFPage, s: StyledProfileShee
     text(p, label, FL + EDGE_GAP + colW, q.y - 3.6, T.label, { color: t.dim, align: 'right' });
   }
   const rets = s.extras?.returns;
-  if (rets && rets.count > 0) await drawReturns(page, s, rets, { x: X0, y: sectionBottom, w: drawW, h: sectionH }, mapX, mapY);
+  let facts = s.facts;
+  if (rets) {
+    const shown = rets.count > 0 ? await drawReturns(page, s, rets, { x: X0, y: sectionBottom, w: drawW, h: sectionH }, mapX, mapY) : 0;
+    const n = shown.toLocaleString('en-US'), m = (rets.count - shown).toLocaleString('en-US');
+    facts = [...facts, shown === rets.count ? W.say('factReturns', { n }) : W.say('factReturnsOutside', { n, m })];
+  }
   const runs: Array<Array<[number, number]>> = [];
   let cur: Array<[number, number]> = [];
   for (const st of s.stations) {
@@ -446,7 +451,7 @@ export async function drawStyledProfileSheet(page: PDFPage, s: StyledProfileShee
   // ── true proportion ──────────────────────────────────────────────────────
   drawTrueShape(p, s, runs, { FL, X0, drawW, len, top: low(708), bottom: low(738), exaggeration: scales.exaggeration, mapY, PW });
 
-  drawNotes(p, s, low(748), lift > 0 ? notesBot : low(812), PW, portrait);
+  drawNotes(p, { ...s, facts }, low(748), lift > 0 ? notesBot : low(812), PW, portrait);
 }
 
 /** The support grade and its caption at the head of the sheet, set on a solid plate when it is red. False when there is none. */
@@ -981,6 +986,7 @@ function niceGradeStep(span: number): number {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * mag;
 }
 
+/** Draws the returns inside the section's frame and gives how many there are. */
 async function drawReturns(
   page: PDFPage,
   s: StyledProfileSheet,
@@ -988,7 +994,7 @@ async function drawReturns(
   box: { x: number; y: number; w: number; h: number },
   mapX: (c: number) => number,
   mapY: (h: number) => number,
-): Promise<void> {
+): Promise<number> {
   // Three pixels a point: a return is a dot about a point across, or a finer
   // one when there are so many that dots would close up.
   const W = Math.max(1, Math.min(3000, Math.round(box.w * 3)));
@@ -1000,6 +1006,7 @@ async function drawReturns(
   const alpha = r.count > 120_000 ? 120 : 190;
   // A clear pixel keeps the dot colour, so a reader that smooths the image does not darken the dots' edges.
   for (let o = 0; o < rgba.length; o += 4) { rgba[o] = otherC[0]; rgba[o + 1] = otherC[1]; rgba[o + 2] = otherC[2]; }
+  let shown = 0;
   // Ground last, so it is on top.
   for (const pass of [0, 1]) {
     for (let i = 0; i < r.count; i++) {
@@ -1008,6 +1015,8 @@ async function drawReturns(
       const c = r.chainageM[i]!, h = r.heightM[i]!;
       if (!Number.isFinite(c) || !Number.isFinite(h)) continue;
       const cx = Math.floor((mapX(c) - box.x) * sx), cy = Math.floor((box.y + box.h - mapY(h)) * sy);
+      // A dot on the frame's edge is drawn by its inner half.
+      if (cx >= -1 && cy >= -1 && cx <= W && cy <= H) shown++;
       const col = isGround ? groundC : otherC;
       for (let dy = -spread; dy <= spread; dy++) for (let dx = -spread; dx <= spread; dx++) {
         const px = cx + dx, py = cy + dy;
@@ -1020,6 +1029,7 @@ async function drawReturns(
   }
   const png = await s.doc.embedPng(await encodePng(rgba, W, H));
   page.drawImage(png, { x: box.x, y: box.y, width: box.w, height: box.h });
+  return shown;
 }
 
 function toBytes(c: SheetRgb): [number, number, number] {

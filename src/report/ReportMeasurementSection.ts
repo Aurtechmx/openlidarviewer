@@ -30,6 +30,8 @@ import {
   // The sample-coverage rule the profile sheet and slope line use.
   profileSampleCovered,
 } from '../render/measure/profileStations';
+// The profile sheet's endpoint gradient, printed here as the net grade.
+import { computeCivilProfileStats } from '../render/measure/civilProfileStats';
 // Area formatting is single-sourced from the live measurement formatter so a
 // polygon reads the same units in the PDF report as on the overlay — the same
 // surface that produced it. Length and volume keep this module's own
@@ -284,13 +286,18 @@ function buildProfileExtras(
   // the heights are rescaled by vf / f first; the ratio then matches the metric
   // grade the summary line prints. A single-unit CRS (vf === f) is unchanged.
   const hv = vf / f;
-  const grades = hv === 1
-    ? slopeGradesPerSegment({ stations, samples })
-    : slopeGradesPerSegment({
-      stations: stations.map((s) => ({ ...s, height: (s.height ?? s.position[2]) * hv })),
-      samples: samples?.map((s) => ({ ...s, height: s.height * hv })),
-    });
+  const gradeSamples = hv === 1 ? samples : samples?.map((s) => ({ ...s, height: s.height * hv }));
+  const grades = slopeGradesPerSegment({
+    stations: hv === 1 ? stations : stations.map((s) => ({ ...s, height: (s.height ?? s.position[2]) * hv })),
+    samples: gradeSamples,
+  });
   const summary = summariseSlopes(grades);
+  // The net grade is the profile sheet's endpoint gradient: first covered
+  // sample to last, over the run between them. The per-segment sum leaves out
+  // the rise and run beside a gap. With no samples it is the line's own grade.
+  const ends = gradeSamples ? computeCivilProfileStats(gradeSamples) : null;
+  const netPercent = ends ? (ends.meanGrade ?? Number.NaN) * 100 : summary.avgGradePercent;
+  const netGaps = ends?.meanGradeGaps ?? 0;
 
   // The summary line's Horizontal / 3D / Δh / grade come from the ONE shared
   // engine the headline already flows through — same up-axis, same per-axis unit
@@ -328,7 +335,8 @@ function buildProfileExtras(
     slopeLine =
       `Max ${signPrefix(summary.maxGradePercent)}${summary.maxGradePercent.toFixed(2)}%, ` +
       `Min ${signPrefix(summary.minGradePercent)}${summary.minGradePercent.toFixed(2)}%, ` +
-      `Net ${signPrefix(summary.avgGradePercent)}${summary.avgGradePercent.toFixed(2)}% (total rise ÷ total run)`;
+      `Net ${signPrefix(netPercent)}${netPercent.toFixed(2)}% (total rise ÷ total run` +
+      `${netGaps > 0 ? `, spans ${netGaps} missing of ${ends!.sampleCount} sampled stations` : ''})`;
   } else {
     const reason = samples
       ? 'no finite samples along the section.'

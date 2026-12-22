@@ -719,6 +719,18 @@ function separationError(a: Vec3, b: Vec3, k: readonly number[], s: readonly num
   return along + e2 / (2 * lMin);
 }
 
+/** The `measurementMetrics` keys of the figures a stored volume record holds. */
+function volumeFigureKeys(v: Measurement['volume']): string[] {
+  if (!v) return [];
+  return [
+    ...(['cut', 'fill', 'net'] as const).filter((k) => v[k] !== undefined).map((k) => `${k}_m3`),
+    ...(v.coverageFraction !== undefined ? ['coverage_fraction'] : []),
+    ...(v.interpolatedFraction !== undefined ? ['interpolated_fraction'] : []),
+    ...(v.excludedFraction !== undefined ? ['excluded_fraction'] : []),
+    ...(v.crossCheck && v.gridAuthority !== 'withheld' ? ['pointsample_cut_m3', 'pointsample_fill_m3', 'pointsample_net_m3'] : []),
+  ];
+}
+
 /**
  * The `measurementMetrics` keys of `m` that cannot be given within the
  * precision budget on the positions its scan holds. Empty when every step is
@@ -727,7 +739,7 @@ function separationError(a: Vec3, b: Vec3, k: readonly number[], s: readonly num
  * (a grade, a volume, an area) goes with the figures it is made from.
  */
 export function unresolvedMetricKeys(
-  m: Pick<Measurement, 'kind' | 'points'>,
+  m: Pick<Measurement, 'kind' | 'points' | 'volume'>,
   up: Vec3,
   unitToMetres: number,
   verticalToMetres: number,
@@ -799,9 +811,12 @@ export function unresolvedMetricKeys(
       }
       break;
     case 'volume':
-      // The cut and fill are integrated from the cloud, not from these points;
-      // only the footprint drawn from them is read here.
-      if (p.length >= 3 && ring(hz) > B) out.add('area_m2');
+      // The stored figures are integrated over the footprint drawn from these
+      // points, so an unresolved footprint withholds each one the record holds.
+      if (p.length >= 3 && ring(hz) > B) {
+        out.add('area_m2');
+        for (const key of volumeFigureKeys(m.volume)) out.add(key);
+      }
       break;
   }
   return [...out];
@@ -827,7 +842,7 @@ export function unresolvedHeadline(steps: AxisSteps, up: Vec3, unitToMetres: num
  * every figure its headline prints is resolved (or no step is known).
  */
 export function unresolvedHeadlineFor(
-  m: Pick<Measurement, 'kind' | 'points'>,
+  m: Pick<Measurement, 'kind' | 'points' | 'volume'>,
   steps: AxisSteps | null,
   up: Vec3,
   frame: { readonly unitToMetres: number; readonly verticalUnitToMetres: number | null },
@@ -840,7 +855,7 @@ export function unresolvedHeadlineFor(
 
 /** The keys of `m` withheld in its unit frame; empty when no step is known. */
 export function unresolvedKeysFor(
-  m: Pick<Measurement, 'kind' | 'points'>,
+  m: Pick<Measurement, 'kind' | 'points' | 'volume'>,
   steps: AxisSteps | null,
   up: Vec3,
   frame: { readonly unitToMetres: number; readonly verticalUnitToMetres: number | null },

@@ -316,8 +316,8 @@ export const CHAIN_UNRESOLVED_SOURCE =
 
 /**
  * The `measurementMetrics` keys a chain dimension's value is made from, for
- * every kind `valueForDimension` reads from the points. A figure read from the
- * cloud rather than the points (a volume's cut and fill) has none.
+ * every kind `valueForDimension` reads from the points. A volume's cut and fill
+ * are integrated over the footprint drawn from its points.
  */
 export function chainMetricKeys(kind: Measurement['kind'], dimension: ChainDimension, clipRegion = false): readonly string[] {
   // A clip region has no measured height or volume, so offers neither.
@@ -330,7 +330,11 @@ export function chainMetricKeys(kind: Measurement['kind'], dimension: ChainDimen
       if (kind === 'box') return ['width_m', 'depth_m'];
       return kind === 'area' || kind === 'volume' ? ['area_m2'] : [];
     case 'volume-fill':
-      return kind === 'box' ? ['width_m', 'depth_m', 'height_m', 'volume_m3'] : [];
+      return kind === 'box' ? ['width_m', 'depth_m', 'height_m', 'volume_m3'] : kind === 'volume' ? ['fill_m3'] : [];
+    case 'volume-cut':
+      return kind === 'volume' ? ['cut_m3'] : [];
+    case 'volume-net':
+      return kind === 'volume' ? ['net_m3'] : [];
     case 'height':
       if (kind === 'height' || kind === 'profile') return ['vertical_m'];
       return kind === 'slope' ? ['rise_m'] : kind === 'box' ? ['height_m'] : [];

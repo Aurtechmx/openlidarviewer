@@ -540,7 +540,7 @@ describe('profile geometry — the sheet draws only what the samples say', () =>
     // Two runs of two linetos each, never a single run that bridges the gap.
     expect(longestRun(lines)).toBe(2);
     // And the sheet SAYS the line breaks, with the gap count the legend counted.
-    expect(text).toContain('1 of 7 stations had no returns in the corridor');
+    expect(text).toContain('1 of 7 stations had no accepted return in the corridor');
     expect(text).toContain('never interpolated across them');
     // The station table prints the gap as a gap, not as an interpolated height.
     expect(text).toContain('gap');

@@ -482,8 +482,9 @@ an area-weighted grid of cell median heights. Empty cells inside the covered
 extent are interpolated; cells outside it are left out. Above 25% interpolated a
 volume is low-confidence, and above 50% it is withheld.
 
-A step inside one cell can read high by up to one cell width times the step,
-and points clustered on one side of a sloping cell shift the median. Each cell
+A step inside one cell can shift the volume either way, high or low, by up to
+one cell width times the step along its length, and points clustered on one side
+of a sloping cell shift the median. Each cell
 height takes out the local curvature of the surface, which a plain median
 reads high on a cap and low in a bowl. With a known base the ± band is a 68%
 interval for independent height noise and curvature inside a cell: it covered

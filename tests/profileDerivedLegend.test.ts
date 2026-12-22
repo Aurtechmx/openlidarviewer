@@ -363,6 +363,19 @@ describe('coverage gaps', () => {
     expect(legend.caption).toContain('2 gaps');
   });
 
+  it('says no return was accepted at a gap, and names the classes that are left out', () => {
+    const text = allStrings(baseline());
+    expect(text).toContain('Coverage gaps: 2 of 6 stations had no accepted return in the corridor.');
+    expect(text).toContain('Returns in classes 3, 4, 5, 6, 7, 18 are not accepted, so a gap can still hold them.');
+    expect(text).not.toContain('had no returns');
+  });
+
+  it('names no left-out class where none was left out, or where there is no gap', () => {
+    const unclassified = buildDerivedSurfaceLegend({ samples: SAMPLES, sources: [src('absent')] });
+    const whole = buildDerivedSurfaceLegend({ samples: SAMPLES.filter((s) => Number.isFinite(s.height)), sources: [src('producer')] });
+    for (const legend of [unclassified, whole]) expect(allStrings(legend)).not.toContain('a gap can still hold them');
+  });
+
   it('states an explicit zero when every station has returns', () => {
     const legend = buildDerivedSurfaceLegend({
       samples: SAMPLES.filter((s) => Number.isFinite(s.height)),

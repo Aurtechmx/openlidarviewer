@@ -5,7 +5,8 @@
  * one unit, so a 10 m run rising 10 ft printed +100% beside a 30.48% summary.
  */
 import { describe, expect, it } from 'vitest';
-import type { Measurement, Vec3 } from '../src/render/measure/types';
+import type { Measurement, ProfileChartSample, Vec3 } from '../src/render/measure/types';
+import { computeCivilProfileStats, formatEndpointGradient, formatGradePercent } from '../src/render/measure/civilProfileStats';
 import { buildMeasurementRows } from '../src/report/ReportMeasurementSection';
 
 const FOOT = 0.3048;
@@ -57,5 +58,37 @@ describe('report profile slope line: per-axis units', () => {
     const bare = profile([0, 0, 0], [10, 0, 10], []);
     expect(slopePcts(extras(bare, 1, FOOT).slopeSummary)).toEqual([30.48, 30.48, 30.48]);
     expect(slopePcts(extras(bare, 1, 1).slopeSummary)).toEqual([100, 100, 100]);
+  });
+});
+
+describe('the net grade of a profile that crosses a gap', () => {
+  // 2 % up to chainage 50, 8 % after it, and no ground from 50 to 64 m.
+  const samples = (gap: boolean): ProfileChartSample[] => Array.from({ length: 64 }, (_, i) => {
+    const distance = (i * 120) / 63, missing = gap && distance > 50 && distance < 64;
+    const height = 1500 + (distance <= 50 ? 0.02 : 0.08) * (distance - 50);
+    return { distance, height: missing ? Number.NaN : height, count: missing ? 0 : 9 };
+  });
+  const slope = (chart: ProfileChartSample[], unit = 1, vertical = unit): string => {
+    const m = { id: 'p', kind: 'profile', name: 'P', points: [[0, 0, 1499], [120, 0, 1505.6]], profileChart: chart } as unknown as Measurement;
+    return buildMeasurementRows([m], 'metric', unit, [0, 0, 1], vertical)[0]!.profileExtras!.slopeSummary;
+  };
+
+  it('is the endpoint gradient of the profile sheet, with the missing stations stated', () => {
+    const chart = samples(true), stats = computeCivilProfileStats(chart);
+    expect(stats.meanGradeGaps).toBeGreaterThan(0);
+    const line = slope(chart);
+    expect(line).toContain(`Net +${formatGradePercent(stats.meanGrade)} (total rise ÷ total run, spans ${stats.meanGradeGaps} missing of 64 sampled stations)`);
+    expect(formatEndpointGradient(stats.meanGrade, stats.meanGradeGaps)).toContain(formatGradePercent(stats.meanGrade));
+  });
+
+  it('is the same grade as the line with no gap, and that line states no missing station', () => {
+    const net = (line: string): string => /Net (\S+)/.exec(line)![1]!;
+    expect(net(slope(samples(true)))).toBe(net(slope(samples(false))));
+    expect(slope(samples(false))).toMatch(/\(total rise ÷ total run\)$/);
+  });
+
+  it('reads feet over metres on a compound CRS', () => {
+    const stats = computeCivilProfileStats(samples(true));
+    expect(slope(samples(true), 1, 0.3048)).toContain(`Net +${formatGradePercent(stats.meanGrade! * 0.3048)} `);
   });
 });

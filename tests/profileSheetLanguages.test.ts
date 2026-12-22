@@ -62,6 +62,8 @@ const STATES: Record<string, object> = {
   offLine: { extras: { returns: { count: 1, chainageM: [1], heightM: [100] }, returnsNote: 'not drawn: the returns read now do not lie along the sampled line', plan: null } },
   gap: { samples: wave(64, 120, 2, 1) },
   gaps: { samples: wave(64, 120, 2, 9) },
+  outside: { extras: extras({ returns: { count: 3, chainageM: [1, 50, 90], heightM: [100, 900, 100], ground: [1, 0, 1] } }) },
+  thinned: { extras: extras({ returns: { count: 3, chainageM: [1, 50, 90], heightM: [100, 101, 100], accepted: 9 } }) },
   gapEnd: { samples: wave(64, 120, 2, 9).map((s, i) => (i === 63 ? { ...s, height: Number.NaN } : s)) },
   feet: { unitSystem: 'imperial' },
   unverified: { unitSystem: 'unverified', crs: null, verticalDatum: null, corridorWidthM: null, groundPercentile: null },

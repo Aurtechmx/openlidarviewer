@@ -1101,7 +1101,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
       : []),
     ...(styled && input.extras?.returnsNote ? [`Returns under the line: ${input.extras.returnsNote}.`] : []),
     ...(styled && input.extras?.returns?.accepted != null && input.extras.returns.count < input.extras.returns.accepted
-      ? [`Returns under the line are thinned: ${formatCount(input.extras.returns.count)} of ${formatCount(input.extras.returns.accepted)} accepted returns drawn.`]
+      ? [`Returns under the line are thinned: ${formatCount(input.extras.returns.count)} of ${formatCount(input.extras.returns.accepted)} returns in the corridor kept.`]
       : []),
     describeSampleNote(input.withheld ?? null, reduction, input.method ?? null, residentOnly),
     ...credits.map((c) => c.slice(shortCredit(c).length).trim()).filter((c) => c !== ''),
@@ -1172,7 +1172,6 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
         datumKnown && input.verticalDatum
           ? words.say('factVerticalDatum', { t_w: heightWord, u_datum: input.verticalDatum })
           : words.say('factVertical', { t_w: heightWord }),
-        ...(input.extras?.returns ? [words.say('factReturns', { n: input.extras.returns.count.toLocaleString('en-US') })] : []),
         words.say('factCoverage', { n: (stats.coverage * 100).toFixed(0), g: gapCount === 1 ? words.say('gap1') : words.say('gapN', { n: gapCount }) }),
       ],
       notes: sheetNotes,
@@ -1418,7 +1417,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
           `Station data band - every ${formatScaleDenominator(band.interval)} ${unit} and the end chainage` +
           `${band.omitted > 0 ? ', without the round chainages beside the start and the end' : ''}; ` +
           `${reference === 'orthometric' ? 'elevations' : 'heights'} at round chainages interpolated between ` +
-          `the ${band.total} sampled stations, '-' where a neighbouring station has no returns`;
+          `the ${band.total} sampled stations, '-' where a neighbouring station has no accepted return`;
         bandCaptionLeft = plotRight - f.font.widthOfTextAtSize(winAnsiSafe(caption), T_CAPTION);
         put(
           page,
@@ -1615,7 +1614,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
       remark:
         gapCount === 0
           ? 'Every station returned. Band heights at round chainages are interpolated between sampled stations.'
-          : `${gapCount} station(s) had no return in the corridor and are drawn as breaks.`,
+          : `${gapCount} station(s) had no accepted return in the corridor and are drawn as breaks.`,
       limit: gapCount > 0,
     },
     {
