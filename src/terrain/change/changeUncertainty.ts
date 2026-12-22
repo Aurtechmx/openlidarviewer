@@ -210,6 +210,12 @@ export function changeVolumeUncertainty(
     // actual footprint shape of the changed cells) into a single scalar
     // cluster size driven by L vs. cell size. It is stated here, not hidden,
     // and travels in `caveats` below.
+    //
+    // On a compact footprint the cluster size reads low against the
+    // exponential kernel it stands for. For squares of 100 to 300 cells a side
+    // and L of 2 to 10 cells, this σ is 0.42 to 0.46 of the σ from the full
+    // pairwise sum. On an 8 × 8 patch with L of 2 cells it is 0.63 of it, and
+    // on a strip 64 cells long and one wide it is 1.12 times it.
     const cellSizeM = Math.sqrt(area);
     const l = Math.max(0, model.correlationLengthM);
     const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));

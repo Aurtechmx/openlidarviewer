@@ -11,7 +11,8 @@
  * are checked per file when each is read.
  */
 import type { RemoteIdentity } from '../io/remoteSourceIdentity';
-import { unsafeEntryName } from '../export/safeText';
+import { canonicalSource, canonicalSourceIsPartial } from '../model/sourceCredit';
+import { displayEntryName, unsafeEntryName } from '../export/safeText';
 import type { ZipDirEntry } from '../io/zipRead';
 
 export const REVIEW_PACKAGE_FORMAT = 'olv-review-package';
@@ -185,7 +186,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
       continue;
     }
     if (unsafeEntryName(a.path) || a.path === REVIEW_MANIFEST_PATH) {
-      fail(`The artifact path "${a.path}" is not allowed.`);
+      fail(`The artifact path "${displayEntryName(a.path)}" is not allowed.`);
       continue;
     }
     if (!['session', 'report', 'thumbnail', 'attachment', 'comparison', 'source', 'image'].includes(a.type)) {
@@ -241,7 +242,9 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
     if (s.sha256 !== null && !SHA256.test(s.sha256)) fail(`Source "${s.name}" has no valid SHA-256.`);
     if (s.sha256 === null && !str(s.sha256Note)) fail(`Source "${s.name}" has no SHA-256 and no reason for it.`);
     if (s.path !== undefined) needs(s.path, 'source', `Source "${s.name}"`);
-    const remote = isObj(s.remote) && str(s.remote.address) && str(s.remote.headFingerprint) ? (s.remote as unknown as RemoteIdentity) : undefined;
+    const remote: RemoteIdentity | undefined = isObj(s.remote) && str(s.remote.address) && str(s.remote.headFingerprint)
+      ? { address: canonicalSource(s.remote.address), ...(s.remote.addressPartial === true || canonicalSourceIsPartial(s.remote.address) ? { addressPartial: true as const } : {}), headFingerprint: s.remote.headFingerprint, ...(str(s.remote.etag) && s.remote.etag !== '' ? { etag: s.remote.etag } : {}) }
+      : undefined;
     sources.push({
       id: s.id,
       name: s.name,

@@ -5,6 +5,7 @@ import type { ClassScope } from '../../render/class/classScope';
 import type { SpatialContext } from '../../geo/SpatialContext';
 import type { CrsInfo } from '../../io/crs';
 import { dracoPositionStepText } from '../../io/draco/dracoPositionStepText';
+import { STORED_POSITION_STEP_LABEL, storedStepRow } from '../../io/storedPositionStepText';
 import { groundMetresPermitted, heightScale, heightUnitsPermitted, horizontalGroundRefusal, spatialContextFrom } from '../../geo/SpatialContext';
 import { layerUpFrameFromContext, upFrameRefusal } from '../../geo/frame/layerUpFrame';
 import { heightLabel, HEIGHT_INCLUDES_NOISE_SUFFIX } from '../../geo/height';
@@ -475,6 +476,11 @@ export const scanReport: AnalysisModule = {
     if (meta?.captureDate) rows.push(rowInfo('File created', meta.captureDate));
     // How finely a Draco-compressed glTF or PNTS stored its positions: a decoding fact, read by no accuracy figure.
     if (meta?.dracoPositionStep) rows.push(rowInfo('Draco position step', dracoPositionStepText(meta.dracoPositionStep)));
+    // The same for a glTF that stores integer positions or rounds them with the
+    // meshopt EXPONENTIAL filter, and for a file whose 32-bit float coordinates
+    // are coarse at the scan's position. The last limits what can be measured.
+    const stored = storedStepRow(meta, ctx);
+    if (stored) rows.push((stored.coarse ? rowWarn : rowInfo)(STORED_POSITION_STEP_LABEL, stored.text));
     if (meta?.scannerOrigin) {
       const [sx, sy, sz] = meta.scannerOrigin;
       rows.push(

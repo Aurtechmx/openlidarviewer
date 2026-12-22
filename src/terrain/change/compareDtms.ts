@@ -15,6 +15,7 @@
  */
 
 import type { DtmGrid } from '../ground/cellConfidence';
+import { compareVerticalReferences, describeVerticalReference, verticalUnconfirmedCause, type VerticalDeclaration } from '../../geo/frameCompatibility';
 import {
   detectChange,
   DEFAULT_LOD_M,
@@ -220,14 +221,17 @@ export function gridTolerance(coordMagnitude: number, cellSize: number): number 
   return Math.min(ulpTol, cellTol);
 }
 
+/** One epoch's surface with what the vertical check reads beside its code and label. */
+export type EpochDtm = DtmGrid & Pick<VerticalDeclaration, 'verticalEpsgFromName' | 'verticalGeoid'>;
+
 /**
  * Compare two terrain DTMs (epoch `a` = before, `b` = after), adding the
  * world-origin / CRS / vertical-datum co-registration check on top of the pure
  * `detectChange` grid math.
  */
 export function compareDtms(
-  a: DtmGrid,
-  b: DtmGrid,
+  a: EpochDtm,
+  b: EpochDtm,
   options: CompareDtmsOptions = {},
 ): EpochComparison {
   const notes: string[] = [];
@@ -351,17 +355,23 @@ export function compareDtms(
   }
 
   // Vertical datum: same logic. A known mismatch means heights sit on different
-  // references; an unknown datum means we can't confirm they share one.
-  if (a.verticalDatum && b.verticalDatum) {
-    if (a.verticalDatum !== b.verticalDatum) {
-      frameIncompatible = true;
-      notes.push(
-        `Vertical datum differs (${a.verticalDatum} vs ${b.verticalDatum}): ` +
-          `heights aren't on a common reference, so the elevation difference is unreliable.`,
-      );
-    }
-  } else {
-    const which = !a.verticalDatum && !b.verticalDatum ? 'both epochs' : 'one epoch';
+  // references; an unknown datum means we can't confirm they share one. Two
+  // spellings of one datum code are one reference.
+  const vertical = compareVerticalReferences(a, b);
+  if (vertical === 'different') {
+    frameIncompatible = true;
+    notes.push(
+      `Vertical datum differs (${describeVerticalReference(a)} vs ${describeVerticalReference(b)}): ` +
+        `heights aren't on a common reference, so the elevation difference is unreliable.`,
+    );
+  } else if (vertical === 'unconfirmed') {
+    notes.push(
+      `Vertical datum is not confirmed to be the same (${describeVerticalReference(a)} vs ` +
+        `${describeVerticalReference(b)}): ${verticalUnconfirmedCause(a, b)}.`,
+    );
+  } else if (vertical === 'undeclared') {
+    const none = (g: DtmGrid): boolean => !g.verticalDatum && g.verticalEpsg == null;
+    const which = none(a) && none(b) ? 'both epochs' : 'one epoch';
     notes.push(
       `Vertical datum is unknown for ${which}: heights can't be confirmed on a common ` +
         `reference.`,
@@ -522,8 +532,8 @@ export function summarizeChange(comparison: EpochComparison, ctx: ChangeSummaryC
     // of that family still answering with numbers.
     lines.push(
       '✗ Not comparable: the two epochs cannot be confirmed to share a frame, so no ' +
-        'cut/fill volume or elevation difference is reported. The difference raster is ' +
-        'still available to LOOK at; it is not a measurement until the frame is stated.',
+        'cut/fill volume, elevation difference or difference raster is given. Both scans ' +
+        'must state the same CRS and the same vertical datum; the lines below say what is missing.',
     );
     for (const note of coregistrationNotes) lines.push(`• ${note}`);
     for (const w of result.warnings) lines.push(`• ${w}`);

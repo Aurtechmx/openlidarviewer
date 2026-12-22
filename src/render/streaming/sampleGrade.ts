@@ -33,12 +33,15 @@
  */
 
 import {
+  AREAL_DENSITY_BANDS,
+  VOLUMETRIC_DENSITY_BANDS,
   chooseDensityTier,
   densityLabel,
   isTallExtent,
   type DensityBasis,
   type DensityBucket,
 } from '../../terrain/datasetIntelligence';
+import { densityText } from '../../terrain/quality/demAccuracyStandards';
 
 // The areal band table, the flat/tall split and the tier choice live in
 // datasetIntelligence so the static header-derived card reads a flat swath the
@@ -282,9 +285,9 @@ export function summarizeSampleGrade(grade: SampleGrade, unitConfirmed = true, v
   let densityFigure = '';
   const volumetricWithheld = verticalUnitInvalid && grade.bucketBasis === 'volumetric';
   if (grade.bucketBasis === 'areal' && grade.arealDensityPerM2 != null) {
-    densityFigure = ` · ≈ ${formatDensity(grade.arealDensityPerM2)} ${units.areal}`;
+    densityFigure = ` · ≈ ${formatDensity(grade.arealDensityPerM2, AREAL_DENSITY_BANDS)} ${units.areal}`;
   } else if (!volumetricWithheld && grade.bucketBasis === 'volumetric' && grade.volumetricDensityPerM3 != null) {
-    densityFigure = ` · ≈ ${formatDensity(grade.volumetricDensityPerM3)} ${units.volumetric}`;
+    densityFigure = ` · ≈ ${formatDensity(grade.volumetricDensityPerM3, VOLUMETRIC_DENSITY_BANDS)} ${units.volumetric}`;
   }
   // The tier word claims an absolute pts/m² band, so withhold it when the unit
   // is unconfirmed — the '—'/none case still reads '—'.
@@ -316,9 +319,11 @@ export function summarizeSampleGrade(grade: SampleGrade, unitConfirmed = true, v
   return lines;
 }
 
-/** Format an areal density with sensible precision for the range it lands in. */
-function formatDensity(d: number): string {
-  if (d >= 100) return d.toFixed(0);
-  if (d >= 10) return d.toFixed(1);
-  return d.toFixed(2);
+/**
+ * Format a density with sensible precision for the range it lands in, on the
+ * same side of every band edge as the density itself, so the figure never
+ * contradicts the tier word beside it.
+ */
+function formatDensity(d: number, bands: readonly number[]): string {
+  return densityText(d, bands, d >= 100 ? 0 : d >= 10 ? 1 : 2);
 }

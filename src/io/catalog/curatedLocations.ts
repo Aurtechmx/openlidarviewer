@@ -366,7 +366,7 @@ export function curatedCreditText(url: string): string | undefined {
   return credit ? shortCredit(creditLine(credit)).replace(/\.$/, '') : undefined;
 }
 
-/** Bind a layer opened from an address to that address and its dataset's credit. */
+/** Bind a layer opened from an address to that address, without its query, and its dataset's credit. */
 export function bindRemoteSource(layer: object, url: string): void {
   const credit = creditForUrl(url);
   bindSource(layer, url, credit ? [credit] : []);

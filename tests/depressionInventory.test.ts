@@ -179,3 +179,41 @@ describe('conditioned mode groups raised cells into depressions', () => {
     expect(inv.largestAreaM2).toBeNull();
   });
 });
+
+describe('raw candidates on real terrain', () => {
+  /**
+   * The cells strictly lower than all eight neighbours, by direct search. A
+   * cell on the frame or beside NoData is left out: its lowest neighbour may
+   * be ground the window does not hold.
+   */
+  function strictMinima({ z, valid, cols, rows }: FlowGrid): number[] {
+    const out: number[] = [];
+    for (let r = 1; r < rows - 1; r++) {
+      for (let c = 1; c < cols - 1; c++) {
+        const i = r * cols + c;
+        let lowest = valid[i] === 1;
+        for (let dr = -1; dr <= 1 && lowest; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            const j = i + dr * cols + dc;
+            if (j !== i && (valid[j] !== 1 || z[j] <= z[i])) lowest = false;
+          }
+        }
+        if (lowest) out.push(i);
+      }
+    }
+    return out;
+  }
+
+  it.each([['A', 103], ['B', 176]] as const)('Bear Creek window %s: the %i candidates are the strict minima, in grid order', (window, count) => {
+    const f = JSON.parse(readFileSync(join(
+      dirname(BOWL_FIXTURE), '..', 'external-references', `bear-creek-taudem-fill-${window}.json`,
+    ), 'utf8')) as { z: (number | null)[][] };
+    const grid = gridOf([...f.z].reverse());
+    const want = strictMinima(grid);
+    expect(want).toHaveLength(count);
+    const inv = depressionInventory(grid, null, null, true);
+    expect(inv.sinkCount).toBe(count);
+    expect(inv.depressions.map((d) => d.seedCell)).toEqual(want);
+    expect(inv.depressions.map((d) => d.rank)).toEqual(want.map((_, i) => i + 1));
+  });
+});

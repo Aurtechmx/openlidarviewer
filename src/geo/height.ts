@@ -18,6 +18,8 @@
  */
 
 import { UNIT_FACTORS } from '../units/units';
+import { EPSG_DEPTH_CODES, EPSG_VERTICAL_NAME_QUALIFIERS, EPSG_VERTICAL_NAMES } from './epsgVerticalNameTable';
+import { nameQualifiers, verticalNameKey, withoutGeoidModel, type NameQualifiers } from './verticalNames';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -147,8 +149,8 @@ export function knownVerticalCrs(epsg: number | undefined): KnownVerticalCrs | u
 }
 
 /**
- * Codes in {@link KNOWN_VERTICAL_CRS} that share one datum and axis direction
- * and differ only in axis unit, per the EPSG dataset.
+ * Codes that share one datum and axis direction and differ only in axis unit,
+ * per the EPSG dataset. Every such group of the dataset is listed.
  */
 const SAME_DATUM_VARIANTS: readonly (readonly number[])[] = [
   [5703, 6360, 8228], // NAVD88 height: m, ftUS, ft
@@ -156,7 +158,42 @@ const SAME_DATUM_VARIANTS: readonly (readonly number[])[] = [
   [7968, 5702], // NGVD29 height: m, ftUS
   [5714, 8050, 8052], // MSL height: m, ft, ftUS
   [5715, 8051, 8053], // MSL depth: m, ft, ftUS
+  [10918, 10919], // COH88 2025 (NAVD88) height: m, ftUS
+  [7962, 5754], // Poolbeg height: m, ft(Br36)
+  [5736, 5704], // Yellow Sea 1956 height and its deprecated duplicate
+  [5789, 5614], // KOC WD depth: m, ft
+  [8378, 8897], // EPSG example wellbore depth: m, ft
 ];
+
+/**
+ * Codes found where a vertical CRS code belongs, with the height CRS they
+ * stand for. GeoTIFF 1.0 lists the EPSG datum codes 5101 to 5106 as vertical
+ * CS codes, so older files carry them in VerticalCSTypeGeoKey (4096), and
+ * some WKT writers put the datum's code on the CRS.
+ */
+const DATUM_CODE_TO_CRS: Readonly<Record<number, number>> = {
+  5100: 5714, // Mean Sea Level
+  5101: 5701, // Ordnance Datum Newlyn
+  5102: 7968, // NGVD29
+  5103: 5703, // NAVD88
+  5104: 5736, // Yellow Sea 1956
+  5105: 5705, // Baltic 1977
+  5106: 5611, // Caspian Sea
+  5171: 5773, // EGM96 geoid
+  1027: 3855, // EGM2008 geoid
+  5203: 5798, // EGM84 geoid
+  5030: 4979, // the WGS 84 ellipsoid, a GeoTIFF 1.0 code
+};
+
+/**
+ * One code for every spelling of a vertical datum and axis direction: unit
+ * variants (5703, 6360, 8228) and datum codes (5103) give the same number.
+ * Two codes name one vertical reference when this value is equal.
+ */
+export function verticalDatumFamily(epsg: number): number {
+  const crs = DATUM_CODE_TO_CRS[epsg] ?? epsg;
+  return SAME_DATUM_VARIANTS.find((g) => g.includes(crs))?.[0] ?? crs;
+}
 
 /**
  * The code on the same datum and axis as `epsg` whose unit is
@@ -177,10 +214,8 @@ const ORTHOMETRIC_EPSG: ReadonlySet<number> = new Set(
   Object.entries(KNOWN_VERTICAL_CRS).filter(([, v]) => v.axis === 'height').map(([k]) => Number(k)),
 );
 
-/** Depth (downward) vertical CRS codes. */
-const DEPTH_EPSG: ReadonlySet<number> = new Set(
-  Object.entries(KNOWN_VERTICAL_CRS).filter(([, v]) => v.axis === 'depth').map(([k]) => Number(k)),
-);
+/** Depth (downward) vertical CRS codes: every one of the EPSG dataset. */
+const DEPTH_EPSG: ReadonlySet<number> = new Set(EPSG_DEPTH_CODES);
 
 /**
  * Ellipsoidal-height vertical CRS codes. Deliberately narrow, like the RFC-7946
@@ -193,6 +228,16 @@ const ELLIPSOIDAL_EPSG: ReadonlySet<number> = new Set([
   4979, // WGS 84 (3D) — ellipsoidal height
 ]);
 
+/** Whether a code names ellipsoidal height: EPSG:4979, or a GeoTIFF 1.0 ellipsoid code (5001 to 5035). */
+export function isEllipsoidalCode(code: number): boolean {
+  return ELLIPSOIDAL_EPSG.has(code) || (code >= 5001 && code <= 5035);
+}
+
+/** Whether a code that is not a vertical CRS still names a vertical reference: a datum code or an ellipsoid. */
+export function isVerticalReferenceCode(code: number): boolean {
+  return code in DATUM_CODE_TO_CRS || isEllipsoidalCode(code);
+}
+
 /**
  * Known vertical-datum names → EPSG. The same small, explicit map
  * `model/layerCompatibility.ts` uses, so a datum that arrives as a catalog name
@@ -202,12 +247,15 @@ const NAME_TO_EPSG: Readonly<Record<string, number>> = {
   // Every label the table prints reads back to its own code.
   ...Object.fromEntries(Object.entries(KNOWN_VERTICAL_CRS).map(([code, v]) => [v.label.toLowerCase(), Number(code)])),
   navd88: 5703,
+  'navd 88': 5703,
   'odn (newlyn)': 5701,
+  odn: 5701,
   'msl height': 5714,
   'msl depth': 5715,
   'egm2008 height': 3855,
   'egm96 height': 5773,
   cgvd2013: 6647,
+  'cgvd2013(cgg2013)': 6647,
   'baltic 1977': 5705,
   'egm84 height': 5798,
   evrf2007: 5621,
@@ -224,6 +272,9 @@ const CITATION_UNITS = new Set([
   'm', 'metre', 'metres', 'meter', 'meters',
   'ft', 'foot', 'feet', 'ftus', 'usft', 'us-ft', 'ift',
 ]);
+
+/** The US survey foot in words, which is three tokens of a citation and one unit. */
+const SPELLED_US_FOOT = /\bu\.?s\.?[ -]survey[ -](?:foot|feet)\b/g;
 
 /**
  * Whether the qualifiers a citation carries after its datum name are the
@@ -275,7 +326,7 @@ export function resolveVerticalEpsg(d: VerticalDatumRef): number | undefined {
   if (d.verticalEpsg !== undefined && Number.isFinite(d.verticalEpsg) && d.verticalEpsg > 0) {
     return d.verticalEpsg;
   }
-  const raw = d.verticalDatum?.trim().toLowerCase().replace(/\s+/g, ' ');
+  const raw = d.verticalDatum?.trim().toLowerCase().replace(/\s+/g, ' ').replace(SPELLED_US_FOOT, 'ftus');
   if (!raw) return undefined;
   const viaName = NAME_TO_EPSG[raw];
   if (viaName !== undefined) return viaName;
@@ -298,6 +349,94 @@ export function resolveVerticalEpsg(d: VerticalDatumRef): number | undefined {
     return undefined;
   }
   return undefined;
+}
+
+/** A generated table of `code:value,value` entries. */
+const readCodeTable = (table: string): [number, string[]][] => table.split(/\s/).map((entry) => {
+  const [code, values] = entry.split(':');
+  return [Number(code), values.split(',')];
+});
+
+let familiesByName: ReadonlyMap<string, readonly number[]> | null = null;
+
+/**
+ * The vertical references ({@link verticalDatumFamily}) an EPSG or Esri name
+ * stands for. A height and a depth can share a datum name, and the Esri name
+ * "Baltic" begins the EPSG names of several datums.
+ */
+function familiesNamed(name: string): readonly number[] {
+  if (!familiesByName) {
+    const index = new Map<string, number[]>();
+    for (const [code, keys] of readCodeTable(EPSG_VERTICAL_NAMES)) {
+      const family = verticalDatumFamily(code);
+      for (const key of keys) index.set(key, [...new Set([...(index.get(key) ?? []), family])]);
+    }
+    familiesByName = index;
+  }
+  const key = verticalNameKey(name);
+  // "MLLW" is the name of 5866, MLLW depth, with its axis left out.
+  return key === '' ? [] : familiesByName.get(key) ?? familiesByName.get(`${key}depth`) ?? [];
+}
+
+/**
+ * The EPSG code a datum NAME states on its own, by the EPSG and Esri names of
+ * the vertical CRSs or the short table, with a geoid clause set aside: "NAVD88
+ * via Geoid09" is NAVD88 (5703), "NAP height" is 5709. A depth is given only
+ * for a name that says depth. Undefined for a name that is not a known datum or
+ * that carries any other qualifier ("NAVD88 local adjustment").
+ */
+export function verticalCodeOfName(name: string): number | undefined {
+  const depth = /depth/i.test(name);
+  const datum = withoutGeoidModel(name);
+  for (const text of [name, datum]) {
+    const families = familiesNamed(text).filter((family) => DEPTH_EPSG.has(family) === depth);
+    if (families.length === 1) return families[0];
+  }
+  return resolveVerticalEpsg({ verticalDatum: datum });
+}
+
+let qualifiersByCode: ReadonlyMap<number, readonly string[]> | null = null;
+
+/** The geoid models, numbers and qualifying words in the EPSG names of a vertical code. */
+export function epsgNameQualifiers(code: number): readonly string[] {
+  qualifiersByCode ??= new Map(readCodeTable(EPSG_VERTICAL_NAME_QUALIFIERS));
+  return qualifiersByCode.get(verticalDatumFamily(code)) ?? [];
+}
+
+/**
+ * Whether a name is the name of another vertical reference than its code:
+ * "EGM96 height" with 3855, "NAP height" with 5703. A datum with the geoid model
+ * of its code ("CGVD2013 via CGG2013a" with 9245) agrees with it.
+ */
+export function nameContradictsCode(name: string, code: number): boolean {
+  const family = verticalDatumFamily(code);
+  const full = familiesNamed(name);
+  if (full.length > 0) return !full.includes(family);
+  const datum = withoutGeoidModel(name);
+  const known = resolveVerticalEpsg({ verticalDatum: datum });
+  const named = [...familiesNamed(datum), ...(known === undefined ? [] : [verticalDatumFamily(known)])];
+  if (named.length === 0 || named.includes(family)) return false;
+  const ofCode = epsgNameQualifiers(code);
+  return !nameQualifiers(name).models.some((m) => ofCode.includes(m));
+}
+
+/**
+ * The numbers and words a name states that the EPSG names of its code do not:
+ * "NAVD88 height (epoch 2022)" with 5703 states 22, "RH2000 height" with 5613
+ * states nothing more. The word "ellipsoidal" is expected of an ellipsoidal code.
+ */
+export function statedBeyondCode(name: string, code: number): Pick<NameQualifiers, 'numbers' | 'words'> {
+  const known = epsgNameQualifiers(code);
+  const { numbers, words } = nameQualifiers(name);
+  if (isEllipsoidalCode(code)) return { numbers: [], words: words.filter((w) => w !== 'ellipsoidal') };
+  return { numbers: numbers.filter((n) => !known.includes(n)), words: words.filter((w) => !known.includes(w)) };
+}
+
+/** Whether a name states a number or a word that its code does not, so the code's own label cannot stand for it. */
+export function saysMoreThanCode(name: string | undefined, code: number | undefined): boolean {
+  if (!name || code === undefined) return false;
+  const { numbers, words } = statedBeyondCode(name, code);
+  return numbers.length > 0 || words.length > 0;
 }
 
 /**

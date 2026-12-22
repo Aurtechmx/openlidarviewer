@@ -257,4 +257,6 @@ A
 Blocked or Preview terrain run puts its verdict and the interpolated share of
 the surface at the top of the README. A terrain run that analysed only part of
 the scan is Preview here, as in the terrain report, unless its surface is
-Blocked. The CRS is written as a `.prj` only when the export is placed.
+Blocked. The CRS is written as a `.prj` only when the export is placed. A scan
+with an EPSG code, no WKT and a unit that contradicts the code gets no `.prj`,
+and the README says why.

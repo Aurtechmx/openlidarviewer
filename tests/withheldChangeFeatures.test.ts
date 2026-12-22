@@ -6,7 +6,7 @@
  * not read (`withheldPolicy.ts`), and each result states the counts in the
  * same words as the terrain, volume and profile reports. A scan with no
  * Withheld point produces the same bytes it did before the policy applied:
- * the hashes below are the outputs of main for the same fixture.
+ * the hashes below are the outputs for the same fixture with no policy applied.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -194,7 +194,9 @@ describe('feature extraction leaves Withheld points out', () => {
 });
 
 // The difference raster carries NoData wherever either epoch's surface is
-// interpolated rather than measured (olv.change.dtm-difference@4), on a cell
-// no finer than twice the sparser epoch's mean point spacing.
-const ASC_HASH = 'b008e7d92d7261daf677c9c724144fb56b2dfea48594cfd11e11b788e1f96e8c';
+// interpolated rather than measured (olv.change.dtm-difference, from v4), on a cell
+// no finer than twice the sparser epoch's mean point spacing. Heights are gridded
+// above the scans' shared height origin (198 m here); gridding absolute heights
+// gives differences within 2.4e-7 m of these, one Float32 step.
+const ASC_HASH = '4ab07a25b40f4dbf6251a0fea6c0155a2cfebcdcb5abf06e1fdf42fb8892b195';
 const GEOJSON_HASH = 'bbcbfa03824957ac67597fc964f79570ab041eab9ef793d414179e47d3db47a4';

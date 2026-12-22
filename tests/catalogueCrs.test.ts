@@ -85,6 +85,12 @@ describe('catalogue CRS assertion', () => {
     expect(catalogueCrsFor('https://example.com/2485_1109.copc.laz')).toBeNull();
   });
 
+  it('asserts the same CRS for the swisstopo tile with any query', () => {
+    expect(catalogueCrsFor(`${SWISS.streamUrl}?foo=1`)?.epsg).toBe(SWISS.nativeEpsg);
+    expect(catalogueCrsFor(`${SWISS.streamUrl}?versionId=3`)?.epsg).toBe(SWISS.nativeEpsg);
+    expect(catalogueCrsFor(`${SWISS.streamUrl}?foo=1&sig=s#x`)?.epsg).toBe(SWISS.nativeEpsg);
+  });
+
   it('a streamed swisstopo tile with no CRS record gets the catalogue CRS', async () => {
     const cloud = await StreamingPointCloud.open(httpRange(swissLikeCopc(), SWISS.streamUrl), '2485_1109.copc.laz');
     expect(cloud.crs()?.epsg).toBe(SWISS.nativeEpsg);

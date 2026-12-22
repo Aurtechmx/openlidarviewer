@@ -7,6 +7,8 @@
 import { describe, expect, it } from 'vitest';
 import { compoundWkt, wktForEpsg } from '../src/io/epsgWkt';
 import { rasterHorizontalWkt } from '../src/io/crs';
+import { parseLasHeader } from '../src/io/lasHeader';
+import { writeLas } from '../src/convert/writeLas';
 import { buildDemPackage } from '../src/terrain/export/demPackage';
 import type { DtmGrid } from '../src/terrain/ground/cellConfidence';
 import { demResultAround, demResultFor, DEM_PKG_OPTS } from './helpers/demPackageFixture';
@@ -62,6 +64,31 @@ describe('DEM package placement', () => {
     const zip = buildDemPackage(demResultFor(grid(), 1200 / 3937), { ...DEM_PKG_OPTS, basename: 'site' });
     expect(text(zip, 'site-dtm.prj')).toBe(compoundWkt(horizontal, 6360));
     expect(text(zip, 'site-chm.prj')).toBe(horizontal);
+  });
+
+  it('writes no .prj from a code whose unit the scan contradicts, and the README says why', () => {
+    // ProjectedCSType 2229 (US survey feet) with ProjLinearUnits 9001 resolves to an unknown unit.
+    const header = writeLas(
+      { count: 1, x: Float64Array.of(6500000), y: Float64Array.of(1900000), z: Float64Array.of(100) },
+      { epsg: 2229, linearUnitCode: 9001 },
+    );
+    const crs = parseLasHeader(header.slice().buffer as ArrayBuffer).crs!;
+    expect([crs.epsg, crs.linearUnit, crs.wkt]).toEqual([2229, 'unknown', undefined]);
+    const result = () => {
+      const r = demResultFor(grid());
+      return { ...r, dtm: { ...r.dtm, crs: 'EPSG:2229', horizontalEpsg: 2229 } } as typeof r;
+    };
+    const names = ['site.prj', 'site-dtm.prj', 'site-dsm.prj', 'site-chm.prj'];
+    const refused = buildDemPackage(result(), { ...DEM_PKG_OPTS, basename: 'site', wkt: null, linearUnit: crs.linearUnit });
+    for (const name of names) expect(extractEntry(refused, name), name).toBeNull();
+    const readme = text(refused, 'site-README.txt').replace(/\s+/g, ' ');
+    expect(readme).toContain('.prj Not written. EPSG:2229 is defined in US survey feet, but the source does not confirm that unit');
+    // The same code in its own unit, and a source WKT, are written.
+    const agreed = buildDemPackage(result(), { ...DEM_PKG_OPTS, basename: 'site', linearUnit: 'us-survey-foot' });
+    expect(text(agreed, 'site-chm.prj')).toBe(wktForEpsg(2229));
+    expect(text(agreed, 'site-README.txt')).not.toContain('Not written. EPSG');
+    const own = buildDemPackage(result(), { ...DEM_PKG_OPTS, basename: 'site', wkt: WKT, linearUnit: 'unknown' });
+    expect(text(own, 'site.prj')).toBe(WKT);
   });
 
   it('extracts custom WKT2 horizontal coordinates without a guessed EPSG or vertical axis', () => {

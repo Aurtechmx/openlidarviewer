@@ -202,6 +202,31 @@ async function open(t: ReturnType<typeof deps>): Promise<void> {
 const stepRow = (call: unknown[] | undefined): string | undefined =>
   ((call?.[0] as { label: string; value: string }[] | undefined) ?? []).find((r) => r.label === 'Draco position step')?.value;
 
+describe('the tileset open states the step of 32-bit positions', () => {
+  const floatTile = (east: number): ArrayBuffer => {
+    let json = JSON.stringify({ POINTS_LENGTH: 1, POSITION: { byteOffset: 0 } });
+    while ((28 + json.length) % 8 !== 0) json += ' ';
+    const buf = new ArrayBuffer(28 + json.length + 12);
+    const v = new DataView(buf);
+    [0x73746e70, 1, buf.byteLength, json.length, 12, 0, 0].forEach((n, i) => v.setUint32(i * 4, n, true));
+    new Uint8Array(buf, 28).set(new TextEncoder().encode(json));
+    v.setFloat32(28 + json.length, east, true);
+    return buf;
+  };
+  const storedRow = (t: ReturnType<typeof deps>): string | undefined =>
+    (t.setReport.mock.calls.at(-1)?.[0] as { label: string; value: string }[]).find((r) => r.label === 'Stored position step')?.value;
+
+  it('gives the source and the Scan Report the step of the tiles decoded so far', async () => {
+    const t = deps();
+    await open(t);
+    await t.decoder()!.decode(floatTile(200), scaled(1));
+    expect(storedRow(t)).toBeUndefined();
+    await t.decoder()!.decode(floatTile(400000), scaled(1));
+    expect(storedRow(t)).toBe('0.0313 source units (largest)');
+    expect((t.viewer.streamingCloud as { sourceFloat32?: { step: number[] } }).sourceFloat32?.step[0]).toBe(0.03125);
+  });
+});
+
 describe('the tileset open states the Draco step', () => {
   it('republishes the Scan Report and announces the step once when a Draco tile decodes', async () => {
     const t = deps();

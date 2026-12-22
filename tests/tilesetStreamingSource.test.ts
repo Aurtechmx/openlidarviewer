@@ -209,4 +209,11 @@ describe('a geocentric tileset gets a local frame', () => {
     const m = s.decodeMeta(s.octree.nodes()[0].record);
     expect('format' in m && m.format).toBe('pnts');
   });
+
+  it('hands the decoder each tile\'s own id', () => {
+    const s = new TilesetStreamingSource('id', 'n', 'https://h.example/d/tileset.json', transport(), TREE);
+    const records = s.octree.nodes().map((n) => n.record);
+    const ids = records.map((r) => (s.decodeMeta(r) as { tileId?: string }).tileId);
+    expect(ids).toEqual(records.map((r) => r.id));
+  });
 });

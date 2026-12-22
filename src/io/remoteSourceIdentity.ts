@@ -3,17 +3,22 @@
  * whole file cannot be hashed, and whether a saved record and an open stream
  * name the same object.
  *
- * Sameness needs all three: the same address without its signature, the same
- * fingerprint of the header, VLRs and root hierarchy page (which also covers
- * the file size), and the same strong ETag from the server. A weak or missing
- * ETag is not enough, since the point data are never read whole.
+ * Sameness needs all three: the same address without credentials, query and
+ * fragment, the same fingerprint of the header, VLRs and root hierarchy page
+ * (which also covers the file size), and the same strong ETag from the server.
+ * A weak or missing ETag is not enough, since the point data are never read
+ * whole. Two addresses that differ only in their query (`?file=A` and
+ * `?file=B` on one host and path) share one stored address, so for them the
+ * fingerprint and the ETag alone tell the files apart.
  *
  * Pure apart from a WeakMap keyed on the open stream.
  */
 
 export interface RemoteIdentity {
-  /** Address without credentials or signature. */
+  /** Address without credentials, query and fragment, as `canonicalSource` keeps it. */
   readonly address: string;
+  /** Set when the address leaves out a query string or sign-in the stream was opened with. Not compared. */
+  readonly addressPartial?: true;
   /** Fingerprint of the head and root hierarchy page, as `sourceDigest`. */
   readonly headFingerprint: string;
   /** Strong ETag at open, verbatim. */
@@ -32,9 +37,9 @@ export function strongEtagOf(stream: object): string | null {
 }
 
 /** The identity of an open stream, or null without an address or fingerprint. */
-export function remoteIdentity(address: string | null, headFingerprint: string | null | undefined, etag: string | null): RemoteIdentity | null {
+export function remoteIdentity(address: string | null, headFingerprint: string | null | undefined, etag: string | null, addressPartial = false): RemoteIdentity | null {
   if (!address || !headFingerprint) return null;
-  return { address, headFingerprint, ...(etag ? { etag } : {}) };
+  return { address, ...(addressPartial ? { addressPartial: true as const } : {}), headFingerprint, ...(etag ? { etag } : {}) };
 }
 
 /** What was compared and what differed, for the restore and its dialog. */

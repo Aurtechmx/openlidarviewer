@@ -8,7 +8,7 @@ OpenLiDARViewer is a viewer for inspecting and documenting point clouds. It does
 - Streaming. COPC and EPT, local or on a CORS-enabled host, stream progressively. A very large uncompressed LAS, or a chunked LAZ, is indexed into browser storage and streamed the same way. That index is a cache the browser may clear, and when storage is too small an evenly spread sample of the file opens instead, labelled as a sample. One streamed source is open at a time.
 - LAZ speed is bounded by the decoder. Fast load lowers the memory peak of a large LAZ but does not make it proportionally faster.
 - E57 covers common terrestrial-scanner files (Cartesian or spherical coordinates with colour, intensity, classification, normals and return numbers). A file of about 900 MB or more is refused; convert it to LAS, LAZ or COPC. A scan with no complete coordinate triple is skipped with a warning. Uncommon schema features may not load.
-- Meshes. OBJ and glTF are shown as their vertices; faces and materials are not drawn. A glTF must be GLB or self-contained. A Draco-compressed glTF opens with the decoded positions, which are quantised by the compression; a glTF that requires meshopt compression is refused.
+- Meshes. OBJ and glTF are shown as their vertices; faces and materials are not drawn. A glTF must be GLB or self-contained. A Draco-compressed glTF opens with the decoded positions, which are quantised by the compression; a meshopt-compressed glTF opens with the positions its streams decode to. Positions stored as integers (KHR_mesh_quantization) or rounded by the meshopt EXPONENTIAL filter are no finer than their stored step, which the Project ready card and the scan report state.
 - Other formats may need conversion first. See [supported-formats.md](supported-formats.md).
 - Remote URLs that point at private or local network hosts are refused.
 
@@ -122,16 +122,22 @@ CRS and no datum. See
 
 #### Archives and large files
 
-A `.las.gz`, or a deflated scan inside a `.zip`, larger than 1 GiB is refused;
-extract it and open the LAS, which streams from disk. This holds for ZIP64
-archives too: archive tools compress a LAS when they zip it, so a ZIP of a large
-LAS made with default settings holds a deflated entry and is refused above
-1 GiB. A scan stored without compression is read in place at any size. A
-`.tar.gz` is decompressed whole in memory, so one whose tar is larger than 1 GiB is
-refused. A ZIP or tar archive opens only when it holds exactly one LAS, LAZ or
-COPC file. Split ZIP archives are not opened. A tar archive is refused when
-that file is a link, device or FIFO, or when the archive holds a sparse file or
-a global pax header.
+A `.las.gz`, a deflated scan inside a `.zip` (ZIP64 included) and a `.tar.gz`
+are decompressed in memory up to 1 GiB. Past that size the scan is decompressed
+into browser storage and opened from there, as a large LAS dropped from disk is.
+The free browser storage must hold the scan and its streaming index together,
+also for a scan that opens without an index, and leave a fifth of itself or
+256 MiB unused, whichever is larger. When it cannot, the archive is refused, and
+the extracted file can be opened. Past 1 GiB, an archive that decompresses to
+more than 64 GiB, or to more than 200 times its compressed size, is refused.
+Where the browser gives a page no such storage, as in some private windows, the
+1 GiB limit stands. The stored copy is deleted when the scan closes; one left by
+a closed tab or a crash is deleted the next time the app starts. A scan stored
+without compression is read in place at any size. A ZIP or tar archive opens
+only when it holds exactly one LAS, LAZ or COPC file. Split ZIP archives are not
+opened. A tar archive is refused when
+that file is a link, device or FIFO, when the archive holds a sparse file, or
+when a global pax header sets the size, name or link target of every entry.
 
 An E57 is decoded whole in memory under a 2,000,000,000-byte ceiling, so a file
 of about 900 MB or more is refused on every device. A smaller file that does not
@@ -141,24 +147,44 @@ spherical coordinates is skipped with a warning.
 
 #### Meshes, Draco and PTX registrations
 
-A glTF or GLB with GPU instancing is refused; export it again with the instances
-expanded. A skinned mesh opens in its file pose, without animation.
+A glTF or GLB with GPU instancing opens every instance of a mesh as points, and
+each instance counts against the vertex limit. A skinned mesh with instances is
+refused; export it again with the instances expanded. Per-instance colours,
+texture coordinates and attributes that start with an underscore are named and
+not kept; any other attribute the format does not define refuses the file. A
+skinned mesh opens in its file pose, without animation. When a transform leaves
+a normal no direction, such as a scale of 0, the normals of the whole cloud are
+not kept, and a load warning says so.
 
 Measurements on a Draco-compressed glTF, GLB or PNTS tile inherit the exporter's
 position quantisation step. On a streamed tileset the stated step is the largest
 of the tiles decoded so far, and it can grow as more tiles load. For glTF, only
 positions, normals and vertex colours are decoded, and every decoded vertex
 opens, used by a triangle or not.
-Cancel stops a decode like any other load. The decoder's working memory is not
-bounded by the app. A Draco PNTS tile is checked before decoding against the
-per-tile byte ceiling, charged its stream plus four times its decoded size, and
-the decoder's memory keeps its largest size for the session. The point count in
-the Draco header must equal POINTS_LENGTH before the decoder runs, and a stream
-that carries Draco metadata or is not a bitstream version 2.0 to 2.3 point cloud
-is refused.
-Draco compression of PNTS batch-table properties is refused for a single `.pnts`
-file. A streamed tileset does not read the batch table or batch ids, so such
-tiles open there with their points. Meshopt-compressed glTF is refused.
+Cancel stops a decode like any other load. The app does not limit the decoder's
+memory for a glTF. A Draco PNTS tile has two limits, one on its decoded size and
+one on the decoder's memory, and a tile past either is refused. So is a tile
+whose Draco stream has a different point count from the tile, carries Draco
+metadata, or is not a point cloud of bitstream version 2.0 to 2.3. A single
+`.pnts` file is also refused when its stream holds an attribute that neither its
+feature table nor its batch table names.
+
+The Draco tiles of a streamed tileset decode in a background worker. If the
+worker stops on a tile, that tile stays hidden until the tileset is opened again
+and a new worker decodes the rest. After three replacements, or where the worker
+cannot be loaded, the tiles decode on the page's main thread, and a tile that
+stops a worker can then stop the page too.
+
+A single `.pnts` file opens with its points and not its batch table: a load
+warning names the batch-table properties, extras and batch ids that are not kept,
+whether they are Draco-compressed or not. A streamed tileset does not read the
+batch table or batch ids, and gives no such warning.
+
+Meshopt data in a glTF has no checksum. A stream the decoder rejects, or one that
+decodes to a value or index glTF does not allow, refuses the file, but a damaged
+stream that still decodes to allowed values opens with wrong positions and no
+warning. The stored position step of integer positions is one stored unit; an
+encoder that rounded more coarsely before storing them is not detected.
 
 A PTX whose registration transform is not affine, or whose rotation is singular
 or nearly so, is refused; correct it in the scanner software. A transform that
@@ -201,8 +227,10 @@ when the loaded tiles carry it. See
 The scan report's Storage history row tests a fixed set of earlier storage
 grids. "None detected" means none fitted, not that no earlier grid exists. It cannot tell international and US survey feet apart, and its
 p-values are model figures, not calibrated probabilities. It reads "not tested"
-on anything but a resident LAS or LAZ. A supported grid does not say who made
-the file or whether it was edited.
+on anything but a resident LAS or LAZ, and when points lie so far from the load
+origin that two neighbouring stored integers load as the same position (from
+16.4 km at a 0.001 scale). A supported grid does not say who made the file or
+whether it was edited.
 
 #### Scan type
 
@@ -395,12 +423,23 @@ OLV has no geoid model. The measurement GeoJSON writes 3D positions only for
 WGS 84 ellipsoidal heights in metres (EPSG:4979). The site KML writes absolute
 altitude only for EGM96 heights in metres and clamps other heights to ground.
 Apply a geoid model yourself (for NAVD88, GEOID18) for ellipsoidal heights.
+In Mexico, INEGI's
+[GGM25](https://isgeoid.polimi.it/Geoid/America/Mexico/mexico25_g.html) (2025,
+a 1 arc-minute grid, stated accuracy 10 cm inside Mexico) replaces GGM10.
 
 #### Position precision and multi-layer mounting
 
 Positions are 32-bit floats around a local origin, so their step grows on wide
 scans (about 16 mm at 200 km). A figure whose error bound passes
 10 mm is withheld in the panel and every export; load a smaller tile, or COPC.
+
+A file that itself stores survey coordinates as 32-bit floats (a binary PLY or
+PCD, a single-precision E57, a PNTS tile, a glTF, a binary EPT) holds them
+centimetres to decimetres apart, 0.25 m at a northing of 3,200,000 m. Figures
+along those axes are withheld by the same 10 mm limit, and a smaller tile of the
+file does not help: measure on a version with 64-bit or scaled integer
+coordinates. The step is not carried into a LAS or other export of that scan,
+and the terrain deliverables' precision check reads the in-memory step only.
 
 Multi-layer mounting is enabled for layers that declare the same projected CRS.
 Analysis stores placed coordinates in 32-bit floats, so a placement whose step
@@ -456,7 +495,13 @@ fitted base of the lasso and polygon tools it is a diagnostic. See
 
 The lasso base is the 5th percentile of the heights inside the footprint, and in
 an oblique view the footprint is shifted from the drawn outline; draw in plan
-view. A volume saved by an earlier version on a voxel-reduced cloud was
+view. That percentile counts points, not area, so on a slope a side sampled more
+densely pulls the base toward its own height and changes the fill; a result
+states an equal-area base when the estimated change is 5% of the fill or more
+and sampling noise does not explain it. A scan void over the low part of a
+footprint can also raise that statement, and small density differences can go
+unstated. On a regular grid of points the ± band's
+surface term does not cover the shift of the cell medians. A volume saved by an earlier version on a voxel-reduced cloud was
 measured without noise or Withheld filtering and says so when restored; draw it
 again to apply both. A restored volume
 withholds its figures when they are inconsistent or the scan's units differ from
@@ -638,7 +683,13 @@ is at least 0.1 m and labelled incomplete, or a fixed 0.1 m labelled "assumed,
 not measured" when no term is known. Only cells with measured ground in both
 epochs are differenced, so cells under dense vegetation can drop out. Grids
 that do not match exactly are refused, not resampled, and the shared cell is at
-least twice the mean point spacing of the sparser epoch.
+least twice the mean point spacing of the sparser epoch. A change equal to the
+level of detection reads as unchanged, and so does one beyond it by less than
+the single-precision rounding of the two heights: about 0.02 mm for heights
+within 100 m of the height origin when both scans load near it, and about
+0.05 mm when the stable-ground offset is also removed. A scan loaded far from
+its own heights has a coarser rounding. In a file that stores its heights as
+32-bit floats, a change equal to the level can still read as a gain or a loss.
 
 A review package records the Compare result as run. Per-cell uncertainty reads
 Unquantified unless every level-of-detection term is known. Gain, loss, net,
@@ -696,9 +747,15 @@ clearing site data deletes it.
 
 #### LAS export
 
-LAS 1.4 writes the CRS as WKT only for a scan's own valid WKT and the CRS OLV
-stores; other EPSG codes, State Plane included, are refused, so write them as
-LAS 1.2 with GeoTIFF keys. LAS 1.4 also refuses a vertical code outside the
+LAS 1.4 writes the CRS as WKT from the scan's own valid WKT or from its EPSG
+code. OLV holds the WKT of 5,230 projected codes, State Plane and national grids
+included, and of a short list of geographic codes. It refuses other codes:
+deprecated ones except EPSG:25838, those in units other than metres, feet or US
+survey feet, and 84 whose projection or axes WKT1 cannot hold unchanged, such as
+the Colombian urban grids, NAD27 / Michigan, S-JTSK / Krovak (EPSG:5513) and the
+Gusterberg grid (EPSG:8044). A code whose unit the file contradicts is refused
+too. Write these as LAS 1.2 with GeoTIFF keys. LAS 1.4 also refuses a vertical
+code outside the
 supported table, and heights with a unit but no datum unless the unit is the
 one a WKT reader assumes, because no datum is invented.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Runs the tests that read DEM rasters back with GDAL, PROJ and Python
- * osgeo.gdal + NumPy, and fails when any of them was skipped. Used by the CI
+ * Runs the tests that read exported files back with GDAL, PROJ, pyproj and
+ * Python osgeo.gdal + NumPy, and fails when any of them was skipped. Used by the CI
  * job "gdal". A missing tool already fails the files themselves
  * (tests/helpers/requireGdal.ts); this also refuses the opt-out.
  */
@@ -18,6 +18,7 @@ export const GDAL_TEST_FILES = [
   'tests/demUnknownHeightUnit.test.ts',
   'tests/rasterAgreementMatrix.test.ts',
   'tests/measurementExportGdal.test.ts',
+  'tests/exportLas14WktGdalReadBack.test.ts',
 ];
 
 if (process.env.OLV_ALLOW_NO_GDAL === '1') {

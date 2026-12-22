@@ -175,3 +175,20 @@ describe('RangeWorkbench keyboard cell inspection', () => {
     expect(highlighted).toEqual([57]);
   });
 });
+
+describe('RangeWorkbench range wording', () => {
+  it('names the zero point the distance is from and calls no range measured', async () => {
+    const { RangeWorkbench } = await import('../src/ui/RangeWorkbench');
+    const base = makeSet();
+    const set: OrganizedRangeSet = { ...base, frames: base.frames.map((f) => ({ ...f, geometricRange: new Float32Array(8).fill(13.60147) })) };
+    const wb = new RangeWorkbench({ set, layerId: 'L1' });
+    wb.setMode('range');
+    const { _legend, _modeButtons } = wb as unknown as { _legend: FakeEl; _modeButtons: Map<string, FakeEl> };
+    expect(_legend.textContent).toContain(
+      'Geometric range is the distance of a return from the zero point of the scan’s own coordinates, in the source’s own units.',
+    );
+    const button = _modeButtons.get('range')!;
+    const tip = button.getAttribute('data-tip') ?? button.dataset.tip ?? button.title;
+    expect(tip).toBe('Show the geometric range value at each grid cell.');
+  });
+});

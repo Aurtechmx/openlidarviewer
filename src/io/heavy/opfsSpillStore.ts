@@ -327,6 +327,20 @@ export function opfsSpillStore(dir: OpfsDirHandle): OpfsSpillStore {
 /** Write a text artifact (the manifest or hierarchy) into the store directory. */
 export async function writeOpfsText(dir: OpfsDirHandle, name: string, text: string): Promise<void> {
   const handle = await dir.getFileHandle(name, { create: true });
+  if (typeof handle.createWritable !== 'function' && handle.createSyncAccessHandle) {
+    // Safari before 26 has only the sync access handle, which writes in place:
+    // the file is made again so a shorter text leaves no old bytes after it.
+    await dir.removeEntry(name);
+    const fresh = await (await dir.getFileHandle(name, { create: true })).createSyncAccessHandle!();
+    const tile: OpenTile = { handle: fresh, size: 0 };
+    try {
+      await writeAllSync(tile, new TextEncoder().encode(text));
+      await fresh.flush();
+    } finally {
+      await fresh.close();
+    }
+    return;
+  }
   // No keepExistingData: a manifest rewrite must replace, not append.
   const writable = await handle.createWritable();
   await writable.write(new TextEncoder().encode(text));

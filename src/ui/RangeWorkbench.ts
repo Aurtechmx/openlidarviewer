@@ -160,7 +160,7 @@ export class RangeWorkbench {
     modes.setAttribute('aria-label', 'View mode');
     const modeTips: Record<string, string> = {
       validity: 'Show which grid cells have a real acquisition reading versus none.',
-      range: 'Show the measured geometric range value at each grid cell.',
+      range: 'Show the geometric range value at each grid cell.',
     };
     for (const [mode, text] of [
       ['validity', 'Validity'],
@@ -459,7 +459,7 @@ export class RangeWorkbench {
     this._legend.append(
       el('p', {
         className: 'olv-range-note',
-        text: 'Geometric range is a distance in the scanner setup’s own acquisition frame, in the source’s own units. A cell with no return carries no range and is drawn in the flat swatch, never at the near end of the scale.',
+        text: 'Geometric range is the distance of a return from the zero point of the scan’s own coordinates, in the source’s own units. A cell with no return carries no range and is drawn in the flat swatch, never at the near end of the scale.',
       }),
     );
   }

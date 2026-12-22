@@ -207,6 +207,7 @@ describe('the sentences other modules write', () => {
     GEOGRAPHIC_NOT_AVAILABLE, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE, CROSS_FRAME_MEASUREMENT, UP_AXIS_CONFLICT, UNRESOLVED_UNIT_FRAME.upRefusal!,
     `not available: no up axis; ${gltfUnderCrsAxisReason('EPSG:32612')}`,
     unresolvedHeadline({ x: 0.5, y: 0.5, z: 0.5 }, [0, 0, 1], 1), unresolvedHeadline({ x: Number.NaN, y: 0, z: 0 }, [0, 0, 1], 1),
+    unresolvedHeadline({ x: 0.5, y: 0.5, z: 0.5, source: { x: 0.5, y: 0.5, z: 0.5 } }, [0, 0, 1], 1),
   ];
   const sentences = [
     ...supports, ...CONTOUR_SHAPE_STYLES.map((s) => s.label), ...CONTOUR_SHAPE_STYLES.map((s) => `${s.label} (current view, not recorded)`),

@@ -6,6 +6,7 @@
  * are ignored. An archive with no LAS, LAZ or COPC file, or with more than
  * one, is refused with a reason naming what it holds.
  */
+import { displayEntryName } from '../export/safeText';
 import { LoadError } from './loadErrors';
 
 const SCAN_NAME = /\.(las|laz)$/i;
@@ -21,6 +22,28 @@ export function archiveBaseName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
 }
 
+/** Longest name, in UTF-16 code units, given to the scan opened from an archive. */
+export const MAX_SCAN_FILE_NAME_CHARS = 120;
+/** Characters kept from the end of a cut name, before its extension. */
+const SCAN_NAME_END_CHARS = 24;
+
+/**
+ * The name of the File opened from an archive entry: its base name, cut to
+ * {@link MAX_SCAN_FILE_NAME_CHARS} with an ellipsis inside it. The end of the
+ * name and its extension (".copc.laz" whole) stay, so the format is still read
+ * from it and names that differ only at the end stay apart.
+ */
+export function scanFileName(path: string, max = MAX_SCAN_FILE_NAME_CHARS): string {
+  const base = archiveBaseName(path);
+  if (base.length <= max) return base;
+  const ext = /(\.copc)?\.[^.]{1,15}$/i.exec(base)?.[0] ?? '';
+  const stem = base.slice(0, base.length - ext.length);
+  // Keep whole code points: drop half a surrogate pair left at either cut.
+  const end = stem.slice(-SCAN_NAME_END_CHARS).replace(/^[\udc00-\udfff]/, '');
+  const start = stem.slice(0, max - ext.length - end.length - 1).replace(/[\ud800-\udbff]$/, '');
+  return `${start}\u2026${end}${ext}`;
+}
+
 /** True for macOS metadata and names that end in a slash (directories). */
 export function isArchiveMetadata(path: string): boolean {
   const base = archiveBaseName(path);
@@ -33,7 +56,7 @@ export function isScanName(path: string): boolean {
 }
 
 function listNames(names: readonly string[]): string {
-  const shown = names.slice(0, NAMES_SHOWN).join(', ');
+  const shown = names.slice(0, NAMES_SHOWN).map((n) => displayEntryName(n)).join(', ');
   return names.length > NAMES_SHOWN ? `${shown} and ${names.length - NAMES_SHOWN} more` : shown;
 }
 

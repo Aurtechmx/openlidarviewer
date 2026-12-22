@@ -38,7 +38,7 @@
  * rule the live grade and the exports apply.
  */
 
-import { unresolvedMetricKeys, type AxisSteps } from './geometry';
+import { limitedBySource, unresolvedMetricKeys, type AxisSteps } from './geometry';
 import { areaRingVerdict } from './areaValidity';
 import { shownVolumeRecord, volumeFootprintPlanVerdict } from './volumeRecordCheck';
 import type { Measurement, MeasurementKind, UnitSystem } from './types';
@@ -310,6 +310,10 @@ export function valueForDimension(
 export const CHAIN_UNRESOLVED =
   "not resolved: a measurement in it is held too coarsely on its scan to give this figure; load a smaller tile to measure it";
 
+/** The same refusal when the member's file stores 32-bit coordinates that coarsely, which no smaller tile helps. */
+export const CHAIN_UNRESOLVED_SOURCE =
+  'not resolved: a measurement in it comes from a file whose 32-bit coordinates are too coarse to give this figure; open a version with 64-bit or scaled integer coordinates to measure it';
+
 /**
  * The `measurementMetrics` keys a chain dimension's value is made from, for
  * every kind `valueForDimension` reads from the points. A figure read from the
@@ -375,8 +379,9 @@ export function aggregate(
       const keys = chainMetricKeys(m.kind, dimension, m.clipRegion === true);
       const steps = keys.length > 0 ? scale.positionSteps(m) : null;
       const unresolved = steps ? unresolvedMetricKeys(m, worldUp, unitToMetres, verticalUnitToMetres, steps) : [];
-      if (keys.some((k) => unresolved.includes(k))) {
-        return { value: Number.NaN, unit: '', contributingCount: 0, totalCount, operation, dimension, refusal: CHAIN_UNRESOLVED };
+      if (steps && keys.some((k) => unresolved.includes(k))) {
+        const refusal = limitedBySource(steps, worldUp, unitToMetres, verticalUnitToMetres) ? CHAIN_UNRESOLVED_SOURCE : CHAIN_UNRESOLVED;
+        return { value: Number.NaN, unit: '', contributingCount: 0, totalCount, operation, dimension, refusal };
       }
     }
   }

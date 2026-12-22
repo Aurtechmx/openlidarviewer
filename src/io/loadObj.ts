@@ -28,6 +28,7 @@ import { OBJLoader } from '@loaders.gl/obj';
 import { LOCAL_ONLY_LOADER_OPTIONS } from './loaderConfig';
 import { ATTR_COLOUR_INVALID, PointCloud } from '../model/PointCloud';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
+import { sourceFloat32Step } from './sourceFloat32';
 
 /** The `v` records in float64 and the vertex references the f/l/p statements make. */
 interface ObjRecords {
@@ -202,6 +203,9 @@ export async function loadObj(buffer: ArrayBuffer, name = 'cloud.obj'): Promise<
   // NaN), then recentre about a floored-min origin.
   const clean = sanitizeAndRecenter(global, colour ? { colors: colour.colors, attributeInvalid: colour.invalid } : {});
 
+  const parserFloat = resolved === null;
+  const sourceFloat32 = sourceFloat32Step(global, [parserFloat, parserFloat, parserFloat]);
+
   return new PointCloud({
     positions: clean.positions,
     ...(clean.attributes.colors ? { colors: clean.attributes.colors } : {}),
@@ -209,6 +213,6 @@ export async function loadObj(buffer: ArrayBuffer, name = 'cloud.obj'): Promise<
     origin: clean.origin,
     sourceFormat: 'obj',
     name,
-    metadata: withLoadWarning(undefined, clean.warning),
+    metadata: withLoadWarning(sourceFloat32 ? { sourceFloat32 } : undefined, clean.warning),
   });
 }

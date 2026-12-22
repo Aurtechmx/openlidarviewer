@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openRemoteTileset, tilesetDisplayName, TilesetRefusal } from '../src/app/openTilesetLayer';
+import { sourceAddressIsPartial, sourceAddressOf } from '../src/model/sourceCredit';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -128,7 +129,7 @@ function withTransport<T>(doc: string, run: () => Promise<T>): Promise<T> {
   const realFetch = globalThis.fetch;
   globalThis.fetch = (async (input: unknown) => {
     const url = String(input);
-    if (url.endsWith('tileset.json')) {
+    if (new URL(url).pathname.endsWith('tileset.json')) {
       return new Response(doc, { status: 200, headers: { 'content-type': 'application/json' } });
     }
     return new Response(new ArrayBuffer(0), { status: 404 });
@@ -149,6 +150,21 @@ describe('the open path', () => {
       'a tileset opens by streaming now; a merged static attach would mean the ' +
         'whole document is read before anything appears',
     ).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the stream a minted id and a name that hold no part of the URL query', async () => {
+    const t = deps();
+    const url = 'https://host.example/d/tileset.json?key=SECRET9';
+    await withTransport(DOC, () => openRemoteTileset(url, undefined, t.d as never));
+    await withTransport(DOC, () => openRemoteTileset(url, undefined, t.d as never));
+    const clouds = (t.attached.mock.calls as unknown as [{ id: string; name: string }][]).map((c) => c[0]);
+    expect(clouds).toHaveLength(2);
+    // The id goes into review packages, so it must not carry the address.
+    for (const c of clouds) expect(c.id).toMatch(/^streaming-scan_\d+$/);
+    expect(clouds[0]!.id).not.toBe(clouds[1]!.id);
+    expect(clouds[0]!.name).toBe('tileset.json');
+    expect(sourceAddressOf(clouds[0]!)).toBe('https://host.example/d/tileset.json');
+    expect(sourceAddressIsPartial(clouds[0]!)).toBe(true);
   });
 
   it('retires the static layers only after the attach has committed', async () => {
@@ -370,6 +386,10 @@ describe('controls a tileset cannot support are not presented', () => {
 describe('the scan name', () => {
   it('comes from the document, not the whole URL', () => {
     expect(tilesetDisplayName('https://host.example/data/city/tileset.json')).toBe('tileset.json');
+  });
+
+  it('uses the host when the URL has no path, without its query', () => {
+    expect(tilesetDisplayName('https://host.example/?key=SECRET9')).toBe('host.example');
   });
 
   it('falls back to the input when it is not a URL', () => {

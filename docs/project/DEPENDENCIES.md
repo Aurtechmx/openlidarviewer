@@ -63,6 +63,7 @@ Build, test, docs, and mutation tooling. None reaches the deployed app.
 | @stryker-mutator/vitest-runner | ^10.1.1 | 10.1.1 | Apache-2.0 |
 | @types/three | ^0.187.0 | 0.187.0 | MIT |
 | @vitest/coverage-v8 | ^5.1.2 | 5.1.2 | MIT |
+| meshoptimizer | 1.1.1 | 1.1.1 | MIT |
 | rollup-plugin-visualizer | ^7.3.0 | 7.3.0 | MIT |
 | typescript | ~7.0.2 | 7.0.2 | Apache-2.0 |
 | vite | ^8.4.2 | 8.4.2 | MIT |

@@ -7,7 +7,7 @@
 # entry point (a stale index.html points at purged hashes — the classic
 # white-screen-after-deploy), and the same response-hardening headers, including
 # an ENFORCING Content-Security-Policy (matches .htaccess). script-src is strict
-# — 'self' plus 'wasm-unsafe-eval' for the laz-perf and Draco decoder WASM only, with no
+# — 'self' plus 'wasm-unsafe-eval' for the laz-perf, Draco and meshopt decoder WASM only, with no
 # 'unsafe-eval', and there are no inline scripts. The shipped glTF chunk still
 # contains loaders.gl's loadLibrary eval path and the gstatic.com and
 # raw.githubusercontent.com Draco decoder URLs; loadGltf turns that path off and

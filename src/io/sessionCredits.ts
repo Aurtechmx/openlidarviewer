@@ -2,10 +2,10 @@
  * sessionCredits.ts: the source credits a saved project holds, and putting them
  * back on the layers they belong to.
  *
- * A credit returns to a layer only by source: the same address without its
- * signature, or the same content fingerprint. A name is never enough, so a
- * local file that shares a tile's name gets none. A project with no credit list
- * leaves each layer the credit its own address gives. An imported project's
+ * A credit returns to a layer only by source: the same address without
+ * credentials and query, or the same content fingerprint. A name is never
+ * enough, so a local file that shares a tile's name gets none. A project with
+ * no credit list leaves each layer the credit its own address gives. An imported project's
  * credits are kept for the rest of the app session, so a matching scan opened
  * after the import gets them too.
  */
@@ -14,7 +14,7 @@ import { bindSource, canonicalSource, creditLine, parseSourceCredit, sourceAddre
 export interface SessionSourceCredit {
   /** For a reader of the file. Never used to match. */
   readonly layerName: string;
-  /** The layer's address without its signature, when it was opened from one. */
+  /** The layer's address without credentials and query, when it was opened from one. */
   readonly address?: string;
   readonly contentFingerprint?: string;
   readonly credits: readonly SourceCredit[];
@@ -72,8 +72,11 @@ export function restoreSessionCredits(saved: readonly SessionSourceCredit[] | un
   for (const layer of layers) {
     if (!layer) continue;
     const address = sourceAddressOf(layer);
-    const match = saved.find((s) => (address !== null && s.address === address)
-      || (!!s.contentFingerprint && s.contentFingerprint === layer.sourceDigest));
+    // Addresses are kept without their query, so two files behind one address
+    // can share it. Content fingerprints that differ mean different files.
+    const match = saved.find((s) => (s.contentFingerprint && layer.sourceDigest
+      ? s.contentFingerprint === layer.sourceDigest
+      : address !== null && s.address === address));
     if (!match) continue;
     const own = sourceCreditsOf(layer);
     // What the catalog says now stands; the project fills in what it does not know.

@@ -162,6 +162,14 @@ describe('changeRasterSidecars height datums', () => {
     expectHorizontalOnly(out.prj!);
   });
 
+  it('writes State Plane from its code, and refuses it when the scan is not in the unit of the code', () => {
+    const zone5 = { kind: 'projected', name: 'EPSG:2229', epsg: 2229 } as const;
+    const out = changeRasterSidecars({ ...common, crs: { ...zone5, linearUnit: 'us-survey-foot' } });
+    expect(crsFromWkt(out.prj!)).toMatchObject({ epsg: 2229, linearUnit: 'us-survey-foot' });
+    expect(() => changeRasterSidecars({ ...common, crs: { ...zone5, linearUnit: 'unknown' } })).toThrow(/EPSG:2229 is defined in US survey feet/);
+    expect(() => changeRasterSidecars({ ...common, crs: { ...zone5, linearUnit: 'metre' } })).toThrow(/gives its coordinates in metres/);
+  });
+
   it('refuses a CRS whose horizontal part cannot be separated, and keeps the earlier refusals', () => {
     const geographic3d = 'GEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563]],CS[ellipsoidal,3],AXIS["latitude",north],AXIS["longitude",east],AXIS["ellipsoidal height",up,LENGTHUNIT["metre",1]],ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",4979]]';
     expect(() => changeRasterSidecars({ ...common, crs: { kind: 'geographic', name: 'WGS 84', wkt: geographic3d } })).toThrow(/horizontal part/);

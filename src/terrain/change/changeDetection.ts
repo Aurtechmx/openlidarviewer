@@ -38,7 +38,8 @@ export interface ChangeDetectionOptions {
   /**
    * Level of Detection (metres) — the minimum elevation difference that counts
    * as real change. Differences with |Δ| ≤ this are classified "no change"
-   * (below the noise floor). Default 0.1 m.
+   * (below the noise floor), by the tie rule of {@link isBeyondDetection}.
+   * Default 0.1 m.
    */
   readonly levelOfDetectionM?: number;
   /**
@@ -118,6 +119,12 @@ export interface ChangeResult {
   readonly diff: Float32Array;
   /** Per-cell {@link ChangeClass}. */
   readonly classes: Int8Array;
+  /**
+   * Largest error Float32 storage of the heights can put in each cell's
+   * difference, metres ({@link isBeyondDetection}); 0 where incomparable.
+   * Absent reads as 0.
+   */
+  readonly roundingM?: Float32Array;
   readonly width: number;
   readonly height: number;
   readonly cellSizeM: number;
@@ -130,6 +137,31 @@ export interface ChangeResult {
 
 /** Default Level-of-Detection (m): changes with |Δ| ≤ this read as no change. */
 export const DEFAULT_LOD_M = 0.1;
+
+/**
+ * Rounding allowance per unit of height, 2^-23: one Float32 step relative to
+ * the value. A stored height is rounded at most twice, in the loaded position
+ * and in the grid cell, by at most half a step each time.
+ */
+const FLOAT32_STEP = 2 ** -23;
+
+/**
+ * Largest rounding error in the difference of two Float32 heights, in their
+ * own unit. The last term covers a difference that is itself stored as Float32.
+ */
+function heightRounding(a: number, b: number): number {
+  return FLOAT32_STEP * (Math.abs(a) + Math.abs(b) + Math.abs(b - a));
+}
+
+/**
+ * The tie rule: a difference counts as change only when it exceeds the level
+ * of detection by more than the rounding of the stored heights (`roundingM`).
+ * A change equal to the level of detection is therefore unchanged at every
+ * elevation, whichever way its two heights rounded.
+ */
+export function isBeyondDetection(d: number, lodM: number, roundingM: number): boolean {
+  return Math.abs(d) > lodM + roundingM;
+}
 
 /**
  * Per-cell classification and the totals over one difference grid. Shared by
@@ -154,12 +186,14 @@ class ChangeTally {
 
   private readonly diff: Float32Array;
   private readonly classes: Int8Array;
+  private readonly rounding: Float32Array;
   private readonly lod: number;
   private readonly cellArea: number;
 
-  constructor(diff: Float32Array, classes: Int8Array, lod: number, cellArea: number) {
+  constructor(diff: Float32Array, classes: Int8Array, rounding: Float32Array, lod: number, cellArea: number) {
     this.diff = diff;
     this.classes = classes;
+    this.rounding = rounding;
     this.lod = lod;
     this.cellArea = cellArea;
   }
@@ -168,12 +202,14 @@ class ChangeTally {
   empty(oi: number): void {
     this.diff[oi] = Number.NaN;
     this.classes[oi] = 0;
+    this.rounding[oi] = 0;
   }
 
-  /** A comparable cell with difference `d` (metres). */
-  add(oi: number, d: number): void {
+  /** A comparable cell with difference `d` and its height rounding (metres). */
+  add(oi: number, d: number, roundingM: number): void {
     const { lod, cellArea } = this;
     this.diff[oi] = d;
+    this.rounding[oi] = roundingM;
     this.comparable++;
     this.absAcc.add(Math.abs(d));
     if (d > this.maxGainM) this.maxGainM = d;
@@ -186,9 +222,9 @@ class ChangeTally {
     // Detectable (above-LoD) gain/loss volumes, correct for GROSS
     // erosion/deposition, where thresholding out the noise floor stops
     // sub-LoD jitter from inflating cut/fill in either direction.
-    if (d > lod) { this.classes[oi] = 1; this.gained++; this.gainAcc.add(d * cellArea); }
-    else if (d < -lod) { this.classes[oi] = -1; this.lost++; this.lossAcc.add(-d * cellArea); }
-    else this.classes[oi] = 0;
+    if (!isBeyondDetection(d, lod, roundingM)) this.classes[oi] = 0;
+    else if (d > 0) { this.classes[oi] = 1; this.gained++; this.gainAcc.add(d * cellArea); }
+    else { this.classes[oi] = -1; this.lost++; this.lossAcc.add(-d * cellArea); }
   }
 
   stats(cells: number): ChangeStats {
@@ -284,7 +320,8 @@ export function detectChange(
 
   const diff = new Float32Array(W * H);
   const classes = new Int8Array(W * H);
-  const tally = new ChangeTally(diff, classes, lod, cellArea);
+  const roundingM = new Float32Array(W * H);
+  const tally = new ChangeTally(diff, classes, roundingM, lod, cellArea);
 
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
@@ -292,7 +329,7 @@ export function detectChange(
       const bv = b.values[y * b.width + x];
       const oi = y * W + x;
       if (!Number.isFinite(av) || !Number.isFinite(bv)) tally.empty(oi);
-      else tally.add(oi, (bv - av) * vM); // elevation difference in metres
+      else tally.add(oi, (bv - av) * vM, heightRounding(av, bv) * vM); // elevation difference in metres
     }
   }
   const stats = tally.stats(W * H);
@@ -302,13 +339,15 @@ export function detectChange(
     warnings.push('No cells are populated in both epochs: nothing to compare.');
   }
 
-  return { diff, classes, width: W, height: H, cellSizeM, stats, aligned, warnings };
+  return { diff, classes, roundingM, width: W, height: H, cellSizeM, stats, aligned, warnings };
 }
 
 /** Options for {@link reclassifyChange}. */
 export interface ReclassifyOptions {
   /** Subtracted from every comparable cell's difference (metres). */
   readonly offsetM: number;
+  /** Largest height rounding in `offsetM` (metres), added to each cell's own. Default 0. */
+  readonly offsetRoundingM?: number;
   /** The threshold to classify against (metres). */
   readonly levelOfDetectionM: number;
   /** Horizontal CRS unit to metres, for the cell area; the one {@link detectChange} was given. */
@@ -324,13 +363,14 @@ export function reclassifyChange(result: ChangeResult, options: ReclassifyOption
   const n = result.width * result.height;
   const diff = new Float32Array(n);
   const classes = new Int8Array(n);
+  const roundingM = new Float32Array(n);
   const hM = unitFactor(options.horizontalUnitToMetres);
   const cellArea = (result.cellSizeM * hM) * (result.cellSizeM * hM);
-  const tally = new ChangeTally(diff, classes, Math.max(0, options.levelOfDetectionM), cellArea);
+  const tally = new ChangeTally(diff, classes, roundingM, Math.max(0, options.levelOfDetectionM), cellArea);
   for (let i = 0; i < n; i++) {
     const v = result.diff[i];
-    if (Number.isFinite(v)) tally.add(i, v - options.offsetM);
+    if (Number.isFinite(v)) tally.add(i, v - options.offsetM, (result.roundingM?.[i] ?? 0) + (options.offsetRoundingM ?? 0));
     else tally.empty(i);
   }
-  return { ...result, diff, classes, stats: tally.stats(result.stats.cells) };
+  return { ...result, diff, classes, roundingM, stats: tally.stats(result.stats.cells) };
 }

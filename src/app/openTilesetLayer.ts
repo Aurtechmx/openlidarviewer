@@ -31,6 +31,7 @@
  */
 
 import { bindRemoteSource } from '../io/catalog/curatedLocations';
+import { canonicalSource } from '../model/sourceCredit';
 import { UrlFieldMessage } from '../ui/urlFieldMessage';
 import { LoadCancelledError } from '../io/loadFile';
 import { describeLoadError } from '../io/loadErrors';
@@ -42,13 +43,14 @@ import { validateRemoteTilesetUrl } from '../io/tiles3d/tilesetUrl';
 import { PntsChunkDecoder } from '../io/tiles3d/pntsDecode';
 import { pntsDeviceDecodeLimits } from '../io/tiles3d/pnts';
 import { TilesetStreamingSource } from '../render/streaming/TilesetStreamingSource';
+import { nextStreamingScanId } from '../render/streaming/streamingScanId';
 import {
   describeCloudFrame,
   FRAME_UNKNOWN_NOTE,
   type CloudFrameProvenance,
 } from '../geo/frame/frameProvenance';
 import type { AnalysisRow } from '../analysis/ModuleApi';
-import type { DracoPositionStep } from '../model/PointCloud';
+import type { DracoPositionStep, SourceFloat32Step } from '../model/PointCloud';
 import { dracoPositionStepText } from '../io/draco/dracoPositionStepText';
 import {
   activateCommittedStreamingCloud,
@@ -99,11 +101,11 @@ export function tilesetStatusMessage(err: unknown): string | null {
 /** The name shown for the scan, taken from the document's own URL. */
 export function tilesetDisplayName(url: string): string {
   try {
-    const path = new URL(url).pathname;
-    const last = path.split('/').filter(Boolean).pop();
-    return last ?? url;
+    const u = new URL(url);
+    const last = u.pathname.split('/').filter(Boolean).pop();
+    return last ?? u.host;
   } catch {
-    return url;
+    return canonicalSource(url);
   }
 }
 
@@ -239,7 +241,7 @@ export async function openRemoteTileset(
     }
     if (controller.signal.aborted) throw new LoadCancelledError();
 
-    const cloud = new TilesetStreamingSource(url, tilesetDisplayName(url), url, transport, tileset);
+    const cloud = new TilesetStreamingSource(nextStreamingScanId(), tilesetDisplayName(url), url, transport, tileset);
     bindRemoteSource(cloud, url);
     if (cloud.octree.nodes().length === 0) {
       throw new TilesetRefusal('This tileset declares no tile with point content.');
@@ -279,6 +281,18 @@ export async function openRemoteTileset(
       }
     };
 
+    // The step of the tiles' 32-bit float positions, read by the measurement
+    // tools from the source and stated by the same report.
+    const noteFloat32Step = (step: SourceFloat32Step): void => {
+      cloud.sourceFloat32 = step;
+      if (republishReport === null || deps.getViewer().streamingCloud !== cloud) return;
+      try {
+        republishReport();
+      } catch (err) {
+        if (deps.debug) console.warn('[inspector] stored step republish (tileset) threw', err);
+      }
+    };
+
     const viewer = deps.getViewer();
     // Captured BEFORE the attach commits, so the post-commit cancel handling
     // below knows which scene the user would still have.
@@ -301,6 +315,7 @@ export async function openRemoteTileset(
         // cannot catch before the body is fetched.
         decodeLimits: pntsDeviceDecodeLimits(deps.isPhone()),
         onDracoPositionStep: noteDracoStep,
+        onFloat32Step: noteFloat32Step,
       }),
       deps.getStreamingQuality(),
       deps.isPhone(),
@@ -363,6 +378,7 @@ export async function openRemoteTileset(
       maxDepth: () => cloud.maxDepth(),
       octree: { nodes: () => cloud.octree.nodes() },
       dracoPositionStep: () => dracoStep,
+      get sourceFloat32() { return cloud.sourceFloat32; },
     };
     deps.setLastStreamingReportCloud(reportCloud);
     // One report, built once. `setReport` replaces the Inspector's rows rather

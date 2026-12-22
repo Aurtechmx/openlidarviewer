@@ -108,6 +108,20 @@ describe('a fresh, non-stale result', () => {
   // The Lab must actually thread a supplied georef through to the package
   // builder — passing none silently defaulted the raster/GeoJSON to a local
   // (0, 0) origin with no .prj, the same gap Flow Pulse's export had.
+  it('threads the horizontal unit through, so a code in another unit gives no .prj', () => {
+    const georef = {
+      worldOrigin: { x: 6500000, y: 1900000 }, gridPlacement: { originH1: 0, originH2: 0, cellSize: 1 },
+      crsName: 'EPSG:2229', wkt: null,
+    };
+    const readmeOf = (linearUnit: 'unknown' | 'us-survey-foot') => {
+      const out = buildTerrainAccessExport(runOf(), false, 'site', 'layer-a', buildTerrainAccessPackage, { ...georef, linearUnit });
+      if (!out.ok) throw new Error(out.reason);
+      return new TextDecoder().decode(extractEntry(out.bytes, 'site-README.txt')!);
+    };
+    expect(readmeOf('unknown')).toContain('not written. EPSG:2229 is defined in US survey feet');
+    expect(readmeOf('us-survey-foot')).toContain('site.prj');
+  });
+
   it('threads a supplied georef through to the package (real corner, .prj)', () => {
     const wkt = 'PROJCS["NAD83(2011) / UTM zone 13N",...]';
     const out = buildTerrainAccessExport(runOf(), false, 'site', 'layer-a', buildTerrainAccessPackage, {

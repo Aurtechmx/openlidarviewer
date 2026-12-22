@@ -485,6 +485,7 @@ claims:
         - "With a known base, the ±1σ band is a 68% interval for independent height noise and curvature inside a cell: it covered the true volume in 1,203 of 1,800 held-out synthetic trials (66.8%) against a nominal 68.3%, inside the frozen acceptance range, with every scenario inside its range and its mean volume error within a quarter of its band (docs/validation/volume-band-curvature-results.json)."
       unsupported:
         - "Base-surface uncertainty, which is unquantified."
+        - "Invariance of the fitted base to point density: the lasso base is a percentile of point heights, so on a slope a side sampled more densely moves it (tests/lassoBaseDensityNotice.test.ts)."
         - "Invariance to where points fall inside a cell: within-cell sampling, and a step or crease inside a cell, can still bias the estimate (tests/stockpileWithinCellSampling.test.ts)."
         - "Coverage gaps below the support thresholds; the figure is then a preview or withheld."
         - "Any validated uncertainty interval on the volume the tools report, which sits on a fitted base whose height term is a heuristic."
@@ -764,28 +765,28 @@ claims:
     algorithm: Douglas-Peucker generalization of the analytical contours
     methodId: olv.contour.generalize
     algorithmVersion: v0.6.x
-    claim: "Analytical contours simplified for legibility, with per-feature displacement recorded."
+    claim: "Analytical contours simplified for legibility at a recorded tolerance. The displacement of the exported lines is not measured."
     currentEvidence: E2_ANALYTICALLY_VERIFIED
     requiredEvidence: E4_CROSS_IMPLEMENTATION_VALIDATED
-    supportingTests: [tests/contourGeometryProduct.test.ts, tests/contourAdaptiveGeneralize.test.ts, tests/benchmark/contourCorrectness.test.ts]
+    supportingTests: [tests/contourGeometryProduct.test.ts, tests/contourAdaptiveGeneralize.test.ts, tests/contourCrossings.test.ts, tests/contourLayerCrossings.test.ts, tests/benchmark/contourCorrectness.test.ts]
     supportingDatasets: [synthetic contour geometry]
     supportingStudies: []
     units: [metres]
     crsDatum: metric
     assumptions: ["depends on DTM validity", "depends on the analytical contours it simplifies"]
-    failureModes: ["tolerance too large collapses a closed ring", "displacement moves a line off the measured iso-elevation"]
+    failureModes: ["a large tolerance flattens small rings and bends", "displacement moves a line off the measured iso-elevation"]
     exportAllowed: true
     userLabel: "Generalized contours"
     softwareStatus: shipping
     evidenceLevel: E2_ANALYTICALLY_VERIFIED
     externalValidationStatus: none
-    approvedClaim: "Contours simplified by Douglas-Peucker at a recorded tolerance, with per-feature displacement measured. The tolerance bounds the simplification step; the Chaikin corner-cutting that follows moves vertices further."
+    approvedClaim: "Contours simplified by Douglas-Peucker at a recorded tolerance. The tolerance bounds the simplification step; the Chaikin corner-cutting that follows moves vertices further. A ring that would lose its area, or a line that would cross itself or another line, is simplified less, and the export states how many lines that is. The displacement of the exported lines is not measured."
     prohibitedClaim: ["survey-grade contours", "cross-implemented contours", "contours agreeing with GDAL within 0.05 m"]
     scope:
       supported: []
       unsupported:
         - "The CONTOURS cross-implementation. That study (OLV-XS-002-CONTOURS-GDAL-PLANE) ran on the ANALYTICAL geometry; generalization deliberately moves vertices away from it, so the 0.05 m agreement does not carry over."
-        - "Iso-elevation position. A generalized vertex is displaced from the elevation it is labelled with, by up to the recorded tolerance."
+        - "Iso-elevation position. A generalized line is displaced from the elevation it is labelled with, by up to the recorded tolerance in the simplification and further in the smoothing."
         - "Real terrain. The evidence is synthetic geometry."
         - "Survey-grade contours."
 
@@ -1106,7 +1107,7 @@ claims:
     supportingDatasets: [analytic surfaces]
     units: [fraction, metres-tolerance]
     crsDatum: metric
-    assumptions: ["measured and interpolated reliability are DIFFERENT concepts (Phase 5)"]
+    assumptions: ["measured and interpolated reliability are DIFFERENT concepts (Phase 5)", "Measured support is counted after outlier removal: a cell whose ground returns were removed as outliers and then filled counts as interpolated."]
     failureModes: ["naked percentage read as calibrated probability"]
     exportAllowed: true
     userLabel: "Measured-cell empirical reliability (τ) / model-based support"
@@ -1589,7 +1590,7 @@ claims:
     supportingDatasets: [synthetic re-rounded coordinate sets with a known earlier grid, built in the tests (tests/latticeForensics.test.ts, tests/storageHistory.test.ts)]
     units: [storage-step-in-file-units, metres, feet, cycles-per-storage-unit]
     crsDatum: "Reads the LAS header scale and offset and the resolved linear unit. With no established unit only the unit-free same-frame refinements are tested and the step is shown in source units; a geographic frame is not tested."
-    assumptions: ["the loaded positions reproduce the file's integers exactly (checked: every recovered value within 0.25 of an integer, else not tested)", "the earlier grid, if any, is one of the candidates: a grid at another step, unit or rotation is not searched for", "windows of fixed size with at least 40 points; at most 12 000 points in at least 20 windows enter", "the empirical null of 300 wavevectors bounds one peak's p-value at 1/301; the combined value below that is a model figure, not a calibrated probability", "international and US survey feet are not told apart at the window sizes used"]
+    assumptions: ["the loaded positions reproduce the file's integers exactly (checked: every recovered value within 0.25 of an integer, and no neighbouring stored integer loads as the same Float32 position, else not tested)", "the earlier grid, if any, is one of the candidates: a grid at another step, unit or rotation is not searched for", "windows of fixed size with at least 40 points; at most 12 000 points in at least 20 windows enter", "the empirical null of 300 wavevectors bounds one peak's p-value at 1/301; the combined value below that is a model figure, not a calibrated probability", "international and US survey feet are not told apart at the window sizes used"]
     failureModes: ["a grid turned by an angle outside the whole-degree sweep is not found", "a file whose earlier grid is finer than the storage step beyond the amplitude floor (visibility under 0.01) reads none detected", "a display sample or a strided load tests a subset of the points, which lowers the power but not the meaning", "fewer than 2 000 points, a degenerate footprint or points too sparse for 20 windows read not tested"]
     exportAllowed: true
     userLabel: "Storage history (compatibility with a candidate earlier storage grid; preview)"

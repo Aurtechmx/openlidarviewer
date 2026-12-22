@@ -26,6 +26,7 @@
  * directly or around a cycle, is refused rather than followed forever.
  */
 
+import { sanitizeUrlForDisplay } from '../range/RangeSource';
 import { expandImplicitTileset } from './implicitExpand';
 import { contentKind } from './tilesetNodes';
 import { resolveTilesetContentUrl, tilesetBaseUrl, tilesetUrlSearch } from './tilesetUrl';
@@ -151,7 +152,7 @@ export async function expandExternalTilesets(
       );
     }
     if (chain.has(resolvedUrl)) {
-      throw new Error(`3D Tiles: external tileset "${resolvedUrl}" references itself in a cycle.`);
+      throw new Error(`3D Tiles: external tileset "${sanitizeUrlForDisplay(resolvedUrl)}" references itself in a cycle.`);
     }
     if (budget.fetched >= budget.maxExternal) {
       throw new Error(
@@ -170,7 +171,7 @@ export async function expandExternalTilesets(
     });
     const source = expandedImplicit as { root?: RawTile };
     if (source.root === undefined || source.root === null || typeof source.root !== 'object') {
-      throw new Error(`3D Tiles: external tileset "${resolvedUrl}" declares no root tile.`);
+      throw new Error(`3D Tiles: external tileset "${sanitizeUrlForDisplay(resolvedUrl)}" declares no root tile.`);
     }
     const nextChain = new Set(chain).add(resolvedUrl);
     return walk(source.root, resolvedUrl, depth, nextChain);

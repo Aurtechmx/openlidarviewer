@@ -115,6 +115,15 @@ describe('geometric range is taken before registration', () => {
   });
 });
 
+describe('geometric range is taken from the zero point of the scan coordinates', () => {
+  it('is the distance from zero, not from the header\'s scanner position', async () => {
+    // The return lies 5 from the scanner at (10, 0, 0) and sqrt(13² + 4²) from zero.
+    const placed = [header(1, 1).replace('0 0 0', '10 0 0'), '13 4 0 0.5'].join('\n');
+    const pc = await loadPtx(ptx(placed));
+    expect(pc.organizedRange!.frames[0].geometricRange![0]).toBeCloseTo(13.60147, 5);
+  });
+});
+
 describe('two scanner setups', () => {
   const two = [
     header(1, 1, 10, 0, 0),

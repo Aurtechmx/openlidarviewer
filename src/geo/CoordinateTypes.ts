@@ -146,8 +146,14 @@ export interface ResolvedCrs {
   readonly wkt?: string;
   /** Vertical (height) datum EPSG, when the source declares one. */
   readonly verticalEpsg?: number;
+  /** See `CrsInfo.verticalEpsgFromName`: the file gives a vertical name and no code for it. */
+  readonly verticalEpsgFromName?: true;
   /** Human label for the vertical datum (name or `EPSG:<code>`); undefined = unknown. */
   readonly verticalDatum?: string;
+  /** See `CrsInfo.verticalGeoid`: the geoid model named beside the vertical datum. */
+  readonly verticalGeoid?: string;
+  /** See `CrsInfo.verticalReferenceConflict`: the vertical name and code state different references. */
+  readonly verticalReferenceConflict?: string;
   /** Set when the vertical axis is declared DOWN (a depth axis). See `CrsInfo.verticalAxisDown`. */
   readonly verticalAxisDown?: boolean;
   /**
@@ -354,7 +360,10 @@ export function resolvedFromCrsInfo(
     userConfirmed: false,
     wkt: info.wkt,
     verticalEpsg: info.verticalEpsg,
+    ...(info.verticalEpsgFromName ? { verticalEpsgFromName: true as const } : {}),
     verticalDatum: info.verticalDatum,
+    ...(info.verticalGeoid ? { verticalGeoid: info.verticalGeoid } : {}),
+    ...(info.verticalReferenceConflict ? { verticalReferenceConflict: info.verticalReferenceConflict } : {}),
     verticalUnitToMetres: info.verticalUnitToMetres,
     ...(info.verticalLinearUnit !== undefined ? { verticalLinearUnit: info.verticalLinearUnit } : {}),
     ...(info.verticalAxisDown ? { verticalAxisDown: true } : {}),

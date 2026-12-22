@@ -179,7 +179,8 @@ Export package (ZIP) holds:
 
 With a world origin and a CRS, the files sit in the dataset CRS with a `.prj`.
 With a CRS but no world origin, no `.prj` is written and the README marks the
-CRS as not applied. Otherwise the raster sits at a local (0, 0) origin and the
+CRS as not applied. A scan with an EPSG code, no WKT and a unit that contradicts
+the code gets no `.prj` either, and the README says why. Otherwise the raster sits at a local (0, 0) origin and the
 README says so. Re-running the config over the same terrain gives the same
 result digest.
 

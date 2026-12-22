@@ -12,9 +12,10 @@
  *    strongly-measured, long contours.
  *
  * It is a thin, honest policy on top of the PR6 `cartographicProduct`: it only
- * decides the per-feature tolerance and delegates the geometry + displacement +
- * topology recording to the shared generalizer, so analytical geometry stays
- * immutable and the displacement stats stay real.
+ * decides the per-feature tolerance and delegates the geometry and the
+ * displacement record to the shared generalizer, so analytical geometry stays
+ * immutable and the displacement stats are measured. That record flags a
+ * collapsed feature; it does not check the lines for crossings.
  */
 
 import type { ContourFeature } from '../contour/contourFeatureModel';
@@ -64,7 +65,8 @@ export function adaptiveToleranceFactor(
 /**
  * Build a cartographic product with a terrain-aware per-feature tolerance.
  * Delegates all geometry to `cartographicProduct` (PR6), so the analytical input
- * is untouched and displacement/topology are recorded honestly.
+ * is untouched. Displacement and collapsed features are recorded; crossings
+ * between the simplified lines are not checked.
  */
 export function terrainAwareCartographicProduct(
   analytical: ContourGeometryProduct,

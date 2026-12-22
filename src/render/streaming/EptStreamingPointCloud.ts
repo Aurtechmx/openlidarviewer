@@ -54,6 +54,8 @@ import { decodeEptBinaryTile, eptFlagLayoutNotes } from '../../io/ept/eptBinaryD
 import { EptOctree } from './EptOctree';
 import { nextStreamingScanId } from './streamingScanId';
 import type { CrsInfo } from '../../io/crs';
+import type { SourceFloat32Step } from '../../model/PointCloud';
+import { float32Spacing } from '../../geo/inMemoryPrecision';
 import { resolveEptCrs } from './eptCrs';
 import { createTranslatedFrame, type SpatialFrame } from '../../geo/frame/spatialFrame';
 
@@ -319,6 +321,20 @@ export class EptStreamingPointCloud implements StreamingSource {
 
   private _schemaHas(name: string): boolean {
     return this.metadata.schema.some((f) => f.name === name);
+  }
+
+  /** The step of X, Y and Z where binary tiles declare them as 4-byte floats, at the dataset's declared extent. */
+  get sourceFloat32(): SourceFloat32Step | undefined {
+    if (this.metadata.dataType !== 'binary') return undefined;
+    const b = this.metadata.bounds.conforming;
+    const fields = ['X', 'Y', 'Z'].map((n) => this.metadata.schema.find((f) => f.name === n));
+    const float = fields.map((f) => f?.type === 'float' && f.size === 4);
+    if (!float.some(Boolean)) return undefined;
+    const scale = fields.map((f) => f?.scale ?? 1), zero = fields.map((f) => f?.offset ?? 0);
+    const step = [0, 1, 2].map((a) => float[a]
+      ? float32Spacing(Math.max(Math.abs(b[a] - zero[a]), Math.abs(b[a + 3] - zero[a])) / scale[a]) * scale[a]
+      : 0) as [number, number, number];
+    return scale.every((s, a) => s === 1 || !float[a]) ? { step, zero: [zero[0], zero[1], zero[2]] } : { step };
   }
 
   /** Local-space cube bounds for camera framing. */

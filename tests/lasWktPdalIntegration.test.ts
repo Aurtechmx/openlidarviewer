@@ -10,7 +10,7 @@
  *   - PDAL reads the vertical CRS and its unit from the WKT, and a PDAL
  *     reprojection to NAVD88 metres scales foot heights accordingly.
  *   - PROJ (`projinfo -o WKT1_GDAL`) produces, byte for byte, every WKT the
- *     table can construct: each stored code, each UTM-family zone, and the
+ *     tables hold whole, each UTM zone of the common datums, and the
  *     compound of a horizontal code with each stored vertical code.
  */
 
@@ -26,7 +26,7 @@ import { parseLasHeader } from '../src/io/lasHeader';
 import { PointCloud } from '../src/model/PointCloud';
 import type { CrsInfo } from '../src/io/crs';
 import { compoundWkt, wktForEpsg } from '../src/io/epsgWkt';
-import { STATIC_WKT, UTM_FAMILIES, VERT_CS_WKT } from '../src/io/epsgWktTable';
+import { STATIC_WKT, VERT_CS_WKT } from '../src/io/epsgWktTable';
 
 function onPath(tool: string): boolean {
   return spawnSync('sh', ['-c', `command -v ${tool}`]).status === 0;
@@ -62,6 +62,15 @@ const CASES: readonly Case[] = [
     crs: geotiff(26912, 'NAD83 / UTM zone 12N', { verticalEpsg: 5703, verticalDatum: 'NAVD88', verticalLinearUnit: 'us-survey-foot', verticalUnitToMetres: 1200 / 3937 }),
     origin: [500000, 4000000, 100],
     epsg: 26912,
+    vertical: 6360,
+  },
+  { label: 'EPSG:28992 from GeoKeys', crs: geotiff(28992, 'Amersfoort / RD New'), origin: [150000, 450000, 100], epsg: 28992 },
+  { label: 'EPSG:2222 (international feet) from GeoKeys', crs: geotiff(2222, 'NAD83 / Arizona East (ft)', { linearUnit: 'foot', linearUnitToMetres: 0.3048 }), origin: [700000, 1000000, 100], epsg: 2222 },
+  {
+    label: 'EPSG:2229 + NAVD88 (ftUS) from GeoKeys',
+    crs: geotiff(2229, 'NAD83 / California zone 5 (ftUS)', { linearUnit: 'us-survey-foot', linearUnitToMetres: 1200 / 3937, verticalEpsg: 6360, verticalDatum: 'NAVD88', verticalLinearUnit: 'us-survey-foot', verticalUnitToMetres: 1200 / 3937 }),
+    origin: [6480000, 1840000, 100],
+    epsg: 2229,
     vertical: 6360,
   },
   {
@@ -112,11 +121,13 @@ describe.skipIf(!HAS_PROJINFO)('constructed WKT equals PROJ output (requires pro
     for (const code of Object.keys(STATIC_WKT).map(Number)) expect(wktForEpsg(code), `EPSG:${code}`).toBe(projinfo(`EPSG:${code}`));
   });
 
-  it('every UTM-family zone', () => {
-    for (const f of UTM_FAMILIES) {
-      for (let code = f.first; code <= f.last; code++) expect(wktForEpsg(code), `EPSG:${code}`).toBe(projinfo(`EPSG:${code}`));
+  // One code of every projection layout, and a digest over every projected
+  // code, are in tests/epsgProjectedWkt.test.ts.
+  it('every UTM zone of WGS 84, NAD83, NAD83(2011) and ETRS89', () => {
+    for (const [first, last] of [[32601, 32660], [32701, 32760], [26901, 26923], [6330, 6348], [25828, 25838]]) {
+      for (let code = first; code <= last; code++) expect(wktForEpsg(code), `EPSG:${code}`).toBe(projinfo(`EPSG:${code}`));
     }
-  });
+  }, 60_000);
 
   it('the compound of 26912 with each stored vertical CRS', () => {
     for (const v of Object.keys(VERT_CS_WKT).map(Number)) {

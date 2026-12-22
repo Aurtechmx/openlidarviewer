@@ -60,7 +60,7 @@ import type { InspectorCardRefreshers } from './inspectorCardRefreshers';
 import type { CrsCoordinator } from './crsCoordinator';
 import type { ViewBookmarksService } from './viewBookmarks';
 import type { StreamingSourceKind } from '../render/streaming/StreamingSource';
-import type { DracoPositionStep } from '../model/PointCloud';
+import type { DracoPositionStep, SourceFloat32Step } from '../model/PointCloud';
 import type {
   loadStreamingPointCloud,
   loadCopcWorkerClient,
@@ -507,6 +507,8 @@ export type StreamingReportInput = {
   readonly octree?: { nodes: () => readonly unknown[] };
   /** The largest Draco position step of the tiles decoded so far, on a Draco tileset. */
   readonly dracoPositionStep?: () => DracoPositionStep | undefined;
+  /** The step of the source's own 32-bit float coordinates, when it stores them so. */
+  readonly sourceFloat32?: SourceFloat32Step;
 };
 
 /**
@@ -676,6 +678,8 @@ export async function openStreamingCopc(
   // live thrash / scheduler-histogram readout in the overlay) is set. Off by
   // default — no overhead in normal sessions. The diagnostics chunk loads
   // lazily on first need; cached afterwards.
+  // Read before the wrapper below, which does not carry the file.
+  const localFile = (range as { readonly file?: File }).file;
   if (deps.benchmark || deps.debug) {
     const d = await deps.loadDiagnostics();
     deps.setStreamingBenchmark(new d.StreamingBenchmark());
@@ -699,7 +703,6 @@ export async function openStreamingCopc(
     bindRemoteSource(cloud, range.id());
     rememberStrongEtag(cloud, (range as { strongEtag?(): string | null }).strongEtag?.() ?? null);
   }
-  const localFile = (range as { readonly file?: File }).file;
   // A local file (never a remote URL) gets its whole-file SHA-256, so a CRS
   // correction saved for it is stored under, and restored from, those bytes.
   if (localFile) { rememberCloudFile(cloud, localFile); prefetchDigestWhenIdle(cloud); }
@@ -1083,6 +1086,7 @@ export async function handleRemoteEpt(
         metadata: {
           header: { min: [b[0], b[1], b[2]] as [number, number, number], max: [b[3], b[4], b[5]] as [number, number, number] },
         },
+        sourceFloat32: cloud.sourceFloat32,
       };
       deps.setLastStreamingReportCloud(eptReportCloud);
       deps.inspector.setReport(

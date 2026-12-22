@@ -81,3 +81,46 @@ describe('reportManifest', () => {
     expect(serializeReportManifest(m)).toBe(serializeReportManifest(buildReportManifest(input(), tag)));
   });
 });
+
+describe('report digests against Python', () => {
+  /**
+   * Each digest is SHA-256 of the UTF-8 bytes of
+   * `json.dumps(body, sort_keys=True, separators=(',', ':'), ensure_ascii=False)`
+   * in Python, where body is the input with "version": 3 and
+   * "digestAlgorithm": "SHA-256" added.
+   */
+  const REPORTS: [string, ReportManifestInput, string][] = [
+    ['a volume with a band', {
+      dataset: { id: 'site-a', crs: 'EPSG:6433', pointCount: 4_200_000 },
+      generatedAt: '2026-06-27T00:00:00Z',
+      classificationEpoch: 2,
+      findings: [{
+        label: 'Stockpile volume', value: 1254, unit: 'm³', sigma: 41.25, confidence: 'medium',
+        caveats: ['Point-sample estimate over a lowest-ground base plane.'],
+      }],
+    }, '028723310c8b9140978700b1e99d84bccce8f01120b5713859ee8add271d7af9'],
+    ['a refused figure, notes, edits and quoted text', {
+      dataset: {
+        id: 'Cañón "norte"', crs: undefined, sourceSha256: null,
+        sourceSha256Note: 'Streamed source: no whole-file digest.',
+      },
+      generatedAt: '2026-06-27T12:30:00Z',
+      software: '0.7.3',
+      findings: [
+        { label: 'Grade', value: null, unit: '', caveats: ['No linear unit on a geographic CRS.'] },
+        { label: 'Height', value: -0.0625, unit: 'm' },
+      ],
+      notes: ['Unit scale unverified.\nFrame not stated.'],
+      edits: [{ type: 'reclassify', seq: 0, hash: 'abc' }],
+    }, 'af555e9a4c0621cc3a6a342ce7e1a1627f11eb76de9aad58309c82075c53958a'],
+    ['a report with no findings', {
+      generatedAt: '2026-01-01T00:00:00Z', findings: [], dataset: { pointCount: 0, id: '' },
+    }, '687cc52cc032b688dbd3ad6aa7cf97a177699ef9f20082793abc3291400b9195'],
+  ];
+
+  test.each(REPORTS)('%s', (_name, report, digest) => {
+    const m = buildReportManifest(report);
+    expect(m.digest).toBe(digest);
+    expect(verifyReportManifest(JSON.parse(serializeReportManifest(m)))).toBe(true);
+  });
+});

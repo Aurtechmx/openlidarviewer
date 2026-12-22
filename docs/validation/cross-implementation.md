@@ -323,7 +323,14 @@ size, extent, and row order), so the two can be compared cell for cell.
 2. Compare the per-point ground/non-ground labels against ours. Tolerance is 0
    (exact class), reported as agreement fraction rather than RMSE.
 
-No reference output is bundled for the ground filter yet.
+The five PDAL 2.10.2 `filters.smrf` outputs are in
+`validation/cross-implementation/pdal-pipeline/pdal/` (`pc-01` to `pc-05`,
+`*__smrf.csv`), with their inputs in `fixtures/` and the run instructions in the
+[README](../../validation/cross-implementation/pdal-pipeline/README.md) there.
+The study `GROUND-FILTER-PDAL-SMRF-FIVE-SCENES` is `partial`: over five synthetic
+scenes the pooled agreement is 0.822 of 55,151 returns, below the registered
+0.99. The two planar scenes agree on every return; the rolling, ridge and
+low-blunder scenes agree on 0.607, 0.773 and 0.740.
 
 ## What E4 does and does not mean
 

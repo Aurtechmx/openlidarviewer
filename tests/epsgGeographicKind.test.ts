@@ -163,10 +163,9 @@ describe('convert writes the resolved CRS kind', () => {
     expect(messages).not.toMatch(/Vertical check failed/);
     expect(report.ok).toBe(true);
     expect(geoKeys(file!.bytes).get(3072)).toBe(4547);
-    // LAS 1.4 needs WKT, and this build holds none for 4547: refused by name.
     const r14 = convertCloud(gkCloud(crs), { format: 'las14', crsMode: 'keep' });
-    expect(r14.file).toBeNull();
-    expect(r14.report.log.map((l) => l.message).join('\n')).toMatch(/no verified WKT definition for EPSG:4547.*LAS 1\.2/);
+    expect(r14.report.ok).toBe(true);
+    expect(r14.report.log.map((l) => l.message).join('\n')).toContain('CRS written as OGC WKT for EPSG:4547.');
   });
 
   it('takes the kind of an assigned code from the EPSG table', () => {

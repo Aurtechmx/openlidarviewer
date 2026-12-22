@@ -1,6 +1,7 @@
 /**
- * projectCardDracoStep.test.ts: the "Project ready" card of a Draco-compressed
- * glTF states the position quantisation step; a scan without one has no row.
+ * projectCardDracoStep.test.ts: the "Project ready" card of a glTF states the
+ * position step of Draco data and of quantised positions; a scan without
+ * either has no row.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import type { FakeEl } from './support/measurePanelDom';
@@ -30,8 +31,13 @@ describe('Project card: Draco position step', () => {
     const el = card.element as unknown as FakeEl;
     card.show({ ...INFO, source: { metadata: { dracoPositionStep: { step: 4 * 3 / 63, largestAxis: true } } } });
     expect(rowValue(el, 'Draco position step')).toBe('0.190 m (largest axis)');
+    expect(rowValue(el, 'Stored position step')).toBeNull();
+    card.hide();
+    card.show({ ...INFO, source: { metadata: { storedPositionStep: { step: 0.001, largest: false } } } });
+    expect(rowValue(el, 'Stored position step')).toBe('0.00100 m');
     card.hide();
     card.show({ ...INFO, source: {} });
     expect(rowValue(el, 'Draco position step')).toBeNull();
+    expect(rowValue(el, 'Stored position step')).toBeNull();
   });
 });

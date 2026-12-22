@@ -18,7 +18,7 @@ import { formatVolumeNumber } from './format';
 import { stockpileVolume, type StockpileVolumeResult, type StockpileConfidence } from './stockpileVolume';
 import { stockpileAreaGrid, type StockpileAreaGridResult } from './stockpileAreaGrid';
 import { INTERPOLATED_WITHHOLD, horizontalBasis, interpolationVerdict } from './volume';
-import { EXTENT_MEASURED_MIN, EXTENT_PREVIEW_MIN, EXTENT_PREVIEW_REASON, EXTENT_REFUSED_REASON, interpolatedPreviewReason, interpolatedSharePercent, sharePercent } from './volumeSupportRules';
+import { EXTENT_MEASURED_MIN, EXTENT_PREVIEW_MIN, EXTENT_PREVIEW_REASON, EXTENT_REFUSED_REASON, equalAreaBaseClause, equalAreaFillPercent, interpolatedPreviewReason, interpolatedSharePercent, sharePercent } from './volumeSupportRules';
 import type { Vec3 } from '../navMath';
 import { streamingIsComplete, type StreamingCoverage } from './profileSectionSnapshot';
 import { buildStockpileResult, stockpileResultHeadline, withheldClause } from './stockpileResult';
@@ -237,6 +237,10 @@ export interface StockpileAreaGridView {
   readonly baseUncertaintyM: number;
   /** {@link baseUncertaintyM} in native vertical units, as the saved record keeps it. */
   readonly baseUncertaintyNative: number;
+  /** Equal-area base minus the base, native vertical units; present when uneven density moves the base materially. */
+  readonly equalAreaBaseOffset?: number;
+  /** The equal-area base in metres, in the frame of {@link baseZM}, and about how much it changes the fill, in percent. */
+  readonly equalArea?: { readonly baseZM: number; readonly fillPercent: number };
   readonly unitVerified: boolean;
 }
 
@@ -271,7 +275,7 @@ export function stockpileAuthority(
 export function presentStockpileAreaGrid(
   polygon: ReadonlyArray<Vec3>,
   positions: Float32Array,
-  base: { readonly z: number; readonly uncertainty: number },
+  base: { readonly z: number; readonly uncertainty: number; readonly equalAreaZ?: number },
   scope: StockpileScope,
   options: StockpilePresentOptions & {
     readonly unitVerified?: boolean;
@@ -330,6 +334,8 @@ export function presentStockpileAreaGrid(
     authority = 'preview';
     reason = interpolatedPreviewReason(grid.interpolatedFraction);
   }
+  const equalAreaBaseOffset = base.equalAreaZ === undefined || authority === 'withheld' ? undefined : base.equalAreaZ - base.z;
+  const fillPercent = equalAreaFillPercent({ fill: grid.fillM3, footprintArea: grid.polygonAreaM2, excludedFraction: grid.excludedFraction, equalAreaBaseOffset });
   return {
     method: grid.method,
     authority,
@@ -347,6 +353,9 @@ export function presentStockpileAreaGrid(
     baseIsElevation: datum != null,
     baseUncertaintyM: base.uncertainty * vert,
     baseUncertaintyNative: base.uncertainty,
+    ...(equalAreaBaseOffset !== undefined && fillPercent !== undefined
+      ? { equalAreaBaseOffset, equalArea: { baseZM: (base.z + equalAreaBaseOffset + (datum ?? 0)) * vert, fillPercent } }
+      : {}),
     unitVerified: options.unitVerified ?? true,
   };
 }
@@ -370,7 +379,10 @@ export function stockpileAreaGridToastLine(v: StockpileAreaGridView): string {
       `Stockpile: ${vol0(v.volumeM3)} m³ · ${state} · ${support} · area-weighted grid` +
       ` · surface term ± ${band(v.surfaceTermM3)} m³ (incomplete model)` +
       ` · base ${v.baseZM.toFixed(2)} m${v.baseIsElevation ? '' : ' local height'}` +
-      ` (lowest ground, ±${v.baseUncertaintyM.toFixed(2)} m, not in the term)`;
+      ` (lowest ground, ±${v.baseUncertaintyM.toFixed(2)} m, not in the term)` +
+      (v.equalArea
+        ? ` · uneven point density: an equal-area base, ${v.equalArea.baseZM.toFixed(2)} m${v.baseIsElevation ? '' : ' local height'}, changes the fill by about ${v.equalArea.fillPercent}%`
+        : '');
   }
   return v.unitVerified ? line : `${line} · units unverified (assumes metres)`;
 }
@@ -468,7 +480,7 @@ function computeStockpileGridForLasso(
   const view = presentStockpileAreaGrid(
     polygon,
     positions,
-    { z: stock.breakdown.baseZ, uncertainty: stock.breakdown.baseUncertainty },
+    { z: stock.breakdown.baseZ, uncertainty: stock.breakdown.baseUncertainty, equalAreaZ: stock.breakdown.equalAreaBaseZ },
     {
       sourceComplete,
       sampled: Boolean(sourceReduced) || Boolean(walkSampled),
@@ -540,6 +552,8 @@ function stockpileResultBrief(r: VolumeRecord, view: StockpileAreaGridView | nul
         ? ' · area-weighted grid, exploratory volume preview'
         : ` · area-weighted grid, PREVIEW (${view.reason})${view.reason === 'display sample' ? ' · can change between runs' : ''}`;
     }
+    const density = equalAreaBaseClause(r);
+    if (density) line += ` · ${density}`;
   } else {
     line = `Lasso volume withheld (${r.gridAuthorityReason || 'insufficient observations'})`;
   }

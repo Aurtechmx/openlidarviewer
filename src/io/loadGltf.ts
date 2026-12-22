@@ -4,7 +4,8 @@
  * Reads a (binary) glTF asset with `@loaders.gl/gltf`, walks every node in the
  * scene graph applying world transforms, and concatenates the mesh-primitive
  * vertices into a single point set: every `POSITION` vertex of an unindexed
- * primitive, and each vertex an indexed primitive references, once.
+ * primitive, and each vertex an indexed primitive references, once. A node
+ * with GPU instances (`gltfInstancing.ts`) places its mesh once per instance.
  *
  * Morph targets with nonzero weights are applied first (`gltfMorph.ts`), then
  * a skin's rest pose (`gltfSkin.ts`): the cloud is the static shape the file
@@ -18,18 +19,25 @@
 
 import { parse } from '@loaders.gl/core';
 import { loadGltfDracoDecode } from './draco/lazyChunks';
+import { loadGltfMeshoptDecode } from './meshopt/lazyChunks';
+import { NO_EXPONENT, isMeshoptFallback, planGltfMeshopt, type MeshoptPlan } from './meshopt/gltfMeshoptPlan';
+import { GLTF_COMPONENT_BYTES, GLTF_TYPE_COMPONENTS } from './gltfComponents';
 import { GLTFLoader, postProcessGLTF } from '@loaders.gl/gltf';
 import { LOCAL_ONLY_LOADER_OPTIONS } from './loaderConfig';
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { PointCloud, type DracoPositionStep } from '../model/PointCloud';
+import { PointCloud, type CloudMetadata, type DracoPositionStep, type SourceFloat32Step, type StoredPositionStep } from '../model/PointCloud';
 import { formatSpecificationCrs } from '../geo/CoordinateTypes';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
+import { coarserFloat32Step, largestFloat32Steps, placedFloat32Step } from './sourceFloat32';
 import { authoredNormals } from './authoredNormals';
 import type { SourceFormat } from './sniffFormat';
 import { LoadError } from './loadErrors';
 import type { SourceAlphaFacts } from './sourceSpectral';
 import { DRACO_EXTENSION, planGltfDraco } from './draco/gltfDracoPlan';
 import { accessorNumbers, addPositionDeltas, morphedNormals, primitiveMorph, type GltfAccessor, type PrimitiveMorph } from './gltfMorph';
+import {
+  instanceMatrix, instancingWarning, nodeInstances, planGltfInstancing, tooManyVertices, type InstancingPlan, type NodeInstances,
+} from './gltfInstancing';
 import { primitiveSkin, skinGraph, skinMatrix, type PrimitiveSkin, type SkinGraph } from './gltfSkin';
 
 /** A postprocessed glTF node — only the fields this loader touches. */
@@ -137,8 +145,10 @@ interface NodeWalk {
   maxVertices: number;
   /** Every primitive the walk emits, in order, with its node's world matrix. */
   placed: PlacedPrimitive[];
-  /** Sum of the placed primitives' vertex counts. */
+  /** Sum of the placed primitives' vertex counts, each times its instances. */
   vertexCount: number;
+  /** The planned instances of each instanced node. */
+  instancing: ReadonlyMap<GltfNode, InstancingPlan>;
   /** The postprocessed accessors, which morph targets name by index. */
   accessors?: GltfAccessor[];
   /** The node graph skin joints are found in. */
@@ -151,7 +161,7 @@ interface PlacedPrimitive {
   /** The primitive's POSITION values. */
   src: ArrayLike<number>;
   world: Matrix4;
-  /** Vertices emitted: the referenced ones. */
+  /** Vertices emitted for each instance: the referenced ones. */
   vertexCount: number;
   /** Vertices in the POSITION accessor. */
   sourceCount: number;
@@ -161,6 +171,16 @@ interface PlacedPrimitive {
   morph: PrimitiveMorph | null;
   /** The node's skin, or null. When set it places the vertices and `world` is not used. */
   skin: PrimitiveSkin | null;
+  /** The node's instances, each placed relative to `world`, or null for the one placing at `world`. */
+  instances: NodeInstances | null;
+}
+
+/** How many times a primitive is placed under its node. */
+const copiesOf = (p: PlacedPrimitive): number => p.instances?.count ?? 1;
+
+/** The matrix of one placing of an unskinned primitive; an instance's is written into `out`. */
+function placing(p: PlacedPrimitive, copy: number, out: number[]): number[] {
+  return p.instances ? instanceMatrix(p.instances, copy, p.world.elements, out) : p.world.elements;
 }
 
 /**
@@ -200,6 +220,8 @@ interface Staging {
   rgb: Uint8Array | null;
   /** Unit normals, xyz per vertex. */
   nrm: Float32Array | null;
+  /** The normal channel was dropped because a transform leaves a normal no direction. */
+  normalsFlattened: boolean;
   /** Vertices written so far. */
   at: number;
   /** Vertices drawn see-through: effective alpha below 1 under a BLEND material. */
@@ -213,6 +235,9 @@ interface Staging {
   /** A counted vertex had a material base colour factor alpha below 1. */
   materialOpacity: boolean;
 }
+
+const NORMALS_FLATTENED =
+  "The glTF's normals are not kept: a node, instance or joint transform, such as a scale of 0, leaves some of them no direction.";
 
 /** The load warning for vertices whose transparency the cloud does not keep. */
 function gltfAlphaWarning(out: Staging, total: number): string {
@@ -255,10 +280,10 @@ function notATree(): Error {
 
 /**
  * The Draco position quantisation step in the scan's units: each placed
- * primitive's step times the length its node transform gives a unit step
- * along each local axis. One value when every axis of every primitive agrees,
- * else the largest, flagged as such. Undefined when no placed primitive's
- * positions were quantised.
+ * primitive's step times the length its node transform, or each instance's,
+ * gives a unit step along each local axis. One value when every axis of every
+ * primitive agrees, else the largest, flagged as such. Undefined when no
+ * placed primitive's positions were quantised.
  */
 function placedDracoStep(
   placed: readonly PlacedPrimitive[], steps: ReadonlyMap<number, number>, accessors: readonly GltfAccessor[] | undefined,
@@ -270,19 +295,140 @@ function placedDracoStep(
   }
   let largest = 0;
   let smallest = Infinity;
+  const scratch = new Array<number>(16);
   for (const p of placed) {
     const step = byAccessor.get(p.primitive.attributes.POSITION as GltfAccessor);
     if (step === undefined || p.vertexCount === 0) continue;
-    const e = p.world.elements;
-    for (let axis = 0; axis < 3; axis++) {
-      const s = step * Math.hypot(e[axis * 4], e[axis * 4 + 1], e[axis * 4 + 2]);
-      if (!Number.isFinite(s)) return undefined;
-      largest = Math.max(largest, s);
-      smallest = Math.min(smallest, s);
+    for (let copy = 0; copy < copiesOf(p); copy++) {
+      const e = placing(p, copy, scratch);
+      for (let axis = 0; axis < 3; axis++) {
+        const s = step * Math.hypot(e[axis * 4], e[axis * 4 + 1], e[axis * 4 + 2]);
+        if (!Number.isFinite(s)) return undefined;
+        largest = Math.max(largest, s);
+        smallest = Math.min(smallest, s);
+      }
     }
   }
   if (!(largest > 0)) return undefined;
   return { step: largest, largestAxis: largest - smallest > largest * 1e-9 };
+}
+
+/** The step an integer POSITION accessor stores its values at, in the accessor's units; undefined for float. */
+function integerStep(accessor: GltfAccessor): number | undefined {
+  const v = accessor.value;
+  if (v instanceof Float32Array) return undefined;
+  if (!accessor.normalized) return 1;
+  if (v instanceof Int8Array) return 1 / 127;
+  if (v instanceof Uint8Array) return 1 / 255;
+  if (v instanceof Int16Array) return 1 / 32767;
+  return 1 / 65535;
+}
+
+/**
+ * Steps this close to each other, relative to the larger, count as one step.
+ * Skin weights sum to 1 only within a few float32 roundings (up to 1e-6, see
+ * `gltfSkin.ts`), and the step is stated to three digits.
+ */
+const SAME_STEP = 1e-5;
+
+/**
+ * The largest step the emitted points' positions are stored at, in the scan's
+ * units: one integer unit for KHR_mesh_quantization positions, 2^exponent for
+ * float ones the meshopt EXPONENTIAL filter rounded (`exponents`, by accessor
+ * index), each times the length the vertex's transform gives a unit step along
+ * a local axis. For a skinned vertex the transform is the blend of its joints'
+ * matrices. An instance's TRANSLATION that filter rounded moves every point of
+ * the instance, so its step counts too, times the length the node's transform
+ * gives it. A vertex no index names and a joint with no weight place no point,
+ * so neither counts. Undefined when no point's position is stored at a step
+ * the file states.
+ */
+function placedStoredStep(
+  placed: readonly PlacedPrimitive[],
+  exponents: ReadonlyMap<number, Int8Array> | undefined,
+  accessors: readonly GltfAccessor[] | undefined,
+): StoredPositionStep | undefined {
+  const byAccessor = new Map<GltfAccessor, Int8Array>();
+  for (const [index, values] of exponents ?? []) {
+    const accessor = accessors?.[index];
+    if (accessor) byAccessor.set(accessor, values);
+  }
+  let largest = 0;
+  let smallest = Infinity;
+  let finite = true;
+  /** Count a stored step along one local axis of the transform `e`; NO_EXPONENT states none. */
+  const count = (unit: number | undefined, exponent: number, e: readonly number[], axis: number): void => {
+    if (unit === undefined && exponent === NO_EXPONENT) return;
+    const o = axis * 4;
+    const s = (unit ?? 2 ** exponent) * Math.sqrt(e[o] * e[o] + e[o + 1] * e[o + 1] + e[o + 2] * e[o + 2]);
+    if (!Number.isFinite(s)) finite = false;
+    if (s > largest) largest = s;
+    if (s < smallest) smallest = s;
+  };
+  const scratch = new Array<number>(16);
+  const instance = new Array<number>(16);
+  for (const p of placed) {
+    if (p.vertexCount === 0) continue;
+    const accessor = p.primitive.attributes.POSITION as GltfAccessor;
+    const draco = p.primitive.extensions?.[DRACO_EXTENSION] !== undefined;
+    const unit = draco ? undefined : integerStep(accessor);
+    const stored = unit === undefined ? byAccessor.get(accessor) : undefined;
+    const moved = p.instances?.translation ? byAccessor.get(p.instances.translation) : undefined;
+    if (unit === undefined && !stored && !moved) continue;
+    // Integer positions under one matrix have the same step at every vertex.
+    const vertices = unit !== undefined && !p.skin ? 1 : unit !== undefined || stored ? p.vertexCount : 0;
+    for (let copy = 0; copy < copiesOf(p); copy++) {
+      for (let axis = 0; moved && axis < 3; axis++) count(undefined, moved[copy * 3 + axis], p.world.elements, axis);
+      const place = p.skin ? null : placing(p, copy, instance);
+      for (let i = 0; i < vertices; i++) {
+        const vertex = p.used ? p.used[i] : i;
+        const e = place ?? skinMatrix(p.skin!, vertex, scratch);
+        for (let axis = 0; axis < 3; axis++) count(unit, stored ? stored[vertex * 3 + axis] : 0, e, axis);
+      }
+    }
+    if (!finite) return undefined;
+  }
+  if (!(largest > 0)) return undefined;
+  return { step: largest, largest: largest - smallest > largest * SAME_STEP };
+}
+
+/**
+ * The step of the emitted points' positions where the accessor, or the
+ * TRANSLATION of the node's instances, holds 32-bit floats: the Float32 step
+ * at the largest value the points use, through the transform that places them.
+ * A morph delta is not counted.
+ */
+function placedFloatStep(placed: readonly PlacedPrimitive[]): SourceFloat32Step | undefined {
+  let out: SourceFloat32Step | undefined;
+  const scratch = new Array<number>(16);
+  for (const p of placed) {
+    if (p.vertexCount === 0) continue;
+    const float = p.primitive.attributes.POSITION?.value instanceof Float32Array;
+    const steps = largestFloat32Steps(float ? p.vertexCount : 0, (i, a) => p.src[(p.used ? p.used[i] : i) * 3 + a], [float, float, float]);
+    if (p.skin) {
+      for (let i = 0; float && i < p.vertexCount; i++) {
+        out = coarserFloat32Step(out, placedFloat32Step(steps, skinMatrix(p.skin, p.used ? p.used[i] : i, scratch)));
+      }
+      continue;
+    }
+    if (!p.instances) {
+      out = coarserFloat32Step(out, placedFloat32Step(steps, p.world.elements));
+      continue;
+    }
+    // An instance's points carry the step of its translation as well as their
+    // own. Instances that only translate all give the points the same step.
+    const moved = p.instances.translation?.value;
+    const shift = moved instanceof Float32Array
+      ? placedFloat32Step(largestFloat32Steps(copiesOf(p), (i, a) => moved[i * 3 + a]), p.world.elements)
+      : undefined;
+    const turned = p.instances.rotation !== null || p.instances.scale !== null;
+    for (let copy = 0; copy < (turned ? copiesOf(p) : 1); copy++) {
+      const at = placedFloat32Step(steps, turned ? placing(p, copy, scratch) : p.world.elements);
+      const sum = (a: number): number => (shift?.step[a] ?? 0) + (at?.step[a] ?? 0);
+      if (shift || at) out = coarserFloat32Step(out, { step: [sum(0), sum(1), sum(2)] });
+    }
+  }
+  return out;
 }
 
 /**
@@ -303,19 +449,19 @@ function collectNode(node: GltfNode, parentWorld: Matrix4, walk: NodeWalk, depth
   const world = new Matrix4().multiplyMatrices(parentWorld, localMatrix(node));
 
   if (node.mesh) {
+    const plan = walk.instancing.get(node);
+    let instances: NodeInstances | null = null;
     for (const primitive of node.mesh.primitives) {
       const posAttr = primitive.attributes.POSITION;
       if (!posAttr) continue;
       const sourceCount = Math.floor(posAttr.value.length / 3);
       const used = referencedVertices(primitive, sourceCount);
       const vertexCount = used ? used.length : sourceCount;
-      if (walk.vertexCount + vertexCount > walk.maxVertices) {
-        throw new LoadError(
-          'memory-constraint',
-          `glTF asset emits more than ${walk.maxVertices} vertices across its nodes; it is too large to open.`,
-        );
-      }
-      walk.vertexCount += vertexCount;
+      const emitted = vertexCount * (plan?.count ?? 1);
+      if (walk.vertexCount + emitted > walk.maxVertices) throw tooManyVertices(walk.maxVertices);
+      walk.vertexCount += emitted;
+      // Read only for a mesh that emits points, so what is read stays within the vertex limit.
+      if (plan && vertexCount > 0) instances ??= nodeInstances(plan, walk.accessors);
       const morph = primitiveMorph(primitive, node.mesh.weights, node.weights, walk.accessors, sourceCount, DRACO_EXTENSION);
       // A skinned mesh is placed by its joints; the node's own transform is
       // not applied to it, as the format says.
@@ -324,10 +470,11 @@ function collectNode(node: GltfNode, parentWorld: Matrix4, walk: NodeWalk, depth
       const skin = skinned ? primitiveSkin(node.skin, primitive, walk.skins, sourceCount, used, DRACO_EXTENSION) : null;
       // A quantized mesh (KHR_mesh_quantization) may store normalized integer
       // positions; they are decoded before the node transform, as the format says.
-      walk.placed.push({ primitive, src: accessorNumbers(posAttr), world, vertexCount, sourceCount, used, morph, skin });
+      walk.placed.push({ primitive, src: accessorNumbers(posAttr), world, vertexCount, sourceCount, used, morph, skin, instances });
     }
   }
 
+  // A child takes the node's transform. The node's instances are of its own mesh alone.
   if (node.children) {
     for (const child of node.children) collectNode(child, world, walk, depth + 1);
   }
@@ -335,7 +482,9 @@ function collectNode(node: GltfNode, parentWorld: Matrix4, walk: NodeWalk, depth
 
 /**
  * The cofactors of a column-major 4x4 matrix's upper 3x3, row by row, then
- * the sign of its determinant: what turns a normal under that matrix.
+ * the sign of its determinant: what turns a normal under that matrix. The last
+ * three are the longest each row of cofactors can be, the product of the
+ * lengths of the two matrix columns it is worked out from.
  */
 function normalMatrix(m: readonly number[]): number[] {
   const [a, b, c, , d, e, f, , g, h, k] = m;
@@ -343,20 +492,26 @@ function normalMatrix(m: readonly number[]): number[] {
   const c10 = c * h - b * k, c11 = a * k - c * g, c12 = b * g - a * h;
   const c20 = b * f - c * e, c21 = c * d - a * f, c22 = a * e - b * d;
   const det = a * c00 + b * c01 + c * c02;
-  return [c00, c01, c02, c10, c11, c12, c20, c21, c22, det < 0 ? -1 : 1];
+  const la = Math.hypot(a, b, c), ld = Math.hypot(d, e, f), lg = Math.hypot(g, h, k);
+  return [c00, c01, c02, c10, c11, c12, c20, c21, c22, det < 0 ? -1 : 1, ld * lg, lg * la, la * ld];
 }
 
 /**
  * Write one placed primitive's transformed positions, colours and normals into
- * the staging arrays at the cursor. Drops the normal channel (sets it to null)
- * when the primitive has no usable normals, since a partial channel would
- * misalign with the positions.
+ * the staging arrays at the cursor, one instance after another. Drops the
+ * normal channel (sets it to null) when the primitive has no usable normals,
+ * since a partial channel would misalign with the positions.
  */
-function stagePrimitive({ primitive, src, world, vertexCount, sourceCount, used, morph, skin }: PlacedPrimitive, out: Staging): void {
-  const base = out.at;
-  // The matrix that places source vertex `s`: the node's, or the skin's blend for that vertex.
+function stagePrimitive(placed: PlacedPrimitive, out: Staging): void {
+  const { primitive, src, vertexCount, sourceCount, used, morph, skin } = placed;
+  // A primitive that emits no vertices is outside the vertex limit, so its
+  // instances are not walked. Its normals still decide whether the channel stays.
+  const copies = vertexCount > 0 ? copiesOf(placed) : 0;
+  // The matrix that places source vertex `s`: the node's, the instance's, or the skin's blend for that vertex.
   const scratch: number[] = new Array<number>(16);
-  const matrixOf = (s: number): number[] => (skin ? skinMatrix(skin, s, scratch) : world.elements);
+  const instance: number[] = new Array<number>(16);
+  let place: number[] = [];
+  const matrixOf = (s: number): number[] => (skin ? skinMatrix(skin, s, scratch) : place);
   const colAttr = primitive.attributes.COLOR_0;
   // postProcessGLTF reports the per-element width as `components`
   // (VEC3 = 3, VEC4 = 4); reading a VEC4 colour at a stride of 3 walks
@@ -385,7 +540,7 @@ function stagePrimitive({ primitive, src, world, vertexCount, sourceCount, used,
   }
   const alpha = materialAlpha(primitive.material);
   const readsVertexAlpha = colSize === 4 && alpha.mode !== 'OPAQUE';
-  if (alpha.mode !== 'OPAQUE' && alpha.textured) out.textured += vertexCount;
+  if (alpha.mode !== 'OPAQUE' && alpha.textured) out.textured += vertexCount * copies;
   const normAttr = primitive.attributes.NORMAL;
   // A quantized mesh (KHR_mesh_quantization) may store normals as normalized
   // signed bytes or shorts; they are decoded before morphing and the unit check.
@@ -398,28 +553,35 @@ function stagePrimitive({ primitive, src, world, vertexCount, sourceCount, used,
     // det * inverse-transpose, so it stays defined for a singular node; the
     // sign of det keeps a mirrored node's normals facing out. A skinned
     // vertex's normal turns with that vertex's blended matrix.
-    const rigid = normalMatrix(world.elements);
-    const normals = out.nrm;
-    for (let i = 0; normals && i < vertexCount; i++) {
-      const s = used ? used[i] : i;
-      const [c00, c01, c02, c10, c11, c12, c20, c21, c22, sign] = skin ? normalMatrix(matrixOf(s)) : rigid;
-      const x = primNormals[s * 3];
-      const y = primNormals[s * 3 + 1];
-      const z = primNormals[s * 3 + 2];
-      const nx = c00 * x + c10 * y + c20 * z;
-      const ny = c01 * x + c11 * y + c21 * z;
-      const nz = c02 * x + c12 * y + c22 * z;
-      const len = Math.hypot(nx, ny, nz);
-      // A singular node can flatten a normal to zero; it has no direction
-      // left, so the channel is dropped rather than carried as non-unit.
-      if (!(len > 1e-12)) {
-        out.nrm = null;
-        break;
+    for (let copy = 0; out.nrm && copy < copies; copy++) {
+      place = placing(placed, copy, instance);
+      const rigid = normalMatrix(place);
+      const normals: Float32Array = out.nrm;
+      const base = out.at + copy * vertexCount;
+      for (let i = 0; i < vertexCount; i++) {
+        const s = used ? used[i] : i;
+        const [c00, c01, c02, c10, c11, c12, c20, c21, c22, sign, l0, l1, l2] = skin ? normalMatrix(matrixOf(s)) : rigid;
+        const x = primNormals[s * 3];
+        const y = primNormals[s * 3 + 1];
+        const z = primNormals[s * 3 + 2];
+        const nx = c00 * x + c10 * y + c20 * z;
+        const ny = c01 * x + c11 * y + c21 * z;
+        const nz = c02 * x + c12 * y + c22 * z;
+        const len = Math.hypot(nx, ny, nz);
+        // A singular matrix can flatten a normal to zero; it has no direction
+        // left, so the channel is dropped rather than carried as non-unit. The
+        // length is held against the terms it is summed from, so a small scale
+        // keeps its normals and a remainder of rounding is not a direction.
+        if (!(len > 1e-12 * (Math.abs(x) * l0 + Math.abs(y) * l1 + Math.abs(z) * l2))) {
+          out.nrm = null;
+          out.normalsFlattened = true;
+          break;
+        }
+        const o = (base + i) * 3;
+        normals[o] = (sign * nx) / len;
+        normals[o + 1] = (sign * ny) / len;
+        normals[o + 2] = (sign * nz) / len;
       }
-      const o = (base + i) * 3;
-      normals[o] = (sign * nx) / len;
-      normals[o + 1] = (sign * ny) / len;
-      normals[o + 2] = (sign * nz) / len;
     }
   } else {
     out.nrm = null;
@@ -427,48 +589,52 @@ function stagePrimitive({ primitive, src, world, vertexCount, sourceCount, used,
 
   const { xyz, rgb } = out;
   const p: [number, number, number] = [0, 0, 0];
-  for (let i = 0; i < vertexCount; i++) {
-    // Morph deltas first, in the mesh's own frame; then the node's world
-    // transform (or the skin's blend) so multi-node scans line up.
-    const s = used ? used[i] : i;
-    p[0] = src[s * 3 + 0];
-    p[1] = src[s * 3 + 1];
-    p[2] = src[s * 3 + 2];
-    if (morph) addPositionDeltas(morph, s, p);
-    const [x, y, z] = p;
-    const e = matrixOf(s);
-    const o = (base + i) * 3;
-    xyz[o] = e[0] * x + e[4] * y + e[8] * z + e[12];
-    xyz[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
-    xyz[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
+  for (let copy = 0; copy < copies; copy++) {
+    place = placing(placed, copy, instance);
+    const base = out.at;
+    for (let i = 0; i < vertexCount; i++) {
+      // Morph deltas first, in the mesh's own frame; then the node's world
+      // transform, the instance's or the skin's blend, so multi-node scans line up.
+      const s = used ? used[i] : i;
+      p[0] = src[s * 3 + 0];
+      p[1] = src[s * 3 + 1];
+      p[2] = src[s * 3 + 2];
+      if (morph) addPositionDeltas(morph, s, p);
+      const [x, y, z] = p;
+      const e = matrixOf(s);
+      const o = (base + i) * 3;
+      xyz[o] = e[0] * x + e[4] * y + e[8] * z + e[12];
+      xyz[o + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
+      xyz[o + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
 
-    if (rgb) {
-      if (colAttr) {
-        // linearToSrgb clamps to [0, 1], so a gamut excursion or a
-        // out-of-range value cannot overflow the Uint8 stride.
-        rgb[o] = Math.round(255 * linearToSrgb(colAttr.value[s * colSize + 0] * colScale));
-        rgb[o + 1] = Math.round(255 * linearToSrgb(colAttr.value[s * colSize + 1] * colScale));
-        rgb[o + 2] = Math.round(255 * linearToSrgb(colAttr.value[s * colSize + 2] * colScale));
-      } else {
-        // Pad with opaque white so the colour buffer stays aligned even
-        // when only some primitives carry COLOR_0.
-        rgb[o] = rgb[o + 1] = rgb[o + 2] = 255;
+      if (rgb) {
+        if (colAttr) {
+          // linearToSrgb clamps to [0, 1], so a gamut excursion or a
+          // out-of-range value cannot overflow the Uint8 stride.
+          rgb[o] = Math.round(255 * linearToSrgb(colAttr.value[s * colSize + 0] * colScale));
+          rgb[o + 1] = Math.round(255 * linearToSrgb(colAttr.value[s * colSize + 1] * colScale));
+          rgb[o + 2] = Math.round(255 * linearToSrgb(colAttr.value[s * colSize + 2] * colScale));
+        } else {
+          // Pad with opaque white so the colour buffer stays aligned even
+          // when only some primitives carry COLOR_0.
+          rgb[o] = rgb[o + 1] = rgb[o + 2] = 255;
+        }
+      }
+
+      if (alpha.mode !== 'OPAQUE') {
+        const va = readsVertexAlpha && colAttr ? colAttr.value[s * colSize + 3] * colScale : 1;
+        const effective = va * alpha.factor;
+        const lost = alpha.mode === 'BLEND' ? effective < 1 : effective < alpha.cutoff;
+        if (lost) {
+          if (alpha.mode === 'BLEND') out.translucent++;
+          else out.masked++;
+          if (va < 1) out.vertexAlpha = true;
+          if (alpha.factor < 1) out.materialOpacity = true;
+        }
       }
     }
-
-    if (alpha.mode !== 'OPAQUE') {
-      const va = readsVertexAlpha && colAttr ? colAttr.value[s * colSize + 3] * colScale : 1;
-      const effective = va * alpha.factor;
-      const lost = alpha.mode === 'BLEND' ? effective < 1 : effective < alpha.cutoff;
-      if (lost) {
-        if (alpha.mode === 'BLEND') out.translucent++;
-        else out.masked++;
-        if (va < 1) out.vertexAlpha = true;
-        if (alpha.factor < 1) out.materialOpacity = true;
-      }
-    }
+    out.at += vertexCount;
   }
-  out.at += vertexCount;
 }
 
 const GLB_CHUNK_JSON = 0x4e4f534a;
@@ -488,8 +654,8 @@ const NO_JSON_CHUNK_MESSAGE = 'This GLB has no readable JSON chunk.';
 interface GlbChunks {
   /** The one JSON chunk's bytes. */
   readonly json: Uint8Array;
-  /** Length of the binary chunk, when the file has one. */
-  readonly binLength?: number;
+  /** The binary chunk's bytes, when the file has one. */
+  readonly bin?: Uint8Array;
 }
 
 /**
@@ -515,7 +681,7 @@ function glbChunks(file: ArrayBuffer): GlbChunks {
   let offset = 12;
   let json: Uint8Array | undefined;
   let jsonChunks = 0;
-  let binLength: number | undefined;
+  let bin: Uint8Array | undefined;
   let binChunks = 0;
   while (offset + 8 <= total) {
     const length = view.getUint32(offset, true);
@@ -529,13 +695,13 @@ function glbChunks(file: ArrayBuffer): GlbChunks {
       json = new Uint8Array(file, offset, length);
     } else if (known) {
       binChunks++;
-      binLength = length;
+      bin = new Uint8Array(file, offset, length);
     }
     offset += 4 * Math.ceil(length / 4);
   }
   if (!json || jsonChunks !== 1) malformed(json ? 'This GLB has more than one JSON chunk.' : NO_JSON_CHUNK_MESSAGE);
   if (binChunks > 1) malformed('This GLB has more than one binary chunk.');
-  return { json, binLength };
+  return { json, bin };
 }
 
 /** True when the first non-blank byte (after an optional BOM) opens a JSON object. */
@@ -563,18 +729,20 @@ function parseGltfJson(bytes: Uint8Array): unknown {
  * resolves nothing outside the file: loaders.gl would otherwise fetch an
  * absolute http(s) URI, which sends a request to a host the file names
  * without the user asking. Takes the parsed glTF document (see `gltfJson`).
+ * `unread` tells a listed buffer that the load never reads, which is left out.
  */
-export function externalGltfUris(document: unknown): string[] {
+export function externalGltfUris(document: unknown, unread: (buffer: unknown, index: number) => boolean = () => false): string[] {
   const doc = document as { buffers?: unknown; images?: unknown } | null;
   if (!doc || typeof doc !== 'object') return [];
   const out: string[] = [];
   for (const list of [doc.buffers, doc.images]) {
     // glTF 1.0 keys these by id instead of listing them; read both shapes.
     const entries = Array.isArray(list) ? list : list && typeof list === 'object' ? Object.values(list) : [];
-    for (const entry of entries) {
+    entries.forEach((entry: unknown, index) => {
+      if (list === doc.buffers && unread(entry, index)) return;
       const uri = (entry as { uri?: unknown } | null)?.uri;
       if (typeof uri === 'string' && !/^data:/i.test(uri.trim())) out.push(uri);
-    }
+    });
   }
   return out;
 }
@@ -647,6 +815,46 @@ function dataUriOnlyFetch(url: string): Promise<Response> {
   }
 }
 
+/** The parts of a loaders.gl parse result this loader reads. */
+interface RawGltf {
+  json: { buffers?: { byteLength: number }[]; asset?: { generator?: string }; images?: unknown[]; materials?: unknown[] };
+  buffers: { arrayBuffer: ArrayBuffer; byteOffset: number; byteLength: number }[];
+}
+
+/**
+ * Decode a meshopt file's compressed buffer views and assemble what the parser
+ * returns for a file without them: the rewritten document and the bytes of
+ * each of its buffers. The parser is not run on such a file. It would
+ * allocate the fallback buffer at its declared size, and the rest of what it
+ * does is images and extensions this loader does not read.
+ */
+async function readMeshoptGltf(
+  document: unknown, plan: MeshoptPlan, bin: Uint8Array | undefined, signal: AbortSignal | undefined,
+): Promise<{ raw: RawGltf; exponents: ReadonlyMap<number, Int8Array> }> {
+  const declared = (document as { buffers: { byteLength: number; uri?: string | null }[] }).buffers;
+  const held = new Map<number, Uint8Array>();
+  for (const i of plan.needed) {
+    const uri = declared[i].uri;
+    let bytes: Uint8Array;
+    try {
+      bytes = uri == null ? bin! : decodeDataUri(uri);
+    } catch {
+      malformed(MALFORMED_DATA_URI_MESSAGE);
+    }
+    if (bytes.byteLength < declared[i].byteLength) badStorage('An embedded buffer is shorter than its declared length.');
+    held.set(i, bytes);
+  }
+  // Loaded only for a file that has meshopt streams.
+  const { decodeGltfMeshopt } = await loadGltfMeshoptDecode();
+  const decoded = await decodeGltfMeshopt(plan, (i) => held.get(i)!, signal);
+  const json = plan.document as RawGltf['json'];
+  const buffers = json.buffers!.map((_, i) => {
+    const bytes = decoded.buffers.get(i) ?? held.get(i) ?? new Uint8Array(0);
+    return { arrayBuffer: bytes.buffer as ArrayBuffer, byteOffset: bytes.byteOffset, byteLength: bytes.byteLength };
+  });
+  return { raw: { json, buffers }, exponents: decoded.positionExponents };
+}
+
 /** True when the bytes start with the GLB magic `glTF`. */
 function hasGlbMagic(buffer: ArrayBuffer): boolean {
   const b = new Uint8Array(buffer, 0, Math.min(4, buffer.byteLength));
@@ -667,39 +875,6 @@ function usesGeospatialExtension(document: unknown): boolean {
   const root = doc.extensions && typeof doc.extensions === 'object' ? Object.keys(doc.extensions) : [];
   return [...used, ...root].some((x) => typeof x === 'string' && GEOSPATIAL_EXTENSIONS.has(x));
 }
-
-const MESHOPT_EXTENSIONS: ReadonlySet<string> = new Set(['EXT_meshopt_compression', 'KHR_meshopt_compression']);
-
-const MESHOPT_MESSAGE =
-  'This glTF requires meshopt compression, which this viewer does not decode, so its points cannot be read. ' +
-  'Re-export the model without meshopt compression, or as a PLY or OBJ file.';
-
-const INSTANCING_EXTENSION = 'EXT_mesh_gpu_instancing';
-
-const INSTANCING_MESSAGE =
-  'This glTF places its meshes with GPU instancing (EXT_mesh_gpu_instancing), which this viewer does not apply, ' +
-  'so the instances would be missing or in the wrong place. Export it again with the instances expanded to separate mesh nodes.';
-
-/**
- * Whether the glTF places a mesh with EXT_mesh_gpu_instancing: the extension is
- * required, or a node carries it. The parser does not apply instance
- * transforms, so such a node would open as one copy at the node's own place.
- * When the extension is only listed as used, a reader that ignores it shows
- * that one copy, which drops every instance; both cases are refused.
- */
-function usesGpuInstancing(doc: { extensionsRequired?: unknown; nodes?: unknown }): boolean {
-  if (Array.isArray(doc.extensionsRequired) && doc.extensionsRequired.includes(INSTANCING_EXTENSION)) return true;
-  const nodes = Array.isArray(doc.nodes) ? doc.nodes : [];
-  return nodes.some((node) => {
-    const ext = (node as { extensions?: unknown } | null)?.extensions;
-    return !!ext && typeof ext === 'object' && INSTANCING_EXTENSION in ext;
-  });
-}
-
-const GLTF_COMPONENT_BYTES:Readonly<Record<number, number>> = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
-const GLTF_TYPE_COMPONENTS: Readonly<Record<string, number>> = {
-  SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16,
-};
 
 interface StorageView {
   buffer: number;
@@ -749,9 +924,11 @@ function assertStorageSpan(
  * never gave, so it is refused rather than read.
  *
  * The bytes the buffers do not back are held to `maxVertices * 12` (the size of
- * the POSITION array the vertex cap itself permits). Meshopt compression, which
- * the viewer does not decode, is refused here too: a meshopt buffer view would
- * read as zeros.
+ * the POSITION array the vertex cap itself permits).
+ *
+ * `backed`, when given, says every buffer's bytes are held outside the
+ * document: a meshopt file is checked as it reads once decoded, and its
+ * decoded buffers have neither a URI nor a binary chunk.
  *
  * `dracoOwned` lists the accessors Draco primitives reference. One with no
  * buffer view holds its data only in a Draco stream: `gltfDracoDecode` backs
@@ -760,40 +937,25 @@ function assertStorageSpan(
  * `planGltfDraco` and by the decode step.
  */
 function assertGltfJsonAdmissible(
-  document: unknown, maxVertices: number, binLength?: number, dracoOwned?: ReadonlySet<number>,
+  document: unknown, maxVertices: number, binLength?: number, dracoOwned?: ReadonlySet<number>, backed = false,
 ): void {
   const doc = document as {
-    extensionsUsed?: unknown;
     extensionsRequired?: unknown;
-    buffers?: { byteLength: number; uri?: string; extensions?: Record<string, { fallback?: unknown } | undefined> }[];
+    buffers?: { byteLength: number; uri?: string }[];
     bufferViews?: StorageView[];
     accessors?: unknown;
   } | null;
   if (!doc || typeof doc !== 'object') return;
-
-  if (Array.isArray(doc.extensionsRequired) && doc.extensionsRequired.some((x) => typeof x === 'string' && MESHOPT_EXTENSIONS.has(x))) {
-    throw new LoadError('unsupported-format', MESHOPT_MESSAGE, MESHOPT_MESSAGE);
-  }
-  if (usesGpuInstancing(doc)) {
-    throw new LoadError('unsupported-format', INSTANCING_MESSAGE, INSTANCING_MESSAGE, { userFacing: true });
-  }
 
   const buffers = doc.buffers ?? [];
   const views = doc.bufferViews ?? [];
   if (!Array.isArray(buffers) || !Array.isArray(views)) badStorage('Invalid buffer table.');
   for (const [i, buffer] of buffers.entries()) {
     if (!whole(buffer?.byteLength)) badStorage('Invalid buffer length.');
+    if (backed) continue;
     if (buffer.uri == null) {
       // Otherwise loaders.gl allocates this declared size even for a tiny JSON file.
       if (buffer.byteLength > 0 && (i !== 0 || binLength === undefined || binLength < buffer.byteLength)) {
-        // A meshopt fallback buffer with no data of its own holds points only
-        // after decoding the compressed buffer, which this viewer does not do.
-        // One that carries data is the uncompressed copy and reads as any buffer.
-        for (const name of MESHOPT_EXTENSIONS) {
-          if (buffer.extensions?.[name]?.fallback === true) {
-            throw new LoadError('unsupported-format', MESHOPT_MESSAGE, MESHOPT_MESSAGE);
-          }
-        }
         badStorage('A buffer has no matching binary chunk.');
       }
     } else if (typeof buffer.uri !== 'string' || !/^data:/i.test(buffer.uri.trim())) {
@@ -875,12 +1037,14 @@ const EXTERNAL_GLTF_MESSAGE =
  * @param buffer       Raw file bytes.
  * @param sourceFormat Either `'glb'` or `'gltf'`.
  * @param name         Display name (defaults to `"cloud.<format>"`).
+ * @param options      `maxVertices` replaces the vertex limit. `signal` is read
+ *                     between meshopt streams; an aborted load rejects with its reason.
  */
 export async function loadGltf(
   buffer: ArrayBuffer,
   sourceFormat: 'glb' | 'gltf',
   name = `cloud.${sourceFormat}`,
-  options: { maxVertices?: number } = {},
+  options: { maxVertices?: number; signal?: AbortSignal } = {},
 ): Promise<PointCloud> {
   // Nothing here touches images: the loader keeps vertex geometry only, and
   // the image paths need the DOM `Image` constructor, which the parse worker
@@ -903,13 +1067,26 @@ export async function loadGltf(
   if (document !== null && !(typeof version === 'string' && /^2\./.test(version))) {
     throw new LoadError('unsupported-format', UNSUPPORTED_GLTF_VERSION_MESSAGE, UNSUPPORTED_GLTF_VERSION_MESSAGE);
   }
-  if (externalGltfUris(document).length > 0) throw new LoadError('unsupported-format', EXTERNAL_GLTF_MESSAGE, EXTERNAL_GLTF_MESSAGE);
+  const refuseExternal = (uris: string[]): void => {
+    if (uris.length > 0) throw new LoadError('unsupported-format', EXTERNAL_GLTF_MESSAGE, EXTERNAL_GLTF_MESSAGE);
+  };
+  // A meshopt fallback buffer holds what the compressed data decodes to. One
+  // kept in another file is refused below, only when the load would read it.
+  refuseExternal(externalGltfUris(document, (buffer) => isMeshoptFallback(buffer as object | null)));
   const maxVertices = options.maxVertices ?? MAX_GLTF_VERTICES;
+  // Instances multiply a mesh's vertices, so they are held to the limit by the
+  // counts the JSON declares, before anything is parsed or decoded.
+  const instancing = planGltfInstancing(document, maxVertices);
+  // A meshopt file is checked as it reads once decoded, before any of it is.
+  const meshoptPlan = planGltfMeshopt(document, maxVertices, glb?.bin?.byteLength);
+  refuseExternal(externalGltfUris(document, (_, index) => meshoptPlan !== null && !meshoptPlan.needed.has(index)));
+  const readable = meshoptPlan?.document ?? document;
   // Draco primitives are found in the JSON and their declared vertex total is
   // held to the limit here, before the file is parsed or the decoder loaded.
-  const dracoPlan = planGltfDraco(document, maxVertices);
-  assertGltfJsonAdmissible(document, maxVertices, glb?.binLength, dracoPlan?.owned);
-  const raw = await parse(buffer, GLTFLoader, {
+  const dracoPlan = planGltfDraco(readable, maxVertices);
+  assertGltfJsonAdmissible(readable, maxVertices, glb?.bin?.byteLength, dracoPlan?.owned, meshoptPlan !== null);
+  const meshopt = meshoptPlan ? await readMeshoptGltf(document, meshoptPlan, glb?.bin, options.signal) : null;
+  const raw: RawGltf = meshopt?.raw ?? await parse(buffer, GLTFLoader, {
     ...LOCAL_ONLY_LOADER_OPTIONS,
     fetch: dataUriOnlyFetch,
     gltf: {
@@ -952,7 +1129,7 @@ export async function loadGltf(
     const { decodeGltfDraco } = await loadGltfDracoDecode();
     dracoSteps = await decodeGltfDraco(raw as unknown as Parameters<typeof decodeGltfDraco>[0], dracoPlan, maxVertices);
   }
-  const gltf = postProcessGLTF(raw) as unknown as {
+  const gltf = postProcessGLTF(raw as Parameters<typeof postProcessGLTF>[0]) as unknown as {
     /**
      * The DEFAULT scene, already dereferenced. glTF's top-level `scene` is an
      * index into `scenes`; loaders.gl resolves it to the scene object when the
@@ -970,16 +1147,14 @@ export async function loadGltf(
   // Read the source glTF JSON too (loaders.gl keeps it on the parse result); it
   // is the most reliable place for asset.generator, images, and materials
   // regardless of what postProcessGLTF preserves.
-  const rawJson = (raw as {
-    json?: { asset?: { generator?: string }; images?: unknown[]; materials?: unknown[] };
-  }).json;
+  const rawJson = raw.json;
   // The glTF `asset.generator` string (a capture app's name)
   // is the capture app's stamp, and it belongs in the
   // same declared-software field a LAS "Generating Software" record uses. The
   // display profile reads it (via metadata.sourceSoftware) for high-confidence
   // handheld-capture identification. Many exports omit it, in which case the
   // profile falls back to the geometry signal.
-  const generator = (rawJson?.asset?.generator ?? gltf.asset?.generator)?.trim();
+  const generator = (rawJson.asset?.generator ?? gltf.asset?.generator)?.trim();
   // Whether the asset carried a texture/material. The loader keeps only vertex
   // geometry (dropping textures), so this flag is the only surviving signal that
   // a bare-looking point set was a textured capture — the display profile uses
@@ -988,8 +1163,8 @@ export async function loadGltf(
   // over-triggers toward "capture" rather than under — the profile treats it as
   // supporting evidence, never a sole determinant.
   const hasTexture =
-    (rawJson?.images?.length ?? gltf.images?.length ?? 0) > 0
-    || (rawJson?.materials?.length ?? gltf.materials?.length ?? 0) > 0;
+    (rawJson.images?.length ?? gltf.images?.length ?? 0) > 0
+    || (rawJson.materials?.length ?? gltf.materials?.length ?? 0) > 0;
 
   const identity = new Matrix4();
   const walk: NodeWalk = {
@@ -998,6 +1173,7 @@ export async function loadGltf(
     placed: [],
     vertexCount: 0,
     accessors: gltf.accessors,
+    instancing: new Map([...(instancing?.nodes ?? [])].map(([index, plan]) => [gltf.nodes![index], plan])),
     skins: skinGraph(gltf.nodes ?? [], localMatrix, gltf.accessors),
   };
 
@@ -1038,6 +1214,8 @@ export async function loadGltf(
   if (walk.vertexCount === 0) {
     throw new Error('glTF asset contains no mesh POSITION data');
   }
+  const storedPositionStep = placedStoredStep(walk.placed, meshopt?.exponents, gltf.accessors);
+  const sourceFloat32 = placedFloatStep(walk.placed);
   const dracoPositionStep = dracoSteps?.size ? placedDracoStep(walk.placed, dracoSteps, gltf.accessors) : undefined;
 
   // Stage into arrays sized from the walk's total. Colours are kept when any
@@ -1048,6 +1226,7 @@ export async function loadGltf(
     xyz: new Float64Array(total * 3),
     rgb: walk.placed.some((p) => p.vertexCount > 0 && p.primitive.attributes.COLOR_0) ? new Uint8Array(total * 3) : null,
     nrm: walk.placed.every((p) => p.primitive.attributes.NORMAL) ? new Float32Array(total * 3) : null,
+    normalsFlattened: false,
     at: 0,
     translucent: 0,
     masked: 0,
@@ -1086,10 +1265,18 @@ export async function loadGltf(
     ...(generator ? { sourceSoftware: generator } : {}),
     ...(hasTexture ? { hasTexture: true } : {}),
     ...(dracoPositionStep ? { dracoPositionStep } : {}),
+    ...(storedPositionStep ? { storedPositionStep } : {}),
+    ...(sourceFloat32 ? { sourceFloat32 } : {}),
     // Transparency no export writes: an export then needs the reduced-copy choice and names the loss.
     ...(alphaLost ? { spectral: { alpha: true as const, alphaFacts } } : {}),
   };
-  const alphaWarning = alphaLost ? gltfAlphaWarning(out, total) : undefined;
+  // One line each, in this order.
+  const warnings = [
+    alphaLost ? gltfAlphaWarning(out, total) : undefined,
+    out.normalsFlattened ? NORMALS_FLATTENED : undefined,
+    instancingWarning(instancing),
+    clean.warning,
+  ];
 
   return new PointCloud({
     positions: clean.positions,
@@ -1098,6 +1285,6 @@ export async function loadGltf(
     origin: clean.origin,
     sourceFormat: sourceFormat as SourceFormat,
     name,
-    metadata: withLoadWarning(withLoadWarning(declared, alphaWarning), clean.warning),
+    metadata: warnings.reduce<CloudMetadata | undefined>((metadata, warning) => withLoadWarning(metadata, warning), declared),
   });
 }

@@ -26,7 +26,7 @@
  */
 
 import { creditText, sourceCreditsOf } from '../model/sourceCredit';
-import { activeScanPositionSteps } from './measurementPositionSteps';
+import { activeScanPositionSteps, float32SourceOf } from './measurementPositionSteps';
 import {
   resolveLocalToLonLat,
   LonLatConversionError,
@@ -98,6 +98,8 @@ export interface KmlActionDeps {
    * placed layer's scene is its file frame shifted by this offset.
    */
   readonly sceneOffset?: () => readonly [number, number, number] | null;
+  /** The active static cloud and the open streamed source, read for the step their files store coordinates at. */
+  readonly sourceScan?: () => Parameters<typeof float32SourceOf>;
   /** Saved camera views, in LOCAL render space. */
   readonly viewpoints: () => readonly KmlViewpoint[];
   /** World up vector for the measurement metrics. */
@@ -326,7 +328,7 @@ export async function exportSiteKml(deps: KmlActionDeps): Promise<void> {
   // note added or a vertex dragged during the import would otherwise reach it.
   // The step is read from each measurement as its scan holds it, before the
   // copy below is moved into the scene frame.
-  const stepsOf = activeScanPositionSteps(deps.sceneOffset?.() ?? null);
+  const stepsOf = activeScanPositionSteps(deps.sceneOffset?.() ?? null, deps.sourceScan ? float32SourceOf(...deps.sourceScan()) : null);
   const stepsById = new Map(owned.own.map((m) => [m.id, stepsOf(m)]));
   const input: KmlExportInput = {
     positionSteps: (m) => stepsById.get(m.id) ?? null,

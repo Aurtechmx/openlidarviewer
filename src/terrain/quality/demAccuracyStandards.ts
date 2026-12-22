@@ -88,6 +88,32 @@ const DENSITY_FLOORS: ReadonlyArray<{ level: UsgsDensityFloor; minDensity: numbe
 ];
 
 /**
+ * The densities (pts/m²) a printed ground-return density is judged against: the
+ * 3DEP floors above, the terrain panel's 1 pt/m² low-density cut and the
+ * 4 pts/m² complexity caveat.
+ */
+const GROUND_DENSITY_THRESHOLDS: readonly number[] = [0.5, 1, 2, 4, 8];
+
+/**
+ * A density as plain figures with `digits` decimals, or as many more, up to
+ * three, as keep it on its own side of every threshold: 1.96 against 2 reads
+ * "1.96", not "2.0". A value within 0.0005 below a threshold is cut to three
+ * decimals, not rounded, so 1.9999 reads "1.999".
+ */
+export function densityText(density: number, thresholds: readonly number[], digits = 1): string {
+  for (let d = digits; d <= 3; d++) {
+    const text = density.toFixed(d);
+    if (thresholds.every((t) => density >= t === Number(text) >= t)) return text;
+  }
+  return (Math.floor(density * 1000) / 1000).toFixed(3);
+}
+
+/** {@link densityText} for a ground-return density (pts/m²), one decimal where that is enough. */
+export function groundDensityText(density: number): string {
+  return densityText(density, GROUND_DENSITY_THRESHOLDS);
+}
+
+/**
  * Derive the standards block from the measured RMSEz (metres), the 95th-
  * percentile absolute residual (metres, = VVA), and the mean ground-return
  * density (pts/m²). RMSEz/VVA may be null when there weren't enough held-out
@@ -135,7 +161,7 @@ export function demAccuracyStandards(
       ? `clears the USGS 3DEP ${strongest} nominal-pulse-density floor`
       : 'is below the USGS 3DEP QL3 nominal-pulse-density floor (0.5 pulses/m²)';
     densityReferenceNote =
-      `${density.toFixed(1)} ground returns/m² ${floorText}. ` +
+      `${groundDensityText(density)} ground returns/m² ${floorText}. ` +
       'Ground-return density is a reference against the 3DEP pulse-density figures, ' +
       'not a nominal-pulse-density (NPD/ANPD) determination or a quality-level grade.';
   }

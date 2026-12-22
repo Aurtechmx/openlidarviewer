@@ -478,7 +478,7 @@ describe('buildDemPackage', () => {
       worldOrigin: { x: 600000, y: 4000000 },
       isGeographic: false,
       toLonLat,
-      contourMethod: 'olv.contour.generalize@1',
+      contourMethod: 'olv.contour.generalize@2',
       deliverablePurpose: 'presentation-map',
       softwareVersion: '0.5.9',
       metricVersion: 'v0.4.1',
@@ -497,11 +497,11 @@ describe('buildDemPackage', () => {
     expect(String(val.scope)).toMatch(/internal hold-out/i);
     const studio = JSON.parse(new TextDecoder().decode(extractEntry(zip, 'site_ContourStudio.json')!));
     expect(studio.contourStyle).toBe('generalized');
-    expect(studio.contourMethod).toBe('olv.contour.generalize@1');
+    expect(studio.contourMethod).toBe('olv.contour.generalize@2');
     // …and the deliverable self-describes the purpose it was built for.
     const prov = JSON.parse(new TextDecoder().decode(extractEntry(zip, 'site_Provenance.json')!));
     expect(prov.deliverablePurpose).toBe('presentation-map');
-    expect(prov.contourMethod).toBe('olv.contour.generalize@1');
+    expect(prov.contourMethod).toBe('olv.contour.generalize@2');
     // The exact generalization tolerance is captured in the verifiable
     // processing manifest, so the bundle names the epsilon it used.
     expect(JSON.stringify(prov.processingManifest)).toContain('"generalizeToleranceCells":1');

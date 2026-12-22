@@ -76,20 +76,93 @@ export interface DracoModule {
   _free(pointer: number): void;
 }
 
-function wasmBinary(): Uint8Array {
+function wasmBinary(): Uint8Array<ArrayBuffer> {
   const binary = atob(DRACO_DECODER_WASM_BASE64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
 }
 
+/** What bounds the growth of one module's memory. */
+interface MemoryGuard {
+  /** The most bytes the memory may grow to, or null for no limit. */
+  limit: number | null;
+  /** True once a growth past the limit was refused. The module aborts then. */
+  refused: boolean;
+}
+
+const WASM_PAGE_BYTES = 65536;
+const guards = new WeakMap<DracoModule, MemoryGuard>();
 let dracoModule: Promise<DracoModule> | undefined;
+
+/** Make `memory` refuse to grow past the guard's limit, as an engine out of memory does. */
+function guardMemory(memory: WebAssembly.Memory, guard: MemoryGuard): void {
+  const grow = memory.grow.bind(memory);
+  memory.grow = (pages: number): number => {
+    if (guard.limit !== null && memory.buffer.byteLength + pages * WASM_PAGE_BYTES > guard.limit) {
+      guard.refused = true;
+      throw new RangeError('The Draco decoder reached its memory limit.');
+    }
+    return grow(pages);
+  };
+}
+
+async function startDecoder(): Promise<DracoModule> {
+  const guard: MemoryGuard = { limit: null, refused: false };
+  // The glue asks for the instance through this hook, which is where the
+  // decoder's memory can be reached: the glue does not expose it.
+  const instantiated = new Promise<DracoModule>((resolve, reject) => {
+    const instantiateWasm = (imports: WebAssembly.Imports, receive: (instance: WebAssembly.Instance) => void): object => {
+      WebAssembly.instantiate(wasmBinary(), imports).then(({ instance }) => {
+        for (const value of Object.values(instance.exports)) {
+          if (value instanceof WebAssembly.Memory) guardMemory(value, guard);
+        }
+        receive(instance);
+      }).catch(reject);
+      return {};
+    };
+    (createDecoderModule({ instantiateWasm }) as Promise<DracoModule>).then(resolve, reject);
+  });
+  const draco = await instantiated;
+  guards.set(draco, guard);
+  return draco;
+}
 
 /** The decoder module, instantiated on first use and reused after. A failed start is retried. */
 export function getDracoDecoder(): Promise<DracoModule> {
-  dracoModule ??= (createDecoderModule({ wasmBinary: wasmBinary() }) as Promise<DracoModule>).catch((err: unknown) => {
+  dracoModule ??= startDecoder().catch((err: unknown) => {
     dracoModule = undefined;
     throw err;
   });
   return dracoModule;
+}
+
+/** True once the module was refused memory. It has aborted, and nothing it holds can be freed. */
+export function dracoMemoryRefused(draco: DracoModule): boolean {
+  return guards.get(draco)?.refused === true;
+}
+
+/**
+ * Run `decode`, which must not yield, with the module's memory held to
+ * `limitBytes`. Memory the module already has stays usable. Returns
+ * `overLimit: true` when the decoder asked for more: the module has aborted,
+ * nothing it holds may be used or freed, and the next {@link getDracoDecoder}
+ * starts a fresh one, so the memory is released.
+ */
+export function withDracoMemoryLimit<T>(
+  draco: DracoModule, limitBytes: number, decode: () => T,
+): { overLimit: true } | { overLimit: false; value: T } {
+  const guard = guards.get(draco);
+  if (!guard) return { overLimit: false, value: decode() };
+  guard.limit = limitBytes;
+  try {
+    const value = decode();
+    if (!guard.refused) return { overLimit: false, value };
+  } catch (err) {
+    if (!guard.refused) throw err;
+  } finally {
+    guard.limit = null;
+  }
+  dracoModule = undefined;
+  return { overLimit: true };
 }

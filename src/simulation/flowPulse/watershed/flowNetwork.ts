@@ -25,6 +25,7 @@
 
 import type { FlowGrid } from '../flowTypes';
 import type { D8Result } from '../d8Flow';
+import { reachesMinArea } from '../rationalDischarge';
 
 /** Smallest contributing area, in m², that puts a cell on the network. */
 export const DEFAULT_NETWORK_THRESHOLD_M2 = 2500;
@@ -67,7 +68,7 @@ export function buildFlowNetwork(
 
   const onNetwork = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
-    if (valid[i] === 1 && areaM2[i] >= thresholdM2) onNetwork[i] = 1;
+    if (valid[i] === 1 && reachesMinArea(areaM2[i], thresholdM2)) onNetwork[i] = 1;
   }
 
   // The receiver a network cell passes flow to along the network, or -1.

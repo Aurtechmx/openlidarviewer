@@ -622,6 +622,85 @@ describe('openScan: a scan inside a tar archive', () => {
     expect(archiveNameOf(opened)).toBe('job.tar.gz');
   });
 
+  it('opens a tar held as the scan member of a .tar or .tar.gz as that member, not the tar inside it', async () => {
+    const innerTar = tarOf([{ name: 'inner.las', data: lasBytes() }]);
+    const outer = tarOf([{ name: 'scan.las', data: innerTar }]);
+    const opens: File[] = [];
+    for (const file of [
+      new File([outer as BlobPart], 'job.tar'),
+      new File([await gzip(outer) as BlobPart], 'job.tar.gz'),
+    ]) {
+      const { deps, calls } = makeDeps();
+      await openScan(file, deps);
+      expect(calls.loadLocalSource).toHaveBeenCalledTimes(1);
+      opens.push((calls.loadLocalSource.mock.calls[0] as unknown as [File])[0]);
+    }
+    for (const [i, opened] of opens.entries()) {
+      expect(opened.name).toBe('scan.las');
+      expect(opened.size).toBe(innerTar.length);
+      expect(new Uint8Array(await opened.arrayBuffer())).toEqual(innerTar);
+      expect(archiveNameOf(opened)).toBe(i === 0 ? 'job.tar' : 'job.tar.gz');
+    }
+  });
+
+  it('decompresses a .las.gz once', async () => {
+    const { deps, calls } = makeDeps();
+    const las = lasBytes();
+    const bytes = await gzip(las);
+    let streams = 0;
+    class CountingFile extends File {
+      override stream(): ReadableStream<Uint8Array<ArrayBuffer>> {
+        streams++;
+        return super.stream();
+      }
+    }
+    await openScan(new CountingFile([bytes as BlobPart], 'site.las.gz'), deps);
+    expect(calls.loadLocalSource).toHaveBeenCalledTimes(1);
+    const opened = (calls.loadLocalSource.mock.calls[0] as unknown as [File])[0];
+    expect(opened.name).toBe('site.las');
+    expect(new Uint8Array(await opened.arrayBuffer())).toEqual(las);
+    expect(streams).toBe(1);
+  });
+
+  it('keeps only the scan from a .tar.gz: no Blob or File holding the decompressed tar is made', async () => {
+    const { deps, calls } = makeDeps();
+    const las = lasBytes();
+    // A second member larger than the scan; it must be read past, never held.
+    const imagery = new Uint8Array(256 * 1024);
+    for (let i = 0; i < imagery.length; i++) imagery[i] = (i * 2654435761) >>> 24;
+    const tar = tarOf([{ name: 'ortho.tif', data: imagery }, { name: 'scan.las', data: las }, { name: 'notes.txt', data: new Uint8Array(1000) }]);
+    const gz = new File([await gzip(tar) as BlobPart], 'job.tar.gz');
+    // Every Blob and File the open path builds is recorded by size. A File built
+    // from a slice of a held tar keeps the whole tar alive, so the decompressed
+    // tar must never be built as one.
+    const built: number[] = [];
+    const NativeBlob = globalThis.Blob;
+    const NativeFile = globalThis.File;
+    vi.stubGlobal('Blob', class extends NativeBlob {
+      constructor(parts?: BlobPart[], opts?: BlobPropertyBag) {
+        super(parts, opts);
+        built.push(this.size);
+      }
+    });
+    vi.stubGlobal('File', class extends NativeFile {
+      constructor(parts: BlobPart[], name: string, opts?: FilePropertyBag) {
+        super(parts, name, opts);
+        built.push(this.size);
+      }
+    });
+    try {
+      await openScan(gz, deps);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(calls.loadLocalSource).toHaveBeenCalledTimes(1);
+    const opened = (calls.loadLocalSource.mock.calls[0] as unknown as [File])[0];
+    expect(opened.size).toBe(las.length);
+    expect(new Uint8Array(await opened.arrayBuffer())).toEqual(las);
+    expect(built).toContain(las.length);
+    expect(Math.max(...built)).toBeLessThan(imagery.length);
+  });
+
   it('stops the tar header walk on Cancel and ends the open quietly', async () => {
     const { deps, calls } = makeDeps();
     let cancel: (() => void) | null = null;

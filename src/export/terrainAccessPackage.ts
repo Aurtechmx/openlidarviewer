@@ -32,8 +32,9 @@
  */
 
 import { creditLines, type SourceCredit } from '../model/sourceCredit';
-import { rasterHorizontalWkt } from '../io/crs';
+import { rasterHorizontalWkt, type CrsLinearUnit } from '../io/crs';
 import { wktForEpsg } from '../io/epsgWkt';
+import { definitionForStatedUnit } from '../convert/epsgUnitConflict';
 import { epsgFromCrsLabel } from '../export/crsIdentifier';
 import { safeEntryName, singleLine } from './safeText';
 import { SOURCE_NOT_SUPPLIED_NOTE, sourceSha256Text, type ExportDigests } from '../science/exportDigestRecord';
@@ -74,6 +75,12 @@ export interface TerrainAccessPackageOptions {
    * or guessed CRS.
    */
   readonly wkt?: string | null;
+  /**
+   * The resolved horizontal unit of the scan, 'unknown' when its own statements
+   * disagree. A `.prj` is built from the EPSG code only when the code is defined
+   * in this unit. Omitted or null makes no statement.
+   */
+  readonly linearUnit?: CrsLinearUnit | null;
   /** SHA-256 of the source scan, when the loader verified one. */
   readonly sourceSha256?: string | null;
   /** Source-file digest and CRS origin (`exportDigestRecord.ts`). */
@@ -310,6 +317,8 @@ function buildTerrainAccessReadme(result: TerrainAccessResult, opts: {
   readonly credits?: readonly SourceCredit[];
   readonly crsName: string | null;
   readonly hasWkt: boolean;
+  /** Why no .prj was built from the EPSG code, or null. */
+  readonly prjWithheld: string | null;
   readonly rasterCellSize: number;
   readonly sourceInterpretation: SourceInterpretationRecord;
   readonly sourceSha256Text: string;
@@ -350,6 +359,7 @@ function buildTerrainAccessReadme(result: TerrainAccessResult, opts: {
     `  Input coverage ${r.source.basis.coverage} (${r.source.basis.complete ? 'complete' : 'partial'})`,
     `  Cells read     ${r.source.basis.readableCells} of ${r.source.basis.totalCells}`,
     `  CRS            ${crsLine(opts.crsName, opts.frame, opts.hasWkt)}`,
+    opts.prjWithheld ? `  .prj           not written. ${opts.prjWithheld}` : null,
     ...(opts.sourceInterpretation.crsOrigin ? [`  ${crsOriginLine(opts.sourceInterpretation.crsOrigin)}`] : []),
     '',
     'Grid',
@@ -431,7 +441,12 @@ export function buildTerrainAccessPackage(
   const place = terrainAccessPlacement(grid, options.worldOrigin ?? null, options.gridPlacement ?? null, options.crsName ?? null);
   const placed = place.frame !== 'local-planar-metres';
   // Same rule as the DEM: with no source WKT, build it from the EPSG code.
-  const wkt = placed ? (options.wkt ?? wktForEpsg(epsgFromCrsLabel(options.crsName))) : null;
+  // Withheld where the scan states another unit than the code's own.
+  const code = epsgFromCrsLabel(options.crsName);
+  const fromCode = placed && options.wkt == null
+    ? definitionForStatedUnit(wktForEpsg(code), code, { unit: options.linearUnit })
+    : { wkt: null, conflict: null };
+  const wkt = placed ? (options.wkt ?? fromCode.wkt) : null;
 
   const entries: ZipEntry[] = [];
 
@@ -495,7 +510,7 @@ export function buildTerrainAccessPackage(
   });
 
   const readme = buildTerrainAccessReadme(result, {
-    basename, generationDateIso, build, credits: options.digests?.credits, crsName: options.crsName ?? null, hasWkt: placed && !!wkt, rasterCellSize: place.cellX, sourceInterpretation,
+    basename, generationDateIso, build, credits: options.digests?.credits, crsName: options.crsName ?? null, hasWkt: placed && !!wkt, prjWithheld: fromCode.conflict, rasterCellSize: place.cellX, sourceInterpretation,
     frame: place.frame,
     sourceSha256Text: options.sourceSha256 ?? (options.digests ? sourceSha256Text(options.digests) : (result.record.source.sourceDigest ?? SOURCE_NOT_SUPPLIED_NOTE)),
   });

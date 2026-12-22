@@ -408,11 +408,17 @@ function isOutOfStorage(err: unknown): boolean {
 
 export async function executeHeavyLasBuild(
   file: File,
-  signal: AbortSignal,
+  cancel: AbortSignal,
   facts: LasHeaderFacts,
   deps: HeavyLasBridgeDeps,
   env: Partial<HeavyLasBridgeEnv> = {},
 ): Promise<HeavyOpenResult> {
+  // Two things end this open: Cancel, and closing the scan while its preview
+  // is on screen, which would otherwise come back when the index is ready.
+  const ending = new AbortController();
+  const { signal } = ending;
+  if (cancel.aborted) ending.abort(cancel.reason);
+  else cancel.addEventListener('abort', () => ending.abort(cancel.reason), { once: true });
   const getOpfsRoot = env.getOpfsRoot ?? defaultGetOpfsRoot;
   const readStorage = env.readStorage ?? readStorageEstimate;
   const runIndex = env.runIndex ?? ((request) => new LocalOocIndexerClient().run(request));
@@ -563,6 +569,11 @@ export async function executeHeavyLasBuild(
         id: `preview-${storeName}`,
         name: file.name,
         sample,
+        // The finished source takes the preview's place in one synchronous step,
+        // so by the next microtask a viewer with no stream means it was closed.
+        onClose: () => queueMicrotask(() => {
+          if (!deps.getViewer().hasStreamingCloud) ending.abort();
+        }),
       });
       // The export reads the file again, so the preview holds it as the index will.
       rememberCloudFile(previewSource, file);

@@ -60,16 +60,16 @@ function createdLine(m: ReviewManifest): string {
 }
 
 function basisLine(s: ReviewSource): string {
-  if (s.remote) return `Remote scan at ${s.remote.address}. OLV checks it by the fingerprint of its head and root page${s.remote.etag ? ' and its ETag' : ''}, not a whole-file SHA-256.`;
+  if (s.remote) return `Remote scan at ${s.remote.address}${s.remote.addressPartial ? ', shown without the query string or sign-in it was opened with' : ''}. OLV checks it by the fingerprint of its head and root page${s.remote.etag ? ' and its ETag' : ''}, not a whole-file SHA-256.`;
   if (s.sha256) return `Whole-file SHA-256 recorded: ${s.sha256.slice(0, 12)}…`;
   return `No whole-file SHA-256 recorded (${s.sha256Note ?? 'not computed'}), so a copy cannot be confirmed by hash.`;
 }
 
 function statusLine(s: ReviewSource, st: SourceStatus, preview: boolean): string {
-  if (preview) return s.path ? 'Included in the package.' : s.remote ? 'Not included. The recipient opens it from its address.' : 'Not included. The recipient opens their own copy, which is checked against the package.';
+  if (preview) return s.path ? 'Included in the package.' : s.remote ? (s.remote.addressPartial ? 'Not included. The recipient needs the full URL from you, because the package leaves out its query string or sign-in.' : 'Not included. The recipient opens it from its address.') : 'Not included. The recipient opens their own copy, which is checked against the package.';
   switch (st.kind) {
     case 'idle':
-      return s.path ? 'Included in the package.' : s.remote ? 'Not included. Open it from its address.' : 'Not included. Open your copy to check it against the package.';
+      return s.path ? 'Included in the package.' : s.remote ? (s.remote.addressPartial ? 'Not included. The address shown may not open it: ask the sender for the full URL.' : 'Not included. Open it from its address.') : 'Not included. Open your copy to check it against the package.';
     case 'checking':
       return `Checking the file… ${Math.floor(st.fraction * 100)}%`;
     case 'same':

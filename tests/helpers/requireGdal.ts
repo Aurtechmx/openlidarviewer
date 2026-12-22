@@ -19,6 +19,17 @@ export const GDAL_OPT_OUT = process.env.OLV_ALLOW_NO_GDAL === '1';
 export const GDAL_PYTHON = process.env.OLV_GDAL_PYTHON || 'python3';
 
 /**
+ * The environment for GDAL_PYTHON. PROJ_DATA and GDAL_DATA describe the GDAL
+ * on PATH; an interpreter named by OLV_GDAL_PYTHON can link another PROJ, which
+ * refuses a database older than it expects, so it uses its own data.
+ */
+export function gdalPythonEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  if (env.OLV_GDAL_PYTHON) for (const name of ['PROJ_DATA', 'PROJ_LIB', 'GDAL_DATA']) delete env[name];
+  return env;
+}
+
+/**
  * The full path of an installed tool, found in the absolute PATH entries, or
  * null. Each probe runs that path, so a relative PATH entry is never searched.
  */

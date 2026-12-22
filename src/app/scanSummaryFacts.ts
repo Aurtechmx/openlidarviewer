@@ -17,6 +17,7 @@ import { groundMetresPermitted, verticalMetresPerUnit, type SpatialContext } fro
 import { basisStreamOf, densityStoryFields, footprintAreaM2, storyClassification, storyCoverageFields, type ScanStoryInputs } from '../intelligence/scanStory';
 import { declaredLocalFrameName } from '../export/lonLatMapper';
 import { georefKnown } from './kmlActions';
+import { storedStepRow } from '../io/storedPositionStepText';
 import { recommendCameraPreset, flatnessFromBounds, describeProjectSize, type ViewRecommendation } from '../render/camera/recommendView';
 
 /** The analysis facts the Analyse panel gives a story. */
@@ -111,7 +112,7 @@ export function projectCardFacts(
   totalCount: number,
   context: () => SpatialContext,
 ): { card: Omit<ProjectInfo, 'onDismiss'>; rec: ViewRecommendation } {
-  const b = cloud.bounds(); const sizeIn = (f: SpatialContext) => describeProjectSize(b.min, b.max, { upAxis: f.upAxis, linearUnitKnown: groundMetresPermitted(f), linearUnitToMetres: f.linearUnitToMetres, verticalUnitToMetres: verticalMetresPerUnit(f, 'horizontal') ?? undefined, verticalUnitInvalid: f.verticalScaleState === 'invalid' });
+  const b = cloud.bounds(); const sizeIn = (f: SpatialContext) => ({ storedStep: storedStepRow(cloud.metadata, f)?.text ?? null, ...describeProjectSize(b.min, b.max, { upAxis: f.upAxis, linearUnitKnown: groundMetresPermitted(f), linearUnitToMetres: f.linearUnitToMetres, verticalUnitToMetres: verticalMetresPerUnit(f, 'horizontal') ?? undefined, verticalUnitInvalid: f.verticalScaleState === 'invalid' }) });
   const c = context();
   // Suggest the camera preset best suited to the scan: a dismissible chip,
   // accepted in one click or ignored (it auto-hides). It shares the top-centre

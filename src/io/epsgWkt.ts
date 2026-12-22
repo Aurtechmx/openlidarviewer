@@ -6,38 +6,33 @@
  * LAS 1.2 uses, and what many tools emit) has no WKT of its own, so one has to
  * be written for it, and it has to be the right one.
  *
- * Every string this module returns is either stored verbatim from PROJ
- * (`projinfo EPSG:<code> -o WKT1_GDAL`, see epsgWktTable.ts) or assembled from
- * a stored base geographic CRS by the UTM template, which the table generator
- * checked against projinfo for every zone it covers. Codes outside those sets
- * return null: a datum is not something to guess at when the difference is
- * metres on the ground, and the LAS 1.4 writer then refuses rather than write
- * a GeoKey-only file that strict readers report as having no CRS.
+ * Every string this module returns is the one PROJ writes
+ * (`projinfo EPSG:<code> -o WKT1_GDAL`): stored whole for the geographic,
+ * geocentric and vertical codes (epsgWktTable.ts), and rebuilt from a packed
+ * table for the projected codes (epsgProjectedWktTable.ts). The generator
+ * compared every one of them with projinfo. The projected set is every EPSG
+ * projected CRS that is not deprecated, is in metres, feet or US survey feet,
+ * and that PROJ reads back from its WKT1 as the same projection on the same axes.
+ *
+ * Any other code returns null: a datum is not something to guess at when the
+ * difference is metres on the ground, and the LAS 1.4 writer then refuses
+ * rather than write a GeoKey-only file that strict readers report as having no
+ * CRS.
+ *
+ * The tables are a static import. Every module that imports this one is loaded
+ * on demand, so the tables stay out of the first page load, and a caller that
+ * has this module has its answer without waiting.
  */
 
-import { STATIC_WKT, UTM_FAMILIES, VERT_CS_WKT } from './epsgWktTable';
+import { readProjectedWkt, type ProjectedWkt } from './epsgProjectedWkt';
+import { PROJECTED_WKT_TABLE } from './epsgProjectedWktTable';
+import { STATIC_WKT, VERT_CS_WKT } from './epsgWktTable';
 
-function utmWkt(code: number): string | null {
-  for (const f of UTM_FAMILIES) {
-    if (code < f.first || code > f.last) continue;
-    const zone = code - f.zoneBase;
-    const base = STATIC_WKT[f.base];
-    return (
-      `PROJCS["${f.name.replace('{z}', String(zone))}",${base},`
-      + 'PROJECTION["Transverse_Mercator"],'
-      + 'PARAMETER["latitude_of_origin",0],'
-      // Zone 1 is centred on -177 and each zone steps 6 degrees east.
-      + `PARAMETER["central_meridian",${6 * zone - 183}],`
-      + 'PARAMETER["scale_factor",0.9996],'
-      + 'PARAMETER["false_easting",500000],'
-      + `PARAMETER["false_northing",${f.south ? 10000000 : 0}],`
-      + 'UNIT["metre",1,AUTHORITY["EPSG","9001"]],'
-      + 'AXIS["Easting",EAST],'
-      + 'AXIS["Northing",NORTH],'
-      + `AUTHORITY["EPSG","${code}"]]`
-    );
-  }
-  return null;
+let projected: ProjectedWkt | null = null;
+
+/** The projected codes, unpacked on first use. */
+function projectedWkt(): ProjectedWkt {
+  return (projected ??= readProjectedWkt(PROJECTED_WKT_TABLE));
 }
 
 /**
@@ -46,7 +41,12 @@ function utmWkt(code: number): string | null {
  */
 export function wktForEpsg(code: number | null | undefined): string | null {
   if (code == null || !Number.isInteger(code)) return null;
-  return STATIC_WKT[code] ?? utmWkt(code);
+  return STATIC_WKT[code] ?? projectedWkt().get(code);
+}
+
+/** Every projected EPSG code {@link wktForEpsg} answers from the packed table, ascending. */
+export function projectedWktCodes(): number[] {
+  return projectedWkt().codes();
 }
 
 /** The name in a WKT1 node's first quoted string. */

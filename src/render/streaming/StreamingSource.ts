@@ -27,6 +27,7 @@ import type { SpatialFrame } from '../../geo/frame/spatialFrame';
 import type { ChunkDecodeMetadata, DecodedChunk } from '../../io/copc/copcChunkDecode';
 import type { PntsDecodeMetadata } from '../../io/tiles3d/pntsDecode';
 import type { OlvClassOrigin } from '../../io/olvDeclaration';
+import type { SourceFloat32Step } from '../../model/PointCloud';
 export { streamedSpectral } from '../../io/sourceSpectral';
 import type { StreamingNode } from './StreamingNode';
 import type { NodeCounts, StreamingNodeStore } from './StreamingNodeStore';
@@ -151,6 +152,12 @@ export interface StreamingSource {
   readonly name: string;
   /** Render origin every node is recentred against (float64-stable). */
   readonly renderOrigin: [number, number, number];
+  /**
+   * The step of the source's own coordinates where it stores them as 32-bit
+   * floats: an EPT whose X, Y or Z is declared so, or the point tiles decoded
+   * so far. Absent for scaled integers (COPC, LAZ tiles) and 64-bit values.
+   */
+  readonly sourceFloat32?: SourceFloat32Step;
   /**
    * How a source coordinate becomes a render coordinate, and back.
    *

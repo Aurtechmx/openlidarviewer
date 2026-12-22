@@ -185,6 +185,21 @@ describe('every state of the terrain report', () => {
     }
   });
 
+  it('lines simplified less than the style are stated in every language', () => {
+    const c = buildTerrainReportContent(terrainState({
+      generationParams: { contourStyle: 'generalized', contourLinesSimplifiedLess: 12 },
+      warnings: ['Contour lines simplified less than the style sets: 12 of 345. At full strength a small ring would lose its area, or a line would cross itself or another line.'],
+    }), REPORT_OPTS);
+    expect(c.provenanceLines.some((l) => /^Lines simplified less\s+12$/.test(l))).toBe(true);
+    for (const locale of LOCALES) {
+      const { content: t, missed } = localizeTerrainReport(c, locale);
+      expect(missed, locale.lang).toBeNull();
+      const stated = allText(t).filter((s) => /\b12$|\b12 .*\b345\b/.test(s));
+      expect(stated.length, locale.lang).toBeGreaterThanOrEqual(2);
+      if (locale.lang !== 'en') for (const s of stated) expect(copied(s)).not.toMatch(ENGLISH);
+    }
+  });
+
   it('a clipped run keeps the report in the language, with its basis row translated', () => {
     for (const mode of ['keep-inside', 'keep-outside'] as const) {
       const c = buildTerrainReportContent(terrainState(), { ...REPORT_OPTS, analysedBasis: { analysedPointCount: 400, declaredPointCount: 90_000, coverage: 'sampled', loadStride: null, clip: { kept: 400, total: 1000, mode } } });

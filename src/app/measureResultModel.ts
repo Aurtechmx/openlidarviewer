@@ -81,15 +81,15 @@ export function buildResultModel(s: MeasurementSummary, scene: MeasureSceneConte
   const profileNote = hasValue && s.kind === 'profile' ? s.profileNote ?? null : null;
   const note = split.note ? `${split.note[0]!.toUpperCase()}${split.note.slice(1)}` : profileNote;
   const canWorkbench = s.kind === 'profile' && (s.profileChart?.length ?? 0) >= 2;
-  const copyText = hasValue ? `${s.name}: ${measurementRowText({ value: raw, volumeBaseLevel: s.volumeBaseLevel })}${profileNote ? `, ${profileNote}` : ''}${caveat ? ` (${caveat})` : ''}` : null;
+  const copyText = hasValue ? `${s.name}: ${measurementRowText({ ...s, value: raw })}${profileNote ? `, ${profileNote}` : ''}${caveat ? ` (${caveat})` : ''}` : null;
   return { id: s.id, kind: s.kind, name: s.name, value, note, status, caveat, copyText, canClip: s.kind === 'box', canWorkbench };
 }
 
 /**
- * The row as the Measurements panel prints it: the headline and, for a polygon
- * volume, the base-level clause under it. The copied text and the PDF report's
+ * The row as the Measurements panel prints it: the headline and, for a volume,
+ * the base-level clause and any equal-area base under it. The copied text and the PDF report's
  * measurement rows take this, so all three say the same thing.
  */
-export function measurementRowText(s: Pick<MeasurementSummary, 'value' | 'volumeBaseLevel'>): string {
-  return s.volumeBaseLevel ? `${s.value} · ${s.volumeBaseLevel}` : s.value;
+export function measurementRowText(s: Pick<MeasurementSummary, 'value' | 'volumeBaseLevel' | 'volumeEqualAreaBase'>): string {
+  return [s.value, s.volumeBaseLevel, s.volumeEqualAreaBase].filter(Boolean).join(' · ');
 }

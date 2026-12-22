@@ -319,13 +319,24 @@ export function classifyDensity(
     candidate = Number.NaN;
   }
   if (!Number.isFinite(candidate) || candidate <= 0) return 'unknown';
-  // Thresholds in points per cubic metre. The bands are deliberately
-  // wide so a typical drone scan reads as Dense, a typical airborne
-  // scan reads as Moderate, and an interior terrestrial scan reads as
-  // Very Dense — without claiming survey-grade accuracy.
-  if (candidate < 4) return 'sparse';
-  if (candidate < 40) return 'moderate';
-  if (candidate < 400) return 'dense';
+  return densityBand(candidate, VOLUMETRIC_DENSITY_BANDS);
+}
+
+/**
+ * Band edges in points per cubic metre. The bands are deliberately wide so a
+ * typical drone scan reads as Dense, a typical airborne scan reads as Moderate,
+ * and an interior terrestrial scan reads as Very Dense, without claiming
+ * survey-grade accuracy.
+ */
+export const VOLUMETRIC_DENSITY_BANDS = [4, 40, 400] as const;
+
+/** Band edges in points per square metre; see {@link classifyArealDensity}. */
+export const AREAL_DENSITY_BANDS = [2, 8, 50] as const;
+
+function densityBand(d: number, [moderate, dense, veryDense]: readonly [number, number, number]): DensityBucket {
+  if (d < moderate) return 'sparse';
+  if (d < dense) return 'moderate';
+  if (d < veryDense) return 'dense';
   return 'very-dense';
 }
 
@@ -344,10 +355,7 @@ export type DensityBasis = 'areal' | 'volumetric' | 'none';
  */
 export function classifyArealDensity(pointsPerM2: number): DensityBucket {
   if (!Number.isFinite(pointsPerM2) || pointsPerM2 <= 0) return 'unknown';
-  if (pointsPerM2 < 2) return 'sparse';
-  if (pointsPerM2 < 8) return 'moderate';
-  if (pointsPerM2 < 50) return 'dense';
-  return 'very-dense';
+  return densityBand(pointsPerM2, AREAL_DENSITY_BANDS);
 }
 
 /**

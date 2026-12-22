@@ -27,7 +27,7 @@
  */
 
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
-import { BUCKETS, NESTED_TEST_DIRS, bucketOf } from './lib/testBuckets.mjs';
+import { BUCKETS, NESTED_TEST_DIRS, bucketOf, gdalBucketsFor } from './lib/testBuckets.mjs';
 import { FILE_LIST_ENV, vitestRunArgs, writeFileList } from './lib/vitestFileList.mjs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -69,7 +69,14 @@ if (arg === '--verify') {
     console.log(`tests/${dir}/ → ${bucket} (explicit)`);
   }
   console.log(`total: ${total} / ${files.length} — partition ${ok ? 'OK' : 'BROKEN'}`);
-  process.exit(ok ? 0 : 1);
+  let misplaced = 0;
+  for (const f of files) {
+    const allowed = gdalBucketsFor(readFileSync(join(TESTS_DIR, f), 'utf8'));
+    if (!allowed || allowed.includes(bucketOf(f))) continue;
+    misplaced++;
+    console.error(`tests/${f} is in the ${bucketOf(f)} bucket; the GDAL tools it needs are in: ${allowed.join(', ')}. Rename the file.`);
+  }
+  process.exit(ok && misplaced === 0 ? 0 : 1);
 }
 
 // `--list` prints one `<bucket>\t<file>` line per test file. It exists so a

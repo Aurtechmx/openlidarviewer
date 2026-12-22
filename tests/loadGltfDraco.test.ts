@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { loadGltf } from '../src/io/loadGltf';
 import { LoadError, describeLoadError } from '../src/io/loadErrors';
 import { DRACO, assembleGlb, dracoDoc, encodeDraco } from './helpers/dracoGlb';
+import { floatPoints } from './helpers/meshoptGlb';
 
 const fixture = (name: string): ArrayBuffer => {
   const b = readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
@@ -210,9 +211,16 @@ describe('loadGltf: Draco refusals', () => {
     expect(err.category).toBe('memory-constraint');
   });
 
-  test('meshopt compression is still refused', async () => {
-    const err = await refusal(assembleGlb({ asset: { version: '2.0' }, extensionsRequired: ['EXT_meshopt_compression'] }, new Uint8Array(0)));
-    expect(err.category).toBe('unsupported-format');
-    expect(describeLoadError(err)).toMatch(/meshopt compression, which this viewer does not decode/);
+  test('a damaged Draco stream inside a meshopt file is refused with the Draco reason', async () => {
+    const { file, rest } = await floatPoints(quad.positions);
+    const encoded = await encodeDraco(quad);
+    const bufferView = file.plainView(encoded.bytes.slice().fill(0xff, 12));
+    file.accessors.push({ componentType: 5126, type: 'VEC3', count: 4 });
+    (rest.meshes as { primitives: object[] }[])[0].primitives.push({
+      attributes: { POSITION: 1 }, extensions: { [DRACO]: { bufferView, attributes: encoded.ids } },
+    });
+    const err = await refusal(file.build(rest));
+    expect(err.category).toBe('malformed-file');
+    expect(describeLoadError(err)).toMatch(/Draco data that cannot be decoded/);
   });
 });

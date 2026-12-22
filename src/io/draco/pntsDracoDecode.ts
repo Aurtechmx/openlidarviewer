@@ -12,8 +12,9 @@
  * Loaded only for a tile that carries the extension.
  */
 import { LoadError } from '../loadErrors';
-import { getDracoDecoder, type DracoAttribute, type DracoDecoder, type DracoGeometry, type DracoModule } from './dracoDecoderModule';
+import { dracoMemoryRefused, getDracoDecoder, withDracoMemoryLimit, type DracoAttribute, type DracoDecoder, type DracoGeometry, type DracoModule } from './dracoDecoderModule';
 import { dequantize, quantizationOf, quantizationStep } from './dracoQuantization';
+import { readDracoPointCloudHeader, type DracoPointCloudHeader } from './dracoPointCloudHeader';
 
 /** The feature-table semantics the extension may compress. */
 export type PntsDracoSemantic = 'POSITION' | 'RGBA' | 'RGB' | 'NORMAL' | 'BATCH_ID';
@@ -47,60 +48,6 @@ function bad(message: string): never {
   throw new LoadError('malformed-file', `PNTS: ${message}`);
 }
 
-/** The Draco header fields read before the decoder runs. */
-export interface DracoPointCloudHeader {
-  readonly versionMajor: number;
-  readonly versionMinor: number;
-  /** 0 sequential, 1 kd-tree. */
-  readonly method: number;
-  /** The point count the stream declares. */
-  readonly points: number;
-}
-
-/** Bytes of the header plus the int32 point count that follows it. */
-const DRACO_HEADER_BYTES = 15;
-/** The flags bit that says metadata follows the header. */
-const DRACO_METADATA_FLAG = 0x8000;
-/** The newest point-cloud bitstream minor version for major version 2. */
-const DRACO_POINT_CLOUD_MINOR_MAX = 3;
-const DRACO_POINT_CLOUD = 0;
-const DRACO_SEQUENTIAL = 0;
-const DRACO_KD_TREE = 1;
-
-/**
- * Read a Draco point-cloud header: the magic 'DRACO', the major and minor
- * bitstream version, the encoder type, the method, the uint16 flags and, for
- * a version 2 point cloud with no metadata, the int32 point count at byte 11.
- *
- * The decoder sizes its memory from that point count, so the count is
- * compared with POINTS_LENGTH here, before the decoder is loaded or called.
- * A stream that is not a version 2.0 to 2.3 point cloud, uses another
- * method, or carries metadata (which sits between the flags and the point
- * count) is refused, because its point count cannot be read here.
- */
-export function readDracoPointCloudHeader(stream: Uint8Array, pointsLength: number): DracoPointCloudHeader {
-  if (stream.byteLength < DRACO_HEADER_BYTES) bad('the Draco stream is shorter than its header.');
-  const view = new DataView(stream.buffer, stream.byteOffset, DRACO_HEADER_BYTES);
-  const magic = String.fromCharCode(stream[0], stream[1], stream[2], stream[3], stream[4]);
-  if (magic !== 'DRACO') bad('the Draco stream does not start with the DRACO header.');
-  const versionMajor = view.getUint8(5);
-  const versionMinor = view.getUint8(6);
-  if (versionMajor !== 2 || versionMinor > DRACO_POINT_CLOUD_MINOR_MAX) {
-    bad(`the Draco stream is bitstream version ${versionMajor}.${versionMinor}; versions 2.0 to 2.3 are read.`);
-  }
-  if (view.getUint8(7) !== DRACO_POINT_CLOUD) bad('the Draco stream is not a point cloud.');
-  const method = view.getUint8(8);
-  if (method !== DRACO_SEQUENTIAL && method !== DRACO_KD_TREE) {
-    bad(`the Draco stream uses encoding method ${method}; sequential and kd-tree are read.`);
-  }
-  if (view.getUint16(9, true) & DRACO_METADATA_FLAG) bad('the Draco stream carries metadata, which is not read.');
-  const points = view.getInt32(11, true);
-  if (points !== pointsLength) {
-    bad(`the Draco stream holds ${points} points where POINTS_LENGTH is ${pointsLength}.`);
-  }
-  return { versionMajor, versionMinor, method, points };
-}
-
 /** Copy one attribute out of the decoder's memory as `dataType`. */
 function copyAttribute(
   draco: DracoModule,
@@ -123,12 +70,39 @@ function copyAttribute(
   }
 }
 
+/** Decoder memory a decode may use whatever its size: the module starts at 16 MiB. */
+const DECODER_BASE_BYTES = 48 * 2 ** 20;
+
+/**
+ * The most decoder memory a stream may take. Ordinary streams measured from
+ * 1,000 to 1,000,000 points stay under 16 MiB plus 0.8 times `charge`: the
+ * stream, every attribute at its stored size plus four bytes a component, and
+ * four bytes a component copied out. The limit is 48 MiB plus twice that. A
+ * stream can declare symbol tables far larger than itself, and those are read
+ * only inside the decoder, so the limit is what refuses them.
+ */
+export function dracoMemoryLimit(stream: Uint8Array, header: DracoPointCloudHeader): number {
+  let perPoint = 0;
+  for (const a of header.attributes) perPoint += a.bytesPerPoint + 8 * a.components;
+  return DECODER_BASE_BYTES + 2 * (stream.byteLength + header.points * perPoint);
+}
+
 /** Decode the stream and return the attributes the request names. */
 export async function decodePntsDraco(request: PntsDracoRequest): Promise<PntsDracoAttributes> {
-  const { ids, pointsLength } = request;
-  readDracoPointCloudHeader(request.stream, pointsLength);
+  const header = readDracoPointCloudHeader(request.stream, request.pointsLength);
   const draco = await getDracoDecoder();
   request.signal?.throwIfAborted();
+  const limit = dracoMemoryLimit(request.stream, header);
+  const run = withDracoMemoryLimit(draco, limit, () => decodeStream(draco, request));
+  if (run.overLimit) {
+    bad(`the Draco stream needs more than ${Math.floor(limit / 2 ** 20)} MiB of decoder memory, far more than a tile of its size takes.`);
+  }
+  return run.value;
+}
+
+/** The decode itself. It does not yield, so the memory limit covers all of it. */
+function decodeStream(draco: DracoModule, request: PntsDracoRequest): PntsDracoAttributes {
+  const { ids, pointsLength } = request;
   const data = new Int8Array(request.stream.buffer, request.stream.byteOffset, request.stream.byteLength);
   const decoder = new draco.Decoder();
   let geometry: DracoGeometry | undefined;
@@ -221,7 +195,9 @@ export async function decodePntsDraco(request: PntsDracoRequest): Promise<PntsDr
     request.signal?.throwIfAborted();
     return { positions, positionStep, colors, normals, batchIds };
   } finally {
-    if (geometry) draco.destroy(geometry);
-    draco.destroy(decoder);
+    if (!dracoMemoryRefused(draco)) {
+      if (geometry) draco.destroy(geometry);
+      draco.destroy(decoder);
+    }
   }
 }

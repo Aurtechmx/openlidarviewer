@@ -262,17 +262,18 @@ test('assigning a code LAS 1.4 cannot describe selects LAS 1.2 and says why befo
   const las12 = dialog.locator('.olv-bc-pill', { hasText: 'LAS 1.2' });
   await expect(las14).toHaveClass(/is-active/);
 
-  // State Plane (California zone 5, US survey feet) has no stored WKT.
+  // NAD27 / Michigan Central has no WKT1 form.
   await dialog.locator('.olv-bc-pill', { hasText: 'Assign EPSG' }).click();
-  await dialog.locator('.olv-bc-input').fill('2229');
+  await dialog.locator('.olv-bc-input').fill('6201');
   await expect(las14).toBeDisabled();
-  await expect(las14).toHaveAttribute('title', /no definition for EPSG:2229/);
+  await expect(las14).toHaveAttribute('title', /no definition for EPSG:6201/);
   await expect(las12).toHaveClass(/is-active/);
-  await expect(dialog.locator('.olv-bc-format-note')).toContainText('LAS 1.4 needs the CRS as WKT, and this build has no definition for EPSG:2229');
+  await expect(dialog.locator('.olv-bc-format-note')).toContainText('LAS 1.4 needs the CRS as WKT, and this build has no definition for EPSG:6201');
   await expect(dialog.locator('.olv-bc-format-note')).toContainText('LAS 1.2 is selected.');
 
-  // A code it can write brings LAS 1.4 back.
-  await dialog.locator('.olv-bc-input').fill('32613');
+  // A code it can write, here State Plane California zone 5 in US survey feet,
+  // brings LAS 1.4 back.
+  await dialog.locator('.olv-bc-input').fill('2229');
   await expect(las14).toBeEnabled();
   await expect(las14).toHaveClass(/is-active/);
 });

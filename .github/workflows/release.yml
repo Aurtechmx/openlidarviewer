@@ -98,10 +98,11 @@ jobs:
     # Measured basis: on a hosted runner the static gate takes about 11 minutes
     # and the deterministic e2e suite (651 tests on two workers, one retry)
     # takes more than 50, before the docs build, audit, coverage and packaging.
-    # Hosted coverage alone took about 30 minutes. The suite has since grown to
-    # 842 tests, so 200 minutes keeps room for a slow runner. The scheduled
+    # Hosted coverage of the whole suite, which this gate runs in one piece,
+    # takes over 90 minutes. The deterministic suite has since grown to 842
+    # tests, so 270 minutes keeps room for a slow runner. The scheduled
     # mutation workflow carries its own, larger budget.
-    timeout-minutes: 200
+    timeout-minutes: 270
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

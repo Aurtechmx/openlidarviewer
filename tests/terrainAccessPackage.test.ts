@@ -329,6 +329,18 @@ describe('georeferenced export', () => {
     expect(() => extractEntry(buildTerrainAccessPackage(runOf(), { basename: 'ta', crsName: 'EPSG:32610', worldOrigin: null }), 'ta.prj')).toThrow();
   });
 
+  it('writes no .prj from a code whose unit the scan contradicts, and says why', () => {
+    const opts = { basename: 'ta', crsName: 'EPSG:2229',
+      worldOrigin: { x: 6500000, y: 1900000 }, gridPlacement: { originH1: 0, originH2: 0, cellSize: 1 } };
+    const zip = buildTerrainAccessPackage(runOf(), { ...opts, linearUnit: 'unknown' });
+    expect(() => extractEntry(zip, 'ta.prj')).toThrow();
+    expect(() => extractEntry(zip, 'ta-traversability.prj')).toThrow();
+    expect(textOf(zip, 'ta-README.txt')).toContain('.prj           not written. EPSG:2229 is defined in US survey feet, but the source does not confirm that unit');
+    const agreed = buildTerrainAccessPackage(runOf(), { ...opts, linearUnit: 'us-survey-foot' });
+    expect(textOf(agreed, 'ta.prj')).toBe(wktForEpsg(2229));
+    expect(textOf(agreed, 'ta-README.txt')).not.toContain('not written. EPSG');
+  });
+
   it('states the raster cell size with its unit', () => {
     const placed = textOf(buildTerrainAccessPackage(runOf(), {
       basename: 'ta', worldOrigin: { x: 400123.5, y: 3600456.25 }, gridPlacement: { originH1: 0, originH2: 0, cellSize: 1 },

@@ -72,6 +72,8 @@ const GEOKEY_ONLY: ReadonlyArray<[number, string, [number, number, number]]> = [
   [26912, 'NAD83 / UTM zone 12N', [500000, 4000000, 100]],
   [32633, 'WGS 84 / UTM zone 33N', [400000, 5600000, 100]],
   [2154, 'RGF93 v1 / Lambert-93', [650000, 6860000, 100]],
+  [28992, 'Amersfoort / RD New', [150000, 450000, 100]],
+  [26945, 'NAD83 / California zone 5', [2000000, 600000, 100]],
 ];
 
 describe('GeoKey-only source CRS, kept, LAS 1.4: WKT record and bit 4', () => {
@@ -128,24 +130,24 @@ describe('source WKT', () => {
 });
 
 describe('no WKT can be produced: refused, never "kept"', () => {
-  it('EPSG:2231 (NAD83 / Colorado North (ftUS)) from GeoKeys: LAS 1.4 refused, LAS 1.2 still offered', () => {
-    const crs = geotiffCrs(2231, 'NAD83 / Colorado North (ftUS)', { linearUnit: 'us-survey-foot', linearUnitToMetres: 1200 / 3937 });
+  it('EPSG:6201 (NAD27 / Michigan Central, no WKT1 form) from GeoKeys: LAS 1.4 refused, LAS 1.2 still offered', () => {
+    const crs = geotiffCrs(6201, 'NAD27 / Michigan Central', { linearUnit: 'us-survey-foot', linearUnitToMetres: 1200 / 3937 });
     for (const rgb of [false, true]) {
       const { file, report } = convertCloud(cloud(crs, rgb), { format: 'las14', crsMode: 'keep' });
       expect(file).toBeNull();
       expect(report.ok).toBe(false);
-      expect(messages(report)).toMatch(/LAS 1\.4 was not written\. Point formats 6 to 10 require the coordinate system as OGC WKT, and this build has no verified WKT definition for EPSG:2231\. Choose LAS 1\.2/);
+      expect(messages(report)).toMatch(/LAS 1\.4 was not written\. Point formats 6 to 10 require the coordinate system as OGC WKT, and this build has no verified WKT definition for EPSG:6201\. Choose LAS 1\.2/);
       expect(messages(report)).not.toMatch(/kept/);
     }
     // LAS 1.2 is the existing explicit choice, and it records the code as GeoKeys.
     const las12 = convertCloud(cloud(crs, false), { format: 'las', crsMode: 'keep' });
     expect(las12.report.ok).toBe(true);
-    expect(geoKeys(las12.file!.bytes).get(3072)).toBe(2231);
+    expect(geoKeys(las12.file!.bytes).get(3072)).toBe(6201);
   });
 
   it('the writer itself refuses rather than clearing bit 4 over GeoKeys', () => {
     const g = { count: 1, x: Float64Array.of(1), y: Float64Array.of(1), z: Float64Array.of(1) };
-    expect(() => writeLas14(g, { epsg: 2231 })).toThrow(LasCrsError);
+    expect(() => writeLas14(g, { epsg: 6201 })).toThrow(LasCrsError);
   });
 
   it.each([false, true])('refuses a download with no CRS (RGB: %s)', (rgb) => {

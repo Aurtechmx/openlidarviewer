@@ -91,6 +91,41 @@ export function outsideSharePercent(fraction: number): string {
   return limitSharePercent(fraction, [[10, inside < EXTENT_MEASURED_MIN], [40, inside < EXTENT_PREVIEW_MIN]]);
 }
 
+/**
+ * Share of the fill above which the difference between a lasso volume's base
+ * and its equal-area base is stated: the relative error above which a
+ * stockpile volume is not graded high confidence.
+ */
+export const EQUAL_AREA_MIN_FILL_SHARE = 0.05;
+
+/** What the effect of an equal-area base on a lasso volume is read from, in native units. */
+export interface EqualAreaBaseFigures {
+  readonly fill?: number;
+  readonly footprintArea: number;
+  readonly excludedFraction?: number;
+  /** Equal-area base minus the base the volume was measured on. */
+  readonly equalAreaBaseOffset?: number;
+}
+
+/**
+ * About how much an equal-area base would change the fill, in whole percent of
+ * it: the height difference over the area the volume covers. Undefined when no
+ * equal-area base was kept, the volume is withheld or empty, a value is not
+ * finite, or the effect rounds to zero.
+ */
+export function equalAreaFillPercent(v: EqualAreaBaseFigures): number | undefined {
+  if (v.equalAreaBaseOffset === undefined || v.fill === undefined || !(v.fill > 0)) return undefined;
+  const share = (Math.abs(v.equalAreaBaseOffset) * v.footprintArea * (1 - (v.excludedFraction ?? 0))) / v.fill;
+  const pct = Math.round(share * 100);
+  return Number.isFinite(pct) && pct > 0 ? pct : undefined;
+}
+
+/** The clause a lasso volume carries when its density moves its base, or undefined. */
+export function equalAreaBaseClause(v: EqualAreaBaseFigures): string | undefined {
+  const pct = equalAreaFillPercent(v);
+  return pct === undefined ? undefined : `uneven point density: an equal-area base changes the fill by about ${pct}%`;
+}
+
 /** Lasso grid reasons for the two extent tiers below measured. */
 export const EXTENT_REFUSED_REASON = 'insufficient observations';
 export const EXTENT_PREVIEW_REASON = 'footprint gaps';

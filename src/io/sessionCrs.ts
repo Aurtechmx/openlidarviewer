@@ -92,9 +92,16 @@ export function parseResolvedCrs(v: unknown): SerializedResolvedCrs | null {
     // compound-CRS session reopened with its geometry intact and the metadata
     // needed to interpret its heights silently gone.
     ...(isFiniteNumber(v.verticalEpsg) ? { verticalEpsg: v.verticalEpsg } : {}),
+    ...(v.verticalEpsgFromName === true ? { verticalEpsgFromName: true as const } : {}),
     ...(typeof v.verticalDatum === 'string' && v.verticalDatum.length > 0
       ? { verticalDatum: v.verticalDatum }
       : {}),
+    ...(typeof v.verticalGeoid === 'string' && v.verticalGeoid.length > 0 ? { verticalGeoid: v.verticalGeoid } : {}),
+    ...(typeof v.verticalReferenceConflict === 'string' && v.verticalReferenceConflict.length > 0
+      ? { verticalReferenceConflict: v.verticalReferenceConflict }
+      : {}),
+    // A depth axis under a code or name that does not say depth on its own.
+    ...(v.verticalAxisDown === true ? { verticalAxisDown: true as const } : {}),
     // A declared vertical unit that could not be read was saved as a
     // non-finite factor, which JSON writes as null. It comes back invalid
     // (NaN), never absent: absent would let heights borrow the horizontal unit.

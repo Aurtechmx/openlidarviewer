@@ -39,9 +39,10 @@ nothing.
 
 ## Range
 
-Geometric range is the distance from the setup to the return, computed in the
-scanner's own coordinates before registration and before the viewer recentres
-anything.
+Geometric range is the distance of a return from the zero point of the scan's
+own coordinates, computed before registration and before the viewer recentres
+anything. A PTX header can place the scanner away from that zero point; the
+range is then not the distance from the scanner.
 
 Where E57 declares a spherical range, that is kept separately as the source
 range. The two are different quantities and neither is called a measured range,

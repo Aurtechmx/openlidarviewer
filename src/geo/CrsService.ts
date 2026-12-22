@@ -1243,7 +1243,10 @@ export class CrsService {
     // dropping it let depths under an unlisted datum pass as heights.
     const vertical = {
       verticalEpsg: detected?.verticalEpsg,
+      ...(detected?.verticalEpsgFromName ? { verticalEpsgFromName: true as const } : {}),
       verticalDatum: detected?.verticalDatum,
+      ...(detected?.verticalGeoid ? { verticalGeoid: detected.verticalGeoid } : {}),
+      ...(detected?.verticalReferenceConflict ? { verticalReferenceConflict: detected.verticalReferenceConflict } : {}),
       verticalUnitToMetres: detected?.verticalUnitToMetres,
       ...(detected?.verticalLinearUnit !== undefined ? { verticalLinearUnit: detected.verticalLinearUnit } : {}),
       ...(detected?.verticalAxisDown ? { verticalAxisDown: true as const } : {}),

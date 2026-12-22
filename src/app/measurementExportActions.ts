@@ -10,7 +10,7 @@
  * orchestration is testable without the whole app.
  */
 
-import { positionStepsResolver } from './measurementPositionSteps';
+import { float32SourceOf, positionStepsResolver } from './measurementPositionSteps';
 import type { Measurement, MeasureUnitFrame, Vec3 } from '../render/measure/types';
 import type { GeoJsonLonLat, MeasurementExportContext } from '../export/measurementExport';
 import { spatialContextFrom, type SpatialUpAxis } from '../geo/SpatialContext';
@@ -28,6 +28,9 @@ import { resolveVerticalEpsg } from '../geo/height';
 import { geographicHeightAxis } from '../io/crs';
 import { UNIT_FACTORS } from '../units/units';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
+import type { SourceFloat32Step } from '../model/PointCloud';
+import type { Float32Source } from '../render/measure/geometry';
+import type { StreamingSource } from '../render/streaming/StreamingSource';
 import { SigningError } from '../export/reportSignature';
 import { reportSignerLabel, reportSigningRequested } from '../export/reportSigningState';
 
@@ -138,13 +141,17 @@ export interface ExportLayer {
   readonly projectOffset: readonly [number, number, number] | null;
   /** The CRS the layer's file declares, or null. */
   readonly crsName: string | null;
+  /** The file's 32-bit coordinates, or null when it stores finer ones. */
+  readonly float32?: Float32Source | null;
 }
 
 /** The slice of the viewer the layer read needs. */
 export interface ExportLayerView {
   clouds(): readonly string[];
-  getCloud(id: string): { readonly name: string; readonly sourceOrigin: readonly [number, number, number]; readonly metadata?: { readonly crs?: { readonly name?: string } | null } | null } | undefined;
+  getCloud(id: string): { readonly name: string; readonly sourceOrigin: readonly [number, number, number]; readonly metadata?: { readonly crs?: { readonly name?: string } | null; readonly sourceFloat32?: SourceFloat32Step } | null } | undefined;
   layerProjectOffset(id: string): readonly [number, number, number] | null;
+  /** The open streamed source, or null. */
+  readonly streamingCloud?: Pick<StreamingSource, 'renderOrigin' | 'sourceFloat32'> | null;
 }
 
 /** The open layers of a viewer, read once for an export. */
@@ -153,9 +160,15 @@ export function exportLayersOf(v: ExportLayerView, stableIdFor: (viewerId: strin
   for (const id of v.clouds()) {
     const c = v.getCloud(id);
     if (!c) continue;
-    out.push({ viewerId: id, stableId: stableIdFor(id), name: c.name, sourceOrigin: c.sourceOrigin, projectOffset: v.layerProjectOffset(id), crsName: c.metadata?.crs?.name ?? null });
+    out.push({ viewerId: id, stableId: stableIdFor(id), name: c.name, sourceOrigin: c.sourceOrigin, projectOffset: v.layerProjectOffset(id), crsName: c.metadata?.crs?.name ?? null, float32: float32SourceOf(c) });
   }
   return out;
+}
+
+/** The step resolver over the open layers, or over the streamed source when no layer is open. */
+function stepsOver(deps: Pick<MeasurementExportActionDeps, 'layers'>, layers?: readonly ExportLayer[]): ReturnType<typeof positionStepsResolver> {
+  if (!deps.layers) return positionStepsResolver([]);
+  return positionStepsResolver(layers ?? exportLayersOf(deps.layers.view, deps.layers.stableIdFor), float32SourceOf(null, deps.layers.view.streamingCloud));
 }
 
 /** Where one measurement's points leave: the world offset to add, and its scans. */
@@ -507,7 +520,7 @@ export async function exportMeasurementsFile(
     // active must not zero a Z-up survey's heights.
     up,
     // A figure below the step its own layer holds positions at is withheld.
-    positionSteps: positionStepsResolver(layers),
+    positionSteps: stepsOver(deps, layers),
     unitToMetres: owned ? owned.unitToMetres : snap.unitToMetres,
     verticalUnitToMetres: owned ? owned.verticalUnitToMetres : snap.verticalUnitToMetres,
     crsName: geo.crsName,
@@ -820,7 +833,7 @@ export async function exportMeasurementIntegrityReport(
     geographic,
     verticalRefused,
     verticalScaleInvalid,
-    positionStepsResolver(deps.layers ? exportLayersOf(deps.layers.view, deps.layers.stableIdFor) : []),
+    stepsOver(deps),
   );
   const out = await textToWrite(f.text, deps, signReportText);
   if (out === null) return;
@@ -868,7 +881,7 @@ export async function collectMeasurementFindings(
     return [];
   }
   const { measurementsToFindings } = await deps.loadMeasurementReport();
-  return measurementsToFindings(own, up, unitToMetres, verticalUnitToMetres, { positionSteps: positionStepsResolver(deps.layers ? exportLayersOf(deps.layers.view, deps.layers.stableIdFor) : []), geographic, unitsVerified, verticalRefused, verticalScaleInvalid });
+  return measurementsToFindings(own, up, unitToMetres, verticalUnitToMetres, { positionSteps: stepsOver(deps), geographic, unitsVerified, verticalRefused, verticalScaleInvalid });
 }
 
 /**

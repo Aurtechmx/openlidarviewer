@@ -14,6 +14,7 @@
 import type { Vec3 } from '../navMath';
 import { float32Spacing, PRECISION_BUDGET_M, formatPrecisionMetres } from '../../geo/inMemoryPrecision';
 import type { Measurement } from './types';
+import type { SourceFloat32Step } from '../../model/PointCloud';
 
 const EPSILON = 1e-9;
 
@@ -190,8 +191,9 @@ export function angleAtVertex(a: Vec3, vertex: Vec3, c: Vec3): number {
   if (!(length(ra) > tol) || !(length(rc) > tol)) return Number.NaN;
   const va = normalize(ra);
   const vc = normalize(rc);
-  const cosine = Math.min(1, Math.max(-1, dot(va, vc)));
-  return (Math.acos(cosine) * 180) / Math.PI;
+  // atan2 keeps its resolution near 0 and 180 degrees, where the arccosine of
+  // a cosine rounded to 1 cannot tell arms less than about 1e-8 rad apart.
+  return (Math.atan2(length(cross(va, vc)), dot(va, vc)) * 180) / Math.PI;
 }
 
 // ── slope ───────────────────────────────────────────────────────────────────
@@ -612,35 +614,58 @@ export function headlineUnresolved(kind: Measurement['kind'], unresolved: readon
   return HEADLINE_METRIC_KEYS[kind].some((k) => unresolved.includes(k));
 }
 
-/** The largest Float32 step, per axis and in source units, at a measurement's points. */
+/** The largest step, per axis and in source units, at a measurement's points. */
 export interface AxisSteps {
   readonly x: number;
   readonly y: number;
   readonly z: number;
+  /** The step of the file's own 32-bit coordinates, when it stores them so; the axes above are then no finer. */
+  readonly source?: { readonly x: number; readonly y: number; readonly z: number };
+}
+
+/** The 32-bit coordinates of a layer's file: their step, and the origin the layer's buffer is held from. */
+export interface Float32Source extends SourceFloat32Step {
+  readonly origin: readonly [number, number, number];
+}
+
+/** The step of the file's own coordinate along `axis` at the buffer value `held`. */
+function sourceStepAt(source: Float32Source, axis: 0 | 1 | 2, held: number): number {
+  const largest = source.step[axis];
+  if (largest === 0 || !source.zero) return largest;
+  return Math.min(largest, float32Spacing(held + source.origin[axis] - source.zero[axis]));
 }
 
 /**
- * The step each axis is held at across `points`, given the placement offset
- * between the layer's buffer and the frame the points are in. Null when a point
- * is not finite.
+ * The step each axis is known at across `points`, given the placement offset
+ * between the layer's buffer and the frame the points are in: the coarser of
+ * the step the buffer holds and, for a file of 32-bit coordinates, the step of
+ * the file's own values. Null when a point is not finite.
  */
-export function positionSteps(points: readonly Vec3[], offset: Vec3 | null | undefined): AxisSteps | null {
+export function positionSteps(points: readonly Vec3[], offset: Vec3 | null | undefined, source?: Float32Source | null): AxisSteps | null {
   let x = 0, y = 0, z = 0;
+  let fx = 0, fy = 0, fz = 0;
   for (const p of points) {
-    const sx = float32Spacing(p[0] - (offset?.[0] ?? 0));
-    const sy = float32Spacing(p[1] - (offset?.[1] ?? 0));
-    const sz = float32Spacing(p[2] - (offset?.[2] ?? 0));
+    const hx = p[0] - (offset?.[0] ?? 0), hy = p[1] - (offset?.[1] ?? 0), hz = p[2] - (offset?.[2] ?? 0);
+    const sx = float32Spacing(hx), sy = float32Spacing(hy), sz = float32Spacing(hz);
     if (!Number.isFinite(sx) || !Number.isFinite(sy) || !Number.isFinite(sz)) return null;
     x = Math.max(x, sx); y = Math.max(y, sy); z = Math.max(z, sz);
+    if (source) {
+      fx = Math.max(fx, sourceStepAt(source, 0, hx));
+      fy = Math.max(fy, sourceStepAt(source, 1, hy));
+      fz = Math.max(fz, sourceStepAt(source, 2, hz));
+    }
   }
-  return { x, y, z };
+  if (!source) return { x, y, z };
+  return { x: Math.max(x, fx), y: Math.max(y, fy), z: Math.max(z, fz), source: { x: fx, y: fy, z: fz } };
 }
 
 /** The larger of two step sets, axis by axis: a measurement spanning layers is held at the coarser. */
 export function coarserSteps(a: AxisSteps | null, b: AxisSteps | null): AxisSteps | null {
   if (!a) return b;
   if (!b) return a;
-  return { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y), z: Math.max(a.z, b.z) };
+  const s = a.source, t = b.source;
+  const source = s && t ? { x: Math.max(s.x, t.x), y: Math.max(s.y, t.y), z: Math.max(s.z, t.z) } : s ?? t;
+  return { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y), z: Math.max(a.z, b.z), ...(source ? { source } : {}) };
 }
 
 /** The steps in metres along the horizontal plane, the up axis, and in space. */
@@ -782,9 +807,18 @@ export function unresolvedMetricKeys(
   return [...out];
 }
 
+/** True when the file's own coordinates set the coarsest step, so loading less of it gives nothing finer. */
+export function limitedBySource(steps: AxisSteps, up: Vec3, unitToMetres: number, verticalToMetres = unitToMetres): boolean {
+  return steps.source !== undefined &&
+    linearSteps(steps.source, up, unitToMetres, verticalToMetres).spatial >= linearSteps(steps, up, unitToMetres, verticalToMetres).spatial;
+}
+
 /** The short form the Measure panel prints in place of a headline it cannot give. */
 export function unresolvedHeadline(steps: AxisSteps, up: Vec3, unitToMetres: number, verticalToMetres = unitToMetres): string {
   const s = linearSteps(steps, up, unitToMetres, verticalToMetres);
+  if (limitedBySource(steps, up, unitToMetres, verticalToMetres)) {
+    return `not resolved: this file stores 32-bit coordinates about ${formatPrecisionMetres(s.spatial)} apart, too coarse for this figure; open a version with 64-bit or scaled integer coordinates to measure it`;
+  }
   return `not resolved: this scan holds positions about ${formatPrecisionMetres(s.spatial)} apart, too coarse for this figure; load a smaller tile to measure it`;
 }
 
@@ -817,6 +851,12 @@ export function unresolvedKeysFor(
 /** Why some of a measurement's figures are withheld, for display and export. */
 export function unresolvedReason(steps: AxisSteps, up: Vec3, unitToMetres: number, verticalToMetres = unitToMetres): string {
   const s = linearSteps(steps, up, unitToMetres, verticalToMetres);
+  if (limitedBySource(steps, up, unitToMetres, verticalToMetres)) {
+    return (
+      `not resolved: this file stores 32-bit coordinates about ${formatPrecisionMetres(s.spatial)} apart, ` +
+      `too coarse to give this figure within ${formatPrecisionMetres(PRECISION_BUDGET_M)}. Open a version with 64-bit or scaled integer coordinates to measure it.`
+    );
+  }
   return (
     `not resolved: positions on this scan are held about ${formatPrecisionMetres(s.spatial)} apart, ` +
     `too coarse to give this figure within ${formatPrecisionMetres(PRECISION_BUDGET_M)}. Load a smaller tile of the source to measure it.`

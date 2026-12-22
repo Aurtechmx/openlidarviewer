@@ -72,15 +72,15 @@ AddType application/manifest+json .webmanifest
   # a deliberate deployer edit to that directive; see docs/usage.md.
 
   # ── Content-Security-Policy (ENFORCING) ──
-  # script-src is strict: 'self' + 'wasm-unsafe-eval' for the embedded laz-perf
-  # and Draco decoder WASM only, with no 'unsafe-eval', and there are no inline scripts, so script
+  # script-src is strict: 'self' + 'wasm-unsafe-eval' for the embedded laz-perf,
+  # Draco and meshopt decoder WASM only, with no 'unsafe-eval', and there are no inline scripts, so script
   # injection is blocked. The shipped glTF chunk still contains loaders.gl's
   # loadLibrary eval path and the gstatic.com and raw.githubusercontent.com Draco
   # decoder URLs; loadGltf turns that path off and decodes Draco with the decoder
   # bundled in the app, so it is not reached, and this
   # policy would block the eval and those hosts. Notes:
-  #   - 'wasm-unsafe-eval' is required for the laz-perf WASM (compiled from a
-  #     base64 blob, not fetched).
+  #   - 'wasm-unsafe-eval' is required for the laz-perf, Draco and meshopt WASM
+  #     (each compiled from text held in a script, not fetched).
   #   - worker-src is 'self' alone: every worker and the service worker is a
   #     file of this site, and none is started from a blob: or data: URL.
   #   - connect-src needs https: for remote dataset streaming (COPC/EPT range

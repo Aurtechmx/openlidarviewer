@@ -17,6 +17,9 @@ import {
   methodRef,
   methodTag,
 } from '../src/science/methodRegistry';
+import { applyContourShapeStyle, simplifyPolyline } from '../src/terrain/contour/contourShapeStyle';
+import { chaikinSmooth } from '../src/terrain/contour/smoothing';
+import type { ContourPolyline } from '../src/terrain/contour/stitchContours';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -121,14 +124,21 @@ describe('lookup + tag helpers', () => {
 // description of it was wrong, and a bump would have signalled that numbers
 // moved.
 describe('the contour generalization records describe the pass that runs', () => {
-  const styler = readFileSync(
-    new URL('../src/terrain/contour/contourShapeStyle.ts', import.meta.url),
-    'utf8',
-  );
-
   it('the styler really does apply both steps', () => {
     // If this stops being true the records below are the ones to correct.
-    expect(styler).toMatch(/chaikinSmooth\(\s*simplifyPolyline\(/);
+    const wave: ContourPolyline = {
+      value: 1,
+      closed: false,
+      vertices: Array.from({ length: 41 }, (_, i) =>
+        ({ x: i, y: 2 * Math.sin(i / 3), confidence: 90, grade: 'solid' as const, provBits: 1 })),
+    };
+    const simplified = simplifyPolyline(wave, 0.5);
+    expect(simplified.vertices.length).toBeLessThan(wave.vertices.length);
+    for (const generalizeMode of ['uniform', 'terrain-aware'] as const) {
+      const [out] = applyContourShapeStyle([wave], 'generalized', { cellSizeM: 1, generalizeMode });
+      expect(out.vertices).toEqual(chaikinSmooth(simplified, { iterations: 2 }).vertices);
+      expect(out.vertices).not.toEqual(simplified.vertices);
+    }
   });
 
   it.each([

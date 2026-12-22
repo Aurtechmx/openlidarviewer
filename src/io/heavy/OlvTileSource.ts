@@ -491,6 +491,8 @@ export interface PreviewCloudSourceOptions {
   readonly crs?: CrsInfo | null;
   /** Why the octree is incomplete; a preview while the index builds by default. */
   readonly incompleteReason?: string;
+  /** Called when the viewer lets go of the sample: the scan was closed, or another stream took its place. */
+  readonly onClose?: () => void;
 }
 
 /** A {@link StreamingSource} over a bounded, stratified preview sample. */
@@ -505,8 +507,10 @@ export class PreviewCloudSource implements StreamingSource {
   private readonly _sample: PreviewSample;
   private readonly _crs: CrsInfo | null;
   private readonly _localCube: Box6;
+  private readonly _onClose: (() => void) | undefined;
 
   constructor(options: PreviewCloudSourceOptions) {
+    this._onClose = options.onClose;
     this.id = options.id;
     this.name = options.name;
     this._sample = options.sample;
@@ -612,6 +616,7 @@ export class PreviewCloudSource implements StreamingSource {
   }
 
   async close(): Promise<void> {
-    // In-memory: nothing to release.
+    // In memory, so nothing to release.
+    this._onClose?.();
   }
 }

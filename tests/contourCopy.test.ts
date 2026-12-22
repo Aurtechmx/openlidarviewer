@@ -14,8 +14,15 @@ import {
   formatHonestValue,
   describeIntervalOption,
   recommendIntervalText,
+  METRIC_TOOLTIPS,
 } from '../src/terrain/contour/contourCopy';
 import type { IntervalGateResult, IntervalOption } from '../src/terrain/contour/intervalGate';
+
+describe('the VVA definition', () => {
+  it('names the percentile rule', () => {
+    expect(METRIC_TOOLTIPS.vva).toMatch(/95th percentile with linear interpolation, type 7/);
+  });
+});
 
 describe('formatHonestValue', () => {
   it('shows an explained dash when the value is absent', () => {

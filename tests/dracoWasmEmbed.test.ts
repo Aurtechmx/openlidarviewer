@@ -95,7 +95,7 @@ describe('draco3d decoder glue', () => {
 
   it('the app never points the decoder at a URL', () => {
     const src = readFileSync(join(ROOT, 'src/io/draco/dracoDecoderModule.ts'), 'utf8');
-    expect(src).toContain('wasmBinary: wasmBinary()');
+    expect(src).toContain('WebAssembly.instantiate(wasmBinary(), imports)');
     expect(src).not.toMatch(/locateFile|fetch\(|https?:\/\//);
   });
 });

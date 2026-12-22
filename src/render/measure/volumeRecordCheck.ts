@@ -395,9 +395,9 @@ export function savedVolumeFigures(v: Readonly<Record<string, unknown>> | Volume
 }
 
 /**
- * `rec` with its cut, fill, net, cross-check and coverage shares withheld
- * under `reason`. The measurement's reference height, footprint area, point
- * counts and method stay. `saved` is what to keep for recovery; it defaults
+ * `rec` with its cut, fill, net, cross-check, coverage shares and equal-area
+ * base withheld under `reason`. The measurement's reference height, footprint
+ * area, point counts and method stay. `saved` is what to keep for recovery; it defaults
  * to the record's own figures, and a record already holding saved figures
  * keeps those.
  */
@@ -406,7 +406,7 @@ export function withheldVolumeRecord(rec: VolumeRecord, reason: string, saved?: 
   const {
     fill: _f, cut: _c, net: _n, crossCheck: _cc,
     coverageFraction: _cv, interpolatedFraction: _i, excludedFraction: _e,
-    gridAuthority: _g, gridAuthorityReason: _gr, withheldFigures: prior,
+    gridAuthority: _g, gridAuthorityReason: _gr, withheldFigures: prior, equalAreaBaseOffset: _eq,
     ...rest
   } = rec;
   const kept = prior ?? saved ?? savedVolumeFigures(rec);

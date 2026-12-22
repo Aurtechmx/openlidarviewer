@@ -32,8 +32,8 @@ MIT stays under MIT, and the historical tags and archives are not rewritten.
 OpenLiDARViewer bundles and links against third-party open-source packages,
 fonts, and a WASM codec. These keep their own licenses, and their notices
 remain applicable. Every runtime component is compatible with AGPL-3.0-only.
-Most bundled libraries are MIT, among them three.js, loaders.gl, proj4, pdf-lib
-and @pdf-lib/fontkit. The LAZ codec (laz-perf), the Draco decoder (draco3d), the
+Most bundled libraries are MIT, among them three.js, loaders.gl, proj4, pdf-lib,
+@pdf-lib/fontkit and the meshopt decoder (meshoptimizer). The LAZ codec (laz-perf), the Draco decoder (draco3d), the
 PDF preview renderer (pdfjs-dist), apache-arrow and flatbuffers are Apache-2.0.
 pako is MIT and Zlib, and tslib is 0BSD. The fonts are under the SIL Open Font
 License 1.1. The full list, with versions and upstream links, is in

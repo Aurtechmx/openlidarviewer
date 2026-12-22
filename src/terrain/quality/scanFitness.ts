@@ -20,6 +20,7 @@
  */
 
 import { georefStatus } from '../../geo/georefStatus';
+import { groundDensityText } from './demAccuracyStandards';
 
 /** The fitness gate verdict carried in from the existing assessment. */
 export type FitnessStatus = 'Good' | 'Preview' | 'Limited' | 'Blocked';
@@ -334,9 +335,9 @@ function coverageDimension(f: number | null): FitnessDimension {
   return { key: 'coverage', label: 'Coverage', tone, summary };
 }
 
-/** Round a pts/m² figure the way the density line displays it. */
+/** A pts/m² figure as the density line displays it: whole from 100 up, no trailing zeros. */
 function densityRound(d: number): number {
-  return d >= 100 ? Math.round(d) : Math.round(d * 10) / 10;
+  return d >= 100 ? Math.round(d) : Number(groundDensityText(d));
 }
 
 /**

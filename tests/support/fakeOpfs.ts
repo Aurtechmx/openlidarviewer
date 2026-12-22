@@ -33,6 +33,8 @@ export interface FakeOpfsStats {
   bytesCopied: number;
   /** Bytes handed to a write() call, by either path. */
   bytesWritten: number;
+  /** The largest single write() call, by either path. */
+  largestWrite: number;
   writableOpens: number;
   syncOpens: number;
   fileMoves: number;
@@ -61,6 +63,10 @@ export interface FakeOpfsOptions {
   readonly syncAccessFails?: 'refused' | 'malformed';
   /** Expose `FileSystemFileHandle.move`. Chromium does; not every engine does. */
   readonly fileMove?: boolean;
+  /** Return a real `File` from `getFile()`, for code that hands the file on as a Blob. */
+  readonly blobFiles?: boolean;
+  /** Leave `createWritable` out, as Safari before 26 does. */
+  readonly noWritable?: boolean;
   /** Reject writes once the store holds this many bytes, as a quota would. */
   readonly quotaBytes?: number;
 }
@@ -104,6 +110,7 @@ export function fakeOpfs(options: FakeOpfsOptions = {}): FakeOpfs {
   const stats: FakeOpfsStats = {
     bytesCopied: 0,
     bytesWritten: 0,
+    largestWrite: 0,
     writableOpens: 0,
     syncOpens: 0,
     fileMoves: 0,
@@ -167,7 +174,7 @@ export function fakeOpfs(options: FakeOpfsOptions = {}): FakeOpfs {
 
     const handle: OpfsFileHandle = {
       getFile() {
-        return settle(() => makeFileView(file().data));
+        return settle(() => (options.blobFiles ? new File([file().data as BlobPart], name) as unknown as ReturnType<typeof makeFileView> : makeFileView(file().data)));
       },
       createWritable(opts) {
         return settle(() => {
@@ -194,6 +201,7 @@ export function fakeOpfs(options: FakeOpfsOptions = {}): FakeOpfs {
               return settle(() => {
                 chargeQuota(bytes.length);
                 stats.bytesWritten += bytes.length;
+                stats.largestWrite = Math.max(stats.largestWrite, bytes.length);
                 buf = writeAt(buf, bytes, pos);
                 pos += bytes.length;
               });
@@ -207,6 +215,8 @@ export function fakeOpfs(options: FakeOpfsOptions = {}): FakeOpfs {
         });
       },
     };
+
+    if (options.noWritable) delete (handle as Partial<OpfsFileHandle>).createWritable;
 
     if (options.syncAccess || options.syncAccessFails !== undefined) {
       handle.createSyncAccessHandle = (): Promise<OpfsSyncAccessHandle> => settle(() => {
@@ -235,6 +245,7 @@ export function fakeOpfs(options: FakeOpfsOptions = {}): FakeOpfs {
             if (closed) throw domError('InvalidStateError', 'closed');
             chargeQuota(bytes.length);
             stats.bytesWritten += bytes.length;
+            stats.largestWrite = Math.max(stats.largestWrite, bytes.length);
             const before = buf.length;
             buf = writeAt(buf, bytes, at?.at ?? 0);
             f.pending += buf.length - before;

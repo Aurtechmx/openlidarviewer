@@ -100,6 +100,19 @@ describe('review panel', () => {
     expect(findContaining(root, 'Its scan was opened without a hash check.')).toBeTruthy();
   });
 
+  it('says when a remote address leaves out part of the URL, and does not send the reader to it', async () => {
+    const remote = { address: 'https://h.test/download', headFingerprint: 'copc:v1:abc' };
+    const withRemote = (r: object) => manifest({ sources: [{ id: 'L1', name: 'north.copc.laz', sha256: null, sha256Note: 'streamed', remote: { ...remote, ...r } }] } as never);
+    const whole = await make({ m: withRemote({}) });
+    expect(findContaining(whole.root, 'Not included. Open it from its address.')).toBeTruthy();
+    const partial = await make({ m: withRemote({ addressPartial: true }) });
+    expect(findContaining(partial.root, 'https://h.test/download, shown without the query string or sign-in it was opened with.')).toBeTruthy();
+    expect(findContaining(partial.root, 'ask the sender for the full URL')).toBeTruthy();
+    expect(findContaining(partial.root, 'Open it from its address.')).toBeFalsy();
+    const preview = await make({ mode: 'preview', m: withRemote({ addressPartial: true }) });
+    expect(findContaining(preview.root, 'The recipient needs the full URL from you')).toBeTruthy();
+  });
+
   it('names a changed file and does not offer it', async () => {
     const { root, button } = await make({ failed: [{ path: 'attachments/photo.png', message: '"attachments/photo.png" does not match its recorded SHA-256.' }] });
     expect(findContaining(root, '2 of 3 files match their recorded SHA-256')).toBeTruthy();

@@ -137,10 +137,25 @@ export const WORKER_REGISTRY: readonly WorkerDeclaration[] = [
     clientModule: 'src/convert/lazWriteWorkerClient.ts',
   },
   {
+    id: 'pntsDraco',
+    workerModule: 'src/io/draco/pntsDracoWorker.ts',
+    workerChunk: 'pntsDracoWorker',
+    clientModule: 'src/io/draco/pntsDracoWorkerClient.ts',
+    // Reached through src/io/draco/lazyChunks.ts, which the live transform
+    // already leaves alone by the `lazyChunks.ts` entry in vite.config.ts.
+    pinClientChunk: true,
+  },
+  {
     id: 'sunNormals',
     workerModule: 'src/render/sunShading/sunNormalsWorker.ts',
     workerChunk: 'sunNormalsWorker',
     clientModule: 'src/render/sunShading/sunNormalsWorkerClient.ts',
+  },
+  {
+    id: 'scanUnpack',
+    workerModule: 'src/io/scanUnpackWorker.ts',
+    workerChunk: 'scanUnpackWorker',
+    clientModule: 'src/io/scanUnpackWorkerClient.ts',
   },
 ] as const;
 

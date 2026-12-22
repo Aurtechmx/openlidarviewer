@@ -39,12 +39,20 @@ whoever hosts it. Send privacy questions to info@aurtech.mx.
   the browser's origin-private file system. It can also keep computed terrain
   there for reuse across sessions. Clearing recovery data leaves these tile
   and terrain caches in place.
+- When a compressed archive (`.las.gz`, `.zip` or `.tar.gz`) decompresses to
+  more than 1 GiB, the viewer writes a full decompressed copy of its scan to the
+  same file system and deletes it when the scan closes. A closed tab or a crash
+  can leave the copy on disk; the viewer deletes it the next time it starts.
 - The viewer keeps settings such as theme and navigation preferences, and the
   local usage counts that Session Stats shows.
 - The viewer keeps the sheet style (Light, Dark or
   Classic) chosen for exports in local storage. When you ask it to, it also
   keeps the company, logo and people details for export sheets there. Neither
   is written to a session file.
+- A saved session file and a review package keep a remote scan's URL without
+  its user name, password, query string and fragment, so a key or token in
+  one of those parts is not written to them. The host and path stay, and so
+  does an S3 `versionId` in the query.
 - A service worker caches viewer files. Choosing "Make available offline"
   saves a more complete copy for offline use, and "Remove offline copy"
   removes it.

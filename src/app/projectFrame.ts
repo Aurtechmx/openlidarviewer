@@ -38,7 +38,7 @@ import {
 } from '../geo/ProjectSpatialFrame';
 import { knownSha256Field } from '../io/sourceFiles';
 import { remoteIdentity, strongEtagOf } from '../io/remoteSourceIdentity';
-import { sourceAddressOf } from '../model/sourceCredit';
+import { sourceAddressIsPartial, sourceAddressOf } from '../model/sourceCredit';
 import { loadSessionSourceGate } from '../lazyChunks';
 import type { DigestProgressUi, OpenSource, SourceDecisionRequest } from './sessionSourceGate';
 import type { LiveDigest } from '../io/sessionSourceIdentity';
@@ -502,7 +502,7 @@ function sessionSourceDeps(src: SessionImportSources, progress: () => DigestProg
       if (!s) return { sha256: null, note: 'not available' };
       const d = await (await loadSessionSourceGate()).openSourceDigest(s, progress());
       const remote = s.streamed
-        ? remoteIdentity(sourceAddressOf(s.key), (s.key as { readonly sourceDigest?: string | null }).sourceDigest, strongEtagOf(s.key))
+        ? remoteIdentity(sourceAddressOf(s.key), (s.key as { readonly sourceDigest?: string | null }).sourceDigest, strongEtagOf(s.key), sourceAddressIsPartial(s.key))
         : null;
       return { ...d, name: s.name, ...(remote ? { remote } : {}) };
     },

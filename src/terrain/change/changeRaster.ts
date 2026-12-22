@@ -27,6 +27,7 @@
  */
 
 import { chooseNoData, assertNoDataClear } from '../export/demNoData';
+import { epsgUnitConflict } from '../../convert/epsgUnitConflict';
 import { wktForEpsg } from '../../io/epsgWkt';
 import { linearUnitLabel, rasterHorizontalWkt, type CrsLinearUnit } from '../../io/crs';
 import type { EpochPointCounts } from './compareEpochs';
@@ -136,6 +137,8 @@ export interface ChangeRasterCrs {
   readonly name: string;
   readonly epsg?: number;
   readonly wkt?: string;
+  /** Horizontal unit the scan resolved to, 'unknown' when it is withheld. */
+  readonly linearUnit?: CrsLinearUnit;
   /** Height datum label, e.g. "NAVD88 height (ftUS)"; undefined = not declared. */
   readonly verticalDatum?: string;
   readonly verticalEpsg?: number;
@@ -259,7 +262,14 @@ export function changeRasterSidecars(input: ChangeRasterSidecarInput): ChangeRas
     );
   }
   if (crs.kind === 'projected' || crs.kind === 'geographic') {
-    const definition = crs.wkt?.trim() || wktForEpsg(crs.epsg) || null;
+    const own = crs.wkt?.trim();
+    // A definition built from the code states the code's unit, so it is used
+    // only where the scan's coordinates are in that unit.
+    const conflict = own ? null : epsgUnitConflict(crs.epsg ?? null, { unit: crs.linearUnit });
+    if (conflict) {
+      throw new ChangeRasterRefusal(`Difference raster not written: ${conflict} A .prj for the code would misplace the grid.`);
+    }
+    const definition = own || wktForEpsg(crs.epsg) || null;
     if (!definition) {
       throw new ChangeRasterRefusal(
         `Difference raster not written: no projection definition is available for the ${crs.kind} CRS "${crs.name}", so a .prj could not be written and the grid would be misplaced.`,

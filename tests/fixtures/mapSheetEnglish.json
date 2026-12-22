@@ -127,6 +127,10 @@
   "styled": "494cfb082e5a73d56a14a6bf75ac450accd20b89b156f2ab7f8780cafd4b3b6b",
   "classic": "d1aad41d5d0d7f2126b44f1b4740535780e00456f94ca7f68a0442e927759b12"
  },
+ "customLess": {
+  "styled": "a2ea6cd66c4804c474cd6934bb5b4bd2864c6b2de44de44930ef0a731ecb02e3",
+  "classic": "d9b7fed86236e6c6e1c613852022f900b0881915950b1e0cc99c0366e10f3c08"
+ },
  "customPlain": {
   "styled": "1c1b9363c15f1d2abf2c2aba21846e0dec366c5cb19a42afd8c5003d783f272c",
   "classic": "da03e2907ad41a0e46121ef160ab94d2e2f33dbfa8ede0c941b697b1377a848e"

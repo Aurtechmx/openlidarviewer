@@ -38,6 +38,7 @@ import {
   type TerrainStatus,
   type ExportReadinessStatus,
 } from '../contour/terrainAssessment';
+import { groundDensityText } from '../quality/demAccuracyStandards';
 import { readinessLine } from '../quality/readinessEngine';
 import { contourShapeStyleLabel, type ContourShapeStyle } from '../contour/contourShapeStyle';
 import { exportGate, EVIDENCE_REGISTRY } from '../../validation/evidenceRegistry';
@@ -330,6 +331,8 @@ export interface ExportProvenance {
    * generation config, so the deliverable names the exact tolerance it used.
    */
   readonly contourGeneralizeToleranceCells: number | null;
+  /** Contour lines simplified less than the style sets; absent when none are. */
+  readonly contourLinesSimplifiedLess?: number;
   /** Contour Studio purpose that produced this deliverable, or null. */
   readonly deliverablePurpose: string | null;
   /** Surface-quality verdict (Good / Preview / Limited / Blocked). */
@@ -412,7 +415,7 @@ export interface ExportProvenanceOptions {
   readonly classScope?: string | null;
   /**
    * Contour geometry method actually exported, as `id@version` (e.g.
-   * `olv.contour.analytical@2` or `olv.contour.generalize@1`). Set by Contour
+   * `olv.contour.analytical@2` or `olv.contour.generalize@2`). Set by Contour
    * Studio so a deliverable is self-describing; null otherwise.
    */
   readonly contourMethod?: string | null;
@@ -560,6 +563,7 @@ export function buildExportProvenance(
   // read from the real generation config so provenance can never drift from the
   // shipped geometry. Null unless the 'generalized' style actually ran.
   const generalizeToleranceCells = result.generationParams?.generalizeToleranceCells ?? null;
+  const linesSimplifiedLess = noLines ? 0 : result.generationParams?.contourLinesSimplifiedLess ?? 0;
 
   // Accuracy is present only when the hold-out validation measured an RMSEz;
   // otherwise the whole block is null (never a fabricated zero).
@@ -681,6 +685,7 @@ export function buildExportProvenance(
     contourStyleLabel: style ? contourShapeStyleLabel(style) : noLines ? 'none' : 'unknown',
     contourMethod: opts.contourMethod ?? null,
     contourGeneralizeToleranceCells: generalizeToleranceCells,
+    ...(linesSimplifiedLess > 0 ? { contourLinesSimplifiedLess: linesSimplifiedLess } : {}),
     deliverablePurpose: opts.deliverablePurpose ?? null,
     surfaceQuality: assessment.status,
     exportReadiness: readiness.tier,
@@ -950,6 +955,7 @@ export function processingManifestFromProvenance(
       ...(capturesTolerance
         ? { generalizeToleranceCells: p.contourGeneralizeToleranceCells as number }
         : {}),
+      ...(p.contourLinesSimplifiedLess ? { linesSimplifiedLess: p.contourLinesSimplifiedLess } : {}),
     };
     ops.push({
       method: p.contourMethod,
@@ -1068,6 +1074,7 @@ export function provenanceLines(p: ExportProvenance, opts?: { readonly notPlaced
     ...provenanceDigestFacts(p, { notPlaced: local }).map((f) => kv(f.key, f.value)),
     kv('Contour interval', contourIntervalValue),
     kv('Contour style', p.contourStyleLabel),
+    ...(p.contourLinesSimplifiedLess ? [kv('Lines simplified less', String(p.contourLinesSimplifiedLess))] : []),
     kv('Surface quality', p.surfaceQuality),
     // The "Tier — reason" formatting is the readiness engine's, so this stamp
     // and the Terrain Intelligence Report row can never word the verdict apart.
@@ -1091,7 +1098,7 @@ export function provenanceLines(p: ExportProvenance, opts?: { readonly notPlaced
     // stride-scaled, not the scan's all-returns point density.
     kv(
       'Ground density',
-      p.pointDensityPerM2 != null ? `${p.pointDensityPerM2.toFixed(1)} pts/m²` : 'unknown',
+      p.pointDensityPerM2 != null ? `${groundDensityText(p.pointDensityPerM2)} pts/m²` : 'unknown',
     ),
   ];
   // Coordinate-transform disclosure — present ONLY when the export path
@@ -1213,6 +1220,7 @@ export function provenanceJson(p: ExportProvenance): Record<string, unknown> {
     contourIntervalUnit: p.contourIntervalUnit ?? null,
     contourStyle: p.contourStyle,
     contourStyleLabel: p.contourStyleLabel,
+    ...(p.contourLinesSimplifiedLess ? { contourLinesSimplifiedLess: p.contourLinesSimplifiedLess } : {}),
     contourMethod: p.contourMethod,
     deliverablePurpose: p.deliverablePurpose,
     surfaceQuality: p.surfaceQuality,

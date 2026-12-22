@@ -842,7 +842,6 @@ const withBatchTableJson = (ft: Record<string, unknown>, btJson: Record<string, 
   assemble({ ftJson: ftJsonBytes(ft), ftBin: new Uint8Array(24), btJson: ftJsonBytes(btJson) });
 
 const DRACO = '3DTILES_draco_point_compression';
-const BATCH_DRACO_MESSAGE = 'PNTS Draco compression of batch-table properties is not supported in this build';
 
 describe('PNTS Draco perimeter', () => {
   it('refuses a Draco tile on the synchronous path, which cannot decode the stream', () => {
@@ -851,9 +850,12 @@ describe('PNTS Draco perimeter', () => {
     ).toThrow(/decodes through decodePnts/);
   });
 
-  it('refuses a batch table that declares the extension', () => {
+  it('refuses a batch table that declares the extension on a tile with no Draco stream, or without its properties', () => {
+    expect(() => parsePnts(withBatchTableJson(twoPoints, { extensions: { [DRACO]: { properties: { height: 1 } } } }))).toThrow(
+      /names properties, but the tile has no Draco stream/,
+    );
     expect(() => parsePnts(withBatchTableJson(twoPoints, { extensions: { [DRACO]: {} } }))).toThrow(
-      BATCH_DRACO_MESSAGE,
+      /3DTILES_draco_point_compression\.properties is not an object/,
     );
   });
 

@@ -192,6 +192,7 @@ notices are included below.
 | vite-plugin-javascript-obfuscator | ^3.1.0 | 3.1.0 | MIT | https://github.com/elmesutupu/vite-plugin-javascript-obfuscator |
 | @playwright/test | ^1.66.0 | 1.66.0 | Apache-2.0 | https://github.com/microsoft/playwright |
 | @types/three | ^0.187.0 | 0.187.0 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
+| meshoptimizer | 1.1.1 | 1.1.1 | MIT | https://github.com/zeux/meshoptimizer |
 | rollup-plugin-visualizer | ^7.3.0 | 7.3.0 | MIT | https://github.com/btd/rollup-plugin-visualizer |
 | @vitest/coverage-v8 | ^5.1.2 | 5.1.2 | MIT | https://github.com/vitest-dev/vitest |
 | @stryker-mutator/core | ^10.1.1 | 10.1.1 | Apache-2.0 | https://github.com/stryker-mutator/stryker-js |
@@ -297,6 +298,36 @@ Copyright 2015–2018 Christopher Brown.
 [MIT Licensed](https://chbrown.github.io/licenses/MIT/#2015-2018).
 
 The MIT permission text is reproduced below with the package notices.
+
+### meshoptimizer decoder
+
+The app contains two copies of the meshoptimizer decoder. three 0.187.0 ships
+the one from meshoptimizer 1.1 (`examples/jsm/libs/meshopt_decoder.module.js`),
+which decodes meshopt-compressed glTF and loads only for such a file.
+@loaders.gl/gltf 4.5.5 imports the one from meshoptimizer 1.2.0, which is in the
+glTF loader's code. Both carry the licence below.
+
+MIT License
+
+Copyright (c) 2016-2026 Arseny Kapoulkine
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ## License texts
 
@@ -624,7 +655,8 @@ taken from `validation/datasets/dataset-register.yaml`.
 ## EPSG coordinate-system parameters
 
 OpenLiDARViewer derives OGC WKT for a set of EPSG codes from their published
-parameters (`src/io/epsgWkt.ts`, `src/convert/epsg.ts`). The EPSG Geodetic
+parameters (`src/io/epsgWkt.ts`, `src/io/epsgWktTable.ts`,
+`src/io/epsgProjectedWktTable.ts`, `src/convert/epsg.ts`). The EPSG Geodetic
 Parameter Dataset is © International Association of Oil & Gas Producers (IOGP);
 see the EPSG Dataset Terms of Use at <https://epsg.org/terms-of-use.html>. IOGP
 does not endorse this software, and recipients of the derived parameters are

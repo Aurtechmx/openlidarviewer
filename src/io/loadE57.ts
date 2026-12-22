@@ -21,12 +21,13 @@ import type { E57DecodePlan } from './loadPlan';
 import { formatByteSize } from './formatByteSize';
 import { LoadError } from './loadErrors';
 import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID, PointCloud } from '../model/PointCloud';
-import type { CloudMetadata, IntensityScanMapping } from '../model/PointCloud';
+import type { CloudMetadata, IntensityScanMapping, SourceFloat32Step } from '../model/PointCloud';
 import { declaredCaptureFromSourceMetadata } from '../diagnostics/declaredCapture';
 import { formatSpecificationCrs } from '../geo/CoordinateTypes';
 import { crsFromEpsg, crsFromWkt } from './crs';
 import type { CrsInfo } from './crs';
 import { outputRecordFor, sanitizeAndRecenter } from './sanitizeCloud';
+import { coarserFloat32Step, largestFloat32Steps, placedFloat32Step } from './sourceFloat32';
 import { rgb16IsExact, type ChannelGap, type SourceIntensityFacts, type SourceSpectral } from './sourceSpectral';
 import { shortestFloat32 } from './pcdIntensity';
 import { remapFrames } from './organizedRangeRemap';
@@ -249,6 +250,21 @@ function rotate(
     py + w * ty + (z * tx - x * tz),
     pz + w * tz + (x * ty - y * tx),
   ];
+}
+
+/**
+ * The step of one scan's Cartesian fields declared as single-precision floats,
+ * under the scan's pose. Records flagged invalid are not points and do not count.
+ */
+function cartesianFloat32Step(scan: E57ScanData, invalid: Float64Array | undefined): SourceFloat32Step | undefined {
+  const single = (name: string): boolean => scan.fields.some((f) => f.name === name && f.type === 'float' && f.floatBytes === 4);
+  const stored: [boolean, boolean, boolean] = [single('cartesianX'), single('cartesianY'), single('cartesianZ')];
+  if (!stored.some(Boolean)) return undefined;
+  const cols = [scan.columns.cartesianX, scan.columns.cartesianY, scan.columns.cartesianZ];
+  const steps = largestFloat32Steps(scan.recordCount, (i, a) => (invalid && invalid[i] !== 0 ? NaN : cols[a][i]), stored);
+  const q = scan.pose?.rotation ?? [1, 0, 0, 0];
+  const t = scan.pose?.translation ?? [0, 0, 0];
+  return placedFloat32Step(steps, [...rotate(1, 0, 0, q), 0, ...rotate(0, 1, 0, q), 0, ...rotate(0, 0, 1, q), 0, ...t, 1]);
 }
 
 /**
@@ -810,6 +826,7 @@ function loadE57Sync(
   // scans[k]'s record range, posed or not (stations cover posed scans only).
   const scanRanges: { start: number; end: number }[] = [];
   const unposedScanNames: string[] = [];
+  let sourceFloat32: SourceFloat32Step | undefined;
   const intensityMappings: IntensityScanMapping[] = [];
   let intensityRescaled = false;
   let scanOrdinal = 0;
@@ -871,6 +888,8 @@ function loadE57Sync(
     const nX = normals ? col[normalKey(col, 'X')!] : undefined;
     const nY = normals ? col[normalKey(col, 'Y')!] : undefined;
     const nZ = normals ? col[normalKey(col, 'Z')!] : undefined;
+
+    if (!spherical) sourceFloat32 = coarserFloat32Step(sourceFloat32, cartesianFloat32Step(scan, invalid));
 
     for (let i = 0; i < scan.recordCount; i++) {
       // The invalid-state drop happens HERE, before sanitation, and it removes
@@ -1213,6 +1232,7 @@ function loadE57Sync(
       e57FullDecodeEstimateBytes: plan.fullDecodeEstimateBytes,
       ...(gpsTime ? { gpsTimeType: 'adjusted-standard' as const } : {}),
       ...(spectral ? { spectral } : {}),
+      ...(sourceFloat32 ? { sourceFloat32 } : {}),
     },
   });
 }

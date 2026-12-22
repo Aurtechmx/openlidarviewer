@@ -16,7 +16,7 @@ export interface SourceCredit {
   readonly tile: string | null;
   /** Acquisition date, year or period; null when not stated. */
   readonly period: string | null;
-  /** Address without credentials or signature, see {@link canonicalSource}. */
+  /** Address without credentials and query, see {@link canonicalSource}. */
   readonly source: string;
   readonly terms: string;
   readonly termsUrl: string | null;
@@ -25,15 +25,21 @@ export interface SourceCredit {
 /** What is known about where a layer came from. */
 interface LayerSource {
   readonly address: string | null;
+  /** True when `address` leaves out a query string, user name or password. */
+  readonly partial: boolean;
   readonly credits: readonly SourceCredit[];
 }
 
 const bound = new WeakMap<object, LayerSource>();
 const NONE: readonly SourceCredit[] = [];
 
-/** Record the address a layer was opened from and the credit it carries. */
+/** Record the address a layer was opened from, as {@link canonicalSource} keeps it, and the credit it carries. */
 export function bindSource(layer: object, address: string | null, credits: readonly SourceCredit[]): void {
-  bound.set(layer, { address: address === null ? null : canonicalSource(address), credits });
+  bound.set(layer, {
+    address: address === null ? null : canonicalSource(address),
+    partial: address !== null && canonicalSourceIsPartial(address),
+    credits,
+  });
 }
 
 /** Give a layer made from another its source. */
@@ -51,22 +57,46 @@ export function sourceAddressOf(layer: object): string | null {
   return bound.get(layer)?.address ?? null;
 }
 
-/** Query parameters that grant access and change between requests. The rest identify what is addressed. */
-const TRANSIENT = /^(x-amz-.*|x-goog-.*|awsaccesskeyid|googleaccessid|signature|expires|policy|key-pair-id|token|access_token|sas|sig|se|sp|sv|sr|st|spr|sip|skoid|sktid|skt|ske|sks|skv|sdd|ss|srt|api_?key|subscription-key)$/i;
+/** Whether the kept address of a layer leaves out part of the one it was opened from. */
+export function sourceAddressIsPartial(layer: object): boolean {
+  return bound.get(layer)?.partial ?? false;
+}
 
-/** An address with its credentials, signature and fragment removed, for comparing and keeping. */
+/** An S3 object version: names the data and grants no access. Other values are dropped. */
+const VERSION_ID = /^[A-Za-z0-9._-]{1,1024}$/;
+
+/**
+ * An address without user name, password, query and fragment, for comparing
+ * and keeping. The query is dropped whole, catalogue addresses included,
+ * since an address can carry a credential under any parameter name; only an
+ * S3 `versionId` of plain characters stays. An address that does not parse is
+ * cut at its first `?` or `#`, and loses everything between its scheme and its
+ * last `@`.
+ */
 export function canonicalSource(address: string): string {
   let u: URL;
-  try { u = new URL(address); } catch { return address; }
+  try { u = new URL(address); } catch {
+    return address.replace(/[?#][\s\S]*$/, '').replace(/^([a-z][a-z0-9+.-]*:[\\/]*)[\s\S]*@/i, '$1');
+  }
+  const version = u.searchParams.get('versionId');
   u.username = '';
   u.password = '';
   u.hash = '';
-  // Azure's two-letter names are only a signature together with `sig`.
-  const azure = u.searchParams.has('sig');
-  for (const k of [...u.searchParams.keys()]) {
-    if (TRANSIENT.test(k) && (k.length > 3 || azure || /^(sig|sas)$/i.test(k))) u.searchParams.delete(k);
-  }
+  u.search = '';
+  if (version !== null && VERSION_ID.test(version)) u.searchParams.set('versionId', version);
   return u.toString();
+}
+
+/**
+ * Whether {@link canonicalSource} leaves out a query string, user name or
+ * password of `address`, so the kept address may not open the same file. A
+ * fragment never reaches the server, so dropping one does not count.
+ */
+export function canonicalSourceIsPartial(address: string): boolean {
+  let u: URL;
+  try { u = new URL(address); } catch { return canonicalSource(address) !== address.replace(/#[\s\S]*$/, ''); }
+  if (u.username !== '' || u.password !== '') return true;
+  return u.search !== '' && new URL(canonicalSource(address)).search !== u.search;
 }
 
 const JOIN = ' | ';

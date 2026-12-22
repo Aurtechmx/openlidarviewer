@@ -109,11 +109,17 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - A scan reduced to voxel centroids for display averages noise points (class 7 or 18) and Withheld points apart from the other points in each voxel.
 - A session saves sun shading (strength, Sun from and Sun height) with the other display settings and applies it again when the session is opened.
 - When the browser draws without the graphics card (SwiftShader, llvmpipe, softpipe or Microsoft Basic Render Driver), a one-time notice says large scans will be slow and where to turn on hardware acceleration, and Copy diagnostics reports the renderer as software. A masked renderer name detects nothing.
-- A `.zip` that holds one LAS, LAZ or COPC file opens as that file, under the inner file's name. A stored file is read in place; a deflated one is decompressed in memory, up to 1 GiB. The scan report, saved session and review package record the file's own name and SHA-256 and the name of the ZIP it was read from. ZIP64 archives are read, so a scan stored without compression can be over 4 GiB. A ZIP with no scan, more than one scan, an encrypted entry, or a compression method other than store or deflate is refused with what it holds. Directory entries and macOS `__MACOSX` and `._` files are ignored.
-- A `.tar`, `.tar.gz` or `.tgz` that holds one LAS, LAZ or COPC file opens as that file, by the same rule as a ZIP. A `.tar.gz` is decompressed in memory, up to 1 GiB.
+- A `.zip` that holds one LAS, LAZ or COPC file opens as that file, under the inner file's name. A stored file is read in place; a deflated one is decompressed in memory up to 1 GiB, and into browser storage past it. The scan report, saved session and review package record the file's own name and SHA-256 and the name of the ZIP it was read from. ZIP64 archives are read, so a scan stored without compression can be over 4 GiB. A ZIP with no scan, more than one scan, an encrypted entry, or a compression method other than store or deflate is refused with what it holds. Directory entries and macOS `__MACOSX` and `._` files are ignored.
+- A `.tar`, `.tar.gz` or `.tgz` that holds one LAS, LAZ or COPC file opens as that file, by the same rule as a ZIP. A `.tar.gz` is read as it decompresses and only the scan's bytes are held, in memory for a tar up to 1 GiB and in browser storage past it.
+- A `.las.gz` that holds more than 1 GiB is decompressed into browser storage and opened from there. An archive that does not fit in the free browser storage is refused.
+- LAS 1.4 can be exported from the EPSG code alone for 5,230 projected CRSs, State Plane and national grids included. When the unit in the scan contradicts the code, LAS 1.4 and the difference raster are refused and the other exports get no `.prj`, with the reason.
 - A point list whose x, y and z column names all name metres (`easting_m`) or US survey feet (`x_usft`) opens in that unit, with the column names as the source of the unit and no value converted. Bare `ft` (international or US survey foot), mixed units and a unit on only some axes are refused.
 - A Draco-compressed glTF or GLB states the position quantisation step its decoder reports, in metres after the node transform, as Draco position step on the Project ready card and in the scan report. When the step differs by axis or between meshes, the largest is stated and marked as the largest. Positions stored without quantisation state no step. The step enters no accuracy figure.
 - Draco-compressed PNTS tiles open, as a single `.pnts` file and in a streamed `tileset.json`, and state their position quantisation step.
+- A single `.pnts` file whose Draco stream holds batch-table properties opens with its points and names what is not kept.
+- glTF and GLB files with GPU instancing open with every instance in its place.
+- Meshopt-compressed glTF and GLB files open, with no download. A file whose meshopt data cannot be decoded is refused with the reason.
+- A glTF or GLB with integer positions, or positions rounded by the meshopt EXPONENTIAL filter, states the step they are stored at as Stored position step on the Project ready card and in the scan report. The step enters no accuracy figure.
 - Pick on the scan, in Flow Pulse, takes the cell for a traced path or a catchment outlet from a click on the 3D scan.
 - A PNG figure exported in classification colour carries an `olv:classification` text chunk stating whether the codes are the producer's own or derived by the viewer, and whether they were edited in the app. A figure in any other colour, or covering several sources, carries none.
 - The most measurement labels the overlay draws per frame is a setting in the Inspector's Rendering section (Advanced), from 100 to 2,000, defaulting to 400.
@@ -192,6 +198,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - Measurement GeoJSON and KML write an area or volume with an edge through a pole, in a polar azimuthal frame, with a vertex at the pole.
 - An image layer on NAD83 is refused on a NAD83(2011) Conus Albers scan (EPSG:6350), and an image layer on CGCS2000 is refused against another datum.
 - Flow Pulse drainage lines, traced paths and catchments, and the Terrain Access map and route, are drawn in 3D centred on the DTM cells they were computed from.
+- Closing a large LAS or LAZ, or an archive that holds one, while its preview is on screen stops the index build. The scan does not come back, and the partly built index and the decompressed copy of an archive are deleted.
 
 ## Known limits
 

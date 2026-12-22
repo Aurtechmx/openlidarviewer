@@ -7,9 +7,9 @@ Every scientific method OpenLiDARViewer runs is identified by a stable `id@versi
 The Contour Studio geometry products carry these method ids on the product and in the exported vector attributes (`method_id`, `method_version`):
 
 - `olv.contour.analytical@2`: exact isolines of the terrain grid (marching squares, cell-centre registration). No smoothing or displacement. Levels are multiples of the interval in world elevation; `@1` placed them on multiples in the recentred local frame, which put a 5-unit interval at 334, 339, … whenever the floored origin was not itself a multiple.
-- `olv.contour.generalize@1`: the shipped cartographic generalization: simplification at a bounded per-purpose tolerance (each Contour Studio purpose maps to a tolerance in grid cells) followed by Chaikin corner-cutting. This is the id stamped on every generalized Contour Studio export.
+- `olv.contour.generalize@2`: the shipped cartographic generalization: simplification at a bounded per-purpose tolerance (each Contour Studio purpose maps to a tolerance in grid cells) followed by Chaikin corner-cutting. This is the id stamped on every generalized Contour Studio export. A ring that would lose its area, or a line that would cross itself or another line, is simplified less or left as traced, and the export states how many lines that is; `@1` checked neither.
 - `olv.contour.generalize.dp@2`: a Douglas to Peucker variant with a fixed tolerance, available in the geometry-product library. It measures each vertex against the finite chord between the kept endpoints, so a bend that lies beyond either end of the chord is kept when it is farther than the tolerance; `@1` measured against the infinite line through the endpoints and could drop such a bend, leaving a displacement above the tolerance.
-- `olv.contour.generalize.terrain-adaptive@2`: a per-feature variant that scales tolerance by support, confidence, closure, and length within a bounded band, then applies the same Chaikin corner-cutting. This is the id stamped when a surface selects terrain-aware generalization, which reaches the shipped export path. Its simplification measures against the finite chord, as `olv.contour.generalize.dp@2` does; `@1` measured against the infinite line.
+- `olv.contour.generalize.terrain-adaptive@2`: a per-feature variant that scales tolerance by support, confidence, closure, and length within a bounded band, then applies the same Chaikin corner-cutting. This is the id stamped when a surface selects terrain-aware generalization, which reaches the shipped export path. Its simplification measures against the finite chord, as `olv.contour.generalize.dp@2` does; `@1` measured against the infinite line. It checks rings and crossings as `olv.contour.generalize@2` does.
 
 These ids are stamped by the geometry-product builders.
 
@@ -34,6 +34,14 @@ The cell spread changed after the held-out run recorded in `volume-band-curvatur
 ## Stable-ground cell selection (unreleased)
 
 `olv.change.stable-ground-offset@2` selects the cells whose centre, origin plus (index + 0.5) cells, lies inside or on the edge of the stable box, comparing those centres with the box edges directly. `@1` computed the index range by dividing the box edges by the cell size, and at a projected origin such as an easting of 500,000 m the rounding could leave out a whole edge row or column. The statistics over the selected cells are unchanged. `olv.change.stable-ground-correction@1` subtracts the median over the cells `@2` selects, so a corrected volume can change with the selection.
+
+## Elevation difference at the threshold (unreleased)
+
+`olv.change.dtm-difference@5` and `olv.change.dtm-difference.raw-net@5` grid both epochs above one shared height origin and count a cell as changed only when its difference exceeds the level of detection by more than the Float32 rounding of its two heights. `@4` gridded absolute heights and compared the rounded difference directly, so a change equal to the threshold could read as gain, loss or unchanged depending on the elevation. The GRASS comparison of `tests/changeGrassAgreement.test.ts` gives the same differences, classes and volumes under both. `olv.change.stable-ground-offset@2` applies the same tie rule to its median.
+
+## Storage grid history (unreleased)
+
+`olv.storage.grid-history@2` does not run when a neighbouring stored integer loads as the same Float32 position as a recovered one; `@1` checked only that each recovered value lay within 0.25 of an integer.
 
 ## Stability rule
 

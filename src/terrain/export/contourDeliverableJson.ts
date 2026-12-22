@@ -43,6 +43,7 @@ export function validationDeliverableJson(v: ValidationReport, crsKnown = false)
     rmse: finiteOrNull(v.rmse),
     mae: finiteOrNull(v.mae),
     p95: finiteOrNull(v.p95),
+    p95Convention: P95_CONVENTION,
     bias: finiteOrNull(v.bias),
     nmad: finiteOrNull(v.nmad),
     sampleSize: v.sampleSize,
@@ -105,6 +106,9 @@ export const CONTOUR_STUDIO_JSON_SCHEMA = 2;
 /** Schema version of the {@link validationDeliverableJson} payload. */
 export const VALIDATION_JSON_SCHEMA = 4;
 
+/** How `p95` picks its percentile. Checkpoint results use the nearest rank, which can differ on a small sample. */
+export const P95_CONVENTION = 'linear interpolation between ranked absolute residuals (type 7)';
+
 /** What `perBand`, `perSlopeBand`, `perZone` and `trainingSurfaceWarnings` describe. */
 export const STRATA_SURFACE =
   'perBand, perSlopeBand, perZone and trainingSurfaceWarnings describe the surface the hold-out refits from the training returns on the delivered grid. They do not describe the delivered DTM.';
@@ -146,6 +150,7 @@ export function contourStudioDeliverableJson(
     interpolation: params.interpolation,
     aggregation: params.aggregation,
     generalizeToleranceCells: params.generalizeToleranceCells ?? null,
+    ...(params.contourLinesSimplifiedLess ? { contourLinesSimplifiedLess: params.contourLinesSimplifiedLess } : {}),
     smoothing: params.smoothing,
     despike: params.despike,
     software: ctx.software,

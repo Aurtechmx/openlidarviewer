@@ -98,7 +98,9 @@ import { outputCrsKind } from './outputCrsKind';
 import { planQuantisation } from './lasQuantisation';
 import { spatialContextFrom, verticalMetresPerUnit } from '../geo/SpatialContext';
 import { knownVerticalCrs } from '../geo/height';
-import { assumedHeightScaleOf, planLasVertical, planTextVertical, verifyLasVertical, verifyLasWktVertical } from './lasVerticalIdentity';
+import { epsgUnitConflict } from './epsgUnitConflict';
+import { lasOutputUnits } from './lasOutputUnits';
+import { assumedHeightScaleOf, planTextVertical, verifyLasVertical, verifyLasWktVertical } from './lasVerticalIdentity';
 import { writeXyzBytes, writeAscBytes } from './writeAscii';
 import { wktForEpsg } from '../io/epsgWkt';
 import { reprojectGlobal } from './reproject';
@@ -130,16 +132,6 @@ const MIME: Record<string, string> = {
   xyz: 'text/plain',
   asc: 'text/plain',
 };
-
-/** GeoTIFF ProjLinearUnits code for a CRS linear unit (null = don't write it). */
-function unitToGeoTiff(unit: 'metre' | 'foot' | 'us-survey-foot' | 'unknown'): number | null {
-  switch (unit) {
-    case 'metre': return 9001;
-    case 'foot': return 9002;
-    case 'us-survey-foot': return 9003;
-    default: return null;
-  }
-}
 
 function baseName(name: string): string {
   const slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
@@ -491,7 +483,8 @@ export function convertCloud(
     // CRS the user resolved, not a resolved EPSG beside the declared units/WKT
     // (blocker 2). A local resolution carries no unit facts, so the output is
     // untagged rather than restoring the rejected CRS.
-    const srcCtx = spatialContextFrom(sourceCrs);
+    const units = lasOutputUnits({ mode, sourceCrs, reprojectApplied, outEpsg, geographic: geo });
+    const { context: srcCtx, linearUnitCode, byFactorUnit, vertical } = units;
     // LAS 1.4 point formats 6-10 require the CRS as OGC WKT. The source's own
     // WKT is used only in keep mode (after assign or reproject it describes
     // the wrong CRS); otherwise the writer builds a verified WKT for outEpsg,
@@ -503,20 +496,6 @@ export function convertCloud(
         message: `EPSG:${outEpsg} is outside 1024 to 32766, the range a LAS GeoKey records as an EPSG code: the file is written without a CRS tag.`,
       });
     }
-    // Linear unit: kept files carry the source unit; output that was ACTUALLY
-    // reprojected is in metres (our reproject targets are metric/degree); a
-    // SKIPPED reproject leaves the file in its source CRS, so it carries the
-    // source unit exactly like keep mode (stamping 9001 on a skipped reproject
-    // mislabelled foot data as metres — v0.4.4 defect). Assigned tags leave the
-    // unit implied by the EPSG. Vertical datum is preserved (no mode moves Z).
-    let linearUnitCode: number | null;
-    if (mode === 'reproject' && reprojectApplied) {
-      linearUnitCode = 9001;
-    } else if ((mode === 'keep' || mode === 'reproject') && sourceCrs) {
-      linearUnitCode = unitToGeoTiff(srcCtx.linearUnit);
-    } else {
-      linearUnitCode = null;
-    }
     // Vertical CRS and unit: Z is untouched by every mode, so the output
     // declares the SOURCE's own vertical unit, never the horizontal one in its
     // place; an unreadable one is left undeclared and a contradictory one
@@ -525,8 +504,6 @@ export function convertCloud(
     // US survey foot (a centimetre or kilometre grid) has no LAS unit key. The
     // output keeps source coordinates unless a reprojection was applied, so
     // only the source's own WKT, written verbatim in LAS 1.4, can state it.
-    const byFactorUnit = sourceCrs != null && srcCtx.linearUnit === 'unknown' && srcCtx.linearUnitKnown
-      && (mode === 'keep' || (mode === 'reproject' && !reprojectApplied));
     if (byFactorUnit && (opts.format === 'las' || sourceWkt == null)) {
       return fail(
         `Horizontal unit not representable: the source coordinates are in a unit of ${srcCtx.linearUnitToMetres} m, which LAS GeoKeys (metre, foot or US survey foot) cannot state. ` +
@@ -534,7 +511,6 @@ export function convertCloud(
         crsNote,
       );
     }
-    const vertical = planLasVertical(srcCtx, sourceCrs != null, mode, assumedHeightScaleOf(outEpsg, geo));
     if (!vertical.ok) return fail(vertical.message, crsNote);
     if (vertical.warning) log.push({ level: 'warn', message: vertical.warning });
     // Keep the source file's own scale and offset when they can represent
@@ -599,6 +575,7 @@ export function convertCloud(
       const crsPlan = planLas14Crs({
         epsg: outEpsg, wkt: sourceWkt, isGeographic: geo, linearUnitCode,
         verticalEpsg: vertical.verticalEpsg, verticalUnitCode: vertical.unitCode,
+        statedUnit: units.statedUnit,
       });
       if (!crsPlan.ok) return fail(crsPlan.message, crsNote);
       if (byFactorUnit && crsPlan.origin !== 'source') {
@@ -827,8 +804,12 @@ export function convertCloud(
     if (keptWkt) {
       prj = keptWkt;
     } else if (outEpsg != null) {
-      prj = wktForEpsg(outEpsg) ?? undefined;
-      if (prj === undefined) {
+      const inSourceCrs = mode === 'keep' || (mode === 'reproject' && !reprojectApplied);
+      const conflict = inSourceCrs && sourceCrs ? epsgUnitConflict(outEpsg, { unit: spatialContextFrom(sourceCrs).linearUnit, geographic: geo }) : null;
+      prj = conflict ? undefined : wktForEpsg(outEpsg) ?? undefined;
+      if (conflict) {
+        log.push({ level: 'warn', message: `EPSG:${outEpsg} recorded in the file header only; no .prj written. ${conflict}` });
+      } else if (prj === undefined) {
         log.push({ level: 'info', message: `EPSG:${outEpsg} recorded in the file header only; no .prj written (no definition available).` });
       }
     }

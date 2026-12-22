@@ -31,6 +31,7 @@ import { PointCloud } from '../model/PointCloud';
 import type { SourceSpectral } from './sourceSpectral';
 import type { CloudMetadata } from '../model/PointCloud';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
+import { sourceFloat32Step } from './sourceFloat32';
 import { LoadError } from './loadErrors';
 import { authoredNormals } from './authoredNormals';
 import {
@@ -743,6 +744,12 @@ export async function loadPly(buffer: ArrayBuffer, name = 'cloud.ply'): Promise<
   const spectral = { ...wide?.spectral, ...fieldSpectral };
   let metadata: CloudMetadata | undefined = Object.keys(spectral).length > 0 ? { spectral } : undefined;
   if (props.length > 0) metadata = { ...metadata, sourceFields: inventory.fields };
+  const isStoredFloat32 = (axis: string): boolean => {
+    const type = props.find((p) => p.name === axis)?.type ?? '';
+    return layout.format !== 'ascii' && isFloatType(type) && !isDoubleType(type);
+  };
+  const sourceFloat32 = sourceFloat32Step(global, [isStoredFloat32('x'), isStoredFloat32('y'), isStoredFloat32('z')]);
+  if (sourceFloat32) metadata = { ...metadata, sourceFloat32 };
   for (const w of [...fields.warnings, plyNotKeptWarning(inventory.notKept)]) metadata = withLoadWarning(metadata, w);
 
   return new PointCloud({

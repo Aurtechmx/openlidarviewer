@@ -142,6 +142,18 @@ describe('the package carries every required file', () => {
     expect(extractEntry(buildFlowPulsePackage(runOf(), { ...opts, worldOrigin: null }), 'flow.prj')).toBeNull();
   });
 
+  it('writes no .prj from a code whose unit the scan contradicts, and says why', () => {
+    const opts = { basename: 'flow', crsName: 'EPSG:2229',
+      worldOrigin: { x: 6500000, y: 1900000 }, gridFrame: { originH1: 0, originH2: 0, cellSize: 1 } };
+    const zip = buildFlowPulsePackage(runOf(), { ...opts, linearUnit: 'unknown' });
+    expect(extractEntry(zip, 'flow.prj')).toBeNull();
+    expect(extractEntry(zip, 'flow-accumulation.prj')).toBeNull();
+    expect(textOf(zip, 'flow-README.txt')).toContain('.prj           not written. EPSG:2229 is defined in US survey feet, but the source does not confirm that unit');
+    const agreed = buildFlowPulsePackage(runOf(), { ...opts, linearUnit: 'us-survey-foot' });
+    expect(textOf(agreed, 'flow.prj')).toBe(wktForEpsg(2229));
+    expect(textOf(agreed, 'flow-README.txt')).not.toContain('not written. EPSG');
+  });
+
   it('keeps the .prj when the export is placed, and states the raster cell size in CRS units', () => {
     const wkt = 'PROJCS["NAD83(2011) / UTM zone 13N",...]';
     const zip = buildFlowPulsePackage(runOf(), {

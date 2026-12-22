@@ -50,6 +50,16 @@ const BUDGETS = [
   // same writer for the in-thread fallback where no worker starts.
   { prefix: 'lazWriteWorker', maxKiB: 64, warnKiB: 56 },       // 41.9 KiB on the dev build
   { prefix: 'lazWriteWorkerClient', maxKiB: 64, warnKiB: 56 }, // 42.2 KiB on the dev build
+  // The PNTS Draco decode worker: the Draco decoder glue and its embedded
+  // WebAssembly, started on a tileset's first Draco tile.
+  { prefix: 'pntsDracoWorker', maxKiB: 470, warnKiB: 450 },    // 412 KiB on the dev build
+  // The meshopt decoder with its embedded WebAssembly, loaded only for a glTF
+  // that has meshopt-compressed buffer views. One file for the page, one for
+  // the parse worker.
+  { prefix: 'gltfMeshoptDecode', maxKiB: 80, warnKiB: 72 },    // 57 KiB across 2 files on the live build
+  // The packed WKT table of the projected EPSG codes, loaded with the LAS 1.4
+  // check, the converter and the terrain packages. It grows with the EPSG set.
+  { prefix: 'epsgWkt', maxKiB: 200, warnKiB: 192 },            // 183 KiB on the live build
 ];
 
 function listJs() {

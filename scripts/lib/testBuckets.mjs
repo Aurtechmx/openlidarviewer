@@ -60,6 +60,19 @@ export function bucketOf(name) {
 
 export const BUCKETS = ['unit', 'export', 'terrain', 'ui', 'slow'];
 
+// The buckets whose CI job installs GDAL (.github/workflows/ci.yml, job
+// "test"). A test that imports tests/helpers/requireGdal.ts fails in the others.
+// The terrain job puts the locked GDAL's python3 first on PATH, which has no
+// pyproj, so a test that asks for pyproj runs in export only.
+const GDAL_BUCKETS = ['terrain', 'export'];
+const PYPROJ_BUCKETS = ['export'];
+
+/** The buckets that can run a test with this source, or null when any can. */
+export function gdalBucketsFor(source) {
+  if (!/from\s+['"][^'"]*\/requireGdal['"]/.test(source)) return null;
+  return /['"]python3 pyproj['"]/.test(source) ? PYPROJ_BUCKETS : GDAL_BUCKETS;
+}
+
 // Test subdirectories that hold UNIT tests, and the bucket each one routes to.
 // tests/e2e/ is deliberately absent — those are Playwright specs. Two reasons
 // this map exists rather than letting the regexes above classify a nested path:

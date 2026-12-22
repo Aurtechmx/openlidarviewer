@@ -55,6 +55,11 @@ export interface DracoPntsSource {
   positionBits?: number;
   /** Keep point order (sequential); false uses the kd-tree encoding, which reorders points. */
   sequential?: boolean;
+  /**
+   * One-component uint8 GENERIC attributes added after the others, one array
+   * per attribute. They are not in the returned ids, so no semantic names them.
+   */
+  extra?: Uint8Array[];
 }
 
 export interface DracoPntsEncoded {
@@ -75,6 +80,7 @@ export async function encodePntsDraco(src: DracoPntsSource): Promise<DracoPntsEn
   if (src.rgba) ids.RGBA = builder.AddUInt8Attribute(cloud, enc.COLOR, count, 4, src.rgba);
   if (src.normals) ids.NORMAL = builder.AddFloatAttribute(cloud, enc.NORMAL, count, 3, src.normals);
   if (src.batchIds) ids.BATCH_ID = builder.AddUInt16Attribute(cloud, enc.GENERIC, count, 1, src.batchIds);
+  for (const values of src.extra ?? []) builder.AddUInt8Attribute(cloud, enc.GENERIC, count, 1, values);
   const e = new enc.Encoder();
   const bits = src.positionBits ?? 14;
   if (bits > 0) e.SetAttributeQuantization(enc.POSITION, bits);
@@ -152,14 +158,15 @@ export function dracoPntsTile(
   return buf;
 }
 
-/** Assemble the same points as an uncompressed float32 POSITION (+ RGB) tile. */
-export function plainPntsTile(positions: Float32Array, rgb?: Uint8Array): ArrayBuffer {
+/** Assemble the same points as an uncompressed float32 POSITION (+ RGB) tile, with a batch-table JSON section when one is given. */
+export function plainPntsTile(positions: Float32Array, rgb?: Uint8Array, batchTable?: Record<string, unknown>): ArrayBuffer {
   const points = positions.length / 3;
   const ft: Record<string, unknown> = { POINTS_LENGTH: points, POSITION: { byteOffset: 0 } };
   if (rgb) ft.RGB = { byteOffset: positions.byteLength };
   const ftJson = jsonBytes(ft);
   const binLength = Math.ceil((positions.byteLength + (rgb?.length ?? 0)) / 8) * 8;
-  const total = 28 + ftJson.length + binLength;
+  const btJson = batchTable ? jsonBytes(batchTable) : new Uint8Array(0);
+  const total = 28 + ftJson.length + binLength + btJson.length;
   const buf = new ArrayBuffer(total);
   const view = new DataView(buf);
   view.setUint32(0, 0x73746e70, true);
@@ -167,10 +174,45 @@ export function plainPntsTile(positions: Float32Array, rgb?: Uint8Array): ArrayB
   view.setUint32(8, total, true);
   view.setUint32(12, ftJson.length, true);
   view.setUint32(16, binLength, true);
+  view.setUint32(20, btJson.length, true);
   const bytes = new Uint8Array(buf);
   bytes.set(ftJson, 28);
   const binStart = 28 + ftJson.length;
   for (let i = 0; i < positions.length; i++) view.setFloat32(binStart + i * 4, positions[i], true);
   if (rgb) bytes.set(rgb, binStart + positions.byteLength);
+  bytes.set(btJson, binStart + binLength);
   return buf;
+}
+
+/**
+ * Rewrite a sequential, quantised, POSITION-only stream so its symbol table
+ * declares 64 unused symbols for each of `runs` bytes. Every point decodes to
+ * symbol 0. The table takes the decoder about 12 bytes a symbol.
+ */
+export function withHugeSymbolTable(bytes: Uint8Array, runs: number): Uint8Array {
+  // Header (11), point count (4), decoder count, attribute count, one
+  // five-byte descriptor, the attribute's decoder type; then the prediction
+  // method, its transform and the entropy-coded flag.
+  const symbolsAt = 11 + 4 + 1 + 1 + 5 + 1 + 3;
+  // After the symbols: the wrap transform's two int32 bounds, the three
+  // minimum values, the range and the quantisation bits.
+  const tail = bytes.slice(bytes.length - (8 + 12 + 4 + 1));
+  const varint: number[] = [];
+  for (let v = 1 + 64 * runs; ; v = Math.floor(v / 128)) {
+    if (v < 128) { varint.push(v); break; }
+    varint.push((v % 128) | 0x80);
+  }
+  const head = [
+    ...bytes.slice(0, symbolsAt),
+    1, // raw symbols, one table
+    18, // bits per symbol, which selects a 20-bit table precision
+    ...varint,
+    0x02, 0x00, 0x40, // symbol 0 takes the whole 2^20 probability
+  ];
+  const out = new Uint8Array(head.length + runs + 2 + tail.length);
+  out.set(head);
+  out.fill(0xff, head.length, head.length + runs);
+  out.set([1, 0], head.length + runs); // one byte of entropy-coded data
+  out.set(tail, head.length + runs + 2);
+  return out;
 }

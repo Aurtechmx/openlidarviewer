@@ -36,6 +36,7 @@ import {
   RECORD_NOT_WITNESSED,
   type CompactionWitness,
 } from './sanitizeCloud';
+import { sourceFloat32Step } from './sourceFloat32';
 import {
   CellState,
   NO_RECORD,
@@ -690,6 +691,10 @@ function loadPcdSync(buffer: ArrayBuffer, name: string): PointCloud {
     metadata = withLoadWarning(metadata, organization.warning);
   }
   for (const w of [...colourWarnings, ...fieldWarnings]) metadata = withLoadWarning(metadata, w);
+  const isStoredFloat32 = (i: number | undefined): boolean =>
+    facts !== null && i !== undefined && i >= 0 && facts.data !== 'ascii' && facts.types[i] === 'F' && facts.sizes[i] === 4;
+  const sourceFloat32 = sourceFloat32Step(global, [isStoredFloat32(axes[0]), isStoredFloat32(axes[1]), isStoredFloat32(axes[2])]);
+  if (sourceFloat32) metadata = { ...metadata, sourceFloat32 };
   const frame =
     organization.kind === 'grid'
       ? buildPcdFrame(organization, global, facts?.viewpoint, walkedRecords)

@@ -162,16 +162,27 @@ export type RecoveredIntegers =
 /**
  * N = round((local + origin - offset) / scale) per axis, refused when any recovered value
  * sits further than `MAX_RESIDUAL` from an integer or outside the 32-bit range the file could
- * have stored. A Float32 position whose magnitude exceeds about 2^22 storage steps carries
- * more than a quarter step of representation error and fails this check, as does a cloud whose
- * points were moved or merged after decoding.
+ * have stored. A Float32 position whose magnitude exceeds about 2^22 storage steps can carry
+ * more than a quarter step of representation error, which fails this check for ordinary points,
+ * as does a cloud whose points were moved or merged after decoding.
+ *
+ * The residual alone does not prove the integer: a position on a coarse binary lattice, such as
+ * whole metres, is an exact Float32 at any distance and shows a residual of 0, while the
+ * neighbouring integer's position rounds onto the same Float32. Recovery is therefore also
+ * refused when the integer before or after a recovered one, decoded as the loader decodes it,
+ * gives the loaded value.
  */
 export function recoverStoredIntegers(req: StorageHistoryRequest): RecoveredIntegers {
   const n = req.xy.length >> 1;
   const nx = new Int32Array(n), ny = new Int32Array(n);
   const ox = req.sourceOrigin[0] - req.offset[0], oy = req.sourceOrigin[1] - req.offset[1];
   const sx = req.scale[0], sy = req.scale[1];
+  // The loader's own expression and its Float32 store (lasDecodeShared.ts).
+  const loads = (k: number, axis: 0 | 1, value: number): boolean =>
+    k >= -0x80000000 && k <= 0x7fffffff &&
+    Math.fround(k * req.scale[axis] + req.offset[axis] - req.sourceOrigin[axis]) === value;
   let worst = 0;
+  let ambiguous = false;
   for (let i = 0; i < n; i++) {
     const vx = (req.xy[2 * i] + ox) / sx, vy = (req.xy[2 * i + 1] + oy) / sy;
     const rx = Math.round(vx), ry = Math.round(vy);
@@ -181,8 +192,11 @@ export function recoverStoredIntegers(req: StorageHistoryRequest): RecoveredInte
     const d = Math.max(Math.abs(vx - rx), Math.abs(vy - ry));
     if (d > worst) worst = d;
     nx[i] = rx; ny[i] = ry;
+    ambiguous ||= loads(rx - 1, 0, req.xy[2 * i]) || loads(rx + 1, 0, req.xy[2 * i])
+      || loads(ry - 1, 1, req.xy[2 * i + 1]) || loads(ry + 1, 1, req.xy[2 * i + 1]);
   }
   if (worst > MAX_RESIDUAL) return { ok: false, reason: 'stored integers not recoverable from the loaded positions' };
+  if (ambiguous) return { ok: false, reason: 'neighbouring stored integers load as the same position' };
   return { ok: true, nx, ny, maxResidual: worst };
 }
 

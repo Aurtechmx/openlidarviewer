@@ -62,10 +62,16 @@ describe('wktForEpsg', () => {
     expect(wktForEpsg(3794)).toMatch(/^PROJCS\["Slovenia 1996 \/ Slovene National Grid"/);
   });
 
+  it('covers every zone of the common UTM families', () => {
+    for (const [first, last] of [[32601, 32660], [32701, 32760], [26901, 26923], [6330, 6348], [26701, 26722], [25828, 25838], [28348, 28358], [7846, 7859]]) {
+      for (let code = first; code <= last; code++) expect(wktForEpsg(code), `EPSG:${code}`).not.toBeNull();
+    }
+  });
+
   it('refuses codes it cannot derive rather than inventing them', () => {
-    // Zone 0 and 61 do not exist; 2231 and 9990 have no stored definition;
-    // 5703 is vertical-only.
-    for (const code of [32600, 32661, 32700, 32761, 2231, 9990, 5703, 0, -1, 1.5, NaN]) {
+    // 32600 and 32700 name the whole UTM grid system and 6201 has no WKT1 form;
+    // 9990 has no stored definition; 5703 is vertical-only.
+    for (const code of [32600, 32700, 6201, 9990, 5703, 0, -1, 1.5, NaN]) {
       expect(wktForEpsg(code)).toBeNull();
     }
   });
