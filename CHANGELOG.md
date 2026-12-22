@@ -167,6 +167,21 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - The title of a Light or Dark contour map sheet wraps a long file name inside the side panel, where it ran over the panel's edge.
 - The volume finding in the scan report states the held-out coverage of the current grid method (`olv.volume.stockpile-area-grid@6`), 1,203 of 1,800 trials.
 - The buttons of the review, attachment, flight path, checkpoint and ground points dialogs and of the image layer rows have the app's button style.
+- The Survey Summary and Technical Report give a profile's net grade from the first and last sampled stations with ground, as the profile sheet does, and state how many stations between them are missing. A line that crossed a building or another gap got the grade of the covered parts only: -2.00% for a line that falls 4.88%.
+- The profile sheet says that a gap has no accepted return, and names the classes left out. It said there were no returns. Returns drawn counts the returns inside the plotted range and states how many lie outside it.
+- The measurement CSV, GeoJSON, KML, JSON report and findings withhold fill, cut and net where the Measure panel does, when a file's 32-bit coordinates cannot resolve the footprint.
+- Save session works in a tab left open while a new version is uploaded, once the files it needs have loaded in the background. They load after a scan opens.
+- A LAS export of a streamed COPC or EPT display sample names the fields it writes as 0, such as scan angle and user data, in the export summary and in the file.
+- A LAS 1.2 export of a streamed COPC display sample asks for Allow class numbers to change meaning when it holds a class whose meaning differs, as an export of a loaded file does.
+- Reproject is refused when OLV has no projection definition for the source or target EPSG code. A scan with a declared height unit was written in its source coordinates, with a warning.
+- An ESRI or GRASS ASCII raster grid, and an E57 with no valid points, are refused with their own reason.
+- Choosing another export format clears the warnings of the last export.
+- Map sheets in Spanish, Portuguese, French and German print true bearings, the true-north offset and the up axis in the sheet's language.
+- The drainage sheet prints the EPSG code once, and its count of shallower hollows on one line.
+- The Site KML writes the heading and tilt of each saved view. It wrote heading 0 and tilt 45 for all of them.
+- The review panel prints the date from a scan's GPS time in that scan's line, with its source.
+- An image layer that does not meet the scan shows a message, and the camera stays on the scan.
+- The mark of a blocked step in Contour Studio has dark text on its light background.
 - A review package in which a file's local header, through its extra field or a UTF-8 name, places the file's data over the next file or the central directory is refused, so two files cannot read the same bytes.
 - A GeoTIFF image layer whose strip or tile holds less data than the image needs is refused instead of drawn with the missing pixels filled with zeros. An internal mask with tiles larger than 4096 pixels, a short block table, a compression other than none, LZW or Deflate, or more than 1 bit per pixel is refused. Field values the reader does not use are not loaded, a repeated field keeps its first entry, and directories whose field values together exceed 256 MiB are refused.
 - Opening another review package stops the file checks of a package that is still being checked, and a replaced package does not open a scan, an attachment or image links. Findings already restored keep their attachments. The panel keeps at most 64 MiB of checked files in memory and reads the others from the package when they are needed; a file that cannot be read again is reported as not read, with the reason.
