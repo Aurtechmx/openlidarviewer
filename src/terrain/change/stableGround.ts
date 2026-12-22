@@ -35,7 +35,7 @@
  */
 
 import type { EpochComparison } from './compareDtms';
-import { reclassifyChange } from './changeDetection';
+import { isBeyondDetection, reclassifyChange } from './changeDetection';
 import type { VerticalCorrection } from './propagatedLod';
 
 /** Fewest cells measured in both epochs inside the area before figures are given. */
@@ -68,6 +68,8 @@ export type StableGroundCheck =
       readonly cells: number;
       /** Median difference, after minus before, metres. */
       readonly medianM: number;
+      /** Largest height rounding among those cells, a bound on the median's own, metres. */
+      readonly medianRoundingM: number;
       /** 1.4826 x median absolute deviation from the median, metres. */
       readonly nmadM: number;
       readonly meanM: number;
@@ -100,8 +102,9 @@ export function stableGroundCheck(
   if (cmp.frameIncompatible || cmp.horizontalUnitUnknown || cmp.gridMisaligned || !cmp.coregistered) {
     return { status: 'withheld', area };
   }
-  const { diff, width, height, cellSizeM } = cmp.result;
+  const { diff, roundingM, width, height, cellSizeM } = cmp.result;
   const picked: number[] = [];
+  let medianRoundingM = 0;
   if (Number.isFinite(cellSizeM) && cellSizeM > 0) {
     // Compare the represented centres directly. Inverting a rounded projected
     // coordinate can move an inclusive edge by a whole cell.
@@ -122,8 +125,11 @@ export function stableGroundCheck(
     const r1 = bound(grid.originH2, height, area.maxY, true) - 1;
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
-        const v = diff[r * width + c];
-        if (Number.isFinite(v)) picked.push(v);
+        const i = r * width + c;
+        const v = diff[i];
+        if (!Number.isFinite(v)) continue;
+        picked.push(v);
+        medianRoundingM = Math.max(medianRoundingM, roundingM?.[i] ?? 0);
       }
     }
   }
@@ -143,10 +149,11 @@ export function stableGroundCheck(
     area,
     cells: sorted.length,
     medianM,
+    medianRoundingM,
     nmadM,
     meanM,
     levelOfDetectionM,
-    beyondLevelOfDetection: Math.abs(medianM) > levelOfDetectionM,
+    beyondLevelOfDetection: isBeyondDetection(medianM, levelOfDetectionM, medianRoundingM),
   };
 }
 
@@ -217,6 +224,7 @@ export function applyStableGroundOffset(
   if (check.status !== 'figures' || cmp.verticalCorrection) return null;
   const result = reclassifyChange(cmp.result, {
     offsetM: check.medianM,
+    offsetRoundingM: check.medianRoundingM,
     levelOfDetectionM: cmp.levelOfDetectionM,
     horizontalUnitToMetres: opts.horizontalUnitToMetres,
   });

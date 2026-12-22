@@ -99,8 +99,11 @@ interface SharedGrid {
 
 /** The two co-registered DTMs plus the grid they share. */
 export interface EpochDtms {
+  /** Heights in `z` are above {@link zOrigin}, not absolute. */
   readonly before: DtmGrid;
   readonly after: DtmGrid;
+  /** Add to a `z` of either grid for the absolute height, source vertical units. */
+  readonly zOrigin: number;
   readonly cellSizeM: number;
   readonly cols: number;
   readonly rows: number;
@@ -123,12 +126,29 @@ const ZERO: readonly [number, number, number] = [0, 0, 0];
 /** Smallest shared change-grid cell, in mean point spacings of the sparser epoch. */
 export const CELL_SPACINGS = 2;
 
-/** Box an interleaved xyz buffer into WORLD-frame `TerrainPoint[]` (local + origin). */
-function boxPoints(positions: Float32Array, origin: readonly [number, number, number]): TerrainPoint[] {
+/**
+ * One height origin for both epochs, source vertical units: the lower of the
+ * two clouds' own. The same number is subtracted from both, so it cancels in
+ * the difference. The lower one keeps every gridded height at least as large as
+ * its loaded local value (which is above its own origin), so the rounding
+ * `detectChange` allows for covers the loaded value's too.
+ */
+function sharedHeightOrigin(before: EpochCloud, after: EpochCloud): number {
+  const z = Math.min(before.origin?.[2] ?? 0, after.origin?.[2] ?? 0);
+  return Number.isFinite(z) ? z : 0;
+}
+
+/**
+ * Box an interleaved xyz buffer into `TerrainPoint[]`: world x/y (local +
+ * origin), z above `zOrigin`. The offset is formed in Float64 before the
+ * Float32 rasters store a height, so a height keeps the precision it was
+ * loaded with at any elevation.
+ */
+function boxPoints(positions: Float32Array, origin: readonly [number, number, number], zOrigin: number): TerrainPoint[] {
   const n = (positions.length / 3) | 0;
   const ox = origin[0];
   const oy = origin[1];
-  const oz = origin[2];
+  const oz = origin[2] - zOrigin;
   const points: TerrainPoint[] = new Array(n);
   for (let i = 0; i < n; i++) {
     points[i] = { x: positions[i * 3] + ox, y: positions[i * 3 + 1] + oy, z: positions[i * 3 + 2] + oz };
@@ -219,8 +239,8 @@ function sharedGrid(before: EpochCloud, after: EpochCloud): SharedGrid | null {
 }
 
 /** Build one cloud's DTM on the shared world grid, matching the live analysis surface. */
-function dtmOnGrid(cloud: EpochCloud, grid: SharedGrid, holdout = false): { dtm: DtmGrid; sigmaZ: number | null } {
-  const points = boxPoints(cloud.positions, cloud.origin ?? ZERO);
+function dtmOnGrid(cloud: EpochCloud, grid: SharedGrid, zOrigin: number, holdout = false): { dtm: DtmGrid; sigmaZ: number | null } {
+  const points = boxPoints(cloud.positions, cloud.origin ?? ZERO, zOrigin);
   // Match the analysis runner's unit-aware slope-growth run (deriveCoreParams):
   // the SMRF threshold multiplies a rise/run slope by a horizontal run, so that
   // run must share z's unit. A geographic frame's degree-valued cell would
@@ -331,11 +351,13 @@ export function buildSharedEpochDtms(
   const grid = sharedGrid(before, after);
   if (!grid) return null;
   const holdout = options.holdoutSigmaZ === true;
-  const b = dtmOnGrid(before, grid, holdout);
-  const a = dtmOnGrid(after, grid, holdout);
+  const zOrigin = sharedHeightOrigin(before, after);
+  const b = dtmOnGrid(before, grid, zOrigin, holdout);
+  const a = dtmOnGrid(after, grid, zOrigin, holdout);
   return {
     before: b.dtm,
     after: a.dtm,
+    zOrigin,
     cellSizeM: grid.cellSizeM,
     cols: grid.cols,
     rows: grid.rows,
