@@ -12,7 +12,7 @@ import type { Viewer } from '../render/Viewer';
 import type { PointCloud } from '../model/PointCloud';
 import type { ViewStateBundle } from '../io/viewState';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
-import type { SessionFlightPath, SessionLayerGroup, SessionScanSummary } from '../io/session';
+import type { SavedView, SessionFlightPath, SessionLayerGroup, SessionScanSummary } from '../io/session';
 import type { AnalyseContoursResult } from '../terrain/contour/analyseContours';
 import type { StoredView } from './appContext';
 import type { WorkplaneSettings } from '../model/workplaneSettings';
@@ -165,7 +165,7 @@ export function serializeActiveSession(
   const cloud = deps.activeCloud() ?? undefined;
   // Streaming-only: no static cloud, but COPC/EPT are LAS-derived (Z-up) with a
   // renderOrigin frame; [0,0,0] + Y-up reopened the session displaced and mis-oriented.
-  const upAxis: 'y' | 'z' = cloud ? (isZUpFormat(cloud.sourceFormat) ? 'z' : 'y') : viewer.streamingCloud ? 'z' : 'y';
+  const upAxis: 'y' | 'z' = cloud ? (isZUpFormat(cloud.sourceFormat) ? 'z' : 'y') : viewer.streamingCloud ? 'z' : deps.heldWork?.()?.upAxis ?? 'y';
   // `upAxis` stays the format's axis, which reopening matches scans on. The
   // RESOLVED axis and its basis (a PLY under a CRS is Z-up) are recorded beside it.
   const resolvedUp = cloud?.sourceFormat ? resolveLayerUpFrame({ format: cloud.sourceFormat, crs: deps.crs() }) : null;
@@ -250,11 +250,14 @@ export function serializeActiveSession(
     deps.onWithheld?.(`${n} measurement${n === 1 ? '' : 's'} or annotation${n === 1 ? '' : 's'} left out of the session: taken on a scan that is no longer open, so there is no frame to save ${n === 1 ? 'it' : 'them'} in.`);
   }
   // Held work goes back into the file with the records it is read through,
-  // moved into this file's frame without moving in the world. With no frame to
-  // write it in (no layer with a proven identity) it cannot be written, and
-  // the user is told rather than it vanishing.
+  // moved into this file's frame without moving in the world. With no scan
+  // open, the frame holds the held records alone. With no frame to write it in
+  // (an open layer has no proven identity) it cannot be written, and the user
+  // is told rather than it vanishing.
   const held = deps.heldWork?.() ?? null;
-  let projectFrame = liveProjectFrame(deps, held !== null);
+  const o = deps.origin();
+  let projectFrame = liveProjectFrame(deps, held !== null)
+    ?? (held && !viewer.streamingCloud && deps.projectFrame?.('sources') === null ? { projectOrigin: [o[0], o[1], o[2]] as const, layers: [] } : undefined);
   // Each volume record carries the unit factors of the layer it is saved on,
   // so a reopen under other units can withhold its figures.
   let measurements = m.keep.map((x) => {
@@ -263,18 +266,20 @@ export function serializeActiveSession(
     return units ? { ...x, volume: withVolumeUnits(x.volume, units) } : x;
   });
   let annotations = a.keep;
+  let heldViews: SavedView[] = [];
   if (held) {
     if (projectFrame) {
       const carried = carryHeldSessionWork(projectFrame, held);
       projectFrame = carried.frame;
       measurements = [...measurements, ...carried.measurements];
       annotations = [...annotations, ...carried.annotations];
+      heldViews = carried.views;
     } else {
-      const n = held.measurements.length + held.annotations.length;
+      const n = held.measurements.length + held.annotations.length + (held.views?.length ?? 0);
       deps.onWithheld?.(`${n} restored item${n === 1 ? '' : 's'} waiting for ${n === 1 ? 'its scan' : 'their scans'} left out of the session: no open scan has a proven identity to record ${n === 1 ? 'it' : 'them'} against.`);
     }
   }
-  const views = deps.savedViews().map((v) => ({ name: v.name, camera: v.pose, ...(v.state ?? {}) }));
+  const views = [...deps.savedViews().map((v) => ({ name: v.name, camera: v.pose, ...(v.state ?? {}) })), ...heldViews];
   const layerGroups = withMemberSources(deps.layerGroups(), deps);
   const limits = typeof deps.classChanges === 'object' ? deps.classChanges : {};
   // The stable layer id tells two open copies of one file apart on a restore.

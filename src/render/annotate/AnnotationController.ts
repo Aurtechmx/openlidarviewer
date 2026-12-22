@@ -95,8 +95,10 @@ export class AnnotationController {
   private _editingId: string | null = null;
   private _editorLoad: Promise<AnnotationEditor> | null = null;
   private readonly _editorSlot: HTMLElement = el('div', { className: 'olv-hidden' });
-  /** Bytes of attached files, by SHA-256, for this document. Cleared on reset. */
+  /** Bytes of attached files, by SHA-256, for this document. Cleared on reset, except those {@link heldAttachments} names. */
   readonly attachments = new AttachmentStore();
+  /** Attachments of annotations held out of the scene for a scan that is not open. */
+  heldAttachments: (() => readonly AttachmentRef[]) | null = null;
   private _disposed = false;
   private readonly _hint: HTMLElement;
   private readonly _hintText: HTMLElement;
@@ -762,7 +764,7 @@ export class AnnotationController {
   reset(): void {
     this.resetHistory();
     this.closeEditor();
-    this.attachments.clear();
+    this.attachments.retainOnly(this.heldAttachments?.() ?? []);
     if (this._annotations.length === 0) return;
     this._annotations = [];
     this._selectedId = null;

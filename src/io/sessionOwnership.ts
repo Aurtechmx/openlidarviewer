@@ -22,6 +22,7 @@
  */
 
 import type { InspectionSession, SessionLayerGroup } from './session';
+import { isPreviewRecord } from './previewRecord';
 import { frameAnchorLayerId, frameLayer, shiftAnnotation, shiftMeasurement, type SessionLayerRecord, type SessionLayerSource, type SessionProjectFrame } from './sessionFrame';
 import { fingerprintKey } from '../model/layerFingerprintKey';
 import { sessionContentsDiffer } from './sourceFingerprint';
@@ -227,6 +228,11 @@ export function layersNeedingDigest(
  * file is called now: a renamed file is the same bytes. The digest must be
  * carried by exactly one open layer, and that layer must not already be the
  * key match of another record; a layer with no digest never matches this way.
+ *
+ * A record of work placed on the preview of a large file has no SHA-256, and its
+ * key holds the preview's extents. It is the open layer with the same sampled
+ * content fingerprint, file name and point count in the same frame, under the
+ * same rule of exactly one.
  */
 export function mapSessionLayers(
   frame: SessionProjectFrame | { readonly layers: readonly SessionLayerSource[] },
@@ -240,11 +246,14 @@ export function mapSessionLayers(
   }
   // A record no key matched: the one open layer with its whole-file digest and frame.
   const keyMatched = new Set([...candidates.values()].flat().map((l) => l.layerId));
+  const nameAndCount = (key: string): string => key.split('\0').slice(0, 3).join('\0');
   const ambiguousByDigest = new Set<string>();
   for (const rec of frame.layers) {
     const digest = normDigest(rec.sha256);
-    if (!digest || candidates.get(rec.layerId)!.length > 0) continue;
-    const same = live.filter((l) => normDigest(l.sha256) === digest && sameFrame(rec, l));
+    if ((!digest && !(rec.contentFingerprint && isPreviewRecord(rec.layerId))) || candidates.get(rec.layerId)!.length > 0) continue;
+    const same = live.filter((l) => (digest
+      ? normDigest(l.sha256) === digest
+      : l.contentFingerprint === rec.contentFingerprint && nameAndCount(l.fingerprint) === nameAndCount(rec.sourceFingerprint)) && sameFrame(rec, l));
     if (same.length > 1) ambiguousByDigest.add(rec.layerId);
     else if (same.length === 1 && !keyMatched.has(same[0]!.layerId)) candidates.set(rec.layerId, same);
   }

@@ -70,6 +70,8 @@ function fakeViewer() {
     frameAll: vi.fn(),
     hasStreamingCloud: false,
     clouds: () => [],
+    measure: { getMeasurements: () => [] },
+    annotate: { getAnnotations: () => [] },
   };
   return { viewer, attachStreamingCloud, getAttached };
 }

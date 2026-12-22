@@ -877,10 +877,17 @@ offered again only while recovery is on and the copy fits the journal (4 MB, or
 closing every scan forgets held work. Work naming two scans needs both open, and
 work for a file open twice stays held.
 
+Measurements, annotations and saved views placed on the preview of a large LAS
+or LAZ are held for that file when its index does not complete, and closing
+every scan keeps them. The recovery journal does not keep the saved views.
+Save session leaves held work out, and says so, while the open scan has no
+recorded identity, as with a streamed scan alone.
+
 A streamed scan is matched to held work by name, point count (within 0.5%) and
 extent (within 1%), which does not prove it is the same file, so you are asked
-first unless the browser holds the file and its SHA-256 matches. 3D Tiles and
-LAS or LAZ streamed from disk are not checked.
+first unless the browser holds the file and its SHA-256 matches. 3D Tiles are
+not checked, and LAS or LAZ streamed from disk is checked only against work
+placed on its preview.
 
 #### Coordinate system in a session
 
@@ -899,8 +906,8 @@ attachments, a comparison whose scans are not both in the package, and an image
 layer over 512 MiB are left out and listed in the preview.
 
 Attachments are PNG, JPEG, WebP or PDF, up to 50 MiB each and 20 per
-annotation. Their bytes are held only while the scan is open, and a session
-file keeps only their name, type, size and SHA-256. See
+annotation. Their bytes are held only while the scan is open or its work is held
+after a preview, and a session file keeps only their name, type, size and SHA-256. See
 [usage.md](usage.md#review-packages).
 
 ### Browsers and hosting

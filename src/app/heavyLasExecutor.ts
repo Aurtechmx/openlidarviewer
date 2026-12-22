@@ -77,6 +77,7 @@ import { readStreamedClassOrigin } from '../io/streamedClassOrigin';
 import type { OlvClassOrigin } from '../io/olvDeclaration';
 import { LoadCancelledError } from '../io/loadFile';
 import { askHeavyReplace, settleHeavyReplace, type HeavyReplacePlan, streamFrameNotice } from './heavyReplace';
+import { followPreviewWork, type HeldPreviewWork, type PreviewWork } from './previewWork';
 import type {
   HeavyLasBridgeDeps,
   HeavyLasBridgeEnv,
@@ -395,9 +396,9 @@ async function recordAndEvict(
  * record in the file and opens it as an ordinary scan whose source count is the
  * file's own. `verdict` says why, and the notice says so once it is open.
  */
-function openSampleInstead(name: string, verdict: StoragePreflightVerdict | null, replace?: HeavyReplacePlan, ranOut = false): HeavyOpenResult {
+function openSampleInstead(name: string, verdict: StoragePreflightVerdict | null, replace?: HeavyReplacePlan, ranOut = false, previewWork: HeldPreviewWork | null = null): HeavyOpenResult {
   const notice = (shown: number, declared: number | null, decoded?: number): string => storageSampleNotice(verdict, name, shown, declared, ranOut, decoded);
-  return replace ? { status: 'sample', verdict, replaced: replace.outcome, notice } : { status: 'sample', verdict, notice };
+  return replace ? { status: 'sample', verdict, replaced: replace.outcome, notice, previewWork } : { status: 'sample', verdict, notice };
 }
 
 /** Whether a build fault is the browser refusing storage. */
@@ -555,6 +556,7 @@ export async function executeHeavyLasBuild(
   // the committed-scan reveal, so nothing presents it as a finished scan. If the
   // build then completes, `attachStreamingCloud` replaces (and disposes) it.
   let previewAttached = false;
+  let previewWork: PreviewWork | null = null;
   try {
     // The preview attaches as a stream, and that attach disposes a stream
     // already on screen. Over a live stream there is no preview: the stream
@@ -579,15 +581,17 @@ export async function executeHeavyLasBuild(
       // The export reads the file again, so the preview holds it as the index will.
       rememberCloudFile(previewSource, file);
       const previewDecoder = new TileChunkDecoder(sample.schema, sample.recordBytes);
+      const contentFingerprint = (await deps.sourceDigest?.catch(() => null)) ?? null;
+      previewWork = followPreviewWork(previewSource, { openId, declaredPointCount: facts.declaredPointCount, contentFingerprint }, deps);
       await attachStreamingScan(previewSource, previewDecoder, deps, signal);
-      deps.setPhase(PREVIEW_PHASE_LABEL);
       previewAttached = true;
+      deps.setPhase(PREVIEW_PHASE_LABEL);
     }
   } catch (err) {
     if (signal.aborted || isCancel(err)) {
-      teardownPreview(previewAttached, deps);
-      return { status: 'cancelled' };
+      return { status: 'cancelled', previewWork: teardownPreview(previewAttached, previewWork, deps) };
     }
+    if (!previewAttached) previewWork?.hold();
     if (deps.debug) console.warn('[heavy-las] preview sample skipped', err);
   }
 
@@ -613,11 +617,11 @@ export async function executeHeavyLasBuild(
     // yet. Delete it before returning, or a cancel right after promotion leaks
     // the whole scan-sized store.
     if (signal.aborted) {
-      teardownPreview(previewAttached, deps);
+      const held = teardownPreview(previewAttached, previewWork, deps);
       await removeOpfsStore(root, built.storeName).catch((err) => {
         if (deps.debug) console.warn('[heavy-las] store cleanup after abort failed', err);
       });
-      return { status: 'cancelled' };
+      return { status: 'cancelled', previewWork: held };
     }
 
     const dir = await root.getDirectoryHandle(built.storeName);
@@ -666,7 +670,7 @@ export async function executeHeavyLasBuild(
     // attach resolves, ownership passes to the committed streaming session and
     // its own teardown removes the store, so this guard steps aside.
     try {
-      await attachHeavyStream(source, decoder, deps, signal, replace);
+      await attachHeavyStream(source, decoder, deps, signal, replace, previewAttached ? previewWork : null);
     } catch (err) {
       await source.close().catch((closeErr) => {
         if (deps.debug) console.warn('[heavy-las] store cleanup after attach failure failed', closeErr);
@@ -689,19 +693,19 @@ export async function executeHeavyLasBuild(
   } catch (err) {
     // A cancel or a build fault must not leave the preview stranded on screen
     // labelled "building the full index" when nothing is building any more.
-    teardownPreview(previewAttached, deps);
+    const held = teardownPreview(previewAttached, previewWork, deps);
     if (signal.aborted || isCancel(err)) {
-      return { status: 'cancelled' };
+      return { status: 'cancelled', previewWork: held };
     }
     // The estimate said the index would fit and the browser then refused the
     // writes. The partial store is already deleted, so this is the same case as
     // too little storage: the file opens as a sample.
     if (building && isOutOfStorage(err)) {
       if (deps.debug) console.warn('[heavy-las] out of storage; opening a sample', err);
-      return openSampleInstead(file.name, verdict, replace, true);
+      return openSampleInstead(file.name, verdict, replace, true, held);
     }
     if (deps.debug) console.warn('[heavy-las] out-of-core open failed; refusing', err);
-    return { status: 'failed', heavy: true, error: err };
+    return { status: 'failed', heavy: true, error: err, previewWork: held };
   }
 }
 
@@ -723,9 +727,10 @@ function isCancel(err: unknown): boolean {
  * disposed it through `attachStreamingCloud`, but a cancel or a fault never
  * reaches that swap, so the preview would otherwise stay on screen. Detaching
  * disposes the (in-memory) preview session; a viewer with no preview is a no-op.
+ * The work placed on the preview is held for its file and returned.
  */
-function teardownPreview(previewAttached: boolean, deps: HeavyLasBridgeDeps): void {
-  if (!previewAttached) return;
+function teardownPreview(previewAttached: boolean, work: PreviewWork | null, deps: HeavyLasBridgeDeps): HeldPreviewWork | null {
+  if (!previewAttached) return work?.hold() ?? null;
   const viewer = deps.getViewer();
   try {
     viewer.detachStreamingCloud();
@@ -736,6 +741,7 @@ function teardownPreview(previewAttached: boolean, deps: HeavyLasBridgeDeps): vo
   // preview), and its attach hid the empty state and revealed the scan chrome.
   // With nothing left on screen, the empty state comes back.
   if (viewer.clouds().length === 0 && !viewer.hasStreamingCloud) deps.restoreEmptyState?.();
+  return work?.hold() ?? null;
 }
 
 /**
@@ -750,13 +756,15 @@ async function attachHeavyStream(
   deps: HeavyLasBridgeDeps,
   signal: AbortSignal,
   replace: HeavyReplacePlan,
+  preview: PreviewWork | null = null,
 ): Promise<void> {
   await attachStreamingScan(source, decoder, deps, signal);
   // The attach has committed: drop the previous stream's state, as the COPC,
   // EPT and 3D Tiles opens do. Static layers stay open on this path. Only now
   // is the replaced work cleared or stamped as the retired scan's.
   deps.streaming.resetStreamState();
-  settleHeavyReplace(deps, replace);
+  const claim = (): void => settleHeavyReplace(deps, replace);
+  const placeAgain = preview ? preview.settle(source.renderOrigin, claim) : claim();
   // Already settled: the open started it from the file's head and tail.
   source.sourceDigest = (await deps.sourceDigest?.catch(() => null)) ?? null;
   // Beside static layers the reveal publishes the stream's CRS while a static
@@ -764,6 +772,7 @@ async function attachHeavyStream(
   // stream's frame. Until the frames are kept apart, say so when they differ.
   const before = replace.staticCount > 0 ? (deps.streaming.resolvedCrs?.() ?? null) : null;
   revealHeavyStreamingSurfaces(source, deps.streaming);
+  placeAgain?.();
   if (replace.staticCount > 0) {
     const notice = streamFrameNotice(before, deps.streaming.resolvedCrs?.() ?? null);
     if (notice) deps.streaming.showToast(notice);

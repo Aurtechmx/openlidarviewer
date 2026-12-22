@@ -74,6 +74,7 @@ import {
   heldSessionClassChanges,
   heldSessionWork,
   holdSessionClassChanges,
+  holdImportedSessionWork,
   holdSessionWork,
   keepSessionForItsScan,
   markPendingSessionRestore,
@@ -93,7 +94,7 @@ import { checkFor, checkSource, type SourceCheck } from '../io/sessionSourceIden
 import type { SessionSourceDeps } from './projectFrame';
 import { overlayRegistry } from './overlayRegistry';
 import { classFrameKey, restoreClassChangesDetailed } from './session/classChanges';
-import type { HeldSessionWork } from '../io/sessionFrame';
+import { shiftSavedView, withSavedViews, type HeldSessionWork, type HeldView, type SessionLayerRecord } from '../io/sessionFrame';
 
 // Re-exported so `sessionIo`'s public API is unchanged — `openScan.ts` reads
 // `scanFactsFromStatic` off `./sessionScanFacts` directly (the hot scan-open path
@@ -1052,7 +1053,7 @@ export async function importSession(
     }
     if (held.measurements.length + held.annotations.length > 0) {
       const named = heldLayerIds(held);
-      holdSessionWork({
+      holdImportedSessionWork({
         upAxis: session.upAxis,
         projectOrigin: heldFrame ? heldFrame.projectOrigin : [session.origin[0], session.origin[1], session.origin[2]],
         layers: heldFrame ? heldFrame.layers.filter((l) => named.has(l.layerId)) : ownershipModule.framelessHeldRecords(work, named),
@@ -1060,9 +1061,9 @@ export async function importSession(
         // stored heights move only along the axis they were cut along.
         measurements: heldCutAxes(held.measurements, session.upFrame, session.layerId ?? null),
         annotations: held.annotations,
-      });
+      }, placedIds);
     } else {
-      holdSessionWork(null);
+      holdImportedSessionWork(null, placedIds);
     }
     // With no scan open the work waits, in the session's own frame, for its
     // scan; the next fresh open applies this file again onto that scan.
@@ -1259,6 +1260,23 @@ export interface HeldWorkSlot {
 export const PAGE_HELD_WORK: HeldWorkSlot = { get: heldSessionWork, set: holdSessionWork };
 
 /**
+ * Put the views held for the record `layerId` back in the saved-view list, moved
+ * to the scene origin `origin`. Returns how many, and the views still held.
+ */
+export function restoreHeldViews(deps: SessionIoDeps, held: HeldSessionWork, record: SessionLayerRecord, origin: readonly [number, number, number]): { readonly count: number; readonly rest: readonly HeldView[] } {
+  const all = held.views ?? [];
+  const mine = deps.currentViews ? all.filter((v) => v.layerId === record.layerId) : [];
+  if (!deps.currentViews || mine.length === 0) return { count: 0, rest: all };
+  const o = record.sourceOrigin;
+  deps.bookmarks.restore(withSavedViews(deps.currentViews(), mine.map((v) => shiftSavedView(v.view, [o[0] - origin[0], o[1] - origin[1], o[2] - origin[2]]))));
+  deps.setInspectorViews(deps.bookmarks.names());
+  return { count: mine.length, rest: all.filter((v) => !mine.includes(v)) };
+}
+
+/** The sentence for held views put back, or nothing. */
+export const viewsRestoredNote = (n: number): string => (n > 0 ? ` ${plural(n, 'saved view')} ${n === 1 ? 'was' : 'were'} restored too.` : '');
+
+/**
  * Offer the class changes held for a scan that was not open to the scans open
  * now, after the scan `openedLayerId` opened. The match is the session
  * import's own: the file's SHA-256, the loaded point count, the load basis and
@@ -1358,7 +1376,8 @@ export async function restoreHeldSessionWork(deps: SessionIoDeps, openedLayerId:
       sourceOrigin: (id) => evidence.get(id)?.sourceOrigin ?? null,
     },
   );
-  const restored = placed.measurements.length + placed.annotations.length;
+  const heldViews = (held.views ?? []).filter((v) => v.layerId === target.layerId).length;
+  const restored = placed.measurements.length + placed.annotations.length + heldViews;
   if (restored === 0) return 0;
   if (deps.sourceIdentity) {
     const checks = await frameChecks(held.layers, mapping, deps.sourceIdentity);
@@ -1388,14 +1407,16 @@ export async function restoreHeldSessionWork(deps: SessionIoDeps, openedLayerId:
   // The rest stay held exactly as they were, with the records they name.
   const done = new Set([...placed.measurements.map((m) => m.id), ...placed.annotations.map((a) => a.id)]);
   const rest = { measurements: held.measurements.filter((m) => !done.has(m.id)), annotations: held.annotations.filter((a) => !done.has(a.id)) };
-  const named = heldLayerIds(rest);
-  slot.set({ ...held, layers: held.layers.filter((l) => named.has(l.layerId)), ...rest });
+  const views = restoreHeldViews(deps, held, target, deps.layerOrigin?.(openedLayerId) ?? exportOrigin);
+  const named = new Set([...heldLayerIds(rest), ...views.rest.map((v) => v.layerId)]);
+  slot.set({ ...held, layers: held.layers.filter((l) => named.has(l.layerId)), ...rest, views: views.rest.length > 0 ? views.rest : undefined });
   deps.refreshMeasurePanel();
   deps.refreshAnnotationPanel();
   const left = rest.measurements.length + rest.annotations.length;
   deps.showToast(
     `Restored ${plural(placed.measurements.length, 'measurement')} and ${plural(placed.annotations.length, 'annotation')} `
       + `from the session onto “${target.sourceName || 'the opened scan'}”.`
+      + viewsRestoredNote(views.count)
       + (left > 0 ? ` ${plural(left, 'item')} ${left === 1 ? 'is' : 'are'} still waiting for another scan.` : '')
       + sessionUpAxisNote({ recorded: undefined, formatAxis: held.upAxis, live: null, recut }),
   );

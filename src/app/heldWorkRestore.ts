@@ -7,9 +7,10 @@
  * `sessionIo.ts` places it when that scan opens as a static layer. This module
  * adds:
  *
- *   - A streamed COPC or EPT scan. A stream has no layer identity and, when it
- *     is remote, no whole-file SHA-256, so the exact match the static path
- *     makes is not available. The stream is matched to one held record on the
+ *   - A streamed COPC or EPT scan, and, for work placed on its preview, a large
+ *     LAS or LAZ streamed from its index. A stream has no layer identity and,
+ *     when it is remote, no whole-file SHA-256, so the exact match the static
+ *     path makes is not available. The stream is matched to one held record on the
  *     facts both sides state (file name, point count, extents, EPSG code, a
  *     sampled fingerprint of the same kind, and position), and the work is
  *     placed only after the source question the session import asks, unless a
@@ -19,7 +20,7 @@
  *     two paths, out of its own slot, so it never replaces work this page
  *     holds.
  */
-import { plural, restoreHeldSessionWork, PAGE_HELD_WORK, type HeldWorkSlot, type SessionIoDeps, type SessionModule } from './sessionIo';
+import { plural, restoreHeldSessionWork, restoreHeldViews, viewsRestoredNote, PAGE_HELD_WORK, type HeldWorkSlot, type SessionIoDeps, type SessionModule } from './sessionIo';
 import { scanFactsFromStreaming, type StreamingScanSource } from './sessionScanFacts';
 import { askForSessionRestore, heldSessionWork, holdSessionWork, sessionRestoreOvertaken, sessionRestoreSince } from './pendingSessionRestore';
 import { heldWorkFromSession, heldWorkToJson } from './heldWorkDoc';
@@ -27,6 +28,7 @@ import { sessionUpAxisNote } from './sessionUpAxisNote';
 import { loadSessionOwnership, loadSessionSourceGate } from '../lazyChunks';
 import { checkFor, checkSource } from '../io/sessionSourceIdentity';
 import { recordBase, shiftAnnotation, shiftMeasurement, type HeldSessionWork, type SessionLayerRecord } from '../io/sessionFrame';
+import { isPreviewRecord } from '../io/previewRecord';
 import { factsOfFingerprintKey } from '../model/layerFingerprintKey';
 import type { SessionScanSummary } from '../io/session';
 import type { Measurement } from '../render/measure/types';
@@ -40,7 +42,8 @@ const namedLayers = (x: Measurement | Annotation): string[] =>
   [x.owner?.layerId, ...('pickLayers' in x ? x.pickLayers ?? [] : [])].filter((id): id is string => !!id);
 
 /**
- * The one held record a COPC or EPT stream answers to, or null.
+ * The one held record a COPC or EPT stream answers to, or null. A LAS or LAZ
+ * streamed from its index answers only to work placed on its preview.
  *
  * A record answers when its fingerprint states a file name, a point count and
  * extents, the stream states a point count too, the session scan match calls
@@ -56,13 +59,14 @@ export function streamRecordFor(
   origin: Vec3,
   match: SessionModule['matchSessionToScan'],
 ): SessionLayerRecord | null {
-  if ((stream.kind !== 'copc' && stream.kind !== 'ept') || held.upAxis !== 'z') return null;
+  if ((stream.kind !== 'copc' && stream.kind !== 'ept' && stream.kind !== 'tiles') || held.upAxis !== 'z') return null;
   const facts = scanFactsFromStreaming(stream);
   if (!facts.fileName || !Number.isFinite(facts.sourcePoints)) return null;
   const b = stream.dataBounds();
   const reach = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
   const fits = held.layers.filter((r) => {
     const saved = factsOfFingerprintKey(r.sourceFingerprint);
+    if (stream.kind === 'tiles' && !isPreviewRecord(r.layerId)) return false;
     if (!saved || r.upAxis !== 'z' || saved.fileName === '' || saved.sourcePoints === undefined) return false;
     if (saved.width === undefined || saved.depth === undefined || saved.height === undefined) return false;
     const near = [0, 1, 2].every((k) => r.sourceOrigin[k]! >= origin[k]! + b[k]! - reach && r.sourceOrigin[k]! <= origin[k]! + b[k + 3]! + reach);
@@ -74,7 +78,7 @@ export function streamRecordFor(
 }
 
 /**
- * Restore held work onto the streamed COPC or EPT scan that is open.
+ * Restore held work onto the streamed scan that is open.
  *
  * Only with no static layer open, and only items that name the matched record
  * and no other. Each is moved from the origin it was recorded against to the
@@ -117,7 +121,8 @@ export async function restoreHeldWorkOntoStream(deps: SessionIoDeps, slot: HeldW
     const { owner: _owner, ...rest } = shiftAnnotation(a, shiftOf(a));
     return rest;
   });
-  const restored = measurements.length + annotations.length;
+  const heldViews = (held.views ?? []).filter((v) => v.layerId === record.layerId).length;
+  const restored = measurements.length + annotations.length + heldViews;
   if (restored === 0) return 0;
   const checks = [checkSource(null, { name: record.sourceName, sha256: record.sha256 }, await identity.digest(null))];
   if (!current()) return 0;
@@ -140,14 +145,16 @@ export async function restoreHeldWorkOntoStream(deps: SessionIoDeps, slot: HeldW
   if (annotations.length > 0) viewer.annotate.loadAnnotations([...viewer.annotate.getAnnotations(), ...annotations]);
   const done = new Set([...measurements.map((m) => m.id), ...annotations.map((a) => a.id)]);
   const rest = { measurements: held.measurements.filter((m) => !done.has(m.id)), annotations: held.annotations.filter((a) => !done.has(a.id)) };
-  const named = new Set([...rest.measurements, ...rest.annotations].flatMap(namedLayers));
-  slot.set({ ...held, layers: held.layers.filter((l) => named.has(l.layerId)), ...rest });
+  const views = restoreHeldViews(deps, held, record, origin);
+  const named = new Set([...[...rest.measurements, ...rest.annotations].flatMap(namedLayers), ...views.rest.map((v) => v.layerId)]);
+  slot.set({ ...held, layers: held.layers.filter((l) => named.has(l.layerId)), ...rest, views: views.rest.length > 0 ? views.rest : undefined });
   deps.refreshMeasurePanel();
   deps.refreshAnnotationPanel();
   const left = rest.measurements.length + rest.annotations.length;
   deps.showToast(
     `Restored ${plural(measurements.length, 'measurement')} and ${plural(annotations.length, 'annotation')} `
       + `from the session onto the streamed scan “${record.sourceName || stream.name}”.`
+      + viewsRestoredNote(views.count)
       + (items.length > 0 ? ' Its source is not confirmed as the same file, so each item records its original source.' : '')
       + (left > 0 ? ` ${plural(left, 'item')} ${left === 1 ? 'is' : 'are'} still waiting for another scan.` : '')
       + sessionUpAxisNote({ recorded: undefined, formatAxis: held.upAxis, live: null, recut }),

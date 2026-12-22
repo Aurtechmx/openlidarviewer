@@ -34,6 +34,8 @@ import { parseResolvedCrs, type SerializedResolvedCrs } from './sessionCrs';
 import type { WorkOwnership } from '../model/workOwnership';
 import type { Measurement } from '../render/measure/types';
 import type { Annotation } from '../render/annotate/types';
+import type { SavedView } from './session';
+import { buildViewState, type ViewStateBundle } from './viewState';
 
 export type { SerializedResolvedCrs };
 
@@ -473,6 +475,40 @@ export function shiftAnnotation(a: Annotation, d: Vec3): Annotation {
   return next;
 }
 
+/** A saved view with its camera and clip box moved by `d`. */
+export function shiftSavedView(v: SavedView, d: Vec3): SavedView {
+  const move = (p: Vec3): [number, number, number] => [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
+  return {
+    ...v,
+    camera: { ...v.camera, position: move(v.camera.position), target: move(v.camera.target) },
+    ...(v.clip ? { clip: { ...v.clip, box: { min: move(v.clip.box.min), max: move(v.clip.box.max) } } } : {}),
+  };
+}
+
+/** A saved view held for a scan that is not open, local to that layer record's source origin. */
+export interface HeldView {
+  readonly layerId: string;
+  readonly view: SavedView;
+}
+
+/** A view as the saved-view list holds it. */
+interface ListedView {
+  name: string;
+  pose: SavedView['camera'];
+  state?: ViewStateBundle;
+}
+
+/** The saved-view list with `views` added after it. A name already in the list gets a number. */
+export function withSavedViews<V extends ListedView>(list: readonly V[], views: readonly SavedView[]): Array<V | ListedView> {
+  const out: Array<V | ListedView> = [...list];
+  for (const { name, camera, ...state } of views) {
+    let free = name;
+    for (let n = 2; out.some((v) => v.name === free); n++) free = `${name} (${n})`;
+    out.push({ name: free, pose: camera, state: buildViewState(state) });
+  }
+  return out;
+}
+
 /**
  * Restored work whose layer is not open: kept exactly as the file stated it,
  * with the frame records it is read through, so the next save writes it back.
@@ -485,6 +521,11 @@ export interface HeldSessionWork {
   readonly layers: readonly SessionLayerRecord[];
   readonly measurements: readonly Measurement[];
   readonly annotations: readonly Annotation[];
+  /**
+   * Views saved on a preview of a scan that is not open. Absent when there are
+   * none. The recovery journal's copy of the held work does not carry them.
+   */
+  readonly views?: readonly HeldView[];
 }
 
 /** The origin a record's project-frame work is local to: `sourceOrigin - sourceToProject`. */
@@ -507,7 +548,7 @@ const sameOrigin = (a: Vec3, b: Vec3): boolean => [0, 1, 2].every((k) => Math.ab
 export function carryHeldSessionWork(
   frame: SessionProjectFrame,
   held: HeldSessionWork,
-): { readonly frame: SessionProjectFrame; readonly measurements: Measurement[]; readonly annotations: Annotation[] } {
+): { readonly frame: SessionProjectFrame; readonly measurements: Measurement[]; readonly annotations: Annotation[]; readonly views: SavedView[] } {
   const P = frame.projectOrigin;
   const P1 = held.projectOrigin;
   const taken = new Set(frame.layers.map((l) => l.layerId));
@@ -564,5 +605,9 @@ export function carryHeldSessionWork(
     return next;
   });
   const annotations = held.annotations.map((a) => owned(shiftAnnotation(a, shiftFor(a.owner))));
-  return { frame: added.length > 0 ? { projectOrigin: P, layers: [...frame.layers, ...added] } : frame, measurements, annotations };
+  const views = (held.views ?? []).flatMap(({ layerId, view }) => {
+    const o = oldRec.get(layerId)?.sourceOrigin;
+    return o ? [shiftSavedView(view, [o[0] - P[0], o[1] - P[1], o[2] - P[2]])] : [];
+  });
+  return { frame: added.length > 0 ? { projectOrigin: P, layers: [...frame.layers, ...added] } : frame, measurements, annotations, views };
 }

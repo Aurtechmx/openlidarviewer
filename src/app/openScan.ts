@@ -43,6 +43,9 @@ import { HEADER_PEEK_BYTES, openLocalHeavyLas, describeHeavyRefusal } from './op
 import { fileSourceFingerprint } from '../io/sourceFingerprint';
 import type { OpenStreamingDeps } from './openStreaming';
 import { removeReplacedStreamWork, staticOwnersOf, staticWorkScope } from './heavyReplace';
+import { terrainExportOrigin } from './projectFrame';
+import type { HeavyLasBridgeDeps } from './heavyLasTypes';
+import type { HeldPreviewWork } from './previewWork';
 import { availableModes } from '../render/colorModes';
 import { recommendColorMode } from '../render/colorModeRecommend';
 import { increment as recordUsage } from '../diagnostics/usageCounters';
@@ -196,7 +199,7 @@ export interface OpenScanDeps {
   /** The navigation bar. */
   navBar: NavBar;
   /** Saved-view store — cleared only on a fresh project. */
-  bookmarks: Pick<ViewBookmarksService, 'clear' | 'names'>;
+  bookmarks: Pick<ViewBookmarksService, 'clear' | 'names'> & Partial<Pick<ViewBookmarksService, 'count' | 'get' | 'restore'>>;
   /** CRS-mismatch flag refresh across layers. */
   layerService: Pick<LayerService, 'refreshCrsFlags'>;
   /** Record the per-layer visibility intent for a freshly attached cloud. */
@@ -337,6 +340,8 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
   // flag set for a scan it never attached. This observes instead: only a scan
   // that was NOT there when the open began can belong to the open.
   let hadStreamingOnEntry = false;
+  // Work placed on the preview of a large file, held while no scan it belongs to is open.
+  let previewWork: HeldPreviewWork | null = null;
   // Blue blinking "Opening …" — the prominent first feedback, matching the
   // catalog status vocabulary so device and public-dataset loads read the same.
   // The load's staged progress (decoding / uploading / rendering) supersedes it.
@@ -457,7 +462,9 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
       streaming: deps.getStreamingDeps(),
       stableLayerId: (id) => deps.layerIdentity.stableIdFor(id),
       sourceDigest,
+      savedViews: savedViewsOf(deps.bookmarks),
     }, { head: headSlice });
+    previewWork = 'previewWork' in heavy ? heavy.previewWork ?? null : null;
     if (heavy.status === 'attached') {
       deps.dropZone.setCancelHandler(null);
       // The settle only drives the drop zone's exit; a failure there leaves nothing to undo.
@@ -533,7 +540,8 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
         rangedSample: sample !== null || reloading,
       },
     );
-    await attachStaticCloud(result, { file, signal: controller.signal, preview, sourceDigest, replaced: sample?.replaced }, deps);
+    await attachStaticCloud(result, { file, signal: controller.signal, preview, sourceDigest, replaced: sample?.replaced, previewWork }, deps);
+    previewWork = null;
     if (sample && !controller.signal.aborted) deps.showToast(sample.notice(result.cloud.pointCount, result.originalPointCount, result.cloud.decodedPointCount));
   } catch (err) {
     deps.dropZone.setCancelHandler(null);
@@ -560,9 +568,19 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
       else if (!deps.getViewer().hasStreamingCloud) deps.abandonStreamingOpen?.();
     }
   } finally {
+    // The preview came down with no scan in its place: say where its work is.
+    const kept = previewWork?.notice();
+    if (kept) deps.showToast(kept);
     releaseStoredScan(file, controller);
     deps.setLoading(false);
   }
+}
+
+/** The saved-view list as the preview's work reads and restores it, when the store has those calls. */
+function savedViewsOf(b: OpenScanDeps['bookmarks']): HeavyLasBridgeDeps['savedViews'] {
+  const { count, get, restore } = b;
+  if (!count || !get || !restore) return undefined;
+  return { list: () => Array.from({ length: count() }, (_, i) => get(i)).filter((v) => v !== undefined), restore };
 }
 
 /** Hide the status for a cancelled open, saying so politely where supported. */
@@ -635,6 +653,8 @@ export interface AttachedCloudSource {
   readonly sourceDigest?: Promise<string | null>;
   /** The answer to the replace question when the open already asked it, so it is not asked twice. */
   readonly replaced?: ReplaceOutcome;
+  /** Work placed on the preview this cloud replaces, held until it is placed on the cloud. */
+  readonly previewWork?: HeldPreviewWork | null;
 }
 
 /**
@@ -849,6 +869,18 @@ export async function attachStaticCloud(
   const reapplySince = sessionRestoreSince();
   const freshProject = shouldResetSavedWork(viewer.clouds().length);
   if (freshProject && !pendingSession) { deps.bookmarks.clear(); viewer.annotate.reset(); }
+  // Placed once the layer has its place in the project frame. A waiting session
+  // clears the scene while it is applied, so the work follows it.
+  const placePreviewWork = (): void => {
+    if (!source.previewWork || !viewer.clouds().includes(id)) return;
+    const shared = viewer.layerProjectOffset?.(id) ?? null;
+    source.previewWork.placeOn({
+      layerId: deps.layerIdentity.stableIdFor(id),
+      origin: terrainExportOrigin(result.cloud.sourceOrigin, shared),
+      frame: shared || viewer.clouds().length > 1 ? 'project' : 'source-local',
+    });
+    deps.refreshAnnotationPanel();
+  };
   deps.refreshAnnotationPanel();
 
   // ── Inspector setup — wrapped in defensive try/catches so a single
@@ -897,6 +929,7 @@ export async function attachStaticCloud(
   } catch (err) {
     if (deps.debug) console.warn('[inspector] cloud + details setup threw', err);
   }
+  if (!pendingSession) placePreviewWork();
   // Scan Report — deferred off the attach path (v0.5.3). The health-check
   // module walks EVERY point several times (duplicate-point set, median/MAD
   // sorts, outlier + finite scans): ~3 s of the attach long-task on a
@@ -979,7 +1012,7 @@ export async function attachStaticCloud(
       deps.bookmarks.clear(); deps.inspector.setViews([]);
       deps.retireSceneState?.();
       deps.refreshAnnotationPanel();
-    });
+    }).then(placePreviewWork, placePreviewWork);
   }
 
   // A session refused because another scan was open is offered to this one,

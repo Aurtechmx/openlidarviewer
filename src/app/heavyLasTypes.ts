@@ -28,6 +28,8 @@ import type { LoadError } from '../io/loadErrors';
 import type { ReplaceOutcome } from './discardGuard';
 import type { Viewer } from '../render/Viewer';
 import type { OpenStreamingDeps } from './openStreaming';
+import type { StoredView } from './appContext';
+import type { HeldPreviewWork } from './previewWork';
 
 /** The collaborators the bridge writes through once a build produces a store. */
 export interface HeavyLasBridgeDeps {
@@ -76,6 +78,8 @@ export interface HeavyLasBridgeDeps {
    * is resolved. Absent or null, the CRS identity uses metadata facts only.
    */
   readonly sourceDigest?: Promise<string | null>;
+  /** The saved-view list, so views saved on the preview follow its other work. */
+  readonly savedViews?: { list(): readonly StoredView[]; restore(views: readonly StoredView[]): void };
 }
 
 /** The light seams the decision half needs — no out-of-core weight. */
@@ -155,12 +159,15 @@ export type HeavyOpenResult =
    * storage at all; `replaced` is the replace answer when the open already asked.
    * `notice` words the sample for the user once the loader knows how many points
    * it holds, and how many records it decoded before thinning them for display.
+   * `previewWork` is the work placed on a preview that came down, held until the
+   * caller places it on the sample.
    */
   | {
       readonly status: 'sample';
       readonly verdict: StoragePreflightVerdict | null;
       readonly replaced?: ReplaceOutcome;
       readonly notice: (shownPoints: number, declaredPoints: number | null, decodedPoints?: number) => string;
+      readonly previewWork?: HeldPreviewWork | null;
     }
   /** The plan did not route this file out of core; the caller loads it whole. */
   | { readonly status: 'not-heavy' }
@@ -168,7 +175,7 @@ export type HeavyOpenResult =
   | { readonly status: 'unavailable'; readonly heavy: boolean; readonly reason: string }
   /** The storage preflight refused. Fall through only when `heavy` is false. */
   | { readonly status: 'refused'; readonly heavy: boolean; readonly error: LoadError }
-  /** The build or attach was cancelled before commit. */
-  | { readonly status: 'cancelled' }
+  /** The build or attach was cancelled before commit. `previewWork` is what was placed on the preview, held for the file. */
+  | { readonly status: 'cancelled'; readonly previewWork?: HeldPreviewWork | null }
   /** The build or attach failed before commit. Fall through only when `heavy` is false. */
-  | { readonly status: 'failed'; readonly heavy: boolean; readonly error: unknown };
+  | { readonly status: 'failed'; readonly heavy: boolean; readonly error: unknown; readonly previewWork?: HeldPreviewWork | null };

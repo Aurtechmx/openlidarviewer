@@ -22,6 +22,7 @@
  * user gives is ignored.
  */
 
+import { isPreviewRecord } from '../io/previewRecord';
 import type { HeldSessionWork } from '../io/sessionFrame';
 import type { SessionClassChange } from '../io/sessionClassChanges';
 import { overlayRegistry } from './overlayRegistry';
@@ -117,14 +118,54 @@ export function sessionWorkWaits(): boolean {
   return held !== null || heldClasses.length > 0;
 }
 
-/** Record (or with null, forget) the work an import could not place. */
+/** Record (or with null, forget) the held work. */
 export function holdSessionWork(work: HeldSessionWork | null): void {
-  setHeld(work && work.measurements.length + work.annotations.length > 0 ? work : null);
+  setHeld(work && work.measurements.length + work.annotations.length + (work.views?.length ?? 0) > 0 ? work : null);
+}
+
+/**
+ * The held work that was placed on the preview of a large file
+ * (`previewWork.ts`), or null. An import and a closed scan both leave it held.
+ */
+function previewHeldWork(placed?: ReadonlySet<string>): HeldSessionWork | null {
+  const layers = held?.layers.filter((l) => isPreviewRecord(l.layerId)) ?? [];
+  if (!held || layers.length === 0) return null;
+  const mine = (x: { readonly id: string; readonly owner?: { readonly layerId?: string } }): boolean =>
+    !placed?.has(x.id) && layers.some((l) => l.layerId === x.owner?.layerId);
+  return { ...held, layers, measurements: held.measurements.filter(mine), annotations: held.annotations.filter(mine) };
+}
+
+/** `base` with work placed on a preview added, each kept in its own frame. */
+export function joinPreviewWork(base: HeldSessionWork | null, preview: HeldSessionWork | null): HeldSessionWork | null {
+  if (!base || !preview) return base ?? preview;
+  const add = <T extends { readonly id: string }>(have: readonly T[], more: readonly T[]): T[] => [...have, ...more.filter((x) => !have.some((h) => h.id === x.id))];
+  const views = [...(base.views ?? []), ...(preview.views ?? [])];
+  return {
+    ...base,
+    layers: [...base.layers, ...preview.layers.filter((l) => !base.layers.some((b) => b.layerId === l.layerId))],
+    measurements: add(base.measurements, preview.measurements),
+    annotations: add(base.annotations, preview.annotations),
+    ...(views.length > 0 ? { views } : {}),
+  };
+}
+
+/**
+ * Record the work an import could not place, or null when it placed all of it.
+ * It replaces what an earlier import held. Work placed on a preview stays held,
+ * except the items `placed` names, which this import put in the scene.
+ */
+export function holdImportedSessionWork(work: HeldSessionWork | null, placed: ReadonlySet<string>): void {
+  holdSessionWork(joinPreviewWork(work, previewHeldWork(placed)));
 }
 
 /** The work an import could not place, or null. */
 export function heldSessionWork(): HeldSessionWork | null {
   return held;
+}
+
+/** Whether a session imported with no scan open waits for the next scan. */
+export function pendingSessionWaits(): boolean {
+  return pending !== null;
 }
 
 /** Record (or with null, forget) the session waiting for its scan. */
@@ -143,14 +184,14 @@ export function takePendingSessionRestore(): File | null {
 }
 
 /**
- * Forget the waiting session, any held work and any Created layers
+ * Forget the waiting session, the work an import held and any Created layers
  * preference not yet applied: the scene was reset or closed, so they belonged
- * to a scan that is gone. A session waiting for its own scan is kept: it was
+ * to a scan that is gone. Work placed on a preview stays held. A session waiting for its own scan is kept: it was
  * never applied to the scan that closed.
  */
 export function clearPendingSessionRestore(): void {
   pending = null;
-  setHeld(null);
+  holdSessionWork(previewHeldWork());
   heldClasses = [];
   overlayRegistry.restore(null);
 }
