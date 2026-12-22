@@ -93,8 +93,8 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 
 ## Figures and refusals that differ from v0.7.2
 
-- A LAS exported by v0.7.2 or earlier from a scan whose WKT names one of ten vertical CRSs can carry another datum's code: EPSG:5740 and 7707 were written as 5701; 5786, 8357 and 9650 as 5705; 9245, 20034 and 20035 as 6647; 10918 and 10919 as 5703. Export these files again.
-- A measured figure that a file's own 32-bit coordinates leave uncertain by more than 10 mm is withheld with the reason. On a PLY, PCD, single-precision E57, PNTS or glTF file in projected coordinates this withholds horizontal and 3D distances; heights stay available.
+- A LAS exported by v0.7.2 from a scan whose WKT gives one of ten vertical CRSs carries another datum's code in its GeoTIFF keys: EPSG:5740 and 7707 were written as 5701; 5786, 8357 and 9650 as 5705; 9245, 20034 and 20035 as 6647; 10918 as 5703; 10919 as 6360. LAS 1.2 holds no other vertical code. In LAS 1.4 the WKT record is right and the keys contradict it. Export these files again.
+- A measured figure that a file's own 32-bit coordinates leave uncertain by more than 10 mm is withheld with the reason. A file that stores projected coordinates as 32-bit floats, as some PLY, PCD, E57, PNTS and glTF files do, gives no horizontal or 3D distance. Heights stay available.
 - Compare elevation grids heights above a height shared by both scans, so the same change gives the same classes and volumes at any elevation, and a change equal to the level of detection counts as unchanged (`olv.change.dtm-difference@5`). Compare the two scans again before setting a new result beside a saved one.
 - Compare elevation matches vertical datums by EPSG code. It refuses two scans whose codes name different references, a scan whose vertical name and code disagree, depth codes, and two different geoid models on one datum. A datum it cannot confirm gives no figures.
 - A saved session or review package keeps a remote scan's URL without its user name, password, query string and fragment. A scan behind a signed or keyed URL must be opened from its full URL again.
@@ -214,7 +214,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - Flow Pulse drainage lines, traced paths and catchments, and the Terrain Access map and route, are drawn in 3D centred on the DTM cells they were computed from.
 - Closing a large LAS or LAZ, or an archive that holds one, while its preview is on screen stops the index build. The scan does not come back, and the partly built index and the decompressed copy of an archive are deleted.
 
-- A review package opens a reader's own copy, or an included scan, when that scan is streamed, as a COPC file or a large LAS or LAZ is, and restores its findings. A COPC file opened from disk can be included in a package.
+- You can open a COPC file or a large LAS or LAZ from a review package, from your own copy or the included one, and its findings are restored. A COPC file opened from disk can be included in a package.
 - While a large LAS or LAZ is indexed, its preview shows the coordinate system the file declares.
 - A 32-bit GeoTIFF whose NoData value is written as a rounded decimal, such as -3.40282346639e+38, is drawn with those pixels transparent.
 - A long file name in a contour map title wraps inside the side panel.
