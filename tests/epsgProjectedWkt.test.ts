@@ -102,14 +102,14 @@ describe('readProjectedWkt', () => {
       frames: 'PRIMEM["G",0],UNIT["degree",0.1]',
       bases: '10|Base One||11|0|0\n20|Base Two|Two datum|21|0|0',
       shapes: 'PROJECTION["P"],PARAMETER["a",#],PARAMETER["b",#],UNIT["metre",1]',
-      grids: '* / A|0|0,5\n* / B||,6\nOther||1',
+      grids: '* / A|0|0,5\n* / B||,6\nOther * 1||1',
       runs: 'a,0,0,2;5,1,2',
     });
     expect(t.codes()).toEqual([10, 11, 16]);
     const one = 'GEOGCS["Base One",DATUM["Base_One",SPHEROID["S",1,2,AUTHORITY["EPSG","1"]],AUTHORITY["EPSG","11"]],PRIMEM["G",0],UNIT["degree",0.1],AUTHORITY["EPSG","10"]]';
     expect(t.get(10)).toBe(`PROJCS["Base One / A",${one},PROJECTION["P"],PARAMETER["a",0],PARAMETER["b",5],UNIT["metre",1],AUTHORITY["EPSG","10"]]`);
     expect(t.get(11)).toBe(`PROJCS["Base One / B",${one},PROJECTION["P"],PARAMETER["a",0],PARAMETER["b",6],UNIT["metre",1],AUTHORITY["EPSG","11"]]`);
-    expect(t.get(16)).toContain('PROJCS["Other",GEOGCS["Base Two",DATUM["Two datum",');
+    expect(t.get(16)).toContain('PROJCS["Other * 1",GEOGCS["Base Two",DATUM["Two datum",');
     expect(t.get(16)).toContain('PARAMETER["a",1],PARAMETER["b",6]');
     expect(t.get(12)).toBeNull();
   });

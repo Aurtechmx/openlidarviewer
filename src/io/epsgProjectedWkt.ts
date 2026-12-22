@@ -103,7 +103,8 @@ export function readProjectedWkt(table: ProjectedWktTable): ProjectedWkt {
       const g = grids[at[1]];
       let i = 0;
       const body = shapes[g.shape].replace(/#/g, () => g.values[i++]);
-      return `PROJCS["${g.name.replace('*', () => b.name)}",${b.wkt},${body},AUTHORITY["EPSG","${wanted}"]]`;
+      const name = g.name.startsWith('*') ? b.name + g.name.slice(1) : g.name;
+      return `PROJCS["${name}",${b.wkt},${body},AUTHORITY["EPSG","${wanted}"]]`;
     },
     codes: () => [...index.keys()],
   };
