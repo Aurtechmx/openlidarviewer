@@ -246,7 +246,8 @@ export interface DeriveClassificationOptions {
    */
   readonly classificationFlags?: Uint8Array;
   /**
-   * Metres per source horizontal unit. Only the AUTO cell-size path uses it: the
+   * Metres per source horizontal unit. The auto cell-size path uses it, and the
+   * stated cell size, its coarse-grid warning and the confidence read it: the
    * fallback grid clamp (0.5..5 m) is physical, so on a foot cloud it becomes
    * 0.5..5 m worth of feet rather than 0.5..5 ft, keeping the derived grid the
    * same physical size a metre cloud gets. An explicit `cellSizeM` bypasses this.
@@ -1109,7 +1110,10 @@ export function deriveClassification(
   const meanSupport = supportN > 0 ? supportSum / supportN : 0;
   const ptsPerCell = (count / (W * H));
   const densityFactor = clamp01(ptsPerCell / (ptsPerCell + 1)); // 0.5 at ~1 pt/cell
-  const coarseness = clamp01(2 / (2 + Math.max(0, cell - 1))); // 1 at ≤1 m, decays as cell grows
+  // The cell in metres where the frame gives a ground unit, else in source units.
+  const cellInMetres = !o.linearUnitAssumed && o.groundGrid === undefined;
+  const cellStated = cellInMetres && o.linearUnitToMetres && o.linearUnitToMetres > 0 ? cell * o.linearUnitToMetres : cell;
+  const coarseness = clamp01(2 / (2 + Math.max(0, cellStated - 1))); // 1 at ≤1 m, decays as cell grows
   const confidence = clamp01(meanSupport * (0.5 + 0.5 * densityFactor) * coarseness);
 
   // Void measure is POINT-based (fraction of points sitting over interpolated
@@ -1119,7 +1123,7 @@ export function deriveClassification(
   // diagonal scan. Support is measured only where points are.
   const lowSupportFraction = supportN > 0 ? lowSupportN / supportN : 0;
   const warnings: string[] = [];
-  const cellUnit = o.groundGrid !== undefined ? 'source units' : 'm';
+  const cellUnit = cellInMetres ? 'm' : 'source units';
   // First, because the one-line summaries show only the first caveat, and an
   // assumed unit changes what every threshold meant.
   if (o.linearUnitAssumed) {
@@ -1149,9 +1153,9 @@ export function deriveClassification(
         `Unclassified rather than guessed.`,
     );
   }
-  if (cell > 1.5) {
+  if (cellStated > 1.5) {
     warnings.push(
-      `Coarse classification grid (${cell.toFixed(1)} ${cellUnit}): fine structure may be missed.`,
+      `Coarse classification grid (${cellStated.toFixed(1)} ${cellUnit}): fine structure may be missed.`,
     );
   }
   if (despiked > 0) {
@@ -1202,7 +1206,7 @@ export function deriveClassification(
     derived: true,
     provenance:
       `Derived (heuristic) classification: progressive morphological ground ` +
-      `filter + height-above-ground at ${cell.toFixed(2)} ${cellUnit} grid${modeSuffix}. ` +
+      `filter + height-above-ground ${cellInMetres ? `at ${cellStated.toFixed(2)} m grid` : `on a grid of ${cellStated.toFixed(2)} source units`}${modeSuffix}. ` +
       `${CLASSIFIER_METHOD_TAG}, preset ${CLASSIFIER_PRESET.id}. ` +
       `Not a survey-grade or producer classification; validate before relying on it.`,
     confidence,

@@ -510,12 +510,43 @@ describe('derived classification', () => {
     const r = await derive(crs);
     expect(r.warnings[0]).toBe(`${name} grid units are not ground metres. Horizontal thresholds set in metres were applied in grid units, so the same object can classify differently at another latitude.`);
     expect(r.warnings.join(' ')).toMatch(/Coarse classification grid \(\d\.\d source units\)/);
-    expect(r.provenance).toMatch(/height-above-ground at \d\.\d\d source units grid/);
+    expect(r.provenance).toMatch(/height-above-ground on a grid of \d\.\d\d source units/);
     expect(r.provenance + r.warnings.join(' ')).not.toMatch(/\d m\b/);
     expect(r.classifier.cues).toContain('grid-units-not-ground-metres');
     expect(r.classifier.cues).not.toContain('linear-unit-assumed');
     const utm = await derive(UTM);
     expect(Array.from(r.codes)).toEqual(Array.from(utm.codes));
+  });
+
+  it('a scan in feet states the cell in metres and gets the warnings of the same ground in metres', async () => {
+    const { classifierOptions } = await import('../src/render/class/classifierCues');
+    const { deriveClassification } = await import('../src/render/class/deriveClassification');
+    const ft = 1200 / 3937;
+    const FT = crsOf(2263, 'NAD83 / New York Long Island (ftUS)', { linearUnit: 'us-survey-foot', linearUnitToMetres: ft, verticalUnitToMetres: ft } as never);
+    for (const step of [2, 0.5]) {
+      const ground = (unit: number): Float32Array => {
+        const t: number[] = [];
+        for (let x = 0; x <= 60; x += step) for (let y = 0; y <= 60; y += step) t.push(x / unit, y / unit, (0.01 * x) / unit);
+        return Float32Array.from(t);
+      };
+      const m = ground(1), f = ground(ft);
+      const metres = deriveClassification(m, m.length / 3, classifierOptions({}, ctxOf(UTM)));
+      const feet = deriveClassification(f, f.length / 3, classifierOptions({}, ctxOf(FT)));
+      expect(feet.warnings).toEqual(metres.warnings);
+      expect(feet.provenance).toBe(metres.provenance);
+      expect(feet.confidence).toBeCloseTo(metres.confidence, 3);
+      expect(metres.warnings.some((w) => w.startsWith('Coarse classification grid'))).toBe(step === 2);
+    }
+  });
+
+  it('a scan with no known unit states the cell in source units', async () => {
+    const { deriveClassification } = await import('../src/render/class/deriveClassification');
+    const { classifierParamsForFrame } = await import('../src/render/class/classifierFrame');
+    const t: number[] = [];
+    for (let x = 0; x <= 100; x += 2) for (let y = 0; y <= 100; y += 2) t.push(x, y, 0);
+    const r = deriveClassification(Float32Array.from(t), t.length / 3, classifierParamsForFrame({ linearUnitToMetres: null, verticalUnitToMetres: null }));
+    expect(r.warnings.join(' ')).toMatch(/Coarse classification grid \(\d\.\d source units\)/);
+    expect(r.provenance).toMatch(/on a grid of \d\.\d\d source units/);
   });
 
   it('a local survey grid states metres and no grid warning', async () => {
@@ -562,7 +593,8 @@ describe('capture type', () => {
     expect((await card(ft, 400_000)).text).toContain('pts/m²');
   });
 
-  it('follows the CRS of the scan that opens, and a corrected CRS, across a grid and a local system', async () => {
+  /** The card and the CRS, wired and called in the order an open uses. */
+  async function wired() {
     const { CrsService } = await import('../src/geo/CrsService');
     const { createCrsCoordinator } = await import('../src/app/crsCoordinator');
     const { createInspectorCardRefreshers } = await import('../src/app/inspectorCardRefreshers');
@@ -583,10 +615,10 @@ describe('capture type', () => {
       onFrameChange: [(src) => cards.refreshProvenanceForFrame(src)],
     });
     /** The order an open uses: the capture card first, then the CRS. */
-    const open = (crs: ResolvedCrs): string => {
+    const open = (crs: ResolvedCrs | null): string => {
       const cloud = {
-        name: `${crs.epsg}.las`, sourceFormat: 'las', pointCount: 4_000_000, bounds: () => ({ min: [0, 0, 0], max: [200, 200, 30] }),
-        metadata: { crs: { source: 'epsg', epsg: crs.epsg, name: crs.name, isGeographic: false, linearUnit: crs.linearUnit, linearUnitToMetres: crs.linearUnitToMetres, verticalUnitToMetres: 1 } },
+        name: `${crs?.epsg ?? 'none'}.las`, sourceFormat: 'las', pointCount: 4_000_000, bounds: () => ({ min: [0, 0, 0], max: [200, 200, 30] }),
+        metadata: crs === null ? {} : { crs: { source: 'epsg', epsg: crs.epsg, name: crs.name, isGeographic: crs.kind === 'geographic', linearUnit: crs.linearUnit, linearUnitToMetres: crs.linearUnitToMetres, verticalUnitToMetres: 1 } },
       };
       active = cloud;
       cards.refreshProvenance(cloud as never, 'a');
@@ -594,7 +626,12 @@ describe('capture type', () => {
       return text();
     };
     const text = (): string => captureProvenance.fingerprint()!.signals.join(' ');
-    const DENSITY = '100.0 pts/m² over a 4.0 ha';
+    return { open, text, coordinator, captureProvenance };
+  }
+  const DENSITY = '100.0 pts/m² over a 4.0 ha';
+
+  it('follows the CRS of the scan that opens, and a corrected CRS, across a grid and a local system', async () => {
+    const { open, text, coordinator, captureProvenance } = await wired();
     const first = open(UTM);
     expect(open(crsOf(32633, 'WGS 84 / UTM zone 33N'))).toContain(DENSITY);
     expect(open(WORLD)).not.toContain('pts/m²');
@@ -606,7 +643,24 @@ describe('capture type', () => {
     coordinator.handleCrsOverride({ epsg: null, kind: 'detected' });
     expect(text()).toContain(DENSITY);
     captureProvenance.clear();
-    expect(first).not.toContain('Mercator');
+    expect(first).toContain(DENSITY);
+  });
+
+  it('reads the unit of the scan that opens, not the unit of the scan before it', async () => {
+    const { open, captureProvenance } = await wired();
+    const FT = crsOf(2263, 'NAD83 / New York Long Island (ftUS)', { linearUnit: 'us-survey-foot', linearUnitToMetres: 1200 / 3937 });
+    const DEGREES = crsOf(4326, 'WGS 84', { kind: 'geographic', linearUnit: 'unknown', linearUnitToMetres: 1 } as never);
+    const NO_CRS = null;
+    const all = [UTM, FT, DEGREES, NO_CRS, WORLD];
+    const expected = new Map<ResolvedCrs | null, string | null>([[UTM, DENSITY], [FT, '1076.4 pts/m² over a 0.4 ha'], [DEGREES, null], [NO_CRS, null], [WORLD, null]]);
+    for (const before of all) for (const crs of all) {
+      open(before);
+      const text = open(crs);
+      const want = expected.get(crs)!;
+      if (want === null) expect(text, `${crs?.epsg} after ${before?.epsg}`).not.toContain('pts/m²');
+      else expect(text, `${crs?.epsg} after ${before?.epsg}`).toContain(want);
+    }
+    captureProvenance.clear();
   });
 });
 

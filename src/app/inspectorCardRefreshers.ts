@@ -17,7 +17,7 @@ import { withheldCount } from '../science/withheldPolicy';
 import { alignedFlags } from '../science/withheldCounts';
 import { truncationOf, type Truncation } from '../io/truncation';
 import type { Inspector } from '../ui/Inspector';
-import { groundMetresPermitted, horizontalGroundRefusal, spatialContextFrom, type SpatialContext } from '../geo/SpatialContext';
+import { groundMetresPermitted, spatialContextFrom, type SpatialContext } from '../geo/SpatialContext';
 import type { CrsInfo } from '../io/crs';
 import { scanReportDensityPermitted } from '../analysis/modules/scanReport';
 import { captureProvenance } from '../diagnostics/captureProvenance';
@@ -114,8 +114,7 @@ export interface InspectorCardRefreshers {
   refreshDatasetIntelligenceForFrame(source: object): void;
   /**
    * The active scan's resolved CRS changed. When `source` is the scan the
-   * capture type was read from and the new frame permits ground metres where
-   * the old one refused them, or the reverse, read its signals again.
+   * capture type was read from, read its signals again in the new frame.
    */
   refreshProvenanceForFrame(source: object): void;
   /**
@@ -304,19 +303,14 @@ export function createInspectorCardRefreshers(
     return { metresPerUnit: captureMetresPerUnit(resolvedCrs()) };
   }
 
-  /** Whether the frame's X and Y are refused as ground metres by its grid or its kind. */
-  const groundRefused = (): boolean => {
-    const ctx = resolvedCrs?.() ?? null;
-    return ctx !== null && horizontalGroundRefusal(ctx) !== null;
-  };
-  // The scan the capture signals were read from, how to read them again, and
-  // whether the frame refused ground metres at that read. Weak, so a closed
-  // scan's cloud is not kept alive here.
-  let capture: { readonly cloud: WeakRef<object>; readonly read: (cloud: never) => ScanSignals; refused: boolean } | null = null;
+  // The scan the capture signals were read from, and how to read them again.
+  // Weak, so a closed scan's cloud is not kept alive here.
+  let capture: { readonly cloud: WeakRef<object>; readonly read: (cloud: never) => ScanSignals } | null = null;
 
+  // An open reads the card before it publishes the CRS of its scan, so each
+  // frame change reads the signals again.
   function refreshProvenanceForFrame(source: object): void {
-    if (!capture || capture.cloud.deref() !== source || capture.refused === groundRefused()) return;
-    capture.refused = !capture.refused;
+    if (!capture || capture.cloud.deref() !== source) return;
     captureProvenance.setSignals(capture.read(source as never));
   }
 
@@ -329,7 +323,7 @@ export function createInspectorCardRefreshers(
   ): void {
     // The RESOLVED frame decides whether metric signals may exist at all.
     const read = (c: never): ScanSignals => signalsForStaticCloud(c, captureUnitAuthority());
-    capture = { cloud: new WeakRef(cloud), read, refused: groundRefused() };
+    capture = { cloud: new WeakRef(cloud), read };
     captureProvenance.setScan({ layerId, signals: read(cloud as never) });
   }
 
@@ -342,7 +336,7 @@ export function createInspectorCardRefreshers(
     // A streaming open closes the static layers, so the streaming source is the
     // whole scene and carries no static layer id.
     const read = (c: never): ScanSignals => signalsForStreamingCloud(c, captureUnitAuthority());
-    capture = { cloud: new WeakRef(cloud), read, refused: groundRefused() };
+    capture = { cloud: new WeakRef(cloud), read };
     captureProvenance.setScan({ layerId: null, signals: read(cloud as never) });
   }
 
