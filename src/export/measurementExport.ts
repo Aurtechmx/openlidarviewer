@@ -373,7 +373,8 @@ export function measurementMetrics(
 
 /**
  * Why some of `m`'s figures are omitted because they are smaller than the step
- * its scan's positions are held at, or undefined when none is.
+ * its scan's positions are held at, or undefined when none is. The figures are
+ * named by their source-unit keys when the scale is not verified.
  */
 export function unresolvedNote(
   m: Measurement,
@@ -381,11 +382,12 @@ export function unresolvedNote(
   unitToMetres: number,
   verticalToMetres: number = unitToMetres,
   steps: AxisSteps | null = null,
+  unitsKnown = true,
 ): string | undefined {
   if (!steps || !isComplete(m)) return undefined;
   const Vv = Number.isFinite(verticalToMetres) && verticalToMetres > 0 ? verticalToMetres : unitToMetres;
   const keys = unresolvedMetricKeys(m, up, unitToMetres, Vv, steps);
-  return keys.length > 0 ? `${keys.join(', ')} ${unresolvedReason(steps, up, unitToMetres, Vv)}` : undefined;
+  return keys.length > 0 ? `${(unitsKnown ? keys : keys.map(sourceUnitKey)).join(', ')} ${unresolvedReason(steps, up, unitToMetres, Vv)}` : undefined;
 }
 
 /**
@@ -1438,11 +1440,11 @@ function geometryFor(
 }
 
 /** The withheld keys as nulls, and why, for a record with figures below its position step. */
-function unresolvedProps(m: Measurement, ctx: MeasurementExportContext, steps: AxisSteps | null): Record<string, unknown> {
+function unresolvedProps(m: Measurement, ctx: MeasurementExportContext, steps: AxisSteps | null, unitsKnown: boolean): Record<string, unknown> {
   const vv = ctx.verticalUnitToMetres ?? ctx.unitToMetres;
   const keys = unresolvedMetricKeys(m, ctx.up, ctx.unitToMetres, vv, steps);
   if (keys.length === 0 || !steps) return {};
-  return { ...Object.fromEntries(keys.map((k) => [k, null])), not_resolved: unresolvedReason(steps, ctx.up, ctx.unitToMetres, vv) };
+  return { ...Object.fromEntries(keys.map((k) => [unitsKnown ? k : sourceUnitKey(k), null])), not_resolved: unresolvedReason(steps, ctx.up, ctx.unitToMetres, vv) };
 }
 
 /** The `area_withheld` property for a record whose ring establishes no area. */
@@ -1499,7 +1501,7 @@ export function measurementsToGeoJSON(
         ...(ctx.sourceOf ? { source: ctx.sourceOf(m) } : {}),
         ...(unitsKnown ? metrics : inSourceUnits(metrics)),
         ...(refused ? { not_available: refused } : {}),
-        ...unresolvedProps(m, ctx, steps),
+        ...unresolvedProps(m, ctx, steps, unitsKnown),
         ...areaNoteProp(m, ctx),
         ...(placed.withheld ? { geometry_withheld: placed.withheld } : {}),
         ...(placed.note ? { geometry_note: placed.note } : {}),
@@ -1823,7 +1825,7 @@ export function measurementsToCsv(
     const vNote = volumeFiguresWithheldNote(m) ?? volumePreviewNote(m);
     const noted = [withGeo, note, vNote].filter(Boolean).join('; ');
     const withNote = m.sourceRecord ? `${noted}; ${sourceRecordText(m.sourceRecord)}` : noted;
-    const unresolved = unresolvedNote(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres, ctx.positionSteps?.(m) ?? null);
+    const unresolved = unresolvedNote(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres, ctx.positionSteps?.(m) ?? null, unitsKnown);
     return unresolved ? `${withNote}; ${unresolved}` : withNote;
   };
   for (const m of measurements) {

@@ -808,7 +808,7 @@ function drawTrueShape(p: Pen, s: StyledProfileSheet, runs: ReadonlyArray<Readon
 /**
  * The notes and facts in three columns, the title block in the third. A
  * portrait page sets the notes in two columns and the title block under them
- * across the page. What does not fit is on the method sheet, which carries them all.
+ * across the page. A note that does not fit is on the method sheet, which carries every note.
  */
 function drawNotes(p: Pen, s: StyledProfileSheet, yTop: number, yBot: number, PW: number, portrait = false): void {
   if (portrait) { drawNotesPortrait(p, s, yTop, yBot, PW); return; }
@@ -818,7 +818,6 @@ function drawNotes(p: Pen, s: StyledProfileSheet, yTop: number, yBot: number, PW
   const block = titleBlock(p, s);
   const cols = block.length > 0 ? 2 : 3;
   const rows = Math.max(1, Math.floor((yTop - yBot - 4) / step));
-  const blocks = [...s.notes.map((n, i) => `${i + 1}. ${n}`), ...(s.facts.length ? [s.facts.join(' ')] : []), ...(s.deliverable.notes ? [`${p.w.say('projectNotes')}: ${s.deliverable.notes.replace(/\n+/g, ' ')}`] : [])].map((n) => wrapWithin(n, f.sans, size, cw, f));
   // The user's title block: label and value, two pairs a row, whole on the technical notes.
   const bx = M + 2 * (cw + gap), pw = (cw - 14) / 2;
   block.slice(0, rows * 2).forEach(([k, v], i) => {
@@ -829,7 +828,7 @@ function drawNotes(p: Pen, s: StyledProfileSheet, yTop: number, yBot: number, PW
     if (shown !== v) noteFit(s.fitNotes, k, shown);
     text(p, shown, x + kw, y, size, { font: f.sansBold });
   });
-  const fit = fitColumns(blocks, rows, cols, p.w.say('notesOnMethod'));
+  const fit = fitNotesAndFacts(p, s, cw, rows, cols);
   fit.placed.forEach(({ col, row, lines }) => lines.forEach((ln, i) => text(p, ln, M + col * (cw + gap), yTop - 14 - (row + i) * step, size, { color: t.ink })));
 }
 
@@ -855,9 +854,23 @@ function drawNotesPortrait(p: Pen, s: StyledProfileSheet, yTop: number, yBot: nu
   }
   const gap = 26, cw = (PW - 2 * M - gap) / 2;
   const rows = Math.max(1, Math.floor((yTop - yBot - blockH - 8) / step));
-  const blocks = [...s.notes.map((n, i) => `${i + 1}. ${n}`), ...(s.facts.length ? [s.facts.join(' ')] : []), ...(s.deliverable.notes ? [`${p.w.say('projectNotes')}: ${s.deliverable.notes.replace(/\n+/g, ' ')}`] : [])].map((n) => wrapWithin(n, f.sans, size, cw, f));
-  const fit = fitColumns(blocks, rows, 2, p.w.say('notesOnMethod'));
+  const fit = fitNotesAndFacts(p, s, cw, rows, 2);
   fit.placed.forEach(({ col, row, lines }) => lines.forEach((ln, i) => text(p, ln, M + col * (cw + gap), yTop - 14 - (row + i) * step, size, { color: t.ink })));
+}
+
+/**
+ * The notes, then the facts, then the project notes, set into columns. When
+ * some do not fit the facts come first: the method sheet prints every note,
+ * and only this sheet prints the facts.
+ */
+function fitNotesAndFacts(p: Pen, s: StyledProfileSheet, cw: number, rows: number, cols: number): ReturnType<typeof fitColumns> {
+  const wrap = (n: string): string[] => wrapWithin(n, p.f.sans, PROFILE_TYPE.small, cw, p.f);
+  const notes = s.notes.map((n, i) => wrap(`${i + 1}. ${n}`));
+  const facts = s.facts.length ? [wrap(s.facts.join(' '))] : [];
+  const own = s.deliverable.notes ? [wrap(`${p.w.say('projectNotes')}: ${s.deliverable.notes.replace(/\n+/g, ' ')}`)] : [];
+  const tail = p.w.say('notesOnMethod');
+  const fit = fitColumns([...notes, ...facts, ...own], rows, cols, tail);
+  return fit.left === 0 ? fit : fitColumns([...facts, ...notes, ...own], rows, cols, tail);
 }
 
 /**

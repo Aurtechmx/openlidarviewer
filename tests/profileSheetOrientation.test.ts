@@ -48,5 +48,5 @@ describe('profile sheet orientation', () => {
 });
 
 /** Taken when the drawing first ran from margin to margin. */
-// The digest of the A3 landscape set, gap sentences included.
-const LANDSCAPE_A3 = 'd08a8d32aca0075a';
+// The digest of the A3 landscape set. Its notes do not all fit, so the facts lead them on sheet one.
+const LANDSCAPE_A3 = '365edc93f26c62c4';

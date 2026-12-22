@@ -26,6 +26,7 @@ import { geoContextForCloud } from '../src/app/reportExport';
 import { exportMeasurementsFile, type MeasurementExportActionDeps } from '../src/app/measurementExportActions';
 import * as serializers from '../src/export/measurementExport';
 import { integrityReportFile, measurementsToFindings } from '../src/export/measurementReport';
+import { buildMeasurementRows } from '../src/report/ReportMeasurementSection';
 import { aggregate } from '../src/render/measure/measurementChains';
 import { scanReport } from '../src/analysis/modules/scanReport';
 import type { PointCloud } from '../src/model/PointCloud';
@@ -340,6 +341,25 @@ describe('a lasso volume whose footprint the stored step cannot give', () => {
     const json = integrityReportFile([m], [0, 0, 1], 1, 1, 'set', undefined, '2026-10-20T00:00:00Z', 0, 'test', true, undefined, undefined, false, false, false, positionSteps).text;
     expect(json).toMatch(REASON);
     expect(json).not.toMatch(/123\.4|124\.5|23\.4|24\.5/);
+  });
+
+  it('with no verified scale the withheld figures carry the source-unit names', async () => {
+    const { m, positionSteps } = await setup();
+    const ctx = {
+      toOutput: (q: Vec3) => q as [number, number, number], up: [0, 0, 1] as Vec3, unitToMetres: 1, unitsVerified: false, positionSteps,
+      lonLat: { map: (q: readonly number[]) => [q[0]! / 1e4, q[1]! / 1e4, q[2]!] as [number, number, number], withAltitude: false, altitudeNote: '', datumCaveat: null },
+    };
+    const p = JSON.parse(serializers.measurementsToGeoJSON([m], ctx)).features[0].properties;
+    for (const c of ['area_source2', 'cut_source3', 'fill_source3', 'net_source3', 'pointsample_fill_source3']) expect(p[c], c).toBeNull();
+    expect(Object.keys(p).filter((k) => /_m[23]?$/.test(k))).toEqual([]);
+    const { evidence } = cells(serializers.measurementsToCsv([m], ctx));
+    expect(evidence).toContain('area_source2, cut_source3, fill_source3, net_source3');
+    const finding = measurementsToFindings([m], [0, 0, 1], 1, 1, { positionSteps, unitsVerified: false })[0]!.caveats![0]!;
+    const note = buildMeasurementRows([m], 'metric', 1, [0, 0, 1], 1, false, false, false, false, positionSteps)[0]!.value;
+    for (const text of [evidence!, finding, note]) {
+      expect(text).toMatch(REASON);
+      expect(text).not.toMatch(/_m[23]?\b/);
+    }
   });
 
   it('chains: fill, cut and net are refused', async () => {

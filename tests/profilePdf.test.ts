@@ -542,8 +542,11 @@ describe('profile geometry — the sheet draws only what the samples say', () =>
     // And the sheet SAYS the line breaks, with the gap count the legend counted.
     expect(text).toContain('1 of 7 stations had no accepted return in the corridor');
     expect(text).toContain('never interpolated across them');
-    // The station table prints the gap as a gap, not as an interpolated height.
+    // The station table prints the gap as a gap, not as an interpolated height,
+    // and its legend says the same of the gap as the coverage sentence.
     expect(text).toContain('gap');
+    expect(text).toContain('GAP = NO ACCEPTED RETURN AT STATION.');
+    expect(text).not.toMatch(/no returns? (at|in)\b/i);
   });
 });
 

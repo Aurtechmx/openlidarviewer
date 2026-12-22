@@ -184,6 +184,13 @@ describe('the profile set in every export language', () => {
       }, 60_000);
     }
 
+    it(`${locale.lang}: sheet one gives the count of returns when the notes do not all fit`, async () => {
+      const { ts } = await drawn(base({ ...STATES.thinned, samples: wave(64, 120, 2, 9), locale }));
+      const one = ts.filter((t) => t.page === ts[0]!.page).map((t) => t.text).join(' ');
+      expect(one).toContain(profileWords(locale).say('factReturns', { n: '3' }));
+      expect(one).toContain(profileWords(locale).say('factCrs', { u_crs: 'EPSG:32612' }));
+    }, 60_000);
+
     it(`${locale.lang}: user text is printed as typed, with both papers, and every footer carries the draft note`, async () => {
       for (const paper of ['a3', 'tabloid'] as const) {
         const { ts, missed } = await drawn(base({ locale, deliverable: OWN, paper }));

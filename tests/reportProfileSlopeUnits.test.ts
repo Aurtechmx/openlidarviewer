@@ -87,6 +87,23 @@ describe('the net grade of a profile that crosses a gap', () => {
     expect(slope(samples(false))).toMatch(/\(total rise ÷ total run\)$/);
   });
 
+  for (const every of [2, 3]) {
+    it(`is stated when every ${every === 2 ? 'second' : 'third'} station is missing`, () => {
+      const chart = samples(false).map((s, i) => (i % every === 1 ? { ...s, height: Number.NaN, count: 0 } : s));
+      const stats = computeCivilProfileStats(chart);
+      expect(stats.meanGrade).not.toBeNull();
+      expect(slope(chart)).toBe(
+        'Max and min unavailable: no two neighbouring listed stations both have a sampled height. ' +
+        `Net +${formatGradePercent(stats.meanGrade)} (total rise ÷ total run, spans ${stats.meanGradeGaps} missing of 64 sampled stations)`,
+      );
+    });
+  }
+
+  it('is not stated when only one station has a height', () => {
+    const chart = samples(false).map((s, i) => (i === 5 ? s : { ...s, height: Number.NaN, count: 0 }));
+    expect(slope(chart)).toBe('Slope summary unavailable: fewer than two sampled stations have a height.');
+  });
+
   it('reads feet over metres on a compound CRS', () => {
     const stats = computeCivilProfileStats(samples(true));
     expect(slope(samples(true), 1, 0.3048)).toContain(`Net +${formatGradePercent(stats.meanGrade! * 0.3048)} `);

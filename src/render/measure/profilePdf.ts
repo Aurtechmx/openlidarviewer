@@ -536,7 +536,7 @@ function rule(
  * Not `drawRectangle`, which emits one closed four-segment path. The profile
  * polyline is the only run of consecutive linetos this sheet is supposed to
  * contain - it is how a reader of the file, and the gap tests, tell a
- * continuous section from one broken at a station with no returns - and a
+ * continuous section from one broken at a station with no accepted return - and a
  * rectangle anywhere on any page adds a three-lineto run that is
  * indistinguishable from a drawn profile. This sheet is now full of ruled
  * tables - the title block, the issue strip, the KPI band - and every one of
@@ -617,7 +617,7 @@ const GROUND_PEN = 0.85;
  * document-wide invariant this sheet is tested on — that the longest run of
  * consecutive linetos anywhere in the file is the profile's own longest
  * unbroken run, so a reader can tell a continuous section from one broken at
- * a station with no returns — would be destroyed by a polygon with a vertex
+ * a station with no accepted return — would be destroyed by a polygon with a vertex
  * per station. Each stroke here is its own `m … l S`, a run of one, so the
  * invariant survives intact. It is the same reason `strokeBox` exists.
  *
@@ -2124,7 +2124,7 @@ function renderMethodSheet(
  * so a chainage, a height and a grade line up digit under digit down each
  * group whatever their magnitude.
  *
- * A station with no return prints `gap` in the gap colour. The word is the
+ * A station with no accepted return prints `gap` in the gap colour. The word is the
  * answer and the colour is the fast path to it, which is why the schedule
  * still works printed mono. The legend under the table says what a gap and a
  * dash mean, because a reader who joined at this sheet has not read the rest.
@@ -2192,7 +2192,7 @@ function renderStationSchedule(
     rule(page, M, legendTop + 12, M + usableW, legendTop + 12, RULE, 0.5);
     put(
       page,
-      'GAP = NO RETURN AT STATION. DASH = GRADE NOT AVAILABLE.',
+      'GAP = NO ACCEPTED RETURN AT STATION. DASH = GRADE NOT AVAILABLE.',
       M,
       legendTop,
       T_CAPTION,

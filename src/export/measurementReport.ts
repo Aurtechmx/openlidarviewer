@@ -189,7 +189,7 @@ export function measurementsToFindings(
     const primary = PRIMARY[m.kind];
     // A headline below the step its positions are held at is an explicit null
     // with the reason. It is never replaced by another figure of the record.
-    const unresolved = unresolvedNote(m, up, unitToMetres, verticalToMetres, steps);
+    const unresolved = unresolvedNote(m, up, unitToMetres, verticalToMetres, steps, verified);
     const vv = Number.isFinite(verticalToMetres) && verticalToMetres > 0 ? verticalToMetres : unitToMetres;
     if (unresolved && primary && unresolvedMetricKeys(m, up, unitToMetres, vv, steps).includes(primary.key)) {
       const label = m.name?.trim() || `${m.kind} ${i + 1}`;

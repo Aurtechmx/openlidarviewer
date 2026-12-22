@@ -328,6 +328,9 @@ function buildProfileExtras(
     .join(' · ');
 
   const signPrefix = (v: number): string => (v >= 0 ? '+' : '');
+  const netClause =
+    `Net ${signPrefix(netPercent)}${netPercent.toFixed(2)}% (total rise ÷ total run` +
+    `${netGaps > 0 ? `, spans ${netGaps} missing of ${ends!.sampleCount} sampled stations` : ''})`;
   let slopeLine: string;
   if (verticalWithheld && steps) {
     slopeLine = `Slope summary withheld: ${unresolvedReason(steps, up, f, vf)}`;
@@ -335,11 +338,14 @@ function buildProfileExtras(
     slopeLine =
       `Max ${signPrefix(summary.maxGradePercent)}${summary.maxGradePercent.toFixed(2)}%, ` +
       `Min ${signPrefix(summary.minGradePercent)}${summary.minGradePercent.toFixed(2)}%, ` +
-      `Net ${signPrefix(netPercent)}${netPercent.toFixed(2)}% (total rise ÷ total run` +
-      `${netGaps > 0 ? `, spans ${netGaps} missing of ${ends!.sampleCount} sampled stations` : ''})`;
+      netClause;
+  } else if (Number.isFinite(netPercent)) {
+    // Gaps spread along the line can leave no segment with a height at both
+    // ends. The net grade needs only the first and last covered samples.
+    slopeLine = `Max and min unavailable: no two neighbouring listed stations both have a sampled height. ${netClause}`;
   } else {
     const reason = samples
-      ? 'no finite samples along the section.'
+      ? 'fewer than two sampled stations have a height.'
       : 'no point-cloud samples attached to this profile.';
     slopeLine = `Slope summary unavailable: ${reason}`;
   }
@@ -451,7 +457,7 @@ export function buildMeasurementRows(
   const vf = Number.isFinite(verticalToMetres) && verticalToMetres > 0 ? verticalToMetres : f;
   return withCheckedVolumes(measurements, worldUp, f, vf).map((m) => {
     const steps = positionSteps?.(m) ?? null;
-    const unresolved = unresolvedNote(m, worldUp, f, vf, steps);
+    const unresolved = unresolvedNote(m, worldUp, f, vf, steps, unitsVerified);
     const headlineUnresolved =
       unresolved !== undefined && unresolvedMetricKeys(m, worldUp, f, vf, steps).includes(HEADLINE_METRIC_KEY[m.kind]);
     const note = refusalNote(m, geographicCrs, verticalRefused, verticalScaleInvalid) ?? (headlineUnresolved ? unresolved! : null);
