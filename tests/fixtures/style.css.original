@@ -2042,6 +2042,17 @@ button:disabled { cursor: not-allowed; }
   opacity: 1;
   pointer-events: none;
 }
+/* While a dialog is open a message sits at the top edge, clear of the dialog's
+   fields and buttons, and a suggestion with a button waits for the dialog to
+   close (panelChrome.ts holds its timer). */
+body:has(.olv-modal-backdrop, .olv-help-backdrop:not(.olv-hidden), .olv-bc-overlay:not(.olv-bc-hidden)) .olv-lasso-toast {
+  top: calc(env(safe-area-inset-top) + var(--space-xs)) !important; bottom: auto !important;
+  left: 50% !important; right: auto !important; transform: translateX(-50%) !important;
+  width: max-content;
+  max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)) !important;
+  padding-block: var(--space-sm);
+}
+body:has(.olv-modal-backdrop, .olv-help-backdrop:not(.olv-hidden), .olv-bc-overlay:not(.olv-bc-hidden)) .olv-lasso-toast:has(.olv-lasso-toast-action) { visibility: hidden; }
 .olv-lasso-toast.olv-visible .olv-lasso-toast-action {
   pointer-events: auto;
 }
@@ -7748,7 +7759,8 @@ body:has(.olv-anno-editor:not(.olv-hidden)) .olv-toast.olv-recovery-notice { dis
 .olv-ap-badge.olv-anno-warning { background: var(--rating-good); color: #06121a; }
 .olv-ap-badge.olv-anno-issue { background: var(--rating-weak); color: #06121a; }
 .olv-ap-name {
-  flex: 1; min-width: 0; text-align: left; font-size: var(--text-xs); color: var(--text);
+  /* The basis keeps the title readable: the cells after it wrap first. */
+  flex: 1 1 96px; min-width: 0; text-align: left; font-size: var(--text-xs); color: var(--text);
   font-family: var(--font); background: none; border: none; padding: var(--space-2xs) 0;
   cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }

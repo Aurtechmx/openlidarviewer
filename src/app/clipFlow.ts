@@ -54,6 +54,9 @@ function drawHintWithClip(text: string, panel: ClipFlowPanel): string {
   return `${text.replace(/[.\s]+$/, '')}. ${note}`;
 }
 
+/** Shown on the Clip page while the result card of a box drawn to clip is open. */
+const ISOLATE_STEP = 'Box drawn. Press Isolate this box on its result card to clip to it.';
+
 export interface ClipFlowDeps {
   readonly clipPanel: ClipFlowPanel;
   /** The stage overlay the lane is appended to. */
@@ -124,11 +127,22 @@ export function createClipFlow(deps: ClipFlowDeps): ClipFlow {
   /** Boxes that are footprints: drawn to clip, or completed looking straight down. */
   const footprints = new Set<string>();
   let unwatchHint: (() => void) | null = null;
+  /** The last box drawn to clip, and the Box tool's current hint. */
+  let drawnId: string | null = null;
+  let boxHint = '';
+
+  /** The Box hint on the Clip page, after the isolate step while the drawn box's card is open. */
+  const paintHint = (): void => {
+    if (!drawIntent) return;
+    const hint = drawHintWithClip(boxHint, deps.clipPanel);
+    deps.clipPanel.setDrawHint?.(drawnId !== null && card.shownId === drawnId ? `${ISOLATE_STEP} ${hint}` : hint);
+  };
 
   /** Draw clipping box is over (a box became the clip, or the tool moved on). */
   const endDraw = (): void => {
     if (!drawIntent && !unwatchHint) return;
     drawIntent = false;
+    drawnId = null;
     unwatchHint?.();
     unwatchHint = null;
     deps.setFootprintHint?.(false);
@@ -194,7 +208,7 @@ export function createClipFlow(deps: ClipFlowDeps): ClipFlow {
       drawIntent = true;
       deps.setFootprintHint?.(true);
       unwatchHint?.();
-      unwatchHint = deps.watchHint?.((text) => { if (drawIntent) deps.clipPanel.setDrawHint?.(drawHintWithClip(text, deps.clipPanel)); }) ?? null;
+      unwatchHint = deps.watchHint?.((text) => { boxHint = text; paintHint(); }) ?? null;
       deps.revealScene?.();
     },
     isolate,
@@ -211,13 +225,16 @@ export function createClipFlow(deps: ClipFlowDeps): ClipFlow {
         if (s.kind === 'box' && (drawIntent || deps.lookingDown?.() === true)) footprints.add(s.id);
         // A box that follows Draw clipping box is the one being isolated;
         // any other result leaves that intent for the box still to come.
+        if (s.kind === 'box' && drawIntent) drawnId = s.id;
         card.show(buildResultModel(s, deps.scene()), s.kind === 'box' ? clipLabel() : 'Use as clipping region', s.kind === 'box' && drawIntent);
+        paintHint();
         return;
       }
       lastId = s.id;
       // Edited or renamed in place: keep the card on the same figure as the list.
       if (card.shownId === s.id) card.show(buildResultModel(s, deps.scene()), s.kind === 'box' ? clipLabel() : 'Use as clipping region', s.kind === 'box' && drawIntent);
       else if (card.shownId !== null && !all.some((x) => x.id === card.shownId)) dismissCard();
+      paintHint();
     },
     dismissCard,
     setPageOpen(open) {

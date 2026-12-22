@@ -610,6 +610,8 @@ export class MeasureController {
   private _activeStation: { id: string; index: number } | null = null;
   /** The active measurement kind new drafts are created as. */
   private _kind: MeasurementKind = 'distance';
+  /** A kind was chosen, or a point placed, since Measure opened: a click on the active kind then exits. */
+  private _kindChosen = false;
   /** The live-preview point under the cursor, or null when off the cloud. */
   private _cursor: Vec3 | null = null;
   /** The raw hover point and the snap a click there would take, so the preview and the placed point agree. */
@@ -761,7 +763,8 @@ export class MeasureController {
         // Clicking the SAME kind that's already active exits the
         // measure mode entirely, as the Done button's tooltip says. The user gets back to free navigation with one
         // click on a button they already know how to find.
-        if (this._kind === k) {
+        // The first click after Measure opens chooses the kind, even when it is the one Measure opened with.
+        if (this._kind === k && this._kindChosen) {
           this._cb.onExit();
         } else {
           this.setKind(k);
@@ -1905,6 +1908,7 @@ export class MeasureController {
     if (!on && !refusal && this._draft && n > 0) refusal = `${KIND_LABEL[this._draft.kind]} draft with ${n} point${n === 1 ? '' : 's'} discarded.`;
     if (this._noticeTimer !== undefined) clearTimeout(this._noticeTimer);
     this._noticeTimer = undefined;
+    if (on && !this._active) this._kindChosen = false;
     this._active = on;
     this._snap.setWarming(on);
     this._draft = null; this._undoSlot = null;
@@ -1929,6 +1933,7 @@ export class MeasureController {
 
   /** Choose which kind of measurement the next placement creates. */
   setKind(kind: MeasurementKind): void {
+    this._kindChosen = true;
     if (kind === this._kind) return;
     // A draft that Finish would save is saved, so a tap on the wrong kind keeps
     // the work; one that cannot be finished is discarded, and the bar says which.
@@ -2067,6 +2072,7 @@ export class MeasureController {
     if (this._repeatsLast(placed, clicked)) return this._setHintText(`Point already placed there. ${VERB} a different spot`); // the second click of a double-click
     this._lastSnap = snap;
     this._undoSlot = null;
+    this._kindChosen = true;
     this._draft.points.push([placed[0], placed[1], placed[2]]);
     // A snap onto measurement geometry takes its point from the measurements
     // under it, so it records their scans rather than the cloud clicked.

@@ -412,6 +412,11 @@ function liftAboveNavbar(root: HTMLElement): void {
   root.setAttribute('data-lifted', '');
 }
 
+/** An open dialog, by its backdrop. The same list places the toast in 40-inspector.css. */
+const OPEN_DIALOG = '.olv-modal-backdrop, .olv-help-backdrop:not(.olv-hidden), .olv-bc-overlay:not(.olv-bc-hidden)';
+const dialogShown = (): boolean =>
+  typeof document.querySelector === 'function' && document.querySelector(OPEN_DIALOG) !== null;
+
 export function createToastHost(host: () => HTMLElement = () => document.body): ToastHost {
   let root: HTMLElement | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -483,10 +488,20 @@ export function createToastHost(host: () => HTMLElement = () => document.body): 
     lane.claim(shown, () => {
       if (timer !== null) clearTimeout(timer);
       liftAboveNavbar(shown);
-      timer = setTimeout(() => {
+      // A suggestion is held out of sight while a dialog is open, and only its
+      // time on screen counts. A plain message moves to the top edge.
+      let left = actions.length > 0 ? 8000 : 6000;
+      const step = 500;
+      const tick = (): void => {
+        if (actions.length === 0 || !dialogShown()) left -= step;
+        if (left > 0) {
+          timer = setTimeout(tick, step);
+          return;
+        }
         timer = null;
         cancelHide = hideWhenFocusLeaves(shown, () => hide(shown));
-      }, actions.length > 0 ? 8000 : 6000);
+      };
+      timer = setTimeout(tick, step);
     }, {
       // A tool hint the user asked for takes the front; a passive notice
       // waits its turn.

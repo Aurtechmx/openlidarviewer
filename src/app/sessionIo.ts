@@ -1117,6 +1117,9 @@ export async function importSession(
     holdSessionClassChanges(classes.unopened);
     const classNote = classes.note;
 
+    // The unit system on screen when the file was saved, so its figures read as they did.
+    if (session.unitSystem !== viewer.measure.unitSystem) viewer.measure.setUnitSystem?.(session.unitSystem);
+
     // Apply the optional GLOBAL state when present — through the SAME
     // applyViewState path a named view restore uses (the extraction that
     // replaced the old inline field-by-field block here). Each field is

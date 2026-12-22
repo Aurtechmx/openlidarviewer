@@ -46,7 +46,8 @@
 .olv-ap-badge.olv-anno-warning { background: var(--rating-good); color: #06121a; }
 .olv-ap-badge.olv-anno-issue { background: var(--rating-weak); color: #06121a; }
 .olv-ap-name {
-  flex: 1; min-width: 0; text-align: left; font-size: var(--text-xs); color: var(--text);
+  /* The basis keeps the title readable: the cells after it wrap first. */
+  flex: 1 1 96px; min-width: 0; text-align: left; font-size: var(--text-xs); color: var(--text);
   font-family: var(--font); background: none; border: none; padding: var(--space-2xs) 0;
   cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }

@@ -23,6 +23,7 @@
 //    filter-free point-filter block must be pruned, not written, or a
 //    camera-only view stops being byte-identical to its v6 form.
 
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
 import { PointCloud } from '../src/model/PointCloud';
 import { colorForMode } from '../src/render/colorModes';
@@ -83,6 +84,7 @@ interface Harness {
   setStreamingColorMode: ReturnType<typeof vi.fn>;
   setElevationFilter: ReturnType<typeof vi.fn>;
   setIntensityFilter: ReturnType<typeof vi.fn>;
+  onColorModeRestored: ReturnType<typeof vi.fn>;
 }
 
 function harness(
@@ -110,6 +112,7 @@ function harness(
   const setClip = vi.fn(note('clip'));
   const setColorMode = vi.fn(note('colorMode'));
   const setStreamingColorMode = vi.fn(note('streamingColorMode'));
+  const onColorModeRestored = vi.fn(note('colourChips'));
   const setElevationFilter = vi.fn(note('elevationFilter'));
   const setIntensityFilter = vi.fn(note('intensityFilter'));
 
@@ -177,6 +180,7 @@ function harness(
     hasScan: () => opts.hasScan ?? true,
     getActiveScanId: () => (opts.activeScanId === undefined ? 'scan-a' : opts.activeScanId),
     getPointFilters: () => filters,
+    onColorModeRestored,
     onElevationFilterRestored: (range) => {
       filters.elevation = range;
     },
@@ -199,6 +203,7 @@ function harness(
     setClip,
     setColorMode,
     setStreamingColorMode,
+    onColorModeRestored,
     setElevationFilter,
     setIntensityFilter,
   };
@@ -293,6 +298,22 @@ describe('apply — the ordered restore', () => {
     h.coordinator.apply({ colorMode: 'intensity' });
     expect(h.setColorMode.mock.calls.map((c) => c[0])).toEqual(['a', 'b']);
     expect(h.setStreamingColorMode).toHaveBeenCalledWith('intensity');
+  });
+
+  it('syncs the Colour by chips after the mode is applied, and only when one is restored', () => {
+    const h = harness();
+    h.coordinator.apply({ camera: CAMERA });
+    expect(h.onColorModeRestored).not.toHaveBeenCalled();
+    h.order.length = 0;
+    h.coordinator.apply({ colorMode: 'intensity', camera: CAMERA });
+    expect(h.order).toEqual(['colorMode', 'colourChips', 'camera']);
+  });
+
+  it('the app reads the restored mode back onto the chips of a loaded scan and of a stream', () => {
+    const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+    const hook = main.match(/onColorModeRestored: \(\) => \{(.*)\},\n/)?.[1] ?? '';
+    expect(hook).toContain('syncColorModeForActive()');
+    expect(hook).toContain('streamingPanel.showColorMode(viewer.activeColorMode())');
   });
 
   it('restores the clip and camera when one scan has no saved colour channel', () => {

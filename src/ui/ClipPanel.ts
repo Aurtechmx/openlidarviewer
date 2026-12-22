@@ -96,7 +96,7 @@ const ENABLE_LABEL = 'Clip the scan to this box';
 function offText(ownBox: boolean, canDraw: boolean): string {
   if (ownBox) return `Clipping is off. The box is kept. Tick "${ENABLE_LABEL}" to clip again.`;
   return canDraw
-    ? 'Clipping is off. Use Draw clipping box to clip to part of the scan, or type bounds under Advanced.'
+    ? 'Clipping is off. To clip to part of the scan, use Draw clipping box, then Isolate this box. Or type bounds under Advanced.'
     : `Clipping is off. Type bounds under Advanced, then tick "${ENABLE_LABEL}".`;
 }
 const ESC_BACK = 'Press Esc to put the fields back.';
@@ -259,7 +259,7 @@ export class ClipPanel {
     this._drawMark = goMark('arrow');
     this._draw = el('button', {
       className: 'olv-bc-pill olv-clip-draw olv-hidden', type: 'button',
-      title: 'Click two opposite corners on the scan. The clip keeps that footprint at the scan\'s full height.',
+      title: 'Click two opposite corners on the scan, then press Isolate this box on the result card. The clip keeps that footprint at the scan\'s full height.',
     }, [this._drawMark, el('span', { text: 'Draw clipping box' })]) as HTMLButtonElement;
     this._draw.addEventListener('click', () => this._onDrawBox?.());
     // Announced politely; not a second status role beside the readout.

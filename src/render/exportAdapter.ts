@@ -27,7 +27,7 @@ import type { PointCloud } from '../model/PointCloud';
 import type { StreamingSource } from './streaming/StreamingSource';
 import type { LayerSpatialTransform } from '../geo/ProjectSpatialFrame';
 import { placeAabb } from './layerPlacement';
-import type { ExportSceneAdapter, FigureViewContext, ExportColorModeSnapshot, FigureProvenanceSource, FigureClassification, FigureClipSummary, ExportGroundFrame } from '../export/types';
+import type { ExportSceneAdapter, FigureViewContext, ExportColorModeSnapshot, FigureProvenanceSource, FigureClassification, FigureClipSummary, ExportGeorefContext, ExportGroundFrame } from '../export/types';
 import { classesChangedInApp } from '../model/PointCloud';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import { extentFrameVerdict, type ExtentFrameVerdict } from '../analysis/streamingExtentRows';
@@ -201,6 +201,12 @@ function metadataCrsKeyWkt(cloud: PointCloud): ExportCloudCrs {
     unit: detected ? linearUnitLabel(detected.linearUnit, detected) : null,
     epsg: detected?.epsg ?? null,
   };
+}
+
+/** The EPSG code of a CRS that carries no WKT, with the unit the scan states; empty otherwise. */
+function codeWithoutWkt(rc: Pick<ExportCloudCrs, 'wkt' | 'epsg' | 'resolved'>): Pick<ExportGeorefContext, 'code'> {
+  if (rc.wkt?.trim() || rc.epsg === null) return {};
+  return { code: { epsg: rc.epsg, unit: rc.resolved?.linearUnit ?? null, geographic: rc.resolved?.kind === 'geographic' } };
 }
 
 /** Build the {@link ExportSceneAdapter} the Studio exporters drive. */
@@ -643,10 +649,7 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
       }
       return any ? [minX, minY, minZ, maxX, maxY, maxZ] : null;
     },
-    georefContext(): {
-      worldOrigin: { x: number; y: number } | null;
-      wkt: string | null;
-    } | null {
+    georefContext(): ExportGeorefContext | null {
       // Mirrors main.ts's `getMapContext` (the contour/DEM seam): the
       // streaming cloud's recentre offset lives on `renderOrigin` and its
       // CRS on `crs()`; static clouds carry both on the cloud record.
@@ -657,12 +660,12 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
         // world file, so a rejected/Local CRS never lands a false frame on the
         // ortho (C10, now for streaming too). Falls back to the source WKT only
         // when no resolver is wired (pure-adapter tests).
-        const wkt = host.resolvedActiveCrs
-          ? host.resolvedActiveCrs().wkt
-          : (streaming.cloud.crs()?.wkt ?? null);
+        const rc = host.resolvedActiveCrs?.();
+        const wkt = rc ? rc.wkt : (streaming.cloud.crs()?.wkt ?? null);
         return {
           worldOrigin: origin ? { x: origin[0], y: origin[1] } : null,
           wkt,
+          ...codeWithoutWkt(rc ?? { wkt, epsg: null }),
         };
       }
       // Static path: only assert a single, unambiguous frame. With several
@@ -677,6 +680,7 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
       // layerCompatibility.horizontalKey; a conflict refuses the georeference.
       let worldOrigin: { x: number; y: number } | null = null;
       let wkt: string | null = null;
+      let code: Pick<ExportGeorefContext, 'code'> = {};
       let crsKey: string | null = null;
       let any = false;
       for (const { cloud, placement } of visibleEntries()) {
@@ -714,8 +718,9 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
         if (crsKey === null) crsKey = conflictKey;
         else if (crsKey !== conflictKey) return null; // conflicting CRS — not georeferenceable
         wkt ??= rc.wkt;
+        if (!code.code) code = codeWithoutWkt(rc);
       }
-      return any ? { worldOrigin, wkt } : null;
+      return any ? { worldOrigin, wkt, ...(wkt?.trim() ? {} : code) } : null;
     },
     async framedTopDownSnapshot(options: { widthPx?: number }): Promise<{
       blob: Blob;

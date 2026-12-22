@@ -939,6 +939,11 @@ export class StreamingPanel {
     return el('span', { className: 'olv-streaming-stat', text, title });
   }
 
+  /** Mark the chip of the mode the scan is drawn in, after something other than a chip set it. */
+  showColorMode(mode: ColorMode): void {
+    this._selectMode(mode);
+  }
+
   private _selectMode(mode: ColorMode): void {
     // Recorded from what the row can actually show, not from what was asked
     // for, so `activeColorMode()` and the highlighted chip cannot disagree.

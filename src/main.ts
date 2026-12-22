@@ -2187,7 +2187,7 @@ const exportPanel = new ExportPanel({
       getProgress: () => dropZone,
       scans,
       baseName,
-      currentClassScopeStamp,
+      currentClassScopeStamp, notify: showLassoToast,
       withoutReferencePlane: (render) => inspector.referencePlane?.without(render) ?? render(),
     }),
   // A PDF report from the live scan state, annotations and measurements; the
@@ -3010,7 +3010,7 @@ const viewStateCoordinator = createViewStateCoordinator({
   classLegend: classLegendPanel,
   clipPanel,
   bookmarks,
-  hasScan,
+  hasScan, onColorModeRestored: () => { syncColorModeForActive(); if (viewer.streamingCloud) streamingPanel.showColorMode(viewer.activeColorMode()); analysePanel?.setConfidenceColorActive(viewer.activeColorMode() === 'confidence'); visuals.syncVisuals(); },
   getActiveScanId: () => scans.activeId,
   getPointFilters: () => ({ elevation: activeElevFilter, intensity: activeIntenFilter }),
   onElevationFilterRestored: (range) => { activeElevFilter = range; },

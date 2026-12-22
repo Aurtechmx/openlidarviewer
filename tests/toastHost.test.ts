@@ -105,6 +105,36 @@ describe('createToastHost', () => {
     expect(root.classList.contains('olv-visible')).toBe(true);
   });
 
+  it('holds a suggestion while a dialog is open and gives it its full time after', () => {
+    vi.useFakeTimers();
+    const doc = document as unknown as { querySelector?: (s: string) => unknown };
+    let dialog = false;
+    doc.querySelector = (s) => (dialog && s.includes('.olv-modal-backdrop') ? {} : null);
+    try {
+      const body = new FakeEl('body');
+      const toast = createToastHost(() => body as unknown as HTMLElement);
+      toast.show('Object scan ready', { label: 'Measure volume', onClick: () => {} });
+      const root = body.children[0];
+      vi.advanceTimersByTime(2_000);
+      dialog = true;
+      vi.advanceTimersByTime(60_000);
+      expect(root.classes.has('olv-visible')).toBe(true);
+      dialog = false;
+      vi.advanceTimersByTime(5_500);
+      expect(root.classes.has('olv-visible')).toBe(true);
+      vi.advanceTimersByTime(500);
+      expect(root.classes.has('olv-visible')).toBe(false);
+      // A plain message keeps its own 6 s over a dialog.
+      dialog = true;
+      toast.show('Saved.');
+      vi.advanceTimersByTime(6_000);
+      expect(root.classes.has('olv-visible')).toBe(false);
+    } finally {
+      delete doc.querySelector;
+      vi.useRealTimers();
+    }
+  });
+
   it('dismisses after 6 s for a message and 8 s when an action is present', () => {
     vi.useFakeTimers();
     try {

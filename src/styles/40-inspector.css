@@ -412,6 +412,17 @@
   opacity: 1;
   pointer-events: none;
 }
+/* While a dialog is open a message sits at the top edge, clear of the dialog's
+   fields and buttons, and a suggestion with a button waits for the dialog to
+   close (panelChrome.ts holds its timer). */
+body:has(.olv-modal-backdrop, .olv-help-backdrop:not(.olv-hidden), .olv-bc-overlay:not(.olv-bc-hidden)) .olv-lasso-toast {
+  top: calc(env(safe-area-inset-top) + var(--space-xs)) !important; bottom: auto !important;
+  left: 50% !important; right: auto !important; transform: translateX(-50%) !important;
+  width: max-content;
+  max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)) !important;
+  padding-block: var(--space-sm);
+}
+body:has(.olv-modal-backdrop, .olv-help-backdrop:not(.olv-hidden), .olv-bc-overlay:not(.olv-bc-hidden)) .olv-lasso-toast:has(.olv-lasso-toast-action) { visibility: hidden; }
 .olv-lasso-toast.olv-visible .olv-lasso-toast-action {
   pointer-events: auto;
 }

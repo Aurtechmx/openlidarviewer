@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
-import { dropDenseGridPly, showWorkspaceMode } from './helpers';
+import { dropDenseGridPly, placeTestDistance, showWorkspaceMode } from './helpers';
 
 /**
  * Annotation editing acceptance flows — the AnnotationPanel / AnnotationEditor
@@ -168,6 +168,28 @@ test.describe('AnnotationPanel — focus survives a row action', () => {
     // the SAME control rather than merely somewhere safe.
     await expect(rowFor(page, 'First').locator('.olv-ap-name')).toBeFocused();
   });
+});
+
+test('a row with a severity badge and a linked measurement keeps its title readable', async ({ page }) => {
+  await page.setViewportSize(WIDE);
+  await page.goto('/?test=1');
+  await dropDenseGridPly(page);
+  await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
+  await page.waitForFunction(() => '__OLV_TEST_API__' in window);
+  await page.keyboard.press('m');
+  await placeTestDistance(page);
+  await page.locator('.olv-tool', { hasText: 'Annotate' }).click();
+  await showWorkspaceMode(page, 'work');
+  await openEditorNear(page);
+  await page.locator('.olv-anno-editor-title').fill('Crack at slab');
+  await page.locator('.olv-anno-sev-high').click();
+  await page.locator('.olv-anno-editor-link-select').selectOption({ index: 1 });
+  await page.locator('.olv-anno-editor-save').click();
+
+  const row = page.locator('.olv-anno-panel .olv-ap-row').first();
+  await expect(row.locator('.olv-ap-link')).toBeVisible();
+  const name = await row.locator('.olv-ap-name').evaluate((e) => ({ shown: e.clientWidth, needed: e.scrollWidth }));
+  expect(name.shown).toBeGreaterThanOrEqual(name.needed);
 });
 
 test.describe('AnnotationPanel — mobile collapse toggle', () => {

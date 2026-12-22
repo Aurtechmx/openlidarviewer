@@ -124,6 +124,8 @@ export interface ViewStateCoordinatorDeps {
   onElevationFilterRestored: (range: [number, number]) => void;
   /** Record a restored intensity window back onto the shell's tracked state. */
   onIntensityFilterRestored: (range: [number, number]) => void;
+  /** A restore set the colour mode: the Colour by chips and their caption follow the viewer. */
+  onColorModeRestored?: () => void;
   /** The sun shading settings. Absent: the shared `sunShadingSession`. */
   sunShading?: {
     settings(): SessionSunShading | null;
@@ -244,6 +246,7 @@ export function createViewStateCoordinator(
         if (viewer.streamingCloud?.availableColorModes().some((available) => available === mode)) {
           viewer.setStreamingColorMode(mode);
         }
+        deps.onColorModeRestored?.();
       },
       classFilter: (codes) => {
         // v5 — re-apply the saved class-visibility filter. The panel re-renders

@@ -145,9 +145,10 @@ Point size and eye-dome lighting, which adds depth cues, are in the right rail; 
 The Clip box shows only what is inside a box (Keep inside), or hides it for a cut-away (Keep outside).
 
 1. Open the Tools tab, choose the Clip box, and press Draw clipping box.
-2. Pick two opposite corners on the scan. The box keeps that footprint at the scan's full height.
-3. Drag the round handle at the centre of a face to move it. Undo resize takes a drag back.
-4. To type exact bounds, open Advanced.
+2. Pick two opposite corners on the scan. A result card opens for the box; nothing is clipped yet.
+3. Press Isolate this box on the card. The clip turns on and keeps that footprint at the scan's full height.
+4. Drag the round handle at the centre of a face to move it. Undo resize takes a drag back.
+5. To type exact bounds, open Advanced.
 
 Fit to scan resets the box. The clip leaves the scan unchanged, but terrain analysis and exports read only the points it keeps, and the quick exports add `-clip` to the file name. The rest of the clip controls are in [usage.md](usage.md#clip-box).
 
@@ -352,7 +353,7 @@ Every export that carries provenance records the app version, the input file's S
 
 ### Session files
 
-1. Press Save session in the Measurements panel or the command palette. A `.olvsession` file downloads with your measurements, annotations, views, display settings and class changes. It never contains the scan.
+1. Press Save session in the Measurements panel or the command palette. A `.olvsession` file downloads with your measurements, annotations, views, display settings, unit system and class changes. It never contains the scan.
 2. To restore, press Open session or drag the file onto the window, and open the same scan file. If the scan is not open, the notice names it and has an Open scan button.
 
 Work is matched to scans by content, not file name. If the open file differs from the one saved, the viewer asks first and lists each recorded height beside the open file's. Class changes return only onto the same file loaded the same way. The matching and size rules are in [usage.md](usage.md#session-files).
