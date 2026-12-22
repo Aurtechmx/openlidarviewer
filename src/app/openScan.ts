@@ -47,6 +47,7 @@ import { terrainExportOrigin } from './projectFrame';
 import type { HeavyLasBridgeDeps } from './heavyLasTypes';
 import type { HeldPreviewWork } from './previewWork';
 import { isPreviewRecord, streamRecordOf } from '../io/previewRecord';
+import type { SessionLayerRecord } from '../io/sessionFrame';
 import { availableModes } from '../render/colorModes';
 import { recommendColorMode } from '../render/colorModeRecommend';
 import { increment as recordUsage } from '../diagnostics/usageCounters';
@@ -66,7 +67,7 @@ import type { NavBar } from '../ui/NavBar';
 import type { DebugOverlay } from '../ui/DebugOverlay';
 import type { DropZone, LoadContext } from '../ui/DropZone';
 import { announceProjectReady } from '../ui/ProjectCard';
-import { settleViewFrames } from './sessionViewFrame';
+import { openLayerRecord } from './sessionViewFrame';
 import { restoreEmptyStateAfterStream } from '../ui/streamingScanReveal';
 import type { Stage } from '../ui/Stage';
 import type { ScanService } from './ScanService';
@@ -184,7 +185,7 @@ export interface OpenScanDeps {
    * stores are wired so new measurements/annotations record which layer they
    * belong to once more than one is open.
    */
-  layerIdentity: Pick<LayerIdentityService, 'bindOnLoad' | 'ensureStoresWired' | 'stableIdFor'>;
+  layerIdentity: Pick<LayerIdentityService, 'bindOnLoad' | 'ensureStoresWired' | 'stableIdFor'> & Partial<Pick<LayerIdentityService, 'recordFor'>>;
   /** The Inspector panel. */
   inspector: Inspector;
   /** The Output panel — owns the image-export / report gating. */
@@ -201,7 +202,7 @@ export interface OpenScanDeps {
   /** The navigation bar. */
   navBar: NavBar;
   /** Saved-view store — cleared only on a fresh project. */
-  bookmarks: Pick<ViewBookmarksService, 'clear' | 'names'> & Partial<Pick<ViewBookmarksService, 'count' | 'get' | 'restore'>>;
+  bookmarks: Pick<ViewBookmarksService, 'clear' | 'names'> & Partial<Pick<ViewBookmarksService, 'count' | 'get' | 'restore' | 'setScanResolver'>>;
   /** CRS-mismatch flag refresh across layers. */
   layerService: Pick<LayerService, 'refreshCrsFlags'>;
   /** Record the per-layer visibility intent for a freshly attached cloud. */
@@ -360,6 +361,7 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
     // A graphics backend that cannot start is reported as that, before the
     // file is read, so a decode never runs into a renderer that is not there.
     await graphicsReady(deps.getViewer().ready);
+    recordScanOfViews(deps);
     hadStreamingOnEntry = deps.getViewer().hasStreamingCloud;
     // One read of the file's first 64 KiB serves every prefix consumer on
     // this path: the COPC sniff here (589 bytes), the heavy peek (64 KiB) and
@@ -586,6 +588,17 @@ function savedViewsOf(b: OpenScanDeps['bookmarks'] | undefined): HeavyLasBridgeD
   return { list: () => Array.from({ length: count() }, (_, i) => get(i)).filter((v) => v !== undefined), restore };
 }
 
+/** Give each view saved from here on the record of the scan it is made on (`StoredView.scan`). */
+function recordScanOfViews(deps: OpenScanDeps): void {
+  const viewer = deps.getViewer();
+  const layer = (id: string | null | undefined): SessionLayerRecord | null => (id ? openLayerRecord(viewer, deps.layerIdentity, id) : null);
+  deps.bookmarks.setScanResolver?.((layerId) => {
+    if (layerId !== undefined) return layer(viewer.clouds().find((i) => deps.layerIdentity.stableIdFor(i) === layerId));
+    if (viewer.streamingCloud) return streamRecordOf(viewer.streamingCloud) ?? undefined;
+    return deps.scans.activeId ? layer(deps.scans.activeId) : undefined;
+  });
+}
+
 /** Hide the status for a cancelled open, saying so politely where supported. */
 function showCancelled(deps: OpenScanDeps): void {
   if (deps.dropZone.setCancelled) deps.dropZone.setCancelled();
@@ -746,7 +759,6 @@ export async function attachStaticCloud(
     // addCloud sized walk speed, clip planes, point attenuation and the orbit
     // pivot over the stream as well. Close the stream, then size them again
     // for the static clouds that remain.
-    if (prior.length > 0) settleViewFrames(savedViewsOf(deps.bookmarks)?.list() ?? [], streamRecordOf(viewer.streamingCloud));
     deps.closeStreaming();
     // A stream that was the whole scene is replaced, and its clip box and
     // filters go with it; static layers beside it keep theirs.
@@ -889,6 +901,7 @@ export async function attachStaticCloud(
       layerId: deps.layerIdentity.stableIdFor(id),
       origin: terrainExportOrigin(result.cloud.sourceOrigin, shared),
       frame: shared || viewer.clouds().length > 1 ? 'project' : 'source-local',
+      scan: openLayerRecord(viewer, deps.layerIdentity, id),
     });
     deps.refreshAnnotationPanel();
   };
@@ -1023,7 +1036,10 @@ export async function attachStaticCloud(
       deps.bookmarks.clear(); deps.inspector.setViews([]);
       deps.retireSceneState?.();
       deps.refreshAnnotationPanel();
-    }).then(placePreviewWork, placePreviewWork);
+    }).then(placePreviewWork, placePreviewWork).then(() => {
+      // Work held for this scan from elsewhere is not in that session's file.
+      if (sessionWorkWaits() && deps.scans.activeId === id) void deps.restoreHeldWork?.(id);
+    });
   }
 
   // A session refused because another scan was open is offered to this one,
@@ -1032,8 +1048,7 @@ export async function attachStaticCloud(
   const offered = pendingSession ? null : offerSessionAwaitingScan(deps.importSession);
 
   // Work an earlier import held because its scan was not open is placed on
-  // this scan when it maps to it. A waiting session is applied whole instead,
-  // and the held work is offered only when it did not apply.
+  // this scan when it maps to it. A waiting session is applied first.
   if (!pendingSession && sessionWorkWaits()) {
     if (offered) void offered.then((applied) => { if (!applied && sessionWorkWaits()) void deps.restoreHeldWork?.(id); });
     else void deps.restoreHeldWork?.(id);

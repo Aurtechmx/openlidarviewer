@@ -6,12 +6,15 @@
  * streamed from disk is drawn from its own render origin, beside static layers
  * too. A view, the camera and the clip box hold scene coordinates, so beside a
  * static layer the same numbers are one place on the layers and another on the
- * streamed scan. They are read as the place on the scan the session's summary
- * names, which is the streamed one while it is open.
+ * streamed scan. A saved view keeps the record of the scan it was made on
+ * (`StoredView.scan`). The camera and the clip box are read as the place on the
+ * scan the session's summary names, which is the streamed one while it is open.
  */
 import type { InspectionSession } from '../io/session';
 import { recordBase, streamedBesideLayers, type SessionLayerRecord } from '../io/sessionFrame';
 import { isPreviewRecord } from '../io/previewRecord';
+import { knownSha256Field } from '../io/sourceFiles';
+import { isZUpFormat, type SourceFormat } from '../io/sniffFormat';
 import { factsOfFingerprintKey } from '../model/layerFingerprintKey';
 
 type Vec3 = readonly [number, number, number];
@@ -56,20 +59,33 @@ export function sceneShiftOf(session: InspectionSession, drawn: DrawnScan): [num
   return [from[0]! - drawn.scene[0], from[1]! - drawn.scene[1], from[2]! - drawn.scene[2]];
 }
 
-/** The scan a listed view was made on, once another scan may be open: the record of a streamed one, null for static layers. */
-const madeOn = new WeakMap<object, SessionLayerRecord | null>();
-
-/**
- * Record what the views made so far show: the streamed scan `stream`, or the
- * static layers when it is null. Called before a stream opens, is replaced or
- * comes down beside static layers. A view recorded earlier keeps its record.
- */
-export function settleViewFrames(views: readonly object[], stream: SessionLayerRecord | null): void {
-  for (const v of views) if (!madeOn.has(v)) madeOn.set(v, stream);
+/** What {@link openLayerRecord} reads from the running app. */
+interface OpenLayers {
+  getCloud(id: string): (object & { readonly sourceOrigin?: Vec3; readonly sourceFormat?: SourceFormat; readonly sourceDigest?: string | null }) | undefined;
+  layerProjectOffset?(id: string): Vec3 | null;
 }
 
-/** What `view` shows, by {@link settleViewFrames}. Undefined: the scan that is open. */
-export const viewFrameOf = (view: object): SessionLayerRecord | null | undefined => madeOn.get(view);
+/**
+ * The record of an open static layer, as a view made on it keeps it: its
+ * source, and the origin it is drawn from (`recordBase`). Null when the layer
+ * has no proven identity.
+ */
+export function openLayerRecord(viewer: OpenLayers, identity: { recordFor?(id: string): { readonly layerId: string; readonly fingerprint: string; readonly displayName: string } | null }, id: string): SessionLayerRecord | null {
+  const cloud = viewer.getCloud(id);
+  const rec = identity.recordFor?.(id);
+  if (!cloud?.sourceOrigin || !cloud.sourceFormat || !rec) return null;
+  const o = cloud.sourceOrigin;
+  return {
+    layerId: rec.layerId,
+    sourceFingerprint: rec.fingerprint,
+    ...(cloud.sourceDigest ? { contentFingerprint: cloud.sourceDigest } : {}),
+    ...knownSha256Field(cloud),
+    sourceName: rec.displayName,
+    sourceOrigin: [o[0], o[1], o[2]],
+    sourceToProject: viewer.layerProjectOffset?.(id) ?? [0, 0, 0],
+    upAxis: isZUpFormat(cloud.sourceFormat) ? 'z' : 'y',
+  };
+}
 
 /** Whether two records are of one file: its name, and its sampled content or else its declared point count. */
 export function sameFile(a: SessionLayerRecord, b: SessionLayerRecord): boolean {

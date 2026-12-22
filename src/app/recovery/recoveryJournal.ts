@@ -50,6 +50,8 @@ export interface RecoveryEntry {
    * matched by fingerprint: the session code decides which open scan it names.
    */
   readonly heldWork?: true;
+  /** Saved views left out because the entry would pass its size cap. */
+  readonly viewsLeftOut?: number;
 }
 
 export interface RecoveryStore {
@@ -153,8 +155,8 @@ export function heldWorkItemIds(json: string): string[] {
   }
 }
 
-/** A held-work document without its views and the scans only they name, or null when it has no views or nothing else. */
-function withoutViews(json: string): string | null {
+/** A held-work document without its views and the scans only they name, with their count, or null when it has no views or nothing else. */
+function withoutViews(json: string): { json: string; views: number } | null {
   type Item = { owner?: { layerId?: string }; pickLayers?: string[] };
   try {
     const doc = JSON.parse(json) as { views?: Item['owner'][]; measurements?: Item[]; annotations?: Item[]; projectFrame?: { layers: Array<{ layerId: string }> } };
@@ -163,7 +165,10 @@ function withoutViews(json: string): string | null {
     const named = new Set(items.flatMap((x) => [x.owner?.layerId, ...(x.pickLayers ?? [])]));
     const viewed = new Set(doc.views.map((v) => v?.layerId));
     const frame = doc.projectFrame;
-    return JSON.stringify({ ...doc, views: [], ...(frame ? { projectFrame: { ...frame, layers: frame.layers.filter((l) => named.has(l.layerId) || !viewed.has(l.layerId)) } } : {}) });
+    return {
+      views: doc.views.length,
+      json: JSON.stringify({ ...doc, views: [], ...(frame ? { projectFrame: { ...frame, layers: frame.layers.filter((l) => named.has(l.layerId) || !viewed.has(l.layerId)) } } : {}) }),
+    };
   } catch {
     return null;
   }
@@ -172,14 +177,17 @@ function withoutViews(json: string): string | null {
 /**
  * Turn a held-work document (`app/heldWorkDoc.ts`) into a journal entry under
  * `key`, or say why it is not kept. The same size cap as a live entry applies,
- * and a document over it is kept without its views when that makes it fit.
+ * and a document over it is kept without its views when that makes it fit;
+ * the entry states how many were left out.
  * The entry is named after every scan the work names: all of them must be
  * open for it to be placed.
  */
 export function buildHeldWorkEntry(json: string, now: number, key = `held-work#${now}`, maxBytes = MAX_ENTRY_BYTES): BuildResult {
   if (json.length > maxBytes || (json.length * 3 > maxBytes && new TextEncoder().encode(json).length > maxBytes)) {
     const items = withoutViews(json);
-    return items === null ? { skip: 'too-large' } : buildHeldWorkEntry(items, now, key, maxBytes);
+    if (items === null) return { skip: 'too-large' };
+    const built = buildHeldWorkEntry(items.json, now, key, maxBytes);
+    return 'entry' in built ? { entry: { ...built.entry, viewsLeftOut: items.views } } : built;
   }
   let doc: { measurements?: unknown[]; annotations?: unknown[]; views?: unknown[]; projectFrame?: { layers?: Array<{ sourceName?: unknown }> } };
   try {

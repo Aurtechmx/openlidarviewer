@@ -169,7 +169,7 @@ export async function restoreHeldWorkOntoStream(deps: SessionIoDeps, slot: HeldW
   if (annotations.length > 0) viewer.annotate.loadAnnotations([...viewer.annotate.getAnnotations(), ...annotations]);
   const done = new Set([...measurements.map((m) => m.id), ...annotations.map((a) => a.id)]);
   const rest = { measurements: held.measurements.filter((m) => !done.has(m.id)), annotations: held.annotations.filter((a) => !done.has(a.id)) };
-  const views = restoreHeldViews(deps, held, records, origin);
+  const views = restoreHeldViews(deps, held, records, origin, streamRecordOf(stream) ?? undefined);
   const named = new Set([...[...rest.measurements, ...rest.annotations].flatMap(namedLayers), ...views.rest.map((v) => v.layerId)]);
   slot.set({ ...held, layers: held.layers.filter((l) => named.has(l.layerId)), ...rest, views: views.rest.length > 0 ? views.rest : undefined });
   deps.refreshMeasurePanel();

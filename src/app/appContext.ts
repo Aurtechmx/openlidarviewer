@@ -12,6 +12,7 @@
 
 import type { CameraPose } from '../render/NavController';
 import type { ViewStateBundle } from '../io/session';
+import type { SessionLayerRecord } from '../io/sessionFrame';
 import type { ScanTypeOverride } from '../terrain/scanRoute';
 import type {
   ProjectSpatialFrame,
@@ -54,6 +55,13 @@ export interface StoredView {
   name: string;
   pose: CameraPose;
   state?: ViewStateBundle;
+  /**
+   * The scan the view was made on: the streamed scan while one is open, else
+   * the active layer. The camera and the clip box are local to the origin that
+   * record is drawn from. Null for a layer with no proven identity, absent for
+   * a stream with no record (COPC, EPT, 3D Tiles).
+   */
+  scan?: SessionLayerRecord | null;
 }
 
 /** Saved camera viewpoints (v7: view states) for the current scan. */

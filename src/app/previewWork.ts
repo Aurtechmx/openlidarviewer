@@ -19,6 +19,7 @@ import type { Annotation } from '../render/annotate/types';
 import type { Measurement } from '../render/measure/types';
 import type { WorkOwnership } from '../model/workOwnership';
 import type { StoredView } from './appContext';
+import type { SavedView } from '../io/session';
 import type { HeavyLasBridgeDeps } from './heavyLasTypes';
 import type { StreamingSource } from '../render/streaming/StreamingSource';
 import { PREVIEW_RECORD, isPreviewRecord, setStreamRecord, streamRecordOf } from '../io/previewRecord';
@@ -27,7 +28,6 @@ import { shiftAnnotation, shiftMeasurement, shiftSavedView, withSavedViews, type
 import { ownByStream, ownerIdsOf, releaseStreamMarks } from './measurementOwnership';
 import { countedWork, heldSessionWork, holdSessionWork, joinPreviewWork, pendingSessionWaits } from './pendingSessionRestore';
 import { scanFactsFromStreaming } from './sessionScanFacts';
-import { settleViewFrames } from './sessionViewFrame';
 
 type Vec3 = readonly [number, number, number];
 
@@ -39,13 +39,15 @@ export interface PreviewWorkTarget {
   readonly origin: Vec3;
   /** How work on it is owned: `project` in a shared scene, `source-local` alone. */
   readonly frame: WorkOwnership['frame'];
+  /** The record its saved views keep (`StoredView.scan`). */
+  readonly scan?: SessionLayerRecord | null;
 }
 
 /** Work held after its preview came down. */
 export interface HeldPreviewWork {
   /** The sentence for the user while the work is held, or null. */
   notice(): string | null;
-  /** What did not follow the work placed on the scan that replaced the preview, or null. */
+  /** What was left out of the work placed on the scan that replaced the preview, or null. */
   remark(): string | null;
   /** Place the work on the scan that replaces the preview. */
   placeOn(target: PreviewWorkTarget): void;
@@ -63,8 +65,6 @@ export interface PreviewWork {
    */
   settle(origin: Vec3, claim: () => void): () => void;
 }
-
-const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 const between = (from: Vec3, to: Vec3): Vec3 => [from[0] - to[0], from[1] - to[1], from[2] - to[2]];
 
@@ -99,10 +99,8 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
   const { measure, annotate } = viewer;
   const startedAlone = viewer.clouds().length === 0;
   const listedViews = (): readonly StoredView[] => deps.savedViews?.list() ?? [];
-  if (!startedAlone) settleViewFrames(listedViews(), streamRecordOf(viewer.streamingCloud));
   const before = new Set<unknown>([...measure.getMeasurements().map((m) => m.id), ...annotate.getAnnotations().map((a) => a.id), ...listedViews()]);
   const isNew = (x: { readonly id: string }): boolean => !before.has(x.id);
-  const newViews = (): StoredView[] => listedViews().filter((v) => !before.has(v));
 
   // A pick beside a static layer names the scan it landed on, so only an item
   // naming this stream and nothing else is its work. An item naming no scan is
@@ -111,6 +109,10 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
     const ids = ownerIdsOf(x);
     return ids.length > 0 ? ids.every((id) => id === own.layerId) : startedAlone && isNew(x);
   };
+  // A view keeps the record of the scan it was made on.
+  const isMyView = (v: StoredView): boolean => (v.scan ? v.scan.layerId === own.layerId : v.scan === undefined && startedAlone && !before.has(v));
+  const viewsOnIt = (): StoredView[] => listedViews().filter(isMyView);
+  const savedForm = (v: StoredView): SavedView => ({ name: v.name, camera: v.pose, ...(v.state ?? {}) });
   const mine = (): { measurements: Measurement[]; annotations: Annotation[] } =>
     ({ measurements: measure.getMeasurements().filter(isMine), annotations: annotate.getAnnotations().filter(isMine) });
   /** Keep the bytes of attachments on notes out of the scene when it is cleared. */
@@ -148,17 +150,14 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
     }
     const fileLeftOut = settleCard();
     const work = mine();
-    // Beside a static layer a view frames that layer too, so it stays in the list.
-    const views = statics.length === 0 ? newViews() : [];
-    const listed = statics.length === 0 ? 0 : newViews().length;
-    if (listed > 0) settleViewFrames(newViews(), own);
+    const views = viewsOnIt();
     // Picks on the one static layer go back to the form work on a lone layer has.
     const sole = statics.length === 1 ? deps.stableLayerId?.(statics[0]!) ?? null : null;
     for (const x of [...measure.getMeasurements(), ...annotate.getAnnotations()]) {
       if (isNew(x) && sole !== null && ownerIdsOf(x).every((id) => id === sole)) { delete x.owner; if ('pickLayers' in x) delete x.pickLayers; }
     }
     takeOut(work);
-    if (work.measurements.length + work.annotations.length + views.length + listed === 0) return null;
+    if (work.measurements.length + work.annotations.length + views.length === 0) return null;
     const already = heldSessionWork();
     const known = already?.layers.find((l) => isPreviewRecord(l.layerId) && l.sourceFingerprint === own.sourceFingerprint && l.contentFingerprint === own.contentFingerprint);
     const record = known ?? own;
@@ -174,15 +173,14 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
         return { ...rest, ...(m.profileChart || m.volume ? { derivedUpAxis: m.derivedUpAxis ?? 'z' as const } : {}), owner };
       }),
       annotations: work.annotations.map((a) => ({ ...a, owner })),
-      views: views.map((v): HeldView => ({ layerId: record.layerId, view: { name: v.name, camera: v.pose, ...(v.state ?? {}) } })),
+      views: views.map((v): HeldView => ({ layerId: record.layerId, view: savedForm(v) })),
     };
-    if (views.length > 0) { deps.savedViews?.restore(listedViews().filter((v) => before.has(v))); deps.streaming.refreshViewsUI(); }
+    if (views.length > 0) { deps.savedViews?.restore(listedViews().filter((v) => !isMyView(v))); deps.streaming.refreshViewsUI(); }
     holdSessionWork(joinPreviewWork(already, held));
     keepAttachments();
 
     const ids = new Set([...held.measurements, ...held.annotations].map((x) => x.id));
     const myViews = new Set(held.views);
-    let moved = false;
     const waiting = () => {
       const h = heldSessionWork();
       return {
@@ -201,21 +199,15 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
             `Open the file again to put ${n === 1 ? 'it' : 'them'} back; you may be asked to confirm that it is the same file.`,
             `Save session writes ${n === 1 ? 'it' : 'them'} to a file, except while a streamed scan is the only one open.`,
           ] : []),
-          ...(listed > 0 ? [`${plural(listed, 'saved view')} made during the preview ${listed === 1 ? 'stays' : 'stay'} in the list.`] : []),
           ...(fileLeftOut ? [FILE_LEFT_OUT] : []),
         ];
         return out.length > 0 ? out.join(' ') : null;
       },
       remark() {
-        const out = [
-          ...(moved && listed > 0 ? [`${plural(listed, 'saved view')} made during the preview ${listed === 1 ? 'was' : 'were'} not moved with the scan, so ${listed === 1 ? 'it' : 'they'} may not frame it.`] : []),
-          ...(fileLeftOut ? [FILE_LEFT_OUT] : []),
-        ];
-        return out.length > 0 ? out.join(' ') : null;
+        return fileLeftOut ? FILE_LEFT_OUT : null;
       },
-      placeOn({ layerId, origin: to, frame }) {
+      placeOn({ layerId, origin: to, frame, scan }) {
         const d = between(record.sourceOrigin, to);
-        moved = d.some((c) => c !== 0);
         const h = heldSessionWork();
         const w = waiting();
         if (!h) return;
@@ -230,7 +222,7 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
         });
         putBack({ measurements, annotations });
         if (w.views.length > 0 && deps.savedViews) {
-          deps.savedViews.restore(withSavedViews(deps.savedViews.list(), w.views.map((v) => shiftSavedView(v.view, d))));
+          deps.savedViews.restore(withSavedViews(deps.savedViews.list(), w.views.map((v) => ({ ...shiftSavedView(v.view, d), scan }))));
           deps.streaming.refreshViewsUI();
         }
         const rest = {
@@ -256,16 +248,16 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
     const items = [...work.measurements, ...work.annotations];
     ownByStream(items, own.layerId);
     if (alone) releaseStreamMarks(items, own.layerId);
-    const views = alone ? newViews() : [];
+    const views = viewsOnIt();
     if (stays) return () => {};
     takeOut(work);
     keepAttachments(work.annotations);
-    if (views.length > 0) deps.savedViews?.restore(listedViews().filter((v) => before.has(v)));
+    if (views.length > 0) deps.savedViews?.restore(listedViews().filter((v) => !isMyView(v)));
     return () => {
       keepAttachments();
       putBack({ measurements: work.measurements.map((m) => shiftMeasurement(m, d, 'z')), annotations: work.annotations.map((a) => shiftAnnotation(a, d)) });
       if (views.length === 0 || !deps.savedViews) return;
-      deps.savedViews.restore(withSavedViews(deps.savedViews.list(), views.map((v) => shiftSavedView({ name: v.name, camera: v.pose, ...(v.state ?? {}) }, d))));
+      deps.savedViews.restore(withSavedViews(deps.savedViews.list(), views.map((v) => ({ ...shiftSavedView(savedForm(v), d), scan: streamRecordOf(viewer.streamingCloud) ?? undefined }))));
       deps.streaming.refreshViewsUI();
     };
   };

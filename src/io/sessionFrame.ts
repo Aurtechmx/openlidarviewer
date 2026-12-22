@@ -497,15 +497,27 @@ interface ListedView {
   name: string;
   pose: SavedView['camera'];
   state?: ViewStateBundle;
+  scan?: SessionLayerRecord | null;
 }
 
-/** The saved-view list with `views` added after it. A name already in the list gets a number. */
-export function withSavedViews<V extends ListedView>(list: readonly V[], views: readonly SavedView[]): Array<V | ListedView> {
+/** A saved view with the record of the scan it is placed on (`StoredView.scan`). */
+export type PlacedView = Omit<SavedView, 'layerId'> & { readonly scan?: SessionLayerRecord | null };
+
+/**
+ * The saved-view list with `views` added after it. A name already in the list
+ * gets a number. A view already listed on the same scan, with the same name
+ * (numbered or not) and camera, is not added again.
+ */
+export function withSavedViews<V extends ListedView>(list: readonly V[], views: readonly PlacedView[]): Array<V | ListedView> {
   const out: Array<V | ListedView> = [...list];
   const used = new Set(list.map((v) => v.name));
+  const spot = (scan: SessionLayerRecord, c: SavedView['camera']): string => [scan.layerId, ...[...c.position, ...c.target].map((x) => Math.round(x * 1e4))].join();
+  const listed = new Map<string, string[]>();
+  for (const v of list) if (v.scan) { const k = spot(v.scan, v.pose); listed.set(k, [...(listed.get(k) ?? []), v.name]); }
   // The next number to try for each name, so many views with one name stay fast.
   const next = new Map<string, number>();
-  for (const { name, camera, ...state } of views) {
+  for (const { name, camera, scan, ...state } of views) {
+    if (scan && listed.get(spot(scan, camera))?.some((n) => n === name || n.startsWith(`${name} (`))) continue;
     let free = name;
     let n = next.get(name) ?? 2;
     while (used.has(free)) {
@@ -514,7 +526,7 @@ export function withSavedViews<V extends ListedView>(list: readonly V[], views: 
     }
     next.set(name, n);
     used.add(free);
-    out.push({ name: free, pose: camera, state: buildViewState(state) });
+    out.push({ name: free, pose: camera, state: buildViewState(state), ...(scan !== undefined ? { scan } : {}) });
   }
   return out;
 }
@@ -561,7 +573,8 @@ const sameOrigin = (a: Vec3, b: Vec3): boolean => [0, 1, 2].every((k) => Math.ab
  * and its work is moved by exactly the change of the origin it is local to, so
  * every world coordinate is unchanged. When one layer of the new frame carries
  * the same source (fingerprint, origin and axis), the held work is that
- * layer's and is written under its id instead of a second record.
+ * layer's and is written under its id instead of a second record. The layer
+ * with the record's own id is taken before another copy of the file.
  */
 export function carryHeldSessionWork(
   frame: SessionProjectFrame,
@@ -576,10 +589,12 @@ export function carryHeldSessionWork(
   const newRec = new Map<string, SessionLayerRecord>();
   for (const r of held.layers) {
     // Work on another revision keeps its own record, so a later restore still asks.
-    const same = frame.layers.filter((l) => l.sha256 === r.sha256 && l.sourceFingerprint === r.sourceFingerprint && !sessionContentsDiffer(l.contentFingerprint, r.contentFingerprint) && sameOrigin(l.sourceOrigin, r.sourceOrigin) && l.upAxis === r.upAxis);
-    if (same.length === 1) {
-      idOf.set(r.layerId, same[0]!.layerId);
-      newRec.set(r.layerId, same[0]!);
+    const alike = frame.layers.filter((l) => l.sourceFingerprint === r.sourceFingerprint && !sessionContentsDiffer(l.contentFingerprint, r.contentFingerprint) && sameOrigin(l.sourceOrigin, r.sourceOrigin) && l.upAxis === r.upAxis);
+    const byDigest = alike.filter((l) => l.sha256 === r.sha256);
+    const same = alike.find((l) => l.layerId === r.layerId && (!l.sha256 || !r.sha256 || l.sha256 === r.sha256)) ?? (byDigest.length === 1 ? byDigest[0] : undefined);
+    if (same) {
+      idOf.set(r.layerId, same.layerId);
+      newRec.set(r.layerId, same);
       continue;
     }
     // Views and work of a streamed large file always go through its file origin.

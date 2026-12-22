@@ -23,7 +23,7 @@
 
 import type { InspectionSession, SessionLayerGroup } from './session';
 import { isPreviewRecord } from './previewRecord';
-import { frameAnchorLayerId, frameLayer, shiftAnnotation, shiftMeasurement, type SessionLayerRecord, type SessionLayerSource, type SessionProjectFrame } from './sessionFrame';
+import { frameAnchorLayerId, frameLayer, recordBase, shiftAnnotation, shiftMeasurement, type SessionLayerRecord, type SessionLayerSource, type SessionProjectFrame } from './sessionFrame';
 import { fingerprintKey } from '../model/layerFingerprintKey';
 import { sessionContentsDiffer } from './sourceFingerprint';
 import { sourceLocalOwnership, type WorkOwnership } from '../model/workOwnership';
@@ -231,9 +231,11 @@ export function layersNeedingDigest(
  *
  * A record of work placed on a large file streamed from disk may have no
  * SHA-256, and its key may hold the extents of a preview. It is the one open
- * layer in the same frame with the same key, the same digest, or the same
- * sampled content fingerprint, file name and point count. It describes no layer
- * of its own, so it takes nothing from another record of the same file.
+ * layer in the same frame with the same key or the same digest, or the one with
+ * the same sampled content fingerprint, file name, point count and axis. A
+ * sample of that file may be drawn from another origin than the stream, so the
+ * last rule does not compare origins ({@link alignStreamRecords}). It describes
+ * no layer of its own, so it takes nothing from another record of the same file.
  */
 export function mapSessionLayers(
   frame: SessionProjectFrame | { readonly layers: readonly SessionLayerSource[] },
@@ -284,12 +286,40 @@ export function mapSessionLayers(
 function streamedRecordMatch(rec: SessionLayerSource, live: readonly LiveLayerEvidence[]): PersistedLayerMatch {
   const digest = normDigest(rec.sha256);
   const nameAndCount = (key: string): string => key.split('\0').slice(0, 3).join('\0');
-  const same = live.filter((l) => sameFrame(rec, l) && (
+  const same = live.filter((l) => (sameFrame(rec, l) && (
     (keyHasContentFacts(rec.sourceFingerprint) && l.fingerprint === rec.sourceFingerprint)
-    || (digest !== null && normDigest(l.sha256) === digest)
-    || (!!rec.contentFingerprint && l.contentFingerprint === rec.contentFingerprint && nameAndCount(l.fingerprint) === nameAndCount(rec.sourceFingerprint))));
+    || (digest !== null && normDigest(l.sha256) === digest)))
+    || (!!rec.contentFingerprint && l.contentFingerprint === rec.contentFingerprint && l.upAxis === rec.upAxis && l.sourceOrigin !== null
+      && nameAndCount(l.fingerprint) === nameAndCount(rec.sourceFingerprint)));
   if (same.length === 0) return { kind: 'missing' };
   return same.length === 1 ? { kind: 'resolved', liveId: same[0]!.layerId } : { kind: 'ambiguous' };
+}
+
+/**
+ * The session with each record of a streamed file that maps to an open sample
+ * restated at the sample's file origin, and the work local to that record moved
+ * by the difference, so its survey coordinates stay.
+ */
+export function alignStreamRecords(session: InspectionSession, mapping: SessionLayerMapping, live: readonly LiveLayerEvidence[]): InspectionSession {
+  const moves = new Map<string, { readonly d: Vec3; readonly record: SessionLayerRecord }>();
+  for (const r of session.projectFrame?.layers ?? []) {
+    const m = isPreviewRecord(r.layerId) ? mapping.byId.get(r.layerId) : undefined;
+    const to = m?.kind === 'resolved' ? live.find((l) => l.layerId === m.liveId)?.sourceOrigin : null;
+    if (!to || originsAgree(to, r.sourceOrigin)) continue;
+    const base = recordBase(r);
+    moves.set(r.layerId, {
+      d: [r.sourceOrigin[0] - to[0], r.sourceOrigin[1] - to[1], r.sourceOrigin[2] - to[2]],
+      record: { ...r, sourceOrigin: to, sourceToProject: [to[0] - base[0], to[1] - base[1], to[2] - base[2]] },
+    });
+  }
+  if (moves.size === 0) return session;
+  const moveOf = (x: { owner?: WorkOwnership }): Vec3 | undefined => (x.owner?.frame === 'source-local' ? moves.get(x.owner.layerId ?? '')?.d : undefined);
+  return {
+    ...session,
+    projectFrame: { ...session.projectFrame!, layers: session.projectFrame!.layers.map((l) => moves.get(l.layerId)?.record ?? l) },
+    measurements: session.measurements.map((m) => { const d = moveOf(m); return d ? shiftMeasurement(m, d, 'z') : m; }),
+    annotations: session.annotations.map((a) => { const d = moveOf(a); return d ? shiftAnnotation(a, d) : a; }),
+  };
 }
 
 /** Every layer id a session's work and arrangement name, frame records excluded. */

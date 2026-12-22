@@ -26,8 +26,8 @@ import { resolveLayerUpFrame } from '../geo/frame/layerUpFrame';
 import { TERRAIN_METRIC_VERSION } from '../terrain/datasetIntelligence';
 import { ownerIdsOf, partitionSessionWork, type OwnedItem, type OwnershipView } from './measurementOwnership';
 import { isPreviewRecord, streamRecordOf } from '../io/previewRecord';
-import { buildSessionProjectFrame, carryHeldSessionWork, recordBase, shiftSavedView, type HeldSessionWork, type SessionFrameInput, type SessionLayerRecord, type SessionLayerSource, type SessionProjectFrame } from '../io/sessionFrame';
-import { sameFile, viewFrameOf } from './sessionViewFrame';
+import { buildSessionProjectFrame, carryHeldSessionWork, recordBase, shiftSavedView, type HeldSessionWork, type SessionFrameInput, type SessionLayerSource, type SessionProjectFrame } from '../io/sessionFrame';
+import { sameFile } from './sessionViewFrame';
 import { overlayRegistry } from './overlayRegistry';
 import { volumeUnitFactorsOf, withVolumeUnits } from '../render/measure/volumeRecordCheck';
 import { sheetStyle } from '../export/sheetKit/sessionStyle';
@@ -270,18 +270,26 @@ export function serializeActiveSession(
     const units = volumeUnitFactorsOf(viewer.measure.unitFrameOf(x));
     return units ? { ...x, volume: withVolumeUnits(x.volume, units) } : x;
   };
-  let measurements = m.keep.map(withUnits);
+  // A measurement picked on one layer is that layer's, whichever was active when it was placed.
+  const byPicks = (x: Measurement): Measurement => {
+    const [id, ...more] = new Set(x.pickLayers ?? []);
+    return id && more.length === 0 && x.owner && x.owner.layerId !== id && view?.layers.some((l) => l.stableId === id && !l.stream)
+      ? { ...x, owner: { layerId: id, frame: x.owner.frame } } : x;
+  };
+  let measurements = m.keep.map(withUnits).map(byPicks);
   let annotations = a.keep;
   let streamed: HeldSessionWork | null = null;
-  // Beside static layers, a view made on another scan than the one the summary names is written with the record of its scan.
+  // A view of the streamed scan names no layer: the summary names that scan, and beside static layers its origin.
   const saved = deps.savedViews();
-  const awayOf = (v: object): SessionLayerRecord | null => { const r = viewFrameOf(v); return beside && r && !(streamRecord && sameFile(r, streamRecord)) ? r : null; };
-  const onLayers = beside && streamingCloud ? saved.filter((v) => viewFrameOf(v) === null) : [];
-  const apart = onLayers.length > 0 || saved.some(awayOf);
+  const activeId = view?.layers.find((l) => l.viewerId === view.activeViewerId)?.stableId;
+  const openStream = streamRecordOf(streamingCloud);
+  const ofStream = (v: StoredView): boolean => !!v.scan && !!openStream && sameFile(v.scan, openStream);
+  // The view of any other scan than the open stream or the one open layer is written with a record.
+  const apart = saved.some((v) => v.scan && !ofStream(v) && (!!streamingCloud || v.scan.layerId !== activeId));
   if (streamRecord && !beside) {
     measurements = measurements.map((x) => (onStream(x) ? noMarks(x) : x));
     annotations = annotations.map((x) => (onStream(x) ? noMarks(x) : x));
-  } else if (streamRecord && ([...measurements, ...annotations].some(naming(false)) || saved.some((v) => !onLayers.includes(v) && !awayOf(v)))) {
+  } else if (streamRecord) {
     const split = measurements.filter(across).length;
     if (split > 0) {
       measurements = measurements.filter((x) => !across(x));
@@ -304,17 +312,15 @@ export function serializeActiveSession(
   const held = deps.heldWork?.() ?? null;
   const o = deps.origin();
   let projectFrame = liveProjectFrame(deps, held !== null || streamed !== null || apart)
-    ?? (held && !viewer.streamingCloud && deps.projectFrame?.('sources') === null ? { projectOrigin: [o[0], o[1], o[2]] as const, layers: [] } : undefined);
-  // Beside work on a streamed scan, work on the one static layer that records
-  // no scan names it, so a reopen cannot read it as the streamed scan's.
+    ?? ((held || apart) && !viewer.streamingCloud && deps.projectFrame?.('sources') === null ? { projectOrigin: [o[0], o[1], o[2]] as const, layers: [] } : undefined);
+  // Beside the records of other scans, work on the one static layer that records
+  // no scan names it, so a reopen cannot read it as another scan's.
   const [sole, second] = projectFrame?.layers ?? [];
-  if (sole && !second && (streamed || apart || held?.layers.some((l) => isPreviewRecord(l.layerId)))) {
+  if (sole && !second && (streamed || apart || held)) {
     const owned = <T extends OwnedItem>(x: T): T => (ownerIdsOf(x).length > 0 ? x : { ...x, owner: { layerId: sole.layerId, frame: 'project' as const } });
     measurements = measurements.map(owned);
     annotations = annotations.map(owned);
   }
-  const activeId = view?.layers.find((l) => l.viewerId === view.activeViewerId)?.stableId;
-  const shown = (projectFrame?.layers.find((l) => l.layerId === activeId) ?? sole)?.layerId;
   let heldViews: SavedView[] = [];
   const carry = (work: HeldSessionWork): void => {
     const carried = carryHeldSessionWork(projectFrame!, work);
@@ -337,20 +343,36 @@ export function serializeActiveSession(
       deps.onWithheld?.(`${n} restored item${n === 1 ? '' : 's'} waiting for ${n === 1 ? 'its scan' : 'their scans'} left out of the session: no open scan has a proven identity to record ${n === 1 ? 'it' : 'them'} against.`);
     }
   }
-  const listed = saved.map((v): SavedView => {
-    const view: SavedView = { name: v.name, camera: v.pose, ...(v.state ?? {}) };
-    const r = awayOf(v);
-    if (!r || !projectFrame) return shown && onLayers.includes(v) ? { ...view, layerId: shown } : view;
-    // A sample of the same file opened as a layer: the view is that layer's.
-    const sample = projectFrame.layers.find((l) => !isPreviewRecord(l.layerId) && sameFile(l, r));
-    if (sample) {
-      const to = recordBase(sample);
-      return { ...shiftSavedView(view, [r.sourceOrigin[0] - to[0], r.sourceOrigin[1] - to[1], r.sourceOrigin[2] - to[2]]), layerId: sample.layerId };
+  const unplaced: string[] = [];
+  const listed = saved.flatMap((v): SavedView[] => {
+    const plain: SavedView = { name: v.name, camera: v.pose, ...(v.state ?? {}) };
+    if (v.scan === undefined) return [plain];
+    const from = v.scan ? recordBase(v.scan) : o;
+    const movedTo = (to: readonly number[]): SavedView => shiftSavedView(plain, [from[0]! - to[0]!, from[1]! - to[1]!, from[2]! - to[2]!]);
+    if (ofStream(v)) return [movedTo(openStream!.sourceOrigin)];
+    if (v.scan && projectFrame) {
+      const r = v.scan;
+      // A sample of a streamed file opened as a layer: the view is that layer's.
+      const sample = isPreviewRecord(r.layerId) ? projectFrame.layers.find((l) => !isPreviewRecord(l.layerId) && sameFile(l, r)) : undefined;
+      if (sample) return [{ ...movedTo(recordBase(sample)), layerId: sample.layerId }];
+      const local = shiftSavedView(plain, [from[0]! - r.sourceOrigin[0], from[1]! - r.sourceOrigin[1], from[2]! - r.sourceOrigin[2]]);
+      const carried = carryHeldSessionWork(projectFrame, { upAxis, projectOrigin: from, layers: [r], measurements: [], annotations: [], views: [{ layerId: r.layerId, view: local }] });
+      projectFrame = carried.frame;
+      return carried.views;
     }
-    const carried = carryHeldSessionWork(projectFrame, { upAxis: 'z', projectOrigin: r.sourceOrigin, layers: [r], measurements: [], annotations: [], views: [{ layerId: r.layerId, view }] });
-    projectFrame = carried.frame;
-    return carried.views[0]!;
+    // With no frame in the file, a view is read in the file's one frame.
+    if (!streamingCloud && (!v.scan || view?.layers.some((l) => l.stableId === v.scan!.layerId))) return [movedTo(o)];
+    unplaced.push(v.scan?.sourceName ?? '');
+    return [];
   });
+  if (unplaced.length > 0) {
+    const names = [...new Set(unplaced)];
+    const n = unplaced.length;
+    const left = `${n} saved view${n === 1 ? '' : 's'} left out of the session: `;
+    deps.onWithheld?.(names.includes('') || beside
+      ? `${left}an open layer has no proven identity, so the file cannot say which scan ${n === 1 ? 'it was' : 'they were'} made on.`
+      : `${left}made on ${names.map((x) => `“${x}”`).join(' and ')}, which ${names.length === 1 ? 'is' : 'are'} not open. Open ${names.length === 1 ? 'it' : 'them'}, then save the session again.`);
+  }
   const views = [...listed, ...heldViews];
   const layerGroups = withMemberSources(deps.layerGroups(), deps);
   const limits = typeof deps.classChanges === 'object' ? deps.classChanges : {};

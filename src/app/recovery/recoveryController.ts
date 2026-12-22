@@ -123,7 +123,8 @@ function describe(e: RecoveryEntry): string {
     e.annotations && plural(e.annotations, 'annotation'),
     e.views && plural(e.views, 'saved view'),
   ].filter(Boolean);
-  return `${parts.join(', ')} on ${e.fileName}, saved ${new Date(e.savedAt).toLocaleString()}`;
+  const left = e.viewsLeftOut ? `, without ${plural(e.viewsLeftOut, 'saved view')} too large to keep` : '';
+  return `${parts.join(', ')} on ${e.fileName}, saved ${new Date(e.savedAt).toLocaleString()}${left}`;
 }
 
 const summaryOf = (json: string): SessionScanSummary | undefined => {
@@ -607,7 +608,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     if (!out || out.placed === 0) return offerRestore(cur);
     pending = null;
     const left = out.rest === null ? null : buildHeldWorkEntry(out.rest, cur.savedAt, cur.key);
-    const kept = left && 'entry' in left ? left.entry : null;
+    const kept = left && 'entry' in left ? { ...(cur.viewsLeftOut ? { viewsLeftOut: cur.viewsLeftOut } : {}), ...left.entry } : null;
     saved = saved.flatMap((x) => (x === cur ? (kept ? [kept] : []) : [x]));
     enqueue(() => (kept ? store?.put(kept, keepKeys()).catch(() => {}) : store?.remove(cur.key).catch(() => disable('remove-failed'))));
     // The page's own held work may have changed with it.

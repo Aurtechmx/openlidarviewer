@@ -1722,9 +1722,10 @@ export class MeasureController {
   claimUnowned(layerId: string): void {
     const owner: WorkOwnership = { layerId, frame: 'project' };
     // Every point placed while one layer was open was picked on that layer.
+    // Work that names another layer as its owner stays that layer's.
     for (const m of [...this._measurements, ...(this._draft ? [this._draft] : [])]) {
       if (!m.owner) m.owner = owner;
-      if (!m.pickLayers) m.pickLayers = [layerId];
+      if (!m.pickLayers && m.owner.layerId === layerId) m.pickLayers = [layerId];
     }
   }
 

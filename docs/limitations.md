@@ -908,12 +908,9 @@ Measurements, annotations and saved views placed on the preview of a large LAS
 or LAZ are held for that file when its index does not complete, and closing
 every scan keeps them. When the same file opens, they are placed after you
 confirm it is the same file; if you decline, they stay held. The recovery
-journal keeps the saved views with the other held work, and leaves the views out
-when the entry would pass its size limit. While a static layer is
-open beside the preview, saved views stay in the list and are not moved, so they
-may not frame a sample opened in the preview's place. A saved session records
-the scan each of them was made on, so they frame it when the session is
-imported. Undo does not bring back a
+journal keeps the saved views with the other held work. It leaves the views out
+when the entry would pass its size limit, and the recovery notice says how many.
+Undo does not bring back a
 measurement deleted on the preview once the preview has ended. Save session
 leaves held work out, and says so, while the open scan has no recorded identity,
 as with a streamed scan alone.
@@ -925,6 +922,21 @@ so a measurement with points on both states no figure, and a saved session
 leaves it out and says so. Importing that session with only the streamed scan
 open places the streamed scan's work. The other scan's work and saved views are
 held for it, and its coordinate system and view are not applied.
+
+A saved view belongs to the streamed scan if one is open when the view is made,
+else to the active layer. A saved session records that scan for each view. The
+camera and the clip box belong to the scan the session's summary names, which is
+the streamed scan while one is open. When that scan is not open, the camera and
+the clip box are not applied; a view waits for its own scan. A view of a closed
+layer is left out of a saved session, with a notice, when the layers that remain
+cannot place it.
+
+A session saved by OLV 0.7.2 or earlier does not record the scan of a view. Its
+views, camera and clip box are read as those of the scan its summary names. A
+view made on a static layer beside a streamed scan is therefore placed as a view
+of the streamed scan, and can be off by the distance between the two origins.
+When the streamed scan is not open, these views are left out and the import says
+so.
 
 A streamed scan is matched to held work by name, point count (within 0.5%) and
 extent (within 1%), which does not prove it is the same file, so you are asked

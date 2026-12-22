@@ -189,6 +189,15 @@ describe('held session work is copied to the recovery journal', () => {
     expect(s.held().map((e) => [e.measurements, e.views, e.fileName])).toEqual([[1, 0, 'a.las']]);
     expect(heldWorkItemIds(s.held()[0]!.json)).toEqual(['m1']);
     expect(recoveryStatus()).toBe(`on:${backend}`);
+    // The next visit says that the copy lacks the view, also after part of it is placed.
+    const next = await start({ ...s.store, backend });
+    expect(next.text()).toContain('without 1 saved view too large to keep');
+    next.side.matches = true;
+    next.side.outcome = { placed: 1, rest: heldDoc(['m2']) };
+    next.handle.onSourceLoaded();
+    await drain();
+    await next.click('Restore previous work');
+    expect(s.held().map((e) => [e.measurements, e.viewsLeftOut])).toEqual([[1, 1]]);
   });
 
   it('is kept beside the live entry of the open scan, and a live write never evicts it', async () => {

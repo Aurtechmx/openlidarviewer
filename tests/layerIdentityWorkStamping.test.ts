@@ -83,6 +83,18 @@ describe('a new measurement records the active layer, by stable id', () => {
     const m = measure.getMeasurements().find((x) => x.id === id);
     expect(m!.owner).toBeUndefined();
   });
+
+  it('gives picks to the layer that was open only when the measurement is its own', async () => {
+    const measure = await makeMeasure();
+    const own = measure.addLassoVolumeMeasurement({ polygon: TRIANGLE, volume: volumeRecord() })!;
+    const other = measure.addLassoVolumeMeasurement({ polygon: TRIANGLE, volume: volumeRecord() })!;
+    const at = (id: string) => measure.getMeasurements().find((x) => x.id === id)!;
+    at(other).owner = OWNER;
+    measure.claimUnowned('layer_open');
+    expect(at(own)).toMatchObject({ owner: { layerId: 'layer_open' }, pickLayers: ['layer_open'] });
+    expect(at(other).owner).toEqual(OWNER);
+    expect(at(other).pickLayers).toBeUndefined();
+  });
 });
 
 describe('a new annotation records the active layer, by stable id', () => {

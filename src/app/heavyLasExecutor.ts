@@ -78,8 +78,6 @@ import { readStreamedClassOrigin } from '../io/streamedClassOrigin';
 import type { OlvClassOrigin } from '../io/olvDeclaration';
 import { LoadCancelledError } from '../io/loadFile';
 import { askHeavyReplace, settleHeavyReplace, type HeavyReplacePlan, streamFrameNotice } from './heavyReplace';
-import { streamRecordOf } from '../io/previewRecord';
-import { settleViewFrames } from './sessionViewFrame';
 import { followPreviewWork, recordStream, type HeldPreviewWork, type PreviewWork, type StreamFile } from './previewWork';
 import type {
   HeavyLasBridgeDeps,
@@ -771,7 +769,6 @@ async function attachHeavyStream(
   streamFile: Omit<StreamFile, 'contentFingerprint'>,
   preview: PreviewWork | null = null,
 ): Promise<void> {
-  if (!preview && replace.staticCount > 0) settleViewFrames(deps.savedViews?.list() ?? [], streamRecordOf(deps.getViewer().streamingCloud));
   await attachStreamingScan(source, decoder, deps, signal);
   // Work placed on the stream beside a static layer names its record from here.
   recordStream(source, { ...streamFile, contentFingerprint: null });

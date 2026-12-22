@@ -6,338 +6,36 @@
  * index build is the hook: each test places work while the preview is up, then
  * lets the build finish, run out of storage, fail or be cancelled.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ArrayBufferRangeSource } from '../src/io/range/ArrayBufferRangeSource';
-import type { HeavyLasBridgeEnv } from '../src/app/heavyLasTypes';
-import { fakeStreaming, lasBytes, makeDeps, makeEnv } from './support/heavyLasFakes';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { WorkOwnership } from '../src/model/workOwnership';
 import { FakeEl, installFakeDom } from './support/measurePanelDom';
+import { lasBytes, makeDeps } from './support/heavyLasFakes';
 
-const heavy = vi.hoisted(() => ({ env: null as unknown }));
 vi.mock('../src/app/openLocalHeavyLas', async (importActual) => {
-  const actual = await importActual<typeof import('../src/app/openLocalHeavyLas')>();
-  return {
-    ...actual,
-    openLocalHeavyLas: ((file, signal, deps, env) =>
-      actual.openLocalHeavyLas(file, signal, deps, { ...env, ...(heavy.env as HeavyLasBridgeEnv) })) as typeof actual.openLocalHeavyLas,
-  };
+  const { withFakeStorage } = await import('./support/sessionScenes');
+  return withFakeStorage(await importActual<typeof import('../src/app/openLocalHeavyLas')>());
 });
 
-import { openScan, type OpenScanDeps } from '../src/app/openScan';
-import { createLayerIdentityService } from '../src/app/layerIdentityService';
-import { createViewBookmarks } from '../src/app/viewBookmarks';
-import type { AppContext, StoredView } from '../src/app/appContext';
-import { importSession as runImport, restoreHeldSessionWork, type SessionIoDeps } from '../src/app/sessionIo';
-import { restoreHeldWorkOntoStream, restoreStoredHeldWork, storedHeldWorkMatchesOpen } from '../src/app/heldWorkRestore';
+import { openScan } from '../src/app/openScan';
+import type { StoredView } from '../src/app/appContext';
+import { importSession as runImport } from '../src/app/sessionIo';
+import { restoreStoredHeldWork, storedHeldWorkMatchesOpen } from '../src/app/heldWorkRestore';
 import { heldWorkFromSession, heldWorkToJson } from '../src/app/heldWorkDoc';
 import { withSavedViews } from '../src/io/sessionFrame';
-import { heldSessionWork, holdSessionWork, clearPendingSessionRestore, markPendingSessionRestore, replaceWaitingSessions } from '../src/app/pendingSessionRestore';
-import { projectFrameInputFrom, sessionImportOrigins } from '../src/app/projectFrame';
+import { heldSessionWork, holdSessionWork, markPendingSessionRestore } from '../src/app/pendingSessionRestore';
 import { annotationsOwnedByActive, measurementsOwnedByActive, ownershipViewOf } from '../src/app/measurementOwnership';
-import { serializeActiveSession } from '../src/app/sessionSnapshot';
 import * as sessionModule from '../src/io/session';
-import { loadHeldWorkRestore, loadSessionOwnership, loadSessionSourceGate } from '../src/lazyChunks';
 import { fingerprintKey } from '../src/model/layerFingerprintKey';
-import { AttachmentStore, type AttachmentRef } from '../src/model/annotationAttachments';
-import type { PointCloud } from '../src/model/PointCloud';
 import type { Annotation } from '../src/render/annotate/types';
-import type { AnnotationController } from '../src/render/annotate/AnnotationController';
-import type { MeasureController } from '../src/render/measure/MeasureController';
-import type { WorkOwnership } from '../src/model/workOwnership';
 import type { Measurement } from '../src/render/measure/types';
 import type { ViewStateBundle } from '../src/io/viewState';
 import type { PreviewCloudSource } from '../src/io/heavy/OlvTileSource';
-import type { LoadResult } from '../src/io/loadFile';
+import {
+  add, app, BYTES, expectPlaced, heavy, KEPT, N, NAME, OTHER, P1, P2, pickMarks, place, quota, REF, reset, savedAt, SECOND, sessionFile, settled, sub, useSessionScenes, viewsAt,
+  type App, type AppOptions, type Doc, type StaticLayer, type V3,
+} from './support/sessionScenes';
 
-type V3 = [number, number, number];
-const N = 60_000;
-const BYTES = lasBytes(N);
-const NAME = 'big.las';
-/** Another file of the same size and origin. */
-const SECOND = BYTES.slice();
-new Uint8Array(SECOND)[SECOND.byteLength - 1]! ^= 1;
-/** Where the work is placed, in survey coordinates. */
-const P1: V3 = [400012.125, 5200034.5, 57.25];
-const P2: V3 = [400090.0625, 5200101.75, 58.5];
-
-// Loaded first, so the wait after an open covers the restore and not its imports.
-beforeAll(() => Promise.all([loadHeldWorkRestore(), loadSessionOwnership(), loadSessionSourceGate()]));
-beforeAll(() => {
-  const body = { classList: { add: () => {}, remove: () => {} } };
-  (globalThis as unknown as { document: unknown }).document = { body };
-  (globalThis as unknown as { window: unknown }).window = { requestIdleCallback: () => 1 };
-});
-const reset = (): void => { replaceWaitingSessions(); clearPendingSessionRestore(); holdSessionWork(null); };
-beforeEach(reset);
-afterEach(reset);
-
-const quota = (): Error => Object.assign(new Error('No space'), { name: 'QuotaExceededError' });
-const sub = (a: readonly number[], b: readonly number[]): V3 => [a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!];
-const add = (a: readonly number[], b: readonly number[]): V3 => [a[0]! + b[0]!, a[1]! + b[1]!, a[2]! + b[2]!];
-
-/** Stores that behave as the real ones for the calls an open makes. */
-function stores() {
-  let measurements: Measurement[] = [];
-  let annotations: Annotation[] = [];
-  const claim = (list: Array<Measurement | Annotation>, layerId: string, picks: boolean): void => {
-    for (const x of list) {
-      if (!x.owner) x.owner = { layerId, frame: 'project' };
-      if (picks && !(x as Measurement).pickLayers) (x as Measurement).pickLayers = [layerId];
-    }
-  };
-  const attachments = new AttachmentStore();
-  let noteLayerOf: ((c: unknown) => string | null) | null = null;
-  let ownerOf: (() => WorkOwnership | undefined) | null = null;
-  const annotate = {
-    attachments,
-    heldAttachments: null as (() => readonly AttachmentRef[]) | null,
-    getAnnotations: () => annotations,
-    loadAnnotations: (list: Annotation[]) => { annotations = list; },
-    reset: () => { attachments.retainOnly(annotate.heldAttachments?.() ?? []); annotations = []; },
-    resetHistory: () => {},
-    remove: (id: string) => { annotations = annotations.filter((a) => a.id !== id); },
-    claimUnowned: (id: string) => claim(annotations, id, false),
-    setLayerResolver: (f: typeof noteLayerOf) => { noteLayerOf = f; }, setLayerPresence: () => {}, setOwnerProvider: (f: typeof ownerOf) => { ownerOf = f; },
-    settleCard: () => false, forgetHistoryOf: () => {},
-    layerOf: (c: unknown) => noteLayerOf?.(c) ?? null,
-  };
-  let layerOf: ((c: unknown) => string | null) | null = null;
-  const measure = {
-    unitSystem: 'metric' as const,
-    unitFrameOf: () => null,
-    getMeasurements: () => measurements,
-    loadMeasurements: (list: Measurement[]) => { measurements = list; },
-    clear: () => { measurements = []; },
-    removeMeasurement: (id: string) => { measurements = measurements.filter((m) => m.id !== id); return null; },
-    claimUnowned: (id: string) => claim(measurements, id, true),
-    setLayerResolver: (f: typeof layerOf) => { layerOf = f; }, setOwnerProvider: (f: typeof ownerOf) => { ownerOf = f; },
-    drafting: false, finishCurrent: () => {},
-    layerOf: (c: unknown) => layerOf?.(c) ?? null,
-  };
-  return { measure, annotate, ownerOf: () => ownerOf?.() };
-}
-
-interface StaticLayer { id: string; name: string; origin: V3 }
-interface AppOptions {
-  /** The replacement sample's own origin; the preview's when absent. */
-  sampleOrigin?: V3;
-  /** Static layers open first: viewer id and origin. */
-  statics?: StaticLayer[];
-  /** Why the sample load fails, when it does. */
-  loadError?: Error;
-  /** Runs while the sample loads. */
-  duringSample?: () => void;
-  /** The real controllers, where the test drives them. */
-  annotate?: AnnotationController;
-  measure?: MeasureController;
-}
-
-/** The app with the static layers of `opts` opened as files, the first one active. */
-async function app(opts: AppOptions = {}) {
-  const a = makeApp(opts);
-  for (const s of opts.statics ?? []) await a.openStatic(s);
-  if (opts.statics?.length) a.deps.scans.setActive(opts.statics[0]!.id);
-  a.toasts.length = 0;
-  return a;
-}
-
-function makeApp(opts: AppOptions) {
-  const base = makeDeps();
-  const fakes = stores();
-  const work = { ...fakes, ...(opts.annotate ? { annotate: opts.annotate as unknown as typeof fakes.annotate } : {}), ...(opts.measure ? { measure: opts.measure as unknown as typeof fakes.measure } : {}) };
-  const clouds = new Map<string, PointCloud>();
-  let stream: { renderOrigin: V3; close?(): Promise<void> } | null = null;
-  const anchor = opts.statics?.[0]?.origin ?? null;
-  const cloudOf = (name: string, origin: V3): PointCloud => ({
-    name, pointCount: 1000, declaredPointCount: N, sourceFormat: 'las', sourceOrigin: origin, origin,
-    metadata: null, bounds: () => ({ min: [0.5, 0.5, 0], max: [290, 440, 4.8] }), attributes: {},
-  } as unknown as PointCloud);
-  const detach = (): void => { const s = stream; stream = null; void s?.close?.(); };
-  const viewer = {
-    ...base.viewer, measure: work.measure, annotate: work.annotate,
-    get hasStreamingCloud() { return stream !== null; },
-    get streamingCloud() { return stream; },
-    attachStreamingCloud: async (s: unknown) => { detach(); stream = s as typeof stream; },
-    detachStreamingCloud: detach,
-    clouds: () => [...clouds.keys()],
-    getCloud: (id: string) => clouds.get(id),
-    addCloud: (c: PointCloud) => { const id = opening?.id ?? `cloud_${clouds.size}`; clouds.set(id, c); return id; },
-    layerProjectOffset: (id: string) => (anchor && clouds.size > 1 ? sub(clouds.get(id)!.sourceOrigin, anchor) : null),
-    setCoverageGrid: () => {}, setColorMode: () => {}, elevationExtent: () => null, intensityExtent: () => null, reconfigureForClouds: () => {},
-  };
-  const identity = createLayerIdentityService();
-  let activeId: string | null = null;
-  let opening: StaticLayer | null = null;
-  const openStatic = async (s: StaticLayer): Promise<void> => {
-    opening = s;
-    heavy.env = {};
-    await openScan(new File([lasBytes(10)], s.name), deps);
-    opening = null;
-  };
-  const context = { viewBookmarks: { savedViews: [], viewCounter: 0 } } as unknown as AppContext;
-  const bookmarks = createViewBookmarks(context);
-  const views = (): readonly StoredView[] => context.viewBookmarks.savedViews;
-  const toasts: string[] = [];
-  const errors: string[] = [];
-  let cancel: (() => void) | null = null;
-  const listed = { views: [] as string[] };
-  const s = fakeStreaming(viewer as never);
-  const frame = () => (anchor && clouds.size > 1 ? { projectOrigin: anchor } : null);
-  const placement = () => (frame() ? { vertical: true } : null);
-  const sceneOrigin = (): V3 => {
-    const c = activeId ? clouds.get(activeId) : undefined;
-    return frame()?.projectOrigin ?? (c?.sourceOrigin as V3 | undefined) ?? stream?.renderOrigin ?? [0, 0, 0];
-  };
-  const confirm = vi.fn(async () => true);
-  /** The live camera and clip box a save records, and those the last import applied. */
-  const live: { state: ViewStateBundle; applied: ViewStateBundle | null } = { state: {}, applied: null };
-  const io = {
-    viewerReady: Promise.resolve(), getViewer: () => viewer, loadSession: async () => sessionModule, appVersion: 'test',
-    getActiveScanId: () => activeId, getActiveLayerId: () => (activeId ? identity.stableIdFor(activeId) : null),
-    getActiveCloud: () => (activeId ? clouds.get(activeId) ?? null : null),
-    ...sessionImportOrigins({
-      frame, activeId: () => activeId, viewerIds: () => [...clouds.keys()], stableIdFor: identity.stableIdFor,
-      cloud: (v) => clouds.get(v), placement, fallback: sceneOrigin, record: identity.recordFor,
-    }),
-    sourceIdentity: { digest: async () => ({ sha256: null, note: 'not available' }), hashForSave: async () => null, confirm },
-    bookmarks, currentViews: views, setInspectorViews: (n: string[]) => { listed.views = n; },
-    restoreLayerGroups: () => {}, refreshMeasurePanel: () => {}, refreshAnnotationPanel: () => {}, applyViewState: (s: ViewStateBundle) => { live.applied = s; },
-    setCrsOverride: () => null, showToast: (m: string) => { toasts.push(m); }, setDropError: (m: string) => { errors.push(m); },
-  } as unknown as SessionIoDeps;
-  Object.assign(s.streaming, {
-    bookmarks, showToast: (m: string) => { toasts.push(m); }, refreshViewsUI: () => { listed.views = bookmarks.names(); },
-    restoreHeldWork: () => restoreHeldWorkOntoStream(io),
-  });
-  let sampled = 0;
-  const deps = {
-    ...base.deps,
-    getViewer: () => viewer, viewerReady: Promise.resolve(), getStreamingDeps: () => s.streaming,
-    importSession: (f: File, o = {}) => runImport(f, o, io),
-    restoreHeldWork: (v: string) => restoreHeldSessionWork(io, identity.stableIdFor(v)),
-    isLoading: () => false, setLoading: () => {}, showToast: (m: string) => { toasts.push(m); },
-    dropZone: {
-      setOpening: () => {}, setProgress: () => {}, setPreload: () => {},
-      setCancelHandler: (f: (() => void) | null) => { cancel = f ?? cancel; }, setError: (m: string) => { errors.push(m); },
-    },
-    loadLocalSource: async (s: { name?: string }): Promise<LoadResult> => {
-      if (opening) return { cloud: cloudOf(opening.name, opening.origin), originalPointCount: 1000, downsampled: false };
-      sampled++;
-      opts.duringSample?.();
-      if (opts.loadError) throw opts.loadError;
-      return { cloud: cloudOf(s.name ?? NAME, opts.sampleOrigin ?? previewOrigin), originalPointCount: N, downsampled: true };
-    },
-    closeStreaming: detach,
-    scans: { setActive: (id: string) => { activeId = id; }, get activeId() { return activeId; } },
-    layerIdentity: identity,
-    inspector: new Proxy({ setViews: (n: string[]) => { listed.views = n; } }, { get: (t, k) => (t as Record<PropertyKey, unknown>)[k] ?? (() => {}) }),
-    exportPanel: { setImageExportEnabled: () => {}, setImageExportAvailability: () => {} },
-    inspectorCards: { refreshProvenance: () => {}, refreshDatasetIntelligenceFromStaticCloud: () => {} },
-    crsCoordinator: { refreshCrsForStaticCloud: () => {} },
-    navBar: { element: { classList: { add: () => {}, remove: () => {} } }, setMode: () => {}, flashHelp: () => {}, flashFirstUseHint: () => {} },
-    stage: { hideEmptyState: () => {}, showEmptyState: () => {} },
-    bookmarks, layerService: { refreshCrsFlags: () => {} },
-    setLayerVisible: () => {}, rememberSourceFile: () => {}, rememberReduced: () => {}, refreshAnnotationPanel: () => {}, setCurrentColorMode: () => {},
-    loadApplyDisplayProfile: async () => ({ applyDisplayProfile: () => {} }), runModules: async () => [], currentClassScope: () => ({}),
-    prewarmExportStudio: () => {}, getPendingShareState: () => null, bareMode: true, revealAnalysePanel: () => {}, refreshClassLegend: () => {},
-    benchmark: false, getDebugOverlay: () => null,
-  } as unknown as OpenScanDeps;
-
-  let previewOrigin: V3 = [0, 0, 0];
-  /** Open the file; `during` runs while the preview is up, then the build goes on or throws what it returns. */
-  const open = async (during: (o: V3) => Error | void | Promise<Error | void>, bytes = BYTES, fname = NAME): Promise<void> => {
-    const env = makeEnv(new ArrayBufferRangeSource(bytes));
-    const build = env.runIndex;
-    env.runIndex = async (req) => {
-      previewOrigin = [...stream!.renderOrigin];
-      const err = await during(previewOrigin);
-      if (err) throw err;
-      req.signal?.throwIfAborted();
-      return build(req);
-    };
-    heavy.env = env;
-    await openScan(new File([bytes], fname), deps);
-    // Restores that the open does not wait for.
-    for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
-  };
-  const save = (): ReturnType<typeof sessionModule.parseSession> => sessionModule.parseSession(serializeActiveSession(sessionModule, {
-    getViewer: () => viewer as never, activeCloud: () => (activeId ? clouds.get(activeId)! : null), analysedResult: () => null, verticalUnitToMetres: () => null,
-    captureViewState: () => live.state, savedViews: views, origin: sceneOrigin, crs: () => null, layerGroups: () => [],
-    ownershipView: () => ownershipViewOf(viewer, identity.stableIdFor, activeId), heldWork: heldSessionWork, appVersion: 'test',
-    onWithheld: (m) => { toasts.push(`withheld: ${m}`); },
-    projectFrame: (force) => projectFrameInputFrom({ frame: frame(), layerIds: [...clouds.keys()], cloud: (id) => clouds.get(id), record: identity.recordFor, placement }, force),
-  }));
-  return {
-    removeStatic: (id: string) => { clouds.delete(id); activeId = [...clouds.keys()][0] ?? null; },
-    open, openStatic, save, live, viewer, work, clouds, bookmarks, views, toasts, errors, listed, identity, confirm, io, deps,
-    cancel: () => cancel?.(), active: () => activeId, sampled: () => sampled, sceneOrigin, closeScan: () => {
-      // What Close scan does once its question is answered.
-      detach(); clouds.clear(); activeId = null; work.measure.clear(); work.annotate.reset(); bookmarks.clear(); clearPendingSessionRestore();
-    },
-  };
-}
-type App = Awaited<ReturnType<typeof app>>;
-
-const PHOTO = new Blob(['photo']);
-const REF: AttachmentRef = { id: 'att-1', name: 'photo.png', mediaType: 'image/png', bytes: PHOTO.size, sha256: 'a'.repeat(64) };
-
-/** What a measurement picked on `cloud` records, as the measure controller records it. */
-function pickMarks(a: App, cloud: unknown): Pick<Measurement, 'owner' | 'pickLayers'> {
-  const id = a.work.measure.layerOf(cloud);
-  const owner = a.work.ownerOf();
-  return { ...(id ? { pickLayers: [id] } : {}), ...(owner ? { owner } : {}) };
-}
-
-/** Who owns a note picked on the stream, as the annotation controller records it. */
-function noteMarks(a: App): Pick<Annotation, 'owner'> {
-  const id = a.work.annotate.layerOf(a.viewer.streamingCloud);
-  const owner = id ? { layerId: id, frame: 'source-local' as const } : a.work.ownerOf();
-  return owner ? { owner } : {};
-}
-
-/** One measurement, one note linked to it with an attached file, and one saved view, placed on the preview. */
-function place(a: App, o: V3, id = ''): void {
-  a.work.measure.getMeasurements().push({ id: `m${id}`, kind: 'distance', name: 'Distance 1', closed: false, points: [sub(P1, o), sub(P2, o)], ...pickMarks(a, a.viewer.streamingCloud) } as Measurement);
-  a.work.annotate.attachments.put(REF, PHOTO);
-  const l = sub(P1, o);
-  a.work.annotate.getAnnotations().push({
-    id: `a${id}`, title: 'Crack', note: '', type: 'note', createdAt: 1, updatedAt: 1, linkedMeasurementId: `m${id}`, attachments: [REF], layerId: NAME,
-    localPosition: { x: l[0], y: l[1], z: l[2] }, worldPosition: { x: P1[0], y: P1[1], z: P1[2] }, ...noteMarks(a),
-  } as unknown as Annotation);
-  a.bookmarks.add({ pose: { position: sub(P2, o), target: l } as StoredView['pose'] });
-}
-
-/** The work is in the scene, at its survey coordinates in the scene frame `o`. */
-function expectPlaced(a: App, o: V3, id = '', files = true): void {
-  const m = a.work.measure.getMeasurements().find((x) => x.id === `m${id}`)!;
-  const n = a.work.annotate.getAnnotations().find((x) => x.id === `a${id}`)!;
-  expect(m.points.map((p) => add(p, o))).toEqual([P1, P2]);
-  expect(add([n.localPosition.x, n.localPosition.y, n.localPosition.z], o)).toEqual(P1);
-  expect(n.worldPosition).toEqual({ x: P1[0], y: P1[1], z: P1[2] });
-  expect(n.linkedMeasurementId).toBe(m.id);
-  expect(n.attachments).toEqual([REF]);
-  // A session file names the attached files and does not hold them.
-  if (files) expect(a.work.annotate.attachments.get(REF)).toBeDefined();
-}
-/** The survey positions of the target and the camera of each listed view, drawn from `o`. */
-const viewsAt = (a: App, o: readonly number[]): V3[][] => a.views().map((v) => [add(v.pose.target, o), add(v.pose.position, o)]);
-const OTHER: StaticLayer = { id: 's1', name: 'other.las', origin: [399000, 5199000, 10] };
-const settled = async (): Promise<void> => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); };
-type Doc = ReturnType<App['save']>;
-const sessionFile = (doc: Doc): File => new File([JSON.stringify(doc)], 's.olvsession');
-
-/** The survey coordinates a saved item reads back to, through the record its owner names. */
-function savedAt(doc: Doc, id: string): V3[] {
-  const m = doc.measurements.find((x) => x.id === id);
-  const n = doc.annotations.find((x) => x.id === id);
-  const owner = (m ?? n)!.owner;
-  const layer = doc.projectFrame?.layers.find((l) => l.layerId === owner?.layerId);
-  const at = layer && owner?.frame === 'source-local' ? layer.sourceOrigin : doc.projectFrame?.projectOrigin ?? doc.origin;
-  return m ? m.points.map((p) => add(p, at)) : [add([n!.localPosition.x, n!.localPosition.y, n!.localPosition.z], at)];
-}
-
-function kept(what: string): string {
-  return `${what} placed on the preview of “big.las” are kept. Open the file again to put them back; you may be asked to confirm that it is the same file. Save session writes them to a file, except while a streamed scan is the only one open.`;
-}
-const KEPT = kept('1 measurement, 1 annotation and 1 saved view');
+useSessionScenes();
 
 describe('the browser runs out of storage during the build', () => {
   it.each<[string, V3 | undefined]>([
@@ -520,18 +218,16 @@ describe('the build is cancelled or fails', () => {
   it('leaves the work of a static layer beside the preview in the scene, in the form a lone layer has', async () => {
     const a = await app({ statics: [{ id: 's1', name: 'other.las', origin: [399000, 5199000, 10] }] });
     a.work.measure.getMeasurements().push({ id: 'old', kind: 'distance', name: 'D', closed: false, points: [[1, 2, 3]] } as unknown as Measurement);
-    let streamOrigin!: V3;
     await a.open((o) => {
-      streamOrigin = o;
       place(a, o);
       a.work.measure.getMeasurements().push({ id: 'onStatic', kind: 'distance', name: 'D', closed: false, points: [[4, 5, 6]], pickLayers: [a.work.measure.layerOf(a.clouds.get('s1'))!] } as unknown as Measurement);
       a.cancel();
     });
     expect(a.work.measure.getMeasurements().map((m) => [m.id, m.owner, m.pickLayers])).toEqual([['old', undefined, undefined], ['onStatic', undefined, undefined]]);
     expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['m']);
-    // A view beside a static layer stays in the list.
-    expect(a.views().map((v) => add(v.pose.target, streamOrigin))).toEqual([P1]);
-    expect(a.toasts).toEqual([`${kept('1 measurement and 1 annotation')} 1 saved view made during the preview stays in the list.`]);
+    expect(a.views()).toEqual([]);
+    expect(heldSessionWork()?.views).toHaveLength(1);
+    expect(a.toasts).toEqual([KEPT]);
   });
 
   it('Close scan while the preview is up holds nothing', async () => {
@@ -676,12 +372,11 @@ describe('which work is the preview\'s', () => {
       expect(heldSessionWork()).toBeNull();
     });
 
-  it('views saved beside a static layer stay in the list, and the notice says they were not moved', async () => {
+  it('views saved on the preview beside a static layer move to the sample with the work', async () => {
     const a = await app({ statics: [OTHER] });
-    let streamOrigin!: V3;
-    await a.open((o) => { streamOrigin = o; place(a, o); return quota(); });
-    expect(viewsAt(a, streamOrigin)).toEqual([[P1, P2]]);
-    expect(a.toasts.at(-1)).toMatch(/ 1 saved view made during the preview was not moved with the scan, so it may not frame it\.$/);
+    await a.open((o) => { place(a, o); return quota(); });
+    expect(viewsAt(a, a.sceneOrigin())).toEqual([[P1, P2]]);
+    expect(a.toasts.at(-1)).not.toContain('saved view');
   });
 
   it.each<[string, (a: App) => Error | void]>([['the sample opens', () => quota()], ['the build is cancelled', (a) => { a.cancel(); }]])(
@@ -714,7 +409,7 @@ describe('work held after the preview', () => {
     expect(a.confirm).toHaveBeenCalledTimes(1);
     expect(heldSessionWork()).toBeNull();
     expectPlaced(a, a.viewer.streamingCloud!.renderOrigin);
-    expect(a.toasts.at(-1)).toMatch(/^Put back 1 measurement and 1 annotation on the streamed scan “big\.las”\./);
+    expect(a.toasts.at(-1)).toMatch(/^Put back 1 measurement, 1 annotation and 1 saved view on the streamed scan “big\.las”\./);
     expect(savedAt(a.save(), 'm')).toEqual([P1, P2]);
   });
 
