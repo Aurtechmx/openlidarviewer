@@ -16,6 +16,7 @@ import {
   loadLasLoader,
   loadStoreJanitor,
   loadStreamingPointCloud,
+  preloadSessionSave,
 } from '../lazyChunks';
 import { preloadStreamingReport } from './streamingReportSeam';
 
@@ -58,18 +59,39 @@ function isDataSaver(): boolean {
   }
 }
 
+/** Run `fn` in the next idle window, or after 1.5 s where the browser has no idle callback. */
+function whenIdle(fn: () => void): void {
+  type RIC = (cb: () => void, opts?: { timeout?: number }) => number;
+  const rIC = (window as unknown as { requestIdleCallback?: RIC }).requestIdleCallback;
+  if (typeof rIC === 'function') {
+    rIC(fn, { timeout: 2000 });
+  } else {
+    setTimeout(fn, 1500);
+  }
+}
+
 export function createChunkPrewarm(deps: ChunkPrewarmDeps): ChunkPrewarm {
   let studioPrewarmed = false;
   let loadersPrewarmed = false;
+  let sessionSavePrewarmed = false;
+
+  /** Load what Save session imports in the next idle window. A failed load is tried again on the next open. */
+  function sessionSave(): void {
+    if (sessionSavePrewarmed) return;
+    sessionSavePrewarmed = true;
+    whenIdle(() => { void preloadSessionSave().catch(() => { sessionSavePrewarmed = false; }); });
+  }
 
   /**
    * pre-warm the Studio chunk after a cloud finishes loading. The
    * fetch + parse happens in the background while the user is exploring the
    * scene, so the first Image-export click immediately runs the export
    * instead of waiting on the chunk. Idempotent — the dynamic import is
-   * cached after the first call, so re-firing is free.
+   * cached after the first call, so re-firing is free. The Save session
+   * chunks follow at idle time.
    */
   async function exportStudio(): Promise<void> {
+    sessionSave();
     if (studioPrewarmed) return;
     studioPrewarmed = true;
     try {
@@ -147,13 +169,7 @@ export function createChunkPrewarm(deps: ChunkPrewarmDeps): ChunkPrewarm {
    */
   function schedule(): void {
     if (loadersPrewarmed) return;
-    type RIC = (cb: () => void, opts?: { timeout?: number }) => number;
-    const rIC = (window as unknown as { requestIdleCallback?: RIC }).requestIdleCallback;
-    if (typeof rIC === 'function') {
-      rIC(loaders, { timeout: 2000 });
-    } else {
-      setTimeout(loaders, 1500);
-    }
+    whenIdle(loaders);
   }
 
   return { exportStudio, forUrl, loaders, schedule };

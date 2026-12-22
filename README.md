@@ -71,7 +71,7 @@ See the [format matrix](docs/supported-formats.md), [terrain export rules](docs/
 
 ## Getting started
 
-**Self-host the built viewer.** From the [latest published release](https://github.com/Aurtechmx/openlidarviewer/releases/latest), choose the ZIP containing `-deploy-` and ending in `-root.zip`. Serve its contents from your site's root. Choose the `-source-` ZIP for the source tree. The [release asset guide](docs/release/RELEASE_ASSETS.md) explains the checksums, manifest and test records.
+**Self-host the built viewer.** From the [latest published release](https://github.com/Aurtechmx/openlidarviewer/releases/latest), choose the ZIP containing `-deploy-` and ending in `-root.zip`. Serve its contents from your site's root. When you upload a new version, leave the earlier release's `assets/` files on the server so that open tabs keep working. Choose the `-source-` ZIP for the source tree. The [release asset guide](docs/release/RELEASE_ASSETS.md) explains the checksums, manifest and test records.
 
 **Develop on main.** Use the Node version in [.nvmrc](.nvmrc) and the npm version specified in [package.json](package.json). With nvm installed, run
 

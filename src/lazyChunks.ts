@@ -1024,6 +1024,17 @@ export const loadRecovery = () => import('./app/recovery/recoveryController');
 export const loadSessionSnapshot = () => import('./app/sessionSnapshot');
 /** The whole-file source check around a session save and restore. */
 export const loadSessionSourceGate = () => import('./app/sessionSourceGate');
+/** The modules that write a session, for Save session and the background load below. */
+export const loadSessionSaveModules = async () => {
+  const [session, provenance, snapshot] = await Promise.all([loadSession(), loadExportProvenance(), loadSessionSnapshot()]);
+  return { ...session, ...provenance, ...snapshot };
+};
+/**
+ * Load everything Save session imports, once a scan is open. A tab left open
+ * while the site is updated can then still save: its chunks may be gone from
+ * the server.
+ */
+export const preloadSessionSave = () => Promise.all([loadSessionSourceGate(), loadSessionSaveModules()]);
 /** Held session work placed on a streamed scan, or read back from the recovery journal. */
 export const loadHeldWorkRestore = () => import('./app/heldWorkRestore');
 /**

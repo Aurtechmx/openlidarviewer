@@ -211,7 +211,7 @@ import {
   loadActionRegistry,
   loadToolLauncher, loadActiveToolStatus,
   loadWorkspaceShell,
-  loadStockpilePresenter, loadSessionIo, loadAnalysisModules, loadRecovery, loadSessionSnapshot, loadRemoteDeepLink, loadSnapshotAction, loadModal, loadImageLayerWiring, loadReviewPackageWiring, loadGroundPointsWiring, loadCheckpointWiring, loadFlightPathWiring,
+  loadStockpilePresenter, loadSessionIo, loadAnalysisModules, loadRecovery, loadSessionSnapshot, loadSessionSaveModules, loadRemoteDeepLink, loadSnapshotAction, loadModal, loadImageLayerWiring, loadReviewPackageWiring, loadGroundPointsWiring, loadCheckpointWiring, loadFlightPathWiring,
 } from './lazyChunks';
 // Local-first usage counter. Categorical event counts only; stays in
 // localStorage; never transmitted. The `?notelemetry=1` URL flag suppresses
@@ -3092,8 +3092,8 @@ async function exportSession(): Promise<boolean> {
     requestedScanId: scans.activeExportTargetId(), // streaming leaves activeId null
     activeScanId: () => scans.activeExportTargetId(),
     refuse: () => showLassoToast(SESSION_EXPORT_SCAN_CHANGED_REFUSAL),
-    // Both lazy imports resolve before any state is read; their exports spread into one deps object.
-    load: async () => ({ ...(await sessionIoDeps.sourceIdentity?.hashForSave().then((s) => { if (s) withheld.push(s); return {}; }, () => ({}))), ...(await loadSession()), ...(await loadExportProvenance()), ...(await loadSessionSnapshot()) }),
+    // Every lazy import resolves before any state is read; their exports spread into one deps object.
+    load: async () => ({ ...(await sessionIoDeps.sourceIdentity?.hashForSave().then((s) => { if (s) withheld.push(s); return {}; }, () => ({}))), ...(await loadSessionSaveModules()) }),
     write: (json) => { downloadText(`${baseName(viewer.streamingCloud?.name ?? scans.activeCloud()?.name ?? 'openlidarviewer')}.olvsession`, json); showLassoToast(sessionSavedNotice(written ?? sessionSavedWorkFromText(json), editedStaticLayerNames(viewer).length > 0, withheld.join(' '))); },
     serialize: (m) => m.serializeActiveSession(m, { ...sessionSnapshotDeps, classChanges: true, onWithheld: (sentence) => { withheld.push(sentence); }, onWritten: (w) => { written = w; } }),
   });
@@ -3195,7 +3195,7 @@ const openScanDeps: OpenScanDeps = {
 };
 
 /** Load a File in place: the rail keeps its mode; the load status shows on the stage. */
-function handleFile(file: File): Promise<void> { return openScan(file, openScanDeps); } function reviewShell() { return { get viewer() { return viewer; }, imageLayer: { held: () => loadImageLayerWiring().then((m) => m.heldImageLayers()), open: (f: File, o: number) => loadImageLayerWiring().then((m) => m.imageLayers({ viewer, activeScanId: () => scans.activeId, crsService, inspector, toast: showLassoToast, frameBox: navWiring.frameBox }).open(f, o)) }, stableIdFor: (v: string) => runtime.layerIdentity.stableIdFor(v), sourceIdentity: sessionIoDeps.sourceIdentity, toast: showLassoToast, applyView, handleFile, importSession: (f: File) => importSession(f), heldComparison: () => inspector.compareDifference.current(), setBusy: (t: string | null) => dropZone.setProgress(t), measurementFigure: (id: string) => loadMeasurementExportActions().then((m) => m.collectMeasurementFindings(measurementExportActionDeps(viewer), id)), report: (deliver: (b: Blob, n: string) => void) => loadReportEngine().then((e) => runGenerateReportPdf(e.DEFAULT_TEMPLATE_ID, reportExportDeps, deliver)), sessionJson: async (): Promise<string | { refused: string }> => { const refused = sessionSaveRefusal({ hasScan: !!scans.activeExportTargetId(), heldWork: !!heldSessionWork(), savedViews: viewBookmarks.savedViews.length }); if (refused) return { refused }; await sessionIoDeps.sourceIdentity?.hashForSave().catch(() => null); const m = { ...(await loadSession()), ...(await loadExportProvenance()), ...(await loadSessionSnapshot()) }; return m.serializeActiveSession(m, { ...sessionSnapshotDeps, classChanges: true }); } }; }
+function handleFile(file: File): Promise<void> { return openScan(file, openScanDeps); } function reviewShell() { return { get viewer() { return viewer; }, imageLayer: { held: () => loadImageLayerWiring().then((m) => m.heldImageLayers()), open: (f: File, o: number) => loadImageLayerWiring().then((m) => m.imageLayers({ viewer, activeScanId: () => scans.activeId, crsService, inspector, toast: showLassoToast, frameBox: navWiring.frameBox }).open(f, o)) }, stableIdFor: (v: string) => runtime.layerIdentity.stableIdFor(v), sourceIdentity: sessionIoDeps.sourceIdentity, toast: showLassoToast, applyView, handleFile, importSession: (f: File) => importSession(f), heldComparison: () => inspector.compareDifference.current(), setBusy: (t: string | null) => dropZone.setProgress(t), measurementFigure: (id: string) => loadMeasurementExportActions().then((m) => m.collectMeasurementFindings(measurementExportActionDeps(viewer), id)), report: (deliver: (b: Blob, n: string) => void) => loadReportEngine().then((e) => runGenerateReportPdf(e.DEFAULT_TEMPLATE_ID, reportExportDeps, deliver)), sessionJson: async (): Promise<string | { refused: string }> => { const refused = sessionSaveRefusal({ hasScan: !!scans.activeExportTargetId(), heldWork: !!heldSessionWork(), savedViews: viewBookmarks.savedViews.length }); if (refused) return { refused }; await sessionIoDeps.sourceIdentity?.hashForSave().catch(() => null); const m = await loadSessionSaveModules(); return m.serializeActiveSession(m, { ...sessionSnapshotDeps, classChanges: true }); } }; }
 
 /**
  * Remote / streaming opens — thin callers over the extracted

@@ -497,7 +497,8 @@ under the other two. Specs must not assume either starting state.
 ## 15. Deployment
 
 `npm run build` emits static files in `dist/`. Host them on any static host, object store or CDN;
-there is no server component. For embedding, serve the same build and link with `?embed=1`.
+there is no server component. When you upload a new version, leave the earlier release's `assets/`
+files on the server so that open tabs keep working. For embedding, serve the same build and link with `?embed=1`.
 
 Embedding from another origin needs two settings. A host that can send headers
 widens `frame-ancestors` in `public/_headers` and `public/.htaccess`, and the
