@@ -63,7 +63,7 @@ export function selectionSummary(s: GroundSelection, unitLabel: string): string[
 export function openGroundPointsDialog(d: GroundPointsDialogInput): void {
   const byGrid = radio('olv-ground-mode', 'spacing', 'Grid spacing', true);
   const byBudget = radio('olv-ground-mode', 'budget', 'Point budget', false);
-  const spacing = el('select', { ariaLabel: 'Grid spacing', title: 'Cell width and height of the selection grid' });
+  const spacing = el('select', { className: 'olv-modal-input', ariaLabel: 'Grid spacing', title: 'Cell width and height of the selection grid' });
   for (const s of d.ladder) {
     const o = el('option', { text: `${s} ${d.unitLabel}` });
     o.value = String(s);

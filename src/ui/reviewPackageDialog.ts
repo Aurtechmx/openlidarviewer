@@ -109,7 +109,7 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
     const rows = d.findings.map((f) => {
       const box = el('input', { type: 'checkbox', ariaLabel: `Include ${f.title}` });
       box.checked = true;
-      const select = el('select', { ariaLabel: `Saved view for ${f.title}` });
+      const select = el('select', { className: 'olv-modal-input', ariaLabel: `Saved view for ${f.title}` });
       const snap = el('option', { text: f.hasCamera ? 'Its own camera, current display' : 'Current camera and display' });
       snap.value = SNAPSHOT;
       select.append(snap, ...d.viewNames.map((n) => {
