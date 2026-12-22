@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { dropTerrainAccessUtmLas, firePaletteAction, showWorkspaceMode } from './helpers';
+import { bringPhoneToastForward, dropTerrainAccessUtmLas, firePaletteAction, showWorkspaceMode } from './helpers';
 
 // The post-load suggestion ("Terrain scan ready…") is made for the task the
 // user was on. Moving to another task hides it instead of leaving it over the
@@ -15,6 +15,7 @@ test('the scan-ready suggestion hides when the user switches task', async ({ pag
 });
 
 test('the scan-ready suggestion waits while a dialog is open', async ({ page }) => {
+  test.setTimeout(90_000);
   await page.goto('/?test=1');
   await dropTerrainAccessUtmLas(page);
   const suggestion = page.locator('.olv-lasso-toast.olv-visible', { hasText: 'scan ready' });
@@ -30,26 +31,57 @@ test('the scan-ready suggestion waits while a dialog is open', async ({ page }) 
   await expect(suggestion).toBeVisible();
 });
 
-for (const size of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
-  test(`a message shown over a dialog stays clear of its fields and buttons at ${size.width}x${size.height}`, async ({ page }) => {
-    await page.setViewportSize(size);
+test('the scan-ready suggestion waits while the keyboard shortcuts sheet is open', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/?test=1');
+  await dropTerrainAccessUtmLas(page);
+  const suggestion = page.locator('.olv-lasso-toast.olv-visible', { hasText: 'scan ready' });
+  await expect(suggestion).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press('?');
+  const sheet = page.locator('.olv-shortcuts-card');
+  await expect(sheet).toBeVisible();
+  await expect(suggestion).toBeHidden();
+  await page.waitForTimeout(8_500);
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  await expect(suggestion).toBeVisible();
+});
+
+const LONG_MESSAGE = 'Saved the view on screen, not a placed map image: the scan has no projected or geographic coordinate system.';
+for (const { width, height, text, fits } of [
+  { width: 1280, height: 1000, text: 'Saved site-measurements.csv.', fits: true },
+  { width: 390, height: 844, text: 'Saved site-measurements.csv.', fits: true },
+  { width: 390, height: 844, text: LONG_MESSAGE, fits: false },
+]) {
+  test(`a message of ${text.length} characters leaves the whole dialog clear at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
     await page.goto('/?test=1');
     await dropTerrainAccessUtmLas(page);
     await expect(page.locator('.olv-lasso-toast.olv-visible')).toContainText('scan ready', { timeout: 30_000 });
-    // One text line and no button: the toast's own message shape.
-    await page.evaluate(() => {
-      document.querySelectorAll('.olv-lasso-toast-action').forEach((b) => b.remove());
-      document.querySelector('.olv-lasso-toast-msg')!.textContent = 'Saved site-measurements.csv.';
-    });
+    if (width < 768) await bringPhoneToastForward(page);
+    // A message of the app with no button, given the text under test.
+    await page.keyboard.press('T');
+    const toast = page.locator('.olv-lasso-toast.olv-visible');
+    await expect(toast).toContainText('Camera ·');
+    await expect(toast).toBeVisible();
+    await page.evaluate((message) => { document.querySelector('.olv-lasso-toast-msg')!.textContent = message; }, text);
     await firePaletteAction(page, 'export ground points', 'Export ground points');
-    await expect(page.locator('.olv-modal')).toBeVisible();
-    const overlap = await page.evaluate(() => {
-      const t = document.querySelector('.olv-lasso-toast')!.getBoundingClientRect();
-      return [...document.querySelectorAll('.olv-modal-body, .olv-modal-foot')].filter((e) => {
-        const r = e.getBoundingClientRect();
+    const dialog = page.locator('.olv-modal');
+    await expect(dialog).toBeVisible();
+    if (fits) await expect(toast).toBeVisible();
+    else await expect(toast).toBeHidden();
+    const covered = await page.evaluate(() => {
+      const el = document.querySelector('.olv-lasso-toast')!;
+      if (getComputedStyle(el).visibility === 'hidden') return [];
+      const t = el.getBoundingClientRect();
+      return ['.olv-modal', '.olv-modal-title', '.olv-modal-x'].filter((s) => {
+        const r = document.querySelector(s)!.getBoundingClientRect();
         return t.left < r.right && t.right > r.left && t.top < r.bottom && t.bottom > r.top;
-      }).map((e) => e.className);
+      });
     });
-    expect(overlap).toEqual([]);
+    expect(covered).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(toast).toBeVisible();
   });
 }

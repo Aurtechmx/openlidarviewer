@@ -131,7 +131,7 @@ See [`docs/terrain-intelligence.md`](terrain-intelligence.md), [`docs/validation
 - Inspection sessions: save measurements, annotations, and named views to one `.olvsession` file and reload them later
 - The workflow recorder records and replays `.olvworkflow` files of camera moves and tool actions. Its settings cover the file format, save destination and start/stop shortcut. Replay has its own speed and loop options, recording can start after a countdown, and you choose which action families are captured. It records actions only, never scan data, so a recipient needs the same scan open to replay
 - Multi-page PDF technical reports: three built-in templates (Survey Summary, Technical Report, Scan QA), with optional branding (organisation, author, logo and accent colour) and figures in the chosen metric or imperial units
-- Visual Export Studio: orthographic RGB, height map, intensity, classification, depth, normal, and contour map exports
+- Visual Export Studio: view capture (a top-down orthographic image when the scan can be georeferenced), height map, intensity, classification, depth, normal, and contour map exports
 - Screenshot export that burns in placed measurements and annotations as inspection evidence
 </details>
 

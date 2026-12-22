@@ -142,6 +142,8 @@ export interface ExportGeorefContext {
   readonly wkt: string | null;
   /** The resolved EPSG code and the unit the scan states, when no WKT came with it. */
   readonly code?: { readonly epsg: number } & StatedHorizontalUnit;
+  /** The name of the resolved CRS when it has neither a WKT nor an EPSG code. */
+  readonly undefinedCrs?: string;
 }
 
 export interface ExportSceneAdapter {

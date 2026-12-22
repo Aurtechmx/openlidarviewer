@@ -24,18 +24,25 @@ const UTM_13N: CrsInfo = {
   linearUnit: 'metre', linearUnitToMetres: 1, isGeographic: false,
 };
 
+const UTM_13N_FEET: CrsInfo = { ...UTM_13N, linearUnit: 'us-survey-foot', linearUnitToMetres: 1200 / 3937 };
+const FEET_CONFLICT = 'EPSG:32613 is defined in metres, but the source gives its coordinates in US survey feet';
+
 const framed = vi.fn();
 beforeEach(() => { framed.mockClear(); });
 
-function capture(crs: CrsInfo | null, opts: { streaming?: boolean; filter?: string; framedFails?: boolean } = {}) {
-  const resolved = resolvedExportCrs(crs ? resolvedFromCrsInfo(crs, 'las-geotiff' as never) : null);
+/** `beside` is the CRS of a second visible layer on the same origin. */
+function capture(crs: CrsInfo | null, opts: { streaming?: boolean; filter?: string; framedFails?: boolean; beside?: CrsInfo } = {}) {
+  const resolve = (c: CrsInfo | null) => resolvedExportCrs(c ? resolvedFromCrsInfo(c, 'las-geotiff' as never) : null);
+  const resolved = resolve(crs);
   const cloud = { name: 'siteA', pointCount: 10, sourceOrigin: [500000, 4000000, 0], bounds: () => ({ min: [0, 0, 0], max: [10, 10, 5] }) };
+  const layer = (c: object) => ({ mode: 'rgb', visible: true, placement: null, cloud: c }) as unknown as ExportAdapterCloud;
+  const second = { ...cloud, name: 'siteB' };
   const adapter = buildExportAdapter({
-    clouds: () => new Map(opts.streaming ? [] : [['a', { mode: 'rgb', visible: true, placement: null, cloud } as unknown as ExportAdapterCloud]]),
+    clouds: () => new Map<string, ExportAdapterCloud>(opts.streaming ? [] : [['a', layer(cloud)], ...(opts.beside ? [['b', layer(second)] as const] : [])]),
     streaming: () => (opts.streaming
-      ? { mode: 'rgb', cloud: { renderOrigin: [500000, 4000000, 0], crs: () => crs, localBounds: () => [0, 0, 0, 10, 10, 5] } }
+      ? { renderer: { colorMode: 'rgb' }, cloud: { renderOrigin: [500000, 4000000, 0], crs: () => crs, localBounds: () => [0, 0, 0, 10, 10, 5] } }
       : null) as never,
-    resolveCloudCrs: () => resolved,
+    resolveCloudCrs: (c: unknown) => (c === second ? resolve(opts.beside!) : resolved),
     resolvedActiveCrs: () => resolved,
     renderFramedTopDown: async () => {
       framed();
@@ -59,16 +66,34 @@ describe('view capture of a scan that names an EPSG code and carries no WKT', ()
   });
 
   it('is not placed when the scan states another unit than the code', async () => {
-    const result = await capture({ ...UTM_13N, linearUnit: 'us-survey-foot', linearUnitToMetres: 1200 / 3937 });
+    const result = await capture(UTM_13N_FEET);
     expect(result.worldFile).toBeUndefined();
-    expect(result.notPlaced).toBe('EPSG:32613 is defined in metres, but the source gives its coordinates in US survey feet');
+    expect(result.notPlaced).toBe(FEET_CONFLICT);
     expect(framed).not.toHaveBeenCalled();
+  });
+
+  it.each([['first', UTM_13N_FEET, UTM_13N], ['second', UTM_13N, UTM_13N_FEET]] as const)('is not placed when the %s of two layers states another unit than the code', async (_which, crs, beside) => {
+    const result = await capture(crs, { beside });
+    expect(result.worldFile).toBeUndefined();
+    expect(result.notPlaced).toBe(FEET_CONFLICT);
+  });
+
+  it('is placed when two layers share the code and its unit', async () => {
+    expect((await capture(UTM_13N, { beside: UTM_13N })).worldFile?.wkt).toBe(wktForEpsg(32613));
   });
 
   it('is not placed when no definition is stored for the code', async () => {
     const result = await capture({ ...UTM_13N, epsg: 99999, name: 'EPSG:99999' });
     expect(result.worldFile).toBeUndefined();
     expect(result.notPlaced).toBe('no projection definition is available for EPSG:99999');
+  });
+});
+
+describe('view capture of a scan with a user-defined projection', () => {
+  it.each([false, true])('names the coordinate system and what it lacks (streaming: %s)', async (streaming) => {
+    const result = await capture({ ...UTM_13N, epsg: undefined, name: 'Mine Site LCC grid' }, { streaming });
+    expect(result.worldFile).toBeUndefined();
+    expect(result.notPlaced).toBe('the coordinate system "Mine Site LCC grid" has no EPSG code or WKT, so no projection file can be written');
   });
 });
 

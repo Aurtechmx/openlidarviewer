@@ -8,7 +8,8 @@
  * .prj ZIP that GIS software place directly; every other export ships the bare
  * PNG. A view capture that cannot be placed is named as a view, and a notice
  * says why. One image export runs at a time: each forces the scene's colour
- * mode and puts it back, so a second would read the first one's. Packaging
+ * mode and puts it back, so a second would read the first one's. The second
+ * waits, and a notice says so. Packaging
  * failures fall back to the bare PNG rather than sinking an export that
  * already rendered.
  *
@@ -64,7 +65,7 @@ export interface ExportImageActionDeps {
    * would read back as data, so the plane never reaches one.
    */
   readonly withoutReferencePlane?: <T>(render: () => Promise<T>) => Promise<T>;
-  /** Show a short notice once a view capture is saved without a map placement. */
+  /** Show a short notice: an export is waiting its turn, or a view capture was saved without a map placement. */
   readonly notify?: (text: string) => void;
 }
 
@@ -96,6 +97,7 @@ export function exportImageAction(mode: ExportMode, deps: ExportImageActionDeps)
   const sourceName = staticId ? viewer.getCloud(staticId)?.name : viewer.streamingCloud?.name;
   const base = sourceName ? deps.baseName(sourceName) : 'openlidarviewer';
   const run = (): Promise<void> => renderAndSave(mode, viewer, base, requestedTarget, deps, progress);
+  if (imageExports) deps.notify?.(`Waiting to export the ${MODE_LABEL[mode] ?? mode}: it starts when the image export under way ends.`);
   const turn = imageExports ? imageExports.then(run, run) : run();
   imageExports = turn;
   const done = (): void => { if (imageExports === turn) imageExports = null; };

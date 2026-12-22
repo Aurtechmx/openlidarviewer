@@ -92,6 +92,7 @@ export function orthoPlacement(
   if (geo?.worldOrigin == null) return { refusal: 'the visible layers do not share one map origin and coordinate system' };
   const own = geo.wkt?.trim();
   if (own) return { worldOrigin: geo.worldOrigin, wkt: own };
+  if (geo.undefinedCrs) return { refusal: `the coordinate system "${geo.undefinedCrs}" has no EPSG code or WKT, so no projection file can be written` };
   if (!geo.code) return { refusal: 'the scan has no projected or geographic coordinate system' };
   const { wkt, conflict } = definitionForStatedUnit(wktForEpsg(geo.code.epsg), geo.code.epsg, geo.code);
   if (wkt) return { worldOrigin: geo.worldOrigin, wkt };

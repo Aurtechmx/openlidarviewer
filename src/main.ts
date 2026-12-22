@@ -2557,7 +2557,7 @@ void viewerLoaded.then(() => {
   viewer.measure.setOnKindChange((kind) => { clipFlow.dismissCard(); // a new kind starts a new measurement
     if (kind === 'profile') { analyseProfileVisibility.hideForProfile(); measureMount.showDesired(); } else measureMount.leftProfile();
   });
-  // Persist the unit choice whenever it changes.
+  // Persist the unit choice the reader makes, not the one an opened session brings.
   viewer.measure.setOnUnitChange(persistPrefs);
   viewer.annotate.setEditSuppressor(withSuppressed); viewer.annotate.setOnChange(() => {
     refreshAnnotationPanel();

@@ -3,7 +3,7 @@
  *
  * Every image export forces the scene's colour mode and puts back the mode it
  * read first. Two at once read each other's mode, so the second waits for the
- * first. A view capture that has no map placement is named as a view, and a
+ * first and a notice says so. A view capture that has no map placement is named as a view, and a
  * notice gives the reason.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -51,6 +51,17 @@ describe('image exports pressed one after the other', () => {
     expect(s.state.seen).toEqual(['classification in classification', 'height-map in height-map', 'orthographic-rgb in rgb']);
     expect(s.state.mode).toBe('rgb');
     expect(downloads).toEqual(['site-classification.png', 'site-height-map.png', 'site-orthographic-rgb.png']);
+  });
+
+  it('say that they wait, with the image named, and only while one runs', async () => {
+    const s = scene();
+    const first = s.press('height-map');
+    expect(s.notices).toEqual([]);
+    const second = s.press('orthographic-rgb');
+    expect(s.notices).toEqual(['Waiting to export the view capture: it starts when the image export under way ends.']);
+    await Promise.all([first, second]);
+    await s.press('height-map');
+    expect(s.notices).toHaveLength(1);
   });
 
   it('go on after one fails', async () => {

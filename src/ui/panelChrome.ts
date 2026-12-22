@@ -412,10 +412,29 @@ function liftAboveNavbar(root: HTMLElement): void {
   root.setAttribute('data-lifted', '');
 }
 
-/** An open dialog, by its backdrop. The same list places the toast in 40-inspector.css. */
-const OPEN_DIALOG = '.olv-modal-backdrop, .olv-help-backdrop:not(.olv-hidden), .olv-bc-overlay:not(.olv-bc-hidden)';
-const dialogShown = (): boolean =>
-  typeof document.querySelector === 'function' && document.querySelector(OPEN_DIALOG) !== null;
+/** The card of every open modal dialog. 40-inspector.css places the toast by the same selector. */
+const OPEN_DIALOG = ':not(.olv-hidden, .olv-bc-hidden) > [aria-modal="true"]';
+
+/**
+ * Whether an open dialog holds the toast out of sight: a suggestion always, a
+ * plain message when it has no room beside the dialog. The style sheet hides
+ * the toast over a dialog until `data-clear` says it fits.
+ */
+function heldByDialog(toast: HTMLElement, suggestion: boolean): boolean {
+  const dialogs = typeof document.querySelectorAll === 'function' ? [...document.querySelectorAll(OPEN_DIALOG)] : [];
+  if (dialogs.length === 0) {
+    delete toast.dataset.clear;
+    return false;
+  }
+  const t = toast.getBoundingClientRect();
+  const held = suggestion || dialogs.some((dialog) => {
+    const d = dialog.getBoundingClientRect();
+    return t.left < d.right && t.right > d.left && t.top < d.bottom && t.bottom > d.top;
+  });
+  if (held) delete toast.dataset.clear;
+  else toast.dataset.clear = '';
+  return held;
+}
 
 export function createToastHost(host: () => HTMLElement = () => document.body): ToastHost {
   let root: HTMLElement | null = null;
@@ -488,12 +507,12 @@ export function createToastHost(host: () => HTMLElement = () => document.body): 
     lane.claim(shown, () => {
       if (timer !== null) clearTimeout(timer);
       liftAboveNavbar(shown);
-      // A suggestion is held out of sight while a dialog is open, and only its
-      // time on screen counts. A plain message moves to the top edge.
+      // Only the time on screen counts: a dialog can hold the toast out of sight.
+      heldByDialog(shown, actions.length > 0);
       let left = actions.length > 0 ? 8000 : 6000;
       const step = 500;
       const tick = (): void => {
-        if (actions.length === 0 || !dialogShown()) left -= step;
+        if (!heldByDialog(shown, actions.length > 0)) left -= step;
         if (left > 0) {
           timer = setTimeout(tick, step);
           return;

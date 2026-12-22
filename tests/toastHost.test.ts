@@ -10,7 +10,11 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { createToastHost } from '../src/ui/panelChrome';
 
+interface Box { left: number; right: number; top: number; bottom: number }
+
 class FakeEl {
+  box: Box = { left: 0, right: 0, top: 0, bottom: 0 };
+  getBoundingClientRect(): Box { return this.box; }
   className = '';
   readonly dataset: Record<string, string> = {};
   type = '';
@@ -105,34 +109,74 @@ describe('createToastHost', () => {
     expect(root.classList.contains('olv-visible')).toBe(true);
   });
 
-  it('holds a suggestion while a dialog is open and gives it its full time after', () => {
+  /** Run `check` with a fake clock and a document whose open dialogs have the boxes in `dialogs`. */
+  function overDialogs(check: (dialogs: Box[]) => void): void {
     vi.useFakeTimers();
-    const doc = document as unknown as { querySelector?: (s: string) => unknown };
-    let dialog = false;
-    doc.querySelector = (s) => (dialog && s.includes('.olv-modal-backdrop') ? {} : null);
+    const dialogs: Box[] = [];
+    const doc = document as unknown as { querySelectorAll?: (s: string) => unknown[] };
+    doc.querySelectorAll = (s) => (s.includes('[aria-modal="true"]') ? dialogs.map((box) => ({ getBoundingClientRect: () => box })) : []);
     try {
+      check(dialogs);
+    } finally {
+      delete doc.querySelectorAll;
+      vi.useRealTimers();
+    }
+  }
+
+  it('holds a suggestion while a dialog is open and gives it its full time after', () => {
+    overDialogs((dialogs) => {
       const body = new FakeEl('body');
       const toast = createToastHost(() => body as unknown as HTMLElement);
       toast.show('Object scan ready', { label: 'Measure volume', onClick: () => {} });
       const root = body.children[0];
+      root.box = { left: 0, right: 300, top: 4, bottom: 40 };
       vi.advanceTimersByTime(2_000);
-      dialog = true;
+      // Held even with room beside the dialog.
+      dialogs.push({ left: 0, right: 300, top: 60, bottom: 500 });
       vi.advanceTimersByTime(60_000);
       expect(root.classes.has('olv-visible')).toBe(true);
-      dialog = false;
+      expect('clear' in root.dataset).toBe(false);
+      dialogs.length = 0;
       vi.advanceTimersByTime(5_500);
       expect(root.classes.has('olv-visible')).toBe(true);
       vi.advanceTimersByTime(500);
       expect(root.classes.has('olv-visible')).toBe(false);
-      // A plain message keeps its own 6 s over a dialog.
-      dialog = true;
+    });
+  });
+
+  it('shows a plain message over a dialog when it fits beside it, for its own 6 s', () => {
+    overDialogs((dialogs) => {
+      const body = new FakeEl('body');
+      const toast = createToastHost(() => body as unknown as HTMLElement);
+      toast.show('one');
+      const root = body.children[0];
+      root.box = { left: 0, right: 300, top: 4, bottom: 40 };
+      dialogs.push({ left: 0, right: 300, top: 60, bottom: 500 });
       toast.show('Saved.');
+      expect('clear' in root.dataset).toBe(true);
       vi.advanceTimersByTime(6_000);
       expect(root.classes.has('olv-visible')).toBe(false);
-    } finally {
-      delete doc.querySelector;
-      vi.useRealTimers();
-    }
+    });
+  });
+
+  it('holds a plain message that would cover the dialog, and gives it its time after', () => {
+    overDialogs((dialogs) => {
+      const body = new FakeEl('body');
+      const toast = createToastHost(() => body as unknown as HTMLElement);
+      toast.show('one');
+      const root = body.children[0];
+      root.box = { left: 0, right: 300, top: 4, bottom: 75 };
+      dialogs.push({ left: 0, right: 300, top: 47, bottom: 500 });
+      toast.show('A message of several lines');
+      expect('clear' in root.dataset).toBe(false);
+      vi.advanceTimersByTime(60_000);
+      expect(root.classes.has('olv-visible')).toBe(true);
+      dialogs.length = 0;
+      vi.advanceTimersByTime(5_500);
+      expect(root.classes.has('olv-visible')).toBe(true);
+      vi.advanceTimersByTime(500);
+      expect(root.classes.has('olv-visible')).toBe(false);
+    });
   });
 
   it('dismisses after 6 s for a message and 8 s when an action is present', () => {

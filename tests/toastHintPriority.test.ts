@@ -13,6 +13,7 @@ class FakeEl {
   textContent = '';
   readonly children: FakeEl[] = [];
   readonly classes = new Set<string>();
+  readonly dataset: Record<string, string> = {};
   setAttribute(): void {}
   append(...kids: FakeEl[]): void { this.children.push(...kids); }
   replaceChildren(...kids: FakeEl[]): void { this.children.length = 0; this.children.push(...kids); }

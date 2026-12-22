@@ -412,17 +412,17 @@
   opacity: 1;
   pointer-events: none;
 }
-/* While a dialog is open a message sits at the top edge, clear of the dialog's
-   fields and buttons, and a suggestion with a button waits for the dialog to
-   close (panelChrome.ts holds its timer). */
-body:has(.olv-modal-backdrop, .olv-help-backdrop:not(.olv-hidden), .olv-bc-overlay:not(.olv-bc-hidden)) .olv-lasso-toast {
+/* While a modal dialog is open a message sits at the top edge. panelChrome.ts
+   sets data-clear when it fits there without covering the dialog; otherwise it
+   waits, as a suggestion with a button does, and its timer waits with it. */
+body:has(:not(.olv-hidden, .olv-bc-hidden) > [aria-modal="true"]) .olv-lasso-toast {
   top: calc(env(safe-area-inset-top) + var(--space-xs)) !important; bottom: auto !important;
   left: 50% !important; right: auto !important; transform: translateX(-50%) !important;
   width: max-content;
   max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)) !important;
   padding-block: var(--space-sm);
 }
-body:has(.olv-modal-backdrop, .olv-help-backdrop:not(.olv-hidden), .olv-bc-overlay:not(.olv-bc-hidden)) .olv-lasso-toast:has(.olv-lasso-toast-action) { visibility: hidden; }
+body:has(:not(.olv-hidden, .olv-bc-hidden) > [aria-modal="true"]) .olv-lasso-toast:not([data-clear]) { visibility: hidden; }
 .olv-lasso-toast.olv-visible .olv-lasso-toast-action {
   pointer-events: auto;
 }

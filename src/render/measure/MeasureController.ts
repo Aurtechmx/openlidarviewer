@@ -832,6 +832,7 @@ export class MeasureController {
     this._unitsBtn.addEventListener('click', () => {
       this._unitsBtn.blur();
       this.setUnitSystem(this._units === 'metric' ? 'imperial' : 'metric');
+      this._onUnitChange?.();
       if (this._unitUnverified()) this.onNotice?.(`${this._units === 'metric' ? 'Metric' : 'Imperial'} saved. This scan's units are unverified, so its figures stay in source units until you set a CRS or a local unit in the Inspector.`);
     });
     // Snap toggle — cycles Off → Point → Geometry. "Point" snaps a placed
@@ -1462,7 +1463,7 @@ export class MeasureController {
     return btn;
   }
 
-  /** Register a callback fired whenever the unit system changes. */
+  /** Register a callback fired when the reader switches the unit system with the units button. */
   setOnUnitChange(cb: () => void): void {
     this._onUnitChange = cb;
   }
@@ -2003,7 +2004,6 @@ export class MeasureController {
     this._unitsBtn.setAttribute('aria-label', `Units: ${unitLabel}`);
     this._updateHint();
     this._emitChange();
-    this._onUnitChange?.();
   }
 
   /** Place a vertex at a picked point. `null` means a click that missed. */
