@@ -70,6 +70,7 @@ describe('the reference plane cannot reach a data path', () => {
       'src/ui/ClassLegendPanel.ts': 'DOM',
       'src/ui/Inspector.ts': 'DOM',
       'src/ui/ExportPanel.ts': 'DOM: rows of the export notes list',
+      'src/export/sheetKit/polarKrovakWkt.ts': 'parsed WKT tree',
       'src/ui/StreamingPanel.ts': 'DOM',
       'src/app/workspace/workspaceRouter.ts': 'DOM',
       'src/app/workspace/modeHome.ts': 'DOM',
