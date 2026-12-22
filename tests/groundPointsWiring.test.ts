@@ -117,6 +117,25 @@ describe('ground points export: dialog and download', () => {
     expect(lastDialog().unitLabel).toBe('US ft');
   });
 
+  it.each([[3395, 'World Mercator'], [3857, 'Web Mercator']])('EPSG:%i: the spacing is in source units and the README says why', async (epsg, grid) => {
+    const { shell } = shellFor(cloudWith(lasFile('world.las', { ...METRIC, epsg })));
+    await exportGroundPoints(shell);
+    expect(lastDialog().unitLabel).toBe('source units');
+    const sel = await lastDialog().preview({ spacing: 10 }, new AbortController().signal, () => {});
+    await lastDialog().save(sel, { frame: 'survey' });
+    const blob = downloads[0]!.blob;
+    const dir = await readZipDirectory(blob);
+    const read = async (end: string) => new TextDecoder().decode(await readZipEntry(blob, dir.find((e) => e.name.endsWith(end))!));
+    const meta = JSON.parse(await read('metadata.json'));
+    expect(meta.selection.spacing.unit).toBe('source unit');
+    expect(meta.coordinateReference.horizontalUnit).toBe('metre');
+    const why = `${grid} grid units are not ground metres, so the cell size is in source units and is not a ground distance.`;
+    expect(meta.limitations).toContain(why);
+    const readme = await read('README.md');
+    expect(readme).toContain('one per grid cell of 10 source units:');
+    expect(readme).toContain(why);
+  });
+
   it('previews ground returns from the file with progress, then downloads the ZIP with the source SHA-256', async () => {
     const sha = 'ab'.repeat(32);
     const { shell } = shellFor(cloudWith(lasFile('quarry.las', METRIC)), {

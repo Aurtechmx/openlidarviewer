@@ -21,9 +21,9 @@ from the tree and fails when a cell drifts.
 
 | Layer | Path | Size | Role |
 |---|---|---:|---|
-| Core numerics | `src/process`, `src/numeric.ts`, `src/units` | ~3.9k | Compensated sums, Welford, unit types. No dependencies. |
+| Core numerics | `src/process`, `src/numeric.ts`, `src/units` | ~4.0k | Compensated sums, Welford, unit types. No dependencies. |
 | Model | `src/model` | ~5.4k | `PointCloud`, layer model. Plain data. |
-| Geo | `src/geo` | ~8.4k | CRS math, `ProjectSpatialFrame`, transforms. |
+| Geo | `src/geo` | ~8.5k | CRS math, `ProjectSpatialFrame`, transforms. |
 | Science domain | `src/terrain`, `src/validation`, `src/analysis`, `src/science` | ~64k | Ground filtering, DTM, contours, derivatives, hold-out RMSE, evidence model. UI-free by lint. |
 | I/O | `src/io` | ~64k | Format loaders (LAS/LAZ/PLY/PCD/PTX/E57/…), COPC + EPT streaming sources, range transports, session. |
 | Render | `src/render` | ~96k | three.js/WebGPU scene, streaming scheduler, measurement tools, colour modes. |

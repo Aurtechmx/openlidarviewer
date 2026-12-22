@@ -165,6 +165,14 @@ export interface SpaceMetrics {
    * `SpaceMetricsParams.unitKnown` can, and it is resolved here once.
    */
   readonly linearUnit: LinearUnitScale;
+  /**
+   * The Mercator grid the scan is on, when its units are not ground metres.
+   * Plan figures are then in source units, {@link linearUnit} is unknown and no
+   * enclosed volume is given. Heights stay in metres, see {@link heightUnit}.
+   */
+  readonly groundGrid?: string;
+  /** The vertical unit the heights were converted from; present with {@link groundGrid}. */
+  readonly heightUnit?: LinearUnitScale;
   /** Honesty caveats + basis strings. */
   readonly reasons: readonly string[];
   /**
@@ -180,6 +188,7 @@ export type SpaceNote =
   | { readonly code: 'stream' }
   | { readonly code: 'stream-partial' }
   | { readonly code: 'unit-unverified' }
+  | { readonly code: 'grid-not-ground'; readonly grid: string; readonly spaceKind: 'interior' | 'object' }
   | { readonly code: 'too-few-points' }
   | { readonly code: 'stray-excluded'; readonly count: number }
   | {
@@ -265,6 +274,12 @@ export interface SpaceMetricsParams {
    * already apply.
    */
   readonly unitKnown?: boolean;
+  /**
+   * The Mercator grid the scan is on, when its units are not ground metres. The
+   * plan axes are then left in source units and only the height is converted.
+   * Ignored when {@link unitKnown} is false.
+   */
+  readonly groundGrid?: string;
   /** Whether the scan carries colour. */
   readonly hasRgb?: boolean;
   /** Honest loaded/resident count the measured subset was drawn from. */
@@ -323,6 +338,11 @@ const PARTIAL_STREAM_CAVEAT =
  */
 const UNVERIFIED_UNIT_CAVEAT =
   'Coordinate units are unverified, so dimensions, areas, volumes and densities are reported in the source file\'s own units, not in metres. Confirm the source CRS to state them in metres.';
+
+/** Which figures of a report on a Mercator grid are in source units. The report's `noteGridInterior` and `noteGridObject` say the same. */
+const gridNotGroundCaveat = (grid: string, kind: 'interior' | 'object'): string => (kind === 'interior'
+  ? `${grid} grid units are not ground metres, so plan dimensions, areas, spacing and density are in source units and no enclosed volume is given. Heights are in metres.`
+  : `${grid} grid units are not ground metres, so dimensions, areas, volumes, spacing and density are in source units.`);
 
 const upOffsets = (a: Axis): { v: number; h1: number; h2: number } => {
   if (a === 'x') return { v: 0, h1: 1, h2: 2 };
@@ -407,12 +427,14 @@ export function spaceMetrics(
 ): SpaceMetrics {
   const up = params.upAxis;
   const spaceKind = params.spaceKind;
-  const u2m = params.unitToMetres && params.unitToMetres > 0 ? params.unitToMetres : 1;
+  const horizontal = params.unitToMetres && params.unitToMetres > 0 ? params.unitToMetres : 1;
+  const grid = params.unitKnown === false ? undefined : params.groundGrid;
+  const u2m = grid === undefined ? horizontal : 1;
   // The vertical factor falls back to the horizontal one, so a caller that
   // does not know about compound units keeps its previous behaviour exactly.
   const v2m = params.verticalUnitToMetres && params.verticalUnitToMetres > 0
     ? params.verticalUnitToMetres
-    : u2m;
+    : horizontal;
   const hasRgb = params.hasRgb === true;
   const gridN = Math.max(8, Math.floor(params.gridN ?? 48));
   const maxSamples = Math.max(100, Math.floor(params.maxSamples ?? 60_000));
@@ -423,7 +445,8 @@ export function spaceMetrics(
       ? Math.min(params.densitySourceCount, sourcePointCount)
       : sourcePointCount;
 
-  const linearUnit = resolveLinearUnitScale(params.unitToMetres, params.unitKnown);
+  const linearUnit = grid === undefined ? resolveLinearUnitScale(params.unitToMetres, params.unitKnown) : unknownUnit();
+  const onGrid = grid === undefined ? {} : { groundGrid: grid, heightUnit: knownUnit(v2m) };
 
   const reasons: string[] = [params.residentOnly ? PARTIAL_STREAM_CAVEAT : STREAM_CAVEAT];
   const notes: SpaceNote[] = [{ code: params.residentOnly ? 'stream-partial' : 'stream' }];
@@ -433,6 +456,7 @@ export function spaceMetrics(
   // after the stream caveat so `reasons[0]` (the partial-stream lead contract)
   // is untouched; the panel promotes this caveat to the visible lead itself.
   if (params.unitKnown === false) { reasons.push(UNVERIFIED_UNIT_CAVEAT); notes.push({ code: 'unit-unverified' }); }
+  if (grid !== undefined) { reasons.push(gridNotGroundCaveat(grid, spaceKind)); notes.push({ code: 'grid-not-ground', grid, spaceKind }); }
   const blankQuality: CaptureQuality = {
     sampledPointCount: 0, sourcePointCount, densityPerM2: 0,
     meanSpacingM: 0, coveragePct: 0, hasRgb,
@@ -442,7 +466,7 @@ export function spaceMetrics(
     dims: { lengthM: 0, widthM: 0, heightM: 0 },
     floorAreaM2: 0, ceilingHeightM: null, enclosedVolumeM3: null,
     planes: { floorPresent: false, floorAreaM2: null, ceilingPresent: false, ceilingAreaM2: null, wallCoveragePct: 0, dominantWallDirections: 0 },
-    storyCount: 0, quality: blankQuality, linearUnit,
+    storyCount: 0, quality: blankQuality, linearUnit, ...onGrid,
     reasons: [...reasons, 'Too few points to measure this space yet.'],
     notes: [...notes, { code: 'too-few-points' }],
   };
@@ -718,7 +742,10 @@ export function spaceMetrics(
   // null instead, matching the reason string below. Objects keep the envelope
   // fallback, which their reason string has always described as an envelope.
   let enclosedVolumeM3: number | null;
-  if (ceilingHeightM != null) {
+  if (grid !== undefined) {
+    // A plan area in source units has no volume in cubic metres.
+    enclosedVolumeM3 = null;
+  } else if (ceilingHeightM != null) {
     enclosedVolumeM3 = floorAreaM2 * ceilingHeightM;
   } else if (spaceKind === 'object') {
     // Open object: fall back to the OBB envelope volume (in metres).
@@ -784,6 +811,6 @@ export function spaceMetrics(
       ceilingAreaM2: ceilingPresent ? ceilCells * cellArea : null,
       wallCoveragePct, dominantWallDirections,
     },
-    storyCount, quality, linearUnit, reasons, notes,
+    storyCount, quality, linearUnit, ...onGrid, reasons, notes,
   };
 }

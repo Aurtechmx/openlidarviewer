@@ -18,6 +18,7 @@ import { GEOCENTRIC_REASON, mercatorGridReason, type MercatorGrid } from '../../
 
 /** The refusal of each Mercator grid whose metres are not ground metres, worded by `text` with the grid's name in it. */
 const mercatorReasons = (text: (grid: MercatorGrid) => string) => ({
+  [mercatorGridReason('Mercator')]: text('Mercator'),
   [mercatorGridReason('Web Mercator')]: text('Web Mercator'),
   [mercatorGridReason('World Mercator')]: text('World Mercator'),
   [mercatorGridReason('PDC Mercator')]: text('PDC Mercator'),

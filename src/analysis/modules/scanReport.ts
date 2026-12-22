@@ -6,7 +6,7 @@ import type { SpatialContext } from '../../geo/SpatialContext';
 import type { CrsInfo } from '../../io/crs';
 import { dracoPositionStepText } from '../../io/draco/dracoPositionStepText';
 import { STORED_POSITION_STEP_LABEL, storedStepRow } from '../../io/storedPositionStepText';
-import { groundMetresPermitted, heightScale, heightUnitsPermitted, horizontalGroundRefusal, spatialContextFrom } from '../../geo/SpatialContext';
+import { groundMetresPermitted, heightScale, heightUnitsPermitted, horizontalGroundRefusal, mercatorGridOfContext, spatialContextFrom } from '../../geo/SpatialContext';
 import { layerUpFrameFromContext, upFrameRefusal } from '../../geo/frame/layerUpFrame';
 import { heightLabel, HEIGHT_INCLUDES_NOISE_SUFFIX } from '../../geo/height';
 import { estimateInMemoryPrecision } from '../../geo/inMemoryPrecision';
@@ -396,7 +396,7 @@ export const scanReport: AnalysisModule = {
     // row, so the pure-module output is unchanged.
     const storage = options?.storageHistory ? [storageHistoryRow(options.storageHistory)] : [];
     rows.push(
-      ...inMemoryPrecisionRows(precision),
+      ...inMemoryPrecisionRows(precision, mercatorGridOfContext(ctx)),
       ...draw,
       ...storage,
       // Attribute coverage.

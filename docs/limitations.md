@@ -25,7 +25,7 @@ OpenLiDARViewer is a viewer for inspecting and documenting point clouds. It does
 
 The viewer reads the CRS, vertical datum and units from the file and uses them for measurement, density and export metadata. Metric figures are withheld when the unit is unknown, and area and volume are refused on a geographic-degree grid.
 
-Terrain analysis on Web Mercator data (such as USGS EPT) is scaled for latitude and refused when the scan is too large for one scale to hold; load a smaller area or reproject to a local projected CRS. Terrain analysis refuses World Mercator (EPSG:3395); reproject it. Scans beyond ±89° latitude, depth-down vertical references and geocentric CRS are refused.
+Terrain analysis on Web Mercator data (such as USGS EPT) is scaled for latitude and refused when the scan is too large for one scale to hold; load a smaller area or reproject to a local projected CRS. Terrain analysis refuses World Mercator (EPSG:3395), PDC Mercator (EPSG:3832) and Mercator 41 (EPSG:3994); reproject them. Scans beyond ±89° latitude, depth-down vertical references and geocentric CRS are refused.
 
 Point reprojection happens only on export. It changes X and Y to a chosen EPSG code, leaves Z and its vertical reference unchanged, and refuses NAD27 and codes OLV has no projection definition for. Measurement, terrain analysis and epoch comparison work in the source coordinates, and a comparison across different datums is blocked.
 
@@ -208,10 +208,11 @@ memory streams from disk; it replaces an open stream but keeps the static
 layers.
 
 Analyse this area reads a COPC scan only, open alone, in a projected CRS with a
-known length unit and not on Web or World Mercator. An area that needs more than 100,000
-nodes is refused, and an unreadable node marks the result incomplete. On a
-streamed scan the Scan QA report's Scan quality section is built from what the
-source declares, not from every point. It reads how the classification codes
+known length unit and not on Web Mercator, World Mercator, PDC Mercator or
+Mercator 41. An area that needs more than 100,000 nodes is refused, and an
+unreadable node marks the result incomplete. On a streamed scan the Scan QA
+report's Scan quality section is built from what the source declares, not from
+every point. It reads how the classification codes
 arose from the declaration OpenLiDARViewer writes into its own LAS files, for
 COPC files and LAS or LAZ files streamed from disk. EPT datasets and 3D Tiles
 tilesets hold no declaration, and their codes are stated as the producer's, as
@@ -299,15 +300,27 @@ source or target, and a code it has no projection definition for. Measure and
 the scan report treat Web Mercator, World Mercator (EPSG:3395), PDC Mercator
 (EPSG:3832) and Mercator 41 (EPSG:3994) as grid units and withhold lengths,
 areas, grades and volumes, and change detection refuses them. Mercator grids
-made for one area, such as EPSG:3000 to 3002 and 5641, are measured as they
-are; on the Caspian Sea grid (EPSG:3388) the scale is up to 9% off true scale at
-the edges of its area. Terrain analysis scales Web Mercator by the WGS 84 ground
-scale at the scan's latitude and refuses when the error this leaves passes 1%;
-zoom in, or reproject to UTM. It refuses the other three. Reproject in the
-Export panel converts World Mercator; it has no definition for EPSG:3832 or
-3994, so convert those with another tool. Terrain analysis refuses a geographic
-scan beyond ±89° latitude; reproject it to a polar CRS such as EPSG:3413 or
-EPSG:3031.
+made for one area, such as EPSG:3000 to 3002 and 5641, are measured as they are.
+Three kinds of Mercator grid are measured as if a grid metre were a ground
+metre, so their figures can be wrong: an unnamed Mercator with its own central
+meridian, true-scale latitude or false origin; a user-defined GeoTIFF Mercator
+that has no citation; and the Caspian Sea grid (EPSG:3388), whose scale is up to
+9% off true scale at the edges of its area. Compare a known distance first, or
+reproject.
+
+On the four refused grids the Profile Workbench axes, the dataset story, the
+space and object report, feature candidates, the ground points spacing and the
+observatory voxel edge give plan figures in source units or leave them out. The
+space report gives no enclosed volume and the floor plan is refused. Heights
+keep the unit the file declares, except in the object report, which is in source
+units throughout.
+
+Terrain analysis scales Web Mercator by the WGS 84 ground scale at the scan's
+latitude and refuses when the error this leaves passes 1%; zoom in, or
+reproject to UTM. It refuses the other three. Reproject in the Export panel
+converts World Mercator; it has no definition for EPSG:3832 or 3994, so convert
+those with another tool. Terrain analysis refuses a geographic scan beyond ±89°
+latitude; reproject it to a polar CRS such as EPSG:3413 or EPSG:3031.
 
 #### CRS overrides
 

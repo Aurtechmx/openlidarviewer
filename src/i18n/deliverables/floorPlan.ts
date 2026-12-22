@@ -39,6 +39,8 @@ const EN = {
   tinted: 'Tinted walls: interpolated from sparse evidence. Under {pct}% of their outline is backed by raw wall returns (morphological gap-closing filled the rest).',
 
   tooFew: 'Too few points ({n} < {min}) to trace walls: no plan extracted.',
+  gridNotGround:
+    '{grid} grid units are not ground metres, so no floor plan was extracted. Its walls, rooms and areas would be drawn at the wrong size. Reproject the scan to a local projected system, then export again.',
   unitUnverified:
     'Coordinate units are unverified, so no floor plan was extracted. The wall '
     + 'slice is a physical band {low}-{high} m above the floor; without a resolved '
@@ -106,6 +108,8 @@ const ES: Catalog = {
   tinted: 'Muros con tinte: interpolados a partir de evidencia escasa; menos del {pct}% de su contorno está respaldado por retornos de muro sin procesar (el cierre morfológico rellenó el resto).',
 
   tooFew: 'Muy pocos puntos ({n} < {min}) para trazar muros; no se extrajo un plano.',
+  gridNotGround:
+    'Las unidades de la cuadrícula {grid} no son metros sobre el terreno, así que no se extrajo un plano. Sus muros, espacios y áreas se dibujarían con un tamaño equivocado. Reproyecte el escaneo a un sistema proyectado local y vuelva a exportar.',
   unitUnverified:
     'Las unidades de las coordenadas no están verificadas, así que no se extrajo un plano. El corte de '
     + 'muros es una franja física de {low} a {high} m sobre el piso; sin una unidad lineal resuelta esos metros '
@@ -169,6 +173,8 @@ const PT: Catalog = {
   tinted: 'Paredes coloridas: interpoladas a partir de evidência escassa; menos de {pct}% do contorno é sustentado por retornos de parede brutos (o fechamento morfológico preencheu o resto).',
 
   tooFew: 'Pontos insuficientes ({n} < {min}) para traçar paredes; nenhuma planta foi extraída.',
+  gridNotGround:
+    'As unidades da grade {grid} não são metros no terreno, então nenhuma planta foi extraída. Suas paredes, seus ambientes e suas áreas seriam desenhados no tamanho errado. Reprojete a varredura para um sistema projetado local e exporte de novo.',
   unitUnverified:
     'As unidades das coordenadas não foram verificadas, então nenhuma planta foi extraída. O corte de '
     + 'paredes é uma faixa física de {low} a {high} m acima do piso; sem uma unidade linear resolvida esses metros '
@@ -232,6 +238,8 @@ const FR: Catalog = {
   tinted: "Murs teintés : interpolés à partir d'indices épars ; moins de {pct} % de leur contour repose sur des retours de mur bruts (la fermeture morphologique a comblé le reste).",
 
   tooFew: "Trop peu de points ({n} < {min}) pour tracer les murs ; aucun plan n'a été extrait.",
+  gridNotGround:
+    "Les unités de la grille {grid} ne sont pas des mètres au sol : aucun plan n'a été extrait. Ses murs, ses pièces et ses surfaces seraient dessinés à la mauvaise taille. Reprojetez le scan dans un système projeté local, puis exportez de nouveau.",
   unitUnverified:
     "Les unités des coordonnées ne sont pas vérifiées : aucun plan n'a été extrait. La tranche de "
     + "murs est une bande physique de {low} à {high} m au-dessus du sol ; sans unité linéaire résolue, ces "
@@ -295,6 +303,8 @@ const DE: Catalog = {
   tinted: 'Getönte Wände: aus spärlichen Hinweisen interpoliert; weniger als {pct} % ihres Umrisses sind durch rohe Wandechos belegt (morphologisches Schließen hat den Rest gefüllt).',
 
   tooFew: 'Zu wenige Punkte ({n} < {min}), um Wände nachzuzeichnen; kein Grundriss erstellt.',
+  gridNotGround:
+    'Die Rastereinheiten von {grid} sind keine Meter im Gelände, daher wurde kein Grundriss erstellt. Wände, Räume und Flächen würden in falscher Größe gezeichnet. Den Scan in ein lokales projiziertes System umprojizieren und erneut exportieren.',
   unitUnverified:
     'Die Koordinateneinheiten sind nicht geprüft, daher wurde kein Grundriss erstellt. Der Wandschnitt '
     + 'ist ein physisches Band {low} bis {high} m über dem Boden; ohne aufgelöste Längeneinheit würden diese Meter '

@@ -381,6 +381,14 @@ export function horizontalGroundRefusal(ctx: SpatialContext): string | null {
 }
 
 /**
+ * The Mercator grid whose units are not ground metres, or null on every other
+ * frame. For a surface that names the grid beside figures in source units.
+ */
+export function mercatorGridOfContext(ctx: SpatialContext): MercatorGrid | null {
+  return ctx.metricValidity === 'grid-only' ? ctx.mercatorGrid ?? 'Web Mercator' : null;
+}
+
+/**
  * Whether horizontal spans may be printed as ground metres and densities as
  * pts/m²: the linear unit is real AND the frame is a ground plane. A Web
  * Mercator grid or a geocentric frame declares metres yet fails the second

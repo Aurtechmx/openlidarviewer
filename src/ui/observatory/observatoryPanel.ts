@@ -51,11 +51,19 @@ export interface ObservatoryPanelInput {
   readonly voxelEdge?: number | null;
   /** Told whenever the field commits a new choice (or clears back to the default). */
   readonly onVoxelEdgeChange?: (edge: number | null) => void;
+  /** Metres per source unit of the scan, or null when it has none; names the unit of the voxel edge. */
+  readonly metresPerUnit?: () => number | null;
 }
 
 /** The voxel-edge field's accepted range, in metres, one voxel cube's side length. */
 export const VOXEL_EDGE_MIN_METRES = 0.05;
 export const VOXEL_EDGE_MAX_METRES = 10;
+
+/** The unit the voxel edge is named in. */
+export type VoxelEdgeUnit = 'm' | 'source units';
+
+/** Source units when the scan has no metre factor (an unknown unit or a Mercator grid). */
+export const voxelEdgeUnit = (metresPerUnit: number | null): VoxelEdgeUnit => (metresPerUnit === null ? 'source units' : 'm');
 
 let fieldSeq = 0;
 
@@ -64,27 +72,27 @@ let fieldSeq = 0;
  * shown. Zero, negative, non-numeric or out-of-range entries are rejected
  * back to the default, with a short reason to show under the field.
  */
-export function resolveVoxelEdgeInput(raw: string): { readonly value: number | null; readonly error: string | null } {
+export function resolveVoxelEdgeInput(raw: string, unit: VoxelEdgeUnit = 'm'): { readonly value: number | null; readonly error: string | null } {
   const trimmed = raw.trim();
   if (trimmed === '') return { value: null, error: null };
   const n = Number(trimmed);
   if (!Number.isFinite(n) || n < VOXEL_EDGE_MIN_METRES || n > VOXEL_EDGE_MAX_METRES) {
     return {
       value: null,
-      error: `Enter a voxel edge from ${VOXEL_EDGE_MIN_METRES} to ${VOXEL_EDGE_MAX_METRES} m. Using the default, ${DEFAULT_VOXEL_EDGE} m.`,
+      error: `Enter a voxel edge from ${VOXEL_EDGE_MIN_METRES} to ${VOXEL_EDGE_MAX_METRES} ${unit}. Using the default, ${DEFAULT_VOXEL_EDGE} ${unit}.`,
     };
   }
   return { value: n, error: null };
 }
 
 /** The voxel-edge field: label, number input, and an error line shown only on a rejected entry. */
-function voxelEdgeField(current: number | null, onChange: (edge: number | null) => void, disabled: boolean): HTMLElement {
+function voxelEdgeField(current: number | null, onChange: (edge: number | null) => void, disabled: boolean, unit: VoxelEdgeUnit): HTMLElement {
   const id = `olv-observatory-voxel-edge-${++fieldSeq}`;
   const input = el('input', {
     className: 'olv-observatory-voxel-edge-input',
     type: 'number',
-    ariaLabel: 'Voxel edge (m)',
-    tip: `Side length of one voxel cube, in metres. Default ${DEFAULT_VOXEL_EDGE} m.`,
+    ariaLabel: `Voxel edge (${unit})`,
+    tip: `Side length of one voxel cube, in ${unit === 'm' ? 'metres' : unit}. Default ${DEFAULT_VOXEL_EDGE} ${unit}.`,
   }) as HTMLInputElement;
   input.id = id;
   input.step = '0.05';
@@ -93,11 +101,11 @@ function voxelEdgeField(current: number | null, onChange: (edge: number | null) 
   input.placeholder = String(DEFAULT_VOXEL_EDGE);
   input.value = current !== null ? String(current) : '';
   input.disabled = disabled;
-  const label = el('label', { className: 'olv-render-label', text: 'Voxel edge (m)' });
+  const label = el('label', { className: 'olv-render-label', text: `Voxel edge (${unit})` });
   label.htmlFor = id;
   const error = el('p', { className: 'olv-observatory-voxel-edge-error' });
   input.addEventListener('change', () => {
-    const result = resolveVoxelEdgeInput(input.value);
+    const result = resolveVoxelEdgeInput(input.value, unit);
     error.textContent = result.error ?? '';
     if (result.error) input.value = '';
     onChange(result.value);
@@ -298,12 +306,14 @@ export function renderObservatoryPanel(
     /** The voxel edge chosen before the next run, in metres; omitted or null shows the field empty (the default applies). */
     readonly voxelEdge?: number | null;
     readonly onVoxelEdgeChange?: (edge: number | null) => void;
+    /** The unit the voxel edge is named in; metres when omitted. */
+    readonly voxelEdgeUnit?: VoxelEdgeUnit;
   },
 ): HTMLElement {
   const root = el('div', { className: 'olv-observatory-panel' });
   const head = labHeader('observatory', state.phase === 'committed' && state.outcome.status === 'ok' ? 2 : 1);
   root.append(head.element);
-  root.append(voxelEdgeField(actions.voxelEdge ?? null, actions.onVoxelEdgeChange ?? (() => { /* no-op: no caller to tell */ }), state.phase === 'running'));
+  root.append(voxelEdgeField(actions.voxelEdge ?? null, actions.onVoxelEdgeChange ?? (() => { /* no-op: no caller to tell */ }), state.phase === 'running', actions.voxelEdgeUnit ?? 'm'));
   const runBtn = el('button', { className: 'olv-observatory-run', type: 'button', text: 'Run Observatory', tip: 'Build the evidence ledger over this scan’s declared stations.' });
   runBtn.addEventListener('click', actions.run);
   root.append(runBtn);
@@ -499,6 +509,7 @@ export function openObservatoryPanel(input: ObservatoryPanelInput): ModalHandle 
       onExport: () => { void exportCurrent(input.runner.getState()); },
       onSliceLevel: setSliceLevel,
       voxelEdge: currentVoxelEdge,
+      ...(input.metresPerUnit ? { voxelEdgeUnit: voxelEdgeUnit(input.metresPerUnit()) } : {}),
       onVoxelEdgeChange: (edge) => { currentVoxelEdge = edge; input.onVoxelEdgeChange?.(edge); },
     }));
     void drawOverlay(input, input.runner.getState());

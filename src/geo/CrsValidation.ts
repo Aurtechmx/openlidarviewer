@@ -56,7 +56,9 @@
  * with no DOM / proj4 stubbing.
  */
 
-import { isLinearUnitKnown, unitColumnsWords, type ResolvedCrs } from './CoordinateTypes';
+import { epsgToProj4 } from '../convert/epsg';
+import { isLinearUnitKnown, resolvedFromCrsInfo, unitColumnsWords, type ResolvedCrs } from './CoordinateTypes';
+import type { CrsInfo } from '../io/crs';
 
 /** The verdict tags the inspector branches on. */
 export type CrsValidity =
@@ -72,18 +74,38 @@ export type CrsValidity =
 const WEB_MERCATOR_EPSG: ReadonlySet<number> = new Set([3857, 900913, 3785, 102100, 102113]);
 
 /**
- * Whether `crs` is Web Mercator: a known code, or a WKT / name that says
+ * Whether the CRS code, or a WKT or name, says Web Mercator:
  * Pseudo-Mercator, Popular Visualisation, Google Maps Global Mercator or, as
- * Esri writes it, Web_Mercator.
+ * Esri writes it, Web_Mercator or the method Mercator_Auxiliary_Sphere.
  */
-export function isWebMercator(crs: Pick<ResolvedCrs, 'epsg' | 'name' | 'wkt'>): boolean {
+function namesWebMercator(crs: Pick<ResolvedCrs, 'epsg' | 'name' | 'wkt'>): boolean {
   if (crs.epsg !== undefined && WEB_MERCATOR_EPSG.has(crs.epsg)) return true;
   const text = `${crs.name} ${crs.wkt ?? ''}`.toLowerCase();
-  return /pseudo[ -_]?mercator|(?:web|google maps global)[ _]mercator|popular[ _]visuali[sz]ation/.test(text);
+  return /pseudo[ -_]?mercator|(?:web|google[ _]maps[ _]global)[ _]mercator|mercator_auxiliary_sphere|popular[ _]visuali[sz]ation/.test(text);
 }
 
-/** A Mercator grid whose metres are not ground metres, by the name its refusal gives. */
-export type MercatorGrid = 'Web Mercator' | 'World Mercator' | 'PDC Mercator' | 'Mercator 41';
+/** The horizontal CRS of a WKT: the text before a vertical CRS or a datum shift, which list parameters of their own. */
+const horizontalWkt = (wkt: string): string => wkt.split(/ABRIDGEDTRANSFORMATION|VERT_?CS\s*\[|VERT(?:ICAL)?CRS\s*\[/i)[0]!;
+
+/** The semi-major axis in metres and the inverse flattening (0 for a sphere) of a WKT's ellipsoid, or null when it names none. */
+function ellipsoidOf(wkt: string): { readonly a: number; readonly rf: number } | null {
+  const m = /(?:SPHEROID|ELLIPSOID)\s*\[\s*"[^"]*"\s*,\s*([^\s,\]]+)\s*,\s*([^\s,\]]+)(?:\s*,\s*LENGTHUNIT\s*\[\s*"[^"]*"\s*,\s*([^\s,\]]+))?/i.exec(wkt);
+  return m && { a: Number(m[1]) * Number(m[3] ?? 1), rf: Number(m[2]) };
+}
+
+/** Whether a WKT's ellipsoid is not the size of the Earth, as on the Moon or Mars. */
+function isOtherBody(wkt: string): boolean {
+  const e = ellipsoidOf(wkt);
+  return e !== null && (e.a < 6.3e6 || e.a > 6.4e6);
+}
+
+/** Whether `crs` is Web Mercator on the Earth. */
+export function isWebMercator(crs: Pick<ResolvedCrs, 'epsg' | 'name' | 'wkt'>): boolean {
+  return namesWebMercator(crs) && !isOtherBody(crs.wkt ?? '');
+}
+
+/** A Mercator grid whose metres are not ground metres, by the name its refusal gives. A grid of another body is 'Mercator'. */
+export type MercatorGrid = 'Mercator' | 'Web Mercator' | 'World Mercator' | 'PDC Mercator' | 'Mercator 41';
 
 /**
  * The Mercator grids, other than Web Mercator, that cover an ocean or the
@@ -101,15 +123,21 @@ const WIDE_MERCATOR_GRIDS: ReadonlyArray<{ readonly grid: MercatorGrid; readonly
 ];
 
 /**
- * Whether a WKT is World Mercator by its parameters, whatever its name: a
- * normal-aspect Mercator with scale 1 on the equator, longitude 0 and no false
- * origin. A grid made for one area has an origin or a scale of its own.
+ * Whether a WKT is a whole-world Mercator by its parameters, whatever its
+ * name: a normal-aspect Mercator with scale 1 on the equator, longitude 0 and
+ * no false origin. A grid made for one area has an origin or a scale of its own.
  */
 function hasWorldMercatorParameters(wkt: string): boolean {
-  if (!/(?:PROJECTION|METHOD)\s*\[\s*"Mercator(?:_[12]SP| \(variant [AB]\))?"/i.test(wkt)) return false;
-  // A BOUNDCRS lists the parameters of its datum shift after the projection's.
-  return [...wkt.split(/ABRIDGEDTRANSFORMATION/i)[0]!.matchAll(/PARAMETER\s*\[\s*"([^"]*)"\s*,\s*([^\s,\]]+)/gi)]
+  const own = horizontalWkt(wkt);
+  if (!/(?:PROJECTION|METHOD)\s*\[\s*"Mercator(?:_[12]SP|_Variant_[AB]| \((?:variant [AB]|Spherical)\))?"/i.test(own)) return false;
+  return [...own.matchAll(/PARAMETER\s*\[\s*"([^"]*)"\s*,\s*([^\s,\]]+)/gi)]
     .every(([, name, value]) => Number(value) === (/scale/i.test(name!) ? 1 : 0));
+}
+
+/** Whether a Mercator WKT is computed on the sphere of radius 6378137 m, as Web Mercator is: by its ellipsoid, or by the PROJ text GDAL adds. */
+function onWebMercatorSphere(wkt: string): boolean {
+  const e = ellipsoidOf(wkt);
+  return (e?.a === 6378137 && e.rf === 0) || /\+a=6378137(?:\.0*)?\s+\+b=6378137(?:\.0*)?(?![\d.])/.test(wkt);
 }
 
 /**
@@ -119,25 +147,47 @@ function hasWorldMercatorParameters(wkt: string): boolean {
  * give null.
  */
 export function mercatorGridOf(crs: Pick<ResolvedCrs, 'epsg' | 'name' | 'wkt'>): MercatorGrid | null {
-  if (isWebMercator(crs)) return 'Web Mercator';
   const { epsg, wkt = '' } = crs;
-  const names = `${crs.name}\n${/PROJ(?:CS|CRS|ECTEDCRS)\s*\[\s*"([^"]*)"/i.exec(wkt)?.[1] ?? ''}`;
+  if (isOtherBody(wkt)) return namesWebMercator(crs) || hasWorldMercatorParameters(wkt) ? 'Mercator' : null;
+  if (namesWebMercator(crs)) return 'Web Mercator';
+  const names = `${crs.name}\n${projectedName(wkt)}`;
   const known = WIDE_MERCATOR_GRIDS.find((g) => (epsg !== undefined && g.codes.includes(epsg)) || g.name.test(names));
   if (known) return known.grid;
-  return hasWorldMercatorParameters(wkt) ? 'World Mercator' : null;
+  if (!hasWorldMercatorParameters(wkt)) return null;
+  return onWebMercatorSphere(wkt) ? 'Web Mercator' : 'World Mercator';
 }
+
+/** The name of the projected CRS in a WKT, or an empty string. */
+const projectedName = (wkt: string): string => /PROJ(?:CS|CRS|ECTEDCRS)\s*\[\s*"([^"]*)"/i.exec(wkt)?.[1] ?? '';
+
+/**
+ * EPSG codes of the world map grids that are not Web or World Mercator: the
+ * Caspian Sea, PDC and Mercator 41 grids, the EASE-Grid global grids, the
+ * equidistant cylindrical grids and Equal Earth, with their deprecated codes.
+ */
+const WORLD_MAP_EPSG: ReadonlySet<number> = new Set([
+  3349, 3388, 3410, 3752, 3786, 3832, 3975, 3994, 4087, 4088, 6933, 8857, 8858, 8859, 32662, 32663,
+]);
+
+/** Mercator grids made for one area, within 1% of true scale: NEIEZ and Brazil Mercator. */
+const LOCAL_MERCATOR_EPSG: ReadonlySet<number> = new Set([3000, 3001, 3002, 5329, 5330, 5331, 5641]);
 
 /**
  * Whether `crs` is a world map projection whose grid distance can be far from
- * the distance on the ground: Web Mercator, any other Mercator that is not
- * transverse or oblique, a cylindrical projection, Mollweide, Robinson or
- * Equal Earth. At latitude 60 a World Mercator metre is half a metre on the
- * ground.
+ * the distance on the ground: any Mercator that is not transverse, oblique or
+ * made for one area, a cylindrical projection, Mollweide, Robinson or Equal
+ * Earth. At latitude 60 a World Mercator metre is half a metre on the ground.
  */
 export function isWorldMapGrid(crs: Pick<ResolvedCrs, 'epsg' | 'name' | 'wkt'>): boolean {
-  if (isWebMercator(crs)) return true;
-  const text = `${crs.name} ${crs.wkt ?? ''}`.replace(/(?:transverse|oblique)[ _]mercator/gi, '');
-  return crs.epsg === 3395 || /mercator|cylindrical|plate[ _]carr|mollweide|robinson|equal[ _]earth/i.test(text);
+  const { epsg, wkt = '' } = crs;
+  if (mercatorGridOf(crs) !== null || (epsg !== undefined && WORLD_MAP_EPSG.has(epsg))) return true;
+  if (epsg !== undefined && LOCAL_MERCATOR_EPSG.has(epsg)) return false;
+  const names = `${crs.name}\n${projectedName(wkt)}`;
+  if (/(?:^|[^a-z])neiez(?![a-z])|brazil[ _]mercator/im.test(names)) return false;
+  // Robinson is also a county, so only the projection's own name counts.
+  if (/(?:world|sphere)[ _]robinson/i.test(names) || /(?:PROJECTION|METHOD)\s*\[\s*"Robinson"/i.test(wkt)) return true;
+  const text = `${crs.name} ${wkt}`.replace(/(?:transverse|oblique)[ _](?:mercator|cylindrical)/gi, '');
+  return /mercator|cylindrical|plate[ _]carr|mollweide|behrmann|equal[ _]earth/i.test(text);
 }
 
 /** The refusal reason for a Mercator grid. */
@@ -241,7 +291,9 @@ export function validateCrsForMeasurement(
           canDisplayMetric: false,
           canSaveMeasurement: false,
           reason: mercatorGridReason(mercator),
-          suggestion: 'Reproject to a conformal local CRS (UTM, state plane) before measuring.',
+          suggestion: crs.epsg !== undefined && epsgToProj4(crs.epsg) !== null
+            ? 'Reproject to a conformal local CRS (UTM, state plane) before measuring.'
+            : 'Reproject with PROJ, GDAL or PDAL to a conformal local CRS (UTM, state plane), then open the result.',
         };
       }
       // A projected kind is not a unit. With no known linear unit (the
@@ -352,4 +404,15 @@ export function crsCaveatLine(result: CrsValidationResult): string {
  */
 export function shouldBlockMetricHeadline(result: CrsValidationResult): boolean {
   return !result.canDisplayMetric;
+}
+
+/**
+ * The Mercator grid of a CRS as the verdict above decides it, or null when its
+ * units are ground metres, are unknown or are degrees. A record with no CRS
+ * name says nothing about its grid and gives null.
+ */
+export function mercatorGridOfCrs(crs: CrsInfo | ResolvedCrs | { readonly linearUnit?: string } | null | undefined): MercatorGrid | null {
+  if (!crs || !('name' in crs) || typeof crs.name !== 'string') return null;
+  const resolved = 'kind' in crs ? crs : resolvedFromCrsInfo(crs, 'las-vlr');
+  return resolved && validateCrsForMeasurement(resolved).validity === 'grid-only' ? mercatorGridOf(resolved) : null;
 }

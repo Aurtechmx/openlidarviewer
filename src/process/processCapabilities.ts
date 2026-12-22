@@ -26,6 +26,7 @@ import type {
   ScanFacts,
 } from './ProcessPlan';
 import { isLinearUnitKnown } from '../geo/CoordinateTypes';
+import { mercatorGridOfCrs, type MercatorGrid } from '../geo/CrsValidation';
 import { TRUNCATED_REASON } from '../io/truncation';
 import { untrustedClassesSentence } from './scanFacts';
 import { autoClassifyRefusal, fillUnclassifiedRefusal, type ClassActionRefusal, type ClassifyOfferCloud } from '../render/class/classifyOffer';
@@ -203,6 +204,10 @@ function classifyGaps(scan: ScanFacts): ProductCapability {
       'PARTIAL_COVERAGE',
     );
   }
+  const grid = gridOf(scan);
+  if (grid !== null) {
+    return cap(p, 'review', GRID_CODE, `Classification can be derived for inspection, but ${gridFact(grid)}, so its neighbourhood sizes are in source units.`);
+  }
   if (!isLinearUnitKnown(scan.crs)) {
     return cap(p, 'review', 'UNIT_UNKNOWN', 'Classification can be derived for inspection, but its physical neighbourhood and height thresholds cannot be normalized until the source unit is confirmed, so the same geometry in another unit may classify differently.');
   }
@@ -256,6 +261,24 @@ const AREA_LEAD = 'Only the drawn area was analysed';
 const RESIDENT_SURFACE_REASON =
   'A surface can be built from the resident streaming set for inspection. A whole-dataset product is withheld, because the resident set of a streamed scan changes with the view.';
 
+/** A Mercator grid whose units are not ground metres. */
+const GRID_CODE = 'GRID_NOT_GROUND';
+const gridOf = (scan: ScanFacts): MercatorGrid | null => mercatorGridOfCrs(scan.crs);
+const gridFact = (grid: MercatorGrid): string => `${grid} grid units are not ground metres`;
+
+/**
+ * The surface verdict on a Mercator grid, or null on any other frame. Terrain
+ * analysis scales a Web Mercator grid at the scan's latitude and refuses the
+ * other grids.
+ */
+function surfaceOnGrid(scan: ScanFacts, p: ProductId): ProductCapability | null {
+  const grid = gridOf(scan);
+  if (grid === null) return null;
+  return grid === 'Web Mercator'
+    ? cap(p, 'review', GRID_CODE, `${gridFact(grid)}. Distances on the surface are scaled to the ground at the scan's latitude.`)
+    : cap(p, 'blocked', GRID_CODE, `${gridFact(grid)}, so terrain analysis does not run on this grid. Reproject the scan to a local projected system first.`);
+}
+
 /** Bare-earth DTM — needs ground and full coverage; unit gates georeferenced use. */
 function dtm(scan: ScanFacts): ProductCapability {
   const p: ProductId = 'dtm';
@@ -270,6 +293,8 @@ function dtm(scan: ScanFacts): ProductCapability {
       'Only a sample of the scan was read, so a surface can be built for inspection but a whole-dataset product is withheld until the full cloud is analysed.',
     );
   }
+  const grid = surfaceOnGrid(scan, p);
+  if (grid !== null) return grid;
   if (!isLinearUnitKnown(scan.crs)) {
     return cap(p, 'review', 'UNIT_UNKNOWN', 'The linear unit is unconfirmed, so the surface can be built for inspection but its georeferenced export is withheld.');
   }
@@ -297,6 +322,8 @@ function dsm(scan: ScanFacts): ProductCapability {
       'Only a sample of the scan was read, so a surface can be built for inspection but a whole-dataset product is withheld until the full cloud is analysed.',
     );
   }
+  const grid = surfaceOnGrid(scan, p);
+  if (grid !== null) return grid;
   if (!isLinearUnitKnown(scan.crs)) {
     return cap(p, 'review', 'UNIT_UNKNOWN', 'The linear unit is unconfirmed, so the surface can be built for inspection but its georeferenced export is withheld.');
   }
@@ -321,6 +348,8 @@ function contours(scan: ScanFacts, dtmVerdict: ProductCapability): ProductCapabi
 /** Building footprints — need building points and a known unit (area is metric). */
 function buildingFootprints(scan: ScanFacts): ProductCapability {
   const p: ProductId = 'building-footprints';
+  const grid = gridOf(scan);
+  if (grid !== null) return cap(p, 'blocked', GRID_CODE, `${gridFact(grid)}, so a footprint area on it is not a ground area.`);
   if (!isLinearUnitKnown(scan.crs)) {
     return cap(p, 'blocked', 'UNIT_UNKNOWN', 'Footprint area is a metric quantity, so an unconfirmed linear unit blocks extraction.');
   }
@@ -355,6 +384,8 @@ function twoScanProduct(product: ProductId, inputs: ProcessInputs, noun: string)
   if (inputs.scans.length !== 2 || a == null || b == null) {
     return cap(product, 'blocked', 'NEED_TWO_SCANS', `${noun} needs exactly two loaded scans.`);
   }
+  const grid = gridOf(a) ?? gridOf(b);
+  if (grid !== null) return cap(product, 'blocked', GRID_CODE, `${noun} is a metric product, and ${gridFact(grid)}. Reproject the scan to a local projected system first.`);
   if (!isLinearUnitKnown(a.crs) || !isLinearUnitKnown(b.crs)) {
     return cap(product, 'blocked', 'UNIT_UNKNOWN', `${noun} is a metric product, so an unconfirmed linear unit on either scan blocks it.`);
   }

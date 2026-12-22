@@ -25,16 +25,22 @@ export interface ObservatoryLiveScans {
 
 export interface ObservatoryLiveCrs {
   crsRevision(): number;
-  context(): { readonly linearUnitToMetres: number; readonly linearUnitKnown: boolean };
+  context(): { readonly linearUnitToMetres: number; readonly linearUnitKnown: boolean; readonly horizontalMetricRefused?: boolean };
   /** The resolved CRS, read for export provenance (where the CRS came from). */
   current?(): CrsOriginInput | null;
+}
+
+/** Metres per source unit, or null when the unit is unknown or the frame's X and Y are not ground metres. */
+export function observatoryMetresPerUnit(crs: ObservatoryLiveCrs): number | null {
+  const ctx = crs.context();
+  return ctx.linearUnitKnown && !ctx.horizontalMetricRefused ? ctx.linearUnitToMetres : null;
 }
 
 export function observatoryLiveDeps(
   scans: ObservatoryLiveScans,
   crs: ObservatoryLiveCrs,
   buildTag: string,
-  /** The voxel edge chosen in the panel, in metres; omitted, null, zero, negative or non-finite all leave the runner's own default in place. */
+  /** The voxel edge chosen in the panel, in source units; omitted, null, zero, negative or non-finite all leave the runner's own default in place. */
   getVoxelEdge?: () => number | null,
 ): ObservatoryRunnerDeps {
   return {
@@ -43,12 +49,11 @@ export function observatoryLiveDeps(
     getCrsRevision: () => crs.crsRevision(),
     getCrs: () => crs.current?.() ?? null,
     buildOptions: () => {
-      const ctx = crs.context();
       const chosen = getVoxelEdge?.() ?? null;
       const voxelEdge = chosen !== null && Number.isFinite(chosen) && chosen > 0 ? chosen : undefined;
       return {
         filename: baseName(scans.activeCloud()?.name),
-        metresPerUnit: ctx.linearUnitKnown ? ctx.linearUnitToMetres : null,
+        metresPerUnit: observatoryMetresPerUnit(crs),
         buildTag,
         ...(voxelEdge !== undefined ? { voxelEdge } : {}),
       };

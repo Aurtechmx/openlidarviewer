@@ -20,7 +20,8 @@
  * against fakes.
  */
 import { truncationOf, truncationText, type Truncation } from '../io/truncation';
-import { verticalMetresPerUnit, type SpatialContext } from '../geo/SpatialContext';
+import { mercatorGridOfContext, verticalMetresPerUnit, type SpatialContext } from '../geo/SpatialContext';
+import { knownUnit } from '../units/units';
 import { classifyScanShape, type ScanShape, type SpaceKind } from '../terrain/scanShape';
 import {
   planScanRoute,
@@ -245,7 +246,7 @@ export function routeUnitFrame(
    * reference there by its WKT. Omitted, no `horizontalCrs` is offered.
    */
   resolved?: () => LayerCrs | null | undefined,
-): Pick<ScanRouteFramePort, 'linearUnitToMetres' | 'verticalUnitToMetres' | 'linearUnitKnown' | 'horizontalCrs'> {
+): Pick<ScanRouteFramePort, 'linearUnitToMetres' | 'verticalUnitToMetres' | 'linearUnitKnown' | 'groundGrid' | 'horizontalCrs'> {
   return {
     linearUnitToMetres: () => context().linearUnitToMetres,
     verticalUnitToMetres: () => {
@@ -255,6 +256,10 @@ export function routeUnitFrame(
     linearUnitKnown: () => {
       const c = context();
       return c.linearUnitKnown && c.verticalScaleState !== 'invalid';
+    },
+    groundGrid: () => {
+      const c = context();
+      return c.verticalScaleState === 'invalid' ? null : mercatorGridOfContext(c);
     },
     ...(resolved ? { horizontalCrs: () => hasHorizontalCrs(resolved()) } : {}),
   };
@@ -272,6 +277,8 @@ export interface ScanRouteFramePort {
    */
   verticalUnitToMetres(): number;
   linearUnitKnown(): boolean;
+  /** The Mercator grid the scan is on, when its units are not ground metres; absent or null otherwise. */
+  groundGrid?(): string | null;
   /**
    * Whether the resolved CRS fixes a horizontal reference. The routing gather
    * settles its up axis by the same rule (`gatherUpAxis.ts`): under one, a glTF
@@ -340,6 +347,8 @@ export interface SpaceExportContext {
   /** Metres per source unit on the VERTICAL axis; see {@link ScanRouteFramePort}. */
   readonly verticalUnitToMetres: number;
   readonly unitKnown: boolean;
+  /** The Mercator grid the scan is on, when its units are not ground metres. */
+  readonly groundGrid?: string;
   readonly targetId: string | null;
   readonly crsRevision: number;
   /** The clip box the figures were measured under; see {@link ScanRouteFramePort.clipKey}. */
@@ -390,6 +399,7 @@ interface ReportFrame {
   readonly unitToMetres: number;
   readonly verticalUnitToMetres: number;
   readonly unitKnown: boolean;
+  readonly groundGrid: string | null;
   readonly horizontal: boolean;
 }
 
@@ -544,11 +554,12 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
     unitToMetres: frame.linearUnitToMetres(),
     verticalUnitToMetres: frame.verticalUnitToMetres(),
     unitKnown: frame.linearUnitKnown(),
+    groundGrid: frame.groundGrid?.() ?? null,
     horizontal: frame.horizontalCrs?.() ?? false,
   });
   const sameFrame = (a: ReportFrame, b: ReportFrame): boolean =>
     a.unitToMetres === b.unitToMetres && a.verticalUnitToMetres === b.verticalUnitToMetres
-    && a.unitKnown === b.unitKnown && a.horizontal === b.horizontal;
+    && a.unitKnown === b.unitKnown && a.groundGrid === b.groundGrid && a.horizontal === b.horizontal;
 
   const clearPerScan = (): void => {
     streamingSettledRouted = false;
@@ -568,13 +579,15 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
     const unitToMetres = frame.linearUnitToMetres();
     const verticalUnitToMetres = frame.verticalUnitToMetres();
     const unitKnown = frame.linearUnitKnown();
-    const measured: ReportFrame = { unitToMetres, verticalUnitToMetres, unitKnown, horizontal: frame.horizontalCrs?.() ?? false };
+    const grid = frame.groundGrid?.() ?? null;
+    const measured: ReportFrame = { unitToMetres, verticalUnitToMetres, unitKnown, groundGrid: grid, horizontal: frame.horizontalCrs?.() ?? false };
     const space = spaceMetrics(points, {
       upAxis: shape.up,
       spaceKind,
       unitToMetres,
       verticalUnitToMetres,
       unitKnown,
+      ...(grid !== null ? { groundGrid: grid } : {}),
       hasRgb: inputs.hasRgb,
       sourcePointCount: inputs.totalPoints,
       densitySourceCount: inputs.densitySourceCount,
@@ -584,8 +597,9 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
     const object =
       spaceKind === 'object'
         ? objectMetrics(
-            positionsInMetres(points, resolveLinearUnitScale(unitToMetres, unitKnown), {
-              metresPerUnit: verticalUnitToMetres,
+            // On a Mercator grid the box is measured in the grid's unit on all three axes.
+            positionsInMetres(points, grid !== null ? knownUnit(1) : resolveLinearUnitScale(unitToMetres, unitKnown), {
+              metresPerUnit: grid !== null ? verticalUnitToMetres / unitToMetres : verticalUnitToMetres,
               axis: UP_AXIS_INDEX[shape.up],
             }),
             { sourcePointCount: inputs.densitySourceCount },
@@ -615,6 +629,7 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
       unitToMetres,
       verticalUnitToMetres,
       unitKnown,
+      ...(grid !== null ? { groundGrid: grid } : {}),
       upAxis: shape.up,
       basename: frame.basename() || 'scan',
       ...(combinedWith.length > 0 ? { combinedWith } : {}),

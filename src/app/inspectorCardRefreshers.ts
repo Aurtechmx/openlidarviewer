@@ -18,6 +18,7 @@ import { alignedFlags } from '../science/withheldCounts';
 import { truncationOf, type Truncation } from '../io/truncation';
 import type { Inspector } from '../ui/Inspector';
 import { isLinearUnitKnown } from '../geo/CoordinateTypes';
+import { mercatorGridOfCrs } from '../geo/CrsValidation';
 import { scanReportDensityPermitted } from '../analysis/modules/scanReport';
 import { captureProvenance } from '../diagnostics/captureProvenance';
 import {
@@ -149,6 +150,17 @@ type UnitCrs =
   | { readonly linearUnit?: string; readonly linearUnitToMetres?: number; readonly verticalUnitToMetres?: number }
   | null
   | undefined;
+
+/**
+ * Metres per source unit for the capture signals, or null when the frame has no
+ * known unit or is a Mercator grid, whose metres are not ground metres.
+ */
+export function captureMetresPerUnit(c: UnitCrs): number | null {
+  if (!c || !isLinearUnitKnown(c)) return null;
+  if (mercatorGridOfCrs(c) !== null) return null;
+  const f = c.linearUnitToMetres;
+  return typeof f === 'number' && Number.isFinite(f) && f > 0 ? f : null;
+}
 
 /**
  * The bbox spans `[x, y, z]` in METRES, or `undefined` under the same
@@ -289,10 +301,7 @@ export function createInspectorCardRefreshers(
    */
   function captureUnitAuthority(): { readonly metresPerUnit: number | null } | undefined {
     if (!resolvedCrs) return undefined;
-    const c = resolvedCrs();
-    if (!c || !isLinearUnitKnown(c)) return { metresPerUnit: null };
-    const f = c.linearUnitToMetres;
-    return { metresPerUnit: typeof f === 'number' && Number.isFinite(f) && f > 0 ? f : null };
+    return { metresPerUnit: captureMetresPerUnit(resolvedCrs()) };
   }
 
   function refreshProvenance(

@@ -17,6 +17,7 @@
 
 import type { ScanFacts } from './ProcessPlan';
 import { isLinearUnitKnown } from '../geo/CoordinateTypes';
+import { mercatorGridOfCrs } from '../geo/CrsValidation';
 
 export interface DualCompleteness {
   readonly subjectComplete: boolean;
@@ -27,7 +28,8 @@ export interface DualCompleteness {
 export function dualCompletenessOf(scan: ScanFacts): DualCompleteness {
   return {
     subjectComplete: scan.coverage === 'full',
-    supportComplete: scan.groundClassified && isLinearUnitKnown(scan.crs),
+    supportComplete: scan.groundClassified && isLinearUnitKnown(scan.crs)
+      && mercatorGridOfCrs(scan.crs) === null,
   };
 }
 

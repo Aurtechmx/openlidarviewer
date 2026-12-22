@@ -654,10 +654,11 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
 
 /**
  * Metres per source unit for the profile section, or null when there is no
- * honest factor: the linear unit is unknown, or the CRS is geographic, where
- * X and Y are degrees and the linear factor does not apply to them.
+ * honest factor: the linear unit is unknown, the CRS is geographic, where
+ * X and Y are degrees and the linear factor does not apply to them, or the
+ * frame refuses horizontal ground distances, as a Mercator grid does.
  */
-export function profileMetresPerUnit(ctx: { readonly linearUnitKnown: boolean; readonly linearUnitToMetres: number; readonly isGeographic: boolean }): number | null {
-  if (ctx.isGeographic) return null;
+export function profileMetresPerUnit(ctx: { readonly linearUnitKnown: boolean; readonly linearUnitToMetres: number; readonly isGeographic: boolean; readonly horizontalMetricRefused?: boolean }): number | null {
+  if (ctx.isGeographic || ctx.horizontalMetricRefused) return null;
   return ctx.linearUnitKnown === true ? ctx.linearUnitToMetres : null;
 }

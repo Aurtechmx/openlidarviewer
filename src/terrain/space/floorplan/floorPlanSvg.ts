@@ -88,6 +88,7 @@ export function planNoteText(n: FloorPlanNote, w: PlanWords = words): string {
   switch (n.code) {
     case 'too-few': return t('tooFew', { n: int(n.n), min: int(n.min) });
     case 'unit-unverified': return t('unitUnverified', { low: fx(0.7, 1), high: fx(1.8, 1) });
+    case 'grid-not-ground': return t('gridNotGround', { grid: n.grid });
     case 'no-wall-height': return t('noWallHeight');
     case 'slice-sparse': return t('sliceSparse');
     case 'no-outline': return t('noOutline');

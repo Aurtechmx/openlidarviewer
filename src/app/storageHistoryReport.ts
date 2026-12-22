@@ -13,7 +13,7 @@
  * a user unit override changes which candidate grids are tested.
  */
 import type { PointCloud } from '../model/PointCloud';
-import type { SpatialContext } from '../geo/SpatialContext';
+import { mercatorGridOfContext, type SpatialContext } from '../geo/SpatialContext';
 import { sourcePositions } from '../model/pointFrames';
 import type { StorageHistoryOutcome } from '../analysis/storageHistoryRow';
 import { MAX_RECOVERED_POINTS, MIN_POINTS, type StorageHistoryRequest } from '../science/storageHistory';
@@ -48,6 +48,10 @@ export function storageHistoryRefusal(cloud: StorageHistoryCloud, ctx: SpatialCo
   return null;
 }
 
+/** Metres per source unit for the grid test, or null when the unit is unknown or is not a ground unit. */
+const unitOf = (ctx: SpatialContext | undefined): number | null =>
+  ctx && ctx.linearUnitKnown && mercatorGridOfContext(ctx) === null ? ctx.linearUnitToMetres : null;
+
 /**
  * The worker request for `cloud`: the local X and Y of every point, strided to at most
  * `MAX_RECOVERED_POINTS`, with the header grid and the frame's metres per unit (null when
@@ -69,7 +73,7 @@ export function storageHistoryRequest(cloud: PointCloud, ctx: SpatialContext | u
     sourceOrigin: [cloud.sourceOrigin[0], cloud.sourceOrigin[1]],
     scale: [q.scale[0], q.scale[1]],
     offset: [q.offset[0], q.offset[1]],
-    unitToMetres: ctx?.linearUnitKnown ? ctx.linearUnitToMetres : null,
+    unitToMetres: unitOf(ctx),
   };
 }
 
@@ -84,7 +88,7 @@ export function storageHistoryFor(
 ): StorageHistoryOutcome {
   const refusal = storageHistoryRefusal(cloud, ctx);
   if (refusal) return { kind: 'not-tested', reason: refusal };
-  const key = ctx?.linearUnitKnown ? String(ctx.linearUnitToMetres) : 'unknown-unit';
+  const key = String(unitOf(ctx) ?? 'unknown-unit');
   let byUnit = cache.get(cloud);
   if (!byUnit) { byUnit = new Map(); cache.set(cloud, byUnit); }
   let entry = byUnit.get(key);

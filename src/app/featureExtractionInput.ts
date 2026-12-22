@@ -25,6 +25,7 @@
  */
 
 import { isLinearUnitKnown } from '../geo/CoordinateTypes';
+import { mercatorGridOfCrs } from '../geo/CrsValidation';
 import type { PointCloud } from '../model/PointCloud';
 import type { BuildingPoint, FootprintGrid } from '../features/buildingFootprints';
 import type { Vec3 } from '../features/conductors';
@@ -86,13 +87,26 @@ function nominalSpacing(
  * MISSING crs must read as unknown, not as metres. Guarding on `linearUnit` alone
  * would let a null crs pass as known (the fail-open trap the measurement surface
  * has hit before), so the crs presence and the positive factor are both checked.
+ * A Mercator grid whose metres are not ground metres reads as unknown.
  */
 function unitOf(cloud: PointCloud): LinearUnitScale {
   const crs = cloud.metadata?.crs;
-  if (crs != null && isLinearUnitKnown(crs) && crs.linearUnitToMetres > 0) {
+  if (crs != null && isLinearUnitKnown(crs) && crs.linearUnitToMetres > 0 && !onMercatorGrid(cloud)) {
     return knownUnit(crs.linearUnitToMetres);
   }
   return unknownUnit();
+}
+
+const onMercatorGrid = (cloud: PointCloud): boolean =>
+  mercatorGridOfCrs(cloud.metadata?.crs) !== null;
+
+/** The height unit of a cloud on a Mercator grid, whose X and Y have no ground unit; null on any other frame. */
+function declaredHeightUnit(cloud: PointCloud): LinearUnitScale | null {
+  const crs = cloud.metadata?.crs;
+  if (!crs || !onMercatorGrid(cloud)) return null;
+  // An 'unknown' vertical unit with no factor was declared but could not be read.
+  const v = crs.verticalUnitToMetres ?? (crs.verticalLinearUnit === 'unknown' ? NaN : crs.linearUnitToMetres);
+  return Number.isFinite(v) && v > 0 ? knownUnit(v) : null;
 }
 
 /**
@@ -151,7 +165,8 @@ export function buildFeatureExtractionInput(
   // Vertical falls back to horizontal, so a caller that knows nothing about
   // compound units gets exactly the previous answer.
   const vFactor = unitAuthority?.verticalMetresPerUnit;
-  const verticalUnit = vFactor != null && vFactor > 0 ? knownUnit(vFactor) : unit;
+  const verticalUnit = vFactor != null && vFactor > 0 ? knownUnit(vFactor)
+    : unitAuthority ? unit : declaredHeightUnit(cloud) ?? unit;
 
   const zUp = frame.axis === 'z';
   // The second horizontal axis by up axis; the first is always x.

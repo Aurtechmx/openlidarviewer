@@ -44,6 +44,7 @@ import type { PreflightActionHost } from './preflightActions';
 import type { PreflightActionRunner, PreflightView } from './toolPreflightRuntime';
 import { loadToolPreflight } from '../lazyChunks';
 import { isLinearUnitKnown } from '../geo/CoordinateTypes';
+import { mercatorGridOfCrs } from '../geo/CrsValidation';
 import { medianNeighbourSpacing } from '../terrain/objectMetrics';
 import { isWithheld, withheldCount } from '../science/withheldPolicy';
 import { spacingInHorizontalUnits } from '../units/units';
@@ -289,12 +290,12 @@ export function signalsFromLive(a: LiveScanAccessors): RawScanSignals | null {
   // Median spacing, in METRES: the memoised probe over the static cloud's
   // positions, scaled by the resolved unit. Withheld (leaving the QA check at
   // its honest "not measured" review) for a streaming scan, an absent data
-  // read, an unknown linear unit, or a probe that measured nothing. A throwing
+  // read, an unknown linear unit, a Mercator grid, or a probe that measured nothing. A throwing
   // read also withholds it rather than costing the whole signal set.
   let medianSpacing: number | undefined;
   let spacingPointsRead: number | undefined;
   let spacingWithheld: SpacingWithheld | undefined;
-  if (!isStreaming && crs != null && isLinearUnitKnown(crs)) {
+  if (!isStreaming && crs != null && isLinearUnitKnown(crs) && mercatorGridOfCrs(crs) === null) {
     try {
       const data = a.getActiveCloudData?.();
       const u2m = crs.linearUnitToMetres;

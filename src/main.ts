@@ -1937,7 +1937,7 @@ function newObjectPanel(
       // tracing (see FLOORPLAN_GATHER_POINTS).
       floorPlan = extractFloorPlan(floorPlanPositions(viewer, ctx, FLOORPLAN_GATHER_POINTS), {
         upAxis: ctx.upAxis,
-        unitToMetres: ctx.unitToMetres, verticalUnitToMetres: ctx.verticalUnitToMetres, unitKnown: ctx.unitKnown,
+        unitToMetres: ctx.unitToMetres, verticalUnitToMetres: ctx.verticalUnitToMetres, unitKnown: ctx.unitKnown, groundGrid: ctx.groundGrid,
         maxSamples: FLOORPLAN_GATHER_POINTS,
         ...FLOORPLAN_OPTIONS,
         // User-tunable wall-snapping + adaptive-band selections from the panel
@@ -1973,7 +1973,7 @@ function newObjectPanel(
     // tracing (see FLOORPLAN_GATHER_POINTS).
     const plan = extractFloorPlan(floorPlanPositions(viewer, ctx, FLOORPLAN_GATHER_POINTS), {
       upAxis: ctx.upAxis,
-      unitToMetres: ctx.unitToMetres, verticalUnitToMetres: ctx.verticalUnitToMetres, unitKnown: ctx.unitKnown,
+      unitToMetres: ctx.unitToMetres, verticalUnitToMetres: ctx.verticalUnitToMetres, unitKnown: ctx.unitKnown, groundGrid: ctx.groundGrid,
       maxSamples: FLOORPLAN_GATHER_POINTS,
       ...FLOORPLAN_OPTIONS,
       // User-tunable wall-snapping + adaptive-band selections from the panel

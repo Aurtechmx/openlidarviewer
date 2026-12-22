@@ -40,6 +40,13 @@ const esriMerc = (name: string, lon: number, parallel: number, fe = 0, fn = 0, m
 const wkt2Merc = (name: string, lon: number, k: number, fe = 0, fn = 0): string =>
   `PROJCRS["${name}",BASEGEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]]],CONVERSION["c",METHOD["Mercator (variant A)",ID["EPSG",9804]],PARAMETER["Latitude of natural origin",0,ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8801]],PARAMETER["Longitude of natural origin",${lon},ANGLEUNIT["degree",0.0174532925199433],ID["EPSG",8802]],PARAMETER["Scale factor at natural origin",${k},SCALEUNIT["unity",1],ID["EPSG",8805]],PARAMETER["False easting",${fe},LENGTHUNIT["metre",1],ID["EPSG",8806]],PARAMETER["False northing",${fn},LENGTHUNIT["metre",1],ID["EPSG",8807]]],CS[Cartesian,2],AXIS["(E)",east,ORDER[1],LENGTHUNIT["metre",1]],AXIS["(N)",north,ORDER[2],LENGTHUNIT["metre",1]]]`;
 
+/** `wkt` on a sphere of radius `r` metres in place of the WGS 84 ellipsoid. */
+const onSphere = (wkt: string, r: number): string => wkt.replace(/6378137(?:\.0)?,298\.257223563/, `${r},0`);
+/** The spherical method of WKT2, which states no scale factor. */
+const sphericalMerc = (name: string): string =>
+  wkt2Merc(name, 0, 1).replace('Mercator (variant A)",ID["EPSG",9804]', 'Mercator (Spherical)",ID["EPSG",1026]')
+    .replace(/PARAMETER\["Scale factor at natural origin".*?8805\]\],/, '');
+
 /** Refused, by the grid named in the reason. The scale range over the area of use is in the label. */
 const REFUSED: ReadonlyArray<readonly [string, ResolvedCrs, string]> = [
   ['EPSG:3395, scale 1.00 to 9.54', byCode(3395), 'World Mercator'],
@@ -65,6 +72,21 @@ const REFUSED: ReadonlyArray<readonly [string, ResolvedCrs, string]> = [
   ['3857 as Esri WKT', byWkt(esriMerc('WGS_1984_Web_Mercator_Auxiliary_Sphere', 0, 0, 0, 0, 'Mercator_Auxiliary_Sphere')), 'Web Mercator'],
   ['900913 by name', byCode(undefined, 'Google Maps Global Mercator'), 'Web Mercator'],
   ['102113 as Esri WKT', byWkt(esriMerc('WGS_1984_Web_Mercator', 0, 0)), 'Web Mercator'],
+  ['no name, with a vertical CRS after it, Esri', byWkt(`COMPD_CS["unknown",${esriMerc('unknown', 0, 0)},VERTCS["unknown",VDATUM["unknown"],PARAMETER["Vertical_Shift",0.0],PARAMETER["Direction",1.0],UNIT["Meter",1.0]]]`), 'World Mercator'],
+  ['no name, vertical CRS joined by a comma, Esri', byWkt(`${esriMerc('unknown', 0, 0)},VERTCS["EGM96_Geoid",VDATUM["EGM96_Geoid"],PARAMETER["Vertical_Shift",0.0],PARAMETER["Direction",1.0],UNIT["Meter",1.0]]`), 'World Mercator'],
+  ['900913 as Esri WKT', byWkt(esriMerc('Google_Maps_Global_Mercator', 0, 0)), 'Web Mercator'],
+  ['+proj=webmerc as Esri WKT', byWkt(esriMerc('unknown', 0, 0, 0, 0, 'Mercator_Auxiliary_Sphere')), 'Web Mercator'],
+  ['+proj=webmerc as GDAL WKT1', byWkt(merc1sp('unknown', 0, 1, 0, 0, ',EXTENSION["PROJ4","+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +wktext +no_defs"]')), 'Web Mercator'],
+  ['no name, sphere of radius 6378137, WKT1', byWkt(onSphere(merc1sp('unknown', 0, 1), 6378137)), 'Web Mercator'],
+  ['no name, sphere of radius 6378137, Esri', byWkt(onSphere(esriMerc('unknown', 0, 0), 6378137)), 'Web Mercator'],
+  ['no name, sphere of radius 6378137, WKT2', byWkt(onSphere(wkt2Merc('unknown', 0, 1), 6378137)), 'Web Mercator'],
+  ['no name, sphere of radius 6371000', byWkt(onSphere(merc1sp('unknown', 0, 1), 6371000)), 'World Mercator'],
+  ['IAU_2015:39990, Earth, as Esri WKT', byWkt(onSphere(esriMerc('Earth_2015_-_Sphere_Ocentric_Mercator', 0, 0, 0, 0, 'Mercator_Variant_A').replace('"Standard_Parallel_1",0', '"Scale_Factor",1.0'), 6378136.6)), 'World Mercator'],
+  ['IAU_2015:39990, Earth, as WKT2', byWkt(onSphere(sphericalMerc('Earth (2015) - Sphere / Ocentric / Mercator'), 6378136.6)), 'World Mercator'],
+  ['IAU_2015:30190, Moon, as GDAL WKT1', byWkt(onSphere(merc1sp('Moon (2015) - Sphere / Ocentric / Mercator', 0, 1), 1737400)), 'Mercator'],
+  ['IAU_2015:30190, Moon, as Esri WKT', byWkt(onSphere(esriMerc('Moon_2015_-_Sphere_Ocentric_Mercator', 0, 0, 0, 0, 'Mercator_Variant_A').replace('"Standard_Parallel_1",0', '"Scale_Factor",1.0'), 1737400)), 'Mercator'],
+  ['IAU_2015:49990, Mars, as WKT2', byWkt(onSphere(sphericalMerc('Mars (2015) - Sphere / Ocentric / Mercator'), 3396190)), 'Mercator'],
+  ['a Web Mercator of Mars', byWkt(onSphere(esriMerc('Mars_2000_Web_Mercator', 0, 0, 0, 0, 'Mercator_Auxiliary_Sphere'), 3396190)), 'Mercator'],
 ];
 
 describe('Mercator grids of an ocean or the world', () => {
@@ -85,6 +107,22 @@ describe('Mercator grids of an ocean or the world', () => {
   });
 });
 
+describe('what a refused grid is told to do', () => {
+  const next = (crs: ResolvedCrs): string => validateCrsForMeasurement(crs).suggestion;
+
+  it.each([3395, 3857])('EPSG:%i, which the Export panel can reproject', (epsg) => {
+    expect(next(byCode(epsg))).toBe('Reproject to a conformal local CRS (UTM, state plane) before measuring.');
+  });
+
+  it.each([
+    ['EPSG:3832', byCode(3832)], ['EPSG:3349', byCode(3349)], ['EPSG:3994', byCode(3994)], ['EPSG:3752', byCode(3752)],
+    ['ESRI:54004', byCode(54004)], ['no code', byWkt(merc1sp('unnamed', 0, 1))],
+    ['the Moon', byWkt(onSphere(merc1sp('Moon', 0, 1), 1737400))],
+  ] as const)('%s, which it cannot, is sent to another tool', (_label, crs) => {
+    expect(next(crs)).toBe('Reproject with PROJ, GDAL or PDAL to a conformal local CRS (UTM, state plane), then open the result.');
+  });
+});
+
 const WGS84_TM = `PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",0],PARAMETER["scale_factor",1],PARAMETER["false_easting",0],PARAMETER["false_northing",0],UNIT["metre",1]`;
 /** Grids made for one area. The scale range over the area of use, from PROJ, is in the label. */
 const MEASURED: ReadonlyArray<readonly [string, ResolvedCrs]> = [
@@ -100,6 +138,7 @@ const MEASURED: ReadonlyArray<readonly [string, ResolvedCrs]> = [
   ['NEIEZ as WKT2', byWkt(wkt2Merc('Batavia / NEIEZ', 110, 0.997, 3900000, 900000))],
   ['NEIEZ as Esri WKT', byWkt(esriMerc('Batavia_NEIEZ', 110, 4.45405154589748, 3900000, 900000))],
   ['Brazil Mercator as Esri WKT', byWkt(esriMerc('SIRGAS_2000_Brazil_Mercator', -43, -2, 5000000, 10000000))],
+  ['NEIEZ with a vertical CRS', byWkt(`COMPD_CS["site",${merc1sp('Batavia / NEIEZ', 110, 0.997, 3900000, 900000)},VERT_CS["Height",VERT_DATUM["Unknown",2005],UNIT["metre",1],AXIS["Up",UP]]]`)],
   ['a site grid on a Mercator with its own origin', byWkt(merc1sp('Site grid', 104, 1, 50000, 50000))],
   ['UTM', byCode(32632, 'WGS 84 / UTM zone 32N')],
   ['a transverse Mercator with every offset zero', byWkt(`PROJCS["Site grid",${WGS84},${WGS84_TM}]`)],

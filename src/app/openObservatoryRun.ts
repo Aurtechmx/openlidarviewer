@@ -12,7 +12,7 @@ import { createObservatoryRunner, type ObservatoryRunner, type ObservatoryRunner
 import { loadObservatoryPanel } from '../lazyChunks';
 import type { ObservatoryOverlayHost } from '../render/ObservatoryOverlay';
 import type { ObservatoryCloudInput } from './observatoryFromCloud';
-import { observatoryLiveDeps, type ObservatoryLiveCrs, type ObservatoryLiveScans } from './observatoryLiveDeps';
+import { observatoryLiveDeps, observatoryMetresPerUnit, type ObservatoryLiveCrs, type ObservatoryLiveScans } from './observatoryLiveDeps';
 import { announceObservatoryRunner, takeResultReopen } from './results/resultSignals';
 
 export interface ObservatoryEntryDeps {
@@ -75,6 +75,7 @@ export async function openObservatoryRun(deps: ObservatoryEntryDeps, rerun = fal
     overlayHost: deps.overlayHost(),
     worldToLocal: worldToLocalOf(deps.scans.activeCloud()),
     voxelEdge: voxelEdgeOverride,
+    metresPerUnit: () => observatoryMetresPerUnit(deps.crs),
     onVoxelEdgeChange: (edge) => { voxelEdgeOverride = edge; },
   });
   // A shelf Focus shows the committed run as it is; nothing recomputes.

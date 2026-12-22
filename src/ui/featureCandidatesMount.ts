@@ -100,10 +100,10 @@ export interface MountedFeatureCandidates {
   readonly dispose: () => void;
 }
 
-/** A source-unit measure, plus its metric twin only when the unit is known. */
-function measure(source: number, metric: number | null, unitSuffix: string): string {
-  const s = source.toFixed(2);
-  return metric === null ? `${s} ${unitSuffix} (source unit)` : `${metric.toFixed(2)} ${unitSuffix}`;
+/** A length or area in metres, or in source units when it has no metric value. */
+export function measureText(source: number, metric: number | null, unitSuffix: 'm' | 'm²'): string {
+  if (metric !== null) return `${metric.toFixed(2)} ${unitSuffix}`;
+  return `${source.toFixed(2)} ${unitSuffix === 'm²' ? '(square source units)' : '(source units)'}`;
 }
 
 /**
@@ -317,7 +317,7 @@ function renderBuildingSection(
     row.append(
       el('div', {
         className: 'olv-feature-measure',
-        text: `Area ${measure(b.areaSource, b.areaM2, 'm²')} · ${b.cellCount} cells`,
+        text: `Area ${measureText(b.areaSource, b.areaM2, 'm²')} · ${b.cellCount} cells`,
       }),
     );
     row.append(statusChips(b.id, review, row));
@@ -453,7 +453,7 @@ function renderConductorSection(
     row.append(
       el('div', {
         className: 'olv-feature-measure',
-        text: `Span ${measure(c.spanSource, c.spanM, 'm')} · sag ${measure(c.sagSource, c.sagM, 'm')} · linearity ${c.linearity.toFixed(3)} · RMS ${measure(c.residualRmsSource, c.residualRmsM, 'm')}`,
+        text: `Span ${measureText(c.spanSource, c.spanM, 'm')} · sag ${measureText(c.sagSource, c.sagM, 'm')} · linearity ${c.linearity.toFixed(3)} · RMS ${measureText(c.residualRmsSource, c.residualRmsM, 'm')}`,
       }),
     );
     row.append(statusChips(c.id, review, row));

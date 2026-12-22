@@ -30,7 +30,8 @@ import type {
   GroundVisibilityBucket,
   CoverageBucket,
 } from '../terrain/datasetIntelligence';
-import { isLinearUnitKnown } from '../geo/CoordinateTypes';
+import { isLinearUnitKnown, type ResolvedCrs } from '../geo/CoordinateTypes';
+import { refusesHorizontalGround, validateCrsForMeasurement } from '../geo/CrsValidation';
 import { derivedSupportText } from '../render/class/classifyCopy';
 import { producerClassesEditedInViewer, type ClassOriginFacts } from '../model/PointCloud';
 import { CLASSES_EDITED_IN_VIEWER_LABEL } from '../export/clearedClassNote';
@@ -362,14 +363,17 @@ function formatArea(m2: number | undefined): string | null {
  * `spanX`/`spanY` are horizontal extents in the source CRS's linear unit. The
  * area is returned only when that unit is known: an unknown unit would report a
  * raw span² as if it were metres — a foot grid reads ~10.76x too large — so
- * this fails closed and the caller shows no area rather than a wrong one.
+ * this fails closed and the caller shows no area rather than a wrong one. A
+ * frame whose X and Y are not ground metres (a Web or World Mercator grid, a
+ * geocentric frame) states no area either.
  */
 export function footprintAreaM2(
   spanX: number,
   spanY: number,
-  crs: { readonly linearUnit: string; readonly linearUnitToMetres?: number } | null | undefined,
+  crs: ResolvedCrs | { readonly linearUnit: string; readonly linearUnitToMetres?: number } | null | undefined,
 ): number | undefined {
   if (!crs || !isLinearUnitKnown(crs)) return undefined;
+  if ('kind' in crs && refusesHorizontalGround(validateCrsForMeasurement(crs).validity)) return undefined;
   const toM = crs.linearUnitToMetres ?? 1;
   const area = spanX * spanY * toM * toM;
   return Number.isFinite(area) && area > 0 ? area : undefined;

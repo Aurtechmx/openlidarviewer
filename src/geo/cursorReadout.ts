@@ -46,7 +46,7 @@ import { heightRowLabel, makePointInfo, worldCoordLabels } from '../render/point
 import type { ConversionResult, ConverterMethod } from './CoordinateConverter';
 import type { GeographicPoint, ResolvedCrs } from './CoordinateTypes';
 import type { SpatialContext, SpatialUpAxis } from './SpatialContext';
-import { spatialContextFrom } from './SpatialContext';
+import { mercatorGridOfContext, spatialContextFrom } from './SpatialContext';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Which CRS the readout is allowed to read
@@ -270,17 +270,20 @@ export function cursorReadout(input: CursorReadoutInput): CursorReadout {
 
   const status = frameStatus(ctx);
   const crsLabel = ctx.epsg !== undefined ? `EPSG:${ctx.epsg}` : ctx.crsName;
+  // A Mercator grid's metre is not a ground metre, so its X and Y name no unit.
+  const grid = mercatorGridOfContext(ctx);
+  const known = ctx.linearUnitKnown && grid === null;
   const unit: CursorUnitReadout = {
     token: ctx.linearUnit,
     // The placeholder factor an unknown unit carries is not a measurement.
-    metresPerUnit: ctx.linearUnitKnown ? ctx.linearUnitToMetres : null,
-    label: unitLabel(ctx.linearUnit),
+    metresPerUnit: known ? ctx.linearUnitToMetres : null,
+    label: grid === null ? unitLabel(ctx.linearUnit) : null,
     suffix: labels.xUnit,
-    known: ctx.linearUnitKnown,
+    known,
   };
-  const unitNote = ctx.linearUnitKnown
-    ? null
-    : 'source units, no linear unit declared';
+  const unitNote = grid !== null
+    ? `${grid} grid units, not ground metres`
+    : known ? null : 'source units, no linear unit declared';
 
   const position = positionReadout(input, ctx, labels, crs);
   // RULE 5. Only a conversion that ran, succeeded, and consumed the frame's

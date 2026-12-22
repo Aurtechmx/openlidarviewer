@@ -27,10 +27,12 @@ import { formatPrecisionMetres, precisionGradeLabel } from '../geo/inMemoryPreci
 
 /**
  * The `In-memory resolution` headline plus the advanced `Quantization basis`
- * diagnostic, in that order, for an already-measured estimate.
+ * diagnostic, in that order, for an already-measured estimate. `grid` names the
+ * Mercator grid the scan is on, whose units are not ground metres: the step is
+ * then in source units and not graded.
  */
-export function inMemoryPrecisionRows(precision: InMemoryPrecision): AnalysisRow[] {
-  const pm = precision.metres;
+export function inMemoryPrecisionRows(precision: InMemoryPrecision, grid: string | null = null): AnalysisRow[] {
+  const pm = grid === null ? precision.metres : null;
   return [
     pm
       ? {
@@ -47,7 +49,7 @@ export function inMemoryPrecisionRows(precision: InMemoryPrecision): AnalysisRow
           label: 'In-memory resolution',
           value:
             `${precision.worstCaseSpacing.toPrecision(3)} (source units) worst case: `
-            + 'no linear unit declared, not graded',
+            + `${grid === null ? 'no linear unit declared' : `${grid} grid units are not ground metres`}, not graded`,
           status: 'warn',
         },
     {

@@ -246,6 +246,7 @@ const PERMISSIVE: ReadonlySet<PreflightActionId> = new Set([
  */
 const ACTIONS_BY_PRODUCT_CODE: Readonly<Record<string, readonly PreflightActionId[]>> = {
   UNIT_UNKNOWN: ['set-coordinate-system', 'continue-exploratory'],
+  GRID_NOT_GROUND: ['continue-exploratory'],
   RESIDENT_ONLY: ['await-full-coverage', 'continue-resident-only'],
   // No 'await-full-coverage': a sample is what the read returned under its
   // budget or stride, so waiting completes nothing. Re-reading the scan is

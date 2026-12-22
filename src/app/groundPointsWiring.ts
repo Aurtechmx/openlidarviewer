@@ -7,6 +7,7 @@
 import type { PointCloud } from '../model/PointCloud';
 import type { SessionSourceDeps } from './projectFrame';
 import { sha256Hex } from './comparePair';
+import { mercatorGridOfCrs } from '../geo/CrsValidation';
 import { cloudFileOf } from '../io/sourceFiles';
 import { readLasFileHeader } from '../io/lasRecordWalk';
 import { triggerDownload } from '../io/download';
@@ -44,7 +45,8 @@ export async function exportGroundPoints(shell: GroundPointsShell): Promise<void
   const q = (k: number) => ({ scale: header.scale[k]!, offset: header.offset[k]! });
   const ladder = SPACING_LADDER.filter((s) => spacingInRecordUnits(s, q(0), q(1)).ok);
   if (ladder.length === 0) return shell.toast('None of the offered spacings is a whole number of the file\'s coordinate steps.');
-  const unitLabel = UNIT_LABEL[crs.linearUnit] ?? crs.linearUnit;
+  // A Mercator grid's metre is not a ground metre, so a spacing on it is in source units.
+  const unitLabel = mercatorGridOfCrs(crs) !== null ? 'source units' : UNIT_LABEL[crs.linearUnit] ?? crs.linearUnit;
 
   openGroundPointsDialog({
     sourceName: file.name,

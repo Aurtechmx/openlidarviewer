@@ -46,6 +46,7 @@ import {
 import type { KmlExportInput, KmlSiteOutline, KmlViewpoint } from '../export/kmlExport';
 import type { GeoExportContext } from './reportExport';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
+import { mercatorGridOfCrs } from '../geo/CrsValidation';
 import { spatialContextFrom, type SpatialUpAxis } from '../geo/SpatialContext';
 import type { Annotation } from '../render/annotate/types';
 import type { Measurement, Vec3 } from '../render/measure/types';
@@ -168,6 +169,13 @@ function linearScaleIsMetric(resolved: ResolvedCrs | null): boolean {
     && spatialContextFrom(resolved).linearUnitKnown
     && Number.isFinite(resolved.linearUnitToMetres)
     && resolved.linearUnitToMetres > 0;
+}
+
+/** The unit the file states for its figures. On a Mercator grid only heights are written, so the label says which unit is theirs. */
+function kmlUnitLabel(resolved: ResolvedCrs | null): string {
+  if (!linearScaleIsMetric(resolved)) return 'source units (scale unverified)';
+  const grid = mercatorGridOfCrs(resolved);
+  return grid === null ? 'm' : `heights in m; ${grid} grid units are not ground metres`;
 }
 
 /** True when the resolved CRS is a real-world frame (projected / geographic). */
@@ -346,7 +354,7 @@ export async function exportSiteKml(deps: KmlActionDeps): Promise<void> {
     // all, so neither may be published as metres in a file a reader will take
     // at face value.
     unitsVerified: linearScaleIsMetric(crs),
-    unitLabel: linearScaleIsMetric(crs) ? 'm' : 'source units (scale unverified)',
+    unitLabel: kmlUnitLabel(crs),
     up: deps.worldUp(),
     unitToMetres: deps.unitToMetres(),
     // The RESOLVED vertical unit, not the measurement controller's. That one
