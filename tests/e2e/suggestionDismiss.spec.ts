@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import { dropBytes } from './geomFixtures';
 import { bringPhoneToastForward, dropTerrainAccessUtmLas, firePaletteAction, showWorkspaceMode } from './helpers';
 
 // The post-load suggestion ("Terrain scan ready…") is made for the task the
@@ -85,5 +86,53 @@ for (const { width, height, text, fits } of [
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
     await expect(toast).toBeVisible();
+  });
+}
+
+/** What is drawn at the middle of the toast, counting the toast itself, which lets clicks through. */
+const frontmostOverToast = (page: Page): Promise<string> => page.evaluate(() => {
+  const toast = document.querySelector<HTMLElement>('.olv-lasso-toast')!;
+  toast.style.setProperty('pointer-events', 'auto', 'important');
+  const r = toast.getBoundingClientRect();
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  toast.style.removeProperty('pointer-events');
+  return hit !== null && toast.contains(hit) ? 'message' : hit?.className ?? 'nothing';
+});
+
+for (const { width, height } of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
+  test(`a message raised over or with a dialog is in front of it at ${width}x${height}`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width, height });
+    await page.goto('/?test=1');
+    await dropTerrainAccessUtmLas(page);
+    const toast = page.locator('.olv-lasso-toast.olv-visible');
+    await expect(toast).toContainText('scan ready', { timeout: 30_000 });
+    if (width < 768) await bringPhoneToastForward(page);
+
+    // Over: the dialog is open when a damaged image is dropped and refused.
+    await firePaletteAction(page, 'export ground points', 'Export ground points');
+    const dialog = page.locator('.olv-modal');
+    await expect(dialog).toBeVisible();
+    await expect(toast).toBeHidden();
+    await dropBytes(page, new Uint8Array([0x49, 0x49, 42, 0, 0xff, 0xff, 0xff, 0x7f]), 'damaged.tif');
+    await expect(toast).toContainText('damaged.tif');
+    await expect(toast).toBeVisible();
+    expect(await frontmostOverToast(page)).toBe('message');
+    await dialog.locator('.olv-modal-x').click();
+    await expect(dialog).toHaveCount(0);
+
+    // With: the message and the shortcuts sheet come from two keys in one step.
+    await page.evaluate(() => {
+      for (const key of ['t', '?']) document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    });
+    const sheet = page.locator('.olv-shortcuts-card');
+    await expect(sheet).toBeVisible();
+    await expect(toast).toContainText('Camera ·');
+    // Past the first checks of the open dialog, which decide whether it stays.
+    await page.waitForTimeout(700);
+    await expect(toast).toBeVisible();
+    expect(await frontmostOverToast(page)).toBe('message');
+    await sheet.locator('.olv-shortcuts-close').click();
+    await expect(sheet).toBeHidden();
   });
 }
