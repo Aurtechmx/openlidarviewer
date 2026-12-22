@@ -87,7 +87,7 @@ function gapText(reason: GridConvergenceGap, epsg: number | null | undefined, wk
         ? 'the coordinate system has no EPSG code, and OLV cannot read the projection from its WKT'
         : 'the coordinate system has no EPSG code or WKT OLV can project with';
     case 'no-position': return 'the scan’s position in its coordinate system is not known';
-    case 'not-converted': return 'the scan centre does not convert in this projection';
+    case 'not-converted': return 'the scan centre does not convert in this projection or is within 0.1° of a pole';
   }
 }
 

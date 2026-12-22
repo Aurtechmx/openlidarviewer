@@ -354,11 +354,19 @@ edges, the widened zones 32V and 33X, British National Grid, Lambert-93, NZTM
 and Conus Albers (EPSG:5070 and 6350). For a CRS with no definition in OLV the
 projection is read from its WKT for transverse Mercator, Lambert conformal
 conic, oblique stereographic, Hotine oblique Mercator, Lambert azimuthal equal
-area, Albers equal area, Cassini-Soldner and Mercator. It agrees with PROJ
-9.8.1 to 0.000001° for EPSG:2227 in US survey feet (WKT1 and WKT2) and for
-WKT2 of NZTM, Stereo70, CH1903+ / LV95, LAEA Europe and Australian Albers.
-Polar stereographic, Krovak and south- or west-orientated grids are not read
-from WKT, because OLV's WKT reader gives a wrong angle or point for them.
+area, Albers equal area, Cassini-Soldner, Mercator, polar stereographic
+(variants A and B) and Krovak East North. It agrees with PROJ 9.8.1 to
+0.000001° for EPSG:2227 in US survey feet (WKT1 and WKT2), for WKT2 of NZTM,
+Stereo70, CH1903+ / LV95, LAEA Europe and Australian Albers, and for WKT1 (GDAL
+and ESRI) and WKT2 of EPSG:3413, 3031, 3995, 3976, 5041, 5042, 32661, 32761 and
+5514. On a polar grid the angle is the longitude from the central meridian, so
+it reaches 180°. Within 0.1° of a pole no angle is given: it turns by degrees
+over a short way, and at the pole it has no value. A scan's X is taken as
+easting and its Y as northing, whatever axis order the WKT states. Krovak in
+its south and west orientated form (EPSG:5513), polar stereographic variant C,
+modified Krovak and south-orientated transverse Mercator are not read from WKT,
+and neither is a polar stereographic or Krovak WKT with a missing or unknown
+parameter.
 
 #### Longitude and latitude exports
 

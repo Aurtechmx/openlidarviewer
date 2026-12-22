@@ -15,7 +15,8 @@
  * gives Easting 6013000.00, Northing 2113000.00 (US survey feet) and
  * Convergence -1.16243582. PROJ's convergence is the angle of grid north east
  * of true north, so OLV's angle of true north from grid north (clockwise
- * positive) is its negative.
+ * positive) is its negative. Polar stereographic and Krovak East North are in
+ * trueNorthPolarKrovak.test.ts.
  */
 import { describe, it, expect, beforeAll } from 'vitest';
 import { trueNorthFromGridDeg, hasProjectionFor } from '../src/export/sheetKit/trueNorth';
@@ -119,7 +120,7 @@ describe('true north read from a WKT agrees with PROJ', () => {
   });
 });
 
-describe('a WKT proj4 cannot read correctly gets no figure', () => {
+describe('a WKT OLV cannot read correctly gets no figure', () => {
   it('refuses a WKT that does not parse, a name, and an empty string', () => {
     expect(trueNorthFromGridDeg(null, 6013000, 2113000, 'PROJCS["broken",GEOGCS[')).toBeNull();
     expect(trueNorthFromGridDeg(2227, 6013000, 2113000, 'PROJCS["broken",GEOGCS[')).toBeNull();
@@ -133,12 +134,12 @@ describe('a WKT proj4 cannot read correctly gets no figure', () => {
     expect(trueNorthFromGridDeg(null, 1000000, 1000000, WKT1_4978)).toBeNull();
   });
 
-  it('refuses polar stereographic, which proj4 reads 30° off PROJ (-60° at E 819391.62, N 1419227.92)', () => {
-    expect(trueNorthFromGridDeg(null, 819391.62, 1419227.92, WKT2_3031)).toBeNull();
-    expect(trueNorthFromGridDeg(null, 819391.62, 1419227.92, WKT1_3031)).toBeNull();
+  it('reads polar stereographic with its codes in place (PROJ convergence -30 at E 819391.62, N 1419227.92)', () => {
+    expect(Math.abs(trueNorthFromGridDeg(null, 819391.62, 1419227.92, WKT2_3031)! - 30)).toBeLessThan(1e-6);
+    expect(Math.abs(trueNorthFromGridDeg(null, 819391.62, 1419227.92, WKT1_3031)! - 30)).toBeLessThan(1e-6);
   });
 
-  it('refuses Krovak, which proj4 does not return to the point, and a south-orientated grid', () => {
+  it('refuses south and west orientated Krovak, and a south-orientated transverse Mercator', () => {
     expect(hasProjectionFor(null, WKT2_2065)).toBe(false);
     expect(hasProjectionFor(null, WKT1_22275)).toBe(false);
   });
@@ -154,8 +155,8 @@ describe('the scan-centre convergence reads the WKT', () => {
     const centre = { x: 6013000, y: 2113000 };
     expect(convergenceSentence(gridConvergenceAt({ kind: 'projected', epsg: 2227, upIsZ: true, centre })))
       .toBe('No grid convergence figure: OLV has no projection definition for EPSG:2227, and the coordinate system has no WKT to read one from.');
-    expect(convergenceSentence(gridConvergenceAt({ kind: 'projected', epsg: 3031, wkt: WKT2_3031, upIsZ: true, centre })))
-      .toBe('No grid convergence figure: OLV has no projection definition for EPSG:3031 and cannot read the projection from its WKT.');
+    expect(convergenceSentence(gridConvergenceAt({ kind: 'projected', epsg: 2065, wkt: WKT2_2065, upIsZ: true, centre })))
+      .toBe('No grid convergence figure: OLV has no projection definition for EPSG:2065 and cannot read the projection from its WKT.');
     expect(convergenceSentence(gridConvergenceAt({ kind: 'projected', epsg: null, wkt: 'PROJCS["broken"', upIsZ: true, centre })))
       .toBe('No grid convergence figure: the coordinate system has no EPSG code, and OLV cannot read the projection from its WKT.');
     expect(gridConvergenceAt({ kind: 'projected', epsg: null, wkt: WKT2_2193, upIsZ: true, centre: null }))
