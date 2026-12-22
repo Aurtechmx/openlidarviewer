@@ -568,6 +568,7 @@ export async function executeHeavyLasBuild(
       const previewSource = new PreviewCloudSource({
         id: `preview-${storeName}`,
         name: file.name,
+        crs,
         sample,
         // The finished source takes the preview's place in one synchronous step,
         // so by the next microtask a viewer with no stream means it was closed.

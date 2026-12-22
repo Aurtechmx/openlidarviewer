@@ -95,7 +95,7 @@ function section(title: string, ...kids: (Node | null)[]): HTMLElement {
   return el('section', { className: 'olv-review-section' }, [el('h3', { text: title }), ...kids.filter((k): k is Node => k !== null)]);
 }
 
-function button(text: string, title: string, onClick: () => void, cls = 'olv-btn olv-btn-small'): HTMLButtonElement {
+function button(text: string, title: string, onClick: () => void, cls = 'olv-modal-btn olv-modal-cancel olv-modal-btn-small'): HTMLButtonElement {
   const b = el('button', { className: cls, text, title });
   b.type = 'button';
   b.addEventListener('click', onClick);
@@ -132,10 +132,13 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
   ]);
 
   // Integrity of the package's files.
-  const checked = m.artifacts.length;
+  // An included scan is hashed when it is opened, not here.
+  const checked = m.artifacts.filter((a) => a.type !== 'source').length;
+  const later = m.artifacts.length > checked ? ' An included scan is checked when you open it.' : '';
+  const files = checked === 1 ? 'The 1 file matches' : `All ${checked} files match`;
   const integrity = section(
     'Files',
-    el('p', { text: o.failedFiles.length === 0 ? `All ${checked} files match the SHA-256 recorded when the package was made.` : `${checked - o.failedFiles.length} of ${checked} files match their recorded SHA-256. These do not, and are not shown:` }),
+    el('p', { text: o.failedFiles.length === 0 ? `${files} the SHA-256 recorded when the package was made.${later}` : `${checked - o.failedFiles.length} of ${checked} files match their recorded SHA-256. These do not, and are not shown:${later}` }),
     o.failedFiles.length === 0 ? null : el('ul', {}, o.failedFiles.map((f) => el('li', { text: `${f.path}: ${f.message}` }))),
     o.notes && o.notes.length > 0 ? el('div', {}, [el('p', { text: 'Left out of the package:' }), el('ul', {}, o.notes.map((n) => el('li', { text: n })))]) : null,
   );
@@ -187,7 +190,7 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
   );
 
   const restoreNote = el('p', { className: 'olv-review-basis' });
-  const restoreBtn = button('Restore findings', 'Load the packaged session: findings, measurements and saved views. OLV checks each open scan against it first.', () => o.restoreFindings(), 'olv-btn');
+  const restoreBtn = button('Restore findings', 'Load the packaged session: findings, measurements and saved views. OLV checks each open scan against it first.', () => o.restoreFindings(), 'olv-modal-btn olv-modal-cancel');
   restoreBtn.hidden = o.mode === 'preview';
 
   // Findings.
@@ -269,9 +272,9 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
     );
   })();
 
-  const close = button('Close', 'Close the review panel; the package is not changed', () => o.onClose(), 'olv-btn');
+  const close = button('Close', 'Close the review panel; the package is not changed', () => o.onClose(), 'olv-modal-btn olv-modal-cancel');
   const footer = el('div', { className: 'olv-review-foot' }, [
-    ...(o.download ? [button('Download package', 'Save the package as shown here', () => o.download?.(), 'olv-btn olv-btn-primary')] : []),
+    ...(o.download ? [button('Download package', 'Save the package as shown here', () => o.download?.(), 'olv-modal-btn olv-modal-cta')] : []),
     close,
   ]);
 

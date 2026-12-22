@@ -165,6 +165,24 @@ describe('opening a review package', () => {
     expect(panels.length).toBe(before);
   });
 
+  it('counts a scan that opens as a stream as opened, and restores the findings', async () => {
+    const viewer: Record<string, unknown> = {};
+    const r = recorder({
+      handleFile: async (f: File) => {
+        r.opened.push(f);
+        const stream = { id: 's1', name: f.name };
+        rememberCloudFile(stream, f);
+        (r.shell.viewer as unknown as Record<string, unknown>).streamingCloud = stream;
+      },
+    }, viewer);
+    await openReviewPackageFile(await packageFile(), r.shell);
+    const p = lastPanel();
+    p.opts.checkMyCopy('L1', new File([scanBytes], 'pier.copc.laz'));
+    await vi.waitFor(() => expect(p.restores.at(-1)?.[0]).toBe('restored'));
+    expect(p.sources.at(-1)).toEqual(['L1', { kind: 'same' }]);
+    expect(r.imported).toHaveLength(1);
+  });
+
   it('shows the package in review mode with every listed file checked', async () => {
     const r = recorder();
     await openReviewPackageFile(await packageFile(), r.shell);
@@ -618,7 +636,7 @@ function makerViewer(o: { snapshot?: () => Promise<Blob> } = {}) {
   return {
     clouds: () => [...clouds.keys()],
     getCloud: (id: string) => clouds.get(id),
-    streamingCloud: { id: 's9', name: 'pier.copc.laz' },
+    streamingCloud: { id: 's9', name: 'pier.copc.laz', sourcePointCount: 900, crs: () => ({ epsg: 32612 }) },
     snapshot: o.snapshot ?? (async () => new Blob([photo], { type: 'image/png' })),
   };
 }
@@ -663,6 +681,19 @@ describe('making a review package', () => {
     expect(input.comparison).toEqual({ before: { name: 'pier.laz', fileCreated: '2026-03-01' }, after: { name: 'pier-june.laz' } });
     expect(r.busy).toEqual([]);
     expect(downloads).toEqual([]);
+  });
+
+  it('offers a streamed scan opened from a local file', async () => {
+    const json = await sessionJson();
+    const file = new File([scanBytes], 'pier.copc.laz');
+    const stream = { id: 's9', name: 'pier.copc.laz', sourcePointCount: 900, crs: () => ({ epsg: 32612 }) };
+    rememberCloudFile(stream, file);
+    const r = recorder({
+      sessionJson: async () => json, stableIdFor: stableIds,
+      sourceIdentity: { digest: async () => ({ sha256: await sha256OfBytes(scanBytes) }) } as unknown as ReviewShell['sourceIdentity'],
+    }, { streamingCloud: stream });
+    await createReviewPackage(r.shell);
+    expect((dialog.inputs[0] as ReviewPackageDialogInput).scans).toEqual([{ name: 'pier.copc.laz', bytes: 4096, unavailable: null }]);
   });
 
   it('passes the days the comparison read from point times to the date notes', async () => {

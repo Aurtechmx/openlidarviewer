@@ -570,6 +570,17 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
     }
   });
 
+  it.each(['-3.40282346639e+38', '-3.4e+38', '-3.4028234663852886e+38', '-9999.9', '1e+20', '0.1'])('hides Float32 NoData written as the decimal %s', async (text) => {
+    const vals = Array.from({ length: 64 * 4 }, (_, i) => (i % 64) * 0.5 - 10);
+    vals[5] = text.startsWith('-3.4') ? -3.4028234663852886e38 : Number(text);
+    const blob = await tiff([{ width: 64, height: 4, pixels: f32(vals, true), spp: 1, photometric: 1, bits: 32, sampleBytes: 4, fields: [...geo(), { tag: 339, type: 3, values: [3] }, { tag: 42113, type: 2, text }] }]);
+    const out = await decodeGeoTiff(blob, await readGeoTiffInfo(blob));
+    expect(out.rgba[5 * 4 + 3]).toBe(0);
+    expect(out.rgba[4 * 4 + 3]).toBe(255);
+    expect(out.stretch!.low).toBeGreaterThanOrEqual(-10);
+    expect(out.stretch!.high).toBeLessThanOrEqual(21.5);
+  });
+
   it('draws a grey image with unspecified second and third samples as RGB, and keeps a declared alpha', async () => {
     const px = rgb(4, 4);
     const blob = await tiff([{ width: 4, height: 4, pixels: px, spp: 3, photometric: 1, extraSamples: [0, 0], fields: geo() }]);

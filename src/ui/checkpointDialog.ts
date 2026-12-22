@@ -151,9 +151,9 @@ export function openCheckpointDialog(d: CheckpointDialogInput): void {
   }
   const tolerance = el('input', { type: 'text', ariaLabel: `Tolerance in ${d.unitLabel} (optional)` });
   tolerance.inputMode = 'decimal';
-  const compareBtn = el('button', { className: 'olv-btn olv-btn-primary', text: 'Compare', title: 'Place each checkpoint on the terrain and read the height of its cell' });
-  const saveBtn = el('button', { className: 'olv-btn', text: 'Save results CSV', title: 'One row per checkpoint with its status and difference' });
-  const close = el('button', { className: 'olv-btn', text: 'Close', title: 'Close the comparison' });
+  const compareBtn = el('button', { className: 'olv-modal-btn olv-modal-cta', text: 'Compare', title: 'Place each checkpoint on the terrain and read the height of its cell' });
+  const saveBtn = el('button', { className: 'olv-modal-btn olv-modal-cancel', text: 'Save results CSV', title: 'One row per checkpoint with its status and difference' });
+  const close = el('button', { className: 'olv-modal-btn olv-modal-cancel', text: 'Close', title: 'Close the comparison' });
   compareBtn.disabled = true;
   saveBtn.disabled = true;
 

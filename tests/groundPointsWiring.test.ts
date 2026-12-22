@@ -57,7 +57,7 @@ const lastDialog = () => dialogs.at(-1) as GroundPointsDialogInput;
 
 describe('ground points export: which scans are refused', () => {
   it('refuses when no scan is open, or the scan has no local LAS or LAZ file', async () => {
-    const want = 'Ground points are read from a scan opened from a local LAS or LAZ file.';
+    const want = 'Ground points are read from a local LAS or LAZ scan. A streamed scan is not supported.';
     for (const cloud of [null, cloudWith(null), cloudWith(new File([new Uint8Array(8)], 'scan.e57'))]) {
       const { shell, toasts } = shellFor(cloud);
       await exportGroundPoints(shell);

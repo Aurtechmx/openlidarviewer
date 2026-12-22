@@ -72,6 +72,7 @@ import {
   wrapAtMost,
   noteFit,
   wrapAtSlashes,
+  wrapTitle,
   type DataRow,
   type LegendKey,
   type NorthSpec,
@@ -601,11 +602,11 @@ function sheetBlocks(
   const title = sheetTitle(input, ctx.facts, words);
   // The cell size is the Grid row of the data block; the subtitle says what the contours are drawn from.
   const subtitle = words.say('subtitle');
-  // Two lines at most; a longer title ends in "..." and the dialog says so.
+  // Three lines at most; a longer title ends in "..." and the dialog says so.
   const titleLines = (w: number, k: number): { lines: string[]; size: number; cut: boolean } => {
     let sz = SHEET_TYPE.title * k;
     while (sz > 11 * k && sheetTextWidth(title, f.sansBold, sz, f) > w) sz -= 0.5;
-    const fit = wrapAtMost(title, f.sansBold, sz, w, 2, f);
+    const fit = wrapAtMost(title, f.sansBold, sz, w, 3, f, wrapTitle);
     return { lines: fit.lines, size: sz, cut: fit.cut };
   };
   const subLines = (w: number, k: number): string[] => wrapSheetText(subtitle, f.sans, SHEET_TYPE.subtitle * k, w, f);

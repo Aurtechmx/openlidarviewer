@@ -78,7 +78,7 @@ describe('opening a review package', () => {
     const { s, opened, imported, stored } = shell();
     await openReviewPackageFile(await packageFile(), s);
     const root = body.children.at(-1)!;
-    expect(findContaining(root, 'All 3 files match the SHA-256 recorded')).toBeTruthy();
+    expect(findContaining(root, 'All 2 files match the SHA-256 recorded when the package was made. An included scan is checked when you open it.')).toBeTruthy();
 
     const pick = root.querySelectorAll('input').find((i) => i.getAttribute('aria-label') === 'Choose your copy of north.laz')! as unknown as FakeEl & { files: File[]; value: string };
     const wrong = new Uint8Array(scanBytes);

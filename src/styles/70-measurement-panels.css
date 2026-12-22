@@ -538,6 +538,7 @@
   padding: var(--space-md) var(--space-lg); border-top: 0.5px solid var(--hairline);
 }
 .olv-review-dialog { display: flex; flex-direction: column; gap: var(--space-md); max-height: 70vh; overflow-y: auto; }
+.olv-review-dialog h3 { margin: 0; font-size: var(--text-sm); font-weight: 600; }
 .olv-review-dialog-field { display: flex; flex-direction: column; gap: var(--space-xs); font-size: var(--text-sm); }
 .olv-review-dialog-field input, .olv-review-dialog-finding select {
   background: var(--hover-wash); color: var(--text);

@@ -191,8 +191,8 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
       .filter((s) => s.unavailable !== null)
       .map((s) => el('div', { className: 'olv-review-dialog-note', text: `${s.name}: ${s.unavailable}` }));
 
-    const create = el('button', { className: 'olv-btn olv-btn-primary', text: 'Create package', title: 'Build the package and preview it' });
-    const cancel = el('button', { className: 'olv-btn', text: 'Cancel', title: 'Close without creating a package' });
+    const create = el('button', { className: 'olv-modal-btn olv-modal-cta', text: 'Create package', title: 'Build the package and preview it' });
+    const cancel = el('button', { className: 'olv-modal-btn olv-modal-cancel', text: 'Cancel', title: 'Close without creating a package' });
     const body = el('div', { className: 'olv-review-dialog' }, [
       title.row,
       project.row,

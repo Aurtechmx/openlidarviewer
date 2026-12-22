@@ -153,6 +153,32 @@ describe('heavy open — preview-first attach and swap', () => {
     expect(full.sourcePointCount).toBe(n);
   });
 
+  it('gives the preview the CRS the file declares', async () => {
+    const plain = new Uint8Array(lasBytes(400_000));
+    const keys = Uint16Array.from([1, 1, 0, 2, 1024, 0, 1, 1, 3072, 0, 1, 32612]);
+    const vlr = new Uint8Array(54 + keys.byteLength);
+    vlr.set(new TextEncoder().encode('LASF_Projection'), 2);
+    new DataView(vlr.buffer).setUint16(18, 34735, true);
+    new DataView(vlr.buffer).setUint16(20, keys.byteLength, true);
+    vlr.set(new Uint8Array(keys.buffer), 54);
+    const h = new DataView(plain.buffer);
+    const headerSize = h.getUint16(94, true);
+    const at = h.getUint32(96, true);
+    expect([at, h.getUint32(100, true)]).toEqual([headerSize, 0]);
+    const bytes = new Uint8Array(plain.length + vlr.length);
+    bytes.set(plain.subarray(0, headerSize));
+    bytes.set(vlr, headerSize);
+    bytes.set(plain.subarray(at), headerSize + vlr.length);
+    new DataView(bytes.buffer).setUint32(96, at + vlr.length, true);
+    new DataView(bytes.buffer).setUint32(100, 1, true);
+    const { file } = spyFile('heavy.las', bytes.byteLength);
+    const { deps, attached } = makeDeps();
+    const { env } = makeEnv({ range: new ArrayBufferRangeSource(bytes.buffer) });
+    await openLocalHeavyLas(file, new AbortController().signal, deps, env);
+    expect(attached[0]).toBeInstanceOf(PreviewCloudSource);
+    expect((attached[0] as PreviewCloudSource).crs()?.epsg).toBe(32612);
+  });
+
   it('samples across the whole file with bounded reads, never the whole file', async () => {
     const n = 400_000;
     const buffer = lasBytes(n);

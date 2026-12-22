@@ -87,9 +87,9 @@ export function openGroundPointsDialog(d: GroundPointsDialogInput): void {
   const status = el('div', { className: 'olv-review-dialog-note', ariaLabel: 'Selection status' });
   const summary = el('ul', { className: 'olv-ground-summary' });
 
-  const previewBtn = el('button', { className: 'olv-btn', text: 'Preview selection', title: 'Read the whole file and select the rows that will be written' });
-  const saveBtn = el('button', { className: 'olv-btn olv-btn-primary', text: 'Save ZIP', title: 'Write the previewed rows as CSV with metadata.json and README.md' });
-  const cancel = el('button', { className: 'olv-btn', text: 'Cancel', title: 'Close without saving' });
+  const previewBtn = el('button', { className: 'olv-modal-btn olv-modal-cancel', text: 'Preview selection', title: 'Read the whole file and select the rows that will be written' });
+  const saveBtn = el('button', { className: 'olv-modal-btn olv-modal-cta', text: 'Save ZIP', title: 'Write the previewed rows as CSV with metadata.json and README.md' });
+  const cancel = el('button', { className: 'olv-modal-btn olv-modal-cancel', text: 'Cancel', title: 'Close without saving' });
   saveBtn.disabled = true;
 
   let selection: GroundSelection | null = null;

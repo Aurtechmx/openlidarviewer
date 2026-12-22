@@ -24,7 +24,7 @@ export function openAttachmentBlob(name: string, mediaType: string, blob: Blob):
   const img = el('img', { className: 'olv-attachment-image' });
   img.src = url;
   img.alt = name;
-  const close = el('button', { className: 'olv-btn', text: 'Close', title: 'Close the attachment' });
+  const close = el('button', { className: 'olv-modal-btn olv-modal-cancel', text: 'Close', title: 'Close the attachment' });
   const handle = openModal({
     title: name,
     body: el('div', { className: 'olv-attachment-body' }, [img]),

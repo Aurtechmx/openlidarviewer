@@ -21,8 +21,8 @@ export function openFlightPathDialog(d: FlightPathDialogDeps): ModalHandle {
   file.accept = '.csv,.txt,text/csv,text/plain';
   const status = el('p', { className: 'olv-modal-text', text: d.current() ?? 'No flight path shown.' });
   status.setAttribute('role', 'status');
-  const remove = el('button', { className: 'olv-btn', text: 'Remove path', title: 'Take the flight path off the view' });
-  const close = el('button', { className: 'olv-btn', text: 'Close', title: 'Close' });
+  const remove = el('button', { className: 'olv-modal-btn olv-modal-cancel', text: 'Remove path', title: 'Take the flight path off the view' });
+  const close = el('button', { className: 'olv-modal-btn olv-modal-cancel', text: 'Close', title: 'Close' });
   remove.disabled = d.current() === null;
   file.addEventListener('change', () => {
     const f = file.files?.[0];

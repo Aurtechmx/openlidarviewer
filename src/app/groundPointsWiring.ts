@@ -27,7 +27,7 @@ export async function exportGroundPoints(shell: GroundPointsShell): Promise<void
   const cloud = shell.activeCloud();
   const file = cloud ? cloudFileOf(cloud) : undefined;
   if (!cloud || !file || !/\.(las|laz)$/i.test(file.name)) {
-    shell.toast('Ground points are read from a scan opened from a local LAS or LAZ file.');
+    shell.toast('Ground points are read from a local LAS or LAZ scan. A streamed scan is not supported.');
     return;
   }
   let header;
