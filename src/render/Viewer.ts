@@ -900,7 +900,7 @@ export class Viewer {
     this._measure.setSnapLayers(() => this._clouds, () => !!this._streaming);
     this._measure.setPicker((ndcX, ndcY, options) => { // the point under the cursor and whether it is Withheld; with skipWithheld, the nearest one that is not
       const skip = options?.skipWithheld === true, hit = this._pickDetailed(ndcX, ndcY, false, skip), st = hit ? null : this._pickStreamingDetailed(ndcX, ndcY, skip), p = hit?.point ?? st?.point;
-      return p ? { point: [p.x, p.y, p.z], layer: hit?.cloud, withheld: hit ? pickIsWithheld(hit.cloud.classificationFlags, hit.index) : pickIsWithheld(st?.decoded.classificationFlags, st?.index) } : null;
+      return p ? { point: [p.x, p.y, p.z], layer: hit?.cloud ?? (st ? this.streamingCloud : undefined), withheld: hit ? pickIsWithheld(hit.cloud.classificationFlags, hit.index) : pickIsWithheld(st?.decoded.classificationFlags, st?.index) } : null;
     }, (ndcX, ndcY) => this._pickDetailed(ndcX, ndcY, true) !== null); // a miss over a drawn, locked layer says it is locked
     // Profile seam — the chart half of a Profile measurement and the raw
     // section behind it. Both read the scene through one eligibility decision,

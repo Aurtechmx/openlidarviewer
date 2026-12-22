@@ -13,6 +13,7 @@ import type { PointCloud } from '../model/PointCloud';
 import type { ViewStateBundle } from '../io/viewState';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import type { SavedView, SessionFlightPath, SessionLayerGroup, SessionScanSummary } from '../io/session';
+import type { Measurement } from '../render/measure/types';
 import type { AnalyseContoursResult } from '../terrain/contour/analyseContours';
 import type { StoredView } from './appContext';
 import type { WorkplaneSettings } from '../model/workplaneSettings';
@@ -23,7 +24,8 @@ import { strongEtagOf } from '../io/remoteSourceIdentity';
 import { isZUpFormat } from '../io/sniffFormat';
 import { resolveLayerUpFrame } from '../geo/frame/layerUpFrame';
 import { TERRAIN_METRIC_VERSION } from '../terrain/datasetIntelligence';
-import { partitionSessionWork, type OwnershipView } from './measurementOwnership';
+import { ownerIdsOf, partitionSessionWork, type OwnedItem, type OwnershipView } from './measurementOwnership';
+import { streamRecordOf } from '../io/previewRecord';
 import { buildSessionProjectFrame, carryHeldSessionWork, type HeldSessionWork, type SessionFrameInput, type SessionLayerSource, type SessionProjectFrame } from '../io/sessionFrame';
 import { overlayRegistry } from './overlayRegistry';
 import { volumeUnitFactorsOf, withVolumeUnits } from '../render/measure/volumeRecordCheck';
@@ -249,6 +251,37 @@ export function serializeActiveSession(
     const n = m.leftOut + a.leftOut;
     deps.onWithheld?.(`${n} measurement${n === 1 ? '' : 's'} or annotation${n === 1 ? '' : 's'} left out of the session: taken on a scan that is no longer open, so there is no frame to save ${n === 1 ? 'it' : 'them'} in.`);
   }
+  // Work on the stream of a large LAS or LAZ is local to that stream. Beside
+  // static layers it is written with the stream's own record, in no other
+  // layer's frame; with the stream alone it names no layer, like the file.
+  const streamRecord = view ? streamRecordOf(streamingCloud) : null;
+  const naming = (all: boolean) => (x: OwnedItem): boolean => { const ids = ownerIdsOf(x); return ids.length > 0 && (all ? ids.every((id) => id === streamRecord?.layerId) : ids.includes(streamRecord?.layerId ?? '')); };
+  const onStream = naming(true);
+  const beside = view?.layers.some((l) => !l.stream) === true;
+  const noMarks = <T extends OwnedItem>(x: T): T => { const { owner: _owner, pickLayers: _picks, ...rest } = x; return rest as T; };
+  // Each volume record carries the unit factors of the layer it is saved on,
+  // so a reopen under other units can withhold its figures.
+  const withUnits = (x: Measurement): Measurement => {
+    if (x.kind !== 'volume' || !x.volume) return x;
+    const units = volumeUnitFactorsOf(viewer.measure.unitFrameOf(x));
+    return units ? { ...x, volume: withVolumeUnits(x.volume, units) } : x;
+  };
+  let measurements = m.keep.map(withUnits);
+  let annotations = a.keep;
+  let streamed: HeldSessionWork | null = null;
+  if (streamRecord && !beside) {
+    measurements = measurements.map((x) => (onStream(x) ? noMarks(x) : x));
+    annotations = annotations.map((x) => (onStream(x) ? noMarks(x) : x));
+  } else if (streamRecord && [...measurements, ...annotations].some(naming(false))) {
+    const owner = { layerId: streamRecord.layerId, frame: 'source-local' as const };
+    streamed = {
+      upAxis: 'z', projectOrigin: streamRecord.sourceOrigin, layers: [{ ...streamRecord, ...knownSha256Field(streamingCloud!) }],
+      measurements: measurements.filter(onStream).map((x) => ({ ...noMarks(x), owner })),
+      annotations: annotations.filter(onStream).map((x) => ({ ...x, owner })),
+    };
+    measurements = measurements.filter((x) => !onStream(x));
+    annotations = annotations.filter((x) => !onStream(x));
+  }
   // Held work goes back into the file with the records it is read through,
   // moved into this file's frame without moving in the world. With no scan
   // open, the frame holds the held records alone. With no frame to write it in
@@ -256,25 +289,26 @@ export function serializeActiveSession(
   // is told rather than it vanishing.
   const held = deps.heldWork?.() ?? null;
   const o = deps.origin();
-  let projectFrame = liveProjectFrame(deps, held !== null)
+  let projectFrame = liveProjectFrame(deps, held !== null || streamed !== null)
     ?? (held && !viewer.streamingCloud && deps.projectFrame?.('sources') === null ? { projectOrigin: [o[0], o[1], o[2]] as const, layers: [] } : undefined);
-  // Each volume record carries the unit factors of the layer it is saved on,
-  // so a reopen under other units can withhold its figures.
-  let measurements = m.keep.map((x) => {
-    if (x.kind !== 'volume' || !x.volume) return x;
-    const units = volumeUnitFactorsOf(viewer.measure.unitFrameOf(x));
-    return units ? { ...x, volume: withVolumeUnits(x.volume, units) } : x;
-  });
-  let annotations = a.keep;
   let heldViews: SavedView[] = [];
+  const carry = (work: HeldSessionWork): void => {
+    const carried = carryHeldSessionWork(projectFrame!, work);
+    projectFrame = carried.frame;
+    measurements = [...measurements, ...carried.measurements];
+    annotations = [...annotations, ...carried.annotations];
+    heldViews = [...heldViews, ...carried.views];
+  };
+  if (streamed) {
+    if (projectFrame) carry(streamed);
+    else {
+      const n = streamed.measurements.length + streamed.annotations.length;
+      if (n > 0) deps.onWithheld?.(`${n} item${n === 1 ? '' : 's'} on “${streamRecord!.sourceName}” left out of the session: another open scan has no proven identity to record ${n === 1 ? 'it' : 'them'} beside.`);
+    }
+  }
   if (held) {
-    if (projectFrame) {
-      const carried = carryHeldSessionWork(projectFrame, held);
-      projectFrame = carried.frame;
-      measurements = [...measurements, ...carried.measurements];
-      annotations = [...annotations, ...carried.annotations];
-      heldViews = carried.views;
-    } else {
+    if (projectFrame) carry(held);
+    else {
       const n = held.measurements.length + held.annotations.length + (held.views?.length ?? 0);
       deps.onWithheld?.(`${n} restored item${n === 1 ? '' : 's'} waiting for ${n === 1 ? 'its scan' : 'their scans'} left out of the session: no open scan has a proven identity to record ${n === 1 ? 'it' : 'them'} against.`);
     }

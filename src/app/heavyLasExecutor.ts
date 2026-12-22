@@ -78,7 +78,7 @@ import { readStreamedClassOrigin } from '../io/streamedClassOrigin';
 import type { OlvClassOrigin } from '../io/olvDeclaration';
 import { LoadCancelledError } from '../io/loadFile';
 import { askHeavyReplace, settleHeavyReplace, type HeavyReplacePlan, streamFrameNotice } from './heavyReplace';
-import { followPreviewWork, type HeldPreviewWork, type PreviewWork } from './previewWork';
+import { followPreviewWork, recordStream, type HeldPreviewWork, type PreviewWork, type StreamFile } from './previewWork';
 import type {
   HeavyLasBridgeDeps,
   HeavyLasBridgeEnv,
@@ -293,6 +293,7 @@ async function tryReopen(
   crs: CrsInfo | null,
   classOrigin: OlvClassOrigin | null | undefined,
   replace: HeavyReplacePlan,
+  streamFile: Omit<StreamFile, 'contentFingerprint'>,
 ): Promise<HeavyOpenResult | null> {
   const map = await readCacheMap(root);
   // Reuse is authorised by the whole-file content digest, not the quick locator:
@@ -310,7 +311,7 @@ async function tryReopen(
     return null;
   }
   try {
-    await attachHeavyStream(opened.source, opened.decoder, deps, signal, replace);
+    await attachHeavyStream(opened.source, opened.decoder, deps, signal, replace, streamFile);
   } catch (err) {
     await opened.source.close().catch(() => {});
     if (signal.aborted || isCancel(err)) return { status: 'cancelled' };
@@ -431,6 +432,7 @@ export async function executeHeavyLasBuild(
   // store name and the reopen, so the whole lifecycle owns one private store.
   const openId = newOpenId();
   const storeName = heavyStoreName(file, openId);
+  const streamFile = { openId, declaredPointCount: facts.declaredPointCount };
 
   // For a heavy LAZ, decide chunkability from a bounded chunk-table read BEFORE
   // any heavy work. The out-of-core LAZ builder decodes one window of chunks at a
@@ -508,7 +510,7 @@ export async function executeHeavyLasBuild(
       const digest = await sourceDigest();
       if (signal.aborted) return { status: 'cancelled' };
       if (digest) {
-        const reopened = await tryReopen(root, generation, digest, file, deps, signal, resolveLockManager(), crs, classOrigin, replace);
+        const reopened = await tryReopen(root, generation, digest, file, deps, signal, resolveLockManager(), crs, classOrigin, replace, streamFile);
         if (reopened) return reopened;
       }
     }
@@ -585,7 +587,7 @@ export async function executeHeavyLasBuild(
       // The export reads the file again, so the preview holds it as the index will.
       rememberCloudFile(previewSource, file);
       const previewDecoder = new TileChunkDecoder(sample.schema, sample.recordBytes);
-      previewWork = followPreviewWork(previewSource, { openId, declaredPointCount: facts.declaredPointCount, contentFingerprint }, deps);
+      previewWork = followPreviewWork(previewSource, recordStream(previewSource, { ...streamFile, contentFingerprint }), deps);
       await attachStreamingScan(previewSource, previewDecoder, deps, signal);
       previewAttached = true;
       // The CRS is the file's declaration, not a result of the sample. Beside
@@ -676,7 +678,7 @@ export async function executeHeavyLasBuild(
     // attach resolves, ownership passes to the committed streaming session and
     // its own teardown removes the store, so this guard steps aside.
     try {
-      await attachHeavyStream(source, decoder, deps, signal, replace, previewAttached ? previewWork : null);
+      await attachHeavyStream(source, decoder, deps, signal, replace, streamFile, previewAttached ? previewWork : null);
     } catch (err) {
       await source.close().catch((closeErr) => {
         if (deps.debug) console.warn('[heavy-las] store cleanup after attach failure failed', closeErr);
@@ -736,7 +738,9 @@ function isCancel(err: unknown): boolean {
  * The work placed on the preview is held for its file and returned.
  */
 function teardownPreview(previewAttached: boolean, work: PreviewWork | null, deps: HeavyLasBridgeDeps): HeldPreviewWork | null {
-  if (!previewAttached) return work?.hold() ?? null;
+  // Before the detach, so a card still open on the preview is saved first.
+  const held = work?.hold() ?? null;
+  if (!previewAttached) return held;
   const viewer = deps.getViewer();
   try {
     viewer.detachStreamingCloud();
@@ -747,7 +751,7 @@ function teardownPreview(previewAttached: boolean, work: PreviewWork | null, dep
   // preview), and its attach hid the empty state and revealed the scan chrome.
   // With nothing left on screen, the empty state comes back.
   if (viewer.clouds().length === 0 && !viewer.hasStreamingCloud) deps.restoreEmptyState?.();
-  return work?.hold() ?? null;
+  return held;
 }
 
 /**
@@ -762,9 +766,12 @@ async function attachHeavyStream(
   deps: HeavyLasBridgeDeps,
   signal: AbortSignal,
   replace: HeavyReplacePlan,
+  streamFile: Omit<StreamFile, 'contentFingerprint'>,
   preview: PreviewWork | null = null,
 ): Promise<void> {
   await attachStreamingScan(source, decoder, deps, signal);
+  // Work placed on the stream beside a static layer names its record from here.
+  recordStream(source, { ...streamFile, contentFingerprint: null });
   // The attach has committed: drop the previous stream's state, as the COPC,
   // EPT and 3D Tiles opens do. Static layers stay open on this path. Only now
   // is the replaced work cleared or stamped as the retired scan's.
@@ -773,6 +780,7 @@ async function attachHeavyStream(
   const placeAgain = preview ? preview.settle(source.renderOrigin, claim) : claim();
   // Already settled: the open started it from the file's head and tail.
   source.sourceDigest = (await deps.sourceDigest?.catch(() => null)) ?? null;
+  recordStream(source, { ...streamFile, contentFingerprint: source.sourceDigest });
   // Beside static layers the reveal publishes the stream's CRS while a static
   // layer stays the active scan, so that layer's measurements read in the
   // stream's frame. Until the frames are kept apart, say so when they differ.

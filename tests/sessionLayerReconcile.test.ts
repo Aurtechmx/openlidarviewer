@@ -909,7 +909,7 @@ describe('layer groups in a session read in a fresh page', () => {
 // --- held work kept across a page reload, and offered to a streamed scan -----
 
 import { heldWorkFromSession, heldWorkToJson } from '../src/app/heldWorkDoc';
-import { restoreHeldWorkOntoStream, restoreStoredHeldWork, storedHeldWorkMatchesOpen, streamRecordFor } from '../src/app/heldWorkRestore';
+import { restoreHeldWorkOntoStream, restoreStoredHeldWork, storedHeldWorkMatchesOpen, streamRecordsFor } from '../src/app/heldWorkRestore';
 import type { SourceCheck } from '../src/io/sessionSourceIdentity';
 import { holdSessionWork } from '../src/app/pendingSessionRestore';
 
@@ -1169,9 +1169,9 @@ describe('held work and a streamed COPC or EPT scan', () => {
     const rec = (id: string): SessionLayerRecord => ({ layerId: id, sourceFingerprint: keyOf(A), sourceName: A.name, sourceOrigin: A.so, sourceToProject: [0, 0, 0], upAxis: 'z' });
     const stream = { kind: 'copc', name: A.name, sourcePointCount: A.points, dataBounds: () => [0, 0, 0, ...A.span] as never, crs: () => ({ name: 'UTM 13N', epsg: 32613 }) };
     const held = { upAxis: 'z' as const, projectOrigin: A.so, layers: [rec('one')], measurements: [], annotations: [] };
-    expect(streamRecordFor(held, stream, A.so, matchSessionToScan)?.layerId).toBe('one');
-    expect(streamRecordFor({ ...held, layers: [rec('one'), rec('two')] }, stream, A.so, matchSessionToScan)).toBeNull();
-    expect(streamRecordFor({ ...held, upAxis: 'y' }, stream, A.so, matchSessionToScan)).toBeNull();
+    expect(streamRecordsFor(held, stream, A.so, matchSessionToScan).map((l) => l.layerId)).toEqual(['one']);
+    expect(streamRecordsFor({ ...held, layers: [rec('one'), rec('two')] }, stream, A.so, matchSessionToScan)).toEqual([]);
+    expect(streamRecordsFor({ ...held, upAxis: 'y' }, stream, A.so, matchSessionToScan)).toEqual([]);
   });
 });
 

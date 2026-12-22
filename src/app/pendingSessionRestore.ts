@@ -23,7 +23,7 @@
  */
 
 import { isPreviewRecord } from '../io/previewRecord';
-import type { HeldSessionWork } from '../io/sessionFrame';
+import type { HeldSessionWork, HeldView } from '../io/sessionFrame';
 import type { SessionClassChange } from '../io/sessionClassChanges';
 import { overlayRegistry } from './overlayRegistry';
 
@@ -127,19 +127,39 @@ export function holdSessionWork(work: HeldSessionWork | null): void {
  * The held work that was placed on the preview of a large file
  * (`previewWork.ts`), or null. An import and a closed scan both leave it held.
  */
-function previewHeldWork(placed?: ReadonlySet<string>): HeldSessionWork | null {
+function previewHeldWork(placed?: ReadonlySet<string>, placedViews: readonly HeldView[] = []): HeldSessionWork | null {
   const layers = held?.layers.filter((l) => isPreviewRecord(l.layerId)) ?? [];
   if (!held || layers.length === 0) return null;
   const mine = (x: { readonly id: string; readonly owner?: { readonly layerId?: string } }): boolean =>
     !placed?.has(x.id) && layers.some((l) => l.layerId === x.owner?.layerId);
-  return { ...held, layers, measurements: held.measurements.filter(mine), annotations: held.annotations.filter(mine) };
+  const views = held.views?.filter((v) => layers.some((l) => l.layerId === v.layerId) && !placedViews.some((p) => sameHeldView(p, v)));
+  return { ...held, layers, measurements: held.measurements.filter(mine), annotations: held.annotations.filter(mine), ...(views ? { views } : {}) };
+}
+
+const count = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** The kinds of work present, counted: "1 measurement and 2 saved views". */
+export function countedWork(measurements: number, annotations: number, views: number): string {
+  const parts = [
+    ...(measurements > 0 ? [count(measurements, 'measurement')] : []),
+    ...(annotations > 0 ? [count(annotations, 'annotation')] : []),
+    ...(views > 0 ? [count(views, 'saved view')] : []),
+  ];
+  return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+/** The same view held twice: one name, one record, one camera to within a micrometre. */
+function sameHeldView(a: HeldView, b: HeldView): boolean {
+  const near = (p: readonly number[], q: readonly number[]): boolean => p.every((v, i) => Math.abs(v - q[i]!) < 1e-6);
+  return a.layerId === b.layerId && a.view.name === b.view.name && near(a.view.camera.position, b.view.camera.position) && near(a.view.camera.target, b.view.camera.target);
 }
 
 /** `base` with work placed on a preview added, each kept in its own frame. */
 export function joinPreviewWork(base: HeldSessionWork | null, preview: HeldSessionWork | null): HeldSessionWork | null {
   if (!base || !preview) return base ?? preview;
   const add = <T extends { readonly id: string }>(have: readonly T[], more: readonly T[]): T[] => [...have, ...more.filter((x) => !have.some((h) => h.id === x.id))];
-  const views = [...(base.views ?? []), ...(preview.views ?? [])];
+  const have = base.views ?? [];
+  const views = [...have, ...(preview.views ?? []).filter((v) => !have.some((h) => sameHeldView(h, v)))];
   return {
     ...base,
     layers: [...base.layers, ...preview.layers.filter((l) => !base.layers.some((b) => b.layerId === l.layerId))],
@@ -152,10 +172,11 @@ export function joinPreviewWork(base: HeldSessionWork | null, preview: HeldSessi
 /**
  * Record the work an import could not place, or null when it placed all of it.
  * It replaces what an earlier import held. Work placed on a preview stays held,
- * except the items `placed` names, which this import put in the scene.
+ * except the items `placed` names and the views in `placedViews`, which this
+ * import put in the scene.
  */
-export function holdImportedSessionWork(work: HeldSessionWork | null, placed: ReadonlySet<string>): void {
-  holdSessionWork(joinPreviewWork(work, previewHeldWork(placed)));
+export function holdImportedSessionWork(work: HeldSessionWork | null, placed: ReadonlySet<string>, placedViews: readonly HeldView[] = []): void {
+  holdSessionWork(joinPreviewWork(work, previewHeldWork(placed, placedViews)));
 }
 
 /** The work an import could not place, or null. */
@@ -186,8 +207,9 @@ export function takePendingSessionRestore(): File | null {
 /**
  * Forget the waiting session, the work an import held and any Created layers
  * preference not yet applied: the scene was reset or closed, so they belonged
- * to a scan that is gone. Work placed on a preview stays held. A session waiting for its own scan is kept: it was
- * never applied to the scan that closed.
+ * to a scan that is gone. Work placed on a preview stays held. A session
+ * waiting for its own scan is kept: it was never applied to the scan that
+ * closed.
  */
 export function clearPendingSessionRestore(): void {
   pending = null;

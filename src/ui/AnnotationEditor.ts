@@ -700,6 +700,20 @@ export class AnnotationEditor {
       this._note.focus();
       return;
     }
+    this._commit();
+  }
+
+  /**
+   * Save the card because its scan is going away. A note above the length limit
+   * is kept as it is. True when a file still being read in was left out.
+   */
+  saveOpen(): boolean {
+    const leftOut = this._attachRow.busy();
+    this._commit();
+    return leftOut;
+  }
+
+  private _commit(): void {
     const onSave = this._onSave;
     const fields: AnnotationDraftFields = {
       title: this._title.value,

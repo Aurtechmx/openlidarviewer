@@ -1855,6 +1855,8 @@ export class MeasureController {
     readonly volume: VolumeRecord;
     /** True if the cloud is streaming (resident-only). */
     readonly residentOnly?: boolean;
+    /** The streamed source a resident-only figure was made from; recorded as a pick on it. */
+    readonly stream?: unknown;
     /** Display name override. Default: "Lasso volume N". */
     readonly name?: string;
   }): string | null {
@@ -1869,7 +1871,7 @@ export class MeasureController {
       closed: true,
       volume: input.volume,
     };
-    if (input.residentOnly) m.volumeResidentOnly = true;
+    if (input.residentOnly) { m.volumeResidentOnly = true; this._notePick(m, input.stream ?? undefined); }
     // Same source-local ownership a hand-drawn volume gets (see `_commitDraft`).
     const owner = this._newOwner();
     if (owner) m.owner = owner;

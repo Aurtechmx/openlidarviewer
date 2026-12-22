@@ -31,6 +31,7 @@ import {
   type TerrainReader,
 } from './resultsIndex';
 import { createResultsShelf, type ResultsShelf } from './resultsShelf';
+import { streamLayersOf } from '../measurementOwnership';
 import { onOpenExportRequest } from './openExportRequest';
 import {
   labRun,
@@ -168,7 +169,8 @@ export function mountResultsShelf(
   const index = createResultsIndex([
     measurementSource(
       src.measure,
-      (stable) => src.viewer.clouds().find((id) => host.identity.stableIdFor(id) === stable) ?? null,
+      (stable) => src.viewer.clouds().find((id) => host.identity.stableIdFor(id) === stable)
+        ?? streamLayersOf(src.viewer.streamingCloud).find((l) => l.stableId === stable)?.viewerId ?? null,
       src.activeLayerId,
     ),
     terrainSource(src.terrain),

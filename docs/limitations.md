@@ -879,15 +879,23 @@ work for a file open twice stays held.
 
 Measurements, annotations and saved views placed on the preview of a large LAS
 or LAZ are held for that file when its index does not complete, and closing
-every scan keeps them. The recovery journal does not keep the saved views.
-Save session leaves held work out, and says so, while the open scan has no
-recorded identity, as with a streamed scan alone.
+every scan keeps them. When the same file opens, they are placed after you
+confirm it is the same file; if you decline, they stay held. The recovery
+journal does not keep the saved views. While a static layer is open beside the
+preview, saved views stay in the list and are not moved, so they may not frame a
+sample opened in the preview's place. Save session leaves held work out, and
+says so, while the open scan has no recorded identity, as with a streamed scan
+alone.
+
+Beside a static layer, work picked on a LAS or LAZ streamed from disk belongs to
+the streamed scan. A session keeps it. Measurement exports and reports leave it
+out until the other scans are closed.
 
 A streamed scan is matched to held work by name, point count (within 0.5%) and
 extent (within 1%), which does not prove it is the same file, so you are asked
 first unless the browser holds the file and its SHA-256 matches. 3D Tiles are
 not checked, and LAS or LAZ streamed from disk is checked only against work
-placed on its preview.
+placed on its preview or, beside a static layer, on the streamed scan.
 
 #### Coordinate system in a session
 

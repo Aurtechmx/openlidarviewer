@@ -19,6 +19,7 @@ import { creditsOfLayers } from '../model/sourceCredit';
 import type { PointCloud } from '../model/PointCloud';
 import type { ProfileExportContext as UiProfileExportContext } from '../ui/profilePdfInput';
 import { ownerIdsOf, type OwnedItem } from './measurementOwnership';
+import { streamRecordOf } from '../io/previewRecord';
 import { pointVerticalReference } from '../render/pointInfo';
 
 /** What a profile export prints about its source. */
@@ -87,7 +88,9 @@ function refuse(purpose: ProfileSourcePurpose, text: string): ProfileExportConte
 function sourceOf(m: OwnedItem | undefined, d: ProfileSourceDeps, purpose: ProfileSourcePurpose): ProfileExportContext {
   if (!m) return refuse(purpose, 'this profile is no longer available.');
   const open = d.clouds();
-  const ids = ownerIdsOf(m);
+  const streamId = streamRecordOf(d.streamingCloud?.())?.layerId;
+  // With the stream alone, work that names it is work on the one open scan.
+  const ids = ownerIdsOf(m).filter((id) => open.length > 0 || id !== streamId);
   if (ids.length === 0) {
     const stream = d.hasStreamingCloud?.() === true;
     if ((open.length === 1 && !stream && open[0] === d.activeId()) || (open.length === 0 && stream)) return contextOf(d.activeCrs(), d.activeName(), [open.length === 1 ? d.cloud(open[0]!) : d.streamingCloud?.()]);
@@ -103,6 +106,9 @@ function sourceOf(m: OwnedItem | undefined, d: ProfileSourceDeps, purpose: Profi
     }
     const id = matches[0];
     const cloud = id !== undefined ? d.cloud(id) : undefined;
+    if (!cloud && streamId === owner) {
+      return refuse(purpose, 'this profile was measured on a scan streamed beside other scans. Close the other scans, then {again}.');
+    }
     if (!cloud) {
       return refuse(purpose, 'a scan this profile was measured on is not open. Reopen every contributing scan, then {again}.');
     }

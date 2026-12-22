@@ -70,7 +70,7 @@ import { measurementRowText } from './measureResultModel';
 import { analysedBasisLine, type AnalysedBasis } from '../terrain/export/analysedBasis';
 
 /** Re-exported so the shell wires report and KML ownership from one import. */
-export { ownershipOf, ownershipViewOf, handOverLayerWork } from './measurementOwnership';
+export { ownershipOf, ownershipViewOf, handOverLayerWork, releaseOpenStreamMarks } from './measurementOwnership';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Pure decisions the extraction exposes — decidable without a Viewer, the report

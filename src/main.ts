@@ -42,7 +42,7 @@ import {
   type OpenStreamingDeps,
 } from './app/openStreaming';
 import {
-  generateReportPdf as runGenerateReportPdf, runReportExport, ownershipOf, ownershipViewOf, handOverLayerWork,
+  generateReportPdf as runGenerateReportPdf, runReportExport, ownershipOf, ownershipViewOf, handOverLayerWork, releaseOpenStreamMarks,
   exportGeoContext as runExportGeoContext,
   type GeoExportContext,
   type ReportExportDeps,
@@ -591,7 +591,7 @@ function saveLassoVolumeIfPending(): void {
   const id = viewer.measure.addLassoVolumeMeasurement({
     polygon: payload.polygon.map((p) => [p[0], p[1], p[2]] as [number, number, number]),
     volume: payload.volume,
-    residentOnly: payload.residentOnly,
+    residentOnly: payload.residentOnly, stream: viewer.streamingCloud,
   });
   pendingLassoSave = null;
   if (id) {
@@ -3627,7 +3627,7 @@ function removeCloud(id: string): void {
     layerService.refreshCrsFlags(); terrainRunner.releaseClosedScanLayers(); // a contour layer of the removed scan goes, even when the active scan stayed
     layerService.applyVisibility();
     inspector.setElevationExtent(viewer.elevationExtent()); inspector.setIntensityExtent(viewer.intensityExtent());
-    syncProjectElevationScale(); const sc = viewer.streamingCloud; if (viewer.clouds().length === 0 && sc) refreshStreamSurfaces({ refreshCrs: (s) => crsCoordinator.refreshCrsForStreamingCloud(s as unknown as Parameters<typeof crsCoordinator.refreshCrsForStreamingCloud>[0]), refreshProvenance: (s) => inspectorCards.refreshProvenanceFromStreaming(s), refreshDatasetIntelligence: () => inspector.clearDatasetIntelligence() /* the removed layer's card; an out-of-core source, the one stream that opens beside static layers, has none of its own */, streamClasses: () => runtime.streamingClasses.aggregate(), reseedLegend: (classes) => { classLegendPanel.setClasses(classes, undefined, sc.pointFormat); classLegendPanel.setStreamingMode(true); if (classLegendPanel.hasClasses()) { classLegendPanel.show(); } else { classLegendPanel.hide(); } viewer.applyClassVisibility(classLegendPanel.getVisibility()); syncInspectClassScope(); }, refreshReport: refreshScopedReport, refreshDatasetStory: () => { if (analysePanel) terrainRunner.refreshDatasetStory(analysePanel); } }, sc); // the stream is the whole scene again: its CRS, cards, legend and report
+    syncProjectElevationScale(); const sc = viewer.streamingCloud; if (viewer.clouds().length === 0 && sc) refreshStreamSurfaces({ refreshCrs: (s) => (releaseOpenStreamMarks(viewer), crsCoordinator.refreshCrsForStreamingCloud(s as unknown as Parameters<typeof crsCoordinator.refreshCrsForStreamingCloud>[0])), refreshProvenance: (s) => inspectorCards.refreshProvenanceFromStreaming(s), refreshDatasetIntelligence: () => inspector.clearDatasetIntelligence() /* the removed layer's card; an out-of-core source, the one stream that opens beside static layers, has none of its own */, streamClasses: () => runtime.streamingClasses.aggregate(), reseedLegend: (classes) => { classLegendPanel.setClasses(classes, undefined, sc.pointFormat); classLegendPanel.setStreamingMode(true); if (classLegendPanel.hasClasses()) { classLegendPanel.show(); } else { classLegendPanel.hide(); } viewer.applyClassVisibility(classLegendPanel.getVisibility()); syncInspectClassScope(); }, refreshReport: refreshScopedReport, refreshDatasetStory: () => { if (analysePanel) terrainRunner.refreshDatasetStory(analysePanel); } }, sc); // the stream is the whole scene again: its CRS, cards, legend and report
   }
 }
 

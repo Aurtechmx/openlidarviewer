@@ -229,36 +229,35 @@ export function layersNeedingDigest(
  * carried by exactly one open layer, and that layer must not already be the
  * key match of another record; a layer with no digest never matches this way.
  *
- * A record of work placed on the preview of a large file has no SHA-256, and its
- * key holds the preview's extents. It is the open layer with the same sampled
- * content fingerprint, file name and point count in the same frame, under the
- * same rule of exactly one.
+ * A record of work placed on a large file streamed from disk may have no
+ * SHA-256, and its key may hold the extents of a preview. It is the one open
+ * layer in the same frame with the same key, the same digest, or the same
+ * sampled content fingerprint, file name and point count. It describes no layer
+ * of its own, so it takes nothing from another record of the same file.
  */
 export function mapSessionLayers(
   frame: SessionProjectFrame | { readonly layers: readonly SessionLayerSource[] },
   live: readonly LiveLayerEvidence[],
 ): SessionLayerMapping {
   const candidates = new Map<string, LiveLayerEvidence[]>();
-  for (const rec of frame.layers) {
+  const records = frame.layers.filter((r) => !isPreviewRecord(r.layerId));
+  for (const rec of records) {
     candidates.set(rec.layerId, keyHasContentFacts(rec.sourceFingerprint)
       ? live.filter((l) => l.fingerprint === rec.sourceFingerprint && sameFrame(rec, l))
       : []);
   }
   // A record no key matched: the one open layer with its whole-file digest and frame.
   const keyMatched = new Set([...candidates.values()].flat().map((l) => l.layerId));
-  const nameAndCount = (key: string): string => key.split('\0').slice(0, 3).join('\0');
   const ambiguousByDigest = new Set<string>();
-  for (const rec of frame.layers) {
+  for (const rec of records) {
     const digest = normDigest(rec.sha256);
-    if ((!digest && !(rec.contentFingerprint && isPreviewRecord(rec.layerId))) || candidates.get(rec.layerId)!.length > 0) continue;
-    const same = live.filter((l) => (digest
-      ? normDigest(l.sha256) === digest
-      : l.contentFingerprint === rec.contentFingerprint && nameAndCount(l.fingerprint) === nameAndCount(rec.sourceFingerprint)) && sameFrame(rec, l));
+    if (!digest || candidates.get(rec.layerId)!.length > 0) continue;
+    const same = live.filter((l) => normDigest(l.sha256) === digest && sameFrame(rec, l));
     if (same.length > 1) ambiguousByDigest.add(rec.layerId);
     else if (same.length === 1 && !keyMatched.has(same[0]!.layerId)) candidates.set(rec.layerId, same);
   }
   // Where the sampled facts allow several pairings, the one with equal digests is the pairing.
-  const digestOf = new Map(frame.layers.map((r) => [r.layerId, r.sha256]));
+  const digestOf = new Map(records.map((r) => [r.layerId, r.sha256]));
   for (const [savedId, c] of candidates) {
     const exact = c.filter((l) => l.sha256 && l.sha256 === digestOf.get(savedId));
     if (c.length > 1 && exact.length === 1) candidates.set(savedId, exact);
@@ -277,7 +276,20 @@ export function mapSessionLayers(
     else if (c.length > 1 || claims.get(c[0]!.layerId)! > 1) byId.set(savedId, { kind: 'ambiguous' });
     else byId.set(savedId, { kind: 'resolved', liveId: c[0]!.layerId });
   }
+  for (const rec of frame.layers) if (isPreviewRecord(rec.layerId)) byId.set(rec.layerId, streamedRecordMatch(rec, live));
   return { byId };
+}
+
+/** The open layer a record of work on a streamed large file is, by {@link mapSessionLayers}'s rule for one. */
+function streamedRecordMatch(rec: SessionLayerSource, live: readonly LiveLayerEvidence[]): PersistedLayerMatch {
+  const digest = normDigest(rec.sha256);
+  const nameAndCount = (key: string): string => key.split('\0').slice(0, 3).join('\0');
+  const same = live.filter((l) => sameFrame(rec, l) && (
+    (keyHasContentFacts(rec.sourceFingerprint) && l.fingerprint === rec.sourceFingerprint)
+    || (digest !== null && normDigest(l.sha256) === digest)
+    || (!!rec.contentFingerprint && l.contentFingerprint === rec.contentFingerprint && nameAndCount(l.fingerprint) === nameAndCount(rec.sourceFingerprint))));
+  if (same.length === 0) return { kind: 'missing' };
+  return same.length === 1 ? { kind: 'resolved', liveId: same[0]!.layerId } : { kind: 'ambiguous' };
 }
 
 /** Every layer id a session's work and arrangement name, frame records excluded. */

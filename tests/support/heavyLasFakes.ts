@@ -97,6 +97,8 @@ export function fakeWork() {
       loadAnnotations: vi.fn(a.load),
       setLayerResolver: vi.fn(),
       remove: vi.fn((id: string) => { a.removeOne(id); }),
+      settleCard: vi.fn(() => false),
+      forgetHistoryOf: vi.fn(),
     },
   };
 }

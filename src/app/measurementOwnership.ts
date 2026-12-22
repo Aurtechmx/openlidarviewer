@@ -16,6 +16,7 @@
  */
 
 import type { Measurement } from '../render/measure/types';
+import { isPreviewRecord, streamRecordOf } from '../io/previewRecord';
 
 /**
  * The owner given to work left behind when its scan was replaced. It names no
@@ -31,6 +32,11 @@ export interface OwnershipLayer {
   readonly stableId: string | null;
   /** Display name: the file name. */
   readonly name: string;
+  /**
+   * True for a large LAS or LAZ streamed from disk. It is never the active
+   * scan while a static layer is open, and work on it names its record then.
+   */
+  readonly stream?: boolean;
 }
 
 /** The open layers and the scan the output describes. */
@@ -44,7 +50,7 @@ export interface OwnershipView {
 export type OwnershipVerdict =
   | { readonly kind: 'own' }
   /** Taken on another open scan (or across it and this one). */
-  | { readonly kind: 'other'; readonly names: readonly string[] }
+  | { readonly kind: 'other'; readonly names: readonly string[]; readonly stream?: boolean }
   /** Names a scan that is not open. */
   | { readonly kind: 'closed' }
   /** Names a scan more than one open layer carries. */
@@ -69,17 +75,19 @@ export function ownerIdsOf(m: OwnedItem): readonly string[] {
  */
 export function ownershipOf(m: OwnedItem, view: OwnershipView): OwnershipVerdict {
   const ids = ownerIdsOf(m);
+  const statics = view.layers.filter((l) => !l.stream);
   if (ids.length === 0) {
-    const sole = view.layers.length === 0 || (view.layers.length === 1 && view.layers[0]!.viewerId === view.activeViewerId);
+    const sole = statics.length === 0 || (statics.length === 1 && statics[0]!.viewerId === view.activeViewerId);
     return sole ? { kind: 'own' } : { kind: 'unrecorded' };
   }
   const matches = ids.map((id) => view.layers.filter((l) => l.stableId === id));
   if (matches.some((x) => x.length === 0)) return { kind: 'closed' };
   if (matches.some((x) => x.length > 1)) return { kind: 'ambiguous' };
   const owners = matches.map((x) => x[0]!);
+  if (statics.length === 0) return { kind: 'own' };
   if (view.activeViewerId !== null && owners.every((l) => l.viewerId === view.activeViewerId)) return { kind: 'own' };
   const names = [...new Set(owners.filter((l) => l.viewerId !== view.activeViewerId).map((l) => l.name))];
-  return { kind: 'other', names: names.sort((a, b) => a.localeCompare(b)) };
+  return { kind: 'other', names: names.sort((a, b) => a.localeCompare(b)), ...(owners.some((l) => l.stream) ? { stream: true } : {}) };
 }
 
 /** The measurements an output for the active scan may hold, and the sentence for the rest. */
@@ -106,6 +114,7 @@ const ANNOTATION: WorkNoun = { one: 'annotation', many: 'annotations', made: 'pl
 function workOwnedByActive<T extends OwnedItem>(items: readonly T[], view: OwnershipView, noun: WorkNoun): OwnedMeasurements<T> {
   const own: T[] = [];
   const other = new Map<string, number>();
+  const onStream = new Map<string, number>();
   let closed = 0;
   let ambiguous = 0;
   let unrecorded = 0;
@@ -114,7 +123,8 @@ function workOwnedByActive<T extends OwnedItem>(items: readonly T[], view: Owner
     if (v.kind === 'own') own.push(m);
     else if (v.kind === 'other') {
       const key = v.names.join(', ');
-      other.set(key, (other.get(key) ?? 0) + 1);
+      const group = v.stream ? onStream : other;
+      group.set(key, (group.get(key) ?? 0) + 1);
     } else if (v.kind === 'closed') closed++;
     else if (v.kind === 'ambiguous') ambiguous++;
     else unrecorded++;
@@ -124,6 +134,7 @@ function workOwnedByActive<T extends OwnedItem>(items: readonly T[], view: Owner
   // One reason reads without an inner count; several are each counted.
   const counted: Array<[number, string]> = [];
   for (const [names, n] of other) counted.push([n, `${noun.made} on ${names}; make that scan active to report ${n === 1 ? 'it' : 'them'} in its own units and frame`]);
+  for (const [names, n] of onStream) counted.push([n, `${noun.made} on ${names}, which is streamed beside other scans; close the other scans to report ${n === 1 ? 'it' : 'them'} in its own units and frame`]);
   if (closed > 0) counted.push([closed, `${noun.made} on a scan that is no longer open, so the units and frame cannot be resolved`]);
   if (ambiguous > 0) counted.push([ambiguous, 'naming a scan that more than one open scan matches']);
   if (unrecorded > 0) counted.push([unrecorded, `with no record of the scan they were ${noun.made} on while several scans are open`]);
@@ -157,9 +168,15 @@ export function annotationsOwnedByActive<A extends OwnedItem>(
   return workOwnedByActive(annotations, view, ANNOTATION);
 }
 
-/** The ownership view of a viewer: its open layers and the active scan. */
+/** The open stream as an ownership layer: one entry for a large LAS or LAZ streamed from disk, else none. */
+export function streamLayersOf(stream: object | null | undefined): OwnershipLayer[] {
+  const record = streamRecordOf(stream);
+  return record ? [{ viewerId: (stream as { readonly id?: string }).id ?? record.layerId, stableId: record.layerId, name: record.sourceName, stream: true }] : [];
+}
+
+/** The ownership view of a viewer: its open layers, its stream and the active scan. */
 export function ownershipViewOf(
-  view: { clouds(): readonly string[]; getCloud(id: string): { readonly name: string } | undefined },
+  view: { clouds(): readonly string[]; getCloud(id: string): { readonly name: string } | undefined; readonly streamingCloud?: object | null },
   stableIdFor: (viewerId: string) => string | null,
   activeViewerId: string | null,
 ): OwnershipView {
@@ -168,7 +185,7 @@ export function ownershipViewOf(
     const c = view.getCloud(id);
     if (c) layers.push({ viewerId: id, stableId: stableIdFor(id), name: c.name });
   }
-  return { layers, activeViewerId };
+  return { layers: [...layers, ...streamLayersOf(view.streamingCloud)], activeViewerId };
 }
 
 /**
@@ -249,4 +266,41 @@ export function handOverLayerWork(
     relabelWorkLayer(stores.annotate.getAnnotations(), ids.released, ids.kept);
   }
   return true;
+}
+
+/** Mark work as placed on the stream whose record is `streamId`. Only a measurement keeps a pick record. */
+export function ownByStream(items: readonly RelabelableWork[], streamId: string): void {
+  for (const x of items) {
+    x.owner = { layerId: streamId, frame: 'source-local' };
+    if (!('localPosition' in x)) x.pickLayers = [streamId];
+  }
+}
+
+/**
+ * Take the marks naming `streamId` off work once that stream is the only scan
+ * open, where work on a stream names no layer.
+ */
+export function releaseStreamMarks(items: readonly RelabelableWork[], streamId: string | undefined): void {
+  for (const x of items) {
+    const ids = ownerIdsOf(x as OwnedItem);
+    if (ids.length === 0 || ids.some((id) => id !== streamId)) continue;
+    delete x.owner;
+    delete x.pickLayers;
+  }
+}
+
+/**
+ * The last static layer beside a stream was removed: the stream's work is the
+ * work of the one open scan. Work on a preview keeps its marks, which it is
+ * followed by when the preview ends.
+ */
+export function releaseOpenStreamMarks(viewer: {
+  readonly streamingCloud: object | null;
+  readonly measure: { getMeasurements(): RelabelableWork[] };
+  readonly annotate: { getAnnotations(): RelabelableWork[] };
+}): void {
+  if (isPreviewRecord((viewer.streamingCloud as { readonly id?: string } | null)?.id ?? '')) return;
+  const id = streamRecordOf(viewer.streamingCloud)?.layerId;
+  releaseStreamMarks(viewer.measure.getMeasurements(), id);
+  releaseStreamMarks(viewer.annotate.getAnnotations(), id);
 }

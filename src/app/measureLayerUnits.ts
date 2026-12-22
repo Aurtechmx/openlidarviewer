@@ -31,6 +31,7 @@ import { layerCrsFromContext, resolveLayerUpFrame } from '../geo/frame/layerUpFr
 import { measureUpFieldsOf, type LayerFrameCrs } from './layerUpFrames';
 import { float32SourceOf, positionStepsResolver, stepLayersOf } from './measurementPositionSteps';
 import { trueNorthFromGridDeg } from '../export/sheetKit/trueNorth';
+import { streamRecordOf } from '../io/previewRecord';
 
 /** The slice of the app a layer's unit frame is resolved from. */
 export interface LayerUnitSource {
@@ -44,7 +45,7 @@ export interface LayerUnitSource {
   /** A layer's placement offset into the project frame, or null when unplaced. Optional for narrow seams. */
   readonly projectOffset?: (viewerId: string) => readonly [number, number, number] | null;
   /** The open streamed source, or null. Optional for narrow seams. */
-  readonly streaming?: () => Pick<StreamingSource, 'renderOrigin' | 'sourceFloat32'> | null;
+  readonly streaming?: () => (Pick<StreamingSource, 'renderOrigin' | 'sourceFloat32'> & Partial<Pick<StreamingSource, 'name' | 'crs'>>) | null;
   /**
    * Re-align navigation up after a CRS change: assigning, replacing or clearing
    * a CRS can move a layer's resolved up axis. Optional for narrow seams.
@@ -71,8 +72,10 @@ export function bindMeasureUnitFrames(measure: MeasureController, src: LayerUnit
     // A streamed scan with no static layer open: its own work records no
     // layer, and the live frame is the only one there is.
     if (ids.length === 0) return null;
+    const stream = src.streaming?.();
+    const streamId = streamRecordOf(stream)?.layerId ?? '';
     // Layer ids are bound after a load resolves, so the binding is part of the key.
-    const key = `${src.activeId() ?? ''}|${ids.map((id) => `${id}=${src.stableIdFor(id) ?? ''}`).join(',')}`;
+    const key = `${src.activeId() ?? ''}|${ids.map((id) => `${id}=${src.stableIdFor(id) ?? ''}`).join(',')}|${streamId}`;
     if (key !== memoKey) {
       memo.clear();
       memoKey = key;
@@ -81,7 +84,14 @@ export function bindMeasureUnitFrames(measure: MeasureController, src: LayerUnit
     if (hit) return hit;
     const matches = ids.filter((id) => src.stableIdFor(id) === layerId);
     let out: MeasureUnitFrame = UNRESOLVED_UNIT_FRAME;
-    if (matches.length === 1) {
+    if (stream && streamId === layerId) {
+      // Work on a stream beside static layers reads in the stream's own frame. It is a LAS or LAZ, so Z-up.
+      const crs = src.crs.resolveFor({ name: stream.name ?? '', detected: stream.crs?.() ?? undefined, source: 'las-vlr' });
+      out = {
+        ...measureUnitFrameOf(spatialContextFrom(crs), crs.wkt), ...measureUpFieldsOf(resolveLayerUpFrame({ format: 'las', crs })),
+        horizontalIdentity: measurementHorizontalIdentity(crs),
+      };
+    } else if (matches.length === 1) {
       const id = matches[0]!;
       const c = src.cloud(id);
       // The up axis is the layer's resolved frame (format, then its own CRS),
@@ -163,18 +173,19 @@ export function chainUnitFrame(frames: readonly MeasureUnitFrame[]): { frame: Me
  */
 export function measurementWorldBase(
   m: Pick<Measurement, 'pickLayers' | 'owner'>,
-  src: Pick<LayerUnitSource, 'clouds' | 'cloud' | 'stableIdFor' | 'projectOffset'>,
+  src: Pick<LayerUnitSource, 'clouds' | 'cloud' | 'stableIdFor' | 'projectOffset' | 'streaming'>,
 ): [number, number, number] | null | undefined {
   const picked = m.pickLayers && m.pickLayers.length > 0;
   const ids = picked ? m.pickLayers! : m.owner?.layerId ? [m.owner.layerId] : [];
   if (ids.length === 0) return undefined;
   const local = !picked && m.owner?.frame === 'source-local';
   let base: [number, number, number] | null = null;
+  const stream = streamRecordOf(src.streaming?.());
   for (const layerId of ids) {
     const viewerId = src.clouds().find((id) => src.stableIdFor(id) === layerId);
-    const origin = viewerId ? src.cloud(viewerId)?.sourceOrigin : undefined;
-    if (!viewerId || !origin) return null;
-    const offset = local ? null : src.projectOffset?.(viewerId) ?? null;
+    const origin = viewerId ? src.cloud(viewerId)?.sourceOrigin : stream?.layerId === layerId ? stream.sourceOrigin : undefined;
+    if (!origin) return null;
+    const offset = local || !viewerId ? null : src.projectOffset?.(viewerId) ?? null;
     const b: [number, number, number] = [0, 1, 2].map((i) => origin[i]! - (offset?.[i] ?? 0)) as [number, number, number];
     if (base && b.some((c, i) => Math.abs(c - base![i]!) > 1e-6)) return null;
     base = b;

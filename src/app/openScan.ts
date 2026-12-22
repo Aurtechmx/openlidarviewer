@@ -46,6 +46,7 @@ import { removeReplacedStreamWork, staticOwnersOf, staticWorkScope } from './hea
 import { terrainExportOrigin } from './projectFrame';
 import type { HeavyLasBridgeDeps } from './heavyLasTypes';
 import type { HeldPreviewWork } from './previewWork';
+import { isPreviewRecord, streamRecordOf } from '../io/previewRecord';
 import { availableModes } from '../render/colorModes';
 import { recommendColorMode } from '../render/colorModeRecommend';
 import { increment as recordUsage } from '../diagnostics/usageCounters';
@@ -541,8 +542,9 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
       },
     );
     await attachStaticCloud(result, { file, signal: controller.signal, preview, sourceDigest, replaced: sample?.replaced, previewWork }, deps);
+    const remark = previewWork?.remark();
     previewWork = null;
-    if (sample && !controller.signal.aborted) deps.showToast(sample.notice(result.cloud.pointCount, result.originalPointCount, result.cloud.decodedPointCount));
+    if (sample && !controller.signal.aborted) deps.showToast(`${sample.notice(result.cloud.pointCount, result.originalPointCount, result.cloud.decodedPointCount)}${remark ? ` ${remark}` : ''}`);
   } catch (err) {
     deps.dropZone.setCancelHandler(null);
     if (preview) takeDownPreview(deps, preview);
@@ -577,9 +579,9 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
 }
 
 /** The saved-view list as the preview's work reads and restores it, when the store has those calls. */
-function savedViewsOf(b: OpenScanDeps['bookmarks']): HeavyLasBridgeDeps['savedViews'] {
+function savedViewsOf(b: OpenScanDeps['bookmarks'] | undefined): HeavyLasBridgeDeps['savedViews'] {
+  if (!b?.count || !b.get || !b.restore) return undefined;
   const { count, get, restore } = b;
-  if (!count || !get || !restore) return undefined;
   return { list: () => Array.from({ length: count() }, (_, i) => get(i)).filter((v) => v !== undefined), restore };
 }
 
@@ -780,8 +782,15 @@ export async function attachStaticCloud(
   // this one's frame.
   const soleId = prior.length === 1 ? deps.layerIdentity.stableIdFor(prior[0]!) : null;
   if (soleId) { viewer.measure.claimUnowned(soleId); viewer.annotate.claimUnowned(soleId); }
-  // Each picked point, and each note, records the layer it landed on, once two layers are open.
-  const layerOf = (c: unknown): string | null => viewer.clouds().length > 1 ? deps.layerIdentity.stableIdFor(viewer.clouds().find((i) => viewer.getCloud(i) === c) ?? '') : null;
+  // Each picked point, and each note, records the layer it landed on, once two
+  // layers are open. The stream of a large LAS or LAZ counts as one, and a pick
+  // on its preview is always recorded: that work moves when the preview ends.
+  const layerOf = (c: unknown): string | null => {
+    const open = viewer.clouds();
+    const stream = streamRecordOf(c);
+    if (stream) return open.length > 0 || isPreviewRecord((c as { id: string }).id) ? stream.layerId : null;
+    return open.length > (streamRecordOf(viewer.streamingCloud) ? 0 : 1) ? deps.layerIdentity.stableIdFor(open.find((i) => viewer.getCloud(i) === c) ?? '') : null;
+  };
   viewer.measure.setLayerResolver(layerOf);
   viewer.layerSourceId = (c) => deps.layerIdentity.stableIdFor(viewer.clouds().find((i) => viewer.getCloud(i) === c) ?? '');
   viewer.annotate.setLayerResolver(layerOf);
