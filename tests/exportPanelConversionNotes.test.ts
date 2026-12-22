@@ -106,6 +106,29 @@ describe('ExportPanel: every warning is listed', () => {
   });
 });
 
+describe('ExportPanel: the format changes after an export with warnings', () => {
+  it('drops the warnings and the status that counts them', async () => {
+    const root = await panelFor(lossyCloud());
+    await refuseThenAllow(root);
+    await pressExport(root);
+    expect(noteTexts(root)).toHaveLength(4);
+    pickFormat(root, 'LAS 1.2');
+    expect(noteTexts(root)).toHaveLength(4);
+    pickFormat(root, 'XYZ');
+    expect(noteTexts(root)).toHaveLength(0);
+    expect(status(root).textContent).toBe('Export the open scan to another format.');
+    expect(status(root).className).toContain('is-info');
+  });
+
+  it('keeps the status of an export that warned about nothing', async () => {
+    const plain = new PointCloud({ positions: new Float32Array([0, 0, 0]), origin: [0, 0, 0], sourceFormat: 'las', name: 'p.las' });
+    const root = await panelFor(plain, { getResolvedSourceCrs: () => ({ epsg: 32612 }) });
+    await pressExport(root);
+    pickFormat(root, 'XYZ');
+    expect(status(root).textContent).toMatch(/^Exported 1 point/);
+  });
+});
+
 describe('ExportPanel: the acquisition-loss opt-in', () => {
   it('is shown once a LAS 1.2 refusal names it', async () => {
     const root = await panelFor(lossyCloud());

@@ -7,6 +7,7 @@ import type { CloudFrameProvenance } from '../geo/frame/frameProvenance';
 import type { OrganizedRangeSet } from './OrganizedRange';
 import type { AcquisitionStationSet } from './AcquisitionStations';
 import type { InheritedSelection } from '../io/olvSelection';
+import type { AcquisitionField } from '../convert/acquisitionFields';
 
 /** Provenance of a cloud's live classification codes. */
 export type ClassState = 'source' | 'cleared' | 'derived';
@@ -296,6 +297,8 @@ export interface CloudMetadata {
    * no PDRF, where ASPRS class semantics do not apply.
    */
   pointFormat?: number;
+  /** The acquisition fields (scan angle, user data and so on) an EPT schema declares. Absent for other sources. */
+  acquisitionFields?: readonly AcquisitionField[];
   /**
    * How the source declared its GPS time: Adjusted Standard GPS Time or GPS
    * Week Time, from Global Encoding bit 0. Absent where the source cannot say.

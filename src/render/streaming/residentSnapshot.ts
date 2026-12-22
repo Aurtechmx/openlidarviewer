@@ -30,6 +30,7 @@ import {
   type CloudMetadata,
 } from '../../model/PointCloud';
 import { streamedSpectral } from '../../io/sourceSpectral';
+import { streamedAcquisition } from '../../convert/acquisitionFields';
 import type { CrsInfo } from '../../io/crs';
 import { renderLocalPositions } from '../../model/pointFrames';
 import type { SourceFormat } from '../../io/sniffFormat';
@@ -64,8 +65,8 @@ export interface ResidentSnapshotOptions {
 
 /**
  * The metadata a snapshot carries: the CRS, what the display colours cannot
- * hold, and for a COPC source the GPS time convention and synthetic-return
- * declaration its LAS header makes.
+ * hold, the acquisition fields the source has, and for a COPC source the GPS
+ * time convention and synthetic-return declaration its LAS header makes.
  */
 export function streamedMetadata(
   cloud: Parameters<typeof streamedSpectral>[0],
@@ -78,6 +79,7 @@ export function streamedMetadata(
   const metadata: CloudMetadata = {
     ...(crs ? { crs } : {}),
     ...(spectral ? { spectral } : {}),
+    ...streamedAcquisition(cloud),
     ...(header?.gpsTimeType ? { gpsTimeType: header.gpsTimeType } : {}),
     ...(header?.syntheticReturnNumbers ? { syntheticReturnNumbers: true as const } : {}),
   };

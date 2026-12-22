@@ -27,7 +27,7 @@ The viewer reads the CRS, vertical datum and units from the file and uses them f
 
 Terrain analysis on Web Mercator data (such as USGS EPT) is scaled for latitude and refused when the scan is too large for one scale to hold; load a smaller area or reproject to a local projected CRS. Scans beyond ±89° latitude, depth-down vertical references and geocentric CRS are refused.
 
-Point reprojection happens only on export. It changes X and Y to a chosen EPSG code, leaves Z and its vertical reference unchanged, and refuses NAD27. Measurement, terrain analysis and epoch comparison work in the source coordinates, and a comparison across different datums is blocked.
+Point reprojection happens only on export. It changes X and Y to a chosen EPSG code, leaves Z and its vertical reference unchanged, and refuses NAD27 and codes OLV has no projection definition for. Measurement, terrain analysis and epoch comparison work in the source coordinates, and a comparison across different datums is blocked.
 
 ## Display
 
@@ -295,12 +295,13 @@ with no readable horizontal or local CRS counts as no declared CRS.
 
 Every elevation workflow refuses a depth-positive-down vertical reference, and
 every metric workflow refuses a geocentric CRS. Reproject refuses a geocentric
-source or target. Measure and the scan report treat Web Mercator as grid units
-and withhold lengths, areas, grades and volumes, and change detection refuses
-it. Terrain analysis scales Web Mercator by the WGS 84 ground scale at the
-scan's latitude and refuses when the error this leaves passes 1%; zoom in, or
-reproject to UTM. Terrain analysis refuses a geographic scan beyond ±89°
-latitude; reproject it to a polar CRS such as EPSG:3413 or EPSG:3031.
+source or target, and a code it has no projection definition for. Measure and
+the scan report treat Web Mercator as grid units and withhold lengths, areas,
+grades and volumes, and change detection refuses it. Terrain analysis scales Web
+Mercator by the WGS 84 ground scale at the scan's latitude and refuses when the
+error this leaves passes 1%; zoom in, or reproject to UTM. Terrain analysis
+refuses a geographic scan beyond ±89° latitude; reproject it to a polar CRS such
+as EPSG:3413 or EPSG:3031.
 
 #### CRS overrides
 
@@ -793,10 +794,12 @@ metre, foot or US survey foot get no vertical CRS or band unit.
 #### What a streamed scan exports
 
 EPT, 3D Tiles, and COPC beside another scan export only the display sample. A
-full read of a local LAS or LAZ streamed from disk, or of a COPC open alone in a
-Keep inside clip box, is refused above 1 GiB of records (about 35,791,394 points
-for 30-byte records), and a COPC read above 100,000 nodes. A refused or failed
-read writes nothing. See
+LAS export of a COPC or EPT display sample writes scan angle, user data, scanner
+channel, scan direction and edge of flight line as 0, and says so. A full read
+of a local LAS or LAZ streamed from disk, or of a COPC open alone in a Keep
+inside clip box, is refused above 1 GiB of records (about 35,791,394 points for
+30-byte records), and a COPC read above 100,000 nodes. A refused or failed read
+writes nothing. See
 [supported-formats.md](supported-formats.md#point-cloud-export). A returns
 export of a streamed scan holds only the loaded points, and one whose CSV would
 pass 1 GiB is refused. Where measured intensity was not kept, a returns export

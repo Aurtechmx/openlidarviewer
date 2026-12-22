@@ -281,8 +281,8 @@ describe('LAS conversion keeps the declared vertical unit (load → resolve → 
 
       it('Reproject of foot XY with no declared vertical unit keeps Z in the source foot', () => {
         const { cloud, resolved } = load(sourceLas({ epsg: 2225, linearUnitCode: 9003 }, [6000000, 2000000]), 'ftrep.las', [6000000, 2000000]);
-        // The reproject is skipped (no definition for 2225), so the file stays in 2225.
-        const r = convertOk(cloud, { format, crsMode: 'reproject', targetEpsg: 4326, resolvedSourceCrs: resolved });
+        // Source and target are the same code, so the reproject is skipped and the file stays in 2225.
+        const r = convertOk(cloud, { format, crsMode: 'reproject', targetEpsg: 2225, resolvedSourceCrs: resolved });
         expect(r.zMin).toBe(100);
         expect(r.crs?.verticalUnitToMetres).toBeCloseTo(US_FT, 12);
         expect(riseMetres(r)).toBeCloseTo(3.048006, 6);

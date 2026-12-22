@@ -91,7 +91,7 @@ import type { WorkspaceMode } from './ui/workspace/DesktopWorkspace';
 import type { WorkspaceShell } from './app/workspace/workspaceShell';
 import { createScanRouteCoordinator, routeUnitFrame, reportScanLeftOut, type SpaceExportContext } from './app/scanRouteCoordinator';
 import { TERRAIN_METRIC_VERSION } from './terrain/datasetIntelligence';
-import { ExportPanel, exportClassFacts, exportLayerHooks, pointExportRefusalOf, streamedFileHeld } from './ui/ExportPanel';
+import { ExportPanel, exportClassFacts, exportLayerHooks, pointExportRefusalOf, streamedExportFacts, streamedFileHeld } from './ui/ExportPanel';
 import { lonLatMapContext, declaredLocalFrameName } from './export/lonLatMapper';
 import { runFindingsExport, measurementGeoJsonButton, writeScanScopedExport, spaceContextStillCurrent, SPACE_CONTEXT_MOVED, SESSION_EXPORT_SCAN_CHANGED_REFUSAL, sessionSavedNotice, sessionSavedWorkFromText } from './export/exportScanIdentity';
 import {
@@ -136,7 +136,7 @@ import type { DebugOverlay, StreamingDebugStats } from './ui/DebugOverlay';
 // Type-only: the overlay itself rides a lazy chunk (loadColorbarOverlay).
 import type { ColorbarOverlay } from './ui/ColorbarOverlay';
 import { hasResidentAtDepth, recordBenchmarkTick, streamingDebugSampleOf } from './app/streamingTelemetry';
-import { streamedSpectral, streamingHasGpsTime } from './render/streaming/StreamingSource';
+import { streamingHasGpsTime } from './render/streaming/StreamingSource';
 import { activeSpatialUpAxis, layerUpFrameOf, reexpressElevationFilter } from './app/layerUpFrames';
 // The PLY/OBJ/XYZ/CSV encoders load on first export (`loadExporters`).
 // Only the tiny file-router predicate is eager; the (large) serializer/parser
@@ -2230,7 +2230,7 @@ const exportPanel = new ExportPanel({
       hasWkt: rc.wkt != null,
       // Streaming classification is read straight from the source records — a
       // decode never derives it — so it is 'source' when the schema carries it.
-      classProvenance: sc.availableColorModes().includes('classification') ? 'source' : 'none', spectral: streamedSpectral(sc),
+      classProvenance: sc.availableColorModes().includes('classification') ? 'source' : 'none', ...streamedExportFacts(sc),
     };
   },
   getCloud: () => (scans.activeId ? viewer.getCloud(scans.activeId) ?? null : streamingExportCloud()),

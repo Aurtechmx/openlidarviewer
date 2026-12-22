@@ -18,6 +18,8 @@ import { showBusyScan } from './busyScan';
 /** Only the clip limits a point-cloud write; the class filter does not. */
 export const EXPORT_BUTTON_TOOLTIP =
   'Write the open scan in the chosen format. An active clip limits which points are written; the class filter does not.';
+/** The status line before an export, and after the format moves on from the last one. */
+const STATUS_IDLE = 'Export the open scan to another format.';
 /** Said wherever a LAS export reads the source file again for its stored values. */
 const SOURCE_REREAD_NOTE = 'This export reads the source file again for its stored 16-bit RGB, NIR, extra bytes or acquisition fields.';
 import type { ExportHealth } from '../intelligence/scanStory';
@@ -47,7 +49,7 @@ import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID, countAt
 import { inheritSource } from '../model/sourceCredit';
 import { countNoDataTime, GPS_TIME_VALID_FIELD } from '../io/lasExtraBytes';
 import { gzipConvertedFile, gzipAvailable } from '../convert/gzip';
-import { epsgFieldProblem, geocentricReprojectProblem, parseEpsgField } from '../convert/epsg';
+import { epsgFieldProblem, geocentricReprojectProblem, parseEpsgField, unresolvedReprojectProblem } from '../convert/epsg';
 import { buildExportSummary, CLIP_NOT_COUNTED, displaySampleOf, displaySampleStatus, type ClassificationProvenance, type ExportSummaryInput } from '../export/exportSummary';
 import { CLASS_ORIGIN_UNKNOWN_NOTE, CLASSES_EDITED_IN_VIEWER_LABEL, CLEARED_CLASS_NOTE } from '../export/clearedClassNote';
 import { crsHorizontalPhrase, crsOriginOf, declaredCrsOrigin } from '../science/crsOrigin';
@@ -71,9 +73,9 @@ import {
   FULL_RES_CLASS_EDITS_MID_EXPORT_REFUSAL,
 } from '../export/fullResClassGuard';
 import { needsNativeChannels, withNativeChannels, NATIVE_CHANNELS_MISMATCH } from '../convert/nativeChannels';
-import { acquisitionForTarget, acquisitionNotHeld, acquisitionNotReadEvent, type AcquisitionField } from '../convert/acquisitionFields';
+import { acquisitionForTarget, acquisitionNotHeld, acquisitionNotReadEvent, streamedAcquisition, type AcquisitionField } from '../convert/acquisitionFields';
 import { RGB_DEPTH_UNKNOWN_LOSS, spectralLosses, spectralLossSentence, SPECTRAL_LOSS_OPT_IN, validityUnconfirmedPanelLine, validityUnconfirmedShown } from '../convert/spectralLoss';
-import type { SourceSpectral } from '../io/sourceSpectral';
+import { streamedSpectral, type SourceSpectral } from '../io/sourceSpectral';
 import { truncationOf, type Truncation } from '../io/truncation';
 import { collectForOpenScan, findingsScanOpen, sameExportTarget, EXPORT_SCAN_CHANGED_REFUSAL } from '../export/exportScanIdentity';
 import { prepareExportScope } from '../render/clip/clipExportScope';
@@ -167,6 +169,11 @@ export function exportClassFacts(
     acquisitionNotHeld: acquisitionNotHeld(cloud),
     truncation: truncationOf(cloud),
   };
+}
+
+/** What a streamed source holds that its display sample does not, for the export summary. */
+export function streamedExportFacts(source: Parameters<typeof streamedSpectral>[0]): Pick<ExportCloudSummary, 'spectral' | 'acquisitionNotHeld'> {
+  return { spectral: streamedSpectral(source), acquisitionNotHeld: acquisitionNotHeld({ metadata: streamedAcquisition(source) }) };
 }
 
 const missingCounts = new WeakMap<PointCloud, { intensity: number; colour: number; time: number; timeUnknown: number }>();
@@ -659,7 +666,7 @@ export class ExportPanel {
     // The line under the summary describes the button: while the CRS step is
     // incomplete it is the reason Export cannot run.
     this._exportBtn.setAttribute('aria-describedby', 'olv-export-summary-note');
-    this._status = el('p', { className: 'olv-export-status', text: 'Export the open scan to another format.' });
+    this._status = el('p', { className: 'olv-export-status', text: STATUS_IDLE });
     // Announce the outcome when it appears; the warnings list sits under it.
     this._status.setAttribute('role', 'status');
     this._cropCancel.addEventListener('click', () => this._cropAbort?.abort());
@@ -957,7 +964,9 @@ export class ExportPanel {
 
   private _applyLas14(block: string | null): void {
     this._las14Block = block;
-    ({ format: this._format, autoSwitched: this._formatAutoSwitched } = formatAfterLas14Block(this._format, block, this._formatAutoSwitched));
+    const next = formatAfterLas14Block(this._format, block, this._formatAutoSwitched);
+    this._dropNotesFor(next.format);
+    ({ format: this._format, autoSwitched: this._formatAutoSwitched } = next);
     this._renderFormatPills();
     this._renderCompressRow();
     this._renderClassRow();
@@ -1904,6 +1913,7 @@ export class ExportPanel {
         pill.setAttribute('aria-describedby', 'olv-export-las14-note');
       } else {
         pill.addEventListener('click', () => {
+          this._dropNotesFor(fmt);
           this._format = fmt;
           this._formatAutoSwitched = false;
           this._renderFormatPills();
@@ -1973,15 +1983,24 @@ export class ExportPanel {
    */
   private _crsBlock(): string | null {
     if (!this._crsKnown || this._crsMode === 'keep') return null;
-    const problem =
-      epsgFieldProblem(this._targetEpsg, 'target') ??
-      (this._crsMode === 'reproject' ? epsgFieldProblem(this._sourceEpsg, 'source') : null) ??
-      (this._crsMode === 'reproject' ? geocentricReprojectProblem(this._sourceEpsg, this._targetEpsg) : null);
+    const problem = this._epsgProblem();
     if (problem) return problem;
     if (parseEpsg(this._targetEpsg) != null) return null;
     return this._crsMode === 'reproject'
       ? 'Choose a target EPSG to reproject into before exporting.'
       : 'Enter the EPSG code to assign before exporting.';
+  }
+
+  /** Why the EPSG codes of the CRS step cannot be used, or null. */
+  private _epsgProblem(): string | null {
+    if (this._crsMode === 'keep') return null;
+    const target = epsgFieldProblem(this._targetEpsg, 'target');
+    if (target || this._crsMode === 'assign') return target;
+    // The converter takes the scan's own code before the typed one.
+    const resolved = this._cb.getResolvedSourceCrs ? this._cb.getResolvedSourceCrs() : this._cb.getCloud()?.metadata?.crs;
+    return epsgFieldProblem(this._sourceEpsg, 'source') ??
+      geocentricReprojectProblem(this._sourceEpsg, this._targetEpsg) ??
+      unresolvedReprojectProblem(resolved?.epsg ?? parseEpsg(this._sourceEpsg), parseEpsg(this._targetEpsg));
   }
 
   private _field(label: string, value: string, onInput: (v: string) => void): HTMLElement {
@@ -2000,6 +2019,11 @@ export class ExportPanel {
     this._status.className = `olv-export-status is-${level}`;
     // The warning list belongs to one outcome; a new status replaces it.
     this._showNotes(null);
+  }
+
+  /** Clear the last export's warnings when the format moves to `next`: they describe the format it wrote. */
+  private _dropNotesFor(next: ConvertFormat): void {
+    if (next !== this._format && this._notes.children.length > 0) this._setStatus(STATUS_IDLE);
   }
 
   private _showNotes(notes: HTMLElement | null): void {
@@ -2068,10 +2092,7 @@ export class ExportPanel {
       return;
     }
     const target = parseEpsg(this._targetEpsg);
-    const epsgProblem =
-      (this._crsMode !== 'keep' ? epsgFieldProblem(this._targetEpsg, 'target') : null) ??
-      (this._crsMode === 'reproject' ? epsgFieldProblem(this._sourceEpsg, 'source') : null) ??
-      (this._crsMode === 'reproject' ? geocentricReprojectProblem(this._sourceEpsg, this._targetEpsg) : null);
+    const epsgProblem = this._epsgProblem();
     if (epsgProblem) {
       this._setStatus(epsgProblem, 'warn');
       return;

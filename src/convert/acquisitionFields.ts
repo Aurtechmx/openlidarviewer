@@ -24,9 +24,46 @@ const FIELDS: ReadonlyArray<readonly [AcquisitionField, string]> = [
   ['edgeOfFlightLine', 'edge of flight line'],
 ];
 
+/** What the source says about the acquisition fields it carries. */
+export interface AcquisitionSource {
+  readonly pointFormat?: number;
+  /** The fields an EPT schema declares. They are named there, not by a point format. */
+  readonly acquisitionFields?: readonly AcquisitionField[];
+}
+
+/** The EPT dimensions that hold each acquisition field. */
+const EPT_DIMENSIONS: Readonly<Record<string, AcquisitionField>> = {
+  ScanAngleRank: 'scanAngle',
+  ScanAngle: 'scanAngle',
+  UserData: 'userData',
+  ScanChannel: 'scannerChannel',
+  ScanDirectionFlag: 'scanDirection',
+  EdgeOfFlightLine: 'edgeOfFlightLine',
+};
+
+/**
+ * What a streamed source says about its acquisition fields, which its display
+ * tiles are decoded without: the point format of a COPC file, or the fields an
+ * EPT schema declares. Empty for a source that is not LAS based.
+ */
+export function streamedAcquisition(source: { readonly kind: string; readonly metadata?: unknown }): AcquisitionSource {
+  const meta = source.metadata as {
+    readonly header?: { readonly pointDataRecordFormat?: number };
+    readonly schema?: ReadonlyArray<{ readonly name: string }>;
+  } | undefined;
+  if (source.kind === 'copc') {
+    const pointFormat = meta?.header?.pointDataRecordFormat;
+    return pointFormat === undefined ? {} : { pointFormat };
+  }
+  if (source.kind !== 'ept') return {};
+  const declared = new Set((meta?.schema ?? []).map((d) => EPT_DIMENSIONS[d.name]));
+  const acquisitionFields = FIELDS.map(([f]) => f).filter((f) => declared.has(f));
+  return acquisitionFields.length > 0 ? { acquisitionFields } : {};
+}
+
 /** The cloud facts this module reads. */
 export interface AcquisitionHolder {
-  readonly metadata?: { readonly pointFormat?: number };
+  readonly metadata?: AcquisitionSource;
   readonly scanAngle?: unknown;
   readonly userData?: unknown;
   readonly scannerChannel?: unknown;
@@ -37,9 +74,12 @@ export interface AcquisitionHolder {
 /**
  * The acquisition fields the source's point format carries: every LAS format
  * (0 to 10) has scan angle, user data, scan direction and edge of flight line;
- * formats 6 to 10 add the scanner channel. Empty for a source that is not LAS.
+ * formats 6 to 10 add the scanner channel. An EPT source lists its own. Empty
+ * for a source that is not LAS.
  */
-function sourceFields(pointFormat: number | undefined): AcquisitionField[] {
+function sourceFields(source: AcquisitionSource | undefined): readonly AcquisitionField[] {
+  if (source?.acquisitionFields) return source.acquisitionFields;
+  const pointFormat = source?.pointFormat;
   if (pointFormat === undefined || !Number.isInteger(pointFormat) || pointFormat < 0 || pointFormat > 10) return [];
   return FIELDS.map(([f]) => f).filter((f) => f !== 'scannerChannel' || pointFormat >= 6);
 }
@@ -49,7 +89,7 @@ function sourceFields(pointFormat: number | undefined): AcquisitionField[] {
  * target. Used by the export summary, which filters by target later.
  */
 export function acquisitionNotHeld(cloud: AcquisitionHolder): AcquisitionField[] {
-  return sourceFields(cloud.metadata?.pointFormat).filter((f) => cloud[f] == null);
+  return sourceFields(cloud.metadata).filter((f) => cloud[f] == null);
 }
 
 /**
@@ -88,7 +128,7 @@ export function acquisitionNotReadEvent(fields: readonly AcquisitionField[], poi
     kind: 'dropped',
     level: 'warn',
     points,
-    message: `${loss.charAt(0).toUpperCase()}${loss.slice(1)}: the points written do not hold the source values. Export the whole local file, or at full resolution, to keep them.`,
+    message: `${loss.charAt(0).toUpperCase()}${loss.slice(1)}: the points written do not hold the source values. Convert at full resolution keeps them where the source can be read again.`,
     acknowledged: false,
   };
 }

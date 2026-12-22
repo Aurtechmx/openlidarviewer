@@ -111,6 +111,7 @@ import {
   isGeocentricEpsg,
   GEOCENTRIC_REPROJECT_REFUSAL,
   isGeoTiffEpsgCode,
+  unresolvedReprojectProblem,
 } from './epsg';
 import {
   CONVERT_FORMATS,
@@ -314,6 +315,8 @@ export function convertCloud(
     if (isGeocentricEpsg(sourceEpsg) || isGeocentricEpsg(opts.targetEpsg)) {
       return fail(GEOCENTRIC_REPROJECT_REFUSAL);
     }
+    const unresolved = unresolvedReprojectProblem(sourceEpsg, opts.targetEpsg);
+    if (unresolved) return fail(unresolved);
     const r = reprojectGlobal(g, sourceEpsg, opts.targetEpsg, { sourceCrs });
     g = r.points;
     // Provenance is present on every reproject outcome (applied / approximate /
@@ -339,7 +342,7 @@ export function convertCloud(
       // VLR, ASCII `# datum-transform:` header). Coordinates are untouched.
       datumNote = `APPROXIMATE: ${r.datumCaveat}`;
     } else {
-      // Could not resolve a transform — keep source CRS, warn loudly.
+      // Nothing moved (the same code, or a failed transform): keep the source CRS and warn.
       outEpsg = sourceEpsg;
       crsNote = `reproject skipped: ${r.note}`;
       log.push({ level: 'warn', message: r.note });

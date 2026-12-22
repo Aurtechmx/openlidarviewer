@@ -6,8 +6,7 @@
  * curated table of widely-used national/regional grids. This covers the great
  * majority of LiDAR/survey CRS without bundling the full EPSG registry or
  * making any network call. Anything unresolved returns null, and the converter
- * degrades gracefully (it warns and leaves coordinates unchanged) rather than
- * producing wrong data.
+ * refuses to reproject from or to it.
  *
  * Pure data — no DOM, no proj4 import (keeps this leaf trivially testable).
  */
@@ -435,6 +434,21 @@ export function geocentricReprojectProblem(sourceText: string, targetText: strin
   for (const text of [sourceText, targetText]) {
     const code = parseEpsgField(text);
     if (code !== null && isGeocentricEpsg(code)) return GEOCENTRIC_REPROJECT_REFUSAL;
+  }
+  return null;
+}
+
+/**
+ * The refusal for a reproject whose source or target code has no proj4
+ * definition here, or null. Equal codes need no transform, and a missing code
+ * has its own message.
+ */
+export function unresolvedReprojectProblem(sourceEpsg: number | null, targetEpsg: number | null): string | null {
+  if (sourceEpsg === targetEpsg) return null;
+  for (const [what, code] of [['source', sourceEpsg], ['target', targetEpsg]] as const) {
+    if (code !== null && epsgToProj4(code) === null) {
+      return `Reproject refused: OLV has no projection definition for the ${what} EPSG:${code}, so the coordinates cannot be moved. Choose Keep, or reproject with PROJ, GDAL or PDAL.`;
+    }
   }
   return null;
 }
