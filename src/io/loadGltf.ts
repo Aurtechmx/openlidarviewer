@@ -1243,6 +1243,6 @@ export async function loadGltf(
     origin: clean.origin,
     sourceFormat: sourceFormat as SourceFormat,
     name,
-    metadata: warnings.reduce<CloudMetadata | undefined>(withLoadWarning, declared),
+    metadata: warnings.reduce<CloudMetadata | undefined>((metadata, warning) => withLoadWarning(metadata, warning), declared),
   });
 }

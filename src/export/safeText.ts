@@ -58,9 +58,10 @@ export function singleLine(text: string): string {
  * interlinear annotation characters, the shorthand and musical format controls
  * and the tag characters (the last three groups as surrogate pairs).
  * They stay out of the unsafe-name check because emoji and flag sequences use
- * some of them.
+ * some of them. Combining marks come first in the class, so none follows a
+ * character it could combine with.
  */
-const DISPLAY_INVISIBLE = /[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\u180f\u2065\u206a-\u206f\u2800\u3164\uffa0\ufe00-\ufe0f\ufff9-\ufffb]|\ud82f[\udca0-\udca3]|\ud834[\udd73-\udd7a]|\udb40[\udc00-\udfff]/g;
+const DISPLAY_INVISIBLE = /[\u034f\u17b4\u17b5\u180b-\u180d\u180f\ufe00-\ufe0f\u115f\u1160\u2065\u206a-\u206f\u2800\u3164\uffa0\ufff9-\ufffb]|\ud82f[\udca0-\udca3]|\ud834[\udd73-\udd7a]|\udb40[\udc00-\udfff]/g;
 
 /** Longest file name shown in a message, in UTF-16 code units, before the ellipsis. */
 export const MAX_DISPLAY_NAME_CHARS = 120;
