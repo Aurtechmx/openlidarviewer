@@ -243,7 +243,7 @@ function enclosesArea(vs: ReadonlyArray<ContourVertex>): boolean {
 }
 
 /**
- * Honesty-gated Douglas–Peucker simplification. Removes redundant (near-
+ * Evidence-gated Douglas–Peucker simplification. Removes redundant (near-
  * collinear) vertices to within `epsilon`, while:
  *   - pinning the endpoints of an open polyline,
  *   - preserving closure of a closed loop (the anchor vertex is always kept),
@@ -251,7 +251,7 @@ function enclosesArea(vs: ReadonlyArray<ContourVertex>): boolean {
  *     no area, the tolerance is halved until they do, and the ring is returned
  *     as traced when no halving gives an area,
  *   - NEVER removing a vertex below the smoothing confidence floor or adjacent
- *     to a grade transition — protected vertices split the polyline into runs
+ *     to a grade transition; protected vertices split the polyline into runs
  *     that are simplified independently, so every uncertain vertex keeps its
  *     EXACT original coordinate, grade and confidence.
  *
@@ -433,7 +433,7 @@ function recipeFor(
       if (opts.generalizeMode !== 'terrain-aware') return { epsilon: base, iterations: 2 };
       // Terrain-aware: scale the epsilon DOWN per feature (interpolated /
       // low-confidence / small-closed lines keep more of their shape). The
-      // `Math.min(1, …)` is the honesty clamp — terrain-awareness may only make
+      // `Math.min(1, …)` is the upper clamp: terrain-awareness may only make
       // a line MORE faithful than the uniform pass, never less, so the historical
       // "at most `base`" ceiling still bounds every line and `simplifyPolyline`'s
       // vertex protections are untouched. `longFeatureLen` / `smallRingLen` mirror
