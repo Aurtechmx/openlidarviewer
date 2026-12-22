@@ -27,7 +27,7 @@
  */
 
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
-import { BUCKETS, GDAL_BUCKETS, NESTED_TEST_DIRS, bucketOf } from './lib/testBuckets.mjs';
+import { BUCKETS, NESTED_TEST_DIRS, bucketOf, gdalBucketsFor } from './lib/testBuckets.mjs';
 import { FILE_LIST_ENV, vitestRunArgs, writeFileList } from './lib/vitestFileList.mjs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -69,12 +69,14 @@ if (arg === '--verify') {
     console.log(`tests/${dir}/ → ${bucket} (explicit)`);
   }
   console.log(`total: ${total} / ${files.length} — partition ${ok ? 'OK' : 'BROKEN'}`);
-  const misplaced = files.filter((f) => !GDAL_BUCKETS.includes(bucketOf(f))
-    && /from\s+['"][^'"]*\/requireGdal['"]/.test(readFileSync(join(TESTS_DIR, f), 'utf8')));
-  for (const f of misplaced) {
-    console.error(`tests/${f} needs GDAL and is in the ${bucketOf(f)} bucket; CI installs GDAL for ${GDAL_BUCKETS.join(' and ')}. Rename the file.`);
+  let misplaced = 0;
+  for (const f of files) {
+    const allowed = gdalBucketsFor(readFileSync(join(TESTS_DIR, f), 'utf8'));
+    if (!allowed || allowed.includes(bucketOf(f))) continue;
+    misplaced++;
+    console.error(`tests/${f} is in the ${bucketOf(f)} bucket; the GDAL tools it needs are in: ${allowed.join(', ')}. Rename the file.`);
   }
-  process.exit(ok && misplaced.length === 0 ? 0 : 1);
+  process.exit(ok && misplaced === 0 ? 0 : 1);
 }
 
 // `--list` prints one `<bucket>\t<file>` line per test file. It exists so a

@@ -18,7 +18,7 @@ export const GDAL_TEST_FILES = [
   'tests/demUnknownHeightUnit.test.ts',
   'tests/rasterAgreementMatrix.test.ts',
   'tests/measurementExportGdal.test.ts',
-  'tests/crsLas14WktGdalReadBack.test.ts',
+  'tests/exportLas14WktGdalReadBack.test.ts',
 ];
 
 if (process.env.OLV_ALLOW_NO_GDAL === '1') {
