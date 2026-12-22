@@ -272,11 +272,11 @@ describe('KML', () => {
     return files.join('');
   }
 
-  it.each([['World Mercator', WORLD], ['Web Mercator', WEB]] as const)('%s: the header names the grid and a height keeps its metres', async (name, crs) => {
+  it.each([['World Mercator', WORLD], ['Web Mercator', WEB]] as const)('%s: the header names the grid and a height is in source units', async (name, crs) => {
     const kml = await site(crs);
-    expect(kml).toContain(`Units: heights in m; ${name} grid units are not ground metres.`);
+    expect(kml).toContain(`Units: source units (${name} grid units are not ground metres).`);
     expect(kml).not.toMatch(/Units: m\./);
-    expect(kml).toContain('vertical_m=7');
+    expect(kml).toContain('vertical_source=7');
     expect(kml).not.toMatch(/length_m=|distance_m=|horizontal_m=/);
   });
 
