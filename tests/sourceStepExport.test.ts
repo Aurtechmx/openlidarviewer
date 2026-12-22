@@ -27,7 +27,7 @@ const MERCATOR: CrsInfo = { source: 'epsg', epsg: 3857, name: 'WGS 84 / Pseudo-M
 const DEGREES: CrsInfo = { source: 'epsg', epsg: 4326, name: 'WGS 84', isGeographic: true, linearUnit: 'unknown', linearUnitToMetres: 1 };
 
 const TAIL = 'The points are no more precise than this step.';
-const METRES = `Source coordinate step: up to 0.250 m on Y (32-bit source coordinates). ${TAIL}`;
+const METRES = `Source coordinate step: up to 0.250 m on the source Y axis (32-bit source coordinates). ${TAIL}`;
 
 const ply = (points: Pt[], type: 'float' | 'double' = 'float'): Promise<PointCloud> => loadPly(plyBinaryBytes(points, [type, type, type], true), 'scan.ply');
 const latin = (b: Uint8Array): string => new TextDecoder('latin1').decode(b);
@@ -51,22 +51,32 @@ describe('converted files', () => {
   });
 
   it.each([
-    ['feet', FEET, 'up to 0.250 ft (0.0762 m) on Y (32-bit source coordinates).'],
-    ['no CRS', null, 'up to 0.250 units on Y, size of the unit in metres not known (32-bit source coordinates).'],
-    ['Web Mercator', MERCATOR, 'up to 0.250 units on Y, size of the unit in metres not known (32-bit source coordinates).'],
+    ['feet', FEET, 'up to 0.250 ft (0.0762 m) on the source Y axis (32-bit source coordinates).'],
+    ['no CRS', null, 'up to 0.250 units on the source Y axis, size of the unit in metres not known (32-bit source coordinates).'],
+    ['Web Mercator', MERCATOR, 'up to 0.250 units on the source Y axis, ground size of the unit varies with latitude (32-bit source coordinates).'],
   ] as const)('states the unit: %s', async (_name, crs, text) => {
     const { file } = convertCloud(await ply(UTM), { format: 'xyz', resolvedSourceCrs: crs });
     expect(stepLines(latin(file!.bytes))).toEqual([`Source coordinate step: ${text} ${TAIL}`]);
   });
 
+  it('a Web Mercator height step is in metres, with no latitude note', async () => {
+    const { file } = convertCloud(await ply([[10, 20, 300000], [30, 40, 300010], [50, 20, 300020]]), { format: 'xyz', resolvedSourceCrs: MERCATOR });
+    expect(stepLines(latin(file!.bytes))).toEqual([`Source coordinate step: up to 0.0313 m on the source Z axis (32-bit source coordinates). ${TAIL}`]);
+  });
+
+  it('names the source axis when a Y-up scan is written Z-up', async () => {
+    const { file } = convertCloud(await ply([[10, 300000, 20], [30, 300010, 40], [50, 300020, 20]]), { format: 'xyz', resolvedSourceCrs: null, axisHandling: 'y-up-to-z-up' });
+    expect(stepLines(latin(file!.bytes))[0]).toContain('up to 0.0313 units on the source Y axis, size of the unit in metres not known (32-bit source coordinates)');
+  });
+
   it('states degrees with their largest size on the ground', async () => {
     const { file } = convertCloud(await ply([[-105.2, 40.1, 1600], [-105.1, 40.2, 1610], [-105.15, 40.15, 1605]]), { format: 'las', resolvedSourceCrs: DEGREES });
-    expect(stepLines(latin(file!.bytes))).toEqual([`Source coordinate step: up to 0.00000763 degrees (at most about 0.847 m) on X (32-bit source coordinates). ${TAIL}`]);
+    expect(stepLines(latin(file!.bytes))).toEqual([`Source coordinate step: up to 0.00000763 degrees (at most about 0.847 m) on the source X axis (32-bit source coordinates). ${TAIL}`]);
   });
 
   it('a step between 1 mm and 10 mm is stated without a warning', async () => {
     const { file, report } = convertCloud(await ply([[60000, 50, 1], [60010, 70, 2], [60020, 50, 3]]), { format: 'xyz', resolvedSourceCrs: UTM13 });
-    expect(stepLines(latin(file!.bytes))[0]).toContain('up to 0.00391 m on X');
+    expect(stepLines(latin(file!.bytes))[0]).toContain('up to 0.00391 m on the source X axis');
     expect(report.log.filter((l) => l.message.includes('Source coordinate step')).map((l) => l.level)).toEqual(['info']);
   });
 

@@ -133,8 +133,7 @@ import {
   preparedByMemory,
 } from './mapSheetFields';
 import { setStreamingScopeBannerShown, TERRAIN_METRIC_VERSION } from '../terrain/datasetIntelligence';
-import { sourceStepNote } from '../io/sourceCoordinateStep';
-import { GROUND_FROM_SMRF_NOTE, PARTIAL_STREAM_REASON, scanScopeOf, scopeForSampledBasis, terrainAssessment, type SupportingMetric } from '../terrain/contour/terrainAssessment';
+import { GROUND_FROM_SMRF_NOTE, PARTIAL_STREAM_REASON, scanScopeOf, scopeForSampledBasis, sourceStepNote, terrainAssessment, type SupportingMetric } from '../terrain/contour/terrainAssessment';
 import { recommendedWorkflows } from '../terrain/contour/recommendedWorkflow';
 import { terrainProducts } from '../terrain/contour/terrainProducts';
 import type { FitnessTier, StoryProduct } from '../intelligence/scanStory';
@@ -2315,8 +2314,8 @@ export class AnalysePanel {
       runCoverage: this._result.dtm.coverageMode,
       ...(this._result.execution?.ground.source === 'smrf'
         ? { verdictNote: GROUND_FROM_SMRF_NOTE }
-        : a.status === 'Preview' && this._result.sourceStep ? { verdictNote: sourceStepNote(this._result.sourceStep) }
-        : a.status === 'Preview' && this._result.quality.readiness === 'previewOnly' && a.reason.startsWith('Preview only: ') ? { verdictNote: a.reason } : {}),
+        : a.status === 'Preview' && this._result.quality.readiness === 'previewOnly' && a.reason.startsWith('Preview only: ') ? { verdictNote: a.reason }
+        : a.status === 'Preview' && this._result.sourceStep ? { verdictNote: sourceStepNote(this._result.sourceStep) } : {}),
       ...(frameMovedSince(this._resultStamp, this._cb.crsRevision?.() ?? 0) ? {} : { crsKnown: !!this._result.quality.crsKnown, datumKnown: !!this._result.quality.datumKnown }), // the frame in force, also when another stale fact is named first
       // The area the data covers: the grid's covered cells times the cell area,
       // stated only on a projected frame whose unit resolved (degree cells are not square).

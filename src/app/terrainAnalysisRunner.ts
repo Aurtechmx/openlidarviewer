@@ -1191,11 +1191,11 @@ export function createTerrainAnalysisRunner(
     );
   }
 
-  /** Per axis, the coarsest step of 32-bit source coordinates among the scans a gather read. */
-  function sourceFloat32Read(gathered: TerrainGather, area: AreaTerrainRun | null): SourceFloat32Step | undefined {
+  /** Per axis, the coarsest step of 32-bit source coordinates among the scans a gather read; `pos` is its points. */
+  function sourceFloat32Read(gathered: TerrainGather, pos: Float32Array, area: AreaTerrainRun | null): SourceFloat32Step | undefined {
     const viewer = getViewer();
     const ids = area ? [] : gathered.sourceEpochs ? Object.keys(gathered.sourceEpochs) : [getActiveId() ?? ''];
-    const streamed = area !== null || !gathered.sourceEpochs || ids.length === 0 || analysisInputsOf(gathered.positions)?.streamed === true;
+    const streamed = area !== null || !gathered.sourceEpochs || ids.length === 0 || analysisInputsOf(pos)?.streamed === true;
     return ids.reduce<SourceFloat32Step | undefined>(
       (a, id) => coarserFloat32Step(a, viewer.getCloud(id)?.metadata?.sourceFloat32),
       streamed ? viewer.streamingCloud?.sourceFloat32 : undefined,
@@ -1288,7 +1288,8 @@ export function createTerrainAnalysisRunner(
       );
       return;
     }
-    const float32Read = sourceFloat32Read(gathered, areaRun);
+    const pos = gathered.positions;
+    const float32Read = sourceFloat32Read(gathered, pos, areaRun);
     // The run takes its CRS, units and datum from the active scan: refuse it
     // when the scan it reads is another one in another CRS.
     const crsRefusal = runCrsRefusal?.() ?? null;
@@ -1389,7 +1390,6 @@ export function createTerrainAnalysisRunner(
       // cores without re-importing this heavy chunk.
       clearTerrainCoreCacheFn = clearTerrainCoreCache;
       if (bail()) return;
-      const pos = gathered.positions;
       // Interval-independent (cacheable) core params. The fingerprint cache keys
       // a core by the cloud content + exactly these, so re-picking an interval
       // hits the cache instead of recomputing the heavy half. Feeds the active
@@ -1616,7 +1616,8 @@ export function createTerrainAnalysisRunner(
     const gathered = areaRun ? gatheredFromArea(areaRun) : (reCore ?? heldCore) ? null : viewer.gatherTerrainPositions();
     if (!gathered && !(reCore ?? heldCore)) throw new Error(viewer.terrainGatherDecline ?? 'No scan loaded to build contours from.');
     const heldStep = lastCommittedCore?.sourceStep;
-    const float32Read = gathered ? sourceFloat32Read(gathered, areaRun) : undefined;
+    const pos = gathered?.positions;
+    const float32Read = gathered && pos ? sourceFloat32Read(gathered, pos, areaRun) : undefined;
     // Same frame capture as run() — an export from an interval re-pick keeps the
     // annotation markers aligned with the contours it just built.
     if (gathered?.sourceUpAxis) lastSourceUpAxis = gathered.sourceUpAxis;
@@ -1647,7 +1648,7 @@ export function createTerrainAnalysisRunner(
         // computes once; the export awaits it. There is no superseding run to cancel.
         noAbort,
         viaWorker(computeTerrainCoreAsync, noAbort, computeTerrainCoreApart),
-        gathered!.positions,
+        pos!,
         gathered!.clip !== undefined,
       )).core;
     return tagRun(contoursFromCore(core, {

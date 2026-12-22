@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearTerrainCoreCache } from '../src/terrain/contour/terrainCoreCache';
-import { terrainAssessment } from '../src/terrain/contour/terrainAssessment';
+import { PARTIAL_STREAM_REASON, terrainAssessment } from '../src/terrain/contour/terrainAssessment';
 import { contourStudioLaunchStateFromResult } from '../src/terrain/contourStudio/contourStudioLaunchStateFromResult';
 import { assembleDemPackage } from '../src/terrain/export/demPackage';
 import { buildExportProvenance, provenanceJson } from '../src/terrain/export/exportProvenance';
@@ -15,10 +15,12 @@ import { localizeTerrainReport } from '../src/terrain/export/localizeTerrainRepo
 import { readyStep } from '../src/terrain/export/analysedBasis';
 import type { AnalyseContoursResult } from '../src/terrain/contour/analyseContours';
 import { gentlePlane, METRE_GRID, scanFacts, terrainRunnerHarness } from './helpers/terrainRunnerHarness';
-import { REPORT_OPTS, terrainState } from './helpers/terrainReportStates';
+import { installAnalysePanelDom } from './helpers/analysePanelDom';
+import { REPORT_OPTS, REPORT_STATES, terrainState } from './helpers/terrainReportStates';
 
 const FEET = { kind: 'projected', name: 'Test / foot grid', linearUnit: 'foot', linearUnitToMetres: 0.3048 };
 const METRE_NAVD_FEET = { ...METRE_GRID, verticalUnitToMetres: 0.3048 };
+const MERCATOR = { kind: 'projected', name: 'WGS 84 / Pseudo-Mercator', epsg: 3857, linearUnit: 'metre', linearUnitToMetres: 1 };
 const DEGREES = { kind: 'geographic', name: 'WGS 84', epsg: 4326, linearUnit: 'unknown', linearUnitToMetres: 1 };
 
 type Steps = Readonly<Record<string, readonly [number, number, number]>>;
@@ -107,6 +109,11 @@ describe('terrain on 32-bit source coordinates', () => {
     expect(stated(r)).toContain('up to 0.00000763 degrees (at most about 0.847 m), coarser');
   });
 
+  it('states Web Mercator units with ground metres at the latitude of the scan', async () => {
+    const r = await runOver({ 'scan-1': [0.5, 0.5, 0] }, { crs: MERCATOR, sourceOrigin: [-11_700_000, 4_865_942, 0] });
+    expect(stated(r)).toContain('up to 0.500 units (0.383 m), coarser');
+  });
+
   it('gives no metres for an unknown unit', async () => {
     const s = stated(await runOver({ 'scan-1': [0.25, 0.25, 0.00003] }, { crs: null }))!;
     expect(s).toBe('The source coordinates are 32-bit floats in steps of up to 0.250 units, which cannot be checked against the 10 mm limit because the size of the unit in metres is not known.');
@@ -129,6 +136,15 @@ describe('terrain on 32-bit source coordinates', () => {
     expect(stated(await h.runner.buildResultAtInterval(0.05))).toContain('up to 0.250 m');
   });
 
+  it('states the step in an export built before any run', async () => {
+    const coarse = await harness({ 'scan-1': [0.03125, 0.25, 0] }).runner.buildResultAtInterval(0.1);
+    expect(stated(coarse)).toContain('up to 0.250 m');
+    expect(coarse).toMatchObject({ sourceStep: { axis: 'Y', step: 0.25 } });
+    clearTerrainCoreCache();
+    const fine = await harness({ 'scan-1': [0.001, 0.001, 0] }).runner.buildResultAtInterval(0.1);
+    expect(stated(fine)).toBeUndefined();
+  });
+
   it('exports are exploratory, not refused', async () => {
     const h = harness({ 'scan-1': [0.03125, 0.25, 0] });
     await h.runner.run(0.1);
@@ -147,15 +163,17 @@ describe('terrain on 32-bit source coordinates', () => {
     const { entries } = assembleDemPackage(r, { basename: 'site', softwareVersion: 'v', metricVersion: 'm', worldOrigin: { x: 0, y: 0, z: 0 } } as never);
     const text = (name: RegExp): string => new TextDecoder('latin1').decode(entries.find((e) => name.test(e.name))!.bytes);
     expect(text(/README/)).toContain(`  - ${stated(r)}`);
-    expect(text(/README/)).toMatch(/Source step {2,}up to 0\.250 m on Y \(32-bit source coordinates\)/);
-    expect(text(/dtm\.tif$/)).toContain('<Item name="SOURCE_COORDINATE_STEP">up to 0.250 m on Y (32-bit source coordinates)</Item>');
+    expect(text(/README/)).toMatch(/Source step {2,}up to 0\.250 m on the source Y axis \(32-bit source coordinates\)/);
+    expect(text(/dtm\.tif$/)).toContain('<Item name="SOURCE_COORDINATE_STEP">up to 0.250 m on the source Y axis (32-bit source coordinates)</Item>');
     const json = provenanceJson(buildExportProvenance(r, { basename: 'site', softwareVersion: 'v', metricVersion: 'm' } as never));
-    expect(json.sourceCoordinateStep).toEqual({ axis: 'Y', step: 0.25, unit: 'm', metres: 0.25, text: 'up to 0.250 m on Y (32-bit source coordinates)' });
+    expect(json.sourceCoordinateStep).toEqual({ axis: 'Y', step: 0.25, unit: 'm', metres: 0.25, text: 'up to 0.250 m on the source Y axis (32-bit source coordinates)' });
   });
 });
 
 describe('a surface that would otherwise read Good', () => {
   const step = { axis: 'Y', step: 0.25, unit: 'ft', metres: 0.0762 };
+  const CAP = 'the source coordinates are 32-bit floats in steps of up to 0.250 ft (0.0762 m), coarser than the 10 mm limit for terrain products';
+  const NOTE = `T${CAP.slice(1)}.`;
   const good = (over: object = {}): AnalyseContoursResult => terrainState({ ...over });
 
   it('is Preview, with the step as its one reason and a next step that can lift it', () => {
@@ -164,6 +182,49 @@ describe('a surface that would otherwise read Good', () => {
     expect(a.status).toBe('Preview');
     expect(a.reason).toBe('The source coordinates are 32-bit floats in steps of up to 0.250 ft (0.0762 m), coarser than the 10 mm limit for terrain products.');
     expect(readyStep(a.exportReadiness, a, 'full', null)).toBe('To mark them Ready, open a source whose coordinates are stored in steps of 10 mm or finer.');
+  });
+
+  it('names the step in a sentence of its own beside a gate reason, and keeps the gate cause', () => {
+    const quality = { readiness: 'previewOnly', reasons: ['Preview only: mean confidence is low.'] };
+    const a = terrainAssessment(good({ quality, sourceStep: step }));
+    expect(a.reason).toBe(`Preview only: mean confidence is low. ${NOTE}`);
+    expect(a.limiters).toEqual(['mean confidence is low', CAP]);
+    expect(a.exportGaps).toEqual(['surface', 'step']);
+  });
+
+  it('the Dataset Story takes the gate cause and the step, or the step alone', async () => {
+    installAnalysePanelDom({ ns: true });
+    const { AnalysePanel } = await import('../src/ui/AnalysePanel');
+    const verdict = (r: AnalyseContoursResult): string | undefined => {
+      const panel = new AnalysePanel({ getActiveScanId: () => 'scan-1' });
+      Object.assign(panel, { _result: r, _resultScanId: 'scan-1' });
+      return panel.storyFacts()?.verdictNote;
+    };
+    const quality = { readiness: 'previewOnly', reasons: ['Preview only: mean confidence is low.'] };
+    expect(verdict(good({ quality, sourceStep: step }))).toBe(`Preview only: mean confidence is low. ${NOTE}`);
+    expect(verdict(good({ sourceStep: step }))).toBe(NOTE);
+    expect(verdict(good())).toBeUndefined();
+  });
+
+  it('leads with the streamed part on a stream still loading', () => {
+    const a = terrainAssessment(good({ dtm: { coverageMode: 'resident-only' }, sourceStep: step }));
+    expect(a.reason).toBe(`${PARTIAL_STREAM_REASON} ${NOTE}`);
+  });
+
+  it.each(['limitedBare', 'capsOne', 'capsTwo'])('%s keeps the surface gap and its own reason', (name) => {
+    const { r } = REPORT_STATES[name]!;
+    const without = terrainAssessment(r);
+    const a = terrainAssessment({ ...r, sourceStep: step } as AnalyseContoursResult);
+    expect(a.status).toBe(without.status);
+    expect(a.reason).toBe(`${without.reason} ${NOTE}`);
+    expect(a.exportGaps).toEqual(['surface', 'step']);
+    expect(readyStep(a.exportReadiness, a, 'full', null)).toContain('build the surface from more measured ground');
+  });
+
+  it.each(['limited', 'limitedBare', 'capsOnly', 'capsOne', 'gatePreview', 'resident'])('%s with a step has every sentence in every language', (name) => {
+    const { r, o } = REPORT_STATES[name]!;
+    const content = buildTerrainReportContent({ ...r, sourceStep: step, warnings: [NOTE, ...r.warnings] } as AnalyseContoursResult, { ...REPORT_OPTS, ...o });
+    for (const lang of ['es', 'pt', 'fr', 'de'] as const) expect(localizeTerrainReport(content, { lang, numberStyle: 'comma' }).missed, lang).toBeNull();
   });
 
   it.each([

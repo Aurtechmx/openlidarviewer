@@ -20,6 +20,8 @@ export interface SourceStepFrame {
   readonly horizontalToMetres: number | null;
   readonly verticalToMetres: number | null;
   readonly upAxis: 'y' | 'z';
+  /** A Web Mercator grid, whose ground axes have a unit of no single size on the ground. */
+  readonly webMercator?: boolean;
 }
 
 /** The coarsest axis of a source step. */
@@ -30,6 +32,8 @@ export interface SourceCoordinateStep {
   readonly unit: 'm' | 'ft' | 'degrees' | 'units';
   /** The step in metres, or null when the size of the unit is not known. */
   readonly metres: number | null;
+  /** `metres` is null because the ground size of the unit varies with latitude. */
+  readonly variesWithLatitude?: true;
 }
 
 const AXES = ['X', 'Y', 'Z'] as const;
@@ -44,7 +48,8 @@ export function sourceCoordinateStep(s: SourceFloat32Step, frame: SourceStepFram
     const factor = i === up ? frame.verticalToMetres : degrees ? METRES_PER_DEGREE : frame.horizontalToMetres;
     const metres = factor === null ? null : step * factor;
     if (out && (metres ?? step) <= (out.metres ?? out.step)) continue;
-    out = { axis: AXES[i]!, step, unit: degrees ? 'degrees' : factor === null ? 'units' : verticalUnitLabel(factor), metres };
+    out = { axis: AXES[i]!, step, unit: degrees ? 'degrees' : factor === null ? 'units' : verticalUnitLabel(factor), metres,
+      ...(i !== up && metres === null && frame.webMercator ? { variesWithLatitude: true as const } : {}) };
   }
   return out!;
 }
@@ -58,6 +63,7 @@ function sourceStepFrame(ctx: SpatialContext, upAxis: 'y' | 'z'): SourceStepFram
     horizontalToMetres: known ? ctx.linearUnitToMetres : null,
     verticalToMetres: verticalMetresPerUnit(ctx, 'horizontal-when-known') ?? null,
     upAxis,
+    webMercator: ctx.metricValidity === 'grid-only',
   };
 }
 
@@ -86,9 +92,10 @@ export function sourceStepNote(s: SourceCoordinateStep): string {
   return `T${sourceStepCap(s).slice(1)}.`;
 }
 
-/** The step as a value of the provenance stamps: "up to 0.250 m on Y (32-bit source coordinates)". */
+/** The step as a value of the provenance stamps: "up to 0.250 m on the source Y axis (32-bit source coordinates)". */
 export function sourceStepValue(s: SourceCoordinateStep): string {
-  return `up to ${stepText(s)} on ${s.axis}${s.metres === null ? ', size of the unit in metres not known' : ''} (32-bit source coordinates)`;
+  const unknown = s.metres !== null ? '' : s.variesWithLatitude ? ', ground size of the unit varies with latitude' : ', size of the unit in metres not known';
+  return `up to ${stepText(s)} on the source ${s.axis} axis${unknown} (32-bit source coordinates)`;
 }
 
 /** What a point export states about its source's step, and whether the step passes the budget. */
