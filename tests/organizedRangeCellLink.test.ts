@@ -72,6 +72,15 @@ describe('exact linkage', () => {
     expect(r).not.toHaveProperty('record');
     expect(r.headline).toContain('Outside the acquisition grid');
   });
+
+  it('says a fractional or non-finite address is not a cell of the grid', () => {
+    for (const [row, column] of [[0.5, 0.5], [Number.NaN, 1], [0, Number.NaN]]) {
+      const r = resolveCellLink(frame(EXACT), row!, column!);
+      expect(r.kind).toBe('refused');
+      expect(r.headline).toBe('Outside the acquisition grid');
+      expect(r.detail).toBe(`Row ${row}, column ${column} is not a cell of this 4 by 2 grid.`);
+    }
+  });
 });
 
 describe('partial source coverage', () => {

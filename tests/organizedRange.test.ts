@@ -98,6 +98,13 @@ describe('resolving a cell to its display record', () => {
     if (!r.ok) expect(r.why).toContain('outside');
   });
 
+  it('refuses a fractional or non-finite address, which names no cell', () => {
+    for (const [row, column] of [[0.5, 0.5], [0, 0.25], [Number.NaN, 1], [1, Number.NaN], [0, Infinity]]) {
+      const r = recordForCell(frameFixture(), row!, column!);
+      expect(r, `${row}, ${column}`).toEqual({ ok: false, why: 'Cell is outside the acquisition grid.' });
+    }
+  });
+
   it('names the state when a cell holds no return', () => {
     const f = frameFixture();
     f.cellState[cellIndexOf(0, 1, 3)] = CellState.NO_RETURN;
@@ -291,6 +298,18 @@ describe('multiple returns per cell', () => {
     expect(built.skippedCount).toBe(2);
     expect(built.returnRecord.length).toBe(1);
     expect(built.returnCellStart[6]).toBe(1);
+  });
+
+  it('neither resolves nor places a fractional or non-finite address', () => {
+    const at = (row: number, column: number) => ({ row, column, record: 9, returnIndex: 0, returnCount: 1, sourceRange: null });
+    const bad: [number, number][] = [[0.5, 0.5], [0, 0.25], [Number.NaN, 1], [1, Number.NaN], [0, Infinity]];
+    for (const [row, column] of bad) {
+      const r = returnsForCell(multiReturnFixture(), row, column);
+      expect(r.ok ? 'ok' : r.reason, `${row}, ${column}`).toBe('outside-grid');
+    }
+    const built = buildCellReturns(3, 2, [at(1, 2), ...bad.map(([row, column]) => at(row, column))]);
+    expect(built.skippedCount).toBe(5);
+    expect([...built.returnCellStart]).toEqual([0, 0, 0, 0, 0, 0, 1]);
   });
 
   it('refuses every cell when linkage is unavailable', () => {

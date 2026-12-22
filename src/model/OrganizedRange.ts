@@ -313,6 +313,14 @@ export function cellIndexOf(row: number, column: number, width: number): number 
   return row * width + column;
 }
 
+/**
+ * Whether a row and column address one cell of a grid: whole numbers, inside
+ * it. A fractional or NaN address names no cell.
+ */
+export function isGridCell(row: number, column: number, width: number, height: number): boolean {
+  return Number.isInteger(row) && Number.isInteger(column) && row >= 0 && column >= 0 && row < height && column < width;
+}
+
 /** Tally cell states. Kept separate from construction so it can be re-run after an edit. */
 export function tallyCellStates(cellState: Uint8Array): RangeFrameDiagnostics {
   const stateCounts = {
@@ -343,7 +351,7 @@ export function recordForCell(
   if (frame.linkage.kind === 'unavailable') {
     return { ok: false, why: `Exact linking unavailable: ${frame.linkage.reason}.` };
   }
-  if (row < 0 || column < 0 || row >= frame.height || column >= frame.width) {
+  if (!isGridCell(row, column, frame.width, frame.height)) {
     return { ok: false, why: 'Cell is outside the acquisition grid.' };
   }
   const idx = cellIndexOf(row, column, frame.width);
@@ -537,7 +545,7 @@ export function buildCellReturns(
   let live = 0;
   for (let k = 0; k < entries.length; k++) {
     const e = entries[k]!;
-    if (e.row < 0 || e.column < 0 || e.row >= height || e.column >= width) continue;
+    if (!isGridCell(e.row, e.column, width, height)) continue;
     const cell = cellIndexOf(e.row, e.column, width);
     cellOf[k] = cell;
     counts[cell]!++;
@@ -691,7 +699,7 @@ export function returnsForCell(
       why: `Exact linking unavailable: ${frame.linkage.reason}.`,
     };
   }
-  if (row < 0 || column < 0 || row >= frame.height || column >= frame.width) {
+  if (!isGridCell(row, column, frame.width, frame.height)) {
     return { ok: false, reason: 'outside-grid', why: 'Cell is outside the acquisition grid.' };
   }
   const { returnCellStart, returnRecord, returnIndex, returnCountDeclared, returnSourceRange } =

@@ -28,7 +28,7 @@ import {
   type OrganizedRangeFrame,
   type RangeLinkage,
 } from '../model/OrganizedRange';
-import { cellIndexOf } from '../model/OrganizedRange';
+import { cellIndexOf, isGridCell } from '../model/OrganizedRange';
 
 /**
  * What a click on a cell resolved to.
@@ -118,7 +118,7 @@ export function resolveCellLink(
     };
   }
 
-  if (row < 0 || column < 0 || row >= frame.height || column >= frame.width) {
+  if (!isGridCell(row, column, frame.width, frame.height)) {
     return {
       kind: 'refused',
       headline: 'Outside the acquisition grid',
