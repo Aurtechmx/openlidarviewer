@@ -614,11 +614,11 @@ const GROUND_PEN = 0.85;
  * It is filled with abutting vertical strokes rather than with one filled
  * polygon, and that is not a stylistic choice. A filled path emits `m` then a
  * `l` per vertex, which is byte for byte what a drawn profile emits: the
- * document-wide invariant this sheet is tested on — that the longest run of
+ * document-wide invariant this sheet is tested on (the longest run of
  * consecutive linetos anywhere in the file is the profile's own longest
  * unbroken run, so a reader can tell a continuous section from one broken at
- * a station with no accepted return — would be destroyed by a polygon with a vertex
- * per station. Each stroke here is its own `m … l S`, a run of one, so the
+ * a station with no accepted return) would be destroyed by a polygon with a
+ * vertex per station. Each stroke here is its own `m … l S`, a run of one, so the
  * invariant survives intact. It is the same reason `strokeBox` exists.
  *
  * The strokes are placed at a pitch finer than the pen that draws them, so
