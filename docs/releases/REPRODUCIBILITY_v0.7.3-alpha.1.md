@@ -28,7 +28,12 @@ reproduce the reported figures from a clean clone. Run
 ## Dependency set
 
 `docs/project/DEPENDENCIES.md` records the dependency review and follows the
-lockfile. No runtime or development dependency changed since v0.7.2.
+lockfile. Since v0.7.2:
+
+- Runtime: las-laz-js 0.26.1 is new; draco3d is 1.5.9 and
+  @fontsource/jetbrains-mono 5.3.1.
+- Development: meshoptimizer 1.1.1 is new; @playwright/test is 1.66.0, vite
+  8.4.2 (6.4.6 under vitepress), rolldown 1.4.0 and semver 7.8.6.
 
 ## Evidence identity
 

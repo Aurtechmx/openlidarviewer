@@ -1,15 +1,14 @@
 # Public LiDAR: verified-dataset picker
 
 The start screen offers two ways to load public LiDAR without typing a URL: a
-curated list of checked COPC and EPT datasets, and a coordinate search that asks
+curated list of checked COPC datasets, and a coordinate search that asks
 Microsoft Planetary Computer for US 3DEP COPC tiles near a point. Both stream
 through the same pipeline as the Open from URL field. No account is required.
 
 ## What the picker does
 
 The section "or pick a verified public LiDAR dataset" lists the datasets,
-smallest first, each with a size tag (file size for COPC, point count for EPT)
-and a short hint. Open streams the chosen dataset. After the start screen is
+each with a size tag (the file size) and a short hint. Open streams the chosen dataset. After the start screen is
 gone, Open public dataset… in the command palette shows the same list.
 
 ## Search by location

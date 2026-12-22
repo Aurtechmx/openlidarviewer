@@ -26,7 +26,7 @@ OpenLiDARViewer is a viewer. It does not replace a GIS or survey-grade processin
 
 - Large files are limited by browser memory and GPU performance; some formats need preprocessing or conversion before they load, and the list of supported formats still changes between releases.
 - Metric figures are withheld when the CRS linear unit is unconfirmed; extents are shown in the source unit.
-- Reprojection exists only on export, in the Export tab and the batch converter. It transforms X and Y, applies no vertical-datum shift, and refuses NAD27.
+- A scan is reprojected only on export, in the Export tab and the batch converter. That transforms X and Y, applies no vertical-datum shift, and refuses NAD27. A GeoTIFF image layer is reprojected onto the scan's CRS for display.
 - Classification visualization depends on attributes present in the file.
 - Very large datasets stream as COPC or EPT, and a very large LAS or LAZ is indexed into browser storage; other huge formats may still need tiling or downsampling.
 - WebGPU feature support varies by browser, with the WebGL 2 fallback used otherwise. Eye Dome Lighting is a screen-space depth cue, not physically-based lighting, and is off by default on the WebGL 2 fallback and on mobile.

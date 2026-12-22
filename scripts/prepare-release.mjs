@@ -74,6 +74,7 @@ export const POINTER_FILES = [
   'docs/governance/REPRODUCIBILITY.md',
   'docs/governance/REVIEWER_QUICKSTART.md',
   'docs/README.md',
+  'docs/limitations.md',
   'docs/project/DEPENDENCIES.md',
   'docs/project/MANIFEST.md',
   'docs-site/reproducibility/validation-report.md',

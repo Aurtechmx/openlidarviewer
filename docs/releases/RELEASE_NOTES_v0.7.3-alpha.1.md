@@ -9,7 +9,7 @@ releases through v0.6.6 remain available under MIT.
 
 ## Summary
 
-This release adds review packages: one `.olvreview` file that carries a saved session, its findings with saved views, the scan report, attachments and an optional two-scan comparison. Every file in a package is checked by SHA-256, and a scan opens from a package only when its whole-file SHA-256 matches. A GeoTIFF can be shown as an image layer under the scan. Two new outputs read the data directly: a ground points export with a published selection rule, and a comparison of surveyed checkpoints with the terrain.
+This release adds review packages: one `.olvreview` file that carries a saved session, its findings with saved views, the scan report, attachments and an optional two-scan comparison. The review panel checks each file in a package against its recorded SHA-256; an included scan is checked when you open it, and a scan opens from a package only when its whole-file SHA-256 matches. A GeoTIFF can be shown as an image layer under the scan. Two new outputs read the data directly: a ground points export with a published selection rule, and a comparison of surveyed checkpoints with the terrain.
 
 ## What's new
 
@@ -37,7 +37,8 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 ### GeoTIFF image layer
 
 - Open or drop a `.tif` or `.tiff` file to draw it on the scan's ground plane, under the points, in 3D and in Plan view.
-- The image is placed when its horizontal CRS is the active scan's. Otherwise it opens on its own with the reason.
+- An image in the active scan's horizontal CRS is placed as it is. An image in another CRS is reprojected onto the scan's CRS with nearest-neighbour resampling, which moves each pixel by up to half a pixel. An image that cannot be placed or reprojected opens on its own with the reason.
+- A streamed scan takes image layers and a flight path as a loaded scan does.
 - The Layers section row has Show, Opacity, Fit and Remove.
 - Rotated or sheared georeferencing keeps the image's true footprint.
 - Uncompressed, LZW, Deflate, PackBits, JPEG (grey or YCbCr) and WebP files are read, with 8-bit samples, or with 16-bit or floating-point samples drawn through a percentile stretch, in classic TIFF or BigTIFF, with transparency from an alpha band, a NoData value or an internal mask.
@@ -50,7 +51,8 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - It lists gain, loss and net above the level of detection, the net over every comparable cell with no threshold, and the largest gain and loss.
 - A change map PNG, north up, shows change in steps of the level of detection. A cell is coloured as gain or loss only when the comparison counts it above the level of detection. The difference raster is included when the quantities are stated. A grid in degrees, or in an unknown horizontal unit, states no cell size in metres.
 - Uncertainty reads Unquantified, with the missing terms named, unless every term of the level of detection is known.
-- Compare elevation run with a Keep-inside clip box on states the median, NMAD and mean difference over the cells in the box, ground marked stable, and says when the median is beyond the level of detection. The check subtracts nothing and gives no figures below 30 cells; the result, the difference metadata and the package carry it.
+- Compare elevation run with a Keep-inside clip box on states the median, NMAD and mean difference over the cells in the box, ground marked stable, and says when the median is beyond the level of detection. The check itself changes no figure and gives none below 30 cells; the result, the difference metadata and the package carry it.
+- Remove the stable-ground offset, off by default, subtracts the stable-ground median from every compared cell and recomputes the classes, volumes and totals. The result, the raster metadata and the package state the offset removed.
 - Compare elevation states the UTC days each scan was recorded, from its Adjusted Standard GPS time, and warns when the Before scan was recorded after the After scan. Nothing is swapped and no figure changes; a scan with GPS week time or no GPS time is not checked, with the reason.
 
 ### Ground points export
@@ -88,6 +90,18 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - The compression runs in a background worker and loads only when a LAZ export starts.
 - The batch converter writes each LAS output as LAZ when Write LAZ (.laz) is ticked.
 - A unit test decodes every written LAZ with laz-perf and compares each point record with the LAS file's.
+
+## Figures and refusals that differ from v0.7.2
+
+- A LAS exported by v0.7.2 or earlier from a scan whose WKT names one of ten vertical CRSs can carry another datum's code: EPSG:5740 and 7707 were written as 5701; 5786, 8357 and 9650 as 5705; 9245, 20034 and 20035 as 6647; 10918 and 10919 as 5703. Export these files again.
+- A measured figure that a file's own 32-bit coordinates leave uncertain by more than 10 mm is withheld with the reason. On a PLY, PCD, single-precision E57, PNTS or glTF file in projected coordinates this withholds horizontal and 3D distances; heights stay available.
+- Compare elevation grids heights above a height shared by both scans, so the same change gives the same classes and volumes at any elevation, and a change equal to the level of detection counts as unchanged (`olv.change.dtm-difference@5`). Compare the two scans again before setting a new result beside a saved one.
+- Compare elevation matches vertical datums by EPSG code. It refuses two scans whose codes name different references, a scan whose vertical name and code disagree, depth codes, and two different geoid models on one datum. A datum it cannot confirm gives no figures.
+- A saved session or review package keeps a remote scan's URL without its user name, password, query string and fragment. A scan behind a signed or keyed URL must be opened from its full URL again.
+- Generalized contour lines do not cross each other or themselves where the traced lines do not, so some are simplified less than the style sets, and the export states how many.
+- In the checkpoint results CSV, `in_accuracy` is `yes` only for rows that entered a reported figure. The `eligible` and `accuracy_status` columns are new.
+- `angle_deg` in measurement exports is rounded to three decimals, and Flow Pulse draws a cell whose estimated peak flow is exactly the 1 L/s line threshold.
+- The public dataset list holds three COPC datasets. Channel Islands, San Francisco, Boulder and north Front Range, and Grand Canyon National Park are not in it. An EPT dataset opens from Open from URL.
 
 ## Changes you may notice
 
@@ -199,6 +213,12 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - An image layer on NAD83 is refused on a NAD83(2011) Conus Albers scan (EPSG:6350), and an image layer on CGCS2000 is refused against another datum.
 - Flow Pulse drainage lines, traced paths and catchments, and the Terrain Access map and route, are drawn in 3D centred on the DTM cells they were computed from.
 - Closing a large LAS or LAZ, or an archive that holds one, while its preview is on screen stops the index build. The scan does not come back, and the partly built index and the decompressed copy of an archive are deleted.
+
+- A review package opens a reader's own copy, or an included scan, when that scan is streamed, as a COPC file or a large LAS or LAZ is, and restores its findings. A COPC file opened from disk can be included in a package.
+- While a large LAS or LAZ is indexed, its preview shows the coordinate system the file declares.
+- A 32-bit GeoTIFF whose NoData value is written as a rounded decimal, such as -3.40282346639e+38, is drawn with those pixels transparent.
+- A long file name in a contour map title wraps inside the side panel.
+- The volume finding in the scan report states the coverage measured for the grid method it uses.
 
 ## Known limits
 

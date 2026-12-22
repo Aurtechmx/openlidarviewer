@@ -52,7 +52,9 @@ const RELEASE_FACING = [
   // them, including the three that carried the broken citations this check
   // exists for. The negative control caught that.
   /^(?!CHANGELOG)[A-Z][A-Z_]*(?:_v[\d.]+)?\.md$/,
-  /^docs\/release\//,
+  /^docs\/releases?\//,
+  /^docs\/(?:limitations|usage|FAQ|FEATURES|supported-formats|README)\.md$/,
+  /^docs\/methods\//,
   /^docs\/validation\//,
   /^validation\//,
 ];

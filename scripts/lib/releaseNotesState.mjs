@@ -25,3 +25,20 @@ export function releaseNotesProblem(text, path, releaseMode) {
   }
   return null;
 }
+
+/** Sentences that describe the document's own version as not yet released. */
+const PRERELEASE_STATE = /\bis a development cut\b|\bA development cut on the way\b|\bIt has no tag\b/;
+
+/**
+ * The problem a release document poses when it still says its version is a
+ * development cut, or null. A version with a pre-release suffix may say so.
+ * @param {string} text the document
+ * @param {string} path the document path, for the message
+ * @param {string} version the package version
+ * @returns {string | null}
+ */
+export function prereleaseStateProblem(text, path, version) {
+  if (version.includes('-')) return null;
+  const line = text.split('\n').findIndex((l) => PRERELEASE_STATE.test(l));
+  return line < 0 ? null : `${path}:${line + 1} still describes v${version} as a development cut with no tag. State the release before tagging.`;
+}

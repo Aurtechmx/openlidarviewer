@@ -18,7 +18,10 @@ attached to the GitHub release with `gate.log`, `SHA256SUMS` and the SBOM.
 
 ## What was compared since v0.7.2
 
-No new cross-implementation comparison was added. The comparisons recorded for
+The datum transformations to WGS 84 used by the KML and GeoJSON exports and the
+image layer are compared with PROJ 9.8.1 in `tests/datumToWgs84Oracle.test.ts`,
+and the WKT written from EPSG codes with its `projinfo` output. Neither
+comparison changes an evidence level. The comparisons recorded for
 v0.7.1 and carried into v0.7.2 (Terrain Flow Pulse against TauDEM 5.3.8 and
 GRASS GIS 8.3.2, the depression inventory against TauDEM, the live DTM's median
 gridding against R terra and SciPy, and the loader corpus) are carried forward
