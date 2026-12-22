@@ -306,7 +306,9 @@ sensitivity under assumed uniform rainfall, not a design storm.
 
 The map follows the estimate. A cell is drawn as a channel when its estimated
 peak flow reaches a fixed display threshold of 1 L/s, so raising the rainfall
-or C draws more of the network. Line width and brightness, and the particles'
+or C draws more of the network. An area equal to the threshold's area counts
+as reaching it, and the map and the drainage sheet's network apply the same
+test. Line width and brightness, and the particles'
 number and brightness, follow log10 of the peak flow on a fixed scale from
 1 L/s to 1,000 L/s. Particle speed still follows the upstream cell count: it
 is a display encoding, never a water velocity. Without square metres the map

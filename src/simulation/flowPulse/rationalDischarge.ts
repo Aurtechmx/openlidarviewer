@@ -150,11 +150,26 @@ export function rationalPeakM3s(runoffC: number, intensityMmH: number, areaM2: n
 
 /**
  * The smallest contributing area whose peak flow reaches `thresholdM3s` at
- * this setting. A cell is drawn as a channel when its area is at least this.
+ * this setting. A cell is drawn as a channel when {@link reachesMinArea} holds
+ * for it. This is the area to print: it carries no rounding margin.
  */
 export function minAreaForFlowM2(setting: RainfallSetting, thresholdM3s = DISPLAY_THRESHOLD_M3S): number {
   const perM2 = rationalPeakM3s(setting.runoffC, setting.intensityMmH, 1);
   return perM2 > 0 ? thresholdM3s / perM2 : Number.POSITIVE_INFINITY;
+}
+
+/** Relative margin of {@link reachesMinArea}: above the rounding of an area, far below one cell. */
+const AREA_TIE_MARGIN = 1e-13;
+
+/**
+ * Whether a contributing area reaches a minimum, for the map lines and the
+ * PDF network alike. An area is a cell count times a rounded cell area and a
+ * minimum is a rounded quotient, so an area equal to the minimum can compute a
+ * few units in the last place below it; the margin counts it as reached. A
+ * non-finite area is never drawn.
+ */
+export function reachesMinArea(areaM2: number, minAreaM2: number): boolean {
+  return Number.isFinite(areaM2) && areaM2 >= minAreaM2 * (1 - AREA_TIE_MARGIN);
 }
 
 /**
@@ -188,12 +203,12 @@ export function flowDisplayField(areaM2: Float64Array, setting: RainfallSetting)
   const channel = new Uint8Array(n);
   const strength = new Float32Array(n);
   const perM2 = rationalPeakM3s(setting.runoffC, setting.intensityMmH, 1);
+  const minAreaM2 = minAreaForFlowM2(setting);
   let count = 0;
   for (let i = 0; i < n; i++) {
-    const q = perM2 * areaM2[i]!;
-    if (q < DISPLAY_THRESHOLD_M3S) continue;
+    if (!reachesMinArea(areaM2[i]!, minAreaM2)) continue;
     channel[i] = 1;
-    strength[i] = flowDisplayStrength(q);
+    strength[i] = flowDisplayStrength(perM2 * areaM2[i]!);
     count++;
   }
   return { channel, strength, channelCells: count };
