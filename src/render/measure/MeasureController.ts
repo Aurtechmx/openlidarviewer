@@ -2856,7 +2856,9 @@ export class MeasureController {
           clip ? Number.NaN : mb.height * this._effVertical(),
           clip || flatBox(p[0], p[1], this._worldUp) ? Number.NaN : mb.volume * this._unitToMetres * this._unitToMetres * this._effVertical(),
           this._units,
-          ...(this._unitUnverified() ? [formatUnitUnverified, formatUnitUnverified] as const : []),
+          this._unitUnverified() ? formatUnitUnverified : undefined,
+          this._unitUnverified() ? formatUnitUnverified : undefined,
+          this._lengthFoot(),
         );
       }
       case 'volume': {
