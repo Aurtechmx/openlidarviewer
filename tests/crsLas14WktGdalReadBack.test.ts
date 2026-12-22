@@ -1,5 +1,5 @@
 /**
- * las14WktGdalReadBack.test.ts: a scan that carries only GeoTIFF keys, written
+ * crsLas14WktGdalReadBack.test.ts: a scan that carries only GeoTIFF keys, written
  * as LAS 1.4, read by GDAL and pyproj from the WKT record in the file.
  *
  * One code for each projection method the WKT table holds. The WKT must read

@@ -60,6 +60,10 @@ export function bucketOf(name) {
 
 export const BUCKETS = ['unit', 'export', 'terrain', 'ui', 'slow'];
 
+// The buckets whose CI job installs GDAL (.github/workflows/ci.yml, job
+// "test"). A test that imports tests/helpers/requireGdal.ts fails in the others.
+export const GDAL_BUCKETS = ['terrain', 'export'];
+
 // Test subdirectories that hold UNIT tests, and the bucket each one routes to.
 // tests/e2e/ is deliberately absent — those are Playwright specs. Two reasons
 // this map exists rather than letting the regexes above classify a nested path:
