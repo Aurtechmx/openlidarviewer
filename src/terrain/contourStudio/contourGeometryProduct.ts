@@ -25,7 +25,10 @@ import { quantileSorted } from '../quantile';
 
 export type ContourGeometryRole = 'analytical-isoline' | 'cartographic-generalization';
 
-/** Displacement + topology record for a generalization pass (spec §16.3). */
+/**
+ * Displacement record for a generalization pass (spec §16.3), pooled over the
+ * vertices of every feature, with the collapses the pass noticed.
+ */
 export interface ContourGeneralizationRecord {
   readonly methodId: string;
   readonly methodVersion: string;
@@ -34,7 +37,12 @@ export interface ContourGeneralizationRecord {
   readonly maxDisplacementSource: number;
   readonly p95DisplacementSource: number;
   readonly meanDisplacementSource: number;
-  readonly topologyPreserved: boolean;
+  /**
+   * `false` when a feature is known to have collapsed: a closed ring under four
+   * points, or a line under two. `null` otherwise: whether the simplified lines
+   * cross themselves or each other is not checked, so this never says `true`.
+   */
+  readonly topologyPreserved: false | null;
 }
 
 export interface ContourGeometryProduct {
@@ -97,17 +105,18 @@ export interface GeneralizeOptions {
   /**
    * Optional per-feature tolerance override (v0.5.9 §16 terrain-aware
    * generalization, PR8): return the tolerance to use for this feature, given
-   * the base tolerance. Values are clamped to be positive. When absent, the
-   * base tolerance applies uniformly.
+   * the base tolerance. Values are clamped to be positive, and a non-finite one
+   * throws. When absent, the base tolerance applies uniformly.
    */
   readonly toleranceForFeature?: (feature: ContourFeature, baseTolerance: number) => number;
 }
 
 /**
  * Derive a cartographic (generalized) product from an analytical one. Applies a
- * per-feature Douglas–Peucker simplification, records displacement statistics,
- * and references the analytical product's hash. The analytical input is not
- * mutated.
+ * per-feature Douglas–Peucker simplification, records displacement statistics
+ * pooled over all features, and references the analytical product's hash. The
+ * analytical input is not mutated. Crossings between the simplified lines are
+ * not checked.
  */
 export function cartographicProduct(
   analytical: ContourGeometryProduct,
@@ -117,11 +126,11 @@ export function cartographicProduct(
   if (tol <= 0) throw new RangeError('Generalization tolerance must be positive.');
 
   const displacements: number[] = [];
-  let topologyPreserved = true;
+  let topologyPreserved: false | null = null;
 
   const simplified: ContourFeature[] = analytical.features.map((f) => {
     const featureTol = opts.toleranceForFeature
-      ? Math.max(1e-9, opts.toleranceForFeature(f, tol))
+      ? Math.max(1e-9, raw(sourceUnits(opts.toleranceForFeature(f, tol))))
       : tol;
     const out = douglasPeucker(f.coordinates, featureTol);
     // Per-vertex displacement: each ORIGINAL vertex's distance to the simplified

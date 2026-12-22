@@ -150,6 +150,7 @@ export function contourStudioDeliverableJson(
     interpolation: params.interpolation,
     aggregation: params.aggregation,
     generalizeToleranceCells: params.generalizeToleranceCells ?? null,
+    ...(params.contourLinesSimplifiedLess ? { contourLinesSimplifiedLess: params.contourLinesSimplifiedLess } : {}),
     smoothing: params.smoothing,
     despike: params.despike,
     software: ctx.software,

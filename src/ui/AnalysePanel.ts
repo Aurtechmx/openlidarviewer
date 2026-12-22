@@ -481,7 +481,7 @@ export const densityStrideNote = (warnings: readonly string[]): string => (warni
 export function withExportContourStyle(r: AnalyseContoursResult, style: ContourShapeStyle, tol: number | undefined): AnalyseContoursResult {
   if (r.generationParams.contourStyle === style) return r;
   const generalizeToleranceCells = style === 'generalized' ? (tol ?? GENERALIZE_EPS_CELLS) : null;
-  return withSourcesOf(r, { ...r, generationParams: { ...r.generationParams, contourStyle: style, generalizeToleranceCells, smoothing: style !== 'crisp' } });
+  return withSourcesOf(r, { ...r, generationParams: { ...r.generationParams, contourStyle: style, generalizeToleranceCells, contourLinesSimplifiedLess: undefined, smoothing: style !== 'crisp' } });
 }
 
 /**

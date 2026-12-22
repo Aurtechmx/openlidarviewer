@@ -135,6 +135,23 @@ describe('cartographicProduct', () => {
     expect(carto.generalization!.topologyPreserved).toBe(false);
   });
 
+  it('does not claim a topology it has not checked', () => {
+    // The chord of the first line runs over the second.
+    const a = feature([[0, 0], [1, 1], [2, 0]]);
+    const b = feature([[1, -0.5], [1, 0.5]], { value: 11 });
+    const carto = cartographicProduct(analyticalProduct([a, b]), { toleranceSource: 1.1, horizontalUnit: knownUnit(1) });
+    expect(carto.features[0].coordinates).toEqual([[0, 0], [2, 0]]);
+    expect(carto.generalization!.topologyPreserved).toBeNull();
+  });
+
+  it('rejects a per-feature tolerance that is not finite, and accepts a finite one', () => {
+    const withTolerance = (t: number) =>
+      cartographicProduct(analytical, { toleranceSource: 2, horizontalUnit: knownUnit(1), toleranceForFeature: () => t });
+    for (const bad of [Number.NaN, Infinity, -Infinity]) expect(() => withTolerance(bad)).toThrow();
+    expect(withTolerance(0.5).features[0].coordinates).toEqual(jagged.coordinates);
+    expect(withTolerance(0).features[0].coordinates).toEqual(jagged.coordinates);
+  });
+
   it('rejects a non-positive or non-finite tolerance', () => {
     expect(() => cartographicProduct(analytical, { toleranceSource: 0, horizontalUnit: knownUnit(1) })).toThrow(/positive/i);
     expect(() => cartographicProduct(analytical, { toleranceSource: Number.NaN, horizontalUnit: knownUnit(1) })).toThrow();

@@ -108,7 +108,7 @@ import { styleLevels, type ContourStyleResult } from './contourStyle';
 import { buildFeatureModel, type ContourFeatureModel } from './contourFeatureModel';
 import { tallyContourSet, type GradeTally } from './evidenceGrade';
 import {
-  applyContourShapeStyle,
+  styleContourLayer,
   defaultContourShapeStyle,
   GENERALIZE_EPS_CELLS,
   type ContourShapeStyle,
@@ -391,6 +391,11 @@ export interface AnalyseGenerationParams {
    * never drift from the geometry that shipped.
    */
   readonly generalizeToleranceCells?: number | null;
+  /**
+   * Contour lines simplified less than the style sets, so that a small ring
+   * keeps its area and no line crosses itself or another. Absent when none are.
+   */
+  readonly contourLinesSimplifiedLess?: number;
   /**
    * True when contour smoothing was applied. Derived as `style !== 'crisp'` and
    * kept for back-compat with any consumer that still reads a boolean.
@@ -1762,14 +1767,24 @@ export function contoursFromCore(
   // is honesty-gated (the smoother/simplifier provably never move a low-
   // confidence vertex or bridge a gap). 'crisp' is identity; 'smooth' (default)
   // is exactly the historical Chaikin ×2, so the live contours are unchanged.
+  // All levels go in together, so lines of different levels are kept apart.
+  const layer = styleContourLayer(stitched.flatMap((level) => level.polylines), shapeStyle, {
+    cellSizeM,
+    generalizeToleranceCells: intervalParams.generalizeToleranceCells,
+    generalizeMode: intervalParams.generalizeMode,
+  });
+  let taken = 0;
   stitched = stitched.map((level) => ({
     value: level.value,
-    polylines: applyContourShapeStyle(level.polylines, shapeStyle, {
-      cellSizeM,
-      generalizeToleranceCells: intervalParams.generalizeToleranceCells,
-      generalizeMode: intervalParams.generalizeMode,
-    }),
+    polylines: layer.polylines.slice(taken, (taken += level.polylines.length)),
   }));
+  const simplifiedLess = layer.linesSimplifiedLess;
+  if (simplifiedLess > 0) {
+    warnings.push(
+      `Contour lines simplified less than the style sets: ${simplifiedLess} of ${layer.polylines.length}. ` +
+        'At full strength a small ring would lose its area, or a line would cross itself or another line.',
+    );
+  }
 
   const model = buildFeatureModel(stitched, style.levels, {
     crs,
@@ -1808,7 +1823,9 @@ export function contoursFromCore(
     labels,
     accuracy: core.accuracy,
     elevationRangeM: core.elevationRangeM,
-    generationParams,
+    generationParams: simplifiedLess > 0
+      ? { ...generationParams, contourLinesSimplifiedLess: simplifiedLess }
+      : generationParams,
     warnings,
   };
 }

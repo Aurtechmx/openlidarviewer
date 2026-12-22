@@ -125,6 +125,7 @@ function provenanceValue(key: string, value: string, p: ExportProvenance, w: Rep
       return m ? `${w.num(m[1]!)} ${w.word('UNIT', m[2]!)}` : tr();
     }
     case 'Contour style': return need(w.word('ST', value), value);
+    case 'Lines simplified less': return w.num(value);
     case 'Surface quality': return need(w.word('SQ', value), value);
     case 'Export readiness': return pair(value, 'ER', w);
     case 'Transform operation': return value.startsWith('no transform') ? tr() : value;

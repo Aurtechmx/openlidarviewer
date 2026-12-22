@@ -117,6 +117,7 @@ export const MAP_STATES: Record<string, Partial<MapSheetInput>> = {
   research: { purpose: contourStudioExportIntent('terrain-research'), provenance: prov(), style: 'dark' },
   presentation: { purpose: contourStudioExportIntent('presentation-map'), provenance: prov(), relief: null },
   custom: { purpose: custom, provenance: prov() },
+  customLess: { purpose: custom, provenance: prov({ contourLinesSimplifiedLess: 12 }) },
   customPlain: { purpose: { ...custom, analytical: false, cartographic: false, cartographicSmoothing: false, allowExploratory: false, completePackage: false }, model: { ...r.model, contourStyle: 'crisp' } as never, readiness: 'ready' },
   cartographicOnly: { purpose: { ...custom, analytical: false, generalizeToleranceCells: 0 }, model: { ...r.model, contourStyle: 'crisp' } as never },
   crisp: { model: { ...r.model, contourStyle: 'crisp' } as never },

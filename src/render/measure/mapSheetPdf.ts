@@ -654,9 +654,10 @@ export function purposeAppendixContent(
   else if (purpose.analytical) geometry = 'analytical (exact)';
   else if (purpose.cartographic) geometry = 'cartographic';
   else geometry = 'none';
+  const less = input.provenance?.contourLinesSimplifiedLess ?? 0;
   const generalization =
     purpose.generalizeToleranceCells > 0
-      ? `tolerance ${purpose.generalizeToleranceCells} x cell (Douglas-Peucker)`
+      ? `tolerance ${purpose.generalizeToleranceCells} x cell (Douglas-Peucker)${less > 0 ? `; lines simplified less: ${less}` : ''}`
       : 'exact, no generalization';
   const settings: Array<readonly [string, string, SettingGroup]> = [
     ['Geometry', geometry, 'line'],

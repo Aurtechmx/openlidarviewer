@@ -273,6 +273,7 @@ export const MAP_SHEET_TEXT = rows({
   avCartographic: ['cartographic', 'cartográfica', 'cartográfica', 'cartographique', 'kartographisch'],
   avNone: ['none', 'ninguna', 'nenhuma', 'aucune', 'keine'],
   avTolerance: ['tolerance {n} x cell (Douglas-Peucker)', 'tolerancia {n} x celda (Douglas-Peucker)', 'tolerância {n} x célula (Douglas-Peucker)', 'tolérance {n} x cellule (Douglas-Peucker)', 'Toleranz {n} x Zelle (Douglas-Peucker)'],
+  avToleranceLess: ['tolerance {n} x cell (Douglas-Peucker); lines simplified less: {k}', 'tolerancia {n} x celda (Douglas-Peucker); líneas menos simplificadas: {k}', 'tolerância {n} x célula (Douglas-Peucker); linhas menos simplificadas: {k}', 'tolérance {n} x cellule (Douglas-Peucker) ; lignes moins simplifiées : {k}', 'Toleranz {n} x Zelle (Douglas-Peucker); weniger vereinfachte Linien: {k}'],
   avExact: ['exact, no generalization', 'exacta, sin generalización', 'exata, sem generalização', 'exacte, sans généralisation', 'exakt, ohne Generalisierung'],
   avEverySt: ['every {n}st contour ({m})', 'una de cada {n} curvas ({m})', 'uma a cada {n} curvas ({m})', 'une courbe sur {n} ({m})', 'jede {n}. Höhenlinie ({m})'],
   avEveryStBare: ['every {n}st contour', 'una de cada {n} curvas', 'uma a cada {n} curvas', 'une courbe sur {n}', 'jede {n}. Höhenlinie'],
