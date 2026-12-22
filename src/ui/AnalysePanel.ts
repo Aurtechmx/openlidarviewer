@@ -79,6 +79,7 @@ import {
   CONTOUR_SHAPE_STYLES,
   defaultContourShapeStyle,
   GENERALIZE_EPS_CELLS,
+  SIMPLIFIED_LESS_WARNING,
   type ContourShapeStyle,
 } from '../terrain/contour/contourShapeStyle';
 import type { ContourGeneralizeMode } from '../terrain/contour/terrainAwareTolerance';
@@ -481,7 +482,9 @@ export const densityStrideNote = (warnings: readonly string[]): string => (warni
 export function withExportContourStyle(r: AnalyseContoursResult, style: ContourShapeStyle, tol: number | undefined): AnalyseContoursResult {
   if (r.generationParams.contourStyle === style) return r;
   const generalizeToleranceCells = style === 'generalized' ? (tol ?? GENERALIZE_EPS_CELLS) : null;
-  return withSourcesOf(r, { ...r, generationParams: { ...r.generationParams, contourStyle: style, generalizeToleranceCells, contourLinesSimplifiedLess: undefined, smoothing: style !== 'crisp' } });
+  // The count and its warning describe the lines of the run's own style.
+  const warnings = r.warnings.filter((w) => !w.startsWith(SIMPLIFIED_LESS_WARNING));
+  return withSourcesOf(r, { ...r, warnings, generationParams: { ...r.generationParams, contourStyle: style, generalizeToleranceCells, contourLinesSimplifiedLess: undefined, smoothing: style !== 'crisp' } });
 }
 
 /**

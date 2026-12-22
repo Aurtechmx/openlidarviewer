@@ -685,9 +685,11 @@ epochs are differenced, so cells under dense vegetation can drop out. Grids
 that do not match exactly are refused, not resampled, and the shared cell is at
 least twice the mean point spacing of the sparser epoch. A change equal to the
 level of detection reads as unchanged, and so does one beyond it by less than
-the single-precision rounding of the two heights, about 0.05 mm for heights
-within 100 m of the height origin when both scans load near it. A scan loaded
-far from its own heights has a coarser rounding.
+the single-precision rounding of the two heights: about 0.02 mm for heights
+within 100 m of the height origin when both scans load near it, and about
+0.05 mm when the stable-ground offset is also removed. A scan loaded far from
+its own heights has a coarser rounding. In a file that stores its heights as
+32-bit floats, a change equal to the level can still read as a gain or a loss.
 
 A review package records the Compare result as run. Per-cell uncertainty reads
 Unquantified unless every level-of-detection term is known. Gain, loss, net,

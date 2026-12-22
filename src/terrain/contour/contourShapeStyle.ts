@@ -455,6 +455,9 @@ function recipeFor(
   }
 }
 
+/** How the run warning on {@link StyledContourLayer.linesSimplifiedLess} begins. */
+export const SIMPLIFIED_LESS_WARNING = 'Contour lines simplified less than the style sets';
+
 /** The lines of a layer in one style. */
 export interface StyledContourLayer {
   /** One styled line per input line, in input order. */

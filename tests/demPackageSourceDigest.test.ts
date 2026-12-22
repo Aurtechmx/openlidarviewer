@@ -5,6 +5,7 @@
  * run on a scan other than the active one gives that scan's SHA-256, and a run
  * over two scans gives the combined-sources note with no digest marked verified.
  */
+import { SIMPLIFIED_LESS_WARNING } from '../src/terrain/contour/contourShapeStyle';
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { computeTerrainCore, type AnalyseContoursResult } from '../src/terrain/contour/analyseContours';
@@ -155,6 +156,15 @@ describe('a terrain result copied in another contour style', () => {
     const copy = withExportContourStyle(held, 'generalized', undefined);
     expect(copy).not.toBe(held);
     expect(await analysisSourceDigest(copy, east.layer)).toEqual({ sha256: WEST_SHA, note: null });
+  });
+
+  it('leaves out the warning on simplified lines, which is about the style of the run', async () => {
+    const { withExportContourStyle } = await import('../src/ui/AnalysePanel');
+    const run = runOver([west]);
+    const held = { ...run, warnings: ['Sparse ground.', `${SIMPLIFIED_LESS_WARNING}: 27 of 212.`] };
+    const style = held.generationParams.contourStyle;
+    expect(withExportContourStyle(held, style!, undefined).warnings).toEqual(held.warnings);
+    expect(withExportContourStyle(held, style === 'smooth' ? 'crisp' : 'smooth', undefined).warnings).toEqual(['Sparse ground.']);
   });
 
   it('keeps the combined-sources note of a run over two scans', async () => {
