@@ -22,13 +22,14 @@
  * and the "worker" runs the real build in process. The one addition is a
  * DEFERRED runIndex, so a test can observe the scene while the build is pending.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, type Mock } from 'vitest';
 import { ArrayBufferRangeSource } from '../src/io/range/ArrayBufferRangeSource';
 import type { RangeSource, RangeSourceKind } from '../src/io/range/RangeSource';
 import { fakeOpfs } from './support/fakeOpfs';
 import { lasBytes, makeDeps, spyFile } from './support/heavyLasHarness';
 import { buildLocalOocStore } from '../src/io/heavy/localOocBuild';
 import { OlvTileSource, PreviewCloudSource } from '../src/io/heavy/OlvTileSource';
+import { datasetIdentity, sameDataset } from '../src/geo/CrsService';
 import { buildPreviewSample } from '../src/io/heavy/previewSampler';
 import {
   openLocalHeavyLas,
@@ -173,10 +174,40 @@ describe('heavy open — preview-first attach and swap', () => {
     new DataView(bytes.buffer).setUint32(100, 1, true);
     const { file } = spyFile('heavy.las', bytes.byteLength);
     const { deps, attached } = makeDeps();
-    const { env } = makeEnv({ range: new ArrayBufferRangeSource(bytes.buffer) });
+    const published = deps.streaming.crsCoordinator.refreshCrsForStreamingCloud as unknown as Mock;
+    const gate = deferred<void>();
+    let buildStarted = false;
+    const { env } = makeEnv({ range: new ArrayBufferRangeSource(bytes.buffer), gate: gate.promise, onBuildStart: () => (buildStarted = true) });
+    const open = openLocalHeavyLas(file, new AbortController().signal, { ...deps, sourceDigest: Promise.resolve('digest-of-file') }, env);
+    await waitFor(() => buildStarted);
+    const preview = attached[0] as PreviewCloudSource;
+    expect(preview).toBeInstanceOf(PreviewCloudSource);
+    expect(preview.crs()?.epsg).toBe(32612);
+    // The app is told while the index is still being built.
+    expect(published.mock.calls.map((c) => c[0])).toEqual([preview]);
+    gate.resolve();
+    await open;
+    const full = attached[1] as OlvTileSource;
+    expect(published.mock.calls.map((c) => c[0])).toEqual([preview, full]);
+    // A CRS correction made on the preview is remembered for the finished scan.
+    const [onPreview, onFull] = [datasetIdentity(preview), datasetIdentity(full)];
+    expect(onPreview?.pointCount).toBe(onFull?.pointCount);
+    expect(onPreview?.digest).toBe('digest-of-file');
+    expect(onFull?.digest).toBe('digest-of-file');
+    expect(sameDataset(onPreview, onFull)).toBe(true);
+  });
+
+  it('leaves the CRS of an open static layer in place until the index completes', async () => {
+    const buffer = lasBytes(400_000);
+    const { file } = spyFile('heavy.las', buffer.byteLength);
+    const { deps, attached } = makeDeps();
+    const viewer = deps.getViewer();
+    Object.assign(viewer, { clouds: () => ['layer-1'], getCloud: () => ({}) });
+    const published = deps.streaming.crsCoordinator.refreshCrsForStreamingCloud as unknown as Mock;
+    const { env } = makeEnv({ range: new ArrayBufferRangeSource(buffer) });
     await openLocalHeavyLas(file, new AbortController().signal, deps, env);
     expect(attached[0]).toBeInstanceOf(PreviewCloudSource);
-    expect((attached[0] as PreviewCloudSource).crs()?.epsg).toBe(32612);
+    expect(published.mock.calls.map((c) => c[0])).toEqual([attached[1]]);
   });
 
   it('samples across the whole file with bounded reads, never the whole file', async () => {

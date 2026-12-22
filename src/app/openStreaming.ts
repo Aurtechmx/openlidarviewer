@@ -279,6 +279,33 @@ export function preparedWorkMessage(measurements: number, annotations: number, n
   return `${parts.join(' and ')} placed while ${name} was opening ${n === 1 ? 'was' : 'were'} taken on the replaced scan. ${n === 1 ? 'It is' : 'They are'} kept, but left out of sessions and exports of ${name}. Delete ${n === 1 ? 'it' : 'them'} if not needed.`;
 }
 
+/** Publish a stream's CRS to the app. The preview of a large LAS or LAZ calls it before its index is built. */
+export function publishStreamingCrs(
+  cloud: { readonly name: string; readonly kind: StreamingSourceKind; crs(): CrsInfo | null | undefined },
+  deps: Pick<OpenStreamingDeps, 'crsCoordinator' | 'debug'>,
+): void {
+  // CRS for streaming clouds — same merge rule as the static path. The coordinator
+  // types crs() as `CrsInfo | undefined`; the streaming sources return
+  // `CrsInfo | null`, so the cast bridges that one nullish difference (as the
+  // former inline call did).
+  try {
+    deps.crsCoordinator.refreshCrsForStreamingCloud(cloud as unknown as {
+      readonly name: string;
+      readonly kind: StreamingSourceKind;
+      crs(): CrsInfo | undefined;
+      // Named here so the identity the resolver reads is visible at the call
+      // site rather than surviving only because a cast happens to be shallow.
+      readonly sourcePointCount?: number | null;
+      dataBounds?(): readonly number[] | null | undefined;
+      localBounds?(): readonly number[] | null | undefined;
+      readonly sourceDigest?: string | null;
+      readonly catalogItem?: { readonly id: string; readonly bbox: readonly [number, number, number, number] } | null;
+    });
+  } catch (err) {
+    if (deps.debug) console.warn('[crs] refreshCrsForStreamingCloud threw', err);
+  }
+}
+
 /**
  * Publish a COMMITTED streaming cloud to global application state.
  *
@@ -339,26 +366,7 @@ export function activateCommittedStreamingCloud(
   } catch (err) {
     if (deps.debug) console.warn('[provenance] refreshProvenanceFromStreaming threw', err);
   }
-  // CRS for streaming clouds — same merge rule as the static path. The coordinator
-  // types crs() as `CrsInfo | undefined`; the streaming sources return
-  // `CrsInfo | null`, so the cast bridges that one nullish difference (as the
-  // former inline call did).
-  try {
-    deps.crsCoordinator.refreshCrsForStreamingCloud(cloud as unknown as {
-      readonly name: string;
-      readonly kind: StreamingSourceKind;
-      crs(): CrsInfo | undefined;
-      // Named here so the identity the resolver reads is visible at the call
-      // site rather than surviving only because a cast happens to be shallow.
-      readonly sourcePointCount?: number | null;
-      dataBounds?(): readonly number[] | null | undefined;
-      localBounds?(): readonly number[] | null | undefined;
-      readonly sourceDigest?: string | null;
-      readonly catalogItem?: { readonly id: string; readonly bbox: readonly [number, number, number, number] } | null;
-    });
-  } catch (err) {
-    if (deps.debug) console.warn('[crs] refreshCrsForStreamingCloud threw', err);
-  }
+  publishStreamingCrs(cloud, deps);
 }
 
 /**

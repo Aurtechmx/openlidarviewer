@@ -489,6 +489,9 @@ export interface PreviewCloudSourceOptions {
   readonly name: string;
   readonly sample: PreviewSample;
   readonly crs?: CrsInfo | null;
+  /** The file's own point total and content fingerprint, which a remembered CRS correction is matched on. */
+  readonly declaredPointCount?: number;
+  readonly sourceDigest?: string | null;
   /** Why the octree is incomplete; a preview while the index builds by default. */
   readonly incompleteReason?: string;
   /** Called when the viewer lets go of the sample: the scan was closed, or another stream took its place. */
@@ -503,6 +506,8 @@ export class PreviewCloudSource implements StreamingSource {
   readonly renderOrigin: [number, number, number];
   readonly frame: SpatialFrame;
   readonly octree: PreviewOctree;
+  readonly sourceDeclaredPointCount?: number;
+  readonly sourceDigest: string | null;
 
   private readonly _sample: PreviewSample;
   private readonly _crs: CrsInfo | null;
@@ -515,6 +520,8 @@ export class PreviewCloudSource implements StreamingSource {
     this.name = options.name;
     this._sample = options.sample;
     this._crs = options.crs ?? null;
+    this.sourceDeclaredPointCount = options.declaredPointCount;
+    this.sourceDigest = options.sourceDigest ?? null;
     const o = options.sample.origin;
     this.renderOrigin = [o[0], o[1], o[2]];
     this.frame = createTranslatedFrame(this.renderOrigin);

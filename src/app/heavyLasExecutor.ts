@@ -58,6 +58,7 @@ import { TileChunkDecoder } from '../io/heavy/tileChunkDecoder';
 import { revealStreamingScanChrome } from '../ui/streamingScanReveal';
 import {
   activateCommittedStreamingCloud,
+  publishStreamingCrs,
   enterStreamingInspectorMode,
   publishStreamingDetail,
   resetClassificationUi,
@@ -567,10 +568,13 @@ export async function executeHeavyLasBuild(
       ? null
       : await buildPreviewSample(openRange(file), facts, { signal });
     if (sample && !signal.aborted) {
+      const contentFingerprint = (await deps.sourceDigest?.catch(() => null)) ?? null;
       const previewSource = new PreviewCloudSource({
         id: `preview-${storeName}`,
         name: file.name,
         crs,
+        declaredPointCount: facts.declaredPointCount,
+        sourceDigest: contentFingerprint,
         sample,
         // The finished source takes the preview's place in one synchronous step,
         // so by the next microtask a viewer with no stream means it was closed.
@@ -581,10 +585,12 @@ export async function executeHeavyLasBuild(
       // The export reads the file again, so the preview holds it as the index will.
       rememberCloudFile(previewSource, file);
       const previewDecoder = new TileChunkDecoder(sample.schema, sample.recordBytes);
-      const contentFingerprint = (await deps.sourceDigest?.catch(() => null)) ?? null;
       previewWork = followPreviewWork(previewSource, { openId, declaredPointCount: facts.declaredPointCount, contentFingerprint }, deps);
       await attachStreamingScan(previewSource, previewDecoder, deps, signal);
       previewAttached = true;
+      // The CRS is the file's declaration, not a result of the sample. Beside
+      // static layers the CRS shown stays the active layer's until the commit.
+      if (deps.getViewer().clouds().length === 0) publishStreamingCrs(previewSource, deps.streaming);
       deps.setPhase(PREVIEW_PHASE_LABEL);
     }
   } catch (err) {
@@ -784,7 +790,7 @@ async function attachHeavyStream(
  * inspector), stopping short of the committed-scan reveal. Shared by the full
  * out-of-core open and the preview: the preview needs the cloud on screen and
  * the chrome to orbit it, but NOT `revealHeavyStreamingSurfaces`, which
- * publishes the scan report, provenance, CRS and the Analyse rail as a finished
+ * publishes the scan report, provenance and the Analyse rail as a finished
  * scan — a claim a sample must not make. The full open calls this and then adds
  * that reveal.
  *
