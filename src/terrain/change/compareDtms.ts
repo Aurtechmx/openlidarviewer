@@ -15,7 +15,7 @@
  */
 
 import type { DtmGrid } from '../ground/cellConfidence';
-import { compareVerticalReferences, describeVerticalReference } from '../../geo/frameCompatibility';
+import { compareVerticalReferences, describeVerticalReference, verticalUnconfirmedCause, type VerticalDeclaration } from '../../geo/frameCompatibility';
 import {
   detectChange,
   DEFAULT_LOD_M,
@@ -221,14 +221,17 @@ export function gridTolerance(coordMagnitude: number, cellSize: number): number 
   return Math.min(ulpTol, cellTol);
 }
 
+/** One epoch's surface with what the vertical check reads beside its code and label. */
+export type EpochDtm = DtmGrid & Pick<VerticalDeclaration, 'verticalEpsgFromName' | 'verticalGeoid'>;
+
 /**
  * Compare two terrain DTMs (epoch `a` = before, `b` = after), adding the
  * world-origin / CRS / vertical-datum co-registration check on top of the pure
  * `detectChange` grid math.
  */
 export function compareDtms(
-  a: DtmGrid,
-  b: DtmGrid,
+  a: EpochDtm,
+  b: EpochDtm,
   options: CompareDtmsOptions = {},
 ): EpochComparison {
   const notes: string[] = [];
@@ -364,7 +367,7 @@ export function compareDtms(
   } else if (vertical === 'unconfirmed') {
     notes.push(
       `Vertical datum is not confirmed to be the same (${describeVerticalReference(a)} vs ` +
-        `${describeVerticalReference(b)}): only one epoch names a geoid model or another qualifier.`,
+        `${describeVerticalReference(b)}): ${verticalUnconfirmedCause(a, b)}.`,
     );
   } else if (vertical === 'undeclared') {
     const none = (g: DtmGrid): boolean => !g.verticalDatum && g.verticalEpsg == null;

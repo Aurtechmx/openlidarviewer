@@ -92,6 +92,7 @@ export function parseResolvedCrs(v: unknown): SerializedResolvedCrs | null {
     // compound-CRS session reopened with its geometry intact and the metadata
     // needed to interpret its heights silently gone.
     ...(isFiniteNumber(v.verticalEpsg) ? { verticalEpsg: v.verticalEpsg } : {}),
+    ...(v.verticalEpsgFromName === true ? { verticalEpsgFromName: true as const } : {}),
     ...(typeof v.verticalDatum === 'string' && v.verticalDatum.length > 0
       ? { verticalDatum: v.verticalDatum }
       : {}),

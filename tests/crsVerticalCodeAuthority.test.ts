@@ -64,6 +64,7 @@ describe('the vertical code of a WKT CRS', () => {
     ['NAVD88 via Geoid09', 5103, 5703],
     ['NAVD88 (Geoid 12B)', 5103, 5703],
     ['EGM96 geoid', 5171, 5773],
+    ['EGM2008 geoid', 1027, 3855],
   ] as const)('a datum code is not a CRS code: "%s" with %i is %i', (name, datumCode, crsCode) => {
     const crs = crsFromWkt(wkt1(name, datumCode));
     expect(crs.verticalEpsg).toBe(crsCode);
@@ -107,6 +108,26 @@ describe('a vertical name and code that state different references', () => {
   });
 });
 
+describe('a code the file does not state', () => {
+  const loose = crsFromWkt(`COMPD_CS["c",${wktForEpsg(32614)!},VERT_CS["NAVD88 surface model",VERT_DATUM["d",2005],UNIT["metre",1]]]`);
+
+  it('is marked as read from the name', () => {
+    expect([loose.verticalEpsg, loose.verticalEpsgFromName]).toEqual([5703, true]);
+    expect(crsFromWkt(wkt1('NAVD88 surface model', 5703)).verticalEpsgFromName).toBeUndefined();
+    expect(crsFromWkt(wkt1('NAVD88 via Geoid09', 5103)).verticalEpsgFromName).toBeUndefined();
+    expect(fromKeys(5703).verticalEpsgFromName).toBeUndefined();
+  });
+
+  it('stays marked through a horizontal override and a saved session', () => {
+    const svc = new CrsService(memoryPort());
+    svc.resolveForScan({ name: 'a.las', detected: loose, source: 'las-vlr' });
+    expect(svc.context().verticalEpsgFromName).toBe(true);
+    svc.setOverride({ override: { epsg: 32614, kind: 'projected' }, detected: loose, source: 'user-override' });
+    expect(svc.context().verticalEpsgFromName).toBe(true);
+    expect(parseResolvedCrs(JSON.parse(JSON.stringify(svc.current())))?.verticalEpsgFromName).toBe(true);
+  });
+});
+
 describe('the geoid model a source names', () => {
   it('is read from the GeoTIFF vertical citation beside the code', () => {
     const crs = fromKeys(5703, 'NAVD88 - Geoid09 (Meters)');
@@ -125,8 +146,38 @@ describe('the geoid model a source names', () => {
     expect(crsFromWkt(wkt2('NAVD88 height', 5703, 1, ',GEOIDMODEL["GEOID12B"],GEOIDMODEL["GEOID18"]')).verticalGeoid).toBeUndefined();
   });
 
-  it('is kept when the GeoKeys supply the datum beside a horizontal WKT', () => {
-    const horizontal = new TextEncoder().encode(`${wktForEpsg(32614)!}\0`);
+  it.each([
+    ['AHD height (AUSGeoid09)', 5711, 'AUSGeoid09'],
+    ['AHD height - AUSGeoid2020 (m)', 5711, 'AUSGeoid2020'],
+    ['NZVD2016 height (NZGeoid2016)', 7839, 'NZGeoid2016'],
+    ['ODN height (OSTN15_OSGM15)', 5701, 'OSGM15'],
+    ['NGF-IGN69 height (RAF18b)', 5720, 'RAF18b'],
+    ['CGVD2013(CGG2013) height', 6647, 'CGG2013'],
+    ['CGVD28 height (HT2_1997)', 5713, 'HT2_1997'],
+    ['NAVD88 height (USGEOID12B)', 5703, 'Geoid12B'],
+  ] as const)('keeps the prefix of a national model: "%s"', (name, code, model) => {
+    expect(crsFromWkt(wkt1(name, code)).verticalGeoid).toBe(model);
+  });
+
+  it.each([
+    ['NAVD88 height', 5703], ['Height above geoid', 5714], ['NGF-IGN69 height', 5720], ['GGE 12', 5703], ['RH2000 height', 5613],
+  ] as const)('is not found in "%s"', (name, code) => {
+    expect(crsFromWkt(wkt1(name, code)).verticalGeoid).toBeUndefined();
+  });
+
+  it('is not taken from the only model PROJ lists for a CRS', () => {
+    expect(crsFromWkt(wkt2('ODN height', 5701, 1, ',GEOIDMODEL["OSGM15"]')).verticalGeoid).toBeUndefined();
+    expect(crsFromWkt(wkt2('COH88 2025 (NAVD88) height', 10918, 1, ',GEOIDMODEL["GEOID18"]')).verticalGeoid).toBeUndefined();
+    expect(crsFromWkt(wkt2('NAP height', 5709, 1, ',GEOIDMODEL["harbour model"]')).verticalGeoid).toBe('harbour model');
+  });
+
+  it.each([
+    ['a horizontal WKT', wktForEpsg(32614)!, 'Geoid09'],
+    ['a WKT with the same vertical code', wkt1('NAVD88 height', 5703), 'Geoid09'],
+    ['a WKT that names its own model', wkt1('NAVD88 height - Geoid18 (m)', 5703), 'Geoid18'],
+    ['a WKT on another datum', wkt1('EGM96 height', 5773), undefined],
+  ])('is kept from the GeoKeys beside %s', (_label, wkt, model) => {
+    const horizontal = new TextEncoder().encode(`${wkt}\0`);
     const citation = new TextEncoder().encode('NAVD88 - Geoid09 (Meters)|');
     const dir = new Uint16Array(geoKeyPayload([[1024, 1], [3072, 32614], [4096, 5703]]).slice().buffer);
     const keys = new Uint16Array([...dir, 4097, 34737, citation.length, 0]);
@@ -143,8 +194,8 @@ describe('the geoid model a source names', () => {
       at += 54 + payload.length;
     }
     const crs = parseCrsFromVlrs(out.buffer, 0, vlrs.length)!;
-    expect(crs.verticalEpsg).toBe(5703);
-    expect(crs.verticalGeoid).toBe('Geoid09');
+    expect(crs.verticalEpsg).toBe(model === undefined ? 5773 : 5703);
+    expect(crs.verticalGeoid).toBe(model);
   });
 });
 

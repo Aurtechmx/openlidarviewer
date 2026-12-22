@@ -24,10 +24,9 @@ import { makeTrainOnlyReclassifier } from '../validate/trainOnlyReclassify';
 // Tiny pure constant — the unit-aware cell floor must agree with the
 // metres-per-degree scale the rest of the terrain pipeline uses.
 import { METRES_PER_DEGREE, metresPerDegreeLatitude } from '../ground/horizontalScale';
-import type { DtmGrid } from '../ground/cellConfidence';
 import type { TerrainPoint } from '../TerrainContracts';
 import { positionsSpacing } from './pointSpacing';
-import { compareDtms, type CompareDtmsOptions, type EpochComparison } from './compareDtms';
+import { compareDtms, type CompareDtmsOptions, type EpochComparison, type EpochDtm } from './compareDtms';
 import { isWithheld } from '../../science/withheldPolicy';
 import { alignedClasses, isNoiseClass, noiseExcludedClause } from '../ground/classificationFilter';
 import { horizontalSpanXY } from '../../render/measure/measureDerivations';
@@ -53,6 +52,10 @@ export interface EpochCloud {
   readonly verticalDatum?: string | null;
   /** Declared vertical EPSG code; the datum check reads it before the label. */
   readonly verticalEpsg?: number | null;
+  /** Set when the source gives no code and `verticalEpsg` was read from the name. */
+  readonly verticalEpsgFromName?: boolean;
+  /** The geoid model the source names, when it names one. */
+  readonly verticalGeoid?: string;
   /**
    * True when the horizontal frame is geographic (degrees). The shared grid
    * lives in world SOURCE-CRS units, so the ~0.25 m cell floor must be
@@ -100,8 +103,8 @@ interface SharedGrid {
 /** The two co-registered DTMs plus the grid they share. */
 export interface EpochDtms {
   /** Heights in `z` are above {@link zOrigin}, not absolute. */
-  readonly before: DtmGrid;
-  readonly after: DtmGrid;
+  readonly before: EpochDtm;
+  readonly after: EpochDtm;
   /** Add to a `z` of either grid for the absolute height, source vertical units. */
   readonly zOrigin: number;
   readonly cellSizeM: number;
@@ -239,7 +242,7 @@ function sharedGrid(before: EpochCloud, after: EpochCloud): SharedGrid | null {
 }
 
 /** Build one cloud's DTM on the shared world grid, matching the live analysis surface. */
-function dtmOnGrid(cloud: EpochCloud, grid: SharedGrid, zOrigin: number, holdout = false): { dtm: DtmGrid; sigmaZ: number | null } {
+function dtmOnGrid(cloud: EpochCloud, grid: SharedGrid, zOrigin: number, holdout = false): { dtm: EpochDtm; sigmaZ: number | null } {
   const points = boxPoints(cloud.positions, cloud.origin ?? ZERO, zOrigin);
   // Match the analysis runner's unit-aware slope-growth run (deriveCoreParams):
   // the SMRF threshold multiplies a rise/run slope by a horizontal run, so that
@@ -294,7 +297,7 @@ function dtmOnGrid(cloud: EpochCloud, grid: SharedGrid, zOrigin: number, holdout
     aggregation: 'median',
     verticalAxis: 'z',
   });
-  const dtm = buildSurfaceFromRaster(raster, {
+  const surface = buildSurfaceFromRaster(raster, {
     crs: cloud.crs ?? null,
     verticalDatum: cloud.verticalDatum ?? null,
     verticalEpsg: cloud.verticalEpsg ?? null,
@@ -315,6 +318,12 @@ function dtmOnGrid(cloud: EpochCloud, grid: SharedGrid, zOrigin: number, holdout
     // source units. Both consumers are inside buildSurfaceFromRaster.
     verticalUnitToMetres: vertToMetres,
   }).dtm;
+  // What the datum check reads beside the code and label.
+  const dtm: EpochDtm = {
+    ...surface,
+    ...(cloud.verticalEpsgFromName ? { verticalEpsgFromName: true } : {}),
+    ...(cloud.verticalGeoid ? { verticalGeoid: cloud.verticalGeoid } : {}),
+  };
   if (!holdout) return { dtm, sigmaZ: null };
   // Uniform σz for the propagated LoD: the same cell size, 20 % of the ground
   // returns withheld at random, and the ground re-classified from the TRAINING

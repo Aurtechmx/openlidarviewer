@@ -9,6 +9,8 @@
  *   src/convert/epsgCrsKindTable.ts     projected, geocentric, compound,
  *                                       vertical and engineering codes, and
  *                                       the projected codes not in metres
+ *   src/geo/epsgVerticalNameTable.ts    the years, geoid models and qualifying
+ *                                       words in each vertical CRS's EPSG names
  *   src/io/epsgWktTable.ts              WKT1 for the geographic, geocentric
  *                                       and vertical codes stored whole
  *   src/io/epsgProjectedWktTable.ts     WKT1 for the projected codes, packed
@@ -35,6 +37,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { nameQualifiers } from '../src/geo/verticalNames.ts';
 import { readProjectedWkt } from '../src/io/epsgProjectedWkt.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -130,6 +133,32 @@ emit(
       formatRanges('PROJECTED_US_FOOT_EPSG_RANGES', 'Projected CRS codes in the US survey foot (EPSG 9003).', byUnit(9003)),
       formatRanges('PROJECTED_OTHER_UNIT_EPSG_RANGES', 'Projected CRS codes in a linear unit other than the metre or either foot.', otherUnit),
     ].join('\n'),
+);
+
+// ── Vertical CRS names ────────────────────────────────────────────────────
+
+/** Per code, what its CRS name and its datum name state, as src/geo/verticalNames.ts reads a file's label. */
+const verticalNames = sql(`select v.code, v.name, d.name from vertical_crs v
+    join vertical_datum d on d.auth_name = v.datum_auth_name and d.code = v.datum_code
+  where v.auth_name = 'EPSG' order by cast(v.code as int)`)
+  .map((l) => l.split('|'))
+  .map(([code, ...names]) => {
+    const stated = names.map(nameQualifiers).flatMap((n) => [...n.models, ...n.years, ...n.words]);
+    return [code, [...new Set(stated)].sort()];
+  })
+  .filter(([, stated]) => stated.length > 0)
+  .map(([code, stated]) => `${code}:${stated.join(',')}`);
+
+emit(
+  join(ROOT, 'src/geo/epsgVerticalNameTable.ts'),
+  banner('epsgVerticalNameTable.ts: the geoid models, years and qualifying words in the\n * EPSG names of the vertical CRSs.') +
+    `\n/**
+ * ${verticalNames.length} codes, each as code:qualifier,qualifier from the names of the CRS and of
+ * its datum, as nameQualifiers in verticalNames.ts reads them. A vertical code
+ * not listed has none.
+ */
+export const EPSG_VERTICAL_NAME_QUALIFIERS = \`${verticalNames.join(' ').replace(/(.{1,120}) /g, '$1\n')}\`;
+`,
 );
 
 // ── WKT ───────────────────────────────────────────────────────────────────

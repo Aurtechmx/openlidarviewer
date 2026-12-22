@@ -142,9 +142,10 @@ function localFrameRefusal(a: SpatialContext, b: SpatialContext): string | null 
 
 /**
  * Heights on two vertical references, or on one a file states two ways, have
- * no meaningful difference. A pair where a side declares nothing, or where only
- * one side names a geoid model, is not proven to differ: the comparison runs
- * and reports that the datum is unconfirmed, with no figures.
+ * no meaningful difference. A pair where a side declares nothing, or where the
+ * two cannot be shown to agree (one side names a geoid model, say), is not
+ * proven to differ: the comparison runs and reports that the datum is
+ * unconfirmed and why, with no figures.
  */
 function verticalReferenceRefusal(a: SpatialContext, b: SpatialContext): string | null {
   for (const [ctx, which] of [[a, 'Before'], [b, 'After']] as const) {

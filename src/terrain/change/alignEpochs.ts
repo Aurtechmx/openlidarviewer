@@ -683,6 +683,8 @@ export function alignEpochClouds(
     crs: after.crs,
     verticalDatum: after.verticalDatum,
     verticalEpsg: after.verticalEpsg,
+    verticalEpsgFromName: after.verticalEpsgFromName,
+    verticalGeoid: after.verticalGeoid,
     // Unit info must survive alignment — the shared-grid cell floor and the
     // confidence roughness slope read it downstream.
     isGeographic: after.isGeographic,

@@ -18,6 +18,8 @@
  */
 
 import { UNIT_FACTORS } from '../units/units';
+import { EPSG_VERTICAL_NAME_QUALIFIERS } from './epsgVerticalNameTable';
+import { nameQualifiers, withoutGeoidModel, type NameQualifiers } from './verticalNames';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -162,17 +164,23 @@ const SAME_DATUM_VARIANTS: readonly (readonly number[])[] = [
 ];
 
 /**
- * EPSG vertical DATUM codes found where a vertical CRS code belongs, with the
- * height CRS on that datum. GeoTIFF 1.0 lists 5100 to 5105 as vertical CS
- * codes, so older files carry them in VerticalCSTypeGeoKey (4096).
+ * Codes found where a vertical CRS code belongs, with the height CRS they
+ * stand for. GeoTIFF 1.0 lists the EPSG datum codes 5101 to 5106 as vertical
+ * CS codes, so older files carry them in VerticalCSTypeGeoKey (4096), and
+ * some WKT writers put the datum's code on the CRS.
  */
 const DATUM_CODE_TO_CRS: Readonly<Record<number, number>> = {
   5100: 5714, // Mean Sea Level
   5101: 5701, // Ordnance Datum Newlyn
   5102: 7968, // NGVD29
   5103: 5703, // NAVD88
+  5104: 5736, // Yellow Sea 1956
   5105: 5705, // Baltic 1977
+  5106: 5611, // Caspian Sea
   5171: 5773, // EGM96 geoid
+  1027: 3855, // EGM2008 geoid
+  5203: 5798, // EGM84 geoid
+  5030: 4979, // the WGS 84 ellipsoid, a GeoTIFF 1.0 code
 };
 
 /**
@@ -220,6 +228,16 @@ const ELLIPSOIDAL_EPSG: ReadonlySet<number> = new Set([
   4979, // WGS 84 (3D) — ellipsoidal height
 ]);
 
+/** Whether a code names ellipsoidal height: EPSG:4979, or a GeoTIFF 1.0 ellipsoid code (5001 to 5035). */
+export function isEllipsoidalCode(code: number): boolean {
+  return ELLIPSOIDAL_EPSG.has(code) || (code >= 5001 && code <= 5035);
+}
+
+/** Whether a code that is not a vertical CRS still names a vertical reference: a datum code or an ellipsoid. */
+export function isVerticalReferenceCode(code: number): boolean {
+  return code in DATUM_CODE_TO_CRS || isEllipsoidalCode(code);
+}
+
 /**
  * Known vertical-datum names → EPSG. The same small, explicit map
  * `model/layerCompatibility.ts` uses, so a datum that arrives as a catalog name
@@ -254,6 +272,9 @@ const CITATION_UNITS = new Set([
   'm', 'metre', 'metres', 'meter', 'meters',
   'ft', 'foot', 'feet', 'ftus', 'usft', 'us-ft', 'ift',
 ]);
+
+/** The US survey foot in words, which is three tokens of a citation and one unit. */
+const SPELLED_US_FOOT = /\bu\.?s\.?[ -]survey[ -](?:foot|feet)\b/g;
 
 /**
  * Whether the qualifiers a citation carries after its datum name are the
@@ -305,7 +326,7 @@ export function resolveVerticalEpsg(d: VerticalDatumRef): number | undefined {
   if (d.verticalEpsg !== undefined && Number.isFinite(d.verticalEpsg) && d.verticalEpsg > 0) {
     return d.verticalEpsg;
   }
-  const raw = d.verticalDatum?.trim().toLowerCase().replace(/\s+/g, ' ');
+  const raw = d.verticalDatum?.trim().toLowerCase().replace(/\s+/g, ' ').replace(SPELLED_US_FOOT, 'ftus');
   if (!raw) return undefined;
   const viaName = NAME_TO_EPSG[raw];
   if (viaName !== undefined) return viaName;
@@ -330,22 +351,43 @@ export function resolveVerticalEpsg(d: VerticalDatumRef): number | undefined {
   return undefined;
 }
 
-/** A geoid model clause in a datum name: "Geoid12B", "(Geoid 12B)", "via Geoid09", "GEOID2012B". */
-const GEOID_CLAUSE = /(?:\bvia\s+)?\(?\bgeoid[\s_-]*(?:model[\s_-]*)?(?:19|20)?(\d{2}[a-z]?)(?![a-z0-9])\)?/i;
-
-/** The geoid model a datum name or citation states ("Geoid12B"), or undefined. */
-export function geoidModelIn(text: string | null | undefined): string | undefined {
-  const m = text ? GEOID_CLAUSE.exec(text) : null;
-  return m ? `Geoid${m[1].toUpperCase()}` : undefined;
-}
-
 /**
  * The EPSG code a datum NAME states on its own, with a geoid clause set aside:
  * "NAVD88 via Geoid09" is NAVD88 (5703). Undefined for a name that is not a
  * known datum or that carries any other qualifier ("NAVD88 local adjustment").
  */
 export function verticalCodeOfName(name: string): number | undefined {
-  return resolveVerticalEpsg({ verticalDatum: name.replace(/_/g, ' ').replace(GEOID_CLAUSE, ' ') });
+  return resolveVerticalEpsg({ verticalDatum: withoutGeoidModel(name) });
+}
+
+let epsgNames: ReadonlyMap<number, readonly string[]> | null = null;
+
+/** The geoid models, years and qualifying words in the EPSG names of a vertical code. */
+export function epsgNameQualifiers(code: number): readonly string[] {
+  epsgNames ??= new Map(EPSG_VERTICAL_NAME_QUALIFIERS.split(/\s/).map((entry) => {
+    const [epsg, stated] = entry.split(':');
+    return [Number(epsg), stated.split(',')];
+  }));
+  return epsgNames.get(verticalDatumFamily(code)) ?? [];
+}
+
+/**
+ * The years and words a name states that the EPSG names of its code do not:
+ * "NAVD88 height (epoch 2022)" with 5703 states 22, "RH2000 height" with 5613
+ * states nothing more. The word "ellipsoidal" is expected of an ellipsoidal code.
+ */
+export function statedBeyondCode(name: string, code: number): Pick<NameQualifiers, 'years' | 'words'> {
+  const known = epsgNameQualifiers(code);
+  const { years, words } = nameQualifiers(name);
+  if (isEllipsoidalCode(code)) return { years: [], words: words.filter((w) => w !== 'ellipsoidal') };
+  return { years: years.filter((y) => !known.includes(y)), words: words.filter((w) => !known.includes(w)) };
+}
+
+/** Whether a name states a year or a word that its code does not, so the code's own label cannot stand for it. */
+export function saysMoreThanCode(name: string | undefined, code: number | undefined): boolean {
+  if (!name || code === undefined) return false;
+  const { years, words } = statedBeyondCode(name, code);
+  return years.length > 0 || words.length > 0;
 }
 
 /**
