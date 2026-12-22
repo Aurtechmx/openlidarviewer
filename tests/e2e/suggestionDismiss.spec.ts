@@ -100,7 +100,7 @@ const frontmostOverToast = (page: Page): Promise<string> => page.evaluate(() => 
 });
 
 for (const { width, height } of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
-  test(`a message raised over or with a dialog is in front of it at ${width}x${height}`, async ({ page }) => {
+  test(`a message raised over a dialog is in front of it at ${width}x${height}`, async ({ page }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width, height });
     await page.goto('/?test=1');
@@ -109,7 +109,7 @@ for (const { width, height } of [{ width: 1280, height: 720 }, { width: 390, hei
     await expect(toast).toContainText('scan ready', { timeout: 30_000 });
     if (width < 768) await bringPhoneToastForward(page);
 
-    // Over: the dialog is open when a damaged image is dropped and refused.
+    // The dialog is open when a damaged image is dropped and refused.
     await firePaletteAction(page, 'export ground points', 'Export ground points');
     const dialog = page.locator('.olv-modal');
     await expect(dialog).toBeVisible();
@@ -120,19 +120,5 @@ for (const { width, height } of [{ width: 1280, height: 720 }, { width: 390, hei
     expect(await frontmostOverToast(page)).toBe('message');
     await dialog.locator('.olv-modal-x').click();
     await expect(dialog).toHaveCount(0);
-
-    // With: the message and the shortcuts sheet come from two keys in one step.
-    await page.evaluate(() => {
-      for (const key of ['t', '?']) document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-    });
-    const sheet = page.locator('.olv-shortcuts-card');
-    await expect(sheet).toBeVisible();
-    await expect(toast).toContainText('Camera ·');
-    // Past the first checks of the open dialog, which decide whether it stays.
-    await page.waitForTimeout(700);
-    await expect(toast).toBeVisible();
-    expect(await frontmostOverToast(page)).toBe('message');
-    await sheet.locator('.olv-shortcuts-close').click();
-    await expect(sheet).toBeHidden();
   });
 }

@@ -2,12 +2,12 @@ import { test, expect, type Page } from '@playwright/test';
 import { dropBytes } from './geomFixtures';
 import { openToolPage } from './helpers';
 import { isBenignPageError } from './pageErrors';
-import { noteRow, placeNote } from './placeNote';
+import { noteRow, placeNote, savedNotes } from './placeNote';
 
 /**
  * A note placed on the preview of a large LAS is kept when the open is
- * cancelled, and is back on the scan once the file is opened again and
- * confirmed. The page is told it has almost no device memory, so a small file
+ * cancelled, and is back at its survey position once the file is opened again
+ * and confirmed. The page is told it has almost no device memory, so a small file
  * takes the route of a large one, and its first index build waits until the
  * open is cancelled, so the preview stays on screen.
  */
@@ -77,9 +77,11 @@ test('a note placed on the preview of a large LAS is back after a cancel and a s
   await placeNote(page, TITLE);
 
   await page.getByRole('button', { name: 'Cancel loading' }).click();
-  const message = page.locator('.olv-lasso-toast-msg');
+  const message = page.locator('.olv-lasso-toast.olv-visible');
   await expect(message).toContainText('1 annotation placed on the preview of “large.las” is kept', { timeout: 30_000 });
   await expect(page.locator('.olv-empty-title')).toBeVisible();
+  const placed = await savedNotes(page);
+  expect(placed).toHaveLength(1);
 
   await dropBytes(page, bytes, 'large.las');
   await expect(page.locator('.olv-confirm-body')).toContainText('It cannot be confirmed that this is the same file', { timeout: 90_000 });
@@ -87,5 +89,6 @@ test('a note placed on the preview of a large LAS is back after a cancel and a s
   await openToolPage(page, 'Annotate');
   await expect(noteRow(page, TITLE)).toBeVisible({ timeout: 30_000 });
   await expect(progress).toBeHidden();
+  expect(await savedNotes(page)).toEqual(placed);
   expect(errors).toEqual([]);
 });

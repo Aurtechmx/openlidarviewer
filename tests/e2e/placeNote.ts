@@ -1,4 +1,6 @@
 import { expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { firePaletteAction } from './helpers';
 
 /**
  * Place a note on the scan with a real click and save it under `title`. A
@@ -26,3 +28,20 @@ export async function placeNote(page: Page, title: string): Promise<void> {
 /** The row of the note called `title` in the Annotate panel. */
 export const noteRow = (page: Page, title: string) =>
   page.locator('.olv-anno-panel .olv-ap-row', { has: page.locator('.olv-ap-name', { hasText: title }) });
+
+/** Each note of the session that Save session writes, as title and survey position to the millimetre. */
+export async function savedNotes(page: Page): Promise<Array<[string, number[]]>> {
+  const download = page.waitForEvent('download');
+  await firePaletteAction(page, 'save session', 'Save session');
+  const s = JSON.parse(readFileSync((await (await download).path())!, 'utf8')) as {
+    origin: number[];
+    projectFrame?: { layers: Array<{ layerId: string; sourceOrigin: number[] }> };
+    annotations: Array<{ title: string; owner?: { layerId?: string; frame?: string }; localPosition: { x: number; y: number; z: number } }>;
+  };
+  return s.annotations.map((a) => {
+    // Work that waits for its scan is local to that scan's own origin.
+    const own = a.owner?.frame === 'source-local' ? s.projectFrame?.layers.find((l) => l.layerId === a.owner!.layerId) : undefined;
+    const from = own?.sourceOrigin ?? s.origin;
+    return [a.title, [a.localPosition.x, a.localPosition.y, a.localPosition.z].map((c, k) => Math.round((c + from[k]!) * 1e3) / 1e3)];
+  });
+}

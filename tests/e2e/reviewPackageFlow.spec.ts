@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { geomFixtures, dropBytes } from './geomFixtures';
 import { firePaletteAction, openToolPage } from './helpers';
 import { isBenignPageError } from './pageErrors';
-import { noteRow, placeNote } from './placeNote';
+import { noteRow, placeNote, savedNotes } from './placeNote';
 
 /**
  * A review package made from a scan with one finding opens in a fresh page:
@@ -12,18 +12,6 @@ import { noteRow, placeNote } from './placeNote';
  */
 
 const TITLE = 'Pit edge';
-
-/** Each finding of the saved session, as title and survey position. */
-async function savedFindings(page: Page): Promise<Array<[string, number[]]>> {
-  await openToolPage(page, 'Measure');
-  const download = page.waitForEvent('download');
-  await page.locator('.olv-mp-action', { hasText: 'Save session' }).click();
-  const s = JSON.parse(readFileSync((await (await download).path())!, 'utf8')) as {
-    origin: number[];
-    annotations: Array<{ title: string; localPosition: { x: number; y: number; z: number } }>;
-  };
-  return s.annotations.map((a) => [a.title, [a.localPosition.x, a.localPosition.y, a.localPosition.z].map((c, k) => Math.round((c + s.origin[k]!) * 1e3) / 1e3)]);
-}
 
 test('a review package opened in a fresh page opens its scan and restores the finding', async ({ page, browser }, info) => {
   test.setTimeout(150_000);
@@ -34,7 +22,7 @@ test('a review package opened in a fresh page opens its scan and restores the fi
   await dropBytes(page, (await geomFixtures()).geomA, 'geom-a.las');
   await expect(page.locator('.olv-layer')).toHaveCount(1, { timeout: 60_000 });
   await placeNote(page, TITLE);
-  const placed = await savedFindings(page);
+  const placed = await savedNotes(page);
   expect(placed).toHaveLength(1);
 
   await firePaletteAction(page, 'create review package', 'Create review package');
@@ -72,7 +60,7 @@ test('a review package opened in a fresh page opens its scan and restores the fi
   await expect(fresh.locator('.olv-layer')).toHaveCount(1);
   await openToolPage(fresh, 'Annotate');
   await expect(noteRow(fresh, TITLE)).toBeVisible({ timeout: 30_000 });
-  expect(await savedFindings(fresh)).toEqual(placed);
+  expect(await savedNotes(fresh)).toEqual(placed);
   expect(errors).toEqual([]);
   await context.close();
 });

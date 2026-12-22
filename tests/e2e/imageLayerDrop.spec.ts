@@ -44,7 +44,7 @@ test('a GeoTIFF dropped on a scan gets a Layers row, and one away from the scan 
   await waitForCameraSettled(page);
   const before = await pose(page);
   await dropBytes(page, await tiff(500_540, 4_000_000), 'away.tif');
-  await expect(row('away.tif')).toContainText('outside the scan’s extent, 500', { timeout: 30_000 });
+  await expect(row('away.tif')).toContainText(/outside the scan’s extent, 500(\.\d+)? m away/, { timeout: 30_000 });
   await expect(page.locator('.olv-lasso-toast.olv-visible')).toContainText('away.tif lies outside the scan’s extent');
   await expect(page.locator('.olv-image-layer')).toHaveCount(2);
   await waitForCameraSettled(page);

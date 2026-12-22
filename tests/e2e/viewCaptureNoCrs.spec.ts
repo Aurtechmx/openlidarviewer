@@ -23,6 +23,6 @@ test('the image export of a scan with no CRS is named a view capture and says wh
   expect(file.suggestedFilename()).toBe('no-crs-view-capture.png');
   expect([...readFileSync((await file.path())!).subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const message = page.locator('.olv-lasso-toast.olv-visible');
-  await expect(message).toContainText('Saved the view on screen, not a placed map image: ');
+  await expect(message).toContainText('Saved the view on screen, not a placed map image: the scan has no projected or geographic coordinate system');
   await expect(message).toBeVisible();
 });
