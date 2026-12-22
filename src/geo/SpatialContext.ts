@@ -110,6 +110,10 @@ export interface SpatialContext {
   readonly verticalDatum?: string;
   /** Vertical-datum EPSG when declared. */
   readonly verticalEpsg?: number;
+  /** Geoid model named beside the vertical datum ("Geoid12B"); absent when none is. */
+  readonly verticalGeoid?: string;
+  /** Set when the source's vertical name and code state different references. */
+  readonly verticalReferenceConflict?: string;
   /**
    * Vertical-unit → metres factor when the source declared a distinct vertical
    * unit. `undefined` is the HONEST "vertical scale unknown" — never read as
@@ -313,6 +317,8 @@ export function spatialContextFrom(
     verticalReference,
     verticalDatum: crs?.verticalDatum,
     verticalEpsg: crs?.verticalEpsg,
+    ...(crs?.verticalGeoid ? { verticalGeoid: crs.verticalGeoid } : {}),
+    ...(crs?.verticalReferenceConflict ? { verticalReferenceConflict: crs.verticalReferenceConflict } : {}),
     verticalUnitToMetres: crs?.verticalUnitToMetres,
     verticalLinearUnit,
     verticalScaleKnown,

@@ -26,7 +26,8 @@
  * Pure — no DOM, no three.js, no proj4. Runs unchanged in Node tests.
  */
 
-import { resolveVerticalEpsg } from './height';
+import { epsgCrsKind } from '../convert/epsg';
+import { geoidModelIn, knownVerticalCrs, resolveVerticalEpsg, verticalCodeOfName, verticalDatumFamily } from './height';
 import { compareHorizontalKeys, horizontalKey } from '../model/layerCompatibility';
 import { localFrameKey } from './CoordinateTypes';
 import type { SpatialContext } from './SpatialContext';
@@ -66,7 +67,7 @@ export interface FrameCompatibility {
   readonly verticalUnitToMetres?: number;
   /** True when the two sides sit on DIFFERENT vertical references (proven clash). */
   readonly verticalFrameConflict: boolean;
-  /** True when at least one side declares no vertical reference at all. */
+  /** True when a side declares no vertical reference, or the two cannot be shown to be one. */
   readonly verticalFrameUnverified: boolean;
   /**
    * The vertical permission. Decided WITHOUT reference to the horizontal
@@ -110,25 +111,82 @@ export function declaredFrameLabel(ctx: SpatialContext): string | null {
   return ctx.kind === 'unknown' || ctx.kind === 'local' ? null : ctx.crsName;
 }
 
+/** A vertical reference as a source declares it. */
+export interface VerticalDeclaration {
+  readonly verticalEpsg?: number | null;
+  readonly verticalDatum?: string | null;
+  /** Geoid model, when it was read from somewhere other than the label. */
+  readonly verticalGeoid?: string;
+}
+
 /**
- * The vertical identity a frame comparison keys on, most specific first.
- *
- * The EPSG code comes first because the reference CLASS does not separate two
- * datums that share a surface: NAVD88 and EGM2008 are both `orthometric`, and
- * keying on the class alone reported them as the same reference. They differ by
- * about a metre across North America, so a change comparison spanning the two
- * would have attributed that offset to the ground.
- *
- * `undefined` means no identity, so two undeclared datums do not match each
- * other. The class remains the last resort, for a frame that carries a surface
- * with no datum specific enough to resolve.
+ * What two vertical declarations show about each other: one reference, two
+ * different ones, not enough to tell, or at least one side declares nothing.
  */
-function verticalIdentity(ctx: SpatialContext): string | undefined {
-  const code = resolveVerticalEpsg(ctx);
-  if (code !== undefined) return `epsg:${code}`;
-  const declared = ctx.verticalDatum?.trim().toLowerCase();
-  if (declared && declared.length > 0) return declared;
-  return ctx.verticalReference !== 'unknown' ? ctx.verticalReference : undefined;
+export type VerticalAgreement = 'same' | 'different' | 'unconfirmed' | 'undeclared';
+
+const verticalCodeOf = (d: VerticalDeclaration): number | undefined =>
+  resolveVerticalEpsg({ verticalEpsg: d.verticalEpsg ?? undefined, verticalDatum: d.verticalDatum ?? undefined });
+
+const geoidOf = (d: VerticalDeclaration): string | undefined => d.verticalGeoid ?? geoidModelIn(d.verticalDatum);
+
+/** Whether a label says no more than its code does: "NAVD88 height" for 5703, not "NAVD88 local adjustment". */
+function labelMatchesCode(label: string, family: number): boolean {
+  // Only listed codes have a name to check a label against.
+  if (label === '' || !knownVerticalCrs(family)) return true;
+  const named = verticalCodeOfName(label);
+  return named !== undefined && verticalDatumFamily(named) === family;
+}
+
+/**
+ * Compare two vertical references. Every comparison of heights reads this one
+ * answer: the suggestion, the frame preparation, the alignment and the
+ * difference.
+ *
+ * The EPSG code decides, not the label: NAVD88 from GeoKeys and "NAVD88
+ * height" from WKT are both 5703, and two files both labelled "height" with
+ * 3855 and 5773 are tens of centimetres to metres apart. Unit variants of one
+ * datum (5703, 6360) are one reference. A code that is not a vertical CRS
+ * proves nothing, so the labels are compared for it.
+ *
+ * With one datum, two different geoid models are two references. A geoid model
+ * or another qualifier named on one side only is `'unconfirmed'`: it does not
+ * show the heights differ, and it does not show they agree.
+ */
+export function compareVerticalReferences(a: VerticalDeclaration, b: VerticalDeclaration): VerticalAgreement {
+  const labelA = a.verticalDatum?.trim().toLowerCase() ?? '';
+  const labelB = b.verticalDatum?.trim().toLowerCase() ?? '';
+  const codeA = verticalCodeOf(a);
+  const codeB = verticalCodeOf(b);
+  if ((codeA === undefined && labelA === '') || (codeB === undefined && labelB === '')) return 'undeclared';
+  const famA = codeA === undefined ? undefined : verticalDatumFamily(codeA);
+  const famB = codeB === undefined ? undefined : verticalDatumFamily(codeB);
+  const sameCode = famA !== undefined && famA === famB;
+  const sameLabel = labelA !== '' && labelA === labelB;
+  if (!sameCode) {
+    if (epsgCrsKind(famA).kind === 'vertical' && epsgCrsKind(famB).kind === 'vertical') return 'different';
+    // A code beside a name that resolves to none cannot be compared without a label.
+    if (labelA === '' || labelB === '') return 'unconfirmed';
+    if (!sameLabel) return 'different';
+  }
+  const geoidA = geoidOf(a);
+  const geoidB = geoidOf(b);
+  if (geoidA !== geoidB) return geoidA && geoidB ? 'different' : 'unconfirmed';
+  if (sameLabel) return 'same';
+  return labelMatchesCode(labelA, famA!) && labelMatchesCode(labelB, famB!) ? 'same' : 'unconfirmed';
+}
+
+/** A vertical label with the geoid model it does not already name: "NAVD88 - Geoid09". */
+function labelWithGeoid(d: VerticalDeclaration): string {
+  const label = d.verticalDatum?.trim() || (d.verticalEpsg != null ? `EPSG:${d.verticalEpsg}` : '');
+  return d.verticalGeoid && label && !geoidModelIn(label) ? `${label} - ${d.verticalGeoid}` : label;
+}
+
+/** A vertical reference for a message, with its declared code: "EGM96 height (EPSG:5773)". */
+export function describeVerticalReference(d: VerticalDeclaration): string {
+  const label = labelWithGeoid(d);
+  if (label === '') return 'not declared';
+  return d.verticalEpsg != null && !label.includes(`EPSG:${d.verticalEpsg}`) ? `${label} (EPSG:${d.verticalEpsg})` : label;
 }
 
 /** Whether a metres-per-unit factor is a real measurement rather than a placeholder. */
@@ -213,14 +271,19 @@ export function compareSpatialFrames(
   const verticalScalesAgree = verticalScaleKnown && sameFactor(aScale, bScale);
   const verticalUnitToMetres = verticalScalesAgree ? aScale : undefined;
 
-  const vidA = verticalIdentity(a);
-  const vidB = verticalIdentity(b);
-  const verticalFrameUnverified = vidA === undefined || vidB === undefined;
-  const verticalFrameConflict = !verticalFrameUnverified && vidA !== vidB;
+  const agreement = compareVerticalReferences(a, b);
+  const verticalFrameUnverified = agreement === 'undeclared' || agreement === 'unconfirmed';
+  const verticalFrameConflict = agreement === 'different';
   if (verticalFrameConflict) {
     notes.push(
-      `Vertical reference differs (${a.verticalDatum ?? a.verticalReference} vs ` +
-        `${b.verticalDatum ?? b.verticalReference}): heights are not on a common surface.`,
+      `Vertical reference differs (${describeVerticalReference(a)} vs ` +
+        `${describeVerticalReference(b)}): heights are not on a common surface.`,
+    );
+  } else if (agreement === 'unconfirmed') {
+    notes.push(
+      `Vertical reference is not confirmed to be the same (${describeVerticalReference(a)} vs ` +
+        `${describeVerticalReference(b)}): only one side names a geoid model or another qualifier, ` +
+        'so the elevation comparison is unverified.',
     );
   } else if (verticalFrameUnverified) {
     notes.push(
@@ -284,8 +347,10 @@ export interface EpochFrameOptions {
 export interface EpochFrameFacts {
   /** Declared CRS label, or `null` when none was declared. See {@link declaredFrameLabel}. */
   readonly crs: string | null;
-  /** Declared vertical datum label, or `null`. */
+  /** Declared vertical datum label with any geoid model the source names, or `null`. */
   readonly verticalDatum: string | null;
+  /** Declared vertical EPSG code, or `null`. */
+  readonly verticalEpsg: number | null;
   /** Whether this epoch's frame is geographic (degrees). */
   readonly isGeographic: boolean;
   /** Metres per horizontal source unit as declared (1 is the placeholder when unknown). */
@@ -312,7 +377,8 @@ export interface EpochFrameFacts {
 export function epochFrameFacts(ctx: SpatialContext): EpochFrameFacts {
   return {
     crs: declaredFrameLabel(ctx),
-    verticalDatum: ctx.verticalDatum ?? null,
+    verticalDatum: ctx.verticalDatum ? labelWithGeoid(ctx) : null,
+    verticalEpsg: ctx.verticalEpsg ?? null,
     isGeographic: ctx.isGeographic,
     linearUnitToMetres: ctx.linearUnitToMetres,
     ...(Number.isFinite(ctx.verticalUnitToMetres) && (ctx.verticalUnitToMetres as number) > 0

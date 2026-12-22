@@ -39,7 +39,7 @@ import {
 } from './wktParser';
 import { getCrsEntry } from '../geo/CrsRegistry';
 import { epsgCrsKind } from '../convert/epsg';
-import { knownVerticalCrs, resolveVerticalEpsg, sameDatumVariantInUnit } from '../geo/height';
+import { geoidModelIn, knownVerticalCrs, resolveVerticalEpsg, sameDatumVariantInUnit, verticalCodeOfName, verticalDatumFamily } from '../geo/height';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -122,6 +122,18 @@ export interface CrsInfo {
    * surface that honestly rather than assuming one.
    */
   readonly verticalDatum?: string;
+  /**
+   * The geoid model the source names beside its vertical datum ("Geoid12B"),
+   * from the WKT name, a single WKT2 GEOIDMODEL, or the GeoTIFF citation text.
+   * Two NAVD88 files on different geoid models differ by up to decimetres.
+   */
+  readonly verticalGeoid?: string;
+  /**
+   * Set when a WKT vertical CRS carries a name and an EPSG code that state
+   * different references. The code is the one reported in {@link verticalEpsg};
+   * this says what the name states, and a comparison of heights is refused.
+   */
+  readonly verticalReferenceConflict?: string;
   /**
    * Linear unit of the Z (height) axis when the source declares one separately
    * — e.g. NAVD88 height in US survey feet over a state-plane grid in feet, or a
@@ -410,6 +422,9 @@ function crsFromHeldRecords(records: ProjectionRecords): CrsInfo | null {
       ...fromWkt,
       verticalEpsg,
       verticalDatum: v.datumLabel ?? fromWkt.verticalDatum ?? fromKeys.verticalDatum,
+      // The keys' geoid model belongs to the keys' datum, so it is taken only
+      // when the datum code is taken from them too.
+      ...(fromWkt.verticalEpsg == null && !fromWkt.verticalGeoid && fromKeys.verticalGeoid ? { verticalGeoid: fromKeys.verticalGeoid } : {}),
       ...verticalUnitFields(v),
     };
     return merged;
@@ -742,9 +757,8 @@ export function crsFromWkt(wkt: string): CrsInfo {
   }
 
   // Vertical CRS — present in a COMPD_CS / COMPOUNDCRS or a standalone
-  // VERT_CS. The name (e.g. "NAVD88") is the reliable signal; the EPSG is a
-  // best-effort reverse lookup for the writer. The vertical block's own UNIT
-  // (when present) gives the Z-axis unit, which can differ from the horizontal.
+  // VERT_CS. The vertical block's own UNIT (when present) gives the Z-axis
+  // unit, which can differ from the horizontal.
   const vert = verticalNode ? extractVerticalFromNode(verticalNode) : {};
   const vUnit: VerticalUnitResolution = verticalNode ? resolveVerticalUnit(vert.unit, vert.epsg) : {};
 
@@ -760,6 +774,8 @@ export function crsFromWkt(wkt: string): CrsInfo {
     isGeographic,
     verticalEpsg: vert.epsg,
     verticalDatum: vUnit.datumLabel ?? vert.name,
+    ...(vert.geoid ? { verticalGeoid: vert.geoid } : {}),
+    ...(vert.conflict ? { verticalReferenceConflict: vert.conflict } : {}),
     ...verticalUnitFields(vUnit),
     horizontalDatum,
     ...(geocentric ? { geocentric: true } : {}),
@@ -914,16 +930,35 @@ function sourceOfBoundCrs(node: WktNode): WktNode {
   return changed ? { ...node, children } : node;
 }
 
-/** Extract the vertical-CRS name + best-effort EPSG + declared unit from a VERT_CS node. */
+/**
+ * Extract the vertical CRS name, EPSG code, geoid model and declared unit from
+ * a VERT_CS node.
+ *
+ * The node's own AUTHORITY / ID (never a nested VERT_DATUM authority) is the
+ * code when it names a vertical CRS: a name match is loose, and "Baltic 1957
+ * height" (8357) is not Baltic 1977. Some writers put the DATUM code there
+ * (5103 for NAVD88, 5171 for EGM96); that is not a vertical CRS, so the name
+ * decides, and the code is used only when the name is not a known datum.
+ *
+ * A vertical code beside a known name for another reference ("EGM96 height"
+ * with 3855) is reported by its code, as GDAL writes it, with the conflict
+ * recorded.
+ */
 function extractVerticalFromNode(
   vert: WktNode,
-): { epsg?: number; name?: string; unit?: DeclaredVerticalUnit } {
+): { epsg?: number; name?: string; geoid?: string; conflict?: string; unit?: DeclaredVerticalUnit } {
   const name = wktNodeName(vert);
-  // A known datum name resolves to the vertical CRS code directly; otherwise
-  // fall back to an explicit EPSG authority on the vertical node itself (its own
-  // AUTHORITY / ID, NOT a nested VERT_DATUM authority).
-  const epsg = (name ? verticalEpsgFromName(name) : undefined) ?? epsgFromNodeChildren(vert);
-  return { name, epsg, unit: verticalUnitClause(vert) };
+  const own = epsgFromNodeChildren(vert);
+  const ownIsCrs = epsgCrsKind(own).kind === 'vertical';
+  const epsg = ownIsCrs ? own : (name ? verticalEpsgFromName(name) : undefined) ?? own;
+  const named = ownIsCrs && name ? verticalCodeOfName(name) : undefined;
+  const conflict = named !== undefined && verticalDatumFamily(named) !== verticalDatumFamily(own!)
+    ? `the vertical CRS is named "${name}" but its code is EPSG:${own}` : undefined;
+  // PROJ can list every geoid model a datum supports; only a single one says
+  // which model the heights use.
+  const models = wktChildNodes(vert).filter((n) => n.keyword === 'GEOIDMODEL');
+  const geoid = geoidModelIn(name) ?? (models.length === 1 ? geoidModelIn(wktNodeName(models[0])) : undefined);
+  return { name, epsg, geoid, conflict, unit: verticalUnitClause(vert) };
 }
 
 /** Unit keywords a vertical CRS can carry. Only UNIT and LENGTHUNIT can be a length. */
@@ -1396,12 +1431,13 @@ export function crsFromGeoTiff(
   // placeholders), else fall back to the citation text when present.
   let verticalEpsg: number | undefined;
   let verticalDatum = verticalCrs != null ? verticalDatumLabel(verticalCrs) : undefined;
+  const vCite = readGeoTiffCitation(geoAsciiBytes, verticalCitationOffset, verticalCitationCount);
   if (verticalDatum) {
     verticalEpsg = verticalCrs;
-  } else {
-    const vCite = readGeoTiffCitation(geoAsciiBytes, verticalCitationOffset, verticalCitationCount);
-    if (vCite) verticalDatum = vCite;
-  }
+  } else if (vCite) verticalDatum = vCite;
+  // The code names the datum, not the geoid model; the citation may
+  // ("NAVD88 - Geoid09 (Meters)"). A compound CRS states it in 1026.
+  const verticalGeoid = verticalDatum ? geoidModelIn(vCite) ?? geoidModelIn(gtCitation) : undefined;
 
   // Vertical unit (VerticalUnitsGeoKey 4099). A recognised 4099 is used; with
   // no 4099 the unit the vertical EPSG code defines applies (6360 is NAVD88
@@ -1424,6 +1460,7 @@ export function crsFromGeoTiff(
     isGeographic,
     verticalEpsg,
     verticalDatum,
+    ...(verticalGeoid ? { verticalGeoid } : {}),
     ...verticalUnitFields(vUnit),
     ...(geocentric ? { geocentric: true } : {}),
   };

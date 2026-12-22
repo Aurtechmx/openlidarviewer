@@ -1244,6 +1244,8 @@ export class CrsService {
     const vertical = {
       verticalEpsg: detected?.verticalEpsg,
       verticalDatum: detected?.verticalDatum,
+      ...(detected?.verticalGeoid ? { verticalGeoid: detected.verticalGeoid } : {}),
+      ...(detected?.verticalReferenceConflict ? { verticalReferenceConflict: detected.verticalReferenceConflict } : {}),
       verticalUnitToMetres: detected?.verticalUnitToMetres,
       ...(detected?.verticalLinearUnit !== undefined ? { verticalLinearUnit: detected.verticalLinearUnit } : {}),
       ...(detected?.verticalAxisDown ? { verticalAxisDown: true as const } : {}),

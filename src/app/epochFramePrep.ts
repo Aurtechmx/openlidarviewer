@@ -22,6 +22,8 @@ import { elevationWorkflowRefusal, spatialContextFrom, type SpatialContext } fro
 import { truncationOf, type Truncation } from '../io/truncation';
 import {
   compareSpatialFrames,
+  compareVerticalReferences,
+  describeVerticalReference,
   epochFrameFacts,
   epochFrameOptions,
   epochVerticalScalesComparable,
@@ -138,6 +140,22 @@ function localFrameRefusal(a: SpatialContext, b: SpatialContext): string | null 
   return null;
 }
 
+/**
+ * Heights on two vertical references, or on one a file states two ways, have
+ * no meaningful difference. A pair where a side declares nothing, or where only
+ * one side names a geoid model, is not proven to differ: the comparison runs
+ * and reports that the datum is unconfirmed, with no figures.
+ */
+function verticalReferenceRefusal(a: SpatialContext, b: SpatialContext): string | null {
+  for (const [ctx, which] of [[a, 'Before'], [b, 'After']] as const) {
+    if (ctx.verticalReferenceConflict) {
+      return `in the ${which} scan ${ctx.verticalReferenceConflict}, which is a different vertical reference. Correct the vertical CRS in the file first.`;
+    }
+  }
+  if (compareVerticalReferences(a, b) !== 'different') return null;
+  return `the vertical references differ (${describeVerticalReference(a)} vs ${describeVerticalReference(b)}). Transform both scans to one vertical reference first.`;
+}
+
 /** Resolve both epochs' frames (override-aware) and the comparability verdict. */
 export function prepareEpochFrames(
   crsService: CrsService,
@@ -150,7 +168,8 @@ export function prepareEpochFrames(
   // else: d = (after − before) would read a depth decrease (a physical rise) as
   // a loss, and the other two have no ground-metre plane to grid on.
   const frameRefusal =
-    elevationWorkflowRefusal(ctxA) ?? elevationWorkflowRefusal(ctxB) ?? localFrameRefusal(ctxA, ctxB);
+    elevationWorkflowRefusal(ctxA) ?? elevationWorkflowRefusal(ctxB) ?? localFrameRefusal(ctxA, ctxB)
+    ?? verticalReferenceRefusal(ctxA, ctxB);
   const unitsOk = epochVerticalScalesComparable(ctxA, ctxB);
   const axisOk = epochUpAxisContractHolds(a, b);
   let reason: EpochRefusal | null = null;
@@ -182,7 +201,9 @@ export type CompareSuggestionEpoch = EpochFrameInput & {
  * its caveats: a suggestion is only made when the comparison
  * {@link prepareEpochFrames} would allow is also planimetrically sound by
  * {@link compareSpatialFrames} (both CRS declared and the same, both linear
- * units known and equal, not geographic), and neither scan is a truncated load.
+ * units known and equal, not geographic), the vertical references are not
+ * declared in ways that cannot be shown to agree, and neither scan is a
+ * truncated load.
  */
 export function compareSuggestionAllowed(
   crsService: CrsService,
@@ -193,5 +214,6 @@ export function compareSuggestionAllowed(
   if (truncationOf(a) !== null || truncationOf(b) !== null) return false;
   const prepared = prepareEpochFrames(crsService, a, b);
   if (!prepared.comparable) return false;
+  if (compareVerticalReferences(prepared.ctxA, prepared.ctxB) === 'unconfirmed') return false;
   return compareSpatialFrames(prepared.ctxA, prepared.ctxB).planimetricComparable;
 }

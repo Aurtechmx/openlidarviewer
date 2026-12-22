@@ -147,8 +147,8 @@ export function knownVerticalCrs(epsg: number | undefined): KnownVerticalCrs | u
 }
 
 /**
- * Codes in {@link KNOWN_VERTICAL_CRS} that share one datum and axis direction
- * and differ only in axis unit, per the EPSG dataset.
+ * Codes that share one datum and axis direction and differ only in axis unit,
+ * per the EPSG dataset. Every such group of the dataset is listed.
  */
 const SAME_DATUM_VARIANTS: readonly (readonly number[])[] = [
   [5703, 6360, 8228], // NAVD88 height: m, ftUS, ft
@@ -156,7 +156,34 @@ const SAME_DATUM_VARIANTS: readonly (readonly number[])[] = [
   [7968, 5702], // NGVD29 height: m, ftUS
   [5714, 8050, 8052], // MSL height: m, ft, ftUS
   [5715, 8051, 8053], // MSL depth: m, ft, ftUS
+  [10918, 10919], // COH88 2025 (NAVD88) height: m, ftUS
+  [7962, 5754], // Poolbeg height: m, ft(Br36)
+  [5736, 5704], // Yellow Sea 1956 height and its deprecated duplicate
 ];
+
+/**
+ * EPSG vertical DATUM codes found where a vertical CRS code belongs, with the
+ * height CRS on that datum. GeoTIFF 1.0 lists 5100 to 5105 as vertical CS
+ * codes, so older files carry them in VerticalCSTypeGeoKey (4096).
+ */
+const DATUM_CODE_TO_CRS: Readonly<Record<number, number>> = {
+  5100: 5714, // Mean Sea Level
+  5101: 5701, // Ordnance Datum Newlyn
+  5102: 7968, // NGVD29
+  5103: 5703, // NAVD88
+  5105: 5705, // Baltic 1977
+  5171: 5773, // EGM96 geoid
+};
+
+/**
+ * One code for every spelling of a vertical datum and axis direction: unit
+ * variants (5703, 6360, 8228) and datum codes (5103) give the same number.
+ * Two codes name one vertical reference when this value is equal.
+ */
+export function verticalDatumFamily(epsg: number): number {
+  const crs = DATUM_CODE_TO_CRS[epsg] ?? epsg;
+  return SAME_DATUM_VARIANTS.find((g) => g.includes(crs))?.[0] ?? crs;
+}
 
 /**
  * The code on the same datum and axis as `epsg` whose unit is
@@ -202,12 +229,15 @@ const NAME_TO_EPSG: Readonly<Record<string, number>> = {
   // Every label the table prints reads back to its own code.
   ...Object.fromEntries(Object.entries(KNOWN_VERTICAL_CRS).map(([code, v]) => [v.label.toLowerCase(), Number(code)])),
   navd88: 5703,
+  'navd 88': 5703,
   'odn (newlyn)': 5701,
+  odn: 5701,
   'msl height': 5714,
   'msl depth': 5715,
   'egm2008 height': 3855,
   'egm96 height': 5773,
   cgvd2013: 6647,
+  'cgvd2013(cgg2013)': 6647,
   'baltic 1977': 5705,
   'egm84 height': 5798,
   evrf2007: 5621,
@@ -298,6 +328,24 @@ export function resolveVerticalEpsg(d: VerticalDatumRef): number | undefined {
     return undefined;
   }
   return undefined;
+}
+
+/** A geoid model clause in a datum name: "Geoid12B", "(Geoid 12B)", "via Geoid09", "GEOID2012B". */
+const GEOID_CLAUSE = /(?:\bvia\s+)?\(?\bgeoid[\s_-]*(?:model[\s_-]*)?(?:19|20)?(\d{2}[a-z]?)(?![a-z0-9])\)?/i;
+
+/** The geoid model a datum name or citation states ("Geoid12B"), or undefined. */
+export function geoidModelIn(text: string | null | undefined): string | undefined {
+  const m = text ? GEOID_CLAUSE.exec(text) : null;
+  return m ? `Geoid${m[1].toUpperCase()}` : undefined;
+}
+
+/**
+ * The EPSG code a datum NAME states on its own, with a geoid clause set aside:
+ * "NAVD88 via Geoid09" is NAVD88 (5703). Undefined for a name that is not a
+ * known datum or that carries any other qualifier ("NAVD88 local adjustment").
+ */
+export function verticalCodeOfName(name: string): number | undefined {
+  return resolveVerticalEpsg({ verticalDatum: name.replace(/_/g, ' ').replace(GEOID_CLAUSE, ' ') });
 }
 
 /**

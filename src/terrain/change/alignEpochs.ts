@@ -41,7 +41,7 @@ import { buildPointIndex, nearestPoint, nearestState } from './pointIndex';
 import { meanPointSpacing } from './pointSpacing';
 
 export { meanPointSpacing } from './pointSpacing';
-import { verticalReferenceKey } from '../../model/layerCompatibility';
+import { compareVerticalReferences, describeVerticalReference } from '../../geo/frameCompatibility';
 import { limitSharePercent } from '../../render/measure/volumeSupportRules';
 import type { EpochCloud } from './compareEpochs';
 
@@ -320,11 +320,9 @@ function epochFrameFailure(before: EpochCloud, after: EpochCloud): string | null
       + `(${before.crs} vs ${after.crs}). They must be reprojected to a common `
       + 'CRS before they can be aligned or compared.';
   }
-  const bv = verticalReferenceKey({ id: 'b', verticalDatum: before.verticalDatum });
-  const av = verticalReferenceKey({ id: 'a', verticalDatum: after.verticalDatum });
-  if (bv !== null && av !== null && bv !== av) {
+  if (compareVerticalReferences(before, after) === 'different') {
     return `The epochs declare different vertical datums `
-      + `(${before.verticalDatum} vs ${after.verticalDatum}), so height differences `
+      + `(${describeVerticalReference(before)} vs ${describeVerticalReference(after)}), so height differences `
       + 'between them have no defined meaning.';
   }
   return null;
@@ -451,8 +449,7 @@ export function alignEpochClouds(
   // residual, because there is no fit to score.
   const frameUnverified =
     !before.crs || !after.crs
-    || verticalReferenceKey({ id: 'b', verticalDatum: before.verticalDatum }) === null
-    || verticalReferenceKey({ id: 'a', verticalDatum: after.verticalDatum }) === null;
+    || compareVerticalReferences(before, after) === 'undeclared';
 
   const frameReason = epochFrameFailure(before, after);
   if (frameReason !== null) {
@@ -685,6 +682,7 @@ export function alignEpochClouds(
     origin: after.origin ?? ZERO,
     crs: after.crs,
     verticalDatum: after.verticalDatum,
+    verticalEpsg: after.verticalEpsg,
     // Unit info must survive alignment — the shared-grid cell floor and the
     // confidence roughness slope read it downstream.
     isGeographic: after.isGeographic,

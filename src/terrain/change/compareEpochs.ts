@@ -51,6 +51,8 @@ export interface EpochCloud {
   readonly origin?: readonly [number, number, number];
   readonly crs?: string | null;
   readonly verticalDatum?: string | null;
+  /** Declared vertical EPSG code; the datum check reads it before the label. */
+  readonly verticalEpsg?: number | null;
   /**
    * True when the horizontal frame is geographic (degrees). The shared grid
    * lives in world SOURCE-CRS units, so the ~0.25 m cell floor must be
@@ -275,6 +277,7 @@ function dtmOnGrid(cloud: EpochCloud, grid: SharedGrid, holdout = false): { dtm:
   const dtm = buildSurfaceFromRaster(raster, {
     crs: cloud.crs ?? null,
     verticalDatum: cloud.verticalDatum ?? null,
+    verticalEpsg: cloud.verticalEpsg ?? null,
     // Degree cells must read as metres-per-degree in the confidence
     // roughness slope. No explicit latitudeDeg: this grid lives in the
     // WORLD frame (points are local + origin), so cellConfidence's
