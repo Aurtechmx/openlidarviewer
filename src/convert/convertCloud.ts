@@ -103,6 +103,7 @@ import { lasOutputUnits } from './lasOutputUnits';
 import { assumedHeightScaleOf, planTextVertical, verifyLasVertical, verifyLasWktVertical } from './lasVerticalIdentity';
 import { writeXyzBytes, writeAscBytes } from './writeAscii';
 import { wktForEpsg } from '../io/epsgWkt';
+import { sourceStepLine } from '../io/sourceCoordinateStep';
 import { reprojectGlobal } from './reproject';
 import type { TransformProvenance } from './transformProvenance';
 import {
@@ -224,6 +225,16 @@ export function convertCloud(
     ...[derivedClassLine({ provenance: cloud.classificationProvenance, method: cloud.derivedMethod, filled: cloud.classMark.filled }, opts.omitClassification === true),
       unknownClassOriginLine(cloud.classificationProvenance === 'source' && cloud.classMark.originUnknown === true, opts.omitClassification === true)].filter((l): l is string => l !== null),
   ];
+  // The source's own 32-bit step, in the source CRS: the LAS scale and the decimals written say nothing of it.
+  const sourceStep = sourceStepLine(
+    cloud.metadata?.sourceFloat32,
+    opts.resolvedSourceCrs !== undefined ? opts.resolvedSourceCrs : cloud.metadata?.crs,
+    opts.axisHandling === 'y-up-to-z-up' ? 'y' : 'z',
+  );
+  if (sourceStep) {
+    lines.push(sourceStep.text);
+    log.push({ level: sourceStep.coarse ? 'warn' : 'info', message: sourceStep.text });
+  }
   const provenance = [...lines, ...creditLines(sourceCreditsOf(cloud)).map((c) => `Source credit: ${c}`)].map(singleLine);
   // ASCII has no header slot for the build or the source name, so both lead its comment lines.
   const asciiProvenanceBase = [softwareLine(), sourceFileLine(cloud.name), ...provenance];

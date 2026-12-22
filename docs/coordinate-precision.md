@@ -89,9 +89,27 @@ metres are stored in steps under 0.1 mm, so a local scan is measured as finely
 as its points allow, and so is a file stored about a survey origin that it declares
 (RTC_CENTER, a pose, a node translation).
 
+Terrain analysis reads the same step, taking the coarsest of the scans in the
+run. When it passes 10 mm on any axis the surface is graded Preview at best, its
+exports are marked exploratory, and the reason states the step in the scan's
+unit and in metres. The DEM README, the GeoTIFF metadata
+(`SOURCE_COORDINATE_STEP`), the JSON provenance and the terrain report state it
+too. The run and the export are not refused, because a smaller tile of the file
+holds the same steps. In degrees the metres are the largest the step can be on
+the ground. With no known unit the step is given in units, without metres, and
+the 10 mm limit is applied to the number.
+
+A converted or quick export of such a scan states a source step over 1 mm: in
+the LAS text description, in the comment lines of XYZ, ASC, PLY and OBJ, in the
+text file beside a CSV, and in the summary of the Export panel. The scale of a
+LAS file does not show it: a LAS at 0.001 m scale can hold points 0.25 m apart.
+The app does not read this text back, so a reopened export is not limited by the
+step.
+
 ## When a deliverable is refused
 
-Terrain deliverables are refused when the worst-case step is above 10 mm.
+Terrain deliverables are refused when the worst-case in-memory step is above
+10 mm.
 That covers the contour map PDF, the four contour vector formats, the DTM
 raster, the deliverable package and the terrain intelligence report. The
 refusal states the measured step, the axis and distance it came from, and the

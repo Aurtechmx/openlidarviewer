@@ -17,6 +17,7 @@ import type { ContourExportFrameFacts } from '../../export/contourExportPermit';
 import type { AnalyseContoursResult } from '../contour/analyseContours';
 import type { PrecisionPermit } from '../../geo/inMemoryPrecision';
 import { NO_CONTOUR_LINES } from '../contour/contourCopy';
+import { sourceStepNote } from '../../io/sourceCoordinateStep';
 import {
   evaluateContourStudioLaunchState,
   type ContourStudioLaunchState,
@@ -162,6 +163,7 @@ export function contourStudioPrerequisitesFromResult(
     ...(ctx.groundIsDerived != null ? { groundIsDerived: ctx.groundIsDerived } : {}),
     // The run's own ground source, so an SMRF run names the filter.
     ...(groundSourceOf(result) ? { groundSource: groundSourceOf(result) } : {}),
+    ...(result.sourceStep ? { sourceStepNote: sourceStepNote(result.sourceStep) } : {}),
     unsupportedFraction,
     // Only a fully-ready surface counts as sufficient support; previewOnly caps
     // the deliverable to exploratory rather than blocking it.

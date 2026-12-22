@@ -18,6 +18,7 @@ import { spatialContextFrom } from '../../src/geo/SpatialContext';
 import type { Viewer } from '../../src/render/Viewer';
 import type { AnalysePanel } from '../../src/ui/AnalysePanel';
 import type { CrsService } from '../../src/geo/CrsService';
+import type { SourceFloat32Step } from '../../src/model/PointCloud';
 import type { ScanFacts } from '../../src/process/ProcessPlan';
 import type { ScanStoryInputs } from '../../src/intelligence/scanStory';
 import type { LaunchFrameContext } from '../../src/terrain/contourStudio/contourStudioLaunchStateFromResult';
@@ -79,7 +80,9 @@ export function terrainRunnerHarness(opts: {
   /** Extra point-count fields of the loaded layers, by id; the active scan is `scan-1`. */
   layers?: Readonly<Record<string, object>>;
   /** The viewer's streamed scan, when one is open. */
-  streamingCloud?: { readonly sourcePointCount: number | null };
+  streamingCloud?: { readonly sourcePointCount: number | null; readonly sourceFloat32?: SourceFloat32Step };
+  /** Replaces {@link METRE_GRID}; null is a scan with no CRS. */
+  crs?: object | null;
 } = {}): TerrainRunnerHarness {
   const frames: LaunchFrameContext[] = [];
   const stories: unknown[] = [];
@@ -111,10 +114,11 @@ export function terrainRunnerHarness(opts: {
     setContourFrame: (f: unknown) => frames.push(f as LaunchFrameContext),
     setDatasetStory: (e: unknown) => stories.push(e),
   } as unknown as AnalysePanel;
-  const context = spatialContextFrom(METRE_GRID as unknown as Parameters<typeof spatialContextFrom>[0]);
+  const crs = opts.crs === undefined ? METRE_GRID : opts.crs;
+  const context = spatialContextFrom(crs as unknown as Parameters<typeof spatialContextFrom>[0]);
   const crsService: Pick<CrsService, 'current' | 'context' | 'crsRevision'> = {
     crsRevision: () => 0,
-    current: () => METRE_GRID as unknown as ReturnType<CrsService['current']>,
+    current: () => crs as unknown as ReturnType<CrsService['current']>,
     context: () => context,
   };
   const runner = createTerrainAnalysisRunner({

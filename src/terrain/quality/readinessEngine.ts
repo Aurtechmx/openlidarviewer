@@ -74,8 +74,8 @@ export interface ProductGrades {
   readonly deliverable: ProductGrade;
 }
 
-/** One thing that holds export below Ready: no CRS, no vertical datum, or a surface below Good. */
-export type ReadinessGap = 'crs' | 'datum' | 'surface';
+/** One thing that holds export below Ready: no CRS, no vertical datum, a surface below Good, or a coarse source coordinate step. */
+export type ReadinessGap = 'crs' | 'datum' | 'surface' | 'step';
 
 /** The single export-readiness verdict every consumer renders a view of. */
 export interface ReadinessVerdict {

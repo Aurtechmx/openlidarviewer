@@ -279,6 +279,7 @@ function dtm(scan: ScanFacts): ProductCapability {
     }
     return cap(p, 'review', 'GROUND_DERIVED', "Ground is not confirmed as the producer's class 2 as delivered, so the surface carries lower confidence than one built from producer ground.");
   }
+  if (scan.sourceStepNote) return cap(p, 'review', 'SOURCE_STEP', scan.sourceStepNote);
   return cap(p, 'ready', 'GROUND_TRUSTED', 'Trusted ground points and a known unit support a bare-earth DTM.');
 }
 

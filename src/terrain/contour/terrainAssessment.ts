@@ -54,6 +54,7 @@
  */
 
 import type { AnalyseContoursResult } from './analyseContours';
+import { sourceStepCap } from '../../io/sourceCoordinateStep';
 import { groundDensityText } from '../quality/demAccuracyStandards';
 import { analysedEveryPointRead, isSampledBasis, type AnalysedBasis } from '../export/analysedBasis';
 
@@ -323,6 +324,9 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
   // report and the Dataset Story cannot call it Good.
   const groundFromSmrf = result.execution?.ground.source === 'smrf';
   if (groundFromSmrf) status = capStatus(status, 'Preview');
+  // Source coordinates held coarser than the budget limit every cell built from them.
+  const sourceStep = result.sourceStep;
+  if (sourceStep) status = capStatus(status, 'Preview');
 
   // ── supporting metrics (real values, each with a plain rating) ────────
   const cov = describeCoverage(coverageMode);
@@ -422,6 +426,7 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
   const gateReason = q.reasons?.find((r) => r && r.trim().length > 0);
   let reason: string;
   const limiters: string[] = [];
+  let stepAlone = false; // the source coordinate step is the only thing below Good
   if (status === 'Blocked') {
     reason = noUsableDtm
       ? 'No usable bare-earth surface: too little measured ground to contour.'
@@ -448,6 +453,8 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
       caps.push(coverageMode === 'resident-only' ? 'ground returns are sparse in the loaded points' : 'ground returns are sparse');
     }
     if (groundFromSmrf) caps.push(GROUND_FROM_SMRF_CAP);
+    if (sourceStep) caps.push(sourceStepCap(sourceStep));
+    stepAlone = sourceStep !== undefined && caps.length === 1 && q.readiness === 'ready';
     // Every cap above has a matching 'poor' chip; only these two poor chips
     // have no cap of their own, yet count toward the Limited rule.
     // A Preview the gate set with no cap of its own (mean confidence, an
@@ -545,7 +552,7 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
     status,
     exportReadiness,
     exportReason,
-    exportGaps: verdict.gaps,
+    exportGaps: sourceStep ? [...verdict.gaps.filter((g) => !(stepAlone && g === 'surface')), 'step'] : verdict.gaps,
     score,
     scoreKnown,
     reason,

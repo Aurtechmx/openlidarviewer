@@ -1,0 +1,189 @@
+/**
+ * Terrain from a scan whose file stores its coordinates as 32-bit floats: a
+ * step over 10 mm caps the surface at Preview, states the step in the scan's
+ * unit and in metres, and is written in the DEM package. A finer step changes
+ * nothing.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearTerrainCoreCache } from '../src/terrain/contour/terrainCoreCache';
+import { terrainAssessment } from '../src/terrain/contour/terrainAssessment';
+import { contourStudioLaunchStateFromResult } from '../src/terrain/contourStudio/contourStudioLaunchStateFromResult';
+import { assembleDemPackage } from '../src/terrain/export/demPackage';
+import { buildExportProvenance, provenanceJson } from '../src/terrain/export/exportProvenance';
+import { buildTerrainReportContent } from '../src/terrain/export/terrainReportContent';
+import { localizeTerrainReport } from '../src/terrain/export/localizeTerrainReport';
+import { readyStep } from '../src/terrain/export/analysedBasis';
+import type { AnalyseContoursResult } from '../src/terrain/contour/analyseContours';
+import { gentlePlane, METRE_GRID, scanFacts, terrainRunnerHarness } from './helpers/terrainRunnerHarness';
+import { REPORT_OPTS, terrainState } from './helpers/terrainReportStates';
+
+const FEET = { kind: 'projected', name: 'Test / foot grid', linearUnit: 'foot', linearUnitToMetres: 0.3048 };
+const METRE_NAVD_FEET = { ...METRE_GRID, verticalUnitToMetres: 0.3048 };
+const DEGREES = { kind: 'geographic', name: 'WGS 84', epsg: 4326, linearUnit: 'unknown', linearUnitToMetres: 1 };
+
+type Steps = Readonly<Record<string, readonly [number, number, number]>>;
+interface Setup {
+  readonly crs?: object | null; readonly upAxis?: 'z' | 'y'; readonly loaded?: Steps;
+  readonly stream?: readonly [number, number, number]; readonly scale?: number; readonly hill?: true;
+  readonly sourceOrigin?: readonly [number, number, number];
+}
+
+/** A 60 m square hill at 0.2 m spacing, which the quality gate passes. */
+function hill(): Float32Array {
+  const pts: number[] = [];
+  for (let x = 0; x < 60; x += 0.2) for (let y = 0; y < 60; y += 0.2) pts.push(x, y, 12 * Math.exp(-((x - 30) ** 2 + (y - 30) ** 2) / 500));
+  return Float32Array.from(pts);
+}
+
+function harness(steps: Steps, o: Setup = {}) {
+  const positions = (o.hill ? hill() : gentlePlane()).map((v) => v * (o.scale ?? 1));
+  const layers = { ...steps, ...o.loaded };
+  return terrainRunnerHarness({
+    getScanFacts: () => scanFacts('full'),
+    ...(o.crs !== undefined ? { crs: o.crs } : {}),
+    gather: () => ({
+      positions, classification: new Uint8Array(positions.length / 3).fill(2),
+      groundIsDerived: false, residentOnly: false, sampled: false, totalPoints: positions.length / 3,
+      sourceUpAxis: o.upAxis ?? 'z', sourceEpochs: Object.fromEntries(Object.keys(steps).map((id) => [id, 0])),
+    }) as never,
+    layers: Object.fromEntries(Object.entries(layers).map(([id, step]) => [id, { pointCount: 400, metadata: { sourceFloat32: { step } }, ...(o.sourceOrigin ? { sourceOrigin: o.sourceOrigin } : {}) }])),
+    ...(o.stream ? { streamingCloud: { sourcePointCount: 400, sourceFloat32: { step: o.stream }, renderOrigin: [0, 0, 0] } as never } : {}),
+  });
+}
+
+async function runOver(steps: Steps, o: Setup = {}): Promise<AnalyseContoursResult> {
+  const h = harness(steps, o);
+  await h.runner.run(0.1);
+  expect(h.results).toHaveLength(1);
+  return h.results[0]!;
+}
+
+/** The step sentence among the run's warnings. */
+const stated = (r: AnalyseContoursResult): string | undefined => r.warnings.find((w) => w.includes('32-bit'));
+const limited = (r: AnalyseContoursResult): string[] => (terrainAssessment(r).limiters ?? []).filter((l) => l.includes('32-bit'));
+
+beforeEach(() => { clearTerrainCoreCache(); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+afterEach(() => { vi.restoreAllMocks(); });
+
+describe('terrain on 32-bit source coordinates', () => {
+  it('caps a step of 0.25 m at Preview and states it', async () => {
+    expect(terrainAssessment(await runOver({ 'scan-1': [0.001, 0.001, 0] }, { hill: true }))).toMatchObject({ status: 'Good', limiters: [] });
+    clearTerrainCoreCache();
+    const r = await runOver({ 'scan-1': [0.03125, 0.25, 0.00003] }, { hill: true });
+    expect(stated(r)).toBe('The source coordinates are 32-bit floats in steps of up to 0.250 m, coarser than the 10 mm limit for terrain products.');
+    expect(limited(r)).toEqual(['the source coordinates are 32-bit floats in steps of up to 0.250 m, coarser than the 10 mm limit for terrain products']);
+    expect(terrainAssessment(r).status).toBe('Preview');
+    expect(terrainAssessment(r).exportReadiness).toBe('Preview');
+  });
+
+  it('a step at the budget changes nothing', async () => {
+    const fine = await runOver({ 'scan-1': [0.01, 0.01, 0.01] });
+    clearTerrainCoreCache();
+    const none = await runOver({ 'scan-1': [0, 0, 0] });
+    expect(fine.warnings).toEqual(none.warnings);
+    expect(Object.keys(fine)).toEqual(Object.keys(none));
+    expect(terrainAssessment(fine)).toEqual(terrainAssessment(none));
+  });
+
+  it('states feet with metres', async () => {
+    expect(stated(await runOver({ 'scan-1': [0.25, 0.25, 0.00003] }, { crs: FEET }))).toContain('up to 0.250 ft (0.0762 m), coarser');
+  });
+
+  it('a step of 0.02 ft is within 10 mm', async () => {
+    expect(stated(await runOver({ 'scan-1': [0.02, 0.02, 0] }, { crs: FEET }))).toBeUndefined();
+  });
+
+  it('reads the height axis in the vertical unit, on Z or on Y', async () => {
+    expect(stated(await runOver({ 'scan-1': [0, 0, 0.0625] }, { crs: METRE_NAVD_FEET }))).toContain('up to 0.0625 ft (0.0191 m)');
+    clearTerrainCoreCache();
+    const yUp = await runOver({ 'scan-1': [0, 0.0625, 0] }, { crs: METRE_NAVD_FEET, upAxis: 'y' });
+    expect(stated(yUp)).toContain('up to 0.0625 ft (0.0191 m)');
+    clearTerrainCoreCache();
+    expect(stated(await runOver({ 'scan-1': [0, 0, 0.0625] }, { crs: METRE_NAVD_FEET, upAxis: 'y' }))).toContain('up to 0.0625 m,');
+  });
+
+  it('states degrees with their largest size on the ground', async () => {
+    const r = await runOver({ 'scan-1': [0.00000763, 0.00000381, 0.00003] }, { crs: DEGREES, scale: 1e-3, sourceOrigin: [10, 45, 0] });
+    expect(stated(r)).toContain('up to 0.00000763 degrees (at most about 0.847 m), coarser');
+  });
+
+  it('gives no metres for an unknown unit', async () => {
+    const s = stated(await runOver({ 'scan-1': [0.25, 0.25, 0.00003] }, { crs: null }))!;
+    expect(s).toBe('The source coordinates are 32-bit floats in steps of up to 0.250 units, which cannot be checked against the 10 mm limit because the size of the unit in metres is not known.');
+  });
+
+  it('takes the coarsest layer read, and no layer that was not read', async () => {
+    const two = await runOver({ 'scan-1': [0.03125, 0.03125, 0], 'scan-2': [0.0625, 0.5, 0] });
+    expect(stated(two)).toContain('up to 0.500 m');
+    clearTerrainCoreCache();
+    expect(stated(await runOver({ 'scan-1': [0.001, 0.001, 0] }, { loaded: { 'scan-2': [0.5, 0.5, 0] } }))).toBeUndefined();
+  });
+
+  it('reads the step of a stream', async () => {
+    expect(stated(await runOver({}, { stream: [0.03125, 0.25, 0] }))).toContain('up to 0.250 m');
+  });
+
+  it('keeps the statement when the interval changes for an export', async () => {
+    const h = harness({ 'scan-1': [0.03125, 0.25, 0] });
+    await h.runner.run(0.1);
+    expect(stated(await h.runner.buildResultAtInterval(0.05))).toContain('up to 0.250 m');
+  });
+
+  it('exports are exploratory, not refused', async () => {
+    const h = harness({ 'scan-1': [0.03125, 0.25, 0] });
+    await h.runner.run(0.1);
+    const frame = h.frames[0]!;
+    expect(frame.precision?.ok).toBe(true);
+    expect(frame.capabilities?.dtm).toMatchObject({ readiness: 'review', reason: stated(h.results[0]!) });
+    const { sourceStep } = h.results[0] as { sourceStep?: object };
+    const ready = terrainState({ gate: { recommendedM: 1 }, sourceStep });
+    const facts = { ...frame, groundIsDerived: false };
+    expect(contourStudioLaunchStateFromResult(terrainState({ gate: { recommendedM: 1 } }), facts).status).toBe('available');
+    expect(contourStudioLaunchStateFromResult(ready, facts)).toMatchObject({ status: 'exploratory', actionEnabled: true, reasons: [stated(h.results[0]!)] });
+  });
+
+  it('writes the step in the DEM README, the GeoTIFF metadata and the JSON provenance', async () => {
+    const r = await runOver({ 'scan-1': [0.03125, 0.25, 0] });
+    const { entries } = assembleDemPackage(r, { basename: 'site', softwareVersion: 'v', metricVersion: 'm', worldOrigin: { x: 0, y: 0, z: 0 } } as never);
+    const text = (name: RegExp): string => new TextDecoder('latin1').decode(entries.find((e) => name.test(e.name))!.bytes);
+    expect(text(/README/)).toContain(`  - ${stated(r)}`);
+    expect(text(/README/)).toMatch(/Source step {2,}up to 0\.250 m on Y \(32-bit source coordinates\)/);
+    expect(text(/dtm\.tif$/)).toContain('<Item name="SOURCE_COORDINATE_STEP">up to 0.250 m on Y (32-bit source coordinates)</Item>');
+    const json = provenanceJson(buildExportProvenance(r, { basename: 'site', softwareVersion: 'v', metricVersion: 'm' } as never));
+    expect(json.sourceCoordinateStep).toEqual({ axis: 'Y', step: 0.25, unit: 'm', metres: 0.25, text: 'up to 0.250 m on Y (32-bit source coordinates)' });
+  });
+});
+
+describe('a surface that would otherwise read Good', () => {
+  const step = { axis: 'Y', step: 0.25, unit: 'ft', metres: 0.0762 };
+  const good = (over: object = {}): AnalyseContoursResult => terrainState({ ...over });
+
+  it('is Preview, with the step as its one reason and a next step that can lift it', () => {
+    expect(terrainAssessment(good()).status).toBe('Good');
+    const a = terrainAssessment(good({ sourceStep: step }));
+    expect(a.status).toBe('Preview');
+    expect(a.reason).toBe('The source coordinates are 32-bit floats in steps of up to 0.250 ft (0.0762 m), coarser than the 10 mm limit for terrain products.');
+    expect(readyStep(a.exportReadiness, a, 'full', null)).toBe('To mark them Ready, open a source whose coordinates are stored in steps of 10 mm or finer.');
+  });
+
+  it.each([
+    ['feet', step],
+    ['metres', { axis: 'Y', step: 0.25, unit: 'm', metres: 0.25 }],
+    ['degrees', { axis: 'X', step: 0.00000763, unit: 'degrees', metres: 0.847 }],
+    ['an unknown unit', { axis: 'X', step: 0.25, unit: 'units', metres: null }],
+  ])('the terrain report states %s in every language', async (_name, sourceStep) => {
+    const { sourceStepNote } = await import('../src/io/sourceCoordinateStep');
+    const r = good({ sourceStep, warnings: [sourceStepNote(sourceStep as never)] });
+    const content = buildTerrainReportContent(r, REPORT_OPTS);
+    expect(content.provenanceLines.some((l) => l.startsWith('Source step'))).toBe(true);
+    for (const lang of ['es', 'pt', 'fr', 'de'] as const) {
+      const out = localizeTerrainReport(content, { lang, numberStyle: 'comma' });
+      expect(out.missed, lang).toBeNull();
+      const c = out.content;
+      const all = JSON.stringify([c.sections, c.warnings, c.provenanceLines]);
+      expect(all, lang).not.toMatch(/source coordinates|Source step|in steps of/);
+      expect(all, lang).toContain('32');
+      expect(all, lang).toContain(sourceStep.unit === 'degrees' ? '0,00000763' : '0,250');
+    }
+  });
+});

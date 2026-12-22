@@ -340,6 +340,13 @@ It does not refuse when the linear unit is unestablished: there is no metre
 figure to compare, and `SpatialContext.metricClaimsPermitted` already blocks a
 metric claim on an unknown-unit CRS before a deliverable is reached.
 
+It does not refuse for the step of the file's own coordinates. A terrain run
+takes the coarsest `sourceFloat32` step of the scans it read
+(`src/io/sourceCoordinateStep.ts`). Over the same 10 mm budget it caps the
+surface at Preview and the exports at exploratory, and the outputs state the
+step (`tests/sourceStepTerrain.test.ts`). Point exports state a source step over
+1 mm (`tests/sourceStepExport.test.ts`).
+
 It changes nothing about the representation. Positions stay Float32, there is
 no high/low split, and no GPU attribute is widened.
 

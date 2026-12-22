@@ -104,6 +104,8 @@ export interface ScanFacts {
   /** The ground a terrain run executed, set only on a run's facts. 'smrf'
    *  makes the DTM reason name the SMRF filter, as the report does. */
   readonly groundSource?: 'class-2' | 'smrf';
+  /** Why the step of the source coordinates limits a terrain run, set only on a run's facts. */
+  readonly sourceStepNote?: string;
   /** True when TRUSTED (producer) class 6 (building) points are present. */
   readonly hasBuildingClass: boolean;
   /**

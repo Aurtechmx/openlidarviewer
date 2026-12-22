@@ -45,7 +45,7 @@ import {
 import type { LegacyClassWrapNote } from '../convert/legacyClassGuard';
 import type { CrsInfo } from '../io/crs';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
-import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID, countAttributeInvalid, type PointCloud } from '../model/PointCloud';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID, countAttributeInvalid, type PointCloud, type SourceFloat32Step } from '../model/PointCloud';
 import { inheritSource } from '../model/sourceCredit';
 import { countNoDataTime, GPS_TIME_VALID_FIELD } from '../io/lasExtraBytes';
 import { gzipConvertedFile, gzipAvailable } from '../convert/gzip';
@@ -77,6 +77,7 @@ import { acquisitionForTarget, acquisitionNotHeld, acquisitionNotReadEvent, stre
 import { RGB_DEPTH_UNKNOWN_LOSS, spectralLosses, spectralLossSentence, SPECTRAL_LOSS_OPT_IN, validityUnconfirmedPanelLine, validityUnconfirmedShown } from '../convert/spectralLoss';
 import { streamedSpectral, type SourceSpectral } from '../io/sourceSpectral';
 import { truncationOf, type Truncation } from '../io/truncation';
+import { sourceStepLine } from '../io/sourceCoordinateStep';
 import { collectForOpenScan, findingsScanOpen, sameExportTarget, EXPORT_SCAN_CHANGED_REFUSAL } from '../export/exportScanIdentity';
 import { prepareExportScope } from '../render/clip/clipExportScope';
 import type { ClipBox } from '../render/clip/clipBox';
@@ -145,6 +146,8 @@ export interface ExportCloudSummary {
   acquisitionSource?: AcquisitionSource;
   /** The source file held fewer records than it declares; null for a complete read. */
   truncation?: Truncation | null;
+  /** The step of 32-bit source coordinates. */
+  sourceFloat32?: SourceFloat32Step;
 }
 
 /** What a stream crop gives the panel: the cropped cloud with its scope and basis lines, or why nothing is written. */
@@ -161,7 +164,7 @@ export type StreamCropOutcome =
  */
 export function exportClassFacts(
   cloud: PointCloud,
-): Pick<ExportCloudSummary, 'classProvenance' | 'classOriginUnknown' | 'classEditedInViewer' | 'classification' | 'spectral' | 'acquisitionNotHeld' | 'truncation'> {
+): Pick<ExportCloudSummary, 'classProvenance' | 'classOriginUnknown' | 'classEditedInViewer' | 'classification' | 'spectral' | 'acquisitionNotHeld' | 'truncation' | 'sourceFloat32'> {
   return {
     classProvenance: cloud.classificationProvenance,
     ...(cloud.classificationProvenance === 'source' && cloud.classMark.originUnknown === true ? { classOriginUnknown: true } : {}),
@@ -170,13 +173,14 @@ export function exportClassFacts(
     spectral: withIntensityMissing(cloud),
     acquisitionNotHeld: acquisitionNotHeld(cloud),
     truncation: truncationOf(cloud),
+    sourceFloat32: cloud.metadata?.sourceFloat32,
   };
 }
 
 /** What a streamed source holds that its display sample does not, for the export summary. */
-export function streamedExportFacts(source: Parameters<typeof streamedSpectral>[0]): Pick<ExportCloudSummary, 'spectral' | 'acquisitionNotHeld' | 'acquisitionSource'> {
+export function streamedExportFacts(source: Parameters<typeof streamedSpectral>[0] & { readonly sourceFloat32?: SourceFloat32Step }): Pick<ExportCloudSummary, 'spectral' | 'acquisitionNotHeld' | 'acquisitionSource' | 'sourceFloat32'> {
   const acquisitionSource = streamedAcquisition(source);
-  return { spectral: streamedSpectral(source), acquisitionNotHeld: acquisitionNotHeld({ metadata: acquisitionSource }), acquisitionSource };
+  return { spectral: streamedSpectral(source), acquisitionNotHeld: acquisitionNotHeld({ metadata: acquisitionSource }), acquisitionSource, sourceFloat32: source.sourceFloat32 };
 }
 
 const missingCounts = new WeakMap<PointCloud, { intensity: number; colour: number; time: number; timeUnknown: number }>();
@@ -1294,6 +1298,9 @@ export class ExportPanel {
       acquisitionNotRead: rereads || (this._fullRes && this._fullAvailable())
         ? null
         : acquisitionNotReadEvent(acquisitionForTarget(info.acquisitionNotHeld ?? [], this._format), info.pointCount, info.acquisitionSource)?.message ?? null,
+      sourceStep: info.sourceFloat32
+        ? sourceStepLine(info.sourceFloat32, this._cb.getResolvedSourceCrs ? this._cb.getResolvedSourceCrs() : this._cb.getCloud()?.metadata?.crs)?.text ?? null
+        : null,
     };
     const s = buildExportSummary(input);
     // The CRS step's own reason leads, so the line under the summary is the

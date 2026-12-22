@@ -263,6 +263,7 @@ const ACTIONS_BY_PRODUCT_CODE: Readonly<Record<string, readonly PreflightActionI
   // producer classes lift them, and derived ground and buildings are never
   // trusted, so a derive leaves the row as it was.
   GROUND_DERIVED: ['continue-exploratory'],
+  SOURCE_STEP: ['continue-exploratory'],
   // Fill unclassified refused: a derive never makes it ready (the scan is then
   // derived), so Auto-classify is an alternative, not a step. Not offered on
   // a derived scan, whose derive would only replace the classes again.

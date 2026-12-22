@@ -448,8 +448,11 @@ PCD, a single-precision E57, a PNTS tile, a glTF, a binary EPT) holds them
 centimetres to decimetres apart, 0.25 m at a northing of 3,200,000 m. Figures
 along those axes are withheld by the same 10 mm limit, and a smaller tile of the
 file does not help: measure on a version with 64-bit or scaled integer
-coordinates. The step is not carried into a LAS or other export of that scan,
-and the terrain deliverables' precision check reads the in-memory step only.
+coordinates. A terrain surface from such a scan is graded Preview at best and
+its exports are marked exploratory. The report, the DEM README and the GeoTIFF
+metadata state the step. A LAS, LAZ, XYZ, ASC, PLY or OBJ export, and the text
+file beside a CSV, state it as text. The app does not read that text back, so a
+measurement or a terrain run on the exported file is not limited by it.
 
 Multi-layer mounting is enabled for layers that declare the same projected CRS.
 Analysis stores placed coordinates in 32-bit floats, so a placement whose step
