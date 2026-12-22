@@ -196,7 +196,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - Image exports started one after another run in turn, and a notice says when one is waiting. A second export could leave the scene in the wrong colours.
 - Opening a session shows its units and leaves the stored unit preference unchanged. An imperial session opened in metric.
 - The Colour by chip and caption match the colouring shown after a session or earlier work is restored.
-- A suggestion or a message is not drawn over an open dialog. One that would cover the dialog appears when it closes.
+- A suggestion is not drawn over an open dialog, and neither is a message that was on screen before the dialog and would cover it. Both appear when the dialog closes. A message raised with a dialog, or while one is open, is shown at the top edge.
 - The annotations list shows the title of a row that has a severity badge and a linked measurement.
 - The Clip page and both guides name the Isolate this box step.
 - The close button of a dialog has a 44 px touch area on phones and touch screens.

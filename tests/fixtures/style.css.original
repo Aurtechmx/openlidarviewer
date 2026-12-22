@@ -2043,8 +2043,9 @@ button:disabled { cursor: not-allowed; }
   pointer-events: none;
 }
 /* While a modal dialog is open a message sits at the top edge. panelChrome.ts
-   sets data-clear when it fits there without covering the dialog; otherwise it
-   waits, as a suggestion with a button does, and its timer waits with it. */
+   sets data-clear when it was raised with or over the dialog, or fits there
+   without covering it. Otherwise it waits, as a suggestion with a button does,
+   and its timer waits with it. */
 body:has(:not(.olv-hidden, .olv-bc-hidden) > [aria-modal="true"]) .olv-lasso-toast {
   top: calc(env(safe-area-inset-top) + var(--space-xs)) !important; bottom: auto !important;
   left: 50% !important; right: auto !important; transform: translateX(-50%) !important;

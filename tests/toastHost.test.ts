@@ -159,25 +159,46 @@ describe('createToastHost', () => {
     });
   });
 
-  it('holds a plain message that would cover the dialog, and gives it its time after', () => {
+  it('holds a plain message that was up before the dialog and would be covered by it, and gives it its time after', () => {
     overDialogs((dialogs) => {
       const body = new FakeEl('body');
       const toast = createToastHost(() => body as unknown as HTMLElement);
-      toast.show('one');
+      toast.show('A message of several lines');
       const root = body.children[0];
       root.box = { left: 0, right: 300, top: 4, bottom: 75 };
+      vi.advanceTimersByTime(500);
       dialogs.push({ left: 0, right: 300, top: 47, bottom: 500 });
-      toast.show('A message of several lines');
-      expect('clear' in root.dataset).toBe(false);
       vi.advanceTimersByTime(60_000);
+      expect('clear' in root.dataset).toBe(false);
       expect(root.classes.has('olv-visible')).toBe(true);
       dialogs.length = 0;
-      vi.advanceTimersByTime(5_500);
+      vi.advanceTimersByTime(5_000);
       expect(root.classes.has('olv-visible')).toBe(true);
       vi.advanceTimersByTime(500);
       expect(root.classes.has('olv-visible')).toBe(false);
     });
   });
+
+  it.each([['raised while the dialog is open', true], ['raised just before the dialog opens', false]])(
+    'keeps a plain message %s readable over it, for its own 6 s', (_when, first) => {
+      overDialogs((dialogs) => {
+        const body = new FakeEl('body');
+        const toast = createToastHost(() => body as unknown as HTMLElement);
+        toast.show('one');
+        const root = body.children[0];
+        root.box = { left: 0, right: 300, top: 4, bottom: 75 };
+        const dialog = { left: 0, right: 300, top: 47, bottom: 500 };
+        if (first) dialogs.push(dialog);
+        toast.show('Not exported: the reason, in several lines');
+        if (!first) dialogs.push(dialog);
+        expect('clear' in root.dataset).toBe(true);
+        vi.advanceTimersByTime(5_500);
+        expect('clear' in root.dataset).toBe(true);
+        expect(root.classes.has('olv-visible')).toBe(true);
+        vi.advanceTimersByTime(500);
+        expect(root.classes.has('olv-visible')).toBe(false);
+      });
+    });
 
   it('dismisses after 6 s for a message and 8 s when an action is present', () => {
     vi.useFakeTimers();

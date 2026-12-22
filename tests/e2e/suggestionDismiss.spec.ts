@@ -65,6 +65,8 @@ for (const { width, height, text, fits } of [
     await expect(toast).toContainText('Camera ·');
     await expect(toast).toBeVisible();
     await page.evaluate((message) => { document.querySelector('.olv-lasso-toast-msg')!.textContent = message; }, text);
+    // Up before the dialog, not raised with it.
+    await page.waitForTimeout(700);
     await firePaletteAction(page, 'export ground points', 'Export ground points');
     const dialog = page.locator('.olv-modal');
     await expect(dialog).toBeVisible();

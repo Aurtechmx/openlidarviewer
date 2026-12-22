@@ -503,7 +503,11 @@ export function withSavedViews<V extends ListedView>(list: readonly V[], views: 
   const out: Array<V | ListedView> = [...list];
   for (const { name, camera, ...state } of views) {
     let free = name;
-    for (let n = 2; out.some((v) => v.name === free); n++) free = `${name} (${n})`;
+    let n = 2;
+    while (out.some((v) => v.name === free)) {
+      free = `${name} (${n})`;
+      n++;
+    }
     out.push({ name: free, pose: camera, state: buildViewState(state) });
   }
   return out;
