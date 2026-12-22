@@ -180,6 +180,8 @@ describe('opening a review package', () => {
     p.opts.checkMyCopy('L1', new File([scanBytes], 'pier.copc.laz'));
     await vi.waitFor(() => expect(p.restores.at(-1)?.[0]).toBe('restored'));
     expect(p.sources.at(-1)).toEqual(['L1', { kind: 'same' }]);
+    // The line says the scan is opening from the match until it is on screen.
+    expect(p.sources.at(-2)).toEqual(['L1', { kind: 'opening' }]);
     expect(r.imported).toHaveLength(1);
   });
 

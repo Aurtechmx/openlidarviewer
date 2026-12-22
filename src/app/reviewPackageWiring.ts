@@ -390,6 +390,7 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
       view?.setSource(sourceId, { kind: 'different' });
       return;
     }
+    view?.setSource(sourceId, { kind: 'opening' });
     try {
       markSourceDigestSettled(file, want);
       await shell.handleFile(file);

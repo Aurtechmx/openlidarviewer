@@ -17,6 +17,8 @@ import type { ComparisonSummary } from '../review/packageComparison';
 export type SourceStatus =
   | { readonly kind: 'idle' }
   | { readonly kind: 'checking'; readonly fraction: number }
+  /** The hash matches and the scan is loading. */
+  | { readonly kind: 'opening' }
   | { readonly kind: 'same' }
   | { readonly kind: 'different' }
   | { readonly kind: 'unchecked'; readonly reason: string }
@@ -72,6 +74,8 @@ function statusLine(s: ReviewSource, st: SourceStatus, preview: boolean): string
       return s.path ? 'Included in the package.' : s.remote ? (s.remote.addressPartial ? 'Not included. The address shown may not open it: ask the sender for the full URL.' : 'Not included. Open it from its address.') : 'Not included. Open your copy to check it against the package.';
     case 'checking':
       return `Checking the file… ${Math.floor(st.fraction * 100)}%`;
+    case 'opening':
+      return 'Same file: the SHA-256 matches the package. Opening…';
     case 'same':
       return 'Same file: the SHA-256 matches the package. Opened.';
     case 'different':
@@ -295,7 +299,7 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
       const st = status.get(s.id)!;
       row.status.textContent = statusLine(s, st, o.mode === 'preview');
       row.status.classList.toggle('olv-review-bad', st.kind === 'different' || st.kind === 'failed');
-      for (const b of row.actions.querySelectorAll('button')) (b as HTMLButtonElement).disabled = st.kind === 'checking';
+      for (const b of row.actions.querySelectorAll('button')) (b as HTMLButtonElement).disabled = st.kind === 'checking' || st.kind === 'opening';
     }
     restoreBtn.disabled = restore === 'restoring';
     restoreBtn.textContent = restore === 'restored' ? 'Restore findings again' : 'Restore findings';
