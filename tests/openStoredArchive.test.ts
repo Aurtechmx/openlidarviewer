@@ -76,6 +76,7 @@ function makeDeps() {
     deviceMemoryGB: () => 8,
     getStreamingDeps: () => ({}),
     layerIdentity: { stableIdFor: () => null },
+    bookmarks: { clear: vi.fn(), names: () => [] },
     openLocalCopc: vi.fn(),
     closeStreaming: vi.fn(),
     debug: false,
