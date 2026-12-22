@@ -230,7 +230,13 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
   const c = o.comparison;
   const compareViews: HTMLButtonElement[] = [];
   const comparison = !c ? null : (() => {
-    const epoch = (label: string, e: ComparisonSummary['before']) => el('div', {}, [el('strong', { text: `${label}: ` }), `${e.name}, ${e.acquired ? `acquired ${e.acquired}` : 'acquisition date not given'}`]);
+    const orderLines = c.surveyOrder?.lines ?? [];
+    /** The dates read from the points' GPS time, with that source, or null when the comparison states none. */
+    const recordedOf = (label: string): string | null => orderLines.find((l) => l.startsWith(`${label} scan recorded `))?.slice(`${label} scan `.length).replace(/\.$/, '') ?? null;
+    const epoch = (label: 'Before' | 'After', e: ComparisonSummary['before']) => {
+      const dates = [e.acquired ? `acquired ${e.acquired}` : null, recordedOf(label)].filter((d) => d !== null);
+      return el('div', {}, [el('strong', { text: `${label}: ` }), `${e.name}, ${dates.join(', ') || 'acquisition date not given'}`]);
+    };
     const q = c.quantities;
     const lines: (string | null)[] = q
       ? [
@@ -258,7 +264,7 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
       el('ul', {}, lines.filter((l): l is string => l !== null).map((l) => el('li', { text: l }))),
       el('p', { text: c.uncertainty.status === 'quantified' ? `Per-cell uncertainty: ${fmt(c.uncertainty.cellSigmaM, 3)} m (1σ).` : `Uncertainty: Unquantified${c.uncertainty.missingTerms.length > 0 ? ` (missing ${c.uncertainty.missingTerms.join(', ')})` : ''}.` }),
       c.coregistered ? null : el('p', { text: 'The scans were not co-registered before the comparison.' }),
-      ...(c.surveyOrder?.lines ?? []).map((l) => el('p', { text: l, ...(c.surveyOrder?.status === 'reversed' && l.startsWith('Survey order:') ? { className: 'olv-review-bad' } : {}) })),
+      ...orderLines.filter((l) => !/^(Before|After) scan recorded /.test(l)).map((l) => el('p', { text: l, ...(c.surveyOrder?.status === 'reversed' && l.startsWith('Survey order:') ? { className: 'olv-review-bad' } : {}) })),
       ...(c.stableGround?.lines ?? []).map((l) => el('p', { text: l })),
       ...(c.verticalCorrection?.lines ?? []).map((l) => el('p', { text: l })),
       ...c.notes.map((n) => el('p', { className: 'olv-review-basis', text: n })),
