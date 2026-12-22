@@ -434,6 +434,14 @@ Positions are 32-bit floats around a local origin, so their step grows on wide
 scans (about 16 mm at 200 km). A figure whose error bound passes
 10 mm is withheld in the panel and every export; load a smaller tile, or COPC.
 
+A file that itself stores survey coordinates as 32-bit floats (a binary PLY or
+PCD, a single-precision E57, a PNTS tile, a glTF, a binary EPT) holds them
+centimetres to decimetres apart, 0.25 m at a northing of 3,200,000 m. Figures
+along those axes are withheld by the same 10 mm limit, and a smaller tile of the
+file does not help: measure on a version with 64-bit or scaled integer
+coordinates. The step is not carried into a LAS or other export of that scan,
+and the terrain deliverables' precision check reads the in-memory step only.
+
 Multi-layer mounting is enabled for layers that declare the same projected CRS.
 Analysis stores placed coordinates in 32-bit floats, so a placement whose step
 would pass 1 mm (a reach of 16,384 m on a metre grid) is refused. Exported
