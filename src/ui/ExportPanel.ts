@@ -481,6 +481,8 @@ export class ExportPanel {
   /** What the footer line says while Export is available. */
   private _goScopeText = '';
   private readonly _status: HTMLElement;
+  /** Whether the status is the refusal of a write in the format it was asked for. */
+  private _formatRefused = false;
   private readonly _fullResRow: HTMLElement;
   private readonly _compressRow: HTMLElement;
   private readonly _classRow: HTMLElement;
@@ -2020,14 +2022,26 @@ export class ExportPanel {
   private _setStatus(text: string, level: 'info' | 'warn' | 'error' = 'info'): void {
     this._status.textContent = text;
     this._status.className = `olv-export-status is-${level}`;
-    // The warning list belongs to one outcome; a new status replaces it.
+    // The warning list and the refusal belong to one outcome; a new status replaces them.
     this._showNotes(null);
+    this._formatRefused = false;
   }
 
-  /** Clear the last export's warnings or refusal when the format moves to `next`: they describe the format it was for. */
+  /** Show why the write in the chosen format was refused. */
+  private _refuseFormat(text: string, level: 'warn' | 'error' = 'error'): void {
+    this._setStatus(text, level);
+    this._formatRefused = true;
+  }
+
+  /**
+   * Clear the last conversion's warnings or refusal when the format moves to
+   * `next`: they describe the format it was for. A refusal for another reason
+   * (memory, class edits, a changed scan, no connection) holds for any format
+   * and stays.
+   */
   private _dropNotesFor(next: ConvertFormat): void {
     if (next === this._format) return;
-    if (this._notes.children.length > 0 || this._status.className.includes('is-error')) this._setStatus(STATUS_IDLE);
+    if (this._notes.children.length > 0 || this._formatRefused) this._setStatus(STATUS_IDLE);
   }
 
   private _showNotes(notes: HTMLElement | null): void {
@@ -2236,7 +2250,7 @@ export class ExportPanel {
         if (!withNative) this._clearSpectralTick();
         this._renderSummary();
         if (!withNative) {
-          this._setStatus(rereadGaveNothing(native != null), native ? 'error' : 'warn');
+          this._refuseFormat(rereadGaveNothing(native != null), native ? 'error' : 'warn');
           return;
         }
       }
@@ -2341,7 +2355,7 @@ export class ExportPanel {
           this._legacy.noteRefusal(optInKey, err.message);
           this._renderSummary();
         }
-        this._setStatus(err ? err.message : 'Export failed.', 'error');
+        this._refuseFormat(err ? err.message : 'Export failed.');
       }
     } catch (err) {
       // Offline, a converter that was never cached cannot load; say that plainly.

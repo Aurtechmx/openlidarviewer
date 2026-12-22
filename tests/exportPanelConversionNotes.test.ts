@@ -10,6 +10,7 @@ import { PointCloud } from '../src/model/PointCloud';
 import { LEGACY_ACQUISITION_LOSS_OPT_IN, LEGACY_CLASS_WRAP_OPT_IN, LEGACY_OVERLAP_DROP_OPT_IN } from '../src/convert/types';
 import { convertCloud } from '../src/convert/convertCloud';
 import { exportedLine } from '../src/ui/conversionNotes';
+import type { ExportPanel } from '../src/ui/ExportPanel';
 import {
   installFakeDom,
   pickFormat,
@@ -64,6 +65,19 @@ async function refuseThenAllow(root: FakeEl): Promise<void> {
   tickShown(root, LEGACY_ACQUISITION_LOSS_OPT_IN);
   tickShown(root, LEGACY_OVERLAP_DROP_OPT_IN);
 }
+const IDLE = 'Export the open scan to another format.';
+/** The label of the selected format. */
+const activeFormat = (root: FakeEl): string | undefined => root.findByClass('is-active').find((p) => /^(LAS|XYZ|ASC)/.test(p.textContent))?.textContent;
+
+/** A panel over `cloud`, with the instance for the calls the host makes on it. */
+async function livePanel(cloud: PointCloud, extra: Record<string, unknown> = {}): Promise<{ panel: ExportPanel; root: FakeEl }> {
+  const { ExportPanel } = await import('../src/ui/ExportPanel');
+  const panel = new ExportPanel({
+    getCloud: () => cloud, hasFullSource: () => false, isReduced: () => false, getFullCloud: () => Promise.resolve(null), ...extra,
+  } as ConstructorParameters<typeof ExportPanel>[0]);
+  return { panel, root: panel.element as unknown as FakeEl };
+}
+
 const noteTexts = (root: FakeEl): string[] => root.findByClass('olv-conv-note').map((n) => n.textContent);
 
 describe('ExportPanel: every warning is listed', () => {
@@ -131,6 +145,55 @@ describe('ExportPanel: the format changes after an export with warnings', () => 
     pickFormat(root, 'XYZ');
     expect(status(root).textContent).toBe('Export the open scan to another format.');
     expect(status(root).className).toContain('is-info');
+  });
+
+  it('drops the refusal of LAS 1.4 for a scan with no CRS', async () => {
+    const root = await panelFor(lossyCloud());
+    await pressExport(root);
+    expect(hoisted.downloads).toEqual([]);
+    expect(status(root).className).toContain('is-error');
+    expect(status(root).textContent).toContain('LAS 1.4');
+    pickFormat(root, 'XYZ');
+    expect(status(root).textContent).toBe(IDLE);
+    expect(status(root).className).toContain('is-info');
+  });
+
+  it('drops that refusal when the LAS 1.4 check moves the format to LAS 1.2', async () => {
+    const { panel, root } = await livePanel(lossyCloud());
+    await pressExport(root);
+    expect(status(root).className).toContain('is-error');
+    panel.setCrsKnown(false);
+    await panel.whenLas14Checked();
+    expect(activeFormat(root)).toBe('LAS 1.2');
+    expect(status(root).textContent).toBe(IDLE);
+  });
+
+  it('keeps the memory refusal of a full-resolution export when the LAS 1.4 check moves the format', async () => {
+    const refusal = 'Exporting every point needs about 9 GB; this device allows about 4 GB.';
+    const { panel, root } = await livePanel(lossyCloud(), {
+      hasFullSource: () => true, isReduced: () => true, activateLayer: () => panel.setCrsKnown(false),
+    });
+    panel.preselectFullResolution('a', refusal);
+    expect(activeFormat(root)).toBe('LAS 1.4');
+    await panel.whenLas14Checked();
+    expect(activeFormat(root)).toBe('LAS 1.2');
+    expect(status(root).textContent).toBe(refusal);
+    expect(status(root).className).toContain('is-error');
+    pickFormat(root, 'XYZ');
+    expect(status(root).textContent).toBe(refusal);
+  });
+
+  it('keeps the class edit refusal, which holds for every format', async () => {
+    const { panel, root } = await livePanel(lossyCloud(), {
+      hasFullSource: () => true, isReduced: () => true, hasClassEdits: () => true, getResolvedSourceCrs: () => ({ epsg: 32612 }),
+    });
+    panel.preselectFullResolution('a');
+    await pressExport(root);
+    const refusal = status(root).textContent;
+    expect(status(root).className).toContain('is-error');
+    pickFormat(root, 'XYZ');
+    expect(status(root).textContent).toBe(refusal);
+    expect(status(root).className).toContain('is-error');
   });
 
   it('keeps the status of an export that warned about nothing', async () => {

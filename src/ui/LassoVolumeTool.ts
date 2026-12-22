@@ -460,6 +460,8 @@ interface LassoResultParts {
   readonly hullFootprint?: boolean;
   /** Why the scan's coordinates are too coarse for the footprint and volume, as the saved row states it; null when they are not. */
   readonly unresolved?: string | null;
+  /** The oblique-view caveat, for the line that states no figure; `brief` and `suffix` hold it already. */
+  readonly obliqueClause?: string;
 }
 
 /** The lasso result sentence shown with Save. */
@@ -485,10 +487,10 @@ export function lassoVolumeToastText(p: {
  * grid's wording, the footprint, the point count and every caveat on the
  * figure. The cross-check, support, surface term and base are in Details
  * ({@link lassoVolumeToastText}). Coordinates too coarse for the figures give
- * the reason and no figure.
+ * the reason, the oblique-view caveat and no figure.
  */
 export function lassoVolumeBriefText(p: LassoResultParts): string {
-  if (p.unresolved) return `Lasso volume ${p.unresolved}. ${p.selectedCount.toLocaleString('en-US')} points${p.streamed ? ' · streamed points not highlighted' : ''}${p.budgetCaption} · ${p.clause}.`;
+  if (p.unresolved) return `Lasso volume ${p.unresolved}. ${p.selectedCount.toLocaleString('en-US')} points${p.streamed ? ' · streamed points not highlighted' : ''}${p.budgetCaption} · ${p.clause}${p.obliqueClause ?? ''}.`;
   const area = p.footprintAreaM2.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   return `${p.brief ?? p.headline}. Footprint ${area} m²${p.hullFootprint ? ' from the selection outline' : ''} · ${p.selectedCount.toLocaleString('en-US')} points${p.streamed ? ' · streamed points not highlighted' : ''}${p.budgetCaption}${p.crsCaveat} · ${p.clause}. Estimate from the point cloud, not survey-grade.`;
 }
@@ -497,7 +499,7 @@ export function lassoVolumeBriefText(p: LassoResultParts): string {
  * Show a lasso result: the short line with Save (when saving is allowed),
  * Details (the full breakdown, with Save again) and Measure again, or Top view
  * when the shape was drawn in an oblique view. A result with its figures
- * withheld has no Details, which hold only figures.
+ * withheld has no Details, because the breakdown there states those figures.
  */
 export function showLassoResult(
   show: (message: string, actions?: readonly ToastAction[]) => void,

@@ -499,7 +499,8 @@ export class BatchConverter {
       (this._crsMode !== 'keep' ? epsgFieldProblem(this._targetEpsg, 'target') : null) ??
       (this._crsMode === 'reproject' ? epsgFieldProblem(this._sourceEpsg, 'source') : null) ??
       (this._crsMode === 'reproject' ? geocentricReprojectProblem(this._sourceEpsg, this._targetEpsg) : null) ??
-      // The target only: a file's own CRS is used before the typed source, and equal codes need no transform.
+      // The target only: a file's own CRS is used before the typed source. Equal typed codes need no transform.
+      // With no source typed, a file already in the target CRS is stopped too; Keep, which the reason names, writes it.
       (this._crsMode === 'reproject' && parseEpsg(this._sourceEpsg) !== target ? unresolvedReprojectProblem(null, target) : null);
     if (epsgProblem) return { ok: false, reason: epsgProblem, at: 'crs' };
     if (this._crsMode === 'assign' && target == null) {

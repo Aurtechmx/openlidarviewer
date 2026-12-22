@@ -555,7 +555,7 @@ const lassoVolumeTool = new LassoVolumeTool(stage.canvas, {
     // One short line with Save, Details (the full breakdown) and Measure again, or Top view after an oblique draw.
     const crsCaveat = volumeUnitCaveat(ctx), again = () => rearmLasso(lassoArming, hasScan, showToolHint);
     showLassoResult(showLassoToast, { headline: stock?.headline ?? `Volume · net ${formatVolumeNumber(out.result.net * vol)} m³`, brief: stock?.brief, footprintAreaM2: out.result.footprintArea * lin2,
-      selectedCount: out.selectedCount, streamed: out.stockpileInputs.options.streamingContributed, hullFootprint: out.footprintBasis === 'convex-hull', budgetCaption, crsCaveat, clause: out.selectionBasis.clause, suffix: stock?.suffix ?? '', unresolved: viewer.measure.lassoUnresolved(out.polygon3D, stock?.record ?? ps) },
+      selectedCount: out.selectedCount, streamed: out.stockpileInputs.options.streamingContributed, hullFootprint: out.footprintBasis === 'convex-hull', budgetCaption, crsCaveat, clause: out.selectionBasis.clause, suffix: stock?.suffix ?? '', obliqueClause: stock?.obliqueClause, unresolved: viewer.measure.lassoUnresolved(out.polygon3D, stock?.record ?? ps) },
     { save: pendingLassoSave && crsVerdict.canSaveMeasurement ? saveLassoVolumeIfPending : undefined, again, topView: stock?.oblique ? () => { navWiring.applyCameraPreset('top'); again(); } : undefined });
   },
   onCancel: () => {

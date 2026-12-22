@@ -539,6 +539,8 @@ export interface LassoStockpileOutcome {
   readonly brief: string;
   /** The lasso was drawn in an oblique view, so a plan-view redraw is advised. */
   readonly oblique: boolean;
+  /** The oblique-view caveat as {@link brief} words it, for a result shown with no figure; '' in a near-plan view. */
+  readonly obliqueClause: string;
 }
 
 /** {@link LassoStockpileOutcome.brief}, from the result and its grid verdict. */
@@ -582,5 +584,6 @@ export function lassoStockpileResult(
     record, headline: stockpileResultHeadline(record, vol), suffix,
     brief: stockpileResultBrief(record, view, vol, deg),
     oblique: deg !== undefined && deg > OBLIQUE_LASSO_DEG,
+    obliqueClause: obliqueViewClause(deg),
   };
 }
