@@ -397,7 +397,7 @@ export function verticalCodeOfName(name: string): number | undefined {
 
 let qualifiersByCode: ReadonlyMap<number, readonly string[]> | null = null;
 
-/** The geoid models, years and qualifying words in the EPSG names of a vertical code. */
+/** The geoid models, numbers and qualifying words in the EPSG names of a vertical code. */
 export function epsgNameQualifiers(code: number): readonly string[] {
   qualifiersByCode ??= new Map(readCodeTable(EPSG_VERTICAL_NAME_QUALIFIERS));
   return qualifiersByCode.get(verticalDatumFamily(code)) ?? [];
@@ -421,22 +421,22 @@ export function nameContradictsCode(name: string, code: number): boolean {
 }
 
 /**
- * The years and words a name states that the EPSG names of its code do not:
+ * The numbers and words a name states that the EPSG names of its code do not:
  * "NAVD88 height (epoch 2022)" with 5703 states 22, "RH2000 height" with 5613
  * states nothing more. The word "ellipsoidal" is expected of an ellipsoidal code.
  */
-export function statedBeyondCode(name: string, code: number): Pick<NameQualifiers, 'years' | 'words'> {
+export function statedBeyondCode(name: string, code: number): Pick<NameQualifiers, 'numbers' | 'words'> {
   const known = epsgNameQualifiers(code);
-  const { years, words } = nameQualifiers(name);
-  if (isEllipsoidalCode(code)) return { years: [], words: words.filter((w) => w !== 'ellipsoidal') };
-  return { years: years.filter((y) => !known.includes(y)), words: words.filter((w) => !known.includes(w)) };
+  const { numbers, words } = nameQualifiers(name);
+  if (isEllipsoidalCode(code)) return { numbers: [], words: words.filter((w) => w !== 'ellipsoidal') };
+  return { numbers: numbers.filter((n) => !known.includes(n)), words: words.filter((w) => !known.includes(w)) };
 }
 
-/** Whether a name states a year or a word that its code does not, so the code's own label cannot stand for it. */
+/** Whether a name states a number or a word that its code does not, so the code's own label cannot stand for it. */
 export function saysMoreThanCode(name: string | undefined, code: number | undefined): boolean {
   if (!name || code === undefined) return false;
-  const { years, words } = statedBeyondCode(name, code);
-  return years.length > 0 || words.length > 0;
+  const { numbers, words } = statedBeyondCode(name, code);
+  return numbers.length > 0 || words.length > 0;
 }
 
 /**

@@ -39,7 +39,7 @@ import {
 } from './wktParser';
 import { getCrsEntry } from '../geo/CrsRegistry';
 import { epsgCrsKind } from '../convert/epsg';
-import { isVerticalReferenceCode, knownVerticalCrs, nameContradictsCode, resolveVerticalEpsg, sameDatumVariantInUnit, saysMoreThanCode, verticalCodeOfName, verticalDatumFamily } from '../geo/height';
+import { isVerticalReferenceCode, knownVerticalCrs, nameContradictsCode, resolveVerticalEpsg, sameDatumVariantInUnit, saysMoreThanCode, verticalCodeOfName, verticalDatumFamily, verticalReferenceFromDatum } from '../geo/height';
 import { geoidModelIn } from '../geo/verticalNames';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -991,7 +991,11 @@ function extractVerticalFromNode(
   const name = wktNodeName(vert);
   const own = epsgFromNodeChildren(vert);
   const ownIsCrs = epsgCrsKind(own).kind === 'vertical';
-  const epsg = ownIsCrs ? own : (name ? verticalEpsgFromName(name) : undefined) ?? own;
+  const named = name ? verticalEpsgFromName(name) : undefined;
+  // Esri names 5706 (depth) "Caspian", which is also the datum of 5611 (height):
+  // a name gives no height code to an axis that points down.
+  const usable = named !== undefined && verticalAxisIsDown(vert) && verticalReferenceFromDatum({ verticalEpsg: named }) !== 'depth' ? undefined : named;
+  const epsg = ownIsCrs ? own : usable ?? own;
   const fromName = epsg !== undefined && (own === undefined || verticalDatumFamily(own) !== verticalDatumFamily(epsg));
   // PROJ can list every geoid model a datum supports; only a single one says
   // which model the heights use, unless PROJ lists that one for every file.
@@ -1138,10 +1142,12 @@ function isGeocentricNode(node: WktNode): boolean {
   return isGeodeticKeyword(node.keyword) && csTypeOf(node) === 'cartesian';
 }
 
-/** Whether a vertical CRS node declares a DOWN axis (a depth axis). */
+/** Whether a vertical CRS node declares a DOWN axis (a depth axis), as AXIS or as Esri's PARAMETER["Direction",-1]. */
 function verticalAxisIsDown(vert: WktNode): boolean {
-  return collectWktNodes(vert).some(
-    (n) => n.keyword === 'AXIS' && n.children.some((c) => c.type === 'keyword' && c.value.toLowerCase() === 'down'),
+  return collectWktNodes(vert).some((n) =>
+    (n.keyword === 'AXIS' && n.children.some((c) => c.type === 'keyword' && c.value.toLowerCase() === 'down'))
+    || (n.keyword === 'PARAMETER' && wktNodeName(n)?.toLowerCase() === 'direction'
+      && n.children.some((c) => c.type === 'number' && c.value < 0)),
   );
 }
 

@@ -10,7 +10,7 @@
  *                                       vertical and engineering codes, and
  *                                       the projected codes not in metres
  *   src/geo/epsgVerticalNameTable.ts    the names of each vertical CRS, the
- *                                       years, geoid models and qualifying
+ *                                       numbers, geoid models and qualifying
  *                                       words in them, and the depth codes
  *   src/io/epsgWktTable.ts              WKT1 for the geographic, geocentric
  *                                       and vertical codes stored whole
@@ -177,7 +177,7 @@ const verticalKeys = verticalRows.map(({ code, names }) => `${code}:${[...new Se
 /** Per code, what its names state, as src/geo/verticalNames.ts reads a file's label. */
 const verticalNames = verticalRows
   .map(({ code, names }) => {
-    const stated = names.map(nameQualifiers).flatMap((n) => [...n.models, ...n.years, ...n.words]);
+    const stated = names.map(nameQualifiers).flatMap((n) => [...n.models, ...n.numbers, ...n.words]);
     return [code, [...new Set(stated)].sort()];
   })
   .filter(([, stated]) => stated.length > 0)

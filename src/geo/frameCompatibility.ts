@@ -203,19 +203,19 @@ function geoidVerdict(a: VerticalSide, b: VerticalSide): VerticalVerdict | null 
  * a year that the other does not have, or a depth. Null when neither says more.
  */
 function qualifierVerdict(a: VerticalSide, b: VerticalSide): VerticalVerdict | null {
-  const [sa, sb] = [a, b].map((s) => (s.family === undefined ? { years: [], words: [] } : statedBeyondCode(s.name, s.family)));
+  const [sa, sb] = [a, b].map((s) => (s.family === undefined ? { numbers: [], words: [] } : statedBeyondCode(s.name, s.family)));
   for (const [side, { words }] of [[a, sa], [b, sb]] as const) {
     if (words.length > 0) return unconfirmed(`"${side.name}" calls the reference ${words.join(' and ')}, which EPSG:${side.code} does not`);
   }
   const depth = (s: VerticalSide): boolean => /\bdepth\b/.test(s.label);
   const named = (s: VerticalSide): boolean => s.label !== '' && !/^epsg:\d+$/.test(s.label);
-  if (sa.years.join() !== sb.years.join()) {
+  if (sa.numbers.join() !== sb.numbers.join()) {
     // The EPSG names of a code newer than the table are not known here, so
     // only two names can be compared.
     if (a.family !== undefined && epsgCrsKind(a.family).kind !== 'vertical' && !isEllipsoidalCode(a.family)) {
       return named(a) && named(b) ? unconfirmed(`"${a.name}" and "${b.name}" have different numbers`) : null;
     }
-    const side = sa.years.length > 0 ? a : b;
+    const side = sa.numbers.length > 0 ? a : b;
     return unconfirmed(`"${side.name}" has a number that the EPSG name of EPSG:${side.code} does not`);
   }
   if (named(a) && named(b) && depth(a) !== depth(b)) return unconfirmed('only one of them is named as a depth');

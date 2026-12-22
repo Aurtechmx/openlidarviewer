@@ -286,6 +286,11 @@ describe('a label that says more than its code', () => {
     ['NAVD88 height', 'NAVD88 height (2004.65)', 5703, 'has a number that the EPSG name of EPSG:5703 does not'],
     ['NAVD88 height', 'NAVD88 (ftUS) zone 14', 5703, 'has a number that the EPSG name of EPSG:5703 does not'],
     ['NAVD88 height', 'NAVD88 height minus 10 m', 5703, 'has a number that the EPSG name of EPSG:5703 does not'],
+    ['NAVD88 height', 'NAVD88 height minus 100 m', 5703, 'has a number that the EPSG name of EPSG:5703 does not'],
+    ['NAVD88 height', 'NAVD88 height +1000m', 5703, 'has a number that the EPSG name of EPSG:5703 does not'],
+    ['NAVD88 height', 'NAVD88 height +3 m', 5703, 'has a number that the EPSG name of EPSG:5703 does not'],
+    ['NAVD88 height', 'NAVD88 height + 0.5', 5703, 'has a number that the EPSG name of EPSG:5703 does not'],
+    ['MSL height', 'MSL height + 500 ft', 5714, 'has a number that the EPSG name of EPSG:5714 does not'],
     ['NN2000 height', 'NN2000:2025 height', 5941, 'has a number that the EPSG name of EPSG:5941 does not'],
   ])('"%s" and "%s" with one code are unconfirmed', (plain, more, code, cause) => {
     for (const other of [wkt(plain, code), keys(code)]) {
@@ -310,8 +315,36 @@ describe('a label that says more than its code', () => {
     expect(compare(wkt('NAVD88 local adjustment', 5703, FT_US), wkt('NAVD88 height (ftUS)', 6360, FT_US)).verdict).toBe('unconfirmed');
   });
 
+  it('is unconfirmed when both names have a number and the numbers differ', () => {
+    const [a, b] = [wkt('NAVD88 height + 100 m', 5703), wkt('NAVD88 height + 200 m', 5703)];
+    expect(compare(a, b).verdict).toBe('unconfirmed');
+    expect(compare(b, a).verdict).toBe('unconfirmed');
+  });
+
   it('is kept from a GeoTIFF citation', () => {
     expect(compare(keys(5703, 'NAVD88 local adjustment'), wkt('NAVD88 height', 5703)).verdict).toBe('unconfirmed');
+  });
+});
+
+describe('an Esri vertical CRS, whose axis is a Direction parameter', () => {
+  const esri = (name: string, direction: number): CrsInfo => crsFromWkt(
+    `COMPD_CS["c",${wktForEpsg(32614)!},VERTCS["${name}",VDATUM["d"],PARAMETER["Vertical_Shift",0.0],PARAMETER["Direction",${direction.toFixed(1)}],UNIT["Meter",1.0]]]`);
+
+  it.each([['Caspian', 'Caspian_height'], ['KOC_Well_Datum', 'KOC_WD_height']])('refuses the depths of %s, alone or beside %s', (down, up) => {
+    const [depth, height] = [esri(down, -1), esri(up, 1)];
+    for (const [a, b] of [[depth, height], [height, depth], [depth, depth]]) {
+      const r = compare(a, b);
+      expect(r.verdict).toBe('refused');
+      expect(r.suggested).toBe(false);
+      expect(r.text).toContain(DEPTH_AXIS_REFUSAL);
+    }
+    expect(compare(height, height).verdict).not.toBe('refused');
+  });
+
+  it('gives no height code to an axis that points down', () => {
+    expect(esri('Caspian', 1).verticalEpsg).toBe(5611);
+    expect(esri('Caspian', -1).verticalEpsg).toBeUndefined();
+    expect(esri('NAVD_1988', 1).verticalEpsg).toBe(5703);
   });
 });
 

@@ -90,12 +90,13 @@ const QUALIFYING_WORDS: readonly (readonly [string, RegExp])[] = [
 const NOT_VERTICAL = /epsg:\s*\d+|\bnad\s?(?:19)?(?:27|83)\b(?:\s?\([^()]*\)|\s(?:2011|harn|cors96|nsrs2007|pa11|ma11)\b)?(?:,?\s*epoch:?\s*\d{4}(?:\.\d+)?)?|\bwgs\s?(?:19)?84\b|\betrs\s?(?:19)?89\b|\bgda\s?(?:(?:19)?94|2020)\b|\butm\b(?:\s+zone)?(?:\s+\d{1,2}[ns]?\b)?|\(br\s?36\)/gi;
 
 /**
- * What a name states beside its datum. Models are keys to compare; years are two
- * digits, with the decimals of an epoch ("NAVD88 (2004.65)" states 04.65).
+ * What a name states beside its datum. Models are keys to compare; a year is two
+ * digits, with the decimals of an epoch ("NAVD88 (2004.65)" states 04.65), and
+ * any other number is as written ("NAVD88 + 100 m" states 100).
  */
 export interface NameQualifiers {
   readonly models: readonly string[];
-  readonly years: readonly string[];
+  readonly numbers: readonly string[];
   readonly words: readonly string[];
 }
 
@@ -117,13 +118,13 @@ export function verticalNameKey(name: string): string {
 
 const sorted = (values: Iterable<string>): string[] => [...new Set(values)].sort();
 
-/** A number of a name read as a year: "88", "1988" and "2004.65"; any other number is none. */
-function yearOf(number: string): string | undefined {
+/** A number of a name, a year by its last two digits: "88" and "1988" are 88, "2004.65" is 04.65, "100" is 100. */
+function numberKey(number: string): string {
   const m = /^(?:(?:18|19|20)?(\d{2})|(?:18|19|20)(\d{2}(?:\.\d+)))$/.exec(number);
-  return m ? m[1] ?? m[2].replace(/\.0+$/, '') : undefined;
+  return m ? m[1] ?? m[2].replace(/\.0+$/, '') : number;
 }
 
-/** The geoid models, years and qualifying words in a vertical CRS name. */
+/** The geoid models, numbers and qualifying words in a vertical CRS name. */
 export function nameQualifiers(name: string): NameQualifiers {
   const text = spaced(name).replace(NOT_VERTICAL, ' ');
   const rest = withoutGeoidModel(text).replace(EGM, ' ').toLowerCase();
@@ -133,7 +134,7 @@ export function nameQualifiers(name: string): NameQualifiers {
       ...geoidModels(text).map((m) => m.key),
       ...[...text.matchAll(EGM)].map((m) => `egm${m[1].slice(-2)}`),
     ]),
-    years: sorted(numbers.map(yearOf).filter((y) => y !== undefined)),
+    numbers: sorted(numbers.map(numberKey)),
     words: QUALIFYING_WORDS.filter(([, pattern]) => pattern.test(rest)).map(([word]) => word),
   };
 }
