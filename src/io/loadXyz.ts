@@ -804,8 +804,8 @@ function gridHeaderKind(lines: readonly string[]): GridKind {
 
 function refuseGrid(lines: readonly string[]): void {
   const kind = gridHeaderKind(lines);
-  if (kind === 'esri') throw new Error(ESRI_GRID_REFUSAL);
-  if (kind === 'grass') throw new Error(GRASS_GRID_REFUSAL);
+  if (kind === 'esri') throw new LoadError('unsupported-format', ESRI_GRID_REFUSAL, undefined, { userFacing: true });
+  if (kind === 'grass') throw new LoadError('unsupported-format', GRASS_GRID_REFUSAL, undefined, { userFacing: true });
 }
 
 /** A whole number written without a decimal point or exponent. */

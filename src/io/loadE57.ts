@@ -701,7 +701,7 @@ function loadE57Sync(
 
   let total = 0;
   for (const scan of scans) total += countValid(scan);
-  if (total === 0) throw new Error('E57: the file contains no valid points.');
+  if (total === 0) throw new LoadError('malformed-file', 'E57: the file contains no valid points.', undefined, { userFacing: true });
 
   const global = new Float64Array(total * 3);
   const colors = hasColor ? new Uint8Array(total * 3) : undefined;
