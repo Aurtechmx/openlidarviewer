@@ -108,7 +108,6 @@ import { styleLevels, type ContourStyleResult } from './contourStyle';
 import { buildFeatureModel, type ContourFeatureModel } from './contourFeatureModel';
 import { tallyContourSet, type GradeTally } from './evidenceGrade';
 import {
-  SIMPLIFIED_LESS_WARNING,
   styleContourLayer,
   defaultContourShapeStyle,
   GENERALIZE_EPS_CELLS,
@@ -1782,7 +1781,7 @@ export function contoursFromCore(
   const simplifiedLess = layer.linesSimplifiedLess;
   if (simplifiedLess > 0) {
     warnings.push(
-      `${SIMPLIFIED_LESS_WARNING}: ${simplifiedLess} of ${layer.polylines.length}. ` +
+      `Contour lines simplified less than the style sets: ${simplifiedLess} of ${layer.polylines.length}. ` +
         'At full strength a small ring would lose its area, or a line would cross itself or another line.',
     );
   }

@@ -5,7 +5,7 @@
  * simplified less than its style sets.
  */
 import { describe, it, expect } from 'vitest';
-import { applyContourShapeStyle, simplifyPolyline, styleContourLayer, type ContourShapeStyleOptions, type ContourShapeStyle } from '../src/terrain/contour/contourShapeStyle';
+import { SIMPLIFIED_LESS_WARNING, applyContourShapeStyle, simplifyPolyline, styleContourLayer, type ContourShapeStyleOptions, type ContourShapeStyle } from '../src/terrain/contour/contourShapeStyle';
 import { chaikinSmooth } from '../src/terrain/contour/smoothing';
 import { contoursAt } from '../src/terrain/contour/contoursAt';
 import { computeTerrainCore, contoursFromCore } from '../src/terrain/contour/analyseContours';
@@ -228,7 +228,7 @@ describe('an analysis with lines simplified less than its style sets', () => {
     expect(count).toBeGreaterThan(0);
     expect(count).toBeLessThanOrEqual(total);
     expect(steep.warnings).toContain(
-      `Contour lines simplified less than the style sets: ${count} of ${total}. `
+      `${SIMPLIFIED_LESS_WARNING}: ${count} of ${total}. `
       + 'At full strength a small ring would lose its area, or a line would cross itself or another line.',
     );
     expect(provenanceLines(provenance).some((l) => /^Lines simplified less\s+/.test(l) && l.endsWith(String(count)))).toBe(true);
