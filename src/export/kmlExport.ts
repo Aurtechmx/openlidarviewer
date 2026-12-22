@@ -40,6 +40,7 @@ import {
   volumePreviewNote,
   withCheckedVolumes,
   angleWithheldNote,
+  sourceUnitKey,
   unresolvedNote,
   collapsedGeometryReason,
   isPlanVertical,
@@ -107,8 +108,13 @@ export interface KmlExportInput {
   readonly siteOutline?: KmlSiteOutline | null;
   /** CRS label, surfaced in the document + every feature description. */
   readonly crsName: string | null;
-  /** Unit label for the reported metric values (always metres here, "m"). */
+  /** Unit label for the reported metric values: "m", or source units when the scale is unverified. */
   readonly unitLabel: string;
+  /**
+   * False when the frame states no usable linear unit: figures are then written
+   * in source units, under `_source` names. Defaults true.
+   */
+  readonly unitsVerified?: boolean;
   /** World up vector for the height / grade / slope derivations (parity with the GeoJSON/CSV path). */
   readonly up: Vec3;
   /** Render-units → metres, so measured values report true metres (1 for metric scans; e.g. 0.3048 for US-foot). */
@@ -440,12 +446,17 @@ function annotationPlacemark(a: Annotation, input: KmlExportInput): string {
  * A human-readable line of the measurement's derived metrics, in METRES.
  * Uses the caller's world up + unit scale (parity with the GeoJSON/CSV path),
  * so a foot-based scan reports true metres rather than raw render units.
+ * With the scale unverified, the figures are source-coordinate values under
+ * source-unit names, as the GeoJSON and CSV write them.
  */
 function metricsLine(m: Measurement, input: KmlExportInput): string {
   const steps = input.positionSteps?.(m) ?? null;
-  const all = measurementMetrics(m, input.up, input.unitToMetres, input.verticalUnitToMetres, 3, steps);
+  const verified = input.unitsVerified ?? true;
+  const all = verified
+    ? measurementMetrics(m, input.up, input.unitToMetres, input.verticalUnitToMetres, 3, steps)
+    : measurementMetrics(m, input.up, 1, 1, 3, steps);
   const metrics = geographicFilter(all, m, input.geographic, input.verticalRefused, input.verticalScaleInvalid);
-  const parts = Object.entries(metrics).filter(([, v]) => v !== null).map(([k, v]) => `${k}=${typeof v === 'number' ? plainDecimal(v) : v}`);
+  const parts = Object.entries(metrics).filter(([, v]) => v !== null).map(([k, v]) => `${verified ? k : sourceUnitKey(k)}=${typeof v === 'number' ? plainDecimal(v) : v}`);
   const note0 = refusalNote(m, input.geographic, input.verticalRefused, input.verticalScaleInvalid);
   if (note0 && Object.keys(all).length > 0) {
     if (parts.length === 0) return `Figures ${note0}.`;
@@ -454,7 +465,7 @@ function metricsLine(m: Measurement, input: KmlExportInput): string {
   let note = areaWithheldNote(m, input.up, input.unitToMetres, input.verticalUnitToMetres)
     ?? footprintWithheldNote(m, input.up, input.unitToMetres, input.verticalUnitToMetres)
     ?? angleWithheldNote(m, input.up, input.unitToMetres, input.verticalUnitToMetres)
-    ?? unresolvedNote(m, input.up, input.unitToMetres, input.verticalUnitToMetres, steps);
+    ?? unresolvedNote(m, input.up, input.unitToMetres, input.verticalUnitToMetres, steps, verified);
   const vNote = volumeFiguresWithheldNote(m) ?? volumePreviewNote(m);
   if (vNote) note = note ? `${note}. ${vNote}` : vNote;
   if (parts.length === 0) return note ?? '';
@@ -696,6 +707,22 @@ function eyeAboveTarget(v: KmlViewpoint, input: KmlExportInput): number {
 const HEADING_STEP = 100;
 
 /**
+ * The direction of `look` over a step of `k`. A step that ends outside the
+ * map's range is taken the other way and negated, and failing that the
+ * eye-to-target offset is used, whose two ends are both on the map.
+ */
+function lookDirection(look: (k: number) => [number, number], k: number): [number, number] {
+  try {
+    return look(k);
+  } catch { /* outside the range on this side */ }
+  try {
+    const [east, north] = look(-k);
+    return [-east, -north];
+  } catch { /* outside the range on both sides */ }
+  return look(1);
+}
+
+/**
  * A viewpoint's heading (degrees clockwise from true north) and tilt (0 is
  * straight down, 90 the horizon, which a view looking up is written as). Both
  * are measured between the mapped eye and target, so the heading includes the
@@ -715,7 +742,7 @@ function lookAngles(v: KmlViewpoint, input: KmlExportInput): { heading: string; 
     return [(at[0] - from[0]) * metresPerDegreeLongitude(at[1]), (at[1] - from[1]) * metresPerDegreeLatitude(at[1])];
   };
   const deg = 180 / Math.PI;
-  const [east, north] = look(input.geographic ? 1 : HEADING_STEP / length);
+  const [east, north] = input.geographic ? look(1) : lookDirection(look, HEADING_STEP / length);
   const heading = Math.round(Math.atan2(east, north) * deg * 10) / 10;
   const tilt = Math.min(90, Math.atan2(Math.hypot(...look(1)), down) * deg);
   return { heading: fmt((heading + 360) % 360), tilt: fmt(Math.round(tilt * 10) / 10) };

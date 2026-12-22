@@ -1884,10 +1884,15 @@ export class MeasureController {
     return id;
   }
 
-  /** Why a lasso volume over `points` states no figure at its scan's position step, in the words its saved row uses, or null. */
-  lassoUnresolved(points: ReadonlyArray<Vec3>, volume: VolumeRecord): string | null {
+  /**
+   * Why a lasso volume over `points` states no figure at its scan's position step, in the words its saved row uses, or null.
+   * `stream` is the streamed source the figure was made from, recorded as a pick as the saved row records it.
+   */
+  lassoUnresolved(points: ReadonlyArray<Vec3>, volume: VolumeRecord, stream?: unknown): string | null {
     const owner = this._newOwner();
-    return this._unresolvedHeadline({ id: '', kind: 'volume', name: '', points: [...points], volume, ...(owner ? { owner } : {}) });
+    const m: Measurement = { id: '', kind: 'volume', name: '', points: [...points], volume, ...(owner ? { owner } : {}) };
+    this._notePick(m, stream ?? undefined);
+    return this._unresolvedHeadline(m);
   }
 
   /** Rename a measurement. The overlay shows no names, so no redraw is needed. */

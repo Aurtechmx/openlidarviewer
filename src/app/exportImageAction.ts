@@ -11,7 +11,7 @@
  * mode and puts it back, so a second would read the first one's. The second
  * waits, and a notice says so. Packaging
  * failures fall back to the bare PNG rather than sinking an export that
- * already rendered.
+ * already rendered, and a notice says the world file is missing.
  *
  * The quick-format point export (PLY, OBJ, XYZ, CSV) settles here too:
  * {@link runPointExport} captures its request through `pointExportRequest.ts`
@@ -65,7 +65,7 @@ export interface ExportImageActionDeps {
    * would read back as data, so the plane never reaches one.
    */
   readonly withoutReferencePlane?: <T>(render: () => Promise<T>) => Promise<T>;
-  /** Show a short notice: an export is waiting its turn, or a view capture was saved without a map placement. */
+  /** Show a short notice: an export is waiting its turn, a view capture was saved without a map placement, or an image without its world file. */
   readonly notify?: (text: string) => void;
 }
 
@@ -156,6 +156,7 @@ function renderAndSave(
       triggerDownload(result.blob, `${base}-${result.notPlaced ? 'view-capture' : mode}.png`);
       recordUsage('export', mode);
       progress.setProgress(null);
+      if (result.worldFile) deps.notify?.('Saved the image without its world file: the placement could not be packaged.');
       if (result.notPlaced) deps.notify?.(`Saved the view on screen, not a placed map image: ${result.notPlaced}.`);
     })
     .catch((err: unknown) => {

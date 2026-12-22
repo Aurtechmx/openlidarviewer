@@ -345,6 +345,7 @@ export async function exportSiteKml(deps: KmlActionDeps): Promise<void> {
     // has an inert factor of 1, and an angular frame has no scalar factor at
     // all, so neither may be published as metres in a file a reader will take
     // at face value.
+    unitsVerified: linearScaleIsMetric(crs),
     unitLabel: linearScaleIsMetric(crs) ? 'm' : 'source units (scale unverified)',
     up: deps.worldUp(),
     unitToMetres: deps.unitToMetres(),

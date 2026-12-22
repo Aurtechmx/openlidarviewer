@@ -94,7 +94,8 @@ describe('the net grade of a profile that crosses a gap', () => {
       expect(stats.meanGrade).not.toBeNull();
       expect(slope(chart)).toBe(
         'Max and min unavailable: no two neighbouring listed stations both have a sampled height. ' +
-        `Net +${formatGradePercent(stats.meanGrade)} (total rise ÷ total run, spans ${stats.meanGradeGaps} missing of 64 sampled stations)`,
+        // Every second one leaves the last station out; every third one does not.
+        `Net +${formatGradePercent(stats.meanGrade)} (total rise ÷ total run${every === 2 ? ', 0.00 m to 118.10 m of 120.00 m' : ''}, spans ${stats.meanGradeGaps} missing of 64 sampled stations)`,
       );
     });
   }
@@ -102,6 +103,36 @@ describe('the net grade of a profile that crosses a gap', () => {
   it('is not stated when only one station has a height', () => {
     const chart = samples(false).map((s, i) => (i === 5 ? s : { ...s, height: Number.NaN, count: 0 }));
     expect(slope(chart)).toBe('Slope summary unavailable: fewer than two sampled stations have a height.');
+  });
+
+  describe('states the covered part of the line when an end has no ground', () => {
+    // 100 long, 5 % up throughout, a station every 2, and ground from `from` to `to`.
+    const net = (from: number, to: number, system: 'metric' | 'imperial', unit = 1, verified = true): string => {
+      const chart = Array.from({ length: 51 }, (_, i) => {
+        const distance = i * 2, on = distance >= from && distance <= to;
+        return { distance, height: on ? distance * 0.05 : Number.NaN, count: on ? 9 : 0 };
+      });
+      const m = { id: 'p', kind: 'profile', name: 'P', points: [[0, 0, 0], [100, 0, 5]], profileChart: chart } as unknown as Measurement;
+      return /Net .*$/.exec(buildMeasurementRows([m], system, unit, [0, 0, 1], unit, verified)[0]!.profileExtras!.slopeSummary)![0];
+    };
+
+    it.each([
+      ['both ends', 10, 90, '10.000 m to 90.000 m of 100.00 m'],
+      ['the end', 0, 54, '0.00 m to 54.000 m of 100.00 m'],
+      ['the start', 20, 100, '20.000 m to 100.00 m of 100.00 m'],
+    ] as const)('in metres, missing at %s', (_n, from, to, range) => {
+      expect(net(from, to, 'metric')).toBe(`Net +5.00% (total rise ÷ total run, ${range})`);
+    });
+
+    it('in feet, US survey feet and unverified units', () => {
+      expect(net(10, 90, 'imperial', 0.3048)).toBe('Net +5.00% (total rise ÷ total run, 10.000 ft to 90.000 ft of 100.00 ft)');
+      expect(net(10, 90, 'imperial', 1200 / 3937)).toBe('Net +5.00% (total rise ÷ total run, 10.000 US ft to 90.000 US ft of 100.00 US ft)');
+      expect(net(10, 90, 'metric', 1, false)).toBe('Net +5.00% (total rise ÷ total run, 10.000 source units to 90.000 source units of 100.00 source units)');
+    });
+
+    it('says nothing when both ends have ground', () => {
+      expect(net(0, 100, 'metric')).toBe('Net +5.00% (total rise ÷ total run)');
+    });
   });
 
   it('reads feet over metres on a compound CRS', () => {

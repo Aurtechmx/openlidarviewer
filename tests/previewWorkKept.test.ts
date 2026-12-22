@@ -1181,6 +1181,30 @@ describe('the tools open on the preview', () => {
     }
   });
 
+  it('a lasso result on the streamed points reads as its saved row does, beside a layer held at a coarse step', async () => {
+    const { float32SourceOf, positionStepsResolver, stepLayersOf } = await import('../src/app/measurementPositionSteps');
+    const { a, measure } = await measuring('distance', [OTHER]);
+    // The static layer's file stores 32-bit coordinates 0.5 m apart.
+    Object.assign(a.clouds.get('s1')!, { metadata: { sourceFloat32: { step: [0.5, 0.5, 0.5], scale: [1, 1, 1], offset: [0, 0, 0] } } });
+    measure.setPositionStepResolver((m) => positionStepsResolver(
+      stepLayersOf({ clouds: () => a.viewer.clouds(), cloud: (id) => a.clouds.get(id) as never, projectOffset: () => null }, a.identity.stableIdFor),
+      float32SourceOf(null, a.viewer.streamingCloud as never),
+    )(m));
+    const volume = { cut: 5, fill: 8, net: 3, referenceZ: 1, footprintArea: 64, pointsInPolygon: 640, densityNative: 10, confidence: 'medium' } as never;
+    let onStatic: string | null = null, onStream: string | null = null, row = '';
+    await a.open((o) => {
+      const polygon = RING.map((p) => sub(p, o)), stream = a.viewer.streamingCloud;
+      onStatic = measure.lassoUnresolved(polygon, volume);
+      onStream = measure.lassoUnresolved(polygon, volume, stream);
+      measure.addLassoVolumeMeasurement({ polygon, volume, residentOnly: true, stream });
+      row = measure.getSummaries()[0]!.value;
+    });
+    // A result on the static layer's points is withheld at that layer's step.
+    expect(onStatic).toMatch(/^not resolved: this file stores 32-bit coordinates/);
+    expect(row).toMatch(/net 3\.0000 m³ fill/);
+    expect(onStream).toBeNull();
+  });
+
   it('a box drawn on the preview beside a static layer becomes the clip once the index completes', async () => {
     const { createClipFlowFromShell } = await import('../src/app/clipFlow');
     const a = await app({ statics: [OTHER] });

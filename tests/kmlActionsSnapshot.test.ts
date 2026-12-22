@@ -80,6 +80,8 @@ describe('exportSiteKml — one reading of the session, then the write', () => {
     const input = built as unknown as KmlExportInput;
     expect(input.measurements.map((m) => m.id)).toEqual(['m1']);
     expect(input.unitToMetres).toBe(1);
+    // Degrees have no metre scale, so the figures are written under source-unit names.
+    expect(input.unitsVerified).toBe(false);
   });
 
   it('copies the annotations and measurements, so an in-place edit during the import stays out', async () => {

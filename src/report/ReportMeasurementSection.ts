@@ -327,9 +327,19 @@ function buildProfileExtras(
     .map((s) => (verified ? formatLengthInBandOf(s.chainage * f, lastChainage, system, foot) : formatLinear(s.chainage * f, system, verified, foot)))
     .join(' · ');
 
+  // The net grade covers only the part of the line between the first and last
+  // covered stations, so a line whose ends have no ground states that part.
+  const covered = ends?.stations.filter((s) => s.elevation !== null) ?? [];
+  const lineEnd = ends?.stations.at(-1)?.chainage ?? 0;
+  const chainageText = (v: number): string =>
+    verified ? formatLengthInBandOf(v * f, lineEnd * f, system, foot) : formatLinear(v * f, system, verified, foot);
+  const netRange = covered.length > 1 && (covered[0]!.chainage !== ends!.stations[0]!.chainage || covered.at(-1)!.chainage !== lineEnd)
+    ? `, ${chainageText(covered[0]!.chainage)} to ${chainageText(covered.at(-1)!.chainage)} of ${chainageText(lineEnd)}`
+    : '';
+
   const signPrefix = (v: number): string => (v >= 0 ? '+' : '');
   const netClause =
-    `Net ${signPrefix(netPercent)}${netPercent.toFixed(2)}% (total rise ÷ total run` +
+    `Net ${signPrefix(netPercent)}${netPercent.toFixed(2)}% (total rise ÷ total run${netRange}` +
     `${netGaps > 0 ? `, spans ${netGaps} missing of ${ends!.sampleCount} sampled stations` : ''})`;
   let slopeLine: string;
   if (verticalWithheld && steps) {
