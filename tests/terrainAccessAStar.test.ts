@@ -161,3 +161,62 @@ describe('determinism', () => {
     for (const p of paths) expect(p).toEqual(paths[0]);
   });
 });
+
+describe('flat grids with random obstacles', () => {
+  const COLS = 13;
+  const ROWS = 9;
+
+  /**
+   * Least cost from the first cell to the last by Dijkstra over an unsorted
+   * list. On flat ground a move costs its length, and a diagonal needs both of
+   * its corner cells open. Null when the last cell cannot be reached.
+   */
+  function dijkstra(open: readonly boolean[], dx: number, dy: number): number | null {
+    const cost = open.map((_, i) => (i === 0 ? 0 : Infinity));
+    const done = open.map(() => false);
+    for (;;) {
+      let at = -1;
+      for (let i = 0; i < cost.length; i++) if (!done[i] && cost[i] < (at < 0 ? Infinity : cost[at])) at = i;
+      if (at < 0) return null;
+      if (at === cost.length - 1) return cost[at];
+      done[at] = true;
+      const c = at % COLS;
+      const r = (at - c) / COLS;
+      for (let y = Math.max(0, r - 1); y <= Math.min(ROWS - 1, r + 1); y++) {
+        for (let x = Math.max(0, c - 1); x <= Math.min(COLS - 1, c + 1); x++) {
+          if (!open[y * COLS + x] || !open[y * COLS + c] || !open[r * COLS + x]) continue;
+          const via = cost[at] + Math.hypot((x - c) * dx, (y - r) * dy);
+          if (via < cost[y * COLS + x]) cost[y * COLS + x] = via;
+        }
+      }
+    }
+  }
+
+  it('finds the least cost, or no route, on 48 grids with square and oblong cells', () => {
+    let seed = 1;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    let reached = 0;
+    let closed = 0;
+    for (let k = 0; k < 48; k++) {
+      const [dx, dy] = ([[1, 1], [0.5, 2], [3, 1.25]] as const)[k % 3];
+      const open = Array.from({ length: COLS * ROWS }, (_, i) => i === 0 || i === COLS * ROWS - 1 || random() > 0.3);
+      const grid = gridOf(Array.from({ length: ROWS }, () => Array<number>(COLS).fill(0)), {
+        allowed: Uint8Array.from(open, Number), cellMetresX: dx, cellMetresY: dy,
+      });
+      const { features, eligibility } = setup(grid, PERMISSIVE);
+      const got = aStarTerrain(grid, features, eligibility, PERMISSIVE, 0, COLS * ROWS - 1, DEFAULT_COST_WEIGHTS);
+      const want = dijkstra(open, dx, dy);
+      if (want === null) {
+        closed++;
+        expect(got.outcome, `grid ${k}`).toBe('NO_ROUTE');
+      } else {
+        reached++;
+        expect(got.outcome, `grid ${k}`).toBe('FOUND');
+        expect(got.cost as number, `grid ${k}`).toBeCloseTo(want, 9);
+      }
+    }
+    // Both answers have to occur for the comparison to say anything.
+    expect(reached).toBeGreaterThan(8);
+    expect(closed).toBeGreaterThan(8);
+  });
+});
