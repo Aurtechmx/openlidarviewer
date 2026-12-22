@@ -64,6 +64,7 @@ const crs = (epsg: number) => resolvedFromCrsInfo({ source: 'epsg', name: `EPSG:
 
 describe('image layer service', () => {
   let frame: ScanFrame | null;
+  let bounds: [number, number, number, number] | null;
   let overlay: { show: ReturnType<typeof vi.fn>; setVisible: ReturnType<typeof vi.fn>; setOpacity: ReturnType<typeof vi.fn>; setDrawOrder: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> };
   const toasts: string[] = [];
   const framed: number[][] = [];
@@ -73,6 +74,7 @@ describe('image layer service', () => {
       loadOverlay: async () => ({ ImageLayerOverlay: function () { return overlay; } as never }),
       loadReproject: () => import('../src/app/imageReproject'),
       scanFrame: () => frame,
+      scanWorldBounds: () => bounds,
       slot: () => ({ append: () => undefined }) as never,
       frameBox: (...b) => framed.push(b),
       toast: (m) => toasts.push(m),
@@ -84,6 +86,7 @@ describe('image layer service', () => {
     toasts.length = 0;
     framed.length = 0;
     frame = { crs: crs(32612), sourceOrigin: [500000, 4100000, 100], layerOffset: [0, 0, 0], upAxis: 'z', sceneMinZ: 0, sceneMaxZ: 10 };
+    bounds = [500000, 4100000, 500050, 4100050];
     overlay = { show: vi.fn(), setVisible: vi.fn(), setOpacity: vi.fn(), setDrawOrder: vi.fn(), dispose: vi.fn() };
   });
 
@@ -107,6 +110,24 @@ describe('image layer service', () => {
     frame = { ...frame!, layerOffset: [5, 0, 0] };
     s.replace();
     expect(overlay.show).toHaveBeenCalledTimes(2);
+  });
+
+  it('says that an image does not meet the scan, and leaves the camera on the scan', async () => {
+    bounds = [506002, 4108002, 506050, 4108050];
+    frame = { ...frame!, layerOffset: [5, 0, 0] };
+    const s = service();
+    await s.open(tinyGeoTiff(32612) as File);
+    expect(overlay.show).toHaveBeenCalledTimes(1);
+    expect(framed).toEqual([]);
+    expect(toasts).toEqual(['ortho.tif lies outside the scan’s extent, 10.000 km away; check its georeferencing. Fit in its Layers row shows it.']);
+    expect((rows[0]!.state as { detail: string }).detail).toContain('outside the scan’s extent, 10.000 km away');
+    // The note follows the scan, and no message is given for an image that touches it.
+    bounds = [500002, 4100002, 500050, 4100050];
+    s.replace();
+    expect((rows[0]!.state as { detail: string }).detail).not.toContain('outside');
+    await s.open(tinyGeoTiff(32612) as File);
+    expect(framed).toHaveLength(1);
+    expect(toasts).toHaveLength(1);
   });
 
   it('hides the image with the reason when the frame stops matching', async () => {

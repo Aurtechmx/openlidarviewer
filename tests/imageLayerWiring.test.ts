@@ -89,6 +89,7 @@ describe('image layer service wiring', () => {
       sceneMinZ: 17,
       sceneMaxZ: 42,
     });
+    expect(deps.scanWorldBounds?.()).toEqual([500000, 4100000, 500100, 4100100]);
   });
 
   it('takes a scan with no placement offset at the origin, and a Y-up scan as Y-up', async () => {

@@ -37,6 +37,7 @@ export function imageLayers(shell: ImageLayerShell): ImageLayerService {
     loadOverlay: loadImageLayerOverlay,
     loadReproject: loadImageReproject,
     scanFrame: () => activeScanFrame(shell)?.frame ?? null,
+    scanWorldBounds: () => activeScanFrame(shell)?.worldBounds ?? null,
     slot: () => shell.inspector.imageLayerSlot,
     frameBox: (minX, minY, maxX, maxY, z) => shell.frameBox([minX, minY, z], [maxX, maxY, z]),
     toast: shell.toast,
