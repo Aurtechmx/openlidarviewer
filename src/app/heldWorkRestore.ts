@@ -214,6 +214,7 @@ async function targetsOf(held: HeldSessionWork, deps: SessionIoDeps): Promise<Ar
       if (ids.length === 0 || ids.includes(null)) continue;
       for (const id of ids) if (id && !out.includes(id)) out.push(id);
     }
+    for (const id of new Set((held.views ?? []).map((v) => liveOf(v.layerId)))) if (id && !out.includes(id)) out.push(id);
   }
   const stream = viewer.streamingCloud as Stream | null;
   const own = viewer.clouds().length > 0 ? streamRecordOf(stream) : null;
@@ -242,7 +243,7 @@ export async function restoreStoredHeldWork(json: string, deps: SessionIoDeps): 
   if (!work) return { placed: 0, rest: json };
   const slot: HeldWorkSlot = {
     get: () => work,
-    set: (next) => { work = next && next.measurements.length + next.annotations.length > 0 ? next : null; },
+    set: (next) => { work = next && next.measurements.length + next.annotations.length + (next.views?.length ?? 0) > 0 ? next : null; },
   };
   let placed = 0;
   for (const target of await targetsOf(work, deps)) {

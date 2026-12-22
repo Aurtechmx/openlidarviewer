@@ -31,6 +31,7 @@
 
 import { sessionContentFingerprint, sessionContentsDiffer } from './sourceFingerprint';
 import { parseResolvedCrs, type SerializedResolvedCrs } from './sessionCrs';
+import { isPreviewRecord } from './previewRecord';
 import type { WorkOwnership } from '../model/workOwnership';
 import type { Measurement } from '../render/measure/types';
 import type { Annotation } from '../render/annotate/types';
@@ -501,13 +502,18 @@ interface ListedView {
 /** The saved-view list with `views` added after it. A name already in the list gets a number. */
 export function withSavedViews<V extends ListedView>(list: readonly V[], views: readonly SavedView[]): Array<V | ListedView> {
   const out: Array<V | ListedView> = [...list];
+  const used = new Set(list.map((v) => v.name));
+  // The next number to try for each name, so many views with one name stay fast.
+  const next = new Map<string, number>();
   for (const { name, camera, ...state } of views) {
     let free = name;
-    let n = 2;
-    while (out.some((v) => v.name === free)) {
+    let n = next.get(name) ?? 2;
+    while (used.has(free)) {
       free = `${name} (${n})`;
       n++;
     }
+    next.set(name, n);
+    used.add(free);
     out.push({ name: free, pose: camera, state: buildViewState(state) });
   }
   return out;
@@ -525,10 +531,7 @@ export interface HeldSessionWork {
   readonly layers: readonly SessionLayerRecord[];
   readonly measurements: readonly Measurement[];
   readonly annotations: readonly Annotation[];
-  /**
-   * Views saved on a preview of a scan that is not open. Absent when there are
-   * none. The recovery journal's copy of the held work does not carry them.
-   */
+  /** Views saved on a scan that is not open. Absent when there are none. */
   readonly views?: readonly HeldView[];
 }
 
@@ -568,9 +571,11 @@ export function carryHeldSessionWork(
       newRec.set(r.layerId, same[0]!);
       continue;
     }
-    const placedH = r.sourceToProject[0] !== 0 || r.sourceToProject[1] !== 0
+    // Views and work of a streamed large file always go through its file origin.
+    const streamed = isPreviewRecord(r.layerId);
+    const placedH = streamed || r.sourceToProject[0] !== 0 || r.sourceToProject[1] !== 0
       || (r.sourceOrigin[0] === P1[0] && r.sourceOrigin[1] === P1[1]);
-    const placedV = r.sourceToProject[2] !== 0 || r.sourceOrigin[2] === P1[2];
+    const placedV = streamed || r.sourceToProject[2] !== 0 || r.sourceOrigin[2] === P1[2];
     let id = r.layerId;
     while (taken.has(id)) id = `${id}~held`;
     taken.add(id);
@@ -611,7 +616,10 @@ export function carryHeldSessionWork(
   const annotations = held.annotations.map((a) => owned(shiftAnnotation(a, shiftFor(a.owner))));
   const views = (held.views ?? []).flatMap(({ layerId, view }) => {
     const o = oldRec.get(layerId)?.sourceOrigin;
-    return o ? [shiftSavedView(view, [o[0] - P[0], o[1] - P[1], o[2] - P[2]])] : [];
+    const n = newRec.get(layerId);
+    if (!o || !n) return [];
+    const to = recordBase(n);
+    return [{ ...shiftSavedView(view, [o[0] - to[0], o[1] - to[1], o[2] - to[2]]), layerId: rename(layerId) }];
   });
   return { frame: added.length > 0 ? { projectOrigin: P, layers: [...frame.layers, ...added] } : frame, measurements, annotations, views };
 }

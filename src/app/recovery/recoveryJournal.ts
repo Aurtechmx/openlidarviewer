@@ -136,11 +136,17 @@ export function buildEntry(json: string, now: number, maxBytes = MAX_ENTRY_BYTES
   };
 }
 
-/** The ids of the measurements and annotations a held-work document carries. */
+/**
+ * The ids of the measurements and annotations a held-work document carries. A
+ * saved view has no id, so its scan, name and camera to the millimetre stand for it.
+ */
 export function heldWorkItemIds(json: string): string[] {
+  type View = { name?: unknown; layerId?: unknown; camera?: { position?: number[]; target?: number[] } };
   try {
-    const doc = JSON.parse(json) as { measurements?: Array<{ id?: unknown }>; annotations?: Array<{ id?: unknown }> };
-    return [...(doc.measurements ?? []), ...(doc.annotations ?? [])].map((x) => x?.id).filter((id): id is string => typeof id === 'string');
+    const doc = JSON.parse(json) as { measurements?: Array<{ id?: unknown }>; annotations?: Array<{ id?: unknown }>; views?: View[] };
+    const views = (doc.views ?? []).map((v) =>
+      JSON.stringify(['view', v?.layerId, v?.name, ...[...(v?.camera?.position ?? []), ...(v?.camera?.target ?? [])].map((c) => Math.round(c * 1000))]));
+    return [...[...(doc.measurements ?? []), ...(doc.annotations ?? [])].map((x) => x?.id).filter((id): id is string => typeof id === 'string'), ...views];
   } catch {
     return [];
   }
@@ -156,7 +162,7 @@ export function buildHeldWorkEntry(json: string, now: number, key = `held-work#$
   if (json.length > maxBytes || (json.length * 3 > maxBytes && new TextEncoder().encode(json).length > maxBytes)) {
     return { skip: 'too-large' };
   }
-  let doc: { measurements?: unknown[]; annotations?: unknown[]; projectFrame?: { layers?: Array<{ sourceName?: unknown }> } };
+  let doc: { measurements?: unknown[]; annotations?: unknown[]; views?: unknown[]; projectFrame?: { layers?: Array<{ sourceName?: unknown }> } };
   try {
     doc = JSON.parse(json);
   } catch {
@@ -164,12 +170,13 @@ export function buildHeldWorkEntry(json: string, now: number, key = `held-work#$
   }
   const measurements = doc.measurements?.length ?? 0;
   const annotations = doc.annotations?.length ?? 0;
-  if (measurements + annotations === 0) return { skip: 'no-work' };
+  const views = doc.views?.length ?? 0;
+  if (measurements + annotations + views === 0) return { skip: 'no-work' };
   const names = [...new Set((doc.projectFrame?.layers ?? []).map((l) => l?.sourceName).filter((n): n is string => typeof n === 'string' && n !== ''))];
   const fileName = (names.join(' and ') || 'a scan that is not open').slice(0, 200);
   // The summary holds a name only, so `fingerprintKey` reads it as no source.
   const summary = { fileName } as SessionScanSummary;
-  return { entry: { v: 1, key, savedAt: now, fileName, summary, measurements, annotations, views: 0, json, heldWork: true } };
+  return { entry: { v: 1, key, savedAt: now, fileName, summary, measurements, annotations, views, json, heldWork: true } };
 }
 
 /**

@@ -497,7 +497,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
 
   const offerRestore = (e: RecoveryEntry): void => {
     const restore: Action = e.heldWork
-      ? ['Restore previous work', () => void restoreHeldEntry(e), 'Place the saved measurements and annotations on this scan, after its source is checked.', 'go']
+      ? ['Restore previous work', () => void restoreHeldEntry(e), 'Place the saved measurements, annotations and views on this scan, after its source is checked.', 'go']
       : ['Restore previous work', () => void restoreEntry(e), 'Put the saved measurements, annotations, views and camera back on this file.', 'go'];
     showNotice(e.heldWork ? `This scan matches session work kept for it: ${describe(e)}.` : `This file matches your unsaved work: ${describe(e)}.`,
       [restore, [DISCARD, discard, DISCARD_TIP, 'risk'], [CLEAR, clearAll, CLEAR_TIP, 'risk']],

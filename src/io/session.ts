@@ -319,6 +319,8 @@ export interface ViewStateBundle {
 export interface SavedView extends Omit<ViewStateBundle, 'camera'> {
   name: string;
   camera: SavedCameraState;
+  /** The project-frame record of the scan a view was held for when the file was saved. Additive within v8. */
+  layerId?: string;
 }
 
 /** A serialised OpenLiDARViewer inspection session. */
@@ -653,6 +655,7 @@ function serializeSavedView(view: SavedView): SavedView {
   const pf = sanitizePointFilters(view.pointFilters);
   if (pf) doc.pointFilters = pf;
   if (view.clip) doc.clip = view.clip;
+  if (view.layerId) doc.layerId = view.layerId;
   return doc;
 }
 
@@ -1768,6 +1771,7 @@ function parseViews(v: unknown): SavedView[] {
     if (pointFilters) view.pointFilters = pointFilters;
     const clip = parseClipBox(item.clip);
     if (clip) view.clip = clip;
+    if (typeof item.layerId === 'string' && item.layerId.length > 0 && item.layerId.length <= 128) view.layerId = item.layerId;
     out.push(view);
   });
   return out;

@@ -27,7 +27,9 @@ import { createLayerIdentityService } from '../src/app/layerIdentityService';
 import { createViewBookmarks } from '../src/app/viewBookmarks';
 import type { AppContext, StoredView } from '../src/app/appContext';
 import { importSession as runImport, restoreHeldSessionWork, type SessionIoDeps } from '../src/app/sessionIo';
-import { restoreHeldWorkOntoStream } from '../src/app/heldWorkRestore';
+import { restoreHeldWorkOntoStream, restoreStoredHeldWork, storedHeldWorkMatchesOpen } from '../src/app/heldWorkRestore';
+import { heldWorkFromSession, heldWorkToJson } from '../src/app/heldWorkDoc';
+import { withSavedViews } from '../src/io/sessionFrame';
 import { heldSessionWork, holdSessionWork, clearPendingSessionRestore, markPendingSessionRestore, replaceWaitingSessions } from '../src/app/pendingSessionRestore';
 import { projectFrameInputFrom, sessionImportOrigins } from '../src/app/projectFrame';
 import { annotationsOwnedByActive, measurementsOwnedByActive, ownershipViewOf } from '../src/app/measurementOwnership';
@@ -234,7 +236,7 @@ function makeApp(opts: AppOptions) {
 
   let previewOrigin: V3 = [0, 0, 0];
   /** Open the file; `during` runs while the preview is up, then the build goes on or throws what it returns. */
-  const open = async (during: (o: V3) => Error | void | Promise<Error | void>, bytes = BYTES): Promise<void> => {
+  const open = async (during: (o: V3) => Error | void | Promise<Error | void>, bytes = BYTES, fname = NAME): Promise<void> => {
     const env = makeEnv(new ArrayBufferRangeSource(bytes));
     const build = env.runIndex;
     env.runIndex = async (req) => {
@@ -245,7 +247,7 @@ function makeApp(opts: AppOptions) {
       return build(req);
     };
     heavy.env = env;
-    await openScan(new File([bytes], NAME), deps);
+    await openScan(new File([bytes], fname), deps);
     // Restores that the open does not wait for.
     for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
   };
@@ -489,6 +491,9 @@ describe('the build is cancelled or fails', () => {
     expect(held.layers[0]).toBe(earlier.layers[0]);
     expect(held.measurements[0]).toBe(earlier.measurements[0]);
     expect(held.measurements.map((m) => m.id)).toEqual(['e', 'm']);
+    // Saved from there, the view is in the frame of the file, which a reader that ignores its scan can use.
+    const doc = a.save();
+    expect(doc.views.map((v) => add(v.camera.target, doc.origin))).toEqual([P1]);
     await a.open(() => quota());
     expectPlaced(a, a.sceneOrigin());
     expect(heldSessionWork()).toEqual(earlier);
@@ -932,6 +937,103 @@ describe('a session saved on the sample', () => {
   });
 });
 
+describe('a session saved with the sample active beside another static layer', () => {
+  const besideOther = async (): Promise<Doc> => {
+    const a = await app({ statics: [OTHER], sampleOrigin: [399990, 5199990, 50] });
+    await a.open((o) => { place(a, o); return quota(); });
+    const doc = a.save();
+    expect(doc.scanSummary?.fileName).toBe(NAME);
+    expect(doc.projectFrame?.layers.map((l) => l.sourceName).sort()).toEqual([NAME, OTHER.name]);
+    reset();
+    return doc;
+  };
+
+  it('puts the work of the sample on the finished scan once Apply anyway is chosen', async () => {
+    const doc = await besideOther();
+    const b = await app();
+    await b.open(() => {});
+    expect(await runImport(sessionFile(doc), {}, b.io)).toBe(false);
+    expect(b.toasts.at(-1)).toContain("This session's scan couldn't be fully verified");
+    expect(b.work.measure.getMeasurements()).toEqual([]);
+    expect(await runImport(sessionFile(doc), { skipScanConfirm: true }, b.io)).toBe(true);
+    await settled();
+    expectPlaced(b, b.sceneOrigin(), '', false);
+    expect(heldSessionWork()).toBeNull();
+    expect(b.toasts.join(' ')).not.toContain('waiting for');
+    expect(b.toasts.join(' ')).toContain('1 measurement and 1 annotation go on “big.las” once it is confirmed as the same file.');
+  });
+
+  it('keeps the work held when the file is not confirmed as the same one', async () => {
+    const doc = await besideOther();
+    const b = await app();
+    await b.open(() => {});
+    b.confirm.mockResolvedValue(false);
+    expect(await runImport(sessionFile(doc), { skipScanConfirm: true }, b.io)).toBe(true);
+    await settled();
+    expect(b.work.measure.getMeasurements()).toEqual([]);
+    expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['m']);
+  });
+});
+
+describe('the stored copy of held work', () => {
+  const viewOnly = (a: App) => (o: V3): void => { a.bookmarks.add({ pose: { position: sub(P2, o), target: sub(P1, o) } as StoredView['pose'] }); a.cancel(); };
+
+  it.each<[string, (a: App) => (o: V3) => void]>([['with its measurement and note', (a) => (o) => { place(a, o); a.cancel(); }], ['alone', viewOnly]])(
+    'holds a saved view %s', async (_what, during) => {
+      const a = await app();
+      await a.open(during(a));
+      const held = heldSessionWork()!;
+      expect(held.views).toHaveLength(1);
+      const back = heldWorkFromSession(sessionModule.parseSession(heldWorkToJson(held)))!;
+      expect(back.views).toEqual(held.views);
+      expect(back.layers.map((l) => l.layerId)).toEqual(held.layers.map((l) => l.layerId));
+      expect(back.measurements.map((m) => m.id)).toEqual(held.measurements.map((m) => m.id));
+    });
+
+  it('puts a view held alone back on its scan after a page reload', async () => {
+    const a = await app();
+    await a.open(viewOnly(a));
+    const json = heldWorkToJson(heldSessionWork()!);
+    reset();
+    const b = await app();
+    expect(await storedHeldWorkMatchesOpen(json, b.io)).toBe(false);
+    await b.open(() => {});
+    expect(await storedHeldWorkMatchesOpen(json, b.io)).toBe(true);
+    expect(await restoreStoredHeldWork(json, b.io)).toEqual({ placed: 1, rest: null });
+    expect(b.views().map((v) => add(v.pose.target, b.sceneOrigin()))).toEqual([P1]);
+  });
+
+  it('puts a view of a static layer back on that layer', async () => {
+    const layer = { layerId: 'saved', sourceName: OTHER.name, sourceOrigin: OTHER.origin, sourceToProject: [0, 0, 0] as V3, upAxis: 'z' as const };
+    const b = await app({ statics: [OTHER] });
+    const live = b.io.liveLayers!()[0]!;
+    const view = { name: 'V', camera: { position: [5, 6, 7], target: [1, 2, 3] } } as unknown as Doc['views'][number];
+    const json = heldWorkToJson({ upAxis: 'z', projectOrigin: OTHER.origin, layers: [{ ...layer, sourceFingerprint: live.fingerprint }], measurements: [], annotations: [], views: [{ layerId: 'saved', view }] });
+    expect(await storedHeldWorkMatchesOpen(json, b.io)).toBe(true);
+    expect(await restoreStoredHeldWork(json, b.io)).toEqual({ placed: 1, rest: null });
+    expect(b.views().map((v) => v.pose.target)).toEqual([[1, 2, 3]]);
+  });
+});
+
+describe('views added to the saved-view list', () => {
+  const view = (name: string): Doc['views'][number] => ({ name, camera: { position: [0, 0, 1], target: [0, 0, 0] } }) as unknown as Doc['views'][number];
+  const names = (list: string[], more: string[]): string[] => withSavedViews(list.map((name) => ({ name, pose: view(name).camera })), more.map(view)).map((v) => v.name);
+
+  it('take the first free number of their name', () => {
+    expect(names(['A', 'A (3)'], ['A', 'B', 'A', 'A (2)', 'A (2)', 'A', 'B']))
+      .toEqual(['A', 'A (3)', 'A (2)', 'B', 'A (4)', 'A (2) (2)', 'A (2) (3)', 'A (5)', 'B (2)']);
+  });
+
+  it('read each listed name once, however many share a name', () => {
+    let reads = 0;
+    const listed = { pose: view('A').camera, get name() { reads++; return 'A'; } };
+    const out = withSavedViews([listed], Array.from({ length: 200 }, () => view('A')));
+    expect(reads).toBe(1);
+    expect(new Set(out.map((v) => v.name)).size).toBe(201);
+    expect(out.at(-1)!.name).toBe('A (201)');
+  });
+});
+
 describe('a session saved beside a static layer after the build ended', () => {
   const staticWork = (a: App): void => {
     a.work.measure.getMeasurements().push({ id: 'old', kind: 'distance', name: 'D', closed: false, points: [[1, 2, 3], [4, 5, 6]] } as unknown as Measurement);
@@ -994,6 +1096,127 @@ describe('a session saved beside a static layer after the build ended', () => {
     const at = b.views().map((v) => add(v.pose.target, b.sceneOrigin()));
     expect(at).toContainEqual(add([1, 2, 3], OTHER.origin));
     expect(heldSessionWork()).toBeNull();
+  });
+
+  it.each<[string, boolean]>([['saved during the build and imported on the finished scan', true], ['saved on the finished scan and imported on the preview', false]])(
+    'applies the views of the open streamed scan when %s', async (_what, early) => {
+      const a = await app({ statics: [OTHER] });
+      let doc!: Doc;
+      await a.open((o) => { place(a, o); doc = a.save(); });
+      if (!early) doc = a.save();
+      reset();
+      const b = await app();
+      const load = async (): Promise<void> => { expect(await runImport(sessionFile(doc), {}, b.io)).toBe(true); };
+      await b.open(async () => { if (!early) await load(); });
+      if (early) await load();
+      await settled();
+      expect(b.views()).toHaveLength(1);
+      expect(heldSessionWork()).toBeNull();
+      expect(b.toasts.join(' ')).not.toMatch(/were not applied|waiting for/);
+    });
+
+  it('puts a view held after Cancel and saved over another scan back on the streamed scan', async () => {
+    const a = await app();
+    await a.open((o) => { place(a, o); a.cancel(); });
+    await a.openStatic(OTHER);
+    staticWork(a);
+    a.bookmarks.add({ pose: { position: [5, 6, 7], target: [1, 2, 3] } as StoredView['pose'] });
+    const doc = a.save();
+    reset();
+    const b = await app();
+    await b.open(() => {});
+    expect(await runImport(sessionFile(doc), {}, b.io)).toBe(true);
+    await settled();
+    expect(b.views().map((v) => add(v.pose.target, b.sceneOrigin()))).toEqual([P1]);
+    expect(heldSessionWork()?.views?.map((v) => v.view.camera.target)).toEqual([[1, 2, 3]]);
+  });
+
+  it.each<[string, boolean]>([['imported on one of them', false], ['imported with no scan open, before one opens', true]])(
+    'keeps the views of two streamed files, each for its own, %s', async (_what, first) => {
+      const a = await app();
+      await a.open((o) => { place(a, o); a.cancel(); });
+      await a.open((o) => { place(a, o, '2'); a.cancel(); }, lasBytes(50_000), 'second.las');
+      const doc = a.save();
+      expect(doc.views).toHaveLength(2);
+      reset();
+      const b = await app();
+      if (!first) await b.open(() => {});
+      expect(await runImport(sessionFile(doc), {}, b.io)).toBe(true);
+      if (first) expect(b.toasts.at(-1)).toContain('2 measurements, 2 annotations and 2 saved views wait for “big.las” and “second.las”: open each to place them.');
+      if (first) await b.open(() => {});
+      await settled();
+      expect(b.views().map((v) => add(v.pose.target, b.sceneOrigin()))).toEqual([P1]);
+      const held = heldSessionWork()!;
+      expect(held.measurements.map((m) => m.id)).toEqual(['m2']);
+      expect(held.views?.map((v) => held.layers.find((l) => l.layerId === v.layerId)?.sourceName)).toEqual(['second.las']);
+      expect(b.toasts.join(' ')).not.toContain('was cleared');
+    });
+
+  describe('a scan placed in X and Y only', () => {
+    /** The work of the static layer and one view of it, in a frame 10 m below its file origin. */
+    const planOnly = async (): Promise<Doc> => {
+      const a = await app({ statics: [OTHER] });
+      staticWork(a);
+      a.bookmarks.add({ pose: { position: [5, 6, 7], target: [1, 2, 3] } as StoredView['pose'] });
+      await a.open((o) => { a.work.measure.getMeasurements().push({ id: 'm', kind: 'distance', name: 'D', closed: false, points: [sub(P1, o), sub(P2, o)], ...pickMarks(a, a.viewer.streamingCloud) } as Measurement); a.cancel(); });
+      const doc = a.save();
+      const f = doc.projectFrame!;
+      const P: V3 = [f.projectOrigin[0], f.projectOrigin[1], 0];
+      reset();
+      return {
+        ...doc, origin: P,
+        projectFrame: { projectOrigin: P, layers: f.layers.map((l) => (l.sourceName === NAME ? { ...l, sourceToProject: sub(l.sourceOrigin, P) } : l)) },
+      } as Doc;
+    };
+    const expectBack = (b: App): void => {
+      const at = add([1, 2, 3], OTHER.origin);
+      expect(add(b.work.measure.getMeasurements().find((m) => m.id === 'old')!.points[0]!, b.sceneOrigin())).toEqual(at);
+      expect(b.views().map((v) => add(v.pose.target, b.sceneOrigin()))).toEqual([at]);
+      expect(heldSessionWork()?.views ?? []).toEqual([]);
+    };
+
+    it('gets its waiting view back at the height of its measurement', async () => {
+      const b = await app();
+      const doc = await planOnly();
+      await b.open(() => {});
+      expect(await runImport(sessionFile(doc), {}, b.io)).toBe(true);
+      await settled();
+      await b.openStatic(OTHER);
+      await settled();
+      expectBack(b);
+    });
+
+    it('gets it back at that height from a session saved while it waited', async () => {
+      const doc = await planOnly();
+      const b = await app();
+      await b.open(() => {});
+      expect(await runImport(sessionFile(doc), {}, b.io)).toBe(true);
+      await settled();
+      const work = heldSessionWork()!;
+      reset();
+      // Another static layer, so the held work has a frame to be written in.
+      const c = await app({ statics: [{ id: 's3', name: 'third.las', origin: [399000, 5199000, 40] }] });
+      holdSessionWork(work);
+      const again = c.save();
+      expect(again.views.map((v) => v.layerId)).toEqual([work.layers[0]!.layerId]);
+      reset();
+      const d = await app({ statics: [OTHER] });
+      expect(await runImport(sessionFile(again), {}, d.io)).toBe(true);
+      await settled();
+      expectBack(d);
+    });
+  });
+
+  it('keeps a view of a file that is open twice with the record it names', async () => {
+    const a = await app({ statics: [OTHER, { ...OTHER, id: 's2' }] });
+    const id = a.identity.stableIdFor('s1')!;
+    staticWork(a);
+    const doc = a.save();
+    const view = { name: 'V', camera: { position: [5, 6, 7], target: [1, 2, 3] }, layerId: id } as unknown as Doc['views'][number];
+    expect(await runImport(sessionFile({ ...doc, views: [view] }), {}, a.io)).toBe(true);
+    const held = heldSessionWork()!;
+    expect(held.views).toHaveLength(1);
+    expect(held.layers.map((l) => l.layerId)).toContain(held.views![0]!.layerId);
   });
 
   it('after Cancel, reads back on the static layer where it was', async () => {

@@ -273,6 +273,30 @@ describe('held session work found after a page reload', () => {
     expect(app.text()).toBe('');
   });
 
+  it('a copy with a saved view this page does not hold is kept', async () => {
+    const view = { name: 'V', layerId: 'l0', camera: { position: [1, 2, 3], target: [0, 0, 0] } };
+    const withView = (views: unknown[]): string => JSON.stringify({ ...JSON.parse(heldDoc(['m1'])), views });
+    const built = buildHeldWorkEntry(withView([view]), Date.now() - 60_000);
+    if (!('entry' in built)) throw new Error('fixture has no work');
+    const s = fakeStore([built.entry]);
+    const app = await start(s.store);
+    await app.hold(heldDoc(['m1']));
+    expect(s.held()).toHaveLength(2);
+    // The view held to within a micrometre is the same view.
+    await app.hold(withView([{ ...view, camera: { position: [1.0000001, 2, 3], target: [0, 0, 0] } }]));
+    expect(s.held()).toHaveLength(1);
+    expect(s.held()[0]!.views).toBe(1);
+  });
+
+  it('a copy that holds saved views alone is stored and announced with their count', async () => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    await app.hold(JSON.stringify({ ...JSON.parse(heldDoc([])), views: [{ name: 'V', layerId: 'l0', camera: { position: [1, 2, 3], target: [0, 0, 0] } }] }));
+    expect(s.held().map((e) => [e.measurements, e.annotations, e.views, e.fileName])).toEqual([[0, 0, 1, 'b.las']]);
+    const next = await start(s.store);
+    expect(next.text()).toMatch(/^Session work is waiting for its scan: 1 saved view on b\.las, /);
+  });
+
   it('a copy older than the age limit is deleted on boot and never offered', async () => {
     const s = fakeStore([bootEntry(['m1'], Date.now() - 8 * 24 * 60 * 60 * 1000)]);
     const app = await start(s.store);
