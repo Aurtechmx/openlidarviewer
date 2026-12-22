@@ -224,7 +224,7 @@ const cloudFacts = (over: Record<string, unknown> = {}): PointCloud =>
 
 describe('refusals', () => {
   const ok: GroundCompareFacts = {
-    sources: ['static'], owners: 1, cloud: cloudFacts(), classes: 'source', frameHeld: true, geographic: false, webMercator: false, elevation: null, lineLength: 10,
+    sources: ['static'], owners: 1, cloud: cloudFacts(), classes: 'source', frameHeld: true, geographic: false, mercator: false, elevation: null, lineLength: 10,
   };
   const cases: [GroundCompareReason, Partial<GroundCompareFacts>][] = [
     ['empty', { sources: [] }],
@@ -254,7 +254,8 @@ describe('refusals', () => {
     ['noGround', { cloud: cloudFacts({ classification: Uint8Array.of(1, 5, 6) }) }],
     ['moved', { frameHeld: false }],
     ['degrees', { geographic: true }],
-    ['mercator', { webMercator: true }],
+    ['mercator', { mercator: true }],
+    ['mercator', { mercator: true, geographic: true }],
     ['line', { lineLength: 0 }],
   ];
   it('accepts a whole local scan with the publisher’s class 2', () => expect(groundCompareRefusal(ok)).toBeNull());
@@ -264,10 +265,11 @@ describe('refusals', () => {
   });
 });
 
+const METRE_CRS = { kind: 'projected', name: 'EPSG', linearUnit: 'metre', linearUnitToMetres: 1 };
 const DEPTH_CRS = { kind: 'projected', name: 'UTM 12N', epsg: 26912, linearUnit: 'metre', linearUnitToMetres: 1, verticalEpsg: 6357, verticalDatum: 'NAVD88 depth', verticalAxisDown: true };
 
 /** One scan on a real seam, the section read as the dock reads it. */
-function rig() {
+function rig(crs: unknown = null) {
   const xyz = lattice((x) => (x > 8 && x < 12 ? 5 : 0), 0.4);
   const n = xyz.length / 3;
   const classification = Uint8Array.from({ length: n }, (_, i) => (xyz[i * 3]! > 14 ? 6 : 2));
@@ -283,7 +285,7 @@ function rig() {
   });
   const cloud = cloudFacts({ pointCount: n, classification, classificationFlags, classificationProvenance: 'source' });
   const state = {
-    epoch: 0, vertical: 1, metres: 1, crs: null as unknown, refused: false, reads: 0, cloud: null as unknown, layer, corridor: 1,
+    epoch: 0, vertical: 1, metres: 1, crs, refused: false, reads: 0, cloud: null as unknown, layer, corridor: 1,
   };
   const m = { id: 'p1', kind: 'profile', points: [[0, 0, 0], [20, 0, 0]] };
   const ports = {
@@ -360,6 +362,11 @@ describe('compareSectionGround', () => {
     expect(shown.stale()).toBeNull();
     change(shown);
     expect(shown.stale()).toBe(GROUND_COMPARE_REASONS[why]);
+  });
+
+  it.each([3857, 3395])('refuses a scan in EPSG:%i, whose lengths are not ground lengths', async (epsg) => {
+    const r = rig({ ...METRE_CRS, epsg });
+    await expect(r.compare()).rejects.toThrow(GROUND_COMPARE_REASONS.mercator);
   });
 
   it('does not write a comparison that changed while the files were made', async () => {

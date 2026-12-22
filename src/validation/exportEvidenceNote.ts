@@ -101,7 +101,7 @@ export function unverifiedUnitsCaveat(unitsVerified: boolean): string {
 export function geographicRefusalCaveat(geographic: boolean): string {
   if (!geographic) return '';
   return (
-    ' Geographic CRS (degrees), Web Mercator grid or geocentric frame: X/Y are ' +
+    ' Geographic CRS (degrees), Web or World Mercator grid or geocentric frame: X/Y are ' +
     'not ground metres, so lengths, areas, grades, angles, profiles and volumes ' +
     'are not available and are left empty. Heights are kept. Reproject to a ' +
     'projected CRS for measurement work.'

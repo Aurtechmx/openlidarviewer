@@ -199,7 +199,7 @@ When a figure cannot be backed up, OLV withholds it instead of writing 0. It is 
 
 - A polygon that crosses itself or collapses to a line has no area.
 - On a scan in degrees, every measurement except a height is marked as not a distance.
-- Web Mercator (EPSG:3857) grid metres are not ground metres, so Measure refuses it.
+- Web Mercator (EPSG:3857) and World Mercator (EPSG:3395) grid metres are not ground metres, so Measure refuses both.
 - A length on a scan whose scale is not confirmed as metres is labelled in source units, never in metres.
 
 The full list, the up-axis rules and the bearing and unit conventions are in [usage.md](usage.md#when-a-measurement-reports-no-number). Measurement is for visual inspection; see [limitations.md](limitations.md).

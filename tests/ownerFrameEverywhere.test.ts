@@ -6,7 +6,7 @@
  *
  * The first block covers one case per output that used to borrow the active
  * scan's context. The second block swaps the active and owning scans across
- * UTM, geographic, Web Mercator and geocentric frames for every measurement
+ * UTM, geographic, Web and World Mercator and geocentric frames for every measurement
  * output: CSV, GeoJSON, KML, integrity report and PDF.
  */
 
@@ -41,6 +41,7 @@ const utm: CrsInfo = { source: 'wkt', name: 'WGS 84 / UTM zone 12N', epsg: 32612
 const usFt = 1200 / 3937;
 const foot: CrsInfo = { ...utm, name: 'NAD83 / Colorado North (ftUS)', epsg: 2231, linearUnit: 'us-survey-foot', linearUnitToMetres: usFt, verticalUnitToMetres: usFt };
 const mercator: CrsInfo = { ...utm, name: 'WGS 84 / Pseudo-Mercator', epsg: 3857 };
+const worldMercator: CrsInfo = { ...utm, name: 'WGS 84 / World Mercator', epsg: 3395 };
 const geocentric: CrsInfo = { ...utm, name: 'WGS 84 geocentric', epsg: 4978, geocentric: true } as CrsInfo;
 const geographic: CrsInfo = { source: 'wkt', name: 'WGS 84', epsg: 4326, linearUnit: 'unknown', linearUnitToMetres: 1, verticalUnitToMetres: 1, isGeographic: true };
 
@@ -239,6 +240,7 @@ const FRAMES: ReadonlyArray<readonly [string, CrsInfo]> = [
   ['UTM', utm],
   ['geographic', geographic],
   ['Web Mercator', mercator],
+  ['World Mercator', worldMercator],
   ['geocentric', geocentric],
 ];
 
@@ -248,11 +250,12 @@ function expected(crs: CrsInfo): { distance: boolean; height: boolean } {
   return { distance: !ctx.horizontalMetricRefused, height: !ctx.verticalMetricRefused };
 }
 
-describe('owner and active frames swapped across UTM, geographic, Web Mercator and geocentric', () => {
+describe('owner and active frames swapped across UTM, geographic, Web and World Mercator and geocentric', () => {
   test('the canonical permissions per frame', () => {
     expect(expected(utm)).toEqual({ distance: true, height: true });
     expect(expected(geographic)).toEqual({ distance: false, height: true });
     expect(expected(mercator)).toEqual({ distance: false, height: true });
+    expect(expected(worldMercator)).toEqual({ distance: false, height: true });
     expect(expected(geocentric)).toEqual({ distance: false, height: false });
   });
 

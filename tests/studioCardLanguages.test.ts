@@ -39,7 +39,7 @@ import { restyleNumbers } from '../src/i18n/numberStyle';
 import { STUDIO_CARD_TEXT } from '../src/i18n/deliverables/studioCard';
 import { EXPORT_LANGUAGES, languageInfo, type ExportLanguage } from '../src/i18n/languages';
 import { DERIVED_COLOR_NOTE, CLASSIFICATION_COLOR_NOTE } from '../src/render/colorModeProvenance';
-import { GEOCENTRIC_REASON, WEB_MERCATOR_REASON } from '../src/geo/CrsValidation';
+import { GEOCENTRIC_REASON, WEB_MERCATOR_REASON, mercatorGridReason } from '../src/geo/CrsValidation';
 
 const OTHERS = EXPORT_LANGUAGES.map((l) => l.id).filter((id) => id !== 'en');
 const UTM: CrsInfo = { source: 'epsg', name: 'WGS 84 / UTM zone 15N', epsg: 32615, linearUnit: 'metre', linearUnitToMetres: 1, isGeographic: false };
@@ -76,6 +76,7 @@ function syntheticCard(): ScanReportData {
     { label: 'Classification', value: 'Present, classified (51.0 % coverage of the display sample)' },
     { label: 'Classification', value: 'Present, unclassified (0.0 % coverage)' },
     { label: 'Units', value: `Not ground metres. ${WEB_MERCATOR_REASON}` },
+    ...(['World Mercator', 'PDC Mercator', 'Mercator 41'] as const).map((grid) => ({ label: 'Units', value: `Not ground metres. ${mercatorGridReason(grid)}` })),
     { label: 'Units', value: `Not ground metres. ${GEOCENTRIC_REASON}` },
     { label: 'Z range', value: MIXED_VERTICAL_FRAME_NOTE },
     { label: 'Colour', value: DERIVED_COLOR_NOTE },

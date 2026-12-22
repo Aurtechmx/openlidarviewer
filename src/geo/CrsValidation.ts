@@ -34,11 +34,12 @@
  *       to measure" prompt.
  *
  *   `grid-only`
- *       Web Mercator (EPSG:3857 and its aliases). The grid has a metre unit
- *       but a grid metre is not a ground metre: the scale grows as 1/cos φ,
- *       so a 100-unit segment at 60° N is about 50 m on the ground. Horizontal
- *       lengths, areas, slopes and volumes are refused; a pure height
- *       difference (the vertical axis) stays available.
+ *       Web Mercator (EPSG:3857 and its aliases), World Mercator (EPSG:3395)
+ *       and the ocean-wide Mercator grids (`mercatorGridOf`). The grid has a
+ *       metre unit but a grid metre is not a ground metre: the scale grows as
+ *       1/cos φ, so a 100-unit segment at 60° N is about 50 m on the ground.
+ *       Horizontal lengths, areas, slopes and volumes are refused; a pure
+ *       height difference (the vertical axis) stays available.
  *
  *   `unsupported-frame`
  *       Geocentric (Earth-centred Cartesian) CRS. X/Y are not a ground plane
@@ -72,12 +73,58 @@ const WEB_MERCATOR_EPSG: ReadonlySet<number> = new Set([3857, 900913, 3785, 1021
 
 /**
  * Whether `crs` is Web Mercator: a known code, or a WKT / name that says
- * Pseudo-Mercator or Popular Visualisation.
+ * Pseudo-Mercator, Popular Visualisation, Google Maps Global Mercator or, as
+ * Esri writes it, Web_Mercator.
  */
 export function isWebMercator(crs: Pick<ResolvedCrs, 'epsg' | 'name' | 'wkt'>): boolean {
   if (crs.epsg !== undefined && WEB_MERCATOR_EPSG.has(crs.epsg)) return true;
   const text = `${crs.name} ${crs.wkt ?? ''}`.toLowerCase();
-  return /pseudo[ -_]?mercator|popular[ _]visuali[sz]ation/.test(text);
+  return /pseudo[ -_]?mercator|(?:web|google maps global)[ _]mercator|popular[ _]visuali[sz]ation/.test(text);
+}
+
+/** A Mercator grid whose metres are not ground metres, by the name its refusal gives. */
+export type MercatorGrid = 'Web Mercator' | 'World Mercator' | 'PDC Mercator' | 'Mercator 41';
+
+/**
+ * The Mercator grids, other than Web Mercator, that cover an ocean or the
+ * world. Over its EPSG area of use the grid scale runs from 1.00 to 9.54 on
+ * World Mercator (3395; Esri 54004, and 53004 on a sphere), 1.00 to 2.52 on
+ * PDC Mercator (3832, formerly 3349) and 0.83 to 1.51 on Mercator 41 (3994,
+ * formerly 3752). The Mercator grids made for one area stay within 1% of true
+ * scale (NEIEZ 3000 to 3002 and 5329 to 5331, Brazil 5641), or 9% on the
+ * Caspian Sea (3388), and are not listed. Figures are from PROJ 9.8.1.
+ */
+const WIDE_MERCATOR_GRIDS: ReadonlyArray<{ readonly grid: MercatorGrid; readonly codes: readonly number[]; readonly name: RegExp }> = [
+  { grid: 'World Mercator', codes: [3395, 54004, 53004], name: /(?:^|[^a-z])(?:world|sphere)[ _]mercator(?![a-z])/im },
+  { grid: 'PDC Mercator', codes: [3832, 3349], name: /(?:^|[^a-z])pdc[ _]mercator(?![a-z])/im },
+  { grid: 'Mercator 41', codes: [3994, 3752], name: /wgs[ _](?:19)?84[ _/]+mercator[ _]41(?!\d)/i },
+];
+
+/**
+ * Whether a WKT is World Mercator by its parameters, whatever its name: a
+ * normal-aspect Mercator with scale 1 on the equator, longitude 0 and no false
+ * origin. A grid made for one area has an origin or a scale of its own.
+ */
+function hasWorldMercatorParameters(wkt: string): boolean {
+  if (!/(?:PROJECTION|METHOD)\s*\[\s*"Mercator(?:_[12]SP| \(variant [AB]\))?"/i.test(wkt)) return false;
+  // A BOUNDCRS lists the parameters of its datum shift after the projection's.
+  return [...wkt.split(/ABRIDGEDTRANSFORMATION/i)[0]!.matchAll(/PARAMETER\s*\[\s*"([^"]*)"\s*,\s*([^\s,\]]+)/gi)]
+    .every(([, name, value]) => Number(value) === (/scale/i.test(name!) ? 1 : 0));
+}
+
+/**
+ * The Mercator grid of `crs` when its metres are not ground metres, or null.
+ * Names are read from the CRS name and the projected CRS in the WKT. A
+ * transverse or oblique Mercator grid, and a Mercator grid made for one area,
+ * give null.
+ */
+export function mercatorGridOf(crs: Pick<ResolvedCrs, 'epsg' | 'name' | 'wkt'>): MercatorGrid | null {
+  if (isWebMercator(crs)) return 'Web Mercator';
+  const { epsg, wkt = '' } = crs;
+  const names = `${crs.name}\n${/PROJ(?:CS|CRS|ECTEDCRS)\s*\[\s*"([^"]*)"/i.exec(wkt)?.[1] ?? ''}`;
+  const known = WIDE_MERCATOR_GRIDS.find((g) => (epsg !== undefined && g.codes.includes(epsg)) || g.name.test(names));
+  if (known) return known.grid;
+  return hasWorldMercatorParameters(wkt) ? 'World Mercator' : null;
 }
 
 /**
@@ -93,9 +140,12 @@ export function isWorldMapGrid(crs: Pick<ResolvedCrs, 'epsg' | 'name' | 'wkt'>):
   return crs.epsg === 3395 || /mercator|cylindrical|plate[ _]carr|mollweide|robinson|equal[ _]earth/i.test(text);
 }
 
+/** The refusal reason for a Mercator grid. */
+export const mercatorGridReason = <G extends MercatorGrid>(grid: G) =>
+  `${grid} grid units are not ground metres (the scale grows with latitude), so horizontal lengths, areas, slopes and volumes are refused.` as const;
+
 /** The refusal reason for a Web Mercator grid. */
-export const WEB_MERCATOR_REASON =
-  'Web Mercator grid units are not ground metres (the scale grows with latitude), so horizontal lengths, areas, slopes and volumes are refused.';
+export const WEB_MERCATOR_REASON = mercatorGridReason('Web Mercator');
 
 /** The refusal reason for a geocentric frame. */
 export const GEOCENTRIC_REASON =
@@ -182,14 +232,15 @@ export function validateCrsForMeasurement(
   }
 
   switch (crs.kind) {
-    case 'projected':
-      if (isWebMercator(crs)) {
+    case 'projected': {
+      const mercator = mercatorGridOf(crs);
+      if (mercator !== null) {
         return {
           validity: 'grid-only',
           severity: 'block',
           canDisplayMetric: false,
           canSaveMeasurement: false,
-          reason: WEB_MERCATOR_REASON,
+          reason: mercatorGridReason(mercator),
           suggestion: 'Reproject to a conformal local CRS (UTM, state plane) before measuring.',
         };
       }
@@ -214,6 +265,7 @@ export function validateCrsForMeasurement(
         reason: `Projected CRS with linear unit ${crs.linearUnitByFactor ? `of ${crs.linearUnitToMetres} m` : crs.linearUnit}.`,
         suggestion: '',
       };
+    }
 
     case 'local':
       // A local or engineering frame with no declared unit gives no metres:

@@ -78,7 +78,7 @@ function sourceFor(
   }
   if (!ctx.linearUnitKnown) return no('The scan does not state a usable length unit, so the grid cannot be sized.');
   if (ctx.horizontalMetricRefused) {
-    return no('Horizontal distances in this coordinate system are not ground distances (Web Mercator for example). Reproject the scan to a local one.');
+    return no('Horizontal distances in this coordinate system are not ground distances (Web or World Mercator for example). Reproject the scan to a local one.');
   }
   return { cloud: cloud as StreamingPointCloud, decoder, metresPerUnit: ctx.linearUnitToMetres };
 }

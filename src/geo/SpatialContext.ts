@@ -46,8 +46,8 @@ import type { CrsInfo, CrsLinearUnit } from '../io/crs';
 import { crsDefinitionKey } from '../io/crs';
 import type { CrsKind, CrsSource, ResolvedCrs } from './CoordinateTypes';
 import { isLinearUnitKnown, resolvedFromCrsInfo, unknownCrs } from './CoordinateTypes';
-import type { CrsValidity, CrsValiditySeverity } from './CrsValidation';
-import { GEOCENTRIC_REASON, WEB_MERCATOR_REASON, refusesHorizontalGround, validateCrsForMeasurement } from './CrsValidation';
+import type { CrsValidity, CrsValiditySeverity, MercatorGrid } from './CrsValidation';
+import { GEOCENTRIC_REASON, mercatorGridOf, mercatorGridReason, refusesHorizontalGround, validateCrsForMeasurement } from './CrsValidation';
 import type { VerticalReference } from './height';
 import { HEIGHT_UNIT_GAP_SUFFIX, verticalReferenceFromDatum } from './height';
 import type { LayerSpatialTransform, ProjectSpatialFrame } from './ProjectSpatialFrame';
@@ -166,8 +166,8 @@ export interface SpatialContext {
   readonly verticalAxisDown: boolean;
   /**
    * Whether horizontal ground metrics (lengths, areas, grades, volumes) are
-   * refused while heights stay available: a geographic (degree) CRS, a Web
-   * Mercator grid, or a geocentric frame. The Measure tool's horizontal
+   * refused while heights stay available: a geographic (degree) CRS, a Web or
+   * World Mercator grid, or a geocentric frame. The Measure tool's horizontal
    * refusal reads this one flag.
    */
   readonly horizontalMetricRefused: boolean;
@@ -199,6 +199,8 @@ export interface SpatialContext {
   // ── Known / unknown status (the CrsValidation ladder verdict) ────────────
   /** The metric-safety ladder verdict for this CRS. */
   readonly metricValidity: CrsValidity;
+  /** The grid a `'grid-only'` verdict is about, for the texts that name it. Absent on every other verdict. */
+  readonly mercatorGrid?: MercatorGrid;
   /** UI severity of that verdict — `'ok'` is silent, else a badge. */
   readonly metricSeverity: CrsValiditySeverity;
 
@@ -272,6 +274,7 @@ export function spatialContextFrom(
   }
 
   const verdict = validateCrsForMeasurement(resolved);
+  const mercatorGrid = verdict.validity === 'grid-only' ? mercatorGridOf(resolved) : null;
   const linearUnitKnown = isLinearUnitKnown(resolved);
 
   // THE gate: unit must be real AND the ladder must permit a metric headline.
@@ -339,6 +342,7 @@ export function spatialContextFrom(
     sourceToProject: layerTransform?.sourceToProject,
 
     metricValidity: verdict.validity,
+    ...(mercatorGrid !== null ? { mercatorGrid } : {}),
     metricSeverity: verdict.severity,
 
     metricClaimsPermitted,
@@ -367,12 +371,12 @@ export const DEPTH_AXIS_REFUSAL =
 /**
  * Why horizontal ground metrics (extents in metres, densities in pts/m²) are
  * refused on a frame that names a metre unit, or `null`: a geocentric frame
- * has no ground plane, and a Web Mercator grid's metres grow with latitude.
+ * has no ground plane, and a Web or World Mercator grid's metres grow with latitude.
  * A geographic frame is refused by its unknown linear unit instead.
  */
 export function horizontalGroundRefusal(ctx: SpatialContext): string | null {
   if (ctx.kind === 'geocentric') return GEOCENTRIC_REASON;
-  if (ctx.metricValidity === 'grid-only') return WEB_MERCATOR_REASON;
+  if (ctx.metricValidity === 'grid-only') return mercatorGridReason(ctx.mercatorGrid ?? 'Web Mercator');
   return null;
 }
 
@@ -409,7 +413,8 @@ export function heightUnitsPermitted(ctx: SpatialContext): boolean {
  * computed, except that terrain analysis may take a Web Mercator grid through
  * `webMercatorGroundScale`: it applies the ellipsoidal ground scale at the
  * scan's latitude and refuses when that scale changes too much across it
- * (`horizontalScale.ts`).
+ * (`horizontalScale.ts`). That scale is Web Mercator's own, so World Mercator
+ * and the ocean-wide Mercator grids are refused there too.
  */
 export function elevationWorkflowRefusal(
   ctx: SpatialContext,
@@ -418,7 +423,8 @@ export function elevationWorkflowRefusal(
 ): string | null {
   if (ctx.kind === 'geocentric') return GEOCENTRIC_REASON;
   if (ctx.verticalAxisDown) return DEPTH_AXIS_REFUSAL;
-  if (ctx.metricValidity === 'grid-only' && options.webMercatorGroundScale !== true) return WEB_MERCATOR_REASON;
+  const grid = ctx.mercatorGrid ?? 'Web Mercator';
+  if (ctx.metricValidity === 'grid-only' && !(options.webMercatorGroundScale === true && grid === 'Web Mercator')) return mercatorGridReason(grid);
   return null;
 }
 
@@ -519,6 +525,7 @@ export function heightScale(ctx: SpatialContext, horizontalKnown: boolean): { re
  * `undefined` when none is resolved. A Web Mercator grid has none of its own:
  * its ground scale is the one the last terrain analysis used at the scan's
  * latitude (`lastWebMercatorGroundScale`), so until one has run it is unresolved.
+ * The other Mercator grids are not analysed, so theirs stays unresolved.
  */
 export function resolvedHorizontalUnitToMetres(ctx: SpatialContext, lastWebMercatorGroundScale: number | null): number | undefined {
   if (ctx.metricValidity === 'grid-only') return lastWebMercatorGroundScale ?? undefined;

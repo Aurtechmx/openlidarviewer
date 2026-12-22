@@ -196,7 +196,7 @@ export function gradeMeasurement(input: MeasurementTrustInput): MeasurementTrust
   // permits (a height) is certified by a declared vertical unit alone.
   if (input.frameGeographic === true) {
     if (!geographicRefusal && !verticalRefusal && input.verticalUnitKnown !== true) {
-      reasons.push('Geographic CRS with no declared vertical unit. Heights are in the source file’s units, not verified metres.');
+      reasons.push('This CRS has no declared vertical unit. Heights are in the source file’s units, not verified metres.');
       if (grade === 'green') grade = 'yellow';
     }
   } else if (!input.crsKnown) {
@@ -237,7 +237,7 @@ export function gradeMeasurement(input: MeasurementTrustInput): MeasurementTrust
   if (upUnresolved) caption = 'Unverified: this layer has no resolved up axis';
   else if (upConflict) caption = 'Unverified: the points sit on layers with different up axes';
   else if (verticalRefusal) caption = 'Unverified: this frame has no local vertical (geocentric or depth-down)';
-  else if (geographicRefusal) caption = 'Unverified: degrees are not distances (geographic CRS)';
+  else if (geographicRefusal) caption = 'Unverified: degrees or map grid units are not ground distances';
   else if (scaleRefusal) caption = 'Unverified: the height unit could not be interpreted';
   else if (grade === 'green') caption = 'Supported: close to measured points';
   else if (grade === 'yellow' && onCentroid) caption = 'Caution: snapped to the reduced display sample, not returns';

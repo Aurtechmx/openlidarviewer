@@ -20,8 +20,8 @@ export interface SourceStepFrame {
   readonly horizontalToMetres: number | null;
   readonly verticalToMetres: number | null;
   readonly upAxis: 'y' | 'z';
-  /** A Web Mercator grid, whose ground axes have a unit of no single size on the ground. */
-  readonly webMercator?: boolean;
+  /** A Web or World Mercator grid, whose ground axes have a unit of no single size on the ground. */
+  readonly mercator?: boolean;
 }
 
 /** The coarsest axis of a source step. */
@@ -49,21 +49,21 @@ export function sourceCoordinateStep(s: SourceFloat32Step, frame: SourceStepFram
     const metres = factor === null ? null : step * factor;
     if (out && (metres ?? step) <= (out.metres ?? out.step)) continue;
     out = { axis: AXES[i]!, step, unit: degrees ? 'degrees' : factor === null ? 'units' : verticalUnitLabel(factor), metres,
-      ...(i !== up && metres === null && frame.webMercator ? { variesWithLatitude: true as const } : {}) };
+      ...(i !== up && metres === null && frame.mercator ? { variesWithLatitude: true as const } : {}) };
   }
   return out!;
 }
 
 /** The frame of a source's own coordinates, for {@link sourceCoordinateStep}. */
 function sourceStepFrame(ctx: SpatialContext, upAxis: 'y' | 'z'): SourceStepFrame {
-  // A geocentric axis is in metres; a Web Mercator grid unit is not a ground metre.
+  // A geocentric axis is in metres; a Web or World Mercator grid unit is not a ground metre.
   const known = ctx.linearUnitKnown && (ctx.kind === 'geocentric' || !ctx.horizontalMetricRefused);
   return {
     geographic: ctx.isGeographic,
     horizontalToMetres: known ? ctx.linearUnitToMetres : null,
     verticalToMetres: verticalMetresPerUnit(ctx, 'horizontal-when-known') ?? null,
     upAxis,
-    webMercator: ctx.metricValidity === 'grid-only',
+    mercator: ctx.metricValidity === 'grid-only',
   };
 }
 

@@ -23,7 +23,7 @@ The colour modes, Eye Dome Lighting, adaptive point sizing and both the WebGPU a
 
 While a COPC scan is open, a panel shows the load phase (detecting, reading metadata, reading hierarchy, loading the coarse view, refining, ready), the live node and point counts, and the cache size. A view that could not load shows an exclamation mark on Load.
 
-The scan summary's Extent row gives width × depth × height in metres when the CRS states its units, so a foot CRS is converted, as the Root node spacing row is. A Web Mercator or geocentric CRS keeps width and depth in source units, because its metres are not ground metres, and a geocentric Z span is not a height. With no stated unit the extent stays in source units and says so. The row's tooltip gives the reason.
+The scan summary's Extent row gives width × depth × height in metres when the CRS states its units, so a foot CRS is converted, as the Root node spacing row is. A Web Mercator, World Mercator or geocentric CRS keeps width and depth in source units, because its metres are not ground metres, and a geocentric Z span is not a height. With no stated unit the extent stays in source units and says so. The row's tooltip gives the reason.
 
 The controls:
 
