@@ -7,7 +7,7 @@
  * Protocol: docs/validation/holdout-interval-coverage-protocol.json. Each mode
  * writes one result file (see `write`). Skipped in the normal unit run.
  */
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import {
   leaveOneOutTruth, runTrial, type CoverageScenario, type FieldFamily, type TrialResiduals,
@@ -113,6 +113,7 @@ describe.skipIf(MODE !== 'dev')('reliability interval coverage, development scen
       protocol: 'docs/validation/holdout-interval-coverage-protocol.json',
       set: 'development', family: 'gaussian', scenarios: DEV_SCENARIOS, ...r,
     });
+    expect(r.trialRecords).toHaveLength(r.trials);
   }, 3_600_000);
 });
 
@@ -130,5 +131,6 @@ describe.skipIf(MODE !== 'heldout')('reliability interval coverage, held-out sce
       set: 'held-out', family: 'exponential', passRange: { coveredMin: a, coveredMax: b },
       result: pass ? 'PASS' : 'FAIL', ...r,
     });
+    expect(r.trialRecords).toHaveLength(r.trials);
   }, 3_600_000);
 });

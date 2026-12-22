@@ -293,8 +293,10 @@ export interface CorrectionUnit {
   readonly metresPerUnit: number;
 }
 
+const METRES: CorrectionUnit = { label: 'm', metresPerUnit: 1 };
+
 /** The correction as plain lines, for the panel, the metadata file and the package. */
-export function verticalCorrectionLines(vc: VerticalCorrection, unit: CorrectionUnit = { label: 'm', metresPerUnit: 1 }): string[] {
+export function verticalCorrectionLines(vc: VerticalCorrection, unit: CorrectionUnit = METRES): string[] {
   const k = unit.metresPerUnit > 0 && Number.isFinite(unit.metresPerUnit) ? unit.metresPerUnit : 1;
   const t = (vc.offsetM / k).toFixed(3);
   const signed = Number(t) === 0 ? (0).toFixed(3) : Number(t) > 0 ? `+${t}` : t;

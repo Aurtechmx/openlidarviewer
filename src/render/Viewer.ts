@@ -3737,12 +3737,11 @@ export class Viewer {
    * follower already frames exactly what is on screen. OrbitControls keep
    * driving the perspective camera, which drives the follower's zoom.
    */
-  setOrthographic(on: boolean): boolean {
-    if (this._orthographic === on) return true;
+  setOrthographic(on: boolean): void {
+    if (this._orthographic === on) return;
     this._orthographic = on;
     this._syncActiveCamera();
     this.requestFrame();
-    return true;
   }
 
   /**

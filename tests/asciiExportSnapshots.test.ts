@@ -123,7 +123,9 @@ const digestsOf = (o: Record<string, string>): Record<string, string> =>
 describe('ASCII writers match the recorded output', () => {
   if (process.env.WRITE_ASCII_SNAPSHOTS === '1') {
     it('writes the digest file', () => {
-      writeFileSync(SNAPSHOT, JSON.stringify(digestsOf(outputs()), null, 1) + '\n');
+      const digests = digestsOf(outputs());
+      writeFileSync(SNAPSHOT, JSON.stringify(digests, null, 1) + '\n');
+      expect(JSON.parse(readFileSync(SNAPSHOT, 'utf8'))).toEqual(digests);
     });
     return;
   }

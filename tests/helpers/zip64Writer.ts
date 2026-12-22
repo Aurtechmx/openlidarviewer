@@ -210,8 +210,8 @@ export class SparseBlob {
     return new SparseBlob(this.segments, e - s, this.base + s);
   }
 
-  async arrayBuffer(): Promise<ArrayBuffer> {
-    if (this.size > SPARSE_READ_MAX) throw new Error(`Sparse blob read of ${this.size} bytes is too large for a test.`);
+  arrayBuffer(): Promise<ArrayBuffer> {
+    if (this.size > SPARSE_READ_MAX) return Promise.reject(new Error(`Sparse blob read of ${this.size} bytes is too large for a test.`));
     const out = new Uint8Array(this.size);
     const end = this.base + this.size;
     for (const seg of this.segments) {
@@ -221,7 +221,7 @@ export class SparseBlob {
       const to = Math.min(segEnd, end);
       out.set(seg.bytes.subarray(from - seg.offset, to - seg.offset), from - this.base);
     }
-    return out.buffer;
+    return Promise.resolve(out.buffer);
   }
 
   /** This stand-in typed as the Blob the reader takes. */

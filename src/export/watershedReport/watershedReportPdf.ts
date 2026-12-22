@@ -395,7 +395,7 @@ export async function renderWatershedReport(
   // Where a portrait map page's text starts, from the foot of the page.
   const textTop = (base: number, step: number, attempt: number): number => pageH * (base + step * attempt);
 
-  await drawCover(doc, model, opts, fonts);
+  drawCover(doc, model, opts, fonts);
   tag('cover', null);
   await onePage(doc, async (sc) => {
     const c = start(SPINE_ID.guide, 'spine.guideMap', footReport);
@@ -452,7 +452,7 @@ function sideBySide(c: PageCursor): { map: PageCursor; text: PageCursor } {
 
 // --- Cover ----------------------------------------------------------------------
 
-async function drawCover(doc: PDFDocument, model: WatershedReportModel, opts: WatershedReportOptions, fonts: ReportFonts): Promise<void> {
+function drawCover(doc: PDFDocument, model: WatershedReportModel, opts: WatershedReportOptions, fonts: ReportFonts): void {
   const loc = reportLocale(model);
   const [W, H] = pageDims(opts.size, opts.orientation);
   const page = doc.addPage([W, H]);

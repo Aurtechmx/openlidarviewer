@@ -903,7 +903,7 @@ export async function buildFlowDrainageSheetPdf(
     verticalDatum: verticalDatumText(model.crsOrigin ?? undefined),
     sourceVerticalUnit: options.verticalUnitLabel ?? null,
     world: model.world,
-    afterSiteMap: async (h) => {
+    afterSiteMap: (h) => {
       // The map page carries the traced path and catchment under its legend; the
       // summary page carries the depression table after the hydrology figures.
       if (model.map) {

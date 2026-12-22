@@ -17,6 +17,7 @@ import {
   measurementCsvProvenance,
   provenanceSidecarName,
 } from '../src/export/exportProvenanceLines';
+import { pointBasisLine } from '../src/export/exportSummary';
 import { activeScanBasisOf } from '../src/app/measurementScanHooks';
 
 const cloud = (): PointCloud => new PointCloud({
@@ -71,6 +72,10 @@ describe('provenance line helpers', () => {
   });
 
   it('states the point basis for a full file and a display sample', () => {
+    expect(pointBasisLine(true, 1200, null)).toBe('Point basis: full file (1,200 points)');
+    expect(pointBasisLine(false, 500, 2000)).toBe('Point basis: display sample (500 of 2,000 points)');
+    expect(pointBasisLine(false, 500, null)).toBe('Point basis: display sample (500 points)');
+    expect(pointBasisLine(false, 500, 500)).toBe('Point basis: display sample (500 points)');
   });
 });
 

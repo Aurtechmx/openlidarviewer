@@ -116,7 +116,8 @@ export function verticalNameKey(name: string): string {
     .split(/[\s\-/(),.:;&'"+[\]]+/).filter((word) => !COMMON_WORDS.has(word)).join('');
 }
 
-const sorted = (values: Iterable<string>): string[] => [...new Set(values)].sort();
+/** Distinct values in code unit order, the same in every locale. */
+const sorted = (values: Iterable<string>): string[] => [...new Set(values)].sort((a, b) => Number(a > b) - Number(a < b));
 
 /** A number of a name, a year by its last two digits: "88" and "1988" are 88, "2004.65" is 04.65, "100" is 100. */
 function numberKey(number: string): string {

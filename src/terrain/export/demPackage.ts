@@ -389,6 +389,10 @@ const vcrsLabel = (code: number): string => {
   return e ? `EPSG:${code} (${e.name})` : `EPSG:${code}`;
 };
 
+/** How the README names the rasters: the files, and what they hold. */
+interface RasterNames { readonly files: string; readonly holders: string }
+const DTM_AND_DSM: RasterNames = { files: 'the DTM and DSM GeoTIFFs', holders: 'The DTM and DSM' };
+
 /**
  * README lines saying which vertical CRS the DTM and DSM GeoTIFFs carry, and
  * why none is written when the source's code and height unit do not give a
@@ -396,7 +400,7 @@ const vcrsLabel = (code: number): string => {
  */
 export function verticalCrsReadmeLines(
   res: VerticalGeoKeyResolution | null | undefined,
-  rasters: { readonly files: string; readonly holders: string } = { files: 'the DTM and DSM GeoTIFFs', holders: 'The DTM and DSM' },
+  rasters: RasterNames = DTM_AND_DSM,
 ): string[] {
   if (res == null || res.status === 'none') return [];
   const pad = '                 ';

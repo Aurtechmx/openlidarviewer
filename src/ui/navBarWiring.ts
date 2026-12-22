@@ -143,10 +143,11 @@ export function createNavBarWiring(deps: NavBarWiringDeps): NavBarWiring {
     return true;
   };
   const setOrthographic = (on: boolean): boolean => {
-    const fired = deps.getViewer()?.setOrthographic(on) ?? false;
+    const viewer = deps.getViewer();
+    viewer?.setOrthographic(on);
     plan?.noteOrthographic(on);
     syncOrthoChip();
-    return fired;
+    return viewer != null;
   };
   const applyCameraPreset = (name: CameraPresetName): boolean => {
     if (!deps.getViewer()?.setCameraPreset(name)) return false;
