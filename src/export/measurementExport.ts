@@ -240,6 +240,11 @@ export function measurementMetrics(
     const r = v === null ? null : num(v, decimals);
     if (r !== null) out[k] = r;
   };
+  // An angle is rounded plainly: the few-ulp remainder of collinear picks is
+  // not a measured angle, so it is written as 0.
+  const setAngle = (v: number): void => {
+    if (Number.isFinite(v)) out.angle_deg = Math.round(v * 10 ** decimals) / 10 ** decimals + 0;
+  };
   const pts = m.points;
   const L = unitToMetres;
   // Vertical (up-axis) factor; defaults to L so a single-unit CRS is uniform.
@@ -266,7 +271,7 @@ export function measurementMetrics(
       set('run_m', p.lengthHorizontal);
       set('rise_m', p.verticalDrop);
       set('grade_pct', p.gradePercent);
-      set('angle_deg', p.gradeAngleDeg);
+      setAngle(p.gradeAngleDeg);
       break;
     }
     case 'polyline':
@@ -281,12 +286,12 @@ export function measurementMetrics(
     case 'angle':
       // Physically correct now — the arms are in the metric frame, so a mix of
       // horizontal and vertical units no longer skews the angle (M3's compute).
-      set('angle_deg', angleAtVertex(mp[0], mp[1], mp[2]));
+      setAngle(angleAtVertex(mp[0], mp[1], mp[2]));
       break;
     case 'slope': {
       const s = slopeBetween(mp[0], mp[1], up);
       set('grade_pct', s.gradePercent);
-      set('angle_deg', s.angleDeg);
+      setAngle(s.angleDeg);
       set('rise_m', s.rise);
       set('run_m', s.run);
       break;

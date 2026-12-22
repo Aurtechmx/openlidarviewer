@@ -1,6 +1,8 @@
 /**
- * A nonzero finite measurement is never exported as 0 because of rounding.
- * Values that round to a nonzero three-decimal figure are unchanged.
+ * A nonzero finite length, area, volume or grade is never exported as 0
+ * because of rounding. Values that round to a nonzero three-decimal figure are
+ * unchanged. An angle is written to three decimals, so rounding residue on
+ * collinear picks reads 0.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -69,7 +71,7 @@ describe('plainDecimal', () => {
 });
 
 describe('measurementMetrics with tiny values', () => {
-  it('keeps length, area, volume, grade and angle nonzero', () => {
+  it('keeps length, area, volume and grade nonzero', () => {
     expect(measurementMetrics(tinyDist(0.0004), UP, 1).length_m).toBe(0.0004);
     expect(measurementMetrics(tinySquare(0.01), UP, 1).area_m2).toBe(0.0001);
     expect(measurementMetrics(tinyVolume(0.0002), UP, 1).net_m3).toBe(0.0002);
@@ -77,9 +79,12 @@ describe('measurementMetrics with tiny values', () => {
     const s = measurementMetrics(slope, UP, 1);
     expect(s.rise_m).toBe(0.0004);
     expect(s.grade_pct).toBeGreaterThan(0);
-    expect(s.angle_deg).toBeGreaterThan(0);
-    const angle = mk('angle', [[1, 0, 0], [0, 0, 0], [1, 0.000001, 0]]);
-    expect(measurementMetrics(angle, UP, 1).angle_deg).toBeGreaterThan(0);
+  });
+  it('writes an angle to three decimals', () => {
+    const angleOf = (y: number) => measurementMetrics(mk('angle', [[1, 0, 0], [0, 0, 0], [1, y, 0]]), UP, 1).angle_deg;
+    expect(angleOf(0.000001)).toBe(0);
+    expect(angleOf(0.0001)).toBe(0.006);
+    expect(measurementMetrics(mk('slope', [[0, 0, 0], [100, 0, -0.0004]]), UP, 1).angle_deg).toBe(0);
   });
   it('keeps exact zero as zero', () => {
     expect(measurementMetrics(tinyDist(0), UP, 1).length_m).toBe(0);
@@ -89,6 +94,27 @@ describe('measurementMetrics with tiny values', () => {
     expect(measurementMetrics(tinyDist(0.0005), UP, 1).length_m).toBe(0.001);
     expect(measurementMetrics(tinyDist(0.001), UP, 1).length_m).toBe(0.001);
     expect(measurementMetrics(tinyDist(1.23456), UP, 1).length_m).toBe(1.235);
+  });
+});
+
+describe('collinear picks export an angle of 0 or 180', () => {
+  // The arms are parallel; their directions differ in the last bits once normalised.
+  const at = (k: number): Vec3 => [0.1 * k, 0.2 * k, 0.3 * k];
+  const folded = mk('angle', [at(1), at(0), at(7)]);
+  const straight = mk('angle', [at(-1), at(0), at(7)]);
+  const turned = mk('angle', [[1, 0, 0], [0, 0, 0], [1, 0.0001, 0]]);
+
+  it('CSV, GeoJSON and KML write three decimals and no rounding residue', () => {
+    for (const [m, want] of [[folded, 0], [straight, 180], [turned, 0.006]] as const) {
+      const [head, row] = measurementsToCsv([m], CTX).split('\n');
+      expect(row.split(',')[head.split(',').indexOf('angle_deg')]).toBe(String(want));
+      expect(JSON.parse(measurementsToGeoJSON([m], CTX)).features[0].properties.angle_deg).toBe(want);
+      const kml = buildKml({
+        annotations: [], measurements: [m], viewpoints: [], crsName: 'WGS 84', unitLabel: 'm', up: UP, unitToMetres: 1,
+        toLonLat: (p) => [-112 + p[0] * 1e-5, 33 + p[1] * 1e-5, p[2]], notSurveyGradeNote: 'n',
+      });
+      expect(/angle_deg=([-\d.e]+)/.exec(kml)?.[1]).toBe(String(want));
+    }
   });
 });
 

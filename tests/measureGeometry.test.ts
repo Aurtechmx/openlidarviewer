@@ -105,6 +105,20 @@ describe('angleAtVertex', () => {
 
   it('is undefined (NaN) for a zero-length arm, not 0°', () => {
     expect(angleAtVertex(v(0, 0, 0), v(0, 0, 0), v(1, 0, 0))).toBeNaN();
+    expect(angleAtVertex(v(1, 0, 0), v(0, 0, 0), v(0, 0, 0))).toBeNaN();
+  });
+
+  it('measures arms 1e-8 rad apart, and 1e-8 rad short of a straight line', () => {
+    const small = (1e-8 * 180) / Math.PI;
+    expect(angleAtVertex(v(1, 0, 0), v(0, 0, 0), v(1, 1e-8, 0))).toBeCloseTo(small, 18);
+    const nearStraight = angleAtVertex(v(-1, 0, 0), v(0, 0, 0), v(1, 1e-8, 0));
+    expect(nearStraight).toBeLessThan(180);
+    expect(180 - nearStraight).toBeCloseTo(small, 13);
+  });
+
+  it('gives 0 and 180 degrees for collinear arms along an axis', () => {
+    expect(angleAtVertex(v(1, 0, 0), v(0, 0, 0), v(3, 0, 0))).toBe(0);
+    expect(angleAtVertex(v(0, 2, 0), v(0, 0, 0), v(0, -5, 0))).toBe(180);
   });
 });
 

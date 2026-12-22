@@ -190,8 +190,9 @@ export function angleAtVertex(a: Vec3, vertex: Vec3, c: Vec3): number {
   if (!(length(ra) > tol) || !(length(rc) > tol)) return Number.NaN;
   const va = normalize(ra);
   const vc = normalize(rc);
-  const cosine = Math.min(1, Math.max(-1, dot(va, vc)));
-  return (Math.acos(cosine) * 180) / Math.PI;
+  // atan2 keeps its resolution near 0 and 180 degrees, where the arccosine of
+  // a cosine rounded to 1 cannot tell arms less than about 1e-8 rad apart.
+  return (Math.atan2(length(cross(va, vc)), dot(va, vc)) * 180) / Math.PI;
 }
 
 // ── slope ───────────────────────────────────────────────────────────────────
