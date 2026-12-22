@@ -35,7 +35,7 @@ import { singleLine } from '../export/safeText';
 import { scanReportOrientation, scanReportPaper } from '../export/scanReportOrientation';
 import { sheetStyle } from '../render/measure/mapSheetExportOptions';
 import { chunkFailureText, classifyLoadError } from './staleChunkReload';
-import { activeScanPositionSteps } from './measurementPositionSteps';
+import { activeScanPositionSteps, float32SourceOf } from './measurementPositionSteps';
 import { pointBasisLine } from '../export/exportSummary';
 import { producerClassesEditedInViewer } from '../export/fullResClassGuard';
 import { interpretationLevelText, sourceInterpretationOf, type SourceInterpretationRecord } from '../science/sourceInterpretation';
@@ -681,7 +681,7 @@ export async function generateReportPdf(
     // A declared vertical unit that cannot be read: no height prints as metres.
     verticalScaleInvalid: viewer.measure.verticalUnitInvalid === true,
     // A figure below the step the active scan holds positions at is withheld.
-    positionSteps: activeScanPositionSteps(deps.scans.activeId ? viewer.layerProjectOffset?.(deps.scans.activeId) ?? null : null),
+    positionSteps: activeScanPositionSteps(deps.scans.activeId ? viewer.layerProjectOffset?.(deps.scans.activeId) ?? null : null, float32SourceOf(staticCloud, streamingCloud)),
     provenance: provenanceFp,
     // The file's own declared source metadata (E57 today) — verbatim,
     // rendered by the report's "Declared source metadata" section under the

@@ -44,6 +44,7 @@ import { PointCloud } from '../model/PointCloud';
 import { DRACO_EXTENSION, decodePnts, type PntsTile } from './tiles3d/pnts';
 import { listNotKeptNames } from './notKeptNames';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
+import { sourceFloat32Step } from './sourceFloat32';
 import { authoredNormals } from './authoredNormals';
 
 /** The load warning naming the batch data the cloud does not keep, or undefined when the tile has none. */
@@ -110,9 +111,16 @@ function loadPntsSync(tile: PntsTile, name: string): PointCloud {
   // `PointCloud`, and the gate counts the property name rather than the type.
   const { positions, attributes, origin, warning } = sanitizeAndRecenter(global, { colors, normals });
 
-  const declared = tile.dracoPositionStep !== undefined
-    ? { dracoPositionStep: { step: tile.dracoPositionStep, largestAxis: false } }
-    : undefined;
+  // Quantised positions are scaled integers; any other tile stores 32-bit
+  // floats relative to its centre.
+  const float = tile.quantizedVolumeOffset === null;
+  const sourceFloat32 = sourceFloat32Step(global, [float, float, float], [cx, cy, cz]);
+  const declared = {
+    ...(tile.dracoPositionStep !== undefined
+      ? { dracoPositionStep: { step: tile.dracoPositionStep, largestAxis: false } }
+      : {}),
+    ...(sourceFloat32 ? { sourceFloat32 } : {}),
+  };
 
   return new PointCloud({
     positions,

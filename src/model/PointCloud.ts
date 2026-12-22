@@ -259,6 +259,19 @@ export interface StoredPositionStep {
   readonly largest: boolean;
 }
 
+/** The step of coordinates a file stores as 32-bit floats, in the scan's units. */
+export interface SourceFloat32Step {
+  /** Per axis, the step at the largest stored value; 0 for an axis stored more finely. */
+  readonly step: readonly [number, number, number];
+  /**
+   * The source coordinate at which the stored value is zero, when every point
+   * is its stored value plus this. The step at a point is then the Float32
+   * step of its own distance from it. Absent when a rotation, a scale or
+   * several placements leave no such point.
+   */
+  readonly zero?: readonly [number, number, number];
+}
+
 /**
  * Provenance metadata recovered from a file header, when the format carries
  * it. Every field is optional — most scan files fill in only some, or none.
@@ -402,6 +415,13 @@ export interface CloudMetadata {
    * evidence level reads it.
    */
   storedPositionStep?: StoredPositionStep;
+  /**
+   * The step of the file's own coordinates where it stores them as 32-bit
+   * floats (binary PLY and PCD, single-precision E57, PNTS, glTF). A
+   * measurement is given only as finely as this step and the step of the held
+   * positions both allow.
+   */
+  sourceFloat32?: SourceFloat32Step;
   /**
    * E57 only: the per-scan rule that mapped intensity onto the 0–65535 store.
    * Exports that write intensity name it as normalised from this.

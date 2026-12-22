@@ -230,6 +230,7 @@ E57:
 PLY:
 
 - A PLY opens with position, colour, normals, intensity and classification. An alpha below fully opaque, and any other vertex property (a custom scalar, a list, texture coordinates), is not kept. The open names it, and every export is refused until you allow a reduced copy. Intensity or classification values outside the store's range are kept only by LAS 1.4, as extra bytes.
+- Coordinates declared `float` in a binary body are 32-bit: at survey coordinates they are centimetres to decimetres apart, and measurements finer than that are withheld (see [Coordinate precision](coordinate-precision.md#files-that-store-32-bit-coordinates)). The same applies to `F` 4 fields of a binary PCD. An ASCII body, or `double`, is read in full.
 - Refused: a header longer than 64 KiB, an element with records but no properties, a body that cannot be read through the last vertex, and an ASCII body line holding more or fewer values than its element declares or a body holding more or fewer records than the header.
 
 glTF and GLB:
@@ -241,6 +242,7 @@ glTF and GLB:
 - Draco: only positions, normals and vertex colours are decoded, so every decoded vertex opens, used by a triangle or not. A compressed primitive is always decoded, even when the file also carries an uncompressed copy. Cancel stops a Draco decode like any other load. The decoder's working memory is not bounded by the app. Draco PNTS tiles are described under 3D Tiles above.
 - Meshopt (`EXT_meshopt_compression`, `KHR_meshopt_compression`): every compressed buffer view is decoded, with the filters each extension defines, even when the file also carries uncompressed fallback data. The compressed views may decode to at most 40 bytes per vertex of the vertex cap in total. Refused: a compressed view whose settings contradict the specification, its buffer or the vertex data read from it, a stream that cannot be decoded, a decoded position, skin weight, bind matrix or instance transform that is NaN or infinite, and a compressed index that names no vertex.
 - Stored position step: for positions stored as integers (`KHR_mesh_quantization`) or rounded by the meshopt EXPONENTIAL filter, the Project ready card and the scan report state the distance between neighbouring stored values in metres after the node and instance transforms, or after the skin for a skinned mesh. Only vertices that open as points count. When the step is not the same everywhere, the largest is stated and marked as the largest. It enters no accuracy figure.
+- Positions stored as 32-bit floats, in a mesh or in instance translations, limit what can be measured, as described in [Coordinate precision](coordinate-precision.md#files-that-store-32-bit-coordinates). When that step is over 1 mm and coarser than the stored step above, it is the one stated.
 
 PCD:
 

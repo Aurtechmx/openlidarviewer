@@ -133,6 +133,14 @@ Measurements are computed against the local-space mesh positions
 (Float32). On a single scan both endpoints share the render origin, so the
 displacement is precise.
 
+The step that decides whether a figure can be given is, per axis, the coarser
+of the buffer step at the measured points and the step of the file's own
+coordinates. The second applies where the file stores 32-bit floats
+(`metadata.sourceFloat32`, `src/io/sourceFloat32.ts`): it is `float32Spacing` at
+the point's distance from the coordinate where the stored value is zero, or,
+under a rotation or a scale, the largest step any point is placed with
+(`tests/sourceFloat32Precision.test.ts`).
+
 The measurement tool reports metres when the unit is established. For a CRS
 with a non-metric linear unit, `crs.linearUnitToMetres` converts to metres
 before display (`tests/crs.test.ts` pins the factors):

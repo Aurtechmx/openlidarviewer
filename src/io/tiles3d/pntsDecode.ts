@@ -62,7 +62,8 @@
 import { decodePnts, decodePntsDracoInThread, type PntsTile } from './pnts';
 import { loadPntsDracoWorkerClient } from '../draco/lazyChunks';
 import type { PntsDracoDecodeFn, PntsDracoWorkerCrash } from '../draco/pntsDracoProtocol';
-import type { DracoPositionStep } from '../../model/PointCloud';
+import type { DracoPositionStep, SourceFloat32Step } from '../../model/PointCloud';
+import { coarserFloat32Step, largestFloat32Steps, placedFloat32Step } from '../sourceFloat32';
 import { transformNormal } from './tileTransform';
 import type { ChunkDecoder, DecodedChunk } from '../copc/copcChunkDecode';
 
@@ -317,6 +318,8 @@ export interface PntsChunkDecoderOptions {
    * shows quantised coordinates without saying so.
    */
   readonly onDracoPositionStep?: (step: DracoPositionStep) => void;
+  /** Called with {@link PntsChunkDecoder.float32Step} each time a decoded tile changes it. */
+  readonly onFloat32Step?: (step: SourceFloat32Step) => void;
   /**
    * Starts the worker that decodes this layer's Draco tiles, called on the
    * first Draco tile and again after a worker dies, up to {@link
@@ -372,6 +375,8 @@ export class PntsChunkDecoder implements ChunkDecoder {
   private _dracoStepLargest = 0;
   private _dracoStepSmallest = Infinity;
   private readonly _onDracoPositionStep: ((step: DracoPositionStep) => void) | undefined;
+  private _float32Step: SourceFloat32Step | undefined;
+  private readonly _onFloat32Step: ((step: SourceFloat32Step) => void) | undefined;
   private readonly _startDracoWorker: () => PntsDracoWorker | null | Promise<PntsDracoWorker | null>;
   private _dracoWorker: Promise<PntsDracoWorker | null> | null = null;
   private _dracoWorkerStarted: PntsDracoWorker | null = null;
@@ -383,6 +388,7 @@ export class PntsChunkDecoder implements ChunkDecoder {
   constructor(options: PntsChunkDecoderOptions = {}) {
     this._onColourNotice = options.onColourNotice;
     this._onDracoPositionStep = options.onDracoPositionStep;
+    this._onFloat32Step = options.onFloat32Step;
     this._onNormalsNotice = options.onNormalsNotice;
     this._decodeLimits = options.decodeLimits;
     this._startDracoWorker = options.dracoWorker ?? startDracoWorker;
@@ -510,6 +516,15 @@ export class PntsChunkDecoder implements ChunkDecoder {
     };
   }
 
+  /**
+   * The step of the 32-bit float positions of the tiles decoded so far, in the
+   * tileset root frame's units and axes: per axis the largest of any tile.
+   * Undefined while every decoded tile was POSITION_QUANTIZED.
+   */
+  get float32Step(): SourceFloat32Step | undefined {
+    return this._float32Step;
+  }
+
   async decode(chunk: ArrayBuffer, meta: unknown, signal?: AbortSignal): Promise<DecodedChunk> {
     if (!isPntsMetadata(meta)) {
       throw new Error('PntsChunkDecoder was handed metadata for another format.');
@@ -556,6 +571,7 @@ export class PntsChunkDecoder implements ChunkDecoder {
     // Each point reads its three components before any is written, so the
     // in-place write is safe within one iteration.
     const positions = tile.positions;
+    if (tile.quantizedVolumeOffset === null) this._noteFloat32Step(positions, n, rtc, meta.tileTransform);
 
     for (let i = 0; i < n; i++) {
       const j = i * 3;
@@ -656,6 +672,18 @@ export class PntsChunkDecoder implements ChunkDecoder {
     if (after !== undefined && (before === undefined || after.step !== before.step || after.largestAxis !== before.largestAxis)) {
       this._onDracoPositionStep?.(after);
     }
+  }
+
+  /** Fold one tile's 32-bit positions, stored about `centre` and placed by `m`, into the layer's step. */
+  private _noteFloat32Step(stored: Float32Array, count: number, centre: readonly [number, number, number], m: readonly number[]): void {
+    const steps = largestFloat32Steps(count, (i, a) => stored[i * 3 + a]!);
+    const placed = [...m];
+    const at = applyMatrix(m, centre[0], centre[1], centre[2]);
+    for (let r = 0; r < 3; r++) placed[12 + r] = at[r]!;
+    const before = this._float32Step;
+    const after = coarserFloat32Step(before, placedFloat32Step(steps, placed));
+    this._float32Step = after;
+    if (after && (!before || before.zero !== after.zero || after.step.some((s, a) => s !== before.step[a]))) this._onFloat32Step?.(after);
   }
 
   /** Report the mixture the first time one appears, and only then. */

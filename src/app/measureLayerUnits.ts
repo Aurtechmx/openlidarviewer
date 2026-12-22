@@ -21,6 +21,7 @@
  */
 
 import type { PointCloud } from '../model/PointCloud';
+import type { StreamingSource } from '../render/streaming/StreamingSource';
 import type { MeasureController } from '../render/measure/MeasureController';
 import { CROSS_FRAME_MEASUREMENT, UNRESOLVED_UNIT_FRAME, sameUnitFrame, type MeasureUnitFrame, type Measurement } from '../render/measure/types';
 import { measureUnitFrameOf, scanCrsOf } from './measurementExportFrame';
@@ -28,7 +29,7 @@ import { measurementHorizontalIdentity } from '../model/compatibilityFrame';
 import { spatialContextFrom } from '../geo/SpatialContext';
 import { layerCrsFromContext, resolveLayerUpFrame } from '../geo/frame/layerUpFrame';
 import { measureUpFieldsOf, type LayerFrameCrs } from './layerUpFrames';
-import { positionStepsResolver } from './measurementPositionSteps';
+import { float32SourceOf, positionStepsResolver, stepLayersOf } from './measurementPositionSteps';
 import { trueNorthFromGridDeg } from '../export/sheetKit/trueNorth';
 
 /** The slice of the app a layer's unit frame is resolved from. */
@@ -42,6 +43,8 @@ export interface LayerUnitSource {
   readonly crs: LayerFrameCrs;
   /** A layer's placement offset into the project frame, or null when unplaced. Optional for narrow seams. */
   readonly projectOffset?: (viewerId: string) => readonly [number, number, number] | null;
+  /** The open streamed source, or null. Optional for narrow seams. */
+  readonly streaming?: () => Pick<StreamingSource, 'renderOrigin' | 'sourceFloat32'> | null;
   /**
    * Re-align navigation up after a CRS change: assigning, replacing or clearing
    * a CRS can move a layer's resolved up axis. Optional for narrow seams.
@@ -106,7 +109,7 @@ export function bindMeasureUnitFrames(measure: MeasureController, src: LayerUnit
   const offsetOf = src.projectOffset;
   if (offsetOf) {
     measure.setPositionStepResolver((m) =>
-      positionStepsResolver(src.clouds().map((id) => ({ stableId: src.stableIdFor(id), projectOffset: offsetOf(id) })))(m));
+      positionStepsResolver(stepLayersOf({ ...src, projectOffset: offsetOf }, src.stableIdFor), float32SourceOf(null, src.streaming?.()))(m));
   }
   return {
     onCrsChange() {

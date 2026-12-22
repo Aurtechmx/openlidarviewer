@@ -37,7 +37,8 @@ import type { CrsLinearUnit } from '../io/crs';
 import { notScopedSentinel } from '../render/class/classScope';
 import { streamingSourceLabel, type StreamingSourceKind } from '../render/streaming/StreamingSource';
 import { dracoPositionStepText } from '../io/draco/dracoPositionStepText';
-import type { DracoPositionStep } from '../model/PointCloud';
+import { STORED_POSITION_STEP_LABEL, storedStepRow } from '../io/storedPositionStepText';
+import type { DracoPositionStep, SourceFloat32Step } from '../model/PointCloud';
 
 // Re-exported so the shell reaches every streaming report row builder through
 // one seam. The extent block's unit gate is the same `SpatialContext` gate the
@@ -185,6 +186,8 @@ export interface StreamingReportCloud {
   readonly octree?: { nodes: () => readonly unknown[] };
   /** The largest Draco position step of the tiles decoded so far; undefined while none was quantised. */
   readonly dracoPositionStep?: () => DracoPositionStep | undefined;
+  /** The step of the source's own 32-bit float coordinates, when it stores them so. */
+  readonly sourceFloat32?: SourceFloat32Step;
 }
 
 /**
@@ -283,6 +286,8 @@ export function runStreamingModules(cloud: StreamingReportCloud, ctx: SpatialCon
   // extent block reads, and both fail closed on an unconfirmed unit.
   rows.push(...streamingStructureRows(cloud, ctx));
   rows.push(...streamingDracoStepRows(cloud));
+  const stored = storedStepRow({ sourceFloat32: cloud.sourceFloat32 }, ctx);
+  if (stored) rows.push({ label: STORED_POSITION_STEP_LABEL, value: stored.text, status: stored.coarse ? 'warn' : 'info' });
 
   // The storage-grid test reads a resident file's stored integers; a streamed
   // source holds nodes decoded against a render origin, so the row says the

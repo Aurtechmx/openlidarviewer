@@ -26,6 +26,7 @@
 
 import type { Box6, StreamingNodeRecord } from '../../io/copc/copcTypes';
 import type { CrsInfo } from '../../io/crs';
+import type { SourceFloat32Step } from '../../model/PointCloud';
 import type { SpatialFrame, Vec3 } from '../../geo/frame/spatialFrame';
 import { createTranslatedFrame } from '../../geo/frame/spatialFrame';
 import type { CloudFrameProvenance } from '../../geo/frame/frameProvenance';
@@ -162,6 +163,8 @@ export class TilesetStreamingSource implements StreamingSource {
    */
   readonly frameProvenance: CloudFrameProvenance;
   readonly octree: StreamingOctreeView;
+  /** Set from the decoder as tiles arrive (`PntsChunkDecoder.float32Step`). */
+  sourceFloat32?: SourceFloat32Step;
 
   readonly id: string;
   readonly name: string;

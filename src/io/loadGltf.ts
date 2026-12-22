@@ -25,9 +25,10 @@ import { GLTF_COMPONENT_BYTES, GLTF_TYPE_COMPONENTS } from './gltfComponents';
 import { GLTFLoader, postProcessGLTF } from '@loaders.gl/gltf';
 import { LOCAL_ONLY_LOADER_OPTIONS } from './loaderConfig';
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { PointCloud, type CloudMetadata, type DracoPositionStep, type StoredPositionStep } from '../model/PointCloud';
+import { PointCloud, type CloudMetadata, type DracoPositionStep, type SourceFloat32Step, type StoredPositionStep } from '../model/PointCloud';
 import { formatSpecificationCrs } from '../geo/CoordinateTypes';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
+import { coarserFloat32Step, largestFloat32Steps, placedFloat32Step } from './sourceFloat32';
 import { authoredNormals } from './authoredNormals';
 import type { SourceFormat } from './sniffFormat';
 import { LoadError } from './loadErrors';
@@ -389,6 +390,45 @@ function placedStoredStep(
   }
   if (!(largest > 0)) return undefined;
   return { step: largest, largest: largest - smallest > largest * SAME_STEP };
+}
+
+/**
+ * The step of the emitted points' positions where the accessor, or the
+ * TRANSLATION of the node's instances, holds 32-bit floats: the Float32 step
+ * at the largest value the points use, through the transform that places them.
+ * A morph delta is not counted.
+ */
+function placedFloatStep(placed: readonly PlacedPrimitive[]): SourceFloat32Step | undefined {
+  let out: SourceFloat32Step | undefined;
+  const scratch = new Array<number>(16);
+  for (const p of placed) {
+    if (p.vertexCount === 0) continue;
+    const float = p.primitive.attributes.POSITION?.value instanceof Float32Array;
+    const steps = largestFloat32Steps(float ? p.vertexCount : 0, (i, a) => p.src[(p.used ? p.used[i] : i) * 3 + a], [float, float, float]);
+    if (p.skin) {
+      for (let i = 0; float && i < p.vertexCount; i++) {
+        out = coarserFloat32Step(out, placedFloat32Step(steps, skinMatrix(p.skin, p.used ? p.used[i] : i, scratch)));
+      }
+      continue;
+    }
+    if (!p.instances) {
+      out = coarserFloat32Step(out, placedFloat32Step(steps, p.world.elements));
+      continue;
+    }
+    // An instance's points carry the step of its translation as well as their
+    // own. Instances that only translate all give the points the same step.
+    const moved = p.instances.translation?.value;
+    const shift = moved instanceof Float32Array
+      ? placedFloat32Step(largestFloat32Steps(copiesOf(p), (i, a) => moved[i * 3 + a]), p.world.elements)
+      : undefined;
+    const turned = p.instances.rotation !== null || p.instances.scale !== null;
+    for (let copy = 0; copy < (turned ? copiesOf(p) : 1); copy++) {
+      const at = placedFloat32Step(steps, turned ? placing(p, copy, scratch) : p.world.elements);
+      const sum = (a: number): number => (shift?.step[a] ?? 0) + (at?.step[a] ?? 0);
+      if (shift || at) out = coarserFloat32Step(out, { step: [sum(0), sum(1), sum(2)] });
+    }
+  }
+  return out;
 }
 
 /**
@@ -1175,6 +1215,7 @@ export async function loadGltf(
     throw new Error('glTF asset contains no mesh POSITION data');
   }
   const storedPositionStep = placedStoredStep(walk.placed, meshopt?.exponents, gltf.accessors);
+  const sourceFloat32 = placedFloatStep(walk.placed);
   const dracoPositionStep = dracoSteps?.size ? placedDracoStep(walk.placed, dracoSteps, gltf.accessors) : undefined;
 
   // Stage into arrays sized from the walk's total. Colours are kept when any
@@ -1225,6 +1266,7 @@ export async function loadGltf(
     ...(hasTexture ? { hasTexture: true } : {}),
     ...(dracoPositionStep ? { dracoPositionStep } : {}),
     ...(storedPositionStep ? { storedPositionStep } : {}),
+    ...(sourceFloat32 ? { sourceFloat32 } : {}),
     // Transparency no export writes: an export then needs the reduced-copy choice and names the loss.
     ...(alphaLost ? { spectral: { alpha: true as const, alphaFacts } } : {}),
   };

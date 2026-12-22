@@ -72,6 +72,24 @@ it uses is withheld, with the reason, in the Measure panel, the scene labels
 and every export. A figure along a finely held axis of the same scan is still
 given. To measure it, load a smaller tile of the source, or a COPC file.
 
+## Files that store 32-bit coordinates
+
+A binary PLY or PCD, a single-precision E57, a PNTS tile, a glTF and some EPT
+datasets can store each coordinate as a 32-bit float. At easting 400000 such a
+file moves in steps of 0.031 m, and at northing 3200000 in steps of 0.25 m,
+whatever OLV does with it. OLV reads the step at the coordinates the file
+holds, per axis, and uses the coarser of that step and the in-memory one when
+it decides whether a measured figure can be given. A figure withheld for this
+reason says that the file stores 32-bit coordinates: a smaller tile of it holds
+the same steps, so measure on a version with 64-bit or scaled integer
+coordinates (LAS, LAZ, COPC, a PLY with `double` coordinates).
+
+A step over 1 mm is shown as Stored position step on the Project ready card and
+in the Scan Report, as a warning over 10 mm. Coordinates of a few hundred
+metres are stored in steps under 0.1 mm, so a local scan is measured as finely
+as its points allow, and so is a file stored about a survey origin that it declares
+(RTC_CENTER, a pose, a node translation).
+
 ## When a deliverable is refused
 
 Terrain deliverables are refused when the worst-case step is above 10 mm.

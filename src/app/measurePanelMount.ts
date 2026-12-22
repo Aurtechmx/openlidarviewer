@@ -21,7 +21,7 @@ export { sheetAnnotations, sheetMeasurements } from './sheetMeasurements';
 import { RELOAD_ADVICE } from '../io/loadErrors';
 import type { ProfileTerrainRef } from './profileSheetExtras';
 import { aggregate as aggregateMeasurements } from '../render/measure/measurementChains';
-import { positionStepsResolver } from './measurementPositionSteps';
+import { float32SourceOf, positionStepsResolver, stepLayersOf } from './measurementPositionSteps';
 import type { AxisSteps } from '../render/measure/geometry';
 import type { Measurement } from '../render/measure/types';
 import { layerUpFrameOf, layerUpVectorResolver } from './layerUpFrames';
@@ -626,7 +626,7 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
       const v = deps.getViewer();
       // Bound here too: Clear offers its Undo when the panel's chunk never landed.
       v.measure.onClearAll = offerUndoAll;
-      chainSteps = (m) => positionStepsResolver(src.clouds().map((id) => ({ stableId: src.stableIdFor(id), projectOffset: v.layerProjectOffset(id) })))(m);
+      chainSteps = (m) => positionStepsResolver(stepLayersOf({ ...src, projectOffset: (id) => v.layerProjectOffset(id) }, src.stableIdFor), float32SourceOf(null, v.streamingCloud))(m);
       // Navigation up reads the same per-layer frame as the owner frames, and
       // re-aligns when a CRS change moves the active layer's axis.
       v.layerUp = layerUpVectorResolver(src.cloud, src.activeId, deps.crsService);
@@ -639,6 +639,7 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
         ...src,
         crs: deps.crsService,
         projectOffset: (id) => v.layerProjectOffset(id),
+        streaming: () => v.streamingCloud,
         realignUp: () => {
           v.alignUpToLayer(src.activeId());
           if (cloudUpAxisMoved(src.clouds().map(src.cloud))) {
