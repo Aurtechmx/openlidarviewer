@@ -81,8 +81,7 @@ registered separately as `VVA-P95`, with its own studies (below).
 It establishes nothing about accuracy: both claims still require E5, the
 held-out points still come from the same source as the interpolated ones, and
 the tolerance was adopted alongside the result rather than preregistered.
-Median, NMAD and P95 are excluded because R interpolates at type 7 while OLV
-takes the nearest rank.
+That study leaves out the median, NMAD and P95.
 
 The sixteenth and seventeenth are the change pair, `CHANGE-RASTER` and
 `CHANGE-VOLUME`, against GRASS 8.5.0 `r.mapcalc` and `r.univar` over eight
