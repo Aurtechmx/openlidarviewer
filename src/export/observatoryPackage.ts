@@ -429,7 +429,7 @@ function readmeText(record: ObservationRunRecord, opts: {
     `  Source SHA-256  ${sourceSha256Text({ sourceSha256: opts.sourceSha256, sourceSha256Note: opts.sourceSha256Note })}`,
     `  Basis          ${record.source.basis}`,
     `  CRS            ${opts.crsName ?? 'not recorded by this package'}`,
-    `  Metres/unit    ${record.source.metresPerUnit ?? (record.source.metresWithheld ? `none (${record.source.metresWithheld}; metric figures withheld, OB-INV-10)` : 'unknown (metric figures withheld, OB-INV-10)')}`,
+    `  Metres/unit    ${record.source.metresPerUnit ?? (record.source.metresWithheld ? `none (${record.source.metresWithheld}; metric figures withheld)` : 'unknown (metric figures withheld)')}`,
     '',
     'Method',
     `  Methods run    ${record.methods.map((id) => registeredTag(id)).join(', ')}`,

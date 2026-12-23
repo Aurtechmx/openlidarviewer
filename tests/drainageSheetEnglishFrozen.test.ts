@@ -2,8 +2,8 @@
  * drainageSheetEnglishFrozen.test.ts: the English drainage sheet, frozen.
  * The digests were taken before the sheet had other languages, so a language
  * change cannot alter an English sheet. A wanted change to the English sheet
- * updates them. Last updated when the count of shallower hollows moved out of
- * the storage column to a line across the table.
+ * updates them. The count of shallower hollows is on a line
+ * across the table.
  */
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';

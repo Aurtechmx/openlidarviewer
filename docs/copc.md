@@ -69,7 +69,8 @@ heights. The receipt records the height range.
 
 It needs a closed polygon that does not cross itself, drawn on the one open
 COPC scan, in a projected coordinate system with a known length unit. It is not
-available for EPT, geographic coordinates, Web Mercator or World Mercator.
+available for EPT, geographic coordinates, Web Mercator, World Mercator, PDC
+Mercator or Mercator 41.
 Cancel stops it without touching the previous result.
 
 ## Local and remote COPC

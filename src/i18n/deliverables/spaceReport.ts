@@ -664,7 +664,7 @@ const DE: Catalog = {
   densitySource: '{v} Pkt. pro Quelleinheit im Quadrat',
 
   unitsUnknown: 'Quelleinheiten (Maßstab nicht geprüft, nicht als Meter angegeben)',
-  unitsGrid: 'Quelleinheiten ({grid}-Raster, keine Meter im Gelände)',
+  unitsGrid: 'Quelleinheiten (Raster {grid}, keine Meter im Gelände)',
   unitsMetres: 'Meter',
   unitsFeet: 'Fuß (Quelle) → Meter',
   unitsUsFeet: 'US-Vermessungsfuß (Quelle) → Meter',

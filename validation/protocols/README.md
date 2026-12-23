@@ -81,7 +81,11 @@ result date out. P9 checks each claim's own dates, the same check as walking
 `git log` on `src/validation/crossCheck.ts`.
 
 The main branch takes squash merges, so a witness commit from a pull request is
-not in its history. A tag under `provenance/` keeps such commits:
+not in its history. A tag under `provenance/` keeps such commits. Two records,
+`PROTO-CHANGE-GRASS-GCD-ALLT-LORGY` and `PROTO-VVA-P95-USGS-CONTRACTOR-R`, ask
+for a witness commit reachable from the main branch; it is reachable from the
+tag, not from the branch.
+
 `provenance/evidence-v073` holds `9910386`, the witness of the six protocols that
 cite it, and `f705f6b`, the commit of the results of the five that were run.
 
@@ -112,6 +116,13 @@ cite it, and `f705f6b`, the commit of the results of the five that were run.
 | `PROTO-CONTOUR-GENERALIZE-GEOS-GRASS` | `CONTOURS-CARTOGRAPHIC`, uniform generalized and smooth styles only, against GEOS and GRASS GIS on 17 lines | preregistered at `9910386`; one study run under it, agrees |
 | `PROTO-CHANGE-GRASS-GCD-ALLT-LORGY` | `CHANGE-RASTER`, `CHANGE-VOLUME` against GRASS GIS and GCD on published river DEMs that the paper describes as 0.2 m grids | preregistered at `9910386`, before the data file was downloaded; not run. The propagated error raster in the file has 0.1 m cells where the protocol expects 0.2 m, so the reference script stopped before any comparison |
 | `EXAMPLE-PROTO-SLOPE-RASTER-GDAL-HORN` | a template, referenced only by the example manifest | nothing under it has been run |
+
+The notes of a preregistered record describe its witness commit. A note that no
+reference figure exists holds for that commit; `resultCommit` names the commit
+that adds the figures. `PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE` says its figures are
+refused in geographic and Web Mercator frames. That holds for distance, angle,
+box width, box depth and box volume. Heights are given there and were not
+compared.
 
 The state column for the later rows is each record's `freeze.status`; the
 record holds the witness commit and dates.

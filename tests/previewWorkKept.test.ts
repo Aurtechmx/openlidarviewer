@@ -998,7 +998,7 @@ describe('the saved views, the camera and the clip box of a session', () => {
     const on = (x: { owner?: WorkOwnership }): boolean => !x.owner || layers.some((l) => l.layerId === x.owner!.layerId);
     return { ...doc, scanSummary, projectFrame: layers.length > 1 ? { ...doc.projectFrame, layers } : undefined, measurements: doc.measurements.filter(on), annotations: doc.annotations.filter(on) } as unknown as Doc;
   };
-  /** The file as this version wrote it before it recorded the origin of the streamed scan. */
+  /** A file that records the streamed scan and gives no origin for it. */
   const withoutOrigin = (doc: Doc): Doc => {
     const { streamOrigin: _o, ...scanSummary } = doc.scanSummary! as unknown as Record<string, unknown>;
     return { ...doc, scanSummary } as unknown as Doc;

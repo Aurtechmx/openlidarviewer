@@ -16,8 +16,8 @@
  *   3. A study that states an outcome cites data someone held. A record with
  *      `storage: planned` names a file that was not fetched.
  *
- * The first two bit at once when branches authored in parallel took the same ordinals
- * and a later branch cited them.
+ * Two branches that take the same ordinal break the first two at once when a
+ * third cites it.
  *
  * A citation may be a full id or a bare `OLV-DS-NNN`; the bare form resolves
  * through the ordinal. `EXAMPLE-DS-` handles are template records, neither

@@ -5,12 +5,10 @@
  * consumer that is about to make a metric claim — a distance in metres, an area
  * in m², a volume in m³, a density in pts/m², an elevation against a datum — can
  * read a single object instead of re-deriving unit, datum, axis and frame from
- * `metadata.crs` five different ways. The inventory tracks 23 consumers; 18 of
- * them used to reach into a `CrsInfo` / `ResolvedCrs` and re-answer the same
- * questions, and the reference plane and the draw precision check read the context from the start (see docs/architecture/spatial-context-consumers.md, which
- * `scripts/lint-spatial-context.mjs` holds to the tree); the divergence between
- * those answers is exactly the class of defect the coordinate-integrity roadmap
- * tracks — plausible output on the wrong unit or axis.
+ * `metadata.crs` in its own way. The 23 consumers are listed in
+ * docs/architecture/spatial-context-consumers.md, which
+ * `scripts/lint-spatial-context.mjs` holds to the tree. Two answers to the same
+ * question would give plausible output on the wrong unit or axis.
  *
  * This module is a FAÇADE, not a replacement. It builds nothing new: it reuses
  * the pieces already merged and fans them into one shape —

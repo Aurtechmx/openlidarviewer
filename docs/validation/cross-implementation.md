@@ -133,9 +133,9 @@ checked. For a height the independent part is the unit conversion and the axis
 order, because the last step of the reference is a subtraction. The points are
 given, so this is agreement on the calculation. It says nothing about field
 accuracy or about how well a point was picked. Polyline totals, slope and grade,
-rotated, flat and clip-region boxes, and layers whose vertices are held more
-coarsely than 2⁻¹⁶ of a unit were not compared. A 32-bit vertex reaches that
-step 256 units from the origin of its layer.
+and rotated, flat and clip-region boxes were not compared. From 256 units from
+the origin of its layer, a 32-bit vertex is held more coarsely than 2⁻¹⁶ of a
+unit; vertices that far out were compared only at positions exact in 32 bits.
 
 The twenty-third is `VVA-P95`, the 95th percentile of absolute residuals,
 against R 4.6.1 `quantile()`. The hold-out interpolates between ranks (type 7)
@@ -226,9 +226,9 @@ rests on them. Their tolerances were preregistered.
 | `NVA-VVA` | base R 4.6.1, USGS checkpoint residuals | 3 figures of 1.96 × RMSE | 4.1×10⁻⁹ m | 1×10⁻⁶ m |
 
 `CHANGE-RASTER` and `CHANGE-VOLUME` have a protocol against GRASS GIS and GCD on
-the published Allt Lorgy river project. It was not run: the protocol expects
-0.2 m cells, the propagated error raster in the file has 0.1 m cells, and the
-reference script stopped before any comparison.
+the published Allt Lorgy river project. There is no result: the protocol
+expects 0.2 m cells and the propagated error raster in the file has 0.1 m cells,
+so the reference script refuses the file and nothing is compared.
 
 ## Hillshade tolerance
 

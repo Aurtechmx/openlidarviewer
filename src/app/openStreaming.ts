@@ -284,17 +284,16 @@ export function publishStreamingCrs(
   cloud: { readonly name: string; readonly kind: StreamingSourceKind; crs(): CrsInfo | null | undefined },
   deps: Pick<OpenStreamingDeps, 'crsCoordinator' | 'debug'>,
 ): void {
-  // CRS for streaming clouds — same merge rule as the static path. The coordinator
-  // types crs() as `CrsInfo | undefined`; the streaming sources return
-  // `CrsInfo | null`, so the cast bridges that one nullish difference (as the
-  // former inline call did).
+  // CRS for streaming clouds, by the same merge rule as the static path. The
+  // coordinator types crs() as `CrsInfo | undefined`; the streaming sources
+  // return `CrsInfo | null`, so the cast bridges that one nullish difference.
   try {
     deps.crsCoordinator.refreshCrsForStreamingCloud(cloud as unknown as {
       readonly name: string;
       readonly kind: StreamingSourceKind;
       crs(): CrsInfo | undefined;
-      // Named here so the identity the resolver reads is visible at the call
-      // site rather than surviving only because a cast happens to be shallow.
+      // Named here so the cast shows, at the call site, the identity fields the
+      // resolver reads.
       readonly sourcePointCount?: number | null;
       dataBounds?(): readonly number[] | null | undefined;
       localBounds?(): readonly number[] | null | undefined;

@@ -64,8 +64,9 @@ New in this build:
   unit tests on controlled records. They describe agreement at the checkpoints
   supplied, not a survey accuracy class.
 - Review packages check each file against its recorded SHA-256, an included scan
-  when it is opened, and open a scan only after its identity matches the
-  package. Changed, missing and unreadable
+  when it is opened, and open a scan recorded with a
+  SHA-256 only after it matches the package. A scan recorded without one opens
+  unchecked, and the panel says so. Changed, missing and unreadable
   files are covered by unit tests, including a round trip from creating a
   package to reopening it.
 

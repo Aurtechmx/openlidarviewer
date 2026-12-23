@@ -9,7 +9,7 @@ releases through v0.6.6 remain available under MIT.
 
 ## Summary
 
-This release adds review packages: one `.olvreview` file that carries a saved session, its findings with saved views, the scan report, attachments and an optional two-scan comparison. The review panel checks each file in a package against its recorded SHA-256; an included scan is checked when you open it, and a scan opens from a package only when its whole-file SHA-256 matches. A GeoTIFF can be shown as an image layer under the scan. Two new outputs read the data directly: a ground points export with a published selection rule, and a comparison of surveyed checkpoints with the terrain.
+This release adds review packages: one `.olvreview` file that carries a saved session, its findings with saved views, the scan report, attachments and an optional two-scan comparison. The review panel checks each file in a package against its recorded SHA-256; an included scan is checked when you open it, and a scan recorded with a whole-file SHA-256 opens from a package only when it matches; one recorded without it opens unchecked, and the panel says so. A GeoTIFF can be shown as an image layer under the scan. Two new outputs read the data directly: a ground points export with a published selection rule, and a comparison of surveyed checkpoints with the terrain.
 
 ## What's new
 
@@ -23,7 +23,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - The package opens in the review panel before it is saved, with anything left out listed with the reason. Download package saves it as shown.
 - Open review package, on the Export tab or in the command palette, or drop an `.olvreview` file on the viewer. The review panel shows the report, findings and comparison before any scan is opened, and never changes the package.
 - A file whose bytes do not match its recorded SHA-256 is listed and not shown; the rest of the package stays readable.
-- A scan opens only after its whole-file SHA-256 matches the package, whether it comes from the package (Open included scan) or from your own copy (Open my copy or Use my copy). A different file is not opened.
+- A scan opens only after its whole-file SHA-256 matches the one the package records, whether it comes from the package (Open included scan) or from your own copy (Open my copy or Use my copy). A different file is not opened. A scan recorded without a SHA-256 opens unchecked.
 - Restore findings loads the packaged session, and Open saved view opens a finding with its camera and display settings.
 
 ### Attachments

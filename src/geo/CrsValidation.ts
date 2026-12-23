@@ -161,9 +161,10 @@ export function mercatorGridOf(crs: Pick<ResolvedCrs, 'epsg' | 'name' | 'wkt'>):
 const projectedName = (wkt: string): string => /PROJ(?:CS|CRS|ECTEDCRS)\s*\[\s*"([^"]*)"/i.exec(wkt)?.[1] ?? '';
 
 /**
- * EPSG codes of the world map grids that are not Web or World Mercator: the
- * Caspian Sea, PDC and Mercator 41 grids, the EASE-Grid global grids, the
- * equidistant cylindrical grids and Equal Earth, with their deprecated codes.
+ * EPSG codes of the other grids whose distances can be far from ground
+ * distances: the Caspian Sea, PDC and Mercator 41 grids, the EASE-Grid global
+ * grids, the equidistant cylindrical grids and Equal Earth, with their
+ * deprecated codes.
  */
 const WORLD_MAP_EPSG: ReadonlySet<number> = new Set([
   3349, 3388, 3410, 3752, 3786, 3832, 3975, 3994, 4087, 4088, 6933, 8857, 8858, 8859, 32662, 32663,
@@ -173,10 +174,11 @@ const WORLD_MAP_EPSG: ReadonlySet<number> = new Set([
 const LOCAL_MERCATOR_EPSG: ReadonlySet<number> = new Set([3000, 3001, 3002, 5329, 5330, 5331, 5641]);
 
 /**
- * Whether `crs` is a world map projection whose grid distance can be far from
- * the distance on the ground: any Mercator that is not transverse, oblique or
- * made for one area, a cylindrical projection, Mollweide, Robinson or Equal
- * Earth. At latitude 60 a World Mercator metre is half a metre on the ground.
+ * Whether `crs` is a map projection whose grid distance can be far from the
+ * distance on the ground: any Mercator that is not transverse, oblique or one
+ * of the area grids within 1% of true scale, a cylindrical projection,
+ * Mollweide, Robinson or Equal Earth. At latitude 60 a World Mercator metre is
+ * half a metre on the ground.
  */
 export function isWorldMapGrid(crs: Pick<ResolvedCrs, 'epsg' | 'name' | 'wkt'>): boolean {
   const { epsg, wkt = '' } = crs;

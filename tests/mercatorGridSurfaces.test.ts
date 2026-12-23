@@ -368,7 +368,7 @@ describe('Observatory', () => {
     const why = `${name} grid units are not ground metres`;
     expect(r.panel).toContain(`Frontier area: unresolved (${why})`);
     expect(r.panel).not.toContain('unknown linear unit');
-    expect(r.zip).toContain(`Metres/unit    none (${why}; metric figures withheld, OB-INV-10)`);
+    expect(r.zip).toContain(`Metres/unit    none (${why}; metric figures withheld)`);
     expect(r.zip).toContain(`voxels, area withheld (${why})`);
     expect(r.zip).not.toMatch(/unit unknown|Metres\/unit {4}unknown/);
     expect(r.source).toMatchObject({ metresPerUnit: null, metresWithheld: why });
@@ -381,7 +381,7 @@ describe('Observatory', () => {
     expect(utm.source).not.toHaveProperty('metresWithheld');
     const none = await run(null);
     expect(none.panel).toContain('Frontier area: unresolved (unknown linear unit)');
-    expect(none.zip).toContain('Metres/unit    unknown (metric figures withheld, OB-INV-10)');
+    expect(none.zip).toContain('Metres/unit    unknown (metric figures withheld)');
     expect(none.source).not.toHaveProperty('metresWithheld');
   });
 

@@ -63,7 +63,7 @@ export const MEASUREMENTS: SheetMeasurement[] = [
   m({ name: 'Volume 2', kind: 'volume', value: '1,234.5 m² · +3.25 m³ fill · −2.10 m³ cut · net 1.15 m³ fill · 31% interpolated (low confidence) · 4% outside scan, left out · PREVIEW (footprint gaps) · 12 noise points (classes 7, 18) excluded', grade: 'yellow', support: null, closed: true, notes: ["Base level 101.20 m (median of the outline's vertex heights)", 'Sampled from the streamed points loaded so far; may change as more load.'] }),
   m({ name: 'Road', value: '44.000 m · 042° grid', grade: 'red', support: 'Unverified: the points sit on layers with different up axes' }),
   m({ name: 'Loose', value: '10.737 (unit unverified) · 042° (local axes)', grade: null, support: null, notes: ['Unit unverified: the scan has no resolved linear unit.', "Base level 12.5 (unit unverified), local (median of the outline's vertex heights)"] }),
-  m({ name: 'EPSG:4326', kind: 'area', value: 'not available: horizontal CRS units are not ground distances (geographic degrees, Web or World Mercator grid or geocentric frame)', grade: 'red', support: 'Unverified: degrees or map grid units are not ground distances' }),
+  m({ name: 'EPSG:4326', kind: 'area', value: 'not available: horizontal CRS units are not ground distances (geographic degrees, world or ocean-wide Mercator grid or geocentric frame)', grade: 'red', support: 'Unverified: degrees or map grid units are not ground distances' }),
 ];
 const ann = (id: string, type: string, title: string, note = '', x = 20, y = 20): Annotation =>
   ({ id, title, note, type, localPosition: { x, y, z: 0 }, createdAt: 0, updatedAt: 0 }) as Annotation;

@@ -55,7 +55,7 @@ export function feetPerMetre(foot: FootKind = 'intl'): number {
 export const UNIT_UNVERIFIED_MEASURE_NOTICE = 'unit unverified (source units, not metres)';
 
 export const GEOGRAPHIC_CRS_MEASURE_NOTICE =
-  'Geographic CRS (degrees), Web or World Mercator grid or geocentric frame: X/Y are not ground metres, so lengths, ' +
+  'Geographic CRS (degrees), world or ocean-wide Mercator grid or geocentric frame: X/Y are not ground metres, so lengths, ' +
   'areas, grades and profiles are NOT reliable distances. Reproject to a ' +
   'projected CRS for measurement work.';
 
