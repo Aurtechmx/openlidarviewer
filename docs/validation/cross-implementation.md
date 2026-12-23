@@ -171,6 +171,31 @@ half a cell, so they cover the gridding step, not ground classification
 nothing about the other terrain products; each carries its own claim and its own
 evidence level.
 
+## Studies that set no level
+
+These studies are recorded in `validation/cross-implementation/studies/`. No
+entry in the claim register cites them as support, and no level on this page
+rests on them. Their tolerances were preregistered.
+
+| Claim | Reference | Compared | Max difference | Tolerance |
+|---|---|---|---|---|
+| `MEAS-DISTANCE` | SpatiaLite 5.1.0 | 20 distances | 9.1×10⁻⁶ m | 2.7×10⁻⁵ m |
+| `MEAS-HEIGHT` | PROJ 9.9.0 | 15 heights | 3.0×10⁻⁶ m | 1.6×10⁻⁵ m |
+| `MEAS-ANGLE` | GNU Octave 11.3.0 | 18 angles | 8.0×10⁻⁶° | 3.1×10⁻⁴° |
+| `MEAS-BOX` | OGR (GDAL 3.13.3) | 56 box figures | 6.0×10⁻⁶ m | 1.6×10⁻⁵ m |
+| `VOL-POINT-SAMPLE` | GEOS 3.15.0 and numpy 2.5.4 | 18 volumes | 4.9×10⁻⁴ m³ | 0.01 m³ |
+| `VOL-STOCKPILE` | GEOS 3.15.0 and numpy 2.5.4 | 18 volumes | 5.1×10⁻⁴ m³ | 0.01 m³ |
+| `CONTOURS-CARTOGRAPHIC` | GEOS 3.15.0 and GRASS GIS 8.5.0, uniform generalized and smooth styles | 14,696 positions on 17 lines | 1.8×10⁻⁹ m | 1×10⁻⁶ m |
+| `VVA-P95` | R 4.6.1 `quantile()` | 21 P95 figures | 1.4×10⁻⁵ m | 1×10⁻⁴ m |
+| `VVA-P95` | base R 4.6.1, USGS checkpoint residuals | 6 P95 figures | 4.6×10⁻⁹ m | 1×10⁻⁶ m |
+| `HOLDOUT-RMSE` | base R 4.6.1, USGS checkpoint residuals | 21 bias, RMSE, NMAD and median figures | 2.3×10⁻⁹ m | 1×10⁻⁶ m |
+| `NVA-VVA` | base R 4.6.1, USGS checkpoint residuals | 3 figures of 1.96 × RMSE | 4.1×10⁻⁹ m | 1×10⁻⁶ m |
+
+`CHANGE-RASTER` and `CHANGE-VOLUME` have a protocol against GRASS GIS and GCD on
+the published Allt Lorgy river project. It was not run: the protocol expects
+0.2 m cells, the propagated error raster in the file has 0.1 m cells, and the
+reference script stopped before any comparison.
+
 ## Hillshade tolerance
 
 Both implementations compute the same illumination model,
