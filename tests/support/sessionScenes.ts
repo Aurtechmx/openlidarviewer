@@ -214,7 +214,7 @@ export function makeApp(opts: AppOptions) {
     ...base.viewer, measure: work.measure, annotate: work.annotate,
     get hasStreamingCloud() { return stream !== null; },
     get streamingCloud() { return stream; },
-    attachStreamingCloud: async (s: unknown) => { detach(); stream = s as typeof stream; },
+    attachStreamingCloud: (s: unknown) => { detach(); stream = s as typeof stream; return Promise.resolve(); },
     detachStreamingCloud: detach,
     clouds: () => [...clouds.keys()],
     getCloud: (id: string) => clouds.get(id),
@@ -301,18 +301,18 @@ export function makeApp(opts: AppOptions) {
     const c = activeId ? clouds.get(activeId) : undefined;
     return c ? sceneOriginFor(frame()?.projectOrigin, c.sourceOrigin, placement(activeId!)) : stream?.renderOrigin ?? [0, 0, 0];
   };
-  const confirm = vi.fn(async () => true);
+  const confirm = vi.fn(() => Promise.resolve(true));
   /** The live camera and clip box a save records, and those the last import applied. */
   const live: { state: ViewStateBundle; applied: ViewStateBundle | null } = { state: {}, applied: null };
   const io = {
-    viewerReady: Promise.resolve(), getViewer: () => viewer, loadSession: async () => sessionModule, appVersion: 'test',
+    viewerReady: Promise.resolve(), getViewer: () => viewer, loadSession: () => Promise.resolve(sessionModule), appVersion: 'test',
     getActiveScanId: () => activeId, getActiveLayerId: () => (activeId ? identity.stableIdFor(activeId) : null),
     getActiveCloud: () => (activeId ? clouds.get(activeId) ?? null : null),
     ...sessionImportOrigins({
       frame, activeId: () => activeId, viewerIds: () => [...clouds.keys()], stableIdFor: identity.stableIdFor,
       cloud: (v) => clouds.get(v), placement, fallback: sceneOrigin, record: identity.recordFor,
     }),
-    sourceIdentity: { digest: async () => ({ sha256: null, note: 'not available' }), hashForSave: async () => null, confirm },
+    sourceIdentity: { digest: () => Promise.resolve({ sha256: null, note: 'not available' }), hashForSave: () => Promise.resolve(null), confirm },
     bookmarks, currentViews: views, setInspectorViews: (n: string[]) => { listed.views = n; },
     restoreLayerGroups: () => {}, refreshMeasurePanel: () => {}, refreshAnnotationPanel: () => {}, 
     applyViewState: (s: ViewStateBundle, layerId?: string | null, clipLayerId?: string | null) => {
@@ -336,12 +336,12 @@ export function makeApp(opts: AppOptions) {
       setOpening: () => {}, setProgress: () => {}, setPreload: () => {},
       setCancelHandler: (f: (() => void) | null) => { cancel = f ?? cancel; }, setError: (m: string) => { errors.push(m); },
     },
-    loadLocalSource: async (s: { name?: string }): Promise<LoadResult> => {
-      if (opening) return { cloud: cloudOf(opening.name, opening.origin, opening.crs, opening.dense), originalPointCount: 1000, downsampled: false };
+    loadLocalSource: (s: { name?: string }): Promise<LoadResult> => {
+      if (opening) return Promise.resolve({ cloud: cloudOf(opening.name, opening.origin, opening.crs, opening.dense), originalPointCount: 1000, downsampled: false });
       sampled++;
       opts.duringSample?.();
-      if (opts.loadError) throw opts.loadError;
-      return { cloud: cloudOf(s.name ?? NAME, opts.sampleOrigin ?? previewOrigin, opts.sampleCrs), originalPointCount: N, downsampled: true };
+      if (opts.loadError) return Promise.reject(opts.loadError);
+      return Promise.resolve({ cloud: cloudOf(s.name ?? NAME, opts.sampleOrigin ?? previewOrigin, opts.sampleCrs), originalPointCount: N, downsampled: true });
     },
     closeStreaming: () => { detach(); layerService.followScene(); },
     // An open makes its layer active before the layer has a record, and reads its coordinate system later.
@@ -355,7 +355,7 @@ export function makeApp(opts: AppOptions) {
     stage: { hideEmptyState: () => {}, showEmptyState: () => {} },
     bookmarks, layerService,
     setLayerVisible: () => {}, rememberSourceFile: () => {}, rememberReduced: () => {}, refreshAnnotationPanel: () => {}, setCurrentColorMode: () => {},
-    loadApplyDisplayProfile: async () => ({ applyDisplayProfile: () => {} }), runModules: async () => [], currentClassScope: () => ({}),
+    loadApplyDisplayProfile: () => Promise.resolve({ applyDisplayProfile: () => {} }), runModules: () => Promise.resolve([]), currentClassScope: () => ({}),
     prewarmExportStudio: () => {}, getPendingShareState: () => null, bareMode: true, revealAnalysePanel: () => {}, refreshClassLegend: () => {},
     benchmark: false, getDebugOverlay: () => null,
   } as unknown as OpenScanDeps;
