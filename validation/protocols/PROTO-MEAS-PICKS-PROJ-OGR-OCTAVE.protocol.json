@@ -28,7 +28,7 @@
         "status": "preregistered",
         "on": "2026-12-22",
         "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
-        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree.",
+        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree. atInstant is the author date of that commit; its committer date is 2026-12-22T19:24:33-07:00.",
         "resultLandedOn": "2026-12-22",
         "resultCommit": "f705f6bf7ee25d9d2ad386ff5ee0380745fcf22d",
         "atInstant": "2026-12-22T17:26:30-07:00",
@@ -55,7 +55,7 @@
         "status": "preregistered",
         "on": "2026-12-22",
         "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
-        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree.",
+        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree. atInstant is the author date of that commit; its committer date is 2026-12-22T19:24:33-07:00.",
         "resultLandedOn": "2026-12-22",
         "resultCommit": "f705f6bf7ee25d9d2ad386ff5ee0380745fcf22d",
         "atInstant": "2026-12-22T17:26:30-07:00",
@@ -82,7 +82,7 @@
         "status": "preregistered",
         "on": "2026-12-22",
         "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
-        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree.",
+        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree. atInstant is the author date of that commit; its committer date is 2026-12-22T19:24:33-07:00.",
         "resultLandedOn": "2026-12-22",
         "resultCommit": "f705f6bf7ee25d9d2ad386ff5ee0380745fcf22d",
         "atInstant": "2026-12-22T17:26:30-07:00",
@@ -109,7 +109,7 @@
         "status": "preregistered",
         "on": "2026-12-22",
         "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
-        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree.",
+        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree. atInstant is the author date of that commit; its committer date is 2026-12-22T19:24:33-07:00.",
         "resultLandedOn": "2026-12-22",
         "resultCommit": "f705f6bf7ee25d9d2ad386ff5ee0380745fcf22d",
         "atInstant": "2026-12-22T17:26:30-07:00",
@@ -138,5 +138,5 @@
     "Frozen files, by sha256: PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.cases.csv b71926808747cd31c6f4b885531dcdedc329874c3df150ae3a147203513f9a1b; PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.frames.json 446751991a789bb7bf47191d235f7f711c09f0692a11833e0408e24f6a658bdb; PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.fixture.mjs 49da19fc351c494a98458f7d3550bde9ea319ec40bcd324ab73631c49c67c957; PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.reference.py 46b376645d027fde9dc1834052a70e936f6e8f9caf40c82e5fb906df721d1440. The reference script refuses to run on them unless they, this record and the comparison test are committed unchanged. It records the hashes of the cases, the frames and itself, and the comparison test requires the committed files to match them.",
     "The reference script was developed on a separate nine-case input with hand-worked answers. No reference figure exists for the cases of this fixture."
   ],
-  "digest": "sha256:1d706553837a75c39eda786d18ac2ef0848a3134910941d3812d42799b920eac"
+  "digest": "sha256:7c52b8df7ae9e1c79146522f7904718fbd818be96ba5a9c6081e5d028f128330"
 }

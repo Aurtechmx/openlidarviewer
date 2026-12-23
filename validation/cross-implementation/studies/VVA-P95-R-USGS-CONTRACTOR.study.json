@@ -8,13 +8,14 @@
     "The comparison is tests/PROTO-VVA-P95-USGS-CONTRACTOR-R.test.ts.",
     "The release gives differences and no surface, so each difference is placed in its own cell of a 1 m placeholder grid on the candidate side.",
     "The candidate reads a table decoded from the dBASE file of the zip; R reads the shapefile in the zip, checks that the table matches it and takes no figure from the table.",
+    "The table is written before the R command by: node validation/cross-implementation/vva-p95-usgs/PROTO-VVA-P95-USGS-CONTRACTOR-R-extract.mjs DEM_accuracy_by_QL_and_LC_Gulf_Atlantic.zip",
     "The two vegetation classes come from a NOAA land-cover raster and are not ASPRS NVA or VVA classes.",
     "Consistency note, not a pass condition: the vegetated P95 is 0.22303 m (type 1) and 0.2228375 m (type 7); the paper on the data gives 22.3 cm."
   ],
   "protocolDigest": "sha256:b6a5cd4e284d708c357fe5d134794fe9c8baa3936f672b947d15e19dade7168e",
   "protocolRef": {
     "protocolId": "PROTO-VVA-P95-USGS-CONTRACTOR-R",
-    "digest": "sha256:511aca431e4d3fafff22806f94569346386f10f00d9180f465aec369d3e96c3e"
+    "digest": "sha256:f3b1f574143f8210a3d672de96ec8b34930ad889673c847efba8511633ae5ba4"
   },
   "candidate": {
     "revision": "9910386db8134606b79634561727ef64ee2ba93d",
@@ -88,7 +89,7 @@
     "requiredWithinToleranceFraction": 1
   },
   "status": "agree",
-  "statusReason": "All 6 P95 figures are within 1e-6 m of R; the largest difference is 4.55e-9 m. R type 1 and type 7 differ by 1.75e-5 m pooled, 2.54e-5 m non-vegetated and 1.93e-4 m vegetated, so the condition that the data tell the two rules apart holds in all three groups.",
+  "statusReason": "All 6 P95 figures are within 1e-6 m of R; the largest difference is 4.55e-9 m. R type 1 and type 7 differ by 1.75e-5 m pooled, 2.545e-5 m non-vegetated and 1.925e-4 m vegetated, so the condition that the data tell the two rules apart holds in all three groups.",
   "result": {
     "comparableCells": 6,
     "skippedCells": 0,
@@ -101,6 +102,11 @@
     {
       "path": "validation/cross-implementation/vva-p95-usgs/PROTO-VVA-P95-USGS-CONTRACTOR-R-residuals.csv",
       "sha256": "53e680b2fc81459ba6417296566734899a3f601717e8d3a863fa37b2e89d1630",
+      "role": "candidate-input"
+    },
+    {
+      "path": "validation/cross-implementation/vva-p95-usgs/PROTO-VVA-P95-USGS-CONTRACTOR-R-extract.mjs",
+      "sha256": "d6f596623676c444e0c79bd7b45b95bce0cbb20f8304759dc05cacb9dae9e373",
       "role": "candidate-input"
     },
     {

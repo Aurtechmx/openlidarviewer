@@ -12,7 +12,7 @@
   "protocolDigest": "sha256:fb47190b4c887afdaba62a1b7cdfc6df10364c807bf6b7822a3ce0bd9c844b19",
   "protocolRef": {
     "protocolId": "PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE",
-    "digest": "sha256:1d706553837a75c39eda786d18ac2ef0848a3134910941d3812d42799b920eac"
+    "digest": "sha256:7c52b8df7ae9e1c79146522f7904718fbd818be96ba5a9c6081e5d028f128330"
   },
   "candidate": {
     "revision": "9910386db8134606b79634561727ef64ee2ba93d",
@@ -24,7 +24,7 @@
     "version": "GDAL 3.13.3, PROJ 9.9.0, SpatiaLite 5.1.0, GNU Octave 11.3.0, PDAL 2.10.2",
     "containerDigest": null,
     "containerPinning": "not-executed",
-    "containerPinningNote": "No container was used. The executable path, the versions written in the reference output and the command line stand in for a container digest. The script calls /opt/homebrew/bin/octave-cli for the angles and /opt/homebrew/bin/pdal to confirm the survey records.",
+    "containerPinningNote": "No container was used. The executable path, the versions written in the reference output and the command line stand in for a container digest. The script calls /opt/homebrew/bin/octave-cli for the angles and /opt/homebrew/bin/pdal to confirm the survey records. The interpreter ran in a virtual environment built on that Python.",
     "executablePath": "/opt/homebrew/opt/python@3.15/bin/python3.15",
     "commandLine": "python3 validation/cross-implementation/meas-picks/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.reference.py",
     "platform": "darwin-arm64"

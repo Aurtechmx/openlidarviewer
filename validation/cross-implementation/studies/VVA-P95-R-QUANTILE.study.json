@@ -11,7 +11,7 @@
   "protocolDigest": "sha256:9c1a5f8673b7bfe2353cac0c8791afd503bfe77050a7e92cd9037f4b7a054512",
   "protocolRef": {
     "protocolId": "PROTO-VVA-P95-R-QUANTILE",
-    "digest": "sha256:35b2985074ab6ef2970b39d9fa05ebc9b77e42dfbcdfb9495eb1aad51872a139"
+    "digest": "sha256:ca6a77b7709ed9e32be754f346fef582c8234f2914cfe884a2b5b80a267ff849"
   },
   "candidate": {
     "revision": "9910386db8134606b79634561727ef64ee2ba93d",

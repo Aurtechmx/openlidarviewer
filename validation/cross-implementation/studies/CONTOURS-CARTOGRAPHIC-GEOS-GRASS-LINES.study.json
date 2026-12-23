@@ -14,7 +14,7 @@
   "protocolDigest": "sha256:0a7b86a36ab5b43e537024d0509c9b80e87cf99ab7486d4ea95f6419d4f72311",
   "protocolRef": {
     "protocolId": "PROTO-CONTOUR-GENERALIZE-GEOS-GRASS",
-    "digest": "sha256:490820a72149c23dac8287c224cd005dd8849d42b9758b57a7ccc94bbbb467e9"
+    "digest": "sha256:eedfad857249351b925020cc871672c12d6f498fcb99e3fb89ed46ec0fd1bbfb"
   },
   "candidate": {
     "revision": "9910386db8134606b79634561727ef64ee2ba93d",
@@ -26,7 +26,7 @@
     "version": "GDAL 3.13.3 with GEOS 3.15.0; GRASS GIS 8.5.0",
     "containerDigest": null,
     "containerPinning": "not-executed",
-    "containerPinningNote": "No container was used. The executable path, the versions written in the reference output and the command line stand in for a container digest. The script calls /opt/homebrew/bin/grass for v.generalize.",
+    "containerPinningNote": "No container was used. The executable path, the versions written in the reference output and the command line stand in for a container digest. The script calls /opt/homebrew/bin/grass for v.generalize. The interpreter ran in a virtual environment built on that Python.",
     "executablePath": "/opt/homebrew/opt/python@3.15/bin/python3.15",
     "commandLine": "python3 validation/cross-implementation/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.reference.py",
     "platform": "darwin-arm64"
