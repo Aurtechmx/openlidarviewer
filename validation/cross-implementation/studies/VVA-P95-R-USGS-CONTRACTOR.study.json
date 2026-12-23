@@ -10,7 +10,7 @@
     "The candidate reads a table decoded from the dBASE file of the zip; R reads the shapefile in the zip, checks that the table matches it and takes no figure from the table.",
     "The table is written before the R command by: node validation/cross-implementation/vva-p95-usgs/PROTO-VVA-P95-USGS-CONTRACTOR-R-extract.mjs DEM_accuracy_by_QL_and_LC_Gulf_Atlantic.zip",
     "The two vegetation classes come from a NOAA land-cover raster and are not ASPRS NVA or VVA classes.",
-    "Consistency note, not a pass condition: the vegetated P95 is 0.22303 m (type 1) and 0.2228375 m (type 7); the paper on the data gives 22.3 cm."
+    "Consistency note, not a pass condition: the vegetated P95 is 0.22303 m (type 1) and 0.2228375 m (type 7); the paper on the data (Remote Sensing Letters 15(7), 667-677) gives 22.3 cm."
   ],
   "protocolDigest": "sha256:b6a5cd4e284d708c357fe5d134794fe9c8baa3936f672b947d15e19dade7168e",
   "protocolRef": {

@@ -134,7 +134,8 @@ order, because the last step of the reference is a subtraction. The points are
 given, so this is agreement on the calculation. It says nothing about field
 accuracy or about how well a point was picked. Polyline totals, slope and grade,
 rotated, flat and clip-region boxes, and layers whose vertices are held more
-coarsely than 2⁻¹⁶ of a unit were not compared.
+coarsely than 2⁻¹⁶ of a unit were not compared. A 32-bit vertex reaches that
+step 256 units from the origin of its layer.
 
 The twenty-third is `VVA-P95`, the 95th percentile of absolute residuals,
 against R 4.6.1 `quantile()`. The hold-out interpolates between ranks (type 7)
@@ -144,9 +145,10 @@ points, points of two real scans and 58 USGS checkpoints. Eight of its 11
 hold-out cases are flat ground, which exercises the quantile at small sizes and
 with ties; the other three also exercise the cell median and the bilinear step.
 The other study compares 6 figures from 5,228 published differences between USGS
-elevation models and surveyed checkpoints. Those are real residuals, compared
-for the calculation only. The hold-out's random split, ground filter and void fill were not compared
-and are checked on synthetic surfaces. The figure is not an independent
+or contractor elevation models and surveyed checkpoints. Those are real
+residuals, compared for the calculation only. The hold-out's random split,
+ground filter and void fill were not compared and are checked on synthetic
+surfaces. The figure is not an independent
 checkpoint accuracy and not ASPRS VVA compliance, and the claim still requires
 E5.
 
