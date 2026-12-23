@@ -66,8 +66,10 @@ validation against ground truth). No claim changed level since v0.7.2.
   validation. Terrain Access is not validated as a safety or trafficability
   result.
 - Review packages, attachments, the image layer and the comparison section are
-  covered by unit tests. They have no browser test, and the comparison section
-  was not exercised on a real survey from two dates.
+  covered by unit tests. Two browser tests cover a package with a note and its
+  scan, created and opened in a fresh page, and a GeoTIFF dropped on a scan.
+  Attachments and the comparison section have no browser test, and the
+  comparison section was not exercised on a real survey from two dates.
 - The GeoTIFF reader is tested on images built by its tests in each supported
   layout. No aerial orthomosaic is part of the tests.
 - Touch gestures were not exercised on a real device. CI drives them as

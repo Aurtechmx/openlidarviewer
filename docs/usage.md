@@ -404,7 +404,7 @@ The annotation editor and panel use touch-sized controls on phones. The live pro
 <!-- #region embed-reference -->
 ## Sharing a view
 
-The Copy view link button in the bottom dock copies a link that reproduces the current view: the camera position and target, the colour mode, the point sizing, and the selected annotation. The link carries no scan data: the recipient opens the same scan themselves, and the saved view is applied on top.
+The Copy view link button in the bottom dock copies a link that reproduces the current view: the camera position and target, the colour mode, the point sizing, and the selected annotation. The link carries no scan data: the recipient opens the same scan themselves, and the saved view is applied on top. The button is off while a streamed scan is shown, because a view link restores only onto a scan opened from a file.
 
 ## Opening a dataset by link
 

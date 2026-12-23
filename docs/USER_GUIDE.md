@@ -360,7 +360,7 @@ Work is matched to scans by content, not file name. If the open file differs fro
 
 ### Share links
 
-Copy view link copies a link to the current view: camera, colour mode, point sizing and the selected annotation. It carries no scan data, so the recipient opens the same scan. A `?copc=` link opens a remote dataset when the page loads; see [usage.md](usage.md#sharing-a-view).
+Copy view link copies a link to the current view: camera, colour mode, point sizing and the selected annotation. It carries no scan data, so the recipient opens the same scan. The button is off while a streamed scan is shown, because a view link restores only onto a scan opened from a file. A `?copc=` link opens a remote dataset when the page loads; see [usage.md](usage.md#sharing-a-view).
 
 ### Recovery
 

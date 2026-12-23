@@ -207,6 +207,11 @@ cannot share the view with static layers. A local LAS or LAZ too large for
 memory streams from disk; it replaces an open stream but keeps the static
 layers.
 
+A tile that fails to load is tried up to four times, with a growing wait between
+attempts. After that it stays missing until the dataset is opened again, so a
+lost connection can leave gaps. Copy view link is off while a streamed scan is
+shown.
+
 Analyse this area reads a COPC scan only, open alone, in a projected CRS with a
 known length unit and not on Web Mercator, World Mercator, PDC Mercator or
 Mercator 41. An area that needs more than 100,000 nodes is refused, and an
@@ -963,6 +968,8 @@ macOS, Android and ChromeOS browsers, and real touch devices, are not tested.
   slowly. A browser that masks the renderer name gives no notice.
 - A lost WebGPU device needs a reload.
 - A trackpad pinch in Safari on macOS has not been checked on a device.
+- Measurement points and notes are placed on the scan with a mouse, pen or
+  touch. There is no keyboard way to place them.
 - A Windows 2-in-1 or ChromeOS convertible used by touch keeps the smaller
   desktop controls.
 - Downloads inside in-app browsers may not save. An in-app browser the user
