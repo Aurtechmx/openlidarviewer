@@ -1546,7 +1546,7 @@ export function measurementsToGeoJSON(
   // rather than one kind's answer standing in for the rest.
   const claims = claimsPresent(measurements);
   const evidence =
-    claims.map((c) => `${c}: ${evidenceNote(c)}`).join(' ')
+    claims.map((c) => `${c}: ${evidenceNote(c)}${COMPARED_FIGURES[c] ?? ''}`).join(' ')
     + unverifiedUnitsCaveat(ctx.unitsVerified ?? true)
     + geographicRefusalCaveat(measurements.some((m) => refusalNote(m, ctx.geographic, ctx.verticalRefused, ctx.verticalScaleInvalid) === GEOGRAPHIC_NOT_AVAILABLE))
     + verticalRefusalCaveat(measurements.some((m) => refusalNote(m, ctx.geographic, ctx.verticalRefused, ctx.verticalScaleInvalid) === VERTICAL_NOT_AVAILABLE))
@@ -1578,6 +1578,19 @@ const CLAIM_FOR_KIND: Readonly<Record<Measurement['kind'], string>> = {
   profile: 'MEAS-PROFILE',
   box: 'MEAS-BOX',
   volume: 'VOL-POINT-SAMPLE',
+};
+
+/**
+ * Which figures of a claim the comparison behind its level covers, for the
+ * claims that also stamp figures outside it: a polyline cites the distance
+ * claim and a slope cites the angle claim, and neither figure was compared.
+ * Appended to the claim's note, so the note does not vouch for them.
+ */
+const COMPARED_FIGURES: Readonly<Record<string, string>> = {
+  'MEAS-DISTANCE': ' The comparison covers the length between two points, not polyline totals, run, rise or grade.',
+  'MEAS-HEIGHT': ' The comparison covers the height difference, not the horizontal distance beside it.',
+  'MEAS-ANGLE': ' The comparison covers the angle at the middle of three points, not slope or grade.',
+  'MEAS-BOX': ' The comparison covers the sides and volume of an axis-aligned box, not a flat box or a clip region.',
 };
 
 /**

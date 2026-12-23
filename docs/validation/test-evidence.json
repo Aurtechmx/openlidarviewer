@@ -96,10 +96,14 @@
     "components": 50
   },
   "science": {
-    "e4ClaimCount": 18,
+    "e4ClaimCount": 23,
     "e4Claims": [
+      "MEAS-DISTANCE",
       "MEAS-AREA",
       "E57-INGEST",
+      "MEAS-HEIGHT",
+      "MEAS-BOX",
+      "MEAS-ANGLE",
       "MEAS-PROFILE",
       "CRS-UTM-PROJECTION",
       "DTM",
@@ -113,6 +117,7 @@
       "VRM",
       "HOLDOUT-RMSE",
       "NVA-VVA",
+      "VVA-P95",
       "CHANGE-RASTER",
       "CHANGE-VOLUME",
       "TERRAIN-FLOW-PULSE"
