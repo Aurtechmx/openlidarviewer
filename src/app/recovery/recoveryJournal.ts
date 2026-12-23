@@ -226,12 +226,24 @@ export function entryMatchesSource(
 const NOT_WORK: ReadonlySet<string> = new Set(['app', 'kind', 'version', 'software', 'scanSummary', 'camera', 'layerId', 'layerName']);
 
 /**
+ * Whether reading kept a stored value. An item or field the parser skipped, as
+ * one written by a newer version, is absent from what it returned.
+ */
+function wasRead(stored: unknown, read: unknown): boolean {
+  if (stored === null || stored === undefined) return true;
+  if (Array.isArray(stored)) return stored.length === 0 || (Array.isArray(read) && read.length === stored.length && stored.every((x, i) => wasRead(x, read[i])));
+  if (typeof stored !== 'object') return stored === read;
+  const keys = Object.entries(stored);
+  return keys.length === 0 || (typeof read === 'object' && read !== null && keys.every(([k, x]) => wasRead(x, (read as Record<string, unknown>)[k])));
+}
+
+/**
  * Whether the page's session (`page`) already holds everything in a saved copy
  * (`saved`) of the same source: each measurement, annotation and saved view
  * unchanged, and every other field the copy sets, the live camera aside. Layer
  * ids are minted per page, so an item's owner is not compared, and a session
  * that records a project frame (several scans) never counts as held. A session
- * that cannot be read is not held either.
+ * that cannot be read is not held either, nor is one with a part that cannot.
  */
 export function pageHolds(page: string, saved: string, parse: (json: string) => InspectionSession): boolean {
   let open: InspectionSession;
@@ -239,6 +251,8 @@ export function pageHolds(page: string, saved: string, parse: (json: string) => 
   try {
     open = parse(page);
     copy = parse(saved);
+    const stored = Object.entries(JSON.parse(saved) as Record<string, unknown>);
+    if (!stored.every(([k, x]) => NOT_WORK.has(k) || wasRead(x, (copy as unknown as Record<string, unknown>)[k]))) return false;
   } catch {
     return false;
   }

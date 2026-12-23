@@ -455,6 +455,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     const gen = generation;
     const s = store;
     if (!s || stale(gen)) return;
+    const seen = imports;
     const json = await snapshot();
     // Serializing waits on lazy imports. Everything from this check to the
     // store call below runs in one task, so nothing can change in between.
@@ -487,7 +488,8 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     for (const e of done) await s.remove(e.key).catch(() => {});
     // So can a copy from an earlier visit whose work the live entry holds. Work
     // set aside in this visit stays: a Replace is about to take it off the page.
-    if (stale(gen)) return;
+    // An import since the snapshot means `json` is not what the page holds.
+    if (stale(gen) || seen !== imports) return;
     readPage(json);
     closeIfOnPage();
     const covered = saved.filter((e) => e.key !== live.key && e.savedAt < startedAt && e !== pending && onPage(e));

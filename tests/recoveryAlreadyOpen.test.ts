@@ -58,13 +58,33 @@ describe('pageHolds: whether the page has everything in a saved copy', () => {
   it('does not hold a copy that cannot be read', () => {
     expect(holds(doc(), '{"measurements":[]}')).toBe(false);
   });
+
+  const edited = (change: (d: Record<string, unknown[]> & Record<string, unknown>) => void): string => {
+    const d = JSON.parse(doc({ annotations: [note('a1')], views: [view('V')] }));
+    change(d);
+    return JSON.stringify(d);
+  };
+  it.each([
+    ['a note without a position', edited((d) => { d.annotations!.push({ id: 'a2', title: 'Loose rock', type: 'note', createdAt: 1, updatedAt: 1 }); })],
+    ['a measurement of an unknown kind', edited((d) => { d.measurements!.push({ id: 'm2', kind: 'spline', name: 'Crest', points: [[0, 0, 0], [1, 1, 1]] }); })],
+    ['a view that cannot be read', edited((d) => { d.views!.push({ name: 'Broken' }); })],
+    ['a malformed clip box', edited((d) => { (d as Record<string, unknown>).clip = { min: 'x' }; })],
+    ['a field this version does not know', edited((d) => { (d as Record<string, unknown>).sketches = [{ id: 's1' }]; })],
+    ['an unknown field inside a measurement', edited((d) => { (d.measurements![0] as Record<string, unknown>).surveyor = 'crew 2'; })],
+  ])('does not hold a copy with %s', (_what, saved) => {
+    const page = doc({ annotations: [note('a1')], views: [view('V')] });
+    expect(holds(page, edited(() => {}))).toBe(true);
+    expect(holds(page, saved)).toBe(false);
+  });
 });
 
+/** While `wait` is set, a live entry is stored only after it settles. */
+const slowPut: { wait: Promise<void> | null } = { wait: null };
 function memoryStore(initial: RecoveryEntry[]) {
   const entries = new Map(initial.map((e) => [e.key, e]));
   const store: RecoveryStore = {
     backend: 'indexeddb',
-    put: async (e) => { entries.set(e.key, e); },
+    put: async (e) => { if (slowPut.wait && !e.key.includes('#')) await slowPut.wait; entries.set(e.key, e); },
     remove: async (k) => { entries.delete(k); },
     clear: async () => { entries.clear(); },
     list: async () => [...entries.values()].sort((a, b) => b.savedAt - a.savedAt),
@@ -189,6 +209,24 @@ describe('the restore offer when the page already holds the saved work', () => {
 
     app.page.json = doc({ measurements: [distance('m9')] });
     app.handle.onWorkRestored();
+    await drain();
+    expect(app.text()).toContain('This file matches your unsaved work: 1 measurement');
+  });
+
+  it('keeps the offer when a write that read the page before an import finishes after it', async () => {
+    const app = await start([]);
+    app.page.json = doc();
+    app.handle.onSourceLoaded();
+    expect(await app.handle.snapshotNow()).toBe(true);
+    let store = (): void => {};
+    slowPut.wait = new Promise((done) => { store = done; });
+    await app.editAndHide();
+    app.page.json = doc({ measurements: [distance('m9')] });
+    app.handle.onWorkRestored();
+    await drain();
+    expect(app.text()).toContain('This file matches your unsaved work: 1 measurement');
+    slowPut.wait = null;
+    store();
     await drain();
     expect(app.text()).toContain('This file matches your unsaved work: 1 measurement');
   });
