@@ -1,0 +1,9 @@
+{
+  "sourceBytes": 274948,
+  "points": 5228,
+  "residualField": "elev_delta",
+  "strata": { "non-vegetated": 2520, "vegetated": 2708 },
+  "minimum": -5.9,
+  "maximum": 6.03,
+  "rangeDecimals": 2
+}

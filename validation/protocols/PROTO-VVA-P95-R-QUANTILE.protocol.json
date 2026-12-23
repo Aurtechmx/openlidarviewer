@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "protocolId": "PROTO-VVA-P95-R-QUANTILE",
+  "example": false,
+  "title": "95th percentile of absolute residuals against R quantile(), hold-out and checkpoint paths",
+  "question": "From the same raw coordinates, do the hold-out P95 (type 7) and the checkpoint P95 (nearest rank) agree with R quantile() of type 7 and type 1 within 1e-4 m?",
+  "recordWrittenOn": "2026-12-22",
+  "referenceTool": "R",
+  "referenceVersion": "4.6.1",
+  "claims": [
+    {
+      "claimId": "VVA-P95",
+      "datasetIds": [
+        "OLV-DS-150-VVA-P95-RESIDUAL-CASES"
+      ],
+      "parameterSetIds": [
+        "PS-VVA-P95-HOLDOUT-TYPE7",
+        "PS-VVA-P95-CHECKPOINT-TYPE1"
+      ],
+      "metrics": {
+        "toleranceAbs": 0.0001,
+        "toleranceUnit": "metre",
+        "minimumComparableCells": 21,
+        "requiredWithinToleranceFraction": 1
+      },
+      "toleranceDerivation": "An order statistic, and an interpolation between two of them, moves by no more than the largest change in any one value, so the P95 differs by at most the largest error of one residual. The viewer holds recentred positions and cell heights as float32, whose rounding is at most 2^-24 of the value; R works in double. A hold-out residual carries three such heights and the plan position times the steepest slope the heights allow. The fixture generator evaluates that bound for each case and writes it beside the case (roundingBoundM); the largest is 2.5e-5 m. A checkpoint residual carries one float32 height at most 835 m from the origin, 5e-5 m. The interpolation weights of the two type-7 forms differ by a few units in the last place, below 1e-12 m here. 1e-4 m is twice the largest bound. In the generated checkpoint cases without ties, the values next to the 95 % rank are more than 2e-3 m apart.",
+      "freeze": {
+        "status": "preregistered",
+        "on": "2026-12-22",
+        "witnessCommit": "0000000",
+        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree. 0000000 stands for that commit, whose hash cannot be written inside it; the change that lands the result writes the hash and both instants here."
+      }
+    }
+  ],
+  "decisionRule": "One figure is one P95: 11 hold-out cases, and 10 checkpoint figures from 8 cases (pooled, plus the NVA and VVA strata of the Coconino case). The study reports agree when all 21 figures compare and each is within toleranceAbs; any figure outside is disagree, and fewer figures with none outside is partial, with the figures listed. The tolerance is not widened and no case is dropped after the run. A figure compared with the other path's quantile type is a mis-run, not a disagreement.",
+  "notes": [
+    "Conventions, read from both sources. holdoutRmse.ts calls quantileSorted: rank 0.95(n-1), linear between the two bracketing values, which is R type 7. checkpointAccuracy.ts calls quantileNearestRankSorted: value number ceil(0.95 n), which is R type 1, the inverse of the empirical distribution function. R type 3 rounds n p to the nearest rank and is a different value. R applies a tolerance of 4 machine epsilons to n p for type 1; the double nearest 0.95 is below 0.95, so the rounded product never exceeds a whole n p, and ceil and the R rule pick the same rank.",
+    "Hold-out path: OLV holdoutValidateDtm with the settings of a scan whose ground classes are trusted (cell median, no despike), then computeVerticalAccuracy, which the panel and report read. The fixture marks the withheld points through mayHoldOut, so the random split is not compared. Every withheld point has a training point in each of the four cells around it, so no void fill enters. Reference: terra rasterize with median, terra extract with bilinear, then quantile type 7. The installed terra is 1.9.46, and the script writes the version it ran with into its output.",
+    "Flat cases. Eight of the 11 hold-out cases, H-N1 to H-N41, are flat ground at one height with one training point per cell. They exercise the quantile at small sample sizes and with ties. The cell median and the bilinear step are exercised only by H-LA03, H-ESTONIA and H-FOOT-YUP.",
+    "Checkpoint path: OLV readCheckpointTable, sampleCheckpoints and summariseCheckpoints, which the checkpoint dialog reads. Reference: terra extract of the containing cell, terrain minus survey, then quantile type 1. Usage other than independent, cells without a height and positions outside the grid are left out on both sides.",
+    "Real data: 2,000 points of a handheld scan in EPSG:5514 (OLV-DS-054-SCANCMP-LA03), a 28 m window of last returns of an airborne survey (EST-ELB-TAVA-2020), and the 58 USGS Coconino checkpoints that have a terrain height in the repository. The Coconino checkpoint heights are the surveyed ones and the terrain heights are the DTM heights OpenLiDARViewer recorded for them; their plan positions are replaced by positions on a small grid.",
+    "Planted faults the gate rejects: the nearest rank in the hold-out path; the type-7 quantile in the checkpoint path; signed residuals in place of absolute ones; feet reported as metres. The test checks, without the reference, that each moves a figure by more than twice the tolerance.",
+    "Earlier evidence: tests/statisticsRAgreement.test.ts already compares the checkpoint nearest rank with an R column on six other residual vectors, and the P95 of the Coconino checkpoints is on record from OLV alone. The Coconino case supplies three of the 21 figures, and the tolerance does not use the recorded value. No R figure exists for any case of this fixture.",
+    "Committed inputs. The reference script refuses to run on this fixture unless the protocol, the fixture files and their generator, the script and the comparison test are committed unchanged. It writes the commit it read into its output.",
+    "Not shown: field accuracy, ASPRS VVA compliance, the random split, the ground filter, void fill, the behaviour below 20 checkpoints (refused), or any percentile other than the 95th. That stays E5 or at the evidence it has."
+  ],
+  "digest": "sha256:6364780a9f58742e438266a6a869138a66e8976cd20cfdbe83c0059f38977e66"
+}

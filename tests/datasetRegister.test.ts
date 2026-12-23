@@ -1,5 +1,5 @@
 /**
- * datasetRegister.test.ts — each of the nine rejections fails for its OWN reason.
+ * datasetRegister.test.ts: each of the ten rejections fails for its OWN reason.
  *
  * A negative test that merely asserts "exit code 1" proves nothing: almost any
  * malformed record exits 1, so a rule can be broken while its test stays green
@@ -118,7 +118,7 @@ function verify(record: Record_ | readonly Record_[], name = 'register.yaml'): R
     encoding: 'utf8',
   });
   const stderr = proc.stderr ?? '';
-  const codes = [...new Set([...stderr.matchAll(/\[(R\d|RX) [a-z-]+\]/g)].map((m) => m[0]))];
+  const codes = [...new Set([...stderr.matchAll(/\[(R\d+|RX) [a-z-]+\]/g)].map((m) => m[0]))];
   return { status: proc.status ?? -1, stdout: proc.stdout ?? '', stderr, codes };
 }
 
@@ -168,7 +168,7 @@ describe('dataset register — the committed register', () => {
   });
 });
 
-describe('dataset register — the nine rejections', () => {
+describe('dataset register: the ten rejections', () => {
   it('R1 rejects a dataset with no licence', () => {
     const record = baseRecord();
     delete record.licence;
@@ -191,6 +191,38 @@ describe('dataset register — the nine rejections', () => {
     });
     expectOnly(run, '[R2 mutable-source-needs-checksum]');
     expect(run.stderr).toMatch(/replace the bytes at that URL without notice/);
+  });
+
+  /** An open file named in a frozen protocol before anyone fetches it. */
+  function plannedRecord(): Record_ {
+    const record = baseRecord();
+    delete record.localPath;
+    return {
+      ...record,
+      storage: 'planned',
+      sourceUrl: 'https://example.org/record/1',
+      sourceUrlKind: 'page',
+      sourceSha256: 'not-fetched',
+      acquisitionDate: 'not-acquired',
+    };
+  }
+
+  it('accepts a planned record with no digest and no acquisition date', () => {
+    const run = verify(plannedRecord());
+    expect(run.stderr).toBe('');
+    expect(run.status).toBe(0);
+    expect(run.stdout).toMatch(/1 planned/);
+  });
+
+  it('R10 rejects a planned record that carries a digest, a date or a local file', () => {
+    const held: Record_[] = [{ sourceSha256: SAMPLE_SHA }, { acquisitionDate: '2026-07-29' }, { localPath: 'data/sample.asc' }];
+    for (const extra of held) {
+      expectOnly(verify({ ...plannedRecord(), ...extra }), '[R10 planned-not-acquired]');
+    }
+  });
+
+  it('R10 rejects a missing acquisition date on a record that is not planned', () => {
+    expectOnly(verify({ ...baseRecord(), acquisitionDate: 'not-acquired' }), '[R10 planned-not-acquired]');
   });
 
   it('R3 rejects a dataset with no verticalCrs', () => {

@@ -6,7 +6,7 @@
  * A study that says "we used the Swiss tile" cannot be checked by anyone. The
  * register gives every dataset an id so a later cross-implementation run or
  * field study cites the id, and this script checks the properties that make the
- * citation worth anything. The nine rejections below are the ones that turn a
+ * citation worth anything. The ten rejections below are the ones that turn a
  * measurement into a number nobody can defend:
  *
  *   R1 licence-missing               unlicensed data cannot be cited as evidence
@@ -18,6 +18,7 @@
  *   R7 restricted-but-redistributable a record that claims both at once
  *   R8 candidate-derived-reference   the software under test supplied its own truth
  *   R9 committed-file-absent         a hash recorded for a file that is not here
+ *   R10 planned-not-acquired         a planned file with a digest, or a used one without a date
  *
  * WHY THE RULE CODES ARE IN THE MESSAGES. Each rejection has a test that proves
  * it fails for its own reason and not incidentally, which needs the reason to be
@@ -184,7 +185,7 @@ function checkValue(schema, node, value, where, problems, field) {
   }
 }
 
-/** Structural problems only. Semantics are the nine rules further down. */
+/** Structural problems only. Semantics are the ten rules further down. */
 export function collectSchemaProblems(doc, schema) {
   const problems = [];
   for (const field of schema.required ?? []) {
@@ -273,7 +274,7 @@ const CANDIDATE_NAME = /openlidarviewer|open ?lidar ?viewer|(?:^|[^a-z])olv(?:[^
 /** Latitude/longitude-looking pair, at the precision that identifies a site. */
 const PRECISE_COORD_PAIR = /-?\d{1,3}\.\d{4,}[ ,;/]+-?\d{1,3}\.\d{4,}/;
 
-// ── The nine rejections ─────────────────────────────────────────────────────
+// ── The ten rejections ─────────────────────────────────────────────────────
 
 /**
  * `fileAt(relPath)` returns `{ sha256, bytes }` for a file under the tree, or
@@ -305,13 +306,27 @@ export function collectDatasetRegisterProblems(doc, schema, fileAt) {
     }
 
     // ── R2: a mutable source with no checksum ──────────────────────────────
-    if (r.sourceSha256 === 'not-fetched' && r.storage !== 'restricted') {
+    if (r.sourceSha256 === 'not-fetched' && r.storage !== 'restricted' && r.storage !== 'planned') {
       const url = String(r.sourceUrl ?? '');
       const mutable = /^https?:\/\//i.test(url) && !IMMUTABLE_SOURCE.some((re) => re.test(url));
       const why = mutable
         ? 'the host can replace the bytes at that URL without notice'
         : 'nothing pins the bytes that were actually used';
-      problems.push(`${id} [R2 mutable-source-needs-checksum]: sourceSha256 is "not-fetched" while storage is "${r.storage}", and ${why}. Record the digest, or set storage to "restricted" if the bytes were deliberately never retrieved.`);
+      problems.push(`${id} [R2 mutable-source-needs-checksum]: sourceSha256 is "not-fetched" while storage is "${r.storage}", and ${why}. Record the digest, set storage to "planned" for an open file no study has used yet, or to "restricted" if access is limited.`);
+    }
+
+    // ── R10: planned means nobody holds the bytes yet, and only planned does ─
+    if (r.storage === 'planned') {
+      const held = [
+        r.sourceSha256 !== 'not-fetched' && 'a sourceSha256',
+        r.acquisitionDate !== 'not-acquired' && 'an acquisitionDate',
+        r.localPath !== undefined && 'a localPath',
+      ].filter(Boolean);
+      if (held.length > 0) {
+        problems.push(`${id} [R10 planned-not-acquired]: storage is "planned" but the record carries ${held.join(', ')}. Once the file is fetched, set storage to "acquired" or "committed" and record its digest and date.`);
+      }
+    } else if (r.acquisitionDate === 'not-acquired') {
+      problems.push(`${id} [R10 planned-not-acquired]: acquisitionDate is "not-acquired" while storage is "${r.storage}". Only a planned record has no date.`);
     }
 
     // ── R3: a metric claim needs a frame (blank/absent CRS) ────────────────
@@ -484,7 +499,7 @@ if (isMain()) {
     const isTemplate = (r) => typeof r.datasetId === 'string' && r.datasetId.startsWith('EXAMPLE-');
     const records = doc.datasets.filter((r) => !isTemplate(r));
     const templates = doc.datasets.filter(isTemplate);
-    const byStorage = { committed: 0, acquired: 0, restricted: 0 };
+    const byStorage = { committed: 0, acquired: 0, restricted: 0, planned: 0 };
     for (const r of records) byStorage[r.storage]++;
     const withCheckpoints = records.filter((r) => r.containsIndependentCheckpoints === true).length;
     const licences = new Set(records.map((r) => r.licence));
@@ -493,7 +508,7 @@ if (isMain()) {
     const committedFiles = doc.datasets.filter((r) => r.storage === 'committed').length;
     console.log(
       `verify:dataset-register OK — ${records.length} dataset(s) ` +
-        `(${byStorage.committed} committed, ${byStorage.acquired} acquired, ${byStorage.restricted} restricted) ` +
+        `(${byStorage.committed} committed, ${byStorage.acquired} acquired, ${byStorage.restricted} restricted, ${byStorage.planned} planned) ` +
         `plus ${templates.length} EXAMPLE template record(s), counted separately; ` +
         `${licences.size} distinct licence(s), all named; every CRS and unit pair agrees; ` +
         `${withCheckpoints} dataset(s) declare independent checkpoints with no id shared with processing control; ` +
@@ -507,6 +522,7 @@ if (isMain()) {
   for (const p of problems) console.error(`  • ${p}`);
   console.error('');
   console.error('Rule codes: R1 licence, R2 checksum, R3 CRS, R4 units, R5 checkpoint reuse,');
-  console.error('R6 checksum drift, R7 restricted vs redistributable, R8 candidate-derived, R9 missing file.');
+  console.error('R6 checksum drift, R7 restricted vs redistributable, R8 candidate-derived, R9 missing file,');
+  console.error('R10 planned but held.');
   process.exit(1);
 }

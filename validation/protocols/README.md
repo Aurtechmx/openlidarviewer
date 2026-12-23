@@ -100,6 +100,12 @@ result date out. P9 checks each claim's own dates, the same check as walking
 | `PROTO-CHANGE-GRASS-MAPCALC` | `CHANGE-RASTER`, `CHANGE-VOLUME` | adopted with result |
 | `PROTO-TPI-GDALDEM-ANALYTIC` | `TPI` | adopted with result |
 | `PROTO-VRM-SAGA-ANALYTIC` | `VRM` | adopted with result |
+| `PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE` | `MEAS-DISTANCE`, `MEAS-HEIGHT`, `MEAS-ANGLE`, `MEAS-BOX` against PROJ, SpatiaLite, OGR and Octave on 69 picked-point cases | preregistered; not run |
+| `PROTO-VVA-P95-R-QUANTILE` | `VVA-P95` against R `quantile()` on 21 figures from hold-out and checkpoint cases | preregistered; not run |
+| `PROTO-VVA-P95-USGS-CONTRACTOR-R` | `VVA-P95`, `HOLDOUT-RMSE`, `NVA-VVA` against base R on 5,228 published USGS checkpoint residuals | preregistered; not run, data file not downloaded |
+| `PROTO-VOL-CELL-PRISM-GEOS` | `VOL-POINT-SAMPLE`, `VOL-STOCKPILE` against GEOS cell areas and numpy medians; a component check, both claims keep E3 | preregistered; not run |
+| `PROTO-CONTOUR-GENERALIZE-GEOS-GRASS` | `CONTOURS-CARTOGRAPHIC`, uniform generalized and smooth styles only, against GEOS and GRASS GIS on 17 lines | preregistered; not run |
+| `PROTO-CHANGE-GRASS-GCD-ALLT-LORGY` | `CHANGE-RASTER`, `CHANGE-VOLUME` against GRASS GIS and GCD on published 0.2 m river DEMs | preregistered; not run, data file not downloaded |
 | `EXAMPLE-PROTO-SLOPE-RASTER-GDAL-HORN` | a template, referenced only by the example manifest | nothing under it has been run |
 
 The state column for the later rows is each record's `freeze.status`; the
