@@ -479,7 +479,9 @@ traceability rather than obligation.
   `validation/cross-implementation/pdal-pipeline/fixtures/pc-16-estonia-boreal.csv`,
   `validation/cross-implementation/pdal-pipeline/pdal/pc-16-estonia-boreal__smrf.csv`,
   `validation/cross-implementation/vva-p95/PROTO-VVA-P95-R-QUANTILE-holdout-points.csv`,
-  `validation/cross-implementation/volume-cell-prism/PROTO-VOL-CELL-PRISM-GEOS-points.csv`
+  `validation/cross-implementation/vva-p95/PROTO-VVA-P95-R-QUANTILE-reference.json`,
+  `validation/cross-implementation/volume-cell-prism/PROTO-VOL-CELL-PRISM-GEOS-points.csv`,
+  `validation/cross-implementation/volume-cell-prism/PROTO-VOL-CELL-PRISM-GEOS-reference.json`
 
 ### USGS Marsh Island / New Bedford MA UAS survey, 2024 (site 2025-009-FA)
 
@@ -602,8 +604,11 @@ taken from `validation/datasets/dataset-register.yaml`.
   `tests/fixtures/zenodo-15421291/OLV-DS-054-la03-sample.las`,
   `validation/sphere-accuracy/spheres-epsg5514.csv`,
   `validation/cross-implementation/meas-picks/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.cases.csv`,
+  `validation/cross-implementation/meas-picks/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.reference.csv`,
   `validation/cross-implementation/vva-p95/PROTO-VVA-P95-R-QUANTILE-holdout-points.csv`,
-  `validation/cross-implementation/volume-cell-prism/PROTO-VOL-CELL-PRISM-GEOS-points.csv`
+  `validation/cross-implementation/vva-p95/PROTO-VVA-P95-R-QUANTILE-reference.json`,
+  `validation/cross-implementation/volume-cell-prism/PROTO-VOL-CELL-PRISM-GEOS-points.csv`,
+  `validation/cross-implementation/volume-cell-prism/PROTO-VOL-CELL-PRISM-GEOS-reference.json`
 
 ### OLV-DS-117: TauDEM for Bear Creek
 

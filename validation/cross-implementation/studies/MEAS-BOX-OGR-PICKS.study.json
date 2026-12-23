@@ -131,7 +131,7 @@
       "Rotated, flat and clip-region boxes, and the panel text in feet.",
       "Any accuracy figure. The points are given, so nothing here measures how well a pick sits on a surface.",
       "Instrument, registration and vertical datum error.",
-      "Geographic and Web Mercator frames, where these figures are refused.",
+      "Geographic and Web Mercator frames, in which no box was compared; width, depth and volume are refused there.",
       "Layers whose vertices are held more coarsely than 2^-16 of a unit."
     ]
   }
