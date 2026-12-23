@@ -901,8 +901,11 @@ class changes. The matching rules are in [usage.md](usage.md#session-files).
 Work for a scan that is not open is held until it opens. After a reload it is
 offered again only while recovery is on and the copy fits the journal (4 MB, or
 512 KB in the local storage fallback). Copies expire after seven days, and
-closing every scan forgets held work. Work naming two scans needs both open, and
-work for a file open twice stays held.
+closing every scan forgets held work. The offer closes when the page already
+holds everything in the copy. When the copy also has the record of a terrain
+analysis that the page does not have, the offer stays until you restore or
+discard it; the analysis itself has to be run again. Work naming two scans needs
+both open, and work for a file open twice stays held.
 
 Measurements, annotations and saved views placed on the preview of a large LAS
 or LAZ are held for that file when its index does not complete, and closing
@@ -929,16 +932,25 @@ to an annotation, a measurement or a result belongs to the scan of that item,
 one that focused a picked point to the scan of the point, and one a saved view
 restores to the scan of the view. It stays on that scan while you orbit, pan or
 zoom, until you make another layer active, frame the scans, choose a standard
-view, or go to an item or a point of another scan. A clip box made from a
-box measurement belongs to the scan its corners were picked on. With corners on
-two scans it moves only when both move alike; else it stays, and a message says
-so. A saved view keeps the scan of its camera and the scan of its clip box, and
-so does a session file. When either scan is closed at the time of the save, the
-current scan is recorded for it. A file keeps only the first scan of a clip box
-with corners on two. An annotation whose pin is moved to a point of another scan
-belongs to that scan, and so does the camera view saved with it. When that scan
-is then drawn from another origin, the view moves with it. A new annotation
-placed on that scan saves its own view.
+view, or go to an item or a point of another scan. A clip box you resize, with
+its handles or its bounds, stays on its scan while that scan is open. Fit to
+scan puts it on the current scan, and so does the first resize after its own
+scan is closed. The box fitted when a scan opens goes on the scan that is
+current when you first turn it on or resize it. A clip box made from a box
+measurement belongs to the scan its corners were picked on. With corners on two
+scans it moves only when both move alike; else it stays, and a message says so.
+A saved view keeps the scan of its camera and the scan of its clip box, and so
+does a session file. A view made on a COPC or EPT records that scan by its name,
+point count and content fingerprint. A view made on 3D Tiles records none,
+because a tileset states no point count and has no content fingerprint. When
+either scan is closed at the time of the save, the current scan is recorded for
+it. A file keeps only the first scan of a clip box with corners on two. An
+annotation whose pin is moved to a point of another scan belongs to that scan,
+and so does the camera view saved with it. When that scan is then drawn from
+another origin, the view moves with it. A new annotation placed on that scan
+saves its own view. When the pin is moved while the scan of the annotation is
+closed, the annotation belongs to the scan of the new point, and Undo gives it
+back to the closed scan.
 
 The camera and the clip box of a file that records no scan for them belong to
 the scan its summary names, which is the streamed scan if one was open. What
@@ -954,7 +966,8 @@ import says so and the session waits. One session waits at a time, and the impor
 that replaces it names it.
 
 Importing a session replaces work an earlier import left waiting for a scan. The
-import says how many items it replaced.
+import says how many items it replaced. Importing the same file again brings
+back items deleted since the first import.
 
 A session saved by OLV 0.7.2 or earlier does not record the scan of a view. Its
 views, camera and clip box are read as those of the scan its summary names, or
