@@ -137,8 +137,7 @@ Marketing superlatives, "best", "industry-leading", "most accurate",
   establishes nothing about accuracy: both claims still require E5,
   the held-out points still come from the same source as the interpolated ones,
   and the tolerance was adopted alongside the result rather than preregistered.
-  Median, NMAD and P95 are excluded because R interpolates at type 7 while
-  the checkpoint statistics take the nearest rank.
+  That study leaves out the median, NMAD and P95.
 - `CHANGE-RASTER` and `CHANGE-VOLUME` are the sixteenth and seventeenth, and
   they are the change pair. GRASS 8.5.0 `r.mapcalc` and `r.univar` recomputed
   them over eight frozen synthetic epoch pairs at one metre. Every case agrees
