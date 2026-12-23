@@ -18,11 +18,33 @@ attached to the GitHub release with `gate.log`, `SHA256SUMS` and the SBOM.
 
 ## What was compared since v0.7.2
 
-No new cross-implementation comparison was added. The comparisons recorded for
-v0.7.1 and carried into v0.7.2 (Terrain Flow Pulse against TauDEM 5.3.8 and
-GRASS GIS 8.3.2, the depression inventory against TauDEM, the live DTM's median
-gridding against R terra and SciPy, and the loader corpus) are carried forward
-and were not re-run for this build.
+Eleven cross-implementation studies were added. In each, every compared figure
+is within a preregistered tolerance:
+
+- Distances, heights, angles and axis-aligned boxes between given points, in
+  five unit and axis frames. The reference converts units and axis order with
+  PROJ 9.9.0. 20 distances agree with SpatiaLite 5.1.0 to 9.1×10⁻⁶ m (tolerance
+  2.7×10⁻⁵ m), 15 heights agree to 3.0×10⁻⁶ m (1.6×10⁻⁵ m), 18 angles agree with
+  GNU Octave 11.3.0 to 8.0×10⁻⁶ degrees (3.1×10⁻⁴ degrees) and 56 box figures
+  agree with OGR (GDAL 3.13.3) to 6.0×10⁻⁶ m (1.6×10⁻⁵ m, a volume difference
+  divided by half the surface of the box).
+- P95 of absolute residuals against R 4.6.1: 21 figures to 1.4×10⁻⁵ m (tolerance
+  1×10⁻⁴ m), and 6 figures on 5,228 published USGS checkpoint residuals to
+  4.6×10⁻⁹ m (1×10⁻⁶ m).
+- Five studies that set no evidence level: point-sample volumes and stockpile
+  volumes against GEOS 3.15.0 and numpy 2.5.4, cartographic contour lines against
+  GEOS 3.15.0 and GRASS GIS 8.5.0, and the `HOLDOUT-RMSE` and `NVA-VVA`
+  statistics on the USGS residuals against R 4.6.1.
+
+This is agreement on the calculation, not field accuracy. A comparison of
+elevation change on the published Allt Lorgy river project has a protocol and
+was not run. The figures and the limits of each study are in
+[cross-implementation.md](../validation/cross-implementation.md).
+
+The comparisons recorded for v0.7.1 and carried into v0.7.2 (Terrain Flow Pulse
+against TauDEM 5.3.8 and GRASS GIS 8.3.2, the depression inventory against
+TauDEM, the live DTM's median gridding against R terra and SciPy, and the loader
+corpus) are carried forward and were not re-run for this build.
 
 New in this build:
 

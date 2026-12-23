@@ -179,7 +179,9 @@ Marketing superlatives, "best", "industry-leading", "most accurate",
   height the independent part is the unit conversion and the axis order; the last
   step is a subtraction. The points are given, so this says nothing about field
   accuracy or about how well a point was picked. Polyline totals, slope and
-  grade, and rotated, flat or clip-region boxes were not compared.
+  grade, and rotated, flat or clip-region boxes were not compared. One of the five
+  frames is a Y-up mesh in international feet with metre heights; whether that
+  combination can be set in the app was not checked.
 - `VVA-P95` is the twenty-third. The 95th percentile of absolute residuals agrees
   with R 4.6.1 `quantile()` on 21 figures to 1.4×10⁻⁵ m (tolerance 1×10⁻⁴ m) and,
   on 5,228 published USGS checkpoint residuals, on 6 figures to 4.6×10⁻⁹ m
