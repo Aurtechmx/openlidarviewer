@@ -47,6 +47,10 @@
  * The durable fix is neither: preregister in its own pull request, so the
  * pending state lands on the default branch before the result exists.
  *
+ * COMMITS A RESULT NAMES. Once a record carries a result, every commit it names
+ * as its freeze has to be a commit hash and not an all-zero placeholder. That
+ * reads the record alone, so it is checked without git history as well.
+ *
  * Exit 0 when every freeze claim is witnessed, 1 when any is not, 2 on a usage
  * or read error.
  */
@@ -54,9 +58,10 @@
 import './lib/confineGit.mjs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { resolve, dirname, join } from 'node:path';
+import { resolve, dirname } from 'node:path';
 
 import { binaryOnPath } from './lib/binaryOnPath.mjs';
+import { commitFieldProblem } from './lib/commitField.mjs';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -137,13 +142,14 @@ function inGitRepo() {
   }
 }
 
+/** Repository paths with forward slashes, the form `git show <sha>:<path>` reads. */
 function recordFiles() {
   const files = [];
   for (const dir of RECORD_DIRS) {
     const full = resolve(ROOT, dir);
     if (!existsSync(full)) continue;
     for (const name of readdirSync(full)) {
-      if (name.endsWith('.json')) files.push(join(dir, name));
+      if (name.endsWith('.json')) files.push(`${dir}/${name}`);
     }
   }
   return files;
@@ -173,10 +179,37 @@ function protocolFreeze(record) {
       if (claim.claimId !== record.claimId) continue;
       const status = claim.freeze?.status ?? null;
       if (status === null) return null;
-      return { protocolId: doc.protocolId, claimId: claim.claimId, status };
+      const { witnessCommit, resultCommit } = claim.freeze;
+      return { protocolId: doc.protocolId, claimId: claim.claimId, status, witnessCommit, resultCommit };
     }
   }
   return null;
+}
+
+/** The commits a record with a result names that are not commit hashes. */
+function commitProblems(file, record) {
+  if (record.example === true || !(MEASURED.has(record.status) || record.result)) return [];
+  const protocol = protocolFreeze(record);
+  const out = [];
+  for (const [field, value] of [
+    ['freeze.witnessCommit', record.freeze?.witnessCommit],
+    ['preregisteredIn', record.preregisteredIn],
+    [`protocol ${protocol?.protocolId} witnessCommit`, protocol?.witnessCommit],
+    [`protocol ${protocol?.protocolId} resultCommit`, protocol?.resultCommit],
+  ]) {
+    if ((value ?? null) === null) continue;
+    const why = commitFieldProblem(value);
+    if (why !== null) out.push(`${file}: status "${record.status}" records a result, but ${field} ${why}.`);
+  }
+  return out;
+}
+
+function fail(problems) {
+  console.error('verify:freeze-claims FAILED\n');
+  for (const p of problems) console.error(`  • ${p}`);
+  console.error('\nA tolerance is only a gate if it was set before the result. Where the history');
+  console.error('cannot show that, say so in the record rather than letting it read as preregistered.');
+  process.exit(1);
 }
 
 const problems = [];
@@ -187,6 +220,11 @@ if (GIT === null) {
   console.error('verify:freeze-claims could not find git on PATH; the history is the evidence here.');
   process.exit(2);
 }
+
+for (const file of recordFiles()) {
+  problems.push(...commitProblems(file, JSON.parse(readFileSync(resolve(ROOT, file), 'utf8'))));
+}
+if (problems.length > 0) fail(problems);
 
 if (!inGitRepo()) {
   // Archive mode: an extracted source ZIP with no `.git`. The check is inherently
@@ -359,13 +397,7 @@ for (const file of recordFiles()) {
   );
 }
 
-if (problems.length > 0) {
-  console.error('verify:freeze-claims FAILED\n');
-  for (const p of problems) console.error(`  • ${p}`);
-  console.error('\nA tolerance is only a gate if it was set before the result. Where the history');
-  console.error('cannot show that, say so in the record rather than letting it read as preregistered.');
-  process.exit(1);
-}
+if (problems.length > 0) fail(problems);
 
 console.log(
   `verify:freeze-claims OK — ${witnessed.length} measured record(s) have a freeze the history ` +

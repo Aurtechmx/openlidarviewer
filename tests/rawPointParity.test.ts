@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { posixPath } from '../scripts/lib/repoPath.mjs';
 
 /**
  * The Continuity Field may invent pixels. Measurement must never be able to
@@ -54,7 +55,7 @@ const callsReadback = (text: string, api: string): boolean =>
 
 describe('raw point parity', () => {
   const measurementFiles = walk(SRC).filter((f) =>
-    MEASUREMENT_SURFACE.some((m) => relative(SRC, f).startsWith(m) || relative(SRC, f) === m),
+    MEASUREMENT_SURFACE.some((m) => posixPath(relative(SRC, f)).startsWith(m)),
   );
 
   it('finds the measurement surface', () => {

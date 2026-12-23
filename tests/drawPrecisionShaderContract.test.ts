@@ -14,6 +14,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { posixPath } from '../scripts/lib/repoPath.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p: string): string => readFileSync(resolve(ROOT, p), 'utf8');
@@ -88,7 +89,7 @@ describe('OLV point draw path', () => {
       const text = readFileSync(f, 'utf8');
       text.split('\n').forEach((line, i) => {
         if (/\.(positionNode|vertexNode)\s*=(?!=)|setupPositionView|context\.modelViewMatrix/.test(line)) {
-          hits.push(`${relative(ROOT, f)}:${i + 1}`);
+          hits.push(`${posixPath(relative(ROOT, f))}:${i + 1}`);
         }
       });
     }

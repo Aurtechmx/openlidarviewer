@@ -11,6 +11,7 @@ import { describe, test, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { posixPath } from '../../scripts/lib/repoPath.mjs';
 
 const FRAMEWORK = fileURLToPath(new URL('../../benchmarks/framework', import.meta.url));
 const BENCHMARKS = fileURLToPath(new URL('../../benchmarks', import.meta.url));
@@ -55,7 +56,7 @@ const FILES = sourceFiles(BENCHMARKS);
 
 describe('the framework source', () => {
   test('ships every module the suites are built on', () => {
-    const names = FRAMEWORK_FILES.map((f) => f.slice(FRAMEWORK.length + 1));
+    const names = FRAMEWORK_FILES.map((f) => posixPath(relative(FRAMEWORK, f)));
     expect(names).toEqual([
       'artifacts.ts',
       'clock.ts',

@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 // @ts-expect-error — plain .mjs script, no type declarations.
 import { scanSource } from '../scripts/lint-unsafe-html.mjs';
+import { posixPath } from '../scripts/lib/repoPath.mjs';
 
 describe('lint-unsafe-html scanSource', () => {
   it('flags a filename flowing into unsafeHtml', () => {
@@ -121,7 +122,7 @@ describe('lint-unsafe-html — wider sinks and multi-line values', () => {
     const walk = (d: string): string[] =>
       readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : /\.tsx?$/.test(n) ? [join(d, n)] : []));
     const offenders = walk(root).flatMap((f) =>
-      scanSource(readFileSync(f, 'utf8'), f.slice(root.length - 3)),
+      scanSource(readFileSync(f, 'utf8'), posixPath(f.slice(root.length - 3))),
     );
     expect(offenders).toEqual([]);
   });

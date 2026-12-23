@@ -519,6 +519,28 @@ describe('summary statistics must be internally consistent', () => {
   });
 });
 
+describe('the candidate revision of a surveyed product', () => {
+  const ZEROS = '0'.repeat(40);
+
+  it('F19 rejects an all-zero revision once a result is recorded', () => {
+    const r = check((rec) => {
+      rec.status = 'meets';
+      rec.statusReason = 'within tolerance';
+      rec.checkpoints.rawPath = 'protocol.md';
+      rec.checkpoints.rawSha256 = sha256('# test protocol\n\nFrozen before fieldwork.\n');
+      rec.result = { usableCheckpoints: 50, withinToleranceFraction: 1, rmse: 0.08, bias: 0.01, maxAbsResidual: 0.12 };
+      rec.candidate.revision = ZEROS;
+    });
+    expect(r.code).toBe(1);
+    expect(rules(r.out)).toEqual(['F19-PLACEHOLDER-COMMIT']);
+    expect(r.out).toContain('candidate.revision is all zeros, which is a placeholder and not a commit');
+  });
+
+  it('accepts an all-zero revision while nothing has been observed', () => {
+    expect(check((rec) => { rec.candidate.revision = ZEROS; }).code).toBe(0);
+  });
+});
+
 describe('chiSquareLower1', () => {
   // Lower 1% points of chi-square from standard tables.
   it.each([

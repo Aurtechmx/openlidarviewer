@@ -13,7 +13,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'nod
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
-import { resolve, join } from 'node:path';
+import { basename, resolve, join } from 'node:path';
 
 // The same resolver the scripts use, so 'is zip installed' is answered one way.
 import { binaryOnPath } from '../scripts/lib/binaryOnPath.mjs';
@@ -180,7 +180,7 @@ function stageRelease(opts: {
   const smokeName = `smoke-deploy-v${VERSION}.json`;
   const smokeDefault = {
     schemaVersion: 1, project: 'openlidarviewer', version: VERSION, tag: TAG,
-    gitCommit: COMMIT, archive: depZip.split('/').pop(), sha256: sha(depZip),
+    gitCommit: COMMIT, archive: basename(depZip), sha256: sha(depZip),
     checks: [...REQUIRED_CHECKS],
     ok: true, generatedAt: '2026-07-22T13:46:00.000Z',
   };
@@ -199,7 +199,7 @@ function stageRelease(opts: {
   const artifacts = Object.fromEntries(
     Object.entries(payload).map(([k, p]) => [
       k,
-      { file: p.split('/').pop(), sizeBytes: readFileSync(p).length, sha256: sha(p) },
+      { file: basename(p), sizeBytes: readFileSync(p).length, sha256: sha(p) },
     ]),
   );
   const manifest: Record<string, any> = {
@@ -210,7 +210,7 @@ function stageRelease(opts: {
   const manName = `release-manifest-v${VERSION}.json`;
   writeFileSync(join(dir, manName), JSON.stringify(manifest));
 
-  const sums = [...Object.values(payload).map((p) => `${sha(p)}  ${p.split('/').pop()}`),
+  const sums = [...Object.values(payload).map((p) => `${sha(p)}  ${basename(p)}`),
     `${sha(join(dir, manName))}  ${manName}`].join('\n');
   writeFileSync(join(dir, 'SHA256SUMS'), `${sums}\n`);
 }

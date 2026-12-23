@@ -26,7 +26,7 @@
 
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { resolve, dirname, join, relative } from 'node:path';
+import { resolve, dirname, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isCliEntry } from './lib/isCliEntry.mjs';
 
@@ -74,7 +74,7 @@ export function collectDigestProblems({ listFiles, readText, digestOf }) {
       }
       let present = 0;
       for (const e of entries) {
-        const target = join(dirname(manifest), e.path);
+        const target = posix.join(posix.dirname(manifest), e.path);
         const actual = digestOf(target);
         if (actual == null) {
           summary.absent += 1;
@@ -119,9 +119,9 @@ if (isCliEntry(import.meta.url)) {
     }
     return entries.flatMap((e) =>
       e.isDirectory()
-        ? walk(join(dir, e.name))
+        ? walk(posix.join(dir, e.name))
         : isManifestName(e.name)
-          ? [join(dir, e.name)]
+          ? [posix.join(dir, e.name)]
           : [],
     );
   };

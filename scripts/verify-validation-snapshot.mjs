@@ -44,6 +44,7 @@ import {
 import { evidenceReader, writeManifest } from './build-validation-snapshot.mjs';
 import { compareCodeUnits } from './lib/codeUnitOrder.mjs';
 import { isCliEntry } from './lib/isCliEntry.mjs';
+import { isOutside } from './lib/repoPath.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_DIR = join(ROOT, 'validation/snapshot');
@@ -66,8 +67,7 @@ function walk(dirAbs, base = dirAbs) {
 /** Refuse a target that could let a check read the repository instead. */
 export function guard(dir) {
   const problems = [];
-  const rel = relative(ROOT, dir);
-  if (rel === '' || !rel.startsWith('..')) {
+  if (!isOutside(ROOT, dir)) {
     problems.push(`${dir} is inside the repository. A relocated check needs a target outside it.`);
   }
   if (existsSync(join(dir, '.git'))) {

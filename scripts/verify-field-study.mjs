@@ -43,6 +43,7 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, join } from 'node:path';
+import { commitFieldProblem } from './lib/commitField.mjs';
 import { isCliEntry } from './lib/isCliEntry.mjs';
 
 import {
@@ -389,6 +390,12 @@ export function collectFieldProblems(ctx) {
     } else if (cp.rawSha256 && sha256(bytes) !== cp.rawSha256) {
       add('F15-RAW-MISSING', `checkpoints.rawPath "${cp.rawPath}" records sha256 ${cp.rawSha256} but the file on disk hashes to ${sha256(bytes)}.`);
     }
+  }
+
+  // ── F19. A recorded result has to name the commit that was surveyed ───────
+  if (RESULT_STATUSES.has(r.status) || r.result) {
+    const why = commitFieldProblem(r.candidate.revision);
+    if (why !== null) add('F19-PLACEHOLDER-COMMIT', `a result is recorded, but candidate.revision ${why}.`);
   }
 
   // ── F16. The status must follow from the numbers ──────────────────────────

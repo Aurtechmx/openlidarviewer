@@ -18,11 +18,12 @@
  * that are already export-ignored are exempt.
  */
 import './lib/confineGit.mjs';
-import { readFileSync, existsSync, readdirSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { resolve, dirname, join, relative } from 'node:path';
+import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { requireBinaryOnPath } from './lib/binaryOnPath.mjs';
+import { walkExported } from './lib/walkExported.mjs';
 import { findSecret, findNarration, findMarkup, findRoadmapPromise } from './lib/hygienePatterns.mjs';
 
 // Spawned programs are resolved to an absolute path by reading PATH, so the
@@ -76,23 +77,6 @@ const LEAKED_URL_SECRET = /[?&](X-Amz-Signature|X-Amz-Credential|X-Amz-Security-
  */
 const READABLE = /\.(md|ts|mjs|js|json|cff|yaml|yml)$|(^|\/)\.gitattributes$|(^|\/)NOTICE$/;
 
-/**
- * Walk the extracted tree when git metadata is absent — a reviewer running
- * this from the Zenodo source ZIP has no `.git`. Everything present in the ZIP
- * is already the shipped set (export-ignore was applied at archive time), so a
- * plain filesystem walk is the correct fallback. Skips the dirs a checkout or
- * an install would add.
- */
-function walkExported(dir, acc = []) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (['.git', 'node_modules', 'dist', 'release', 'coverage'].includes(entry.name)) continue;
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) walkExported(full, acc);
-    else if (READABLE.test(relative(ROOT, full))) acc.push(relative(ROOT, full));
-  }
-  return acc;
-}
-
 function shippedFiles() {
   let tracked;
   try {
@@ -104,12 +88,12 @@ function shippedFiles() {
   } catch {
     // No git: fall back to a filesystem walk of the extracted archive.
     // Returning [] here would pass after checking zero files, a vacuous pass.
-    return walkExported(ROOT);
+    return walkExported(ROOT, READABLE);
   }
   // Ask git which of them export-ignore; only lint the ones that ship, and
   // only text we would actually read (markdown, config, source, notices).
   const candidates = tracked.filter((f) => READABLE.test(f));
-  if (candidates.length === 0) return walkExported(ROOT);
+  if (candidates.length === 0) return walkExported(ROOT, READABLE);
   const attrs = execFileSync(GIT, ['check-attr', 'export-ignore', '--', ...candidates], {
     cwd: ROOT,
     encoding: 'utf8',

@@ -22,6 +22,10 @@
  *       paragraph. A negated qualifier ("is not staged") does not count.
  *       Headings are not read as claims.
  *   M8  every document in CURRENT_DOCS exists
+ *   M9  every claim in the claim register is listed by a capability, or is an
+ *       entry of claimsWithoutCapability with a reason. An exception is refused
+ *       when it is not in the register, when a capability lists the claim, or
+ *       when it is repeated.
  *
  * CURRENT_DOCS is the explicit list M7 reads. Release notes, the changelog and
  * the implementation ledger (docs/releases/, docs/release/, docs-site/releases/,
@@ -33,8 +37,9 @@
 
 import { readFileSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve, relative, join } from 'node:path';
+import { dirname, resolve, relative, posix } from 'node:path';
 import { isCliEntry } from './lib/isCliEntry.mjs';
+import { posixPath } from './lib/repoPath.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const STATUSES = new Set(['stable', 'preview', 'hidden']);
@@ -180,12 +185,17 @@ export function unqualifiedClaims(text, hidden) {
   return out;
 }
 
-function filesUnder(rel) {
-  const abs = resolve(ROOT, rel);
+/**
+ * The files a module entry names, in the form the unreachable register uses:
+ * relative to the repository, forward slashes, no leading ./ or doubled slash.
+ */
+function filesUnder(entry) {
+  const abs = resolve(ROOT, entry);
+  const rel = posixPath(relative(ROOT, abs));
   if (!statSync(abs).isDirectory()) return [rel];
   const out = [];
   for (const e of readdirSync(abs, { withFileTypes: true })) {
-    const child = join(rel, e.name);
+    const child = posix.join(rel, e.name);
     if (e.isDirectory()) out.push(...filesUnder(child));
     else out.push(child);
   }
@@ -253,6 +263,22 @@ export function lintCapabilityManifest(argv = []) {
     if (!existsSync(doc)) { fail('M8', `${relative(ROOT, doc)}: listed document does not exist`); continue; }
     for (const [id, term] of unqualifiedClaims(readFileSync(doc, 'utf8'), hidden)) {
       fail('M7', `${relative(ROOT, doc)}: describes hidden capability ${id} ("${term}") as available`);
+    }
+  }
+
+  const listedBy = new Map();
+  for (const cap of caps) for (const claim of cap?.claims ?? []) listedBy.set(claim, cap.id);
+  const excepted = new Set();
+  for (const { claimId, reason } of manifest.claimsWithoutCapability ?? []) {
+    if (excepted.has(claimId)) fail('M9', `exception ${claimId} is listed twice`);
+    excepted.add(claimId);
+    if (!claimIds.has(claimId)) fail('M9', `exception ${claimId} is not in the claim register`);
+    if (listedBy.has(claimId)) fail('M9', `exception ${claimId} is not needed: ${listedBy.get(claimId)} lists it`);
+    if (typeof reason !== 'string' || reason.trim() === '') fail('M9', `exception ${claimId} gives no reason`);
+  }
+  for (const claim of claimIds) {
+    if (!listedBy.has(claim) && !excepted.has(claim)) {
+      fail('M9', `claim ${claim} is in the claim register, but no capability lists it and claimsWithoutCapability does not name it`);
     }
   }
 

@@ -18,7 +18,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
 import {
   SCOPES,
   readsOnLine,
@@ -27,8 +27,10 @@ import {
   scanPositionReads,
   walkPositionSources,
 } from '../scripts/lib/positionReads.mjs';
+import { posixPath } from '../scripts/lib/repoPath.mjs';
 
 const SRC = resolve(__dirname, '../src');
+const inModel = (f: string) => posixPath(relative(SRC, f)).startsWith('model/');
 
 describe('what counts as a direct .positions read', () => {
   it('counts a plain read, and counts twice on a line holding two', () => {
@@ -85,7 +87,6 @@ describe('the two scopes differ only by src/model/', () => {
   it('excludes src/model/ from outside-model and includes it in all-src', () => {
     const all = walkPositionSources(SRC, SCOPES['all-src']);
     const outside = walkPositionSources(SRC, SCOPES['outside-model']);
-    const inModel = (f: string) => f.includes(`${SRC}/model/`);
     expect(all.some(inModel)).toBe(true);
     expect(outside.some(inModel)).toBe(false);
     expect(all.filter((f) => !inModel(f))).toEqual(outside);
@@ -98,7 +99,7 @@ describe('the two scopes differ only by src/model/', () => {
     let modelReads = 0;
     let modelFiles = 0;
     for (const [file, n] of all.byFile) {
-      if (!file.includes(`${SRC}/model/`)) {
+      if (!inModel(file)) {
         // Every non-model file is counted identically in both scopes; a
         // per-file difference would mean the scopes disagree about a read
         // rather than about which files to look at.
@@ -125,9 +126,7 @@ describe('the gate baseline is recorded in the gate scope', () => {
     ) as { total: number; files: Record<string, number> };
     const all = scanPositionReads(SRC, 'all-src');
     const scanned = new Set(
-      [...all.byFile.keys()].map((f) =>
-        f.slice(resolve(__dirname, '..').length + 1),
-      ),
+      [...all.byFile.keys()].map((f) => posixPath(relative(resolve(__dirname, '..'), f))),
     );
     for (const file of Object.keys(baseline.files)) {
       expect(file.endsWith('.test.ts')).toBe(false);

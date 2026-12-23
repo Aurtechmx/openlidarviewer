@@ -684,6 +684,97 @@ describe('the study verifier rejects', () => {
     expect(r.ruleIds).toEqual(['R12-PROTOCOL-MISSING']);
   });
 
+  describe('placeholder commits', () => {
+    const ZEROS = '0'.repeat(40);
+    const FREEZE = { witnessCommit: ZEROS, witness: 'The commit that registered this study at pending.' };
+
+    /** Bend the protocol fixture, restamp its digest and cite it from the study. */
+    const bendProtocol = (dir: string, manifest: Json, freeze: Record<string, unknown>): void => {
+      const path = join(dir, 'protocols/TEST-PROTO-001.protocol.json');
+      const protocol = JSON.parse(readFileSync(path, 'utf8')) as {
+        claims: { freeze: Record<string, unknown> }[];
+        digest: string;
+      };
+      Object.assign(protocol.claims[0].freeze, freeze);
+      protocol.digest = protocolRecordDigestOf(protocol) as string;
+      writeFileSync(path, `${JSON.stringify(protocol, null, 2)}\n`);
+      manifest.protocolRef = { protocolId: 'TEST-PROTO-001', digest: protocol.digest };
+    };
+
+    /** The same study before anything was measured. */
+    const unmeasure = (m: Json): void => {
+      m.status = 'pending';
+      m.statusReason = 'Registered, not run.';
+      m.derivedArtifacts = [];
+      (m.scope as { supported: unknown[] }).supported = [];
+      delete m.result;
+    };
+
+    it('13a. an all-zero witness commit on a study with a result', () => {
+      const r = bend((m) => { m.freeze = { ...FREEZE }; }, 'R13-PLACEHOLDER-COMMIT');
+      expect(r.ruleIds).toEqual(['R13-PLACEHOLDER-COMMIT']);
+      expect(r.out).toContain('freeze.witnessCommit is all zeros, which is a placeholder and not a commit');
+    });
+
+    it('13b. an all-zero candidate revision on a study with a result', () => {
+      const r = bend((m) => { (m.candidate as Json).revision = ZEROS; }, 'R13-PLACEHOLDER-COMMIT');
+      expect(r.ruleIds).toEqual(['R13-PLACEHOLDER-COMMIT']);
+      expect(r.out).toContain('candidate.revision is all zeros');
+    });
+
+    it('13c. a result block counts as a result under a status that concludes nothing', () => {
+      const r = bend((m) => {
+        m.status = 'insufficient';
+        (m.result as Json).comparableCells = 1;
+        (m.scope as { supported: unknown[] }).supported = [];
+        m.freeze = { ...FREEZE };
+      }, 'R13-PLACEHOLDER-COMMIT');
+      expect(r.ruleIds).toEqual(['R13-PLACEHOLDER-COMMIT']);
+    });
+
+    it.each([
+      ['witnessCommit', ZEROS],
+      ['resultCommit', ZEROS],
+      ['witnessCommit', '0000000'],
+    ])('13d. a protocol whose %s is %s once a result has landed', (field, value) => {
+      const { dir, manifest } = makeStudy();
+      try {
+        bendProtocol(dir, manifest, { [field]: value });
+        const r = verify(dir, manifest);
+        expect(r.code).toBe(1);
+        expect(rules(r.out)).toEqual(['P11-PLACEHOLDER-COMMIT']);
+        expect(r.out).toContain(`${field} is all zeros, which is a placeholder and not a commit`);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('13e. refuses a malformed commit through the schema', () => {
+      const r = bend((m) => { m.freeze = { ...FREEZE, witnessCommit: 'HEAD~1' }; }, 'S1-SCHEMA');
+      expect(r.out).toContain('witnessCommit');
+    });
+
+    it('accepts all-zero commits while the study is pending', () => {
+      const { dir, manifest } = makeStudy();
+      try {
+        unmeasure(manifest);
+        manifest.freeze = { ...FREEZE };
+        (manifest.candidate as Json).revision = ZEROS;
+        const path = join(dir, 'protocols/TEST-PROTO-001.protocol.json');
+        const protocol = JSON.parse(readFileSync(path, 'utf8')) as { claims: { freeze: Record<string, unknown> }[] };
+        delete protocol.claims[0].freeze.resultLandedOn;
+        delete protocol.claims[0].freeze.resultCommit;
+        writeFileSync(path, JSON.stringify(protocol));
+        bendProtocol(dir, manifest, { witnessCommit: ZEROS });
+        const r = verify(dir, manifest);
+        expect(r.out).toContain('verify:cross-implementation-study OK');
+        expect(r.code).toBe(0);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
   it('accepts a container digest as the stronger pin', () => {
     const { dir, manifest } = makeStudy();
     try {
