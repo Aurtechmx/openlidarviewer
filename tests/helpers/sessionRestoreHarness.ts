@@ -17,7 +17,7 @@ import type { CrsInfo } from '../../src/io/crs';
 import type { Viewer } from '../../src/render/Viewer';
 
 const sessionModule: SessionModule = { parseSession, rebaseSessionGeometry, matchSessionToScan, detectSessionSpatialConflict };
-const asFile = (text: string): File => ({ text: async () => text }) as unknown as File;
+const asFile = (text: string): File => ({ text: () => Promise.resolve(text) }) as unknown as File;
 
 export interface RestoreOptions {
   /** The session's recorded source point count; 1000 matches the scan. */

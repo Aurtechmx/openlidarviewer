@@ -10,11 +10,14 @@
 
 import { clipFromBoxMeasurement, type BoxMeasurementLike, type VerticalExtent } from '../render/clip/clipFromMeasurement';
 import type { ClipBox } from '../render/clip/clipBox';
+import { ownerIdsOf, type OwnedItem } from './measurementOwnership';
 
 export interface BoxToClipDeps {
   /** Completed measurements (never the draft). */
   readonly measurements: () => readonly BoxMeasurementLike[];
   readonly activeLayerId: () => string | null;
+  /** The id work on the open streamed scan names, or null. */
+  readonly streamLayerId?: () => string | null;
   readonly layerCount: () => number;
   /** The scan's vertical extent in the clip's frame, or null when unknown. */
   readonly verticalExtent?: () => VerticalExtent | null;
@@ -22,6 +25,8 @@ export interface BoxToClipDeps {
   readonly adoptClip: (clip: ClipBox) => void;
   /** Glide the camera to the kept volume, so the orbit pivot is in what is drawn. */
   readonly frameClip?: () => void;
+  /** Run `set`, which sets the clip box and the camera, on the scans `layerIds` name (`LayerService.placeScene`). */
+  readonly placeOn?: (set: () => void, layerIds: readonly string[]) => void;
   /** Open Tools → Clip box. */
   readonly openClipPage: () => void;
   readonly toast: (message: string) => void;
@@ -42,6 +47,7 @@ export function useBoxAsClip(deps: BoxToClipDeps, id: string, opts: BoxToClipOpt
   const m = deps.measurements().find((x) => x.id === id);
   const result = clipFromBoxMeasurement(m, {
     activeLayerId: deps.activeLayerId(),
+    streamLayerId: deps.streamLayerId?.() ?? null,
     layerCount: deps.layerCount(),
     vertical: deps.verticalExtent?.() ?? null,
     fullHeight: opts.fullHeight === true || (m as { clipRegion?: boolean } | undefined)?.clipRegion === true,
@@ -50,9 +56,16 @@ export function useBoxAsClip(deps: BoxToClipDeps, id: string, opts: BoxToClipOpt
     deps.toast(result.reason);
     return false;
   }
-  deps.adoptClip(result.clip);
-  deps.openClipPage();
-  deps.frameClip?.();
+  const { clip } = result;
+  const set = (): void => {
+    deps.adoptClip(clip);
+    deps.openClipPage();
+    deps.frameClip?.();
+  };
+  // The scans its corners were picked on, whichever layer is active.
+  const on = ownerIdsOf(m as OwnedItem);
+  if (deps.placeOn && on.length > 0) deps.placeOn(set, on);
+  else set();
   deps.toast(boxClipToast(result.heightExtended?.reason ?? null, (m as { name?: string } | undefined)?.name));
   return true;
 }

@@ -141,7 +141,7 @@ interface StyledProfileSheet {
   readonly figures: ProfileFigures;
   /** The steepest grade over the base length, where it is. */
   readonly steepest: { readonly fromChainage: number; readonly toChainage: number } | null;
-  /** CRS, coverage and the like, one short sentence each, after the notes. */
+  /** CRS, coverage and the like, one short sentence each, after the notes. The count of the returns drawn is added to them. */
   readonly facts: readonly string[];
   /** The sheet's notes, every one of them, in order. */
   readonly notes: readonly string[];
@@ -367,7 +367,12 @@ export async function drawStyledProfileSheet(page: PDFPage, s: StyledProfileShee
     text(p, label, FL + EDGE_GAP + colW, q.y - 3.6, T.label, { color: t.dim, align: 'right' });
   }
   const rets = s.extras?.returns;
-  if (rets && rets.count > 0) await drawReturns(page, s, rets, { x: X0, y: sectionBottom, w: drawW, h: sectionH }, mapX, mapY);
+  let facts = s.facts;
+  if (rets) {
+    const shown = rets.count > 0 ? await drawReturns(page, s, rets, { x: X0, y: sectionBottom, w: drawW, h: sectionH }, mapX, mapY) : 0;
+    const n = shown.toLocaleString('en-US'), m = (rets.count - shown).toLocaleString('en-US');
+    facts = [...facts, shown === rets.count ? W.say('factReturns', { n }) : W.say('factReturnsOutside', { n, m })];
+  }
   const runs: Array<Array<[number, number]>> = [];
   let cur: Array<[number, number]> = [];
   for (const st of s.stations) {
@@ -446,7 +451,7 @@ export async function drawStyledProfileSheet(page: PDFPage, s: StyledProfileShee
   // ── true proportion ──────────────────────────────────────────────────────
   drawTrueShape(p, s, runs, { FL, X0, drawW, len, top: low(708), bottom: low(738), exaggeration: scales.exaggeration, mapY, PW });
 
-  drawNotes(p, s, low(748), lift > 0 ? notesBot : low(812), PW, portrait);
+  drawNotes(p, { ...s, facts }, low(748), lift > 0 ? notesBot : low(812), PW, portrait);
 }
 
 /** The support grade and its caption at the head of the sheet, set on a solid plate when it is red. False when there is none. */
@@ -803,7 +808,7 @@ function drawTrueShape(p: Pen, s: StyledProfileSheet, runs: ReadonlyArray<Readon
 /**
  * The notes and facts in three columns, the title block in the third. A
  * portrait page sets the notes in two columns and the title block under them
- * across the page. What does not fit is on the method sheet, which carries them all.
+ * across the page. A note that does not fit is on the method sheet, which carries every note.
  */
 function drawNotes(p: Pen, s: StyledProfileSheet, yTop: number, yBot: number, PW: number, portrait = false): void {
   if (portrait) { drawNotesPortrait(p, s, yTop, yBot, PW); return; }
@@ -813,7 +818,6 @@ function drawNotes(p: Pen, s: StyledProfileSheet, yTop: number, yBot: number, PW
   const block = titleBlock(p, s);
   const cols = block.length > 0 ? 2 : 3;
   const rows = Math.max(1, Math.floor((yTop - yBot - 4) / step));
-  const blocks = [...s.notes.map((n, i) => `${i + 1}. ${n}`), ...(s.facts.length ? [s.facts.join(' ')] : []), ...(s.deliverable.notes ? [`${p.w.say('projectNotes')}: ${s.deliverable.notes.replace(/\n+/g, ' ')}`] : [])].map((n) => wrapWithin(n, f.sans, size, cw, f));
   // The user's title block: label and value, two pairs a row, whole on the technical notes.
   const bx = M + 2 * (cw + gap), pw = (cw - 14) / 2;
   block.slice(0, rows * 2).forEach(([k, v], i) => {
@@ -824,7 +828,7 @@ function drawNotes(p: Pen, s: StyledProfileSheet, yTop: number, yBot: number, PW
     if (shown !== v) noteFit(s.fitNotes, k, shown);
     text(p, shown, x + kw, y, size, { font: f.sansBold });
   });
-  const fit = fitColumns(blocks, rows, cols, p.w.say('notesOnMethod'));
+  const fit = fitNotesAndFacts(p, s, cw, rows, cols);
   fit.placed.forEach(({ col, row, lines }) => lines.forEach((ln, i) => text(p, ln, M + col * (cw + gap), yTop - 14 - (row + i) * step, size, { color: t.ink })));
 }
 
@@ -850,9 +854,23 @@ function drawNotesPortrait(p: Pen, s: StyledProfileSheet, yTop: number, yBot: nu
   }
   const gap = 26, cw = (PW - 2 * M - gap) / 2;
   const rows = Math.max(1, Math.floor((yTop - yBot - blockH - 8) / step));
-  const blocks = [...s.notes.map((n, i) => `${i + 1}. ${n}`), ...(s.facts.length ? [s.facts.join(' ')] : []), ...(s.deliverable.notes ? [`${p.w.say('projectNotes')}: ${s.deliverable.notes.replace(/\n+/g, ' ')}`] : [])].map((n) => wrapWithin(n, f.sans, size, cw, f));
-  const fit = fitColumns(blocks, rows, 2, p.w.say('notesOnMethod'));
+  const fit = fitNotesAndFacts(p, s, cw, rows, 2);
   fit.placed.forEach(({ col, row, lines }) => lines.forEach((ln, i) => text(p, ln, M + col * (cw + gap), yTop - 14 - (row + i) * step, size, { color: t.ink })));
+}
+
+/**
+ * The notes, then the facts, then the project notes, set into columns. When
+ * some do not fit the facts come first: the method sheet prints every note,
+ * and only this sheet prints the facts.
+ */
+function fitNotesAndFacts(p: Pen, s: StyledProfileSheet, cw: number, rows: number, cols: number): ReturnType<typeof fitColumns> {
+  const wrap = (n: string): string[] => wrapWithin(n, p.f.sans, PROFILE_TYPE.small, cw, p.f);
+  const notes = s.notes.map((n, i) => wrap(`${i + 1}. ${n}`));
+  const facts = s.facts.length ? [wrap(s.facts.join(' '))] : [];
+  const own = s.deliverable.notes ? [wrap(`${p.w.say('projectNotes')}: ${s.deliverable.notes.replace(/\n+/g, ' ')}`)] : [];
+  const tail = p.w.say('notesOnMethod');
+  const fit = fitColumns([...notes, ...facts, ...own], rows, cols, tail);
+  return fit.left === 0 ? fit : fitColumns([...facts, ...notes, ...own], rows, cols, tail);
 }
 
 /**
@@ -981,6 +999,7 @@ function niceGradeStep(span: number): number {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * mag;
 }
 
+/** Draws the returns inside the section's frame and gives how many there are. */
 async function drawReturns(
   page: PDFPage,
   s: StyledProfileSheet,
@@ -988,7 +1007,7 @@ async function drawReturns(
   box: { x: number; y: number; w: number; h: number },
   mapX: (c: number) => number,
   mapY: (h: number) => number,
-): Promise<void> {
+): Promise<number> {
   // Three pixels a point: a return is a dot about a point across, or a finer
   // one when there are so many that dots would close up.
   const W = Math.max(1, Math.min(3000, Math.round(box.w * 3)));
@@ -1000,6 +1019,7 @@ async function drawReturns(
   const alpha = r.count > 120_000 ? 120 : 190;
   // A clear pixel keeps the dot colour, so a reader that smooths the image does not darken the dots' edges.
   for (let o = 0; o < rgba.length; o += 4) { rgba[o] = otherC[0]; rgba[o + 1] = otherC[1]; rgba[o + 2] = otherC[2]; }
+  let shown = 0;
   // Ground last, so it is on top.
   for (const pass of [0, 1]) {
     for (let i = 0; i < r.count; i++) {
@@ -1008,6 +1028,8 @@ async function drawReturns(
       const c = r.chainageM[i]!, h = r.heightM[i]!;
       if (!Number.isFinite(c) || !Number.isFinite(h)) continue;
       const cx = Math.floor((mapX(c) - box.x) * sx), cy = Math.floor((box.y + box.h - mapY(h)) * sy);
+      // A dot on the frame's edge is drawn by its inner half.
+      if (cx >= -1 && cy >= -1 && cx <= W && cy <= H) shown++;
       const col = isGround ? groundC : otherC;
       for (let dy = -spread; dy <= spread; dy++) for (let dx = -spread; dx <= spread; dx++) {
         const px = cx + dx, py = cy + dy;
@@ -1020,6 +1042,7 @@ async function drawReturns(
   }
   const png = await s.doc.embedPng(await encodePng(rgba, W, H));
   page.drawImage(png, { x: box.x, y: box.y, width: box.w, height: box.h });
+  return shown;
 }
 
 function toBytes(c: SheetRgb): [number, number, number] {

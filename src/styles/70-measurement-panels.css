@@ -501,7 +501,7 @@
 /* Review package: the side panel and the create dialog. */
 .olv-review-panel {
   position: fixed; top: var(--space-xl); right: var(--space-xl); bottom: var(--space-xl);
-  width: min(420px, calc(100vw - 2 * var(--space-xl))); z-index: var(--z-dock);
+  width: min(var(--olv-review-panel-width), calc(100vw - 2 * var(--space-xl))); z-index: var(--z-dock);
   display: flex; flex-direction: column;
   background: var(--panel); color: var(--text);
   border: 0.5px solid var(--hairline); border-radius: var(--radius-md);
@@ -516,6 +516,7 @@
 .olv-review-source, .olv-review-finding {
   display: flex; flex-direction: column; gap: var(--space-xs);
   padding: var(--space-sm) 0; border-top: 0.5px solid var(--hairline);
+  font-size: var(--text-sm);
 }
 .olv-review-status { font-size: var(--text-sm); }
 .olv-review-bad { color: var(--warn); }
@@ -538,6 +539,7 @@
   padding: var(--space-md) var(--space-lg); border-top: 0.5px solid var(--hairline);
 }
 .olv-review-dialog { display: flex; flex-direction: column; gap: var(--space-md); max-height: 70vh; overflow-y: auto; }
+.olv-review-dialog h3 { margin: 0; font-size: var(--text-sm); font-weight: 600; }
 .olv-review-dialog-field { display: flex; flex-direction: column; gap: var(--space-xs); font-size: var(--text-sm); }
 .olv-review-dialog-field input, .olv-review-dialog-finding select {
   background: var(--hover-wash); color: var(--text);
@@ -548,7 +550,7 @@
 .olv-review-panel [hidden], .olv-review-dialog [hidden], .olv-anno-attach-list[hidden] { display: none; }
 .olv-review-dialog-finding { display: flex; flex-direction: column; gap: var(--space-xs); padding: var(--space-xs) 0; }
 .olv-review-dialog-note { font-size: var(--text-xs); color: var(--text-dim); }
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .olv-review-panel { top: auto; left: var(--space-sm); right: var(--space-sm); bottom: var(--space-sm); width: auto; max-height: 75vh; }
 }
 .olv-ground-summary { margin: 0; padding-left: var(--space-lg); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }

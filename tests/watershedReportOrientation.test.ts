@@ -61,5 +61,5 @@ describe('drainage sheet orientation', () => {
   }, 240_000);
 });
 
-/** Taken when the quality page first named the basis of the ground density and Sinks counted the raw terrain. */
-const PORTRAIT_LETTER = 'e2fea348bf596d41';
+/** Taken with the count of the shallower hollows on one line across the table. */
+const PORTRAIT_LETTER = '923cecabd4751237';

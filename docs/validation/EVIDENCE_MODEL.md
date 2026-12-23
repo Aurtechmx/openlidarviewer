@@ -163,7 +163,7 @@ when the mechanism is run against real data and the result committed.
   references are committed and agree but whose protocols were frozen together
   with their results. No reference output
   is bundled for a slot that has not been compared, and none is fabricated.
-  The 18 claims at E4 in the claim register are a separate count.
+  The 23 claims at E4 in the claim register are a separate count.
 - Internal error. `src/terrain/validate/spatialBlockHoldout.ts` adds a
   spatially-blocked hold-out with a bootstrap CI alongside the random point
   hold-out. It complements rather than replaces it: blocking changes the spatial

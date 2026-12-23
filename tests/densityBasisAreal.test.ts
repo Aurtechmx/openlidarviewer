@@ -28,6 +28,8 @@ import {
 import { classifyArealDensity } from '../src/render/streaming/sampleGrade';
 import { DENSITY_ROW } from '../src/ui/DatasetIntelligenceCard';
 import { buildExportHealth } from '../src/intelligence/scanStory';
+import { spatialContextFrom } from '../src/geo/SpatialContext';
+import type { CrsInfo } from '../src/io/crs';
 import { createInspectorCardRefreshers } from '../src/app/inspectorCardRefreshers';
 
 // A USGS-style airborne tile: 89.6M points over a 1500 × 1500 m footprint with
@@ -151,9 +153,9 @@ describe('density tier — the static loader hands over the spans', () => {
     return { inspector, last: () => calls[calls.length - 1] };
   }
 
-  const METRE = { linearUnit: 'metre', linearUnitToMetres: 1 };
-  const UNKNOWN = { linearUnit: 'unknown', linearUnitToMetres: 1 };
-  const FOOT = { linearUnit: 'us-ft', linearUnitToMetres: 0.30480060960121924 };
+  const METRE: CrsInfo = { source: 'wkt', name: 'Site grid', isGeographic: false, linearUnit: 'metre', linearUnitToMetres: 1 };
+  const UNKNOWN: CrsInfo = { source: 'wkt', name: 'Site grid', isGeographic: false, linearUnit: 'unknown', linearUnitToMetres: 1 };
+  const FOOT: CrsInfo = { source: 'wkt', name: 'Site grid', isGeographic: false, linearUnit: 'us-survey-foot', linearUnitToMetres: 0.30480060960121924 };
   const tile = {
     pointCount: 2_850_000,
     declaredPointCount: 89_600_000,
@@ -166,7 +168,7 @@ describe('density tier — the static loader hands over the spans', () => {
 
   it('the metre tile arrives with spans, and its tier is areal', () => {
     const { inspector, last } = makeInspector();
-    createInspectorCardRefreshers(inspector, () => METRE)
+    createInspectorCardRefreshers(inspector, () => spatialContextFrom(METRE))
       .refreshDatasetIntelligenceFromStaticCloud(tile);
     expect(last().bboxSpansM).toEqual([1500, 1500, 300]);
     // The declared total, not the display sample, drives the reading.
@@ -179,7 +181,7 @@ describe('density tier — the static loader hands over the spans', () => {
 
   it('spans are converted to metres, like the volume', () => {
     const { inspector, last } = makeInspector();
-    createInspectorCardRefreshers(inspector, () => FOOT)
+    createInspectorCardRefreshers(inspector, () => spatialContextFrom(FOOT))
       .refreshDatasetIntelligenceFromStaticCloud(tile);
     const spans = last().bboxSpansM as [number, number, number];
     expect(spans[0]).toBeCloseTo(457.2, 1);
@@ -195,13 +197,13 @@ describe('density tier — the static loader hands over the spans', () => {
       metadata: { crs: METRE },
       bounds: tile.bounds,
     };
-    createInspectorCardRefreshers(inspector, () => METRE).refreshDatasetIntelligenceFromStaticCloud(small);
+    createInspectorCardRefreshers(inspector, () => spatialContextFrom(METRE)).refreshDatasetIntelligenceFromStaticCloud(small);
     expect(last().pointCount).toBe(2);
   });
 
   it('a header total is counted whole: its Withheld share cannot be read', () => {
     const { inspector, last } = makeInspector();
-    createInspectorCardRefreshers(inspector, () => METRE).refreshDatasetIntelligenceFromStaticCloud({
+    createInspectorCardRefreshers(inspector, () => spatialContextFrom(METRE)).refreshDatasetIntelligenceFromStaticCloud({
       ...tile,
       classificationFlags: new Uint8Array(tile.pointCount).fill(0b0100),
     });
@@ -210,7 +212,7 @@ describe('density tier — the static loader hands over the spans', () => {
 
   it('an unknown unit fails closed — no spans, no areal claim', () => {
     const { inspector, last } = makeInspector();
-    createInspectorCardRefreshers(inspector, () => UNKNOWN)
+    createInspectorCardRefreshers(inspector, () => spatialContextFrom(UNKNOWN))
       .refreshDatasetIntelligenceFromStaticCloud(tile);
     expect(last().bboxSpansM).toBeUndefined();
     expect(summariseDataset(last())?.density.bucket).toBe('unknown');

@@ -30,9 +30,11 @@ import {
   type CloudMetadata,
 } from '../../model/PointCloud';
 import { streamedSpectral } from '../../io/sourceSpectral';
+import { streamedAcquisition } from '../../convert/acquisitionFields';
 import type { CrsInfo } from '../../io/crs';
 import { renderLocalPositions } from '../../model/pointFrames';
 import type { SourceFormat } from '../../io/sniffFormat';
+import type { StreamingSource } from './StreamingSource';
 
 /** Non-geometry inputs the snapshot needs from the streaming source. */
 export interface ResidentSnapshotOptions {
@@ -64,11 +66,12 @@ export interface ResidentSnapshotOptions {
 
 /**
  * The metadata a snapshot carries: the CRS, what the display colours cannot
- * hold, and for a COPC source the GPS time convention and synthetic-return
- * declaration its LAS header makes.
+ * hold, the acquisition fields the source has, the step of 32-bit source
+ * coordinates, and for a COPC source the GPS
+ * time convention and synthetic-return declaration its LAS header makes.
  */
 export function streamedMetadata(
-  cloud: Parameters<typeof streamedSpectral>[0],
+  cloud: Parameters<typeof streamedSpectral>[0] & Pick<StreamingSource, 'sourceFloat32'>,
   crs: CrsInfo | null,
 ): Pick<ResidentSnapshotOptions, 'metadata'> {
   const spectral = streamedSpectral(cloud);
@@ -78,6 +81,8 @@ export function streamedMetadata(
   const metadata: CloudMetadata = {
     ...(crs ? { crs } : {}),
     ...(spectral ? { spectral } : {}),
+    ...streamedAcquisition(cloud),
+    ...(cloud.sourceFloat32 ? { sourceFloat32: cloud.sourceFloat32 } : {}),
     ...(header?.gpsTimeType ? { gpsTimeType: header.gpsTimeType } : {}),
     ...(header?.syntheticReturnNumbers ? { syntheticReturnNumbers: true as const } : {}),
   };

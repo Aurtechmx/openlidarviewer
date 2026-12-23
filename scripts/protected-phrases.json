@@ -1064,7 +1064,7 @@
   {
     "id": "geo-trust-caption",
     "category": "geographic-crs",
-    "phrase": "Unverified: degrees are not distances (geographic CRS)",
+    "phrase": "Unverified: degrees or map grid units are not ground distances",
     "surfaces": [
       "ui"
     ]

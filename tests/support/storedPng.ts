@@ -36,7 +36,7 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
   return out;
 }
 
-export async function encodeStoredPng(rgba: Uint8Array, w: number, h: number): Promise<Uint8Array> {
+export function encodeStoredPng(rgba: Uint8Array, w: number, h: number): Promise<Uint8Array> {
   const raw = new Uint8Array(h * (w * 4 + 1));
   for (let y = 0; y < h; y++) raw.set(rgba.subarray(y * w * 4, (y + 1) * w * 4), y * (w * 4 + 1) + 1);
   const nBlocks = Math.max(1, Math.ceil(raw.length / 65535));
@@ -61,5 +61,5 @@ export async function encodeStoredPng(rgba: Uint8Array, w: number, h: number): P
   const out = new Uint8Array(parts.reduce((a, b) => a + b.length, 0));
   let o = 0;
   for (const part of parts) { out.set(part, o); o += part.length; }
-  return out;
+  return Promise.resolve(out);
 }

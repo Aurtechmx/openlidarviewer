@@ -97,6 +97,7 @@ class FakeElement {
   textContent = '';
   rect = { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 };
   focusVisible = false;
+  isConnected = true;
 
   constructor(tagName: string) {
     this.tagName = tagName;
@@ -156,6 +157,7 @@ interface FakeWindow {
   innerWidth: number;
   innerHeight: number;
   HTMLElement: typeof FakeElement;
+  MutationObserver: new (run: () => void) => { observe(): void; disconnect(): void };
   matchMedia: (q: string) => { matches: boolean };
   addEventListener: (type: string, fn: (ev?: unknown) => void) => void;
 }
@@ -164,7 +166,15 @@ function makeFakeEnv(hoverNone = false) {
   const docHandlers = new Map<string, ((ev: unknown) => void)[]>();
   const winHandlers = new Map<string, ((ev?: unknown) => void)[]>();
   const body = new FakeElement('body');
+  const observers = new Set<() => void>();
+  class FakeMutationObserver {
+    private readonly run: () => void;
+    constructor(run: () => void) { this.run = run; }
+    observe(): void { observers.add(this.run); }
+    disconnect(): void { observers.delete(this.run); }
+  }
   const win: FakeWindow = {
+    MutationObserver: FakeMutationObserver,
     innerWidth: 1280,
     innerHeight: 860,
     HTMLElement: FakeElement,
@@ -192,10 +202,14 @@ function makeFakeEnv(hoverNone = false) {
   const fireWin = (type: string): void => {
     for (const fn of winHandlers.get(type) ?? []) fn();
   };
+  /** Report a change under the body to every live MutationObserver. */
+  const mutate = (): void => {
+    for (const run of [...observers]) run();
+  };
   /** The tip layer element itself — the one thing this module creates via
    *  `doc.createElement`, so the first (and only) entry is always it. */
   const layer = (): FakeElement => created[0];
-  return { doc, win, fire, fireWin, created, layer };
+  return { doc, win, fire, fireWin, created, layer, mutate, observers };
 }
 
 describe('installTipLayer', () => {
@@ -435,6 +449,39 @@ describe('installTipLayer', () => {
     env.fire('pointerover', { target: anchor, pointerType: 'mouse' });
     expect(env.layer().textContent).toBe('Styled.');
     expect(anchor.getAttribute('title')).toBe('Native.');
+  });
+
+  describe('a control taken out of the page takes its tip with it', () => {
+    it('hides the tip when its control is removed under a still pointer, and puts the title back', () => {
+      const anchor = anchorWithTitle('Open the scan.');
+      env.fire('pointerover', { target: anchor, pointerType: 'mouse' });
+      const layer = env.layer();
+      expect(layer.hasClass('olv-tip-layer--visible')).toBe(true);
+      // A removed element sends no pointerout.
+      anchor.isConnected = false;
+      env.mutate();
+      expect(layer.hasClass('olv-tip-layer--visible')).toBe(false);
+      expect(anchor.getAttribute('title')).toBe('Open the scan.');
+      expect(env.observers.size).toBe(0);
+    });
+
+    it('a change elsewhere in the page leaves the tip up', () => {
+      const anchor = anchorWithTip('Open the scan.');
+      env.fire('pointerover', { target: anchor, pointerType: 'mouse' });
+      env.mutate();
+      expect(env.layer().hasClass('olv-tip-layer--visible')).toBe(true);
+    });
+
+    it('watches the page only while a tip is shown', () => {
+      const anchor = anchorWithTip('Open the scan.');
+      expect(env.observers.size).toBe(0);
+      env.fire('pointerover', { target: anchor, pointerType: 'mouse' });
+      expect(env.observers.size).toBe(1);
+      env.fire('pointerover', { target: anchorWithTip('Use my copy.'), pointerType: 'mouse' });
+      expect(env.observers.size).toBe(1);
+      env.fire('keydown', { key: 'Escape' });
+      expect(env.observers.size).toBe(0);
+    });
   });
 
   describe('hideTipWithin: a panel that goes away takes its tip with it', () => {

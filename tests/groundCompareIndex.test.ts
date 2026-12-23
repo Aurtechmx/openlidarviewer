@@ -34,6 +34,7 @@ describe('corridorBlocks', () => {
     const rand = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const s = scan(20_000);
     for (let i = 0; i < s.xyz.length; i++) s.xyz[i] = rand() * 300;
+    const leftOut: number[] = [];
     for (let k = 0; k < 20; k++) {
       const frame = buildProfileFrame([rand() * 300, rand() * 300, 0], [rand() * 300, rand() * 300, 0], [0, 0, 1]);
       const blocks = (await corridorBlocks(s.query, frame, 5))!;
@@ -41,9 +42,10 @@ describe('corridorBlocks', () => {
       for (let i = 0; i < 20_000; i++) {
         const dx = s.xyz[i * 3]! - frame.horizontalAnchor[0], dy = s.xyz[i * 3 + 1]! - frame.horizontalAnchor[1];
         const along = dx * frame.along[0] + dy * frame.along[1], off = dx * frame.lateral[0] + dy * frame.lateral[1];
-        if (Math.abs(off) <= 5 && along >= -5 && along <= frame.horizontalLength + 5 && !held(i)) throw new Error(`return ${i} left out`);
+        if (Math.abs(off) <= 5 && along >= -5 && along <= frame.horizontalLength + 5 && !held(i)) leftOut.push(i);
       }
     }
+    expect(leftOut).toEqual([]);
   });
 
   it('is rebuilt for a scan that moved, and not kept when cancelled', async () => {

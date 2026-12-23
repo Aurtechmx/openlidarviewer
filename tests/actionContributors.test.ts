@@ -102,6 +102,14 @@ describe('action contributors', () => {
     expect(actions.find((a) => a.id === 'tool.lasso-volume')!.keys).toBe('L');
   });
 
+  it('Focus clipped region frames the camera on the scan of the clip box', () => {
+    const calls: string[] = [];
+    const placeScene = (set: () => void): void => { calls.push('place'); set(); };
+    const deps = { getViewer: () => ({ frameClip: () => { calls.push('frame'); return true; } }) as never, workflowController: {} as never, lassoVolumeTool: {} as never, syncLassoButton: vi.fn(), runDeriveClassification: vi.fn(async () => undefined), runFillUnclassified: vi.fn(async () => undefined), showLassoToast: toast, runTool: vi.fn(), placeScene };
+    contributeToolActions(deps).find((a) => a.id === 'tool.clip-focus')!.run();
+    expect(calls).toEqual(['place', 'frame']);
+  });
+
   it('classify entries say why they cannot run with no scan or a streaming one', () => {
     const viewer = { hasStreamingCloud: false, clouds: () => [] as unknown[] };
     let hasScan = false;

@@ -61,6 +61,7 @@ import {
   parseSessionLayerSource,
   parseSessionProjectFrame,
   serializeSessionProjectFrame,
+  streamedBesideLayers,
 } from './sessionFrame';
 import type { SessionLayerSource, SessionProjectFrame } from './sessionFrame';
 import { parseWorkOwnership, serializeWorkOwnership } from '../model/workOwnership';
@@ -220,6 +221,12 @@ export interface SessionScanSummary {
    * in source-CRS units. Two tiles with one name and one size differ here.
    */
   boundsMin?: [number, number, number];
+  /**
+   * The render origin of a scan streamed beside static layers. The saved views,
+   * the camera and the clip box are local to it on that scan, and to the
+   * session's origin on the static layers. Additive within v8.
+   */
+  streamOrigin?: [number, number, number];
   /** SHA-256 of the source bytes, when known at save time. */
   sha256?: string;
   /** Versioned fingerprint of sampled source bytes, distinct from a whole-file SHA-256. */
@@ -319,6 +326,18 @@ export interface ViewStateBundle {
 export interface SavedView extends Omit<ViewStateBundle, 'camera'> {
   name: string;
   camera: SavedCameraState;
+  /**
+   * The project-frame record of the scan a view was held for when the file was
+   * saved, or of the static layer it shows when another scan was streamed beside
+   * it. Additive within v8.
+   */
+  layerId?: string;
+  /**
+   * The project-frame record of the scan the clip box is on, when that is not
+   * the camera's. The clip box is local to the origin of that record. Additive
+   * within v8.
+   */
+  clipLayerId?: string;
 }
 
 /** A serialised OpenLiDARViewer inspection session. */
@@ -345,6 +364,14 @@ export interface InspectionSession {
    * round-trip preserves "where I was looking when I saved".
    */
   camera?: SavedCameraState;
+  /**
+   * The project-frame record of the scan the camera is on, when that is not the
+   * scan `scanSummary` names; the camera is local to the origin of that record.
+   * Absent, the camera is on the scan of the summary. Additive within v8.
+   */
+  cameraLayerId?: string;
+  /** The same for {@link clip}. */
+  clipLayerId?: string;
   /** v3 — point-style + EDL + antialiasing snapshot. */
   render?: SessionRenderSettings;
   /** v3 — the colour mode that was active at export time. */
@@ -561,6 +588,7 @@ export function serializeSession(
     annotations: session.annotations.map((a) => withCheckedOwner(a, `Annotation ${a.id}`)),
   };
   if (session.camera) doc.camera = session.camera;
+  if (session.camera && session.cameraLayerId) doc.cameraLayerId = session.cameraLayerId;
   if (session.render) doc.render = session.render;
   if (session.colorMode) doc.colorMode = session.colorMode;
   if (session.sheetStyle) doc.sheetStyle = session.sheetStyle;
@@ -576,6 +604,7 @@ export function serializeSession(
   // v5 — the clipping box, only when one is present (enabled or not, so a
   // disabled-but-positioned clip round-trips its geometry).
   if (session.clip) doc.clip = session.clip;
+  if (session.clip && session.clipLayerId) doc.clipLayerId = session.clipLayerId;
   // v6 — the producing app version, only when the caller supplies it.
   if (typeof session.software === 'string' && session.software !== '') {
     doc.software = session.software;
@@ -653,6 +682,8 @@ function serializeSavedView(view: SavedView): SavedView {
   const pf = sanitizePointFilters(view.pointFilters);
   if (pf) doc.pointFilters = pf;
   if (view.clip) doc.clip = view.clip;
+  if (view.layerId) doc.layerId = view.layerId;
+  if (view.clip && view.clipLayerId) doc.clipLayerId = view.clipLayerId;
   return doc;
 }
 
@@ -896,6 +927,19 @@ export function parseSession(text: string): InspectionSession {
     assertOwnershipWithinFrame(out.projectFrame, out.annotations, 'annotations');
   }
   knownPickLayers(out.measurements, out.projectFrame);
+  // A camera or a clip box on a scan the file has no record of has no known place.
+  const records = new Set(out.projectFrame?.layers.map((l) => l.layerId));
+  const onRecord = (item: { clip?: ClipBox; clipLayerId?: string }, id: unknown, what: string): void => {
+    if (typeof id !== 'string' || id === '' || !item.clip) return;
+    if (records.has(id)) item.clipLayerId = id;
+    else { delete item.clip; delete item.clipLayerId; loadNotes.push(`${what} was not restored: the session does not record the scan it is on.`); }
+  };
+  if (typeof raw.cameraLayerId === 'string' && raw.cameraLayerId !== '' && out.camera) {
+    if (records.has(raw.cameraLayerId)) out.cameraLayerId = raw.cameraLayerId;
+    else { delete out.camera; loadNotes.push('The camera was not restored: the session does not record the scan it is on.'); }
+  }
+  onRecord(out, raw.clipLayerId, 'The clip box');
+  for (const v of out.views) onRecord(v, v.clipLayerId, `The clip box of the saved view “${v.name}”`);
   // A restored volume over a footprint that is no simple plan ring has no
   // area to integrate over, and one whose saved area is not its ring's was
   // integrated over some other footprint: its cut, fill and net are withheld
@@ -982,6 +1026,8 @@ export interface RebaseTarget {
   layerOrigin?: (layerId: string) => readonly number[] | null;
   /** The reopened scene's project origin, or null when there is none. */
   projectOrigin?: readonly number[] | null;
+  /** The move of the views, the camera and the clip box, when it is not that of the project origin. */
+  sceneShift?: Vec3 | null;
 }
 
 export function rebaseSessionGeometry(
@@ -1014,7 +1060,7 @@ export function rebaseSessionGeometry(
   const projectShift: Vec3 | null = savedProject && targetProject
     ? [0, 1, 2].map((k) => savedProject[k]! - (targetProject[k] ?? 0)) as Vec3
     : null;
-  const shiftVec = shiftBy(projectShift ?? [dx, dy, dz]);
+  const shiftVec = shiftBy(target.sceneShift ?? projectShift ?? [dx, dy, dz]);
   const shiftCamera = (c: SavedCameraState, shift = shiftVec): SavedCameraState => ({
     ...c,
     position: shift(c.position),
@@ -1207,11 +1253,13 @@ export interface ScanFacts {
  * The origin a session stored for the scan its summary describes. A multi-scan
  * v8 file records each layer's own source origin in its project frame, and the
  * top-level origin there is the project origin, so the layer named like the
- * summary's file is used. Null when that layer cannot be told apart.
+ * summary's file is used. Null when that layer cannot be told apart, and for a
+ * scan streamed beside static layers whose own origin the file does not state.
  */
 export function sessionScanOrigin(session: InspectionSession): readonly [number, number, number] | null {
+  if (session.scanSummary?.streamOrigin) return session.scanSummary.streamOrigin;
   const frame = session.projectFrame;
-  if (!frame) return session.origin;
+  if (!frame) return streamedBesideLayers(session) ? null : session.origin;
   const name = session.scanSummary?.fileName.toLowerCase();
   const hits = name ? frame.layers.filter((l) => l.sourceName.toLowerCase() === name) : [];
   return hits.length === 1 ? hits[0]!.sourceOrigin : null;
@@ -1768,6 +1816,9 @@ function parseViews(v: unknown): SavedView[] {
     if (pointFilters) view.pointFilters = pointFilters;
     const clip = parseClipBox(item.clip);
     if (clip) view.clip = clip;
+    if (typeof item.layerId === 'string' && item.layerId.length > 0 && item.layerId.length <= 128) view.layerId = item.layerId;
+    // Kept only when the project frame has its record (`parseSession`).
+    if (typeof item.clipLayerId === 'string' && view.clip) view.clipLayerId = item.clipLayerId;
     out.push(view);
   });
   return out;
@@ -2489,6 +2540,9 @@ function parseScanSummary(v: unknown): SessionScanSummary | null {
   if (typeof v.crsUnit === 'string' && v.crsUnit.length > 0) out.crsUnit = v.crsUnit;
   if (Array.isArray(v.boundsMin) && v.boundsMin.length === 3 && v.boundsMin.every(isFiniteNumber)) {
     out.boundsMin = [v.boundsMin[0], v.boundsMin[1], v.boundsMin[2]];
+  }
+  if (Array.isArray(v.streamOrigin) && v.streamOrigin.length === 3 && v.streamOrigin.every(isFiniteNumber)) {
+    out.streamOrigin = [v.streamOrigin[0], v.streamOrigin[1], v.streamOrigin[2]];
   }
   if (typeof v.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(v.sha256)) out.sha256 = v.sha256.toLowerCase();
   const contentFingerprint = sessionContentFingerprint(v.contentFingerprint);

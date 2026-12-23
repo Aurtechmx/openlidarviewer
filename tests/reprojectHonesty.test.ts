@@ -181,17 +181,29 @@ describe('convertCloud reproject honesty', () => {
     expect(report.log.some((l) => l.level === 'warn')).toBe(false);
   });
 
+  const CA_ZONE_1 = { source: 'wkt', name: 'NAD83 / California zone 1 (ftUS)', epsg: 2225, linearUnit: 'us-survey-foot', linearUnitToMetres: 0.30480060960121924, isGeographic: false } as const;
+
+  it('refuses a source or target code it has no definition for, and writes nothing', () => {
+    for (const format of ['las', 'las14', 'xyz'] as const) {
+      const from = convertCloud(cloudWith(CA_ZONE_1, [6500000, 2200000, 100]), { format, crsMode: 'reproject', targetEpsg: 4326 });
+      expect(from.file).toBeNull();
+      expect(from.report.ok).toBe(false);
+      expect(from.report.log.find((l) => l.level === 'error')?.message).toMatch(/no projection definition for the source EPSG:2225/);
+    }
+    const to = convertCloud(
+      cloudWith({ source: 'wkt', name: 'NAD83 / UTM 10N', epsg: 26910, linearUnit: 'metre', linearUnitToMetres: 1, isGeographic: false }, [500000, 4000000, 100]),
+      { format: 'las', crsMode: 'reproject', targetEpsg: 2225 },
+    );
+    expect(to.file).toBeNull();
+    expect(to.report.log.find((l) => l.level === 'error')?.message).toMatch(/no projection definition for the target EPSG:2225/);
+  });
+
   it('a SKIPPED reproject keeps the source linear-unit GeoKey (not metre 9001)', () => {
-    // EPSG:2225 (NAD83 / California zone 1, US survey feet) is NOT in the
-    // built-in registry, so the reproject is skipped and the file stays in
-    // its source CRS. The unit GeoKey must therefore say 9003 (US survey
-    // foot) — the pre-v0.4.5 code stamped 9001 (metre) off the MODE alone.
+    // Source and target are the same code, so nothing moves and the unit
+    // GeoKey must say 9003 (US survey foot), whatever the mode.
     const { file, report } = convertCloud(
-      cloudWith(
-        { source: 'wkt', name: 'NAD83 / California zone 1 (ftUS)', epsg: 2225, linearUnit: 'us-survey-foot', linearUnitToMetres: 0.30480060960121924, isGeographic: false },
-        [6500000, 2200000, 100],
-      ),
-      { format: 'las', crsMode: 'reproject', targetEpsg: 4326 },
+      cloudWith(CA_ZONE_1, [6500000, 2200000, 100]),
+      { format: 'las', crsMode: 'reproject', targetEpsg: 2225 },
     );
     expect(report.ok).toBe(true);
     expect(report.crsNote).toMatch(/reproject skipped/i);

@@ -59,6 +59,7 @@ describe('where the action is offered', () => {
     expect(why(m, {}, null)).toMatch(/projected coordinate system/);
     expect(why(m, {}, { ...UTM, linearUnitKnown: false, linearUnit: 'unknown' })).toMatch(/length unit/);
     expect(why(m, {}, { ...UTM, epsg: 3857, name: 'WGS 84 / Pseudo-Mercator' })).toMatch(/not ground distances/);
+    expect(why(m, {}, { ...UTM, epsg: 3395, name: 'WGS 84 / World Mercator' })).toMatch(/not ground distances/);
     const p = m.points;
     expect(why({ ...m, points: [p[0], p[2], p[1], p[4]] })).toMatch(/crosses itself/);
     expect(why({ ...m, points: [p[0], [p[0][0], p[0][1], 9], [p[0][0] + 1, p[0][1], 9]] })).toMatch(/cannot be used/);

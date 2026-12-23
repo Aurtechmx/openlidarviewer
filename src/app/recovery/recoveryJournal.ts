@@ -19,7 +19,8 @@
  * the app.
  */
 import { settle } from '../settle';
-import type { ScanMatch, SessionScanSummary } from '../../io/session';
+import { canonicalJson } from '../../canonicalHash';
+import type { InspectionSession, ScanMatch, SessionScanSummary } from '../../io/session';
 
 /** Largest session JSON the journal keeps. A larger session is skipped with a note. */
 export const MAX_ENTRY_BYTES = 4 * 1024 * 1024;
@@ -49,6 +50,8 @@ export interface RecoveryEntry {
    * matched by fingerprint: the session code decides which open scan it names.
    */
   readonly heldWork?: true;
+  /** Saved views left out because the entry would pass its size cap. */
+  readonly viewsLeftOut?: number;
 }
 
 export interface RecoveryStore {
@@ -136,27 +139,57 @@ export function buildEntry(json: string, now: number, maxBytes = MAX_ENTRY_BYTES
   };
 }
 
-/** The ids of the measurements and annotations a held-work document carries. */
+/**
+ * The ids of the measurements and annotations a held-work document carries. A
+ * saved view has no id, so its scan, name and camera to the millimetre stand for it.
+ */
 export function heldWorkItemIds(json: string): string[] {
+  type View = { name?: unknown; layerId?: unknown; camera?: { position?: number[]; target?: number[] } };
   try {
-    const doc = JSON.parse(json) as { measurements?: Array<{ id?: unknown }>; annotations?: Array<{ id?: unknown }> };
-    return [...(doc.measurements ?? []), ...(doc.annotations ?? [])].map((x) => x?.id).filter((id): id is string => typeof id === 'string');
+    const doc = JSON.parse(json) as { measurements?: Array<{ id?: unknown }>; annotations?: Array<{ id?: unknown }>; views?: View[] };
+    const views = (doc.views ?? []).map((v) =>
+      JSON.stringify(['view', v?.layerId, v?.name, ...[...(v?.camera?.position ?? []), ...(v?.camera?.target ?? [])].map((c) => Math.round(c * 1000))]));
+    return [...[...(doc.measurements ?? []), ...(doc.annotations ?? [])].map((x) => x?.id).filter((id): id is string => typeof id === 'string'), ...views];
   } catch {
     return [];
   }
 }
 
+/** A held-work document without its views and the scans only they name, with their count, or null when it has no views or nothing else. */
+function withoutViews(json: string): { json: string; views: number } | null {
+  type Item = { owner?: { layerId?: string }; pickLayers?: string[] };
+  try {
+    const doc = JSON.parse(json) as { views?: Array<{ layerId?: string; clipLayerId?: string }>; measurements?: Item[]; annotations?: Item[]; projectFrame?: { layers: Array<{ layerId: string }> } };
+    const items = [...(doc.measurements ?? []), ...(doc.annotations ?? [])];
+    if (!doc.views?.length || items.length === 0) return null;
+    const named = new Set(items.flatMap((x) => [x.owner?.layerId, ...(x.pickLayers ?? [])]));
+    const viewed = new Set(doc.views.flatMap((v) => [v?.layerId, v?.clipLayerId]));
+    const frame = doc.projectFrame;
+    return {
+      views: doc.views.length,
+      json: JSON.stringify({ ...doc, views: [], ...(frame ? { projectFrame: { ...frame, layers: frame.layers.filter((l) => named.has(l.layerId) || !viewed.has(l.layerId)) } } : {}) }),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Turn a held-work document (`app/heldWorkDoc.ts`) into a journal entry under
- * `key`, or say why it is not kept. The same size cap as a live entry applies.
+ * `key`, or say why it is not kept. The same size cap as a live entry applies,
+ * and a document over it is kept without its views when that makes it fit;
+ * the entry states how many were left out.
  * The entry is named after every scan the work names: all of them must be
  * open for it to be placed.
  */
 export function buildHeldWorkEntry(json: string, now: number, key = `held-work#${now}`, maxBytes = MAX_ENTRY_BYTES): BuildResult {
   if (json.length > maxBytes || (json.length * 3 > maxBytes && new TextEncoder().encode(json).length > maxBytes)) {
-    return { skip: 'too-large' };
+    const items = withoutViews(json);
+    if (items === null) return { skip: 'too-large' };
+    const built = buildHeldWorkEntry(items.json, now, key, maxBytes);
+    return 'entry' in built ? { entry: { ...built.entry, viewsLeftOut: items.views } } : built;
   }
-  let doc: { measurements?: unknown[]; annotations?: unknown[]; projectFrame?: { layers?: Array<{ sourceName?: unknown }> } };
+  let doc: { measurements?: unknown[]; annotations?: unknown[]; views?: unknown[]; projectFrame?: { layers?: Array<{ sourceName?: unknown }> } };
   try {
     doc = JSON.parse(json);
   } catch {
@@ -164,12 +197,13 @@ export function buildHeldWorkEntry(json: string, now: number, key = `held-work#$
   }
   const measurements = doc.measurements?.length ?? 0;
   const annotations = doc.annotations?.length ?? 0;
-  if (measurements + annotations === 0) return { skip: 'no-work' };
+  const views = doc.views?.length ?? 0;
+  if (measurements + annotations + views === 0) return { skip: 'no-work' };
   const names = [...new Set((doc.projectFrame?.layers ?? []).map((l) => l?.sourceName).filter((n): n is string => typeof n === 'string' && n !== ''))];
   const fileName = (names.join(' and ') || 'a scan that is not open').slice(0, 200);
   // The summary holds a name only, so `fingerprintKey` reads it as no source.
   const summary = { fileName } as SessionScanSummary;
-  return { entry: { v: 1, key, savedAt: now, fileName, summary, measurements, annotations, views: 0, json, heldWork: true } };
+  return { entry: { v: 1, key, savedAt: now, fileName, summary, measurements, annotations, views, json, heldWork: true } };
 }
 
 /**
@@ -186,6 +220,52 @@ export function entryMatchesSource(
   const key = fingerprintKey(loaded);
   if (!loaded || key === null || key !== fingerprintKey(entry.summary)) return false;
   return match(entry.summary, loaded).verdict === 'strong';
+}
+
+/** Fields that say who wrote the file, over which scan, and where the live camera was: none of them is saved work. */
+const NOT_WORK: ReadonlySet<string> = new Set(['app', 'kind', 'version', 'software', 'scanSummary', 'camera', 'layerId', 'layerName']);
+
+/**
+ * Whether reading kept a stored value. An item or field the parser skipped, as
+ * one written by a newer version, is absent from what it returned. `closed: false`
+ * on an open line is read as no flag, which means the same.
+ */
+function wasRead(stored: unknown, read: unknown): boolean {
+  if (stored === null || stored === undefined) return true;
+  if (Array.isArray(stored)) return stored.length === 0 || (Array.isArray(read) && read.length === stored.length && stored.every((x, i) => wasRead(x, read[i])));
+  if (typeof stored !== 'object') return stored === read;
+  const keys = Object.entries(stored);
+  return keys.length === 0 || (typeof read === 'object' && read !== null && keys.every(([k, x]) => (k === 'closed' && x === false) || wasRead(x, (read as Record<string, unknown>)[k])));
+}
+
+/**
+ * Whether the page's session (`page`) already holds everything in a saved copy
+ * (`saved`) of the same source: each measurement, annotation and saved view
+ * unchanged, and every other field the copy sets, the live camera aside. Layer
+ * ids are minted per page, so an item's owner is not compared, and a session
+ * that records a project frame (several scans) never counts as held. A session
+ * that cannot be read is not held either, nor is one with a part that cannot.
+ */
+export function pageHolds(page: string, saved: string, parse: (json: string) => InspectionSession): boolean {
+  let open: InspectionSession;
+  let copy: InspectionSession;
+  try {
+    open = parse(page);
+    copy = parse(saved);
+    const stored = Object.entries(JSON.parse(saved) as Record<string, unknown>);
+    if (!stored.every(([k, x]) => NOT_WORK.has(k) || wasRead(x, (copy as unknown as Record<string, unknown>)[k]))) return false;
+  } catch {
+    return false;
+  }
+  if (open.projectFrame || copy.projectFrame || copy.loadNotes) return false;
+  const item = ({ owner: _owner, pickLayers: _picks, ...rest }: Record<string, unknown>): string => canonicalJson(rest);
+  const lists = ['measurements', 'annotations', 'views'] as const;
+  for (const list of lists) {
+    const here = new Set((open[list] as unknown as Record<string, unknown>[]).map(item));
+    if (!(copy[list] as unknown as Record<string, unknown>[]).every((x) => here.has(item(x)))) return false;
+  }
+  const field = (s: InspectionSession, k: string): string => canonicalJson((s as unknown as Record<string, unknown>)[k] ?? null);
+  return Object.keys(copy).every((k) => NOT_WORK.has(k) || (lists as readonly string[]).includes(k) || field(copy, k) === field(open, k));
 }
 
 interface DebounceTimers {

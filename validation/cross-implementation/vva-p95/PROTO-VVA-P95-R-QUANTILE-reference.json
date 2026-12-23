@@ -1,0 +1,182 @@
+{
+  "protocolId": "PROTO-VVA-P95-R-QUANTILE",
+  "frozenCommit": "9910386db8134606b79634561727ef64ee2ba93d",
+  "rVersion": "R version 4.6.1 (2026-06-24)",
+  "terraVersion": "1.9.46",
+  "inputs": {
+    "PROTO-VVA-P95-R-QUANTILE-cases.json": "9cd37ffa36b434547afee3e759f81516b5cb89e34a52dc2dcc4f34a122a8642b",
+    "PROTO-VVA-P95-R-QUANTILE-holdout-points.csv": "1c2bce0030cd86fb6c74670afcbce5201593d18457f6ec678d972ff7edc6f662",
+    "PROTO-VVA-P95-R-QUANTILE-checkpoint-terrain.csv": "3bc2cef5cbd1c9f656b4a06fcf2466da52d8636bba5aa259f34e609c7da85258",
+    "PROTO-VVA-P95-R-QUANTILE-checkpoints.csv": "68e0ca56de458cf8bcfe98ac12fab7125ed41508832249ef47267157e23606c7"
+  },
+  "figures": [
+    {
+      "case": "H-LA03",
+      "group": "pooled",
+      "path": "hold-out",
+      "n": 421,
+      "quantileType": 7,
+      "p95": 13.1166675398112
+    },
+    {
+      "case": "H-ESTONIA",
+      "group": "pooled",
+      "path": "hold-out",
+      "n": 287,
+      "quantileType": 7,
+      "p95": 21.73386753125
+    },
+    {
+      "case": "H-FOOT-YUP",
+      "group": "pooled",
+      "path": "hold-out",
+      "n": 100,
+      "quantileType": 7,
+      "p95": 1.03129622867848
+    },
+    {
+      "case": "H-N1",
+      "group": "pooled",
+      "path": "hold-out",
+      "n": 1,
+      "quantileType": 7,
+      "p95": 0.129999999999995
+    },
+    {
+      "case": "H-N2",
+      "group": "pooled",
+      "path": "hold-out",
+      "n": 2,
+      "quantileType": 7,
+      "p95": 0.297000000000002
+    },
+    {
+      "case": "H-N3",
+      "group": "pooled",
+      "path": "hold-out",
+      "n": 3,
+      "quantileType": 7,
+      "p95": 0.388000000000001
+    },
+    {
+      "case": "H-N5-TIES",
+      "group": "pooled",
+      "path": "hold-out",
+      "n": 5,
+      "quantileType": 7,
+      "p95": 0.900000000000006
+    },
+    {
+      "case": "H-N19",
+      "group": "pooled",
+      "path": "hold-out",
+      "n": 19,
+      "quantileType": 7,
+      "p95": 0.900999999999996
+    },
+    {
+      "case": "H-N20",
+      "group": "pooled",
+      "path": "hold-out",
+      "n": 20,
+      "quantileType": 7,
+      "p95": 0.900000000000014
+    },
+    {
+      "case": "H-N21",
+      "group": "pooled",
+      "path": "hold-out",
+      "n": 21,
+      "quantileType": 7,
+      "p95": 0.900000000000006
+    },
+    {
+      "case": "H-N41",
+      "group": "pooled",
+      "path": "hold-out",
+      "n": 41,
+      "quantileType": 7,
+      "p95": 0.900000000000006
+    },
+    {
+      "case": "C-COCONINO",
+      "group": "pooled",
+      "path": "checkpoint",
+      "n": 58,
+      "quantileType": 1,
+      "p95": 0.172000000000025
+    },
+    {
+      "case": "C-COCONINO",
+      "group": "NVA",
+      "path": "checkpoint",
+      "n": 38,
+      "quantileType": 1,
+      "p95": 0.141999999999825
+    },
+    {
+      "case": "C-COCONINO",
+      "group": "VVA",
+      "path": "checkpoint",
+      "n": 20,
+      "quantileType": 1,
+      "p95": 0.175999999999931
+    },
+    {
+      "case": "C-N20",
+      "group": "pooled",
+      "path": "checkpoint",
+      "n": 20,
+      "quantileType": 1,
+      "p95": 0.889999999999873
+    },
+    {
+      "case": "C-N21",
+      "group": "pooled",
+      "path": "checkpoint",
+      "n": 21,
+      "quantileType": 1,
+      "p95": 0.900000000000091
+    },
+    {
+      "case": "C-N39",
+      "group": "pooled",
+      "path": "checkpoint",
+      "n": 39,
+      "quantileType": 1,
+      "p95": 0.989999999999782
+    },
+    {
+      "case": "C-N41",
+      "group": "pooled",
+      "path": "checkpoint",
+      "n": 41,
+      "quantileType": 1,
+      "p95": 0.899999999999636
+    },
+    {
+      "case": "C-N137",
+      "group": "pooled",
+      "path": "checkpoint",
+      "n": 137,
+      "quantileType": 1,
+      "p95": 0.920000000000073
+    },
+    {
+      "case": "C-N40-TIES",
+      "group": "pooled",
+      "path": "checkpoint",
+      "n": 40,
+      "quantileType": 1,
+      "p95": 0.769999999999982
+    },
+    {
+      "case": "C-N100-EXCLUDED",
+      "group": "pooled",
+      "path": "checkpoint",
+      "n": 100,
+      "quantileType": 1,
+      "p95": 0.890000000000327
+    }
+  ]
+}

@@ -11,6 +11,7 @@
  */
 
 import type { AppContext, StoredView } from './appContext';
+import type { SessionLayerRecord } from '../io/sessionFrame';
 
 export interface ViewBookmarksService {
   /** Assign the next `View N` name, append the view, and return the name. */
@@ -29,10 +30,18 @@ export interface ViewBookmarksService {
   restore(views: readonly StoredView[]): void;
   /** Drop every saved view and reset the name counter (scan close / reset). */
   clear(): void;
+  /** Set how the scan of a new view is found, and the record of an open layer by its stable id. */
+  setScanResolver(resolve: ScanResolver): void;
+  /** The record of the open layer `layerId`, or null. */
+  scanOf(layerId: string): SessionLayerRecord | null;
 }
+
+/** The record of the open layer with this stable id, or with none given that of the scan a view made here is of (`StoredView.scan`). */
+export type ScanResolver = (layerId?: string) => SessionLayerRecord | null | undefined;
 
 export function createViewBookmarks(context: AppContext): ViewBookmarksService {
   const state = context.viewBookmarks;
+  let resolveScan: ScanResolver = () => undefined;
   return {
     add(view) {
       // Skip past any name already in use, not just past the counter: a user can
@@ -41,7 +50,11 @@ export function createViewBookmarks(context: AppContext): ViewBookmarksService {
       const taken = new Set(state.savedViews.map((v) => v.name));
       let name = `View ${++state.viewCounter}`;
       while (taken.has(name)) name = `View ${++state.viewCounter}`;
-      state.savedViews.push({ name, ...view });
+      const current = resolveScan();
+      // The camera and the clip box are each on the scan named for it, else on the current one.
+      const { scan = current, clipScans = current ? [current] : [], ...rest } = view;
+      const together = clipScans.length === (scan ? 1 : 0) && clipScans[0]?.layerId === scan?.layerId;
+      state.savedViews.push({ name, ...(scan !== undefined ? { scan } : {}), ...(rest.state?.clip && !together ? { clipScans } : {}), ...rest });
       return name;
     },
     get(index) {
@@ -78,6 +91,12 @@ export function createViewBookmarks(context: AppContext): ViewBookmarksService {
     clear() {
       state.savedViews = [];
       state.viewCounter = 0;
+    },
+    setScanResolver(resolve) {
+      resolveScan = resolve;
+    },
+    scanOf(layerId) {
+      return resolveScan(layerId) ?? null;
     },
   };
 }

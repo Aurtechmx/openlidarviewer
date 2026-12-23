@@ -48,5 +48,5 @@ describe('profile sheet orientation', () => {
 });
 
 /** Taken when the drawing first ran from margin to margin. */
-// Derived series paragraph now prints the corridor half width as the table does: '2.00 m' for '2 m'.
-const LANDSCAPE_A3 = '996734c6d1d6d450';
+// The digest of the A3 landscape set. Its notes do not all fit, so the facts lead them on sheet one.
+const LANDSCAPE_A3 = '365edc93f26c62c4';

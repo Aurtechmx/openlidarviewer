@@ -40,7 +40,13 @@ import { compatibilityFrameOf } from '../model/compatibilityFrame';
 import type { CrsInfo } from '../io/crs';
 import { datasetIdentity, type DatasetIdentity } from '../geo/CrsService';
 import type { AppContext } from './appContext';
-import type { ProjectFrameService, ProjectFrameLayer } from './projectFrame';
+import { createDrawnLayers, type DrawnLayer, type MovedLayer } from './drawnLayers';
+import { createSceneFollow, type SceneFollowDeps, type SceneScans } from './sceneFollow';
+import { openLayerRecord } from './sessionViewFrame';
+import { ownerIdsOf } from './measurementOwnership';
+import { streamRecordOf } from '../io/previewRecord';
+export { handOverLayer, moveLayerWork } from './layerWorkMove';
+import { sceneOriginFor, type ProjectFrameService, type ProjectFrameLayer } from './projectFrame';
 import { truncationNote } from '../io/truncation';
 
 export interface LayerServiceDeps {
@@ -74,6 +80,21 @@ export interface LayerServiceDeps {
    * still has to be pinned rather than left to rot behind a false constant.
    */
   multiLayerMount?: boolean;
+  /** The stable identity of each layer, so work left by a closed layer is found when its file opens again. */
+  identity?: Parameters<typeof openLayerRecord>[1];
+  /** Told when open layers are drawn from another scene origin than before, so the work on them can follow (`layerWorkMove.ts`). `say` shows a message with the others of the same pass. */
+  onLayersMoved?: (moved: readonly MovedLayer[], say: (message: string) => void) => void;
+  /** The active scan, so the camera and the clip box stay on the scan they were set on (`sceneFollow.ts`). */
+  scans?: { readonly activeId: string | null; onActiveChange(fn: () => void): unknown };
+  /** The clip box as its panel holds it. */
+  clipPanel?: SceneFollowDeps['clipPanel'];
+  /**
+   * Whether a scan is opening, or a session imported with no scan open waits for
+   * one. With no scan open meanwhile, what was on a scan is kept for the next.
+   */
+  isOpening?: () => boolean;
+  /** Says what did not move with a scan. */
+  showToast?: (message: string) => void;
   /** Told after visibility is applied, so a report measured from a layer can follow it being shown or hidden. */
   onVisibilityApplied?: () => void;
 }
@@ -109,6 +130,21 @@ export interface LayerService {
    * project frame, else whether its Z shares the project's vertical origin.
    */
   placementOf(id: string): { readonly vertical: boolean } | null;
+  /**
+   * A stream was closed, or a saved view or a session is about to set the camera
+   * and the clip box; with `on`, it has set those `on` names, on those scans.
+   */
+  followScene(on?: SceneScans): void;
+  /** Run `set`, which sets the clip box on the scans `layerIds` name, or with none frames the camera on the clip box. */
+  placeScene(set: () => void, layerIds?: readonly string[]): void;
+  /** Run `set`, which moves the camera to an item on the scans `ids` name. */
+  placeCamera(set: () => void, ids: readonly string[]): void;
+  /** Move the camera to an annotation, on the scan the annotation is on. */
+  jumpToNote(id: string): void;
+  /** Run `set`, which focuses a picked point, on the static or streamed scan the point is on. */
+  focusPick(scan: unknown, set: () => void): void;
+  /** The scans the camera and the clip box are on. */
+  sceneScans(): SceneScans;
 }
 
 /**
@@ -371,6 +407,8 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
   let lastUnmounted: string[] = [];
   /** Per-layer placement from the last frame pass: null when unmounted, else whether Z is shared. */
   let lastPlacement = new Map<string, { readonly vertical: boolean }>();
+  /** The scene origin each layer was last drawn from, open or closed. */
+  const drawnLayers = createDrawnLayers();
   /** Per-layer mount-precision result from the last frame pass — health card input. */
   let lastPrecision = new Map<string, { errorMetres: number | null; basis: string }>();
   /** Lazy health builders (lazyChunks.loadLayerHealth) — wording stays out of the shell. */
@@ -518,7 +556,61 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
       );
     }
     lastUnmounted = unmounted;
+    const drawn: DrawnLayer[] = [];
+    for (const { id } of infos) {
+      const so = viewer.getCloud(id)?.sourceOrigin;
+      if (!so) continue;
+      const origin = sceneOriginFor(frame?.projectOrigin, so, lastPlacement.get(id) ?? null);
+      drawn.push({ id, origin, record: deps.identity ? openLayerRecord(viewer, deps.identity, id) : null });
+    }
+    const empty = infos.length === 0 && !viewer.hasStreamingCloud && !deps.isOpening?.();
+    // One message at a time is on screen, so the notices of a pass are one.
+    notices = [];
+    const moved = drawnLayers.follow(drawn, streamRecordOf(viewer.streamingCloud), empty);
+    if (moved.length > 0) deps.onLayersMoved?.(moved, say);
+    if (empty) sceneFollow?.forget();
+    else followScene();
+    const text = notices.join(' ');
+    notices = null;
+    if (text) deps.showToast?.(text);
   }
+
+  /** The messages of the frame pass that is running. */
+  let notices: string[] | null = null;
+  const say = (message: string): void => { if (notices) notices.push(message); else deps.showToast?.(message); };
+  const { scans, identity } = deps;
+  const sceneFollow = scans && identity ? createSceneFollow({ identity, activeId: () => scans.activeId, clipPanel: deps.clipPanel, showToast: say }) : null;
+  /** The viewer is a null cast until its chunk has loaded. */
+  function followScene(on?: SceneScans): void {
+    const viewer = getViewer() as Viewer | null;
+    if (viewer) sceneFollow?.follow(viewer, on);
+  }
+  function placeScene(set: () => void, layerIds?: readonly string[]): void {
+    const viewer = getViewer() as Viewer | null;
+    if (viewer && sceneFollow) sceneFollow.place(viewer, set, layerIds);
+    else set();
+  }
+  function placeCamera(set: () => void, ids: readonly string[]): void {
+    const viewer = getViewer() as Viewer | null;
+    if (viewer && sceneFollow) sceneFollow.aim(viewer, set, ids);
+    else set();
+  }
+  function jumpToNote(id: string): void {
+    const viewer = getViewer();
+    const note = viewer.annotate.get(id);
+    placeCamera(() => viewer.jumpToAnnotation(id), note ? ownerIdsOf(note) : []);
+  }
+  function focusPick(scan: unknown, set: () => void): void {
+    const viewer = getViewer();
+    const stream = viewer.streamingCloud;
+    const id = stream && scan === stream ? streamRecordOf(stream)?.layerId ?? stream.id : viewer.clouds().find((v) => viewer.getCloud(v) === scan);
+    placeCamera(set, id === undefined ? [] : [id]);
+  }
+  function sceneScans(): SceneScans {
+    const viewer = getViewer() as Viewer | null;
+    return viewer ? sceneFollow?.scans(viewer) ?? {} : {};
+  }
+  scans?.onActiveChange(() => followScene());
 
   function refreshCrsFlags(): void {
     const infos = buildLayerInfos();
@@ -633,7 +725,7 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
   }
 
   const placementOf = (id: string) => lastPlacement.get(id) ?? null;
-  return { buildLayerInfos, applyVisibility, refreshIntensityExtent, refreshCrsFlags, setVisible, toggleSolo, soloOnly, placementOf };
+  return { buildLayerInfos, applyVisibility, refreshIntensityExtent, refreshCrsFlags, setVisible, toggleSolo, soloOnly, placementOf, followScene, placeScene, placeCamera, jumpToNote, focusPick, sceneScans };
 }
 
 /** The declared vertical linear-unit name, or null when the CRS carries none. */

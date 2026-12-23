@@ -276,6 +276,7 @@ const FROZEN: ReadonlyArray<readonly [number, number, number, number, number, nu
   [2193, 4167, 1750000, 5430000, 174.7907800304, -41.2675073066, true],
   [2154, 4171, 652000, 6862000, 2.3458119587, 48.856248141, false],
   [3857, 4326, -12356463, 4865942, -110.9999957056, 39.9999980766, false],
+  [3395, 4326, -12356463, 4838471, -110.9999957056, 39.9999972499, false],
 ];
 
 describe('frozen PROJ values for every allowed projected case', () => {

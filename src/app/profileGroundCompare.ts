@@ -8,7 +8,6 @@
  * page and can be cancelled, and the inputs are checked again after the filter.
  */
 import { cloudReduction } from '../render/measure/volumeReduction';
-import { isWebMercator } from '../geo/CrsValidation';
 import { DEPTH_AXIS_REFUSAL, elevationWorkflowRefusal, spatialContextFrom } from '../geo/SpatialContext';
 import { alignedFlags } from '../science/withheldCounts';
 import { isWithheld } from '../science/withheldPolicy';
@@ -63,7 +62,7 @@ export const GROUND_COMPARE_REASONS = {
   derived: `${PREFIX}the classes were derived, cleared or edited in this app, or changed by an earlier OpenLiDARViewer build without a record of how, so they are not known to be the publisher's.`,
   moved: `${PREFIX}the profile line, its units or the scene changed after this section was read. Reopen the Profile Workbench.`,
   degrees: `${PREFIX}the scan's coordinates are in degrees.`,
-  mercator: `${PREFIX}Web Mercator lengths are not ground lengths.`,
+  mercator: `${PREFIX}the scan is on a world or ocean-wide Mercator grid (Web Mercator, World Mercator), whose lengths are not ground lengths.`,
   depth: `${PREFIX}${DEPTH_AXIS_REFUSAL.charAt(0).toLowerCase()}${DEPTH_AXIS_REFUSAL.slice(1)}`,
   noVertical: `${PREFIX}the scan's frame has no valid local vertical.`,
   line: `${PREFIX}the profile line has no horizontal length.`,
@@ -83,7 +82,8 @@ export interface GroundCompareFacts {
   readonly classes: ClassificationProvenance;
   readonly frameHeld: boolean;
   readonly geographic: boolean;
-  readonly webMercator: boolean;
+  /** Web Mercator, World Mercator or an ocean-wide Mercator grid. */
+  readonly mercator: boolean;
   /** The frame's Z is not a positive-up height: a depth axis, or no local vertical. */
   readonly elevation: 'depth' | 'noVertical' | null;
   readonly lineLength: number;
@@ -122,8 +122,9 @@ export function groundCompareRefusal(f: GroundCompareFacts): GroundCompareReason
   const why = scanRefusal(f);
   if (why) return why;
   if (!f.frameHeld) return f.elevation ?? 'moved';
+  // `geographic` is the Measure tool's horizontal refusal, which a Mercator grid sets too.
+  if (f.mercator) return 'mercator';
   if (f.geographic) return 'degrees';
-  if (f.webMercator) return 'mercator';
   if (f.elevation) return f.elevation;
   if (!(f.lineLength > 0)) return 'line';
   return null;
@@ -201,7 +202,7 @@ function inputsNow(ports: ProfileReturnsPorts, r: GroundCompareInputs): InputsNo
     classes: classesRead === classesNow ? classesRead : 'derived',
     frameHeld: snapshot.frame !== null && snapshot.frame === frameKey(ports, r.id) && sameUp(unit?.up, up),
     geographic: unit?.geographic === true,
-    webMercator: crs !== null && isWebMercator(crs),
+    mercator: context.metricValidity === 'grid-only',
     elevation: elevationWorkflowRefusal(context) === DEPTH_AXIS_REFUSAL || (unit?.verticalRefused === true && context.verticalAxisDown)
       ? 'depth' : unit?.verticalRefused === true || context.kind === 'geocentric' ? 'noVertical' : null,
     lineLength: frame.horizontalLength,

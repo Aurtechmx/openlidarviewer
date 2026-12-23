@@ -29,11 +29,16 @@
  * Pure (no DOM, no three.js), so it is unit-tested in Node.
  */
 
+import { nameAndCount } from '../model/layerFingerprintKey';
 import { sessionContentFingerprint, sessionContentsDiffer } from './sourceFingerprint';
 import { parseResolvedCrs, type SerializedResolvedCrs } from './sessionCrs';
+import { isPreviewRecord } from './previewRecord';
 import type { WorkOwnership } from '../model/workOwnership';
 import type { Measurement } from '../render/measure/types';
 import type { Annotation } from '../render/annotate/types';
+import type { ClipBox } from '../render/clip/clipBox';
+import type { SavedView } from './session';
+import { buildViewState, type ViewStateBundle } from './viewState';
 
 export type { SerializedResolvedCrs };
 
@@ -474,6 +479,86 @@ export function shiftAnnotation(a: Annotation, d: Vec3): Annotation {
 }
 
 /**
+ * A saved view with its camera moved by `d`, and its clip box by `clipBy`: by
+ * `d` too, unless the box is on another scan (`SavedView.clipLayerId`).
+ */
+export function shiftSavedView(v: SavedView, d: Vec3, clipBy: Vec3 = v.clipLayerId ? [0, 0, 0] : d): SavedView {
+  const move = (p: Vec3): [number, number, number] => [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
+  return {
+    ...v,
+    camera: { ...v.camera, position: move(v.camera.position), target: move(v.camera.target) },
+    ...(v.clip ? { clip: shiftClip(v.clip, clipBy) } : {}),
+  };
+}
+
+/** A clip box moved by `d`. */
+export function shiftClip(c: ClipBox, d: Vec3): ClipBox {
+  const move = (p: Vec3): [number, number, number] => [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
+  return { ...c, box: { min: move(c.box.min), max: move(c.box.max) } };
+}
+
+/**
+ * A saved view held for a scan that is not open, local to that layer record's
+ * source origin. A clip box on another scan (`view.clipLayerId`) is local to the
+ * source origin of that scan's record.
+ */
+export interface HeldView {
+  readonly layerId: string;
+  readonly view: SavedView;
+}
+
+/** The layer records a held view is read through: its camera's, and its clip box's when that is another. */
+export function heldViewLayers(v: HeldView): string[] {
+  return [v.layerId, ...(v.view.clipLayerId ? [v.view.clipLayerId] : [])];
+}
+
+/** A view as the saved-view list holds it. */
+interface ListedView {
+  name: string;
+  pose: SavedView['camera'];
+  state?: ViewStateBundle;
+  scan?: SessionLayerRecord | null;
+  clipScans?: readonly SessionLayerRecord[];
+}
+
+/** A saved view with the records of the scans it is placed on (`StoredView.scan`, `StoredView.clipScans`). */
+export type PlacedView = Omit<SavedView, 'layerId' | 'clipLayerId'> & { readonly scan?: SessionLayerRecord | null; readonly clipScans?: readonly SessionLayerRecord[] };
+
+/** A placed view as the saved-view list holds it. */
+export function listedView({ name, camera, scan, clipScans, ...state }: PlacedView): ListedView {
+  return { name, pose: camera, state: buildViewState(state), ...(scan !== undefined ? { scan } : {}), ...(clipScans && state.clip ? { clipScans } : {}) };
+}
+
+/**
+ * The saved-view list with `views` added after it. A name already in the list
+ * gets a number. A view already listed on the same scan, with the same name
+ * (numbered or not) and camera, is not added again.
+ */
+export function withSavedViews<V extends ListedView>(list: readonly V[], views: readonly PlacedView[]): Array<V | ListedView> {
+  const out: Array<V | ListedView> = [...list];
+  const used = new Set(list.map((v) => v.name));
+  const spot = (scan: SessionLayerRecord, c: SavedView['camera']): string => [scan.layerId, ...[...c.position, ...c.target].map((x) => Math.round(x * 1e4))].join();
+  const listed = new Map<string, string[]>();
+  for (const v of list) if (v.scan) { const k = spot(v.scan, v.pose); listed.set(k, [...(listed.get(k) ?? []), v.name]); }
+  // The next number to try for each name, so many views with one name stay fast.
+  const next = new Map<string, number>();
+  for (const view of views) {
+    const { name, camera, scan } = view;
+    if (scan && listed.get(spot(scan, camera))?.some((n) => n === name || n.startsWith(`${name} (`))) continue;
+    let free = name;
+    let n = next.get(name) ?? 2;
+    while (used.has(free)) {
+      free = `${name} (${n})`;
+      n++;
+    }
+    next.set(name, n);
+    used.add(free);
+    out.push({ ...listedView(view), name: free });
+  }
+  return out;
+}
+
+/**
  * Restored work whose layer is not open: kept exactly as the file stated it,
  * with the frame records it is read through, so the next save writes it back.
  */
@@ -485,12 +570,30 @@ export interface HeldSessionWork {
   readonly layers: readonly SessionLayerRecord[];
   readonly measurements: readonly Measurement[];
   readonly annotations: readonly Annotation[];
+  /** Views saved on a scan that is not open. Absent when there are none. */
+  readonly views?: readonly HeldView[];
+}
+
+/**
+ * Whether a session's summary is of a scan streamed beside static layers. A
+ * file that does not state that scan's render origin shows it by an up frame,
+ * written only with a static layer active, beside a summary without bounds,
+ * which a static layer's always has.
+ */
+export function streamedBesideLayers(session: { readonly scanSummary?: { readonly streamOrigin?: Vec3; readonly boundsMin?: Vec3 }; readonly upFrame?: unknown }): boolean {
+  const s = session.scanSummary;
+  return !!s && (!!s.streamOrigin || (!s.boundsMin && !!session.upFrame));
 }
 
 /** The origin a record's project-frame work is local to: `sourceOrigin - sourceToProject`. */
 export function recordBase(r: SessionLayerRecord): Vec3 {
   return [r.sourceOrigin[0] - r.sourceToProject[0], r.sourceOrigin[1] - r.sourceToProject[1], r.sourceOrigin[2] - r.sourceToProject[2]];
 }
+
+/** Whether two layer records are of one file read at any density: its sampled content, name and declared point count. */
+const sameSampledFile = (a: SessionLayerRecord, b: SessionLayerRecord): boolean =>
+  isPreviewRecord(a.layerId) === isPreviewRecord(b.layerId) && !!a.contentFingerprint && a.contentFingerprint === b.contentFingerprint
+  && nameAndCount(a.sourceFingerprint) === nameAndCount(b.sourceFingerprint);
 
 const sameOrigin = (a: Vec3, b: Vec3): boolean => [0, 1, 2].every((k) => Math.abs(a[k]! - b[k]!) <= 1e-6);
 
@@ -501,13 +604,15 @@ const sameOrigin = (a: Vec3, b: Vec3): boolean => [0, 1, 2].every((k) => Math.ab
  * same placement it had (horizontal and vertical placement kept as recorded),
  * and its work is moved by exactly the change of the origin it is local to, so
  * every world coordinate is unchanged. When one layer of the new frame carries
- * the same source (fingerprint, origin and axis), the held work is that
- * layer's and is written under its id instead of a second record.
+ * the same source (fingerprint, origin and axis, or the same file read at another
+ * density), the held work is that layer's and is written under its id, with no
+ * second record. The layer
+ * with the record's own id is taken before another copy of the file.
  */
 export function carryHeldSessionWork(
   frame: SessionProjectFrame,
   held: HeldSessionWork,
-): { readonly frame: SessionProjectFrame; readonly measurements: Measurement[]; readonly annotations: Annotation[] } {
+): { readonly frame: SessionProjectFrame; readonly measurements: Measurement[]; readonly annotations: Annotation[]; readonly views: SavedView[] } {
   const P = frame.projectOrigin;
   const P1 = held.projectOrigin;
   const taken = new Set(frame.layers.map((l) => l.layerId));
@@ -517,15 +622,19 @@ export function carryHeldSessionWork(
   const newRec = new Map<string, SessionLayerRecord>();
   for (const r of held.layers) {
     // Work on another revision keeps its own record, so a later restore still asks.
-    const same = frame.layers.filter((l) => l.sha256 === r.sha256 && l.sourceFingerprint === r.sourceFingerprint && !sessionContentsDiffer(l.contentFingerprint, r.contentFingerprint) && sameOrigin(l.sourceOrigin, r.sourceOrigin) && l.upAxis === r.upAxis);
-    if (same.length === 1) {
-      idOf.set(r.layerId, same[0]!.layerId);
-      newRec.set(r.layerId, same[0]!);
+    const alike = frame.layers.filter((l) => (l.sourceFingerprint === r.sourceFingerprint ? !sessionContentsDiffer(l.contentFingerprint, r.contentFingerprint) : sameSampledFile(l, r)) && sameOrigin(l.sourceOrigin, r.sourceOrigin) && l.upAxis === r.upAxis);
+    const byDigest = alike.filter((l) => l.sha256 === r.sha256);
+    const same = alike.find((l) => l.layerId === r.layerId && (!l.sha256 || !r.sha256 || l.sha256 === r.sha256)) ?? (byDigest.length === 1 ? byDigest[0] : undefined);
+    if (same) {
+      idOf.set(r.layerId, same.layerId);
+      newRec.set(r.layerId, same);
       continue;
     }
-    const placedH = r.sourceToProject[0] !== 0 || r.sourceToProject[1] !== 0
+    // Views and work of a streamed large file always go through its file origin.
+    const streamed = isPreviewRecord(r.layerId);
+    const placedH = streamed || r.sourceToProject[0] !== 0 || r.sourceToProject[1] !== 0
       || (r.sourceOrigin[0] === P1[0] && r.sourceOrigin[1] === P1[1]);
-    const placedV = r.sourceToProject[2] !== 0 || r.sourceOrigin[2] === P1[2];
+    const placedV = streamed || r.sourceToProject[2] !== 0 || r.sourceOrigin[2] === P1[2];
     let id = r.layerId;
     while (taken.has(id)) id = `${id}~held`;
     taken.add(id);
@@ -564,5 +673,14 @@ export function carryHeldSessionWork(
     return next;
   });
   const annotations = held.annotations.map((a) => owned(shiftAnnotation(a, shiftFor(a.owner))));
-  return { frame: added.length > 0 ? { projectOrigin: P, layers: [...frame.layers, ...added] } : frame, measurements, annotations };
+  const views = (held.views ?? []).flatMap(({ layerId, view }) => {
+    const o = oldRec.get(layerId)?.sourceOrigin;
+    const n = newRec.get(layerId);
+    if (!o || !n) return [];
+    const move = (from: Vec3, r: SessionLayerRecord): Vec3 => { const to = recordBase(r); return [from[0] - to[0], from[1] - to[1], from[2] - to[2]]; };
+    const box = view.clipLayerId ? newRec.get(view.clipLayerId) : undefined;
+    if (!view.clipLayerId || !box) return [{ ...shiftSavedView(view, move(o, n)), layerId: rename(layerId) }];
+    return [{ ...shiftSavedView(view, move(o, n), move(oldRec.get(view.clipLayerId)!.sourceOrigin, box)), layerId: rename(layerId), clipLayerId: box.layerId }];
+  });
+  return { frame: added.length > 0 ? { projectOrigin: P, layers: [...frame.layers, ...added] } : frame, measurements, annotations, views };
 }

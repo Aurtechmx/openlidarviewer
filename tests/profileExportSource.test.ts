@@ -12,6 +12,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { profileExportContext, profileWorkbenchSource, type ProfileSourceDeps } from '../src/app/profileExportSource';
+import { setStreamRecord } from '../src/io/previewRecord';
 import type { ResolvedCrs } from '../src/geo/CoordinateTypes';
 import type { PointCloud } from '../src/model/PointCloud';
 
@@ -70,6 +71,15 @@ describe('the source a profile export names', () => {
   it('withholds a profile whose scan has been closed', () => {
     const r = profileExportContext({ pickLayers: ['gone'] }, scene('v1'));
     expect(r.refused).toMatch(/is not open/);
+  });
+
+  it('names a profile on a streamed scan with that scan alone, and beside others says to close them', () => {
+    const stream = {};
+    setStreamRecord(stream, { layerId: 'preview-x', sourceFingerprint: 'f', sourceName: 'big.las', sourceOrigin: [0, 0, 0], sourceToProject: [0, 0, 0], upAxis: 'z' });
+    const open = { hasStreamingCloud: () => true, streamingCloud: () => stream };
+    const onStream = { pickLayers: ['preview-x'] };
+    expect(profileExportContext(onStream, scene('v1', open)).refused).toMatch(/measured on a scan streamed beside other scans\. Close the other scans, then/);
+    expect(profileExportContext(onStream, scene('v1', { ...open, clouds: () => [] })).refused).toBeUndefined();
   });
 
   it('withholds a recorded owner even when an unrelated scan is the sole survivor', () => {

@@ -17,6 +17,8 @@ import type { ComparisonSummary } from '../review/packageComparison';
 export type SourceStatus =
   | { readonly kind: 'idle' }
   | { readonly kind: 'checking'; readonly fraction: number }
+  /** The hash matches and the scan is loading. */
+  | { readonly kind: 'opening' }
   | { readonly kind: 'same' }
   | { readonly kind: 'different' }
   | { readonly kind: 'unchecked'; readonly reason: string }
@@ -72,6 +74,8 @@ function statusLine(s: ReviewSource, st: SourceStatus, preview: boolean): string
       return s.path ? 'Included in the package.' : s.remote ? (s.remote.addressPartial ? 'Not included. The address shown may not open it: ask the sender for the full URL.' : 'Not included. Open it from its address.') : 'Not included. Open your copy to check it against the package.';
     case 'checking':
       return `Checking the file… ${Math.floor(st.fraction * 100)}%`;
+    case 'opening':
+      return 'Same file: the SHA-256 matches the package. Opening…';
     case 'same':
       return 'Same file: the SHA-256 matches the package. Opened.';
     case 'different':
@@ -95,7 +99,7 @@ function section(title: string, ...kids: (Node | null)[]): HTMLElement {
   return el('section', { className: 'olv-review-section' }, [el('h3', { text: title }), ...kids.filter((k): k is Node => k !== null)]);
 }
 
-function button(text: string, title: string, onClick: () => void, cls = 'olv-btn olv-btn-small'): HTMLButtonElement {
+function button(text: string, title: string, onClick: () => void, cls = 'olv-modal-btn olv-modal-cancel olv-modal-btn-small'): HTMLButtonElement {
   const b = el('button', { className: cls, text, title });
   b.type = 'button';
   b.addEventListener('click', onClick);
@@ -132,10 +136,13 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
   ]);
 
   // Integrity of the package's files.
-  const checked = m.artifacts.length;
+  // An included scan is hashed when it is opened, not here.
+  const checked = m.artifacts.filter((a) => a.type !== 'source').length;
+  const later = m.artifacts.length > checked ? ' An included scan is checked when you open it.' : '';
+  const files = checked === 1 ? 'The 1 file matches' : `All ${checked} files match`;
   const integrity = section(
     'Files',
-    el('p', { text: o.failedFiles.length === 0 ? `All ${checked} files match the SHA-256 recorded when the package was made.` : `${checked - o.failedFiles.length} of ${checked} files match their recorded SHA-256. These do not, and are not shown:` }),
+    el('p', { text: o.failedFiles.length === 0 ? `${files} the SHA-256 recorded when the package was made.${later}` : `${checked - o.failedFiles.length} of ${checked} files match their recorded SHA-256. These do not, and are not shown:${later}` }),
     o.failedFiles.length === 0 ? null : el('ul', {}, o.failedFiles.map((f) => el('li', { text: `${f.path}: ${f.message}` }))),
     o.notes && o.notes.length > 0 ? el('div', {}, [el('p', { text: 'Left out of the package:' }), el('ul', {}, o.notes.map((n) => el('li', { text: n })))]) : null,
   );
@@ -187,7 +194,7 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
   );
 
   const restoreNote = el('p', { className: 'olv-review-basis' });
-  const restoreBtn = button('Restore findings', 'Load the packaged session: findings, measurements and saved views. OLV checks each open scan against it first.', () => o.restoreFindings(), 'olv-btn');
+  const restoreBtn = button('Restore findings', 'Load the packaged session: findings, measurements and saved views. OLV checks each open scan against it first.', () => o.restoreFindings(), 'olv-modal-btn olv-modal-cancel');
   restoreBtn.hidden = o.mode === 'preview';
 
   // Findings.
@@ -227,7 +234,13 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
   const c = o.comparison;
   const compareViews: HTMLButtonElement[] = [];
   const comparison = !c ? null : (() => {
-    const epoch = (label: string, e: ComparisonSummary['before']) => el('div', {}, [el('strong', { text: `${label}: ` }), `${e.name}, ${e.acquired ? `acquired ${e.acquired}` : 'acquisition date not given'}`]);
+    const orderLines = c.surveyOrder?.lines ?? [];
+    /** The dates read from the points' GPS time, with that source, or null when the comparison states none. */
+    const recordedOf = (label: string): string | null => orderLines.find((l) => l.startsWith(`${label} scan recorded `))?.slice(`${label} scan `.length).replace(/\.$/, '') ?? null;
+    const epoch = (label: 'Before' | 'After', e: ComparisonSummary['before']) => {
+      const dates = [e.acquired ? `acquired ${e.acquired}` : null, recordedOf(label)].filter((d) => d !== null);
+      return el('div', {}, [el('strong', { text: `${label}: ` }), `${e.name}, ${dates.join(', ') || 'acquisition date not given'}`]);
+    };
     const q = c.quantities;
     const lines: (string | null)[] = q
       ? [
@@ -255,7 +268,7 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
       el('ul', {}, lines.filter((l): l is string => l !== null).map((l) => el('li', { text: l }))),
       el('p', { text: c.uncertainty.status === 'quantified' ? `Per-cell uncertainty: ${fmt(c.uncertainty.cellSigmaM, 3)} m (1σ).` : `Uncertainty: Unquantified${c.uncertainty.missingTerms.length > 0 ? ` (missing ${c.uncertainty.missingTerms.join(', ')})` : ''}.` }),
       c.coregistered ? null : el('p', { text: 'The scans were not co-registered before the comparison.' }),
-      ...(c.surveyOrder?.lines ?? []).map((l) => el('p', { text: l, ...(c.surveyOrder?.status === 'reversed' && l.startsWith('Survey order:') ? { className: 'olv-review-bad' } : {}) })),
+      ...orderLines.filter((l) => !/^(Before|After) scan recorded /.test(l)).map((l) => el('p', { text: l, ...(c.surveyOrder?.status === 'reversed' && l.startsWith('Survey order:') ? { className: 'olv-review-bad' } : {}) })),
       ...(c.stableGround?.lines ?? []).map((l) => el('p', { text: l })),
       ...(c.verticalCorrection?.lines ?? []).map((l) => el('p', { text: l })),
       ...c.notes.map((n) => el('p', { className: 'olv-review-basis', text: n })),
@@ -269,9 +282,9 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
     );
   })();
 
-  const close = button('Close', 'Close the review panel; the package is not changed', () => o.onClose(), 'olv-btn');
+  const close = button('Close', 'Close the review panel; the package is not changed', () => o.onClose(), 'olv-modal-btn olv-modal-cancel');
   const footer = el('div', { className: 'olv-review-foot' }, [
-    ...(o.download ? [button('Download package', 'Save the package as shown here', () => o.download?.(), 'olv-btn olv-btn-primary')] : []),
+    ...(o.download ? [button('Download package', 'Save the package as shown here', () => o.download?.(), 'olv-modal-btn olv-modal-cta')] : []),
     close,
   ]);
 
@@ -286,7 +299,7 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
       const st = status.get(s.id)!;
       row.status.textContent = statusLine(s, st, o.mode === 'preview');
       row.status.classList.toggle('olv-review-bad', st.kind === 'different' || st.kind === 'failed');
-      for (const b of row.actions.querySelectorAll('button')) (b as HTMLButtonElement).disabled = st.kind === 'checking';
+      for (const b of row.actions.querySelectorAll('button')) (b as HTMLButtonElement).disabled = st.kind === 'checking' || st.kind === 'opening';
     }
     restoreBtn.disabled = restore === 'restoring';
     restoreBtn.textContent = restore === 'restored' ? 'Restore findings again' : 'Restore findings';

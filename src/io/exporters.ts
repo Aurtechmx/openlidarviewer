@@ -65,6 +65,7 @@ import { spectralLosses } from '../convert/spectralLoss';
 import { sourcePositions } from '../model/pointFrames';
 import { StringLineSink, Utf8ChunkSink, type LineSink } from './textChunks';
 import { truncationOf } from './truncation';
+import { sourceStepLine } from './sourceCoordinateStep';
 import { exportSelection, inheritedSelectionLine, inheritedSelectionOf, inheritedSelectionText, selectionCountFields, SELECTION_COLUMNS, subsetLine, xyzSelectionLine } from './olvSelection';
 import { pointBasisOfCloud } from '../export/exportProvenanceLines';
 import { xyzCrsHeaderLines, xyzCrsOf, type XyzCrs } from '../convert/writeAscii';
@@ -86,6 +87,15 @@ export interface PointExportScope {
   readonly note: string | null;
   /** The name suffix for a noted scope; `-clip` when absent (a filter selection names its own). */
   readonly suffix?: string;
+}
+
+/** The digests of a point export, with the resolved source CRS when the caller has one. */
+type PointExportDigests = ExportDigests & { readonly sourceCrs?: ResolvedCrs };
+
+/** The digests and, for a resolved CRS, the units the source step is stated in. */
+async function pointExportDigests(geo: { readonly source?: ExportSourceRef; readonly crs?: (CrsOriginInput & Partial<ResolvedCrs>) | null }): Promise<PointExportDigests> {
+  const digests = await resolveExportDigests(geo.source, geo.crs);
+  return geo.crs && 'kind' in geo.crs ? { ...digests, sourceCrs: geo.crs as ResolvedCrs } : digests;
 }
 
 /** The SUBSET line for the source the written points came from. */
@@ -203,22 +213,27 @@ function declaredField(
  * digest. CSV has no comment slot: its sidecar carries them
  * ({@link pointCsvProvenance}).
  */
-function digestLines(digests: ExportDigests | undefined): string[] {
+function digestLines(digests: PointExportDigests | undefined): string[] {
   return digests ? exportDigestLines(digests) : [];
 }
 
 /**
  * The declared-provenance header lines (WITHOUT a comment prefix — each
- * format prepends its own). Emitted only when the cloud carries declared
- * source metadata; everything quoted is the file's own declaration, so the
- * block closes with the standing not-verified disclosure.
+ * format prepends its own), with the source's 32-bit coordinate step and the
+ * credits. The declared fields are written only when the cloud carries source
+ * metadata; everything quoted is the file's own declaration, so the block
+ * closes with the standing not-verified disclosure.
  */
-function provenanceLines(cloud: PointCloud): string[] {
-  const credits = creditLines(sourceCreditsOf(cloud)).map((c) => `source credit: ${declaredLine(c)}`);
+function provenanceLines(cloud: PointCloud, digests: PointExportDigests | undefined): string[] {
+  const step = sourceStepLine(cloud.metadata?.sourceFloat32, digests?.sourceCrs !== undefined ? digests.sourceCrs : cloud.metadata?.crs);
+  const always = [
+    ...(step ? [step.text] : []),
+    ...creditLines(sourceCreditsOf(cloud)).map((c) => `source credit: ${declaredLine(c)}`),
+  ];
   const meta = cloud.metadata?.sourceMetadata;
-  if (!meta || (meta.standard.length === 0 && meta.extensions.length === 0)) return credits;
+  if (!meta || (meta.standard.length === 0 && meta.extensions.length === 0)) return always;
   const lines: string[] = [
-    ...credits,
+    ...always,
     `exported by OpenLiDARViewer v${__APP_VERSION__}`,
     `source file: ${declaredLine(cloud.name)}`,
   ];
@@ -339,7 +354,7 @@ function csvField(v: string): string {
 }
 
 /** Emit the XYZ/CSV file one line at a time. The single place its rows are formatted. */
-function emitXyz(sink: LineSink, cloud: PointCloud, delimiter: string, resolvedIsGeographic: boolean | undefined, digests: ExportDigests | undefined, scope?: PointExportScope, crs?: XyzCrs, handEdited = false): void {
+function emitXyz(sink: LineSink, cloud: PointCloud, delimiter: string, resolvedIsGeographic: boolean | undefined, digests: PointExportDigests | undefined, scope?: PointExportScope, crs?: XyzCrs, handEdited = false): void {
   // World coordinates come from the SOURCE origin, which is fixed for the
   // cloud's life. `origin` moves when a layer mounts into a project frame;
   // sourceOrigin does not, so an export stays in the file's real-world frame
@@ -436,7 +451,7 @@ function emitXyz(sink: LineSink, cloud: PointCloud, delimiter: string, resolvedI
     lines.push(csvColumns.join(','));
   } else {
     if (crs) for (const l of xyzCrsHeaderLines(crs)) note(l);
-    for (const l of provenanceLines(cloud)) note(`# ${l}`);
+    for (const l of provenanceLines(cloud, digests)) note(`# ${l}`);
     for (const l of digestLines(digests)) note(`# ${l}`);
     for (const l of inheritedLines(cloud, scope)) note(`# ${l}`);
     if (truncated) note(`# ${truncated}`);
@@ -480,7 +495,7 @@ function emitXyz(sink: LineSink, cloud: PointCloud, delimiter: string, resolvedI
 }
 
 /** {@link toXyz} as UTF-8 byte chunks, so a large cloud never builds one huge string. */
-export function toXyzBytes(cloud: PointCloud, delimiter = ' ', resolvedIsGeographic?: boolean, digests?: ExportDigests, chunkChars?: number, scope?: PointExportScope, crs?: XyzCrs, handEdited?: boolean): Uint8Array {
+export function toXyzBytes(cloud: PointCloud, delimiter = ' ', resolvedIsGeographic?: boolean, digests?: PointExportDigests, chunkChars?: number, scope?: PointExportScope, crs?: XyzCrs, handEdited?: boolean): Uint8Array {
   const sink = new Utf8ChunkSink(chunkChars);
   emitXyz(sink, cloud, delimiter, resolvedIsGeographic, digests, scope, crs, handEdited);
   return sink.bytes();
@@ -511,7 +526,7 @@ export function toXyzBytes(cloud: PointCloud, delimiter = ' ', resolvedIsGeograp
  * `source-records` or `voxel-centroids` (see `olvSelection.ts`). These hold
  * one value for the whole file, repeated on every row.
  */
-export function toXyz(cloud: PointCloud, delimiter = ' ', resolvedIsGeographic?: boolean, digests?: ExportDigests): string {
+export function toXyz(cloud: PointCloud, delimiter = ' ', resolvedIsGeographic?: boolean, digests?: PointExportDigests): string {
   const sink = new StringLineSink();
   emitXyz(sink, cloud, delimiter, resolvedIsGeographic, digests);
   return sink.text();
@@ -523,7 +538,7 @@ export function toCsv(cloud: PointCloud, resolvedIsGeographic?: boolean): string
 }
 
 /** Emit the ASCII PLY file one line at a time. The single place its rows are formatted. */
-function emitPly(sink: LineSink, cloud: PointCloud, resolvedIsGeographic: boolean | undefined, digests: ExportDigests | undefined, scope?: PointExportScope): void {
+function emitPly(sink: LineSink, cloud: PointCloud, resolvedIsGeographic: boolean | undefined, digests: PointExportDigests | undefined, scope?: PointExportScope): void {
   // World coordinates come from the SOURCE origin, which is fixed for the
   // cloud's life. `origin` moves when a layer mounts into a project frame;
   // sourceOrigin does not, so an export stays in the file's real-world frame
@@ -549,7 +564,7 @@ function emitPly(sink: LineSink, cloud: PointCloud, resolvedIsGeographic: boolea
     'ply',
     'format ascii 1.0',
     'comment Generated by OpenLiDARViewer',
-    ...provenanceLines(cloud).map((l) => `comment ${l}`),
+    ...provenanceLines(cloud, digests).map((l) => `comment ${l}`),
     ...digestLines(digests).map((l) => `comment ${l}`),
     ...inheritedLines(cloud, scope).map((l) => `comment ${l}`),
     ...(truncatedSourceLine(cloud, scope) ? [`comment ${truncatedSourceLine(cloud, scope)}`] : []),
@@ -587,21 +602,21 @@ function emitPly(sink: LineSink, cloud: PointCloud, resolvedIsGeographic: boolea
 }
 
 /** {@link toPly} as UTF-8 byte chunks, so a large cloud never builds one huge string. */
-export function toPlyBytes(cloud: PointCloud, resolvedIsGeographic?: boolean, digests?: ExportDigests, chunkChars?: number, scope?: PointExportScope): Uint8Array {
+export function toPlyBytes(cloud: PointCloud, resolvedIsGeographic?: boolean, digests?: PointExportDigests, chunkChars?: number, scope?: PointExportScope): Uint8Array {
   const sink = new Utf8ChunkSink(chunkChars);
   emitPly(sink, cloud, resolvedIsGeographic, digests, scope);
   return sink.bytes();
 }
 
 /** Serialise to ASCII PLY, with `uchar` RGB when the cloud carries colour. */
-export function toPly(cloud: PointCloud, resolvedIsGeographic?: boolean, digests?: ExportDigests): string {
+export function toPly(cloud: PointCloud, resolvedIsGeographic?: boolean, digests?: PointExportDigests): string {
   const sink = new StringLineSink();
   emitPly(sink, cloud, resolvedIsGeographic, digests);
   return sink.text();
 }
 
 /** Emit the OBJ file one line at a time. The single place its rows are formatted. */
-function emitObj(sink: LineSink, cloud: PointCloud, resolvedIsGeographic: boolean | undefined, digests: ExportDigests | undefined, scope?: PointExportScope): void {
+function emitObj(sink: LineSink, cloud: PointCloud, resolvedIsGeographic: boolean | undefined, digests: PointExportDigests | undefined, scope?: PointExportScope): void {
   // World coordinates come from the SOURCE origin, which is fixed for the
   // cloud's life. `origin` moves when a layer mounts into a project frame;
   // sourceOrigin does not, so an export stays in the file's real-world frame
@@ -622,7 +637,7 @@ function emitObj(sink: LineSink, cloud: PointCloud, resolvedIsGeographic: boolea
   const header: string[] = [
     '# OpenLiDARViewer point-cloud export',
     `# ${finite} points`,
-    ...provenanceLines(cloud).map((l) => `# ${l}`),
+    ...provenanceLines(cloud, digests).map((l) => `# ${l}`),
     ...digestLines(digests).map((l) => `# ${l}`),
     ...inheritedLines(cloud, scope).map((l) => `# ${l}`),
     ...(truncatedSourceLine(cloud, scope) ? [`# ${truncatedSourceLine(cloud, scope)}`] : []),
@@ -652,7 +667,7 @@ function emitObj(sink: LineSink, cloud: PointCloud, resolvedIsGeographic: boolea
 }
 
 /** {@link toObj} as UTF-8 byte chunks, so a large cloud never builds one huge string. */
-export function toObjBytes(cloud: PointCloud, resolvedIsGeographic?: boolean, digests?: ExportDigests, chunkChars?: number, scope?: PointExportScope): Uint8Array {
+export function toObjBytes(cloud: PointCloud, resolvedIsGeographic?: boolean, digests?: PointExportDigests, chunkChars?: number, scope?: PointExportScope): Uint8Array {
   const sink = new Utf8ChunkSink(chunkChars);
   emitObj(sink, cloud, resolvedIsGeographic, digests, scope);
   return sink.bytes();
@@ -664,7 +679,7 @@ export function toObjBytes(cloud: PointCloud, resolvedIsGeographic?: boolean, di
  * OBJ has no standard slot for intensity or classification, so those
  * channels are disclosed as omitted rather than dropped silently.
  */
-export function toObj(cloud: PointCloud, resolvedIsGeographic?: boolean, digests?: ExportDigests): string {
+export function toObj(cloud: PointCloud, resolvedIsGeographic?: boolean, digests?: PointExportDigests): string {
   const sink = new StringLineSink();
   emitObj(sink, cloud, resolvedIsGeographic, digests);
   return sink.text();
@@ -675,7 +690,7 @@ export function exportCloud(
   cloud: PointCloud,
   format: ExportFormat,
   resolvedIsGeographic?: boolean,
-  digests?: ExportDigests,
+  digests?: PointExportDigests,
 ): string {
   switch (format) {
     case 'xyz': return toXyz(cloud, ' ', resolvedIsGeographic, digests);
@@ -712,7 +727,7 @@ export function exportCloudBytes(
   cloud: PointCloud,
   format: ExportFormat,
   resolvedIsGeographic?: boolean,
-  digests?: ExportDigests,
+  digests?: PointExportDigests,
   chunkChars?: number,
   scope?: PointExportScope,
   crs?: XyzCrs,
@@ -738,7 +753,7 @@ export function exportCloudBytes(
  */
 export function pointCsvProvenance(
   cloud: PointCloud,
-  digests: ExportDigests | undefined,
+  digests: PointExportDigests | undefined,
   scope?: PointExportScope,
   crs?: XyzCrs,
   handEdited = false,
@@ -753,7 +768,7 @@ export function pointCsvProvenance(
     `Source file: ${declaredLine(cloud.name)}`,
     ...(crs ? xyzCrsHeaderLines(crs).slice(1).map(strip) : []),
     ...digestLines(digests),
-    ...provenanceLines(cloud),
+    ...provenanceLines(cloud, digests),
     ...inheritedLines(cloud, scope),
     ...(truncated ? [truncated] : []),
     ...(subset ? [subset] : []),
@@ -783,7 +798,7 @@ export async function exportCloudBytesWithDigests(
   // A bare CRS origin (no resolved kind) states its code and name only.
   const g = geo.crs;
   const crs = g && 'kind' in g ? xyzCrsOf(g as ResolvedCrs) : g?.epsg != null ? { epsg: g.epsg } : xyzCrsOf(null);
-  return exportCloudBytes(cloud, format, resolvedIsGeographic, await resolveExportDigests(geo.source, geo.crs), undefined, scope, crs, handEdited);
+  return exportCloudBytes(cloud, format, resolvedIsGeographic, await pointExportDigests(geo), undefined, scope, crs, handEdited);
 }
 
 /** {@link pointCsvProvenance} with the source digest and CRS origin resolved as {@link exportCloudBytesWithDigests} does. */
@@ -795,5 +810,5 @@ export async function pointCsvProvenanceWithDigests(
 ): Promise<string> {
   const g = geo.crs;
   const crs = g && 'kind' in g ? xyzCrsOf(g as ResolvedCrs) : g?.epsg != null ? { epsg: g.epsg } : xyzCrsOf(null);
-  return pointCsvProvenance(cloud, await resolveExportDigests(geo.source, geo.crs), scope, crs, handEdited);
+  return pointCsvProvenance(cloud, await pointExportDigests(geo), scope, crs, handEdited);
 }

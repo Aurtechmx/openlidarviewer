@@ -18,11 +18,38 @@ attached to the GitHub release with `gate.log`, `SHA256SUMS` and the SBOM.
 
 ## What was compared since v0.7.2
 
-No new cross-implementation comparison was added. The comparisons recorded for
-v0.7.1 and carried into v0.7.2 (Terrain Flow Pulse against TauDEM 5.3.8 and
-GRASS GIS 8.3.2, the depression inventory against TauDEM, the live DTM's median
-gridding against R terra and SciPy, and the loader corpus) are carried forward
-and were not re-run for this build.
+Eleven cross-implementation studies were added. In each, every compared figure
+is within a preregistered tolerance:
+
+- Distances, heights, angles and axis-aligned boxes between given points, in
+  five unit and axis frames. The reference converts units and axis order with
+  PROJ 9.9.0. 20 distances agree with SpatiaLite 5.1.0 to 9.1×10⁻⁶ m (tolerance
+  2.7×10⁻⁵ m), 15 heights agree to 3.0×10⁻⁶ m (1.6×10⁻⁵ m), 18 angles agree with
+  GNU Octave 11.3.0 to 8.0×10⁻⁶ degrees (3.1×10⁻⁴ degrees) and 56 box figures
+  agree with OGR (GDAL 3.13.3) to 6.0×10⁻⁶ m (1.6×10⁻⁵ m, a volume difference
+  divided by half the surface of the box).
+- P95 of absolute residuals against R 4.6.1: 21 figures to 1.4×10⁻⁵ m (tolerance
+  1×10⁻⁴ m), and 6 figures on 5,228 published USGS checkpoint residuals to
+  4.6×10⁻⁹ m (1×10⁻⁶ m).
+- Five studies that set no evidence level: point-sample volumes and stockpile
+  volumes against GEOS 3.15.0 and numpy 2.5.4, cartographic contour lines against
+  GEOS 3.15.0 and GRASS GIS 8.5.0, and the `HOLDOUT-RMSE` and `NVA-VVA`
+  statistics on the USGS residuals against R 4.6.1.
+
+This is agreement on the calculation, not field accuracy. A comparison of
+elevation change on the published Allt Lorgy river project has a protocol and
+was not run. The figures and the limits of each study are in
+[cross-implementation.md](../validation/cross-implementation.md).
+
+The datum transformations to WGS 84 used by the KML and GeoJSON exports and the
+image layer are compared with PROJ 9.8.1 in `tests/datumToWgs84Oracle.test.ts`,
+and the WKT written from EPSG codes with its `projinfo` output. Neither
+comparison changes an evidence level.
+
+The comparisons recorded for v0.7.1 and carried into v0.7.2 (Terrain Flow Pulse
+against TauDEM 5.3.8 and GRASS GIS 8.3.2, the depression inventory against
+TauDEM, the live DTM's median gridding against R terra and SciPy, and the loader
+corpus) are carried forward and were not re-run for this build.
 
 New in this build:
 
@@ -36,16 +63,22 @@ New in this build:
 - Checkpoint comparisons follow `docs/methods/checkpoints.md` and are covered by
   unit tests on controlled records. They describe agreement at the checkpoints
   supplied, not a survey accuracy class.
-- Review packages check every file against its recorded SHA-256 and open a scan
-  only after its identity matches the package. Changed, missing and unreadable
+- Review packages check each file against its recorded SHA-256, an included scan
+  when it is opened, and open a scan recorded with a
+  SHA-256 only after it matches the package. A scan recorded without one opens
+  unchecked, and the panel says so. Changed, missing and unreadable
   files are covered by unit tests, including a round trip from creating a
   package to reopening it.
 
 ## Evidence levels
 
-The [claim register](../validation/claim-register.yaml) holds 41 claims, 18 of
+The [claim register](../validation/claim-register.yaml) holds 41 claims, 23 of
 them at E4 (agreement with an independent program) and none at E5 (field
-validation against ground truth). No claim changed level since v0.7.2.
+validation against ground truth). Since v0.7.2, five claims moved from E3 to E4:
+`MEAS-DISTANCE`, `MEAS-HEIGHT`, `MEAS-ANGLE`, `MEAS-BOX` and `VVA-P95`. Their
+calculations agree with PROJ, SpatiaLite, OGR, GNU Octave and R on given points
+and residuals, within preregistered tolerances. This is not field accuracy. The
+figures are in [cross-implementation.md](../validation/cross-implementation.md).
 
 ## What was not tested, and is not claimed
 
@@ -62,8 +95,10 @@ validation against ground truth). No claim changed level since v0.7.2.
   validation. Terrain Access is not validated as a safety or trafficability
   result.
 - Review packages, attachments, the image layer and the comparison section are
-  covered by unit tests. They have no browser test, and the comparison section
-  was not exercised on a real survey from two dates.
+  covered by unit tests. Two browser tests cover a package with a note and its
+  scan, created and opened in a fresh page, and a GeoTIFF dropped on a scan.
+  Attachments and the comparison section have no browser test, and the
+  comparison section was not exercised on a real survey from two dates.
 - The GeoTIFF reader is tested on images built by its tests in each supported
   layout. No aerial orthomosaic is part of the tests.
 - Touch gestures were not exercised on a real device. CI drives them as

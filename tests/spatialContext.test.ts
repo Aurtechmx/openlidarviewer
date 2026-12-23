@@ -228,6 +228,18 @@ describe('spatialContextFrom — fail-closed edges', () => {
     expect(ctx.metricClaimsPermitted).toBe(false);
   });
 
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])('a unit factor of %s permits no ground metres in KML, GeoJSON or CSV', async (linearUnitToMetres) => {
+    const { groundMetresPermitted } = await import('../src/geo/SpatialContext');
+    const { frameScalars, measureUnitFrameOf } = await import('../src/app/measurementExportFrame');
+    const crs = (f: number): CrsInfo => ({ source: 'wkt', name: 'WGS 84 / UTM zone 32N', epsg: 32632, linearUnit: 'metre', linearUnitToMetres: f, isGeographic: false });
+    const bad = spatialContextFrom(crs(linearUnitToMetres));
+    expect(groundMetresPermitted(bad)).toBe(false);
+    expect(frameScalars(bad).unitsVerified).toBe(false);
+    expect(measureUnitFrameOf(bad).crsKnown).toBe(false);
+    const good = spatialContextFrom(crs(1));
+    expect([groundMetresPermitted(good), frameScalars(good).unitsVerified, measureUnitFrameOf(good).crsKnown]).toEqual([true, true, true]);
+  });
+
   it('an undeclared vertical unit stays undefined (not read as metres)', () => {
     const crs: CrsInfo = {
       source: 'wkt',

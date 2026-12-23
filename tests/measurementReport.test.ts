@@ -1,4 +1,6 @@
 import { describe, test, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { methodRef } from '../src/science/methodRegistry';
 import {
   findingsReportFile,
   integrityReportFile,
@@ -206,13 +208,16 @@ describe('a grid-canonical volume finding', () => {
     expect(f[0].caveats!.join(' ')).toMatch(/Cut-fill cross-check.*cut 30\.000 m³ \/ fill 120\.00 m³/);
   });
 
-  test('states the grid\'s known limitations (the step, clustered-sparse, and the real-data disagreement)', () => {
-    const f = measurementsToFindings([gridVolume('v1')], up, 1);
-    const text = f[0].caveats!.join(' ');
-    expect(text).toMatch(/15%/);
-    expect(text).toMatch(/PREVIEW/);
-    expect(text).toMatch(/3\.6%/);
-    expect(text).toMatch(/8\.6%/);
+  test('states the limits and measured band of the grid method the figure used', () => {
+    const text = measurementsToFindings([gridVolume('v1')], up, 1)[0].caveats!.join(' ');
+    expect(text).toContain('a step inside one grid cell can shift the volume by up to one cell width times the step height');
+    expect(text).toContain('reaches PREVIEW at best');
+    const study = JSON.parse(readFileSync('docs/validation/volume-band-curvature-results.json', 'utf8'));
+    const { covered, trials, coverage } = study.heldOut;
+    const { id, version } = methodRef('olv.volume.stockpile-area-grid');
+    expect(study.methods).toContain(`${id}@${version}`);
+    expect(text).toContain(`${id}@${version}`);
+    expect(text).toContain(`${covered.toLocaleString('en-US')} of ${trials.toLocaleString('en-US')} trials (${(coverage * 100).toFixed(1)}%; nominal ${(study.nominalCoverage * 100).toFixed(1)}%)`);
   });
 
   test('a preview record labels the finding PREVIEW with its reason', () => {

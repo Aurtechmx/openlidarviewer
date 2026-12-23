@@ -118,8 +118,8 @@ function makeDeps(
     hasStreamingCloud: over.streaming != null,
     streamingCloud,
     getCloud: (id: string) => (over.static && id === over.static.scanId ? staticCloud : undefined),
-    measure: { loadMeasurements },
-    annotate: { loadAnnotations },
+    measure: { loadMeasurements, getMeasurements: () => [] },
+    annotate: { loadAnnotations, getAnnotations: () => [] },
   };
 
   const deps: SessionIoDeps = {

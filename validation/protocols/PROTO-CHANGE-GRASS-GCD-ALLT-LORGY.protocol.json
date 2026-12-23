@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "protocolId": "PROTO-CHANGE-GRASS-GCD-ALLT-LORGY",
+  "example": false,
+  "title": "Grid difference and change volumes on two surveys of a restored river, against GRASS and GCD",
+  "question": "On the published 0.2 m DEM pairs of the Allt Lorgy, does detectChange agree with GRASS r.mapcalc and r.univar, and with the GCD output rasters, on the cell difference, the class of each cell and the change volumes?",
+  "recordWrittenOn": "2026-12-22",
+  "referenceTool": "GRASS",
+  "referenceVersion": "GRASS 8.5.0; second reference: the GCD 7 output rasters inside the project, version as the project file states",
+  "claims": [
+    {
+      "claimId": "CHANGE-RASTER",
+      "datasetIds": [
+        "OLV-DS-160-ALLT-LORGY-GCD-PROJECT"
+      ],
+      "parameterSetIds": [
+        "PS-CHANGE-LOD-0P18-CELL-0P2M"
+      ],
+      "metrics": {
+        "toleranceAbs": 0.000063,
+        "toleranceUnit": "metre, per cell difference",
+        "minimumComparableCells": 50000,
+        "requiredWithinToleranceFraction": 1
+      },
+      "toleranceDerivation": "OLV stores heights and the difference as float32; GRASS works in double. Below 1024 m the float32 step is at most 2^-14 m, so storing a height moves it by at most 2^-15 m = 3.05e-5 m, and two heights by 6.10e-5 m. Storing a difference below 64 m moves it by at most 2^-19 m = 1.9e-6 m. The sum is 6.29e-5 m, set as 6.3e-5 m. This covers DEMs published as Float64. If they are published as Float32 the heights reach OLV unchanged, only the last term is left, and the gate is 2e-6 m. The data type decides which gate applies, not the result. A relative gate of 1e-5 does not fit: at 280 m one height step of 3.05e-5 m is already 1.7e-4 of a 0.18 m change.",
+      "freeze": {
+        "status": "preregistered",
+        "on": "2026-12-22",
+        "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
+        "witness": "The public commit that adds this record, its reference script and its test, with no data file and no result in the tree. GCD_project.zip is downloaded only after that commit is public. atInstant is the author date of that commit; its committer date is 2026-12-22T19:24:33-07:00.",
+        "atInstant": "2026-12-22T17:26:30-07:00"
+      }
+    },
+    {
+      "claimId": "CHANGE-VOLUME",
+      "datasetIds": [
+        "OLV-DS-160-ALLT-LORGY-GCD-PROJECT"
+      ],
+      "parameterSetIds": [
+        "PS-CHANGE-LOD-0P18-CELL-0P2M"
+      ],
+      "metrics": {
+        "toleranceAbs": 0.000063,
+        "toleranceUnit": "cubic metre per square metre of counted cells",
+        "minimumComparableCells": 50000,
+        "requiredWithinToleranceFraction": 1
+      },
+      "toleranceDerivation": "A volume is a sum of cell differences times the cell area, so its error is at most the cell tolerance times the area summed. The tolerance in m3 is toleranceAbs x n x 0.04 m2, with n the GRASS count of gained, lost or comparable cells for the gain, loss or raw net volume: 0.25 m3 for 100,000 cells. With Float32 DEMs the factor is 2e-6, or 0.008 m3. A floor of 1e-9 m3 covers a zero volume. Each counted cell changed by more than 0.18 m, so the gain and loss gates are at most 0.035 % of the volume. Double summation adds less than 1e-5 m3 for a million cells. Cells in the rounding band are handled by the decision rule.",
+      "freeze": {
+        "status": "preregistered",
+        "on": "2026-12-22",
+        "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
+        "witness": "The public commit that adds this record, its reference script and its test, with no data file and no result in the tree. GCD_project.zip is downloaded only after that commit is public. atInstant is the author date of that commit; its committer date is 2026-12-22T19:24:33-07:00.",
+        "atInstant": "2026-12-22T17:26:30-07:00"
+      }
+    }
+  ],
+  "decisionRule": "Threshold L: the constant propagated error e times z, the normal quantile at (1 + 0.8) / 2, or the minimum level of detection if the project file states one. A pair with L outside 0.17 to 0.19 m is not admitted and is listed with its L. If no pair is admitted the study is not run. Rounding band: cells with L < |d| <= L + 1.5 x 2^-23 x (|a| + |b| + |d|), a and b the two heights and d the GRASS difference. isBeyondDetection adds 2^-23 x (|a| + |b| + |d|) to L, and float32 storage of the heights can add half that again. At 280 m the band is 1.0e-4 m wide. It lies above L only. agree: for every admitted pair, the same cells are comparable; every cell difference is within toleranceAbs (2e-6 m if the DEMs are Float32); every cell outside the band has the GRASS class; a cell in the band has the GRASS class or is unchanged; the gained and lost counts lie between the GRASS count less its band cells and the GRASS count; the gain and loss volumes lie between the GRASS volume less its band volume and the GRASS volume, widened by the volume tolerance; the raw net volume is within its tolerance. References first: the GCD raw raster must match the GRASS difference within 2e-6 m, and the GCD thresholded raster must keep the same cells apart from those within 5e-8 m of L. Where the project names no area of interest, the GCD gain and loss volumes must also match GRASS, within what those two rules allow. GCD cells may be missing only where the project names an area of interest. If the references disagree the study is inconclusive. If more than 1 % of the changed cells of a pair are in the band, the study is inconclusive. Any other failure is disagree, or partial if some pairs pass, with the pairs listed. Nothing is widened and no pair is dropped after the run. If the reference script prints STOP, the layout differs from this record: the study stops and is recorded as not run. This plan is not adjusted to fit the file.",
+  "notes": [
+    "Data: GCD_project.zip, 216,574,611 bytes, MD5 ff138c8414026a706f98febe6675ead6, CC BY 4.0, https://researchdata.gla.ac.uk/947/, doi:10.5525/gla.researchdata.947. SHA-256: recorded at download. The commit that freezes this record holds no part of the file. The size and MD5 come from the metadata export of the repository, the licence and authors from the record page, and the README on that page says the zip holds DEMs and DEMs of difference made with GCD 7. The project layout comes from the GCD source at tag 7.1.0.",
+    "From the paper (accepted manuscript, https://eprints.gla.ac.uk/208139/): total station and RTK GNSS surveys in 2012, September 2014 and October 2016; mean densities of 0.1, 0.4 and 0.8 points per m2; 0.2 m DEMs interpolated from a TIN; GCD v7.10; a spatially constant elevation error of 0.100 m; the 80 % confidence interval. The paper prints no threshold in metres in that passage: 0.181 m follows as 0.100 x sqrt(2) x 1.2816. The reference script reads the cell size, error, confidence level, threshold and GCD version from the project itself. Survey dates and density enter no figure and no gate.",
+    "Layout elements at GCD tag 7.1.0: Project, GCDVersion, Units/Horizontal, Units/Vertical, DEMSurveys/DEM with Name and Path (GCDProject.cs, GCDProjectItem.cs, GCDProjectRasterItem.cs); DoDs/DoD with NewSurface and OldSurface carrying type=\"dem\", AOI, RawDoD, ThrDoD and ThrErr (DoDBase.cs); PropagatedError (DoDPropagated.cs); ConfidenceLevel and SpatialCoherence (DoDProbabilistic.cs); Threshold (DoDMinLoD.cs).",
+    "Gates: Float64 DEMs: 6.3e-5; Float32 DEMs: 2e-6. The unit is metres per cell for CHANGE-RASTER and m3 per m2 of counted cells for CHANGE-VOLUME. The metrics block holds the Float64 gate. The study manifest states the data type of the DEMs and which gate applied.",
+    "Expected layout, each checked by the reference script: one .gcd project file with units Meter; at least three DEM surveys; single-band Float32 or Float64 rasters, north-up, square 0.2 m cells, on shared cell edges; any declared frame projected in metres and equal for a pair; a constant propagated error; heights below 1024 m and changes below 64 m; at least 50,000 cells with both heights. An undeclared CRS or vertical datum is recorded and does not stop the run, because the study compares differences of the same two files.",
+    "Admitted pairs: every change detection in the project between two DEM surveys that uses confidence level 0.8 without a spatial coherence filter, or a minimum level of detection, and whose level of detection L lies within 0.17 to 0.19 m. The others are listed with the reason. If none qualifies the study is not run.",
+    "A cell equal to the threshold. OLV: unchanged, isBeyondDetection in changeDetection.ts asks |d| > L + rounding. GRASS: unchanged, the expressions use the strict > of r.mapcalc. GCD with a confidence level: kept as change, CITThresholdRaster.cs asks |d| / e >= z. GCD with a minimum level of detection: unchanged, ChangeDetectionMinLoD.cs blanks -L <= d <= L.",
+    "The project also holds a raster named ThrErr. In the GCD source it is e times the one-sided quantile at 0.8, 0.119 m for e = 0.1414 m, and not the 0.181 m threshold. L is not read from it.",
+    "OLV side: detectChange, src/terrain/change/changeDetection.ts:280, called by compareDtms at src/terrain/change/compareDtms.ts:386. It gets the overlap of the two DEMs in float32, L, and the cell size of the file. GRASS reads the same rasters itself with r.in.gdal.",
+    "Faults the gate catches. (1) L taken from ThrErr: 0.119 m for 0.181 m, so each cell between them changes class; that interval is 6.2 cm wide against a band of 0.01 cm. (2) Cell edge used as cell area: 0.2 for 0.04, volumes five times too large against a gate of 0.035 %. (3) One survey read one row too low: on ground sloping 1 % each cell difference moves by 0.2 m x 0.01 = 2 mm, 32 times the tolerance. (4) The thresholded net volume reported as the raw net volume: the two differ by the summed change of the cells at or below L. The test plants all four on a made-up pair.",
+    "Raw net volume: gain and loss cancel in it, so the 0.035 % figure does not hold for it. Its tolerance is 2.5 m3 for a million Float64 cells, and the volume itself can be small. The result states the ratio of tolerance to raw net volume for each pair, and whether fault 4 leaves the gate on that pair. If fault 4 leaves the gate on no pair, the raw net volume is not added to the scope.",
+    "The published areas and volumes for these surveys are public and are no pass or fail here. This study is blind to the agreement with GRASS, not to the size of the changes.",
+    "Not shown: the app's own derivation of a level of detection from surface errors, which is fixed at 1.96 for 95 % (src/terrain/change/propagatedLod.ts) and is not called here, and any confidence level. L is computed outside the app and handed to detectChange as a number. Not shown either: the app path that builds grids from points, where compareDtms leaves interpolated cells out; accuracy of the surveys or of the change, registration error, per-cell levels of detection, foot units, or whether 0.18 m is the right threshold. The data are archival, so this cannot give E5.",
+    "Both claims are at E4 on made-up pairs under PROTO-CHANGE-GRASS-MAPCALC. A pass adds to their scope real terrain, 0.2 m cells and a supplied level of detection of about 0.18 m, and a GRASS check of the raw net volume. It raises no level.",
+    "Committed after a run: the summary JSON, the OLV record and one 64 x 64 crop with its GRASS answer, each file under 200 KB, with the attribution text and a note of the changes made, as CC BY 4.0 asks. The crop is the first 64 x 64 tile in reading order with the most changed cells, in the pair with the most changed cells. The zip and full grids stay outside the repository.",
+    "Freeze record: when witnessCommit is filled in, atInstant is recorded beside it, and the result adds resultLandedOn, resultCommit and resultAtInstant. The witness commit has to stay reachable from the main branch.",
+    "Frozen files, by sha256: PROTO-CHANGE-GRASS-GCD-ALLT-LORGY-reference.py f209c294b046e8f4fb7b5b32b6a63ea52eea2682a1b9b5a7a707dddb4b4023c2. The test compares them with the files on disk. The test itself, tests/PROTO-CHANGE-GRASS-GCD-ALLT-LORGY.test.ts, has sha256 98ee5ce3512abe6894458148c8c5023543a0cdbce01295e26947ddd1a5934eae in the witness commit."
+  ],
+  "digest": "sha256:0f41a1dae1d8641e72fc7933760fb16f96ec2932a9341182c4a47591261851f3"
+}

@@ -11,7 +11,7 @@
 
 import type { DeriveClassificationOptions } from './deriveClassification';
 import { classifierParamsForFrame } from './classifierFrame';
-import { verticalMetresPerUnit, type SpatialContext } from '../../geo/SpatialContext';
+import { mercatorGridOfContext, verticalMetresPerUnit, type SpatialContext } from '../../geo/SpatialContext';
 
 /** The cloud attributes the classifier can optionally consume. */
 export interface ClassifierCueSource {
@@ -67,8 +67,10 @@ export function classifierOptions(
   ctx: SpatialContext,
   opts?: { readonly lowVegByGreenness?: boolean },
 ): DeriveClassificationOptions {
+  const groundGrid = mercatorGridOfContext(ctx);
   return {
     ...classifierCues(cloud, opts),
+    ...(groundGrid !== null ? { groundGrid } : {}),
     // The derive reads index 2 as height. A Y-up source — which is exactly the
     // raw photogrammetry this feature exists for — needs saying so, or the
     // ground grid is built over the X/height plane and "ground" comes back as

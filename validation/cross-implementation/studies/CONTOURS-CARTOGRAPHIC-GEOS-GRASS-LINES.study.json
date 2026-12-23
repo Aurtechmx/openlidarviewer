@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "studyId": "CONTOURS-CARTOGRAPHIC-GEOS-GRASS-LINES",
+  "claimId": "CONTOURS-CARTOGRAPHIC",
+  "example": false,
+  "notes": [
+    "The tolerance, the cases, the decision rule, the reference script and the comparison test are in the witness commit the protocol names. No reference output for this protocol is in that commit.",
+    "The comparison is tests/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.test.ts.",
+    "The corner rule is rebuilt by the reference script from this protocol's own statement of it and is not independent evidence. The GEOS and GRASS lines and the GRASS curve are.",
+    "GRASS does not check the number of passes.",
+    "The app shows no displacement figure; the distances describe these lines.",
+    "By the decision rule the level of CONTOURS-CARTOGRAPHIC does not move until the styles this protocol leaves out are registered as a separate claim."
+  ],
+  "protocolDigest": "sha256:0a7b86a36ab5b43e537024d0509c9b80e87cf99ab7486d4ea95f6419d4f72311",
+  "protocolRef": {
+    "protocolId": "PROTO-CONTOUR-GENERALIZE-GEOS-GRASS",
+    "digest": "sha256:eedfad857249351b925020cc871672c12d6f498fcb99e3fb89ed46ec0fd1bbfb"
+  },
+  "candidate": {
+    "revision": "9910386db8134606b79634561727ef64ee2ba93d",
+    "version": "0.7.3-alpha.1",
+    "algorithmVersion": "v0.6.x"
+  },
+  "reference": {
+    "tool": "GDAL/OGR with GEOS, and GRASS GIS v.generalize",
+    "version": "GDAL 3.13.3 with GEOS 3.15.0; GRASS GIS 8.5.0",
+    "containerDigest": null,
+    "containerPinning": "not-executed",
+    "containerPinningNote": "No container was used. The executable path, the versions written in the reference output and the command line stand in for a container digest. The script calls /opt/homebrew/bin/grass for v.generalize. The interpreter ran in a virtual environment built on that Python.",
+    "executablePath": "/opt/homebrew/opt/python@3.15/bin/python3.15",
+    "commandLine": "python3 validation/cross-implementation/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.reference.py",
+    "platform": "darwin-arm64"
+  },
+  "datasets": [
+    {
+      "datasetId": "OLV-DS-170-CONTOUR-GENERALIZE-LINES",
+      "description": "Seventeen contour lines: five curves of known formula and twelve gdal_contour lines on a 40 x 40 m survey DTM.",
+      "path": "validation/cross-implementation/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.input-lines.json",
+      "sha256": "d52df1715aed2c1d9326188857efe452ef71f996a8d283f4ab9061d7953a1b74"
+    }
+  ],
+  "parameterSets": [
+    {
+      "id": "PS-GENERALIZE-UNIFORM-0P25-0P5-1P0-CELL-2PASS",
+      "description": "Generalized style with a uniform tolerance of 0.25, 0.5 and 1 cell: Douglas-Peucker, then two passes of corner cutting, read from the exported file.",
+      "candidateParameters": {
+        "functions": [
+          "simplifyPolyline",
+          "styleContourLayer",
+          "buildFeatureModel",
+          "serializeContours"
+        ],
+        "toleranceCells": [
+          0.25,
+          0.5,
+          1
+        ],
+        "cornerCuttingPasses": 2
+      },
+      "referenceParameters": {
+        "simplify": "OGR Geometry.Simplify (GEOS) and v.generalize method=douglas",
+        "curve": "v.generalize method=chaiken in both vertex orders, threshold 0.06 cell",
+        "cornerRule": "two passes rebuilt with OGR Geometry.Value"
+      }
+    },
+    {
+      "id": "PS-SMOOTH-2PASS",
+      "description": "Smooth style, two passes of corner cutting without simplification, given the GEOS line.",
+      "candidateParameters": {
+        "functions": [
+          "styleContourLayer",
+          "buildFeatureModel",
+          "serializeContours"
+        ],
+        "cornerCuttingPasses": 2
+      },
+      "referenceParameters": {
+        "curve": "v.generalize method=chaiken in both vertex orders, threshold 0.06 cell",
+        "cornerRule": "two passes rebuilt with OGR Geometry.Value"
+      }
+    }
+  ],
+  "metrics": {
+    "toleranceAbs": 0.000001,
+    "toleranceUnit": "metre",
+    "minimumComparableCells": 14696,
+    "requiredWithinToleranceFraction": 1
+  },
+  "status": "agree",
+  "statusReason": "All three stages of the decision rule hold for the 17 lines at each of the three tolerances. All 14696 compared positions are within 1e-6 m; the largest difference is 1.80e-9 m. Vertex counts match. The largest distance from each exported line to its input line and back, 102 figures, is within 3.43e-10 m of the GEOS figure and inside the bound in the protocol; the largest of them is 1.90 m.",
+  "result": {
+    "comparableCells": 14696,
+    "skippedCells": 0,
+    "withinToleranceFraction": 1,
+    "maxAbsDiff": 1.8026349594250472e-9,
+    "rmse": 3.448901038034057e-10,
+    "meanDiff": 2.342649670565792e-10
+  },
+  "rawArtifacts": [
+    {
+      "path": "validation/cross-implementation/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.input-lines.json",
+      "sha256": "d52df1715aed2c1d9326188857efe452ef71f996a8d283f4ab9061d7953a1b74",
+      "role": "candidate-input"
+    },
+    {
+      "path": "validation/cross-implementation/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.reference.py",
+      "sha256": "af249b0a812418f8e830f54552f35ed23dba2a87094d866dcf7b0db169ada707",
+      "role": "reference-command"
+    },
+    {
+      "path": "validation/cross-implementation/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.reference-smooth-fine-0p25.json",
+      "sha256": "220cbc8c8273fe024863de1c615eeaed6abe1f35f76ab623af3d41335bf96fbc",
+      "role": "reference-output"
+    },
+    {
+      "path": "validation/cross-implementation/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.reference-smooth-fine-0p5.json",
+      "sha256": "c82c64233ba45e562fc37f92cf8bbfe0a1ae16a6163bbb1dc2591954daa70b8d",
+      "role": "reference-output"
+    },
+    {
+      "path": "validation/cross-implementation/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.reference-smooth-fine-1p0.json",
+      "sha256": "3d95b0e2bdb882ae5fba6c66ebdfbe131f6cdfd3ecf5ef4d46116187edb24bd5",
+      "role": "reference-output"
+    },
+    {
+      "path": "validation/cross-implementation/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.reference-smooth-local-0p25.json",
+      "sha256": "f61fcf217a307b8985da10115b00c203cb7f75a74c8032391b96451aeec0f9ab",
+      "role": "reference-output"
+    },
+    {
+      "path": "validation/cross-implementation/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.reference-smooth-local-0p5.json",
+      "sha256": "54017ea50daf4f801cb2548b97684334056bf16a08af4047d907dc35a0627656",
+      "role": "reference-output"
+    },
+    {
+      "path": "validation/cross-implementation/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.reference-smooth-local-1p0.json",
+      "sha256": "94696bbc4689fec41a236d0fe587de2055606bb5a210b51a5d9b7414306d13f3",
+      "role": "reference-output"
+    },
+    {
+      "path": "validation/cross-implementation/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.reference-stream-terrain-0p25.json",
+      "sha256": "dd26fbbe4077c91d969a2b40482573c38e411ab07501077bf60ccbdd98398f27",
+      "role": "reference-output"
+    },
+    {
+      "path": "validation/cross-implementation/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.reference-stream-terrain-0p5.json",
+      "sha256": "b464cfc1e64ab01ff134abe7a6026e6c4b7ab04a0aa6743231c92d77b72a2767",
+      "role": "reference-output"
+    },
+    {
+      "path": "validation/cross-implementation/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.reference-stream-terrain-1p0.json",
+      "sha256": "f20f15e239d208d3d30fd80dbde07d168e98b65249f1f2ed5188fc5ec24ec965",
+      "role": "reference-output"
+    }
+  ],
+  "derivedArtifacts": [],
+  "scope": {
+    "supported": [
+      {
+        "datasetId": "OLV-DS-170-CONTOUR-GENERALIZE-LINES",
+        "parameterSetId": "PS-GENERALIZE-UNIFORM-0P25-0P5-1P0-CELL-2PASS"
+      },
+      {
+        "datasetId": "OLV-DS-170-CONTOUR-GENERALIZE-LINES",
+        "parameterSetId": "PS-SMOOTH-2PASS"
+      }
+    ],
+    "unsupported": [
+      "The rounded and semi-geometric styles and the terrain-aware tolerance mode.",
+      "Accuracy against surveyed contours, and the tracing of contours from a DTM or a point cloud.",
+      "Lines on weak or interpolated ground, whose vertices are kept.",
+      "The DXF and SVG writers.",
+      "The displacement of other lines, beyond the bound in the protocol."
+    ]
+  }
+}

@@ -26,7 +26,7 @@
  */
 
 import { sourceSha256Text, type ExportDigests } from '../science/exportDigestRecord';
-import { crsOriginLine } from '../science/crsOrigin';
+import { crsNameAndCode, crsOriginLine } from '../science/crsOrigin';
 import { figureClassificationLine } from './exportProvenanceLines';
 import type { PngTextEntry } from './pngTextChunks';
 import type { FigureCameraPose, FigureClassification, FigureClipSummary } from './types';
@@ -84,8 +84,8 @@ export function buildFigureProvenance(input: FigureProvenanceInput): PngTextEntr
   ];
 
   if (input.crs) {
-    const epsg = input.crs.epsg !== undefined ? ` (EPSG:${input.crs.epsg})` : '';
-    entries.push({ keyword: 'olv:crs', text: `${input.crs.name}${epsg} · ${input.crs.unit}` });
+    const crs = input.crs.epsg !== undefined ? crsNameAndCode(input.crs.name, `EPSG:${input.crs.epsg}`) : input.crs.name;
+    entries.push({ keyword: 'olv:crs', text: `${crs} · ${input.crs.unit}` });
   }
 
   // A palette only means something as a modifier of the colour mode it

@@ -307,6 +307,11 @@ export interface ProjectFrameSources {
  * the frame kept). A partial frame is never written; the single-origin reading
  * applies instead.
  *
+ * Several layers that share no coordinate system are each drawn from their own
+ * origin, and each is recorded in its own frame. No layer is placed then, so
+ * the project origin places nothing; it is the first layer's here, and the
+ * save states the origin of the active one.
+ *
  * A lone placed layer's scene coordinates are local to its scene origin, so
  * that origin is written as the project origin. A horizontal-only placement
  * then carries a zero Z offset, exactly as the scene does.
@@ -320,8 +325,8 @@ export function projectFrameInputFrom(src: ProjectFrameSources, force: boolean |
   // `force`: a save that carries held work needs records to read it through,
   // so a lone layer in its own frame is written as a frame of one, its origin
   // the project origin.
-  if (!src.frame && !(force && src.layerIds.length === 1)) return null;
-  let p = src.frame?.projectOrigin ?? null;
+  if (!src.frame && !force && src.layerIds.length === 1) return null;
+  let p = src.frame?.projectOrigin ?? src.cloud(src.layerIds[0]!)?.sourceOrigin ?? null;
   if (src.layerIds.length === 1) {
     const id = src.layerIds[0]!;
     const so = src.cloud(id)?.sourceOrigin;

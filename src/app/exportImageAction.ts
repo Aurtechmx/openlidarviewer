@@ -6,8 +6,12 @@
  * pulls it in on first use); the download triggers off the returned Blob. A
  * georeferenced ortho export returns world-file data and ships as a PNG + .pgw +
  * .prj ZIP that GIS software place directly; every other export ships the bare
- * PNG. Packaging failures fall back to the bare PNG rather than sinking an
- * export that already rendered.
+ * PNG. A view capture that cannot be placed is named as a view, and a notice
+ * says why. One image export runs at a time: each forces the scene's colour
+ * mode and puts it back, so a second would read the first one's. The second
+ * waits, and a notice says so. Packaging
+ * failures fall back to the bare PNG rather than sinking an export that
+ * already rendered, and a notice says the world file is missing.
  *
  * The quick-format point export (PLY, OBJ, XYZ, CSV) settles here too:
  * {@link runPointExport} captures its request through `pointExportRequest.ts`
@@ -61,10 +65,12 @@ export interface ExportImageActionDeps {
    * would read back as data, so the plane never reaches one.
    */
   readonly withoutReferencePlane?: <T>(render: () => Promise<T>) => Promise<T>;
+  /** Show a short notice: an export is waiting its turn, a view capture was saved without a map placement, or an image without its world file. */
+  readonly notify?: (text: string) => void;
 }
 
 const MODE_LABEL: Record<string, string> = {
-  'orthographic-rgb': 'orthographic RGB',
+  'orthographic-rgb': 'view capture',
   'height-map': 'height map',
   intensity: 'intensity map',
   classification: 'classification map',
@@ -73,7 +79,10 @@ const MODE_LABEL: Record<string, string> = {
   contour: 'contour map',
 };
 
-/** Render and download an image export for `mode`. */
+/** The image exports running and waiting; settles once the last one does. */
+let imageExports: Promise<void> | null = null;
+
+/** Render and download an image export for `mode`, after any image export already running. */
 export function exportImageAction(mode: ExportMode, deps: ExportImageActionDeps): Promise<void> {
   const viewer = deps.getViewer();
   if (!viewer) return Promise.resolve();
@@ -87,6 +96,23 @@ export function exportImageAction(mode: ExportMode, deps: ExportImageActionDeps)
   const staticId = deps.scans.activeId;
   const sourceName = staticId ? viewer.getCloud(staticId)?.name : viewer.streamingCloud?.name;
   const base = sourceName ? deps.baseName(sourceName) : 'openlidarviewer';
+  const run = (): Promise<void> => renderAndSave(mode, viewer, base, requestedTarget, deps, progress);
+  if (imageExports) deps.notify?.(`Waiting to export the ${MODE_LABEL[mode] ?? mode}: it starts when the image export under way ends.`);
+  const turn = imageExports ? imageExports.then(run, run) : run();
+  imageExports = turn;
+  const done = (): void => { if (imageExports === turn) imageExports = null; };
+  void turn.then(done, done);
+  return turn;
+}
+
+function renderAndSave(
+  mode: ExportMode,
+  viewer: Viewer,
+  base: string,
+  requestedTarget: string | null,
+  deps: ExportImageActionDeps,
+  progress: ExportImageProgress,
+): Promise<void> {
   const label = MODE_LABEL[mode] ?? mode;
   progress.setProgress(`Exporting ${label}…`);
   // Thread the active class-scope stamp so a filtered export carries the
@@ -127,9 +153,11 @@ export function exportImageAction(mode: ExportMode, deps: ExportImageActionDeps)
           console.warn('[image-export] world-file packaging failed — shipping bare PNG:', err);
         }
       }
-      triggerDownload(result.blob, `${base}-${mode}.png`);
+      triggerDownload(result.blob, `${base}-${result.notPlaced ? 'view-capture' : mode}.png`);
       recordUsage('export', mode);
       progress.setProgress(null);
+      if (result.worldFile) deps.notify?.('Saved the image without its world file: the placement could not be packaged.');
+      if (result.notPlaced) deps.notify?.(`Saved the view on screen, not a placed map image: ${result.notPlaced}.`);
     })
     .catch((err: unknown) => {
       recordUsage('error', 'export');

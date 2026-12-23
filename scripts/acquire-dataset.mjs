@@ -160,7 +160,7 @@ for (const rec of localFile !== null ? [] : selected) {
     continue;
   }
   if (rec.sha256 === 'not-fetched') {
-    problems.push(`${rec.id}: sourceSha256 is "not-fetched", which is legal only for storage: restricted.`);
+    problems.push(`${rec.id}: sourceSha256 is "not-fetched", which is legal only for storage: restricted or planned.`);
     continue;
   }
   if (rec.kind !== 'file') {

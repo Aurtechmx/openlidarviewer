@@ -54,6 +54,7 @@
  */
 
 import type { AnalyseContoursResult } from './analyseContours';
+import { sourceStepCap, sourceStepNote } from '../../io/sourceCoordinateStep';
 import { groundDensityText } from '../quality/demAccuracyStandards';
 import { analysedEveryPointRead, isSampledBasis, type AnalysedBasis } from '../export/analysedBasis';
 
@@ -248,6 +249,8 @@ export function bandLow(v: number, goodMax: number, fairMax: number): Supporting
 export const GROUND_FROM_SMRF_CAP = "ground for this run came from the SMRF filter, not the producer's class 2, so the surface carries lower confidence than one built from producer ground";
 /** The same caveat as one sentence, for the Dataset Story. */
 export const GROUND_FROM_SMRF_NOTE = 'G' + GROUND_FROM_SMRF_CAP.slice(1) + '.';
+/** Why a coarse source coordinate step limits a run, for the Dataset Story. */
+export { sourceStepNote };
 
 export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessment {
   const q = result.quality;
@@ -323,6 +326,10 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
   // report and the Dataset Story cannot call it Good.
   const groundFromSmrf = result.execution?.ground.source === 'smrf';
   if (groundFromSmrf) status = capStatus(status, 'Preview');
+  // Source coordinates held coarser than the budget limit every cell built from them.
+  const sourceStep = result.sourceStep;
+  const statusWithoutStep = status;
+  if (sourceStep) status = capStatus(status, 'Preview');
 
   // ── supporting metrics (real values, each with a plain rating) ────────
   const cov = describeCoverage(coverageMode);
@@ -417,6 +424,8 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
   // gated here.
   const partialStream = coverageMode === 'resident-only';
   if (seriouslyDeficient && !partialStream) status = capStatus(status, 'Limited');
+  // The source coordinate step is the only thing below Good.
+  const stepAlone = sourceStep !== undefined && statusWithoutStep === 'Good' && status === 'Preview';
 
   // ── reason (one plain line) ───────────────────────────────────────────
   const gateReason = q.reasons?.find((r) => r && r.trim().length > 0);
@@ -456,6 +465,7 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
     const gateCause = q.readiness === 'previewOnly' && caps.length === 0 ? /^Preview only: (.+?)\.?$/.exec(gateReason ?? '')?.[1] : undefined;
     if (gateCause) limiters.push(gateCause);
     limiters.push(...caps);
+    if (sourceStep) limiters.push(sourceStepCap(sourceStep));
     for (const m of supportingMetrics) {
       if (m.rating !== 'poor') continue;
       if (m.label === 'DTM quality') limiters.push(`DTM quality ${m.value} is rated poor`);
@@ -479,8 +489,10 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
       // Preview: the gate's own "Preview only: …" wording matches this tier
       // when the gate set Preview. A ready gate lowered by a cap here names
       // the cap; its only reason is a relief note, which caps nothing.
-      reason = (q.readiness === 'previewOnly' ? gateReason : undefined) ?? (caps.length > 0 ? capitalise(joinReasons(caps)) + '.' : 'Usable for inspection and measurement, not yet for terrain-product export.');
+      reason = stepAlone ? '' : (q.readiness === 'previewOnly' ? gateReason : undefined) ?? (caps.length > 0 ? capitalise(joinReasons(caps)) + '.' : 'Usable for inspection and measurement, not yet for terrain-product export.');
     }
+    // A sentence of its own: the step caps at Preview, so it is not why a surface is Limited.
+    if (sourceStep) reason = `${reason} ${sourceStepNote(sourceStep)}`.trimStart();
   }
 
   // ── EXPORT READINESS (surface verdict gated by georeferencing) ────────
@@ -514,7 +526,8 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
           ? 'DEM export, measurement and inspection'
           : 'terrain products, DEM export, measurement and inspection';
   } else if (status === 'Preview') {
-    bestFor = 'profile review, measurement and terrain inspection';
+    // Coarse source coordinates withhold horizontal distances, so measurement is not named.
+    bestFor = sourceStep ? 'profile review and terrain inspection' : 'profile review, measurement and terrain inspection';
   } else if (status === 'Limited') {
     bestFor = 'visual inspection only';
   } else {
@@ -545,7 +558,7 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
     status,
     exportReadiness,
     exportReason,
-    exportGaps: verdict.gaps,
+    exportGaps: sourceStep ? [...verdict.gaps.filter((g) => !(stepAlone && g === 'surface')), 'step'] : verdict.gaps,
     score,
     scoreKnown,
     reason,

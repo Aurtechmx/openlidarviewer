@@ -84,6 +84,32 @@ describe('the result toast', () => {
   });
 });
 
+describe('coordinates too coarse for the volume', () => {
+  const unresolved = 'not resolved: this file stores 32-bit coordinates about 0.5 m apart, too coarse for this figure; open a version with 64-bit or scaled integer coordinates to measure it';
+
+  it('gives the reason and no figure, and offers no Details', () => {
+    const show = vi.fn();
+    showLassoResult(show, { ...parts, unresolved }, { save: vi.fn(), again: vi.fn() });
+    const [text, actions] = show.mock.calls[0];
+    expect(text).toBe(`Lasso volume ${unresolved}. 48,210 points · sampled 40% · all depths along the ray.`);
+    expect(text).not.toMatch(/m³|m²/);
+    expect(actions.map((a: { label: string }) => a.label)).toEqual(['Save to session', 'Measure again']);
+  });
+
+  it('states the oblique view that the Top view button is for', () => {
+    const show = vi.fn();
+    const obliqueClause = ' · drawn in an oblique view (45° from straight down): raised points can fall outside the footprint, so draw in plan view for this volume';
+    showLassoResult(show, { ...parts, unresolved, obliqueClause }, { again: vi.fn(), topView: vi.fn() });
+    const [text, actions] = show.mock.calls[0];
+    expect(text).toBe(`Lasso volume ${unresolved}. 48,210 points · sampled 40% · all depths along the ray${obliqueClause}.`);
+    expect(actions.map((a: { label: string }) => a.label)).toEqual(['Top view']);
+  });
+
+  it('keeps the figures when the coordinates are fine enough', () => {
+    expect(lassoVolumeBriefText({ ...parts, unresolved: null })).toBe(lassoVolumeBriefText(parts));
+  });
+});
+
 describe('arm hint and pill', () => {
   it('desktop: how to finish and cancel, and the basis', () => {
     expect(lassoArmText('through-surfaces', false)).toBe('Lasso volume: drag around the area, release to measure. Esc cancels. Measures all depths along the ray.');

@@ -517,13 +517,13 @@ describe('what the completed attach leaves behind', () => {
     // annotations and views; the box and filters belong to the same session.
     const h = harness();
     const retireSceneState = vi.fn();
-    const viewer = h.deps.getViewer() as unknown as { measure: { clear?: () => void } };
-    viewer.measure.clear = vi.fn();
+    const viewer = h.deps.getViewer() as unknown as { measure: { reset?: () => void } };
+    viewer.measure.reset = vi.fn();
     markPendingSessionRestore(fakeFile('s.olvsession'));
     try {
       await openScan(fakeFile(), { ...h.deps, retireSceneState, importSession: vi.fn(async () => false) });
       await settle();
-      expect(viewer.measure.clear).toHaveBeenCalledTimes(1);
+      expect(viewer.measure.reset).toHaveBeenCalledTimes(1);
       expect(h.calls.annotateClear).toHaveBeenCalledTimes(1);
       expect(retireSceneState).toHaveBeenCalledTimes(1);
     } finally {
@@ -539,8 +539,8 @@ describe('what the completed attach leaves behind', () => {
     const annotations: Item[] = [{ id: 'a-session' }];
     const drop = (list: Item[]) => vi.fn((id: string) => { const k = list.findIndex((i) => i.id === id); if (k >= 0) list.splice(k, 1); return null; });
     const viewer = h.deps.getViewer() as unknown as Record<string, unknown>;
-    const clear = vi.fn(() => { measurements.length = 0; });
-    viewer.measure = { setLayerResolver: () => {}, claimUnowned: () => {}, clear, getMeasurements: () => measurements, removeMeasurement: drop(measurements) };
+    const reset = vi.fn(() => { measurements.length = 0; });
+    viewer.measure = { setLayerResolver: () => {}, claimUnowned: () => {}, reset, getMeasurements: () => measurements, removeMeasurement: drop(measurements) };
     viewer.annotate = { reset: h.calls.annotateClear, resetHistory: vi.fn(), getAnnotations: () => annotations, remove: drop(annotations), claimUnowned: () => {}, setLayerResolver: () => {}, setLayerPresence: () => {} };
     markPendingSessionRestore(fakeFile('s.olvsession'));
     const importSession = vi.fn(async () => {
@@ -553,7 +553,7 @@ describe('what the completed attach leaves behind', () => {
       await settle();
       expect(measurements.map((m) => m.id)).toEqual(['m-user']);
       expect(annotations.map((a) => a.id)).toEqual(['a-user']);
-      expect(clear).not.toHaveBeenCalled();
+      expect(reset).not.toHaveBeenCalled();
       expect(retireSceneState).toHaveBeenCalledTimes(1);
     } finally {
       clearPendingSessionRestore();
@@ -565,8 +565,8 @@ describe('what the completed attach leaves behind', () => {
     // screen is that import's, not the refused session's.
     const h = harness();
     const retireSceneState = vi.fn();
-    const viewer = h.deps.getViewer() as unknown as { measure: { clear?: () => void } };
-    viewer.measure.clear = vi.fn();
+    const viewer = h.deps.getViewer() as unknown as { measure: { reset?: () => void } };
+    viewer.measure.reset = vi.fn();
     markPendingSessionRestore(fakeFile('s.olvsession'));
     const importSession = vi.fn(async (_file: File, opts?: { since?: number }) => {
       expect(opts?.since).toEqual(expect.any(Number));
@@ -577,7 +577,7 @@ describe('what the completed attach leaves behind', () => {
       await openScan(fakeFile(), { ...h.deps, retireSceneState, importSession });
       await settle();
       expect(importSession).toHaveBeenCalledWith(expect.anything(), { reapply: true, since: expect.any(Number) });
-      expect(viewer.measure.clear).not.toHaveBeenCalled();
+      expect(viewer.measure.reset).not.toHaveBeenCalled();
       expect(h.calls.annotateClear).not.toHaveBeenCalled();
       expect(retireSceneState).not.toHaveBeenCalled();
     } finally {
@@ -619,16 +619,16 @@ describe('what the completed attach leaves behind', () => {
 
     it('is offered to a scan opened beside another, and the open work is left alone', async () => {
       const h = harness();
-      const viewer = h.deps.getViewer() as unknown as { clouds: () => unknown[]; measure: { clear?: () => void } };
+      const viewer = h.deps.getViewer() as unknown as { clouds: () => unknown[]; measure: { reset?: () => void } };
       viewer.clouds = () => ['beside', 'cloud-1'];
-      viewer.measure.clear = vi.fn();
+      viewer.measure.reset = vi.fn();
       const importSession = vi.fn(async () => false);
       keepSessionForItsScan(waiting);
       try {
         await openScan(fakeFile(), { ...h.deps, importSession });
         await settle();
         expect(importSession).toHaveBeenCalledWith(waiting, { awaiting: expect.any(Number) });
-        expect(viewer.measure.clear).not.toHaveBeenCalled();
+        expect(viewer.measure.reset).not.toHaveBeenCalled();
         expect(h.calls.annotateClear).not.toHaveBeenCalled();
         expect(h.calls.bookmarksClear).not.toHaveBeenCalled();
       } finally {
@@ -660,16 +660,16 @@ describe('what the completed attach leaves behind', () => {
       }
     });
 
-    it('offers held work only when the waiting session did not apply', async () => {
+    it('offers the held work that is left once the waiting session was applied or refused', async () => {
       for (const applied of [true, false]) {
         const h = harness();
         const restoreHeldWork = vi.fn(async () => 0);
         holdSessionWork({ upAxis: 'z', projectOrigin: [0, 0, 0], layers: [], measurements: [{ id: 'm' } as never], annotations: [] });
         keepSessionForItsScan(waiting);
         try {
-          await openScan(fakeFile(), { ...h.deps, restoreHeldWork, importSession: vi.fn(async () => applied) });
+          await openScan(fakeFile(), { ...h.deps, restoreHeldWork, importSession: vi.fn(async () => { expect(restoreHeldWork).not.toHaveBeenCalled(); return applied; }) });
           await settle();
-          expect(restoreHeldWork).toHaveBeenCalledTimes(applied ? 0 : 1);
+          expect(restoreHeldWork).toHaveBeenCalledTimes(1);
         } finally {
           replaceWaitingSessions();
           clearPendingSessionRestore();
@@ -1049,7 +1049,7 @@ describe('a static open over a stream with static layers open', () => {
     const added: string[] = [];
     h.calls.addCloud.mockImplementation(() => { h.trace.push('addCloud'); added.push('cloud-1'); return 'cloud-1'; });
     viewer.clouds = () => [...statics, ...added];
-    viewer.measure = { setLayerResolver: () => {}, clear: vi.fn(() => { measurements.length = 0; }), getMeasurements: () => measurements, removeMeasurement: drop(measurements), claimUnowned: claim(measurements) };
+    viewer.measure = { setLayerResolver: () => {}, reset: vi.fn(() => { measurements.length = 0; }), getMeasurements: () => measurements, removeMeasurement: drop(measurements), claimUnowned: claim(measurements) };
     viewer.annotate = { reset: h.calls.annotateClear, resetHistory: vi.fn(), getAnnotations: () => annotations, remove: drop(annotations), claimUnowned: claim(annotations), setLayerResolver: () => {}, setLayerPresence: () => {} };
     viewer.reconfigureForClouds = vi.fn();
     // The scope is read while the question is open, before anything is removed.
@@ -1159,15 +1159,15 @@ describe('a cancel while the replace question is pending', () => {
     viewer.hasStreamingCloud = true;
     viewer.clouds = () => [];
     viewer.reconfigureForClouds = vi.fn();
-    const clear = vi.fn();
-    viewer.measure = { setLayerResolver: () => {}, clear, getMeasurements: () => [{ id: 'm1' }], removeMeasurement: () => null, claimUnowned: () => {} };
+    const reset = vi.fn();
+    viewer.measure = { setLayerResolver: () => {}, reset, getMeasurements: () => [{ id: 'm1' }], removeMeasurement: () => null, claimUnowned: () => {} };
     const replaceGuard = vi.fn(async () => { h.fireCancel(); return 'replace' as const; });
     const deps: OpenScanDeps = { ...h.deps, replaceGuard, retireSceneState: vi.fn() };
     await openScan(fakeFile('new.las'), deps);
     expect(replaceGuard).toHaveBeenCalledTimes(1);
     expect(h.calls.addCloud).not.toHaveBeenCalled();
     expect(h.calls.closeStreaming).not.toHaveBeenCalled();
-    expect(clear).not.toHaveBeenCalled();
+    expect(reset).not.toHaveBeenCalled();
     expect(h.calls.annotateClear).not.toHaveBeenCalled();
     expect(h.calls.bookmarksClear).not.toHaveBeenCalled();
     expect(deps.retireSceneState).not.toHaveBeenCalled();

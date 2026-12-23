@@ -15,7 +15,7 @@ function setup() {
   const viewer = {
     navMode: 'orbit', orthographic: false, handPanEnabled: true,
     setStandardView(view: string) { calls.push(`view:${view}`); this.navMode = 'orbit'; return true; },
-    setOrthographic(on: boolean) { calls.push(`ortho:${on}`); this.orthographic = on; return true; },
+    setOrthographic(on: boolean) { calls.push(`ortho:${on}`); this.orthographic = on; },
     setMode(mode: string) { calls.push(`mode:${mode}`); this.navMode = mode; },
     // The ViewCube's turn-in-place: keeps pivot and distance, so it never refits.
     orientView(dir: readonly number[]) { calls.push(`orient:${dir.map((d) => Math.round(d * 100) / 100).join(',')}`); this.navMode = 'orbit'; return true; },

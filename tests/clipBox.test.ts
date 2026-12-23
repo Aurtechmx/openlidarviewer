@@ -131,6 +131,14 @@ describe('clipFromBoxMeasurement', () => {
     expect(clipFromBoxMeasurement(boxM([0, 0, 0], [1, 1, 1]), { activeLayerId: null, layerCount: 0 }).ok).toBe(false);
   });
 
+  it('takes a box owned by, or with a corner picked on, the open streamed scan', () => {
+    const ctx = { activeLayerId: 'L1', streamLayerId: 'preview-x', layerCount: 1 };
+    expect(clipFromBoxMeasurement(boxM([0, 0, 0], [1, 1, 1], { owner: { layerId: 'preview-x' } }), ctx).ok).toBe(true);
+    expect(clipFromBoxMeasurement(boxM([0, 0, 0], [1, 1, 1], { owner: { layerId: 'L2' }, pickLayers: ['preview-x'] }), ctx).ok).toBe(true);
+    expect(clipFromBoxMeasurement(boxM([0, 0, 0], [1, 1, 1], { owner: { layerId: 'preview-y' } }), ctx).ok).toBe(false);
+    expect(clipFromBoxMeasurement(boxM([0, 0, 0], [1, 1, 1], { owner: { layerId: 'preview-x' } }), { ...ctx, streamLayerId: null }).ok).toBe(false);
+  });
+
   it('is an independent copy both ways', () => {
     const a: Vec3 = [0, 0, 0];
     const b: Vec3 = [1, 1, 1];

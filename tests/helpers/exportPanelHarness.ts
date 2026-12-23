@@ -75,6 +75,11 @@ export class FakeEl {
     for (const c of this.children) out.push(...c.findByClass(cls));
     return out;
   }
+  /** The first descendant a `.class` selector names. */
+  querySelector(selector: string): FakeEl | null {
+    return this.findByClass(selector.replace(/^\./, ''))[0] ?? null;
+  }
+  focus(): void { /* no focus to track */ }
   /** Hidden by the global utility class, however it was applied. */
   get hidden(): boolean {
     return this.classList.contains('olv-hidden') || this.className.split(/\s+/).includes('olv-hidden');

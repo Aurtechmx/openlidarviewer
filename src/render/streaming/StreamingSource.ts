@@ -28,7 +28,6 @@ import type { ChunkDecodeMetadata, DecodedChunk } from '../../io/copc/copcChunkD
 import type { PntsDecodeMetadata } from '../../io/tiles3d/pntsDecode';
 import type { OlvClassOrigin } from '../../io/olvDeclaration';
 import type { SourceFloat32Step } from '../../model/PointCloud';
-export { streamedSpectral } from '../../io/sourceSpectral';
 import type { StreamingNode } from './StreamingNode';
 import type { NodeCounts, StreamingNodeStore } from './StreamingNodeStore';
 

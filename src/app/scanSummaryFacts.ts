@@ -95,7 +95,7 @@ export function gatherScanStoryInputs(src: ScanStorySources): ScanStoryInputs {
     pointCount,
     areaM2,
     surfaceTier: facts?.surfaceTier,
-    products: facts?.products, dataAreaM2: facts?.dataAreaM2, dataAreaScanCount: facts?.dataAreaScanCount, terrainExportReadiness: facts?.exportReadiness, terrainBasisNote: facts?.basisNote, terrainBasisHold: facts?.basisHold, terrainBasisTruncatedScans: facts?.basisTruncatedScans, terrainBasisStream: basisStreamOf(cloud, streaming, src.streamDecoderOnly()), terrainStaleNote: facts?.staleNote, terrainVerdictNote: facts?.verdictNote, noContourReason: facts?.noContourReason,
+    products: facts?.products, dataAreaM2: facts?.dataAreaM2, dataAreaScanCount: facts?.dataAreaScanCount, terrainExportReadiness: facts?.exportReadiness, terrainBasisNote: facts?.basisNote, terrainBasisHold: facts?.basisHold, terrainBasisTruncatedScans: facts?.basisTruncatedScans, terrainBasisStream: basisStreamOf(cloud, streaming, src.streamDecoderOnly()), terrainStaleNote: facts?.staleNote, terrainVerdictNote: facts?.verdictNote, sourceStepCap: facts?.sourceStepCap, noContourReason: facts?.noContourReason,
     ...densityStoryFields(di?.density),
     groundVisibility: di?.groundVisibility.bucket,
     ...storyCoverageFields(di?.coverage.bucket, cloud, streaming, facts?.runCoverage),

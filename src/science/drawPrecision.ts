@@ -172,6 +172,8 @@ export interface DrawPrecisionUnit {
    * horizontal factor, which is only a fallback for an undeclared vertical.
    */
   readonly verticalScaleInvalid?: boolean;
+  /** The Mercator grid whose units are not ground metres, named as the reason the bound is ungraded. */
+  readonly mercatorGrid?: string;
 }
 
 /** The unit facts of a spatial context, as the shape {@link drawPrecisionUnitOf} reads. */
@@ -179,6 +181,7 @@ export interface DrawPrecisionUnitFacts {
   readonly linearUnitToMetres: number;
   readonly verticalUnitToMetres?: number;
   readonly verticalScaleState: 'valid' | 'absent' | 'invalid';
+  readonly mercatorGrid?: string;
 }
 
 /**
@@ -196,6 +199,7 @@ export function drawPrecisionUnitOf(
     linearUnitToMetres: ctx.linearUnitToMetres,
     verticalUnitToMetres: opts.zUp ? ctx.verticalUnitToMetres : undefined,
     verticalScaleInvalid: ctx.verticalScaleState === 'invalid',
+    ...(ctx.mercatorGrid !== undefined ? { mercatorGrid: ctx.mercatorGrid } : {}),
   };
 }
 
@@ -244,6 +248,7 @@ export function evaluateDrawPrecision(
       tauMetres: null,
       reason: verticalInvalid
         ? 'the vertical unit could not be interpreted'
+        : unit.mercatorGrid !== undefined ? `${unit.mercatorGrid} grid units are not ground metres`
         : mixedUnits ? 'horizontal and vertical units differ' : 'no linear unit declared',
     };
   }

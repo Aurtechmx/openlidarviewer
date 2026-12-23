@@ -18,7 +18,7 @@ import type { ReportFinding } from '../render/measure/reportManifest';
 import type { GeoExportContext } from './reportExport';
 import { creditsOfLayers } from '../model/sourceCredit';
 import { framesOfApp, resolveOwnerFrame, type AppFrameSource, type ExportFrame, type OwnerRef } from './measurementExportFrame';
-import { measurementsOwnedByActive, ownershipOf, partitionSessionWork, type OwnershipView } from './measurementOwnership';
+import { measurementsOwnedByActive, ownershipOf, partitionSessionWork, streamLayersOf, type OwnershipView } from './measurementOwnership';
 
 import { activeScanBasisOf, type ActiveScanBasis } from './measurementScanHooks';
 import { appToast } from '../ui/panelChrome';
@@ -331,7 +331,7 @@ function sharedUp(measurements: readonly Measurement[], snap: MeasureSnapshot): 
 function ownershipViewFor(deps: MeasurementExportActionDeps): OwnershipView {
   const layers = deps.layers ? exportLayersOf(deps.layers.view, deps.layers.stableIdFor) : [];
   const activeViewerId = deps.frameSource ? deps.frameSource.activeId() : layers.length === 1 ? layers[0]!.viewerId : null;
-  return { layers: layers.map((l) => ({ viewerId: l.viewerId, stableId: l.stableId, name: l.name })), activeViewerId };
+  return { layers: [...layers.map((l) => ({ viewerId: l.viewerId, stableId: l.stableId, name: l.name })), ...streamLayersOf(deps.layers?.view.streamingCloud)], activeViewerId };
 }
 
 /**
@@ -352,12 +352,17 @@ function exportableMeasurements(
   deps: MeasurementExportActionDeps,
 ): { kept: Measurement[]; withheld: string | null } | { kept: null } {
   const view = ownershipViewFor(deps);
-  const { keep } = partitionSessionWork(measurements, view);
+  // Beside a static layer the stream is in a frame of its own, which these files cannot hold.
+  const onStream = (m: Measurement): boolean => { const v = ownershipOf(m, view); return v.kind === 'other' && v.stream === true; };
+  const keep = partitionSessionWork(measurements, view).keep.filter((m) => !onStream(m));
   if (keep.length === measurements.length) return { kept: keep, withheld: null };
   const left = measurements.filter((m) => !keep.includes(m));
   if (keep.length > 0) return { kept: keep, withheld: measurementsOwnedByActive(left, view).withheld };
   const shared = left.filter((m) => ownershipOf(m, view).kind === 'ambiguous').length;
-  if (shared > 0) {
+  const streamed = left.filter(onStream).length;
+  if (streamed > 0) {
+    deps.refuse?.(`Not exported: ${streamed} ${streamed === 1 ? 'measurement was' : 'measurements were'} taken on a scan streamed beside other scans. Close the other scans, then export again.`);
+  } else if (shared > 0) {
     deps.refuse?.(`Not exported: ${shared} ${shared === 1 ? 'measurement names' : 'measurements name'} a scan that more than one open scan matches. Close all but one of those scans, then export again.`);
   } else {
     const closed = left.length;

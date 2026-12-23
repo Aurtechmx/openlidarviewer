@@ -2042,6 +2042,18 @@ button:disabled { cursor: not-allowed; }
   opacity: 1;
   pointer-events: none;
 }
+/* While a modal dialog is open a message sits at the top edge. panelChrome.ts
+   sets data-clear when it was raised with or over the dialog, or fits there
+   without covering it. Otherwise it waits, as a suggestion with a button does,
+   and its timer waits with it. */
+body:has(:not(.olv-hidden, .olv-bc-hidden) > [aria-modal="true"]) .olv-lasso-toast {
+  top: calc(env(safe-area-inset-top) + var(--space-xs)) !important; bottom: auto !important;
+  left: 50% !important; right: auto !important; transform: translateX(-50%) !important;
+  width: max-content;
+  max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)) !important;
+  padding-block: var(--space-sm);
+}
+body:has(:not(.olv-hidden, .olv-bc-hidden) > [aria-modal="true"]) .olv-lasso-toast:not([data-clear]) { visibility: hidden; }
 .olv-lasso-toast.olv-visible .olv-lasso-toast-action {
   pointer-events: auto;
 }
@@ -5198,7 +5210,7 @@ body:has(.olv-colorbar.olv-colorbar-floating) .olv-project-card {
 /* Review package: the side panel and the create dialog. */
 .olv-review-panel {
   position: fixed; top: var(--space-xl); right: var(--space-xl); bottom: var(--space-xl);
-  width: min(420px, calc(100vw - 2 * var(--space-xl))); z-index: var(--z-dock);
+  width: min(var(--olv-review-panel-width), calc(100vw - 2 * var(--space-xl))); z-index: var(--z-dock);
   display: flex; flex-direction: column;
   background: var(--panel); color: var(--text);
   border: 0.5px solid var(--hairline); border-radius: var(--radius-md);
@@ -5213,6 +5225,7 @@ body:has(.olv-colorbar.olv-colorbar-floating) .olv-project-card {
 .olv-review-source, .olv-review-finding {
   display: flex; flex-direction: column; gap: var(--space-xs);
   padding: var(--space-sm) 0; border-top: 0.5px solid var(--hairline);
+  font-size: var(--text-sm);
 }
 .olv-review-status { font-size: var(--text-sm); }
 .olv-review-bad { color: var(--warn); }
@@ -5235,6 +5248,7 @@ body:has(.olv-colorbar.olv-colorbar-floating) .olv-project-card {
   padding: var(--space-md) var(--space-lg); border-top: 0.5px solid var(--hairline);
 }
 .olv-review-dialog { display: flex; flex-direction: column; gap: var(--space-md); max-height: 70vh; overflow-y: auto; }
+.olv-review-dialog h3 { margin: 0; font-size: var(--text-sm); font-weight: 600; }
 .olv-review-dialog-field { display: flex; flex-direction: column; gap: var(--space-xs); font-size: var(--text-sm); }
 .olv-review-dialog-field input, .olv-review-dialog-finding select {
   background: var(--hover-wash); color: var(--text);
@@ -5245,7 +5259,7 @@ body:has(.olv-colorbar.olv-colorbar-floating) .olv-project-card {
 .olv-review-panel [hidden], .olv-review-dialog [hidden], .olv-anno-attach-list[hidden] { display: none; }
 .olv-review-dialog-finding { display: flex; flex-direction: column; gap: var(--space-xs); padding: var(--space-xs) 0; }
 .olv-review-dialog-note { font-size: var(--text-xs); color: var(--text-dim); }
-@media (max-width: 640px) {
+@media (max-width: 767px) {
   .olv-review-panel { top: auto; left: var(--space-sm); right: var(--space-sm); bottom: var(--space-sm); width: auto; max-height: 75vh; }
 }
 .olv-ground-summary { margin: 0; padding-left: var(--space-lg); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
@@ -5268,6 +5282,8 @@ body:has(.olv-colorbar.olv-colorbar-floating) .olv-project-card {
      restrained clamp keeps the viewport dominant at laptop widths. Single source
      for the right grabber-tab offset so it can't drift from the rail. */
   --olv-right-rail-width: clamp(288px, 23vw, 340px);
+  /* The review drawer (70-measurement-panels.css), at the right edge above the rail. */
+  --olv-review-panel-width: 420px;
 }
 
 /* Even width + clear the REAL dock height. --olv-dock-clear is measured by
@@ -5699,6 +5715,21 @@ body:has(.olv-anno-editor:not(.olv-hidden)) .olv-toast.olv-recovery-notice { dis
     max-width: clamp(240px, calc(100vw - 46px - var(--olv-rail-width) - var(--olv-right-rail-width)), 360px);
   }
   body:has(.olv-left-panels.olv-rail-collapsed) .olv-toast.olv-recovery-notice { left: 16px; }
+}
+/* With the review drawer open the notice ends 8 px left of it, so the drawer's
+   buttons stay clear. It narrows to 240 px first, then moves left over the rail.
+   On a phone the drawer is a bottom sheet and the notice sits above it. */
+@media (min-width: 768px) {
+  body:has(.olv-review-panel) .olv-toast.olv-recovery-notice {
+    --olv-notice-end: calc(100vw - var(--olv-review-panel-width) - var(--space-xl) - 8px);
+    max-width: min(360px, calc(var(--olv-notice-end) - 16px));
+  }
+}
+@media (min-width: 768px) and (min-height: 501px) {
+  body:has(.olv-review-panel) .olv-toast.olv-recovery-notice {
+    left: min(calc(16px + 14px + var(--olv-rail-width)), calc(var(--olv-notice-end) - 240px));
+    max-width: clamp(240px, calc(var(--olv-notice-end) - 16px - 14px - var(--olv-rail-width)), 360px);
+  }
 }
 /* 73-desktop-workspace.css — the desktop left-rail workspace.
    A Data · Work · Analyse · Output segmented tab strip over four mode hosts,
@@ -7746,7 +7777,8 @@ body:has(.olv-anno-editor:not(.olv-hidden)) .olv-toast.olv-recovery-notice { dis
 .olv-ap-badge.olv-anno-warning { background: var(--rating-good); color: #06121a; }
 .olv-ap-badge.olv-anno-issue { background: var(--rating-weak); color: #06121a; }
 .olv-ap-name {
-  flex: 1; min-width: 0; text-align: left; font-size: var(--text-xs); color: var(--text);
+  /* The basis keeps the title readable: the cells after it wrap first. */
+  flex: 1 1 96px; min-width: 0; text-align: left; font-size: var(--text-xs); color: var(--text);
   font-family: var(--font); background: none; border: none; padding: var(--space-2xs) 0;
   cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
@@ -8028,7 +8060,6 @@ body:has(.olv-anno-editor:not(.olv-hidden)) .olv-toast.olv-recovery-notice { dis
 
 @media (max-width: 767px) {
   .olv-help-card { width: 100%; }
-  .olv-help-close { min-height: 44px; }
   .olv-help-term { flex-basis: 78px; }
 }
 
@@ -8228,6 +8259,8 @@ body:has(.olv-anno-editor:not(.olv-hidden)) .olv-toast.olv-recovery-notice { dis
   font: inherit; font-size: var(--text-xs); font-weight: 500;
   padding: var(--space-md) var(--space-2xl); border-radius: var(--radius-sm); cursor: pointer;
 }
+/* Inside a row or a list, where the full padding is too tall. */
+.olv-modal-btn-small { padding: var(--space-xs) var(--space-md); }
 /* Quiet secondary — Cancel. */
 .olv-modal-cancel {
   color: var(--text-dim); background: rgba(255, 255, 255, 0.04); border: 0.5px solid var(--hairline);
@@ -8268,6 +8301,9 @@ body:has(.olv-anno-editor:not(.olv-hidden)) .olv-toast.olv-recovery-notice { dis
 @media (max-width: 767px) {
   .olv-modal { width: 100%; }
   .olv-modal-btn { min-height: 44px; }
+  .olv-modal-x::before { width: 44px; height: 44px; }
+  /* Dialogs with their own buttons: batch convert, shortcuts, workflow recorder, help, report check. */
+  .olv-bc-close, .olv-shortcuts-close, .olv-wfc-close, .olv-help-close, .olv-verify-backdrop button { min-width: 44px; min-height: 44px; }
   /* Touch-sized confirm buttons (>= 44px tap target). */
   .olv-confirm-cancel, .olv-confirm-ok {
     min-height: 44px;
@@ -8284,6 +8320,9 @@ body:has(.olv-anno-editor:not(.olv-hidden)) .olv-toast.olv-recovery-notice { dis
     display: inline-flex; align-items: center; justify-content: center;
   }
   .olv-modal-btn { min-height: 44px; }
+  .olv-modal-x::before { width: 44px; height: 44px; }
+  /* Dialogs with their own buttons: batch convert, shortcuts, workflow recorder, help, report check. */
+  .olv-bc-close, .olv-shortcuts-close, .olv-wfc-close, .olv-help-close, .olv-verify-backdrop button { min-width: 44px; min-height: 44px; }
   .olv-modal-input { font-size: var(--text-xl); }
   .olv-modal-check { width: 24px; height: 24px; }
   .olv-modal-field:has(> .olv-modal-check) > .olv-modal-label {
@@ -10365,6 +10404,7 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
   content: ''; position: absolute; inset: 3.5px; border-radius: 50%;
   background: var(--accent);
 }
+@media (prefers-reduced-motion: reduce) { .olv-analyse-xhair { animation: none; } }
 @keyframes olv-xhair-in { from { opacity: 0; transform: translate(-50%, -50%) scale(0.6); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
 /* Hover affordance: a faint ring signals the raster is interactive. */
 .olv-analyse-raster.is-samplable:hover { outline: 1px solid var(--accent-soft); outline-offset: -1px; }
@@ -11708,7 +11748,7 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
   border-color: transparent;
 }
 .olv-cs-ladder-row.is-blocked .olv-cs-ladder-mark {
-  color: #fff;
+  color: var(--on-accent);
   background: var(--rating-blocked, #d24b4b);
   border-color: transparent;
 }
@@ -13090,6 +13130,9 @@ body.olv-cvd .olv-layerhealth-report-line[data-status="warn"] { color: #e69f00; 
       color 180ms ease-out,
       box-shadow 180ms ease-out,
       transform 150ms ease-out;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .olv-msheet-tab { transition: none; }
   }
   /* The active marker is a short straight bar under the label, drawn the same
      way the active dock tool draws its own. An `inset` box-shadow followed the

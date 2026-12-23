@@ -40,6 +40,8 @@ export interface AnnotationGeoref {
   crs?: string;
   /** The picked cloud object, so the owner can be resolved from it. Not stored. */
   pickedCloud?: unknown;
+  /** The streamed source object the point was picked on, for the same use. Not stored. */
+  pickedStream?: unknown;
 }
 
 /**
@@ -107,7 +109,7 @@ export function streamedAnnotationGeoref(
 ): AnnotationGeoref | undefined {
   if (!stream) return undefined;
   const [ox, oy, oz] = stream.renderOrigin;
-  const georef: AnnotationGeoref = { worldPosition: { x: local.x + ox, y: local.y + oy, z: local.z + oz }, layerId: stream.name };
+  const georef: AnnotationGeoref = { worldPosition: { x: local.x + ox, y: local.y + oy, z: local.z + oz }, layerId: stream.name, pickedStream: stream };
   if (resolvedCrsLabel) georef.crs = resolvedCrsLabel;
   return georef;
 }

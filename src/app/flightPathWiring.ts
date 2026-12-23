@@ -7,13 +7,11 @@
  */
 import type { Viewer } from '../render/Viewer';
 import type { CrsService } from '../geo/CrsService';
-import { resolveLayerCrs } from '../geo/CrsService';
-import { cloudUpAxisIndex } from '../render/layerUpRegistry';
 import { registerFlightPathReplacer } from '../lazyChunks';
 import { readFlightPath, type FlightPath } from '../io/flightPathCsv';
 import type { SessionFlightPath } from '../io/session';
 import { placeFlightPath } from './flightPathPlacement';
-import type { ScanFrame } from './imageLayerPlacement';
+import { activeScanFrame } from './activeScanFrame';
 import { FlightPathOverlay } from '../render/FlightPathOverlay';
 import { openFlightPathDialog } from '../ui/flightPathDialog';
 
@@ -36,30 +34,10 @@ let shellRef: FlightPathShell | null = null;
 
 const count = (n: number): string => n.toLocaleString('en-US');
 
-function frameOf(shell: FlightPathShell): { frame: ScanFrame | null; worldBounds: [number, number, number, number] | null } {
-  const id = shell.activeScanId();
-  const cloud = id ? shell.viewer.getCloud(id) : undefined;
-  if (!id || !cloud) return { frame: null, worldBounds: null };
-  const offset = shell.viewer.layerProjectOffset(id) ?? [0, 0, 0];
-  const b = cloud.bounds();
-  const o = cloud.sourceOrigin;
-  return {
-    frame: {
-      crs: resolveLayerCrs(shell.crsService, cloud),
-      sourceOrigin: o,
-      layerOffset: offset,
-      upAxis: cloudUpAxisIndex(cloud) === 2 ? 'z' : 'y',
-      sceneMinZ: b.min[2] + offset[2],
-      sceneMaxZ: b.max[2] + offset[2],
-    },
-    worldBounds: [b.min[0] + o[0], b.min[1] + o[1], b.max[0] + o[0], b.max[1] + o[1]],
-  };
-}
-
 /** Place the held path against the active scan and return its status line. */
 function place(shell: FlightPathShell, h: Held): string {
-  const { frame, worldBounds } = frameOf(shell);
-  const p = placeFlightPath(h.path, frame, worldBounds);
+  const at = activeScanFrame(shell);
+  const p = placeFlightPath(h.path, at?.frame ?? null, at?.worldBounds ?? null);
   if (!p.ok) {
     h.overlay.hide();
     h.status = `${h.name}: not drawn. ${p.reason}`;

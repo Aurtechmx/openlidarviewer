@@ -36,7 +36,7 @@ import { PURPOSE_META } from '../src/terrain/contourStudio/contourStudioPurpose'
 import { EVIDENCE_REGISTRY } from '../src/validation/evidenceRegistry';
 import { MAP_STATES, MEASUREMENTS, mapInput } from './helpers/mapSheetStates';
 import { BASIS_MATRIX } from './helpers/basisMatrix';
-import { analysedBasisLine } from '../src/terrain/export/analysedBasis';
+import { analysedBasisLine, upAxisLine } from '../src/terrain/export/analysedBasis';
 
 const loadFont = async (n: string): Promise<Uint8Array> => new Uint8Array(await readFile(join(process.cwd(), 'src', 'export', 'sheetKit', 'fonts', n)));
 const FOREIGN: ExportLocale[] = EXPORT_LANGUAGES.filter((l) => l.id !== 'en').map((l) => ({ lang: l.id, numberStyle: l.numberStyle }));
@@ -135,6 +135,15 @@ describe('numbers', () => {
     expect(en.some((t) => /^\d+,\d+% measured/.test(t))).toBe(true);
   }, 240_000);
 
+  it('contour labels follow the number style', async () => {
+    const z = { ...mapInput().model, intervalM: 0.5 };
+    const labels = async (numberStyle: 'point' | 'comma') => (await drawn(mapInput({ model: z as never, locale: { lang: 'de', numberStyle } }))).ts.filter((t) => t.rotated && !/[EN]$/.test(t.text)).map((t) => t.text);
+    const comma = await labels('comma'), point = await labels('point');
+    expect(comma.length).toBeGreaterThan(0);
+    for (const t of comma) expect(t).toMatch(/^\d+,\d+$/);
+    for (const t of point) expect(t).toMatch(/^\d+\.\d+$/);
+  }, 240_000);
+
   it('the scale ratio does not depend on the machine it was made on', async () => {
     const spy = vi.spyOn(Number.prototype, 'toLocaleString').mockReturnValue('2.500');
     const { ts } = await drawn(mapInput({ locale: { lang: 'fr', numberStyle: 'comma' } }));
@@ -174,6 +183,41 @@ describe('the document', () => {
   }, 240_000);
 });
 
+/** A grid bearing with its true bearing and the angle between the norths: east, west and none. */
+const TRUE_NORTH_VALUES = [1.29, -1.29, 0].map((c) => `40.090 m · ${formatFramedBearing(0, 'grid', c)}`);
+/** Every form of the up axis line. */
+const UP_AXIS_LINES = (['z', 'y'] as const).flatMap((up) => (['detected', 'crs', 'specification'] as const)
+  .map((basis) => `Up axis: ${upAxisLine({ analysedPointCount: 1, declaredPointCount: 1, coverage: 'full', loadStride: null, upAxis: { up, basis } } as never)}`));
+
+describe('the bearings and the up axis', () => {
+  for (const locale of FOREIGN) it(`${locale.lang} has no English word`, () => {
+    const w = mapSheetWords(locale);
+    for (const v of TRUE_NORTH_VALUES) expect(w.value(v), v).not.toMatch(/true|\bfrom\b|\bof\b|\bgrid\b/);
+    for (const v of UP_AXIS_LINES) expect(w.translate(v), v).not.toMatch(/\bfrom\b|\bmetadata\b|\bspecification|\bsystem\b|layout|rotated|detected/);
+  });
+  it('German and Spanish name true north as the north arrow does', () => {
+    const [east, west, same] = TRUE_NORTH_VALUES;
+    const de = mapSheetWords({ lang: 'de', numberStyle: 'comma' }), es = mapSheetWords({ lang: 'es', numberStyle: 'point' });
+    expect(de.value(east!)).toBe('40,090 m · 000° Gitter · 359° geogr. N · Geogr. N 1,29° östlich von Gitter-N');
+    expect(de.value(same!)).toBe('40,090 m · 000° Gitter · 000° geogr. N · Geogr. N 0,00° von Gitter-N');
+    expect(es.value(west!)).toBe('40.090 m · 000° cuadrícula · 001° N verdadero · N verdadero 1.29° al oeste del N cuadr.');
+    expect(de.translate('Up axis: Z (from metadata: format specification)')).toBe('Hochachse: Z (aus den Metadaten: Formatspezifikation)');
+  });
+  it('are printed on the sheet in its language', async () => {
+    const p = MAP_STATES.ready!.provenance!;
+    const { ts, missed } = await drawn(mapInput({
+      ...MAP_STATES.ready, locale: { lang: 'de', numberStyle: 'comma' },
+      measurements: [{ ...MEASUREMENTS[2]!, value: TRUE_NORTH_VALUES[2]! }],
+      provenance: { ...p, analysedBasis: { ...p.analysedBasis!, upAxis: { up: 'z', basis: 'specification' } } } as never,
+    }));
+    const all = ts.map((t) => t.text).join(' ');
+    expect(missed).toEqual([]);
+    expect(all).toContain('Hochachse: Z (aus den Metadaten:');
+    expect(all).not.toMatch(/\btrue\b|from metadata|von Gitter$/);
+    expect(all).toContain('Geogr. N 0,00° von Gitter-N');
+  }, 240_000);
+});
+
 describe('the sentences other modules write', () => {
   const volume = (over: object): VolumeRecord => ({ interpolatedFraction: 0.31, excludedFraction: 0.04, ...over }) as never;
   const scope = { sourceComplete: true, sampled: false, streaming: false };
@@ -197,6 +241,7 @@ describe('the sentences other modules write', () => {
     ...[0.3, 40, 4000].flatMap((v) => (['metric', 'imperial'] as const).flatMap((u) => [formatLength(v, u), formatArea(v * 1000, u), formatVolume(v, u), formatProfileHeadline(v, -1, 3, u), formatBoxHeadline(v, 2, 1, 4, u)])),
     formatBoxHeadline(3, 2, Number.NaN, Number.NaN, 'metric'), formatBoxHeadline(3, 2, 1, Number.NaN, 'metric'), formatBoxHeadline(3, 2, 1, 6, 'metric', formatUnitUnverified, formatUnitUnverified),
     formatArmAngle(Number.NaN), `${formatGrade(Number.POSITIVE_INFINITY)} · 90.0°`, `3 m · ${formatFramedBearing(42, 'grid')}`, `3 m · ${formatFramedBearing(42, 'local')}`,
+    ...TRUE_NORTH_VALUES,
     `${formatUnitUnverified(12.5)} footprint · cut/fill —`,
     ...reasons.flatMap((gridAuthorityReason) => [`3 m² · ${volumeWithheldClause(volume({ gridAuthorityReason }))}`, ...volumeCaveatClauses(volume({ gridAuthority: 'preview', gridAuthorityReason }))]),
     volumeWithheldClause(volume({})), ...volumeCaveatClauses(volume({ interpolatedFraction: 0.1, gridAuthority: 'preview' })),
@@ -217,6 +262,7 @@ describe('the sentences other modules write', () => {
     volumeBaseLevelClause('101.20 m', true), volumeBaseLevelClause('3 (unit unverified)', false),
     ...Object.values(MAP_STATES).flatMap((s) => (s.purpose ? purposeAppendixContent(s.purpose, mapInput(s), { hillshade: true, tint: false }).settings.flatMap(([k, v]) => [k, v]) : [])),
     // Every form of the basis line, a clipped run's included, as the sheet writes it.
+    ...UP_AXIS_LINES,
     ...BASIS_MATRIX.map((b) => `Analysed basis: ${analysedBasisLine(b)}`),
   ];
   for (const locale of FOREIGN) it(locale.lang, () => {

@@ -268,7 +268,8 @@ export function spacingRowFor(
     // would be latitude-dependent and is not defined here.
     return copcRow('— (geographic CRS)', 'Spacing is not a linear distance for a geographic (degrees) CRS.');
   }
-  if (crs?.horizontalMetricRefused) {
+  // A file's own CRS record carries no verdict, so its context is asked.
+  if (isCrsInfo(crs) ? spatialContextFrom(crs).horizontalMetricRefused : crs?.horizontalMetricRefused) {
     return copcRow(`${spacing.toFixed(2)} (source units)`, 'This frame\'s grid units are not ground metres. Spacing is in source units.');
   }
   if (crs?.linearUnit === 'metre') {
@@ -937,6 +938,11 @@ export class StreamingPanel {
 
   private _value(text: string, title?: string): HTMLElement {
     return el('span', { className: 'olv-streaming-stat', text, title });
+  }
+
+  /** Mark the chip of the mode the scan is drawn in, after something other than a chip set it. */
+  showColorMode(mode: ColorMode): void {
+    this._selectMode(mode);
   }
 
   private _selectMode(mode: ColorMode): void {

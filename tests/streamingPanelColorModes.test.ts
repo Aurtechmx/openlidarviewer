@@ -66,6 +66,16 @@ describe('what the chip row reports as active', () => {
     expect(cb.onColorMode).toHaveBeenCalledWith('elevation');
   });
 
+  it('marks the chip of a mode set by a restored session, without setting it again', async () => {
+    const cb = callbacks();
+    const { panel, highlighted } = await panelWith(cb);
+    panel.setColorModes(WITH_COLOUR, 'rgb');
+    panel.showColorMode('elevation');
+    expect(highlighted()).toEqual(['Height']);
+    expect(panel.activeColorMode()).toBe('elevation');
+    expect(cb.onColorMode).not.toHaveBeenCalled();
+  });
+
   it('says why sun shading is off with Height, and only then', async () => {
     const { panel, modeChip } = await panelWith(callbacks());
     panel.setColorModes(WITH_COLOUR, 'rgb');

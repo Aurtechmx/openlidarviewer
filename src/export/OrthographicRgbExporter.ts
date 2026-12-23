@@ -26,7 +26,8 @@ import type {
 import type { ColorMode } from '../render/colorModes';
 import { runStudioExport } from './BaseExportMode';
 import { encodePngTextChunks } from './pngTextChunks';
-
+import { wktForEpsg } from '../io/epsgWkt';
+import { definitionForStatedUnit } from '../convert/epsgUnitConflict';
 
 /**
  * Legacy helper exported for backward compatibility + unit tests. Builds a
@@ -68,25 +69,45 @@ export function orthoCameraForPerspective(
  *   3. The world origin AND the CRS WKT are both known — the same honesty
  *      gate `buildStudioPngPackage` enforces; checking it here means we
  *      never swap the user's view capture for a top-down frame that would
- *      then fail to georeference anyway.
+ *      then fail to georeference anyway. A scan that names an EPSG code and
+ *      carries no WKT takes the stored definition of the code, as the DEM and
+ *      LAS exports do, unless the scan states another unit than the code's.
  *   4. No class filter is active. A filtered raster must carry the
  *      "showing N of M classes" banner, and burning that banner into a
  *      placed GIS layer would corrupt its pixels as data — a filtered
  *      export therefore stays a bannered view capture.
  *
- * Exported for unit tests — the decision is the contract; the GPU render
- * behind it is covered by the live build.
+ * Returns the placement, or the reason there is none as a clause.
+ */
+export function orthoPlacement(
+  adapter: ExportSceneAdapter,
+  classScopeStamp: string | undefined,
+): { readonly worldOrigin: { readonly x: number; readonly y: number }; readonly wkt: string } | { readonly refusal: string } {
+  if (typeof adapter.framedTopDownSnapshot !== 'function') return { refusal: 'the top-down render is not available' };
+  if (!adapter.localBoundsAabb()) return { refusal: 'no scan is visible' };
+  if ((classScopeStamp ?? '').trim().length > 0) {
+    return { refusal: 'a class filter is on. Show every class to export a placed image' };
+  }
+  const geo = adapter.georefContext?.() ?? null;
+  if (geo?.worldOrigin == null) return { refusal: 'the visible layers do not share one map origin and coordinate system' };
+  const own = geo.wkt?.trim();
+  if (own) return { worldOrigin: geo.worldOrigin, wkt: own };
+  if (geo.undefinedCrs) return { refusal: `the coordinate system "${geo.undefinedCrs}" has no EPSG code or WKT, so no projection file can be written` };
+  if (!geo.code) return { refusal: 'the scan has no projected or geographic coordinate system' };
+  const { wkt, conflict } = definitionForStatedUnit(wktForEpsg(geo.code.epsg), geo.code.epsg, geo.code);
+  if (wkt) return { worldOrigin: geo.worldOrigin, wkt };
+  return { refusal: conflict?.replace(/\.$/, '') ?? `no projection definition is available for EPSG:${geo.code.epsg}` };
+}
+
+/**
+ * Whether {@link orthoPlacement} finds a placement. Exported for unit tests;
+ * the GPU render behind it is covered by the live build.
  */
 export function shouldExportGeoreferencedOrtho(
   adapter: ExportSceneAdapter,
   classScopeStamp: string | undefined,
 ): boolean {
-  if (typeof adapter.framedTopDownSnapshot !== 'function') return false;
-  if (!adapter.localBoundsAabb()) return false;
-  if ((classScopeStamp ?? '').trim().length > 0) return false;
-  const geo = adapter.georefContext?.() ?? null;
-  if (geo?.worldOrigin == null) return false;
-  return geo.wkt != null && geo.wkt.trim().length > 0;
+  return 'wkt' in orthoPlacement(adapter, classScopeStamp);
 }
 
 /**
@@ -118,9 +139,9 @@ export const orthographicRgbExporter: ExportFactory = {
     // GIS places directly. The framed render is the only raster an affine
     // world file can describe; the perspective view capture below cannot
     // be georeferenced, which is why the world file only exists here.
-    if (shouldExportGeoreferencedOrtho(context.adapter, context.classScopeStamp)) {
-      // The gates above guarantee the hook + context are present.
-      const geo = context.adapter.georefContext!()!;
+    const placement = orthoPlacement(context.adapter, context.classScopeStamp);
+    if ('wkt' in placement) {
+      // The gates above guarantee the hook is present.
       const framed = await context.adapter.framedTopDownSnapshot!({
         widthPx: options.width,
       });
@@ -150,8 +171,8 @@ export const orthographicRgbExporter: ExportFactory = {
             extent: framed.extent,
             widthPx: framed.widthPx,
             heightPx: framed.heightPx,
-            worldOrigin: geo.worldOrigin!,
-            wkt: (geo.wkt as string).trim(),
+            worldOrigin: placement.worldOrigin,
+            wkt: placement.wkt,
           },
         };
       }
@@ -162,7 +183,7 @@ export const orthographicRgbExporter: ExportFactory = {
     // (Height Map, Intensity, Class Map) override this; Ortho RGB is the
     // pass-through that exports the live view as-is.
     const currentMode: ColorMode = context.adapter.currentColorMode();
-    return runStudioExport(
+    const view = await runStudioExport(
       context,
       'orthographic-rgb',
       'RGB Snapshot',
@@ -170,5 +191,6 @@ export const orthographicRgbExporter: ExportFactory = {
       options,
       [{ label: 'Mode', value: currentMode }],
     );
+    return { ...view, notPlaced: 'refusal' in placement ? placement.refusal : 'the top-down render did not complete' };
   },
 };

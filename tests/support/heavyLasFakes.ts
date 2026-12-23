@@ -59,7 +59,7 @@ export interface FakeWorkItem {
 
 /**
  * Measurement and annotation stores with the calls the replace path makes:
- * list, remove one, clear all, and stamp the unowned with an owner.
+ * list, load, remove one, clear all, and stamp the unowned with an owner.
  */
 export function fakeWork() {
   const store = (items: FakeWorkItem[], stampPicks: boolean) => ({
@@ -71,6 +71,7 @@ export function fakeWork() {
         if (stampPicks && !i.pickLayers) i.pickLayers = [layerId];
       }
     }),
+    load: (list: FakeWorkItem[]) => { items.splice(0, items.length, ...[...list]); },
     removeOne: (id: string) => {
       const at = items.findIndex((i) => i.id === id);
       if (at >= 0) items.splice(at, 1);
@@ -80,9 +81,11 @@ export function fakeWork() {
   const a = store([], false);
   return {
     measure: {
-      clear: m.clear,
+      reset: m.clear,
       claimUnowned: m.claimUnowned,
       getMeasurements: () => m.items,
+      loadMeasurements: vi.fn(m.load),
+      setLayerResolver: vi.fn(),
       removeMeasurement: vi.fn((id: string) => { m.removeOne(id); return null; }),
     },
     annotate: {
@@ -91,7 +94,11 @@ export function fakeWork() {
       resetHistory: vi.fn(),
       claimUnowned: a.claimUnowned,
       getAnnotations: () => a.items,
+      loadAnnotations: vi.fn(a.load),
+      setLayerResolver: vi.fn(),
       remove: vi.fn((id: string) => { a.removeOne(id); }),
+      settleCard: vi.fn(() => false),
+      forgetHistoryOf: vi.fn(),
     },
   };
 }
@@ -107,6 +114,7 @@ export function fakeViewer(opts: { hasStreamingCloud?: boolean } = {}) {
     setMode: vi.fn(),
     frameAll: vi.fn(),
     clouds: (): string[] => [],
+    getCloud: (_id: string): object | undefined => undefined,
     ...(opts.hasStreamingCloud ? { hasStreamingCloud: true } : {}),
   };
   return viewer;

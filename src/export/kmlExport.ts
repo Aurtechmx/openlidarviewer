@@ -40,6 +40,7 @@ import {
   volumePreviewNote,
   withCheckedVolumes,
   angleWithheldNote,
+  sourceUnitKey,
   unresolvedNote,
   collapsedGeometryReason,
   isPlanVertical,
@@ -107,8 +108,13 @@ export interface KmlExportInput {
   readonly siteOutline?: KmlSiteOutline | null;
   /** CRS label, surfaced in the document + every feature description. */
   readonly crsName: string | null;
-  /** Unit label for the reported metric values (always metres here, "m"). */
+  /** Unit label for the reported metric values: "m", or source units when the scale is unverified. */
   readonly unitLabel: string;
+  /**
+   * False when the frame states no usable linear unit: figures are then written
+   * in source units, under `_source` names. Defaults true.
+   */
+  readonly unitsVerified?: boolean;
   /** World up vector for the height / grade / slope derivations (parity with the GeoJSON/CSV path). */
   readonly up: Vec3;
   /** Render-units → metres, so measured values report true metres (1 for metric scans; e.g. 0.3048 for US-foot). */
@@ -440,12 +446,17 @@ function annotationPlacemark(a: Annotation, input: KmlExportInput): string {
  * A human-readable line of the measurement's derived metrics, in METRES.
  * Uses the caller's world up + unit scale (parity with the GeoJSON/CSV path),
  * so a foot-based scan reports true metres rather than raw render units.
+ * With the scale unverified, the figures are source-coordinate values under
+ * source-unit names, as the GeoJSON and CSV write them.
  */
 function metricsLine(m: Measurement, input: KmlExportInput): string {
   const steps = input.positionSteps?.(m) ?? null;
-  const all = measurementMetrics(m, input.up, input.unitToMetres, input.verticalUnitToMetres, 3, steps);
+  const verified = input.unitsVerified ?? true;
+  const all = verified
+    ? measurementMetrics(m, input.up, input.unitToMetres, input.verticalUnitToMetres, 3, steps)
+    : measurementMetrics(m, input.up, 1, 1, 3, steps);
   const metrics = geographicFilter(all, m, input.geographic, input.verticalRefused, input.verticalScaleInvalid);
-  const parts = Object.entries(metrics).filter(([, v]) => v !== null).map(([k, v]) => `${k}=${typeof v === 'number' ? plainDecimal(v) : v}`);
+  const parts = Object.entries(metrics).filter(([, v]) => v !== null).map(([k, v]) => `${verified ? k : sourceUnitKey(k)}=${typeof v === 'number' ? plainDecimal(v) : v}`);
   const note0 = refusalNote(m, input.geographic, input.verticalRefused, input.verticalScaleInvalid);
   if (note0 && Object.keys(all).length > 0) {
     if (parts.length === 0) return `Figures ${note0}.`;
@@ -454,7 +465,7 @@ function metricsLine(m: Measurement, input: KmlExportInput): string {
   let note = areaWithheldNote(m, input.up, input.unitToMetres, input.verticalUnitToMetres)
     ?? footprintWithheldNote(m, input.up, input.unitToMetres, input.verticalUnitToMetres)
     ?? angleWithheldNote(m, input.up, input.unitToMetres, input.verticalUnitToMetres)
-    ?? unresolvedNote(m, input.up, input.unitToMetres, input.verticalUnitToMetres, steps);
+    ?? unresolvedNote(m, input.up, input.unitToMetres, input.verticalUnitToMetres, steps, verified);
   const vNote = volumeFiguresWithheldNote(m) ?? volumePreviewNote(m);
   if (vNote) note = note ? `${note}. ${vNote}` : vNote;
   if (parts.length === 0) return note ?? '';
@@ -686,22 +697,78 @@ function measurementPlacemark(m: Measurement, input: KmlExportInput): string | n
   ].join('');
 }
 
+/** How far the eye is above the target, in metres. A vertical unit that cannot be read leaves the horizontal one, enough to place a camera. */
+function eyeAboveTarget(v: KmlViewpoint, input: KmlExportInput): number {
+  if (!v.target) return 0;
+  return (v.position[2] - v.target[2]) * ((input.verticalScaleInvalid ? undefined : input.verticalUnitToMetres) ?? input.unitToMetres);
+}
+
+/** Degrees of longitude from `from` to `to`, the short way across the 180° meridian. */
+function longitudeStep(from: number, to: number): number {
+  const d = to - from;
+  return d - 360 * Math.round(d / 360);
+}
+
+/** A step, in projected CRS units, long enough for the map conversion to resolve its direction. */
+const HEADING_STEP = 100;
+
+/**
+ * The direction of `look` over a step of `k`. A step that ends outside the
+ * map's range is taken the other way and negated, and failing that the
+ * eye-to-target offset is used, whose two ends are both on the map.
+ */
+function lookDirection(look: (k: number) => [number, number], k: number): [number, number] {
+  try {
+    return look(k);
+  } catch { /* outside the range on this side */ }
+  try {
+    const [east, north] = look(-k);
+    return [-east, -north];
+  } catch { /* outside the range on both sides */ }
+  return look(1);
+}
+
+/**
+ * A viewpoint's heading (degrees clockwise from true north) and tilt (0 is
+ * straight down, 90 the horizon, which a view looking up is written as). Both
+ * are measured between the mapped eye and target, so the heading includes the
+ * grid convergence. A view with no sideways offset has no direction and gets
+ * heading 0. A viewpoint without a target keeps an oblique 45 degree tilt.
+ */
+function lookAngles(v: KmlViewpoint, input: KmlExportInput): { heading: string; tilt: string } {
+  if (!v.target) return { heading: '0', tilt: '45' };
+  const target = v.target;
+  const dx = target[0] - v.position[0], dy = target[1] - v.position[1], length = Math.hypot(dx, dy);
+  const down = eyeAboveTarget(v, input);
+  if (length === 0) return { heading: '0', tilt: down < 0 ? '90' : '0' };
+  const at = input.toLonLat(target);
+  /** East and north in metres of `k` times the eye-to-target offset, ending at the target. */
+  const look = (k: number): [number, number] => {
+    const from = input.toLonLat([target[0] - dx * k, target[1] - dy * k, target[2]]);
+    return [longitudeStep(from[0], at[0]) * metresPerDegreeLongitude(at[1]), (at[1] - from[1]) * metresPerDegreeLatitude(at[1])];
+  };
+  const deg = 180 / Math.PI;
+  const [east, north] = input.geographic ? look(1) : lookDirection(look, HEADING_STEP / length);
+  const heading = Math.round(Math.atan2(east, north) * deg * 10) / 10;
+  const tilt = Math.min(90, Math.atan2(Math.hypot(...look(1)), down) * deg);
+  return { heading: fmt((heading + 360) % 360), tilt: fmt(Math.round(tilt * 10) / 10) };
+}
+
 /** One viewpoint → a <LookAt> placemark anchored at its target (or eye). */
 function viewpointPlacemark(v: KmlViewpoint, input: KmlExportInput): string {
   const eye = input.toLonLat(v.position);
   const anchor = v.target ? input.toLonLat(v.target) : eye;
-  const dLon = eye[0] - anchor[0];
+  const dLon = longitudeStep(anchor[0], eye[0]);
   const dLat = eye[1] - anchor[1];
-  const dAlt = eye[2] - anchor[2];
-  // Degrees are not metres; combine the planar great-circle estimate with the
-  // altitude delta and a 1 m floor. A viewpoint hint, not a survey value —
-  // consistent with the not-survey-grade caveat.
+  // The eye-to-target distance in metres: the planar great-circle estimate
+  // combined with the height difference, with a 1 m floor. A viewpoint hint,
+  // not a survey value, consistent with the not-survey-grade caveat.
   const lat = anchor[1];
   const range = Math.max(
-    Math.abs(dAlt),
-    Math.hypot(dLon * metresPerDegreeLongitude(lat), dLat * metresPerDegreeLatitude(lat)),
+    Math.hypot(dLon * metresPerDegreeLongitude(lat), dLat * metresPerDegreeLatitude(lat), eyeAboveTarget(v, input)),
     1,
   );
+  const { heading, tilt } = lookAngles(v, input);
   return [
     '<Placemark>',
     `<name>${esc(v.name)}</name>`,
@@ -713,8 +780,8 @@ function viewpointPlacemark(v: KmlViewpoint, input: KmlExportInput): string {
     // policy the geometry applies, so the camera cannot restate a claim the
     // features were denied.
     `<altitude>${altMode(input).mode === 'absolute' ? fmt(anchor[2]) : '0'}</altitude>`,
-    '<heading>0</heading>',
-    '<tilt>45</tilt>',
+    `<heading>${heading}</heading>`,
+    `<tilt>${tilt}</tilt>`,
     `<range>${fmt(range)}</range>`,
     // The same policy the geometry uses. Hardcoding `absolute` here put the
     // camera on a sea-level altitude in the very files whose features were

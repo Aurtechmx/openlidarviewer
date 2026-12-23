@@ -74,6 +74,24 @@ describe('the Measurements panel chunk fails', () => {
     expect(measure.restoreMeasurement).toHaveBeenCalledTimes(2);
   });
 
+  it('Undo says why when the measurements cannot go back', () => {
+    const { toast, measure, mount } = build();
+    mount.bindUnitFrames(src);
+    measure.restoreMeasurement.mockReturnValue(false);
+    measure.onClearAll([{}, {}]);
+    toast.mock.calls[0][1].onClick();
+    expect(toast).toHaveBeenLastCalledWith('The deleted measurements were not put back: a scan or a session changed the measurements after the delete.');
+  });
+
+  it('Undo of Clear counts the measurements that did not go back', () => {
+    const { toast, measure, mount } = build();
+    mount.bindUnitFrames(src);
+    measure.restoreMeasurement.mockReturnValueOnce(true).mockReturnValueOnce(false);
+    measure.onClearAll([{}, {}]);
+    toast.mock.calls[0][1].onClick();
+    expect(toast).toHaveBeenLastCalledWith('The deleted measurement was not put back: a scan or a session changed the measurements after the delete.');
+  });
+
   it('a Delete still offers Undo', async () => {
     const { toast, mount } = build();
     expect(mount.deleteMeasurement('m1')).toBe(true);

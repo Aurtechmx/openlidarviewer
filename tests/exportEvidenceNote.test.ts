@@ -10,7 +10,7 @@ import { evidenceNote, isExploratoryExport } from '../src/validation/exportEvide
 
 describe('evidenceNote', () => {
   it('marks a below-required product exploratory', () => {
-    // Every registered product is below E4 today, so all gate to exploratory.
+    // All three are at E4 and require E5, so they gate to exploratory.
     expect(evidenceNote('MEAS-DISTANCE')).toMatch(/exploratory/i);
     expect(evidenceNote('DTM')).toMatch(/exploratory/i);
     expect(isExploratoryExport('MEAS-AREA')).toBe(true);

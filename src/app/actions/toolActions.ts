@@ -32,6 +32,8 @@ export interface ToolActionDeps {
    */
   runTool: (tool: SceneTool) => void;
   hasScan?: () => boolean;
+  /** Run `set`, which frames the camera on the clip box, on the scan of the box (`LayerService.placeScene`). */
+  placeScene?: (set: () => void) => void;
   /** Whether a lasso result is waiting to be saved, and the Save that keeps it. */
   hasPendingLassoSave?: () => boolean;
   saveLassoVolume?: () => void;
@@ -136,7 +138,7 @@ export function contributeToolActions(deps: ToolActionDeps): Action[] {
       section: 'Tools',
       hint: 'Move the view to the part of the scan the clip keeps.',
       keywords: ['clip', 'frame', 'zoom', 'box'],
-      run: () => focusClip(deps.getViewer(), deps.showLassoToast),
+      run: () => (deps.placeScene ?? ((set) => set()))(() => focusClip(deps.getViewer(), deps.showLassoToast)),
     },
     {
       id: 'tool.classify',

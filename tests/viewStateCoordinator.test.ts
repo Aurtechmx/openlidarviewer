@@ -23,6 +23,7 @@
 //    filter-free point-filter block must be pruned, not written, or a
 //    camera-only view stops being byte-identical to its v6 form.
 
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
 import { PointCloud } from '../src/model/PointCloud';
 import { colorForMode } from '../src/render/colorModes';
@@ -35,6 +36,7 @@ import type { ViewStateBundle } from '../src/io/viewState';
 import type { SavedCameraState } from '../src/render/annotate/types';
 import type { CameraPose } from '../src/render/NavController';
 import type { ClipBox } from '../src/render/clip/clipBox';
+import type { SessionLayerRecord } from '../src/io/sessionFrame';
 import type { StoredView } from '../src/app/appContext';
 
 /** A camera state distinguishable from the bare pose the fallback would store. */
@@ -55,6 +57,9 @@ const CLIP: ClipBox = {
   max: [1, 1, 1],
   enabled: true,
 } as unknown as ClipBox;
+
+/** The record of an open layer. */
+const SCAN: SessionLayerRecord = { layerId: 'layer_b', sourceFingerprint: 'f', sourceName: 'b.las', sourceOrigin: [0, 0, 0], sourceToProject: [0, 0, 0], upAxis: 'z' };
 
 interface Harness {
   coordinator: ViewStateCoordinator;
@@ -83,6 +88,7 @@ interface Harness {
   setStreamingColorMode: ReturnType<typeof vi.fn>;
   setElevationFilter: ReturnType<typeof vi.fn>;
   setIntensityFilter: ReturnType<typeof vi.fn>;
+  onColorModeRestored: ReturnType<typeof vi.fn>;
 }
 
 function harness(
@@ -95,6 +101,8 @@ function harness(
     clip?: ClipBox | null;
     hiddenCodes?: number[];
     filters?: { elevation: [number, number] | null; intensity: [number, number] | null };
+    /** Record in `order` when the camera and the clip box are read again. */
+    follow?: boolean;
   } = {},
 ): Harness {
   const order: string[] = [];
@@ -110,6 +118,7 @@ function harness(
   const setClip = vi.fn(note('clip'));
   const setColorMode = vi.fn(note('colorMode'));
   const setStreamingColorMode = vi.fn(note('streamingColorMode'));
+  const onColorModeRestored = vi.fn(note('colourChips'));
   const setElevationFilter = vi.fn(note('elevationFilter'));
   const setIntensityFilter = vi.fn(note('intensityFilter'));
 
@@ -173,10 +182,13 @@ function harness(
       },
       get: (index) => views[index],
       names: () => views.map((v) => v.name),
+      scanOf: (id) => (id === SCAN.layerId ? SCAN : null),
     },
     hasScan: () => opts.hasScan ?? true,
     getActiveScanId: () => (opts.activeScanId === undefined ? 'scan-a' : opts.activeScanId),
     getPointFilters: () => filters,
+    ...(opts.follow ? { followScene: (scan) => { order.push(scan ? `on ${(scan.camera ?? scan.clip?.[0])?.sourceName ?? 'the current scan'}` : 'follow'); } } : {}),
+    onColorModeRestored,
     onElevationFilterRestored: (range) => {
       filters.elevation = range;
     },
@@ -199,6 +211,7 @@ function harness(
     setClip,
     setColorMode,
     setStreamingColorMode,
+    onColorModeRestored,
     setElevationFilter,
     setIntensityFilter,
   };
@@ -293,6 +306,22 @@ describe('apply — the ordered restore', () => {
     h.coordinator.apply({ colorMode: 'intensity' });
     expect(h.setColorMode.mock.calls.map((c) => c[0])).toEqual(['a', 'b']);
     expect(h.setStreamingColorMode).toHaveBeenCalledWith('intensity');
+  });
+
+  it('syncs the Colour by chips after the mode is applied, and only when one is restored', () => {
+    const h = harness();
+    h.coordinator.apply({ camera: CAMERA });
+    expect(h.onColorModeRestored).not.toHaveBeenCalled();
+    h.order.length = 0;
+    h.coordinator.apply({ colorMode: 'intensity', camera: CAMERA });
+    expect(h.order).toEqual(['colorMode', 'colourChips', 'camera']);
+  });
+
+  it('the app reads the restored mode back onto the chips of a loaded scan and of a stream', () => {
+    const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+    const hook = main.match(/onColorModeRestored: \(\) => \{(.*)\},\n/)?.[1] ?? '';
+    expect(hook).toContain('syncColorModeForActive()');
+    expect(hook).toContain('streamingPanel.showColorMode(viewer.activeColorMode())');
   });
 
   it('restores the clip and camera when one scan has no saved colour channel', () => {
@@ -429,6 +458,23 @@ describe('applyView — restoring a saved view by index', () => {
     expect(h.setClip).toHaveBeenCalledWith(CLIP);
     expect(h.applyCameraState).toHaveBeenCalledWith(POSE);
     expect(h.order[h.order.length - 1]).toBe('camera');
+  });
+
+  it.each([['camera-only', undefined, 'pose'], ['v7', { clip: CLIP }, 'camera']] as const)('says which scan the camera and the clip box of a %s view are on', (_what, state, last) => {
+    const h = harness({ follow: true });
+    h.views.push({ name: 'v', pose: POSE, scan: SCAN, ...(state ? { state } : {}) });
+    h.coordinator.applyView(0);
+    expect(h.order[0]).toBe('follow');
+    expect(h.order.slice(-2)).toEqual([last, 'on b.las']);
+  });
+
+  it('says which open layer the camera and the clip box of a session are on', () => {
+    const h = harness({ follow: true });
+    h.coordinator.apply({ clip: CLIP, camera: CAMERA }, 'layer_b');
+    expect(h.order).toEqual(['follow', 'clip', 'camera', 'on b.las']);
+    h.order.length = 0;
+    h.coordinator.apply({ clip: CLIP }, null);
+    expect(h.order).toEqual(['follow', 'clip', 'on the current scan']);
   });
 
   it('does nothing for an index with no saved view', () => {

@@ -103,6 +103,7 @@ import { lasOutputUnits } from './lasOutputUnits';
 import { assumedHeightScaleOf, planTextVertical, verifyLasVertical, verifyLasWktVertical } from './lasVerticalIdentity';
 import { writeXyzBytes, writeAscBytes } from './writeAscii';
 import { wktForEpsg } from '../io/epsgWkt';
+import { sourceStepLine } from '../io/sourceCoordinateStep';
 import { reprojectGlobal } from './reproject';
 import type { TransformProvenance } from './transformProvenance';
 import {
@@ -111,6 +112,7 @@ import {
   isGeocentricEpsg,
   GEOCENTRIC_REPROJECT_REFUSAL,
   isGeoTiffEpsgCode,
+  unresolvedReprojectProblem,
 } from './epsg';
 import {
   CONVERT_FORMATS,
@@ -223,6 +225,16 @@ export function convertCloud(
     ...[derivedClassLine({ provenance: cloud.classificationProvenance, method: cloud.derivedMethod, filled: cloud.classMark.filled }, opts.omitClassification === true),
       unknownClassOriginLine(cloud.classificationProvenance === 'source' && cloud.classMark.originUnknown === true, opts.omitClassification === true)].filter((l): l is string => l !== null),
   ];
+  // The source's own 32-bit step, in the source CRS: the LAS scale and the decimals written say nothing of it.
+  const sourceStep = sourceStepLine(
+    cloud.metadata?.sourceFloat32,
+    opts.resolvedSourceCrs !== undefined ? opts.resolvedSourceCrs : cloud.metadata?.crs,
+    opts.axisHandling === 'y-up-to-z-up' ? 'y' : 'z',
+  );
+  if (sourceStep) {
+    lines.push(sourceStep.text);
+    log.push({ level: sourceStep.coarse ? 'warn' : 'info', message: sourceStep.text });
+  }
   const provenance = [...lines, ...creditLines(sourceCreditsOf(cloud)).map((c) => `Source credit: ${c}`)].map(singleLine);
   // ASCII has no header slot for the build or the source name, so both lead its comment lines.
   const asciiProvenanceBase = [softwareLine(), sourceFileLine(cloud.name), ...provenance];
@@ -314,6 +326,8 @@ export function convertCloud(
     if (isGeocentricEpsg(sourceEpsg) || isGeocentricEpsg(opts.targetEpsg)) {
       return fail(GEOCENTRIC_REPROJECT_REFUSAL);
     }
+    const unresolved = unresolvedReprojectProblem(sourceEpsg, opts.targetEpsg);
+    if (unresolved) return fail(unresolved);
     const r = reprojectGlobal(g, sourceEpsg, opts.targetEpsg, { sourceCrs });
     g = r.points;
     // Provenance is present on every reproject outcome (applied / approximate /
@@ -339,7 +353,7 @@ export function convertCloud(
       // VLR, ASCII `# datum-transform:` header). Coordinates are untouched.
       datumNote = `APPROXIMATE: ${r.datumCaveat}`;
     } else {
-      // Could not resolve a transform — keep source CRS, warn loudly.
+      // Nothing moved (the same code, or a failed transform): keep the source CRS and warn.
       outEpsg = sourceEpsg;
       crsNote = `reproject skipped: ${r.note}`;
       log.push({ level: 'warn', message: r.note });
@@ -413,7 +427,7 @@ export function convertCloud(
   // Acquisition fields the source format carries and the points do not hold
   // are written as 0. The export reads them from the source where it can; when
   // it could not, the fields are named here and in the file.
-  const notRead = acquisitionNotReadEvent(acquisitionMissing({ ...g, metadata: cloud.metadata }, opts.format), g.count);
+  const notRead = acquisitionNotReadEvent(acquisitionMissing({ ...g, metadata: cloud.metadata }, opts.format), g.count, cloud.metadata);
   if (notRead) record(notRead);
   // A streamed snapshot leaves out a channel some loaded chunks lack. A clip
   // of the snapshot is a new cloud, so the scope basis is read too.

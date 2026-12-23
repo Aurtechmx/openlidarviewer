@@ -373,7 +373,8 @@ export function measurementMetrics(
 
 /**
  * Why some of `m`'s figures are omitted because they are smaller than the step
- * its scan's positions are held at, or undefined when none is.
+ * its scan's positions are held at, or undefined when none is. The figures are
+ * named by their source-unit keys when the scale is not verified.
  */
 export function unresolvedNote(
   m: Measurement,
@@ -381,11 +382,12 @@ export function unresolvedNote(
   unitToMetres: number,
   verticalToMetres: number = unitToMetres,
   steps: AxisSteps | null = null,
+  unitsKnown = true,
 ): string | undefined {
   if (!steps || !isComplete(m)) return undefined;
   const Vv = Number.isFinite(verticalToMetres) && verticalToMetres > 0 ? verticalToMetres : unitToMetres;
   const keys = unresolvedMetricKeys(m, up, unitToMetres, Vv, steps);
-  return keys.length > 0 ? `${keys.join(', ')} ${unresolvedReason(steps, up, unitToMetres, Vv)}` : undefined;
+  return keys.length > 0 ? `${(unitsKnown ? keys : keys.map(sourceUnitKey)).join(', ')} ${unresolvedReason(steps, up, unitToMetres, Vv)}` : undefined;
 }
 
 /**
@@ -1438,11 +1440,11 @@ function geometryFor(
 }
 
 /** The withheld keys as nulls, and why, for a record with figures below its position step. */
-function unresolvedProps(m: Measurement, ctx: MeasurementExportContext, steps: AxisSteps | null): Record<string, unknown> {
+function unresolvedProps(m: Measurement, ctx: MeasurementExportContext, steps: AxisSteps | null, unitsKnown: boolean): Record<string, unknown> {
   const vv = ctx.verticalUnitToMetres ?? ctx.unitToMetres;
   const keys = unresolvedMetricKeys(m, ctx.up, ctx.unitToMetres, vv, steps);
   if (keys.length === 0 || !steps) return {};
-  return { ...Object.fromEntries(keys.map((k) => [k, null])), not_resolved: unresolvedReason(steps, ctx.up, ctx.unitToMetres, vv) };
+  return { ...Object.fromEntries(keys.map((k) => [unitsKnown ? k : sourceUnitKey(k), null])), not_resolved: unresolvedReason(steps, ctx.up, ctx.unitToMetres, vv) };
 }
 
 /** The `area_withheld` property for a record whose ring establishes no area. */
@@ -1499,7 +1501,7 @@ export function measurementsToGeoJSON(
         ...(ctx.sourceOf ? { source: ctx.sourceOf(m) } : {}),
         ...(unitsKnown ? metrics : inSourceUnits(metrics)),
         ...(refused ? { not_available: refused } : {}),
-        ...unresolvedProps(m, ctx, steps),
+        ...unresolvedProps(m, ctx, steps, unitsKnown),
         ...areaNoteProp(m, ctx),
         ...(placed.withheld ? { geometry_withheld: placed.withheld } : {}),
         ...(placed.note ? { geometry_note: placed.note } : {}),
@@ -1544,7 +1546,7 @@ export function measurementsToGeoJSON(
   // rather than one kind's answer standing in for the rest.
   const claims = claimsPresent(measurements);
   const evidence =
-    claims.map((c) => `${c}: ${evidenceNote(c)}`).join(' ')
+    claims.map((c) => `${c}: ${evidenceNote(c)}${COMPARED_FIGURES[c] ?? ''}`).join(' ')
     + unverifiedUnitsCaveat(ctx.unitsVerified ?? true)
     + geographicRefusalCaveat(measurements.some((m) => refusalNote(m, ctx.geographic, ctx.verticalRefused, ctx.verticalScaleInvalid) === GEOGRAPHIC_NOT_AVAILABLE))
     + verticalRefusalCaveat(measurements.some((m) => refusalNote(m, ctx.geographic, ctx.verticalRefused, ctx.verticalScaleInvalid) === VERTICAL_NOT_AVAILABLE))
@@ -1576,6 +1578,19 @@ const CLAIM_FOR_KIND: Readonly<Record<Measurement['kind'], string>> = {
   profile: 'MEAS-PROFILE',
   box: 'MEAS-BOX',
   volume: 'VOL-POINT-SAMPLE',
+};
+
+/**
+ * Which figures of a claim the comparison behind its level covers, for the
+ * claims that also stamp figures outside it: a polyline cites the distance
+ * claim and a slope cites the angle claim, and neither figure was compared.
+ * Appended to the claim's note, so the note does not vouch for them.
+ */
+const COMPARED_FIGURES: Readonly<Record<string, string>> = {
+  'MEAS-DISTANCE': ' The comparison covers the length between two points, not polyline totals, run, rise or grade.',
+  'MEAS-HEIGHT': ' The comparison covers the height difference, not the horizontal distance beside it.',
+  'MEAS-ANGLE': ' The comparison covers the angle at the middle of three points, not slope or grade.',
+  'MEAS-BOX': ' The comparison covers the sides and volume of an axis-aligned box, not a flat box or a clip region.',
 };
 
 /**
@@ -1689,8 +1704,9 @@ function volumeBaseLevelField(m: Measurement, ctx: MeasurementExportContext, uni
     const value = height === null || !Number.isFinite(vv) || vv <= 0 ? null : roundMeasured(height * vv);
     return value === null ? {} : { [unitsKnown ? key : sourceUnitKey(key)]: value };
   };
-  // A share of a refused fill is refused with it.
-  const fillRefused = geographicRefuses(m, ctx.geographic, ctx.verticalRefused, ctx.verticalScaleInvalid);
+  // A share of a refused or unresolved fill is withheld with it.
+  const fillRefused = geographicRefuses(m, ctx.geographic, ctx.verticalRefused, ctx.verticalScaleInvalid)
+    || unresolvedMetricKeys(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres ?? ctx.unitToMetres, ctx.positionSteps?.(m) ?? null).includes('fill_m3');
   const pct = equal === null || fillRefused ? undefined : equalAreaFillPercent(m.volume!);
   return { ...put('base_level_m', level), ...put('equal_area_base_m', equal), ...(pct === undefined ? {} : { equal_area_fill_pct: pct }) };
 }
@@ -1822,7 +1838,7 @@ export function measurementsToCsv(
     const vNote = volumeFiguresWithheldNote(m) ?? volumePreviewNote(m);
     const noted = [withGeo, note, vNote].filter(Boolean).join('; ');
     const withNote = m.sourceRecord ? `${noted}; ${sourceRecordText(m.sourceRecord)}` : noted;
-    const unresolved = unresolvedNote(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres, ctx.positionSteps?.(m) ?? null);
+    const unresolved = unresolvedNote(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres, ctx.positionSteps?.(m) ?? null, unitsKnown);
     return unresolved ? `${withNote}; ${unresolved}` : withNote;
   };
   for (const m of measurements) {

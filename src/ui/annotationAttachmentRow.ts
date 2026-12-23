@@ -42,7 +42,7 @@ export function buildAttachmentRow(onChange: () => void, onBusy: (busy: boolean)
   input.accept = ATTACHMENT_ACCEPT;
   input.multiple = true;
   input.hidden = true;
-  const add = el('button', { className: 'olv-btn olv-btn-small', text: 'Attach file', title: 'Attach photos (PNG, JPEG, WebP) or PDFs' });
+  const add = el('button', { className: 'olv-modal-btn olv-modal-cancel olv-modal-btn-small', text: 'Attach file', title: 'Attach photos (PNG, JPEG, WebP) or PDFs' });
   add.type = 'button';
   const element = el('div', { className: 'olv-anno-attach olv-hidden' }, [
     el('div', { className: 'olv-anno-attach-head' }, [el('span', { text: 'Attachments' }), add]),

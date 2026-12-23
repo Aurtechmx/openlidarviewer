@@ -1095,7 +1095,7 @@ function renderDatasetSummary(
  * summary is, under one note that names their basis. Omitted when no terrain
  * analysis ran.
  */
-async function renderTerrainSummary(
+function renderTerrainSummary(
   cursor: PageCursor,
   inputs: ReportInputs,
   doc: PDFDocument,
@@ -1104,7 +1104,7 @@ async function renderTerrainSummary(
   body: PDFFont,
   bold: PDFFont,
   organisation: string | undefined,
-): Promise<PageCursor> {
+): PageCursor {
   const t = inputs.terrainSummary;
   if (!t || t.rows.length === 0) return cursor;
   const ctx: PageContext = { doc, accent, theme, organisation };

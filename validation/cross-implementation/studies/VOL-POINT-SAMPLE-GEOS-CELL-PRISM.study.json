@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "studyId": "VOL-POINT-SAMPLE-GEOS-CELL-PRISM",
+  "claimId": "VOL-POINT-SAMPLE",
+  "example": false,
+  "notes": [
+    "The tolerance, the cases, the decision rule, the reference script and the comparison test are in the witness commit the protocol names. No reference output for this protocol is in that commit.",
+    "The comparison is tests/PROTO-VOL-CELL-PRISM-GEOS.test.ts.",
+    "A component check of the area-weighted integration. By the decision rule VOL-POINT-SAMPLE keeps E3 whatever the result.",
+    "The reference restates the documented grid rule, so the study checks the arithmetic and not the choice of rule."
+  ],
+  "protocolDigest": "sha256:326f7e7cc622311a0304760be776c9afc95ece8d8b8d624364490e8ef2451ad4",
+  "protocolRef": {
+    "protocolId": "PROTO-VOL-CELL-PRISM-GEOS",
+    "digest": "sha256:6599078829c0bcb7997668005ee4707993efeb09d07a943d97f3d33b4b26f8f3"
+  },
+  "candidate": {
+    "revision": "9910386db8134606b79634561727ef64ee2ba93d",
+    "version": "0.7.3-alpha.1",
+    "algorithmVersion": "v0.7.0"
+  },
+  "reference": {
+    "tool": "GEOS through GDAL/OGR, with numpy",
+    "version": "GDAL 3.13.3, GEOS 3.15.0, numpy 2.5.4",
+    "containerDigest": null,
+    "containerPinning": "not-executed",
+    "containerPinningNote": "No container was used. The executable path, the versions written in the reference output and the command line stand in for a container digest. The interpreter ran in a virtual environment built on that Python, with numpy 2.5.4 from the Homebrew numpy formula.",
+    "executablePath": "/opt/homebrew/opt/python@3.15/bin/python3.15",
+    "commandLine": "python3 -I validation/cross-implementation/volume-cell-prism/PROTO-VOL-CELL-PRISM-GEOS-reference.py",
+    "platform": "darwin-arm64"
+  },
+  "datasets": [
+    {
+      "datasetId": "OLV-DS-151-VOL-CELL-PRISM-CLOUDS",
+      "description": "Six point clouds with footprints: two cut from real scans and four generated, among them a concave footprint in US survey feet and a Y-up scan in feet.",
+      "path": "validation/cross-implementation/volume-cell-prism/PROTO-VOL-CELL-PRISM-GEOS-points.csv",
+      "sha256": "975d5fae22f6efc8ac397806db24818f864f72ebd2bb2d70713e66c36fac096c"
+    }
+  ],
+  "parameterSets": [
+    {
+      "id": "PS-VOL-PRISM-CHOSEN-BASE",
+      "description": "Polygon volume above and below a chosen horizontal base: fill, cut and net of six footprints.",
+      "candidateParameters": {
+        "function": "samplePolygonVolume",
+        "base": "chosen height per case",
+        "readBack": "CSV export, 0.001 m3"
+      },
+      "referenceParameters": {
+        "footprintAndCellAreas": "GEOS through OGR",
+        "cellHeight": "numpy median",
+        "base": "chosen height per case",
+        "cellEdge": "2.5 sqrt(A / N)"
+      }
+    }
+  ],
+  "metrics": {
+    "toleranceAbs": 0.01,
+    "toleranceUnit": "cubic metre",
+    "minimumComparableCells": 18,
+    "requiredWithinToleranceFraction": 1
+  },
+  "status": "agree",
+  "statusReason": "All 18 figures are within 0.01 m3 of the reference; the largest difference is 4.86e-4 m3, in the cut of V-CONCAVE-USFT, and the CSV export rounds to 0.001 m3.",
+  "result": {
+    "comparableCells": 18,
+    "skippedCells": 0,
+    "withinToleranceFraction": 1,
+    "maxAbsDiff": 0.0004858777481793197,
+    "rmse": 0.000285696077196244,
+    "meanDiff": 0.000040365471057136735
+  },
+  "rawArtifacts": [
+    {
+      "path": "validation/cross-implementation/volume-cell-prism/PROTO-VOL-CELL-PRISM-GEOS-cases.json",
+      "sha256": "c012e7fa353afa24d8f95c8accbbfe76bbea5fbe94ea0c7bef6f664dd6fa7353",
+      "role": "candidate-input"
+    },
+    {
+      "path": "validation/cross-implementation/volume-cell-prism/PROTO-VOL-CELL-PRISM-GEOS-points.csv",
+      "sha256": "975d5fae22f6efc8ac397806db24818f864f72ebd2bb2d70713e66c36fac096c",
+      "role": "candidate-input"
+    },
+    {
+      "path": "validation/cross-implementation/volume-cell-prism/PROTO-VOL-CELL-PRISM-GEOS-reference.py",
+      "sha256": "5542ea40a334ffb26744f8e1c2607a2537baa94b0785328a84a405f5a16cd702",
+      "role": "reference-command"
+    },
+    {
+      "path": "validation/cross-implementation/volume-cell-prism/PROTO-VOL-CELL-PRISM-GEOS-reference.json",
+      "sha256": "602defd2ca276eb3873a317b47949e923836a745e1f09ed15d76bb19c8c6bfbf",
+      "role": "reference-output"
+    }
+  ],
+  "derivedArtifacts": [],
+  "scope": {
+    "supported": [
+      {
+        "datasetId": "OLV-DS-151-VOL-CELL-PRISM-CLOUDS",
+        "parameterSetId": "PS-VOL-PRISM-CHOSEN-BASE"
+      }
+    ],
+    "unsupported": [
+      "The curvature term, gap interpolation and partly covered footprints, which these footprints leave out.",
+      "The choice of base and the surface spread.",
+      "The difference between a computed volume and the true volume of a pile."
+    ]
+  }
+}

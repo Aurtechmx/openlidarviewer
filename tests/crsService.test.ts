@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { CrsService, type CrsOverridePort } from '../src/geo/CrsService';
+import { CrsService, datasetIdentity, type CrsOverridePort } from '../src/geo/CrsService';
 import type { CrsInfo } from '../src/io/crs';
 import type { CrsOverride } from '../src/geo/CrsOverrideStore';
 
@@ -772,5 +772,28 @@ describe('CrsService.setOverride — session-scoped (persist: false)', () => {
     svc.setOverride({ override: { epsg: 32613, kind: 'projected' }, detected: undefined, source: 'las-vlr' });
     expect(port.store.get('s.laz')?.epsg).toBe(32613);
     expect(resolve(svc).epsg).toBe(32613);
+  });
+});
+
+describe('CrsService.setOverride for a scan that is not the active one', () => {
+  const other = { name: 'other.laz', pointCount: 5, bounds: () => ({ min: [0, 0, 0], max: [1, 1, 1] }), sourceOrigin: [1, 2, 3] };
+  const pick = { override: { epsg: 32633, kind: 'projected' as const }, detected: undefined, source: 'user-override' as const, persist: false };
+
+  it('resolves that scan with it and leaves the active one', () => {
+    const svc = new CrsService(makePort());
+    svc.resolveForScan({ name: 'active.laz', detected: NAD83_UTM_18N, source: 'las-vlr' });
+    const before = svc.current();
+    const revision = svc.crsRevision();
+    expect(svc.setOverride({ ...pick, target: other })?.epsg).toBe(32633);
+    expect(svc.current()).toEqual(before);
+    expect(svc.crsRevision()).toBeGreaterThan(revision);
+    expect(svc.resolveFor({ name: 'other.laz', detected: undefined, source: 'las-vlr', identity: datasetIdentity(other) }).epsg).toBe(32633);
+  });
+
+  it('applies to the active scan when that is the one named', () => {
+    const svc = new CrsService(makePort());
+    svc.resolveForScan({ name: 'other.laz', detected: undefined, source: 'las-vlr', identity: datasetIdentity(other) });
+    svc.setOverride({ ...pick, target: other });
+    expect(svc.current()?.epsg).toBe(32633);
   });
 });

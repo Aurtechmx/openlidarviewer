@@ -92,6 +92,11 @@ test('olv:crs formats name, EPSG code, and unit — and omits a missing EPSG', (
     'WGS 84 / UTM zone 14N (EPSG:32614) · m',
   );
 
+  const named = buildFigureProvenance({
+    build: BUILD, timestamp: TS, crs: { name: 'WGS 84 / UTM zone 14N (EPSG:32614)', epsg: 32614, unit: 'm' },
+  });
+  expect(named.find((e) => e.keyword === 'olv:crs')?.text).toBe('WGS 84 / UTM zone 14N (EPSG:32614) · m');
+
   const noEpsg = buildFigureProvenance({
     build: BUILD,
     timestamp: TS,

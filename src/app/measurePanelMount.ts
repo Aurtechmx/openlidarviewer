@@ -25,8 +25,8 @@ import { float32SourceOf, positionStepsResolver, stepLayersOf } from './measurem
 import type { AxisSteps } from '../render/measure/geometry';
 import type { Measurement } from '../render/measure/types';
 import { layerUpFrameOf, layerUpVectorResolver } from './layerUpFrames';
-import { profileVerticalScale } from './measurementExportFrame';
-export { verticalUnitDeclared } from './measurementExportFrame';
+import { profileMetresPerUnit, profileVerticalScale } from './measurementExportFrame';
+export { profileMetresPerUnit, verticalUnitDeclared } from './measurementExportFrame';
 import { upVectorOf } from '../geo/frame/layerUpFrame';
 import { cloudUpAxisMoved, setCloudUpResolver } from '../render/layerUpRegistry';
 import { bindMeasureUnitFrames, chainUnitFrame, type LayerUnitSource, type MeasureUnitFrames } from './measureLayerUnits';
@@ -35,7 +35,7 @@ import { profileExportContext, profileWorkbenchSource, type ProfileExportContext
 import { datasetIdentity } from '../geo/CrsService';
 import { profileToFollow } from './profileDockFollow';
 import { buildResultModel } from './measureResultModel';
-import type { OwnedItem } from './measurementOwnership';
+import { ownerIdsOf, type OwnedItem } from './measurementOwnership';
 import { AREA_COPC_ONLY } from '../terrain/export/analysedBasis';
 import { isEmptyFields } from '../model/deliverableFields';
 export { clearJobDetails } from '../model/deliverableFields';
@@ -91,6 +91,8 @@ export interface MeasurePanelMountDeps {
    * control opening `ResultFocus`, exactly as it did before the dock existed.
    */
   workbenchStage?: { root: HTMLElement };
+  /** Run `set`, which moves the camera, on the scans `ids` name (`LayerService.placeCamera`). */
+  placeCamera?: (set: () => void, ids: readonly string[]) => void;
   /**
    * Called whenever the docked Profile Workbench closes (its Close button, a
    * scan reset, or a new scan load). The kind-change event fires on open but
@@ -293,7 +295,11 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
         // deliberate action on a clicked selection.
         camera: {
           pose: () => deps.getViewer().getCameraPose(),
-          apply: (pose) => deps.getViewer().applyCameraPose(pose),
+          apply: (pose) => {
+            const v = deps.getViewer();
+            const m = v.measure.getMeasurements().find((x) => x.id === dockedId);
+            (deps.placeCamera ?? ((set) => set()))(() => v.applyCameraPose(pose), m ? ownerIdsOf(m) : []);
+          },
         },
         // The dock's title field commits through the SAME controller call the
         // Measurements panel's own name field does, then refreshes the panel,
@@ -346,13 +352,19 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
     return removed != null;
   }
 
+  /** The list was replaced, or a layer is drawn at another place, since the delete. */
+  function notRestored(n: number): void {
+    deps.toast?.(`The deleted ${n === 1 ? 'measurement was' : 'measurements were'} not put back: a scan or a session changed the measurements after the delete.`);
+  }
+
   function offerUndo(removed: RemovedMeasurement): void {
+    const restore = (): void => {
+      if (deps.getViewer().measure.restoreMeasurement(removed)) refresh();
+      else notRestored(1);
+    };
     // The result card can delete before the panel chunk has landed; the offer
     // waits for the panel rather than being dropped.
-    const offer = (p: MeasurePanel): void => p.offerUndo(`Deleted ${removed.measurement.name}.`, () => {
-      if (deps.getViewer().measure.restoreMeasurement(removed)) refresh();
-    }, deps.toast, () => deps.getViewer().measure.drafting);
-    const restore = (): void => { if (deps.getViewer().measure.restoreMeasurement(removed)) refresh(); };
+    const offer = (p: MeasurePanel): void => p.offerUndo(`Deleted ${removed.measurement.name}.`, restore, deps.toast, () => deps.getViewer().measure.drafting);
     if (panel) offer(panel);
     // The panel alone, not the reveal `ensure()` performs. With no panel the toast still offers it.
     else void mount().then(offer, () => { deps.toast?.(`Deleted ${removed.measurement.name}.`, { label: 'Undo', onClick: restore }); });
@@ -364,7 +376,9 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
     const message = `Deleted ${n} ${n === 1 ? 'measurement' : 'measurements'}.`;
     const undo = (): void => {
       const measure = deps.getViewer().measure;
-      if (measure.holdChange(() => removed.map((r) => measure.restoreMeasurement(r)).some(Boolean))) refresh();
+      const left = measure.holdChange(() => removed.filter((r) => !measure.restoreMeasurement(r)).length);
+      if (left < n) refresh();
+      if (left > 0) notRestored(left);
     };
     if (panel) panel.offerUndo(message, undo, deps.toast, () => deps.getViewer().measure.drafting);
     else deps.toast?.(message, { label: 'Undo', onClick: undo });
@@ -650,14 +664,4 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
       });
     },
   };
-}
-
-/**
- * Metres per source unit for the profile section, or null when there is no
- * honest factor: the linear unit is unknown, or the CRS is geographic, where
- * X and Y are degrees and the linear factor does not apply to them.
- */
-export function profileMetresPerUnit(ctx: { readonly linearUnitKnown: boolean; readonly linearUnitToMetres: number; readonly isGeographic: boolean }): number | null {
-  if (ctx.isGeographic) return null;
-  return ctx.linearUnitKnown === true ? ctx.linearUnitToMetres : null;
 }

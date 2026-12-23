@@ -21,6 +21,7 @@
  */
 
 import { RELOAD_COST } from '../io/loadErrors';
+import { streamRecordOf } from '../io/previewRecord';
 import { useBoxAsClip, type BoxToClipDeps } from './boxToClip';
 import { buildResultModel } from './measureResultModel';
 import { MeasureResultCard } from '../ui/MeasureResultCard';
@@ -53,6 +54,9 @@ function drawHintWithClip(text: string, panel: ClipFlowPanel): string {
     : 'The clip hides points outside its box, so a corner cannot land there. Turn the clip off to draw a larger box.';
   return `${text.replace(/[.\s]+$/, '')}. ${note}`;
 }
+
+/** Shown on the Clip page while the result card of a box drawn to clip is open. */
+const ISOLATE_STEP = 'Box drawn. Press Isolate this box on its result card to clip to it.';
 
 export interface ClipFlowDeps {
   readonly clipPanel: ClipFlowPanel;
@@ -124,11 +128,22 @@ export function createClipFlow(deps: ClipFlowDeps): ClipFlow {
   /** Boxes that are footprints: drawn to clip, or completed looking straight down. */
   const footprints = new Set<string>();
   let unwatchHint: (() => void) | null = null;
+  /** The last box drawn to clip, and the Box tool's current hint. */
+  let drawnId: string | null = null;
+  let boxHint = '';
+
+  /** The Box hint on the Clip page, after the isolate step while the drawn box's card is open. */
+  const paintHint = (): void => {
+    if (!drawIntent) return;
+    const hint = drawHintWithClip(boxHint, deps.clipPanel);
+    deps.clipPanel.setDrawHint?.(drawnId !== null && card.shownId === drawnId ? `${ISOLATE_STEP} ${hint}` : hint);
+  };
 
   /** Draw clipping box is over (a box became the clip, or the tool moved on). */
   const endDraw = (): void => {
     if (!drawIntent && !unwatchHint) return;
     drawIntent = false;
+    drawnId = null;
     unwatchHint?.();
     unwatchHint = null;
     deps.setFootprintHint?.(false);
@@ -194,7 +209,7 @@ export function createClipFlow(deps: ClipFlowDeps): ClipFlow {
       drawIntent = true;
       deps.setFootprintHint?.(true);
       unwatchHint?.();
-      unwatchHint = deps.watchHint?.((text) => { if (drawIntent) deps.clipPanel.setDrawHint?.(drawHintWithClip(text, deps.clipPanel)); }) ?? null;
+      unwatchHint = deps.watchHint?.((text) => { boxHint = text; paintHint(); }) ?? null;
       deps.revealScene?.();
     },
     isolate,
@@ -211,13 +226,16 @@ export function createClipFlow(deps: ClipFlowDeps): ClipFlow {
         if (s.kind === 'box' && (drawIntent || deps.lookingDown?.() === true)) footprints.add(s.id);
         // A box that follows Draw clipping box is the one being isolated;
         // any other result leaves that intent for the box still to come.
+        if (s.kind === 'box' && drawIntent) drawnId = s.id;
         card.show(buildResultModel(s, deps.scene()), s.kind === 'box' ? clipLabel() : 'Use as clipping region', s.kind === 'box' && drawIntent);
+        paintHint();
         return;
       }
       lastId = s.id;
       // Edited or renamed in place: keep the card on the same figure as the list.
       if (card.shownId === s.id) card.show(buildResultModel(s, deps.scene()), s.kind === 'box' ? clipLabel() : 'Use as clipping region', s.kind === 'box' && drawIntent);
       else if (card.shownId !== null && !all.some((x) => x.id === card.shownId)) dismissCard();
+      paintHint();
     },
     dismissCard,
     setPageOpen(open) {
@@ -260,6 +278,8 @@ export interface ClipFlowShell {
   readonly crs: Pick<CrsService, 'current' | 'context'>;
   /** On a phone, lower the sheet so the scene takes the corner taps. */
   readonly revealScene?: () => void;
+  /** Run `set` with the clip box it sets, or the camera it frames on the clip box, on their scans (`LayerService.placeScene`). */
+  readonly placeScene?: (set: () => void, layerIds?: readonly string[]) => void;
 }
 
 /** Build the flow from the shell and give the Clip page its entry point. */
@@ -271,11 +291,13 @@ export function createClipFlowFromShell(sh: ClipFlowShell): ClipFlow {
     box: {
       measurements: () => v().measure.getMeasurements(),
       activeLayerId: sh.activeLayerId,
+      streamLayerId: () => streamRecordOf(v().streamingCloud)?.layerId ?? null,
       layerCount: () => v().clouds().length,
       verticalExtent: () => v().clipVerticalExtent(sh.activeId?.()),
       adoptClip: (c) => sh.clipPanel.adoptBounds(c),
       openClipPage: () => sh.openPage('clip'),
       frameClip: () => { v().frameClip(); },
+      placeOn: sh.placeScene,
       toast: sh.toast,
     },
     summaries: () => (sh.ready() ? v().measure.getSummaries() : []),

@@ -17,9 +17,11 @@ import { withheldCount } from '../science/withheldPolicy';
 import { alignedFlags } from '../science/withheldCounts';
 import { truncationOf, type Truncation } from '../io/truncation';
 import type { Inspector } from '../ui/Inspector';
-import { isLinearUnitKnown } from '../geo/CoordinateTypes';
+import { groundMetresPermitted, spatialContextFrom, type SpatialContext } from '../geo/SpatialContext';
+import type { CrsInfo } from '../io/crs';
 import { scanReportDensityPermitted } from '../analysis/modules/scanReport';
 import { captureProvenance } from '../diagnostics/captureProvenance';
+import type { ScanSignals } from '../diagnostics/provenance';
 import {
   signalsForStaticCloud,
   signalsForStreamingCloud,
@@ -88,7 +90,7 @@ export interface InspectorCardRefreshers {
     readonly declaredPointCount?: number;
     readonly decodedPointCount?: number;
     readonly classificationFlags?: Uint8Array;
-    readonly metadata?: { crs?: { linearUnit?: string; linearUnitToMetres?: number; verticalUnitToMetres?: number } | null };
+    readonly metadata?: { crs?: CrsInfo | null };
     bounds(): { min: [number, number, number]; max: [number, number, number] };
   }): void;
   /** Push a cheap Dataset Intelligence summary from a streaming cloud's header. */
@@ -100,7 +102,7 @@ export interface InspectorCardRefreshers {
         readonly max?: readonly [number, number, number] | number[];
       };
     };
-    crs?(): { linearUnit?: string; linearUnitToMetres?: number; verticalUnitToMetres?: number } | null;
+    crs?(): CrsInfo | null;
   }): void;
   /**
    * The active scan's resolved CRS changed (an override, or "Use detected").
@@ -110,6 +112,11 @@ export interface InspectorCardRefreshers {
    * change for another scan leaves the card alone.
    */
   refreshDatasetIntelligenceForFrame(source: object): void;
+  /**
+   * The active scan's resolved CRS changed. When `source` is the scan the
+   * capture type was read from, read its signals again in the new frame.
+   */
+  refreshProvenanceForFrame(source: object): void;
   /**
    * Fold a real analysed-point count from a finished terrain run into the
    * card, static or streaming. The streaming attach-time summary writes
@@ -144,11 +151,16 @@ export interface InspectorCardRefreshers {
   refreshTerrainFreshness(): void;
 }
 
-/** The CRS fields the unit conversions below read. */
-type UnitCrs =
-  | { readonly linearUnit?: string; readonly linearUnitToMetres?: number; readonly verticalUnitToMetres?: number }
-  | null
-  | undefined;
+/** The frame the unit conversions below read: the resolved one, or the CRS the file declares. */
+type UnitCrs = SpatialContext | CrsInfo | null | undefined;
+
+/**
+ * Metres per source unit for the capture signals, or null when the frame has no
+ * known unit or its X and Y are not ground metres, as on a Mercator grid.
+ */
+export function captureMetresPerUnit(ctx: SpatialContext | null): number | null {
+  return ctx && groundMetresPermitted(ctx) ? ctx.linearUnitToMetres : null;
+}
 
 /**
  * The bbox spans `[x, y, z]` in METRES, or `undefined` under the same
@@ -167,14 +179,15 @@ function metresBboxSpans(
   // The Scan Report's gate: a known unit, and X/Y that are ground metres (a
   // Web Mercator or geocentric frame names metres but is not), with a local
   // vertical for the height.
-  if (!isLinearUnitKnown(crs) || !scanReportDensityPermitted(crs)) return undefined;
-  const mpu = crs?.linearUnitToMetres;
-  if (!Number.isFinite(mpu) || (mpu as number) <= 0) return undefined;
-  const vmpuRaw = crs?.verticalUnitToMetres ?? mpu;
-  if (!Number.isFinite(vmpuRaw) || (vmpuRaw as number) <= 0) return undefined;
-  const sx = dx * (mpu as number);
-  const sy = dy * (mpu as number);
-  const sz = dz * (vmpuRaw as number);
+  if (!crs) return undefined;
+  const ctx = 'horizontalMetricRefused' in crs ? crs : spatialContextFrom(crs);
+  if (!scanReportDensityPermitted(ctx)) return undefined;
+  const mpu = ctx.linearUnitToMetres;
+  const vmpu = ctx.verticalUnitToMetres ?? mpu;
+  if (!Number.isFinite(vmpu) || vmpu <= 0) return undefined;
+  const sx = dx * mpu;
+  const sy = dy * mpu;
+  const sz = dz * vmpu;
   if (!Number.isFinite(sx) || !Number.isFinite(sy) || !Number.isFinite(sz)) return undefined;
   if (sx <= 0 || sy <= 0 || sz < 0) return undefined;
   return [sx, sy, sz];
@@ -231,9 +244,7 @@ export function createInspectorCardRefreshers(
    * for a same-unit no-override scan, and fail-closed for an unknown unit either
    * way.
    */
-  resolvedCrs?: () =>
-    | { readonly linearUnit?: string; readonly linearUnitToMetres?: number; readonly verticalUnitToMetres?: number }
-    | null,
+  resolvedCrs?: () => SpatialContext | null,
   /** Whether the terrain result on screen is out of date. Omitted: never. */
   terrainRunStale?: () => boolean,
 ): InspectorCardRefreshers {
@@ -289,10 +300,18 @@ export function createInspectorCardRefreshers(
    */
   function captureUnitAuthority(): { readonly metresPerUnit: number | null } | undefined {
     if (!resolvedCrs) return undefined;
-    const c = resolvedCrs();
-    if (!c || !isLinearUnitKnown(c)) return { metresPerUnit: null };
-    const f = c.linearUnitToMetres;
-    return { metresPerUnit: typeof f === 'number' && Number.isFinite(f) && f > 0 ? f : null };
+    return { metresPerUnit: captureMetresPerUnit(resolvedCrs()) };
+  }
+
+  // The scan the capture signals were read from, and how to read them again.
+  // Weak, so a closed scan's cloud is not kept alive here.
+  let capture: { readonly cloud: WeakRef<object>; readonly read: (cloud: never) => ScanSignals } | null = null;
+
+  // An open reads the card before it publishes the CRS of its scan, so each
+  // frame change reads the signals again.
+  function refreshProvenanceForFrame(source: object): void {
+    if (!capture || capture.cloud.deref() !== source) return;
+    captureProvenance.setSignals(capture.read(source as never));
   }
 
   function refreshProvenance(
@@ -303,10 +322,9 @@ export function createInspectorCardRefreshers(
     layerId: string,
   ): void {
     // The RESOLVED frame decides whether metric signals may exist at all.
-    captureProvenance.setScan({
-      layerId,
-      signals: signalsForStaticCloud(cloud as never, captureUnitAuthority()),
-    });
+    const read = (c: never): ScanSignals => signalsForStaticCloud(c, captureUnitAuthority());
+    capture = { cloud: new WeakRef(cloud), read };
+    captureProvenance.setScan({ layerId, signals: read(cloud as never) });
   }
 
   function refreshProvenanceFromStreaming(cloud: {
@@ -317,10 +335,9 @@ export function createInspectorCardRefreshers(
   }): void {
     // A streaming open closes the static layers, so the streaming source is the
     // whole scene and carries no static layer id.
-    captureProvenance.setScan({
-      layerId: null,
-      signals: signalsForStreamingCloud(cloud as never, captureUnitAuthority()),
-    });
+    const read = (c: never): ScanSignals => signalsForStreamingCloud(c, captureUnitAuthority());
+    capture = { cloud: new WeakRef(cloud), read };
+    captureProvenance.setScan({ layerId: null, signals: read(cloud as never) });
   }
 
   /**
@@ -337,7 +354,7 @@ export function createInspectorCardRefreshers(
     readonly declaredPointCount?: number;
     readonly decodedPointCount?: number;
     readonly classificationFlags?: Uint8Array;
-    readonly metadata?: { crs?: { linearUnit?: string; linearUnitToMetres?: number; verticalUnitToMetres?: number } | null; truncation?: Truncation };
+    readonly metadata?: { crs?: CrsInfo | null; truncation?: Truncation };
     bounds(): { min: [number, number, number]; max: [number, number, number] };
   }): void {
     // A static summary supersedes any remembered streaming one.
@@ -433,7 +450,7 @@ export function createInspectorCardRefreshers(
         readonly max?: readonly [number, number, number] | number[];
       };
     };
-    crs?(): { linearUnit?: string; linearUnitToMetres?: number; verticalUnitToMetres?: number } | null;
+    crs?(): CrsInfo | null;
   }): void {
     try {
       const sourcePoints = cloud.sourcePointCount;
@@ -576,6 +593,7 @@ export function createInspectorCardRefreshers(
     refreshDatasetIntelligenceFromStaticCloud,
     refreshDatasetIntelligenceFromStreamingCloud,
     refreshDatasetIntelligenceForFrame,
+    refreshProvenanceForFrame,
     noteAnalyzedPointCount,
     noteTerrainRun,
     noteTerrainComplexity,

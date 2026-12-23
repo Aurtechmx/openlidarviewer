@@ -45,7 +45,7 @@ describe('the readout while clipping is off', () => {
   it('points at Draw clipping box while the box is the fitted scan', async () => {
     const t = await make();
     t.panel.fitToScan();
-    expect(t.readout()).toBe('Clipping is off. Use Draw clipping box to clip to part of the scan, or type bounds under Advanced.');
+    expect(t.readout()).toBe('Clipping is off. To clip to part of the scan, use Draw clipping box, then Isolate this box. Or type bounds under Advanced.');
   });
 
   it('points at Advanced alone when there is no Draw clipping box', async () => {
@@ -65,7 +65,7 @@ describe('the readout while clipping is off', () => {
     const t = await make();
     t.panel.adoptBounds(OFF);
     t.panel.fitToScan();
-    expect(t.readout()).toMatch(/Use Draw clipping box/);
+    expect(t.readout()).toMatch(/use Draw clipping box/);
   });
 
   it('keeps the draw step after a handle drag that was cancelled', async () => {
@@ -73,7 +73,7 @@ describe('the readout while clipping is off', () => {
     t.panel.fitToScan();
     t.panel.previewBounds({ min: [0, 0, 0], max: [12, 10, 10] });
     t.panel.cancelPreview({ min: [0, 0, 0], max: [10, 10, 10] });
-    expect(t.readout()).toMatch(/Use Draw clipping box/);
+    expect(t.readout()).toMatch(/use Draw clipping box/);
     expect(t.nums[1].value).toBe('10.000');
   });
 

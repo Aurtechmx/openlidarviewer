@@ -77,6 +77,10 @@ export function verticalUnitTokenFor(metresPerUnit: number | null | undefined): 
   return metresPerUnit != null && Number.isFinite(metresPerUnit) && metresPerUnit > 0 ? verticalUnitLabel(metresPerUnit) : 'units';
 }
 
+/** What the readout says about a cell: the text for one with no estimate, and what supports the others. */
+interface SampleSupport { readonly none: string; readonly text: string }
+const NO_SUPPORT_TEXT: SampleSupport = { none: 'No terrain estimate in this cell', text: '' };
+
 /**
  * Format a terrain sample for the readout line; `suffix` is the vertical unit.
  * `originZ` is the height the scan's origin drops, which the terrain files add
@@ -86,7 +90,7 @@ export function sampleReadoutText(
   sample: ReturnType<typeof sampleTerrain>,
   suffix: string,
   originZ: number | null = 0,
-  support: { readonly none: string; readonly text: string } = { none: 'No terrain estimate in this cell', text: '' },
+  support: SampleSupport = NO_SUPPORT_TEXT,
 ): string {
   if (!sample) return SAMPLE_HINT;
   if (!sample.covered) return `Sample · ${support.none}`;

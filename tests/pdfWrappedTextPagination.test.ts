@@ -19,6 +19,8 @@ import { describe, it, expect } from 'vitest';
 import { PDFDocument, PDFPage } from 'pdf-lib';
 import { generateReport, composeReportInputs } from '../src/report';
 import type { ReportInputs } from '../src/report';
+import { buildMeasurementRows } from '../src/report/ReportMeasurementSection';
+import type { Measurement } from '../src/render/measure/types';
 import { buildTerrainReportPdf, type TerrainReportContent } from '../src/render/measure/terrainReportPdf';
 import { buildSpaceReportPdf } from '../src/render/measure/spaceReportPdf';
 import { buildProfilePdf } from '../src/render/measure/profilePdf';
@@ -342,6 +344,23 @@ describe('report PDF: wrapped text paginates', () => {
     expect(drawnSource(runs, false)).toBe(strip(caveat));
     const label = runs.find((r) => r.text.trim() === 'coverage')!;
     expect(continuedAfter(runs, label.page).some((r) => r.text.includes('coverage (continued)'))).toBe(true);
+  });
+
+  it('a net grade over part of a line, with gaps inside it, prints in full within the page', async () => {
+    // Every second station missing, and no ground at either end: the longest slope line.
+    const profileChart = Array.from({ length: 101 }, (_, i) => {
+      const on = i > 10 && i < 90 && i % 2 === 1;
+      return { distance: i * 12.5, height: on ? i * 0.1 : Number.NaN, count: on ? 3 : 0 };
+    });
+    const profiles = Array.from({ length: 12 }, (_, i) => ({ id: `p${i}`, kind: 'profile', name: `P${i}`, points: [[0, 0, 0], [1250, 0, 10]], profileChart })) as unknown as Measurement[];
+    const measurements = buildMeasurementRows(profiles, 'metric', 1, [0, 0, 1], 1, false);
+    const slopes = measurements[0]!.profileExtras!.slopeSummary;
+    expect(slopes).toMatch(/total run, 137\.50 source units to 1112\.50 source units of 1250\.00 source units, spans \d+ missing of 101 sampled stations\)$/);
+    const { failed, runs } = await renderReport({ ...baseInputs(), measurements });
+    expect(failed).toEqual([]);
+    expectReportGeometry(runs);
+    const printed = strip(runs.filter((r) => !r.bold && !isReportFooter(r)).map((r) => r.text).join(''));
+    expect(printed.split(strip(slopes))).toHaveLength(profiles.length + 1);
   });
 
   it('long summary caveats and finding detail stay above the footer', async () => {

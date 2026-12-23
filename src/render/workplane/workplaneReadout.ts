@@ -41,7 +41,7 @@ export function workplaneUnits(ctx: SpatialContext | null): WorkplaneUnits {
   if (ctx.isGeographic) {
     note = 'Geographic coordinates are in degrees, which are not a length, so the grid is in source units.';
   } else if (ctx.metricValidity === 'grid-only') {
-    note = 'Web Mercator grid units are not ground metres, so the grid is in source units.';
+    note = `${ctx.mercatorGrid ?? 'Web Mercator'} grid units are not ground metres, so the grid is in source units.`;
   } else if (!ctx.metricClaimsPermitted) {
     note = 'The horizontal unit is not resolved, so the grid is in source units.';
   } else {

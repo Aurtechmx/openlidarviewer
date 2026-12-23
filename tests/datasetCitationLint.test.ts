@@ -112,3 +112,22 @@ describe('D2 — every cited handle resolves', () => {
     expect(run([{ path: 'r.md', text: 'OLV-DS-052-SCANCMP-TLS twice: OLV-DS-052' }]).cited).toBe(2);
   });
 });
+
+describe('D3: an outcome needs data someone held', () => {
+  const reg = `${register('OLV-DS-046-PLANNED-SURVEY', 'OLV-DS-052-SCANCMP-TLS').replace('licence: CC-BY-4.0', 'licence: CC-BY-4.0\n    storage: planned')}`;
+  const study = (status: string, id: string) => ({
+    path: 'validation/cross-implementation/studies/EXAMPLE.study.json',
+    text: JSON.stringify({ status, dataset: { datasetId: id } }),
+  });
+
+  it('rejects a study with an outcome on a planned dataset', () => {
+    const { problems } = run([study('agree', 'OLV-DS-046-PLANNED-SURVEY')], reg);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('[D3 planned-dataset-has-outcome]');
+  });
+
+  it('accepts a pending study on it, and an outcome on a dataset that was fetched', () => {
+    expect(run([study('pending', 'OLV-DS-046-PLANNED-SURVEY')], reg).problems).toEqual([]);
+    expect(run([study('agree', 'OLV-DS-052-SCANCMP-TLS')], reg).problems).toEqual([]);
+  });
+});

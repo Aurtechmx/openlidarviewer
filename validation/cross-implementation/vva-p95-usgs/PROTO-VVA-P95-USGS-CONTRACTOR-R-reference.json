@@ -1,0 +1,224 @@
+{
+  "protocolId": "PROTO-VVA-P95-USGS-CONTRACTOR-R",
+  "rVersion": "R version 4.6.1 (2026-06-24)",
+  "sfVersion": "1.1.3",
+  "gdalVersion": "3.13.3",
+  "sourceSha256": "cc972ef737eddbf11c1290d0c9f314fd22ce9ba8357170e66e20fd894ccf1491",
+  "sourceBytes": 274948,
+  "inputs": {
+    "PROTO-VVA-P95-USGS-CONTRACTOR-R-expected.json": "ddef92021b93abbf3cb67f80ea4b32a2fd2bbc25009fc28f30dfd222e065218b",
+    "PROTO-VVA-P95-USGS-CONTRACTOR-R-residuals.csv": "53e680b2fc81459ba6417296566734899a3f601717e8d3a863fa37b2e89d1630"
+  },
+  "figures": [
+    {
+      "path": "checkpoint",
+      "group": "pooled",
+      "statistic": "bias",
+      "n": 5228,
+      "value": 0.0226917661338684
+    },
+    {
+      "path": "checkpoint",
+      "group": "pooled",
+      "statistic": "rmse",
+      "n": 5228,
+      "value": 0.198686649259996
+    },
+    {
+      "path": "checkpoint",
+      "group": "pooled",
+      "statistic": "median",
+      "n": 5228,
+      "value": 0.0148699
+    },
+    {
+      "path": "checkpoint",
+      "group": "pooled",
+      "statistic": "nmad",
+      "n": 5228,
+      "value": 0.06987478974
+    },
+    {
+      "path": "checkpoint",
+      "group": "pooled",
+      "statistic": "p95",
+      "n": 5228,
+      "value": 0.19085
+    },
+    {
+      "path": "hold-out",
+      "group": "pooled",
+      "statistic": "bias",
+      "n": 5228,
+      "value": -0.0226917661338684
+    },
+    {
+      "path": "hold-out",
+      "group": "pooled",
+      "statistic": "rmse",
+      "n": 5228,
+      "value": 0.198686649259996
+    },
+    {
+      "path": "hold-out",
+      "group": "pooled",
+      "statistic": "nmad",
+      "n": 5228,
+      "value": 0.06984484122
+    },
+    {
+      "path": "hold-out",
+      "group": "pooled",
+      "statistic": "p95",
+      "n": 5228,
+      "value": 0.1908325
+    },
+    {
+      "path": "hold-out",
+      "group": "pooled",
+      "statistic": "nva95",
+      "n": 5228,
+      "value": 0.389425832549593
+    },
+    {
+      "path": "checkpoint",
+      "group": "non-vegetated",
+      "statistic": "bias",
+      "n": 2520,
+      "value": 0.00167312271213087
+    },
+    {
+      "path": "checkpoint",
+      "group": "non-vegetated",
+      "statistic": "rmse",
+      "n": 2520,
+      "value": 0.0693097917219857
+    },
+    {
+      "path": "checkpoint",
+      "group": "non-vegetated",
+      "statistic": "median",
+      "n": 2520,
+      "value": -0.00126005
+    },
+    {
+      "path": "checkpoint",
+      "group": "non-vegetated",
+      "statistic": "nmad",
+      "n": 2520,
+      "value": 0.05393706213
+    },
+    {
+      "path": "checkpoint",
+      "group": "non-vegetated",
+      "statistic": "p95",
+      "n": 2520,
+      "value": 0.138998
+    },
+    {
+      "path": "hold-out",
+      "group": "non-vegetated",
+      "statistic": "bias",
+      "n": 2520,
+      "value": -0.00167312271213087
+    },
+    {
+      "path": "hold-out",
+      "group": "non-vegetated",
+      "statistic": "rmse",
+      "n": 2520,
+      "value": 0.0693097917219857
+    },
+    {
+      "path": "hold-out",
+      "group": "non-vegetated",
+      "statistic": "nmad",
+      "n": 2520,
+      "value": 0.054085292478
+    },
+    {
+      "path": "hold-out",
+      "group": "non-vegetated",
+      "statistic": "p95",
+      "n": 2520,
+      "value": 0.13902345
+    },
+    {
+      "path": "hold-out",
+      "group": "non-vegetated",
+      "statistic": "nva95",
+      "n": 2520,
+      "value": 0.135847191775092
+    },
+    {
+      "path": "checkpoint",
+      "group": "vegetated",
+      "statistic": "bias",
+      "n": 2708,
+      "value": 0.0422512127449387
+    },
+    {
+      "path": "checkpoint",
+      "group": "vegetated",
+      "statistic": "rmse",
+      "n": 2708,
+      "value": 0.267846631832533
+    },
+    {
+      "path": "checkpoint",
+      "group": "vegetated",
+      "statistic": "median",
+      "n": 2708,
+      "value": 0.0409996
+    },
+    {
+      "path": "checkpoint",
+      "group": "vegetated",
+      "statistic": "nmad",
+      "n": 2708,
+      "value": 0.08599139304
+    },
+    {
+      "path": "checkpoint",
+      "group": "vegetated",
+      "statistic": "p95",
+      "n": 2708,
+      "value": 0.22303
+    },
+    {
+      "path": "hold-out",
+      "group": "vegetated",
+      "statistic": "bias",
+      "n": 2708,
+      "value": -0.0422512127449387
+    },
+    {
+      "path": "hold-out",
+      "group": "vegetated",
+      "statistic": "rmse",
+      "n": 2708,
+      "value": 0.267846631832533
+    },
+    {
+      "path": "hold-out",
+      "group": "vegetated",
+      "statistic": "nmad",
+      "n": 2708,
+      "value": 0.08599257912
+    },
+    {
+      "path": "hold-out",
+      "group": "vegetated",
+      "statistic": "p95",
+      "n": 2708,
+      "value": 0.2228375
+    },
+    {
+      "path": "hold-out",
+      "group": "vegetated",
+      "statistic": "nva95",
+      "n": 2708,
+      "value": 0.524979398391765
+    }
+  ]
+}

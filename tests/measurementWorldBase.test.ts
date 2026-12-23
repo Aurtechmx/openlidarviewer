@@ -5,6 +5,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { measurementWorldBase } from '../src/app/measureLayerUnits';
+import { setStreamRecord } from '../src/io/previewRecord';
 
 const layers: Record<string, { stable: string; origin: [number, number, number]; offset: [number, number, number] | null }> = {
   v1: { stable: 'A', origin: [500000, 4000000, 100], offset: [0, 0, 0] },
@@ -30,6 +31,14 @@ describe('measurementWorldBase', () => {
   it('is null across scans that place the points differently, or a closed scan', () => {
     expect(measurementWorldBase({ pickLayers: ['A', 'C'] }, src)).toBeNull();
     expect(measurementWorldBase({ pickLayers: ['Z'] }, src)).toBeNull();
+  });
+
+  it('places points picked on a stream beside the scans through the origin of its record', () => {
+    const stream = { renderOrigin: [399000, 5199000, 10] as [number, number, number] };
+    setStreamRecord(stream, { layerId: 'preview-x', sourceFingerprint: 'f', sourceName: 'big.las', sourceOrigin: [399000, 5199000, 10], sourceToProject: [0, 0, 0], upAxis: 'z' });
+    const beside = { ...src, streaming: () => stream };
+    expect(measurementWorldBase({ pickLayers: ['preview-x'] }, beside)).toEqual([399000, 5199000, 10]);
+    expect(measurementWorldBase({ pickLayers: ['preview-y'] }, beside)).toBeNull();
   });
 
   it('reads a source-local owner in its own file frame, and leaves a measurement with no layer to the scene', () => {

@@ -13,6 +13,10 @@
  * scan that opens is offered it, beside other scans or alone, streamed or
  * static, until its own scan opens and it applies once.
  *
+ * One session waits at a time. When another takes the place of a session
+ * imported with no scan open, the work of that session leaves the scene, and
+ * the import names it.
+ *
  * Both are automatic restores, older than anything the user imports later. A
  * session the user imports replaces either waiting one once it is past its
  * replace question, and an automatic restore still running then does nothing.
@@ -22,11 +26,20 @@
  * user gives is ignored.
  */
 
-import type { HeldSessionWork } from '../io/sessionFrame';
+import { isPreviewRecord } from '../io/previewRecord';
+import { shiftSavedView, type HeldSessionWork, type HeldView, type SessionLayerRecord } from '../io/sessionFrame';
 import type { SessionClassChange } from '../io/sessionClassChanges';
 import { overlayRegistry } from './overlayRegistry';
 
-let pending: File | null = null;
+/** What an import with no scan open leaves in the scene, beside the file. */
+export interface PendingWork {
+  /** The text of the file, for telling whether a later import is the same session. */
+  readonly text?: string;
+  /** Takes the work the import placed out of the scene. */
+  readonly takeOut?: () => void;
+}
+
+let pending: ({ readonly file: File } & PendingWork) | null = null;
 
 /** Imports a waiting session again, matched against the scan now open. */
 type SessionOffer = (file: File, opts: { awaiting: number }) => Promise<unknown>;
@@ -36,7 +49,7 @@ type SessionOffer = (file: File, opts: { awaiting: number }) => Promise<unknown>
  * refused it, so a scan opened by a path that has no importer of its own (a
  * streamed open) can still be offered it.
  */
-let awaiting: { readonly file: File; readonly retry?: SessionOffer } | null = null;
+let awaiting: { readonly file: File; readonly text?: string; readonly retry?: SessionOffer } | null = null;
 
 /** The offer still being checked against a scan, so a scan opened meanwhile waits for it. */
 let offering: Promise<boolean> | null = null;
@@ -117,9 +130,82 @@ export function sessionWorkWaits(): boolean {
   return held !== null || heldClasses.length > 0;
 }
 
-/** Record (or with null, forget) the work an import could not place. */
+/** Record (or with null, forget) the held work. */
 export function holdSessionWork(work: HeldSessionWork | null): void {
-  setHeld(work && work.measurements.length + work.annotations.length > 0 ? work : null);
+  setHeld(work && work.measurements.length + work.annotations.length + (work.views?.length ?? 0) > 0 ? work : null);
+}
+
+/**
+ * The held work that was placed on the preview of a large file
+ * (`previewWork.ts`), or null. An import and a closed scan both leave it held.
+ */
+function previewHeldWork(placed?: ReadonlySet<string>, placedViews: readonly HeldView[] = []): HeldSessionWork | null {
+  const layers = held?.layers.filter((l) => isPreviewRecord(l.layerId)) ?? [];
+  if (!held || layers.length === 0) return null;
+  const mine = (x: { readonly id: string; readonly owner?: { readonly layerId?: string } }): boolean =>
+    !placed?.has(x.id) && layers.some((l) => l.layerId === x.owner?.layerId);
+  const views = held.views?.filter((v) => layers.some((l) => l.layerId === v.layerId) && !placedViews.some((p) => sameHeldView(p, v)));
+  // A clip box on a layer beside the preview is read through the record of that layer.
+  const boxed = new Set(views?.map((v) => v.view.clipLayerId));
+  return { ...held, layers: held.layers.filter((l) => layers.includes(l) || boxed.has(l.layerId)), measurements: held.measurements.filter(mine), annotations: held.annotations.filter(mine), ...(views ? { views } : {}) };
+}
+
+const count = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** The parts as one list: "a, b and c". */
+export const inWords = (parts: readonly string[]): string => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`);
+
+/** The kinds of work present, counted: "1 measurement and 2 saved views". */
+export function countedWork(measurements: number, annotations: number, views: number): string {
+  const parts = [
+    ...(measurements > 0 ? [count(measurements, 'measurement')] : []),
+    ...(annotations > 0 ? [count(annotations, 'annotation')] : []),
+    ...(views > 0 ? [count(views, 'saved view')] : []),
+  ];
+  return inWords(parts);
+}
+
+/** The same view held twice: one name, but for the number a list adds to a name in use, one record, one camera to within a micrometre. */
+export function sameHeldView(a: HeldView, b: HeldView): boolean {
+  const name = (v: HeldView): string => v.view.name.replace(/ \(\d+\)$/, '');
+  const near = (p: readonly number[], q: readonly number[]): boolean => p.every((v, i) => Math.abs(v - q[i]!) < 1e-6);
+  return a.layerId === b.layerId && name(a) === name(b) && near(a.view.camera.position, b.view.camera.position) && near(a.view.camera.target, b.view.camera.target);
+}
+
+/** Whether two records name the same bytes: two previews of a large file, or a preview and a layer of it, each with a record of its own. */
+const sameBytes = (a: SessionLayerRecord, b: SessionLayerRecord): boolean =>
+  !!a.contentFingerprint && a.contentFingerprint === b.contentFingerprint && a.sourceName === b.sourceName;
+
+/** `base` with work placed on a preview added, each kept in its own frame. A view held for two records of one file is held once. */
+export function joinPreviewWork(base: HeldSessionWork | null, preview: HeldSessionWork | null): HeldSessionWork | null {
+  if (!base || !preview) return base ?? preview;
+  const add = <T extends { readonly id: string }>(have: readonly T[], more: readonly T[]): T[] => [...have, ...more.filter((x) => !have.some((h) => h.id === x.id))];
+  const have = base.views ?? [];
+  /** The view as each record of its file states it, local to the origin of that record. */
+  const statedOn = (v: HeldView): HeldView[] => {
+    const r = preview.layers.find((l) => l.layerId === v.layerId);
+    if (!r) return [v];
+    const [x, y, z] = r.sourceOrigin;
+    return [v, ...base.layers.filter((l) => sameBytes(l, r)).map(({ layerId, sourceOrigin: o }) => ({ layerId, view: shiftSavedView(v.view, [x - o[0], y - o[1], z - o[2]]) }))];
+  };
+  const views = [...have, ...(preview.views ?? []).filter((v) => !statedOn(v).some((s) => have.some((h) => sameHeldView(h, s))))];
+  return {
+    ...base,
+    layers: [...base.layers, ...preview.layers.filter((l) => !base.layers.some((b) => b.layerId === l.layerId))],
+    measurements: add(base.measurements, preview.measurements),
+    annotations: add(base.annotations, preview.annotations),
+    ...(views.length > 0 ? { views } : {}),
+  };
+}
+
+/**
+ * Record the work an import could not place, or null when it placed all of it.
+ * It replaces what an earlier import held. Work placed on a preview stays held,
+ * except the items `placed` names and the views in `placedViews`, which this
+ * import put in the scene.
+ */
+export function holdImportedSessionWork(work: HeldSessionWork | null, placed: ReadonlySet<string>, placedViews: readonly HeldView[] = []): void {
+  holdSessionWork(joinPreviewWork(work, previewHeldWork(placed, placedViews)));
 }
 
 /** The work an import could not place, or null. */
@@ -127,9 +213,14 @@ export function heldSessionWork(): HeldSessionWork | null {
   return held;
 }
 
+/** Whether a session imported with no scan open waits for the next scan. */
+export function pendingSessionWaits(): boolean {
+  return pending !== null;
+}
+
 /** Record (or with null, forget) the session waiting for its scan. */
-export function markPendingSessionRestore(file: File | null): void {
-  pending = file;
+export function markPendingSessionRestore(file: File | null, work: PendingWork = {}): void {
+  pending = file && { file, ...work };
 }
 
 /**
@@ -137,33 +228,50 @@ export function markPendingSessionRestore(file: File | null): void {
  * reapply passes {@link sessionRestoreSince}, read when it is taken.
  */
 export function takePendingSessionRestore(): File | null {
-  const file = pending;
+  const file = pending?.file ?? null;
   pending = null;
   return file;
 }
 
 /**
- * Forget the waiting session, any held work and any Created layers
+ * Forget the waiting session, the work an import held and any Created layers
  * preference not yet applied: the scene was reset or closed, so they belonged
- * to a scan that is gone. A session waiting for its own scan is kept: it was
- * never applied to the scan that closed.
+ * to a scan that is gone. Work placed on a preview stays held. A session
+ * waiting for its own scan is kept: it was never applied to the scan that
+ * closed.
  */
 export function clearPendingSessionRestore(): void {
   pending = null;
-  setHeld(null);
+  holdSessionWork(previewHeldWork());
   heldClasses = [];
   overlayRegistry.restore(null);
 }
 
 /**
- * A session the user imported is placing its work: it replaces any session
- * still waiting, of either kind, and overtakes every automatic restore still
- * running.
+ * Forget the waiting sessions, and take the work of one imported with no scan
+ * open out of the scene. Returns the name of a session forgotten here whose
+ * text is not `text`, or null.
  */
-export function replaceWaitingSessions(): void {
+function dropWaiting(text: string | undefined, asked: boolean): string | null {
+  const other = [asked ? null : pending, awaiting].find((s) => s && (s.text === undefined || s.text !== text));
+  const work = pending;
   pending = null;
   awaiting = null;
+  work?.takeOut?.();
+  return other?.file.name ?? null;
+}
+
+/**
+ * A session the user imported is placing its work: it replaces any session
+ * still waiting, of either kind, and overtakes every automatic restore still
+ * running. Returns the name of a different session that was refused earlier
+ * and still waited. The work of one imported with no scan open is in the
+ * scene, so the replace question has named it.
+ */
+export function replaceWaitingSessions(text?: string): string | null {
+  const other = dropWaiting(text, true);
   slotChanged = sceneTaken = ++seq;
+  return other;
 }
 
 /** An automatic restore is placing its work: an older one still running is overtaken. */
@@ -175,13 +283,15 @@ export function markSessionWorkPlaced(): void {
  * Keep `file`, refused because another scan is open, for its own scan. A retry
  * passes the `since` it was offered with: when a newer import changed the
  * waiting slot meanwhile, the retry's session is not put back. `retry` is the
- * import to run it through when a scan opens.
+ * import to run it through when a scan opens. One session waits at a time:
+ * returns the name of a different one it takes the place of, or null.
  */
-export function keepSessionForItsScan(file: File, since?: number, retry?: SessionOffer): void {
-  if (since !== undefined && slotChanged > since) return;
-  pending = null;
-  awaiting = { file, retry };
+export function keepSessionForItsScan(file: File, since?: number, retry?: SessionOffer, text?: string): string | null {
+  if (since !== undefined && slotChanged > since) return null;
+  const other = dropWaiting(text, false);
+  awaiting = { file, text, retry };
   slotChanged = ++seq;
+  return other;
 }
 
 /** The place an automatic restore starting now takes in the order of session events. */
@@ -277,8 +387,14 @@ export function dropPendingSessionForStream(showToast: (message: string) => void
   showToast('The imported session was not applied to this streamed scan, so its work was cleared. Import it again to check it against this scan.');
 }
 
-/** Saved views or held work still make a session worth writing with no scan. */
+/**
+ * Why the session cannot be saved, or null. Saved views or held work still make
+ * a session worth writing with no scan. Work of a session imported with no scan
+ * open is in that file's frame, which the open scene does not state, so nothing
+ * is written while it waits for its scan.
+ */
 export function sessionSaveRefusal(s: { hasScan: boolean; heldWork: boolean; savedViews: number }): string | null {
+  if (pending) return 'The imported session is waiting for its scan. Open the scan, then save the session. The file you imported keeps the work until then.';
   return s.hasScan || s.heldWork || s.savedViews > 0 ? null : 'Open a scan first. A session records work on an open scan.';
 }
 

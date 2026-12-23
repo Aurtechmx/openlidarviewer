@@ -81,20 +81,21 @@ export function renderTerrainProducts(
 ): HTMLElement {
   const card = el('div', { className: 'olv-analyse-products' });
   card.append(el('div', { className: 'olv-analyse-products-head', text: 'Terrain products' }));
-  // Six rows carry TWO grades (inspection / deliverable). When the rows say
-  // which, group them under a heading that says the grade is shared, so six
-  // rows never read as six assessments. Rows without a class render as one
+  // The rows carry two grades (inspection / deliverable). When they say which,
+  // group them under a heading that says the grade is shared, so six rows never
+  // read as six assessments. A group with a row held back for a reason of its
+  // own shares no grade. Rows without a class render as one
   // flat list (legacy callers).
   const classed = products.some((p) => p.productClass != null);
   if (classed) {
     const groups: Array<[TerrainProduct['productClass'], string]> = [
-      ['inspection', 'Inspection products: one shared grade'],
-      ['deliverable', 'Deliverable products: one shared grade'],
+      ['inspection', 'Inspection products'],
+      ['deliverable', 'Deliverable products'],
     ];
     for (const [cls, heading] of groups) {
       const rows = products.filter((p) => p.productClass === cls);
       if (rows.length === 0) continue;
-      card.append(el('div', { className: 'olv-analyse-why-subhead olv-analyse-products-group-head', text: heading }));
+      card.append(el('div', { className: 'olv-analyse-why-subhead olv-analyse-products-group-head', text: rows.every((p) => p.status === rows[0]!.status) ? `${heading}: one shared grade` : heading }));
       card.append(productList(rows, sharedReason));
     }
     return card;

@@ -344,7 +344,8 @@ export class ObjectPanel {
     // is an assumption), so it must be VISIBLE, not folded into the disclosure.
     // It outranks the standing "not a certified survey" line but yields to a
     // genuine partial-stream lead (provisional data trumps unit provenance).
-    const unitIdx = reasons.findIndex((r) => r.startsWith('Coordinate units are unverified'));
+    // So must the line that says a Mercator grid's figures are in source units.
+    const unitIdx = reasons.findIndex((r) => r.startsWith('Coordinate units are unverified') || r.includes('grid units are not ground metres'));
     const certIdx = reasons.findIndex((r) => /not a certified survey/i.test(r));
     let leadIdx: number;
     if (partialIdx >= 0) {
@@ -627,14 +628,17 @@ export class ObjectPanel {
     // unverified. The caveat and the figures contradicted each other; the
     // figures won, because a reader takes a number over a note.
     const f = space.linearUnit.known ? metricFormat(footForScale(space.linearUnit)) : SOURCE_FORMAT;
+    // On a Mercator grid the plan is in source units and the heights are in metres.
+    const onGrid = space.groundGrid !== undefined;
+    const h = onGrid ? metricFormat(footForScale(space.heightUnit)) : f;
     const dimsHint = f.tripleHint(d.lengthM, d.widthM, d.heightM).replace(/:\s+$/, '');
     this._body.append(
       this._row('Dimensions (L×W×H)',
-        f.triple(d.lengthM, d.widthM, d.heightM),
+        onGrid ? `${m1(d.lengthM)} × ${m1(d.widthM)} ${SU} × ${m1(d.heightM)} m` : f.triple(d.lengthM, d.widthM, d.heightM),
         dimsHint === '' ? undefined : dimsHint),
       this._row('Footprint area', f.area(space.floorAreaM2),
         'Plan area the scanned points cover, walls and furniture included. The floor plane below is the floor alone.'),
-      this._row('Ceiling height', space.ceilingHeightM != null ? f.len(space.ceilingHeightM) : '—',
+      this._row('Ceiling height', space.ceilingHeightM != null ? h.len(space.ceilingHeightM) : '—',
         'Floor→ceiling gap from the height histogram peaks.'),
       this._row('Enclosed volume', space.enclosedVolumeM3 != null ? f.vol(space.enclosedVolumeM3) : '—',
         'Footprint area × ceiling height: an envelope, not a watertight solid volume.'),

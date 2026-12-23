@@ -302,5 +302,8 @@ describe('the short lasso line', () => {
     expect(out.brief).toContain('5 Withheld points excluded');
     expect(out.brief).toMatch(/draw in plan view/);
     expect(out.oblique).toBe(true);
+    expect(out.obliqueClause).toMatch(/^ · drawn in an oblique view \(45°/);
+    expect(out.brief.endsWith(out.obliqueClause)).toBe(true);
+    expect(lassoStockpileResult(ps, { ...inputs, options: { ...inputs.options, viewOffNadirDeg: 5 } }, 1).obliqueClause).toBe('');
   });
 });

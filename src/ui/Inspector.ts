@@ -568,7 +568,7 @@ function toggleChip(
  * The distinction matters because the two are not the same action. Dropping a
  * layer from a multi-layer scene is reversible by reopening the file. The LAST
  * removal falls through to `resetToEmptyState` in main.ts, which also clears
- * placed measurements, saved views and annotations, and `MeasureController.clear()`
+ * placed measurements, saved views and annotations, and `MeasureController.reset()`
  * takes no snapshot, so the measurements are gone with no undo.
  *
  * Exported as a plain predicate so the rule can be read and tested without a
@@ -1635,7 +1635,7 @@ export class Inspector {
         // Removing the LAST layer does more than remove a layer: `removeCloud`
         // in main.ts falls through to `resetToEmptyState`, which clears placed
         // measurements, saved views and annotations. Measurements do not
-        // survive that — `MeasureController.clear()` takes no snapshot, so
+        // survive that — `MeasureController.reset()` takes no snapshot, so
         // there is no undo, unlike the annotation clear beside it. The
         // tooltip promises only a removal from the scene, so the confirm
         // states the rest. Class edits live only in the layer's buffer, so

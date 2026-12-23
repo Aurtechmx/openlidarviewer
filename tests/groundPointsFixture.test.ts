@@ -97,6 +97,7 @@ describe('published ground points fixture', () => {
         localOrigin: (local.metadata.coordinates as { localOrigin: string[] }).localOrigin,
       };
       writeFileSync(join(DIR, 'expected/expected.json'), JSON.stringify(expected, null, 2) + '\n');
+      expect(expected.selectedRecords.length).toBeGreaterThan(0);
     });
     return;
   }

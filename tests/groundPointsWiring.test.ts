@@ -57,7 +57,7 @@ const lastDialog = () => dialogs.at(-1) as GroundPointsDialogInput;
 
 describe('ground points export: which scans are refused', () => {
   it('refuses when no scan is open, or the scan has no local LAS or LAZ file', async () => {
-    const want = 'Ground points are read from a scan opened from a local LAS or LAZ file.';
+    const want = 'Ground points are read from a local LAS or LAZ scan. A streamed scan is not supported.';
     for (const cloud of [null, cloudWith(null), cloudWith(new File([new Uint8Array(8)], 'scan.e57'))]) {
       const { shell, toasts } = shellFor(cloud);
       await exportGroundPoints(shell);
@@ -115,6 +115,25 @@ describe('ground points export: dialog and download', () => {
     const { shell } = shellFor(cloudWith(lasFile('ca.laz', { epsg: 2227, linearUnitCode: 9003 })));
     await exportGroundPoints(shell);
     expect(lastDialog().unitLabel).toBe('US ft');
+  });
+
+  it.each([[3395, 'World Mercator'], [3857, 'Web Mercator']])('EPSG:%i: the spacing is in source units and the README says why', async (epsg, grid) => {
+    const { shell } = shellFor(cloudWith(lasFile('world.las', { ...METRIC, epsg })));
+    await exportGroundPoints(shell);
+    expect(lastDialog().unitLabel).toBe('source units');
+    const sel = await lastDialog().preview({ spacing: 10 }, new AbortController().signal, () => {});
+    await lastDialog().save(sel, { frame: 'survey' });
+    const blob = downloads[0]!.blob;
+    const dir = await readZipDirectory(blob);
+    const read = async (end: string) => new TextDecoder().decode(await readZipEntry(blob, dir.find((e) => e.name.endsWith(end))!));
+    const meta = JSON.parse(await read('metadata.json'));
+    expect(meta.selection.spacing.unit).toBe('source unit');
+    expect(meta.coordinateReference.horizontalUnit).toBe('metre');
+    const why = `${grid} grid units are not ground metres, so the cell size is in source units and is not a ground distance.`;
+    expect(meta.limitations).toContain(why);
+    const readme = await read('README.md');
+    expect(readme).toContain('one per grid cell of 10 source units:');
+    expect(readme).toContain(why);
   });
 
   it('previews ground returns from the file with progress, then downloads the ZIP with the source SHA-256', async () => {

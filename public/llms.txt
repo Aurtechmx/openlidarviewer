@@ -19,7 +19,7 @@ Live app: https://app.openlidarviewer.org/ · Source: https://github.com/Aurtech
 
 - The classifier is a heuristic. It is benchmarked against PDAL on synthetic scenes, not against field survey, and the viewer labels its output "derived, not survey-grade."
 - When the CRS linear unit is unconfirmed, metric figures fail closed: the viewer shows source-unit extents, not fabricated metres.
-- Reprojection exists only on export, in the Export tab and the batch converter. It transforms X and Y, applies no vertical-datum shift, and refuses NAD27. Analysis and comparison do not reproject: each scan is analysed in its own coordinate frame.
+- A scan is reprojected only on export, in the Export tab and the batch converter. That transforms X and Y, applies no vertical-datum shift, and refuses NAD27. A GeoTIFF image layer is reprojected onto the scan's CRS for display. Analysis and comparison do not reproject: each scan is analysed in its own coordinate frame.
 - It views and inspects point clouds. It is not a full GIS, and not an editing or processing pipeline.
 
 ## Key facts

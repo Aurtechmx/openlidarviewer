@@ -290,8 +290,7 @@ describe.each([['clamped to ground', null], ['with absolute altitude', 'EPSG:577
     expect(p.desc).toMatch(/perimeter_m=/);
   });
 
-  it('matches the GeoJSON rings where both write one', () => {
-    if (datum !== null) return;
+  it.skipIf(datum !== null)('matches the GeoJSON rings where both write one', () => {
     const fs = geojson(ALL);
     for (const p of pms) {
       const f = fs.find((x) => x.properties.id === p.name)!;

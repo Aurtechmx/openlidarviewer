@@ -78,6 +78,7 @@ const EN = {
   densitySource: '{v} pts per square source unit',
 
   unitsUnknown: 'source units (scale unverified: not asserted as metres)',
+  unitsGrid: 'source units ({grid} grid units, not ground metres)',
   unitsMetres: 'metres',
   unitsFeet: 'feet (source) → metres',
   unitsUsFeet: 'US survey feet (source) → metres',
@@ -112,6 +113,12 @@ const EN = {
     'Preliminary: only the streamed-in part of the scan has been measured so far; dimensions, areas and volumes will change as more loads. Let the full cloud stream in, then re-run.',
   noteUnitUnverified:
     'Coordinate units are unverified, so dimensions, areas, volumes and densities are reported in the source file\'s own units, not in metres. Confirm the source CRS to state them in metres.',
+  noteGridInterior:
+    '{grid} grid units are not ground metres, so plan dimensions, areas, spacing and density are in source units and no enclosed volume is given. Heights are in metres.',
+  noteGridInteriorAssumed:
+    '{grid} grid units are not ground metres, so plan dimensions, areas, spacing and density are in source units and no enclosed volume is given. The file declares no height unit, so heights assume the unit of the grid and are given in metres.',
+  noteGridObject:
+    '{grid} grid units are not ground metres, so dimensions, areas, volumes, spacing and density are in source units.',
   noteTooFewPoints: 'Too few points to measure this space yet.',
   noteStrayExcluded:
     '{count} stray return(s) outside the dense footprint were excluded: dimensions describe the scanned space, matching the floor-plan sheet.',
@@ -218,6 +225,7 @@ const ES: Catalog = {
   densitySource: '{v} pts por unidad de origen al cuadrado',
 
   unitsUnknown: 'unidades de origen (escala sin verificar, no se afirma que sean metros)',
+  unitsGrid: 'unidades de origen (cuadrícula {grid}, no son metros sobre el terreno)',
   unitsMetres: 'metros',
   unitsFeet: 'pies (origen) → metros',
   unitsUsFeet: 'pies topográficos de EE. UU. (origen) → metros',
@@ -255,6 +263,12 @@ const ES: Catalog = {
     'Las unidades de las coordenadas no están verificadas, así que dimensiones, áreas, volúmenes y '
     + 'densidades se dan en las unidades propias del archivo, no en metros. Confirme el SRC '
     + 'de origen para expresarlos en metros.',
+  noteGridInterior:
+    'Las unidades de la cuadrícula {grid} no son metros sobre el terreno, así que las dimensiones en planta, las áreas, el espaciado y la densidad se dan en unidades de origen y no se da un volumen encerrado. Las alturas están en metros.',
+  noteGridInteriorAssumed:
+    'Las unidades de la cuadrícula {grid} no son metros sobre el terreno, así que las dimensiones en planta, las áreas, el espaciado y la densidad se dan en unidades de origen y no se da un volumen encerrado. El archivo no declara la unidad de altura, así que las alturas suponen la unidad de la cuadrícula y se dan en metros.',
+  noteGridObject:
+    'Las unidades de la cuadrícula {grid} no son metros sobre el terreno, así que dimensiones, áreas, volúmenes, espaciado y densidad se dan en unidades de origen.',
   noteTooFewPoints: 'Todavía hay muy pocos puntos para medir este espacio.',
   noteStrayExcluded:
     'Retornos aislados fuera de la huella densa excluidos: {count}; las dimensiones describen '
@@ -358,6 +372,7 @@ const PT: Catalog = {
   densitySource: '{v} pts por unidade de origem ao quadrado',
 
   unitsUnknown: 'unidades de origem (escala não verificada, não se afirma que sejam metros)',
+  unitsGrid: 'unidades de origem (grade {grid}, não são metros no terreno)',
   unitsMetres: 'metros',
   unitsFeet: 'pés (origem) → metros',
   unitsUsFeet: 'pés topográficos dos EUA (origem) → metros',
@@ -394,6 +409,12 @@ const PT: Catalog = {
     'As unidades das coordenadas não foram verificadas, então dimensões, áreas, volumes e densidades '
     + 'são dados nas unidades do próprio arquivo, não em metros. Confirme o SRC de '
     + 'origem para expressá-los em metros.',
+  noteGridInterior:
+    'As unidades da grade {grid} não são metros no terreno, então as dimensões em planta, as áreas, o espaçamento e a densidade são dados em unidades de origem e nenhum volume fechado é dado. As alturas estão em metros.',
+  noteGridInteriorAssumed:
+    'As unidades da grade {grid} não são metros no terreno, então as dimensões em planta, as áreas, o espaçamento e a densidade são dados em unidades de origem e nenhum volume fechado é dado. O arquivo não declara a unidade de altura, então as alturas supõem a unidade da grade e são dadas em metros.',
+  noteGridObject:
+    'As unidades da grade {grid} não são metros no terreno, então dimensões, áreas, volumes, espaçamento e densidade são dados em unidades de origem.',
   noteTooFewPoints: 'Ainda não há pontos suficientes para medir este espaço.',
   noteStrayExcluded:
     'Retornos isolados fora da área densa em planta excluídos: {count}; as dimensões descrevem o '
@@ -497,6 +518,7 @@ const FR: Catalog = {
   densitySource: '{v} pts par unité source carrée',
 
   unitsUnknown: 'unités source (échelle non vérifiée, non affirmée en mètres)',
+  unitsGrid: 'unités source (grille {grid}, pas des mètres au sol)',
   unitsMetres: 'mètres',
   unitsFeet: 'pieds (source) → mètres',
   unitsUsFeet: "pieds d'arpentage US (source) → mètres",
@@ -533,6 +555,12 @@ const FR: Catalog = {
     "Les unités des coordonnées ne sont pas vérifiées : dimensions, surfaces, volumes et densités "
     + "sont donnés dans les unités du fichier, pas en mètres. Confirmez le SCR source "
     + "pour les exprimer en mètres.",
+  noteGridInterior:
+    "Les unités de la grille {grid} ne sont pas des mètres au sol : dimensions en plan, surfaces, espacement et densité sont donnés en unités source et aucun volume clos n'est donné. Les hauteurs sont en mètres.",
+  noteGridInteriorAssumed:
+    "Les unités de la grille {grid} ne sont pas des mètres au sol : dimensions en plan, surfaces, espacement et densité sont donnés en unités source et aucun volume clos n'est donné. Le fichier ne déclare pas d'unité de hauteur : les hauteurs supposent l'unité de la grille et sont données en mètres.",
+  noteGridObject:
+    'Les unités de la grille {grid} ne sont pas des mètres au sol : dimensions, surfaces, volumes, espacement et densité sont donnés en unités source.',
   noteTooFewPoints: "Trop peu de points pour mesurer cet espace pour l'instant.",
   noteStrayExcluded:
     "Retours isolés hors de l'emprise dense exclus : {count} ; les dimensions décrivent "
@@ -636,6 +664,7 @@ const DE: Catalog = {
   densitySource: '{v} Pkt. pro Quelleinheit im Quadrat',
 
   unitsUnknown: 'Quelleinheiten (Maßstab nicht geprüft, nicht als Meter angegeben)',
+  unitsGrid: 'Quelleinheiten (Raster {grid}, keine Meter im Gelände)',
   unitsMetres: 'Meter',
   unitsFeet: 'Fuß (Quelle) → Meter',
   unitsUsFeet: 'US-Vermessungsfuß (Quelle) → Meter',
@@ -672,6 +701,12 @@ const DE: Catalog = {
     'Die Koordinateneinheiten sind nicht geprüft, daher sind Abmessungen, Flächen, Volumen und Dichten '
     + 'in den eigenen Einheiten der Datei angegeben, nicht in Metern. Das Quell-KBS bestätigen, '
     + 'um sie in Metern anzugeben.',
+  noteGridInterior:
+    'Die Rastereinheiten von {grid} sind keine Meter im Gelände, daher sind Grundrissmaße, Flächen, Punktabstand und Dichte in Quelleinheiten angegeben und es wird kein umschlossenes Volumen angegeben. Höhen sind in Metern.',
+  noteGridInteriorAssumed:
+    'Die Rastereinheiten von {grid} sind keine Meter im Gelände, daher sind Grundrissmaße, Flächen, Punktabstand und Dichte in Quelleinheiten angegeben und es wird kein umschlossenes Volumen angegeben. Die Datei gibt keine Höheneinheit an, daher wird für Höhen die Einheit des Rasters angenommen; sie sind in Metern angegeben.',
+  noteGridObject:
+    'Die Rastereinheiten von {grid} sind keine Meter im Gelände, daher sind Abmessungen, Flächen, Volumen, Punktabstand und Dichte in Quelleinheiten angegeben.',
   noteTooFewPoints: 'Noch zu wenige Punkte, um diesen Raum zu messen.',
   noteStrayExcluded:
     'Ausgeschlossene vereinzelte Echos außerhalb der dichten Grundfläche: {count}; die '

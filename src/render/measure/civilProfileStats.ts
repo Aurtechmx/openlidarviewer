@@ -194,6 +194,19 @@ export function formatEndpointGradient(grade: number | null, missingBetween: num
   return `${text} (spans ${missingBetween} missing station${missingBetween === 1 ? '' : 's'})`;
 }
 
+/**
+ * The part of the line the endpoint gradient covers: the chainages of the first
+ * and last covered stations and of the end of the line. Null when both ends of
+ * the line are covered, fewer than two stations are, or a chainage is not finite.
+ */
+export function endpointCoveredRange(stations: readonly ProfileStation[]): { from: number; to: number; end: number } | null {
+  const covered = stations.filter((s) => s.elevation !== null);
+  if (covered.length < 2) return null;
+  const from = covered[0]!.chainage, to = covered.at(-1)!.chainage, end = stations.at(-1)!.chainage;
+  if (![from, to, end].every(Number.isFinite)) return null;
+  return from === stations[0]!.chainage && to === end ? null : { from, to, end };
+}
+
 /** Grade as a 1:n ratio string, e.g. 0.02 → "1:50". Flat → "level". */
 export function formatGradeRatio(grade: number | null): string {
   if (grade == null || !Number.isFinite(grade)) return '—';

@@ -32,7 +32,7 @@ function harness(open: Measurement[], choice: 'confirm' | 'alternate' | 'cancel'
   const confirm = vi.fn(async () => choice ?? 'cancel');
   const viewer = {
     clouds: () => [] as string[], hasStreamingCloud: false, streamingCloud: null, getCloud: () => undefined,
-    measure: { loadMeasurements, getMeasurements: () => store.measurements },
+    measure: { loadMeasurements, getMeasurements: () => store.measurements, removeMeasurement: (id: string) => { store.measurements = store.measurements.filter((m) => m.id !== id); } },
     annotate: { loadAnnotations, getAnnotations: () => [] },
   };
   const work = (): DiscardableWork => ({ measurements: store.measurements.length, annotations: 0, views: 0, classEdits: false, results: 0 });
@@ -61,6 +61,16 @@ describe('session import over work already open', () => {
     expect(await importSession(asFile(json([m1])), {}, h.deps)).toBe(true);
     expect(h.store.measurements.map((m) => m.id)).toEqual(['m1']);
     expect(h.snapshot).toHaveBeenCalledTimes(1);
+  });
+  it('reports work put on the page once it is there, and nothing for a cancelled import', async () => {
+    const h = harness([m1, m2], 'confirm');
+    const seen: string[][] = [];
+    const onRestored = (): void => { seen.push(h.store.measurements.map((m) => m.id)); };
+    await importSession(asFile(json([m1])), {}, { ...h.deps, onRestored });
+    expect(seen).toEqual([['m1']]);
+    const kept = harness([m1, m2], 'cancel');
+    await importSession(asFile(json([m1])), {}, { ...kept.deps, onRestored });
+    expect(seen).toHaveLength(1);
   });
   it('Save writes the current session before the file is applied', async () => {
     const h = harness([m1, m2], 'alternate');

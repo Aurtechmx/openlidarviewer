@@ -4,6 +4,7 @@
  * count as the terrain report's analysed basis.
  */
 import { describe, it, expect, vi } from 'vitest';
+import type { CrsInfo } from '../src/io/crs';
 import { createInspectorCardRefreshers } from '../src/app/inspectorCardRefreshers';
 import { summariseDataset, type DatasetIntelligenceInput } from '../src/terrain/datasetIntelligence';
 
@@ -17,7 +18,7 @@ function makeInspector() {
   return { inspector, last: () => calls[calls.length - 1] };
 }
 
-const METRE = { linearUnit: 'metre', linearUnitToMetres: 1 };
+const METRE: CrsInfo = { source: 'wkt', name: 'Site grid', isGeographic: false, linearUnit: 'metre', linearUnitToMetres: 1 };
 const cloud = {
   pointCount: 190_000,
   metadata: { crs: METRE },

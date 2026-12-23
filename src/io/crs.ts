@@ -1674,8 +1674,9 @@ function readGeoTiffCitation(
  * override path reads): metre, international foot or US survey foot. A code
  * in any other unit, a code that is not projected, and a code the table does
  * not hold are 'unknown'. A code like 2264 (NAD83 / North Carolina ftUS) is
- * in US survey feet. No code is presumed metric. Web Mercator (3857) is metres here; the measurement
- * verdict refuses its grid metres separately.
+ * in US survey feet. No code is presumed metric. Web Mercator
+ * (3857) and World Mercator (3395) are metres here; the measurement verdict
+ * refuses their grid metres separately.
  */
 export function impliedProjectedLinearUnit(epsg: number | undefined): CrsLinearUnit {
   const code = epsgCrsKind(epsg);

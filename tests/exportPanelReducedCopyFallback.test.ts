@@ -153,6 +153,17 @@ describe('reduced copy box while the stored values come from a re-read', () => {
     expect(calls.n).toBe(1);
   });
 
+  it.each([
+    ['cancelled', async () => null],
+    ['of another revision', otherRevision],
+  ])('the status of a re-read that is %s is cleared when a format that reads nothing again is picked', async (_, failed) => {
+    const { p } = await makePanel({ reads: [failed] });
+    expect(await exportOnce(p)).toContain('The file was not written.');
+    // XYZ is written from the loaded points, so no read of the source file is asked for.
+    pill(p, 'XYZ').click();
+    expect(p._status.textContent).toBe('Export the open scan to another format.');
+  });
+
   it('unticked, the next export reads again, and a read that keeps the values hides the box', async () => {
     const { p, calls } = await makePanel({ reads: [async () => null, decode] });
     expect(await exportOnce(p)).toContain('The file was not written.');

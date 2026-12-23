@@ -21,6 +21,13 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
+/** What the mount hands the workbench runtime. */
+let runtimeDeps: { camera?: { apply(pose: unknown): void } } = {};
+vi.mock('../src/app/profileWorkbenchRuntime', async (importActual) => {
+  const real = await importActual<typeof import('../src/app/profileWorkbenchRuntime')>();
+  return { ...real, createProfileWorkbenchRuntime: (d: Parameters<typeof real.createProfileWorkbenchRuntime>[0]) => { runtimeDeps = d as typeof runtimeDeps; return real.createProfileWorkbenchRuntime(d); } };
+});
+
 import { createMeasurePanelMount } from '../src/app/measurePanelMount';
 import { SLICE_BUDGET_MS } from '../src/app/profileWorkbenchSection';
 import type { MeasurementSummary } from '../src/render/measure/MeasureController';
@@ -107,6 +114,8 @@ interface Rig {
   /** The profile the fake controller holds; its record of the scan it was picked on can change. */
   readonly profile: { pickLayers?: string[] };
   readonly toast: ReturnType<typeof vi.fn>;
+  /** The camera poses set, and the scans each was placed on. */
+  readonly placed: unknown[];
   /** Chunks the fake seam has been asked for. */
   chunks(): number;
 }
@@ -142,6 +151,7 @@ function rig(chunkCount = 2): Rig {
 
   const removed: string[] = [];
   const toast = vi.fn();
+  const placed: unknown[] = [];
   const measurements: { id: string; kind: string; name: string; points: number[][]; pickLayers?: string[] }[] = [
     { id: 'p1', kind: 'profile', name: 'Section A', points: [[0, 0, 0], [70, 0, 0]] },
   ];
@@ -156,7 +166,7 @@ function rig(chunkCount = 2): Rig {
       getMeasurements: () => measurements,
       unitFrameOf: () => ({ geographic: false, verticalRefused: false }),
       getSummaries: () => [profileSummary()],
-      removeMeasurement: (id: string) => { removed.push(id); return { measurement: { id, name: id }, index: 0, epoch: 0 }; },
+      removeMeasurement: (id: string) => { removed.push(id); return { measurement: { id, name: id }, index: 0 }; },
       sceneOrigin: null,
       elevationDatum: null,
       profileCorridorOf: () => null,
@@ -169,6 +179,7 @@ function rig(chunkCount = 2): Rig {
     classificationEpoch: () => 0,
     profileSeam: { section, sectionChunks },
     requestFrame: () => {},
+    applyCameraPose: (pose: unknown) => { placed.push(pose); },
   };
 
   const mount = createMeasurePanelMount({
@@ -183,9 +194,10 @@ function rig(chunkCount = 2): Rig {
     recordUsage: () => {},
     workbenchStage: { root: stageEl as unknown as HTMLElement },
     toast,
+    placeCamera: (set, ids) => { set(); placed.push(ids); },
   });
 
-  return { mount, appRoot, stageEl, section, sectionChunks, removed, profile: measurements[0]!, toast, chunks: () => pulled };
+  return { placed, mount, appRoot, stageEl, section, sectionChunks, removed, profile: measurements[0]!, toast, chunks: () => pulled };
 }
 
 /**
@@ -235,6 +247,18 @@ describe('the mount hands the presenter the corridor generator', () => {
     while (frames.length > 0) frames.shift()!();
     expect(r.chunks()).toBe(2);
     expect(statusOf(r)).toBe('Showing 32 returns.');
+  });
+});
+
+describe('the dock moves the camera to a return', () => {
+  it('on the scans its profile was picked on', async () => {
+    const r = rig(1);
+    await openDock(r);
+    await settleUntil(() => statusOf(r) !== '');
+    r.profile.pickLayers = ['layer-a'];
+    const pose = { position: [0, 0, 9], target: [0, 0, 0] };
+    runtimeDeps.camera!.apply(pose);
+    expect(r.placed).toEqual([pose, ['layer-a']]);
   });
 });
 

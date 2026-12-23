@@ -76,6 +76,38 @@ describe('ClipPanel.adoptBounds', () => {
   });
 });
 
+describe('ClipPanel.moveBy', () => {
+  it('moves the bounds and the fields, and applies nothing: the viewer holds the moved clip', async () => {
+    const t = await make();
+    t.panel.adoptBounds(clip([1, 2, 3], [4, 5, 6]));
+    t.applied.length = 0;
+    t.panel.moveBy([10, 20, 30]);
+    expect(t.applied).toEqual([]);
+    expect(t.panel.enabled).toBe(true);
+    expect(t.panel.box).toEqual({ min: [11, 22, 33], max: [14, 25, 36] });
+    expect(t.inputs.map((i) => i.value)).toEqual(['11.000', '14.000', '22.000', '25.000', '33.000', '36.000']);
+  });
+
+  it('moves the box kept while the clip is off, which is applied when the clip is turned on', async () => {
+    const t = await make();
+    t.panel.adoptBounds(clip([1, 2, 3], [4, 5, 6]));
+    t.panel.clear();
+    const text = t.readout.textContent;
+    t.panel.moveBy([10, 20, 30]);
+    expect(t.readout.textContent).toBe(text);
+    t.panel.toggleEnabled();
+    expect(t.applied.at(-1)).toEqual(clip([11, 22, 33], [14, 25, 36]));
+  });
+
+  it('leaves a box fitted to the scan as one the user did not set', async () => {
+    const t = await make();
+    t.panel.fitToScan();
+    const text = t.readout.textContent;
+    t.panel.moveBy([1, 0, 0]);
+    expect(t.readout.textContent).toBe(text);
+  });
+});
+
 describe('ClipPanel responsiveness (spec 6B)', () => {
   it('applies geometry immediately on every step and counts once after a burst', async () => {
     const t = await make();

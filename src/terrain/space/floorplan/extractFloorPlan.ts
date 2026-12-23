@@ -226,6 +226,7 @@ export interface FloorPlanModel {
 export type FloorPlanNote =
   | { readonly code: 'too-few'; readonly n: number; readonly min: number }
   | { readonly code: 'unit-unverified' }
+  | { readonly code: 'grid-not-ground'; readonly grid: string }
   | { readonly code: 'no-wall-height' }
   | { readonly code: 'slice-sparse' }
   | { readonly code: 'no-outline' }
@@ -270,6 +271,8 @@ export interface FloorPlanParams {
    * unchanged.
    */
   readonly unitKnown?: boolean;
+  /** The Mercator grid the scan is on, when its units are not ground metres. No plan is drawn on one. */
+  readonly groundGrid?: string;
   /** Max points to sample. Default 300 000 (the wallSlice default). */
   readonly maxSamples?: number;
   /** Wall band bottom / top, metres above the floor. Defaults 0.7 / 1.8. */
@@ -549,6 +552,14 @@ export function extractFloorPlan(
       + 'export again.',
       SUITABILITY_NOTE,
     ], [{ code: 'unit-unverified' }, { code: 'suitability' }]);
+  }
+
+  if (params.groundGrid !== undefined) {
+    return emptyModel([
+      `${params.groundGrid} grid units are not ground metres, so no floor plan was extracted. Its walls, rooms and areas would be `
+      + 'drawn at the wrong size. Reproject the scan to a local projected system, then export again.',
+      SUITABILITY_NOTE,
+    ], [{ code: 'grid-not-ground', grid: params.groundGrid }, { code: 'suitability' }]);
   }
 
   // ── 1. Wall-height slice ──

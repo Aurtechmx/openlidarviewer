@@ -203,6 +203,8 @@ export class NavController {
 
   // ── Camera tween ───────────────────────────────────────────────────────
   private _tween: Tween | null = null;
+  /** How many glides went to another look target. */
+  private _placed = 0;
   /** How the most recent tween ended, or 'running' while it advances. */
   private _tweenOutcome: TweenOutcome = 'none';
   /** OrbitControls damping as tuned for a 60 Hz frame; captured on first update. */
@@ -366,6 +368,15 @@ export class NavController {
    */
   get isTweening(): boolean {
     return this._tween !== null;
+  }
+
+  /**
+   * How many times the camera was put on another place (Frame All, Focus, a
+   * saved viewpoint). A turn about the same target and a move by hand are not
+   * counted.
+   */
+  get placed(): number {
+    return this._placed;
   }
 
   /** How the most recent tween ended; see {@link TweenOutcome}. */
@@ -562,9 +573,11 @@ export class NavController {
     // frame, through the same tween so every completion path stays one path.
     const d = prefersReducedMotion() ? 0 : duration;
     this._cancelMotionExcept(null);
+    const fromTarget = this._currentLookTarget();
+    if (!fromTarget.equals(toTarget)) this._placed++;
     this._tween = {
       fromPos: this._camera.position.clone(),
-      fromTarget: this._currentLookTarget(),
+      fromTarget,
       toPos: toPos.clone(),
       toTarget: toTarget.clone(),
       elapsed: 0,
@@ -597,12 +610,30 @@ export class NavController {
     return { position: [p.x, p.y, p.z], target: [t.x, t.y, t.z] };
   }
 
+  /** The viewpoint a running glide ends at, or the current one: the same value while it runs and at its end. */
+  getGoal(): CameraPose {
+    if (!this._tween) return this.getPose();
+    const { toPos: p, toTarget } = this._tween;
+    // Walk and fly have no pivot: their target is the point one unit ahead (`_currentLookTarget`).
+    const pivot = this._mode === 'orbit' || this._mode === 'pan';
+    const t = pivot ? toTarget : toTarget.clone().sub(p).normalize().add(p);
+    return { position: [p.x, p.y, p.z], target: [t.x, t.y, t.z] };
+  }
+
   /** Glide the camera to a previously captured viewpoint. */
   applyPose(pose: CameraPose): void {
     this.tweenTo(
       new Vector3(pose.position[0], pose.position[1], pose.position[2]),
       new Vector3(pose.target[0], pose.target[1], pose.target[2]),
     );
+  }
+
+  /** Move the camera, its look target and a running glide by `d`, as the scene around them moved. */
+  moveBy(d: readonly [number, number, number]): void {
+    const by = new Vector3(d[0], d[1], d[2]);
+    this._camera.position.add(by);
+    this._controls.target.add(by);
+    if (this._tween) for (const p of [this._tween.fromPos, this._tween.fromTarget, this._tween.toPos, this._tween.toTarget]) p.add(by);
   }
 
   /** Advance navigation by `dt` seconds. Called once per rendered frame. */

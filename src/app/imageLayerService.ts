@@ -12,6 +12,8 @@
  */
 import { decodeGeoTiff, readGeoTiffInfo, GeoTiffError, type Affine, type DecodedImage, type GeoTiffInfo } from '../io/geotiffRead';
 import { placeAffine, placeImage, planImageReprojection, type ImagePlacement, type ReprojectionPlan, type ScanFrame } from './imageLayerPlacement';
+import { isWorldMapGrid, validateCrsForMeasurement } from '../geo/CrsValidation';
+import { formatLength } from '../render/measure/format';
 import type { ImageLayerOverlay } from '../render/ImageLayerOverlay';
 import type { SceneOverlayHost } from '../render/sceneLineOverlay';
 export { isTiffHead } from '../io/tiffSignature';
@@ -41,6 +43,8 @@ export interface ImageLayerServiceDeps {
   readonly loadReproject: () => Promise<typeof import('./imageReproject')>;
   /** The active scan's frame, or null with no scan open. */
   readonly scanFrame: () => ScanFrame | null;
+  /** The active scan's extent in survey coordinates: min X, min Y, max X, max Y. */
+  readonly scanWorldBounds?: () => readonly [number, number, number, number] | null;
   /** Where the Layers rows go. */
   readonly slot: () => HTMLElement;
   /** Frame the camera on a scene-XY box. */
@@ -63,6 +67,8 @@ interface Held {
   opacity: number;
   box: [number, number, number, number, number] | null;
   readonly detail: string;
+  /** Says the image lies outside the scan's extent; null when the two meet. */
+  apart: string | null;
   /** The image reprojected onto EPSG `to`, kept while the scan stays in that CRS. */
   reprojected: { readonly to: number; readonly image: DecodedImage & { readonly transform: Affine }; readonly note: string } | null;
   /** Placement request; a reprojection whose request is not current is dropped. */
@@ -102,6 +108,26 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
     h.row.setState({ placed: false, reason, visible: h.visible, opacity: h.opacity, detail: h.detail });
   };
 
+  /**
+   * "outside the scan's extent, 706 km away" when the drawn box does not meet
+   * the scan, else null. The distance is left out where a grid distance is not
+   * a ground distance: degrees, an unknown unit, or a world map projection.
+   */
+  const apartNote = (box: readonly number[]): string | null => {
+    const scan = deps.scanFrame();
+    const w = deps.scanWorldBounds?.();
+    if (!scan || !w) return null;
+    const gap = [0, 1].map((k) => {
+      const shift = scan.layerOffset[k]! - scan.sourceOrigin[k]!;
+      return Math.max(w[k]! + shift - box[k + 2]!, box[k]! - (w[k + 2]! + shift), 0);
+    });
+    const distance = Math.hypot(gap[0]!, gap[1]!);
+    if (!(distance > 0)) return null;
+    const crs = scan.crs;
+    const known = crs && validateCrsForMeasurement(crs).canDisplayMetric && !isWorldMapGrid(crs);
+    return `outside the scan’s extent${known ? `, ${formatLength(distance * crs.linearUnitToMetres, 'metric')} away` : ''}`;
+  };
+
   const draw = (h: Held, image: DecodedImage, p: ImagePlacement, note: string | null): void => {
     if (!p.ok) return hide(h, p.reason);
     const key = JSON.stringify([note, p.corners, p.z]);
@@ -113,7 +139,8 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
     const xs = p.corners.map((c) => c[0]);
     const ys = p.corners.map((c) => c[1]);
     h.box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), p.z];
-    h.row.setState({ placed: true, reason: null, visible: h.visible, opacity: h.opacity, detail: note === null ? h.detail : `${h.detail}, ${note}` });
+    h.apart = apartNote(h.box);
+    h.row.setState({ placed: true, reason: null, visible: h.visible, opacity: h.opacity, detail: [h.detail, note, h.apart].filter((t) => t !== null).join(', ') });
   };
 
   const reproject = async (image: DecodedImage, plan: ReprojectionPlan & { ok: true }, stale: () => boolean) =>
@@ -280,12 +307,15 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
       },
       onRemove: () => drop(h),
     });
-    const h: Held = { seq, file, name: file.name, info, image, overlay, row, visible: true, opacity: Math.min(1, Math.max(0, opacity)), box: null, drawn: null, detail, reprojected, job: 0, overBudget: false };
+    const h: Held = { seq, file, name: file.name, info, image, overlay, row, visible: true, opacity: Math.min(1, Math.max(0, opacity)), box: null, drawn: null, detail, apart: null, reprojected, job: 0, overBudget: false };
     const above = layers.findIndex((x) => x.seq > seq);
     layers.splice(above < 0 ? layers.length : above, 0, h);
     restack();
     place(h);
-    if (h.box) deps.frameBox(...h.box);
+    if (!h.box) return;
+    // An image away from the scan leaves the camera on the scan.
+    if (h.apart) deps.toast(`${file.name} lies ${h.apart}; check its georeferencing. Fit in its Layers row shows it.`);
+    else deps.frameBox(...h.box);
   }
 
   return {

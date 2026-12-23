@@ -214,7 +214,7 @@ test.describe('session layer identity across a fresh page', () => {
     const wrong = await freshPage(browser, info);
     await open(wrong, [a]);
     await importSession(wrong, saved);
-    await expect.poll(() => toasts(wrong), { timeout: 60_000 }).toMatch(/1 item is waiting for its scan/);
+    await expect.poll(() => toasts(wrong), { timeout: 60_000 }).toMatch(/1 item was made on “scan\.las”, and the open file of that name does not match, so it was not placed\. Saving the session keeps it\./);
     expect(await count(wrong)).toBe(0);
     const kept = await save(wrong);
     expect(kept.measurements).toHaveLength(1);

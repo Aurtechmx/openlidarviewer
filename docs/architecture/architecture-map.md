@@ -21,14 +21,14 @@ from the tree and fails when a cell drifts.
 
 | Layer | Path | Size | Role |
 |---|---|---:|---|
-| Core numerics | `src/process`, `src/numeric.ts`, `src/units` | ~3.9k | Compensated sums, Welford, unit types. No dependencies. |
+| Core numerics | `src/process`, `src/numeric.ts`, `src/units` | ~4.0k | Compensated sums, Welford, unit types. No dependencies. |
 | Model | `src/model` | ~5.4k | `PointCloud`, layer model. Plain data. |
-| Geo | `src/geo` | ~8.3k | CRS math, `ProjectSpatialFrame`, transforms. |
+| Geo | `src/geo` | ~8.5k | CRS math, `ProjectSpatialFrame`, transforms. |
 | Science domain | `src/terrain`, `src/validation`, `src/analysis`, `src/science` | ~64k | Ground filtering, DTM, contours, derivatives, hold-out RMSE, evidence model. UI-free by lint. |
-| I/O | `src/io` | ~63k | Format loaders (LAS/LAZ/PLY/PCD/PTX/E57/…), COPC + EPT streaming sources, range transports, session. |
+| I/O | `src/io` | ~64k | Format loaders (LAS/LAZ/PLY/PCD/PTX/E57/…), COPC + EPT streaming sources, range transports, session. |
 | Render | `src/render` | ~96k | three.js/WebGPU scene, streaming scheduler, measurement tools, colour modes. |
 | Export / report | `src/export`, `src/report`, `src/convert` | ~33k | Studio exporters, PDF/report builders, batch conversion. |
-| Application services | `src/app` | ~49k | Composition root and the services that own shared state. |
+| Application services | `src/app` | ~51k | Composition root and the services that own shared state. |
 | UI | `src/ui` | ~60k | Panels, Inspector, Studio surfaces, onboarding. |
 | Shell | `src/main.ts` | 3,697 | Wiring. |
 
@@ -151,7 +151,7 @@ workflow, help), each taking only the collaborators its actions use; the shell
 builds the registry on the first palette, sheet or Dataset Story use from a lazy
 chunk. No block with a Node-test payoff is listed for the shell.
 
-`src/render/Viewer.ts` (5,440): its largest block is the constructor. Spans are
+`src/render/Viewer.ts` (5,439): its largest block is the constructor. Spans are
 read from the TypeScript symbol graph.
 
 | Block | Lines |

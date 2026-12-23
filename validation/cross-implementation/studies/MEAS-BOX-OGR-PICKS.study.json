@@ -1,0 +1,138 @@
+{
+  "schemaVersion": 1,
+  "studyId": "MEAS-BOX-OGR-PICKS",
+  "claimId": "MEAS-BOX",
+  "example": false,
+  "notes": [
+    "The tolerance, the cases, the decision rule, the reference script and the comparison test are in the witness commit the protocol names. No reference output for this protocol is in that commit.",
+    "The comparison is tests/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.test.ts.",
+    "This is agreement of arithmetic, unit handling and axis handling on given points.",
+    "The panel text of a box is compared in metric only."
+  ],
+  "protocolDigest": "sha256:d4b8a10b7d95005cf387d7069028f323408783b97deb0c872336a00868347f25",
+  "protocolRef": {
+    "protocolId": "PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE",
+    "digest": "sha256:7c52b8df7ae9e1c79146522f7904718fbd818be96ba5a9c6081e5d028f128330"
+  },
+  "candidate": {
+    "revision": "9910386db8134606b79634561727ef64ee2ba93d",
+    "version": "0.7.3-alpha.1",
+    "algorithmVersion": "v0.5.x"
+  },
+  "reference": {
+    "tool": "PROJ, SpatiaLite and OGR through GDAL, with GNU Octave for the angle",
+    "version": "GDAL 3.13.3, PROJ 9.9.0, SpatiaLite 5.1.0, GNU Octave 11.3.0, PDAL 2.10.2",
+    "containerDigest": null,
+    "containerPinning": "not-executed",
+    "containerPinningNote": "No container was used. The executable path, the versions written in the reference output and the command line stand in for a container digest. The script calls /opt/homebrew/bin/octave-cli for the angles and /opt/homebrew/bin/pdal to confirm the survey records. The interpreter ran in a virtual environment built on that Python.",
+    "executablePath": "/opt/homebrew/opt/python@3.15/bin/python3.15",
+    "commandLine": "python3 validation/cross-implementation/meas-picks/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.reference.py",
+    "platform": "darwin-arm64"
+  },
+  "datasets": [
+    {
+      "datasetId": "OLV-DS-054-SCANCMP-LA03",
+      "description": "Handheld laser scan LA03mapry.laz (Zenodo 10.5281/zenodo.15421291, CC BY 4.0). The file named here is the committed sample of 2,000 records; 25 of the 69 cases use 56 of them.",
+      "path": "tests/fixtures/zenodo-15421291/OLV-DS-054-la03-sample.las",
+      "sha256": "f3be904b142674061cfcb196ba209da545014cf39b4fe2f64ef8c0f0b118a1a8"
+    },
+    {
+      "datasetId": "OLV-DS-140-MEAS-PICKS",
+      "description": "69 picked-point cases in five frames: metres, US survey feet, metres with US survey foot heights, a Y-up mesh in international feet with metre heights, and the survey records of OLV-DS-054.",
+      "path": "validation/cross-implementation/meas-picks/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.cases.csv",
+      "sha256": "b71926808747cd31c6f4b885531dcdedc329874c3df150ae3a147203513f9a1b"
+    }
+  ],
+  "parameterSets": [
+    {
+      "id": "PS-MEAS-BOX-OGR-ENVELOPE",
+      "description": "Width, depth, height and volume of the axis-aligned box of two picked corners, 14 cases over five unit and axis frames. A volume residual is divided by half the surface of the reference box.",
+      "candidateParameters": {
+        "function": "measurementMetrics",
+        "figures": [
+          "width_m",
+          "depth_m",
+          "height_m",
+          "volume_m3"
+        ],
+        "decimals": 6,
+        "unitsAndUpAxis": "from the layer CRS, as the Measure tool binds them",
+        "exports": "CSV cell and Measure panel text compared as well"
+      },
+      "referenceParameters": {
+        "units": "PROJ axisswap and unitconvert",
+        "sides": "OGR GetEnvelope3D",
+        "volume": "OGR GetArea of the envelope footprint times the vertical side"
+      }
+    }
+  ],
+  "metrics": {
+    "toleranceAbs": 0.000016,
+    "toleranceUnit": "metre",
+    "minimumComparableCells": 56,
+    "requiredWithinToleranceFraction": 1
+  },
+  "status": "agree",
+  "statusReason": "All 56 box figures are within the registered tolerance; the largest difference is 6.00e-6 m, at case LA03-M-B5. Every CSV cell and every Measure panel text also meets its condition in the protocol. The largest volume difference before the division by the half surface is 5.59e-3 m3.",
+  "result": {
+    "comparableCells": 56,
+    "skippedCells": 0,
+    "withinToleranceFraction": 1,
+    "maxAbsDiff": 0.000006000040233544723,
+    "rmse": 0.0000015908695536629709,
+    "meanDiff": -1.2672985288506623e-7
+  },
+  "rawArtifacts": [
+    {
+      "path": "tests/fixtures/zenodo-15421291/OLV-DS-054-la03-sample.las",
+      "sha256": "f3be904b142674061cfcb196ba209da545014cf39b4fe2f64ef8c0f0b118a1a8",
+      "role": "candidate-input"
+    },
+    {
+      "path": "validation/cross-implementation/meas-picks/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.cases.csv",
+      "sha256": "b71926808747cd31c6f4b885531dcdedc329874c3df150ae3a147203513f9a1b",
+      "role": "candidate-input"
+    },
+    {
+      "path": "validation/cross-implementation/meas-picks/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.frames.json",
+      "sha256": "446751991a789bb7bf47191d235f7f711c09f0692a11833e0408e24f6a658bdb",
+      "role": "candidate-input"
+    },
+    {
+      "path": "validation/cross-implementation/meas-picks/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.reference.py",
+      "sha256": "46b376645d027fde9dc1834052a70e936f6e8f9caf40c82e5fb906df721d1440",
+      "role": "reference-command"
+    },
+    {
+      "path": "validation/cross-implementation/meas-picks/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.reference.csv",
+      "sha256": "cb95a52091905dd878e6f3fd069990a6c94ce41fd599ceb7e96e40000150fa04",
+      "role": "reference-output"
+    },
+    {
+      "path": "validation/cross-implementation/meas-picks/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.environment.json",
+      "sha256": "e1e96c070d1e15b7f6a4a01f4e1969280a71cb94ba1bbd0288320ca20ed9fe07",
+      "role": "reference-environment"
+    }
+  ],
+  "derivedArtifacts": [],
+  "scope": {
+    "supported": [
+      {
+        "datasetId": "OLV-DS-054-SCANCMP-LA03",
+        "parameterSetId": "PS-MEAS-BOX-OGR-ENVELOPE"
+      },
+      {
+        "datasetId": "OLV-DS-140-MEAS-PICKS",
+        "parameterSetId": "PS-MEAS-BOX-OGR-ENVELOPE"
+      }
+    ],
+    "unsupported": [
+      "The volume of the material inside the box.",
+      "Rotated, flat and clip-region boxes, and the panel text in feet.",
+      "Any accuracy figure. The points are given, so nothing here measures how well a pick sits on a surface.",
+      "Instrument, registration and vertical datum error.",
+      "Geographic and Web Mercator frames, in which no box was compared; width, depth and volume are refused there.",
+      "Layers whose vertices are held more coarsely than 2^-16 of a unit."
+    ]
+  }
+}

@@ -125,7 +125,7 @@ describe('resolveEvidence — regression: no scoped record resolves as baseline'
 
   it('a below-required claim with no scoped record stays exploratory', () => {
     const r = resolveEvidence('MEAS-DISTANCE');
-    expect(r.effectiveEvidence).toBe('E3_SYNTHETICALLY_VALIDATED');
+    expect(r.effectiveEvidence).toBe('E4_CROSS_IMPLEMENTATION_VALIDATED');
     expect(r.resolutionState).toBe('exploratory');
   });
 
@@ -199,7 +199,7 @@ describe('register parameter-set scope', () => {
     expect(resolveEvidence('DTM', { parameterSetId: 'PS-DTM-MIN-CELL1-R045' }).effectiveEvidence).toBe('E4_CROSS_IMPLEMENTATION_VALIDATED');
   });
   it('a claim that declares no scoped studies keeps its baseline', () => {
-    expect(resolveEvidence('MEAS-DISTANCE').effectiveEvidence).toBe('E3_SYNTHETICALLY_VALIDATED');
+    expect(resolveEvidence('GROUND-FILTER').effectiveEvidence).toBe('E3_SYNTHETICALLY_VALIDATED');
   });
 });
 

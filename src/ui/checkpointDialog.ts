@@ -136,13 +136,13 @@ export function openCheckpointDialog(d: CheckpointDialogInput): void {
   const mapNote = el('div', { className: 'olv-review-dialog-note', ariaLabel: 'Column check' });
   const results = el('ul', { className: 'olv-ground-summary' });
   const tableBox = el('div', { className: 'olv-checkpoint-table' });
-  const usageDefault = el('select', { ariaLabel: 'Usage of every checkpoint', title: 'Applies when the file has no usage column' });
+  const usageDefault = el('select', { className: 'olv-modal-input', ariaLabel: 'Usage of every checkpoint', title: 'Applies when the file has no usage column' });
   for (const [v, t] of [['', 'Not stated: kept out of the accuracy figures'], ['independent', 'Independent checkpoints']] as const) {
     const o = el('option', { text: t });
     o.value = v;
     usageDefault.append(o);
   }
-  const meaning = el('select', { ariaLabel: 'Meaning of the reference uncertainty', title: 'What the uncertainty column states' });
+  const meaning = el('select', { className: 'olv-modal-input', ariaLabel: 'Meaning of the reference uncertainty', title: 'What the uncertainty column states' });
   for (const [v, t] of MEANINGS) {
     const o = el('option', { text: t });
     o.value = v;
@@ -151,9 +151,9 @@ export function openCheckpointDialog(d: CheckpointDialogInput): void {
   }
   const tolerance = el('input', { type: 'text', ariaLabel: `Tolerance in ${d.unitLabel} (optional)` });
   tolerance.inputMode = 'decimal';
-  const compareBtn = el('button', { className: 'olv-btn olv-btn-primary', text: 'Compare', title: 'Place each checkpoint on the terrain and read the height of its cell' });
-  const saveBtn = el('button', { className: 'olv-btn', text: 'Save results CSV', title: 'One row per checkpoint with its status and difference' });
-  const close = el('button', { className: 'olv-btn', text: 'Close', title: 'Close the comparison' });
+  const compareBtn = el('button', { className: 'olv-modal-btn olv-modal-cta', text: 'Compare', title: 'Place each checkpoint on the terrain and read the height of its cell' });
+  const saveBtn = el('button', { className: 'olv-modal-btn olv-modal-cancel', text: 'Save results CSV', title: 'One row per checkpoint with its status and difference' });
+  const close = el('button', { className: 'olv-modal-btn olv-modal-cancel', text: 'Close', title: 'Close the comparison' });
   compareBtn.disabled = true;
   saveBtn.disabled = true;
 
@@ -217,7 +217,7 @@ export function openCheckpointDialog(d: CheckpointDialogInput): void {
         const guess = guessCheckpointColumns(t.header);
         const rows: HTMLElement[] = [];
         for (const role of CHECKPOINT_ROLES) {
-          const s = el('select', { ariaLabel: `Column for ${ROLE_LABEL[role]}`, title: `The file column that holds ${ROLE_LABEL[role].toLowerCase()}` });
+          const s = el('select', { className: 'olv-modal-input', ariaLabel: `Column for ${ROLE_LABEL[role]}`, title: `The file column that holds ${ROLE_LABEL[role].toLowerCase()}` });
           const none = el('option', { text: REQUIRED.includes(role) ? 'Choose a column' : 'Not in the file' });
           none.value = '';
           s.append(none);

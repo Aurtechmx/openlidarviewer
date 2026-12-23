@@ -128,7 +128,7 @@ const firstVertexKind = (k: MeasurementKind): boolean => k === 'area' || k === '
 export interface RemovedMeasurement {
   readonly measurement: Measurement;
   readonly index: number;
-  readonly epoch: number; readonly chartWithheld?: string; // why a profile has no chart, for an Undo to bring back
+  readonly chartWithheld?: string; // why a profile has no chart, for an Undo to bring back
 }
 
 /** Touch devices say "Tap" rather than "Click" in the instruction hint. */
@@ -586,8 +586,8 @@ export class MeasureController {
   /** Where the last canvas press began, so a click that ended a drag places nothing. */
   private _press: { x: number; y: number; slop: number } | null = null;
   private _tapSlop = CLICK_SLOP_PX; // the last press's slop (wider on touch), so a double-tap's second tap repeats no point
-  /** Bumped by every whole-list replace, so an Undo never restores into another list. */
-  private _epoch = 0;
+  /** The deleted measurements an Undo may put back. A whole-list replace empties it, so none goes into another list. */
+  private _removed = new Set<Measurement>();
   /** Overlay rect captured at drag start — fixed for the drag, so it isn't
    *  re-read (a forced reflow) on every pointermove. */
   private _dragRect: DOMRect | null = null;
@@ -610,6 +610,8 @@ export class MeasureController {
   private _activeStation: { id: string; index: number } | null = null;
   /** The active measurement kind new drafts are created as. */
   private _kind: MeasurementKind = 'distance';
+  /** A kind was chosen, or a point placed, since Measure opened: a click on the active kind then exits. */
+  private _kindChosen = false;
   /** The live-preview point under the cursor, or null when off the cloud. */
   private _cursor: Vec3 | null = null;
   /** The raw hover point and the snap a click there would take, so the preview and the placed point agree. */
@@ -761,7 +763,8 @@ export class MeasureController {
         // Clicking the SAME kind that's already active exits the
         // measure mode entirely, as the Done button's tooltip says. The user gets back to free navigation with one
         // click on a button they already know how to find.
-        if (this._kind === k) {
+        // The first click after Measure opens chooses the kind, even when it is the one Measure opened with.
+        if (this._kind === k && this._kindChosen) {
           this._cb.onExit();
         } else {
           this.setKind(k);
@@ -829,6 +832,7 @@ export class MeasureController {
     this._unitsBtn.addEventListener('click', () => {
       this._unitsBtn.blur();
       this.setUnitSystem(this._units === 'metric' ? 'imperial' : 'metric');
+      this._onUnitChange?.();
       if (this._unitUnverified()) this.onNotice?.(`${this._units === 'metric' ? 'Metric' : 'Imperial'} saved. This scan's units are unverified, so its figures stay in source units until you set a CRS or a local unit in the Inspector.`);
     });
     // Snap toggle — cycles Off → Point → Geometry. "Point" snaps a placed
@@ -1264,7 +1268,7 @@ export class MeasureController {
 
   /** Replace all measurements — used when importing a session. */
   loadMeasurements(measurements: Measurement[]): void {
-    this._epoch++; this._chartWithheld.clear(); this._undoSlot = null;
+    this._removed.clear(); this._chartWithheld.clear(); this._undoSlot = null;
     this._measurements = measurements;
     // Default names count on from the loaded ones ("Lasso volume N" shares the Volume count).
     for (const m of measurements) {
@@ -1459,7 +1463,7 @@ export class MeasureController {
     return btn;
   }
 
-  /** Register a callback fired whenever the unit system changes. */
+  /** Register a callback fired when the reader switches the unit system with the units button. */
   setOnUnitChange(cb: () => void): void {
     this._onUnitChange = cb;
   }
@@ -1710,17 +1714,40 @@ export class MeasureController {
     this._ownerProvider = provider;
   }
 
+  /** The measurements an Undo brings back: the deleted ones, and the one a vertex move or a cleared draft left. */
+  heldWork(): Measurement[] {
+    const { before, dropped } = this._undoSlot ?? {};
+    return [...this._removed, ...(before ? [before] : []), ...(dropped ? [dropped] : [])];
+  }
+
   /**
-   * Give every measurement without an owner, and an open draft, this owner.
+   * Layers are drawn from another origin. `list` holds the measurements at
+   * their new places, or is null when none moved. The work an Undo brings back
+   * that `moved` names is dropped, since it is held at the old place; the rest
+   * can still be brought back.
+   */
+  layersMoved(list: Measurement[] | null, moved: (m: Measurement) => boolean): void {
+    const kept = [...this._removed].filter((m) => !moved(m));
+    const slot = this._undoSlot;
+    if (list) this.loadMeasurements(list);
+    this._removed = new Set(kept);
+    this._undoSlot = [slot?.before, slot?.dropped].some((m) => m && moved(m)) ? null : slot;
+    this._updateFinishBtnVisibility();
+  }
+
+  /**
+   * Give every measurement without an owner, an open draft and the work an Undo
+   * brings back this owner.
    * Called when a second layer joins: work placed while one layer was open
    * was taken on that layer, in the frame it still anchors.
    */
   claimUnowned(layerId: string): void {
     const owner: WorkOwnership = { layerId, frame: 'project' };
     // Every point placed while one layer was open was picked on that layer.
-    for (const m of [...this._measurements, ...(this._draft ? [this._draft] : [])]) {
+    // Work that names another layer as its owner stays that layer's.
+    for (const m of [...this._measurements, ...(this._draft ? [this._draft] : []), ...this.heldWork()]) {
       if (!m.owner) m.owner = owner;
-      if (!m.pickLayers) m.pickLayers = [layerId];
+      if (!m.pickLayers && m.owner.layerId === layerId) m.pickLayers = [layerId];
     }
   }
 
@@ -1739,18 +1766,19 @@ export class MeasureController {
     const index = this._measurements.findIndex((m) => m.id === id);
     if (index < 0) return null;
     const [measurement] = this._measurements.splice(index, 1); const chartWithheld = this._chartWithheld.get(id); this._chartWithheld.delete(id); this._undoSlot = null;
+    this._removed.add(measurement);
     this._updateHint();
     this._emitChange();
-    return { measurement, index, epoch: this._epoch, chartWithheld };
+    return { measurement, index, chartWithheld };
   }
 
   /**
    * Put a deleted measurement back at its old place in the list, with its id,
-   * name and owner. False when the list was replaced or cleared since, or the
-   * id is back already.
+   * name and owner. False when the list was replaced or cleared since, when a
+   * layer it is on is drawn from another origin since, or when it is back already.
    */
   restoreMeasurement(r: RemovedMeasurement): boolean {
-    if (r.epoch !== this._epoch || this._measurements.some((m) => m.id === r.measurement.id)) return false;
+    if (!this._removed.delete(r.measurement)) return false;
     this._measurements.splice(Math.min(r.index, this._measurements.length), 0, r.measurement); if (r.chartWithheld) this._chartWithheld.set(r.measurement.id, r.chartWithheld); this._undoSlot = null;
     this._updateHint();
     this._emitChange();
@@ -1851,6 +1879,8 @@ export class MeasureController {
     readonly volume: VolumeRecord;
     /** True if the cloud is streaming (resident-only). */
     readonly residentOnly?: boolean;
+    /** The streamed source a resident-only figure was made from; recorded as a pick on it. */
+    readonly stream?: unknown;
     /** Display name override. Default: "Lasso volume N". */
     readonly name?: string;
   }): string | null {
@@ -1865,14 +1895,28 @@ export class MeasureController {
       closed: true,
       volume: input.volume,
     };
-    if (input.residentOnly) m.volumeResidentOnly = true;
+    if (input.residentOnly) { m.volumeResidentOnly = true; this._notePick(m, input.stream ?? undefined); }
     // Same source-local ownership a hand-drawn volume gets (see `_commitDraft`).
     const owner = this._newOwner();
     if (owner) m.owner = owner;
+    // A lasso figure is cut along the scene's up axis, whichever layer it is on.
+    const axis = axisOfUp(this._worldUp);
+    if (axis) m.derivedUpAxis = axis;
     this._measurements.push(m);
     this._updateHint();
     this._emitChange();
     return id;
+  }
+
+  /**
+   * Why a lasso volume over `points` states no figure at its scan's position step, in the words its saved row uses, or null.
+   * `stream` is the streamed source the figure was made from, recorded as a pick as the saved row records it.
+   */
+  lassoUnresolved(points: ReadonlyArray<Vec3>, volume: VolumeRecord, stream?: unknown): string | null {
+    const owner = this._newOwner();
+    const m: Measurement = { id: '', kind: 'volume', name: '', points: [...points], volume, ...(owner ? { owner } : {}) };
+    this._notePick(m, stream ?? undefined);
+    return this._unresolvedHeadline(m);
   }
 
   /** Rename a measurement. The overlay shows no names, so no redraw is needed. */
@@ -1905,6 +1949,7 @@ export class MeasureController {
     if (!on && !refusal && this._draft && n > 0) refusal = `${KIND_LABEL[this._draft.kind]} draft with ${n} point${n === 1 ? '' : 's'} discarded.`;
     if (this._noticeTimer !== undefined) clearTimeout(this._noticeTimer);
     this._noticeTimer = undefined;
+    if (on && !this._active) this._kindChosen = false;
     this._active = on;
     this._snap.setWarming(on);
     this._draft = null; this._undoSlot = null;
@@ -1929,6 +1974,7 @@ export class MeasureController {
 
   /** Choose which kind of measurement the next placement creates. */
   setKind(kind: MeasurementKind): void {
+    this._kindChosen = true;
     if (kind === this._kind) return;
     // A draft that Finish would save is saved, so a tap on the wrong kind keeps
     // the work; one that cannot be finished is discarded, and the bar says which.
@@ -1998,7 +2044,6 @@ export class MeasureController {
     this._unitsBtn.setAttribute('aria-label', `Units: ${unitLabel}`);
     this._updateHint();
     this._emitChange();
-    this._onUnitChange?.();
   }
 
   /** Place a vertex at a picked point. `null` means a click that missed. */
@@ -2067,6 +2112,7 @@ export class MeasureController {
     if (this._repeatsLast(placed, clicked)) return this._setHintText(`Point already placed there. ${VERB} a different spot`); // the second click of a double-click
     this._lastSnap = snap;
     this._undoSlot = null;
+    this._kindChosen = true;
     this._draft.points.push([placed[0], placed[1], placed[2]]);
     // A snap onto measurement geometry takes its point from the measurements
     // under it, so it records their scans rather than the cloud clicked.
@@ -2289,15 +2335,24 @@ export class MeasureController {
   /** Called after Clear with every removed measurement, for an Undo. Set by the panel mount. */
   onClearAll: ((removed: RemovedMeasurement[]) => void) | null = null;
 
-  /** Remove every measurement at once; {@link onClearAll} receives them for an Undo. */
+  /** The Clear button: remove every measurement at once; {@link onClearAll} receives them for an Undo. */
   clear(): void {
-    const removed = this._measurements; const withheld = new Map(this._chartWithheld); this._chartWithheld.clear();
-    this._epoch++;
+    const removed = this._measurements; const withheld = new Map(this._chartWithheld);
+    this.reset();
+    this._removed = new Set(removed);
+    if (removed.length > 0) this.onClearAll?.(removed.map((measurement, index) => ({ measurement, index, chartWithheld: withheld.get(measurement.id) })));
+  }
+
+  /**
+   * Remove every measurement with its scan, on a close or a replace. No Undo
+   * brings back these or the ones deleted before: their scan is not open.
+   */
+  reset(): void {
+    this._chartWithheld.clear(); this._removed.clear();
     this._measurements = [];
     this._draft = null; this._undoSlot = null;
     this._updateHint();
     this._emitChange();
-    if (removed.length > 0) this.onClearAll?.(removed.map((measurement, index) => ({ measurement, index, epoch: this._epoch, chartWithheld: withheld.get(measurement.id) })));
   }
 
   /** Project all measurements and redraw. Called once per frame by the Viewer. */
@@ -2755,6 +2810,7 @@ export class MeasureController {
 
   /** The headline value string for a measurement, shown in the panel. */
   /** The figures of `m` withheld on its scan's position step, in its own frame. */ private _unresolved(m: Measurement): string[] { return unresolvedKeysFor(m, this._positionSteps?.(m) ?? null, this.upFor(m), this._ownUnitFrame(m) ?? this._activeUnitFrame()); }
+  private _unresolvedHeadline(m: Measurement): string | null { return unresolvedHeadlineFor(m, this._positionSteps?.(m) ?? null, this.upFor(m), this._ownUnitFrame(m) ?? this._activeUnitFrame()); }
   private _headlineText(m: Measurement): string {
     if (this._crossFrameRefusal) return crossFrameRefusalText(m.kind, this._upRefusalText);
     const p = m.points;
@@ -2762,7 +2818,7 @@ export class MeasureController {
     // on the isotropic points, so a compound CRS reads what the export writes.
     const q = this._iso(p);
     if (this._upRefusalText !== null && upAxisRefusesKind(m.kind)) return this._upRefusalText;
-    const unresolved = unresolvedHeadlineFor(m, this._positionSteps?.(m) ?? null, this.upFor(m), this._ownUnitFrame(m) ?? this._activeUnitFrame()); if (unresolved !== null) return unresolved;
+    const unresolved = this._unresolvedHeadline(m); if (unresolved !== null) return unresolved;
     switch (m.kind) {
       case 'distance': {
         if (p.length < 2) return '—';
@@ -2833,7 +2889,9 @@ export class MeasureController {
           clip ? Number.NaN : mb.height * this._effVertical(),
           clip || flatBox(p[0], p[1], this._worldUp) ? Number.NaN : mb.volume * this._unitToMetres * this._unitToMetres * this._effVertical(),
           this._units,
-          ...(this._unitUnverified() ? [formatUnitUnverified, formatUnitUnverified] as const : []),
+          this._unitUnverified() ? formatUnitUnverified : undefined,
+          this._unitUnverified() ? formatUnitUnverified : undefined,
+          this._lengthFoot(),
         );
       }
       case 'volume': {

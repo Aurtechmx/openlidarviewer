@@ -5,7 +5,7 @@ implementation agrees with our output within a stated tolerance; at or below E3,
 results are checked only against our own code or our own synthetic data. This
 page lists the E4 results and the procedure for producing the independent output.
 
-Eighteen products are at E4. Five are algorithm checks against GDAL:
+23 products are at E4. Five are algorithm checks against GDAL:
 `SLOPE-RASTER`, `ASPECT-RASTER`, `HILLSHADE`, `CONTOURS` and
 `MEAS-AREA` (polygon area against GDAL/OGR `OGR_GEOM_AREA` on a committed
 planar-polygon fixture, agreeing to machine precision). Slope, aspect and hillshade were compared
@@ -77,12 +77,11 @@ including that RMSE is the raw second moment rather than a standard deviation.
 The recomputation runs the checkpoint
 statistics on the frozen residuals, not the hold-out procedure, and it
 excludes P95, so `NVA-VVA` covers the NVA figure only and the VVA-style P95 is
-registered separately as `VVA-P95` at E3.
+registered separately as `VVA-P95`, with its own studies (below).
 It establishes nothing about accuracy: both claims still require E5, the
 held-out points still come from the same source as the interpolated ones, and
 the tolerance was adopted alongside the result rather than preregistered.
-Median, NMAD and P95 are excluded because R interpolates at type 7 while OLV
-takes the nearest rank.
+That study leaves out the median, NMAD and P95.
 
 The sixteenth and seventeenth are the change pair, `CHANGE-RASTER` and
 `CHANGE-VOLUME`, against GRASS 8.5.0 `r.mapcalc` and `r.univar` over eight
@@ -118,6 +117,41 @@ before the router ran on these data. The same comparison lifts
 187 depressions match TauDEM's on count, cells, area, deepest fill and spill
 level.
 
+The nineteenth to the twenty-second are the interactive measurements
+`MEAS-DISTANCE`, `MEAS-HEIGHT`, `MEAS-ANGLE` and `MEAS-BOX`, compared on 69
+picked-point cases in five frames: metres, US survey feet, metres with US survey
+foot heights, a Y-up mesh in international feet with metre heights, and 25 cases
+on records of a handheld laser scan. PROJ 9.9.0 converts the units and the axis
+order on the reference side. SpatiaLite 5.1.0 then gives the distance, OGR (GDAL
+3.13.3) the box and GNU Octave 11.3.0 the angle at the middle of three points.
+The 20 distances, 15 heights, 18 angles and 56 box figures are all within their
+tolerances. Two more angle cases have an arm of zero length, where the angle is
+undefined; they are not compared, and no angle is reported for them. The Y-up
+mesh frame holds 2 of the distances, 2 of the heights, 2 of the angles and 8 of
+the box figures. Whether its unit combination can be set in the app was not
+checked. For a height the independent part is the unit conversion and the axis
+order, because the last step of the reference is a subtraction. The points are
+given, so this is agreement on the calculation. It says nothing about field
+accuracy or about how well a point was picked. Polyline totals, slope and grade,
+and rotated, flat and clip-region boxes were not compared. From 256 units from
+the origin of its layer, a 32-bit vertex is held more coarsely than 2⁻¹⁶ of a
+unit; vertices that far out were compared only at positions exact in 32 bits.
+
+The twenty-third is `VVA-P95`, the 95th percentile of absolute residuals,
+against R 4.6.1 `quantile()`. The hold-out interpolates between ranks (type 7)
+and the checkpoint statistics take the nearest rank (type 1), and each rule is
+compared with its own R type. One study compares 21 figures from generated
+points, points of two real scans and 58 USGS checkpoints. Eight of its 11
+hold-out cases are flat ground, which exercises the quantile at small sizes and
+with ties; the other three also exercise the cell median and the bilinear step.
+The other study compares 6 figures from 5,228 published differences between USGS
+or contractor elevation models and surveyed checkpoints. Those are real
+residuals, compared for the calculation only. The hold-out's random split,
+ground filter and void fill were not compared and are checked on synthetic
+surfaces. The figure is not an independent
+checkpoint accuracy and not ASPRS VVA compliance, and the claim still requires
+E5.
+
 | Product | Reference | Test | Cells | Max difference | Tolerance |
 |---|---|---|---|---|---|
 | `SLOPE-RASTER` | GDAL 3.13.1 Horn slope | `tests/slopeCrossCheck.test.ts` | 11,564 interior | under 0.001° | 0.5° |
@@ -141,6 +175,12 @@ level.
 | `TERRAIN-FLOW-PULSE` | GRASS GIS 8.3.2 D8 direction | `tests/flowPulseExternalReferences.test.ts` | 70,656 uniquely steepest catchment cells | 99.21% agree | at least 98% agree |
 | `TERRAIN-FLOW-PULSE` | GRASS GIS 8.3.2 catchment | `tests/flowPulseExternalReferences.test.ts` | 72,112 cells in either catchment | Jaccard 0.9990 | Jaccard at least 0.99 |
 | `TERRAIN-FLOW-PULSE` | GRASS GIS 8.3.2 accumulation | `tests/flowPulseExternalReferences.test.ts` | 72,078 catchment cells | 95.2% within 5% (87.0% exact) | at least 90% within 5% |
+| `MEAS-DISTANCE` | PROJ 9.9.0 + SpatiaLite 5.1.0 `ST_3dDistance` | `tests/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.test.ts` | 20 distances | 9.1×10⁻⁶ m | 2.7×10⁻⁵ m |
+| `MEAS-HEIGHT` | PROJ 9.9.0 units and axis order, then a subtraction | `tests/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.test.ts` | 15 heights | 3.0×10⁻⁶ m | 1.6×10⁻⁵ m |
+| `MEAS-ANGLE` | PROJ 9.9.0 + GNU Octave 11.3.0 `subspace` | `tests/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.test.ts` | 18 angles | 8.0×10⁻⁶° | 3.1×10⁻⁴° |
+| `MEAS-BOX` | PROJ 9.9.0 + OGR envelope (GDAL 3.13.3) | `tests/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.test.ts` | 56 figures of 14 boxes | 6.0×10⁻⁶ m (a volume divided by half the box surface) | 1.6×10⁻⁵ m |
+| `VVA-P95` | R 4.6.1 `quantile()`, types 7 and 1 | `tests/PROTO-VVA-P95-R-QUANTILE.test.ts` | 21 P95 figures | 1.4×10⁻⁵ m | 1×10⁻⁴ m |
+| `VVA-P95` | base R 4.6.1 `quantile()`, USGS checkpoint residuals | `tests/PROTO-VVA-P95-USGS-CONTRACTOR-R.test.ts` | 6 P95 figures | 4.6×10⁻⁹ m | 1×10⁻⁶ m |
 
 Every tolerance above except aspect, the five rows from `CRS-UTM-PROJECTION` to
 `CHANGE-VOLUME` and the four `TERRAIN-FLOW-PULSE` rows was frozen before the
@@ -170,6 +210,25 @@ half a cell, so they cover the gridding step, not ground classification
 (`GROUND-FILTER` stays partial) and not real-terrain void interpolation. It says
 nothing about the other terrain products; each carries its own claim and its own
 evidence level.
+
+## Studies that set no level
+
+These studies are recorded in `validation/cross-implementation/studies/`. No
+entry in the claim register cites them as support, and no level on this page
+rests on them. Their tolerances were preregistered.
+
+| Claim | Reference | Compared | Max difference | Tolerance |
+|---|---|---|---|---|
+| `VOL-POINT-SAMPLE` | GEOS 3.15.0 and numpy 2.5.4 | 18 volumes | 4.9×10⁻⁴ m³ | 0.01 m³ |
+| `VOL-STOCKPILE` | GEOS 3.15.0 and numpy 2.5.4 | 18 volumes | 5.1×10⁻⁴ m³ | 0.01 m³ |
+| `CONTOURS-CARTOGRAPHIC` | GEOS 3.15.0 and GRASS GIS 8.5.0, uniform generalized and smooth styles | 14,696 positions on 17 lines | 1.8×10⁻⁹ m | 1×10⁻⁶ m |
+| `HOLDOUT-RMSE` | base R 4.6.1, USGS checkpoint residuals | 21 bias, RMSE, NMAD and median figures | 2.3×10⁻⁹ m | 1×10⁻⁶ m |
+| `NVA-VVA` | base R 4.6.1, USGS checkpoint residuals | 3 figures of 1.96 × RMSE | 4.1×10⁻⁹ m | 1×10⁻⁶ m |
+
+`CHANGE-RASTER` and `CHANGE-VOLUME` have a protocol against GRASS GIS and GCD on
+the published Allt Lorgy river project. There is no result: the protocol
+expects 0.2 m cells and the propagated error raster in the file has 0.1 m cells,
+so the reference script refuses the file and nothing is compared.
 
 ## Hillshade tolerance
 

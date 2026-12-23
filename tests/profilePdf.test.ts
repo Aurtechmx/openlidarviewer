@@ -540,10 +540,13 @@ describe('profile geometry — the sheet draws only what the samples say', () =>
     // Two runs of two linetos each, never a single run that bridges the gap.
     expect(longestRun(lines)).toBe(2);
     // And the sheet SAYS the line breaks, with the gap count the legend counted.
-    expect(text).toContain('1 of 7 stations had no returns in the corridor');
+    expect(text).toContain('1 of 7 stations had no accepted return in the corridor');
     expect(text).toContain('never interpolated across them');
-    // The station table prints the gap as a gap, not as an interpolated height.
+    // The station table prints the gap as a gap, not as an interpolated height,
+    // and its legend says the same of the gap as the coverage sentence.
     expect(text).toContain('gap');
+    expect(text).toContain('GAP = NO ACCEPTED RETURN AT STATION.');
+    expect(text).not.toMatch(/no returns? (at|in)\b/i);
   });
 });
 
@@ -946,8 +949,26 @@ describe('endpoint gradient on the sheet', () => {
     expect(text).not.toContain('Mean grade');
   });
 
+  it.each([
+    ['both ends', [0, 4], 'The net grade covers 2.00 m to 6.00 m of 8.00 m.'],
+    ['the start', [0], 'The net grade covers 2.00 m to 8.00 m of 8.00 m.'],
+    ['the end', [4], 'The net grade covers 0.00 m to 6.00 m of 8.00 m.'],
+  ])('states the covered part of the line when %s of it has no ground', async (_n, missing, sentence) => {
+    const samples = ramp(5).map((s, i) => (missing.includes(i) ? { ...s, height: NaN } : s));
+    const text = drawnPdfProse(await buildProfilePdf({ name: 'Open', samples, generatedAt: FIXED_DATE }));
+    expect(text).toContain(sentence);
+    expect(text).not.toContain('missing station');
+  });
+
+  it('names an unverified unit once in the covered part of the line', async () => {
+    const samples = ramp(5).map((s, i) => (i === 0 || i === 4 ? { ...s, height: NaN } : s));
+    const text = drawnPdfProse(await buildProfilePdf({ name: 'Open', samples, unitSystem: 'unverified', generatedAt: FIXED_DATE }));
+    expect(text).toContain('The net grade covers 2 to 6 of 8 (unit unverified).');
+  });
+
   it('adds no gap wording when every station between the endpoints is covered', async () => {
     const text = drawnPdfProse(await buildProfilePdf({ name: 'Whole', samples: ramp(5), generatedAt: FIXED_DATE }));
+    expect(text).not.toContain('net grade covers');
     expect(text).toContain('Endpoint gradient');
     expect(text).not.toContain('missing station');
   });

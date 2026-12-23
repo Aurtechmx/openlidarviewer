@@ -89,9 +89,35 @@ metres are stored in steps under 0.1 mm, so a local scan is measured as finely
 as its points allow, and so is a file stored about a survey origin that it declares
 (RTC_CENTER, a pose, a node translation).
 
+Terrain analysis reads the same step, taking the coarsest of the scans in the
+run. When it passes 10 mm on any axis the surface is graded Preview at best, its
+exports are marked exploratory, and the reason states the step in the scan's
+unit and in metres. The terrain products list grades Measurements as Preview
+too, because figures along a coarse axis are withheld. The DEM README, the
+GeoTIFF metadata
+(`SOURCE_COORDINATE_STEP`), the JSON provenance and the terrain report state it
+too. The run and the export are not refused, because a smaller tile of the file
+holds the same steps. On a Web Mercator scan the metres are ground metres at the
+scan's latitude.
+
+A converted or quick export of such a scan states a source step over 1 mm: in
+the LAS text description, in the comment lines of XYZ, ASC, PLY and OBJ, in the
+text file beside a CSV, and in the summary of the Export panel. The scale of a
+LAS file does not show it: a LAS at 0.001 m scale can hold points 0.25 m apart.
+The app does not read this text back, so a reopened export is not limited by the
+step. The text of a Web Mercator, World Mercator, PDC Mercator or Mercator 41
+source gives the step in grid units, because the ground size of a unit varies
+with latitude.
+
+In both cases the axis named is the one in the source file, which on a Y-up
+source is not the axis of the output. In degrees the metres are the largest the
+step can be on the ground. With no known unit the step is given in units, without
+metres, and the 10 mm limit is applied to the number.
+
 ## When a deliverable is refused
 
-Terrain deliverables are refused when the worst-case step is above 10 mm.
+Terrain deliverables are refused when the worst-case in-memory step is above
+10 mm.
 That covers the contour map PDF, the four contour vector formats, the DTM
 raster, the deliverable package and the terrain intelligence report. The
 refusal states the measured step, the axis and distance it came from, and the
@@ -119,8 +145,9 @@ description says how many steps the records can differ from the source.
   Scans in different CRSs are shown at the offsets they have on disk; to align
   them, use a tool such as PDAL, GDAL or PROJ.
 - On a scan in degrees, every measurement except a height is marked "not a
-  distance" and withheld from exports, and terrain analysis and Auto-classify
-  refuse to run. No geodesic distance is computed.
+  distance" and withheld from exports, and Auto-classify refuses to run.
+  Terrain analysis runs at the ground scale for the scan's latitude and refuses
+  a scan beyond ±89°. No geodesic distance is computed.
 - The vertical reference is shown and written to LAS 1.4 and DEM GeoTIFFs where
   EPSG has a code for it. A depth-positive-down reference is refused by the
   elevation workflows. No geoid model is applied, so ellipsoidal and

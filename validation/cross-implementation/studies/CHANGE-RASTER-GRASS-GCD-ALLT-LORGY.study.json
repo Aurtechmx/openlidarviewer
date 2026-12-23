@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "studyId": "CHANGE-RASTER-GRASS-GCD-ALLT-LORGY",
+  "claimId": "CHANGE-RASTER",
+  "example": false,
+  "notes": [
+    "The study would compare cell differences and classes. The script stops before the DEM heights are differenced, so there is no figure from either side.",
+    "The cell size of the DEMs in the project was not read."
+  ],
+  "protocolDigest": "sha256:9036ea86eb73e8f462aa4d62490915d8348b167ac13c79f8bbe45493f5a5c6a3",
+  "protocolRef": {
+    "protocolId": "PROTO-CHANGE-GRASS-GCD-ALLT-LORGY",
+    "digest": "sha256:0f41a1dae1d8641e72fc7933760fb16f96ec2932a9341182c4a47591261851f3"
+  },
+  "candidate": {
+    "revision": "9910386db8134606b79634561727ef64ee2ba93d",
+    "version": "0.7.3-alpha.1",
+    "algorithmVersion": "v0.5.x"
+  },
+  "reference": {
+    "tool": "GRASS",
+    "version": "8.5.0 (stated in the protocol; no GRASS command ran)",
+    "containerDigest": null,
+    "containerPinning": "not-executed",
+    "containerPinningNote": "No container was used. The script stopped before it called GRASS and wrote no reference output.",
+    "executablePath": "/opt/homebrew/bin/grass",
+    "commandLine": "python3 -I validation/cross-implementation/change-allt-lorgy/PROTO-CHANGE-GRASS-GCD-ALLT-LORGY-reference.py GCD_project.zip OUTDIR",
+    "platform": "darwin-arm64"
+  },
+  "datasets": [
+    {
+      "datasetId": "OLV-DS-160-ALLT-LORGY-GCD-PROJECT",
+      "description": "Published GCD project of the Allt Lorgy river restoration (10.5525/gla.researchdata.947, CC BY 4.0). Referenced by sha256 and not in the repository.",
+      "path": "external:doi.org/10.5525/gla.researchdata.947/GCD_project.zip",
+      "sha256": "5bfcf57f79b1856911c44e729d4a4dede181b2ace211662e46fcec1614e8c6ba"
+    }
+  ],
+  "parameterSets": [
+    {
+      "id": "PS-CHANGE-LOD-0P18-CELL-0P2M",
+      "description": "Change between two published DEMs on 0.2 m cells with a level of detection near 0.18 m.",
+      "candidateParameters": {
+        "function": "detectChange",
+        "cellSizeM": 0.2
+      },
+      "referenceParameters": {
+        "difference": "r.mapcalc",
+        "sums": "r.univar",
+        "secondReference": "GCD output rasters in the project"
+      }
+    }
+  ],
+  "metrics": {
+    "toleranceAbs": 0.000063,
+    "toleranceUnit": "metre, per cell difference",
+    "minimumComparableCells": 50000,
+    "requiredWithinToleranceFraction": 1
+  },
+  "status": "not-executed",
+  "statusReason": "Not run. The protocol expects 0.2 m cells. The propagated error raster of the change detection DoD0001 (DoD0001/PropErr.tif) has 0.1 m cells, and the reference script stopped there. Nothing was compared, and the protocol is not changed to fit the file.",
+  "rawArtifacts": [
+    {
+      "path": "validation/cross-implementation/change-allt-lorgy/PROTO-CHANGE-GRASS-GCD-ALLT-LORGY-reference.py",
+      "sha256": "f209c294b046e8f4fb7b5b32b6a63ea52eea2682a1b9b5a7a707dddb4b4023c2",
+      "role": "reference-command"
+    }
+  ],
+  "derivedArtifacts": [],
+  "scope": {
+    "supported": [],
+    "unsupported": [
+      "Any agreement for CHANGE-RASTER on this project. No cell was compared."
+    ]
+  }
+}

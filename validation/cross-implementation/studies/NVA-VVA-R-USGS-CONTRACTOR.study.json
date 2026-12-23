@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 1,
+  "studyId": "NVA-VVA-R-USGS-CONTRACTOR",
+  "claimId": "NVA-VVA",
+  "example": false,
+  "notes": [
+    "The tolerance, the cases, the decision rule, the reference script and the comparison test are in the witness commit the protocol names. No reference output for this protocol is in that commit.",
+    "The comparison is tests/PROTO-VVA-P95-USGS-CONTRACTOR-R.test.ts.",
+    "The release gives differences and no surface, so each difference is placed in its own cell of a 1 m placeholder grid on the candidate side.",
+    "The candidate reads a table decoded from the dBASE file of the zip; R reads the shapefile in the zip, checks that the table matches it and takes no figure from the table.",
+    "The table is written before the R command by: node validation/cross-implementation/vva-p95-usgs/PROTO-VVA-P95-USGS-CONTRACTOR-R-extract.mjs DEM_accuracy_by_QL_and_LC_Gulf_Atlantic.zip",
+    "The two vegetation classes come from a NOAA land-cover raster and are not ASPRS NVA or VVA classes."
+  ],
+  "protocolDigest": "sha256:db5be3f5f248237632867f9fe8b81729877198ba897e0236b1f1798038896ed4",
+  "protocolRef": {
+    "protocolId": "PROTO-VVA-P95-USGS-CONTRACTOR-R",
+    "digest": "sha256:f3b1f574143f8210a3d672de96ec8b34930ad889673c847efba8511633ae5ba4"
+  },
+  "candidate": {
+    "revision": "9910386db8134606b79634561727ef64ee2ba93d",
+    "version": "0.7.3-alpha.1",
+    "algorithmVersion": "v0.4.x"
+  },
+  "reference": {
+    "tool": "R",
+    "version": "4.6.1 (sf 1.1.3 with GDAL 3.13.3 reads the shapefile)",
+    "containerDigest": null,
+    "containerPinning": "not-executed",
+    "containerPinningNote": "No container was used. The executable path, the versions written in the reference output and the command line stand in for a container digest.",
+    "executablePath": "/opt/homebrew/bin/Rscript",
+    "commandLine": "Rscript validation/cross-implementation/vva-p95-usgs/PROTO-VVA-P95-USGS-CONTRACTOR-R-reference.R DEM_accuracy_by_QL_and_LC_Gulf_Atlantic.zip",
+    "platform": "darwin-arm64"
+  },
+  "datasets": [
+    {
+      "datasetId": "OLV-DS-180-USGS-CONTRACTOR-CHECKPOINTS",
+      "description": "5,228 published DEM minus checkpoint differences, 2,520 non-vegetated and 2,708 vegetated (USGS data release 10.5066/P9DQM965, CC0 1.0). The zip is referenced by sha256 and is not in the repository; the residual table read from it is listed under rawArtifacts.",
+      "path": "external:doi.org/10.5066/P9DQM965/DEM_accuracy_by_QL_and_LC_Gulf_Atlantic.zip",
+      "sha256": "cc972ef737eddbf11c1290d0c9f314fd22ce9ba8357170e66e20fd894ccf1491"
+    }
+  ],
+  "parameterSets": [
+    {
+      "id": "PS-CONTRACTOR-NVA95-HOLDOUT",
+      "description": "Hold-out path 1.96 x RMSE, pooled and per vegetation class.",
+      "candidateParameters": {
+        "functions": [
+          "holdoutValidateDtm",
+          "computeVerticalAccuracy"
+        ],
+        "groups": [
+          "pooled",
+          "non-vegetated",
+          "vegetated"
+        ],
+        "quantile": "not used"
+      },
+      "referenceParameters": {
+        "figure": "1.96 * sqrt(mean(r^2))"
+      }
+    }
+  ],
+  "metrics": {
+    "toleranceAbs": 0.000001,
+    "toleranceUnit": "metre",
+    "minimumComparableCells": 3,
+    "requiredWithinToleranceFraction": 1
+  },
+  "status": "agree",
+  "statusReason": "All 3 figures of 1.96 x RMSE are within 1e-6 m of R; the largest difference is 4.11e-9 m, in the vegetated group.",
+  "result": {
+    "comparableCells": 3,
+    "skippedCells": 0,
+    "withinToleranceFraction": 1,
+    "maxAbsDiff": 4.1116051674450205e-9,
+    "rmse": 2.917606252817335e-9,
+    "meanDiff": 2.4460391675103685e-9
+  },
+  "rawArtifacts": [
+    {
+      "path": "validation/cross-implementation/vva-p95-usgs/PROTO-VVA-P95-USGS-CONTRACTOR-R-residuals.csv",
+      "sha256": "53e680b2fc81459ba6417296566734899a3f601717e8d3a863fa37b2e89d1630",
+      "role": "candidate-input"
+    },
+    {
+      "path": "validation/cross-implementation/vva-p95-usgs/PROTO-VVA-P95-USGS-CONTRACTOR-R-extract.mjs",
+      "sha256": "d6f596623676c444e0c79bd7b45b95bce0cbb20f8304759dc05cacb9dae9e373",
+      "role": "candidate-input"
+    },
+    {
+      "path": "validation/cross-implementation/vva-p95-usgs/PROTO-VVA-P95-USGS-CONTRACTOR-R-expected.json",
+      "sha256": "ddef92021b93abbf3cb67f80ea4b32a2fd2bbc25009fc28f30dfd222e065218b",
+      "role": "candidate-input"
+    },
+    {
+      "path": "validation/cross-implementation/vva-p95-usgs/PROTO-VVA-P95-USGS-CONTRACTOR-R-reference.R",
+      "sha256": "85d6c41d572363219ef89d860b27839f31990c2ea3bc24240058b40e81966355",
+      "role": "reference-command"
+    },
+    {
+      "path": "validation/cross-implementation/vva-p95-usgs/PROTO-VVA-P95-USGS-CONTRACTOR-R-reference.json",
+      "sha256": "1857bf82b14e66fe4490960c3575d7edce3d200191ff0434920fbc9a890d5568",
+      "role": "reference-output"
+    }
+  ],
+  "derivedArtifacts": [],
+  "scope": {
+    "supported": [
+      {
+        "datasetId": "OLV-DS-180-USGS-CONTRACTOR-CHECKPOINTS",
+        "parameterSetId": "PS-CONTRACTOR-NVA95-HOLDOUT"
+      }
+    ],
+    "unsupported": [
+      "Field accuracy of this viewer or of any DEM it makes. The checkpoints are independent of the USGS DEMs, not of a surface from this project.",
+      "ASPRS compliance.",
+      "The ground filter, the surface model, the random split, void fill, CRS handling and the real positions of the points.",
+      "Groups below 20 points.",
+      "The normal distribution that the factor 1.96 assumes."
+    ]
+  }
+}

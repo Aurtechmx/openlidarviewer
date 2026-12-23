@@ -833,6 +833,16 @@ describe('reopening a source offers the newest saved work for that source', () =
     expect(css).toContain('body:has(.olv-anno-editor:not(.olv-hidden)) .olv-toast.olv-recovery-notice { display: none; }');
   });
 
+  it('the notice ends left of the review drawer, and sits above it where the drawer is a bottom sheet', () => {
+    const rails = readFileSync(new URL('../src/styles/72-panel-rails.css', import.meta.url), 'utf8');
+    const drawer = readFileSync(new URL('../src/styles/70-measurement-panels.css', import.meta.url), 'utf8');
+    const controller = readFileSync(new URL('../src/app/recovery/recoveryController.ts', import.meta.url), 'utf8');
+    expect(drawer).toMatch(/\.olv-review-panel \{[^}]*width: min\(var\(--olv-review-panel-width\),/);
+    expect(rails).toMatch(/body:has\(\.olv-review-panel\) \.olv-toast\.olv-recovery-notice \{\s*--olv-notice-end: calc\(100vw - var\(--olv-review-panel-width\)/);
+    expect(drawer).toMatch(/@media \(max-width: 767px\) \{\s*\.olv-review-panel \{ top: auto;/);
+    expect(controller).toMatch(/NOTICE_CLEAR_OF = \[[^\]]*'\.olv-review-panel'/);
+  });
+
   it('a failed restore keeps the entry and Discard removes that entry and keeps B', async () => {
     const a = at(session(2), Date.now() - 2000);
     const b = at(session(4, OTHER), Date.now() - 1000);

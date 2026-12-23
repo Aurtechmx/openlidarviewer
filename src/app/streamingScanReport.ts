@@ -32,7 +32,7 @@ import { inMemoryPrecisionRows } from '../analysis/inMemoryPrecisionRows';
 import { storageHistoryRow } from '../analysis/storageHistoryRow';
 import { scanPrecision } from './scanPrecision';
 import { spacingRowFor } from '../ui/StreamingPanel';
-import type { SpatialContext } from '../geo/SpatialContext';
+import { mercatorGridOfContext, type SpatialContext } from '../geo/SpatialContext';
 import type { CrsLinearUnit } from '../io/crs';
 import { notScopedSentinel } from '../render/class/classScope';
 import { streamingSourceLabel, type StreamingSourceKind } from '../render/streaming/StreamingSource';
@@ -128,7 +128,7 @@ export function streamingStructureRows(
       },
       crs: ctx,
     });
-    if (precision) rows.push(...inMemoryPrecisionRows(precision));
+    if (precision) rows.push(...inMemoryPrecisionRows(precision, mercatorGridOfContext(ctx)));
   }
   const rootSpacing = cloud.metadata?.info?.spacing;
   if (rootSpacing !== undefined) {

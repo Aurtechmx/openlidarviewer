@@ -17,7 +17,7 @@ import {
 } from '../src/export/sheetKit/relief';
 import {
   drawDataBlock, drawScaleBar, drawNorthArrow, drawLegendRow, drawCoordinateTicks, drawFooter, drawSectionLabel,
-  drawPaper, wrapSheetText, coordinateTickStep, placeCoordinateLabels,
+  drawPaper, sheetTextWidth, wrapSheetText, wrapTitle, coordinateTickStep, placeCoordinateLabels,
 } from '../src/export/sheetKit/primitives';
 import { hillshade } from '../src/simulation/flowPulse/flowHillshade';
 import { scaleBarUnit } from '../src/render/measure/scaleBar';
@@ -28,6 +28,23 @@ const fromDisk = async (name: string): Promise<Uint8Array> => new Uint8Array(awa
 const failing = async (): Promise<Uint8Array> => { throw new Error('offline'); };
 
 const STYLED: SheetTokens[] = [sheetTokens('light'), sheetTokens('dark')];
+
+describe('a title that is a file name', () => {
+  it('breaks at its separators and stays inside the column', async () => {
+    const f = await embedSheetFonts(await PDFDocument.create(), fromDisk);
+    for (const [name, want] of [
+      ['Harbour_2026_classified_projected_clipped_1 · 0.5 m contours', null],
+      ['North yard: Contours', ['North yard: Contours']],
+      ['x'.repeat(120), null],
+    ] as const) {
+      const lines = wrapTitle(name, f.sansBold, 11, 170, f);
+      for (const ln of lines) expect(sheetTextWidth(ln, f.sansBold, 11, f)).toBeLessThanOrEqual(170);
+      expect(lines.join('').replace(/ /g, '')).toBe(name.replace(/ /g, ''));
+      if (want) expect(lines).toEqual(want);
+    }
+    expect(wrapTitle('Harbour_2026_classified_projected_clipped_1', f.sansBold, 11, 170, f)[0]).toMatch(/_$/);
+  });
+});
 
 describe('sheet tokens', () => {
   it('offers Light, Dark and Classic, with Light as the default', () => {

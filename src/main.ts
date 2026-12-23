@@ -32,7 +32,7 @@ import { actionsForLayout, findDuplicateIds, type Action } from './ui/actionRegi
 import { runSceneTool, type SceneTool } from './app/toggleTool';
 import type { SessionIoDeps } from './app/sessionIo';
 import type { SessionSnapshotDeps } from './app/sessionSnapshot';
-import { openScan, clearPendingSessionRestore, heldSessionClassChanges, heldSessionWork, heldWorkRecovery, sessionSaveRefusal, snapshotRefusal, sourceDigestReady, type OpenScanDeps } from './app/openScan';
+import { openScan, clearPendingSessionRestore, heldSessionClassChanges, heldSessionWork, heldWorkRecovery, pendingSessionWaits, sessionSaveRefusal, snapshotRefusal, sourceDigestReady, type OpenScanDeps } from './app/openScan';
 import { compareLoadedLayers as runCompareLoadedLayers, compareSuggestionAllowed, refreshCompareRefusal } from './app/compareExport';
 import {
   openStreamingCopc as runOpenStreamingCopc,
@@ -42,7 +42,7 @@ import {
   type OpenStreamingDeps,
 } from './app/openStreaming';
 import {
-  generateReportPdf as runGenerateReportPdf, runReportExport, ownershipOf, ownershipViewOf, handOverLayerWork,
+  generateReportPdf as runGenerateReportPdf, runReportExport, ownershipOf, ownershipViewOf, releaseOpenStreamMarks,
   exportGeoContext as runExportGeoContext,
   type GeoExportContext,
   type ReportExportDeps,
@@ -91,7 +91,7 @@ import type { WorkspaceMode } from './ui/workspace/DesktopWorkspace';
 import type { WorkspaceShell } from './app/workspace/workspaceShell';
 import { createScanRouteCoordinator, routeUnitFrame, reportScanLeftOut, type SpaceExportContext } from './app/scanRouteCoordinator';
 import { TERRAIN_METRIC_VERSION } from './terrain/datasetIntelligence';
-import { ExportPanel, exportClassFacts, exportLayerHooks, pointExportRefusalOf, streamedFileHeld } from './ui/ExportPanel';
+import { ExportPanel, exportClassFacts, exportLayerHooks, pointExportRefusalOf, streamedExportFacts, streamedFileHeld } from './ui/ExportPanel';
 import { lonLatMapContext, declaredLocalFrameName } from './export/lonLatMapper';
 import { runFindingsExport, measurementGeoJsonButton, writeScanScopedExport, spaceContextStillCurrent, SPACE_CONTEXT_MOVED, SESSION_EXPORT_SCAN_CHANGED_REFUSAL, sessionSavedNotice, sessionSavedWorkFromText } from './export/exportScanIdentity';
 import {
@@ -136,7 +136,7 @@ import type { DebugOverlay, StreamingDebugStats } from './ui/DebugOverlay';
 // Type-only: the overlay itself rides a lazy chunk (loadColorbarOverlay).
 import type { ColorbarOverlay } from './ui/ColorbarOverlay';
 import { hasResidentAtDepth, recordBenchmarkTick, streamingDebugSampleOf } from './app/streamingTelemetry';
-import { streamedSpectral, streamingHasGpsTime } from './render/streaming/StreamingSource';
+import { streamingHasGpsTime } from './render/streaming/StreamingSource';
 import { activeSpatialUpAxis, layerUpFrameOf, reexpressElevationFilter } from './app/layerUpFrames';
 // The PLY/OBJ/XYZ/CSV encoders load on first export (`loadExporters`).
 // Only the tiny file-router predicate is eager; the (large) serializer/parser
@@ -211,7 +211,7 @@ import {
   loadActionRegistry,
   loadToolLauncher, loadActiveToolStatus,
   loadWorkspaceShell,
-  loadStockpilePresenter, loadSessionIo, loadAnalysisModules, loadRecovery, loadSessionSnapshot, loadRemoteDeepLink, loadSnapshotAction, loadModal, loadImageLayerWiring, loadReviewPackageWiring, loadGroundPointsWiring, loadCheckpointWiring, loadFlightPathWiring,
+  loadStockpilePresenter, loadSessionIo, loadAnalysisModules, loadRecovery, loadSessionSnapshot, loadSessionSaveModules, loadRemoteDeepLink, loadSnapshotAction, loadModal, loadImageLayerWiring, loadReviewPackageWiring, loadGroundPointsWiring, loadCheckpointWiring, loadFlightPathWiring,
 } from './lazyChunks';
 // Local-first usage counter. Categorical event counts only; stays in
 // localStorage; never transmitted. The `?notelemetry=1` URL flag suppresses
@@ -247,7 +247,7 @@ import { serviceWorkerUrl } from './app/swUrl';
 import { createTerrainAnalysisRunner, terrainBlockReason } from './app/terrainAnalysisRunner';
 import { placedWorldOrigin } from './terrain/canonicalFrame';
 import { createAppRuntime } from './app/AppRuntime';
-import { createLayerService } from './app/LayerService';
+import { createLayerService, handOverLayer, moveLayerWork } from './app/LayerService';
 import { createViewBookmarks } from './app/viewBookmarks';
 import { carryClassFilter, createScanService, survivorAfterRemoval, refreshActiveLayerSurfaces, refreshStreamSurfaces } from './app/ScanService';
 import { createScanRouteService } from './app/ScanRouteService';
@@ -475,7 +475,7 @@ const viewerLoaded: Promise<Viewer> = viewerStarted.then(async () => {
       crsService.resolveFor({ name: cloud.name, detected: cloud.metadata?.crs ?? undefined, source: 'las-vlr', identity: datasetIdentity(cloud) }),
     activeCloud: () => (scans.activeId ? viewer!.getCloud(scans.activeId) ?? null : null),
   }));
-  viewer.setResolvedActiveCrs(makeStreamingCrsResolver(() => viewer!.streamingCloud, crsService)); // the stream's own CRS
+  viewer.setResolvedActiveCrs(makeStreamingCrsResolver(() => viewer!.streamingCloud, crsService)); /* the stream's own CRS */ viewer.onFocusPick = (scan, set) => layerService.focusPick(scan, set);
   return viewer;
 });
 
@@ -555,7 +555,7 @@ const lassoVolumeTool = new LassoVolumeTool(stage.canvas, {
     // One short line with Save, Details (the full breakdown) and Measure again, or Top view after an oblique draw.
     const crsCaveat = volumeUnitCaveat(ctx), again = () => rearmLasso(lassoArming, hasScan, showToolHint);
     showLassoResult(showLassoToast, { headline: stock?.headline ?? `Volume · net ${formatVolumeNumber(out.result.net * vol)} m³`, brief: stock?.brief, footprintAreaM2: out.result.footprintArea * lin2,
-      selectedCount: out.selectedCount, streamed: out.stockpileInputs.options.streamingContributed, hullFootprint: out.footprintBasis === 'convex-hull', budgetCaption, crsCaveat, clause: out.selectionBasis.clause, suffix: stock?.suffix ?? '' },
+      selectedCount: out.selectedCount, streamed: out.stockpileInputs.options.streamingContributed, hullFootprint: out.footprintBasis === 'convex-hull', budgetCaption, crsCaveat, clause: out.selectionBasis.clause, suffix: stock?.suffix ?? '', obliqueClause: stock?.obliqueClause, unresolved: viewer.measure.lassoUnresolved(out.polygon3D, stock?.record ?? ps, out.stockpileInputs.options.streamingContributed ? viewer.streamingCloud : undefined) },
     { save: pendingLassoSave && crsVerdict.canSaveMeasurement ? saveLassoVolumeIfPending : undefined, again, topView: stock?.oblique ? () => { navWiring.applyCameraPreset('top'); again(); } : undefined });
   },
   onCancel: () => {
@@ -591,7 +591,7 @@ function saveLassoVolumeIfPending(): void {
   const id = viewer.measure.addLassoVolumeMeasurement({
     polygon: payload.polygon.map((p) => [p[0], p[1], p[2]] as [number, number, number]),
     volume: payload.volume,
-    residentOnly: payload.residentOnly,
+    residentOnly: payload.residentOnly, stream: viewer.streamingCloud,
   });
   pendingLassoSave = null;
   if (id) {
@@ -962,7 +962,7 @@ const layerService = createLayerService({
   getInspector: () => inspector,
   context: runtime.context,
   refreshCompass: () => compass.refresh(),
-  projectFrame, onVisibilityApplied: () => { routeCoordinator.remeasureForLayers(); workspaceShell?.refreshAnalyse(); }, // a shown or hidden layer can change what the space report and the terrain run read
+  projectFrame, identity: runtime.layerIdentity, onLayersMoved: (moved, say) => moveLayerWork(moved, { viewer, identity: runtime.layerIdentity, views: viewBookmarks.savedViews, showToast: say }), scans, isOpening: () => loading || pendingSessionWaits(), showToast: showLassoToast, clipPanel: { get box() { return clipPanel.box; }, moveBy: (d) => clipPanel.moveBy(d) }, onVisibilityApplied: () => { routeCoordinator.remeasureForLayers(); workspaceShell?.refreshAnalyse(); }, // a shown or hidden layer can change what the space report and the terrain run read
   resolveCrs: (name, detected, identity) => crsService.resolveFor({ name, detected: detected ?? undefined, source: 'las-vlr', identity }), identityUnverified: (c) => crsService.correctionUnverified(c), // a layer whose file could not be identified is not approved
 });
 
@@ -1112,7 +1112,7 @@ const crsCoordinator = createCrsCoordinator({
   getViewer: () => viewer,
   isViewerReady: () => viewerReady,
   getActiveId: () => scans.activeId,
-  debug, onOverrideApplied: () => { layerService.refreshCrsFlags(); layerService.applyVisibility(); workspaceShell?.refreshAnalyse(); terrainRunner.refreshRunRefusal(); refreshCompareRefusal(); }, notify: (m, a) => appToast().show(m, a), showSuggestion: (s, a) => inspector.setCrsSuggestion(s, a), showIdentityCheck: (c, a) => inspector.setCrsIdentityCheck(c, a), onFrameChange: [(src) => inspectorCards.refreshDatasetIntelligenceForFrame(src), () => routeCoordinator.remeasureForFrame(), (src) => projectCard.remeasure(src)], // a new CRS on the scan re-measures the summaries built under the old one, each on its own
+  debug, onOverrideApplied: () => { layerService.refreshCrsFlags(); layerService.applyVisibility(); workspaceShell?.refreshAnalyse(); terrainRunner.refreshRunRefusal(); refreshCompareRefusal(); }, notify: (m, a) => appToast().show(m, a), showSuggestion: (s, a) => inspector.setCrsSuggestion(s, a), showIdentityCheck: (c, a) => inspector.setCrsIdentityCheck(c, a), onFrameChange: [(src) => inspectorCards.refreshDatasetIntelligenceForFrame(src), (src) => inspectorCards.refreshProvenanceForFrame(src), () => routeCoordinator.remeasureForFrame(), (src) => projectCard.remeasure(src)], // a new CRS on the scan re-measures the summaries built under the old one, each on its own
 });
 
 // v0.3.9 — workflow recorder. The host owns the controller so it can
@@ -1264,7 +1264,7 @@ const ensureActionRegistry = retryableOnce((): Promise<Action[]> => loadActionRe
   getViewer: () => viewer,
   getTour: () => tour,
   workflowController,
-  lassoVolumeTool,
+  lassoVolumeTool, placeScene: layerService.placeScene,
   compass,
   bookmarks,
   showLassoToast, showToolHint, // the hint shows a chosen tool's guidance ahead of passive phone notices
@@ -1455,7 +1455,7 @@ const measureMount = createMeasurePanelMount({
   getExportPanel: () => exportPanel,
   exportSession: saveSessionFromUser, handleFile, toast: showLassoToast, onRenamed: () => clipFlow.onMeasurementsChanged(),
   recordUsage, getScanBaseName: () => activeScanName(),
-  workbenchStage: stage,
+  workbenchStage: stage, placeCamera: layerService.placeCamera,
   onWorkbenchClose: () => analyseProfileVisibility.restore(),
   areaAnalysis: { runner: () => terrainRunner, showPanel: () => { analyseExpanded = true; workspaceShell?.openAnalysePage('terrain'); return ensureAnalysePanel().then((p) => { p.setVisible(true); p.expand(); return p; }); } }, onUseAsClip: (id) => clipFlow.isolate(id), terrainFor: (m) => { const r = analysePanel?.resultRef(); const ok = !!r?.fresh && !!r.scanId && ownershipOf(m, ownershipViewOf(viewer, runtime.layerIdentity.stableIdFor, r.scanId)).kind === 'own'; return ok ? { result: r!.result, sceneUpAxis: r!.sceneUpAxis, worldOrigin: r!.worldOrigin, horizontalWkt: r!.wkt ?? null } : null; },
 });
@@ -1495,7 +1495,7 @@ void viewerLoaded.then(() => {
 });
 // The Annotations panel lists placed annotations; the controller drives it.
 const annotationPanel = new AnnotationPanel({
-  onActivate: (id) => viewer.jumpToAnnotation(id),
+  onActivate: (id) => layerService.jumpToNote(id),
   onEdit: (id, x, y) => viewer.annotate.beginEdit(id, x, y),
   onDelete: (id) => viewer.annotate.remove(id),
   onClearAll: () => viewer.annotate.clear(),
@@ -1937,7 +1937,7 @@ function newObjectPanel(
       // tracing (see FLOORPLAN_GATHER_POINTS).
       floorPlan = extractFloorPlan(floorPlanPositions(viewer, ctx, FLOORPLAN_GATHER_POINTS), {
         upAxis: ctx.upAxis,
-        unitToMetres: ctx.unitToMetres, verticalUnitToMetres: ctx.verticalUnitToMetres, unitKnown: ctx.unitKnown,
+        unitToMetres: ctx.unitToMetres, verticalUnitToMetres: ctx.verticalUnitToMetres, unitKnown: ctx.unitKnown, groundGrid: ctx.groundGrid,
         maxSamples: FLOORPLAN_GATHER_POINTS,
         ...FLOORPLAN_OPTIONS,
         // User-tunable wall-snapping + adaptive-band selections from the panel
@@ -1973,7 +1973,7 @@ function newObjectPanel(
     // tracing (see FLOORPLAN_GATHER_POINTS).
     const plan = extractFloorPlan(floorPlanPositions(viewer, ctx, FLOORPLAN_GATHER_POINTS), {
       upAxis: ctx.upAxis,
-      unitToMetres: ctx.unitToMetres, verticalUnitToMetres: ctx.verticalUnitToMetres, unitKnown: ctx.unitKnown,
+      unitToMetres: ctx.unitToMetres, verticalUnitToMetres: ctx.verticalUnitToMetres, unitKnown: ctx.unitKnown, groundGrid: ctx.groundGrid,
       maxSamples: FLOORPLAN_GATHER_POINTS,
       ...FLOORPLAN_OPTIONS,
       // User-tunable wall-snapping + adaptive-band selections from the panel
@@ -2187,7 +2187,7 @@ const exportPanel = new ExportPanel({
       getProgress: () => dropZone,
       scans,
       baseName,
-      currentClassScopeStamp,
+      currentClassScopeStamp, notify: showLassoToast,
       withoutReferencePlane: (render) => inspector.referencePlane?.without(render) ?? render(),
     }),
   // A PDF report from the live scan state, annotations and measurements; the
@@ -2230,7 +2230,7 @@ const exportPanel = new ExportPanel({
       hasWkt: rc.wkt != null,
       // Streaming classification is read straight from the source records — a
       // decode never derives it — so it is 'source' when the schema carries it.
-      classProvenance: sc.availableColorModes().includes('classification') ? 'source' : 'none', spectral: streamedSpectral(sc),
+      classProvenance: sc.availableColorModes().includes('classification') ? 'source' : 'none', ...streamedExportFacts(sc),
     };
   },
   getCloud: () => (scans.activeId ? viewer.getCloud(scans.activeId) ?? null : streamingExportCloud()),
@@ -2243,7 +2243,7 @@ const exportPanel = new ExportPanel({
   // snapshot just to test it for null.
   isStreamingPending: () => viewer?.streamingCloud != null && viewer.exportFrontierPointTotal() === 0, streamCrop: { sourceTotal: () => (viewer && viewer.clouds().length === 0 && ((viewer.streamingCloud?.kind === 'copc' && viewer.streamingDecoder) || streamedFileHeld(viewer.streamingCloud)) ? viewer.streamingCloud!.sourcePointCount : null), wholeFile: () => viewer?.streamingCloud?.kind === 'tiles', read: (c, signal, progress) => loadStreamCropExport().then((m) => (viewer?.streamingCloud?.kind === 'tiles' ? m.readStreamFileCrop : m.readStreamCrop)(viewer, c, signal, progress)) }, // full resolution of a streamed COPC inside the clip box, or of a LAS or LAZ streamed from disk read again from its file (app/streamCropExport.ts)
   getActiveClip: () => viewer.getClip(), getActiveClipOffset: () => (scans.activeId ? viewer.layerProjectOffset(scans.activeId) : null), getActiveScanId: () => scans.activeExportTargetId(), runAction: (id) => ensureActionRegistry().then((r) => r.find((a) => a.id === id)?.run()),
-  ...exportLayerHooks({ scans: { get activeId() { return scans.activeId; }, setActive: activateLayer }, viewer: () => viewer, sourceFiles: sourceFileById, reduced: reducedById, reopen: handleFile, removeLayer: removeCloud, notify: showLassoToast, findingsRevision: (id) => exportPanel.findingsLedger()?.revisionFor(id) ?? 0, inCompare: (id) => inspector.compareDifference.involves(id), handOver: (from, to) => handOverLayerWork(runtime.layerIdentity, viewer, from, to, inspector) }),
+  ...exportLayerHooks({ scans: { get activeId() { return scans.activeId; }, setActive: activateLayer }, viewer: () => viewer, sourceFiles: sourceFileById, reduced: reducedById, reopen: handleFile, removeLayer: removeCloud, notify: showLassoToast, findingsRevision: (id) => exportPanel.findingsLedger()?.revisionFor(id) ?? 0, inCompare: (id) => inspector.compareDifference.involves(id), handOver: (from, to) => handOverLayer({ viewer, identity: runtime.layerIdentity, views: viewBookmarks.savedViews, showToast: showLassoToast }, from, to, inspector) }),
   hasClassEdits: () => activeScanHasClassEdits(scans.activeId, viewer), pointExportRefusal: () => pointExportRefusalOf(viewer?.streamingCloud, scans.activeId),
   // A streaming snapshot exports only resident points, so it is a reduced subset
   // until the whole cloud lands, by the same test as the story's scope (a
@@ -2314,7 +2314,7 @@ exportPanel.setCrsKnown(crsIsKnown(crsService.current()), declaredLocalFrameName
 // size graph) and draws in the scene, with an exact CPU kept-count; the panel, the Box → clip flow
 // and their viewer wiring are built in clipMount.ts over the pure `clipBox` core.
 const { clipPanel, clipFlow } = mountClip({ overlay: stage.overlay, viewer: () => viewer, ready: () => viewerReady, toast: showLassoToast, workflow: workflowController, sceneOrigin: () => sessionIoDeps.exportOrigin(), handleHost: stage.overlay,
-  activeId: () => scans.activeId, onActiveChange: (fn) => scans.onActiveChange(fn), activeLayerId: () => (scans.activeId ? runtime.layerIdentity.stableIdFor(scans.activeId) : null), revealScene: () => workspaceShell?.revealScene(),
+  placeScene: (set, ids) => layerService.placeScene(set, ids), activeId: () => scans.activeId, onActiveChange: (fn) => scans.onActiveChange(fn), activeLayerId: () => (scans.activeId ? runtime.layerIdentity.stableIdFor(scans.activeId) : null), revealScene: () => workspaceShell?.revealScene(),
   openPage: (p, o) => workspaceShell?.openToolPage(p, o), measurePanel: () => measureMount.panel, deleteMeasurement: (id) => measureMount.deleteMeasurement(id), crs: crsService, emptyView: { classes: { isFiltered: () => classLegendPanel.getVisibility().isFiltered(), showAll: () => classLegendPanel.applyFilter([]) }, ranges: { elevation: () => activeElevFilter !== null, intensity: () => activeIntenFilter !== null, clear: () => { inspector.restoreElevationFilter(null); inspector.restoreIntensityFilter(null); } }, scans: { showAll: () => { for (const id of viewer.clouds()) layerService.setVisible(id, true); } } } });
 clipPanel.subscribe(() => { analysePanel?.setClipScopeNote(terrainRunner.clipNote()); inspectorCards.refreshTerrainFreshness(); }); // every clip change, restore and scan close: the Terrain page says what a run reads and marks a result from another clip stale
 
@@ -2557,7 +2557,7 @@ void viewerLoaded.then(() => {
   viewer.measure.setOnKindChange((kind) => { clipFlow.dismissCard(); // a new kind starts a new measurement
     if (kind === 'profile') { analyseProfileVisibility.hideForProfile(); measureMount.showDesired(); } else measureMount.leftProfile();
   });
-  // Persist the unit choice whenever it changes.
+  // Persist the unit choice the reader makes, not the one an opened session brings.
   viewer.measure.setOnUnitChange(persistPrefs);
   viewer.annotate.setEditSuppressor(withSuppressed); viewer.annotate.setOnChange(() => {
     refreshAnnotationPanel();
@@ -2696,7 +2696,7 @@ void viewerLoaded.then(() => {
         overlayTail: [dock.dock, dock.backend, projectCard.element, viewer.inspectElements.card,
           viewer.annotateElements.editor, viewer.probeElements.readout, inspector.sheetToggle],
         analysePanel: () => analysePanel, objectPanel: () => objectPanel,
-        results: { viewer, identity: runtime.layerIdentity, scans, terrainRunner },
+        results: { viewer, identity: runtime.layerIdentity, scans, terrainRunner, placeCamera: layerService.placeCamera },
         measurePanel: () => measureMount.panel, setMeasureMountElement: (fn) => measureMount.setMountElement(fn),
         hasScan, crsService, toast: showLassoToast, noShownScanReason: () => terrainBlockReason(viewer, scans.activeCloud(), crsService), // a run's CRS refusal blocks the Terrain row too
         onModeChange: refreshToolLauncher, onRoute: (r) => { const onClip = r.mode === 'work' && r.page === 'clip'; clipPanel.setPageOpen(onClip); clipFlow.setPageOpen(onClip); disarmReclassifyOffPage(r, reclassifyUi, showLassoToast); },
@@ -2779,7 +2779,7 @@ if (embed) {
     onLoadFile: (buffer, fileName) => void handleFile(new File([buffer], fileName)),
     onJumpCamera: (camera) => viewer.applyCameraState(camera),
     onToggleLayer: (id, visible) => { viewer.setCloudVisible(id, visible); routeCoordinator.remeasureForLayers(); workspaceShell?.refreshAnalyse(); },
-    onFocusAnnotation: (id) => viewer.jumpToAnnotation(id),
+    onFocusAnnotation: (id) => layerService.jumpToNote(id),
   }, m.embedBridgeOptionsFromUrl(window.location.search))).catch((e: unknown) => console.warn(e));
 }
 
@@ -3010,7 +3010,7 @@ const viewStateCoordinator = createViewStateCoordinator({
   classLegend: classLegendPanel,
   clipPanel,
   bookmarks,
-  hasScan,
+  hasScan, followScene: (on) => layerService.followScene(on), sceneScans: () => layerService.sceneScans(), onColorModeRestored: () => { syncColorModeForActive(); if (viewer.streamingCloud) streamingPanel.showColorMode(viewer.activeColorMode()); analysePanel?.setConfidenceColorActive(viewer.activeColorMode() === 'confidence'); visuals.syncVisuals(); },
   getActiveScanId: () => scans.activeId,
   getPointFilters: () => ({ elevation: activeElevFilter, intensity: activeIntenFilter }),
   onElevationFilterRestored: (range) => { activeElevFilter = range; },
@@ -3019,7 +3019,7 @@ const viewStateCoordinator = createViewStateCoordinator({
 
 function captureViewState(): ViewStateBundle { return viewStateCoordinator.capture(); }
 
-function applyViewState(vs: ViewStateBundle): void { navWiring.restoreCamera(() => viewStateCoordinator.apply(vs)); }
+function applyViewState(vs: ViewStateBundle, layerId?: string | null, clipLayerId?: string | null): void { navWiring.restoreCamera(() => viewStateCoordinator.apply(vs, layerId, clipLayerId)); }
 
 function saveCurrentView(): void { viewStateCoordinator.saveCurrentView(); }
 
@@ -3092,8 +3092,8 @@ async function exportSession(): Promise<boolean> {
     requestedScanId: scans.activeExportTargetId(), // streaming leaves activeId null
     activeScanId: () => scans.activeExportTargetId(),
     refuse: () => showLassoToast(SESSION_EXPORT_SCAN_CHANGED_REFUSAL),
-    // Both lazy imports resolve before any state is read; their exports spread into one deps object.
-    load: async () => ({ ...(await sessionIoDeps.sourceIdentity?.hashForSave().then((s) => { if (s) withheld.push(s); return {}; }, () => ({}))), ...(await loadSession()), ...(await loadExportProvenance()), ...(await loadSessionSnapshot()) }),
+    // Every lazy import resolves before any state is read; their exports spread into one deps object.
+    load: async () => ({ ...(await sessionIoDeps.sourceIdentity?.hashForSave().then((s) => { if (s) withheld.push(s); return {}; }, () => ({}))), ...(await loadSessionSaveModules()) }),
     write: (json) => { downloadText(`${baseName(viewer.streamingCloud?.name ?? scans.activeCloud()?.name ?? 'openlidarviewer')}.olvsession`, json); showLassoToast(sessionSavedNotice(written ?? sessionSavedWorkFromText(json), editedStaticLayerNames(viewer).length > 0, withheld.join(' '))); },
     serialize: (m) => m.serializeActiveSession(m, { ...sessionSnapshotDeps, classChanges: true, onWithheld: (sentence) => { withheld.push(sentence); }, onWritten: (w) => { written = w; } }),
   });
@@ -3102,7 +3102,7 @@ let flightPathModule: Awaited<ReturnType<typeof loadFlightPathWiring>> | null = 
 const sessionSnapshotDeps: SessionSnapshotDeps = {
   getViewer: () => viewer, activeCloud: () => scans.activeCloud(), analysedResult: () => analysePanel?.currentResultForProvenance() ?? null,
   verticalUnitToMetres: () => verticalMetresPerUnit(crsService.context(), 'horizontal-when-known') ?? null,
-  captureViewState, savedViews: () => viewBookmarks.savedViews, origin: () => exportGeoContext().origin,
+  captureViewState, sceneScans: () => layerService.sceneScans(), savedViews: () => viewBookmarks.savedViews, origin: () => exportGeoContext().origin,
   referencePlane: () => inspector.referencePlane?.sessionState(), flightPath: () => flightPathModule?.flightPathForSession() ?? undefined,
   crs: () => crsService.current(), ownershipView: () => ownershipViewOf(viewer, runtime.layerIdentity.stableIdFor, scans.activeId), layerGroups: () => inspector.layerGroupsForSession(), appVersion: __APP_VERSION__,
   heldWork: heldSessionWork, heldClassChanges: heldSessionClassChanges, projectFrame: (force) => projectFrameInputFrom({ frame: projectFrame.frame, layerIds: layerService.buildLayerInfos().map((i) => i.id), cloud: (id) => viewer?.getCloud(id), record: (id) => runtime.layerIdentity.recordFor(id), placement: layerService.placementOf }, force) };
@@ -3128,9 +3128,9 @@ const sessionIoDeps: SessionIoDeps = {
   refreshAnnotationPanel,
   applyViewState,
   restoreReferencePlane: (settings) => void inspector.referencePlane?.restore(settings),
-  restoreFlightPath: (data) => void loadFlightPathWiring().then((m) => { flightPathModule = m; m.restoreFlightPathFromSession({ viewer, activeScanId: () => scans.activeId, crsService, toast: showLassoToast }, data); }), setCrsOverride: (args) => crsService.setOverride(args), currentCrs: () => crsService.current(), classifierFrame: () => crsService.context(),
+  restoreFlightPath: (data) => void loadFlightPathWiring().then((m) => { flightPathModule = m; m.restoreFlightPathFromSession({ viewer, activeScanId: () => scans.activeId, crsService, toast: showLassoToast }, data); }), setCrsOverride: (args) => crsService.setOverride(args), refreshLayerFrames: () => { layerService.refreshCrsFlags(); layerService.applyVisibility(); }, retireSceneState, currentCrs: () => crsService.current(), classifierFrame: () => crsService.context(),
   showToast: showLassoToast, openScanPicker: () => stage.promptAddDataset(), // synchronous, so a phone keeps the tap's user gesture for the picker
-  setDropError: (message) => dropZone.setError(message), confirmReplace: (req) => requestReplace(req), currentViews: () => viewBookmarks.savedViews,
+  setDropError: (message) => dropZone.setError(message), confirmReplace: (req) => requestReplace(req), currentViews: () => viewBookmarks.savedViews, onRestored: () => recovery?.onWorkRestored(),
 };
 
 async function importSession(file: File, opts: { skipScanConfirm?: boolean; reapply?: boolean; awaiting?: number; since?: number } = {}): Promise<boolean> {
@@ -3195,7 +3195,7 @@ const openScanDeps: OpenScanDeps = {
 };
 
 /** Load a File in place: the rail keeps its mode; the load status shows on the stage. */
-function handleFile(file: File): Promise<void> { return openScan(file, openScanDeps); } function reviewShell() { return { get viewer() { return viewer; }, imageLayer: { held: () => loadImageLayerWiring().then((m) => m.heldImageLayers()), open: (f: File, o: number) => loadImageLayerWiring().then((m) => m.imageLayers({ viewer, activeScanId: () => scans.activeId, crsService, inspector, toast: showLassoToast, frameBox: navWiring.frameBox }).open(f, o)) }, stableIdFor: (v: string) => runtime.layerIdentity.stableIdFor(v), sourceIdentity: sessionIoDeps.sourceIdentity, toast: showLassoToast, applyView, handleFile, importSession: (f: File) => importSession(f), heldComparison: () => inspector.compareDifference.current(), setBusy: (t: string | null) => dropZone.setProgress(t), measurementFigure: (id: string) => loadMeasurementExportActions().then((m) => m.collectMeasurementFindings(measurementExportActionDeps(viewer), id)), report: (deliver: (b: Blob, n: string) => void) => loadReportEngine().then((e) => runGenerateReportPdf(e.DEFAULT_TEMPLATE_ID, reportExportDeps, deliver)), sessionJson: async (): Promise<string | { refused: string }> => { const refused = sessionSaveRefusal({ hasScan: !!scans.activeExportTargetId(), heldWork: !!heldSessionWork(), savedViews: viewBookmarks.savedViews.length }); if (refused) return { refused }; await sessionIoDeps.sourceIdentity?.hashForSave().catch(() => null); const m = { ...(await loadSession()), ...(await loadExportProvenance()), ...(await loadSessionSnapshot()) }; return m.serializeActiveSession(m, { ...sessionSnapshotDeps, classChanges: true }); } }; }
+function handleFile(file: File): Promise<void> { return openScan(file, openScanDeps); } function reviewShell() { return { get viewer() { return viewer; }, imageLayer: { held: () => loadImageLayerWiring().then((m) => m.heldImageLayers()), open: (f: File, o: number) => loadImageLayerWiring().then((m) => m.imageLayers({ viewer, activeScanId: () => scans.activeId, crsService, inspector, toast: showLassoToast, frameBox: navWiring.frameBox }).open(f, o)) }, stableIdFor: (v: string) => runtime.layerIdentity.stableIdFor(v), sourceIdentity: sessionIoDeps.sourceIdentity, toast: showLassoToast, applyView, handleFile, importSession: (f: File) => importSession(f), heldComparison: () => inspector.compareDifference.current(), setBusy: (t: string | null) => dropZone.setProgress(t), measurementFigure: (id: string) => loadMeasurementExportActions().then((m) => m.collectMeasurementFindings(measurementExportActionDeps(viewer), id)), report: (deliver: (b: Blob, n: string) => void) => loadReportEngine().then((e) => runGenerateReportPdf(e.DEFAULT_TEMPLATE_ID, reportExportDeps, deliver)), sessionJson: async (): Promise<string | { refused: string }> => { const refused = sessionSaveRefusal({ hasScan: !!scans.activeExportTargetId(), heldWork: !!heldSessionWork(), savedViews: viewBookmarks.savedViews.length }); if (refused) return { refused }; await sessionIoDeps.sourceIdentity?.hashForSave().catch(() => null); const m = await loadSessionSaveModules(); return m.serializeActiveSession(m, { ...sessionSnapshotDeps, classChanges: true }); } }; }
 
 /**
  * Remote / streaming opens — thin callers over the extracted
@@ -3422,7 +3422,7 @@ function closeStreaming(): void {
   if (copcDecoder) copcDecoder.onDecodeMs = undefined;
   // Stop the status poll and any grade, hide the panel, then tell the shelf.
   streamingUi.endSession();
-  viewer.detachStreamingCloud(); scans.syncActive();
+  viewer.detachStreamingCloud(); scans.syncActive(); layerService.followScene();
   // Return the Inspector to its static layout — un-hide every section
   // and clear the streaming-mode positioning class.
   try { inspector.setStreamingMode(false); }
@@ -3509,8 +3509,8 @@ function resetToEmptyState(): void {
   lastCloudName = 'contours'; analyseProfileVisibility.clear(); viewer.setMeasureMode(false); // drop the saved Analyse state first: turning a tool off must not bring it back
   viewer.setInspectMode(false); viewer.annotate.closeEditor(); viewer.setAnnotateMode(false); // the card closes with the scan, unasked
   viewer.clearMeasurements(); clearPendingSessionRestore();
-  // No scan open → take the compass down (nothing to orient).
-  compass.refresh();
+  // No scan open → no shared frame, and the compass comes down (nothing to orient).
+  layerService.refreshCrsFlags();
   retireSceneState();
   // Hide + clear the Analyse panel so it doesn't linger with stale terrain
   // results after the scan is closed. v0.4.0. Null-safe (lazy-mounted); also
@@ -3627,7 +3627,7 @@ function removeCloud(id: string): void {
     layerService.refreshCrsFlags(); terrainRunner.releaseClosedScanLayers(); // a contour layer of the removed scan goes, even when the active scan stayed
     layerService.applyVisibility();
     inspector.setElevationExtent(viewer.elevationExtent()); inspector.setIntensityExtent(viewer.intensityExtent());
-    syncProjectElevationScale(); const sc = viewer.streamingCloud; if (viewer.clouds().length === 0 && sc) refreshStreamSurfaces({ refreshCrs: (s) => crsCoordinator.refreshCrsForStreamingCloud(s as unknown as Parameters<typeof crsCoordinator.refreshCrsForStreamingCloud>[0]), refreshProvenance: (s) => inspectorCards.refreshProvenanceFromStreaming(s), refreshDatasetIntelligence: () => inspector.clearDatasetIntelligence() /* the removed layer's card; an out-of-core source, the one stream that opens beside static layers, has none of its own */, streamClasses: () => runtime.streamingClasses.aggregate(), reseedLegend: (classes) => { classLegendPanel.setClasses(classes, undefined, sc.pointFormat); classLegendPanel.setStreamingMode(true); if (classLegendPanel.hasClasses()) { classLegendPanel.show(); } else { classLegendPanel.hide(); } viewer.applyClassVisibility(classLegendPanel.getVisibility()); syncInspectClassScope(); }, refreshReport: refreshScopedReport, refreshDatasetStory: () => { if (analysePanel) terrainRunner.refreshDatasetStory(analysePanel); } }, sc); // the stream is the whole scene again: its CRS, cards, legend and report
+    syncProjectElevationScale(); const sc = viewer.streamingCloud; if (viewer.clouds().length === 0 && sc) refreshStreamSurfaces({ refreshCrs: (s) => (releaseOpenStreamMarks(viewer), crsCoordinator.refreshCrsForStreamingCloud(s as unknown as Parameters<typeof crsCoordinator.refreshCrsForStreamingCloud>[0])), refreshProvenance: (s) => inspectorCards.refreshProvenanceFromStreaming(s), refreshDatasetIntelligence: () => inspector.clearDatasetIntelligence() /* the removed layer's card; an out-of-core source, the one stream that opens beside static layers, has none of its own */, streamClasses: () => runtime.streamingClasses.aggregate(), reseedLegend: (classes) => { classLegendPanel.setClasses(classes, undefined, sc.pointFormat); classLegendPanel.setStreamingMode(true); if (classLegendPanel.hasClasses()) { classLegendPanel.show(); } else { classLegendPanel.hide(); } viewer.applyClassVisibility(classLegendPanel.getVisibility()); syncInspectClassScope(); }, refreshReport: refreshScopedReport, refreshDatasetStory: () => { if (analysePanel) terrainRunner.refreshDatasetStory(analysePanel); } }, sc); // the stream is the whole scene again: its CRS, cards, legend and report
   }
 }
 
@@ -3693,4 +3693,4 @@ runtime.lifetime.own({
 // Crash/reload recovery (src/app/recovery): journals the Save session JSON, never the cloud.
 let recovery: import('./app/recovery/recoveryController').RecoveryHandle | null = null;
 if (!bareMode) void loadRecovery().then((m) => { recovery = m.startRecovery({ lifetime: runtime.lifetime, isLoading: () => loading, heldWork: heldWorkRecovery(sessionIoDeps), restore: (json) => importSession(new File([json], 'recovery.olvsession')),
-  serialize: async () => (scans.activeExportTargetId() ? (await loadSessionSnapshot()).serializeActiveSession({ ...(await loadSession()), ...(analysePanel?.currentResultForProvenance() ? await loadExportProvenance() : {}) }, sessionSnapshotDeps) : null) }); }, () => {});
+  serialize: async () => (scans.activeExportTargetId() && !pendingSessionWaits() ? (await loadSessionSnapshot()).serializeActiveSession({ ...(await loadSession()), ...(analysePanel?.currentResultForProvenance() ? await loadExportProvenance() : {}) }, sessionSnapshotDeps) : null) }); }, () => {});

@@ -125,7 +125,7 @@ export interface DerivedSurfaceLegend {
   /** True when `percentile` was absent and the sampler default was resolved. */
   readonly percentileWasDefault: boolean;
   readonly stationCount: number;
-  /** Stations with a non-finite height: no returns in the corridor. */
+  /** Stations with a non-finite height: no accepted return in the corridor. */
   readonly gapStationCount: number;
   readonly coveredStationCount: number;
   readonly corridorHalfWidthM: number | null;
@@ -270,7 +270,13 @@ function gapLine(gaps: number, stations: number): string {
     stations,
     'station',
     'stations',
-  )} had no returns in the corridor. The line breaks at those stations and is never interpolated across them.`;
+  )} had no accepted return in the corridor. The line breaks at those stations and is never interpolated across them.`;
+}
+
+/** The classes left out of the heights, which can hold returns at a gap. Empty when there is no gap or no class was left out. */
+function gapClassLines(gaps: number, scope: ExclusionScope, excluded: readonly number[]): string[] {
+  if (gaps === 0 || scope === 'none' || excluded.length === 0) return [];
+  return [`Returns in classes ${excluded.join(', ')} are not accepted, so a gap can still hold them.`];
 }
 
 /** The three presentation choices, worded so none of them implies a terrain class. */
@@ -344,6 +350,7 @@ export function buildDerivedSurfaceLegend(input: DerivedSurfaceLegendInput): Der
     provenanceLine(classificationProvenance, sources),
     readLine(readScope),
     gapLine(gapStationCount, stationCount),
+    ...gapClassLines(gapStationCount, exclusionScope, excludedClasses),
   ];
 
   const caption = `${seriesLabel}, ${stationCount} ${plural(

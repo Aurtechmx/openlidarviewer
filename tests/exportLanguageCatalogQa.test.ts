@@ -34,7 +34,7 @@ function wordsOf(s: string): string {
   return s
     .replace(/\{[A-Za-z_0-9]+\}/g, '')
     .replace(/\bA[345]\b|pts\/m²|mm\/h|m²/g, '')
-    .replace(/\b(m|km|ft|ha|USGS|RMSE|N|X|Y|C)\b/g, '')
+    .replace(/\b(m|km|ft|ha|USGS|RMSE|N|X|Y|Z|C)\b/g, '')
     .replace(/[\s\d.,;:()%≈×·/@>=<+-]+/g, ' ')
     .trim();
 }

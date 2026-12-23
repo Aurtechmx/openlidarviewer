@@ -88,6 +88,19 @@ export function wrapAtSlashes(s: string, font: PDFFont, size: number, width: num
   return out.flatMap((ln) => wrapWithin(ln, font, size, width, fonts));
 }
 
+/** {@link wrapSheetText} for a title that may be a file name: a word too wide for the line breaks after "_", "-" or ".", then where the line ends. */
+export function wrapTitle(s: string, font: PDFFont, size: number, width: number, fonts: SheetFonts): string[] {
+  return wrapSheetText(s, font, size, width, fonts).flatMap((ln) => {
+    if (sheetTextWidth(ln, font, size, fonts) <= width) return [ln];
+    const out: string[] = [];
+    let line = '';
+    for (const part of ln.split(/(?<=[_.-])(?=[^_.-])/)) {
+      if (line && sheetTextWidth(line + part, font, size, fonts) > width) { out.push(line); line = part; } else line += part;
+    }
+    return [...out, line].flatMap((l) => wrapWithin(l, font, size, width, fonts));
+  });
+}
+
 /** Splits `s` into lines no wider than `width`, breaking at spaces. A word longer than the line stays whole. */
 export function wrapSheetText(s: string, font: PDFFont, size: number, width: number, fonts: SheetFonts): string[] {
   const out: string[] = [];
@@ -113,14 +126,14 @@ function ellipsizeSheetLine(line: string, font: PDFFont, size: number, width: nu
 }
 
 /**
- * At most `max` lines of {@link wrapSheetText}. Text that does not fit is not
+ * At most `max` lines of {@link wrapSheetText}, or of `wrap`. Text that does not fit is not
  * dropped silently: the last line ends in "..." so a reader sees the cut, and
  * `cut` is true so the export can say what it shortened.
  */
 export function wrapAtMost(
-  s: string, font: PDFFont, size: number, width: number, max: number, fonts: SheetFonts,
+  s: string, font: PDFFont, size: number, width: number, max: number, fonts: SheetFonts, wrap = wrapSheetText,
 ): { readonly lines: string[]; readonly cut: boolean } {
-  const all = wrapSheetText(s, font, size, width, fonts);
+  const all = wrap(s, font, size, width, fonts);
   if (all.length <= max) return { lines: all, cut: false };
   const lines = all.slice(0, max);
   lines[max - 1] = ellipsizeSheetLine(lines[max - 1]!, font, size, width, fonts);

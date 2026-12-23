@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "protocolId": "PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE",
+  "example": false,
+  "title": "Distance, height, angle and box figures of picked points against PROJ, SpatiaLite, OGR and Octave",
+  "question": "For points picked in metre, US survey foot, international foot, mixed-unit and Y-up layers, do the distance, height, angle and box figures OpenLiDARViewer reports agree with figures PROJ, SpatiaLite, OGR and Octave compute from the source coordinates, within the position step of the 32-bit vertices and the rounding of the report?",
+  "recordWrittenOn": "2026-12-22",
+  "referenceTool": "PROJ, SpatiaLite and OGR through GDAL, with GNU Octave for the angle",
+  "referenceVersion": "GDAL 3.13.3, PROJ 9.9.0, SpatiaLite 5.1.0, GNU Octave 11.3.0; PDAL 2.10.2 confirms the survey records",
+  "claims": [
+    {
+      "claimId": "MEAS-DISTANCE",
+      "datasetIds": [
+        "OLV-DS-054-SCANCMP-LA03",
+        "OLV-DS-140-MEAS-PICKS"
+      ],
+      "parameterSetIds": [
+        "PS-MEAS-DISTANCE-SPATIALITE-3D"
+      ],
+      "metrics": {
+        "toleranceAbs": 0.000027,
+        "toleranceUnit": "metre",
+        "minimumComparableCells": 20,
+        "requiredWithinToleranceFraction": 1
+      },
+      "toleranceDerivation": "OpenLiDARViewer holds a vertex as a 32-bit offset from the floored minimum of its layer. In the fixture that offset is under 256 units or exact in 32 bits, so a held coordinate is within half of 2^-16 of a unit, and the difference of two is within 2^-16 = 1.526e-5 of a unit, which is at most 1.526e-5 m in every frame. A straight-line distance reads three axes, so it moves by at most sqrt(3) x 1.526e-5 = 2.643e-5 m. The report rounds to six decimals, adding 5e-7 m. The sum is 2.69e-5 m; double-precision terms at coordinates of 5e6 add about 1e-9 m. The gate is that sum rounded up to 2.7e-5 m.",
+      "freeze": {
+        "status": "preregistered",
+        "on": "2026-12-22",
+        "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
+        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree. atInstant is the author date of that commit; its committer date is 2026-12-22T19:24:33-07:00.",
+        "resultLandedOn": "2026-12-22",
+        "resultCommit": "f705f6bf7ee25d9d2ad386ff5ee0380745fcf22d",
+        "atInstant": "2026-12-22T17:26:30-07:00",
+        "resultAtInstant": "2026-12-22T19:33:58-07:00"
+      }
+    },
+    {
+      "claimId": "MEAS-HEIGHT",
+      "datasetIds": [
+        "OLV-DS-054-SCANCMP-LA03",
+        "OLV-DS-140-MEAS-PICKS"
+      ],
+      "parameterSetIds": [
+        "PS-MEAS-HEIGHT-PROJ-AXIS"
+      ],
+      "metrics": {
+        "toleranceAbs": 0.000016,
+        "toleranceUnit": "metre",
+        "minimumComparableCells": 15,
+        "requiredWithinToleranceFraction": 1
+      },
+      "toleranceDerivation": "OpenLiDARViewer holds a vertex as a 32-bit offset from the floored minimum of its layer. In the fixture that offset is under 256 units or exact in 32 bits, so a held coordinate is within half of 2^-16 of a unit, and the difference of two is within 2^-16 = 1.526e-5 of a unit, which is at most 1.526e-5 m in every frame. A height reads one axis, so it moves by at most 1.526e-5 m. The report rounds to six decimals, adding 5e-7 m. The sum is 1.58e-5 m, rounded up to 1.6e-5 m.",
+      "freeze": {
+        "status": "preregistered",
+        "on": "2026-12-22",
+        "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
+        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree. atInstant is the author date of that commit; its committer date is 2026-12-22T19:24:33-07:00.",
+        "resultLandedOn": "2026-12-22",
+        "resultCommit": "f705f6bf7ee25d9d2ad386ff5ee0380745fcf22d",
+        "atInstant": "2026-12-22T17:26:30-07:00",
+        "resultAtInstant": "2026-12-22T19:33:58-07:00"
+      }
+    },
+    {
+      "claimId": "MEAS-ANGLE",
+      "datasetIds": [
+        "OLV-DS-054-SCANCMP-LA03",
+        "OLV-DS-140-MEAS-PICKS"
+      ],
+      "parameterSetIds": [
+        "PS-MEAS-ANGLE-OCTAVE-SUBSPACE"
+      ],
+      "metrics": {
+        "toleranceAbs": 0.00031,
+        "toleranceUnit": "degree",
+        "minimumComparableCells": 18,
+        "requiredWithinToleranceFraction": 1
+      },
+      "toleranceDerivation": "OpenLiDARViewer holds a vertex as a 32-bit offset from the floored minimum of its layer. In the fixture that offset is under 256 units or exact in 32 bits, so a held coordinate is within half of 2^-16 of a unit, and the difference of two is within 2^-16 = 1.526e-5 of a unit, which is at most 1.526e-5 m in every frame. The end of an arm moves by at most 2.643e-5 m against its vertex. Every arm with a coordinate that is not exact in 32 bits is at least 10 m, so its direction turns by at most 2.643e-6 rad, and two arms by 5.286e-6 rad = 3.029e-4 degrees. The report rounds to six decimals, adding 5e-7 degrees. The sum is 3.03e-4 degrees, rounded up to 3.1e-4.",
+      "freeze": {
+        "status": "preregistered",
+        "on": "2026-12-22",
+        "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
+        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree. atInstant is the author date of that commit; its committer date is 2026-12-22T19:24:33-07:00.",
+        "resultLandedOn": "2026-12-22",
+        "resultCommit": "f705f6bf7ee25d9d2ad386ff5ee0380745fcf22d",
+        "atInstant": "2026-12-22T17:26:30-07:00",
+        "resultAtInstant": "2026-12-22T19:33:58-07:00"
+      }
+    },
+    {
+      "claimId": "MEAS-BOX",
+      "datasetIds": [
+        "OLV-DS-054-SCANCMP-LA03",
+        "OLV-DS-140-MEAS-PICKS"
+      ],
+      "parameterSetIds": [
+        "PS-MEAS-BOX-OGR-ENVELOPE"
+      ],
+      "metrics": {
+        "toleranceAbs": 0.000016,
+        "toleranceUnit": "metre",
+        "minimumComparableCells": 56,
+        "requiredWithinToleranceFraction": 1
+      },
+      "toleranceDerivation": "OpenLiDARViewer holds a vertex as a 32-bit offset from the floored minimum of its layer. In the fixture that offset is under 256 units or exact in 32 bits, so a held coordinate is within half of 2^-16 of a unit, and the difference of two is within 2^-16 = 1.526e-5 of a unit, which is at most 1.526e-5 m in every frame. A side reads one axis, so it moves by at most 1.526e-5 m. The report rounds to six decimals, adding 5e-7 m. The sum is 1.58e-5 m, rounded up to 1.6e-5 m. A volume W x D x H moves by at most that step times WD + DH + WH, half the surface of the box, so a volume residual is divided by the reference half surface and gated as a length by the same number. Every box has a half surface of at least 1 m2, so the rounding of the volume adds at most 5e-7 m and the second-order term at most 1e-7 m.",
+      "freeze": {
+        "status": "preregistered",
+        "on": "2026-12-22",
+        "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
+        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree. atInstant is the author date of that commit; its committer date is 2026-12-22T19:24:33-07:00.",
+        "resultLandedOn": "2026-12-22",
+        "resultCommit": "f705f6bf7ee25d9d2ad386ff5ee0380745fcf22d",
+        "atInstant": "2026-12-22T17:26:30-07:00",
+        "resultAtInstant": "2026-12-22T19:33:58-07:00"
+      }
+    }
+  ],
+  "decisionRule": "Each case is one measurement. The figures compared are length_m for a distance, the signed vertical_m from the first vertex to the second for a height, angle_deg for an angle, and width_m, depth_m, height_m and volume_m3 for a box. OpenLiDARViewer side: the vertices are loaded by the PLY or LAS loader, the units and the up axis come from the CRS through the functions the app binds to its Measure tool, and the figure is measurementMetrics at six decimals, the call the report makes. A claim is recorded as agree when at least minimumComparableCells figures are compared and every one is within toleranceAbs, a volume after the division stated in its derivation. Two more conditions hold for agree. The CSV export cell of every figure is within 5e-4, its rounding, plus the same allowance. The Measure panel text of every figure is within half a unit of its last printed digit plus the same allowance, or of its fifth significant figure for a volume, which the panel rounds to five, in metric for every frame and also in US survey feet for the distances and heights of the US survey foot frame. The two cases with an arm of zero length are not compared. Octave must report no direction for the arm, and all three OpenLiDARViewer outputs must give no angle. A figure outside the gate makes its claim disagree; fewer comparable figures than the minimum make it partial. The tolerances, the cases and the reference script do not change after the run.",
+  "notes": [
+    "Units and axes. The reference reads the stored coordinates and applies PROJ axisswap and unitconvert with the unit names m, us-ft and ft. OpenLiDARViewer applies its own factors in toMetricFrame. PROJ and OpenLiDARViewer both take the US survey foot as 1200/3937 m and the international foot as 0.3048 m. The fixture names units and never gives a factor.",
+    "Y-up convention. OpenLiDARViewer reads height along the up axis, width along the lower-numbered horizontal axis and depth along the other: X and Z on a Y-up layer. The reference maps (x, y, z) to (x, -z, y), so OGR X, Y and Z extents are width, depth and height in that order. The sign of -z does not reach an extent.",
+    "Y-up frame. MESH-YUP-FT-M carries no CRS. The comparison test builds its CRS object, a local system in international feet with heights in metres. Whether a user can set that combination on a local mesh was not checked, so the frame covers the code path and may not be reachable in the app.",
+    "Height convention. The exported vertical_m is signed, positive when the second vertex is higher. The Measure panel prints its absolute value, so the panel is compared with the absolute reference.",
+    "MEAS-HEIGHT is the narrowest of the four claims here. The independent work is the unit conversion and the axis order in PROJ; the last step on the reference side is a subtraction of two heights. A pass covers unit, axis and sign handling followed by a subtraction, and no vertical datum.",
+    "Angle convention. OpenLiDARViewer gives the angle at the middle vertex, 0 to 180 degrees, from atan2 of the cross and dot products of the unit arms in the metre frame. Octave subspace gives the principal angle between the two lines, 0 to 90 degrees, by singular values, with an arcsine branch under 45 degrees. The reference script subtracts it from 180 degrees when the dot product of the arms is negative.",
+    "Angle frames. UTM-M-USFT and MESH-YUP-FT-M have different horizontal and vertical units, and each has three angle cases, so a pass covers angles in such frames.",
+    "Box convention. Both sides use the axis-aligned box of the two corners in any corner order. The reference volume is OGR GetArea of the envelope footprint times the vertical extent.",
+    "Box readout. The Measure panel text of a box is compared in metric only. Its text in feet is not compared in any frame, so a pass says nothing about it.",
+    "Planted fault 1. The international foot read as the US survey foot moves a 2.66 km distance by about 5 mm and a 71 m height by about 0.14 mm, both outside the gate.",
+    "Planted fault 2. The horizontal metre factor applied to US survey foot heights changes a height or a box height by a factor of 3.28 and turns an angle with a vertical arm by degrees.",
+    "Planted fault 3. Z read as up on a Y-up layer replaces every height and box height with a horizontal extent.",
+    "Planted fault 4. Source coordinates narrowed to 32 bits before the layer origin is subtracted move a survey vertex by up to 0.03 m. The comparison test applies these four faults and two more to the OpenLiDARViewer side alone and requires each to move a figure by more than twice its tolerance.",
+    "Near-degenerate cases: an arm offset of 1/1024 m at 64 m from 0 and from 180 degrees, an offset of 1/256 US survey foot in height at 64 m, exactly opposite arms, a distance of 1.7 mm, a height of 3 mm over 252 m, and a box 0.021 m high. The angle gate is about a third of the smallest non-zero angle, so it separates that angle from 0 and does not measure how many of its digits agree.",
+    "Survey coordinates: 25 cases use 56 records of the committed CC BY 4.0 sample of OLV-DS-054-SCANCMP-LA03, at easting -7.44e5 and northing -1.036e6. The record numbers come from a fixed sequence, not from inspection. PDAL decodes the file again and must give the same coordinates.",
+    "What this does not show. It says nothing about how well a pick sits on a surface, about instrument, registration or vertical datum error, about azimuths or bearings, about rotated, flat or clip-region boxes, about the material inside a box, about geographic or Web Mercator frames, where these figures are refused, or about layers whose vertices are held more coarsely than 2^-16 of a unit. It is agreement of arithmetic, unit and axis handling at E4. Field accuracy is E5 and is not claimed.",
+    "Frozen files, by sha256: PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.cases.csv b71926808747cd31c6f4b885531dcdedc329874c3df150ae3a147203513f9a1b; PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.frames.json 446751991a789bb7bf47191d235f7f711c09f0692a11833e0408e24f6a658bdb; PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.fixture.mjs 49da19fc351c494a98458f7d3550bde9ea319ec40bcd324ab73631c49c67c957; PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.reference.py 46b376645d027fde9dc1834052a70e936f6e8f9caf40c82e5fb906df721d1440. The reference script refuses to run on them unless they, this record and the comparison test are committed unchanged. It records the hashes of the cases, the frames and itself, and the comparison test requires the committed files to match them.",
+    "The reference script was developed on a separate nine-case input with hand-worked answers. No reference figure exists for the cases of this fixture."
+  ],
+  "digest": "sha256:7c52b8df7ae9e1c79146522f7904718fbd818be96ba5a9c6081e5d028f128330"
+}

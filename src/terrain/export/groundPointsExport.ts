@@ -13,6 +13,7 @@
 import { decodeContext, normalizeClassificationFlagsByte } from '../../io/lasDecodeShared';
 import type { LasHeader } from '../../io/lasHeader';
 import type { CrsInfo } from '../../io/crs';
+import { mercatorGridOfCrs } from '../../geo/CrsValidation';
 import { readLasFileHeader, walkLasRecords, type LasRecordPart } from '../../io/lasRecordWalk';
 import { buildZip } from '../../convert/zipStore';
 import {
@@ -338,6 +339,7 @@ export async function buildGroundPointsOutput(o: GroundPointsOutputInput): Promi
     ...(origin ? { local: [writers[0]!.format(r.X), writers[1]!.format(r.Y), writers[2]!.format(r.Z)] } : {}),
   }));
   const unit = UNIT_LABEL[s.crs.linearUnit] ?? s.crs.linearUnit;
+  const grid = mercatorGridOfCrs(s.crs);
   const vUnit = s.crs.verticalLinearUnit ? UNIT_LABEL[s.crs.verticalLinearUnit] ?? s.crs.verticalLinearUnit : 'unknown';
   const counts = { ...s.counts, selected: s.rows.length };
 
@@ -371,7 +373,7 @@ export async function buildGroundPointsOutput(o: GroundPointsOutputInput): Promi
       methodVersion: GROUND_SELECTION_METHOD_VERSION,
       eligibility: 'ASPRS class 2 (ground) as recorded in the source; withheld and synthetic returns excluded',
       footprint: o.footprint ? { ...o.footprint, edges: 'minimum inclusive, maximum exclusive' } : null,
-      spacing: { value: s.spacing, unit, recordUnits: [s.grid.sx, s.grid.sy] },
+      spacing: { value: s.spacing, unit: grid === null ? unit : 'source unit', recordUnits: [s.grid.sx, s.grid.sy] },
       gridOrigin: { survey: [survey[0]!.format(s.grid.ox), survey[1]!.format(s.grid.oy)], recordUnits: [s.grid.ox, s.grid.oy] },
       cellRule: 'cell (i, j) holds origin + i*spacing <= x < origin + (i+1)*spacing, and the same for y, evaluated on the LAS record integers',
       choice: 'the eligible return nearest the cell centre in x and y',
@@ -397,6 +399,7 @@ export async function buildGroundPointsOutput(o: GroundPointsOutputInput): Promi
     limitations: [
       'Each row is one observed return. An empty cell holds no selected return; a surface interpolated across empty cells adds an assumption.',
       'Ground classification is taken from the source file as recorded and was not checked here.',
+      ...(grid === null ? [] : [`${grid} grid units are not ground metres, so the cell size is in source units and is not a ground distance.`]),
       ...(s.crs.verticalDatum === undefined && s.crs.verticalEpsg === undefined ? ['The vertical datum is not recorded in the source file.'] : []),
     ],
     ...(o.attribution ? { attribution: o.attribution } : {}),

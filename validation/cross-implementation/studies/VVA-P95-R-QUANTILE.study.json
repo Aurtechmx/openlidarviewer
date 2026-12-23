@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "studyId": "VVA-P95-R-QUANTILE",
+  "claimId": "VVA-P95",
+  "example": false,
+  "notes": [
+    "The tolerance, the cases, the decision rule, the reference script and the comparison test are in the witness commit the protocol names. No reference output for this protocol is in that commit.",
+    "The comparison is tests/PROTO-VVA-P95-R-QUANTILE.test.ts.",
+    "Eight of the 11 hold-out cases are flat ground and exercise the quantile at small sample sizes and with ties. The cell median and the bilinear step are exercised by the other three."
+  ],
+  "protocolDigest": "sha256:9c1a5f8673b7bfe2353cac0c8791afd503bfe77050a7e92cd9037f4b7a054512",
+  "protocolRef": {
+    "protocolId": "PROTO-VVA-P95-R-QUANTILE",
+    "digest": "sha256:ca6a77b7709ed9e32be754f346fef582c8234f2914cfe884a2b5b80a267ff849"
+  },
+  "candidate": {
+    "revision": "9910386db8134606b79634561727ef64ee2ba93d",
+    "version": "0.7.3-alpha.1",
+    "algorithmVersion": "v0.4.x"
+  },
+  "reference": {
+    "tool": "R",
+    "version": "4.6.1 (terra 1.9.46)",
+    "containerDigest": null,
+    "containerPinning": "not-executed",
+    "containerPinningNote": "No container was used. The executable path, the versions written in the reference output and the command line stand in for a container digest.",
+    "executablePath": "/opt/homebrew/bin/Rscript",
+    "commandLine": "Rscript validation/cross-implementation/vva-p95/PROTO-VVA-P95-R-QUANTILE-reference.R",
+    "platform": "darwin-arm64"
+  },
+  "datasets": [
+    {
+      "datasetId": "OLV-DS-150-VVA-P95-RESIDUAL-CASES",
+      "description": "11 hold-out cases and 8 checkpoint cases, from two real scans, 58 USGS checkpoints and generated points. The file named here holds the hold-out points; the checkpoint files are listed under rawArtifacts.",
+      "path": "validation/cross-implementation/vva-p95/PROTO-VVA-P95-R-QUANTILE-holdout-points.csv",
+      "sha256": "1c2bce0030cd86fb6c74670afcbce5201593d18457f6ec678d972ff7edc6f662"
+    }
+  ],
+  "parameterSets": [
+    {
+      "id": "PS-VVA-P95-HOLDOUT-TYPE7",
+      "description": "95th percentile of absolute hold-out residuals, linear between two order statistics, 11 cases.",
+      "candidateParameters": {
+        "functions": [
+          "holdoutValidateDtm",
+          "computeVerticalAccuracy"
+        ],
+        "aggregation": "median",
+        "despike": false,
+        "quantile": "rank 0.95(n-1), linear"
+      },
+      "referenceParameters": {
+        "surface": "terra rasterize median, terra extract bilinear",
+        "quantile": "stats::quantile type 7"
+      }
+    },
+    {
+      "id": "PS-VVA-P95-CHECKPOINT-TYPE1",
+      "description": "95th percentile of absolute checkpoint residuals by nearest rank, 10 figures from 8 cases.",
+      "candidateParameters": {
+        "functions": [
+          "readCheckpointTable",
+          "sampleCheckpoints",
+          "summariseCheckpoints"
+        ],
+        "quantile": "value number ceil(0.95 n)"
+      },
+      "referenceParameters": {
+        "surface": "terra extract of the containing cell",
+        "quantile": "stats::quantile type 1"
+      }
+    }
+  ],
+  "metrics": {
+    "toleranceAbs": 0.0001,
+    "toleranceUnit": "metre",
+    "minimumComparableCells": 21,
+    "requiredWithinToleranceFraction": 1
+  },
+  "status": "agree",
+  "statusReason": "All 21 P95 figures are within 1e-4 m of R. The largest difference is 1.37e-5 m on the checkpoint path (Coconino, vegetated) and 2.33e-7 m on the hold-out path. The residual count of every figure matches.",
+  "result": {
+    "comparableCells": 21,
+    "skippedCells": 0,
+    "withinToleranceFraction": 1,
+    "maxAbsDiff": 0.000013671874967147168,
+    "rmse": 0.0000030395889732017724,
+    "meanDiff": 8.343409807289235e-7
+  },
+  "rawArtifacts": [
+    {
+      "path": "validation/cross-implementation/vva-p95/PROTO-VVA-P95-R-QUANTILE-cases.json",
+      "sha256": "9cd37ffa36b434547afee3e759f81516b5cb89e34a52dc2dcc4f34a122a8642b",
+      "role": "candidate-input"
+    },
+    {
+      "path": "validation/cross-implementation/vva-p95/PROTO-VVA-P95-R-QUANTILE-holdout-points.csv",
+      "sha256": "1c2bce0030cd86fb6c74670afcbce5201593d18457f6ec678d972ff7edc6f662",
+      "role": "candidate-input"
+    },
+    {
+      "path": "validation/cross-implementation/vva-p95/PROTO-VVA-P95-R-QUANTILE-checkpoint-terrain.csv",
+      "sha256": "3bc2cef5cbd1c9f656b4a06fcf2466da52d8636bba5aa259f34e609c7da85258",
+      "role": "candidate-input"
+    },
+    {
+      "path": "validation/cross-implementation/vva-p95/PROTO-VVA-P95-R-QUANTILE-checkpoints.csv",
+      "sha256": "68e0ca56de458cf8bcfe98ac12fab7125ed41508832249ef47267157e23606c7",
+      "role": "candidate-input"
+    },
+    {
+      "path": "validation/cross-implementation/vva-p95/PROTO-VVA-P95-R-QUANTILE-reference.R",
+      "sha256": "0128d18299c927c5937c397e949e1f43dd06ed673439215d17d26fc218793002",
+      "role": "reference-command"
+    },
+    {
+      "path": "validation/cross-implementation/vva-p95/PROTO-VVA-P95-R-QUANTILE-reference.json",
+      "sha256": "0fb6a065f465407317547ecc47ac20d64662ceac0dfc3c79a608e7c493544377",
+      "role": "reference-output"
+    }
+  ],
+  "derivedArtifacts": [],
+  "scope": {
+    "supported": [
+      {
+        "datasetId": "OLV-DS-150-VVA-P95-RESIDUAL-CASES",
+        "parameterSetId": "PS-VVA-P95-HOLDOUT-TYPE7"
+      },
+      {
+        "datasetId": "OLV-DS-150-VVA-P95-RESIDUAL-CASES",
+        "parameterSetId": "PS-VVA-P95-CHECKPOINT-TYPE1"
+      }
+    ],
+    "unsupported": [
+      "Field accuracy and ASPRS VVA compliance.",
+      "The random split, the ground filter and void fill.",
+      "Fewer than 20 checkpoints, which the checkpoint path refuses.",
+      "Percentiles other than the 95th."
+    ]
+  }
+}

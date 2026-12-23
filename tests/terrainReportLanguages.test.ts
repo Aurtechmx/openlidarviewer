@@ -552,7 +552,10 @@ describe('every sentence another module can put in the report has a row', () => 
     p.texts.forEach(check);
   });
   it('finds the sentences it is meant to read', () => { expect(PRODUCED.length).toBeGreaterThan(45); });
-  it('grid budget, density caveat and void-fill variants', () => { PRODUCED.forEach(check); });
+  it('grid budget, density caveat and void-fill variants', () => {
+    expect(PRODUCED).toEqual(expect.arrayContaining([...BUDGET]));
+    PRODUCED.forEach(check);
+  });
 
   it('the quality gate, the verdict and the readiness engine', () => {
     const gate = 'src/terrain/quality/dtmQualityGate.ts';

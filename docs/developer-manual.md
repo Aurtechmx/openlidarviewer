@@ -48,7 +48,7 @@ recoloured, measured, described by the Scan Intelligence report, and exported.
 | FR-20 | Stream hierarchical point-cloud datasets (`COPC` `.copc.laz` and `EPT` `ept.json`) (local or remote) through a view-dependent scheduler with bounded residency. |
 | FR-21 | Generate multi-page PDF technical reports: three built-in templates (Survey Summary, Technical Report, Scan QA), cover + dataset summary + image exports + annotations + measurements + technical notes, with branding (accent + logo) and metric/imperial unit awareness. |
 | FR-22 | Round-trip the full working state (camera, render settings, colour mode, annotations, measurements, named views, scan metadata) through a `.olvsession` JSON package. |
-| FR-23 | Export the Visual Export Studio image modes (orthographic RGB, height map, intensity, classification, depth, normal, and contour) with legend customisation. |
+| FR-23 | Export the Visual Export Studio image modes (view capture, height map, intensity, classification, depth, normal, and contour) with legend customisation. |
 
 ### 2.2 Non-functional requirements
 
@@ -497,7 +497,8 @@ under the other two. Specs must not assume either starting state.
 ## 15. Deployment
 
 `npm run build` emits static files in `dist/`. Host them on any static host, object store or CDN;
-there is no server component. For embedding, serve the same build and link with `?embed=1`.
+there is no server component. When you upload a new version, leave the earlier release's `assets/`
+files on the server so that open tabs keep working. For embedding, serve the same build and link with `?embed=1`.
 
 Embedding from another origin needs two settings. A host that can send headers
 widens `frame-ancestors` in `public/_headers` and `public/.htaccess`, and the

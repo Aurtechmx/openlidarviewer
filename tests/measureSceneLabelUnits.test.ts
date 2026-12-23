@@ -109,14 +109,14 @@ describe('scene labels: confirmed units', () => {
     expect(head).toBe('3D 50.002 m  · Δh +0.400 m  · 0.80%');
   });
 
-  it('US survey feet scale to metres, and to feet on the imperial toggle', async () => {
+  it('US survey feet scale to metres, and to US survey feet on the imperial toggle', async () => {
     const box = mk('box', [[0, 0, 0], [10, 10, 1]]);
     const metric = await render(box, { crsKnown: true, unitToMetres: US_SURVEY_FOOT });
     expect(metric.labels[0].text).toBe(metric.value);
     expect(metric.value).toBe('3.0480 m × 3.0480 m × 0.3048 m  · 2.8317 m³');
     const imperial = await render(box, { crsKnown: true, unitToMetres: US_SURVEY_FOOT, units: 'imperial' });
     expect(imperial.labels[0].text).toBe(imperial.value);
-    expect(imperial.value).toBe('10.000 ft × 10.000 ft × 1.000 ft  · 100.00 ft³');
+    expect(imperial.value).toBe('10.000 US ft × 10.000 US ft × 1.000 US ft  · 100.00 US ft³');
   });
 });
 
@@ -155,7 +155,7 @@ describe('small figures never print as zero', () => {
     const metric = await render(box, { crsKnown: true, unitToMetres: US_SURVEY_FOOT });
     expect(metric.value).not.toMatch(/× 0\.0+ m/);
     const imperial = await render(box, { crsKnown: true, unitToMetres: US_SURVEY_FOOT, units: 'imperial' });
-    expect(imperial.value).toMatch(/× 0\.0013 ft /);
+    expect(imperial.value).toMatch(/× 0\.0013 US ft /);
   });
 
   it('the scene drop and run labels share the headline unit', async () => {

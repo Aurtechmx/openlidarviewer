@@ -218,7 +218,7 @@ describe('group members in a session read in a fresh page', () => {
     const p1 = new Page([L1, L2]);
     p1.group('Rooms', [0]);
     const saved = p1.save();
-    expect(saved.projectFrame).toBeUndefined();
+    expect(saved.projectFrame?.layers.map((l) => l.sourceToProject)).toEqual([[0, 0, 0], [0, 0, 0]]);
     const p2 = new Page([L1, L2]);
     await p2.import(saved);
     expect(p2.members()).toEqual([['room.las']]);
@@ -302,7 +302,7 @@ describe('group members that cannot be placed', () => {
     const p1 = new Page([L1, L2]);
     p1.group('Rooms', [0, 1]);
     const saved = p1.save();
-    const old = { ...saved, layerGroups: saved.layerGroups!.map(({ memberSources: _s, ...g }) => g) };
+    const old = { ...saved, projectFrame: undefined, layerGroups: saved.layerGroups!.map(({ memberSources: _s, ...g }) => g) };
     // In the page that saved it the ids still name the open layers.
     await p1.import(old);
     expect(p1.members()).toEqual([['room.las', 'hall.las']]);

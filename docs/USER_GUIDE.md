@@ -145,9 +145,10 @@ Point size and eye-dome lighting, which adds depth cues, are in the right rail; 
 The Clip box shows only what is inside a box (Keep inside), or hides it for a cut-away (Keep outside).
 
 1. Open the Tools tab, choose the Clip box, and press Draw clipping box.
-2. Pick two opposite corners on the scan. The box keeps that footprint at the scan's full height.
-3. Drag the round handle at the centre of a face to move it. Undo resize takes a drag back.
-4. To type exact bounds, open Advanced.
+2. Pick two opposite corners on the scan. A result card opens for the box; nothing is clipped yet.
+3. Press Isolate this box on the card. The clip turns on and keeps that footprint at the scan's full height.
+4. Drag the round handle at the centre of a face to move it. Undo resize takes a drag back.
+5. To type exact bounds, open Advanced.
 
 Fit to scan resets the box. The clip leaves the scan unchanged, but terrain analysis and exports read only the points it keeps, and the quick exports add `-clip` to the file name. The rest of the clip controls are in [usage.md](usage.md#clip-box).
 
@@ -198,7 +199,7 @@ When a figure cannot be backed up, OLV withholds it instead of writing 0. It is 
 
 - A polygon that crosses itself or collapses to a line has no area.
 - On a scan in degrees, every measurement except a height is marked as not a distance.
-- Web Mercator (EPSG:3857) grid metres are not ground metres, so Measure refuses it.
+- Web Mercator (EPSG:3857) and World Mercator (EPSG:3395) grid metres are not ground metres, so Measure refuses both.
 - A length on a scan whose scale is not confirmed as metres is labelled in source units, never in metres.
 
 The full list, the up-axis rules and the bearing and unit conventions are in [usage.md](usage.md#when-a-measurement-reports-no-number). Measurement is for visual inspection; see [limitations.md](limitations.md).
@@ -352,14 +353,14 @@ Every export that carries provenance records the app version, the input file's S
 
 ### Session files
 
-1. Press Save session in the Measurements panel or the command palette. A `.olvsession` file downloads with your measurements, annotations, views, display settings and class changes. It never contains the scan.
+1. Press Save session in the Measurements panel or the command palette. A `.olvsession` file downloads with your measurements, annotations, views, display settings, unit system and class changes. It never contains the scan.
 2. To restore, press Open session or drag the file onto the window, and open the same scan file. If the scan is not open, the notice names it and has an Open scan button.
 
 Work is matched to scans by content, not file name. If the open file differs from the one saved, the viewer asks first and lists each recorded height beside the open file's. Class changes return only onto the same file loaded the same way. The matching and size rules are in [usage.md](usage.md#session-files).
 
 ### Share links
 
-Copy view link copies a link to the current view: camera, colour mode, point sizing and the selected annotation. It carries no scan data, so the recipient opens the same scan. A `?copc=` link opens a remote dataset when the page loads; see [usage.md](usage.md#sharing-a-view).
+Copy view link copies a link to the current view: camera, colour mode, point sizing and the selected annotation. It carries no scan data, so the recipient opens the same scan. The button is off while a streamed scan is shown, because a view link restores only onto a scan opened from a file. A `?copc=` link opens a remote dataset when the page loads; see [usage.md](usage.md#sharing-a-view).
 
 ### Recovery
 

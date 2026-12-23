@@ -19,7 +19,7 @@ vi.mock('../src/app/recovery/recoveryJournal', async (importOriginal) => {
 });
 
 import { startRecovery, type RecoveryHandle } from '../src/app/recovery/recoveryController';
-import { buildEntry, buildHeldWorkEntry, evict, heldWorkItemIds, MAX_ENTRY_BYTES, entryMatchesSource, fingerprintKey } from '../src/app/recovery/recoveryJournal';
+import { buildEntry, buildHeldWorkEntry, evict, heldWorkItemIds, LOCAL_STORAGE_MAX_BYTES, MAX_ENTRY_BYTES, entryMatchesSource, fingerprintKey } from '../src/app/recovery/recoveryJournal';
 import { recoveryStatus, setRecoveryEnabled } from '../src/app/recovery/recoveryStatus';
 import { clearPendingSessionRestore, heldSessionWork, holdSessionWork, watchHeldSessionWork } from '../src/app/pendingSessionRestore';
 import { factsOfFingerprintKey, fingerprintKey as layerKey, legacyFingerprintKey } from '../src/model/layerFingerprintKey';
@@ -173,6 +173,43 @@ describe('held session work is copied to the recovery journal', () => {
     expect(recoveryStatus()).toBe('on:indexeddb:skipped-too-large');
   });
 
+  /** Held work of `a.las`, with a view of `b.las` whose name is `size` characters long. */
+  const withView = (size: number): string => JSON.stringify({
+    ...JSON.parse(heldDoc([])), measurements: [{ id: 'm1', owner: { layerId: 'l0', frame: 'source-local' } }],
+    views: [{ name: 'v'.repeat(size), layerId: 'l1', camera: { position: [1, 2, 3], target: [4, 5, 6] } }],
+    projectFrame: { projectOrigin: [0, 0, 0], layers: [{ layerId: 'l0', sourceName: 'a.las' }, { layerId: 'l1', sourceName: 'b.las' }] },
+  });
+
+  it.each([['indexeddb', MAX_ENTRY_BYTES], ['localstorage', LOCAL_STORAGE_MAX_BYTES]] as const)('leaves the held views out of a copy over the size cap of %s, and keeps the measurements', async (backend, cap) => {
+    const s = fakeStore();
+    const app = await start({ ...s.store, backend });
+    await app.hold(withView(10));
+    expect(s.held().map((e) => [e.measurements, e.views, e.fileName])).toEqual([[1, 1, 'a.las and b.las']]);
+    await app.hold(withView(cap + 1));
+    expect(s.held().map((e) => [e.measurements, e.views, e.fileName])).toEqual([[1, 0, 'a.las']]);
+    expect(heldWorkItemIds(s.held()[0]!.json)).toEqual(['m1']);
+    expect(recoveryStatus()).toBe(`on:${backend}`);
+    // The next visit says that the copy lacks the view, also after part of it is placed.
+    const next = await start({ ...s.store, backend });
+    expect(next.text()).toContain('without 1 saved view too large to keep');
+    next.side.matches = true;
+    next.side.outcome = { placed: 1, rest: heldDoc(['m2']) };
+    next.handle.onSourceLoaded();
+    await drain();
+    await next.click('Restore previous work');
+    expect(s.held().map((e) => [e.measurements, e.viewsLeftOut])).toEqual([[1, 1]]);
+  });
+
+  it('leaves out the scan that only the clip box of a view left out names', async () => {
+    const s = fakeStore();
+    const app = await start({ ...s.store, backend: 'indexeddb' });
+    const doc = JSON.parse(withView(MAX_ENTRY_BYTES + 1));
+    doc.views[0].clipLayerId = 'l2';
+    doc.projectFrame.layers.push({ layerId: 'l2', sourceName: 'c.las' });
+    await app.hold(JSON.stringify(doc));
+    expect(s.held().map((e) => [e.views, e.fileName])).toEqual([[0, 'a.las']]);
+  });
+
   it('is kept beside the live entry of the open scan, and a live write never evicts it', async () => {
     const s = fakeStore();
     const app = await start(s.store, { serialize: () => liveSession(1) });
@@ -271,6 +308,30 @@ describe('held session work found after a page reload', () => {
     await app.hold(heldDoc(['m1', 'm2', 'm3']));
     expect(s.held().map((e) => e.measurements)).toEqual([3]);
     expect(app.text()).toBe('');
+  });
+
+  it('a copy with a saved view this page does not hold is kept', async () => {
+    const view = { name: 'V', layerId: 'l0', camera: { position: [1, 2, 3], target: [0, 0, 0] } };
+    const withView = (views: unknown[]): string => JSON.stringify({ ...JSON.parse(heldDoc(['m1'])), views });
+    const built = buildHeldWorkEntry(withView([view]), Date.now() - 60_000);
+    if (!('entry' in built)) throw new Error('fixture has no work');
+    const s = fakeStore([built.entry]);
+    const app = await start(s.store);
+    await app.hold(heldDoc(['m1']));
+    expect(s.held()).toHaveLength(2);
+    // The view held to within a micrometre is the same view.
+    await app.hold(withView([{ ...view, camera: { position: [1.0000001, 2, 3], target: [0, 0, 0] } }]));
+    expect(s.held()).toHaveLength(1);
+    expect(s.held()[0]!.views).toBe(1);
+  });
+
+  it('a copy that holds saved views alone is stored and announced with their count', async () => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    await app.hold(JSON.stringify({ ...JSON.parse(heldDoc([])), views: [{ name: 'V', layerId: 'l0', camera: { position: [1, 2, 3], target: [0, 0, 0] } }] }));
+    expect(s.held().map((e) => [e.measurements, e.annotations, e.views, e.fileName])).toEqual([[0, 0, 1, 'b.las']]);
+    const next = await start(s.store);
+    expect(next.text()).toMatch(/^Session work is waiting for its scan: 1 saved view on b\.las, /);
   });
 
   it('a copy older than the age limit is deleted on boot and never offered', async () => {

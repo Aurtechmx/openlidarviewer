@@ -124,7 +124,7 @@ export function frameRefusalText(kind: MeasurementKind, horizontalRefused: boole
  * geographic frame. One string so every export reads the same.
  */
 export const GEOGRAPHIC_NOT_AVAILABLE =
-  'not available: horizontal CRS units are not ground distances (geographic degrees, Web Mercator grid or geocentric frame)';
+  'not available: horizontal CRS units are not ground distances (geographic degrees, world or ocean-wide Mercator grid or geocentric frame)';
 
 /**
  * What a published surface prints in place of a figure that needs a local

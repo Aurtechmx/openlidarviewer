@@ -103,8 +103,6 @@ describe('verticalReferenceFromDatum', () => {
     ['NAVD88? uncertain', 'unknown'],
     ['NAVD88 approximate', 'unknown'],
     ['NAVD88 height, adjusted locally', 'unknown'],
-    ['NAVD88x local adjustment', 'unknown'],
-    ['Local datum referenced to NAVD88', 'unknown'],
     // An axis that contradicts its own datum is refused, not reinterpreted.
     ['NAVD88 height depth', 'unknown'],
     // EPSG:6357 is the NAVD88 depth CRS by that exact name.

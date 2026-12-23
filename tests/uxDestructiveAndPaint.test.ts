@@ -6,7 +6,7 @@
  *
  * The layer row's `×` promised only "Remove … from the scene". On the last
  * layer it also cleared placed measurements, saved views and annotations, and
- * `MeasureController.clear()` takes no snapshot, so the measurements had no
+ * `MeasureController.reset()` takes no snapshot, so the measurements had no
  * undo. `removalClosesScan` is that rule as a predicate; the source assertion
  * below pins the handler to it, because the predicate on its own would pass
  * even if nothing called it.

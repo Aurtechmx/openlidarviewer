@@ -14,6 +14,7 @@
  */
 
 import type { CrsOriginInput } from '../science/crsOrigin';
+import type { StatedHorizontalUnit } from '../convert/epsgUnitConflict';
 import type * as THREE from 'three/webgpu';
 import type { ColorMode } from '../render/colorModes';
 import type { ContinuityCapabilities } from '../render/continuity/continuityField';
@@ -133,6 +134,16 @@ export interface ExportGroundFrame {
   readonly groundRefusal: string | null;
   /** `heightUnitsPermitted`: the up-axis span is a height in the frame's units. */
   readonly heightUnits: boolean;
+}
+
+/** The scene's one world origin and CRS definition, for a world file. */
+export interface ExportGeorefContext {
+  readonly worldOrigin: { readonly x: number; readonly y: number } | null;
+  readonly wkt: string | null;
+  /** The resolved EPSG code and the unit the scan states, when no WKT came with it. */
+  readonly code?: { readonly epsg: number } & StatedHorizontalUnit;
+  /** The name of the resolved CRS when it has neither a WKT nor an EPSG code. */
+  readonly undefinedCrs?: string;
 }
 
 export interface ExportSceneAdapter {
@@ -299,10 +310,7 @@ export interface ExportSceneAdapter {
    * stubs keep type-checking; the ortho exporter treats "absent" as
    * "not georeferenceable" and ships the plain WYSIWYG PNG.
    */
-  georefContext?(): {
-    worldOrigin: { x: number; y: number } | null;
-    wkt: string | null;
-  } | null;
+  georefContext?(): ExportGeorefContext | null;
   /**
    * Render the loaded cloud through a TRUE top-down orthographic camera
    * framing the full XY footprint (north-up, +Y at the image top) and
@@ -548,6 +556,11 @@ export interface ExportResult {
    * the raster. Absent on every non-georeferenceable export.
    */
   worldFile?: ExportWorldFile;
+  /**
+   * Set when a view capture shows the view on screen, not a placed top-down
+   * image: the reason, as a clause. The file is then named as a view.
+   */
+  notPlaced?: string;
 }
 
 /** Reason an exporter is unavailable on this device + cloud. */

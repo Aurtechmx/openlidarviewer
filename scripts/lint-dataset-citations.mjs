@@ -3,7 +3,7 @@
  * lint-dataset-citations.mjs — resolution guard for dataset citation handles.
  *
  * `validation/datasets/dataset-register.yaml` is what a study cites instead of
- * prose. Two properties readers rely on were enforced nowhere:
+ * prose. Three properties readers rely on:
  *
  *   1. The ordinal in `OLV-DS-NNN-...` names one dataset. The register's own
  *      duplicate check compares the WHOLE id, so `OLV-DS-046-SCANCMP-TLS` and
@@ -13,8 +13,11 @@
  *      Nothing read prose, so renumbering a branch left dangling citations
  *      behind and every gate stayed green.
  *
- * Both bit at once when branches authored in parallel took the same ordinals
- * and a later branch cited them.
+ *   3. A study that states an outcome cites data someone held. A record with
+ *      `storage: planned` names a file that was not fetched.
+ *
+ * Two branches that take the same ordinal break the first two at once when a
+ * third cites it.
  *
  * A citation may be a full id or a bare `OLV-DS-NNN`; the bare form resolves
  * through the ordinal. `EXAMPLE-DS-` handles are template records, neither
@@ -53,6 +56,17 @@ const TEXT_EXT = new Set([
 const HANDLE = /OLV-DS-\d{3}(?:-[A-Z0-9][A-Z0-9-]*)?/g;
 const SYNTHETIC = 'lint-dataset-citations: synthetic-ids';
 
+/** A study manifest, and the statuses that mean the comparison ran. */
+const STUDY_FILE = /(^|\/)validation\/cross-implementation\/studies\/[^/]+\.study\.json$/;
+const RAN = new Set(['agree', 'partial', 'disagree', 'insufficient', 'inconclusive', 'invalid']);
+
+/** The ids whose record says `storage: planned`. */
+export function parsePlannedIds(registerText) {
+  return registerText.split(/^(?= {2}- datasetId: )/m).slice(1)
+    .filter((block) => /^ {4}storage: ["']?planned["']?\s*$/m.test(block))
+    .map((block) => /^ {2}- datasetId: (\S+)/.exec(block)[1]);
+}
+
 /** The `datasetId` of every record in the register text, in file order. */
 export function parseDeclaredIds(registerText) {
   return [...registerText.matchAll(/^ {2}- datasetId: (\S+)$/gm)].map((m) => m[1]);
@@ -80,6 +94,7 @@ export function collectCitationProblems(registerText, files) {
   }
 
   const known = new Set(declared);
+  const planned = parsePlannedIds(registerText);
   let cited = 0;
   let skipped = 0;
 
@@ -91,6 +106,11 @@ export function collectCitationProblems(registerText, files) {
       if (known.has(handle)) continue;
       if (/^OLV-DS-\d{3}$/.test(handle) && byOrdinal.has(handle.slice(-3))) continue;
       unresolved.add(handle);
+    }
+    if (planned.length > 0 && STUDY_FILE.test(path) && RAN.has(JSON.parse(text).status)) {
+      for (const id of planned.filter((p) => text.includes(p))) {
+        problems.push(`[D3 planned-dataset-has-outcome] ${path} states an outcome on ${id}, whose record says the file was not fetched`);
+      }
     }
     for (const handle of unresolved) {
       const ordinal = handle.slice(7, 10);

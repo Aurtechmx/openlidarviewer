@@ -25,6 +25,8 @@ import * as kml from '../src/export/kmlExport';
 import { geoContextForCloud } from '../src/app/reportExport';
 import { exportMeasurementsFile, type MeasurementExportActionDeps } from '../src/app/measurementExportActions';
 import * as serializers from '../src/export/measurementExport';
+import { integrityReportFile, measurementsToFindings } from '../src/export/measurementReport';
+import { buildMeasurementRows } from '../src/report/ReportMeasurementSection';
 import { aggregate } from '../src/render/measure/measurementChains';
 import { scanReport } from '../src/analysis/modules/scanReport';
 import type { PointCloud } from '../src/model/PointCloud';
@@ -283,6 +285,99 @@ describe('survey coordinates stored as 32-bit floats', () => {
     await exportSiteKml(deps);
     expect(writes[0]).toMatch(/this file stores 32-bit coordinates about 250\.00 mm apart/);
     expect(writes[0]).not.toMatch(/length_m=0\.00/);
+  });
+});
+
+describe('a lasso volume whose footprint the stored step cannot give', () => {
+  const REASON = /not resolved: this file stores 32-bit coordinates about 250\.00 mm apart/;
+  const RING: Vec3[] = [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]];
+  const volume = {
+    fill: 123.4, cut: 23.4, net: 100, referenceZ: 0, footprintArea: 100, pointsInPolygon: 500, densityNative: 5, confidence: 'medium',
+    method: 'olv.volume.stockpile-area-grid@6', gridAuthority: 'measured', coverageFraction: 0.9, interpolatedFraction: 0.1, excludedFraction: 0,
+    equalAreaBaseOffset: 0.4, crossCheck: { fill: 124.5, cut: 24.5, net: 100, method: 'olv.volume.stockpile@5' },
+  } as unknown as Measurement['volume'];
+  const lasso = { kind: 'volume', name: 'Pile', points: RING, closed: true, volume } as Partial<Measurement>;
+  const COLUMNS = ['area_m2', 'cut_m3', 'fill_m3', 'net_m3', 'coverage_fraction', 'interpolated_fraction', 'pointsample_fill_m3', 'equal_area_fill_pct'];
+  const cells = (csv: string): Record<string, string> => {
+    const [head, row] = csv.split('\n');
+    const values = row!.match(/("([^"]|"")*"|[^,]*)(,|$)/g)!.map((v) => v.replace(/,$/, ''));
+    return Object.fromEntries(head!.split(',').map((h, i) => [h, values[i]!]));
+  };
+  const setup = async () => {
+    const cloud = await plyFloat(UTM);
+    const positionSteps = positionStepsResolver([{ stableId: 'a', projectOffset: null, float32: { ...cloud.metadata!.sourceFloat32!, origin: cloud.sourceOrigin } }]);
+    return { cloud, positionSteps, m: { id: 'v', ...lasso } as Measurement };
+  };
+
+  it('CSV: the cells are empty under the panel\'s reason, and the columns stay', async () => {
+    const r = await measure(await plyFloat(UTM), lasso);
+    expect(r.live).toMatch(REASON);
+    const row = cells(r.csv);
+    for (const c of COLUMNS) expect(row[c], c).toBe('');
+    expect(row.evidence).toMatch(REASON);
+    expect(row.base_level_m).not.toBe('');
+    const local = await measure(await plyFloat(LOCAL), lasso);
+    expect(local.csv.split('\n')[0]).toBe(r.csv.split('\n')[0]);
+    expect(cells(local.csv)).toMatchObject({ fill_m3: '123.4', cut_m3: '23.4', net_m3: '100', area_m2: '100', coverage_fraction: '0.9' });
+  });
+
+  it('GeoJSON: the keys are null and the feature gives the reason', async () => {
+    const { m, positionSteps } = await setup();
+    const p = JSON.parse(serializers.measurementsToGeoJSON([m], {
+      toOutput: (q) => q as [number, number, number], up: [0, 0, 1], unitToMetres: 1, positionSteps,
+      lonLat: { map: (q) => [q[0] / 1e4, q[1] / 1e4, q[2]], withAltitude: false, altitudeNote: '', datumCaveat: null },
+    })).features[0].properties;
+    for (const c of COLUMNS.slice(0, -1)) expect(p[c], c).toBeNull();
+    expect(p.equal_area_fill_pct).toBeUndefined();
+    expect(p.not_resolved).toMatch(REASON);
+  });
+
+  it('findings and the JSON report: one null finding with the reason and no volume figure', async () => {
+    const { m, positionSteps } = await setup();
+    const f = measurementsToFindings([m], [0, 0, 1], 1, 1, { positionSteps });
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({ value: null, unit: '' });
+    expect(f[0]!.caveats?.[0]).toMatch(REASON);
+    const json = integrityReportFile([m], [0, 0, 1], 1, 1, 'set', undefined, '2026-10-20T00:00:00Z', 0, 'test', true, undefined, undefined, false, false, false, positionSteps).text;
+    expect(json).toMatch(REASON);
+    expect(json).not.toMatch(/123\.4|124\.5|23\.4|24\.5/);
+  });
+
+  it('with no verified scale the withheld figures carry the source-unit names', async () => {
+    const { m, positionSteps } = await setup();
+    const ctx = {
+      toOutput: (q: Vec3) => q as [number, number, number], up: [0, 0, 1] as Vec3, unitToMetres: 1, unitsVerified: false, positionSteps,
+      lonLat: { map: (q: readonly number[]) => [q[0]! / 1e4, q[1]! / 1e4, q[2]!] as [number, number, number], withAltitude: false, altitudeNote: '', datumCaveat: null },
+    };
+    const p = JSON.parse(serializers.measurementsToGeoJSON([m], ctx)).features[0].properties;
+    for (const c of ['area_source2', 'cut_source3', 'fill_source3', 'net_source3', 'pointsample_fill_source3']) expect(p[c], c).toBeNull();
+    expect(Object.keys(p).filter((k) => /_m[23]?$/.test(k))).toEqual([]);
+    const { evidence } = cells(serializers.measurementsToCsv([m], ctx));
+    expect(evidence).toContain('area_source2, cut_source3, fill_source3, net_source3');
+    const finding = measurementsToFindings([m], [0, 0, 1], 1, 1, { positionSteps, unitsVerified: false })[0]!.caveats![0]!;
+    const note = buildMeasurementRows([m], 'metric', 1, [0, 0, 1], 1, false, false, false, false, positionSteps)[0]!.value;
+    for (const text of [evidence!, finding, note]) {
+      expect(text).toMatch(REASON);
+      expect(text).not.toMatch(/_m[23]?\b/);
+    }
+  });
+
+  it('chains: fill, cut and net are refused', async () => {
+    const { m, positionSteps } = await setup();
+    for (const d of ['volume-fill', 'volume-cut', 'volume-net'] as const) {
+      expect(aggregate([m], 'sum', d, [0, 0, 1], 1, 1, { positionSteps }).refusal, d).toMatch(/32-bit coordinates are too coarse/);
+      expect(aggregate([m], 'sum', d, [0, 0, 1], 1, 1).refusal, d).toBeUndefined();
+    }
+  });
+
+  it('the site KML writes the reason and no figure', async () => {
+    const { m, positionSteps } = await setup();
+    const text = kml.buildKml({
+      annotations: [], viewpoints: [], measurements: [m], toLonLat: (q) => [q[0] / 1e4, q[1] / 1e4, q[2]], up: [0, 0, 1], unitToMetres: 1, unitLabel: 'm',
+      crsName: null, notSurveyGradeNote: 'Estimates only.', positionSteps,
+    });
+    expect(text).toMatch(REASON);
+    expect(text).not.toMatch(/fill_m3=|cut_m3=|net_m3=|area_m2=/);
   });
 });
 

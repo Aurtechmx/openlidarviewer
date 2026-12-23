@@ -389,7 +389,7 @@ describe('profile extras and the scans they are read from', () => {
     it('the sheet says so when the corridor was thinned', async () => {
       const thinnedExtras = await extrasFor(500_000);
       const { texts } = await drawn(base({ style: 'light', extras: { returns: thinnedExtras!.returns } }));
-      expect(texts.join(' ')).toContain('Returns under the line are thinned: 250,000 of 500,000 accepted returns drawn.');
+      expect(texts.join(' ')).toContain('Returns under the line are thinned: 250,000 of 500,000 returns in the corridor kept.');
     }, 120_000);
     it('stays silent when the corridor was not thinned', async () => {
       const fullExtras = await extrasFor(1_000);
@@ -397,6 +397,31 @@ describe('profile extras and the scans they are read from', () => {
       expect(texts.join(' ')).not.toContain('thinned');
     }, 120_000);
   });
+});
+
+describe('the count of returns drawn', () => {
+  // The first `n` returns stand 200 m over a line with under 70 m of relief.
+  const over = (n: number) => {
+    const r = returns();
+    return { ...r, heightM: Float64Array.from(r.heightM, (h, i) => (i < n ? h + 200 : h)) };
+  };
+  it('leaves out the returns above the plotted heights and says how many there are', async () => {
+    const { texts } = await drawn(base({ style: 'light', extras: { returns: over(300) } }));
+    expect(texts.join(' ')).toContain('Returns drawn: 1,700. Outside the plotted range: 300.');
+  }, 120_000);
+  it('is every return when all are inside, the two ends of the line included', async () => {
+    const r = { count: 3, chainageM: Float32Array.from([0, 100, 200]), heightM: Float64Array.from([110, 130, 150]) };
+    const { texts } = await drawn(base({ style: 'light', extras: { returns: r } }));
+    expect(texts.join(' ')).toContain('Returns drawn: 3.');
+    expect(texts.join(' ')).not.toContain('Outside the plotted range');
+  }, 120_000);
+  it('a gap reads as no accepted return in the schedule and the notes', async () => {
+    const { texts } = await drawn(base({ style: 'light' }));
+    const all = texts.join(' ');
+    expect(all).toContain('Gap: no accepted return at the station.');
+    expect(all).toContain('had no accepted return in the corridor');
+    expect(all).not.toMatch(/had no returns? in the corridor|no return at the station/);
+  }, 120_000);
 });
 
 describe('station band labels', () => {

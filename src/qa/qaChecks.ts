@@ -12,6 +12,7 @@
 
 import type { ScanFacts, SpacingWithheld } from '../process/ProcessPlan';
 import { isLinearUnitKnown } from '../geo/CoordinateTypes';
+import { mercatorGridOfCrs, mercatorGridReason, type MercatorGrid } from '../geo/CrsValidation';
 import { TRUNCATED_REASON } from '../io/truncation';
 import { untrustedClassesSentence } from '../process/scanFacts';
 
@@ -47,8 +48,15 @@ function fileIntegrity(f: ScanFacts): QaCheck {
   return { id: 'FILE_INTEGRITY', label: 'File integrity', status: 'pass', reason: `${f.pointCount.toLocaleString('en-US')} points present.` };
 }
 
+/** The scan's Mercator grid whose units are not ground metres, or null. */
+const gridOf = (f: ScanFacts): MercatorGrid | null => mercatorGridOfCrs(f.crs);
+
 /** Spatial reference: is the horizontal unit known? Unknown blocks metric work. */
 function spatialReference(f: ScanFacts): QaCheck {
+  const grid = gridOf(f);
+  if (grid !== null) {
+    return { id: 'SPATIAL_REFERENCE', label: 'Spatial reference', status: 'review', reason: mercatorGridReason(grid) };
+  }
   if (isLinearUnitKnown(f.crs)) {
     return { id: 'SPATIAL_REFERENCE', label: 'Spatial reference', status: 'pass', reason: 'A coordinate reference with a known linear unit is present.' };
   }
@@ -82,6 +90,10 @@ const SPACING_ESTIMATE_CAVEAT =
 
 function cloudQuality(f: ScanFacts): QaCheck {
   if (f.medianSpacing === undefined || !Number.isFinite(f.medianSpacing)) {
+    const grid = gridOf(f);
+    if (grid !== null) {
+      return { id: 'CLOUD_QUALITY', label: 'Cloud quality', status: 'review', reason: `Point spacing is not given: ${grid} grid units are not ground metres.` };
+    }
     return { id: 'CLOUD_QUALITY', label: 'Cloud quality', status: 'review', reason: 'Point spacing has not been measured yet.' };
   }
   if (f.medianSpacing <= 0) {

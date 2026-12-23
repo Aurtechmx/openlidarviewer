@@ -69,22 +69,15 @@ function roundTo3(v: number): number {
   return Number.isFinite(v) ? (roundMeasured(v) ?? v) : v;
 }
 
-/**
- * What the area-weighted grid measurement (L05) found the estimator does not
- * handle: a sharp step inside one cell (the step fixture read about 15% low),
- * clustered sparse data (reaches PREVIEW at best, never MEASURED), and two
- * real-data comparisons against the point-sample cross-check that disagreed
- * by 3.6% and 8.6% with no ground truth to say which was right.
- */
-/**
- * The measured accuracy behind the grid figure (ledger L05). Both readings
- * are quoted: the per-run median error, and the per-case bias reading, which
- * orders the two estimators the other way.
- */
-const GRID_ACCURACY_EVIDENCE =
-  'Measured on 21 analytic cases: median per-run error 1.44% (grid) against ' +
-  '6.71% (point sample); the per-case bias reading reverses the order, ' +
-  '1.40% against 0.90%. Uniform-sampling worst case 18.3% against 31.9%.';
+/** What the volume grid does not resolve, and how its band held on held-out scenes with a known base. */
+const GRID_LIMITS =
+  'Known limits: a step inside one grid cell can shift the volume by up to ' +
+  'one cell width times the step height along its length; clustered, sparse ' +
+  'coverage reaches PREVIEW at best.';
+const GRID_BAND_EVIDENCE =
+  'Measured on held-out synthetic surfaces with a known base ' +
+  '(olv.volume.stockpile-area-grid@6): the ± band covered the true volume in ' + // method-literal-ok: names the version measured
+  '1,203 of 1,800 trials (66.8%; nominal 68.3%). With a fitted base the band is a diagnostic.';
 
 /** The input counts a lasso result carries, as one caveat, or null. */
 function withheldCaveat(w: NonNullable<Measurement['volume']>['withheld']): string | null {
@@ -94,12 +87,6 @@ function withheldCaveat(w: NonNullable<Measurement['volume']>['withheld']): stri
   }
   return `${formatGroupedInt(w.analysed)} of ${formatGroupedInt(w.source)} selected points analysed; ${formatGroupedInt(w.excluded)} Withheld excluded.`;
 }
-
-const GRID_KNOWN_LIMITATIONS =
-  'Known limits: a sharp step falling inside one grid cell reads low by ' +
-  'about 15%; clustered, sparse coverage reaches PREVIEW at best; two ' +
-  'real-data comparisons against the point-sample cross-check disagreed by ' +
-  '3.6% and 8.6% with no ground truth to settle either.';
 
 /** The headline metric + unit for each measurement kind. */
 const PRIMARY: Record<string, { readonly key: string; readonly unit: string }> = {
@@ -202,7 +189,7 @@ export function measurementsToFindings(
     const primary = PRIMARY[m.kind];
     // A headline below the step its positions are held at is an explicit null
     // with the reason. It is never replaced by another figure of the record.
-    const unresolved = unresolvedNote(m, up, unitToMetres, verticalToMetres, steps);
+    const unresolved = unresolvedNote(m, up, unitToMetres, verticalToMetres, steps, verified);
     const vv = Number.isFinite(verticalToMetres) && verticalToMetres > 0 ? verticalToMetres : unitToMetres;
     if (unresolved && primary && unresolvedMetricKeys(m, up, unitToMetres, vv, steps).includes(primary.key)) {
       const label = m.name?.trim() || `${m.kind} ${i + 1}`;
@@ -279,7 +266,7 @@ export function measurementsToFindings(
             `${density[0].toUpperCase()}${density.slice(1)}. That base is ${(Math.abs(vol.equalAreaBaseOffset!) * Vv).toFixed(2)} ${u('m')} ${vol.equalAreaBaseOffset! < 0 ? 'lower' : 'higher'} than the lowest-ground base the volume uses.`,
           );
         }
-        caveats.push(GRID_KNOWN_LIMITATIONS, GRID_ACCURACY_EVIDENCE);
+        caveats.push(GRID_LIMITS, GRID_BAND_EVIDENCE);
       } else {
         caveats.push(
           `Cut ${formatVolumeNumber(((vol.cut ?? 0) * V))} ${u('m³')} / fill ${formatVolumeNumber(((vol.fill ?? 0) * V))} ${u('m³')}${footprintNote ? '' : ` over ${footprint} footprint`}${vol.method ? ` (${vol.method})` : ''}.`,

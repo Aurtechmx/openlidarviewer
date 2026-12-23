@@ -46,7 +46,7 @@ export interface PlanViewViewport {
   readonly cameraTweenOutcome?: TweenOutcome;
   /** False when no scan is loaded, so there is no bounding sphere to aim at. */
   setStandardView(view: StandardView): boolean;
-  setOrthographic(on: boolean): boolean;
+  setOrthographic(on: boolean): void;
   setMode(mode: NavMode): void;
 }
 

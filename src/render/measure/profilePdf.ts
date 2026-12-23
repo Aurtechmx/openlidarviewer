@@ -90,6 +90,7 @@ import type { ProfileChartSample } from './types';
 import { UNIT_UNVERIFIED, feetPerMetre, unitLabel, type DisplayUnits, type FootKind } from './format';
 import {
   computeCivilProfileStats,
+  endpointCoveredRange,
   formatGradePercent,
   formatGradeRatio,
   formatGradeDegrees,
@@ -536,7 +537,7 @@ function rule(
  * Not `drawRectangle`, which emits one closed four-segment path. The profile
  * polyline is the only run of consecutive linetos this sheet is supposed to
  * contain - it is how a reader of the file, and the gap tests, tell a
- * continuous section from one broken at a station with no returns - and a
+ * continuous section from one broken at a station with no accepted return - and a
  * rectangle anywhere on any page adds a three-lineto run that is
  * indistinguishable from a drawn profile. This sheet is now full of ruled
  * tables - the title block, the issue strip, the KPI band - and every one of
@@ -614,11 +615,11 @@ const GROUND_PEN = 0.85;
  * It is filled with abutting vertical strokes rather than with one filled
  * polygon, and that is not a stylistic choice. A filled path emits `m` then a
  * `l` per vertex, which is byte for byte what a drawn profile emits: the
- * document-wide invariant this sheet is tested on — that the longest run of
+ * document-wide invariant this sheet is tested on (the longest run of
  * consecutive linetos anywhere in the file is the profile's own longest
  * unbroken run, so a reader can tell a continuous section from one broken at
- * a station with no returns — would be destroyed by a polygon with a vertex
- * per station. Each stroke here is its own `m … l S`, a run of one, so the
+ * a station with no accepted return) would be destroyed by a polygon with a
+ * vertex per station. Each stroke here is its own `m … l S`, a run of one, so the
  * invariant survives intact. It is the same reason `strokeBox` exists.
  *
  * The strokes are placed at a pitch finer than the pen that draws them, so
@@ -1062,6 +1063,8 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
   // a magnitude, so `formatElevation` (fixed two decimals) serves both.
   const lenStr = (m: number | null): string => (m == null ? '—' : formatElevation(m, system, foot));
   const elevStr = lenStr;
+  // A figure in a list whose last one states that the unit is unverified.
+  const listedStr = (m: number): string => (system === 'unverified' ? lenStr(m).replace(` ${UNIT_UNVERIFIED}`, '') : lenStr(m));
   const riseStr = (m: number): string =>
     system === 'unverified' ? lenStr(m) : formatRise(m, k, unit);
   // Relief from the printed extremes, so max minus min reads true on the page.
@@ -1073,6 +1076,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
         : `${shownSpan(stats.minElevation, stats.maxElevation, k)} ${unit}`;
   const intel = computeProfileSummary(input.samples);
   const gapCount = stats.stations.filter((s) => s.elevation == null).length;
+  const gradeRange = endpointCoveredRange(stats.stations);
   // How the loaded cloud was reduced, if it was: the record's, else the one
   // the series was sampled under. One fact, one answer.
   const reduction: SourceReduction | undefined = input.withheld?.reduction ?? record?.reduction;
@@ -1101,7 +1105,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
       : []),
     ...(styled && input.extras?.returnsNote ? [`Returns under the line: ${input.extras.returnsNote}.`] : []),
     ...(styled && input.extras?.returns?.accepted != null && input.extras.returns.count < input.extras.returns.accepted
-      ? [`Returns under the line are thinned: ${formatCount(input.extras.returns.count)} of ${formatCount(input.extras.returns.accepted)} accepted returns drawn.`]
+      ? [`Returns under the line are thinned: ${formatCount(input.extras.returns.count)} of ${formatCount(input.extras.returns.accepted)} returns in the corridor kept.`]
       : []),
     describeSampleNote(input.withheld ?? null, reduction, input.method ?? null, residentOnly),
     ...credits.map((c) => c.slice(shortCredit(c).length).trim()).filter((c) => c !== ''),
@@ -1172,7 +1176,6 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
         datumKnown && input.verticalDatum
           ? words.say('factVerticalDatum', { t_w: heightWord, u_datum: input.verticalDatum })
           : words.say('factVertical', { t_w: heightWord }),
-        ...(input.extras?.returns ? [words.say('factReturns', { n: input.extras.returns.count.toLocaleString('en-US') })] : []),
         words.say('factCoverage', { n: (stats.coverage * 100).toFixed(0), g: gapCount === 1 ? words.say('gap1') : words.say('gapN', { n: gapCount }) }),
       ],
       notes: sheetNotes,
@@ -1418,7 +1421,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
           `Station data band - every ${formatScaleDenominator(band.interval)} ${unit} and the end chainage` +
           `${band.omitted > 0 ? ', without the round chainages beside the start and the end' : ''}; ` +
           `${reference === 'orthometric' ? 'elevations' : 'heights'} at round chainages interpolated between ` +
-          `the ${band.total} sampled stations, '-' where a neighbouring station has no returns`;
+          `the ${band.total} sampled stations, '-' where a neighbouring station has no accepted return`;
         bandCaptionLeft = plotRight - f.font.widthOfTextAtSize(winAnsiSafe(caption), T_CAPTION);
         put(
           page,
@@ -1563,9 +1566,10 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
       item: 'Endpoint gradient',
       value: `${formatGradePercent(stats.meanGrade)}  (${formatGradeRatio(stats.meanGrade)}, ${formatGradeDegrees(stats.meanGrade)})`,
       remark:
-        stats.meanGradeGaps === 0
+        (stats.meanGradeGaps === 0
           ? 'Net grade between the first and last covered stations. Local grades reach the maximum below.'
-          : `Net grade between the first and last covered stations; it spans ${stats.meanGradeGaps} missing ${stats.meanGradeGaps === 1 ? 'station' : 'stations'}, so it is not an observed slope. Local grades reach the maximum below.`,
+          : `Net grade between the first and last covered stations; it spans ${stats.meanGradeGaps} missing ${stats.meanGradeGaps === 1 ? 'station' : 'stations'}, so it is not an observed slope. Local grades reach the maximum below.`)
+        + (gradeRange ? ` The net grade covers ${listedStr(gradeRange.from)} to ${listedStr(gradeRange.to)} of ${lenStr(gradeRange.end)}.` : ''),
     },
     // The card's summary prints the same row, under the same rule.
     ...(pickedRiseShown(input.pickedRiseM, intel.endpointRiseM)
@@ -1615,7 +1619,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
       remark:
         gapCount === 0
           ? 'Every station returned. Band heights at round chainages are interpolated between sampled stations.'
-          : `${gapCount} station(s) had no return in the corridor and are drawn as breaks.`,
+          : `${gapCount} station(s) had no accepted return in the corridor and are drawn as breaks.`,
       limit: gapCount > 0,
     },
     {
@@ -2125,7 +2129,7 @@ function renderMethodSheet(
  * so a chainage, a height and a grade line up digit under digit down each
  * group whatever their magnitude.
  *
- * A station with no return prints `gap` in the gap colour. The word is the
+ * A station with no accepted return prints `gap` in the gap colour. The word is the
  * answer and the colour is the fast path to it, which is why the schedule
  * still works printed mono. The legend under the table says what a gap and a
  * dash mean, because a reader who joined at this sheet has not read the rest.
@@ -2193,7 +2197,7 @@ function renderStationSchedule(
     rule(page, M, legendTop + 12, M + usableW, legendTop + 12, RULE, 0.5);
     put(
       page,
-      'GAP = NO RETURN AT STATION. DASH = GRADE NOT AVAILABLE.',
+      'GAP = NO ACCEPTED RETURN AT STATION. DASH = GRADE NOT AVAILABLE.',
       M,
       legendTop,
       T_CAPTION,

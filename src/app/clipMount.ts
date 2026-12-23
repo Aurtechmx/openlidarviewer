@@ -148,7 +148,7 @@ export function mountClip(d: ClipMountDeps): ClipMount {
     },
     onOutline: (box, active, pageOpen) => { live()?.setClipOutline(box, active); handles?.setBox(pageOpen ? box : null); },
     fitBounds: () => fitMergedBounds(live()?.mergedVisibleBounds(true) ?? null),
-    onFocus: () => focusClip(live(), d.toast),
+    onFocus: () => (d.placeScene ?? ((set) => set()))(() => focusClip(live(), d.toast)),
     canFocus: () => canFocusClip(live()),
     keptCount: () => clipCountFor(live(), d.activeId()),
     // The units the Inspect card gives the same local X, Y, Z (none asserted when unknown).

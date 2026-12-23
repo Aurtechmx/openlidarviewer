@@ -117,6 +117,7 @@ import type { ContourGeneralizeMode } from './terrainAwareTolerance';
 import { DASHED_LABEL_FLOOR, placeLabels, type ContourLabel } from './labelPlacement';
 import { computeVerticalAccuracy, type VerticalAccuracy } from '../validate/verticalAccuracy';
 import { pointsSha256 } from '../../science/pointsSha256';
+import type { SourceCoordinateStep } from '../../io/sourceCoordinateStep';
 import {
   summariseTerrainComplexity,
   type TerrainComplexitySummary,
@@ -598,6 +599,11 @@ export const BLOCKED_CV_PARAMS = {
 /** Everything the UI needs from one analysis pass. */
 export interface AnalyseContoursResult {
   /** The points came from a drawn area (set by the runner). */ readonly drawnArea?: boolean;
+  /**
+   * The coarsest step of 32-bit source coordinates among the scans read, set by
+   * the runner when it passes the 10 mm budget. It caps the surface at Preview.
+   */
+  readonly sourceStep?: SourceCoordinateStep;
   readonly dtm: DtmGrid;
   readonly validation: ValidationReport;
   /** Measured-cell empirical reliability (Wilson CI) vs interpolated model

@@ -109,6 +109,29 @@ describe('Draw clipping box: footprint, hint, and the tool after', () => {
     expect(t.log.reveals).toBe(1);
   });
 
+  it('names Isolate this box on the Clip page once the box is drawn', async () => {
+    const t = await make();
+    t.flow.drawClippingBox();
+    t.complete(summary({ id: 'b1', kind: 'box' }), box('b1', [0, 0, 0], [4, 4, 4]));
+    const step = 'Box drawn. Press Isolate this box on its result card to clip to it.';
+    expect(t.panel.hints.at(-1)).toBe(`${step} Click one corner of the box`);
+    t.state.hintFn?.('Click the opposite corner');
+    expect(t.panel.hints.at(-1)).toBe(`${step} Click the opposite corner`);
+    t.btn('Isolate this box').click();
+    expect(t.panel.hints.at(-1)).toBeNull();
+  });
+
+  it('leaves the step out once the drawn box is deleted and another measurement remains', async () => {
+    const t = await make();
+    t.complete(summary({ id: 'm1' }));
+    t.flow.drawClippingBox();
+    t.complete(summary({ id: 'b1', kind: 'box' }), box('b1', [0, 0, 0], [4, 4, 4]));
+    t.card.querySelectorAll('button').find((b) => /delete/i.test(b.getAttribute('aria-label') ?? b.textContent))!.click();
+    t.state.sums = t.state.sums.filter((s) => s.id !== 'b1');
+    t.flow.onMeasurementsChanged();
+    expect(t.panel.hints.at(-1)).toBe('Click one corner of the box');
+  });
+
   it("the drawn box clips at the scan's full height, not the height between the two clicks", async () => {
     const t = await make({ vertical: scan });
     t.flow.drawClippingBox();

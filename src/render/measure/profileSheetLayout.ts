@@ -494,7 +494,7 @@ export const BAND_INTERVALS = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000
  * Height at `chainage`, interpolated linearly between the two sampled stations
  * either side. A chainage on a sampled station takes that station's height.
  * Null when either neighbour is a gap, or outside the sampled range: a height
- * is never carried across a station that had no returns.
+ * is never carried across a station with no accepted return.
  */
 export function interpolateStationHeight(
   stations: readonly StationBandInput[],

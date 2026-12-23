@@ -816,7 +816,7 @@ export async function decodeGeoTiff(blob: Blob, info: GeoTiffInfo, opts: DecodeO
   const sf = (nums(img.ifd, T.SampleFormat, le) ?? [1])[0]!;
   const bps = depth / 8;
   const raw = await decodeSamples(r, img.ifd, le, img.width, img.height, spp, opts.signal, opts.tileDecoder, bps);
-  const stretched = bps === 1 ? null : stretchTo8Bit(raw, img.width * img.height, spp, photometric === 2 ? 3 : 1, depth, sf, le, info.noData);
+  const stretched = bps === 1 ? null : stretchTo8Bit(raw, img.width * img.height, spp, photometric === 2 ? 3 : 1, depth, sf, le, depth === 32 ? float32NoData(info.noData) : info.noData);
   const samples = stretched ? stretched.bytes : raw;
 
   const colorBands = photometric === 2 ? 3 : 1;
@@ -869,6 +869,19 @@ export async function decodeGeoTiff(blob: Blob, info: GeoTiffInfo, opts: DecodeO
   const sy = info.height / img.height;
   const transform = t ? { a: t.a * sx, b: t.b * sy, c: t.c, d: t.d * sx, e: t.e * sy, f: t.f } : null;
   return { width: img.width, height: img.height, rgba, transform, ...(stretched ? { stretch: { low: stretched.low, high: stretched.high } } : {}) };
+}
+
+/**
+ * The Float32 sample a NoData text stands for. Writers print the value as a
+ * rounded decimal, so it is rounded to Float32; text that rounds to the lowest
+ * or highest Float32 at the digits it carries stands for that limit.
+ */
+function float32NoData(noData: number | null): number | null {
+  if (noData === null) return null;
+  const f = Math.fround(noData);
+  const MAX = 3.4028234663852886e38;
+  if (Math.abs(Math.abs(noData) - MAX) <= MAX * 1e-3) return Math.sign(noData) * MAX;
+  return f;
 }
 
 /**

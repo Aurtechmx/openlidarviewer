@@ -536,6 +536,7 @@ export const READY_STEPS = {
   crs: 'set the CRS',
   datum: 'add a vertical datum',
   surface: 'build the surface from more measured ground until the terrain check grades it Good',
+  step: 'open a source whose coordinates are stored in steps of 10 mm or finer',
 } as const;
 
 /** The readiness gaps a reason names, for a caller that has only the reason text. */

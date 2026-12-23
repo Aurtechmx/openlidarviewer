@@ -93,6 +93,9 @@ import {
 import { analysisInputsOf, recordAnalysisInputs } from '../io/streamedClouds';
 import { exceedsWholeFileCap } from '../io/loadPlan';
 import { truncationOf } from '../io/truncation';
+import { coarserFloat32Step } from '../io/sourceFloat32';
+import { passesPrecisionBudget, sourceCoordinateStep, sourceStepNote, type SourceCoordinateStep } from '../io/sourceCoordinateStep';
+import type { SourceFloat32Step } from '../model/PointCloud';
 // Honest vertical-unit label for the Contour Studio launch frame (feet vs metres).
 import { verticalUnitLabel } from '../units/units';
 // The in-memory Float32 precision policy the Contour Studio deliverables gate on.
@@ -587,8 +590,10 @@ export const AREA_CORE_GONE = 'The scan changed since this area was analysed. Ru
 /** Said at the contour controls while the layer is held. */
 export const CONTOUR_HELD_NOTE = 'Hidden in 3D while the terrain result is out of date or another scan is active. Your choice here applies when the result is current on its scan again.';
 
+type TerrainGather = NonNullable<ReturnType<Viewer['gatherTerrainPositions']>>;
+
 /** A drawn-area run in the shape the viewer's gather returns, so the rest of a run reads one thing. */
-function gatheredFromArea(area: AreaTerrainRun): NonNullable<ReturnType<Viewer['gatherTerrainPositions']>> {
+function gatheredFromArea(area: AreaTerrainRun): TerrainGather {
   return {
     positions: area.xyz,
     classification: area.coreParams.classification as Uint8Array | undefined,
@@ -683,7 +688,7 @@ export function createTerrainAnalysisRunner(
   // user just saw. Cleared by abortAndClearCache, so a classification edit
   // (which calls it) can never leave a stale core behind here either. An edit
   // on a scan this core did not read keeps it, since the core is still true.
-  let lastCommittedCore: { core: TerrainCore; datasetId: string | null; crsRevision: number; area: AreaTerrainRun | null; clipKey?: string; groundUnitToMetres: number | null } | null = null;
+  let lastCommittedCore: { core: TerrainCore; datasetId: string | null; crsRevision: number; area: AreaTerrainRun | null; clipKey?: string; groundUnitToMetres: number | null; sourceStep?: SourceCoordinateStep } | null = null;
   // The clip a whole-scan gather reads through now; a result is stamped with the one it ran under.
   const clipKeyNow = (): string => terrainClipKey(getViewer()?.getClip?.());
   // The persistent tier is armed once per session; a platform without OPFS
@@ -1186,10 +1191,41 @@ export function createTerrainAnalysisRunner(
     );
   }
 
-  /** Tag a result built from a drawn area's core, keeping its recorded inputs. */
-  function tagArea(result: AnalyseContoursResult, area: AreaTerrainRun | null): AnalyseContoursResult {
-    if (!area) return result;
-    const tagged = { ...result, drawnArea: true };
+  /** Per axis, the coarsest step of 32-bit source coordinates among the scans a gather read; `pos` is its points. */
+  function sourceFloat32Read(gathered: TerrainGather, pos: Float32Array, area: AreaTerrainRun | null): SourceFloat32Step | undefined {
+    const viewer = getViewer();
+    const ids = area ? [] : gathered.sourceEpochs ? Object.keys(gathered.sourceEpochs) : [getActiveId() ?? ''];
+    const streamed = area !== null || !gathered.sourceEpochs || ids.length === 0 || analysisInputsOf(pos)?.streamed === true;
+    return ids.reduce<SourceFloat32Step | undefined>(
+      (a, id) => coarserFloat32Step(a, viewer.getCloud(id)?.metadata?.sourceFloat32),
+      streamed ? viewer.streamingCloud?.sourceFloat32 : undefined,
+    );
+  }
+
+  /**
+   * The coarsest axis of that step in the run's units, or undefined when it is
+   * within the budget the terrain products are held to. The loss is in the
+   * file, so it caps the result and refuses nothing.
+   */
+  function coarseSourceStep(coarsest: SourceFloat32Step | undefined, gathered: TerrainGather, params: TerrainCoreParams): SourceCoordinateStep | undefined {
+    if (!coarsest) return undefined;
+    const step = sourceCoordinateStep(coarsest, {
+      geographic: params.isGeographic === true,
+      horizontalToMetres: params.horizontalScaleKnown ? params.horizontalUnitToMetres ?? null : null,
+      verticalToMetres: params.verticalScaleKnown ? params.verticalUnitToMetres ?? null : null,
+      upAxis: gathered.sourceUpAxis === 'y' ? 'y' : 'z',
+    });
+    return passesPrecisionBudget(step) ? step : undefined;
+  }
+
+  /** Tag a result with the drawn area and the coarse source step behind it, keeping its recorded inputs. */
+  function tagRun(result: AnalyseContoursResult, area: AreaTerrainRun | null, sourceStep: SourceCoordinateStep | undefined): AnalyseContoursResult {
+    if (!area && !sourceStep) return result;
+    const tagged = {
+      ...result,
+      ...(area ? { drawnArea: true } : {}),
+      ...(sourceStep ? { sourceStep, warnings: [sourceStepNote(sourceStep), ...(result.warnings ?? [])] } : {}),
+    };
     recordAnalysisInputs(tagged, analysisInputsOf(result));
     return tagged;
   }
@@ -1252,6 +1288,8 @@ export function createTerrainAnalysisRunner(
       );
       return;
     }
+    const pos = gathered.positions;
+    const float32Read = sourceFloat32Read(gathered, pos, areaRun);
     // The run takes its CRS, units and datum from the active scan: refuse it
     // when the scan it reads is another one in another CRS.
     const crsRefusal = runCrsRefusal?.() ?? null;
@@ -1352,13 +1390,13 @@ export function createTerrainAnalysisRunner(
       // cores without re-importing this heavy chunk.
       clearTerrainCoreCacheFn = clearTerrainCoreCache;
       if (bail()) return;
-      const pos = gathered.positions;
       // Interval-independent (cacheable) core params. The fingerprint cache keys
       // a core by the cloud content + exactly these, so re-picking an interval
       // hits the cache instead of recomputing the heavy half. Feeds the active
       // scan's resolved CRS + vertical datum into the analysis so the readiness
       // gate and export honesty reflect a georeferenced file.
       const coreParams = areaRun?.coreParams ?? coreParamsOf(gathered);
+      const sourceStep = coarseSourceStep(float32Read, gathered, coreParams);
       const mercator = webMercatorBoundFor(coreParams);
       lastGroundUnitToMetres = mercator?.groundPerGrid ?? null;
       // Withheld-aware recovery (L26): the display gather above stamped
@@ -1380,7 +1418,7 @@ export function createTerrainAnalysisRunner(
       if (bail()) return;
       const coreSource: TerrainCoreSource | null = withheldRecovered || areaRun ? null : lastTerrainCoreSource();
       // Cheap interval-dependent stage: contours → stitch → style → labels.
-      const result = tagArea(contoursFromCore(core, { intervalM, levelOriginZ: analysePanel.levelOriginZ?.() }), areaRun);
+      const result = tagRun(contoursFromCore(core, { intervalM, levelOriginZ: analysePanel.levelOriginZ?.() }), areaRun, sourceStep);
       // Final guard before touching the panel: a newer run, a swapped/closed
       // scan, or a hidden panel means this result lost the race — drop it and
       // leave the busy/skeleton state to whoever owns it now.
@@ -1397,7 +1435,7 @@ export function createTerrainAnalysisRunner(
       // the fingerprint cache, which is keyed on the display gather's params
       // and can never hit a recovered core's different ones.
       // A drawn area keeps its settings but not its points: the core is all an interval pick needs.
-      lastCommittedCore = { core, datasetId: runDatasetId, crsRevision: runCrsRevision, area: areaRun ? { ...areaRun, xyz: new Float32Array(0) } : null, ...(runClipKey !== undefined ? { clipKey: runClipKey } : {}), groundUnitToMetres: mercator?.groundPerGrid ?? null };
+      lastCommittedCore = { core, datasetId: runDatasetId, crsRevision: runCrsRevision, area: areaRun ? { ...areaRun, xyz: new Float32Array(0) } : null, ...(runClipKey !== undefined ? { clipKey: runClipKey } : {}), groundUnitToMetres: mercator?.groundPerGrid ?? null, ...(sourceStep ? { sourceStep } : {}) };
       areaShown = areaRun !== null;
       refreshDatasetStory(analysePanel);
       // A rotated glTF, or a mesh whose up axis was read from the point layout,
@@ -1468,7 +1506,7 @@ export function createTerrainAnalysisRunner(
           liveFacts = f;
           // A drawn area was read from the file: nothing in it is still streaming,
           // and it is part of the scan however much of the scan is resident.
-          const ground = { groundClassified: producerGround, ...(runGroundSource ? { groundSource: runGroundSource } : {}) };
+          const ground = { groundClassified: producerGround, ...(runGroundSource ? { groundSource: runGroundSource } : {}), ...(sourceStep ? { sourceStepNote: sourceStepNote(sourceStep) } : {}) };
           runFacts = areaRun ? { ...f, ...ground, kind: 'static', coverage: 'sampled', drawnArea: true } : { ...f, ...ground };
         }
         return runFacts;
@@ -1577,6 +1615,9 @@ export function createTerrainAnalysisRunner(
       : null;
     const gathered = areaRun ? gatheredFromArea(areaRun) : (reCore ?? heldCore) ? null : viewer.gatherTerrainPositions();
     if (!gathered && !(reCore ?? heldCore)) throw new Error(viewer.terrainGatherDecline ?? 'No scan loaded to build contours from.');
+    const heldStep = lastCommittedCore?.sourceStep;
+    const pos = gathered?.positions;
+    const float32Read = gathered && pos ? sourceFloat32Read(gathered, pos, areaRun) : undefined;
     // Same frame capture as run() — an export from an interval re-pick keeps the
     // annotation markers aligned with the contours it just built.
     if (gathered?.sourceUpAxis) lastSourceUpAxis = gathered.sourceUpAxis;
@@ -1598,23 +1639,25 @@ export function createTerrainAnalysisRunner(
     // go stale here.
     const noAbort = new AbortController().signal;
     if (areaRun && refuseLostArea(areaRun)) throw new TerrainRefusalError(AREA_CORE_GONE);
+    const params = reCore ?? heldCore ? null : areaRun?.coreParams ?? coreParamsOf(gathered!);
+    const sourceStep = params ? coarseSourceStep(float32Read, gathered!, params) : heldStep;
     const core = reCore ?? heldCore ?? (await resolveTerrainCore(
-        areaRun?.coreParams ?? coreParamsOf(gathered!),
+        params!,
         activeId,
         // No abort here: a cache miss (scan analysed under a different fingerprint)
         // computes once; the export awaits it. There is no superseding run to cancel.
         noAbort,
         viaWorker(computeTerrainCoreAsync, noAbort, computeTerrainCoreApart),
-        gathered!.positions,
+        pos!,
         gathered!.clip !== undefined,
       )).core;
-    return tagArea(contoursFromCore(core, {
+    return tagRun(contoursFromCore(core, {
       intervalM: opts.intervalM,
       levelOriginZ: getAnalysePanel().levelOriginZ?.(),
       shapeStyle: opts.shapeStyle,
       generalizeToleranceCells: opts.generalizeToleranceCells,
       generalizeMode: opts.generalizeMode,
-    }), areaRun);
+    }), areaRun, sourceStep);
   }
 
   // Back-compat shim: the interval-only builder is the export builder with the

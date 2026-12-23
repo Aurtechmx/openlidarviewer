@@ -29,6 +29,9 @@ import {
   profileHorizontalLength,
   // The sample-coverage rule the profile sheet and slope line use.
   profileSampleCovered,
+  // The profile sheet's endpoint gradient, printed here as the net grade.
+  computeCivilProfileStats,
+  endpointCoveredRange,
 } from '../render/measure/profileStations';
 // Area formatting is single-sourced from the live measurement formatter so a
 // polygon reads the same units in the PDF report as on the overlay — the same
@@ -284,13 +287,18 @@ function buildProfileExtras(
   // the heights are rescaled by vf / f first; the ratio then matches the metric
   // grade the summary line prints. A single-unit CRS (vf === f) is unchanged.
   const hv = vf / f;
-  const grades = hv === 1
-    ? slopeGradesPerSegment({ stations, samples })
-    : slopeGradesPerSegment({
-      stations: stations.map((s) => ({ ...s, height: (s.height ?? s.position[2]) * hv })),
-      samples: samples?.map((s) => ({ ...s, height: s.height * hv })),
-    });
+  const gradeSamples = hv === 1 ? samples : samples?.map((s) => ({ ...s, height: s.height * hv }));
+  const grades = slopeGradesPerSegment({
+    stations: hv === 1 ? stations : stations.map((s) => ({ ...s, height: (s.height ?? s.position[2]) * hv })),
+    samples: gradeSamples,
+  });
   const summary = summariseSlopes(grades);
+  // The net grade is the profile sheet's endpoint gradient: first covered
+  // sample to last, over the run between them. The per-segment sum leaves out
+  // the rise and run beside a gap. With no samples it is the line's own grade.
+  const ends = gradeSamples ? computeCivilProfileStats(gradeSamples) : null;
+  const netPercent = ends ? (ends.meanGrade ?? Number.NaN) * 100 : summary.avgGradePercent;
+  const netGaps = ends?.meanGradeGaps ?? 0;
 
   // The summary line's Horizontal / 3D / Δh / grade come from the ONE shared
   // engine the headline already flows through — same up-axis, same per-axis unit
@@ -320,7 +328,19 @@ function buildProfileExtras(
     .map((s) => (verified ? formatLengthInBandOf(s.chainage * f, lastChainage, system, foot) : formatLinear(s.chainage * f, system, verified, foot)))
     .join(' · ');
 
+  // The net grade covers only the part of the line between the first and last
+  // covered stations, so a line whose ends have no ground states that part.
+  const range = ends ? endpointCoveredRange(ends.stations) : null;
+  const chainageText = (v: number): string =>
+    verified ? formatLengthInBandOf(v * f, range!.end * f, system, foot) : formatLinear(v * f, system, verified, foot);
+  const netRange = range
+    ? `, ${chainageText(range.from)} to ${chainageText(range.to)} of ${chainageText(range.end)}`
+    : '';
+
   const signPrefix = (v: number): string => (v >= 0 ? '+' : '');
+  const netClause =
+    `Net ${signPrefix(netPercent)}${netPercent.toFixed(2)}% (total rise ÷ total run${netRange}` +
+    `${netGaps > 0 ? `, spans ${netGaps} missing of ${ends!.sampleCount} sampled stations` : ''})`;
   let slopeLine: string;
   if (verticalWithheld && steps) {
     slopeLine = `Slope summary withheld: ${unresolvedReason(steps, up, f, vf)}`;
@@ -328,10 +348,14 @@ function buildProfileExtras(
     slopeLine =
       `Max ${signPrefix(summary.maxGradePercent)}${summary.maxGradePercent.toFixed(2)}%, ` +
       `Min ${signPrefix(summary.minGradePercent)}${summary.minGradePercent.toFixed(2)}%, ` +
-      `Net ${signPrefix(summary.avgGradePercent)}${summary.avgGradePercent.toFixed(2)}% (total rise ÷ total run)`;
+      netClause;
+  } else if (Number.isFinite(netPercent)) {
+    // Gaps spread along the line can leave no segment with a height at both
+    // ends. The net grade needs only the first and last covered samples.
+    slopeLine = `Max and min unavailable: no two neighbouring listed stations both have a sampled height. ${netClause}`;
   } else {
     const reason = samples
-      ? 'no finite samples along the section.'
+      ? 'fewer than two sampled stations have a height.'
       : 'no point-cloud samples attached to this profile.';
     slopeLine = `Slope summary unavailable: ${reason}`;
   }
@@ -443,7 +467,7 @@ export function buildMeasurementRows(
   const vf = Number.isFinite(verticalToMetres) && verticalToMetres > 0 ? verticalToMetres : f;
   return withCheckedVolumes(measurements, worldUp, f, vf).map((m) => {
     const steps = positionSteps?.(m) ?? null;
-    const unresolved = unresolvedNote(m, worldUp, f, vf, steps);
+    const unresolved = unresolvedNote(m, worldUp, f, vf, steps, unitsVerified);
     const headlineUnresolved =
       unresolved !== undefined && unresolvedMetricKeys(m, worldUp, f, vf, steps).includes(HEADLINE_METRIC_KEY[m.kind]);
     const note = refusalNote(m, geographicCrs, verticalRefused, verticalScaleInvalid) ?? (headlineUnresolved ? unresolved! : null);

@@ -14,7 +14,7 @@ import { measurementMetrics } from '../src/export/measurementExport';
 import { buildMeasurementRows } from '../src/report/ReportMeasurementSection';
 import { aggregate, CHAIN_UNRESOLVED } from '../src/render/measure/measurementChains';
 import { MeasureController } from '../src/render/measure/MeasureController';
-import type { Measurement, Vec3 } from '../src/render/measure/types';
+import type { Measurement, Vec3, VolumeRecord } from '../src/render/measure/types';
 import { installFakeDom } from './support/measurePanelDom';
 
 /** A distance along X held below the step withholds its length, run and grade together. */
@@ -80,6 +80,21 @@ describe('the panel prints no number it withholds', () => {
     const [s] = controller([m('distance', [held([200_000, 0, 0]), held([200_000.005, 0, 0])])]).getSummaries();
     expect(s!.value).toMatch(/^not resolved/);
     expect(s!.lineMetrics).toBeUndefined();
+  });
+
+  it('a lasso result is withheld in the words of its saved row', () => {
+    const volume = { fill: 10, cut: 2, net: 8, referenceZ: 0, footprintArea: 100 } as unknown as VolumeRecord;
+    const ring = (x: number): Vec3[] => ([[x, 0, 0], [x + 10, 0, 0], [x + 10, 10, 0], [x, 10, 0]] as Vec3[]).map(held);
+    const c = controller([]);
+    c.setOwnerProvider(() => ({ layerId: 'a', frame: 'project' }));
+    // The step is known only for the layer the result belongs to.
+    c.setPositionStepResolver((x) => (x.owner?.layerId === 'a' ? stepsOf(x) : null));
+    const reason = c.lassoUnresolved(ring(200_000), volume);
+    expect(reason).toMatch(/^not resolved: /);
+    expect(c.getSummaries()).toEqual([]);
+    c.addLassoVolumeMeasurement({ polygon: ring(200_000), volume });
+    expect(c.getSummaries()[0]!.value).toBe(reason);
+    expect(c.lassoUnresolved(ring(100), volume)).toBeNull();
   });
 
   it('a resolved distance keeps its breakdown', () => {

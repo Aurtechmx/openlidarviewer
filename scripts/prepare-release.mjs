@@ -58,7 +58,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isCliEntry } from './lib/isCliEntry.mjs';
 import { requireBinaryOnPath } from './lib/binaryOnPath.mjs';
-import { DRAFT_MARKER } from './lib/releaseNotesState.mjs';
+import { DRAFT_MARKER, PRERELEASE_PROSE } from './lib/releaseNotesState.mjs';
 import { escapeRegExp } from './regex-escape.mjs';
 import { syncSbom, sha512HexFromIntegrity } from './sync-provenance.mjs';
 import { parseClaimRegister, renderClaimRegisterMarkdown } from './render-claim-register.mjs';
@@ -74,6 +74,7 @@ export const POINTER_FILES = [
   'docs/governance/REPRODUCIBILITY.md',
   'docs/governance/REVIEWER_QUICKSTART.md',
   'docs/README.md',
+  'docs/limitations.md',
   'docs/project/DEPENDENCIES.md',
   'docs/project/MANIFEST.md',
   'docs-site/reproducibility/validation-report.md',
@@ -83,9 +84,6 @@ export const POINTER_FILES = [
 export const REGISTER = 'docs/validation/claim-register.yaml';
 export const CLAIM_PAGE = 'docs-site/validation/claim-register.generated.md';
 export const EVIDENCE = 'docs/validation/test-evidence.json';
-
-/** Lines in a release document that still describe a pre-release. */
-const PRERELEASE_PROSE = /development cut|on the way to v|\bno tag\b|\bno DOI\b|no publication date|not release-authoritative|published release is/i;
 
 /** The release lints run after the change, as package.json script names. */
 export const RELEASE_LINTS = [

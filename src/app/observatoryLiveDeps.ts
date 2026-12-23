@@ -1,11 +1,12 @@
 /**
  * observatoryLiveDeps.ts — the live app's Observatory runner dependencies,
- * kept out of `main.ts` and free of runtime imports so the entry chunk does
- * not pull the Observatory pipeline in.
+ * kept out of `main.ts` and free of Observatory runtime imports so the entry
+ * chunk does not pull the pipeline in.
  */
 import type { ObservatoryCloudInput } from './observatoryFromCloud';
 import type { ObservatoryRunnerDeps } from './observatoryRunner';
 import type { CrsOriginInput } from '../science/crsOrigin';
+import { groundMetresPermitted, mercatorGridOfContext, type SpatialContext } from '../geo/SpatialContext';
 
 /** The file name's last path segment: a run record never carries a directory. */
 function baseName(name: string | undefined): string | null {
@@ -25,16 +26,30 @@ export interface ObservatoryLiveScans {
 
 export interface ObservatoryLiveCrs {
   crsRevision(): number;
-  context(): { readonly linearUnitToMetres: number; readonly linearUnitKnown: boolean };
+  context(): SpatialContext;
   /** The resolved CRS, read for export provenance (where the CRS came from). */
   current?(): CrsOriginInput | null;
+}
+
+/** Metres per source unit, or null when the unit is unknown or the frame's X and Y are not ground metres. */
+export function observatoryMetresPerUnit(crs: ObservatoryLiveCrs): number | null {
+  const ctx = crs.context();
+  return groundMetresPermitted(ctx) ? ctx.linearUnitToMetres : null;
+}
+
+/** Why a frame with a known unit gives no metres, for the run record; undefined when it gives them or its unit is unknown. */
+export function observatoryMetresWithheld(crs: ObservatoryLiveCrs): string | undefined {
+  const ctx = crs.context();
+  const grid = mercatorGridOfContext(ctx);
+  if (grid !== null) return `${grid} grid units are not ground metres`;
+  return ctx.kind === 'geocentric' ? 'a geocentric frame has no ground plane' : undefined;
 }
 
 export function observatoryLiveDeps(
   scans: ObservatoryLiveScans,
   crs: ObservatoryLiveCrs,
   buildTag: string,
-  /** The voxel edge chosen in the panel, in metres; omitted, null, zero, negative or non-finite all leave the runner's own default in place. */
+  /** The voxel edge chosen in the panel, in source units; omitted, null, zero, negative or non-finite all leave the runner's own default in place. */
   getVoxelEdge?: () => number | null,
 ): ObservatoryRunnerDeps {
   return {
@@ -43,12 +58,13 @@ export function observatoryLiveDeps(
     getCrsRevision: () => crs.crsRevision(),
     getCrs: () => crs.current?.() ?? null,
     buildOptions: () => {
-      const ctx = crs.context();
       const chosen = getVoxelEdge?.() ?? null;
       const voxelEdge = chosen !== null && Number.isFinite(chosen) && chosen > 0 ? chosen : undefined;
+      const metresWithheld = observatoryMetresWithheld(crs);
       return {
         filename: baseName(scans.activeCloud()?.name),
-        metresPerUnit: ctx.linearUnitKnown ? ctx.linearUnitToMetres : null,
+        metresPerUnit: observatoryMetresPerUnit(crs),
+        ...(metresWithheld !== undefined ? { metresWithheld } : {}),
         buildTag,
         ...(voxelEdge !== undefined ? { voxelEdge } : {}),
       };

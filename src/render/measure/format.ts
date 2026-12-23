@@ -55,7 +55,7 @@ export function feetPerMetre(foot: FootKind = 'intl'): number {
 export const UNIT_UNVERIFIED_MEASURE_NOTICE = 'unit unverified (source units, not metres)';
 
 export const GEOGRAPHIC_CRS_MEASURE_NOTICE =
-  'Geographic CRS (degrees), Web Mercator grid or geocentric frame: X/Y are not ground metres, so lengths, ' +
+  'Geographic CRS (degrees), world or ocean-wide Mercator grid or geocentric frame: X/Y are not ground metres, so lengths, ' +
   'areas, grades and profiles are NOT reliable distances. Reproject to a ' +
   'projected CRS for measurement work.';
 
@@ -469,10 +469,11 @@ export function formatBoxHeadline(
   system: UnitSystem,
   fmtLen?: (v: number) => string,
   fmtVol: (v: number) => string = (v) => formatVolume(v, system),
+  foot: FootKind = 'intl',
 ): string {
   // NaN height: a clip region, footprint only. NaN volume: no height, withheld.
   if (Number.isNaN(height)) {
-    const sides = fmtLen ? [fmtLen(width), fmtLen(depth)] : (() => { const u = sharedLengthUnit([width, depth], system); return [width, depth].map((x) => inSharedUnit(x, u)); })();
+    const sides = fmtLen ? [fmtLen(width), fmtLen(depth)] : (() => { const u = sharedLengthUnit([width, depth], system, foot); return [width, depth].map((x) => inSharedUnit(x, u)); })();
     return `${sides[0]} × ${sides[1]}  · ${BOX_CLIP_REGION_NOTE}`;
   }
   const noHeight = Number.isNaN(volume) ? 'no volume: set a height' : null;
@@ -480,7 +481,7 @@ export function formatBoxHeadline(
   // One unit for the three sides, at one decimal count, and the volume in the
   // cube of that unit: "13.200 m × 4.800 m × 0.005 m · 0.3168 m³", never
   // "13.200 m × 4.8000 m × 0.5000 cm · 317 dm³".
-  const unit = sharedLengthUnit([width, depth, height], system);
+  const unit = sharedLengthUnit([width, depth, height], system, foot);
   const [w, d, h] = [width, depth, height].map((x) => inSharedUnit(x, unit));
   let v = noHeight ?? '—';
   if (Number.isFinite(volume) && volume >= 0) {

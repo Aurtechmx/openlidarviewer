@@ -16,12 +16,12 @@ export interface RegistryEntry {
 }
 
 export const EVIDENCE_REGISTRY: Readonly<Record<string, RegistryEntry>> = {
-  'MEAS-DISTANCE': { current: 'E3_SYNTHETICALLY_VALIDATED', required: 'E5_EXTERNALLY_VALIDATED', exportAllowed: true },
+  'MEAS-DISTANCE': { current: 'E4_CROSS_IMPLEMENTATION_VALIDATED', required: 'E5_EXTERNALLY_VALIDATED', exportAllowed: true, scopedParameterSets: ['PS-MEAS-DISTANCE-SPATIALITE-3D'] },
   'MEAS-AREA': { current: 'E4_CROSS_IMPLEMENTATION_VALIDATED', required: 'E5_EXTERNALLY_VALIDATED', exportAllowed: true },
   'E57-INGEST': { current: 'E4_CROSS_IMPLEMENTATION_VALIDATED', required: 'E5_EXTERNALLY_VALIDATED', exportAllowed: true },
-  'MEAS-HEIGHT': { current: 'E3_SYNTHETICALLY_VALIDATED', required: 'E5_EXTERNALLY_VALIDATED', exportAllowed: true },
-  'MEAS-BOX': { current: 'E3_SYNTHETICALLY_VALIDATED', required: 'E5_EXTERNALLY_VALIDATED', exportAllowed: true },
-  'MEAS-ANGLE': { current: 'E3_SYNTHETICALLY_VALIDATED', required: 'E5_EXTERNALLY_VALIDATED', exportAllowed: true },
+  'MEAS-HEIGHT': { current: 'E4_CROSS_IMPLEMENTATION_VALIDATED', required: 'E5_EXTERNALLY_VALIDATED', exportAllowed: true, scopedParameterSets: ['PS-MEAS-HEIGHT-PROJ-AXIS'] },
+  'MEAS-BOX': { current: 'E4_CROSS_IMPLEMENTATION_VALIDATED', required: 'E5_EXTERNALLY_VALIDATED', exportAllowed: true, scopedParameterSets: ['PS-MEAS-BOX-OGR-ENVELOPE'] },
+  'MEAS-ANGLE': { current: 'E4_CROSS_IMPLEMENTATION_VALIDATED', required: 'E5_EXTERNALLY_VALIDATED', exportAllowed: true, scopedParameterSets: ['PS-MEAS-ANGLE-OCTAVE-SUBSPACE'] },
   'MEAS-PROFILE': { current: 'E4_CROSS_IMPLEMENTATION_VALIDATED', required: 'E4_CROSS_IMPLEMENTATION_VALIDATED', exportAllowed: true },
   'CRS-UTM-PROJECTION': { current: 'E4_CROSS_IMPLEMENTATION_VALIDATED', required: 'E4_CROSS_IMPLEMENTATION_VALIDATED', exportAllowed: true },
   'VOL-POINT-SAMPLE': { current: 'E3_SYNTHETICALLY_VALIDATED', required: 'E5_EXTERNALLY_VALIDATED', exportAllowed: true },
@@ -39,7 +39,7 @@ export const EVIDENCE_REGISTRY: Readonly<Record<string, RegistryEntry>> = {
   'VRM': { current: 'E4_CROSS_IMPLEMENTATION_VALIDATED', required: 'E4_CROSS_IMPLEMENTATION_VALIDATED', exportAllowed: true, scopedParameterSets: ['PS-VRM-3X3-TILTED'] },
   'HOLDOUT-RMSE': { current: 'E4_CROSS_IMPLEMENTATION_VALIDATED', required: 'E5_EXTERNALLY_VALIDATED', exportAllowed: true, scopedParameterSets: ['PS-ACCURACY-POOLED-RMSE'] },
   'NVA-VVA': { current: 'E4_CROSS_IMPLEMENTATION_VALIDATED', required: 'E5_EXTERNALLY_VALIDATED', exportAllowed: true, scopedParameterSets: ['PS-ACCURACY-NVA95'] },
-  'VVA-P95': { current: 'E3_SYNTHETICALLY_VALIDATED', required: 'E5_EXTERNALLY_VALIDATED', exportAllowed: true },
+  'VVA-P95': { current: 'E4_CROSS_IMPLEMENTATION_VALIDATED', required: 'E5_EXTERNALLY_VALIDATED', exportAllowed: true, scopedParameterSets: ['PS-VVA-P95-HOLDOUT-TYPE7', 'PS-VVA-P95-CHECKPOINT-TYPE1', 'PS-CONTRACTOR-P95-CHECKPOINT-TYPE1', 'PS-CONTRACTOR-P95-HOLDOUT-TYPE7'] },
   'QUALITY-LEVEL': { current: 'E2_ANALYTICALLY_VERIFIED', required: 'E5_EXTERNALLY_VALIDATED', exportAllowed: true },
   'CONFIDENCE-OVERLAY': { current: 'E2_ANALYTICALLY_VERIFIED', required: 'E5_EXTERNALLY_VALIDATED', exportAllowed: true },
   'EPOCH-ALIGN': { current: 'E2_ANALYTICALLY_VERIFIED', required: 'E5_EXTERNALLY_VALIDATED', exportAllowed: true },

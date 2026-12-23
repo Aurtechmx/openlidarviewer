@@ -16,6 +16,7 @@ import * as serializers from '../src/export/measurementExport';
 import * as reportSerializers from '../src/export/measurementReport';
 import { geoContextForCloud } from '../src/app/reportExport';
 import { CrsService } from '../src/geo/CrsService';
+import { setStreamRecord } from '../src/io/previewRecord';
 import { crsFromWkt, type CrsInfo } from '../src/io/crs';
 import type { Measurement } from '../src/render/measure/types';
 import type { PointCloud } from '../src/model/PointCloud';
@@ -116,6 +117,25 @@ describe('measurement export uses the owning scan frame', () => {
     expect(w.refusals).toEqual([
       'Not exported: measurements on a.las (EPSG:32612) and b.las (EPSG:32613) use different coordinate frames; export one scan\'s measurements at a time.',
     ]);
+  });
+
+  it.each(['geojson', 'csv'] as const)('leaves work on a scan streamed beside the others out of %s, and says so', async (format) => {
+    const w = world([A], 'a');
+    const stream = { renderOrigin: [400_000, 5_200_000, 55] as const, name: 'big.las' };
+    setStreamRecord(stream, { layerId: 'preview-x', sourceFingerprint: 'f', sourceName: 'big.las', sourceOrigin: [400_000, 5_200_000, 55], sourceToProject: [0, 0, 0], upAxis: 'z' });
+    const onStream: Measurement = { ...w.dist('s', A), pickLayers: ['preview-x'], owner: { layerId: 'preview-x', frame: 'source-local' } };
+    const deps = w.make([w.dist('m', A), onStream]);
+    const layers = { ...deps.layers!, view: { ...deps.layers!.view, streamingCloud: stream as never } };
+    const notes: string[] = [];
+    await exportMeasurementsFile(format, { ...deps, layers, notify: (m: string) => { notes.push(m); } });
+    expect(notes.join(' ')).toContain('big.las, which is streamed beside other scans; close the other scans to report it');
+    expect(w.files[0]!.text).toContain('Distance m');
+    expect(w.files[0]!.text).not.toContain('Distance s');
+
+    w.files.length = 0;
+    await exportMeasurementsFile(format, { ...w.make([onStream]), layers });
+    expect(w.files).toEqual([]);
+    expect(w.refusals).toEqual(['Not exported: 1 measurement was taken on a scan streamed beside other scans. Close the other scans, then export again.']);
   });
 
   it('refuses CSV the same way', async () => {

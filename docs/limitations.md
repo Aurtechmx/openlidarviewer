@@ -25,9 +25,9 @@ OpenLiDARViewer is a viewer for inspecting and documenting point clouds. It does
 
 The viewer reads the CRS, vertical datum and units from the file and uses them for measurement, density and export metadata. Metric figures are withheld when the unit is unknown, and area and volume are refused on a geographic-degree grid.
 
-Terrain analysis on Web Mercator data (such as USGS EPT) is scaled for latitude and refused when the scan is too large for one scale to hold; load a smaller area or reproject to a local projected CRS. Scans beyond ±89° latitude, depth-down vertical references and geocentric CRS are refused.
+Terrain analysis on Web Mercator data (such as USGS EPT) is scaled for latitude and refused when the scan is too large for one scale to hold; load a smaller area or reproject to a local projected CRS. Terrain analysis refuses World Mercator (EPSG:3395), PDC Mercator (EPSG:3832) and Mercator 41 (EPSG:3994); reproject them. Scans beyond ±89° latitude, depth-down vertical references and geocentric CRS are refused.
 
-Point reprojection happens only on export. It changes X and Y to a chosen EPSG code, leaves Z and its vertical reference unchanged, and refuses NAD27. Measurement, terrain analysis and epoch comparison work in the source coordinates, and a comparison across different datums is blocked.
+Point reprojection happens only on export. It changes X and Y to a chosen EPSG code, leaves Z and its vertical reference unchanged, and refuses NAD27 and codes OLV has no projection definition for. Measurement, terrain analysis and epoch comparison work in the source coordinates, and a comparison across different datums is blocked.
 
 ## Display
 
@@ -207,11 +207,17 @@ cannot share the view with static layers. A local LAS or LAZ too large for
 memory streams from disk; it replaces an open stream but keeps the static
 layers.
 
+A tile that fails to load is tried up to four times, with a growing wait between
+attempts. After that it stays missing until the dataset is opened again, so a
+lost connection can leave gaps. Copy view link is off while a streamed scan is
+shown.
+
 Analyse this area reads a COPC scan only, open alone, in a projected CRS with a
-known length unit and not on Web Mercator. An area that needs more than 100,000
-nodes is refused, and an unreadable node marks the result incomplete. On a
-streamed scan the Scan QA report's Scan quality section is built from what the
-source declares, not from every point. It reads how the classification codes
+known length unit and not on Web Mercator, World Mercator, PDC Mercator or
+Mercator 41. An area that needs more than 100,000 nodes is refused, and an
+unreadable node marks the result incomplete. On a streamed scan the Scan QA
+report's Scan quality section is built from what the source declares, not from
+every point. It reads how the classification codes
 arose from the declaration OpenLiDARViewer writes into its own LAS files, for
 COPC files and LAS or LAZ files streamed from disk. EPT datasets and 3D Tiles
 tilesets hold no declaration, and their codes are stated as the producer's, as
@@ -295,11 +301,33 @@ with no readable horizontal or local CRS counts as no declared CRS.
 
 Every elevation workflow refuses a depth-positive-down vertical reference, and
 every metric workflow refuses a geocentric CRS. Reproject refuses a geocentric
-source or target. Measure and the scan report treat Web Mercator as grid units
-and withhold lengths, areas, grades and volumes, and change detection refuses
-it. Terrain analysis scales Web Mercator by the WGS 84 ground scale at the
-scan's latitude and refuses when the error this leaves passes 1%; zoom in, or
-reproject to UTM. Terrain analysis refuses a geographic scan beyond ±89°
+source or target, and a code it has no projection definition for. Measure and
+the scan report treat Web Mercator, World Mercator (EPSG:3395), PDC Mercator
+(EPSG:3832) and Mercator 41 (EPSG:3994) as grid units and withhold lengths,
+areas, grades and volumes, and change detection refuses them. Mercator grids
+made for one area, such as EPSG:3000 to 3002 and 5641, are measured as they are.
+Three kinds of Mercator grid are measured as if a grid metre were a ground
+metre, so their figures can be wrong: an unnamed Mercator with its own central
+meridian, true-scale latitude or false origin; a user-defined GeoTIFF Mercator
+that has no citation; and the Caspian Sea grid (EPSG:3388), whose scale is up to
+9% off true scale at the edges of its area. Compare a known distance first, or
+reproject.
+
+On the four refused grids the Profile Workbench axes, the dataset story, the
+space and object report, feature candidates, the ground points spacing and the
+observatory voxel edge give plan figures in source units or leave them out. The
+space report gives no enclosed volume and the floor plan is refused. The capture
+type is not read from density or area, the observatory gives no frontier area,
+and a derived classification applies its metre thresholds in grid units and says
+so. Heights keep the unit the file declares, except in the object report, which
+is in source units throughout; the space report says when no height unit is
+declared and the grid's is assumed.
+
+Terrain analysis scales Web Mercator by the WGS 84 ground scale at the scan's
+latitude and refuses when the error this leaves passes 1%; zoom in, or
+reproject to UTM. It refuses the other three. Reproject in the Export panel
+converts World Mercator; it has no definition for EPSG:3832 or 3994, so convert
+those with another tool. Terrain analysis refuses a geographic scan beyond ±89°
 latitude; reproject it to a polar CRS such as EPSG:3413 or EPSG:3031.
 
 #### CRS overrides
@@ -353,11 +381,20 @@ edges, the widened zones 32V and 33X, British National Grid, Lambert-93, NZTM
 and Conus Albers (EPSG:5070 and 6350). For a CRS with no definition in OLV the
 projection is read from its WKT for transverse Mercator, Lambert conformal
 conic, oblique stereographic, Hotine oblique Mercator, Lambert azimuthal equal
-area, Albers equal area, Cassini-Soldner and Mercator. It agrees with PROJ
-9.8.1 to 0.000001° for EPSG:2227 in US survey feet (WKT1 and WKT2) and for
-WKT2 of NZTM, Stereo70, CH1903+ / LV95, LAEA Europe and Australian Albers.
-Polar stereographic, Krovak and south- or west-orientated grids are not read
-from WKT, because OLV's WKT reader gives a wrong angle or point for them.
+area, Albers equal area, Cassini-Soldner, Mercator, polar stereographic
+(variants A and B) and Krovak East North. It agrees with PROJ 9.8.1 to
+0.000001° for EPSG:2227 in US survey feet (WKT1 and WKT2), for WKT2 of NZTM,
+Stereo70, CH1903+ / LV95, LAEA Europe and Australian Albers, and for WKT1 (GDAL
+and ESRI) and WKT2 of EPSG:3413, 3031, 3995, 3976, 5041, 5042, 32661, 32761 and
+5514. On a polar grid the angle is the longitude from the central meridian, so
+it reaches 180°. Within 0.1° of a pole no angle is given: it turns by degrees
+over a short way, and at the pole it has no value. A scan's X is taken as
+easting and its Y as northing, whatever axis order the WKT states. Krovak in
+its south and west orientated form (EPSG:5513), polar stereographic variant C,
+modified Krovak and south-orientated transverse Mercator are not read from WKT,
+and neither is a polar stereographic or Krovak WKT with a missing or unknown
+parameter, or a polar stereographic WKT that gives a scale factor other than 1
+beside a standard parallel.
 
 #### Longitude and latitude exports
 
@@ -438,8 +475,11 @@ PCD, a single-precision E57, a PNTS tile, a glTF, a binary EPT) holds them
 centimetres to decimetres apart, 0.25 m at a northing of 3,200,000 m. Figures
 along those axes are withheld by the same 10 mm limit, and a smaller tile of the
 file does not help: measure on a version with 64-bit or scaled integer
-coordinates. The step is not carried into a LAS or other export of that scan,
-and the terrain deliverables' precision check reads the in-memory step only.
+coordinates. A terrain surface from such a scan is graded Preview at best and
+its exports are marked exploratory. The report, the DEM README and the GeoTIFF
+metadata state the step. A LAS, LAZ, XYZ, ASC, PLY or OBJ export, and the text
+file beside a CSV, state it as text. The app does not read that text back, so a
+measurement or a terrain run on the exported file is not limited by it.
 
 Multi-layer mounting is enabled for layers that declare the same projected CRS.
 Analysis stores placed coordinates in 32-bit floats, so a placement whose step
@@ -481,8 +521,9 @@ an area-weighted grid of cell median heights. Empty cells inside the covered
 extent are interpolated; cells outside it are left out. Above 25% interpolated a
 volume is low-confidence, and above 50% it is withheld.
 
-A step inside one cell can read high by up to one cell width times the step,
-and points clustered on one side of a sloping cell shift the median. Each cell
+A step inside one cell can shift the volume either way, high or low, by up to
+one cell width times the step along its length, and points clustered on one side
+of a sloping cell shift the median. Each cell
 height takes out the local curvature of the surface, which a plain median
 reads high on a cap and low in a bowl. With a known base the ± band is a 68%
 interval for independent height noise and curvature inside a cell: it covered
@@ -793,10 +834,14 @@ metre, foot or US survey foot get no vertical CRS or band unit.
 #### What a streamed scan exports
 
 EPT, 3D Tiles, and COPC beside another scan export only the display sample. A
-full read of a local LAS or LAZ streamed from disk, or of a COPC open alone in a
-Keep inside clip box, is refused above 1 GiB of records (about 35,791,394 points
-for 30-byte records), and a COPC read above 100,000 nodes. A refused or failed
-read writes nothing. See
+LAS export of a COPC or EPT display sample writes scan angle, user data, scan
+direction and edge of flight line as 0, and in LAS 1.4 the scanner channel too;
+LAS 1.2 has no field for it. The export names each of these fields the source
+has: all of them for COPC, and for EPT the ones its schema declares, so an EPT
+that declares none gets no notice. A full read of a local LAS or LAZ streamed
+from disk, or of a COPC open alone in a Keep inside clip box, is refused above
+1 GiB of records (about 35,791,394 points for 30-byte records), and a COPC read
+above 100,000 nodes. A refused or failed read writes nothing. See
 [supported-formats.md](supported-formats.md#point-cloud-export). A returns
 export of a streamed scan holds only the loaded points, and one whose CSV would
 pass 1 GiB is refused. Where measured intensity was not kept, a returns export
@@ -859,18 +904,95 @@ offered again only while recovery is on and the copy fits the journal (4 MB, or
 closing every scan forgets held work. Work naming two scans needs both open, and
 work for a file open twice stays held.
 
+Measurements, annotations and saved views placed on the preview of a large LAS
+or LAZ are held for that file when its index does not complete, and closing
+every scan keeps them. When the same file opens, they are placed after you
+confirm it is the same file; if you decline, they stay held. The recovery
+journal keeps the saved views with the other held work. It leaves the views out
+when the entry would pass its size limit, and the recovery notice says how many.
+Undo does not bring back a
+measurement deleted on the preview once the preview has ended. Save session
+leaves held work out, and says so, while the open scan has no recorded identity,
+as with a streamed scan alone.
+
+Beside a static layer, work picked on a LAS or LAZ streamed from disk belongs to
+the streamed scan. A session keeps it. Measurement exports and reports leave it
+out until the other scans are closed. The two scans are not placed in one frame,
+so a measurement with points on both states no figure, and a saved session
+leaves it out and says so. Importing that session with only the streamed scan
+open places the streamed scan's work. The other scan's work and saved views are
+held for it, and its coordinate system and view are not applied.
+
+The camera and the clip box each belong to the scan they were set on: the
+streamed scan if one is open at the time, else the active layer. A camera moved
+to an annotation, a measurement or a result belongs to the scan of that item,
+one that focused a picked point to the scan of the point, and one a saved view
+restores to the scan of the view. It stays on that scan while you orbit, pan or
+zoom, until you make another layer active, frame the scans, choose a standard
+view, or go to an item or a point of another scan. A clip box made from a
+box measurement belongs to the scan its corners were picked on. With corners on
+two scans it moves only when both move alike; else it stays, and a message says
+so. A saved view keeps the scan of its camera and the scan of its clip box, and
+so does a session file. When either scan is closed at the time of the save, the
+current scan is recorded for it. A file keeps only the first scan of a clip box
+with corners on two. An annotation whose pin is moved to a point of another scan
+belongs to that scan, and so does the camera view saved with it. When that scan
+is then drawn from another origin, the view moves with it. A new annotation
+placed on that scan saves its own view.
+
+The camera and the clip box of a file that records no scan for them belong to
+the scan its summary names, which is the streamed scan if one was open. What
+belongs to a scan that is not open is not applied, and the import names the
+scan. The coordinate system, the filters, the reference plane and the flight
+path belong to the summary's scan. A view waits until the scan of its camera and
+the scan of its clip box are both open. A view of a closed layer is left out of
+a saved session, with a notice, when the layers that remain cannot place it.
+
+A session is matched to its own scan among the open ones, whether that scan is
+active or beside a streamed one. When only another file of that name is open, the
+import says so and the session waits. One session waits at a time, and the import
+that replaces it names it.
+
+Importing a session replaces work an earlier import left waiting for a scan. The
+import says how many items it replaced.
+
+A session saved by OLV 0.7.2 or earlier does not record the scan of a view. Its
+views, camera and clip box are read as those of the scan its summary names, or
+of an open layer that shares that scan's frame. A view made on a static layer
+beside a streamed scan is therefore placed as a view of the streamed scan, and
+can be off by the distance between the two origins. When the streamed scan is not
+open, these views are left out and the import says so.
+
+In such a file, a measurement made while a scan was streamed beside layers may
+not say which of them it is on. It is placed only when the same scans are open in
+the same order, where it reads as work of the active layer; else it is left out
+and the import says so. The same holds for a note that names no file.
+
+A session imported with no scan open waits for its scan. Until a scan opens, Save
+session and the recovery copy are refused; the imported file keeps the work.
+
 A streamed scan is matched to held work by name, point count (within 0.5%) and
 extent (within 1%), which does not prove it is the same file, so you are asked
-first unless the browser holds the file and its SHA-256 matches. 3D Tiles and
-LAS or LAZ streamed from disk are not checked.
+first unless the browser holds the file and its SHA-256 matches. Work placed on a
+preview is also matched by name, declared point count and a fingerprint of the
+start and end of the file, because the finished scan of a truncated file, or of
+one with no usable header bounds, states another count or extent. 3D Tiles are
+not checked, and LAS or LAZ streamed from disk is checked only against work
+placed on its preview or, beside a static layer, on the streamed scan.
 
 #### Coordinate system in a session
 
 A session restores a coordinate system only when its author confirmed it, and
 only for this visit unless you choose Keep. It replaces a different CRS or unit
-in the file only when the open scan strongly matches the session's scan. A
+in the file only when the open scan strongly matches the session's scan. With
+several scans open it applies to the session's scan alone. A
 projected CRS over a file that declares a geographic one, or the reverse, is not
 applied; any other conflict of CRS, unit or up axis refuses the whole session.
+
+A coordinate system picked for a layer, or carried by a session, can change where
+that layer is drawn among the others. Its measurements, annotations and saved
+views keep their survey positions and move with it. A measurement with points on
+that layer and on another does not move; a message counts them.
 
 #### Review packages and attachments
 
@@ -881,8 +1003,8 @@ attachments, a comparison whose scans are not both in the package, and an image
 layer over 512 MiB are left out and listed in the preview.
 
 Attachments are PNG, JPEG, WebP or PDF, up to 50 MiB each and 20 per
-annotation. Their bytes are held only while the scan is open, and a session
-file keeps only their name, type, size and SHA-256. See
+annotation. Their bytes are held only while the scan is open or its work is held
+after a preview, and a session file keeps only their name, type, size and SHA-256. See
 [usage.md](usage.md#review-packages).
 
 ### Browsers and hosting
@@ -897,6 +1019,8 @@ macOS, Android and ChromeOS browsers, and real touch devices, are not tested.
   slowly. A browser that masks the renderer name gives no notice.
 - A lost WebGPU device needs a reload.
 - A trackpad pinch in Safari on macOS has not been checked on a device.
+- Measurement points and notes are placed on the scan with a mouse, pen or
+  touch. There is no keyboard way to place them.
 - A Windows 2-in-1 or ChromeOS convertible used by touch keeps the smaller
   desktop controls.
 - Downloads inside in-app browsers may not save. An in-app browser the user

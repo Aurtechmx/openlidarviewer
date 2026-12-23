@@ -27,6 +27,8 @@ import {
   type ViewStateBundle,
 } from '../io/viewState';
 
+import type { StoredView } from './appContext';
+import type { SceneScans } from './sceneFollow';
 import type { ViewBookmarksService } from './viewBookmarks';
 import type { RenderingState } from '../ui/Inspector';
 import { labelOverlayCap } from '../render/measure/labelOverlayCap';
@@ -113,7 +115,7 @@ export interface ViewStateCoordinatorDeps {
   classLegend: ViewStateClassLegend;
   clipPanel: ViewStateClipPanel;
   /** The saved-view list service; only the read/append operations are used. */
-  bookmarks: Pick<ViewBookmarksService, 'add' | 'get' | 'names'>;
+  bookmarks: Pick<ViewBookmarksService, 'add' | 'get' | 'names'> & Partial<Pick<ViewBookmarksService, 'scanOf'>>;
   /** Whether a scan is on stage — the same predicate that gates the tool shortcuts. */
   hasScan: () => boolean;
   /** The active static scan id, or null when none / streaming. */
@@ -124,6 +126,12 @@ export interface ViewStateCoordinatorDeps {
   onElevationFilterRestored: (range: [number, number]) => void;
   /** Record a restored intensity window back onto the shell's tracked state. */
   onIntensityFilterRestored: (range: [number, number]) => void;
+  /** Called before and after a restore sets the camera and the clip box, the second time with the scans they are on (`sceneFollow.ts`). */
+  followScene?: (on?: SceneScans) => void;
+  /** The scans the camera and the clip box are on, which a saved view records. */
+  sceneScans?: () => SceneScans;
+  /** A restore set the colour mode: the Colour by chips and their caption follow the viewer. */
+  onColorModeRestored?: () => void;
   /** The sun shading settings. Absent: the shared `sunShadingSession`. */
   sunShading?: {
     settings(): SessionSunShading | null;
@@ -135,8 +143,8 @@ export interface ViewStateCoordinatorDeps {
 export interface ViewStateCoordinator {
   /** Capture the live scene as a restorable bundle (unset fields pruned). */
   capture(): ViewStateBundle;
-  /** Apply a bundle through the ordered sinks — camera strictly last. */
-  apply(vs: ViewStateBundle): void;
+  /** Apply a bundle through the ordered sinks, camera strictly last. `layerId` and `clipLayerId` are the open layers its camera and its clip box are on; null is the current scan. */
+  apply(vs: ViewStateBundle, layerId?: string | null, clipLayerId?: string | null): void;
   /** Capture the current viewpoint AND display state as a named saved view. */
   saveCurrentView(): void;
   /** Push the saved-view names to whichever panel is currently shown. */
@@ -207,7 +215,23 @@ export function createViewStateCoordinator(
    * so identical point MEMBERSHIP is not guaranteed, only the same
    * camera/clip/colour/filter state over whatever is resident.
    */
-  function apply(vs: ViewStateBundle): void {
+  function apply(vs: ViewStateBundle, layerId?: string | null, clipLayerId = layerId): void {
+    const on = (id: string | null | undefined): StoredView['scan'] => (id ? deps.bookmarks.scanOf?.(id) : undefined);
+    const clip = on(clipLayerId);
+    onScans({ camera: on(layerId), clip: clip && [clip] }, vs, () => applyBundle(vs));
+  }
+
+  /** Run `restore`, which sets what `vs` holds of the camera and the clip box, on the scans `on` names. */
+  function onScans(on: SceneScans, vs: Pick<ViewStateBundle, 'camera' | 'clip'>, restore: () => void): void {
+    deps.followScene?.();
+    restore();
+    deps.followScene?.({ ...(vs.camera ? { camera: on.camera } : {}), ...(vs.clip ? { clip: on.clip } : {}) });
+  }
+
+  /** The scans of a saved view. */
+  const scansOf = (v: StoredView): SceneScans => ({ camera: v.scan, clip: v.clipScans ?? (v.scan ? [v.scan] : null) });
+
+  function applyBundle(vs: ViewStateBundle): void {
     const viewer = deps.getViewer();
     applyViewStateInOrder(vs, {
       render: (r) => {
@@ -244,6 +268,7 @@ export function createViewStateCoordinator(
         if (viewer.streamingCloud?.availableColorModes().some((available) => available === mode)) {
           viewer.setStreamingColorMode(mode);
         }
+        deps.onColorModeRestored?.();
       },
       classFilter: (codes) => {
         // v5 — re-apply the saved class-visibility filter. The panel re-renders
@@ -314,12 +339,15 @@ export function createViewStateCoordinator(
      */
     saveCurrentView(): void {
       const { camera, ...rest } = capture();
+      const on = deps.sceneScans?.();
       // `getCameraState` (not the bare pose) so a non-default FOV or nav mode is
       // part of what the view restores; the empty-state fallback keeps the old
       // bare-pose behaviour when no scan gates the capture.
       deps.bookmarks.add({
         pose: camera ?? deps.getViewer().getCameraPose(),
         state: buildViewState(rest),
+        ...(on?.camera !== undefined ? { scan: on.camera } : {}),
+        ...(on?.clip !== undefined ? { clipScans: on.clip ?? [] } : {}),
       });
       refreshViewsUi();
     },
@@ -332,12 +360,14 @@ export function createViewStateCoordinator(
         // A pre-v7 (camera-only) view keeps its exact old behaviour: glide the
         // pose and touch nothing else — not even the FOV, which the richer
         // applyCameraState path would reset to the default.
-        deps.getViewer().applyCameraPose(view.pose);
+        onScans(scansOf(view), { camera: view.pose }, () => deps.getViewer().applyCameraPose(view.pose));
         return;
       }
       // Full restore through the one apply path; the pose rides as the bundle's
       // camera so the orchestrator applies it LAST.
-      apply({ ...view.state, camera: view.pose });
+      const { state } = view;
+      const vs = { ...state, camera: view.pose };
+      onScans(scansOf(view), vs, () => applyBundle(vs));
     },
   };
 }

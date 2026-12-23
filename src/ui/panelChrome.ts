@@ -412,6 +412,37 @@ function liftAboveNavbar(root: HTMLElement): void {
   root.setAttribute('data-lifted', '');
 }
 
+/** The card of every open modal dialog. 40-inspector.css places the toast by the same selector. */
+const OPEN_DIALOG = ':not(.olv-hidden, .olv-bc-hidden) > [aria-modal="true"]';
+
+const openDialogs = (): Element[] =>
+  typeof document.querySelectorAll === 'function' ? [...document.querySelectorAll(OPEN_DIALOG)] : [];
+
+/** How long after a message a dialog still counts as opening with it, in milliseconds. */
+const OPENS_WITH_MS = 100;
+
+/**
+ * Whether an open dialog holds the toast out of sight: a suggestion always, a
+ * plain message when it was up before the dialog and has no room beside it. A
+ * message raised over a dialog, or with one, is about it and stays (`over`).
+ * The style sheet hides the toast over a dialog unless `data-clear` is set.
+ */
+function heldByDialog(toast: HTMLElement, suggestion: boolean, over: boolean): boolean {
+  const dialogs = openDialogs();
+  if (dialogs.length === 0) {
+    delete toast.dataset.clear;
+    return false;
+  }
+  const t = toast.getBoundingClientRect();
+  const held = suggestion || (!over && dialogs.some((dialog) => {
+    const d = dialog.getBoundingClientRect();
+    return t.left < d.right && t.right > d.left && t.top < d.bottom && t.bottom > d.top;
+  }));
+  if (held) delete toast.dataset.clear;
+  else toast.dataset.clear = '';
+  return held;
+}
+
 export function createToastHost(host: () => HTMLElement = () => document.body): ToastHost {
   let root: HTMLElement | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -475,30 +506,58 @@ export function createToastHost(host: () => HTMLElement = () => document.body): 
     }
     root.classList.add('olv-visible');
     const shown = root;
+    const suggestion = actions.length > 0;
+    let over = openDialogs().length > 0;
     // One transient card at a time, and the toast's timer starts only once it
     // is on screen (transientLane.ts). On a phone a passive notice waits its
     // turn; on a larger screen the toast takes the front from the first-use
     // hint, which returns after it.
     const lane = appTransientLane();
-    lane.claim(shown, () => {
+    const onFront = (): void => {
       if (timer !== null) clearTimeout(timer);
       liftAboveNavbar(shown);
-      timer = setTimeout(() => {
+      // Only the time on screen counts: a dialog can hold the toast out of sight.
+      heldByDialog(shown, suggestion, over);
+      // Stays readable if a dialog opens with it, until the first check below.
+      if (!suggestion) shown.dataset.clear = '';
+      let left = suggestion ? 8000 : 6000;
+      let step = OPENS_WITH_MS;
+      const tick = (): void => {
+        const open = openDialogs().length > 0;
+        over = open && (over || step === OPENS_WITH_MS);
+        if (!heldByDialog(shown, suggestion, over)) left -= step;
+        if (left > 0) {
+          step = step === OPENS_WITH_MS ? 500 - OPENS_WITH_MS : 500;
+          timer = setTimeout(tick, step);
+          return;
+        }
         timer = null;
         cancelHide = hideWhenFocusLeaves(shown, () => hide(shown));
-      }, actions.length > 0 ? 8000 : 6000);
-    }, {
-      // A tool hint the user asked for takes the front; a passive notice
-      // waits its turn.
-      first: first || !lane.active(),
+      };
+      timer = setTimeout(tick, step);
+    };
+    // Sent back behind the Project card: the timer stops, so the toast is
+    // not dropped while it waits, and restarts when it returns.
+    const onBack = (): void => {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+    };
+    lane.claim(shown, onFront, {
+      // A tool hint the user asked for takes the front, and so does a message
+      // raised over an open dialog; a passive notice waits its turn, and so
+      // does a suggestion, which the dialog hides.
+      first: first || (over && !suggestion) || !lane.active(),
       allLayouts: true,
-      // Sent back behind the Project card: the timer stops, so the toast is
-      // not dropped while it waits, and restarts when it returns.
-      onBack: () => {
-        if (timer !== null) clearTimeout(timer);
-        timer = null;
-      },
+      onBack,
     });
+    if (suggestion || lane.front() === shown) return;
+    // A message waiting behind another card takes the front when a dialog
+    // opens with it. Reaching the front earlier replaces this timer.
+    timer = setTimeout(() => {
+      timer = null;
+      over = openDialogs().length > 0;
+      if (over) lane.claim(shown, onFront, { first: true, allLayouts: true, onBack });
+    }, OPENS_WITH_MS);
   }
 }
 

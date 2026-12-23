@@ -73,11 +73,29 @@ describe('review panel survey order', () => {
         lines: ['Before scan recorded 2024-03-01 UTC (from the GPS time of its points).', 'After scan recorded 2023-02-14 UTC (from the GPS time of its points).', warning],
       },
     });
-    expect(findContaining(root, 'Before scan recorded 2024-03-01 UTC')).toBeTruthy();
-    expect(findContaining(root, 'After scan recorded 2023-02-14 UTC')).toBeTruthy();
+    expect(findContaining(root, 'recorded 2024-03-01 UTC (from the GPS time of its points)')).toBeTruthy();
+    expect(findContaining(root, 'recorded 2023-02-14 UTC (from the GPS time of its points)')).toBeTruthy();
     const para = (text: string) => root.querySelectorAll('p').find((p) => (p.textContent ?? '').includes(text));
     expect(para('gains and losses are reversed')?.className).toBe('olv-review-bad');
-    expect(para('Before scan recorded')?.className ?? '').toBe('');
+  });
+
+  it('prints the GPS time date once, in the line of its scan, beside a typed date', async () => {
+    const lines = ['Before scan recorded 2021-03-17 UTC (from the GPS time of its points).', 'Survey order not checked: the after scan has no GPS time.'];
+    const root = await make({
+      ...comparison,
+      before: { ...comparison.before, acquired: null }, after: { ...comparison.after, acquired: null },
+      surveyOrder: { status: 'not-checked', beforeRecorded: { firstDay: '2021-03-17', lastDay: '2021-03-17' }, afterRecorded: null, lines },
+    });
+    const text = (root.textContent ?? '').replace(/ +/g, ' ');
+    expect(text).toContain(`Before: ${comparison.before.name}, recorded 2021-03-17 UTC (from the GPS time of its points)`);
+    expect(text).toContain(`After: ${comparison.after.name}, acquisition date not given`);
+    expect(text.split('2021-03-17')).toHaveLength(2);
+    expect(text).toContain('Survey order not checked: the after scan has no GPS time.');
+    const typed = await make({
+      ...comparison, before: { ...comparison.before, acquired: '2021-03-18' },
+      surveyOrder: { status: 'not-checked', beforeRecorded: { firstDay: '2021-03-17', lastDay: '2021-03-17' }, afterRecorded: null, lines },
+    });
+    expect(typed.textContent).toContain('acquired 2021-03-18, recorded 2021-03-17 UTC (from the GPS time of its points)');
   });
 
   it('adds nothing for a package without a survey order', async () => {

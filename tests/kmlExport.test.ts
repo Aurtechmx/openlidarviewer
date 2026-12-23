@@ -8,7 +8,12 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import proj4 from 'proj4';
+import { epsgToProj4 } from '../src/convert/epsg';
+import { trueNorthFromGridDeg } from '../src/export/sheetKit/trueNorth';
+import { trueBearingFromGrid } from '../src/render/measure/format';
 import { buildKml, type KmlExportInput, type KmlViewpoint, kmlAltitudeMode } from '../src/export/kmlExport';
+import { resolveLocalToLonLat } from '../src/export/lonLatMapper';
 import type { Annotation } from '../src/render/annotate/types';
 import type { Measurement } from '../src/render/measure/types';
 
@@ -156,6 +161,128 @@ describe('buildKml — coordinates', () => {
   });
 });
 
+describe('a saved view keeps its camera angles', () => {
+  /** The written heading and tilt of a view from `position` to `target`, both offsets from a point in a UTM zone. */
+  const angles = (epsg: number, lon: number, lat: number, position: [number, number, number], target: [number, number, number], over: Partial<KmlExportInput> = {}) => {
+    const utm = proj4(epsgToProj4(epsg)!);
+    const [x, y] = utm.forward([lon, lat]);
+    const kml = buildKml(input({
+      annotations: [], measurements: [], viewpoints: [{ name: 'V', position, target }],
+      toLonLat: ([dx, dy, z]) => [...utm.inverse([x! + dx, y! + dy]), z] as [number, number, number], ...over,
+    }));
+    return { heading: Number(/<heading>(.*?)<\/heading>/.exec(kml)![1]), tilt: Number(/<tilt>(.*?)<\/tilt>/.exec(kml)![1]), x: x!, y: y! };
+  };
+
+  it.each([
+    ['north', [0, -100, 100], 0], ['east', [-100, 0, 100], 90], ['south', [0, 100, 100], 180], ['west', [100, 0, 100], 270],
+  ] as const)('looking %s and down at 45 degrees', (_n, position, heading) => {
+    expect(angles(32612, -111, 40, [...position], [0, 0, 0])).toMatchObject({ heading, tilt: 45 });
+  });
+
+  it('looking straight down is tilt 0', () => {
+    expect(angles(32612, -111, 40, [0, 0, 100], [0, 0, 0])).toMatchObject({ heading: 0, tilt: 0 });
+    // The orbit camera stops a hair short of the pole, which still gives it a direction.
+    expect(angles(32612, -111, 40, [-1e-4, 0, 100], [0, 0, 0])).toMatchObject({ heading: 90, tilt: 0 });
+  });
+
+  it('a view along or above the horizon is tilt 90', () => {
+    expect(angles(32612, -111, 40, [0, -100, 0], [0, 0, 0]).tilt).toBe(90);
+    expect(angles(32612, -111, 40, [0, -100, 0], [0, 0, 80]).tilt).toBe(90);
+    expect(angles(32612, -111, 40, [0, 0, 0], [0, 0, 80]).tilt).toBe(90);
+  });
+
+  it.each([[32612, -108.2, 40], [32612, -113.8, 40], [32712, -108.2, -40]])('the heading is from true north: EPSG:%i at %f, %f', (epsg, lon, lat) => {
+    const a = angles(epsg, lon, lat, [-100, 0, 100], [0, 0, 0]);
+    const convergence = trueNorthFromGridDeg(epsg, a.x, a.y)!;
+    expect(Math.abs(convergence)).toBeGreaterThan(1.5);
+    expect(a.heading).toBeCloseTo(trueBearingFromGrid(90, convergence), 1);
+  });
+
+  it.each([[1, 270], [50, 270], [-1, 90]])('a target 1 m inside longitude 180 with the eye %i m east has heading %i', (dx, heading) => {
+    const mapper = resolveLocalToLonLat({ kind: 'projected', epsg: 32660, name: 'WGS 84 / UTM zone 60N', linearUnit: 'metre', linearUnitToMetres: 1 } as never, [833900, 0, 0]);
+    if (!mapper.ok) throw new Error(mapper.reason);
+    const kml = buildKml(input({ annotations: [], measurements: [], viewpoints: [{ name: 'V', position: [dx, 0, 10], target: [0, 0, 0] }], toLonLat: mapper.map }));
+    expect(Number(/<heading>(.*?)<\/heading>/.exec(kml)![1])).toBeCloseTo(heading, 0);
+  });
+
+  describe('beside longitude 180 in a projection that wraps the longitude', () => {
+    /** A view from `dx` map units east of the target, which lies at `lon`, `lat`. */
+    const angles = (epsg: number, lon: number, lat: number, dx: number) => {
+      const [x, y] = proj4(epsgToProj4(epsg)!).forward([lon, lat]);
+      const mapper = resolveLocalToLonLat({ kind: 'projected', epsg, name: `EPSG:${epsg}`, linearUnit: 'metre', linearUnitToMetres: 1 } as never, [x!, y!, 0]);
+      if (!mapper.ok) throw new Error(mapper.reason);
+      const kml = buildKml(input({ annotations: [], measurements: [], viewpoints: [{ name: 'V', position: [dx, 0, 10], target: [0, 0, 0] }], toLonLat: mapper.map }));
+      const read = (tag: string): number => Number(new RegExp(`<${tag}>(.*?)</${tag}>`).exec(kml)![1]);
+      return { heading: read('heading'), tilt: read('tilt'), range: read('range') };
+    };
+
+    it.each([
+      [3857, 179.99999, 1, 0.5, 270], [3857, -179.99999, 1, -0.5, 90],
+      [2193, 179.99999, -40, 0.5, 270], [2193, -179.99999, -40, -0.5, 90],
+    ])('EPSG:%i, target at %f, %f with the eye %f units east has heading %i', (epsg, lon, lat, dx, heading) => {
+      // Grid north of EPSG:2193 is 4.5 degrees from true north there.
+      expect(Math.abs(angles(epsg, lon, lat, dx).heading - heading)).toBeLessThan(5);
+    });
+
+    it.each([[3857, 1], [2193, -40]])('EPSG:%i: an eye across the meridian keeps its heading, tilt and range', (epsg, lat) => {
+      const across = angles(epsg, 179.99999, lat, 50);
+      const inland = angles(epsg, 179.9, lat, 50);
+      expect(across.heading).toBeCloseTo(inland.heading, 0);
+      expect(across.tilt).toBeCloseTo(inland.tilt, 0);
+      expect(across.range).toBeCloseTo(inland.range, 0);
+    });
+  });
+
+  it('a step that leaves the range on both sides falls back to the eye-to-target offset', () => {
+    const toLonLatNarrow = ([x, y, z]: readonly [number, number, number]): [number, number, number] => {
+      if (Math.abs(x) > 20) throw new Error('outside');
+      return [x / 111_320, y / 111_320, z];
+    };
+    const kml = buildKml(input({ annotations: [], measurements: [], viewpoints: [{ name: 'V', position: [-10, 0, 10], target: [0, 0, 0] }], toLonLat: toLonLatNarrow }));
+    expect(kml).toContain('<heading>90</heading>');
+  });
+
+  it('heights in feet over metres horizontally are converted', () => {
+    expect(angles(32612, -111, 40, [0, -100, 100 / 0.3048], [0, 0, 0], { verticalUnitToMetres: 0.3048 }).tilt).toBe(45);
+  });
+
+  describe('the range is the eye-to-target distance in metres', () => {
+    const range = (position: [number, number, number], over: Partial<KmlExportInput> = {}) => {
+      const metresPerDegree = 111_320;
+      const kml = buildKml(input({
+        annotations: [], measurements: [], viewpoints: [{ name: 'V', position, target: [0, 0, 0] }],
+        toLonLat: ([x, y, z]) => [10 + x / metresPerDegree, y / metresPerDegree, z], ...over,
+      }));
+      return Number(/<range>(.*?)<\/range>/.exec(kml)![1]);
+    };
+
+    it('combines the plan distance and the height difference', () => {
+      // 300 across and 400 up: 500, within the 1 % the length of a degree varies.
+      expect(Math.abs(range([300, 0, 400]) - 500)).toBeLessThan(3);
+    });
+
+    it('converts heights in feet', () => {
+      expect(range([0, 0, 1000], { verticalUnitToMetres: 0.3048 })).toBeCloseTo(304.8, 6);
+      expect(range([0, 0, 1000], { unitToMetres: 0.3048 })).toBeCloseTo(304.8, 6);
+    });
+
+    it('is a number when the vertical unit cannot be read, and at least 1 m', () => {
+      expect(range([0, 0, 1000], { verticalUnitToMetres: Number.NaN, verticalScaleInvalid: true })).toBe(1000);
+      expect(range([0, 0, 0])).toBe(1);
+    });
+  });
+
+  it('a scan in longitude and latitude', () => {
+    const kml = buildKml(input({
+      annotations: [], measurements: [], geographic: true, toLonLat: (p) => [10 + p[0], 60 + p[1], p[2]],
+      viewpoints: [{ name: 'V', position: [-0.002, -0.001, 0], target: [0, 0, 0] }],
+    }));
+    // At 60 degrees north a degree of longitude is half as long as one of latitude.
+    expect(Number(/<heading>(.*?)<\/heading>/.exec(kml)![1])).toBeCloseTo(45, 0);
+    expect(kml).toContain('<tilt>90</tilt>');
+  });
+});
+
 describe('buildKml — polygon styling', () => {
   // A <Polygon> with no <PolyStyle> is drawn with the reader's default, which in
   // Google Earth is an opaque white fill that hides the map. The export declares
@@ -188,6 +315,34 @@ describe('buildKml — measured values', () => {
   it('reports raw metres for a metric scan (unitToMetres = 1)', () => {
     const kml = buildKml(input({ annotations: [], viewpoints: [], measurements: [polyline], verticalDatum: 'EPSG:5773', verticalUnitToMetres: 1 }));
     expect(kml).toContain('length_m=20');
+  });
+});
+
+describe('buildKml: a scan whose unit is not verified', () => {
+  const volume = {
+    ...area, id: 'v', kind: 'volume', points: [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]],
+    volume: { cut: 2, fill: 10, net: 8, referenceZ: 0, footprintArea: 100, pointsInPolygon: 100, densityNative: 1, confidence: 'medium' },
+  } as unknown as Measurement;
+  const written = (over: Partial<KmlExportInput>): string => buildKml(input({ annotations: [], viewpoints: [], measurements: [volume], unitLabel: 'source units (scale unverified)', ...over }));
+
+  it('names the figures by their source-unit keys', () => {
+    const kml = written({ unitsVerified: false });
+    expect(kml).toContain('area_source2=100, cut_source3=2, fill_source3=10, net_source3=8');
+    expect(kml).not.toMatch(/_m[23]?\b/);
+  });
+
+  it('names the figures that are not resolved by the same keys', () => {
+    const kml = written({ unitsVerified: false, positionSteps: () => ({ x: 50, y: 50, z: 50 }) });
+    expect(kml).toMatch(/area_source2, cut_source3, fill_source3, net_source3 not resolved/);
+    expect(kml).not.toMatch(/_m[23]?\b/);
+  });
+
+  it('keeps the source values when a height factor is known', () => {
+    expect(written({ unitsVerified: false, verticalUnitToMetres: 0.3048 })).toContain('cut_source3=2,');
+  });
+
+  it('keeps the metre keys when the unit is verified', () => {
+    expect(written({ unitsVerified: true, unitLabel: 'm' })).toContain('Measured (m): area_m2=100, cut_m3=2');
   });
 });
 

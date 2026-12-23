@@ -16,7 +16,7 @@ import {
   heightLabel,
   makeHeight,
 } from '../geo/height';
-import { spatialContextFrom } from '../geo/SpatialContext';
+import { mercatorGridOfContext, spatialContextFrom } from '../geo/SpatialContext';
 import { UNIT_FACTORS } from '../units/units';
 
 /**
@@ -135,14 +135,17 @@ export function worldCoordLabels(crs: ResolvedCrs | undefined): WorldCoordLabels
   // horizontal linear unit by default, but a CRS with a DISTINCT declared
   // vertical unit (e.g. metre easting/northing over a foot height) now reports
   // the elevation in its own unit rather than inheriting the horizontal one.
+  // A Mercator grid's metre is not a ground metre, so its Easting and Northing
+  // name no unit; the elevation keeps its own.
   const suffix = linearAxisSuffix(ctx.linearUnit);
+  const planUnit = mercatorGridOfContext(ctx) === null ? suffix : '';
   return {
     heading: `World (${ctx.crsName})`,
     x: 'Easting',
     y: 'Northing',
     z: 'Elevation',
-    xUnit: suffix,
-    yUnit: suffix,
+    xUnit: planUnit,
+    yUnit: planUnit,
     zUnit: verticalAxisSuffix(ctx.verticalUnitToMetres, suffix),
   };
 }
@@ -167,11 +170,12 @@ export function probeCoordText(p: { readonly x: number; readonly y: number; read
 /**
  * The camera distance with its unit. The distance is measured in render units,
  * which are the source's linear units, so it carries a real unit only on a
- * projected CRS whose linear unit is known; otherwise it says "render units".
+ * projected CRS whose linear unit is known and is a ground unit; otherwise it
+ * says "render units".
  */
 export function cameraDistanceText(distance: number, crs: ResolvedCrs | undefined): string {
   const ctx = spatialContextFrom(crs);
-  const known = ctx.kind === 'projected' || ctx.kind === 'geocentric' || (ctx.kind === 'local' && ctx.linearUnitKnown);
+  const known = (ctx.kind === 'projected' && mercatorGridOfContext(ctx) === null) || ctx.kind === 'geocentric' || (ctx.kind === 'local' && ctx.linearUnitKnown);
   const suffix = known ? linearAxisSuffix(ctx.linearUnit) : '';
   return suffix ? `${distance}${suffix}` : `${distance} render units`;
 }
@@ -557,8 +561,10 @@ export function pointInfoCopyText(
 function framedCoordLines(info: PointInfo, crs: ResolvedCrs | undefined): string[] {
   const l = worldCoordLabels(crs);
   const georef = crs !== undefined && crs.kind !== 'local' && crs.kind !== 'unknown';
+  // A resolved name can already carry its code ("UTM 15N (EPSG:6344)").
+  const code = typeof crs?.epsg === 'number' && !new RegExp(`\\bEPSG:${crs.epsg}\\b`).test(crs.name) ? ` (EPSG:${crs.epsg})` : '';
   return [
-    ...(georef ? [`CRS: ${crs.name}${typeof crs.epsg === 'number' ? ` (EPSG:${crs.epsg})` : ''}`] : []),
+    ...(georef ? [`CRS: ${crs.name}${code}`] : []),
     `${l.x}: ${info.x}${l.xUnit}`,
     `${l.y}: ${info.y}${l.yUnit}`,
     `${heightRowLabel(crs)}: ${info.z}${l.zUnit}`,

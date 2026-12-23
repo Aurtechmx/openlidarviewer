@@ -1,0 +1,256 @@
+{
+ "protocolId": "PROTO-VOL-CELL-PRISM-GEOS",
+ "basePercentile": 0.05,
+ "cases": [
+  {
+   "id": "V-LA03",
+   "source": "OLV-DS-054-SCANCMP-LA03",
+   "upAxis": "z",
+   "origin": [
+    -744270,
+    -1036245,
+    310
+   ],
+   "base": 310,
+   "horizontalUnitToMetres": 1,
+   "verticalUnitToMetres": 1,
+   "curvature": "no three-by-three block of whole cells, so no curvature model exists",
+   "polygon": [
+    [
+     -744278.626,
+     -1036292.31,
+     310
+    ],
+    [
+     -744277.821,
+     -1036263.652,
+     310
+    ],
+    [
+     -744292.746,
+     -1036263.124,
+     310
+    ],
+    [
+     -744294.405,
+     -1036291.752,
+     310
+    ]
+   ],
+   "points": 145,
+   "cells": 28,
+   "cutCells": 18,
+   "roundingBoundM3": 0.00154
+  },
+  {
+   "id": "V-ESTONIA",
+   "source": "EST-ELB-TAVA-2020",
+   "upAxis": "z",
+   "origin": [
+    70,
+    70,
+    8
+   ],
+   "base": 6,
+   "horizontalUnitToMetres": 1,
+   "verticalUnitToMetres": 1,
+   "curvature": "no three-by-three block of whole cells, so no curvature model exists",
+   "polygon": [
+    [
+     79.202,
+     46.493,
+     6
+    ],
+    [
+     78.948,
+     85.387,
+     6
+    ],
+    [
+     74.849,
+     85.369,
+     6
+    ],
+    [
+     74.895,
+     46.473,
+     6
+    ]
+   ],
+   "points": 733,
+   "cells": 132,
+   "cutCells": 70,
+   "roundingBoundM3": 0.00086
+  },
+  {
+   "id": "V-CONCAVE-USFT",
+   "source": "generated",
+   "upAxis": "z",
+   "origin": [
+    600050,
+    1500040,
+    250
+   ],
+   "base": 249.6,
+   "horizontalUnitToMetres": 0.3048006096012192,
+   "verticalUnitToMetres": 1,
+   "curvature": "no three-by-three block of whole cells, so no curvature model exists",
+   "polygon": [
+    [
+     600006.505,
+     1500008.347,
+     249.6
+    ],
+    [
+     600090.157,
+     1500010.804,
+     249.6
+    ],
+    [
+     600087.763,
+     1500020.032,
+     249.6
+    ],
+    [
+     600017.001,
+     1500018.551,
+     249.6
+    ],
+    [
+     600015.08,
+     1500071.21,
+     249.6
+    ],
+    [
+     600004.632,
+     1500070.437,
+     249.6
+    ]
+   ],
+   "points": 509,
+   "cells": 103,
+   "cutCells": 70,
+   "roundingBoundM3": 0.00053
+  },
+  {
+   "id": "V-YUP-FT",
+   "source": "generated",
+   "upAxis": "y",
+   "origin": [
+    0,
+    12,
+    0
+   ],
+   "base": 12.25,
+   "horizontalUnitToMetres": 0.3048,
+   "verticalUnitToMetres": 0.3048,
+   "curvature": "no three-by-three block of whole cells, so no curvature model exists",
+   "polygon": [
+    [
+     38.795,
+     12.25,
+     -8.018
+    ],
+    [
+     -37.052,
+     12.25,
+     -9.647
+    ],
+    [
+     -37.216,
+     12.25,
+     -3.326
+    ],
+    [
+     38.613,
+     12.25,
+     -0.969
+    ]
+   ],
+   "points": 156,
+   "cells": 34,
+   "cutCells": 34,
+   "roundingBoundM3": 0.000505
+  },
+  {
+   "id": "V-TERRACE",
+   "source": "generated",
+   "upAxis": "z",
+   "origin": [
+    1020,
+    2018,
+    50
+   ],
+   "base": 50,
+   "horizontalUnitToMetres": 1,
+   "verticalUnitToMetres": 1,
+   "curvature": "the points of a cell share one height, and the product holds a cell to the range of its own heights",
+   "polygon": [
+    [
+     1004.378,
+     2003.817,
+     50
+    ],
+    [
+     1034.824,
+     2004.158,
+     50
+    ],
+    [
+     1035.775,
+     2030.218,
+     50
+    ],
+    [
+     1007.844,
+     2030.597,
+     50
+    ]
+   ],
+   "points": 915,
+   "cells": 164,
+   "cutCells": 48,
+   "roundingBoundM3": 0.000799
+  },
+  {
+   "id": "V-PLANE",
+   "source": "generated",
+   "upAxis": "z",
+   "origin": [
+    3008,
+    4006,
+    20
+   ],
+   "base": 20.1,
+   "horizontalUnitToMetres": 1,
+   "verticalUnitToMetres": 1,
+   "curvature": "the cell medians lie on a plane, whose second differences are zero",
+   "polygon": [
+    [
+     3000,
+     4000,
+     20.1
+    ],
+    [
+     3017,
+     4000,
+     20.1
+    ],
+    [
+     3017,
+     4012.8,
+     20.1
+    ],
+    [
+     3000,
+     4012.8,
+     20.1
+    ]
+   ],
+   "points": 340,
+   "cells": 63,
+   "cutCells": 15,
+   "roundingBoundM3": 0.000603
+  }
+ ]
+}

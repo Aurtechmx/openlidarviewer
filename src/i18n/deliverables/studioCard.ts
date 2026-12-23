@@ -14,7 +14,16 @@
  */
 import type { ExportLanguage } from '../languages';
 import { DERIVED_COLOR_NOTE, CLASSIFICATION_COLOR_NOTE } from '../../render/colorModeProvenance';
-import { GEOCENTRIC_REASON, WEB_MERCATOR_REASON } from '../../geo/CrsValidation';
+import { GEOCENTRIC_REASON, mercatorGridReason, type MercatorGrid } from '../../geo/CrsValidation';
+
+/** The refusal of each Mercator grid whose metres are not ground metres, worded by `text` with the grid's name in it. */
+const mercatorReasons = (text: (grid: MercatorGrid) => string) => ({
+  [mercatorGridReason('Mercator')]: text('Mercator'),
+  [mercatorGridReason('Web Mercator')]: text('Web Mercator'),
+  [mercatorGridReason('World Mercator')]: text('World Mercator'),
+  [mercatorGridReason('PDC Mercator')]: text('PDC Mercator'),
+  [mercatorGridReason('Mercator 41')]: text('Mercator 41'),
+}) as Record<ReturnType<typeof mercatorGridReason<MercatorGrid>>, string>;
 
 /** The English text the card prints verbatim, mapped to itself. */
 const EN_EXACT = {
@@ -79,7 +88,7 @@ const EN_EXACT = {
   'medium': 'medium',
   'high': 'high',
   // Frames whose units are not ground metres.
-  [WEB_MERCATOR_REASON]: WEB_MERCATOR_REASON,
+  ...mercatorReasons(mercatorGridReason),
   [GEOCENTRIC_REASON]: GEOCENTRIC_REASON,
   // Colour modes, contour overlays and palettes.
   'rgb': 'rgb',
@@ -199,7 +208,7 @@ const ES: CardCatalog = {
     'low': 'baja',
     'medium': 'media',
     'high': 'alta',
-    [WEB_MERCATOR_REASON]: 'Las unidades de la cuadrícula Web Mercator no son metros sobre el terreno (la escala crece con la latitud), así que se rechazan longitudes horizontales, áreas, pendientes y volúmenes.',
+    ...mercatorReasons((grid) => `Las unidades de la cuadrícula ${grid} no son metros sobre el terreno (la escala crece con la latitud), así que se rechazan longitudes horizontales, áreas, pendientes y volúmenes.`),
     [GEOCENTRIC_REASON]: 'SRC geocéntrico (X/Y/Z centrados en la Tierra): X/Y no forman un plano del terreno y Z no es elevación, así que se rechazan los cálculos métricos y de elevación.',
     'rgb': 'RGB',
     'intensity': 'intensidad',
@@ -305,7 +314,7 @@ const PT: CardCatalog = {
     'low': 'baixa',
     'medium': 'média',
     'high': 'alta',
-    [WEB_MERCATOR_REASON]: 'As unidades da grade Web Mercator não são metros no terreno (a escala cresce com a latitude), então comprimentos horizontais, áreas, declividades e volumes são recusados.',
+    ...mercatorReasons((grid) => `As unidades da grade ${grid} não são metros no terreno (a escala cresce com a latitude), então comprimentos horizontais, áreas, declividades e volumes são recusados.`),
     [GEOCENTRIC_REASON]: 'SRC geocêntrico (X/Y/Z centrados na Terra): X/Y não formam um plano do terreno e Z não é elevação, então cálculos métricos e de elevação são recusados.',
     'rgb': 'RGB',
     'intensity': 'intensidade',
@@ -411,7 +420,7 @@ const FR: CardCatalog = {
     'low': 'faible',
     'medium': 'moyenne',
     'high': 'élevée',
-    [WEB_MERCATOR_REASON]: "Les unités de la grille Web Mercator ne sont pas des mètres au sol (l'échelle croît avec la latitude) : longueurs horizontales, surfaces, pentes et volumes sont refusés.",
+    ...mercatorReasons((grid) => `Les unités de la grille ${grid} ne sont pas des mètres au sol (l'échelle croît avec la latitude) : longueurs horizontales, surfaces, pentes et volumes sont refusés.`),
     [GEOCENTRIC_REASON]: "SRC géocentrique (X/Y/Z centrés sur la Terre) : X/Y ne forment pas un plan au sol et Z n'est pas une altitude, les calculs métriques et d'altitude sont donc refusés.",
     'rgb': 'RVB',
     'intensity': 'intensité',
@@ -517,7 +526,7 @@ const DE: CardCatalog = {
     'low': 'gering',
     'medium': 'mittel',
     'high': 'hoch',
-    [WEB_MERCATOR_REASON]: 'Web-Mercator-Rastereinheiten sind keine Meter im Gelände (der Maßstab wächst mit der geografischen Breite), daher werden horizontale Längen, Flächen, Neigungen und Volumen abgelehnt.',
+    ...mercatorReasons((grid) => `${grid.replace(' ', '-')}-Rastereinheiten sind keine Meter im Gelände (der Maßstab wächst mit der geografischen Breite), daher werden horizontale Längen, Flächen, Neigungen und Volumen abgelehnt.`),
     [GEOCENTRIC_REASON]: 'Geozentrisches KBS (erdzentrierte X/Y/Z): X/Y bilden keine Geländeebene und Z ist keine Höhe, daher werden metrische und Höhenauswertungen abgelehnt.',
     'rgb': 'RGB',
     'intensity': 'Intensität',

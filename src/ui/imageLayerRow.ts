@@ -39,8 +39,8 @@ export function buildImageLayerRow(o: ImageLayerRowOptions): ImageLayerRow {
   opacity.max = '100';
   opacity.step = '5';
   opacity.value = '100';
-  const fit = el('button', { className: 'olv-btn olv-btn-small', text: 'Fit', title: 'Frame the view on the image' });
-  const remove = el('button', { className: 'olv-btn olv-btn-small', text: 'Remove', title: 'Remove the image layer' });
+  const fit = el('button', { className: 'olv-modal-btn olv-modal-cancel olv-modal-btn-small', text: 'Fit', title: 'Frame the view on the image' });
+  const remove = el('button', { className: 'olv-modal-btn olv-modal-cancel olv-modal-btn-small', text: 'Remove', title: 'Remove the image layer' });
   const note = el('div', { className: 'olv-image-layer-note' });
   const detail = el('div', { className: 'olv-image-layer-detail' });
   let label = 'Image layer';
@@ -87,7 +87,7 @@ export function openImagePreview(name: string, image: { width: number; height: n
     el('p', { text: `${reason} The image is shown on its own and is not placed over the scan.` }),
     canvas,
   ]);
-  const close = el('button', { className: 'olv-btn', text: 'Close', title: 'Close the preview' });
+  const close = el('button', { className: 'olv-modal-btn olv-modal-cancel', text: 'Close', title: 'Close the preview' });
   const handle = openModal({ title: name, body, footer: el('div', { className: 'olv-modal-actions' }, [close]) });
   close.addEventListener('click', () => handle.close());
 }

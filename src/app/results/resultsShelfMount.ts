@@ -26,11 +26,13 @@ import {
   type ContourReader,
   type FindingsReader,
   type MeasurementReader,
+  type ResultEntry,
   type ResultExportProduct,
   type ResultsIndex,
   type TerrainReader,
 } from './resultsIndex';
 import { createResultsShelf, type ResultsShelf } from './resultsShelf';
+import { ownerIdsOf, streamLayersOf, type OwnedItem } from '../measurementOwnership';
 import { onOpenExportRequest } from './openExportRequest';
 import {
   labRun,
@@ -120,6 +122,8 @@ export interface ResultsShelfSources {
   };
   /** The terrain runner: its contour layers and their change signal. */
   readonly terrainRunner: ContourReader;
+  /** Run `set`, which moves the camera, on the scans `ids` name (`LayerService.placeCamera`). */
+  placeCamera?(set: () => void, ids: readonly string[]): void;
 }
 
 export interface MountedResultsShelf extends ResultsShelf {
@@ -168,7 +172,8 @@ export function mountResultsShelf(
   const index = createResultsIndex([
     measurementSource(
       src.measure,
-      (stable) => src.viewer.clouds().find((id) => host.identity.stableIdFor(id) === stable) ?? null,
+      (stable) => src.viewer.clouds().find((id) => host.identity.stableIdFor(id) === stable)
+        ?? streamLayersOf(src.viewer.streamingCloud).find((l) => l.stableId === stable)?.viewerId ?? null,
       src.activeLayerId,
     ),
     terrainSource(src.terrain),
@@ -206,10 +211,19 @@ export function mountResultsShelf(
   const offOpenExport = onOpenExportRequest((product) => {
     if (!exportTo(product)) notify?.(`Export opened. ${EXPORT_REQUEST_NAMES[product]}: no export here yet.`);
   });
+  /** The scans an entry is on: those its measurement names, else its recorded source. */
+  const scanIdsOf = (e: ResultEntry): readonly string[] => {
+    const m = e.type === 'measurement' ? src.measure().getMeasurements().find((x) => `measurement:${x.id}` === e.id) : undefined;
+    if (m) return ownerIdsOf(m as OwnedItem);
+    const id = e.sourceInferred ? null : e.sourceIdentity;
+    if (id === null) return [];
+    return [host.identity.stableIdFor(id) ?? streamLayersOf(src.viewer.streamingCloud).find((l) => l.viewerId === id)?.stableId ?? id];
+  };
   const shelf = createResultsShelf({
     index,
     navigate,
     aim: (anchor, fit) => src.viewer.applyCameraPose(poseAt(src.viewer.getCameraPose(), anchor, fit)),
+    ...(host.placeCamera ? { placeOn: (e, aim) => host.placeCamera!(aim, scanIdsOf(e)) } : {}),
     exportTo,
     activeLayerId: src.activeLayerId,
     // Labs and the Observatory are Analyse pages: Focus opens the page on the

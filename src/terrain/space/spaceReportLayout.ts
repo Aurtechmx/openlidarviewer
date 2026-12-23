@@ -332,7 +332,8 @@ function isFootFactor(metresPerUnit: number): boolean {
  * unverified units. A KNOWN metre CRS prints "metres"; a known foot CRS prints
  * the feet→metres conversion; any other known factor prints the explicit factor.
  */
-function unitsLabel(scale: LinearUnitScale, w: ReportWords): string {
+function unitsLabel(scale: LinearUnitScale, w: ReportWords, grid?: string): string {
+  if (grid !== undefined) return w.t('unitsGrid', { grid });
   if (!scale.known) return w.t('unitsUnknown');
   const f = scale.metresPerUnit;
   if (f === 1) return w.t('unitsMetres');
@@ -357,6 +358,8 @@ function unitsLabel(scale: LinearUnitScale, w: ReportWords): string {
  * unverified must not be overridden by a bare factor supplied alongside it.
  */
 function reportScale(input: SpaceReportInput): LinearUnitScale {
+  // Plan figures on a Mercator grid were left in source units.
+  if (input.space?.groundGrid !== undefined) return input.space.linearUnit;
   return (
     input.linearUnit ??
     input.space?.linearUnit ??
@@ -373,12 +376,20 @@ function interiorContent(input: SpaceReportInput, scale: LinearUnitScale, w: Rep
   const d = space.dims;
   const p = space.planes;
   const f = unitFormat(scale, w);
+  // On a Mercator grid the plan is in source units and the heights are in metres.
+  const onGrid = space.groundGrid !== undefined;
+  const h = onGrid ? metricFormat(w, footForScale(space.heightUnit)) : f;
   const dims: ReportSection = {
     title: t('secDimensions'),
     rows: [
-      { label: t('lxwxh'), value: f.triple(d.lengthM, d.widthM, d.heightM) },
+      {
+        label: t('lxwxh'),
+        value: onGrid
+          ? `${w.m1(d.lengthM)} x ${w.m1(d.widthM)} ${t('sourceUnits')} x ${w.m1(d.heightM)} m`
+          : f.triple(d.lengthM, d.widthM, d.heightM),
+      },
       { label: t('footprint'), value: f.area(space.floorAreaM2) },
-      { label: t('ceilingHeight'), value: f.len(space.ceilingHeightM) },
+      { label: t('ceilingHeight'), value: h.len(space.ceilingHeightM) },
       { label: t('enclosedVolume'), value: f.vol(space.enclosedVolumeM3) },
       { label: t('storeys'), value: i0(space.storyCount) },
     ],
@@ -457,7 +468,7 @@ function assemble(
       ? t('sourceCombined', { name: input.name, others: input.combinedWith.join(', ') })
       : input.name ?? null,
     scanType,
-    units: unitsLabel(scale, w),
+    units: unitsLabel(scale, w, space?.groundGrid),
     measuredPointCount: space?.quality.sampledPointCount ?? null,
     loadedPointCount: space?.quality.sourcePointCount ?? null,
     coverage: input.coverageNote?.trim() || null,
@@ -492,6 +503,7 @@ export function noteText(n: SpaceNote, w: ReportWords): string {
     case 'stream': return w.t('noteStream');
     case 'stream-partial': return w.t('noteStreamPartial');
     case 'unit-unverified': return w.t('noteUnitUnverified');
+    case 'grid-not-ground': return w.t(n.spaceKind !== 'interior' ? 'noteGridObject' : n.heightAssumed ? 'noteGridInteriorAssumed' : 'noteGridInterior', { grid: n.grid });
     case 'too-few-points': return w.t('noteTooFewPoints');
     case 'stray-excluded': return w.t('noteStrayExcluded', { count: w.i0(n.count) });
     case 'density-scaled':

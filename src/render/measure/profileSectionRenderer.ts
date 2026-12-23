@@ -314,7 +314,7 @@ export class ProfileSectionRenderer {
    * The derived station series, as straight segments between adjacent
    * samples, broken at every gap.
    *
-   * A `NaN` height means the bin saw no returns. Joining across it would draw
+   * A `NaN` height means the bin saw no accepted return. Joining across it would draw
    * a segment through ground nothing was measured on, and that segment would
    * be indistinguishable from measured ground. So a gap ends the current run
    * and the next finite sample starts a new one; the two are never joined.

@@ -109,6 +109,8 @@ export interface ExportSummaryInput {
    * not read the source again. Null or absent when nothing is written as 0.
    */
   readonly acquisitionNotRead?: string | null;
+  /** The source's 32-bit coordinate step as the file states it; null or absent when there is none to state. */
+  readonly sourceStep?: string | null;
 }
 
 export interface ExportWarning {
@@ -133,7 +135,8 @@ export interface ExportSummary {
   readonly line: string;
   /**
    * The same facts as short separate lines, for the Export panel: points and
-   * size, format, CRS action, the classification note, and the point basis.
+   * size, format, CRS action, the classification note, the point basis, and the
+   * step of 32-bit source coordinates.
    * Empty when there is nothing to export (`line` then says why).
    */
   readonly lines: readonly string[];
@@ -395,6 +398,7 @@ export function buildExportSummary(input: ExportSummaryInput): ExportSummary {
       crsLineFor(input),
       ...(classificationLabel ? [classificationLabel] : []),
       basisLabel,
+      ...(input.sourceStep ? [input.sourceStep] : []),
     ];
 
   return {

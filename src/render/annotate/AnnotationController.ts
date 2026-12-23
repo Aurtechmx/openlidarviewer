@@ -93,10 +93,14 @@ export class AnnotationController {
   private _editor: AnnotationEditor | null = null;
   // The annotation the open card is editing; null for a new-annotation draft.
   private _editingId: string | null = null;
+  /** The layer the open new-annotation card was picked on. */
+  private _draftOwner: WorkOwnership | undefined;
   private _editorLoad: Promise<AnnotationEditor> | null = null;
   private readonly _editorSlot: HTMLElement = el('div', { className: 'olv-hidden' });
-  /** Bytes of attached files, by SHA-256, for this document. Cleared on reset. */
+  /** Bytes of attached files, by SHA-256, for this document. Cleared on reset, except those {@link heldAttachments} names. */
   readonly attachments = new AttachmentStore();
+  /** Attachments of annotations held out of the scene for a scan that is not open. */
+  heldAttachments: (() => readonly AttachmentRef[]) | null = null;
   private _disposed = false;
   private readonly _hint: HTMLElement;
   private readonly _hintText: HTMLElement;
@@ -309,6 +313,7 @@ export class AnnotationController {
   ): void {
     this._setHint('Fill in the annotation, then Save');
     this._editingId = null;
+    this._draftOwner = this._pickedOwner(georef);
     this._withEditor((editor) => editor.open({
       x: screenX,
       y: screenY,
@@ -321,7 +326,7 @@ export class AnnotationController {
           this._setHint('The scan this point was picked on was closed, so the annotation was not saved');
           return;
         }
-        const picked = georef?.pickedCloud !== undefined && this._layerOf ? this._layerOf(georef.pickedCloud) : null;
+        const picked = this._pickedOwner(georef);
         const created = this.add({
           // Untitled: named after its category and the marker number it is about to get.
           title: fields.title.trim() || defaultAnnotationTitle(fields.type, this._annotations.length + 1),
@@ -340,7 +345,7 @@ export class AnnotationController {
           ...(fields.linkedMeasurementId
             ? { linkedMeasurementId: fields.linkedMeasurementId }
             : {}),
-        }, picked ? { layerId: picked, frame: 'project' } : undefined);
+        }, picked);
         // An annotation can be born as an issue. `add` has already banked the
         // undo snapshot, so the workflow folds into that one step: undoing the
         // creation undoes the triage with it.
@@ -386,6 +391,34 @@ export class AnnotationController {
     this._layerOf = resolve;
   }
 
+  /** The owner a pick gives: the static layer or the stream it landed on, when that has an id. */
+  private _pickedOwner(georef: AnnotationGeoref | undefined): WorkOwnership | undefined {
+    const picked = georef?.pickedCloud ?? georef?.pickedStream;
+    const layerId = picked !== undefined ? this._layerOf?.(picked) : null;
+    return layerId ? { layerId, frame: georef?.pickedStream !== undefined ? 'source-local' : 'project' } : undefined;
+  }
+
+  /**
+   * The scan the open card's note sits on is going away. When `isOn` says the
+   * card is on that scan, it is saved if anything in it was typed or picked,
+   * and closed either way. `isOn` is given the layer id of the note, or of the
+   * point a new note was picked on, null when none is recorded. True when a
+   * file still being read into the card was left out.
+   */
+  settleCard(isOn: (layerId: string | null) => boolean): boolean {
+    if (!this._editor?.isOpen) return false;
+    const on = this._editingId === null ? this._draftOwner : this.get(this._editingId)?.owner;
+    if (!isOn(on?.layerId ?? null)) return false;
+    const leftOut = this._editor.hasUnsavedChanges && this._editor.saveOpen();
+    this.closeEditor();
+    return leftOut;
+  }
+
+  /** Forget the undo history when a step in it holds an annotation `matches` names. */
+  forgetHistoryOf(matches: (a: Annotation) => boolean): void {
+    if ([...this._undoStack, ...this._redoStack].some((list) => list.some(matches))) this.resetHistory();
+  }
+
   /**
    * Report whether a picked cloud is still open. A note whose scan was closed
    * while its editor was open is not saved, so it never lands on another scan.
@@ -394,9 +427,36 @@ export class AnnotationController {
     this._isLoaded = isLoaded;
   }
 
-  /** Give every annotation without an owner this one (its layer is being retired). */
+  /** Give every annotation without an owner this one, those an undo or redo brings back included. */
   claimUnowned(layerId: string): void {
-    for (const a of this._annotations) if (!a.owner) a.owner = { layerId, frame: 'project' };
+    for (const a of [...this._annotations, ...this.heldWork()]) if (!a.owner) a.owner = { layerId, frame: 'project' };
+  }
+
+  /** The annotations an undo or a redo step holds. */
+  heldWork(): Annotation[] {
+    return [...this._undoStack, ...this._redoStack].flat();
+  }
+
+  /**
+   * Replace each annotation by what `move` returns for it, in the list and in
+   * every undo and redo step, so that a step brings a note back where its layer
+   * is drawn. This is no edit: the next global Undo stays on the edit made last.
+   */
+  moveAnnotations(move: (a: Annotation) => Annotation): void {
+    const to = new Map<Annotation, Annotation>();
+    const all = (list: readonly Annotation[]): Annotation[] => list.map((a) => {
+      if (!to.has(a)) to.set(a, move(a));
+      return to.get(a)!;
+    });
+    this._undoStack = this._undoStack.map(all);
+    this._redoStack = this._redoStack.map(all);
+    const list = all(this._annotations);
+    if (list.every((a, i) => a === this._annotations[i])) return;
+    this.closeEditor();
+    this._annotations = list;
+    this._selectedId = null;
+    this._sync();
+    this._suppress(() => this._emit());
   }
 
   /**
@@ -445,8 +505,7 @@ export class AnnotationController {
     }
     // Owned like a new note: the layer it was picked on, else the active one.
     // Only when neither resolves does it keep the owner it had.
-    const picked = georef?.pickedCloud !== undefined && this._layerOf ? this._layerOf(georef.pickedCloud) : null;
-    const owner = picked ? { layerId: picked, frame: 'project' as const } : this._ownerProvider?.();
+    const owner = this._pickedOwner(georef) ?? this._ownerProvider?.();
     if (owner) next.owner = owner;
     this._annotations[i] = next;
     this._sync();
@@ -762,7 +821,7 @@ export class AnnotationController {
   reset(): void {
     this.resetHistory();
     this.closeEditor();
-    this.attachments.clear();
+    this.attachments.retainOnly(this.heldAttachments?.() ?? []);
     if (this._annotations.length === 0) return;
     this._annotations = [];
     this._selectedId = null;

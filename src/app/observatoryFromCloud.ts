@@ -110,6 +110,8 @@ export interface ObservatoryRunOptions {
   readonly declaredStepBudget: number;
   readonly filename: string | null;
   readonly metresPerUnit: number | null;
+  /** Why `metresPerUnit` is null when the unit itself is known, such as a Mercator grid. Absent for an unknown unit. */
+  readonly metresWithheld?: string;
   readonly buildTag: string;
   /** Coverage Gain planning (OB-GAIN-01/04). Omitted fields take {@link defaultPlanningModel}'s values; `false` skips planning. */
   readonly planning?: false | {
@@ -339,7 +341,7 @@ export function runObservatoryOverCloud(
     id: `obs-${ledgerResult.fieldDigest.slice(0, 12)}`,
     generatedAt: new Date().toISOString(),
     build: options.buildTag,
-    source: { filename: options.filename, analysisInputSha256: residentPositionsDigest(positions), basis: 'resident-only', metresPerUnit: options.metresPerUnit },
+    source: { filename: options.filename, analysisInputSha256: residentPositionsDigest(positions), basis: 'resident-only', metresPerUnit: options.metresPerUnit, ...(options.metresWithheld !== undefined ? { metresWithheld: options.metresWithheld } : {}) },
     domain,
     voxelEdge: options.voxelEdge,
     stations: stationList.map((s, i) => ({ id: s.id, source: s.source, originStatus: s.originStatus, worldTranslation: s.pose.worldTranslation, sourceIndex: i, tauAbs, tauRel })),

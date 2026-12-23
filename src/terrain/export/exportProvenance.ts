@@ -90,6 +90,7 @@ import { interpretationLevelText, sourceInterpretationOf, type SourceInterpretat
 import { crsOriginOf, crsSourceSentence, datumNotPlacedText, sourceCrsNotPlacedText, type CrsOriginRecord } from '../../science/crsOrigin';
 import { INPUT_NOT_RECORDED_NOTE, SOURCE_NOT_SUPPLIED_NOTE, sourceSha256Text, type ExportDigests } from '../../science/exportDigestRecord';
 import type { GeoTiffMetadataItem } from './demGeoTiff';
+import { sourceStepValue, type SourceCoordinateStep } from '../../io/sourceCoordinateStep';
 export { NOT_SURVEY_GRADE_NOTE };
 
 /**
@@ -253,6 +254,8 @@ export interface ExportProvenance {
   readonly source: string | null;
   /** The credit the source's publisher asks for; absent when none is recorded. */
   readonly sourceCredit?: string;
+  /** The coarsest step of 32-bit source coordinates, when it passes the 10 mm budget. */
+  readonly sourceStep?: SourceCoordinateStep;
   /** Horizontal CRS string, or the literal 'not georeferenced' when unknown. */
   readonly horizontalCrs: string;
   /** True when a horizontal CRS is known. */
@@ -641,6 +644,7 @@ export function buildExportProvenance(
     generated: toIso(opts.generatedAt),
     source: opts.basename ?? null,
     ...(credit ? { sourceCredit: credit } : {}),
+    ...(result.sourceStep ? { sourceStep: result.sourceStep } : {}),
     horizontalCrs: crs ?? 'not georeferenced',
     crsKnown: crs != null,
     verticalDatum: datum ?? 'unknown',
@@ -1020,7 +1024,8 @@ export function verticalDatumText(p: Pick<ExportProvenance, 'verticalDatum' | 'n
 }
 
 /**
- * The source digest, input digest and CRS origin as the text stamps print
+ * The source digest, input digest, CRS origin and any coarse source
+ * coordinate step as the text stamps print
  * them, each with the GDAL_METADATA item name a GeoTIFF carries it under. A
  * digest that is absent gives its reason, as the README does.
  */
@@ -1035,6 +1040,7 @@ export function provenanceDigestFacts(
     { key: 'Source SHA-256', item: 'SOURCE_SHA256', value: sourceSha256Text(p) },
     { key: 'Input SHA-256', item: 'INPUT_SHA256', value: p.analysisInputSha256 ?? INPUT_NOT_RECORDED_NOTE },
     { key: 'CRS origin', item: 'CRS_ORIGIN', value: originKnown && local ? notPlacedText(origin) : origin },
+    ...(p.sourceStep ? [{ key: 'Source step', item: 'SOURCE_COORDINATE_STEP', value: sourceStepValue(p.sourceStep) }] : []),
   ];
 }
 
@@ -1196,6 +1202,7 @@ export function provenanceJson(p: ExportProvenance): Record<string, unknown> {
     generated: p.generated,
     source: p.source,
     ...(p.sourceCredit ? { sourceCredit: p.sourceCredit } : {}),
+    ...(p.sourceStep ? { sourceCoordinateStep: { ...p.sourceStep, text: sourceStepValue(p.sourceStep) } } : {}),
     horizontalCrs: horizontalCrsText(p),
     crsKnown: p.crsKnown,
     // Coordinates are local offsets and heights recentred: the CRS above is the source's, not the file's.

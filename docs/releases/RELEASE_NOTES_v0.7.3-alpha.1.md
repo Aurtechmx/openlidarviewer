@@ -9,7 +9,7 @@ releases through v0.6.6 remain available under MIT.
 
 ## Summary
 
-This release adds review packages: one `.olvreview` file that carries a saved session, its findings with saved views, the scan report, attachments and an optional two-scan comparison. Every file in a package is checked by SHA-256, and a scan opens from a package only when its whole-file SHA-256 matches. A GeoTIFF can be shown as an image layer under the scan. Two new outputs read the data directly: a ground points export with a published selection rule, and a comparison of surveyed checkpoints with the terrain.
+This release adds review packages: one `.olvreview` file that carries a saved session, its findings with saved views, the scan report, attachments and an optional two-scan comparison. The review panel checks each file in a package against its recorded SHA-256; an included scan is checked when you open it, and a scan recorded with a whole-file SHA-256 opens from a package only when it matches; one recorded without it opens unchecked, and the panel says so. A GeoTIFF can be shown as an image layer under the scan. Two new outputs read the data directly: a ground points export with a published selection rule, and a comparison of surveyed checkpoints with the terrain.
 
 ## What's new
 
@@ -23,7 +23,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - The package opens in the review panel before it is saved, with anything left out listed with the reason. Download package saves it as shown.
 - Open review package, on the Export tab or in the command palette, or drop an `.olvreview` file on the viewer. The review panel shows the report, findings and comparison before any scan is opened, and never changes the package.
 - A file whose bytes do not match its recorded SHA-256 is listed and not shown; the rest of the package stays readable.
-- A scan opens only after its whole-file SHA-256 matches the package, whether it comes from the package (Open included scan) or from your own copy (Open my copy or Use my copy). A different file is not opened.
+- A scan opens only after its whole-file SHA-256 matches the one the package records, whether it comes from the package (Open included scan) or from your own copy (Open my copy or Use my copy). A different file is not opened. A scan recorded without a SHA-256 opens unchecked.
 - Restore findings loads the packaged session, and Open saved view opens a finding with its camera and display settings.
 
 ### Attachments
@@ -37,7 +37,8 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 ### GeoTIFF image layer
 
 - Open or drop a `.tif` or `.tiff` file to draw it on the scan's ground plane, under the points, in 3D and in Plan view.
-- The image is placed when its horizontal CRS is the active scan's. Otherwise it opens on its own with the reason.
+- An image in the active scan's horizontal CRS is placed as it is. An image in another CRS is reprojected onto the scan's CRS with nearest-neighbour resampling, which moves each pixel by up to half a pixel. An image that cannot be placed or reprojected opens on its own with the reason.
+- A streamed scan takes image layers and a flight path as a loaded scan does.
 - The Layers section row has Show, Opacity, Fit and Remove.
 - Rotated or sheared georeferencing keeps the image's true footprint.
 - Uncompressed, LZW, Deflate, PackBits, JPEG (grey or YCbCr) and WebP files are read, with 8-bit samples, or with 16-bit or floating-point samples drawn through a percentile stretch, in classic TIFF or BigTIFF, with transparency from an alpha band, a NoData value or an internal mask.
@@ -50,7 +51,8 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - It lists gain, loss and net above the level of detection, the net over every comparable cell with no threshold, and the largest gain and loss.
 - A change map PNG, north up, shows change in steps of the level of detection. A cell is coloured as gain or loss only when the comparison counts it above the level of detection. The difference raster is included when the quantities are stated. A grid in degrees, or in an unknown horizontal unit, states no cell size in metres.
 - Uncertainty reads Unquantified, with the missing terms named, unless every term of the level of detection is known.
-- Compare elevation run with a Keep-inside clip box on states the median, NMAD and mean difference over the cells in the box, ground marked stable, and says when the median is beyond the level of detection. The check subtracts nothing and gives no figures below 30 cells; the result, the difference metadata and the package carry it.
+- Compare elevation run with a Keep-inside clip box on states the median, NMAD and mean difference over the cells in the box, ground marked stable, and says when the median is beyond the level of detection. The check itself changes no figure and gives none below 30 cells; the result, the difference metadata and the package carry it.
+- Remove the stable-ground offset, off by default, subtracts the stable-ground median from every compared cell and recomputes the classes, volumes and totals. The result, the raster metadata and the package state the offset removed.
 - Compare elevation states the UTC days each scan was recorded, from its Adjusted Standard GPS time, and warns when the Before scan was recorded after the After scan. Nothing is swapped and no figure changes; a scan with GPS week time or no GPS time is not checked, with the reason.
 
 ### Ground points export
@@ -89,11 +91,30 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - The batch converter writes each LAS output as LAZ when Write LAZ (.laz) is ticked.
 - A unit test decodes every written LAZ with laz-perf and compares each point record with the LAS file's.
 
+## Figures and refusals that differ from v0.7.2
+
+- A LAS exported by v0.7.2 from a scan whose WKT gives one of ten vertical CRSs carries another datum's code in its GeoTIFF keys: EPSG:5740 and 7707 were written as 5701; 5786, 8357 and 9650 as 5705; 9245, 20034 and 20035 as 6647; 10918 as 5703; 10919 as 6360. LAS 1.2 holds no other vertical code. In LAS 1.4 the WKT record is right and the keys contradict it. Export these files again.
+- The net grade of a profile in the Survey Summary and Technical Report is taken from the first to the last sampled station with ground. v0.7.2 left out the ground under a gap, so a line across a building could read -2.00% where it falls 4.88%. Export reports with such profiles again.
+- Reproject is refused for an EPSG code that OLV has no projection definition for, State Plane codes included. v0.7.2 wrote a scan with a declared height unit in its source coordinates, with a warning.
+- A scan in World Mercator (EPSG:3395), PDC Mercator (EPSG:3832) or Mercator 41 (EPSG:3994) gives no ground lengths, areas, slopes or volumes, and terrain analysis and Compare elevation refuse it. v0.7.2 gave grid figures as ground figures: at 60° N a World Mercator length read about twice the ground length. Reproject an EPSG:3395 scan to a local system such as UTM on the Export tab, and the other two with PROJ, GDAL or PDAL, then measure again.
+- On a Web Mercator scan the dataset story, the capture card, the Profile Workbench and the space report give no plan figures in metres. v0.7.2 gave grid metres there. Web Mercator named only in Esri's spelling, with no EPSG code, is refused in the same way.
+- A measured figure that a file's own 32-bit coordinates leave uncertain by more than 10 mm is withheld with the reason. A file that stores projected coordinates as 32-bit floats, as some PLY, PCD, E57, PNTS and glTF files do, gives no horizontal or 3D distance. Heights stay available.
+- A terrain surface from a file whose 32-bit coordinates are stored in steps over 10 mm is graded Preview at best, and its exports are marked exploratory. v0.7.2 did not check that step.
+- Compare elevation grids heights above a height shared by both scans, so the same change gives the same classes and volumes at any elevation, and a change equal to the level of detection counts as unchanged (`olv.change.dtm-difference@5`). Compare the two scans again before setting a new result beside a saved one.
+- Compare elevation matches vertical datums by EPSG code. It refuses two scans whose codes name different references, a scan whose vertical name and code disagree, depth codes, and two different geoid models on one datum. A datum it cannot confirm gives no figures.
+- A saved session or review package keeps a remote scan's URL without its user name, password, query string and fragment. A scan behind a signed or keyed URL must be opened from its full URL again.
+- Generalized contour lines do not cross each other or themselves where the traced lines do not, so some are simplified less than the style sets, and the export states how many.
+- `angle_deg` in measurement exports is rounded to three decimals, and Flow Pulse draws a cell whose estimated peak flow is exactly the 1 L/s line threshold.
+- The public dataset list holds three COPC datasets. Channel Islands, San Francisco, Boulder and north Front Range, and Grand Canyon National Park are not in it. An EPT dataset opens from Open from URL.
+
 ## Changes you may notice
 
+- A session saved with a large LAS or LAZ streamed beside other layers opens its saved views and camera on that scan. In v0.7.2 they opened away from it, by the distance between the two scans' origins.
+- The distance, height, angle and box measurements and the P95 of residuals are at E4 (E3 in v0.7.2). On given points in five unit and axis frames, 20 distances, 15 heights, 18 angles and 56 box figures agree with PROJ 9.9.0, SpatiaLite 5.1.0, OGR (GDAL 3.13.3) and GNU Octave 11.3.0, and 27 P95 figures agree with R 4.6.1, six of them from 5,228 published USGS checkpoint residuals. All tolerances were preregistered. This is agreement on the calculation, not field accuracy. The register holds 41 claims, 23 of them at E4 and none at E5.
+- Measurement GeoJSON states, for the distance, height, angle and box claims, which figures the comparison covers. Polyline totals, run, rise, slope and grade are outside it.
 - On a projected CRS with a projection definition in OLV, the Measurements distance bearing gives the bearing from true north and where true north lies at the segment, as in "042° grid · 043° true · true N 1.29° W of grid", in the panel, the labels and the scan report.
 - The north face of the view cube (its tooltip), the Sun from control under Sun shading and the Relief (hillshade) tile state where true north lies from grid north at the scan centre, as in "True north is 1.29° west of grid north at the scan centre." A geographic, local or unknown CRS, a Y-up scan or a CRS with no projection definition in OLV gets the reason in place of a figure.
-- A projected CRS with no projection definition in OLV, such as NAD83 / California zone 3 (ftUS) (EPSG:2227), gets the true-north angle from its own WKT for transverse Mercator, Lambert conformal conic, oblique stereographic, Hotine oblique Mercator, Lambert azimuthal equal area, Albers equal area, Cassini-Soldner and Mercator projections.
+- A projected CRS with no projection definition in OLV, such as NAD83 / California zone 3 (ftUS) (EPSG:2227), gets the true-north angle from its own WKT for transverse Mercator, Lambert conformal conic, oblique stereographic, Hotine oblique Mercator, Lambert azimuthal equal area, Albers equal area, Cassini-Soldner, Mercator, polar stereographic (variants A and B) and Krovak East North projections.
 - The contour SVG and PNG print the angle of true north from grid north under the Grid N arrow, as in "true N 1.29° W of grid", on a placed map in a projected CRS with a projection definition in OLV.
 - The export language picker lists Spanish (Mexico), Portuguese (Brazil), French and German by their own names.
 - The public dataset catalogue adds "Ljubljana: GURS CLSS (2023)", Ljubljana's city centre, beside "Slovenia, wooded valley: GURS CLSS (2023)".
@@ -199,6 +220,14 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - An image layer on NAD83 is refused on a NAD83(2011) Conus Albers scan (EPSG:6350), and an image layer on CGCS2000 is refused against another datum.
 - Flow Pulse drainage lines, traced paths and catchments, and the Terrain Access map and route, are drawn in 3D centred on the DTM cells they were computed from.
 - Closing a large LAS or LAZ, or an archive that holds one, while its preview is on screen stops the index build. The scan does not come back, and the partly built index and the decompressed copy of an archive are deleted.
+
+- You can open a COPC file or a large LAS or LAZ from a review package, from your own copy or the included one, and its findings are restored. A COPC file opened from disk can be included in a package.
+- While a large LAS or LAZ is indexed, its preview shows the coordinate system the file declares.
+- Measurements, annotations and saved views placed on the preview of a large LAS or LAZ stay with the file when the index completes, when a sample opens in its place, and when you cancel. After a cancel they are held until you open the file again.
+- Work on a LAS or LAZ streamed beside another scan is saved in the session at its own survey coordinates. Measurement exports and reports leave it out until the other scans are closed.
+- A 32-bit GeoTIFF whose NoData value is written as a rounded decimal, such as -3.40282346639e+38, is drawn with those pixels transparent.
+- A long file name in a contour map title wraps inside the side panel.
+- The volume finding in the scan report states the coverage measured for the grid method it uses.
 
 ## Known limits
 

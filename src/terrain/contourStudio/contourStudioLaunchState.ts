@@ -93,6 +93,8 @@ export interface ContourStudioPrerequisites {
    * filter in the reason, as the capability model and the report do.
    */
   readonly groundSource?: 'class-2' | 'smrf';
+  /** Why the step of the source coordinates limits the surface; absent when it does not. */
+  readonly sourceStepNote?: string;
 
   /**
    * Fraction of the selected surface that is unsupported (no measured or
@@ -260,6 +262,7 @@ export function evaluateContourStudioLaunchState(
   if (prereqs.coverage === 'partial') exploratoryReasons.push(REASON.partial);
   if (prereqs.coverage === 'resident-only') exploratoryReasons.push(REASON.residentOnly);
   if (prereqs.groundIsDerived) exploratoryReasons.push(prereqs.groundSource === 'smrf' ? REASON.smrfGround : REASON.derivedGround);
+  if (prereqs.sourceStepNote) exploratoryReasons.push(prereqs.sourceStepNote);
   if (!prereqs.verticalUnitsKnown) exploratoryReasons.push(REASON.unknownVertical);
   if (!prereqs.crsProjected) exploratoryReasons.push(unprojectedReason(prereqs.crsKind));
   const noLines = prereqs.noContourReason;

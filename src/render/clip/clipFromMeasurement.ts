@@ -8,7 +8,9 @@
  * Rules, in order:
  *   - the measurement must exist and be a Box with two finite corners;
  *   - ownership: when the measurement names an owning layer, that layer, or one
- *     its corners were picked on, must be the active one. A measurement with no owner is accepted only while a
+ *     its corners were picked on, must be the active one, or be the open
+ *     streamed scan, which is drawn in the same frame and is never the active
+ *     layer while a static one is open. A measurement with no owner is accepted only while a
  *     single layer is open (the session's one origin is that layer's), because
  *     with several layers open nothing says which scan its corners belong to.
  *     Coordinates are never copied across datasets;
@@ -61,6 +63,8 @@ export interface BoxMeasurementLike {
 export interface ClipTargetContext {
   /** Stable id of the active layer, or null when it has no proven identity. */
   readonly activeLayerId: string | null;
+  /** The id work on the open streamed scan names, or null. */
+  readonly streamLayerId?: string | null;
   /** Open layer count. */
   readonly layerCount: number;
   /**
@@ -118,8 +122,8 @@ export function clipFromBoxMeasurement(
   if (ownerId !== undefined) {
     // The owner is the layer that was active; a corner picked on the active
     // layer makes the box one drawn on it too.
-    const active = ctx.activeLayerId;
-    if (ownerId !== active && !(active !== null && m.pickLayers?.includes(active))) {
+    const here = (id: string | null | undefined): boolean => id != null && (ownerId === id || m.pickLayers?.includes(id) === true);
+    if (!here(ctx.activeLayerId) && !here(ctx.streamLayerId)) {
       return { ok: false, reason: 'This box was drawn on another scan. Switch to that scan to clip with it.' };
     }
   } else if (ctx.layerCount > 1) {

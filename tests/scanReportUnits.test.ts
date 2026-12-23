@@ -105,17 +105,11 @@ describe('scanReportUnitBasis — fail-closed unit gate (routed via spatialConte
     expect(b.densityUnit).toBe(unitKnown ? ' pts/m²' : ' pts/unit²');
   });
 
-  // The gate is `linearUnitKnown`, NOT `metricClaimsPermitted`: a corrupt metre
-  // CRS whose factor is non-finite has a KNOWN unit name (so the report still
-  // treats it as unit-confirmed, exactly as the old `isLinearUnitKnown` gate did)
-  // even though the measurement ladder would block a metric headline. Routing to
-  // `metricClaimsPermitted` here would silently flip this cell — this test pins
-  // the behaviour-preserving choice.
-  test('corrupt metre CRS (non-finite factor) stays unit-confirmed, like the old gate', () => {
+  // A named metre unit with a factor that is not above 0 converts nothing.
+  test('a metre CRS with a corrupt factor stays in source units', () => {
     const ctx = spatialContextFrom(crsWith('metre', 0));
-    expect(ctx.metricClaimsPermitted).toBe(false); // ladder blocks it…
-    expect(ctx.linearUnitKnown).toBe(true); // …but the unit name is still known
-    expect(scanReportUnitBasis(ctx).unitKnown).toBe(true); // report keys off the unit name
+    expect(ctx.linearUnitKnown).toBe(true);
+    expect(scanReportUnitBasis(ctx)).toMatchObject({ unitKnown: false, mpu: 1, lengthUnit: ' (source units)', densityUnit: ' pts/unit²' });
   });
 });
 

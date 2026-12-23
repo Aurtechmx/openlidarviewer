@@ -30,7 +30,8 @@ import type {
   GroundVisibilityBucket,
   CoverageBucket,
 } from '../terrain/datasetIntelligence';
-import { isLinearUnitKnown } from '../geo/CoordinateTypes';
+import { isLinearUnitKnown, type ResolvedCrs } from '../geo/CoordinateTypes';
+import { refusesHorizontalGround, validateCrsForMeasurement } from '../geo/CrsValidation';
 import { derivedSupportText } from '../render/class/classifyCopy';
 import { producerClassesEditedInViewer, type ClassOriginFacts } from '../model/PointCloud';
 import { CLASSES_EDITED_IN_VIEWER_LABEL } from '../export/clearedClassNote';
@@ -155,6 +156,8 @@ export interface ScanStoryInputs {
    * and the report give; absent otherwise.
    */
   readonly terrainVerdictNote?: string;
+  /** The step of 32-bit source coordinates caps the surface at Preview. */
+  readonly sourceStepCap?: boolean;
   /**
    * Why the latest current terrain run drew no contour lines, or absent when it
    * drew some. Its contour sheet and PNG are refused, so the review names the
@@ -165,6 +168,9 @@ export interface ScanStoryInputs {
 
 /** The terrain report's Best for uses on a Preview surface, as Story labels. */
 export const PREVIEW_BEST_FOR: readonly string[] = ['Profile review', 'Measurement', 'Terrain inspection'];
+
+/** The same uses when the surface is capped by the step of 32-bit source coordinates: measurement is not one of them. */
+export const STEP_BEST_FOR: readonly string[] = ['Profile review', 'Terrain inspection'];
 
 /** The terrain report's Best for use on a Limited surface, as a Story label. */
 export const LIMITED_BEST_FOR: readonly string[] = ['Visual inspection only'];
@@ -357,14 +363,17 @@ function formatArea(m2: number | undefined): string | null {
  * `spanX`/`spanY` are horizontal extents in the source CRS's linear unit. The
  * area is returned only when that unit is known: an unknown unit would report a
  * raw span² as if it were metres — a foot grid reads ~10.76x too large — so
- * this fails closed and the caller shows no area rather than a wrong one.
+ * this fails closed and the caller shows no area rather than a wrong one. A
+ * frame whose X and Y are not ground metres (a Web or World Mercator grid, a
+ * geocentric frame) states no area either.
  */
 export function footprintAreaM2(
   spanX: number,
   spanY: number,
-  crs: { readonly linearUnit: string; readonly linearUnitToMetres?: number } | null | undefined,
+  crs: ResolvedCrs | { readonly linearUnit: string; readonly linearUnitToMetres?: number } | null | undefined,
 ): number | undefined {
   if (!crs || !isLinearUnitKnown(crs)) return undefined;
+  if ('kind' in crs && refusesHorizontalGround(validateCrsForMeasurement(crs).validity)) return undefined;
   const toM = crs.linearUnitToMetres ?? 1;
   const area = spanX * spanY * toM * toM;
   return Number.isFinite(area) && area > 0 ? area : undefined;
@@ -541,9 +550,10 @@ export function buildScanStory(i: ScanStoryInputs): ScanStory {
   // With no Ready product, a Preview or Limited surface still has the uses the
   // terrain report's Best for row names, so the Story and the report give one
   // answer. Use with caution still lists the products as preliminary, as the
-  // report does.
-  const reportBestFor = i.surfaceTier === 'Preview' ? PREVIEW_BEST_FOR : i.surfaceTier === 'Limited' ? LIMITED_BEST_FOR : null;
-  const bestFor = ready.length === 0 && !stale && reportBestFor && products.length > 0
+  // report does. A surface capped by the source step always takes them, so both
+  // name its uses in the same words.
+  const reportBestFor = i.sourceStepCap ? STEP_BEST_FOR : i.surfaceTier === 'Preview' ? PREVIEW_BEST_FOR : i.surfaceTier === 'Limited' ? LIMITED_BEST_FOR : null;
+  const bestFor = (ready.length === 0 || i.sourceStepCap) && !stale && reportBestFor && products.length > 0
     ? reportBestFor
     : ready;
   const useCaution = stale ? [] : products.filter((p) => p.status === 'Preview').map((p) => p.label);

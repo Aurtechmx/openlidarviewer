@@ -73,13 +73,13 @@ function closePanel(): void {
 
 const fileStem = (name: string): string => name.replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'review';
 
-/** Every open scan as a package source. */
 /** `{ archive }` when the scan's file was read from inside a ZIP or tar archive. */
 function archiveField(file: File | undefined): { archive?: string } {
   const archive = archiveNameOf(file);
   return archive ? { archive } : {};
 }
 
+/** Every open scan as a package source. */
 async function sourcesOf(shell: ReviewShell): Promise<AssembleSource[]> {
   const out: AssembleSource[] = [];
   const v = shell.viewer;
@@ -111,8 +111,10 @@ async function sourcesOf(shell: ReviewShell): Promise<AssembleSource[]> {
       sha256: sha256Hex(d?.sha256),
       ...(d && !d.sha256 && d.note ? { sha256Note: d.note } : {}),
       ...(d?.remote ? { remote: d.remote } : {}),
+      ...(streamed.sourcePointCount ? { pointCount: streamed.sourcePointCount } : {}),
+      ...(streamed.crs()?.epsg ? { crs: `EPSG:${streamed.crs()!.epsg}` } : {}),
       ...archiveField(cloudFileOf(streamed)),
-      file: null,
+      file: cloudFileOf(streamed) ?? null,
     });
   }
   return out;
@@ -388,6 +390,7 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
       view?.setSource(sourceId, { kind: 'different' });
       return;
     }
+    view?.setSource(sourceId, { kind: 'opening' });
     try {
       markSourceDigestSettled(file, want);
       await shell.handleFile(file);
@@ -396,7 +399,8 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
       return;
     }
     if (abort.signal.aborted) return;
-    const opened = shell.viewer.clouds().some((id) => {
+    const streamed = shell.viewer.streamingCloud;
+    const opened = (!!streamed && cloudFileOf(streamed) === file) || shell.viewer.clouds().some((id) => {
       const c = shell.viewer.getCloud(id);
       return !!c && cloudFileOf(c) === file;
     });

@@ -7,6 +7,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
+import { spatialContextFrom } from '../src/geo/SpatialContext';
+import type { CrsInfo } from '../src/io/crs';
 import { residentPositionsDigest } from '../src/app/residentPositionsDigest';
 import { runObservatoryOverCloud, type ObservatoryCloudInput, type ObservatoryRunOptions } from '../src/app/observatoryFromCloud';
 import { createObservatoryRunner } from '../src/app/observatoryRunner';
@@ -85,6 +87,10 @@ describe('resident positions digest', () => {
   });
 });
 
+/** A resolved frame in `linearUnit` on a local plane. */
+const frame = (linearUnit: CrsInfo['linearUnit'], linearUnitToMetres: number) =>
+  spatialContextFrom({ source: 'wkt', name: 'Site grid', isGeographic: false, linearUnit, linearUnitToMetres });
+
 describe('runner options', () => {
   const cloud = cloudOf(new Float32Array(WALL));
 
@@ -101,25 +107,25 @@ describe('runner options', () => {
 
   it('live deps read the base file name only and the known unit factor', () => {
     const scans = { activeCloud: () => ({ ...cloud, name: 'C:\\data\\site/scans/north.ptx' }), activeId: 'x' };
-    const crs = { crsRevision: () => 3, context: () => ({ linearUnitToMetres: 0.3048, linearUnitKnown: true }) };
+    const crs = { crsRevision: () => 3, context: () => frame('foot', 0.3048) };
     const deps = observatoryLiveDeps(scans, crs, 'b1');
     expect(deps.buildOptions()).toEqual({ filename: 'north.ptx', metresPerUnit: 0.3048, buildTag: 'b1' });
     expect(deps.getDatasetId()).toBe('x');
     expect(deps.getCrsRevision()).toBe(3);
-    const unknown = observatoryLiveDeps(scans, { crsRevision: () => 0, context: () => ({ linearUnitToMetres: 1, linearUnitKnown: false }) }, 'b1');
+    const unknown = observatoryLiveDeps(scans, { crsRevision: () => 0, context: () => frame('unknown', 1) }, 'b1');
     expect(unknown.buildOptions().metresPerUnit).toBeNull();
   });
 
   it('live deps thread a chosen voxel edge from the panel into buildOptions', () => {
     const scans = { activeCloud: () => cloud, activeId: 'x' };
-    const crs = { crsRevision: () => 0, context: () => ({ linearUnitToMetres: 1, linearUnitKnown: true }) };
+    const crs = { crsRevision: () => 0, context: () => frame('metre', 1) };
     const deps = observatoryLiveDeps(scans, crs, 'b1', () => 0.2);
     expect(deps.buildOptions()).toEqual({ filename: null, metresPerUnit: 1, buildTag: 'b1', voxelEdge: 0.2 });
   });
 
   it('live deps omit voxelEdge (leaving the runner default) when the getter is absent, null, zero, negative or non-finite', () => {
     const scans = { activeCloud: () => cloud, activeId: 'x' };
-    const crs = { crsRevision: () => 0, context: () => ({ linearUnitToMetres: 1, linearUnitKnown: true }) };
+    const crs = { crsRevision: () => 0, context: () => frame('metre', 1) };
     expect(observatoryLiveDeps(scans, crs, 'b1').buildOptions().voxelEdge).toBeUndefined();
     for (const bad of [null, 0, -1, NaN]) {
       expect(observatoryLiveDeps(scans, crs, 'b1', () => bad).buildOptions().voxelEdge).toBeUndefined();

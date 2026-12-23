@@ -57,10 +57,9 @@ class FakeViewport implements PlanViewViewport {
     return true;
   }
 
-  setOrthographic(on: boolean): boolean {
+  setOrthographic(on: boolean): void {
     this.calls.push(`ortho:${on}`);
     this.orthographic = on;
-    return true;
   }
 
   setMode(mode: NavMode): void {

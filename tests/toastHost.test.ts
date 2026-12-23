@@ -9,8 +9,13 @@
 
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { createToastHost } from '../src/ui/panelChrome';
+import { appTransientLane } from '../src/ui/transientLane';
+
+interface Box { left: number; right: number; top: number; bottom: number }
 
 class FakeEl {
+  box: Box = { left: 0, right: 0, top: 0, bottom: 0 };
+  getBoundingClientRect(): Box { return this.box; }
   className = '';
   readonly dataset: Record<string, string> = {};
   type = '';
@@ -103,6 +108,162 @@ describe('createToastHost', () => {
     toast.show('Saved.');
     toast.dismissSuggestion();
     expect(root.classList.contains('olv-visible')).toBe(true);
+  });
+
+  /** Run `check` with a fake clock and a document whose open dialogs have the boxes in `dialogs`. */
+  function overDialogs(check: (dialogs: Box[]) => void): void {
+    vi.useFakeTimers();
+    const dialogs: Box[] = [];
+    const doc = document as unknown as { querySelectorAll?: (s: string) => unknown[] };
+    doc.querySelectorAll = (s) => (s.includes('[aria-modal="true"]') ? dialogs.map((box) => ({ getBoundingClientRect: () => box })) : []);
+    try {
+      check(dialogs);
+    } finally {
+      delete doc.querySelectorAll;
+      vi.useRealTimers();
+    }
+  }
+
+  it('holds a suggestion while a dialog is open and gives it its full time after', () => {
+    overDialogs((dialogs) => {
+      const body = new FakeEl('body');
+      const toast = createToastHost(() => body as unknown as HTMLElement);
+      toast.show('Object scan ready', { label: 'Measure volume', onClick: () => {} });
+      const root = body.children[0];
+      root.box = { left: 0, right: 300, top: 4, bottom: 40 };
+      vi.advanceTimersByTime(2_000);
+      // Held even with room beside the dialog.
+      dialogs.push({ left: 0, right: 300, top: 60, bottom: 500 });
+      vi.advanceTimersByTime(60_000);
+      expect(root.classes.has('olv-visible')).toBe(true);
+      expect('clear' in root.dataset).toBe(false);
+      dialogs.length = 0;
+      vi.advanceTimersByTime(5_500);
+      expect(root.classes.has('olv-visible')).toBe(true);
+      vi.advanceTimersByTime(500);
+      expect(root.classes.has('olv-visible')).toBe(false);
+    });
+  });
+
+  it('shows a plain message over a dialog when it fits beside it, for its own 6 s', () => {
+    overDialogs((dialogs) => {
+      const body = new FakeEl('body');
+      const toast = createToastHost(() => body as unknown as HTMLElement);
+      toast.show('one');
+      const root = body.children[0];
+      root.box = { left: 0, right: 300, top: 4, bottom: 40 };
+      dialogs.push({ left: 0, right: 300, top: 60, bottom: 500 });
+      toast.show('Saved.');
+      expect('clear' in root.dataset).toBe(true);
+      vi.advanceTimersByTime(6_000);
+      expect(root.classes.has('olv-visible')).toBe(false);
+    });
+  });
+
+  it('holds a plain message that was up before the dialog and would be covered by it, and gives it its time after', () => {
+    overDialogs((dialogs) => {
+      const body = new FakeEl('body');
+      const toast = createToastHost(() => body as unknown as HTMLElement);
+      toast.show('A message of several lines');
+      const root = body.children[0];
+      root.box = { left: 0, right: 300, top: 4, bottom: 75 };
+      vi.advanceTimersByTime(500);
+      dialogs.push({ left: 0, right: 300, top: 47, bottom: 500 });
+      vi.advanceTimersByTime(60_000);
+      expect('clear' in root.dataset).toBe(false);
+      expect(root.classes.has('olv-visible')).toBe(true);
+      dialogs.length = 0;
+      vi.advanceTimersByTime(5_000);
+      expect(root.classes.has('olv-visible')).toBe(true);
+      vi.advanceTimersByTime(500);
+      expect(root.classes.has('olv-visible')).toBe(false);
+    });
+  });
+
+  it.each([['raised while the dialog is open', true], ['raised just before the dialog opens', false]])(
+    'keeps a plain message %s readable over it, for its own 6 s', (_when, first) => {
+      overDialogs((dialogs) => {
+        const body = new FakeEl('body');
+        const toast = createToastHost(() => body as unknown as HTMLElement);
+        toast.show('one');
+        const root = body.children[0];
+        root.box = { left: 0, right: 300, top: 4, bottom: 75 };
+        const dialog = { left: 0, right: 300, top: 47, bottom: 500 };
+        if (first) dialogs.push(dialog);
+        toast.show('Not exported: the reason, in several lines');
+        if (!first) dialogs.push(dialog);
+        expect('clear' in root.dataset).toBe(true);
+        vi.advanceTimersByTime(5_500);
+        expect('clear' in root.dataset).toBe(true);
+        expect(root.classes.has('olv-visible')).toBe(true);
+        vi.advanceTimersByTime(500);
+        expect(root.classes.has('olv-visible')).toBe(false);
+      });
+    });
+
+  it.each([
+    ['a message raised over a dialog comes before it', true, false, true],
+    ['a message with no dialog open waits for it', false, false, false],
+    ['a suggestion raised over a dialog waits for it', true, true, false],
+  ])('phone layout, another card on screen: %s', (_what, dialogOpen, suggestion, front) => {
+    overDialogs((dialogs) => {
+      const g = globalThis as { matchMedia?: unknown };
+      g.matchMedia = () => ({ matches: true });
+      const card = new FakeEl('div') as unknown as HTMLElement;
+      const body = new FakeEl('body');
+      // The lane is shared, and the tests above leave their toasts in it.
+      for (let el = appTransientLane().front(); el; el = appTransientLane().front()) appTransientLane().release(el);
+      try {
+        appTransientLane().claim(card);
+        if (dialogOpen) dialogs.push({ left: 0, right: 300, top: 47, bottom: 500 });
+        const toast = createToastHost(() => body as unknown as HTMLElement);
+        toast.show('Not exported: the reason', suggestion ? { label: 'Go', onClick: () => {} } : undefined);
+        expect(body.children[0].classes.has('olv-lane-wait')).toBe(!front);
+        expect((card as unknown as FakeEl).classes.has('olv-lane-wait')).toBe(front);
+      } finally {
+        appTransientLane().release(body.children[0] as unknown as HTMLElement);
+        appTransientLane().release(card);
+        delete g.matchMedia;
+      }
+    });
+  });
+
+  it.each([
+    ['a message comes before it when the dialog opens with it', false, 50, true],
+    ['a message waits when the dialog opens later', false, 400, false],
+    ['a suggestion waits', true, 50, false],
+  ])('phone layout, another card on screen, a dialog opens after the message: %s', (_what, suggestion, opensAt, front) => {
+    overDialogs((dialogs) => {
+      const g = globalThis as { matchMedia?: unknown };
+      g.matchMedia = () => ({ matches: true });
+      const card = new FakeEl('div') as unknown as HTMLElement;
+      const body = new FakeEl('body');
+      for (let el = appTransientLane().front(); el; el = appTransientLane().front()) appTransientLane().release(el);
+      try {
+        appTransientLane().claim(card);
+        const toast = createToastHost(() => body as unknown as HTMLElement);
+        toast.show('Not exported: the reason', suggestion ? { label: 'Go', onClick: () => {} } : undefined);
+        const root = body.children[0];
+        root.box = { left: 0, right: 300, top: 4, bottom: 75 };
+        expect(root.classes.has('olv-lane-wait')).toBe(true);
+        vi.advanceTimersByTime(opensAt);
+        dialogs.push({ left: 0, right: 300, top: 47, bottom: 500 });
+        vi.advanceTimersByTime(100);
+        expect(root.classes.has('olv-lane-wait')).toBe(!front);
+        expect((card as unknown as FakeEl).classes.has('olv-lane-wait')).toBe(front);
+        expect('clear' in root.dataset).toBe(front);
+        // Its own 6 s start when it is on screen; the card returns after it.
+        vi.advanceTimersByTime(5_500);
+        expect(root.classes.has('olv-visible')).toBe(true);
+        vi.advanceTimersByTime(1_000);
+        expect(root.classes.has('olv-visible')).toBe(!front);
+        expect((card as unknown as FakeEl).classes.has('olv-lane-wait')).toBe(false);
+      } finally {
+        appTransientLane().release(body.children[0] as unknown as HTMLElement);
+        appTransientLane().release(card);
+        delete g.matchMedia;
+      }
+    });
   });
 
   it('dismisses after 6 s for a message and 8 s when an action is present', () => {

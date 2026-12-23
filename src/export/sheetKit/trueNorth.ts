@@ -11,18 +11,22 @@
  * Mercator) add no error.
  *
  * The projection is OLV's own definition for the EPSG code when it holds one.
- * Otherwise it is read from the CRS's WKT with proj4's WKT parser, for the
- * projection methods whose reading agrees with PROJ (see WKT_METHODS).
+ * Otherwise it is read from the CRS's WKT: polar stereographic and Krovak East
+ * North by polarKrovakWkt.ts, the other methods with proj4's WKT parser where
+ * its reading agrees with PROJ (see WKT_METHODS).
  */
 import proj4 from 'proj4';
 import { epsgToProj4 } from '../../convert/epsg';
+import { polarOrKrovakDefinition } from './polarKrovakWkt';
 
 /**
  * True north at (`x`, `y`) of the CRS `epsg`, in degrees from grid north,
  * clockwise positive (east of grid north). `wkt` is the CRS's own WKT, read
  * when OLV holds no definition for `epsg` or there is no code. Null when the
  * CRS is unknown, has neither a definition here nor a WKT whose projection
- * OLV reads, is geographic (no grid), or the point does not convert.
+ * OLV reads, is geographic (no grid), the point does not convert, or it is
+ * within 0.1° of a pole, where the angle turns by degrees over a short way and
+ * at the pole itself has no value.
  */
 export function trueNorthFromGridDeg(
   epsg: number | null | undefined, x: number, y: number, wkt?: string | null,
@@ -32,7 +36,7 @@ export function trueNorthFromGridDeg(
   if (!conv) return null;
   try {
     const [lon, lat] = conv.inverse([x, y]);
-    if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lat) > 89.9) return null;
+    if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lat) > MAX_LAT) return null;
     if (conv.roundTripTolerance != null) {
       // A WKT reading that does not return to the point is not used.
       const [bx, by] = conv.forward([lon, lat]);
@@ -56,6 +60,9 @@ export function trueNorthFromGridDeg(
 export function hasProjectionFor(epsg: number | null | undefined, wkt?: string | null): boolean {
   return converterFor(epsg, wkt) !== null;
 }
+
+/** Latitude in degrees past which no angle is given. */
+const MAX_LAT = 89.9;
 
 /** Grid to longitude and latitude in degrees and back, in the CRS's own units. */
 interface Converter {
@@ -115,11 +122,12 @@ function converterFromDef(def: string): Converter | null {
 }
 
 /**
- * The proj4 implementations a WKT may resolve to. Checked against PROJ 9.8.1:
+ * The proj4 implementations proj4's WKT parser may resolve to. Checked against PROJ 9.8.1:
  * transverse Mercator, Lambert conformal conic (1SP and 2SP), oblique
  * stereographic, Hotine oblique Mercator, Lambert azimuthal equal area, Albers
  * equal area, Cassini-Soldner and Mercator. Polar stereographic and Krovak are
- * left out: proj4 reads their WKT with a wrong angle or a wrong point.
+ * left out: the parser gives them a wrong angle or a wrong point, so
+ * polarKrovakWkt.ts reads their parameters.
  */
 const WKT_METHODS: readonly string[] = ['tmerc', 'etmerc', 'utm', 'lcc', 'sterea', 'omerc', 'laea', 'aea', 'cass', 'merc'];
 /** Method names proj4 maps onto one of those without the variant's own form or orientation. */
@@ -140,17 +148,22 @@ function converterFromWkt(wkt: string): Converter | null {
   // A WKT opens with a keyword and a bracket; anything else could be taken by
   // proj4 as the name of a definition it holds.
   if (!/^\s*[A-Za-z][A-Za-z0-9_]*\s*\[/.test(wkt)) return null;
+  const own = polarOrKrovakDefinition(wkt);
+  if (own === null) return null;
   let p: WktProjection;
   try {
-    p = proj4.Proj(wkt) as unknown as WktProjection;
+    p = proj4.Proj(own ? own.def : wkt) as unknown as WktProjection;
   } catch {
     return null;
   }
   if (!p || typeof p.forward !== 'function' || typeof p.inverse !== 'function') return null;
-  const impl = p.names ?? [];
-  if (!WKT_METHODS.some((m) => impl.includes(m))) return null;
-  if (WKT_VARIANTS_REFUSED.test(p.projName ?? '')) return null;
-  const k = typeof p.to_meter === 'number' && Number.isFinite(p.to_meter) && p.to_meter > 0 ? p.to_meter : 1;
+  if (!own) {
+    const impl = p.names ?? [];
+    if (!WKT_METHODS.some((m) => impl.includes(m))) return null;
+    if (WKT_VARIANTS_REFUSED.test(p.projName ?? '')) return null;
+  }
+  const unit = own ? own.toMetre : p.to_meter;
+  const k = typeof unit === 'number' && Number.isFinite(unit) && unit > 0 ? unit : 1;
   // The projection's own forward and inverse, in radians and metres: no datum
   // and no axis order is applied, so X stays easting and Y northing.
   return {

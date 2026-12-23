@@ -137,18 +137,18 @@ describe('defect chronology', () => {
     expect(baseline.defectCount).toBe(registry.defects.length);
   });
 
-  it('is reproducible from the registry and git', () => {
+  it('is reproducible from the registry and git', (ctx) => {
     // The generator reads git for every commit it records, so a shallow clone
     // cannot reproduce the file. That is an unavailable environment, not a
     // mismatch, and the strict check belongs where the history exists.
-    if (NO_REPO || SHALLOW) return;
+    if (NO_REPO || SHALLOW) ctx.skip();
     expect(run(GENERATOR, ['--check']).status).toBe(0);
   });
 
-  it('verifies the generated output', () => {
+  it('verifies the generated output', (ctx) => {
     // The verifier resolves every recorded commit against git; a source
     // archive has none to offer it.
-    if (NO_REPO) return;
+    if (NO_REPO) ctx.skip();
     expect(run(VERIFIER).status).toBe(0);
   });
 
@@ -183,10 +183,10 @@ describe('defect chronology', () => {
     expect(stderr).toContain('E_UNRESOLVED_COMMIT');
   });
 
-  it('rejects a fix that precedes its own first failing validation', () => {
+  it('rejects a fix that precedes its own first failing validation', (ctx) => {
     // The ordering check resolves both commits against git; without a
     // repository the verifier refuses earlier, on the unresolved commit.
-    if (NO_REPO) return;
+    if (NO_REPO) ctx.skip();
     const record = baseline.records.find((r) => r.firstFailingValidation.commit !== 'unknown')!;
     const { status, stderr } = verifyMutated((m) => {
       const target = m.records.find((r) => r.defectId === record.defectId)!;

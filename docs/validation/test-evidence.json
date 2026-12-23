@@ -5,11 +5,11 @@
   "releaseChannel": "development",
   "releaseAuthoritative": false,
   "tag": null,
-  "commit": "2835f26ee716db85218cdfbeae9e18cc483664de",
+  "commit": "8e1e1bbfa67ef24f8cb3afac5ad41cb4a0b13416",
   "source": "git",
   "identityFrom": "git",
   "repository": null,
-  "generatedAt": "2026-12-22T06:41:46.215Z",
+  "generatedAt": "2026-12-23T19:35:31.318Z",
   "nodeVersion": "v22.18.0",
   "npmVersion": "10.9.3",
   "platform": "darwin-arm64",
@@ -19,7 +19,7 @@
   "workflowSha": null,
   "gateExit": 0,
   "gateLog": "release/gate.log",
-  "gateLogSha256": "3c4b51027d62b5e90ceba14b050b3c22e6c9de1f3c6a6337c36e158d93ee8695",
+  "gateLogSha256": "d86732f10ef10ac133306e225fe2f74ba108ec1becedf3b796022486922daf33",
   "stages": {
     "mutation": "not-executed"
   },
@@ -54,37 +54,37 @@
   },
   "buckets": {
     "unit": {
-      "passed": 23308,
-      "skipped": 46,
+      "passed": 24080,
+      "skipped": 50,
       "runs": 3
     },
     "export": {
-      "passed": 2234,
+      "passed": 2291,
       "skipped": 0,
       "runs": 1
     },
     "terrain": {
-      "passed": 6749,
+      "passed": 6854,
       "skipped": 3,
       "runs": 2
     },
     "ui": {
-      "passed": 2269,
+      "passed": 2355,
       "skipped": 1,
       "runs": 1
     },
     "slow": {
-      "passed": 1857,
+      "passed": 2074,
       "skipped": 7,
       "runs": 2
     }
   },
   "total": {
-    "passed": 36417,
-    "skipped": 57
+    "passed": 37654,
+    "skipped": 61
   },
   "bundle": {
-    "liveEntryKiB": 509,
+    "liveEntryKiB": 521,
     "ceilingKiB": 795
   },
   "packageLockSha256": "9eb2b5d11acf098065e8b25491f1bda5106076c4fe74ed6c37c8347ed201dec3",
@@ -96,10 +96,14 @@
     "components": 50
   },
   "science": {
-    "e4ClaimCount": 18,
+    "e4ClaimCount": 23,
     "e4Claims": [
+      "MEAS-DISTANCE",
       "MEAS-AREA",
       "E57-INGEST",
+      "MEAS-HEIGHT",
+      "MEAS-BOX",
+      "MEAS-ANGLE",
       "MEAS-PROFILE",
       "CRS-UTM-PROJECTION",
       "DTM",
@@ -113,6 +117,7 @@
       "VRM",
       "HOLDOUT-RMSE",
       "NVA-VVA",
+      "VVA-P95",
       "CHANGE-RASTER",
       "CHANGE-VOLUME",
       "TERRAIN-FLOW-PULSE"

@@ -13,6 +13,7 @@
  *   INSPECTION-class (Profile / Measurement / Surface sampling) — these only
  *   need an internally valid surface, so they key off SURFACE QUALITY
  *   (`status`): Good/Preview ⇒ good; Limited ⇒ caution; Blocked ⇒ blocked.
+ *   Measurement alone is caution on coarse 32-bit source coordinates.
  *
  *   DELIVERABLE-class (DEM export / Contour generation / Map sheet) — these are
  *   a hand-off, so they key off EXPORT READINESS (the surface verdict further
@@ -35,6 +36,8 @@ import type { TerrainAssessment } from './terrainAssessment';
 import { productGradesFor } from '../quality/readinessEngine';
 import type { DtmQualityReport } from '../quality/dtmQualityGate';
 import { NO_CONTOUR_LINES } from './contourCopy';
+
+const COARSE_SOURCE_NOTE = 'source coordinates too coarse for some figures';
 
 /** A single graded workflow row. */
 export interface WorkflowItem {
@@ -88,11 +91,14 @@ export function recommendedWorkflows(
   const surface: WorkflowItem['status'] =
     partialStream && grades.inspection.status === 'good' ? 'caution' : grades.inspection.status;
   const surfaceNote = partialStream && surface === 'caution' ? 'preliminary: partial stream' : undefined;
+  // Source coordinates over the precision limit leave some measured figures
+  // withheld, so measurement takes caution where the surface itself is good.
+  const coarse = surface === 'good' && assessment.exportGaps?.includes('step');
 
   return [
     // Inspection-class — keyed off Surface Quality.
     item('Profile analysis', surface, surfaceNote),
-    item('Measurement review', surface, surfaceNote),
+    coarse ? item('Measurement review', 'caution', COARSE_SOURCE_NOTE) : item('Measurement review', surface, surfaceNote),
     item('Surface sampling / inspection', surface, surfaceNote),
     // Deliverable-class — keyed off Export Readiness (+ the contour gate upstream).
     item('DEM export', exportGrade, note),

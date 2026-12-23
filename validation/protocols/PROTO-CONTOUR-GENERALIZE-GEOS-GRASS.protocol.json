@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "protocolId": "PROTO-CONTOUR-GENERALIZE-GEOS-GRASS",
+  "example": false,
+  "title": "Generalized contours against GEOS and GRASS GIS, stage by stage and as exported",
+  "question": "On a fixed set of contour lines, do this project's Douglas-Peucker step, its corner cutting and its exported generalized lines place their vertices where GEOS and GRASS GIS v.generalize place them, and how far do the exported lines lie from the input lines?",
+  "recordWrittenOn": "2026-12-22",
+  "referenceTool": "GDAL/OGR with GEOS, and GRASS GIS v.generalize",
+  "referenceVersion": "GDAL 3.13.3 with GEOS 3.15.0; GRASS GIS 8.5.0",
+  "claims": [
+    {
+      "claimId": "CONTOURS-CARTOGRAPHIC",
+      "datasetIds": [
+        "OLV-DS-170-CONTOUR-GENERALIZE-LINES"
+      ],
+      "parameterSetIds": [
+        "PS-GENERALIZE-UNIFORM-0P25-0P5-1P0-CELL-2PASS",
+        "PS-SMOOTH-2PASS"
+      ],
+      "metrics": {
+        "toleranceAbs": 0.000001,
+        "toleranceUnit": "metre",
+        "minimumComparableCells": 14696,
+        "requiredWithinToleranceFraction": 1
+      },
+      "toleranceDerivation": "All sides start from the same decimal coordinates and use double precision. The largest coordinate is a northing of 5.41e6 m, where one rounding is at most 4.7e-10 m. A GRASS curve point used here takes at most six nested midpoints, an exported vertex two interpolations and one addition of the origin, and the reference files keep 9 decimals, so rounding stays under 1e-8 m. The tolerance is 1e-6 m, the resolution of the input coordinates and 100 times that bound. The kept vertices cannot depend on rounding: the fixture script stops unless every Douglas-Peucker decision is more than 1e-5 m from the tolerance and from a tie. A sampled distance changes by no more than its sample point moves, so the displacement figures share the tolerance. A cut at a third in place of a quarter moves a cut point by a twelfth of its segment, which is more than 1 mm on these lines. The input gives 14696 positions to compare, and all of them are required.",
+      "freeze": {
+        "status": "preregistered",
+        "on": "2026-12-22",
+        "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
+        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree. atInstant is the author date of that commit; its committer date is 2026-12-22T19:24:33-07:00.",
+        "resultLandedOn": "2026-12-22",
+        "resultCommit": "f705f6bf7ee25d9d2ad386ff5ee0380745fcf22d",
+        "atInstant": "2026-12-22T17:26:30-07:00",
+        "resultAtInstant": "2026-12-22T19:33:58-07:00"
+      }
+    }
+  ],
+  "decisionRule": "For every line and each tolerance of 0.25, 0.5 and 1 cell: (1) simplifyPolyline keeps the same number of vertices as OGR Simplify and as v.generalize method=douglas, and each vertex is within toleranceAbs of its counterpart in order. (2) The line exported through styleContourLayer, buildFeatureModel and serializeContours has 4n vertices for a ring of n kept vertices and 4n - 6 for an open line; every edge midpoint the notes call comparable is within toleranceAbs of a vertex of v.generalize method=chaiken, run on the GEOS line in both vertex orders; and every vertex is within toleranceAbs of the corner rule rebuilt from the GEOS line. The smooth style, which only cuts corners, meets the same two conditions when it is given the GEOS line. (3) The largest distance from the exported line to the input line, and the largest distance back, sampled at 16 equal parts of every segment, are within toleranceAbs of the GEOS distances for the rebuilt line and do not exceed the bound in the notes. agree: all three hold for every line and tolerance and at least minimumComparableCells positions were compared. partial: stage 1 holds and stage 2 or 3 fails, or all three hold and fewer positions than that were compared. disagree: stage 1 fails. The tolerance, the lines and the list of limited lines stay as they are here whatever the outcome. A pass supports only the generalized style with a uniform tolerance and the smooth style. The level of CONTOURS-CARTOGRAPHIC does not move until the styles that were not tested, rounded, semi-geometric and the terrain-aware tolerance mode, are registered as a separate claim.",
+  "notes": [
+    "Douglas-Peucker convention, the same in all three programs: distance to the chord segment and not to its infinite line, the first of equal farthest vertices splits, and a vertex at exactly the tolerance is dropped.",
+    "Ring convention: this project keeps the first ring vertex. GEOS may drop it for a polygon ring and keeps it for a closed LineString, so rings are passed as closed LineStrings. GRASS keeps it as a line end.",
+    "Corner cutting convention: this project makes two passes, each replacing a corner with the points a quarter of the way to its neighbours, and keeps the ends of an open line. GRASS method=chaiken makes no fixed number of passes. It samples the limit curve, a quadratic Bezier arc per corner between the midpoints of the two segments, at parameter 1, 1/2, 1/4 and so on until the step is below its threshold. After two passes the four edge midpoints per corner lie on that arc at 1/4, 1/2, 3/4 and 1. The run in reverse vertex order supplies 3/4. The GRASS threshold is 0.06 cell.",
+    "End convention: this project cuts the first and last corner against the kept end point, while GRASS starts the first arc at the end point. The first two and last two edge midpoints of an open line are therefore left out of the GRASS comparison, and an open line with one corner has none. The rebuilt corner rule covers those edges. That rebuild uses OGR Geometry.Value for each cut point, but it is this protocol's own statement of the rule and is not independent evidence.",
+    "Bound on the displacement, for tolerance e, corner v with neighbours p and q, d = |p - 2v + q| and end segment length s: e + max(d / 8), with (d + s) / 32 also entering the maximum at the first and last corner of an open line. Douglas-Peucker moves a line by at most e; two passes move a corner by at most d / 8.",
+    "Limited line: terrain-05 at 0.5 cell. The simplified line would cross, so this project gives it 0.25 cell. Stage 1 compares it at 0.5 cell, and stages 2 and 3 compare its export with the reference at 0.25 cell. No other line in the input is limited, and the test checks that.",
+    "Input: five curves of known formula, two of them at a 0.25 m cell with UTM-sized coordinates, and twelve gdal_contour lines at 0.5 m on the committed 40 x 40 m StREAM Lab DTM grid (EPSG:6346). The terrain lines come from GDAL and not from this project's contour tracer, so no reference value depends on an output of this project. Lines shorter than 12 m are left out.",
+    "Faults this gate rejects: a cut at a third of the segment; one pass where two are stated; the tolerance taken in metres where it is stated in cells, which shows at the 0.25 m cell; the first vertex of a ring left uncut. The comparison test applies these four to two throwaway lines built inside it, with the GRASS curve taken from its formula, and requires each to fail.",
+    "Pass count: GRASS does not check it. After one pass the edge midpoints still lie on the curve GRASS samples. One pass is rejected by the vertex count of stage 2 and by the rebuilt corner rule, and neither is independent evidence.",
+    "Displacement: the app shows no displacement figure. The distances of stage 3 are computed in the comparison test from the exported file. A figure from this study describes these lines and is not a readout a user gets for other lines.",
+    "Committed inputs. The reference script refuses to run on this fixture unless the protocol, the fixture files and their generator, the script and the comparison test are committed unchanged. It writes the commit it read into its output.",
+    "Not shown: accuracy against surveyed contours; the tracing of contours from a DTM or a point cloud; lines on weak or interpolated ground, whose vertices are kept; the terrain-aware tolerance mode; the rounded and semi-geometric styles; which lines the crossing and ring limits act on, beyond the one line named here; the DXF and SVG writers. The displacement is that of these lines and is no bound for other terrain beyond the formula above."
+  ],
+  "digest": "sha256:eedfad857249351b925020cc871672c12d6f498fcb99e3fb89ed46ec0fd1bbfb"
+}

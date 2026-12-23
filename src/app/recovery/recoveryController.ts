@@ -20,24 +20,31 @@
  * them is open it offers the restore, which runs the session code's own match
  * and source check. It is never placed without that click.
  *
+ * Saved work the page already holds in full (a review package or a session file
+ * brought it back) is not offered, and an offer on screen closes. Its copy
+ * stays stored until this visit's live entry holds the same work.
+ *
  * A write refused for its size or the storage quota is skipped and noted;
  * other storage failures turn the journal off and record why for Copy
  * diagnostics.
  */
 import type { AppLifetime } from '../appLifetime';
-import { matchSessionToScan, type SessionScanSummary } from '../../io/session';
+import { matchSessionToScan, parseSession, type SessionScanSummary } from '../../io/session';
 import {
   buildEntry,
   buildHeldWorkEntry,
   createDebouncer,
   DEBOUNCE_MS,
+  entryMatchesSource,
   isStale,
   newestMatch,
   fingerprintKey,
   heldKey,
   heldWorkItemIds,
   isSizeRefusal,
+  LOCAL_STORAGE_MAX_BYTES,
   openRecoveryStore,
+  pageHolds,
   removeLocalFallback,
   pruneStale,
   type RecoveryEntry,
@@ -49,10 +56,10 @@ import { seatClear, watchSeat } from '../../ui/hudSeat';
 
 /**
  * What the notice lifts above at the bottom left: the dock, the phone strip
- * and sheet, the navigation row, a bottom toast, the first-run hint, the
+ * and sheet, the review drawer (a bottom sheet there), the navigation row, a bottom toast, the first-run hint, the
  * active-tool pill and the hold-Space hint.
  */
-const NOTICE_CLEAR_OF = ['.olv-dock', '.olv-state-strip', '.olv-mobile-sheet:not(.olv-hidden)', '.olv-navbar', '.olv-lasso-toast.olv-visible', '.olv-touch-hint.olv-visible', '.olv-ati:not(.olv-hidden)', '.olv-nav-prompt-tool.olv-visible'];
+const NOTICE_CLEAR_OF = ['.olv-review-panel', '.olv-dock', '.olv-state-strip', '.olv-mobile-sheet:not(.olv-hidden)', '.olv-navbar', '.olv-lasso-toast.olv-visible', '.olv-touch-hint.olv-visible', '.olv-ati:not(.olv-hidden)', '.olv-nav-prompt-tool.olv-visible'];
 
 export interface RecoveryDeps {
   readonly lifetime: AppLifetime;
@@ -84,6 +91,8 @@ export interface HeldWorkRecovery {
 export interface RecoveryHandle {
   /** Call after a source finishes opening. */
   onSourceLoaded(): void;
+  /** Call after an import put work on the page: an offer of work the page then holds closes. */
+  onWorkRestored(): void;
   /**
    * The open source closed: drop its live journal entry and the notice. Work
    * held for a restore (from an earlier visit, another file or a Replace) stays.
@@ -114,7 +123,8 @@ function describe(e: RecoveryEntry): string {
     e.annotations && plural(e.annotations, 'annotation'),
     e.views && plural(e.views, 'saved view'),
   ].filter(Boolean);
-  return `${parts.join(', ')} on ${e.fileName}, saved ${new Date(e.savedAt).toLocaleString()}`;
+  const left = e.viewsLeftOut ? `, without ${plural(e.viewsLeftOut, 'saved view')} too large to keep` : '';
+  return `${parts.join(', ')} on ${e.fileName}, saved ${new Date(e.savedAt).toLocaleString()}${left}`;
 }
 
 const summaryOf = (json: string): SessionScanSummary | undefined => {
@@ -147,6 +157,18 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   const keepKeys = (): string[] => [...saved.map((e) => e.key), ...(heldWorkKey ? [heldWorkKey] : [])];
   // The open source's scan summary, read when it was matched.
   let openSummary: SessionScanSummary | undefined;
+  // The page's session when it was last read, for telling whether saved work is already on the page.
+  let openJson: string | null = null;
+  const readPage = (json: string | null): void => {
+    openJson = json;
+    openSummary = json ? summaryOf(json) : undefined;
+  };
+  const onPage = (e: RecoveryEntry): boolean =>
+    openJson !== null && entryMatchesSource(e, openSummary, matchSessionToScan) && pageHolds(openJson, e.json, parseSession);
+  // Counts imports that put work on the page, so a match read before one is taken again.
+  let imports = 0;
+  // Entries saved before this belong to an earlier visit.
+  const startedAt = Date.now();
   // Restored entries, deleted once the next live write for their source stores the work they brought back.
   let retired: RecoveryEntry[] = [];
   // A source finished opening. The store may still be opening.
@@ -251,11 +273,11 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
 
   /**
    * The saved work to offer on what is open: the newest that matches the open
-   * source by fingerprint, else held session work that names an open scan.
+   * source by fingerprint and is not on the page already, else held session work that names an open scan.
    */
   const matchFor = async (now: number): Promise<RecoveryEntry | null> => {
     if (!sourceOpen) return null;
-    const e = newestMatch(saved, openSummary, now, matchSessionToScan);
+    const e = newestMatch(saved.filter((x) => !onPage(x)), openSummary, now, matchSessionToScan);
     if (e || !deps.heldWork) return e;
     for (const h of saved) {
       if (!h.heldWork || isStale(h, now)) continue;
@@ -272,6 +294,13 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       pending = next;
       offerRestore(next);
     });
+  };
+
+  /** Close an offer whose work is all on the page. The copy stays in `saved`. */
+  const closeIfOnPage = (): void => {
+    if (restoring || !pending || !onPage(pending)) return;
+    pending = null;
+    hideNotice();
   };
 
   const discard = (): void => {
@@ -403,7 +432,8 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       }
       for (const e of same) await s.remove(e.key).catch(() => {});
     }
-    const built = buildHeldWorkEntry(json, Date.now(), heldWorkKey ?? undefined);
+    const cap = s.backend === 'localstorage' && json.length > LOCAL_STORAGE_MAX_BYTES ? LOCAL_STORAGE_MAX_BYTES : undefined;
+    const built = buildHeldWorkEntry(json, Date.now(), heldWorkKey ?? undefined, cap);
     if ('skip' in built) {
       if (built.skip === 'too-large') setRecoveryStatus(`on:${s.backend}:skipped-too-large`);
       return dropCopy();
@@ -425,6 +455,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     const gen = generation;
     const s = store;
     if (!s || stale(gen)) return;
+    const seen = imports;
     const json = await snapshot();
     // Serializing waits on lazy imports. Everything from this check to the
     // store call below runs in one task, so nothing can change in between.
@@ -455,6 +486,15 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     const done = retired.filter((e) => fingerprintKey(e.summary) === live.key && e.key !== live.key && !held(e.key));
     retired = retired.filter((e) => !done.includes(e));
     for (const e of done) await s.remove(e.key).catch(() => {});
+    // So can a copy from an earlier visit whose work the live entry holds. Work
+    // set aside in this visit stays: a Replace is about to take it off the page.
+    // An import since the snapshot means `json` is not what the page holds.
+    if (stale(gen) || seen !== imports) return;
+    readPage(json);
+    closeIfOnPage();
+    const covered = saved.filter((e) => e.key !== live.key && e.savedAt < startedAt && e !== pending && onPage(e));
+    saved = saved.filter((e) => !covered.includes(e));
+    for (const e of covered) await s.remove(e.key).catch(() => {});
   };
 
   const debounce = createDebouncer(() => enqueue(write), DEBOUNCE_MS);
@@ -497,7 +537,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
 
   const offerRestore = (e: RecoveryEntry): void => {
     const restore: Action = e.heldWork
-      ? ['Restore previous work', () => void restoreHeldEntry(e), 'Place the saved measurements and annotations on this scan, after its source is checked.', 'go']
+      ? ['Restore previous work', () => void restoreHeldEntry(e), 'Place the saved measurements, annotations and views on this scan, after its source is checked.', 'go']
       : ['Restore previous work', () => void restoreEntry(e), 'Put the saved measurements, annotations, views and camera back on this file.', 'go'];
     showNotice(e.heldWork ? `This scan matches session work kept for it: ${describe(e)}.` : `This file matches your unsaved work: ${describe(e)}.`,
       [restore, [DISCARD, discard, DISCARD_TIP, 'risk'], [CLEAR, clearAll, CLEAR_TIP, 'risk']],
@@ -507,6 +547,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   /** Offer the newest saved work for the open source, or say it differs. */
   const matchSource = (): void => {
     const gen = generation;
+    const seen = imports;
     if (!saved.length || off) return;
     // A failed snapshot cannot say whether the open file matches, so it offers nothing.
     void deps.serialize().then(async (json) => {
@@ -514,10 +555,11 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       const outdated = (): boolean => gen !== generation || restoring || off || deps.lifetime.signal.aborted;
       if (outdated()) return;
       const now = Date.now();
-      openSummary = json ? summaryOf(json) : undefined;
+      readPage(json);
       const e = await matchFor(now);
       if (outdated()) return;
-      const newest = saved.find((x) => !isStale(x, now));
+      if (seen !== imports) return matchSource();
+      const newest = saved.find((x) => !isStale(x, now) && !onPage(x));
       pending = e ?? newest ?? null;
       if (e) offerRestore(e);
       else if (newest) {
@@ -568,7 +610,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     if (!out || out.placed === 0) return offerRestore(cur);
     pending = null;
     const left = out.rest === null ? null : buildHeldWorkEntry(out.rest, cur.savedAt, cur.key);
-    const kept = left && 'entry' in left ? left.entry : null;
+    const kept = left && 'entry' in left ? { ...(cur.viewsLeftOut ? { viewsLeftOut: cur.viewsLeftOut } : {}), ...left.entry } : null;
     saved = saved.flatMap((x) => (x === cur ? (kept ? [kept] : []) : [x]));
     enqueue(() => (kept ? store?.put(kept, keepKeys()).catch(() => {}) : store?.remove(cur.key).catch(() => disable('remove-failed'))));
     // The page's own held work may have changed with it.
@@ -582,8 +624,19 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       generation += 1;
       sourceOpen = true;
       liveKey = null;
-      openSummary = undefined;
+      readPage(null);
       matchSource();
+    },
+    onWorkRestored() {
+      imports += 1;
+      const gen = generation;
+      if (!saved.length || !sourceOpen || off) return;
+      void deps.serialize().then((json) => {
+        if (!json || gen !== generation || off || deps.lifetime.signal.aborted) return;
+        readPage(json);
+        closeIfOnPage();
+        if (!pending) offerNext();
+      }, snapshotFailed);
     },
     hasPending: () => saved.length > 0,
     async snapshotNow() {
@@ -609,7 +662,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     },
     clear() {
       sourceOpen = false;
-      openSummary = undefined;
+      readPage(null);
       // Writes still serializing for the closed source store nothing.
       generation += 1;
       pending = null;
