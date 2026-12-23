@@ -108,10 +108,10 @@ function worldOf(s: Session, id: string): number[][] {
 }
 
 /**
- * The scans the held distance names: it was picked on geom-a while geom-b was
- * the active layer, so it needs both open.
+ * The scan the held distance names: it was picked on geom-a, while geom-b was
+ * the active layer, so it needs geom-a only.
  */
-const NAMES = 'geom-a.las and geom-b.las';
+const NAMES = 'geom-a.las';
 
 const notice = (page: Page) => page.locator('.olv-recovery-notice');
 const lastToast = (page: Page) => page.locator('.olv-lasso-toast-msg').last();
