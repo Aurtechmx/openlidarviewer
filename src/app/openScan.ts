@@ -204,7 +204,7 @@ export interface OpenScanDeps {
   /** Saved-view store — cleared only on a fresh project. */
   bookmarks: Pick<ViewBookmarksService, 'clear' | 'names'> & Partial<Pick<ViewBookmarksService, 'count' | 'get' | 'restore' | 'setScanResolver'>>;
   /** CRS-mismatch flag refresh across layers. */
-  layerService: Pick<LayerService, 'refreshCrsFlags'>;
+  layerService: Pick<LayerService, 'refreshCrsFlags'> & Partial<Pick<LayerService, 'followScene'>>;
   /** Record the per-layer visibility intent for a freshly attached cloud. */
   setLayerVisible: (id: string, visible: boolean) => void;
   /** Retain the source File so the Export panel can offer a full-resolution re-decode. */
@@ -466,7 +466,7 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
       streaming: deps.getStreamingDeps(),
       stableLayerId: (id) => deps.layerIdentity.stableIdFor(id),
       sourceDigest,
-      streamOpened: () => deps.layerService.refreshCrsFlags(),
+      streamOpened: () => deps.layerService.refreshCrsFlags(), streamClosed: () => deps.layerService.followScene?.(),
       savedViews: savedViewsOf(deps.bookmarks),
     }, { head: headSlice });
     previewWork = 'previewWork' in heavy ? heavy.previewWork ?? null : null;

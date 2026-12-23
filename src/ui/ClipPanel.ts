@@ -533,6 +533,21 @@ export class ClipPanel {
     this._emit();
   }
 
+  /** The box as the fields hold it, kept while the clip is off. */
+  get box(): BoxBounds {
+    return { min: [...this._min], max: [...this._max] };
+  }
+
+  /** The scan the box is on is drawn from another origin: move the bounds by `d`. The viewer already holds the moved clip. */
+  moveBy(d: readonly [number, number, number]): void {
+    const own = this._ownBox;
+    const at = (p: readonly number[]): [number, number, number] => [p[0]! + d[0], p[1]! + d[1], p[2]! + d[2]];
+    this.setState({ box: { min: at(this._min), max: at(this._max) }, mode: this._mode, enabled: this._enabled });
+    // A box fitted to the scan is still not one the user set.
+    this._ownBox = own;
+    if (!this._enabled) this._renderOff();
+  }
+
   private _numInput(axis: Axis): HTMLInputElement {
     const input = el('input', { className: 'olv-bc-input olv-clip-num olv-lt-fact', type: 'number' }) as HTMLInputElement;
     input.step = 'any'; // no decimal pad: on iOS it has no minus key, and bounds are often negative

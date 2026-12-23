@@ -214,8 +214,12 @@ export interface SessionIoDeps {
   refreshMeasurePanel: () => void;
   /** Re-render the annotations panel from the viewer's store. */
   refreshAnnotationPanel: () => void;
-  /** Apply a global view-state bundle through the shared, camera-last path. */
-  applyViewState: (vs: ViewStateBundle) => void;
+  /**
+   * Apply a global view-state bundle through the shared, camera-last path.
+   * `layerId`: the open layer the camera and the clip box are on; the streamed
+   * or active scan when absent.
+   */
+  applyViewState: (vs: ViewStateBundle, layerId?: string | null) => void;
   /** Restore the author's CRS override (`crsService.setOverride`). */
   setCrsOverride: (args: Parameters<CrsService['setOverride']>[0]) => ResolvedCrs | null;
   /** Place the open layers again after a coordinate system changed. The work on a layer that moves follows it (`layerWorkMove.ts`). */
@@ -1291,7 +1295,7 @@ export async function importSession(
       ...(summaryAway ? {} : { classFilter: session.classFilter, pointFilters: session.pointFilters }),
       clip: geo.clip,
       camera: geo.camera,
-    });
+    }, viewer.streamingCloud && drawn?.scene === streamAt ? null : drawnId);
 
     // Honest disclosure: the session carries the saved analysis, not the scan
     // itself (a point cloud can't travel in the file). If its scan isn't

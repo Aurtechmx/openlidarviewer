@@ -597,6 +597,13 @@ export class NavController {
     return { position: [p.x, p.y, p.z], target: [t.x, t.y, t.z] };
   }
 
+  /** The viewpoint a running glide ends at, or the current one. */
+  getGoal(): CameraPose {
+    if (!this._tween) return this.getPose();
+    const { toPos: p, toTarget: t } = this._tween;
+    return { position: [p.x, p.y, p.z], target: [t.x, t.y, t.z] };
+  }
+
   /** Glide the camera to a previously captured viewpoint. */
   applyPose(pose: CameraPose): void {
     this.tweenTo(

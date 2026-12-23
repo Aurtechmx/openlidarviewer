@@ -962,7 +962,7 @@ const layerService = createLayerService({
   getInspector: () => inspector,
   context: runtime.context,
   refreshCompass: () => compass.refresh(),
-  projectFrame, identity: runtime.layerIdentity, onLayersMoved: (moved) => moveLayerWork(moved, { viewer, identity: runtime.layerIdentity, views: viewBookmarks.savedViews, activeId: scans.activeId, clipPanel, showToast: showLassoToast }), onVisibilityApplied: () => { routeCoordinator.remeasureForLayers(); workspaceShell?.refreshAnalyse(); }, // a shown or hidden layer can change what the space report and the terrain run read
+  projectFrame, identity: runtime.layerIdentity, onLayersMoved: (moved) => moveLayerWork(moved, { viewer, identity: runtime.layerIdentity, views: viewBookmarks.savedViews, showToast: showLassoToast }), scans, clipPanel: { get box() { return clipPanel.box; }, moveBy: (d) => clipPanel.moveBy(d) }, onVisibilityApplied: () => { routeCoordinator.remeasureForLayers(); workspaceShell?.refreshAnalyse(); }, // a shown or hidden layer can change what the space report and the terrain run read
   resolveCrs: (name, detected, identity) => crsService.resolveFor({ name, detected: detected ?? undefined, source: 'las-vlr', identity }), identityUnverified: (c) => crsService.correctionUnverified(c), // a layer whose file could not be identified is not approved
 });
 
@@ -3010,7 +3010,7 @@ const viewStateCoordinator = createViewStateCoordinator({
   classLegend: classLegendPanel,
   clipPanel,
   bookmarks,
-  hasScan, onColorModeRestored: () => { syncColorModeForActive(); if (viewer.streamingCloud) streamingPanel.showColorMode(viewer.activeColorMode()); analysePanel?.setConfidenceColorActive(viewer.activeColorMode() === 'confidence'); visuals.syncVisuals(); },
+  hasScan, followScene: (on) => layerService.followScene(on), onColorModeRestored: () => { syncColorModeForActive(); if (viewer.streamingCloud) streamingPanel.showColorMode(viewer.activeColorMode()); analysePanel?.setConfidenceColorActive(viewer.activeColorMode() === 'confidence'); visuals.syncVisuals(); },
   getActiveScanId: () => scans.activeId,
   getPointFilters: () => ({ elevation: activeElevFilter, intensity: activeIntenFilter }),
   onElevationFilterRestored: (range) => { activeElevFilter = range; },
@@ -3019,7 +3019,7 @@ const viewStateCoordinator = createViewStateCoordinator({
 
 function captureViewState(): ViewStateBundle { return viewStateCoordinator.capture(); }
 
-function applyViewState(vs: ViewStateBundle): void { navWiring.restoreCamera(() => viewStateCoordinator.apply(vs)); }
+function applyViewState(vs: ViewStateBundle, layerId?: string | null): void { navWiring.restoreCamera(() => viewStateCoordinator.apply(vs, layerId)); }
 
 function saveCurrentView(): void { viewStateCoordinator.saveCurrentView(); }
 
@@ -3422,7 +3422,7 @@ function closeStreaming(): void {
   if (copcDecoder) copcDecoder.onDecodeMs = undefined;
   // Stop the status poll and any grade, hide the panel, then tell the shelf.
   streamingUi.endSession();
-  viewer.detachStreamingCloud(); scans.syncActive();
+  viewer.detachStreamingCloud(); scans.syncActive(); layerService.followScene();
   // Return the Inspector to its static layout — un-hide every section
   // and clear the streaming-mode positioning class.
   try { inspector.setStreamingMode(false); }

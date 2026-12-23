@@ -41,6 +41,8 @@ import type { CrsInfo } from '../io/crs';
 import { datasetIdentity, type DatasetIdentity } from '../geo/CrsService';
 import type { AppContext } from './appContext';
 import { createDrawnLayers, type DrawnLayer, type MovedLayer } from './drawnLayers';
+import type { SessionLayerRecord } from '../io/sessionFrame';
+import { createSceneFollow, type SceneFollowDeps } from './sceneFollow';
 import { openLayerRecord } from './sessionViewFrame';
 import { streamRecordOf } from '../io/previewRecord';
 export { handOverLayer, moveLayerWork } from './layerWorkMove';
@@ -82,6 +84,10 @@ export interface LayerServiceDeps {
   identity?: Parameters<typeof openLayerRecord>[1];
   /** Told when open layers are drawn from another scene origin than before, so the work on them can follow (`layerWorkMove.ts`). */
   onLayersMoved?: (moved: readonly MovedLayer[]) => void;
+  /** The active scan, so the camera and the clip box stay on the scan they were set on (`sceneFollow.ts`). */
+  scans?: { readonly activeId: string | null; onActiveChange(fn: () => void): unknown };
+  /** The clip box as its panel holds it. */
+  clipPanel?: SceneFollowDeps['clipPanel'];
   /** Told after visibility is applied, so a report measured from a layer can follow it being shown or hidden. */
   onVisibilityApplied?: () => void;
 }
@@ -117,6 +123,11 @@ export interface LayerService {
    * project frame, else whether its Z shares the project's vertical origin.
    */
   placementOf(id: string): { readonly vertical: boolean } | null;
+  /**
+   * A stream was closed, or a saved view or a session is about to set the camera
+   * and the clip box; with `on`, it has set them and they are on that scan.
+   */
+  followScene(on?: SessionLayerRecord | null): void;
 }
 
 /**
@@ -537,7 +548,18 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
     }
     const moved = drawnLayers.follow(drawn, streamRecordOf(viewer.streamingCloud), infos.length === 0 && !viewer.hasStreamingCloud);
     if (moved.length > 0) deps.onLayersMoved?.(moved);
+    if (infos.length === 0 && !viewer.hasStreamingCloud) sceneFollow?.forget();
+    else followScene();
   }
+
+  const { scans, identity } = deps;
+  const sceneFollow = scans && identity ? createSceneFollow({ identity, activeId: () => scans.activeId, clipPanel: deps.clipPanel }) : null;
+  /** The viewer is a null cast until its chunk has loaded. */
+  function followScene(on?: SessionLayerRecord | null): void {
+    const viewer = getViewer() as Viewer | null;
+    if (viewer) sceneFollow?.follow(viewer, on);
+  }
+  scans?.onActiveChange(() => followScene());
 
   function refreshCrsFlags(): void {
     const infos = buildLayerInfos();
@@ -652,7 +674,7 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
   }
 
   const placementOf = (id: string) => lastPlacement.get(id) ?? null;
-  return { buildLayerInfos, applyVisibility, refreshIntensityExtent, refreshCrsFlags, setVisible, toggleSolo, soloOnly, placementOf };
+  return { buildLayerInfos, applyVisibility, refreshIntensityExtent, refreshCrsFlags, setVisible, toggleSolo, soloOnly, placementOf, followScene };
 }
 
 /** The declared vertical linear-unit name, or null when the CRS carries none. */

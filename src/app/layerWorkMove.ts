@@ -2,11 +2,12 @@
  * layerWorkMove.ts: the work on a layer follows it to another scene origin.
  *
  * A layer is drawn from its file's origin, or from the project's when its
- * coordinate system places it in the shared frame. Measurements, annotations,
- * saved views, the camera and the clip box are local to that origin, so they
- * are moved by the change whenever the origin changes, and their survey
- * positions stay. The move is a float64 shift. The work of a layer that closed
- * moves when its file opens again, and names the record it is open under then.
+ * coordinate system places it in the shared frame. Measurements, annotations
+ * and saved views are local to that origin, so they are moved by the change
+ * whenever the origin changes, and their survey positions stay. The move is a
+ * float64 shift. The work of a layer that closed moves when its file opens
+ * again, and names the record it is open under then. The camera and the clip
+ * box are moved by `sceneFollow.ts`.
  */
 import type { Viewer } from '../render/Viewer';
 import type { Annotation } from '../render/annotate/types';
@@ -16,6 +17,7 @@ import type { StoredView } from './appContext';
 import type { MovedLayer } from './drawnLayers';
 import { isPreviewRecord } from '../io/previewRecord';
 import { handOverLayerWork, ownByStream, ownerIdsOf, relabelWorkLayer } from './measurementOwnership';
+import { drawnFrom } from './sceneFollow';
 import { openLayerRecord } from './sessionViewFrame';
 
 type Vec3 = readonly [number, number, number];
@@ -27,9 +29,6 @@ export interface LayerWorkMoveDeps {
   readonly viewer: Viewer;
   readonly identity: Parameters<typeof openLayerRecord>[1];
   readonly views: readonly StoredView[];
-  readonly activeId: string | null;
-  /** Mirrors the clip box in its panel. */
-  readonly clipPanel?: { setState(clip: NonNullable<ReturnType<Viewer['getClip']>>): void };
   readonly showToast: (message: string) => void;
 }
 
@@ -120,20 +119,6 @@ export function moveLayerWork(moved: readonly MovedLayer[], deps: LayerWorkMoveD
     if (clip) v.state = { ...v.state, clip };
     v.scan = to;
   }
-  // The camera and the clip box are on the streamed scan while one is open, else on the active layer.
-  // They were not on a layer that was closed.
-  const active = viewer.streamingCloud ? undefined : moved.find((m) => m.id === deps.activeId && !m.reopened);
-  if (active) {
-    const d = minus(active.from, active.to);
-    viewer.moveCameraBy(d);
-    const clip = viewer.getClip();
-    if (clip) {
-      const at = (p: Vec3): [number, number, number] => [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
-      const next = { ...clip, box: { min: at(clip.box.min), max: at(clip.box.max) } };
-      viewer.setClip(next);
-      deps.clipPanel?.setState(next);
-    }
-  }
   if (left > 0) {
     const files = [...names].map((n) => `“${n}”`).join(' and ');
     const one = left === 1;
@@ -149,20 +134,15 @@ export function moveLayerWork(moved: readonly MovedLayer[], deps: LayerWorkMoveD
  * picked for the layer does not reach it, so the work moves with it.
  */
 export function handOverLayer(
-  deps: Omit<LayerWorkMoveDeps, 'activeId' | 'clipPanel' | 'identity'> & { readonly identity: LayerWorkMoveDeps['identity'] & Parameters<typeof handOverLayerWork>[0] },
+  deps: Omit<LayerWorkMoveDeps, 'identity'> & { readonly identity: LayerWorkMoveDeps['identity'] & Parameters<typeof handOverLayerWork>[0] },
   fromViewerId: string,
   toViewerId: string,
   rows?: Parameters<typeof handOverLayerWork>[4],
 ): boolean {
   const { viewer } = deps;
-  const at = (id: string): Vec3 | null => {
-    const so = viewer.getCloud(id)?.sourceOrigin;
-    return so ? minus([so[0], so[1], so[2]], viewer.layerProjectOffset(id) ?? [0, 0, 0]) : null;
-  };
-  const from = at(fromViewerId);
-  const to = at(toViewerId);
+  const from = drawnFrom(viewer, fromViewerId);
+  const to = drawnFrom(viewer, toViewerId);
   return handOverLayerWork(deps.identity, viewer, fromViewerId, toViewerId, rows, deps.views, () => {
-    // The camera is on the replacement already.
-    if (from && to && !alike(from, to)) moveLayerWork([{ id: toViewerId, from, to }], { ...deps, activeId: null });
+    if (from && to && !alike(from, to)) moveLayerWork([{ id: toViewerId, from, to }], deps);
   });
 }

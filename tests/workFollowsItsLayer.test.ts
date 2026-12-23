@@ -246,6 +246,24 @@ describe('a coordinate system picked for a layer that has work', () => {
     near(add(a.viewer.getClip()!.box.min, at), M);
   });
 
+  it.each<[string, (a: App) => Promise<void> | void]>([
+    ['opened beside it', () => {}],
+    ['made active again', (a) => { a.deps.scans.setActive(D.id); a.deps.scans.setActive(C.id); }],
+  ])('leaves the camera and the clip box on the scan they were set on, with that layer %s', async (_what, then) => {
+    const a = await app({ statics: [D] });
+    const at: V3 = [399050, 5199060, 40];
+    const p = sub(at, drawnFrom(a, D.name));
+    a.viewer.pose = { target: p, position: add(p, [5, 5, 5]) };
+    a.viewer.setClip({ box: { min: p, max: add(p, [9, 9, 3]) }, mode: 'keep-inside', enabled: true });
+    await a.openStatic(C);
+    await then(a);
+    a.pickCrs(32633);
+    expect(drawnFrom(a, C.name)).not.toEqual(C.origin);
+    near(add(a.viewer.getClip()!.box.min, drawnFrom(a, D.name)), at);
+    near(add(a.viewer.pose.target, drawnFrom(a, D.name)), at);
+    expect(a.toasts).toEqual([]);
+  });
+
   it('counts a measurement that names two scans, which is left as it was', async () => {
     const a = await scene();
     const ids = [B.id, C.id].map((id) => a.identity.stableIdFor(id)!);
@@ -276,6 +294,26 @@ describe('a coordinate system the session carries for one of several scans', () 
   });
 });
 
+describe('the camera and the clip box of a session, on a layer that is not active', () => {
+  it.each<[string, string, string]>([['stay on it when the active layer is drawn elsewhere', C.name, C.id], ['move with it when it is drawn elsewhere', B.name, B.id]])('%s', async (_what, _name, picked) => {
+    const none = { ...B, crs: 'none' as const };
+    const a = await app({ statics: [none] });
+    const doc = { ...a.save(), camera: { target: sub(MB, B.origin), position: sub(EYEB, B.origin) }, clip: { box: { min: sub(MB, B.origin), max: sub(EYEB, B.origin) }, mode: 'keep-inside', enabled: true } } as Doc;
+    a.closeScan();
+    const b = await app({ statics: [D, none, C] });
+    b.deps.scans.setActive(C.id);
+    expect(await load(b, doc), b.toasts.join(' | ')).toBe(true);
+    const on = (): void => {
+      near(add(b.viewer.getClip()!.box.min, drawnFrom(b, B.name)), MB);
+      near(add(b.viewer.pose.target, drawnFrom(b, B.name)), MB);
+    };
+    on();
+    b.deps.scans.setActive(picked);
+    b.pickCrs(32633);
+    on();
+  });
+});
+
 describe('a coordinate system picked while a session question is open', () => {
   it('leaves the work of the session at its survey position', async () => {
     const a = await app({ statics: [B, C] });
@@ -301,8 +339,10 @@ describe('a layer read again after its coordinate system was picked', () => {
     measure(a, C.name, M);
     view(a, C.name, V, EYE);
     const from = drawnFrom(a, C.name);
+    a.viewer.setClip({ box: { min: sub(M, from), max: sub(EYE, from) }, mode: 'keep-inside', enabled: true });
     await a.reload(C.id);
     expect(drawnFrom(a, C.name)).not.toEqual(from);
+    near(add(a.viewer.getClip()!.box.min, drawnFrom(a, C.name)), M);
     expectMeasured(a, C.name, M);
     expectView(a, C.name, V, EYE);
   });

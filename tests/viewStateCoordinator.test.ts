@@ -36,6 +36,7 @@ import type { ViewStateBundle } from '../src/io/viewState';
 import type { SavedCameraState } from '../src/render/annotate/types';
 import type { CameraPose } from '../src/render/NavController';
 import type { ClipBox } from '../src/render/clip/clipBox';
+import type { SessionLayerRecord } from '../src/io/sessionFrame';
 import type { StoredView } from '../src/app/appContext';
 
 /** A camera state distinguishable from the bare pose the fallback would store. */
@@ -56,6 +57,9 @@ const CLIP: ClipBox = {
   max: [1, 1, 1],
   enabled: true,
 } as unknown as ClipBox;
+
+/** The record of an open layer. */
+const SCAN: SessionLayerRecord = { layerId: 'layer_b', sourceFingerprint: 'f', sourceName: 'b.las', sourceOrigin: [0, 0, 0], sourceToProject: [0, 0, 0], upAxis: 'z' };
 
 interface Harness {
   coordinator: ViewStateCoordinator;
@@ -97,6 +101,8 @@ function harness(
     clip?: ClipBox | null;
     hiddenCodes?: number[];
     filters?: { elevation: [number, number] | null; intensity: [number, number] | null };
+    /** Record in `order` when the camera and the clip box are read again. */
+    follow?: boolean;
   } = {},
 ): Harness {
   const order: string[] = [];
@@ -176,10 +182,12 @@ function harness(
       },
       get: (index) => views[index],
       names: () => views.map((v) => v.name),
+      scanOf: (id) => (id === SCAN.layerId ? SCAN : null),
     },
     hasScan: () => opts.hasScan ?? true,
     getActiveScanId: () => (opts.activeScanId === undefined ? 'scan-a' : opts.activeScanId),
     getPointFilters: () => filters,
+    ...(opts.follow ? { followScene: (scan) => { order.push(scan ? `on ${scan.sourceName}` : 'follow'); } } : {}),
     onColorModeRestored,
     onElevationFilterRestored: (range) => {
       filters.elevation = range;
@@ -450,6 +458,23 @@ describe('applyView — restoring a saved view by index', () => {
     expect(h.setClip).toHaveBeenCalledWith(CLIP);
     expect(h.applyCameraState).toHaveBeenCalledWith(POSE);
     expect(h.order[h.order.length - 1]).toBe('camera');
+  });
+
+  it.each([['camera-only', undefined, 'pose'], ['v7', { clip: CLIP }, 'camera']] as const)('says which scan the camera and the clip box of a %s view are on', (_what, state, last) => {
+    const h = harness({ follow: true });
+    h.views.push({ name: 'v', pose: POSE, scan: SCAN, ...(state ? { state } : {}) });
+    h.coordinator.applyView(0);
+    expect(h.order[0]).toBe('follow');
+    expect(h.order.slice(-2)).toEqual([last, 'on b.las']);
+  });
+
+  it('says which open layer the camera and the clip box of a session are on', () => {
+    const h = harness({ follow: true });
+    h.coordinator.apply({ clip: CLIP, camera: CAMERA }, 'layer_b');
+    expect(h.order).toEqual(['follow', 'clip', 'camera', 'on b.las']);
+    h.order.length = 0;
+    h.coordinator.apply({ clip: CLIP }, null);
+    expect(h.order).toEqual(['follow', 'clip', 'follow']);
   });
 
   it('does nothing for an index with no saved view', () => {

@@ -748,6 +748,7 @@ function teardownPreview(previewAttached: boolean, work: PreviewWork | null, dep
   } catch (err) {
     if (deps.debug) console.warn('[heavy-las] preview teardown failed', err);
   }
+  deps.streamClosed?.();
   // The preview was attached over an empty viewer (over a stream there is no
   // preview), and its attach hid the empty state and revealed the scan chrome.
   // With nothing left on screen, the empty state comes back.

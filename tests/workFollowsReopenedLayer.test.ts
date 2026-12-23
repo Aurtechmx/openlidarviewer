@@ -130,19 +130,6 @@ describe('a layer with a picked coordinate system, removed and opened again', ()
     }
   });
 
-  it('leaves the camera and the clip box, which are on another scan', async () => {
-    const a = await picked();
-    await a.checksum('b');
-    a.removeStatic('b');
-    const box = { min: [1, 2, 3] as V3, max: [4, 5, 6] as V3 };
-    a.viewer.pose = { target: [1, 2, 3], position: [4, 5, 6] };
-    a.viewer.setClip({ box, mode: 'keep-inside', enabled: true });
-    await a.openStatic({ ...B, id: 'b2' });
-    expect(drawnFrom(a, B.name)).toEqual(B.origin);
-    expect(a.viewer.pose.target).toEqual([1, 2, 3]);
-    expect(a.viewer.getClip()!.box).toEqual(box);
-  });
-
   it('says so when a measurement names another scan too', async () => {
     const a = await picked();
     const ids = ['a', 'b'].map((id) => a.identity.stableIdFor(id)!);
@@ -151,6 +138,80 @@ describe('a layer with a picked coordinate system, removed and opened again', ()
     await a.openStatic({ ...B, id: 'b2' });
     expect(a.work.measure.getMeasurements().find((m) => m.id === 'x')!.points[0]).toEqual([1, 2, 3]);
     expect(a.toasts).toEqual(['“b.las” is drawn at another place in the scene than before it was removed, and the work on it moved with it. 1 measurement names another scan too, so it did not move. Check it, or measure again.']);
+  });
+});
+
+/** The clip box and the camera are at `at` on the open scan `name`, in the scene and in the box of a saved file. */
+function expectBox(a: App, name: string, at: V3): void {
+  const o = drawnFrom(a, name);
+  near(add(a.viewer.getClip()!.box.min, o), at);
+  near(add(a.viewer.pose.target, o), at);
+}
+/** Put the clip box and the camera on the open scan `name`, at `at`. */
+function setBox(a: App, name: string, at: V3): void {
+  const p = sub(at, drawnFrom(a, name));
+  a.viewer.pose = { target: p, position: add(p, [5, 5, 5]) };
+  a.viewer.setClip({ box: { min: p, max: add(p, [9, 9, 3]) }, mode: 'keep-inside', enabled: true });
+}
+
+describe('the clip box and the camera when a layer with a picked coordinate system is removed and opened again', () => {
+  /** A position on a.las. */
+  const Q: V3 = [399050, 5199060, 40];
+  /** a.las beside b.las, whose picked coordinate system is stored under its checksum. */
+  const stored = async (): Promise<App> => {
+    const a = await picked();
+    await a.checksum('b');
+    return a;
+  };
+
+  it.each<[string, boolean]>([['set after it was removed', false], ['set while it was open, with the other scan active', true]])('stay on the other scan they were set on, %s', async (_what, before) => {
+    const a = await stored();
+    if (before) { a.deps.scans.setActive('a'); setBox(a, A.name, Q); a.deps.scans.setActive('b'); }
+    a.removeStatic('b');
+    if (!before) setBox(a, A.name, Q);
+    await a.openStatic({ ...B, id: 'b2' });
+    expect(drawnFrom(a, B.name)).toEqual(B.origin);
+    expectBox(a, A.name, Q);
+    await a.checksum('b2');
+    expect(drawnFrom(a, B.name)).not.toEqual(B.origin);
+    expectBox(a, A.name, Q);
+    expect(a.toasts).toEqual([]);
+  });
+
+  it('stay on that layer when they were set on it', async () => {
+    const a = await stored();
+    setBox(a, B.name, M);
+    a.removeStatic('b');
+    await a.openStatic({ ...B, id: 'b2' });
+    expect(drawnFrom(a, B.name)).toEqual(B.origin);
+    expectBox(a, B.name, M);
+    await a.checksum('b2');
+    expect(drawnFrom(a, B.name)).not.toEqual(B.origin);
+    expectBox(a, B.name, M);
+  });
+
+  it('stay on that layer when it opens again at another density', async () => {
+    const a = await stored();
+    setBox(a, B.name, M);
+    a.removeStatic('b');
+    await a.openStatic({ ...B, id: 'b2', dense: true } as StaticLayer);
+    expectBox(a, B.name, M);
+    await a.checksum('b2');
+    expectBox(a, B.name, M);
+  });
+
+  it('do not go on another file with its name', async () => {
+    const a = await stored();
+    setBox(a, B.name, M);
+    a.removeStatic('b');
+    const { box } = a.viewer.getClip()!;
+    await a.openStatic({ ...B, id: 'c', origin: [402500, 5203000, 30] });
+    await a.checksum('c');
+    expect(a.viewer.getClip()!.box).toEqual(box);
+    a.removeStatic('c');
+    await a.openStatic({ ...B, id: 'b2' });
+    await a.checksum('b2');
+    expectBox(a, B.name, M);
   });
 });
 
@@ -201,6 +262,16 @@ describe('every scan closed', () => {
     layers.follow([at('b', [1, 2, 3])], record('preview-1', 'other', [0, 0, 0]), false);
     layers.follow([], record('preview-1', 'other', [0, 0, 0]), false);
     expect(layers.follow([at('b2', [4, 5, 6])], null, false).map((m) => [m.id, m.from, m.to, m.reopened?.was])).toEqual([['b2', [1, 2, 3], [4, 5, 6], 'layer_b']]);
+  });
+});
+
+describe('a layer read by a frame pass before it has a record', () => {
+  it('is met with its record, and takes the work its file left', () => {
+    const layers = createDrawnLayers();
+    layers.follow([{ id: 'b', origin: [1, 2, 3], record: record('layer_b', 'fp', [1, 2, 3]) }], null, false);
+    layers.follow([], record('preview-1', 'other', [0, 0, 0]), false);
+    expect(layers.follow([{ id: 'b2', origin: [4, 5, 6], record: null }], null, false)).toEqual([]);
+    expect(layers.follow([{ id: 'b2', origin: [4, 5, 6], record: record('layer_b', 'fp', [4, 5, 6]) }], null, false).map((m) => [m.id, m.from, m.to])).toEqual([['b2', [1, 2, 3], [4, 5, 6]]]);
   });
 });
 

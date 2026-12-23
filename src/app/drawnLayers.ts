@@ -66,7 +66,8 @@ export function createDrawnLayers(): DrawnLayers {
       const next: typeof open = new Map();
       for (const { id, origin, record } of layers) {
         const from = open.get(id);
-        next.set(id, origin);
+        // A layer is met with its record: a pass before it has one cannot tell that its file opened again.
+        if (from || record) next.set(id, origin);
         if (from) { if (differ(from, origin)) moved.push({ id, from, to: origin }); }
         else if (record) reopen(id, record, origin);
         if (record) last.set(record.layerId, { record, origin });

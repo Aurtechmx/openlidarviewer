@@ -3038,7 +3038,7 @@ export class Viewer {
     return this._nav.mode;
   }
 
-  get cameraTweening(): boolean { return this._nav.isTweening; } moveCameraBy(d: readonly [number, number, number]): void { this._nav.moveBy(d); }
+  get cameraTweening(): boolean { return this._nav.isTweening; } moveCameraBy(d: readonly [number, number, number]): void { this._nav.moveBy(d); } cameraGoal(): CameraPose { return this._nav.getGoal(); }
   get cameraTweenOutcome(): NavController['tweenOutcome'] { return this._nav.tweenOutcome; }
 
   /**

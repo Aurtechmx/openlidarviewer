@@ -217,6 +217,7 @@ export function makeApp(opts: AppOptions) {
     /** The camera on screen, in scene coordinates. */
     pose: { target: [0, 0, 0] as V3, position: [0, 0, 0] as V3 },
     getClip: () => clip, setClip: (c: ClipBox | null) => { clip = c; },
+    cameraGoal: () => viewer.pose,
     moveCameraBy: (d: readonly number[]) => { viewer.pose = { target: add(viewer.pose.target, d), position: add(viewer.pose.position, d) }; },
     addCloud: (c: PointCloud) => { rememberCloudFile(c, new File([], c.name)); const id = opening?.id ?? `cloud_${added++}`; clouds.set(id, c); return id; },
     layerProjectOffset: (id: string) => placements.get(id) ?? null,
@@ -227,6 +228,9 @@ export function makeApp(opts: AppOptions) {
   };
   const identity = createLayerIdentityService();
   let activeId: string | null = null;
+  const onActive: Array<() => void> = [];
+  const scans = { get activeId() { return activeId; }, onActiveChange: (fn: () => void) => onActive.push(fn) };
+  const select = (id: string | null): void => { activeId = id; for (const fn of onActive) fn(); };
   let opening: (StaticLayer & { dense?: boolean }) | null = null;
   let added = 0;
   const openStatic = async (s: StaticLayer & { dense?: boolean }): Promise<void> => {
@@ -241,7 +245,7 @@ export function makeApp(opts: AppOptions) {
   const crsService = new CrsService(opts.picks ?? pickStore());
   const layerService = createLayerService({
     getViewer: () => viewer as never, getInspector: () => quiet as never, context, refreshCompass: () => {}, projectFrame, identity,
-    onLayersMoved: (moved) => moveLayerWork(moved, { viewer: viewer as never, identity, views: views(), activeId, showToast: (m) => { toasts.push(m); } }),
+    onLayersMoved: (moved) => moveLayerWork(moved, { viewer: viewer as never, identity, views: views(), showToast: (m) => { toasts.push(m); } }), scans,
     resolveCrs: (name, detected, identity) => crsService.resolveFor({ name, detected: detected ?? undefined, source: 'las-vlr', identity }),
   });
   const crsCoordinator = createCrsCoordinator({
@@ -249,7 +253,7 @@ export function makeApp(opts: AppOptions) {
     onOverrideApplied: () => layerService.refreshCrsFlags(),
   });
   /** Make a layer the active one, as a click in the Layers panel does. */
-  const activate = (id: string): void => { activeId = id; crsCoordinator.refreshCrsForStaticCloud(clouds.get(id)!); };
+  const activate = (id: string): void => { select(id); crsCoordinator.refreshCrsForStaticCloud(clouds.get(id)!); };
   const bookmarks = createViewBookmarks(context);
   const views = (): readonly StoredView[] => context.viewBookmarks.savedViews;
   const toasts: string[] = [];
@@ -276,7 +280,14 @@ export function makeApp(opts: AppOptions) {
     }),
     sourceIdentity: { digest: async () => ({ sha256: null, note: 'not available' }), hashForSave: async () => null, confirm },
     bookmarks, currentViews: views, setInspectorViews: (n: string[]) => { listed.views = n; },
-    restoreLayerGroups: () => {}, refreshMeasurePanel: () => {}, refreshAnnotationPanel: () => {}, applyViewState: (s: ViewStateBundle) => { live.applied = s; },
+    restoreLayerGroups: () => {}, refreshMeasurePanel: () => {}, refreshAnnotationPanel: () => {}, 
+    applyViewState: (s: ViewStateBundle, layerId?: string | null) => {
+      live.applied = s;
+      layerService.followScene();
+      if (s.camera) viewer.pose = { target: [...s.camera.target] as V3, position: [...s.camera.position] as V3 };
+      if (s.clip) viewer.setClip(s.clip);
+      layerService.followScene(layerId ? bookmarks.scanOf(layerId) : undefined);
+    },
     refreshLayerFrames: () => layerService.refreshCrsFlags(), retireSceneState: () => { clip = null; }, setCrsOverride: (args: Parameters<CrsService['setOverride']>[0]) => crsService.setOverride(args), currentCrs: () => crsService.current(), showToast: (m: string) => { toasts.push(m); }, setDropError: (m: string) => { errors.push(m); },
   } as unknown as SessionIoDeps;
   Object.assign(s.streaming, {
@@ -301,8 +312,9 @@ export function makeApp(opts: AppOptions) {
       if (opts.loadError) throw opts.loadError;
       return { cloud: cloudOf(s.name ?? NAME, opts.sampleOrigin ?? previewOrigin, opts.sampleCrs), originalPointCount: N, downsampled: true };
     },
-    closeStreaming: detach,
-    scans: { setActive: activate, get activeId() { return activeId; } },
+    closeStreaming: () => { detach(); layerService.followScene(); },
+    // An open makes its layer active before the layer has a record, and reads its coordinate system later.
+    scans: { setActive: (id: string) => { if (identity.recordFor(id)) activate(id); else select(id); }, get activeId() { return activeId; } },
     layerIdentity: identity,
     inspector: new Proxy({ setViews: (n: string[]) => { listed.views = n; } }, { get: (t, k) => (t as Record<PropertyKey, unknown>)[k] ?? (() => {}) }),
     exportPanel: { setImageExportEnabled: () => {}, setImageExportAvailability: () => {} },
@@ -345,7 +357,7 @@ export function makeApp(opts: AppOptions) {
     crsCoordinator.forgetLayer(clouds.get(id));
     clouds.delete(id);
     placements.delete(id);
-    if (activeId === id) { activeId = null; const next = [...clouds.keys()][0]; if (next) activate(next); }
+    if (activeId === id) { const next = [...clouds.keys()][0]; if (next) activate(next); else select(null); }
     layerService.refreshCrsFlags();
     if (clouds.size === 0) releaseOpenStreamMarks(viewer as never);
   };
@@ -371,7 +383,7 @@ export function makeApp(opts: AppOptions) {
     crsService, removeStatic, reload, open, openStatic, save, live, viewer, work, clouds, bookmarks, views, toasts, errors, listed, identity, confirm, io, deps,
     cancel: () => cancel?.(), active: () => activeId, sampled: () => sampled, sceneOrigin, closeScan: () => {
       // What Close scan does once its question is answered.
-      detach(); clouds.clear(); placements.clear(); activeId = null; layerService.refreshCrsFlags(); work.measure.clear(); work.annotate.reset(); bookmarks.clear(); clearPendingSessionRestore();
+      detach(); clouds.clear(); placements.clear(); layerService.refreshCrsFlags(); clip = null; select(null); work.measure.clear(); work.annotate.reset(); bookmarks.clear(); clearPendingSessionRestore();
     },
   };
 }
