@@ -5,11 +5,11 @@
   "releaseChannel": "development",
   "releaseAuthoritative": false,
   "tag": null,
-  "commit": "31f329f92198e81ab3e0790fbc1b0ad2b75ca289",
+  "commit": "726866b8b59d0e4cf61532bc5bddf6d5ab1441aa",
   "source": "git",
   "identityFrom": "git",
   "repository": null,
-  "generatedAt": "2026-12-22T11:34:36.541Z",
+  "generatedAt": "2026-12-23T17:46:00.981Z",
   "nodeVersion": "v22.18.0",
   "npmVersion": "10.9.3",
   "platform": "darwin-arm64",
@@ -19,7 +19,7 @@
   "workflowSha": null,
   "gateExit": 0,
   "gateLog": "release/gate.log",
-  "gateLogSha256": "776e0243e50dae065b111e2c0b604d512bb103811e719bd60401bde285dee49b",
+  "gateLogSha256": "9173e33a46c25c1c160775ea14bd426bb5f8b9651b85c9a409602598434192c1",
   "stages": {
     "mutation": "not-executed"
   },
@@ -54,37 +54,37 @@
   },
   "buckets": {
     "unit": {
-      "passed": 23525,
-      "skipped": 47,
+      "passed": 24080,
+      "skipped": 50,
       "runs": 3
     },
     "export": {
-      "passed": 2263,
+      "passed": 2291,
       "skipped": 0,
       "runs": 1
     },
     "terrain": {
-      "passed": 6776,
+      "passed": 6854,
       "skipped": 3,
       "runs": 2
     },
     "ui": {
-      "passed": 2293,
+      "passed": 2355,
       "skipped": 1,
       "runs": 1
     },
     "slow": {
-      "passed": 1964,
+      "passed": 2074,
       "skipped": 7,
       "runs": 2
     }
   },
   "total": {
-    "passed": 36821,
-    "skipped": 58
+    "passed": 37654,
+    "skipped": 61
   },
   "bundle": {
-    "liveEntryKiB": 513,
+    "liveEntryKiB": 521,
     "ceilingKiB": 795
   },
   "packageLockSha256": "9eb2b5d11acf098065e8b25491f1bda5106076c4fe74ed6c37c8347ed201dec3",
