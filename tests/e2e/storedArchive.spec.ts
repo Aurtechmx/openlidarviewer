@@ -44,12 +44,18 @@ async function drop(page: Page, bytes: Uint8Array, name: string): Promise<void> 
   await page.dispatchEvent('body', 'drop', { dataTransfer: dt });
 }
 
-/** Names and file sizes of the unpacked scans in browser storage. */
+/** File sizes of the unpacked scans in browser storage; 0 for a folder whose file is deleted and that is not deleted yet. */
 const storedScans = (page: Page): Promise<number[]> => page.evaluate(async () => {
   const root = await navigator.storage.getDirectory();
   const sizes: number[] = [];
   for await (const [name, handle] of (root as unknown as { entries(): AsyncIterable<[string, FileSystemDirectoryHandle]> }).entries()) {
-    if (name.startsWith('olv-scan-')) sizes.push((await (await handle.getFileHandle('scan')).getFile()).size);
+    if (!name.startsWith('olv-scan-')) continue;
+    try {
+      sizes.push((await (await handle.getFileHandle('scan')).getFile()).size);
+    } catch (e) {
+      if ((e as DOMException).name !== 'NotFoundError') throw e;
+      sizes.push(0);
+    }
   }
   return sizes;
 });

@@ -838,8 +838,10 @@ export async function closeScanFromDock(page: Page, opts: { expectPrompt?: boole
   await close.click();
   const confirm = page.locator('.olv-modal .olv-confirm-ok');
   const empty = page.locator('.olv-empty');
-  const sawConfirm = confirm.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true);
-  const sawEmpty = empty.waitFor({ state: 'visible', timeout: 10_000 }).then(() => false);
+  // Whichever shows first ends the wait. A software renderer can take over 20 s
+  // to finish the frames queued before the click when a large scan has just opened.
+  const sawConfirm = confirm.waitFor({ state: 'visible', timeout: 45_000 }).then(() => true);
+  const sawEmpty = empty.waitFor({ state: 'visible', timeout: 45_000 }).then(() => false);
   sawConfirm.catch(() => {}); // the loser of the race may time out unobserved
   sawEmpty.catch(() => {});
   const shown = await Promise.race([sawConfirm, sawEmpty]);
