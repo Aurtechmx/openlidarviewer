@@ -2474,7 +2474,10 @@ body:has(:not(.olv-hidden, .olv-bc-hidden) > [aria-modal="true"]) .olv-lasso-toa
      reads this overlay to debug) and the bottom-left tool dock. The body is
      pointer-events:none so clicks fall through to whatever sits under it; only
      the title bar is interactive (the collapse toggle). */
-  position: absolute; top: auto; left: auto; bottom: 14px; right: 14px;
+  position: absolute; top: auto; left: auto; right: 14px;
+  /* Above the dock, whose height panelChrome.ts measures: on a system with wide
+     fonts the dock reaches this corner, where Copy metrics JSON would cover Close scan. */
+  bottom: max(14px, var(--olv-dock-clear, 14px));
   z-index: var(--z-raised);
   max-width: 320px; max-height: 60vh; overflow-y: auto;
   background: var(--ui-surface-10-14-26-a-0p92);

@@ -190,6 +190,32 @@ test('?debug=1 shows the performance overlay and fills in load telemetry', async
   await expect(overlay).toContainText('total', { timeout: 10_000 });
 });
 
+// Wider buttons stand in for the wider fonts of other systems, which bring the dock closer to the overlay.
+for (const width of [1440, 1280, 1120]) {
+  test(`the performance overlay leaves every dock button clickable at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?debug=1');
+    await dropTinyPly(page);
+    await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
+    await expect(page.locator('.olv-debug')).toContainText('total', { timeout: 10_000 });
+    await page.locator('.olv-dock .olv-tool').evaluateAll((all) => { for (const b of all) (b as HTMLElement).style.paddingInline = '16px'; });
+    const covered = await page.evaluate(() => {
+      const overlay = document.querySelector('.olv-debug')!;
+      return [...document.querySelectorAll<HTMLElement>('.olv-dock .olv-tool')]
+        .filter((b) => b.offsetWidth > 0)
+        .filter((b) => {
+          const r = b.getBoundingClientRect();
+          const hit = [0.1, 0.5, 0.9].map((f) => document.elementFromPoint(r.left + r.width * f, r.top + r.height / 2));
+          return hit.some((e) => !!e && overlay.contains(e));
+        })
+        .map((b) => b.getAttribute('aria-label') ?? b.textContent);
+    });
+    expect(covered).toEqual([]);
+    const gap = await page.evaluate(() => document.querySelector('.olv-dock')!.getBoundingClientRect().top - document.querySelector('.olv-debug')!.getBoundingClientRect().bottom);
+    expect(gap).toBeGreaterThanOrEqual(0);
+  });
+}
+
 test('?benchmark=1 emits a benchmark result into the overlay', async ({ page }) => {
   await page.goto('/?benchmark=1');
   await dropTinyPly(page);
