@@ -5,15 +5,17 @@
  * coordinate system places it in the shared frame. Measurements, annotations,
  * saved views, the camera and the clip box are local to that origin, so they
  * are moved by the change whenever the origin changes, and their survey
- * positions stay. The move is a float64 shift.
+ * positions stay. The move is a float64 shift. The work of a layer that closed
+ * moves when its file opens again, and names the record it is open under then.
  */
 import type { Viewer } from '../render/Viewer';
 import type { Annotation } from '../render/annotate/types';
 import type { Measurement } from '../render/measure/types';
 import { shiftAnnotation, shiftMeasurement, shiftSavedView, recordBase, type SessionLayerRecord } from '../io/sessionFrame';
 import type { StoredView } from './appContext';
-import type { MovedLayer } from './LayerService';
-import { handOverLayerWork, ownerIdsOf } from './measurementOwnership';
+import type { MovedLayer } from './drawnLayers';
+import { isPreviewRecord } from '../io/previewRecord';
+import { handOverLayerWork, ownByStream, ownerIdsOf, relabelWorkLayer } from './measurementOwnership';
 import { openLayerRecord } from './sessionViewFrame';
 
 type Vec3 = readonly [number, number, number];
@@ -35,24 +37,28 @@ export interface LayerWorkMoveDeps {
 export function moveLayerWork(moved: readonly MovedLayer[], deps: LayerWorkMoveDeps): void {
   const { viewer } = deps;
   const { measure, annotate } = viewer;
-  const by = new Map<string, { readonly d: Vec3; readonly from: Vec3; readonly record: SessionLayerRecord }>();
-  for (const { id, from, to } of moved) {
-    const record = openLayerRecord(viewer, deps.identity, id);
-    if (record) by.set(record.layerId, { d: minus(from, to), from, record });
+  /** By the record id the work names. */
+  const by = new Map<string, { readonly d: Vec3; readonly from: Vec3; readonly record: SessionLayerRecord; readonly again: boolean }>();
+  for (const { id, from, to, reopened } of moved) {
+    const record = reopened?.record ?? openLayerRecord(viewer, deps.identity, id);
+    if (record) by.set(reopened?.was ?? record.layerId, { d: minus(from, to), from, record, again: reopened !== undefined });
   }
   // Work that names no scan is on the one that is open.
   const [only, second] = viewer.clouds();
-  const sole = only !== undefined && second === undefined && !viewer.streamingCloud ? deps.identity.recordFor?.(only)?.layerId : undefined;
+  const lone = only !== undefined && second === undefined && !viewer.streamingCloud ? deps.identity.recordFor?.(only)?.layerId : undefined;
+  // A layer that has just opened has none.
+  const sole = lone !== undefined && by.get(lone)?.again ? undefined : lone;
   const names = new Set<string>();
+  let again = true;
   let left = 0;
   const layerOf = (ids: readonly string[]): string | undefined => {
     const all = ids.length > 0 ? ids : sole ? [sole] : [];
     const [id] = all;
     const on = all.map((i) => by.get(i));
-    const at = on.find((m) => m !== undefined);
+    const at = on.find((m) => m !== undefined && !alike(m.d, [0, 0, 0]));
     if (id === undefined || !at) return undefined;
     if (on.every((m) => m !== undefined && alike(m.d, at.d))) return id;
-    for (const m of on) if (m) names.add(m.record.sourceName);
+    for (const m of on) if (m) { names.add(m.record.sourceName); again = again && m.again; }
     left++;
     return undefined;
   };
@@ -66,25 +72,45 @@ export function moveLayerWork(moved: readonly MovedLayer[], deps: LayerWorkMoveD
   const owned = <T extends Measurement | Annotation>(x: T, id: string): T =>
     x.owner?.layerId ? { ...x, owner: { ...x.owner, frame: 'project' as const } } : x.owner || id !== sole ? { ...x, owner: { layerId: id, frame: 'project' as const } } : x;
 
-  if (measure.drafting) measure.finishCurrent();
-  annotate.settleCard((id) => (id === null ? sole !== undefined && by.has(sole) : by.has(id)));
+  /** The work a layer left goes on the record its file is open under. */
+  const renamedOf = (x: Measurement | Annotation): string[] =>
+    [...new Set([...ownerIdsOf(x), ...(x.owner?.layerId ? [x.owner.layerId] : [])])].filter((id) => (by.get(id)?.record.layerId ?? id) !== id);
+  const rename = <T extends Measurement | Annotation>(x: T): T => {
+    for (const was of renamedOf(x)) {
+      const { layerId } = by.get(was)!.record;
+      relabelWorkLayer([x], was, layerId);
+      if (!isPreviewRecord(layerId)) { if (x.owner?.layerId === layerId) x.owner = { ...x.owner, frame: 'project' }; }
+      else if (ownerIdsOf(x).every((id) => id === layerId)) ownByStream([x], layerId);
+    }
+    return x;
+  };
+  const isOn = (x: Measurement | Annotation): boolean => {
+    const ids = ownerIdsOf(x);
+    return ids.length > 0 ? ids.some((id) => by.has(id)) : sole !== undefined && by.has(sole);
+  };
+
+  // Loading a list drops the shape being drawn and closes the open card, on whichever scan they are.
+  if (measure.drafting && (moved.some((m) => !m.reopened) || measure.getMeasurements().some(isOn))) measure.finishCurrent();
+  const notes = annotate.getAnnotations().some((a) => isOn(a) || noteLayer(a) !== undefined);
+  annotate.settleCard((id) => notes || (id === null ? sole !== undefined && by.has(sole) : by.has(id)));
   let changed = false;
   const measurements = measure.getMeasurements().map((m) => {
     const id = layerOf(ownerIdsOf(m));
-    if (id === undefined) return m;
-    changed = true;
+    changed = changed || id !== undefined || renamedOf(m).length > 0;
+    if (id === undefined) return rename(m);
     const { d, record } = by.get(id)!;
-    return shiftMeasurement(owned(m, id), d, record.upAxis === 'y' ? 'y' : 'z');
+    return rename(shiftMeasurement(owned(m, id), d, record.upAxis === 'y' ? 'y' : 'z'));
   });
   if (changed) measure.loadMeasurements(measurements);
   changed = false;
   const annotations = annotate.getAnnotations().map((a) => {
-    const id = noteLayer(a) ?? layerOf(a.owner?.layerId ? [a.owner.layerId] : []);
-    if (id === undefined) return a;
-    changed = true;
-    return shiftAnnotation(owned(a, id), by.get(id)!.d);
+    const id = noteLayer(a) ?? layerOf(ownerIdsOf(a));
+    changed = changed || id !== undefined || renamedOf(a).length > 0;
+    return rename(id === undefined ? a : shiftAnnotation(owned(a, id), by.get(id)!.d));
   });
   if (changed) annotate.loadAnnotations(annotations);
+  // An undo step must not bring a note back at the place its layer was drawn before.
+  else annotate.forgetHistoryOf(isOn);
   // A view keeps the origin it is drawn from in its record.
   for (const v of deps.views) {
     const to = v.scan ? by.get(v.scan.layerId)?.record : undefined;
@@ -95,7 +121,8 @@ export function moveLayerWork(moved: readonly MovedLayer[], deps: LayerWorkMoveD
     v.scan = to;
   }
   // The camera and the clip box are on the streamed scan while one is open, else on the active layer.
-  const active = viewer.streamingCloud ? undefined : moved.find((m) => m.id === deps.activeId);
+  // They were not on a layer that was closed.
+  const active = viewer.streamingCloud ? undefined : moved.find((m) => m.id === deps.activeId && !m.reopened);
   if (active) {
     const d = minus(active.from, active.to);
     viewer.moveCameraBy(d);
@@ -110,7 +137,8 @@ export function moveLayerWork(moved: readonly MovedLayer[], deps: LayerWorkMoveD
   if (left > 0) {
     const files = [...names].map((n) => `“${n}”`).join(' and ');
     const one = left === 1;
-    deps.showToast(`${files} ${names.size === 1 ? 'is' : 'are'} drawn at another place in the scene under ${names.size === 1 ? 'its' : 'their'} new coordinate system, and the work on ${names.size === 1 ? 'it' : 'them'} moved with ${names.size === 1 ? 'it' : 'them'}. `
+    const why = again ? `than before ${names.size === 1 ? 'it was' : 'they were'} removed` : `under ${names.size === 1 ? 'its' : 'their'} new coordinate system`;
+    deps.showToast(`${files} ${names.size === 1 ? 'is' : 'are'} drawn at another place in the scene ${why}, and the work on ${names.size === 1 ? 'it' : 'them'} moved with ${names.size === 1 ? 'it' : 'them'}. `
       + `${left} measurement${one ? ' names' : 's name'} another scan too, so ${one ? 'it' : 'they'} did not move. Check ${one ? 'it' : 'them'}, or measure again.`);
   }
 }

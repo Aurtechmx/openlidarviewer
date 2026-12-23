@@ -466,6 +466,7 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
       streaming: deps.getStreamingDeps(),
       stableLayerId: (id) => deps.layerIdentity.stableIdFor(id),
       sourceDigest,
+      streamOpened: () => deps.layerService.refreshCrsFlags(),
       savedViews: savedViewsOf(deps.bookmarks),
     }, { head: headSlice });
     previewWork = 'previewWork' in heavy ? heavy.previewWork ?? null : null;

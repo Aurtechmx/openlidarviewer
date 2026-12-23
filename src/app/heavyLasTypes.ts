@@ -78,6 +78,8 @@ export interface HeavyLasBridgeDeps {
    * is resolved. Absent or null, the CRS identity uses metadata facts only.
    */
   readonly sourceDigest?: Promise<string | null>;
+  /** The preview or the finished source is open and has its record: the work left by a closed layer of its file goes on it. */
+  streamOpened?(): void;
   /** The saved-view list, so views saved on the preview follow its other work. */
   readonly savedViews?: { list(): readonly StoredView[]; restore(views: readonly StoredView[]): void };
 }

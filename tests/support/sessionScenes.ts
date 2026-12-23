@@ -7,6 +7,7 @@
  * the preview is up, then lets the build finish, run out of storage, fail or be
  * cancelled.
  */
+import { createHash } from 'node:crypto';
 import { beforeAll, beforeEach, afterEach, expect, vi } from 'vitest';
 import { ArrayBufferRangeSource } from '../../src/io/range/ArrayBufferRangeSource';
 import type { HeavyLasBridgeEnv } from '../../src/app/heavyLasTypes';
@@ -21,9 +22,10 @@ import { heldSessionWork, holdSessionWork, clearPendingSessionRestore, replaceWa
 import { createProjectFrameService, projectFrameInputFrom, sceneOriginFor, sessionImportOrigins } from '../../src/app/projectFrame';
 import { createLayerService } from '../../src/app/LayerService';
 import { handOverLayer, moveLayerWork } from '../../src/app/layerWorkMove';
-import { CrsService } from '../../src/geo/CrsService';
+import { CrsService, type CrsOverridePort } from '../../src/geo/CrsService';
+import type { CrsOverride } from '../../src/geo/CrsOverrideStore';
 import { createCrsCoordinator } from '../../src/app/crsCoordinator';
-import { rememberCloudFile } from '../../src/io/sourceFiles';
+import { cloudFileOf, markSourceDigestSettled, rememberCloudFile } from '../../src/io/sourceFiles';
 import type { CrsInfo } from '../../src/io/crs';
 import { serializeActiveSession } from '../../src/app/sessionSnapshot';
 import * as sessionModule from '../../src/io/session';
@@ -139,7 +141,29 @@ const CRS_OF: Record<LayerCrs, CrsInfo | null> = {
   none: null,
 };
 
-export interface StaticLayer { id: string; name: string; origin: V3; crs?: LayerCrs }
+/** `bytes`: the content of the file, when it is not the one its name and origin give. */
+export interface StaticLayer { id: string; name: string; origin: V3; crs?: LayerCrs; bytes?: ArrayBuffer }
+
+/** The content of the file of a layer: one file for one name and origin, another for any other. */
+export function fileBytes(s: Pick<StaticLayer, 'name' | 'origin'>): ArrayBuffer {
+  const bytes = lasBytes(10).slice();
+  const view = new Uint8Array(bytes);
+  const hash = createHash('sha256').update(`${s.name}|${s.origin.join()}`).digest();
+  view.set(hash.subarray(0, 16), view.length - 16);
+  return bytes;
+}
+
+/** A store of picked coordinate systems, kept in memory. Two apps given one store share it, as two pages of one browser do. */
+export function pickStore(): CrsOverridePort {
+  const kept = new Map<string, CrsOverride>();
+  return {
+    get: (k) => kept.get(k),
+    set: (k, v) => { kept.set(k, { ...v, updatedAt: 1 }); return true; },
+    clear: (k) => { kept.delete(k); return true; },
+    keys: () => [...kept.keys()],
+  };
+}
+
 export interface AppOptions {
   /** The replacement sample's own origin; the preview's when absent. */
   sampleOrigin?: V3;
@@ -147,6 +171,8 @@ export interface AppOptions {
   statics?: StaticLayer[];
   /** What the file of the sample declares; `shared` when absent. */
   sampleCrs?: LayerCrs;
+  /** Where picked coordinate systems are stored; a store of its own when absent. */
+  picks?: CrsOverridePort;
   /** Why the sample load fails, when it does. */
   loadError?: Error;
   /** Runs while the sample loads. */
@@ -206,16 +232,15 @@ export function makeApp(opts: AppOptions) {
   const openStatic = async (s: StaticLayer & { dense?: boolean }): Promise<void> => {
     opening = s;
     heavy.env = {};
-    await openScan(new File([lasBytes(10)], s.name), deps);
+    await openScan(new File([s.bytes ?? fileBytes(s)], s.name), deps);
     opening = null;
   };
   const context = createAppContext();
   const projectFrame = createProjectFrameService(context);
   const quiet = new Proxy({}, { get: () => () => {} });
-  // A page of its own holds no stored coordinate system.
-  const crsService = new CrsService({ get: () => undefined, set: () => true, clear: () => true, keys: () => [] });
+  const crsService = new CrsService(opts.picks ?? pickStore());
   const layerService = createLayerService({
-    getViewer: () => viewer as never, getInspector: () => quiet as never, context, refreshCompass: () => {}, projectFrame,
+    getViewer: () => viewer as never, getInspector: () => quiet as never, context, refreshCompass: () => {}, projectFrame, identity,
     onLayersMoved: (moved) => moveLayerWork(moved, { viewer: viewer as never, identity, views: views(), activeId, showToast: (m) => { toasts.push(m); } }),
     resolveCrs: (name, detected, identity) => crsService.resolveFor({ name, detected: detected ?? undefined, source: 'las-vlr', identity }),
   });
@@ -317,6 +342,7 @@ export function makeApp(opts: AppOptions) {
     projectFrame: (force) => projectFrameInputFrom({ frame: frame(), layerIds: [...clouds.keys()], cloud: (id) => clouds.get(id), record: identity.recordFor, placement }, force),
   }));
   const removeStatic = (id: string): void => {
+    crsCoordinator.forgetLayer(clouds.get(id));
     clouds.delete(id);
     placements.delete(id);
     if (activeId === id) { activeId = null; const next = [...clouds.keys()][0]; if (next) activate(next); }
@@ -337,6 +363,11 @@ export function makeApp(opts: AppOptions) {
   return {
     /** Pick a coordinate system for the active scan in the Inspector. */
     pickCrs: (epsg: number | null, kind: 'projected' | 'detected' = 'projected') => crsCoordinator.handleCrsOverride({ epsg, kind }),
+    /** The checksum of the file of an open scan is computed: a pick stored for the file applies. */
+    checksum: async (scan: string | object): Promise<void> => {
+      const file = cloudFileOf(typeof scan === 'string' ? clouds.get(scan)! : scan);
+      if (file) markSourceDigestSettled(file, createHash('sha256').update(new Uint8Array(await file.arrayBuffer())).digest('hex'));
+    },
     crsService, removeStatic, reload, open, openStatic, save, live, viewer, work, clouds, bookmarks, views, toasts, errors, listed, identity, confirm, io, deps,
     cancel: () => cancel?.(), active: () => activeId, sampled: () => sampled, sceneOrigin, closeScan: () => {
       // What Close scan does once its question is answered.

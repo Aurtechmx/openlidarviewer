@@ -20,6 +20,7 @@ import {
   partitionHeldWork,
   keyHasContentFacts,
   normalizeRestoredOwners,
+  alignStreamRecords,
   type LiveLayerEvidence,
 } from '../src/io/sessionOwnership';
 import { carryHeldSessionWork, recordBase, type SessionLayerRecord, type SessionProjectFrame } from '../src/io/sessionFrame';
@@ -335,6 +336,33 @@ describe('mapping saved layers onto open layers', () => {
     expect(part.held.measurements).toHaveLength(1);
     expect(part.held.annotations).toHaveLength(1);
     expect(part.missing).toBe(2);
+  });
+});
+
+describe('one file saved as a layer and as a streamed scan', () => {
+  // The layer is drawn from its own origin, the stream from the project origin.
+  const AT: V3 = [500_102, 4_000_003, 51];
+  const rec = (layerId: string, sourceOrigin: V3, base: V3): SessionLayerRecord => ({
+    layerId, sourceFingerprint: keyOf({ ...B, so: sourceOrigin }), contentFingerprint: 'fp-b', sourceName: B.name, sourceOrigin, sourceToProject: [0, 1, 2].map((k) => sourceOrigin[k]! - base[k]!) as V3, upAxis: 'z',
+  });
+  const stream = (origin: V3): SessionLayerRecord => rec('preview-1', origin, A_SO);
+  const live = [{ ...evidence('new-b', B), contentFingerprint: 'fp-b' }];
+  const local = (base: V3): V3 => [AT[0] - base[0], AT[1] - base[1], AT[2] - base[2]];
+
+  it.each<[string, V3]>([['another origin', [500_110, 4_000_010, 55]], ['one origin', B_SO]])('keeps the work of both in place on the one open layer, read from %s', (_what, origin) => {
+    for (const layers of [[stream(origin), rec('old-b', B_SO, B_SO)], [rec('old-b', B_SO, B_SO), stream(origin)]]) {
+      const s = {
+        origin: A_SO, upAxis: 'z', views: [], annotations: [], projectFrame: { projectOrigin: A_SO, layers },
+        measurements: [
+          { id: 'layer', kind: 'distance', points: [local(B_SO)], owner: { layerId: 'old-b', frame: 'project' } },
+          { id: 'stream', kind: 'distance', points: [local(A_SO)], owner: { layerId: 'preview-1', frame: 'project' } },
+        ],
+      } as unknown as InspectionSession;
+      const mapping = mapSessionLayers(s.projectFrame!, live);
+      const work = remapSessionLayerIds(alignStreamRecords(s, mapping, live), mapping, new Set(['new-b']));
+      const moved = rebaseSessionGeometry(work, B_SO, { layerOrigin: () => B_SO }).measurements;
+      expect(moved.map((m) => [m.id, m.points[0]])).toEqual([['layer', local(B_SO)], ['stream', local(B_SO)]]);
+    }
   });
 });
 

@@ -326,25 +326,35 @@ function streamedRecordMatch(rec: SessionLayerSource, live: readonly LiveLayerEv
 /**
  * The session with each record of a streamed file that maps to an open sample
  * restated at the sample's file origin, and the work local to that record moved
- * by the difference, so its survey coordinates stay.
+ * by the difference, so its survey coordinates stay. When another record of the
+ * file maps to that layer too, both are stated in the frame of that record: the
+ * work of both is then read through one layer id.
  */
 export function alignStreamRecords(session: InspectionSession, mapping: SessionLayerMapping, live: readonly LiveLayerEvidence[]): InspectionSession {
-  const moves = new Map<string, { readonly d: Vec3; readonly record: SessionLayerRecord }>();
-  for (const r of session.projectFrame?.layers ?? []) {
+  const moves = new Map<string, { readonly source: Vec3; readonly project: Vec3; readonly record: SessionLayerRecord }>();
+  const layers = session.projectFrame?.layers ?? [];
+  const minus = (a: readonly number[], b: readonly number[]): Vec3 => [a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!];
+  for (const r of layers) {
     const m = isPreviewRecord(r.layerId) ? mapping.byId.get(r.layerId) : undefined;
     const to = m?.kind === 'resolved' ? live.find((l) => l.layerId === m.liveId)?.sourceOrigin : null;
-    if (!to || originsAgree(to, r.sourceOrigin)) continue;
-    const base = recordBase(r);
-    moves.set(r.layerId, {
-      d: [r.sourceOrigin[0] - to[0], r.sourceOrigin[1] - to[1], r.sourceOrigin[2] - to[2]],
-      record: { ...r, sourceOrigin: to, sourceToProject: [to[0] - base[0], to[1] - base[1], to[2] - base[2]] },
+    if (!to || m?.kind !== 'resolved') continue;
+    const twin = layers.find((l) => {
+      const own = isPreviewRecord(l.layerId) ? undefined : mapping.byId.get(l.layerId);
+      return own?.kind === 'resolved' && own.liveId === m.liveId;
     });
+    const was = recordBase(r);
+    const base = twin ? recordBase(twin) : was;
+    if (originsAgree(to, r.sourceOrigin) && originsAgree(was, base)) continue;
+    moves.set(r.layerId, { source: minus(r.sourceOrigin, to), project: minus(was, base), record: { ...r, sourceOrigin: to, sourceToProject: minus(to, base) } });
   }
   if (moves.size === 0) return session;
-  const moveOf = (x: { owner?: WorkOwnership }): Vec3 | undefined => (x.owner?.frame === 'source-local' ? moves.get(x.owner.layerId ?? '')?.d : undefined);
+  const moveOf = (x: { owner?: WorkOwnership }): Vec3 | undefined => {
+    const move = moves.get(x.owner?.layerId ?? '');
+    return x.owner?.frame === 'source-local' ? move?.source : move?.project;
+  };
   return {
     ...session,
-    projectFrame: { ...session.projectFrame!, layers: session.projectFrame!.layers.map((l) => moves.get(l.layerId)?.record ?? l) },
+    projectFrame: { ...session.projectFrame!, layers: layers.map((l) => moves.get(l.layerId)?.record ?? l) },
     measurements: session.measurements.map((m) => { const d = moveOf(m); return d ? shiftMeasurement(m, d, 'z') : m; }),
     annotations: session.annotations.map((a) => { const d = moveOf(a); return d ? shiftAnnotation(a, d) : a; }),
   };

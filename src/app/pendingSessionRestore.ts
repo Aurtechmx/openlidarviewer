@@ -27,7 +27,7 @@
  */
 
 import { isPreviewRecord } from '../io/previewRecord';
-import type { HeldSessionWork, HeldView, SessionLayerRecord } from '../io/sessionFrame';
+import { shiftSavedView, type HeldSessionWork, type HeldView, type SessionLayerRecord } from '../io/sessionFrame';
 import type { SessionClassChange } from '../io/sessionClassChanges';
 import { overlayRegistry } from './overlayRegistry';
 
@@ -170,21 +170,23 @@ export function sameHeldView(a: HeldView, b: HeldView): boolean {
   return a.layerId === b.layerId && name(a) === name(b) && near(a.view.camera.position, b.view.camera.position) && near(a.view.camera.target, b.view.camera.target);
 }
 
-/** Whether two records of a large file name the same bytes, drawn from the same origin: two previews of it, each with a record of its own. */
-const samePreviewFile = (a: SessionLayerRecord, b: SessionLayerRecord): boolean =>
-  isPreviewRecord(a.layerId) && isPreviewRecord(b.layerId) && !!a.contentFingerprint && a.contentFingerprint === b.contentFingerprint
-  && a.sourceName === b.sourceName && a.sourceOrigin.every((c, i) => c === b.sourceOrigin[i]);
+/** Whether two records name the same bytes: two previews of a large file, or a preview and a layer of it, each with a record of its own. */
+const sameBytes = (a: SessionLayerRecord, b: SessionLayerRecord): boolean =>
+  !!a.contentFingerprint && a.contentFingerprint === b.contentFingerprint && a.sourceName === b.sourceName;
 
-/** `base` with work placed on a preview added, each kept in its own frame. A view held for two previews of one file is held once. */
+/** `base` with work placed on a preview added, each kept in its own frame. A view held for two records of one file is held once. */
 export function joinPreviewWork(base: HeldSessionWork | null, preview: HeldSessionWork | null): HeldSessionWork | null {
   if (!base || !preview) return base ?? preview;
   const add = <T extends { readonly id: string }>(have: readonly T[], more: readonly T[]): T[] => [...have, ...more.filter((x) => !have.some((h) => h.id === x.id))];
   const have = base.views ?? [];
-  const twin = (id: string): string => {
-    const r = preview.layers.find((l) => l.layerId === id);
-    return (r && base.layers.find((l) => samePreviewFile(l, r))?.layerId) ?? id;
+  /** The view as each record of its file states it, local to the origin of that record. */
+  const statedOn = (v: HeldView): HeldView[] => {
+    const r = preview.layers.find((l) => l.layerId === v.layerId);
+    if (!r) return [v];
+    const [x, y, z] = r.sourceOrigin;
+    return [v, ...base.layers.filter((l) => sameBytes(l, r)).map(({ layerId, sourceOrigin: o }) => ({ layerId, view: shiftSavedView(v.view, [x - o[0], y - o[1], z - o[2]]) }))];
   };
-  const views = [...have, ...(preview.views ?? []).filter((v) => !have.some((h) => sameHeldView(h, v) || sameHeldView(h, { ...v, layerId: twin(v.layerId) })))];
+  const views = [...have, ...(preview.views ?? []).filter((v) => !statedOn(v).some((s) => have.some((h) => sameHeldView(h, s))))];
   return {
     ...base,
     layers: [...base.layers, ...preview.layers.filter((l) => !base.layers.some((b) => b.layerId === l.layerId))],

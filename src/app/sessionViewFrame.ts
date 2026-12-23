@@ -16,7 +16,7 @@ import type { Annotation } from '../render/annotate/types';
 import { isPreviewRecord } from '../io/previewRecord';
 import { knownSha256Field } from '../io/sourceFiles';
 import { isZUpFormat, type SourceFormat } from '../io/sniffFormat';
-import { factsOfFingerprintKey } from '../model/layerFingerprintKey';
+import { factsOfFingerprintKey, nameAndCount } from '../model/layerFingerprintKey';
 
 type Vec3 = readonly [number, number, number];
 
@@ -133,6 +133,11 @@ export function openLayerRecord(viewer: OpenLayers, identity: { recordFor?(id: s
     sourceToProject: viewer.layerProjectOffset?.(id) ?? [0, 0, 0],
     upAxis: isZUpFormat(cloud.sourceFormat) ? 'z' : 'y',
   };
+}
+
+/** Whether two records are proven to be of one file: its name, its declared point count and its sampled content. */
+export function sameSource(a: SessionLayerRecord, b: SessionLayerRecord): boolean {
+  return !!a.contentFingerprint && a.contentFingerprint === b.contentFingerprint && nameAndCount(a.sourceFingerprint) === nameAndCount(b.sourceFingerprint);
 }
 
 /** Whether two records are of one file: its name, and its sampled content or else its declared point count. */

@@ -962,7 +962,7 @@ const layerService = createLayerService({
   getInspector: () => inspector,
   context: runtime.context,
   refreshCompass: () => compass.refresh(),
-  projectFrame, onLayersMoved: (moved) => moveLayerWork(moved, { viewer, identity: runtime.layerIdentity, views: viewBookmarks.savedViews, activeId: scans.activeId, clipPanel, showToast: showLassoToast }), onVisibilityApplied: () => { routeCoordinator.remeasureForLayers(); workspaceShell?.refreshAnalyse(); }, // a shown or hidden layer can change what the space report and the terrain run read
+  projectFrame, identity: runtime.layerIdentity, onLayersMoved: (moved) => moveLayerWork(moved, { viewer, identity: runtime.layerIdentity, views: viewBookmarks.savedViews, activeId: scans.activeId, clipPanel, showToast: showLassoToast }), onVisibilityApplied: () => { routeCoordinator.remeasureForLayers(); workspaceShell?.refreshAnalyse(); }, // a shown or hidden layer can change what the space report and the terrain run read
   resolveCrs: (name, detected, identity) => crsService.resolveFor({ name, detected: detected ?? undefined, source: 'las-vlr', identity }), identityUnverified: (c) => crsService.correctionUnverified(c), // a layer whose file could not be identified is not approved
 });
 
@@ -3509,8 +3509,8 @@ function resetToEmptyState(): void {
   lastCloudName = 'contours'; analyseProfileVisibility.clear(); viewer.setMeasureMode(false); // drop the saved Analyse state first: turning a tool off must not bring it back
   viewer.setInspectMode(false); viewer.annotate.closeEditor(); viewer.setAnnotateMode(false); // the card closes with the scan, unasked
   viewer.clearMeasurements(); clearPendingSessionRestore();
-  // No scan open → take the compass down (nothing to orient).
-  compass.refresh();
+  // No scan open → no shared frame, and the compass comes down (nothing to orient).
+  layerService.refreshCrsFlags();
   retireSceneState();
   // Hide + clear the Analyse panel so it doesn't linger with stale terrain
   // results after the scan is closed. v0.4.0. Null-safe (lazy-mounted); also

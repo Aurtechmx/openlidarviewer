@@ -8,11 +8,18 @@
  * files their coordinate systems: one shared, one with no vertical part, none,
  * or a mix, so layers share a frame, share it in X and Y, or share none. A
  * layer may be read again at a higher density, and the user may pick or clear
- * the coordinate system of a layer that has work. A new page holds no picks, so
- * a session that carries one meets the scan without it. A session is imported
+ * the coordinate system of a layer that has work. A new page may hold no picks, so
+ * a session that carries one can meet the scan without it. A session is imported
  * with nothing open, beside its scan or another, and on the preview of a scan
  * that is opening. A refusal has to be true. Some files are imported in the
  * form OLV 0.7.2 writes, which names the scan of no view and not of all work.
+ *
+ * Each file has its own content, and two files share a name. A layer may be
+ * closed and opened again, at another density or streamed. Its checksum becomes
+ * known at some later step or never; a picked coordinate system is stored under
+ * it, and applies when the file opens again and its checksum is known. Half of
+ * the seeds keep the store for a new page. A coordinate system may be picked
+ * while a scan is streamed.
  *
  * SESSION_SEEDS="start:count" runs other seeds.
  */
@@ -34,18 +41,25 @@ import { recordBase, type SessionLayerRecord } from '../src/io/sessionFrame';
 import type { Annotation } from '../src/render/annotate/types';
 import type { Measurement } from '../src/render/measure/types';
 import {
-  add, app, BYTES, NAME, OTHER, pickMarks, quota, reset, SECOND, sessionFile, settled, sub, useSessionScenes,
+  add, app, BYTES, NAME, OTHER, pickMarks, pickStore, quota, reset, SECOND, sessionFile, settled, sub, useSessionScenes,
   type App, type Doc, type LayerCrs, type StaticLayer, type V3,
 } from './support/sessionScenes';
 
 useSessionScenes();
 
 const POOL: StaticLayer[] = [OTHER, { id: 's3', name: 'third.las', origin: [401200, 5198500, 30] }, { id: 's4', name: 'far.las', origin: [402500, 5203000, 30] }];
+/** Another file with the name of `third.las`. */
+const TWIN: StaticLayer = { id: 's5', name: 'third.las', origin: [400600, 5199700, 20] };
+POOL.push(TWIN);
+/** What a scan is called here: its file name, and `#2` after it for the second file of a shared name. */
+const calledOf = (name: string, origin: readonly number[]): string => (name === TWIN.name && same(origin, TWIN.origin) ? `${name}#2` : name);
+/** The file name a message prints. */
+const printed = (scan: string): string => scan.replace(/#2$/, '');
 const BIG = [{ name: NAME, bytes: BYTES }, { name: 'second.las', bytes: SECOND }];
 const SAMPLE_ORIGINS: Array<V3 | undefined> = [undefined, [399990, 5199990, 50]];
 
 /** The coordinate systems of the files of one seed: every file one of these. */
-const CRS_SETS: LayerCrs[][] = [['shared'], ['flat'], ['none'], ['shared', 'flat', 'other', 'none']];
+const CRS_SETS: LayerCrs[][] = [['shared'], ['flat'], ['none'], ['shared', 'flat', 'other', 'none'], ['flat', 'none']];
 
 /** A pinned pseudo-random source in [0, 1) (mulberry32). */
 function randomOf(seed: number): () => number {
@@ -86,28 +100,40 @@ async function run(seed: number): Promise<string[]> {
 
   const flag = (what: string): void => { flags.push(`seed ${seed}: ${what} [${steps.join(', ')}]`); };
   const streamOf = (): { name: string; renderOrigin: V3 } | null => a.viewer.streamingCloud as never;
-  const nameOf = (id: string): string => a.clouds.get(id)!.name;
+  const nameOf = (id: string): string => calledOf(a.clouds.get(id)!.name, a.clouds.get(id)!.sourceOrigin);
+  /** The names whose every file is open. A message about any other of them can mean the one that is not. */
+  const openPrinted = (): string[] => openNames().filter((n) => printed(n) !== TWIN.name || (openNames().includes(TWIN.name) && openNames().includes(`${TWIN.name}#2`))).map(printed);
   const openNames = (): string[] => [...a.viewer.clouds().map(nameOf), ...(streamOf() ? [streamOf()!.name] : [])];
   const layerBase = (id: string): V3 => [...a.io.layerOrigin!(a.identity.stableIdFor(id)!)!];
   const noteBases = (): void => {
     for (const id of a.viewer.clouds()) bases.set(a.identity.stableIdFor(id)!, { name: nameOf(id), at: layerBase(id) });
     const r = streamRecordOf(a.viewer.streamingCloud);
-    if (r) bases.set(r.layerId, { name: r.sourceName, at: [...r.sourceOrigin] });
+    if (r) bases.set(r.layerId, { name: calledOf(r.sourceName, r.sourceOrigin), at: [...r.sourceOrigin] });
   };
   // One file, one origin: its sample is drawn from the same one on every page.
   const sampleOrigin = pick(SAMPLE_ORIGINS);
   const crsSet = pick(CRS_SETS);
-  const crsOf = new Map([...POOL.map((l) => l.name), NAME].map((n) => [n, pick(crsSet)]));
+  const crsOf = new Map([...POOL.map((l) => calledOf(l.name, l.origin)), NAME].map((n) => [n, pick(crsSet)]));
   steps.push([...crsOf].map(([n, c]) => `${n} ${c}`).join(' '));
+  let picks = pickStore();
+  const keepsPicks = random() < 0.5;
+  /** Open files whose checksum is not known, and those closed before it was. */
+  let unhashed: object[] = [];
   const freshPage = async (): Promise<void> => {
     reset();
-    a = await app({ statics: [], sampleOrigin, sampleCrs: crsOf.get(NAME) });
+    if (!keepsPicks) picks = pickStore();
+    unhashed = [];
+    a = await app({ statics: [], sampleOrigin, sampleCrs: crsOf.get(NAME), picks });
     // The replace question says what it discards, and every sequence answers yes.
     a.io.confirmReplace = async () => { asked = true; loose = true; return 'replace'; };
     bases = new Map();
     said = 0;
   };
 
+  /** A streamed scan is opening. */
+  let opening = false;
+  /** The record ids of the open scans. */
+  const openIds = (): string[] => [...a.viewer.clouds().map((id) => a.identity.stableIdFor(id)!), ...[streamRecordOf(a.viewer.streamingCloud)?.layerId].filter((id) => id !== undefined)];
   const found = (): Found[] => {
     const out: Found[] = [];
     const sole = (): { name: string; at: V3 } | null => {
@@ -117,6 +143,10 @@ async function run(seed: number): Promise<string[]> {
     };
     const scene = (key: string, x: OwnedItem, p: readonly number[]): void => {
       const [id] = ownerIdsOf(x);
+      const known = id ? bases.get(id) : undefined;
+      // Work imported with nothing open waits for the scan that is opening until it has opened.
+      const on = opening && known?.source ? undefined : known?.name;
+      if (on && openNames().includes(on) && !openIds().includes(id!)) flag(`${key} names a closed record of ${on}, which is open`);
       const b = id ? bases.get(id) : sole();
       // A note that names no scan among several layers is drawn from the origin they share.
       const shared: { name: string | null; at: V3; source?: V3 } = b ?? { name: null, at: a.active() ? layerBase(a.active()!) : [0, 0, 0] as V3 };
@@ -133,39 +163,42 @@ async function run(seed: number): Promise<string[]> {
       const live = bases.get(v.scan.layerId);
       if (live && openNames().includes(live.name) && !same(live.at, base)) flag(`the record of ${key} is drawn from ${base.join(',')}, and its scan from ${live.at.join(',')}`);
       if (v.state?.clip && !same(v.state.clip.box.min, v.pose.target)) flag(`the clip box of ${key} left its view`);
-      out.push({ key, scan: v.scan.sourceName, at: add(v.pose.target, base), where: 'scene' });
+      out.push({ key, scan: calledOf(v.scan.sourceName, v.scan.sourceOrigin), at: add(v.pose.target, base), where: 'scene' });
     }
     const h = heldSessionWork();
     const record = (id: string | undefined): SessionLayerRecord | undefined => h?.layers.find((l) => l.layerId === id);
     const held = (key: string, x: OwnedItem, p: readonly number[]): void => {
       const r = record(ownerIdsOf(x)[0]);
       const at = !r ? h!.projectOrigin : x.owner?.frame === 'source-local' ? r.sourceOrigin : recordBase(r);
-      const names = [x.owner?.layerId, ...(x.pickLayers ?? [])].filter((id) => id !== undefined).map((id) => record(id)?.sourceName ?? null);
-      out.push({ key, scan: r?.sourceName ?? null, at: add(p, at), where: 'held', names });
+      const calledBy = (l: SessionLayerRecord | undefined): string | null => (l ? calledOf(l.sourceName, l.sourceOrigin) : null);
+      const names = [x.owner?.layerId, ...(x.pickLayers ?? [])].filter((id) => id !== undefined).map((id) => calledBy(record(id)));
+      out.push({ key, scan: calledBy(r), at: add(p, at), where: 'held', names });
     };
     for (const m of h?.measurements ?? []) held(m.id, m, m.points[0]!);
     for (const n of h?.annotations ?? []) held(n.id, n, spot(n));
     for (const { layerId, view } of h?.views ?? []) {
       const r = record(layerId)!;
       if (view.clip && !same(view.clip.box.min, view.camera.target)) flag('a held clip box left its view');
-      out.push({ key: viewKey(view.camera.target, view.camera.position), scan: r.sourceName, at: add(view.camera.target, r.sourceOrigin), where: 'held' });
+      out.push({ key: viewKey(view.camera.target, view.camera.position), scan: calledOf(r.sourceName, r.sourceOrigin), at: add(view.camera.target, r.sourceOrigin), where: 'held' });
     }
     return out;
   };
 
   /** A message asks for no scan that is open, and to activate none that is active. */
   const trueMessages = (toasts: readonly string[]): void => {
-    const open = openNames();
+    const open = openPrinted();
     for (const t of toasts) {
-      for (const m of t.matchAll(/“([^”]+)” is open but is not the active scan/g)) if (!open.includes(m[1]!) || (a.active() !== null && nameOf(a.active()!) === m[1])) flag(`asks to activate ${m[1]}: ${t}`);
+      for (const m of t.matchAll(/“([^”]+)” is open but is not the active scan/g)) if (!open.includes(m[1]!) || (a.active() !== null && printed(nameOf(a.active()!)) === m[1])) flag(`asks to activate ${m[1]}: ${t}`);
       for (const m of t.matchAll(/when (?:its own )?“([^”]+)” opens/g)) if (open.includes(m[1]!)) flag(`waits for ${m[1]}, which is open: ${t}`);
       for (const m of t.matchAll(/(?:waits?|waiting) for (?:its scan|their scans)?[ (]*“([^”]+)”/g)) if (open.includes(m[1]!)) flag(`asks for ${m[1]}, which is open: ${t}`);
     }
   };
 
+  const met = new WeakSet<object>();
   const check = (step: string): void => {
     steps.push(step);
     noteBases();
+    for (const c of [...a.viewer.clouds().map((id) => a.clouds.get(id)!), a.viewer.streamingCloud as object | null]) if (c && !met.has(c)) { met.add(c); unhashed.push(c); }
     const toasts = a.toasts.slice(said);
     said = a.toasts.length;
     if (a.errors.length > 0) flag(`error: ${a.errors.splice(0).join(' | ')}`);
@@ -227,7 +260,7 @@ async function run(seed: number): Promise<string[]> {
     else if (kind === 'a') {
       const id = a.work.annotate.layerOf(cloud);
       const owner = id ? { layerId: id, frame: on === null ? 'source-local' as const : 'project' as const } : a.work.ownerOf();
-      a.work.annotate.getAnnotations().push({ id: key, title: 'N', note: '', type: 'note', createdAt: 1, updatedAt: 1, layerId: scan, localPosition: { x: p[0], y: p[1], z: p[2] }, worldPosition: { x: at[0], y: at[1], z: at[2] }, ...(owner ? { owner } : {}) } as unknown as Annotation);
+      a.work.annotate.getAnnotations().push({ id: key, title: 'N', note: '', type: 'note', createdAt: 1, updatedAt: 1, layerId: printed(scan), localPosition: { x: p[0], y: p[1], z: p[2] }, worldPosition: { x: at[0], y: at[1], z: at[2] }, ...(owner ? { owner } : {}) } as unknown as Annotation);
     } else {
       const eye = add(p, [serial, 5, 9]);
       a.bookmarks.add({ pose: { target: p, position: eye } as StoredView['pose'], state: { clip: { box: { min: p, max: add(p, [9, 9, 3]) }, mode: 'keep-inside', enabled: true } } });
@@ -278,12 +311,49 @@ async function run(seed: number): Promise<string[]> {
   };
   const openStatic = async (): Promise<string | null> => {
     const s = pick(POOL);
-    if (openNames().includes(s.name)) return null;
+    return openFile(s);
+  };
+  const openFile = async (s: StaticLayer): Promise<string | null> => {
+    const scan = calledOf(s.name, s.origin);
+    if (openNames().includes(scan)) return null;
     makeRoom();
     const dense = random() < 0.25;
-    await a.openStatic({ ...s, crs: crsOf.get(s.name), dense });
+    await a.openStatic({ ...s, id: `${s.id}.${++opened}`, crs: crsOf.get(scan), dense });
     await settled();
-    return `open ${s.name}${dense ? ' (dense)' : ''}`;
+    return `open ${scan}${dense ? ' (dense)' : ''}`;
+  };
+  let opened = 0;
+  /** Close a layer and open its file again, streamed when it was a sample of a large file. Half of the time its coordinate system is picked and it gets work first. */
+  const reopenStatic = async (): Promise<string | null> => {
+    const ids = a.viewer.clouds();
+    if (ids.length === 0 || (ids.length < 2 && !streamOf())) return null;
+    const id = pick(ids);
+    const name = nameOf(id);
+    if (random() < 0.5) {
+      a.deps.scans.setActive(id);
+      check(pickCrs() ?? 'no pick');
+      placeSome();
+      check('place');
+      if (random() < 0.7) check(await hash(a.clouds.get(id)) ?? `the checksum of ${name} was known`);
+    }
+    check(close(id));
+    if (random() < 0.5) { const known = await hash(); if (known) check(known); }
+    const s = POOL.find((l) => calledOf(l.name, l.origin) === name);
+    return s ? openFile(s) : openStream(true, BIG.find((f) => f.name === name));
+  };
+  const close = (id: string): string => {
+    const name = nameOf(id);
+    noteBases();
+    a.removeStatic(id);
+    return `close ${name}`;
+  };
+  /** The checksum of one file becomes known. */
+  const hash = async (of?: object): Promise<string | null> => {
+    const at = of ? unhashed.indexOf(of) : Math.floor(random() * unhashed.length);
+    const [cloud] = at < 0 ? [] : unhashed.splice(at, 1);
+    if (!cloud) return null;
+    await a.checksum(cloud);
+    return `checksum of ${(cloud as { name: string }).name}`;
   };
   const reloadStatic = async (): Promise<string | null> => {
     const id = a.viewer.clouds().find((i) => POOL.some((l) => l.name === nameOf(i)) && a.clouds.get(i)!.pointCount < 9000);
@@ -296,23 +366,25 @@ async function run(seed: number): Promise<string[]> {
   /** Pick or clear the coordinate system of the active layer. The camera and the clip box stay where they are on it. */
   const pickCrs = (): string | null => {
     const id = a.active();
-    if (id === null || streamOf()) return null;
-    const p = sub(around(a.clouds.get(id)!.sourceOrigin as V3), layerBase(id));
-    const at = add(p, layerBase(id));
+    const stream = streamOf();
+    if (id === null && !stream) return null;
+    const base = (): V3 => stream?.renderOrigin ?? layerBase(id!);
+    const p = sub(around(stream?.renderOrigin ?? a.clouds.get(id!)!.sourceOrigin as V3), base());
+    const at = add(p, base());
     a.viewer.pose = { target: p, position: add(p, [1, 1, 1]) };
     a.viewer.setClip({ box: { min: p, max: add(p, [9, 9, 3]) }, mode: 'keep-inside', enabled: true });
     const code = pick([32633, 32633, 32634, null]);
     if (code === null) a.pickCrs(null, 'detected'); else a.pickCrs(code);
-    if (!same(add(a.viewer.pose.target, layerBase(id)), at)) flag('the camera left its place');
-    if (!same(add(a.viewer.getClip()!.box.min, layerBase(id)), at)) flag('the clip box left its place');
+    if (!same(add(a.viewer.pose.target, base()), at)) flag('the camera left its place');
+    if (!same(add(a.viewer.getClip()!.box.min, base()), at)) flag('the clip box left its place');
     a.viewer.setClip(null);
-    return `pick ${code ?? 'the declared system'} for ${nameOf(id)}`;
+    return `pick ${code ?? 'the declared system'} ${stream ? 'beside the stream' : `for ${nameOf(id!)}`}`;
   };
-  const openStream = async (work: boolean): Promise<string | null> => {
-    const f = pick(BIG);
+  const openStream = async (work: boolean, f = pick(BIG)): Promise<string | null> => {
     if (openNames().includes(f.name)) return null;
     makeRoom();
     const end = pick(['finish', 'finish', 'sample', 'cancel'] as const);
+    opening = true;
     await a.open(async () => {
       if (work) placeSome();
       if (work && random() < 0.2) keepDoc(save());
@@ -320,6 +392,7 @@ async function run(seed: number): Promise<string[]> {
       if (end === 'sample') return quota();
       if (end === 'cancel') a.cancel();
     }, f.bytes, f.name);
+    opening = false;
     await settled();
     return `open ${f.name} (${end})`;
   };
@@ -336,7 +409,7 @@ async function run(seed: number): Promise<string[]> {
       const rec = doc.projectFrame?.layers.find((l) => l.layerId === id);
       if (doc.projectFrame && !rec && !key.startsWith('a')) flag(`the file does not name the scan of ${key}`);
       const from = rec ? local ? rec.sourceOrigin : recordBase(rec) : doc.origin;
-      if (rec && rec.sourceName !== t.scan) flag(`${key} of ${t.scan} is saved on ${rec.sourceName}`);
+      if (rec && calledOf(rec.sourceName, rec.sourceOrigin) !== t.scan) flag(`${key} of ${t.scan} is saved on ${rec.sourceName}`);
       if (!same(add(p, from), t.at)) flag(`${key} of ${t.scan} is saved at ${add(p, from).join(',')}, not ${t.at.join(',')}`);
     };
     for (const m of doc.measurements) at(m.id, m.owner?.layerId, m.owner?.frame === 'source-local', m.points[0]!);
@@ -403,7 +476,7 @@ async function run(seed: number): Promise<string[]> {
     }
     awaited = openNames().length > 0 ? new Map() : f.truth;
     // With no scan open, the work stays in the frame of its file.
-    if (openNames().length === 0) bases = new Map((f.doc.projectFrame?.layers ?? []).map((l) => [l.layerId, { name: l.sourceName, at: [...recordBase(l)] as V3, source: [...l.sourceOrigin] as V3 }]));
+    if (openNames().length === 0) bases = new Map((f.doc.projectFrame?.layers ?? []).map((l) => [l.layerId, { name: calledOf(l.sourceName, l.sourceOrigin), at: [...recordBase(l)] as V3, source: [...l.sourceOrigin] as V3 }]));
     loose = false;
     noteBases();
     const kept = new Set(found().map((x) => x.key));
@@ -421,7 +494,7 @@ async function run(seed: number): Promise<string[]> {
       const name = saved.scan;
       if (!c?.camera || !c.clip) {
         if (o && !(older && mine === null)) flag(`the camera of ${name} was not applied, and it is open: ${text}`);
-        else if (!text.includes(`of “${name}”, so they were not applied`)) flag(`the camera of ${name} was not applied, without a message: ${text}`);
+        else if (!text.includes(`of “${printed(name)}”, so they were not applied`)) flag(`the camera of ${name} was not applied, without a message: ${text}`);
       } else {
         if (!o) { flag(`the camera of ${name} was applied, and it is not open`); return true; }
         const at = o;
@@ -442,10 +515,12 @@ async function run(seed: number): Promise<string[]> {
       const r = random();
       const step = r < 0.4 ? await openStatic()
         : r < 0.65 ? await openStream(true)
-          : r < 0.75 && a.viewer.clouds().length > 1 ? (() => { const id = pick(a.viewer.clouds()); const n = nameOf(id); noteBases(); a.removeStatic(id); return `close ${n}`; })()
-            : r < 0.85 && a.viewer.clouds().length > 0 ? (() => { const id = pick(a.viewer.clouds()); a.deps.scans.setActive(id); return `activate ${nameOf(id)}`; })()
-              : r < 0.9 ? await reloadStatic() : pickCrs();
+          : r < 0.68 && a.viewer.clouds().length + (streamOf() ? 1 : 0) > 1 ? close(pick(a.viewer.clouds()))
+            : r < 0.8 ? await reopenStatic()
+              : r < 0.85 && a.viewer.clouds().length > 0 ? (() => { const id = pick(a.viewer.clouds()); a.deps.scans.setActive(id); return `activate ${nameOf(id)}`; })()
+                : r < 0.9 ? await reloadStatic() : pickCrs();
       if (step) check(step);
+      if (random() < 0.4) { const known = await hash(); if (known) check(known); }
       if (openNames().length > 0 && random() < 0.7) { placeSome(); check('place'); }
     }
     if (older) break;

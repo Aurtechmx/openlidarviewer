@@ -590,6 +590,7 @@ export async function executeHeavyLasBuild(
       previewWork = followPreviewWork(previewSource, recordStream(previewSource, { ...streamFile, contentFingerprint }), deps);
       await attachStreamingScan(previewSource, previewDecoder, deps, signal);
       previewAttached = true;
+      deps.streamOpened?.();
       // The CRS is the file's declaration, not a result of the sample. Beside
       // static layers the CRS shown stays the active layer's until the commit.
       if (deps.getViewer().clouds().length === 0) publishStreamingCrs(previewSource, deps.streaming);
@@ -787,6 +788,7 @@ async function attachHeavyStream(
   const before = replace.staticCount > 0 ? (deps.streaming.resolvedCrs?.() ?? null) : null;
   revealHeavyStreamingSurfaces(source, deps.streaming);
   placeAgain?.();
+  deps.streamOpened?.();
   if (replace.staticCount > 0) {
     const notice = streamFrameNotice(before, deps.streaming.resolvedCrs?.() ?? null);
     if (notice) deps.streaming.showToast(notice);
