@@ -257,6 +257,19 @@ async function shownPoints(page: Page): Promise<number> {
   return m ? Number(m[1].replace(/[^\d]/g, '')) : Number.NaN;
 }
 
+/** Fails with the name of the step when it takes longer than a minute. */
+async function withinAMinute<T>(step: string, run: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${step} took over 60 s`)), 60_000);
+  });
+  try {
+    return await Promise.race([run, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 test.describe('golden journey soak @soak', () => {
   test('open → analyse → close repeated returns heap and resident points to baseline', async ({ page, browserName }) => {
     test.setTimeout(60_000 + SOAK_CYCLES * 30_000);
@@ -298,14 +311,19 @@ test.describe('golden journey soak @soak', () => {
     const points: number[] = [];
     let peakPoints = 0;
     for (let i = 0; i < SOAK_CYCLES; i++) {
+      const start = Date.now();
       await openFixture(page);
       await expect.poll(() => shownPoints(page), { timeout: 20_000 }).toBeGreaterThan(0);
       peakPoints = Math.max(peakPoints, await shownPoints(page));
+      const opened = Date.now();
       await runAnalysis(page);
+      const analysed = Date.now();
       await closeScan(page);
       await expect.poll(() => shownPoints(page), { timeout: 20_000 }).toBe(0);
       points.push(await shownPoints(page));
-      heaps.push(await heap());
+      const closed = Date.now();
+      heaps.push(await withinAMinute(`cycle ${i + 1}: the heap snapshot`, heap()));
+      console.log(`soak cycle ${i + 1}/${SOAK_CYCLES} ms: open ${opened - start}, analyse ${analysed - opened}, close ${closed - analysed}, heap ${Date.now() - closed}`);
     }
 
     const base = heaps[0];
