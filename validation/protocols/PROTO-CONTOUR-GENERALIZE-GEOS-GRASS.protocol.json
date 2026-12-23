@@ -27,8 +27,12 @@
       "freeze": {
         "status": "preregistered",
         "on": "2026-12-22",
-        "witnessCommit": "0000000",
-        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree. 0000000 stands for that commit, whose hash cannot be written inside it; the change that lands the result writes the hash and both instants here."
+        "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
+        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree.",
+        "resultLandedOn": "2026-12-22",
+        "resultCommit": "f705f6bf7ee25d9d2ad386ff5ee0380745fcf22d",
+        "atInstant": "2026-12-22T17:26:30-07:00",
+        "resultAtInstant": "2026-12-22T19:33:58-07:00"
       }
     }
   ],
@@ -47,5 +51,5 @@
     "Committed inputs. The reference script refuses to run on this fixture unless the protocol, the fixture files and their generator, the script and the comparison test are committed unchanged. It writes the commit it read into its output.",
     "Not shown: accuracy against surveyed contours; the tracing of contours from a DTM or a point cloud; lines on weak or interpolated ground, whose vertices are kept; the terrain-aware tolerance mode; the rounded and semi-geometric styles; which lines the crossing and ring limits act on, beyond the one line named here; the DXF and SVG writers. The displacement is that of these lines and is no bound for other terrain beyond the formula above."
   ],
-  "digest": "sha256:fe1ee0138ed8c0e31d37f0a55f694f9c904919e40df90263e73c878538f4af98"
+  "digest": "sha256:490820a72149c23dac8287c224cd005dd8849d42b9758b57a7ccc94bbbb467e9"
 }

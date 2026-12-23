@@ -525,12 +525,16 @@ traceability rather than obligation.
 - DOI: <https://doi.org/10.5069/G9NZ85W7>
 - Licence: [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
 - Changes: OLV cropped and re-encoded the point data, generated a binned
-  elevation grid, extracted a reference grid from the published terrain raster
-  and traced contour lines on that reference grid.
+  elevation grid, extracted a reference grid from the published terrain raster,
+  traced contour lines on that reference grid, and simplified and smoothed those
+  lines with GEOS and GRASS GIS.
 - Committed derivatives: `validation/terrain-field/crops/sl-field.bin`,
   `crops/sl-field.crop.json`, `references/sl-field__bincell-dtm.asc`,
   `references/sl-field__published-dtm.asc`,
-  `validation/cross-implementation/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.input-lines.json`
+  `validation/cross-implementation/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.input-lines.json`,
+  `PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.reference-stream-terrain-0p25.json`,
+  `PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.reference-stream-terrain-0p5.json` and
+  `PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.reference-stream-terrain-1p0.json` beside it
 
 ### Referenced but not redistributed
 
@@ -655,6 +659,20 @@ taken from `validation/datasets/dataset-register.yaml`.
 - Creator: USDA Forest Service and U.S. Geological Survey 3D Elevation Program
 - Link: <https://www.fisheries.noaa.gov/inport/item/64356>
 - Licence: public domain (work of the U.S. Government); credited as a courtesy
+
+### OLV-DS-180: Contractor vertical accuracy checkpoints, Northern Gulf of Mexico and Atlantic coast, 2012 to 2020
+
+- Creator: Han, M., Enwright, N.M., Gesch, D.B., Stoker, J., Danielson, J.J. and
+  Amante, C.J. (2024), U.S. Geological Survey data release
+- Link: <https://doi.org/10.5066/P9DQM965>
+- Licence: CC0 1.0, <https://creativecommons.org/publicdomain/zero/1.0/>;
+  credited as a courtesy
+- Modified: the 5,228 DEM minus checkpoint differences and their vegetation
+  class were copied from `DEM_accuracy_by_QL_and_LC_Gulf_Atlantic.zip` to CSV,
+  and accuracy statistics were computed from them. The zip is not redistributed.
+- Committed derivatives:
+  `validation/cross-implementation/vva-p95-usgs/PROTO-VVA-P95-USGS-CONTRACTOR-R-residuals.csv`,
+  `validation/cross-implementation/vva-p95-usgs/PROTO-VVA-P95-USGS-CONTRACTOR-R-reference.json`
 
 ### New York State Southeast Four County 2022 lidar (test excerpts)
 

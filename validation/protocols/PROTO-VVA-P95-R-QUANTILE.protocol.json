@@ -27,8 +27,12 @@
       "freeze": {
         "status": "preregistered",
         "on": "2026-12-22",
-        "witnessCommit": "0000000",
-        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree. 0000000 stands for that commit, whose hash cannot be written inside it; the change that lands the result writes the hash and both instants here."
+        "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
+        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree.",
+        "resultLandedOn": "2026-12-22",
+        "resultCommit": "f705f6bf7ee25d9d2ad386ff5ee0380745fcf22d",
+        "atInstant": "2026-12-22T17:26:30-07:00",
+        "resultAtInstant": "2026-12-22T19:33:58-07:00"
       }
     }
   ],
@@ -44,5 +48,5 @@
     "Committed inputs. The reference script refuses to run on this fixture unless the protocol, the fixture files and their generator, the script and the comparison test are committed unchanged. It writes the commit it read into its output.",
     "Not shown: field accuracy, ASPRS VVA compliance, the random split, the ground filter, void fill, the behaviour below 20 checkpoints (refused), or any percentile other than the 95th. That stays E5 or at the evidence it has."
   ],
-  "digest": "sha256:6364780a9f58742e438266a6a869138a66e8976cd20cfdbe83c0059f38977e66"
+  "digest": "sha256:35b2985074ab6ef2970b39d9fa05ebc9b77e42dfbcdfb9495eb1aad51872a139"
 }
