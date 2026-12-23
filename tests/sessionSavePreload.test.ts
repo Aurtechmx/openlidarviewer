@@ -43,6 +43,7 @@ function functionText(text: string, from: string, end: string): string {
 /** Every lazy loader or import() in `roots` and the modules they import statically, as "file: loader". */
 function loadersUnder(roots: readonly string[]): string[] {
   const base = resolve(__dirname, '..', 'src');
+  const inSrc = (f: string): string => relative(base, f).replaceAll('\\', '/');
   const seen = new Set<string>();
   const queue = roots.map((r) => resolve(base, `${r}.ts`));
   const out: string[] = [];
@@ -56,8 +57,8 @@ function loadersUnder(roots: readonly string[]): string[] {
       if (file) queue.push(file);
     }
     const code = text.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '');
-    if (/(?<!typeof )\bimport\(/.test(code)) out.push(`${relative(base, f)}: import()`);
-    if (/lazyChunks'/.test(code)) out.push(...names(code).map((n) => `${relative(base, f)}: ${n}`));
+    if (/(?<!typeof )\bimport\(/.test(code)) out.push(`${inSrc(f)}: import()`);
+    if (/lazyChunks'/.test(code)) out.push(...names(code).map((n) => `${inSrc(f)}: ${n}`));
   }
   expect(seen.size).toBeGreaterThan(50);
   return out;

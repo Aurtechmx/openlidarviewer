@@ -289,7 +289,8 @@ describe('going to an item of a scan that is not active', () => {
 
 it('every way to a note records the scan of the note', () => {
   const calls = readdirSync('src', { recursive: true, encoding: 'utf8' })
-    .filter((f) => f.endsWith('.ts') && readFileSync(`src/${f}`, 'utf8').includes('.jumpToAnnotation('));
+    .filter((f) => f.endsWith('.ts') && readFileSync(`src/${f}`, 'utf8').includes('.jumpToAnnotation('))
+    .map((f) => f.replaceAll('\\', '/'));
   expect(calls).toEqual(['app/LayerService.ts']);
 });
 
