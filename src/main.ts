@@ -962,7 +962,7 @@ const layerService = createLayerService({
   getInspector: () => inspector,
   context: runtime.context,
   refreshCompass: () => compass.refresh(),
-  projectFrame, identity: runtime.layerIdentity, onLayersMoved: (moved, say) => moveLayerWork(moved, { viewer, identity: runtime.layerIdentity, views: viewBookmarks.savedViews, showToast: say }), scans, isOpening: () => loading || pendingSessionWaits(), showToast: showLassoToast, clipPanel: { get box() { return clipPanel.box; }, moveBy: (d) => clipPanel.moveBy(d) }, onVisibilityApplied: () => { routeCoordinator.remeasureForLayers(); workspaceShell?.refreshAnalyse(); }, // a shown or hidden layer can change what the space report and the terrain run read
+  projectFrame, identity: runtime.layerIdentity, onLayersMoved: (moved, say) => moveLayerWork(moved, { viewer, identity: runtime.layerIdentity, views: viewBookmarks.savedViews, showToast: say }), scans, isOpening: () => loading || pendingSessionWaits(), showToast: showLassoToast, clipPanel: { get box() { return clipPanel.box; }, get placed() { return clipPanel.placed; }, moveBy: (d) => clipPanel.moveBy(d) }, onVisibilityApplied: () => { routeCoordinator.remeasureForLayers(); workspaceShell?.refreshAnalyse(); }, // a shown or hidden layer can change what the space report and the terrain run read
   resolveCrs: (name, detected, identity) => crsService.resolveFor({ name, detected: detected ?? undefined, source: 'las-vlr', identity }), identityUnverified: (c) => crsService.correctionUnverified(c), // a layer whose file could not be identified is not approved
 });
 
@@ -3240,7 +3240,7 @@ const openStreamingDeps: OpenStreamingDeps = {
   isPhone,
   closeStreaming, abandonStreamingOpen, resolvedCrs: () => crsService.current(),
   clearOpenStaticLayers, retireSceneState, replaceGuard: (req) => requestReplace(req),
-  resetStreamState,
+  resetStreamState, followScene: () => layerService.followScene(),
   startStreamingStatusPolling: () => streamingUi.startPolling(), resetStreamingUiForScan: () => streamingUi.resetForScan(),
   revealStreamingChrome: () => revealStreamingScanChrome({
     dock, inspector, navBar, backend: viewer.activeBackend(), body: document.body,

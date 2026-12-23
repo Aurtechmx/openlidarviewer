@@ -152,8 +152,12 @@ export class ClipPanel {
   private _onDrawBox: (() => void) | null = null;
   /** The box is one the user set (drawn, adopted, restored or typed), not the fitted scan. */
   private _ownBox = false;
-  /** {@link _ownBox} before the handle drag in progress, so a cancelled drag puts it back too. */
-  private _ownBeforeDrag: boolean | null = null;
+  /** The box is the one fitted as a scan opened, and has not been turned on or resized. */
+  private _autoFit = false;
+  /** {@link placed}. */
+  private _placed = 0;
+  /** {@link _ownBox} and {@link _autoFit} before the handle drag in progress, so a cancelled drag puts them back too. */
+  private _beforeDrag: { readonly own: boolean; readonly autoFit: boolean } | null = null;
   /** The Clip page is the one on screen: the box is drawn even while the clip is off. */
   private _pageOpen = false;
   /** Wheel travel not yet turned into a step (a trackpad sends many small deltas). */
@@ -182,6 +186,7 @@ export class ClipPanel {
     this._enableBox = el('input', { className: 'olv-lt-switch', type: 'checkbox' }) as HTMLInputElement;
     this._enableBox.addEventListener('change', () => {
       this._enabled = this._enableBox.checked;
+      this._takeUp();
       this._apply();
     });
     const enableLabel = el('label', { className: 'olv-clip-enable' });
@@ -320,6 +325,7 @@ export class ClipPanel {
   toggleEnabled(): boolean {
     this._enabled = !this._enabled;
     this._enableBox.checked = this._enabled;
+    this._takeUp();
     this._apply();
     return this._enabled;
   }
@@ -413,9 +419,31 @@ export class ClipPanel {
     }
   }
 
-  /** Seed the box from the visible scans' bounds (also called on first reveal). */
+  /** Seed the box from the visible scans' bounds as a scan opens. */
   fitToScan(): void {
-    this._fit();
+    if (this._fit()) this._autoFit = true;
+  }
+
+  /**
+   * How many times the box was set anew: drawn, adopted, restored or fitted. A
+   * resize is not counted, except the first use of the box fitted as a scan
+   * opened. The box is on the scan that is current when this goes up.
+   */
+  get placed(): number {
+    return this._placed;
+  }
+
+  /** The box fitted as a scan opened is turned on or resized for the first time. */
+  private _takeUp(): void {
+    if (!this._autoFit) return;
+    this._autoFit = false;
+    this._placed++;
+  }
+
+  /** The box is set anew. */
+  private _place(): void {
+    this._autoFit = false;
+    this._placed++;
   }
 
   /**
@@ -429,6 +457,7 @@ export class ClipPanel {
     // The user just asked for this clip: show its bounds, not a folded header.
     this._setCollapsed(false);
     this._ownBox = true;
+    this._place();
     this.offerUndoResize(null);
     this._enabled = clip.enabled;
     this._enableBox.checked = clip.enabled;
@@ -446,8 +475,9 @@ export class ClipPanel {
    * its trailing timer). The mode and the on/off state are kept.
    */
   previewBounds(box: BoxBounds): void {
-    this._ownBeforeDrag ??= this._ownBox;
+    this._beforeDrag ??= { own: this._ownBox, autoFit: this._autoFit };
     this._ownBox = true;
+    this._takeUp();
     this._min = [box.min[0], box.min[1], box.min[2]];
     this._max = [box.max[0], box.max[1], box.max[2]];
     this._paintExtents();
@@ -456,8 +486,9 @@ export class ClipPanel {
 
   /** A handle drag was cancelled: put `before` back, and the readout as it was before the drag. */
   cancelPreview(before: BoxBounds): void {
-    this._ownBox = this._ownBeforeDrag ?? this._ownBox;
-    this._ownBeforeDrag = null;
+    this._ownBox = this._beforeDrag?.own ?? this._ownBox;
+    this._autoFit = this._beforeDrag?.autoFit ?? this._autoFit;
+    this._beforeDrag = null;
     this._min = [before.min[0], before.min[1], before.min[2]];
     this._max = [before.max[0], before.max[1], before.max[2]];
     this._paintExtents();
@@ -466,7 +497,7 @@ export class ClipPanel {
 
   /** Offer Undo resize back to `before` (the box before a handle drag), or withdraw it with null. */
   offerUndoResize(before: BoxBounds | null): void {
-    this._ownBeforeDrag = null;
+    this._beforeDrag = null;
     this._undoBox = before ? { min: [...before.min], max: [...before.max] } : null;
     this._undoResize.classList.toggle('olv-hidden', this._undoBox === null);
   }
@@ -512,6 +543,7 @@ export class ClipPanel {
     // A pending count was queued for the PREVIOUS state — drop it.
     this._cancelCount();
     this._ownBox = true;
+    this._place();
     this.offerUndoResize(null);
     this._enabled = clip.enabled;
     this._enableBox.checked = clip.enabled;
@@ -541,10 +573,14 @@ export class ClipPanel {
   /** The scan the box is on is drawn from another origin: move the bounds by `d`. The viewer already holds the moved clip. */
   moveBy(d: readonly [number, number, number]): void {
     const own = this._ownBox;
+    const autoFit = this._autoFit;
+    const placed = this._placed;
     const at = (p: readonly number[]): [number, number, number] => [p[0]! + d[0], p[1]! + d[1], p[2]! + d[2]];
     this.setState({ box: { min: at(this._min), max: at(this._max) }, mode: this._mode, enabled: this._enabled });
     // A box fitted to the scan is still not one the user set.
     this._ownBox = own;
+    this._autoFit = autoFit;
+    this._placed = placed;
     if (!this._enabled) this._renderOff();
   }
 
@@ -697,7 +733,7 @@ export class ClipPanel {
     this._fieldErrors.delete(axis);
     this._paintErrors();
     const changed = lo !== this._min[axis] || hi !== this._max[axis];
-    if (changed) { this._ownBox = true; this.offerUndoResize(null); }
+    if (changed) { this._ownBox = true; this._takeUp(); this.offerUndoResize(null); }
     this._min[axis] = lo;
     this._max[axis] = hi;
     this._paintAxis(axis);
@@ -805,20 +841,23 @@ export class ClipPanel {
     return fmt((side < 0 ? Math.floor(v * k + 1e-6) : Math.ceil(v * k - 1e-6)) / k, d);
   }
 
-  private _fit(): void {
+  /** Fit the box to the visible scans. False when none is shown. */
+  private _fit(): boolean {
     const b = this._cb.fitBounds();
     if (!b) {
       // Every scan is hidden, so there is no extent to fit to; say so rather than do nothing.
       this._readout.classList.remove('is-stale');
       this._readout.textContent = 'Show a scan to fit the box to it.';
-      return;
+      return false;
     }
     this._ownBox = false;
+    this._place();
     this.offerUndoResize(null);
     this._min = [b.min[0], b.min[1], b.min[2]];
     this._max = [b.max[0], b.max[1], b.max[2]];
     this._paintExtents();
     this._apply();
+    return true;
   }
 
   /** Fold or unfold the panel; the collapse button says which. */

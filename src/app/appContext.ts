@@ -59,8 +59,8 @@ export interface StoredView {
    * The scan the camera was set on when the view was made, else the streamed
    * scan while one is open, else the active layer. The camera, and the clip box
    * without `clipScans`, are local to the origin that record is drawn from. Null
-   * for a layer with no proven identity, absent for a stream with no record
-   * (COPC, EPT, 3D Tiles).
+   * for a layer with no proven identity, absent for a stream that states none
+   * (`openStreamScan`), as 3D Tiles.
    */
   scan?: SessionLayerRecord | null;
   /**

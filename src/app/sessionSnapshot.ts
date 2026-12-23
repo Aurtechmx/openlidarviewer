@@ -28,7 +28,7 @@ import { TERRAIN_METRIC_VERSION } from '../terrain/datasetIntelligence';
 import { ownerIdsOf, partitionSessionWork, type OwnedItem, type OwnershipView } from './measurementOwnership';
 import { isPreviewRecord, streamRecordOf } from '../io/previewRecord';
 import { buildSessionProjectFrame, carryHeldSessionWork, recordBase, shiftClip, shiftSavedView, type HeldSessionWork, type SessionFrameInput, type SessionLayerRecord, type SessionLayerSource, type SessionProjectFrame } from '../io/sessionFrame';
-import { sameFile } from './sessionViewFrame';
+import { openStreamScan, sameFile } from './sessionViewFrame';
 import { overlayRegistry } from './overlayRegistry';
 import { volumeUnitFactorsOf, withVolumeUnits } from '../render/measure/volumeRecordCheck';
 import { sheetStyle } from '../export/sheetKit/sessionStyle';
@@ -282,7 +282,7 @@ export function serializeActiveSession(
   const saved = deps.savedViews();
   const statics = view?.layers.filter((l) => !l.stream) ?? [];
   const activeId = statics.find((l) => l.viewerId === view!.activeViewerId)?.stableId;
-  const openStream = streamRecordOf(streamingCloud);
+  const openStream = openStreamScan(streamingCloud);
   const ofStream = (v: StoredView): boolean => !!v.scan && !!openStream && sameFile(v.scan, openStream);
   // The view of any other scan than the open stream or the one open layer is written with a record.
   const elsewhere = (r: SessionLayerRecord | null | undefined): boolean => !!r && !(openStream && sameFile(r, openStream)) && (!!streamingCloud || r.layerId !== activeId);

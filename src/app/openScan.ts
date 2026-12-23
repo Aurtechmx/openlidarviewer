@@ -68,7 +68,7 @@ import type { NavBar } from '../ui/NavBar';
 import type { DebugOverlay } from '../ui/DebugOverlay';
 import type { DropZone, LoadContext } from '../ui/DropZone';
 import { announceProjectReady } from '../ui/ProjectCard';
-import { openLayerRecord } from './sessionViewFrame';
+import { openLayerRecord, openStreamScan } from './sessionViewFrame';
 import { restoreEmptyStateAfterStream } from '../ui/streamingScanReveal';
 import type { Stage } from '../ui/Stage';
 import type { ScanService } from './ScanService';
@@ -596,7 +596,7 @@ function recordScanOfViews(deps: OpenScanDeps): void {
   const layer = (id: string | null | undefined): SessionLayerRecord | null => (id ? openLayerRecord(viewer, deps.layerIdentity, id) : null);
   deps.bookmarks.setScanResolver?.((layerId) => {
     if (layerId !== undefined) return layer(viewer.clouds().find((i) => deps.layerIdentity.stableIdFor(i) === layerId));
-    if (viewer.streamingCloud) return streamRecordOf(viewer.streamingCloud) ?? undefined;
+    if (viewer.streamingCloud) return openStreamScan(viewer.streamingCloud) ?? undefined;
     return deps.scans.activeId ? layer(deps.scans.activeId) : undefined;
   });
 }

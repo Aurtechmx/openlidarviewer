@@ -18,7 +18,7 @@ const BARE = 'https://tile.googleapis.com/v1/3dtiles/root.json';
 const PRINT = 'copc:v1:abc';
 
 function streamed(url: string): object {
-  const stream = { name: 'root.json', sourcePointCount: 10, sourceDigest: PRINT, dataBounds: () => [0, 0, 0, 1, 1, 1], crs: () => null };
+  const stream = { id: 'streaming:1', name: 'root.json', renderOrigin: [0, 0, 0], sourcePointCount: 10, sourceDigest: PRINT, dataBounds: () => [0, 0, 0, 1, 1, 1], crs: () => null };
   bindRemoteSource(stream, url);
   return stream;
 }

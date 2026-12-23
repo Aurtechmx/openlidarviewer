@@ -331,6 +331,8 @@ export function activateCommittedStreamingCloud(
   deps: OpenStreamingDeps,
 ): void {
   deps.stage.hideEmptyState();
+  // The camera and the clip box set from here on are on this scan.
+  deps.followScene?.();
   // A stream that replaced a stream never passed through the panel's hide(),
   // so the old scan's pause state and full-cloud grade stood on the new one.
   deps.resetStreamingUiForScan?.();
@@ -606,6 +608,8 @@ export interface OpenStreamingDeps {
   retireSceneState?: () => void;
   /** Ask before work that the replacement would discard is lost. */
   replaceGuard?: (req: ReplaceRequest) => Promise<ReplaceOutcome>;
+  /** Take the open scan as the one the camera and the clip box are set on next (`LayerService.followScene`). */
+  followScene?: () => void;
   /** Drop the previous stream's class tally, report cloud and confidence. */
   resetStreamState: () => void;
   /** A stream committed over another: abort the old grade and reset the panel's pause and grade controls. */

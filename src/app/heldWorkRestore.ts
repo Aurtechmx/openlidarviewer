@@ -30,6 +30,7 @@ import { loadSessionOwnership, loadSessionSourceGate } from '../lazyChunks';
 import { checkFor, checkSource } from '../io/sessionSourceIdentity';
 import { heldViewLayers, recordBase, shiftAnnotation, shiftMeasurement, type HeldSessionWork, type SessionLayerRecord } from '../io/sessionFrame';
 import { isPreviewRecord, streamRecordOf } from '../io/previewRecord';
+import { openStreamScan } from './sessionViewFrame';
 import { ownByStream } from './measurementOwnership';
 import { factsOfFingerprintKey } from '../model/layerFingerprintKey';
 import type { SessionScanSummary } from '../io/session';
@@ -147,7 +148,7 @@ export async function restoreHeldWorkOntoStream(deps: SessionIoDeps, slot: HeldW
   const live = beside && held.views?.some((v) => v.view.clipLayerId) ? deps.liveLayers?.() ?? [] : [];
   const mapping = live.length > 0 ? (await loadSessionOwnership()).mapSessionLayers({ projectOrigin: held.projectOrigin, layers: held.layers }, live) : null;
   if (!current()) return 0;
-  const scanOf = (id: string): OpenScan | null => (recordOf(id) ? { origin, scan: streamRecordOf(stream) ?? undefined } : openScanOf(deps, held, mapping, id));
+  const scanOf = (id: string): OpenScan | null => (recordOf(id) ? { origin, scan: openStreamScan(viewer.streamingCloud) ?? undefined } : openScanOf(deps, held, mapping, id));
   const heldViews = placeHeldViews(held, records, scanOf).length;
   const restored = measurements.length + annotations.length + heldViews;
   if (restored === 0) return 0;
