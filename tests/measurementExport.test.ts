@@ -380,6 +380,14 @@ describe('the evidence stamp names the claim behind each figure', () => {
     expect(note).not.toContain('VOL-POINT-SAMPLE');
   });
 
+  it('states that a polyline and a slope lie outside the comparison behind their claim', () => {
+    const noteOf = (m: unknown): string => JSON.parse(measurementsToGeoJSON([m as never], ctx)).evidence as string;
+    const line = noteOf({ id: 'l', kind: 'polyline', name: 'l', points: [[0, 0, 0], [3, 0, 0], [3, 4, 0]] });
+    expect(line).toMatch(/^MEAS-DISTANCE: .*cross-implementation validated.* not polyline totals, run, rise or grade\./);
+    const slope = noteOf({ id: 's', kind: 'slope', name: 's', points: [[0, 0, 0], [3, 0, 1]] });
+    expect(slope).toMatch(/^MEAS-ANGLE: .*cross-implementation validated.* not slope or grade\./);
+  });
+
   it('names every claim a mixed collection draws on, once each', () => {
     const note = JSON.parse(measurementsToGeoJSON([dist, prof, dist], ctx)).evidence as string;
     expect(note).toContain('MEAS-DISTANCE');

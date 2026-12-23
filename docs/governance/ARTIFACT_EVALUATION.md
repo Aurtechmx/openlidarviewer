@@ -27,7 +27,7 @@ npm run build:live && npm run check:bundle
 ## Claims and their evidence
 
 - Every scientific claim is registered in `docs/validation/claim-register.yaml` with its current evidence level, the level required to be called validated, the tests that support it, and the wording that is allowed or prohibited. A lint fails the build if the runtime registry drifts from that file or if prohibited wording appears.
-- The evidence ladder (E0–E6) is defined in `docs/validation/EVIDENCE_MODEL.md`. Eighteen products are at E4; [cross-implementation.md](../validation/cross-implementation.md) lists each with its reference tool, tolerance and test.
+- The evidence ladder (E0–E6) is defined in `docs/validation/EVIDENCE_MODEL.md`. 23 products are at E4; [cross-implementation.md](../validation/cross-implementation.md) lists each with its reference tool, tolerance and test.
 - `docs/releases/VALIDATION_REPORT_v0.7.3-alpha.1.md` lists what was and was not tested for this release (evidence levels are in `docs/validation/claim-register.yaml`); `docs/validation/THREATS_TO_VALIDITY.md` aggregates the limitations.
 
 ## Integrity

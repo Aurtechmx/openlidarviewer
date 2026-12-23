@@ -4,7 +4,7 @@
 # identifiers + gate logic.
 #
 # Honesty rules (do not violate when editing):
-#   - currentEvidence must reflect evidence that EXISTS today. Eighteen claims
+#   - currentEvidence must reflect evidence that EXISTS today. 23 claims
 #     currently reach E4. Five are algorithm cross-implementations against
 #     GDAL 3.13.1 on a frozen analytic fixture: SLOPE-RASTER, ASPECT-RASTER,
 #     HILLSHADE and CONTOURS (0.5 degree for slope and aspect, 1.0 8-bit level
@@ -36,7 +36,7 @@
 #     diagnostics rather than independent checkpoint accuracy. That R leg
 #     recomputes RMSE, bias and the NVA figure from frozen residual vectors
 #     (checkpointAccuracy / computeVerticalAccuracy), not holdoutValidateDtm,
-#     and excludes P95, so the VVA figure is its own claim, VVA-P95, at E3. The
+#     and excludes P95, so the VVA figure is its own claim, VVA-P95. The
 #     eighteenth is TERRAIN-FLOW-PULSE, compared on real terrain against outputs
 #     two other programs published: TauDEM 5.3.8 PitRemove (spill level
 #     identical on 119,119 distinct cells of two Bear Creek crops, 172,702 cell
@@ -45,7 +45,13 @@
 #     within tolerance of a single-flow router whose module is inferred from
 #     its output encoding, not exactly), under gates
 #     preregistered in validation/protocols/flow-pulse-external-references-v1.md
-#     before the router ran on that data. The slope,
+#     before the router ran on that data. Four more are the interactive
+#     measurements MEAS-DISTANCE, MEAS-HEIGHT, MEAS-ANGLE and MEAS-BOX, compared
+#     on given points in five unit and axis frames with PROJ 9.9.0, SpatiaLite
+#     5.1.0, OGR (GDAL 3.13.3) and GNU Octave 11.3.0. The last is VVA-P95, whose
+#     95th percentile was compared with R 4.6.1 quantile() on 27 figures, six of
+#     them from 5,228 published USGS checkpoint residuals. All five have
+#     preregistered tolerances. The slope,
 #     hillshade and contour tolerances were registered
 #     before the reference was generated: all three were fixed in the harness
 #     commit a78b0f9 on 2026-07-05, weeks ahead of their results. ASPECT-RASTER
@@ -61,10 +67,10 @@
 #     validation has been run). Synthetic known-truth fixtures alone remain E3,
 #     not accuracy.
 #   - externalValidationStatus is `pending` wherever external data is required
-#     and unavailable. Thirty-six study manifests under
+#     and unavailable. 47 study manifests under
 #     validation/cross-implementation/studies/ record an independent reference
-#     that agreed. Seventeen hold up the seventeen claims that reached E4
-#     before 0.7, one each
+#     that agreed, and the claims below cite 42 of them. Seventeen hold up the
+#     seventeen claims that reached E4 before 0.7, one each
 #     (six GDAL, four PDAL, one SAGA, one OGR/SpatiaLite with R, one
 #     GeographicLib with PROJ, two GRASS, and two against R). Four hold up
 #     TERRAIN-FLOW-PULSE, the eighteenth E4 claim (one TauDEM, three GRASS GIS), and one supports
@@ -79,12 +85,17 @@
 #     elevations and include those ties at sizes spanning the v2/v3 sizes;
 #     the tie arithmetic does not depend on cell size, so the v2/v3 sizes
 #     are not rerun on float32 input and rely on the range study for ties.
+#     Six hold up the five claims raised in 0.7.3: one each for MEAS-DISTANCE,
+#     MEAS-HEIGHT, MEAS-ANGLE and MEAS-BOX, and two for VVA-P95. The five that
+#     no claim cites are listed under "Studies that set no level" in
+#     docs/validation/cross-implementation.md.
 #     The runtime view, REFERENCE_SLOTS in src/validation/crossCheck.ts, holds
 #     sixteen slots: thirteen read `supplied`; CHANGE-RASTER and CHANGE-VOLUME
 #     read `pending` there although their GRASS references are committed and
 #     their studies agree (their protocol freeze is adopted-with-result, see
-#     those entries); GROUND-FILTER is `pending`; HOLDOUT-RMSE and NVA-VVA have
-#     no slot. Never infer it from density / format / metadata.
+#     those entries); GROUND-FILTER is `pending`; HOLDOUT-RMSE, NVA-VVA, VVA-P95,
+#     MEAS-DISTANCE, MEAS-HEIGHT, MEAS-ANGLE and MEAS-BOX have no slot. Never
+#     infer it from density / format / metadata.
 #   - prohibitedClaim lists statements the current evidence does NOT support.
 #   - scope states, in the shape the study manifests use, what the evidence
 #     covers (scope.supported, dataset + parameter-set pairs) and what it does
@@ -186,7 +197,12 @@ schemaVersion: 1
 # work registers the Rogue tiles and makes the dev/holdout split deterministic
 # and exposure-honest; the holdout has not been run, so no product advances
 # beyond E4 and the register stood at 17 there and none at E5 at 0.6.8. It
-# holds 18 at E4 since TERRAIN-FLOW-PULSE reached E4 in 0.7, and none at E5.
+# held 18 at E4 once TERRAIN-FLOW-PULSE reached E4 in 0.7, and none at E5.
+# 0.7.3 changes the EVIDENCE STATE of five claims without changing any algorithm:
+# MEAS-DISTANCE, MEAS-HEIGHT, MEAS-ANGLE, MEAS-BOX and VVA-P95 are promoted
+# E3->E4 by comparisons with independent tools under preregistered tolerances
+# (PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE, PROTO-VVA-P95-R-QUANTILE and
+# PROTO-VVA-P95-USGS-CONTRACTOR-R). The register holds 23 at E4 and none at E5.
 softwareVersion: 0.7.3-alpha.1
 generated: 2026-10-18
 validationOwner: A. Urias / Aurtech
@@ -198,27 +214,34 @@ claims:
     algorithm: Euclidean distance between picked points (unit-aware)
     algorithmVersion: v0.5.x
     claim: "Straight-line distance between two user-picked points, in the scan's linear units converted to metres when the CRS unit is known."
-    currentEvidence: E3_SYNTHETICALLY_VALIDATED
+    currentEvidence: E4_CROSS_IMPLEMENTATION_VALIDATED
     requiredEvidence: E5_EXTERNALLY_VALIDATED
-    supportingTests: [tests/measure*.test.ts, tests/measurementAnalyticalFixtures.test.ts]
-    supportingDatasets: []
+    supportingTests: [tests/measure*.test.ts, tests/measurementAnalyticalFixtures.test.ts, tests/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.test.ts]
+    supportingDatasets: ["picked-point cases in five unit and axis frames (OLV-DS-140-MEAS-PICKS) with a PROJ and SpatiaLite reference", "56 records of the LA03 handheld scan, used by 25 of the 69 cases in that set (OLV-DS-054-SCANCMP-LA03, committed sample)"]
+    supportingStudies: [MEAS-DISTANCE-SPATIALITE-PICKS]
     units: [metres, source-units, feet]
     crsDatum: "Horizontal only; converts native→metres when linear unit is known; refuses metric distance in geographic degrees."
     assumptions: ["pick accuracy is visual-inspection grade", "no lens/registration error modelled"]
     failureModes: ["geographic-degree CRS", "unknown unit", "coarse pick on sparse cloud"]
     exportAllowed: true
-    userLabel: "Visual-inspection-grade measurement"
+    userLabel: "Cross-implementation validated distance between given points; visual-inspection-grade picks"
     softwareStatus: shipping
-    evidenceLevel: E3_SYNTHETICALLY_VALIDATED
-    externalValidationStatus: none
-    approvedClaim: "Geometric distance in the stated units; visual-inspection grade."
-    prohibitedClaim: ["survey-grade distance", "certified accuracy"]
+    evidenceLevel: E4_CROSS_IMPLEMENTATION_VALIDATED
+    externalValidationStatus: partial
+    approvedClaim: "Straight-line distance between two given points agreed with SpatiaLite 5.1.0 ST_3dDistance, after unit and axis conversion in PROJ 9.9.0, on 20 distances in five unit and axis frames (largest difference 9.06e-6 m), within the preregistered 2.7e-5 m tolerance. This is agreement between implementations on given points: it says nothing about field accuracy or about how well a point was picked. Visual-inspection grade against a real feature."
+    prohibitedClaim: ["survey-grade distance", "certified accuracy", "field accuracy", "cross-implementation validated polyline length or grade"]
     scope:
-      supported: []
+      supported:
+        - datasetId: OLV-DS-054-SCANCMP-LA03
+          parameterSetId: PS-MEAS-DISTANCE-SPATIALITE-3D
+        - datasetId: OLV-DS-140-MEAS-PICKS
+          parameterSetId: PS-MEAS-DISTANCE-SPATIALITE-3D
       unsupported:
         - "Any accuracy figure. The arithmetic is exact for the two points picked; nothing here measures how well those points sit on the surface."
-        - "Geographic-degree frames, where a metric distance is refused rather than approximated."
+        - "Geographic-degree and Web Mercator frames, where a metric distance is refused rather than approximated."
         - "Instrument, lens and registration error, none of which is modelled."
+        - "Polyline totals, and the run, rise, grade and grade angle exported beside a distance. The study compared the straight-line length only."
+        - "Layers whose vertices are held more coarsely than 2^-16 of a unit."
 
   - claimId: MEAS-AREA
     product: Area measurement
@@ -286,81 +309,106 @@ claims:
     algorithm: Vertical delta (unit-aware, up-axis-aware)
     algorithmVersion: v0.5.x
     claim: "Vertical difference along the scan up-axis in metres when the vertical unit is known."
-    currentEvidence: E3_SYNTHETICALLY_VALIDATED
+    currentEvidence: E4_CROSS_IMPLEMENTATION_VALIDATED
     requiredEvidence: E5_EXTERNALLY_VALIDATED
-    supportingTests: [tests/measure*.test.ts, tests/measurementAnalyticalFixtures.test.ts]
-    supportingDatasets: []
+    supportingTests: [tests/measure*.test.ts, tests/measurementAnalyticalFixtures.test.ts, tests/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.test.ts]
+    supportingDatasets: ["picked-point cases in five unit and axis frames (OLV-DS-140-MEAS-PICKS) with a PROJ unit and axis reference", "56 records of the LA03 handheld scan, used by 25 of the 69 cases in that set (OLV-DS-054-SCANCMP-LA03, committed sample)"]
+    supportingStudies: [MEAS-HEIGHT-PROJ-PICKS]
     units: [metres, source-units]
     crsDatum: "Vertical unit applied when known; no vertical-datum transformation."
     assumptions: ["vertical unit == horizontal unit unless a vertical unit is declared"]
     failureModes: ["unknown vertical datum", "Y-up vs Z-up ambiguity"]
     exportAllowed: true
-    userLabel: "Visual-inspection-grade height"
+    userLabel: "Cross-implementation validated height difference between given points; visual-inspection-grade picks"
     softwareStatus: shipping
-    evidenceLevel: E3_SYNTHETICALLY_VALIDATED
-    externalValidationStatus: none
-    approvedClaim: "Vertical delta in the stated units; visual-inspection grade."
-    prohibitedClaim: ["orthometric height", "datum-referenced elevation"]
+    evidenceLevel: E4_CROSS_IMPLEMENTATION_VALIDATED
+    externalValidationStatus: partial
+    approvedClaim: "Signed vertical difference between two given points agreed with a reference that converts units and axis order in PROJ 9.9.0, on 15 heights in five unit and axis frames (largest difference 3.00e-6 m), within the preregistered 1.6e-5 m tolerance. The independent part is the unit conversion and the axis order; the last step of the reference is a subtraction of two heights. This is agreement between implementations on given points: it says nothing about field accuracy or about how well a point was picked. Visual-inspection grade against a real feature."
+    prohibitedClaim: ["orthometric height", "datum-referenced elevation", "field accuracy"]
     scope:
-      supported: []
+      supported:
+        - datasetId: OLV-DS-054-SCANCMP-LA03
+          parameterSetId: PS-MEAS-HEIGHT-PROJ-AXIS
+        - datasetId: OLV-DS-140-MEAS-PICKS
+          parameterSetId: PS-MEAS-HEIGHT-PROJ-AXIS
       unsupported:
         - "Vertical-datum transformation. The delta is between two picked heights in the scan frame."
         - "Scans whose vertical unit is undeclared and differs from the horizontal unit."
         - "Orthometric or datum-referenced elevation of either point."
+        - "Any accuracy figure. The points are given, so the study does not measure how well a pick sits on a surface."
+        - "The horizontal separation exported beside a height, which the study did not compare."
+        - "Geographic and Web Mercator frames, in which no height was compared."
+        - "Layers whose vertices are held more coarsely than 2^-16 of a unit."
 
   - claimId: MEAS-BOX
     product: Box measurement
     algorithm: Axis-aligned box extents along the scan up-axis (unit-aware)
     algorithmVersion: v0.5.x
     claim: "Width, depth and height of an axis-aligned box between two picked corners, and its volume as their product, in metres when the units are known."
-    currentEvidence: E3_SYNTHETICALLY_VALIDATED
+    currentEvidence: E4_CROSS_IMPLEMENTATION_VALIDATED
     requiredEvidence: E5_EXTERNALLY_VALIDATED
-    supportingTests: [tests/measurementExport.test.ts, tests/measurementAnalyticalFixtures.test.ts]
-    supportingDatasets: []
+    supportingTests: [tests/measurementExport.test.ts, tests/measurementAnalyticalFixtures.test.ts, tests/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.test.ts]
+    supportingDatasets: ["picked-point cases in five unit and axis frames (OLV-DS-140-MEAS-PICKS) with a PROJ and OGR reference", "56 records of the LA03 handheld scan, used by 25 of the 69 cases in that set (OLV-DS-054-SCANCMP-LA03, committed sample)"]
+    supportingStudies: [MEAS-BOX-OGR-PICKS]
     units: [metres, cubic-metres, source-units]
     crsDatum: "Horizontal extents use the linear unit and the height uses the vertical unit; refuses metric extents in geographic degrees."
     assumptions: ["the box is axis-aligned in the scan frame", "pick accuracy is visual-inspection grade"]
     failureModes: ["geographic-degree CRS", "unknown unit", "Y-up vs Z-up ambiguity", "an object not aligned with the scan axes"]
     exportAllowed: true
-    userLabel: "Visual-inspection-grade box"
+    userLabel: "Cross-implementation validated axis-aligned box between given corners; visual-inspection-grade picks"
     softwareStatus: shipping
-    evidenceLevel: E3_SYNTHETICALLY_VALIDATED
-    externalValidationStatus: none
-    approvedClaim: "Box extents and their product in the stated units; visual-inspection grade."
-    prohibitedClaim: ["stockpile volume", "survey-grade volume", "certified accuracy"]
+    evidenceLevel: E4_CROSS_IMPLEMENTATION_VALIDATED
+    externalValidationStatus: partial
+    approvedClaim: "Width, depth, height and volume of the axis-aligned box between two given corners agreed with OGR (GDAL 3.13.3) envelopes, after unit and axis conversion in PROJ 9.9.0, on 56 figures of 14 boxes in five unit and axis frames (largest difference 6.00e-6 m, a volume difference being divided by half the surface of the box), within the preregistered 1.6e-5 m tolerance. This is agreement between implementations on given points: it says nothing about field accuracy or about how well a point was picked. Visual-inspection grade against a real feature."
+    prohibitedClaim: ["stockpile volume", "survey-grade volume", "certified accuracy", "field accuracy"]
     scope:
-      supported: []
+      supported:
+        - datasetId: OLV-DS-054-SCANCMP-LA03
+          parameterSetId: PS-MEAS-BOX-OGR-ENVELOPE
+        - datasetId: OLV-DS-140-MEAS-PICKS
+          parameterSetId: PS-MEAS-BOX-OGR-ENVELOPE
       unsupported:
         - "The volume of the material inside the box. The figure is the box's own volume, not a volume integrated from the points."
         - "Objects not aligned with the scan axes, whose box is larger than the object."
-        - "Geographic-degree frames, where metric extents are refused."
+        - "Geographic-degree and Web Mercator frames, where metric extents are refused."
+        - "Rotated, flat and clip-region boxes, and the Measure panel text of a box in feet, none of which was compared."
+        - "Any accuracy figure. The corners are given, so the study does not measure how well a pick sits on a surface."
+        - "Layers whose vertices are held more coarsely than 2^-16 of a unit."
 
   - claimId: MEAS-ANGLE
     product: Angle measurement
     algorithm: Angle between two vectors
     algorithmVersion: v0.5.x
     claim: "Angle between two user-defined segments."
-    currentEvidence: E3_SYNTHETICALLY_VALIDATED
+    currentEvidence: E4_CROSS_IMPLEMENTATION_VALIDATED
     requiredEvidence: E5_EXTERNALLY_VALIDATED
-    supportingTests: [tests/measure*.test.ts, tests/measurementAnalyticalFixtures.test.ts]
-    supportingDatasets: []
+    supportingTests: [tests/measure*.test.ts, tests/measurementAnalyticalFixtures.test.ts, tests/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.test.ts]
+    supportingDatasets: ["picked-point cases in five unit and axis frames (OLV-DS-140-MEAS-PICKS) with a PROJ and GNU Octave reference", "56 records of the LA03 handheld scan, used by 25 of the 69 cases in that set (OLV-DS-054-SCANCMP-LA03, committed sample)"]
+    supportingStudies: [MEAS-ANGLE-OCTAVE-PICKS]
     units: [degrees]
     crsDatum: "Frame-relative; not azimuth unless CRS-north is known."
     assumptions: ["planar interpretation of the two segments"]
-    failureModes: ["mixed horizontal/vertical scale", "geographic degrees for planar angle"]
+    failureModes: ["undeclared vertical unit that differs from the horizontal unit", "geographic degrees for planar angle"]
     exportAllowed: true
-    userLabel: "Visual-inspection-grade angle"
+    userLabel: "Cross-implementation validated angle between given points; visual-inspection-grade picks"
     softwareStatus: shipping
-    evidenceLevel: E3_SYNTHETICALLY_VALIDATED
-    externalValidationStatus: none
-    approvedClaim: "Geometric angle between picked segments."
-    prohibitedClaim: ["true bearing / azimuth without CRS north"]
+    evidenceLevel: E4_CROSS_IMPLEMENTATION_VALIDATED
+    externalValidationStatus: partial
+    approvedClaim: "Angle at the middle of three given points agreed with GNU Octave 11.3.0 subspace, after unit and axis conversion in PROJ 9.9.0, on 18 angles in five unit and axis frames (largest difference 7.96e-6 degrees), within the preregistered 3.1e-4 degree tolerance. Two further cases with an arm of zero length were not compared: the angle is undefined there and none is reported. This is agreement between implementations on given points: it says nothing about field accuracy or about how well a point was picked. Visual-inspection grade against a real feature."
+    prohibitedClaim: ["true bearing / azimuth without CRS north", "field accuracy", "cross-implementation validated slope or grade"]
     scope:
-      supported: []
+      supported:
+        - datasetId: OLV-DS-054-SCANCMP-LA03
+          parameterSetId: PS-MEAS-ANGLE-OCTAVE-SUBSPACE
+        - datasetId: OLV-DS-140-MEAS-PICKS
+          parameterSetId: PS-MEAS-ANGLE-OCTAVE-SUBSPACE
       unsupported:
         - "Azimuth or true bearing, which need a CRS north the frame does not supply."
-        - "Frames whose horizontal and vertical scales differ."
+        - "Frames whose vertical unit differs from the horizontal unit and is undeclared. With both units declared, five angles were compared in two such frames: three in metres with US survey foot heights and two in a Y-up mesh in international feet with metre heights. Whether the app can set the mesh combination was not checked."
         - "Any accuracy figure for the picked segments."
+        - "Slope measurements, whose grade and slope angle are exported under this claim. The study compared the angle at the middle of three points only."
+        - "Geographic-degree and Web Mercator frames, where angles are refused."
+        - "Layers whose vertices are held more coarsely than 2^-16 of a unit."
 
   - claimId: MEAS-PROFILE
     product: Cross-section profile
@@ -991,13 +1039,13 @@ claims:
         - "Any figure corrected for spatial autocorrelation, which inflates the apparent accuracy of a point-wise holdout."
         - "Real terrain. The evidence is analytic surfaces."
         - "The hold-out procedure itself: the random split, the train-only reclassification, the surface rebuild and the residual sampling in src/terrain/validate/holdoutValidateDtm (holdoutRmse.ts). ACCURACY-RMSE-R-RESIDUALS recomputes statistics from frozen residual vectors through checkpointAccuracy and never runs that path; it stays at the E3 synthetic-surface evidence of tests/holdoutRmse.test.ts."
-        - "The reported median, NMAD and P95. ACCURACY-RMSE-R-RESIDUALS, the study this level rests on, leaves them out. HOLDOUT-RMSE-R-USGS-CONTRACTOR compares the checkpoint median, and the NMAD of both paths, with R, and VVA-P95-R-USGS-CONTRACTOR compares P95; neither study changes the level. The two code paths also use different quantile conventions: the hold-out P95 (holdoutRmse.ts) interpolates at type 7, R's default, while src/validation/checkpointAccuracy.ts takes the nearest rank, so the median of ten values 1..10 is 5.5 on one side and 5 on the other. Both conventions are documented in src/terrain/quantile.ts."
+        - "The reported median, NMAD and P95. ACCURACY-RMSE-R-RESIDUALS, the study this level rests on, leaves them out. HOLDOUT-RMSE-R-USGS-CONTRACTOR compares the checkpoint median, and the NMAD of both paths, with R, and VVA-P95-R-USGS-CONTRACTOR compares P95 for the claim VVA-P95; neither study changes this claim's level. The two code paths also use different quantile conventions: the hold-out P95 (holdoutRmse.ts) interpolates at type 7, R's default, while src/validation/checkpointAccuracy.ts takes the nearest rank, so the median of ten values 1..10 is 5.5 on one side and 5 on the other. Both conventions are documented in src/terrain/quantile.ts."
     scopeNote: "What the R leg raises is the computation, not the accuracy figure, and only the RMSE, bias and maximum-absolute-residual arithmetic. ACCURACY-RMSE-R-RESIDUALS shows that RMSE is the raw second moment, sqrt(mean(r^2)) and not a standard deviation, and that bias, RMSE and the maximum absolute residual agree with a base-R recomputation to 4.44e-16 over eighteen comparisons on the frozen residual fixtures, four of which carry closed forms. requiredEvidence stays at E5 because the held-out points still come from the same source as the interpolated ones, and no recomputation can change that."
 
   - claimId: NVA-VVA
     # Identity retained (the study and protocol name it). The claim now covers
-    # the NVA figure only; the VVA figure is its own claim, VVA-P95, at E3,
-    # because the R study excludes P95.
+    # the NVA figure only; the VVA figure is its own claim, VVA-P95,
+    # because this R study excludes P95.
     product: NVA-style vertical accuracy
     algorithm: "NVA formula (1.96 x RMSEz) on internal holdout. The E4 evidence covers the checkpoint statistics and the NVA formula on frozen residual vectors, not the hold-out procedure."
     methodId: olv.validation.holdout-rmse
@@ -1028,20 +1076,21 @@ claims:
         - "Real terrain. The statistic is computed on an internal holdout over analytic surfaces."
         - "Any statement about vertical datum, which is not transformed."
         - "The normal-theory assumption the 1.96 multiplier rests on. The R leg reproduces the multiplication, not the distribution that would justify it."
-        - "The VVA-style figure (95th percentile of absolute residuals). The R study excludes P95, so it is registered separately as VVA-P95 at E3."
+        - "The VVA-style figure (95th percentile of absolute residuals). The R study excludes P95, so it is registered separately as VVA-P95."
         - "The hold-out procedure in holdoutValidateDtm (split, reclassification, surface rebuild, residual sampling), which the R study does not run."
     scopeNote: "ACCURACY-NVA95-R-RESIDUALS shows that the 95 percent figure is 1.96 times the pooled RMSE and that the product agrees with a base-R recomputation to 8.88e-16 over the six frozen residual fixtures. That is the derivation checked in a second language, not a vertical accuracy assessment; requiredEvidence stays at E5 because the statistic is still computed on an internal holdout with no independent checkpoints."
 
   - claimId: VVA-P95
     product: VVA-style vertical accuracy
-    algorithm: "VVA formula (95th percentile of absolute residuals) on internal holdout; the hold-out P95 is a type-7 quantile, the checkpoint statistics' P95 is nearest-rank"
+    algorithm: "VVA formula (95th percentile of absolute residuals) on internal holdout; the hold-out P95 is a type-7 quantile, the checkpoint statistics' P95 is nearest-rank. The E4 evidence covers the P95 calculation, not the hold-out procedure."
     methodId: olv.validation.holdout-rmse
     algorithmVersion: v0.4.x
     claim: "VVA-style statistic (P95 absolute residual) derived from internal holdout, not an independent checkpoint accuracy assessment."
-    currentEvidence: E3_SYNTHETICALLY_VALIDATED
+    currentEvidence: E4_CROSS_IMPLEMENTATION_VALIDATED
     requiredEvidence: E5_EXTERNALLY_VALIDATED
-    supportingTests: [tests/verticalAccuracy.test.ts, tests/holdoutRmse.test.ts]
-    supportingDatasets: [analytic surfaces]
+    supportingTests: [tests/verticalAccuracy.test.ts, tests/holdoutRmse.test.ts, tests/PROTO-VVA-P95-R-QUANTILE.test.ts, tests/PROTO-VVA-P95-USGS-CONTRACTOR-R.test.ts]
+    supportingDatasets: [analytic surfaces, "11 hold-out and 8 checkpoint cases from two real scans, 58 USGS checkpoints and generated points (OLV-DS-150-VVA-P95-RESIDUAL-CASES)", "5,228 published USGS differences between a DEM and a checkpoint (OLV-DS-180-USGS-CONTRACTOR-CHECKPOINTS)"]
+    supportingStudies: [VVA-P95-R-QUANTILE, VVA-P95-R-USGS-CONTRACTOR]
     units: [metres]
     crsDatum: "Vertical; no datum transformation."
     assumptions: ["ASPRS VVA presumes INDEPENDENT checkpoints in vegetated land cover; we have none and the hold-out is not stratified by land cover"]
@@ -1049,17 +1098,28 @@ claims:
     exportAllowed: true
     userLabel: "VVA-style internal holdout statistic"
     softwareStatus: shipping
-    evidenceLevel: E3_SYNTHETICALLY_VALIDATED
-    externalValidationStatus: pending
-    approvedClaim: "VVA-style statistic (P95 absolute residual) from internal holdout, checked on synthetic surfaces."
-    prohibitedClaim: ["ASPRS VVA compliance", "independent checkpoint accuracy", "cross-implementation validated P95"]
+    evidenceLevel: E4_CROSS_IMPLEMENTATION_VALIDATED
+    externalValidationStatus: partial
+    approvedClaim: "VVA-style statistic (P95 absolute residual) from internal holdout. The P95 calculation agreed with R 4.6.1 quantile() on 21 figures from generated and real points (largest difference 1.37e-5 m, tolerance 1e-4 m) and on 6 figures from 5,228 published USGS checkpoint residuals (4.55e-9 m, tolerance 1e-6 m), both tolerances preregistered, for the type-7 rule of the hold-out and the nearest-rank rule of the checkpoint statistics. The hold-out procedure is checked on synthetic surfaces. The agreement says nothing about field accuracy."
+    prohibitedClaim: ["ASPRS VVA compliance", "independent checkpoint accuracy", "field accuracy", "cross-implementation validated hold-out"]
     scope:
-      supported: []
+      supported:
+        - datasetId: OLV-DS-150-VVA-P95-RESIDUAL-CASES
+          parameterSetId: PS-VVA-P95-HOLDOUT-TYPE7
+        - datasetId: OLV-DS-150-VVA-P95-RESIDUAL-CASES
+          parameterSetId: PS-VVA-P95-CHECKPOINT-TYPE1
+        - datasetId: OLV-DS-180-USGS-CONTRACTOR-CHECKPOINTS
+          parameterSetId: PS-CONTRACTOR-P95-CHECKPOINT-TYPE1
+        - datasetId: OLV-DS-180-USGS-CONTRACTOR-CHECKPOINTS
+          parameterSetId: PS-CONTRACTOR-P95-HOLDOUT-TYPE7
       unsupported:
-        - "Cross-implementation validation at E4. VVA-P95-R-QUANTILE and VVA-P95-R-USGS-CONTRACTOR compare this figure with R quantile(); neither study changes the level. ACCURACY-NVA95-R-RESIDUALS and ACCURACY-RMSE-R-RESIDUALS exclude P95."
+        - "The hold-out procedure: the random split, the ground filter and void fill. Neither study compares them; they are checked on synthetic surfaces."
+        - "Independent checkpoint accuracy. The held-out points come from the same source as the surface, and the USGS checkpoints are independent of the USGS DEMs, not of a surface made by this project."
         - "ASPRS VVA compliance, which presumes independent checkpoints in vegetated cover this project does not have."
-        - "Real terrain. The evidence is synthetic surfaces."
+        - "Accuracy on real terrain. Real residuals were compared for the calculation only."
         - "Any statement about vertical datum, which is not transformed."
+        - "Percentiles other than the 95th, and fewer than 20 checkpoints, which the checkpoint statistics refuse."
+    scopeNote: "VVA-P95-R-QUANTILE starts from raw coordinates: R 4.6.1 with terra 1.9.46 rebuilds the surface, takes the residuals and applies quantile(). Eight of its 11 hold-out cases are flat ground, which exercises the quantile at small sizes and with ties; the cell median and the bilinear step are exercised by the other three, two of them on points of real scans. VVA-P95-R-USGS-CONTRACTOR leaves the surface step out and compares the P95 of 5,228 published differences, pooled and for the non-vegetated and vegetated points; the two quantile rules give different values in all three groups, so the data tell them apart. Its vegetation classes come from a land-cover raster and are not ASPRS NVA or VVA classes. requiredEvidence stays at E5 because no figure here is an accuracy against independent checkpoints."
 
   - claimId: QUALITY-LEVEL
     # Identity retained for the generated export-gate registry; the claim now

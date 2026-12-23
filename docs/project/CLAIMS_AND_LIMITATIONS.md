@@ -57,7 +57,7 @@ Marketing superlatives, "best", "industry-leading", "most accurate",
 
 ## What the software currently claims
 
-- Eighteen products are at E4. Five are algorithm checks against GDAL:
+- 23 products are at E4. Five are algorithm checks against GDAL:
   `SLOPE-RASTER`, `ASPECT-RASTER`, `HILLSHADE` and `CONTOURS` each agree with
   GDAL 3.13.1 and with the closed form on a frozen analytic fixture within
   their tolerances (0.5° for slope and aspect, 1.0 level on the 0 to 255 scale
@@ -133,7 +133,7 @@ Marketing superlatives, "best", "industry-leading", "most accurate",
   TypeScript, including that RMSE is the raw second moment rather than a standard
   deviation. It runs the checkpoint statistics on the frozen residuals, not the
   hold-out procedure, and excludes P95, so `NVA-VVA` covers the NVA
-  figure only and the VVA-style P95 is registered as `VVA-P95` at E3. It
+  figure only and the VVA-style P95 is registered as `VVA-P95` (below). It
   establishes nothing about accuracy: both claims still require E5,
   the held-out points still come from the same source as the interpolated ones,
   and the tolerance was adopted alongside the result rather than preregistered.
@@ -168,6 +168,25 @@ Marketing superlatives, "best", "industry-leading", "most accurate",
   within tolerance and not exactly.
   Tie order, flat resolution, flow length and the peak-flow estimate were not
   compared, and agreement on archival data is not accuracy against the ground.
+- `MEAS-DISTANCE`, `MEAS-HEIGHT`, `MEAS-ANGLE` and `MEAS-BOX` are the nineteenth
+  to the twenty-second, compared on given points in five unit and axis frames
+  under preregistered tolerances. With units and axis order converted by PROJ
+  9.9.0, 20 distances agree with SpatiaLite 5.1.0 to 9.1×10⁻⁶ m (tolerance
+  2.7×10⁻⁵ m), 15 height differences agree to 3.0×10⁻⁶ m (1.6×10⁻⁵ m), 18 angles
+  agree with GNU Octave 11.3.0 to 8.0×10⁻⁶ degrees (3.1×10⁻⁴ degrees), and 56
+  figures of axis-aligned boxes agree with OGR (GDAL 3.13.3) to 6.0×10⁻⁶ m
+  (1.6×10⁻⁵ m, a volume difference divided by half the surface of the box). For a
+  height the independent part is the unit conversion and the axis order; the last
+  step is a subtraction. The points are given, so this says nothing about field
+  accuracy or about how well a point was picked. Polyline totals, slope and
+  grade, and rotated, flat or clip-region boxes were not compared.
+- `VVA-P95` is the twenty-third. The 95th percentile of absolute residuals agrees
+  with R 4.6.1 `quantile()` on 21 figures to 1.4×10⁻⁵ m (tolerance 1×10⁻⁴ m) and,
+  on 5,228 published USGS checkpoint residuals, on 6 figures to 4.6×10⁻⁹ m
+  (1×10⁻⁶ m), both preregistered. This covers the percentile calculation on real
+  residuals. The hold-out's random split, ground filter and void fill were not
+  compared and are checked on synthetic surfaces. It is not independent
+  checkpoint accuracy or ASPRS VVA compliance.
 - Every other terrain product tops out at E3. No product is field-validated.
 - Local files are processed on this device; remote datasets stream only when
   selected. Nothing is uploaded.

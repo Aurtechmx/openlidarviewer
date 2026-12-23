@@ -43,9 +43,13 @@ New in this build:
 
 ## Evidence levels
 
-The [claim register](../validation/claim-register.yaml) holds 41 claims, 18 of
+The [claim register](../validation/claim-register.yaml) holds 41 claims, 23 of
 them at E4 (agreement with an independent program) and none at E5 (field
-validation against ground truth). No claim changed level since v0.7.2.
+validation against ground truth). Since v0.7.2, five claims moved from E3 to E4:
+`MEAS-DISTANCE`, `MEAS-HEIGHT`, `MEAS-ANGLE`, `MEAS-BOX` and `VVA-P95`. Their
+calculations agree with PROJ, SpatiaLite, OGR, GNU Octave and R on given points
+and residuals, within preregistered tolerances. This is not field accuracy. The
+figures are in [cross-implementation.md](../validation/cross-implementation.md).
 
 ## What was not tested, and is not claimed
 
