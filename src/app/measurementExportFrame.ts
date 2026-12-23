@@ -284,7 +284,7 @@ export function framesOfApp(src: AppFrameSource): ExportFrames {
 
 /**
  * Metres per source unit for the profile section, or null when there is no
- * honest factor: the linear unit is unknown, the CRS is geographic, where
+ * valid factor: the linear unit is unknown, the CRS is geographic, where
  * X and Y are degrees and the linear factor does not apply to them, or the
  * frame refuses horizontal ground distances, as a Mercator grid does.
  */

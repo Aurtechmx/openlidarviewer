@@ -80,6 +80,11 @@ manifest asserting a measured outcome that cites a claim entry without
 result date out. P9 checks each claim's own dates, the same check as walking
 `git log` on `src/validation/crossCheck.ts`.
 
+The main branch takes squash merges, so a witness commit from a pull request is
+not in its history. A tag under `provenance/` keeps such commits:
+`provenance/evidence-v073` holds `9910386`, the witness of the six protocols that
+cite it, and `f705f6b`, the commit of the results of the five that were run.
+
 ## Records here
 
 | protocol | governs | state |

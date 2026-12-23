@@ -170,7 +170,13 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - A session saved on the sample of a large LAS or LAZ can be imported on the finished scan, and the next exports, reports and session include its work.
 - A session that holds work on a streamed LAS or LAZ and on another scan places only the streamed scan's work when that scan is the only one open. The other scan's work and saved views wait for it, and its coordinate system and view are not applied.
 - A session saved with a large LAS or LAZ streamed beside other layers restores its saved views, camera and clip box at their survey position on that scan. They came back displaced by the distance between the two scans' origins. A session saved by v0.7.2 does not say which scan a view was made on, so its views are read as views of the streamed scan.
-- A session records the scan each saved view was made on when several are open, and a view whose scan is not open waits for it.
+- With several scans open, a session records the scan of the camera, the clip box and each saved view, and restores each on its own scan. A view waits until the scans of its camera and its clip box are open.
+- Measurements, annotations, saved views, the camera and the clip box keep their survey position when the scan they are on is drawn from another origin: after a coordinate system is picked for it, or when it is removed and opened again. A measurement or clip box on two scans moves only when both move alike; otherwise it stays, and a message names the scans.
+- Going to an annotation, a measurement, a result or a profile return places the camera on that item's scan, and a view saved there stays with it.
+- Picking a coordinate system for one scan keeps undo and redo for work on the others. A measurement deleted on the scan that moved is not put back, and a message says so. Work deleted while one scan was open belongs to that scan when undo brings it back.
+- The import message says that measurements were realigned only when a measurement moved.
+- The recovery notice stays clear of the review drawer. With one scan open, it does not offer work that a review package or session has already put back.
+- A hover hint closes when its button is replaced or removed.
 - The recovery journal keeps the saved views of a scan that is not open. When the entry would pass its size limit, the views are left out and the measurements and annotations stay.
 - A distance between two open scans that are not placed in one frame states no figure when one of them is a streamed LAS or LAZ in the same coordinate system.
 - A lasso volume records the up axis it was cut along. A cut and fill on streamed points keeps its figure through a saved session, and a lasso volume on a scan whose up axis changes afterwards is cut again or withheld with the reason, as a drawn volume is.
