@@ -24,9 +24,10 @@ import type { HeavyLasBridgeDeps } from './heavyLasTypes';
 import type { StreamingSource } from '../render/streaming/StreamingSource';
 import { PREVIEW_RECORD, isPreviewRecord, setStreamRecord, streamRecordOf } from '../io/previewRecord';
 import { fingerprintKey } from '../model/layerFingerprintKey';
-import { shiftAnnotation, shiftMeasurement, shiftSavedView, withSavedViews, type HeldSessionWork, type HeldView, type SessionLayerRecord } from '../io/sessionFrame';
+import { heldViewLayers, shiftAnnotation, shiftMeasurement, shiftClip, shiftSavedView, recordBase, withSavedViews, type HeldSessionWork, type PlacedView, type HeldView, type SessionLayerRecord } from '../io/sessionFrame';
 import { ownByStream, ownerIdsOf, releaseStreamMarks } from './measurementOwnership';
 import { countedWork, heldSessionWork, holdSessionWork, joinPreviewWork, pendingSessionWaits } from './pendingSessionRestore';
+import { drawnFrom } from './sceneFollow';
 import { scanFactsFromStreaming } from './sessionScanFacts';
 
 type Vec3 = readonly [number, number, number];
@@ -113,6 +114,23 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
   const isMyView = (v: StoredView): boolean => (v.scan ? v.scan.layerId === own.layerId : v.scan === undefined && startedAlone && !before.has(v));
   const viewsOnIt = (): StoredView[] => listedViews().filter(isMyView);
   const savedForm = (v: StoredView): SavedView => ({ name: v.name, camera: v.pose, ...(v.state ?? {}) });
+  /** The scan the clip box of a view on the preview is on, when that is another. */
+  const boxOf = (v: StoredView): SessionLayerRecord | undefined => (v.state?.clip && v.clipScans?.[0]?.layerId !== own.layerId ? v.clipScans?.[0] : undefined);
+  /** The record of a layer beside the preview, at the origin it is drawn from here. */
+  const asDrawn = (r: SessionLayerRecord): SessionLayerRecord => {
+    const id = viewer.clouds().find((c) => deps.stableLayerId?.(c) === r.layerId);
+    const at = id ? drawnFrom(viewer, id) : null;
+    return at ? { ...r, sourceToProject: between(r.sourceOrigin, at) } : r;
+  };
+  /** The clip boxes on the preview, of views whose camera is on another scan, go on the scan drawn from `to`. */
+  const moveBoxes = (to: Vec3, scan: SessionLayerRecord | null | undefined): void => {
+    for (const v of listedViews()) {
+      const was = v.clipScans?.find((s) => s.layerId === own.layerId);
+      if (!was || !v.state?.clip) continue;
+      if (v.clipScans!.length === 1) v.state = { ...v.state, clip: shiftClip(v.state.clip, between(recordBase(was), to)) };
+      v.clipScans = v.clipScans!.flatMap((s) => (s !== was ? [s] : scan ? [scan] : []));
+    }
+  };
   const mine = (): { measurements: Measurement[]; annotations: Annotation[] } =>
     ({ measurements: measure.getMeasurements().filter(isMine), annotations: annotate.getAnnotations().filter(isMine) });
   /** Keep the bytes of attachments on notes out of the scene when it is cleared. */
@@ -165,7 +183,7 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
     const held: HeldSessionWork = {
       upAxis: 'z',
       projectOrigin: record.sourceOrigin,
-      layers: [record],
+      layers: [record, ...new Map(views.flatMap((v) => boxOf(v) ?? []).map((r) => [r.layerId, r])).values()],
       // The axis its heights run along, so a record joined to work of another
       // up axis is still moved along its own.
       measurements: work.measurements.map((m) => {
@@ -173,7 +191,13 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
         return { ...rest, ...(m.profileChart || m.volume ? { derivedUpAxis: m.derivedUpAxis ?? 'z' as const } : {}), owner };
       }),
       annotations: work.annotations.map((a) => ({ ...a, owner })),
-      views: views.map((v): HeldView => ({ layerId: record.layerId, view: savedForm(v) })),
+      views: views.map((v): HeldView => {
+        const box = boxOf(v);
+        const { clip: _clip, ...bare } = savedForm(v);
+        // A clip box on a layer with no proven identity has no record to be read through.
+        const view: SavedView = v.clipScans?.length === 0 ? bare : savedForm(v);
+        return { layerId: record.layerId, view: box ? { ...view, clip: shiftClip(view.clip!, between(recordBase(box), box.sourceOrigin)), clipLayerId: box.layerId } : view };
+      }),
     };
     if (views.length > 0) { deps.savedViews?.restore(listedViews().filter((v) => !isMyView(v))); deps.streaming.refreshViewsUI(); }
     holdSessionWork(joinPreviewWork(already, held));
@@ -221,8 +245,15 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
           return stamp ? { ...rest, owner: stamp } : rest;
         });
         putBack({ measurements, annotations });
+        moveBoxes(to, scan);
         if (w.views.length > 0 && deps.savedViews) {
-          deps.savedViews.restore(withSavedViews(deps.savedViews.list(), w.views.map((v) => ({ ...shiftSavedView(v.view, d), scan }))));
+          deps.savedViews.restore(withSavedViews(deps.savedViews.list(), w.views.map(({ view }): PlacedView => {
+            const { clipLayerId, ...placed } = shiftSavedView(view, d);
+            const box = clipLayerId && placed.clip ? h.layers.find((l) => l.layerId === clipLayerId) : undefined;
+            if (!box) return { ...placed, scan };
+            const on = asDrawn(box);
+            return { ...placed, scan, clip: shiftClip(placed.clip!, between(box.sourceOrigin, recordBase(on))), clipScans: [on] };
+          })));
           deps.streaming.refreshViewsUI();
         }
         const rest = {
@@ -230,7 +261,7 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
           annotations: h.annotations.filter((a) => !ids.has(a.id)),
           views: (h.views ?? []).filter((v) => !myViews.has(v)),
         };
-        const inUse = new Set([...rest.measurements, ...rest.annotations].flatMap((x) => [x.owner?.layerId, ...ownerIdsOf(x)]).concat(rest.views.map((v) => v.layerId)));
+        const inUse = new Set([...rest.measurements, ...rest.annotations].flatMap((x) => [x.owner?.layerId, ...ownerIdsOf(x)]).concat(rest.views.flatMap(heldViewLayers)));
         holdSessionWork({ ...h, ...rest, views: rest.views.length > 0 ? rest.views : undefined, layers: h.layers.filter((l) => inUse.has(l.layerId)) });
       },
     };
@@ -256,8 +287,10 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
     return () => {
       keepAttachments();
       putBack({ measurements: work.measurements.map((m) => shiftMeasurement(m, d, 'z')), annotations: work.annotations.map((a) => shiftAnnotation(a, d)) });
+      const scan = streamRecordOf(viewer.streamingCloud) ?? undefined;
+      moveBoxes(origin, scan);
       if (views.length === 0 || !deps.savedViews) return;
-      deps.savedViews.restore(withSavedViews(deps.savedViews.list(), views.map((v) => ({ ...shiftSavedView(savedForm(v), d), scan: streamRecordOf(viewer.streamingCloud) ?? undefined }))));
+      deps.savedViews.restore(withSavedViews(deps.savedViews.list(), views.map((v): PlacedView => ({ ...shiftSavedView(savedForm(v), d, boxOf(v) ? [0, 0, 0] : d), scan, ...(v.clipScans ? { clipScans: v.clipScans } : {}) }))));
       deps.streaming.refreshViewsUI();
     };
   };

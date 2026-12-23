@@ -34,7 +34,7 @@ function scene() {
   } as unknown as Viewer;
   const identity = { recordFor: (id: string) => { const l = layers.get(id); return l?.bound ? { layerId: `layer_${id}`, fingerprint: key(l.name), displayName: l.name } : null; } };
   const f = createSceneFollow({ identity: identity as never, activeId: () => active, clipPanel: panel });
-  const follow = (on?: SessionLayerRecord): void => f.follow(viewer, on);
+  const follow = (on?: SessionLayerRecord): void => f.follow(viewer, on && { camera: on, clip: [on] });
   return {
     follow, panel, pose, forget: () => f.forget(),
     put: (id: string, at: V3, name = id, bound = true) => { layers.set(id, { name, at, bound }); follow(); },
@@ -154,5 +154,13 @@ describe('the camera', () => {
     expect(s.pose.target).toEqual([3, 0, 0]);
     s.put('b2', [170, 0, 0], 'b.las');
     expect(s.pose.target).toEqual([13, 0, 0]);
+  });
+
+  it('goes on the open scan of a file whose earlier record is named', () => {
+    const s = scene();
+    s.stream(streamAt('v', 'x.las', [200, 0, 0]));
+    s.pose.target = [7, 0, 0];
+    s.follow({ layerId: 'layer_x', sourceFingerprint: key('x.las'), contentFingerprint: 'digest of x.las', sourceName: 'x.las', sourceOrigin: [100, 0, 0], sourceToProject: [0, 0, 0], upAxis: 'z' });
+    expect(s.pose.target).toEqual([-93, 0, 0]);
   });
 });

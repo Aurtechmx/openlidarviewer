@@ -101,6 +101,8 @@ export function moveLayerWork(moved: readonly MovedLayer[], deps: LayerWorkMoveD
     return rename(shiftMeasurement(owned(m, id), d, record.upAxis === 'y' ? 'y' : 'z'));
   });
   if (changed) measure.loadMeasurements(measurements);
+  // A deleted measurement did not move with its layer.
+  else if ([...by.values()].some((m) => !alike(m.d, [0, 0, 0]))) measure.forgetRemoved();
   changed = false;
   const annotations = annotate.getAnnotations().map((a) => {
     const id = noteLayer(a) ?? layerOf(ownerIdsOf(a));
@@ -110,21 +112,35 @@ export function moveLayerWork(moved: readonly MovedLayer[], deps: LayerWorkMoveD
   if (changed) annotate.loadAnnotations(annotations);
   // An undo step must not bring a note back at the place its layer was drawn before.
   else annotate.forgetHistoryOf(isOn);
-  // A view keeps the origin it is drawn from in its record.
+  // A view keeps the origins its camera and its clip box are drawn from in its records.
+  let boxesLeft = 0;
+  const drawnAs = (s: SessionLayerRecord): SessionLayerRecord => by.get(s.layerId)?.record ?? s;
   for (const v of deps.views) {
-    const to = v.scan ? by.get(v.scan.layerId)?.record : undefined;
-    if (!v.scan || !to) continue;
-    const { camera, clip } = shiftSavedView({ name: v.name, camera: v.pose, ...(v.state?.clip ? { clip: v.state.clip } : {}) }, minus(recordBase(v.scan), recordBase(to)));
-    v.pose = camera;
-    if (clip) v.state = { ...v.state, clip };
-    v.scan = to;
+    const on = v.clipScans ?? (v.scan ? [v.scan] : []);
+    const box = v.state?.clip;
+    if (box && on.length > 0) {
+      const [d, ...rest] = on.map((s) => minus(recordBase(s), recordBase(drawnAs(s))));
+      if (rest.every((m) => alike(m, d!))) v.state = { ...v.state, clip: shiftSavedView({ name: v.name, camera: v.pose, clip: box }, d!).clip };
+      else {
+        boxesLeft++;
+        for (const s of on) { const m = by.get(s.layerId); if (m) { names.add(m.record.sourceName); again = again && m.again; } }
+      }
+    }
+    if (v.clipScans) v.clipScans = v.clipScans.map(drawnAs);
+    if (!v.scan) continue;
+    v.pose = shiftSavedView({ name: v.name, camera: v.pose }, minus(recordBase(v.scan), recordBase(drawnAs(v.scan)))).camera;
+    v.scan = drawnAs(v.scan);
   }
-  if (left > 0) {
+  if (left + boxesLeft > 0) {
     const files = [...names].map((n) => `“${n}”`).join(' and ');
-    const one = left === 1;
+    const one = left + boxesLeft === 1;
+    const what = [
+      ...(left > 0 ? [`${left} measurement${left === 1 ? '' : 's'}`] : []),
+      ...(boxesLeft > 0 ? [boxesLeft === 1 ? 'the clip box of 1 saved view' : `the clip boxes of ${boxesLeft} saved views`] : []),
+    ].join(' and ');
     const why = again ? `than before ${names.size === 1 ? 'it was' : 'they were'} removed` : `under ${names.size === 1 ? 'its' : 'their'} new coordinate system`;
     deps.showToast(`${files} ${names.size === 1 ? 'is' : 'are'} drawn at another place in the scene ${why}, and the work on ${names.size === 1 ? 'it' : 'them'} moved with ${names.size === 1 ? 'it' : 'them'}. `
-      + `${left} measurement${one ? ' names' : 's name'} another scan too, so ${one ? 'it' : 'they'} did not move. Check ${one ? 'it' : 'them'}, or measure again.`);
+      + `${what[0]!.toUpperCase()}${what.slice(1)} ${one ? 'names' : 'name'} another scan too, so ${one ? 'it' : 'they'} did not move. Check ${one ? 'it' : 'them'}, or measure again.`);
   }
 }
 

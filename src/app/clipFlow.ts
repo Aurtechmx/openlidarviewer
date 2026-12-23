@@ -278,6 +278,8 @@ export interface ClipFlowShell {
   readonly crs: Pick<CrsService, 'current' | 'context'>;
   /** On a phone, lower the sheet so the scene takes the corner taps. */
   readonly revealScene?: () => void;
+  /** Run `set` with the clip box it sets, or the camera it frames on the clip box, on their scans (`LayerService.placeScene`). */
+  readonly placeScene?: (set: () => void, layerIds?: readonly string[]) => void;
 }
 
 /** Build the flow from the shell and give the Clip page its entry point. */
@@ -295,6 +297,7 @@ export function createClipFlowFromShell(sh: ClipFlowShell): ClipFlow {
       adoptClip: (c) => sh.clipPanel.adoptBounds(c),
       openClipPage: () => sh.openPage('clip'),
       frameClip: () => { v().frameClip(); },
+      placeOn: sh.placeScene,
       toast: sh.toast,
     },
     summaries: () => (sh.ready() ? v().measure.getSummaries() : []),

@@ -962,7 +962,7 @@ const layerService = createLayerService({
   getInspector: () => inspector,
   context: runtime.context,
   refreshCompass: () => compass.refresh(),
-  projectFrame, identity: runtime.layerIdentity, onLayersMoved: (moved) => moveLayerWork(moved, { viewer, identity: runtime.layerIdentity, views: viewBookmarks.savedViews, showToast: showLassoToast }), scans, clipPanel: { get box() { return clipPanel.box; }, moveBy: (d) => clipPanel.moveBy(d) }, onVisibilityApplied: () => { routeCoordinator.remeasureForLayers(); workspaceShell?.refreshAnalyse(); }, // a shown or hidden layer can change what the space report and the terrain run read
+  projectFrame, identity: runtime.layerIdentity, onLayersMoved: (moved, say) => moveLayerWork(moved, { viewer, identity: runtime.layerIdentity, views: viewBookmarks.savedViews, showToast: say }), scans, isOpening: () => loading || pendingSessionWaits(), showToast: showLassoToast, clipPanel: { get box() { return clipPanel.box; }, moveBy: (d) => clipPanel.moveBy(d) }, onVisibilityApplied: () => { routeCoordinator.remeasureForLayers(); workspaceShell?.refreshAnalyse(); }, // a shown or hidden layer can change what the space report and the terrain run read
   resolveCrs: (name, detected, identity) => crsService.resolveFor({ name, detected: detected ?? undefined, source: 'las-vlr', identity }), identityUnverified: (c) => crsService.correctionUnverified(c), // a layer whose file could not be identified is not approved
 });
 
@@ -2314,7 +2314,7 @@ exportPanel.setCrsKnown(crsIsKnown(crsService.current()), declaredLocalFrameName
 // size graph) and draws in the scene, with an exact CPU kept-count; the panel, the Box → clip flow
 // and their viewer wiring are built in clipMount.ts over the pure `clipBox` core.
 const { clipPanel, clipFlow } = mountClip({ overlay: stage.overlay, viewer: () => viewer, ready: () => viewerReady, toast: showLassoToast, workflow: workflowController, sceneOrigin: () => sessionIoDeps.exportOrigin(), handleHost: stage.overlay,
-  activeId: () => scans.activeId, onActiveChange: (fn) => scans.onActiveChange(fn), activeLayerId: () => (scans.activeId ? runtime.layerIdentity.stableIdFor(scans.activeId) : null), revealScene: () => workspaceShell?.revealScene(),
+  placeScene: (set, ids) => layerService.placeScene(set, ids), activeId: () => scans.activeId, onActiveChange: (fn) => scans.onActiveChange(fn), activeLayerId: () => (scans.activeId ? runtime.layerIdentity.stableIdFor(scans.activeId) : null), revealScene: () => workspaceShell?.revealScene(),
   openPage: (p, o) => workspaceShell?.openToolPage(p, o), measurePanel: () => measureMount.panel, deleteMeasurement: (id) => measureMount.deleteMeasurement(id), crs: crsService, emptyView: { classes: { isFiltered: () => classLegendPanel.getVisibility().isFiltered(), showAll: () => classLegendPanel.applyFilter([]) }, ranges: { elevation: () => activeElevFilter !== null, intensity: () => activeIntenFilter !== null, clear: () => { inspector.restoreElevationFilter(null); inspector.restoreIntensityFilter(null); } }, scans: { showAll: () => { for (const id of viewer.clouds()) layerService.setVisible(id, true); } } } });
 clipPanel.subscribe(() => { analysePanel?.setClipScopeNote(terrainRunner.clipNote()); inspectorCards.refreshTerrainFreshness(); }); // every clip change, restore and scan close: the Terrain page says what a run reads and marks a result from another clip stale
 
@@ -3010,7 +3010,7 @@ const viewStateCoordinator = createViewStateCoordinator({
   classLegend: classLegendPanel,
   clipPanel,
   bookmarks,
-  hasScan, followScene: (on) => layerService.followScene(on), onColorModeRestored: () => { syncColorModeForActive(); if (viewer.streamingCloud) streamingPanel.showColorMode(viewer.activeColorMode()); analysePanel?.setConfidenceColorActive(viewer.activeColorMode() === 'confidence'); visuals.syncVisuals(); },
+  hasScan, followScene: (on) => layerService.followScene(on), sceneScans: () => layerService.sceneScans(), onColorModeRestored: () => { syncColorModeForActive(); if (viewer.streamingCloud) streamingPanel.showColorMode(viewer.activeColorMode()); analysePanel?.setConfidenceColorActive(viewer.activeColorMode() === 'confidence'); visuals.syncVisuals(); },
   getActiveScanId: () => scans.activeId,
   getPointFilters: () => ({ elevation: activeElevFilter, intensity: activeIntenFilter }),
   onElevationFilterRestored: (range) => { activeElevFilter = range; },
@@ -3019,7 +3019,7 @@ const viewStateCoordinator = createViewStateCoordinator({
 
 function captureViewState(): ViewStateBundle { return viewStateCoordinator.capture(); }
 
-function applyViewState(vs: ViewStateBundle, layerId?: string | null): void { navWiring.restoreCamera(() => viewStateCoordinator.apply(vs, layerId)); }
+function applyViewState(vs: ViewStateBundle, layerId?: string | null, clipLayerId?: string | null): void { navWiring.restoreCamera(() => viewStateCoordinator.apply(vs, layerId, clipLayerId)); }
 
 function saveCurrentView(): void { viewStateCoordinator.saveCurrentView(); }
 
@@ -3102,7 +3102,7 @@ let flightPathModule: Awaited<ReturnType<typeof loadFlightPathWiring>> | null = 
 const sessionSnapshotDeps: SessionSnapshotDeps = {
   getViewer: () => viewer, activeCloud: () => scans.activeCloud(), analysedResult: () => analysePanel?.currentResultForProvenance() ?? null,
   verticalUnitToMetres: () => verticalMetresPerUnit(crsService.context(), 'horizontal-when-known') ?? null,
-  captureViewState, savedViews: () => viewBookmarks.savedViews, origin: () => exportGeoContext().origin,
+  captureViewState, sceneScans: () => layerService.sceneScans(), savedViews: () => viewBookmarks.savedViews, origin: () => exportGeoContext().origin,
   referencePlane: () => inspector.referencePlane?.sessionState(), flightPath: () => flightPathModule?.flightPathForSession() ?? undefined,
   crs: () => crsService.current(), ownershipView: () => ownershipViewOf(viewer, runtime.layerIdentity.stableIdFor, scans.activeId), layerGroups: () => inspector.layerGroupsForSession(), appVersion: __APP_VERSION__,
   heldWork: heldSessionWork, heldClassChanges: heldSessionClassChanges, projectFrame: (force) => projectFrameInputFrom({ frame: projectFrame.frame, layerIds: layerService.buildLayerInfos().map((i) => i.id), cloud: (id) => viewer?.getCloud(id), record: (id) => runtime.layerIdentity.recordFor(id), placement: layerService.placementOf }, force) };

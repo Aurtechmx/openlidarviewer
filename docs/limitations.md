@@ -923,14 +923,22 @@ leaves it out and says so. Importing that session with only the streamed scan
 open places the streamed scan's work. The other scan's work and saved views are
 held for it, and its coordinate system and view are not applied.
 
-A saved view belongs to the streamed scan if one is open when the view is made,
-else to the active layer. A saved session records that scan for each view. The
-camera and the clip box belong to the scan the session's summary names, which is
-the streamed scan while one is open. When that scan is not open, the camera, the
-clip box, the coordinate system, the filters, the reference plane and the flight
-path are not applied, and the import names the scan; a view waits for its own
-scan. A view of a closed layer is left out of a saved session, with a notice,
-when the layers that remain cannot place it.
+The camera and the clip box each belong to the scan they were set on: the
+streamed scan if one is open at the time, else the active layer. A clip box made
+from a box measurement belongs to the scan its corners were picked on. With
+corners on two scans it moves only when both move alike; else it stays, and a
+message says so. A saved view keeps the scan of its camera and the scan of its
+clip box, and so does a session file. When either scan is closed at the time of
+the save, the current scan is recorded for it. A file keeps only the first scan
+of a clip box with corners on two.
+
+The camera and the clip box of a file that records no scan for them belong to
+the scan its summary names, which is the streamed scan if one was open. What
+belongs to a scan that is not open is not applied, and the import names the
+scan. The coordinate system, the filters, the reference plane and the flight
+path belong to the summary's scan. A view waits until the scan of its camera and
+the scan of its clip box are both open. A view of a closed layer is left out of
+a saved session, with a notice, when the layers that remain cannot place it.
 
 A session is matched to its own scan among the open ones, whether that scan is
 active or beside a streamed one. When only another file of that name is open, the

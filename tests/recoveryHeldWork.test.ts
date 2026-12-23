@@ -200,6 +200,16 @@ describe('held session work is copied to the recovery journal', () => {
     expect(s.held().map((e) => [e.measurements, e.viewsLeftOut])).toEqual([[1, 1]]);
   });
 
+  it('leaves out the scan that only the clip box of a view left out names', async () => {
+    const s = fakeStore();
+    const app = await start({ ...s.store, backend: 'indexeddb' });
+    const doc = JSON.parse(withView(MAX_ENTRY_BYTES + 1));
+    doc.views[0].clipLayerId = 'l2';
+    doc.projectFrame.layers.push({ layerId: 'l2', sourceName: 'c.las' });
+    await app.hold(JSON.stringify(doc));
+    expect(s.held().map((e) => [e.views, e.fileName])).toEqual([[0, 'a.las']]);
+  });
+
   it('is kept beside the live entry of the open scan, and a live write never evicts it', async () => {
     const s = fakeStore();
     const app = await start(s.store, { serialize: () => liveSession(1) });

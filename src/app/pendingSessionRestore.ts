@@ -145,7 +145,9 @@ function previewHeldWork(placed?: ReadonlySet<string>, placedViews: readonly Hel
   const mine = (x: { readonly id: string; readonly owner?: { readonly layerId?: string } }): boolean =>
     !placed?.has(x.id) && layers.some((l) => l.layerId === x.owner?.layerId);
   const views = held.views?.filter((v) => layers.some((l) => l.layerId === v.layerId) && !placedViews.some((p) => sameHeldView(p, v)));
-  return { ...held, layers, measurements: held.measurements.filter(mine), annotations: held.annotations.filter(mine), ...(views ? { views } : {}) };
+  // A clip box on a layer beside the preview is read through the record of that layer.
+  const boxed = new Set(views?.map((v) => v.view.clipLayerId));
+  return { ...held, layers: held.layers.filter((l) => layers.includes(l) || boxed.has(l.layerId)), measurements: held.measurements.filter(mine), annotations: held.annotations.filter(mine), ...(views ? { views } : {}) };
 }
 
 const count = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;

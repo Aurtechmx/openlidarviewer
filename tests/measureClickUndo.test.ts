@@ -138,6 +138,24 @@ describe('Undo of a delete', () => {
     expect(measure.restoreMeasurement(removed!)).toBe(false);
   });
 
+  it('refuses to restore a measurement whose layer is drawn from another origin since', async () => {
+    const { moveLayerWork } = await import('../src/app/layerWorkMove');
+    const { measure } = await makeController();
+    measure.setKind('distance');
+    measure.addPoint([0, 0, 0]);
+    measure.addPoint([1, 0, 0]);
+    const removed = measure.removeMeasurement(measure.getMeasurements()[0].id)!;
+    const viewer = {
+      measure, annotate: { getAnnotations: () => [], settleCard: () => {}, forgetHistoryOf: () => {}, loadAnnotations: () => {} }, clouds: () => ['a'], streamingCloud: null,
+      getCloud: () => ({ sourceOrigin: [100, 0, 0], sourceFormat: 'las' }), layerProjectOffset: () => null,
+    } as unknown as Parameters<typeof moveLayerWork>[1]['viewer'];
+    const identity = { recordFor: () => ({ layerId: 'layer_a', fingerprint: 'f', displayName: 'a.las' }) };
+    const move = (to: Vec3): void => moveLayerWork([{ id: 'a', from: [100, 0, 0], to }], { viewer, identity, views: [], showToast: () => {} });
+    move([90, 0, 0]);
+    expect(measure.restoreMeasurement(removed)).toBe(false);
+    expect(measure.getMeasurements()).toHaveLength(0);
+  });
+
   it('refuses to restore into a list that was cleared or replaced since', async () => {
     const { measure } = await makeController();
     measure.setKind('distance');

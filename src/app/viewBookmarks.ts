@@ -50,8 +50,11 @@ export function createViewBookmarks(context: AppContext): ViewBookmarksService {
       const taken = new Set(state.savedViews.map((v) => v.name));
       let name = `View ${++state.viewCounter}`;
       while (taken.has(name)) name = `View ${++state.viewCounter}`;
-      const scan = resolveScan();
-      state.savedViews.push({ name, ...(scan !== undefined ? { scan } : {}), ...view });
+      const current = resolveScan();
+      // The camera and the clip box are each on the scan named for it, else on the current one.
+      const { scan = current, clipScans = current ? [current] : [], ...rest } = view;
+      const together = clipScans.length === (scan ? 1 : 0) && clipScans[0]?.layerId === scan?.layerId;
+      state.savedViews.push({ name, ...(scan !== undefined ? { scan } : {}), ...(rest.state?.clip && !together ? { clipScans } : {}), ...rest });
       return name;
     },
     get(index) {

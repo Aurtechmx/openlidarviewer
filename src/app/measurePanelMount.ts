@@ -346,13 +346,19 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
     return removed != null;
   }
 
+  /** The list was replaced, or a layer is drawn at another place, since the delete. */
+  function notRestored(n: number): void {
+    deps.toast?.(`The deleted ${n === 1 ? 'measurement was' : 'measurements were'} not put back: a scan or a session changed the measurements after the delete.`);
+  }
+
   function offerUndo(removed: RemovedMeasurement): void {
+    const restore = (): void => {
+      if (deps.getViewer().measure.restoreMeasurement(removed)) refresh();
+      else notRestored(1);
+    };
     // The result card can delete before the panel chunk has landed; the offer
     // waits for the panel rather than being dropped.
-    const offer = (p: MeasurePanel): void => p.offerUndo(`Deleted ${removed.measurement.name}.`, () => {
-      if (deps.getViewer().measure.restoreMeasurement(removed)) refresh();
-    }, deps.toast, () => deps.getViewer().measure.drafting);
-    const restore = (): void => { if (deps.getViewer().measure.restoreMeasurement(removed)) refresh(); };
+    const offer = (p: MeasurePanel): void => p.offerUndo(`Deleted ${removed.measurement.name}.`, restore, deps.toast, () => deps.getViewer().measure.drafting);
     if (panel) offer(panel);
     // The panel alone, not the reveal `ensure()` performs. With no panel the toast still offers it.
     else void mount().then(offer, () => { deps.toast?.(`Deleted ${removed.measurement.name}.`, { label: 'Undo', onClick: restore }); });
@@ -365,6 +371,7 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
     const undo = (): void => {
       const measure = deps.getViewer().measure;
       if (measure.holdChange(() => removed.map((r) => measure.restoreMeasurement(r)).some(Boolean))) refresh();
+      else notRestored(n);
     };
     if (panel) panel.offerUndo(message, undo, deps.toast, () => deps.getViewer().measure.drafting);
     else deps.toast?.(message, { label: 'Undo', onClick: undo });

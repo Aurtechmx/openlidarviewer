@@ -332,6 +332,12 @@ export interface SavedView extends Omit<ViewStateBundle, 'camera'> {
    * it. Additive within v8.
    */
   layerId?: string;
+  /**
+   * The project-frame record of the scan the clip box is on, when that is not
+   * the camera's. The clip box is local to the origin of that record. Additive
+   * within v8.
+   */
+  clipLayerId?: string;
 }
 
 /** A serialised OpenLiDARViewer inspection session. */
@@ -358,6 +364,14 @@ export interface InspectionSession {
    * round-trip preserves "where I was looking when I saved".
    */
   camera?: SavedCameraState;
+  /**
+   * The project-frame record of the scan the camera is on, when that is not the
+   * scan `scanSummary` names; the camera is local to the origin of that record.
+   * Absent, the camera is on the scan of the summary. Additive within v8.
+   */
+  cameraLayerId?: string;
+  /** The same for {@link clip}. */
+  clipLayerId?: string;
   /** v3 — point-style + EDL + antialiasing snapshot. */
   render?: SessionRenderSettings;
   /** v3 — the colour mode that was active at export time. */
@@ -574,6 +588,7 @@ export function serializeSession(
     annotations: session.annotations.map((a) => withCheckedOwner(a, `Annotation ${a.id}`)),
   };
   if (session.camera) doc.camera = session.camera;
+  if (session.camera && session.cameraLayerId) doc.cameraLayerId = session.cameraLayerId;
   if (session.render) doc.render = session.render;
   if (session.colorMode) doc.colorMode = session.colorMode;
   if (session.sheetStyle) doc.sheetStyle = session.sheetStyle;
@@ -589,6 +604,7 @@ export function serializeSession(
   // v5 — the clipping box, only when one is present (enabled or not, so a
   // disabled-but-positioned clip round-trips its geometry).
   if (session.clip) doc.clip = session.clip;
+  if (session.clip && session.clipLayerId) doc.clipLayerId = session.clipLayerId;
   // v6 — the producing app version, only when the caller supplies it.
   if (typeof session.software === 'string' && session.software !== '') {
     doc.software = session.software;
@@ -667,6 +683,7 @@ function serializeSavedView(view: SavedView): SavedView {
   if (pf) doc.pointFilters = pf;
   if (view.clip) doc.clip = view.clip;
   if (view.layerId) doc.layerId = view.layerId;
+  if (view.clip && view.clipLayerId) doc.clipLayerId = view.clipLayerId;
   return doc;
 }
 
@@ -910,6 +927,19 @@ export function parseSession(text: string): InspectionSession {
     assertOwnershipWithinFrame(out.projectFrame, out.annotations, 'annotations');
   }
   knownPickLayers(out.measurements, out.projectFrame);
+  // A camera or a clip box on a scan the file has no record of has no known place.
+  const records = new Set(out.projectFrame?.layers.map((l) => l.layerId));
+  const onRecord = (item: { clip?: ClipBox; clipLayerId?: string }, id: unknown, what: string): void => {
+    if (typeof id !== 'string' || id === '' || !item.clip) return;
+    if (records.has(id)) item.clipLayerId = id;
+    else { delete item.clip; delete item.clipLayerId; loadNotes.push(`${what} was not restored: the session does not record the scan it is on.`); }
+  };
+  if (typeof raw.cameraLayerId === 'string' && raw.cameraLayerId !== '' && out.camera) {
+    if (records.has(raw.cameraLayerId)) out.cameraLayerId = raw.cameraLayerId;
+    else { delete out.camera; loadNotes.push('The camera was not restored: the session does not record the scan it is on.'); }
+  }
+  onRecord(out, raw.clipLayerId, 'The clip box');
+  for (const v of out.views) onRecord(v, v.clipLayerId, `The clip box of the saved view “${v.name}”`);
   // A restored volume over a footprint that is no simple plan ring has no
   // area to integrate over, and one whose saved area is not its ring's was
   // integrated over some other footprint: its cut, fill and net are withheld
@@ -1787,6 +1817,8 @@ function parseViews(v: unknown): SavedView[] {
     const clip = parseClipBox(item.clip);
     if (clip) view.clip = clip;
     if (typeof item.layerId === 'string' && item.layerId.length > 0 && item.layerId.length <= 128) view.layerId = item.layerId;
+    // Kept only when the project frame has its record (`parseSession`).
+    if (typeof item.clipLayerId === 'string' && view.clip) view.clipLayerId = item.clipLayerId;
     out.push(view);
   });
   return out;

@@ -21,14 +21,14 @@
  *     two paths, out of its own slot, so it never replaces work this page
  *     holds.
  */
-import { plural, restoreHeldSessionWork, restoreHeldViews, restoredSentence, PAGE_HELD_WORK, type HeldWorkSlot, type SessionIoDeps, type SessionModule } from './sessionIo';
+import { plural, openScanOf, placeHeldViews, restoreHeldSessionWork, restoreHeldViews, restoredSentence, PAGE_HELD_WORK, type HeldWorkSlot, type OpenScan, type SessionIoDeps, type SessionModule } from './sessionIo';
 import { scanFactsFromStreaming, type StreamingScanSource } from './sessionScanFacts';
 import { askForSessionRestore, heldSessionWork, holdSessionWork, sessionRestoreOvertaken, sessionRestoreSince } from './pendingSessionRestore';
 import { heldWorkFromSession, heldWorkToJson } from './heldWorkDoc';
 import { sessionUpAxisNote } from './sessionUpAxisNote';
 import { loadSessionOwnership, loadSessionSourceGate } from '../lazyChunks';
 import { checkFor, checkSource } from '../io/sessionSourceIdentity';
-import { recordBase, shiftAnnotation, shiftMeasurement, type HeldSessionWork, type SessionLayerRecord } from '../io/sessionFrame';
+import { heldViewLayers, recordBase, shiftAnnotation, shiftMeasurement, type HeldSessionWork, type SessionLayerRecord } from '../io/sessionFrame';
 import { isPreviewRecord, streamRecordOf } from '../io/previewRecord';
 import { ownByStream } from './measurementOwnership';
 import { factsOfFingerprintKey } from '../model/layerFingerprintKey';
@@ -144,7 +144,11 @@ export async function restoreHeldWorkOntoStream(deps: SessionIoDeps, slot: HeldW
     const { owner: _owner, ...rest } = shiftAnnotation(a, shiftOf(a));
     return rest;
   });
-  const heldViews = (held.views ?? []).filter((v) => recordOf(v.layerId)).length;
+  const live = beside && held.views?.some((v) => v.view.clipLayerId) ? deps.liveLayers?.() ?? [] : [];
+  const mapping = live.length > 0 ? (await loadSessionOwnership()).mapSessionLayers({ projectOrigin: held.projectOrigin, layers: held.layers }, live) : null;
+  if (!current()) return 0;
+  const scanOf = (id: string): OpenScan | null => (recordOf(id) ? { origin, scan: streamRecordOf(stream) ?? undefined } : openScanOf(deps, held, mapping, id));
+  const heldViews = placeHeldViews(held, records, scanOf).length;
   const restored = measurements.length + annotations.length + heldViews;
   if (restored === 0) return 0;
   const checks = [checkSource(null, { name: record.sourceName, sha256: records.every((r) => r.sha256 === record.sha256) ? record.sha256 : undefined }, await identity.digest(null))];
@@ -169,8 +173,8 @@ export async function restoreHeldWorkOntoStream(deps: SessionIoDeps, slot: HeldW
   if (annotations.length > 0) viewer.annotate.loadAnnotations([...viewer.annotate.getAnnotations(), ...annotations]);
   const done = new Set([...measurements.map((m) => m.id), ...annotations.map((a) => a.id)]);
   const rest = { measurements: held.measurements.filter((m) => !done.has(m.id)), annotations: held.annotations.filter((a) => !done.has(a.id)) };
-  const views = restoreHeldViews(deps, held, records, origin, streamRecordOf(stream) ?? undefined);
-  const named = new Set([...[...rest.measurements, ...rest.annotations].flatMap(namedLayers), ...views.rest.map((v) => v.layerId)]);
+  const views = restoreHeldViews(deps, held, records, scanOf);
+  const named = new Set([...[...rest.measurements, ...rest.annotations].flatMap(namedLayers), ...views.rest.flatMap(heldViewLayers)]);
   slot.set({ ...held, layers: held.layers.filter((l) => named.has(l.layerId)), ...rest, views: views.rest.length > 0 ? views.rest : undefined });
   deps.refreshMeasurePanel();
   deps.refreshAnnotationPanel();
@@ -214,7 +218,11 @@ async function targetsOf(held: HeldSessionWork, deps: SessionIoDeps): Promise<Ar
       if (ids.length === 0 || ids.includes(null)) continue;
       for (const id of ids) if (id && !out.includes(id)) out.push(id);
     }
-    for (const id of new Set((held.views ?? []).map((v) => liveOf(v.layerId)))) if (id && !out.includes(id)) out.push(id);
+    for (const v of held.views ?? []) {
+      // A clip box or a camera on a streamed scan is placed through that stream.
+      if (heldViewLayers(v).some((id) => !liveOf(id) && !(isPreviewRecord(id) && v.view.clipLayerId))) continue;
+      for (const id of heldViewLayers(v).map(liveOf)) if (id && !out.includes(id)) out.push(id);
+    }
   }
   const stream = viewer.streamingCloud as Stream | null;
   const own = viewer.clouds().length > 0 ? streamRecordOf(stream) : null;

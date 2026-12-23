@@ -159,11 +159,11 @@ export function heldWorkItemIds(json: string): string[] {
 function withoutViews(json: string): { json: string; views: number } | null {
   type Item = { owner?: { layerId?: string }; pickLayers?: string[] };
   try {
-    const doc = JSON.parse(json) as { views?: Item['owner'][]; measurements?: Item[]; annotations?: Item[]; projectFrame?: { layers: Array<{ layerId: string }> } };
+    const doc = JSON.parse(json) as { views?: Array<{ layerId?: string; clipLayerId?: string }>; measurements?: Item[]; annotations?: Item[]; projectFrame?: { layers: Array<{ layerId: string }> } };
     const items = [...(doc.measurements ?? []), ...(doc.annotations ?? [])];
     if (!doc.views?.length || items.length === 0) return null;
     const named = new Set(items.flatMap((x) => [x.owner?.layerId, ...(x.pickLayers ?? [])]));
-    const viewed = new Set(doc.views.map((v) => v?.layerId));
+    const viewed = new Set(doc.views.flatMap((v) => [v?.layerId, v?.clipLayerId]));
     const frame = doc.projectFrame;
     return {
       views: doc.views.length,

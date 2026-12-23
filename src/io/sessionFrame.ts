@@ -36,6 +36,7 @@ import { isPreviewRecord } from './previewRecord';
 import type { WorkOwnership } from '../model/workOwnership';
 import type { Measurement } from '../render/measure/types';
 import type { Annotation } from '../render/annotate/types';
+import type { ClipBox } from '../render/clip/clipBox';
 import type { SavedView } from './session';
 import { buildViewState, type ViewStateBundle } from './viewState';
 
@@ -477,20 +478,38 @@ export function shiftAnnotation(a: Annotation, d: Vec3): Annotation {
   return next;
 }
 
-/** A saved view with its camera and clip box moved by `d`. */
-export function shiftSavedView(v: SavedView, d: Vec3): SavedView {
+/**
+ * A saved view with its camera moved by `d`, and its clip box by `clipBy`: by
+ * `d` too, unless the box is on another scan (`SavedView.clipLayerId`).
+ */
+export function shiftSavedView(v: SavedView, d: Vec3, clipBy: Vec3 = v.clipLayerId ? [0, 0, 0] : d): SavedView {
   const move = (p: Vec3): [number, number, number] => [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
   return {
     ...v,
     camera: { ...v.camera, position: move(v.camera.position), target: move(v.camera.target) },
-    ...(v.clip ? { clip: { ...v.clip, box: { min: move(v.clip.box.min), max: move(v.clip.box.max) } } } : {}),
+    ...(v.clip ? { clip: shiftClip(v.clip, clipBy) } : {}),
   };
 }
 
-/** A saved view held for a scan that is not open, local to that layer record's source origin. */
+/** A clip box moved by `d`. */
+export function shiftClip(c: ClipBox, d: Vec3): ClipBox {
+  const move = (p: Vec3): [number, number, number] => [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
+  return { ...c, box: { min: move(c.box.min), max: move(c.box.max) } };
+}
+
+/**
+ * A saved view held for a scan that is not open, local to that layer record's
+ * source origin. A clip box on another scan (`view.clipLayerId`) is local to the
+ * source origin of that scan's record.
+ */
 export interface HeldView {
   readonly layerId: string;
   readonly view: SavedView;
+}
+
+/** The layer records a held view is read through: its camera's, and its clip box's when that is another. */
+export function heldViewLayers(v: HeldView): string[] {
+  return [v.layerId, ...(v.view.clipLayerId ? [v.view.clipLayerId] : [])];
 }
 
 /** A view as the saved-view list holds it. */
@@ -499,10 +518,16 @@ interface ListedView {
   pose: SavedView['camera'];
   state?: ViewStateBundle;
   scan?: SessionLayerRecord | null;
+  clipScans?: readonly SessionLayerRecord[];
 }
 
-/** A saved view with the record of the scan it is placed on (`StoredView.scan`). */
-export type PlacedView = Omit<SavedView, 'layerId'> & { readonly scan?: SessionLayerRecord | null };
+/** A saved view with the records of the scans it is placed on (`StoredView.scan`, `StoredView.clipScans`). */
+export type PlacedView = Omit<SavedView, 'layerId' | 'clipLayerId'> & { readonly scan?: SessionLayerRecord | null; readonly clipScans?: readonly SessionLayerRecord[] };
+
+/** A placed view as the saved-view list holds it. */
+export function listedView({ name, camera, scan, clipScans, ...state }: PlacedView): ListedView {
+  return { name, pose: camera, state: buildViewState(state), ...(scan !== undefined ? { scan } : {}), ...(clipScans && state.clip ? { clipScans } : {}) };
+}
 
 /**
  * The saved-view list with `views` added after it. A name already in the list
@@ -517,7 +542,8 @@ export function withSavedViews<V extends ListedView>(list: readonly V[], views: 
   for (const v of list) if (v.scan) { const k = spot(v.scan, v.pose); listed.set(k, [...(listed.get(k) ?? []), v.name]); }
   // The next number to try for each name, so many views with one name stay fast.
   const next = new Map<string, number>();
-  for (const { name, camera, scan, ...state } of views) {
+  for (const view of views) {
+    const { name, camera, scan } = view;
     if (scan && listed.get(spot(scan, camera))?.some((n) => n === name || n.startsWith(`${name} (`))) continue;
     let free = name;
     let n = next.get(name) ?? 2;
@@ -527,7 +553,7 @@ export function withSavedViews<V extends ListedView>(list: readonly V[], views: 
     }
     next.set(name, n);
     used.add(free);
-    out.push({ name: free, pose: camera, state: buildViewState(state), ...(scan !== undefined ? { scan } : {}) });
+    out.push({ ...listedView(view), name: free });
   }
   return out;
 }
@@ -651,8 +677,10 @@ export function carryHeldSessionWork(
     const o = oldRec.get(layerId)?.sourceOrigin;
     const n = newRec.get(layerId);
     if (!o || !n) return [];
-    const to = recordBase(n);
-    return [{ ...shiftSavedView(view, [o[0] - to[0], o[1] - to[1], o[2] - to[2]]), layerId: rename(layerId) }];
+    const move = (from: Vec3, r: SessionLayerRecord): Vec3 => { const to = recordBase(r); return [from[0] - to[0], from[1] - to[1], from[2] - to[2]]; };
+    const box = view.clipLayerId ? newRec.get(view.clipLayerId) : undefined;
+    if (!view.clipLayerId || !box) return [{ ...shiftSavedView(view, move(o, n)), layerId: rename(layerId) }];
+    return [{ ...shiftSavedView(view, move(o, n), move(oldRec.get(view.clipLayerId)!.sourceOrigin, box)), layerId: rename(layerId), clipLayerId: box.layerId }];
   });
   return { frame: added.length > 0 ? { projectOrigin: P, layers: [...frame.layers, ...added] } : frame, measurements, annotations, views };
 }

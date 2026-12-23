@@ -7,8 +7,9 @@
  * too. A view, the camera and the clip box hold scene coordinates, so beside a
  * static layer the same numbers are one place on the layers and another on the
  * streamed scan. A saved view keeps the record of the scan it was made on
- * (`StoredView.scan`). The camera and the clip box are read as the place on the
- * scan the session's summary names, which is the streamed one while it is open.
+ * (`StoredView.scan`). The camera and the clip box of a file that records no scan
+ * for them (`cameraLayerId`, `clipLayerId`) are read as the place on the scan the
+ * session's summary names, which is the streamed one while it is open.
  */
 import type { InspectionSession } from '../io/session';
 import { recordBase, shiftAnnotation, streamedBesideLayers, type SessionLayerRecord } from '../io/sessionFrame';

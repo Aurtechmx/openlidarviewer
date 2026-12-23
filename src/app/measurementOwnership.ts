@@ -267,7 +267,10 @@ export function handOverLayerWork(
   moveWork?.();
   // The Layers panel keys groups and cached stable ids by viewer id.
   rows?.handOverLayer(fromViewerId, toViewerId, ids.kept);
-  for (const v of views) if (v.scan?.layerId === ids.released) v.scan = { ...v.scan, layerId: ids.kept };
+  for (const v of views) {
+    if (v.scan?.layerId === ids.released) v.scan = { ...v.scan, layerId: ids.kept };
+    if (v.clipScans) v.clipScans = v.clipScans.map((s) => (s.layerId === ids.released ? { ...s, layerId: ids.kept } : s));
+  }
   if (stores && ids.released !== ids.kept) {
     relabelWorkLayer(stores.measure.getMeasurements(), ids.released, ids.kept);
     relabelWorkLayer(stores.annotate.getAnnotations(), ids.released, ids.kept);

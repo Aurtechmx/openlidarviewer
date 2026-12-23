@@ -56,12 +56,18 @@ export interface StoredView {
   pose: CameraPose;
   state?: ViewStateBundle;
   /**
-   * The scan the view was made on: the streamed scan while one is open, else
-   * the active layer. The camera and the clip box are local to the origin that
-   * record is drawn from. Null for a layer with no proven identity, absent for
-   * a stream with no record (COPC, EPT, 3D Tiles).
+   * The scan the camera was set on when the view was made, else the streamed
+   * scan while one is open, else the active layer. The camera, and the clip box
+   * without `clipScans`, are local to the origin that record is drawn from. Null
+   * for a layer with no proven identity, absent for a stream with no record
+   * (COPC, EPT, 3D Tiles).
    */
   scan?: SessionLayerRecord | null;
+  /**
+   * The scans the clip box is on, when not on `scan` alone; it is local to the
+   * origin of the first. Empty for a layer with no proven identity.
+   */
+  clipScans?: readonly SessionLayerRecord[];
 }
 
 /** Saved camera viewpoints (v7: view states) for the current scan. */

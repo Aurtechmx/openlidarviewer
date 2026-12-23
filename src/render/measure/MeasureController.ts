@@ -1762,6 +1762,9 @@ export class MeasureController {
     return true;
   }
 
+  /** The layer a deleted measurement was on is drawn at another place: none deleted before goes back at its old one. */
+  forgetRemoved(): void { this._epoch++; }
+
   /** Record where a canvas press began; `touch` widens the slop to the tap slop. */
   notePress(x: number, y: number, touch: boolean): void {
     this._press = { x, y, slop: (this._tapSlop = touch ? TOUCH_SLOP_PX : CLICK_SLOP_PX) };

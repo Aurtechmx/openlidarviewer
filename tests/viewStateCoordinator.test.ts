@@ -187,7 +187,7 @@ function harness(
     hasScan: () => opts.hasScan ?? true,
     getActiveScanId: () => (opts.activeScanId === undefined ? 'scan-a' : opts.activeScanId),
     getPointFilters: () => filters,
-    ...(opts.follow ? { followScene: (scan) => { order.push(scan ? `on ${scan.sourceName}` : 'follow'); } } : {}),
+    ...(opts.follow ? { followScene: (scan) => { order.push(scan ? `on ${(scan.camera ?? scan.clip?.[0])?.sourceName ?? 'the current scan'}` : 'follow'); } } : {}),
     onColorModeRestored,
     onElevationFilterRestored: (range) => {
       filters.elevation = range;
@@ -474,7 +474,7 @@ describe('applyView — restoring a saved view by index', () => {
     expect(h.order).toEqual(['follow', 'clip', 'camera', 'on b.las']);
     h.order.length = 0;
     h.coordinator.apply({ clip: CLIP }, null);
-    expect(h.order).toEqual(['follow', 'clip', 'follow']);
+    expect(h.order).toEqual(['follow', 'clip', 'on the current scan']);
   });
 
   it('does nothing for an index with no saved view', () => {

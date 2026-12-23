@@ -16,6 +16,7 @@ import type { SavedView, SessionFlightPath, SessionLayerGroup, SessionScanSummar
 import type { Measurement } from '../render/measure/types';
 import type { AnalyseContoursResult } from '../terrain/contour/analyseContours';
 import type { StoredView } from './appContext';
+import type { SceneScans } from './sceneFollow';
 import type { WorkplaneSettings } from '../model/workplaneSettings';
 import { cloudFileOf, knownSha256Field } from '../io/sourceFiles';
 import { archiveNameOf } from '../io/archiveSource';
@@ -26,7 +27,7 @@ import { resolveLayerUpFrame } from '../geo/frame/layerUpFrame';
 import { TERRAIN_METRIC_VERSION } from '../terrain/datasetIntelligence';
 import { ownerIdsOf, partitionSessionWork, type OwnedItem, type OwnershipView } from './measurementOwnership';
 import { isPreviewRecord, streamRecordOf } from '../io/previewRecord';
-import { buildSessionProjectFrame, carryHeldSessionWork, recordBase, shiftSavedView, type HeldSessionWork, type SessionFrameInput, type SessionLayerSource, type SessionProjectFrame } from '../io/sessionFrame';
+import { buildSessionProjectFrame, carryHeldSessionWork, recordBase, shiftClip, shiftSavedView, type HeldSessionWork, type SessionFrameInput, type SessionLayerRecord, type SessionLayerSource, type SessionProjectFrame } from '../io/sessionFrame';
 import { sameFile } from './sessionViewFrame';
 import { overlayRegistry } from './overlayRegistry';
 import { volumeUnitFactorsOf, withVolumeUnits } from '../render/measure/volumeRecordCheck';
@@ -44,6 +45,8 @@ export interface SessionSnapshotDeps {
   analysedResult(): AnalyseContoursResult | null;
   verticalUnitToMetres(): number | null;
   captureViewState(): ViewStateBundle;
+  /** The scans the camera and the clip box are on (`sceneFollow.ts`). Absent: the one the summary names. */
+  sceneScans?(): SceneScans;
   savedViews(): readonly StoredView[];
   /** The scene frame origin (static cloud origin, else the streaming renderOrigin). */
   origin(): readonly [number, number, number];
@@ -282,7 +285,12 @@ export function serializeActiveSession(
   const openStream = streamRecordOf(streamingCloud);
   const ofStream = (v: StoredView): boolean => !!v.scan && !!openStream && sameFile(v.scan, openStream);
   // The view of any other scan than the open stream or the one open layer is written with a record.
-  const apart = saved.some((v) => v.scan && !ofStream(v) && (!!streamingCloud || v.scan.layerId !== activeId));
+  const elsewhere = (r: SessionLayerRecord | null | undefined): boolean => !!r && !(openStream && sameFile(r, openStream)) && (!!streamingCloud || r.layerId !== activeId);
+  // The camera and the clip box on screen, when either is on another scan than the summary's. A file keeps one scan for a box with corners on two.
+  const onScreen = deps.sceneScans?.();
+  const cameraOn = elsewhere(onScreen?.camera) ? onScreen!.camera! : null;
+  const clipOn = viewState.clip && elsewhere(onScreen?.clip?.[0]) ? onScreen!.clip![0]! : null;
+  const apart = saved.some((v) => elsewhere(v.scan) || !!v.clipScans?.length) || !!cameraOn || !!clipOn;
   if (streamRecord && !beside) {
     measurements = measurements.map((x) => (onStream(x) ? noMarks(x) : x));
     annotations = annotations.map((x) => (onStream(x) ? noMarks(x) : x));
@@ -351,24 +359,35 @@ export function serializeActiveSession(
       deps.onWithheld?.(`${n} restored item${n === 1 ? '' : 's'} waiting for ${n === 1 ? 'its scan' : 'their scans'} left out of the session: no open scan has a proven identity to record ${n === 1 ? 'it' : 'them'} against.`);
     }
   }
+  /** The file's record of the scan `r`, added when the file has none. Only with a project frame. */
+  const recorded = (r: SessionLayerRecord): SessionLayerRecord => {
+    // A sample of a streamed file opened as a layer: what is on the stream is on that layer. A layer is known by its id, whatever density it is read at.
+    const own = (isPreviewRecord(r.layerId) ? projectFrame!.layers.find((l) => !isPreviewRecord(l.layerId) && sameFile(l, r)) : undefined)
+      ?? projectFrame!.layers.find((l) => l.layerId === r.layerId);
+    if (own) return own;
+    const at: SavedView = { name: '', camera: { position: [0, 0, 0], target: [0, 0, 0] } };
+    const carried = carryHeldSessionWork(projectFrame!, { upAxis, projectOrigin: recordBase(r), layers: [r], measurements: [], annotations: [], views: [{ layerId: r.layerId, view: at }] });
+    projectFrame = carried.frame;
+    return carried.frame.layers.find((l) => l.layerId === carried.views[0]!.layerId)!;
+  };
+  /** The move from the scene to the file, for what is on the scan `r`. */
+  const intoFile = (r: SessionLayerRecord, to: SessionLayerRecord): [number, number, number] => {
+    const [from, at] = [recordBase(r), recordBase(to)];
+    return [from[0] - at[0], from[1] - at[1], from[2] - at[2]];
+  };
   const unplaced: string[] = [];
   let noIdentity = false;
-  const listed = saved.flatMap((v): SavedView[] => {
+  let boxesOut = 0;
+  /** The view in the file, read through the record of the scan its camera is on. None when the file cannot say which that is. */
+  const withCamera = (v: StoredView): SavedView[] => {
     const plain: SavedView = { name: v.name, camera: v.pose, ...(v.state ?? {}) };
     if (v.scan === undefined) return [plain];
     const from = v.scan ? recordBase(v.scan) : o;
     const movedTo = (to: readonly number[]): SavedView => shiftSavedView(plain, [from[0]! - to[0]!, from[1]! - to[1]!, from[2]! - to[2]!]);
     if (ofStream(v)) return [movedTo(openStream!.sourceOrigin)];
     if (v.scan && projectFrame) {
-      const r = v.scan;
-      // A sample of a streamed file opened as a layer: the view is that layer's. A layer is known by its id, whatever density it is read at.
-      const own = (isPreviewRecord(r.layerId) ? projectFrame.layers.find((l) => !isPreviewRecord(l.layerId) && sameFile(l, r)) : undefined)
-        ?? projectFrame.layers.find((l) => l.layerId === r.layerId);
-      if (own) return [{ ...movedTo(recordBase(own)), layerId: own.layerId }];
-      const local = shiftSavedView(plain, [from[0]! - r.sourceOrigin[0], from[1]! - r.sourceOrigin[1], from[2]! - r.sourceOrigin[2]]);
-      const carried = carryHeldSessionWork(projectFrame, { upAxis, projectOrigin: from, layers: [r], measurements: [], annotations: [], views: [{ layerId: r.layerId, view: local }] });
-      projectFrame = carried.frame;
-      return carried.views;
+      const own = recorded(v.scan);
+      return [{ ...movedTo(recordBase(own)), layerId: own.layerId }];
     }
     // With no frame in the file, a view is read from the file's one origin: that of the one layer, or of the active one.
     const open = statics.some((l) => l.stableId === (v.scan?.layerId ?? null));
@@ -376,7 +395,22 @@ export function serializeActiveSession(
     if (!v.scan) noIdentity = true;
     unplaced.push(v.scan?.sourceName ?? '');
     return [];
+  };
+  const listed = saved.flatMap((v): SavedView[] => {
+    const [view] = withCamera(v.clipScans ? { ...v, state: { ...v.state, clip: undefined } } : v);
+    const box = v.state?.clip;
+    if (!view || !v.clipScans || !box) return view ? [view] : [];
+    // The clip box is on another scan than the camera, and is written with the record of that scan.
+    const [r] = v.clipScans;
+    if (!r || !projectFrame) { boxesOut++; return [view]; }
+    const own = recorded(r);
+    return [{ ...view, clip: shiftClip(box, intoFile(r, own)), ...(own.layerId === view.layerId ? {} : { clipLayerId: own.layerId }) }];
   });
+  const cameraRecord = cameraOn && projectFrame ? recorded(cameraOn) : null;
+  const clipRecord = clipOn && projectFrame ? recorded(clipOn) : null;
+  if (boxesOut > 0) {
+    deps.onWithheld?.(`The clip ${boxesOut === 1 ? 'box of 1 saved view was' : `boxes of ${boxesOut} saved views were`} left out of the session: the file cannot say which scan ${boxesOut === 1 ? 'it is' : 'they are'} on.`);
+  }
   if (unplaced.length > 0) {
     const names = [...new Set(unplaced)];
     const n = unplaced.length;
@@ -409,14 +443,16 @@ export function serializeActiveSession(
     views,
     measurements,
     annotations,
-    camera: viewState.camera,
+    camera: cameraRecord && viewState.camera ? shiftSavedView({ name: '', camera: viewState.camera }, intoFile(cameraOn!, cameraRecord)).camera : viewState.camera,
+    ...(cameraRecord ? { cameraLayerId: cameraRecord.layerId } : {}),
     render: viewState.render,
     colorMode: viewState.colorMode,
     sheetStyle: sheetStyle(),
     scanSummary,
     classFilter: viewState.classFilter,
     ...(viewState.pointFilters ? { pointFilters: viewState.pointFilters } : {}),
-    clip: viewState.clip,
+    clip: clipRecord ? shiftClip(viewState.clip!, intoFile(clipOn!, clipRecord)) : viewState.clip,
+    ...(clipRecord ? { clipLayerId: clipRecord.layerId } : {}),
     // v6 — stamp the producing app version so a later re-open can tell whether a
     // newer build would read the scan differently (see exportStaleness).
     software: deps.appVersion,

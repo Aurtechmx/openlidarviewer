@@ -15,10 +15,12 @@ import { fakeStreaming, lasBytes, makeDeps, makeEnv } from './heavyLasFakes';
 import { openScan, type OpenScanDeps } from '../../src/app/openScan';
 import { createLayerIdentityService } from '../../src/app/layerIdentityService';
 import { createViewBookmarks } from '../../src/app/viewBookmarks';
+import { createViewStateCoordinator, type ViewStateCoordinatorDeps } from '../../src/app/viewStateCoordinator';
+import { useBoxAsClip } from '../../src/app/boxToClip';
 import { createAppContext, type StoredView } from '../../src/app/appContext';
 import { importSession as runImport, restoreHeldSessionWork, type SessionIoDeps } from '../../src/app/sessionIo';
 import { restoreHeldWorkOntoStream } from '../../src/app/heldWorkRestore';
-import { heldSessionWork, holdSessionWork, clearPendingSessionRestore, replaceWaitingSessions } from '../../src/app/pendingSessionRestore';
+import { heldSessionWork, holdSessionWork, clearPendingSessionRestore, pendingSessionWaits, replaceWaitingSessions } from '../../src/app/pendingSessionRestore';
 import { createProjectFrameService, projectFrameInputFrom, sceneOriginFor, sessionImportOrigins } from '../../src/app/projectFrame';
 import { createLayerService } from '../../src/app/LayerService';
 import { handOverLayer, moveLayerWork } from '../../src/app/layerWorkMove';
@@ -116,6 +118,7 @@ export function stores() {
     unitFrameOf: () => null,
     getMeasurements: () => measurements,
     loadMeasurements: (list: Measurement[]) => { measurements = list; },
+    forgetRemoved: () => {},
     clear: () => { measurements = []; },
     removeMeasurement: (id: string) => { measurements = measurements.filter((m) => m.id !== id); return null; },
     claimUnowned: (id: string) => claim(measurements, id, true),
@@ -219,6 +222,12 @@ export function makeApp(opts: AppOptions) {
     getClip: () => clip, setClip: (c: ClipBox | null) => { clip = c; },
     cameraGoal: () => viewer.pose,
     moveCameraBy: (d: readonly number[]) => { viewer.pose = { target: add(viewer.pose.target, d), position: add(viewer.pose.position, d) }; },
+    getCameraPose: () => ({ ...viewer.pose }), getCameraState: () => ({ ...viewer.pose, mode: 'orbit' as const }),
+    applyCameraPose: (p: { target: readonly number[]; position: readonly number[] }) => { viewer.pose = { target: [...p.target] as V3, position: [...p.position] as V3 }; },
+    applyCameraState: (p: { target: readonly number[]; position: readonly number[] }) => { viewer.applyCameraPose(p); },
+    frameClip: () => { if (clip) viewer.pose = { target: [...clip.box.min] as V3, position: add(clip.box.min, [5.5, 5, 5]) }; },
+    pointSize: 2, edlEnabled: true, edlStrength: 1, pointSizeMode: 'adaptive', antialiasing: true, twoFingerTwistEnabled: false, splatMode: 'off', activeColorMode: () => 'rgb',
+    setPointSize: () => {}, setPointSizeMode: () => {}, setEdlEnabled: () => {}, setEdlStrength: () => {}, setAntialiasing: () => {}, setElevationFilter: () => {}, setIntensityFilter: () => {},
     addCloud: (c: PointCloud) => { rememberCloudFile(c, new File([], c.name)); const id = opening?.id ?? `cloud_${added++}`; clouds.set(id, c); return id; },
     layerProjectOffset: (id: string) => placements.get(id) ?? null,
     setLayerPlacement: (id: string, p: { sourceToProject: V3 } | null) => { if (p) placements.set(id, [...p.sourceToProject]); else placements.delete(id); },
@@ -231,6 +240,8 @@ export function makeApp(opts: AppOptions) {
   const onActive: Array<() => void> = [];
   const scans = { get activeId() { return activeId; }, onActiveChange: (fn: () => void) => onActive.push(fn) };
   const select = (id: string | null): void => { activeId = id; for (const fn of onActive) fn(); };
+  /** An open is in progress. */
+  let loading = false;
   let opening: (StaticLayer & { dense?: boolean }) | null = null;
   let added = 0;
   const openStatic = async (s: StaticLayer & { dense?: boolean }): Promise<void> => {
@@ -245,7 +256,8 @@ export function makeApp(opts: AppOptions) {
   const crsService = new CrsService(opts.picks ?? pickStore());
   const layerService = createLayerService({
     getViewer: () => viewer as never, getInspector: () => quiet as never, context, refreshCompass: () => {}, projectFrame, identity,
-    onLayersMoved: (moved) => moveLayerWork(moved, { viewer: viewer as never, identity, views: views(), showToast: (m) => { toasts.push(m); } }), scans,
+    onLayersMoved: (moved, say) => moveLayerWork(moved, { viewer: viewer as never, identity, views: views(), showToast: say }), scans,
+    isOpening: () => loading || pendingSessionWaits(), showToast: (m) => { toasts.push(m); },
     resolveCrs: (name, detected, identity) => crsService.resolveFor({ name, detected: detected ?? undefined, source: 'las-vlr', identity }),
   });
   const crsCoordinator = createCrsCoordinator({
@@ -260,6 +272,18 @@ export function makeApp(opts: AppOptions) {
   const errors: string[] = [];
   let cancel: (() => void) | null = null;
   const listed = { views: [] as string[] };
+  const viewStates = createViewStateCoordinator({
+    getViewer: () => viewer as never, inspector: quiet as never, bookmarks, hasScan: () => clouds.size > 0 || stream !== null, getActiveScanId: () => activeId,
+    classLegend: { getVisibility: () => ({ hiddenCodes: () => [] }), applyFilter: () => {} }, clipPanel: { setVisible: () => {}, setState: () => {} },
+    getPointFilters: () => ({ elevation: null, intensity: null }), onElevationFilterRestored: () => {}, onIntensityFilterRestored: () => {},
+    followScene: (on) => layerService.followScene(on), sceneScans: () => layerService.sceneScans(), sunShading: { settings: () => null, restore: () => {} },
+  } satisfies ViewStateCoordinatorDeps);
+  /** Use a Box measurement as the clip, as its row in the Measurements list does. */
+  const useBox = (id: string): boolean => useBoxAsClip({
+    measurements: () => work.measure.getMeasurements(), activeLayerId: () => (activeId ? identity.stableIdFor(activeId) : null),
+    layerCount: () => clouds.size, adoptClip: (c) => viewer.setClip(c), openClipPage: () => {}, frameClip: () => viewer.frameClip(),
+    placeOn: (set, ids) => layerService.placeScene(set, ids), toast: () => {},
+  }, id);
   const s = fakeStreaming(viewer as never);
   const frame = () => projectFrame.frame;
   const placement = layerService.placementOf;
@@ -281,12 +305,9 @@ export function makeApp(opts: AppOptions) {
     sourceIdentity: { digest: async () => ({ sha256: null, note: 'not available' }), hashForSave: async () => null, confirm },
     bookmarks, currentViews: views, setInspectorViews: (n: string[]) => { listed.views = n; },
     restoreLayerGroups: () => {}, refreshMeasurePanel: () => {}, refreshAnnotationPanel: () => {}, 
-    applyViewState: (s: ViewStateBundle, layerId?: string | null) => {
+    applyViewState: (s: ViewStateBundle, layerId?: string | null, clipLayerId?: string | null) => {
       live.applied = s;
-      layerService.followScene();
-      if (s.camera) viewer.pose = { target: [...s.camera.target] as V3, position: [...s.camera.position] as V3 };
-      if (s.clip) viewer.setClip(s.clip);
-      layerService.followScene(layerId ? bookmarks.scanOf(layerId) : undefined);
+      viewStates.apply(s, layerId, clipLayerId);
     },
     refreshLayerFrames: () => layerService.refreshCrsFlags(), retireSceneState: () => { clip = null; }, setCrsOverride: (args: Parameters<CrsService['setOverride']>[0]) => crsService.setOverride(args), currentCrs: () => crsService.current(), showToast: (m: string) => { toasts.push(m); }, setDropError: (m: string) => { errors.push(m); },
   } as unknown as SessionIoDeps;
@@ -300,7 +321,7 @@ export function makeApp(opts: AppOptions) {
     getViewer: () => viewer, viewerReady: Promise.resolve(), getStreamingDeps: () => s.streaming,
     importSession: (f: File, o = {}) => runImport(f, o, io),
     restoreHeldWork: (v: string) => restoreHeldSessionWork(io, identity.stableIdFor(v)),
-    isLoading: () => false, setLoading: () => {}, showToast: (m: string) => { toasts.push(m); },
+    isLoading: () => false, setLoading: (on: boolean) => { loading = on; }, showToast: (m: string) => { toasts.push(m); },
     dropZone: {
       setOpening: () => {}, setProgress: () => {}, setPreload: () => {},
       setCancelHandler: (f: (() => void) | null) => { cancel = f ?? cancel; }, setError: (m: string) => { errors.push(m); },
@@ -346,9 +367,10 @@ export function makeApp(opts: AppOptions) {
     // Restores that the open does not wait for.
     for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
   };
-  const save = (): ReturnType<typeof sessionModule.parseSession> => sessionModule.parseSession(serializeActiveSession(sessionModule, {
+  /** Save the session. `onScreen` saves the camera and the clip box on screen, else those of {@link live}. */
+  const save = (onScreen = false): ReturnType<typeof sessionModule.parseSession> => sessionModule.parseSession(serializeActiveSession(sessionModule, {
     getViewer: () => viewer as never, activeCloud: () => (activeId ? clouds.get(activeId)! : null), analysedResult: () => null, verticalUnitToMetres: () => null,
-    captureViewState: () => live.state, savedViews: views, origin: sceneOrigin, crs: () => crsService.current(), layerGroups: () => [],
+    captureViewState: () => { if (!onScreen) return live.state; const { camera, clip: box } = viewStates.capture(); return { camera, clip: box }; }, ...(onScreen ? { sceneScans: () => layerService.sceneScans() } : {}), savedViews: views, origin: sceneOrigin, crs: () => crsService.current(), layerGroups: () => [],
     ownershipView: () => ownershipViewOf(viewer, identity.stableIdFor, activeId), heldWork: heldSessionWork, appVersion: 'test',
     onWithheld: (m) => { toasts.push(`withheld: ${m}`); },
     projectFrame: (force) => projectFrameInputFrom({ frame: frame(), layerIds: [...clouds.keys()], cloud: (id) => clouds.get(id), record: identity.recordFor, placement }, force),
@@ -380,6 +402,8 @@ export function makeApp(opts: AppOptions) {
       const file = cloudFileOf(typeof scan === 'string' ? clouds.get(scan)! : scan);
       if (file) markSourceDigestSettled(file, createHash('sha256').update(new Uint8Array(await file.arrayBuffer())).digest('hex'));
     },
+    /** Save, restore: the saved views as their panel does. */
+    saveView: () => viewStates.saveCurrentView(), restoreView: (i: number) => viewStates.applyView(i), useBox, refreshFrames: () => layerService.refreshCrsFlags(),
     crsService, removeStatic, reload, open, openStatic, save, live, viewer, work, clouds, bookmarks, views, toasts, errors, listed, identity, confirm, io, deps,
     cancel: () => cancel?.(), active: () => activeId, sampled: () => sampled, sceneOrigin, closeScan: () => {
       // What Close scan does once its question is answered.

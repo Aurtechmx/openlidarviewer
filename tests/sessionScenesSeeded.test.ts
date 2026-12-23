@@ -23,7 +23,11 @@
  *
  * The camera and the clip box are set at some steps, on the streamed scan or the
  * active layer. After each later step they are at that place on that scan,
- * whichever scan is active, picked, closed or opened again.
+ * whichever scan is active, picked, closed or opened again. The clip box is also
+ * made from a box measured on a layer that need not be active. A saved view is
+ * made of the camera and the clip box on screen, each on its own scan, and
+ * restored later. Half of the saved files hold the camera and the clip box on
+ * screen, and an import puts each on its own scan or says why not.
  *
  * SESSION_SEEDS="start:count" runs other seeds.
  */
@@ -76,9 +80,11 @@ function randomOf(seed: number): () => number {
   };
 }
 
-/** An item: its scan and its survey position. `unsaid`: its file does not name the scan. */
-interface Truth { readonly key: string; readonly scan: string; readonly at: V3; readonly unsaid?: boolean }
-interface Found { readonly key: string; readonly scan: string | null; readonly at: readonly number[]; readonly where: 'scene' | 'held'; readonly names?: readonly (string | null)[]; readonly local?: readonly number[] }
+/** A place on a scan. */
+interface Spot { readonly scan: string; readonly at: V3 }
+/** An item: its scan and its survey position. `unsaid`: its file does not name the scan. `box`: the place of the clip box of a view, when it is another. */
+interface Truth { readonly key: string; readonly scan: string; readonly at: V3; readonly unsaid?: boolean; readonly box?: Spot }
+interface Found { readonly key: string; readonly scan: string | null; readonly at: readonly number[]; readonly where: 'scene' | 'held'; readonly names?: readonly (string | null)[]; readonly local?: readonly number[]; readonly box?: { readonly scan: string | null; readonly at: readonly number[] } | null }
 
 const NEAR = 1e-4;
 const same = (a: readonly number[], b: readonly number[]): boolean => a.every((c, i) => Math.abs(c - b[i]!) < NEAR);
@@ -90,6 +96,8 @@ async function run(seed: number): Promise<string[]> {
   const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
   /** Its own source, for the steps that set the camera and the clip box. */
   const aim = randomOf(seed + 1_000_000);
+  /** Its own source, for the steps with the clip box of a measurement and the saved views on screen. */
+  const views = randomOf(seed + 2_000_000);
   const flags: string[] = [];
   const steps: string[] = [];
   let truth = new Map<string, Truth>();
@@ -139,7 +147,9 @@ async function run(seed: number): Promise<string[]> {
     applied = null;
   };
   /** Where the camera and the clip box on screen were last set. */
-  let onScene: { camera: Truth | null; clip: Truth | null } = { camera: null, clip: null };
+  let onScene: { camera: Spot | null; clip: Spot | null } = { camera: null, clip: null };
+  /** How often the camera was set, so each place it looks from has its own key. */
+  let looks = 0;
   /** Set the camera, the clip box or both on the streamed scan, else on the active layer. */
   const setScene = (camera: boolean, clip: boolean, random = aim): void => {
     const stream = streamOf();
@@ -148,28 +158,38 @@ async function run(seed: number): Promise<string[]> {
     const file = stream?.renderOrigin ?? a.clouds.get(id!)!.sourceOrigin;
     const at: V3 = [file[0] + 10 + random() * 200, file[1] + 10 + random() * 200, file[2] + 1 + random() * 3];
     const p = sub(at, stream?.renderOrigin ?? layerBase(id!));
-    const truth = { key: 'scene', scan: stream?.name ?? nameOf(id!), at };
-    if (camera) { a.viewer.pose = { target: p, position: add(p, [1, 1, 1]) }; onScene.camera = truth; }
+    const truth = { scan: stream?.name ?? nameOf(id!), at };
+    if (camera) { a.viewer.pose = { target: p, position: add(p, [500 + ++looks, 1, 1]) }; onScene.camera = truth; }
     if (clip) { a.viewer.setClip({ box: { min: p, max: add(p, [9, 9, 3]) }, mode: 'keep-inside', enabled: true }); onScene.clip = truth; }
   };
+  /** Where the camera and the clip box of a file are. */
+  interface Scene { readonly camera: Spot; readonly clip: Spot }
   /** Where the camera and the clip box of each file that waits for its scan were, and what was last applied. */
-  let waitingScenes: Truth[] = [];
+  let waitingScenes: Scene[] = [];
   let applied: unknown = null;
   const drawnFrom = (scan: string): V3 | null => {
     const id = a.viewer.clouds().find((i) => nameOf(i) === scan);
     return streamOf()?.name === scan ? streamOf()!.renderOrigin : id ? layerBase(id) : null;
+  };
+  /** The one of `places` that the scene point `p` is, on its own scan, else on an open one drawn from the origin its closed scan had. */
+  const placeOnOpen = (p: readonly number[], places: readonly Spot[]): Spot | null => {
+    for (const { scan, at } of places) {
+      const on = [scan, ...openNames()].find((n) => { const o = drawnFrom(n); return o && same(add(p, o), at); });
+      if (on) return { scan: on, at };
+    }
+    return null;
   };
   const checkScene = (): void => {
     const box = a.viewer.getClip()?.box.min;
     if (!box) onScene.clip = null;
     if (a.live.applied !== applied) {
       applied = a.live.applied;
-      const target = a.live.applied?.camera?.target;
-      if (target) {
-        // A session that waited was applied as its scan opened.
-        const t = waitingScenes.find((w) => { const o = drawnFrom(w.scan); return o && same(add(a.viewer.pose.target, o), w.at); });
-        if (t) onScene = { camera: t, clip: t };
-        else if (openNames().length > 0) flag(`the camera of a waiting session is at none of its places: ${waitingScenes.map((w) => `${w.scan} ${w.at.join(',')}`).join(' | ')}`);
+      // A session that waited was applied as its scan opened.
+      for (const [part, p, on] of [['camera', a.live.applied?.camera?.target, a.viewer.pose.target], ['clip', a.live.applied?.clip?.box.min, box]] as const) {
+        if (!p || !on || openNames().length === 0) continue;
+        const at = placeOnOpen(on, waitingScenes.map((w) => w[part]));
+        if (at) onScene = { ...onScene, [part]: at };
+        else flag(`the ${part} of a waiting session is at none of its places: ${waitingScenes.map((w) => `${w[part].scan} ${w[part].at.join(',')}`).join(' | ')}`);
       }
     }
     for (const [what, t, p] of [['camera', onScene.camera, a.viewer.pose.target], ['clip box', onScene.clip, box]] as const) {
@@ -178,6 +198,47 @@ async function run(seed: number): Promise<string[]> {
       if (o && !same(add(p, o), t.at)) flag(`the ${what} on screen is at ${add(p, o).join(',')} on ${t.scan}, not ${t.at.join(',')}`);
     }
   };
+
+  /** Use a box measured on a layer as the clip box, whichever layer is active. The camera goes on the box. */
+  const boxAsClip = (): string | null => {
+    const ids = a.viewer.clouds();
+    if (ids.length === 0) return null;
+    const id = ids[Math.floor(views() * ids.length)]!;
+    const file = a.clouds.get(id)!.sourceOrigin;
+    const at: V3 = [file[0] + 10 + views() * 200, file[1] + 10 + views() * 200, file[2] + 1 + views() * 3];
+    const p = sub(at, layerBase(id));
+    const owner = a.work.ownerOf();
+    const list = a.work.measure.getMeasurements();
+    list.push({ id: 'box', kind: 'box', name: 'B', closed: false, points: [p, add(p, [9, 9, 3])], ...(owner ? { owner } : {}), pickLayers: [a.identity.stableIdFor(id)!] } as Measurement);
+    const used = a.useBox('box');
+    list.splice(list.findIndex((m) => m.id === 'box'), 1);
+    if (!used) return null;
+    onScene = { camera: { scan: nameOf(id), at }, clip: { scan: nameOf(id), at } };
+    return `use a box on ${nameOf(id)} as the clip`;
+  };
+  /** Save the camera and the clip box on screen as a view. */
+  const saveOnScreen = (): string | null => {
+    const { camera, clip } = onScene;
+    if (!camera || !clip || !drawnFrom(camera.scan) || !drawnFrom(clip.scan)) return null;
+    const key = viewKey(a.viewer.pose.target, a.viewer.pose.position);
+    if (truth.has(key) || awaited.has(key) || found().some((f) => f.key === key)) return null;
+    a.saveView();
+    truth.set(key, { key, ...camera, box: clip });
+    return `save a view on ${camera.scan} with its clip box on ${clip.scan}`;
+  };
+  /** Restore a saved view. */
+  const restoreOne = (): string | null => {
+    const list = a.views();
+    if (list.length === 0) return null;
+    const i = Math.floor(views() * list.length);
+    const v = list[i]!;
+    const t = truth.get(viewKey(v.pose.target, v.pose.position));
+    if (!t || t.unsaid || !v.scan || !v.state?.clip) return null;
+    a.restoreView(i);
+    onScene = { camera: { scan: t.scan, at: t.at }, clip: t.box ?? { scan: t.scan, at: t.at } };
+    return `restore the view on ${t.scan}`;
+  };
+  const viewStep = (): string | null => { const r = views(); return r < 0.4 ? saveOnScreen() : r < 0.75 ? restoreOne() : boxAsClip(); };
 
   /** A streamed scan is opening. */
   let opening = false;
@@ -211,8 +272,11 @@ async function run(seed: number): Promise<string[]> {
       const base = recordBase(v.scan);
       const live = bases.get(v.scan.layerId);
       if (live && openNames().includes(live.name) && !same(live.at, base)) flag(`the record of ${key} is drawn from ${base.join(',')}, and its scan from ${live.at.join(',')}`);
-      if (v.state?.clip && !same(v.state.clip.box.min, v.pose.target)) flag(`the clip box of ${key} left its view`);
-      out.push({ key, scan: calledOf(v.scan.sourceName, v.scan.sourceOrigin), at: add(v.pose.target, base), where: 'scene' });
+      const [on] = v.clipScans ?? [v.scan];
+      const box = v.state?.clip && on ? { scan: calledOf(on.sourceName, on.sourceOrigin), at: add(v.state.clip.box.min, recordBase(on)) } : null;
+      const drawn = on && bases.get(on.layerId);
+      if (drawn && openNames().includes(drawn.name) && !same(drawn.at, recordBase(on))) flag(`the record of the clip box of ${key} is drawn from ${recordBase(on).join(',')}, and its scan from ${drawn.at.join(',')}`);
+      out.push({ key, scan: calledOf(v.scan.sourceName, v.scan.sourceOrigin), at: add(v.pose.target, base), where: 'scene', box });
     }
     const h = heldSessionWork();
     const record = (id: string | undefined): SessionLayerRecord | undefined => h?.layers.find((l) => l.layerId === id);
@@ -227,8 +291,11 @@ async function run(seed: number): Promise<string[]> {
     for (const n of h?.annotations ?? []) held(n.id, n, spot(n));
     for (const { layerId, view } of h?.views ?? []) {
       const r = record(layerId)!;
-      if (view.clip && !same(view.clip.box.min, view.camera.target)) flag('a held clip box left its view');
-      out.push({ key: viewKey(view.camera.target, view.camera.position), scan: calledOf(r.sourceName, r.sourceOrigin), at: add(view.camera.target, r.sourceOrigin), where: 'held' });
+      const on = record(view.clipLayerId ?? layerId);
+      if (!on) flag('a held view names no record of the scan of its clip box');
+      const box = view.clip && on ? { scan: calledOf(on.sourceName, on.sourceOrigin), at: add(view.clip.box.min, on.sourceOrigin) } : null;
+      const scan = calledOf(r.sourceName, r.sourceOrigin);
+      out.push({ key: viewKey(view.camera.target, view.camera.position), scan, at: add(view.camera.target, r.sourceOrigin), where: 'held', box, names: [scan, ...(box ? [box.scan] : [])] });
     }
     return out;
   };
@@ -278,6 +345,9 @@ async function run(seed: number): Promise<string[]> {
         if (t.unsaid && f.where === 'scene' && local && [...bases.values()].some((b) => b.name === t.scan && same(add(local, b.at), t.at))) continue;
         if (f.scan !== t.scan && !(f.scan === null && f.where === 'scene' && t.key.startsWith('a'))) flag(`${t.key} of ${t.scan} is ${f.where} on ${f.scan}`);
         if (!same(f.at, t.at)) flag(`${t.key} of ${t.scan} is ${f.where} at ${f.at.join(',')}, not ${t.at.join(',')}`);
+        const box = t.box ?? t;
+        if (f.box === null) flag(`the clip box of ${t.key} is gone: ${toasts.join(' | ')}`);
+        else if (f.box && (f.box.scan !== box.scan || !same(f.box.at, box.at))) flag(`the clip box of ${t.key} is ${f.where} on ${f.box.scan} at ${f.box.at.join(',')}, not on ${box.scan} at ${box.at.join(',')}`);
         // An item is placed once every scan it names is open: the one it is on, and the one that was active.
         if (f.where === 'held' && (f.names ?? [t.scan]).every((n) => n !== null && open.includes(n))) flag(`${t.key} is held for ${t.scan}, which is open: ${toasts.join(' | ')}`);
       }
@@ -321,7 +391,7 @@ async function run(seed: number): Promise<string[]> {
   };
   const placeSome = (): void => { for (let i = Math.floor(random() * 3); i >= 0; i--) placeOne(); };
 
-  let camera: Truth | null = null;
+  let camera: Scene | null = null;
   const save = (): Doc | null => {
     if (sessionSaveRefusal({ hasScan: openNames().length > 0, heldWork: heldSessionWork() !== null, savedViews: a.views().length }) !== null) return null;
     const active = a.active();
@@ -331,13 +401,17 @@ async function run(seed: number): Promise<string[]> {
       const o = streamOf()?.renderOrigin ?? layerBase(active!);
       const at = around(o);
       const p = sub(at, o);
-      camera = { key: 'camera', scan: streamOf()?.name ?? nameOf(active!), at };
+      const summary: Spot = { scan: streamOf()?.name ?? nameOf(active!), at };
+      camera = { camera: summary, clip: summary };
       a.live.state = { camera: { target: p, position: add(p, [1, 1, 1]) } as never, clip: { box: { min: p, max: add(p, [9, 9, 3]) }, mode: 'keep-inside', enabled: true } };
     }
     noteBases();
     // Work of a scan that is closed has no frame in the file, and the save says so.
     const before = a.toasts.length;
-    const doc = a.save();
+    const { camera: look, clip: box } = onScene;
+    const onScreen = views() < 0.5 && look && box && a.viewer.getClip() && drawnFrom(look.scan) && drawnFrom(box.scan);
+    if (onScreen) camera = { camera: look, clip: box };
+    const doc = a.save(!!onScreen);
     const inFile = new Set([...doc.measurements.map((m) => m.id), ...doc.annotations.map((n) => n.id), ...doc.views.map((v) => viewKey(v.camera.target, v.camera.position))]);
     const lost = [...truth.keys()].filter((k) => !inFile.has(k));
     const counted = a.toasts.slice(before).reduce((n, t) => n + Number(/withheld: (\d+)/.exec(t)?.[1] ?? 0), 0);
@@ -432,6 +506,7 @@ async function run(seed: number): Promise<string[]> {
     opening = true;
     await a.open(async () => {
       if (work) placeSome();
+      if (work && views() < 0.5) { setScene(views() < 0.5, views() < 0.5, views); const seen = viewStep(); if (seen) steps.push(`preview: ${seen}`); }
       if (work && random() < 0.2) keepDoc(save());
       if (file && random() < 0.25) { steps.push(`preview of ${f.name}`); if (await importFile()) older = true; }
       if (end === 'sample') return quota();
@@ -443,7 +518,7 @@ async function run(seed: number): Promise<string[]> {
   };
   // Work of an older file may read as another scan's, so the sequence ends there.
   let older = false;
-  let file: { doc: Doc; truth: Map<string, Truth>; camera: Truth | null } | null = null;
+  let file: { doc: Doc; truth: Map<string, Truth>; camera: Scene | null } | null = null;
   const keepDoc = (doc: Doc | null): void => { if (doc) file = { doc, truth: savedTruth, camera }; };
 
   /** Every item of the file is at its survey position on the record it names, or on the one scan of a file with no record. */
@@ -464,6 +539,11 @@ async function run(seed: number): Promise<string[]> {
       const key = viewKey(v.camera.target, v.camera.position);
       if (v.layerId || !summary) at(key, v.layerId, false, v.camera.target);
       else at(key, summary.layerId, true, v.camera.target);
+      const t = truth.get(key);
+      const rec = doc.projectFrame?.layers.find((l) => l.layerId === v.clipLayerId);
+      if (!t?.box || t.box.scan === t.scan) continue;
+      if (!v.clip) flag(`the clip box of ${key} is not in the file`);
+      else if (!rec || calledOf(rec.sourceName, rec.sourceOrigin) !== t.box.scan || !same(add(v.clip.box.min, recordBase(rec)), t.box.at)) flag(`the clip box of ${key} is saved on ${rec?.sourceName}, not at ${t.box.at.join(',')} on ${t.box.scan}`);
     }
   };
 
@@ -473,7 +553,7 @@ async function run(seed: number): Promise<string[]> {
     const layers = doc.projectFrame?.layers ?? [];
     const statics = layers.filter((l) => !l.layerId.startsWith('preview-'));
     const stream = layers.find((l) => l.layerId.startsWith('preview-') && l.sourceName === doc.scanSummary?.fileName);
-    if (!doc.scanSummary?.streamOrigin || !stream || statics.length === 0 || statics.some((l) => !same(recordBase(l), recordBase(statics[0]!)))) return null;
+    if (doc.cameraLayerId || doc.clipLayerId || !doc.scanSummary?.streamOrigin || !stream || statics.length === 0 || statics.some((l) => !same(recordBase(l), recordBase(statics[0]!)))) return null;
     const { streamOrigin: _o, ...scanSummary } = doc.scanSummary;
     const alone = statics.length === 1;
     const said = new Map(f.truth);
@@ -487,9 +567,9 @@ async function run(seed: number): Promise<string[]> {
       if (t && !note) said.set(x.id, { ...t, unsaid: true });
       return [{ ...rest, ...(alone ? {} : { owner: { layerId: statics[0]!.layerId, frame: 'project' as const } }) } as T];
     };
-    for (const v of doc.views) if (v.layerId) said.delete(viewKey(v.camera.target, v.camera.position));
+    for (const v of doc.views) if (v.layerId || v.clipLayerId) said.delete(viewKey(v.camera.target, v.camera.position));
     const older = {
-      ...doc, scanSummary, projectFrame: { ...doc.projectFrame!, layers: statics }, views: doc.views.filter((v) => !v.layerId),
+      ...doc, scanSummary, projectFrame: { ...doc.projectFrame!, layers: statics }, views: doc.views.filter((v) => !v.layerId && !v.clipLayerId),
       measurements: doc.measurements.flatMap((m) => bare(m, false)), annotations: doc.annotations.flatMap((n) => bare(n, true)),
     } as unknown as Doc;
     return { doc: older, truth: said, camera: f.camera };
@@ -514,7 +594,7 @@ async function run(seed: number): Promise<string[]> {
       steps.push('import refused');
       trueMessages(a.toasts.slice(said));
       const own = f.camera && a.toasts.slice(said).find((t) => t.includes('conflicts with this scan'));
-      if (own && openNames().includes(f.camera!.scan)) flag(`refused beside ${f.camera!.scan}, its own scan: ${own}`);
+      if (own && f.camera && [f.camera.camera, f.camera.clip].every((t) => openNames().includes(t.scan))) flag(`refused beside ${f.camera.camera.scan}, its own scan: ${own}`);
       said = a.toasts.length;
       loose = true;
       // One session waits: this one when it is kept, else the one that waited before.
@@ -533,23 +613,25 @@ async function run(seed: number): Promise<string[]> {
     const text = a.toasts.slice(said).join(' | ');
     const open = openNames();
     if (open.length > 0 && f.camera) {
-      const saved = f.camera;
       const c = a.live.applied as { camera?: { target: V3 }; clip?: { box: { min: V3 } } } | null;
-      const mine = streamOf()?.name === saved.scan ? streamOf()!.renderOrigin : null;
-      const id = a.viewer.clouds().find((i) => nameOf(i) === saved.scan);
-      const o = mine ?? (id ? layerBase(id) : null);
-      const name = saved.scan;
-      if (!c?.camera || !c.clip) {
-        if (o && !(older && mine === null)) flag(`the camera of ${name} was not applied, and it is open: ${text}`);
-        else if (!text.includes(`of “${printed(name)}”, so they were not applied`)) flag(`the camera of ${name} was not applied, without a message: ${text}`);
-      } else {
-        if (!o) { flag(`the camera of ${name} was applied, and it is not open`); return true; }
-        const at = o;
-        onScene = { camera: saved, clip: saved };
+      const on: { camera: Spot | null; clip: Spot | null } = { ...onScene };
+      for (const [part, word, p] of [['camera', 'camera', c?.camera?.target], ['clip', 'clip box', c?.clip?.box.min]] as const) {
+        const t = f.camera[part];
+        const o = drawnFrom(t.scan);
+        if (!p) {
+          const said = new RegExp(`Its [^.]*${word}[^.]* of “${printed(t.scan).replace('.', '\\.')}”, so (?:it was|they were) not applied`).test(text) || text.includes('Its view and coordinate system are those of');
+          if (o && !(older && streamOf()?.name !== t.scan)) flag(`the ${word} of ${t.scan} was not applied, and it is open: ${text}`);
+          else if (!said) flag(`the ${word} of ${t.scan} was not applied, without a message: ${text}`);
+          continue;
+        }
+        // On a layer drawn from the origin its closed scan had, it is at the same place.
+        const scan = o ? t.scan : placeOnOpen(p, [t])?.scan;
+        if (scan === undefined) { flag(`the ${word} of ${t.scan} was applied, and it is not open`); return true; }
+        on[part] = { scan, at: t.at };
         applied = a.live.applied;
-        if (!same(add(c.camera.target, at), saved.at)) flag(`the camera of ${name} is at ${add(c.camera.target, at).join(',')}, not ${saved.at.join(',')}`);
-        if (!same(add(c.clip.box.min, at), saved.at)) flag(`the clip box of ${name} is at ${add(c.clip.box.min, at).join(',')}, not ${saved.at.join(',')}`);
+        if (!same(add(p, drawnFrom(scan)!), t.at)) flag(`the ${word} of ${t.scan} is at ${add(p, drawnFrom(scan)!).join(',')}, not ${t.at.join(',')}`);
       }
+      onScene = on;
     }
     // With no scan open, the work of an older file waits as its numbers stand.
     if (older && open.length === 0) return true;
@@ -570,6 +652,7 @@ async function run(seed: number): Promise<string[]> {
                 : r < 0.9 ? await reloadStatic() : pickCrs();
       if (step) check(step);
       if (aim() < 0.4) { const both = aim(); setScene(both < 0.7, both > 0.3); }
+      if (views() < 0.6) { const seen = viewStep(); if (seen) check(seen); }
       if (random() < 0.4) { const known = await hash(); if (known) check(known); }
       if (openNames().length > 0 && random() < 0.7) { placeSome(); check('place'); }
     }
@@ -605,9 +688,11 @@ async function run(seed: number): Promise<string[]> {
 }
 
 const [start, count] = (process.env.SESSION_SEEDS ?? '1:25').split(':').map(Number) as [number, number];
+/** Run by default too: a view held for a sample drawn from another origin, a view restored before its scan opens, and a camera on a closed layer that shares a frame or on a file open as a stream. */
+const MORE = process.env.SESSION_SEEDS ? [] : [254, 294, 349];
 
 describe('seeded sequences of opening, saving and importing', () => {
-  it.each(Array.from({ length: count }, (_, i) => start + i))('seed %i keeps every item on its scan or says why not', async (seed) => {
+  it.each([...Array.from({ length: count }, (_, i) => start + i), ...MORE])('seed %i keeps every item on its scan or says why not', async (seed) => {
     expect(await run(seed)).toEqual([]);
   }, 20_000);
 });
