@@ -27,8 +27,12 @@
       "freeze": {
         "status": "preregistered",
         "on": "2026-12-22",
-        "witnessCommit": "0000000",
-        "witness": "The public commit that adds this record, its expected values, its two scripts and its test, with no residual and no reference output in the tree. The zip is downloaded only after that commit is public. 0000000 stands for that commit, whose hash cannot be written inside it; the change that lands the result writes the hash and both instants here."
+        "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
+        "witness": "The public commit that adds this record, its expected values, its two scripts and its test, with no residual and no reference output in the tree. The zip is downloaded only after that commit is public.",
+        "resultLandedOn": "2026-12-22",
+        "resultCommit": "f705f6bf7ee25d9d2ad386ff5ee0380745fcf22d",
+        "atInstant": "2026-12-22T17:26:30-07:00",
+        "resultAtInstant": "2026-12-22T19:33:58-07:00"
       }
     },
     {
@@ -50,8 +54,12 @@
       "freeze": {
         "status": "preregistered",
         "on": "2026-12-22",
-        "witnessCommit": "0000000",
-        "witness": "The public commit that adds this record, its expected values, its two scripts and its test, with no residual and no reference output in the tree. The zip is downloaded only after that commit is public. 0000000 stands for that commit, whose hash cannot be written inside it; the change that lands the result writes the hash and both instants here."
+        "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
+        "witness": "The public commit that adds this record, its expected values, its two scripts and its test, with no residual and no reference output in the tree. The zip is downloaded only after that commit is public.",
+        "resultLandedOn": "2026-12-22",
+        "resultCommit": "f705f6bf7ee25d9d2ad386ff5ee0380745fcf22d",
+        "atInstant": "2026-12-22T17:26:30-07:00",
+        "resultAtInstant": "2026-12-22T19:33:58-07:00"
       }
     },
     {
@@ -72,8 +80,12 @@
       "freeze": {
         "status": "preregistered",
         "on": "2026-12-22",
-        "witnessCommit": "0000000",
-        "witness": "The public commit that adds this record, its expected values, its two scripts and its test, with no residual and no reference output in the tree. The zip is downloaded only after that commit is public. 0000000 stands for that commit, whose hash cannot be written inside it; the change that lands the result writes the hash and both instants here."
+        "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
+        "witness": "The public commit that adds this record, its expected values, its two scripts and its test, with no residual and no reference output in the tree. The zip is downloaded only after that commit is public.",
+        "resultLandedOn": "2026-12-22",
+        "resultCommit": "f705f6bf7ee25d9d2ad386ff5ee0380745fcf22d",
+        "atInstant": "2026-12-22T17:26:30-07:00",
+        "resultAtInstant": "2026-12-22T19:33:58-07:00"
       }
     }
   ],
@@ -95,5 +107,5 @@
     "Freeze record: when witnessCommit is filled in, atInstant is recorded beside it, and the result adds resultLandedOn, resultCommit and resultAtInstant. The witness commit has to stay reachable from the main branch.",
     "Frozen files, by sha256: PROTO-VVA-P95-USGS-CONTRACTOR-R-expected.json ddef92021b93abbf3cb67f80ea4b32a2fd2bbc25009fc28f30dfd222e065218b; PROTO-VVA-P95-USGS-CONTRACTOR-R-extract.mjs d6f596623676c444e0c79bd7b45b95bce0cbb20f8304759dc05cacb9dae9e373; PROTO-VVA-P95-USGS-CONTRACTOR-R-reference.R 85d6c41d572363219ef89d860b27839f31990c2ea3bc24240058b40e81966355. The test compares them with the files on disk. The test itself, tests/PROTO-VVA-P95-USGS-CONTRACTOR-R.test.ts, has sha256 2cd42e0f7c0c0dfa5a47ff1538f05309526529b7f5367e4c8a721e64782784f4 in the witness commit."
   ],
-  "digest": "sha256:dd23464abac90f8b4fc1aa7fd1138aa4e07e21c4c467260ec748352840f20108"
+  "digest": "sha256:511aca431e4d3fafff22806f94569346386f10f00d9180f465aec369d3e96c3e"
 }

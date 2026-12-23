@@ -19,10 +19,10 @@
     "not-executed",
     "pending"
   ],
-  "studiesRead": 38,
-  "countedStudies": 37,
+  "studiesRead": 51,
+  "countedStudies": 48,
   "byStatus": {
-    "agree": 36,
+    "agree": 47,
     "partial": 1
   },
   "byClaim": {
@@ -87,6 +87,19 @@
       ],
       "parameterSetIds": [
         "PS-CONTOUR-GDAL-0P5M"
+      ]
+    },
+    "CONTOURS-CARTOGRAPHIC": {
+      "studies": 1,
+      "byStatus": {
+        "agree": 1
+      },
+      "datasetIds": [
+        "OLV-DS-170-CONTOUR-GENERALIZE-LINES"
+      ],
+      "parameterSetIds": [
+        "PS-GENERALIZE-UNIFORM-0P25-0P5-1P0-CELL-2PASS",
+        "PS-SMOOTH-2PASS"
       ]
     },
     "CRS-UTM-PROJECTION": {
@@ -184,15 +197,31 @@
       ]
     },
     "HOLDOUT-RMSE": {
+      "studies": 2,
+      "byStatus": {
+        "agree": 2
+      },
+      "datasetIds": [
+        "OLV-DS-077-SYNTHETIC-ACCURACY-RESIDUALS",
+        "OLV-DS-180-USGS-CONTRACTOR-CHECKPOINTS"
+      ],
+      "parameterSetIds": [
+        "PS-ACCURACY-POOLED-RMSE",
+        "PS-CONTRACTOR-STATS-CHECKPOINT-TYPE1",
+        "PS-CONTRACTOR-STATS-HOLDOUT-TYPE7"
+      ]
+    },
+    "MEAS-ANGLE": {
       "studies": 1,
       "byStatus": {
         "agree": 1
       },
       "datasetIds": [
-        "OLV-DS-077-SYNTHETIC-ACCURACY-RESIDUALS"
+        "OLV-DS-054-SCANCMP-LA03",
+        "OLV-DS-140-MEAS-PICKS"
       ],
       "parameterSetIds": [
-        "PS-ACCURACY-POOLED-RMSE"
+        "PS-MEAS-ANGLE-OCTAVE-SUBSPACE"
       ]
     },
     "MEAS-AREA": {
@@ -205,6 +234,45 @@
       ],
       "parameterSetIds": [
         "PS-AREA-OGR-PLANAR"
+      ]
+    },
+    "MEAS-BOX": {
+      "studies": 1,
+      "byStatus": {
+        "agree": 1
+      },
+      "datasetIds": [
+        "OLV-DS-054-SCANCMP-LA03",
+        "OLV-DS-140-MEAS-PICKS"
+      ],
+      "parameterSetIds": [
+        "PS-MEAS-BOX-OGR-ENVELOPE"
+      ]
+    },
+    "MEAS-DISTANCE": {
+      "studies": 1,
+      "byStatus": {
+        "agree": 1
+      },
+      "datasetIds": [
+        "OLV-DS-054-SCANCMP-LA03",
+        "OLV-DS-140-MEAS-PICKS"
+      ],
+      "parameterSetIds": [
+        "PS-MEAS-DISTANCE-SPATIALITE-3D"
+      ]
+    },
+    "MEAS-HEIGHT": {
+      "studies": 1,
+      "byStatus": {
+        "agree": 1
+      },
+      "datasetIds": [
+        "OLV-DS-054-SCANCMP-LA03",
+        "OLV-DS-140-MEAS-PICKS"
+      ],
+      "parameterSetIds": [
+        "PS-MEAS-HEIGHT-PROJ-AXIS"
       ]
     },
     "MEAS-PROFILE": {
@@ -223,15 +291,17 @@
       ]
     },
     "NVA-VVA": {
-      "studies": 1,
+      "studies": 2,
       "byStatus": {
-        "agree": 1
+        "agree": 2
       },
       "datasetIds": [
-        "OLV-DS-077-SYNTHETIC-ACCURACY-RESIDUALS"
+        "OLV-DS-077-SYNTHETIC-ACCURACY-RESIDUALS",
+        "OLV-DS-180-USGS-CONTRACTOR-CHECKPOINTS"
       ],
       "parameterSetIds": [
-        "PS-ACCURACY-NVA95"
+        "PS-ACCURACY-NVA95",
+        "PS-CONTRACTOR-NVA95-HOLDOUT"
       ]
     },
     "SLOPE-RASTER": {
@@ -292,6 +362,30 @@
         "PS-TPI-MOORE-QUADRATIC"
       ]
     },
+    "VOL-POINT-SAMPLE": {
+      "studies": 1,
+      "byStatus": {
+        "agree": 1
+      },
+      "datasetIds": [
+        "OLV-DS-151-VOL-CELL-PRISM-CLOUDS"
+      ],
+      "parameterSetIds": [
+        "PS-VOL-PRISM-CHOSEN-BASE"
+      ]
+    },
+    "VOL-STOCKPILE": {
+      "studies": 1,
+      "byStatus": {
+        "agree": 1
+      },
+      "datasetIds": [
+        "OLV-DS-151-VOL-CELL-PRISM-CLOUDS"
+      ],
+      "parameterSetIds": [
+        "PS-VOL-PRISM-PERCENTILE-BASE"
+      ]
+    },
     "VRM": {
       "studies": 1,
       "byStatus": {
@@ -303,15 +397,43 @@
       "parameterSetIds": [
         "PS-VRM-3X3-TILTED"
       ]
+    },
+    "VVA-P95": {
+      "studies": 2,
+      "byStatus": {
+        "agree": 2
+      },
+      "datasetIds": [
+        "OLV-DS-150-VVA-P95-RESIDUAL-CASES",
+        "OLV-DS-180-USGS-CONTRACTOR-CHECKPOINTS"
+      ],
+      "parameterSetIds": [
+        "PS-CONTRACTOR-P95-CHECKPOINT-TYPE1",
+        "PS-CONTRACTOR-P95-HOLDOUT-TYPE7",
+        "PS-VVA-P95-CHECKPOINT-TYPE1",
+        "PS-VVA-P95-HOLDOUT-TYPE7"
+      ]
     }
   },
   "agreement": {
-    "denominator": 37,
+    "denominator": 48,
     "denominatorMeaning": "studies whose status is agree, partial or disagree",
-    "agree": 36,
-    "fraction": 0.972972972972973
+    "agree": 47,
+    "fraction": 0.9791666666666666
   },
   "excludedFromCounts": [
+    {
+      "studyId": "CHANGE-RASTER-GRASS-GCD-ALLT-LORGY",
+      "claimId": "CHANGE-RASTER",
+      "status": "not-executed",
+      "why": "status \"not-executed\": nothing was measured, so there is nothing to count"
+    },
+    {
+      "studyId": "CHANGE-VOLUME-GRASS-GCD-ALLT-LORGY",
+      "claimId": "CHANGE-VOLUME",
+      "status": "not-executed",
+      "why": "status \"not-executed\": nothing was measured, so there is nothing to count"
+    },
     {
       "studyId": "EXAMPLE-SLOPE-RASTER-GDAL-HORN-TWO-PARAMETER-SETS",
       "claimId": "SLOPE-RASTER",

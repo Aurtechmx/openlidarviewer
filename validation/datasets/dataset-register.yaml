@@ -4288,7 +4288,7 @@ datasets:
     controlPointIds: []
     checkpointIds: []
 
-  # ── Named in a frozen protocol, not fetched ────────────────────────────────
+  # ── Named in a frozen protocol, source file outside the repository ──────────
   - datasetId: OLV-DS-160-ALLT-LORGY-GCD-PROJECT
     title: "Allt Lorgy GCD project, DEMs and DEMs of difference, 2012 to 2016"
     sourceUrl: https://researchdata.gla.ac.uk/947/
@@ -4297,8 +4297,8 @@ datasets:
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/
     redistribution: attribution-required
-    acquisitionDate: not-acquired
-    sourceSha256: not-fetched
+    acquisitionDate: 2026-12-22
+    sourceSha256: 5bfcf57f79b1856911c44e729d4a4dede181b2ace211662e46fcec1614e8c6ba
     sourceBytes: 216574611
     format: other
     pointCount: not-applicable
@@ -4318,8 +4318,9 @@ datasets:
     evidenceRole: oracle
     dataOwner: "University of Glasgow"
     citation: "Williams, R., Bangen, S., Gillies, E., Kramer, N., Moir, H. and Wheaton, J. (2020). Allt Lorgy River Restoration Scheme: Geomorphic Change Detection and Geomorphic Unit Mapping. University of Glasgow. https://doi.org/10.5525/gla.researchdata.947"
-    knownLimitations: "File GCD_project.zip. The DEMs are 0.2 m grids interpolated from total station and RTK GNSS surveys of 2012, September 2014 and October 2016, at mean densities of 0.1, 0.4 and 0.8 points per m2, so most cells are interpolated. CRS and vertical datum are not stated on the record page. Protocol: PROTO-CHANGE-GRASS-GCD-ALLT-LORGY."
-    storage: planned
+    knownLimitations: "File GCD_project.zip. The paper describes the DEMs as 0.2 m grids interpolated from total station and RTK GNSS surveys of 2012, September 2014 and October 2016, at mean densities of 0.1, 0.4 and 0.8 points per m2, so most cells are interpolated. CRS and vertical datum are not stated on the record page. The propagated error raster AlltLorgyv1/Analyses/CD/DoD0001/PropErr.tif has 0.1 m cells; the cell size of the DEMs in the file was not read. PROTO-CHANGE-GRASS-GCD-ALLT-LORGY expects 0.2 m cells and was not run on this file."
+    storage: acquired
+    localPath: not-vendored
     controlPointIds: []
     checkpointIds: []
   - datasetId: OLV-DS-180-USGS-CONTRACTOR-CHECKPOINTS
@@ -4330,8 +4331,8 @@ datasets:
     licence: CC0-1.0
     licenceUrl: https://creativecommons.org/publicdomain/zero/1.0/
     redistribution: permitted
-    acquisitionDate: not-acquired
-    sourceSha256: not-fetched
+    acquisitionDate: 2026-12-22
+    sourceSha256: cc972ef737eddbf11c1290d0c9f314fd22ce9ba8357170e66e20fd894ccf1491
     sourceBytes: 274948
     format: other
     pointCount: 5228
@@ -4351,7 +4352,8 @@ datasets:
     evidenceRole: checkpoint-source
     dataOwner: "U.S. Geological Survey"
     citation: "Han, M., Enwright, N.M., Gesch, D.B., Stoker, J., Danielson, J.J., and Amante, C.J., 2024, Contractor vertical accuracy checkpoints for 3D Elevation Program digital elevation models in the Northern Gulf of Mexico and Atlantic coastal regions, 2012-2020: U.S. Geological Survey data release, https://doi.org/10.5066/P9DQM965."
-    knownLimitations: "File DEM_accuracy_by_QL_and_LC_Gulf_Atlantic.zip. The points are field surveys; capturePlatform reads none-synthetic because the register has no value for a ground survey. They are independent of the USGS DEMs, not of any OpenLiDARViewer surface. The release gives differences and no surface. Vegetated and non-vegetated come from a NOAA land-cover raster, not from the surveyors. 1,443 DEM values come from contractor DEMs. Protocol: PROTO-VVA-P95-USGS-CONTRACTOR-R."
-    storage: planned
+    knownLimitations: "File DEM_accuracy_by_QL_and_LC_Gulf_Atlantic.zip. The points are field surveys; capturePlatform reads none-synthetic because the register has no value for a ground survey. They are independent of the USGS DEMs, not of any OpenLiDARViewer surface. The release gives differences and no surface. Vegetated and non-vegetated come from a NOAA land-cover raster, not from the surveyors. 1,443 DEM values come from contractor DEMs. The hash is that of the zip, which is not redistributed. The 5,228 differences read from it are committed with their vegetation class and row number as validation/cross-implementation/vva-p95-usgs/PROTO-VVA-P95-USGS-CONTRACTOR-R-residuals.csv (sha256 53e680b2fc81459ba6417296566734899a3f601717e8d3a863fa37b2e89d1630). Protocol: PROTO-VVA-P95-USGS-CONTRACTOR-R."
+    storage: acquired
+    localPath: not-vendored
     controlPointIds: []
     checkpointIds: []
