@@ -19,7 +19,8 @@
  * the app.
  */
 import { settle } from '../settle';
-import type { ScanMatch, SessionScanSummary } from '../../io/session';
+import { canonicalJson } from '../../canonicalHash';
+import type { InspectionSession, ScanMatch, SessionScanSummary } from '../../io/session';
 
 /** Largest session JSON the journal keeps. A larger session is skipped with a note. */
 export const MAX_ENTRY_BYTES = 4 * 1024 * 1024;
@@ -211,6 +212,37 @@ export function entryMatchesSource(
   const key = fingerprintKey(loaded);
   if (!loaded || key === null || key !== fingerprintKey(entry.summary)) return false;
   return match(entry.summary, loaded).verdict === 'strong';
+}
+
+/** Fields that say who wrote the file, over which scan, and where the live camera was: none of them is saved work. */
+const NOT_WORK: ReadonlySet<string> = new Set(['app', 'kind', 'version', 'software', 'scanSummary', 'camera', 'layerId', 'layerName']);
+
+/**
+ * Whether the page's session (`page`) already holds everything in a saved copy
+ * (`saved`) of the same source: each measurement, annotation and saved view
+ * unchanged, and every other field the copy sets, the live camera aside. Layer
+ * ids are minted per page, so an item's owner is not compared, and a session
+ * that records a project frame (several scans) never counts as held. A session
+ * that cannot be read is not held either.
+ */
+export function pageHolds(page: string, saved: string, parse: (json: string) => InspectionSession): boolean {
+  let open: InspectionSession;
+  let copy: InspectionSession;
+  try {
+    open = parse(page);
+    copy = parse(saved);
+  } catch {
+    return false;
+  }
+  if (open.projectFrame || copy.projectFrame || copy.loadNotes) return false;
+  const item = ({ owner: _owner, pickLayers: _picks, ...rest }: Record<string, unknown>): string => canonicalJson(rest);
+  const lists = ['measurements', 'annotations', 'views'] as const;
+  for (const list of lists) {
+    const here = new Set((open[list] as unknown as Record<string, unknown>[]).map(item));
+    if (!(copy[list] as unknown as Record<string, unknown>[]).every((x) => here.has(item(x)))) return false;
+  }
+  const field = (s: InspectionSession, k: string): string => canonicalJson((s as unknown as Record<string, unknown>)[k] ?? null);
+  return Object.keys(copy).every((k) => NOT_WORK.has(k) || (lists as readonly string[]).includes(k) || field(copy, k) === field(open, k));
 }
 
 interface DebounceTimers {

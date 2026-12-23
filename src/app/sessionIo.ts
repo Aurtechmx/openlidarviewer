@@ -239,6 +239,8 @@ export interface SessionIoDeps {
   openScanPicker?: () => void;
   /** Surface a fatal import error on the drop zone. */
   setDropError: (message: string) => void;
+  /** Told after an import put its work on the page. */
+  onRestored?: () => void;
 }
 
 /**
@@ -1364,6 +1366,7 @@ export async function importSession(
   }
   // Its question waits for the user's imports to finish, so it is asked after this one has.
   if (applied && placeOnStream) await (await loadHeldWorkRestore()).restoreHeldWorkOntoStream(deps);
+  if (applied) deps.onRestored?.();
   return applied;
 }
 

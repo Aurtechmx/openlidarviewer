@@ -21,7 +21,9 @@
  * focus, not a mouse-driven focus). Hidden on a mouse press on the anchor
  * (until the pointer leaves it), Escape, `pointerleave` /
  * `pointerout` off the anchor, `focusout` off the anchor, `scroll`, and
- * `resize` — a stale position after any of those is worse than no tip.
+ * `resize`: a stale position after any of those is worse than no tip. A
+ * control removed from the page sends none of these, so while a tip is shown
+ * the page is watched for its control going away.
  *
  * A control with only a native `title` (no `data-tip`) gets the same styled
  * tip. On mouse hover its `title` is lifted off for as long as the tip shows
@@ -52,6 +54,18 @@ let liftedTitle: string | null = null;
  * after a press covers whatever sits under it until the pointer moves.
  */
 let pressedAnchor: HTMLElement | null = null;
+
+/** Watches for `activeAnchor` leaving the page; live only while a tip is shown. */
+let anchorWatch: MutationObserver | null = null;
+
+function watchAnchor(doc: Document): void {
+  const Observer = doc.defaultView?.MutationObserver;
+  if (anchorWatch || !Observer) return;
+  anchorWatch = new Observer(() => {
+    if (activeAnchor && !activeAnchor.isConnected) hideTip();
+  });
+  anchorWatch.observe(doc.body, { childList: true, subtree: true });
+}
 
 const TIP_SELECTOR = '[data-tip], [title]';
 
@@ -104,7 +118,8 @@ function reposition(doc: Document): void {
 function showTip(doc: Document, anchor: HTMLElement, fromPointer: boolean): void {
   if (anchor !== activeAnchor) restoreTitle();
   const text = tipText(anchor);
-  if (!text) return;
+  // A held press can outlive its control.
+  if (!text || anchor.isConnected === false) return;
   if (fromPointer && !anchor.dataset.tip && liftedTitle === null) {
     liftedTitle = text;
     anchor.removeAttribute('title');
@@ -113,6 +128,7 @@ function showTip(doc: Document, anchor: HTMLElement, fromPointer: boolean): void
   layer.textContent = text;
   layer.classList.add('olv-tip-layer--visible');
   activeAnchor = anchor;
+  watchAnchor(doc);
   reposition(doc);
 }
 
@@ -121,6 +137,8 @@ function showTip(doc: Document, anchor: HTMLElement, fromPointer: boolean): void
 export function hideTip(): void {
   restoreTitle();
   activeAnchor = null;
+  anchorWatch?.disconnect();
+  anchorWatch = null;
   if (!layerEl) return;
   layerEl.classList.remove('olv-tip-layer--visible');
 }

@@ -3130,7 +3130,7 @@ const sessionIoDeps: SessionIoDeps = {
   restoreReferencePlane: (settings) => void inspector.referencePlane?.restore(settings),
   restoreFlightPath: (data) => void loadFlightPathWiring().then((m) => { flightPathModule = m; m.restoreFlightPathFromSession({ viewer, activeScanId: () => scans.activeId, crsService, toast: showLassoToast }, data); }), setCrsOverride: (args) => crsService.setOverride(args), currentCrs: () => crsService.current(), classifierFrame: () => crsService.context(),
   showToast: showLassoToast, openScanPicker: () => stage.promptAddDataset(), // synchronous, so a phone keeps the tap's user gesture for the picker
-  setDropError: (message) => dropZone.setError(message), confirmReplace: (req) => requestReplace(req), currentViews: () => viewBookmarks.savedViews,
+  setDropError: (message) => dropZone.setError(message), confirmReplace: (req) => requestReplace(req), currentViews: () => viewBookmarks.savedViews, onRestored: () => recovery?.onWorkRestored(),
 };
 
 async function importSession(file: File, opts: { skipScanConfirm?: boolean; reapply?: boolean; awaiting?: number; since?: number } = {}): Promise<boolean> {
