@@ -990,8 +990,8 @@ claims:
         - "Independent checkpoint accuracy. The held-out points come from the same source as the points interpolated."
         - "Any figure corrected for spatial autocorrelation, which inflates the apparent accuracy of a point-wise holdout."
         - "Real terrain. The evidence is analytic surfaces."
-        - "The hold-out procedure itself: the random split, the train-only reclassification, the surface rebuild and the residual sampling in src/terrain/validate/holdoutValidateDtm (holdoutRmse.ts). The R study recomputes statistics from frozen residual vectors through checkpointAccuracy and never runs that path; it stays at the E3 synthetic-surface evidence of tests/holdoutRmse.test.ts."
-        - "The reported median, NMAD and P95. The R comparison leaves them out. The two code paths also use different quantile conventions: the hold-out P95 (holdoutRmse.ts) interpolates at type 7, R's default, while src/validation/checkpointAccuracy.ts takes the nearest rank, so the median of ten values 1..10 is 5.5 on one side and 5 on the other. Both conventions are documented in src/terrain/quantile.ts; neither quantile is cross-implementation checked."
+        - "The hold-out procedure itself: the random split, the train-only reclassification, the surface rebuild and the residual sampling in src/terrain/validate/holdoutValidateDtm (holdoutRmse.ts). ACCURACY-RMSE-R-RESIDUALS recomputes statistics from frozen residual vectors through checkpointAccuracy and never runs that path; it stays at the E3 synthetic-surface evidence of tests/holdoutRmse.test.ts."
+        - "The reported median, NMAD and P95. ACCURACY-RMSE-R-RESIDUALS, the study this level rests on, leaves them out. HOLDOUT-RMSE-R-USGS-CONTRACTOR compares the checkpoint median, and the NMAD of both paths, with R, and VVA-P95-R-USGS-CONTRACTOR compares P95; neither study changes the level. The two code paths also use different quantile conventions: the hold-out P95 (holdoutRmse.ts) interpolates at type 7, R's default, while src/validation/checkpointAccuracy.ts takes the nearest rank, so the median of ten values 1..10 is 5.5 on one side and 5 on the other. Both conventions are documented in src/terrain/quantile.ts."
     scopeNote: "What the R leg raises is the computation, not the accuracy figure, and only the RMSE, bias and maximum-absolute-residual arithmetic. ACCURACY-RMSE-R-RESIDUALS shows that RMSE is the raw second moment, sqrt(mean(r^2)) and not a standard deviation, and that bias, RMSE and the maximum absolute residual agree with a base-R recomputation to 4.44e-16 over eighteen comparisons on the frozen residual fixtures, four of which carry closed forms. requiredEvidence stays at E5 because the held-out points still come from the same source as the interpolated ones, and no recomputation can change that."
 
   - claimId: NVA-VVA
@@ -1056,7 +1056,7 @@ claims:
     scope:
       supported: []
       unsupported:
-        - "Cross-implementation agreement. ACCURACY-NVA95-R-RESIDUALS and ACCURACY-RMSE-R-RESIDUALS exclude P95, so no independent tool has recomputed this figure."
+        - "Cross-implementation validation at E4. VVA-P95-R-QUANTILE and VVA-P95-R-USGS-CONTRACTOR compare this figure with R quantile(); neither study changes the level. ACCURACY-NVA95-R-RESIDUALS and ACCURACY-RMSE-R-RESIDUALS exclude P95."
         - "ASPRS VVA compliance, which presumes independent checkpoints in vegetated cover this project does not have."
         - "Real terrain. The evidence is synthetic surfaces."
         - "Any statement about vertical datum, which is not transformed."
