@@ -935,7 +935,10 @@ two scans it moves only when both move alike; else it stays, and a message says
 so. A saved view keeps the scan of its camera and the scan of its clip box, and
 so does a session file. When either scan is closed at the time of the save, the
 current scan is recorded for it. A file keeps only the first scan of a clip box
-with corners on two.
+with corners on two. An annotation whose pin is moved to a point of another scan
+belongs to that scan, and so does the camera view saved with it. When that scan
+is then drawn from another origin, the view moves with it. A new annotation
+placed on that scan saves its own view.
 
 The camera and the clip box of a file that records no scan for them belong to
 the scan its summary names, which is the streamed scan if one was open. What
