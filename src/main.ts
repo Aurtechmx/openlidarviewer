@@ -1264,7 +1264,7 @@ const ensureActionRegistry = retryableOnce((): Promise<Action[]> => loadActionRe
   getViewer: () => viewer,
   getTour: () => tour,
   workflowController,
-  lassoVolumeTool,
+  lassoVolumeTool, placeScene: layerService.placeScene,
   compass,
   bookmarks,
   showLassoToast, showToolHint, // the hint shows a chosen tool's guidance ahead of passive phone notices
@@ -1455,7 +1455,7 @@ const measureMount = createMeasurePanelMount({
   getExportPanel: () => exportPanel,
   exportSession: saveSessionFromUser, handleFile, toast: showLassoToast, onRenamed: () => clipFlow.onMeasurementsChanged(),
   recordUsage, getScanBaseName: () => activeScanName(),
-  workbenchStage: stage,
+  workbenchStage: stage, placeCamera: layerService.placeCamera,
   onWorkbenchClose: () => analyseProfileVisibility.restore(),
   areaAnalysis: { runner: () => terrainRunner, showPanel: () => { analyseExpanded = true; workspaceShell?.openAnalysePage('terrain'); return ensureAnalysePanel().then((p) => { p.setVisible(true); p.expand(); return p; }); } }, onUseAsClip: (id) => clipFlow.isolate(id), terrainFor: (m) => { const r = analysePanel?.resultRef(); const ok = !!r?.fresh && !!r.scanId && ownershipOf(m, ownershipViewOf(viewer, runtime.layerIdentity.stableIdFor, r.scanId)).kind === 'own'; return ok ? { result: r!.result, sceneUpAxis: r!.sceneUpAxis, worldOrigin: r!.worldOrigin, horizontalWkt: r!.wkt ?? null } : null; },
 });
@@ -1495,7 +1495,7 @@ void viewerLoaded.then(() => {
 });
 // The Annotations panel lists placed annotations; the controller drives it.
 const annotationPanel = new AnnotationPanel({
-  onActivate: (id) => viewer.jumpToAnnotation(id),
+  onActivate: (id) => layerService.jumpToNote(id),
   onEdit: (id, x, y) => viewer.annotate.beginEdit(id, x, y),
   onDelete: (id) => viewer.annotate.remove(id),
   onClearAll: () => viewer.annotate.clear(),
@@ -2696,7 +2696,7 @@ void viewerLoaded.then(() => {
         overlayTail: [dock.dock, dock.backend, projectCard.element, viewer.inspectElements.card,
           viewer.annotateElements.editor, viewer.probeElements.readout, inspector.sheetToggle],
         analysePanel: () => analysePanel, objectPanel: () => objectPanel,
-        results: { viewer, identity: runtime.layerIdentity, scans, terrainRunner },
+        results: { viewer, identity: runtime.layerIdentity, scans, terrainRunner, placeCamera: layerService.placeCamera },
         measurePanel: () => measureMount.panel, setMeasureMountElement: (fn) => measureMount.setMountElement(fn),
         hasScan, crsService, toast: showLassoToast, noShownScanReason: () => terrainBlockReason(viewer, scans.activeCloud(), crsService), // a run's CRS refusal blocks the Terrain row too
         onModeChange: refreshToolLauncher, onRoute: (r) => { const onClip = r.mode === 'work' && r.page === 'clip'; clipPanel.setPageOpen(onClip); clipFlow.setPageOpen(onClip); disarmReclassifyOffPage(r, reclassifyUi, showLassoToast); },
@@ -2779,7 +2779,7 @@ if (embed) {
     onLoadFile: (buffer, fileName) => void handleFile(new File([buffer], fileName)),
     onJumpCamera: (camera) => viewer.applyCameraState(camera),
     onToggleLayer: (id, visible) => { viewer.setCloudVisible(id, visible); routeCoordinator.remeasureForLayers(); workspaceShell?.refreshAnalyse(); },
-    onFocusAnnotation: (id) => viewer.jumpToAnnotation(id),
+    onFocusAnnotation: (id) => layerService.jumpToNote(id),
   }, m.embedBridgeOptionsFromUrl(window.location.search))).catch((e: unknown) => console.warn(e));
 }
 

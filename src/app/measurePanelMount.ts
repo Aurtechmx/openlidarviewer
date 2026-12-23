@@ -35,7 +35,7 @@ import { profileExportContext, profileWorkbenchSource, type ProfileExportContext
 import { datasetIdentity } from '../geo/CrsService';
 import { profileToFollow } from './profileDockFollow';
 import { buildResultModel } from './measureResultModel';
-import type { OwnedItem } from './measurementOwnership';
+import { ownerIdsOf, type OwnedItem } from './measurementOwnership';
 import { AREA_COPC_ONLY } from '../terrain/export/analysedBasis';
 import { isEmptyFields } from '../model/deliverableFields';
 export { clearJobDetails } from '../model/deliverableFields';
@@ -91,6 +91,8 @@ export interface MeasurePanelMountDeps {
    * control opening `ResultFocus`, exactly as it did before the dock existed.
    */
   workbenchStage?: { root: HTMLElement };
+  /** Run `set`, which moves the camera, on the scans `ids` name (`LayerService.placeCamera`). */
+  placeCamera?: (set: () => void, ids: readonly string[]) => void;
   /**
    * Called whenever the docked Profile Workbench closes (its Close button, a
    * scan reset, or a new scan load). The kind-change event fires on open but
@@ -293,7 +295,11 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
         // deliberate action on a clicked selection.
         camera: {
           pose: () => deps.getViewer().getCameraPose(),
-          apply: (pose) => deps.getViewer().applyCameraPose(pose),
+          apply: (pose) => {
+            const v = deps.getViewer();
+            const m = v.measure.getMeasurements().find((x) => x.id === dockedId);
+            (deps.placeCamera ?? ((set) => set()))(() => v.applyCameraPose(pose), m ? ownerIdsOf(m) : []);
+          },
         },
         // The dock's title field commits through the SAME controller call the
         // Measurements panel's own name field does, then refreshes the panel,
@@ -370,8 +376,9 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
     const message = `Deleted ${n} ${n === 1 ? 'measurement' : 'measurements'}.`;
     const undo = (): void => {
       const measure = deps.getViewer().measure;
-      if (measure.holdChange(() => removed.map((r) => measure.restoreMeasurement(r)).some(Boolean))) refresh();
-      else notRestored(n);
+      const left = measure.holdChange(() => removed.filter((r) => !measure.restoreMeasurement(r)).length);
+      if (left < n) refresh();
+      if (left > 0) notRestored(left);
     };
     if (panel) panel.offerUndo(message, undo, deps.toast, () => deps.getViewer().measure.drafting);
     else deps.toast?.(message, { label: 'Undo', onClick: undo });

@@ -128,7 +128,7 @@ const firstVertexKind = (k: MeasurementKind): boolean => k === 'area' || k === '
 export interface RemovedMeasurement {
   readonly measurement: Measurement;
   readonly index: number;
-  readonly epoch: number; readonly chartWithheld?: string; // why a profile has no chart, for an Undo to bring back
+  readonly chartWithheld?: string; // why a profile has no chart, for an Undo to bring back
 }
 
 /** Touch devices say "Tap" rather than "Click" in the instruction hint. */
@@ -586,8 +586,8 @@ export class MeasureController {
   /** Where the last canvas press began, so a click that ended a drag places nothing. */
   private _press: { x: number; y: number; slop: number } | null = null;
   private _tapSlop = CLICK_SLOP_PX; // the last press's slop (wider on touch), so a double-tap's second tap repeats no point
-  /** Bumped by every whole-list replace, so an Undo never restores into another list. */
-  private _epoch = 0;
+  /** The deleted measurements an Undo may put back. A whole-list replace empties it, so none goes into another list. */
+  private _removed = new Set<Measurement>();
   /** Overlay rect captured at drag start — fixed for the drag, so it isn't
    *  re-read (a forced reflow) on every pointermove. */
   private _dragRect: DOMRect | null = null;
@@ -1268,7 +1268,7 @@ export class MeasureController {
 
   /** Replace all measurements — used when importing a session. */
   loadMeasurements(measurements: Measurement[]): void {
-    this._epoch++; this._chartWithheld.clear(); this._undoSlot = null;
+    this._removed.clear(); this._chartWithheld.clear(); this._undoSlot = null;
     this._measurements = measurements;
     // Default names count on from the loaded ones ("Lasso volume N" shares the Volume count).
     for (const m of measurements) {
@@ -1714,8 +1714,30 @@ export class MeasureController {
     this._ownerProvider = provider;
   }
 
+  /** The measurements an Undo brings back: the deleted ones, and the one a vertex move or a cleared draft left. */
+  heldWork(): Measurement[] {
+    const { before, dropped } = this._undoSlot ?? {};
+    return [...this._removed, ...(before ? [before] : []), ...(dropped ? [dropped] : [])];
+  }
+
   /**
-   * Give every measurement without an owner, and an open draft, this owner.
+   * Layers are drawn from another origin. `list` holds the measurements at
+   * their new places, or is null when none moved. The work an Undo brings back
+   * that `moved` names is dropped, since it is held at the old place; the rest
+   * can still be brought back.
+   */
+  layersMoved(list: Measurement[] | null, moved: (m: Measurement) => boolean): void {
+    const kept = [...this._removed].filter((m) => !moved(m));
+    const slot = this._undoSlot;
+    if (list) this.loadMeasurements(list);
+    this._removed = new Set(kept);
+    this._undoSlot = [slot?.before, slot?.dropped].some((m) => m && moved(m)) ? null : slot;
+    this._updateFinishBtnVisibility();
+  }
+
+  /**
+   * Give every measurement without an owner, an open draft and the work an Undo
+   * brings back this owner.
    * Called when a second layer joins: work placed while one layer was open
    * was taken on that layer, in the frame it still anchors.
    */
@@ -1723,7 +1745,7 @@ export class MeasureController {
     const owner: WorkOwnership = { layerId, frame: 'project' };
     // Every point placed while one layer was open was picked on that layer.
     // Work that names another layer as its owner stays that layer's.
-    for (const m of [...this._measurements, ...(this._draft ? [this._draft] : [])]) {
+    for (const m of [...this._measurements, ...(this._draft ? [this._draft] : []), ...this.heldWork()]) {
       if (!m.owner) m.owner = owner;
       if (!m.pickLayers && m.owner.layerId === layerId) m.pickLayers = [layerId];
     }
@@ -1744,26 +1766,24 @@ export class MeasureController {
     const index = this._measurements.findIndex((m) => m.id === id);
     if (index < 0) return null;
     const [measurement] = this._measurements.splice(index, 1); const chartWithheld = this._chartWithheld.get(id); this._chartWithheld.delete(id); this._undoSlot = null;
+    this._removed.add(measurement);
     this._updateHint();
     this._emitChange();
-    return { measurement, index, epoch: this._epoch, chartWithheld };
+    return { measurement, index, chartWithheld };
   }
 
   /**
    * Put a deleted measurement back at its old place in the list, with its id,
-   * name and owner. False when the list was replaced or cleared since, or the
-   * id is back already.
+   * name and owner. False when the list was replaced or cleared since, when a
+   * layer it is on is drawn from another origin since, or when it is back already.
    */
   restoreMeasurement(r: RemovedMeasurement): boolean {
-    if (r.epoch !== this._epoch || this._measurements.some((m) => m.id === r.measurement.id)) return false;
+    if (!this._removed.delete(r.measurement)) return false;
     this._measurements.splice(Math.min(r.index, this._measurements.length), 0, r.measurement); if (r.chartWithheld) this._chartWithheld.set(r.measurement.id, r.chartWithheld); this._undoSlot = null;
     this._updateHint();
     this._emitChange();
     return true;
   }
-
-  /** The layer a deleted measurement was on is drawn at another place: none deleted before goes back at its old one. */
-  forgetRemoved(): void { this._epoch++; }
 
   /** Record where a canvas press began; `touch` widens the slop to the tap slop. */
   notePress(x: number, y: number, touch: boolean): void {
@@ -2318,12 +2338,12 @@ export class MeasureController {
   /** Remove every measurement at once; {@link onClearAll} receives them for an Undo. */
   clear(): void {
     const removed = this._measurements; const withheld = new Map(this._chartWithheld); this._chartWithheld.clear();
-    this._epoch++;
+    this._removed = new Set(removed);
     this._measurements = [];
     this._draft = null; this._undoSlot = null;
     this._updateHint();
     this._emitChange();
-    if (removed.length > 0) this.onClearAll?.(removed.map((measurement, index) => ({ measurement, index, epoch: this._epoch, chartWithheld: withheld.get(measurement.id) })));
+    if (removed.length > 0) this.onClearAll?.(removed.map((measurement, index) => ({ measurement, index, chartWithheld: withheld.get(measurement.id) })));
   }
 
   /** Project all measurements and redraw. Called once per frame by the Viewer. */

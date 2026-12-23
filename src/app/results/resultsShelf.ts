@@ -45,6 +45,8 @@ export interface ResultsShelfDeps {
    * without, keep the viewing distance.
    */
   aim(anchor: readonly [number, number, number], fit: number | null): void;
+  /** Run `aim`, which moves the camera to `entry`, on the scan the entry is on. Absent: just run it. */
+  placeOn?(entry: ResultEntry, aim: () => void): void;
   /** Open the Export mode with `product` preselected. Returns false when it could not be marked. */
   exportTo(product: ResultExportProduct | undefined): boolean;
   /** The active layer id, or null. Read only; the shelf never sets it. */
@@ -163,7 +165,8 @@ export function createResultsShelf(deps: ResultsShelfDeps): ResultsShelf {
     }
     const opened = deps.openLabPage?.(e) === true;
     if (!opened) deps.navigate(e.route);
-    if (e.anchor) deps.aim(e.anchor, e.fit);
+    const { anchor } = e;
+    if (anchor) (deps.placeOn ?? ((_, aim) => aim()))(e, () => deps.aim(anchor, e.fit));
     // An out-of-date lab run is not shown: terrain runs again and the lab computes on the new result.
     if (opened && (e.type === 'flow-pulse' || e.type === 'terrain-access') && e.status === 'stale') {
       say(`${e.title} is out of date. Terrain analysis runs again on the Terrain page.`);

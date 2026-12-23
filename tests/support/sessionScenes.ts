@@ -110,6 +110,7 @@ export function stores() {
     claimUnowned: (id: string) => claim(annotations, id, false),
     setLayerResolver: (f: typeof noteLayerOf) => { noteLayerOf = f; }, setLayerPresence: () => {}, setOwnerProvider: (f: typeof ownerOf) => { ownerOf = f; },
     settleCard: () => false, forgetHistoryOf: () => {},
+    moveAnnotations: (move: (a: Annotation) => Annotation) => { annotations = annotations.map(move); },
     layerOf: (c: unknown) => noteLayerOf?.(c) ?? null,
   };
   let layerOf: ((c: unknown) => string | null) | null = null;
@@ -118,7 +119,7 @@ export function stores() {
     unitFrameOf: () => null,
     getMeasurements: () => measurements,
     loadMeasurements: (list: Measurement[]) => { measurements = list; },
-    forgetRemoved: () => {},
+    layersMoved: (list: Measurement[] | null) => { if (list) measurements = list; },
     clear: () => { measurements = []; },
     removeMeasurement: (id: string) => { measurements = measurements.filter((m) => m.id !== id); return null; },
     claimUnowned: (id: string) => claim(measurements, id, true),
@@ -225,6 +226,12 @@ export function makeApp(opts: AppOptions) {
     getCameraPose: () => ({ ...viewer.pose }), getCameraState: () => ({ ...viewer.pose, mode: 'orbit' as const }),
     applyCameraPose: (p: { target: readonly number[]; position: readonly number[] }) => { viewer.pose = { target: [...p.target] as V3, position: [...p.position] as V3 }; },
     applyCameraState: (p: { target: readonly number[]; position: readonly number[] }) => { viewer.applyCameraPose(p); },
+    /** The orbit pivot goes to the note, or its saved camera is restored, as the viewer does. */
+    jumpToAnnotation: (id: string) => {
+      const n = work.annotate.getAnnotations().find((x) => x.id === id);
+      if (n?.cameraState) { viewer.applyCameraState(n.cameraState); return; }
+      if (n) { const p: V3 = [n.localPosition.x, n.localPosition.y, n.localPosition.z]; viewer.pose = { target: p, position: add(p, sub(viewer.pose.position, viewer.pose.target)) }; }
+    },
     frameClip: () => { if (clip) viewer.pose = { target: [...clip.box.min] as V3, position: add(clip.box.min, [5.5, 5, 5]) }; },
     pointSize: 2, edlEnabled: true, edlStrength: 1, pointSizeMode: 'adaptive', antialiasing: true, twoFingerTwistEnabled: false, splatMode: 'off', activeColorMode: () => 'rgb',
     setPointSize: () => {}, setPointSizeMode: () => {}, setEdlEnabled: () => {}, setEdlStrength: () => {}, setAntialiasing: () => {}, setElevationFilter: () => {}, setIntensityFilter: () => {},
@@ -403,6 +410,8 @@ export function makeApp(opts: AppOptions) {
       if (file) markSourceDigestSettled(file, createHash('sha256').update(new Uint8Array(await file.arrayBuffer())).digest('hex'));
     },
     /** Save, restore: the saved views as their panel does. */
+    /** Go to a note from the annotation list. */
+    goToNote: (id: string) => layerService.jumpToNote(id), layerService,
     saveView: () => viewStates.saveCurrentView(), restoreView: (i: number) => viewStates.applyView(i), useBox, refreshFrames: () => layerService.refreshCrsFlags(),
     crsService, removeStatic, reload, open, openStatic, save, live, viewer, work, clouds, bookmarks, views, toasts, errors, listed, identity, confirm, io, deps,
     cancel: () => cancel?.(), active: () => activeId, sampled: () => sampled, sceneOrigin, closeScan: () => {

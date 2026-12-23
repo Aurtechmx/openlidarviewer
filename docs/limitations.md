@@ -924,10 +924,11 @@ open places the streamed scan's work. The other scan's work and saved views are
 held for it, and its coordinate system and view are not applied.
 
 The camera and the clip box each belong to the scan they were set on: the
-streamed scan if one is open at the time, else the active layer. A clip box made
-from a box measurement belongs to the scan its corners were picked on. With
-corners on two scans it moves only when both move alike; else it stays, and a
-message says so. A saved view keeps the scan of its camera and the scan of its
+streamed scan if one is open at the time, else the active layer. A camera moved
+to an annotation, a measurement or a result belongs to the scan of that item. A
+clip box made from a box measurement belongs to the scan its corners were picked
+on. With corners on two scans it moves only when both move alike; else it stays,
+and a message says so. A saved view keeps the scan of its camera and the scan of its
 clip box, and so does a session file. When either scan is closed at the time of
 the save, the current scan is recorded for it. A file keeps only the first scan
 of a clip box with corners on two.

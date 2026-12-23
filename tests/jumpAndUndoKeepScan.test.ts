@@ -1,0 +1,296 @@
+/**
+ * jumpAndUndoKeepScan.test.ts: going to a note or a result puts the camera on
+ * the scan of that item, and an undo brings work back at its survey position on
+ * its own scan, whichever scan is active, opened or drawn elsewhere meanwhile.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../src/app/openLocalHeavyLas', async (importActual) => {
+  const { withFakeStorage } = await import('./support/sessionScenes');
+  return withFakeStorage(await importActual<typeof import('../src/app/openLocalHeavyLas')>());
+});
+
+import { handOverLayerWork } from '../src/app/measurementOwnership';
+import { mountResultsShelf } from '../src/app/results/resultsShelfMount';
+import type { AnnotationController } from '../src/render/annotate/AnnotationController';
+import type { MeasureController } from '../src/render/measure/MeasureController';
+import type { Measurement } from '../src/render/measure/types';
+import { _resetUndoRouter, noteEdit, pickUndo, withSuppressed } from '../src/ui/undoRouter';
+import { installLiveFakeDom } from './helpers/liveFakeDom';
+import { installFakeDom } from './support/measurePanelDom';
+import { add, app, sub, useSessionScenes, type App, type StaticLayer, type V3 } from './support/sessionScenes';
+
+useSessionScenes();
+beforeAll(() => { (globalThis as unknown as { window: Record<string, unknown> }).window.addEventListener = () => {}; });
+
+const A: StaticLayer = { id: 'a', name: 'a.las', origin: [399000, 5199000, 10], crs: 'flat' };
+const B: StaticLayer = { id: 'b', name: 'b.las', origin: [401200, 5198500, 30], crs: 'none' };
+/** A place on a.las, and one on b.las. */
+const ON_A: V3 = [399050, 5199060, 12];
+const ON_B: V3 = [401300, 5198600, 32];
+
+const base = (a: App, id: string): V3 => [...a.io.layerOrigin!(a.identity.stableIdFor(id)!)!];
+const stable = (a: App, id: string): string => a.identity.stableIdFor(id)!;
+const near = (got: readonly number[], want: readonly number[]): void => { got.forEach((c, k) => expect(c, `${got.join()} is ${want.join()}`).toBeCloseTo(want[k]!, 6)); };
+
+interface Tools { readonly a: App; readonly annotate: AnnotationController; readonly measure: MeasureController }
+
+/** The app over the real annotation and measurement controllers. */
+async function real(statics: StaticLayer[]): Promise<Tools> {
+  installFakeDom({ ns: true, textarea: true });
+  (globalThis as unknown as { document: Record<string, unknown> }).document.body = { classList: { add: () => {}, remove: () => {} } };
+  const { AnnotationController } = await import('../src/render/annotate/AnnotationController');
+  const { MeasureController } = await import('../src/render/measure/MeasureController');
+  const annotate = new AnnotationController();
+  annotate.setEditSuppressor(withSuppressed);
+  annotate.setOnChange(() => noteEdit('annotation'));
+  const measure = new MeasureController({ onExit: () => {} } as unknown as ConstructorParameters<typeof MeasureController>[0]);
+  measure.setContext({ worldUp: [0, 0, 1], origin: null });
+  measure.setCrsKnown(true);
+  measure.setUnitToMetres(1);
+  const a = await app({ statics, annotate, measure });
+  measure.setActive(true);
+  measure.setKind('distance');
+  return { a, annotate, measure };
+}
+/** A note at `at`, picked on the layer `id`. Returns its id. */
+function note({ a, annotate }: Tools, id: string, at: V3): string {
+  const l = sub(at, base(a, id));
+  const cloud = a.clouds.get(id)!;
+  const owner = a.clouds.size > 1 ? { layerId: stable(a, id), frame: 'project' as const } : undefined;
+  return annotate.add({ title: 'N', type: 'note', localPosition: { x: l[0], y: l[1], z: l[2] }, worldPosition: { x: at[0], y: at[1], z: at[2] }, layerId: cloud.name }, owner).id;
+}
+/** A distance from `at`, picked on the layer `id`. Returns its id. */
+function distance({ a, measure }: Tools, id: string, at: V3): string {
+  const p = sub(at, base(a, id));
+  measure.addPoint(p, a.clouds.get(id));
+  measure.addPoint(add(p, [5, 0, 0]), a.clouds.get(id));
+  return measure.getMeasurements().at(-1)!.id;
+}
+const noteAt = ({ a, annotate }: Tools, n: string, id: string): V3 => { const p = annotate.get(n)!.localPosition; return add([p.x, p.y, p.z], base(a, id)); };
+const distanceAt = ({ a, measure }: Tools, m: string, id: string): V3 => add(measure.getMeasurements().find((x) => x.id === m)!.points[0]!, base(a, id));
+
+describe('going to an item of a scan that is not active', () => {
+  const cameraAt = (a: App, id: string): V3 => add(a.viewer.pose.target, base(a, id));
+  /** The camera is on `at` of the layer `id` after b.las is drawn elsewhere, and in the view saved before that. */
+  const expectStays = (a: App, id: string, at: V3): void => {
+    a.saveView();
+    const was = base(a, 'b');
+    a.pickCrs(32633);
+    expect(base(a, 'b')).not.toEqual(was);
+    near(cameraAt(a, id), at);
+    near(add(a.views()[0]!.pose.target, base(a, id)), at);
+  };
+  const scene = async (): Promise<Tools> => { const t = await real([A, B]); t.a.deps.scans.setActive('b'); return t; };
+
+  it('keeps the camera on the note, on the scan of the note', async () => {
+    const t = await scene();
+    t.a.goToNote(note(t, 'a', ON_A));
+    expectStays(t.a, 'a', ON_A);
+  });
+
+  it('restores the camera saved in a note on the scan of the note', async () => {
+    const t = await scene();
+    const n = note(t, 'a', ON_A);
+    const p = sub(ON_A, base(t.a, 'a'));
+    t.annotate.get(n)!.cameraState = { target: p, position: add(p, [20, 20, 11]) } as never;
+    t.a.goToNote(n);
+    expectStays(t.a, 'a', ON_A);
+  });
+
+  it('moves the camera with a note on the scan that is drawn elsewhere', async () => {
+    const t = await scene();
+    const n = note(t, 'b', ON_B);
+    t.a.deps.scans.setActive('a');
+    t.a.goToNote(n);
+    t.a.deps.scans.setActive('b');
+    expectStays(t.a, 'b', ON_B);
+  });
+
+  it('leaves the camera on the active scan for a note that names none', async () => {
+    const t = await scene();
+    const n = note(t, 'b', ON_B);
+    delete t.annotate.get(n)!.owner;
+    t.a.goToNote(n);
+    expect(t.a.layerService.sceneScans().camera?.layerId).toBe(stable(t.a, 'b'));
+  });
+
+  /** Press Focus on a row of the Results shelf. */
+  const focus = (t: Tools, id: string, terrainOf?: string): void => {
+    installLiveFakeDom();
+    const shelf = mountResultsShelf(
+      {
+        viewer: t.a.viewer as never, identity: t.a.identity, scans: { activeExportTargetId: () => t.a.active(), onActiveChange: () => () => {} },
+        terrainRunner: { getContourLayers: () => (terrainOf ? { layerFor: (s: string) => (s === terrainOf ? { name: 'Contours', visible: true, sourceScanIds: [s], bounds: [...sub(ON_A, base(t.a, 'a')), ...sub(ON_A, base(t.a, 'a'))] } : undefined) } : null), subscribeDerivedLayers: () => () => {} },
+        placeCamera: t.a.layerService.placeCamera,
+      } as never,
+      () => null, null, () => {},
+    );
+    expect(shelf.focusResult(id)).toBe(true);
+    shelf.dispose();
+  };
+
+  it('keeps the camera on a measurement gone to from the Results shelf', async () => {
+    const t = await scene();
+    const m = distance(t, 'a', ON_A);
+    focus(t, `measurement:${m}`);
+    expectStays(t.a, 'a', add(ON_A, [2.5, 0, 0]));
+  });
+
+  it('keeps the camera on contours gone to from the Results shelf', async () => {
+    const t = await scene();
+    focus(t, 'contours:a', 'a');
+    expectStays(t.a, 'a', ON_A);
+  });
+
+  it('leaves the camera where a measurement on two scans stays', async () => {
+    const t = await scene();
+    const m = distance(t, 'a', ON_A);
+    const x = t.measure.getMeasurements().find((y) => y.id === m) as Measurement;
+    x.pickLayers = [stable(t.a, 'b'), stable(t.a, 'a')];
+    focus(t, `measurement:${m}`);
+    t.a.pickCrs(32633);
+    near(cameraAt(t.a, 'a'), add(ON_A, [2.5, 0, 0]));
+    near(distanceAt(t, m, 'a'), ON_A);
+  });
+});
+
+it('every way to a note records the scan of the note', () => {
+  const calls = readdirSync('src', { recursive: true, encoding: 'utf8' })
+    .filter((f) => f.endsWith('.ts') && readFileSync(`src/${f}`, 'utf8').includes('.jumpToAnnotation('));
+  expect(calls).toEqual(['app/LayerService.ts']);
+});
+
+describe('work deleted before another scan is drawn elsewhere', () => {
+  beforeEach(() => _resetUndoRouter());
+
+  it('comes back on its own scan, with the work of the other scan where it is on the ground', async () => {
+    const t = await real([A, B]);
+    const [na, nb] = [note(t, 'a', ON_A), note(t, 'b', ON_B)];
+    const [ma, mb] = [distance(t, 'a', ON_A), distance(t, 'b', ON_B)];
+    t.a.deps.scans.setActive('b');
+    t.annotate.remove(na);
+    const removed = t.measure.removeMeasurement(ma)!;
+    t.a.pickCrs(32633);
+    expect(t.annotate.canUndo).toBe(true);
+    t.annotate.undo();
+    near(noteAt(t, na, 'a'), ON_A);
+    near(noteAt(t, nb, 'b'), ON_B);
+    expect(t.measure.restoreMeasurement(removed)).toBe(true);
+    near(distanceAt(t, ma, 'a'), ON_A);
+    near(distanceAt(t, mb, 'b'), ON_B);
+    t.annotate.redo();
+    expect(t.annotate.getAnnotations().map((n) => n.id)).toEqual([nb]);
+    near(noteAt(t, nb, 'b'), ON_B);
+  });
+
+  it('brings a note deleted on the scan that moved back at its survey position, and no measurement of it', async () => {
+    const t = await real([A, B]);
+    const n = note(t, 'b', ON_B);
+    const m = distance(t, 'b', ON_B);
+    t.a.deps.scans.setActive('b');
+    t.annotate.remove(n);
+    const removed = t.measure.removeMeasurement(m)!;
+    t.a.pickCrs(32633);
+    t.annotate.undo();
+    near(noteAt(t, n, 'b'), ON_B);
+    expect(t.measure.restoreMeasurement(removed)).toBe(false);
+    // Set back to where it was, the scan has still moved twice since the delete.
+    t.a.pickCrs(null, 'detected');
+    near(noteAt(t, n, 'b'), ON_B);
+    expect(t.measure.restoreMeasurement(removed)).toBe(false);
+  });
+
+  it('keeps the draft cleared last for Undo when it is on the scan that stays, and drops it on the one that moved', async () => {
+    for (const [id, at, back] of [['a', ON_A, true], ['b', ON_B, false]] as const) {
+      const t = await real([A, B]);
+      distance(t, 'b', ON_B);
+      t.measure.addPoint(sub(at, base(t.a, id)), t.a.clouds.get(id));
+      expect(t.measure.dropDraft()).toBe(true);
+      t.a.deps.scans.setActive('b');
+      t.a.pickCrs(32633);
+      t.measure.undoLastPoint();
+      expect(t.measure.drafting, id).toBe(back);
+      if (!back) continue;
+      t.measure.addPoint(add(sub(at, base(t.a, id)), [5, 0, 0]), t.a.clouds.get(id));
+      near(distanceAt(t, t.measure.getMeasurements().at(-1)!.id, id), at);
+    }
+  });
+
+  it('names the kept record when its scan is reloaded', async () => {
+    const t = await real([A, B]);
+    t.a.deps.scans.setActive('b');
+    const n = note(t, 'b', ON_B);
+    const m = distance(t, 'b', ON_B);
+    t.annotate.remove(n);
+    const removed = t.measure.removeMeasurement(m)!;
+    const released = stable(t.a, 'b');
+    expect(handOverLayerWork({ handOver: () => ({ kept: 'layer_kept', released }) }, t, 'x', 'b')).toBe(true);
+    t.annotate.undo();
+    expect(t.measure.restoreMeasurement(removed)).toBe(true);
+    expect(t.annotate.get(n)!.owner?.layerId).toBe('layer_kept');
+    expect(t.measure.getMeasurements()[0]).toMatchObject({ owner: { layerId: 'layer_kept' }, pickLayers: ['layer_kept'] });
+  });
+
+  it('leaves the next Undo on the edit made last', async () => {
+    const t = await real([A, B]);
+    note(t, 'b', ON_B);
+    noteEdit('classification', 'b');
+    t.a.deps.scans.setActive('b');
+    t.a.pickCrs(32633);
+    expect(t.annotate.canUndo).toBe(true);
+    expect(pickUndo(true, true)).toBe('classification');
+  });
+});
+
+describe('work deleted while its scan is the only one open', () => {
+  it('comes back as the work of that scan after another opens', async () => {
+    const t = await real([A]);
+    const n = note(t, 'a', ON_A);
+    const m = distance(t, 'a', ON_A);
+    t.annotate.remove(n);
+    const removed = t.measure.removeMeasurement(m)!;
+    await t.a.openStatic(B);
+    t.annotate.undo();
+    expect(t.measure.restoreMeasurement(removed)).toBe(true);
+    expect(t.annotate.get(n)!.owner?.layerId).toBe(stable(t.a, 'a'));
+    expect(t.measure.getMeasurements()[0]).toMatchObject({ owner: { layerId: stable(t.a, 'a') }, pickLayers: [stable(t.a, 'a')] });
+    t.a.removeStatic('a');
+    const doc = t.a.save();
+    expect(doc.annotations).toEqual([]);
+    expect(doc.measurements).toEqual([]);
+  });
+
+  it('comes back by redo as the work of that scan', async () => {
+    const t = await real([A]);
+    const n = note(t, 'a', ON_A);
+    t.annotate.undo();
+    await t.a.openStatic(B);
+    t.annotate.redo();
+    expect(t.annotate.get(n)!.owner?.layerId).toBe(stable(t.a, 'a'));
+  });
+
+  it('comes back as the work of that scan after a large scan opens beside it', async () => {
+    const t = await real([A]);
+    const n = note(t, 'a', ON_A);
+    const m = distance(t, 'a', ON_A);
+    t.annotate.remove(n);
+    const removed = t.measure.removeMeasurement(m)!;
+    await t.a.open(() => {});
+    t.annotate.undo();
+    expect(t.measure.restoreMeasurement(removed)).toBe(true);
+    expect(t.annotate.get(n)!.owner?.layerId).toBe(stable(t.a, 'a'));
+    expect(t.measure.getMeasurements()[0]!.owner?.layerId).toBe(stable(t.a, 'a'));
+  });
+
+  it('keeps the draft cleared last as the work of that scan', async () => {
+    const t = await real([A]);
+    t.measure.addPoint(sub(ON_A, base(t.a, 'a')), t.a.clouds.get('a'));
+    expect(t.measure.dropDraft()).toBe(true);
+    await t.a.openStatic(B);
+    t.measure.undoLastPoint();
+    t.measure.addPoint(add(sub(ON_A, base(t.a, 'a')), [5, 0, 0]), t.a.clouds.get('a'));
+    expect(t.measure.getMeasurements()[0]).toMatchObject({ owner: { layerId: stable(t.a, 'a') }, pickLayers: [stable(t.a, 'a')] });
+  });
+});

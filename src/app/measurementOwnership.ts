@@ -254,7 +254,8 @@ export function relabelWorkLayer(items: readonly RelabelableWork[], from: string
  */
 export function handOverLayerWork(
   identity: { handOver(from: string, to: string): { readonly kept: string; readonly released: string } | null },
-  stores: { readonly measure: { getMeasurements(): RelabelableWork[] }; readonly annotate: { getAnnotations(): RelabelableWork[] } } | null | undefined,
+  /** `heldWork` is the work an undo brings back. */
+  stores: { readonly measure: { getMeasurements(): RelabelableWork[]; heldWork?(): RelabelableWork[] }; readonly annotate: { getAnnotations(): RelabelableWork[]; heldWork?(): RelabelableWork[] } } | null | undefined,
   fromViewerId: string,
   toViewerId: string,
   rows?: { handOverLayer(from: string, to: string, stableId: string | null): void } | null,
@@ -272,8 +273,8 @@ export function handOverLayerWork(
     if (v.clipScans) v.clipScans = v.clipScans.map((s) => (s.layerId === ids.released ? { ...s, layerId: ids.kept } : s));
   }
   if (stores && ids.released !== ids.kept) {
-    relabelWorkLayer(stores.measure.getMeasurements(), ids.released, ids.kept);
-    relabelWorkLayer(stores.annotate.getAnnotations(), ids.released, ids.kept);
+    relabelWorkLayer([...stores.measure.getMeasurements(), ...(stores.measure.heldWork?.() ?? [])], ids.released, ids.kept);
+    relabelWorkLayer([...stores.annotate.getAnnotations(), ...(stores.annotate.heldWork?.() ?? [])], ids.released, ids.kept);
   }
   return true;
 }

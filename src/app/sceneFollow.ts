@@ -4,13 +4,14 @@
  * Both hold scene coordinates, which are local to the origin a scan is drawn
  * from. Each belongs to the scan that was current when it was last set: the
  * streamed scan while one is open, else the active layer; one that a saved view
- * or a session restored belongs to the scan it was saved on, and one made from a
- * box measurement to the scan its corners were picked on. The scan and its
+ * or a session restored belongs to the scan it was saved on, one made from a
+ * box measurement to the scan its corners were picked on, and a camera that went
+ * to a note, a measurement or a result to the scan of that item. The scan and its
  * origin are kept, also while the scan is closed. When the scan is drawn from
  * another origin, or its file opens again, the camera and the clip box are moved
- * by the difference. Another scan that moves leaves them where they are. A clip
- * box with corners on several scans moves when they all move alike; else it
- * stays, and a message says so.
+ * by the difference. Another scan that moves leaves them where they are. On
+ * several scans they move when all of those move alike; else they stay, and a
+ * message says so for the clip box.
  */
 import type { Viewer } from '../render/Viewer';
 import type { BoxBounds } from '../render/measure/geometry';
@@ -32,7 +33,7 @@ interface Held {
   read(viewer: Viewer): readonly number[] | null;
   move(viewer: Viewer, d: Vec3): void;
   seen: readonly number[] | null;
-  /** More than one only for a clip box with corners on several scans. */
+  /** More than one for a clip box with corners on several scans, or a camera that went to a measurement on several. */
   on: readonly Scan[];
 }
 
@@ -68,6 +69,12 @@ export interface SceneFollow {
    * the camera on it. Without `layerIds` it only frames the camera on the clip box.
    */
   place(viewer: Viewer, set: () => void, layerIds?: readonly string[]): void;
+  /**
+   * Run `set`, which moves the camera to an item on the scans `ids` name, by
+   * record id or, for a scan with no record, by viewer id. With no known scan
+   * among them the camera is on the current one.
+   */
+  aim(viewer: Viewer, set: () => void, ids: readonly string[]): void;
   /** The scans the camera and the clip box are on. */
   scans(viewer: Viewer): SceneScans;
   /** Every scan is closed: the camera and the clip box are on none. */
@@ -132,6 +139,9 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
     return { id: open?.id ?? r.layerId, at: recordBase(r), record: r };
   };
 
+  /** A scan that is not known, so that nothing on it is moved. */
+  const unknown = (id: string): Scan => ({ id: `closed ${id}`, at: [0, 0, 0], record: null });
+
   const follow = (viewer: Viewer, on: { readonly camera?: readonly Scan[]; readonly clip?: readonly Scan[] } = {}): void => {
     const { scans, now } = openScans(viewer);
     const setOn = current ?? now;
@@ -181,11 +191,18 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
       follow(viewer);
       const before = camera.read(viewer);
       set();
-      const on = layerIds?.map((id) => known.get(id) ?? { id: `closed ${id}`, at: [0, 0, 0] as const, record: null });
+      const on = layerIds?.map((id) => known.get(id) ?? unknown(id));
       const framed = !!before && !alike(camera.read(viewer)!, before);
       const { scans } = openScans(viewer);
       const target = (on ?? clip.on).filter((s) => continued(s, scans) !== undefined);
       follow(viewer, { clip: on, camera: framed ? target.slice(0, 1) : [] });
+    },
+    aim(viewer, set, ids) {
+      follow(viewer);
+      const { scans } = openScans(viewer);
+      const on = ids.map((id) => known.get(id) ?? scans.find((s) => s.id === id));
+      set();
+      follow(viewer, on.some((s) => s) ? { camera: on.map((s, k) => s ?? unknown(ids[k]!)) } : {});
     },
     scans(viewer) {
       follow(viewer);

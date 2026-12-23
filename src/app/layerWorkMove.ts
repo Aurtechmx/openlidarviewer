@@ -5,8 +5,10 @@
  * coordinate system places it in the shared frame. Measurements, annotations
  * and saved views are local to that origin, so they are moved by the change
  * whenever the origin changes, and their survey positions stay. The move is a
- * float64 shift. The work of a layer that closed moves when its file opens
- * again, and names the record it is open under then. The camera and the clip
+ * float64 shift. The annotations an undo or a redo step holds move with the
+ * list. A deleted measurement on a layer that moved is not brought back by an
+ * Undo; one on another layer is. The work of a layer that closed moves when its
+ * file opens again, and names the record it is open under then. The camera and the clip
  * box are moved by `sceneFollow.ts`.
  */
 import type { Viewer } from '../render/Viewer';
@@ -74,8 +76,11 @@ export function moveLayerWork(moved: readonly MovedLayer[], deps: LayerWorkMoveD
   /** The work a layer left goes on the record its file is open under. */
   const renamedOf = (x: Measurement | Annotation): string[] =>
     [...new Set([...ownerIdsOf(x), ...(x.owner?.layerId ? [x.owner.layerId] : [])])].filter((id) => (by.get(id)?.record.layerId ?? id) !== id);
-  const rename = <T extends Measurement | Annotation>(x: T): T => {
-    for (const was of renamedOf(x)) {
+  const rename = <T extends Measurement | Annotation>(item: T): T => {
+    const from = renamedOf(item);
+    if (from.length === 0) return item;
+    const x = { ...item };
+    for (const was of from) {
       const { layerId } = by.get(was)!.record;
       relabelWorkLayer([x], was, layerId);
       if (!isPreviewRecord(layerId)) { if (x.owner?.layerId === layerId) x.owner = { ...x.owner, frame: 'project' }; }
@@ -100,18 +105,18 @@ export function moveLayerWork(moved: readonly MovedLayer[], deps: LayerWorkMoveD
     const { d, record } = by.get(id)!;
     return rename(shiftMeasurement(owned(m, id), d, record.upAxis === 'y' ? 'y' : 'z'));
   });
-  if (changed) measure.loadMeasurements(measurements);
-  // A deleted measurement did not move with its layer.
-  else if ([...by.values()].some((m) => !alike(m.d, [0, 0, 0]))) measure.forgetRemoved();
-  changed = false;
-  const annotations = annotate.getAnnotations().map((a) => {
+  const elsewhere = new Set([...by].filter(([id, m]) => !alike(m.d, [0, 0, 0]) || m.record.layerId !== id).map(([id]) => id));
+  /** Whether a layer the work is on moved, or is open under another record. Work that names none may be on any layer. */
+  const displaced = (x: Measurement): boolean => {
+    const ids = ownerIdsOf(x);
+    if (ids.length === 0) return sole ? elsewhere.has(sole) : elsewhere.size > 0;
+    return ids.some((id) => elsewhere.has(id));
+  };
+  measure.layersMoved(changed ? measurements : null, displaced);
+  annotate.moveAnnotations((a) => {
     const id = noteLayer(a) ?? layerOf(ownerIdsOf(a));
-    changed = changed || id !== undefined || renamedOf(a).length > 0;
     return rename(id === undefined ? a : shiftAnnotation(owned(a, id), by.get(id)!.d));
   });
-  if (changed) annotate.loadAnnotations(annotations);
-  // An undo step must not bring a note back at the place its layer was drawn before.
-  else annotate.forgetHistoryOf(isOn);
   // A view keeps the origins its camera and its clip box are drawn from in its records.
   let boxesLeft = 0;
   const drawnAs = (s: SessionLayerRecord): SessionLayerRecord => by.get(s.layerId)?.record ?? s;

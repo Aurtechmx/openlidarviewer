@@ -427,9 +427,36 @@ export class AnnotationController {
     this._isLoaded = isLoaded;
   }
 
-  /** Give every annotation without an owner this one (its layer is being retired). */
+  /** Give every annotation without an owner this one, those an undo or redo brings back included. */
   claimUnowned(layerId: string): void {
-    for (const a of this._annotations) if (!a.owner) a.owner = { layerId, frame: 'project' };
+    for (const a of [...this._annotations, ...this.heldWork()]) if (!a.owner) a.owner = { layerId, frame: 'project' };
+  }
+
+  /** The annotations an undo or a redo step holds. */
+  heldWork(): Annotation[] {
+    return [...this._undoStack, ...this._redoStack].flat();
+  }
+
+  /**
+   * Replace each annotation by what `move` returns for it, in the list and in
+   * every undo and redo step, so that a step brings a note back where its layer
+   * is drawn. This is no edit: the next global Undo stays on the edit made last.
+   */
+  moveAnnotations(move: (a: Annotation) => Annotation): void {
+    const to = new Map<Annotation, Annotation>();
+    const all = (list: readonly Annotation[]): Annotation[] => list.map((a) => {
+      if (!to.has(a)) to.set(a, move(a));
+      return to.get(a)!;
+    });
+    this._undoStack = this._undoStack.map(all);
+    this._redoStack = this._redoStack.map(all);
+    const list = all(this._annotations);
+    if (list.every((a, i) => a === this._annotations[i])) return;
+    this.closeEditor();
+    this._annotations = list;
+    this._selectedId = null;
+    this._sync();
+    this._suppress(() => this._emit());
   }
 
   /**

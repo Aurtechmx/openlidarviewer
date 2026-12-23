@@ -43,6 +43,7 @@ import type { AppContext } from './appContext';
 import { createDrawnLayers, type DrawnLayer, type MovedLayer } from './drawnLayers';
 import { createSceneFollow, type SceneFollowDeps, type SceneScans } from './sceneFollow';
 import { openLayerRecord } from './sessionViewFrame';
+import { ownerIdsOf } from './measurementOwnership';
 import { streamRecordOf } from '../io/previewRecord';
 export { handOverLayer, moveLayerWork } from './layerWorkMove';
 import { sceneOriginFor, type ProjectFrameService, type ProjectFrameLayer } from './projectFrame';
@@ -136,6 +137,10 @@ export interface LayerService {
   followScene(on?: SceneScans): void;
   /** Run `set`, which sets the clip box on the scans `layerIds` name, or with none frames the camera on the clip box. */
   placeScene(set: () => void, layerIds?: readonly string[]): void;
+  /** Run `set`, which moves the camera to an item on the scans `ids` name. */
+  placeCamera(set: () => void, ids: readonly string[]): void;
+  /** Move the camera to an annotation, on the scan the annotation is on. */
+  jumpToNote(id: string): void;
   /** The scans the camera and the clip box are on. */
   sceneScans(): SceneScans;
 }
@@ -583,6 +588,16 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
     if (viewer && sceneFollow) sceneFollow.place(viewer, set, layerIds);
     else set();
   }
+  function placeCamera(set: () => void, ids: readonly string[]): void {
+    const viewer = getViewer() as Viewer | null;
+    if (viewer && sceneFollow) sceneFollow.aim(viewer, set, ids);
+    else set();
+  }
+  function jumpToNote(id: string): void {
+    const viewer = getViewer();
+    const note = viewer.annotate.get(id);
+    placeCamera(() => viewer.jumpToAnnotation(id), note ? ownerIdsOf(note) : []);
+  }
   function sceneScans(): SceneScans {
     const viewer = getViewer() as Viewer | null;
     return viewer ? sceneFollow?.scans(viewer) ?? {} : {};
@@ -702,7 +717,7 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
   }
 
   const placementOf = (id: string) => lastPlacement.get(id) ?? null;
-  return { buildLayerInfos, applyVisibility, refreshIntensityExtent, refreshCrsFlags, setVisible, toggleSolo, soloOnly, placementOf, followScene, placeScene, sceneScans };
+  return { buildLayerInfos, applyVisibility, refreshIntensityExtent, refreshCrsFlags, setVisible, toggleSolo, soloOnly, placementOf, followScene, placeScene, placeCamera, jumpToNote, sceneScans };
 }
 
 /** The declared vertical linear-unit name, or null when the CRS carries none. */

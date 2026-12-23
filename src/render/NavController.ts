@@ -597,10 +597,13 @@ export class NavController {
     return { position: [p.x, p.y, p.z], target: [t.x, t.y, t.z] };
   }
 
-  /** The viewpoint a running glide ends at, or the current one. */
+  /** The viewpoint a running glide ends at, or the current one: the same value while it runs and at its end. */
   getGoal(): CameraPose {
     if (!this._tween) return this.getPose();
-    const { toPos: p, toTarget: t } = this._tween;
+    const { toPos: p, toTarget } = this._tween;
+    // Walk and fly have no pivot: their target is the point one unit ahead (`_currentLookTarget`).
+    const pivot = this._mode === 'orbit' || this._mode === 'pan';
+    const t = pivot ? toTarget : toTarget.clone().sub(p).normalize().add(p);
     return { position: [p.x, p.y, p.z], target: [t.x, t.y, t.z] };
   }
 

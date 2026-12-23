@@ -146,7 +146,7 @@ describe('Undo of a delete', () => {
     measure.addPoint([1, 0, 0]);
     const removed = measure.removeMeasurement(measure.getMeasurements()[0].id)!;
     const viewer = {
-      measure, annotate: { getAnnotations: () => [], settleCard: () => {}, forgetHistoryOf: () => {}, loadAnnotations: () => {} }, clouds: () => ['a'], streamingCloud: null,
+      measure, annotate: { getAnnotations: () => [], settleCard: () => {}, moveAnnotations: () => {} }, clouds: () => ['a'], streamingCloud: null,
       getCloud: () => ({ sourceOrigin: [100, 0, 0], sourceFormat: 'las' }), layerProjectOffset: () => null,
     } as unknown as Parameters<typeof moveLayerWork>[1]['viewer'];
     const identity = { recordFor: () => ({ layerId: 'layer_a', fingerprint: 'f', displayName: 'a.las' }) };

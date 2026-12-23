@@ -127,4 +127,19 @@ describe('NavController.moveBy', () => {
     nav.update(1 / 60);
     expect(nav.getGoal()).toEqual({ position: [100, 0, 0], target: [1, 2, 3] });
   });
+
+  it.each(['orbit', 'walk', 'fly'] as const)('gives the same goal in %s mode while a glide runs and at its end', (mode) => {
+    const { nav } = makeNav(false);
+    nav.setMode(mode);
+    nav.focusOn(new THREE.Vector3(50, 60, 2));
+    const goal = nav.getGoal();
+    nav.update(1 / 60);
+    expect(nav.isTweening).toBe(true);
+    expect(nav.getGoal()).toEqual(goal);
+    for (let i = 0; i < 120 && nav.isTweening; i += 1) nav.update(1 / 60);
+    expect(nav.isTweening).toBe(false);
+    const rest = nav.getGoal();
+    rest.position.forEach((c, i) => expect(c).toBeCloseTo(goal.position[i]!, 7));
+    rest.target.forEach((c, i) => expect(c).toBeCloseTo(goal.target[i]!, 7));
+  });
 });

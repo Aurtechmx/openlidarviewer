@@ -73,6 +73,8 @@ export interface ActionRegistryDeps {
   observatoryEntry: ObservatoryEntryDeps;
   runFillUnclassified: () => Promise<void>;
   runTool: (tool: SceneTool) => void;
+  /** Run `set`, which frames the camera on the clip box, on the scan of the box. */
+  placeScene?: (set: () => void) => void;
   /** Open a tool's page without toggling the tool. */
   openToolPage?: (page: 'measure') => void;
   buildCurrentStoryInputs: () => ScanStoryInputs;
@@ -125,7 +127,7 @@ export function buildActionRegistry(deps: ActionRegistryDeps): Action[] {
     runFillUnclassified: deps.runFillUnclassified,
     showLassoToast: deps.showLassoToast,
     showToolHint: deps.showToolHint,
-    runTool: deps.runTool,
+    runTool: deps.runTool, placeScene: deps.placeScene,
     hasScan: deps.hasScan,
     openToolPage: deps.openToolPage,
   });
