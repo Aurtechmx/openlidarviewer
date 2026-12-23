@@ -1,0 +1,391 @@
+{
+ "protocolId": "PROTO-VVA-P95-R-QUANTILE",
+ "probability": 0.95,
+ "holdout": [
+  {
+   "id": "H-LA03",
+   "source": "OLV-DS-054-SCANCMP-LA03",
+   "upAxis": "z",
+   "cell": 10,
+   "cols": 11,
+   "rows": 15,
+   "gridOrigin": [
+    -744320.00005,
+    -1036320.00005
+   ],
+   "origin": [
+    -744270,
+    -1036245,
+    310
+   ],
+   "horizontalUnitToMetres": 1,
+   "verticalUnitToMetres": 1,
+   "tests": 421,
+   "roundingBoundM": 0.0000246
+  },
+  {
+   "id": "H-ESTONIA",
+   "source": "EST-ELB-TAVA-2020",
+   "upAxis": "z",
+   "cell": 4,
+   "cols": 8,
+   "rows": 8,
+   "gridOrigin": [
+    59.995,
+    59.995
+   ],
+   "origin": [
+    74,
+    74,
+    10
+   ],
+   "horizontalUnitToMetres": 1,
+   "verticalUnitToMetres": 1,
+   "tests": 287,
+   "roundingBoundM": 0.0000136
+  },
+  {
+   "id": "H-FOOT-YUP",
+   "source": "generated",
+   "upAxis": "y",
+   "cell": 10,
+   "cols": 12,
+   "rows": 10,
+   "gridOrigin": [
+    7000,
+    9000
+   ],
+   "origin": [
+    7000,
+    9000,
+    40
+   ],
+   "horizontalUnitToMetres": 0.3048,
+   "verticalUnitToMetres": 0.3048,
+   "tests": 100,
+   "roundingBoundM": 0.00000772
+  },
+  {
+   "id": "H-N1",
+   "source": "generated",
+   "upAxis": "z",
+   "cell": 2,
+   "cols": 8,
+   "rows": 8,
+   "gridOrigin": [
+    500,
+    800
+   ],
+   "origin": [
+    500,
+    800,
+    100
+   ],
+   "horizontalUnitToMetres": 1,
+   "verticalUnitToMetres": 1,
+   "tests": 1,
+   "roundingBoundM": 1.43e-7
+  },
+  {
+   "id": "H-N2",
+   "source": "generated",
+   "upAxis": "z",
+   "cell": 2,
+   "cols": 8,
+   "rows": 8,
+   "gridOrigin": [
+    500,
+    800
+   ],
+   "origin": [
+    500,
+    800,
+    100
+   ],
+   "horizontalUnitToMetres": 1,
+   "verticalUnitToMetres": 1,
+   "tests": 2,
+   "roundingBoundM": 3.89e-7
+  },
+  {
+   "id": "H-N3",
+   "source": "generated",
+   "upAxis": "z",
+   "cell": 2,
+   "cols": 8,
+   "rows": 8,
+   "gridOrigin": [
+    500,
+    800
+   ],
+   "origin": [
+    500,
+    800,
+    100
+   ],
+   "horizontalUnitToMetres": 1,
+   "verticalUnitToMetres": 1,
+   "tests": 3,
+   "roundingBoundM": 5.56e-7
+  },
+  {
+   "id": "H-N5-TIES",
+   "source": "generated",
+   "upAxis": "z",
+   "cell": 2,
+   "cols": 8,
+   "rows": 8,
+   "gridOrigin": [
+    500,
+    800
+   ],
+   "origin": [
+    500,
+    800,
+    100
+   ],
+   "horizontalUnitToMetres": 1,
+   "verticalUnitToMetres": 1,
+   "tests": 5,
+   "roundingBoundM": 0.00000183
+  },
+  {
+   "id": "H-N19",
+   "source": "generated",
+   "upAxis": "z",
+   "cell": 2,
+   "cols": 8,
+   "rows": 8,
+   "gridOrigin": [
+    500,
+    800
+   ],
+   "origin": [
+    500,
+    800,
+    100
+   ],
+   "horizontalUnitToMetres": 1,
+   "verticalUnitToMetres": 1,
+   "tests": 19,
+   "roundingBoundM": 0.00000187
+  },
+  {
+   "id": "H-N20",
+   "source": "generated",
+   "upAxis": "z",
+   "cell": 2,
+   "cols": 8,
+   "rows": 8,
+   "gridOrigin": [
+    500,
+    800
+   ],
+   "origin": [
+    500,
+    800,
+    100
+   ],
+   "horizontalUnitToMetres": 1,
+   "verticalUnitToMetres": 1,
+   "tests": 20,
+   "roundingBoundM": 0.00000202
+  },
+  {
+   "id": "H-N21",
+   "source": "generated",
+   "upAxis": "z",
+   "cell": 2,
+   "cols": 8,
+   "rows": 8,
+   "gridOrigin": [
+    500,
+    800
+   ],
+   "origin": [
+    500,
+    800,
+    100
+   ],
+   "horizontalUnitToMetres": 1,
+   "verticalUnitToMetres": 1,
+   "tests": 21,
+   "roundingBoundM": 0.00000204
+  },
+  {
+   "id": "H-N41",
+   "source": "generated",
+   "upAxis": "z",
+   "cell": 2,
+   "cols": 8,
+   "rows": 8,
+   "gridOrigin": [
+    500,
+    800
+   ],
+   "origin": [
+    500,
+    800,
+    100
+   ],
+   "horizontalUnitToMetres": 1,
+   "verticalUnitToMetres": 1,
+   "tests": 41,
+   "roundingBoundM": 0.00000213
+  }
+ ],
+ "checkpoint": [
+  {
+   "id": "C-COCONINO",
+   "source": "USGS AZ_CoconinoUSFS_2019_B19 checkpoints",
+   "cell": 5,
+   "cols": 12,
+   "rows": 5,
+   "origin": [
+    431000,
+    3891000,
+    2000
+   ],
+   "figures": [
+    {
+     "group": "pooled",
+     "n": 58
+    },
+    {
+     "group": "NVA",
+     "n": 38
+    },
+    {
+     "group": "VVA",
+     "n": 20
+    }
+   ]
+  },
+  {
+   "id": "C-N20",
+   "source": "generated",
+   "cell": 5,
+   "cols": 12,
+   "rows": 2,
+   "origin": [
+    431000,
+    3891000,
+    2100
+   ],
+   "figures": [
+    {
+     "group": "pooled",
+     "n": 20
+    }
+   ]
+  },
+  {
+   "id": "C-N21",
+   "source": "generated",
+   "cell": 5,
+   "cols": 12,
+   "rows": 2,
+   "origin": [
+    431000,
+    3891000,
+    2100
+   ],
+   "figures": [
+    {
+     "group": "pooled",
+     "n": 21
+    }
+   ]
+  },
+  {
+   "id": "C-N39",
+   "source": "generated",
+   "cell": 5,
+   "cols": 12,
+   "rows": 4,
+   "origin": [
+    431000,
+    3891000,
+    2100
+   ],
+   "figures": [
+    {
+     "group": "pooled",
+     "n": 39
+    }
+   ]
+  },
+  {
+   "id": "C-N41",
+   "source": "generated",
+   "cell": 5,
+   "cols": 12,
+   "rows": 4,
+   "origin": [
+    431000,
+    3891000,
+    2100
+   ],
+   "figures": [
+    {
+     "group": "pooled",
+     "n": 41
+    }
+   ]
+  },
+  {
+   "id": "C-N137",
+   "source": "generated",
+   "cell": 5,
+   "cols": 12,
+   "rows": 12,
+   "origin": [
+    431000,
+    3891000,
+    2100
+   ],
+   "figures": [
+    {
+     "group": "pooled",
+     "n": 137
+    }
+   ]
+  },
+  {
+   "id": "C-N40-TIES",
+   "source": "generated",
+   "cell": 5,
+   "cols": 12,
+   "rows": 4,
+   "origin": [
+    431000,
+    3891000,
+    2100
+   ],
+   "figures": [
+    {
+     "group": "pooled",
+     "n": 40
+    }
+   ]
+  },
+  {
+   "id": "C-N100-EXCLUDED",
+   "source": "generated",
+   "cell": 5,
+   "cols": 12,
+   "rows": 9,
+   "origin": [
+    431000,
+    3891000,
+    2100
+   ],
+   "figures": [
+    {
+     "group": "pooled",
+     "n": 100
+    }
+   ]
+  }
+ ]
+}

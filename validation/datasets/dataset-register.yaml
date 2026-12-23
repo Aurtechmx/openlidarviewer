@@ -15,7 +15,7 @@
 # committed to this repository. Those two requirements collide: for a dataset
 # that is not in the tree, a verifier reading a recorded hash cannot tell
 # whether the file is missing by accident or was never meant to be here.
-# `storage` states the intent, so the two cases separate cleanly:
+# `storage` states the intent, so the cases separate cleanly:
 #   committed:  the bytes are in this repository at `localPath`. The verifier
 #               recomputes the hash and fails on drift, and fails if the file
 #               is absent.
@@ -23,8 +23,11 @@
 #               outside the tree. The recorded hash is what they must match;
 #               no local file is expected, so absence is not an error.
 #   restricted: access is limited and the bytes were deliberately not
-#               retrieved here. `sourceSha256: not-fetched` is legal for this
-#               case and for this case only.
+#               retrieved here. `sourceSha256: not-fetched` is legal here.
+#   planned:    an open file that a frozen protocol names and that nobody has
+#               fetched for this project. `sourceSha256: not-fetched` and
+#               `acquisitionDate: not-acquired` are required, and a study that
+#               states an outcome cannot cite the record.
 # Without the field, "hash recorded, file absent" is ambiguous, and a verifier
 # has to choose between passing real breakage and failing correct records.
 #
@@ -4148,3 +4151,207 @@ datasets:
     knownLimitations: "Synthetic. A tilted plane on a 4 x 4 grid of 2 m cells, with one cell left without an eligible return. Expected rows for 2 m spacing in survey and local coordinates are in expected/, and check.py selects them again from the LAS file. No vertical datum is recorded. Tests the selection rules, not terrain accuracy."
     storage: committed
     localPath: tests/fixtures/ground-points/survey.las
+
+  # ── Inputs of the measurement, P95, volume and contour comparisons ─────────
+  # Each file mixes generated values with values copied or derived from a
+  # licensed source. `citation` names each source, its licence and its credit.
+  - datasetId: OLV-DS-140-MEAS-PICKS
+    title: "Picked points for distance, height, angle and box figures: 69 cases in five unit and axis frames"
+    sourceUrl: validation/cross-implementation/meas-picks/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.fixture.mjs
+    landingPage: docs/project/THIRD_PARTY_NOTICES.md
+    licence: "AGPL-3.0-only AND CC-BY-4.0"
+    licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
+    redistribution: attribution-required
+    acquisitionDate: 2026-12-22
+    sourceSha256: b71926808747cd31c6f4b885531dcdedc329874c3df150ae3a147203513f9a1b
+    sourceBytes: 7382
+    format: csv
+    pointCount: 158
+    sensorType: synthetic
+    capturePlatform: none-synthetic
+    captureDate: not-applicable
+    horizontalCrs: per-frame
+    verticalCrs: per-frame
+    horizontalUnits: metre
+    verticalUnits: metre
+    nominalDensity: not-applicable
+    terrainClasses: [not-applicable]
+    landCoverClasses: [not-applicable]
+    containsIndependentCheckpoints: false
+    checkpointSource: not-applicable
+    checkpointUseRestriction: not-applicable
+    evidenceRole: fixture
+    dataOwner: "OpenLiDARViewer contributors (cases); Hrdina, Marek, Czech University of Life Sciences Prague (LA03-M points)"
+    citation: "OpenLiDARViewer picked-point fixture, written by PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.fixture.mjs. The 25 LA03-M cases copy 56 records, unchanged, of Hrdina, M. LiDAR Scanners Comparison - Point Clouds, LA03mapry.laz. Zenodo. https://doi.org/10.5281/zenodo.15421291 (OLV-DS-054-SCANCMP-LA03, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/)."
+    knownLimitations: "Mixed fixture, recorded as synthetic because the register holds one sensor type per record. pointCount counts the vertices of the 69 cases. The register fields say metre, but vertices are in the units of each frame: metres, US survey feet, metres with US survey foot heights, and a Y-up mesh in international feet with metre heights. PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.frames.json (sha256 446751991a789bb7bf47191d235f7f711c09f0692a11833e0408e24f6a658bdb) names the units and the axis. The points are chosen for arithmetic checks and are not a surface."
+    storage: committed
+    localPath: validation/cross-implementation/meas-picks/PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.cases.csv
+    controlPointIds: []
+    checkpointIds: []
+  - datasetId: OLV-DS-150-VVA-P95-RESIDUAL-CASES
+    title: "Hold-out and checkpoint cases for the 95th percentile of absolute residuals: 11 hold-out and 8 checkpoint cases"
+    sourceUrl: validation/cross-implementation/vva-p95/PROTO-VVA-P95-R-QUANTILE-make-fixture.mjs
+    landingPage: docs/project/THIRD_PARTY_NOTICES.md
+    licence: "AGPL-3.0-only AND CC-BY-4.0"
+    licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
+    redistribution: attribution-required
+    acquisitionDate: 2026-12-22
+    sourceSha256: 1c2bce0030cd86fb6c74670afcbce5201593d18457f6ec678d972ff7edc6f662
+    sourceBytes: 199630
+    format: csv
+    pointCount: 5038
+    sensorType: synthetic
+    capturePlatform: none-synthetic
+    captureDate: not-applicable
+    horizontalCrs: per-case
+    verticalCrs: per-case
+    horizontalUnits: metre
+    verticalUnits: metre
+    nominalDensity: not-applicable
+    terrainClasses: [forest-floor, flat, rolling]
+    landCoverClasses: [not-stated]
+    containsIndependentCheckpoints: false
+    checkpointSource: not-applicable
+    checkpointUseRestriction: not-applicable
+    evidenceRole: fixture
+    dataOwner: "OpenLiDARViewer contributors (generated cases); Hrdina, Marek, Czech University of Life Sciences Prague (H-LA03); Estonian Land and Spatial Development Board (H-ESTONIA); U.S. Geological Survey (C-COCONINO)"
+    citation: "OpenLiDARViewer P95 fixture, written by PROTO-VVA-P95-R-QUANTILE-make-fixture.mjs. H-LA03 copies 2,000 points of Hrdina, M. LiDAR Scanners Comparison - Point Clouds, LA03mapry.laz. Zenodo. https://doi.org/10.5281/zenodo.15421291 (OLV-DS-054-SCANCMP-LA03, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). H-ESTONIA copies 1,934 last returns, in local crop coordinates, of Estonian Land and Spatial Development Board (Maa-amet), National LiDAR 2020, tile 568539. https://doi.org/10.5281/zenodo.19232743 (EST-ELB-TAVA-2020, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). C-COCONINO takes 58 surveyed checkpoint heights from U.S. Geological Survey, 2020, AZ_CoconinoUSFS_2019_B19, 3D Elevation Program (USGS-COCONINO-B1-2019, public domain), with plan positions replaced by positions on a small grid."
+    knownLimitations: "Mixed fixture, recorded as synthetic because the register holds one sensor type per record. The hash and pointCount describe the hold-out points. The companion files are PROTO-VVA-P95-R-QUANTILE-cases.json (sha256 9cd37ffa36b434547afee3e759f81516b5cb89e34a52dc2dcc4f34a122a8642b), -checkpoints.csv (462 checkpoints, sha256 68e0ca56de458cf8bcfe98ac12fab7125ed41508832249ef47267157e23606c7) and -checkpoint-terrain.csv (460 cells, sha256 3bc2cef5cbd1c9f656b4a06fcf2466da52d8636bba5aa259f34e609c7da85258). The register fields say metre, but H-FOOT-YUP is Y-up in international feet. H-LA03 is in EPSG:5514; the other cases use local or placeholder grids. The Coconino terrain heights are those of the OpenLiDARViewer DTM in validation/terrain-field/coconino/coconino-checkpoint-results.csv, not of the survey. The surveyed heights are real but sit at replaced positions, so the set is not recorded as independent checkpoints. It tests the statistic and supports no accuracy figure."
+    storage: committed
+    localPath: validation/cross-implementation/vva-p95/PROTO-VVA-P95-R-QUANTILE-holdout-points.csv
+    controlPointIds: []
+    checkpointIds: []
+  - datasetId: OLV-DS-151-VOL-CELL-PRISM-CLOUDS
+    title: "Six point clouds with footprints for the area-weighted median-cell volume"
+    sourceUrl: validation/cross-implementation/volume-cell-prism/PROTO-VOL-CELL-PRISM-GEOS-make-fixture.mjs
+    landingPage: docs/project/THIRD_PARTY_NOTICES.md
+    licence: "AGPL-3.0-only AND CC-BY-4.0"
+    licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
+    redistribution: attribution-required
+    acquisitionDate: 2026-12-22
+    sourceSha256: 975d5fae22f6efc8ac397806db24818f864f72ebd2bb2d70713e66c36fac096c
+    sourceBytes: 147813
+    format: csv
+    pointCount: 4301
+    sensorType: synthetic
+    capturePlatform: none-synthetic
+    captureDate: not-applicable
+    horizontalCrs: per-case
+    verticalCrs: per-case
+    horizontalUnits: metre
+    verticalUnits: metre
+    nominalDensity: not-applicable
+    terrainClasses: [forest-floor, flat, rolling, stepped-pile, planar-tilt]
+    landCoverClasses: [not-stated]
+    containsIndependentCheckpoints: false
+    checkpointSource: not-applicable
+    checkpointUseRestriction: not-applicable
+    evidenceRole: fixture
+    dataOwner: "OpenLiDARViewer contributors (generated cases); Hrdina, Marek, Czech University of Life Sciences Prague (V-LA03); Estonian Land and Spatial Development Board (V-ESTONIA)"
+    citation: "OpenLiDARViewer volume fixture, written by PROTO-VOL-CELL-PRISM-GEOS-make-fixture.mjs. V-LA03 copies 305 points of Hrdina, M. LiDAR Scanners Comparison - Point Clouds, LA03mapry.laz. Zenodo. https://doi.org/10.5281/zenodo.15421291 (OLV-DS-054-SCANCMP-LA03, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/). V-ESTONIA copies 1,587 returns, in local crop coordinates, of Estonian Land and Spatial Development Board (Maa-amet), National LiDAR 2020, tile 568539. https://doi.org/10.5281/zenodo.19232743 (EST-ELB-TAVA-2020, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/)."
+    knownLimitations: "Mixed fixture, recorded as synthetic because the register holds one sensor type per record. The footprints, bases and units are in PROTO-VOL-CELL-PRISM-GEOS-cases.json (sha256 c012e7fa353afa24d8f95c8accbbfe76bbea5fbe94ea0c7bef6f664dd6fa7353). The register fields say metre, but V-CONCAVE-USFT has its plan in US survey feet with metre heights and V-YUP-FT is Y-up in international feet. V-LA03 is in EPSG:5514; the other cases use local or placeholder grids. Footprints were kept only where every cell holds a point and the curvature term is zero, so gap filling and curvature are not exercised. No true volume of a real pile is known."
+    storage: committed
+    localPath: validation/cross-implementation/volume-cell-prism/PROTO-VOL-CELL-PRISM-GEOS-points.csv
+    controlPointIds: []
+    checkpointIds: []
+  - datasetId: OLV-DS-170-CONTOUR-GENERALIZE-LINES
+    title: "Seventeen contour lines: five curves of known formula and twelve GDAL contours of a 40 x 40 m survey DTM"
+    sourceUrl: validation/cross-implementation/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.make-lines.py
+    landingPage: docs/project/THIRD_PARTY_NOTICES.md
+    licence: "AGPL-3.0-only AND CC-BY-4.0"
+    licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
+    redistribution: attribution-required
+    acquisitionDate: 2026-12-22
+    sourceSha256: d52df1715aed2c1d9326188857efe452ef71f996a8d283f4ab9061d7953a1b74
+    sourceBytes: 49779
+    format: other
+    pointCount: 1888
+    sensorType: synthetic
+    capturePlatform: none-synthetic
+    captureDate: not-applicable
+    horizontalCrs: per-scene
+    verticalCrs: per-scene
+    horizontalUnits: metre
+    verticalUnits: metre
+    nominalDensity: not-applicable
+    terrainClasses: [formula-curves, open-field]
+    landCoverClasses: [not-stated]
+    containsIndependentCheckpoints: false
+    checkpointSource: not-applicable
+    checkpointUseRestriction: not-applicable
+    evidenceRole: fixture
+    dataOwner: "OpenLiDARViewer contributors (curves); Hession, W., Lehmann, L., Resop, J., Chandel, A., Virginia Tech, distributed by OpenTopography (source of the terrain lines)"
+    citation: "OpenLiDARViewer contour line fixture, written by PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.make-lines.py. The twelve stream-terrain lines are gdal_contour lines at 0.5 m on validation/terrain-field/references/sl-field__published-dtm.asc, the 1 m mean of Hession, W., Lehmann, L., Resop, J., Chandel, A. (2026). Virginia Tech StREAM Lab Spring 2026 Drone Lidar Survey. Distributed by OpenTopography. https://doi.org/10.5069/G9NZ85W7 (OLV-DS-045-VT-STREAM-2026-PUBLISHED-DTM, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/)."
+    knownLimitations: "Mixed fixture, recorded as synthetic because the register holds one sensor type per record. pointCount counts line vertices, with the closing vertex of a ring. The stream-terrain scene is in EPSG:6346 with NAVD88 heights (EPSG:5703); the two curve scenes use placeholder coordinates. Terrain lines shorter than 12 m are left out, and the generator stops if a simplification decision on any line lies within 1e-5 m of a tie. The lines are not surveyed contours, so agreement on them says nothing about contour accuracy."
+    storage: committed
+    localPath: validation/cross-implementation/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS/PROTO-CONTOUR-GENERALIZE-GEOS-GRASS.input-lines.json
+    controlPointIds: []
+    checkpointIds: []
+
+  # ── Named in a frozen protocol, not fetched ────────────────────────────────
+  - datasetId: OLV-DS-160-ALLT-LORGY-GCD-PROJECT
+    title: "Allt Lorgy GCD project, DEMs and DEMs of difference, 2012 to 2016"
+    sourceUrl: https://researchdata.gla.ac.uk/947/
+    sourceUrlKind: page
+    landingPage: https://doi.org/10.5525/gla.researchdata.947
+    licence: CC-BY-4.0
+    licenceUrl: https://creativecommons.org/licenses/by/4.0/
+    redistribution: attribution-required
+    acquisitionDate: not-acquired
+    sourceSha256: not-fetched
+    sourceBytes: 216574611
+    format: other
+    pointCount: not-applicable
+    sensorType: derived-raster
+    capturePlatform: tripod
+    captureDate: unknown
+    horizontalCrs: unknown
+    verticalCrs: unknown
+    horizontalUnits: metre
+    verticalUnits: metre
+    nominalDensity: not-applicable
+    terrainClasses: [gravel-bed-river]
+    landCoverClasses: [not-stated]
+    containsIndependentCheckpoints: false
+    checkpointSource: not-applicable
+    checkpointUseRestriction: not-applicable
+    evidenceRole: oracle
+    dataOwner: "University of Glasgow"
+    citation: "Williams, R., Bangen, S., Gillies, E., Kramer, N., Moir, H. and Wheaton, J. (2020). Allt Lorgy River Restoration Scheme: Geomorphic Change Detection and Geomorphic Unit Mapping. University of Glasgow. https://doi.org/10.5525/gla.researchdata.947"
+    knownLimitations: "File GCD_project.zip. The DEMs are 0.2 m grids interpolated from total station and RTK GNSS surveys of 2012, September 2014 and October 2016, at mean densities of 0.1, 0.4 and 0.8 points per m2, so most cells are interpolated. CRS and vertical datum are not stated on the record page. Protocol: PROTO-CHANGE-GRASS-GCD-ALLT-LORGY."
+    storage: planned
+    controlPointIds: []
+    checkpointIds: []
+  - datasetId: OLV-DS-180-USGS-CONTRACTOR-CHECKPOINTS
+    title: "Contractor vertical accuracy checkpoints for 3DEP DEMs, Northern Gulf of Mexico and Atlantic coast, 2012 to 2020"
+    sourceUrl: https://www.sciencebase.gov/catalog/item/64b8833ed34e70357a2b56a0
+    sourceUrlKind: page
+    landingPage: https://doi.org/10.5066/P9DQM965
+    licence: CC0-1.0
+    licenceUrl: https://creativecommons.org/publicdomain/zero/1.0/
+    redistribution: permitted
+    acquisitionDate: not-acquired
+    sourceSha256: not-fetched
+    sourceBytes: 274948
+    format: other
+    pointCount: 5228
+    sensorType: ground-survey
+    capturePlatform: none-synthetic
+    captureDate: unknown
+    horizontalCrs: "NAD83 Albers Equal Area Conic"
+    verticalCrs: "EPSG:5703 NAVD88 height"
+    horizontalUnits: metre
+    verticalUnits: metre
+    nominalDensity: not-applicable
+    terrainClasses: [coastal-plain]
+    landCoverClasses: [non-vegetated, vegetated]
+    containsIndependentCheckpoints: true
+    checkpointSource: "Survey points collected by lidar contractors for project quality checks, compiled by the U.S. Geological Survey"
+    checkpointUseRestriction: none
+    evidenceRole: checkpoint-source
+    dataOwner: "U.S. Geological Survey"
+    citation: "Han, M., Enwright, N.M., Gesch, D.B., Stoker, J., Danielson, J.J., and Amante, C.J., 2024, Contractor vertical accuracy checkpoints for 3D Elevation Program digital elevation models in the Northern Gulf of Mexico and Atlantic coastal regions, 2012-2020: U.S. Geological Survey data release, https://doi.org/10.5066/P9DQM965."
+    knownLimitations: "File DEM_accuracy_by_QL_and_LC_Gulf_Atlantic.zip. The points are field surveys; capturePlatform reads none-synthetic because the register has no value for a ground survey. They are independent of the USGS DEMs, not of any OpenLiDARViewer surface. The release gives differences and no surface. Vegetated and non-vegetated come from a NOAA land-cover raster, not from the surveyors. 1,443 DEM values come from contractor DEMs. Protocol: PROTO-VVA-P95-USGS-CONTRACTOR-R."
+    storage: planned
+    controlPointIds: []
+    checkpointIds: []

@@ -91,12 +91,12 @@
           "enum": ["permitted", "attribution-required", "share-alike", "prohibited", "unknown"]
         },
         "acquisitionDate": {
-          "description": "When THIS project obtained or generated the bytes. Distinct from captureDate, which is when the sensor flew.",
+          "description": "When THIS project obtained or generated the bytes. Distinct from captureDate, which is when the sensor flew. `not-acquired` is legal only when storage is `planned`.",
           "type": "string",
-          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          "pattern": "^(\\d{4}-\\d{2}-\\d{2}|not-acquired)$"
         },
         "sourceSha256": {
-          "description": "SHA-256 of the exact bytes used. `not-fetched` is legal only for a record whose storage says the bytes were deliberately not retrieved.",
+          "description": "SHA-256 of the exact bytes used. `not-fetched` is legal only for a record whose storage is `restricted` or `planned`.",
           "type": "string",
           "pattern": "^([0-9a-f]{64}|not-fetched)$"
         },
@@ -184,9 +184,9 @@
           "minLength": 1
         },
         "storage": {
-          "description": "Whether the bytes are in this repository (`committed`), held outside it by whoever ran the study (`acquired`), or deliberately not retrieved because access is restricted (`restricted`). See the header comment in dataset-register.yaml for why this field has to exist.",
+          "description": "Whether the bytes are in this repository (`committed`), held outside it by whoever ran the study (`acquired`), deliberately not retrieved because access is restricted (`restricted`), or open and named in a frozen protocol but not fetched yet (`planned`). See the header comment in dataset-register.yaml for why this field has to exist.",
           "type": "string",
-          "enum": ["committed", "acquired", "restricted"]
+          "enum": ["committed", "acquired", "restricted", "planned"]
         },
         "localPath": {
           "description": "Repo-relative path to the committed bytes. Required when storage is `committed`, and the only way a verifier can recompute a checksum instead of trusting the recorded one.",

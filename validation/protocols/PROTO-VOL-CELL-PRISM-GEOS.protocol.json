@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "protocolId": "PROTO-VOL-CELL-PRISM-GEOS",
+  "example": false,
+  "title": "Fill, cut and net of the area-weighted median-cell volume against GEOS cell areas and numpy medians",
+  "question": "From the same raw coordinates and footprint, do the exported fill, cut and net of the polygon volume and the lasso stockpile agree with cell prisms built from GEOS areas and numpy medians within 0.01 m3, where every cell holds a point and the curvature term is zero?",
+  "recordWrittenOn": "2026-12-22",
+  "referenceTool": "GEOS through GDAL/OGR, with numpy",
+  "referenceVersion": "GDAL 3.13.3, GEOS 3.15.0, numpy 2.5.4",
+  "claims": [
+    {
+      "claimId": "VOL-POINT-SAMPLE",
+      "datasetIds": [
+        "OLV-DS-151-VOL-CELL-PRISM-CLOUDS"
+      ],
+      "parameterSetIds": [
+        "PS-VOL-PRISM-CHOSEN-BASE"
+      ],
+      "metrics": {
+        "toleranceAbs": 0.01,
+        "toleranceUnit": "cubic metre",
+        "minimumComparableCells": 18,
+        "requiredWithinToleranceFraction": 1
+      },
+      "toleranceDerivation": "A volume here is a sum of cell area times height above the base, so its error is at most the footprint area times the largest height error. The viewer holds recentred heights as float32, whose rounding is at most 2^-24 of the value; the reference works in double. One such rounding enters the cell median and one the base. The CSV export rounds to 0.001 m3, which adds 0.0005 m3. The fixture generator evaluates this for each case and writes it beside the case (roundingBoundM3); the largest is 0.0016 m3. In V-PLANE the stored heights are rounded to 1e-6, so the second differences are not exactly zero; that adds less than 0.0004 m3, by the arithmetic in the notes. Clipping and area arithmetic in double add less than 1e-6 m3. The generator refuses points that float32 storage could move across a cell or footprint edge. 0.01 m3 is about six times the largest bound.",
+      "freeze": {
+        "status": "preregistered",
+        "on": "2026-12-22",
+        "witnessCommit": "0000000",
+        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree. 0000000 stands for that commit, whose hash cannot be written inside it; the change that lands the result writes the hash and both instants here."
+      }
+    },
+    {
+      "claimId": "VOL-STOCKPILE",
+      "datasetIds": [
+        "OLV-DS-151-VOL-CELL-PRISM-CLOUDS"
+      ],
+      "parameterSetIds": [
+        "PS-VOL-PRISM-PERCENTILE-BASE"
+      ],
+      "metrics": {
+        "toleranceAbs": 0.01,
+        "toleranceUnit": "cubic metre",
+        "minimumComparableCells": 18,
+        "requiredWithinToleranceFraction": 1
+      },
+      "toleranceDerivation": "As for VOL-POINT-SAMPLE. The base is the 5th percentile of the heights inside the footprint, an interpolation between two float32 heights, so it carries the one float32 rounding that the bound already counts for the base.",
+      "freeze": {
+        "status": "preregistered",
+        "on": "2026-12-22",
+        "witnessCommit": "0000000",
+        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree. 0000000 stands for that commit, whose hash cannot be written inside it; the change that lands the result writes the hash and both instants here."
+      }
+    }
+  ],
+  "decisionRule": "Each claim has 18 figures: fill, cut and net of six cases. A claim reports agree when all 18 compare and each is within toleranceAbs; any figure outside is disagree, and fewer figures with none outside is partial, with the figures listed. The tolerance is not widened and no case is dropped after the run. A result for one claim does not decide the other. This is a component check of the area-weighted integration that both volumes share. VOL-POINT-SAMPLE and VOL-STOCKPILE keep E3 whatever the result.",
+  "notes": [
+    "Scope. The product adds a curvature term to each cell median and fills empty cells by interpolation. No other tool has either rule, so the fixture keeps to footprints where both are zero, and the test checks that on the product side before anything is compared. In four cases the footprint holds no three-by-three block of whole cells, which the curvature model needs; in V-TERRACE the points of a cell share one height and the product holds a cell to the range of its own heights; in V-PLANE the medians lie on a plane.",
+    "V-PLANE allowance. A stored height is within e = 7.4e-7 m of the plane: 5e-7 m from its last digit and 2.4e-7 m from float32 at up to 4 m from the origin. A cell median is then within e of the plane at the cell centre. The product takes Hxx and Hyy from six medians each, with weights whose sizes sum to 8, divided by 2 s^2, and Hxy from four medians divided by 4 s^2. With cell edge s = 2 m these are at most e, e and e/4 per square metre. A point is at most 1 m from the centre of its cell along each axis, so the term lowers or raises a height by at most (e + e + 2 e/4) / 2 = 1.25 e and adds back a cell mean of at most (e + e) / 6 = 0.33 e. A cell moves by at most 1.6 e = 1.2e-6 m, and the footprint of 217.6 m2 by at most 2.6e-4 m3. The allowance is 0.0004 m3. The fixture test stops when the term moves any case by 0.001 m3 or more.",
+    "Shared rule, from the documented method and the source: N points inside a footprint of area A, square cells of edge 2.5 sqrt(A / N) from the lowest corner of the footprint, each cell weighted by its area inside the footprint, cell height the median (mean of the middle two for an even count), fill the sum above the base and cut the sum below. The reference script restates this rule, so the study checks its arithmetic and not whether the rule is a good one. The 5th percentile is interpolated linearly at rank 0.05(n-1) in both.",
+    "Conventions. Volumes are in cubic metres: native volume times the horizontal factor squared times the vertical factor. A Y-up scan has easting x, northing -z and height y. Heights equal to the base add to neither side.",
+    "OLV side: samplePolygonVolume for the polygon tool at a chosen base; computeLassoVolume and lassoStockpileResult for the lasso, with a view straight down. Both figures are read back from the CSV export.",
+    "Real data: V-LA03 uses points of a handheld scan in EPSG:5514 (OLV-DS-054-SCANCMP-LA03) at their survey coordinates; V-ESTONIA uses an airborne crop (EST-ELB-TAVA-2020) with all returns, in the crop's local coordinates. The other four are generated, among them a concave footprint in US survey feet with heights in metres and a Y-up scan in feet.",
+    "Planted faults the gate rejects: each point given an equal share of the footprint; cells counted at full area where the footprint cuts them; the linear unit factor cubed on a scan with different height units; the plan mirrored on a Y-up scan; a base 0.1 mm too high. The test checks, without the reference, that each moves a figure by more than twice the tolerance. The mirror fault moves the footprint alone, off almost all of the points, so the test does not show that a mirror of points and footprint together would be caught. All five go through the polygon record. The lasso record shares the grid and the CSV export with it and is not faulted, so the test does not show that a fault confined to the lasso path would be caught before the comparison.",
+    "Committed inputs. The reference script refuses to run on this fixture unless the protocol, the fixture files and their generator, the script and the comparison test are committed unchanged. It writes the commit it read into its output.",
+    "Not shown: the curvature term, gap interpolation, partly covered footprints, lasso selection in an oblique view, the base choice, the surface spread, or the difference between a computed volume and the true volume of a pile. Field accuracy stays E5 and is not claimed."
+  ],
+  "digest": "sha256:a66298da1e2ed86eb67f39d57b5e7fb25d002b593c4ac3db3f4b5dc16e6454af"
+}

@@ -1,0 +1,99 @@
+{
+  "schemaVersion": 1,
+  "protocolId": "PROTO-VVA-P95-USGS-CONTRACTOR-R",
+  "example": false,
+  "title": "Accuracy statistics on 5,228 USGS contractor checkpoint residuals against base R",
+  "question": "On real residuals with long tails, do the checkpoint path and the hold-out path give the same bias, RMSE, NMAD, P95, median and 1.96 x RMSE as base R within 1e-6 m, pooled and for each vegetation class?",
+  "recordWrittenOn": "2026-12-22",
+  "referenceTool": "R",
+  "referenceVersion": "4.6.1",
+  "claims": [
+    {
+      "claimId": "VVA-P95",
+      "datasetIds": [
+        "OLV-DS-180-USGS-CONTRACTOR-CHECKPOINTS"
+      ],
+      "parameterSetIds": [
+        "PS-CONTRACTOR-P95-CHECKPOINT-TYPE1",
+        "PS-CONTRACTOR-P95-HOLDOUT-TYPE7"
+      ],
+      "metrics": {
+        "toleranceAbs": 0.000001,
+        "toleranceUnit": "metre",
+        "minimumComparableCells": 6,
+        "requiredWithinToleranceFraction": 1
+      },
+      "toleranceDerivation": "The published range is -5.90 to +6.03 m, so every residual is below 8 m and its float32 rounding is at most 2^-22 = 2.4e-7 m; the viewer holds heights as float32 and R works in double. An order statistic, or an interpolation between two of them, moves by no more than the largest change in one value, so the P95 bound is 2.4e-7 m. 1e-6 m is four times that. The published decimals of the residuals do not enter, because both sides read the same digits.",
+      "freeze": {
+        "status": "preregistered",
+        "on": "2026-12-22",
+        "witnessCommit": "0000000",
+        "witness": "The public commit that adds this record, its expected values, its two scripts and its test, with no residual and no reference output in the tree. The zip is downloaded only after that commit is public. 0000000 stands for that commit, whose hash cannot be written inside it; the change that lands the result writes the hash and both instants here."
+      }
+    },
+    {
+      "claimId": "HOLDOUT-RMSE",
+      "datasetIds": [
+        "OLV-DS-180-USGS-CONTRACTOR-CHECKPOINTS"
+      ],
+      "parameterSetIds": [
+        "PS-CONTRACTOR-STATS-CHECKPOINT-TYPE1",
+        "PS-CONTRACTOR-STATS-HOLDOUT-TYPE7"
+      ],
+      "metrics": {
+        "toleranceAbs": 0.000001,
+        "toleranceUnit": "metre",
+        "minimumComparableCells": 21,
+        "requiredWithinToleranceFraction": 1
+      },
+      "toleranceDerivation": "The published range is -5.90 to +6.03 m, so every residual is below 8 m and its float32 rounding is at most 2^-22 = 2.4e-7 m; the viewer holds heights as float32 and R works in double. Mean, RMSE and median move by no more than the largest change in one value, 2.4e-7 m. The NMAD takes a median of distances from a median, so its bound is 1.4826 x 2 x 2.4e-7 = 7.1e-7 m. Summation error over 5,228 terms in double is below 1e-11 m. 1e-6 m is 1.4 times the largest bound.",
+      "freeze": {
+        "status": "preregistered",
+        "on": "2026-12-22",
+        "witnessCommit": "0000000",
+        "witness": "The public commit that adds this record, its expected values, its two scripts and its test, with no residual and no reference output in the tree. The zip is downloaded only after that commit is public. 0000000 stands for that commit, whose hash cannot be written inside it; the change that lands the result writes the hash and both instants here."
+      }
+    },
+    {
+      "claimId": "NVA-VVA",
+      "datasetIds": [
+        "OLV-DS-180-USGS-CONTRACTOR-CHECKPOINTS"
+      ],
+      "parameterSetIds": [
+        "PS-CONTRACTOR-NVA95-HOLDOUT"
+      ],
+      "metrics": {
+        "toleranceAbs": 0.000001,
+        "toleranceUnit": "metre",
+        "minimumComparableCells": 3,
+        "requiredWithinToleranceFraction": 1
+      },
+      "toleranceDerivation": "The published range is -5.90 to +6.03 m, so every residual is below 8 m and its float32 rounding is at most 2^-22 = 2.4e-7 m; the viewer holds heights as float32 and R works in double. The figure is 1.96 x RMSE, so its bound is 1.96 x 2.4e-7 = 4.7e-7 m. 1e-6 m is twice that.",
+      "freeze": {
+        "status": "preregistered",
+        "on": "2026-12-22",
+        "witnessCommit": "0000000",
+        "witness": "The public commit that adds this record, its expected values, its two scripts and its test, with no residual and no reference output in the tree. The zip is downloaded only after that commit is public. 0000000 stands for that commit, whose hash cannot be written inside it; the change that lands the result writes the hash and both instants here."
+      }
+    }
+  ],
+  "decisionRule": "There are 30 figures over three groups (pooled, non-vegetated, vegetated). Checkpoint path: bias, RMSE, median, NMAD, P95. Hold-out path: bias, RMSE, NMAD, P95, 1.96 x RMSE. P95 counts for VVA-P95 (6 figures), 1.96 x RMSE for NVA-VVA (3), the rest for HOLDOUT-RMSE (21). A claim agrees when all its figures compare and each is within toleranceAbs. If some are outside it is partial, if all are outside it disagrees, and the figures are listed. VVA-P95 has one more condition: it agrees only if the R type 1 and R type 7 P95 differ by more than 1e-6 m in at least one group. If its figures are all within toleranceAbs and no group shows that difference, the data cannot tell the two conventions apart, the VVA-P95 outcome is inconclusive, and no evidence level moves on this study. The tolerance is not widened and no point is dropped, outliers included. If the file differs from the expected values the study stops, is recorded as not run, and this plan is not changed to fit the file.",
+  "notes": [
+    "Source: Han, M., Enwright, N.M., Gesch, D.B., Stoker, J., Danielson, J.J., and Amante, C.J., 2024, Contractor vertical accuracy checkpoints for 3D Elevation Program digital elevation models in the Northern Gulf of Mexico and Atlantic coastal regions, 2012-2020: U.S. Geological Survey data release, https://doi.org/10.5066/P9DQM965. File DEM_accuracy_by_QL_and_LC_Gulf_Atlantic.zip, 274,948 bytes, from https://www.sciencebase.gov/catalog/item/64b8833ed34e70357a2b56a0. Licence CC0 1.0. MD5 on the ScienceBase record: 4a01959ec5928f191fc22c3779537601. SHA-256: recorded at download.",
+    "Source of the file facts. The ScienceBase record gives the byte size. The FGDC metadata of the release gives 5,228 points, NAD83 Albers, NAVD88 heights in metres, the field elev_delta as DEM minus checkpoint with a range of -5.90213 to 6.0275 m, and the field veg_type with the values NVA and VVA. The paper on the data (Remote Sensing Letters 15(7), 667-677) gives the 2,520 and 2,708 split and the 1,443 values from contractor DEMs. The commit that freezes this record holds no part of the data file.",
+    "Checked before any figure: 274,948 bytes; one shapefile; 5,228 single points, no deleted row; NAD83 Albers in metres; a numeric field elev_delta without blanks, spanning -5.90 to +6.03 at two decimals. The vegetation field is found by its counts and not by its name: it is the field with exactly two values, no blanks, and counts 2,520 (non-vegetated) and 2,708 (vegetated). If no field or two different splits fit, the study stops. The vertical unit and the sign come from the metadata and cannot be checked from the file.",
+    "Published statistics are known before the run: the range and counts above and, from Table 2 of the paper, a non-vegetated RMSE of 6.9 cm (n = 2,520), a vegetated 95th percentile error of 22.3 cm (n = 2,708), and statistics by quality level and by land-cover class. The paper computed them with pandas and does not state the quantile rule or whether the percentile is of absolute differences. The non-vegetated RMSE and the vegetated P95 are reported beside 6.9 cm and 22.3 cm as a consistency note, never as a pass or fail condition. This study is therefore blind to the agreement with R, not to the size of the residuals.",
+    "Viewer side. Checkpoint path: readCheckpointTable, mapCheckpointRows, sampleCheckpoints and summariseCheckpoints, which the checkpoint dialog uses. Hold-out path: holdoutValidateDtm, then computeVerticalAccuracy, which the terrain panel and report use. The NMAD function of the hold-out path is private and is read from that report. The release gives differences, not a surface, so each difference is placed in its own cell of a 1 m placeholder grid: as the terrain height over a survey height of 0 in the checkpoint path, and as a withheld point at minus the difference over a zero surface in the hold-out path. The hold-out bias is point minus surface and has the opposite sign.",
+    "Reference side: sf reads the shapefile from the zip and base R computes the figures. The viewer side reads a table that a separate dBASE decoder writes from the same zip. R stops if that table differs from the shapefile and takes no figure from it.",
+    "Rank conventions. Checkpoint path: median, NMAD and P95 use value number ceil(n p), R type 1. Hold-out path: P95 and NMAD use R type 7; mad() is type 7 at even n. At n = 2,520 the product 0.95 n is the whole number 2,394, so a rank rule that is off by one at whole products shows in the non-vegetated group.",
+    "Planted fault 1, heights divided by 0.3048: one residual of 6.03 m gives a pooled RMSE of at least 6.03 / sqrt(5228) = 0.083 m, so the RMSE moves by at least 0.083 x 2.28 = 0.19 m, 190,000 times the tolerance.",
+    "Planted fault 2, n - 1 in place of n in the RMSE: the pooled RMSE moves by a factor of 1 / (2 x 5228) = 9.6e-5, at least 0.083 x 9.6e-5 = 8.0e-6 m, eight times the tolerance.",
+    "Planted fault 3, the nearest rank in the hold-out P95 or type 7 in the checkpoint P95: type 7 falls at rank 4966.65 pooled and 2572.65 vegetated, and the nearest rank is the next whole one, so the P95 moves by 0.35 of the gap between the two values around it. At rank 2394.05 non-vegetated it moves by 0.05 of the gap. It is caught when the gap is above 2.9e-6 m, or 2e-5 m non-vegetated. Equal values around the rank hide it, and ties are possible. The test therefore asserts that R type 1 and type 7 differ by more than 1e-6 m in at least one group.",
+    "The two classes come from a NOAA land-cover raster, not from a survey of the ground at each point. They are not ASPRS NVA or VVA classes. 1,443 of the DEM values come from contractor DEMs; they stay in, and no figure separates them. The checkpoints are field surveys, independent of the USGS DEMs and not of any surface this viewer makes. The dataset register has no platform value for a ground survey, so its entry states both points under knownLimitations.",
+    "Not shown: field accuracy of the viewer or of any DEM it makes, ASPRS compliance, the ground filter, the surface model, the random split, void fill, the placement of real positions, CRS handling, the DEM and checkpoint heights behind each difference, percentiles other than the 95th, or groups below 20 points. The data were collected before this record, so the study can support E4 at most and never E5.",
+    "PROTO-VVA-P95-R-QUANTILE compares the same P95 conventions on small cases that include the surface step. This record covers one large set of real residuals and leaves that step out.",
+    "Freeze record: when witnessCommit is filled in, atInstant is recorded beside it, and the result adds resultLandedOn, resultCommit and resultAtInstant. The witness commit has to stay reachable from the main branch.",
+    "Frozen files, by sha256: PROTO-VVA-P95-USGS-CONTRACTOR-R-expected.json ddef92021b93abbf3cb67f80ea4b32a2fd2bbc25009fc28f30dfd222e065218b; PROTO-VVA-P95-USGS-CONTRACTOR-R-extract.mjs d6f596623676c444e0c79bd7b45b95bce0cbb20f8304759dc05cacb9dae9e373; PROTO-VVA-P95-USGS-CONTRACTOR-R-reference.R 85d6c41d572363219ef89d860b27839f31990c2ea3bc24240058b40e81966355. The test compares them with the files on disk. The test itself, tests/PROTO-VVA-P95-USGS-CONTRACTOR-R.test.ts, has sha256 2cd42e0f7c0c0dfa5a47ff1538f05309526529b7f5367e4c8a721e64782784f4 in the witness commit."
+  ],
+  "digest": "sha256:dd23464abac90f8b4fc1aa7fd1138aa4e07e21c4c467260ec748352840f20108"
+}
