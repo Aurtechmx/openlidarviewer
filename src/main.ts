@@ -475,7 +475,7 @@ const viewerLoaded: Promise<Viewer> = viewerStarted.then(async () => {
       crsService.resolveFor({ name: cloud.name, detected: cloud.metadata?.crs ?? undefined, source: 'las-vlr', identity: datasetIdentity(cloud) }),
     activeCloud: () => (scans.activeId ? viewer!.getCloud(scans.activeId) ?? null : null),
   }));
-  viewer.setResolvedActiveCrs(makeStreamingCrsResolver(() => viewer!.streamingCloud, crsService)); // the stream's own CRS
+  viewer.setResolvedActiveCrs(makeStreamingCrsResolver(() => viewer!.streamingCloud, crsService)); /* the stream's own CRS */ viewer.onFocusPick = (scan, set) => layerService.focusPick(scan, set);
   return viewer;
 });
 

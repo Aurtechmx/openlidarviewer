@@ -926,9 +926,10 @@ held for it, and its coordinate system and view are not applied.
 The camera and the clip box each belong to the scan they were set on: the
 streamed scan if one is open at the time, else the active layer. A camera moved
 to an annotation, a measurement or a result belongs to the scan of that item,
-and one a saved view restores to the scan of the view. It stays on that scan
-while you orbit, pan or zoom, until you make another layer active, frame the
-scans, choose a standard view or focus a picked point. A clip box made from a
+one that focused a picked point to the scan of the point, and one a saved view
+restores to the scan of the view. It stays on that scan while you orbit, pan or
+zoom, until you make another layer active, frame the scans, choose a standard
+view, or go to an item or a point of another scan. A clip box made from a
 box measurement belongs to the scan its corners were picked on. With corners on
 two scans it moves only when both move alike; else it stays, and a message says
 so. A saved view keeps the scan of its camera and the scan of its clip box, and

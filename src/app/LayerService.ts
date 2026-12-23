@@ -141,6 +141,8 @@ export interface LayerService {
   placeCamera(set: () => void, ids: readonly string[]): void;
   /** Move the camera to an annotation, on the scan the annotation is on. */
   jumpToNote(id: string): void;
+  /** Run `set`, which focuses a picked point, on the static or streamed scan the point is on. */
+  focusPick(scan: unknown, set: () => void): void;
   /** The scans the camera and the clip box are on. */
   sceneScans(): SceneScans;
 }
@@ -598,6 +600,12 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
     const note = viewer.annotate.get(id);
     placeCamera(() => viewer.jumpToAnnotation(id), note ? ownerIdsOf(note) : []);
   }
+  function focusPick(scan: unknown, set: () => void): void {
+    const viewer = getViewer();
+    const stream = viewer.streamingCloud;
+    const id = stream && scan === stream ? streamRecordOf(stream)?.layerId ?? stream.id : viewer.clouds().find((v) => viewer.getCloud(v) === scan);
+    placeCamera(set, id === undefined ? [] : [id]);
+  }
   function sceneScans(): SceneScans {
     const viewer = getViewer() as Viewer | null;
     return viewer ? sceneFollow?.scans(viewer) ?? {} : {};
@@ -717,7 +725,7 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
   }
 
   const placementOf = (id: string) => lastPlacement.get(id) ?? null;
-  return { buildLayerInfos, applyVisibility, refreshIntensityExtent, refreshCrsFlags, setVisible, toggleSolo, soloOnly, placementOf, followScene, placeScene, placeCamera, jumpToNote, sceneScans };
+  return { buildLayerInfos, applyVisibility, refreshIntensityExtent, refreshCrsFlags, setVisible, toggleSolo, soloOnly, placementOf, followScene, placeScene, placeCamera, jumpToNote, focusPick, sceneScans };
 }
 
 /** The declared vertical linear-unit name, or null when the CRS carries none. */

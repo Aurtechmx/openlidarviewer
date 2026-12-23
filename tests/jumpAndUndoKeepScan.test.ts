@@ -16,6 +16,7 @@ import { mountResultsShelf } from '../src/app/results/resultsShelfMount';
 import type { AnnotationController } from '../src/render/annotate/AnnotationController';
 import type { MeasureController, RemovedMeasurement } from '../src/render/measure/MeasureController';
 import type { Measurement } from '../src/render/measure/types';
+import { Viewer } from '../src/render/Viewer';
 import { _resetUndoRouter, noteEdit, pickUndo, withSuppressed } from '../src/ui/undoRouter';
 import { installLiveFakeDom } from './helpers/liveFakeDom';
 import { installFakeDom } from './support/measurePanelDom';
@@ -194,6 +195,73 @@ describe('going to an item of a scan that is not active', () => {
     shelf.dispose();
   };
 
+  /** The three ways to focus a picked point, through the viewer's own handlers. */
+  const FOCUS = ['double-click', 'F key', 'Focus here'] as const;
+  /** Focus the point `at` that the pick finds on `scan`: a static layer, the streamed scan, or a cloud that is not open. */
+  const focusPoint = (a: App, scan: unknown, at: V3, way: (typeof FOCUS)[number] = 'double-click'): void => {
+    const [x, y, z] = at;
+    const point = { x, y, z };
+    const onStream = scan === a.viewer.streamingCloud;
+    const v = Object.assign(Object.create(Viewer.prototype) as object, {
+      _toolMode: 'none', _toolPaused: false, _canvas: { clientWidth: 100, clientHeight: 100 },
+      _streaming: a.viewer.streamingCloud ? { cloud: a.viewer.streamingCloud } : null,
+      _pickDetailed: () => (onStream ? null : { cloud: scan, index: 0, point }),
+      _pickStreamingDetailed: () => (onStream ? { point } : null),
+      _nav: { focusOn: () => { const { pose } = a.viewer; a.viewer.cameraPlaced++; a.viewer.pose = { target: at, position: add(at, sub(pose.position, pose.target)) }; } },
+      onFocusPick: a.layerService.focusPick,
+    }) as unknown as { _handleDoubleClick(e: unknown): void; _focusCenter(): void; focusOnScreen(x: number, y: number): boolean };
+    if (way === 'double-click') v._handleDoubleClick({ offsetX: 50, offsetY: 50 });
+    else if (way === 'F key') v._focusCenter();
+    else expect(v.focusOnScreen(0, 0)).toBe(true);
+    near(a.viewer.pose.target, at);
+  };
+  /** A place on a.las 3 m from ON_A. */
+  const NEAR_A = add(ON_A, [3, 0, 0]);
+
+  it.each(FOCUS)('keeps the camera on a point of the same scan focused after a note (%s)', async (way) => {
+    const t = await scene();
+    t.a.goToNote(note(t, 'a', ON_A));
+    focusPoint(t.a, t.a.clouds.get('a'), sub(NEAR_A, base(t.a, 'a')), way);
+    expectStays(t.a, 'a', NEAR_A);
+  });
+
+  it.each(FOCUS)('puts the camera on the scan of a focused point (%s)', async (way) => {
+    const t = await scene();
+    focusPoint(t.a, t.a.clouds.get('a'), sub(NEAR_A, base(t.a, 'a')), way);
+    orbit(t.a);
+    expect(t.a.layerService.sceneScans().camera?.layerId).toBe(stable(t.a, 'a'));
+    expectStays(t.a, 'a', NEAR_A);
+  });
+
+  it('moves the camera with a focused point of the scan that is drawn elsewhere', async () => {
+    const t = await scene();
+    t.a.goToNote(note(t, 'a', ON_A));
+    focusPoint(t.a, t.a.clouds.get('b'), sub(ON_B, base(t.a, 'b')));
+    expectStays(t.a, 'b', ON_B);
+  });
+
+  it('puts the camera on the static or the streamed scan a focused point is on', async () => {
+    const t = await real([A]);
+    await t.a.open(() => {});
+    const stream = t.a.viewer.streamingCloud!;
+    const on = (): string | undefined => t.a.layerService.sceneScans().camera?.layerId;
+    focusPoint(t.a, stream, [6, 6, 6]);
+    const streamed = on();
+    expect(streamed).toBeDefined();
+    expect(streamed).not.toBe(stable(t.a, 'a'));
+    focusPoint(t.a, t.a.clouds.get('a'), sub(ON_A, base(t.a, 'a')));
+    expect(on()).toBe(stable(t.a, 'a'));
+    focusPoint(t.a, stream, [5, 5, 5]);
+    expect(on()).toBe(streamed);
+  });
+
+  it('puts the camera on the active layer for a focused point of no open scan', async () => {
+    const t = await scene();
+    t.a.goToNote(note(t, 'a', ON_A));
+    focusPoint(t.a, {}, [1, 2, 3]);
+    expect(t.a.layerService.sceneScans().camera?.layerId).toBe(stable(t.a, 'b'));
+  });
+
   it('keeps the camera on a measurement gone to from the Results shelf', async () => {
     const t = await scene();
     const m = distance(t, 'a', ON_A);
@@ -223,6 +291,14 @@ it('every way to a note records the scan of the note', () => {
   const calls = readdirSync('src', { recursive: true, encoding: 'utf8' })
     .filter((f) => f.endsWith('.ts') && readFileSync(`src/${f}`, 'utf8').includes('.jumpToAnnotation('));
   expect(calls).toEqual(['app/LayerService.ts']);
+});
+
+it('the viewer hands every focused point to the layer service', () => {
+  expect(readFileSync('src/main.ts', 'utf8')).toMatch(/viewer\.onFocusPick = \(scan, set\) => layerService\.focusPick\(scan, set\);/);
+  const calls = readdirSync('src', { recursive: true, encoding: 'utf8' })
+    .flatMap((f) => (f.endsWith('.ts') ? readFileSync(`src/${f}`, 'utf8').match(/_nav\.focusOn\(/g) ?? [] : []));
+  // One goes to a note, the other focuses a picked point.
+  expect(calls).toHaveLength(2);
 });
 
 describe('work deleted before another scan is drawn elsewhere', () => {

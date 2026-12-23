@@ -3552,15 +3552,18 @@ export class Viewer {
   // Camera
   // ─────────────────────────────────────────────────────────────────────────
 
+  /** Runs `set`, which focuses a picked point, with the static or streamed scan the point is on. */
+  onFocusPick: ((scan: PointCloud | StreamingSource | null, set: () => void) => void) | null = null;
   /**
    * Pick the point under a screen-NDC position and glide the orbit pivot to it
-   * (the right-click "Focus here" gesture, shared with double-click). Returns
-   * false when nothing is under the cursor so the caller can fall back.
+   * ("Focus here", double-click and the F key). False when nothing is there.
    */
   focusOnScreen(ndcX: number, ndcY: number): boolean {
-    const point = this.pickPoint(ndcX, ndcY);
+    const hit = this._pickDetailed(ndcX, ndcY);
+    const point = hit?.point ?? this._pickStreamingDetailed(ndcX, ndcY)?.point;
     if (!point) return false;
-    this._nav.focusOn(point);
+    const set = (): void => this._nav.focusOn(point);
+    if (this.onFocusPick) this.onFocusPick(hit?.cloud ?? this.streamingCloud, set); else set();
     return true;
   }
 
@@ -5115,8 +5118,7 @@ export class Viewer {
     if (action !== 'focus') return;
     const ndcX = (e.offsetX / this._canvas.clientWidth) * 2 - 1;
     const ndcY = -(e.offsetY / this._canvas.clientHeight) * 2 + 1;
-    const point = this.pickPoint(ndcX, ndcY);
-    if (point) this._nav.focusOn(point);
+    this.focusOnScreen(ndcX, ndcY);
   }
 
   /**
@@ -5194,9 +5196,7 @@ export class Viewer {
 
   /** `F` key — focus on whatever point is centred in the view. */
   private _focusCenter(): void {
-    const point = this.pickPoint(0, 0);
-    if (point) this._nav.focusOn(point);
-    else this.frameAll();
+    if (!this.focusOnScreen(0, 0)) this.frameAll();
   }
 
   /** Feed the current camera view to the streaming scheduler. */

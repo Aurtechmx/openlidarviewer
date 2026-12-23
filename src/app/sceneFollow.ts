@@ -6,14 +6,14 @@
  * streamed scan while one is open, else the active layer; one that a saved view
  * or a session restored belongs to the scan it was saved on, one made from a
  * box measurement to the scan its corners were picked on, and a camera that went
- * to a note, a measurement or a result to the scan of that item. A camera put on
- * a scan in one of these ways stays on it while it is moved by hand, until it is
- * put on another place or another layer is made active. The scan and its
- * origin are kept, also while the scan is closed. When the scan is drawn from
- * another origin, or its file opens again, the camera and the clip box are moved
- * by the difference. Another scan that moves leaves them where they are. On
- * several scans they move when all of those move alike; else they stay, and a
- * message says so for the clip box.
+ * to a note, a measurement, a result or a picked point to the scan of that item
+ * or point. A camera put on a scan in one of these ways stays on it while it is
+ * moved by hand, until it is put on another place or another layer is made
+ * active. The scan and its origin are kept, also while the scan is closed. When
+ * the scan is drawn from another origin, or its file opens again, the camera and
+ * the clip box are moved by the difference. Another scan that moves leaves them
+ * where they are. On several scans they move when all of those move alike; else
+ * they stay, and a message says so for the clip box.
  */
 import type { Viewer } from '../render/Viewer';
 import type { BoxBounds } from '../render/measure/geometry';
