@@ -176,6 +176,47 @@ describe('a deferred undo/redo stays suppressed after the caller\'s own withSupp
   });
 });
 
+describe('an undo that asks about the open note first', () => {
+  it('says an edit was undone only when it was', async () => {
+    const { AnnotationController } = await import('../src/render/annotate/AnnotationController');
+    const { undoLastEdit, redoLastEdit } = await import('../src/app/editHistoryActions');
+    const c = new AnnotationController();
+    await c.ensureEditor();
+    const toast = vi.fn();
+    const viewer = { annotate: c, canUndoClassification: () => false, canRedoClassification: () => false };
+    const history = { viewer: () => viewer as never, activeId: () => 'scan-1', blocked: () => false, refreshClassUi: () => {}, toast };
+    const titles = (): string[] => c.getAnnotations().map((a) => a.title);
+    const openNote = (): void => {
+      c.beginDraft({ x: 1, y: 1, z: 1 }, 10, 10);
+      (c.editorElement as unknown as FakeEl).querySelectorAll('.olv-anno-chip-warning')[0]!.click();
+    };
+    const at = { x: 0, y: 0, z: 0 };
+    const first = c.add({ title: 'First', type: 'note', localPosition: at });
+    c.add({ title: 'Second', type: 'note', localPosition: at });
+    openNote();
+    c.remove(first.id);
+    c.clear();
+
+    expect(undoLastEdit(history)).toBe(false);
+    expect(openConfirmCalls).toHaveLength(1);
+    expect(titles()).toEqual([]);
+    expect(toast).not.toHaveBeenCalled();
+
+    pendingResolvers[0]!(true);
+    await flush();
+    expect(titles()).toEqual(['Second']);
+
+    expect(undoLastEdit(history)).toBe(true);
+    expect(titles()).toEqual(['First', 'Second']);
+    expect(toast.mock.calls).toEqual([['Undid annotation edit.']]);
+
+    openNote();
+    expect(redoLastEdit(history)).toBe(false);
+    expect(titles()).toEqual(['First', 'Second']);
+    expect(toast).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('AnnotationEditor.dispose()', () => {
   it('disconnects the ResizeObserver instead of leaking it', async () => {
     const { AnnotationEditor } = await import('../src/ui/AnnotationEditor');

@@ -105,6 +105,20 @@ describe('Move pin', () => {
     expect(r.c.get(a.id)!.owner).toEqual({ layerId: 'layer-active', frame: 'project' });
   });
 
+  it('records no owner when a new note on the picked scan would record none', async () => {
+    const r = await rig();
+    r.c.setActive(true);
+    r.c.setLayerResolver(() => null);
+    r.c.setOwnerProvider(() => undefined);
+    const a = r.c.add({ title: 'A', type: 'note', localPosition: { x: 0, y: 0, z: 0 } }, { layerId: 'layer-closed', frame: 'project' });
+    r.c.beginEdit(a.id, 0, 0);
+    r.q('.olv-anno-editor-move').click();
+    r.c.beginDraft({ x: 1, y: 1, z: 1 }, 0, 0, undefined, { worldPosition: { x: 11, y: 1, z: 1 }, layerId: 'layer-b', pickedCloud: layerB });
+    expect(r.c.get(a.id)).not.toHaveProperty('owner');
+    r.c.undo();
+    expect(r.c.get(a.id)!.owner).toEqual({ layerId: 'layer-closed', frame: 'project' });
+  });
+
   it('is offered only while Annotate is on, and the card says how', async () => {
     const r = await rig();
     const a = r.c.add({ title: 'A', type: 'note', localPosition: { x: 0, y: 0, z: 0 } });

@@ -30,6 +30,11 @@ export interface EditHistoryDeps {
   readonly toast: (message: string) => void;
 }
 
+/** An open note with unsaved changes is asked about first, so the annotations stay as they are until the answer. */
+function asksAboutOpenNote(viewer: EditHistoryViewer, pick: 'annotation' | 'classification'): boolean {
+  return pick === 'annotation' && viewer.annotate.hasUnsavedEdit;
+}
+
 /** Undo the most recent annotation or class edit. True when something was undone. */
 export function undoLastEdit(d: EditHistoryDeps): boolean {
   if (d.blocked()) return false;
@@ -44,10 +49,12 @@ export function undoLastEdit(d: EditHistoryDeps): boolean {
   const pick = pickUndo(viewer.annotate.canUndo, !!id && viewer.canUndoClassification(id));
   if (!pick) return false;
   let step: ClassStepSummary | null = null;
+  const asks = asksAboutOpenNote(viewer, pick);
   withSuppressed(() => {
     if (pick === 'classification' && id) step = viewer.undoClassification(id) ?? null;
     else viewer.annotate.undo();
   });
+  if (asks) return false;
   if (pick === 'classification') d.refreshClassUi();
   d.toast(pick === 'classification' ? classStepMessage('undo', step) : 'Undid annotation edit.');
   return true;
@@ -61,10 +68,12 @@ export function redoLastEdit(d: EditHistoryDeps): boolean {
   const pick = pickRedo(viewer.annotate.canRedo, !!id && viewer.canRedoClassification(id));
   if (!pick) return false;
   let step: ClassStepSummary | null = null;
+  const asks = asksAboutOpenNote(viewer, pick);
   withSuppressed(() => {
     if (pick === 'classification' && id) step = viewer.redoClassification(id) ?? null;
     else viewer.annotate.redo();
   });
+  if (asks) return false;
   if (pick === 'classification') d.refreshClassUi();
   d.toast(pick === 'classification' ? classStepMessage('redo', step) : 'Redid annotation edit.');
   return true;
