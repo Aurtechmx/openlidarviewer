@@ -227,14 +227,15 @@ const NOT_WORK: ReadonlySet<string> = new Set(['app', 'kind', 'version', 'softwa
 
 /**
  * Whether reading kept a stored value. An item or field the parser skipped, as
- * one written by a newer version, is absent from what it returned.
+ * one written by a newer version, is absent from what it returned. `closed: false`
+ * on an open line is read as no flag, which means the same.
  */
 function wasRead(stored: unknown, read: unknown): boolean {
   if (stored === null || stored === undefined) return true;
   if (Array.isArray(stored)) return stored.length === 0 || (Array.isArray(read) && read.length === stored.length && stored.every((x, i) => wasRead(x, read[i])));
   if (typeof stored !== 'object') return stored === read;
   const keys = Object.entries(stored);
-  return keys.length === 0 || (typeof read === 'object' && read !== null && keys.every(([k, x]) => wasRead(x, (read as Record<string, unknown>)[k])));
+  return keys.length === 0 || (typeof read === 'object' && read !== null && keys.every(([k, x]) => (k === 'closed' && x === false) || wasRead(x, (read as Record<string, unknown>)[k])));
 }
 
 /**

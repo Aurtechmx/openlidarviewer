@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
-import { dropDenseGridPly, dropTinyPly, gotoSettled, reloadSettled } from './helpers';
+import { dropBytes } from './geomFixtures';
+import { dropDenseGridPly, dropTinyPly, gotoSettled, openToolPage, reloadSettled } from './helpers';
 
 // Each case journals work, reloads and reopens, some twice; that needs more
 // than the default 30 s on a loaded machine.
@@ -91,6 +93,22 @@ async function journalWork(page: Page): Promise<Pose> {
     .toBeLessThan(1e-6);
   return last;
 }
+
+test('the offer closes when a session file brings back the same work', async ({ page }) => {
+  await journalWork(page);
+  await openToolPage(page, 'Measure');
+  const download = page.waitForEvent('download');
+  await page.locator('.olv-mp-action', { hasText: 'Save session' }).click();
+  const session = new Uint8Array(readFileSync((await (await download).path())!));
+
+  await reloadSettled(page);
+  await openTiny(page);
+  const notice = page.locator('.olv-recovery-notice');
+  await expect(notice).toContainText('This file matches your unsaved work: 1 measurement on tiny.ply');
+  await dropBytes(page, session, 'tiny.olvsession');
+  await expect.poll(() => measurementCount(page)).toBe(1);
+  await expect(notice).toBeHidden();
+});
 
 test('reload, reopen the same file, restore: measurement and camera come back', async ({ page }) => {
   const saved = await journalWork(page);

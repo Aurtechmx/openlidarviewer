@@ -55,6 +55,13 @@ describe('pageHolds: whether the page has everything in a saved copy', () => {
     expect(holds(page, doc(over))).toBe(false);
   });
 
+  it('holds an open line, which the app writes as closed: false and reads back without the flag', () => {
+    const open = doc({ measurements: [{ ...distance('m1'), closed: false }] });
+    expect(open).toMatch(/"closed": ?false/);
+    expect(holds(open, open)).toBe(true);
+    expect(holds(doc(), open)).toBe(true);
+  });
+
   it('does not hold a copy that cannot be read', () => {
     expect(holds(doc(), '{"measurements":[]}')).toBe(false);
   });
