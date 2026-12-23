@@ -600,7 +600,7 @@ export async function importSession(
     // placed was put there by the user since, and is kept beside it.
     const clearedForReapply = !!(opts.reapply && haveCloud && deps.sourceIdentity);
     if (clearedForReapply && !opts.again) {
-      viewer.measure.clear();
+      viewer.measure.reset();
       viewer.annotate.reset();
     }
     const liveNow = haveCloud ? deps.liveLayers?.() ?? [] : [];

@@ -255,7 +255,7 @@ export function settleReplacedWork(
   const laterA = seen ? (stores.annotate.getAnnotations?.() ?? []).filter((a) => !seen.annotations.has(a.id)).length : 0;
   if (decision.outcome === 'replace') {
     if (laterM + laterA === 0) {
-      v.measure.clear(); v.annotate.reset();
+      v.measure.reset(); v.annotate.reset();
     } else {
       for (const id of seen!.measurements) stores.measure.removeMeasurement?.(id);
       for (const id of seen!.annotations) stores.annotate.remove?.(id);
@@ -338,7 +338,7 @@ export function activateCommittedStreamingCloud(
   applyImportedCredits([cloud as { readonly name: string; readonly sourceDigest?: string | null }]);
   dropPendingSessionForStream(deps.showToast, () => {
     const v = deps.getViewer();
-    v.measure.clear(); v.annotate.reset(); deps.bookmarks.clear(); deps.refreshViewsUI();
+    v.measure.reset(); v.annotate.reset(); deps.bookmarks.clear(); deps.refreshViewsUI();
     // The session was imported on an empty viewer, so its clip box and point
     // filters were applied as saved; they go with the rest of its work.
     deps.retireSceneState?.();

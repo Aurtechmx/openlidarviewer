@@ -43,6 +43,7 @@ import { HEADER_PEEK_BYTES, openLocalHeavyLas, describeHeavyRefusal } from './op
 import { fileSourceFingerprint } from '../io/sourceFingerprint';
 import type { OpenStreamingDeps } from './openStreaming';
 import { removeReplacedStreamWork, staticOwnersOf, staticWorkScope } from './heavyReplace';
+import { RETIRED_SCAN_OWNER } from './measurementOwnership';
 import { terrainExportOrigin } from './projectFrame';
 import type { HeavyLasBridgeDeps } from './heavyLasTypes';
 import type { HeldPreviewWork } from './previewWork';
@@ -766,9 +767,12 @@ export async function attachStaticCloud(
     if (prior.length === 0) deps.retireSceneState?.();
     viewer.reconfigureForClouds();
     if (replaced === 'replace') {
-      if (prior.length === 0) { viewer.measure.clear(); viewer.annotate.reset(); deps.bookmarks.clear(); deps.inspector.setViews([]); }
+      if (prior.length === 0) { viewer.measure.reset(); viewer.annotate.reset(); deps.bookmarks.clear(); deps.inspector.setViews([]); }
       else removeReplacedStreamWork(viewer, staticOwners, seen);
     }
+    // Work on a stream that was the only scan names none, and so does the work an
+    // Undo brings back. It is not the work of the scan that opens.
+    if (prior.length === 0) { viewer.measure.claimUnowned(RETIRED_SCAN_OWNER); viewer.annotate.claimUnowned(RETIRED_SCAN_OWNER); }
   }
   deps.stage.hideEmptyState();
   // COMMIT BOUNDARY. The cloud is in the scene and nothing below rolls that
@@ -1032,7 +1036,7 @@ export async function attachStaticCloud(
         // The removed annotations were in the session's frame: no undo brings them back.
         viewer.annotate.resetHistory();
       } else {
-        viewer.measure.clear(); viewer.annotate.reset();
+        viewer.measure.reset(); viewer.annotate.reset();
       }
       deps.bookmarks.clear(); deps.inspector.setViews([]);
       deps.retireSceneState?.();

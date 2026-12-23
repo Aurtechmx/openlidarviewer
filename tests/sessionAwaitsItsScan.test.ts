@@ -48,7 +48,7 @@ const streamOf = (s: Scan) => ({ kind: 'copc' as const, name: s.name, sourcePoin
 
 /** The collaborators a committed stream publishes to; only the toast is read. */
 const streamingDeps = (showToast: (m: string) => void): OpenStreamingDeps => {
-  const viewer = { measure: { clear: vi.fn() }, annotate: { reset: vi.fn() } };
+  const viewer = { measure: { reset: vi.fn() }, annotate: { reset: vi.fn() } };
   return new Proxy({ showToast, getViewer: () => viewer, bookmarks: { clear: vi.fn() }, refreshViewsUI: vi.fn(), stage: { hideEmptyState: vi.fn() } } as Record<string, unknown>, {
     get: (t, k) => (k in t ? t[k as string] : new Proxy(vi.fn(), { get: () => vi.fn() })),
   }) as unknown as OpenStreamingDeps;

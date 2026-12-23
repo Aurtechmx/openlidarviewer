@@ -77,7 +77,7 @@ function scene(extra: Partial<SessionIoDeps> = {}) {
     hasStreamingCloud: false,
     streamingCloud: null,
     getCloud: (id: string) => { const s = open.find((o) => o.id === id); return s ? cloudOf(s) : undefined; },
-    measure: { loadMeasurements, getMeasurements: () => current, unitSystem: 'metric', clear: () => { current = []; } },
+    measure: { loadMeasurements, getMeasurements: () => current, unitSystem: 'metric', reset: () => { current = []; } },
     annotate: { loadAnnotations: vi.fn(), getAnnotations: () => [], reset: vi.fn() },
   };
   const deps: SessionIoDeps = {
@@ -382,7 +382,7 @@ describe('a session imported with no scan open, applied again when a scan opens'
     const toast = s.showToast.mock.calls.find((c) => c[1]?.label === 'Apply anyway');
     expect(toast).toBeTruthy();
     // What a scan open does after a refused reapply: the restored work goes.
-    s.deps.getViewer().measure.clear();
+    s.deps.getViewer().measure.reset();
     s.draw('Drawn after');
     s.showToast.mockClear();
     (toast![1] as { onClick: () => void }).onClick();

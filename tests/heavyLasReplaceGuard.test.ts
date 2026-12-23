@@ -98,7 +98,7 @@ function expectUntouched(t: ReturnType<typeof setup>) {
   expect(t.viewer.attachStreamingCloud).not.toHaveBeenCalled();
   expect(t.viewer.detachStreamingCloud).not.toHaveBeenCalled();
   expect(t.s.resetStreamState).not.toHaveBeenCalled();
-  expect(t.viewer.measure.clear).not.toHaveBeenCalled();
+  expect(t.viewer.measure.reset).not.toHaveBeenCalled();
   expect(t.viewer.annotate.clear).not.toHaveBeenCalled();
   expect(t.streaming.bookmarks.clear).not.toHaveBeenCalled();
   expect(t.measurements).toEqual([{ id: 'm-old' }]);
@@ -142,7 +142,7 @@ describe.each<Format>(['las', 'laz'])('heavy %s open over an open stream', (form
     expect(t.annotations).toEqual([]);
     expect(t.views()).toBe(0);
     const committed = t.viewer.attachStreamingCloud.mock.invocationCallOrder[0]!;
-    expect(t.viewer.measure.clear.mock.invocationCallOrder[0]!).toBeGreaterThan(committed);
+    expect(t.viewer.measure.reset.mock.invocationCallOrder[0]!).toBeGreaterThan(committed);
     expect(t.streaming.bookmarks.clear.mock.invocationCallOrder[0]!).toBeGreaterThan(committed);
   });
 
@@ -196,7 +196,7 @@ describe('heavy open over a stream: nothing changes before the commit', () => {
     expect(result.status).toBe('failed');
     expect(t.confirm).toHaveBeenCalledTimes(1);
     expect(t.s.resetStreamState).not.toHaveBeenCalled();
-    expect(t.viewer.measure.clear).not.toHaveBeenCalled();
+    expect(t.viewer.measure.reset).not.toHaveBeenCalled();
     expect(t.streaming.bookmarks.clear).not.toHaveBeenCalled();
     expect(t.measurements).toEqual([{ id: 'm-old' }]);
     expect(t.annotations).toEqual([{ id: 'a-old' }]);

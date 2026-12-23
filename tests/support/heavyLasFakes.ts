@@ -81,7 +81,7 @@ export function fakeWork() {
   const a = store([], false);
   return {
     measure: {
-      clear: m.clear,
+      reset: m.clear,
       claimUnowned: m.claimUnowned,
       getMeasurements: () => m.items,
       loadMeasurements: vi.fn(m.load),

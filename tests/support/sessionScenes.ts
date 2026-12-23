@@ -120,7 +120,7 @@ export function stores() {
     getMeasurements: () => measurements,
     loadMeasurements: (list: Measurement[]) => { measurements = list; },
     layersMoved: (list: Measurement[] | null) => { if (list) measurements = list; },
-    clear: () => { measurements = []; },
+    reset: () => { measurements = []; },
     removeMeasurement: (id: string) => { measurements = measurements.filter((m) => m.id !== id); return null; },
     claimUnowned: (id: string) => claim(measurements, id, true),
     setLayerResolver: (f: typeof layerOf) => { layerOf = f; }, setOwnerProvider: (f: typeof ownerOf) => { ownerOf = f; },
@@ -222,17 +222,20 @@ export function makeApp(opts: AppOptions) {
     pose: { target: [0, 0, 0] as V3, position: [0, 0, 0] as V3 },
     getClip: () => clip, setClip: (c: ClipBox | null) => { clip = c; },
     cameraGoal: () => viewer.pose,
+    /** Counts the moves that put the camera on another place, as the viewer does; a move by hand is none. */
+    cameraPlaced: 0,
+    frameAll: () => { viewer.cameraPlaced++; },
     moveCameraBy: (d: readonly number[]) => { viewer.pose = { target: add(viewer.pose.target, d), position: add(viewer.pose.position, d) }; },
     getCameraPose: () => ({ ...viewer.pose }), getCameraState: () => ({ ...viewer.pose, mode: 'orbit' as const }),
-    applyCameraPose: (p: { target: readonly number[]; position: readonly number[] }) => { viewer.pose = { target: [...p.target] as V3, position: [...p.position] as V3 }; },
+    applyCameraPose: (p: { target: readonly number[]; position: readonly number[] }) => { viewer.cameraPlaced++; viewer.pose = { target: [...p.target] as V3, position: [...p.position] as V3 }; },
     applyCameraState: (p: { target: readonly number[]; position: readonly number[] }) => { viewer.applyCameraPose(p); },
     /** The orbit pivot goes to the note, or its saved camera is restored, as the viewer does. */
     jumpToAnnotation: (id: string) => {
       const n = work.annotate.getAnnotations().find((x) => x.id === id);
       if (n?.cameraState) { viewer.applyCameraState(n.cameraState); return; }
-      if (n) { const p: V3 = [n.localPosition.x, n.localPosition.y, n.localPosition.z]; viewer.pose = { target: p, position: add(p, sub(viewer.pose.position, viewer.pose.target)) }; }
+      if (n) { viewer.cameraPlaced++; const p: V3 = [n.localPosition.x, n.localPosition.y, n.localPosition.z]; viewer.pose = { target: p, position: add(p, sub(viewer.pose.position, viewer.pose.target)) }; }
     },
-    frameClip: () => { if (clip) viewer.pose = { target: [...clip.box.min] as V3, position: add(clip.box.min, [5.5, 5, 5]) }; },
+    frameClip: () => { if (clip) { viewer.cameraPlaced++; viewer.pose = { target: [...clip.box.min] as V3, position: add(clip.box.min, [5.5, 5, 5]) }; } },
     pointSize: 2, edlEnabled: true, edlStrength: 1, pointSizeMode: 'adaptive', antialiasing: true, twoFingerTwistEnabled: false, splatMode: 'off', activeColorMode: () => 'rgb',
     setPointSize: () => {}, setPointSizeMode: () => {}, setEdlEnabled: () => {}, setEdlStrength: () => {}, setAntialiasing: () => {}, setElevationFilter: () => {}, setIntensityFilter: () => {},
     addCloud: (c: PointCloud) => { rememberCloudFile(c, new File([], c.name)); const id = opening?.id ?? `cloud_${added++}`; clouds.set(id, c); return id; },
@@ -416,7 +419,7 @@ export function makeApp(opts: AppOptions) {
     crsService, removeStatic, reload, open, openStatic, save, live, viewer, work, clouds, bookmarks, views, toasts, errors, listed, identity, confirm, io, deps,
     cancel: () => cancel?.(), active: () => activeId, sampled: () => sampled, sceneOrigin, closeScan: () => {
       // What Close scan does once its question is answered.
-      detach(); clouds.clear(); placements.clear(); layerService.refreshCrsFlags(); clip = null; select(null); work.measure.clear(); work.annotate.reset(); bookmarks.clear(); clearPendingSessionRestore();
+      detach(); clouds.clear(); placements.clear(); layerService.refreshCrsFlags(); clip = null; select(null); work.measure.reset(); work.annotate.reset(); bookmarks.clear(); clearPendingSessionRestore();
     },
   };
 }

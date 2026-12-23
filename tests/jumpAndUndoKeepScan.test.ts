@@ -11,10 +11,10 @@ vi.mock('../src/app/openLocalHeavyLas', async (importActual) => {
   return withFakeStorage(await importActual<typeof import('../src/app/openLocalHeavyLas')>());
 });
 
-import { handOverLayerWork } from '../src/app/measurementOwnership';
+import { handOverLayerWork, RETIRED_SCAN_OWNER } from '../src/app/measurementOwnership';
 import { mountResultsShelf } from '../src/app/results/resultsShelfMount';
 import type { AnnotationController } from '../src/render/annotate/AnnotationController';
-import type { MeasureController } from '../src/render/measure/MeasureController';
+import type { MeasureController, RemovedMeasurement } from '../src/render/measure/MeasureController';
 import type { Measurement } from '../src/render/measure/types';
 import { _resetUndoRouter, noteEdit, pickUndo, withSuppressed } from '../src/ui/undoRouter';
 import { installLiveFakeDom } from './helpers/liveFakeDom';
@@ -106,6 +106,69 @@ describe('going to an item of a scan that is not active', () => {
     t.a.goToNote(n);
     t.a.deps.scans.setActive('b');
     expectStays(t.a, 'b', ON_B);
+  });
+
+  /** Move the camera by hand: orbit about the target, or carry the target with it as a wheel zoom to the cursor does. */
+  const orbit = (a: App): void => { a.viewer.pose = { ...a.viewer.pose, position: add(a.viewer.pose.position, [3, -2, 1]) }; };
+  const zoom = (a: App): void => { a.viewer.pose = { target: add(a.viewer.pose.target, [1, 2, 0]), position: add(a.viewer.pose.position, [3, -2, 1]) }; };
+
+  it('keeps the camera on the scan of the note while it is moved by hand', async () => {
+    const t = await scene();
+    t.a.goToNote(note(t, 'a', ON_A));
+    orbit(t.a);
+    t.a.layerService.followScene();
+    zoom(t.a);
+    expectStays(t.a, 'a', add(ON_A, [1, 2, 0]));
+  });
+
+  it('keeps the camera of a restored view on the scan of the view while it is moved by hand', async () => {
+    const t = await real([A, B]);
+    t.a.goToNote(note(t, 'a', ON_A));
+    t.a.saveView();
+    t.a.deps.scans.setActive('b');
+    t.a.restoreView(0);
+    orbit(t.a);
+    expect(t.a.layerService.sceneScans().camera?.layerId).toBe(stable(t.a, 'a'));
+    t.a.pickCrs(32633);
+    near(cameraAt(t.a, 'a'), ON_A);
+  });
+
+  it('puts the camera on the layer made active when it is moved by hand after that', async () => {
+    const t = await scene();
+    t.a.goToNote(note(t, 'a', ON_A));
+    t.a.deps.scans.setActive('a');
+    t.a.deps.scans.setActive('b');
+    expect(t.a.layerService.sceneScans().camera?.layerId).toBe(stable(t.a, 'a'));
+    orbit(t.a);
+    expect(t.a.layerService.sceneScans().camera?.layerId).toBe(stable(t.a, 'b'));
+  });
+
+  it('puts the camera on the active layer after the scans are framed', async () => {
+    const t = await scene();
+    t.a.goToNote(note(t, 'a', ON_A));
+    zoom(t.a);
+    t.a.viewer.frameAll();
+    expect(t.a.layerService.sceneScans().camera?.layerId).toBe(stable(t.a, 'b'));
+    orbit(t.a);
+    expect(t.a.layerService.sceneScans().camera?.layerId).toBe(stable(t.a, 'b'));
+  });
+
+  it('keeps the camera on the scan of the note when the active layer is closed', async () => {
+    const t = await real([A, B, { id: 'c', name: 'c.las', origin: [403000, 5197000, 5], crs: 'none' }]);
+    t.a.deps.scans.setActive('b');
+    t.a.goToNote(note(t, 'c', [403010, 5197020, 6]));
+    t.a.removeStatic('b');
+    expect(t.a.active()).toBe('a');
+    orbit(t.a);
+    expect(t.a.layerService.sceneScans().camera?.layerId).toBe(stable(t.a, 'c'));
+  });
+
+  it('puts the camera on the active layer when it is moved after the scan of the note closed', async () => {
+    const t = await scene();
+    t.a.goToNote(note(t, 'a', ON_A));
+    t.a.removeStatic('a');
+    orbit(t.a);
+    expect(t.a.layerService.sceneScans().camera?.layerId).toBe(stable(t.a, 'b'));
   });
 
   it('leaves the camera on the active scan for a note that names none', async () => {
@@ -292,5 +355,68 @@ describe('work deleted while its scan is the only one open', () => {
     t.measure.undoLastPoint();
     t.measure.addPoint(add(sub(ON_A, base(t.a, 'a')), [5, 0, 0]), t.a.clouds.get('a'));
     expect(t.measure.getMeasurements()[0]).toMatchObject({ owner: { layerId: stable(t.a, 'a') }, pickLayers: [stable(t.a, 'a')] });
+  });
+});
+
+describe('work of a scan that another scan replaces', () => {
+  const BIG_AT: V3 = [400050, 5200050, 57];
+  /** A distance and a note picked on the stream, which is the only scan. */
+  const onStream = (t: Tools): { m: string; at: V3 } => {
+    const s = t.a.viewer.streamingCloud!;
+    const p = sub(BIG_AT, s.renderOrigin);
+    t.measure.addPoint(p, s);
+    t.measure.addPoint(add(p, [5, 0, 0]), s);
+    return { m: t.measure.getMeasurements().at(-1)!.id, at: p };
+  };
+
+  it('is not the work of a static scan when it was deleted on the streamed scan before', async () => {
+    const t = await real([]);
+    await t.a.open(() => {});
+    const { m, at } = onStream(t);
+    const removed = t.measure.removeMeasurement(m)!;
+    await t.a.openStatic(A);
+    expect(t.a.viewer.streamingCloud).toBeNull();
+    expect(t.measure.restoreMeasurement(removed)).toBe(true);
+    expect(t.measure.getMeasurements()[0]).toMatchObject({ points: [at, add(at, [5, 0, 0])], owner: { layerId: RETIRED_SCAN_OWNER } });
+    expect(t.a.save().measurements).toEqual([]);
+  });
+
+  /** The Undo the panel offers when the list is cleared. */
+  const offers = (t: Tools): RemovedMeasurement[][] => {
+    const seen: RemovedMeasurement[][] = [];
+    t.measure.onClearAll = (r) => { seen.push(r); };
+    return seen;
+  };
+
+  it('is discarded with no Undo when Replace is answered for a static scan', async () => {
+    const t = await real([]);
+    await t.a.open(() => {});
+    const seen = offers(t);
+    const deleted = t.measure.removeMeasurement(onStream(t).m)!;
+    onStream(t);
+    (t.a.deps as { replaceGuard?: unknown }).replaceGuard = async () => 'replace';
+    await t.a.openStatic(A);
+    expect(t.measure.getMeasurements()).toEqual([]);
+    expect(seen).toEqual([]);
+    expect(t.measure.restoreMeasurement(deleted)).toBe(false);
+  });
+
+  it('is discarded with no Undo when the scan is closed', async () => {
+    const t = await real([A]);
+    const seen = offers(t);
+    const deleted = t.measure.removeMeasurement(distance(t, 'a', ON_A))!;
+    distance(t, 'a', ON_A);
+    t.a.closeScan();
+    expect(seen).toEqual([]);
+    await t.a.openStatic(B);
+    expect(t.measure.restoreMeasurement(deleted)).toBe(false);
+    expect(t.measure.getMeasurements()).toEqual([]);
+  });
+
+  it('is cleared with an Undo by the Clear button alone', () => {
+    const calls = readdirSync('src', { recursive: true, encoding: 'utf8' })
+      .filter((f) => f.endsWith('.ts') && /\b_?measure\.clear\(\)/.test(readFileSync(`src/${f}`, 'utf8')));
+    expect(calls).toEqual([]);
+    expect(readFileSync('src/render/Viewer.ts', 'utf8')).toMatch(/clearMeasurements\(\): void \{\s*this\._measure\.reset\(\);/);
   });
 });

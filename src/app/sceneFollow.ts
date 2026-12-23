@@ -6,7 +6,9 @@
  * streamed scan while one is open, else the active layer; one that a saved view
  * or a session restored belongs to the scan it was saved on, one made from a
  * box measurement to the scan its corners were picked on, and a camera that went
- * to a note, a measurement or a result to the scan of that item. The scan and its
+ * to a note, a measurement or a result to the scan of that item. A camera put on
+ * a scan in one of these ways stays on it while it is moved by hand, until it is
+ * put on another place or another layer is made active. The scan and its
  * origin are kept, also while the scan is closed. When the scan is drawn from
  * another origin, or its file opens again, the camera and the clip box are moved
  * by the difference. Another scan that moves leaves them where they are. On
@@ -61,7 +63,7 @@ export interface SceneFollow {
    * the current scan changes and after every frame pass. One that `on` holds was
    * just set on the scan given for it, or on the current one when none is given.
    * Any other that changed since the last call was set on the scan that was
-   * current then.
+   * current then, except a camera moved by hand from a place on a given scan.
    */
   follow(viewer: Viewer, on?: SceneScans): void;
   /**
@@ -108,6 +110,10 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
     seen: null, on: [],
   };
   let current: Scan | null = null;
+  /** The camera was put on the scan it is on, so moving it by hand leaves it there. */
+  let held = false;
+  /** `Viewer.cameraPlaced` when last read. */
+  let placed = 0;
   /** The open scans met with their record. A file that opens again is a scan not met yet. */
   let met = new Set<string>();
 
@@ -145,11 +151,13 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
   const follow = (viewer: Viewer, on: { readonly camera?: readonly Scan[]; readonly clip?: readonly Scan[] } = {}): void => {
     const { scans, now } = openScans(viewer);
     const setOn = current ?? now;
+    if (viewer.cameraPlaced !== placed) held = false;
     for (const [h, given] of [[camera, on.camera], [clip, on.clip]] as const) {
       const value = h.read(viewer);
       if (!value) { h.seen = null; h.on = []; continue; }
+      const stays = h === camera && held && h.on.some((was) => continued(was, scans) !== undefined);
       if (given?.length) h.on = given;
-      else if (h.on.length === 0 || !h.seen || !alike(value, h.seen)) h.on = setOn ? [setOn] : [];
+      else if (h.on.length === 0 || !h.seen || (!stays && !alike(value, h.seen))) h.on = setOn ? [setOn] : [];
       h.seen = value;
       const moves: Vec3[] = [];
       const moved: string[] = [];
@@ -172,6 +180,10 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
       h.move(viewer, d);
       h.seen = h.read(viewer);
     }
+    if (on.camera?.length) held = true;
+    // The layer that was current is still open, so another was made active.
+    else if (current && current.id !== now?.id && scans.some((s) => s.id === current!.id)) held = false;
+    placed = viewer.cameraPlaced;
     current = now;
     met = new Set(scans.filter((s) => s.record).map((s) => s.id));
     for (const s of scans) if (s.record) known.set(s.record.layerId, s);
@@ -219,6 +231,7 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
     },
     forget() {
       current = null;
+      held = false;
       camera.on = clip.on = [];
       known.clear();
     },

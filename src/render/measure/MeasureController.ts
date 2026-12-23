@@ -2335,15 +2335,24 @@ export class MeasureController {
   /** Called after Clear with every removed measurement, for an Undo. Set by the panel mount. */
   onClearAll: ((removed: RemovedMeasurement[]) => void) | null = null;
 
-  /** Remove every measurement at once; {@link onClearAll} receives them for an Undo. */
+  /** The Clear button: remove every measurement at once; {@link onClearAll} receives them for an Undo. */
   clear(): void {
-    const removed = this._measurements; const withheld = new Map(this._chartWithheld); this._chartWithheld.clear();
+    const removed = this._measurements; const withheld = new Map(this._chartWithheld);
+    this.reset();
     this._removed = new Set(removed);
+    if (removed.length > 0) this.onClearAll?.(removed.map((measurement, index) => ({ measurement, index, chartWithheld: withheld.get(measurement.id) })));
+  }
+
+  /**
+   * Remove every measurement with its scan, on a close or a replace. No Undo
+   * brings back these or the ones deleted before: their scan is not open.
+   */
+  reset(): void {
+    this._chartWithheld.clear(); this._removed.clear();
     this._measurements = [];
     this._draft = null; this._undoSlot = null;
     this._updateHint();
     this._emitChange();
-    if (removed.length > 0) this.onClearAll?.(removed.map((measurement, index) => ({ measurement, index, chartWithheld: withheld.get(measurement.id) })));
   }
 
   /** Project all measurements and redraw. Called once per frame by the Viewer. */

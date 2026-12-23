@@ -203,6 +203,8 @@ export class NavController {
 
   // ── Camera tween ───────────────────────────────────────────────────────
   private _tween: Tween | null = null;
+  /** How many glides went to another look target. */
+  private _placed = 0;
   /** How the most recent tween ended, or 'running' while it advances. */
   private _tweenOutcome: TweenOutcome = 'none';
   /** OrbitControls damping as tuned for a 60 Hz frame; captured on first update. */
@@ -366,6 +368,15 @@ export class NavController {
    */
   get isTweening(): boolean {
     return this._tween !== null;
+  }
+
+  /**
+   * How many times the camera was put on another place (Frame All, Focus, a
+   * saved viewpoint). A turn about the same target and a move by hand are not
+   * counted.
+   */
+  get placed(): number {
+    return this._placed;
   }
 
   /** How the most recent tween ended; see {@link TweenOutcome}. */
@@ -562,9 +573,11 @@ export class NavController {
     // frame, through the same tween so every completion path stays one path.
     const d = prefersReducedMotion() ? 0 : duration;
     this._cancelMotionExcept(null);
+    const fromTarget = this._currentLookTarget();
+    if (!fromTarget.equals(toTarget)) this._placed++;
     this._tween = {
       fromPos: this._camera.position.clone(),
-      fromTarget: this._currentLookTarget(),
+      fromTarget,
       toPos: toPos.clone(),
       toTarget: toTarget.clone(),
       elapsed: 0,

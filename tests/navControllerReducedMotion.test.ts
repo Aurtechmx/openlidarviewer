@@ -119,6 +119,18 @@ describe('NavController.moveBy', () => {
     target.forEach((c, i) => expect(c).toBeCloseTo([1, 2, 3][i]!, 4));
   });
 
+  it('counts a glide to another target, and no turn about the same one', () => {
+    const { nav } = makeNav(false);
+    nav.moveBy([10, 20, 30]);
+    const { target } = nav.getPose();
+    nav.tweenTo(new THREE.Vector3(1, 2, 3), new THREE.Vector3(...target));
+    expect(nav.placed).toBe(0);
+    nav.focusOn(new THREE.Vector3(50, 60, 2));
+    expect(nav.placed).toBe(1);
+    nav.applyPose({ position: [0, 0, 9], target: [5, 5, 5] });
+    expect(nav.placed).toBe(2);
+  });
+
   it('gives the end of a running glide as its goal, and the camera at rest without one', () => {
     const { nav } = makeNav(false);
     nav.moveBy([10, 20, 30]);

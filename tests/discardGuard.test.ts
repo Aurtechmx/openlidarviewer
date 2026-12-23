@@ -115,7 +115,7 @@ function fakeViewer(initial: Array<{ id: string; owner?: { layerId: string; fram
   const claim = (list: Array<{ owner?: unknown }>) => (layerId: string) => { for (const i of list) if (!i.owner) i.owner = { layerId, frame: 'project' }; };
   return {
     measurements, annotations,
-    measure: { clear: vi.fn(() => { measurements.length = 0; }), claimUnowned: claim(measurements) },
+    measure: { reset: vi.fn(() => { measurements.length = 0; }), claimUnowned: claim(measurements) },
     annotate: { reset: vi.fn(() => { annotations.length = 0; }), resetHistory: vi.fn(), claimUnowned: claim(annotations) },
   };
 }
@@ -193,7 +193,7 @@ function listingViewer(initial: string[]) {
   const drop = (list: Item[]) => (id: string) => { const k = list.findIndex((i) => i.id === id); if (k >= 0) list.splice(k, 1); return null; };
   return {
     measurements, annotations,
-    measure: { clear: vi.fn(() => { measurements.length = 0; }), claimUnowned: claim(measurements), getMeasurements: () => measurements, removeMeasurement: drop(measurements) },
+    measure: { reset: vi.fn(() => { measurements.length = 0; }), claimUnowned: claim(measurements), getMeasurements: () => measurements, removeMeasurement: drop(measurements) },
     annotate: { reset: vi.fn(() => { annotations.length = 0; }), resetHistory: vi.fn(), claimUnowned: claim(annotations), getAnnotations: () => annotations, remove: drop(annotations) },
   };
 }
@@ -231,7 +231,7 @@ describe('work placed while a streamed scan prepares', () => {
     const showToast = vi.fn();
     const deps = { getViewer: () => v as never, replaceGuard: async () => 'replace' as const, bookmarks: { clear: vi.fn() }, refreshViewsUI: vi.fn(), showToast };
     settleReplacedWork(deps, await guardReplacedWork(deps, 'x'));
-    expect(v.measure.clear).toHaveBeenCalled();
+    expect(v.measure.reset).toHaveBeenCalled();
     expect(showToast).not.toHaveBeenCalled();
   });
 });

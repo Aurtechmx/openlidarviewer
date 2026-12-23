@@ -3038,7 +3038,7 @@ export class Viewer {
     return this._nav.mode;
   }
 
-  get cameraTweening(): boolean { return this._nav.isTweening; } moveCameraBy(d: readonly [number, number, number]): void { this._nav.moveBy(d); } cameraGoal(): CameraPose { return this._nav.getGoal(); }
+  get cameraTweening(): boolean { return this._nav.isTweening; } moveCameraBy(d: readonly [number, number, number]): void { this._nav.moveBy(d); } cameraGoal(): CameraPose { return this._nav.getGoal(); } get cameraPlaced(): number { return this._nav.placed; }
   get cameraTweenOutcome(): NavController['tweenOutcome'] { return this._nav.tweenOutcome; }
 
   /**
@@ -3361,9 +3361,9 @@ export class Viewer {
     return this._toolMode === 'inspect';
   }
 
-  /** Remove all measurements. */
+  /** Remove all measurements, with no Undo: their scan is closed. */
   clearMeasurements(): void {
-    this._measure.clear();
+    this._measure.reset();
   }
 
   /** Subscribe to measurement events (mode change). */
