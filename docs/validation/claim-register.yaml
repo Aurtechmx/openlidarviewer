@@ -242,6 +242,7 @@ claims:
         - "Instrument, lens and registration error, none of which is modelled."
         - "Polyline totals, and the run, rise, grade and grade angle exported beside a distance. The study compared the straight-line length only."
         - "Layers whose vertices are held more coarsely than 2^-16 of a unit."
+    scopeNote: "One of the five frames is a Y-up mesh in international feet with metre heights. It holds 2 of the 20 distances. Whether the app can set that unit combination was not checked."
 
   - claimId: MEAS-AREA
     product: Area measurement
@@ -339,6 +340,7 @@ claims:
         - "The horizontal separation exported beside a height, which the study did not compare."
         - "Geographic and Web Mercator frames, in which no height was compared."
         - "Layers whose vertices are held more coarsely than 2^-16 of a unit."
+    scopeNote: "One of the five frames is a Y-up mesh in international feet with metre heights. It holds 2 of the 15 heights. Whether the app can set that unit combination was not checked."
 
   - claimId: MEAS-BOX
     product: Box measurement
@@ -374,6 +376,7 @@ claims:
         - "Rotated, flat and clip-region boxes, and the Measure panel text of a box in feet, none of which was compared."
         - "Any accuracy figure. The corners are given, so the study does not measure how well a pick sits on a surface."
         - "Layers whose vertices are held more coarsely than 2^-16 of a unit."
+    scopeNote: "One of the five frames is a Y-up mesh in international feet with metre heights. It holds 8 of the 56 figures. Whether the app can set that unit combination was not checked."
 
   - claimId: MEAS-ANGLE
     product: Angle measurement

@@ -127,22 +127,26 @@ order on the reference side. SpatiaLite 5.1.0 then gives the distance, OGR (GDAL
 3.13.3) the box and GNU Octave 11.3.0 the angle at the middle of three points.
 The 20 distances, 15 heights, 18 angles and 56 box figures are all within their
 tolerances. Two more angle cases have an arm of zero length, where the angle is
-undefined; they are not compared, and no angle is reported for them. For a
-height the independent part is the unit conversion and the axis order, because
-the last step of the reference is a subtraction. The points are given, so this
-is agreement on the calculation. It says nothing about field accuracy or about
-how well a point was picked. Polyline totals, slope and grade, rotated, flat and
-clip-region boxes, and layers whose vertices are held more coarsely than 2⁻¹⁶ of
-a unit were not compared.
+undefined; they are not compared, and no angle is reported for them. The Y-up
+mesh frame holds 2 of the distances, 2 of the heights, 2 of the angles and 8 of
+the box figures. Whether its unit combination can be set in the app was not
+checked. For a height the independent part is the unit conversion and the axis
+order, because the last step of the reference is a subtraction. The points are
+given, so this is agreement on the calculation. It says nothing about field
+accuracy or about how well a point was picked. Polyline totals, slope and grade,
+rotated, flat and clip-region boxes, and layers whose vertices are held more
+coarsely than 2⁻¹⁶ of a unit were not compared.
 
 The twenty-third is `VVA-P95`, the 95th percentile of absolute residuals,
 against R 4.6.1 `quantile()`. The hold-out interpolates between ranks (type 7)
 and the checkpoint statistics take the nearest rank (type 1), and each rule is
 compared with its own R type. One study compares 21 figures from generated
-points, points of two real scans and 58 USGS checkpoints. The other compares 6
-figures from 5,228 published differences between USGS elevation models and
-surveyed checkpoints. Those are real residuals, compared for the calculation
-only. The hold-out's random split, ground filter and void fill were not compared
+points, points of two real scans and 58 USGS checkpoints. Eight of its 11
+hold-out cases are flat ground, which exercises the quantile at small sizes and
+with ties; the other three also exercise the cell median and the bilinear step.
+The other study compares 6 figures from 5,228 published differences between USGS
+elevation models and surveyed checkpoints. Those are real residuals, compared
+for the calculation only. The hold-out's random split, ground filter and void fill were not compared
 and are checked on synthetic surfaces. The figure is not an independent
 checkpoint accuracy and not ASPRS VVA compliance, and the claim still requires
 E5.

@@ -26,9 +26,10 @@ Each product carries an evidence level per
 [`EVIDENCE_MODEL.md`](./EVIDENCE_MODEL.md) and the machine-readable
 [`claim-register.yaml`](./claim-register.yaml). In this matrix, slope,
 aspect, hillshade, contours, the DSM, the DTM, the CHM, the cross-section
-profile, Terrain Flow Pulse routing, the hold-out statistics and the distance,
-height, angle, box and horizontal-polygon area measurements are at E4. Their references and
-tolerances are in [`cross-implementation.md`](./cross-implementation.md). Every
+profile, Terrain Flow Pulse routing, the hold-out RMSE, bias, 1.96 × RMSE and P95
+calculations, and the distance, height, angle, box and horizontal-polygon area
+measurements are at E4. Their references and tolerances are in
+[`cross-implementation.md`](./cross-implementation.md). Every
 other product tops out at E3 synthetic known-truth, with analytic and interop
 checks at E2 and unit checks at E1. Held-out RMSE is an internal diagnostic
 (points withheld from the same
