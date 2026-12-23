@@ -1,0 +1,127 @@
+{
+ "protocolId": "PROTO-VOL-CELL-PRISM-GEOS",
+ "frozenCommit": "9910386db8134606b79634561727ef64ee2ba93d",
+ "gdalVersion": "3.13.3",
+ "geosVersion": "3.15.0",
+ "numpyVersion": "2.5.4",
+ "inputs": {
+  "PROTO-VOL-CELL-PRISM-GEOS-cases.json": "c012e7fa353afa24d8f95c8accbbfe76bbea5fbe94ea0c7bef6f664dd6fa7353",
+  "PROTO-VOL-CELL-PRISM-GEOS-points.csv": "975d5fae22f6efc8ac397806db24818f864f72ebd2bb2d70713e66c36fac096c"
+ },
+ "cases": [
+  {
+   "case": "V-LA03",
+   "points": 145,
+   "cells": 28,
+   "cellNative": 4.356902529929149,
+   "footprintAreaNative": 440.39631200303006,
+   "chosenBase": {
+    "baseNative": 310.0,
+    "fillM3": 902.0469581469579,
+    "cutM3": 534.8383269006825,
+    "netM3": 367.20863124627533
+   },
+   "percentileBase": {
+    "baseNative": 306.61364,
+    "fillM3": 1859.3454870495555,
+    "cutM3": 0.7964006743861598,
+    "netM3": 1858.5490863751693
+   }
+  },
+  {
+   "case": "V-ESTONIA",
+   "points": 733,
+   "cells": 132,
+   "cellNative": 1.1806424383316187,
+   "footprintAreaNative": 163.47853499999988,
+   "chosenBase": {
+    "baseNative": 6.0,
+    "fillM3": 1197.784426638552,
+    "cutM3": 285.0933823808861,
+    "netM3": 912.6910442576659
+   },
+   "percentileBase": {
+    "baseNative": 0.906,
+    "fillM3": 1745.5868487531393,
+    "cutM3": 0.13614720547550352,
+    "netM3": 1745.4507015476638
+   }
+  },
+  {
+   "case": "V-CONCAVE-USFT",
+   "points": 509,
+   "cells": 103,
+   "cellNative": 4.076569812099221,
+   "footprintAreaNative": 1353.4042414968972,
+   "chosenBase": {
+    "baseNative": 249.6,
+    "fillM3": 105.3218218820805,
+    "cutM3": 23.51851412225182,
+    "netM3": 81.80330775982868
+   },
+   "percentileBase": {
+    "baseNative": 248.236,
+    "fillM3": 253.75153792518373,
+    "cutM3": 0.4445016736408281,
+    "netM3": 253.3070362515429
+   }
+  },
+  {
+   "case": "V-YUP-FT",
+   "points": 156,
+   "cells": 34,
+   "cellNative": 4.508369260544557,
+   "footprintAreaNative": 507.321819,
+   "chosenBase": {
+    "baseNative": 12.25,
+    "fillM3": 10.44990978787978,
+    "cutM3": 13.799205242100564,
+    "netM3": -3.3492954542207833
+   },
+   "percentileBase": {
+    "baseNative": 9.625,
+    "fillM3": 34.36080911444738,
+    "cutM3": 0.0,
+    "netM3": 34.36080911444738
+   }
+  },
+  {
+   "case": "V-TERRACE",
+   "points": 915,
+   "cells": 164,
+   "cellNative": 2.2951632016629633,
+   "footprintAreaNative": 771.2021315000037,
+   "chosenBase": {
+    "baseNative": 50.0,
+    "fillM3": 291.04452025528974,
+    "cutM3": 308.99460343753935,
+    "netM3": -17.950083182249614
+   },
+   "percentileBase": {
+    "baseNative": 49.25,
+    "fillM3": 560.4515154427402,
+    "cutM3": 0.0,
+    "netM3": 560.4515154427402
+   }
+  },
+  {
+   "case": "V-PLANE",
+   "points": 340,
+   "cells": 63,
+   "cellNative": 2.0000000000000266,
+   "footprintAreaNative": 217.60000000000582,
+   "chosenBase": {
+    "baseNative": 20.1,
+    "fillM3": 180.48000000000062,
+    "cutM3": 121.72800000000382,
+    "netM3": 58.7519999999968
+   },
+   "percentileBase": {
+    "baseNative": 17.60875045,
+    "fillM3": 603.7619071200054,
+    "cutM3": 2.9140050400002635,
+    "netM3": 600.8479020800052
+   }
+  }
+ ]
+}

@@ -1,0 +1,23 @@
+{
+  "protocolId": "PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE",
+  "frozenCommit": "9910386db8134606b79634561727ef64ee2ba93d",
+  "versions": {
+    "GDAL": "3.13.3",
+    "PROJ": "9.9.0",
+    "SpatiaLite": "5.1.0",
+    "Octave": "11.3.0",
+    "PDAL": "2.10.2"
+  },
+  "pipelines": {
+    "UTM-M": "+proj=pipeline +step +proj=axisswap +order=1,2,3 +step +proj=unitconvert +xy_in=m +xy_out=m +z_in=m +z_out=m",
+    "SPCS-USFT": "+proj=pipeline +step +proj=axisswap +order=1,2,3 +step +proj=unitconvert +xy_in=us-ft +xy_out=m +z_in=us-ft +z_out=m",
+    "UTM-M-USFT": "+proj=pipeline +step +proj=axisswap +order=1,2,3 +step +proj=unitconvert +xy_in=m +xy_out=m +z_in=us-ft +z_out=m",
+    "MESH-YUP-FT-M": "+proj=pipeline +step +proj=axisswap +order=1,-3,2 +step +proj=unitconvert +xy_in=ft +xy_out=m +z_in=m +z_out=m",
+    "LA03-M": "+proj=pipeline +step +proj=axisswap +order=1,2,3 +step +proj=unitconvert +xy_in=m +xy_out=m +z_in=m +z_out=m"
+  },
+  "inputs": {
+    "PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.cases.csv": "b71926808747cd31c6f4b885531dcdedc329874c3df150ae3a147203513f9a1b",
+    "PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.frames.json": "446751991a789bb7bf47191d235f7f711c09f0692a11833e0408e24f6a658bdb",
+    "PROTO-MEAS-PICKS-PROJ-OGR-OCTAVE.reference.py": "46b376645d027fde9dc1834052a70e936f6e8f9caf40c82e5fb906df721d1440"
+  }
+}
