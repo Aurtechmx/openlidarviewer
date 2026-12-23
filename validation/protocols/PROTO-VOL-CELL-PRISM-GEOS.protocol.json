@@ -27,7 +27,7 @@
         "status": "preregistered",
         "on": "2026-12-22",
         "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
-        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree.",
+        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree. atInstant is the author date of that commit; its committer date is 2026-12-22T19:24:33-07:00.",
         "resultLandedOn": "2026-12-22",
         "resultCommit": "f705f6bf7ee25d9d2ad386ff5ee0380745fcf22d",
         "atInstant": "2026-12-22T17:26:30-07:00",
@@ -53,7 +53,7 @@
         "status": "preregistered",
         "on": "2026-12-22",
         "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
-        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree.",
+        "witness": "The commit that adds this record, the fixture, the reference script and the comparison test, with no reference file in the tree. atInstant is the author date of that commit; its committer date is 2026-12-22T19:24:33-07:00.",
         "resultLandedOn": "2026-12-22",
         "resultCommit": "f705f6bf7ee25d9d2ad386ff5ee0380745fcf22d",
         "atInstant": "2026-12-22T17:26:30-07:00",
@@ -73,5 +73,5 @@
     "Committed inputs. The reference script refuses to run on this fixture unless the protocol, the fixture files and their generator, the script and the comparison test are committed unchanged. It writes the commit it read into its output.",
     "Not shown: the curvature term, gap interpolation, partly covered footprints, lasso selection in an oblique view, the base choice, the surface spread, or the difference between a computed volume and the true volume of a pile. Field accuracy stays E5 and is not claimed."
   ],
-  "digest": "sha256:b47e5862923a164070bfdad5363f7f5d97edf8a6fa5d4e93390f5ef18bb291c9"
+  "digest": "sha256:6599078829c0bcb7997668005ee4707993efeb09d07a943d97f3d33b4b26f8f3"
 }

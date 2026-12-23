@@ -10,7 +10,7 @@
   "protocolDigest": "sha256:9036ea86eb73e8f462aa4d62490915d8348b167ac13c79f8bbe45493f5a5c6a3",
   "protocolRef": {
     "protocolId": "PROTO-CHANGE-GRASS-GCD-ALLT-LORGY",
-    "digest": "sha256:6006370c17d1304d71a73b9ec47745c3a36a3421a160163fd8eae073dfaafcb0"
+    "digest": "sha256:0f41a1dae1d8641e72fc7933760fb16f96ec2932a9341182c4a47591261851f3"
   },
   "candidate": {
     "revision": "9910386db8134606b79634561727ef64ee2ba93d",
@@ -22,7 +22,7 @@
     "version": "8.5.0 (stated in the protocol; no GRASS command ran)",
     "containerDigest": null,
     "containerPinning": "not-executed",
-    "containerPinningNote": "No container was used. The executable path, the versions written in the reference output and the command line stand in for a container digest.",
+    "containerPinningNote": "No container was used. The script stopped before it called GRASS and wrote no reference output.",
     "executablePath": "/opt/homebrew/bin/grass",
     "commandLine": "python3 -I validation/cross-implementation/change-allt-lorgy/PROTO-CHANGE-GRASS-GCD-ALLT-LORGY-reference.py GCD_project.zip OUTDIR",
     "platform": "darwin-arm64"
@@ -57,7 +57,7 @@
     "requiredWithinToleranceFraction": 1
   },
   "status": "not-executed",
-  "statusReason": "Not run. The protocol expects 0.2 m cells. The propagated error raster of the first change detection in the project (DoD0001/PropErr.tif) has 0.1 m cells, and the reference script stopped there. Nothing was compared, and the protocol is not changed to fit the file.",
+  "statusReason": "Not run. The protocol expects 0.2 m cells. The propagated error raster of the change detection DoD0001 (DoD0001/PropErr.tif) has 0.1 m cells, and the reference script stopped there. Nothing was compared, and the protocol is not changed to fit the file.",
   "rawArtifacts": [
     {
       "path": "validation/cross-implementation/change-allt-lorgy/PROTO-CHANGE-GRASS-GCD-ALLT-LORGY-reference.py",

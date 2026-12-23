@@ -12,7 +12,7 @@
   "protocolDigest": "sha256:68020e15c3376fe095dfc8b7d771c7f0a6bfdcc10d008ffb21312e49ade57a85",
   "protocolRef": {
     "protocolId": "PROTO-VOL-CELL-PRISM-GEOS",
-    "digest": "sha256:b47e5862923a164070bfdad5363f7f5d97edf8a6fa5d4e93390f5ef18bb291c9"
+    "digest": "sha256:6599078829c0bcb7997668005ee4707993efeb09d07a943d97f3d33b4b26f8f3"
   },
   "candidate": {
     "revision": "9910386db8134606b79634561727ef64ee2ba93d",
@@ -24,7 +24,7 @@
     "version": "GDAL 3.13.3, GEOS 3.15.0, numpy 2.5.4",
     "containerDigest": null,
     "containerPinning": "not-executed",
-    "containerPinningNote": "No container was used. The executable path, the versions written in the reference output and the command line stand in for a container digest.",
+    "containerPinningNote": "No container was used. The executable path, the versions written in the reference output and the command line stand in for a container digest. The interpreter ran in a virtual environment built on that Python, with numpy 2.5.4 from the Homebrew numpy formula.",
     "executablePath": "/opt/homebrew/opt/python@3.15/bin/python3.15",
     "commandLine": "python3 -I validation/cross-implementation/volume-cell-prism/PROTO-VOL-CELL-PRISM-GEOS-reference.py",
     "platform": "darwin-arm64"

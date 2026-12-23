@@ -27,7 +27,7 @@
         "status": "preregistered",
         "on": "2026-12-22",
         "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
-        "witness": "The public commit that adds this record, its reference script and its test, with no data file and no result in the tree. GCD_project.zip is downloaded only after that commit is public.",
+        "witness": "The public commit that adds this record, its reference script and its test, with no data file and no result in the tree. GCD_project.zip is downloaded only after that commit is public. atInstant is the author date of that commit; its committer date is 2026-12-22T19:24:33-07:00.",
         "atInstant": "2026-12-22T17:26:30-07:00"
       }
     },
@@ -50,7 +50,7 @@
         "status": "preregistered",
         "on": "2026-12-22",
         "witnessCommit": "9910386db8134606b79634561727ef64ee2ba93d",
-        "witness": "The public commit that adds this record, its reference script and its test, with no data file and no result in the tree. GCD_project.zip is downloaded only after that commit is public.",
+        "witness": "The public commit that adds this record, its reference script and its test, with no data file and no result in the tree. GCD_project.zip is downloaded only after that commit is public. atInstant is the author date of that commit; its committer date is 2026-12-22T19:24:33-07:00.",
         "atInstant": "2026-12-22T17:26:30-07:00"
       }
     }
@@ -75,5 +75,5 @@
     "Freeze record: when witnessCommit is filled in, atInstant is recorded beside it, and the result adds resultLandedOn, resultCommit and resultAtInstant. The witness commit has to stay reachable from the main branch.",
     "Frozen files, by sha256: PROTO-CHANGE-GRASS-GCD-ALLT-LORGY-reference.py f209c294b046e8f4fb7b5b32b6a63ea52eea2682a1b9b5a7a707dddb4b4023c2. The test compares them with the files on disk. The test itself, tests/PROTO-CHANGE-GRASS-GCD-ALLT-LORGY.test.ts, has sha256 98ee5ce3512abe6894458148c8c5023543a0cdbce01295e26947ddd1a5934eae in the witness commit."
   ],
-  "digest": "sha256:6006370c17d1304d71a73b9ec47745c3a36a3421a160163fd8eae073dfaafcb0"
+  "digest": "sha256:0f41a1dae1d8641e72fc7933760fb16f96ec2932a9341182c4a47591261851f3"
 }

@@ -105,7 +105,7 @@ result date out. P9 checks each claim's own dates, the same check as walking
 | `PROTO-VVA-P95-USGS-CONTRACTOR-R` | `VVA-P95`, `HOLDOUT-RMSE`, `NVA-VVA` against base R on 5,228 published USGS checkpoint residuals | preregistered at `9910386`, before the data file was downloaded; three studies run under it, all agree |
 | `PROTO-VOL-CELL-PRISM-GEOS` | `VOL-POINT-SAMPLE`, `VOL-STOCKPILE` against GEOS cell areas and numpy medians; a component check, both claims keep E3 | preregistered at `9910386`; two studies run under it, both agree |
 | `PROTO-CONTOUR-GENERALIZE-GEOS-GRASS` | `CONTOURS-CARTOGRAPHIC`, uniform generalized and smooth styles only, against GEOS and GRASS GIS on 17 lines | preregistered at `9910386`; one study run under it, agrees |
-| `PROTO-CHANGE-GRASS-GCD-ALLT-LORGY` | `CHANGE-RASTER`, `CHANGE-VOLUME` against GRASS GIS and GCD on published 0.2 m river DEMs | preregistered at `9910386`, before the data file was downloaded; not run. The propagated error raster in the file has 0.1 m cells where the protocol expects 0.2 m, so the reference script stopped before any comparison |
+| `PROTO-CHANGE-GRASS-GCD-ALLT-LORGY` | `CHANGE-RASTER`, `CHANGE-VOLUME` against GRASS GIS and GCD on published river DEMs that the paper describes as 0.2 m grids | preregistered at `9910386`, before the data file was downloaded; not run. The propagated error raster in the file has 0.1 m cells where the protocol expects 0.2 m, so the reference script stopped before any comparison |
 | `EXAMPLE-PROTO-SLOPE-RASTER-GDAL-HORN` | a template, referenced only by the example manifest | nothing under it has been run |
 
 The state column for the later rows is each record's `freeze.status`; the
