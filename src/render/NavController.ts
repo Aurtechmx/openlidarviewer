@@ -605,6 +605,14 @@ export class NavController {
     );
   }
 
+  /** Move the camera, its look target and a running glide by `d`, as the scene around them moved. */
+  moveBy(d: readonly [number, number, number]): void {
+    const by = new Vector3(d[0], d[1], d[2]);
+    this._camera.position.add(by);
+    this._controls.target.add(by);
+    if (this._tween) for (const p of [this._tween.fromPos, this._tween.fromTarget, this._tween.toPos, this._tween.toTarget]) p.add(by);
+  }
+
   /** Advance navigation by `dt` seconds. Called once per rendered frame. */
   update(dt: number): void {
     const drive = navDrive();

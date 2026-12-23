@@ -932,6 +932,11 @@ path are not applied, and the import names the scan; a view waits for its own
 scan. A view of a closed layer is left out of a saved session, with a notice,
 when the layers that remain cannot place it.
 
+A session is matched to its own scan among the open ones, whether that scan is
+active or beside a streamed one. When only another file of that name is open, the
+import says so and the session waits. One session waits at a time, and the import
+that replaces it names it.
+
 Importing a session replaces work an earlier import left waiting for a scan. The
 import says how many items it replaced.
 
@@ -963,9 +968,15 @@ placed on its preview or, beside a static layer, on the streamed scan.
 
 A session restores a coordinate system only when its author confirmed it, and
 only for this visit unless you choose Keep. It replaces a different CRS or unit
-in the file only when the open scan strongly matches the session's scan. A
+in the file only when the open scan strongly matches the session's scan. With
+several scans open it applies to the session's scan alone. A
 projected CRS over a file that declares a geographic one, or the reverse, is not
 applied; any other conflict of CRS, unit or up axis refuses the whole session.
+
+A coordinate system picked for a layer, or carried by a session, can change where
+that layer is drawn among the others. Its measurements, annotations and saved
+views keep their survey positions and move with it. A measurement with points on
+that layer and on another does not move; a message counts them.
 
 #### Review packages and attachments
 

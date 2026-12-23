@@ -40,7 +40,8 @@ import { compatibilityFrameOf } from '../model/compatibilityFrame';
 import type { CrsInfo } from '../io/crs';
 import { datasetIdentity, type DatasetIdentity } from '../geo/CrsService';
 import type { AppContext } from './appContext';
-import type { ProjectFrameService, ProjectFrameLayer } from './projectFrame';
+export { handOverLayer, moveLayerWork } from './layerWorkMove';
+import { sceneOriginFor, type ProjectFrameService, type ProjectFrameLayer } from './projectFrame';
 import { truncationNote } from '../io/truncation';
 
 export interface LayerServiceDeps {
@@ -74,8 +75,17 @@ export interface LayerServiceDeps {
    * still has to be pinned rather than left to rot behind a false constant.
    */
   multiLayerMount?: boolean;
+  /** Told when open layers are drawn from another scene origin than before, so the work on them can follow (`layerWorkMove.ts`). */
+  onLayersMoved?: (moved: readonly MovedLayer[]) => void;
   /** Told after visibility is applied, so a report measured from a layer can follow it being shown or hidden. */
   onVisibilityApplied?: () => void;
+}
+
+/** An open layer whose scene origin changed: the origins its coordinates were and are local to. */
+export interface MovedLayer {
+  readonly id: string;
+  readonly from: readonly [number, number, number];
+  readonly to: readonly [number, number, number];
 }
 
 export interface LayerService {
@@ -371,6 +381,8 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
   let lastUnmounted: string[] = [];
   /** Per-layer placement from the last frame pass: null when unmounted, else whether Z is shared. */
   let lastPlacement = new Map<string, { readonly vertical: boolean }>();
+  /** The scene origin each open layer was drawn from at the last frame pass. */
+  let drawnFrom = new Map<string, readonly [number, number, number]>();
   /** Per-layer mount-precision result from the last frame pass — health card input. */
   let lastPrecision = new Map<string, { errorMetres: number | null; basis: string }>();
   /** Lazy health builders (lazyChunks.loadLayerHealth) — wording stays out of the shell. */
@@ -518,6 +530,18 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
       );
     }
     lastUnmounted = unmounted;
+    const next: typeof drawnFrom = new Map();
+    const moved: MovedLayer[] = [];
+    for (const { id } of infos) {
+      const so = viewer.getCloud(id)?.sourceOrigin;
+      if (!so) continue;
+      const to = sceneOriginFor(frame?.projectOrigin, so, lastPlacement.get(id) ?? null);
+      const from = drawnFrom.get(id);
+      next.set(id, to);
+      if (from && from.some((c, k) => c !== to[k])) moved.push({ id, from, to });
+    }
+    drawnFrom = next;
+    if (moved.length > 0) deps.onLayersMoved?.(moved);
   }
 
   function refreshCrsFlags(): void {

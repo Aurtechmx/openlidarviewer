@@ -259,9 +259,12 @@ export function handOverLayerWork(
   toViewerId: string,
   rows?: { handOverLayer(from: string, to: string, stableId: string | null): void } | null,
   views: readonly StoredView[] = [],
+  /** Runs once the identity is handed over, before work made on the replacement takes the kept id. */
+  moveWork?: () => void,
 ): boolean {
   const ids = identity.handOver(fromViewerId, toViewerId);
   if (!ids) return false;
+  moveWork?.();
   // The Layers panel keys groups and cached stable ids by viewer id.
   rows?.handOverLayer(fromViewerId, toViewerId, ids.kept);
   for (const v of views) if (v.scan?.layerId === ids.released) v.scan = { ...v.scan, layerId: ids.kept };

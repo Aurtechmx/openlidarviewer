@@ -7,7 +7,11 @@
  * After an import the camera and the clip box are too. Each seed gives the
  * files their coordinate systems: one shared, one with no vertical part, none,
  * or a mix, so layers share a frame, share it in X and Y, or share none. A
- * layer may be read again at a higher density. Some files are imported in the
+ * layer may be read again at a higher density, and the user may pick or clear
+ * the coordinate system of a layer that has work. A new page holds no picks, so
+ * a session that carries one meets the scan without it. A session is imported
+ * with nothing open, beside its scan or another, and on the preview of a scan
+ * that is opening. A refusal has to be true. Some files are imported in the
  * form OLV 0.7.2 writes, which names the scan of no view and not of all work.
  *
  * SESSION_SEEDS="start:count" runs other seeds.
@@ -149,16 +153,24 @@ async function run(seed: number): Promise<string[]> {
     return out;
   };
 
+  /** A message asks for no scan that is open, and to activate none that is active. */
+  const trueMessages = (toasts: readonly string[]): void => {
+    const open = openNames();
+    for (const t of toasts) {
+      for (const m of t.matchAll(/“([^”]+)” is open but is not the active scan/g)) if (!open.includes(m[1]!) || (a.active() !== null && nameOf(a.active()!) === m[1])) flag(`asks to activate ${m[1]}: ${t}`);
+      for (const m of t.matchAll(/when (?:its own )?“([^”]+)” opens/g)) if (open.includes(m[1]!)) flag(`waits for ${m[1]}, which is open: ${t}`);
+      for (const m of t.matchAll(/(?:waits?|waiting) for (?:its scan|their scans)?[ (]*“([^”]+)”/g)) if (open.includes(m[1]!)) flag(`asks for ${m[1]}, which is open: ${t}`);
+    }
+  };
+
   const check = (step: string): void => {
     steps.push(step);
     noteBases();
     const toasts = a.toasts.slice(said);
     said = a.toasts.length;
     if (a.errors.length > 0) flag(`error: ${a.errors.splice(0).join(' | ')}`);
+    trueMessages(toasts);
     const open = openNames();
-    for (const t of toasts) {
-      for (const m of t.matchAll(/(?:waits?|waiting) for (?:its scan|their scans)?[ (]*“([^”]+)”/g)) if (open.includes(m[1]!)) flag(`asks for ${m[1]}, which is open: ${t}`);
-    }
     const seen = new Map<string, Found[]>();
     for (const f of found()) seen.set(f.key, [...(seen.get(f.key) ?? []), f]);
     for (const [k, t] of awaited) if (seen.has(k) && !truth.has(k)) truth.set(k, t);
@@ -179,8 +191,8 @@ async function run(seed: number): Promise<string[]> {
       if (at.length > 1) flag(`${t.key} is there ${at.length} times: ${at.map((f) => f.where).join(', ')}`);
       for (const f of at) {
         // Read as work of the active layer, and still where it was drawn on its own scan.
-        const own = t.unsaid && f.where === 'scene' ? [...bases.values()].find((b) => b.name === t.scan) : undefined;
-        if (own && f.local && same(add(f.local, own.at), t.at)) continue;
+        const { local } = f;
+        if (t.unsaid && f.where === 'scene' && local && [...bases.values()].some((b) => b.name === t.scan && same(add(local, b.at), t.at))) continue;
         if (f.scan !== t.scan && !(f.scan === null && f.where === 'scene' && t.key.startsWith('a'))) flag(`${t.key} of ${t.scan} is ${f.where} on ${f.scan}`);
         if (!same(f.at, t.at)) flag(`${t.key} of ${t.scan} is ${f.where} at ${f.at.join(',')}, not ${t.at.join(',')}`);
         // An item is placed once every scan it names is open: the one it is on, and the one that was active.
@@ -281,20 +293,38 @@ async function run(seed: number): Promise<string[]> {
     await settled();
     return `reload ${name}`;
   };
+  /** Pick or clear the coordinate system of the active layer. The camera and the clip box stay where they are on it. */
+  const pickCrs = (): string | null => {
+    const id = a.active();
+    if (id === null || streamOf()) return null;
+    const p = sub(around(a.clouds.get(id)!.sourceOrigin as V3), layerBase(id));
+    const at = add(p, layerBase(id));
+    a.viewer.pose = { target: p, position: add(p, [1, 1, 1]) };
+    a.viewer.setClip({ box: { min: p, max: add(p, [9, 9, 3]) }, mode: 'keep-inside', enabled: true });
+    const code = pick([32633, 32633, 32634, null]);
+    if (code === null) a.pickCrs(null, 'detected'); else a.pickCrs(code);
+    if (!same(add(a.viewer.pose.target, layerBase(id)), at)) flag('the camera left its place');
+    if (!same(add(a.viewer.getClip()!.box.min, layerBase(id)), at)) flag('the clip box left its place');
+    a.viewer.setClip(null);
+    return `pick ${code ?? 'the declared system'} for ${nameOf(id)}`;
+  };
   const openStream = async (work: boolean): Promise<string | null> => {
     const f = pick(BIG);
     if (openNames().includes(f.name)) return null;
     makeRoom();
     const end = pick(['finish', 'finish', 'sample', 'cancel'] as const);
-    await a.open(() => {
+    await a.open(async () => {
       if (work) placeSome();
       if (work && random() < 0.2) keepDoc(save());
+      if (file && random() < 0.25) { steps.push(`preview of ${f.name}`); if (await importFile()) older = true; }
       if (end === 'sample') return quota();
       if (end === 'cancel') a.cancel();
     }, f.bytes, f.name);
     await settled();
     return `open ${f.name} (${end})`;
   };
+  // Work of an older file may read as another scan's, so the sequence ends there.
+  let older = false;
   let file: { doc: Doc; truth: Map<string, Truth>; camera: Truth | null } | null = null;
   const keepDoc = (doc: Doc | null): void => { if (doc) file = { doc, truth: savedTruth, camera }; };
 
@@ -362,14 +392,20 @@ async function run(seed: number): Promise<string[]> {
     if (!ok) {
       if (a.toasts.length === said && a.errors.length === 0) flag('refused without a message');
       steps.push('import refused');
+      trueMessages(a.toasts.slice(said));
+      const own = f.camera && a.toasts.slice(said).find((t) => t.includes('conflicts with this scan'));
+      if (own && openNames().includes(f.camera!.scan)) flag(`refused beside ${f.camera!.scan}, its own scan: ${own}`);
+      said = a.toasts.length;
       loose = true;
-      awaited = f.truth;
+      // One session waits: this one when it is kept, else the one that waited before.
+      awaited = new Map([...awaited, ...f.truth]);
       return older !== null;
     }
     awaited = openNames().length > 0 ? new Map() : f.truth;
     // With no scan open, the work stays in the frame of its file.
     if (openNames().length === 0) bases = new Map((f.doc.projectFrame?.layers ?? []).map((l) => [l.layerId, { name: l.sourceName, at: [...recordBase(l)] as V3, source: [...l.sourceOrigin] as V3 }]));
     loose = false;
+    noteBases();
     const kept = new Set(found().map((x) => x.key));
     const dropped = [...inScene.keys()].filter((k) => !kept.has(k));
     if (dropped.length > 0 && !asked) flag(`the import discarded ${dropped.join(', ')} without asking`);
@@ -402,16 +438,17 @@ async function run(seed: number): Promise<string[]> {
   await freshPage();
   for (let round = 0; round < 3; round++) {
     for (let i = 2 + Math.floor(random() * 4); i > 0; i--) {
-      if (flags.length > 0) return flags.slice(0, 2);
+      if (flags.length > 0 || older) return flags.slice(0, 2);
       const r = random();
       const step = r < 0.4 ? await openStatic()
         : r < 0.65 ? await openStream(true)
           : r < 0.75 && a.viewer.clouds().length > 1 ? (() => { const id = pick(a.viewer.clouds()); const n = nameOf(id); noteBases(); a.removeStatic(id); return `close ${n}`; })()
             : r < 0.85 && a.viewer.clouds().length > 0 ? (() => { const id = pick(a.viewer.clouds()); a.deps.scans.setActive(id); return `activate ${nameOf(id)}`; })()
-              : r < 0.93 ? await reloadStatic() : null;
+              : r < 0.9 ? await reloadStatic() : pickCrs();
       if (step) check(step);
       if (openNames().length > 0 && random() < 0.7) { placeSome(); check('place'); }
     }
+    if (older) break;
     keepDoc(save());
     if (!file) continue;
     steps.push('save');
@@ -425,6 +462,7 @@ async function run(seed: number): Promise<string[]> {
       loose = false;
     } else if (random() < 0.5) { closeAll(); steps.push('close all'); }
     for (let i = Math.floor(random() * 4); i > 0; i--) { const s = random() < 0.6 ? await openStatic() : await openStream(false); if (s) check(s); }
+    if (older) break;
     if (copy && openNames().length > 0 && truth.size === 0) {
       const { placed, rest } = await restoreStoredHeldWork(copy, a.io);
       await settled();

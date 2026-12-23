@@ -233,6 +233,11 @@ export function layersNeedingDigest(
  * the same frame, sampled content fingerprint, file name and declared point
  * count: one file read at another density has other extents, so another key.
  *
+ * One file open twice at the save, at two densities or as two copies, has two
+ * records. With one copy open here both are that layer, when their frames, file
+ * names, point counts and sampled content fingerprints agree and they were
+ * drawn from one origin.
+ *
  * A record of work placed on a large file streamed from disk may have no
  * SHA-256, and its key may hold the extents of a preview. It is the one open
  * layer in the same frame with the same key or the same digest, or the one with
@@ -289,8 +294,21 @@ export function mapSessionLayers(
     else if (c.length > 1 || claims.get(c[0]!.layerId)! > 1) byId.set(savedId, { kind: 'ambiguous' });
     else byId.set(savedId, { kind: 'resolved', liveId: c[0]!.layerId });
   }
+  for (const rec of records) {
+    if (byId.get(rec.layerId)!.kind === 'resolved' || !rec.contentFingerprint) continue;
+    const open = live.filter((l) => l.contentFingerprint === rec.contentFingerprint && nameAndCount(l.fingerprint) === nameAndCount(rec.sourceFingerprint) && sameFrame(rec, l));
+    const twin = records.find((r) => r !== rec && r.contentFingerprint === rec.contentFingerprint && candidates.get(r.layerId)!.some((l) => l === open[0])
+      && !(rec.sha256 && r.sha256 && normDigest(rec.sha256) !== normDigest(r.sha256)) && drawnAlike(r, rec));
+    if (open.length === 1 && twin) byId.set(rec.layerId, { kind: 'resolved', liveId: open[0]!.layerId });
+  }
   for (const rec of frame.layers) if (isPreviewRecord(rec.layerId)) byId.set(rec.layerId, streamedRecordMatch(rec, live));
   return { byId };
+}
+
+/** Whether two records of a project frame state one scene origin. A source record outside a frame states none. */
+function drawnAlike(a: SessionLayerSource, b: SessionLayerSource): boolean {
+  if (!('sourceToProject' in a) || !('sourceToProject' in b)) return false;
+  return originsAgree(recordBase(a as SessionLayerRecord), recordBase(b as SessionLayerRecord));
 }
 
 /** The open layer a record of work on a streamed large file is, by {@link mapSessionLayers}'s rule for one. */

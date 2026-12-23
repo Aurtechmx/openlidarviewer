@@ -42,7 +42,7 @@ import {
   type OpenStreamingDeps,
 } from './app/openStreaming';
 import {
-  generateReportPdf as runGenerateReportPdf, runReportExport, ownershipOf, ownershipViewOf, handOverLayerWork, releaseOpenStreamMarks,
+  generateReportPdf as runGenerateReportPdf, runReportExport, ownershipOf, ownershipViewOf, releaseOpenStreamMarks,
   exportGeoContext as runExportGeoContext,
   type GeoExportContext,
   type ReportExportDeps,
@@ -247,7 +247,7 @@ import { serviceWorkerUrl } from './app/swUrl';
 import { createTerrainAnalysisRunner, terrainBlockReason } from './app/terrainAnalysisRunner';
 import { placedWorldOrigin } from './terrain/canonicalFrame';
 import { createAppRuntime } from './app/AppRuntime';
-import { createLayerService } from './app/LayerService';
+import { createLayerService, handOverLayer, moveLayerWork } from './app/LayerService';
 import { createViewBookmarks } from './app/viewBookmarks';
 import { carryClassFilter, createScanService, survivorAfterRemoval, refreshActiveLayerSurfaces, refreshStreamSurfaces } from './app/ScanService';
 import { createScanRouteService } from './app/ScanRouteService';
@@ -962,7 +962,7 @@ const layerService = createLayerService({
   getInspector: () => inspector,
   context: runtime.context,
   refreshCompass: () => compass.refresh(),
-  projectFrame, onVisibilityApplied: () => { routeCoordinator.remeasureForLayers(); workspaceShell?.refreshAnalyse(); }, // a shown or hidden layer can change what the space report and the terrain run read
+  projectFrame, onLayersMoved: (moved) => moveLayerWork(moved, { viewer, identity: runtime.layerIdentity, views: viewBookmarks.savedViews, activeId: scans.activeId, clipPanel, showToast: showLassoToast }), onVisibilityApplied: () => { routeCoordinator.remeasureForLayers(); workspaceShell?.refreshAnalyse(); }, // a shown or hidden layer can change what the space report and the terrain run read
   resolveCrs: (name, detected, identity) => crsService.resolveFor({ name, detected: detected ?? undefined, source: 'las-vlr', identity }), identityUnverified: (c) => crsService.correctionUnverified(c), // a layer whose file could not be identified is not approved
 });
 
@@ -2243,7 +2243,7 @@ const exportPanel = new ExportPanel({
   // snapshot just to test it for null.
   isStreamingPending: () => viewer?.streamingCloud != null && viewer.exportFrontierPointTotal() === 0, streamCrop: { sourceTotal: () => (viewer && viewer.clouds().length === 0 && ((viewer.streamingCloud?.kind === 'copc' && viewer.streamingDecoder) || streamedFileHeld(viewer.streamingCloud)) ? viewer.streamingCloud!.sourcePointCount : null), wholeFile: () => viewer?.streamingCloud?.kind === 'tiles', read: (c, signal, progress) => loadStreamCropExport().then((m) => (viewer?.streamingCloud?.kind === 'tiles' ? m.readStreamFileCrop : m.readStreamCrop)(viewer, c, signal, progress)) }, // full resolution of a streamed COPC inside the clip box, or of a LAS or LAZ streamed from disk read again from its file (app/streamCropExport.ts)
   getActiveClip: () => viewer.getClip(), getActiveClipOffset: () => (scans.activeId ? viewer.layerProjectOffset(scans.activeId) : null), getActiveScanId: () => scans.activeExportTargetId(), runAction: (id) => ensureActionRegistry().then((r) => r.find((a) => a.id === id)?.run()),
-  ...exportLayerHooks({ scans: { get activeId() { return scans.activeId; }, setActive: activateLayer }, viewer: () => viewer, sourceFiles: sourceFileById, reduced: reducedById, reopen: handleFile, removeLayer: removeCloud, notify: showLassoToast, findingsRevision: (id) => exportPanel.findingsLedger()?.revisionFor(id) ?? 0, inCompare: (id) => inspector.compareDifference.involves(id), handOver: (from, to) => handOverLayerWork(runtime.layerIdentity, viewer, from, to, inspector, viewBookmarks.savedViews) }),
+  ...exportLayerHooks({ scans: { get activeId() { return scans.activeId; }, setActive: activateLayer }, viewer: () => viewer, sourceFiles: sourceFileById, reduced: reducedById, reopen: handleFile, removeLayer: removeCloud, notify: showLassoToast, findingsRevision: (id) => exportPanel.findingsLedger()?.revisionFor(id) ?? 0, inCompare: (id) => inspector.compareDifference.involves(id), handOver: (from, to) => handOverLayer({ viewer, identity: runtime.layerIdentity, views: viewBookmarks.savedViews, showToast: showLassoToast }, from, to, inspector) }),
   hasClassEdits: () => activeScanHasClassEdits(scans.activeId, viewer), pointExportRefusal: () => pointExportRefusalOf(viewer?.streamingCloud, scans.activeId),
   // A streaming snapshot exports only resident points, so it is a reduced subset
   // until the whole cloud lands, by the same test as the story's scope (a
@@ -3128,7 +3128,7 @@ const sessionIoDeps: SessionIoDeps = {
   refreshAnnotationPanel,
   applyViewState,
   restoreReferencePlane: (settings) => void inspector.referencePlane?.restore(settings),
-  restoreFlightPath: (data) => void loadFlightPathWiring().then((m) => { flightPathModule = m; m.restoreFlightPathFromSession({ viewer, activeScanId: () => scans.activeId, crsService, toast: showLassoToast }, data); }), setCrsOverride: (args) => crsService.setOverride(args), currentCrs: () => crsService.current(), classifierFrame: () => crsService.context(),
+  restoreFlightPath: (data) => void loadFlightPathWiring().then((m) => { flightPathModule = m; m.restoreFlightPathFromSession({ viewer, activeScanId: () => scans.activeId, crsService, toast: showLassoToast }, data); }), setCrsOverride: (args) => crsService.setOverride(args), refreshLayerFrames: () => { layerService.refreshCrsFlags(); layerService.applyVisibility(); }, retireSceneState, currentCrs: () => crsService.current(), classifierFrame: () => crsService.context(),
   showToast: showLassoToast, openScanPicker: () => stage.promptAddDataset(), // synchronous, so a phone keeps the tap's user gesture for the picker
   setDropError: (message) => dropZone.setError(message), confirmReplace: (req) => requestReplace(req), currentViews: () => viewBookmarks.savedViews, onRestored: () => recovery?.onWorkRestored(),
 };

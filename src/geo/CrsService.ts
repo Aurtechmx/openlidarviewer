@@ -793,24 +793,36 @@ export class CrsService {
      * user has not chosen here. Defaults to `true`, the user's own choice.
      */
     readonly persist?: boolean;
+    /**
+     * The open scan the override is for, when several are open. One that is
+     * not the active scan is resolved with it from then on, and the active CRS
+     * stays. Absent: the active scan.
+     */
+    readonly target?: { readonly name: string } & NonNullable<Parameters<typeof datasetIdentity>[0]>;
   }): ResolvedCrs | null {
     if (!this._currentDatasetKey) return null;
+    const own = args.target ? datasetIdentity(args.target) : this._currentIdentity;
+    const key = args.target ? keyForDataset(args.target.name) : this._currentDatasetKey;
+    const active = !args.target || (own?.layer ? own.layer === this._currentIdentity?.layer : !this._currentIdentity?.layer && key === this._currentDatasetKey);
+    const identity = active ? this._currentIdentity : own;
+    const publish = (resolved: ResolvedCrs): ResolvedCrs => {
+      if (active) this._setCurrent(resolved); else this.noteLayerFramesChanged();
+      return resolved;
+    };
     // A code that is not a whole number in the EPSG range names no CRS. Nothing
     // is applied or stored, and the active CRS is left as it was.
     if (args.override.kind !== 'detected' && args.override.epsg !== null && !isEpsgCodeInRange(args.override.epsg)) {
       return null;
     }
-    this._suggestion = null;
-    const layer = this._currentIdentity?.layer;
-    if (layer) return this._setLayerOverride(layer, args);
+    if (active) this._suggestion = null;
+    const layer = identity?.layer;
+    if (layer) return publish(this._setLayerOverride(layer, identity, args));
     if (args.override.kind === 'detected') {
-      this._sessionOverrides.delete(this._currentDatasetKey);
-      this._port.clear(this._currentDatasetKey);
-      const resolved = this._resolveDatum(
+      this._sessionOverrides.delete(key);
+      this._port.clear(key);
+      return publish(this._resolveDatum(
         resolvedFromCrsInfo(args.detected, args.source) ?? unknownCrs(),
-      );
-      this._setCurrent(resolved);
-      return resolved;
+      ));
     }
     const localUnit = args.override.kind === 'local' && isLocalLinearUnit(args.override.localUnit) ? args.override.localUnit : undefined;
     const record = {
@@ -825,34 +837,33 @@ export class CrsService {
       // something different — or declaring nothing when this one did — is not
       // mistaken for the same dataset.
       detectedEpsgObserved: true,
-      ...(this._currentIdentity ? { identity: storableIdentity(this._currentIdentity) } : {}),
+      ...(identity ? { identity: storableIdentity(identity) } : {}),
       identityVersion: OVERRIDE_IDENTITY_VERSION,
     };
     if (args.persist === false) {
-      this._sessionOverrides.set(this._currentDatasetKey, { ...record, updatedAt: Date.now() });
+      this._sessionOverrides.set(key, { ...record, updatedAt: Date.now() });
     } else {
       // The user's own choice supersedes anything a session file applied.
-      this._sessionOverrides.delete(this._currentDatasetKey);
-      this._port.set(this._currentDatasetKey, record);
+      this._sessionOverrides.delete(key);
+      this._port.set(key, record);
     }
-    const override = this._sessionOverrides.get(this._currentDatasetKey) ?? this._port.get(this._currentDatasetKey);
-    if (!override) return this._current;
-    const resolved = this._resolveDatum(this._fromOverride(override, args.detected));
-    this._setCurrent(resolved);
-    return resolved;
+    const override = this._sessionOverrides.get(key) ?? this._port.get(key);
+    if (!override) return active ? this._current : null;
+    return publish(this._resolveDatum(this._fromOverride(override, args.detected)));
   }
 
   /**
-   * Set or clear the override of a loaded local layer: bound to the layer at
-   * once, and persisted under the source's whole-file SHA-256 (now, or when the
-   * digest settles). Name-keyed records are left alone: they belong to no file
-   * in particular and stay suggestions.
+   * Set or clear the override of a loaded local layer and return its resolved
+   * CRS: bound to the layer at once, and persisted under the source's whole-file
+   * SHA-256 (now, or when the digest settles). Name-keyed records are left
+   * alone: they belong to no file in particular and stay suggestions.
    */
   private _setLayerOverride(
     layer: object,
+    loaded: DatasetIdentity | undefined,
     args: Parameters<CrsService['setOverride']>[0],
-  ): ResolvedCrs | null {
-    const sha = knownSourceSha256(layer) ?? this._currentIdentity?.sha256;
+  ): ResolvedCrs {
+    const sha = knownSourceSha256(layer) ?? loaded?.sha256;
     const persist = args.persist !== false;
     if (persist) this._sessionLayers.delete(layer); else this._sessionLayers.add(layer);
     this._unsavedLayers.delete(layer);
@@ -863,12 +874,10 @@ export class CrsService {
       // The digest is still being computed: a record stored for these bytes
       // would return on the next open, so its deletion waits for the digest.
       else this._queuePending(layer, { kind: 'clear' });
-      const resolved = this._resolveDatum(resolvedFromCrsInfo(args.detected, args.source) ?? unknownCrs());
-      this._setCurrent(resolved);
-      return resolved;
+      return this._resolveDatum(resolvedFromCrsInfo(args.detected, args.source) ?? unknownCrs());
     }
     const localUnit = args.override.kind === 'local' && isLocalLinearUnit(args.override.localUnit) ? args.override.localUnit : undefined;
-    const identity = storableIdentity(this._currentIdentity);
+    const identity = storableIdentity(loaded);
     const record: Omit<CrsOverride, 'updatedAt'> = {
       epsg: args.override.epsg,
       kind: args.override.kind,
@@ -887,9 +896,7 @@ export class CrsService {
     } else {
       this._queuePending(layer, { kind: 'set', record });
     }
-    const resolved = this._resolveDatum(this._fromOverride({ ...record, updatedAt: Date.now() }, args.detected));
-    this._setCurrent(resolved);
-    return resolved;
+    return this._resolveDatum(this._fromOverride({ ...record, updatedAt: Date.now() }, args.detected));
   }
 
   /** Hold `write` for `layer` until its digest settles. The last call wins. */

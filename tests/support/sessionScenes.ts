@@ -20,7 +20,10 @@ import { restoreHeldWorkOntoStream } from '../../src/app/heldWorkRestore';
 import { heldSessionWork, holdSessionWork, clearPendingSessionRestore, replaceWaitingSessions } from '../../src/app/pendingSessionRestore';
 import { createProjectFrameService, projectFrameInputFrom, sceneOriginFor, sessionImportOrigins } from '../../src/app/projectFrame';
 import { createLayerService } from '../../src/app/LayerService';
-import { resolvedFromCrsInfo, unknownCrs } from '../../src/geo/CoordinateTypes';
+import { handOverLayer, moveLayerWork } from '../../src/app/layerWorkMove';
+import { CrsService } from '../../src/geo/CrsService';
+import { createCrsCoordinator } from '../../src/app/crsCoordinator';
+import { rememberCloudFile } from '../../src/io/sourceFiles';
 import type { CrsInfo } from '../../src/io/crs';
 import { serializeActiveSession } from '../../src/app/sessionSnapshot';
 import * as sessionModule from '../../src/io/session';
@@ -33,8 +36,9 @@ import type { MeasureController } from '../../src/render/measure/MeasureControll
 import type { WorkOwnership } from '../../src/model/workOwnership';
 import type { Measurement } from '../../src/render/measure/types';
 import type { ViewStateBundle } from '../../src/io/viewState';
+import type { ClipBox } from '../../src/render/clip/clipBox';
 import type { LoadResult } from '../../src/io/loadFile';
-import { handOverLayerWork, ownershipViewOf, releaseOpenStreamMarks } from '../../src/app/measurementOwnership';
+import { ownershipViewOf, releaseOpenStreamMarks } from '../../src/app/measurementOwnership';
 
 /** The storage the next open runs in. */
 export const heavy: { env: unknown } = { env: null };
@@ -95,7 +99,7 @@ export function stores() {
     attachments,
     heldAttachments: null as (() => readonly AttachmentRef[]) | null,
     getAnnotations: () => annotations,
-    loadAnnotations: (list: Annotation[]) => { annotations = list; },
+    loadAnnotations: (list: Annotation[]) => { annotations = [...list]; },
     reset: () => { attachments.retainOnly(annotate.heldAttachments?.() ?? []); annotations = []; },
     resetHistory: () => {},
     remove: (id: string) => { annotations = annotations.filter((a) => a.id !== id); },
@@ -172,6 +176,7 @@ export function makeApp(opts: AppOptions) {
     name, pointCount: dense ? 9000 : 1000, declaredPointCount: N, sourceFormat: 'las', sourceOrigin: origin, origin, rebaseQuantum: () => ({ horizontal: 0, vertical: 0 }),
     metadata: { crs: CRS_OF[crs] }, bounds: () => ({ min: [0.5, 0.5, 0], max: dense ? [290.25, 440.5, 4.875] : [290, 440, 4.8] }), attributes: {},
   } as unknown as PointCloud);
+  let clip: ClipBox | null = null;
   /** Where the layer service placed each layer in the project frame. */
   const placements = new Map<string, V3>();
   const detach = (): void => { const s = stream; stream = null; void s?.close?.(); };
@@ -183,10 +188,14 @@ export function makeApp(opts: AppOptions) {
     detachStreamingCloud: detach,
     clouds: () => [...clouds.keys()],
     getCloud: (id: string) => clouds.get(id),
-    addCloud: (c: PointCloud) => { const id = opening?.id ?? `cloud_${added++}`; clouds.set(id, c); return id; },
+    /** The camera on screen, in scene coordinates. */
+    pose: { target: [0, 0, 0] as V3, position: [0, 0, 0] as V3 },
+    getClip: () => clip, setClip: (c: ClipBox | null) => { clip = c; },
+    moveCameraBy: (d: readonly number[]) => { viewer.pose = { target: add(viewer.pose.target, d), position: add(viewer.pose.position, d) }; },
+    addCloud: (c: PointCloud) => { rememberCloudFile(c, new File([], c.name)); const id = opening?.id ?? `cloud_${added++}`; clouds.set(id, c); return id; },
     layerProjectOffset: (id: string) => placements.get(id) ?? null,
     setLayerPlacement: (id: string, p: { sourceToProject: V3 } | null) => { if (p) placements.set(id, [...p.sourceToProject]); else placements.delete(id); },
-    setCloudMounted: () => {}, setCloudCompatibility: () => {}, isCloudLocked: () => false, setCloudVisible: () => {},
+    setCloudMounted: () => {}, setCloudCompatibility: () => {}, isCloudLocked: () => false, setCloudVisible: () => {}, setInspectCoordinateContext: () => {},
     refreshProjectSharedElevation: () => {}, projectSharedElevationRange: () => null, projectSharedElevation: false,
     setCoverageGrid: () => {}, setColorMode: () => {}, elevationExtent: () => null, intensityExtent: () => null, reconfigureForClouds: () => {},
   };
@@ -203,10 +212,19 @@ export function makeApp(opts: AppOptions) {
   const context = createAppContext();
   const projectFrame = createProjectFrameService(context);
   const quiet = new Proxy({}, { get: () => () => {} });
+  // A page of its own holds no stored coordinate system.
+  const crsService = new CrsService({ get: () => undefined, set: () => true, clear: () => true, keys: () => [] });
   const layerService = createLayerService({
     getViewer: () => viewer as never, getInspector: () => quiet as never, context, refreshCompass: () => {}, projectFrame,
-    resolveCrs: (_name, detected) => resolvedFromCrsInfo(detected ?? undefined, 'las-vlr') ?? unknownCrs(),
+    onLayersMoved: (moved) => moveLayerWork(moved, { viewer: viewer as never, identity, views: views(), activeId, showToast: (m) => { toasts.push(m); } }),
+    resolveCrs: (name, detected, identity) => crsService.resolveFor({ name, detected: detected ?? undefined, source: 'las-vlr', identity }),
   });
+  const crsCoordinator = createCrsCoordinator({
+    crsService, getViewer: () => viewer as never, isViewerReady: () => true, getActiveId: () => activeId, debug: false,
+    onOverrideApplied: () => layerService.refreshCrsFlags(),
+  });
+  /** Make a layer the active one, as a click in the Layers panel does. */
+  const activate = (id: string): void => { activeId = id; crsCoordinator.refreshCrsForStaticCloud(clouds.get(id)!); };
   const bookmarks = createViewBookmarks(context);
   const views = (): readonly StoredView[] => context.viewBookmarks.savedViews;
   const toasts: string[] = [];
@@ -234,10 +252,10 @@ export function makeApp(opts: AppOptions) {
     sourceIdentity: { digest: async () => ({ sha256: null, note: 'not available' }), hashForSave: async () => null, confirm },
     bookmarks, currentViews: views, setInspectorViews: (n: string[]) => { listed.views = n; },
     restoreLayerGroups: () => {}, refreshMeasurePanel: () => {}, refreshAnnotationPanel: () => {}, applyViewState: (s: ViewStateBundle) => { live.applied = s; },
-    setCrsOverride: () => null, showToast: (m: string) => { toasts.push(m); }, setDropError: (m: string) => { errors.push(m); },
+    refreshLayerFrames: () => layerService.refreshCrsFlags(), retireSceneState: () => { clip = null; }, setCrsOverride: (args: Parameters<CrsService['setOverride']>[0]) => crsService.setOverride(args), currentCrs: () => crsService.current(), showToast: (m: string) => { toasts.push(m); }, setDropError: (m: string) => { errors.push(m); },
   } as unknown as SessionIoDeps;
   Object.assign(s.streaming, {
-    bookmarks, showToast: (m: string) => { toasts.push(m); }, refreshViewsUI: () => { listed.views = bookmarks.names(); },
+    crsCoordinator, bookmarks, showToast: (m: string) => { toasts.push(m); }, refreshViewsUI: () => { listed.views = bookmarks.names(); },
     restoreHeldWork: () => restoreHeldWorkOntoStream(io),
   });
   let sampled = 0;
@@ -259,12 +277,12 @@ export function makeApp(opts: AppOptions) {
       return { cloud: cloudOf(s.name ?? NAME, opts.sampleOrigin ?? previewOrigin, opts.sampleCrs), originalPointCount: N, downsampled: true };
     },
     closeStreaming: detach,
-    scans: { setActive: (id: string) => { activeId = id; }, get activeId() { return activeId; } },
+    scans: { setActive: activate, get activeId() { return activeId; } },
     layerIdentity: identity,
     inspector: new Proxy({ setViews: (n: string[]) => { listed.views = n; } }, { get: (t, k) => (t as Record<PropertyKey, unknown>)[k] ?? (() => {}) }),
     exportPanel: { setImageExportEnabled: () => {}, setImageExportAvailability: () => {} },
     inspectorCards: { refreshProvenance: () => {}, refreshDatasetIntelligenceFromStaticCloud: () => {} },
-    crsCoordinator: { refreshCrsForStaticCloud: () => {} },
+    crsCoordinator,
     navBar: { element: { classList: { add: () => {}, remove: () => {} } }, setMode: () => {}, flashHelp: () => {}, flashFirstUseHint: () => {} },
     stage: { hideEmptyState: () => {}, showEmptyState: () => {} },
     bookmarks, layerService,
@@ -293,7 +311,7 @@ export function makeApp(opts: AppOptions) {
   };
   const save = (): ReturnType<typeof sessionModule.parseSession> => sessionModule.parseSession(serializeActiveSession(sessionModule, {
     getViewer: () => viewer as never, activeCloud: () => (activeId ? clouds.get(activeId)! : null), analysedResult: () => null, verticalUnitToMetres: () => null,
-    captureViewState: () => live.state, savedViews: views, origin: sceneOrigin, crs: () => null, layerGroups: () => [],
+    captureViewState: () => live.state, savedViews: views, origin: sceneOrigin, crs: () => crsService.current(), layerGroups: () => [],
     ownershipView: () => ownershipViewOf(viewer, identity.stableIdFor, activeId), heldWork: heldSessionWork, appVersion: 'test',
     onWithheld: (m) => { toasts.push(`withheld: ${m}`); },
     projectFrame: (force) => projectFrameInputFrom({ frame: frame(), layerIds: [...clouds.keys()], cloud: (id) => clouds.get(id), record: identity.recordFor, placement }, force),
@@ -301,7 +319,7 @@ export function makeApp(opts: AppOptions) {
   const removeStatic = (id: string): void => {
     clouds.delete(id);
     placements.delete(id);
-    if (activeId === id) activeId = [...clouds.keys()][0] ?? null;
+    if (activeId === id) { activeId = null; const next = [...clouds.keys()][0]; if (next) activate(next); }
     layerService.refreshCrsFlags();
     if (clouds.size === 0) releaseOpenStreamMarks(viewer as never);
   };
@@ -312,12 +330,14 @@ export function makeApp(opts: AppOptions) {
     const copy = `${id}+`;
     await openStatic({ id: copy, name: c.name, origin: [...c.sourceOrigin] as V3, crs, dense: true });
     during?.(copy);
-    if (!handOverLayerWork(identity, viewer, id, copy, null, views())) throw new Error('the reload was refused');
+    if (!handOverLayer({ viewer: viewer as never, identity, views: views(), showToast: (m) => { toasts.push(m); } }, id, copy)) throw new Error('the reload was refused');
     removeStatic(id);
     return copy;
   };
   return {
-    removeStatic, reload, open, openStatic, save, live, viewer, work, clouds, bookmarks, views, toasts, errors, listed, identity, confirm, io, deps,
+    /** Pick a coordinate system for the active scan in the Inspector. */
+    pickCrs: (epsg: number | null, kind: 'projected' | 'detected' = 'projected') => crsCoordinator.handleCrsOverride({ epsg, kind }),
+    crsService, removeStatic, reload, open, openStatic, save, live, viewer, work, clouds, bookmarks, views, toasts, errors, listed, identity, confirm, io, deps,
     cancel: () => cancel?.(), active: () => activeId, sampled: () => sampled, sceneOrigin, closeScan: () => {
       // What Close scan does once its question is answered.
       detach(); clouds.clear(); placements.clear(); activeId = null; layerService.refreshCrsFlags(); work.measure.clear(); work.annotate.reset(); bookmarks.clear(); clearPendingSessionRestore();

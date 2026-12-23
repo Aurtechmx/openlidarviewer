@@ -32,7 +32,7 @@ function harness(open: Measurement[], choice: 'confirm' | 'alternate' | 'cancel'
   const confirm = vi.fn(async () => choice ?? 'cancel');
   const viewer = {
     clouds: () => [] as string[], hasStreamingCloud: false, streamingCloud: null, getCloud: () => undefined,
-    measure: { loadMeasurements, getMeasurements: () => store.measurements },
+    measure: { loadMeasurements, getMeasurements: () => store.measurements, removeMeasurement: (id: string) => { store.measurements = store.measurements.filter((m) => m.id !== id); } },
     annotate: { loadAnnotations, getAnnotations: () => [] },
   };
   const work = (): DiscardableWork => ({ measurements: store.measurements.length, annotations: 0, views: 0, classEdits: false, results: 0 });

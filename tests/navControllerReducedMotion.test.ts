@@ -98,3 +98,24 @@ describe('NavController tween outcome', () => {
     expect(nav.tweenOutcome).toBe('cancelled');
   });
 });
+
+describe('NavController.moveBy', () => {
+  const saved = { window: globalThis.window, document: globalThis.document };
+  afterEach(() => {
+    globalThis.window = saved.window;
+    globalThis.document = saved.document;
+  });
+
+  it('moves the camera at rest, and the end of a running glide', () => {
+    const { nav, camera } = makeNav(false);
+    nav.moveBy([10, 20, 30]);
+    expect(camera.position.toArray()).toEqual([10, 20, 30]);
+    nav.tweenTo(new THREE.Vector3(100, 0, 0), new THREE.Vector3(0, 0, 0));
+    nav.update(1 / 60);
+    nav.moveBy([1, 2, 3]);
+    for (let i = 0; i < 120; i += 1) nav.update(1 / 60);
+    const { position, target } = nav.getPose();
+    position.forEach((c, i) => expect(c).toBeCloseTo([101, 2, 3][i]!, 4));
+    target.forEach((c, i) => expect(c).toBeCloseTo([1, 2, 3][i]!, 4));
+  });
+});
