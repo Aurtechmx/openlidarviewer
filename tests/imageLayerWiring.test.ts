@@ -10,19 +10,22 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ImageLayerServiceDeps } from '../src/app/imageLayerService';
 import type { ImageLayerShell } from '../src/app/imageLayerWiring';
 
-const made = vi.hoisted(() => ({ deps: [] as unknown[], replaced: 0 }));
+const made = vi.hoisted(() => ({ deps: [] as unknown[], replaced: 0, remote: null as unknown }));
 vi.mock('../src/app/imageLayerService', () => ({
   createImageLayerService: (deps: unknown) => {
     made.deps.push(deps);
-    return { open: async () => {}, replace: () => { made.replaced++; }, remove: () => {} };
+    return { open: async () => {}, openRemote: async () => made.remote, replace: () => { made.replaced++; }, remove: () => {} };
   },
 }));
 const replacers = vi.hoisted(() => [] as Array<() => void>);
+type RemoteDialog = { open: (url: string, signal: AbortSignal) => Promise<string | null> };
+const dialogs = vi.hoisted(() => [] as RemoteDialog[]);
 const loadOverlay = vi.hoisted(() => async () => ({ ImageLayerOverlay: class {} }));
 const loadReproject = vi.hoisted(() => async () => ({}));
 vi.mock('../src/lazyChunks', () => ({
   loadImageLayerOverlay: loadOverlay,
   loadImageReproject: loadReproject,
+  loadRemoteImageDialog: async () => ({ openRemoteImageDialog: (d: unknown) => dialogs.push(d as RemoteDialog) }),
   registerImageLayerReplacer: (fn: () => void) => replacers.push(fn),
 }));
 
@@ -129,5 +132,26 @@ describe('image layer service wiring', () => {
     expect(deps.loadReproject).toBe(loadReproject);
     deps.toast('Image placed.');
     expect(toasts).toEqual(['Image placed.']);
+  });
+});
+
+describe('the message after a remote image opens', () => {
+  const opened = async (result: unknown): Promise<string[]> => {
+    made.remote = result;
+    const { openRemoteImage } = await wiring();
+    const { shell, toasts } = shellFor();
+    await openRemoteImage(shell);
+    expect(await dialogs.at(-1)!.open('https://data.example.org/a.tif', new AbortController().signal)).toBeNull();
+    return toasts;
+  };
+
+  it('says that an image over the scan is drawn under it', async () => {
+    expect(await opened({ ok: true, name: 'Image from data.example.org', apart: null })).toEqual([
+      'Image from data.example.org is drawn under the scan. Its row is in the Layers section.',
+    ]);
+  });
+
+  it('adds nothing for an image away from the scan, so the georeferencing warning stays on screen', async () => {
+    expect(await opened({ ok: true, name: 'Image from data.example.org', apart: 'outside the scan’s extent, 10 km away' })).toEqual([]);
   });
 });

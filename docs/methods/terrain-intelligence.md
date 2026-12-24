@@ -156,7 +156,8 @@ ZIP name ends in `-dem-noise-excluded`. The
 registered DSM and CHM studies read every return and do not cover that output
 when noise changed a cell. A scan with no classes, with classes 0 and 1 only,
 or with any point that has no class has no such output, and the option says
-why. The README counts the returns read with no class.
+why. When noise was read and the DSM cells it changes are known, the README
+also counts the returns read with no class.
 
 ## Terrain Assessment
 

@@ -14,6 +14,8 @@ import { RangeReadError } from './range/RangeSource';
 
 /** Directory pieces read from a remote file. */
 const REMOTE_METADATA_READ = 64 * 1024;
+/** Most bytes of directory fields and block tables fetched from a remote file: room for about two million tiles. */
+const REMOTE_METADATA_MAX = 32 * 1024 * 1024;
 
 export interface ImageTileHostOptions {
   readonly fetchImpl?: typeof fetch;
@@ -36,15 +38,21 @@ export function createImageTileHost(post: (reply: TileReply, transfer: Transfera
     } else {
       const source = new HttpRangeSource(from.url, { requireContentRange: true, ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) });
       await source.probe(signal);
-      raster = await openRaster(source, signal, { ...decoder, metadataReadBytes: REMOTE_METADATA_READ });
+      raster = await openRaster(source, signal, { ...decoder, metadataReadBytes: REMOTE_METADATA_READ, maxMetadataBytes: REMOTE_METADATA_MAX, joinReads: true });
       versionChecked = source.hasVersion();
     }
     if (signal.aborted) {
       await raster.close();
       signal.throwIfAborted();
     }
-    rasters.set(session, raster);
-    return tiledImageInfo(raster, versionChecked);
+    try {
+      const info = tiledImageInfo(raster, versionChecked);
+      rasters.set(session, raster);
+      return info;
+    } catch (e) {
+      await raster.close();
+      throw e;
+    }
   }
 
   async function answer(m: TileRequest, signal: AbortSignal): Promise<unknown> {

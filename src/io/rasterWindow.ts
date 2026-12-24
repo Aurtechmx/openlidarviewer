@@ -19,9 +19,11 @@ import {
   decodeMask,
   decodeSamples,
   displaySpecOf,
+  emptySample,
   GeoTiffError,
-  largest,
+  isNoData,
   levelTransform,
+  maskReadsOf,
   maskSourceOf,
   readTiffDirectory,
   sampleReader,
@@ -57,6 +59,8 @@ export interface RasterImage {
   /** Tile size, or the image width and rows per strip. */
   readonly blockWidth: number;
   readonly blockHeight: number;
+  /** Block tables the image has: one per band when the bands are stored in separate planes, else 1. */
+  readonly planes: number;
   /** Bytes of one decoded block, all its bands. */
   readonly blockBytes: number;
   /** The largest block as stored. */
@@ -76,6 +80,8 @@ export interface RasterMetadata extends Omit<GeoTiffInfo, 'images'> {
   readonly alphaBand: number | null;
   /** False for JPEG and WebP, whose samples can differ from the ones that were compressed. */
   readonly lossless: boolean;
+  /** Strips or tiles that follow each other in the file can be fetched in one read; see `joinBytes`. */
+  readonly joinsReads: boolean;
   /** Most bytes of decoded mask blocks kept between reads, until `close`. */
   readonly maskCacheBytes: number;
   /** Full resolution first, then the overviews that hold the same bands and sample type, by decreasing size. */
@@ -96,11 +102,11 @@ export interface RasterWindow extends PixelWindow {
   /**
    * 1 for a pixel that holds a value, else 0. A pixel holds none when the file
    * stores no block for it, the internal mask or the alpha band hides it, a
-   * band asked for is not finite, or every band asked for equals NoData. The
+   * band asked for is not finite, or every band asked for is NoData. The
    * alpha band holds no value, so it takes no part in the last two tests.
    */
   readonly valid: Uint8Array;
-  /** 1 where the file stores no block, so the sample reads as zero; null when every pixel is stored. */
+  /** 1 where the file stores no block, so the sample reads as NoData, or as zero without a NoData tag; null when every pixel is stored. */
   readonly absent: Uint8Array | null;
   /** Window pixel corner to map; null without georeferencing. */
   readonly transform: Affine | null;
@@ -116,6 +122,25 @@ export interface RawWindow {
   readonly absent: Uint8Array | null;
 }
 
+/** How the internal mask over an image is read, window by window. */
+export interface MaskReads {
+  /** The mask is larger than the image and is reduced onto it. */
+  readonly reduced: boolean;
+  readonly blockWidth: number;
+  readonly blockHeight: number;
+  /** Most bytes of one read of neighbouring mask blocks; 0 when a window meets one block only. */
+  readonly joinBytes: number;
+  /** One window can take more reads than the limit given. */
+  readonly tooMany: boolean;
+}
+
+/** A window of every band; `withoutMask` leaves the internal mask unread. */
+export interface RawWindowRequest extends PixelWindow {
+  readonly ifd: number;
+  readonly joinBytes?: number;
+  readonly withoutMask?: boolean;
+}
+
 export interface OpenRaster {
   /** Unique among the rasters opened in this page or worker. */
   readonly id: string;
@@ -124,9 +149,13 @@ export interface OpenRaster {
   /**
    * Every band of a window, not separated or typed. Reads given the same
    * `shared` map, all of one image, decode a block they have in common once;
-   * the map holds every block decoded for them.
+   * the map holds every block decoded for them. `joinBytes` is the most one
+   * read of neighbouring blocks may take; it has no effect unless the raster
+   * was opened with `joinReads`.
    */
-  readRawWindow(request: PixelWindow & { readonly ifd: number }, signal?: AbortSignal, shared?: Map<string, Uint8Array>): Promise<RawWindow>;
+  readRawWindow(request: RawWindowRequest, signal?: AbortSignal, shared?: Map<string, Uint8Array>): Promise<RawWindow>;
+  /** The mask reads of image `ifd` cut into windows of this size from its top-left corner, each read at most `most` bytes; null without a mask. */
+  maskReads(ifd: number, window: { readonly width: number; readonly height: number }, most: number, limit: number): MaskReads | null;
   /** Stop the reads in progress and let go of the source. Later reads are refused. */
   close(): Promise<void>;
 }
@@ -139,13 +168,17 @@ export interface OpenRasterOptions {
    * needs few requests. 0, the default, reads exactly the bytes each field needs.
    */
   readonly metadataReadBytes?: number;
+  /** Most bytes of field values loaded from all directories together; 256 MiB by default. */
+  readonly maxMetadataBytes?: number;
+  /** Allow neighbouring strips or tiles to be fetched in one read, for a source where each read is a request. */
+  readonly joinReads?: boolean;
 }
 
 interface Level {
   readonly image: ImageIfd;
   readonly info: RasterImage;
   readonly blocks: Blocks;
-  readonly mask: { readonly image: ImageIfd; readonly blocks: Blocks } | null;
+  readonly mask: { readonly image: ImageIfd; readonly blocks: Blocks; readonly reduced: boolean } | null;
   readonly spec: DisplaySpec;
   /** The file leaves out some of its blocks. */
   readonly sparse: boolean;
@@ -180,7 +213,7 @@ export async function openRaster(source: RangeSource, signal?: AbortSignal, opti
     read: async (offset, length, s) => new Uint8Array(await source.readRange(offset, length, s)),
   };
   const ahead = options.metadataReadBytes ?? 0;
-  const directory = await readTiffDirectory(new TiffReader(ahead > 0 ? readAhead(bytes, ahead) : bytes), signal);
+  const directory = await readTiffDirectory(new TiffReader(ahead > 0 ? readAhead(bytes, ahead) : bytes), signal, options.maxMetadataBytes);
   signal?.throwIfAborted();
   const { le, images, info } = directory;
   const levels = new Map<number, Level>();
@@ -199,6 +232,7 @@ export async function openRaster(source: RangeSource, signal?: AbortSignal, opti
     bytesPerSample: depth / 8,
     alphaBand: alphaSample >= 0 && alphaSample < spp ? alphaSample : null,
     lossless: info.compression !== 7 && info.compression !== 50001,
+    joinsReads: options.joinReads === true,
     maskCacheBytes: maskCacheOf([...levels.values()]),
     images: Object.freeze([...levels.values()].map((l) => l.info)),
   });
@@ -237,7 +271,7 @@ function levelOf(all: readonly ImageIfd[], img: ImageIfd, le: boolean, noData: n
   let maskNotApplied = from.reason;
   if (from.mask) {
     try {
-      mask = { image: from.mask, blocks: checkMaskBlocks(from.mask, le) };
+      mask = { image: from.mask, blocks: checkMaskBlocks(from.mask, le), reduced: from.reduced };
     } catch (e) {
       // A mask of the image's own size that cannot be read refuses the image.
       if (!from.reduced) throw e;
@@ -251,13 +285,14 @@ function levelOf(all: readonly ImageIfd[], img: ImageIfd, le: boolean, noData: n
     tiled: blocks.tiled,
     blockWidth: blocks.bw,
     blockHeight: blocks.bh,
+    planes: blocks.planes,
     blockBytes,
-    largestStoredBlock: largest(blocks.counts),
+    largestStoredBlock: blocks.counts.largest(),
     compression: blocks.compression,
-    maskBlockBytes: mask ? Math.ceil(mask.blocks.bw / 8) * mask.blocks.bh + largest(mask.blocks.counts) : 0,
+    maskBlockBytes: mask ? Math.ceil(mask.blocks.bw / 8) * mask.blocks.bh + mask.blocks.counts.largest() : 0,
     ...(maskNotApplied ? { maskNotApplied } : {}),
   });
-  return { image: img, info, blocks, mask, spec, sparse: blocks.counts.includes(0) };
+  return { image: img, info, blocks, mask, spec, sparse: blocks.counts.hasEmpty() };
 }
 
 /** An overview, or null when it cannot be read or does not hold the same bands as the full image. */
@@ -327,8 +362,16 @@ class Raster implements OpenRaster {
     };
   }
 
-  async readRawWindow(request: PixelWindow & { readonly ifd: number }, signal?: AbortSignal, shared?: Map<string, Uint8Array>): Promise<RawWindow> {
-    return this.read(this.levelFor(request), request, null, signal, shared);
+  maskReads(ifd: number, window: { readonly width: number; readonly height: number }, most: number, limit: number): MaskReads | null {
+    const level = this.levels.get(ifd);
+    if (!level?.mask) return null;
+    const { image, blocks, reduced } = level.mask;
+    return { reduced, blockWidth: blocks.bw, blockHeight: blocks.bh, ...maskReadsOf(image, blocks, level.info.width, level.info.height, window, most, limit) };
+  }
+
+  async readRawWindow(request: RawWindowRequest, signal?: AbortSignal, shared?: Map<string, Uint8Array>): Promise<RawWindow> {
+    const level = this.levelFor(request);
+    return this.read(request.withoutMask ? { ...level, mask: null } : level, request, null, signal, shared, this.metadata.joinsReads ? request.joinBytes : undefined);
   }
 
   async close(): Promise<void> {
@@ -372,13 +415,13 @@ class Raster implements OpenRaster {
       if (raw.absent?.[i] || (raw.visible && !raw.visible[i])) continue;
       if (alpha !== null && alphaByteOf(spec, get(i * spec.spp + alpha)) === 0) continue;
       if (values.some((s) => !Number.isFinite(s[i]!))) continue;
-      if (spec.noData !== null && values.length > 0 && values.every((s) => s[i] === spec.noData)) continue;
+      if (values.length > 0 && values.every((s) => isNoData(spec, s[i]!))) continue;
       valid[i] = 1;
     }
     return valid;
   }
 
-  private async read(level: Level, w: PixelWindow, planes: ReadonlySet<number> | null, signal?: AbortSignal, shared?: Map<string, Uint8Array>): Promise<RawWindow> {
+  private async read(level: Level, w: PixelWindow, planes: ReadonlySet<number> | null, signal?: AbortSignal, shared?: Map<string, Uint8Array>, joinBytes?: number): Promise<RawWindow> {
     // Closing the raster stops the read as the caller's own signal does.
     const stop = new AbortController();
     const onAbort = (): void => stop.abort();
@@ -393,7 +436,9 @@ class Raster implements OpenRaster {
         signal: stop.signal,
         window,
         blocks,
+        empty: emptySample(spec),
         maxBlockBytes: RASTER_BLOCK_MAX_BYTES,
+        ...(joinBytes ? { joinBytes } : {}),
         ...(this.decoder ? { decoder: this.decoder } : {}),
         ...(planes ? { planes } : {}),
         ...(absent ? { absent } : {}),
@@ -404,6 +449,7 @@ class Raster implements OpenRaster {
                 shared.set(key, data);
                 return data;
               },
+              hasBlock: (key: string) => shared.has(key),
             }
           : {}),
       });
@@ -412,7 +458,9 @@ class Raster implements OpenRaster {
             signal: stop.signal,
             window,
             blocks: mask.blocks,
+            ...(joinBytes ? { joinBytes } : {}),
             blockOf: (k, load) => this.maskBlock(`${mask.image.index}:${k}`, load),
+            hasBlock: (k) => this.maskBlocks.has(`${mask.image.index}:${k}`),
           })
         : null;
       stop.signal.throwIfAborted();
@@ -432,7 +480,8 @@ class Raster implements OpenRaster {
     }
     const data = await load();
     if (this.closing.signal.aborted || data.length > RASTER_MASK_CACHE_BYTES || this.maskBlocks.has(key)) return data;
-    this.maskBlocks.set(key, data);
+    // A part of a larger read is copied, so the cache holds no more than the bytes it counts.
+    this.maskBlocks.set(key, data.length < data.buffer.byteLength ? data.slice() : data);
     this.maskBytes += data.length;
     for (const [old, bytes] of this.maskBlocks) {
       if (this.maskBytes <= RASTER_MASK_CACHE_BYTES) break;

@@ -9,6 +9,7 @@ import { el } from './dom';
 import { openModal } from './Modal';
 import type { FindingViewChoice } from '../review/packageViews';
 import { fileSize } from '../review/packageContents';
+import { IMAGE_LAYER_PACKAGE_MAX_BYTES } from '../review/assemblePackage';
 
 export interface DialogFinding {
   readonly id: string;
@@ -180,14 +181,18 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
       'Without scan files the recipient opens their own copy, which is checked against the package',
     );
     scans.box.disabled = included.length === 0;
-    const images = d.imageLayers ?? [];
+    const heldImages = d.imageLayers ?? [];
+    const images = heldImages.filter((i) => i.bytes <= IMAGE_LAYER_PACKAGE_MAX_BYTES);
     const imageBytes = fileSize(images.reduce((n, i) => n + i.bytes, 0));
     const image = check(
-      images.length === 1 ? `Image layer (${images[0]!.name}, ${imageBytes})` : `Image layers (${images.length}, ${imageBytes})`,
+      images.length === 0 ? 'Image layers (none can be included)' : images.length === 1 ? `Image layer (${images[0]!.name}, ${imageBytes})` : `Image layers (${images.length}, ${imageBytes})`,
       false,
       'The GeoTIFFs shown under the scan, drawn again in the same order for the recipient once the scan opens',
     );
-    image.row.hidden = images.length === 0;
+    image.row.hidden = heldImages.length === 0;
+    image.box.disabled = images.length === 0;
+    const largeImageNotes = heldImages.filter((i) => !images.includes(i)).map((i) =>
+      el('div', { className: 'olv-review-dialog-note', text: `${i.name}: not included, because it is over 512 MiB.` }));
     const remoteNotes = (d.remoteImages ?? []).map((name) =>
       el('div', { className: 'olv-review-dialog-note', text: `${name}: not included, because it was opened from a web address. The picture of the current view shows it where it is in view.` }));
     const hasComparison = d.comparison !== undefined;
@@ -274,6 +279,7 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
       scans.row,
       ...scanNotes,
       image.row,
+      ...largeImageNotes,
       ...remoteNotes,
       comparison.row,
       beforeDate.row,

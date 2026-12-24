@@ -75,7 +75,8 @@ import {
 } from '../export/fullResClassGuard';
 import { needsNativeChannels, withNativeChannels, NATIVE_CHANNELS_MISMATCH } from '../convert/nativeChannels';
 import { acquisitionForTarget, acquisitionNotHeld, acquisitionNotReadEvent, streamedAcquisition, type AcquisitionField, type AcquisitionSource } from '../convert/acquisitionFields';
-import { RGB_DEPTH_UNKNOWN_LOSS, spectralLosses, spectralLossSentence, SPECTRAL_LOSS_OPT_IN, validityUnconfirmedPanelLine, validityUnconfirmedShown } from '../convert/spectralLoss';
+import { statesCrs } from '../convert/crsStatement';
+import { RGB_DEPTH_UNKNOWN_LOSS, spectralLosses, spectralLossSentence, SPECTRAL_LOSS_OPT_IN, storedChannelsHeld, type StoredColumns, validityUnconfirmedPanelLine, validityUnconfirmedShown } from '../convert/spectralLoss';
 import { streamedSpectral, type SourceSpectral } from '../io/sourceSpectral';
 import { truncationOf, type Truncation } from '../io/truncation';
 import { sourceStepLine } from '../io/sourceCoordinateStep';
@@ -142,7 +143,7 @@ export interface ExportCloudSummary {
    */
   classification?: Uint8Array | null;
   /** Which columns the loaded points hold. Absent for a streaming scan, whose chunks can differ. */
-  columns?: Omit<AsciiColumns, 'count'>;
+  columns?: Omit<AsciiColumns, 'count'> & StoredColumns;
   /** Source values the 8-bit display colours cannot hold. */
   spectral?: SourceSpectral;
   /** Acquisition fields the source format carries and the loaded points do not hold. */
@@ -833,17 +834,20 @@ export class ExportPanel {
     const skips = pressed ? this._skipsReread() : this._rereadFailedFor === this._optInKey();
     const rereads = otherPoints || (this._rereadsSource(this._cb.hasFullSource() ? this._cb.getCloud() : null, this._format) && !skips);
     const resolver = this._cb.getResolvedSourceCrs;
-    const crs = resolver?.();
+    const target = parseEpsg(this._targetEpsg);
+    // The converter takes the scan's own code before the typed one.
+    const source = (resolver ? resolver() : this._cb.getCloud()?.metadata?.crs)?.epsg ?? parseEpsg(this._sourceEpsg);
     return {
       facts: {
         pointCount: info.pointCount, hasRgb: info.hasRgb, hasClassification: info.classProvenance !== 'none',
-        // A scan with no known CRS resolves to a record that names none.
-        hasCrs: resolver ? crs?.epsg != null || crs?.wkt != null || crs?.verticalEpsg != null : info.crsName !== null || info.hasWkt,
+        // A scan with no known CRS resolves to a record that states none.
+        hasCrs: resolver ? statesCrs(resolver()) : info.crsName !== null || info.hasWkt,
         columns: info.columns, wrappedClasses: this._wrapPreview && info.classification ? wrap?.points ?? 0 : null,
         spectral: info.spectral, acquisitionNotHeld: info.acquisitionNotHeld, truncation: info.truncation,
       },
       request: {
         format: this._format, crsMode: this._crsMode, includeClassification: this._includeClass, rereads, otherPoints,
+        ...(source != null && target != null ? { movesPoints: source !== target } : {}),
         countsOpen: otherPoints || info.columns === undefined || clipOn() !== null,
         sample: !otherPoints && this._cb.isReduced() ? { held: info.pointCount, source: this._sourceCount() } : null,
       },
@@ -1324,7 +1328,7 @@ export class ExportPanel {
    * Name the source values this export would not carry, beside the box that
    * allows it. True when the export reads the source file again for them.
    */
-  private _renderSpectralRow(source: SourceSpectral | undefined, notHeld: readonly AcquisitionField[] = []): boolean {
+  private _renderSpectralRow(source: SourceSpectral | undefined, notHeld: readonly AcquisitionField[] = [], columns?: StoredColumns): boolean {
     // A tick allows a reduced copy in one format of one scan; another asks again.
     const shownFor = this._optInKey();
     this._syncSpectral(shownFor);
@@ -1335,7 +1339,7 @@ export class ExportPanel {
     // They are listed here only once a re-read gave nothing; an export that
     // never reads again names them in the summary, and is not refused for them.
     const acquisition = fell && !this._fullRes ? acquisitionForTarget(notHeld, this._format) : [];
-    const losses = spectralLosses(source, { rgb16: reread && !source?.rgbStored, nir: reread, extraBytes: reread, sourceIntensity: reread }, this._format, acquisition);
+    const losses = spectralLosses(source, storedChannelsHeld(columns, reread, source), this._format, acquisition);
     const readsAgain = !this._fullRes && this._rereadsSource(local ? this._cb.getCloud() : null, this._format);
     // After a re-read that gave nothing, an unticked export reads the source
     // again; before one, it is refused for the values listed. A stream's RGB
@@ -1371,7 +1375,7 @@ export class ExportPanel {
     // A LAS 1.2 box shows once a refusal names it, or the wrap box once the
     // preview does; a tick from another format or scan is cleared here.
     this._legacy.render(this._optInKey(), { writesClasses: legacyClasses, wrapPreviewed: legacyClassWrap != null });
-    const rereads = this._renderSpectralRow(info?.spectral, info?.acquisitionNotHeld);
+    const rereads = this._renderSpectralRow(info?.spectral, info?.acquisitionNotHeld, info?.columns);
     const formatLabel = CONVERT_FORMATS[this._format].label;
     if (!info) {
       this._summary.textContent = '';

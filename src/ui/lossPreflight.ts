@@ -68,7 +68,7 @@ function detailRow(d: LossDetail): HTMLElement {
   return row;
 }
 
-/** "2 changes that cannot be undone, 1 that can, 5 known after reading". */
+/** "2 changes that cannot be undone, 1 change that can be undone, 5 not settled". */
 export function lossSummary(details: readonly LossDetail[]): string {
   const merged = mergeDetails(details);
   const known = merged.filter((d) => d.certainty === 'known');

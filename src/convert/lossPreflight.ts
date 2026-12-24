@@ -28,10 +28,11 @@ import type { CloudMetadata } from '../model/PointCloud';
 import { acquisitionForTarget, type AcquisitionField } from './acquisitionFields';
 import { asciiDroppedColumns, type AsciiColumns } from './conversionEvents';
 import {
-  columnDetails, detailOfField, lossDetail, notIncludedDetails, notReadDetails, sourceColumnDetails, spectralDetails, type LossDetail,
+  channelGapDetails, columnDetails, detailOfField, lossDetail, notIncludedDetails, notReadDetails, omittedClassesRemedy, sourceColumnDetails, spectralDetails, unwrittenDescriptions,
+  type LossDetail,
 } from './lossDetails';
 import { SOURCE_NOT_READ, type LossBaseline } from './lossPolicy';
-import { spectralLossFacts } from './spectralLoss';
+import { spectralLossFacts, storedChannelsHeld, type StoredColumns } from './spectralLoss';
 import type { ConvertFormat, CrsMode } from './types';
 
 /** The bytes a header check reads: the LAS 1.4 public header block. */
@@ -41,6 +42,8 @@ export const HEADER_CHECK_BYTES = 375;
 export interface PreflightTarget {
   readonly format: ConvertFormat;
   readonly crsMode: CrsMode;
+  /** Whether the source and target codes of a reprojection differ; absent while one of them is not known. */
+  readonly movesPoints?: boolean;
 }
 
 /** A list of losses with the points it is about; null when the count is not known. */
@@ -63,7 +66,12 @@ function withOpen(details: readonly LossDetail[], more: readonly LossDetail[]): 
 function crsDetails(target: PreflightTarget, points: number | null, hasCrs: boolean): LossDetail[] {
   const out: LossDetail[] = [];
   if (target.crsMode === 'assign') out.push(pending('crs.replaced', 'reinterpreted', { countBasis: 'file', remedy: 'keep-crs' }));
-  if (target.crsMode === 'reproject') out.push(lossDetail(null, { fieldCode: 'coordinates.reprojected', kind: 'translated', level: 'info', count: points, remedy: 'keep-crs' }));
+  if (target.crsMode === 'reproject' && target.movesPoints !== false) {
+    const settled = target.movesPoints === true;
+    out.push(lossDetail(null, {
+      fieldCode: 'coordinates.reprojected', kind: 'translated', level: 'info', count: settled ? points : null, certainty: settled ? 'known' : 'pending', remedy: 'keep-crs',
+    }));
+  }
   // The record itself: a height unit, a vertical CRS or a WKT the output cannot state.
   if (hasCrs || target.crsMode !== 'keep') out.push(pending('crs', 'reinterpreted', { countBasis: 'file', remedy: target.crsMode === 'keep' ? 'keep-source' : 'keep-crs' }));
   return out;
@@ -73,6 +81,8 @@ function crsDetails(target: PreflightTarget, points: number | null, hasCrs: bool
 interface Possible {
   /** Return numbers. */
   readonly returns: boolean;
+  /** Return numbers above 15, which no LAS record holds. */
+  readonly highReturns: boolean;
   /** Class codes above 31. */
   readonly highClasses: boolean;
   /** Class numbers the target reads with another meaning. */
@@ -85,6 +95,10 @@ interface Possible {
   readonly scanAngle: boolean;
   /** Scan angles that are not whole degrees. */
   readonly fractionalAngle: boolean;
+  /** Scan angles that are not multiples of 0.006 degrees: only whole degrees, or any value. */
+  readonly unsteppedAngle: false | 'whole' | 'any';
+  /** Scan angles beyond 180 degrees. */
+  readonly wideAngle: boolean;
   readonly scannerChannel: boolean;
   /** A GPS time whose type the source does not state. */
   readonly untypedTime: boolean;
@@ -107,6 +121,7 @@ function openValues(format: ConvertFormat, can: Possible): LossDetail[] {
   const ask = { requiresApproval: true } as const;
   const las = !isAscii(format);
   const las12 = format === 'las';
+  const las14 = format === 'las14';
   add(format === 'xyz' && can.deepRgb, 'spectral.rgb.depth-reduced', 'quantised', ask);
   add(las && can.returns, 'returns.zero.raised', 'clipped', { remedy: 'keep-source' });
   add(las12 && can.highClasses, 'classification.codes.wrapped', 'clipped', ask);
@@ -114,10 +129,13 @@ function openValues(format: ConvertFormat, can: Possible): LossDetail[] {
   add(las12 && can.returns, 'returns.number.clamped', 'clipped', ask);
   add(las12 && can.scanAngle, 'acquisition.scan-angle.clipped', 'clipped', ask);
   add(las12 && can.fractionalAngle, 'acquisition.scan-angle.rounded', 'quantised');
+  add(las14 && can.highReturns, 'returns.number.clamped-15', 'clipped', { remedy: 'keep-source' });
+  add(las14 && can.unsteppedAngle !== false, 'acquisition.scan-angle.stepped', 'quantised', can.unsteppedAngle === 'whole' ? { level: 'info', reversible: true } : { level: 'info', remedy: 'keep-source' });
+  add(las14 && can.wideAngle, 'acquisition.scan-angle.clipped-180', 'clipped', { remedy: 'keep-source' });
   add(las12 && can.scannerChannel, 'acquisition.scanner-channel.omitted', 'dropped', ask);
   add(las && can.classMeaning, 'classification.meaning', 'reinterpreted', { requiresApproval: las12, remedy: las12 ? 'use-las14' : 'keep-source' });
-  add(format === 'las14' && can.classFlags, 'classification.translated', 'translated', { remedy: 'keep-source' });
-  add(las && can.classDescriptions, 'classification.description', 'dropped', { countBasis: 'records', remedy: las12 ? 'use-las14' : 'keep-source' });
+  add(las14 && can.classFlags, 'classification.translated', 'translated', { remedy: 'keep-source' });
+  add(can.classDescriptions, 'classification.description', 'dropped', { countBasis: 'records', remedy: las14 ? 'keep-source' : 'use-las14' });
   add(las && can.untypedTime, 'acquisition.gps-time.type-assumed', 'reinterpreted', { countBasis: 'file', remedy: 'keep-source' });
   add(las12 && can.syntheticReturns, 'returns.synthetic-declaration.omitted', 'dropped', { countBasis: 'file' });
   add(las12 && can.measuredIntensity, 'intensity.measured.reduced', 'quantised', ask);
@@ -126,7 +144,7 @@ function openValues(format: ConvertFormat, can: Possible): LossDetail[] {
     add(las12, 'intensity.missing-marker', 'reinterpreted', ask);
     add(las12, 'acquisition.gps-time.missing-marker', 'reinterpreted', ask);
     add(las12, 'acquisition.gps-time.unknown-marker', 'reinterpreted', ask);
-    add(format === 'las14' || format === 'xyz', 'spectral.rgb.missing-overwritten', 'dropped', { remedy: 'keep-source' });
+    add(las14 || format === 'xyz', 'spectral.rgb.missing-overwritten', 'dropped', { remedy: 'keep-source' });
     add(format !== 'xyz', 'intensity.missing.overwritten', 'dropped', { remedy: 'keep-source' });
     add(true, 'extra-bytes.validity-unconfirmed', 'reinterpreted', { remedy: 'use-full-resolution' });
   }
@@ -186,7 +204,7 @@ export function headerLosses(head: ArrayBuffer | null, target: PreflightTarget, 
   }
   // LAS 1.0 gives the class the whole byte, as the extended formats do.
   const open = openValues(format, {
-    returns: true, highClasses: extended || header.versionMinor === 0, classMeaning: extended === (format === 'las'), classFlags: !extended, classDescriptions: records,
+    returns: true, highReturns: false, unsteppedAngle: extended ? false : 'whole', wideAngle: extended, highClasses: extended || header.versionMinor === 0, classMeaning: extended === (format === 'las'), classFlags: !extended, classDescriptions: records,
     overlapFlag: extended, scanAngle: true, fractionalAngle: extended, scannerChannel: extended,
     untypedTime: time && header.gpsTimeType === null, syntheticReturns: false,
     missingMarks: extra > 0, measuredIntensity: extra > 0, deepRgb: rgb,
@@ -195,7 +213,7 @@ export function headerLosses(head: ArrayBuffer | null, target: PreflightTarget, 
 }
 
 /** The columns of a loaded cloud, and what its metadata says of the source. */
-export interface LoadedColumns extends Omit<AsciiColumns, 'count'> {
+export interface LoadedColumns extends Omit<AsciiColumns, 'count'>, StoredColumns {
   readonly normals?: unknown;
   readonly attributeInvalid?: unknown;
   readonly metadata?: Pick<CloudMetadata, 'pointFormat' | 'gpsTimeType' | 'classLookup' | 'syntheticReturnNumbers'>;
@@ -252,12 +270,19 @@ export function loadedLosses(facts: LoadedFacts, request: LoadedRequest): LossLi
   const classes = facts.hasClassification && request.includeClassification;
   // Values of points that were not loaded are not known, whatever the loaded ones hold.
   const beyond = columns === undefined || request.otherPoints === true;
-  const held = rereads ? { rgb16: !spectral?.rgbStored, nir: true, extraBytes: true, sourceIntensity: true } : {};
+  const held = storedChannelsHeld(columns, rereads, spectral);
   const notHeld = rereads ? [] : acquisitionForTarget(absent, format);
+  // Which stored 16-bit values lose detail in XYZ is counted when the points are read.
+  const lost = spectralLossFacts(spectral, held, format, notHeld)
+    .map((f) => (f.code === 'spectral.rgb.depth-reduced' && held.rgb16 ? { ...f, count: null } : f));
   const details = [
-    ...spectralDetails(spectralLossFacts(spectral, held, format, notHeld), { count: n }, format),
+    ...spectralDetails(lost, { count: n }, format),
     ...notReadDetails(notHeld, n),
+    ...channelGapDetails(spectral?.channelGaps, n, columns?.normals != null, isAscii(format)),
   ];
+  if (format === 'las14' && spectral?.intensity && held.sourceIntensity) {
+    details.push(lossDetail(null, { fieldCode: 'intensity.measured.extra-bytes', kind: 'translated', level: 'info', count: n, reversible: true }));
+  }
   if (isAscii(format)) {
     const c = columns ?? { gpsTime: spectral?.pointTime, intensity: facts.hasIntensity };
     // Named one by one: a cloud's class flags are a getter, which a spread leaves out.
@@ -273,22 +298,29 @@ export function loadedLosses(facts: LoadedFacts, request: LoadedRequest): LossLi
     }
   }
   if (facts.hasClassification && !request.includeClassification) {
-    details.push(lossDetail(null, { fieldCode: 'classification.codes.omitted', kind: 'dropped', level: 'info', count: n, remedy: 'include-classification' }));
+    details.push(lossDetail(null, { fieldCode: 'classification.codes.omitted', kind: 'dropped', level: 'info', count: n, remedy: omittedClassesRemedy(isAscii(format)) }));
   }
   details.push(...notIncludedDetails(request.sample, facts.truncation ?? null));
   if (columns?.normals) details.push(lossDetail(null, { fieldCode: 'normals.omitted', kind: 'dropped', count: n, remedy: 'keep-source' }));
   const wrapped = beyond ? null : facts.wrappedClasses ?? null;
   if (format === 'las' && classes && wrapped) details.push(detailOfField('class-wrap', wrapped, format));
   const meta = columns?.metadata;
+  if (isAscii(format) || !classes) {
+    details.push(...unwrittenDescriptions(meta?.classLookup, !facts.hasClassification ? 'keep-source' : classes ? 'use-las14' : omittedClassesRemedy(isAscii(format))));
+  }
   if (format === 'las' && meta?.syntheticReturnNumbers) details.push(detailOfField('synthetic-returns-dropped', n, format));
 
   const has = (key: Exclude<keyof LoadedColumns, 'metadata'>): boolean => !columns || columns[key] != null;
   // The acquisition fields a second read of the source brings.
   const field = (key: AcquisitionField): boolean => has(key) || (rereads && absent.includes(key)) || (key === 'scannerChannel' && absent.includes(key));
   const legacySource = columns ? meta?.pointFormat !== undefined && !isExtendedPdrf(meta.pointFormat) : true;
+  // Only the records of a LAS file limit a value to what LAS 1.4 holds.
+  const pdrf = columns ? meta?.pointFormat : undefined;
   const marked = (spectral?.colourMissing ?? 0) + (spectral?.intensityMissing ?? 0) > 0;
   const open = openValues(format, {
-    returns: has('returnNumber') || has('returnCount'), highClasses: classes && wrapped === null,
+    returns: has('returnNumber') || has('returnCount'), highReturns: pdrf === undefined && (has('returnNumber') || has('returnCount')),
+    unsteppedAngle: !field('scanAngle') || (pdrf !== undefined && isExtendedPdrf(pdrf)) ? false : pdrf === undefined ? 'any' : 'whole',
+    wideAngle: field('scanAngle') && !(pdrf !== undefined && !isExtendedPdrf(pdrf)), highClasses: classes && wrapped === null,
     classMeaning: classes && (format === 'las' || legacySource), classFlags: classes && legacySource,
     classDescriptions: columns ? (meta?.classLookup?.length ?? 0) > 0 : true,
     overlapFlag: has('classificationFlags'), scanAngle: field('scanAngle'), fractionalAngle: field('scanAngle'), scannerChannel: field('scannerChannel'),

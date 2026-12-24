@@ -287,8 +287,9 @@ share 128 MiB with the other images drawn that way, so the resolution can be
 coarser than the screen could show, and a large file without overviews is not
 drawn until the view is close enough. An exported picture holds the windows
 loaded for the view. A remote image needs a host that answers byte-range
-requests and lets the site read Content-Range. It is not stored in a session or
-a review package.
+requests and lets the site read Content-Range. Its directories and block tables
+can take at most 32 MiB, and an image cut into tiles of a few pixels is refused.
+It is not stored in a session or a review package.
 
 A flight path CSV, up to 1,000,000 rows, must already be in the active scan's
 coordinate system and units; nothing is converted. Rows are joined in file order
@@ -839,7 +840,11 @@ text area where LAS records these conversions.
 The list covers the converter's LAS, XYZ and ASC outputs, not the quick PLY,
 OBJ, XYZ and CSV buttons. It does not look at LAS header records other than the
 coordinate system, class descriptions and extra bytes, or at rounding made when
-a source is read into 32-bit positions. Before a file is read, the batch
+a source is read into 32-bit positions. It does not count the metres that the
+E57 and glTF specifications give when an output leaves the unit out, or a
+coordinate system name that is another spelling, or a part, of the name of its
+EPSG code. LAS 1.4 holds return numbers up to 15 and scan angles in steps of 0.006 degrees up to
+180; a value written otherwise is listed. Before a file is read, the batch
 converter lists losses only for LAS and LAZ. Counts are per field, so one point
 can be counted in several. A check reads the file, and the conversion after it
 reads the file again.

@@ -54,8 +54,12 @@ export interface AssembleInput {
   /** Each finding's linked measurement figure, by finding id. */
   readonly measurements?: ReadonlyMap<string, ReviewMeasurement>;
   readonly comparison?: { readonly section: ComparisonSection; readonly beforeSourceId: string; readonly afterSourceId: string };
-  /** The GeoTIFF image layers' files, read in full, and their opacity, bottom first. */
-  readonly imageLayers?: ReadonlyArray<{ readonly name: string; readonly bytes: Uint8Array; readonly opacity: number }>;
+  /**
+   * The GeoTIFF image layers' files, read in full, and their opacity, bottom
+   * first. `bytes` is null for a file over `IMAGE_LAYER_PACKAGE_MAX_BYTES`,
+   * which is not read and is named in the notes.
+   */
+  readonly imageLayers?: ReadonlyArray<{ readonly name: string; readonly bytes: Uint8Array | null; readonly opacity: number }>;
   /** Structured records the author ticked. One that names a finding gets the view that finding opens. */
   readonly analysis?: readonly AnalysisRecord[];
   readonly signal?: AbortSignal;
@@ -81,7 +85,7 @@ export function viewsLeftOutNote(names: readonly string[]): string | null {
   return `${names.length} saved views are left out: no ticked finding opens them (${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}).`;
 }
 
-/** Largest image layer a package carries; the reader reads it into memory. */
+/** Largest image layer a package carries. Maker and reader hold the whole file in memory. */
 export const IMAGE_LAYER_PACKAGE_MAX_BYTES = 512 * 1024 * 1024;
 
 function scanPath(name: string, taken: Set<string>): string {
@@ -162,7 +166,7 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
 
   const imageLayers: Array<{ path: string; name: string; opacity: number }> = [];
   for (const il of a.imageLayers ?? []) {
-    if (il.bytes.length > IMAGE_LAYER_PACKAGE_MAX_BYTES) {
+    if (il.bytes === null || il.bytes.length > IMAGE_LAYER_PACKAGE_MAX_BYTES) {
       notes.push(`The image layer ${il.name} is left out: it is over 512 MiB.`);
       continue;
     }

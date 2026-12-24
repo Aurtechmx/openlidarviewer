@@ -51,7 +51,7 @@ def make(name, kind, bands, opts, nodata=None, mask=False, alpha=False, holes=Fa
     path = out + '/' + name + '.tif'
     for k, v in config.items(): gdal.SetConfigOption(k, v)
     d = data(kind, bands)
-    if nodata is not None: d[:, 50:90, 40:100] = nodata
+    if nodata is not None and nodata < 65536: d[:, 50:90, 40:100] = nodata
     if holes: d[0, 5:9, 5:9] = nodata
     if nan: d[0, 10:20, 100:140] = np.nan
     if alpha: d[-1] = np.where((xx + yy) % 6 == 0, 0, 200 if kind == 'uint8' else 60000)
@@ -88,7 +88,7 @@ def make(name, kind, bands, opts, nodata=None, mask=False, alpha=False, holes=Fa
             ok = np.ones((h, w), bool)
             # The alpha band holds no value of its own.
             colour = s[:-1] if alpha else s
-            if nodata is not None: ok &= ~np.all(colour == np.array(nodata, s.dtype), axis=0)
+            if nodata is not None and nodata < 65536: ok &= ~np.all(colour == np.array(nodata, s.dtype), axis=0)
             if kind == 'float32': ok &= np.all(np.isfinite(colour), axis=0)
             # With NoData set, GDAL's mask band leaves the alpha band out.
             if alpha: ok &= s[-1] != 0
@@ -125,6 +125,14 @@ for kind in ('uint8', 'uint16'):
 make('one-strip', 'float32', 1, ['TILED=NO', 'BLOCKYSIZE=220'], nodata=-9999)
 make('overviews', 'float32', 1, T + ['COMPRESS=DEFLATE', 'PREDICTOR=3'], nodata=-9999, overviews=[2, 4])
 make('sparse', 'uint8', 1, T + ['SPARSE_OK=TRUE'], sparse=True)
+# GDAL fills a missing block with NoData, clamped to the sample type.
+make('sparse-nodata', 'float32', 1, T + ['SPARSE_OK=TRUE'], nodata=-9999, sparse=True)
+make('sparse-nodata-int16', 'int16', 2, T + ['SPARSE_OK=TRUE', 'ENDIANNESS=BIG'], nodata=-32768, sparse=True)
+for k, v in enumerate((float('nan'), float('-inf'), -1.797e308)): make('sparse-nodata-float-%d' % k, 'float32', 1, T + ['SPARSE_OK=TRUE'], nodata=v, sparse=True)
+make('sparse-nodata-nan-3', 'float32', 3, T + ['SPARSE_OK=TRUE', 'COMPRESS=DEFLATE'], nodata=float('nan'), sparse=True)
+make('sparse-nodata-inf-int16', 'int16', 1, T + ['SPARSE_OK=TRUE'], nodata=float('inf'), sparse=True)
+make('sparse-nodata-outside', 'uint16', 1, T + ['SPARSE_OK=TRUE'], nodata=70000, sparse=True)
+for k, v in enumerate((-3.4028234663852886e+38, float(np.float32(-3.40282e+38)))): make('lowest-%d' % k, 'float32', 1, T, nodata=v)
 make('jpeg-ycbcr', 'uint8', 3, ['TILED=YES', 'BLOCKXSIZE=128', 'BLOCKYSIZE=128', 'COMPRESS=JPEG', 'PHOTOMETRIC=YCBCR', 'JPEG_QUALITY=90'])
 make('jpeg-grey-strips', 'uint8', 1, ['TILED=NO', 'BLOCKYSIZE=112', 'COMPRESS=JPEG'])
 if 'WEBP' in gdal.GetDriverByName('GTiff').GetMetadataItem('DMD_CREATIONOPTIONLIST'):
@@ -207,7 +215,7 @@ describe.skipIf(!HAS_GDAL)('raster windows against GDAL', () => {
         const n = width * height;
         w.samples.forEach((s, b) => {
           let wrong = 0;
-          for (let i = 0; i < n; i++) if (stored[i] && !Object.is(s[i], want[b * n + i]) && !(Number.isNaN(s[i]!) && Number.isNaN(want[b * n + i]!))) wrong++;
+          for (let i = 0; i < n; i++) if (!Object.is(s[i], want[b * n + i]) && !(Number.isNaN(s[i]!) && Number.isNaN(want[b * n + i]!))) wrong++;
           expect(wrong, `${label} band ${b}`).toBe(0);
         });
         expect(Buffer.compare(Buffer.from(w.valid), Buffer.from(bytesOf(`${f}.valid`))), `${label} validity`).toBe(0);

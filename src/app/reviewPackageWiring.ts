@@ -15,7 +15,7 @@ import type { SessionSourceDeps } from './projectFrame';
 import { sha256Hex, type HeldDifference } from './comparePair';
 import type { ReportFinding } from '../render/measure/reportManifest';
 import type { ReviewMeasurement } from '../review/packageManifest';
-import { assembleReviewPackage, type AssembleSource } from '../review/assemblePackage';
+import { assembleReviewPackage, IMAGE_LAYER_PACKAGE_MAX_BYTES, type AssembleSource } from '../review/assemblePackage';
 import { buildReviewPackage, formatOneCopy } from '../review/buildPackage';
 import { readAnalysisRecord, type AnalysisRecord } from '../review/analysisRecords';
 import { openReviewPackage, ReviewPackageError, type OpenedReviewPackage } from '../review/openPackage';
@@ -219,8 +219,12 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
       });
       comparison = { section, beforeSourceId: heldPair.before.stableId!, afterSourceId: heldPair.after.stableId! };
     }
-    const imageLayers: Array<{ name: string; bytes: Uint8Array; opacity: number }> = [];
-    for (const h of choices.includeImageLayer ? heldImages : []) imageLayers.push({ name: h.file.name, bytes: await bytesOf(h.file), opacity: h.opacity });
+    const imageLayers: Array<{ name: string; bytes: Uint8Array | null; opacity: number }> = [];
+    for (const h of heldImages) {
+      // The size is checked before the read: a file of several GB may not fit in memory.
+      const tooLarge = h.file.size > IMAGE_LAYER_PACKAGE_MAX_BYTES;
+      if (tooLarge || choices.includeImageLayer) imageLayers.push({ name: h.file.name, bytes: tooLarge ? null : await bytesOf(h.file), opacity: h.opacity });
+    }
     const analysis: AnalysisRecord[] = [];
     let checkpointNote: string | null = null;
     if (choices.checkpointSummary && checkpoints) {

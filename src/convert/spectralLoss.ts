@@ -76,6 +76,28 @@ interface HeldChannels {
   readonly timeUnknown?: number;
 }
 
+/** The stored channels a loaded cloud can hold. */
+export interface StoredColumns {
+  readonly rgb16?: unknown;
+  readonly nir?: unknown;
+  readonly extraBytes?: unknown;
+  readonly sourceIntensity?: unknown;
+}
+
+/**
+ * The stored channels the points an export writes will hold: those of the
+ * loaded cloud, and with `rereads` those the source records bring. A colour
+ * stored in more than 16 bits is not brought back.
+ */
+export function storedChannelsHeld(columns: StoredColumns | null | undefined, rereads: boolean, source: SourceSpectral | null | undefined): Required<StoredColumns> {
+  return {
+    rgb16: columns?.rgb16 != null || (rereads && !source?.rgbStored),
+    nir: columns?.nir != null || rereads,
+    extraBytes: columns?.extraBytes != null || rereads,
+    sourceIntensity: columns?.sourceIntensity != null || rereads,
+  };
+}
+
 const pointsText = (k: number): string => `${k.toLocaleString('en-US')} point${k === 1 ? '' : 's'}`;
 
 const CHANNEL_GAP_WORDS: Record<ChannelGap['channel'], string> = {

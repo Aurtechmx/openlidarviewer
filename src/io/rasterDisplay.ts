@@ -5,7 +5,7 @@
  * (`composeRgba`), so a window equals the same rectangle of the whole image
  * drawn with the same stretch.
  */
-import { composeRgba, type PixelWindow, type Stretch } from './geotiffRead';
+import { composeRgba, GeoTiffError, JOINED_READ_GAP, type PixelWindow, type Stretch } from './geotiffRead';
 import type { DrawnWindow, TiledImageInfo, TileLevel } from './imageTileProtocol';
 import { RASTER_BLOCK_MAX_BYTES, type OpenRaster, type RasterImage } from './rasterWindow';
 
@@ -13,9 +13,21 @@ import { RASTER_BLOCK_MAX_BYTES, type OpenRaster, type RasterImage } from './ras
 const TILE_MIN_SIDE = 256;
 /** A block with a longer side is drawn in several windows, none longer than this. */
 const TILE_MAX_SIDE = 512;
+/** Most bytes fetched in one read of neighbouring strips or tiles. */
+const JOINED_READ_MAX_BYTES = 4 * 1024 * 1024;
+/**
+ * Most strips and tiles of a remote image read for one group of windows, since
+ * each can take a request of its own: 256 one-row strips in 5 planes, or 16 x 16
+ * tiles of 16 pixels, the smallest TIFF allows, in 5 planes.
+ */
+const REMOTE_GROUP_MAX_BLOCKS = 256 * 5;
+/** Most requests for the internal mask under one window of a remote image. */
+const REMOTE_MASK_MAX_READS = 1280;
 
 export async function drawWindow(raster: OpenRaster, window: PixelWindow & { readonly ifd: number }, stretch: Stretch | null, signal?: AbortSignal, shared?: Map<string, Uint8Array>): Promise<DrawnWindow> {
-  const raw = await raster.readRawWindow(window, signal, shared);
+  const image = raster.metadata.images.find((i) => i.ifd === window.ifd);
+  const { joinBytes, maskNotApplied } = image ? readsOf(raster, image) : { joinBytes: 0, maskNotApplied: undefined };
+  const raw = await raster.readRawWindow({ ...window, ...(joinBytes > 0 ? { joinBytes } : {}), ...(maskNotApplied ? { withoutMask: true } : {}) }, signal, shared);
   return composeRgba(raw.spec, raw.bytes, window.width * window.height, raw.visible, stretch ?? undefined);
 }
 
@@ -48,8 +60,50 @@ function cut(block: number, side: number): { readonly window: number; readonly g
   return { window: TILE_MAX_SIDE, group: block, blocks: 2 };
 }
 
-function levelOf(i: RasterImage): TileLevel | null {
+/** Strips and tiles one group of windows meets, all planes counted. */
+const storedBlocks = (i: RasterImage): number => cut(i.blockWidth, i.width).blocks * cut(i.blockHeight, i.height).blocks * i.planes;
+
+/** How the windows of one resolution of a remote image are fetched. */
+interface RemoteReads {
+  /** Most bytes of one read of neighbouring blocks, of the image or of its mask; 0 when each block is read on its own. */
+  readonly joinBytes: number;
+  /** What would take too many requests; the resolution is then left out. */
+  readonly tooMany?: 'image' | 'mask';
+  /** Why a full-resolution mask is not reduced onto this image. */
+  readonly maskNotApplied?: string;
+  /** Size of a mask block, when `tooMany` is the mask. */
+  readonly maskBlock?: string;
+}
+
+const LOCAL_READS: RemoteReads = { joinBytes: 0 };
+/** Worked out once per image, since a mask can have a long block table. */
+const remoteReads = new WeakMap<OpenRaster, Map<number, RemoteReads>>();
+
+function readsOf(raster: OpenRaster, i: RasterImage): RemoteReads {
+  if (!raster.metadata.joinsReads) return LOCAL_READS;
+  let known = remoteReads.get(raster);
+  if (!known) remoteReads.set(raster, (known = new Map()));
+  let reads = known.get(i.ifd);
+  if (!reads) known.set(i.ifd, (reads = remoteReadsOf(raster, i)));
+  return reads;
+}
+
+function remoteReadsOf(raster: OpenRaster, i: RasterImage): RemoteReads {
+  const blocks = storedBlocks(i);
+  if (blocks > REMOTE_GROUP_MAX_BLOCKS) return { joinBytes: 0, tooMany: 'image' };
+  const joinBytes = blocks > 1 ? Math.min(JOINED_READ_MAX_BYTES, blocks * (i.largestStoredBlock + JOINED_READ_GAP)) : 0;
+  const window = { width: cut(i.blockWidth, i.width).window, height: cut(i.blockHeight, i.height).window };
+  const mask = raster.maskReads(i.ifd, window, JOINED_READ_MAX_BYTES, REMOTE_MASK_MAX_READS);
+  if (!mask) return { joinBytes };
+  if (!mask.tooMany) return { joinBytes: Math.max(joinBytes, mask.joinBytes) };
+  if (!mask.reduced) return { joinBytes, tooMany: 'mask', maskBlock: `${mask.blockWidth} x ${mask.blockHeight}` };
+  return { joinBytes, maskNotApplied: `One window would take over ${REMOTE_MASK_MAX_READS.toLocaleString('en-US')} requests for the image mask.` };
+}
+
+function levelOf(raster: OpenRaster, i: RasterImage): TileLevel | null {
   if (Math.max(i.blockBytes, i.largestStoredBlock) > RASTER_BLOCK_MAX_BYTES) return null;
+  const { joinBytes, tooMany, maskNotApplied = i.maskNotApplied } = readsOf(raster, i);
+  if (tooMany) return null;
   const x = cut(i.blockWidth, i.width);
   const y = cut(i.blockHeight, i.height);
   return {
@@ -64,14 +118,21 @@ function levelOf(i: RasterImage): TileLevel | null {
     storage: i.compression === 1 ? 'raw' : i.compression === 7 || i.compression === 50001 ? 'picture' : 'packed',
     blockBytes: i.blockBytes,
     largestStoredBlock: i.largestStoredBlock,
-    maskBlockBytes: i.maskBlockBytes,
-    ...(i.maskNotApplied ? { maskNotApplied: i.maskNotApplied } : {}),
+    maskBlockBytes: maskNotApplied ? 0 : i.maskBlockBytes,
+    ...(joinBytes > 0 ? { joinedReadBytes: joinBytes } : {}),
+    ...(maskNotApplied ? { maskNotApplied } : {}),
   };
 }
 
-/** What the page needs to place an open raster and to ask for its windows. */
+/** What the page needs to place an open raster and to ask for its windows. Refuses a remote image whose every resolution needs too many requests. */
 export function tiledImageInfo(raster: OpenRaster, versionChecked: boolean): TiledImageInfo {
   const m = raster.metadata;
+  const full = m.images[0]!;
+  if (m.images.every((i) => readsOf(raster, i).tooMany)) {
+    const { tooMany, maskBlock } = readsOf(raster, full);
+    const stored = tooMany === 'mask' ? `The image mask is stored in blocks of ${maskBlock} pixels, so each part of the image` : `The image is stored in blocks of ${full.blockWidth} x ${full.blockHeight} pixels, so each part of it`;
+    throw new GeoTiffError(`${stored} would take thousands of requests. Store it in tiles of 256 or 512 pixels.`);
+  }
   return {
     width: m.width,
     height: m.height,
@@ -81,7 +142,7 @@ export function tiledImageInfo(raster: OpenRaster, versionChecked: boolean): Til
     bytesPerSample: m.bytesPerSample,
     stretched: m.sampleType !== 'uint8',
     keptBytes: m.maskCacheBytes,
-    levels: m.images.map(levelOf).filter((l) => l !== null),
+    levels: m.images.map((i) => levelOf(raster, i)).filter((l) => l !== null),
     versionChecked,
   };
 }

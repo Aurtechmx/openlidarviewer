@@ -96,7 +96,7 @@ Heights and differences are written to three decimals, or to one more decimal th
 | `toleranceStatus`, `accuracyStatus` | `reported`, `refused` or `unavailable`, with a reason code when not reported. |
 | `accuracy` | The figures pooled, per stratum and over measured cells only, or null. |
 
-The summary holds no checkpoint IDs, coordinates or differences. It holds the stratum names of the file.
+The summary holds no checkpoint IDs or coordinates and no list of differences. The median, the 90th and 95th percentiles and the largest |difference| in `accuracy` are each the value of one checkpoint, given without its ID. The summary also holds the stratum names of the file.
 
 A review package can carry the summary when the author ticks **Checkpoint summary**; stratum names are then written as `stratum-1`, `stratum-2` and so on unless the author also ticks the names. It is offered while the terrain it was made on is on screen, and only for terrain made from one scan. One record holds at most 1 MiB. A checkpoint file with thousands of strata can go past that; the create dialog then gives the reason and leaves the summary out.
 

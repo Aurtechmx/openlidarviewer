@@ -468,7 +468,7 @@
     "components": []
   },
   "context": {
-    "filesScanned": 1559,
+    "filesScanned": 1561,
     "inlineTypeOnlyImports": 4,
     "note": "inlineTypeOnlyImports counts declarations whose named bindings are all inline `type` specifiers. Under verbatimModuleSyntax the declaration survives as `import {} from \"x\"`, a module load with no binding, so it is counted as a runtime edge above.",
     "topFanIn": [
@@ -510,27 +510,27 @@
       },
       {
         "file": "src/geo/height.ts",
-        "importers": 28
+        "importers": 29
       },
       {
         "file": "src/io/truncation.ts",
         "importers": 28
       },
       {
+        "file": "src/io/crs.ts",
+        "importers": 27
+      },
+      {
         "file": "src/model/pointFrames.ts",
         "importers": 27
       },
       {
-        "file": "src/io/crs.ts",
+        "file": "src/geo/CoordinateTypes.ts",
         "importers": 26
       },
       {
-        "file": "src/geo/CoordinateTypes.ts",
-        "importers": 24
-      },
-      {
         "file": "src/convert/epsg.ts",
-        "importers": 22
+        "importers": 23
       }
     ],
     "topFanInNote": "The most-imported files by distinct static importers, runtime edges only. Recorded so a review can see what the tree leans on; not enforced, because a widely imported pure module is a healthy hub and a widely imported stateful one is a defect, and this scan cannot tell them apart."

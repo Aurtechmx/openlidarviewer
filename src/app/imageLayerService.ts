@@ -111,7 +111,10 @@ interface WindowedLayer extends HeldLayer {
 
 type Held = WholeLayer | WindowedLayer;
 
-export type RemoteOpenResult = { readonly ok: true; readonly name: string } | { readonly ok: false; readonly reason: string };
+export type RemoteOpenResult =
+  /** `apart` says where the image lies when it does not meet the scan, else null. */
+  | { readonly ok: true; readonly name: string; readonly apart: string | null }
+  | { readonly ok: false; readonly reason: string };
 
 export interface ImageLayerService {
   /** Open `file` as a further image layer, drawn on top, at `opacity` (0 to 1, default 1). */
@@ -400,7 +403,7 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
     return true;
   };
 
-  function addWindowed(all: ImageTiles, opened: OpenedTiles, o: { file: File | null; name: string; host: string | null; opacity: number; seq: number }): void {
+  function addWindowed(all: ImageTiles, opened: OpenedTiles, o: { file: File | null; name: string; host: string | null; opacity: number; seq: number }): WindowedLayer {
     const { info } = opened;
     const tiled = all.add(opened, {
       status: (s) => {
@@ -423,6 +426,7 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
     const h: WindowedLayer = { kind: 'windowed', seq: o.seq, file: o.file, name: o.name, info, tiled, overlay: tiled.overlay, row, visible: true, opacity: Math.min(1, Math.max(0, o.opacity)), box: null, apart: null, status: null };
     tiled.overlay.setOpacity(h.opacity);
     insert(h);
+    return h;
   }
 
   /** What the row's controls do to its own layer. Remove leaves the other layers and opens in progress running. */
@@ -483,8 +487,8 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
       return { ok: false, reason: p.crsDiffers ? `${p.reason} A remote image is not reprojected: use one in the scan’s coordinate system.` : p.reason };
     }
     const name = `Image from ${host}`;
-    addWindowed(all, image, { file: null, name, host, opacity: 1, seq });
-    return { ok: true, name };
+    const { apart } = addWindowed(all, image, { file: null, name, host, opacity: 1, seq });
+    return { ok: true, name, apart };
   }
 
   async function addLayer(

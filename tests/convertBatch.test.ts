@@ -2,6 +2,7 @@
  * convertBatch.test.ts — store-only ZIP writer + batch runner.
  */
 
+import { createHash } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
 import { buildZip } from '../src/convert/zipStore';
 import {
@@ -300,6 +301,19 @@ describe('the information-loss checks of a batch', () => {
     expect(listed.file!.bytes).toEqual(plain.file!.bytes);
     expect(listed.report.log).toEqual(plain.report.log);
     expect(plain.report.losses).toBeUndefined();
+  });
+
+  it('names the source of a file that was read and not written, by its digest and point count', async () => {
+    const digest = createHash('sha256').update(new Uint8Array(8)).digest('hex');
+    const one = (d: DecodeFn, post?: () => Promise<never>) => runBatch([input('a.xyz')], { format: 'xyz' }, d, undefined, undefined, post, {});
+    const [failed] = await one(decode, () => Promise.reject(new Error('writer failed')));
+    expect(failed).toMatchObject({ file: null, sha256: digest, sourcePoints: tinyCloud('a.xyz').pointCount });
+    expect(failed.report.losses).toBeDefined();
+    const [cut] = await one(async (_b, name) => new PointCloud({ positions: new Float32Array(6), origin: [0, 0, 0], sourceFormat: 'xyz', name, metadata: { truncation: { read: 2, declared: 9 } } }));
+    expect(cut).toMatchObject({ file: null, sha256: digest, sourcePoints: tinyCloud('a.xyz').pointCount });
+    const [unread] = await one(async () => { throw new Error('bad record'); });
+    expect(unread).toMatchObject({ file: null, sha256: digest });
+    expect(unread.sourcePoints).toBeUndefined();
   });
 
   it('reads only the head of a file through the guarded input', async () => {

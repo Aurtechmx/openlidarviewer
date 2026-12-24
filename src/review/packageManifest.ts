@@ -7,8 +7,8 @@
  * open. Viewer state travels as an ordinary session file inside the package.
  *
  * Version 2 adds a list of analysis records, each a JSON file of its own. A
- * package with no such record is written as version 1, and version 1 is read
- * by the same rules as before.
+ * package with no such record is written as version 1. In a version 1 manifest
+ * an analysis file is refused and an analysis record list is not read.
  *
  * Pure: no DOM, no I/O. {@link parseReviewManifest} checks the manifest against
  * the archive's directory before anything else is read; sizes and digests

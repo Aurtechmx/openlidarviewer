@@ -78,7 +78,12 @@ describe('what a header says', () => {
 
   it('adds the coordinate system choice', () => {
     expect(codes(headerLosses(head(SOURCES['format 6']), { format: 'las14', crsMode: 'assign' }).details)).toContain('crs.replaced');
-    expect(headerLosses(head(SOURCES['format 6']), { format: 'las14', crsMode: 'reproject' }).details.find((d) => d.fieldCode === 'coordinates.reprojected')!.count).toBe(3);
+    const moved = (movesPoints?: boolean) =>
+      headerLosses(head(SOURCES['format 6']), { format: 'las14', crsMode: 'reproject', movesPoints }).details.find((d) => d.fieldCode === 'coordinates.reprojected');
+    expect(moved(true)).toMatchObject({ count: 3, certainty: 'known' });
+    // The code of the file is not read from the header, and it can be the target code.
+    expect(moved()).toMatchObject({ count: null, certainty: 'pending' });
+    expect(moved(false)).toBeUndefined();
   });
 });
 

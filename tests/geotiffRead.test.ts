@@ -4,6 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { decodeGeoTiff, lzwDecode, packBitsDecode, pixelToMap, readGeoTiffInfo, GeoTiffError, type DecodeOptions, type TileImageDecoder } from '../src/io/geotiffRead';
+import { jpegOfSize, webpOfSize } from './helpers/plainTiff';
 
 // ── A small TIFF writer for tests ───────────────────────────────────────────
 
@@ -499,11 +500,15 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
     await expect(decodeGeoTiff(blob, info, { maxPixels: 100 })).rejects.toThrow(/overview/);
   });
 
-  // Stand-in tile codec: a block is [bw, bh, spp] then its chunky samples.
+  // Stand-in tile codec: after the headers a block is [bw, bh, spp] then its chunky samples.
   const pack = (bw: number, bh: number, spp: number) => (raw: Uint8Array) => Uint8Array.of(bw, bh, spp, ...raw);
+  const jpeg = (bw: number, bh: number, spp: number) => (raw: Uint8Array) => jpegOfSize(bw, bh, pack(bw, bh, spp)(raw));
+  const webp = (bw: number, bh: number, spp: number) => (raw: Uint8Array) => webpOfSize('VP8L', bw, bh, pack(bw, bh, spp)(raw));
   const fakeDecoder = (seen: Array<{ mime: string; bytes: Uint8Array }>): TileImageDecoder => async (bytes, mime) => {
     seen.push({ mime, bytes });
-    const body = mime === 'image/jpeg' ? bytes.subarray(3, bytes.length - 2) : bytes; // after FFD8 + one table byte, before FFD9
+    // After the empty scan header of a JPEG, or the five header bytes of a lossless WebP.
+    const scan = bytes.findIndex((x, i) => x === 0xff && bytes[i + 1] === 0xda);
+    const body = mime === 'image/jpeg' ? bytes.subarray(scan + 4, bytes.length - 2) : bytes.subarray(25);
     const [bw, bh, spp] = [body[0]!, body[1]!, body[2]!];
     const data = new Uint8ClampedArray(bw * bh * 4);
     for (let i = 0; i < bw * bh; i++) {
@@ -517,7 +522,7 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
     const px = rgb(6, 5);
     const blob = await tiff([{
       width: 6, height: 5, pixels: px, spp: 3, photometric: 6, compression: 7, tile: 4,
-      encode: (raw) => Uint8Array.of(0xff, 0xd8, ...pack(4, 4, 3)(raw), 0xff, 0xd9),
+      encode: jpeg(4, 4, 3),
       fields: [...geo(), { tag: 347, type: 1, values: [0xff, 0xd8, 0xab, 0xff, 0xd9] }],
     }]);
     const info = await readGeoTiffInfo(blob);
@@ -530,11 +535,11 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
 
   it('decodes grey JPEG strips and RGBA WebP tiles', async () => {
     const grey = Uint8Array.from({ length: 12 }, (_, i) => i * 20);
-    const g = await tiff([{ width: 4, height: 3, pixels: grey, spp: 1, photometric: 1, compression: 7, rowsPerStrip: 3, encode: (raw) => Uint8Array.of(0xff, 0xd8, 0, ...pack(4, 3, 1)(raw), 0xff, 0xd9), fields: geo() }]);
+    const g = await tiff([{ width: 4, height: 3, pixels: grey, spp: 1, photometric: 1, compression: 7, rowsPerStrip: 3, encode: jpeg(4, 3, 1), fields: geo() }]);
     const go = await decodeGeoTiff(g, await readGeoTiffInfo(g), { tileDecoder: fakeDecoder([]) });
     for (let i = 0; i < 12; i++) expect([go.rgba[i * 4], go.rgba[i * 4 + 3]]).toEqual([grey[i], 255]);
     const rgba = Uint8Array.from({ length: 4 * 4 * 4 }, (_, i) => (i * 7) & 0xff);
-    const w = await tiff([{ width: 4, height: 4, pixels: rgba, spp: 4, photometric: 2, extraSamples: [2], compression: 50001, tile: 4, encode: pack(4, 4, 4), fields: geo() }]);
+    const w = await tiff([{ width: 4, height: 4, pixels: rgba, spp: 4, photometric: 2, extraSamples: [2], compression: 50001, tile: 4, encode: webp(4, 4, 4), fields: geo() }]);
     const wo = await decodeGeoTiff(w, await readGeoTiffInfo(w), { tileDecoder: fakeDecoder([]) });
     expect(Array.from(wo.rgba)).toEqual(Array.from(rgba));
   });
@@ -664,7 +669,7 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
     await expect(decodeGeoTiff(zip, await readGeoTiffInfo(zip))).rejects.toThrow(/less data than the image needs/);
     // A JPEG strip that decodes to fewer rows than the strip has.
     const grey = Uint8Array.from({ length: 12 }, (_, i) => i * 20);
-    const jpg = await tiff([{ width: 4, height: 3, pixels: grey, spp: 1, photometric: 1, compression: 7, rowsPerStrip: 3, encode: (raw) => Uint8Array.of(0xff, 0xd8, 0, ...pack(4, 2, 1)(raw.subarray(0, 8)), 0xff, 0xd9) }]);
+    const jpg = await tiff([{ width: 4, height: 3, pixels: grey, spp: 1, photometric: 1, compression: 7, rowsPerStrip: 3, encode: (raw) => jpeg(4, 2, 1)(raw.subarray(0, 8)) }]);
     await expect(decodeGeoTiff(jpg, await readGeoTiffInfo(jpg), { tileDecoder: fakeDecoder([]) })).rejects.toThrow(/smaller than the block/);
   });
 

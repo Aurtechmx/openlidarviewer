@@ -545,7 +545,7 @@ describe('one comparison and its sets of rows', () => {
     expect(summary).toMatchObject({ eligible: 21, returned: 20, nodata: 1, withinTolerance: 20, toleranceDispute: null });
   });
 
-  it('writes the same results CSV bytes for that file as before the comparison held its sets', () => {
+  it('writes the fixed results CSV bytes for that file', () => {
     const c = compare(fixtureRows());
     const csv = checkpointResultsCsv(c.samples, c.summary, resultsCsvDecimals(0.15));
     expect(createHash('sha256').update(csv).digest('hex')).toBe('d4d7a92492acdfc3810377a194dfbbfaaebcf8cbd77a3bad848f82d8d0a4f317');

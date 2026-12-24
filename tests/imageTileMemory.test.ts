@@ -7,10 +7,12 @@
 import { describe, it, expect } from 'vitest';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
+import { deflateSync } from 'node:zlib';
 import { drawWindows, tiledImageInfo } from '../src/io/rasterDisplay';
 import { windowPeakBytes } from '../src/io/imageTileProtocol';
 import { openRaster } from '../src/io/rasterWindow';
 import { ArrayBufferRangeSource } from '../src/io/range/ArrayBufferRangeSource';
+import { plainTiff } from './helpers/plainTiff';
 import { tiledTiff, type TiledTiffSpec } from './helpers/tiledTiff';
 
 setFlagsFromString('--expose_gc');
@@ -70,6 +72,36 @@ describe('the memory of a read', () => {
     const reserved = windowPeakBytes(info, info.levels[0]!, windows);
     const { value, peak } = await measured(() => drawWindows(raster, windows, null));
     expect(value).toHaveLength(count);
+    expect(peak).toBeLessThanOrEqual(reserved);
+    expect(peak).toBeGreaterThan(reserved / 3);
+    await raster.close();
+  });
+
+  it.each([1, 3])('stays within the bytes reserved for %i windows of strips fetched together', async (count) => {
+    const { bytes } = plainTiff({
+      width: 24_000, height: 64, block: { rows: 1 }, spp: 3, photometric: 2, compression: 8,
+      blocks: Array.from({ length: 64 }, (_, y) => deflateSync(Uint8Array.from({ length: 24_000 * 3 }, (_v, x) => noise(x, y)))),
+      maskBlocks: Array.from({ length: 64 }, () => new Uint8Array(3000).fill(0x7f)),
+    });
+    const raster = await openRaster(new ArrayBufferRangeSource(bytes.buffer, 'a.tif'), undefined, { joinReads: true });
+    const info = tiledImageInfo(raster, true);
+    const windows = Array.from({ length: count }, (_, i) => ({ ifd: 0, col: i * 512, row: 0, width: 512, height: 64 }));
+    const reserved = windowPeakBytes(info, info.levels[0]!, windows);
+    const { peak } = await measured(() => drawWindows(raster, windows, null));
+    expect(peak).toBeLessThanOrEqual(reserved);
+    expect(peak).toBeGreaterThan(reserved / 5);
+    await raster.close();
+  });
+
+  it('stays within the bytes reserved for a window of an overview with the tiles of the full mask fetched together', async () => {
+    const { bytes } = tiledTiff({ width: 4096, height: 4096, tile: 256, value: () => 9, visible: (x) => x > 9, overviews: [16], maskOverviews: false });
+    const raster = await openRaster(new ArrayBufferRangeSource(bytes.buffer, 'a.tif'), undefined, { joinReads: true });
+    const info = tiledImageInfo(raster, true);
+    const level = info.levels[1]!;
+    const windows = [{ ifd: level.ifd, col: 0, row: 0, width: 256, height: 256 }];
+    // The mask tiles kept for later windows are counted apart.
+    const reserved = windowPeakBytes(info, level, windows) + info.keptBytes;
+    const { peak } = await measured(() => drawWindows(raster, windows, null));
     expect(peak).toBeLessThanOrEqual(reserved);
     expect(peak).toBeGreaterThan(reserved / 3);
     await raster.close();

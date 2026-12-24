@@ -104,7 +104,7 @@ export interface BatchItemResult {
   readonly sidecar?: ConvertedFile;
   /** SHA-256 of the source bytes the result was made from; absent when they could not be read. */
   readonly sha256?: string;
-  /** Points the converter was given; absent when the file could not be read. */
+  /** Points read from the source; absent when the file could not be read. */
   readonly sourcePoints?: number;
 }
 
@@ -193,20 +193,21 @@ export async function runBatch(
       try { onProgress?.({ index, total, source: input.name, phase }); } catch { /* a display failure must not cost converted files */ }
     };
 
+    let sha256: string | undefined;
     try {
       emit('decoding');
       // Read this file's bytes only now, and let `buffer` fall out of scope at
       // the end of the iteration so it's collected before the next file is read.
       const buffer = await input.bytes();
       // The digest of these exact bytes, before the decode can drop them.
-      const sha256 = await sha256OfBytes(buffer);
+      sha256 = await sha256OfBytes(buffer);
       const cloud = await decode(buffer, input.name, signal);
       // A decode that read only a sample, or a file that ended early, is not
       // the full file: refuse it as the single export does.
       const shortfall = fullDecodeRefusal(cloud);
       if (shortfall) {
         results.push({
-          source: input.name, file: null,
+          source: input.name, file: null, sha256, sourcePoints: cloud.pointCount,
           report: { source: input.name, ok: false, pointCount: 0, crsNote: '—', log: [{ level: 'error', message: shortfall }] },
         });
         emit('error');
@@ -223,7 +224,7 @@ export async function runBatch(
           if (signal?.aborted) break;
           const detail = err instanceof Error ? err.message : String(err);
           results.push({
-            source: input.name, file: null,
+            source: input.name, file: null, sha256, sourcePoints: cloud.pointCount,
             report: { ...report, ok: false, pointCount: 0, log: [...report.log, { level: 'error', message: `${written.filename} was not written: ${detail}` }] },
           });
           emit('error');
@@ -251,6 +252,7 @@ export async function runBatch(
       results.push({
         source: input.name,
         file: null,
+        ...(sha256 !== undefined ? { sha256 } : {}),
         report: {
           source: input.name,
           ok: false,

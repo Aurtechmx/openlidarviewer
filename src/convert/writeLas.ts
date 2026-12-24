@@ -34,6 +34,7 @@ import type { GlobalPoints } from './globalPoints';
 import { resolveVerticalGeoKeys } from '../terrain/export/demGeoTiff';
 import { globalBounds } from './globalPoints';
 import {
+  float32HalfSpacing,
   isValidQuantisation,
   quantisationFitsInt32,
   roundHalfAwayFromZero,
@@ -211,7 +212,7 @@ export type Las14CrsPlan =
     };
 
 /** The vertical CRS code and unit code the GeoKey VLR records for these options. */
-function writtenVertical(opts: WriteLasOptions): { code: number | null; unit: number | null } {
+export function writtenVertical(opts: WriteLasOptions): { code: number | null; unit: number | null } {
   const keys = buildVerticalGeoKeys(opts);
   return {
     code: keys.find(([id]) => id === 4096)?.[1] ?? null,
@@ -669,6 +670,9 @@ function writtenReturn(r: number, max: number): number {
  */
 const LEGACY_RETURN_MAX = 5;
 
+/** Highest return number and number of returns the four bits of an extended record hold. */
+const EXTENDED_RETURN_MAX = 15;
+
 /**
  * Count points per return number into `slots` header counts. Each count holds
  * the points whose actual return number is exactly that number, so a reader of
@@ -834,10 +838,47 @@ function scanAngleRank(a: Float32Array | undefined, i: number): number {
   return Math.max(-90, Math.min(90, roundLegacyAngle(a[i])));
 }
 
+/** Highest extended scan angle, in 0.006 degree steps: 180 degrees. */
+const EXTENDED_ANGLE_MAX = 30000;
+
 /** Extended scan angle: degrees → int16 in 0.006° steps, clamped to ±30000. */
 function scanAngleExtended(a: Float32Array | undefined, i: number): number {
   if (!a || !Number.isFinite(a[i])) return 0;
-  return Math.max(-30000, Math.min(30000, roundHalfAwayFromZero(a[i] / SCAN_ANGLE_EXTENDED_UNIT_DEG)));
+  return Math.max(-EXTENDED_ANGLE_MAX, Math.min(EXTENDED_ANGLE_MAX, roundHalfAwayFromZero(a[i] / SCAN_ANGLE_EXTENDED_UNIT_DEG)));
+}
+
+/** What the extended scan angle field changes in `count` angles. */
+export interface ExtendedAngleChanges {
+  /** Angles written as another multiple of 0.006 degrees than the value held. */
+  readonly stepped: number;
+  /** Angles beyond 180 degrees, written as 180. */
+  readonly clipped: number;
+  /** Every angle is a whole degree, so rounding the written one gives it back. */
+  readonly whole: boolean;
+}
+
+/** Count the angles a LAS 1.4 write changes by more than the 32-bit value they are held in allows for. */
+export function countExtendedAngleChanges(a: Float32Array | undefined, count: number): ExtendedAngleChanges {
+  let stepped = 0;
+  let clipped = 0;
+  let whole = true;
+  for (let i = 0; a && i < count; i++) {
+    const v = a[i];
+    if (!Number.isFinite(v)) continue;
+    if (!Number.isInteger(v)) whole = false;
+    if (Math.abs(roundHalfAwayFromZero(v / SCAN_ANGLE_EXTENDED_UNIT_DEG)) > EXTENDED_ANGLE_MAX) clipped++;
+    else if (Math.abs(scanAngleExtended(a, i) * SCAN_ANGLE_EXTENDED_UNIT_DEG - v) > float32HalfSpacing(v) + 1e-12) stepped++;
+  }
+  return { stepped, clipped, whole };
+}
+
+/** Points among the first `count` with a return number or number of returns above 15. */
+export function countExtendedReturnClamp(returnNumber: Uint8Array | undefined, returnCount: Uint8Array | undefined, count: number): number {
+  let n = 0;
+  if (returnNumber || returnCount) {
+    for (let i = 0; i < count; i++) if ((returnNumber?.[i] ?? 0) > EXTENDED_RETURN_MAX || (returnCount?.[i] ?? 0) > EXTENDED_RETURN_MAX) n++;
+  }
+  return n;
 }
 
 /**
@@ -994,8 +1035,8 @@ export function writeLas14(g: GlobalPoints, opts: WriteLas14Options = {}): Uint8
     view.setInt32(rp + 8, roundHalfAwayFromZero((g.z[i] - offset[2]) / sz), true);
     view.setUint16(rp + 12, g.intensity ? g.intensity[i] : 0, true);
     // return bits: return number (1–15, bits 0–3) | number of returns (bits 4–7)
-    const rn = g.returnNumber ? writtenReturn(g.returnNumber[i], 15) : 1;
-    const rc = g.returnCount ? Math.min(15, Math.max(1, g.returnCount[i])) : 1;
+    const rn = g.returnNumber ? writtenReturn(g.returnNumber[i], EXTENDED_RETURN_MAX) : 1;
+    const rc = g.returnCount ? writtenReturn(g.returnCount[i], EXTENDED_RETURN_MAX) : 1;
     view.setUint8(rp + 14, (rn & 0x0f) | ((rc & 0x0f) << 4));
     // class flags (0-3) | scanner channel (4-5) | scan direction (6) |
     // edge of flight line (7). Absent fields write 0.

@@ -23,7 +23,7 @@ const FILE_LABEL: Readonly<Record<Exclude<ReviewArtifact['type'], 'session' | 'c
   analysis: 'Analysis record',
 };
 
-/** One line for each file or group of files, then the notes and dates the manifest carries. */
+/** One line for each file, with a total for the comparison files, then the notes and dates the manifest carries. */
 export function packageContentLines(m: ReviewManifest): string[] {
   const out: string[] = [];
   const scanName = new Map(m.sources.map((s) => [s.path, s.name]));
@@ -38,6 +38,7 @@ export function packageContentLines(m: ReviewManifest): string[] {
     out.push(`${FILE_LABEL[a.type]}: ${name} (${fileSize(a.bytes)})`);
   }
   if (comparison.length > 0) out.push(`Comparison: ${comparison.length === 1 ? '1 file' : `${comparison.length} files`} (${fileSize(comparison.reduce((n, a) => n + a.bytes, 0))}), with the acquisition dates you gave and the days read from the points.`);
+  for (const a of comparison) out.push(`Comparison file: ${a.name ?? a.path.split('/').pop() ?? a.path} (${fileSize(a.bytes)})`);
   const notes = m.findings.filter((f) => f.note).length;
   if (notes > 0) out.push(`Notes on ${notes === 1 ? '1 finding' : `${notes} findings`}.`);
   const remote = m.sources.filter((s) => s.remote).map((s) => s.remote!.address);

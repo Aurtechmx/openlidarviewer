@@ -291,8 +291,15 @@ describe('how to keep a height unit the output reads otherwise', () => {
 
   it('advises LAS 1.4 only when it writes the source WKT with its vertical part, and that write has no such loss', () => {
     const crs = { ...UTM, verticalEpsg: 9999, wkt: `COMPD_CS["Site grid + heights",${WKT},VERT_CS["Site heights",VERT_DATUM["Site datum",2005],UNIT["metre",1]]]` };
-    expect(remedy(crs, { format: 'xyz', crsMode: 'keep' })).toBe('use-las14');
+    const model = { ...crs, verticalEpsg: 5703, verticalLinearUnit: 'metre', verticalUnitToMetres: 1, wkt: `COMPD_CS["Site grid + heights",${WKT},VERT_CS["NAVD88 height - Geoid09",VERT_DATUM["North American Vertical Datum 1988",2005],UNIT["metre",1],AUTHORITY["EPSG","5703"]]]` };
+    expect(remedy({ ...model, verticalGeoid: 'Geoid09' }, { format: 'las', crsMode: 'keep' })).toBe('use-las14');
+    expect(remedy({ ...model, verticalGeoid: 'Geoid09' }, { format: 'las14', crsMode: 'keep' })).toBeNull();
+    // A geoid model that the WKT does not name is in no output.
+    for (const format of ['las', 'las14'] as const) expect(remedy({ ...model, verticalGeoid: 'Geoid12B' }, { format, crsMode: 'keep' }), format).toBe('keep-source');
     expect(remedy(crs, { format: 'las14', crsMode: 'keep' })).toBeNull();
+    // The .prj beside a text file is the same WKT, its vertical part included. A code the GeoKeys add to it is in LAS 1.4 only.
+    expect(remedy({ ...crs, verticalEpsg: undefined }, { format: 'xyz', crsMode: 'keep' })).toBeNull();
+    expect(remedy(crs, { format: 'xyz', crsMode: 'keep' })).toBe('use-las14');
     // LAS 1.4 refuses a code it has no definition for when the WKT has no vertical part.
     for (const wkt of [WKT, 'COMPD_CS["cut']) expect(remedy({ ...crs, wkt }, { format: 'xyz', crsMode: 'keep' })).toBe('keep-source');
   });

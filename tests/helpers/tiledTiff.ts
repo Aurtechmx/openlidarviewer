@@ -16,6 +16,12 @@ export interface TiledTiffSpec {
   readonly value: (x: number, y: number) => number;
   /** Visible at a full-resolution pixel; writes an internal mask when given. */
   readonly visible?: (x: number, y: number) => boolean;
+  /** Tile side of the masks; the image's by default. */
+  readonly maskTile?: number;
+  /** False to write the full-resolution mask only. */
+  readonly maskOverviews?: boolean;
+  /** Bytes left free after each stored tile. */
+  readonly gap?: number;
   /** Alpha at a full-resolution pixel; writes a second band when given. */
   readonly alpha?: (x: number, y: number) => number;
   readonly noData?: number;
@@ -41,7 +47,7 @@ export interface TiledTiff {
 const SIZE = { 2: 1, 3: 2, 4: 4, 12: 8, 34: 2 } as const;
 
 export function tiledTiff(s: TiledTiffSpec): TiledTiff {
-  const { tile } = s;
+  const { tile: imageTile, maskTile = s.tile, gap = 0 } = s;
   const bps = (s.bits ?? 8) / 8;
   const spp = s.alpha ? 2 : 1;
   const [a, b, c, d, e, f] = s.transform ?? [1, 0, 0, 0, -1, 0];
@@ -50,14 +56,16 @@ export function tiledTiff(s: TiledTiffSpec): TiledTiff {
   for (const step of [1, ...(s.overviews ?? [])]) {
     const size = { width: Math.ceil(s.width / step), height: Math.ceil(s.height / step), step };
     images.push({ ...size, mask: false });
-    if (s.visible) images.push({ ...size, mask: true });
+    if (s.visible && (step === 1 || s.maskOverviews !== false)) images.push({ ...size, mask: true });
   }
-  const tilesOf = (i: Image): number => Math.ceil(i.width / tile) * Math.ceil(i.height / tile);
-  const bytesOf = (i: Image): number => (i.mask ? Math.ceil(tile / 8) * tile : tile * tile * bps * spp);
+  const sideOf = (i: Image): number => (i.mask ? maskTile : imageTile);
+  const tilesOf = (i: Image): number => Math.ceil(i.width / sideOf(i)) * Math.ceil(i.height / sideOf(i));
+  const bytesOf = (i: Image): number => (i.mask ? Math.ceil(maskTile / 8) * maskTile : imageTile * imageTile * bps * spp);
   const bands = [s.value, ...(s.alpha ? [s.alpha] : [])];
   const tileData = (img: Image, k: number): Uint8Array => {
     const data = new Uint8Array(bytesOf(img));
     const v = new DataView(data.buffer);
+    const tile = sideOf(img);
     const across = Math.ceil(img.width / tile);
     const [left, top] = [(k % across) * tile, Math.floor(k / across) * tile];
     for (let y = 0; y < Math.min(tile, img.height - top); y++) {
@@ -85,8 +93,8 @@ export function tiledTiff(s: TiledTiffSpec): TiledTiff {
     [259, 3, [s.deflate ? 8 : 1]],
     [262, 3, [i.mask ? 4 : 1]],
     [277, 3, [i.mask ? 1 : spp]],
-    [322, 4, [tile]],
-    [323, 4, [tile]],
+    [322, 4, [sideOf(i)]],
+    [323, 4, [sideOf(i)]],
     [324, 4, offsets],
     [325, 4, stored[images.indexOf(i)]!.map((t) => t.length)],
     ...(s.alpha && !i.mask ? ([[338, 3, [2]]] as Field[]) : []),
@@ -109,7 +117,7 @@ export function tiledTiff(s: TiledTiffSpec): TiledTiff {
   });
   const offsets = stored.map((tiles) => tiles.map((t) => {
     const o = at;
-    at += t.length;
+    at += t.length + gap;
     return o;
   }));
   const bytes = new Uint8Array(at);
@@ -144,7 +152,7 @@ export function tiledTiff(s: TiledTiffSpec): TiledTiff {
     v.setUint32(p, starts[i + 1] ?? 0, true);
     offsets[i]!.forEach((o, k) => bytes.set(stored[i]![k]!, o));
   });
-  return { bytes, imageTiles: offsets[0]!, maskTiles: s.visible ? offsets[1]! : [], tileBytes: tile * tile * bps * spp, maskTileBytes: Math.ceil(tile / 8) * tile };
+  return { bytes, imageTiles: offsets[0]!, maskTiles: s.visible ? offsets[1]! : [], tileBytes: imageTile * imageTile * bps * spp, maskTileBytes: Math.ceil(maskTile / 8) * maskTile };
 }
 
 /** A `fetch` that serves `bytes` by range, as an object store does. `reads` lists the ranges served. */

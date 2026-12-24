@@ -8,7 +8,9 @@ import { convertCloud } from '../src/convert/convertCloud';
 import { acquisitionNotHeld } from '../src/convert/acquisitionFields';
 import { decodeFull } from '../src/convert/decodeFull';
 import { changedLosses } from '../src/convert/lossPolicy';
+import { statesCrs } from '../src/convert/crsStatement';
 import { hasLossLabel } from '../src/convert/lossText';
+import { compoundWkt, wktForEpsg } from '../src/io/epsgWkt';
 import { HEADER_CHECK_BYTES, headerLosses, loadedLosses, unreadLosses, type LoadedRequest } from '../src/convert/lossPreflight';
 import type { ConvertFormat, ConvertOptions, CrsMode } from '../src/convert/types';
 import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID, PointCloud, type CloudMetadata, type PointCloudOptions } from '../src/model/PointCloud';
@@ -38,6 +40,20 @@ const UTM = { source: 'epsg', name: 'WGS 84 / UTM zone 12N', epsg: 32612, linear
 const CRS: readonly (Crs | null)[] = [
   null, UTM, { ...UTM, verticalEpsg: 9999 } as Crs, { ...UTM, verticalEpsg: 5703 } as Crs,
   { source: 'wkt', name: 'Local grid', wkt: 'LOCAL_CS["Local grid"]', linearUnit: 'metre', linearUnitToMetres: 1, isGeographic: false } as unknown as Crs,
+  // Systems with neither a code nor a WKT: a name, a unit, a vertical code, a placeholder and a unit that only the format gives.
+  { source: 'geotiff', name: 'Site grid', linearUnit: 'metre', linearUnitToMetres: 1, isGeographic: false, verticalEpsg: 5703, verticalLinearUnit: 'metre', verticalUnitToMetres: 1 } as unknown as Crs,
+  { source: 'geotiff', name: 'Unknown CRS', linearUnit: 'us-survey-foot', linearUnitToMetres: 0.3048006096012192, isGeographic: false } as unknown as Crs,
+  { source: 'geotiff', name: 'Unknown CRS', linearUnit: 'unknown', linearUnitToMetres: 1, isGeographic: false } as unknown as Crs,
+  { source: 'format-specification', name: 'Local coordinates in metres (no CRS)', linearUnit: 'metre', linearUnitToMetres: 1, verticalLinearUnit: 'metre', verticalUnitToMetres: 1, isGeographic: false, localFrame: true, formatSpecification: 'E57' } as unknown as Crs,
+  // Heights given by name or with a geoid model, a WKT beside its code, and a unit the code does not have.
+  { ...UTM, verticalDatum: 'Local mean sea level 1956', verticalLinearUnit: 'metre', verticalUnitToMetres: 1 } as Crs,
+  { ...UTM, verticalEpsg: 5703, verticalDatum: 'NAVD88 height', verticalGeoid: 'Geoid12B' } as Crs,
+  { ...UTM, wkt: compoundWkt(wktForEpsg(32612)!.replace('WGS 84 / UTM', 'Site UTM'), 5703)!, verticalEpsg: 5703 } as Crs,
+  { ...UTM, linearUnit: 'foot', linearUnitToMetres: 0.3048 } as Crs,
+  // A name that says more than its code, heights in another unit than their code, and a geoid model beside a compound WKT without one.
+  { ...UTM, name: 'Site calibrated UTM12 v7 (EPSG:32612)' } as Crs,
+  { ...UTM, verticalEpsg: 5703, verticalDatum: 'NAVD88 height (ftUS)', verticalLinearUnit: 'us-survey-foot', verticalUnitToMetres: 0.3048006096012192 } as Crs,
+  { ...UTM, wkt: compoundWkt(wktForEpsg(32612)!, 5703)!, verticalEpsg: 5703, verticalDatum: 'NAVD88 height', verticalGeoid: 'Geoid09', verticalLinearUnit: 'metre', verticalUnitToMetres: 1 } as Crs,
 ];
 
 /** `stored` clouds hold the NIR, RGB and Extra Bytes their facts name, as a full read does. */
@@ -48,11 +64,15 @@ function randomCloud(r: () => number, stored = false): PointCloud {
   const extraByte = some(0.3);
   const crs = of(CRS);
   const pdrf = of([undefined, 1, 3, 6, 7]);
+  const legacy = pdrf !== undefined && pdrf < 6;
+  const gaps = [...(some(0.2) ? [{ channel: 'return numbers' as const, measured: 2, without: N - 2 }] : []), ...(some(0.2) ? [{ channel: 'normals' as const, measured: 3, without: N - 3 }] : [])];
+  const measured = some(0.2);
   const colours = some();
   const spectral = {
     ...(some(0.3) ? { nir: true as const } : {}), ...(colours && some() ? { rgb: of(['full', 'low-byte', 'unknown'] as const) } : {}),
     ...(some(0.2) ? { waveform: true as const } : {}), ...(colours && some(0.2) ? { alpha: true as const } : {}),
     ...(extraByte ? { extraBytes: 1, extraBytesFields: ['height'] } : {}),
+    ...(measured ? { intensity: { rounded: 4, clamped: 0, scale: 1 } } : {}), ...(gaps.length > 0 ? { channelGaps: gaps } : {}),
   };
   const metadata: CloudMetadata = {
     ...(crs ? { crs } : {}), ...(pdrf !== undefined ? { pointFormat: pdrf } : {}),
@@ -65,18 +85,22 @@ function randomCloud(r: () => number, stored = false): PointCloud {
   const options: PointCloudOptions = {
     positions: Float32Array.from({ length: N * 3 }, () => r() * 50), origin: [500000, 4400000, 1200], sourceFormat: of(['las', 'laz', 'e57', 'ply'] as const), name: 'plot.las', metadata,
     ...(colours ? { colors: Uint8Array.from({ length: N * 3 }, () => Math.floor(r() * 256)) } : {}),
-    ...(some(0.7) ? { intensity: Uint16Array.from({ length: N }, () => Math.floor(r() * 65536)) } : {}),
+    ...(measured || some(0.7) ? { intensity: Uint16Array.from({ length: N }, () => Math.floor(r() * 65536)) } : {}),
+    ...(measured && (stored || some()) ? { sourceIntensity: Float64Array.from({ length: N }, () => r() * 65536) } : {}),
     ...(some(0.7) ? { classification: u8([0, 1, 2, 7, 8, 12, 18, 19, 31, 40, 64, 200]) } : {}),
     ...(some() ? { classificationFlags: u8([0, 1, 2, 4, 8, 15]) } : {}),
-    ...(some() ? { returnNumber: u8([0, 1, 2, 5, 6, 7]) } : {}), ...(some() ? { returnCount: u8([0, 1, 5, 7]) } : {}),
-    ...(some() ? { scanAngle: Float32Array.from({ length: N }, () => of([0, 10, 10.4, 120, -100])) } : {}),
+    ...(some() && !gaps.some((x) => x.channel === 'return numbers') ? {
+      returnNumber: u8(pdrf === undefined ? [0, 1, 2, 5, 6, 20] : [0, 1, 2, 5, 6, 7]), ...(some() ? { returnCount: u8(pdrf === undefined ? [0, 1, 5, 22] : [0, 1, 5, 7]) } : {}),
+    } : {}),
+    // Formats 0 to 5 hold whole degrees; the others steps of 0.006, up to 196.6; another source any value.
+    ...(some() ? { scanAngle: Float32Array.from({ length: N }, () => of(legacy ? [0, 10, 11, 120, -100] : pdrf === undefined ? [0, 10, 10.4, 120, -100, 200] : [0, 10.002, 10.398, 120, -100.002, 190.002])) } : {}),
     ...(some() ? { userData: u8([0, 9]) } : {}), ...(some() ? { scannerChannel: u8([0, 1, 3]) } : {}),
     ...(some() ? { scanDirection: u8([0, 1]) } : {}), ...(some() ? { edgeOfFlightLine: u8([0, 1]) } : {}),
     ...(some() ? { gpsTime: Float64Array.from({ length: N }, () => 1000 + r() * 10) } : {}),
     ...(some() ? { pointSourceId: Uint16Array.from({ length: N }, () => of([0, 7])) } : {}),
-    ...(stored && spectral.nir ? { nir: new Uint16Array(N).fill(300) } : {}), ...(stored && colours ? { rgb16: new Uint16Array(N * 3).fill(300) } : {}),
+    ...((stored || some(0.3)) && spectral.nir ? { nir: new Uint16Array(N).fill(300) } : {}), ...((stored || some(0.3)) && colours ? { rgb16: new Uint16Array(N * 3).fill(300) } : {}),
     ...(stored && extraByte ? { extraBytes: new Uint8Array(N).fill(4) } : {}),
-    ...(some(0.2) ? { normals: new Float32Array(N * 3).fill(0.5) } : {}),
+    ...(some(0.2) && !gaps.some((x) => x.channel === 'normals') ? { normals: new Float32Array(N * 3).fill(0.5) } : {}),
     ...(some(0.4) ? { attributeInvalid: u8([0, ATTR_INTENSITY_INVALID, ATTR_COLOUR_INVALID, ATTR_TIME_INVALID, 0]) } : {}),
   };
   return new PointCloud(options);
@@ -95,14 +119,15 @@ describe('the list of a loaded scan against its conversion', () => {
       const includeClassification = r() < 0.8;
       const sample = r() < 0.2 ? { held: N, source: r() < 0.5 ? 40 : null } : null;
       const info = exportClassFacts(cloud);
-      const request: LoadedRequest = { format, crsMode, includeClassification, rereads: false, sample };
+      const targetEpsg = crsMode === 'keep' ? null : crsMode === 'assign' ? 32613 : seed % 3 === 0 ? 32612 : 32611;
+      const request: LoadedRequest = { format, crsMode, includeClassification, rereads: false, sample, movesPoints: targetEpsg !== 32612 };
       const before = loadedLosses({
-        pointCount: N, hasRgb: cloud.colors != null, hasClassification: info.classProvenance !== 'none', hasCrs: cloud.metadata?.crs != null,
+        pointCount: N, hasRgb: cloud.colors != null, hasClassification: info.classProvenance !== 'none', hasCrs: statesCrs(cloud.metadata?.crs),
         columns: info.columns, spectral: info.spectral, acquisitionNotHeld: info.acquisitionNotHeld, truncation: info.truncation,
       }, request);
       const options: ConvertOptions = {
         format, crsMode, omitClassification: !includeClassification, displaySample: sample, ...ALL, lossPolicy: { baseline: before },
-        ...(crsMode === 'keep' ? {} : { targetEpsg: crsMode === 'assign' ? 32613 : 32611, sourceEpsg: 32612 }),
+        ...(crsMode === 'keep' ? {} : { targetEpsg, sourceEpsg: 32612 }),
       };
       const { report } = convertCloud(cloud, options);
       const why = `scan ${seed}, ${format}, ${crsMode}`;
@@ -122,6 +147,9 @@ describe('the list of a loaded scan against its conversion', () => {
     for (const code of [
       'classification.codes.wrapped', 'returns.number.clamped', 'returns.zero.raised', 'acquisition.scan-angle.clipped', 'acquisition.scan-angle.rounded',
       'acquisition.scanner-channel.omitted', 'classification.overlap-flag.omitted', 'normals.omitted', 'coordinates.rounded', 'points.not-included',
+      'returns.number.clamped-15', 'acquisition.scan-angle.stepped', 'acquisition.scan-angle.clipped-180', 'returns.omitted', 'classification.description', 'intensity.measured.extra-bytes',
+      'crs.record.omitted', 'crs.unit.omitted', 'crs.vertical.assumed', 'crs.wkt.replaced', 'crs.replaced', 'crs.assigned',
+      'crs.name.omitted', 'crs.vertical.code-replaced',
     ]) expect(seen, code).toContain(code);
   });
 });
@@ -146,7 +174,7 @@ describe('the list of points that are not loaded', () => {
         metadata: cloud.metadata,
       };
       const before = loadedLosses({
-        pointCount: 2, hasRgb: cloud.colors != null, hasClassification: info.classProvenance !== 'none', hasCrs: cloud.metadata?.crs != null,
+        pointCount: 2, hasRgb: cloud.colors != null, hasClassification: info.classProvenance !== 'none', hasCrs: statesCrs(cloud.metadata?.crs),
         ...(streamed ? {} : { columns }), spectral: cloud.metadata?.spectral,
         acquisitionNotHeld: streamed ? info.acquisitionNotHeld : ACQUISITION, truncation: info.truncation,
       }, { format, crsMode: 'keep', includeClassification: true, rereads: !streamed, otherPoints: !streamed, countsOpen: true, sample: null });

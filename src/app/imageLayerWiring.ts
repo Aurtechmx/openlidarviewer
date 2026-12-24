@@ -45,7 +45,8 @@ export async function openRemoteImage(shell: ImageLayerShell): Promise<void> {
       const opened = await imageLayers(shell).openRemote(url, signal);
       if (!opened) return null;
       if (!opened.ok) return opened.reason;
-      shell.toast(`${opened.name} is drawn under the scan. Its row is in the Layers section.`);
+      // An image away from the scan has its own message, and one message shows at a time.
+      if (opened.apart === null) shell.toast(`${opened.name} is drawn under the scan. Its row is in the Layers section.`);
       return null;
     },
   });

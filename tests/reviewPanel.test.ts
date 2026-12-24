@@ -243,3 +243,17 @@ describe('what the preview says the package contains', () => {
     expect((await make()).root.textContent).not.toContain('In this package');
   });
 });
+
+describe('the file list of the preview', () => {
+  it('names every packaged file with its size, the comparison files included', async () => {
+    const comparison = ['summary.json', 'change-map.png', 'difference.asc'].map((name, i) => (
+      { path: `comparison/${name}`, type: 'comparison' as const, mediaType: 'text/plain', bytes: (i + 2) * 1024, sha256: sha('e') }));
+    const m = manifest({ artifacts: [...manifest().artifacts, ...comparison] });
+    const { root } = await make({ mode: 'preview', m });
+    const text = root.textContent;
+    expect(text).toContain('Comparison: 3 files (9 KB), with the acquisition dates you gave and the days read from the points.');
+    expect(text).toContain('Comparison file: summary.json (2 KB)');
+    expect(text).toContain('Comparison file: change-map.png (3 KB)');
+    expect(text).toContain('Comparison file: difference.asc (4 KB)');
+  });
+});

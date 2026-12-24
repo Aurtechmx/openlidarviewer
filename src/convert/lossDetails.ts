@@ -15,7 +15,8 @@
 
 import { ATTR_COLOUR_INVALID } from '../model/PointCloud';
 import { truncationCountUnknown, type Truncation } from '../io/truncation';
-import { rgb16IsExact } from '../io/sourceSpectral';
+import { rgb16IsExact, type ChannelGap } from '../io/sourceSpectral';
+import type { ClassLookupEntry } from '../io/lasClassLookup';
 import type { AcquisitionField } from './acquisitionFields';
 import { asciiDroppedColumns, type ConversionEvent, type ConversionEventKind } from './conversionEvents';
 import type { GlobalPoints } from './globalPoints';
@@ -34,6 +35,10 @@ export type LossRemedy =
   | 'use-full-resolution'
   /** The classification box leaves the codes in. */
   | 'include-classification'
+  /** LAS 1.4 holds the value, with the classification box on. */
+  | 'use-las14-with-classes'
+  /** LAS 1.2 holds the value as a GeoTIFF key. */
+  | 'use-las12'
   /** Another coordinate system choice keeps the source record. */
   | 'keep-crs'
   /** No output of the converter holds the value: keep the source file. */
@@ -142,7 +147,7 @@ function countReducedRgb(rgb16: Uint16Array, count: number): number {
 const slug = (field: string): string => field.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 /** What a write cannot carry whatever the target. */
-const NO_OUTPUT = new Set(['waveform.omitted', 'alpha.omitted', 'source-field.omitted']);
+const NO_OUTPUT = new Set(['waveform.omitted', 'alpha.omitted', 'source-field.omitted', 'returns.omitted']);
 /** A stored value kept, with a marker beside it that is lost. */
 const REREAD = new Set(['intensity.missing-marker', 'acquisition.gps-time.missing-marker', 'acquisition.gps-time.unknown-marker']);
 
@@ -189,6 +194,34 @@ export function columnDetails(columns: readonly { readonly code: string }[], cou
 export function sourceColumnDetails(fields: readonly AcquisitionField[], dropped: readonly { readonly code: string }[], count: number): LossDetail[] {
   const columns = asciiDroppedColumns(Object.fromEntries(fields.map((f) => [f, true])), 'xyz').filter((c) => !dropped.some((d) => d.code === c.code));
   return columnDetails(columns, count).map((d) => ({ ...d, eventId: null }));
+}
+
+/**
+ * The details of the channels only some merged scans carry, which the cloud
+ * holds for no point: surface normals in every format, and return numbers in
+ * an ASCII file (a LAS write reports those with its reduced copy). The facts
+ * count the points of the whole load, so a part of them has no count.
+ */
+export function channelGapDetails(gaps: readonly ChannelGap[] | undefined, count: number, hasNormals: boolean, ascii: boolean): LossDetail[] {
+  return (gaps ?? []).flatMap((g) => {
+    if (g.channel === 'normals' ? hasNormals : !ascii) return [];
+    return [lossDetail(null, {
+      fieldCode: g.channel === 'normals' ? 'normals.omitted' : 'returns.omitted', kind: 'dropped',
+      count: g.measured + g.without === count ? g.measured : null, remedy: 'keep-source',
+    })];
+  });
+}
+
+/** How to keep class codes left out on request. XYZ and ASC hold none either way. */
+export function omittedClassesRemedy(ascii: boolean): LossRemedy {
+  return ascii ? 'use-las14-with-classes' : 'include-classification';
+}
+
+/** The detail of a source's class descriptions when the output has no record of them; none without entries. */
+export function unwrittenDescriptions(entries: readonly ClassLookupEntry[] | null | undefined, remedy: LossRemedy): LossDetail[] {
+  return entries && entries.length > 0
+    ? [lossDetail(null, { fieldCode: 'classification.description', kind: 'dropped', count: entries.length, countBasis: 'records', remedy })]
+    : [];
 }
 
 /**

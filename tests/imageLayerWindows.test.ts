@@ -31,7 +31,7 @@ const never = (): AbortSignal => new AbortController().signal;
 const button = (root: FakeEl, text: string): FakeEl | undefined => root.find((e) => e.tagName === 'button' && e.ownText === text);
 const part = (root: FakeEl, cls: string): FakeEl => root.querySelector(`.${cls}`)!;
 
-function app(o: { fetchImpl?: typeof fetch; tiles?: boolean; totalPixels?: number; budgetBytes?: number } = {}) {
+function app(o: { fetchImpl?: typeof fetch; tiles?: boolean; totalPixels?: number; budgetBytes?: number; scanBounds?: readonly [number, number, number, number] } = {}) {
   const slot = new FakeEl('div');
   const scene: Object3D[] = [];
   const toasts: string[] = [];
@@ -46,6 +46,7 @@ function app(o: { fetchImpl?: typeof fetch; tiles?: boolean; totalPixels?: numbe
     loadOverlay: async () => ({ ImageLayerOverlay }),
     loadReproject: () => import('../src/app/imageReproject'),
     scanFrame: () => state.frame,
+    scanWorldBounds: () => o.scanBounds ?? null,
     slot: () => slot as unknown as HTMLElement,
     frameBox: (...b) => boxes.push(b),
     toast: (m) => toasts.push(m),
@@ -347,7 +348,7 @@ describe('an image from a web address', () => {
 
   it('is named by its host alone, is left out of the files held, and is listed as left out', async () => {
     const a = app({ fetchImpl: rangeServer(() => small.bytes, { etag: () => '"1"' }) });
-    expect(await a.service.openRemote(address, never())).toEqual({ ok: true, name: 'Image from data.example.org' });
+    expect(await a.service.openRemote(address, never())).toEqual({ ok: true, name: 'Image from data.example.org', apart: null });
     a.look(150, 128, 300, 256);
     await a.loaded();
     expect(a.shown()).toBe(2);
@@ -356,6 +357,14 @@ describe('an image from a web address', () => {
     expect(a.service.remoteNames()).toEqual(['Image from data.example.org']);
     a.service.remove();
     expect(a.service.remoteNames()).toEqual([]);
+  });
+
+  it('says that it lies outside the scan, in the message and in the result', async () => {
+    const a = app({ fetchImpl: rangeServer(() => small.bytes), scanBounds: [510300, 4000000, 510400, 4000256] });
+    const got = await a.service.openRemote(address, never());
+    expect(got).toMatchObject({ ok: true, apart: expect.stringMatching(/^outside the scan’s extent, 10.* km away$/) });
+    expect(a.toasts).toEqual([expect.stringContaining('check its georeferencing')]);
+    expect(a.boxes).toEqual([]);
   });
 
   it('says that the version cannot be verified when the host names none', async () => {

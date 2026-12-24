@@ -250,6 +250,49 @@ describe('losses that depend on the values of a loaded scan', () => {
     expect(text(root, 'olv-loss-open')).toBe('Known after a check: Coordinates rounded to the output step.');
   });
 
+  it('writes a scan whose coordinate system is a name and a unit on the first request, with its loss open in the list', async () => {
+    const crs = { source: 'geotiff', name: 'NY Local Grid ftUS', linearUnit: 'us-survey-foot', linearUnitToMetres: 0.3048006096012192, isGeographic: false };
+    const root = await shown(small({ metadata: { crs } as never }), { getResolvedSourceCrs: () => ({ ...crs, kind: 'projected' }) });
+    pickFormat(root, 'LAS 1.2');
+    expect(text(root, 'olv-loss-open')).toContain('Coordinate system or height unit not stated as the source states it');
+    await pressExport(root);
+    expect(rec.downloads, exportStatus(root).textContent).toHaveLength(1);
+    expect(text(root, 'olv-export-notes')).toContain('Coordinate system not recorded');
+  });
+
+  it('lists moved coordinates only when the target code is not the code of the scan', async () => {
+    const crs = { source: 'geotiff', name: 'Site calibrated UTM12 v7 (EPSG:32612)', epsg: 32612, linearUnit: 'metre', linearUnitToMetres: 1, isGeographic: false };
+    const root = await shown(small({ metadata: { crs } as never }), { getResolvedSourceCrs: () => ({ ...crs, kind: 'projected' }) });
+    (panels.get(root) as unknown as { setCrsKnown(known: boolean): void }).setCrsKnown(true);
+    pickFormat(root, 'LAS 1.2');
+    root.findByClass('olv-bc-pill').find((p) => p.textContent === 'Reproject')!.fire('click');
+    expect(text(root, 'olv-loss-open')).toContain('Coordinates computed in the target CRS');
+    const target = (code: string): void => {
+      const input = root.findByClass('olv-bc-input').at(-1)!;
+      input.value = code;
+      input.fire('input');
+    };
+    target('32613');
+    expect(text(root, 'olv-loss-row')).toContain('Coordinates computed in the target CRS · 3 points');
+    target('32612');
+    expect(text(root, 'olv-loss')).not.toContain('Coordinates computed in the target CRS');
+    await pressExport(root);
+    expect(rec.downloads, exportStatus(root).textContent).toHaveLength(1);
+    expect(text(root, 'olv-export-notes')).toContain('Name the source gives its coordinate system not written');
+  });
+
+  it('shows no reduced copy row and no loss for a scan that holds its 16-bit RGB and measured intensity', async () => {
+    const held = small({
+      sourceFormat: 'ply', colors: new Uint8Array(9).fill(9), rgb16: new Uint16Array(9).fill(4000), intensity: Uint16Array.of(1, 2, 3), sourceIntensity: Float64Array.of(0.5, 1.5, 2.5),
+      metadata: { crs: { source: 'epsg', name: 'EPSG:32612', epsg: 32612, linearUnit: 'metre', linearUnitToMetres: 1, isGeographic: false }, spectral: { rgb: 'full', intensity: { rounded: 3, clamped: 0, scale: 1 } } },
+    });
+    const root = await shown(held);
+    pickFormat(root, 'LAS 1.4');
+    const row = root.findByClass('olv-export-fullres').find((r) => r.textContent.includes(REDUCED))!;
+    expect(row.classList.contains('olv-hidden')).toBe(true);
+    expect(text(root, 'olv-loss-row')).toBe('Translated Measured intensity kept in an extra bytes field · 3 points Can be undone from the written file.');
+  });
+
   it('lists surface normals with their count', async () => {
     const root = await shown(small({ normals: new Float32Array(9) }));
     pickFormat(root, 'LAS 1.2');

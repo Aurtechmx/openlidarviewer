@@ -17,6 +17,7 @@ vi.mock('../src/ui/Modal', async () => {
 });
 
 import { FakeEl, installLiveFakeDom } from './helpers/liveFakeDom';
+import { IMAGE_LAYER_PACKAGE_MAX_BYTES } from '../src/review/assemblePackage';
 import { openReviewPackageDialog, type ReviewPackageChoices, type ReviewPackageDialogInput } from '../src/ui/reviewPackageDialog';
 
 beforeAll(() => installLiveFakeDom());
@@ -238,5 +239,34 @@ describe('remote image layers in the package dialog', () => {
       'Image from data.example.org: not included, because it was opened from a web address. The picture of the current view shows it where it is in view.',
     );
     expect(notes(open()).some((n) => n.includes('web address'))).toBe(false);
+  });
+});
+
+describe('image layers over the package limit in the package dialog', () => {
+  const small = { name: 'site.tif', bytes: 200 * 1024 };
+  const large = { name: 'county.tif', bytes: IMAGE_LAYER_PACKAGE_MAX_BYTES + 1 };
+  const notes = (d: ReturnType<typeof open>): string[] => d.body.findAll((e) => e.hasClass('olv-review-dialog-note')).map((e) => e.ownText);
+  const refusal = 'county.tif: not included, because it is over 512 MiB.';
+
+  it('offers the layers that fit and names the one that does not', async () => {
+    const d = open({ imageLayers: [large, small] });
+    d.byLabel('Image layer (site.tif, 0.2 MB)').checked = true;
+    expect(notes(d)).toContain(refusal);
+    expect((await d.create())!.includeImageLayer).toBe(true);
+  });
+
+  it('has nothing to tick when no layer fits', async () => {
+    const d = open({ imageLayers: [large] });
+    const box = d.byLabel('Image layers (none can be included)');
+    expect(box.disabled).toBe(true);
+    box.checked = true;
+    expect(notes(d)).toContain(refusal);
+    expect((await d.create())!.includeImageLayer).toBe(false);
+  });
+
+  it('takes a layer of exactly 512 MiB', () => {
+    const d = open({ imageLayers: [{ name: 'edge.tif', bytes: IMAGE_LAYER_PACKAGE_MAX_BYTES }] });
+    expect(d.byLabel('Image layer (edge.tif, 512 MB)').disabled).toBeFalsy();
+    expect(notes(d).some((n) => n.includes('512 MiB'))).toBe(false);
   });
 });

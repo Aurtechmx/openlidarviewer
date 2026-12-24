@@ -51,6 +51,7 @@ export interface GeoTiffInfo {
   readonly photometric: number;
   readonly compression: number;
   readonly hasAlpha: boolean;
+  /** The number of the GDAL_NODATA tag, NaN and infinities included; null without one. */
   readonly noData: number | null;
   readonly hasMask: boolean;
   /** Pixel corner to map, for the full-resolution image. */
@@ -124,55 +125,84 @@ interface Layout {
   readonly big: boolean;
 }
 
-function readValues(e: Entry, le: boolean): number[] {
-  if (e.bytes.byteLength < (TYPE_SIZE[e.type] ?? 0) * e.count) throw new GeoTiffError(`The TIFF field ${e.tag} is not loaded.`);
-  const v = new DataView(e.bytes.buffer, e.bytes.byteOffset, e.bytes.byteLength);
-  const out: number[] = [];
-  for (let i = 0; i < e.count; i++) {
-    switch (e.type) {
-      case 1:
-      case 7:
-        out.push(v.getUint8(i));
-        break;
-      case 6:
-        out.push(v.getInt8(i));
-        break;
-      case 3:
-        out.push(v.getUint16(i * 2, le));
-        break;
-      case 8:
-        out.push(v.getInt16(i * 2, le));
-        break;
-      case 4:
-        out.push(v.getUint32(i * 4, le));
-        break;
-      case 9:
-        out.push(v.getInt32(i * 4, le));
-        break;
-      case 5:
-        out.push(v.getUint32(i * 8, le) / v.getUint32(i * 8 + 4, le));
-        break;
-      case 10:
-        out.push(v.getInt32(i * 8, le) / v.getInt32(i * 8 + 4, le));
-        break;
-      case 11:
-        out.push(v.getFloat32(i * 4, le));
-        break;
-      case 12:
-        out.push(v.getFloat64(i * 8, le));
-        break;
-      case 16:
-      case 18:
-        out.push(Number(v.getBigUint64(i * 8, le)));
-        break;
-      case 17:
-        out.push(Number(v.getBigInt64(i * 8, le)));
-        break;
-      default:
-        throw new GeoTiffError(`The file uses an unknown TIFF field type ${e.type}.`);
-    }
+/** Value `i` of an entry. */
+function valueAt(v: DataView, type: number, i: number, le: boolean): number {
+  switch (type) {
+    case 1:
+    case 7:
+      return v.getUint8(i);
+    case 6:
+      return v.getInt8(i);
+    case 3:
+      return v.getUint16(i * 2, le);
+    case 8:
+      return v.getInt16(i * 2, le);
+    case 4:
+      return v.getUint32(i * 4, le);
+    case 9:
+      return v.getInt32(i * 4, le);
+    case 5:
+      return v.getUint32(i * 8, le) / v.getUint32(i * 8 + 4, le);
+    case 10:
+      return v.getInt32(i * 8, le) / v.getInt32(i * 8 + 4, le);
+    case 11:
+      return v.getFloat32(i * 4, le);
+    case 12:
+      return v.getFloat64(i * 8, le);
+    case 16:
+    case 18:
+      return Number(v.getBigUint64(i * 8, le));
+    case 17:
+      return Number(v.getBigInt64(i * 8, le));
+    default:
+      throw new GeoTiffError(`The file uses an unknown TIFF field type ${type}.`);
   }
+}
+
+/** The bytes of an entry's values, once it is known that all of them are loaded. */
+function viewOf(e: Entry): DataView {
+  if (e.bytes.byteLength < (TYPE_SIZE[e.type] ?? 0) * e.count) throw new GeoTiffError(`The TIFF field ${e.tag} is not loaded.`);
+  return new DataView(e.bytes.buffer, e.bytes.byteOffset, e.bytes.byteLength);
+}
+
+function readValues(e: Entry, le: boolean): number[] {
+  const v = viewOf(e);
+  const out: number[] = [];
+  for (let i = 0; i < e.count; i++) out.push(valueAt(v, e.type, i, le));
   return out;
+}
+
+/** The offsets or byte counts of an image's blocks, read from the bytes of the field, so a long table takes no more memory than in the file. */
+export class BlockTable {
+  readonly length: number;
+  private readonly view: DataView;
+  private readonly type: number;
+  private readonly le: boolean;
+
+  constructor(e: Entry, le: boolean) {
+    this.view = viewOf(e);
+    this.length = e.count;
+    this.type = e.type;
+    this.le = le;
+    // An unknown field type is refused here, before any block is asked for.
+    if (e.count > 0) this.at(0);
+  }
+
+  at(i: number): number {
+    return valueAt(this.view, this.type, i, this.le);
+  }
+
+  largest(): number {
+    let m = 0;
+    for (let i = 0; i < this.length; i++) m = Math.max(m, this.at(i));
+    return m;
+  }
+
+  /** True when a block is left out of the file. */
+  hasEmpty(): boolean {
+    for (let i = 0; i < this.length; i++) if (this.at(i) === 0) return true;
+    return false;
+  }
 }
 
 const MAX_IFDS = 64;
@@ -180,10 +210,12 @@ const MAX_ENTRIES = 4096;
 const MAX_FIELD_BYTES = 64 * 1024 * 1024;
 /** Most bytes of out-of-line field values loaded from all directories together. */
 const MAX_METADATA_BYTES = 256 * 1024 * 1024;
+/** Most bytes of shared JPEG tables; the tables a JPEG can define take under 4 KiB. */
+const MAX_JPEG_TABLES_BYTES = 64 * 1024;
 /** Largest strip or tile, stored or decompressed, read from a mask that is reduced onto an overview. */
 const MAX_MASK_BLOCK_BYTES = 64 * 1024 * 1024;
 
-async function readIfds(r: TiffReader, signal?: AbortSignal): Promise<{ layout: Layout; ifds: Ifd[] }> {
+async function readIfds(r: TiffReader, signal: AbortSignal | undefined, maxBytes: number): Promise<{ layout: Layout; ifds: Ifd[] }> {
   const head = await r.bytes(0, Math.min(16, r.size), signal);
   if (head.length < 8) throw new GeoTiffError('The file is too short to be a TIFF.');
   const order = String.fromCharCode(head[0]!, head[1]!);
@@ -220,6 +252,15 @@ async function readIfds(r: TiffReader, signal?: AbortSignal): Promise<{ layout: 
     const bv = new DataView(block.buffer, block.byteOffset, block.byteLength);
     const ifd: Ifd = new Map();
     const seenTags = new Set<number>();
+    const load = async (tag: number, type: number, count: number, off: number): Promise<void> => {
+      const size = TYPE_SIZE[type]! * count;
+      if (size > MAX_FIELD_BYTES) throw new GeoTiffError('A TIFF field is too large.');
+      loaded += size;
+      if (loaded > maxBytes) throw new GeoTiffError('The TIFF metadata is too large.');
+      ifd.set(tag, { tag, type, count, bytes: await r.bytes(off, size, signal) });
+    };
+    // The block tables come last: the other fields say how many of their entries the image needs.
+    const tables: Array<readonly [tag: number, type: number, count: number, offset: number]> = [];
     for (let i = 0; i < n; i++) {
       const p = i * entrySize;
       const tag = bv.getUint16(p, le);
@@ -231,18 +272,13 @@ async function readIfds(r: TiffReader, signal?: AbortSignal): Promise<{ layout: 
       seenTags.add(tag);
       if (!TYPE_SIZE[type]) continue;
       const inline = big ? 8 : 4;
-      let bytes: Uint8Array;
-      if (size <= inline) bytes = block.slice(p + (big ? 12 : 8), p + (big ? 12 : 8) + size);
-      else if (!USED_TAGS.has(tag)) bytes = NOT_LOADED;
-      else {
-        if (size > MAX_FIELD_BYTES) throw new GeoTiffError('A TIFF field is too large.');
-        loaded += size;
-        if (loaded > MAX_METADATA_BYTES) throw new GeoTiffError('The TIFF metadata is too large.');
-        const off = big ? Number(bv.getBigUint64(p + 12, le)) : bv.getUint32(p + 8, le);
-        bytes = await r.bytes(off, size, signal);
-      }
-      ifd.set(tag, { tag, type, count, bytes });
+      const off = (): number => (big ? Number(bv.getBigUint64(p + 12, le)) : bv.getUint32(p + 8, le));
+      if (size <= inline) ifd.set(tag, { tag, type, count, bytes: block.slice(p + (big ? 12 : 8), p + (big ? 12 : 8) + size) });
+      else if (BLOCK_TABLE_TAGS.has(tag)) tables.push([tag, type, count, off()]);
+      else if (!USED_TAGS.has(tag) || (tag === T.JPEGTables && size > MAX_JPEG_TABLES_BYTES)) ifd.set(tag, { tag, type, count, bytes: NOT_LOADED });
+      else await load(tag, type, Math.min(count, VALUES_USED[tag] ?? count), off());
     }
+    for (const [tag, type, count, off] of tables) await load(tag, type, Math.min(count, blocksNeeded(ifd, tag, le)), off);
     ifds.push(ifd);
     next = big ? Number(bv.getBigUint64(n * entrySize, le)) : bv.getUint32(n * entrySize, le);
   }
@@ -283,6 +319,30 @@ const T = {
 /** Tags whose out-of-line values are loaded; other fields keep their tag, type and count only. */
 const USED_TAGS: ReadonlySet<number> = new Set(Object.values(T));
 const NOT_LOADED = new Uint8Array(0);
+const BLOCK_TABLE_TAGS: ReadonlySet<number> = new Set([T.StripOffsets, T.StripByteCounts, T.TileOffsets, T.TileByteCounts]);
+/** Most values used of fields that hold one value per sample, and of the colour map of an 8-bit palette. The rest is not loaded. */
+const VALUES_USED: Readonly<Record<number, number>> = { [T.BitsPerSample]: 8, [T.SampleFormat]: 8, [T.ExtraSamples]: 8, [T.ColorMap]: 768 };
+
+/** Blocks of one plane of an image. */
+function blocksPerPlane(b: { readonly tiled: boolean; readonly across: number; readonly bh: number }, height: number): number {
+  return (b.tiled ? b.across : 1) * Math.ceil(height / b.bh);
+}
+
+/** Entries of the block table `tag` that the image reads; 0 when the directory does not give a valid layout, which is refused where the image is used. */
+function blocksNeeded(ifd: Ifd, tag: number, le: boolean): number {
+  const tiled = ifd.has(T.TileWidth);
+  if (tiled !== (tag === T.TileOffsets || tag === T.TileByteCounts)) return 0;
+  try {
+    const height = num(ifd, T.ImageLength, le);
+    const across = tiled ? Math.ceil(num(ifd, T.ImageWidth, le) / num(ifd, T.TileWidth, le)) : 1;
+    const bh = tiled ? num(ifd, T.TileLength, le) : Math.min(num(ifd, T.RowsPerStrip, le, height), height);
+    const planes = num(ifd, T.PlanarConfig, le, 1) === 2 ? num(ifd, T.SamplesPerPixel, le, 1) : 1;
+    const n = blocksPerPlane({ tiled, across, bh }, height) * planes;
+    return n > 0 && Number.isFinite(n) ? Math.ceil(n) : 0;
+  } catch {
+    return 0;
+  }
+}
 
 function num(ifd: Ifd, tag: number, le: boolean, fallback?: number): number {
   const e = ifd.get(tag);
@@ -290,7 +350,7 @@ function num(ifd: Ifd, tag: number, le: boolean, fallback?: number): number {
     if (fallback === undefined) throw new GeoTiffError(`The TIFF lacks a required field (${tag}).`);
     return fallback;
   }
-  return readValues(e, le)[0]!;
+  return e.count > 0 ? valueAt(viewOf(e), e.type, 0, le) : NaN;
 }
 
 function nums(ifd: Ifd, tag: number, le: boolean): number[] | null {
@@ -370,8 +430,8 @@ export async function readGeoTiffInfo(blob: Blob): Promise<GeoTiffInfo> {
 }
 
 /** Read the directory chain once: every image in the file and what it says about itself. */
-export async function readTiffDirectory(r: TiffReader, signal?: AbortSignal): Promise<TiffDirectory> {
-  const { layout, ifds } = await readIfds(r, signal);
+export async function readTiffDirectory(r: TiffReader, signal?: AbortSignal, maxMetadataBytes = MAX_METADATA_BYTES): Promise<TiffDirectory> {
+  const { layout, ifds } = await readIfds(r, signal, maxMetadataBytes);
   const all = classify(ifds, layout.le);
   return { le: layout.le, images: all, info: infoOf(layout, all) };
 }
@@ -395,8 +455,7 @@ function infoOf({ le, big }: Layout, all: readonly ImageIfd[]): GeoTiffInfo {
     }
   }
   const nd = ifd.get(T.GdalNoData);
-  const noDataText = nd ? new TextDecoder().decode(nd.bytes).replace(/\0+$/, '').trim() : '';
-  const noData = noDataText !== '' && Number.isFinite(Number(noDataText)) ? Number(noDataText) : null;
+  const noData = nd ? noDataNumber(new TextDecoder().decode(nd.bytes).replace(/\0+$/, '').trim()) : null;
   const transform = transformOf(ifd, le);
   const overviews = all.filter((i) => i.kind === 'overview' && i.width < main.width).sort((a, b) => b.width - a.width);
   return {
@@ -415,6 +474,15 @@ function infoOf({ le, big }: Layout, all: readonly ImageIfd[]): GeoTiffInfo {
     tiled: ifd.has(T.TileWidth),
     images: [main, ...overviews].map((i) => ({ width: i.width, height: i.height, ifd: i.index })),
   };
+}
+
+/** The number a NoData text states, with NaN and infinities in the spellings GDAL reads, or null when it states none. */
+function noDataNumber(text: string): number | null {
+  if (text === '') return null;
+  const special = /^([+-]?)(?:(inf|infinity|1\.#inf)|nan|1\.#(?:qnan|snan|ind))$/i.exec(text);
+  if (special) return special[2] ? (special[1] === '-' ? -Infinity : Infinity) : NaN;
+  const x = Number(text);
+  return Number.isNaN(x) ? null : x;
 }
 
 export function checkSupported(ifd: Ifd, le: boolean): void {
@@ -437,6 +505,8 @@ export function checkSupported(ifd: Ifd, le: boolean): void {
   const spp0 = num(ifd, T.SamplesPerPixel, le, 1);
   const planar0 = num(ifd, T.PlanarConfig, le, 1) === 2 && spp0 > 1;
   if (comp === 7) {
+    const tables = ifd.get(T.JPEGTables);
+    if (tables && tables.count * TYPE_SIZE[tables.type]! > MAX_JPEG_TABLES_BYTES) throw new GeoTiffError('The shared JPEG tables are over 64 KiB, which OLV does not read.');
     if (planar0) throw new GeoTiffError('The JPEG image stores its colours in separate planes, which OLV does not read.');
     if (!((photometric === 6 && spp0 === 3) || (photometric === 1 && spp0 === 1))) {
       throw new GeoTiffError('OLV reads JPEG GeoTIFFs in grey or YCbCr colour, with no extra samples.');
@@ -625,32 +695,39 @@ async function inflate(input: Uint8Array, expected: number): Promise<Uint8Array>
 // ── Decoding ────────────────────────────────────────────────────────────────
 
 export interface Blocks {
-  readonly offsets: number[];
-  readonly counts: number[];
+  readonly offsets: BlockTable;
+  readonly counts: BlockTable;
   readonly bw: number;
   readonly bh: number;
   readonly across: number;
   readonly tiled: boolean;
+  /** Planes with blocks of their own; the tables list the blocks of one plane after another. */
+  readonly planes: number;
   /** TIFF Compression of the blocks. */
   readonly compression: number;
 }
 
 export function blocksOf(ifd: Ifd, le: boolean, width: number, height: number): Blocks {
   const compression = num(ifd, T.Compression, le, 1);
-  const tw = ifd.get(T.TileWidth);
-  if (tw) {
+  const spp = num(ifd, T.SamplesPerPixel, le, 1);
+  const planes = num(ifd, T.PlanarConfig, le, 1) === 2 && spp > 1 ? spp : 1;
+  const table = (tag: number): BlockTable | null => {
+    const e = ifd.get(tag);
+    return e ? new BlockTable(e, le) : null;
+  };
+  if (ifd.has(T.TileWidth)) {
     const bw = num(ifd, T.TileWidth, le);
     const bh = num(ifd, T.TileLength, le);
-    const offsets = nums(ifd, T.TileOffsets, le);
-    const counts = nums(ifd, T.TileByteCounts, le);
+    const offsets = table(T.TileOffsets);
+    const counts = table(T.TileByteCounts);
     if (!offsets || !counts || bw <= 0 || bh <= 0) throw new GeoTiffError('The tiled image lacks its tile table.');
-    return { offsets, counts, bw, bh, across: Math.ceil(width / bw), tiled: true, compression };
+    return { offsets, counts, bw, bh, across: Math.ceil(width / bw), tiled: true, planes, compression };
   }
   const rows = Math.min(num(ifd, T.RowsPerStrip, le, height), height);
-  const offsets = nums(ifd, T.StripOffsets, le);
-  const counts = nums(ifd, T.StripByteCounts, le);
+  const offsets = table(T.StripOffsets);
+  const counts = table(T.StripByteCounts);
   if (!offsets || !counts || rows <= 0) throw new GeoTiffError('The image lacks its strip table.');
-  return { offsets, counts, bw: width, bh: rows, across: 1, tiled: false, compression };
+  return { offsets, counts, bw: width, bh: rows, across: 1, tiled: false, planes, compression };
 }
 
 /** Decodes one complete JPEG or WebP image to RGBA. */
@@ -687,10 +764,60 @@ function jpegWithTables(tables: Uint8Array | null, block: Uint8Array): Uint8Arra
   return out;
 }
 
-async function decodeImageBlock(raw: Uint8Array, ifd: Ifd, le: boolean, comp: number, rowBytes: number, expected: number, spp: number, decoder: TileImageDecoder): Promise<Uint8Array> {
-  const tablesEntry = ifd.get(T.JPEGTables);
-  const tables = comp === 7 && tablesEntry ? Uint8Array.from(readValues(tablesEntry, le)) : null;
+/** Most pixels of a JPEG or WebP picture for a last strip stored with all of its RowsPerStrip rows. */
+const FULL_STRIP_MAX_PIXELS = 1024 * 1024;
+
+/**
+ * The size a JPEG states in its frame header, found as decoders find it: any
+ * byte before a marker is skipped. The largest is taken when there are several
+ * headers before the first scan. Null when there is none.
+ */
+function jpegSize(b: Uint8Array): { width: number; height: number } | null {
+  if (b[0] !== 0xff || b[1] !== 0xd8) return null;
+  let width = 0;
+  let height = 0;
+  for (let p = 2; p < b.length;) {
+    while (p < b.length && b[p] !== 0xff) p++;
+    while (p < b.length && b[p] === 0xff) p++;
+    const marker = b[p++];
+    if (marker === undefined || marker === 0xd9 || marker === 0xda) break;
+    // Stuffed zeros, restart markers and TEM have no length.
+    if (marker <= 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc && p + 7 <= b.length) {
+      height = Math.max(height, (b[p + 3]! << 8) | b[p + 4]!);
+      width = Math.max(width, (b[p + 5]! << 8) | b[p + 6]!);
+    }
+    p += Math.max(2, ((b[p] ?? 0) << 8) | (b[p + 1] ?? 0));
+  }
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+
+/** The size a WebP states: its canvas, or the frame header of a file without one. Null when there is none. */
+function webpSize(b: Uint8Array): { width: number; height: number } | null {
+  if (b.length < 25) return null;
+  const text = String.fromCharCode(...b.subarray(0, 4), ...b.subarray(8, 16));
+  if (text === 'RIFFWEBPVP8L') return b[20] === 0x2f ? { width: 1 + (b[21]! | ((b[22]! & 0x3f) << 8)), height: 1 + ((b[22]! >> 6) | (b[23]! << 2) | ((b[24]! & 0x0f) << 10)) } : null;
+  // A lossless picture can take fewer bytes than the headers of the other two.
+  if (b.length < 30) return null;
+  if (text === 'RIFFWEBPVP8X') return { width: 1 + (b[24]! | (b[25]! << 8) | (b[26]! << 16)), height: 1 + (b[27]! | (b[28]! << 8) | (b[29]! << 16)) };
+  if (text === 'RIFFWEBPVP8 ' && b[23] === 0x9d && b[24] === 0x01 && b[25] === 0x2a) return { width: b[26]! | ((b[27]! & 0x3f) << 8), height: b[28]! | ((b[29]! & 0x3f) << 8) };
+  return null;
+}
+
+/** Refuse, before it is decoded, a picture larger than its block, whose memory nothing has accounted for. Codecs pad a side to 16 pixels at most. */
+function checkPicture(bytes: Uint8Array, comp: number, bw: number, bh: number): void {
+  const kind = comp === 7 ? 'JPEG' : 'WebP';
+  const size = comp === 7 ? jpegSize(bytes) : webpSize(bytes);
+  if (!size) throw new GeoTiffError(`A ${kind} tile in the image could not be decoded.`);
+  if (size.width > Math.ceil(bw / 16) * 16 || size.height > Math.ceil(bh / 16) * 16) {
+    throw new GeoTiffError(`A ${kind} block in the image holds a picture of ${size.width} x ${size.height} pixels, larger than its ${bw} x ${bh} block; the file is damaged.`);
+  }
+}
+
+async function decodeImageBlock(raw: Uint8Array, ifd: Ifd, comp: number, rowBytes: number, expected: number, spp: number, storedRows: number, decoder: TileImageDecoder): Promise<Uint8Array> {
+  const tables = comp === 7 ? (ifd.get(T.JPEGTables)?.bytes ?? null) : null;
   const bytes = comp === 7 ? jpegWithTables(tables, raw) : raw;
+  checkPicture(bytes, comp, rowBytes / spp, storedRows);
   const img = await decoder(bytes, comp === 7 ? 'image/jpeg' : 'image/webp');
   const bw = rowBytes / spp;
   const bh = expected / rowBytes;
@@ -749,16 +876,59 @@ function undoPredictor3(data: Uint8Array, rowBytes: number, spp: number, bps: nu
   }
 }
 
+/** Reads the stored bytes of blocks. */
+type BlockBytes = Pick<TiffReader, 'bytes'>;
+
+/** Most spare bytes between two blocks fetched in one read; some writers put a few bytes around each block. */
+export const JOINED_READ_GAP = 64;
+
+/** True when the block `next` can be fetched in the same read, of at most `most` bytes, as the blocks from `start` to `end`. */
+function joins(start: number, end: number, next: readonly [offset: number, count: number], most: number): boolean {
+  return next[0] >= end && next[0] - end <= JOINED_READ_GAP && next[0] + next[1] - start <= most;
+}
+
+/**
+ * Reads the blocks of a window one after another, fetching blocks that follow
+ * each other in the file in one read of at most `most` bytes. `rangeOf` gives
+ * the offset and byte count of the block that is read `i`th, or null when there
+ * is none. One fetched run is held at a time, and each of its bytes is given out once.
+ */
+function joinedReads(r: BlockBytes, most: number, rangeOf: (i: number) => readonly [offset: number, count: number] | null): (i: number) => BlockBytes {
+  let held: { at: number; end: number; bytes: Uint8Array } | null = null;
+  return (i) => ({
+    async bytes(offset, count, signal) {
+      if (!held || offset < held.at || offset + count > held.end) {
+        let end = offset + count;
+        for (let j = i + 1; ; j++) {
+          const next = rangeOf(j);
+          if (!next || !joins(offset, end, next, most)) break;
+          end = next[0] + next[1];
+        }
+        held = null;
+        const bytes = await r.bytes(offset, end - offset, signal);
+        held = { at: offset, end, bytes };
+      }
+      const start = held.bytes.length - (held.end - offset);
+      const out = held.bytes.subarray(start, start + count);
+      held.at = offset + count;
+      return out;
+    },
+  });
+}
+
 /**
  * One strip or tile, decompressed to `expected` bytes. A block with byte count 0
- * is empty and reads as zeros. A block that decodes to fewer bytes is refused.
+ * is empty and reads as zeros here. A block that decodes to fewer bytes is refused.
  */
-async function decodeBlock(r: TiffReader, ifd: Ifd, le: boolean, offset: number, count: number, expected: number, bitsPerRowUnit: { rowBytes: number; spp: number; bps?: number }, decoder: TileImageDecoder = browserTileDecoder, signal?: AbortSignal): Promise<Uint8Array> {
+async function decodeBlock(r: BlockBytes, ifd: Ifd, le: boolean, offset: number, count: number, expected: number, bitsPerRowUnit: { rowBytes: number; spp: number; bps?: number; storedRows?: number }, decoder: TileImageDecoder = browserTileDecoder, signal?: AbortSignal): Promise<Uint8Array> {
   if (count === 0) return new Uint8Array(expected);
   const raw = await r.bytes(offset, count, signal);
   signal?.throwIfAborted();
   const comp = num(ifd, T.Compression, le, 1);
-  if (comp === 7 || comp === 50001) return decodeImageBlock(raw, ifd, le, comp, bitsPerRowUnit.rowBytes, expected, bitsPerRowUnit.spp, decoder);
+  if (comp === 7 || comp === 50001) {
+    const { rowBytes, spp, storedRows = expected / rowBytes } = bitsPerRowUnit;
+    return decodeImageBlock(raw, ifd, comp, rowBytes, expected, spp, storedRows, decoder);
+  }
   let data: Uint8Array;
   if (comp === 1) data = raw.length >= expected ? raw.subarray(0, expected) : raw;
   else if (comp === 5) data = lzwDecode(raw, expected);
@@ -793,8 +963,14 @@ export interface SampleReadOptions {
   readonly maxBlockBytes?: number;
   /** One byte per window pixel, set to 1 where the file stores no block. */
   readonly absent?: Uint8Array;
+  /** The bytes of the sample that a block the file leaves out holds; zeros by default. */
+  readonly empty?: Uint8Array;
+  /** Fetch blocks that follow each other in the file in reads of up to this many bytes; each block on its own by default. */
+  readonly joinBytes?: number;
   /** Returns a decoded block, named by `key`, from a store or by calling `load`. Its bytes are only read. */
   readonly blockOf?: (key: string, load: () => Promise<Uint8Array>) => Promise<Uint8Array>;
+  /** True for a block that store holds, which a joined read leaves out. */
+  readonly hasBlock?: (key: string) => boolean;
 }
 
 /** Decode the samples of one IFD, `bps` bytes each in file byte order, chunky. */
@@ -803,10 +979,10 @@ export async function decodeSamples(r: TiffReader, ifd: Ifd, le: boolean, width:
   const b = o.blocks ?? blocksOf(ifd, le, width, height);
   const win = o.window ?? { col: 0, row: 0, width, height };
   const out = new Uint8Array(win.width * win.height * spp * bps);
-  const blocksPerPlane = b.tiled ? b.across * Math.ceil(height / b.bh) : Math.ceil(height / b.bh);
+  const perPlane = blocksPerPlane(b, height);
   const planes = planar ? spp : 1;
   const unit = planar ? 1 : spp;
-  if (b.offsets.length < blocksPerPlane * planes || b.counts.length < blocksPerPlane * planes) {
+  if (b.offsets.length < perPlane * planes || b.counts.length < perPlane * planes) {
     throw new GeoTiffError('The image block table is shorter than the image.');
   }
   const right = win.col + win.width;
@@ -814,30 +990,55 @@ export async function decodeSamples(r: TiffReader, ifd: Ifd, le: boolean, width:
   const rowBytes = b.bw * unit * bps;
   // Rows of an uncompressed strip can be read on their own.
   const rowsAlone = !b.tiled && b.compression === 1 && num(ifd, T.Predictor, le, 1) === 1;
+  // A last strip can be stored with all of its rows.
+  const declaredRows = b.tiled ? b.bh : num(ifd, T.RowsPerStrip, le, height);
+  const storedRows = declaredRows * b.bw <= FULL_STRIP_MAX_PIXELS ? Math.max(b.bh, declaredRows) : b.bh;
+  /** Where block (tx, ty) of plane `p` meets the window, and the rows of it to read. */
+  const blockAt = (p: number, ty: number, tx: number) => {
+    const k = p * perPlane + ty * b.across + tx;
+    const by = ty * b.bh;
+    const stored = b.tiled ? b.bh : Math.min(b.bh, height - by);
+    const y0 = Math.max(by, win.row);
+    const y1 = Math.min(by + stored, height, bottom);
+    const counted = b.counts.at(k);
+    const partial = rowsAlone && y1 - y0 < stored && counted >= rowBytes * stored;
+    const first = partial ? y0 : by;
+    const rows = partial ? y1 - y0 : stored;
+    const expected = rowBytes * rows;
+    return { key: `${k}:${first}:${rows}`, y0, y1, first, expected, offset: b.offsets.at(k) + (first - by) * rowBytes, count: partial ? expected : counted };
+  };
+  const ty0 = Math.floor(win.row / b.bh);
+  const tx0 = b.tiled ? Math.floor(win.col / b.bw) : 0;
+  const down = Math.ceil(bottom / b.bh) - ty0;
+  const wide = Math.ceil(right / b.bw) - tx0;
+  const skipped = (p: number): boolean => planar && o.planes !== undefined && !o.planes.has(p);
+  const joined = o.joinBytes
+    ? joinedReads(r, o.joinBytes, (i) => {
+        const p = Math.floor(i / (down * wide));
+        if (p >= planes || skipped(p)) return null;
+        const { key, offset, count } = blockAt(p, ty0 + (Math.floor(i / wide) % down), tx0 + (i % wide));
+        return count > 0 && !o.hasBlock?.(key) ? [offset, count] : null;
+      })
+    : null;
   for (let p = 0; p < planes; p++) {
-    if (planar && o.planes && !o.planes.has(p)) continue;
-    for (let ty = Math.floor(win.row / b.bh); ty * b.bh < bottom; ty++) {
-      for (let tx = b.tiled ? Math.floor(win.col / b.bw) : 0; tx * b.bw < right; tx++) {
+    if (skipped(p)) continue;
+    for (let ty = ty0; ty * b.bh < bottom; ty++) {
+      for (let tx = tx0; tx * b.bw < right; tx++) {
         o.signal?.throwIfAborted();
-        const k = p * blocksPerPlane + ty * b.across + tx;
+        const { key, y0, y1, first, expected, offset, count } = blockAt(p, ty, tx);
         const bx = tx * b.bw;
-        const by = ty * b.bh;
-        const stored = b.tiled ? b.bh : Math.min(b.bh, height - by);
         const x0 = Math.max(bx, win.col);
         const x1 = Math.min(bx + b.bw, width, right);
-        const y0 = Math.max(by, win.row);
-        const y1 = Math.min(by + stored, height, bottom);
-        const partial = rowsAlone && y1 - y0 < stored && b.counts[k]! >= rowBytes * stored;
-        const first = partial ? y0 : by;
-        const rows = partial ? y1 - y0 : stored;
-        const expected = rowBytes * rows;
-        const offset = b.offsets[k]! + (first - by) * rowBytes;
-        const count = partial ? expected : b.counts[k]!;
         if (o.maxBlockBytes !== undefined && Math.max(expected, count) > o.maxBlockBytes) {
           throw new GeoTiffError(`The image has a strip or tile over ${Math.floor(o.maxBlockBytes / 1048576)} MiB, which OLV does not read in windows. Store it in tiles of 256 or 512 pixels.`);
         }
-        const load = (): Promise<Uint8Array> => decodeBlock(r, ifd, le, offset, count, expected, { rowBytes, spp: unit, bps }, o.decoder, o.signal);
-        const data = await (o.blockOf ? o.blockOf(`${k}:${first}:${rows}`, load) : load());
+        const from = joined ? joined((p * down + ty - ty0) * wide + tx - tx0) : r;
+        const load = async (): Promise<Uint8Array> => {
+          const block = await decodeBlock(from, ifd, le, offset, count, expected, { rowBytes, spp: unit, bps, storedRows }, o.decoder, o.signal);
+          if (count === 0 && o.empty?.some((x) => x !== 0)) for (let i = 0; i < expected; i++) block[i] = o.empty[i % bps]!;
+          return block;
+        };
+        const data = await (o.blockOf ? o.blockOf(key, load) : load());
         const w = x1 - x0;
         for (let y = y0; y < y1; y++) {
           const src = (y - first) * rowBytes + (x0 - bx) * unit * bps;
@@ -846,7 +1047,7 @@ export async function decodeSamples(r: TiffReader, ifd: Ifd, le: boolean, width:
           if (planar) {
             for (let x = 0; x < w; x++) for (let q = 0; q < bps; q++) out[dst + (x * spp + p) * bps + q] = data[src + x * bps + q]!;
           } else out.set(data.subarray(src, src + w * spp * bps), dst);
-          if (o.absent && b.counts[k] === 0) o.absent.fill(1, at, at + w);
+          if (o.absent && count === 0) o.absent.fill(1, at, at + w);
         }
       }
     }
@@ -876,8 +1077,12 @@ export interface MaskReadOptions {
   /** The output pixels to read; all by default. Only the mask blocks under them are read. */
   readonly window?: PixelWindow;
   readonly blocks?: Blocks;
+  /** As in {@link SampleReadOptions}. */
+  readonly joinBytes?: number;
   /** Returns block `k` decoded, from a cache or by calling `load`. */
   readonly blockOf?: (k: number, load: () => Promise<Uint8Array>) => Promise<Uint8Array>;
+  /** True for a block that cache holds, which a joined read leaves out. */
+  readonly hasBlock?: (k: number) => boolean;
 }
 
 /**
@@ -898,15 +1103,25 @@ export async function decodeMask(r: TiffReader, mask: ImageIfd, le: boolean, wid
   const winBottom = win.row + win.height;
   const srcRight = footprint(winRight - 1, mw, width)[1];
   const srcBottom = footprint(winBottom - 1, mh, height)[1];
-  for (let ty = Math.floor(footprint(win.row, mh, height)[0] / b.bh); ty * b.bh < srcBottom; ty++) {
-    for (let tx = b.tiled ? Math.floor(footprint(win.col, mw, width)[0] / b.bw) : 0; tx * b.bw < srcRight; tx++) {
+  const ty0 = Math.floor(footprint(win.row, mh, height)[0] / b.bh);
+  const tx0 = b.tiled ? Math.floor(footprint(win.col, mw, width)[0] / b.bw) : 0;
+  const wide = Math.ceil(srcRight / b.bw) - tx0;
+  const joined = o.joinBytes
+    ? joinedReads(r, o.joinBytes, (i) => {
+        const ty = ty0 + Math.floor(i / wide);
+        const k = ty * b.across + tx0 + (i % wide);
+        return ty * b.bh < srcBottom && b.counts.at(k) > 0 && !o.hasBlock?.(k) ? [b.offsets.at(k), b.counts.at(k)] : null;
+      })
+    : null;
+  for (let ty = ty0; ty * b.bh < srcBottom; ty++) {
+    for (let tx = tx0; tx * b.bw < srcRight; tx++) {
       o.signal?.throwIfAborted();
       const k = ty * b.across + tx;
       const bx = tx * b.bw;
       const by = ty * b.bh;
       const bh = b.tiled ? b.bh : Math.min(b.bh, mh - by);
-      if (reduced && Math.max(rowBytes * bh, b.counts[k]!) > MAX_MASK_BLOCK_BYTES) throw new GeoTiffError(MASK_BLOCK_TOO_LARGE);
-      const load = (): Promise<Uint8Array> => decodeBlock(r, ifd, le, b.offsets[k]!, b.counts[k]!, rowBytes * bh, { rowBytes, spp: 1 }, undefined, o.signal);
+      if (reduced && Math.max(rowBytes * bh, b.counts.at(k)) > MAX_MASK_BLOCK_BYTES) throw new GeoTiffError(MASK_BLOCK_TOO_LARGE);
+      const load = (): Promise<Uint8Array> => decodeBlock(joined ? joined((ty - ty0) * wide + tx - tx0) : r, ifd, le, b.offsets.at(k), b.counts.at(k), rowBytes * bh, { rowBytes, spp: 1 }, undefined, o.signal);
       const data = await (o.blockOf ? o.blockOf(k, load) : load());
       const right = Math.min(bx + b.bw, mw);
       const bottom = Math.min(by + bh, mh);
@@ -935,11 +1150,72 @@ export async function decodeMask(r: TiffReader, mask: ImageIfd, le: boolean, wid
   return out;
 }
 
+/** Most blocks of `block` mask pixels that one window meets along an axis, for windows laid end to end over `side` image pixels. */
+function maskBlocksAcross(window: number, side: number, maskSide: number, block: number): number {
+  const all = Math.ceil(maskSide / block);
+  if (window >= side) return all;
+  const per = (window * maskSide) / side;
+  if (Number.isInteger(per) && (per % block === 0 || block % per === 0)) return Math.max(1, per / block);
+  return Math.min(all, Math.ceil(per / block) + 1);
+}
+
+/** The mask blocks, as [first, end), under each window along an axis. A window that meets the same ones as the window before it is left out. */
+function maskSpans(window: number, side: number, maskSide: number, block: number): Array<readonly [number, number]> {
+  const spans: Array<readonly [number, number]> = [];
+  for (let at = 0; at < side; at += window) {
+    const first = Math.floor(footprint(at, maskSide, side)[0] / block);
+    const end = Math.ceil(footprint(Math.min(at + window, side) - 1, maskSide, side)[1] / block);
+    const last = spans.at(-1);
+    if (!last || last[0] !== first || last[1] !== end) spans.push([first, end]);
+  }
+  return spans;
+}
+
+/**
+ * How the mask blocks under one window are fetched, for an image of `width` x
+ * `height` cut into windows of one size from its top-left corner: the bytes of a
+ * joined read, at most `most` and 0 when no window meets two blocks, and whether
+ * a window takes more than `limit` reads.
+ */
+export function maskReadsOf(mask: ImageIfd, b: Blocks, width: number, height: number, window: { readonly width: number; readonly height: number }, most: number, limit: number): { readonly joinBytes: number; readonly tooMany: boolean } {
+  const blocks = maskBlocksAcross(window.width, width, mask.width, b.bw) * maskBlocksAcross(window.height, height, mask.height, b.bh);
+  const joinBytes = blocks > 1 ? Math.min(most, blocks * (b.counts.largest() + JOINED_READ_GAP)) : 0;
+  return { joinBytes, tooMany: blocks > limit && takesMoreReads() };
+
+  function takesMoreReads(): boolean {
+    const across = maskSpans(window.width, width, mask.width, b.bw);
+    for (const [ty0, ty1] of maskSpans(window.height, height, mask.height, b.bh)) {
+      for (const [tx0, tx1] of across) {
+        let reads = 0;
+        let start = 0;
+        let end = -Infinity;
+        for (let ty = ty0; ty < ty1; ty++) {
+          for (let tx = tx0; tx < tx1; tx++) {
+            const k = ty * b.across + tx;
+            const block = [b.offsets.at(k), b.counts.at(k)] as const;
+            if (block[1] === 0) {
+              end = -Infinity;
+              continue;
+            }
+            if (!joins(start, end, block, joinBytes)) {
+              reads++;
+              start = block[0];
+            }
+            end = block[0] + block[1];
+          }
+        }
+        if (reads > limit) return true;
+      }
+    }
+    return false;
+  }
+}
+
 const MASK_BLOCK_TOO_LARGE = 'The image mask has a strip or tile over 64 MiB.';
 
 /** Refuse a mask whose block table does not cover it. */
 function checkMaskTable(b: Blocks, height: number): void {
-  const blocks = b.tiled ? b.across * Math.ceil(height / b.bh) : Math.ceil(height / b.bh);
+  const blocks = blocksPerPlane(b, height);
   if (b.offsets.length < blocks || b.counts.length < blocks) throw new GeoTiffError('The image mask block table is shorter than the mask.');
 }
 
@@ -949,15 +1225,8 @@ export function checkMaskBlocks(mask: ImageIfd, le: boolean): Blocks {
   const b = blocksOf(mask.ifd, le, mask.width, mask.height);
   checkMaskTable(b, mask.height);
   const decoded = Math.ceil(b.bw / 8) * Math.min(b.bh, b.tiled ? b.bh : mask.height);
-  if (Math.max(decoded, largest(b.counts)) > MAX_MASK_BLOCK_BYTES) throw new GeoTiffError(MASK_BLOCK_TOO_LARGE);
+  if (Math.max(decoded, b.counts.largest()) > MAX_MASK_BLOCK_BYTES) throw new GeoTiffError(MASK_BLOCK_TOO_LARGE);
   return b;
-}
-
-/** The largest value of a list too long to spread into Math.max. */
-export function largest(values: readonly number[]): number {
-  let m = 0;
-  for (const v of values) if (v > m) m = v;
-  return m;
 }
 
 /**
@@ -1018,7 +1287,7 @@ export async function decodeGeoTiff(blob: Blob, info: GeoTiffInfo, opts: DecodeO
   const img = all[pick.ifd]!;
   checkSupported(img.ifd, le);
   const spec = displaySpecOf(img.ifd, le, info.noData);
-  const raw = await decodeSamples(r, img.ifd, le, img.width, img.height, spec.spp, spec.depth / 8, { signal: opts.signal, decoder: opts.tileDecoder });
+  const raw = await decodeSamples(r, img.ifd, le, img.width, img.height, spec.spp, spec.depth / 8, { signal: opts.signal, decoder: opts.tileDecoder, empty: emptySample(spec) });
   const { visible, reason: maskNotApplied } = await maskFor(r, all, img, le, opts.signal);
   const { rgba, stretch } = composeRgba(spec, raw, img.width * img.height, visible);
   return {
@@ -1057,8 +1326,10 @@ export interface DisplaySpec {
   /** TIFF SampleFormat: 1 unsigned, 2 signed, 3 floating point. */
   readonly format: number;
   readonly le: boolean;
-  /** NoData as the stored sample type holds it. */
-  readonly noData: number | null;
+  /** The sample values that are NoData; compare with {@link isNoData}. */
+  readonly noData: readonly number[];
+  /** The value of the samples in a block the file leaves out. */
+  readonly emptyValue: number;
   readonly palette: readonly number[] | null;
 }
 
@@ -1075,6 +1346,7 @@ export function displaySpecOf(ifd: Ifd, le: boolean, noData: number | null): Dis
   const colorBands = photometric === 2 ? 3 : 1;
   const declaredBands = declared === 2 ? 3 : 1;
   if (spp < colorBands) throw new GeoTiffError('The image has fewer samples than its colour model needs.');
+  const format = (nums(ifd, T.SampleFormat, le) ?? [1])[0]!;
   const alphaAt = extra.findIndex((x) => x === 1 || x === 2);
   return {
     spp,
@@ -1082,9 +1354,9 @@ export function displaySpecOf(ifd: Ifd, le: boolean, noData: number | null): Dis
     colorBands,
     alphaSample: alphaAt >= 0 ? declaredBands + alphaAt : -1,
     depth,
-    format: (nums(ifd, T.SampleFormat, le) ?? [1])[0]!,
+    format,
     le,
-    noData: depth === 32 ? float32NoData(noData) : noData,
+    ...noDataOf(noData, depth, format),
     palette: photometric === 3 ? nums(ifd, T.ColorMap, le) : null,
   };
 }
@@ -1095,7 +1367,7 @@ export function displaySpecOf(ifd: Ifd, le: boolean, noData: number | null): Dis
  * one used, null when no pixel holds a value to draw.
  */
 export function composeRgba(spec: DisplaySpec, raw: Uint8Array, n: number, visible: Uint8Array | null, fixed?: Stretch): { rgba: Uint8ClampedArray<ArrayBuffer>; stretch: Stretch | null } {
-  const { spp, photometric, colorBands, alphaSample, noData, palette } = spec;
+  const { spp, photometric, colorBands, alphaSample, palette } = spec;
   const stretched = spec.depth === 8 ? null : stretchTo8Bit(spec, raw, n, visible, fixed);
   const samples = stretched ? stretched.bytes : raw;
   const rgba = new Uint8ClampedArray(n * 4);
@@ -1120,9 +1392,9 @@ export function composeRgba(spec: DisplaySpec, raw: Uint8Array, n: number, visib
     let a = alphaSample >= 0 ? samples[s + alphaSample]! : 255;
     if (stretched) {
       if (stretched.hidden[i]) a = 0;
-    } else if (noData !== null) {
+    } else if (spec.noData.length > 0) {
       let all = true;
-      for (let k = 0; k < colorBands; k++) if (samples[s + k] !== noData) all = false;
+      for (let k = 0; k < colorBands; k++) if (!isNoData(spec, samples[s + k]!)) all = false;
       if (all) a = 0;
     }
     if (visible && !visible[i]) a = 0;
@@ -1155,17 +1427,54 @@ export function alphaByteOf(spec: Pick<DisplaySpec, 'depth' | 'format'>, a: numb
   return a > 0 && Number.isFinite(a) ? 255 : 0;
 }
 
+const FLOAT32_MAX = 3.4028234663852886e38;
+
 /**
- * The Float32 sample a NoData text stands for. Writers print the value as a
- * rounded decimal, so it is rounded to Float32; text that rounds to the lowest
- * or highest Float32 at the digits it carries stands for that limit.
+ * The samples that are NoData, and the sample a block the file leaves out
+ * holds: NoData as GDAL fills it, clamped to the sample type, or 0.
+ *
+ * Writers print NoData as a rounded decimal. A Float32 sample is NoData when it
+ * is the Float32 nearest to that decimal, or when it is the lowest or highest
+ * Float32 and the decimal is that limit rounded or cut to the digits it has.
+ * `-3.40282e+38` is such a decimal and also has a nearest Float32 of its own,
+ * so it stands for both. No other sample is NoData, however close it is. NaN
+ * and infinite samples hold no value in any image, so they are not listed.
  */
-function float32NoData(noData: number | null): number | null {
-  if (noData === null) return null;
-  const f = Math.fround(noData);
-  const MAX = 3.4028234663852886e38;
-  if (Math.abs(Math.abs(noData) - MAX) <= MAX * 1e-3) return Math.sign(noData) * MAX;
-  return f;
+function noDataOf(noData: number | null, depth: number, format: number): { noData: readonly number[]; emptyValue: number } {
+  if (noData === null) return { noData: [], emptyValue: 0 };
+  if (depth !== 32) {
+    const low = format === 2 ? -(2 ** (depth - 1)) : 0;
+    return { noData: [noData], emptyValue: Number.isNaN(noData) ? 0 : Math.max(low, Math.min(low + 2 ** depth - 1, Math.round(noData))) };
+  }
+  const nearest = Math.fround(noData);
+  const values = [nearest].filter(Number.isFinite);
+  const limit = Math.sign(noData) * FLOAT32_MAX;
+  if (!values.includes(limit) && shortensFloat32Max(Math.abs(noData))) values.push(limit);
+  return { noData: values, emptyValue: nearest };
+}
+
+/** True when `x` is the highest Float32 rounded or cut to the digits `x` has, two at least. */
+function shortensFloat32Max(x: number): boolean {
+  const text = x.toExponential();
+  const digits = text.slice(0, text.indexOf('e')).replace('.', '');
+  if (digits.length < 2 || !text.endsWith('e+38')) return false;
+  return text === FLOAT32_MAX.toExponential(digits.length - 1) || FLOAT32_MAX.toExponential().replace('.', '').startsWith(digits);
+}
+
+/** The one test for a NoData sample, used for drawing, for the stretch and for validity. */
+export function isNoData(spec: Pick<DisplaySpec, 'noData'>, x: number): boolean {
+  return x === spec.noData[0] || x === spec.noData[1];
+}
+
+/** The bytes of a sample in a block the file leaves out, in file byte order. */
+export function emptySample(spec: Pick<DisplaySpec, 'emptyValue' | 'depth' | 'format' | 'le'>): Uint8Array {
+  const out = new Uint8Array(spec.depth / 8);
+  const v = new DataView(out.buffer);
+  if (spec.depth === 8) v.setUint8(0, spec.emptyValue);
+  else if (spec.depth === 32) v.setFloat32(0, spec.emptyValue, spec.le);
+  else if (spec.format === 2) v.setInt16(0, spec.emptyValue, spec.le);
+  else v.setUint16(0, spec.emptyValue, spec.le);
+  return out;
 }
 
 /**
@@ -1197,7 +1506,7 @@ function stretchTo8Bit(spec: DisplaySpec, raw: Uint8Array, n: number, visible: U
 
 /** 1 for each pixel that is masked, transparent, not finite in a colour band, or NoData in all of them. */
 function hiddenPixels(spec: DisplaySpec, get: (i: number) => number, n: number, visible: Uint8Array | null): Uint8Array {
-  const { spp, colorBands, alphaSample, noData } = spec;
+  const { spp, colorBands, alphaSample } = spec;
   const hasAlpha = alphaSample >= 0 && alphaSample < spp;
   const hidden = new Uint8Array(n);
   for (let p = 0; p < n; p++) {
@@ -1205,12 +1514,12 @@ function hiddenPixels(spec: DisplaySpec, get: (i: number) => number, n: number, 
       hidden[p] = 1;
       continue;
     }
-    let allNoData = noData !== null;
+    let allNoData = spec.noData.length > 0;
     let bad = false;
     for (let k = 0; k < colorBands; k++) {
       const x = get(p * spp + k);
       if (!Number.isFinite(x)) bad = true;
-      if (x !== noData) allNoData = false;
+      if (!isNoData(spec, x)) allNoData = false;
     }
     if (bad || allNoData) hidden[p] = 1;
   }

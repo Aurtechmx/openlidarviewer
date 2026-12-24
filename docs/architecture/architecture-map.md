@@ -25,7 +25,7 @@ from the tree and fails when a cell drifts.
 | Model | `src/model` | ~5.4k | `PointCloud`, layer model. Plain data. |
 | Geo | `src/geo` | ~8.5k | CRS math, `ProjectSpatialFrame`, transforms. |
 | Science domain | `src/terrain`, `src/validation`, `src/analysis`, `src/science` | ~65k | Ground filtering, DTM, contours, derivatives, hold-out RMSE, evidence model. UI-free by lint. |
-| I/O | `src/io` | ~65k | Format loaders (LAS/LAZ/PLY/PCD/PTX/E57/…), COPC + EPT streaming sources, range transports, session. |
+| I/O | `src/io` | ~66k | Format loaders (LAS/LAZ/PLY/PCD/PTX/E57/…), COPC + EPT streaming sources, range transports, session. |
 | Render | `src/render` | ~97k | three.js/WebGPU scene, streaming scheduler, measurement tools, colour modes. |
 | Export / report | `src/export`, `src/report`, `src/convert` | ~35k | Studio exporters, PDF/report builders, batch conversion. |
 | Application services | `src/app` | ~53k | Composition root and the services that own shared state. |

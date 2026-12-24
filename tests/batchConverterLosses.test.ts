@@ -235,6 +235,23 @@ describe('strict mode and the saved list', () => {
     expect(text(bc, 'olv-loss-basis')).toContain('Counted in every point read');
   });
 
+  it('agrees with the list of the check for a source whose coordinate system is a name and a unit', async () => {
+    const words = Uint16Array.of(1, 1, 0, 4, 1024, 0, 1, 1, 3072, 0, 1, 32767, 3073, 34737, 11, 0, 3076, 0, 1, 9003);
+    const bytes = buildLas({
+      version: '1.2', pdrf: 0, points: [{ cls: 2 }, { cls: 2 }],
+      vlrs: [{ userId: 'LASF_Projection', recordId: 34735, data: new Uint8Array(words.buffer) }, { userId: 'LASF_Projection', recordId: 34737, data: new TextEncoder().encode('Site grid|\0') }],
+    });
+    const bc = await converter('LAS 1.2', new File([bytes.slice()], 'site.las'));
+    tick(bc, SAVE);
+    await bc._check();
+    expect(text(bc, 'olv-loss-row')).toContain('Coordinate system not recorded · whole file');
+    await bc._convert();
+    expect(states(bc)).toEqual(['done']);
+    for (const d of all(bc, 'olv-bc-row-dl')) d.fire('click');
+    const saved = JSON.parse(new TextDecoder().decode(rec.downloads[1].bytes)) as { files: { entries: { fieldCode: string }[] }[] };
+    expect(saved.files[0].entries.map((e) => e.fieldCode)).toContain('crs.record.omitted');
+  });
+
   it('makes no list file unless it is asked for', async () => {
     const bc = await converter('LAS 1.2', nirLas('a.las'));
     tick(bc, REDUCED);

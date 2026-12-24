@@ -24,6 +24,8 @@ export interface TileLevel {
   readonly blockBytes: number;
   readonly largestStoredBlock: number;
   readonly maskBlockBytes: number;
+  /** Most bytes of one read that fetches several stored blocks; absent when each is read on its own. */
+  readonly joinedReadBytes?: number;
   readonly maskNotApplied?: string;
 }
 
@@ -90,7 +92,8 @@ export type TileSize = Pick<PixelWindow, 'width' | 'height'>;
 
 /**
  * Most bytes held at once while windows of one group are read and drawn: the
- * stored block and the copies its decoder takes, the decoded blocks, the mask
+ * stored block and the copies its decoder takes, the neighbouring blocks fetched
+ * with it, the decoded blocks, the mask
  * block, the samples, masks and 8-bit copy of one window, and the pixels of all
  * of them. One window alone keeps one decoded block at a time; several keep
  * every block of their group until the last is drawn.
@@ -112,5 +115,5 @@ export function windowPeakBytes(image: Pick<TiledImageInfo, 'samplesPerPixel' | 
     largest = Math.max(largest, width * height);
     pixels += width * height;
   }
-  return Math.ceil(scratch + level.maskBlockBytes + largest * (spp * bps + 3 + (bps > 1 ? spp : 0)) + pixels * 4);
+  return Math.ceil(scratch + (level.joinedReadBytes ?? 0) + level.maskBlockBytes + largest * (spp * bps + 3 + (bps > 1 ? spp : 0)) + pixels * 4);
 }

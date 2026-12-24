@@ -60,7 +60,7 @@ vi.mock('../src/review/openPackage', async (importActual) => {
 
 import { createReviewPackage, openReviewPackageFile, REVIEW_PANEL_CACHE, type ReviewShell } from '../src/app/reviewPackageWiring';
 import { serializeSession, type InspectionSession } from '../src/io/session';
-import { assembleReviewPackage } from '../src/review/assemblePackage';
+import { assembleReviewPackage, IMAGE_LAYER_PACKAGE_MAX_BYTES } from '../src/review/assemblePackage';
 import { buildReviewPackage } from '../src/review/buildPackage';
 import { sha256OfBytes } from '../src/io/heavy/sha256OfBytes';
 import { rememberCloudFile } from '../src/io/sourceFiles';
@@ -804,6 +804,28 @@ describe('making a review package', () => {
     dialog.next = choices();
     await createReviewPackage(r.shell);
     expect(lastPanel().opts.manifest.imageLayers).toBeUndefined();
+  });
+
+  it('leaves an image layer over 512 MiB out without reading it, ticked or not, and packs the others', async () => {
+    const small = new File([new Uint8Array([0x49, 0x49, 42, 0, 9, 9])], 'site.tif');
+    let reads = 0;
+    const large = Object.assign(new File([], 'county.tif'), { arrayBuffer: async () => { reads++; throw new DOMException('The file could not be read.', 'NotReadableError'); } });
+    Object.defineProperty(large, 'size', { value: IMAGE_LAYER_PACKAGE_MAX_BYTES + 1 });
+    const imageLayer = { held: async () => [{ file: large, opacity: 1 }, { file: small, opacity: 0.9 }], open: async () => {} };
+    const r = recorder({ sessionJson: async () => sessionJson(), stableIdFor: stableIds, imageLayer }, makerViewer());
+    const note = 'The image layer county.tif is left out: it is over 512 MiB.';
+
+    dialog.next = choices({ includeImageLayer: true });
+    await createReviewPackage(r.shell);
+    expect(r.toasts).toEqual([]);
+    expect(lastPanel().opts.manifest.imageLayers).toEqual([{ path: 'image/site.tif', name: 'site.tif', opacity: 0.9 }]);
+    expect(lastPanel().opts.notes).toContain(note);
+
+    dialog.next = choices();
+    await createReviewPackage(r.shell);
+    expect(lastPanel().opts.manifest.imageLayers).toBeUndefined();
+    expect(lastPanel().opts.notes).toContain(note);
+    expect(reads).toBe(0);
   });
 
   it('lists a comparison summary that is not in the expected form as a failed file', async () => {

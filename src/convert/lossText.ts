@@ -35,7 +35,9 @@ const LABELS: Readonly<Record<string, string>> = {
   'acquisition.gps-time.missing.extra-bytes': 'Invalid GPS time marked in an extra bytes field',
   'acquisition.gps-time.type-assumed': 'GPS time type not stated by the source, declared as Adjusted Standard GPS Time',
   'acquisition.scan-angle.clipped': 'Scan angle clipped to 90 degrees',
+  'acquisition.scan-angle.clipped-180': 'Scan angle clipped to 180 degrees',
   'acquisition.scan-angle.rounded': 'Scan angle rounded to whole degrees',
+  'acquisition.scan-angle.stepped': 'Scan angle written in 0.006 degree steps',
   'acquisition.scan-angle.omitted': 'Scan angle not written',
   'acquisition.scan-angle.not-read': 'Scan angle written as 0',
   'acquisition.user-data.omitted': 'User data not written',
@@ -55,6 +57,7 @@ const LABELS: Readonly<Record<string, string>> = {
   'classification.description': 'Class descriptions not written',
   'returns.omitted': 'Return numbers not written',
   'returns.number.clamped': 'Return numbers above 5 written as 5',
+  'returns.number.clamped-15': 'Return numbers above 15 written as 15',
   'returns.zero.raised': 'Return number 0 written as 1',
   'returns.synthetic-declaration.omitted': 'Declaration that return numbers are generated not written',
   'coordinates.rounded': 'Coordinates rounded to the output step',
@@ -67,8 +70,11 @@ const LABELS: Readonly<Record<string, string>> = {
   'crs.assigned': 'Coordinate system assigned without moving points',
   'crs.replaced': 'Source coordinate system replaced by the assigned one',
   'crs.record.omitted': 'Coordinate system not recorded',
-  'crs.wkt.replaced': 'Source WKT replaced by the definition of its EPSG code',
+  'crs.name.omitted': 'Name the source gives its coordinate system not written, only its EPSG code or the definition of that code',
+  'crs.wkt.replaced': 'Source WKT not written, only its EPSG code or the definition of that code',
+  'crs.unit.omitted': 'Horizontal unit not stated as the source states it',
   'crs.vertical.assumed': 'Height unit or vertical CRS not stated as the source states it',
+  'crs.vertical.code-replaced': 'Vertical CRS code written as the code of the same datum in the height unit',
   'crs.datum-shift.approximate': 'Datum shift approximate',
   'source.not-read': 'Fields of this file',
 };
@@ -103,6 +109,8 @@ const REMEDY: Readonly<Record<LossRemedy, string>> = {
   'use-las14': 'LAS 1.4 keeps it.',
   'use-full-resolution': 'Converting the source file at full resolution keeps it where the file can be read again.',
   'include-classification': 'Include the classification to keep it.',
+  'use-las14-with-classes': 'LAS 1.4 keeps it when the classification is included.',
+  'use-las12': 'LAS 1.2 keeps it.',
   'keep-crs': 'Choose Keep to leave the source record unchanged.',
   'keep-source': 'No output here keeps it: keep the source file.',
   none: 'Can be undone from the written file.',
@@ -123,6 +131,8 @@ export function countText(d: Pick<LossDetail, 'count' | 'countBasis' | 'certaint
 /** What the lists do not look at, said wherever a list is shown or saved. */
 export const LOSS_NOT_ASSESSED: readonly string[] = [
   'Header records other than the CRS, class descriptions and extra bytes are not carried to the output and are not counted.',
+  'A coordinate system name that is another spelling, or a part, of the name of its EPSG code is not counted.',
   'Rounding made when the source was read into 32-bit positions is not counted.',
+  'The metres that the E57 and glTF specifications give are not counted when an output leaves the unit out.',
   'Fields the reader does not recognise are listed only for formats whose reader reports them.',
 ];
