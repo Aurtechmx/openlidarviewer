@@ -83,6 +83,26 @@ test('a queued file whose name truncates carries a title so the full name is rec
   await expect(nameCell).toHaveAttribute('title', longName);
 });
 
+test('the file picker opens from the keyboard, and the field shows the focus', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', 'WebKit omits file inputs from native Tab order by default');
+  await page.goto('/');
+  await page.locator('.olv-empty-formats-summary', { hasText: 'Compatible data' }).click();
+  await page.locator('.olv-convert-chip').click();
+  const dialog = page.locator('.olv-bc-dialog');
+  await expect(dialog).toBeVisible();
+
+  const input = dialog.locator('.olv-file-input');
+  for (let i = 0; i < 4 && !(await input.evaluate((n) => n === document.activeElement)); i++) await page.keyboard.press('Tab');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAccessibleName(/Drop point-cloud files here, or click to choose/);
+  await expect(dialog.locator('.olv-bc-drop')).toHaveCSS('outline-style', 'solid');
+
+  const picker = page.waitForEvent('filechooser');
+  await page.keyboard.press('Space');
+  await (await picker).setFiles({ name: 'keyboard.las', mimeType: 'application/octet-stream', buffer: Buffer.from('LASF') });
+  await expect(dialog.locator('.olv-bc-file-name').first()).toHaveText('keyboard.las');
+});
+
 /**
  * `src/convert/writeLas` reads the Vite-`define` global `__BUILD_IDENTITY__` at
  * module load, which the Playwright TS transform does not define, so the writer
@@ -346,7 +366,11 @@ test.describe('dropping files while the dialog is open', () => {
     await expect(page.locator('body > .olv-visually-hidden[role="status"]')).toHaveText(reason);
     let pickerOpened = false;
     page.on('filechooser', () => { pickerOpened = true; });
-    await dialog.locator('.olv-bc-drop').click();
+    // The field reads as disabled, which a plain click() waits on.
+    await expect(dialog.locator('.olv-file-input')).toHaveAttribute('aria-disabled', 'true');
+    await dialog.locator('.olv-bc-drop').click({ force: true });
+    await dialog.locator('.olv-file-input').focus();
+    await page.keyboard.press('Space');
     await dropOn(page, '.olv-bc-drop', 'c.ply');
     await expect(dialog.locator('.olv-bc-file-name')).toHaveText(['a.ply', 'b.ply']);
 

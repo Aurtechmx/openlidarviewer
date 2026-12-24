@@ -617,14 +617,6 @@ export class StreamingPanel {
   /** Hide and reset the panel. */
   hide(): void {
     this.element.classList.add('olv-hidden');
-    // The Scan section describes the scan that was streaming. It is not reset
-    // anywhere else, so leaving it here carried a closed scan's File, Format,
-    // Source, Extent and Octree rows — and its format title — into the next
-    // open, where they read as that scan's figures until a `setSummary` for the
-    // new one replaced them.
-    this._title.textContent = DEFAULT_TITLE;
-    this._summary.replaceChildren();
-    this._scanLabel.classList.add('olv-hidden');
     // Reset the progress treatment for the next scan.
     // Drops the busy scan too; the next open starts its own.
     this._setPlainLine('');
@@ -640,15 +632,21 @@ export class StreamingPanel {
 
   /**
    * A new scan committed while the panel stayed up (a stream replacing a
-   * stream never passes through `hide()`): the pause control and the
-   * full-cloud grade describe the scan that is gone, so they return to their
-   * starting state. The renderer's new scheduler starts unpaused, so the
-   * pause flag follows it without reporting a toggle. The summary, phase and
-   * title are the new scan's and are left to its open.
+   * stream never passes through `hide()`): the title, the scan summary, the
+   * credit line, the pause control and the full-cloud grade describe the scan
+   * that is gone, so they return to their starting state. The renderer's new
+   * scheduler starts unpaused, so the pause flag follows it without reporting a
+   * toggle. An open sets its own credit and summary after this call; a large
+   * local LAS states neither. The phase line is left to the open.
    */
   resetForScan(): void {
     this.setMissing(0, NO_PAGE_GAPS);
-    this._octree = null; // the new scan's summary brings its own row
+    this._title.textContent = DEFAULT_TITLE;
+    this._summary.replaceChildren();
+    this._scanLabel.classList.add('olv-hidden');
+    this._octree = null;
+    this._credit.replaceChildren();
+    this._credit.classList.add('olv-hidden');
     this._stats.open = true;
     this._statsTouched = false;
     this._paused = false;

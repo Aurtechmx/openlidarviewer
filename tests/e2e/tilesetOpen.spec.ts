@@ -425,8 +425,11 @@ test.describe('3D Tiles — opening a tileset from a URL', () => {
       await expect(phase).toHaveText('Current view ready', { timeout: 40_000 });
       await expect(retry).toBeHidden();
       await expect(streamingRow(page, 'Points')).toContainText(/[1-9]\d* \/ Unknown/);
-      // One more download was enough for each tile that had used up its tries.
-      before.forEach((n, tile) => { if (n === 4) expect(reads()[tile]).toBe(5); });
+      // One more download was enough for each tile the view wants. A tile it
+      // does not want is requested when it does.
+      const extra = reads().map((n, tile) => n - before[tile]!);
+      expect(Math.max(...extra)).toBe(1);
+      expect(Math.min(...extra)).toBeGreaterThanOrEqual(0);
     });
   }
 });

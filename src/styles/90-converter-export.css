@@ -73,7 +73,10 @@
   border: 1px dashed var(--hairline); border-radius: var(--radius-lg);
   background: rgba(255, 255, 255, 0.02);
   transition: border-color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
+  position: relative;
 }
+.olv-bc-drop .olv-file-input { display: block; }
+.olv-bc-drop:has(.olv-file-input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .olv-bc-drop.is-drag { border-color: var(--accent); background: var(--accent-soft); }
 .olv-bc-drop-text { font-size: var(--text-body); line-height: var(--leading-body); font-weight: 600; }
 .olv-bc-drop-sub { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-faint); }

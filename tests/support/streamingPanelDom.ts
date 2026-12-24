@@ -34,7 +34,15 @@ export class FakeEl {
     return [this._text, ...this.children.map((c) => c.textContent)].filter(Boolean).join(' ');
   }
   get ownText(): string { return this._text; }
-  append(...kids: FakeEl[]): void { this.children.push(...kids.filter(Boolean)); }
+  append(...kids: (FakeEl | string)[]): void {
+    for (const kid of kids) {
+      if (!kid) continue;
+      if (typeof kid !== 'string') { this.children.push(kid); continue; }
+      const text = new FakeEl('#text');
+      text.textContent = kid;
+      this.children.push(text);
+    }
+  }
   replaceChildren(...kids: FakeEl[]): void { this.children.length = 0; this.children.push(...kids.filter(Boolean)); }
   addEventListener(type: string, fn: () => void): void {
     const list = this.listeners.get(type) ?? [];

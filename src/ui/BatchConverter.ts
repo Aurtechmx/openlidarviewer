@@ -151,6 +151,7 @@ export class BatchConverter {
   /** The controls a run locks: each row's remove button, and the file field with its text. */
   private _fileRemoves: HTMLElement[] = [];
   private readonly _dropField: HTMLElement = el('label', { className: 'olv-bc-drop' });
+  private readonly _fileInput = el('input', { className: 'olv-file-input olv-visually-hidden', type: 'file' });
   private readonly _dropText: HTMLElement = el('span', { className: 'olv-bc-drop-text', text: DROP_TEXT });
 
   constructor(host: HTMLElement) {
@@ -286,7 +287,8 @@ export class BatchConverter {
 
   private _buildFilesSection(): HTMLElement {
     const wrap = el('div');
-    const input = el('input', { className: 'olv-file-input', type: 'file' }) as HTMLInputElement;
+    // Out of sight but in the tab order, so the keyboard reaches the picker.
+    const input = this._fileInput;
     input.multiple = true;
     input.accept = pickerAccept(ACCEPT);
     // A click on the field arrives here too; stopping it keeps the picker closed.
@@ -341,6 +343,7 @@ export class BatchConverter {
   private _syncQueueLock(): void {
     this._dropText.textContent = this._busy ? QUEUE_LOCKED_REASON : DROP_TEXT;
     this._dropField.classList.toggle('is-locked', this._busy);
+    this._fileInput.setAttribute('aria-disabled', String(this._busy));
     for (const remove of this._fileRemoves) remove.setAttribute('aria-disabled', String(this._busy));
   }
 
