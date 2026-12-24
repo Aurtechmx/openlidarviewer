@@ -13,7 +13,7 @@ This page is the selection specification. Following it, another implementation s
 ## Input
 
 - A LAS or LAZ file, read record by record in full. A file that ends before its declared record count is refused.
-- The horizontal coordinate reference system must be named in the file, projected, and in a known linear unit. A file without one, a geographic file, or a file with an unknown horizontal unit is refused.
+- The horizontal coordinate reference system must be named in the file, projected, and in a known linear unit. A file without one, a geographic file, a geocentric file (such as EPSG:4978, whose X and Y are not a ground plane), or a file with an unknown horizontal unit is refused.
 
 Eligible returns are those with:
 

@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { guessCheckpointColumns, mapCheckpointRows, readCheckpointTable, readUsage, type CheckpointRow, type CheckpointTable } from '../src/validation/checkpointCsv';
-import { checkpointResultsCsv, resultsCsvDecimals, sampleCheckpoints, summariseCheckpoints, CHECKPOINT_MIN_SAMPLE, type CheckpointGrid, type CheckpointSample } from '../src/validation/checkpointTerrain';
+import { checkpointResultsCsv, differenceText, resultsCsvDecimals, sampleCheckpoints, summariseCheckpoints, CHECKPOINT_MIN_SAMPLE, type CheckpointGrid, type CheckpointSample } from '../src/validation/checkpointTerrain';
 import { rasterizeDtm } from '../src/terrain/ground/rasterizeDtm';
 import type { TerrainPoint } from '../src/terrain/TerrainContracts';
 import { measureCheckpoints, readGround as readCoconinoGround, readMatched, PATHS as COCONINO } from './coconinoMeasurement';
@@ -55,6 +55,42 @@ describe('checkpoint CSV', () => {
     expect(readCheckpointTable('x,y,z\n')).toHaveProperty('refusal');
     expect(readCheckpointTable('x;y\n1;2\n')).toHaveProperty('refusal');
     expect(readCheckpointTable('\n# only a comment\n')).toHaveProperty('refusal');
+  });
+
+  it.each([
+    ['an ID and a usage', 'P17,3210000.25,512345.75,82.125,CHK\nP18,3210010.25,512355.75,83.5,CHK\n', 1],
+    ['a numeric ID below a text one', 'CP1,3210000.25,512345.75,82.125,CHK\n102,3210010.25,512355.75,83.5,CHK\n', 1],
+    ['numeric IDs and strata below text ones', 'P17,3210000.25,512345.75,82.125,CHK,open\n18,3210010.25,512355.75,83.5,CHK,2\n', 1],
+    ['an unreadable Z', 'P17,3210000.25,512345.75,n/a,CHK\nP18,3210010.25,512355.75,83.5,CHK\n', 1],
+    ['a single checkpoint', 'P17,3210000.25,512345.75,82.125,CHK\n', 1],
+    ['no ID', '3210000.25,512345.75,82.125,CHK\n3210010.25,512355.75,83.5,CHK\n', 1],
+    ['an ID that is a column name', 'N,3210000.25,512345.75,82.125,CHK\nS,3210010.25,512355.75,83.5,CHK\n', 1],
+    ['quotes', '"P17","3210000.25","512345.75","82.125","CHK"\n"P18","3210010.25","512355.75","83.5","CHK"\n', 1],
+    ['semicolons', 'P17;3210000.25;512345.75;82.125;CHK\nP18;3210010.25;512355.75;83.5;CHK\n', 1],
+    ['numeric columns below text cells', 'CP1,3210000.25,512345.75,82.125,-,-,-\n102,3210010.25,512355.75,83.5,0.02,1,2\n', 1],
+    ['tabs under a comment', '# survey 2026\nP17\t3210000.25\t512345.75\t82.125\tCHK\nP18\t3210010.25\t512355.75\t83.5\tCHK\n', 2],
+  ])('refuses a file whose first line is a checkpoint: %s', (_name, text, line) => {
+    expect(readCheckpointTable(text)).toEqual({ refusal: `Line ${line} holds values, not column names. Add a header row above it that names the columns.` });
+  });
+
+  it.each([
+    ['semicolons', 'P17;3210000,25;512345,75;82,125;CHK\nP18;3210010,25;512355,75;83,5;CHK\n'],
+    ['tabs', 'P17\t3210000,25\t512345,75\t82,125\tCHK\nP18\t3210010,25\t512355,75\t83,5\tCHK\n'],
+  ])('refuses a file whose first line is a checkpoint with decimal commas: %s', (_name, text) => {
+    expect(readCheckpointTable(text)).toEqual({ refusal: 'Line 1 holds values with a decimal comma, not column names. Add a header row above it that names the columns, and write decimals with a point.' });
+  });
+
+  it.each([
+    ['digits in the names', 'P1,E_2011,N_2011,NAVD88,2D\nA,3210000.25,512345.75,82.125,1\n'],
+    ['one name that is a number', 'id,x,y,z,2024\nA,3210000.25,512345.75,82.125,0.1\n'],
+    ['two names that are numbers', 'id,x,y,z,2019,2024\nA,3210000.25,512345.75,n/a,0.1,0.2\nB,3210000.25,512345.75,82.125,0.1,0.2\n'],
+    ['two names that are numbers beside names this reader does not know', 'Punkt,Rechtswert,Hochwert,Hoehe,2019,2024\nA,3210000.25,512345.75,82.125,0.1,0.2\n'],
+    ['the same names over a column with one unreadable height', 'Punkt,Rechtswert,Hochwert,Hoehe,2019,2024\nA,3210000.25,512345.75,82.125,0.1,0.2\nB,3210000.25,512345.75,n/a,0.1,0.2\nC,3210000.25,512345.75,82.5,0.1,0.2\n'],
+  ])('reads a true header: %s', (_name, text) => {
+    const lines = text.trim().split('\n');
+    const t = table(text);
+    expect(t.header).toEqual(lines[0]!.split(','));
+    expect(t.rows.map((r) => r.line)).toEqual(lines.slice(1).map((_, i) => i + 2));
   });
 
   it('keeps unreadable lines with the reason and never defaults a usage', () => {
@@ -364,6 +400,40 @@ describe('the tolerance at its boundary', () => {
     const g: CheckpointGrid = { z: new Float32Array([0]), coverage: new Uint8Array([2]), cols: 1, rows: 1, cellSizeM: 1, originH1: 0, originH2: 0 };
     const s = sampleCheckpoints(g, { x: 0, y: 0, z: 100 }, [row('a', 0.5, 0.5, 99.85), row('b', 0.5, 0.5, 100.15)], 0.15);
     expect(summariseCheckpoints(s, 0.15, 'unknown').withinTolerance).toBe(2);
+  });
+
+  it.each([
+    // terrain, surveyed, tolerance, written, flag
+    [99, 99.1501, 0.15, '-0.1501', 'no'],
+    [99, 98.8499, 0.15, '0.1501', 'no'],
+    [99, 99.1504, 0.15, '-0.1504', 'no'],
+    [99, 99.15000004, 0.15, '-0.15000004', 'no'],
+    [99, 99.5004, 0.5, '-0.5004', 'no'],
+    [99, 99.12504, 0.125, '-0.12504', 'no'],
+    // Rounding already agrees with the flag, so the decimals stay.
+    [99, 99.15, 0.15, '-0.150', 'yes'],
+    [99, 99.1499, 0.15, '-0.150', 'yes'],
+    [99, 99.1506, 0.15, '-0.151', 'no'],
+    [99, 99.151, 0.15, '-0.151', 'no'],
+    [99, 99.125, 0.125, '-0.1250', 'yes'],
+    [99, 99, 0.15, '0.000', 'yes'],
+  ])('writes a difference that agrees with its flag: %d against %d, tolerance %d', (terrain, surveyed, tol, written, flag) => {
+    const s = at(terrain, surveyed, tol);
+    const cells = csvOf([s], tol, resultsCsvDecimals(tol)).split('\n')[1]!.split(',');
+    expect([cells[9], cells[14]]).toEqual([written, flag]);
+    expect(Math.abs(Number(cells[9])) <= tol).toBe(flag === 'yes');
+    expect(cells[8]).toBe(terrain.toFixed(resultsCsvDecimals(tol)));
+  });
+
+  it('keeps the decimals of a difference that is within only by the rounding of its sums', () => {
+    const s = { difference: -1.1796376758329643, withinTolerance: true };
+    expect(differenceText(s, 1.1796376758329, 12)).toBe('-1.179637675833');
+  });
+
+  it('writes the same decimals for every difference when no tolerance is given', () => {
+    const g: CheckpointGrid = { z: new Float32Array([0]), coverage: new Uint8Array([2]), cols: 1, rows: 1, cellSizeM: 1, originH1: 0, originH2: 0 };
+    const s = sampleCheckpoints(g, { x: 0, y: 0, z: 99 }, [row('a', 0.5, 0.5, 99.1501)], null);
+    expect(csvOf(s, null, 3).split('\n')[1]!.split(',')[9]).toBe('-0.150');
   });
 
   it('writes terrain minus survey to one decimal past the tolerance', () => {

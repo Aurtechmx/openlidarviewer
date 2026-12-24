@@ -6,7 +6,7 @@ import { el } from './dom';
 import { openModal } from './Modal';
 import { CHECKPOINT_ROLES, guessCheckpointColumns, mapCheckpointRows, readCheckpointTable, type CheckpointMapping, type CheckpointRole, type CheckpointRow, type CheckpointTable } from '../validation/checkpointCsv';
 import type { CheckpointUsage, ReferenceUncertaintyMeaning, AccuracyStats, CheckpointRefusal } from '../validation/checkpointAccuracy';
-import { CHECKPOINT_MIN_SAMPLE, resultsCsvDecimals, type CheckpointSample, type CheckpointSummary } from '../validation/checkpointTerrain';
+import { CHECKPOINT_MIN_SAMPLE, differenceText, resultsCsvDecimals, type CheckpointSample, type CheckpointSummary } from '../validation/checkpointTerrain';
 
 /** One comparison as shown, with the tolerance it used. */
 export interface CheckpointComparison {
@@ -91,6 +91,9 @@ function refusalLine(r: CheckpointRefusal, lead: string, count: number, over: st
   }
 }
 
+/** Refusals that leave it open whether the rows are independent, so no share of them is given either. */
+const INDEPENDENCE_REFUSALS: ReadonlySet<CheckpointRefusal['reason']> = new Set(['duplicate-id', 'leakage', 'unknown-usage']);
+
 /** The result lines shown after a comparison. */
 export function checkpointSummaryLines(sum: CheckpointSummary, tolerance: number | null, u: string): string[] {
   const lines = [
@@ -98,12 +101,13 @@ export function checkpointSummaryLines(sum: CheckpointSummary, tolerance: number
     `Independent checkpoints on the terrain: ${n(sum.eligible)}. With a height: ${n(sum.returned)}. Over a cell with no height: ${n(sum.nodata)}.`,
   ];
   if (sum.interpolated > 0) lines.push(`Of those with a height, ${n(sum.interpolated)} ${sum.interpolated === 1 ? 'is' : 'are'} on interpolated cells.`);
-  if (tolerance !== null && sum.withinTolerance !== null) {
+  const a = sum.accuracy;
+  const noShare = tolerance !== null && a.status !== 'reported' && INDEPENDENCE_REFUSALS.has(a.reason);
+  if (tolerance !== null && sum.withinTolerance !== null && !noShare) {
     lines.push(`Within ±${tolerance} ${u}: ${n(sum.withinTolerance)} of the ${n(sum.eligible)} independent checkpoints on the terrain.`);
   }
-  const a = sum.accuracy;
   if (a.status !== 'reported') {
-    lines.push(refusalLine(a, 'No accuracy figure', sum.returned, 'independent checkpoints with a height'));
+    lines.push(refusalLine(a, noShare ? 'No accuracy figure and no share within the tolerance' : 'No accuracy figure', sum.returned, 'independent checkpoints with a height'));
     return lines;
   }
   lines.push(`Terrain minus survey over ${n(a.pooled.n)} checkpoints: ${statsLine(a.pooled, u)}`);
@@ -261,7 +265,7 @@ export function openCheckpointDialog(d: CheckpointDialogInput): void {
         String(s.row.line), s.row.id, s.row.usage ?? `not read: ${s.row.usageText}`,
         s.status === 'rejected' ? `not read: ${s.row.problem ?? ''}` : statusText[s.status],
         s.provenance ?? '',
-        s.difference === null ? '' : s.difference.toFixed(decimals),
+        differenceText(s, tol, decimals),
       ].map((v) => el('td', { text: v }))));
       tableBox.replaceChildren(el('table', {}, [el('thead', {}, [head]), el('tbody', {}, body)]),
         ...(out.samples.length > first.length ? [el('div', { className: 'olv-review-dialog-note', text: `First ${n(first.length)} of ${n(out.samples.length)} rows. The results CSV holds every row.` })] : []));

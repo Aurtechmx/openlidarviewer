@@ -60,16 +60,46 @@ const USAGE_WORDS: Readonly<Record<string, CheckpointUsage>> = {
   tuning: 'parameter-tuning',
 };
 
+const isNumber = (f: string | undefined): boolean => f !== undefined && f.trim() !== '' && Number.isFinite(Number(f));
+
+/**
+ * Whether a first line that does not name X, Y and Z reads as data and not as
+ * column names. Two numbers are enough to hold a position. A header may name
+ * columns by a whole number, such as a year: it is one when it has more names
+ * over columns that mostly hold numbers than numbers.
+ */
+function firstLineIsData(first: readonly string[], rows: CheckpointTable['rows']): boolean {
+  const numbers = first.filter(isNumber);
+  if (numbers.length < 2) return false;
+  if (numbers.filter((f) => f.includes('.')).length >= 2) return true;
+  const names = first.filter((h, i) => {
+    if (h === '' || isNumber(h)) return false;
+    const below = rows.map((r) => r.fields[i] ?? '').filter((f) => f !== '');
+    return below.filter(isNumber).length * 2 > below.length;
+  });
+  return names.length <= numbers.length;
+}
+
+/** Whether a semicolon or tab separated line holds two or more values with a decimal comma. */
+const hasDecimalCommas = (line: string): boolean =>
+  line.split(/[;\t]/).filter((f) => /^[-+]?\d+,\d+$/.test(unquote(f))).length >= 2;
+
+const namesPosition = (header: readonly string[]): boolean => {
+  const m = guessCheckpointColumns(header);
+  return m.x !== undefined && m.y !== undefined && m.z !== undefined;
+};
+
 /** Read the header and rows of a checkpoint file. */
 export function readCheckpointTable(text: string): CheckpointTable | { readonly refusal: string } {
-  return readDelimitedTable(text, 'checkpoints', MAX_CHECKPOINT_ROWS);
+  return readDelimitedTable(text, 'checkpoints', MAX_CHECKPOINT_ROWS, namesPosition);
 }
 
 /**
  * Read the header and rows of a delimited text file (comma, semicolon or
  * tab), naming its rows `noun` in a refusal and reading at most `max` rows.
+ * `isHeader` says whether a line names X, Y and Z in the caller's words.
  */
-export function readDelimitedTable(text: string, noun: string, max: number): CheckpointTable | { readonly refusal: string } {
+export function readDelimitedTable(text: string, noun: string, max: number, isHeader: (first: readonly string[]) => boolean): CheckpointTable | { readonly refusal: string } {
   const lines = text.replace(/^﻿/, '').split(/\r\n|\n|\r/);
   let headerAt = -1;
   for (let i = 0; i < lines.length; i++) {
@@ -85,12 +115,18 @@ export function readDelimitedTable(text: string, noun: string, max: number): Che
   if (header.every((h) => h !== '' && Number.isFinite(Number(h)))) {
     return { refusal: 'The first line holds numbers. The file needs a header row that names the columns.' };
   }
+  if (hasDecimalCommas(first)) {
+    return { refusal: `Line ${headerAt + 1} holds values with a decimal comma, not column names. Add a header row above it that names the columns, and write decimals with a point.` };
+  }
   const rows: { line: number; fields: string[] }[] = [];
   for (let i = headerAt + 1; i < lines.length; i++) {
     const l = lines[i]!;
     if (l.trim() === '' || l.trim().startsWith('#')) continue;
     if (rows.length >= max) return { refusal: `The file has more than ${max.toLocaleString('en-US')} ${noun}.` };
     rows.push({ line: i + 1, fields: split(l).map(unquote) });
+  }
+  if (!isHeader(header) && firstLineIsData(header, rows)) {
+    return { refusal: `Line ${headerAt + 1} holds values, not column names. Add a header row above it that names the columns.` };
   }
   if (rows.length === 0) return { refusal: `The file has a header but no ${noun}.` };
   return { header, separator, rows };

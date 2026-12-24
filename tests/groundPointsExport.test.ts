@@ -3,7 +3,11 @@
  * the CSV, metadata.json and README.md written from it.
  */
 import { describe, it, expect } from 'vitest';
-import { writeLas } from '../src/convert/writeLas';
+import { writeLas, writeLas14 } from '../src/convert/writeLas';
+import { lasToLaz } from '../src/convert/lazWrite';
+import { wktForEpsg } from '../src/io/epsgWkt';
+import { readLasFileHeader } from '../src/io/lasRecordWalk';
+import { GEOCENTRIC_ADVICE, GEOCENTRIC_REASON } from '../src/geo/CrsValidation';
 import type { GlobalPoints } from '../src/convert/globalPoints';
 import { buildGroundPointsOutput, GroundSelectionRefusal, recordCeil, selectGroundPoints, type GroundSelection } from '../src/terrain/export/groundPointsExport';
 import { readZipDirectory, readZipEntry } from '../src/io/zipRead';
@@ -122,6 +126,62 @@ describe('selectGroundPoints', () => {
   it('refuses geographic coordinates', async () => {
     const pts = survey().map((p) => ({ ...p, x: -110 + (p.x - 500000) * 1e-5, y: 40 + (p.y - 4100000) * 1e-5 }));
     await expect(selectGroundPoints({ file: lasFile(pts, { epsg: 4326, geographic: true }), spacing: 10 })).rejects.toThrow(/geographic/);
+  });
+
+  describe('a geocentric file', () => {
+    /** Ground on a line along Z at the equator: 33 m apart end to end, and one X, Y position. */
+    const line = (x: number, y: number): GlobalPoints => ({
+      count: 33,
+      x: new Float64Array(33).fill(x),
+      y: new Float64Array(33).fill(y),
+      z: Float64Array.from({ length: 33 }, (_, i) => i),
+      classification: new Uint8Array(33).fill(2),
+      classificationFlags: new Uint8Array(33),
+    });
+    const wktLas = (epsg: number | null, wkt: string, x: number, y: number): Uint8Array =>
+      writeLas14(line(x, y), { epsg, wkt, linearUnitCode: 9001, quantisation: { scale: SCALE, offset: [x, y, 0] } });
+    const wkt4978 = wktForEpsg(4978)!;
+    /** GeoTIFF keys for EPSG:4978, with GTModelType 3 and the code in GeographicType, or as this app's LAS 1.2 writer stores a code. */
+    const keyLas = (modelType3: boolean): Uint8Array => {
+      const b = writeLas(line(6378137, 0), { epsg: 4978, linearUnitCode: 9001, quantisation: { scale: SCALE, offset: [6378137, 0, 0] } });
+      if (!modelType3) return b;
+      const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+      let at = 227;
+      while (!(v.getUint16(at, true) === 1024 && v.getUint16(at + 8, true) === 3072)) at++;
+      v.setUint16(at + 6, 3, true);
+      v.setUint16(at + 8, 2048, true);
+      return b;
+    };
+    const fileOf = (b: Uint8Array, name: string): File => new File([b as Uint8Array<ArrayBuffer>], name);
+
+    it.each<[string, () => File]>([
+      ['LAS, WKT with a code', () => fileOf(wktLas(4978, wkt4978, 6378137, 0), 'a.las')],
+      ['LAS, WKT with no code', () => fileOf(wktLas(null, wkt4978.replace(/,AUTHORITY\["EPSG","4978"\]/, ''), 6378137, 0), 'b.las')],
+      ['LAZ, WKT with a code', () => fileOf(lasToLaz(wktLas(4978, wkt4978, 6378137, 0)), 'c.laz')],
+      ['LAS, GeoTIFF model type 3', () => fileOf(keyLas(true), 'd.las')],
+      ['LAS, code in the projected GeoTIFF key', () => fileOf(keyLas(false), 'e.las')],
+    ])('is refused with the reason and what to do: %s', async (_name, file) => {
+      const want = new GroundSelectionRefusal(`${GEOCENTRIC_REASON} ${GEOCENTRIC_ADVICE}`);
+      await expect(selectGroundPoints({ file: file(), spacing: 1 })).rejects.toThrow(want);
+      await expect(selectGroundPoints({ file: file(), budget: 20 })).rejects.toThrow(want);
+    });
+
+    it('with no code in its WKT is still read as geocentric', async () => {
+      const { header } = await readLasFileHeader(fileOf(wktLas(null, wkt4978.replace(/,AUTHORITY\["EPSG","4978"\]/, ''), 6378137, 0), 'b.las'));
+      expect(header.crs).toMatchObject({ geocentric: true });
+      expect(header.crs!.epsg).toBeUndefined();
+    });
+
+    it('names tools that read a geocentric file, not the Reproject option that refuses it', () => {
+      expect(GEOCENTRIC_ADVICE).toBe('Reproject with PROJ, GDAL or PDAL to a projected CRS with a vertical datum, then open the result.');
+    });
+
+    it.each([['LAS', false], ['LAZ', true]] as const)('is told apart from a projected %s file, which is selected', async (_name, laz) => {
+      const las = wktLas(32612, wktForEpsg(32612)!, 500000, 4000000);
+      const sel = await selectGroundPoints({ file: fileOf(laz ? lasToLaz(las) : las, laz ? 'u.laz' : 'u.las'), spacing: 1 });
+      expect(sel.counts.eligible).toBe(33);
+      expect(sel.rows).toHaveLength(1);
+    });
   });
 
   it('refuses a spacing that is not a whole number of coordinate steps', async () => {

@@ -12,7 +12,7 @@ import { cloudFileOf } from '../io/sourceFiles';
 import { readLasFileHeader } from '../io/lasRecordWalk';
 import { triggerDownload } from '../io/download';
 import { SPACING_LADDER, spacingInRecordUnits } from '../terrain/export/groundGrid';
-import { buildGroundPointsOutput, selectGroundPoints } from '../terrain/export/groundPointsExport';
+import { buildGroundPointsOutput, groundCrsRefusal, selectGroundPoints } from '../terrain/export/groundPointsExport';
 import { openGroundPointsDialog } from '../ui/groundPointsDialog';
 
 export interface GroundPointsShell {
@@ -40,8 +40,8 @@ export async function exportGroundPoints(shell: GroundPointsShell): Promise<void
   }
   const crs = header.crs;
   if (!crs) return shell.toast('The file names no coordinate reference system, so a grid spacing has no known unit.');
-  if (crs.isGeographic) return shell.toast('The file is in geographic coordinates (degrees); a metric grid needs a projected coordinate system.');
-  if (crs.linearUnit === 'unknown') return shell.toast('The horizontal unit of the file\'s coordinate system is not known, so a grid spacing cannot be given in it.');
+  const crsRefusal = groundCrsRefusal(crs);
+  if (crsRefusal !== null) return shell.toast(crsRefusal);
   const q = (k: number) => ({ scale: header.scale[k]!, offset: header.offset[k]! });
   const ladder = SPACING_LADDER.filter((s) => spacingInRecordUnits(s, q(0), q(1)).ok);
   if (ladder.length === 0) return shell.toast('None of the offered spacings is a whole number of the file\'s coordinate steps.');

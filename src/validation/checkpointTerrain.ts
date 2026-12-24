@@ -138,6 +138,8 @@ export function sampleCheckpoints(
 }
 
 export interface CheckpointSummary {
+  /** The tolerance the samples were compared with, or null. */
+  readonly tolerance: number | null;
   readonly total: number;
   readonly rejected: number;
   readonly outside: number;
@@ -216,6 +218,7 @@ export function summariseCheckpoints(
     ? checkpointAccuracy(onMeasured.map(asInput), minimums)
     : null;
   return {
+    tolerance,
     total: samples.length,
     rejected: samples.filter((s) => s.status === 'rejected').length,
     outside: samples.filter((s) => s.status === 'outside').length,
@@ -247,6 +250,20 @@ export function resultsCsvDecimals(tolerance: number | null): number {
 }
 
 /**
+ * A sample's difference as written in the results: `decimals` places, or, for
+ * one outside the tolerance, as many more as it takes for the digits to lie
+ * outside it. -0.1501 against 0.15 is written -0.1501, since -0.150 reads as
+ * within.
+ */
+export function differenceText(s: Pick<CheckpointSample, 'difference' | 'withinTolerance'>, tolerance: number | null, decimals: number): string {
+  if (s.difference === null) return '';
+  let text = s.difference.toFixed(decimals);
+  if (tolerance === null || s.withinTolerance !== false) return text;
+  for (let d = decimals + 1; d <= 100 && Math.abs(Number(text)) <= tolerance; d++) text = s.difference.toFixed(d);
+  return text;
+}
+
+/**
  * One row per checkpoint, in file order, as UTF-8 CSV text.
  *
  * - `eligible`: independent and with a height;
@@ -272,7 +289,7 @@ export function checkpointResultsCsv(samples: readonly CheckpointSample[], summa
       csvTextCell(r.stratum ?? ''),
       s.status,
       fixed(s.terrainZ, decimals),
-      fixed(s.difference, decimals),
+      differenceText(s, summary.tolerance, decimals),
       s.provenance ?? '',
       eligible ? 'yes' : 'no',
       eligible && inFigure.has(r.id) ? 'yes' : 'no',

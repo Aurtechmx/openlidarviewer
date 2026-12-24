@@ -103,6 +103,14 @@ describe('validateCrsForMeasurement — geographic CRS', () => {
   });
 });
 
+describe('validateCrsForMeasurement, geocentric CRS', () => {
+  it('names tools outside the app, since its own Reproject refuses a geocentric source', () => {
+    const r = validateCrsForMeasurement(make({ kind: 'geocentric', name: 'WGS 84', epsg: 4978 }));
+    expect(r.canSaveMeasurement).toBe(false);
+    expect(r.suggestion).toBe('Reproject with PROJ, GDAL or PDAL to a projected CRS with a vertical datum, then open the result.');
+  });
+});
+
 describe('validateCrsForMeasurement — unknown CRS', () => {
   it('returns unknown-needs-confirmation when kind is unknown', () => {
     const r = validateCrsForMeasurement(

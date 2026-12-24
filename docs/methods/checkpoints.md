@@ -4,7 +4,7 @@
 
 ## Input
 
-- A delimited text file (comma, semicolon or tab) with a header row. Lines starting with `#` are skipped.
+- A delimited text file (comma, semicolon or tab) with a header row. Lines starting with `#` are skipped. A file whose first line holds values, such as `P17,3210000.25,512345.75,82.125,CHK`, is refused with the line number, so that checkpoint is not lost as a header. Decimals are written with a point.
 - Columns are mapped by role: ID, X, Y, surveyed Z, and optionally usage, stratum and reference uncertainty. Roles are guessed from the header names and can be changed. X, Y and surveyed Z each need their own column; Compare stays off while two of them are set to the same column.
 - Choosing another file clears the column mapping, the results and the usage chosen for a file with no usage column. Only the last file chosen is read into the dialog.
 - X, Y and Z are in the terrain's horizontal coordinate system and unit, with heights in the scan's vertical frame. No datum or unit conversion is applied.
@@ -46,7 +46,7 @@ Only checkpoints whose usage is `independent` enter the accuracy figures. A usag
 ## Figures
 
 - **Eligible:** independent checkpoints inside the grid. A checkpoint over a cell with no height stays in this count and never enters a figure as zero.
-- **Within tolerance:** eligible checkpoints with |difference| at or under the tolerance, out of all eligible. The comparison allows |difference| the rounding of the sums that produced it, 4 · ε times the sum of the tolerance and the magnitudes of the terrain height, surveyed height, cell height and world origin height. 100.00 − 99.85 is within a 0.15 tolerance; 0.1501 is not.
+- **Within tolerance:** eligible checkpoints with |difference| at or under the tolerance, out of all eligible. The comparison allows |difference| the rounding of the sums that produced it, 4 · ε times the sum of the tolerance and the magnitudes of the terrain height, surveyed height, cell height and world origin height. 100.00 − 99.85 is within a 0.15 tolerance; 0.1501 is not. The share counts independent checkpoints with or without a height, which differs from the CSV column `eligible`. It is left out when the accuracy figure is refused because an ID repeats, is also listed with another usage, or is on a line whose usage cannot be read.
 - **Accuracy:** RMSE, mean (with a 95 % interval), median, NMAD and the 95th percentile of |difference| over the eligible checkpoints with a height, computed by `src/validation/checkpointAccuracy.ts`. Figures need at least 20 checkpoints, pooled and per stratum. Repeated IDs, or a reference uncertainty that cannot be read, give no figure.
 - **Measured cells only:** when the pooled figure is reported and at least one of its checkpoints is on an interpolated cell, the dialog also shows the same figures over the checkpoints on measured cells, with the same minimum of 20, and the count of those checkpoints within the tolerance out of the checkpoints with a height on measured cells. With fewer than 20 it gives the count and no figure. It is not computed when the pooled figure is refused. Cells are interpolated where the scan has no ground returns, so checkpoints on measured cells are not a random share of the checkpoints, and the gap between the two figures is not a measure of interpolation error. This figure is not written to the results CSV; the `cell_height` and `eligible` columns give the rows it covers.
 - **Results CSV:** one row per checkpoint in file order; the columns are listed below. Save results CSV refuses once the terrain on screen has changed since the dialog opened, the same check Compare makes.
@@ -66,7 +66,7 @@ Only checkpoints whose usage is `independent` enter the accuracy figures. A usag
 | `accuracy_status` | On eligible rows, `reported` or the reason the figure was refused: `insufficient` (fewer than 20), `duplicate-id`, `leakage` (the ID is also listed with another usage), `unknown-usage`, `invalid-reference-sigma` or `no-valid-residuals`. Empty on other rows. |
 | `within_tolerance` | `yes` or `no`, empty with no tolerance or no height. |
 
-Heights and differences are written to three decimals, or to one more decimal than the tolerance is written with when that is more, so a 0.125 tolerance gives four. A checkpoint with no height is never written as zero.
+Heights and differences are written to three decimals, or to one more decimal than the tolerance is written with when that is more, so a 0.125 tolerance gives four. A difference that would round to the tolerance but lies outside it is written with as many more decimals as show it outside, so −0.1501 against 0.15 is −0.1501 and not −0.150. A checkpoint with no height is never written as zero.
 
 ## Limitations
 

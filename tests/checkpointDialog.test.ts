@@ -129,6 +129,29 @@ describe('checkpoint result lines over measured cells only', () => {
   });
 });
 
+describe('the tolerance share when independence is in doubt', () => {
+  const LEAD = 'No accuracy figure and no share within the tolerance: ';
+  const x = row('x', 5, 5, 0);
+  it.each([
+    ['repeats', [x, x], `${LEAD}checkpoint IDs repeat (x).`],
+    ['is also control', [x, { ...x, usage: 'control', usageText: 'control' }],
+      `${LEAD}an independent checkpoint ID is also listed as control, registration, parameter tuning or manual correction (x).`],
+    ['is also on a line with an unreadable usage', [x, { ...x, usage: null, usageText: 'mystery' }],
+      `${LEAD}a line with an independent checkpoint ID states a usage that cannot be read (x).`],
+  ] as Array<[string, CheckpointRow[], string]>)('gives the reason and no share when an ID %s', (_case, extra, last) => {
+    const lines = linesFor([...mixedRows(22, 0), ...extra], 0.15);
+    expect(lines.at(-1)).toBe(last);
+    expect(lines.some((l) => l.startsWith('Within'))).toBe(false);
+  });
+
+  it('keeps the share when the figure is refused for its count', () => {
+    expect(linesFor(mixedRows(3, 0), 0.15).slice(-2)).toEqual([
+      'Within ±0.15 m: 3 of the 3 independent checkpoints on the terrain.',
+      'No accuracy figure: 3 independent checkpoints with a height, fewer than 20.',
+    ]);
+  });
+});
+
 describe('checkpoint refusal lines', () => {
   const REASONS: CheckpointRefusalReason[] = [
     'leakage', 'unknown-usage', 'insufficient', 'no-valid-residuals', 'invalid-min-sample',
