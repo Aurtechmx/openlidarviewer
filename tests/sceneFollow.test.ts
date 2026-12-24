@@ -22,7 +22,7 @@ function scene() {
   let stream: { id: string; renderOrigin: V3 } | null = null;
   let clip: ClipBox | null = null;
   const pose = { position: [0, 0, 0] as V3, target: [0, 0, 0] as V3 };
-  const panel = { box: { min: [0, 0, 0] as V3, max: [1, 1, 1] as V3 }, moveBy(d: readonly number[]) { panel.box = { min: add(panel.box.min, d), max: add(panel.box.max, d) }; } };
+  const panel = { box: { min: [0, 0, 0] as V3, max: [1, 1, 1] as V3 }, placed: 0, moveBy(d: readonly number[]) { panel.box = { min: add(panel.box.min, d), max: add(panel.box.max, d) }; } };
   const viewer = {
     clouds: () => [...layers.keys()],
     getCloud: (id: string) => { const l = layers.get(id); return l && { sourceOrigin: l.at, sourceFormat: 'las', sourceDigest: `digest of ${l.name}` }; },
@@ -41,7 +41,8 @@ function scene() {
     drop: (id: string) => { layers.delete(id); follow(); },
     activate: (id: string | null) => { active = id; follow(); },
     stream: (s: typeof stream) => { stream = s; follow(); },
-    box: (min: V3, on = true) => { panel.box = { min, max: add(min, [1, 1, 1]) }; clip = on ? { box: panel.box, mode: 'keep-inside', enabled: true } : null; },
+    /** Set the box anew. */
+    box: (min: V3, on = true) => { panel.placed++; panel.box = { min, max: add(min, [1, 1, 1]) }; clip = on ? { box: panel.box, mode: 'keep-inside', enabled: true } : null; },
     clip: () => clip,
   };
 }
@@ -72,7 +73,7 @@ describe('the clip box', () => {
     expect(s.clip()!.box.min).toEqual([15, 5, 5]);
   });
 
-  it('goes on the scan that is current when its bounds change', () => {
+  it('goes on the scan that is current when it is set anew', () => {
     const s = scene();
     s.put('a', [100, 0, 0]);
     s.activate('a');

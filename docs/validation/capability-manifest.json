@@ -6,6 +6,32 @@
     "preview": "Reachable in the shipped build, labelled in the interface, and free to change between minor versions.",
     "hidden": "Present in the source tree and not offered to users. Public documents may not describe it as available."
   },
+  "claimsWithoutCapability": [
+    {
+      "claimId": "UNCERTAINTY-BAND",
+      "reason": "A band printed beside volumes and height changes, which belong to several capabilities."
+    },
+    {
+      "claimId": "PROVENANCE-INFERENCE",
+      "reason": "A guess at the capture type, shown with the scan information, which no capability entry covers."
+    },
+    {
+      "claimId": "ORG-TOPOLOGY-IDENTITY",
+      "reason": "Describes the acquisition grid the loaders keep for organized scans. No capability entry covers that grid."
+    },
+    {
+      "claimId": "ORG-RANGE-GEOMETRIC",
+      "reason": "Describes the acquisition grid the loaders keep for organized scans. No capability entry covers that grid."
+    },
+    {
+      "claimId": "ORG-PTX-SETUP-TOPOLOGY",
+      "reason": "Describes the acquisition grid the PTX loader keeps. No capability entry covers that grid."
+    },
+    {
+      "claimId": "ORG-PCD-ORGANIZATION",
+      "reason": "Describes the acquisition grid the PCD loader keeps. No capability entry covers that grid."
+    }
+  ],
   "capabilities": [
     {
       "id": "open-las-laz",
@@ -103,7 +129,7 @@
     },
     {
       "id": "measurement",
-      "title": "Distance, area, height, angle, slope and profile measurement",
+      "title": "Distance, area, height, box, angle, slope and profile measurement",
       "status": "stable",
       "modules": [
         "src/ui/MeasurePanel.ts",
@@ -113,6 +139,7 @@
         "MEAS-DISTANCE",
         "MEAS-AREA",
         "MEAS-HEIGHT",
+        "MEAS-BOX",
         "MEAS-ANGLE",
         "MEAS-PROFILE"
       ]
@@ -158,14 +185,20 @@
       "status": "stable",
       "modules": [
         "src/terrain/ground",
-        "src/terrain/surface"
+        "src/terrain/surface",
+        "src/terrain/validate",
+        "src/terrain/quality/demAccuracyStandards.ts"
       ],
       "claims": [
         "GROUND-FILTER",
         "DTM",
         "DSM",
         "CHM",
-        "HOLDOUT-RMSE"
+        "HOLDOUT-RMSE",
+        "NVA-VVA",
+        "VVA-P95",
+        "QUALITY-LEVEL",
+        "CONFIDENCE-OVERLAY"
       ]
     },
     {
@@ -297,7 +330,8 @@
       ],
       "claims": [
         "TERRAIN-FLOW-PULSE",
-        "TERRAIN-FLOW-DEPRESSION-INVENTORY"
+        "TERRAIN-FLOW-DEPRESSION-INVENTORY",
+        "TERRAIN-FLOW-RATIONAL-PEAK"
       ],
       "uiLabel": {
         "file": "src/app/actions/analysisActions.ts",

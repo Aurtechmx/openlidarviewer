@@ -503,10 +503,11 @@ export class AnnotationController {
       next.layerId = georef.layerId;
       if (georef.crs) next.crs = georef.crs;
     }
-    // Owned like a new note: the layer it was picked on, else the active one.
-    // Only when neither resolves does it keep the owner it had.
+    // Owned like a new note: the layer it was picked on, else the active one,
+    // else none, as on a scan that is open alone.
     const owner = this._pickedOwner(georef) ?? this._ownerProvider?.();
     if (owner) next.owner = owner;
+    else delete next.owner;
     this._annotations[i] = next;
     this._sync();
     this._emit();

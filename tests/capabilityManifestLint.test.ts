@@ -81,6 +81,18 @@ describe('lint:capability-manifest', () => {
     expect(r.stderr).toContain('M3 navigation: stable capability rests on unreachable module src/registration/');
   });
 
+  it.each([
+    'src/classification/',
+    './src/classification',
+    './src/classification/',
+    'src/terrain/../classification',
+    './src/classification/classificationEvidence.ts',
+  ])('M3 finds an unreachable module behind the entry %s', (entry) => {
+    const r = withManifest((d) => { find(d, 'navigation').modules.push(entry); });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('M3 navigation: stable capability rests on unreachable module src/classification/classificationEvidence.ts');
+  });
+
   it('M3 accepts an unreachable module under a hidden capability', () => {
     const r = withManifest(() => {});
     expect(r.status).toBe(0);
@@ -90,6 +102,48 @@ describe('lint:capability-manifest', () => {
     const r = withManifest((d) => { find(d, 'measurement').claims.push('MEAS-TELEPATHY'); });
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('M4 measurement: claim MEAS-TELEPATHY');
+  });
+
+  it('lists the box measurement claim under the measurement capability', () => {
+    const m = JSON.parse(readFileSync(MANIFEST, 'utf8'));
+    expect(find(m, 'measurement').claims).toContain('MEAS-BOX');
+  });
+
+  it.each([
+    ['terrain-dtm', 'NVA-VVA', 'src/terrain/validate'],
+    ['terrain-dtm', 'VVA-P95', 'src/terrain/validate'],
+    ['terrain-dtm', 'QUALITY-LEVEL', 'src/terrain/quality/demAccuracyStandards.ts'],
+    ['terrain-dtm', 'CONFIDENCE-OVERLAY', 'src/terrain/surface'],
+    ['flow-pulse-lab', 'TERRAIN-FLOW-RATIONAL-PEAK', 'src/simulation/flowPulse'],
+  ])('lists under %s the claim %s and the module that computes it', (id, claim, module) => {
+    const m = JSON.parse(readFileSync(MANIFEST, 'utf8'));
+    expect(find(m, id).claims).toContain(claim);
+    expect(find(m, id).modules).toContain(module);
+    expect(m.claimsWithoutCapability.map((e: any) => e.claimId)).not.toContain(claim);
+  });
+
+  it('M9 flags a registered claim that has no capability entry and no exception', () => {
+    const r = withManifest((d) => {
+      find(d, 'measurement').claims = find(d, 'measurement').claims.filter((c: string) => c !== 'MEAS-BOX');
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('M9 claim MEAS-BOX is in the claim register, but no capability lists it');
+  });
+
+  it('M9 flags an exception that is unknown, unneeded, repeated or without a reason', () => {
+    const r = withManifest((d) => {
+      d.claimsWithoutCapability.push(
+        { claimId: 'MEAS-TELEPATHY', reason: 'Not a registered claim.' },
+        { claimId: 'MEAS-BOX', reason: 'Listed under measurement.' },
+        { ...d.claimsWithoutCapability[0] },
+      );
+      d.claimsWithoutCapability[1].reason = ' ';
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('M9 exception MEAS-TELEPATHY is not in the claim register');
+    expect(r.stderr).toContain('M9 exception MEAS-BOX is not needed: measurement lists it');
+    expect(r.stderr).toMatch(/M9 exception \S+ is listed twice/);
+    expect(r.stderr).toMatch(/M9 exception \S+ gives no reason/);
   });
 
   it('M5 flags an interface label the named file does not carry', () => {

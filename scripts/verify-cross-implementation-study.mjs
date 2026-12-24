@@ -45,6 +45,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve, join, isAbsolute, sep } from 'node:path';
 
 import { binaryOnPath } from './lib/binaryOnPath.mjs';
+import { commitFieldProblem } from './lib/commitField.mjs';
 import { isCliEntry } from './lib/isCliEntry.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -447,6 +448,15 @@ export function collectProtocolProblems(ctx) {
       add('P6-FREEZE-DATES', `claims entry "${c.claimId}": recordWrittenOn ${p.recordWrittenOn} is before its freeze date ${f.on}; a protocol cannot be written before the decision it records.`);
     }
 
+    // P11. Once a result has landed, both commits have to be real ones.
+    if ((f.resultLandedOn ?? null) !== null || (f.resultCommit ?? null) !== null) {
+      for (const field of ['witnessCommit', 'resultCommit']) {
+        if ((f[field] ?? null) === null) continue;
+        const why = commitFieldProblem(f[field]);
+        if (why !== null) add('P11-PLACEHOLDER-COMMIT', `claims entry "${c.claimId}" records a result, but its freeze.${field} ${why}.`);
+      }
+    }
+
     // ── P9. "Preregistered" has to mean what it says ────────────────────────
     //
     // This rule exists because the first version of this record got it wrong.
@@ -693,6 +703,18 @@ export function collectStudyProblems(ctx) {
     }
   } else if (!m.example && RESULT_STATUSES.has(m.status)) {
     add('R12-PROTOCOL-MISSING', `status "${m.status}" asserts a measured outcome, so protocolRef is required; without a protocol frozen outside this record there is nothing the tolerance can be checked against.`);
+  }
+
+  // ── R13. A recorded result has to name real commits ───────────────────────
+  if (RESULT_STATUSES.has(m.status) || m.result) {
+    for (const [field, value] of [
+      ['freeze.witnessCommit', m.freeze?.witnessCommit],
+      ['candidate.revision', m.candidate.revision],
+    ]) {
+      if ((value ?? null) === null) continue;
+      const why = commitFieldProblem(value);
+      if (why !== null) add('R13-PLACEHOLDER-COMMIT', `a result is recorded, but ${field} ${why}.`);
+    }
   }
 
   // ── R4. The reference may not be our own output ───────────────────────────

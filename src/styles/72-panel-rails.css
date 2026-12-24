@@ -462,3 +462,39 @@ body:has(.olv-anno-editor:not(.olv-hidden)) .olv-toast.olv-recovery-notice { dis
     max-width: clamp(240px, calc(var(--olv-notice-end) - 16px - 14px - var(--olv-rail-width)), 360px);
   }
 }
+/* A landscape phone centres its toasts. With the drawer open at the right they
+   start beside the dock rail and end before the drawer. */
+@media (min-width: 768px) and (max-height: 500px) and (pointer: coarse) {
+  body:has(.olv-review-panel) :is(.olv-toast, .olv-lasso-toast),
+  body:has(.olv-review-panel) .olv-toast.olv-recovery-notice {
+    --olv-notice-start: calc(var(--olv-dock-rail-right, 56px) + var(--space-sm));
+    left: var(--olv-notice-start);
+    margin-left: 0;
+    max-width: min(360px, calc(100vw - var(--olv-review-panel-width) - var(--space-xl) - 8px - var(--olv-notice-start)));
+  }
+}
+/* Where the drawer is a bottom sheet, the opened recovery notice and the
+   progress toast can be too tall for the strip above it. The drawer then leaves
+   them --olv-notice-room below --olv-notice-top, and longer text scrolls inside
+   the notice, so the drawer's title and Close stay clear. An open in progress
+   needs less room than a failed one, so the drawer keeps more of its height. */
+@media (max-width: 767px) {
+  :root {
+    --olv-notice-top: var(--olv-lane-top);
+    --olv-notice-room: min(50dvh, 272px);
+  }
+  body:has(.olv-review-panel) .olv-toast { max-height: var(--olv-notice-room); overflow-y: auto; justify-content: flex-start; }
+  body:has(.olv-toast:not(.olv-hidden, .olv-recovery-notice, .olv-toast-error)):not(:has(.olv-recovery-notice.is-expanded)) { --olv-notice-room: min(40dvh, 136px); }
+  body:has(.olv-recovery-notice.is-expanded, .olv-toast:not(.olv-hidden, .olv-recovery-notice)) .olv-review-panel {
+    max-height: min(75vh, calc(100dvh - var(--olv-notice-top) - var(--olv-notice-room) - 2 * var(--space-sm)));
+  }
+}
+/* On a short phone the drawer reaches the progress toast's place, so the toast
+   sits at the top edge. */
+@media (max-width: 767px) and (max-height: 700px) {
+  :root { --olv-notice-top: calc(env(safe-area-inset-top) + var(--space-xs)); }
+  body:has(.olv-review-panel) .olv-toast:not(.olv-recovery-notice) { top: var(--olv-notice-top); }
+  /* The strip above the drawer holds one toast: an open in progress, or the
+     reason a file did not open, takes it from the one-line toast. */
+  body:has(.olv-review-panel):has(.olv-toast:not(.olv-hidden, .olv-recovery-notice)) .olv-lasso-toast { visibility: hidden; }
+}

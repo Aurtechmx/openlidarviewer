@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /**
  * streamingNavPerf.spec.ts — the DEVICE half of the streaming fast-navigation
@@ -168,7 +169,7 @@ test.describe('@gpu streaming fast-navigation frame capture', () => {
 
     if (WRITE) {
       const out = path.resolve(
-        path.dirname(new URL(import.meta.url).pathname),
+        path.dirname(fileURLToPath(import.meta.url)),
         '../../docs/validation/streaming-navigation-device.json',
       );
       fs.writeFileSync(out, `${JSON.stringify(record, null, 2)}\n`, 'utf8');

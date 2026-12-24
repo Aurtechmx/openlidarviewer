@@ -42,7 +42,7 @@ import { datasetIdentity, type DatasetIdentity } from '../geo/CrsService';
 import type { AppContext } from './appContext';
 import { createDrawnLayers, type DrawnLayer, type MovedLayer } from './drawnLayers';
 import { createSceneFollow, type SceneFollowDeps, type SceneScans } from './sceneFollow';
-import { openLayerRecord } from './sessionViewFrame';
+import { openLayerRecord, openStreamScan } from './sessionViewFrame';
 import { ownerIdsOf } from './measurementOwnership';
 import { streamRecordOf } from '../io/previewRecord';
 export { handOverLayer, moveLayerWork } from './layerWorkMove';
@@ -603,7 +603,7 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
   function focusPick(scan: unknown, set: () => void): void {
     const viewer = getViewer();
     const stream = viewer.streamingCloud;
-    const id = stream && scan === stream ? streamRecordOf(stream)?.layerId ?? stream.id : viewer.clouds().find((v) => viewer.getCloud(v) === scan);
+    const id = stream && scan === stream ? openStreamScan(stream)?.layerId ?? stream.id : viewer.clouds().find((v) => viewer.getCloud(v) === scan);
     placeCamera(set, id === undefined ? [] : [id]);
   }
   function sceneScans(): SceneScans {

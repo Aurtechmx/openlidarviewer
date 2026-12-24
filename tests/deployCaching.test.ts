@@ -6,7 +6,7 @@
  */
 import { fileURLToPath } from 'node:url';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -46,7 +46,7 @@ describe('.htaccess caching', () => {
 
   it('marks no file shipped in public/ immutable', () => {
     const offenders = [...files(join(ROOT, 'public'))]
-      .map((f) => ({ path: relative(join(ROOT, 'public'), f), name: f.split('/').pop()! }))
+      .map((f) => ({ path: relative(join(ROOT, 'public'), f), name: basename(f) }))
       .filter((f) => /immutable/.test(htaccessCacheFor(f.name) ?? ''))
       .map((f) => f.path);
     expect(offenders).toEqual([]);

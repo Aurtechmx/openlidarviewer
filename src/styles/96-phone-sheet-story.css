@@ -492,6 +492,60 @@
     bottom: auto;
   }
 }
+/* On a short screen a full-height sheet leaves less room above it than a toast
+   needs. The one-line toast then sits at the bottom edge, and the progress toast
+   under the sheet's head (the sheet's top edge plus 92px), so the tabs and the
+   handle stay clear. Over a half-height sheet the progress toast sits at the top
+   edge, no taller than the room above the sheet, and the one-line toast goes to
+   the bottom edge while both show. Below 768px wide the review panel covers the
+   sheet, so with it open the toasts follow 72-panel-rails.css. */
+@media (max-width: 767px) and (max-height: 700px), (max-height: 500px) and (pointer: coarse) {
+  :root { --olv-sheet-full-top: 12dvh; --olv-sheet-half-top: 50dvh; }
+  body:has(.olv-mobile-sheet.olv-msheet--full:not(.olv-hidden)):not(:has(.olv-review-panel)) .olv-lasso-toast,
+  body:has(.olv-mobile-sheet.olv-msheet--half:not(.olv-hidden)):has(.olv-toast:not(.olv-hidden, .olv-recovery-notice)):not(:has(.olv-review-panel)) .olv-lasso-toast {
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom) + var(--space-sm));
+  }
+  body:has(.olv-mobile-sheet.olv-msheet--full:not(.olv-hidden)):not(:has(.olv-review-panel)) .olv-toast:not(.olv-recovery-notice) {
+    top: calc(var(--olv-sheet-full-top) + 92px);
+    max-height: calc(100dvh - var(--olv-sheet-full-top) - 92px - var(--space-sm));
+    overflow-y: auto;
+    justify-content: flex-start;
+  }
+  body:has(.olv-mobile-sheet.olv-msheet--half:not(.olv-hidden)):not(:has(.olv-review-panel)) .olv-toast:not(.olv-recovery-notice) {
+    top: calc(env(safe-area-inset-top) + var(--space-xs));
+    max-height: calc(var(--olv-sheet-half-top) - env(safe-area-inset-top) - 2 * var(--space-xs));
+    overflow-y: auto;
+    justify-content: flex-start;
+  }
+  /* A full-height sheet leaves room for one toast below its head. */
+  body:has(.olv-mobile-sheet.olv-msheet--full:not(.olv-hidden)):has(.olv-toast:not(.olv-hidden, .olv-recovery-notice)) .olv-lasso-toast { visibility: hidden; }
+}
+/* From 768px wide the review panel is at the right and the sheet's tabs stay in
+   view beside it, so the toasts keep clear of them in the same way. The strip
+   beside the panel is narrow and holds one toast at a time. */
+@media (min-width: 768px) and (max-height: 500px) and (pointer: coarse) {
+  body:has(.olv-review-panel):has(.olv-mobile-sheet.olv-msheet--full:not(.olv-hidden)) .olv-lasso-toast {
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom) + var(--space-sm));
+  }
+  body:has(.olv-review-panel):has(.olv-toast:not(.olv-hidden, .olv-recovery-notice)) .olv-lasso-toast { visibility: hidden; }
+  body:has(.olv-review-panel):has(.olv-mobile-sheet.olv-msheet--full:not(.olv-hidden)) .olv-toast:not(.olv-recovery-notice) {
+    top: calc(var(--olv-sheet-full-top) + 92px);
+    max-height: calc(100dvh - var(--olv-sheet-full-top) - 92px - var(--space-sm));
+    overflow-y: auto;
+    justify-content: flex-start;
+  }
+  body:has(.olv-review-panel):has(.olv-mobile-sheet.olv-msheet--half:not(.olv-hidden)) .olv-toast:not(.olv-recovery-notice) {
+    top: calc(env(safe-area-inset-top) + var(--space-xs));
+    max-height: calc(var(--olv-sheet-half-top) - env(safe-area-inset-top) - 2 * var(--space-xs));
+    overflow-y: auto;
+    justify-content: flex-start;
+  }
+}
+@media (orientation: landscape) and (pointer: coarse) {
+  :root { --olv-sheet-full-top: 18dvh; --olv-sheet-half-top: 42dvh; }
+}
 
 /* ── Lab guide (labGuide.ts): purpose, stages, readiness, legend, how to read ── */
 .olv-lab-head { display: flex; flex-direction: column; gap: var(--space-sm); }

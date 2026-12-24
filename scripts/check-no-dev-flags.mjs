@@ -14,7 +14,7 @@
  * keeps the flags on purpose and fails this check.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 const dist = process.argv[2] ?? 'dist';
 
@@ -53,7 +53,7 @@ if (files.length === 0) {
 
 const problems = [];
 for (const f of files) {
-  const base = f.split('/').pop();
+  const base = basename(f);
   for (const prefix of CHUNK_PREFIXES) {
     if (base.startsWith(prefix)) problems.push(`${f}: flag-only chunk emitted`);
   }

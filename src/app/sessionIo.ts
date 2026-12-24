@@ -102,7 +102,7 @@ import { classFrameKey, restoreClassChangesDetailed } from './session/classChang
 import { isPreviewRecord, streamRecordOf } from '../io/previewRecord';
 import { matchedScanOf, sameFileMatch, type MatchedScan } from './sessionMatchedScan';
 import { factsOfFingerprintKey } from '../model/layerFingerprintKey';
-import { isSummaryScan, olderStreamWork, sameFile, sceneShiftOf, summaryRecordOf, type DrawnScan } from './sessionViewFrame';
+import { isSummaryScan, olderStreamWork, openStreamScan, sameFile, sceneShiftOf, summaryRecordOf, type DrawnScan } from './sessionViewFrame';
 import { ownByStream } from './measurementOwnership';
 import { heldViewLayers, listedView, recordBase, shiftAnnotation, shiftClip, shiftMeasurement, shiftSavedView, streamedBesideLayers, withSavedViews, type HeldSessionWork, type HeldView, type PlacedView, type SessionLayerRecord } from '../io/sessionFrame';
 
@@ -809,7 +809,7 @@ export async function importSession(
       ? (isHere(summaryRecord) || streamedSummary ? undefined : frameLayers.find((l) => isHere(l) && !isPreviewRecord(l.layerId) && between(recordBase(l), recordBase(summaryRecord)).every((c) => c === 0))) ?? summaryRecord
       : streamedSummary ? undefined : frameLayers.length === 1 ? frameLayers[0] : frameLayers.find(isHere) ?? frameLayers.find((l) => !isPreviewRecord(l.layerId));
     const layerScan = (id: string | null): SessionLayerRecord | null | undefined => (id ? deps.bookmarks.scanOf?.(id) : undefined);
-    const streamScan = openStreamRecord ?? undefined;
+    const streamScan = openStreamScan(viewer.streamingCloud) ?? undefined;
     let waitingViews: HeldView[] = [];
     const placedViews: HeldView[] = [];
     const listedViews: PlacedView[] = [];

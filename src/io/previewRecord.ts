@@ -21,7 +21,7 @@ export function setStreamRecord(stream: object, record: SessionLayerRecord): voi
   records.set(stream, record);
 }
 
-/** The record of an open stream, or null: COPC, EPT and static layers have none. */
+/** The record work on an open stream names, or null: COPC, EPT and static layers have none. Views on a COPC or EPT keep `openStreamScan`. */
 export function streamRecordOf(stream: unknown): SessionLayerRecord | null {
   return typeof stream === 'object' && stream !== null ? records.get(stream) ?? null : null;
 }

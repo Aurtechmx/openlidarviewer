@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { posixPath } from '../scripts/lib/repoPath.mjs';
 
 /**
  * Coverage sizing derives a per-point number from a cloud's own positions and
@@ -34,7 +35,7 @@ function walk(dir: string, out: string[] = []): string[] {
 
 describe('presentation-derived data stays out of the record', () => {
   const files = walk(SRC).filter((f) => {
-    const rel = relative(SRC, f);
+    const rel = posixPath(relative(SRC, f));
     return PERSISTING_SURFACE.some((s) => rel === s || rel.startsWith(s));
   });
 

@@ -22,6 +22,7 @@
 import { describe, test, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   loadClaims,
@@ -34,7 +35,7 @@ import {
 // @ts-expect-error — plain .mjs tooling module, no type declarations
 import { judgeArtifactClaim } from '../../scripts/verify-reachability.mjs';
 
-const ROOT = resolve(dirname(new URL(import.meta.url).pathname), '../..');
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const CLAIMS = loadClaims();
 const COVERAGE_CLAIMS = CLAIMS.filter((c) => c.mode === 'coverage');
 const ARTIFACT_CLAIMS = CLAIMS.filter((c) => c.mode === 'artifact');

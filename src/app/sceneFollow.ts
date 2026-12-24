@@ -9,17 +9,18 @@
  * to a note, a measurement, a result or a picked point to the scan of that item
  * or point. A camera put on a scan in one of these ways stays on it while it is
  * moved by hand, until it is put on another place or another layer is made
- * active. The scan and its origin are kept, also while the scan is closed. When
- * the scan is drawn from another origin, or its file opens again, the camera and
- * the clip box are moved by the difference. Another scan that moves leaves them
- * where they are. On several scans they move when all of those move alike; else
- * they stay, and a message says so for the clip box.
+ * active. A clip box that is resized stays on its scan while that scan is open;
+ * one drawn, adopted or fitted is on the current scan. The scan and its origin
+ * are kept, also while the scan is closed. When the scan is drawn from another
+ * origin, or its file opens again, the camera and the clip box are moved by the
+ * difference. Another scan that moves leaves them where they are. On several
+ * scans they move when all of those move alike; else they stay, and a message
+ * says so for the clip box.
  */
 import type { Viewer } from '../render/Viewer';
 import type { BoxBounds } from '../render/measure/geometry';
 import { recordBase, type SessionLayerRecord } from '../io/sessionFrame';
-import { streamRecordOf } from '../io/previewRecord';
-import { openLayerRecord, sameSource } from './sessionViewFrame';
+import { openLayerRecord, openStreamScan, sameSource } from './sessionViewFrame';
 
 type Vec3 = readonly [number, number, number];
 
@@ -51,8 +52,8 @@ export interface SceneScans {
 export interface SceneFollowDeps {
   readonly identity: Parameters<typeof openLayerRecord>[1];
   readonly activeId: () => string | null;
-  /** The clip box as its panel holds it, which keeps the bounds while the clip is off. */
-  readonly clipPanel?: { readonly box: BoxBounds; moveBy(d: Vec3): void };
+  /** The clip box as its panel holds it, which keeps the bounds while the clip is off. `placed` counts the boxes set anew; a resize is none. */
+  readonly clipPanel?: { readonly box: BoxBounds; readonly placed: number; moveBy(d: Vec3): void };
   /** Says that a clip box with corners on several scans did not move with one of them. */
   readonly showToast?: (message: string) => void;
 }
@@ -63,7 +64,8 @@ export interface SceneFollow {
    * the current scan changes and after every frame pass. One that `on` holds was
    * just set on the scan given for it, or on the current one when none is given.
    * Any other that changed since the last call was set on the scan that was
-   * current then, except a camera moved by hand from a place on a given scan.
+   * current then, except a camera moved by hand from a place on a given scan and
+   * a clip box resized on an open one.
    */
   follow(viewer: Viewer, on?: SceneScans): void;
   /**
@@ -114,6 +116,8 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
   let held = false;
   /** `Viewer.cameraPlaced` when last read. */
   let placed = 0;
+  /** `clipPanel.placed` when last read. */
+  let boxPlaced = 0;
   /** The open scans met with their record. A file that opens again is a scan not met yet. */
   let met = new Set<string>();
 
@@ -125,7 +129,7 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
     }
     const stream = viewer.streamingCloud;
     if (!stream) return { scans, now: scans.find((s) => s.id === deps.activeId()) ?? null };
-    const record = streamRecordOf(stream);
+    const record = openStreamScan(stream);
     const now: Scan = { id: record?.layerId ?? stream.id, at: stream.renderOrigin, record };
     return { scans: [...scans, now], now };
   };
@@ -152,12 +156,14 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
     const { scans, now } = openScans(viewer);
     const setOn = current ?? now;
     if (viewer.cameraPlaced !== placed) held = false;
+    const boxAnew = !!clipPanel && clipPanel.placed !== boxPlaced;
+    const resized = !!clipPanel && !boxAnew;
     for (const [h, given] of [[camera, on.camera], [clip, on.clip]] as const) {
       const value = h.read(viewer);
       if (!value) { h.seen = null; h.on = []; continue; }
-      const stays = h === camera && held && h.on.some((was) => continued(was, scans) !== undefined);
+      const stays = (h === camera ? held : resized) && h.on.some((was) => continued(was, scans) !== undefined);
       if (given?.length) h.on = given;
-      else if (h.on.length === 0 || !h.seen || (!stays && !alike(value, h.seen))) h.on = setOn ? [setOn] : [];
+      else if (h.on.length === 0 || !h.seen || (h === clip && boxAnew) || (!stays && !alike(value, h.seen))) h.on = setOn ? [setOn] : [];
       h.seen = value;
       const moves: Vec3[] = [];
       const moved: string[] = [];
@@ -184,6 +190,7 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
     // The layer that was current is still open, so another was made active.
     else if (current && current.id !== now?.id && scans.some((s) => s.id === current!.id)) held = false;
     placed = viewer.cameraPlaced;
+    boxPlaced = clipPanel?.placed ?? 0;
     current = now;
     met = new Set(scans.filter((s) => s.record).map((s) => s.id));
     for (const s of scans) if (s.record) known.set(s.record.layerId, s);

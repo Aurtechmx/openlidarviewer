@@ -323,7 +323,7 @@ export function makeApp(opts: AppOptions) {
   } as unknown as SessionIoDeps;
   Object.assign(s.streaming, {
     crsCoordinator, bookmarks, showToast: (m: string) => { toasts.push(m); }, refreshViewsUI: () => { listed.views = bookmarks.names(); },
-    restoreHeldWork: () => restoreHeldWorkOntoStream(io),
+    restoreHeldWork: () => restoreHeldWorkOntoStream(io), followScene: () => layerService.followScene(),
   });
   let sampled = 0;
   const deps = {
@@ -416,7 +416,7 @@ export function makeApp(opts: AppOptions) {
     /** Go to a note from the annotation list. */
     goToNote: (id: string) => layerService.jumpToNote(id), layerService,
     saveView: () => viewStates.saveCurrentView(), restoreView: (i: number) => viewStates.applyView(i), useBox, refreshFrames: () => layerService.refreshCrsFlags(),
-    crsService, removeStatic, reload, open, openStatic, save, live, viewer, work, clouds, bookmarks, views, toasts, errors, listed, identity, confirm, io, deps,
+    crsService, removeStatic, reload, open, openStatic, save, live, viewer, work, clouds, bookmarks, views, toasts, errors, listed, identity, confirm, io, deps, streaming: s.streaming,
     cancel: () => cancel?.(), active: () => activeId, sampled: () => sampled, sceneOrigin, closeScan: () => {
       // What Close scan does once its question is answered.
       detach(); clouds.clear(); placements.clear(); layerService.refreshCrsFlags(); clip = null; select(null); work.measure.reset(); work.annotate.reset(); bookmarks.clear(); clearPendingSessionRestore();

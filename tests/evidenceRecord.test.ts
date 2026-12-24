@@ -9,6 +9,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { basename, dirname, join, resolve } from 'node:path';
 // @ts-expect-error — plain .mjs script, no types
 import { buildEvidenceRecord, parseGateStages, parseGateLog, summariseStages, bindMutationEvidence, resolveReleaseIdentity, CANONICAL_NPM, MANDATORY_RELEASE_STAGES, DEFERRED_RELEASE_STAGES } from '../scripts/collect-evidence.mjs';
 
@@ -339,9 +340,10 @@ describe('buildEvidenceRecord — development mode', () => {
 
 describe('resolveReleaseIdentity — a gate run inside an extracted archive', () => {
   const sha = 'c'.repeat(40);
+  const DL = resolve('/dl');
   const manifest = { version: '0.7.0', tag: 'v0.7.0', gitCommit: sha };
   const fs = (files: Record<string, unknown>) => ({
-    listDir: (dir: string) => Object.keys(files).filter((f) => f.startsWith(`${dir}/`)).map((f) => f.slice(dir.length + 1)),
+    listDir: (dir: string) => Object.keys(files).filter((f) => dirname(f) === dir).map((f) => basename(f)),
     readJson: (path: string) => files[path] ?? null,
   });
 
@@ -362,14 +364,14 @@ describe('resolveReleaseIdentity — a gate run inside an extracted archive', ()
 
   it('reads the manifest beside the archive when the environment is silent', () => {
     const r = resolveReleaseIdentity({
-      version: '0.7.0', manifestDirs: ['/dl'], ...fs({ '/dl/release-manifest-v0.7.0.json': manifest }),
+      version: '0.7.0', manifestDirs: [DL], ...fs({ [join(DL, 'release-manifest-v0.7.0.json')]: manifest }),
     });
     expect(r).toMatchObject({ commit: sha, tag: 'v0.7.0', source: 'archive', identityFrom: 'release-manifest:release-manifest-v0.7.0.json' });
   });
 
   it('does not use a manifest for another version, and says so', () => {
     const r = resolveReleaseIdentity({
-      version: '0.7.1', manifestDirs: ['/dl'], ...fs({ '/dl/release-manifest-v0.7.0.json': manifest }),
+      version: '0.7.1', manifestDirs: [DL], ...fs({ [join(DL, 'release-manifest-v0.7.0.json')]: manifest }),
     });
     expect(r.commit).toBeNull();
     expect(r.problems[0]).toMatch(/describes v0.7.0, not the package version v0.7.1/);

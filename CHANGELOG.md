@@ -239,6 +239,14 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - The scan report's Storage history row reads "not tested" when two neighbouring stored integers load as the same position, as 32768.001 and 32768 do at a scale of 0.001 (`olv.storage.grid-history@2`).
 - The Geometric range note in the acquisition grid view states that the range is the distance from the zero point of the scan's own coordinates, which differs from the distance to the scanner when a PTX header places the scanner elsewhere. The button's tooltip does not call the range measured.
 - Development dependencies vite 6.4.6 under vitepress, which fixes GHSA-p4f5-76q4-ffq7, remote code execution through a dev server exposed to the network, and semver 7.8.6, which fixes a regular-expression denial of service in range parsing. Neither is in the deploy archive, and `npm audit` over the full tree reports 0 vulnerabilities.
+- A clip box that is resized, with its handles or its bounds, stays on its scan while that scan is open. It went to the active layer when another one was active. A box adopted again with the same bounds goes to the current scan.
+- A saved view made on a COPC or EPT records that scan. When another scan is then opened over it, the view is left out of the new scan's session with a notice; it was written into that session as a view of the new scan. A view made on 3D Tiles records no scan.
+- A note whose pin is moved while its own scan is closed belongs to the scan of the new point, and Save session keeps it. It was left out as work of the closed scan.
+- Undo or Redo with an unsaved note open asks about the note and shows no "Undid annotation edit." or "Redid annotation edit." message until something is undone or redone.
+- On short phone screens, notices stay clear of the header of an open bottom drawer and of the review package panel.
+- The performance overlay (`?debug=1`) sits above the dock. With wide fonts it covered Close scan and Help.
+- The freeze, study and field-study verifiers refuse an all-zero or malformed commit in a record that has a result.
+- The capability manifest lists the box measurement, and its lint fails when a claim in the register has neither a capability nor a stated exception.
 
 ## [0.7.3-alpha.1] - 2026-12-14
 

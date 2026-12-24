@@ -14,10 +14,12 @@
 import type { InspectionSession } from '../io/session';
 import { recordBase, shiftAnnotation, streamedBesideLayers, type SessionLayerRecord } from '../io/sessionFrame';
 import type { Annotation } from '../render/annotate/types';
-import { isPreviewRecord } from '../io/previewRecord';
+import { PREVIEW_RECORD, isPreviewRecord, streamRecordOf } from '../io/previewRecord';
+import { scanFactsFromStreaming } from './sessionScanFacts';
 import { knownSha256Field } from '../io/sourceFiles';
 import { isZUpFormat, type SourceFormat } from '../io/sniffFormat';
-import { factsOfFingerprintKey, nameAndCount } from '../model/layerFingerprintKey';
+import { factsOfFingerprintKey, fingerprintKey, nameAndCount } from '../model/layerFingerprintKey';
+import type { StreamingSource } from '../render/streaming/StreamingSource';
 
 type Vec3 = readonly [number, number, number];
 
@@ -133,6 +135,28 @@ export function openLayerRecord(viewer: OpenLayers, identity: { recordFor?(id: s
     sourceOrigin: [o[0], o[1], o[2]],
     sourceToProject: viewer.layerProjectOffset?.(id) ?? [0, 0, 0],
     upAxis: isZUpFormat(cloud.sourceFormat) ? 'z' : 'y',
+  };
+}
+
+/**
+ * The record of the open streamed scan, as a view, the camera or the clip box on
+ * it keeps it. A large LAS or LAZ streamed from disk has its own. A COPC or EPT
+ * gets one from the content fingerprint and the point count its open read. Null
+ * for a stream with no content fingerprint or no point count, as 3D Tiles.
+ * Measurements and annotations on a COPC or EPT name no scan (`streamRecordOf`).
+ */
+export function openStreamScan(stream: StreamingSource | null | undefined): SessionLayerRecord | null {
+  const own = streamRecordOf(stream);
+  if (own || !stream?.sourceDigest || !Number.isFinite(stream.sourcePointCount)) return own;
+  const o = stream.renderOrigin;
+  return {
+    layerId: `${PREVIEW_RECORD}${stream.id}`,
+    sourceFingerprint: fingerprintKey({ ...scanFactsFromStreaming(stream), origin: o }),
+    contentFingerprint: stream.sourceDigest,
+    sourceName: stream.name,
+    sourceOrigin: [o[0], o[1], o[2]],
+    sourceToProject: [0, 0, 0],
+    upAxis: 'z',
   };
 }
 

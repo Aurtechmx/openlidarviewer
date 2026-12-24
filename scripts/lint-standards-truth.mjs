@@ -30,8 +30,9 @@
  */
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative, resolve, dirname } from 'node:path';
+import { basename, join, relative, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { posixPath } from './lib/repoPath.mjs';
 
 /**
  * The tree to scan. Defaults to this repository. `--root <dir>` points it at a
@@ -119,14 +120,14 @@ function walk(p) {
     // matched `docs/release`, which excluded two documents from the scan
     // without saying so. A check that silently stops reading files reports the
     // same clean line as one that read them all.
-    const base = p.slice(p.lastIndexOf('/') + 1);
+    const base = basename(p);
     if (SKIP_DIR_NAMES.has(base)) return;
     // The packaged output at the repository root, not `docs/release`.
     if (relative(ROOT, p) === 'release') return;
     for (const e of readdirSync(p)) walk(join(p, e));
     return;
   }
-  const rel = relative(ROOT, p);
+  const rel = posixPath(relative(ROOT, p));
   if (!EXT.has(rel.slice(rel.lastIndexOf('.')))) return;
   if (isHistorical(rel)) return;
   files.push(rel);

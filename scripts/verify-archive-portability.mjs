@@ -53,6 +53,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { binaryOnPath, requireBinaryOnPath } from './lib/binaryOnPath.mjs';
 import { isCliEntry } from './lib/isCliEntry.mjs';
+import { isOutside } from './lib/repoPath.mjs';
 
 // Spawned programs are resolved to an absolute path by reading PATH, so the
 // path that runs is a value this script can name rather than whatever the OS
@@ -381,8 +382,7 @@ function resolveArchive(explicit, keep) {
     process.exit(2);
   }
   // Structural guard: no working-tree fallback is reachable from here.
-  const rel = relative(REPO, dir);
-  if (rel === '' || !rel.startsWith('..')) {
+  if (!isOutside(REPO, dir)) {
     console.error(`✗ refusing to check ${dir}: it is inside the repository. The archive must be extracted outside it.`);
     process.exit(2);
   }

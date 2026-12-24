@@ -19,6 +19,7 @@
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { resolve, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { posixPath } from './lib/repoPath.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -102,7 +103,7 @@ const scan = (file, hint, skipComments) => {
 
 for (const file of publicDocs()) {
   // The policy file DEFINES the banned vocabulary; it must be able to name it.
-  if (file.endsWith('docs/project/CLAIMS_AND_LIMITATIONS.md')) continue;
+  if (posixPath(relative(ROOT, file)) === 'docs/project/CLAIMS_AND_LIMITATIONS.md') continue;
   scan(file, 'marketing superlatives have no honest use; state what was validated instead.', false);
 }
 for (const file of sourceFiles()) {
