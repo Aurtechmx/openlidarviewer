@@ -113,6 +113,9 @@ import { executionReadmeLines } from '../ground/terrainExecution';
 import { interpretationLevelText } from '../../science/sourceInterpretation';
 import { selectedAreaReadmeLines } from './selectedArea';
 import { packageDsm, canopyMask, topsBelowTerrain, dsmReadmeLines, type PackageDsm } from '../surface/topSurface';
+import {
+  noiseEffect, noiseFreeSurface, noiseLeftOutMetadata, noiseReadmeLines, NOISE_SURFACE_GAP_TEXT, type NoiseEffect,
+} from '../surface/noiseFreeSurface';
 import { verticalUnitLabel, horizontalUnitLabel, UNIT_FACTORS } from '../../units/units';
 
 // The integrity manifest moved beside the hash it is built from, where the
@@ -228,6 +231,12 @@ export interface DemPackageOptions {
    */
   readonly attention?: boolean;
   /**
+   * Write the DSM and CHM without returns classed as noise (7, 18). Off by
+   * default: the DSM is the highest return per cell. Throws with the reason
+   * when the result holds no surface without noise.
+   */
+  readonly leaveOutNoise?: boolean;
+  /**
    * True when the run's ground is not confirmed as the producer's class 2 as
    * delivered (the frame's `groundIsDerived`). The README warnings then do not
    * call that class 2 trusted. Omitted keeps the trusted wording.
@@ -333,6 +342,8 @@ export interface DemReadmeOptions {
   readonly surfaceDigestInput?: DemSurfaceDigestInput;
   /** The DSM written to the package; omitted writes no line about it. */
   readonly dsm?: PackageDsm;
+  /** Noise returns in the DSM and CHM, and whether they were left out; omitted writes no line. */
+  readonly noise?: { readonly effect: NoiseEffect; readonly leftOut: boolean };
   /**
    * Resolved linear unit of a projected CRS (ignored when `isGeographic`).
    * Omitted ⇒ the standing metre assumption.
@@ -598,10 +609,10 @@ function resolvedVerticalFactor(result: AnalyseContoursResult, claim: number | n
 }
 
 /** What the README states about the DSM beside the DTM. */
-function dsmFacts(dsm: PackageDsm, dtm: AnalyseContoursResult['dtm']): Parameters<typeof dsmReadmeLines>[0] {
+function dsmFacts(dsm: PackageDsm, dtm: AnalyseContoursResult['dtm'], noiseLeftOut: boolean): Parameters<typeof dsmReadmeLines>[0] {
   let withoutTerrain = 0;
   for (let i = 0; i < dsm.coverage.length; i++) if (dsm.coverage[i] === 1 && dtm.coverage[i] === 0) withoutTerrain++;
-  return { source: dsm.source, withoutTerrain, belowTerrain: topsBelowTerrain(dsm, dtm.z, dtm.coverage) };
+  return { source: dsm.source, withoutTerrain, belowTerrain: topsBelowTerrain(dsm, dtm.z, dtm.coverage), noiseLeftOut };
 }
 
 export function buildDemReadme(opts: DemReadmeOptions): string {
@@ -733,7 +744,8 @@ export function buildDemReadme(opts: DemReadmeOptions): string {
     `  Grid size      ${dtm.cols} x ${dtm.rows} cells`,
     `  Cell size      ${dtm.cellSizeM} ${hUnit}`,
     `  NODATA value   ${opts.noData ?? DEFAULT_NO_DATA}`,
-    ...(opts.dsm ? dsmReadmeLines(dsmFacts(opts.dsm, dtm)) : []),
+    ...(opts.dsm ? dsmReadmeLines(dsmFacts(opts.dsm, dtm, opts.noise?.leftOut === true)) : []),
+    ...(opts.noise ? noiseReadmeLines(opts.noise.effect, opts.noise.leftOut) : []),
     `  Coverage       ${pct(cov.measured)} measured, ${pct(cov.interp)} interpolated${dtm.selection ? ' of the selected area' : ' (of grid)'}`,
     ...(p.selectedArea ? selectedAreaReadmeLines(p.selectedArea) : []),
     // The frame wording matches the flow package's `scan-source-coordinates`.
@@ -965,8 +977,14 @@ export function assembleDemPackage(
   const boundsMaxY = yll + dtm.rows * cellSize;
 
   // Each product keeps its own mask: a top exists where the ground is unknown.
-  const chm = result.surface.canopy.heightM;
-  const dsm = packageDsm(result.surface.dsmGrid, dtm.z, dtm.coverage, chm);
+  const allChm = result.surface.canopy.heightM;
+  const allDsm = packageDsm(result.surface.dsmGrid, dtm.z, dtm.coverage, allChm);
+  const noiseFree = options.leaveOutNoise === true ? noiseFreeSurface(result) : null;
+  if (noiseFree && !noiseFree.available) {
+    throw new Error(`Classified noise cannot be left out of the DSM and CHM. ${NOISE_SURFACE_GAP_TEXT[noiseFree.gap]}`);
+  }
+  const chm = noiseFree ? noiseFree.canopy.heightM : allChm;
+  const dsm = noiseFree ? packageDsm(noiseFree.dsm, dtm.z, dtm.coverage, chm) : allDsm;
 
   // Add the dropped vertical origin back to the ABSOLUTE-elevation grids (DTM,
   // DSM) so they write real source heights. A shifted COPY of covered cells only
@@ -1003,7 +1021,11 @@ export function assembleDemPackage(
 
   // One NoData value for every raster and the README: -9999 unless a written
   // height reads back equal to it as a float32 or as three-place ASCII text.
-  const packageNoData = chooseNoData(grids);
+  // With noise left out it also clears the heights of the all-returns DSM and
+  // CHM, so the DTM and the evidence rasters keep the bytes of that package.
+  const packageNoData = chooseNoData(noiseFree
+    ? [...grids, { values: shiftZ(allDsm.z, allDsm.coverage), coverage: allDsm.coverage }, { values: allChm, coverage: canopyMask(allChm) }]
+    : grids);
   // The vertical CRS the DTM GeoTIFF carries; a conflicting code is dropped by the writer.
   const dtmVerticalKeys = rasterVerticalGeoKeys(verticalEpsg, verticalUnitCode);
 
@@ -1023,6 +1045,7 @@ export function assembleDemPackage(
     groundIsDerived: options.groundIsDerived === true,
   });
   const metadata = provenanceGeoTiffMetadata(packageProvenance, { notPlaced: !placed });
+  const topMetadata = noiseFree ? [...metadata, noiseLeftOutMetadata(noiseFree)] : metadata;
 
   const entries: ZipEntry[] = [];
   /** The code tables of the code rasters written below, for the README and its tests. */
@@ -1039,7 +1062,7 @@ export function assembleDemPackage(
       },
       {
         name: `${basename}-${g.key}.tif`,
-        bytes: writeGeoTiffDroppingVerticalConflict({ ...common, epsg, isGeographic, verticalEpsg: g.verticalEpsg, verticalUnitCode: g.unitCode, metadata }),
+        bytes: writeGeoTiffDroppingVerticalConflict({ ...common, epsg, isGeographic, verticalEpsg: g.verticalEpsg, verticalUnitCode: g.unitCode, metadata: g.key === 'dtm' ? metadata : topMetadata }),
       },
     );
     const prj = g.key === 'chm' ? horizontalWkt : elevationWkt;
@@ -1219,6 +1242,7 @@ export function assembleDemPackage(
       noData: packageNoData,
     },
     dsm,
+    noise: { effect: noiseFree ?? noiseEffect(result), leftOut: noiseFree != null },
     result,
     basename,
     isGeographic,

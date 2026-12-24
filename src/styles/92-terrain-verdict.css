@@ -394,6 +394,8 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
 }
 .olv-analyse-layer-name { font-size: var(--text-xs); color: var(--text-dim); }
 .olv-analyse-layer-toggle input { accent-color: var(--accent); cursor: pointer; }
+.olv-analyse-layer-toggle.is-unavailable, .olv-analyse-layer-toggle.is-unavailable input { cursor: default; color: var(--text-faint); }
+.olv-analyse-layer-toggle.is-unavailable input { opacity: 0.5; }
 .olv-analyse-layer-slider { display: flex; align-items: center; gap: var(--space-md); }
 .olv-analyse-layer-tag {
   font-size: var(--text-2xs); text-transform: uppercase;

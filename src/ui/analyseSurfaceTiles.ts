@@ -35,14 +35,18 @@ import { sampleTerrain } from '../terrain/contour/sampleTerrain';
 import { verticalUnitSuffix, verticalUnitLabel } from '../units/units';
 import { convergenceSentence, gridConvergenceAt } from '../geo/gridConvergence';
 import type { CrsKind } from '../geo/CoordinateTypes';
+import { noiseFreeSurface } from '../terrain/surface/noiseFreeSurface';
+import { DemNoiseOption, noiseHeightNote } from './noiseSurfaceControls';
 
 const SAMPLE_HINT = 'Click the map to sample a point.';
 
 /** What the panel lends the tiles. */
 export interface SurfaceTilesHost {
-  readonly cb: Pick<AnalysePanelCallbacks, 'getMapContext' | 'getExportBasename' | 'onColorByConfidence'>;
+  readonly cb: Pick<AnalysePanelCallbacks, 'getMapContext' | 'getExportBasename' | 'onColorByConfidence' | 'onStaleChange'>;
   /** The result the samplers read at click time; null once the panel cleared it. */
   getResult(): AnalyseContoursResult | null;
+  /** The scan that result was computed on, or null when not known. */
+  getScanId?(): string | null;
   /** The coverage tile built its confidence toggle; the panel owns its label. */
   setConfidenceColorButton(button: HTMLButtonElement): void;
 }
@@ -146,6 +150,8 @@ function placeCrosshair(crosshair: HTMLElement, fx: number, fy: number): void {
 }
 
 export class SurfaceTiles {
+  /** The DEM package option for the noise these tiles state; the panel mounts it with the other package options. */
+  readonly demNoise: DemNoiseOption;
   private _cancelRepaint: (() => void) | null = null;
   /** The maps the PNG export offers, in tile order. */
   private _exports: MapExport[] = [];
@@ -157,6 +163,7 @@ export class SurfaceTiles {
 
   constructor(host: SurfaceTilesHost) {
     this.host = host;
+    this.demNoise = new DemNoiseOption(() => this.host.cb.onStaleChange?.());
   }
 
   /** Forget the last result and the maps, exports and selection built from it. */
@@ -166,6 +173,7 @@ export class SurfaceTiles {
     this._views = [];
     this._selected = null;
     this._selectedOn = null;
+    this.demNoise.clear();
   }
 
   /** The tiles for a result: stats, histogram, canopy, coverage and relief, in order. */
@@ -175,15 +183,18 @@ export class SurfaceTiles {
     this._views = [];
     if (this._selectedOn !== r) this._selected = null;
     this._selectedOn = r;
+    this.demNoise.update(r, this.host.getScanId?.() ?? null);
     const out: HTMLElement[] = [];
     const s = r.surface;
     if (!s) return { elements: out, cancelRepaint: null };
     const fmt = (v: number, d = 1): string => (Number.isFinite(v) ? v.toFixed(d) : '—');
 
     const vu = this._verticalSuffix();
+    const noise = noiseHeightNote(noiseFreeSurface(r), s.canopy, (v) => `${fmt(v)}${vu}`);
     const stats = el('div', { className: 'olv-analyse-surface-stats' });
     stats.append(
-      el('div', { className: 'olv-analyse-surface-stat', text: `Above-ground height: p95 ${fmt(s.canopy.p95HeightM)}${vu} · max ${fmt(s.canopy.maxHeightM)}${vu}` }),
+      el('div', { className: 'olv-analyse-surface-stat', text: `Above-ground height: p95 ${fmt(s.canopy.p95HeightM)}${vu} · max ${fmt(s.canopy.maxHeightM)}${vu}${noise.afterMax}` }),
+      ...(noise.line ? [el('div', { className: 'olv-analyse-surface-stat is-dim', text: noise.line })] : []),
       el('div', { className: 'olv-analyse-surface-stat', text: `Slope: mean ${fmt(s.slope.meanDeg)}° · max ${fmt(s.slope.maxDeg)}°` }),
     );
     const total = s.slope.bands.flat + s.slope.bands.moderate + s.slope.bands.steep;
@@ -209,7 +220,7 @@ export class SurfaceTiles {
     const tiles: HTMLElement[] = [];
     const chm = this._rasterPreview({
       label: 'Canopy height (CHM)',
-      caption: 'Above ground',
+      caption: `Above ground${noise.caption}`,
       values: s.canopy.heightM,
       cols: r.dtm.cols,
       rows: r.dtm.rows,

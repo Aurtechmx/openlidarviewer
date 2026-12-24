@@ -57,6 +57,19 @@ describe('Export panel product selection', () => {
   });
 });
 
+describe('Export panel note on a ready terrain product', () => {
+  it('shows under its button, and stays after an export', async () => {
+    const { p, root } = await panel();
+    const note = 'Leaves out classified noise (7, 18), set in Contour Studio.';
+    p.setTerrainExports({ ready: () => true, status: (k) => ({ ready: true, reason: '', ...(k === 'dem' ? { note } : {}) }), run: () => ({ ok: true }) });
+    const hint = (product: string) => root.find((e) => e.dataset.product === product)!.find((e) => e.hasClass('olv-export-fullres-hint'))!.textContent;
+    expect(hint('terrain-dem')).toBe(note);
+    expect(hint('contours')).toBe('');
+    root.find((e) => e.dataset.product === 'terrain-dem')!.find((e) => e.tagName === 'button')!.fire('click');
+    expect(hint('terrain-dem')).toBe(note);
+  });
+});
+
 describe('Export panel terrain readiness row', () => {
   it('reads the run once the terrain lane arrives', async () => {
     let analysed = false;

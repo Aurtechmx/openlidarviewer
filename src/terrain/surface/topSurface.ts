@@ -56,10 +56,12 @@ export function topsBelowTerrain(dsm: PackageDsm, dtmZ: ArrayLike<number>, dtmCo
 }
 
 /** README lines on what the DSM and CHM hold. */
-export function dsmReadmeLines(s: { readonly source: PackageDsm['source']; readonly belowTerrain: number; readonly withoutTerrain: number }): string[] {
+export function dsmReadmeLines(s: { readonly source: PackageDsm['source']; readonly belowTerrain: number; readonly withoutTerrain: number; readonly noiseLeftOut?: boolean }): string[] {
   return s.source === 'measured'
     ? [
-        `  DSM            highest return read in each cell, with its own NoData cells`,
+        s.noiseLeftOut
+          ? `  DSM            highest return not classed as noise (7, 18) in each cell, with its own NoData cells`
+          : `  DSM            highest return read in each cell, with its own NoData cells`,
         ...(s.withoutTerrain > 0 ? [`                 DSM cells with no terrain estimate and no CHM: ${s.withoutTerrain}`] : []),
         ...(s.belowTerrain > 0 ? [`                 DSM cells below the terrain estimate, where CHM is 0: ${s.belowTerrain}`] : []),
       ]
