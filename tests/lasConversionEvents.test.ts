@@ -252,3 +252,43 @@ describe('what the panels list', () => {
     expect(warningSummary(notableEntries(up.report))).toBe('1 warning and 1 translation');
   });
 });
+
+describe('the loss list beside the event list', () => {
+  const LOSSY: RawPoint[] = [{ cls: 66, flags: 8, angle: 120, channel: 3 }, { cls: 10, angle: 10.4 }, { cls: 2 }];
+  const ALLOW_ALL = { ...ALLOW, ...ALLOW_SEMANTIC, allowLegacyClassWrap: true };
+
+  it('leaves the log, the events and the written bytes as they are without a list', async () => {
+    const plain = (await toLegacy(LOSSY, ALLOW_ALL)).result;
+    const listed = (await toLegacy(LOSSY, { ...ALLOW_ALL, lossPolicy: {} })).result;
+    expect(listed.report.log).toEqual(plain.report.log);
+    expect(listed.report.events).toEqual(plain.report.events);
+    expect(listed.file!.bytes).toEqual(plain.file!.bytes);
+  });
+
+  it('names the same events as the record inside the file, with the same points', async () => {
+    const { result } = await toLegacy(LOSSY, { ...ALLOW_ALL, lossPolicy: {} });
+    const inFile = recordLines(result.file!.bytes).flatMap((l) => /^Conversion event ([^:]+):/.exec(l)?.[1] ?? []);
+    const listed = result.report.losses!.filter((d) => d.eventId !== null);
+    expect([...new Set(listed.map((d) => d.eventId))]).toEqual(inFile);
+    for (const e of result.report.events!) {
+      expect(listed.find((d) => d.eventId === e.id), e.id).toMatchObject({ kind: e.kind, level: e.level, count: e.points });
+    }
+  });
+
+  it('keeps every entry when the record in the file is trimmed at its byte limit', async () => {
+    // Two-byte letters: 40,000 of them are under the limit as characters and over it as bytes.
+    const note = 'ř'.repeat(40_000);
+    const { result } = await toLegacy(LOSSY, { ...ALLOW_ALL, scopeNote: note, lossPolicy: {} });
+    const { result: plain } = await toLegacy(LOSSY, { ...ALLOW_ALL, lossPolicy: {} });
+    expect(result.report.log.some((l) => l.message.includes('only the conversion events are recorded'))).toBe(true);
+    expect(recordLines(result.file!.bytes).join('\n')).not.toContain('Scope');
+    expect(result.report.losses).toEqual(plain.report.losses);
+    const events: ConversionEvent[] = Array.from({ length: 900 }, (_, i) => ({
+      id: `class-lookup-${i}-dropped`, kind: 'dropped', level: 'warn', points: 1, message: 'ř'.repeat(60), acknowledged: false,
+    }));
+    const fit = fitProvenance([note], null, events);
+    expect(new TextEncoder().encode(fit.lines.join('\n')).length).toBeLessThanOrEqual(65_534);
+    expect(fit.eventsOmitted).toBeGreaterThan(0);
+    expect(fit.lines.at(-1)).toBe(`${fit.eventsOmitted} further conversion events could not be listed here; see the export report.`);
+  });
+});

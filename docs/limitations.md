@@ -825,6 +825,16 @@ angle, user data, scanner channel, scan direction and edge of flight line as 0.
 A field that only some loaded chunks of a streamed scan carry is left out. A return number of 0 is written as 1. Most readers do not show the
 text area where LAS records these conversions.
 
+#### Information loss list
+
+The list covers the converter's LAS, XYZ and ASC outputs, not the quick PLY,
+OBJ, XYZ and CSV buttons. It does not look at LAS header records other than the
+coordinate system, class descriptions and extra bytes, or at rounding made when
+a source is read into 32-bit positions. Before a file is read, the batch
+converter lists losses only for LAS and LAZ. Counts are per field, so one point
+can be counted in several. A check reads the file, and the conversion after it
+reads the file again.
+
 #### Up axis
 
 The converter rotates a local Y-up model to Z-up only when you tick that option.

@@ -341,6 +341,21 @@ For a PDF report, pick a template and press Scan report (PDF). Survey Summary is
 
 Imperial figures use the international foot (1 ft = 0.3048 m), which differs from the US survey foot by 2 parts per million. On a scan whose heights are in US survey feet, Height measurements, the volume Base level and every profile figure, station and export read in US survey feet, labelled `US ft`, to match the file's heights. When the horizontal unit is US survey feet too, distances, areas and volumes read in them as well (`US ft`, `US ft²`, `US ft³`, `US yd³`, `US survey acre`), and stay in US ft at every size. The profile outputs name the foot they use.
 
+### Information loss before a conversion
+
+The batch converter and the Export tab show an Information loss (preview) list for the LAS, XYZ and ASC outputs. It covers the converter's formats, not the quick PLY, OBJ, XYZ and CSV buttons.
+
+Each line says what happens to a field (dropped, clipped, rounded, reinterpreted or translated), how many points it touches, whether one of the "Allow" boxes is needed, and which output keeps the value. Lines that can be undone from the written file are marked so. For XYZ and ASC the list names every column the format leaves out. Counts are per field, so one point can be counted in several of them.
+
+- Before a file is read, the batch converter lists what the header of a LAS or LAZ file settles. A file of another format is listed once it is read. The Export tab lists what the loaded scan shows. Where a loss depends on the values, such as a class above 31 or a sixth return, it is named as not settled, never as zero. The list names every loss the points can have.
+- Check files for losses (Check this export for losses in the Export tab) reads the points and lists the exact counts. It writes nothing. The conversion then reads the file again. In the Export tab, the "Allow" box of each loss a check finds appears among the options.
+- Stop on information loss withholds a file when a change cannot be undone or could not be settled, whatever the "Allow" boxes say. It is off by default. A refusal that applies without it still applies.
+- A conversion that would lose more than the list showed, or whose source file changed after the check, writes no file and shows the new list. In a batch, that file is marked Withheld; the files before and after it are written.
+- The "Allow" ticks clear when the queue, the scan, its classes, its source coordinate system, the output settings, the clip or the list of losses changes. A check ends on the same changes, and when a streamed scan has loaded more points. A tick given to a streamed scan before a check stays while points load, because its list gives no counts.
+- Save conversion-losses.json adds a JSON list beside the output with the source name and SHA-256, the settings, every change with its count, the boxes that were ticked and the outcome of each file. It is off by default. It holds all entries when the text record inside a LAS file is too small for them, and says how many that record left out.
+
+The list does not look at header records other than the coordinate system, class descriptions and extra bytes, nor at rounding made when the source was read into 32-bit positions.
+
 ### How to reproduce a result
 
 Every export that carries provenance records the fields below. To get the same numbers again, open the same input file in the same app version and repeat the run with the recorded settings.

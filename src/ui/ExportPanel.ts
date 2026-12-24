@@ -31,7 +31,7 @@ import { chunkFailureText, chunkReloadAction, classifyLoadError, clearChunkFailu
 import { conversionNotes, exportedLine } from './conversionNotes';
 import { notableEntries, warningSummary } from '../convert/conversionEvents';
 import { downloadBytes } from '../io/download';
-import { loadConvertEngine, loadFindingsPanel, loadLazWriter, loadLegacyClassGuard, loadSessionFindings } from '../lazyChunks';
+import { loadConvertEngine, loadExportLosses, loadFindingsPanel, loadLazWriter, loadLegacyClassGuard, loadSessionFindings } from '../lazyChunks';
 import { createLas14Check, formatAfterLas14Block } from './las14Check';
 import {
   CONVERT_FORMATS,
@@ -41,6 +41,7 @@ import {
   type ConvertFormat,
   type CrsMode,
   type ConvertOptions,
+  type ConvertReport,
 } from '../convert/types';
 import type { LegacyClassWrapNote } from '../convert/legacyClassGuard';
 import type { CrsInfo } from '../io/crs';
@@ -86,6 +87,8 @@ import type { ExportFormat } from '../io/exporters';
 import type { ExportMode } from '../export/types';
 import { buildExportDeliverables, type ExportDeliverables } from './export/exportDeliverables';
 import { LegacyOptIns } from './export/legacyOptIns';
+import type { ExportLosses, ExportLossRequest } from './export/exportLosses';
+import type { AsciiColumns } from '../convert/conversionEvents';
 import type { ReportFinding } from '../render/measure/reportManifest';
 import type { SessionFindings } from '../render/measure/sessionFindings';
 import type { MountedFindingsPanel } from './findingsPanel';
@@ -138,6 +141,8 @@ export interface ExportCloudSummary {
    * classes are not resident; the write gate still judges those.
    */
   classification?: Uint8Array | null;
+  /** Which columns the loaded points hold. Absent for a streaming scan, whose chunks can differ. */
+  columns?: Omit<AsciiColumns, 'count'>;
   /** Source values the 8-bit display colours cannot hold. */
   spectral?: SourceSpectral;
   /** Acquisition fields the source format carries and the loaded points do not hold. */
@@ -164,12 +169,13 @@ export type StreamCropOutcome =
  */
 export function exportClassFacts(
   cloud: PointCloud,
-): Pick<ExportCloudSummary, 'classProvenance' | 'classOriginUnknown' | 'classEditedInViewer' | 'classification' | 'spectral' | 'acquisitionNotHeld' | 'truncation' | 'sourceFloat32'> {
+): Pick<ExportCloudSummary, 'classProvenance' | 'classOriginUnknown' | 'classEditedInViewer' | 'classification' | 'columns' | 'spectral' | 'acquisitionNotHeld' | 'truncation' | 'sourceFloat32'> {
   return {
     classProvenance: cloud.classificationProvenance,
     ...(cloud.classificationProvenance === 'source' && cloud.classMark.originUnknown === true ? { classOriginUnknown: true } : {}),
     ...(producerClassesEditedInViewer(cloud) ? { classEditedInViewer: true } : {}),
     classification: cloud.classification,
+    columns: cloud,
     spectral: withIntensityMissing(cloud),
     acquisitionNotHeld: acquisitionNotHeld(cloud),
     truncation: truncationOf(cloud),
@@ -284,6 +290,8 @@ export interface ExportPanelCallbacks {
    * and drops them.
    */
   hasClassEdits?: () => boolean;
+  /** A number that changes with every edit of the active cloud's classes, undo and redo too. */
+  classRevision?: () => number;
   /** Whether the active cloud's points were reclassified by hand in this session (see `classesHandEdited`). */
   classesHandEdited?: () => boolean;
   /** Count of placed measurements — drives the Products lane's enablement. */
@@ -562,6 +570,8 @@ export class ExportPanel {
   private readonly _spectralHint = el('span', { className: 'olv-export-fullres-hint' });
   /** The format and scan the reduced copy box was last shown for. */
   private _spectralFor: string | null = null;
+  /** What a check or a refusal for {@link _spectralFor} named that only the reduced copy box allows. */
+  private _spectralNamed: string | null = null;
   /**
    * The format and scan whose re-read for stored values gave nothing (the
    * confirm was cancelled, or the records did not match). Until either
@@ -576,6 +586,12 @@ export class ExportPanel {
    */
   private _rotateYUp = false;
   private readonly _axisRow: HTMLElement;
+  /** The information-loss block, fetched when the panel is first shown. */
+  private _losses: ExportLosses | null = null;
+  private _lossesRequested = false;
+  private readonly _lossSlot = el('div', { className: 'olv-hidden' });
+  /** The request the ticked loss boxes were given for. */
+  private _approvedFor: { readonly key: string; readonly crs?: string; readonly codes?: string; readonly list?: string } | null = null;
   /** Every warning of the last export, in the export step. */
   private readonly _notes: HTMLElement;
   /**
@@ -705,7 +721,7 @@ export class ExportPanel {
         ...this._legacy.rows,
         this._spectralRow,
       ],
-      go: [this._summary, this._summaryNote, this._notes],
+      go: [this._summary, this._summaryNote, this._lossSlot, this._notes],
     });
     // The footer follows the rail, so it sticks to the bottom of the scroll
     // area until the export step is in view and then rests under it.
@@ -743,6 +759,7 @@ export class ExportPanel {
 
   setVisible(on: boolean): void {
     this.element.style.display = on ? '' : 'none';
+    if (on) void this._loadLosses();
     // The first time the Session row can be seen, load what its actions need,
     // so a press runs them at once. A failure here is quiet: a press tries
     // again and says why under the row.
@@ -754,6 +771,116 @@ export class ExportPanel {
         this._actionsPrefetched = false;
       }
     }
+  }
+
+  /** Fetch the information-loss block. A failed fetch leaves the export as it is and is tried again when the panel is next shown. */
+  private async _loadLosses(): Promise<void> {
+    if (this._lossesRequested) return;
+    this._lossesRequested = true;
+    try {
+      const { ExportLosses } = await loadExportLosses();
+      this._losses = new ExportLosses({ onChange: () => this._renderSummary(), onCheck: () => void this._export(true) });
+      this._lossSlot.replaceChildren(this._losses.element);
+      this._renderSummary();
+    } catch {
+      this._lossesRequested = false;
+    }
+  }
+
+  /** Everything a loss list, and a tick that allows a loss, belongs to. */
+  private _lossKey(): string {
+    const keep = this._crsMode === 'keep';
+    return JSON.stringify([
+      this._optInKey(), this._crsMode, keep ? null : parseEpsg(this._targetEpsg), this._crsMode === 'reproject' ? parseEpsg(this._sourceEpsg) : null,
+      this._fullRes && this._fullAvailable(), this._includeClass, this._rotateYUp, this._compression, this._cb.hasClassEdits?.() ?? false, clipOn() && (this._cb.getActiveClip?.() ?? null),
+      this._cb.classRevision?.() ?? null,
+    ]);
+  }
+
+  /** The source coordinate system in use, as one string; undefined while no list is shown for it. */
+  private _crsState(): string | undefined {
+    return this._losses ? JSON.stringify(this._cb.getResolvedSourceCrs?.() ?? null) : undefined;
+  }
+
+  /** Untick the boxes that allow a loss when what they were ticked for has changed. */
+  private _syncApprovals(info: ExportCloudSummary | null, wrap: LegacyClassWrapNote | null): void {
+    const state = {
+      key: this._lossKey(),
+      crs: this._crsState(),
+      // The refusal states the wrapped codes and their count. Undefined while nothing can say.
+      codes: this._wrapPreview && info?.classification ? wrap?.refusal ?? '' : undefined,
+      list: info ? this._losses?.approvalState(this._lossRequest(info, wrap)) : undefined,
+    };
+    const before = this._approvedFor;
+    this._approvedFor = state;
+    // A part that has just become known is not a change.
+    const same = (a?: string, b?: string): boolean => a === undefined || b === undefined || a === b;
+    if (before === null || (before.key === state.key && same(before.crs, state.crs) && same(before.codes, state.codes) && same(before.list, state.list))) return;
+    const ticked = this._legacy.clearTicks() || this._allowSpectralLoss;
+    this._clearSpectralTick();
+    if (ticked) this._losses?.approvalsCleared();
+  }
+
+  /**
+   * The facts and the request a loss list is made from, as they stand. After a
+   * second read of the source that gave nothing, the list in view is the one
+   * of the reduced copy, ticked or not; a `pressed` export is held to the list
+   * of what it does: write that copy, or read the source again.
+   */
+  private _lossRequest(info: ExportCloudSummary, wrap: LegacyClassWrapNote | null, pressed = false): ExportLossRequest {
+    const full = this._fullRes && this._fullAvailable();
+    const otherPoints = full || this._cropActive();
+    const skips = pressed ? this._skipsReread() : this._rereadFailedFor === this._optInKey();
+    const rereads = otherPoints || (this._rereadsSource(this._cb.hasFullSource() ? this._cb.getCloud() : null, this._format) && !skips);
+    const resolver = this._cb.getResolvedSourceCrs;
+    const crs = resolver?.();
+    return {
+      facts: {
+        pointCount: info.pointCount, hasRgb: info.hasRgb, hasClassification: info.classProvenance !== 'none',
+        // A scan with no known CRS resolves to a record that names none.
+        hasCrs: resolver ? crs?.epsg != null || crs?.wkt != null || crs?.verticalEpsg != null : info.crsName !== null || info.hasWkt,
+        columns: info.columns, wrappedClasses: this._wrapPreview && info.classification ? wrap?.points ?? 0 : null,
+        spectral: info.spectral, acquisitionNotHeld: info.acquisitionNotHeld, truncation: info.truncation,
+      },
+      request: {
+        format: this._format, crsMode: this._crsMode, includeClassification: this._includeClass, rereads, otherPoints,
+        countsOpen: otherPoints || info.columns === undefined || clipOn() !== null,
+        sample: !otherPoints && this._cb.isReduced() ? { held: info.pointCount, source: this._sourceCount() } : null,
+      },
+      // A list counted in the loaded points ends when their number changes.
+      key: `${this._lossKey()}|${this._crsState()}|${otherPoints ? '' : info.pointCount}|${rereads}`,
+    };
+  }
+
+  /** Draw the loss list for the scan and the options as they stand; hidden when nothing can be exported. */
+  private _renderLosses(info: ExportCloudSummary | null, blocked: string | null, wrap: LegacyClassWrapNote | null = null): void {
+    this._lossSlot.classList.toggle('olv-hidden', info === null || this._losses === null);
+    if (!info || !this._losses) return;
+    this._losses.show({
+      ...this._lossRequest(info, wrap),
+      busy: this._busy,
+      blocked: this._clipEmpty ? 'The clip keeps no points.' : blocked,
+    });
+  }
+
+  /** The active cloud's summary, its loss request and what its classes lose, for a request made with no render since the last change. */
+  private _lossNow(): { readonly info: ExportCloudSummary | null; readonly wrap: LegacyClassWrapNote | null; readonly request: ExportLossRequest | null } {
+    const info = this._cb.summaryInfo ? this._cb.summaryInfo() : cloudToSummary(this._cb.getCloud());
+    const wrap = info && this._writesLegacyClasses(info) ? this._wrapPreview?.(info.classification) ?? null : null;
+    return { info, wrap, request: info && this._losses ? this._lossRequest(info, wrap, true) : null };
+  }
+
+  /** Whether LAS 1.2 would write a classification the cloud has. */
+  private _writesLegacyClasses(info: ExportCloudSummary): boolean {
+    return this._format === 'las' && this._includeClass && info.classProvenance !== 'none';
+  }
+
+  /** Bring into view the box of every loss a check or a withheld export found. */
+  private _nameBoxes(optInKey: string, report: ConvertReport): void {
+    if (this._optInKey() !== optInKey || !this._losses) return;
+    const { flags, reduced } = this._losses.boxesFor(report);
+    this._legacy.noteFlags(optInKey, flags);
+    if (reduced !== null) this._spectralNamed = reduced;
   }
 
   /** Enable or disable the image-export + report buttons as a group (see the deliverables). */
@@ -1174,6 +1301,7 @@ export class ExportPanel {
     this._spectralFor = key;
     this._clearSpectralTick();
     this._rereadFailedFor = null;
+    this._spectralNamed = null;
   }
 
   private _clearSpectralTick(): void {
@@ -1217,8 +1345,8 @@ export class ExportPanel {
       : losses.length === 1 && losses[0] === RGB_DEPTH_UNKNOWN_LOSS
         ? 'Unticked, the export is refused if the points read hold more than 8 bits of RGB detail.'
         : 'Unticked, the export is refused.';
-    this._spectralRow.classList.toggle('olv-hidden', losses.length === 0);
-    this._spectralHint.textContent = losses.length > 0 ? `${spectralLossSentence(losses)} ${outcome}` : '';
+    this._spectralRow.classList.toggle('olv-hidden', losses.length === 0 && this._spectralNamed === null);
+    this._spectralHint.textContent = losses.length > 0 ? `${spectralLossSentence(losses)} ${outcome}` : this._spectralNamed ?? '';
     return readsAgain && !this._skipsReread();
   }
 
@@ -1232,14 +1360,14 @@ export class ExportPanel {
       : cloudToSummary(this._cb.getCloud());
     // The class wrap preview means something only while LAS 1.2 would write a
     // classification the cloud has.
-    const legacyClasses =
-      info != null && this._format === 'las' && this._includeClass && info.classProvenance !== 'none';
+    const legacyClasses = info != null && this._writesLegacyClasses(info);
     // Snapshot BEFORE `_legacyClassWrap` runs below: a fresh attempt clears
     // this flag as part of starting itself, so reading it afterwards would
     // only ever see that fresh (unset) state, never the failure that made
     // THIS render happen.
     const wrapPreviewLoadFailed = legacyClasses && this._wrapPreviewFailed;
     const legacyClassWrap = legacyClasses ? this._legacyClassWrap(info.classification) : null;
+    this._syncApprovals(info, legacyClassWrap);
     // A LAS 1.2 box shows once a refusal names it, or the wrap box once the
     // preview does; a tick from another format or scan is cleared here.
     this._legacy.render(this._optInKey(), { writesClasses: legacyClasses, wrapPreviewed: legacyClassWrap != null });
@@ -1251,6 +1379,7 @@ export class ExportPanel {
       this._summaryNote.classList.add('olv-hidden');
       this._goScopeText = '';
       this._syncExportButton(null);
+      this._renderLosses(null, null);
       return;
     }
     const refusal = this._cb.pointExportRefusal?.() ?? null;
@@ -1262,6 +1391,7 @@ export class ExportPanel {
       this._summaryNote.className = 'olv-export-summary-note olv-hidden';
       this._goScopeText = formatLabel;
       this._syncExportButton(refusal);
+      this._renderLosses(null, null);
       return;
     }
     // An active clip limits what either export writes: the loaded points it
@@ -1330,6 +1460,7 @@ export class ExportPanel {
     this._clipEmpty = s.clipKeepsNone;
     this._goScopeText = lines.length > 0 ? `${formatLabel} · ${lines[0]}` : formatLabel;
     this._syncExportButton(crsBlock, rereads);
+    this._renderLosses(info, crsBlock, legacyClassWrap);
     this._summary.className = SUMMARY_CLASS;
     this._summaryNote.textContent = note ? note.message : '';
     this._summaryNote.className = note
@@ -2092,7 +2223,8 @@ export class ExportPanel {
     }
   }
 
-  private async _export(): Promise<void> {
+  /** Write the export, or with `checkOnly` list what it would lose and write nothing. */
+  private async _export(checkOnly = false): Promise<void> {
     if (this._busy) return;
     const refusal = this._cb.pointExportRefusal?.() ?? null;
     if (refusal) {
@@ -2179,7 +2311,13 @@ export class ExportPanel {
     const crsMode = this._crsMode;
     const sourceEpsg = parseEpsg(this._sourceEpsg);
     const includeClass = this._includeClass;
-    // A tick given for another format or scan is cleared before it is read.
+    // A tick given for another request is cleared before it is read.
+    const now = this._lossNow();
+    this._syncApprovals(now.info, now.wrap);
+    const losses = this._losses;
+    const lossKey = now.request?.key ?? '';
+    const lossPolicy = now.request ? losses?.policy(now.request, checkOnly) : undefined;
+    const saveList = !checkOnly && losses?.save === true;
     const optInKey = this._optInKey();
     const legacyAllowances = this._legacy.allowances(optInKey);
     // The reduced copy tick too: one given for another format or scan, with no
@@ -2197,6 +2335,7 @@ export class ExportPanel {
     this._busy = true;
     this._rail.setRunning(true);
     this._exportBtn.disabled = true;
+    this._renderSummary();
     showBusyScan(this._exportBtn, useFull ? 'Re-decoding…' : streamCrop ? 'Reading…' : 'Exporting…');
     try {
       let crop: Exclude<StreamCropOutcome, { refusal: string }> | null = null;
@@ -2265,7 +2404,7 @@ export class ExportPanel {
       // Without the full-resolution re-decode a reduced scan exports its display
       // sample; the file's provenance, its name and the status all say so.
       const displaySample = !useFull && !crop && this._cb.isReduced() ? displaySampleOf(sourceCloud) : null;
-      showBusyScan(this._exportBtn, 'Exporting…');
+      showBusyScan(this._exportBtn, checkOnly ? 'Checking…' : 'Exporting…');
       // A full-resolution re-decode reads the same File as the captured cloud.
       const { convertCloud, resolveExportDigests } = await loadConvertEngine();
       const digests = await resolveExportDigests({ key: digestKey, streamed: false }, resolvedSourceCrs);
@@ -2322,9 +2461,23 @@ export class ExportPanel {
         // Session hand edits live in the loaded codes only, so a re-read source never has them.
         classesHandEdited: !useFull && !crop && (this._cb.classesHandEdited?.() ?? false),
         createdAt: new Date(),
+        ...(lossPolicy ? { lossPolicy } : {}),
       };
       const { file, report } = convertCloud(cloud, options);
-      if (file) {
+      const sha256 = options.digests?.sourceSha256 ?? null;
+      // A check, and an export withheld for its losses, leave the full list in view.
+      if (losses && (report.checked || report.withheld)) {
+        losses.keep(lossKey, report, cloud.pointCount, sha256);
+        this._nameBoxes(optInKey, report);
+      }
+      const companion = (written: { filename: string; bytes: Uint8Array } | null): string => (saveList && losses ? losses.saveCompanion({
+        report, options, compression, sha256, file: written, sourcePoints: cloud.pointCount,
+        scope: scopeNote || (useFull ? 'Every point of the source file' : options.pointBasis ?? 'The loaded points'),
+      }) : '');
+      if (report.checked) {
+        const line = this._lossNow().request?.key === lossKey ? losses!.checkedLine(report) : 'The request changed during the check. Check again. Nothing was written.';
+        this._setStatus(line, report.losses?.length ? 'warn' : 'info');
+      } else if (file) {
         // Compress the written LAS to `.laz` or `.las.gz` when requested (binary LAS only).
         const isLas = format === 'las' || format === 'las14';
         let out = file;
@@ -2344,26 +2497,30 @@ export class ExportPanel {
         if ((format === 'xyz' || format === 'asc') && file.prj) {
           downloadBytes(file.filename.replace(/\.[^.]+$/, '.prj'), new TextEncoder().encode(file.prj), 'text/plain');
         }
+        const listNote = companion(out);
         const sampleNote = displaySample ? displaySampleStatus(displaySample, wholeFileReread) : '';
         const clipNote = scopeNote ? ` · ${scopeNote}` : '';
         const entries = notableEntries(report);
         const hasWarning = entries.some((l) => l.level === 'warn');
         this._setStatus(
           entries.length > 0
-            ? exportedLine(report.pointCount, entries.length, warningSummary(entries), `${sampleNote}${clipNote}`, report.crsNote)
-            : `Exported ${report.pointCount.toLocaleString('en-US')} points${sampleNote}${clipNote} · ${report.crsNote}`,
+            ? exportedLine(report.pointCount, entries.length, warningSummary(entries), `${sampleNote}${clipNote}`, report.crsNote) + listNote
+            : `Exported ${report.pointCount.toLocaleString('en-US')} points${sampleNote}${clipNote} · ${report.crsNote}${listNote}`,
           hasWarning || sampleNote ? 'warn' : 'info',
         );
         this._showNotes(conversionNotes(report));
+        const list = losses?.written(report, cloud.pointCount);
+        if (list) this._notes.append(list);
       } else {
         const err = report.log.find((l) => l.level === 'error');
         // The boxes a LAS 1.2 refusal names come into view, for the format and
         // scan it was given for; a change since then has cleared them.
-        if (err && format === 'las' && this._optInKey() === optInKey) {
-          this._legacy.noteRefusal(optInKey, err.message);
+        if (err && this._optInKey() === optInKey) {
+          if (format === 'las') this._legacy.noteRefusal(optInKey, err.message);
+          if (err.message.includes(`"${SPECTRAL_LOSS_OPT_IN}"`)) this._spectralNamed ??= 'Allows the values the last export was refused for. Unticked, the export is refused.';
           this._renderSummary();
         }
-        this._refuseFormat(err ? err.message : 'Export failed.');
+        this._refuseFormat((err ? err.message : 'Export failed.') + companion(null));
       }
     } catch (err) {
       // Offline, a converter that was never cached cannot load; say that plainly.
@@ -2374,6 +2531,7 @@ export class ExportPanel {
       this._rail.setRunning(false);
       this._exportBtn.disabled = this._clipEmpty;
       this._exportBtn.textContent = 'Export';
+      this._renderSummary();
     }
   }
 }

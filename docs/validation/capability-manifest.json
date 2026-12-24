@@ -547,6 +547,26 @@
         "text": "Remove the image layer"
       },
       "note": "Formats and limits: docs/supported-formats.md (GeoTIFF image layer) and docs/limitations.md. Tests: tests/geotiffRead.test.ts, tests/imageLayerPlacement.test.ts, tests/imageLayerService.test.ts, tests/imageReproject.test.ts, tests/imageLayerWiring.test.ts. The layer reads the georeferencing stored in the GeoTIFF; world files (.tfw) are not read. No claim register entry backs it yet."
+    },
+    {
+      "id": "export-loss-preflight",
+      "title": "Information loss list before a conversion or export",
+      "status": "preview",
+      "modules": [
+        "src/convert/lossDetails.ts",
+        "src/convert/lossPolicy.ts",
+        "src/convert/lossPreflight.ts",
+        "src/convert/lossText.ts",
+        "src/convert/lossReport.ts",
+        "src/ui/lossPreflight.ts",
+        "src/ui/export/exportLosses.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/ui/lossPreflight.ts",
+        "text": "Information loss (preview)"
+      },
+      "note": "Use: docs/usage.md (Information loss before a conversion). Tests: tests/lossDetails.test.ts, tests/lossPreflight.test.ts, tests/lossCoverage.test.ts, tests/lossReport.test.ts, tests/batchConverterLosses.test.ts, tests/exportPanelLosses.test.ts, tests/e2e/lossPreflight.spec.ts. The saved list is conversion-losses.json, format olv-conversion-losses, version 1. No claim register entry backs it yet."
     }
   ]
 }

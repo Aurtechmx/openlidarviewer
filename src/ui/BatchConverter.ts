@@ -7,14 +7,14 @@
  * and writes entirely client-side.
  *
  * UX shape (Gestalt: one grouped region per decision, top → bottom):
- *   Files  →  Output format  →  Coordinate system  →  Convert  →  Results
+ *   Files  →  Output format  →  Coordinate system  →  Information loss  →  Convert  →  Results
  * A single primary action ("Convert"); validation gates it with a plain-language
  * reason; each file is isolated so one failure never sinks the batch. The LAS
  * formats can be written as LAZ, compressed in a worker after each file.
  */
 
 import { pickerAccept } from './pickerAccept';
-import { announcePolite, el, optInRow } from './dom';
+import { announcePolite, el, optIn, optInRow } from './dom';
 import { buildTrack, trackDot } from './litTrack';
 import { converterSteps, fileStateAfter, FILE_STATE_WORD, type BatchFileState, type ConverterBlock } from './batchTrack';
 import { withoutFolders } from './DropZone';
@@ -24,7 +24,11 @@ import { formatByteSize as formatBytes } from '../io/formatByteSize';
 import { decodeFull } from '../convert/decodeFull';
 import { epsgFieldProblem, geocentricReprojectProblem, parseEpsgField, unresolvedReprojectProblem } from '../convert/epsg';
 import { SPECTRAL_LOSS_BATCH_HINT, SPECTRAL_LOSS_OPT_IN } from '../convert/spectralLoss';
-import { runBatch, summariseBatch, guardedBatchInput, type BatchInput, type BatchItemResult } from '../convert/convertRunner';
+import { runBatch, summariseBatch, guardedBatchInput, type BatchInput, type BatchItemResult, type BatchLossRun } from '../convert/convertRunner';
+import { HEADER_CHECK_BYTES, headerLosses, unreadLosses, type LossList } from '../convert/lossPreflight';
+import { isMaterial } from '../convert/lossDetails';
+import { lossReportFile, lossReportJson } from '../convert/lossReport';
+import { APPROVALS_CLEARED, lossFileList, LossPreflight, LOSS_SECTION_TITLE, type LossFileList } from './lossPreflight';
 import { conversionNotes } from './conversionNotes';
 import { memoryCeilingBytes } from '../io/loadPlan';
 import { createLas14Check, formatAfterLas14Block } from './las14Check';
@@ -57,6 +61,8 @@ export const BATCH_LAZ_HINT = 'Each LAS output is written as a .laz with LASzip 
 const DROP_TEXT = 'Drop point-cloud files here, or click to choose';
 /** Shown in the file field during a run, and announced when a change to the queue is refused. */
 export const QUEUE_LOCKED_REASON = 'The file list is locked until the conversion ends or you cancel it.';
+/** The points one source file covers in a batch, for the saved loss list. */
+const WHOLE_FILE_SCOPE = 'Every point of the source file';
 /** Shown in the file field until the next change, and announced, when a drop brings a folder. */
 export const FOLDER_REFUSED = 'A folder cannot be added. Add the scan files inside it.';
 
@@ -137,6 +143,18 @@ export class BatchConverter {
   // modal is dismissed, so closing mid-convert doesn't leave a decode running.
   private _abort?: AbortController;
 
+  private readonly _loss: LossPreflight;
+  /** The first bytes of each queued file, null while unread or when it has none to give. */
+  private readonly _heads = new WeakMap<BatchInput, ArrayBuffer>();
+  /** The loss list each queued file gave when it was read, and the request it was read for. */
+  private readonly _checked = new WeakMap<BatchInput, { readonly request: string; readonly list: LossList; readonly problem?: string }>();
+  /** Grows with every change to the queue, so a tick given for other files does not carry over. */
+  private _queueRevision = 0;
+  /** The request the ticked loss boxes were given for. */
+  private _approvedFor: string | null = null;
+  /** The boxes that allow a loss. */
+  private readonly _lossBoxes: HTMLInputElement[] = [];
+
   /** The step track under the title, redrawn with the dialog state. */
   private readonly _trackHost: HTMLElement = el('div', { className: 'olv-bc-track' });
   /** Where each queued file stands in the last run; empty before one. */
@@ -185,18 +203,31 @@ export class BatchConverter {
     const wrapLabel = el('label', { className: 'olv-export-fullres-label' });
     const wrapBox = el('input', { className: 'olv-export-fullres-box', type: 'checkbox' }) as HTMLInputElement;
     wrapBox.addEventListener('change', () => { this._allowClassWrap = wrapBox.checked; });
+    this._lossBoxes.push(wrapBox);
     wrapLabel.append(wrapBox, el('span', { text: LEGACY_CLASS_WRAP_OPT_IN }));
     this._wrapRow.append(wrapLabel, el('span', {
       className: 'olv-export-fullres-hint',
       text: 'LAS 1.2 keeps 5 bits of class, so 33 is written as 1 and 64 as 0. Unticked, a file with such classes is refused.',
     }));
     this._lazRow = optInRow(BATCH_LAZ_OPT_IN, BATCH_LAZ_HINT, (on) => { this._writeLaz = on; this._refresh(); });
-    this._returnRow = optInRow(LEGACY_RETURN_CLAMP_OPT_IN, LEGACY_RETURN_CLAMP_HINT, (on) => { this._allowReturnClamp = on; });
-    this._acquisitionRow = optInRow(LEGACY_ACQUISITION_LOSS_OPT_IN, LEGACY_ACQUISITION_LOSS_HINT, (on) => { this._allowAcquisitionLoss = on; });
-    this._reinterpretationRow = optInRow(LEGACY_CLASS_REINTERPRETATION_OPT_IN, LEGACY_CLASS_REINTERPRETATION_HINT, (on) => { this._allowReinterpretation = on; });
-    this._overlapRow = optInRow(LEGACY_OVERLAP_DROP_OPT_IN, LEGACY_OVERLAP_DROP_HINT, (on) => { this._allowOverlapDrop = on; });
-    const spectralRow = optInRow(SPECTRAL_LOSS_OPT_IN, SPECTRAL_LOSS_BATCH_HINT, (on) => { this._allowSpectralLoss = on; });
-    this._axisRow = optInRow(Y_UP_TO_Z_UP_OPT_IN, Y_UP_TO_Z_UP_HINT, (on) => { this._rotateYUp = on; });
+    // A box that allows a loss, kept so a changed request can untick it.
+    const allowLoss = (label: string, hint: string, onChange: (on: boolean) => void): HTMLElement => {
+      const { row, box } = optIn(label, hint, onChange);
+      this._lossBoxes.push(box);
+      return row;
+    };
+    this._returnRow = allowLoss(LEGACY_RETURN_CLAMP_OPT_IN, LEGACY_RETURN_CLAMP_HINT, (on) => { this._allowReturnClamp = on; });
+    this._acquisitionRow = allowLoss(LEGACY_ACQUISITION_LOSS_OPT_IN, LEGACY_ACQUISITION_LOSS_HINT, (on) => { this._allowAcquisitionLoss = on; });
+    this._reinterpretationRow = allowLoss(LEGACY_CLASS_REINTERPRETATION_OPT_IN, LEGACY_CLASS_REINTERPRETATION_HINT, (on) => { this._allowReinterpretation = on; });
+    this._overlapRow = allowLoss(LEGACY_OVERLAP_DROP_OPT_IN, LEGACY_OVERLAP_DROP_HINT, (on) => { this._allowOverlapDrop = on; });
+    const spectralRow = allowLoss(SPECTRAL_LOSS_OPT_IN, SPECTRAL_LOSS_BATCH_HINT, (on) => { this._allowSpectralLoss = on; });
+    this._loss = new LossPreflight({
+      onChange: () => this._refresh(),
+      onCheck: () => void this._check(),
+      checkLabel: 'Check files for losses',
+      checkTip: 'Read every queued file and count what this output changes. Nothing is written.',
+    });
+    this._axisRow = optInRow(Y_UP_TO_Z_UP_OPT_IN, Y_UP_TO_Z_UP_HINT, (on) => { this._rotateYUp = on; this._refresh(); });
     this._crsRow = el('div', { className: 'olv-bc-pills' });
     this._crsExtra = el('div', { className: 'olv-bc-crs-extra' });
     this._hint = el('p', { className: 'olv-bc-hint' });
@@ -230,6 +261,7 @@ export class BatchConverter {
         wrap.append(this._crsRow, this._crsExtra, this._axisRow);
         return wrap;
       })()),
+      this._section(LOSS_SECTION_TITLE, this._loss.element),
       (() => {
         const actions = el('div', { className: 'olv-bc-actions' });
         actions.append(this._convertBtn, this._hint);
@@ -356,16 +388,106 @@ export class BatchConverter {
       // multi-GB files no longer loads them all into memory at once. An
       // unreadable file now surfaces a per-file error at convert time instead of
       // silently vanishing here.
-      this._files.push(guardedBatchInput(f, singleFileCeilingBytes()));
+      const input = guardedBatchInput(f, singleFileCeilingBytes());
+      this._files.push(input);
+      void this._readHead(input);
     }
     this._queueChanged();
   }
 
   /** The queue gained or lost a file: every file waits again, and the list and the track follow. */
   private _queueChanged(): void {
+    this._queueRevision++;
     this._fileStates = [];
     this._renderFileList();
     this._refresh();
+  }
+
+  // ── information loss ────────────────────────────────────────────────────
+
+  /** Read the header of a queued file for its loss list; the points are not read. */
+  private async _readHead(input: BatchInput): Promise<void> {
+    const head = await input.head?.(HEADER_CHECK_BYTES).catch(() => null);
+    // The file may have left the queue while its header was read.
+    if (!head || !this._files.includes(input)) return;
+    this._heads.set(input, head);
+    this._showLosses();
+  }
+
+  /** The settings a loss list depends on. */
+  private _requestKey(): string {
+    const keep = this._crsMode === 'keep';
+    return JSON.stringify([
+      this._format, this._crsMode, keep ? null : parseEpsg(this._targetEpsg), this._crsMode === 'reproject' ? parseEpsg(this._sourceEpsg) : null, keep && this._rotateYUp,
+    ]);
+  }
+
+  /** The list of one file for the request as it stands: what reading it gave, else what its header says. */
+  private _lossListOf(input: BatchInput, request: string): LossFileList {
+    const checked = this._checked.get(input);
+    if (checked?.request === request) return { name: input.name, ...checked.list, ...(checked.problem ? { problem: checked.problem } : {}) };
+    const target = { format: this._format, crsMode: this._crsMode };
+    const head = this._heads.get(input);
+    return { name: input.name, ...(head ? headerLosses(head, target, input.sizeBytes) : unreadLosses(target)) };
+  }
+
+  private _showLosses(): void {
+    const request = this._requestKey();
+    this._loss.show(this._files.map((f) => this._lossListOf(f, request)));
+  }
+
+  /**
+   * Untick the boxes that allow a loss when anything they were ticked for has
+   * changed: the queue, the output settings, strict mode, or a list that
+   * reading the files gave.
+   */
+  private _syncApprovals(): void {
+    const request = this._requestKey();
+    const read = this._files.map((f) => this._checked.get(f)).map((c) => (c?.request === request ? c.list.details : null));
+    const key = JSON.stringify([this._queueRevision, request, this._writesLaz(), this._loss.strict, read]);
+    const before = this._approvedFor;
+    this._approvedFor = key;
+    if (before === null || before === key) return;
+    const ticked = this._lossBoxes.filter((b) => b.checked);
+    if (ticked.length === 0) return;
+    for (const box of ticked) box.checked = false;
+    this._allowClassWrap = this._allowReturnClamp = this._allowAcquisitionLoss = false;
+    this._allowReinterpretation = this._allowOverlapDrop = this._allowSpectralLoss = false;
+    this._loss.say(APPROVALS_CLEARED);
+  }
+
+  /** Keep the list a run read for `input`, for the request it ran with. */
+  private _keepList(input: BatchInput, request: string, r: BatchItemResult): void {
+    const problem = r.report.log.filter((l) => l.level === 'error').at(-1)?.message;
+    if (r.report.losses) {
+      this._checked.set(input, { request, list: { details: r.report.losses, basis: 'full', points: r.sourcePoints ?? null, sha256: r.sha256 } });
+    } else if (problem !== undefined) {
+      this._checked.set(input, { request, list: { details: [], basis: 'full', points: null }, problem });
+    }
+  }
+
+  /** Read every queued file and list what it would lose. Nothing is written. */
+  private async _check(): Promise<void> {
+    if (this._busy || !this._validate().ok) return;
+    const queue = [...this._files];
+    const request = this._requestKey();
+    this._loss.say('');
+    const run = await this._run(queue, 'checking', { strict: this._loss.strict, assessOnly: true });
+    if (!run) return;
+    run.results.forEach((r, i) => this._keepList(queue[i], request, r));
+    this._refresh();
+    if (run.fatal !== null) {
+      this._loss.say(`The check stopped: ${run.fatal}`);
+      return;
+    }
+    const lossy = run.results.filter((r) => r.report.losses?.some((d) => isMaterial(d) || d.certainty === 'pending')).length;
+    const unread = run.results.filter((r) => !r.report.losses).length;
+    const n = run.results.length;
+    this._loss.say([
+      n < queue.length ? `Stopped: ${n} of ${queue.length} files checked.` : `Checked ${n} file${n === 1 ? '' : 's'}.`,
+      `${lossy === 0 ? 'None' : lossy} with a change that cannot be undone or settled.`,
+      unread > 0 ? `${unread} could not be checked.` : '',
+    ].filter(Boolean).join(' '));
   }
 
   /**
@@ -380,7 +502,7 @@ export class BatchConverter {
     if (this._filePainted[i] === state) return;
     this._filePainted[i] = state;
     const row = this._fileRows[i];
-    const dot = trackDot(state === 'done' ? 'done' : state === 'failed' ? 'note' : 'later');
+    const dot = trackDot(state === 'done' ? 'done' : state === 'failed' || state === 'withheld' ? 'note' : 'later');
     // The file being converted has a steady ring: the pulse belongs to the track's own dot.
     if (state === 'running') dot.classList.add('is-here');
     const word = FILE_STATE_WORD[state];
@@ -594,6 +716,9 @@ export class BatchConverter {
   private _refresh(): void {
     const n = this._files.length;
     this._syncQueueLock();
+    if (!this._busy) this._syncApprovals();
+    this._showLosses();
+    this._loss.setState({ busy: this._busy, blocked: this._validate().ok ? null : this._validate().reason });
     if (this._busy) {
       this._drawTrack(undefined);
       // Running: the button stays enabled as the stop control. Its label is the
@@ -612,16 +737,8 @@ export class BatchConverter {
     this._hint.className = `olv-bc-hint${v.ok ? '' : ' is-blocked'}`;
   }
 
-  private async _convert(): Promise<void> {
-    if (this._busy || !this._validate().ok) return;
-    this._busy = true;
-    this._closedDuringRun = false;
-    this._produced = [];
-    this._results.replaceChildren();
-    this._resetFileStates();
-    this._refresh();
-
-    const options: ConvertOptions = {
+  private _options(): ConvertOptions {
+    return {
       format: this._format,
       crsMode: this._crsMode,
       targetEpsg: parseEpsg(this._targetEpsg),
@@ -635,67 +752,106 @@ export class BatchConverter {
       // Explicit only; a file with a CRS or a Z-up format refuses the rotation.
       axisHandling: this._rotateYUp && this._crsMode === 'keep' ? 'y-up-to-z-up' : 'preserve',
     };
+  }
 
+  /**
+   * Run the queue with the settings as they stand, holding the dialog until it
+   * ends. Null when the dialog was closed meanwhile: a late finish must not
+   * fill what close() released. The dialog is free again when this returns, and
+   * the caller draws the outcome.
+   */
+  private async _run(queue: readonly BatchInput[], verb: string, losses: BatchLossRun): Promise<{ results: BatchItemResult[]; fatal: string | null; aborted: boolean } | null> {
+    this._busy = true;
+    this._closedDuringRun = false;
+    this._resetFileStates();
+    this._refresh();
     this._abort = new AbortController();
     const signal = this._abort.signal;
-    const queued = this._files.length;
     let results: BatchItemResult[] = [];
-    let fatal: HTMLElement | null = null;
+    let fatal: string | null = null;
     try {
       results = await runBatch(
-        this._files,
-        options,
+        queue,
+        this._options(),
         decodeFull,
         (p) => {
           // The label doubles as the stop affordance while the batch runs.
-          this._convertBtn.textContent = `Cancel · converting ${p.index + 1}/${p.total}…`;
+          this._convertBtn.textContent = `Cancel · ${verb} ${p.index + 1}/${p.total}…`;
           this._fileStates[p.index] = fileStateAfter(p.phase);
           this._paintFileState(p.index);
         },
-        this._abort.signal,
+        signal,
         this._writesLaz() ? async (file) => (await loadLazWriter()).lazConvertedFile(file) : undefined,
+        losses,
       );
     } catch (err) {
-      fatal = el('p', { className: 'olv-bc-row-error', text: `Conversion stopped: ${err instanceof Error ? err.message : String(err)}` });
+      fatal = err instanceof Error ? err.message : String(err);
       // No output came back, so no row may say Converted.
       this._resetFileStates();
     } finally {
       this._abort = undefined;
     }
+    this._busy = false;
+    this._settleFileStates();
+    if (!this._closedDuringRun) return { results, fatal, aborted: signal.aborted };
+    this._closedDuringRun = false;
+    this._results.replaceChildren();
+    this._refresh();
+    return null;
+  }
 
-    if (this._closedDuringRun) {
-      // close() released the output; a late finish must not fill it again.
-      this._closedDuringRun = false;
-      this._busy = false;
-      this._settleFileStates();
-      this._results.replaceChildren();
-      this._refresh();
-      return;
-    }
+  private async _convert(): Promise<void> {
+    if (this._busy || !this._validate().ok) return;
+    this._produced = [];
+    this._results.replaceChildren();
+    const queue = [...this._files];
+    const request = this._requestKey();
+    // What the block shows for each file is what its conversion is held to.
+    const baselines = queue.map((f): LossList | null => {
+      const list = this._lossListOf(f, request);
+      return list.problem === undefined ? list : null;
+    });
+    const losses: BatchLossRun = { strict: this._loss.strict, baselines };
+    const options: ConvertOptions = { ...this._options(), lossPolicy: { strict: losses.strict } };
+    const compression = this._writesLaz() ? 'laz' : 'none';
+    const save = this._loss.save;
+    const run = await this._run(queue, 'converting', losses);
+    if (!run) return;
+    const { results } = run;
     this._produced = results.flatMap((r) => {
       const out: { filename: string; bytes: Uint8Array }[] = [];
       if (r.file) out.push({ filename: r.file.filename, bytes: r.file.bytes });
       if (r.sidecar) out.push({ filename: r.sidecar.filename, bytes: r.sidecar.bytes });
       return out;
     });
-    this._busy = false;
-    this._settleFileStates();
-    const unconverted = queued - results.length;
-    const stopped = signal.aborted && unconverted > 0
-      ? el('p', { className: 'olv-bc-stopped', text: `Stopped: ${unconverted} of ${queued} files not converted` })
+    const companion = save && results.length > 0
+      ? lossReportJson(results.map((r) => lossReportFile({
+        report: r.report, options, compression, sha256: r.sha256 ?? null, scope: WHOLE_FILE_SCOPE, sourcePoints: r.sourcePoints ?? null, file: r.file,
+      })), new Date())
       : null;
-    this._renderResults(results, fatal ?? stopped);
+    if (companion) this._produced.push(companion);
+    // A withheld file is reviewed from the list its reading gave.
+    results.forEach((r, i) => { if (r.report.withheld) this._keepList(queue[i], request, r); });
+    const unconverted = queue.length - results.length;
+    const stopped = run.fatal !== null
+      ? el('p', { className: 'olv-bc-row-error', text: `Conversion stopped: ${run.fatal}` })
+      : run.aborted && unconverted > 0
+        ? el('p', { className: 'olv-bc-stopped', text: `Stopped: ${unconverted} of ${queue.length} files not converted` })
+        : null;
+    this._renderResults(results, stopped, companion);
     this._refresh();
   }
 
-  private _renderResults(results: BatchItemResult[], stopped: HTMLElement | null = null): void {
+  private _renderResults(results: BatchItemResult[], stopped: HTMLElement | null = null, companion: ReturnType<typeof lossReportJson> | null = null): void {
     this._results.replaceChildren();
     if (stopped) this._results.append(stopped);
     if (results.length === 0) return;
 
     const sum = summariseBatch(results);
     const header = el('div', { className: 'olv-bc-results-head' });
-    const failedNote = sum.failed ? `, ${sum.failed} failed` : '';
+    const withheld = results.filter((r) => r.report.withheld).length;
+    const failed = sum.failed - withheld;
+    const failedNote = `${withheld ? `, ${withheld} withheld` : ''}${failed ? `, ${failed} failed` : ''}`;
     header.append(
       el('span', {
         className: 'olv-bc-results-summary',
@@ -732,7 +888,7 @@ export class BatchConverter {
       top.append(
         el('span', { className: 'olv-bc-row-icon', text: ok ? '●' : '▲' }),
         el('span', { className: 'olv-bc-row-name', text: r.source, title: r.source }),
-        el('span', { className: 'olv-bc-row-meta', text: ok ? `${r.report.pointCount.toLocaleString('en-US')} pts · ${r.report.crsNote}` : 'failed' }),
+        el('span', { className: 'olv-bc-row-meta', text: ok ? `${r.report.pointCount.toLocaleString('en-US')} pts · ${r.report.crsNote}` : r.report.withheld ? 'withheld' : 'failed' }),
       );
       if (ok && r.file) {
         const dl = el('button', {
@@ -746,6 +902,20 @@ export class BatchConverter {
       // Surface warnings/errors inline, near their source.
       const notes = conversionNotes(r.report);
       if (notes) row.append(notes);
+      if (r.report.losses && r.report.losses.length > 0) {
+        const list = lossFileList({ name: 'Information loss', details: r.report.losses, basis: 'full', points: r.sourcePoints ?? null }, false);
+        list.classList.add('olv-loss-results');
+        row.append(list);
+      }
+      this._results.append(row);
+    }
+    if (companion) {
+      const row = el('div', { className: 'olv-bc-row is-ok' });
+      const top = el('div', { className: 'olv-bc-row-top' });
+      const dl = el('button', { className: 'olv-bc-row-dl', text: 'Download', type: 'button', title: 'Download the list of changes for every file of this run.' });
+      dl.addEventListener('click', () => downloadBytes(companion.filename, companion.bytes, companion.mime));
+      top.append(el('span', { className: 'olv-bc-row-icon', text: '●' }), el('span', { className: 'olv-bc-row-name', text: companion.filename }), dl);
+      row.append(top);
       this._results.append(row);
     }
   }

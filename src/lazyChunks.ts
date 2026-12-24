@@ -455,6 +455,9 @@ export const loadLas14Availability = () => import('./convert/las14Availability')
  */
 export const loadLazWriter = () => import('./convert/lazWriteWorkerClient');
 
+/** Load the Export panel's information-loss block, when the panel is first shown. */
+export const loadExportLosses = () => import('./ui/export/exportLosses');
+
 /**
  * Load the LAZ compressor itself, for the LAZ export's in-thread fallback where
  * no worker can start. The worker path never loads it on the page.

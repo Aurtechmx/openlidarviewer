@@ -8,6 +8,8 @@
  */
 
 import type { ConversionEvent } from './conversionEvents';
+import type { LossDetail } from './lossDetails';
+import type { LossBlock, LossPolicy } from './lossPolicy';
 import type { ExportDigests } from '../science/exportDigestRecord';
 import type { TransformProvenance } from './transformProvenance';
 import type { CrsInfo } from '../io/crs';
@@ -187,6 +189,13 @@ export interface ConvertOptions {
    * `y-up-to-z-up` is the explicit rotation for a local Y-up model.
    */
   readonly axisHandling?: AxisHandling;
+  /**
+   * Information-loss checks (`lossPolicy.ts`). Present: the report lists every
+   * change as data, and the checks can withhold the file before its bytes are
+   * made. Absent: neither happens. It never allows a loss the options above
+   * refuse.
+   */
+  readonly lossPolicy?: LossPolicy | null;
 }
 
 /**
@@ -260,6 +269,17 @@ export interface ConvertReport {
    * file's text area all come from this list.
    */
   readonly events?: ReadonlyArray<ConversionEvent>;
+  /**
+   * Every change with its field, count and certainty, when the request had a
+   * `lossPolicy` and the conversion got as far as the write.
+   */
+  readonly losses?: ReadonlyArray<LossDetail>;
+  /** Why the information-loss checks withheld the file; absent when they did not. */
+  readonly withheld?: ReadonlyArray<LossBlock>;
+  /** The provenance record inside the file had no room for every line; present with `losses`. */
+  readonly recordTrimmed?: { readonly eventsOmitted: number };
+  /** The file was only checked, as the request asked: nothing was written and nothing failed. */
+  readonly checked?: true;
   /**
    * Machine-readable provenance of the coordinate transform, present only in
    * `reproject` mode (the sole mode that runs `reprojectGlobal`) and on every

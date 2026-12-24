@@ -12,6 +12,10 @@ import {
   describeLoss,
   LEGACY_MAX_CLASS,
 } from '../src/lasSemantics';
+import { convertCloud } from '../src/convert/convertCloud';
+import { loadLas } from '../src/io/loadLas';
+import type { PointCloud } from '../src/model/PointCloud';
+import { buildLas, readLas } from './helpers/rawLas';
 
 describe('which codes the legacy field can hold', () => {
   it('accepts 0 through 31', () => {
@@ -73,5 +77,58 @@ describe('the wrap is silent, which is the danger', () => {
     const text = describeLoss(inspectLegacyConversion([33, 64, 255]), 6);
     expect(text).toContain('classes 33 (Reserved), 64 (User Definable), 255 (User Definable)');
     expect(text).not.toMatch(/\(\w[\w ]*\(\d+\)\)/); // never "64 (User Definable (64))"
+  });
+});
+
+describe('the listed losses of a legacy write', () => {
+  const points = [{ cls: 66, flags: 8 }, { cls: 2 }, { cls: 10 }];
+  const LIST = { lossPolicy: {} } as const;
+  const decode = async (): Promise<PointCloud> => {
+    const b = buildLas({ version: '1.4', pdrf: 6, points });
+    return loadLas(b.slice().buffer as ArrayBuffer, 'las', 's.las', 1, undefined, true);
+  };
+  const ALLOW = { allowLegacyClassWrap: true, allowLegacyClassReinterpretation: true, allowLegacyOverlapDrop: true } as const;
+
+  it('counts the wrapped, reinterpreted and unflagged points of a file that was written', async () => {
+    const { file, report } = convertCloud(await decode(), { format: 'las', ...ALLOW, ...LIST });
+    const at = (code: string) => report.losses!.find((d) => d.fieldCode === code);
+    expect(at('classification.codes.wrapped')).toMatchObject({ count: 1, kind: 'clipped', requiresApproval: true });
+    expect(at('classification.meaning.class-10')).toMatchObject({ count: 1, kind: 'reinterpreted', requiresApproval: true });
+    expect(at('classification.overlap-flag.omitted')).toMatchObject({ count: 1, kind: 'dropped', requiresApproval: true });
+    expect(readLas(file!.bytes).cls).toEqual([66 & 0x1f, 2, 10]);
+  });
+
+  it('refuses the same file for a missing approval with the same words as a request without a list', async () => {
+    const cloud = await decode();
+    const plain = convertCloud(cloud, { format: 'las' });
+    const listed = convertCloud(cloud, { format: 'las', ...LIST });
+    expect(listed.file).toBeNull();
+    expect(listed.report.log).toEqual(plain.report.log);
+  });
+
+  it('lists every loss at once in a check, writes nothing and allows nothing', async () => {
+    const { file, report } = convertCloud(await decode(), { format: 'las', lossPolicy: { assessOnly: true } });
+    expect(file).toBeNull();
+    expect(report.checked).toBe(true);
+    expect(report.log.some((l) => l.level === 'error')).toBe(false);
+    expect(report.losses!.filter((d) => d.requiresApproval).map((d) => d.fieldCode).sort()).toEqual([
+      'classification.codes.wrapped', 'classification.meaning.class-10', 'classification.overlap-flag.omitted',
+    ]);
+  });
+
+  it('withholds an approved write in strict mode, and the LAS 1.4 target passes', async () => {
+    const cloud = await decode();
+    const strict = convertCloud(cloud, { format: 'las', ...ALLOW, lossPolicy: { strict: true } });
+    expect(strict.file).toBeNull();
+    expect(strict.report.withheld!.map((b) => b.code)).toEqual(['loss.strict', 'loss.strict', 'loss.strict']);
+    expect(convertCloud(cloud, { format: 'las14', lossPolicy: { strict: true } }).file).not.toBeNull();
+  });
+
+  it('keeps an unsupported frame refused whatever the loss options say', async () => {
+    const cloud = await decode();
+    const { file, report } = convertCloud(cloud, { format: 'las', crsMode: 'reproject', sourceEpsg: 4978, targetEpsg: 32612, ...ALLOW, lossPolicy: { strict: false } });
+    expect(file).toBeNull();
+    expect(report.withheld).toBeUndefined();
+    expect(report.log.at(-1)!.message).toMatch(/geocentric/i);
   });
 });

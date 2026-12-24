@@ -468,13 +468,13 @@
     "components": []
   },
   "context": {
-    "filesScanned": 1538,
+    "filesScanned": 1547,
     "inlineTypeOnlyImports": 4,
     "note": "inlineTypeOnlyImports counts declarations whose named bindings are all inline `type` specifiers. Under verbatimModuleSyntax the declaration survives as `import {} from \"x\"`, a module load with no binding, so it is counted as a runtime edge above.",
     "topFanIn": [
       {
         "file": "src/ui/dom.ts",
-        "importers": 126
+        "importers": 128
       },
       {
         "file": "src/io/loadErrors.ts",
@@ -489,12 +489,12 @@
         "importers": 52
       },
       {
-        "file": "src/model/sourceCredit.ts",
+        "file": "src/model/PointCloud.ts",
         "importers": 40
       },
       {
-        "file": "src/model/PointCloud.ts",
-        "importers": 39
+        "file": "src/model/sourceCredit.ts",
+        "importers": 40
       },
       {
         "file": "src/geo/SpatialContext.ts",
@@ -502,7 +502,7 @@
       },
       {
         "file": "src/export/safeText.ts",
-        "importers": 31
+        "importers": 32
       },
       {
         "file": "src/ui/Modal.ts",
@@ -514,7 +514,7 @@
       },
       {
         "file": "src/io/truncation.ts",
-        "importers": 27
+        "importers": 28
       },
       {
         "file": "src/model/pointFrames.ts",

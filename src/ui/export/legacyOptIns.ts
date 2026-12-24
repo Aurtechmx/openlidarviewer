@@ -2,9 +2,9 @@
  * legacyOptIns.ts
  *
  * The Export panel's LAS 1.2 opt-in boxes. Each allows one loss the LAS 1.2
- * write refuses by default. A box is shown once a refusal for the open format
- * and scan names it, so the user can tick it and export again, and the class
- * wrap box also while the live preview names it. A tick allows the loss for
+ * write refuses by default. A box is shown once a refusal or a check for the
+ * open format and scan names it, so the user can tick it and export again, and
+ * the class wrap box also while the live preview names it. A tick allows the loss for
  * that format and scan only: when either changes, every box is cleared and
  * hidden again.
  */
@@ -31,7 +31,8 @@ type LegacyAllowances = Required<Pick<ConvertOptions,
   | 'allowLegacyClassReinterpretation'
   | 'allowLegacyOverlapDrop'>>;
 
-type Flag = keyof LegacyAllowances;
+export type LegacyFlag = keyof LegacyAllowances;
+type Flag = LegacyFlag;
 
 interface OptIn {
   readonly flag: Flag;
@@ -90,15 +91,28 @@ export class LegacyOptIns {
   sync(key: string): void {
     if (key === this._for) return;
     this._for = key;
-    this._ticked.clear();
     this._named.clear();
+    this.clearTicks();
+  }
+
+  /** Untick every box, keeping the named ones in view. True when one was ticked. */
+  clearTicks(): boolean {
+    const any = this._ticked.size > 0;
+    this._ticked.clear();
     for (const box of this._boxes.values()) box.checked = false;
+    return any;
   }
 
   /** Keep in view each box a LAS 1.2 refusal for `key` names. */
   noteRefusal(key: string, message: string): void {
     this.sync(key);
     for (const o of OPT_INS) if (message.includes(`"${o.label}"`)) this._named.add(o.flag);
+  }
+
+  /** Keep in view the boxes of `flags`, which a check for `key` found needed. */
+  noteFlags(key: string, flags: readonly LegacyFlag[]): void {
+    this.sync(key);
+    for (const flag of flags) this._named.add(flag);
   }
 
   /**

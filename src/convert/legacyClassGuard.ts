@@ -47,6 +47,8 @@ export interface LegacyClassWrapNote {
   readonly refusal: string;
   /** The warning logged when it is. */
   readonly warning: string;
+  /** Points whose class would wrap. */
+  readonly points: number;
 }
 
 /**
@@ -100,7 +102,7 @@ export function previewLegacyClassWrap(
 ): LegacyClassWrapNote | null {
   const wrap = countLegacyClassWrap(classification);
   if (wrap.points === 0) return null;
-  return { refusal: legacyClassWrapRefusal(wrap), warning: legacyClassWrapWarning(wrap.points) };
+  return { refusal: legacyClassWrapRefusal(wrap), warning: legacyClassWrapWarning(wrap.points), points: wrap.points };
 }
 
 /*

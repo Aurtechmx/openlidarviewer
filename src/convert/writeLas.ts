@@ -234,6 +234,11 @@ function horizontalUnit(opts: WriteLasOptions, epsg: number | null): number | 'd
 
 const COMPOUND_ROOT = /^(COMPD_CS|COMPOUNDCRS)\s*\[/i;
 
+/** True for a source WKT that LAS 1.4 writes as it is, its vertical part included. */
+export function isCompoundSourceWkt(wkt: string | null | undefined): boolean {
+  return isUsableWkt(wkt) && COMPOUND_ROOT.test(wkt.trim());
+}
+
 const LAS12_ALTERNATIVE = ' Choose LAS 1.2, which records it as GeoTIFF keys.';
 
 /**
@@ -409,7 +414,7 @@ export function lasGeneratingSoftware(): string {
  * coordinate overflow regardless of CRS guess or dataset size (LAS stores
  * X/Y/Z as signed int32, max ≈ 2.147e9; we keep a safety margin at 2.0e9).
  */
-function deriveQuantisation(
+export function deriveQuantisation(
   g: GlobalPoints,
   geo: boolean,
   wantScale?: [number, number, number],

@@ -104,7 +104,7 @@ The 1 GiB cap is about 35,791,394 points for 30-byte records. A refused or faile
 
 A LAZ export writes the LAS file the same choices make and compresses its point records with LASzip, in chunks of 50,000 points. The header fields, the CRS records and the extra-bytes description are the LAS file's, with the point format marked compressed and a `laszip encoded` VLR added. Point formats 0 to 3 are written with the LASzip point-wise compressor and formats 6 to 8 with the layered one. A LAS 1.4 file's long WKT EVLR follows the chunk table. In the batch converter, tick Write LAZ (.laz) to write each LAS output as LAZ.
 
-LAS 1.2 holds less than LAS 1.4. When a LAS 1.2 write would lose information, the export is refused and names the checkbox that allows each loss. Each box appears once a refusal names it, and the ticks clear when you change the format or the scan.
+LAS 1.2 holds less than LAS 1.4. When a LAS 1.2 write would lose information, the export is refused and names the checkbox that allows each loss. Each box appears once a refusal or a check names it. The ticks clear when you change the scan, its classes, the format, the source or output coordinate system, the clip or another option the file depends on, and when the list of losses changes (see [Information loss before a conversion](usage.md#information-loss-before-a-conversion)).
 
 | Loss | Checkbox |
 |---|---|
