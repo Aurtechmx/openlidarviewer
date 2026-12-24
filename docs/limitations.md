@@ -208,9 +208,11 @@ memory streams from disk; it replaces an open stream but keeps the static
 layers.
 
 A tile that fails to load is tried up to four times, with a growing wait between
-attempts. After that it stays missing until the dataset is opened again, so a
-lost connection can leave gaps. Copy view link is off while a streamed scan is
-shown.
+attempts. After that it stays missing until Retry missing tiles is pressed in the
+streaming panel or the browser reports that it is back online; each gives it four
+more tries. The same retry reads again the COPC and EPT hierarchy pages that did
+not load. A tileset with a `tileset.json` or subtree file that does not load is
+not opened. Copy view link is off while a streamed scan is shown.
 
 Analyse this area reads a COPC scan only, open alone, in a projected CRS with a
 known length unit and not on Web Mercator, World Mercator, PDC Mercator or
@@ -272,7 +274,9 @@ copies counted. A layer whose copy reprojected for a new scan CRS would pass
 that is hidden with the reason. A layer opened in the scan's CRS and decoded
 above 8,388,608 pixels is not reprojected when the scan's CRS changes; remove
 it and open it again.
-16-bit and floating-point images are stretched for display only. The image file
+16-bit and floating-point images are stretched for display only. An overview
+made before an internal mask was added can hold values from under the mask in
+the pixels at its edge, and those values count in the stretch. The image file
 is not stored in a session, and a review package carries it only up to 512 MiB.
 See
 [supported-formats.md](supported-formats.md#geotiff-image-layer).
@@ -747,7 +751,12 @@ the cell that contains it, with no interpolation and no datum or unit
 conversion. Only
 independent checkpoints enter the figures, which need at least 20 with a
 height, pooled and per stratum. A checkpoint over a cell with no height lowers
-the share within tolerance. The pooled figures include checkpoints on
+the share within tolerance. No share is given when the accuracy figure is
+refused because an ID repeats, is also listed with another usage, or is on a
+line whose usage cannot be read. That check covers the IDs of independent
+checkpoints with a height; one over a cell with no height that is also listed as
+control still counts in the share. The file needs a header row and decimals
+written with a point; one whose first line holds values is refused. The pooled figures include checkpoints on
 interpolated cells, whose differences describe the interpolation as well as the
 ground. Each row says which kind of cell it is, and the dialog also shows a
 figure over measured cells only when it has at least 20 checkpoints; that

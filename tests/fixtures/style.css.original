@@ -9742,6 +9742,9 @@ body.olv-cvd .olv-di-confidence-chip[data-band="red"]     { background: #d55e00;
 .olv-bc-file-size { font-size: var(--text-xs); color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .olv-bc-file-del { background: none; border: none; color: var(--text-faint); cursor: pointer; font-size: var(--text-xs); padding: var(--space-xs); border-radius: var(--radius-xs); }
 .olv-bc-file-del:hover { color: var(--rating-weak); }
+/* A run holds the queue: the field states why, and the remove buttons refuse. */
+.olv-bc-drop.is-locked { cursor: not-allowed; }
+.olv-bc-file-del[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
 
 /* Pill groups: each `.olv-bc-pill` is drawn as a `.olv-chip` (40-inspector.css). */
 .olv-bc-pills { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
