@@ -92,7 +92,7 @@ describe('the Streaming panel Extent row', () => {
   it('shows the foot scan in metres, matching the spacing row beneath it', async () => {
     const { StreamingPanel } = await import('../src/ui/StreamingPanel');
     const panel = new StreamingPanel({
-      onColorMode() {}, onQuality() {}, onPauseToggle() {}, onClearCache() {}, onGradeFullCloud() {}, onCancelGrade() {},
+      onColorMode() {}, onQuality() {}, onPauseToggle() {}, onClearCache() {}, onRetryMissing() {}, onGradeFullCloud() {}, onCancelGrade() {},
     });
     panel.setSummary({ fileName: 'survey.copc.laz', pointFormat: 6, sourcePoints: 10, width: W, depth: D, height: H, spacing: 36.371, octreeDepth: 2, nodeCount: 3, format: 'copc', crs: OREGON_FT });
     const root = panel.element as unknown as FakeEl;

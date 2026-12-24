@@ -28,7 +28,7 @@
 import { StreamingNodeStore } from './StreamingNodeStore';
 import { MAX_HIERARCHY_NODES } from './StreamingOctree';
 import type { StreamingNode } from './StreamingNode';
-import type { StreamingOctreeView } from './StreamingSource';
+import type { HierarchyPageGaps, StreamingOctreeView } from './StreamingSource';
 import type { Box6, StreamingNodeRecord, VoxelKey } from '../../io/copc/copcTypes';
 import {
   eptChildKeys,
@@ -90,6 +90,11 @@ export class EptOctree implements StreamingOctreeView {
   // budget and a later `continueHierarchy` picks up from exactly where it left.
   private _frontier: EptKey[] | null = null;
   private _filesLoaded = 0;
+  /** Files that did not load or parse, by id, with the error each recorded. */
+  private readonly _failedFiles = new Map<string, { key: EptKey; error: string }>();
+  /** Failed files put back on the frontier and not read again yet. */
+  private readonly _retryingFiles = new Set<string>();
+  private _walking = false;
   /**
    * Total-node ceiling. The same 2,000,000 the COPC octree enforces: the file
    * count cap alone (4096 files) still admits tens of millions of entries, each
@@ -175,7 +180,55 @@ export class EptOctree implements StreamingOctreeView {
    * cloud refines from coarse to full detail in the background.
    */
   async continueHierarchy(signal?: AbortSignal): Promise<void> {
-    await this._walkHierarchy(MAX_HIERARCHY_FILES, signal);
+    await this._walkHierarchy(MAX_HIERARCHY_FILES, signal, false);
+  }
+
+  /** The files that did not load; see {@link HierarchyPageGaps}. */
+  pageGaps(): HierarchyPageGaps {
+    return { missing: this._failedFiles.size, retrying: this._retryingFiles.size };
+  }
+
+  /**
+   * Read the files that did not load once more, and whatever they lead to. A
+   * file that fails again, or that contradicts the nodes already read, is
+   * missing again. The background walk, when one is
+   * still running, takes them up; otherwise this starts one. Throws the abort
+   * reason when `signal` aborts.
+   */
+  async retryMissingPages(signal: AbortSignal): Promise<void> {
+    if (signal.aborted || this._failedFiles.size === 0) return;
+    this._frontier ??= [];
+    for (const [id, { key, error }] of this._failedFiles) {
+      this._frontier.push(key);
+      this._retryingFiles.add(id);
+      const at = this._errors.indexOf(error);
+      if (at >= 0) this._errors.splice(at, 1);
+    }
+    this._failedFiles.clear();
+    this._fullyLoaded = false;
+    if (!this._walking) await this._walkHierarchy(MAX_HIERARCHY_FILES, signal, false);
+  }
+
+  /** Record a file that did not load or parse, so a retry can read it again. */
+  private _noteFailedFile(id: string, key: EptKey, what: 'fetch' | 'parse' | 'ingest', err: unknown): void {
+    const error = `EPT hierarchy ${what} failed at ${id}: ${err instanceof Error ? err.message : String(err)}`;
+    this._errors.push(error);
+    this._failedFiles.set(id, { key, error });
+  }
+
+  /**
+   * One walk at a time; see {@link _walkFiles}. While opening, a file that
+   * contradicts the nodes already read throws, which refuses the dataset. In an
+   * open scan it is a file that did not load.
+   */
+  private async _walkHierarchy(fileBudget: number, signal?: AbortSignal, opening = true): Promise<void> {
+    if (this._fullyLoaded) return;
+    this._walking = true;
+    try {
+      await this._walkFiles(fileBudget, signal, opening);
+    } finally {
+      this._walking = false;
+    }
   }
 
   /**
@@ -189,8 +242,7 @@ export class EptOctree implements StreamingOctreeView {
    * wave, so serialising dominated first paint. Fetching a wave 8 at a time
    * (the USGS object-store endpoints speak HTTP/2) brings each wave to roughly one RTT.
    */
-  private async _walkHierarchy(fileBudget: number, signal?: AbortSignal): Promise<void> {
-    if (this._fullyLoaded) return;
+  private async _walkFiles(fileBudget: number, signal: AbortSignal | undefined, opening: boolean): Promise<void> {
     this._frontier ??= [{ d: 0, x: 0, y: 0, z: 0 }];
     const cap = Math.min(fileBudget, MAX_HIERARCHY_FILES);
     const PER_WAVE_CONCURRENCY = 8;
@@ -209,27 +261,24 @@ export class EptOctree implements StreamingOctreeView {
 
       // Fetch the wave in fixed-concurrency batches. A failure within a batch
       // doesn't abort the rest of the wave — it accumulates in `_errors`.
-      const fetched: { fileId: string; text: string }[] = [];
+      // Failures are recorded together with the frontier update below, so a
+      // retry asked for while a wave is in flight never loses a file.
+      type Read = { fileId: string; key: EptKey; text: string } | { fileId: string; key: EptKey; err: unknown };
+      const reads: Read[] = [];
       for (let i = 0; i < toFetch.length; i += PER_WAVE_CONCURRENCY) {
         const batch = toFetch.slice(i, i + PER_WAVE_CONCURRENCY);
         const results = await Promise.all(
-          batch.map(async (fileKey): Promise<{ fileId: string; text: string } | null> => {
-            if (signal?.aborted) return null;
-            const fileId = eptKeyToString(fileKey);
+          batch.map(async (key): Promise<Read> => {
+            const fileId = eptKeyToString(key);
             try {
-              const text = await this._fetcher(fileKey, signal);
-              return { fileId, text };
+              if (signal?.aborted) throw hierarchyAbortError(signal);
+              return { fileId, key, text: await this._fetcher(key, signal) };
             } catch (err) {
-              this._errors.push(
-                `EPT hierarchy fetch failed at ${fileId}: ${
-                  err instanceof Error ? err.message : String(err)
-                }`,
-              );
-              return null;
+              return { fileId, key, err };
             }
           }),
         );
-        for (const r of results) if (r) fetched.push(r);
+        reads.push(...results);
         if (signal?.aborted) throw hierarchyAbortError(signal);
       }
 
@@ -240,16 +289,18 @@ export class EptOctree implements StreamingOctreeView {
       const next: EptKey[] = [];
       const ingested: string[] = [];
       let capped = false;
-      for (const { fileId, text } of fetched) {
+      for (const read of reads) {
+        const { fileId, key } = read;
+        this._retryingFiles.delete(fileId);
+        if ('err' in read) {
+          this._noteFailedFile(fileId, key, 'fetch', read.err);
+          continue;
+        }
         let parsed;
         try {
-          parsed = parseHierarchyFile(text);
+          parsed = parseHierarchyFile(read.text);
         } catch (err) {
-          this._errors.push(
-            `EPT hierarchy parse failed at ${fileId}: ${
-              err instanceof Error ? err.message : String(err)
-            }`,
-          );
+          this._noteFailedFile(fileId, key, 'parse', err);
           continue;
         }
         if (this.store.size + parsed.nodes.length > this._maxNodes) {
@@ -261,20 +312,26 @@ export class EptOctree implements StreamingOctreeView {
           this._onNotice?.(this._capNotice);
           break;
         }
-        this._loadedFiles.add(fileId);
-        this._filesLoaded++;
         // NODE entries become nodes; link entries (`value === -1`) name the next
         // sub-file to fetch — not nodes themselves.
-        for (const entry of parsed.nodes) {
-          const id = this._ingestNode(entry);
-          if (id) ingested.push(id);
+        try {
+          for (const entry of parsed.nodes) {
+            const id = this._ingestNode(entry);
+            if (id) ingested.push(id);
+          }
+        } catch (err) {
+          if (opening) throw err;
+          this._noteFailedFile(fileId, key, 'ingest', err);
+          continue;
         }
+        this._loadedFiles.add(fileId);
+        this._filesLoaded++;
         for (const link of parsed.links) next.push(link.key);
       }
       this._linkToParents(ingested);
       if (capped) {
         // Nothing past the ceiling is fetched: drop the frontier so the walk ends.
-        this._frontier = [];
+        this._dropFrontier();
         break;
       }
 
@@ -298,12 +355,19 @@ export class EptOctree implements StreamingOctreeView {
 
     if (this._filesLoaded >= MAX_HIERARCHY_FILES && this._frontier.length > 0) {
       this._errors.push(`EPT hierarchy exceeded ${MAX_HIERARCHY_FILES} files: stopped`);
-      this._frontier = [];
+      this._dropFrontier();
     }
     if (this._frontier.length === 0) {
       this._fullyLoaded = true;
       this._reconcilePointCount();
     }
+  }
+
+  /** A ceiling ended the walk: no file is read after it, a failed one included. */
+  private _dropFrontier(): void {
+    this._frontier = [];
+    this._failedFiles.clear();
+    this._retryingFiles.clear();
   }
 
   /**
@@ -332,7 +396,10 @@ export class EptOctree implements StreamingOctreeView {
     }
   }
 
-  /** Add one EPT hierarchy node to the store as a {@link StreamingNodeRecord}. */
+  /**
+   * Add one EPT hierarchy node to the store as a {@link StreamingNodeRecord}.
+   * Returns its id when it is new there, so a file read twice links no child twice.
+   */
   private _ingestNode(entry: EptHierarchyEntry): string | undefined {
     // Practical-depth guard. EPT keys are 32-bit signed; at d >= 31 the
     // `x >> 1` parent-key arithmetic wraps into negative space and parent
@@ -360,8 +427,9 @@ export class EptOctree implements StreamingOctreeView {
       spacing: this._spacingForDepth(entry.key.d),
       parentId: this._parentIdOf(entry.key),
     };
+    const known = this.store.has(record.id);
     this.store.add(record);
-    return record.id;
+    return known ? undefined : record.id;
   }
 
   /** EPT D-X-Y-Z address → COPC-style {depth,x,y,z} VoxelKey (identical shape). */

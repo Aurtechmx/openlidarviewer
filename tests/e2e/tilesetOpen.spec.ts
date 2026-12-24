@@ -33,12 +33,21 @@ import { openAnalysePage } from './helpers';
 
 /** Serve one or more synthetic datasets, and record every URL the page asks for. */
 async function serveTilesets(page: Page, ...scenes: TilesetScene[]): Promise<string[]> {
+  return serveTilesetsUnless(() => false, page, ...scenes);
+}
+
+/** As {@link serveTilesets}, answering 404 for each URL `missing` names at the time. */
+async function serveTilesetsUnless(
+  missing: (url: string) => boolean,
+  page: Page,
+  ...scenes: TilesetScene[]
+): Promise<string[]> {
   const files = new Map(scenes.flatMap((scene) => [...scene.files]));
   const requested: string[] = [];
   await page.route(`**://${new URL(TILESET_ORIGIN).host}/**`, async (route) => {
     const url = route.request().url();
     requested.push(url);
-    const file = files.get(url);
+    const file = missing(url) ? undefined : files.get(url);
     // A 404 rather than an abort: a dataset that names a body this scene does
     // not serve should fail the way a real host fails, not as a network error.
     if (!file) return route.fulfill({ status: 404, body: 'not found' });
@@ -378,4 +387,46 @@ test.describe('3D Tiles — opening a tileset from a URL', () => {
     );
     await expect(notice).toContainText('so the scene keeps one colour meaning');
   });
+
+  for (const how of ['the keyboard', 'the browser coming back online'] as const) {
+    test(`loads the tiles that could not load after a retry from ${how}`, async ({ page, context }) => {
+      test.setTimeout(90_000);
+      const scene = boxTileset();
+      let down = true;
+      const requested = await serveTilesetsUnless((url) => down && url.endsWith('.pnts'), page, scene);
+      await openTilesetUrl(page, scene);
+      await expectAttached(page);
+
+      const panel = page.locator('.olv-streaming-panel');
+      const retry = panel.getByRole('button', { name: 'Retry missing tiles' });
+      await expect(retry).toBeVisible({ timeout: 40_000 });
+      const phase = panel.locator('.olv-streaming-phase');
+      await expect(phase).toContainText('Current view incomplete', { timeout: 40_000 });
+      await expect(panel.getByRole('status').filter({ hasText: /^\d+ tiles? could not load\.$/ })).toBeVisible();
+
+      // Four downloads of a tile at most, and none after that until the retry.
+      // A tile that left the view first may have had fewer.
+      const reads = (): number[] => scene.tileUrls.map((url) => requested.filter((r) => r === url).length);
+      await page.waitForTimeout(6_000);
+      const before = reads();
+      expect(Math.max(...before)).toBe(4);
+      await page.waitForTimeout(3_000);
+      expect(reads()).toEqual(before);
+
+      down = false;
+      if (how === 'the keyboard') {
+        await retry.focus();
+        await page.keyboard.press('Enter');
+        await expect(phase).toBeFocused();
+      } else {
+        await context.setOffline(true);
+        await context.setOffline(false);
+      }
+      await expect(phase).toHaveText('Current view ready', { timeout: 40_000 });
+      await expect(retry).toBeHidden();
+      await expect(streamingRow(page, 'Points')).toContainText(/[1-9]\d* \/ Unknown/);
+      // One more download was enough for each tile that had used up its tries.
+      before.forEach((n, tile) => { if (n === 4) expect(reads()[tile]).toBe(5); });
+    });
+  }
 });

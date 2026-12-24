@@ -86,6 +86,17 @@ export interface StreamingOctreeView {
  */
 export type NodeDecodeMetadata = ChunkDecodeMetadata | PntsDecodeMetadata;
 
+/**
+ * Hierarchy pages (COPC) or files (EPT) that did not load. The nodes they index
+ * are unknown, so no node count includes them.
+ */
+export interface HierarchyPageGaps {
+  /** Failed, and not being read again. */
+  readonly missing: number;
+  /** Failed, and being read again. */
+  readonly retrying: number;
+}
+
 /** The on-disk format a streaming source is backed by. */
 export type StreamingSourceKind = 'copc' | 'ept' | 'tiles' | '3dtiles';
 
@@ -235,6 +246,17 @@ export interface StreamingSource {
 
   /** Live node counts by lifecycle state. */
   counts(): NodeCounts;
+  /**
+   * The hierarchy pages that did not load. Absent on a source that reads its
+   * whole index to open, or refuses to open: a tileset with a `tileset.json`
+   * or subtree it cannot read never becomes a source.
+   */
+  hierarchyPageGaps?(): HierarchyPageGaps;
+  /**
+   * Read the missing hierarchy pages again, once. Does nothing when none is
+   * missing or the source is closed, and never rejects.
+   */
+  retryHierarchyPages?(): Promise<void>;
   /** The deepest octree level the hierarchy has revealed. */
   maxDepth(): number;
   /**

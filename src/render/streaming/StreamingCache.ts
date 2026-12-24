@@ -91,6 +91,14 @@ export class CompressedChunkCache {
     return true;
   }
 
+  /** Drop one cached chunk, if present. Not counted as an eviction. */
+  delete(id: string): void {
+    const buffer = this._entries.get(id);
+    if (buffer === undefined) return;
+    this._bytes -= buffer.byteLength;
+    this._entries.delete(id);
+  }
+
   /** Drop every cached chunk. */
   clear(): void {
     this._entries.clear();

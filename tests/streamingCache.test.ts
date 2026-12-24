@@ -147,3 +147,15 @@ test('touch() does not register as a hit and reports absence with false', () => 
   expect(cache.hits).toBe(0);
   expect(cache.misses).toBe(0);
 });
+
+test('delete() drops one entry and its bytes, and is not an eviction', () => {
+  const cache = new CompressedChunkCache(1000);
+  cache.put('a', new ArrayBuffer(100));
+  cache.put('b', new ArrayBuffer(200));
+  cache.delete('a');
+  cache.delete('missing');
+  expect(cache.has('a')).toBe(false);
+  expect(cache.byteSize).toBe(200);
+  expect(cache.count).toBe(1);
+  expect(cache.evictions).toBe(0);
+});

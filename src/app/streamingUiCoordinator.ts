@@ -3,8 +3,8 @@
  *
  * The streaming panel's controls and its live status, owned in one place: the
  * quality setting, pause and resume, cache clearing, the full-cloud grade with
- * its re-entry guard and cancel, and the status poll that projects the
- * scheduler's counters into the panel. The Viewer stays the renderer and the
+ * its re-entry guard and cancel, the retry of parts that did not load, and the
+ * status poll that projects the scheduler's counters into the panel. The Viewer stays the renderer and the
  * StreamingScheduler stays the scheduler; this only routes the panel's
  * intent to them and their state back to the panel.
  *
@@ -15,6 +15,7 @@
  * the tests read. Readers unsubscribe through the function they get back.
  */
 import { StreamingPanel } from '../ui/StreamingPanel';
+import { NO_PAGE_GAPS } from '../ui/streamingViewStatus';
 import type { Viewer } from '../render/Viewer';
 import type { StreamingQuality } from '../render/streaming/streamingBudget';
 import type { StreamingSource } from '../render/streaming/StreamingSource';
@@ -62,6 +63,8 @@ export interface StreamingUiCoordinatorDeps {
   readonly debug: boolean;
   readonly setInterval?: (fn: () => void, ms: number) => number;
   readonly clearInterval?: (id: number) => void;
+  /** Call `fn` each time the browser reports it is back online; returns the unsubscribe. */
+  readonly onOnline?: (fn: () => void) => () => void;
   /** Panel factory; tests hand in a fake. */
   readonly createPanel?: (callbacks: ConstructorParameters<typeof StreamingPanel>[0]) => StreamingPanel;
 }
@@ -84,12 +87,21 @@ export interface StreamingUiCoordinator {
   endSession(): void;
 }
 
+function onWindowOnline(fn: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('online', fn);
+  return () => window.removeEventListener('online', fn);
+}
+
 export function createStreamingUiCoordinator(deps: StreamingUiCoordinatorDeps): StreamingUiCoordinator {
   const { renderer } = deps;
   const setInterval_ = deps.setInterval ?? ((fn, ms) => window.setInterval(fn, ms));
   const clearInterval_ = deps.clearInterval ?? ((id) => window.clearInterval(id));
   let quality: StreamingQuality = 'balanced';
   let timer: number | undefined;
+  let offOnline: (() => void) | null = null;
+  /** Node count the panel's octree row was last checked against. */
+  let octreeNodes = 0;
   let gradeRunning = false;
   let gradeController: AbortController | null = null;
   const readers = new Set<(tick: StreamingTick) => void>();
@@ -114,6 +126,24 @@ export function createStreamingUiCoordinator(deps: StreamingUiCoordinatorDeps): 
   }
   const cancelGrade = (): void => gradeController?.abort();
 
+  function showMissing(cloud: StreamingSource, scheduler: StreamingScheduler): void {
+    panel.setMissing(scheduler.exhaustedNodeCount, cloud.hierarchyPageGaps?.() ?? NO_PAGE_GAPS);
+  }
+
+  /**
+   * Request what did not load again, once. It reads the scan that is open at
+   * the time, so a scan that was closed or replaced is never touched.
+   */
+  function retryMissing(): void {
+    const cloud = renderer.streamingCloud();
+    const scheduler = renderer.streamingScheduler();
+    if (!cloud || !scheduler) return;
+    scheduler.retryFailed();
+    void cloud.retryHierarchyPages?.();
+    showMissing(cloud, scheduler);
+    panel.setViewDiagnostics(scheduler.diagnostics());
+  }
+
   const makePanel = deps.createPanel ?? ((callbacks) => new StreamingPanel(callbacks));
   const panel = makePanel({
     onColorMode: (mode) => renderer.setStreamingColorMode(mode),
@@ -126,6 +156,7 @@ export function createStreamingUiCoordinator(deps: StreamingUiCoordinatorDeps): 
       else renderer.resumeStreaming();
     },
     onClearCache: () => renderer.clearStreamingCache(),
+    onRetryMissing: retryMissing,
     onGradeFullCloud: () => void runGrade(),
     onCancelGrade: cancelGrade,
   });
@@ -135,6 +166,8 @@ export function createStreamingUiCoordinator(deps: StreamingUiCoordinatorDeps): 
       clearInterval_(timer);
       timer = undefined;
     }
+    offOnline?.();
+    offOnline = null;
   }
 
   return {
@@ -150,6 +183,8 @@ export function createStreamingUiCoordinator(deps: StreamingUiCoordinatorDeps): 
     },
     startPolling() {
       stopPolling();
+      offOnline = (deps.onOnline ?? onWindowOnline)(retryMissing);
+      octreeNodes = 0;
       timer = setInterval_(() => {
         const cloud = renderer.streamingCloud();
         const scheduler = renderer.streamingScheduler();
@@ -163,6 +198,11 @@ export function createStreamingUiCoordinator(deps: StreamingUiCoordinatorDeps): 
           sourcePoints: cloud.sourcePointCount,
           cacheBytes: scheduler.cacheStats().byteSize,
         });
+        if (counts.known !== octreeNodes) {
+          octreeNodes = counts.known;
+          panel.setOctree(cloud.maxDepth(), counts.known);
+        }
+        showMissing(cloud, scheduler);
         panel.setViewDiagnostics(diagnostics);
         const tick: StreamingTick = { cloud, scheduler, counts, diagnostics };
         for (const reader of readers) reader(tick);

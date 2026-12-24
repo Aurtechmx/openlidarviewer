@@ -22,6 +22,7 @@
  */
 
 import type { StreamingDiagnostics } from '../render/streaming/streamingDiagnostics';
+import type { HierarchyPageGaps } from '../render/streaming/StreamingSource';
 
 /**
  * The displayed state.
@@ -62,6 +63,26 @@ function nodes(n: number): string {
   return `${n} requested node${n === 1 ? '' : 's'}`;
 }
 
+/** "N index page" / "N index pages". */
+function indexPages(n: number): string {
+  return `${n} index page${n === 1 ? '' : 's'}`;
+}
+
+/** A source with its whole hierarchy read. */
+export const NO_PAGE_GAPS: HierarchyPageGaps = { missing: 0, retrying: 0 };
+
+/**
+ * The line about parts of the scan that did not load, or '' when there are
+ * none. `tiles` counts nodes that used up their tries, in the view or not.
+ */
+export function missingPartsLine(tiles: number, pages: HierarchyPageGaps): string {
+  const parts: string[] = [];
+  if (tiles > 0) parts.push(`${tiles} tile${tiles === 1 ? '' : 's'}`);
+  if (pages.missing > 0) parts.push(indexPages(pages.missing));
+  const again = pages.retrying > 0 ? `Reading ${indexPages(pages.retrying)} again.` : '';
+  return [parts.length > 0 ? `${parts.join(' and ')} could not load.` : '', again].filter(Boolean).join(' ');
+}
+
 /**
  * Interpret one streaming-diagnostics snapshot as a current-view readout.
  *
@@ -76,7 +97,11 @@ function nodes(n: number): string {
  *     preserved beside it.
  *  3. paused → `paused`. A stopped load is not a failed one, and the two must
  *     not be told with the same words.
- *  4. otherwise the canonical phase, verbatim.
+ *  4. a settled phase while hierarchy pages did not load → `incomplete`, or
+ *     `settling` while they are read again. The nodes those pages index are
+ *     unknown, so "every requested node is resident" does not make the view
+ *     whole.
+ *  5. otherwise the canonical phase, verbatim.
  *
  * `settled` means every wanted node is resident with nothing queued, in flight
  * or awaiting commit, and none failed. It does NOT mean the source finished
@@ -85,10 +110,12 @@ function nodes(n: number): string {
  * @param diagnostics one snapshot — take it ONCE per tick so every surface
  * describes the same instant.
  * @param paused whether the user has paused streaming.
+ * @param pages the hierarchy pages that did not load.
  */
 export function streamingViewStatus(
   diagnostics: StreamingDiagnostics,
   paused: boolean,
+  pages: HierarchyPageGaps = NO_PAGE_GAPS,
 ): StreamingViewStatus {
   const wanted = diagnostics.wantedNodes;
   if (wanted === 0) {
@@ -130,7 +157,19 @@ export function streamingViewStatus(
     };
   }
 
-  switch (diagnostics.readinessPhase) {
+  const settled = diagnostics.readinessPhase === 'settled';
+  if (settled && pages.missing > 0) {
+    return {
+      state: 'incomplete',
+      headline: `Current view may be incomplete: ${indexPages(pages.missing)} could not load`,
+      fraction,
+      determinate: true,
+      detail,
+      tone: 'warn',
+    };
+  }
+
+  switch (settled && pages.retrying > 0 ? 'settling' : diagnostics.readinessPhase) {
     case 'settled':
       return {
         state: 'settled',

@@ -19,7 +19,7 @@ beforeAll(() => installFakeDom());
 
 function noopCallbacks() {
   return {
-    onColorMode() {}, onQuality() {}, onPauseToggle() {}, onClearCache() {},
+    onColorMode() {}, onQuality() {}, onPauseToggle() {}, onClearCache() {}, onRetryMissing() {},
     onGradeFullCloud() {}, onCancelGrade() {},
   };
 }

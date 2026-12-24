@@ -16,7 +16,7 @@
 import { clamp01 } from '../numeric';
 import { el, formatCount } from './dom';
 import { createBusyScanController, type BusyScanController } from './busyScan';
-import { streamingViewStatus, type StreamingViewStatus } from './streamingViewStatus';
+import { missingPartsLine, NO_PAGE_GAPS, streamingViewStatus, type StreamingViewStatus } from './streamingViewStatus';
 import { stageTrack, type StageTrack } from './litDataParts';
 import type { TrackStepState } from './litTrack';
 import { CURATED_LICENSE_LABELS, curatedCreditFor, curatedCreditText } from '../io/catalog/curatedLocations';
@@ -28,6 +28,7 @@ import type { CrsInfo, CrsLinearUnit } from '../io/crs';
 import { HEIGHT_UNIT_GAP_SUFFIX } from '../geo/height';
 import { groundMetresPermitted, heightScale, heightUnitsPermitted, horizontalGroundRefusal, spatialContextFrom } from '../geo/SpatialContext';
 import type { StreamingDiagnostics } from '../render/streaming/streamingDiagnostics';
+import type { HierarchyPageGaps } from '../render/streaming/StreamingSource';
 
 /**
  * The CRS facts the spacing row needs to state its unit honestly — a structural
@@ -122,6 +123,8 @@ export interface StreamingPanelCallbacks {
   onQuality(quality: StreamingQuality): void;
   onPauseToggle(paused: boolean): void;
   onClearCache(): void;
+  /** Request the tiles and index pages that used up their tries again. */
+  onRetryMissing(): void;
   /** Run the full-cloud grade (decode a representative octree sample + grade it). */
   onGradeFullCloud(): void;
   /** Cancel a full-cloud grade that is currently running. */
@@ -163,6 +166,9 @@ const QUALITIES: StreamingQuality[] = ['low', 'balanced', 'high'];
 /** Grade button labels — it toggles between starting and cancelling a run. */
 const GRADE_LABEL = 'Check full cloud';
 const GRADE_CANCEL_LABEL = 'Cancel check';
+
+/** The scan summary's octree row. */
+const octreeText = (depth: number, nodeCount: number): string => `depth ${depth} · ${nodeCount} nodes`;
 
 /** Render a world dimension — coarse for large extents, finer for small ones. */
 function formatDim(n: number): string {
@@ -389,9 +395,15 @@ export class StreamingPanel {
   private readonly _progressFill: HTMLElement;
   private readonly _progressNodes: HTMLElement;
   private readonly _progressPoints: HTMLElement;
+  /** Says what did not load. Always in the page, so a screen reader hears it change. */
+  private readonly _missing: HTMLElement;
+  private readonly _retry: HTMLButtonElement;
+  private readonly _retryRow: HTMLElement;
+  private _pageGaps: HierarchyPageGaps = NO_PAGE_GAPS;
   /** Shown only while the Scan section has rows. */
   private readonly _scanLabel = el('div', { className: 'olv-streaming-label olv-hidden', text: 'Scan' });
   private readonly _summary: HTMLElement;
+  private _octree: HTMLElement | null = null;
   private readonly _nodes: HTMLElement;
   private readonly _points: HTMLElement;
   private readonly _cache: HTMLElement;
@@ -447,6 +459,16 @@ export class StreamingPanel {
         this._progressPoints,
       ]),
     ]);
+    // Focus lands on the phase line when the retry button goes away under it.
+    this._phase.tabIndex = -1;
+    this._missing = el('div', { className: 'olv-chips-note' });
+    this._missing.setAttribute('role', 'status');
+    this._retry = el('button', {
+      className: 'olv-streaming-btn olv-lt-quiet', text: 'Retry missing tiles',
+      title: 'Request again the parts of the scan that could not load.',
+    });
+    this._retry.addEventListener('click', () => this._callbacks.onRetryMissing());
+    this._retryRow = el('div', { className: 'olv-streaming-actions olv-hidden' }, [this._retry]);
     this._summary = el('div', { className: 'olv-streaming-rows' });
     this._nodes = el('span', { className: 'olv-streaming-stat', text: '—' });
     this._points = el('span', { className: 'olv-streaming-stat', text: '—' });
@@ -562,6 +584,8 @@ export class StreamingPanel {
       this._stages.element,
       this._phase,
       this._progress,
+      this._missing,
+      this._retryRow,
       this._scanLabel,
       this._summary,
       this._stats,
@@ -623,6 +647,8 @@ export class StreamingPanel {
    * title are the new scan's and are left to its open.
    */
   resetForScan(): void {
+    this.setMissing(0, NO_PAGE_GAPS);
+    this._octree = null; // the new scan's summary brings its own row
     this._stats.open = true;
     this._statsTouched = false;
     this._paused = false;
@@ -707,7 +733,26 @@ export class StreamingPanel {
    * halves of the model come from the same instant.
    */
   setViewDiagnostics(diagnostics: StreamingDiagnostics): void {
-    this.setViewStatus(streamingViewStatus(diagnostics, this._paused));
+    this.setViewStatus(streamingViewStatus(diagnostics, this._paused, this._pageGaps));
+  }
+
+  /**
+   * Say what did not load, and offer the retry only while something has used
+   * up its tries. Set before {@link setViewDiagnostics}, whose line reads the
+   * same page counts.
+   */
+  setMissing(tiles: number, pages: HierarchyPageGaps): void {
+    this._pageGaps = pages;
+    const line = missingPartsLine(tiles, pages);
+    if (this._missing.textContent !== line) this._missing.textContent = line;
+    const offer = tiles > 0 || pages.missing > 0;
+    if (!offer && document.activeElement === this._retry) this._phase.focus();
+    this._retryRow.classList.toggle('olv-hidden', !offer);
+  }
+
+  /** Restate the summary's octree row after the hierarchy grew. */
+  setOctree(depth: number, nodeCount: number): void {
+    if (this._octree) this._octree.textContent = octreeText(depth, nodeCount);
   }
 
   /**
@@ -792,12 +837,8 @@ export class StreamingPanel {
       const r = spacingRowFor(summary.format, summary.spacing, summary.crs);
       rows.push(this._statRow(r.label, this._value(r.value, r.title)));
     }
-    rows.push(
-      this._statRow(
-        'Octree',
-        this._value(`depth ${summary.octreeDepth} · ${summary.nodeCount} nodes`),
-      ),
-    );
+    this._octree = this._value(octreeText(summary.octreeDepth, summary.nodeCount));
+    rows.push(this._statRow('Octree', this._octree));
     this._summary.replaceChildren(...rows);
     this._scanLabel.classList.toggle('olv-hidden', rows.length === 0);
   }

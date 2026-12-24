@@ -87,7 +87,7 @@ export function installPanelDom(): void {
 /** StreamingPanel callbacks that do nothing, for tests that drive the panel directly. */
 export function noopPanelCallbacks() {
   return {
-    onColorMode() {}, onQuality() {}, onPauseToggle() {}, onClearCache() {},
+    onColorMode() {}, onQuality() {}, onPauseToggle() {}, onClearCache() {}, onRetryMissing() {},
     onGradeFullCloud() {}, onCancelGrade() {},
   };
 }

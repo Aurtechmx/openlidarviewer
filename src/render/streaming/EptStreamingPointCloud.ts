@@ -41,6 +41,7 @@ import type {
 } from '../../io/copc/copcChunkDecode';
 import type { NodeCounts } from './StreamingNodeStore';
 import type {
+  HierarchyPageGaps,
   StreamingColorMode,
   StreamingSource,
   StreamingSourceKind,
@@ -247,6 +248,17 @@ export class EptStreamingPointCloud implements StreamingSource {
 
   counts(): NodeCounts {
     return this.octree.store.counts();
+  }
+
+  /** {@link StreamingSource.hierarchyPageGaps} */
+  hierarchyPageGaps(): HierarchyPageGaps {
+    return this.octree.pageGaps();
+  }
+
+  /** {@link StreamingSource.retryHierarchyPages} */
+  async retryHierarchyPages(): Promise<void> {
+    // Only a close aborts it, and then nothing shows the outcome.
+    await this.octree.retryMissingPages(this._lifetime.signal).catch(() => {});
   }
 
   maxDepth(): number {

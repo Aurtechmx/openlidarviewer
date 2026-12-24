@@ -19,7 +19,7 @@ async function panelWithToggles() {
   const { StreamingPanel } = await import('../src/ui/StreamingPanel');
   const toggles: boolean[] = [];
   const panel = new StreamingPanel({
-    onColorMode() {}, onQuality() {}, onPauseToggle(paused) { toggles.push(paused); }, onClearCache() {},
+    onColorMode() {}, onQuality() {}, onPauseToggle(paused) { toggles.push(paused); }, onClearCache() {}, onRetryMissing() {},
     onGradeFullCloud() {}, onCancelGrade() {},
   });
   const root = panel.element as unknown as FakeEl;

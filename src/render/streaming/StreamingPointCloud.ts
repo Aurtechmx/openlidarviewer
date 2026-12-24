@@ -27,6 +27,7 @@ import type { DecodedChunk } from '../../io/copc/copcChunkDecode';
 import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID } from '../../model/PointCloud';
 import type { NodeCounts } from './StreamingNodeStore';
 import type {
+  HierarchyPageGaps,
   StreamingColorMode,
   StreamingSource,
   StreamingSourceKind,
@@ -65,6 +66,8 @@ export class StreamingPointCloud implements StreamingSource {
 
   /** The display name — the file name. */
   readonly name: string;
+  /** Aborted by {@link close}, so a hierarchy read in flight stops with it. */
+  private readonly _lifetime = new AbortController();
   /** File-level RGB bit-depth: `false` once a decoded chunk proved 16-bit
    *  colour (see {@link noteDecodedRgbDepth}), otherwise undefined. */
   private _rgbEightBit: boolean | undefined;
@@ -189,6 +192,17 @@ export class StreamingPointCloud implements StreamingSource {
   /** Live node counts by lifecycle state. */
   counts(): NodeCounts {
     return this.octree.store.counts();
+  }
+
+  /** {@link StreamingSource.hierarchyPageGaps} */
+  hierarchyPageGaps(): HierarchyPageGaps {
+    return this.octree.pageGaps();
+  }
+
+  /** {@link StreamingSource.retryHierarchyPages} */
+  async retryHierarchyPages(): Promise<void> {
+    // Only a close aborts it, and then nothing shows the outcome.
+    await this.octree.retryMissingPages(this._lifetime.signal).catch(() => {});
   }
 
   /** The deepest octree level the hierarchy revealed. */
@@ -347,6 +361,7 @@ export class StreamingPointCloud implements StreamingSource {
    * (file handle or HTTP range source) when the cloud is detached.
    */
   async close(): Promise<void> {
+    this._lifetime.abort();
     await this.source.close();
   }
 }
