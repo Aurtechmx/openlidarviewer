@@ -430,7 +430,7 @@ export function checkpointV2Csv(c: CheckpointComparison): string {
     s.terrainZ === null ? '' : rawDecimal(s.terrainZ),
     s.difference === null ? '' : rawDecimal(s.difference),
   ].join(',');
-  return [V2_HEADER, ...c.samples.map(line)].join('\n') + '\n';
+  return [V2_HEADER, ...c.samples.map((s, i) => line(s, i))].join('\n') + '\n';
 }
 
 /** The records of a CSV text, each as its fields. A quoted field may hold a line break. */

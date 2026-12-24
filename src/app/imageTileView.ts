@@ -95,7 +95,7 @@ export function visiblePatch(corners: ImageCorners, z: number, width: number, he
   const rim = polygon.flatMap((a, i) => Array.from({ length: RIM_PARTS }, (_, k) => between(a, polygon[(i + 1) % polygon.length]!, k / RIM_PARTS)));
   const columnStep = Math.max(...rim.map((v) => step(v, right, width)));
   const rowStep = Math.max(...rim.map((v) => step(v, down, height)));
-  const middle = polygon.reduce((best, v) => (Math.hypot(v.x / v.w, v.y / v.w) < Math.hypot(best.x / best.w, best.y / best.w) ? v : best));
+  const middle = polygon.reduce((best, v) => (Math.hypot(v.x / v.w, v.y / v.w) < Math.hypot(best.x / best.w, best.y / best.w) ? v : best), polygon[0]!);
   const hit = screenCentre(quad);
   const inside = hit !== null && hit[0] >= 0 && hit[1] >= 0 && hit[0] <= width && hit[1] <= height;
   return {

@@ -101,7 +101,8 @@ export async function buildReviewPackage(
   const analysis = input.analysisRecords ?? [];
   const analysisFiles = new Set(input.files.filter((f) => f.type === 'analysis').map((f) => f.path));
   for (const r of analysis) if (!analysisFiles.delete(r.path)) throw new Error(`The analysis record ${r.id} has no packaged file.`);
-  for (const p of analysisFiles) throw new Error(`Cannot package "${p}": no record lists it.`);
+  const [unlisted] = analysisFiles;
+  if (unlisted !== undefined) throw new Error(`Cannot package "${unlisted}": no record lists it.`);
   const sourceIds = new Set(input.sources.map((s) => s.id));
   for (const s of input.scans) {
     if (!sourceIds.has(s.sourceId)) throw new Error(`The included scan "${s.path}" has no source record.`);
