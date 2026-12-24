@@ -34,8 +34,9 @@ import type { TerrainCore } from './analyseContours';
  *    and the hold-out keeps the refit grid's warnings apart.
  * 8: the hold-out record names the unit of its residuals.
  * 9: the surface basis counts the points read with no class.
+ * 10: the surface basis counts the class 18 returns among the noise.
  */
-export const TERRAIN_CORE_PAYLOAD_VERSION = 9;
+export const TERRAIN_CORE_PAYLOAD_VERSION = 10;
 
 type GridKind = 'f32' | 'f64' | 'u8' | 'u8c' | 'u16' | 'u32' | 'i8' | 'i16' | 'i32';
 

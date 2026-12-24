@@ -16,8 +16,10 @@ import { declaredCrsOrigin } from '../science/crsOrigin';
 import { exportDigests } from '../science/exportDigestRecord';
 import type { PointCloud } from '../model/PointCloud';
 import { convertCloudForDownload } from './convertCloud';
+import type { LossBaseline } from './lossPolicy';
 import type { ConvertOptions, ConvertedFile, ConvertReport } from './types';
 import { formatByteSize } from '../io/formatByteSize';
+import { sha256OfBytes } from '../io/heavy/sha256OfBytes';
 import { MAX_WHOLE_FILE_BYTES } from '../io/loadPlan';
 
 /** A file handle a batch input reads from — the subset {@link guardedBatchInput} needs. */
@@ -25,6 +27,8 @@ export interface BatchFileSource {
   readonly name: string;
   readonly size: number;
   arrayBuffer(): Promise<ArrayBuffer>;
+  /** Part of the file, for its header; absent on a source that can only be read whole. */
+  slice?(start: number, end: number): { arrayBuffer(): Promise<ArrayBuffer> };
 }
 
 /** The message an over-ceiling single file is refused with. */
@@ -57,6 +61,7 @@ export function guardedBatchInput(file: BatchFileSource, ceilingBytes: number): 
       file.size > limit
         ? Promise.reject(new RangeError(oversizeBatchFileMessage(file.name, file.size, limit)))
         : file.arrayBuffer(),
+    head: async (bytes) => (file.slice ? file.slice(0, bytes).arrayBuffer() : null),
   };
 }
 
@@ -72,6 +77,8 @@ export interface BatchInput {
   readonly sizeBytes: number;
   /** Read the file's bytes. Called once, only when this file's turn comes. */
   readonly bytes: () => Promise<ArrayBuffer>;
+  /** Read the first `bytes` bytes only, or null when the source cannot. */
+  readonly head?: (bytes: number) => Promise<ArrayBuffer | null>;
 }
 
 /** Decode a file's bytes into a full-resolution PointCloud. An optional signal
@@ -95,10 +102,27 @@ export interface BatchItemResult {
   readonly file: ConvertedFile | null;
   /** A `.prj` CRS sidecar for ASCII outputs, when the converter returned one. */
   readonly sidecar?: ConvertedFile;
+  /** SHA-256 of the source bytes the result was made from; absent when they could not be read. */
+  readonly sha256?: string;
+  /** Points read from the source; absent when the file could not be read. */
+  readonly sourcePoints?: number;
 }
 
-/** Progress phases reported per file. */
-export type BatchPhase = 'decoding' | 'converting' | 'done' | 'error';
+/** The information-loss checks of one run (`lossPolicy.ts`). */
+export interface BatchLossRun {
+  /** Withhold every file that would lose something. */
+  readonly strict?: boolean;
+  /** Read every file and list its losses; write none. */
+  readonly assessOnly?: boolean;
+  /** The list shown before for each input, in queue order; null where none was. */
+  readonly baselines?: ReadonlyArray<LossBaseline | null>;
+}
+
+/**
+ * Progress phases reported per file. `review`: the file was withheld for the
+ * losses it would have. `checked`: its losses were listed, as asked.
+ */
+export type BatchPhase = 'decoding' | 'converting' | 'done' | 'review' | 'checked' | 'error';
 
 export interface BatchProgress {
   readonly index: number;
@@ -129,12 +153,6 @@ export function dedupeName(name: string, seen: Set<string>): string {
   return candidate;
 }
 
-/** Lower-case hex SHA-256 of a source file's bytes, by the platform's native digest. */
-async function bufferSha256(buffer: ArrayBuffer): Promise<string> {
-  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', buffer));
-  return Array.from(d, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 /**
  * Convert every input. Resolves with one result per input (in order). Never
  * rejects: a failure is captured in that item's report, and an `onProgress`
@@ -147,6 +165,10 @@ async function bufferSha256(buffer: ArrayBuffer): Promise<string> {
  *
  * `postWrite`, when given, runs on each written file (the LAZ compression); a
  * file it fails on is reported as not written.
+ *
+ * `losses`, when given, lists what each file loses in its report and can
+ * withhold a file before its output is made. A withheld file does not stop the
+ * batch, and the files written before it are kept.
  */
 export async function runBatch(
   inputs: ReadonlyArray<BatchInput>,
@@ -155,6 +177,7 @@ export async function runBatch(
   onProgress?: (p: BatchProgress) => void,
   signal?: AbortSignal,
   postWrite?: PostWriteFn,
+  losses?: BatchLossRun,
 ): Promise<BatchItemResult[]> {
   const results: BatchItemResult[] = [];
   const seen = new Set<string>();
@@ -170,27 +193,29 @@ export async function runBatch(
       try { onProgress?.({ index, total, source: input.name, phase }); } catch { /* a display failure must not cost converted files */ }
     };
 
+    let sha256: string | undefined;
     try {
       emit('decoding');
       // Read this file's bytes only now, and let `buffer` fall out of scope at
       // the end of the iteration so it's collected before the next file is read.
       const buffer = await input.bytes();
       // The digest of these exact bytes, before the decode can drop them.
-      const sha256 = await bufferSha256(buffer);
+      sha256 = await sha256OfBytes(buffer);
       const cloud = await decode(buffer, input.name, signal);
       // A decode that read only a sample, or a file that ended early, is not
       // the full file: refuse it as the single export does.
       const shortfall = fullDecodeRefusal(cloud);
       if (shortfall) {
         results.push({
-          source: input.name, file: null,
+          source: input.name, file: null, sha256, sourcePoints: cloud.pointCount,
           report: { source: input.name, ok: false, pointCount: 0, crsNote: '—', log: [{ level: 'error', message: shortfall }] },
         });
         emit('error');
         continue;
       }
       emit('converting');
-      const { file: written, report } = convertCloudForDownload(cloud, { ...options, createdAt: options.createdAt ?? new Date(), digests: exportDigests({ sha256, note: null }, declaredCrsOrigin(cloud.metadata?.crs)) });
+      const { file: written, report } = convertCloudForDownload(cloud, { ...options, createdAt: options.createdAt ?? new Date(), digests: exportDigests({ sha256, note: null }, declaredCrsOrigin(cloud.metadata?.crs)),
+        ...(losses ? { lossPolicy: { strict: losses.strict, assessOnly: losses.assessOnly, baseline: losses.baselines?.[index] ?? null } } : {}) });
       let file = written;
       if (written && postWrite) {
         try {
@@ -199,7 +224,7 @@ export async function runBatch(
           if (signal?.aborted) break;
           const detail = err instanceof Error ? err.message : String(err);
           results.push({
-            source: input.name, file: null,
+            source: input.name, file: null, sha256, sourcePoints: cloud.pointCount,
             report: { ...report, ok: false, pointCount: 0, log: [...report.log, { level: 'error', message: `${written.filename} was not written: ${detail}` }] },
           });
           emit('error');
@@ -219,14 +244,15 @@ export async function runBatch(
         const prjName = dedupeName(finalFile.filename.replace(/\.[^.]+$/, '.prj'), seen);
         sidecar = { filename: prjName, mime: 'text/plain', bytes: new TextEncoder().encode(finalFile.prj) };
       }
-      results.push({ source: input.name, report, file: finalFile, sidecar });
-      emit(file ? 'done' : 'error');
+      results.push({ source: input.name, report, file: finalFile, sidecar, sha256, sourcePoints: cloud.pointCount });
+      emit(file ? 'done' : report.checked ? 'checked' : report.withheld ? 'review' : 'error');
     } catch (err) {
       if (signal?.aborted) break; // the user stopped the run; the file is not at fault
       const detail = err instanceof Error ? err.message : String(err);
       results.push({
         source: input.name,
         file: null,
+        ...(sha256 !== undefined ? { sha256 } : {}),
         report: {
           source: input.name,
           ok: false,

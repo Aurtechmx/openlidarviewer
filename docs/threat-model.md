@@ -11,7 +11,7 @@ surface that does exist and how each part is handled.
    Workers, bounded, and failed closed on malformed input. File contents are
    data, never code; nothing in a file is executed.
 2. User-supplied remote URLs (COPC `.copc.laz`, EPT `ept.json`, 3D Tiles
-   `tileset.json`). Validated before any network request: the checks require
+   `tileset.json`, GeoTIFF image layers). Validated before any network request: the checks require
    `https` (`http` is accepted only when the page itself is served from
    localhost), cap the length, and refuse loopback, private, link-local, CGNAT
    and metadata hosts (including `169.254.169.254`). The Content-Security-Policy restricts

@@ -4,7 +4,8 @@
  */
 import { describe, it, expect } from 'vitest';
 import { buildZip } from '../src/convert/zipStore';
-import { buildReviewPackage, sha256OfBytes, type ReviewPackageInput } from '../src/review/buildPackage';
+import { buildReviewPackage, type ReviewPackageInput } from '../src/review/buildPackage';
+import { sha256OfBytes } from '../src/io/heavy/sha256OfBytes';
 import { openReviewPackage, ReviewPackageError } from '../src/review/openPackage';
 import { readZipDirectory, readZipEntry } from '../src/io/zipRead';
 import { SparseBlob, zip64Layout, zipBlob } from './helpers/zip64Writer';

@@ -239,13 +239,18 @@ if (
  * row style. Shared by the Export panel and the batch converter.
  */
 export function optInRow(label: string, hint: string, onChange: (checked: boolean) => void): HTMLDivElement {
+  return optIn(label, hint, onChange).row;
+}
+
+/** The same row with its box, for a caller that clears or locks it. */
+export function optIn(label: string, hint: string, onChange: (checked: boolean) => void): { row: HTMLDivElement; box: HTMLInputElement } {
   const row = el('div', { className: 'olv-export-fullres' });
   const labelEl = el('label', { className: 'olv-export-fullres-label' });
   const box = el('input', { className: 'olv-export-fullres-box', type: 'checkbox' });
   box.addEventListener('change', () => onChange(box.checked));
   labelEl.append(box, el('span', { text: label }));
   row.append(labelEl, el('span', { className: 'olv-export-fullres-hint', text: hint }));
-  return row;
+  return { row, box };
 }
 
 /** Mark a node as a polite, atomic live status so changes are announced once. */

@@ -260,8 +260,10 @@ test('noise in the heights is stated, and the DEM package leaves it out when ask
   expect(all.name).toMatch(/-dem\.zip$/);
   await option.check();
   const free = await download();
-  expect(free.name).toMatch(/-dem-without-noise\.zip$/);
+  expect(free.name).toMatch(/-dem-noise-excluded\.zip$/);
   expect(free.entry('-dtm.tif')).toEqual(all.entry('-dtm.tif'));
+  expect(extractEntry(all.zip, 'surface-policy.json')).toBeNull();
+  expect(JSON.parse(new TextDecoder().decode(extractEntry(free.zip, 'surface-policy.json')!))).toMatchObject({ surfacePolicy: 'exclude-noise-7-18', classProvenance: 'source' });
   const highest = (asc: Uint8Array | null): number =>
     Math.max(...new TextDecoder().decode(asc!).split('\n').slice(6).join(' ').split(/\s+/).filter(Boolean).map(Number));
   expect(highest(all.entry('-chm.asc'))).toBeGreaterThan(95);

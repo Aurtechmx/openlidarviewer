@@ -13,6 +13,8 @@
  * Pure: no DOM, no three.js, no I/O.
  */
 
+import type { SurfacePolicy } from '../export/surfacePolicyRecord';
+import type { ClassOrigin } from '../../model/PointCloud';
 import { heightAboveGround, type CanopyHeight, type SurfaceGrid, type SurfaceSampleBasis } from './buildDsm';
 
 /** The parts of an analysis result this module reads. A restored result may lack any optional one. */
@@ -31,16 +33,17 @@ export interface NoiseSurfaceInput {
   readonly surface?: {
     readonly dsmGrid?: SurfaceGrid | null;
     readonly obstructionGrid?: SurfaceGrid | null;
-    readonly obstructionBasis?: Pick<SurfaceSampleBasis, 'noiseExcluded' | 'pointsRead' | 'noClassReturns'> | null;
+    readonly obstructionBasis?: Pick<SurfaceSampleBasis, 'noiseExcluded' | 'highNoiseExcluded' | 'pointsRead' | 'noClassReturns'> | null;
     readonly canopy: CanopyHeight;
   };
 }
 
 /** Why the surface without noise is not available. */
-export type NoiseSurfaceGap = 'no-classes' | 'not-classified' | 'not-recorded' | 'grid-missing' | 'grid-mismatch';
+export type NoiseSurfaceGap = 'no-classes' | 'partly-classified' | 'not-classified' | 'not-recorded' | 'grid-missing' | 'grid-mismatch';
 
 export const NOISE_SURFACE_GAP_TEXT: Readonly<Record<NoiseSurfaceGap, string>> = {
   'no-classes': 'The points read have no classes, so noise cannot be told apart.',
+  'partly-classified': 'Some points read have no class, so noise among them cannot be told apart.',
   'not-classified': 'No point read has a class other than 0 or 1, so noise cannot be told apart.',
   'not-recorded': 'This result does not record whether noise returns were read. Run the analysis again.',
   'grid-missing': 'This result holds no surface without noise. Run the analysis again.',
@@ -58,6 +61,8 @@ interface NoiseCounts {
   readonly available: true;
   /** Returns classed as noise the run read. */
   readonly noiseReturns: number;
+  /** Of those, the returns of class 18. Null when not recorded. */
+  readonly highNoiseReturns: number | null;
   /** Returns read with no class, which may hold noise. Null when not recorded. */
   readonly noClassReturns: number | null;
   /** DSM cells whose top differs without noise, noise-only cells included. */
@@ -119,7 +124,7 @@ export function noiseEffect(result: NoiseSurfaceInput): NoiseEffect {
       cellsChanged++;
     }
   }
-  return { available: true, noiseReturns: read, noClassReturns: s.obstructionBasis!.noClassReturns ?? null, cellsChanged, noiseOnlyCells, dsm: free };
+  return { available: true, noiseReturns: read, highNoiseReturns: s.obstructionBasis!.highNoiseExcluded ?? null, noClassReturns: s.obstructionBasis!.noClassReturns ?? null, cellsChanged, noiseOnlyCells, dsm: free };
 }
 
 /** {@link noiseEffect}, with the above-ground height of the surface without noise. */
@@ -138,31 +143,53 @@ export function noiseFreeSurface(result: NoiseSurfaceInput): NoiseFreeSurface {
   return { ...e, canopy, heightCellsChanged };
 }
 
-/** The GeoTIFF item a DSM or CHM written without noise carries. */
-export function noiseLeftOutMetadata(e: NoiseCounts): { readonly name: string; readonly value: string } {
-  return {
+/**
+ * Why the DSM and CHM cannot be written without noise, or null when they can.
+ * Every point read needs a class: one with none may be noise.
+ */
+export function noiseLeaveOutGap(e: NoiseEffect | NoiseFreeSurface): NoiseSurfaceGap | null {
+  if (!e.available) return e.gap;
+  if (e.noClassReturns === null || e.highNoiseReturns === null) return 'not-recorded';
+  return e.noClassReturns > 0 ? 'partly-classified' : null;
+}
+
+/** What to say of the classes when they are not the file's own, or ''. */
+export const CLASS_ORIGIN_TEXT: Readonly<Record<ClassOrigin, string>> = {
+  source: '',
+  edited: 'The classes were edited in OpenLiDARViewer.',
+  derived: 'The classes were worked out by OpenLiDARViewer, not read from the file.',
+  mixed: 'The scans read together have classes of different origins.',
+  unknown: 'Where the classes came from is not known.',
+};
+
+/** The GeoTIFF items a DSM or CHM written without noise carries. */
+export function noiseLeftOutMetadata(e: NoiseCounts): Array<{ readonly name: string; readonly value: string }> {
+  return [{ name: 'SURFACE_POLICY', value: 'exclude-noise-7-18' satisfies SurfacePolicy }, {
     name: 'SURFACE_RETURNS',
-    value: `returns classed as noise (7, 18) left out: ${e.noiseReturns}; DSM cells changed: ${e.cellsChanged}; NoData cells that held only noise: ${e.noiseOnlyCells}${e.noClassReturns ? `; returns read with no class: ${e.noClassReturns}` : ''}`,
-  };
+    value: `returns classed as noise (7, 18) left out: ${e.noiseReturns}; DSM cells changed: ${e.cellsChanged}; NoData cells that held only noise: ${e.noiseOnlyCells}`,
+  }];
 }
 
 /** README lines on noise in the DSM and CHM. Empty when no noise was read and none was asked to be left out. */
-export function noiseReadmeLines(e: NoiseEffect, leftOut: boolean): string[] {
+export function noiseReadmeLines(e: NoiseEffect, leftOut: boolean, classOrigin: ClassOrigin | null = null): string[] {
   const pad = ' '.repeat(17);
   const head = '  Noise          ';
   const noClass = e.available && e.noClassReturns ? [`${pad}Returns read with no class, which may hold noise: ${e.noClassReturns}`] : [];
   if (leftOut && e.available) {
     return [
       `${head}returns classed as noise (7, 18) left out of the DSM and CHM: ${e.noiseReturns}`,
+      `${pad}Class 7: ${e.noiseReturns - (e.highNoiseReturns ?? 0)}. Class 18: ${e.highNoiseReturns ?? 0}.`,
+      `${pad}${classOrigin ? CLASS_ORIGIN_TEXT[classOrigin] || 'The classes are those of the source file.' : CLASS_ORIGIN_TEXT.unknown}`,
       `${pad}DSM cells changed: ${e.cellsChanged}`,
-      `${pad}DSM cells that held only noise and are NoData: ${e.noiseOnlyCells}`,
-      ...noClass,
+      `${pad}Of those, cells that held only noise and are NoData: ${e.noiseOnlyCells}`,
+      `${pad}CHM is the height above ground: buildings count as well as plants.`,
       `${pad}Every other raster here is the same with or without this option.`,
       ...(e.cellsChanged > 0
         ? [`${pad}The registered DSM and CHM studies read every return, so they do`, `${pad}not cover these two.`]
         : [`${pad}The DSM and CHM values equal those of the package with every`, `${pad}return.`]),
       `${pad}The DSM and CHM GeoTIFFs carry the metadata item`,
       `${pad}SURFACE_RETURNS; one without it keeps every return read.`,
+      `${pad}surface-policy.json holds these figures for software to read.`,
     ];
   }
   if (!e.noiseReturns) return [];
@@ -180,6 +207,6 @@ export function noiseReadmeLines(e: NoiseEffect, leftOut: boolean): string[] {
 }
 
 /** The DEM package's ZIP name. A package without noise returns in its DSM and CHM has its own. */
-export function demZipName(basename: string, noiseLeftOut: boolean): string {
-  return `${basename}-dem${noiseLeftOut ? '-without-noise' : ''}.zip`;
+export function demZipName(basename: string, policy: SurfacePolicy): string {
+  return `${basename}-dem${policy === 'exclude-noise-7-18' ? '-noise-excluded' : ''}.zip`;
 }

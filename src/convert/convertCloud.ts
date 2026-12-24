@@ -24,7 +24,7 @@ import type { CrsInfo } from '../io/crs';
 import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID, countAttributeInvalid, intensityNormalisationLine } from '../model/PointCloud';
 import { planAxisHandling, rotateYUpToZUp, yUpRotationEvent } from './axisHandling';
 import { cloudToGlobal, type GlobalPoints } from './globalPoints';
-import { acquisitionMissing, acquisitionNotReadEvent } from './acquisitionFields';
+import { acquisitionMissing, acquisitionNotHeld, acquisitionNotReadEvent } from './acquisitionFields';
 import { streamedPartialChannels } from '../io/streamedClouds';
 import { syntheticReturnsDroppedEvent, writesSyntheticReturns } from './returnMetadataEvents';
 import { las14Availability } from './las14Availability';
@@ -40,6 +40,7 @@ import {
   eventLogEntry,
   fitProvenance,
   isMaterialAcquisitionLoss,
+  asciiDroppedColumns,
   asciiDroppedFieldsEvent,
   eventRecordLine,
   provenanceTrimmedMessage,
@@ -88,12 +89,19 @@ function legacyOverlapDropRefusal(points: number): string {
     `Choose LAS 1.4 to keep it, or tick "${LEGACY_OVERLAP_DROP_OPT_IN}" to write the base class without it.`
   );
 }
-import { spectralLosses, spectralLossRefusal, spectralLossSentence, validityUnconfirmedLine } from './spectralLoss';
+import { spectralLossFacts, spectralLossRefusal, spectralLossSentence, validityUnconfirmedLine } from './spectralLoss';
+import {
+  classTranslationReversible, columnDetails, countOverwrittenColour, countOverwrittenIntensity, countRoundedCoordinates,
+  channelGapDetails, lossDetail, lossLedger, notIncludedDetails, notReadDetails, omittedClassesRemedy, sourceColumnDetails, spectralDetails, unwrittenDescriptions, type LossDetail, type LossRemedy,
+} from './lossDetails';
+import { hasText, statesCrs } from './crsStatement';
+import { assignReplaces, definitionOfCodes, heightsNotStated, nameBesideCode, unitBesideCode, unitBesideName, verticalCodeReplaced, wktReplaced, type WrittenHeights } from './crsRecord';
+import { lossBlockMessage, lossBlocks } from './lossPolicy';
 import { GPS_TIME_VALID_FIELD, INTENSITY_VALID_FIELD, RGB_VALID_FIELD, SOURCE_INTENSITY_FIELD, extraBytesNames, withIntensityExtraBytes, type RenamedField } from './intensityExtraBytes';
 
 /** The most Extra Bytes a LAS 1.4 point record of format 8 (38 bytes) can carry. */
 const MAX_EXTRA_BYTES_14 = 0xffff - 38;
-import { planLas14Crs, writeLas, writeLas14 } from './writeLas';
+import { countExtendedAngleChanges, countExtendedReturnClamp, isCompoundSourceWkt, deriveQuantisation, planLas14Crs, writeLas, writeLas14, writtenVertical } from './writeLas';
 import { outputCrsKind } from './outputCrsKind';
 import { planQuantisation } from './lasQuantisation';
 import { spatialContextFrom, verticalMetresPerUnit } from '../geo/SpatialContext';
@@ -102,7 +110,7 @@ import { epsgUnitConflict } from './epsgUnitConflict';
 import { lasOutputUnits } from './lasOutputUnits';
 import { assumedHeightScaleOf, planTextVertical, verifyLasVertical, verifyLasWktVertical } from './lasVerticalIdentity';
 import { writeXyzBytes, writeAscBytes } from './writeAscii';
-import { wktForEpsg } from '../io/epsgWkt';
+import { compoundWkt, isUsableWkt, wktForEpsg } from '../io/epsgWkt';
 import { sourceStepLine } from '../io/sourceCoordinateStep';
 import { reprojectGlobal } from './reproject';
 import type { TransformProvenance } from './transformProvenance';
@@ -110,6 +118,7 @@ import {
   epsgLabel,
   epsgDatumFamily,
   isGeocentricEpsg,
+  isGeographicEpsg,
   GEOCENTRIC_REPROJECT_REFUSAL,
   isGeoTiffEpsgCode,
   unresolvedReprojectProblem,
@@ -195,6 +204,31 @@ export function convertCloud(
     log.push({ level: 'error', message: msg });
     return { file: null, report: { source: cloud.name, ok: false, pointCount: 0, crsNote, log } };
   };
+  // The information-loss checks. With a strict or a check-only request, an
+  // opt-in refusal waits for the gate, so the list holds every loss and not
+  // only the first refused one. The refusal still stands when the gate passes.
+  const policy = opts.lossPolicy ?? null;
+  const collects = policy?.strict === true || policy?.assessOnly === true;
+  const ledger = policy ? lossLedger() : null;
+  const deferred: string[] = [];
+  let recordTrimmed: { readonly eventsOmitted: number } | null = null;
+  /**
+   * The last step before output bytes are made: null when the file may be
+   * written, else the report of a withheld, refused or only checked file.
+   */
+  const gate = (crsNote: string): { file: null; report: ConvertReport } | null => {
+    if (!ledger || !policy) return null;
+    const losses = ledger.list(events, opts.format);
+    const blocks = lossBlocks(policy, losses, opts.digests?.sourceSha256);
+    const problem = blocks.length > 0 ? lossBlockMessage(blocks) : deferred[0] ?? null;
+    if (policy.assessOnly) {
+      const checked = { source: cloud.name, ok: false, pointCount: 0, crsNote, log, losses, checked: true as const };
+      return { file: null, report: { ...checked, ...(blocks.length > 0 ? { withheld: blocks } : {}) } };
+    }
+    if (problem === null) return null;
+    const refused = fail(problem, crsNote);
+    return { file: null, report: { ...refused.report, losses, ...(blocks.length > 0 ? { withheld: blocks } : {}) } };
+  };
 
   try {
     return run();
@@ -276,10 +310,71 @@ export function convertCloud(
   }
   let outEpsg: number | null = sourceEpsg;
   let crsNote: string;
+  /** The vertical code LAS 1.4 writes for the source heights, in the unit they are declared in. */
+  const verticalCodeIn14 = (): number | null => {
+    const { vertical } = lasOutputUnits({ mode: 'keep', sourceCrs, reprojectApplied: false, outEpsg: sourceEpsg, geographic: isGeographicEpsg(sourceEpsg ?? 0) });
+    return vertical.ok ? writtenVertical({ verticalEpsg: vertical.verticalEpsg, verticalUnitCode: vertical.unitCode }).code : null;
+  };
+  /** How to keep what the output does not state of the heights. */
+  const verticalRemedy = (): LossRemedy => {
+    const keeps = mode === 'keep';
+    const wkt = sourceCrs?.wkt;
+    const code = verticalCodeIn14();
+    // Keep writes a compound source WKT as it is, in LAS 1.4 and in the .prj of
+    // a text file; LAS 1.4 also adds the CRS of a vertical code to a horizontal one.
+    const compound = isCompoundSourceWkt(wkt);
+    const in14: WrittenHeights = { code, wkt: compound ? wkt : null };
+    if (heightsNotStated(sourceCrs, in14).length > 0 || verticalCodeReplaced(sourceCrs, in14) !== null) return 'keep-source';
+    if (compound) return keeps ? 'use-las14' : opts.format === 'las' ? 'keep-source' : 'keep-crs';
+    return keeps && opts.format !== 'las14' && isUsableWkt(wkt) && compoundWkt(wkt, code) !== null ? 'use-las14' : 'keep-source';
+  };
+  /**
+   * List and name in the log what the source says of its heights and the file
+   * does not state. `other`: the heights read otherwise for a reason the log has
+   * already; `assumed`: only because Assign or Reproject states a unit the
+   * source leaves out.
+   */
+  const noteHeights = (written: WrittenHeights, o: { readonly other: boolean; readonly assumed: boolean }): void => {
+    const missing = heightsNotStated(sourceCrs, written);
+    if (missing.length > 0) {
+      const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]}`;
+      log.push({ level: 'warn', message: `The source gives ${list}, which the file does not state.` });
+    }
+    if (o.other || missing.length > 0) {
+      ledger?.add(lossDetail(null, {
+        fieldCode: 'crs.vertical.assumed', kind: 'reinterpreted', count: 1, countBasis: 'file', remedy: o.assumed && mode !== 'keep' ? 'keep-crs' : verticalRemedy(),
+      }));
+    }
+    const code = verticalCodeReplaced(sourceCrs, written);
+    if (code !== null) {
+      log.push({ level: 'warn', message: `The source gives the vertical CRS EPSG:${sourceCrs?.verticalEpsg}; the file states EPSG:${code}, the code of the same datum in the unit of the heights.` });
+      ledger?.add(lossDetail(null, { fieldCode: 'crs.vertical.code-replaced', kind: 'reinterpreted', count: 1, countBasis: 'file', remedy: verticalRemedy() }));
+    }
+  };
+  /** The source WKT, or its name for a system without one, where `written`, the definition the file holds or names by code, says something else. */
+  const noteDefinition = (written: string | null, verticalCode: number | null): void => {
+    const wkt = sourceCrs?.wkt;
+    if (crsReplaced || reprojectApplied) return;
+    const name = sourceCrs && outEpsg != null && !hasText(wkt) ? nameBesideCode(sourceCrs, outEpsg, verticalCode) : null;
+    if (name !== null) {
+      log.push({ level: 'warn', message: `The source names its coordinate system "${name}"; the name is not written, and the file gives EPSG:${outEpsg}.` });
+      ledger?.add(lossDetail(null, { fieldCode: 'crs.name.omitted', kind: 'dropped', count: 1, countBasis: 'file', remedy: 'keep-source' }));
+    }
+    if (!wktReplaced(wkt, written)) return;
+    log.push({ level: 'warn', message: opts.format === 'las'
+      ? `The LAS 1.2 output holds no WKT: the source WKT is not written, and the file names EPSG:${outEpsg}.`
+      : `The source WKT is not written; ${written === null ? `the file names EPSG:${outEpsg}` : `the CRS is written as the WKT for EPSG:${outEpsg}`}.` });
+    ledger?.add(lossDetail(null, {
+      fieldCode: 'crs.wkt.replaced', kind: 'reinterpreted', count: 1, countBasis: 'file',
+      remedy: mode !== 'keep' ? 'keep-crs' : opts.format === 'las' && isUsableWkt(wkt) ? 'use-las14' : 'keep-source',
+    }));
+  };
   // True only when a reproject ACTUALLY moved coordinates into the target CRS.
   // Output-CRS-dependent stamps below (the metre GeoKey) key off this, not off
   // the requested mode — a skipped reproject leaves the file in its SOURCE CRS.
   let reprojectApplied = false;
+  /** An assigned code, or one typed as the source of a reprojection, stands in the place of a source record that says something else. */
+  let crsReplaced = false;
   // The APPROXIMATE-datum caveat to EMBED in the deliverable (LAS VLR / ASCII
   // header comment), not just the UI report. Non-null only when a transform
   // that DID move coordinates crossed a grid-less/identity datum leg — so the
@@ -302,6 +397,10 @@ export function convertCloud(
         level: 'warn',
         message: `Overriding the file's CRS (${epsgLabel(sourceEpsg)}) without moving points: use Reproject to transform coordinates.`,
       });
+    }
+    crsReplaced = assignReplaces(sourceCrs, sourceEpsg, outEpsg);
+    if (crsReplaced && sourceEpsg == null) {
+      log.push({ level: 'warn', message: `The file's own coordinate system (${sourceCrs?.name}) is replaced by ${epsgLabel(outEpsg)} without moving points.` });
     }
   } else {
     // reproject
@@ -358,6 +457,28 @@ export function convertCloud(
       crsNote = `reproject skipped: ${r.note}`;
       log.push({ level: 'warn', message: r.note });
     }
+    crsReplaced = sourceCrs?.epsg == null && assignReplaces(sourceCrs, null, sourceEpsg);
+    if (crsReplaced) {
+      log.push({ level: 'warn', message: `The file's own coordinate system (${sourceCrs?.name}) is replaced by the source code given, ${epsgLabel(sourceEpsg)}.` });
+    }
+  }
+
+  if (ledger) {
+    ledger.add(...sourceScopeDetails(cloud, opts));
+    if (reprojectApplied) {
+      ledger.add(lossDetail(null, { fieldCode: 'coordinates.reprojected', kind: 'translated', level: 'info', count: g.count, remedy: 'keep-crs' }));
+      if (datumNote) ledger.add(lossDetail(null, { fieldCode: 'crs.datum-shift.approximate', kind: 'reinterpreted', count: g.count, remedy: 'keep-crs' }));
+    }
+    const eventId = mode === 'assign' ? 'crs-assigned' : null;
+    const replaced = lossDetail(eventId, { fieldCode: 'crs.replaced', kind: 'reinterpreted', count: 1, countBasis: 'file', remedy: 'keep-crs' });
+    const assigned = lossDetail(eventId, { fieldCode: 'crs.assigned', kind: 'reinterpreted', level: 'info', count: 1, countBasis: 'file', reversible: true });
+    if (eventId !== null) ledger.parts(eventId, [crsReplaced ? replaced : assigned]);
+    else if (crsReplaced) ledger.add(replaced);
+    // A reprojection that moved nothing leaves the source code typed for it as the only record.
+    else if (mode === 'reproject' && !reprojectApplied && sourceCrs?.epsg == null) ledger.add(assigned);
+    if (opts.omitClassification && g.classification) {
+      ledger.add(lossDetail(null, { fieldCode: 'classification.codes.omitted', kind: 'dropped', level: 'info', count: g.count, remedy: omittedClassesRemedy(opts.format === 'xyz' || opts.format === 'asc') }));
+    }
   }
 
   // Honesty guard — drop the classification channel when the user opts out
@@ -388,6 +509,15 @@ export function convertCloud(
     const badIntensity = opts.format === 'asc' ? intensityMissing : 0;
     const pts = (k: number): string => `${k.toLocaleString('en-US')} point${k === 1 ? '' : 's'}`;
     const names = [badColour > 0 ? `colour (${pts(badColour)})` : '', badIntensity > 0 ? `intensity (${pts(badIntensity)})` : ''].filter(Boolean).join(' and ');
+    if (ledger) {
+      // A stored value other than 0 under a missing mark is replaced by the write.
+      const overColour = badColour > 0 ? countOverwrittenColour(g) : 0;
+      const overIntensity = intensityMissing > 0 ? countOverwrittenIntensity(g, ATTR_INTENSITY_INVALID) : 0;
+      const dropsColour = badColour > 0 && opts.format === 'las';
+      if (overColour > 0 && !dropsColour) ledger.add(lossDetail(null, { fieldCode: 'spectral.rgb.missing-overwritten', kind: 'dropped', count: overColour, remedy: 'keep-source' }));
+      if (overIntensity > 0) ledger.add(lossDetail(null, { fieldCode: 'intensity.missing.overwritten', kind: 'dropped', count: overIntensity, remedy: 'keep-source' }));
+      if (dropsColour) ledger.parts('attribute-invalid', [lossDetail('attribute-invalid', { fieldCode: 'spectral.rgb.omitted', kind: 'dropped', count: g.count })]);
+    }
     // A missing sample is written as 0 in the LAS intensity field, whatever
     // the store holds for it.
     if (isLas && intensityMissing > 0 && g.intensity && g.attributeInvalid) {
@@ -427,8 +557,12 @@ export function convertCloud(
   // Acquisition fields the source format carries and the points do not hold
   // are written as 0. The export reads them from the source where it can; when
   // it could not, the fields are named here and in the file.
-  const notRead = acquisitionNotReadEvent(acquisitionMissing({ ...g, metadata: cloud.metadata }, opts.format), g.count, cloud.metadata);
-  if (notRead) record(notRead);
+  const notReadFields = acquisitionMissing({ ...g, metadata: cloud.metadata }, opts.format);
+  const notRead = acquisitionNotReadEvent(notReadFields, g.count, cloud.metadata);
+  if (notRead) {
+    record(notRead);
+    ledger?.parts(notRead.id, notReadDetails(notReadFields, g.count));
+  }
   // A streamed snapshot leaves out a channel some loaded chunks lack. A clip
   // of the snapshot is a new cloud, so the scope basis is read too.
   const partial = streamedPartialChannels(cloud).length > 0 || !opts.scopeBasis
@@ -442,14 +576,22 @@ export function convertCloud(
       id: 'streamed-channel-partial', kind: 'dropped', level: 'warn', points: g.count, acknowledged: false,
       message: `${text.charAt(0).toUpperCase()}${text.slice(1)}`,
     });
+    ledger?.parts('streamed-channel-partial', [lossDetail('streamed-channel-partial', {
+      fieldCode: 'streamed-channel.omitted', fieldNames: partial, kind: 'dropped', count: g.count, remedy: 'use-full-resolution',
+    })]);
   }
   // A GPS time the source marks invalid: LAS 1.4 marks it in gps_time_valid, LAS 1.2 cannot.
   const timeMissing = isLasTarget && g.gpsTime ? countAttributeInvalid(g.attributeInvalid, ATTR_TIME_INVALID, g.count) : 0;
   // Nor a time whose gps_time_valid flag is no-data: LAS 1.2 drops the flag.
   const timeUnknown = opts.format === 'las' ? countNoDataTime(g, g.count, ATTR_TIME_INVALID, timeFlagNotFlag(cloud, [])) : 0;
-  const losses = spectralLosses(cloud.metadata?.spectral, { ...g, intensityMissing, colourMissing, timeMissing, timeUnknown }, opts.format);
-  if (losses.length > 0) {
-    if (!opts.allowSpectralLoss) return fail(spectralLossRefusal(losses), crsNote);
+  const facts = spectralLossFacts(cloud.metadata?.spectral, { ...g, intensityMissing, colourMissing, timeMissing, timeUnknown }, opts.format);
+  if (facts.length > 0) {
+    const losses = facts.map((f) => f.text);
+    if (!opts.allowSpectralLoss) {
+      if (!collects) return fail(spectralLossRefusal(losses), crsNote);
+      deferred.push(spectralLossRefusal(losses));
+    }
+    ledger?.parts('spectral-reduced', spectralDetails(facts, g, opts.format));
     record({
       id: 'spectral-reduced', kind: 'dropped', level: 'warn', points: g.count,
       message: `Reduced copy of the source. ${spectralLossSentence(losses)}`, acknowledged: true,
@@ -527,6 +669,24 @@ export function convertCloud(
     }
     if (!vertical.ok) return fail(vertical.message, crsNote);
     if (vertical.warning) log.push({ level: 'warn', message: vertical.warning });
+    const heightUnitAssumed = srcCtx.verticalUnitToMetres === undefined && srcCtx.verticalLinearUnit === undefined;
+    const verticalKeys = writtenVertical({ verticalEpsg: vertical.verticalEpsg, verticalUnitCode: vertical.unitCode });
+    if (opts.format === 'las') {
+      if (outEpsg != null ? !isGeoTiffEpsgCode(outEpsg) : statesCrs(sourceCrs)) {
+        // No GeoKey is written without a code, the vertical ones included.
+        if (outEpsg == null) log.push({ level: 'warn', message: 'The LAS 1.2 output records a coordinate system by its EPSG code only, and the source gives none: the file is written without a coordinate system.' });
+        const in14 = wktForEpsg(outEpsg) !== null || (mode === 'keep' && isUsableWkt(sourceCrs?.wkt));
+        ledger?.add(lossDetail(null, { fieldCode: 'crs.record.omitted', kind: 'dropped', count: 1, countBasis: 'file', remedy: in14 ? 'use-las14' : 'keep-source' }));
+      } else if (outEpsg != null) {
+        noteHeights({ code: verticalKeys.code }, { other: vertical.warning !== null, assumed: heightUnitAssumed && vertical.warning !== null });
+        const unit = sourceCrs != null && mode !== 'assign' && !reprojectApplied && linearUnitCode === null ? unitBesideCode(sourceCrs, outEpsg, geo) : null;
+        if (unit !== null) {
+          log.push({ level: 'warn', message: `No horizontal unit is written. ${unit}` });
+          ledger?.add(lossDetail(null, { fieldCode: 'crs.unit.omitted', kind: 'reinterpreted', count: 1, countBasis: 'file', remedy: 'keep-source' }));
+        }
+        noteDefinition(definitionOfCodes(outEpsg, verticalKeys.code), verticalKeys.code);
+      }
+    }
     // Keep the source file's own scale and offset when they can represent
     // these coordinates; otherwise re-quantise, and say which in the file.
     const quantPlan = planQuantisation(g, cloud.metadata?.sourceQuantisation, {
@@ -546,6 +706,11 @@ export function convertCloud(
       log.push({ level: 'info', message: 'X and Y are written at 1e-7 degree steps because the source names them longitude and latitude. No CRS is written.' });
     }
     const degreeScale: [number, number, number] | undefined = degreesWithoutCrs ? [1e-7, 1e-7, 0.001] : undefined;
+    if (ledger && quantPlan.status === 'kept-approximate') {
+      ledger.add(lossDetail(null, { fieldCode: 'coordinates.rounded', kind: 'quantised', count: null, certainty: 'pending', remedy: 'keep-source' }));
+    } else if (ledger && quantPlan.status === 'requantised') {
+      ledger.add(...roundingDetails(countRoundedCoordinates(g, deriveQuantisation(g, geo, degreeScale), heldFrame(cloud, rotatedToZUp, reprojectApplied))));
+    }
     const lasProvenance = [...provenance, quantPlan.line, ...(vertical.warning ? [vertical.warning] : [])];
     // The machine-readable facts this viewer reads back when it reopens the
     // file. A LAS 1.4 write states them again below for the Extra Bytes it writes.
@@ -556,6 +721,9 @@ export function convertCloud(
     const declaredGps = cloud.metadata?.gpsTimeType;
     const gpsStandardFromSource =
       declaredGps === undefined ? undefined : declaredGps === 'adjusted-standard';
+    if (declaredGps === undefined && g.gpsTime) {
+      ledger?.add(lossDetail(null, { fieldCode: 'acquisition.gps-time.type-assumed', kind: 'reinterpreted', count: 1, countBasis: 'file', certainty: 'pending', remedy: 'keep-source' }));
+    }
     // Both writers clamp a return number or number of returns of 0 up to 1,
     // the lowest value LAS allows. That rewrites a stored value, so say so.
     const zeroReturns = countZeroReturns(g);
@@ -580,9 +748,31 @@ export function convertCloud(
         producer: cloud.originalClassification, live: g.classification, written: semantics.classification,
         count: g.count, target: 'extended',
       });
+      for (const t of ledger ? semantics.translations : []) {
+        if (!classTranslationReversible(t.code, g, semantics)) {
+          ledger!.parts(`class-${t.code}-translated`, [lossDetail(`class-${t.code}-translated`, {
+            fieldCode: `classification.translated.class-${t.code}`, kind: 'translated', count: t.points, remedy: 'keep-source',
+          })]);
+        }
+      }
       g = { ...g, classification: semantics.classification, classificationFlags: semantics.classificationFlags };
       record(...semantics.events);
       record(...lookup14.events);
+      ledger?.add(...descriptionDetails(cloud, opts, g.classification !== undefined, lookup14.unused));
+      const highReturns = countExtendedReturnClamp(g.returnNumber, g.returnCount, g.count);
+      if (highReturns > 0) {
+        log.push({ level: 'warn', message: `${highReturns.toLocaleString('en-US')} point${highReturns === 1 ? ' has' : 's have'} a return number or number of returns above 15, the most LAS 1.4 holds; written as 15.` });
+        ledger?.add(lossDetail(null, { fieldCode: 'returns.number.clamped-15', kind: 'clipped', count: highReturns, remedy: 'keep-source' }));
+      }
+      const angles = countExtendedAngleChanges(g.scanAngle, g.count);
+      if (angles.stepped > 0) {
+        const undone = angles.whole ? { reversible: true } : { remedy: 'keep-source' as const };
+        ledger?.add(lossDetail(null, { fieldCode: 'acquisition.scan-angle.stepped', kind: 'quantised', level: 'info', count: angles.stepped, ...undone }));
+      }
+      if (angles.clipped > 0) {
+        log.push({ level: 'warn', message: `${angles.clipped.toLocaleString('en-US')} point${angles.clipped === 1 ? ' has' : 's have'} a scan angle beyond 180 degrees, the most LAS 1.4 holds; written as 180.` });
+        ledger?.add(lossDetail(null, { fieldCode: 'acquisition.scan-angle.clipped-180', kind: 'clipped', count: angles.clipped, remedy: 'keep-source' }));
+      }
       // The same options writeLas14 passes, so the writer's own plan can never
       // differ from this refusal: the horizontal unit decides whether a declared
       // height unit with no vertical datum is one a WKT reader would assume.
@@ -598,8 +788,21 @@ export function convertCloud(
           crsNote,
         );
       }
+      if (crsPlan.wkt === null) {
+        if (statesCrs(sourceCrs)) {
+          log.push({ level: 'warn', message: 'The source gives neither an EPSG code nor a WKT: the file is written without a coordinate system.' });
+          ledger?.add(lossDetail(null, { fieldCode: 'crs.record.omitted', kind: 'dropped', count: 1, countBasis: 'file', remedy: 'keep-source' }));
+        }
+      } else if (isCompoundSourceWkt(sourceWkt)) {
+        noteHeights({ code: verticalKeys.code, wkt: sourceWkt }, { other: false, assumed: false });
+      } else {
+        noteHeights({ code: verticalKeys.code }, { other: vertical.warning !== null, assumed: heightUnitAssumed && vertical.warning !== null });
+      }
       if (crsPlan.sourceWktRejected) {
         log.push({ level: 'warn', message: `The source WKT is not a usable definition; the CRS is written as the WKT for EPSG:${outEpsg}.` });
+        ledger?.add(lossDetail(null, { fieldCode: 'crs.wkt.replaced', kind: 'reinterpreted', count: 1, countBasis: 'file', remedy: 'keep-source' }));
+      } else if (crsPlan.wkt !== null) {
+        noteDefinition(crsPlan.wkt, verticalKeys.code);
       }
       if (crsPlan.wkt != null) {
         log.push({
@@ -643,9 +846,14 @@ export function convertCloud(
           });
         }
       }
+      const held14 = gate(crsNote);
+      if (held14) return held14;
       const declaration14 = lasDeclarationLines(cloud, g, opts, kept.fromMask, kept.renamed);
       const record14 = fitProvenance(lasProvenance, datumNote, events, declaration14);
-      if (record14.trimmed) log.push({ level: 'warn', message: provenanceTrimmedMessage(record14.eventsOmitted) });
+      if (record14.trimmed) {
+        log.push({ level: 'warn', message: provenanceTrimmedMessage(record14.eventsOmitted) });
+        recordTrimmed = { eventsOmitted: record14.eventsOmitted };
+      }
       // Global Encoding bit 3, from the source's declaration or from the writer
       // filling return 1 of 1; never the source's word copied whole.
       const syntheticReturnNumbers = writesSyntheticReturns(cloud.metadata?.syntheticReturnNumbers, g);
@@ -701,6 +909,10 @@ export function convertCloud(
       // class; the legacy byte has nowhere to put it, so `writeLas` composes
       // only the synthetic/key-point/withheld bits and the overlap mark is lost.
       const overlapped = countOverlapFlag(g.classificationFlags, g.count);
+      // Whether a channel the points do not hold was other than 0 is not known here.
+      if (acquisitionNotHeld({ ...g, metadata: cloud.metadata }).includes('scannerChannel')) {
+        ledger?.add(lossDetail(null, { fieldCode: 'acquisition.scanner-channel.omitted', kind: 'dropped', certainty: 'pending' }));
+      }
       // Each loss is refused unless the request allows that loss, and one
       // refusal names every loss that is not allowed.
       const refusals: LegacyRefusal[] = [];
@@ -719,7 +931,10 @@ export function convertCloud(
       if (overlapped > 0 && !opts.allowLegacyOverlapDrop) {
         refusals.push({ text: legacyOverlapDropRefusal(overlapped), optIn: LEGACY_OVERLAP_DROP_OPT_IN });
       }
-      if (refusals.length > 0) return fail(combineRefusals(refusals), crsNote);
+      if (refusals.length > 0) {
+        if (!collects) return fail(combineRefusals(refusals), crsNote);
+        deferred.push(combineRefusals(refusals));
+      }
       if (wrap.points > 0) {
         record({
           id: 'class-wrap', kind: 'clipped', level: 'warn', points: wrap.points,
@@ -752,8 +967,14 @@ export function convertCloud(
         count: g.count, target: 'legacy',
       });
       record(...lookupLegacy.events);
+      ledger?.add(...descriptionDetails(cloud, opts, g.classification !== undefined, lookupLegacy.unused));
+      const heldLegacy = gate(crsNote);
+      if (heldLegacy) return heldLegacy;
       const recordLegacy = fitProvenance(lasProvenance, datumNote, events, declaration);
-      if (recordLegacy.trimmed) log.push({ level: 'warn', message: provenanceTrimmedMessage(recordLegacy.eventsOmitted) });
+      if (recordLegacy.trimmed) {
+        log.push({ level: 'warn', message: provenanceTrimmedMessage(recordLegacy.eventsOmitted) });
+        recordTrimmed = { eventsOmitted: recordLegacy.eventsOmitted };
+      }
       bytes = writeLas(g, {
         createdAt: opts.createdAt ?? null,
         // Declare the time the source declared. Adjusted Standard GPS Time and
@@ -781,7 +1002,10 @@ export function convertCloud(
     // ASCII holds fewer columns than the cloud: say which were left out, here
     // and in the file's own header.
     const dropped = asciiDroppedFieldsEvent(g, opts.format === 'asc' ? 'asc' : 'xyz');
-    if (dropped) record(dropped);
+    if (dropped) {
+      record(dropped);
+      ledger?.parts(dropped.id, columnDetails(asciiDroppedColumns(g, opts.format === 'asc' ? 'asc' : 'xyz'), g.count));
+    }
     const history = selectionHistory(cloud, g.count, opts);
     const asciiProvenance = [...asciiProvenanceBase, ...events.map(eventRecordLine), ...(history ? [xyzSelectionLine(history)] : [])];
     // No mode moves Z, so the heights keep the source's vertical CRS. Its code
@@ -801,6 +1025,32 @@ export function convertCloud(
     if (!textVertical.ok) return fail(textVertical.message, crsNote);
     const verticalUnitToMetres = textVertical.toMetres;
     const verticalUnitAssumed = textVertical.assumed;
+    // The .prj beside a kept file is the source WKT, which can hold the unit and the heights itself.
+    const keptWkt = mode === 'keep' && Boolean(sourceCrs?.wkt);
+    const inSourceCrs = mode === 'keep' || (mode === 'reproject' && !reprojectApplied);
+    if (sourceCrs && inSourceCrs && !keptWkt) {
+      const beside = outEpsg == null && unitBesideName(sourceCrs);
+      if (beside) log.push({ level: 'warn', message: 'The file names the source coordinate system and does not state its horizontal unit.' });
+      if (beside || (outEpsg != null && unitBesideCode(sourceCrs, outEpsg, geo) !== null)) {
+        const in12 = isGeoTiffEpsgCode(outEpsg) && sourceCrs.linearUnit !== 'unknown';
+        ledger?.add(lossDetail(null, { fieldCode: 'crs.unit.omitted', kind: 'reinterpreted', count: 1, countBasis: 'file', remedy: in12 ? 'use-las12' : 'keep-source' }));
+      }
+    }
+    const sidecarStates = mode === 'keep' && isCompoundSourceWkt(sourceCrs?.wkt);
+    noteHeights({ code: verticalEpsg, wkt: sidecarStates ? sourceCrs?.wkt : null }, { other: verticalUnitAssumed && !sidecarStates, assumed: verticalUnitAssumed });
+    if (outEpsg != null && !keptWkt) noteDefinition(textSidecar(geo).prj ?? null, verticalEpsg ?? null);
+    ledger?.add(...descriptionDetails(cloud, opts, false, []));
+    if (ledger) {
+      // Fields the source carries and the points do not hold are left out too.
+      ledger.add(...sourceColumnDetails(acquisitionNotHeld({ ...g, metadata: cloud.metadata }), asciiDroppedColumns(g, opts.format === 'asc' ? 'asc' : 'xyz'), g.count));
+      const decimals = opts.asciiPrecision ?? 3;
+      const xy = 10 ** -(angularXY ? Math.max(decimals, 7) : decimals);
+      ledger.add(...roundingDetails(countRoundedCoordinates(
+        g, { scale: [xy, xy, 10 ** -decimals], offset: [0, 0, 0] }, heldFrame(cloud, rotatedToZUp, reprojectApplied),
+      )));
+    }
+    const heldText = gate(crsNote);
+    if (heldText) return heldText;
     bytes =
       opts.format === 'asc'
         ? writeAscBytes(g, { precision: opts.asciiPrecision, epsg: outEpsg, verticalEpsg, verticalUnitToMetres, verticalUnitAssumed, crsName: sourceCrs?.name ?? null, geographic: angularXY, datumNote, provenance: asciiProvenance })
@@ -814,18 +1064,12 @@ export function convertCloud(
   // GeoKeys); assign and reproject name the target EPSG's definition.
   let prj: string | undefined;
   if (opts.format === 'xyz' || opts.format === 'asc') {
-    const keptWkt = mode === 'keep' ? sourceCrs?.wkt || undefined : undefined;
-    if (keptWkt) {
-      prj = keptWkt;
-    } else if (outEpsg != null) {
-      const inSourceCrs = mode === 'keep' || (mode === 'reproject' && !reprojectApplied);
-      const conflict = inSourceCrs && sourceCrs ? epsgUnitConflict(outEpsg, { unit: spatialContextFrom(sourceCrs).linearUnit, geographic: geo }) : null;
-      prj = conflict ? undefined : wktForEpsg(outEpsg) ?? undefined;
-      if (conflict) {
-        log.push({ level: 'warn', message: `EPSG:${outEpsg} recorded in the file header only; no .prj written. ${conflict}` });
-      } else if (prj === undefined) {
-        log.push({ level: 'info', message: `EPSG:${outEpsg} recorded in the file header only; no .prj written (no definition available).` });
-      }
+    const sidecar = textSidecar(geo);
+    prj = sidecar.prj;
+    if (sidecar.conflict) {
+      log.push({ level: 'warn', message: `EPSG:${outEpsg} recorded in the file header only; no .prj written. ${sidecar.conflict}` });
+    } else if (prj === undefined && outEpsg != null) {
+      log.push({ level: 'info', message: `EPSG:${outEpsg} recorded in the file header only; no .prj written (no definition available).` });
     }
   }
   return {
@@ -837,11 +1081,59 @@ export function convertCloud(
       crsNote,
       log,
       events,
+      ...(ledger ? { losses: ledger.list(events, opts.format), ...(recordTrimmed ? { recordTrimmed } : {}) } : {}),
       // Only reproject mode produces provenance; keep/assign omit the field.
       ...(transformProvenance ? { provenance: transformProvenance } : {}),
     },
   };
+
+  /** The .prj of a text file, or why the definition of its code cannot describe the coordinates. */
+  function textSidecar(geographic: boolean): { readonly prj?: string; readonly conflict: string | null } {
+    if (mode === 'keep' && sourceCrs?.wkt) return { prj: sourceCrs.wkt, conflict: null };
+    if (outEpsg == null) return { conflict: null };
+    const inSourceCrs = mode === 'keep' || (mode === 'reproject' && !reprojectApplied);
+    const conflict = inSourceCrs && sourceCrs ? epsgUnitConflict(outEpsg, { unit: spatialContextFrom(sourceCrs).linearUnit, geographic }) : null;
+    return { prj: conflict ? undefined : wktForEpsg(outEpsg) ?? undefined, conflict };
   }
+  }
+}
+
+/** The detail for `points` rounded coordinates; none when every one is written as held. */
+function roundingDetails(points: number): LossDetail[] {
+  return points > 0 ? [lossDetail(null, { fieldCode: 'coordinates.rounded', kind: 'quantised', level: 'info', count: points, remedy: 'keep-source' })] : [];
+}
+
+/** The origin the 32-bit positions are held about, in the written axes; null for computed coordinates. */
+function heldFrame(cloud: PointCloud, rotated: boolean, reprojected: boolean): readonly [number, number, number] | null {
+  const [x, y, z] = cloud.sourceOrigin;
+  return reprojected ? null : rotated ? [x, -z, y] : [x, y, z];
+}
+
+/** What the points to be written leave out of the source, whatever the format. */
+function sourceScopeDetails(cloud: PointCloud, opts: ConvertOptions): LossDetail[] {
+  const out: LossDetail[] = [];
+  out.push(...notIncludedDetails(opts.displaySample, truncationOf(opts.scopeBasis ?? cloud)));
+  if (cloud.normals) out.push(lossDetail(null, { fieldCode: 'normals.omitted', kind: 'dropped', count: cloud.pointCount, remedy: 'keep-source' }));
+  out.push(...channelGapDetails(cloud.metadata?.spectral?.channelGaps, cloud.pointCount, Boolean(cloud.normals), opts.format === 'xyz' || opts.format === 'asc'));
+  const unconfirmed = cloud.metadata?.spectral?.validityUnconfirmed ?? [];
+  if (unconfirmed.length > 0) {
+    out.push(lossDetail(null, { fieldCode: 'extra-bytes.validity-unconfirmed', fieldNames: unconfirmed, kind: 'reinterpreted', count: null, certainty: 'pending', remedy: 'use-full-resolution' }));
+  }
+  return out;
+}
+
+/**
+ * The class descriptions a write leaves out with no event: all of them when no
+ * codes are written, which XYZ and ASC never do, else those of classes no point has.
+ */
+function descriptionDetails(cloud: PointCloud, opts: ConvertOptions, writesCodes: boolean, unused: readonly { readonly code: number }[]): LossDetail[] {
+  if (!writesCodes) {
+    const remedy = !cloud.classification ? 'keep-source' : opts.omitClassification ? omittedClassesRemedy(opts.format === 'xyz' || opts.format === 'asc') : 'use-las14';
+    return unwrittenDescriptions(cloud.metadata?.classLookup, remedy);
+  }
+  return unused.map((e) => lossDetail(null, {
+    fieldCode: `classification.description.class-${e.code}`, kind: 'dropped', count: 1, countBasis: 'records', remedy: opts.format === 'las' ? 'use-las14' : 'keep-source',
+  }));
 }
 
 /**

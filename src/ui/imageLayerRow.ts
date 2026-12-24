@@ -20,6 +20,8 @@ export interface ImageLayerRow {
   setState(s: ImageLayerRowState): void;
   /** Place `fromTop` (1 is drawn on top) among `count` image layers. */
   setPosition(fromTop: number, count: number): void;
+  /** For an image drawn in windows: what the view lacks, and whether a window could not be read. */
+  setWindows(s: { readonly text: string; readonly failed: boolean }): void;
 }
 
 export interface ImageLayerRowOptions {
@@ -29,7 +31,16 @@ export interface ImageLayerRowOptions {
   readonly onOpacity: (opacity: number) => void;
   readonly onFit: () => void;
   readonly onRemove: () => void;
+  /** Present for an image drawn in windows. */
+  readonly windows?: {
+    /** Read the windows that failed again. */
+    readonly onRetry: () => void;
+    /** Take the stretch from the view. Absent for 8-bit images, which are drawn as stored. */
+    readonly onRestretch?: () => void;
+  };
 }
+
+const RESTRETCH_TITLE = 'Set black and white from the values in view';
 
 export function buildImageLayerRow(o: ImageLayerRowOptions): ImageLayerRow {
   const show = el('input', { type: 'checkbox', ariaLabel: `Show ${o.name}` });
@@ -43,6 +54,19 @@ export function buildImageLayerRow(o: ImageLayerRowOptions): ImageLayerRow {
   const remove = el('button', { className: 'olv-modal-btn olv-modal-cancel olv-modal-btn-small', text: 'Remove', title: 'Remove the image layer' });
   const note = el('div', { className: 'olv-image-layer-note' });
   const detail = el('div', { className: 'olv-image-layer-detail' });
+  const restretch = o.windows?.onRestretch ? el('button', { className: 'olv-modal-btn olv-modal-cancel olv-modal-btn-small', text: 'Restretch', title: RESTRETCH_TITLE }) : null;
+  const retry = o.windows ? el('button', { className: 'olv-modal-btn olv-modal-cancel olv-modal-btn-small', text: 'Retry', title: 'Read the hatched windows again' }) : null;
+  const status = o.windows ? el('span', { className: 'olv-image-layer-status' }) : null;
+  status?.setAttribute('role', 'status');
+  if (retry) retry.hidden = true;
+  const windows = o.windows ? el('div', { className: 'olv-image-layer-windows' }, [status!, retry!]) : null;
+  let placed = true;
+  const syncRestretch = (): void => {
+    if (!restretch) return;
+    restretch.disabled = !placed || !show.checked;
+    restretch.title = !placed ? 'The image is not shown over the scan' : !show.checked ? 'Show the image to stretch it' : RESTRETCH_TITLE;
+  };
+  syncRestretch();
   let label = 'Image layer';
   let info = o.detail;
   const paint = (): void => {
@@ -52,10 +76,16 @@ export function buildImageLayerRow(o: ImageLayerRowOptions): ImageLayerRow {
   const element = el('div', { className: 'olv-image-layer' }, [
     el('div', { className: 'olv-image-layer-head' }, [show, el('span', { className: 'olv-image-layer-name', text: o.name, title: o.detail })]),
     detail,
-    el('div', { className: 'olv-image-layer-controls' }, [el('span', { text: 'Opacity' }), opacity, fit, remove]),
+    el('div', { className: 'olv-image-layer-controls' }, [el('span', { text: 'Opacity' }), opacity, ...(restretch ? [restretch] : []), fit, remove]),
+    ...(windows ? [windows] : []),
     note,
   ]);
-  show.addEventListener('change', () => o.onVisible(show.checked));
+  show.addEventListener('change', () => {
+    syncRestretch();
+    o.onVisible(show.checked);
+  });
+  restretch?.addEventListener('click', () => o.windows?.onRestretch?.());
+  retry?.addEventListener('click', () => o.windows?.onRetry());
   opacity.addEventListener('input', () => o.onOpacity(Number(opacity.value) / 100));
   fit.addEventListener('click', o.onFit);
   remove.addEventListener('click', o.onRemove);
@@ -64,11 +94,20 @@ export function buildImageLayerRow(o: ImageLayerRowOptions): ImageLayerRow {
     setState(s) {
       show.checked = s.visible;
       opacity.value = String(Math.round(s.opacity * 100));
+      placed = s.placed;
+      syncRestretch();
       fit.disabled = !s.placed;
       note.textContent = s.placed ? '' : `Not shown over the scan: ${s.reason ?? ''}`;
       note.hidden = s.placed;
       if (s.detail !== undefined) info = s.detail;
       paint();
+    },
+    setWindows({ text, failed }) {
+      if (!status || !retry) return;
+      if (status.textContent !== text) status.textContent = text;
+      // Keep the keyboard in the row when the focused button goes away.
+      if (!failed && document.activeElement === retry) (fit.disabled ? remove : fit).focus();
+      retry.hidden = !failed;
     },
     setPosition(fromTop, count) {
       label = count < 2 ? 'Image layer' : `Image layer ${fromTop} of ${count}${fromTop === 1 ? ', drawn on top' : ''}`;

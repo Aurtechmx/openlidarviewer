@@ -66,6 +66,8 @@ export interface SurfaceSampleBasis {
   readonly sourcePoints: number | null;
   /** Returns left out as ASPRS noise (classes 7 and 18). */
   readonly noiseExcluded: number;
+  /** Of those, the returns of class 18. Absent when the run read no classes. */
+  readonly highNoiseExcluded?: number;
   /** Points read with no class of their own (code 255). Absent when the run read no classes. */
   readonly noClassReturns?: number;
   /** Whether the gather left Withheld points out (`DtmGrid.withheldExcluded`). */

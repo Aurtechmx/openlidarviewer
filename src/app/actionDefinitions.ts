@@ -69,6 +69,8 @@ export interface ActionRegistryDeps {
   exportGroundPoints?: () => unknown;
   checkpointCompare?: () => void;
   flightPath?: () => void;
+  /** Ask for the web address of an image layer. */
+  remoteImage?: () => void;
   terrainAnalysisEntry: TerrainAnalysisEntryDeps;
   observatoryEntry: ObservatoryEntryDeps;
   runFillUnclassified: () => Promise<void>;
@@ -139,6 +141,7 @@ export function buildActionRegistry(deps: ActionRegistryDeps): Action[] {
     hasScan: deps.hasScan,
     ...(deps.checkpointCompare ? { checkpointCompare: deps.checkpointCompare } : {}),
     ...(deps.flightPath ? { flightPath: deps.flightPath } : {}),
+    ...(deps.remoteImage ? { remoteImage: deps.remoteImage } : {}),
   });
   const exports_ = contributeExportActions({
     saveSnapshot: deps.saveSnapshot,

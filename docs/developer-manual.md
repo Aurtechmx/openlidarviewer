@@ -429,8 +429,8 @@ a second module with the same `id` throws. Add a matching
 - Local files are read, parsed and rendered in the browser and are not
   uploaded; there is no backend.
 - No telemetry, no accounts. The network requests OpenLiDARViewer makes are:
-  its own static assets; a remote dataset you open (fetched from that provider's
-  host); the location search you initiate (Microsoft Planetary Computer); and, when you
+  its own static assets; a remote dataset or image layer you open (fetched from
+  that provider's host); the location search you initiate (Microsoft Planetary Computer); and, when you
   open a search result, a request to Planetary Computer's signing service with
   that tile's address.
 - Runtime dependencies, as `package.json` lists them:

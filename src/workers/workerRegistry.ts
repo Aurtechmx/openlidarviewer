@@ -146,6 +146,12 @@ export const WORKER_REGISTRY: readonly WorkerDeclaration[] = [
     pinClientChunk: true,
   },
   {
+    id: 'imageTile',
+    workerModule: 'src/io/imageTileWorker.ts',
+    workerChunk: 'imageTileWorker',
+    clientModule: 'src/io/imageTileWorkerClient.ts',
+  },
+  {
     id: 'sunNormals',
     workerModule: 'src/render/sunShading/sunNormalsWorker.ts',
     workerChunk: 'sunNormalsWorker',

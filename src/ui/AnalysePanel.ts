@@ -1756,7 +1756,7 @@ export class AnalysePanel {
 
   setContourFrame(ctx: LaunchFrameContext | null): void {
     const token = ++this._contourToken; // any new call supersedes a pending mount
-    this._contourFrame = ctx;
+    this._contourFrame = ctx; this._surfaceTiles.demNoise.setClassOrigin(ctx?.classOrigin ?? null);
     // The assessment's Scan scope reads the frame's coverage, and the frame
     // usually lands after the result, so it is redrawn with the other rows.
     if (this._result) { this._renderFitness(); this._renderAssessment(); this._renderValidation(); this._renderExportGate(); }
@@ -2879,7 +2879,8 @@ export class AnalysePanel {
     // .prj / README describe the scan this result came from.
     const ctx = this._cb.getMapContext?.() ?? {};
     const basename = this._cb.getExportBasename?.() ?? 'terrain';
-    const leaveOutNoise = this._surfaceTiles.demNoise.appliesTo(r);
+    const surfacePolicy = this._surfaceTiles.demNoise.policyFor(r);
+    const frame = this._contourFrame; const dtm = r.dtm;
     try {
       const { buildDemPackage, runDemSensitivity, localFrameReasonFor } = await loadDemPackage();
       let sensitivityGrids: SensitivityMemberGrid[] | null = null;
@@ -2907,6 +2908,7 @@ export class AnalysePanel {
       r = withExportContourStyle(r, this._contourStyle, this._contourGeneralizeToleranceCells); // rasters as held; README names the selected style
       const digests = await terrainExportDigests(this._cb, r);
       if (this._refuseForeignScanExport()) return;
+      if (this._result?.dtm !== dtm) { this._setDemSensitivityStatus('The terrain result changed before the DEM package was written. Export it again.'); return; }
       const bytes = buildDemPackage(r, {
         digests,
         // Same resolved scale as the GeoJSON / DXF / sheet / report.
@@ -2931,13 +2933,13 @@ export class AnalysePanel {
         // claim), stamped into the README's provenance. null via the direct
         // convenience button, which keeps its own availability.
         exportPermit: exportPermit ?? null,
-        analysedBasis: this._contourFrame?.analysedBasis ?? null,
-        groundIsDerived: this._contourFrame?.groundIsDerived !== false,
+        analysedBasis: frame?.analysedBasis ?? null,
+        groundIsDerived: frame?.groundIsDerived !== false,
         sensitivityGrids,
         attention: this._demAttentionCheck?.checked === true,
-        leaveOutNoise,
+        surfacePolicy, classOrigin: frame?.classOrigin ?? null,
       });
-      triggerDownload(new Blob([bytes as BlobPart], { type: 'application/zip' }), this._surfaceTiles.demNoise.zipName(basename, leaveOutNoise));
+      triggerDownload(new Blob([bytes as BlobPart], { type: 'application/zip' }), this._surfaceTiles.demNoise.zipName(basename, surfacePolicy));
       this._setDemSensitivityStatus(outcome);
     } catch (err) {
       // eslint-disable-next-line no-console

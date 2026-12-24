@@ -11,10 +11,13 @@
  */
 import { crc32, zipStoreParts, ZIP_MAX_TOTAL_BYTES } from '../convert/zipStore';
 import { unsafeEntryName } from '../export/safeText';
+import { sha256OfBytes } from '../io/heavy/sha256OfBytes';
 import {
   REVIEW_MANIFEST_PATH,
+  REVIEW_PACKAGE_BASE_VERSION,
   REVIEW_PACKAGE_FORMAT,
   REVIEW_PACKAGE_VERSION,
+  type ReviewAnalysisEntry,
   type ReviewArtifact,
   type ReviewArtifactType,
   type ReviewComparison,
@@ -54,17 +57,14 @@ export interface ReviewPackageInput {
   readonly findings: readonly ReviewFinding[];
   readonly comparison?: ReviewComparison;
   readonly imageLayers?: readonly ReviewImageLayer[];
+  /** One entry for each file of type `analysis`. With at least one, the package is format 2. */
+  readonly analysisRecords?: readonly ReviewAnalysisEntry[];
 }
 
 export interface BuildOptions {
   readonly signal?: AbortSignal;
   /** Fraction of scan bytes read for their CRC-32. */
   readonly onProgress?: (fraction: number) => void;
-}
-
-export async function sha256OfBytes(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>);
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 async function crcOfBlob(blob: Blob, onBytes: (n: number) => void, signal?: AbortSignal): Promise<number> {
@@ -98,6 +98,11 @@ export async function buildReviewPackage(
   for (const il of input.imageLayers ?? []) {
     if (!input.files.some((f) => f.path === il.path && f.type === 'image')) throw new Error(`The image layer ${il.name} has no packaged file.`);
   }
+  const analysis = input.analysisRecords ?? [];
+  const analysisFiles = new Set(input.files.filter((f) => f.type === 'analysis').map((f) => f.path));
+  for (const r of analysis) if (!analysisFiles.delete(r.path)) throw new Error(`The analysis record ${r.id} has no packaged file.`);
+  const [unlisted] = analysisFiles;
+  if (unlisted !== undefined) throw new Error(`Cannot package "${unlisted}": no record lists it.`);
   const sourceIds = new Set(input.sources.map((s) => s.id));
   for (const s of input.scans) {
     if (!sourceIds.has(s.sourceId)) throw new Error(`The included scan "${s.path}" has no source record.`);
@@ -138,7 +143,7 @@ export async function buildReviewPackage(
   const sessionFile = input.files.find((f) => f.type === 'session');
   const manifest: ReviewManifest = {
     format: REVIEW_PACKAGE_FORMAT,
-    version: REVIEW_PACKAGE_VERSION,
+    version: analysis.length > 0 ? REVIEW_PACKAGE_VERSION : REVIEW_PACKAGE_BASE_VERSION,
     title: input.title,
     createdAt: input.createdAt,
     generator: input.generator,
@@ -150,6 +155,7 @@ export async function buildReviewPackage(
     findings: input.findings,
     ...(input.comparison ? { comparison: input.comparison } : {}),
     ...(input.imageLayers?.length ? { imageLayers: input.imageLayers } : {}),
+    ...(analysis.length > 0 ? { analysisRecords: analysis } : {}),
     artifacts,
   };
   const json = new TextEncoder().encode(JSON.stringify(manifest, null, 2) + '\n');
@@ -161,4 +167,34 @@ export async function buildReviewPackage(
     ...entries,
   ]);
   return { manifest, blob: new Blob(parts, { type: 'application/zip' }) };
+}
+
+/** Most groups of left-out records named in a format 1 copy; the rest are counted. */
+const OMITTED_NAMED = 10;
+
+/**
+ * `input` without its analysis records, for an OLV that reads format 1 only.
+ * The project details of the copy list what it leaves out.
+ */
+export function formatOneCopy(input: ReviewPackageInput): { readonly input: ReviewPackageInput; readonly omitted: readonly string[] } {
+  const { analysisRecords = [], ...rest } = input;
+  const nameOf = new Map(input.sources.map((s) => [s.id, s.name]));
+  const groups = new Map<string, { kind: string; sourceId: string; n: number }>();
+  for (const r of analysisRecords) {
+    const key = JSON.stringify([r.kind, r.sourceId]);
+    const g = groups.get(key) ?? { kind: r.kind.replace(/-/g, ' '), sourceId: r.sourceId, n: 0 };
+    g.n++;
+    groups.set(key, g);
+  }
+  const omitted = [...groups.values()].map(({ kind, sourceId, n }) => {
+    const what = n === 1 ? kind[0]!.toUpperCase() + kind.slice(1) : `${n} ${kind.replace(/y$/, 'ie')}s`;
+    return `${what} (${nameOf.get(sourceId) ?? sourceId})`;
+  });
+  const more = omitted.length - OMITTED_NAMED;
+  const text = omitted.slice(0, OMITTED_NAMED).join(', ') + (more > 0 ? ` and ${more} more` : '');
+  // A project detail holds at most 2,000 characters.
+  return {
+    input: { ...rest, files: input.files.filter((f) => f.type !== 'analysis'), project: omitted.length > 0 ? { ...input.project, 'Not in this copy': text.slice(0, 2000) } : input.project },
+    omitted,
+  };
 }

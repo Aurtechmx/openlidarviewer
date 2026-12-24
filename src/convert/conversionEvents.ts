@@ -252,38 +252,45 @@ export function combineRefusals(refusals: readonly LegacyRefusal[]): string {
   return `${WRITE_PREFIX}It would lose data that needs ${refusals.length} opt-ins. ${bodies.join(' ')} Choose LAS 1.4 to keep all of it, or tick ${controls} to write the file without it.`;
 }
 
+/** The stored columns of the points to be written, as the ASCII checks read them. */
+export interface AsciiColumns {
+  readonly count: number;
+  readonly classification?: unknown;
+  readonly classificationFlags?: unknown;
+  readonly returnNumber?: unknown;
+  readonly returnCount?: unknown;
+  readonly gpsTime?: unknown;
+  readonly intensity?: unknown;
+  readonly colors?: unknown;
+  readonly scanAngle?: unknown;
+  readonly pointSourceId?: unknown;
+  readonly userData?: unknown;
+  readonly scannerChannel?: unknown;
+  readonly scanDirection?: unknown;
+  readonly edgeOfFlightLine?: unknown;
+}
+
+/** The stored columns an ASCII write leaves out: the field code and the name the notice uses. */
+export function asciiDroppedColumns(g: Omit<AsciiColumns, 'count'>, format: 'xyz' | 'asc'): { readonly code: string; readonly name: string }[] {
+  const columns: readonly (readonly [unknown, string, string])[] = [
+    [g.classification, 'classification.codes.omitted', 'class'],
+    [g.classificationFlags, 'classification.flags.omitted', 'class flags (synthetic, key-point, withheld, overlap)'],
+    [g.returnNumber || g.returnCount, 'returns.omitted', 'return number and number of returns'],
+    [g.gpsTime, 'acquisition.gps-time.omitted', 'GPS time'],
+    [g.scanAngle, 'acquisition.scan-angle.omitted', 'scan angle'],
+    [g.pointSourceId, 'acquisition.point-source-id.omitted', 'point source id'],
+    [g.userData, 'acquisition.user-data.omitted', 'user data'],
+    [g.scannerChannel, 'acquisition.scanner-channel.omitted', 'scanner channel'],
+    [g.scanDirection || g.edgeOfFlightLine, 'acquisition.scan-direction.omitted', 'scan direction and edge of flight line'],
+    [format === 'xyz' && g.intensity, 'intensity.omitted', 'intensity'],
+    [format === 'asc' && g.colors, 'spectral.rgb.omitted', 'colour'],
+  ];
+  return columns.filter(([held]) => held).map(([, code, name]) => ({ code, name }));
+}
+
 /** The columns each ASCII writer holds: XYZ writes x y z and colour, ASC writes x y z and intensity. */
-export function asciiDroppedFieldsEvent(
-  g: {
-    readonly count: number;
-    readonly classification?: unknown;
-    readonly classificationFlags?: unknown;
-    readonly returnNumber?: unknown;
-    readonly returnCount?: unknown;
-    readonly gpsTime?: unknown;
-    readonly intensity?: unknown;
-    readonly colors?: unknown;
-    readonly scanAngle?: unknown;
-    readonly pointSourceId?: unknown;
-    readonly userData?: unknown;
-    readonly scannerChannel?: unknown;
-    readonly scanDirection?: unknown;
-    readonly edgeOfFlightLine?: unknown;
-  },
-  format: 'xyz' | 'asc',
-): ConversionEvent | null {
-  const dropped: string[] = [];
-  if (g.classification) dropped.push('class');
-  if (g.classificationFlags) dropped.push('class flags (synthetic, key-point, withheld, overlap)');
-  if (g.returnNumber || g.returnCount) dropped.push('return number and number of returns');
-  if (g.gpsTime) dropped.push('GPS time');
-  if (g.scanAngle) dropped.push('scan angle');
-  if (g.pointSourceId) dropped.push('point source id');
-  if (g.userData) dropped.push('user data');
-  if (g.scannerChannel) dropped.push('scanner channel');
-  if (g.scanDirection || g.edgeOfFlightLine) dropped.push('scan direction and edge of flight line');
-  if (format === 'xyz' && g.intensity) dropped.push('intensity');
-  if (format === 'asc' && g.colors) dropped.push('colour');
+export function asciiDroppedFieldsEvent(g: AsciiColumns, format: 'xyz' | 'asc'): ConversionEvent | null {
+  const dropped = asciiDroppedColumns(g, format).map((c) => c.name);
   if (dropped.length === 0) return null;
   const label = format === 'xyz' ? 'XYZ' : 'ASC';
   const held = format === 'xyz' ? 'x, y, z and colour' : 'x, y, z and intensity';

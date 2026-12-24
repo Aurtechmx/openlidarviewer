@@ -6,9 +6,11 @@
  */
 import { el } from './dom';
 import {
-  demZipName, noiseEffect, NOISE_SURFACE_GAP_TEXT, type NoiseFreeSurface, type NoiseSurfaceInput,
+  CLASS_ORIGIN_TEXT, demZipName, noiseEffect, noiseLeaveOutGap, NOISE_SURFACE_GAP_TEXT, type NoiseEffect, type NoiseFreeSurface, type NoiseSurfaceInput,
 } from '../terrain/surface/noiseFreeSurface';
 import type { CanopyHeight } from '../terrain/surface/buildDsm';
+import type { SurfacePolicy } from '../terrain/export/surfacePolicyRecord';
+import type { ClassOrigin } from '../model/PointCloud';
 
 /** The texts noise adds to the surface tiles. All empty when it changes no above-ground height. */
 export interface NoiseHeightNote {
@@ -54,7 +56,15 @@ export function noiseHeightNote(s: NoiseFreeSurface, all: Pick<CanopyHeight, 'p9
   };
 }
 
-const HELP = 'Writes the DSM and canopy height (CHM) without returns classed as noise. The DTM and evidence rasters stay the same.';
+const HELP = 'Writes the DSM and height above ground (CHM) without returns classed as noise. The DTM and evidence rasters stay the same.';
+
+/** What leaving noise out changes in the surface of a result. */
+function effectText(e: Extract<NoiseEffect, { available: true }>): string {
+  if (e.noiseReturns === 0) return 'No return read is classed as noise, so the heights are the same either way.';
+  const high = e.highNoiseReturns ?? 0;
+  const kept = e.cellsChanged - e.noiseOnlyCells;
+  return `Returns left out: ${count(e.noiseReturns - high)} of class 7 and ${count(high)} of class 18. DSM cells with another height: ${count(kept)}. DSM cells left with no height: ${count(e.noiseOnlyCells)}.`;
+}
 
 const LABEL_CLASS = 'olv-analyse-layer-toggle';
 let helpIds = 0;
@@ -73,6 +83,7 @@ export class DemNoiseOption {
   /** The scan and result the choice was made for. */
   private _scanId: string | null = null;
   private _result: NoiseSurfaceInput | null = null;
+  private _origin: ClassOrigin | null = null;
 
   /** `onChange` runs after the user changes the choice. */
   constructor(onChange?: () => void) {
@@ -94,6 +105,13 @@ export class DemNoiseOption {
     this.check.checked = false;
     this._scanId = null;
     this._result = null;
+    this._origin = null;
+  }
+
+  /** Where the classes of the result came from. */
+  setClassOrigin(origin: ClassOrigin | null): void {
+    this._origin = origin;
+    if (this._result) this.update(this._result, this._scanId);
   }
 
   /**
@@ -105,16 +123,15 @@ export class DemNoiseOption {
     this._result = result;
     this._scanId = scanId;
     const e = noiseEffect(result);
-    this._available = e.available;
-    this.check.setAttribute('aria-disabled', String(!e.available));
-    this._label.className = e.available ? LABEL_CLASS : `${LABEL_CLASS} is-unavailable`;
-    if (!e.available) {
+    const gap = noiseLeaveOutGap(e);
+    this._available = gap === null;
+    this.check.setAttribute('aria-disabled', String(!this._available));
+    this._label.className = this._available ? LABEL_CLASS : `${LABEL_CLASS} is-unavailable`;
+    if (gap !== null || !e.available) {
       this.check.checked = false;
-      this._help.textContent = `Not available. ${NOISE_SURFACE_GAP_TEXT[e.gap]}`;
+      this._help.textContent = `Not available. ${NOISE_SURFACE_GAP_TEXT[gap ?? 'not-recorded']}`;
     } else {
-      const same = e.noiseReturns === 0 ? ' No return read is classed as noise, so the heights are the same either way.' : '';
-      const noClass = e.noClassReturns ? ` ${noClassText(e.noClassReturns)} and ${e.noClassReturns === 1 ? 'stays' : 'stay'} in.` : '';
-      this._help.textContent = `${HELP}${same}${noClass}`;
+      this._help.textContent = [HELP, effectText(e), this._origin ? CLASS_ORIGIN_TEXT[this._origin] : ''].filter(Boolean).join(' ');
     }
   }
 
@@ -125,11 +142,16 @@ export class DemNoiseOption {
 
   /** Whether to leave noise out of a package for this result. */
   appliesTo(result: NoiseSurfaceInput): boolean {
-    return this.check.checked && noiseEffect(result).available;
+    return this.check.checked && noiseLeaveOutGap(noiseEffect(result)) === null;
   }
 
-  /** The ZIP name of a DEM package written with or without noise. */
-  zipName(basename: string, noiseLeftOut: boolean): string {
-    return demZipName(basename, noiseLeftOut);
+  /** Which returns the DSM and CHM of a package for this result keep. */
+  policyFor(result: NoiseSurfaceInput): SurfacePolicy {
+    return this.appliesTo(result) ? 'exclude-noise-7-18' : 'all-returns';
+  }
+
+  /** The ZIP name of a DEM package written under `policy`. */
+  zipName(basename: string, policy: SurfacePolicy): string {
+    return demZipName(basename, policy);
   }
 }

@@ -8,7 +8,8 @@
  */
 import type { Annotation } from '../render/annotate/types';
 import { attachmentExtension, type AttachmentRef } from '../model/annotationAttachments';
-import { sha256OfBytes, type PackageFile } from './buildPackage';
+import type { PackageFile } from './buildPackage';
+import { sha256OfBytes } from '../io/heavy/sha256OfBytes';
 
 export interface MissingAttachment {
   readonly findingId: string;

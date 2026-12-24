@@ -598,6 +598,7 @@ function gatheredFromArea(area: AreaTerrainRun): TerrainGather {
     positions: area.xyz,
     classification: area.coreParams.classification as Uint8Array | undefined,
     groundIsDerived: true, // as the gather states it for any stream
+    ...(area.coreParams.classification ? { classOrigin: 'unknown' as const } : {}),
     residentOnly: false,
     sampled: false,
     totalPoints: area.basis.pointsUsed,
@@ -1552,6 +1553,7 @@ export function createTerrainAnalysisRunner(
         verticalUnitToMetres: vUnitKnown ? vScale : null,
         verticalUnitLabel: vUnitKnown ? verticalUnitLabel(vScale) : null,
         groundIsDerived: !producerGround,
+        ...(gathered.classOrigin ? { classOrigin: gathered.classOrigin } : {}),
         // Loaded points the run gathered from, every contributing scan together.
         ...(areaRun ? {} : { gatheredPointCount: gathered.totalPoints }),
         ...(gathered.nonProducerGround ? { nonProducerGround: true } : {}),

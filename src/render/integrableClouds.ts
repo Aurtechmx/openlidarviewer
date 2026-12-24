@@ -16,7 +16,7 @@ import {
   participatesInSharedAnalysis,
   type LayerCompatibility,
 } from '../model/layerCompatibility';
-import { producerClassesIntact, type ClassOriginFacts } from '../model/PointCloud';
+import { classOriginOf, producerClassesIntact, type ClassOrigin, type ClassOriginFacts } from '../model/PointCloud';
 
 export interface IntegrableEntry {
   /** The mesh that draws this cloud; `visible` mirrors the layer toggle. */
@@ -224,6 +224,21 @@ export function gatherGroundFacts(
       ? { sourceEpochs: Object.fromEntries(sources.map((s) => [s.id!, s.epoch!])) }
       : {}),
   };
+}
+
+/**
+ * Where the classes of a gather came from. The viewer does not check the
+ * origin of a stream's classes, so theirs is unknown. Empty when no source
+ * gave any.
+ */
+export function gatherClassOrigin(sources: ReadonlyArray<GatherGroundSource>, streamClasses: boolean): { classOrigin?: ClassOrigin } {
+  const seen = new Set<ClassOrigin>(streamClasses ? ['unknown'] : []);
+  for (const { cloud, cls } of sources) {
+    const origin = cls ? classOriginOf(cloud) : null;
+    if (origin) seen.add(origin);
+  }
+  if (seen.size === 0) return {};
+  return { classOrigin: seen.size === 1 ? [...seen][0]! : seen.has('unknown') ? 'unknown' : 'mixed' };
 }
 
 /**

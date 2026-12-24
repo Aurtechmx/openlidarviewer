@@ -35,7 +35,7 @@ export interface ImageLayerContent {
 }
 
 /** Every image layer draws before the scan's overlays (renderOrder 0 and up), the lowest first. */
-const drawOrderOf = (index: number): number => -2 + Math.min(Math.max(index, 0), 7) / 8;
+export const drawOrderOf = (index: number): number => -2 + Math.min(Math.max(index, 0), 7) / 8;
 
 export class ImageLayerOverlay {
   private readonly host: SceneOverlayHost;

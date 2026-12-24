@@ -36,7 +36,7 @@ export function converterSteps(state: ConverterTrackState): TrackStepDef[] {
 }
 
 /** Where one queued file stands in the run. */
-export type BatchFileState = 'waiting' | 'running' | 'done' | 'failed';
+export type BatchFileState = 'waiting' | 'running' | 'done' | 'withheld' | 'checked' | 'failed';
 
 /**
  * The state as a word, for a reader who cannot see the dot. A file that waits
@@ -46,12 +46,16 @@ export const FILE_STATE_WORD: Readonly<Record<BatchFileState, string>> = {
   waiting: '',
   running: 'Converting',
   done: 'Converted',
+  withheld: 'Withheld',
+  checked: 'Losses listed',
   failed: 'Failed',
 };
 
 /** The state a file is in once the run reports `phase` for it. */
 export function fileStateAfter(phase: BatchPhase): BatchFileState {
   if (phase === 'done') return 'done';
+  if (phase === 'review') return 'withheld';
+  if (phase === 'checked') return 'checked';
   if (phase === 'error') return 'failed';
   return 'running';
 }

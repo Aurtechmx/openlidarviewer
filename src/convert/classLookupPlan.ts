@@ -16,7 +16,8 @@
  *   - LAS 1.2 holds classes 0 to 31 only, so entries above 31 are dropped there.
  *
  * Every dropped entry that described points is reported as an event, which the
- * converter writes into the file's provenance.
+ * converter writes into the file's provenance. The other dropped entries are
+ * returned as `unused`.
  *
  * Pure data. No DOM, no I/O.
  */
@@ -47,13 +48,15 @@ export interface ClassLookupPlan {
   readonly entries: readonly ClassLookupEntry[];
   /** One event per dropped entry that described points. */
   readonly events: readonly ConversionEvent[];
+  /** The dropped entries that described no point of the file. */
+  readonly unused: readonly ClassLookupEntry[];
 }
 
 const points = (n: number): string => `${n.toLocaleString('en-US')} point${n === 1 ? '' : 's'}`;
 
 export function planClassLookup(input: ClassLookupPlanInput): ClassLookupPlan {
   const { entries, live, written, count, target } = input;
-  if (!entries || entries.length === 0 || !live || !written) return { entries: [], events: [] };
+  if (!entries || entries.length === 0 || !live || !written) return { entries: [], events: [], unused: [] };
   const whole = input.provenance === 'source';
   const producer = !whole && (input.producer?.length ?? 0) >= count ? input.producer : undefined;
   const legacy = target === 'legacy';
@@ -78,8 +81,12 @@ export function planClassLookup(input: ClassLookupPlanInput): ClassLookupPlan {
 
   const kept: ClassLookupEntry[] = [];
   const events: ConversionEvent[] = [];
+  const unused: ClassLookupEntry[] = [];
   const drop = (e: ClassLookupEntry, affected: number, reason: string): void => {
-    if (affected === 0) return;
+    if (affected === 0) {
+      unused.push(e);
+      return;
+    }
     events.push({
       id: `class-lookup-${e.code}-dropped`, kind: 'dropped', level: 'warn', points: affected, acknowledged: false,
       message: `The source describes class ${e.code} as "${e.description}". The description is not written: ${reason}.`,
@@ -95,7 +102,9 @@ export function planClassLookup(input: ClassLookupPlanInput): ClassLookupPlan {
       drop(e, foreign[c], `${points(foreign[c])} written as class ${c} did not carry that class in the source`);
     } else if (whole || present[c] > 0) {
       kept.push(e);
+    } else {
+      unused.push(e);
     }
   }
-  return { entries: kept, events };
+  return { entries: kept, events, unused };
 }

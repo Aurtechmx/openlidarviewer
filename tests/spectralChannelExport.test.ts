@@ -15,7 +15,7 @@ import { loadLas } from '../src/io/loadLas';
 import { toPly, toXyz } from '../src/io/exporters';
 import { clipCloud } from '../src/render/clip/clipCloud';
 import { buildSpectralLas, readSpectralLas, spectralGrid, type SpectralPoint } from './helpers/spectralLas';
-import type { PointCloud } from '../src/model/PointCloud';
+import { PointCloud } from '../src/model/PointCloud';
 import type { ConvertOptions } from '../src/convert/types';
 
 const buf = (b: Uint8Array): ArrayBuffer => b.slice().buffer as ArrayBuffer;
@@ -174,5 +174,77 @@ describe('a route that cannot keep them', () => {
     expect(streamedSpectral({ kind: 'copc', metadata: { header: { pointDataRecordFormat: 6 } } })).toBeUndefined();
     expect(streamedSpectral({ kind: 'ept', metadata: { schema: ['Red', 'Green', 'Blue', 'Infrared'].map((name) => ({ name })) } })).toEqual({ nir: true, rgb: 'unknown' });
     expect(streamedSpectral({ kind: '3dtiles' })).toBeUndefined();
+  });
+});
+
+describe('the listed losses of a spectral source', () => {
+  const src = spectralGrid().map((p, i) => ({ ...p, rgb: [i % 2 === 0 ? 0x1234 : 257 * 7, 0, 257] as [number, number, number] }));
+  const LIST = { lossPolicy: {} } as const;
+  const loss = (r: ReturnType<typeof convertCloud>, code: string) => r.report.losses?.find((d) => d.fieldCode === code);
+
+  it('lists nothing irreversible for a LAS 1.4 copy, and strict mode writes the same bytes', async () => {
+    const cloud = await decodeFull(buf(buildSpectralLas(8, src)), 's.las');
+    const plain = convertCloud(cloud, LAS14);
+    const strict = convertCloud(cloud, { ...LAS14, lossPolicy: { strict: true } });
+    expect(strict.report.losses!.filter((d) => !d.reversible)).toEqual([]);
+    expect(strict.report.withheld).toBeUndefined();
+    expect(strict.file!.bytes).toEqual(plain.file!.bytes);
+    expectStored(strict.file!.bytes, src);
+  });
+
+  it('lists the dropped NIR of a LAS 1.2 copy with every point, and the written file has none', async () => {
+    const cloud = await decodeFull(buf(buildSpectralLas(8, src)), 's.las');
+    const out = convertCloud(cloud, { format: 'las', allowSpectralLoss: true, ...LIST });
+    expect(loss(out, 'spectral.nir.dropped')).toMatchObject({ eventId: 'spectral-reduced', kind: 'dropped', count: src.length, countBasis: 'points', certainty: 'known', requiresApproval: true, remedy: 'use-las14' });
+    // LAS 1.2 formats 2 and 3 hold 16-bit RGB, so the depth is not on the list.
+    expect(loss(out, 'spectral.rgb.depth-reduced')).toBeUndefined();
+    const read = readSpectralLas(out.file!.bytes);
+    expect(read.version).toBe('1.2');
+    expect([2, 3]).toContain(read.pdrf);
+    expect(out.file!.bytes[25]).toBe(2);
+  });
+
+  it('counts the points an 8-bit colour export reduces, apart from the NIR of the same points', async () => {
+    const cloud = await decodeFull(buf(buildSpectralLas(8, src)), 's.las');
+    const out = convertCloud(cloud, { format: 'xyz', allowSpectralLoss: true, ...LIST });
+    // Every second point has 0x1234 in red; 257 times a byte loses nothing.
+    expect(loss(out, 'spectral.rgb.depth-reduced')).toMatchObject({ kind: 'quantised', count: src.length / 2, certainty: 'known' });
+    // The same points lose their NIR too: two entries, one event.
+    expect(loss(out, 'spectral.nir.dropped')!.count).toBe(src.length);
+    expect(out.report.events!.filter((e) => e.id === 'spectral-reduced')).toHaveLength(1);
+  });
+
+  it('settles an unknown stored depth once the stored values are read', async () => {
+    const cloud = await decodeFull(buf(buildSpectralLas(7, src)), 's.las');
+    const unread = streamedSpectral({ kind: 'copc', metadata: { header: { pointDataRecordFormat: 7 } } } as never)!;
+    expect(unread.rgb).toBe('unknown');
+    Object.assign(cloud, { metadata: { ...cloud.metadata, spectral: unread } });
+    const held = convertCloud(cloud, { format: 'xyz', allowSpectralLoss: true, ...LIST });
+    expect(loss(held, 'spectral.rgb.depth-reduced')).toMatchObject({ certainty: 'known', count: src.length / 2 });
+    // Without the stored values the depth stays open, which strict mode refuses.
+    const sample = await loadLas(buf(buildSpectralLas(7, src)), 'las', 's.las');
+    Object.assign(sample, { metadata: { ...sample.metadata, spectral: unread } });
+    const open = convertCloud(sample, { format: 'xyz', allowSpectralLoss: true, ...LIST });
+    expect(loss(open, 'spectral.rgb.depth-reduced')).toMatchObject({ certainty: 'pending', count: null });
+    const strict = convertCloud(sample, { format: 'xyz', allowSpectralLoss: true, lossPolicy: { strict: true } });
+    expect(strict.file).toBeNull();
+    expect(strict.report.withheld).toContainEqual({ code: 'loss.unresolved', fieldCode: 'spectral.rgb.depth-reduced', after: null });
+  });
+
+  it('keeps an approval from covering strict mode, and keeps the refusal of an approval that is missing', async () => {
+    const cloud = await decodeFull(buf(buildSpectralLas(8, src)), 's.las');
+    const strict = convertCloud(cloud, { format: 'las', allowSpectralLoss: true, lossPolicy: { strict: true } });
+    expect(strict.file).toBeNull();
+    expect(errorOf(strict)).toContain('Near-infrared not written');
+    // 8-bit values in the low byte are written times 257: reversible, and still refused until allowed.
+    const low = new PointCloud({
+      positions: Float32Array.of(1, 2, 3), colors: Uint8Array.of(9, 8, 7), origin: [0, 0, 0], sourceFormat: 'ply', name: 'low.ply',
+      metadata: { spectral: { rgb: 'low-byte' } },
+    });
+    const missing = convertCloud(low, { ...LAS14, lossPolicy: { strict: true } });
+    expect(missing.file).toBeNull();
+    expect(missing.report.withheld).toBeUndefined();
+    expect(errorOf(missing)).toContain('multiplied by 257');
+    expect(convertCloud(low, { ...LAS14, allowSpectralLoss: true, lossPolicy: { strict: true } }).file).not.toBeNull();
   });
 });

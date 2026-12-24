@@ -65,10 +65,13 @@ export type RangeReadErrorCode =
 /** A typed range-read failure. */
 export class RangeReadError extends Error {
   readonly code: RangeReadErrorCode;
-  constructor(code: RangeReadErrorCode, message: string) {
+  /** The HTTP status a read was refused with, when the host answered one. */
+  readonly status: number | undefined;
+  constructor(code: RangeReadErrorCode, message: string, status?: number) {
     super(message);
     this.name = 'RangeReadError';
     this.code = code;
+    this.status = status;
   }
 }
 

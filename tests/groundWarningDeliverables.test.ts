@@ -93,8 +93,12 @@ describe('one run, every deliverable', () => {
 
   it('the panel passes the frame\'s ground fact to every export that writes the warnings', () => {
     const src = readFileSync('src/ui/AnalysePanel.ts', 'utf8');
-    // Report, contour formats, DEM package, Contour Studio deliverable and map sheet.
-    expect(src.split('groundIsDerived: this._contourFrame?.groundIsDerived !== false').length - 1).toBe(5);
+    // Report, contour formats, Contour Studio deliverable and map sheet.
+    expect(src.split('groundIsDerived: this._contourFrame?.groundIsDerived !== false').length - 1).toBe(4);
+    // The DEM package reads its frame once, when the export starts.
+    const dem = src.slice(src.indexOf('private async _exportDemPackage('));
+    expect(dem.indexOf('const frame = this._contourFrame')).toBeGreaterThan(0);
+    expect(dem.indexOf('groundIsDerived: frame?.groundIsDerived !== false')).toBeGreaterThan(dem.indexOf('const frame = this._contourFrame'));
     expect(readFileSync('src/ui/mapSheetBuild.ts', 'utf8')).toContain('groundIsDerived: env.groundIsDerived,');
   });
 });

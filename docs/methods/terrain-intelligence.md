@@ -146,14 +146,18 @@ Returns classed as noise (7, 18) are left out of the ground filter and kept in
 the DSM and CHM. `surface/noiseFreeSurface.ts` compares the DSM with the same
 grid built without noise. The Analyse panel gives the maximum height without
 noise, and the package README gives the noise returns read and the DSM cells
-they change. With `leaveOutNoise`, off by default, the package writes the DSM
+they change. With the surface policy `exclude-noise-7-18` (the default is
+`all-returns`), the package writes the DSM
 and CHM from the grid without noise: a cell that held only noise is NoData,
 the DTM and evidence rasters are the same, both GeoTIFFs carry the metadata
-item `SURFACE_RETURNS`, and the ZIP name ends in `-dem-without-noise`. The
+items `SURFACE_POLICY` and `SURFACE_RETURNS`, `surface-policy.json` holds the
+returns left out by class and the cells that changed or lost their top, and the
+ZIP name ends in `-dem-noise-excluded`. The
 registered DSM and CHM studies read every return and do not cover that output
-when noise changed a cell. A scan with no classes, or with classes 0 and 1
-only, has no such output, and the option says why. Returns read with no class
-beside classed ones stay in, and the README counts them.
+when noise changed a cell. A scan with no classes, with classes 0 and 1 only,
+or with any point that has no class has no such output, and the option says
+why. When noise was read and the DSM cells it changes are known, the README
+also counts the returns read with no class.
 
 ## Terrain Assessment
 

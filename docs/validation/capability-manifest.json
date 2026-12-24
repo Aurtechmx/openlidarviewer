@@ -498,15 +498,17 @@
         "src/validation/checkpointCsv.ts",
         "src/validation/checkpointTerrain.ts",
         "src/validation/checkpointAccuracy.ts",
+        "src/validation/checkpointExport.ts",
         "src/ui/checkpointDialog.ts",
-        "src/app/checkpointWiring.ts"
+        "src/app/checkpointWiring.ts",
+        "src/app/heldCheckpointComparison.ts"
       ],
       "claims": [],
       "uiLabel": {
         "file": "src/app/actions/analysisActions.ts",
         "text": "Compare with checkpoints"
       },
-      "note": "Method: docs/methods/checkpoints.md. Tests: tests/checkpointAccuracy.test.ts, tests/checkpointTerrain.test.ts, tests/checkpointDialog.test.ts, tests/checkpointWiring.test.ts, tests/independentCheckpointHarness.test.ts. No claim register entry backs it yet."
+      "note": "Method: docs/methods/checkpoints.md. Tests: tests/checkpointAccuracy.test.ts, tests/checkpointTerrain.test.ts, tests/checkpointDialog.test.ts, tests/checkpointWiring.test.ts, tests/checkpointExport.test.ts, tests/independentCheckpointHarness.test.ts, tests/e2e/checkpointFlow.spec.ts. No claim register entry backs it yet."
     },
     {
       "id": "review-packages",
@@ -516,14 +518,40 @@
         "src/review",
         "src/ui/reviewPackageDialog.ts",
         "src/ui/reviewPanel.ts",
-        "src/app/reviewPackageWiring.ts"
+        "src/app/reviewPackageWiring.ts",
+        "src/app/checkpointSummaryRecord.ts"
       ],
       "claims": [],
       "uiLabel": {
         "file": "src/ui/actionNames.ts",
         "text": "Create review package"
       },
-      "note": "Format and use: docs/usage.md (Review packages). Tests: tests/reviewPackageManifest.test.ts, tests/reviewPackageAssemble.test.ts, tests/reviewPackageRoundTrip.test.ts, tests/reviewPackageOpenFlow.test.ts, tests/reviewPanel.test.ts. The manifest carries a format version, and a package made by a newer format version is refused. No claim register entry backs it yet."
+      "note": "Format and use: docs/usage.md (Review packages). Tests: tests/reviewPackageManifest.test.ts, tests/reviewPackageAssemble.test.ts, tests/reviewPackageRoundTrip.test.ts, tests/reviewPackageOpenFlow.test.ts, tests/reviewPanel.test.ts, tests/analysisRecords.test.ts, tests/reviewPackageAnalysis.test.ts, tests/e2e/reviewRecords.spec.ts. The manifest carries a format version, and a package made by a newer format version is refused. Format 2 adds analysis records; the app writes checkpoint summaries, and reads terrain findings and zone summaries it does not write. No claim register entry backs it yet."
+    },
+    {
+      "id": "image-layer-windows",
+      "title": "Large and remote GeoTIFF image layers drawn in windows",
+      "status": "preview",
+      "modules": [
+        "src/io/rasterWindow.ts",
+        "src/io/rasterDisplay.ts",
+        "src/io/imageTileProtocol.ts",
+        "src/io/imageTileHost.ts",
+        "src/io/imageTileWorker.ts",
+        "src/io/imageTileWorkerClient.ts",
+        "src/app/imageTileView.ts",
+        "src/app/imageTileScheduler.ts",
+        "src/app/imageTiles.ts",
+        "src/app/imageTileText.ts",
+        "src/render/ImageTileOverlay.ts",
+        "src/ui/remoteImageDialog.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/app/actions/analysisActions.ts",
+        "text": "Open remote image layer"
+      },
+      "note": "Formats and limits: docs/supported-formats.md (GeoTIFF image layer). Tests: tests/rasterWindow.test.ts, tests/rasterWindowGdal.test.ts, tests/imageTileView.test.ts, tests/imageTileScheduler.test.ts, tests/imageTileOverlay.test.ts, tests/imageTileMemory.test.ts, tests/imageLayerWindows.test.ts, tests/remoteImageDialog.test.ts, tests/e2e/imageLayerWindows.spec.ts. Images drawn in windows are not reprojected. No claim register entry backs it yet."
     },
     {
       "id": "image-layer",
@@ -544,6 +572,26 @@
         "text": "Remove the image layer"
       },
       "note": "Formats and limits: docs/supported-formats.md (GeoTIFF image layer) and docs/limitations.md. Tests: tests/geotiffRead.test.ts, tests/imageLayerPlacement.test.ts, tests/imageLayerService.test.ts, tests/imageReproject.test.ts, tests/imageLayerWiring.test.ts. The layer reads the georeferencing stored in the GeoTIFF; world files (.tfw) are not read. No claim register entry backs it yet."
+    },
+    {
+      "id": "export-loss-preflight",
+      "title": "Information loss list before a conversion or export",
+      "status": "preview",
+      "modules": [
+        "src/convert/lossDetails.ts",
+        "src/convert/lossPolicy.ts",
+        "src/convert/lossPreflight.ts",
+        "src/convert/lossText.ts",
+        "src/convert/lossReport.ts",
+        "src/ui/lossPreflight.ts",
+        "src/ui/export/exportLosses.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/ui/lossPreflight.ts",
+        "text": "Information loss (preview)"
+      },
+      "note": "Use: docs/usage.md (Information loss before a conversion). Tests: tests/lossDetails.test.ts, tests/lossPreflight.test.ts, tests/lossCoverage.test.ts, tests/lossReport.test.ts, tests/batchConverterLosses.test.ts, tests/exportPanelLosses.test.ts, tests/e2e/lossPreflight.spec.ts. The saved list is conversion-losses.json, format olv-conversion-losses, version 1. No claim register entry backs it yet."
     }
   ]
 }

@@ -11,7 +11,7 @@
  * No DOM.
  */
 import { readZipDirectory, readZipEntry, zipEntryBlob, ZipReadError, type ZipDirEntry } from '../io/zipRead';
-import { sha256OfBytes } from './buildPackage';
+import { sha256OfBytes } from '../io/heavy/sha256OfBytes';
 import { parseReviewManifest, REVIEW_MANIFEST_PATH, type ReviewArtifact, type ReviewManifest } from './packageManifest';
 
 /** Largest manifest read. */

@@ -268,8 +268,9 @@ applies. It is refused with the reason when it needs a datum transformation OLV
 does not carry (NAD27 or CGCS2000 against another datum; NAD83 against NAD83(2011); NAD83, NAD83(2011) or GDA94
 against any datum other than WGS 84 and, for GDA94, GDA2020) or when the
 transform fails. Up to four image layers are
-shown at once, each from an image of at most 33,554,432 pixels and 8192 pixels
-a side, and together they hold at most 67,108,864 decoded pixels, reprojected
+shown at once. Each is drawn whole up to 33,554,432 pixels and 8192 pixels a
+side, or in windows when the file is tiled and in the scan's CRS, or comes from
+a web address. Together they hold at most 67,108,864 decoded pixels, reprojected
 copies counted. A layer whose copy reprojected for a new scan CRS would pass
 that is hidden with the reason. A layer opened in the scan's CRS and decoded
 above 8,388,608 pixels is not reprojected when the scan's CRS changes; remove
@@ -280,6 +281,15 @@ the pixels at its edge, and those values count in the stretch. The image file
 is not stored in a session, and a review package carries it only up to 512 MiB.
 See
 [supported-formats.md](supported-formats.md#geotiff-image-layer).
+
+An image drawn in windows is not reprojected. Its reads, windows and textures
+share 128 MiB with the other images drawn that way, so the resolution can be
+coarser than the screen could show, and a large file without overviews is not
+drawn until the view is close enough. An exported picture holds the windows
+loaded for the view. A remote image needs a host that answers byte-range
+requests and lets the site read Content-Range. Its directories and block tables
+can take at most 32 MiB, and an image cut into tiles of a few pixels is refused.
+It is not stored in a session or a review package.
 
 A flight path CSV, up to 1,000,000 rows, must already be in the active scan's
 coordinate system and units; nothing is converted. Rows are joined in file order
@@ -751,11 +761,11 @@ the cell that contains it, with no interpolation and no datum or unit
 conversion. Only
 independent checkpoints enter the figures, which need at least 20 with a
 height, pooled and per stratum. A checkpoint over a cell with no height lowers
-the share within tolerance. No share is given when the accuracy figure is
-refused because an ID repeats, is also listed with another usage, or is on a
-line whose usage cannot be read. That check covers the IDs of independent
-checkpoints with a height; one over a cell with no height that is also listed as
-control still counts in the share. The file needs a header row and decimals
+the share within tolerance. No share is given when the ID of an independent
+checkpoint on the terrain, with or without a height, repeats, is also listed
+with another usage, or is on a line whose usage cannot be read. The accuracy
+figures apply the same rule to the checkpoints with a height only, so they can
+be given when the share is not. The file needs a header row and decimals
 written with a point; one whose first line holds values is refused. The pooled figures include checkpoints on
 interpolated cells, whose differences describe the interpolation as well as the
 ground. Each row says which kind of cell it is, and the dialog also shows a
@@ -824,6 +834,20 @@ A reduced display view exported without "convert at full resolution" writes scan
 angle, user data, scanner channel, scan direction and edge of flight line as 0.
 A field that only some loaded chunks of a streamed scan carry is left out. A return number of 0 is written as 1. Most readers do not show the
 text area where LAS records these conversions.
+
+#### Information loss list
+
+The list covers the converter's LAS, XYZ and ASC outputs, not the quick PLY,
+OBJ, XYZ and CSV buttons. It does not look at LAS header records other than the
+coordinate system, class descriptions and extra bytes, or at rounding made when
+a source is read into 32-bit positions. It does not count the metres that the
+E57 and glTF specifications give when an output leaves the unit out, or a
+coordinate system name that is another spelling, or a part, of the name of its
+EPSG code. LAS 1.4 holds return numbers up to 15 and scan angles in steps of 0.006 degrees up to
+180; a value written otherwise is listed. Before a file is read, the batch
+converter lists losses only for LAS and LAZ. Counts are per field, so one point
+can be counted in several. A check reads the file, and the conversion after it
+reads the file again.
 
 #### Up axis
 

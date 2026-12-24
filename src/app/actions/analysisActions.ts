@@ -28,6 +28,8 @@ export interface AnalysisActionDeps {
   checkpointCompare?: () => void;
   /** Draw a flight path CSV over the active scan. */
   flightPath?: () => void;
+  /** Ask for the web address of an image layer. */
+  remoteImage?: () => void;
 }
 
 type LabPanel = Awaited<ReturnType<TerrainAnalysisEntryDeps['showPanel']>>;
@@ -179,6 +181,15 @@ export function contributeAnalysisActions(deps: AnalysisActionDeps): Action[] {
       keywords: ['flight path', 'trajectory', 'flight line', 'drone path', 'track', 'gps track', 'csv', 'overlay'],
       get unavailable() { return deps.flightPath ? scanRequired(deps.hasScan) : 'Not available in this build.'; },
       run: () => deps.flightPath?.(),
+    },
+    {
+      id: 'view.remote-image',
+      title: 'Open remote image layer',
+      section: 'View',
+      hint: 'Draw a GeoTIFF from a web address under the scan. The image must be in the scan’s coordinate system.',
+      keywords: ['remote image', 'cog', 'cloud optimized geotiff', 'geotiff', 'orthophoto', 'imagery', 'url', 'web address', 'raster', 'basemap'],
+      get unavailable() { return deps.remoteImage ? scanRequired(deps.hasScan) : 'Not available in this build.'; },
+      run: () => deps.remoteImage?.(),
     },
     {
       id: 'story.dataset',

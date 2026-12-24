@@ -6,14 +6,11 @@ import { el } from './dom';
 import { openModal } from './Modal';
 import { CHECKPOINT_ROLES, guessCheckpointColumns, mapCheckpointRows, readCheckpointTable, type CheckpointMapping, type CheckpointRole, type CheckpointRow, type CheckpointTable } from '../validation/checkpointCsv';
 import type { CheckpointUsage, ReferenceUncertaintyMeaning, AccuracyStats, CheckpointRefusal } from '../validation/checkpointAccuracy';
-import { CHECKPOINT_MIN_SAMPLE, differenceText, resultsCsvDecimals, type CheckpointSample, type CheckpointSummary } from '../validation/checkpointTerrain';
+import { CHECKPOINT_MIN_SAMPLE, differenceText, resultsCsvDecimals, type CheckpointComparison, type CheckpointSample, type CheckpointSummary } from '../validation/checkpointTerrain';
+import type { Outcome } from '../process/runRecord';
 
-/** One comparison as shown, with the tolerance it used. */
-export interface CheckpointComparison {
-  readonly samples: readonly CheckpointSample[];
-  readonly summary: CheckpointSummary;
-  readonly tolerance: number | null;
-}
+/** The parts of a comparison the dialog shows. A save hands back the object Compare returned. */
+type ShownComparison = Pick<CheckpointComparison, 'samples' | 'summary' | 'tolerance'>;
 
 export interface CheckpointDialogInput {
   /** The terrain's horizontal coordinate system, e.g. "EPSG:26919". */
@@ -24,9 +21,11 @@ export interface CheckpointDialogInput {
     rows: readonly CheckpointRow[],
     tolerance: number | null,
     meaning: ReferenceUncertaintyMeaning,
-  ) => CheckpointComparison;
+  ) => ShownComparison;
   /** Writes the results; throws with the reason when it refuses. */
-  readonly save: (comparison: CheckpointComparison) => void;
+  readonly save: (comparison: ShownComparison) => void;
+  /** Writes the version 2 CSV and its summary. Absent when there is nothing to write them. */
+  readonly saveVersioned?: (comparison: ShownComparison, signal: AbortSignal) => Promise<Outcome<null>>;
 }
 
 const ROLE_LABEL: Record<CheckpointRole, string> = {
@@ -91,23 +90,27 @@ function refusalLine(r: CheckpointRefusal, lead: string, count: number, over: st
   }
 }
 
-/** Refusals that leave it open whether the rows are independent, so no share of them is given either. */
-const INDEPENDENCE_REFUSALS: ReadonlySet<CheckpointRefusal['reason']> = new Set(['duplicate-id', 'leakage', 'unknown-usage']);
-
 /** The result lines shown after a comparison. */
 export function checkpointSummaryLines(sum: CheckpointSummary, tolerance: number | null, u: string): string[] {
+  const dispute = sum.toleranceDispute;
   const lines = [
     `Checkpoints in the file: ${n(sum.total)}. Not read: ${n(sum.rejected)}. Outside the terrain: ${n(sum.outside)}. Not independent: ${n(sum.notIndependent)}.`,
-    `Independent checkpoints on the terrain: ${n(sum.eligible)}. With a height: ${n(sum.returned)}. Over a cell with no height: ${n(sum.nodata)}.`,
+    `${dispute ? 'Checkpoints declared independent' : 'Independent checkpoints'} on the terrain: ${n(sum.eligible)}. With a height: ${n(sum.returned)}. Over a cell with no height: ${n(sum.nodata)}.`,
   ];
   if (sum.interpolated > 0) lines.push(`Of those with a height, ${n(sum.interpolated)} ${sum.interpolated === 1 ? 'is' : 'are'} on interpolated cells.`);
   const a = sum.accuracy;
-  const noShare = tolerance !== null && a.status !== 'reported' && INDEPENDENCE_REFUSALS.has(a.reason);
-  if (tolerance !== null && sum.withinTolerance !== null && !noShare) {
-    lines.push(`Within ±${tolerance} ${u}: ${n(sum.withinTolerance)} of the ${n(sum.eligible)} independent checkpoints on the terrain.`);
+  const noShare = tolerance === null ? null : dispute;
+  const sameReason = noShare !== null && a.status !== 'reported' && a.reason === noShare.reason;
+  if (tolerance !== null && sum.withinTolerance !== null && sum.eligible > 0 && !noShare) {
+    const k = sum.withinByRounding;
+    const rounding = k > 0 ? ` ${n(k)} of these ${k === 1 ? 'is' : 'are'} past the tolerance only by the rounding of the heights and ${k === 1 ? 'counts' : 'count'} as within it.` : '';
+    lines.push(`Within ±${tolerance} ${u}: ${n(sum.withinTolerance)} of the ${n(sum.eligible)} independent checkpoints on the terrain.${rounding}`);
   }
+  if (noShare && !sameReason) lines.push(refusalLine(noShare, 'No share within the tolerance', sum.eligible, 'independent checkpoints on the terrain'));
   if (a.status !== 'reported') {
-    lines.push(refusalLine(a, noShare ? 'No accuracy figure and no share within the tolerance' : 'No accuracy figure', sum.returned, 'independent checkpoints with a height'));
+    lines.push(sameReason
+      ? refusalLine(noShare, 'No accuracy figure and no share within the tolerance', sum.returned, 'independent checkpoints with a height')
+      : refusalLine(a, 'No accuracy figure', sum.returned, 'independent checkpoints with a height'));
     return lines;
   }
   lines.push(`Terrain minus survey over ${n(a.pooled.n)} checkpoints: ${statsLine(a.pooled, u)}`);
@@ -123,12 +126,16 @@ export function checkpointSummaryLines(sum: CheckpointSummary, tolerance: number
   lines.push(m.status === 'reported'
     ? `Terrain minus survey over the ${n(m.pooled.n)} checkpoints on measured cells only: ${statsLine(m.pooled, u)}`
     : refusalLine(m, 'No figure over measured cells only', sum.measured, 'independent checkpoints with a height on measured cells'));
-  if (tolerance !== null && sum.withinToleranceMeasured !== null) {
+  if (tolerance !== null && sum.withinToleranceMeasured !== null && !noShare) {
     lines.push(`Within ±${tolerance} ${u} on measured cells: ${n(sum.withinToleranceMeasured)} of the ${n(sum.measured)} independent checkpoints with a height on measured cells.`);
   }
   lines.push('Cells are interpolated where the scan has no ground returns, so checkpoints on measured cells and on interpolated cells sit on different ground. The gap between the two figures is not a measure of interpolation error.');
   return lines;
 }
+
+/** What the two downloads and the share count, shown under the results. */
+const DENOMINATOR_NOTE = 'The share within the tolerance counts every independent checkpoint on the terrain, with or without a height. In the results CSV, eligible counts only those with a height.';
+const ZIP_TITLE = 'checkpoint-v2.csv, one row per checkpoint at full precision, and summary.json with the counts and figures. The summary holds no checkpoint IDs or coordinates.';
 
 const statusText: Record<CheckpointSample['status'], string> = { returned: 'height', nodata: 'no height', outside: 'outside', rejected: 'not read' };
 
@@ -136,6 +143,12 @@ export function openCheckpointDialog(d: CheckpointDialogInput): void {
   const file = el('input', { type: 'file', ariaLabel: 'Checkpoint file' });
   file.accept = '.csv,.txt,.tsv,text/csv,text/plain';
   const status = el('div', { className: 'olv-review-dialog-note', ariaLabel: 'Checkpoint status' });
+  status.setAttribute('role', 'status');
+  /** State the outcome of a button press. The status sits above the settings, so it is scrolled into view. */
+  const say = (text: string): void => {
+    status.textContent = text;
+    status.scrollIntoView?.({ block: 'nearest' });
+  };
   const mapBox = el('div');
   const mapNote = el('div', { className: 'olv-review-dialog-note', ariaLabel: 'Column check' });
   const results = el('ul', { className: 'olv-ground-summary' });
@@ -158,19 +171,36 @@ export function openCheckpointDialog(d: CheckpointDialogInput): void {
   const compareBtn = el('button', { className: 'olv-modal-btn olv-modal-cta', text: 'Compare', title: 'Place each checkpoint on the terrain and read the height of its cell' });
   const saveBtn = el('button', { className: 'olv-modal-btn olv-modal-cancel', text: 'Save results CSV', title: 'One row per checkpoint with its status and difference' });
   const close = el('button', { className: 'olv-modal-btn olv-modal-cancel', text: 'Close', title: 'Close the comparison' });
+  const zipBtn = d.saveVersioned ? el('button', { className: 'olv-modal-btn olv-modal-cancel', text: 'Save CSV and summary (ZIP)', title: 'Press Compare first' }) : null;
+  const denominator = el('div', { className: 'olv-review-dialog-note' });
   compareBtn.disabled = true;
-  saveBtn.disabled = true;
+  /** The save of a ZIP that has not settled. */
+  let saving: AbortController | null = null;
+  const stopSaving = (): void => {
+    saving?.abort();
+    saving = null;
+  };
+  const allowSaves = (on: boolean): void => {
+    saveBtn.disabled = !on;
+    if (!zipBtn) return;
+    zipBtn.disabled = !on;
+    zipBtn.title = on ? ZIP_TITLE : 'Press Compare first';
+  };
+  allowSaves(false);
 
   /** The file whose table is loaded, kept together so a name never labels another file's rows. */
   let loaded: { readonly table: CheckpointTable; readonly name: string } | null = null;
   let selects: Partial<Record<CheckpointRole, HTMLSelectElement>> = {};
-  let shown: CheckpointComparison | null = null;
+  let shown: ShownComparison | null = null;
   /** Bumped on every file choice and on close; a read whose number is not current is dropped. */
   let generation = 0;
 
   const clearResults = (): void => {
     shown = null;
-    saveBtn.disabled = true;
+    if (saving) status.textContent = '';
+    stopSaving();
+    allowSaves(false);
+    denominator.textContent = '';
     results.replaceChildren();
     tableBox.replaceChildren();
   };
@@ -269,12 +299,13 @@ export function openCheckpointDialog(d: CheckpointDialogInput): void {
       ].map((v) => el('td', { text: v }))));
       tableBox.replaceChildren(el('table', {}, [el('thead', {}, [head]), el('tbody', {}, body)]),
         ...(out.samples.length > first.length ? [el('div', { className: 'olv-review-dialog-note', text: `First ${n(first.length)} of ${n(out.samples.length)} rows. The results CSV holds every row.` })] : []));
+      denominator.textContent = DENOMINATOR_NOTE;
       shown = out;
-      saveBtn.disabled = false;
+      allowSaves(true);
       status.textContent = '';
     } catch (e) {
       clearResults();
-      status.textContent = e instanceof Error ? e.message : String(e);
+      say(e instanceof Error ? e.message : String(e));
     }
   });
 
@@ -290,12 +321,17 @@ export function openCheckpointDialog(d: CheckpointDialogInput): void {
     compareBtn,
     results,
     tableBox,
+    denominator,
   ]);
   const handle = openModal({
     title: 'Checkpoints',
     body,
-    footer: el('div', { className: 'olv-modal-actions' }, [close, saveBtn]),
-    onClose: () => { generation++; },
+    footer: el('div', { className: 'olv-modal-actions' }, [close, saveBtn, ...(zipBtn ? [zipBtn] : [])]),
+    onClose: () => {
+      generation++;
+      if (saving) status.textContent = '';
+      stopSaving();
+    },
   });
   close.addEventListener('click', () => { generation++; handle.close(); });
   saveBtn.addEventListener('click', () => {
@@ -304,7 +340,21 @@ export function openCheckpointDialog(d: CheckpointDialogInput): void {
       d.save(shown);
     } catch (e) {
       clearResults();
-      status.textContent = e instanceof Error ? e.message : String(e);
+      say(e instanceof Error ? e.message : String(e));
     }
+  });
+  zipBtn?.addEventListener('click', () => {
+    if (!shown || !d.saveVersioned || saving) return;
+    const run = (saving = new AbortController());
+    say('Preparing the ZIP…');
+    zipBtn.disabled = true;
+    zipBtn.title = 'Preparing the ZIP';
+    void d.saveVersioned(shown, run.signal).then((r) => {
+      if (saving !== run) return;
+      saving = null;
+      if (r.state === 'stale') clearResults();
+      else allowSaves(true);
+      say(r.state === 'ready' ? ['ZIP saved.', ...r.warnings].join(' ') : r.detail);
+    });
   });
 }

@@ -22,6 +22,8 @@
  * An independent checkpoint whose ID appears on any other line of the file
  * gives no accuracy figure: listed with another usage it is not independent,
  * and listed twice it may be counted twice.
+ * The same rule, applied to every independent checkpoint inside the grid with
+ * or without a height, decides whether a share within the tolerance is given.
  *
  * When the pooled figure is reported and some of its checkpoints sit on
  * interpolated cells, the same figures are also computed over the checkpoints
@@ -30,9 +32,10 @@
  * the gap between the figures is not an interpolation error.
  */
 
-import { checkpointAccuracy, referenceUncertaintyFromValue, type CheckpointResult, type CheckpointUsage, type ReferenceUncertaintyMeaning } from './checkpointAccuracy';
+import { checkpointAccuracy, independenceRefusal, referenceUncertaintyFromValue, type CheckpointRefusal, type CheckpointResult, type CheckpointUsage, type ReferenceUncertaintyMeaning } from './checkpointAccuracy';
 import type { CheckpointRow } from './checkpointCsv';
 import { csvTextCell } from '../io/delimitedText';
+import { LIVE_SUPPORT } from '../terrain/ground/supportMasks';
 
 /** The parts of a displayed terrain grid the sampler reads. */
 export interface CheckpointGrid {
@@ -130,7 +133,7 @@ export function sampleCheckpoints(
       status: 'returned' as const,
       terrainZ,
       difference,
-      provenance: cov === 2 ? ('measured' as const) : ('interpolated' as const),
+      provenance: cov === LIVE_SUPPORT.measured ? ('measured' as const) : ('interpolated' as const),
       eligible: independent,
       withinTolerance: tolerance === null ? null : withinTolerance(difference, tolerance, terrainZ, row.z, zLocal, worldOrigin.z),
     };
@@ -151,6 +154,10 @@ export interface CheckpointSummary {
   readonly nodata: number;
   /** Eligible checkpoints within the tolerance, out of `eligible`, or null with no tolerance. */
   readonly withinTolerance: number | null;
+  /** Of `withinTolerance`, those past the tolerance by no more than the rounding of their sums. */
+  readonly withinByRounding: number;
+  /** Why the IDs of the eligible checkpoints leave no share within the tolerance, or null. */
+  readonly toleranceDispute: CheckpointRefusal | null;
   /** Pooled and per-stratum figures over the returned eligible checkpoints. */
   readonly accuracy: CheckpointResult;
   /** Returned eligible checkpoints on measured cells. */
@@ -169,6 +176,9 @@ export interface CheckpointSummary {
    */
   readonly withinToleranceMeasured: number | null;
 }
+
+/** The usage a line states. An unreadable one goes in as written, so it is refused as unknown. */
+const statedUsage = (s: CheckpointSample): CheckpointUsage => (s.row.usage ?? s.row.usageText) as CheckpointUsage;
 
 /** Counts and accuracy figures for a set of samples. */
 export function summariseCheckpoints(
@@ -202,12 +212,15 @@ export function summariseCheckpoints(
         id: s.row.id,
         measured: NaN,
         reference: s.row.z,
-        // An unreadable usage goes in as written, so it is refused as unknown.
-        usage: (s.row.usage ?? s.row.usageText) as CheckpointUsage,
+        usage: statedUsage(s),
         referenceUncertainty: null,
       })),
     ],
     minimums,
+  );
+  const eligibleIds = new Set(eligible.map((s) => s.row.id));
+  const toleranceDispute = independenceRefusal(
+    samples.filter((s) => eligibleIds.has(s.row.id)).map((s) => ({ id: s.row.id, usage: statedUsage(s) })),
   );
   const onMeasured = returned.filter((s) => s.provenance === 'measured');
   const interpolated = returned.length - onMeasured.length;
@@ -227,12 +240,79 @@ export function summariseCheckpoints(
     returned: returned.length,
     nodata: eligible.length - returned.length,
     withinTolerance: tolerance === null ? null : returned.filter((s) => s.withinTolerance).length,
+    withinByRounding: tolerance === null ? 0 : returned.filter((s) => s.withinTolerance && Math.abs(s.difference!) > tolerance).length,
+    toleranceDispute,
     accuracy,
     measured: onMeasured.length,
     interpolated,
     measuredOnly,
     withinToleranceMeasured: tolerance === null || measuredOnly === null ? null : onMeasured.filter((s) => s.withinTolerance).length,
   };
+}
+
+/** Row sets of one comparison, each a list of places in `samples` in file order. */
+export interface CheckpointRowSets {
+  /** Declared independent and inside the grid, with or without a height: the denominator of the tolerance share. */
+  readonly declaredInGrid: readonly number[];
+  /** Of those, the ones with a height: the accuracy sample, and `eligible` in the results CSV. */
+  readonly returnedDeclared: readonly number[];
+  /** Of those, the ones within the tolerance; null with no tolerance. */
+  readonly withinTolerance: readonly number[] | null;
+  /** Rows in a reported pooled figure; empty when it is refused. */
+  readonly reported: readonly number[];
+}
+
+export interface CheckpointComparison {
+  readonly samples: readonly CheckpointSample[];
+  readonly summary: CheckpointSummary;
+  readonly tolerance: number | null;
+  readonly sigmaMeaning: ReferenceUncertaintyMeaning;
+  readonly rowSets: CheckpointRowSets;
+}
+
+/** Freeze a plain value and everything in it. */
+function deepFreeze<T>(v: T): T {
+  if (typeof v === 'object' && v !== null && !Object.isFrozen(v)) {
+    Object.freeze(v);
+    Object.values(v).forEach(deepFreeze);
+  }
+  return v;
+}
+
+/**
+ * Compare a checkpoint file with a terrain grid. The dialog, the saves and any
+ * later review read this one frozen object, so their counts cannot differ.
+ * Membership records what each line declares; a disputed ID changes which
+ * figures are given, not which rows are in a set.
+ */
+export function compareCheckpoints(
+  grid: CheckpointGrid,
+  worldOrigin: { readonly x: number; readonly y: number; readonly z: number },
+  rows: readonly CheckpointRow[],
+  tolerance: number | null,
+  sigmaMeaning: ReferenceUncertaintyMeaning,
+): CheckpointComparison {
+  const own = rows.map((r) => Object.freeze({ ...r }));
+  const samples = Object.freeze(sampleCheckpoints(grid, worldOrigin, own, tolerance).map((s) => Object.freeze(s)));
+  const summary = deepFreeze(summariseCheckpoints(samples, tolerance, sigmaMeaning));
+  const places = (test: (s: CheckpointSample) => boolean): readonly number[] =>
+    Object.freeze(samples.flatMap((s, i) => (test(s) ? [i] : [])));
+  const returned = (s: CheckpointSample): boolean => s.eligible && s.status === 'returned';
+  const a = summary.accuracy;
+  // A reported figure holds each ID once, so an ID names one row here.
+  const inFigure = new Set(a.status === 'reported' ? a.residuals.map((r) => r.id) : []);
+  return Object.freeze({
+    samples,
+    summary,
+    tolerance,
+    sigmaMeaning,
+    rowSets: Object.freeze({
+      declaredInGrid: places((s) => s.eligible),
+      returnedDeclared: places(returned),
+      withinTolerance: tolerance === null ? null : places((s) => returned(s) && s.withinTolerance === true),
+      reported: places((s) => returned(s) && inFigure.has(s.row.id)),
+    }),
+  });
 }
 
 const fixed = (v: number | null, d: number): string => (v === null ? '' : v.toFixed(d));
@@ -263,23 +343,18 @@ export function differenceText(s: Pick<CheckpointSample, 'difference' | 'withinT
   return text;
 }
 
-/**
- * One row per checkpoint, in file order, as UTF-8 CSV text.
- *
- * - `eligible`: independent and with a height;
- * - `in_accuracy`: the row entered an accuracy figure that was reported;
- * - `accuracy_status`: on eligible rows, `reported` or the reason the figure
- *   was refused; empty on other rows.
- */
-export function checkpointResultsCsv(samples: readonly CheckpointSample[], summary: CheckpointSummary, decimals: number): string {
+/** Columns of the results CSV, in order. */
+export const CHECKPOINT_RESULTS_HEADER = 'line,id,x,y,surveyed_z,usage,stratum,status,terrain_z,terrain_minus_survey,cell_height,eligible,in_accuracy,accuracy_status,within_tolerance';
+
+/** Writes one sample as the cells of {@link CHECKPOINT_RESULTS_HEADER}, joined by commas. */
+export function checkpointResultsRow(summary: CheckpointSummary, decimals: number): (s: CheckpointSample) => string {
   const a = summary.accuracy;
   const inFigure = new Set(a.status === 'reported' ? a.residuals.map((r) => r.id) : []);
   const accuracyStatus = a.status === 'reported' ? 'reported' : a.reason;
-  const lines = ['line,id,x,y,surveyed_z,usage,stratum,status,terrain_z,terrain_minus_survey,cell_height,eligible,in_accuracy,accuracy_status,within_tolerance'];
-  for (const s of samples) {
+  return (s) => {
     const r = s.row;
     const eligible = s.eligible && s.status === 'returned';
-    lines.push([
+    return [
       String(r.line),
       csvTextCell(r.id),
       Number.isFinite(r.x) ? String(r.x) : '',
@@ -295,7 +370,18 @@ export function checkpointResultsCsv(samples: readonly CheckpointSample[], summa
       eligible && inFigure.has(r.id) ? 'yes' : 'no',
       eligible ? accuracyStatus : '',
       s.withinTolerance === null ? '' : s.withinTolerance ? 'yes' : 'no',
-    ].join(','));
-  }
-  return lines.join('\n') + '\n';
+    ].join(',');
+  };
+}
+
+/**
+ * One row per checkpoint, in file order, as UTF-8 CSV text.
+ *
+ * - `eligible`: independent and with a height;
+ * - `in_accuracy`: the row entered an accuracy figure that was reported;
+ * - `accuracy_status`: on eligible rows, `reported` or the reason the figure
+ *   was refused; empty on other rows.
+ */
+export function checkpointResultsCsv(samples: readonly CheckpointSample[], summary: CheckpointSummary, decimals: number): string {
+  return [CHECKPOINT_RESULTS_HEADER, ...samples.map(checkpointResultsRow(summary, decimals))].join('\n') + '\n';
 }

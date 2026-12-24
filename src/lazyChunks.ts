@@ -455,6 +455,9 @@ export const loadLas14Availability = () => import('./convert/las14Availability')
  */
 export const loadLazWriter = () => import('./convert/lazWriteWorkerClient');
 
+/** Load the Export panel's information-loss block, when the panel is first shown. */
+export const loadExportLosses = () => import('./ui/export/exportLosses');
+
 /**
  * Load the LAZ compressor itself, for the LAZ export's in-thread fallback where
  * no worker can start. The worker path never loads it on the page.
@@ -922,6 +925,12 @@ export const loadAttachmentViewer = () => import('./ui/attachmentViewer');
 
 /** The image layer's scene quad, reached only when a GeoTIFF is opened over a scan. */
 export const loadImageLayerOverlay = () => import('./render/ImageLayerOverlay');
+
+/** Image layers drawn in windows, reached only for an image over one texture or one opened from a web address. */
+export const loadImageTiles = () => import('./app/imageTiles');
+
+/** Asks for the web address of an image layer, reached only from its command. */
+export const loadRemoteImageDialog = () => import('./ui/remoteImageDialog');
 
 /** Reprojects an image layer onto the scan's CRS (pulls in proj4), reached only for an image in another CRS. */
 export const loadImageReproject = () => import('./app/imageReproject');

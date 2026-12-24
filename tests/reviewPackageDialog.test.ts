@@ -17,11 +17,12 @@ vi.mock('../src/ui/Modal', async () => {
 });
 
 import { FakeEl, installLiveFakeDom } from './helpers/liveFakeDom';
+import { IMAGE_LAYER_PACKAGE_MAX_BYTES } from '../src/review/assemblePackage';
 import { openReviewPackageDialog, type ReviewPackageChoices, type ReviewPackageDialogInput } from '../src/ui/reviewPackageDialog';
 
 beforeAll(() => installLiveFakeDom());
 
-type Input = FakeEl & { checked: boolean; value: string };
+type Input = FakeEl & { checked: boolean; value: string; disabled: boolean };
 
 function open(over: Partial<ReviewPackageDialogInput> = {}) {
   const result = openReviewPackageDialog({
@@ -129,5 +130,143 @@ describe('scan dates in the package dialog', () => {
     const d = open({ comparison: { before: { name: 'north.laz', fileCreated: 'May 8, 2020' }, after: { name: 'south.laz' } } });
     expect(note(d.body, 'north.laz')).toBe('north.laz: file created May 8, 2020, which is not the acquisition date.');
     expect(note(d.body, 'south.laz')).toBe('south.laz: optional.');
+  });
+});
+
+describe('the checkpoint summary in the package dialog', () => {
+  const summary = (over: Partial<NonNullable<ReviewPackageDialogInput['checkpointSummary']>> = {}): Pick<ReviewPackageDialogInput, 'checkpointSummary'> => ({
+    checkpointSummary: { unavailable: null, strata: ['Meadow', 'Road'], lines: (named) => ['Checkpoints: 21.', named ? 'Meadow (21)' : 'stratum-1 (21)'], ...over },
+  });
+  const LABEL = 'Checkpoint summary';
+  const region = (d: ReturnType<typeof open>) => d.body.find((e) => e.attrs['aria-label'] === 'What the checkpoint summary holds')!;
+
+  it('is left out unless ticked', async () => {
+    const d = open(summary());
+    expect(d.byLabel(LABEL).checked).toBe(false);
+    expect(region(d).hidden).toBe(true);
+    expect((await d.create())!.checkpointSummary).toBeUndefined();
+  });
+
+  it('shows what it holds when ticked, with neutral stratum names until the author asks for theirs', async () => {
+    const d = open(summary());
+    const tick = d.byLabel(LABEL);
+    tick.checked = true;
+    tick.fire('change');
+    expect(region(d).hidden).toBe(false);
+    expect(region(d).textContent).toContain('stratum-1 (21)');
+    expect(region(d).textContent).toContain('It holds no checkpoint file, checkpoint IDs or coordinates.');
+    const names = d.byLabel('Include stratum names (Meadow, Road)');
+    expect(names.checked).toBe(false);
+    names.checked = true;
+    names.fire('change');
+    expect(region(d).textContent).toContain('Meadow (21)');
+    expect(region(d).textContent).not.toContain('stratum-1');
+    expect((await d.create())!.checkpointSummary).toEqual({ stratumNames: true });
+  });
+
+  it('ticked alone, keeps the stratum names out', async () => {
+    const d = open(summary());
+    d.byLabel(LABEL).checked = true;
+    expect((await d.create())!.checkpointSummary).toEqual({ stratumNames: false });
+  });
+
+  it('offers no stratum names when the file has none', () => {
+    const d = open(summary({ strata: [] }));
+    expect(d.body.find((e) => /^Include stratum names/.test(e.attrs['aria-label'] ?? ''))?.parent?.hidden).toBe(true);
+  });
+
+  it('is off with its reason when it cannot be included, and hidden when there is none', async () => {
+    const d = open(summary({ unavailable: 'Its scan is not open.' }));
+    expect(d.byLabel(LABEL).disabled).toBe(true);
+    expect(d.body.textContent).toContain('Checkpoint summary: Its scan is not open.');
+    d.byLabel(LABEL).checked = true;
+    expect((await d.create())!.checkpointSummary).toBeUndefined();
+    expect(open().byLabel(LABEL).parent!.hidden).toBe(true);
+  });
+});
+
+describe('a checkpoint summary that cannot be packaged', () => {
+  const LABEL = 'Checkpoint summary';
+  const NAMES = 'Include stratum names (Meadow)';
+  const offer = (lines: NonNullable<ReviewPackageDialogInput['checkpointSummary']>['lines']): Pick<ReviewPackageDialogInput, 'checkpointSummary'> => ({ checkpointSummary: { unavailable: null, strata: ['Meadow'], lines } });
+  const status = (d: ReturnType<typeof open>) => d.body.find((e) => e.attrs.role === 'status')!.textContent;
+  const tick = (box: Input) => { box.checked = true; box.fire('change'); };
+
+  it('is unticked with the reason, and the box still takes focus', async () => {
+    const d = open(offer(() => ({ refused: 'It is over 1 MiB.' })));
+    expect(status(d)).toBe('');
+    tick(d.byLabel(LABEL));
+    expect([d.byLabel(LABEL).checked, d.byLabel(LABEL).disabled]).toEqual([false, false]);
+    expect(status(d)).toBe('The checkpoint summary is not included. It is over 1 MiB.');
+    expect((await d.create())!.checkpointSummary).toBeUndefined();
+  });
+
+  it('keeps neutral stratum names when the names from the file cannot go in', async () => {
+    const d = open(offer((named) => (named ? { refused: 'It holds a local path.' } : ['stratum-1 (21)'])));
+    tick(d.byLabel(LABEL));
+    tick(d.byLabel(NAMES));
+    expect(d.byLabel(NAMES).checked).toBe(false);
+    expect(status(d)).toBe('The stratum names are not included. It holds a local path.');
+    expect(d.body.textContent).toContain('stratum-1 (21)');
+    expect((await d.create())!.checkpointSummary).toEqual({ stratumNames: false });
+  });
+
+  it('names ten strata and counts the rest', () => {
+    const d = open({ checkpointSummary: { unavailable: null, strata: Array.from({ length: 12 }, (_, i) => `s${i}`), lines: () => [] } });
+    expect(d.byLabel('Include stratum names (s0, s1, s2, s3, s4, s5, s6, s7, s8, s9 and 2 more)')).toBeDefined();
+  });
+});
+
+describe('what a ticked finding carries', () => {
+  it('says so under each finding, with the size of its attachments', () => {
+    const d = open({ findings: [
+      { id: 'a1', title: 'Crack', hasCamera: true, hasNote: true, attachments: { count: 2, bytes: 3 * 1024 * 1024 } },
+      { id: 'a2', title: 'Spall', hasCamera: true },
+    ] });
+    expect(d.body.textContent).toContain('Carries its position, its dates, its note and 2 attachments (3 MB).');
+    expect(d.body.textContent).toContain('Carries its position and its dates.');
+  });
+
+  it('cautions about private text and pictures', () => {
+    expect(open().body.textContent).toContain('Anyone who has the package can read all of it. Check the notes, file names, attachments and pictures for anything private.');
+  });
+});
+
+describe('remote image layers in the package dialog', () => {
+  it('names each image opened from a web address and says it is left out', () => {
+    const notes = (d: ReturnType<typeof open>): string[] => d.body.findAll((e) => e.hasClass('olv-review-dialog-note')).map((e) => e.ownText);
+    expect(notes(open({ remoteImages: ['Image from data.example.org'] }))).toContain(
+      'Image from data.example.org: not included, because it was opened from a web address. The picture of the current view shows it where it is in view.',
+    );
+    expect(notes(open()).some((n) => n.includes('web address'))).toBe(false);
+  });
+});
+
+describe('image layers over the package limit in the package dialog', () => {
+  const small = { name: 'site.tif', bytes: 200 * 1024 };
+  const large = { name: 'county.tif', bytes: IMAGE_LAYER_PACKAGE_MAX_BYTES + 1 };
+  const notes = (d: ReturnType<typeof open>): string[] => d.body.findAll((e) => e.hasClass('olv-review-dialog-note')).map((e) => e.ownText);
+  const refusal = 'county.tif: not included, because it is over 512 MiB.';
+
+  it('offers the layers that fit and names the one that does not', async () => {
+    const d = open({ imageLayers: [large, small] });
+    d.byLabel('Image layer (site.tif, 0.2 MB)').checked = true;
+    expect(notes(d)).toContain(refusal);
+    expect((await d.create())!.includeImageLayer).toBe(true);
+  });
+
+  it('has nothing to tick when no layer fits', async () => {
+    const d = open({ imageLayers: [large] });
+    const box = d.byLabel('Image layers (none can be included)');
+    expect(box.disabled).toBe(true);
+    box.checked = true;
+    expect(notes(d)).toContain(refusal);
+    expect((await d.create())!.includeImageLayer).toBe(false);
+  });
+
+  it('takes a layer of exactly 512 MiB', () => {
+    const d = open({ imageLayers: [{ name: 'edge.tif', bytes: IMAGE_LAYER_PACKAGE_MAX_BYTES }] });
+    expect(d.byLabel('Image layer (edge.tif, 512 MB)').disabled).toBeFalsy();
+    expect(notes(d).some((n) => n.includes('512 MiB'))).toBe(false);
   });
 });

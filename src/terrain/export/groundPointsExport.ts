@@ -16,6 +16,7 @@ import { isGeocentricEpsg, type CrsInfo } from '../../io/crs';
 import { GEOCENTRIC_ADVICE, GEOCENTRIC_REASON, mercatorGridOfCrs } from '../../geo/CrsValidation';
 import { readLasFileHeader, walkLasRecords, type LasRecordPart } from '../../io/lasRecordWalk';
 import { buildZip } from '../../convert/zipStore';
+import { sha256OfBytes } from '../../io/heavy/sha256OfBytes';
 import {
   AxisWriter,
   decimalOf,
@@ -293,11 +294,6 @@ export interface GroundPointsOutput {
   readonly zip: Uint8Array;
 }
 
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const d = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>);
-  return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 const UNIT_LABEL: Record<string, string> = { metre: 'metre', foot: 'international foot', 'us-survey-foot': 'US survey foot' };
 
 /**
@@ -338,7 +334,7 @@ export async function buildGroundPointsOutput(o: GroundPointsOutputInput): Promi
   const lines = ['x,y,z'];
   for (const r of s.rows) lines.push(`${writers[0]!.format(r.X)},${writers[1]!.format(r.Y)},${writers[2]!.format(r.Z)}`);
   const csv = new TextEncoder().encode(lines.join('\n') + '\n');
-  const csvSha = await sha256Hex(csv);
+  const csvSha = await sha256OfBytes(csv);
 
   const pick = controlRows(s.rows);
   const checks = pick.map((r) => ({

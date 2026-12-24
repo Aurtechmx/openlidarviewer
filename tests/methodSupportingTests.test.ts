@@ -121,6 +121,11 @@ const SUPPORTING_TESTS: Readonly<Record<string, readonly string[]>> = {
   'olv.terrain.evidence.sensitivity': ['tests/demSensitivity.test.ts'],
   'olv.terrain.evidence.residual': ['tests/demAttention.test.ts'],
   'olv.terrain.evidence.attention': ['tests/demAttention.test.ts'],
+  'olv.validation.checkpoint-comparison': [
+    'tests/checkpointTerrain.test.ts',
+    'tests/checkpointAccuracy.test.ts',
+    'tests/independentCheckpointHarness.test.ts',
+  ],
   'olv.validation.holdout-rmse': ['tests/holdoutRmse.test.ts', 'tests/stratifiedRmse.test.ts'],
   'olv.validation.spatial-block': ['tests/spatialBlockHoldout.test.ts'],
   'olv.validation.reliability-wilson': ['tests/reliabilitySplit.test.ts', 'tests/reliabilitySpatialInterval.test.ts'],

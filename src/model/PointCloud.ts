@@ -126,6 +126,17 @@ export function producerClassesIntact(cloud: ClassOriginFacts | null | undefined
   return !!cloud && cloud.classificationProvenance === 'source' && cloud.classMark?.originUnknown !== true && !classesHandEdited(cloud);
 }
 
+/** Where the class codes a computation read came from. */
+export type ClassOrigin = 'source' | 'edited' | 'derived' | 'mixed' | 'unknown';
+
+/** The origin of one cloud's live codes, or null when it has none. */
+export function classOriginOf(cloud: ClassOriginFacts): ClassOrigin | null {
+  if (!hasCodes(cloud)) return null;
+  if (cloud.classMark?.originUnknown === true) return 'unknown';
+  if (cloud.classificationProvenance === 'derived') return classesHandEdited(cloud) ? 'edited' : 'derived';
+  return producerClassesIntact(cloud) ? 'source' : 'edited';
+}
+
 /**
  * Whether the classes differ from the file's own in a way a provenance line
  * calls "edited in app": cleared or derived codes, or source codes with hand

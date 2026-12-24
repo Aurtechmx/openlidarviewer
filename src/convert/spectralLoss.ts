@@ -76,6 +76,28 @@ interface HeldChannels {
   readonly timeUnknown?: number;
 }
 
+/** The stored channels a loaded cloud can hold. */
+export interface StoredColumns {
+  readonly rgb16?: unknown;
+  readonly nir?: unknown;
+  readonly extraBytes?: unknown;
+  readonly sourceIntensity?: unknown;
+}
+
+/**
+ * The stored channels the points an export writes will hold: those of the
+ * loaded cloud, and with `rereads` those the source records bring. A colour
+ * stored in more than 16 bits is not brought back.
+ */
+export function storedChannelsHeld(columns: StoredColumns | null | undefined, rereads: boolean, source: SourceSpectral | null | undefined): Required<StoredColumns> {
+  return {
+    rgb16: columns?.rgb16 != null || (rereads && !source?.rgbStored),
+    nir: columns?.nir != null || rereads,
+    extraBytes: columns?.extraBytes != null || rereads,
+    sourceIntensity: columns?.sourceIntensity != null || rereads,
+  };
+}
+
 const pointsText = (k: number): string => `${k.toLocaleString('en-US')} point${k === 1 ? '' : 's'}`;
 
 const CHANNEL_GAP_WORDS: Record<ChannelGap['channel'], string> = {
@@ -139,89 +161,118 @@ function extraBytesSplit(fields: readonly string[], fromFlags: readonly string[]
 }
 
 /**
- * One phrase per field or precision the output would not carry; empty when
- * none. `acquisition` lists the acquisition fields a LAS write would write as 0
- * because the points to be written do not hold them.
+ * One stored value or precision the output would not carry: the phrase the
+ * panels, the converter and the file use, and the same loss as data
+ * (`lossDetails.ts` adds the counts and the rules). `count`: the points
+ * affected, 'all' for every written point, null when it is not known.
+ * `fields`: the names of the source fields it covers.
  */
+export interface SpectralLossFact {
+  readonly text: string;
+  readonly code: string;
+  readonly count: number | 'all' | null;
+  readonly fields?: readonly string[];
+}
+
+/**
+ * Every {@link SpectralLossFact} of a write, in the order the sentence lists
+ * them. `acquisition` lists the acquisition fields a LAS write would write as
+ * 0 because the points to be written do not hold them.
+ */
+export function spectralLossFacts(
+  source: SourceSpectral | null | undefined,
+  held: HeldChannels,
+  target: SpectralTarget,
+  acquisition: readonly AcquisitionField[] = [],
+): SpectralLossFact[] {
+  const facts: SpectralLossFact[] = [];
+  const add = (code: string, count: SpectralLossFact['count'], text: string, fields?: readonly string[]): void => {
+    facts.push({ code, count, text, ...(fields ? { fields } : {}) });
+  };
+  const acq = acquisitionLoss(acquisition);
+  const las = target === 'las14' || target === 'las' || target === 'laz';
+  const las12 = target === 'las' || target === 'laz';
+  if (source?.nir && !(held.nir && target === 'las14')) add('spectral.nir.dropped', 'all', 'near-infrared (NIR) is not written');
+  if (source?.rgb) {
+    if (target === 'asc') add('spectral.rgb.omitted', 'all', 'RGB is not written');
+    else if (las ? !held.rgb16 : source.rgb !== 'low-byte') {
+      // A streamed scan read again from its file (a full-resolution crop)
+      // writes from the stored values, as a LAS load does.
+      if (source.rgb === 'low-byte') add('spectral.rgb.rescaled', 'all', '8-bit RGB stored in the low byte is written multiplied by 257');
+      else if (source.rgb === 'unknown') {
+        // Read again from the file, a stream's stored depth is known only
+        // once the read is done: values of 8 bits, or 8 bits scaled by
+        // 257, lose nothing, and a value above 255 alone does not tell.
+        add('spectral.rgb.depth-reduced', null, held.rgb16
+          ? RGB_DEPTH_UNKNOWN_LOSS
+          : 'RGB is written from 8-bit display colours, not the stored 16-bit values');
+      } else add('spectral.rgb.depth-reduced', 'all', `${source.rgbStored ?? '16-bit'} RGB is reduced to 8 bits`);
+    }
+  }
+  if (source?.waveform) add('waveform.omitted', 'all', 'waveform packet references are not written');
+  if (source?.alpha) {
+    const f = source.alphaFacts;
+    const known = (f?.translucent ?? 0) + (f?.masked ?? 0);
+    add('alpha.omitted', f && !f.textureNotRead && known > 0 ? known : null, alphaLoss(f));
+  }
+  // No output writes a field the cloud never kept.
+  if (source?.fieldsNotKept && source.fieldsNotKept.length > 0) add('source-field.omitted', 'all', notKeptLoss(source.fieldsNotKept), source.fieldsNotKept);
+  if (source?.extraBytes && !(held.extraBytes && target === 'las14')) {
+    const fields = source.extraBytesFields ?? [];
+    const named = fields.length > 0 ? `: ${fields.join(', ')}` : '';
+    // LAS 1.4 writes a validity field the whole file holds as flags again from
+    // the points' missing-sample flags; only the other fields are lost.
+    const fromFlags = target === 'las14' ? source.extraBytesFromFlags ?? [] : [];
+    add('extra-bytes.omitted', 'all', fromFlags.length === 0
+      ? `${source.extraBytes} extra bytes per point (LASF_Spec record 4${named}) are not written`
+      : `${source.extraBytes} extra bytes per point (LASF_Spec record 4${named}) are not written as stored: ${extraBytesSplit(fields, fromFlags, source.extraBytesUnnamed ?? 0)}`,
+    fields);
+  }
+  // Only LAS has a GPS time field (E57 point time, or LAS, LAZ and COPC records with a time).
+  if (source?.pointTime && !las) add('acquisition.gps-time.omitted', 'all', 'per-point GPS time is not written (LAS 1.2 and LAS 1.4 keep it)');
+  // LAS 1.4 keeps the measured values in an Extra Bytes field and ASC writes
+  // them, when the points still hold them.
+  if (source?.intensity && (las || target === 'asc') && !(held.sourceIntensity && (target === 'las14' || target === 'asc'))) {
+    const changed = source.intensity.clamped + source.intensity.rounded;
+    add('intensity.measured.reduced', changed > 0 ? changed : 'all', intensityLoss(source.intensity));
+  }
+  // LAS 1.2, PLY and OBJ cannot mark a missing colour: the whole file is written without colour.
+  const noColour = held.colourMissing ?? source?.colourMissing ?? 0;
+  const colourFormat = las12 ? 'LAS 1.2' : target === 'ply' || target === 'obj' ? target.toUpperCase() : null;
+  if (noColour > 0 && colourFormat) {
+    add('spectral.rgb.omitted', 'all', `colour is left out of the whole file because ${pointsText(noColour)} ${noColour === 1 ? 'has' : 'have'} no colour measurement, which ${colourFormat} cannot mark (LAS 1.4, XYZ and CSV can)`);
+  }
+  // LAS 1.2 has no way to mark one intensity missing: the field holds 0.
+  const missing = held.intensityMissing ?? source?.intensityMissing ?? 0;
+  if (missing > 0 && las12) {
+    add('intensity.missing-marker', missing, `${pointsText(missing)} with no intensity measurement ${missing === 1 ? 'is' : 'are'} written with intensity 0, which LAS 1.2 cannot mark as missing (LAS 1.4 and ASC can)`);
+  }
+  // Nor a GPS time the source marks invalid: the field holds what the points
+  // hold (the stored time of a LAS or COPC record, 0 for an E57 point).
+  const badTime = held.timeMissing ?? source?.timeMissing ?? 0;
+  if (badTime > 0 && las12) {
+    add('acquisition.gps-time.missing-marker', badTime, `${pointsText(badTime)} with no valid GPS time ${badTime === 1 ? 'is' : 'are'} written with the time value ${badTime === 1 ? 'it holds' : 'they hold'}, which LAS 1.2 cannot mark as invalid (LAS 1.4 can)`);
+  }
+  // Nor a time the source flags as not known: LAS 1.2 drops the flag, so a reader takes the time as valid.
+  const unknownTime = held.timeUnknown ?? source?.timeUnknown ?? 0;
+  if (unknownTime > 0 && las12) {
+    add('acquisition.gps-time.unknown-marker', unknownTime, `${pointsText(unknownTime)} whose GPS time the source flags as not known (gps_time_valid no-data) ${unknownTime === 1 ? 'is' : 'are'} written with the stored time, which LAS 1.2 cannot mark as not known (LAS 1.4 can)`);
+  }
+  // Only LAS writes return numbers, and no point output writes normals, so a
+  // channel some scans lack is a loss only where the output would carry it.
+  for (const g of source?.channelGaps ?? []) if (las && g.channel === 'return numbers') add('returns.omitted', g.measured, channelGapLoss(g));
+  if (acq) add('acquisition.not-read', 'all', acq, acquisition);
+  return facts;
+}
+
+/** The phrases of {@link spectralLossFacts}; empty when nothing is lost. */
 export function spectralLosses(
   source: SourceSpectral | null | undefined,
   held: HeldChannels,
   target: SpectralTarget,
   acquisition: readonly AcquisitionField[] = [],
 ): string[] {
-  const acq = acquisitionLoss(acquisition);
-  const las = target === 'las14' || target === 'las' || target === 'laz';
-  // LAS 1.2 has no way to mark one intensity missing: the field holds 0.
-  const missing = held.intensityMissing ?? source?.intensityMissing ?? 0;
-  const missingLoss = missing > 0 && (target === 'las' || target === 'laz')
-    ? `${pointsText(missing)} with no intensity measurement ${missing === 1 ? 'is' : 'are'} written with intensity 0, which LAS 1.2 cannot mark as missing (LAS 1.4 and ASC can)`
-    : '';
-  // Nor colour, and neither can PLY or OBJ: the whole file is written without colour.
-  const noColour = held.colourMissing ?? source?.colourMissing ?? 0;
-  const colourFormat = target === 'las' || target === 'laz' ? 'LAS 1.2' : target === 'ply' || target === 'obj' ? target.toUpperCase() : null;
-  const colourLoss = noColour > 0 && colourFormat
-    ? `colour is left out of the whole file because ${pointsText(noColour)} ${noColour === 1 ? 'has' : 'have'} no colour measurement, which ${colourFormat} cannot mark (LAS 1.4, XYZ and CSV can)`
-    : '';
-  // Nor a GPS time the source marks invalid: the field holds what the points
-  // hold (the stored time of a LAS or COPC record, 0 for an E57 point).
-  const badTime = held.timeMissing ?? source?.timeMissing ?? 0;
-  const timeLoss = badTime > 0 && (target === 'las' || target === 'laz')
-    ? `${pointsText(badTime)} with no valid GPS time ${badTime === 1 ? 'is' : 'are'} written with the time value ${badTime === 1 ? 'it holds' : 'they hold'}, which LAS 1.2 cannot mark as invalid (LAS 1.4 can)`
-    : '';
-  // Nor a time the source flags as not known: LAS 1.2 drops the flag, so a reader takes the time as valid.
-  const unknownTime = held.timeUnknown ?? source?.timeUnknown ?? 0;
-  const unknownTimeLoss = unknownTime > 0 && (target === 'las' || target === 'laz')
-    ? `${pointsText(unknownTime)} whose GPS time the source flags as not known (gps_time_valid no-data) ${unknownTime === 1 ? 'is' : 'are'} written with the stored time, which LAS 1.2 cannot mark as not known (LAS 1.4 can)`
-    : '';
-  if (!source) return [colourLoss, missingLoss, timeLoss, unknownTimeLoss, acq ?? ''].filter((l) => l !== '');
-  const losses: string[] = [];
-  if (source.nir && !(held.nir && target === 'las14')) losses.push('near-infrared (NIR) is not written');
-  if (source.rgb) {
-    if (target === 'asc') losses.push('RGB is not written');
-    else if (las ? !held.rgb16 : source.rgb !== 'low-byte') {
-      // A streamed scan read again from its file (a full-resolution crop)
-      // writes from the stored values, as a LAS load does.
-      losses.push(source.rgb === 'low-byte'
-        ? '8-bit RGB stored in the low byte is written multiplied by 257'
-        : source.rgb === 'unknown' && !held.rgb16
-          ? 'RGB is written from 8-bit display colours, not the stored 16-bit values'
-          // Read again from the file, a stream's stored depth is known only
-          // once the read is done: values of 8 bits, or 8 bits scaled by
-          // 257, lose nothing, and a value above 255 alone does not tell.
-          : source.rgb === 'unknown'
-            ? RGB_DEPTH_UNKNOWN_LOSS
-            : `${source.rgbStored ?? '16-bit'} RGB is reduced to 8 bits`);
-    }
-  }
-  if (source.waveform) losses.push('waveform packet references are not written');
-  if (source.alpha) losses.push(alphaLoss(source.alphaFacts));
-  // No output writes a field the cloud never kept.
-  if (source.fieldsNotKept && source.fieldsNotKept.length > 0) losses.push(notKeptLoss(source.fieldsNotKept));
-  if (source.extraBytes && !(held.extraBytes && target === 'las14')) {
-    const named = source.extraBytesFields && source.extraBytesFields.length > 0 ? `: ${source.extraBytesFields.join(', ')}` : '';
-    // LAS 1.4 writes a validity field the whole file holds as flags again from
-    // the points' missing-sample flags; only the other fields are lost.
-    const fromFlags = target === 'las14' ? source.extraBytesFromFlags ?? [] : [];
-    losses.push(fromFlags.length === 0
-      ? `${source.extraBytes} extra bytes per point (LASF_Spec record 4${named}) are not written`
-      : `${source.extraBytes} extra bytes per point (LASF_Spec record 4${named}) are not written as stored: ${extraBytesSplit(source.extraBytesFields ?? [], fromFlags, source.extraBytesUnnamed ?? 0)}`);
-  }
-  // Only LAS has a GPS time field (E57 point time, or LAS, LAZ and COPC records with a time).
-  if (source.pointTime && !las) losses.push('per-point GPS time is not written (LAS 1.2 and LAS 1.4 keep it)');
-  // LAS 1.4 keeps the measured values in an Extra Bytes field and ASC writes
-  // them, when the points still hold them.
-  if (source.intensity && (las || target === 'asc') && !(held.sourceIntensity && (target === 'las14' || target === 'asc'))) {
-    losses.push(intensityLoss(source.intensity));
-  }
-  if (colourLoss) losses.push(colourLoss);
-  if (missingLoss) losses.push(missingLoss);
-  if (timeLoss) losses.push(timeLoss);
-  if (unknownTimeLoss) losses.push(unknownTimeLoss);
-  // Only LAS writes return numbers, and no point output writes normals, so a
-  // channel some scans lack is a loss only where the output would carry it.
-  for (const g of source.channelGaps ?? []) if (las && g.channel === 'return numbers') losses.push(channelGapLoss(g));
-  if (acq) losses.push(acq);
-  return losses;
+  return spectralLossFacts(source, held, target, acquisition).map((f) => f.text);
 }
 
 export function spectralLossSentence(losses: readonly string[]): string {

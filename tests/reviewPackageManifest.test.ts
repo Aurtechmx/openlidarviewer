@@ -208,3 +208,59 @@ describe('parseReviewManifest', () => {
     expect(r.ok && r.manifest.findings[0]!.attachments).toEqual([]);
   });
 });
+
+describe('format 2', () => {
+  const record = { id: 'checkpoint-summary-1', kind: 'checkpoint-summary', version: 1, sourceId: 's1', path: 'analysis/checkpoint-summary-1.json' };
+  const file = { path: record.path, type: 'analysis', mediaType: 'application/json', bytes: 20, sha256: H('e') };
+  type Loose = Record<string, unknown> & { artifacts: Record<string, unknown>[]; analysisRecords: Record<string, unknown>[] };
+  const two = (edit: (m: Loose) => void = () => {}): Loose => {
+    const m = { ...base(), version: 2, analysisRecords: [{ ...record }] } as unknown as Loose;
+    m.artifacts = [...m.artifacts, { ...file }];
+    edit(m);
+    return m;
+  };
+  const read = (m: Loose) => {
+    const names: Record<string, number> = { 'review.json': 10 };
+    for (const a of m.artifacts) names[a.path as string] = a.bytes as number;
+    const r = parseReviewManifest(m, dir(names));
+    return r.ok ? 'read' : r.problems.join(' ');
+  };
+
+  it('reads its analysis records', () => {
+    const r = parseReviewManifest(two(), [...baseDir(), ...dir({ [record.path]: 20 })]);
+    expect(r.ok && r.manifest.version).toBe(2);
+    expect(r.ok && r.manifest.analysisRecords).toEqual([record]);
+  });
+
+  it.each([
+    ['no record list', (m: Loose) => { delete (m as Record<string, unknown>).analysisRecords; }, /lists 1 to 500 analysis records/],
+    ['an empty record list', (m: Loose) => { m.analysisRecords = []; m.artifacts.pop(); }, /lists 1 to 500 analysis records/],
+    ['a record listed twice', (m: Loose) => { m.analysisRecords.push({ ...record }); }, /is listed twice/],
+    ['a path that is not the ID’s', (m: Loose) => { m.analysisRecords[0]!.path = 'analysis/other.json'; }, /another path than its ID gives/],
+    ['a path that leaves the folder', (m: Loose) => { m.analysisRecords[0]!.path = '../review.json'; }, /another path than its ID gives/],
+    ['a record with no file', (m: Loose) => { m.artifacts.pop(); }, /does not point to a packaged analysis file/],
+    ['a file no record lists', (m: Loose) => { m.artifacts.push({ ...file, path: 'analysis/extra.json' }); }, /"analysis\/extra.json" is an analysis file that no record lists/],
+    ['another media type', (m: Loose) => { m.artifacts.at(-1)!.mediaType = 'text/html'; }, /is not a JSON file/],
+    ['a record over 1 MiB', (m: Loose) => { m.artifacts.at(-1)!.bytes = 1024 * 1024 + 1; }, /is over 1 MiB/],
+    ['an unknown source', (m: Loose) => { m.analysisRecords[0]!.sourceId = 's2'; }, /names an unknown source/],
+    ['an unknown view', (m: Loose) => { m.analysisRecords[0]!.viewId = 'v9'; }, /names an unknown view/],
+    ['an unknown finding', (m: Loose) => { m.analysisRecords[0]!.findingId = 'ann-9'; }, /names an unknown finding/],
+    ['another source than its finding', (m: Loose) => {
+      (m.sources as unknown[]).push({ id: 's2', name: 'b.laz', sha256: H('b') });
+      Object.assign(m.analysisRecords[0]!, { sourceId: 's2', findingId: 'ann-1' });
+    }, /names another source than its finding/],
+    ['an ID in another form', (m: Loose) => { m.analysisRecords[0]!.id = 'Bad_ID'; }, /not in the expected form/],
+    ['a version of 0', (m: Loose) => { m.analysisRecords[0]!.version = 0; }, /under 1/],
+    ['an unknown entry field', (m: Loose) => { m.analysisRecords[0]!.run = true; }, /unknown field "run"/],
+  ])('refuses %s', (_what, edit, message) => {
+    expect(read(two())).toBe('read');
+    expect(read(two(edit))).toMatch(message);
+  });
+
+  it('leaves the analysis type unknown to format 1, and ignores a record list there', () => {
+    expect(read(two((m) => { m.version = 1; }))).not.toBe('read');
+    const one = { ...base(), analysisRecords: [record] };
+    const r = parseReviewManifest(one, baseDir());
+    expect(r.ok && r.manifest.analysisRecords).toBe(undefined);
+  });
+});

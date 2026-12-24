@@ -17,11 +17,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildZip } from '../src/convert/zipStore';
+import { assembleDemPackage } from '../src/terrain/export/demPackage';
+import { noiseScene, LONE_NOISE, LOW_NOISE, OPEN_NOISE, ROOF_NOISE } from './helpers/noiseSurfaceScene';
 import { GDAL_PYTHON, requireGdalTools } from './helpers/requireGdal';
 import { GEOKEY, readGeoTiff } from './helpers/geoTiffReader';
 import { buildNyPackages, readmeSurfaceDigest } from './helpers/nyDemPackages';
 
-const HAVE = requireGdalTools(['gdalinfo', 'projinfo', 'python3 osgeo.gdal + numpy']);
+const HAVE = requireGdalTools(['gdalinfo', 'gdallocationinfo', 'projinfo', 'python3 osgeo.gdal + numpy']);
 const PACKAGES = buildNyPackages();
 const dir = mkdtempSync(join(tmpdir(), 'olv-dem-gdal-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -144,5 +146,32 @@ describe.skipIf(!HAVE)('the review controls, read with GDAL', () => {
   it('repeat keeps cells and digest', () => {
     expect(cells('control-repeat')).toEqual(cells('NVA22001'));
     expect(digest('control-repeat')).toBe(digest('NVA22001'));
+  });
+});
+
+describe.skipIf(!HAVE)('GDAL reads the surfaces written without noise', () => {
+  it('gives the roof height, the open ground and NoData in both formats, and every return by default', () => {
+    const r = noiseScene([ROOF_NOISE, OPEN_NOISE, LONE_NOISE, LOW_NOISE]);
+    const read = (surfacePolicy: 'all-returns' | 'exclude-noise-7-18') => {
+      const { entries } = assembleDemPackage(r, {
+        basename: 'p', worldOrigin: { x: 500000, y: 4000000, z: 7 }, verticalUnitToMetres: 1, linearUnit: 'metre', surfacePolicy,
+      });
+      const file = join(dir, `noise-${surfacePolicy}.zip`);
+      writeFileSync(file, buildZip(entries));
+      return Object.fromEntries(['dsm.tif', 'dsm.asc', 'chm.tif', 'chm.asc'].map((n) => [n, [[10.75, 10.75], [2.75, 2.75], [15.75, 15.75]].map(([x, y]) => {
+        const out = execFileSync('gdallocationinfo', ['-geoloc', '-valonly', `/vsizip/${file}/p-${n}`, String(500000 + x!), String(4000000 + y!)], { encoding: 'utf8' });
+        return Number(out.trim());
+      })]));
+    };
+    const free = [[110, 107, -9999], [3, 0, -9999]];
+    const all = [[147, 137, 127], [40, 30]];
+    const kept = read('all-returns');
+    const left = read('exclude-noise-7-18');
+    for (const ext of ['tif', 'asc']) {
+      expect(left[`dsm.${ext}`]).toEqual(free[0]);
+      expect(left[`chm.${ext}`]).toEqual(free[1]);
+      expect(kept[`dsm.${ext}`]).toEqual(all[0]);
+      expect(kept[`chm.${ext}`]!.slice(0, 2)).toEqual(all[1]);
+    }
   });
 });

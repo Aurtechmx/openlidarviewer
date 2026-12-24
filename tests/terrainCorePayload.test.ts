@@ -103,6 +103,10 @@ describe('terrain core payload', () => {
     expect(TERRAIN_CORE_PAYLOAD_VERSION).toBeGreaterThanOrEqual(7);
   });
 
+  it('is at least version 10, so a core cached before it counted class 18 apart misses', () => {
+    expect(TERRAIN_CORE_PAYLOAD_VERSION).toBeGreaterThanOrEqual(10);
+  });
+
   it('is at least version 9, so a core cached before it counted points with no class misses', () => {
     expect(TERRAIN_CORE_PAYLOAD_VERSION).toBeGreaterThanOrEqual(9);
   });

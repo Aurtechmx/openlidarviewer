@@ -15,6 +15,7 @@
 import type { AnalysedBasis } from '../export/analysedBasis';
 import type { ContourExportFrameFacts } from '../../export/contourExportPermit';
 import type { AnalyseContoursResult } from '../contour/analyseContours';
+import type { ClassOrigin } from '../../model/PointCloud';
 import type { PrecisionPermit } from '../../geo/inMemoryPrecision';
 import { NO_CONTOUR_LINES } from '../contour/contourCopy';
 import { sourceStepNote } from '../../io/sourceCoordinateStep';
@@ -75,6 +76,8 @@ export interface LaunchFrameContext {
    * provenance instead of overstating it.
    */
   readonly groundIsDerived?: boolean;
+  /** Where the classes the run read came from. Absent when it read none. */
+  readonly classOrigin?: ClassOrigin;
   /**
    * Loaded points the run gathered from, every contributing scan together and
    * before any clip or sample. Absent for a drawn-area run.

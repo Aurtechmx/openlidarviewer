@@ -2,6 +2,7 @@
  * convertBatch.test.ts — store-only ZIP writer + batch runner.
  */
 
+import { createHash } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
 import { buildZip } from '../src/convert/zipStore';
 import {
@@ -9,6 +10,7 @@ import {
   dedupeName,
   summariseBatch,
   guardedBatchInput,
+  type BatchLossRun,
   type DecodeFn,
 } from '../src/convert/convertRunner';
 import { PointCloud } from '../src/model/PointCloud';
@@ -240,5 +242,89 @@ describe('guardedBatchInput — per-file memory preflight', () => {
     expect(results[0].report.ok).toBe(false);
     expect(results[0].report.log[0].message).toMatch(/larger than/);
     expect(results[1].report.ok).toBe(true);
+  });
+});
+
+describe('the information-loss checks of a batch', () => {
+  const rounded = (name: string, k = 1): PointCloud => new PointCloud({
+    positions: Float32Array.from([0.0004, 0, 0, 1, 1, 1, k > 1 ? 0.0004 : 2, 2, 2]), origin: [0, 0, 0], sourceFormat: 'xyz', name,
+  });
+  const input = (name: string, fill = 0) => ({ name, sizeBytes: 8, bytes: async () => new Uint8Array(8).fill(fill).buffer as ArrayBuffer });
+  const decode: DecodeFn = async (_b, name) => (name.startsWith('round') ? rounded(name) : tinyCloud(name));
+  const run = (inputs: ReturnType<typeof input>[], losses?: BatchLossRun, d: DecodeFn = decode, signal?: AbortSignal, phases: string[] = []) =>
+    runBatch(inputs, { format: 'xyz' }, d, (p) => phases.push(`${p.index}:${p.phase}`), signal, undefined, losses);
+
+  it('withholds a file in strict mode, writes the valid file after it and keeps the one before', async () => {
+    const phases: string[] = [];
+    const [a, b, c] = await run([input('a.xyz'), input('round.xyz'), input('c.xyz')], { strict: true }, decode, undefined, phases);
+    expect(a.file).not.toBeNull();
+    expect(b.file).toBeNull();
+    expect(b.report.withheld).toEqual([{ code: 'loss.strict', fieldCode: 'coordinates.rounded', after: 1 }]);
+    expect(c.file?.filename).toBe('c.xyz');
+    expect(phases.filter((p) => /done|review|error/.test(p))).toEqual(['0:done', '1:review', '2:done']);
+  });
+
+  it('lists losses without writing, then writes when the same file is converted', async () => {
+    const phases: string[] = [];
+    const [checked] = await run([input('round.xyz')], { assessOnly: true }, decode, undefined, phases);
+    expect(checked.file).toBeNull();
+    expect(checked.report.checked).toBe(true);
+    expect(phases.at(-1)).toBe('0:checked');
+    const baseline = { details: checked.report.losses!, basis: 'full' as const, sha256: checked.sha256 };
+    const [done] = await run([input('round.xyz')], { baselines: [baseline] });
+    expect(done.file).not.toBeNull();
+    expect(done.report.losses).toEqual(checked.report.losses);
+  });
+
+  it('withholds a file that loses more than its list showed, and one whose bytes changed', async () => {
+    const [checked] = await run([input('round.xyz')], { assessOnly: true });
+    const baseline = { details: checked.report.losses!, basis: 'full' as const, sha256: checked.sha256 };
+    const [more, other] = await run([input('round.xyz'), input('round.xyz', 1)], { baselines: [baseline, baseline] }, async (_b, name) => rounded(name, 2));
+    expect(more.file).toBeNull();
+    expect(more.report.withheld).toEqual([{ code: 'loss.changed', fieldCode: 'coordinates.rounded', before: 1, after: 2 }]);
+    expect(more.report.log.at(-1)!.message).toContain('(1 before, 2 in the file)');
+    expect(other.report.withheld).toEqual([{ code: 'source.changed', fieldCode: null }]);
+  });
+
+  it('keeps finished files and starts none after a cancel', async () => {
+    const ctrl = new AbortController();
+    const results = await run([input('a.xyz'), input('b.xyz'), input('c.xyz')], { strict: true }, async (_b, name) => {
+      if (name === 'b.xyz') { ctrl.abort(); throw new Error('Load cancelled'); }
+      return tinyCloud(name);
+    }, ctrl.signal);
+    expect(results.map((r) => [r.source, r.file !== null])).toEqual([['a.xyz', true]]);
+  });
+
+  it('writes the same bytes and log whether or not the losses are listed', async () => {
+    const [plain] = await run([input('round.xyz')]);
+    const [listed] = await run([input('round.xyz')], {});
+    expect(listed.file!.bytes).toEqual(plain.file!.bytes);
+    expect(listed.report.log).toEqual(plain.report.log);
+    expect(plain.report.losses).toBeUndefined();
+  });
+
+  it('names the source of a file that was read and not written, by its digest and point count', async () => {
+    const digest = createHash('sha256').update(new Uint8Array(8)).digest('hex');
+    const one = (d: DecodeFn, post?: () => Promise<never>) => runBatch([input('a.xyz')], { format: 'xyz' }, d, undefined, undefined, post, {});
+    const [failed] = await one(decode, () => Promise.reject(new Error('writer failed')));
+    expect(failed).toMatchObject({ file: null, sha256: digest, sourcePoints: tinyCloud('a.xyz').pointCount });
+    expect(failed.report.losses).toBeDefined();
+    const [cut] = await one(async (_b, name) => new PointCloud({ positions: new Float32Array(6), origin: [0, 0, 0], sourceFormat: 'xyz', name, metadata: { truncation: { read: 2, declared: 9 } } }));
+    expect(cut).toMatchObject({ file: null, sha256: digest, sourcePoints: tinyCloud('a.xyz').pointCount });
+    const [unread] = await one(async () => { throw new Error('bad record'); });
+    expect(unread).toMatchObject({ file: null, sha256: digest });
+    expect(unread.sourcePoints).toBeUndefined();
+  });
+
+  it('reads only the head of a file through the guarded input', async () => {
+    const read: string[] = [];
+    const src = {
+      name: 'a.las', size: 1000,
+      arrayBuffer: async () => { read.push('whole'); return new ArrayBuffer(1000); },
+      slice: (a: number, b: number) => ({ arrayBuffer: async () => { read.push(`${a}-${b}`); return new ArrayBuffer(b - a); } }),
+    };
+    expect((await guardedBatchInput(src, 10).head!(375))!.byteLength).toBe(375);
+    expect(read).toEqual(['0-375']);
+    expect(await guardedBatchInput({ ...src, slice: undefined }, 10).head!(375)).toBeNull();
   });
 });
