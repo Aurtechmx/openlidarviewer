@@ -42,7 +42,8 @@ function columnOf(header: readonly string[], names: readonly string[]): number {
 
 /** Parse a flight path, or say why the file cannot be read as one. */
 export function readFlightPath(text: string): FlightPath | { readonly refusal: string } {
-  const table = readDelimitedTable(text, 'rows', MAX_FLIGHT_PATH_ROWS);
+  const table = readDelimitedTable(text, 'rows', MAX_FLIGHT_PATH_ROWS,
+    (h) => [ALIASES.x, ALIASES.y, ALIASES.z].every((names) => columnOf(h, names) >= 0));
   if ('refusal' in table) return table;
   const xi = columnOf(table.header, ALIASES.x);
   const yi = columnOf(table.header, ALIASES.y);

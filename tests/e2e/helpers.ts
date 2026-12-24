@@ -774,8 +774,9 @@ export function terrainResultDigest(page: Page, tag: string): Promise<{ digest: 
 /**
  * The dense-grid surface as a LAS 1.4 in EPSG:32633 with a NAVD88 metre
  * vertical axis, so the vertical unit resolves and the tier can reach T3.
+ * `noise` classes the points ground, but for one 100 m up that is noise (7).
  */
-export async function dropDenseGridUtmLas(page: Page, opts: { name?: string; dz?: number } = {}): Promise<void> {
+export async function dropDenseGridUtmLas(page: Page, opts: { name?: string; dz?: number; noise?: boolean } = {}): Promise<void> {
   (globalThis as Record<string, unknown>).__BUILD_IDENTITY__ ??= {
     version: '0.0.0-test', commit: 'unknown', dirty: false, builtAt: '1970-01-01T00:00:00.000Z',
   };
@@ -792,7 +793,13 @@ export async function dropDenseGridUtmLas(page: Page, opts: { name?: string; dz?
     y[k] = 5_000_000 + v * 10;
     z[k] = 200 + (opts.dz ?? 0) + Math.sin(u * Math.PI) * Math.cos(v * Math.PI) * 1.5;
   }
-  const bytes = writeLas14({ count: N * N, x, y, z }, {
+  const classification = opts.noise ? new Uint8Array(N * N).fill(2) : undefined;
+  if (classification) {
+    const mid = (N / 2) * N + N / 2;
+    z[mid] += 100;
+    classification[mid] = 7;
+  }
+  const bytes = writeLas14({ count: N * N, x, y, z, ...(classification && { classification }) }, {
     wkt: wktForEpsg(32633), epsg: 32633, linearUnitCode: 9001, verticalEpsg: 5703, verticalUnitCode: 9001,
   });
   const dt = await page.evaluateHandle(({ b, name }) => {

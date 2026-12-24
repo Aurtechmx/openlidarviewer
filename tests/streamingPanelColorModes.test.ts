@@ -26,6 +26,7 @@ function callbacks() {
     onQuality: vi.fn(),
     onPauseToggle: vi.fn(),
     onClearCache: vi.fn(),
+    onRetryMissing: vi.fn(),
     onGradeFullCloud: vi.fn(),
     onCancelGrade: vi.fn(),
   };

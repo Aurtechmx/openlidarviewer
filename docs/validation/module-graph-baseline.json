@@ -3,7 +3,7 @@
   "edges": {
     "render->ui": {
       "runtime": 5,
-      "typeOnly": 2,
+      "typeOnly": 3,
       "dynamic": 0,
       "edges": [
         "src/render/annotate/AnnotationController.ts -> src/ui/dom.ts",
@@ -15,7 +15,7 @@
     },
     "io->render": {
       "runtime": 5,
-      "typeOnly": 20,
+      "typeOnly": 21,
       "dynamic": 0,
       "edges": [
         "src/io/heavy/OlvTileSource.ts -> src/render/streaming/StreamingNodeStore.ts",
@@ -56,8 +56,8 @@
   "fanOut": {
     "src/main.ts": {
       "runtime": 94,
-      "typeOnly": 26,
-      "dynamic": 7,
+      "typeOnly": 27,
+      "dynamic": 6,
       "modules": [
         "@fontsource/jetbrains-mono/latin-400.css",
         "@fontsource/jetbrains-mono/latin-500.css",
@@ -89,6 +89,7 @@
         "src/app/remoteSourceNaming.ts",
         "src/app/reportExport.ts",
         "src/app/scanRouteCoordinator.ts",
+        "src/app/scanSummaryFacts.ts",
         "src/app/staleChunkReload.ts",
         "src/app/streamingReportSeam.ts",
         "src/app/streamingTelemetry.ts",
@@ -116,7 +117,6 @@
         "src/io/shareState.ts",
         "src/lazyChunks.ts",
         "src/prefs.ts",
-        "src/render/camera/recommendView.ts",
         "src/render/colorModes.ts",
         "src/render/deviceProfile.ts",
         "src/render/measure/measureDerivations.ts",
@@ -156,9 +156,9 @@
       ]
     },
     "src/render/Viewer.ts": {
-      "runtime": 73,
-      "typeOnly": 18,
-      "dynamic": 1,
+      "runtime": 72,
+      "typeOnly": 20,
+      "dynamic": 2,
       "modules": [
         "src/io/coordinateBridge.ts",
         "src/io/sniffFormat.ts",
@@ -206,8 +206,9 @@
         "src/render/navMath.ts",
         "src/render/orbitCenter.ts",
         "src/render/orbitFeel.ts",
+        "src/render/pickPointInfo.ts",
         "src/render/pointFilterAccept.ts",
-        "src/render/pointInfo.ts",
+        "src/render/pointMeshGeometry.ts",
         "src/render/pointStyle.ts",
         "src/render/presetApplication.ts",
         "src/render/projectElevationScale.ts",
@@ -222,14 +223,12 @@
         "src/render/streaming/refinementReadiness.ts",
         "src/render/streaming/residentSnapshot.ts",
         "src/render/streaming/streamingAttach.ts",
-        "src/render/streaming/streamingBudget.ts",
         "src/render/streaming/streamingPickSelection.ts",
         "src/render/streamingCompatibility.ts",
-        "src/render/terrainStreamSample.ts",
+        "src/render/terrainGather.ts",
         "src/render/touchTapGate.ts",
         "src/render/touchTracker.ts",
         "src/render/viewerRenderBootstrap.ts",
-        "src/terrain/gatherUpAxis.ts",
         "three/addons/controls/OrbitControls.js",
         "three/tsl",
         "three/webgpu"
@@ -238,19 +237,20 @@
   },
   "watchFanOut": {
     "src/ui/AnalysePanel.ts": {
-      "runtime": 29,
-      "typeOnly": 19,
+      "runtime": 32,
+      "typeOnly": 26,
       "dynamic": 2,
       "modules": [
+        "src/app/staleChunkReload.ts",
         "src/export/exportScanIdentity.ts",
         "src/export/permitStamp.ts",
         "src/export/terrainExportDigests.ts",
         "src/io/download.ts",
         "src/lazyChunks.ts",
+        "src/model/classShareBasis.ts",
         "src/model/organizedRangeLink.ts",
-        "src/render/measure/mapSheetExportOptions.ts",
+        "src/process/flowTerrainCaveat.ts",
         "src/science/analysisFreshness.ts",
-        "src/science/sourceInterpretation.ts",
         "src/simulation/terrainAccess/aboveGroundSurface.ts",
         "src/terrain/contour/contourCopy.ts",
         "src/terrain/contour/contourShapeStyle.ts",
@@ -264,21 +264,24 @@
         "src/terrain/export/analysedBasis.ts",
         "src/terrain/quality/scanFitness.ts",
         "src/terrain/validate/holdoutCiText.ts",
-        "src/ui/Modal.ts",
         "src/ui/analyseSurfaceTiles.ts",
-        "src/ui/busyScan.ts",
+        "src/ui/chunkFailureNote.ts",
         "src/ui/collapsibleSection.ts",
         "src/ui/fitnessIcons.ts",
+        "src/ui/mapSheetFields.ts",
+        "src/ui/runCard.ts",
         "src/ui/scanTypeControl.ts",
+        "src/ui/sheetPreview.ts",
         "src/ui/workflowCardRender.ts"
       ]
     },
     "src/ui/Inspector.ts": {
-      "runtime": 17,
+      "runtime": 20,
       "typeOnly": 13,
       "dynamic": 0,
       "modules": [
         "src/app/comparePair.ts",
+        "src/app/staleChunkReload.ts",
         "src/diagnostics/usageCounters.ts",
         "src/lazyChunks.ts",
         "src/model/layerCompatibility.ts",
@@ -288,29 +291,34 @@
         "src/render/terrainWorkflowPresets.ts",
         "src/ui/DatasetIntelligenceCard.ts",
         "src/ui/Modal.ts",
+        "src/ui/chunkFailureNote.ts",
         "src/ui/collapsibleSection.ts",
         "src/ui/colorChipModel.ts",
         "src/ui/dom.ts",
         "src/ui/inspector/detailMode.ts",
         "src/ui/politeAnnounce.ts",
         "src/ui/referencePlaneSection.ts",
+        "src/ui/savedViewRow.ts",
         "src/ui/streamingDetail.ts"
       ]
     },
     "src/render/measure/MeasureController.ts": {
-      "runtime": 18,
-      "typeOnly": 6,
+      "runtime": 21,
+      "typeOnly": 7,
       "dynamic": 0,
       "modules": [
         "src/render/measure/MeasureOverlay.ts",
         "src/render/measure/areaValidity.ts",
         "src/render/measure/boxEdit.ts",
+        "src/render/measure/dragPointer.ts",
         "src/render/measure/format.ts",
         "src/render/measure/geometry.ts",
         "src/render/measure/measureBreakdown.ts",
         "src/render/measure/measureIcons.ts",
         "src/render/measure/measurementTrust.ts",
+        "src/render/measure/nativeTitleStrip.ts",
         "src/render/measure/profileGeometry.ts",
+        "src/render/measure/profileSampleStamp.ts",
         "src/render/measure/profileSampler.ts",
         "src/render/measure/profileStations.ts",
         "src/render/measure/profileSummary.ts",
@@ -323,13 +331,15 @@
       ]
     },
     "src/ui/MeasurePanel.ts": {
-      "runtime": 20,
-      "typeOnly": 1,
+      "runtime": 22,
+      "typeOnly": 5,
       "dynamic": 0,
       "modules": [
+        "src/app/staleChunkReload.ts",
         "src/geo/height.ts",
         "src/io/download.ts",
         "src/lazyChunks.ts",
+        "src/model/sourceRecord.ts",
         "src/render/measure/civilProfileStats.ts",
         "src/render/measure/format.ts",
         "src/render/measure/measureConfidence.ts",
@@ -341,43 +351,46 @@
         "src/render/measure/profileVerticalReference.ts",
         "src/ui/ResultFocus.ts",
         "src/ui/actionDescriptors.ts",
-        "src/ui/dockIcons.ts",
         "src/ui/dom.ts",
+        "src/ui/exportRefusalNote.ts",
         "src/ui/measureBreakdownRow.ts",
-        "src/ui/profilePdfInput.ts",
-        "src/ui/safeStorage.ts",
-        "src/units/units.ts"
+        "src/ui/measureRowParts.ts",
+        "src/ui/profileChartStretch.ts",
+        "src/ui/safeStorage.ts"
       ]
     },
     "src/render/measure/profilePdf.ts": {
-      "runtime": 14,
-      "typeOnly": 2,
+      "runtime": 16,
+      "typeOnly": 7,
       "dynamic": 0,
       "modules": [
         "pdf-lib",
         "src/geo/height.ts",
         "src/io/truncation.ts",
+        "src/model/sourceCredit.ts",
         "src/pdfInfoDate.ts",
         "src/render/measure/civilProfileStats.ts",
         "src/render/measure/format.ts",
         "src/render/measure/profileDerivedLegend.ts",
         "src/render/measure/profilePath.ts",
+        "src/render/measure/profilePdfParts.ts",
         "src/render/measure/profileProvenance.ts",
         "src/render/measure/profileSheetLayout.ts",
         "src/render/measure/profileSummary.ts",
+        "src/render/measure/profileText.ts",
         "src/terrain/export/exportNotes.ts",
-        "src/units/units.ts",
         "src/winAnsiText.ts"
       ]
     },
     "src/render/streaming/StreamingScheduler.ts": {
-      "runtime": 11,
+      "runtime": 12,
       "typeOnly": 4,
       "dynamic": 0,
       "modules": [
         "src/render/gpuUploadQueue.ts",
         "src/render/refinementPhase.ts",
         "src/render/streaming/StreamingCache.ts",
+        "src/render/streaming/decodeRetries.ts",
         "src/render/streaming/evictionPolicy.ts",
         "src/render/streaming/refinementReadiness.ts",
         "src/render/streaming/replaceFrontier.ts",
@@ -389,8 +402,8 @@
       ]
     },
     "src/terrain/contour/analyseContours.ts": {
-      "runtime": 35,
-      "typeOnly": 4,
+      "runtime": 39,
+      "typeOnly": 6,
       "dynamic": 0,
       "modules": [
         "src/science/pointsSha256.ts",
@@ -404,14 +417,18 @@
         "src/terrain/contour/labelPlacement.ts",
         "src/terrain/contour/stitchContours.ts",
         "src/terrain/engine/TerrainRasterEngine.ts",
+        "src/terrain/ground/areaReport.ts",
         "src/terrain/ground/axisGetters.ts",
         "src/terrain/ground/classificationFilter.ts",
         "src/terrain/ground/groundFilter.ts",
+        "src/terrain/ground/groundTrust.ts",
         "src/terrain/ground/horizontalScale.ts",
         "src/terrain/ground/liveDtmConstants.ts",
+        "src/terrain/ground/planFrame.ts",
         "src/terrain/ground/rasterizeDtm.ts",
         "src/terrain/ground/surfaceFromRaster.ts",
         "src/terrain/ground/terrainDerivatives.ts",
+        "src/terrain/ground/terrainExecution.ts",
         "src/terrain/quality/cellMetrics.ts",
         "src/terrain/quality/demAccuracyStandards.ts",
         "src/terrain/quality/dtmCellStatus.ts",
@@ -451,69 +468,69 @@
     "components": []
   },
   "context": {
-    "filesScanned": 1336,
-    "inlineTypeOnlyImports": 3,
+    "filesScanned": 1528,
+    "inlineTypeOnlyImports": 4,
     "note": "inlineTypeOnlyImports counts declarations whose named bindings are all inline `type` specifiers. Under verbatimModuleSyntax the declaration survives as `import {} from \"x\"`, a module load with no binding, so it is counted as a runtime edge above.",
     "topFanIn": [
       {
         "file": "src/ui/dom.ts",
-        "importers": 106
-      },
-      {
-        "file": "src/lazyChunks.ts",
-        "importers": 43
+        "importers": 126
       },
       {
         "file": "src/io/loadErrors.ts",
-        "importers": 42
+        "importers": 62
+      },
+      {
+        "file": "src/lazyChunks.ts",
+        "importers": 52
       },
       {
         "file": "src/units/units.ts",
-        "importers": 42
+        "importers": 52
       },
       {
         "file": "src/model/sourceCredit.ts",
-        "importers": 35
-      },
-      {
-        "file": "src/geo/height.ts",
-        "importers": 24
-      },
-      {
-        "file": "src/ui/Modal.ts",
-        "importers": 24
+        "importers": 40
       },
       {
         "file": "src/model/PointCloud.ts",
-        "importers": 23
+        "importers": 39
       },
       {
         "file": "src/geo/SpatialContext.ts",
-        "importers": 22
-      },
-      {
-        "file": "src/model/pointFrames.ts",
-        "importers": 22
-      },
-      {
-        "file": "src/terrain/quantile.ts",
-        "importers": 22
-      },
-      {
-        "file": "src/geo/CoordinateTypes.ts",
-        "importers": 21
-      },
-      {
-        "file": "src/io/formatByteSize.ts",
-        "importers": 21
+        "importers": 35
       },
       {
         "file": "src/export/safeText.ts",
-        "importers": 20
+        "importers": 31
       },
       {
-        "file": "src/science/exportDigestRecord.ts",
-        "importers": 20
+        "file": "src/ui/Modal.ts",
+        "importers": 30
+      },
+      {
+        "file": "src/geo/height.ts",
+        "importers": 28
+      },
+      {
+        "file": "src/io/truncation.ts",
+        "importers": 27
+      },
+      {
+        "file": "src/model/pointFrames.ts",
+        "importers": 27
+      },
+      {
+        "file": "src/io/crs.ts",
+        "importers": 26
+      },
+      {
+        "file": "src/geo/CoordinateTypes.ts",
+        "importers": 24
+      },
+      {
+        "file": "src/convert/epsg.ts",
+        "importers": 22
       }
     ],
     "topFanInNote": "The most-imported files by distinct static importers, runtime edges only. Recorded so a review can see what the tree leans on; not enforced, because a widely imported pure module is a healthy hub and a widely imported stateful one is a defect, and this scan cannot tell them apart."

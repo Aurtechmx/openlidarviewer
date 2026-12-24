@@ -137,7 +137,9 @@ async function bufferSha256(buffer: ArrayBuffer): Promise<string> {
 
 /**
  * Convert every input. Resolves with one result per input (in order). Never
- * rejects — failures are captured in each item's report.
+ * rejects: a failure is captured in that item's report, and an `onProgress`
+ * that throws is ignored. The input list is copied on entry, so a caller that
+ * changes its own array during the run changes nothing here.
  *
  * `signal` cancels the batch: it's forwarded to each decode (a worker-routed
  * decode aborts mid-flight) and checked before every file, so an aborted batch
@@ -156,15 +158,17 @@ export async function runBatch(
 ): Promise<BatchItemResult[]> {
   const results: BatchItemResult[] = [];
   const seen = new Set<string>();
-  const total = inputs.length;
+  const queue = [...inputs];
+  const total = queue.length;
 
   for (let index = 0; index < total; index++) {
     // Stop the batch before touching the next file once cancelled — the decode
     // in flight is aborted through the same signal below.
     if (signal?.aborted) break;
-    const input = inputs[index];
-    const emit = (phase: BatchPhase): void =>
-      onProgress?.({ index, total, source: input.name, phase });
+    const input = queue[index];
+    const emit = (phase: BatchPhase): void => {
+      try { onProgress?.({ index, total, source: input.name, phase }); } catch { /* a display failure must not cost converted files */ }
+    };
 
     try {
       emit('decoding');

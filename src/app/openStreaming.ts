@@ -334,7 +334,8 @@ export function activateCommittedStreamingCloud(
   // The camera and the clip box set from here on are on this scan.
   deps.followScene?.();
   // A stream that replaced a stream never passed through the panel's hide(),
-  // so the old scan's pause state and full-cloud grade stood on the new one.
+  // so the old scan's details, pause state and full-cloud grade would stand on
+  // the new one. The open sets its own credit and summary after this.
   deps.resetStreamingUiForScan?.();
   // A project imported before this scan opened may hold its credit.
   applyImportedCredits([cloud as { readonly name: string; readonly sourceDigest?: string | null }]);
@@ -668,9 +669,6 @@ export async function openStreamingCopc(
   // the viewer warms up, so the user gets immediate confirmation that the
   // file was recognised as COPC instead of staring at the empty state.
   deps.streamingPanel.setPhase('Loading metadata…');
-  // A remote source identifies itself by URL, which is what the credit
-  // lookup keys on. A local file has no publisher to credit.
-  if (range.kind() === 'http-range') deps.streamingPanel.setSourceUrl(range.id());
   deps.streamingPanel.show();
 
   const viewer = deps.getViewer();
@@ -767,6 +765,9 @@ export async function openStreamingCopc(
   // its CRS / provenance / usage to global state (blocker #3 — never before the
   // commit). Shared with the EPT path.
   activateCommittedStreamingCloud(cloud, deps);
+  // A remote source identifies itself by URL, which is what the credit
+  // lookup keys on. A local file has no publisher to credit.
+  if (range.kind() === 'http-range') deps.streamingPanel.setSourceUrl(range.id());
   viewer.setMode('orbit');
   viewer.frameAll();
 
@@ -863,7 +864,6 @@ export async function handleRemoteEpt(
   // import is one HTTP fetch + parse; running them in parallel with
   // the manifest GET below cuts cold-start by 200–700 ms.
   deps.prewarmForUrl(url);
-  deps.streamingPanel.setSourceUrl(url);
   // Declared outside the try so the catch can use the module's error
   // classifier when the module loaded, and a plain classifier when the
   // chunk fetch itself was the failure.
@@ -1064,6 +1064,7 @@ export async function handleRemoteEpt(
     // the authority null or on the prior dataset (blocker #2). Now both paths
     // publish here, only after the commit.
     activateCommittedStreamingCloud(cloud, deps);
+    deps.streamingPanel.setSourceUrl(url);
     viewer.setMode('orbit');
     viewer.frameAll();
 

@@ -29,7 +29,7 @@ import type {
 import type { StreamingSource } from './StreamingSource';
 import type { StreamingNode } from './StreamingNode';
 import type { StreamingBenchmark } from './streamingBenchmark';
-import type { StreamingQuality } from './streamingBudget';
+import type { StreamingBudgets, StreamingQuality } from './streamingBudget';
 import { streamingBudgets, firstAdmissionMaxPoints, capPntsConcurrency } from './streamingBudget';
 import { makeStreamingCommit, type StreamingCommit } from './meteredCommit';
 import { PntsChunkDecoder } from '../../io/tiles3d/pntsDecode';
@@ -202,6 +202,22 @@ export function buildSchedulerCallbacks(deps: {
 }
 
 /**
+ * The budgets of a session with this decoder, at attach and after a quality
+ * change alike. A PNTS source admits nodes on a fixed point estimate a real
+ * tile can far exceed, so its concurrent decodes are held below the shared
+ * budget (see `capPntsConcurrency`). COPC and EPT carry true per-node counts
+ * and keep the shared budget.
+ */
+export function sessionBudgets(
+  decoder: ChunkDecoder,
+  quality: StreamingQuality,
+  isMobile: boolean,
+): StreamingBudgets {
+  const budgets = streamingBudgets(quality, isMobile);
+  return decoder instanceof PntsChunkDecoder ? capPntsConcurrency(budgets, isMobile) : budgets;
+}
+
+/**
  * Build (but do not mount) a streaming session for `cloud`: lazily load the
  * render engine, construct the renderer against the host's mesh surface, wire
  * the scheduler with {@link buildSchedulerCallbacks}, and pick the commit path.
@@ -237,14 +253,6 @@ export async function buildStreamingSession(
   );
   // The commit driver picks the scheduler's commit path (see meteredCommit.ts).
   const commit = makeStreamingCommit(readDevFlags().streamingCommitMode, isMobile, benchmark);
-  // A PNTS source admits nodes on a fixed point estimate a real tile can far
-  // exceed, so its concurrent decodes are held below the shared budget until a
-  // real preflight exists. COPC and EPT carry true per-node counts and keep the
-  // shared budget. See `capPntsConcurrency`.
-  const budgets =
-    decoder instanceof PntsChunkDecoder
-      ? capPntsConcurrency(streamingBudgets(quality, isMobile), isMobile)
-      : streamingBudgets(quality, isMobile);
   const scheduler = new StreamingScheduler(
     cloud,
     decoder,
@@ -255,7 +263,7 @@ export async function buildStreamingSession(
       nodeReadyHook: () => host.streamingNodeReadyHook(),
       geometryChanged: () => host.streamingGeometryChanged(),
     }),
-    budgets,
+    sessionBudgets(decoder, quality, isMobile),
     {
       ...commit.schedulerOptions(),
       // Opt-in resident stickiness. The flag lives here, with the other host

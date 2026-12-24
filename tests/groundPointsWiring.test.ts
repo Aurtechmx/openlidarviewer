@@ -14,7 +14,10 @@ const downloads = vi.hoisted(() => [] as Array<{ blob: Blob; name: string }>);
 vi.mock('../src/io/download', () => ({ triggerDownload: (blob: Blob, name: string) => downloads.push({ blob, name }) }));
 
 import { exportGroundPoints, type GroundPointsShell } from '../src/app/groundPointsWiring';
-import { writeLas, type WriteLasOptions } from '../src/convert/writeLas';
+import { writeLas, writeLas14, type WriteLasOptions } from '../src/convert/writeLas';
+import { lasToLaz } from '../src/convert/lazWrite';
+import { wktForEpsg } from '../src/io/epsgWkt';
+import { GEOCENTRIC_REASON } from '../src/geo/CrsValidation';
 import type { GlobalPoints } from '../src/convert/globalPoints';
 import { rememberCloudFile } from '../src/io/sourceFiles';
 import { readZipDirectory, readZipEntry } from '../src/io/zipRead';
@@ -84,6 +87,15 @@ describe('ground points export: which scans are refused', () => {
     const { shell, toasts } = shellFor(cloudWith(lasFile('lonlat.las', { epsg: 4326, isGeographic: true })));
     await exportGroundPoints(shell);
     expect(toasts).toEqual(['The file is in geographic coordinates (degrees); a metric grid needs a projected coordinate system.']);
+  });
+
+  it.each(['ecef.las', 'ecef.laz'])('refuses a file in geocentric coordinates before the dialog opens: %s', async (name) => {
+    const las = writeLas14(points(), { epsg: 4978, wkt: wktForEpsg(4978), linearUnitCode: 9001, quantisation: { scale: [0.01, 0.01, 0.01], offset: [500000, 4100000, 0] } });
+    const bytes = name.endsWith('.laz') ? lasToLaz(las) : las;
+    const { shell, toasts } = shellFor(cloudWith(new File([bytes as Uint8Array<ArrayBuffer>], name)));
+    await exportGroundPoints(shell);
+    expect(toasts).toEqual([`${GEOCENTRIC_REASON} Reproject with PROJ, GDAL or PDAL to a projected CRS with a vertical datum, then open the result.`]);
+    expect(dialogs).toHaveLength(0);
   });
 
   it('refuses a file whose horizontal unit is not known', async () => {

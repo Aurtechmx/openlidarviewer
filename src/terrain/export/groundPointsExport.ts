@@ -12,8 +12,8 @@
  */
 import { decodeContext, normalizeClassificationFlagsByte } from '../../io/lasDecodeShared';
 import type { LasHeader } from '../../io/lasHeader';
-import type { CrsInfo } from '../../io/crs';
-import { mercatorGridOfCrs } from '../../geo/CrsValidation';
+import { isGeocentricEpsg, type CrsInfo } from '../../io/crs';
+import { GEOCENTRIC_ADVICE, GEOCENTRIC_REASON, mercatorGridOfCrs } from '../../geo/CrsValidation';
 import { readLasFileHeader, walkLasRecords, type LasRecordPart } from '../../io/lasRecordWalk';
 import { buildZip } from '../../convert/zipStore';
 import {
@@ -130,6 +130,14 @@ type MutableCounts = { -readonly [K in keyof GroundCounts]: GroundCounts[K] };
 
 const zeroCounts = (): MutableCounts => ({ records: 0, ground: 0, withheld: 0, synthetic: 0, outsideFootprint: 0, eligible: 0 });
 
+/** Why a CRS cannot carry a metric grid, or null when it can. */
+export function groundCrsRefusal(crs: CrsInfo): string | null {
+  if (crs.geocentric || isGeocentricEpsg(crs.epsg)) return `${GEOCENTRIC_REASON} ${GEOCENTRIC_ADVICE}`;
+  if (crs.isGeographic) return 'The file is in geographic coordinates (degrees); a metric grid needs a projected coordinate system.';
+  if (crs.linearUnit === 'unknown') return 'The horizontal unit of the file\'s coordinate system is not known, so a grid spacing cannot be given in it.';
+  return null;
+}
+
 /** Why a file cannot give a ground selection, as a sentence for the user. */
 export class GroundSelectionRefusal extends Error {
   constructor(message: string) {
@@ -180,8 +188,8 @@ export async function selectGroundPoints(req: GroundSelectionRequest): Promise<G
   const { header } = await readLasFileHeader(req.file);
   const crs = header.crs;
   if (!crs) throw new GroundSelectionRefusal('The file names no coordinate reference system, so a grid spacing has no known unit.');
-  if (crs.isGeographic) throw new GroundSelectionRefusal('The file is in geographic coordinates (degrees); a metric grid needs a projected coordinate system.');
-  if (crs.linearUnit === 'unknown') throw new GroundSelectionRefusal('The horizontal unit of the file\'s coordinate system is not known, so a grid spacing cannot be given in it.');
+  const crsRefusal = groundCrsRefusal(crs);
+  if (crsRefusal !== null) throw new GroundSelectionRefusal(crsRefusal);
   const [qx, qy] = [
     { scale: header.scale[0], offset: header.offset[0] },
     { scale: header.scale[1], offset: header.offset[1] },

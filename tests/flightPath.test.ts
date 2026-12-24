@@ -48,7 +48,14 @@ describe('reading a flight path', () => {
     expect(p.skipped).toBe(2);
   });
 
+  it('reads a header that names X, Y and Z beside columns named by a number', () => {
+    for (const h of ['easting,northing,altitude', 'x,y,ellipsoid_height']) {
+      expect(ok(`${h},1,2,3\n500000,4100000,100,0,0,0\n500010,4100000,100,0,0,0\n`).points).toBe(2);
+    }
+  });
+
   it('refuses a file without X, Y and Z columns', () => {
+    expect(readFlightPath('500000,4100000,100,A\n500010,4100000,100,A\n')).toEqual({ refusal: 'Line 1 holds values, not column names. Add a header row above it that names the columns.' });
     expect(readFlightPath('lat,lon,alt\n1,2,3\n4,5,6\n')).toEqual({ refusal: 'The header must name X, Y and Z columns (or easting, northing and altitude).' });
   });
 

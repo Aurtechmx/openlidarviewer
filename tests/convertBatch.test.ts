@@ -128,6 +128,25 @@ describe('runBatch', () => {
     expect(reads).toEqual(['a.las', 'b.las', 'c.las']);
   });
 
+  it('converts the files it was given when the caller changes its array during the run', async () => {
+    const input = (name: string) => ({ name, sizeBytes: 8, bytes: async () => new ArrayBuffer(8) });
+    const inputs = [input('a.las'), input('b.las'), input('c.las')];
+    const decode: DecodeFn = async (_buf, name) => {
+      if (name === 'a.las') inputs.splice(0, 3, input('d.las'));
+      return tinyCloud(name);
+    };
+    const results = await runBatch(inputs, { format: 'xyz' }, decode);
+    expect(results.map((r) => r.file?.filename)).toEqual(['a.xyz', 'b.xyz', 'c.xyz']);
+  });
+
+  it('keeps every converted file when the progress callback throws', async () => {
+    const input = (name: string) => ({ name, sizeBytes: 8, bytes: async () => new ArrayBuffer(8) });
+    const results = await runBatch([input('a.las'), input('b.las')], { format: 'xyz' }, decodeOk, (p) => {
+      if (p.phase !== 'decoding') throw new Error('display failed');
+    });
+    expect(results.map((r) => r.file?.filename)).toEqual(['a.xyz', 'b.xyz']);
+  });
+
   it('does not record the file a cancel interrupted as a failure', async () => {
     const ctrl = new AbortController();
     const decode: DecodeFn = async () => { ctrl.abort(); throw new Error('Load cancelled'); };

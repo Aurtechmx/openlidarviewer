@@ -14,9 +14,10 @@
  */
 
 import { pickerAccept } from './pickerAccept';
-import { el, optInRow } from './dom';
+import { announcePolite, el, optInRow } from './dom';
 import { buildTrack, trackDot } from './litTrack';
 import { converterSteps, fileStateAfter, FILE_STATE_WORD, type BatchFileState, type ConverterBlock } from './batchTrack';
+import { withoutFolders } from './DropZone';
 import { wireDialogA11y, focusableIn, type DialogA11yHandle } from './Modal';
 import { downloadBytes } from '../io/download';
 import { formatByteSize as formatBytes } from '../io/formatByteSize';
@@ -52,6 +53,12 @@ const ACCEPT = '.las,.laz,.xyz,.asc,.txt,.csv,.pts,.ptx,.ply,.pcd,.e57';
 /** The LAZ opt-in's label and hint (lazWrite.ts). */
 export const BATCH_LAZ_OPT_IN = 'Write LAZ (.laz)';
 export const BATCH_LAZ_HINT = 'Each LAS output is written as a .laz with LASzip compression: the same point records, header fields and CRS records as the LAS.';
+
+const DROP_TEXT = 'Drop point-cloud files here, or click to choose';
+/** Shown in the file field during a run, and announced when a change to the queue is refused. */
+export const QUEUE_LOCKED_REASON = 'The file list is locked until the conversion ends or you cancel it.';
+/** Shown in the file field until the next change, and announced, when a drop brings a folder. */
+export const FOLDER_REFUSED = 'A folder cannot be added. Add the scan files inside it.';
 
 /**
  * The hard per-file byte ceiling for a batch read. The converter decodes one
@@ -141,12 +148,18 @@ export class BatchConverter {
   /** Each file row and its dot slot, in queue order. */
   private _fileRows: HTMLElement[] = [];
   private _fileMarks: HTMLElement[] = [];
+  /** The controls a run locks: each row's remove button, and the file field with its text. */
+  private _fileRemoves: HTMLElement[] = [];
+  private readonly _dropField: HTMLElement = el('label', { className: 'olv-bc-drop' });
+  private readonly _fileInput = el('input', { className: 'olv-file-input olv-visually-hidden', type: 'file' });
+  private readonly _dropText: HTMLElement = el('span', { className: 'olv-bc-drop-text', text: DROP_TEXT });
 
   constructor(host: HTMLElement) {
     this.element = el('div', { className: 'olv-bc-overlay olv-bc-hidden' });
     this.element.addEventListener('click', (e) => {
       if (e.target === this.element) this.close(); // click backdrop to dismiss
     });
+    this._wireDrop();
 
     this._dialog = el('div', { className: 'olv-bc-dialog' });
     const titleEl = el('h2', { className: 'olv-bc-title', text: 'Batch convert' });
@@ -274,31 +287,68 @@ export class BatchConverter {
 
   private _buildFilesSection(): HTMLElement {
     const wrap = el('div');
-    const drop = el('label', { className: 'olv-bc-drop' });
-    const input = el('input', { className: 'olv-file-input', type: 'file' }) as HTMLInputElement;
+    // Out of sight but in the tab order, so the keyboard reaches the picker.
+    const input = this._fileInput;
     input.multiple = true;
     input.accept = pickerAccept(ACCEPT);
+    // A click on the field arrives here too; stopping it keeps the picker closed.
+    input.addEventListener('click', (e) => { if (this._refuseWhileRunning()) e.preventDefault(); });
     input.addEventListener('change', () => {
       if (input.files) this._addFiles(input.files);
       input.value = '';
     });
-    drop.append(
+    this._dropField.append(
       input,
-      el('span', { className: 'olv-bc-drop-text', text: 'Drop point-cloud files here, or click to choose' }),
+      this._dropText,
       el('span', { className: 'olv-bc-drop-sub', text: 'LAS, LAZ, XYZ, ASC and more · everything stays on your device' }),
     );
-    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('is-drag'); });
-    drop.addEventListener('dragleave', () => drop.classList.remove('is-drag'));
-    drop.addEventListener('drop', (e) => {
-      e.preventDefault();
-      drop.classList.remove('is-drag');
-      if (e.dataTransfer?.files) this._addFiles(e.dataTransfer.files);
-    });
-    wrap.append(drop, this._fileList);
+    wrap.append(this._dropField, this._fileList);
     return wrap;
   }
 
-  private _addFiles(files: FileList): void {
+  /**
+   * Files dropped anywhere on the open dialog or its backdrop join the queue.
+   * The page body is the viewer's own drop target (DropZone.ts), so the events
+   * stop here; otherwise the viewer would open the same files behind the dialog.
+   */
+  private _wireDrop(): void {
+    const highlight = (on: boolean): void => { this._dropField.classList.toggle('is-drag', on); };
+    this.element.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      highlight(!this._busy);
+    });
+    this.element.addEventListener('dragleave', (e) => { if (e.relatedTarget === null) highlight(false); });
+    this.element.addEventListener('drop', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      highlight(false);
+      const dropped = Array.from(e.dataTransfer?.files ?? []);
+      if (dropped.length === 0 || this._refuseWhileRunning()) return;
+      const { files, folders } = withoutFolders(dropped, e.dataTransfer?.items);
+      this._addFiles(files);
+      if (folders === 0) return;
+      this._dropText.textContent = FOLDER_REFUSED;
+      announcePolite(FOLDER_REFUSED);
+    });
+  }
+
+  /** True while a run holds the queue; the refused change is announced with its reason. */
+  private _refuseWhileRunning(): boolean {
+    if (this._busy) announcePolite(QUEUE_LOCKED_REASON);
+    return this._busy;
+  }
+
+  /** Lock or free the queue's controls. The remove buttons stay focusable, so pressing one gives the reason. */
+  private _syncQueueLock(): void {
+    this._dropText.textContent = this._busy ? QUEUE_LOCKED_REASON : DROP_TEXT;
+    this._dropField.classList.toggle('is-locked', this._busy);
+    this._fileInput.setAttribute('aria-disabled', String(this._busy));
+    for (const remove of this._fileRemoves) remove.setAttribute('aria-disabled', String(this._busy));
+  }
+
+  private _addFiles(files: FileList | readonly File[]): void {
+    if (files.length === 0 || this._refuseWhileRunning()) return;
     for (const f of Array.from(files)) {
       // Store a File reference + a LAZY byte reader, never the bytes. A File is a
       // cheap handle to the on-disk blob; its ArrayBuffer is materialised only
@@ -338,6 +388,12 @@ export class BatchConverter {
     if (row) row.dataset.state = state;
   }
 
+  /** Every queued file waits again. */
+  private _resetFileStates(): void {
+    this._fileStates = this._files.map(() => 'waiting');
+    this._fileMarks.forEach((_, i) => this._paintFileState(i));
+  }
+
   /** The run is over: a file it was still converting was not converted, so it waits again. */
   private _settleFileStates(): void {
     this._fileStates.forEach((state, i) => {
@@ -351,18 +407,21 @@ export class BatchConverter {
     this._fileList.replaceChildren();
     this._fileRows = [];
     this._fileMarks = [];
+    this._fileRemoves = [];
     this._filePainted = [];
     if (this._files.length === 0) return;
     this._files.forEach((f, i) => {
       const row = el('div', { className: 'olv-bc-file-row' });
       const remove = el('button', { className: 'olv-bc-file-del', text: '✕', tip: `Remove ${f.name} from this batch.` });
       remove.addEventListener('click', () => {
+        if (this._refuseWhileRunning()) return;
         this._files.splice(i, 1);
         this._queueChanged();
       });
       const mark = el('span', { className: 'olv-bc-file-mark' });
       this._fileRows.push(row);
       this._fileMarks.push(mark);
+      this._fileRemoves.push(remove);
       row.append(
         mark,
         el('span', { className: 'olv-bc-file-name', text: f.name, title: f.name }),
@@ -534,6 +593,7 @@ export class BatchConverter {
 
   private _refresh(): void {
     const n = this._files.length;
+    this._syncQueueLock();
     if (this._busy) {
       this._drawTrack(undefined);
       // Running: the button stays enabled as the stop control. Its label is the
@@ -558,8 +618,7 @@ export class BatchConverter {
     this._closedDuringRun = false;
     this._produced = [];
     this._results.replaceChildren();
-    this._fileStates = this._files.map(() => 'waiting');
-    this._fileMarks.forEach((_, i) => this._paintFileState(i));
+    this._resetFileStates();
     this._refresh();
 
     const options: ConvertOptions = {
@@ -581,6 +640,7 @@ export class BatchConverter {
     const signal = this._abort.signal;
     const queued = this._files.length;
     let results: BatchItemResult[] = [];
+    let fatal: HTMLElement | null = null;
     try {
       results = await runBatch(
         this._files,
@@ -596,7 +656,9 @@ export class BatchConverter {
         this._writesLaz() ? async (file) => (await loadLazWriter()).lazConvertedFile(file) : undefined,
       );
     } catch (err) {
-      this._results.append(el('p', { className: 'olv-bc-row-error', text: `Conversion stopped: ${err instanceof Error ? err.message : String(err)}` }));
+      fatal = el('p', { className: 'olv-bc-row-error', text: `Conversion stopped: ${err instanceof Error ? err.message : String(err)}` });
+      // No output came back, so no row may say Converted.
+      this._resetFileStates();
     } finally {
       this._abort = undefined;
     }
@@ -619,13 +681,16 @@ export class BatchConverter {
     this._busy = false;
     this._settleFileStates();
     const unconverted = queued - results.length;
-    this._renderResults(results, signal.aborted && unconverted > 0 ? `Stopped: ${unconverted} of ${queued} files not converted` : null);
+    const stopped = signal.aborted && unconverted > 0
+      ? el('p', { className: 'olv-bc-stopped', text: `Stopped: ${unconverted} of ${queued} files not converted` })
+      : null;
+    this._renderResults(results, fatal ?? stopped);
     this._refresh();
   }
 
-  private _renderResults(results: BatchItemResult[], stopped: string | null = null): void {
+  private _renderResults(results: BatchItemResult[], stopped: HTMLElement | null = null): void {
     this._results.replaceChildren();
-    if (stopped) this._results.append(el('p', { className: 'olv-bc-stopped', text: stopped }));
+    if (stopped) this._results.append(stopped);
     if (results.length === 0) return;
 
     const sum = summariseBatch(results);

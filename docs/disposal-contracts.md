@@ -62,7 +62,7 @@ disposal runs immediately. It is covered by `tests/appLifetime.test.ts`.
 | InspectTool pointer listeners | `InspectTool` | Per Viewer instance | `viewer.dispose()` |
 | AnnotationController DOM panels | `AnnotationController` | Per Viewer instance | `viewer.dispose()` |
 | `window` event listeners (keydown, resize) | main.ts | Per session | `runtime.lifetime` on `pagehide`: no per-scan cleanup needed |
-| Streaming status poll (`setInterval`) | `streamingUiCoordinator` | Per streaming scan | `endSession()` on close (also aborts an in-flight full-cloud grade) |
+| Streaming status poll (`setInterval`) and `online` listener | `streamingUiCoordinator` | Per streaming scan | `endSession()` on close (also aborts an in-flight full-cloud grade) |
 | Scheduled task timers (recorder badge, settle clamp) | individual controllers | Per scope | `controller.dispose()` clears |
 | Continuity history colour surface | `HistoryTargets` | From `resize` at one backing-store size and device generation until either changes, or `dispose` | `HistoryTargets.dispose()`, and `resize` to a different size or device generation, which frees before allocating |
 | Continuity history depth surface | `HistoryTargets` | Allocated and freed with the colour surface; a partial set is never held | `HistoryTargets.dispose()`, and `resize` to a different size |

@@ -32,6 +32,7 @@ The controls:
 - Check full cloud: samples the whole octree rather than only what is on screen and shows summary lines for density and extent. A label says whether the result is exact or a sample of the cloud.
 - Pause / Resume: stop or resume loading new detail.
 - Clear cache: drop the cached compressed chunks.
+- Retry missing tiles: request again the tiles and index pages that could not load. It shows only while there are some, below a line that counts them.
 
 `?debug=1` adds a streaming section to the diagnostics overlay. It shows
 node counts by state (visible, queued, loading, resident) and displayed against
@@ -156,6 +157,10 @@ Remote COPC and EPT reads share these rules:
 - Cancel during a load stops every EPT request in flight.
 
 A host that is still unreachable after the retries fails with a message naming the cause.
+
+In an open scan, a tile that fails to load or decode is tried up to four times, with a growing wait between attempts, and downloaded again each time. After that the panel counts it as missing and offers Retry missing tiles, which gives it four more tries. The same retry runs once each time the browser reports that it is back online. There is no other automatic retry.
+
+A COPC hierarchy page or an EPT hierarchy file that does not load leaves the nodes it indexes unknown. The panel counts it as an index page and says the view may be incomplete, and the same retry reads it again. A tileset reads every `tileset.json` and subtree before it opens; if one does not load, the open is refused.
 
 ## Limits
 

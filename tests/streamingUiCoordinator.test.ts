@@ -14,15 +14,19 @@ import { describe, it, expect, vi } from 'vitest';
 import { createStreamingUiCoordinator, STREAMING_STATUS_POLL_MS } from '../src/app/streamingUiCoordinator';
 
 function harness(over: { cloud?: boolean } = {}) {
-  const panel = { setStatus: vi.fn(), setViewDiagnostics: vi.fn(), setQuality: vi.fn(), hide: vi.fn(), resetForScan: vi.fn(), element: {} };
+  const panel = { setStatus: vi.fn(), setMissing: vi.fn(), setOctree: vi.fn(), setViewDiagnostics: vi.fn(), setQuality: vi.fn(), hide: vi.fn(), resetForScan: vi.fn(), element: {} };
   let callbacks: any = null;
   const renderer = {
     setStreamingColorMode: vi.fn(), setStreamingQuality: vi.fn(), pauseStreaming: vi.fn(), resumeStreaming: vi.fn(), clearStreamingCache: vi.fn(),
-    streamingCloud: () => (over.cloud === false ? null : cloud),
-    streamingScheduler: () => (over.cloud === false ? null : scheduler),
+    streamingCloud: () => (over.cloud === false ? null : open.cloud),
+    streamingScheduler: () => (over.cloud === false ? null : open.scheduler),
   };
-  const cloud = { counts: () => ({ resident: 4, known: 9, loading: 0, queued: 0 }), residentPointCount: 1200, sourcePointCount: 5000 };
-  const scheduler = { diagnostics: () => ({ readinessPhase: 'settled' }), cacheStats: () => ({ byteSize: 777 }) };
+  const scan = (gaps = { missing: 0, retrying: 0 }, exhausted = 0) => ({
+    cloud: { counts: () => ({ resident: 4, known: 9, loading: 0, queued: 0 }), residentPointCount: 1200, sourcePointCount: 5000, maxDepth: () => 3, hierarchyPageGaps: () => gaps, retryHierarchyPages: vi.fn(async () => {}) },
+    scheduler: { diagnostics: () => ({ readinessPhase: 'settled' }), cacheStats: () => ({ byteSize: 777 }), exhaustedNodeCount: exhausted, retryFailed: vi.fn() },
+  });
+  const open = scan();
+  const online = new Set<() => void>();
   const timers: Array<{ fn: () => void; ms: number }> = [];
   let cleared: number[] = [];
   let gradeResolve: (() => void) | null = null;
@@ -36,10 +40,11 @@ function harness(over: { cloud?: boolean } = {}) {
     debug: false,
     setInterval: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
     clearInterval: (id) => { cleared.push(id); },
+    onOnline: (fn) => { online.add(fn); return () => { online.delete(fn); }; },
     createPanel: (cb) => { callbacks = cb; return panel as never; },
   });
   const tick = () => timers.at(-1)!.fn();
-  return { c, panel, renderer, callbacks: () => callbacks, timers, cleared: () => cleared, tick, runFullCloudGrade, resolveGrade: () => gradeResolve!() };
+  return { c, panel, open, scan, online, renderer, callbacks: () => callbacks, timers, cleared: () => cleared, tick, runFullCloudGrade, resolveGrade: () => gradeResolve!() };
 }
 
 describe('streaming UI coordinator', () => {
@@ -150,5 +155,50 @@ describe('streaming UI coordinator', () => {
     expect(h.panel.hide).toHaveBeenCalledTimes(1);
     h.resolveGrade();
     await run;
+  });
+
+  it('a poll tick hands the panel what did not load, before the view line that reads it', () => {
+    const h = harness();
+    Object.assign(h.open, h.scan({ missing: 2, retrying: 0 }, 3));
+    h.c.startPolling();
+    h.tick();
+    h.tick();
+    expect(h.panel.setMissing).toHaveBeenCalledWith(3, { missing: 2, retrying: 0 });
+    expect(h.panel.setMissing.mock.invocationCallOrder[0]).toBeLessThan(h.panel.setViewDiagnostics.mock.invocationCallOrder[0]);
+    expect(h.panel.setOctree.mock.calls).toEqual([[3, 9]]); // only when the node count moved
+  });
+
+  it('the retry reaches the open scan and refreshes the panel at once', () => {
+    const h = harness();
+    h.callbacks().onRetryMissing();
+    expect(h.open.scheduler.retryFailed).toHaveBeenCalledTimes(1);
+    expect(h.open.cloud.retryHierarchyPages).toHaveBeenCalledTimes(1);
+    expect(h.panel.setMissing).toHaveBeenCalledTimes(1);
+    expect(h.panel.setViewDiagnostics).toHaveBeenCalledTimes(1);
+  });
+
+  it('a retry never reaches a scan that was replaced or closed', () => {
+    const h = harness();
+    const old = { ...h.open };
+    Object.assign(h.open, h.scan());
+    h.callbacks().onRetryMissing();
+    expect(old.scheduler.retryFailed).not.toHaveBeenCalled();
+    expect(old.cloud.retryHierarchyPages).not.toHaveBeenCalled();
+    Object.assign(h.open, { cloud: null, scheduler: null });
+    expect(() => h.callbacks().onRetryMissing()).not.toThrow();
+  });
+
+  it('back online, the open scan is retried once per report, and not after the session ends', () => {
+    const h = harness();
+    h.c.startPolling();
+    h.c.startPolling();
+    expect(h.online.size).toBe(1);
+    const [report] = h.online;
+    report();
+    expect(h.open.scheduler.retryFailed).toHaveBeenCalledTimes(1);
+    h.tick();
+    expect(h.open.scheduler.retryFailed).toHaveBeenCalledTimes(1);
+    h.c.endSession();
+    expect(h.online.size).toBe(0);
   });
 });

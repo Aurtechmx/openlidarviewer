@@ -17,7 +17,7 @@ OpenLiDARViewer is a viewer for inspecting and documenting point clouds. It does
 - Measurement is for visual inspection and is not survey-grade. Measurements are kept in this browser's recovery journal, while recovery is on, for up to seven days, and offered again when the same scan reopens (see [Work held for a scan that is not open](#work-held-for-a-scan-that-is-not-open)). Save session writes the only copy that moves to another browser or device.
 - Terrain products (DTM, DSM, canopy height, slope, hillshade, contours, DEM export) carry a Good, Preview, Limited or Blocked verdict. Confidence is a data-quality estimate, not a survey certification. Treat results as deliverable-ready only when the verdict is Good, and validate Preview and Limited results independently. See [terrain-intelligence.md](terrain-intelligence.md) and [validation/terrain-validation-matrix.md](validation/terrain-validation-matrix.md).
 - Volumes are area-weighted per cell. The uncertainty band is a diagnostic of height noise, not a confidence interval.
-- Noise and Withheld points. Epoch change and the volume tools leave out ASPRS noise classes 7 and 18 and Withheld points, and state the counts. A voxel-reduced cloud keeps them in centroids of their own, and the counts are of those centroids. A volume saved by an earlier version on a voxel-reduced cloud was measured without either exclusion and says so when restored.
+- Noise and Withheld points. Epoch change and the volume tools leave out ASPRS noise classes 7 and 18 and Withheld points, and state the counts. A voxel-reduced cloud keeps them in centroids of their own, and the counts are of those centroids. A volume saved by an earlier version on a voxel-reduced cloud was measured without either exclusion and says so when restored. The DSM and canopy height keep returns classed as noise, because the DSM is the highest return per cell. The Analyse panel gives the maximum height without them when they change an above-ground height, and the DEM package can leave them out. Neither can tell noise apart on a scan with no classes or with classes 0 and 1 only.
 - Classification colouring needs classification values in the file, and many scans have none. Auto-classify scan derives ground, vegetation and buildings by a heuristic; the result is labelled derived everywhere, is not survey-grade, and is refused on a scan in degrees. Its ground support figure rates the ground surface only, not the vegetation or building classes. Save session stores the derived and edited classes of a loaded scan when they fit in the file. A LAS export at display resolution also keeps them. There is no side-by-side view of derived classes against the file's own: Restore earlier classes and Undo switch between them.
 - Precision. Positions are held as 32-bit floats around a local origin. This is sub-millimetre for a normal survey scan and coarser over very wide extents; the Scan Report states the figure and terrain deliverables are declined above a 10 mm step. On such a scan a measured figure that the step cannot give within 1 cm is withheld with the reason. See [coordinate-precision.md](coordinate-precision.md).
 
@@ -208,9 +208,11 @@ memory streams from disk; it replaces an open stream but keeps the static
 layers.
 
 A tile that fails to load is tried up to four times, with a growing wait between
-attempts. After that it stays missing until the dataset is opened again, so a
-lost connection can leave gaps. Copy view link is off while a streamed scan is
-shown.
+attempts. After that it stays missing until Retry missing tiles is pressed in the
+streaming panel or the browser reports that it is back online; each gives it four
+more tries. The same retry reads again the COPC and EPT hierarchy pages that did
+not load. A tileset with a `tileset.json` or subtree file that does not load is
+not opened. Copy view link is off while a streamed scan is shown.
 
 Analyse this area reads a COPC scan only, open alone, in a projected CRS with a
 known length unit and not on Web Mercator, World Mercator, PDC Mercator or
@@ -272,7 +274,9 @@ copies counted. A layer whose copy reprojected for a new scan CRS would pass
 that is hidden with the reason. A layer opened in the scan's CRS and decoded
 above 8,388,608 pixels is not reprojected when the scan's CRS changes; remove
 it and open it again.
-16-bit and floating-point images are stretched for display only. The image file
+16-bit and floating-point images are stretched for display only. An overview
+made before an internal mask was added can hold values from under the mask in
+the pixels at its edge, and those values count in the stretch. The image file
 is not stored in a session, and a review package carries it only up to 512 MiB.
 See
 [supported-formats.md](supported-formats.md#geotiff-image-layer).
@@ -747,7 +751,12 @@ the cell that contains it, with no interpolation and no datum or unit
 conversion. Only
 independent checkpoints enter the figures, which need at least 20 with a
 height, pooled and per stratum. A checkpoint over a cell with no height lowers
-the share within tolerance. The pooled figures include checkpoints on
+the share within tolerance. No share is given when the accuracy figure is
+refused because an ID repeats, is also listed with another usage, or is on a
+line whose usage cannot be read. That check covers the IDs of independent
+checkpoints with a height; one over a cell with no height that is also listed as
+control still counts in the share. The file needs a header row and decimals
+written with a point; one whose first line holds values is refused. The pooled figures include checkpoints on
 interpolated cells, whose differences describe the interpolation as well as the
 ground. Each row says which kind of cell it is, and the dialog also shows a
 figure over measured cells only when it has at least 20 checkpoints; that

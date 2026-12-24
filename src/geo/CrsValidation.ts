@@ -203,6 +203,10 @@ export const WEB_MERCATOR_REASON = mercatorGridReason('Web Mercator');
 export const GEOCENTRIC_REASON =
   'Geocentric CRS (Earth-centred X/Y/Z): X/Y are not a ground plane and Z is not elevation, so metric and elevation workflows refuse it.';
 
+/** What to do about a geocentric frame. The app's own Reproject refuses one, so this names tools that read it. */
+export const GEOCENTRIC_ADVICE =
+  'Reproject with PROJ, GDAL or PDAL to a projected CRS with a vertical datum, then open the result.';
+
 /** Whether a verdict refuses horizontal ground metrics while the frame itself is identified. */
 export function refusesHorizontalGround(validity: CrsValidity): boolean {
   return validity === 'grid-only' || validity === 'unsupported-frame';
@@ -370,7 +374,7 @@ export function validateCrsForMeasurement(
         canDisplayMetric: false,
         canSaveMeasurement: false,
         reason: GEOCENTRIC_REASON,
-        suggestion: 'Reproject to a projected CRS with a vertical datum before measuring.',
+        suggestion: GEOCENTRIC_ADVICE,
       };
 
     case 'unknown':

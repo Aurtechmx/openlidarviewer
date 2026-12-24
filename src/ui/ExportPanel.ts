@@ -418,8 +418,8 @@ export type TerrainLaneOutcome = { readonly ok: boolean; readonly reason?: strin
 
 export interface TerrainExportsLane {
   ready(): boolean;
-  /** Whether one product can run now, and why not. Absent means it can. */
-  status?(kind: TerrainLaneKind): { readonly ready: boolean; readonly reason: string };
+  /** Whether one product can run, and why not; `note` states an option in force on it. Absent means it can. */
+  status?(kind: TerrainLaneKind): { readonly ready: boolean; readonly reason: string; readonly note?: string };
   /**
    * Run one product. `btn` is the pressed button, for the busy state. A
    * refusal comes back with its reason; nothing returned means it started.
@@ -1828,14 +1828,15 @@ export class ExportPanel {
     enabledTitle: string,
   ): HTMLElement {
     const noResult = NO_TERRAIN_RESULT;
-    let status: { readonly ready: boolean; readonly reason: string };
+    let status: { readonly ready: boolean; readonly reason: string; readonly note?: string };
     try {
       status = terrain.status?.(kind) ?? { ready: true, reason: '' };
     } catch {
       status = { ready: false, reason: noResult };
     }
+    const note = status.note ?? '';
     const row = el('div', { className: 'olv-export-product-actions' });
-    const hint = el('span', { className: 'olv-export-fullres-hint', text: status.ready ? '' : status.reason });
+    const hint = el('span', { className: 'olv-export-fullres-hint', text: status.ready ? note : status.reason });
     hint.setAttribute('role', 'status');
     const show = (outcome: TerrainLaneOutcome | void): void => {
       if (outcome && !outcome.ok) {
@@ -1843,11 +1844,11 @@ export class ExportPanel {
         hint.textContent = reason;
         btn.title = reason;
       } else {
-        hint.textContent = '';
+        hint.textContent = note;
       }
     };
     const btn = this._productButton(label, status.ready, () => {
-      hint.textContent = '';
+      hint.textContent = note;
       const outcome = terrain.run(kind, btn);
       // The map sheet decides after its chunk loads; the refusal still lands here.
       if (outcome && 'then' in outcome) void outcome.then(show, () => show({ ok: false, reason: noResult }));

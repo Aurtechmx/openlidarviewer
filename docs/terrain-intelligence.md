@@ -52,6 +52,11 @@ about 0 over bare earth. A cell with returns but no ground has a DSM value and
 no CHM value. Slope and hillshade come from the same grid. Empty cells stay
 empty in every product.
 
+The DSM and CHM keep returns classed as noise (7, 18). When noise
+changes an above-ground height, the Analyse panel gives the maximum without it.
+The DEM package option Leave out classified noise (7, 18), off by default,
+writes both without those returns.
+
 The Coverage and Confidence colour modes paint the point cloud from the DTM's
 per-cell confidence, as a traffic-light ramp or as a colour-blind-safe Cividis
 ramp. An empty cell is never painted as a confidence.

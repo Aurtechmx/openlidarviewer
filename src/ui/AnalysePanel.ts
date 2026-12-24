@@ -198,7 +198,7 @@ export interface AnalysePanelCallbacks {
   onAnalyseClipBox?: () => void;
   /** The clip a whole-scan run would read through now, as a key ('' for none). Omitted ⇒ ''. */
   clipKey?: () => string;
-  /** The fact the held result is stale against changed (a clip, class or frame change, or back to current): rebuild the Dataset Story. */
+  /** The fact the held result is stale against changed (a clip, class or frame change, or back to current), or a DEM package option the Export tab states changed: rebuild the Dataset Story and refresh Export. */
   onStaleChange?: () => void;
   /** The user forced a scan type via the "Treat as" override. */
   onScanTypeChange?: (override: ScanTypeOverride) => void;
@@ -403,7 +403,7 @@ const REPORT_BUTTON_TITLE =
 type MapSheetStyleChoice = SheetStyleChoice;
 
 /** Whether a terrain product can run from the Export mode, and why not. */
-export interface TerrainProductStatus { readonly ready: boolean; readonly reason: string }
+export interface TerrainProductStatus { readonly ready: boolean; readonly reason: string; /** An option in force on a ready product. */ readonly note?: string }
 /** What happened when the Export mode asked for a terrain product. */
 export type TerrainProductOutcome = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
@@ -710,7 +710,7 @@ export class AnalysePanel {
     this._cb = callbacks;
     this._surfaceTiles = new SurfaceTiles({
       cb: callbacks,
-      getResult: () => this._result,
+      getResult: () => this._result, getScanId: () => this._resultScanId,
       setConfidenceColorButton: (btn) => {
         this._confidenceColorBtn = btn;
         this._applyConfidenceColorLabel();
@@ -1346,7 +1346,8 @@ export class AnalysePanel {
     if (!btn || btn.disabled) {
       return { ready: false, reason: btn?.title || NO_TERRAIN_RESULT };
     }
-    return { ready: true, reason: '' };
+    const note = kind === 'dem' ? this._surfaceTiles.demNoise.exportNote(r) : '';
+    return { ready: true, reason: '', ...(note ? { note } : {}) };
   }
 
   /**
@@ -2813,8 +2814,8 @@ export class AnalysePanel {
       text: 'Where the surface most needs a check, and why. Level 0 means no reason was found, not that the surface is verified.',
     });
     box.append(
-      el('div', { className: 'olv-analyse-dem-options-head', text: 'Add to the DEM (ZIP)' }),
-      label, help, attentionLabel, attentionHelp, status, cancel,
+      el('div', { className: 'olv-analyse-dem-options-head', text: 'DEM (ZIP) options' }),
+      label, help, attentionLabel, attentionHelp, ...this._surfaceTiles.demNoise.elements, status, cancel,
     );
     this._demOptions = box;
     return box;
@@ -2878,6 +2879,7 @@ export class AnalysePanel {
     // .prj / README describe the scan this result came from.
     const ctx = this._cb.getMapContext?.() ?? {};
     const basename = this._cb.getExportBasename?.() ?? 'terrain';
+    const leaveOutNoise = this._surfaceTiles.demNoise.appliesTo(r);
     try {
       const { buildDemPackage, runDemSensitivity, localFrameReasonFor } = await loadDemPackage();
       let sensitivityGrids: SensitivityMemberGrid[] | null = null;
@@ -2933,8 +2935,9 @@ export class AnalysePanel {
         groundIsDerived: this._contourFrame?.groundIsDerived !== false,
         sensitivityGrids,
         attention: this._demAttentionCheck?.checked === true,
+        leaveOutNoise,
       });
-      triggerDownload(new Blob([bytes as BlobPart], { type: 'application/zip' }), `${basename}-dem.zip`);
+      triggerDownload(new Blob([bytes as BlobPart], { type: 'application/zip' }), this._surfaceTiles.demNoise.zipName(basename, leaveOutNoise));
       this._setDemSensitivityStatus(outcome);
     } catch (err) {
       // eslint-disable-next-line no-console

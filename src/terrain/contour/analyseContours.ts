@@ -73,7 +73,7 @@ import {
   metresPerDegreeLatitude,
   metresPerDegreeLongitude, assertGeographicLatitudeSupported, gridUnitToMetres, gridGeometryInMetres,
 } from '../ground/horizontalScale';
-import { alignedClasses, excludeNonGroundClasses, isNoiseClass, NOISE_CLASSES } from '../ground/classificationFilter';
+import { alignedClasses, excludeNonGroundClasses, isNoiseClass, NO_CLASS_CODE, NOISE_CLASSES } from '../ground/classificationFilter';
 import {
   areaDespiked, areaGroundCounts, areaMedianCount, areaWindow, cropCells, cropDtm, subsetFlags, workingExtent, type AreaReport,
 } from '../ground/areaReport';
@@ -1860,7 +1860,11 @@ function surfaceSampleBasis(
   classes: ArrayLike<number> | undefined,
 ): SurfaceSampleBasis {
   let noiseExcluded = 0;
-  if (classes) for (let i = 0; i < classes.length; i++) if (isNoiseClass(classes[i])) noiseExcluded++;
+  let noClassReturns = 0;
+  for (let i = 0; i < (classes?.length ?? 0); i++) {
+    if (isNoiseClass(classes![i])) noiseExcluded++;
+    else if (classes![i] === NO_CLASS_CODE) noClassReturns++;
+  }
   const scale = params.samplePointScale;
   // The scale is source points per point read, Withheld ones included, so the
   // source estimate is built from the same base.
@@ -1873,7 +1877,7 @@ function surfaceSampleBasis(
     coverage,
     pointsRead,
     sourcePoints,
-    noiseExcluded,
+    noiseExcluded, ...(classes ? { noClassReturns } : {}),
     withheldExcluded: params.withheldExcluded ?? null,
   };
 }

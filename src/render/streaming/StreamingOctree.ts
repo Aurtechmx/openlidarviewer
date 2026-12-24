@@ -15,6 +15,8 @@
 
 import type { CopcSource } from '../../io/copc/CopcSource';
 import type { HierarchyPage } from '../../io/copc/copcHierarchy';
+import type { ChildPageRef } from '../../io/copc/copcTypes';
+import type { HierarchyPageGaps } from './StreamingSource';
 import { StreamingNodeStore } from './StreamingNodeStore';
 import type { StreamingNode } from './StreamingNode';
 
@@ -65,13 +67,25 @@ export function reconcilePointTotals(
   return { status: declared === resolved ? 'EXACT' : 'MISMATCH', declared, resolved };
 }
 
+/** Throw the signal's own abort reason, or an `AbortError` when it has none. */
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) {
+    throw signal.reason ?? new DOMException('Hierarchy load aborted', 'AbortError');
+  }
+}
+
 /** The octree of a COPC file — its node store and hierarchy ingestion. */
 export class StreamingOctree {
   readonly store = new StreamingNodeStore();
   private readonly _source: CopcSource;
   private readonly _loadedPageOffsets = new Set<number>();
-  private readonly _errors: string[] = [];
+  private _errors: string[] = [];
   private _fullyLoaded = false;
+  private _pagesLoaded = 1; // the root page
+  /** Pages that did not load, by offset, with the error each one recorded. */
+  private readonly _failedPages = new Map<number, { ref: ChildPageRef; error: string }>();
+  /** Pages the running retry set out to read; 0 when none runs. */
+  private _retryingPages = 0;
 
   private readonly _maxNodes: number;
   private _capNotice: string | undefined;
@@ -164,10 +178,55 @@ export class StreamingOctree {
    */
   async loadFullHierarchy(signal?: AbortSignal): Promise<void> {
     if (this._fullyLoaded) return;
+    await this._walkPages(this._source.rootPage.childPages.slice(), signal, true);
+  }
 
-    let frontier = this._source.rootPage.childPages.slice();
-    let pagesLoaded = 1; // the root page
+  /** The pages that did not load; see {@link HierarchyPageGaps}. */
+  pageGaps(): HierarchyPageGaps {
+    const retrying = this._retryingPages;
+    return { missing: retrying > 0 ? 0 : this._failedPages.size, retrying };
+  }
 
+  /**
+   * Read the pages that did not load once more, and whatever they lead to. A
+   * page that fails again, or that contradicts the nodes already read, is
+   * missing again. Throws the abort reason when `signal` aborts.
+   */
+  async retryMissingPages(signal: AbortSignal): Promise<void> {
+    if (signal.aborted || this._retryingPages > 0 || this._failedPages.size === 0) return;
+    const failed = [...this._failedPages.values()];
+    const stale = new Set(failed.map((f) => f.error));
+    // The point totals are compared again once the pages are in.
+    this._errors = this._errors.filter((e) => !stale.has(e) && !e.startsWith(POINT_COUNT_MISMATCH));
+    this._failedPages.clear();
+    this._fullyLoaded = false;
+    this._retryingPages = failed.length;
+    try {
+      await this._walkPages(failed.map((f) => f.ref), signal, false);
+    } finally {
+      this._retryingPages = 0;
+    }
+  }
+
+  /** Record a page that did not load, so a retry can read it again. */
+  private _noteFailedPage(ref: ChildPageRef, err: unknown): void {
+    const error = `failed to load hierarchy page at ${ref.pageOffset}: ${
+      err instanceof Error ? err.message : String(err)
+    }`;
+    this._errors.push(error);
+    this._failedPages.set(ref.pageOffset, { ref, error });
+  }
+
+  /**
+   * Load `frontier` and every page it leads to, then link and check the totals.
+   * While opening, a page that contradicts the nodes already read throws, which
+   * refuses the file. In an open scan it is a page that did not load.
+   */
+  private async _walkPages(
+    frontier: ChildPageRef[],
+    signal: AbortSignal | undefined,
+    opening: boolean,
+  ): Promise<void> {
     while (frontier.length > 0) {
       const next: typeof frontier = [];
       for (const ref of frontier) {
@@ -178,12 +237,11 @@ export class StreamingOctree {
         // distinct error that stays a visible failure. A plain `Error` here was
         // neither — it read as an ordinary load error, so a user cancel
         // surfaced as one. The fallback covers a signal aborted without a reason.
-        if (signal?.aborted) {
-          throw signal.reason ?? new DOMException('Hierarchy load aborted', 'AbortError');
-        }
+        throwIfAborted(signal);
         if (this._loadedPageOffsets.has(ref.pageOffset)) continue;
-        if (pagesLoaded >= MAX_HIERARCHY_PAGES) {
+        if (this._pagesLoaded >= MAX_HIERARCHY_PAGES) {
           this._errors.push(`hierarchy exceeded ${MAX_HIERARCHY_PAGES} pages: stopped`);
+          this._failedPages.clear(); // no room for them under the cap
           frontier = [];
           break;
         }
@@ -191,23 +249,29 @@ export class StreamingOctree {
         try {
           page = await this._source.loadChildPage(ref, signal);
         } catch (err) {
-          this._errors.push(
-            `failed to load hierarchy page at ${ref.pageOffset}: ${
-              err instanceof Error ? err.message : String(err)
-            }`,
-          );
+          throwIfAborted(signal);
+          this._noteFailedPage(ref, err);
           continue;
         }
-        pagesLoaded++;
+        // A page that arrives after a cancel or a close is not ingested.
+        throwIfAborted(signal);
+        this._pagesLoaded++;
         if (this.store.size + page.nodes.length > this._maxNodes) {
           this._errors.push(`hierarchy exceeded ${this._maxNodes} nodes; stopped`);
           this._capNotice =
             `This COPC hierarchy has more than ${this._maxNodes.toLocaleString('en-US')} nodes. ` +
             'Only those were read, so part of the scene is missing.';
+          this._failedPages.clear(); // no room for them under the cap
           next.length = 0;
           break;
         }
-        this._ingestPage(page, ref.pageOffset);
+        try {
+          this._ingestPage(page, ref.pageOffset);
+        } catch (err) {
+          if (opening) throw err;
+          this._noteFailedPage(ref, err);
+          continue;
+        }
         next.push(...page.childPages);
       }
       frontier = next;
@@ -232,8 +296,8 @@ export class StreamingOctree {
 
   /** Add a page's data nodes to the store and record its parse errors. */
   private _ingestPage(page: HierarchyPage, pageOffset: number): void {
-    this._loadedPageOffsets.add(pageOffset);
     for (const record of page.nodes) this.store.add(record);
+    this._loadedPageOffsets.add(pageOffset);
     for (const err of page.errors) this._errors.push(err);
   }
 

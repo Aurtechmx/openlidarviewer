@@ -197,13 +197,13 @@ async function openDemExport(page: Page, drop: (page: Page) => Promise<void>) {
   // The DEM package and its options are under More.
   await page.locator('.olv-cs-more > summary').click();
   const dem = page.locator('.olv-cs-export-btn', { hasText: /^DEM \(ZIP\)$/ });
-  return async (): Promise<{ zip: Uint8Array; entry: (suffix: string) => Uint8Array | null }> => {
+  return async (): Promise<{ zip: Uint8Array; name: string; entry: (suffix: string) => Uint8Array | null }> => {
     const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), dem.click()]);
     const zip = new Uint8Array(readFileSync((await download.path())!));
     // The package names every file after the scan; the DTM GeoTIFF is always there.
     const m = /([A-Za-z0-9._-]+)-dtm\.tif/.exec(new TextDecoder('latin1').decode(zip));
     expect(m, 'the DTM GeoTIFF is in the package').not.toBeNull();
-    return { zip, entry: (suffix) => extractEntry(zip, `${m![1]}${suffix}`) };
+    return { zip, name: download.suggestedFilename(), entry: (suffix) => extractEntry(zip, `${m![1]}${suffix}`) };
   };
 }
 
@@ -248,4 +248,40 @@ test('a DEM package with both sensitivity and attention on a projected scan is t
   const passport = both.entry('-dtm.tif.olv-passport.json');
   expect(passport).not.toBeNull();
   expect(JSON.parse(new TextDecoder().decode(passport!)).demEvidence.tier).toBe('T3');
+});
+
+test('noise in the heights is stated, and the DEM package leaves it out when asked', async ({ page }) => {
+  test.setTimeout(120_000);
+  const download = await openDemExport(page, (p) => dropDenseGridUtmLas(p, { noise: true }));
+  const option = page.getByRole('checkbox', { name: 'Leave out classified noise (7, 18)' });
+  await expect(option).not.toBeChecked();
+
+  const all = await download();
+  expect(all.name).toMatch(/-dem\.zip$/);
+  await option.check();
+  const free = await download();
+  expect(free.name).toMatch(/-dem-without-noise\.zip$/);
+  expect(free.entry('-dtm.tif')).toEqual(all.entry('-dtm.tif'));
+  const highest = (asc: Uint8Array | null): number =>
+    Math.max(...new TextDecoder().decode(asc!).split('\n').slice(6).join(' ').split(/\s+/).filter(Boolean).map(Number));
+  expect(highest(all.entry('-chm.asc'))).toBeGreaterThan(95);
+  expect(highest(free.entry('-chm.asc'))).toBeLessThan(5);
+
+  await openAnalysePage(page, 'terrain');
+  const evidence = page.locator('.olv-analyse-details').first();
+  if (!(await evidence.evaluate((d) => (d as HTMLDetailsElement).open))) await evidence.locator('summary').first().click();
+  const heights = page.locator('.olv-analyse-surface');
+  await expect(heights.getByText(/^Above-ground height: .* max without noise /)).toBeVisible();
+  await expect(heights).toContainText('The p95 and max include returns classed as noise (7, 18), which change 1 cell.');
+});
+
+test('the noise option gives its reason on a scan with no classes', async ({ page }) => {
+  test.setTimeout(120_000);
+  const download = await openDemExport(page, dropDenseGridPly);
+  const option = page.getByRole('checkbox', { name: 'Leave out classified noise (7, 18)' });
+  await expect(option).toHaveAttribute('aria-disabled', 'true');
+  await option.click({ force: true });
+  await expect(option).not.toBeChecked();
+  await expect(option).toHaveAccessibleDescription(/no class/i);
+  expect((await download()).name).toMatch(/-dem\.zip$/);
 });

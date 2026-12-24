@@ -288,7 +288,30 @@ describe('checkpoint dialog: one column for two roles', () => {
   });
 });
 
+describe('checkpoint dialog: a file with no header row', () => {
+  it('refuses it with the line number and leaves Compare off', async () => {
+    const ui = open();
+    const a = deferred();
+    ui.choose('A.csv', a);
+    a.resolve('P17,3210000.25,512345.75,82.125,CHK\nP18,3210010.25,512355.75,83.5,CHK\n');
+    await flush();
+    expect(ui.status()).toBe('Line 1 holds values, not column names. Add a header row above it that names the columns.');
+    expect(ui.compare.disabled).toBe(true);
+  });
+});
+
 describe('checkpoint dialog: results table', () => {
+  it('writes a difference just past the tolerance with enough decimals to show it', async () => {
+    const ui = open();
+    const a = deferred();
+    ui.choose('A.csv', a);
+    a.resolve('id,x,y,z,usage\nin,5,5,0.15,independent\nout,5,5,0.1501,independent\n');
+    await flush();
+    ui.byLabel('Tolerance in m (optional)').value = '0.15';
+    ui.compare.fire('click');
+    expect(ui.table().slice(1).map((r) => [r[1], r[5]])).toEqual([['in', '-0.150'], ['out', '-0.1501']]);
+  });
+
   it('names the cell of each checkpoint as measured or interpolated', async () => {
     const mixed: CheckpointGrid = { ...GRID, coverage: new Uint8Array([2, 1, 0, 2]), z: new Float32Array([0, 1, NaN, 3]) };
     const ui = open({

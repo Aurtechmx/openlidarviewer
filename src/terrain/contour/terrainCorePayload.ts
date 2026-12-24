@@ -33,8 +33,9 @@ import type { TerrainCore } from './analyseContours';
  *    a relief too small for every interval, its RMSE reason carries the unit,
  *    and the hold-out keeps the refit grid's warnings apart.
  * 8: the hold-out record names the unit of its residuals.
+ * 9: the surface basis counts the points read with no class.
  */
-export const TERRAIN_CORE_PAYLOAD_VERSION = 8;
+export const TERRAIN_CORE_PAYLOAD_VERSION = 9;
 
 type GridKind = 'f32' | 'f64' | 'u8' | 'u8c' | 'u16' | 'u32' | 'i8' | 'i16' | 'i32';
 

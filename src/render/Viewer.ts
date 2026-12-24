@@ -213,12 +213,10 @@ import { buildPointGeometry, buildPointOpacityNode } from './pointMeshGeometry';
 // The streaming render engine is type-only here and dynamically imported in
 // `attachStreamingCloud`, so `src/render/streaming/*` (scheduler, renderer,
 // octree, cache) stays out of the initial bundle and loads only when a COPC
-// scan is opened. `streamingBudget` is a tiny leaf kept static for the
-// synchronous `setStreamingQuality` path.
+// scan is opened.
 import type { StreamingScheduler } from './streaming/StreamingScheduler';
 import { buildResidentSnapshot, snapshotValidity, streamedMetadata } from './streaming/residentSnapshot';
 import type { StreamingSource, StreamingSourceKind } from './streaming/StreamingSource';
-import { streamingBudgets } from './streaming/streamingBudget';
 import type { StreamingQuality } from './streaming/streamingBudget';
 import type { StreamingBenchmark } from './streaming/streamingBenchmark';
 // The session assembly (renderer/scheduler/commit construction + callback
@@ -227,7 +225,9 @@ import type { StreamingBenchmark } from './streaming/streamingBenchmark';
 // view-bound camera/nav/EDL setup. See `docs/architecture/architecture-map.md`.
 import {
   buildStreamingSession,
-  disposeStreamingSession, releaseCloudStorage,
+  disposeStreamingSession,
+  releaseCloudStorage,
+  sessionBudgets,
   type StreamingSession,
   type StreamingHost,
 } from './streaming/streamingAttach';
@@ -1588,7 +1588,7 @@ export class Viewer {
 
   /** Apply a new streaming quality preset (point/concurrency budgets). */
   setStreamingQuality(quality: StreamingQuality, isMobile: boolean): void {
-    if (this._streaming) { this._streaming.scheduler.setBudgets(streamingBudgets(quality, isMobile)); this._demand.changed('streaming-schedule'); }
+    if (this._streaming) { this._streaming.scheduler.setBudgets(sessionBudgets(this._streaming.decoder, quality, isMobile)); this._demand.changed('streaming-schedule'); }
   }
 
   /** Pause streaming — no new nodes load. */

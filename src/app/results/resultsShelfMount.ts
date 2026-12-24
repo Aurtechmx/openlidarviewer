@@ -71,7 +71,7 @@ type Pose = { position: [number, number, number]; target: [number, number, numbe
 type TerrainOutcome = { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
 export interface ShelfTerrainPanel extends TerrainReader {
-  exportProductStatus(kind: TerrainLaneKind): { readonly ready: boolean; readonly reason: string };
+  exportProductStatus(kind: TerrainLaneKind): { readonly ready: boolean; readonly reason: string; readonly note?: string };
   exportProduct(
     kind: TerrainLaneKind,
     srcBtn?: HTMLButtonElement,

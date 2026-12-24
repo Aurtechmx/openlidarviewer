@@ -103,6 +103,10 @@ describe('terrain core payload', () => {
     expect(TERRAIN_CORE_PAYLOAD_VERSION).toBeGreaterThanOrEqual(7);
   });
 
+  it('is at least version 9, so a core cached before it counted points with no class misses', () => {
+    expect(TERRAIN_CORE_PAYLOAD_VERSION).toBeGreaterThanOrEqual(9);
+  });
+
   it('is at least version 8, so a core cached before its hold-out named the residual unit misses', () => {
     // A version-7 core restored from the persistent cache has no residualUnit,
     // so its Validation.json would say "unknown" on a scan whose figures are

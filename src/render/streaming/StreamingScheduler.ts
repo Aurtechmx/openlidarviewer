@@ -40,6 +40,7 @@ import {
 } from './streamingBudget';
 import type { StreamingBudgets, ScoredCandidate } from './streamingBudget';
 import { CompressedChunkCache } from './StreamingCache';
+import { DecodeRetries } from './decodeRetries';
 import {
   planEviction,
   resolveEvictionHysteresis,
@@ -241,19 +242,6 @@ const FPS_BUDGET_FLOOR = 0.5;            // never below half-budget
  * the per-tick reactive paths.
  */
 const FORCED_RESCORE_INTERVAL_TICKS = 60;
-
-/**
- * Error-node retry policy. A chunk that fails to decode is retried with
- * exponential backoff up to `MAX_DECODE_RETRIES` times; past the cap the node
- * stays terminally `error` and is never re-enqueued. Without this an `error`
- * node was re-enqueued on every rescore — an unbounded fetch/decode storm that
- * also pinned the queued "busy" signal high, so the idle-render throttle never
- * quiesced. The retry deadline is `RETRY_BACKOFF_BASE_MS · 2^(failures-1)`,
- * clamped to `RETRY_BACKOFF_MAX_MS`.
- */
-const MAX_DECODE_RETRIES = 4;
-const RETRY_BACKOFF_BASE_MS = 500;
-const RETRY_BACKOFF_MAX_MS = 30_000;
 
 /**
  * Decoded bytes a single node may claim through the empty-viewer bypass in
@@ -569,14 +557,12 @@ export class StreamingScheduler {
   private _lastTickMs = 0;
   private _lastVisible = 0;
 
-  /** Per-node decode-failure count, for the retry cap + backoff. */
-  private readonly _decodeFailures = new Map<string, number>();
-  /** Node id → wall-clock time before which a failed node must not retry. */
-  private readonly _retryReadyAt = new Map<string, number>();
+  /** Per-node failures, for the retry cap and backoff. */
+  private readonly _retries = new DecodeRetries();
   /**
    * Nodes refused by the first-admission ceiling (see
    * the device-aware first-admission ceiling). Held separately from
-   * `_decodeFailures`, which counts transient decode errors that a retry can
+   * `_retries`, which counts transient decode errors that a retry can
    * clear: this refusal reads a declared count off an immutable hierarchy
    * record, so it is settled for the session and re-deciding it is waste.
    *
@@ -942,7 +928,7 @@ export class StreamingScheduler {
   /**
    * One flat streaming-diagnostics snapshot, assembled from the SAME readiness
    * facts the phase machine acted on and the live store / cache counters. The
-   * decode-retry total sums the live `_decodeFailures` counts; the GPU-upload
+   * decode-retry total sums the live `_retries` counts; the GPU-upload
    * queue depth and byte backlog come from the attached `_uploadQueue`, or read
    * as null when no queue is attached. Generation id and resident decoded bytes
    * stay unset — the scheduler totals neither — so the record reports them as
@@ -956,10 +942,6 @@ export class StreamingScheduler {
     const s = this.stats();
     const c = this.cacheStats();
     const uploadQueue = this._uploadQueue;
-    // Per-node decode failures — the counts backoff is armed from — summed into
-    // the one cumulative retry total the overlay reads.
-    let decodeRetryCount = 0;
-    for (const failures of this._decodeFailures.values()) decodeRetryCount += failures;
     return buildStreamingDiagnostics(facts, evaluateRefinementReadiness(facts), {
       knownNodes: store.counts().known,
       visibleNodes: s.visible,
@@ -979,7 +961,7 @@ export class StreamingScheduler {
       cacheHits: c.hits,
       cacheMisses: c.misses,
       cacheEvictions: c.evictions,
-      decodeRetryCount,
+      decodeRetryCount: this._retries.failedAttempts,
       uploadPendingNodes: uploadQueue?.pendingCount,
       uploadPendingBytes: uploadQueue?.pendingBytes,
     });
@@ -1520,7 +1502,7 @@ export class StreamingScheduler {
         // A permanently-failing node stays terminally `error` once it has
         // exhausted its retries or is still inside its backoff window — skip
         // it so it neither storms the decoder nor pins the busy signal.
-        if (node.state === 'error' && !this._errorRetryEligible(node.record.id, wallNow)) {
+        if (node.state === 'error' && !this._retries.eligible(node.record.id, wallNow)) {
           continue;
         }
         store.setState(node, 'queued');
@@ -1566,15 +1548,22 @@ export class StreamingScheduler {
     this._callbacks.onFrontierChanged?.(hidden);
   }
 
+  /** Nodes that used up their tries. They stay missing until {@link retryFailed}. */
+  get exhaustedNodeCount(): number {
+    return this._retries.exhaustedCount;
+  }
+
   /**
-   * Whether a node currently in the `error` state may be retried: it has not
-   * exhausted its retry cap and its exponential-backoff deadline has passed.
+   * Give every failed node its tries back, so the next `update` requests the
+   * ones the view wants. After `stop` there is no failure on record and this
+   * does nothing. A node refused for its size stays refused.
    */
-  private _errorRetryEligible(id: string, now: number): boolean {
-    const failures = this._decodeFailures.get(id) ?? 0;
-    if (failures >= MAX_DECODE_RETRIES) return false;
-    const readyAt = this._retryReadyAt.get(id);
-    return readyAt === undefined || now >= readyAt;
+  retryFailed(): void {
+    const store = this._cloud.octree.store;
+    for (const id of this._retries.clear()) {
+      const node = store.get(id);
+      if (node?.state === 'error') store.setState(node, 'unloaded');
+    }
   }
 
   /** The current point budget — used by the streaming benchmark for the refined-stable threshold. */
@@ -1615,8 +1604,7 @@ export class StreamingScheduler {
       for (const node of store.decodedPending()) store.setState(node, 'unloaded');
     }
     this._deferredEvictAt.clear();
-    this._decodeFailures.clear();
-    this._retryReadyAt.clear();
+    this._retries.clear();
     // Cleared with the rest of the per-session failure state. The ids are
     // octree keys, which a re-seeded store reuses for different records, so a
     // refusal carried across a stop could exclude a node that never earned it.
@@ -1665,24 +1653,12 @@ export class StreamingScheduler {
    * — and only becomes `resident` when the queue commits it. `residentPointCount`
    * then means points the user can see, which is what the budget should
    * throttle against.
-   *
-   * The renderer callback stays fenced in both paths: a synchronous throw
-   * there is this node's error, not a decode failure, or it would un-do the
-   * residency just recorded and book a phantom retry with backoff.
    */
   private _commitDecoded(node: StreamingNode, decoded: DecodedChunk): void {
     const store = this._cloud.octree.store;
     const queue = this._uploadQueue;
     if (!queue) {
-      store.setState(node, 'resident', decoded.pointCount);
-      // Stamp the residency clock at the commit, not at the decode: the dwell
-      // rule is about how long the node has been ON SCREEN.
-      node.residentSinceMs = this._now();
-      try {
-        this._callbacks.onNodeReady(node, decoded);
-      } catch (err) {
-        store.setError(node, err instanceof Error ? err.message : String(err));
-      }
+      this._present(node, decoded);
       return;
     }
     store.setState(node, 'decoded', decoded.pointCount);
@@ -1699,13 +1675,7 @@ export class StreamingScheduler {
         // The desired set can change between decode and commit. A node no
         // longer wanted must not build a mesh.
         if (node.state !== 'decoded') return;
-        store.setState(node, 'resident', decoded.pointCount);
-        node.residentSinceMs = this._now();
-        try {
-          this._callbacks.onNodeReady(node, decoded);
-        } catch (err) {
-          store.setError(node, err instanceof Error ? err.message : String(err));
-        }
+        this._present(node, decoded);
         this._callbacks.onChange?.();
       },
       onDiscard: () => {
@@ -1714,6 +1684,26 @@ export class StreamingScheduler {
         if (node.state === 'decoded') store.setState(node, 'unloaded');
       },
     });
+  }
+
+  /**
+   * Make a decoded node resident and hand it to the renderer. A throw there is
+   * a failed try of this node, so one the renderer never takes stops after its
+   * tries. A node the renderer took starts with no failure on record.
+   */
+  private _present(node: StreamingNode, decoded: DecodedChunk): void {
+    const store = this._cloud.octree.store;
+    store.setState(node, 'resident', decoded.pointCount);
+    // Stamp the residency clock at the commit, not at the decode: the dwell
+    // rule is about how long the node has been ON SCREEN.
+    node.residentSinceMs = this._now();
+    try {
+      this._callbacks.onNodeReady(node, decoded);
+      this._retries.succeed(node.record.id);
+    } catch (err) {
+      store.setError(node, err instanceof Error ? err.message : String(err));
+      this._retries.fail(node.record.id, this._now());
+    }
   }
 
   private _dispatch(): void {
@@ -1845,11 +1835,6 @@ export class StreamingScheduler {
           // narrows the same way (see decodeMeta and _settleRgbDepth).
           this._cloud.noteDecodedRgbDepth?.(decoded.rgbEightBit);
           this._settleRgbDepth(id, decoded);
-          // A clean decode clears any prior failure history so a node that
-          // recovered (transient read error, then success) isn't held back by
-          // a stale backoff on a later re-decode.
-          this._decodeFailures.delete(id);
-          this._retryReadyAt.delete(id);
           this._commitDecoded(node, decoded);
         }
         this._dispatch();
@@ -1862,15 +1847,10 @@ export class StreamingScheduler {
           store.setState(node, 'unloaded');
         } else {
           store.setError(node, err instanceof Error ? err.message : String(err));
-          // Count the failure and arm an exponential backoff before the node
-          // is eligible to retry; past the cap it is never re-enqueued.
-          const failures = (this._decodeFailures.get(id) ?? 0) + 1;
-          this._decodeFailures.set(id, failures);
-          const backoff = Math.min(
-            RETRY_BACKOFF_MAX_MS,
-            RETRY_BACKOFF_BASE_MS * 2 ** (failures - 1),
-          );
-          this._retryReadyAt.set(id, this._now() + backoff);
+          // The bytes may be what failed (a download that ended short), so
+          // the next try reads the source again.
+          this._cache.delete(id);
+          this._retries.fail(id, this._now());
         }
         this._dispatch();
         this._callbacks.onChange?.();
