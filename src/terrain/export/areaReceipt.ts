@@ -8,6 +8,7 @@
  * Pure data: no DOM, no I/O.
  */
 import type { DtmGrid } from '../ground/cellConfidence';
+import { receiptSupportMask, RECEIPT_SUPPORT } from '../ground/supportMasks';
 import type { TerrainCoreParams } from '../contour/analyseContours';
 import { pointsSha256 } from '../../science/pointsSha256';
 import { sha256Hex } from './sha256';
@@ -102,15 +103,14 @@ interface AreaResultDigests {
 }
 
 export function areaResultDigests(dtm: Pick<DtmGrid, 'z' | 'coverage' | 'counts'>): AreaResultDigests {
-  const mask = new Uint8Array(dtm.coverage.length);
+  const mask = receiptSupportMask(dtm.coverage, dtm.counts);
   const heights = new Float32Array(mask.length);
   let measuredCells = 0;
   let filledCells = 0;
   for (let i = 0; i < mask.length; i++) {
-    mask[i] = dtm.coverage[i] === 0 ? 0 : dtm.counts[i] > 0 ? 1 : 2;
-    if (mask[i] === 1) measuredCells++;
-    else if (mask[i] === 2) filledCells++;
-    heights[i] = mask[i] === 0 ? Number.NaN : dtm.z[i];
+    if (mask[i] === RECEIPT_SUPPORT.measured) measuredCells++;
+    else if (mask[i] === RECEIPT_SUPPORT.filled) filledCells++;
+    heights[i] = mask[i] === RECEIPT_SUPPORT.missing ? Number.NaN : dtm.z[i];
   }
   return { supportMask: sha256Hex(mask), measuredCells, filledCells, heights: pointsSha256(heights) };
 }

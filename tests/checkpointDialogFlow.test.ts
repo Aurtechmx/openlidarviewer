@@ -333,3 +333,93 @@ describe('checkpoint dialog: results table', () => {
     ]);
   });
 });
+
+describe('checkpoint dialog: CSV and summary ZIP', () => {
+  const ZIP = 'Save CSV and summary (ZIP)';
+  type SaveVersioned = NonNullable<CheckpointDialogInput['saveVersioned']>;
+  type Result = Awaited<ReturnType<SaveVersioned>>;
+  const ready = (warnings: string[] = []): Result => ({ state: 'ready', key: {} as never, basis: null, value: null, warnings });
+  async function compared(saveVersioned: SaveVersioned) {
+    const ui = open({ saveVersioned });
+    const a = deferred();
+    ui.choose('A.csv', a);
+    a.resolve(CSV_A);
+    await flush();
+    const zip = [...(ui.m.footer as Node).walk()].find((n) => n.tag === 'button' && n.textContent === ZIP)!;
+    return { ui, zip };
+  }
+
+  it('is not offered when nothing can save it', () => {
+    const ui = open();
+    expect([...(ui.m.footer as Node).walk()].some((n) => n.textContent === ZIP)).toBe(false);
+  });
+
+  it('is off before Compare with the reason, and passes on the comparison shown', async () => {
+    const got: unknown[] = [];
+    const { ui, zip } = await compared(async (c) => { got.push(c); return ready(); });
+    expect([zip.disabled, zip.title]).toEqual([true, 'Press Compare first']);
+    ui.compare.fire('click');
+    expect(zip.disabled).toBe(false);
+    ui.save.fire('click');
+    zip.fire('click');
+    expect(ui.status()).toBe('Preparing the ZIP…');
+    expect(zip.disabled).toBe(true);
+    await flush();
+    expect(got).toEqual(ui.saved);
+    expect(got[0]).toBe(ui.saved[0]);
+    expect(ui.status()).toBe('ZIP saved.');
+    expect(zip.disabled).toBe(false);
+  });
+
+  it('shows what the saved ZIP does not record', async () => {
+    const { ui, zip } = await compared(async () => ready(['The scan has no SHA-256.']));
+    ui.compare.fire('click');
+    zip.fire('click');
+    await flush();
+    expect(ui.status()).toBe('ZIP saved. The scan has no SHA-256.');
+  });
+
+  it('clears the results when the terrain changed, and keeps them when the file could not be made', async () => {
+    let next: Result = { state: 'failed', code: 'artifact.mismatch', detail: 'The results were not saved: the counts differ.' };
+    const { ui, zip } = await compared(async () => next);
+    ui.compare.fire('click');
+    zip.fire('click');
+    await flush();
+    expect(ui.status()).toBe('The results were not saved: the counts differ.');
+    expect(ui.save.disabled).toBe(false);
+    next = { state: 'stale', code: 'source.changed', detail: 'The terrain on screen changed.' };
+    zip.fire('click');
+    await flush();
+    expect(ui.status()).toBe('The terrain on screen changed.');
+    expect([ui.save.disabled, zip.disabled, ui.results().length]).toEqual([true, true, 0]);
+  });
+
+  it.each(['close', 'a changed tolerance'])('aborts the save on %s and ignores its result', async (how) => {
+    let signal!: AbortSignal;
+    let settle!: (r: Result) => void;
+    const { ui, zip } = await compared((_c, s) => { signal = s; return new Promise((r) => { settle = r; }); });
+    ui.compare.fire('click');
+    zip.fire('click');
+    expect(signal.aborted).toBe(false);
+    if (how === 'close') ui.close.fire('click');
+    else ui.byLabel('Tolerance in m (optional)').fire('input');
+    expect(signal.aborted).toBe(true);
+    const before = ui.status();
+    settle(ready());
+    await flush();
+    expect(ui.status()).toBe(before);
+    expect(before).toBe('');
+  });
+
+  it('says what the share and the CSV column count, once there are results', async () => {
+    const { ui } = await compared(async () => ready());
+    const note = 'The share within the tolerance counts every independent checkpoint on the terrain, with or without a height. In the results CSV, eligible counts only those with a height.';
+    expect(ui.text()).not.toContain(note);
+    ui.compare.fire('click');
+    expect(ui.text()).toContain(note);
+  });
+
+  it('announces its status', () => {
+    expect(open().byLabel('Checkpoint status').getAttribute('role')).toBe('status');
+  });
+});

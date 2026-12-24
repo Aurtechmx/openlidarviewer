@@ -67,6 +67,10 @@ import { compareDtms } from '../src/terrain/change/compareDtms';
 import type { DtmGrid } from '../src/terrain/ground/cellConfidence';
 import type { AttachmentRef } from '../src/model/annotationAttachments';
 import type { HeldDifference } from '../src/app/comparePair';
+import { holdCheckpointComparison, type HeldCheckpointComparison } from '../src/app/heldCheckpointComparison';
+import { compareCheckpoints } from '../src/validation/checkpointTerrain';
+import { fixtureGrid, fixtureRows, FIXTURE_ORIGIN } from './helpers/checkpointFixture';
+import { checkpointRecord, zoneRecord } from './helpers/analysisRecords';
 
 const appended: unknown[] = [];
 beforeAll(() => {
@@ -674,7 +678,7 @@ describe('making a review package', () => {
     await createReviewPackage(r.shell);
     const input = dialog.inputs[0] as ReviewPackageDialogInput;
     expect(input.title).toBe('Review of pier.laz');
-    expect(input.findings).toEqual([{ id: 'a1', title: 'Spall', hasCamera: true }, { id: 'a2', title: 'Drain', hasCamera: false }]);
+    expect(input.findings).toEqual([{ id: 'a1', title: 'Spall', hasCamera: true, attachments: { count: 1, bytes: photo.length } }, { id: 'a2', title: 'Drain', hasCamera: false }]);
     expect(input.scans).toEqual([
       { name: 'pier.laz', bytes: 4096, unavailable: null },
       { name: 'pier-june.laz', bytes: null, unavailable: 'Not opened from a local file.' },
@@ -863,3 +867,155 @@ describe('making a review package', () => {
 });
 
 afterEach(() => { openOverride.wrap = null; });
+
+describe('a checkpoint summary in a review package', () => {
+  const ROWS = fixtureRows().map((r) => ({ ...r, stratum: 'Secret meadow' }));
+  function hold(over: Partial<HeldCheckpointComparison> = {}): HeldCheckpointComparison {
+    const h: HeldCheckpointComparison = {
+      comparison: compareCheckpoints(fixtureGrid(), FIXTURE_ORIGIN, ROWS, 0.15, 'unknown'),
+      layerId: 'v1', analysedBasis: { analysedPointCount: 4096, declaredPointCount: 4096, coverage: 'full', loadStride: null },
+      crs: 'EPSG:32612', unit: 'm', terrainId: () => `grid-${'e'.repeat(58)}`, isStale: () => false, ...over,
+    };
+    holdCheckpointComparison(h);
+    return h;
+  }
+  afterEach(() => { hold({ isStale: () => true }); });
+  const make = async (over: Partial<ReviewPackageChoices> | null, shell: Partial<ReviewShell> = {}) => {
+    const json = await sessionJson();
+    dialog.next = over === null ? null : choices(over);
+    const r = recorder({ sessionJson: async () => json, stableIdFor: stableIds, ...shell }, makerViewer());
+    await createReviewPackage(r.shell);
+    return { r, offer: (dialog.inputs.at(-1) as ReviewPackageDialogInput).checkpointSummary };
+  };
+
+  it('is offered with the lines the recipient reads, and is not in a package unless ticked', async () => {
+    hold();
+    const { offer } = await make({});
+    expect(offer!.unavailable).toBeNull();
+    expect(offer!.strata).toEqual(['Secret meadow']);
+    expect(offer!.lines(false)).toContain('Within ±0.15 m: 20 of 21.');
+    expect(String(offer!.lines(false))).not.toContain('Secret meadow');
+    expect(String(offer!.lines(true))).toContain('Secret meadow (20)');
+    const p = lastPanel();
+    expect(p.opts.manifest.version).toBe(1);
+    expect(p.opts.analysis ?? []).toEqual([]);
+    expect(p.opts.formatOne).toBeUndefined();
+  });
+
+  it('goes in when ticked: format 2, its scan by package ID, neutral stratum names, no IDs or coordinates', async () => {
+    const h = hold();
+    const { r, offer } = await make({ checkpointSummary: { stratumNames: false } });
+    expect(r.toasts).toEqual([]);
+    const p = lastPanel();
+    expect(p.opts.manifest).toMatchObject({ version: 2, analysisRecords: [{ id: 'checkpoint-summary-1', kind: 'checkpoint-summary', version: 1, sourceId: 'L1' }] });
+    const [shown] = p.opts.analysis!;
+    expect(shown!.problem).toBeNull();
+    const { analysisRecordLines } = await import('../src/review/analysisText');
+    expect(analysisRecordLines(shown!.record!)).toEqual(offer!.lines(false));
+    const text = JSON.stringify(shown!.record);
+    expect(text).not.toContain('Secret meadow');
+    for (const row of h.comparison.samples) expect(text).not.toContain(`"${row.row.id}"`);
+    expect(downloads).toEqual([]);
+  });
+
+  it('downloads a format 1 copy that says what it leaves out', async () => {
+    hold();
+    await make({ checkpointSummary: { stratumNames: true } });
+    const { formatOne } = lastPanel().opts;
+    expect(formatOne!.omitted).toEqual(['Checkpoint summary (pier.laz)']);
+    formatOne!.download();
+    await settle();
+    expect(downloads.map((d) => d.name)).toEqual(['East-pier-spring-format-1.olvreview']);
+    const { openReviewPackage } = await import('../src/review/openPackage');
+    const copy = (await openReviewPackage(downloads[0]!.blob)).manifest;
+    expect(copy.version).toBe(1);
+    expect(copy.project).toEqual({ Site: 'Harbour', 'Not in this copy': 'Checkpoint summary (pier.laz)' });
+  });
+
+  it('does not download the copy once the panel closed', async () => {
+    hold();
+    await make({ checkpointSummary: { stratumNames: true } });
+    const p = lastPanel();
+    p.opts.formatOne!.download();
+    p.opts.onClose();
+    await settle();
+    expect(downloads).toEqual([]);
+  });
+
+  it.each([
+    ['its scan is not open', { layerId: 'gone' }, 'Its scan is not open.'],
+    ['its scan is not known', { layerId: null }, 'Its scan is not open.'],
+    ['the points read were not recorded', { analysedBasis: null }, 'The analysis did not record how many points it read.'],
+    ['the terrain was made from several scans', { analysedBasis: { analysedPointCount: 5, declaredPointCount: 5, coverage: 'full', loadStride: null, scanCount: 2 } }, 'Its terrain was made from 2 scans together, and a record names one scan.'],
+  ] as const)('gives the reason when %s', async (_what, over, reason) => {
+    hold(over as Partial<HeldCheckpointComparison>);
+    const { offer } = await make(null);
+    expect(offer!.unavailable).toBe(reason);
+  });
+
+  const many = (n: number, stratum: (i: number) => string) => compareCheckpoints(fixtureGrid(), FIXTURE_ORIGIN, Array.from({ length: n }, (_, i) => ({ ...ROWS[i % 20]!, line: i + 2, id: `m${i}`, stratum: stratum(i) })), 0.15, 'unknown');
+
+  it('says before anything is made that a file with thousands of strata does not fit', async () => {
+    hold({ comparison: many(3000, (i) => `s${i}`) });
+    const { offer } = await make(null);
+    expect(offer!.unavailable).toBeNull();
+    expect(offer!.lines(false)).toEqual({ refused: 'It is over 1 MiB, the most one record holds. The checkpoint file has 3,000 strata: compare again with no stratum column, or with fewer strata.' });
+  });
+
+  it('gives the reason for stratum names that hold a path, and packages the neutral ones', async () => {
+    hold({ comparison: many(40, () => ['', 'Users', 'me', 'site'].join('/')) });
+    const { r, offer } = await make({ checkpointSummary: { stratumNames: false } });
+    expect(offer!.lines(true)).toEqual({ refused: 'It holds a local path or a private web address.' });
+    expect(offer!.lines(false)).toContain('Within ±0.15 m: 40 of 40.');
+    expect(r.toasts).toEqual([]);
+    expect(lastPanel().opts.manifest.version).toBe(2);
+  });
+
+  it('is not offered when no comparison is held, or the one held is stale', async () => {
+    hold({ isStale: () => true });
+    expect((await make(null)).offer).toBeUndefined();
+  });
+
+  it('is left out, with a note, when the terrain changed while the package was being made', async () => {
+    let stale = false;
+    hold({ isStale: () => stale });
+    await make({ includeReport: true, checkpointSummary: { stratumNames: false } }, { report: async () => { stale = true; return []; } });
+    const p = lastPanel();
+    expect(p.opts.manifest.version).toBe(1);
+    expect(p.opts.notes).toContain('The checkpoint summary is left out: the terrain on screen changed, or the checkpoints were compared again.');
+  });
+});
+
+describe('opening a package with analysis records', () => {
+  async function file(records: Parameters<typeof assembleReviewPackage>[0]['analysis'], edit?: (path: string, bytes: Uint8Array) => Uint8Array): Promise<File> {
+    const { input } = await assembleReviewPackage({
+      title: 'East pier', project: {}, createdAt: '2026-12-14T12:00:00.000Z', generator: { app: 'OpenLiDARViewer', version: '0.7.3', commit: 'abc1234' },
+      sessionJson: await sessionJson(), findings: [], sources: [{ id: 's1', name: 'pier.laz', sha256: null, file: null }],
+      includeScans: false, report: null, overview: null, attachmentBlob: () => undefined, analysis: records,
+    });
+    // Files changed before the digests are taken: a package that was made wrong, not one that was damaged.
+    const files = edit ? input.files.map((f) => ({ ...f, bytes: edit(f.path, f.bytes) })) : input.files;
+    return new File([(await buildReviewPackage({ ...input, files })).blob], 'pier.olvreview');
+  }
+
+  it('reads each record, and refuses one alone with its reason', async () => {
+    const swap = (path: string, bytes: Uint8Array) => path === 'analysis/zone-summary-1.json' ? new TextEncoder().encode(new TextDecoder().decode(bytes).replace('"missing": 2', '"missing": 3')) : bytes;
+    const r = recorder();
+    await openReviewPackageFile(await file([checkpointRecord(), zoneRecord()], swap), r.shell);
+    const { analysis, failedFiles, formatOne } = lastPanel().opts;
+    expect(analysis!.map((a) => a.record?.id ?? a.problem)).toEqual(['checkpoint-summary-1', 'The record is not valid: the cells do not add up to the selected count.']);
+    expect(failedFiles).toEqual([]);
+    expect(formatOne).toBeUndefined();
+    expect([r.toasts, r.opened, r.imported]).toEqual([[], [], []]);
+  });
+
+  it('does not parse a record whose bytes fail their digest', async () => {
+    openOverride.wrap = (p) => {
+      const pkg = p as OpenedReviewPackage;
+      return { ...pkg, readArtifact: async (path: string) => (path.startsWith('analysis/') ? { ok: false, reason: 'digest', message: 'Its SHA-256 differs.' } : pkg.readArtifact(path)) };
+    };
+    await openReviewPackageFile(await file([checkpointRecord()]), recorder().shell);
+    expect(lastPanel().opts.analysis).toMatchObject([{ record: null, problem: 'Its SHA-256 differs.' }]);
+    expect(lastPanel().opts.failedFiles).toHaveLength(1);
+  });
+});

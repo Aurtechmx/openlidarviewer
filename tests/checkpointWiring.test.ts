@@ -14,9 +14,13 @@ vi.mock('../src/ui/checkpointDialog', () => ({ openCheckpointDialog: (d: unknown
 const downloads = vi.hoisted(() => [] as Array<{ blob: Blob; name: string }>);
 vi.mock('../src/io/download', () => ({ triggerDownload: (blob: Blob, name: string) => downloads.push({ blob, name }) }));
 
-import { openCheckpointCheck, type CheckpointShell, type CheckpointTerrainInput } from '../src/app/checkpointWiring';
+import { checkpointInputOf, openCheckpointCheck, type CheckpointShell, type CheckpointTerrainInput, type TerrainResultPanel } from '../src/app/checkpointWiring';
 import type { AnalyseContoursResult } from '../src/terrain/contour/analyseContours';
 import type { CheckpointRow } from '../src/validation/checkpointCsv';
+import { heldCheckpointComparison } from '../src/app/heldCheckpointComparison';
+import { exportDigests } from '../src/science/exportDigestRecord';
+import { readZipDirectory, readZipEntry } from '../src/io/zipRead';
+import type { CheckpointSummaryRecord } from '../src/validation/checkpointExport';
 
 beforeEach(() => {
   dialogs.length = 0;
@@ -168,5 +172,205 @@ describe('checkpoint check: saving after the terrain changed', () => {
     const lines = (await downloads[0]!.blob.text()).replace(/^\uFEFF/, '').trim().split('\n');
     expect(lines[0]).toBe('line,id,x,y,surveyed_z,usage,stratum,status,terrain_z,terrain_minus_survey,cell_height,eligible,in_accuracy,accuracy_status,within_tolerance');
     expect(lines[1]).toBe('2,cp1,300015,4700005,50.875,independent,,returned,51.0000,0.1250,measured,yes,no,insufficient,yes');
+  });
+});
+
+describe('checkpoint check: CSV and summary ZIP', () => {
+  const STALE = 'The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.';
+  const SHA = 'c'.repeat(64);
+  const digests = (sha256: string | null) => async () => exportDigests({ sha256, note: sha256 ? null : 'not available for streamed sources' }, null);
+  const never = new AbortController().signal;
+  const cp = [row('cp1', 300015, 4700005, 51.1)];
+  const read = async (blob: Blob) => {
+    const dir = await readZipDirectory(blob);
+    const text = async (i: number) => new TextDecoder().decode(await readZipEntry(blob, dir[i]!));
+    return { names: dir.map((e) => e.name), csv: await text(0), summary: JSON.parse(await text(1)) as CheckpointSummaryRecord };
+  };
+
+  it('downloads the pair named after the scan, with the scan, terrain and frame it was made in', async () => {
+    const { shell } = shellWith(terrain({ exportDigests: digests(SHA), layerId: 'c1' }));
+    await openCheckpointCheck(shell);
+    const c = lastDialog().compare(cp, 0.15, 'unknown');
+    const r = await lastDialog().saveVersioned!(c, never);
+    expect(r).toMatchObject({ state: 'ready', warnings: [], key: { inputs: [{ id: 'c1', identity: 'sha256', value: SHA }], method: { id: 'olv.validation.checkpoint-comparison', version: 1 } } });
+    expect(downloads.map((d) => [d.name, d.blob.type])).toEqual([['ridge-checkpoints-v2.zip', 'application/zip']]);
+    const z = await read(downloads[0]!.blob);
+    expect(z.names).toEqual(['checkpoint-v2.csv', 'summary.json']);
+    expect(z.csv.split('\n')[1]).toMatch(/,2,0,yes,yes,51,/);
+    expect(z.summary).toMatchObject({ sourceId: `sha256:${SHA}`, crs: 'EPSG:26919', unit: 'm', tolerance: 0.15, counts: { total: 1, declaredInGrid: 1, withinTolerance: 1 } });
+    expect(z.summary.terrainId).toMatch(/^grid-[0-9a-f]{58}$/);
+  });
+
+  it('names this session when the scan has no whole-file hash, and says why', async () => {
+    const { shell } = shellWith(terrain({ exportDigests: digests(null), layerId: 'c1' }));
+    await openCheckpointCheck(shell);
+    const r = await lastDialog().saveVersioned!(lastDialog().compare(cp, null, 'unknown'), never);
+    expect(r).toMatchObject({ state: 'ready', warnings: ['The summary names the scan for this session only: its SHA-256 is not available for streamed sources.'] });
+    expect((await read(downloads[0]!.blob)).summary.sourceId).toMatch(/^session:[0-9a-f-]{36}:c1$/);
+  });
+
+  it('refuses once the terrain changed, before and during the wait for the hash', async () => {
+    let stale = false;
+    let release!: (v: Awaited<ReturnType<ReturnType<typeof digests>>>) => void;
+    const { shell } = shellWith(terrain({ isStale: () => stale, exportDigests: () => new Promise((r) => { release = r; }) }));
+    await openCheckpointCheck(shell);
+    const c = lastDialog().compare(cp, null, 'unknown');
+    const during = lastDialog().saveVersioned!(c, never);
+    stale = true;
+    release(await digests(SHA)());
+    expect(await during).toEqual({ state: 'stale', code: 'source.changed', detail: STALE });
+    expect(await lastDialog().saveVersioned!(c, never)).toMatchObject({ state: 'stale' });
+    expect(downloads).toHaveLength(0);
+  });
+
+  it('writes nothing after it is cancelled or a newer save began', async () => {
+    const releases: Array<(v: Awaited<ReturnType<ReturnType<typeof digests>>>) => void> = [];
+    const { shell } = shellWith(terrain({ exportDigests: () => new Promise((r) => { releases.push(r); }) }));
+    await openCheckpointCheck(shell);
+    const c = lastDialog().compare(cp, null, 'unknown');
+    const abort = new AbortController();
+    const cancelled = lastDialog().saveVersioned!(c, abort.signal);
+    abort.abort();
+    const first = lastDialog().saveVersioned!(c, never);
+    const second = lastDialog().saveVersioned!(c, never);
+    for (const r of releases) r(await digests(SHA)());
+    expect((await Promise.all([cancelled, first, second])).map((o) => o.state)).toEqual(['cancelled', 'cancelled', 'ready']);
+    expect(downloads).toHaveLength(1);
+  });
+
+  it('reports a hash that failed', async () => {
+    const { shell } = shellWith(terrain({ exportDigests: async () => { throw new Error('disk error'); } }));
+    await openCheckpointCheck(shell);
+    expect(await lastDialog().saveVersioned!(lastDialog().compare(cp, null, 'unknown'), never)).toEqual({ state: 'failed', code: 'source.unreadable', detail: 'The results were not saved: disk error' });
+  });
+
+  it('saves only the comparison made last', async () => {
+    const { shell } = shellWith(terrain({ exportDigests: digests(SHA) }));
+    await openCheckpointCheck(shell);
+    const old = lastDialog().compare(cp, null, 'unknown');
+    lastDialog().compare(cp, 0.2, 'unknown');
+    expect(() => lastDialog().save(old)).toThrow('These results are from an earlier comparison. Press Compare again.');
+    expect(await lastDialog().saveVersioned!(old, never)).toMatchObject({ state: 'stale', code: 'comparison.changed' });
+    expect(downloads).toHaveLength(0);
+  });
+});
+
+describe('the comparison held for a review package', () => {
+  it('is the last one made, and is dropped once the terrain changed', async () => {
+    let stale = false;
+    let changed!: () => void;
+    let left = 0;
+    const basis = { analysedPointCount: 5, declaredPointCount: 5, coverage: 'full', loadStride: null } as const;
+    const { shell } = shellWith(terrain({ isStale: () => stale, layerId: 'c1', analysedBasis: basis, onResultChange: (fn) => { changed = fn; return () => { left++; }; } }));
+    await openCheckpointCheck(shell);
+    const c = lastDialog().compare([row('cp1', 300015, 4700005, 51.1)], 0.15, 'unknown');
+    expect(heldCheckpointComparison()).toMatchObject({ comparison: c, layerId: 'c1', analysedBasis: basis, crs: 'EPSG:26919', unit: 'm' });
+    changed();
+    expect(heldCheckpointComparison()?.comparison).toBe(c);
+    stale = true;
+    changed();
+    expect(left).toBe(1);
+    stale = false;
+    expect(heldCheckpointComparison()).toBeNull();
+  });
+
+  it('is not handed on when it is stale and no change was announced', async () => {
+    let stale = false;
+    const { shell } = shellWith(terrain({ isStale: () => stale }));
+    await openCheckpointCheck(shell);
+    lastDialog().compare([row('cp1', 300015, 4700005, 51.1)], 0.15, 'unknown');
+    expect(heldCheckpointComparison()).not.toBeNull();
+    stale = true;
+    expect(heldCheckpointComparison()).toBeNull();
+  });
+});
+
+describe('a new terrain analysis on the same scan', () => {
+  const STALE = 'The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.';
+  const basis = { analysedPointCount: 5, declaredPointCount: 5, coverage: 'full', loadStride: null } as const;
+
+  /** A terrain panel whose own freshness check knows the scan and its frame, and not which run is shown. */
+  function panel() {
+    let shown: AnalyseContoursResult | null = terrain().result;
+    let fresh = true;
+    const listeners = new Set<() => void>();
+    const current = () => (fresh ? shown : null);
+    const p: TerrainResultPanel = {
+      flowPulseInput: () => (current() ? { ...terrain({ layerId: 'c1', exportDigests: async () => exportDigests({ sha256: 'c'.repeat(64), note: null }, null) }), result: shown!, isStale: () => !fresh } : null),
+      currentAnalysedBasis: () => (current() ? basis : null),
+      currentResultForProvenance: current,
+      subscribeResult: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
+    };
+    return {
+      p,
+      listeners,
+      frameChanged: () => { fresh = false; },
+      rerun: () => { shown = terrain().result; fresh = true; for (const fn of [...listeners]) fn(); },
+      cleared: () => { shown = null; for (const fn of [...listeners]) fn(); },
+    };
+  }
+  async function compared(t: ReturnType<typeof panel>) {
+    await openCheckpointCheck({ input: async () => checkpointInputOf(t.p), toast: () => {} });
+    return lastDialog().compare([row('cp1', 300015, 4700005, 51.1)], 0.15, 'unknown');
+  }
+
+  it.each([
+    ['run again with the same settings', (t: ReturnType<typeof panel>) => { t.rerun(); }],
+    ['run again after its coordinate system changed', (t: ReturnType<typeof panel>) => { t.frameChanged(); t.rerun(); }],
+    ['cleared', (t: ReturnType<typeof panel>) => { t.cleared(); }],
+  ])('drops the held comparison and refuses Compare and both saves once the terrain is %s', async (_how, change) => {
+    const t = panel();
+    const c = await compared(t);
+    expect(heldCheckpointComparison()).toMatchObject({ comparison: c, layerId: 'c1', analysedBasis: basis });
+    change(t);
+    expect(t.listeners.size).toBe(0);
+    expect(heldCheckpointComparison()).toBeNull();
+    expect(() => lastDialog().save(c)).toThrow(STALE);
+    expect(await lastDialog().saveVersioned!(c, new AbortController().signal)).toEqual({ state: 'stale', code: 'source.changed', detail: STALE });
+    expect(() => lastDialog().compare([], null, 'unknown')).toThrow(STALE);
+    expect(downloads).toHaveLength(0);
+  });
+
+  it('drops the held comparison once the coordinate system changed, before any new run', async () => {
+    const t = panel();
+    await compared(t);
+    t.frameChanged();
+    expect(heldCheckpointComparison()).toBeNull();
+  });
+
+  it('refuses a ZIP whose terrain is run again while the hash is awaited', async () => {
+    const t = panel();
+    const c = await compared(t);
+    const saving = lastDialog().saveVersioned!(c, new AbortController().signal);
+    t.rerun();
+    expect(await saving).toMatchObject({ state: 'stale', code: 'source.changed' });
+    expect(downloads).toHaveLength(0);
+  });
+
+  it('keeps the comparison and its saves while the same terrain stays', async () => {
+    const t = panel();
+    const c = await compared(t);
+    for (const fn of t.listeners) fn();
+    expect(heldCheckpointComparison()?.comparison).toBe(c);
+    expect(await lastDialog().saveVersioned!(c, new AbortController().signal)).toMatchObject({ state: 'ready' });
+    expect(checkpointInputOf({ ...t.p, flowPulseInput: () => null })).toBeNull();
+  });
+});
+
+describe('a page served over plain HTTP', () => {
+  it('opens the dialog, compares and saves the ZIP without crypto.randomUUID', async () => {
+    const real = globalThis.crypto;
+    vi.stubGlobal('crypto', { getRandomValues: real.getRandomValues.bind(real) });
+    vi.resetModules();
+    try {
+      const m = await import('../src/app/checkpointWiring');
+      await m.openCheckpointCheck(shellWith(terrain()).shell);
+      const c = lastDialog().compare([row('cp1', 300015, 4700005, 51.1)], 0.15, 'unknown');
+      expect(await lastDialog().saveVersioned!(c, new AbortController().signal)).toMatchObject({ state: 'ready' });
+      expect(downloads.map((d) => d.name)).toEqual(['ridge-checkpoints-v2.zip']);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+    }
   });
 });

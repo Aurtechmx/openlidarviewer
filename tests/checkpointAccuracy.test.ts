@@ -13,6 +13,7 @@ import {
   checkpointAccuracy,
   CI_ASSUMPTION,
   DEFAULT_CI_Z,
+  independenceRefusal,
   LEAKING_USAGES,
   UNSTRATIFIED,
   type Checkpoint,
@@ -531,5 +532,20 @@ describe('checkpointAccuracy compensated summation', () => {
     const n = checkpoints.length;
     // Reference sum computed by pairing: (1e8 + 1) exactly.
     expect(r.pooled.bias! * n).toBeCloseTo(1e8 + 1, 6);
+  });
+});
+
+describe('independence of a set of IDs', () => {
+  it('names an unreadable usage, then a dependent usage, then a repeated ID, and nothing for distinct independent IDs', () => {
+    const line = (id: string, usage: string) => ({ id, usage: usage as Checkpoint['usage'] });
+    expect(independenceRefusal([line('a', 'independent'), line('b', 'independent')])).toBeNull();
+    expect(independenceRefusal([line('a', 'independent'), line('a', 'independent'), line('a', 'independent')])).toMatchObject({ reason: 'duplicate-id', offendingIds: ['a'] });
+    expect(independenceRefusal([line('a', 'independent'), line('a', 'control'), line('a', 'independent')])).toMatchObject({ reason: 'leakage', offendingIds: ['a'] });
+    expect(independenceRefusal([line('a', 'Control'), line('a', 'control')])).toMatchObject({ reason: 'unknown-usage', offendingIds: ['a'] });
+  });
+
+  it('gives the same refusal checkpointAccuracy gives', () => {
+    const rows = [cp('a', 1), cp('a', 2)];
+    expect(checkpointAccuracy(rows, { minSample: 1 })).toEqual(independenceRefusal(rows));
   });
 });

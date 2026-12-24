@@ -11,7 +11,10 @@
  */
 import { el } from './dom';
 import { readFromArchiveText } from '../io/archiveSource';
-import type { ReviewFinding, ReviewManifest, ReviewSource } from '../review/packageManifest';
+import type { ReviewAnalysisEntry, ReviewFinding, ReviewManifest, ReviewSource } from '../review/packageManifest';
+import type { AnalysisRecord } from '../review/analysisRecords';
+import { ANALYSIS_KIND_LABEL, analysisRecordLines } from '../review/analysisText';
+import { packageContentLines, SHARING_CAUTION } from '../review/packageContents';
 import type { ComparisonSummary } from '../review/packageComparison';
 
 export type SourceStatus =
@@ -26,6 +29,12 @@ export type SourceStatus =
 
 export type RestoreState = 'none' | 'restoring' | 'restored' | 'failed';
 
+/** One analysis record of the package: read, or refused with the reason. */
+export type PanelAnalysisRecord = { readonly entry: ReviewAnalysisEntry } & (
+  | { readonly record: AnalysisRecord; readonly problem: null }
+  | { readonly record: null; readonly problem: string }
+);
+
 export interface ReviewPanelOptions {
   readonly manifest: ReviewManifest;
   readonly fileName: string;
@@ -35,6 +44,10 @@ export interface ReviewPanelOptions {
   /** What the author's choices left out, with reasons (preview only). */
   readonly notes?: readonly string[];
   readonly comparison: ComparisonSummary | null;
+  /** The package's analysis records, in package order. */
+  readonly analysis?: readonly PanelAnalysisRecord[];
+  /** A copy without analysis records, for an OLV that reads format 1 only (preview only). */
+  readonly formatOne?: { readonly omitted: readonly string[]; readonly download: () => void };
   /** An object URL for a verified image in the package, or null. */
   readonly imageUrl: (path: string) => Promise<string | null>;
   readonly openArtifact: (path: string) => void;
@@ -282,14 +295,43 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
     );
   })();
 
+  // Analysis records: text of past runs, with nothing to press.
+  const findingTitle = new Map(m.findings.map((f) => [f.id, f.title]));
+  const analysis = !o.analysis || o.analysis.length === 0 ? null : section(
+    'Analysis records (archived)',
+    el('p', { text: 'They describe analyses run before the package was made. They are not recomputed from an open scan.' }),
+    ...o.analysis.map(({ entry, record, problem }) => {
+      const about = [
+        `Scan: ${sourceName.get(entry.sourceId) ?? entry.sourceId}.`,
+        ...(entry.findingId ? [`Finding: ${findingTitle.get(entry.findingId) ?? entry.findingId}.`] : []),
+        ...(entry.viewId ? [`Saved view: ${viewOf.get(entry.viewId)?.title ?? entry.viewId}.`] : []),
+      ];
+      return el('div', { className: 'olv-review-source' }, [
+        el('strong', { text: record ? ANALYSIS_KIND_LABEL[record.kind] : `${entry.kind} (${entry.id})` }),
+        el('div', { className: 'olv-review-basis', text: about.join(' ') }),
+        record
+          ? el('ul', {}, analysisRecordLines(record).map((l) => el('li', { text: l })))
+          : el('p', { className: 'olv-review-bad', text: `Not shown. ${problem}` }),
+      ]);
+    }),
+    o.formatOne ? el('p', { text: `An OLV that reads format 1 only cannot open this package. The format 1 copy leaves out: ${o.formatOne.omitted.join(', ')}.` }) : null,
+  );
+
+  const contents = o.mode !== 'preview' ? null : section(
+    'In this package',
+    el('ul', {}, packageContentLines(m).map((l) => el('li', { text: l }))),
+    el('p', { text: SHARING_CAUTION }),
+  );
+
   const close = button('Close', 'Close the review panel; the package is not changed', () => o.onClose(), 'olv-modal-btn olv-modal-cancel');
   const footer = el('div', { className: 'olv-review-foot' }, [
     ...(o.download ? [button('Download package', 'Save the package as shown here', () => o.download?.(), 'olv-modal-btn olv-modal-cta')] : []),
+    ...(o.formatOne ? [button('Download format 1 copy', 'Save a copy without the analysis records, for an OLV that reads format 1 only', () => o.formatOne?.download(), 'olv-modal-btn olv-modal-cancel')] : []),
     close,
   ]);
 
   const element = el('aside', { className: 'olv-review-panel', ariaLabel: `Review package: ${m.title}` }, [
-    el('div', { className: 'olv-review-body' }, [header, integrity, docs, scans, findings, comparison].filter((k): k is HTMLElement => k !== null)),
+    el('div', { className: 'olv-review-body' }, [header, contents, integrity, docs, scans, findings, comparison, analysis].filter((k): k is HTMLElement => k !== null)),
     footer,
   ]);
 

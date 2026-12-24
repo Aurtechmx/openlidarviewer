@@ -46,10 +46,11 @@ Only checkpoints whose usage is `independent` enter the accuracy figures. A usag
 ## Figures
 
 - **Eligible:** independent checkpoints inside the grid. A checkpoint over a cell with no height stays in this count and never enters a figure as zero.
-- **Within tolerance:** eligible checkpoints with |difference| at or under the tolerance, out of all eligible. The comparison allows |difference| the rounding of the sums that produced it, 4 · ε times the sum of the tolerance and the magnitudes of the terrain height, surveyed height, cell height and world origin height. 100.00 − 99.85 is within a 0.15 tolerance; 0.1501 is not. The share counts independent checkpoints with or without a height, which differs from the CSV column `eligible`. It is left out when the accuracy figure is refused because an ID repeats, is also listed with another usage, or is on a line whose usage cannot be read.
+- **Within tolerance:** eligible checkpoints with |difference| at or under the tolerance, out of all eligible. The comparison allows |difference| the rounding of the sums that produced it, 4 · ε times the sum of the tolerance and the magnitudes of the terrain height, surveyed height, cell height and world origin height. 100.00 − 99.85 is within a 0.15 tolerance; 0.1501 is not. The dialog says how many checkpoints count as within only through that allowance. The share counts independent checkpoints with or without a height, which differs from the CSV column `eligible`. No share is given when the ID of any of them repeats, is also listed with another usage, or is on a line whose usage cannot be read.
+- **Two sets of checkpoints, two checks:** the share covers every eligible checkpoint, and the accuracy figures cover the eligible checkpoints with a height. The rule about IDs is applied to each set on its own. When the disputed ID belongs only to checkpoints with no height, the accuracy figures are given and the share is not.
 - **Accuracy:** RMSE, mean (with a 95 % interval), median, NMAD and the 95th percentile of |difference| over the eligible checkpoints with a height, computed by `src/validation/checkpointAccuracy.ts`. Figures need at least 20 checkpoints, pooled and per stratum. Repeated IDs, or a reference uncertainty that cannot be read, give no figure.
 - **Measured cells only:** when the pooled figure is reported and at least one of its checkpoints is on an interpolated cell, the dialog also shows the same figures over the checkpoints on measured cells, with the same minimum of 20, and the count of those checkpoints within the tolerance out of the checkpoints with a height on measured cells. With fewer than 20 it gives the count and no figure. It is not computed when the pooled figure is refused. Cells are interpolated where the scan has no ground returns, so checkpoints on measured cells are not a random share of the checkpoints, and the gap between the two figures is not a measure of interpolation error. This figure is not written to the results CSV; the `cell_height` and `eligible` columns give the rows it covers.
-- **Results CSV:** one row per checkpoint in file order; the columns are listed below. Save results CSV refuses once the terrain on screen has changed since the dialog opened, the same check Compare makes.
+- **Results CSV:** one row per checkpoint in file order; the columns are listed below. Compare and both saves refuse once the terrain on screen has changed since the dialog opened. A new terrain analysis of the same scan counts as a change, with the same settings or not. The dialog, both saves and the review package summary read the same comparison object, so their counts agree, and a save takes only the comparison made last.
 
 ## Results CSV
 
@@ -67,6 +68,37 @@ Only checkpoints whose usage is `independent` enter the accuracy figures. A usag
 | `within_tolerance` | `yes` or `no`, empty with no tolerance or no height. |
 
 Heights and differences are written to three decimals, or to one more decimal than the tolerance is written with when that is more, so a 0.125 tolerance gives four. A difference that would round to the tolerance but lies outside it is written with as many more decimals as show it outside, so −0.1501 against 0.15 is −0.1501 and not −0.150. A checkpoint with no height is never written as zero.
+
+## CSV and summary ZIP
+
+**Save CSV and summary (ZIP)** writes `checkpoint-v2.csv` and `summary.json` in one ZIP, beside the results CSV, which it does not change. Both files are UTF-8 with no byte-order mark. Before the ZIP is downloaded, the summary is checked against its schema and for figures that contradict each other, and every count is taken again from the text of the CSV; a disagreement stops the save and is shown in the dialog.
+
+`checkpoint-v2.csv` has the columns above, then:
+
+| Column | Content |
+| --- | --- |
+| `schema_version` | `2`. |
+| `row_index` | Place of the row in the file, from 0. |
+| `eligible_for_tolerance` | `yes` for an independent checkpoint inside the grid, with or without a height: the denominator of the share within the tolerance. |
+| `has_height` | `yes` when the cell has a height. |
+| `terrain_z_raw`, `terrain_minus_survey_raw` | The height and the difference as computed, unrounded, empty with no height. |
+
+`summary.json` has the fields below and no others.
+
+| Field | Content |
+| --- | --- |
+| `schemaVersion`, `methodVersion` | `2`, and the version of the method `olv.validation.checkpoint-comparison`. |
+| `comparisonId` | Made from the SHA-256 of the method version, terrain, coordinate system, unit, tolerance, uncertainty meaning and checkpoint rows. The same inputs give the same ID. |
+| `sourceId` | `sha256:` and the scan's whole-file SHA-256, or `session:` and an ID that holds only until the page is reloaded, when the scan has no whole-file SHA-256. |
+| `terrainId` | Made from the SHA-256 of the grid's heights, cell support, selection, cell size, position, coordinate system and units. |
+| `crs`, `unit`, `tolerance` | The frame of the comparison; `tolerance` is null when none was given. |
+| `counts` | `total`, `rejected`, `outside`, `otherInGrid` (inside the grid, not declared independent), `declaredInGrid`, `returnedDeclared` (with a height), `missingDeclared` (no height), `measured`, `interpolated`, `withinTolerance` (null when no share is given) and `reportedRows` (rows in the pooled figure). |
+| `toleranceStatus`, `accuracyStatus` | `reported`, `refused` or `unavailable`, with a reason code when not reported. |
+| `accuracy` | The figures pooled, per stratum and over measured cells only, or null. |
+
+The summary holds no checkpoint IDs, coordinates or differences. It holds the stratum names of the file.
+
+A review package can carry the summary when the author ticks **Checkpoint summary**; stratum names are then written as `stratum-1`, `stratum-2` and so on unless the author also ticks the names. It is offered while the terrain it was made on is on screen, and only for terrain made from one scan. One record holds at most 1 MiB. A checkpoint file with thousands of strata can go past that; the create dialog then gives the reason and leaves the summary out.
 
 ## Limitations
 

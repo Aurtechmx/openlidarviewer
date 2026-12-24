@@ -388,6 +388,20 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
     category: 'validation',
     implementation: ['src/terrain/validate/reliabilitySplit.ts'],
   },
+  'olv.validation.checkpoint-comparison': {
+    id: 'olv.validation.checkpoint-comparison',
+    version: 1,
+    name: 'Terrain against surveyed checkpoints',
+    summary:
+      'Reads the height of the terrain cell that contains each checkpoint and ' +
+      'reports terrain minus survey: RMSE, mean, median, NMAD and percentiles ' +
+      'over independent checkpoints with a height, from 20 checkpoints, pooled ' +
+      'and per stratum. A repeated ID, or one also listed with another usage, ' +
+      'gives no figure. The figures describe one terrain at those checkpoints.',
+    citation: 'Internal method. Document: docs/methods/checkpoints.md.',
+    category: 'validation',
+    implementation: ['src/validation/checkpointTerrain.ts', 'src/validation/checkpointAccuracy.ts'],
+  },
   'olv.registration.icp-planar': {
     id: 'olv.registration.icp-planar',
     version: 1,

@@ -8,12 +8,25 @@
 import { el } from './dom';
 import { openModal } from './Modal';
 import type { FindingViewChoice } from '../review/packageViews';
+import { fileSize } from '../review/packageContents';
 
 export interface DialogFinding {
   readonly id: string;
   readonly title: string;
   /** Whether the annotation recorded its own camera. */
   readonly hasCamera: boolean;
+  readonly hasNote?: boolean;
+  readonly attachments?: { readonly count: number; readonly bytes: number };
+}
+
+/** The checkpoint comparison made last, as a record the package can hold. */
+export interface DialogCheckpointSummary {
+  /** Why it cannot be included, or null when it can. */
+  readonly unavailable: string | null;
+  /** Stratum names from the checkpoint file. */
+  readonly strata: readonly string[];
+  /** The lines the recipient reads, with the stratum names or neutral ones, or why that record cannot be packaged. */
+  readonly lines: (stratumNames: boolean) => readonly string[] | { readonly refused: string };
 }
 
 export interface DialogScan {
@@ -43,6 +56,8 @@ export interface ReviewPackageDialogInput {
   readonly comparison?: { readonly before: DialogEpoch; readonly after: DialogEpoch };
   /** The image layers held, bottom first; absent when none is open. */
   readonly imageLayers?: ReadonlyArray<{ readonly name: string; readonly bytes: number }>;
+  /** Absent when no checkpoint comparison is held for the terrain on screen. */
+  readonly checkpointSummary?: DialogCheckpointSummary;
 }
 
 export interface ReviewPackageChoices {
@@ -56,6 +71,8 @@ export interface ReviewPackageChoices {
   readonly includeOtherViews: boolean;
   readonly includeComparison: boolean;
   readonly includeImageLayer: boolean;
+  /** Present when the author ticked the checkpoint summary. */
+  readonly checkpointSummary?: { readonly stratumNames: boolean };
   /** Acquisition dates the author gave (YYYY-MM-DD), or null. */
   readonly acquired: { readonly before: string | null; readonly after: string | null };
 }
@@ -64,6 +81,13 @@ const SNAPSHOT = '\u0000snapshot';
 
 /** What the packaged session carries besides findings and saved views. */
 export const PACKAGED_SESSION_NOTE = 'The saved session is included: all measurements, layer and scan file names, and the camera and display settings.';
+
+/** What the package carries about one ticked finding. */
+function carries(f: DialogFinding): string {
+  const a = f.attachments;
+  const parts = ['its position', 'its dates', ...(f.hasNote ? ['its note'] : []), ...(a && a.count > 0 ? [`${a.count === 1 ? '1 attachment' : `${a.count} attachments`} (${fileSize(a.bytes)})`] : [])];
+  return `Carries ${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}.`;
+}
 
 /**
  * How many saved views no ticked finding opens. A name held by more than one
@@ -74,11 +98,6 @@ export function otherSavedViewCount(viewNames: readonly string[], chosenNames: r
   return viewNames.length - new Set(chosenNames.filter((n) => known.has(n))).size;
 }
 
-function megabytes(bytes: number): string {
-  if (bytes < 100 * 1024) return `${Math.max(1, Math.round(bytes / 1024)).toLocaleString('en-US')} KB`;
-  return `${(bytes / (1024 * 1024)).toLocaleString('en-US', { maximumFractionDigits: 1 })} MB`;
-}
-
 function textField(label: string, value: string, placeholder = ''): { row: HTMLElement; input: HTMLInputElement } {
   const input = el('input', { type: 'text', ariaLabel: label });
   input.value = value;
@@ -86,6 +105,9 @@ function textField(label: string, value: string, placeholder = ''): { row: HTMLE
   input.maxLength = 200;
   return { row: el('label', { className: 'olv-review-dialog-field' }, [el('span', { text: label }), input]), input };
 }
+
+/** Stratum names the checkbox lists before it counts the rest. */
+const NAMES_SHOWN = 10;
 
 function check(label: string, checked: boolean, title: string): { row: HTMLElement; box: HTMLInputElement; text: HTMLElement } {
   const box = el('input', { type: 'checkbox', ariaLabel: label });
@@ -124,6 +146,7 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
         select,
         row: el('div', { className: 'olv-review-dialog-finding' }, [
           el('label', { className: 'olv-review-dialog-check', title: f.title }, [box, el('span', { text: f.title })]),
+          el('div', { className: 'olv-review-dialog-note', text: carries(f) }),
           select,
         ]),
       };
@@ -150,13 +173,13 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
     const included = d.scans.filter((s) => s.unavailable === null);
     const total = included.reduce((n, s) => n + (s.bytes ?? 0), 0);
     const scans = check(
-      included.length === 0 ? 'Scan files (none can be included)' : `Scan files (${included.length}, ${megabytes(total)})`,
+      included.length === 0 ? 'Scan files (none can be included)' : `Scan files (${included.length}, ${fileSize(total)})`,
       false,
       'Without scan files the recipient opens their own copy, which is checked against the package',
     );
     scans.box.disabled = included.length === 0;
     const images = d.imageLayers ?? [];
-    const imageBytes = megabytes(images.reduce((n, i) => n + i.bytes, 0));
+    const imageBytes = fileSize(images.reduce((n, i) => n + i.bytes, 0));
     const image = check(
       images.length === 1 ? `Image layer (${images[0]!.name}, ${imageBytes})` : `Image layers (${images.length}, ${imageBytes})`,
       false,
@@ -187,6 +210,46 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
     const beforeDate = dateField('Before scan acquired', d.comparison?.before);
     const afterDate = dateField('After scan acquired', d.comparison?.after);
     const dateOf = (i: HTMLInputElement): string | null => (/^\d{4}-\d{2}-\d{2}$/.test(i.value) ? i.value : null);
+    const cs = d.checkpointSummary;
+    const checkpoints = check('Checkpoint summary', false, 'Counts, the share within the tolerance and the accuracy figures of the checkpoint comparison made last');
+    checkpoints.row.hidden = cs === undefined;
+    checkpoints.box.disabled = !cs || cs.unavailable !== null;
+    const names = cs?.strata ?? [];
+    const more = names.length - NAMES_SHOWN;
+    const strata = check(`Include stratum names (${names.slice(0, NAMES_SHOWN).join(', ')}${more > 0 ? ` and ${more.toLocaleString('en-US')} more` : ''})`, false, 'Without this they are written as stratum-1, stratum-2 and so on');
+    strata.row.hidden = names.length === 0;
+    const checkpointLines = el('div', {});
+    const checkpointHolds = el('div', { ariaLabel: 'What the checkpoint summary holds' }, [strata.row, checkpointLines]);
+    checkpointHolds.setAttribute('role', 'region');
+    checkpointHolds.hidden = true;
+    const wantsCheckpoints = (): boolean => checkpoints.box.checked && !checkpoints.box.disabled;
+    // A box that cannot be ticked is unticked and stays enabled, so it keeps the focus and can be tried again.
+    const checkpointStatus = el('div', { className: 'olv-review-dialog-note' });
+    checkpointStatus.setAttribute('role', 'status');
+    const updateCheckpoints = (): void => {
+      let refusal = '';
+      let lines = cs && wantsCheckpoints() ? cs.lines(strata.box.checked) : [];
+      if ('refused' in lines && strata.box.checked) {
+        strata.box.checked = false;
+        refusal = `The stratum names are not included. ${lines.refused}`;
+        lines = cs!.lines(false);
+      }
+      if ('refused' in lines) {
+        checkpoints.box.checked = false;
+        refusal = `The checkpoint summary is not included. ${lines.refused}`;
+        lines = [];
+      }
+      checkpointStatus.textContent = refusal;
+      checkpointHolds.hidden = !wantsCheckpoints();
+      checkpointLines.replaceChildren(...(wantsCheckpoints()
+        ? [
+            ...lines,
+            'It holds no checkpoint file, checkpoint IDs or coordinates.',
+          ].map((text) => el('div', { className: 'olv-review-dialog-note', text }))
+        : []));
+    };
+    checkpoints.box.addEventListener('change', updateCheckpoints);
+    strata.box.addEventListener('change', updateCheckpoints);
     const scanNotes = d.scans
       .filter((s) => s.unavailable !== null)
       .map((s) => el('div', { className: 'olv-review-dialog-note', text: `${s.name}: ${s.unavailable}` }));
@@ -210,6 +273,11 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
       comparison.row,
       beforeDate.row,
       afterDate.row,
+      checkpoints.row,
+      ...(cs?.unavailable ? [el('div', { className: 'olv-review-dialog-note', text: `Checkpoint summary: ${cs.unavailable}` })] : []),
+      checkpointStatus,
+      checkpointHolds,
+      el('div', { className: 'olv-review-dialog-note', text: 'Anyone who has the package can read all of it. Check the notes, file names, attachments and pictures for anything private.' }),
     ]);
     const handle = openModal({
       title: 'Create review package',
@@ -239,6 +307,7 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
         includeOtherViews: otherCount > 0 && otherViews.box.checked,
         includeComparison: hasComparison && comparison.box.checked,
         includeImageLayer: images.length > 0 && image.box.checked,
+        ...(wantsCheckpoints() ? { checkpointSummary: { stratumNames: strata.box.checked } } : {}),
         acquired: { before: dateOf(beforeDate.input), after: dateOf(afterDate.input) },
       });
       handle.close();

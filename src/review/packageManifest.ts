@@ -6,6 +6,10 @@
  * the review was made on, and the findings and saved views a recipient can
  * open. Viewer state travels as an ordinary session file inside the package.
  *
+ * Version 2 adds a list of analysis records, each a JSON file of its own. A
+ * package with no such record is written as version 1, and version 1 is read
+ * by the same rules as before.
+ *
  * Pure: no DOM, no I/O. {@link parseReviewManifest} checks the manifest against
  * the archive's directory before anything else is read; sizes and digests
  * are checked per file when each is read.
@@ -14,15 +18,26 @@ import type { RemoteIdentity } from '../io/remoteSourceIdentity';
 import { canonicalSource, canonicalSourceIsPartial } from '../model/sourceCredit';
 import { displayEntryName, unsafeEntryName } from '../export/safeText';
 import type { ZipDirEntry } from '../io/zipRead';
+import { schemaProblem, type ClosedSchema } from '../process/closedSchema';
 
 export const REVIEW_PACKAGE_FORMAT = 'olv-review-package';
-export const REVIEW_PACKAGE_VERSION = 1;
+/** Highest manifest version read. */
+export const REVIEW_PACKAGE_VERSION = 2;
+/** Version written when the package holds no analysis record. */
+export const REVIEW_PACKAGE_BASE_VERSION = 1;
 export const REVIEW_MANIFEST_PATH = 'review.json';
 export const REVIEW_PACKAGE_EXTENSION = '.olvreview';
 /** Most image layers a package records, as many as the viewer shows at once. */
 export const REVIEW_IMAGE_LAYERS_MAX = 4;
 
-export type ReviewArtifactType = 'session' | 'report' | 'thumbnail' | 'attachment' | 'comparison' | 'source' | 'image';
+const ARTIFACT_TYPES_V1 = ['session', 'report', 'thumbnail', 'attachment', 'comparison', 'source', 'image'] as const;
+const ARTIFACT_TYPES_V2 = [...ARTIFACT_TYPES_V1, 'analysis'] as const;
+export type ReviewArtifactType = (typeof ARTIFACT_TYPES_V2)[number];
+
+/** The form of an analysis record's ID, which also names its file. */
+export const ANALYSIS_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const ANALYSIS_RECORD_MAX_BYTES = 1024 * 1024;
+const ANALYSIS_RECORDS_MAX = 500;
 
 export interface ReviewArtifact {
   /** Path inside the archive. */
@@ -88,6 +103,18 @@ export interface ReviewFinding {
   readonly attachmentsLeftOut?: readonly string[];
 }
 
+/** One analysis record of a version 2 package. The record's file repeats every field but `path`. */
+export interface ReviewAnalysisEntry {
+  readonly id: string;
+  readonly kind: string;
+  readonly version: number;
+  readonly sourceId: string;
+  readonly viewId?: string;
+  readonly findingId?: string;
+  /** `analysis/<id>.json`. */
+  readonly path: string;
+}
+
 export interface ReviewManifest {
   readonly format: typeof REVIEW_PACKAGE_FORMAT;
   readonly version: number;
@@ -106,6 +133,8 @@ export interface ReviewManifest {
   readonly comparison?: ReviewComparison;
   /** The GeoTIFF image layers, bottom first, when the author included them. A package that records one as `imageLayer` reads as a list of one. */
   readonly imageLayers?: readonly ReviewImageLayer[];
+  /** Present, with at least one entry, in version 2 only. */
+  readonly analysisRecords?: readonly ReviewAnalysisEntry[];
   readonly artifacts: readonly ReviewArtifact[];
 }
 
@@ -147,6 +176,61 @@ function parseMeasurement(m: unknown): ReviewMeasurement | null {
 const str = (v: unknown, max = TEXT_MAX): v is string => typeof v === 'string' && v.length <= max;
 const strArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => str(x));
 
+const ANALYSIS_ENTRY: ClosedSchema = {
+  type: 'record',
+  optional: ['viewId', 'findingId'],
+  fields: {
+    id: { type: 'text', pattern: ANALYSIS_ID },
+    kind: { type: 'text', pattern: ANALYSIS_ID },
+    version: { type: 'number', integer: true, min: 1 },
+    sourceId: { type: 'text', max: 100 },
+    viewId: { type: 'text', max: 100 },
+    findingId: { type: 'text', max: 100 },
+    path: { type: 'text', max: 500 },
+  },
+};
+
+/** The analysis entries of a version 2 manifest, each checked against the artifacts, scans, views and findings it names. */
+function parseAnalysisEntries(
+  raw: unknown,
+  known: { readonly artifacts: readonly ReviewArtifact[]; readonly sourceIds: ReadonlySet<string>; readonly viewIds: ReadonlySet<string>; readonly findings: readonly ReviewFinding[] },
+  fail: (problem: string) => void,
+): ReviewAnalysisEntry[] {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > ANALYSIS_RECORDS_MAX) {
+    fail(`A format 2 package lists 1 to ${ANALYSIS_RECORDS_MAX} analysis records.`);
+    return [];
+  }
+  const files = new Map(known.artifacts.filter((a) => a.type === 'analysis').map((a) => [a.path, a]));
+  const findings = new Map(known.findings.map((f) => [f.id, f]));
+  const out = new Map<string, ReviewAnalysisEntry>();
+  for (const e of raw as unknown[]) {
+    const bad = schemaProblem(ANALYSIS_ENTRY, e, 'An analysis record entry');
+    if (bad) {
+      fail(`${bad}.`);
+      continue;
+    }
+    const entry = e as ReviewAnalysisEntry;
+    const what = `The analysis record "${entry.id}"`;
+    if (out.has(entry.id)) fail(`${what} is listed twice.`);
+    out.set(entry.id, entry);
+    const file = files.get(entry.path);
+    if (entry.path !== `analysis/${entry.id}.json`) fail(`${what} has another path than its ID gives.`);
+    else if (!file) fail(`${what} does not point to a packaged analysis file.`);
+    else if (file.mediaType !== 'application/json') fail(`${what} is not a JSON file.`);
+    else if (file.bytes > ANALYSIS_RECORD_MAX_BYTES) fail(`${what} is over 1 MiB.`);
+    if (!known.sourceIds.has(entry.sourceId)) fail(`${what} names an unknown source.`);
+    if (entry.viewId !== undefined && !known.viewIds.has(entry.viewId)) fail(`${what} names an unknown view.`);
+    if (entry.findingId !== undefined) {
+      const f = findings.get(entry.findingId);
+      if (!f) fail(`${what} names an unknown finding.`);
+      else if (f.sourceId !== undefined && f.sourceId !== entry.sourceId) fail(`${what} names another source than its finding.`);
+    }
+  }
+  const listed = new Set([...out.values()].map((e) => e.path));
+  for (const path of files.keys()) if (!listed.has(path)) fail(`"${path}" is an analysis file that no record lists.`);
+  return [...out.values()];
+}
+
 /**
  * Check a parsed `review.json` against the archive directory. Returns the
  * typed manifest, or every problem found so the message can name them.
@@ -157,9 +241,10 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
   if (!isObj(raw) || raw.format !== REVIEW_PACKAGE_FORMAT) return { ok: false, problems: ['This is not an OLV review package.'] };
   if (typeof raw.version !== 'number' || !Number.isInteger(raw.version)) return { ok: false, problems: ['The package has no format version.'] };
   if (raw.version > REVIEW_PACKAGE_VERSION) {
-    return { ok: false, problems: [`The package was made by a newer OLV (format ${raw.version}); this version reads format ${REVIEW_PACKAGE_VERSION}.`] };
+    return { ok: false, problems: [`The package was made by a newer OLV (format ${raw.version}); this version reads formats ${REVIEW_PACKAGE_BASE_VERSION} to ${REVIEW_PACKAGE_VERSION}.`] };
   }
   if (raw.version < 1) return { ok: false, problems: ['The package format version is not valid.'] };
+  const artifactTypes: readonly string[] = raw.version === REVIEW_PACKAGE_BASE_VERSION ? ARTIFACT_TYPES_V1 : ARTIFACT_TYPES_V2;
 
   if (!str(raw.title, 300)) fail('The package title is missing.');
   if (!str(raw.createdAt, 40) || Number.isNaN(Date.parse(raw.createdAt))) fail('The creation time is missing or not a date.');
@@ -189,7 +274,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
       fail(`The artifact path "${displayEntryName(a.path)}" is not allowed.`);
       continue;
     }
-    if (!['session', 'report', 'thumbnail', 'attachment', 'comparison', 'source', 'image'].includes(a.type)) {
+    if (!artifactTypes.includes(a.type)) {
       fail(`"${a.path}" has an unknown type.`);
       continue;
     }
@@ -352,6 +437,10 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
     }
   }
 
+  const analysisRecords = raw.version === REVIEW_PACKAGE_BASE_VERSION
+    ? []
+    : parseAnalysisEntries(raw.analysisRecords, { artifacts, sourceIds, viewIds, findings }, fail);
+
   if (problems.length > 0) return { ok: false, problems };
   return {
     ok: true,
@@ -369,6 +458,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
       findings,
       ...(comparison ? { comparison } : {}),
       ...(imageLayers.length > 0 ? { imageLayers } : {}),
+      ...(analysisRecords.length > 0 ? { analysisRecords } : {}),
       artifacts,
     },
   };

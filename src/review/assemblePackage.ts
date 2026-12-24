@@ -14,10 +14,11 @@ import { parseSession, sessionReopenProblem } from '../io/session';
 import type { AttachmentRef } from '../model/annotationAttachments';
 import type { RemoteIdentity } from '../io/remoteSourceIdentity';
 import type { PackageFile, PackageScan, ReviewPackageInput } from './buildPackage';
-import type { ReviewComparison, ReviewManifest, ReviewMeasurement, ReviewView } from './packageManifest';
+import type { ReviewAnalysisEntry, ReviewComparison, ReviewManifest, ReviewMeasurement, ReviewView } from './packageManifest';
 import { planAttachmentFiles, attachmentSlug } from './packageAttachments';
 import { planPackageViews, type FindingViewChoice } from './packageViews';
 import type { ComparisonSection } from './packageComparison';
+import { analysisRecordFile, type AnalysisRecord } from './analysisRecords';
 
 export interface AssembleSource {
   /** The scan's stable layer id; annotations name their scan by it. */
@@ -55,6 +56,8 @@ export interface AssembleInput {
   readonly comparison?: { readonly section: ComparisonSection; readonly beforeSourceId: string; readonly afterSourceId: string };
   /** The GeoTIFF image layers' files, read in full, and their opacity, bottom first. */
   readonly imageLayers?: ReadonlyArray<{ readonly name: string; readonly bytes: Uint8Array; readonly opacity: number }>;
+  /** Structured records the author ticked. One that names a finding gets the view that finding opens. */
+  readonly analysis?: readonly AnalysisRecord[];
   readonly signal?: AbortSignal;
 }
 
@@ -170,6 +173,19 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
     imageLayers.push({ path, name: il.name, opacity: Math.min(1, Math.max(0, il.opacity)) });
   }
 
+  const analysisRecords: ReviewAnalysisEntry[] = [];
+  for (const r of a.analysis ?? []) {
+    const finding = r.findingId === undefined ? null : planned.findings.find((f) => f.id === r.findingId);
+    const missing = !known.has(r.sourceId) ? 'scan' : finding === undefined ? 'finding' : null;
+    if (missing) {
+      notes.push(`The ${r.kind.replace(/-/g, ' ')} record ${r.id} is left out: its ${missing} is not in the package.`);
+      continue;
+    }
+    const { entry, file } = analysisRecordFile(finding?.viewId ? { ...r, viewId: finding.viewId } : r);
+    files.push(file);
+    analysisRecords.push(entry);
+  }
+
   const scans: PackageScan[] = [];
   const taken = new Set<string>();
   const sources = a.sources.map((s) => ({
@@ -207,6 +223,7 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
       }),
       ...(comparison ? { comparison } : {}),
       ...(imageLayers.length > 0 ? { imageLayers } : {}),
+      ...(analysisRecords.length > 0 ? { analysisRecords } : {}),
     },
     notes,
   };

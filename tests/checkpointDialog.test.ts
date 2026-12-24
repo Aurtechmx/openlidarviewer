@@ -171,3 +171,46 @@ describe('checkpoint refusal lines', () => {
     expect(texts[REASONS.indexOf('unknown-usage')]).toBe('No accuracy figure: a line with an independent checkpoint ID states a usage that cannot be read (x).');
   });
 });
+
+describe('the declared count and the share', () => {
+  const gap: CheckpointGrid = { ...mixed, z: new Float32Array([0, 1, NaN, 3]), coverage: new Uint8Array([2, 1, 0, 2]) };
+  const over = (rows: CheckpointRow[], tolerance: number | null): string[] => {
+    const samples = sampleCheckpoints(gap, { x: 0, y: 0, z: 0 }, rows, tolerance);
+    return checkpointSummaryLines(summariseCheckpoints(samples, tolerance, 'unknown'), tolerance, 'm');
+  };
+  const missing = row('gap', 5, 15, 0);
+
+  it('gives the figure and no share when only a checkpoint with no height is disputed', () => {
+    const lines = over([...mixedRows(20, 0), missing, { ...missing, usage: 'control', usageText: 'control' }], 0.15);
+    expect(lines[1]).toBe('Checkpoints declared independent on the terrain: 21. With a height: 20. Over a cell with no height: 1.');
+    expect(lines[2]).toBe('No share within the tolerance: an independent checkpoint ID is also listed as control, registration, parameter tuning or manual correction (gap).');
+    expect(lines[3]).toMatch(/^Terrain minus survey over 20 checkpoints: RMSE 0\.100 m/);
+    expect(lines.some((l) => l.startsWith('Within'))).toBe(false);
+  });
+
+  it('leaves out the measured-cell share with it', () => {
+    const lines = over([...mixedRows(24, 2), missing, missing], 0.15);
+    expect(lines.some((l) => l.startsWith('Terrain minus survey over the 24 checkpoints on measured cells only'))).toBe(true);
+    expect(lines.some((l) => l.startsWith('Within'))).toBe(false);
+  });
+
+  it('gives both reasons when the two differ', () => {
+    const x = row('x', 5, 5, 0);
+    const lines = over([...mixedRows(20, 0), x, x, missing, { ...missing, usage: null, usageText: 'mystery' }], 0.15);
+    expect(lines.slice(2)).toEqual([
+      'No share within the tolerance: a line with an independent checkpoint ID states a usage that cannot be read (gap).',
+      'No accuracy figure: checkpoint IDs repeat (x).',
+    ]);
+  });
+
+  it('gives no share of zero checkpoints', () => {
+    expect(over([], 0.15).some((l) => l.startsWith('Within'))).toBe(false);
+  });
+
+  it('says how many count as within only through the rounding of the heights', () => {
+    const rows = [row('p', 5, 5, 99.85)];
+    const samples = sampleCheckpoints(mixed, { x: 0, y: 0, z: 100 }, rows, 0.15);
+    expect(checkpointSummaryLines(summariseCheckpoints(samples, 0.15, 'unknown'), 0.15, 'm')[2])
+      .toBe('Within ±0.15 m: 1 of the 1 independent checkpoints on the terrain. 1 of these is past the tolerance only by the rounding of the heights and counts as within it.');
+  });
+});

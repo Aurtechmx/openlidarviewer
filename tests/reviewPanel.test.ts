@@ -11,6 +11,9 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { FakeEl, findContaining } from './support/measurePanelDom';
 import type { ReviewManifest } from '../src/review/packageManifest';
 import type { ComparisonSummary } from '../src/review/packageComparison';
+import type { ReviewPanelOptions } from '../src/ui/reviewPanel';
+import { analysisRecordFile } from '../src/review/analysisRecords';
+import { checkpointRecord, terrainFindingRecord, zoneRecord } from './helpers/analysisRecords';
 
 beforeAll(() => {
   const g = globalThis as unknown as Record<string, unknown>;
@@ -54,7 +57,7 @@ function manifest(extra: Partial<ReviewManifest> = {}): ReviewManifest {
   };
 }
 
-async function make(opts: { mode?: 'preview' | 'review'; failed?: { path: string; message: string }[]; comparison?: ComparisonSummary | null; m?: ReviewManifest } = {}) {
+async function make(opts: { mode?: 'preview' | 'review'; failed?: { path: string; message: string }[]; comparison?: ComparisonSummary | null; m?: ReviewManifest; analysis?: ReviewPanelOptions['analysis']; formatOne?: readonly string[] } = {}) {
   const { createReviewPanel } = await import('../src/ui/reviewPanel');
   const calls: string[] = [];
   const p = createReviewPanel({
@@ -63,6 +66,8 @@ async function make(opts: { mode?: 'preview' | 'review'; failed?: { path: string
     mode: opts.mode ?? 'review',
     failedFiles: opts.failed ?? [],
     comparison: opts.comparison ?? null,
+    ...(opts.analysis ? { analysis: opts.analysis } : {}),
+    ...(opts.formatOne ? { formatOne: { omitted: opts.formatOne, download: () => calls.push('format 1') } } : {}),
     imageUrl: async () => null,
     openArtifact: (path) => calls.push(`open ${path}`),
     openIncludedScan: (id) => calls.push(`scan ${id}`),
@@ -177,5 +182,64 @@ describe('review panel', () => {
     const { root: degrees } = await make({ comparison: { ...comparison, coverage: { ...comparison.coverage, comparableAreaM2: null, cellSizeM: null } } });
     expect(findContaining(degrees, '80.0% of 1,000 cells. The quantities apply to these cells only.')).toBeTruthy();
     expect(findContaining(degrees, ' m.')).toBeFalsy();
+  });
+});
+
+describe('analysis records in the panel', () => {
+  const read = (r: Parameters<typeof analysisRecordFile>[0]) => ({ entry: analysisRecordFile(r).entry, record: r, problem: null });
+  const withRecords = (): ReviewManifest => manifest({
+    version: 2,
+    sources: [{ id: 's1', name: 'north.laz', sha256: sha('a') }],
+    views: [{ id: 'v1', title: 'Gap view', sourceIds: ['s1'], sessionView: 0 }],
+    findings: [{ id: 'ann-1', title: 'Gap', sourceId: 's1', viewId: 'v1', attachments: [] }],
+  });
+
+  it('shows all three kinds as archived, with their scan and finding, and offers no action on them', async () => {
+    const { root, buttons } = await make({ m: withRecords(), analysis: [terrainFindingRecord(), checkpointRecord(), zoneRecord()].map(read) });
+    const t = root.textContent;
+    expect(t).toContain('Analysis records (archived)');
+    expect(t).toContain('They describe analyses run before the package was made. They are not recomputed from an open scan.');
+    for (const label of ['Terrain finding', 'Checkpoint summary', 'Zone summary']) expect(t).toContain(label);
+    expect(t).toContain('Scan: north.laz. Finding: Gap. Saved view: Gap view.');
+    expect(t).toContain('Within ±0.15 m: 20 of 21.');
+    const { buttons: without } = await make({ m: withRecords() });
+    expect(buttons().map((b) => b.textContent)).toEqual(without().map((b) => b.textContent));
+  });
+
+  it('names a refused record with its reason and shows the others', async () => {
+    const { root } = await make({ m: withRecords(), analysis: [{ entry: read(zoneRecord()).entry, record: null, problem: 'The record is not valid: x.' }, read(checkpointRecord())] });
+    expect(root.textContent).toContain('Not shown. The record is not valid: x.');
+    expect(root.textContent).not.toContain('Cells selected by their centre');
+    expect(root.textContent).toContain('Within ±0.15 m: 20 of 21.');
+  });
+
+  it('has no such section in a package without records', async () => {
+    expect((await make()).root.textContent).not.toContain('Analysis records');
+  });
+
+  it('offers the author a format 1 copy and lists what it leaves out', async () => {
+    const { root, button, calls } = await make({ mode: 'preview', m: withRecords(), analysis: [read(checkpointRecord())], formatOne: ['Checkpoint summary (north.laz)'] });
+    expect(root.textContent).toContain('An OLV that reads format 1 only cannot open this package. The format 1 copy leaves out: Checkpoint summary (north.laz).');
+    button('Download format 1 copy')!.click();
+    expect(calls).toEqual(['format 1']);
+    expect((await make({ mode: 'preview' })).button('Download format 1 copy')).toBeUndefined();
+  });
+});
+
+describe('what the preview says the package contains', () => {
+  it('lists each file with its size, the notes, positions and dates, and a caution', async () => {
+    const { root } = await make({ mode: 'preview' });
+    const t = root.textContent;
+    expect(t).toContain('In this package');
+    expect(t).toContain('Saved session (1 KB): positions of findings and measurements, layer and scan file names, camera and display settings, and the dates each finding was made and changed.');
+    expect(t).toContain('Report: scan-report.pdf (1 KB)');
+    expect(t).toContain('Attachment: photo.png (1 KB)');
+    expect(t).toContain('Notes on 1 finding.');
+    expect(t).toContain('The date the package was made.');
+    expect(t).toContain('Anyone who has the file can read all of it. Check the notes, file names, attachments and pictures for anything private before you send it.');
+  });
+
+  it('is not shown to the recipient', async () => {
+    expect((await make()).root.textContent).not.toContain('In this package');
   });
 });

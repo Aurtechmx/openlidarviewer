@@ -525,38 +525,11 @@ function resolveReference(c: Checkpoint): ResolvedReference {
 }
 
 /**
- * Pooled and stratified accuracy over independent checkpoints.
- *
- * Refuses before it computes anything: leakage first, then sample size. A
- * refusal returns no partial statistics, because a partially-computed accuracy
- * figure is the thing most likely to be quoted out of context.
+ * Why a set of checkpoint lines cannot be shown to be independent, or null: a
+ * usage that cannot be read, then a usage that is not independent, then a
+ * repeated ID.
  */
-export function checkpointAccuracy(
-  checkpoints: readonly Checkpoint[],
-  options: CheckpointOptions,
-): CheckpointResult {
-  const { minSample } = options;
-  if (!Number.isInteger(minSample) || minSample < 1) {
-    return refuse('invalid-min-sample', `minSample must be an integer >= 1, got ${minSample}`);
-  }
-  // The per-stratum floor decides which strata are REPORTED, so it is a
-  // statistical parameter of the same kind and gets the same guard. Only the
-  // pooled floor was checked, and a fractional or negative per-stratum floor
-  // silently admitted one-point strata whose RMSE is its own residual.
-  if (
-    options.minStratumSample !== undefined
-    && (!Number.isInteger(options.minStratumSample) || options.minStratumSample < 1)
-  ) {
-    return refuse(
-      'invalid-min-sample',
-      `minStratumSample must be an integer >= 1, got ${options.minStratumSample}`,
-    );
-  }
-  const ciZ = options.ciZ ?? DEFAULT_CI_Z;
-  if (!Number.isFinite(ciZ) || ciZ <= 0) {
-    return refuse('invalid-ci-z', `ciZ must be finite and > 0, got ${ciZ}`);
-  }
-
+export function independenceRefusal(checkpoints: ReadonlyArray<Pick<Checkpoint, 'id' | 'usage'>>): CheckpointRefusal | null {
   // Checked before leakage, because leakage cannot be decided over a usage this
   // module cannot read. Treating an unrecognised usage as independent is the
   // failure mode that matters: 'Control' with a capital C would pass the leakage
@@ -599,6 +572,44 @@ export function checkpointAccuracy(
       duplicates,
     );
   }
+  return null;
+}
+
+/**
+ * Pooled and stratified accuracy over independent checkpoints.
+ *
+ * Refuses before it computes anything: leakage first, then sample size. A
+ * refusal returns no partial statistics, because a partially-computed accuracy
+ * figure is the thing most likely to be quoted out of context.
+ */
+export function checkpointAccuracy(
+  checkpoints: readonly Checkpoint[],
+  options: CheckpointOptions,
+): CheckpointResult {
+  const { minSample } = options;
+  if (!Number.isInteger(minSample) || minSample < 1) {
+    return refuse('invalid-min-sample', `minSample must be an integer >= 1, got ${minSample}`);
+  }
+  // The per-stratum floor decides which strata are REPORTED, so it is a
+  // statistical parameter of the same kind and gets the same guard. Only the
+  // pooled floor was checked, and a fractional or negative per-stratum floor
+  // silently admitted one-point strata whose RMSE is its own residual.
+  if (
+    options.minStratumSample !== undefined
+    && (!Number.isInteger(options.minStratumSample) || options.minStratumSample < 1)
+  ) {
+    return refuse(
+      'invalid-min-sample',
+      `minStratumSample must be an integer >= 1, got ${options.minStratumSample}`,
+    );
+  }
+  const ciZ = options.ciZ ?? DEFAULT_CI_Z;
+  if (!Number.isFinite(ciZ) || ciZ <= 0) {
+    return refuse('invalid-ci-z', `ciZ must be finite and > 0, got ${ciZ}`);
+  }
+
+  const dependent = independenceRefusal(checkpoints);
+  if (dependent) return dependent;
 
   // A stated sigma that is negative or non-finite is refused rather than used.
   // Every consumer of sigma squares it, so -0.5 and 0.5 produce the same

@@ -6,9 +6,11 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { guessCheckpointColumns, mapCheckpointRows, readCheckpointTable, readUsage, type CheckpointRow, type CheckpointTable } from '../src/validation/checkpointCsv';
-import { checkpointResultsCsv, differenceText, resultsCsvDecimals, sampleCheckpoints, summariseCheckpoints, CHECKPOINT_MIN_SAMPLE, type CheckpointGrid, type CheckpointSample } from '../src/validation/checkpointTerrain';
+import { checkpointResultsCsv, compareCheckpoints, differenceText, resultsCsvDecimals, sampleCheckpoints, summariseCheckpoints, CHECKPOINT_MIN_SAMPLE, type CheckpointGrid, type CheckpointSample } from '../src/validation/checkpointTerrain';
 import { rasterizeDtm } from '../src/terrain/ground/rasterizeDtm';
 import type { TerrainPoint } from '../src/terrain/TerrainContracts';
+import { checkpointRow, fixtureGrid, fixtureRows, FIXTURE_ORIGIN } from './helpers/checkpointFixture';
+import { createHash } from 'node:crypto';
 import { measureCheckpoints, readGround as readCoconinoGround, readMatched, PATHS as COCONINO } from './coconinoMeasurement';
 
 const table = (text: string): CheckpointTable => {
@@ -526,5 +528,145 @@ describe('figures over checkpoints on measured cells', () => {
       '2,i0,500013.5,4100022.5,121,independent,,returned,123.000,2.000,interpolated,yes,no,insufficient,no',
       '',
     ]);
+  });
+});
+
+describe('one comparison and its sets of rows', () => {
+  const compare = (rows: readonly CheckpointRow[], tolerance: number | null = 0.15, g: CheckpointGrid = fixtureGrid(), origin = FIXTURE_ORIGIN) =>
+    compareCheckpoints(g, origin, rows, tolerance, 'unknown');
+  const upTo = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
+
+  it('holds 21 declared, 20 returned, 20 within and 20 reported rows, by their place in the file', () => {
+    const { rowSets, summary } = compare(fixtureRows());
+    expect(rowSets.declaredInGrid).toEqual(upTo(21));
+    expect(rowSets.returnedDeclared).toEqual(upTo(20));
+    expect(rowSets.withinTolerance).toEqual(upTo(20));
+    expect(rowSets.reported).toEqual(upTo(20));
+    expect(summary).toMatchObject({ eligible: 21, returned: 20, nodata: 1, withinTolerance: 20, toleranceDispute: null });
+  });
+
+  it('writes the same results CSV bytes for that file as before the comparison held its sets', () => {
+    const c = compare(fixtureRows());
+    const csv = checkpointResultsCsv(c.samples, c.summary, resultsCsvDecimals(0.15));
+    expect(createHash('sha256').update(csv).digest('hex')).toBe('d4d7a92492acdfc3810377a194dfbbfaaebcf8cbd77a3bad848f82d8d0a4f317');
+  });
+
+  it('cannot be changed after it is made', () => {
+    const c = compare(fixtureRows());
+    const open: string[] = [];
+    const walk = (o: unknown, at: string): void => {
+      if (typeof o !== 'object' || o === null) return;
+      if (!Object.isFrozen(o)) open.push(at);
+      for (const [k, v] of Object.entries(o)) walk(v, `${at}.${k}`);
+    };
+    const coverage = new Uint8Array(21).fill(2);
+    coverage[0] = 1;
+    const measuredOnly = compareCheckpoints({ ...fixtureGrid(), coverage }, FIXTURE_ORIGIN, [...fixtureRows(), checkpointRow('w', 1.4)], 0.15, 'unknown');
+    expect(measuredOnly.summary.measuredOnly?.status).toBe('reported');
+    const refused = compare([...fixtureRows(), checkpointRow('v3', 3.5)]);
+    expect(refused.summary.toleranceDispute?.offendingIds).toEqual(['v3']);
+    for (const [what, made] of [['reported', c], ['measured', measuredOnly], ['refused', refused]] as const) walk(made, what);
+    expect(open).toEqual([]);
+    const mine = fixtureRows();
+    compare(mine);
+    expect(Object.isFrozen(mine[0])).toBe(false);
+  });
+
+  it('gives the same results CSV after a view of its rows is filtered and sorted', () => {
+    const c = compare(fixtureRows());
+    const csv = () => checkpointResultsCsv(c.samples, c.summary, resultsCsvDecimals(c.tolerance));
+    const before = csv();
+    const view = c.samples.filter((s) => s.status === 'returned').sort((a, b) => b.row.x - a.row.x);
+    expect(view.map((s) => s.row.id).slice(0, 2)).toEqual(['v19', 'v18']);
+    expect(csv()).toBe(before);
+    expect(() => (c.samples as CheckpointSample[]).sort((a, b) => b.row.x - a.row.x)).toThrow(TypeError);
+  });
+
+  it.each([[0.1501, false], [-0.1501, false], [0.15, true], [-0.15, true]])('decides a difference of %s before rounding', (difference, inside) => {
+    const c = compare([checkpointRow('p', 0.5, 99 - difference)]);
+    expect(c.rowSets.withinTolerance).toEqual(inside ? [0] : []);
+    expect(c.summary.withinTolerance).toBe(inside ? 1 : 0);
+  });
+
+  it('counts a boundary checkpoint that rounding alone puts past the tolerance, and says how many there are', () => {
+    const g: CheckpointGrid = { ...fixtureGrid(), z: new Float32Array(21).fill(0) };
+    const c = compareCheckpoints(g, { x: 0, y: 0, z: 100 }, [checkpointRow('p', 0.5, 99.85)], 0.15, 'unknown');
+    expect(Math.abs(c.samples[0]!.difference!)).toBeGreaterThan(0.15);
+    expect(c.summary).toMatchObject({ withinTolerance: 1, withinByRounding: 1 });
+    expect(compare(fixtureRows()).summary.withinByRounding).toBe(0);
+  });
+
+  it('gives the same sets at survey-scale origins', () => {
+    const origin = { x: 500000.3, y: 4100000.7, z: 1234.5 };
+    const rows = Array.from({ length: 21 }, (_, i) => checkpointRow(`v${i}`, origin.x + i + 0.5, 99 + origin.z, { y: origin.y + 0.5 }));
+    const { rowSets } = compare(rows, 0.15, fixtureGrid(), origin);
+    expect([rowSets.declaredInGrid, rowSets.returnedDeclared, rowSets.withinTolerance, rowSets.reported].map((s) => s?.length)).toEqual([21, 20, 20, 20]);
+  });
+
+  it('has no within-tolerance set without a tolerance', () => {
+    const c = compare(fixtureRows(), null);
+    expect(c.rowSets.withinTolerance).toBeNull();
+    expect(c.summary.withinTolerance).toBeNull();
+    expect(c.rowSets.reported).toHaveLength(20);
+  });
+
+  it('reports no rows at 19 returned and all of them at 20', () => {
+    const c = compare(fixtureRows().slice(1));
+    expect(c.rowSets.returnedDeclared).toHaveLength(19);
+    expect(c.rowSets.reported).toEqual([]);
+    expect(c.summary.accuracy).toMatchObject({ status: 'refused', reason: 'insufficient' });
+    expect(c.summary).toMatchObject({ toleranceDispute: null, withinTolerance: 19 });
+    expect(compare(fixtureRows()).rowSets.reported).toHaveLength(20);
+  });
+
+  it('keeps a cell outside the selection in the declared set and out of the returned one', () => {
+    const selection = new Uint8Array(21).fill(1);
+    selection[3] = 0;
+    const c = compare(fixtureRows(), 0.15, { ...fixtureGrid(), selection });
+    expect(c.rowSets.declaredInGrid).toHaveLength(21);
+    expect(c.rowSets.returnedDeclared).not.toContain(3);
+    expect(c.samples[3]).toMatchObject({ status: 'nodata', terrainZ: null, difference: null });
+  });
+
+  const conflicts: Array<[string, Partial<CheckpointRow>, string]> = [
+    ['as control', { usage: 'control', usageText: 'control' }, 'leakage'],
+    ['again as independent', {}, 'duplicate-id'],
+    ['with a usage that cannot be read', { usage: null, usageText: 'mystery' }, 'unknown-usage'],
+  ];
+  it.each(conflicts)('disputes both sets when a returned ID is listed %s, and keeps each observation', (_how, over, reason) => {
+    const c = compare([...fixtureRows(), checkpointRow('v4', 4.5, 99, { line: 23, ...over })]);
+    expect(c.summary.toleranceDispute).toMatchObject({ reason, offendingIds: ['v4'] });
+    expect(c.summary.accuracy).toMatchObject({ status: 'refused', reason });
+    expect(c.rowSets.reported).toEqual([]);
+    expect(c.samples[4]).toMatchObject({ difference: 0, withinTolerance: true });
+    expect(c.samples[21]).toMatchObject({ status: 'returned', difference: 0 });
+  });
+
+  it.each(conflicts)('disputes only the declared set when the ID with no height is listed %s', (_how, over, reason) => {
+    // The other line of v20 is over the same cell, so neither line has a height.
+    const c = compare([...fixtureRows(), checkpointRow('v20', 20.5, 99, { line: 23, ...over })]);
+    expect(c.summary.toleranceDispute).toMatchObject({ reason, offendingIds: ['v20'] });
+    expect(c.summary.accuracy.status).toBe('reported');
+    expect(c.rowSets.reported).toEqual(upTo(20));
+  });
+
+  it.each([
+    ['outside the terrain', checkpointRow('v20', 400, 99, { usage: 'control', usageText: 'control' }), 'leakage'],
+    ['on a line that could not be read', checkpointRow('v20', NaN, 99, { problem: 'X is not a number' }), 'duplicate-id'],
+  ])('sees a line %s that shares a declared ID', (_what, extra, reason) => {
+    expect(compare([...fixtureRows(), extra]).summary.toleranceDispute?.reason).toBe(reason);
+  });
+
+  it('names an unreadable usage before a control listing, and that before a repeat', () => {
+    const repeat = checkpointRow('v20', 20.5);
+    const control = checkpointRow('v20', 20.5, 99, { usage: 'control', usageText: 'control' });
+    const unread = checkpointRow('v20', 20.5, 99, { usage: null, usageText: '?' });
+    const reason = (...extra: CheckpointRow[]) => compare([...fixtureRows(), ...extra]).summary.toleranceDispute?.reason;
+    expect([reason(repeat, control, unread), reason(repeat, control), reason(repeat)]).toEqual(['unknown-usage', 'leakage', 'duplicate-id']);
+  });
+
+  it('is not disputed by a conflict between lines that are not declared independent on the terrain', () => {
+    const c = compare([...fixtureRows(), checkpointRow('c1', 1.5, 99, { usage: 'control', usageText: 'control' }), checkpointRow('c1', 400)]);
+    expect(c.summary.toleranceDispute).toBeNull();
   });
 });

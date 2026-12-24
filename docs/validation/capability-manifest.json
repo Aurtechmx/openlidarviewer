@@ -498,15 +498,17 @@
         "src/validation/checkpointCsv.ts",
         "src/validation/checkpointTerrain.ts",
         "src/validation/checkpointAccuracy.ts",
+        "src/validation/checkpointExport.ts",
         "src/ui/checkpointDialog.ts",
-        "src/app/checkpointWiring.ts"
+        "src/app/checkpointWiring.ts",
+        "src/app/heldCheckpointComparison.ts"
       ],
       "claims": [],
       "uiLabel": {
         "file": "src/app/actions/analysisActions.ts",
         "text": "Compare with checkpoints"
       },
-      "note": "Method: docs/methods/checkpoints.md. Tests: tests/checkpointAccuracy.test.ts, tests/checkpointTerrain.test.ts, tests/checkpointDialog.test.ts, tests/checkpointWiring.test.ts, tests/independentCheckpointHarness.test.ts. No claim register entry backs it yet."
+      "note": "Method: docs/methods/checkpoints.md. Tests: tests/checkpointAccuracy.test.ts, tests/checkpointTerrain.test.ts, tests/checkpointDialog.test.ts, tests/checkpointWiring.test.ts, tests/checkpointExport.test.ts, tests/independentCheckpointHarness.test.ts, tests/e2e/checkpointFlow.spec.ts. No claim register entry backs it yet."
     },
     {
       "id": "review-packages",
@@ -516,14 +518,15 @@
         "src/review",
         "src/ui/reviewPackageDialog.ts",
         "src/ui/reviewPanel.ts",
-        "src/app/reviewPackageWiring.ts"
+        "src/app/reviewPackageWiring.ts",
+        "src/app/checkpointSummaryRecord.ts"
       ],
       "claims": [],
       "uiLabel": {
         "file": "src/ui/actionNames.ts",
         "text": "Create review package"
       },
-      "note": "Format and use: docs/usage.md (Review packages). Tests: tests/reviewPackageManifest.test.ts, tests/reviewPackageAssemble.test.ts, tests/reviewPackageRoundTrip.test.ts, tests/reviewPackageOpenFlow.test.ts, tests/reviewPanel.test.ts. The manifest carries a format version, and a package made by a newer format version is refused. No claim register entry backs it yet."
+      "note": "Format and use: docs/usage.md (Review packages). Tests: tests/reviewPackageManifest.test.ts, tests/reviewPackageAssemble.test.ts, tests/reviewPackageRoundTrip.test.ts, tests/reviewPackageOpenFlow.test.ts, tests/reviewPanel.test.ts, tests/analysisRecords.test.ts, tests/reviewPackageAnalysis.test.ts, tests/e2e/reviewRecords.spec.ts. The manifest carries a format version, and a package made by a newer format version is refused. Format 2 adds analysis records; the app writes checkpoint summaries, and reads terrain findings and zone summaries it does not write. No claim register entry backs it yet."
     },
     {
       "id": "image-layer",

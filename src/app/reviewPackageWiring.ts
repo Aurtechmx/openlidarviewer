@@ -16,7 +16,8 @@ import { sha256Hex, type HeldDifference } from './comparePair';
 import type { ReportFinding } from '../render/measure/reportManifest';
 import type { ReviewMeasurement } from '../review/packageManifest';
 import { assembleReviewPackage, type AssembleSource } from '../review/assemblePackage';
-import { buildReviewPackage } from '../review/buildPackage';
+import { buildReviewPackage, formatOneCopy } from '../review/buildPackage';
+import { readAnalysisRecord, type AnalysisRecord } from '../review/analysisRecords';
 import { openReviewPackage, ReviewPackageError, type OpenedReviewPackage } from '../review/openPackage';
 import { buildComparisonSection, parseComparisonSummary, type ComparisonSummary } from '../review/packageComparison';
 import { parseSession } from '../io/session';
@@ -27,9 +28,11 @@ import { triggerDownload } from '../io/download';
 import { imageThumbnail } from '../model/annotationAttachments';
 import { openReviewPackageDialog } from '../ui/reviewPackageDialog';
 import { spanDays, type ScanTime } from '../terrain/change/acquisitionOrder';
-import { createReviewPanel, type ReviewPanel } from '../ui/reviewPanel';
+import { createReviewPanel, type PanelAnalysisRecord, type ReviewPanel } from '../ui/reviewPanel';
 import { openAttachmentBlob } from '../ui/attachmentViewer';
 import { REVIEW_PACKAGE_EXTENSION } from '../io/sessionFile';
+import { heldCheckpointComparison } from './heldCheckpointComparison';
+import { checkpointSummaryOffer } from './checkpointSummaryRecord';
 
 export interface ReviewShell {
   readonly viewer: Viewer;
@@ -149,10 +152,14 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
   const order = heldPair?.comparison?.acquisitionOrder;
   const recordedOf = (t: ScanTime | undefined) => (t?.ok ? { recorded: { days: spanDays(t.span), loadedOnly: t.span.loadedOnly } } : {});
   const heldImages = (await shell.imageLayer?.held().catch(() => [])) ?? [];
+  const heldCheckpoints = heldCheckpointComparison();
+  const checkpointSource = heldCheckpoints?.layerId ? shell.stableIdFor(heldCheckpoints.layerId) ?? heldCheckpoints.layerId : null;
+  const checkpoints = heldCheckpoints ? checkpointSummaryOffer(heldCheckpoints, sources.find((s) => s.id === checkpointSource)?.id ?? null) : null;
   const choices = await openReviewPackageDialog({
+    ...(checkpoints ? { checkpointSummary: { unavailable: checkpoints.unavailable, strata: checkpoints.strata, lines: checkpoints.lines } } : {}),
     ...(heldImages.length > 0 ? { imageLayers: heldImages.map((h) => ({ name: h.file.name, bytes: h.file.size })) } : {}),
     title: sources[0]?.name ? `Review of ${sources[0].name}` : 'Review package',
-    findings: session.annotations.map((a) => ({ id: a.id, title: a.title, hasCamera: !!a.cameraState })),
+    findings: session.annotations.map((a) => ({ id: a.id, title: a.title, hasCamera: !!a.cameraState, ...(a.note ? { hasNote: true } : {}), ...(a.attachments?.length ? { attachments: { count: a.attachments.length, bytes: a.attachments.reduce((n, x) => n + x.bytes, 0) } } : {}) })),
     viewNames: session.views.map((v) => v.name),
     scans: sources.map((s) => ({
       name: s.name,
@@ -210,6 +217,12 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
     }
     const imageLayers: Array<{ name: string; bytes: Uint8Array; opacity: number }> = [];
     for (const h of choices.includeImageLayer ? heldImages : []) imageLayers.push({ name: h.file.name, bytes: await bytesOf(h.file), opacity: h.opacity });
+    const analysis: AnalysisRecord[] = [];
+    let checkpointNote: string | null = null;
+    if (choices.checkpointSummary && checkpoints) {
+      if (heldCheckpointComparison() === heldCheckpoints) analysis.push(checkpoints.record(choices.checkpointSummary.stratumNames));
+      else checkpointNote = 'The checkpoint summary is left out: the terrain on screen changed, or the checkpoints were compared again.';
+    }
     const id = __BUILD_IDENTITY__;
     const assembled = await assembleReviewPackage({
       title: choices.title,
@@ -227,11 +240,28 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
       measurements,
       ...(comparison ? { comparison } : {}),
       ...(imageLayers.length > 0 ? { imageLayers } : {}),
+      ...(analysis.length > 0 ? { analysis } : {}),
     });
     const built = await buildReviewPackage(assembled.input);
     const fileName = `${fileStem(choices.title)}${REVIEW_PACKAGE_EXTENSION}`;
     const opened = await openReviewPackage(built.blob, fileName);
-    await showPanel(shell, opened, 'preview', assembled.notes, () => triggerDownload(built.blob, fileName));
+    const copy = assembled.input.analysisRecords ? formatOneCopy(assembled.input) : null;
+    await showPanel(shell, opened, 'preview', checkpointNote ? [...assembled.notes, checkpointNote] : assembled.notes, {
+      download: () => triggerDownload(built.blob, fileName),
+      ...(copy
+        ? {
+            formatOne: {
+              omitted: copy.omitted,
+              download: (signal) => {
+                void buildReviewPackage(copy.input, { signal }).then(
+                  ({ blob }) => { if (!signal.aborted) triggerDownload(blob, `${fileStem(choices.title)}-format-1${REVIEW_PACKAGE_EXTENSION}`); },
+                  (e: unknown) => { if (!signal.aborted) shell.toast(`The format 1 copy could not be made: ${e instanceof Error ? e.message : String(e)}`); },
+                );
+              },
+            },
+          }
+        : {}),
+    });
   } catch (e) {
     shell.toast(`The review package could not be made: ${e instanceof Error ? e.message : String(e)}`);
   } finally {
@@ -249,10 +279,16 @@ export async function openReviewPackageFile(file: File, shell: ReviewShell): Pro
     shell.toast(msg);
     return;
   }
-  await showPanel(shell, opened, 'review', [], undefined);
+  await showPanel(shell, opened, 'review', [], {});
 }
 
-async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'preview' | 'review', notes: readonly string[], download: (() => void) | undefined): Promise<void> {
+/** The files the author can save from the preview. The signal aborts when the panel closes. */
+interface PreviewSaves {
+  readonly download?: () => void;
+  readonly formatOne?: { readonly omitted: readonly string[]; readonly download: (signal: AbortSignal) => void };
+}
+
+async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'preview' | 'review', notes: readonly string[], { download, formatOne }: PreviewSaves): Promise<void> {
   closePanel();
   const m = pkg.manifest;
   const abort = new AbortController();
@@ -310,6 +346,18 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
   if (comparisonUnreadable && m.comparison) {
     failedFiles.push({ path: m.comparison.summary, message: 'The comparison summary is not in the expected form.' });
     failed.add(m.comparison.summary);
+  }
+
+  const analysis: PanelAnalysisRecord[] = [];
+  for (const entry of m.analysisRecords ?? []) {
+    const bytes = await read(entry.path);
+    if (abort.signal.aborted) return;
+    if (!bytes) {
+      analysis.push({ entry, record: null, problem: readFailure.get(entry.path)?.message ?? 'The file could not be read.' });
+      continue;
+    }
+    const r = readAnalysisRecord(entry, bytes);
+    analysis.push(r.ok ? { entry, record: r.record, problem: null } : { entry, record: null, problem: r.message });
   }
 
   let restored = false;
@@ -434,6 +482,8 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     failedFiles,
     notes,
     comparison,
+    ...(analysis.length > 0 ? { analysis } : {}),
+    ...(formatOne ? { formatOne: { omitted: formatOne.omitted, download: () => formatOne.download(abort.signal) } } : {}),
     imageUrl: async (path) => {
       const b = await read(path);
       // A closed panel has revoked its URLs; one made now would never be revoked.
