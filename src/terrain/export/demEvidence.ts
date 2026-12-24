@@ -218,7 +218,7 @@ export function edgeDistanceSteps(coverage: ArrayLike<number>, cols: number, row
       }
     };
     if (r > 0) visit(i - cols);
-    if (r < rows - 1) visit(i + cols);
+    if (r < rows - 1) visit((r + 1) * cols + c);
     if (c > 0) visit(i - 1);
     if (c < cols - 1) visit(i + 1);
   }

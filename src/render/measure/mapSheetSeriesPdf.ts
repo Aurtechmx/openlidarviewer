@@ -629,7 +629,7 @@ class SeriesPainter {
     }));
     const whole = rooms.find((r) => r.all.length <= r.room);
     if (whole) return { panel: whole.panel, top: whole.top, lines: whole.all, cut: false };
-    const best = rooms.reduce((a, b) => (b.room > a.room ? b : a));
+    const best = rooms.reduce((a, b) => (b.room > a.room ? b : a), rooms[0]!);
     // Two lines are kept for the reference to the annex.
     return { panel: best.panel, top: best.top, lines: best.all.slice(0, Math.max(0, best.room + reserve - 2)), cut: true };
   }

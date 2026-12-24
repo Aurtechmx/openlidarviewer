@@ -1,5 +1,5 @@
 /** LandXML texts for the survey point tests. */
-export const LANDXML_12 = 'http://www.landxml.org/schema/LandXML-1.2';
+export const LANDXML_12 = 'http://www.landxml.org/schema/LandXML-1.2'; // NOSONAR S5332: the name of a namespace, never opened
 
 /** The two points of the method document. */
 export const TWO_POINTS = '<CgPoint name="P17">3210000.25 512345.75 82.125</CgPoint>\n  <CgPoint name="CTRL1">3210001.50 512350.00 82.500</CgPoint>';

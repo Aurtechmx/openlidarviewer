@@ -167,6 +167,17 @@ describe('a failure keeps its kind across the worker', () => {
   });
 });
 
+it('the worker answers messages that state its own origin or none, and no other', async () => {
+  const worker = await eptBinaryFakeWorker();
+  for (const [requestId, origin] of ['', 'https://viewer.test', 'https://other.test', ''].entries()) {
+    worker.origin = origin;
+    worker.postMessage({ type: 'decode', requestId, ...job(10) });
+    await settle();
+  }
+  expect(worker.posted.map((m) => m.requestId)).toEqual([0, 1, 2, 3]);
+  expect(worker.replies.map((r) => r.type)).toEqual(['decoded', 'decoded', 'decoded']);
+});
+
 describe('the dispatch policy', () => {
   it('ships with the worker off, whatever the size', () => {
     expect(EPT_BINARY_DISPATCH).toMatchObject({ version: 1, worker: false });

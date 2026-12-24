@@ -160,7 +160,7 @@ describe('what is refused', () => {
 describe('limits', () => {
   it('reads nesting to the limit and refuses one level more before parsing', () => {
     // The outer object is level 1, so `n` lists reach level n + 1.
-    const nested = (n: number): string => JSON.stringify(polygon()).replace('{', `{"x":${'['.repeat(n)}${']'.repeat(n)},`);
+    const nested = (n: number): string => `{"x":${'['.repeat(n)}${']'.repeat(n)},${JSON.stringify(polygon()).slice(1)}`;
     expect(read(nested(BOUNDARY_MAX_DEPTH - 1)).ring).toHaveLength(4);
     const parse = vi.spyOn(JSON, 'parse');
     const r = refused(nested(BOUNDARY_MAX_DEPTH));

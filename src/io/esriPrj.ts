@@ -31,7 +31,9 @@ export function crsFromPrj(text: string): CrsInfo | { readonly refusal: string }
   if (root?.end == null) return crsFromWkt(text);
   let vertical: { readonly node: WktNode; readonly wkt: string } | null = null;
   let rest = text.slice(root.end).replaceAll('\0', '').trim();
-  for (let count = 1; rest !== ''; count++) {
+  let count = 0;
+  while (rest !== '') {
+    count++;
     const next = rest.replace(/^,\s*/, '');
     const node = count > MAX_TRAILING ? null : parseWkt(next);
     // METADATA gives the area of use, which defines nothing.

@@ -15,19 +15,22 @@ export interface FakeWorker extends WorkerLike {
   /** Deliver the messages held back while `hold` was set. */
   flush(): void;
   hold: boolean;
+  /** The origin its messages state. A page's own worker messages state none. */
+  origin: string;
   /** Change a reply before the page sees it. */
   alter?: (reply: Record<string, unknown>) => Record<string, unknown>;
 }
 
 interface Scope {
-  onmessage: ((event: { data: unknown }) => void) | null;
+  readonly location: { readonly origin: string };
+  onmessage: ((event: { data: unknown; origin: string }) => void) | null;
   postMessage: (message: unknown, transfer?: ArrayBuffer[]) => void;
 }
 
 let sequence = 0;
 
 export async function eptBinaryFakeWorker(): Promise<FakeWorker> {
-  const scope: Scope = { onmessage: null, postMessage: () => {} };
+  const scope: Scope = { location: { origin: 'https://viewer.test' }, onmessage: null, postMessage: () => {} };
   const globals = globalThis as unknown as { self: unknown };
   const before = globals.self;
   globals.self = scope;
@@ -42,12 +45,13 @@ export async function eptBinaryFakeWorker(): Promise<FakeWorker> {
     replies: [],
     terminated: false,
     hold: false,
+    origin: '',
     onmessage: null,
     onerror: null,
     postMessage(message, transfer = []) {
       const copy = structuredClone(message, { transfer });
       worker.posted.push(copy as FakeWorker['posted'][number]);
-      const deliver = (): void => { if (!worker.terminated) scope.onmessage?.({ data: copy }); };
+      const deliver = (): void => { if (!worker.terminated) scope.onmessage?.({ data: copy, origin: worker.origin }); };
       // A cancel overtakes a decode still held back, as it does in a busy worker.
       if (worker.hold && (copy as { type: string }).type === 'decode') held.push(deliver);
       else setTimeout(deliver, 0);

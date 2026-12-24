@@ -18,7 +18,7 @@
 import { decodeXmlBytes, readXmlEvents, XML_NS, XML_STRETCH, XmlRefusal, type XmlAttribute, type XmlLimits, type XmlRefusalCode } from '../io/strictXml';
 import { MAX_CHECKPOINT_ROWS } from './checkpointCsv';
 
-export const LANDXML_NS = 'http://www.landxml.org/schema/LandXML-1.2';
+export const LANDXML_NS = 'http://www.landxml.org/schema/LandXML-1.2'; // NOSONAR S5332: the name of a namespace, never opened
 const XSI_NS = 'http://www.w3.org/2001/XMLSchema-instance';
 
 /** Largest file read. */

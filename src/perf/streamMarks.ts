@@ -36,7 +36,7 @@ interface Job {
 export class StreamMarks implements StreamMarkSink {
   private readonly _now: () => number;
   /** Held weakly: a recorder never keeps a node, request or mesh alive. */
-  private _jobs = new WeakMap<object, Job>();
+  private readonly _jobs = new WeakMap<object, Job>();
   private _marks: StreamMark[] = [];
   private _nextId = 1;
   private _dropped = 0;

@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { unzipSync } from 'fflate';
 import { test, expect, type BrowserContext, type Page, type Request } from '@playwright/test';
 import { COPC_FIXTURE } from './streamingFixtures';
 import { assignScanCrs, closeScanFromDock, dropDenseGridUtmLas, dropTinyPly, firePaletteAction, useAdvancedInspector, waitForLoadIdle } from './helpers';
+import { readZipDirectory, readZipEntry } from '../../src/io/zipRead';
 
 /**
  * Find surveys for this area, against a catalogue served by the test. Every
@@ -441,9 +441,10 @@ test('the signed address stays out of the console, the page, its storage, and th
   await dialog.getByRole('button', { name: 'Create package' }).click();
   const preview = page.locator('.olv-review-panel');
   await expect(preview).toContainText('Preview of', { timeout: 60_000 });
-  const entries = unzipSync(new Uint8Array(await save(() => preview.getByRole('button', { name: /^Download/ }).click())));
-  expect(Object.keys(entries)).toContain('review.json');
-  for (const [name, bytes] of Object.entries(entries)) kept[`review package ${name}`] = Buffer.from(bytes).toString('latin1');
+  const zip = new Blob([new Uint8Array(await save(() => preview.getByRole('button', { name: /^Download/ }).click()))]);
+  const entries = await readZipDirectory(zip);
+  expect(entries.map((e) => e.name)).toContain('review.json');
+  for (const e of entries) kept[`review package ${e.name}`] = Buffer.from(await readZipEntry(zip, e)).toString('latin1');
 
   await firePaletteAction(page, 'Session log', 'Session log');
   kept.page = await page.content();

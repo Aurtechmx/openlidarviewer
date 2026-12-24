@@ -104,10 +104,11 @@ function label(bands: AttentionBands, mask: Uint8Array, labels: Int32Array, cols
     for (let head = 0; head < tail; head++) {
       const i = queue[head]!;
       const c = i % cols;
-      if (i >= cols) visit(i - cols);
+      const r = (i - c) / cols;
+      if (r > 0) visit(i - cols);
       if (c > 0) visit(i - 1);
       if (c < cols - 1) visit(i + 1);
-      if (i < (rows - 1) * cols) visit(i + cols);
+      if (r < rows - 1) visit((r + 1) * cols + c);
     }
   }
   return count;

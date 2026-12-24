@@ -60,6 +60,7 @@ const XMLNS_NS = 'http://www.w3.org/2000/xmlns/';
 
 const NAME_START = ':A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD\\u{10000}-\\u{EFFFF}';
 const NAME = new RegExp(`[${NAME_START}][${NAME_START}\\-.0-9\\u00B7\\u0300-\\u036F\\u203F\\u2040]*`, 'uy');
+const STARTS_NAME = new RegExp(`^[${NAME_START}]`, 'u');
 const SPACE = /[ \t\r\n]+/y;
 /** Characters XML 1.0 does not allow anywhere. */
 const FORBIDDEN = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u;
@@ -155,7 +156,7 @@ export function* readXmlEvents(text: string, limits: XmlLimits): Generator<XmlEv
     if (full === '') malformed('a name is missing');
     if (full.length > XML_STRETCH) refuse('xml.limit', `a name is longer than ${XML_STRETCH.toLocaleString('en-US')} characters.`, from);
     const parts = full.split(':');
-    if (parts.length > 2 || parts.some((p) => p === '' || /^[-.0-9\u00B7\u0300-\u036F\u203F\u2040]/.test(p))) malformed(`"${short(full)}" is not a name with one namespace prefix at most`, from);
+    if (parts.length > 2 || parts.some((p) => !STARTS_NAME.test(p))) malformed(`"${short(full)}" is not a name with one namespace prefix at most`, from);
     return parts.length === 2 ? [parts[0]!, parts[1]!] : ['', full];
   };
   const decode = (raw: string, place: number): string => {

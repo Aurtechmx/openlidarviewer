@@ -16,6 +16,8 @@ const cancelled = new CancelledRequestSet();
 const epochNow = (): number => performance.timeOrigin + performance.now();
 
 ctx.onmessage = (event: MessageEvent<EptBinaryInMessage>): void => {
+  // A message from the page that made this worker states no origin, or the page's own.
+  if (event.origin && event.origin !== ctx.location.origin) return;
   const msg = event.data;
   if (msg.type === 'cancel') {
     cancelled.add(msg.requestId);
