@@ -65,4 +65,5 @@ import './99y6g-lit-run-card.css'; // Run card for a running analysis (emblem, t
 import './99y6g-lit-shelf.css'; // Results shelf rows, the measure result card, the Clip box card, the streaming panel's quiet actions and the navigation toggle in the step-track look.
 import './99y7-reading-space.css'; // Room around explanatory text: gaps between paragraphs and groups, and a readable line length for prose.
 import './99y8-information-loss.css'; // Information loss block: the changes of a conversion per file, in the batch converter and the Export tab.
+import './99y8-image-windows.css'; // Image layers drawn in windows: the row's status line and Retry, and the web address dialog.
 import './99z-forced-colors.css'; // Windows High Contrast / forced-colors — the final override block.

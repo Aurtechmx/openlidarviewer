@@ -433,6 +433,19 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
     expect(img.rgba[3]).toBe(255);
   });
 
+  it('says whether the image is stored in tiles, and refuses a source that ends early', async () => {
+    const px = Uint8Array.from({ length: 32 * 32 }, (_, i) => i % 200);
+    const image = { width: 32, height: 32, pixels: px, spp: 1, photometric: 1 };
+    const tiled = await tiff([{ ...image, tile: 16 }]);
+    expect((await readGeoTiffInfo(tiled)).tiled).toBe(true);
+    const strips = await tiff([image]);
+    expect((await readGeoTiffInfo(strips)).tiled).toBe(false);
+    const slice = tiled.slice.bind(tiled);
+    const info = await readGeoTiffInfo(tiled);
+    tiled.slice = (a = 0, b = 0) => slice(a, b - a === 256 ? b - 1 : b);
+    await expect(decodeGeoTiff(tiled, info)).rejects.toThrow('ended before all the data');
+  });
+
   it('uses an alpha sample', async () => {
     const p = new Uint8Array(W * H * 4).map((_, i) => (i % 4 === 3 ? (i >> 2) & 255 : 100));
     const blob = await tiff([{ width: W, height: H, pixels: p, spp: 4, photometric: 2, extraSamples: [2], compression: 8 }]);

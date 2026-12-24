@@ -268,8 +268,9 @@ applies. It is refused with the reason when it needs a datum transformation OLV
 does not carry (NAD27 or CGCS2000 against another datum; NAD83 against NAD83(2011); NAD83, NAD83(2011) or GDA94
 against any datum other than WGS 84 and, for GDA94, GDA2020) or when the
 transform fails. Up to four image layers are
-shown at once, each from an image of at most 33,554,432 pixels and 8192 pixels
-a side, and together they hold at most 67,108,864 decoded pixels, reprojected
+shown at once. Each is drawn whole up to 33,554,432 pixels and 8192 pixels a
+side, or in windows when the file is tiled and in the scan's CRS, or comes from
+a web address. Together they hold at most 67,108,864 decoded pixels, reprojected
 copies counted. A layer whose copy reprojected for a new scan CRS would pass
 that is hidden with the reason. A layer opened in the scan's CRS and decoded
 above 8,388,608 pixels is not reprojected when the scan's CRS changes; remove
@@ -280,6 +281,14 @@ the pixels at its edge, and those values count in the stretch. The image file
 is not stored in a session, and a review package carries it only up to 512 MiB.
 See
 [supported-formats.md](supported-formats.md#geotiff-image-layer).
+
+An image drawn in windows is not reprojected. Its reads, windows and textures
+share 128 MiB with the other images drawn that way, so the resolution can be
+coarser than the screen could show, and a large file without overviews is not
+drawn until the view is close enough. An exported picture holds the windows
+loaded for the view. A remote image needs a host that answers byte-range
+requests and lets the site read Content-Range. It is not stored in a session or
+a review package.
 
 A flight path CSV, up to 1,000,000 rows, must already be in the active scan's
 coordinate system and units; nothing is converted. Rows are joined in file order

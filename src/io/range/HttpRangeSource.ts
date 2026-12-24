@@ -57,6 +57,11 @@ export interface HttpRangeSourceOptions {
   maxRetries?: number;
   /** Base backoff before the first retry, ms. Default {@link DEFAULT_RETRY_BASE_MS}. */
   retryBaseMs?: number;
+  /**
+   * Refuse a 206 whose `Content-Range` the page cannot read, rather than rely on
+   * its length alone. Default false.
+   */
+  requireContentRange?: boolean;
   /** Replacement `fetch` — production callers omit this; tests inject a fake. */
   fetchImpl?: typeof fetch;
   /** PRNG in `[0, 1)`; tests inject a deterministic version for jitter. */
@@ -81,6 +86,7 @@ export class HttpRangeSource implements RangeSource {
   private readonly _requestTimeoutMs: number;
   private readonly _maxRetries: number;
   private readonly _retryBaseMs: number;
+  private readonly _requireContentRange: boolean;
   private readonly _fetch: typeof fetch;
   private readonly _random: () => number;
   private readonly _sleep: (ms: number) => Promise<void>;
@@ -118,6 +124,7 @@ export class HttpRangeSource implements RangeSource {
     this._requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     this._maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
     this._retryBaseMs = options.retryBaseMs ?? DEFAULT_RETRY_BASE_MS;
+    this._requireContentRange = options.requireContentRange ?? false;
     this._fetch = options.fetchImpl ?? ((...args) => fetch(...args));
     this._random = options.random ?? Math.random;
     this._sleep =
@@ -131,6 +138,11 @@ export class HttpRangeSource implements RangeSource {
   /** The strong `ETag` pinned at probe time, or null when the server sent none or a weak one. */
   strongEtag(): string | null {
     return this._etagIsStrong ? this._etag : null;
+  }
+
+  /** True when the server gave an ETag or a modification date to check later reads against. */
+  hasVersion(): boolean {
+    return this._etag !== null || this._lastModified !== null;
   }
 
   kind(): RangeSourceKind {
@@ -273,6 +285,7 @@ export class HttpRangeSource implements RangeSource {
       throw new RangeReadError(
         response.status >= 500 ? 'server-error' : 'transport',
         `Range read returned an unexpected status ${response.status}`,
+        response.status,
       );
     }
     // Content-Range validation. A 206 normally carries a Content-Range
@@ -293,6 +306,13 @@ export class HttpRangeSource implements RangeSource {
     // before. When Content-Range is absent the exact-length check IS the only
     // integrity guard, so it stays; when present, it still bounds the read.
     if (contentRange === null) {
+      if (this._requireContentRange) {
+        cancelResponseBody(response);
+        throw new RangeReadError(
+          'range-unsupported',
+          'The host does not let this page read the Content-Range header, so the bytes it returns cannot be checked. It needs Content-Range in its CORS Access-Control-Expose-Headers.',
+        );
+      }
       // No Content-Range to read a total from, so identity rests on the
       // validators (ETag / Last-Modified) alone here. The bounded read then
       // enforces the exact requested length.
@@ -526,6 +546,7 @@ export class HttpRangeSource implements RangeSource {
       lastError = new RangeReadError(
         response.status >= 500 ? 'server-error' : 'transport',
         `Server returned ${response.status} for ${sanitizeUrlForDisplay(this._url)}`,
+        response.status,
       );
       if (attempt < this._maxRetries) {
         await this._sleepWithJitter(attempt);

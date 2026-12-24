@@ -60,4 +60,33 @@ describe('image layer row position', () => {
     row.setPosition(3, 3);
     expect(findContaining(root, 'Image layer 3 of 3 · 2 × 2 px, reprojected')).toBeTruthy();
   });
+
+  it('has a status line and Retry for an image drawn in windows, and says why Restretch is off', async () => {
+    const { buildImageLayerRow } = await import('../src/ui/imageLayerRow');
+    const noop = () => undefined;
+    const asked: string[] = [];
+    const row = buildImageLayerRow({
+      name: 'big.tif', detail: '9,000 × 9,000 px', onVisible: noop, onOpacity: noop, onFit: noop, onRemove: noop,
+      windows: { onRetry: () => asked.push('retry'), onRestretch: () => asked.push('restretch') },
+    });
+    const root = row.element as unknown as FakeEl;
+    const byText = (text: string): FakeEl => root.querySelectorAll('button').find((b) => b.textContent === text)!;
+    const [retry, restretch] = [byText('Retry') as FakeEl & { hidden?: boolean }, byText('Restretch')];
+    expect(retry.hidden).toBe(true);
+    row.setWindows({ text: 'Loading the image for this view.', failed: false });
+    const status = root.querySelector('.olv-image-layer-status')!;
+    expect(status.getAttribute('role')).toBe('status');
+    expect(status.textContent).toBe('Loading the image for this view.');
+    row.setWindows({ text: '1 of 4 windows in view could not be read and are hatched.', failed: true });
+    expect(retry.hidden).toBe(false);
+    retry.click();
+    expect(restretch.disabled).toBe(false);
+    restretch.click();
+    expect(asked).toEqual(['retry', 'restretch']);
+    row.setState({ placed: false, reason: 'No scan is open.', visible: true, opacity: 1 });
+    expect(restretch.disabled).toBe(true);
+    expect(restretch.title).toBe('The image is not shown over the scan');
+    row.setState({ placed: true, reason: null, visible: false, opacity: 1 });
+    expect(restretch.title).toBe('Show the image to stretch it');
+  });
 });

@@ -13,7 +13,9 @@
  * images (overviews) are listed so a caller can decode one within a pixel
  * budget.
  *
- * No DOM. Reads from a Blob in ranges.
+ * No DOM. Reads from a Blob in ranges. The directory, block, mask and display
+ * steps are exported for `rasterWindow.ts`, which reads windows of an image over
+ * any range source; both paths run the same code.
  */
 import { crsFromGeoTiff, type CrsInfo } from './crs';
 
@@ -56,6 +58,8 @@ export interface GeoTiffInfo {
   /** True when the transform rotates or shears the image. */
   readonly rotated: boolean;
   readonly crs: CrsInfo | null;
+  /** True when the full-resolution image is stored in tiles, false when it is in strips. */
+  readonly tiled: boolean;
   /** Full resolution first, then reduced-resolution images by decreasing size. */
   readonly images: readonly GeoTiffImageInfo[];
 }
@@ -75,19 +79,32 @@ export interface DecodedImage {
 
 // ── Byte access ─────────────────────────────────────────────────────────────
 
-class Reader {
-  private readonly blob: Blob;
-  constructor(blob: Blob) {
-    this.blob = blob;
+/** Where the reader takes its bytes from. `read` returns exactly the bytes asked for, or fewer when the source ends early. */
+export interface TiffBytes {
+  readonly size: number;
+  read(offset: number, length: number, signal?: AbortSignal): Promise<Uint8Array>;
+}
+
+const blobBytes = (blob: Blob): TiffBytes => ({
+  size: blob.size,
+  read: async (offset, length) => new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer()),
+});
+
+export class TiffReader {
+  private readonly source: TiffBytes;
+  constructor(source: TiffBytes) {
+    this.source = source;
   }
   get size(): number {
-    return this.blob.size;
+    return this.source.size;
   }
-  async bytes(offset: number, length: number): Promise<Uint8Array> {
-    if (offset < 0 || length < 0 || offset + length > this.blob.size) {
+  async bytes(offset: number, length: number, signal?: AbortSignal): Promise<Uint8Array> {
+    if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 0 || offset + length > this.size) {
       throw new GeoTiffError('The file refers to data past its end; it is truncated or damaged.');
     }
-    return new Uint8Array(await this.blob.slice(offset, offset + length).arrayBuffer());
+    const got = await this.source.read(offset, length, signal);
+    if (got.length !== length) throw new GeoTiffError('The file ended before all the data asked for was read.');
+    return got;
   }
 }
 
@@ -100,7 +117,7 @@ interface Entry {
   readonly bytes: Uint8Array;
 }
 
-type Ifd = Map<number, Entry>;
+export type Ifd = Map<number, Entry>;
 
 interface Layout {
   readonly le: boolean;
@@ -166,13 +183,13 @@ const MAX_METADATA_BYTES = 256 * 1024 * 1024;
 /** Largest strip or tile, stored or decompressed, read from a mask that is reduced onto an overview. */
 const MAX_MASK_BLOCK_BYTES = 64 * 1024 * 1024;
 
-async function readIfds(r: Reader): Promise<{ layout: Layout; ifds: Ifd[] }> {
-  const head = await r.bytes(0, Math.min(16, r.size));
+async function readIfds(r: TiffReader, signal?: AbortSignal): Promise<{ layout: Layout; ifds: Ifd[] }> {
+  const head = await r.bytes(0, Math.min(16, r.size), signal);
   if (head.length < 8) throw new GeoTiffError('The file is too short to be a TIFF.');
   const order = String.fromCharCode(head[0]!, head[1]!);
   if (order !== 'II' && order !== 'MM') throw new GeoTiffError('The file is not a TIFF.');
   const le = order === 'II';
-  const hv = new DataView(head.buffer);
+  const hv = new DataView(head.buffer, head.byteOffset, head.byteLength);
   const version = hv.getUint16(2, le);
   let big: boolean;
   let next: number;
@@ -192,14 +209,15 @@ async function readIfds(r: Reader): Promise<{ layout: Layout; ifds: Ifd[] }> {
   while (next !== 0) {
     if (seen.has(next) || ifds.length >= MAX_IFDS) throw new GeoTiffError('The TIFF directory chain loops or is too long.');
     seen.add(next);
-    const cntBytes = await r.bytes(next, big ? 8 : 2);
-    const cv = new DataView(cntBytes.buffer);
+    signal?.throwIfAborted();
+    const cntBytes = await r.bytes(next, big ? 8 : 2, signal);
+    const cv = new DataView(cntBytes.buffer, cntBytes.byteOffset, cntBytes.byteLength);
     const n = big ? Number(cv.getBigUint64(0, le)) : cv.getUint16(0, le);
     if (n > MAX_ENTRIES) throw new GeoTiffError('A TIFF directory has too many entries.');
     const entrySize = big ? 20 : 12;
     const start = next + (big ? 8 : 2);
-    const block = await r.bytes(start, n * entrySize + (big ? 8 : 4));
-    const bv = new DataView(block.buffer);
+    const block = await r.bytes(start, n * entrySize + (big ? 8 : 4), signal);
+    const bv = new DataView(block.buffer, block.byteOffset, block.byteLength);
     const ifd: Ifd = new Map();
     const seenTags = new Set<number>();
     for (let i = 0; i < n; i++) {
@@ -221,7 +239,7 @@ async function readIfds(r: Reader): Promise<{ layout: Layout; ifds: Ifd[] }> {
         loaded += size;
         if (loaded > MAX_METADATA_BYTES) throw new GeoTiffError('The TIFF metadata is too large.');
         const off = big ? Number(bv.getBigUint64(p + 12, le)) : bv.getUint32(p + 8, le);
-        bytes = await r.bytes(off, size);
+        bytes = await r.bytes(off, size, signal);
       }
       ifd.set(tag, { tag, type, count, bytes });
     }
@@ -319,7 +337,7 @@ function transformOf(ifd: Ifd, le: boolean): Affine | null {
   return t;
 }
 
-interface ImageIfd {
+export interface ImageIfd {
   readonly ifd: Ifd;
   readonly index: number;
   readonly width: number;
@@ -339,12 +357,26 @@ function classify(ifds: Ifd[], le: boolean): ImageIfd[] {
   });
 }
 
+/** The parsed directory chain of one file. */
+export interface TiffDirectory {
+  readonly le: boolean;
+  readonly images: readonly ImageIfd[];
+  readonly info: GeoTiffInfo;
+}
+
 /** Read the structure, georeferencing and CRS without decoding pixels. */
 export async function readGeoTiffInfo(blob: Blob): Promise<GeoTiffInfo> {
-  const r = new Reader(blob);
-  const { layout, ifds } = await readIfds(r);
-  const { le, big } = layout;
-  const all = classify(ifds, le);
+  return (await readTiffDirectory(new TiffReader(blobBytes(blob)))).info;
+}
+
+/** Read the directory chain once: every image in the file and what it says about itself. */
+export async function readTiffDirectory(r: TiffReader, signal?: AbortSignal): Promise<TiffDirectory> {
+  const { layout, ifds } = await readIfds(r, signal);
+  const all = classify(ifds, layout.le);
+  return { le: layout.le, images: all, info: infoOf(layout, all) };
+}
+
+function infoOf({ le, big }: Layout, all: readonly ImageIfd[]): GeoTiffInfo {
   const main = all[0]!;
   const ifd = main.ifd;
   checkSupported(ifd, le);
@@ -380,11 +412,12 @@ export async function readGeoTiffInfo(blob: Blob): Promise<GeoTiffInfo> {
     transform,
     rotated: transform !== null && (transform.b !== 0 || transform.d !== 0),
     crs,
+    tiled: ifd.has(T.TileWidth),
     images: [main, ...overviews].map((i) => ({ width: i.width, height: i.height, ifd: i.index })),
   };
 }
 
-function checkSupported(ifd: Ifd, le: boolean): void {
+export function checkSupported(ifd: Ifd, le: boolean): void {
   const bits = nums(ifd, T.BitsPerSample, le) ?? [1];
   const fmt = nums(ifd, T.SampleFormat, le) ?? [1];
   const comp = num(ifd, T.Compression, le, 1);
@@ -556,9 +589,20 @@ export function lzwDecode(input: Uint8Array, expected: number): Uint8Array {
   return op === expected ? out : out.subarray(0, op);
 }
 
+/** Bytes of a stored Deflate block handed to the decompressor at a time. */
+const INFLATE_PIECE = 64 * 1024;
+
 async function inflate(input: Uint8Array, expected: number): Promise<Uint8Array> {
   if (typeof DecompressionStream === 'undefined') throw new GeoTiffError('This browser cannot unpack Deflate data.');
-  const stream = new Blob([input as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream('deflate'));
+  let at = 0;
+  // Handed over in pieces of the block as read, so the stored block is not copied whole.
+  const pieces = new ReadableStream<Uint8Array<ArrayBuffer>>({
+    pull: (to) => {
+      if (at >= input.length) return to.close();
+      to.enqueue((input as Uint8Array<ArrayBuffer>).subarray(at, (at += INFLATE_PIECE)));
+    },
+  });
+  const stream = pieces.pipeThrough(new DecompressionStream('deflate'));
   const reader = stream.getReader();
   const out = new Uint8Array(expected);
   let n = 0;
@@ -580,16 +624,19 @@ async function inflate(input: Uint8Array, expected: number): Promise<Uint8Array>
 
 // ── Decoding ────────────────────────────────────────────────────────────────
 
-interface Blocks {
+export interface Blocks {
   readonly offsets: number[];
   readonly counts: number[];
   readonly bw: number;
   readonly bh: number;
   readonly across: number;
   readonly tiled: boolean;
+  /** TIFF Compression of the blocks. */
+  readonly compression: number;
 }
 
-function blocksOf(ifd: Ifd, le: boolean, width: number, height: number): Blocks {
+export function blocksOf(ifd: Ifd, le: boolean, width: number, height: number): Blocks {
+  const compression = num(ifd, T.Compression, le, 1);
   const tw = ifd.get(T.TileWidth);
   if (tw) {
     const bw = num(ifd, T.TileWidth, le);
@@ -597,13 +644,13 @@ function blocksOf(ifd: Ifd, le: boolean, width: number, height: number): Blocks 
     const offsets = nums(ifd, T.TileOffsets, le);
     const counts = nums(ifd, T.TileByteCounts, le);
     if (!offsets || !counts || bw <= 0 || bh <= 0) throw new GeoTiffError('The tiled image lacks its tile table.');
-    return { offsets, counts, bw, bh, across: Math.ceil(width / bw), tiled: true };
+    return { offsets, counts, bw, bh, across: Math.ceil(width / bw), tiled: true, compression };
   }
   const rows = Math.min(num(ifd, T.RowsPerStrip, le, height), height);
   const offsets = nums(ifd, T.StripOffsets, le);
   const counts = nums(ifd, T.StripByteCounts, le);
   if (!offsets || !counts || rows <= 0) throw new GeoTiffError('The image lacks its strip table.');
-  return { offsets, counts, bw: width, bh: rows, across: 1, tiled: false };
+  return { offsets, counts, bw: width, bh: rows, across: 1, tiled: false, compression };
 }
 
 /** Decodes one complete JPEG or WebP image to RGBA. */
@@ -706,9 +753,10 @@ function undoPredictor3(data: Uint8Array, rowBytes: number, spp: number, bps: nu
  * One strip or tile, decompressed to `expected` bytes. A block with byte count 0
  * is empty and reads as zeros. A block that decodes to fewer bytes is refused.
  */
-async function decodeBlock(r: Reader, ifd: Ifd, le: boolean, offset: number, count: number, expected: number, bitsPerRowUnit: { rowBytes: number; spp: number; bps?: number }, decoder: TileImageDecoder = browserTileDecoder): Promise<Uint8Array> {
+async function decodeBlock(r: TiffReader, ifd: Ifd, le: boolean, offset: number, count: number, expected: number, bitsPerRowUnit: { rowBytes: number; spp: number; bps?: number }, decoder: TileImageDecoder = browserTileDecoder, signal?: AbortSignal): Promise<Uint8Array> {
   if (count === 0) return new Uint8Array(expected);
-  const raw = await r.bytes(offset, count);
+  const raw = await r.bytes(offset, count, signal);
+  signal?.throwIfAborted();
   const comp = num(ifd, T.Compression, le, 1);
   if (comp === 7 || comp === 50001) return decodeImageBlock(raw, ifd, le, comp, bitsPerRowUnit.rowBytes, expected, bitsPerRowUnit.spp, decoder);
   let data: Uint8Array;
@@ -724,32 +772,82 @@ async function decodeBlock(r: Reader, ifd: Ifd, le: boolean, offset: number, cou
   return data;
 }
 
-/** Decode the 8-bit samples of one IFD into an array of `spp` planes-or-chunky bytes, as chunky. */
-async function decodeSamples(r: Reader, ifd: Ifd, le: boolean, width: number, height: number, spp: number, signal?: AbortSignal, decoder?: TileImageDecoder, bps = 1): Promise<Uint8Array> {
+/** A rectangle of pixels: `col` and `row` are inside it, `col + width` and `row + height` are not. */
+export interface PixelWindow {
+  readonly col: number;
+  readonly row: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface SampleReadOptions {
+  readonly signal?: AbortSignal;
+  readonly decoder?: TileImageDecoder;
+  /** The pixels to read; the whole image by default. Only the blocks that meet it are read. */
+  readonly window?: PixelWindow;
+  /** The block table, when the caller already holds it. */
+  readonly blocks?: Blocks;
+  /** Planes to read from an image stored in separate planes; all by default. The others stay zero. */
+  readonly planes?: ReadonlySet<number>;
+  /** Most bytes of one block, stored or decoded. Unlimited by default. */
+  readonly maxBlockBytes?: number;
+  /** One byte per window pixel, set to 1 where the file stores no block. */
+  readonly absent?: Uint8Array;
+  /** Returns a decoded block, named by `key`, from a store or by calling `load`. Its bytes are only read. */
+  readonly blockOf?: (key: string, load: () => Promise<Uint8Array>) => Promise<Uint8Array>;
+}
+
+/** Decode the samples of one IFD, `bps` bytes each in file byte order, chunky. */
+export async function decodeSamples(r: TiffReader, ifd: Ifd, le: boolean, width: number, height: number, spp: number, bps: number, o: SampleReadOptions = {}): Promise<Uint8Array> {
   const planar = num(ifd, T.PlanarConfig, le, 1) === 2 && spp > 1;
-  const b = blocksOf(ifd, le, width, height);
-  const out = new Uint8Array(width * height * spp * bps);
+  const b = o.blocks ?? blocksOf(ifd, le, width, height);
+  const win = o.window ?? { col: 0, row: 0, width, height };
+  const out = new Uint8Array(win.width * win.height * spp * bps);
   const blocksPerPlane = b.tiled ? b.across * Math.ceil(height / b.bh) : Math.ceil(height / b.bh);
   const planes = planar ? spp : 1;
   const unit = planar ? 1 : spp;
   if (b.offsets.length < blocksPerPlane * planes || b.counts.length < blocksPerPlane * planes) {
     throw new GeoTiffError('The image block table is shorter than the image.');
   }
+  const right = win.col + win.width;
+  const bottom = win.row + win.height;
+  const rowBytes = b.bw * unit * bps;
+  // Rows of an uncompressed strip can be read on their own.
+  const rowsAlone = !b.tiled && b.compression === 1 && num(ifd, T.Predictor, le, 1) === 1;
   for (let p = 0; p < planes; p++) {
-    for (let k = 0; k < blocksPerPlane; k++) {
-      signal?.throwIfAborted();
-      const bx = b.tiled ? (k % b.across) * b.bw : 0;
-      const by = b.tiled ? Math.floor(k / b.across) * b.bh : k * b.bh;
-      const bh = b.tiled ? b.bh : Math.min(b.bh, height - by);
-      const rowBytes = b.bw * unit * bps;
-      const data = await decodeBlock(r, ifd, le, b.offsets[p * blocksPerPlane + k]!, b.counts[p * blocksPerPlane + k]!, rowBytes * bh, { rowBytes, spp: unit, bps }, decoder);
-      const w = Math.min(b.bw, width - bx);
-      for (let y = 0; y < bh && by + y < height; y++) {
-        const src = y * rowBytes;
-        const dst = ((by + y) * width + bx) * spp * bps;
-        if (planar) {
-          for (let x = 0; x < w; x++) for (let q = 0; q < bps; q++) out[dst + (x * spp + p) * bps + q] = data[src + x * bps + q]!;
-        } else out.set(data.subarray(src, src + w * spp * bps), dst);
+    if (planar && o.planes && !o.planes.has(p)) continue;
+    for (let ty = Math.floor(win.row / b.bh); ty * b.bh < bottom; ty++) {
+      for (let tx = b.tiled ? Math.floor(win.col / b.bw) : 0; tx * b.bw < right; tx++) {
+        o.signal?.throwIfAborted();
+        const k = p * blocksPerPlane + ty * b.across + tx;
+        const bx = tx * b.bw;
+        const by = ty * b.bh;
+        const stored = b.tiled ? b.bh : Math.min(b.bh, height - by);
+        const x0 = Math.max(bx, win.col);
+        const x1 = Math.min(bx + b.bw, width, right);
+        const y0 = Math.max(by, win.row);
+        const y1 = Math.min(by + stored, height, bottom);
+        const partial = rowsAlone && y1 - y0 < stored && b.counts[k]! >= rowBytes * stored;
+        const first = partial ? y0 : by;
+        const rows = partial ? y1 - y0 : stored;
+        const expected = rowBytes * rows;
+        const offset = b.offsets[k]! + (first - by) * rowBytes;
+        const count = partial ? expected : b.counts[k]!;
+        if (o.maxBlockBytes !== undefined && Math.max(expected, count) > o.maxBlockBytes) {
+          throw new GeoTiffError(`The image has a strip or tile over ${Math.floor(o.maxBlockBytes / 1048576)} MiB, which OLV does not read in windows. Store it in tiles of 256 or 512 pixels.`);
+        }
+        const load = (): Promise<Uint8Array> => decodeBlock(r, ifd, le, offset, count, expected, { rowBytes, spp: unit, bps }, o.decoder, o.signal);
+        const data = await (o.blockOf ? o.blockOf(`${k}:${first}:${rows}`, load) : load());
+        const w = x1 - x0;
+        for (let y = y0; y < y1; y++) {
+          const src = (y - first) * rowBytes + (x0 - bx) * unit * bps;
+          const at = (y - win.row) * win.width + (x0 - win.col);
+          const dst = at * spp * bps;
+          if (planar) {
+            for (let x = 0; x < w; x++) for (let q = 0; q < bps; q++) out[dst + (x * spp + p) * bps + q] = data[src + x * bps + q]!;
+          } else out.set(data.subarray(src, src + w * spp * bps), dst);
+          if (o.absent && b.counts[k] === 0) o.absent.fill(1, at, at + w);
+        }
       }
     }
   }
@@ -773,67 +871,120 @@ function anyBit(data: Uint8Array, at: number, from: number, to: number): boolean
   return false;
 }
 
+export interface MaskReadOptions {
+  readonly signal?: AbortSignal;
+  /** The output pixels to read; all by default. Only the mask blocks under them are read. */
+  readonly window?: PixelWindow;
+  readonly blocks?: Blocks;
+  /** Returns block `k` decoded, from a cache or by calling `load`. */
+  readonly blockOf?: (k: number, load: () => Promise<Uint8Array>) => Promise<Uint8Array>;
+}
+
 /**
  * A 1-bit transparency mask (GDAL internal mask) at `width` x `height`, 1 =
  * visible. A larger mask is reduced one block at a time: a pixel is visible when
  * any mask pixel it covers is, as in the mask overviews GDAL builds with AVERAGE.
  */
-async function decodeMask(r: Reader, mask: ImageIfd, le: boolean, width: number, height: number, signal?: AbortSignal): Promise<Uint8Array> {
+export async function decodeMask(r: TiffReader, mask: ImageIfd, le: boolean, width: number, height: number, o: MaskReadOptions = {}): Promise<Uint8Array> {
   const { ifd, width: mw, height: mh } = mask;
   checkMask(ifd, le);
-  const b = blocksOf(ifd, le, mw, mh);
+  const b = o.blocks ?? blocksOf(ifd, le, mw, mh);
+  const win = o.window ?? { col: 0, row: 0, width, height };
   const rowBytes = Math.ceil(b.bw / 8);
-  const blocks = b.tiled ? b.across * Math.ceil(mh / b.bh) : Math.ceil(mh / b.bh);
-  if (b.offsets.length < blocks || b.counts.length < blocks) throw new GeoTiffError('The image mask block table is shorter than the mask.');
+  checkMaskTable(b, mh);
   const reduced = mw !== width || mh !== height;
-  const out = new Uint8Array(width * height);
-  for (let k = 0; k < blocks; k++) {
-    signal?.throwIfAborted();
-    const bx = b.tiled ? (k % b.across) * b.bw : 0;
-    const by = b.tiled ? Math.floor(k / b.across) * b.bh : k * b.bh;
-    const bh = b.tiled ? b.bh : Math.min(b.bh, mh - by);
-    if (reduced && Math.max(rowBytes * bh, b.counts[k]!) > MAX_MASK_BLOCK_BYTES) throw new GeoTiffError('The image mask has a strip or tile over 64 MiB.');
-    const data = await decodeBlock(r, ifd, le, b.offsets[k]!, b.counts[k]!, rowBytes * bh, { rowBytes, spp: 1 });
-    const right = Math.min(bx + b.bw, mw);
-    const bottom = Math.min(by + bh, mh);
-    // Output columns this block reaches, and the block columns [from, to) each one covers.
-    const left = Math.floor((bx * width) / mw);
-    const from = new Int32Array(width - left);
-    const to = new Int32Array(width - left);
-    let cols = 0;
-    for (; left + cols < width; cols++) {
-      const [x0, x1] = footprint(left + cols, mw, width);
-      if (x0 >= right) break;
-      from[cols] = Math.max(x0, bx) - bx;
-      to[cols] = Math.min(x1, right) - bx;
-    }
-    for (let y = Math.floor((by * height) / mh); y < height; y++) {
-      const [y0, y1] = footprint(y, mh, height);
-      if (y0 >= bottom) break;
-      for (let my = Math.max(y0, by); my < Math.min(y1, bottom); my++) {
-        const at = (my - by) * rowBytes;
-        const row = y * width + left;
-        for (let c = 0; c < cols; c++) if (!out[row + c] && anyBit(data, at, from[c]!, to[c]!)) out[row + c] = 1;
+  const out = new Uint8Array(win.width * win.height);
+  const winRight = win.col + win.width;
+  const winBottom = win.row + win.height;
+  const srcRight = footprint(winRight - 1, mw, width)[1];
+  const srcBottom = footprint(winBottom - 1, mh, height)[1];
+  for (let ty = Math.floor(footprint(win.row, mh, height)[0] / b.bh); ty * b.bh < srcBottom; ty++) {
+    for (let tx = b.tiled ? Math.floor(footprint(win.col, mw, width)[0] / b.bw) : 0; tx * b.bw < srcRight; tx++) {
+      o.signal?.throwIfAborted();
+      const k = ty * b.across + tx;
+      const bx = tx * b.bw;
+      const by = ty * b.bh;
+      const bh = b.tiled ? b.bh : Math.min(b.bh, mh - by);
+      if (reduced && Math.max(rowBytes * bh, b.counts[k]!) > MAX_MASK_BLOCK_BYTES) throw new GeoTiffError(MASK_BLOCK_TOO_LARGE);
+      const load = (): Promise<Uint8Array> => decodeBlock(r, ifd, le, b.offsets[k]!, b.counts[k]!, rowBytes * bh, { rowBytes, spp: 1 }, undefined, o.signal);
+      const data = await (o.blockOf ? o.blockOf(k, load) : load());
+      const right = Math.min(bx + b.bw, mw);
+      const bottom = Math.min(by + bh, mh);
+      // Output columns this block reaches, and the block columns [from, to) each one covers.
+      const left = Math.max(win.col, Math.floor((bx * width) / mw));
+      const from = new Int32Array(winRight - left);
+      const to = new Int32Array(winRight - left);
+      let cols = 0;
+      for (; left + cols < winRight; cols++) {
+        const [x0, x1] = footprint(left + cols, mw, width);
+        if (x0 >= right) break;
+        from[cols] = Math.max(x0, bx) - bx;
+        to[cols] = Math.min(x1, right) - bx;
+      }
+      for (let y = Math.max(win.row, Math.floor((by * height) / mh)); y < winBottom; y++) {
+        const [y0, y1] = footprint(y, mh, height);
+        if (y0 >= bottom) break;
+        for (let my = Math.max(y0, by); my < Math.min(y1, bottom); my++) {
+          const at = (my - by) * rowBytes;
+          const row = (y - win.row) * win.width + left - win.col;
+          for (let c = 0; c < cols; c++) if (!out[row + c] && anyBit(data, at, from[c]!, to[c]!)) out[row + c] = 1;
+        }
       }
     }
   }
   return out;
 }
 
+const MASK_BLOCK_TOO_LARGE = 'The image mask has a strip or tile over 64 MiB.';
+
+/** Refuse a mask whose block table does not cover it. */
+function checkMaskTable(b: Blocks, height: number): void {
+  const blocks = b.tiled ? b.across * Math.ceil(height / b.bh) : Math.ceil(height / b.bh);
+  if (b.offsets.length < blocks || b.counts.length < blocks) throw new GeoTiffError('The image mask block table is shorter than the mask.');
+}
+
+/** The block table of a mask. Refuses, before any block is read, an unsupported layout, a short table and a block over the limit. */
+export function checkMaskBlocks(mask: ImageIfd, le: boolean): Blocks {
+  checkMask(mask.ifd, le);
+  const b = blocksOf(mask.ifd, le, mask.width, mask.height);
+  checkMaskTable(b, mask.height);
+  const decoded = Math.ceil(b.bw / 8) * Math.min(b.bh, b.tiled ? b.bh : mask.height);
+  if (Math.max(decoded, largest(b.counts)) > MAX_MASK_BLOCK_BYTES) throw new GeoTiffError(MASK_BLOCK_TOO_LARGE);
+  return b;
+}
+
+/** The largest value of a list too long to spread into Math.max. */
+export function largest(values: readonly number[]): number {
+  let m = 0;
+  for (const v of values) if (v > m) m = v;
+  return m;
+}
+
 /**
- * The visibility of each pixel of `img` from the file's internal mask: the mask
- * of the same size, else the full-resolution mask reduced to it. A mask that
- * cannot be reduced leaves the image unmasked, with the reason.
+ * The internal mask that covers `img`: the one of the same size, else the
+ * full-resolution mask, to be reduced. `reason` says why a mask in the file
+ * covers neither.
  */
-async function maskFor(r: Reader, all: readonly ImageIfd[], img: ImageIfd, le: boolean, signal?: AbortSignal): Promise<{ visible: Uint8Array | null; reason?: string }> {
+export function maskSourceOf(all: readonly ImageIfd[], img: ImageIfd): { mask: ImageIfd | null; reduced: boolean; reason?: string } {
   const own = all.find((m) => (m.kind === 'mask' || m.kind === 'overview-mask') && m.width === img.width && m.height === img.height);
-  if (own) return { visible: await decodeMask(r, own, le, img.width, img.height, signal) };
+  if (own) return { mask: own, reduced: false };
   const masks = all.filter((m) => m.kind === 'mask');
-  if (masks.length === 0) return { visible: null };
+  if (masks.length === 0) return { mask: null, reduced: false };
   const full = masks.find((m) => m.width === all[0]!.width && m.height === all[0]!.height);
-  if (!full) return { visible: null, reason: 'The image mask is not the size of the image.' };
+  if (!full) return { mask: null, reduced: false, reason: 'The image mask is not the size of the image.' };
+  return { mask: full, reduced: true };
+}
+
+/**
+ * The visibility of each pixel of `img` from the file's internal mask. A mask
+ * that cannot be reduced leaves the image unmasked, with the reason.
+ */
+async function maskFor(r: TiffReader, all: readonly ImageIfd[], img: ImageIfd, le: boolean, signal?: AbortSignal): Promise<{ visible: Uint8Array | null; reason?: string }> {
+  const { mask, reduced, reason } = maskSourceOf(all, img);
+  if (!mask) return { visible: null, ...(reason ? { reason } : {}) };
+  if (!reduced) return { visible: await decodeMask(r, mask, le, img.width, img.height, { signal }) };
   try {
-    return { visible: await decodeMask(r, full, le, img.width, img.height, signal) };
+    return { visible: await decodeMask(r, mask, le, img.width, img.height, { signal }) };
   } catch (e) {
     if (signal?.aborted) throw e;
     return { visible: null, reason: e instanceof GeoTiffError ? e.message : 'The image mask could not be read.' };
@@ -862,34 +1013,91 @@ export async function decodeGeoTiff(blob: Blob, info: GeoTiffInfo, opts: DecodeO
       `The image is ${info.width.toLocaleString('en-US')} × ${info.height.toLocaleString('en-US')} pixels with no overview small enough to show. Add overviews (for example with gdaladdo) and open it again.`,
     );
   }
-  const r = new Reader(blob);
-  const { layout, ifds } = await readIfds(r);
-  const le = layout.le;
-  const all = classify(ifds, le);
+  const r = new TiffReader(blobBytes(blob));
+  const { le, images: all } = await readTiffDirectory(r);
   const img = all[pick.ifd]!;
   checkSupported(img.ifd, le);
-  const spp = num(img.ifd, T.SamplesPerPixel, le, 1);
+  const spec = displaySpecOf(img.ifd, le, info.noData);
+  const raw = await decodeSamples(r, img.ifd, le, img.width, img.height, spec.spp, spec.depth / 8, { signal: opts.signal, decoder: opts.tileDecoder });
+  const { visible, reason: maskNotApplied } = await maskFor(r, all, img, le, opts.signal);
+  const { rgba, stretch } = composeRgba(spec, raw, img.width * img.height, visible);
+  return {
+    width: img.width,
+    height: img.height,
+    rgba,
+    transform: levelTransform(info, img),
+    ...(spec.depth === 8 ? {} : { stretch: stretch ?? { low: 0, high: 0 } }),
+    ...(maskNotApplied ? { maskNotApplied } : {}),
+  };
+}
+
+/** The pixel-corner transform of a reduced image: the full-resolution one with each axis scaled by its own ratio. */
+export function levelTransform(info: Pick<GeoTiffInfo, 'transform' | 'width' | 'height'>, img: { readonly width: number; readonly height: number }): Affine | null {
+  const t = info.transform;
+  const sx = info.width / img.width;
+  const sy = info.height / img.height;
+  return t ? { a: t.a * sx, b: t.b * sy, c: t.c, d: t.d * sx, e: t.e * sy, f: t.f } : null;
+}
+
+/** The sample values drawn as black and white. */
+export interface Stretch {
+  readonly low: number;
+  readonly high: number;
+}
+
+/** How an image's samples become colours. */
+export interface DisplaySpec {
+  readonly spp: number;
+  /** Colour model drawn: 0 inverted grey, 1 grey, 2 RGB, 3 palette. */
+  readonly photometric: number;
+  readonly colorBands: number;
+  /** Index of the alpha sample, or -1. */
+  readonly alphaSample: number;
+  readonly depth: number;
+  /** TIFF SampleFormat: 1 unsigned, 2 signed, 3 floating point. */
+  readonly format: number;
+  readonly le: boolean;
+  /** NoData as the stored sample type holds it. */
+  readonly noData: number | null;
+  readonly palette: readonly number[] | null;
+}
+
+export function displaySpecOf(ifd: Ifd, le: boolean, noData: number | null): DisplaySpec {
+  const spp = num(ifd, T.SamplesPerPixel, le, 1);
   // JPEG YCbCr tiles come out of the decoder as RGB.
-  const declared = num(img.ifd, T.Photometric, le) === 6 ? 2 : num(img.ifd, T.Photometric, le);
-  const extra = nums(img.ifd, T.ExtraSamples, le) ?? [];
+  const declared = num(ifd, T.Photometric, le) === 6 ? 2 : num(ifd, T.Photometric, le);
+  const extra = nums(ifd, T.ExtraSamples, le) ?? [];
   // A grey image whose second and third samples are unspecified extras (as GDAL
   // writes multi-band rasters) is drawn with samples 1, 2 and 3 as red, green, blue.
   const greyAsRgb = declared === 1 && spp >= 3 && (extra[0] ?? 0) === 0 && (extra[1] ?? 0) === 0;
   const photometric = greyAsRgb ? 2 : declared;
-  const depth = (nums(img.ifd, T.BitsPerSample, le) ?? [8])[0]!;
-  const sf = (nums(img.ifd, T.SampleFormat, le) ?? [1])[0]!;
-  const bps = depth / 8;
-  const raw = await decodeSamples(r, img.ifd, le, img.width, img.height, spp, opts.signal, opts.tileDecoder, bps);
+  const depth = (nums(ifd, T.BitsPerSample, le) ?? [8])[0]!;
   const colorBands = photometric === 2 ? 3 : 1;
   const declaredBands = declared === 2 ? 3 : 1;
   if (spp < colorBands) throw new GeoTiffError('The image has fewer samples than its colour model needs.');
   const alphaAt = extra.findIndex((x) => x === 1 || x === 2);
-  const alphaSample = alphaAt >= 0 ? declaredBands + alphaAt : -1;
-  const { visible, reason: maskNotApplied } = await maskFor(r, all, img, le, opts.signal);
-  const stretched = bps === 1 ? null : stretchTo8Bit(raw, img.width * img.height, spp, colorBands, alphaSample, depth, sf, le, depth === 32 ? float32NoData(info.noData) : info.noData, visible);
+  return {
+    spp,
+    photometric,
+    colorBands,
+    alphaSample: alphaAt >= 0 ? declaredBands + alphaAt : -1,
+    depth,
+    format: (nums(ifd, T.SampleFormat, le) ?? [1])[0]!,
+    le,
+    noData: depth === 32 ? float32NoData(noData) : noData,
+    palette: photometric === 3 ? nums(ifd, T.ColorMap, le) : null,
+  };
+}
+
+/**
+ * RGBA for `n` pixels of chunky samples. 16-bit and floating-point samples are
+ * drawn with `fixed`, or with limits taken from these pixels; `stretch` is the
+ * one used, null when no pixel holds a value to draw.
+ */
+export function composeRgba(spec: DisplaySpec, raw: Uint8Array, n: number, visible: Uint8Array | null, fixed?: Stretch): { rgba: Uint8ClampedArray<ArrayBuffer>; stretch: Stretch | null } {
+  const { spp, photometric, colorBands, alphaSample, noData, palette } = spec;
+  const stretched = spec.depth === 8 ? null : stretchTo8Bit(spec, raw, n, visible, fixed);
   const samples = stretched ? stretched.bytes : raw;
-  const palette = photometric === 3 ? nums(img.ifd, T.ColorMap, le) : null;
-  const n = img.width * img.height;
   const rgba = new Uint8ClampedArray(n * 4);
   for (let i = 0; i < n; i++) {
     const s = i * spp;
@@ -912,9 +1120,9 @@ export async function decodeGeoTiff(blob: Blob, info: GeoTiffInfo, opts: DecodeO
     let a = alphaSample >= 0 ? samples[s + alphaSample]! : 255;
     if (stretched) {
       if (stretched.hidden[i]) a = 0;
-    } else if (info.noData !== null) {
+    } else if (noData !== null) {
       let all = true;
-      for (let k = 0; k < colorBands; k++) if (samples[s + k] !== info.noData) all = false;
+      for (let k = 0; k < colorBands; k++) if (samples[s + k] !== noData) all = false;
       if (all) a = 0;
     }
     if (visible && !visible[i]) a = 0;
@@ -923,11 +1131,28 @@ export async function decodeGeoTiff(blob: Blob, info: GeoTiffInfo, opts: DecodeO
     rgba[i * 4 + 2] = bb;
     rgba[i * 4 + 3] = a;
   }
-  const t = info.transform;
-  const sx = info.width / img.width;
-  const sy = info.height / img.height;
-  const transform = t ? { a: t.a * sx, b: t.b * sy, c: t.c, d: t.d * sx, e: t.e * sy, f: t.f } : null;
-  return { width: img.width, height: img.height, rgba, transform, ...(stretched ? { stretch: { low: stretched.low, high: stretched.high } } : {}), ...(maskNotApplied ? { maskNotApplied } : {}) };
+  return { rgba, stretch: stretched ? stretched.stretch : null };
+}
+
+/** Reads sample `i` of chunky samples in file byte order. */
+export function sampleReader(spec: Pick<DisplaySpec, 'depth' | 'format' | 'le'>, raw: Uint8Array): (i: number) => number {
+  if (spec.depth === 8) return (i) => raw[i]!;
+  const v = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const { le } = spec;
+  if (spec.depth === 32) return (i) => v.getFloat32(i * 4, le);
+  return spec.format === 2 ? (i) => v.getInt16(i * 2, le) : (i) => v.getUint16(i * 2, le);
+}
+
+/**
+ * An alpha sample as a byte. 8-bit alpha is kept, and a 16-bit unsigned one
+ * keeps its high byte. A signed or floating-point alpha does not state its scale
+ * (GDAL writes Float32 as 0 to 255, others as 0 to 1): zero, negative and
+ * non-finite values are transparent, any other is opaque.
+ */
+export function alphaByteOf(spec: Pick<DisplaySpec, 'depth' | 'format'>, a: number): number {
+  if (spec.depth === 8) return a;
+  if (spec.depth === 16 && spec.format === 1) return a >> 8;
+  return a > 0 && Number.isFinite(a) ? 255 : 0;
 }
 
 /**
@@ -945,26 +1170,38 @@ function float32NoData(noData: number | null): number | null {
 
 /**
  * 16-bit or floating-point samples as 8-bit for display: the colour bands share
- * one linear stretch from the 0.5th to the 99.5th percentile of their valid
- * values, so colour balance is kept. NaN and NoData pixels, pixels whose alpha
- * is transparent and pixels the mask hides are left out of it and hidden. A
- * 16-bit unsigned alpha sample keeps its high byte. A signed or floating-point
- * alpha does not state its scale (GDAL writes Float32 as 0 to 255, others as 0 to
- * 1): zero, negative and non-finite values are transparent, any other is opaque.
+ * one linear stretch, so colour balance is kept. NaN and NoData pixels, pixels
+ * whose alpha is transparent and pixels the mask hides are hidden.
  */
-function stretchTo8Bit(raw: Uint8Array, n: number, spp: number, colorBands: number, alphaSample: number, depth: number, sf: number, le: boolean, noData: number | null, visible: Uint8Array | null): { bytes: Uint8Array; hidden: Uint8Array; low: number; high: number } {
-  const v = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
-  const get = depth === 32 ? (i: number) => v.getFloat32(i * 4, le) : sf === 2 ? (i: number) => v.getInt16(i * 2, le) : (i: number) => v.getUint16(i * 2, le);
-  const alphaByte = (i: number): number => {
-    const a = get(i);
-    return depth === 16 && sf === 1 ? a >> 8 : a > 0 && Number.isFinite(a) ? 255 : 0;
-  };
+function stretchTo8Bit(spec: DisplaySpec, raw: Uint8Array, n: number, visible: Uint8Array | null, fixed?: Stretch): { bytes: Uint8Array; hidden: Uint8Array; stretch: Stretch | null } {
+  const { spp, colorBands } = spec;
+  const get = sampleReader(spec, raw);
+  const hidden = hiddenPixels(spec, get, n, visible);
+  const bytes = new Uint8Array(n * spp);
+  const stretch = fixed ?? stretchLimits(spec, get, n, hidden);
+  if (!stretch) return { bytes, hidden: hidden.fill(1), stretch: null };
+  const { low, high } = stretch;
+  const scale = high > low ? 255 / (high - low) : 0;
+  for (let p = 0; p < n; p++) {
+    for (let k = 0; k < spp; k++) {
+      const i = p * spp + k;
+      if (k < colorBands) {
+        bytes[i] = hidden[p] ? 0 : scale === 0 ? 128 : Math.max(0, Math.min(255, Math.round((get(i) - low) * scale)));
+      } else {
+        bytes[i] = alphaByteOf(spec, get(i));
+      }
+    }
+  }
+  return { bytes, hidden, stretch };
+}
+
+/** 1 for each pixel that is masked, transparent, not finite in a colour band, or NoData in all of them. */
+function hiddenPixels(spec: DisplaySpec, get: (i: number) => number, n: number, visible: Uint8Array | null): Uint8Array {
+  const { spp, colorBands, alphaSample, noData } = spec;
   const hasAlpha = alphaSample >= 0 && alphaSample < spp;
   const hidden = new Uint8Array(n);
-  let min = Infinity;
-  let max = -Infinity;
   for (let p = 0; p < n; p++) {
-    if ((visible && !visible[p]) || (hasAlpha && alphaByte(p * spp + alphaSample) === 0)) {
+    if ((visible && !visible[p]) || (hasAlpha && alphaByteOf(spec, get(p * spp + alphaSample)) === 0)) {
       hidden[p] = 1;
       continue;
     }
@@ -975,18 +1212,25 @@ function stretchTo8Bit(raw: Uint8Array, n: number, spp: number, colorBands: numb
       if (!Number.isFinite(x)) bad = true;
       if (x !== noData) allNoData = false;
     }
-    if (bad || allNoData) {
-      hidden[p] = 1;
-      continue;
-    }
+    if (bad || allNoData) hidden[p] = 1;
+  }
+  return hidden;
+}
+
+/** The 0.5th and 99.5th percentile of the colour samples of the pixels not in `hidden`, or null when there is none. */
+function stretchLimits(spec: DisplaySpec, get: (i: number) => number, n: number, hidden: Uint8Array): Stretch | null {
+  const { spp, colorBands } = spec;
+  let min = Infinity;
+  let max = -Infinity;
+  for (let p = 0; p < n; p++) {
+    if (hidden[p]) continue;
     for (let k = 0; k < colorBands; k++) {
       const x = get(p * spp + k);
       if (x < min) min = x;
       if (x > max) max = x;
     }
   }
-  const bytes = new Uint8Array(n * spp);
-  if (!(min <= max)) return { bytes, hidden: hidden.fill(1), low: 0, high: 0 };
+  if (!(min <= max)) return null;
   const BINS = 65536;
   const span = max - min;
   const bin = (x: number) => (span === 0 ? 0 : Math.min(BINS - 1, Math.floor(((x - min) / span) * BINS)));
@@ -1011,18 +1255,7 @@ function stretchTo8Bit(raw: Uint8Array, n: number, spp: number, colorBands: numb
   const low = at(0.005);
   let high = at(0.995);
   if (high <= low) high = low === max ? low : max;
-  const scale = high > low ? 255 / (high - low) : 0;
-  for (let p = 0; p < n; p++) {
-    for (let k = 0; k < spp; k++) {
-      const i = p * spp + k;
-      if (k < colorBands) {
-        bytes[i] = hidden[p] ? 0 : scale === 0 ? 128 : Math.max(0, Math.min(255, Math.round((get(i) - low) * scale)));
-      } else {
-        bytes[i] = alphaByte(i);
-      }
-    }
-  }
-  return { bytes, hidden, low, high };
+  return { low, high };
 }
 
 /** Map coordinates of a pixel corner. */

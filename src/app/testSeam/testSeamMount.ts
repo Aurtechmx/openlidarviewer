@@ -93,6 +93,11 @@ export function mountTestSeam(deps: TestSeamDeps): void {
       const a = (u: { x: number; y: number; z: number }): number[] => [u.x, u.y, u.z].map((c) => Math.round(c * 1e6) / 1e6 + 0);
       return { world: a(s._worldUp), camera: a(s._camera.up) };
     },
+    // Textures and vertex buffers on the GPU, so a spec can check that a closed layer releases its own.
+    rendererMemory: (): { textures: number; attributes: number } => {
+      const { textures, attributes } = (v as unknown as { _renderer: { info: { memory: { textures: number; attributes: number } } } })._renderer.info.memory;
+      return { textures, attributes };
+    },
     // A scene point projected to page coordinates through the camera the last
     // frame drew with, so a spec can click a known scan point in any projection.
     projectToClient: (p: { x: number; y: number; z: number }): { x: number; y: number } | null => {

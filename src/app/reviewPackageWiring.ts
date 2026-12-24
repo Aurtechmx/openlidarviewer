@@ -51,6 +51,8 @@ export interface ReviewShell {
   /** The image layers: those held, bottom first, and opening one at a given opacity. */
   readonly imageLayer?: {
     readonly held: () => Promise<ReadonlyArray<{ readonly file: File; readonly opacity: number }>>;
+    /** Names of the image layers opened from a web address, which a package leaves out. */
+    readonly remote?: () => Promise<readonly string[]>;
     readonly open: (file: File, opacity: number) => Promise<void>;
   };
   readonly toast: (message: string) => void;
@@ -155,8 +157,10 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
   const heldCheckpoints = heldCheckpointComparison();
   const checkpointSource = heldCheckpoints?.layerId ? shell.stableIdFor(heldCheckpoints.layerId) ?? heldCheckpoints.layerId : null;
   const checkpoints = heldCheckpoints ? checkpointSummaryOffer(heldCheckpoints, sources.find((s) => s.id === checkpointSource)?.id ?? null) : null;
+  const remoteImages = (await shell.imageLayer?.remote?.().catch(() => [])) ?? [];
   const choices = await openReviewPackageDialog({
     ...(checkpoints ? { checkpointSummary: { unavailable: checkpoints.unavailable, strata: checkpoints.strata, lines: checkpoints.lines } } : {}),
+    ...(remoteImages.length > 0 ? { remoteImages } : {}),
     ...(heldImages.length > 0 ? { imageLayers: heldImages.map((h) => ({ name: h.file.name, bytes: h.file.size })) } : {}),
     title: sources[0]?.name ? `Review of ${sources[0].name}` : 'Review package',
     findings: session.annotations.map((a) => ({ id: a.id, title: a.title, hasCamera: !!a.cameraState, ...(a.note ? { hasNote: true } : {}), ...(a.attachments?.length ? { attachments: { count: a.attachments.length, bytes: a.attachments.reduce((n, x) => n + x.bytes, 0) } } : {}) })),

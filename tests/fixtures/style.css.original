@@ -18040,6 +18040,15 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
 /* The Export tab column is about 220px wide: the kind sits above its line. */
 .olv-export-losses .olv-loss-row { grid-template-columns: minmax(0, 1fr); }
 .olv-export-losses .olv-loss-how { grid-column: 1; }
+/* Image layers drawn in windows: the status line with Retry in the Layers row,
+ * and the dialog for a web address. */
+.olv-image-layer:has(.olv-image-layer-windows) .olv-image-layer-controls { flex-wrap: wrap; }
+.olv-image-layer-windows { display: flex; align-items: center; gap: var(--space-sm); }
+.olv-image-layer-windows [hidden] { display: none; }
+.olv-image-layer-status { flex: 1; min-width: 0; font-size: var(--text-xs); color: var(--text-faint); overflow-wrap: anywhere; }
+.olv-remote-image-dialog { display: flex; flex-direction: column; gap: var(--space-md); }
+.olv-remote-image-field { display: flex; flex-direction: column; gap: var(--space-xs); font-size: var(--text-sm); color: var(--text-dim); }
+.olv-remote-image-status { overflow-wrap: anywhere; }
 /* ── Windows High Contrast / forced-colors ──────────────────────────────────
    Windows High Contrast replaces the author palette with a small system one.
    Backgrounds, borders and shadows are forced, `backdrop-filter` stops

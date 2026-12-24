@@ -6,6 +6,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ScanFrame } from '../src/app/imageLayerPlacement';
+import type { ImageTilesDeps } from '../src/app/imageTiles';
 import { resolvedFromCrsInfo } from '../src/geo/CoordinateTypes';
 import type { CrsInfo } from '../src/io/crs';
 
@@ -151,6 +152,34 @@ describe('image layer pixel budget', () => {
     await s.open(new File([], 'b.tif'));
     expect(toasts).toEqual([]);
     expect(s.current().map((l) => l.file.name)).toEqual(['a.tif', 'b.tif']);
+  });
+
+  it('gives the windows of other layers what the images drawn whole leave, opens in progress counted', async () => {
+    let given: ImageTilesDeps | null = null;
+    const s = createImageLayerService({
+      totalPixels: 30_000,
+      overlayHost: () => ({}) as never,
+      loadOverlay: async () => ({ ImageLayerOverlay: function () { return { show: vi.fn(), setVisible: vi.fn(), setOpacity: vi.fn(), setDrawOrder: vi.fn(), dispose: vi.fn() }; } as never }),
+      loadReproject: () => import(/* @vite-ignore */ reprojectModule),
+      scanFrame: () => frame,
+      slot: () => ({ append: () => undefined }) as never,
+      frameBox: () => undefined,
+      toast: (m) => toasts.push(m),
+      tiles: {
+        load: async () => ({ createImageTiles: (d) => { given = d; return { open: async () => { throw new Error('unreachable'); }, discard: () => undefined, add: () => undefined, usage: () => undefined } as never; } }),
+        onDrawnFrame: () => () => undefined,
+      },
+    });
+    await s.openRemote('https://example.org/a.tif', new AbortController().signal);
+    expect(given!.layerPixels).toBe(32 * 1024 * 1024);
+    expect(given!.totalPixels()).toBe(30_000);
+    expect(given!.otherPixels()).toBe(0);
+    await s.open(new File([], 'a.tif'));
+    expect(given!.otherPixels()).toBe(8_000);
+    await s.open(new File([], 'b.tif'));
+    expect(given!.otherPixels()).toBe(16_000);
+    s.remove();
+    expect(given!.otherPixels()).toBe(0);
   });
 
   it('releases the pixels held for an open that stops', async () => {

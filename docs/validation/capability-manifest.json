@@ -529,6 +529,31 @@
       "note": "Format and use: docs/usage.md (Review packages). Tests: tests/reviewPackageManifest.test.ts, tests/reviewPackageAssemble.test.ts, tests/reviewPackageRoundTrip.test.ts, tests/reviewPackageOpenFlow.test.ts, tests/reviewPanel.test.ts, tests/analysisRecords.test.ts, tests/reviewPackageAnalysis.test.ts, tests/e2e/reviewRecords.spec.ts. The manifest carries a format version, and a package made by a newer format version is refused. Format 2 adds analysis records; the app writes checkpoint summaries, and reads terrain findings and zone summaries it does not write. No claim register entry backs it yet."
     },
     {
+      "id": "image-layer-windows",
+      "title": "Large and remote GeoTIFF image layers drawn in windows",
+      "status": "preview",
+      "modules": [
+        "src/io/rasterWindow.ts",
+        "src/io/rasterDisplay.ts",
+        "src/io/imageTileProtocol.ts",
+        "src/io/imageTileHost.ts",
+        "src/io/imageTileWorker.ts",
+        "src/io/imageTileWorkerClient.ts",
+        "src/app/imageTileView.ts",
+        "src/app/imageTileScheduler.ts",
+        "src/app/imageTiles.ts",
+        "src/app/imageTileText.ts",
+        "src/render/ImageTileOverlay.ts",
+        "src/ui/remoteImageDialog.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/app/actions/analysisActions.ts",
+        "text": "Open remote image layer"
+      },
+      "note": "Formats and limits: docs/supported-formats.md (GeoTIFF image layer). Tests: tests/rasterWindow.test.ts, tests/rasterWindowGdal.test.ts, tests/imageTileView.test.ts, tests/imageTileScheduler.test.ts, tests/imageTileOverlay.test.ts, tests/imageTileMemory.test.ts, tests/imageLayerWindows.test.ts, tests/remoteImageDialog.test.ts, tests/e2e/imageLayerWindows.spec.ts. Images drawn in windows are not reprojected. No claim register entry backs it yet."
+    },
+    {
       "id": "image-layer",
       "title": "GeoTIFF image layer under the points",
       "status": "preview",

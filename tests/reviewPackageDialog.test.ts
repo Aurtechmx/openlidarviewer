@@ -230,3 +230,13 @@ describe('what a ticked finding carries', () => {
     expect(open().body.textContent).toContain('Anyone who has the package can read all of it. Check the notes, file names, attachments and pictures for anything private.');
   });
 });
+
+describe('remote image layers in the package dialog', () => {
+  it('names each image opened from a web address and says it is left out', () => {
+    const notes = (d: ReturnType<typeof open>): string[] => d.body.findAll((e) => e.hasClass('olv-review-dialog-note')).map((e) => e.ownText);
+    expect(notes(open({ remoteImages: ['Image from data.example.org'] }))).toContain(
+      'Image from data.example.org: not included, because it was opened from a web address. The picture of the current view shows it where it is in view.',
+    );
+    expect(notes(open()).some((n) => n.includes('web address'))).toBe(false);
+  });
+});

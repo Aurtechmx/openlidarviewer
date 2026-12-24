@@ -7,8 +7,8 @@ Opening a local scan, measuring it and creating an export do not upload the
 scan or measurements. The viewer has no usage analytics or telemetry service.
 
 The viewer downloads its application files from the site serving it. When you
-open a remote dataset or sample, it requests the file or the tiles needed for
-the view directly from the dataset host. Each host receives the connection's
+open a remote dataset, sample or image layer, it requests the file or the tiles
+needed for the view directly from its host. Each host receives the connection's
 IP address and the requested URLs.
 
 When you run a location search in the public LiDAR catalogue, the viewer sends

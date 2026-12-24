@@ -47,6 +47,8 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - Information loss (preview), in the batch converter and on the Export tab, lists each field an LAS, XYZ or ASC output changes, with the number of points where it is known. A check reads the points and lists exact counts without writing a file.
 - Stop on information loss, off by default, withholds a converted file that would lose a value or whose losses could not be settled. In a batch, the files before and after it are written.
 - Save conversion-losses.json, off by default, writes the list of changes, the settings and the outcome of each file beside the converted files.
+- A tiled GeoTIFF over 8192 pixels a side or 33,554,432 pixels, in the scan's coordinate system, is drawn in windows: only the tiles in view are read, in the coarsest resolution that fills the screen.
+- Open remote image layer (preview), in the command palette, draws a GeoTIFF from an https address under the scan. Nothing is requested until you choose Open, and the address is not saved.
 
 ### Changed
 

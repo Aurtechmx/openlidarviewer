@@ -58,6 +58,8 @@ export interface ReviewPackageDialogInput {
   readonly imageLayers?: ReadonlyArray<{ readonly name: string; readonly bytes: number }>;
   /** Absent when no checkpoint comparison is held for the terrain on screen. */
   readonly checkpointSummary?: DialogCheckpointSummary;
+  /** Names of the image layers opened from a web address, which are left out; absent when there is none. */
+  readonly remoteImages?: readonly string[];
 }
 
 export interface ReviewPackageChoices {
@@ -186,6 +188,8 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
       'The GeoTIFFs shown under the scan, drawn again in the same order for the recipient once the scan opens',
     );
     image.row.hidden = images.length === 0;
+    const remoteNotes = (d.remoteImages ?? []).map((name) =>
+      el('div', { className: 'olv-review-dialog-note', text: `${name}: not included, because it was opened from a web address. The picture of the current view shows it where it is in view.` }));
     const hasComparison = d.comparison !== undefined;
     const comparison = check('Two-scan comparison', hasComparison, 'The comparison result held in the Compare section');
     comparison.row.hidden = !hasComparison;
@@ -270,6 +274,7 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
       scans.row,
       ...scanNotes,
       image.row,
+      ...remoteNotes,
       comparison.row,
       beforeDate.row,
       afterDate.row,

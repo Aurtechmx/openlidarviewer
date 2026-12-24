@@ -543,3 +543,50 @@ test('repeated reads with the same long-lived AbortSignal do not accumulate list
   }
   expect(listenerCount).toBe(0);
 });
+
+// --- A source that must show its Content-Range (remote images) ----
+
+test('requireContentRange refuses a 206 whose Content-Range is hidden, and passes one that shows it', async () => {
+  const serve = (expose: boolean): typeof fetch =>
+    (async (_url: string, init?: RequestInit) =>
+      init?.method === 'HEAD'
+        ? new Response(null, { status: 200, headers: { 'accept-ranges': 'bytes', 'content-length': '100' } })
+        : new Response(new Uint8Array([1, 2, 3]).buffer, { status: 206, headers: expose ? { 'content-range': 'bytes 0-2/100' } : {} })) as typeof fetch;
+  const url = 'https://example.com/a.tif';
+  await expect(new HttpRangeSource(url, { fetchImpl: serve(false), requireContentRange: true }).readRange(0, 3)).rejects.toMatchObject({
+    code: 'range-unsupported',
+    message: expect.stringContaining('Access-Control-Expose-Headers'),
+  });
+  expect((await new HttpRangeSource(url, { fetchImpl: serve(true), requireContentRange: true }).readRange(0, 3)).byteLength).toBe(3);
+  // The default keeps the exact-length check alone.
+  expect((await new HttpRangeSource(url, { fetchImpl: serve(false) }).readRange(0, 3)).byteLength).toBe(3);
+});
+
+test('hasVersion says whether the server named a version to check later reads against', async () => {
+  const head = (headers: Record<string, string>): typeof fetch =>
+    (async () => new Response(null, { status: 200, headers: { 'accept-ranges': 'bytes', 'content-length': '100', ...headers } })) as typeof fetch;
+  for (const [headers, named] of [[{ etag: '"a"' }, true], [{ 'last-modified': 'Tue, 01 Dec 2026 10:00:00 GMT' }, true], [{}, false]] as const) {
+    const src = new HttpRangeSource('https://example.com/a.tif', { fetchImpl: head(headers) });
+    await src.probe();
+    expect(src.hasVersion()).toBe(named);
+  }
+});
+
+test('a refused read names the status, and a read that never reached the host names none', async () => {
+  const head = (): Response => new Response(null, { status: 200, headers: { 'accept-ranges': 'bytes', 'content-length': '100' } });
+  for (const status of [403, 404, 429]) {
+    const src = new HttpRangeSource('https://example.com/a.tif', {
+      fetchImpl: (async (_url: string, init?: RequestInit) => (init?.method === 'HEAD' ? head() : new Response(null, { status }))) as typeof fetch,
+      sleep: async () => {},
+    });
+    await expect(src.readRange(0, 3)).rejects.toMatchObject({ code: 'transport', status });
+  }
+  const gone = new HttpRangeSource('https://example.com/a.tif', {
+    fetchImpl: (async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'HEAD') return head();
+      throw new TypeError('Failed to fetch');
+    }) as typeof fetch,
+    sleep: async () => {},
+  });
+  await expect(gone.readRange(0, 3)).rejects.toMatchObject({ code: 'transport', status: undefined });
+});

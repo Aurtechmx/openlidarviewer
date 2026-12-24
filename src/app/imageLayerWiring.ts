@@ -9,7 +9,8 @@
 import type { Viewer } from '../render/Viewer';
 import type { CrsService } from '../geo/CrsService';
 import type { Inspector } from '../ui/Inspector';
-import { loadImageLayerOverlay, loadImageReproject, registerImageLayerReplacer } from '../lazyChunks';
+import { loadImageLayerOverlay, loadImageReproject, loadImageTiles, loadRemoteImageDialog, registerImageLayerReplacer } from '../lazyChunks';
+import { validateRemoteCopcUrl } from '../io/range/RangeSource';
 import { createImageLayerService, type ImageLayerService } from './imageLayerService';
 import { activeScanFrame } from './activeScanFrame';
 
@@ -30,6 +31,26 @@ export function heldImageLayers(): ReadonlyArray<{ readonly file: File; readonly
   return service?.current() ?? [];
 }
 
+/** The names of the images held that were opened from a web address. */
+export function heldRemoteImageLayers(): readonly string[] {
+  return service?.remoteNames() ?? [];
+}
+
+/** Ask for a web address and open the image there as a layer. */
+export async function openRemoteImage(shell: ImageLayerShell): Promise<void> {
+  const { openRemoteImageDialog } = await loadRemoteImageDialog();
+  openRemoteImageDialog({
+    validate: (raw) => validateRemoteCopcUrl(raw),
+    open: async (url, signal) => {
+      const opened = await imageLayers(shell).openRemote(url, signal);
+      if (!opened) return null;
+      if (!opened.ok) return opened.reason;
+      shell.toast(`${opened.name} is drawn under the scan. Its row is in the Layers section.`);
+      return null;
+    },
+  });
+}
+
 export function imageLayers(shell: ImageLayerShell): ImageLayerService {
   if (service) return service;
   const s = createImageLayerService({
@@ -41,6 +62,10 @@ export function imageLayers(shell: ImageLayerShell): ImageLayerService {
     slot: () => shell.inspector.imageLayerSlot,
     frameBox: (minX, minY, maxX, maxY, z) => shell.frameBox([minX, minY, z], [maxX, maxY, z]),
     toast: shell.toast,
+    tiles: {
+      load: () => loadImageTiles(),
+      onDrawnFrame: (listener) => shell.viewer.onDrawnFrame(listener),
+    },
   });
   registerImageLayerReplacer(() => s.replace());
   service = s;
