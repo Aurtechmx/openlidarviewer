@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * Batch converter — splash entry + modal. No scan/WebGL needed: the converter
@@ -276,4 +276,84 @@ test('assigning a code LAS 1.4 cannot describe selects LAS 1.2 and says why befo
   await dialog.locator('.olv-bc-input').fill('2229');
   await expect(las14).toBeEnabled();
   await expect(las14).toHaveClass(/is-active/);
+});
+
+test.describe('dropping files while the dialog is open', () => {
+  const PLY = ['ply', 'format ascii 1.0', 'element vertex 3', 'property float x', 'property float y', 'property float z', 'end_header', '1 7 3', '2 8 4', '3 9 5', ''].join('\n');
+
+  async function openDialog(page: Page): Promise<Locator> {
+    await page.goto('/');
+    await page.locator('.olv-empty-formats-summary', { hasText: 'Compatible data' }).click();
+    await page.locator('.olv-convert-chip').click();
+    const dialog = page.locator('.olv-bc-dialog');
+    await expect(dialog).toBeVisible();
+    return dialog;
+  }
+
+  /** Drag `name` over `selector` and drop it there, as events that bubble from that element. */
+  async function dropOn(page: Page, selector: string, name: string): Promise<void> {
+    const dataTransfer = await page.evaluateHandle(([text, n]) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File([text], n));
+      return dt;
+    }, [PLY, name] as const);
+    await page.dispatchEvent(selector, 'dragover', { dataTransfer });
+    await page.dispatchEvent(selector, 'drop', { dataTransfer });
+  }
+
+  test('a drop on the field, the dialog or the backdrop is queued and does not open in the viewer', async ({ page }) => {
+    const dialog = await openDialog(page);
+    // Counts what reaches the viewer's own drop target, the page body.
+    await page.evaluate(() => {
+      const w = window as unknown as { bodyDrops: string[] };
+      w.bodyDrops = [];
+      for (const type of ['dragover', 'drop']) document.body.addEventListener(type, () => w.bodyDrops.push(type));
+    });
+    await dropOn(page, '.olv-bc-drop', 'field.ply');
+    await dropOn(page, '.olv-bc-dialog', 'dialog.ply');
+    await dropOn(page, '.olv-bc-overlay', 'backdrop.ply');
+    expect(await page.evaluate(() => (window as unknown as { bodyDrops: string[] }).bodyDrops)).toEqual([]);
+    await expect(dialog.locator('.olv-bc-file-name')).toHaveText(['field.ply', 'dialog.ply', 'backdrop.ply']);
+    await expect(page.locator('body')).not.toHaveClass(/olv-dragging/);
+
+    // With the dialog closed, the page takes the same drop.
+    await dialog.locator('.olv-bc-close').click();
+    await expect(page.locator('.olv-empty')).toBeVisible();
+    await dropOn(page, 'body', 'viewer.ply');
+    await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 30_000 });
+  });
+
+  test('a run locks the file list, says why, and converts every queued file', async ({ page }) => {
+    const dialog = await openDialog(page);
+    await dialog.locator('.olv-bc-pill', { hasText: 'XYZ' }).click();
+    await dropOn(page, '.olv-bc-drop', 'a.ply');
+    await dropOn(page, '.olv-bc-drop', 'b.ply');
+    // Hold the first file's read so the run stays on while the queue is tried.
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      const held = new Promise<void>((r) => { (window as unknown as { releaseRead: () => void }).releaseRead = r; });
+      File.prototype.arrayBuffer = async function (this: File) { await held; return read.call(this); };
+    });
+    await dialog.locator('.olv-bc-convert').click();
+    await expect(dialog.locator('.olv-bc-file-row').first()).toHaveAttribute('data-state', 'running');
+
+    const reason = 'The file list is locked until the conversion ends or you cancel it.';
+    await expect(dialog.locator('.olv-bc-drop-text')).toHaveText(reason);
+    const remove = dialog.locator('.olv-bc-file-del');
+    await expect(remove.nth(1)).toHaveAttribute('aria-disabled', 'true');
+    await remove.nth(1).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('body > .olv-visually-hidden[role="status"]')).toHaveText(reason);
+    let pickerOpened = false;
+    page.on('filechooser', () => { pickerOpened = true; });
+    await dialog.locator('.olv-bc-drop').click();
+    await dropOn(page, '.olv-bc-drop', 'c.ply');
+    await expect(dialog.locator('.olv-bc-file-name')).toHaveText(['a.ply', 'b.ply']);
+
+    await page.evaluate(() => (window as unknown as { releaseRead: () => void }).releaseRead());
+    await expect(dialog.locator('.olv-bc-row-dl')).toHaveCount(2, { timeout: 20_000 });
+    await expect(dialog.locator('.olv-bc-file-row').nth(1)).toHaveAttribute('data-state', 'done');
+    await expect(remove.nth(1)).toHaveAttribute('aria-disabled', 'false');
+    expect(pickerOpened).toBe(false);
+  });
 });
