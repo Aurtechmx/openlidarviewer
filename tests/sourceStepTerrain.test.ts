@@ -69,7 +69,8 @@ const limited = (r: AnalyseContoursResult): string[] => (terrainAssessment(r).li
 beforeEach(() => { clearTerrainCoreCache(); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
 afterEach(() => { vi.restoreAllMocks(); });
 
-describe('terrain on 32-bit source coordinates', () => {
+// Each case runs the whole terrain pipeline, which takes about ten times longer under coverage.
+describe('terrain on 32-bit source coordinates', { timeout: 240_000 }, () => {
   it('caps a step of 0.25 m at Preview and states it', async () => {
     expect(terrainAssessment(await runOver({ 'scan-1': [0.001, 0.001, 0] }, { hill: true }))).toMatchObject({ status: 'Good', limiters: [] });
     clearTerrainCoreCache();

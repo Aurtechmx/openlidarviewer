@@ -79,9 +79,30 @@ async function openFullSheet(page: Page): Promise<void> {
   await expect(page.locator('.olv-mobile-sheet')).toHaveClass(/olv-msheet--full/);
 }
 
-/** Drag the sheet head to the top of the screen. */
+/**
+ * Drag the sheet head to the top of the screen. With touch emulation on,
+ * Playwright's Firefox sends mouse events with no pointer events, so there the
+ * head gets the pointer events of a finger. The browser refuses to capture a
+ * pointer it did not create, so the capture calls do nothing for that drag.
+ */
 async function raiseSheet(page: Page): Promise<void> {
-  const box = (await page.locator('.olv-msheet-head').boundingBox())!;
+  const head = page.locator('.olv-msheet-head');
+  if (page.context().browser()?.browserType().name() === 'firefox') {
+    await head.evaluate((e) => {
+      e.setPointerCapture = () => {};
+      e.releasePointerCapture = () => {};
+      const r = e.getBoundingClientRect();
+      const from = r.top + 5;
+      const send = (type: string, clientY: number): void => {
+        e.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'touch', isPrimary: true, button: type === 'pointermove' ? -1 : 0, clientX: r.left + r.width / 2, clientY }));
+      };
+      send('pointerdown', from);
+      for (let i = 1; i <= 8; i++) send('pointermove', from + ((40 - from) * i) / 8);
+      send('pointerup', 40);
+    });
+    return;
+  }
+  const box = (await head.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + 5);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2, 40, { steps: 8 });

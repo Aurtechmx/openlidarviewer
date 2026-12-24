@@ -1,13 +1,15 @@
 /**
  * archiveVocabWalk.test.ts: the file walk lint-archive-vocab.mjs uses when there
  * is no git metadata names files with forward slashes on every platform.
- * `path.win32` gives the Windows answers on any platform.
+ * `path.win32` gives the Windows answers on any platform. The other case uses
+ * the path module of the platform the test runs on, because the walk is over
+ * real files.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, posix, win32 } from 'node:path';
+import path, { dirname, join, win32 } from 'node:path';
 // @ts-expect-error - plain .mjs script, no types
 import { walkExported } from '../scripts/lib/walkExported.mjs';
 
@@ -24,7 +26,7 @@ beforeAll(() => {
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe('walkExported', () => {
-  it.each([['POSIX', posix], ['Windows', win32]])('answers with forward slashes for %s paths', (_name, platformPath) => {
+  it.each([['this platform', path], ['Windows', win32]])('answers with forward slashes for the paths of %s', (_name, platformPath) => {
     const found: string[] = walkExported(root, READABLE, platformPath);
     expect([...found].sort()).toEqual(['CHANGELOG.md', 'docs/legal/NOTICE', 'docs/releases/v0.1.0.md']);
   });
