@@ -69,6 +69,8 @@ export interface DecodedImage {
   readonly transform: Affine | null;
   /** For 16-bit and floating-point samples: the sample values drawn as black and white. */
   readonly stretch?: { readonly low: number; readonly high: number };
+  /** Why the file's internal mask is not applied to this image; absent when it is, or when there is none. */
+  readonly maskNotApplied?: string;
 }
 
 // ── Byte access ─────────────────────────────────────────────────────────────
@@ -161,6 +163,8 @@ const MAX_ENTRIES = 4096;
 const MAX_FIELD_BYTES = 64 * 1024 * 1024;
 /** Most bytes of out-of-line field values loaded from all directories together. */
 const MAX_METADATA_BYTES = 256 * 1024 * 1024;
+/** Largest strip or tile, stored or decompressed, read from a mask that is reduced onto an overview. */
+const MAX_MASK_BLOCK_BYTES = 64 * 1024 * 1024;
 
 async function readIfds(r: Reader): Promise<{ layout: Layout; ifds: Ifd[] }> {
   const head = await r.bytes(0, Math.min(16, r.size));
@@ -752,28 +756,88 @@ async function decodeSamples(r: Reader, ifd: Ifd, le: boolean, width: number, he
   return out;
 }
 
-/** A 1-bit transparency mask (GDAL internal mask), 1 = visible. */
-async function decodeMask(r: Reader, ifd: Ifd, le: boolean, width: number, height: number, signal?: AbortSignal): Promise<Uint8Array> {
-  if (num(ifd, T.ImageWidth, le) !== width || num(ifd, T.ImageLength, le) !== height) throw new GeoTiffError('The image mask is not the size of the image.');
+/** The source pixels output pixel `i` of `out` covers along an axis of `src` pixels, as [first, end). */
+function footprint(i: number, src: number, out: number): [number, number] {
+  return [Math.floor((i * src) / out), Math.min(src, Math.ceil(((i + 1) * src) / out))];
+}
+
+/** True when a bit in [from, to), counted from the most significant bit of `data[at]`, is set. */
+function anyBit(data: Uint8Array, at: number, from: number, to: number): boolean {
+  const first = from >> 3;
+  const last = (to - 1) >> 3;
+  const head = 0xff >> (from & 7);
+  const tail = (0xff00 >> (((to - 1) & 7) + 1)) & 0xff;
+  if (first === last) return (data[at + first]! & head & tail) !== 0;
+  if (data[at + first]! & head || data[at + last]! & tail) return true;
+  for (let b = first + 1; b < last; b++) if (data[at + b]!) return true;
+  return false;
+}
+
+/**
+ * A 1-bit transparency mask (GDAL internal mask) at `width` x `height`, 1 =
+ * visible. A larger mask is reduced one block at a time: a pixel is visible when
+ * any mask pixel it covers is, as in the mask overviews GDAL builds with AVERAGE.
+ */
+async function decodeMask(r: Reader, mask: ImageIfd, le: boolean, width: number, height: number, signal?: AbortSignal): Promise<Uint8Array> {
+  const { ifd, width: mw, height: mh } = mask;
   checkMask(ifd, le);
-  const b = blocksOf(ifd, le, width, height);
+  const b = blocksOf(ifd, le, mw, mh);
   const rowBytes = Math.ceil(b.bw / 8);
-  const blocks = b.tiled ? b.across * Math.ceil(height / b.bh) : Math.ceil(height / b.bh);
+  const blocks = b.tiled ? b.across * Math.ceil(mh / b.bh) : Math.ceil(mh / b.bh);
   if (b.offsets.length < blocks || b.counts.length < blocks) throw new GeoTiffError('The image mask block table is shorter than the mask.');
+  const reduced = mw !== width || mh !== height;
   const out = new Uint8Array(width * height);
   for (let k = 0; k < blocks; k++) {
     signal?.throwIfAborted();
     const bx = b.tiled ? (k % b.across) * b.bw : 0;
     const by = b.tiled ? Math.floor(k / b.across) * b.bh : k * b.bh;
-    const bh = b.tiled ? b.bh : Math.min(b.bh, height - by);
+    const bh = b.tiled ? b.bh : Math.min(b.bh, mh - by);
+    if (reduced && Math.max(rowBytes * bh, b.counts[k]!) > MAX_MASK_BLOCK_BYTES) throw new GeoTiffError('The image mask has a strip or tile over 64 MiB.');
     const data = await decodeBlock(r, ifd, le, b.offsets[k]!, b.counts[k]!, rowBytes * bh, { rowBytes, spp: 1 });
-    for (let y = 0; y < bh && by + y < height; y++) {
-      for (let x = 0; x < b.bw && bx + x < width; x++) {
-        out[(by + y) * width + bx + x] = (data[y * rowBytes + (x >> 3)]! >> (7 - (x & 7))) & 1;
+    const right = Math.min(bx + b.bw, mw);
+    const bottom = Math.min(by + bh, mh);
+    // Output columns this block reaches, and the block columns [from, to) each one covers.
+    const left = Math.floor((bx * width) / mw);
+    const from = new Int32Array(width - left);
+    const to = new Int32Array(width - left);
+    let cols = 0;
+    for (; left + cols < width; cols++) {
+      const [x0, x1] = footprint(left + cols, mw, width);
+      if (x0 >= right) break;
+      from[cols] = Math.max(x0, bx) - bx;
+      to[cols] = Math.min(x1, right) - bx;
+    }
+    for (let y = Math.floor((by * height) / mh); y < height; y++) {
+      const [y0, y1] = footprint(y, mh, height);
+      if (y0 >= bottom) break;
+      for (let my = Math.max(y0, by); my < Math.min(y1, bottom); my++) {
+        const at = (my - by) * rowBytes;
+        const row = y * width + left;
+        for (let c = 0; c < cols; c++) if (!out[row + c] && anyBit(data, at, from[c]!, to[c]!)) out[row + c] = 1;
       }
     }
   }
   return out;
+}
+
+/**
+ * The visibility of each pixel of `img` from the file's internal mask: the mask
+ * of the same size, else the full-resolution mask reduced to it. A mask that
+ * cannot be reduced leaves the image unmasked, with the reason.
+ */
+async function maskFor(r: Reader, all: readonly ImageIfd[], img: ImageIfd, le: boolean, signal?: AbortSignal): Promise<{ visible: Uint8Array | null; reason?: string }> {
+  const own = all.find((m) => (m.kind === 'mask' || m.kind === 'overview-mask') && m.width === img.width && m.height === img.height);
+  if (own) return { visible: await decodeMask(r, own, le, img.width, img.height, signal) };
+  const masks = all.filter((m) => m.kind === 'mask');
+  if (masks.length === 0) return { visible: null };
+  const full = masks.find((m) => m.width === all[0]!.width && m.height === all[0]!.height);
+  if (!full) return { visible: null, reason: 'The image mask is not the size of the image.' };
+  try {
+    return { visible: await decodeMask(r, full, le, img.width, img.height, signal) };
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    return { visible: null, reason: e instanceof GeoTiffError ? e.message : 'The image mask could not be read.' };
+  }
 }
 
 export interface DecodeOptions {
@@ -816,14 +880,14 @@ export async function decodeGeoTiff(blob: Blob, info: GeoTiffInfo, opts: DecodeO
   const sf = (nums(img.ifd, T.SampleFormat, le) ?? [1])[0]!;
   const bps = depth / 8;
   const raw = await decodeSamples(r, img.ifd, le, img.width, img.height, spp, opts.signal, opts.tileDecoder, bps);
-  const stretched = bps === 1 ? null : stretchTo8Bit(raw, img.width * img.height, spp, photometric === 2 ? 3 : 1, depth, sf, le, depth === 32 ? float32NoData(info.noData) : info.noData);
-  const samples = stretched ? stretched.bytes : raw;
-
   const colorBands = photometric === 2 ? 3 : 1;
   const declaredBands = declared === 2 ? 3 : 1;
   if (spp < colorBands) throw new GeoTiffError('The image has fewer samples than its colour model needs.');
   const alphaAt = extra.findIndex((x) => x === 1 || x === 2);
   const alphaSample = alphaAt >= 0 ? declaredBands + alphaAt : -1;
+  const { visible, reason: maskNotApplied } = await maskFor(r, all, img, le, opts.signal);
+  const stretched = bps === 1 ? null : stretchTo8Bit(raw, img.width * img.height, spp, colorBands, alphaSample, depth, sf, le, depth === 32 ? float32NoData(info.noData) : info.noData, visible);
+  const samples = stretched ? stretched.bytes : raw;
   const palette = photometric === 3 ? nums(img.ifd, T.ColorMap, le) : null;
   const n = img.width * img.height;
   const rgba = new Uint8ClampedArray(n * 4);
@@ -853,22 +917,17 @@ export async function decodeGeoTiff(blob: Blob, info: GeoTiffInfo, opts: DecodeO
       for (let k = 0; k < colorBands; k++) if (samples[s + k] !== info.noData) all = false;
       if (all) a = 0;
     }
+    if (visible && !visible[i]) a = 0;
     rgba[i * 4] = rr;
     rgba[i * 4 + 1] = gg;
     rgba[i * 4 + 2] = bb;
     rgba[i * 4 + 3] = a;
   }
-  // The mask of the same size, when the file has one.
-  const mask = all.find((m) => (m.kind === 'mask' || m.kind === 'overview-mask') && m.width === img.width && m.height === img.height);
-  if (mask) {
-    const bits = await decodeMask(r, mask.ifd, le, img.width, img.height, opts.signal);
-    for (let i = 0; i < n; i++) if (!bits[i]) rgba[i * 4 + 3] = 0;
-  }
   const t = info.transform;
   const sx = info.width / img.width;
   const sy = info.height / img.height;
   const transform = t ? { a: t.a * sx, b: t.b * sy, c: t.c, d: t.d * sx, e: t.e * sy, f: t.f } : null;
-  return { width: img.width, height: img.height, rgba, transform, ...(stretched ? { stretch: { low: stretched.low, high: stretched.high } } : {}) };
+  return { width: img.width, height: img.height, rgba, transform, ...(stretched ? { stretch: { low: stretched.low, high: stretched.high } } : {}), ...(maskNotApplied ? { maskNotApplied } : {}) };
 }
 
 /**
@@ -887,17 +946,28 @@ function float32NoData(noData: number | null): number | null {
 /**
  * 16-bit or floating-point samples as 8-bit for display: the colour bands share
  * one linear stretch from the 0.5th to the 99.5th percentile of their valid
- * values, so colour balance is kept. NaN and NoData pixels are hidden. A 16-bit
- * unsigned alpha sample keeps its high byte; other alpha samples are opaque.
+ * values, so colour balance is kept. NaN and NoData pixels, pixels whose alpha
+ * is transparent and pixels the mask hides are left out of it and hidden. A
+ * 16-bit unsigned alpha sample keeps its high byte. A signed or floating-point
+ * alpha does not state its scale (GDAL writes Float32 as 0 to 255, others as 0 to
+ * 1): zero, negative and non-finite values are transparent, any other is opaque.
  */
-function stretchTo8Bit(raw: Uint8Array, n: number, spp: number, colorBands: number, depth: number, sf: number, le: boolean, noData: number | null): { bytes: Uint8Array; hidden: Uint8Array; low: number; high: number } {
+function stretchTo8Bit(raw: Uint8Array, n: number, spp: number, colorBands: number, alphaSample: number, depth: number, sf: number, le: boolean, noData: number | null, visible: Uint8Array | null): { bytes: Uint8Array; hidden: Uint8Array; low: number; high: number } {
   const v = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
-  const bps = depth / 8;
   const get = depth === 32 ? (i: number) => v.getFloat32(i * 4, le) : sf === 2 ? (i: number) => v.getInt16(i * 2, le) : (i: number) => v.getUint16(i * 2, le);
+  const alphaByte = (i: number): number => {
+    const a = get(i);
+    return depth === 16 && sf === 1 ? a >> 8 : a > 0 && Number.isFinite(a) ? 255 : 0;
+  };
+  const hasAlpha = alphaSample >= 0 && alphaSample < spp;
   const hidden = new Uint8Array(n);
   let min = Infinity;
   let max = -Infinity;
   for (let p = 0; p < n; p++) {
+    if ((visible && !visible[p]) || (hasAlpha && alphaByte(p * spp + alphaSample) === 0)) {
+      hidden[p] = 1;
+      continue;
+    }
     let allNoData = noData !== null;
     let bad = false;
     for (let k = 0; k < colorBands; k++) {
@@ -948,7 +1018,7 @@ function stretchTo8Bit(raw: Uint8Array, n: number, spp: number, colorBands: numb
       if (k < colorBands) {
         bytes[i] = hidden[p] ? 0 : scale === 0 ? 128 : Math.max(0, Math.min(255, Math.round((get(i) - low) * scale)));
       } else {
-        bytes[i] = depth === 16 && sf === 1 ? v.getUint16(i * bps, le) >> 8 : 255;
+        bytes[i] = alphaByte(i);
       }
     }
   }

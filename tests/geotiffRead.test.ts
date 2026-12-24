@@ -3,7 +3,7 @@
  * read back pixel for pixel, with their georeferencing and CRS.
  */
 import { describe, it, expect } from 'vitest';
-import { decodeGeoTiff, lzwDecode, packBitsDecode, pixelToMap, readGeoTiffInfo, GeoTiffError, type TileImageDecoder } from '../src/io/geotiffRead';
+import { decodeGeoTiff, lzwDecode, packBitsDecode, pixelToMap, readGeoTiffInfo, GeoTiffError, type DecodeOptions, type TileImageDecoder } from '../src/io/geotiffRead';
 
 // ── A small TIFF writer for tests ───────────────────────────────────────────
 
@@ -733,6 +733,105 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
     const eight = await build();
     patchEntries(eight, 1, (t) => t === 258, { value: 8 });
     await expect(decode(eight)).rejects.toThrow(/1-bit/);
+  });
+
+  describe('hidden pixels', () => {
+    const N = 200;
+    const shown = Uint8Array.from({ length: N }, (_, i) => (i % 2 ? 0 : 1));
+    const values = (fill: number) => Array.from({ length: N }, (_, i) => (shown[i] ? 100 + i / 2 : fill));
+    const base = { width: 20, height: 10, photometric: 1, spp: 1 };
+    const mask: ImageSpec = { ...base, photometric: 4, pixels: shown, bits: 1, subfile: 4 };
+    const float: Field = { tag: 339, type: 3, values: [3, 3] };
+    const decode = async (images: ImageSpec[], opts?: DecodeOptions) => {
+      const blob = await tiff(images);
+      return decodeGeoTiff(blob, await readGeoTiffInfo(blob), opts);
+    };
+    const alphas = (out: { rgba: Uint8ClampedArray }) => Array.from({ length: out.rgba.length / 4 }, (_, i) => out.rgba[i * 4 + 3]!);
+
+    it.each([0, 65535])('leaves 16-bit samples of value %i hidden by a mask or by alpha out of the stretch', async (fill) => {
+      const wide = { ...base, bits: 16, sampleBytes: 2 };
+      const noData = await decode([{ ...wide, pixels: u16(values(fill)), fields: [...geo(), { tag: 42113, type: 2, text: String(fill) }] }]);
+      expect(noData.stretch!.low).toBe(100);
+      const masked = await decode([{ ...wide, pixels: u16(values(fill)), fields: geo() }, mask]);
+      const alpha = await decode([{ ...wide, spp: 2, extraSamples: [2], pixels: u16(values(fill).flatMap((v, i) => [v, shown[i] ? 65535 : 0])), fields: geo() }]);
+      for (const out of [masked, alpha]) {
+        expect(out.stretch).toEqual(noData.stretch);
+        expect(out.rgba).toEqual(noData.rgba);
+      }
+    });
+
+    it.each([['0 to 255', 255], ['0 to 1', 1]])('hides zero and non-finite Float32 alpha on a scale of %s, and draws other values opaque', async (_scale, opaque) => {
+      const a = (i: number) => (shown[i] ? (i === 0 ? opaque / 2 : opaque) : i === 1 ? Number.NaN : i === 3 ? Infinity : 0);
+      const out = await decode([{ ...base, spp: 2, extraSamples: [2], bits: 32, sampleBytes: 4, pixels: f32(values(0).flatMap((v, i) => [v, a(i)])), fields: [...geo(), float] }]);
+      expect(alphas(out)).toEqual(Array.from(shown, (v) => v * 255));
+      expect(out.stretch!.low).toBe(100);
+    });
+
+    it('hides zero alpha in signed 16-bit images', async () => {
+      const out = await decode([{ ...base, spp: 2, extraSamples: [2], bits: 16, sampleBytes: 2, pixels: u16(values(0).flatMap((v, i) => [v, shown[i] ? 32767 : 0])), fields: [...geo(), { tag: 339, type: 3, values: [2, 2] }] }]);
+      expect(alphas(out)).toEqual(Array.from(shown, (v) => v * 255));
+      expect(out.stretch!.low).toBe(100);
+    });
+
+    // The mask overview GDAL 3.13.3 writes for this 21 x 13 mask with AVERAGE.
+    const GDAL_OVERVIEW = ['11111111111', '01111011110', '11111111111', '11111111111', '01111011110', '11111111111', '01111011110'];
+    const full: ImageSpec = { ...base, width: 21, height: 13, pixels: new Uint8Array(273).fill(90), fields: geo() };
+    const overview: ImageSpec = { ...base, width: 11, height: 7, pixels: new Uint8Array(77).fill(90), subfile: 1 };
+    const fullMask: ImageSpec = { ...mask, width: 21, height: 13, pixels: Uint8Array.from({ length: 273 }, (_, i) => (((i % 21) ** 2 + 3 * Math.floor(i / 21) ** 2) % 5 === 1 ? 1 : 0)) };
+    const small = { maxPixels: 100 };
+
+    it.each<[string, Partial<ImageSpec>]>([['one strip', {}], ['strips of 3 rows', { rowsPerStrip: 3, compression: 8 }], ['tiles', { tile: 16, compression: 5 }]])(
+      'reduces a full-resolution mask in %s onto an overview without one, as GDAL does',
+      async (_name, layout) => {
+        const out = await decode([full, overview, { ...fullMask, ...layout }], small);
+        expect([out.width, out.height, out.maskNotApplied]).toEqual([11, 7, undefined]);
+        expect(alphas(out)).toEqual([...GDAL_OVERVIEW.join('')].map((c) => (c === '1' ? 255 : 0)));
+      },
+    );
+
+    it('uses the overview mask of the same size when there is one', async () => {
+      const own: ImageSpec = { ...mask, width: 11, height: 7, pixels: Uint8Array.from({ length: 77 }, (_, i) => i % 2), subfile: 5 };
+      expect(alphas(await decode([full, overview, fullMask, own], small))).toEqual(Array.from({ length: 77 }, (_, i) => (i % 2) * 255));
+    });
+
+    it('reduces the mask of the image when a mask of another size comes first in the file', async () => {
+      const other: ImageSpec = { ...mask, width: 5, height: 4, pixels: new Uint8Array(20).fill(1) };
+      const out = await decode([full, overview, other, fullMask], small);
+      expect(out.maskNotApplied).toBeUndefined();
+      expect(alphas(out)).toEqual([...GDAL_OVERVIEW.join('')].map((c) => (c === '1' ? 255 : 0)));
+    });
+
+    it('opens an image whose mask cannot be reduced or has another size, and gives the reason', async () => {
+      const opened = async (images: ImageSpec[], opts?: DecodeOptions, patch?: (b: Uint8Array) => void) => {
+        const bytes = new Uint8Array(await (await tiff(images)).arrayBuffer());
+        patch?.(bytes);
+        const blob = new Blob([bytes]);
+        const out = await decodeGeoTiff(blob, await readGeoTiffInfo(blob), opts);
+        expect(alphas(out).every((a) => a === 255)).toBe(true);
+        return out.maskNotApplied;
+      };
+      const files = [full, overview, fullMask];
+      expect(await opened(files, small, (b) => patchEntries(b, 2, (t) => t === 259, { value: 34887 }))).toMatch(/mask uses LERC compression/);
+      expect(await opened(files, small, (b) => patchEntries(b, 2, (t) => t === 279, { value: 5 }))).toMatch(/less data than the image needs/);
+      expect(await opened(files, small, (b) => patchEntries(b, 2, (t) => t === 279, { value: 65 * 1024 * 1024 }))).toMatch(/strip or tile over 64 MiB/);
+      expect(await opened([full, { ...fullMask, width: 20, height: 13 }])).toMatch(/not the size of the image/);
+    });
+
+    it('stops when aborted while a mask is reduced', async () => {
+      const stop = new AbortController();
+      const blob = await tiff([full, overview, { ...fullMask, rowsPerStrip: 1 }]);
+      const info = await readGeoTiffInfo(blob);
+      let checks = 0;
+      const signal = new Proxy(stop.signal, {
+        get: (t, k) => {
+          // The first check is the overview's one strip; the rest are mask strips.
+          if (k === 'throwIfAborted' && ++checks === 3) stop.abort();
+          const v = Reflect.get(t, k, t) as unknown;
+          return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+        },
+      });
+      await expect(decodeGeoTiff(blob, info, { ...small, signal })).rejects.toThrow(/abort/i);
+    });
   });
 
   it('refuses a directory chain that loops', async () => {

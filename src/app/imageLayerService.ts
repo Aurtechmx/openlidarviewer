@@ -289,7 +289,7 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
     if (stale()) return;
     const overlay = new ImageLayerOverlay(deps.overlayHost());
     const reduced = image.width < info.width;
-    const detail = `${image.width.toLocaleString('en-US')} × ${image.height.toLocaleString('en-US')} px${reduced ? ' (overview)' : ''}${info.crs ? `, ${info.crs.name}` : ''}${image.stretch ? `, drawn from ${stretchValue(image.stretch.low)} (black) to ${stretchValue(image.stretch.high)} (white)` : ''}`;
+    const detail = `${image.width.toLocaleString('en-US')} × ${image.height.toLocaleString('en-US')} px${reduced ? ' (overview)' : ''}${info.crs ? `, ${info.crs.name}` : ''}${image.stretch ? `, drawn from ${stretchValue(image.stretch.low)} (black) to ${stretchValue(image.stretch.high)} (white)` : ''}${image.maskNotApplied ? `, internal mask not applied (${image.maskNotApplied.replace(/\.$/, '')})` : ''}`;
     // Each row acts on its own layer; its Remove leaves the other layers and opens in progress running.
     const row = buildImageLayerRow({
       name: file.name,

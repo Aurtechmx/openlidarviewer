@@ -60,6 +60,24 @@ function tinyGeoTiff(epsg: number): Blob {
   return new File([file], 'ortho.tif');
 }
 
+/** `file` with a further directory: an internal mask of 3 x 3 pixels, which is not the image's size. */
+async function withOtherSizeMask(file: Blob): Promise<File> {
+  const head = new Uint8Array(await file.arrayBuffer());
+  const v = new DataView(head.buffer);
+  const n = v.getUint16(8, true);
+  v.setUint32(8 + 2 + n * 12, head.length, true);
+  const fields = [[254, 4], [256, 3], [257, 3], [262, 4]] as const;
+  const dir = new DataView(new ArrayBuffer(2 + fields.length * 12 + 4));
+  dir.setUint16(0, fields.length, true);
+  fields.forEach(([tag, value], i) => {
+    dir.setUint16(2 + i * 12, tag, true);
+    dir.setUint16(4 + i * 12, 4, true);
+    dir.setUint32(6 + i * 12, 1, true);
+    dir.setUint32(10 + i * 12, value, true);
+  });
+  return new File([head, dir.buffer], 'ortho.tif');
+}
+
 const crs = (epsg: number) => resolvedFromCrsInfo({ source: 'epsg', name: `EPSG:${epsg}`, epsg, linearUnit: 'metre', linearUnitToMetres: 1, isGeographic: false } as unknown as CrsInfo, 'las-vlr');
 
 describe('image layer service', () => {
@@ -110,6 +128,15 @@ describe('image layer service', () => {
     frame = { ...frame!, layerOffset: [5, 0, 0] };
     s.replace();
     expect(overlay.show).toHaveBeenCalledTimes(2);
+  });
+
+  it('says in the row that an internal mask is not applied, and draws the image', async () => {
+    const s = service();
+    await s.open(await withOtherSizeMask(tinyGeoTiff(32612)));
+    expect(overlay.show).toHaveBeenCalledTimes(1);
+    expect((rows[0]!.state as { detail: string }).detail).toMatch(/, internal mask not applied \(The image mask is not the size of the image\)$/);
+    await s.open(tinyGeoTiff(32612) as File);
+    expect((rows[1]!.state as { detail: string }).detail).not.toContain('mask');
   });
 
   it('says that an image does not meet the scan, and leaves the camera on the scan', async () => {
