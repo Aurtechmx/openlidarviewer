@@ -11,6 +11,8 @@
  * PNG, JPEG, WebP and PDF are accepted.
  */
 
+import { sha256OfBytes } from '../io/heavy/sha256OfBytes';
+
 export type AttachmentMediaType = 'image/png' | 'image/jpeg' | 'image/webp' | 'application/pdf';
 
 export interface AttachmentRef {
@@ -50,11 +52,6 @@ export function attachmentExtension(t: AttachmentMediaType): string {
   return t === 'image/png' ? 'png' : t === 'image/jpeg' ? 'jpg' : t === 'image/webp' ? 'webp' : 'pdf';
 }
 
-async function sha256Hex(blob: Blob): Promise<string> {
-  const d = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
-  return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 function freshId(): string {
   const c = globalThis.crypto;
   if (typeof c.randomUUID === 'function') return `att_${c.randomUUID()}`;
@@ -81,7 +78,7 @@ export async function describeAttachment(file: Blob, name: string): Promise<Atta
   const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
   const mediaType = sniffAttachmentType(head);
   if (!mediaType) throw new AttachmentRefusal(`${cleanAttachmentName(name)} is not a PNG, JPEG, WebP or PDF file.`);
-  return { id: freshId(), name: cleanAttachmentName(name), mediaType, bytes: file.size, sha256: await sha256Hex(file) };
+  return { id: freshId(), name: cleanAttachmentName(name), mediaType, bytes: file.size, sha256: await sha256OfBytes(await file.arrayBuffer()) };
 }
 
 /** Add references to a list, refusing past the per-annotation limit and skipping exact duplicates. */

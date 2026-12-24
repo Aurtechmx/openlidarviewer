@@ -61,7 +61,8 @@ vi.mock('../src/review/openPackage', async (importActual) => {
 import { createReviewPackage, openReviewPackageFile, REVIEW_PANEL_CACHE, type ReviewShell } from '../src/app/reviewPackageWiring';
 import { serializeSession, type InspectionSession } from '../src/io/session';
 import { assembleReviewPackage } from '../src/review/assemblePackage';
-import { buildReviewPackage, sha256OfBytes } from '../src/review/buildPackage';
+import { buildReviewPackage } from '../src/review/buildPackage';
+import { sha256OfBytes } from '../src/io/heavy/sha256OfBytes';
 import { rememberCloudFile } from '../src/io/sourceFiles';
 import { compareDtms } from '../src/terrain/change/compareDtms';
 import type { DtmGrid } from '../src/terrain/ground/cellConfidence';

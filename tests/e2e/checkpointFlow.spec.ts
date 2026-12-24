@@ -183,7 +183,7 @@ test('a new terrain analysis of the same scan ends the comparison and its saves'
   const run = page.locator('.olv-analyse-run');
   await run.evaluate((b) => { (b as HTMLButtonElement).click(); });
   const status = dialog.getByRole('status', { name: 'Checkpoint status' });
-  const CHANGED = 'The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.';
+  const CHANGED = 'The terrain on screen changed since this dialog opened. Close it and open it again to compare with the current terrain.';
   await expect(async () => {
     await dialog.getByRole('button', { name: 'Save CSV and summary (ZIP)' }).click();
     await expect(status).toContainText(CHANGED, { timeout: 2_000 });

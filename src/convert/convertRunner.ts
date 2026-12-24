@@ -18,6 +18,7 @@ import type { PointCloud } from '../model/PointCloud';
 import { convertCloudForDownload } from './convertCloud';
 import type { ConvertOptions, ConvertedFile, ConvertReport } from './types';
 import { formatByteSize } from '../io/formatByteSize';
+import { sha256OfBytes } from '../io/heavy/sha256OfBytes';
 import { MAX_WHOLE_FILE_BYTES } from '../io/loadPlan';
 
 /** A file handle a batch input reads from — the subset {@link guardedBatchInput} needs. */
@@ -129,12 +130,6 @@ export function dedupeName(name: string, seen: Set<string>): string {
   return candidate;
 }
 
-/** Lower-case hex SHA-256 of a source file's bytes, by the platform's native digest. */
-async function bufferSha256(buffer: ArrayBuffer): Promise<string> {
-  const d = new Uint8Array(await crypto.subtle.digest('SHA-256', buffer));
-  return Array.from(d, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 /**
  * Convert every input. Resolves with one result per input (in order). Never
  * rejects: a failure is captured in that item's report, and an `onProgress`
@@ -176,7 +171,7 @@ export async function runBatch(
       // the end of the iteration so it's collected before the next file is read.
       const buffer = await input.bytes();
       // The digest of these exact bytes, before the decode can drop them.
-      const sha256 = await bufferSha256(buffer);
+      const sha256 = await sha256OfBytes(buffer);
       const cloud = await decode(buffer, input.name, signal);
       // A decode that read only a sample, or a file that ended early, is not
       // the full file: refuse it as the single export does.

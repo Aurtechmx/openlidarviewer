@@ -7,7 +7,8 @@
 import { describe, it, expect } from 'vitest';
 import { serializeSession, parseSession, type InspectionSession } from '../src/io/session';
 import { assembleReviewPackage, PACKAGED_SESSION_PATH, OVERVIEW_PATH, type AssembleInput } from '../src/review/assemblePackage';
-import { buildReviewPackage, sha256OfBytes } from '../src/review/buildPackage';
+import { buildReviewPackage } from '../src/review/buildPackage';
+import { sha256OfBytes } from '../src/io/heavy/sha256OfBytes';
 import { openReviewPackage } from '../src/review/openPackage';
 import type { AttachmentRef } from '../src/model/annotationAttachments';
 

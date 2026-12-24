@@ -751,11 +751,11 @@ the cell that contains it, with no interpolation and no datum or unit
 conversion. Only
 independent checkpoints enter the figures, which need at least 20 with a
 height, pooled and per stratum. A checkpoint over a cell with no height lowers
-the share within tolerance. No share is given when the accuracy figure is
-refused because an ID repeats, is also listed with another usage, or is on a
-line whose usage cannot be read. That check covers the IDs of independent
-checkpoints with a height; one over a cell with no height that is also listed as
-control still counts in the share. The file needs a header row and decimals
+the share within tolerance. No share is given when the ID of an independent
+checkpoint on the terrain, with or without a height, repeats, is also listed
+with another usage, or is on a line whose usage cannot be read. The accuracy
+figures apply the same rule to the checkpoints with a height only, so they can
+be given when the share is not. The file needs a header row and decimals
 written with a point; one whose first line holds values is refused. The pooled figures include checkpoints on
 interpolated cells, whose differences describe the interpolation as well as the
 ground. Each row says which kind of cell it is, and the dialog also shows a

@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { chromium, test, expect, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { geomFixtures, dropBytes } from './geomFixtures';
 import { firePaletteAction, openToolPage } from './helpers';
@@ -9,16 +9,17 @@ import { noteRow, placeNote, savedNotes } from './placeNote';
  * A review package made from a scan with one finding opens in a fresh page:
  * the panel lists the finding, the included scan is checked and opened from
  * the package, and the finding is back at the survey position it was placed.
+ * The same holds on a page served over plain HTTP, where the browser offers no
+ * digest of its own.
  */
 
 const TITLE = 'Pit edge';
 
-test('a review package opened in a fresh page opens its scan and restores the finding', async ({ page, browser }, info) => {
-  test.setTimeout(150_000);
+async function sendAndOpen(page: Page, browser: Browser, options: BrowserContextOptions, url: string): Promise<void> {
   const errors: string[] = [];
   const watch = (p: Page): void => { p.on('pageerror', (e) => { if (!isBenignPageError(String(e))) errors.push(String(e)); }); };
   watch(page);
-  await page.goto('/?test=1');
+  await page.goto(url);
   await dropBytes(page, (await geomFixtures()).geomA, 'geom-a.las');
   await expect(page.locator('.olv-layer')).toHaveCount(1, { timeout: 60_000 });
   await placeNote(page, TITLE);
@@ -40,14 +41,10 @@ test('a review package opened in a fresh page opens its scan and restores the fi
   expect(file.suggestedFilename()).toMatch(/\.olvreview$/);
   const bytes = new Uint8Array(readFileSync((await file.path())!));
 
-  const context = await browser.newContext({
-    baseURL: info.project.use.baseURL,
-    storageState: info.project.use.storageState,
-    viewport: info.project.use.viewport,
-  });
+  const context = await browser.newContext(options);
   const fresh = await context.newPage();
   watch(fresh);
-  await fresh.goto('/?test=1');
+  await fresh.goto(url);
   await expect(fresh.locator('.olv-empty-title')).toBeVisible();
   await dropBytes(fresh, bytes, file.suggestedFilename());
   const review = fresh.locator('.olv-review-panel');
@@ -63,4 +60,26 @@ test('a review package opened in a fresh page opens its scan and restores the fi
   expect(await savedNotes(fresh)).toEqual(placed);
   expect(errors).toEqual([]);
   await context.close();
+}
+
+test('a review package opened in a fresh page opens its scan and restores the finding', async ({ page, browser }, info) => {
+  test.setTimeout(150_000);
+  const { baseURL, storageState, viewport } = info.project.use;
+  await sendAndOpen(page, browser, { baseURL, storageState, viewport }, '/?test=1');
+});
+
+test('a review package is made, checked and opened on a page served over plain HTTP', async ({ baseURL }, info) => {
+  test.skip(info.project.name !== 'deterministic', 'the host mapping is a Chromium flag');
+  test.setTimeout(150_000);
+  const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP 10.9.9.9 localhost'] });
+  try {
+    const options = { storageState: info.project.use.storageState, viewport: { width: 1280, height: 720 } };
+    const page = await (await browser.newContext(options)).newPage();
+    const url = `http://10.9.9.9:${new URL(baseURL!).port}/?test=1`;
+    await page.goto(url);
+    expect(await page.evaluate(() => [isSecureContext, typeof crypto.subtle])).toEqual([false, 'undefined']);
+    await sendAndOpen(page, browser, options, url);
+  } finally {
+    await browser.close();
+  }
 });

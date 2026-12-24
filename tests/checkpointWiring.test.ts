@@ -120,7 +120,7 @@ describe('checkpoint check: dialog, comparison and CSV', () => {
     expect(() => lastDialog().compare([row('cp1', 300015, 4700005, 51)], null, 'unknown')).not.toThrow();
     stale = true;
     expect(() => lastDialog().compare([row('cp1', 300015, 4700005, 51)], null, 'unknown'))
-      .toThrow('The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.');
+      .toThrow('The terrain on screen changed since this dialog opened. Close it and open it again to compare with the current terrain.');
   });
 
   it('downloads the results as CSV named after the scan', async () => {
@@ -153,7 +153,7 @@ describe('checkpoint check: dialog, comparison and CSV', () => {
 });
 
 describe('checkpoint check: saving after the terrain changed', () => {
-  const STALE = 'The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.';
+  const STALE = 'The terrain on screen changed since this dialog opened. Close it and open it again to compare with the current terrain.';
 
   it('refuses to save results once the terrain on screen has changed, through the same check as Compare', async () => {
     let stale = false;
@@ -176,7 +176,7 @@ describe('checkpoint check: saving after the terrain changed', () => {
 });
 
 describe('checkpoint check: CSV and summary ZIP', () => {
-  const STALE = 'The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.';
+  const STALE = 'The terrain on screen changed since this dialog opened. Close it and open it again to compare with the current terrain.';
   const SHA = 'c'.repeat(64);
   const digests = (sha256: string | null) => async () => exportDigests({ sha256, note: sha256 ? null : 'not available for streamed sources' }, null);
   const never = new AbortController().signal;
@@ -286,7 +286,7 @@ describe('the comparison held for a review package', () => {
 });
 
 describe('a new terrain analysis on the same scan', () => {
-  const STALE = 'The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.';
+  const STALE = 'The terrain on screen changed since this dialog opened. Close it and open it again to compare with the current terrain.';
   const basis = { analysedPointCount: 5, declaredPointCount: 5, coverage: 'full', loadStride: null } as const;
 
   /** A terrain panel whose own freshness check knows the scan and its frame, and not which run is shown. */

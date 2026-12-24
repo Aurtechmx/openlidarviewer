@@ -201,7 +201,7 @@ describe('checkpoint dialog: results after a refusal', () => {
     let refuse = false;
     const ui = open({
       compare: (rows, tolerance, meaning) => {
-        if (refuse) throw new Error('The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.');
+        if (refuse) throw new Error('The terrain on screen changed since this dialog opened. Close it and open it again to compare with the current terrain.');
         const samples = sampleCheckpoints(GRID, { x: 0, y: 0, z: 0 }, rows, tolerance);
         return { samples, summary: summariseCheckpoints(samples, tolerance, meaning), tolerance };
       },
@@ -215,7 +215,7 @@ describe('checkpoint dialog: results after a refusal', () => {
     expect(ui.results().length).toBeGreaterThan(0);
     refuse = true;
     ui.compare.fire('click');
-    expect(ui.status()).toBe('The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.');
+    expect(ui.status()).toBe('The terrain on screen changed since this dialog opened. Close it and open it again to compare with the current terrain.');
     expect(ui.save.disabled).toBe(true);
     expect(ui.results()).toEqual([]);
     ui.save.fire('click');
@@ -223,14 +223,14 @@ describe('checkpoint dialog: results after a refusal', () => {
   });
 
   it('shows the refusal and turns Save off when Save is refused', async () => {
-    const ui = open({ save: () => { throw new Error('The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.'); } });
+    const ui = open({ save: () => { throw new Error('The terrain on screen changed since this dialog opened. Close it and open it again to compare with the current terrain.'); } });
     const a = deferred();
     ui.choose('A.csv', a);
     a.resolve(CSV_A);
     await flush();
     ui.compare.fire('click');
     ui.save.fire('click');
-    expect(ui.status()).toBe('The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.');
+    expect(ui.status()).toBe('The terrain on screen changed since this dialog opened. Close it and open it again to compare with the current terrain.');
     expect(ui.save.disabled).toBe(true);
   });
 

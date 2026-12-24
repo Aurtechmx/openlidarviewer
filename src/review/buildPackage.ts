@@ -11,6 +11,7 @@
  */
 import { crc32, zipStoreParts, ZIP_MAX_TOTAL_BYTES } from '../convert/zipStore';
 import { unsafeEntryName } from '../export/safeText';
+import { sha256OfBytes } from '../io/heavy/sha256OfBytes';
 import {
   REVIEW_MANIFEST_PATH,
   REVIEW_PACKAGE_BASE_VERSION,
@@ -64,11 +65,6 @@ export interface BuildOptions {
   readonly signal?: AbortSignal;
   /** Fraction of scan bytes read for their CRC-32. */
   readonly onProgress?: (fraction: number) => void;
-}
-
-export async function sha256OfBytes(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>);
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 async function crcOfBlob(blob: Blob, onBytes: (n: number) => void, signal?: AbortSignal): Promise<number> {

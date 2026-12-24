@@ -69,7 +69,7 @@ export function checkpointInputOf(panel: TerrainResultPanel): CheckpointTerrainI
 }
 
 const EARLIER = 'These results are from an earlier comparison. Press Compare again.';
-const TERRAIN_CHANGED = 'The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.';
+const TERRAIN_CHANGED = 'The terrain on screen changed since this dialog opened. Close it and open it again to compare with the current terrain.';
 
 /** The unit symbol for a metres-per-unit factor, or null when it is not one of the three linear units. */
 export function unitSymbol(toMetres: number | null): string | null {
