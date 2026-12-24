@@ -114,8 +114,11 @@ import { interpretationLevelText } from '../../science/sourceInterpretation';
 import { selectedAreaReadmeLines } from './selectedArea';
 import { packageDsm, canopyMask, topsBelowTerrain, dsmReadmeLines, type PackageDsm } from '../surface/topSurface';
 import {
-  noiseEffect, noiseFreeSurface, noiseLeftOutMetadata, noiseReadmeLines, NOISE_SURFACE_GAP_TEXT, type NoiseEffect,
+  noiseEffect, noiseFreeSurface, noiseLeaveOutGap, noiseLeftOutMetadata, noiseReadmeLines, NOISE_SURFACE_GAP_TEXT, type NoiseEffect,
 } from '../surface/noiseFreeSurface';
+import { SURFACE_POLICY_JSON, SURFACE_POLICY_METHOD_VERSION, surfacePolicyBytes, type SurfacePolicy } from './surfacePolicyRecord';
+import { basisOf } from '../../process/runRecord';
+import type { ClassOrigin } from '../../model/PointCloud';
 import { verticalUnitLabel, horizontalUnitLabel, UNIT_FACTORS } from '../../units/units';
 
 // The integrity manifest moved beside the hash it is built from, where the
@@ -231,11 +234,14 @@ export interface DemPackageOptions {
    */
   readonly attention?: boolean;
   /**
-   * Write the DSM and CHM without returns classed as noise (7, 18). Off by
-   * default: the DSM is the highest return per cell. Throws with the reason
-   * when the result holds no surface without noise.
+   * Which returns the DSM and CHM keep. Omitted keeps every return: the DSM is
+   * the highest return per cell. `exclude-noise-7-18` leaves out returns
+   * classed as noise, and throws with the reason when the result cannot tell
+   * them apart or holds no surface without them.
    */
-  readonly leaveOutNoise?: boolean;
+  readonly surfacePolicy?: SurfacePolicy;
+  /** Where the classes the run read came from, when recorded. */
+  readonly classOrigin?: ClassOrigin | null;
   /**
    * True when the run's ground is not confirmed as the producer's class 2 as
    * delivered (the frame's `groundIsDerived`). The README warnings then do not
@@ -343,7 +349,7 @@ export interface DemReadmeOptions {
   /** The DSM written to the package; omitted writes no line about it. */
   readonly dsm?: PackageDsm;
   /** Noise returns in the DSM and CHM, and whether they were left out; omitted writes no line. */
-  readonly noise?: { readonly effect: NoiseEffect; readonly leftOut: boolean };
+  readonly noise?: { readonly effect: NoiseEffect; readonly leftOut: boolean; readonly classOrigin: ClassOrigin | null };
   /**
    * Resolved linear unit of a projected CRS (ignored when `isGeographic`).
    * Omitted ⇒ the standing metre assumption.
@@ -724,7 +730,7 @@ export function buildDemReadme(opts: DemReadmeOptions): string {
     `Files`,
     `  ${basename}-dtm.asc / .tif   Bare-earth digital terrain model (ground)`,
     `  ${basename}-dsm.asc / .tif   Digital surface model (top surface: canopy + structures)`,
-    `  ${basename}-chm.asc / .tif   Canopy height model (above-ground height = DSM - DTM, at least 0)`,
+    `  ${basename}-chm.asc / .tif   ${opts.noise?.leftOut ? 'Height above ground' : 'Canopy height model'} (above-ground height = DSM - DTM, at least 0)`,
     ...(opts.evidenceFilename
       ? [`  ${opts.evidenceFilename.padEnd(28)} Terrain evidence: per-cell support for the DTM (see below)`]
       : []),
@@ -738,6 +744,7 @@ export function buildDemReadme(opts: DemReadmeOptions): string {
       ? [`  ${opts.areaReceiptFilename.padEnd(28)} Area receipt: polygon, source, read and settings, to repeat the analysis`]
       : []),
     ...(opts.placed === false ? [] : [`  *.prj                        Coordinate reference system (WKT), when known`]),
+    ...(opts.noise?.leftOut ? [`  ${SURFACE_POLICY_JSON.padEnd(28)} Which returns the DSM and CHM leave out, as JSON`] : []),
     `  SHA256SUMS.txt               SHA-256 of every file above (verify: sha256sum -c)`,
     ``,
     `Raster`,
@@ -745,7 +752,7 @@ export function buildDemReadme(opts: DemReadmeOptions): string {
     `  Cell size      ${dtm.cellSizeM} ${hUnit}`,
     `  NODATA value   ${opts.noData ?? DEFAULT_NO_DATA}`,
     ...(opts.dsm ? dsmReadmeLines(dsmFacts(opts.dsm, dtm, opts.noise?.leftOut === true)) : []),
-    ...(opts.noise ? noiseReadmeLines(opts.noise.effect, opts.noise.leftOut) : []),
+    ...(opts.noise ? noiseReadmeLines(opts.noise.effect, opts.noise.leftOut, opts.noise.classOrigin) : []),
     `  Coverage       ${pct(cov.measured)} measured, ${pct(cov.interp)} interpolated${dtm.selection ? ' of the selected area' : ' (of grid)'}`,
     ...(p.selectedArea ? selectedAreaReadmeLines(p.selectedArea) : []),
     // The frame wording matches the flow package's `scan-source-coordinates`.
@@ -979,9 +986,10 @@ export function assembleDemPackage(
   // Each product keeps its own mask: a top exists where the ground is unknown.
   const allChm = result.surface.canopy.heightM;
   const allDsm = packageDsm(result.surface.dsmGrid, dtm.z, dtm.coverage, allChm);
-  const noiseFree = options.leaveOutNoise === true ? noiseFreeSurface(result) : null;
-  if (noiseFree && !noiseFree.available) {
-    throw new Error(`Classified noise cannot be left out of the DSM and CHM. ${NOISE_SURFACE_GAP_TEXT[noiseFree.gap]}`);
+  const noiseFree = options.surfacePolicy === 'exclude-noise-7-18' ? noiseFreeSurface(result) : null;
+  const noiseGap = noiseFree && noiseLeaveOutGap(noiseFree);
+  if (noiseGap || noiseFree?.available === false) {
+    throw new Error(`Classified noise cannot be left out of the DSM and CHM. ${NOISE_SURFACE_GAP_TEXT[noiseGap ?? 'not-recorded']}`);
   }
   const chm = noiseFree ? noiseFree.canopy.heightM : allChm;
   const dsm = noiseFree ? packageDsm(noiseFree.dsm, dtm.z, dtm.coverage, chm) : allDsm;
@@ -1045,7 +1053,7 @@ export function assembleDemPackage(
     groundIsDerived: options.groundIsDerived === true,
   });
   const metadata = provenanceGeoTiffMetadata(packageProvenance, { notPlaced: !placed });
-  const topMetadata = noiseFree ? [...metadata, noiseLeftOutMetadata(noiseFree)] : metadata;
+  const topMetadata = noiseFree ? [...metadata, ...noiseLeftOutMetadata(noiseFree)] : metadata;
 
   const entries: ZipEntry[] = [];
   /** The code tables of the code rasters written below, for the README and its tests. */
@@ -1242,7 +1250,7 @@ export function assembleDemPackage(
       noData: packageNoData,
     },
     dsm,
-    noise: { effect: noiseFree ?? noiseEffect(result), leftOut: noiseFree != null },
+    noise: { effect: noiseFree ?? noiseEffect(result), leftOut: noiseFree != null, classOrigin: options.classOrigin ?? null },
     result,
     basename,
     isGeographic,
@@ -1334,6 +1342,30 @@ export function assembleDemPackage(
     entries.push({
       name: `${basename}-dtm.tif.olv-passport.json`,
       bytes: new TextEncoder().encode(`${JSON.stringify(passport, null, 2)}\n`),
+    });
+  }
+
+  if (noiseFree) {
+    const sourceSha256 = options.sourceSha256 ?? options.digests?.sourceSha256 ?? null;
+    const files = (key: string): string[] => [`${basename}-${key}.asc`, `${basename}-${key}.tif`];
+    entries.push({
+      name: SURFACE_POLICY_JSON,
+      bytes: surfacePolicyBytes({
+        schemaVersion: 1,
+        surfacePolicy: 'exclude-noise-7-18',
+        methodVersion: SURFACE_POLICY_METHOD_VERSION,
+        sourceId: sourceSha256 ? `sha256:${sourceSha256}` : `name:${packageProvenance.source}`,
+        basis: options.analysedBasis ? basisOf(options.analysedBasis) : null,
+        classProvenance: options.classOrigin ?? null,
+        excluded7: noiseFree.noiseReturns - noiseFree.highNoiseReturns!,
+        excluded18: noiseFree.highNoiseReturns!,
+        changedFiniteTops: noiseFree.cellsChanged - noiseFree.noiseOnlyCells,
+        lostTops: noiseFree.noiseOnlyCells,
+        zUnit: evVUnit === 'unknown' ? null : evVUnit,
+        noData: packageNoData,
+        dsm: files('dsm'),
+        chm: files('chm'),
+      }),
     });
   }
 

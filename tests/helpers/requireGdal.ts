@@ -49,6 +49,7 @@ function runs(name: string, args: readonly string[]): boolean {
 
 const PROBES: Record<string, () => boolean> = {
   gdalinfo: () => runs('gdalinfo', ['--version']),
+  gdallocationinfo: () => runs('gdallocationinfo', ['--version']),
   gdalsrsinfo: () => runs('gdalsrsinfo', ['--version']),
   gdal_translate: () => runs('gdal_translate', ['--version']),
   projinfo: () => runs('projinfo', ['-q', '-o', 'PROJJSON', 'EPSG:5703']),

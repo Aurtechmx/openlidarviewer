@@ -203,7 +203,7 @@ The blocked hold-out RMSE comes with a 95% confidence interval when two or more 
 
 ### Terrain products
 
-- DEM (ZIP): the bare-earth surface, the top surface and the canopy-height model, as ASCII Grid and GeoTIFF with a README recording the settings that produced them. The top surface and canopy height keep returns classed as noise (7, 18), and the README counts them. Leave out classified noise (7, 18), off by default, writes both without those returns, in a ZIP named `-dem-without-noise.zip`; on a scan with no classes, or with classes 0 and 1 only, it cannot be ticked and says why
+- DEM (ZIP): the bare-earth surface, the top surface and the canopy-height model, as ASCII Grid and GeoTIFF with a README recording the settings that produced them. The top surface and canopy height keep returns classed as noise (7, 18), and the README counts them. Leave out classified noise (7, 18), off by default, writes both without those returns, in a ZIP named `-dem-noise-excluded.zip` with the counts in `surface-policy.json`; when any point read has no class, or every class is 0 or 1, it cannot be ticked and says why
 - Contour vectors: GeoJSON in the scan's own coordinates, GeoJSON in WGS 84, DXF, or SVG
 - Contour map sheet (PDF): a printable map sheet, where you also pick the contour interval from the ones this surface supports
 - Terrain report (PDF): the assessment, coverage, hold-out checks and warnings in one sheet

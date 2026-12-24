@@ -7,7 +7,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { analyseContours, type AnalyseContoursResult } from '../src/terrain/contour/analyseContours';
 import { FakeEl, installAnalysePanelDom } from './helpers/analysePanelDom';
-import { noiseScene, sceneReturns, LOW_NOISE, OPEN_NOISE, ROOF_NOISE } from './helpers/noiseSurfaceScene';
+import { noiseScene, sceneReturns, LONE_NOISE, LOW_NOISE, OPEN_NOISE, ROOF_NOISE } from './helpers/noiseSurfaceScene';
 import { textOf } from './helpers/zipReader';
 
 const hoisted = vi.hoisted(() => ({ downloads: [] as { name: string; blob: Blob }[] }));
@@ -108,7 +108,7 @@ describe('Leave out classified noise (7, 18)', () => {
     const p = await shown(noiseScene([ROOF_NOISE]));
     p.check.checked = true;
     await p.exportDem();
-    expect(hoisted.downloads.map((d) => d.name)).toEqual(['site-dem-without-noise.zip']);
+    expect(hoisted.downloads.map((d) => d.name)).toEqual(['site-dem-noise-excluded.zip']);
     const readme = textOf(new Uint8Array(await hoisted.downloads[0]!.blob.arrayBuffer()), 'site-README.txt');
     expect(readme).toContain('left out of the DSM and CHM: 1');
   });
@@ -129,14 +129,35 @@ describe('Leave out classified noise (7, 18)', () => {
     expect(p.help()).toContain('No return read is classed as noise');
   });
 
-  it('counts the returns with no class in its help and beside the heights', async () => {
+  it('is refused when some returns have no class, which the heights count', async () => {
     const part = (extra: Parameters<typeof noiseScene>[0]) => {
       const cls = Uint8Array.from(sceneReturns(extra), (q, i) => (i < 5 ? 255 : q[3]));
       return noiseScene(extra, { params: { classification: cls } });
     };
-    expect((await shown(part([]))).help()).toContain('5 returns read have no class and stay in.');
+    const none = await shown(part([]));
+    expect([none.off(), none.help()]).toEqual([true, 'Not available. Some points read have no class, so noise among them cannot be told apart.']);
     const p = await shown(part([ROOF_NOISE]));
     expect(p.stats[1]).toContain('5 returns read have no class, and both figures keep them.');
+  });
+
+  it('counts what it changes before the download, and says when the classes are not the file’s own', async () => {
+    const p = await shown(noiseScene([ROOF_NOISE, LONE_NOISE, LOW_NOISE]));
+    expect(p.help()).toContain('Returns left out: 2 of class 7 and 1 of class 18. DSM cells with another height: 1. DSM cells left with no height: 1.');
+    const set = (classOrigin?: string) => p.panel.setContourFrame({ classOrigin } as never);
+    set('source');
+    expect(p.help()).toMatch(/no height: 1\.$/);
+    set('derived');
+    expect(p.help()).toMatch(/The classes were worked out by OpenLiDARViewer, not read from the file\.$/);
+  });
+
+  it('writes no package when another result replaced the one it was asked for', async () => {
+    const p = await shown(noiseScene([ROOF_NOISE]));
+    p.check.checked = true;
+    const running = p.exportDem();
+    p.panel.update(noiseScene([OPEN_NOISE]));
+    await running;
+    expect(hoisted.downloads).toEqual([]);
+    expect(p.root.findByText('The terrain result changed before the DEM package was written. Export it again.')).toHaveLength(1);
   });
 
   it('is refused on a scan where every point is class 0', async () => {

@@ -14,7 +14,7 @@ import type { DecodedChunk } from '../io/copc/copcChunkDecode';
 import type { LayerSpatialTransform } from '../geo/ProjectSpatialFrame';
 import type { ClipBox } from './clip/clipBox';
 import {
-  analysisClassification, gatherGroundFacts, integrableEntries, noLayerCombines,
+  analysisClassification, gatherClassOrigin, gatherGroundFacts, integrableEntries, noLayerCombines,
   type GatherGroundSource, type IntegrableEntry,
 } from './integrableClouds';
 import {
@@ -23,6 +23,7 @@ import {
   type TerrainStreamBuffer,
   type TerrainWithheldOutcome,
 } from './terrainStreamSample';
+import type { ClassOrigin } from '../model/PointCloud';
 import { settleTerrainGatherFrame, unprovenFrameReasonFor, type TerrainGatherSource, type TerrainUpAxisBasis } from '../terrain/gatherUpAxis';
 
 /** What {@link gatherTerrainScene} returns for a scene with points to analyse. */
@@ -39,6 +40,8 @@ export type TerrainGather = {
   groundIsDerived: boolean;
   /** Some static source's ground is not the producer's; whether the static sources' ground is the producer's (unset when none gives ground). */
   nonProducerGround?: boolean; groundFromProducer?: boolean; sourceEpochs?: Readonly<Record<string, number>>; // the class epoch of each loaded layer read
+  /** Where the classes read came from. Unset when none were read. */
+  classOrigin?: ClassOrigin;
   residentOnly: boolean;
   sampled: boolean;
   totalPoints: number;
@@ -178,6 +181,7 @@ export function gatherTerrainScene(scene: TerrainGatherScene, maxPoints: number)
     // positions, classification, sampled and the Withheld outcome.
     ...sample,
     ...gatherGroundFacts(ground, clipGround),
+    ...gatherClassOrigin(ground, streamingBuffers.some((b) => b.cls !== undefined)),
     residentOnly,
     totalPoints,
     sourceUpAxis: frame.up,

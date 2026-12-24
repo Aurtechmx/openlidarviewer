@@ -26,6 +26,9 @@ export const NON_GROUND_CLASSES: readonly number[] = [3, 4, 5, 6, 7, 18];
 /** ASPRS noise classes: 7 low noise, 18 high noise. */
 export const NOISE_CLASSES: readonly number[] = [7, 18];
 
+/** ASPRS high noise. */
+export const HIGH_NOISE_CLASS = 18;
+
 /** The code the terrain gather gives a point whose source has no class channel. */
 export const NO_CLASS_CODE = 255;
 

@@ -73,7 +73,7 @@ import {
   metresPerDegreeLatitude,
   metresPerDegreeLongitude, assertGeographicLatitudeSupported, gridUnitToMetres, gridGeometryInMetres,
 } from '../ground/horizontalScale';
-import { alignedClasses, excludeNonGroundClasses, isNoiseClass, NO_CLASS_CODE, NOISE_CLASSES } from '../ground/classificationFilter';
+import { alignedClasses, excludeNonGroundClasses, isNoiseClass, HIGH_NOISE_CLASS, NO_CLASS_CODE, NOISE_CLASSES } from '../ground/classificationFilter';
 import {
   areaDespiked, areaGroundCounts, areaMedianCount, areaWindow, cropCells, cropDtm, subsetFlags, workingExtent, type AreaReport,
 } from '../ground/areaReport';
@@ -1860,9 +1860,9 @@ function surfaceSampleBasis(
   classes: ArrayLike<number> | undefined,
 ): SurfaceSampleBasis {
   let noiseExcluded = 0;
-  let noClassReturns = 0;
+  let noClassReturns = 0; let highNoiseExcluded = 0;
   for (let i = 0; i < (classes?.length ?? 0); i++) {
-    if (isNoiseClass(classes![i])) noiseExcluded++;
+    if (isNoiseClass(classes![i])) { noiseExcluded++; if (classes![i] === HIGH_NOISE_CLASS) highNoiseExcluded++; }
     else if (classes![i] === NO_CLASS_CODE) noClassReturns++;
   }
   const scale = params.samplePointScale;
@@ -1877,7 +1877,7 @@ function surfaceSampleBasis(
     coverage,
     pointsRead,
     sourcePoints,
-    noiseExcluded, ...(classes ? { noClassReturns } : {}),
+    noiseExcluded, ...(classes ? { noClassReturns, highNoiseExcluded } : {}),
     withheldExcluded: params.withheldExcluded ?? null,
   };
 }

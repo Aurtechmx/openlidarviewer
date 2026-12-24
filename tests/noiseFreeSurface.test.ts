@@ -9,7 +9,9 @@ import type { AnalyseContoursResult } from '../src/terrain/contour/analyseContou
 import { analyseContours, computeTerrainCore, contoursFromCore } from '../src/terrain/contour/analyseContours';
 import { decodeTerrainCore, encodeTerrainCore } from '../src/terrain/contour/terrainCorePayload';
 import { assembleDemPackage, type DemPackageOptions } from '../src/terrain/export/demPackage';
-import { demZipName, noiseEffect, noiseFreeSurface, noiseReadmeLines } from '../src/terrain/surface/noiseFreeSurface';
+import { demZipName, noiseEffect, noiseFreeSurface, noiseLeaveOutGap, noiseReadmeLines } from '../src/terrain/surface/noiseFreeSurface';
+import { surfacePolicyProblem, type SurfacePolicyRecord } from '../src/terrain/export/surfacePolicyRecord';
+import { gatherClassOrigin } from '../src/render/integrableClouds';
 import { AREA_MARGIN_CELLS } from '../src/terrain/ground/areaReport';
 import { encodeExtendedClassificationFlags } from '../src/lasSemantics';
 import { ringSelects } from '../src/model/planRing';
@@ -19,6 +21,7 @@ import {
   cellOf, noiseScene, sceneReturns, LONE_NOISE, LOW_NOISE, OPEN_NOISE, ROOF_NOISE, type SceneReturn,
 } from './helpers/noiseSurfaceScene';
 
+const FREE = { surfacePolicy: 'exclude-noise-7-18' } as const;
 const ALL = [ROOF_NOISE, OPEN_NOISE, LONE_NOISE, LOW_NOISE];
 
 function files(r: AnalyseContoursResult, options: DemPackageOptions = {}): Map<string, Uint8Array> {
@@ -133,7 +136,7 @@ describe('when the surface without noise is not available', () => {
   it('a class channel that holds only the no-class code 255 is a scan with no classes', () => {
     const r = classed(() => 255);
     expect(noiseEffect(r)).toEqual({ available: false, gap: 'no-classes', noiseReturns: null });
-    expect(() => files(r, { leaveOutNoise: true })).toThrow('have no classes');
+    expect(() => files(r, FREE)).toThrow('have no classes');
   });
 
   it('a clip that keeps only a layer with no classes is a scan with no classes', () => {
@@ -152,22 +155,21 @@ describe('when the surface without noise is not available', () => {
   it.each([['0', () => 0], ['1', () => 1], ['0, 1 or none', (_c: number, i: number) => [0, 1, 255][i % 3]!]])('a scan where every class is %s cannot tell noise apart', (_n, cls) => {
     const r = classed(cls);
     expect(noiseEffect(r)).toEqual({ available: false, gap: 'not-classified', noiseReturns: null });
-    expect(() => files(r, { leaveOutNoise: true })).toThrow('has a class other than 0 or 1');
+    expect(() => files(r, FREE)).toThrow('has a class other than 0 or 1');
   });
 
   it('noise is told apart on a scan that is otherwise class 1', () => {
     const r = classed((_c, i) => (i === 0 ? 7 : 1));
-    expect(noiseEffect(r)).toMatchObject({ available: true, noiseReturns: 1, noClassReturns: 0 });
+    expect(noiseEffect(r)).toMatchObject({ available: true, noiseReturns: 1, highNoiseReturns: 0, noClassReturns: 0 });
   });
 
   it('counts the returns with no class beside classed ones, and the README says so', () => {
     const returns = sceneReturns(ALL);
     const r = analyseContours(returns.map(([x, y, z]) => ({ x, y, z })), { cellSizeM: 1, classification: Uint8Array.from(returns, (p, i) => (i < 5 ? 255 : p[3])) });
     expect(noiseEffect(r)).toMatchObject({ available: true, noiseReturns: 4, noClassReturns: 5 });
-    for (const leaveOutNoise of [false, true]) {
-      expect(text(files(r, { leaveOutNoise }), 'p-README.txt')).toContain('Returns read with no class, which may hold noise: 5');
-    }
-    expect(text(files(r, { leaveOutNoise: true }), 'p-dsm.tif')).toContain('returns read with no class: 5');
+    expect(text(files(r), 'p-README.txt')).toContain('Returns read with no class, which may hold noise: 5');
+    expect(noiseLeaveOutGap(noiseEffect(r))).toBe('partly-classified');
+    expect(() => files(r, FREE)).toThrow('Some points read have no class');
   });
 
   it('a result that does not record its returns with no class gives no count of 0', () => {
@@ -202,9 +204,9 @@ describe('when the surface without noise is not available', () => {
   });
 
   it('refuses the package that leaves noise out, with the reason', () => {
-    expect(() => files(noiseScene([ROOF_NOISE], { classes: false }), { leaveOutNoise: true })).toThrow('have no classes');
+    expect(() => files(noiseScene([ROOF_NOISE], { classes: false }), FREE)).toThrow('have no classes');
     const r = noiseScene([ROOF_NOISE]);
-    expect(() => files({ ...r, surface: { ...r.surface, obstructionGrid: null } }, { leaveOutNoise: true })).toThrow('no surface without noise');
+    expect(() => files({ ...r, surface: { ...r.surface, obstructionGrid: null } }, FREE)).toThrow('no surface without noise');
   });
 });
 
@@ -245,7 +247,7 @@ describe('the DEM package by default', () => {
 describe('the DEM package without noise in the DSM and CHM', () => {
   const r = noiseScene(ALL);
   const all = files(r);
-  const free = files(r, { leaveOutNoise: true });
+  const free = files(r, FREE);
 
   it('writes the roof height, the open ground and NoData where only noise landed', () => {
     const read = (f: Map<string, Uint8Array>, x: number, y: number) => [sampleAt(f, 'p-dsm.tif', r, x, y), sampleAt(f, 'p-chm.tif', r, x, y)];
@@ -257,7 +259,7 @@ describe('the DEM package without noise in the DSM and CHM', () => {
   });
 
   it('leaves the DTM, the evidence rasters and the passport byte for byte the same', () => {
-    expect([...free.keys()]).toEqual([...all.keys()]);
+    expect([...free.keys()].filter((k) => k !== 'surface-policy.json')).toEqual([...all.keys()]);
     const changed = [...all.keys()].filter((k) => sha(all.get(k)!) !== sha(free.get(k)!));
     expect(changed.sort()).toEqual(['SHA256SUMS.txt', 'p-README.txt', 'p-chm.asc', 'p-chm.tif', 'p-dsm.asc', 'p-dsm.tif']);
   });
@@ -266,7 +268,7 @@ describe('the DEM package without noise in the DSM and CHM', () => {
     const readme = text(free, 'p-README.txt');
     expect(readme).toContain('returns classed as noise (7, 18) left out of the DSM and CHM: 4');
     expect(readme).toContain('DSM cells changed: 3');
-    expect(readme).toContain('DSM cells that held only noise and are NoData: 1');
+    expect(readme).toContain('Of those, cells that held only noise and are NoData: 1');
     expect(readme).toContain('highest return not classed as noise (7, 18) in each cell');
     expect(readme).toMatch(/registered DSM and CHM studies read every return, so they do\n +not cover these two/);
     const item = '<Item name="SURFACE_RETURNS">returns classed as noise (7, 18) left out: 4;';
@@ -275,14 +277,14 @@ describe('the DEM package without noise in the DSM and CHM', () => {
       expect(text(all, `p-${k}.tif`)).not.toContain('SURFACE_RETURNS');
     }
     expect(text(free, 'p-dtm.tif')).not.toContain('SURFACE_RETURNS');
-    expect(demZipName('site', false)).toBe('site-dem.zip');
-    expect(demZipName('site', true)).toBe('site-dem-without-noise.zip');
+    expect(demZipName('site', 'all-returns')).toBe('site-dem.zip');
+    expect(demZipName('site', 'exclude-noise-7-18')).toBe('site-dem-noise-excluded.zip');
   });
 
   it('says both rasters equal the usual ones when noise changes no cell, and names no study', () => {
     for (const extra of [[], [LOW_NOISE]]) {
       const same = noiseScene(extra);
-      const left = files(same, { leaveOutNoise: true });
+      const left = files(same, FREE);
       const readme = text(left, 'p-README.txt');
       expect(readme).toContain('The DSM and CHM values equal those of the package with every');
       expect(readme).not.toContain('registered DSM and CHM studies');
@@ -301,7 +303,7 @@ describe('the DEM package without noise in the DSM and CHM', () => {
     const d = noiseScene([deep, ROOF_NOISE]);
     const origin = { worldOrigin: { x: 0, y: 0, z: 0 } };
     const kept = files(d, origin);
-    const left = files(d, { ...origin, leaveOutNoise: true });
+    const left = files(d, { ...origin, ...FREE });
     expect(readGeoTiff(kept.get('p-dtm.tif')!).noData).toBe(-99999);
     expect(sha(left.get('p-dtm.tif')!)).toBe(sha(kept.get('p-dtm.tif')!));
   });
@@ -309,14 +311,83 @@ describe('the DEM package without noise in the DSM and CHM', () => {
   it('keeps heights in the unit of a foot file', () => {
     const FT = 1200 / 3937;
     const ft = noiseScene(ALL, { params: { crs: 'EPSG:2227', verticalUnitToMetres: FT, horizontalUnitToMetres: FT } });
-    const f = files(ft, { leaveOutNoise: true, verticalUnitToMetres: FT, linearUnit: 'us-survey-foot' });
+    const f = files(ft, { ...FREE, verticalUnitToMetres: FT, linearUnit: 'us-survey-foot' });
     expect(sampleAt(f, 'p-chm.tif', ft, 10.5, 10.5)).toBe(3);
     expect(text(f, 'p-chm.tif')).toContain('US survey foot');
     expect(text(f, 'p-README.txt')).toContain('Elevation unit feet');
   });
 
   it('writes the same rasters from a Y-up scan', () => {
-    const y = files(noiseScene(ALL, { yUp: true }), { leaveOutNoise: true });
+    const y = files(noiseScene(ALL, { yUp: true }), FREE);
     for (const k of ['p-dtm.asc', 'p-dsm.asc', 'p-chm.asc']) expect(sha(y.get(k)!)).toBe(sha(free.get(k)!));
+  });
+
+  it('changes nothing under a roof that is higher than the noise', () => {
+    const under = noiseScene([[10.5, 10.5, 102, 18]]);
+    const policy = policyOf(files(under, FREE));
+    expect(policy).toMatchObject({ excluded7: 0, excluded18: 1, changedFiniteTops: 0, lostTops: 0 });
+  });
+});
+
+const policyOf = (f: Map<string, Uint8Array>) => JSON.parse(text(f, 'surface-policy.json')) as SurfacePolicyRecord;
+
+describe('surface-policy.json', () => {
+  const r = noiseScene(ALL);
+  const SHA = 'ab'.repeat(32);
+  const basis = { analysedPointCount: 419, declaredPointCount: 419, coverage: 'full', loadStride: null } as const;
+
+  it('states the choice, both counts, both kinds of changed top and the files it is about', () => {
+    const f = files(r, { ...FREE, sourceSha256: SHA, analysedBasis: basis, classOrigin: 'edited' });
+    expect(policyOf(f)).toEqual({
+      schemaVersion: 1, surfacePolicy: 'exclude-noise-7-18', methodVersion: 1, sourceId: `sha256:${SHA}`,
+      basis: { coverage: 'full', scope: 'source', analysed: 419, declared: 419, area: null },
+      classProvenance: 'edited', excluded7: 2, excluded18: 2, changedFiniteTops: 2, lostTops: 1, zUnit: 'm', noData: -9999,
+      dsm: ['p-dsm.asc', 'p-dsm.tif'], chm: ['p-chm.asc', 'p-chm.tif'],
+    });
+    expect(text(f, 'p-README.txt')).toContain('The classes were edited in OpenLiDARViewer.');
+    expect([...f.keys()].slice(-2)).toEqual(['surface-policy.json', 'SHA256SUMS.txt']);
+    expect(text(f, 'SHA256SUMS.txt')).toContain(`${sha(f.get('surface-policy.json')!)}  surface-policy.json`);
+    for (const k of ['dsm', 'chm']) expect(text(f, `p-${k}.tif`)).toContain('<Item name="SURFACE_POLICY">exclude-noise-7-18</Item>');
+    expect(text(f, 'p-dtm.tif')).not.toContain('SURFACE_POLICY');
+  });
+
+  it('is absent from a package that keeps every return', () => {
+    expect(files(r).has('surface-policy.json')).toBe(false);
+    expect(sha(files(r, { surfacePolicy: 'all-returns' }).get('SHA256SUMS.txt')!)).toBe(sha(files(r).get('SHA256SUMS.txt')!));
+  });
+
+  it('says what the run did not record', () => {
+    const p = policyOf(files({ ...r, verticalScaleResolved: false }, { ...FREE, verticalUnitToMetres: null }));
+    expect(p).toMatchObject({ basis: null, classProvenance: null, zUnit: null });
+    expect(p.sourceId).toMatch(/^name:./);
+  });
+
+  it('refuses a record that contradicts itself', () => {
+    const p = policyOf(files(r, FREE));
+    expect(surfacePolicyProblem(p)).toBeNull();
+    expect(surfacePolicyProblem({ ...p, excluded7: 0, excluded18: 0 })).toBe('tops changed with no return left out');
+    expect(surfacePolicyProblem({ ...p, extra: 1 })).toMatch(/extra/);
+  });
+
+  it('is refused for a result that did not count class 18 apart', () => {
+    const { highNoiseExcluded: _h, ...old } = r.surface.obstructionBasis;
+    expect(() => files({ ...r, surface: { ...r.surface, obstructionBasis: old } }, FREE)).toThrow('does not record');
+  });
+});
+
+describe('where the classes of a run came from', () => {
+  const cloud = (classificationProvenance: string, more: object = {}) => ({ cloud: { classificationProvenance, ...more }, cls: [2] });
+  it.each([
+    ['source', [cloud('source')], false],
+    ['edited', [cloud('source', { classHandEdits: true })], false],
+    ['edited', [cloud('derived', { classMark: { edited: true } })], false],
+    ['derived', [cloud('derived')], false],
+    ['unknown', [cloud('source', { classMark: { originUnknown: true } })], false],
+    ['mixed', [cloud('source'), cloud('derived')], false],
+    ['unknown', [cloud('source')], true],
+    ['source', [cloud('source'), { ...cloud('derived'), cls: null }], false],
+    [undefined, [{ ...cloud('none'), cls: null }], false],
+  ] as const)('reads %s', (origin, sources, stream) => {
+    expect(gatherClassOrigin(sources, stream).classOrigin).toBe(origin);
   });
 });
