@@ -214,6 +214,17 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
     category: 'terrain',
     implementation: ['src/terrain/complexity/terrainPositionIndex.ts'],
   },
+  'olv.terrain.profile-visibility': {
+    id: 'olv.terrain.profile-visibility',
+    version: 1,
+    name: 'Profile line of sight (experimental)',
+    summary:
+      'Straight line between two points over a grid with one height per cell. Every cell the line ' +
+      'enters or touches is read; a cell with no measured height is unknown. Curvature and refraction are left out.',
+    citation: 'internal (cell-by-cell line of sight)',
+    category: 'terrain',
+    implementation: ['src/terrain/profileVisibility.ts'],
+  },
   // The shipped DTM fill is geodesic: an Euclidean IDW prefill only SEEDS a
   // provisional surface that is then refined along in-surface geodesic
   // distance (src/terrain/ground/geodesicFill.ts). The id names that
@@ -282,6 +293,28 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
       'src/terrain/ground/coverageFootprint.ts',
     ],
   },
+  'olv.terrain.zone-summary': {
+    id: 'olv.terrain.zone-summary',
+    version: 1,
+    name: 'Zone summary of terrain cells',
+    summary:
+      'Counts and heights of the terrain cells whose centre is inside a boundary, ' +
+      'by support, with an equal-weight mean of the cell heights.',
+    citation: 'Internal method. Document: docs/methods/boundary-summary.md',
+    category: 'terrain',
+    implementation: ['src/terrain/ground/zoneSummary.ts'],
+  },
+  'olv.terrain.reference-difference': {
+    id: 'olv.terrain.reference-difference',
+    version: 1,
+    name: 'Difference from a reference terrain',
+    summary:
+      'Terrain minus an elevation raster on the same cells, in metres, with the ' +
+      'cells missing on each side and figures by the support of the terrain.',
+    citation: 'Internal method. Document: docs/methods/reference-terrain.md',
+    category: 'terrain',
+    implementation: ['src/terrain/change/referenceComparison.ts'],
+  },
   'olv.terrain.evidence.support': {
     id: 'olv.terrain.evidence.support',
     version: 2,
@@ -339,6 +372,34 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
     citation: 'Internal composition (rules recorded in validation/protocols/evidencedem-attention-v1.md, version 2 section); no single source method.',
     category: 'dtm',
     implementation: ['src/terrain/export/demAttention.ts'],
+  },
+  'olv.terrain.evidence.attention-groups': {
+    id: 'olv.terrain.evidence.attention-groups',
+    version: 1,
+    name: 'Groups of flagged terrain cells',
+    summary:
+      'Joins the cells at attention level 1, 2 or 3 that share one dominant reason ' +
+      'and touch along an edge, and reports for each group its bounds, cells per ' +
+      'level, measured and interpolated cells and largest reconstruction residual. ' +
+      'The selected cell is the lowest cell number at the highest level. Describes ' +
+      'where to look, not accuracy.',
+    citation: 'Internal method. Document: docs/methods/terrain-inspection.md.',
+    category: 'dtm',
+    implementation: ['src/terrain/inspection/attentionGroups.ts', 'src/terrain/export/attentionInputs.ts'],
+  },
+  'olv.terrain.step-preview': {
+    id: 'olv.terrain.step-preview',
+    version: 1,
+    name: 'Height step and single cell search (preview)',
+    summary:
+      'Lists edges between measured cells whose height difference is over a stated ' +
+      'floor and over a stated multiple of the larger difference beside it, grouped ' +
+      'along one grid break, and single cells that stand off their eight measured ' +
+      'neighbours. The user states both thresholds. A terrace, a wall or a kerb ' +
+      'gives the same candidates as an error in the data. No height is changed.',
+    citation: 'Internal method, not validated on survey data. Document: docs/methods/terrain-inspection.md.',
+    category: 'dtm',
+    implementation: ['src/terrain/inspection/stepPreview.ts', 'src/terrain/ground/isolatedCells.ts', 'src/terrain/ground/despike.ts'],
   },
   'olv.validation.holdout-rmse': {
     id: 'olv.validation.holdout-rmse',

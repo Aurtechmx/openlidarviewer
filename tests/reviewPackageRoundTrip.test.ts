@@ -2,12 +2,18 @@
  * reviewPackageRoundTrip.test.ts: build a review package, open it, read each
  * file, and check that one changed file fails on its own.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { buildZip } from '../src/convert/zipStore';
 import { buildReviewPackage, type ReviewPackageInput } from '../src/review/buildPackage';
 import { sha256OfBytes } from '../src/io/heavy/sha256OfBytes';
 import { openReviewPackage, ReviewPackageError } from '../src/review/openPackage';
 import { readZipDirectory, readZipEntry } from '../src/io/zipRead';
+import { analysisRecordFile, readAnalysisRecord } from '../src/review/analysisRecords';
+import { checkpointSummaryOffer } from '../src/app/checkpointSummaryRecord';
+import { compareCheckpoints } from '../src/validation/checkpointTerrain';
+import { filterRows, NO_FILTER, orderByDifference } from '../src/validation/checkpointReview';
+import { buildCheckpointMarkers } from '../src/render/checkpointMarkerGeometry';
+import { checkpointRow, FIXTURE_ORIGIN, fixtureGrid } from './helpers/checkpointFixture';
 import { SparseBlob, zip64Layout, zipBlob } from './helpers/zip64Writer';
 
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -62,6 +68,20 @@ describe('review package round trip', () => {
     const file = await pkg.sourceFile('s1');
     expect(file?.name).toBe('scan.laz');
     expect(await sha256OfBytes(new Uint8Array(await file!.arrayBuffer()))).toBe(inp.sources[0]!.sha256);
+  });
+
+  it('is made and read with the same digests on a page that has no crypto.subtle', async () => {
+    const inp = await input(true);
+    const usual = await buildReviewPackage(inp);
+    vi.stubGlobal('crypto', {});
+    try {
+      const plain = await buildReviewPackage(inp);
+      expect(plain.manifest).toEqual(usual.manifest);
+      const pkg = await openReviewPackage(plain.blob);
+      for (const a of pkg.manifest.artifacts.filter((x) => x.type !== 'source')) expect(await pkg.readArtifact(a.path)).toMatchObject({ ok: true });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('fails only the changed file when one file is edited', async () => {
@@ -119,5 +139,51 @@ describe('review package round trip', () => {
     const inp = await input(false);
     await expect(buildReviewPackage({ ...inp, files: [...inp.files, { ...inp.files[0]! }] })).rejects.toThrow(/twice/);
     await expect(buildReviewPackage({ ...inp, files: [{ ...inp.files[0]!, path: '../x' }] })).rejects.toThrow(/Cannot package/);
+  });
+});
+
+describe('a reviewed checkpoint comparison in a package', () => {
+  const compared = (shift: number) => compareCheckpoints(fixtureGrid(), FIXTURE_ORIGIN,
+    Array.from({ length: 21 }, (_, i) => checkpointRow(`MON-${i}`, i + 0.5, 98.875 + shift, { line: i + 2 })), 0.15, 'unknown');
+  const summaryFile = (c: ReturnType<typeof compared>) => {
+    const offer = checkpointSummaryOffer({
+      comparison: c, layerId: 's1', analysedBasis: { analysedPointCount: 10, declaredPointCount: 10, coverage: 'full', loadStride: null },
+      crs: 'EPSG:32612', unit: 'm', terrainId: () => `grid-${'e'.repeat(58)}`, isStale: () => false,
+    }, 's1');
+    return analysisRecordFile(offer.record(false));
+  };
+  const packaged = async (made: ReturnType<typeof summaryFile>) => {
+    const inp = await input(false);
+    return (await buildReviewPackage({ ...inp, files: [...inp.files, made.file], analysisRecords: [made.entry] })).blob;
+  };
+
+  it('writes the same package before and after the rows were ordered, filtered and drawn', async () => {
+    const c = compared(0);
+    const before = new Uint8Array(await (await packaged(summaryFile(c))).arrayBuffer());
+    const rows = filterRows(orderByDifference(c.samples), c.samples, { ...NO_FILTER, height: 'missing' });
+    expect(rows).toHaveLength(1);
+    buildCheckpointMarkers(c.samples, rows, { worldOrigin: FIXTURE_ORIGIN, originH1: 0, originH2: 0, cellSizeM: 1 });
+    expect(new Uint8Array(await (await packaged(summaryFile(c))).arrayBuffer())).toEqual(before);
+  });
+
+  it('holds the summary only: no checkpoint ID, position or marker', async () => {
+    const blob = await packaged(summaryFile(compared(0)));
+    const dir = await readZipDirectory(blob);
+    expect(dir.map((e) => e.name).filter((n) => n.startsWith('analysis/'))).toEqual(['analysis/checkpoint-summary-1.json']);
+    for (const e of dir) {
+      const text = new TextDecoder().decode(await readZipEntry(blob, e));
+      expect(text).not.toMatch(/MON-|98\.875|pickId|marker/i);
+    }
+  });
+
+  it('refuses the summary of another comparison put in its place', async () => {
+    const mine = summaryFile(compared(0));
+    const other = summaryFile(compared(0.0625));
+    const pkg = await openReviewPackage(await withMember(await packaged(mine), mine.entry.path, other.file.bytes));
+    const r = await pkg.readArtifact(mine.entry.path);
+    expect(r).toMatchObject({ ok: false, reason: 'digest' });
+    const good = await (await openReviewPackage(await packaged(mine))).readArtifact(mine.entry.path);
+    if (!good.ok) throw new Error(good.message);
+    expect(readAnalysisRecord(mine.entry, good.bytes).ok).toBe(true);
   });
 });

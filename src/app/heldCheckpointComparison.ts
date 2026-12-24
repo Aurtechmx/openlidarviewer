@@ -1,10 +1,11 @@
 /**
  * heldCheckpointComparison.ts: the checkpoint comparison made last, kept so a
  * review package can include its summary. It is dropped when the terrain it
- * was made on stops being the one on screen.
+ * was made on stops being the one on screen, or its file or settings change.
  */
 import type { AnalysedBasis } from '../terrain/export/analysedBasis';
 import type { CheckpointComparison } from '../validation/checkpointTerrain';
+import { heldResult } from './heldResult';
 
 export interface HeldCheckpointComparison {
   readonly comparison: CheckpointComparison;
@@ -13,29 +14,22 @@ export interface HeldCheckpointComparison {
   readonly analysedBasis: AnalysedBasis | null;
   readonly crs: string;
   readonly unit: string;
+  /** That the scan states no height unit and which one was taken, when that was so. */
+  readonly unitNote?: string;
+  /** Where the checkpoints came from and what was confirmed about them, when that is more than a table. */
+  readonly sourceNote?: string;
   /** The ID of the terrain grid, digested when first asked for. */
   readonly terrainId: () => string;
   readonly isStale: () => boolean;
 }
 
-let held: HeldCheckpointComparison | null = null;
-let leave: (() => void) | null = null;
+const last = heldResult<HeldCheckpointComparison>();
 
-function drop(): void {
-  held = null;
-  leave?.();
-  leave = null;
-}
+/** Drop the held comparison, once its file or settings change. */
+export const dropCheckpointComparison = last.drop;
 
-/** Hold `h` in place of the one before. `onResultChange` tells when the terrain result may have changed. */
-export function holdCheckpointComparison(h: HeldCheckpointComparison, onResultChange?: (fn: () => void) => () => void): void {
-  drop();
-  held = h;
-  leave = onResultChange?.(() => { heldCheckpointComparison(); }) ?? null;
-}
+/** Hold a comparison in place of the one before. */
+export const holdCheckpointComparison = last.hold;
 
 /** The held comparison, or null when there is none for the terrain on screen. */
-export function heldCheckpointComparison(): HeldCheckpointComparison | null {
-  if (held?.isStale()) drop();
-  return held;
-}
+export const heldCheckpointComparison = last.current;

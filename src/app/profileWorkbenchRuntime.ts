@@ -32,7 +32,7 @@ import {
   exportProfileSectionImagePng,
   presentWorkbenchSection,
 } from './profileWorkbenchSection';
-import { loadProfileWorkbench, loadGroundComparison } from '../lazyChunks';
+import { loadProfileWorkbench, loadGroundComparison, loadProfileSightline } from '../lazyChunks';
 import { ProfileLinkOverlay } from '../render/ProfileLinkOverlay';
 import { ProfileCorridorOverlay } from '../render/ProfileCorridorOverlay';
 import type { ProfileCorridorOutline } from '../render/measure/profileCorridorOutline';
@@ -41,12 +41,15 @@ import {
   type ProfileRawFilterRequest,
   type ProfileRawScope,
 } from '../render/measure/profileRawFilter';
+import { isUsSurveyFoot } from '../render/measure/format';
 import { focusPoseOnPoint } from '../render/measure/profilePointLink';
 import { profileExportFileName } from '../render/measure/profileSummary';
 
 import type { ProfileWorkbenchLauncher } from './profileWorkbenchLauncher';
 import type { ProfileWorkbenchHandle } from '../ui/ProfileWorkbench';
 import type { GroundComparison } from '../render/measure/groundComparisonDisplay';
+import type { Sightline, SightlineUnits } from '../render/measure/profileSightlineDisplay';
+import type { SightlineForm } from '../ui/profileSightlineForm';
 import type { WorkbenchSectionPlot, WorkbenchSectionScene } from './profileWorkbenchSection';
 import type { ProfileLinkOverlayHost } from '../render/ProfileLinkOverlay';
 import type { ProfileCameraPose } from '../render/measure/profilePointLink';
@@ -201,6 +204,7 @@ export function createProfileWorkbenchRuntime(
   let panel: ProfileWorkbenchHandle | null = null;
   let setGround: ((comparison: GroundComparison | null) => void) | null = null;
   let refreshUnits: (() => void) | null = null;
+  let setSightline: ((sightline: Sightline | null) => void) | null = null;
   let running: AbortController | null = null;
   let dockedId: string | null = null;
   // The line and corridor the live dock was read along, to tell when they change under it.
@@ -262,6 +266,41 @@ export function createProfileWorkbenchRuntime(
     }
   }
 
+  // The live dock's line-of-sight panel, and the element it was last asked to fill.
+  let sight: SightlineForm | null = null;
+  let sightSlot: HTMLElement | null = null;
+  const closeSightline = (): void => {
+    sightSlot = null;
+    sight?.dispose();
+    sight = null;
+  };
+
+  /** Fill the panel once its module is here, unless it was closed first. */
+  async function openSightline(slot: HTMLElement, id: string): Promise<void> {
+    sightSlot = slot;
+    slot.textContent = 'Loading.';
+    try {
+      const tool = await loadProfileSightline();
+      if (sightSlot !== slot) return;
+      const lineChanged = (): string | null => (sectionStale(id) ? 'The line or corridor changed after this section was read. Re-read the section, then check again.' : null);
+      sight = tool.mountSightlineForm(slot, {
+        refusal: () => lineChanged() ?? tool.sightlineRefusal(scene, id),
+        run: async (choices, signal) => {
+          const why = setSightline ? lineChanged() : 'The section is still being read. Check again when it has finished.';
+          if (why) return { refusal: why };
+          const answer = await tool.readSightline(scene, id, choices, signal, tool.traceVisibilityInWorker);
+          return answer && 'sightline' in answer ? { ...answer, stale: () => lineChanged() ?? answer.stale() } : answer;
+        },
+        draw: (sightline) => setSightline?.(sightline),
+        units: (): SightlineUnits => ({ system: scene.unitSystem?.() ?? 'metric', foot: isUsSurveyFoot(scene.verticalScale().toMetres) ? 'us' : 'intl' }),
+        watch: tool.watchComparison,
+      });
+    } catch (error) {
+      console.error('OpenLiDARViewer: the line-of-sight tool failed to load.', error);
+      if (sightSlot === slot) slot.textContent = 'The line-of-sight tool could not be loaded. Close it and open it again.';
+    }
+  }
+
   const launcher = createProfileWorkbenchLauncher({
     load: () => loadProfileWorkbench(),
     stage: createStageProfileWorkbench(deps.stage),
@@ -283,6 +322,7 @@ export function createProfileWorkbenchRuntime(
     exportImage: async (request) => {
       if (sectionStale(request.id)) throw Object.assign(new Error(STALE_EXPORT_REFUSAL), { name: 'ProfileExportRefusal' });
       watch?.check();
+      sight?.check();
       const current = live;
       if (!current) {
         throw Object.assign(new Error('The section is not ready to export yet.'), { name: 'ProfileExportRefusal' });
@@ -335,6 +375,10 @@ export function createProfileWorkbenchRuntime(
           },
         }
       : {}),
+    onToggleSightline: (slot, request): void => {
+      if (slot) void openSightline(slot, request.id);
+      else closeSightline();
+    },
     onRawScope: (scope): void => {
       if (setRawFilter) setRawFilter(rawFilterRequestForScope(scope));
       else pendingScope = scope;
@@ -359,6 +403,7 @@ export function createProfileWorkbenchRuntime(
           setRawFilter = controls.setRawFilter;
           setGround = controls.setGroundComparison;
           refreshUnits = controls.refreshUnits;
+          setSightline = controls.setSightline;
         },
       });
       return () => {
@@ -369,7 +414,9 @@ export function createProfileWorkbenchRuntime(
         pendingScope = null;
         setGround = null;
         refreshUnits = null;
+        setSightline = null;
         panel = null;
+        closeSightline();
         running?.abort();
         stopWatch();
         dispose();
@@ -395,7 +442,10 @@ export function createProfileWorkbenchRuntime(
     close: () => launcher.close(),
     // The same check the PNG and returns exports make: a comparison whose inputs changed is taken down, not printed.
     sectionStale,
-    unitsChanged: () => refreshUnits?.(),
+    unitsChanged: () => {
+      refreshUnits?.();
+      sight?.refreshUnits();
+    },
     groundComparisonFor: (id) => (dockedId === id && watch !== null && !watch.check() ? live?.plot.groundComparison ?? null : null),
   };
 }

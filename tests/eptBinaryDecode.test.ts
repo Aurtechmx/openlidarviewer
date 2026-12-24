@@ -10,8 +10,9 @@
  */
 
 import { test, expect } from 'vitest';
-import { decodeEptBinaryTile } from '../src/io/ept/eptBinaryDecode';
-import { LoadError } from '../src/io/loadErrors';
+import { EptTruncatedTileError, decodeEptBinaryTile, eptBinaryTilePeakBytes } from '../src/io/ept/eptBinaryDecode';
+import { BENCH_SCHEMA, benchMismatch, benchTile } from '../benchmarks/fixtures/eptBinaryTile';
+import { LoadError, failureActionOf } from '../src/io/loadErrors';
 import type { EptSchemaField } from '../src/io/ept/eptTypes';
 
 /** Build a one-point tile for a schema, writing each attribute from `write`. */
@@ -295,4 +296,49 @@ test('a zero coordinate scale is refused at decode', () => {
   const tile = new ArrayBuffer(12);
   expect(() => decodeEptBinaryTile(tile, 1, schema, [0, 0, 0])).toThrow(LoadError);
   expect(() => decodeEptBinaryTile(tile, 1, schema, [0, 0, 0])).toThrow(/X.*scale/);
+});
+
+test('every channel of the 31-byte record decodes to its formula', () => {
+  for (const n of [1, 87, 66_000]) {
+    expect(benchMismatch(decodeEptBinaryTile(benchTile(n), n, BENCH_SCHEMA, [0, 0, 0]), n)).toBeNull();
+  }
+});
+
+test('a short tile may be read again; a surplus tile and an undecodable schema may not', () => {
+  const refusal = (tile: ArrayBuffer, schema = BENCH_SCHEMA): unknown => {
+    try {
+      decodeEptBinaryTile(tile, 100, schema, [0, 0, 0]);
+    } catch (err) {
+      return err;
+    }
+    throw new Error('decoded');
+  };
+  const short = refusal(benchTile(99));
+  expect(short).toBeInstanceOf(EptTruncatedTileError);
+  expect(short).toMatchObject({ expectedBytes: 3100, actualBytes: 3069 });
+  expect(failureActionOf(short)).toBe('refetch');
+  expect(failureActionOf(refusal(benchTile(101)))).toBe('terminal');
+  expect(failureActionOf(refusal(benchTile(100), BENCH_SCHEMA.slice(1)))).toBe('terminal');
+});
+
+test('running out of memory for the positions leaves the bytes good', () => {
+  const tile = benchTile(100);
+  const Real = globalThis.Float32Array;
+  globalThis.Float32Array = class { constructor() { throw new RangeError('Array buffer allocation failed'); } } as never;
+  let error: unknown;
+  try {
+    decodeEptBinaryTile(tile, 100, BENCH_SCHEMA, [0, 0, 0]);
+  } catch (err) {
+    error = err;
+  } finally {
+    globalThis.Float32Array = Real;
+  }
+  expect((error as Error).message).toBe('Array buffer allocation failed');
+  expect(failureActionOf(error)).toBe('retry-cached');
+  expect(tile.byteLength).toBe(3100);
+});
+
+test('the peak of a tile grows with its points and is above what it stores', () => {
+  expect(eptBinaryTilePeakBytes(BENCH_SCHEMA, 2000)).toBe(2 * eptBinaryTilePeakBytes(BENCH_SCHEMA, 1000));
+  expect(eptBinaryTilePeakBytes(BENCH_SCHEMA, 1000)).toBeGreaterThan(31_000);
 });

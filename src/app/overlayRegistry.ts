@@ -2,7 +2,7 @@
  * overlayRegistry.ts
  *
  * One place that lists the scene overlays an analysis has generated (contours,
- * Flow Pulse drainage lines, the Terrain Access map) so a single "Created
+ * Flow Pulse drainage lines, the Terrain Access map, checkpoint markers) so a single "Created
  * layers" list can switch each one on and off.
  *
  * The registry holds NO visibility state of its own. Each overlay's owner
@@ -19,7 +19,7 @@
  * Three-free and tiny, so it can sit in the startup shell.
  */
 
-/** Most entries kept from a saved map; the app has three overlays. */
+/** Most entries kept from a saved map; the app has four overlays. */
 const MAX_OVERLAY_PREFS = 32;
 
 /**
@@ -51,6 +51,8 @@ export interface OverlayEntry {
   set(visible: boolean): void;
   /** Why the box does not draw the overlay now, shown under it; null or absent when it does. */
   note?(): string | null;
+  /** False leaves the overlay out of the saved session, for one that a session does not bring back. */
+  readonly saved?: false;
 }
 
 export interface OverlayRegistry {
@@ -62,7 +64,7 @@ export interface OverlayRegistry {
   changed(): void;
   /** Listen for `changed()`. Returns an unsubscribe function. */
   onChange(fn: () => void): () => void;
-  /** Visibility of every available overlay, plus preferences still pending, for the saved session. */
+  /** Visibility of every available overlay a session keeps, plus preferences still pending, for the saved session. */
   snapshot(): Record<string, boolean>;
   /** Preferences from a restored session, applied when each overlay next appears. Replaces any pending ones. */
   restore(prefs: unknown): void;
@@ -113,7 +115,7 @@ export function createOverlayRegistry(): OverlayRegistry {
       // Live overlay states first, then pending ids a registered overlay
       // owns, then the rest, so unknown ids cannot crowd out the cap.
       const out: Record<string, boolean> = {};
-      for (const e of reg.available()) out[e.id] = e.get();
+      for (const e of reg.available()) if (e.saved !== false) out[e.id] = e.get();
       const rest = [...pending].filter(([id]) => !(id in out));
       for (const [id, v] of rest) if (entries.has(id)) out[id] = v;
       for (const [id, v] of rest) if (!entries.has(id)) out[id] = v;

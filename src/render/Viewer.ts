@@ -51,7 +51,7 @@ import {
 } from 'three/tsl';
 
 import type { ClassState, DerivedRunMark, PointCloud } from '../model/PointCloud';
-import { buildExportAdapter, figureViewContextOf } from './exportAdapter';
+import { buildExportAdapter, figureViewContextOf, serialJobs } from './exportAdapter';
 import type { ExportAdapterCloud, ExportCloudCrs } from './exportAdapter';
 import { imageExportModeAvailability, type ExportModeAvailability } from './exportModeAvailability';
 import { buildColorLegend, type ColorLegend, type IntensityExtent, type ResidentIntensity } from './colorLegend';
@@ -126,7 +126,7 @@ import type { NavMode, CameraPose } from './NavController';
 import { frameTopDownOrtho } from './export/orthoFraming';
 // Pure size/aspect planning for the honest custom-resolution figure render
 // (the same dependency-free-leaf pattern as orthoFraming above).
-import { planFigureRender } from './export/figureFraming';
+import { planFigureRender } from './export/figureFraming'; import type { FigureCapture, FigureRequest } from './export/posedCapture';
 import { MeasureController } from './measure/MeasureController';
 import {
   createProfileSectionSeam, seamClassesOf, STREAMING_SOURCE_ID,
@@ -235,7 +235,7 @@ import {
 // module excluded from the live-build source-transform so Vite can still emit the
 // chunks (see lazyChunks.ts). `loadExportStudio` is the export path's split
 // point; the streaming ones now load inside `streamingAttach.ts`.
-import { loadExportStudio, loadSnapshot } from '../lazyChunks';
+import { loadExportStudio, loadPosedCapture, loadSnapshot } from '../lazyChunks';
 import type { ChunkDecoder, DecodedChunk } from '../io/copc/copcChunkDecode';
 import type {
   ExportMode,
@@ -406,6 +406,7 @@ export class Viewer {
   /** `?adaptiveDpr` dev flag (default on). Read once. */
   private readonly _adaptiveDpr: boolean = readDevFlags().adaptiveDpr;
   private _captureHoldsBuffer = false; // `_renderAtSize` owns buffer size + ratio: adaptive DPR stands off
+  /** Captures run one at a time: each puts back the canvas size it found. */ private readonly _captures = serialJobs();
   /** Reused quaternion buffers for the angular-velocity read — no per-frame alloc. */
   private readonly _curCamQuat: [number, number, number, number] = [0, 0, 0, 0];
   private readonly _prevCamQuat: [number, number, number, number] = [0, 0, 0, 0];
@@ -3897,7 +3898,7 @@ export class Viewer {
    */
   async snapshot(options?: SnapshotOptions): Promise<Blob> {
     const snap = await loadSnapshot();
-    return this._lens.without(() => this._noOutline(() => snap.captureSnapshot(this._buildSnapshotHost(), options)));
+    return this._captures(() => this._lens.without(() => this._noOutline(() => snap.captureSnapshot(this._buildSnapshotHost(), options))));
   }
 
   /** Run `fn` with the clip box out of the picture: an export shows the clipped scan, not the editing aid. */
@@ -4104,9 +4105,9 @@ export class Viewer {
     // world file's independent X/Y scales absorb exactly.
     // No-data pixels ship transparent: captured on a black and a white clear and composed (`orthoNoData.ts`).
     const noData = { scene: this._scene, dark: new THREE.Color(0, 0, 0), light: new THREE.Color(1, 1, 1) };
-    const shot = await this._renderAtSize(framing.widthPx, framing.heightPx, () => {
+    const shot = await this._captures(() => this._renderAtSize(framing.widthPx, framing.heightPx, () => {
       this._renderer.render(this._scene, camera);
-    }, noData);
+    }, noData));
     // The delivered PNG size (the world file divides the framed rectangle by
     // it) and the frustum-derived rectangle the camera framed.
     return { ...shot, extent: framing.extent };
@@ -4152,47 +4153,42 @@ export class Viewer {
       this._captureHoldsBuffer = false;
       this._renderer.setPixelRatio(prevRatio);
       this._renderer.setSize(prevSize.x, prevSize.y, false);
+      if (gl.clientWidth !== prevSize.x || gl.clientHeight !== prevSize.y) this._scheduleResize(gl); // resized meanwhile
       // Resizing the canvas cleared it; repaint the live view at the restored size.
       this._demand.changed('viewport');
     }
   }
 
   /**
-   * TRUE re-render of the LIVE perspective view at an explicit pixel size —
-   * the honest-resolution path behind the Studio's width/height options.
+   * Render the scene again at an explicit pixel size: the live perspective
+   * view re-aspected to the target, or `pose` with a camera of its own, which
+   * leaves the live camera as it is.
    *
-   * Why this exists: `snapshot()` copies the on-screen drawing buffer, so
-   * it can only ever deliver the canvas resolution (its `supersample`
-   * option upscales the 2-D composite — the points themselves stay at
-   * canvas resolution). The Studio presets used to advertise "2048 px" on
-   * top of that copy: a lie. This method renders the scene AGAIN at the
-   * requested size with the live camera re-aspected to the target, so the
-   * delivered pixels are real rendered geometry.
-   *
-   * Renders DIRECT (no EDL post pass) — the EDL pipeline's render targets
-   * are sized to the live canvas, and depth-edge shading is a reading aid,
-   * not data. No overlays are baked either: the overlay compositor is bound
-   * to the live canvas geometry (see `snapshot()`), and re-projecting it
-   * against a re-aspected camera is follow-up work.
-   *
-   * The camera aspect round-trip is `try/finally`-wrapped exactly like the
-   * renderer size round-trip inside `_renderAtSize`, so a throw cannot
-   * leave the live camera re-aspected.
-   *
-   * Returns null when no size can be planned (invalid request). Size and
-   * aspect maths live in the pure, unit-tested `planFigureRender` leaf.
+   * Drawn direct, without the EDL post pass, whose targets have the live
+   * canvas's size, and without overlays, which are bound to the live canvas.
+   * The aspect is restored in a `finally`, as `_renderAtSize` restores the
+   * renderer's size. Sizes come from the pure `planFigureRender`; null means
+   * none could be planned. `mark` in the result says where the scene point
+   * `mark` falls on a posed picture.
    */
-  async renderFigure(options: {
-    widthPx?: number;
-    heightPx?: number;
-  }): Promise<{ blob: Blob; widthPx: number; heightPx: number } | null> {
+  async renderFigure(options: FigureRequest): Promise<FigureCapture | null> {
     await this.ready;
+    return this._captures(() => this._renderFigure(options));
+  }
+  private async _renderFigure(options: FigureRequest): Promise<FigureCapture | null> {
     const gl = this._renderer.domElement as HTMLCanvasElement;
     const plan = planFigureRender(
       { widthPx: options.widthPx, heightPx: options.heightPx },
       { widthPx: gl.width, heightPx: gl.height },
     );
     if (!plan) return null;
+    if (options.pose) {
+      const posed = (await loadPosedCapture()).posedCapture(options.pose, plan.aspect, this._camera, this._worldUp, options.mark);
+      const shot = await this._noOutline(() => this._renderAtSize(plan.widthPx, plan.heightPx, () => {
+        posed.draw(this._renderer, this._scene, this._orthoSizeFlag, this._orthoSizeDist, { stream: this._streaming?.renderer, live: this._activeCamera() });
+      }));
+      return { ...shot, mark: posed.mark };
+    }
 
     const camera = this._camera;
     const prevAspect = camera.aspect;

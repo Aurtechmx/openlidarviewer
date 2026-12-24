@@ -1,12 +1,14 @@
 /**
  * src/ui/CatalogPanel.ts
  *
- * The public-LiDAR picker that lives in the empty state. It has two
+ * The public-LiDAR picker that lives in the empty state. It has three
  * jobs:
- *   1. Surface a curated dropdown of hand-vetted public COPC / EPT URLs,
- *      each verified against a known-working stream.
+ *   1. Surface a curated dropdown of hand-vetted public dataset URLs, each
+ *      with the date it was last checked.
  *   2. Offer a coordinate-based "search by location" over Microsoft
  *      Planetary Computer's public STAC 3DEP-COPC catalog, for US points.
+ *   3. Hold "Find surveys for this area", the search of the same catalog by
+ *      an outline and dates (`areaSearch.ts`, loaded when it is opened).
  *   On Open (or on a search hit) it hands the chosen URL to `onPickUrl`.
  *   The caller (main.ts) routes it through `handleRemoteUrl`, which
  *   detects COPC vs. EPT and dispatches to the matching streaming path.
@@ -44,37 +46,41 @@
  *   public STAC, and one request per further result page, only when the user runs it. Opening a result sends one
  *   more request, to Planetary Computer's SAS `/sign` endpoint with that
  *   asset's blob URL, before the streaming open.
- * - The `?notelemetry=1` URL flag disables the whole lookup — curated
- *   dropdown and location search — since a per-tile fetch is a
+ * - The area search sends the box and dates it lists, only on its Search.
+ *   The outline and the file it came from stay on the device.
+ * - The `?notelemetry=1` URL flag disables the whole lookup, curated
+ *   dropdown and both searches, since a per-tile fetch is a
  *   categorical access event the user may opt out of.
  */
 
 import { el } from './dom';
 import {
   CURATED_LOCATIONS,
+  curatedFormatText,
   curatedSizeBytes,
   curatedUsageCategory,
   getCuratedLocation,
+  type CuratedLocation,
 } from '../io/catalog/curatedLocations';
 import type { PcStacItem } from '../io/catalog/planetaryComputer';
 import type { Sample } from './Stage';
-import { loadPlanetaryComputerCatalog } from '../lazyChunks';
+import { loadAreaSearch, loadPlanetaryComputerCatalog } from '../lazyChunks';
+import type { AreaSearch } from './areaSearch';
+import type { DrawnAreas } from '../app/drawnSearchAreas';
 import { watchNextAlert } from './alertWatch';
 import { parseLatLonPair } from './coordinatePair';
 
 /**
- * The default hint under the dropdown, shown until a location is picked.
- *
- * It used to read "Verified-working public USGS EPT datasets — each URL was
- * probed at build time", and each of those three claims was false against the
- * catalog: two entries are European (swisstopo, GURS), two are COPC rather than
- * EPT, and no script here re-runs the reachability check, so `verifiedAt` is a
- * date somebody recorded and nothing more. One constant, because the string is
- * rendered from two places and a second copy is a second thing to correct.
+ * The default hint under the dropdown, shown until a location is picked. The
+ * count and the formats come from the records.
  */
 const CATALOG_HINT =
-  'Public datasets from USGS 3DEP and European national programmes, with '
-  + 'publisher and licence shown. For your own COPC URL, use the field below.';
+  `${curatedFormatText()} from European national programmes, with publisher and `
+  + 'licence shown. For your own COPC or EPT URL, use the field below.';
+
+/** A record's own hint, and when its address last answered. No later check is implied. */
+const locationHint = (loc: CuratedLocation): string =>
+  `${loc.hint} Address last checked on ${loc.verifiedAt}; the host can move or remove the file.`;
 
 /**
  * The curated entry the start screen promotes as its one-click demo.
@@ -147,6 +153,8 @@ export interface CatalogPanelOptions {
    * reject when the tile did not open, a refused "already loading" included.
    */
   readonly onPickPcItem?: (item: PcStacItem) => void | Promise<unknown>;
+  /** The closed areas of the open scan, for the area search. */
+  readonly drawnAreas?: () => Promise<DrawnAreas>;
   /**
    * True when the user opted out of remote queries via
    * `?notelemetry=1`. The panel renders a kind explanation instead of
@@ -159,8 +167,8 @@ export interface CatalogPanelOptions {
 interface OpeningResult {
   readonly row: HTMLButtonElement;
   readonly status: HTMLElement;
-  /** Show (true) or clear (false) "Opening…" on the row. */
-  readonly mark: (on: boolean) => void;
+  /** Show (true) or clear (false) "Opening…" on the row. `failed` says the open ended without the tile. */
+  readonly mark: (on: boolean, failed?: boolean) => void;
   /** True when the handoff returned a promise: only that promise settles this open. */
   owned: boolean;
   stop: () => void;
@@ -190,9 +198,14 @@ export class CatalogPanel {
   private readonly _onPickUrl: (url: string, displayName: string, usageCategory: string) => void | Promise<unknown>;
   private readonly _onPickIntent?: (url: string) => void;
   private readonly _onPickPcItem?: (item: PcStacItem) => void | Promise<unknown>;
+  private readonly _drawnAreas?: () => Promise<DrawnAreas>;
   private readonly _suppressed: boolean;
   /** In-flight STAC search controller, if any — supports user cancel. */
   private _pcAbort: AbortController | null = null;
+  /** Frees the point search's form after its search was stopped from outside it. */
+  private _pcStopped: () => void = () => {};
+  /** The area search, once its section was opened. */
+  private _areaSearch: AreaSearch | null = null;
   /** The search result being opened, until that open settles. */
   private _opening: OpeningResult | null = null;
 
@@ -200,6 +213,7 @@ export class CatalogPanel {
     this._onPickUrl = options.onPickUrl;
     this._onPickIntent = options.onPickIntent;
     this._onPickPcItem = options.onPickPcItem;
+    this._drawnAreas = options.drawnAreas;
     this._suppressed = options.suppressed === true;
 
     const title = el('label', {
@@ -279,7 +293,7 @@ export class CatalogPanel {
       const id = this._select.value;
       const loc = id ? getCuratedLocation(id) : undefined;
       this._submit.disabled = loc === undefined;
-      this._hint.textContent = loc ? loc.hint : CATALOG_HINT;
+      this._hint.textContent = loc ? locationHint(loc) : CATALOG_HINT;
       if (loc && this._onPickIntent) {
         try { this._onPickIntent(loc.streamUrl); } catch { /* fire-and-forget */ }
       }
@@ -298,7 +312,36 @@ export class CatalogPanel {
       this._status,
       this._results,
       pcSection,
+      this._buildAreaSearch(),
     ]);
+  }
+
+  /** The "Find surveys for this area" disclosure. Its form loads when it is first opened; nothing is searched then. */
+  private _buildAreaSearch(): HTMLElement {
+    const loading = el('p', { className: 'olv-area-line' });
+    loading.setAttribute('role', 'status');
+    const details = el('details', { className: 'olv-empty-formats olv-area-search-disclosure' });
+    details.append(el('summary', { className: 'olv-empty-formats-summary', text: 'Find surveys for this area (US only: Planetary Computer)' }), loading);
+    let asked = false;
+    details.addEventListener('toggle', () => {
+      if (!details.open || asked) return;
+      asked = true;
+      loading.textContent = 'Loading the area search.';
+      loadAreaSearch().then((m) => {
+        this._areaSearch = m.createAreaSearch({
+          open: (button, item, title, status, mark) => this._openResult(button, item, title, status, mark),
+          release: (list) => this._releaseOpening(list),
+          drawnAreas: this._drawnAreas,
+          explain: (raw) => this._friendlyPcError(raw),
+        });
+        loading.remove();
+        details.append(this._areaSearch.element);
+      }).catch(() => {
+        asked = false;
+        loading.textContent = 'The area search could not load. Close this section and open it again, or reload the page.';
+      });
+    });
+    return details;
   }
 
   /**
@@ -385,11 +428,16 @@ export class CatalogPanel {
     const results = el('div', { className: 'olv-catalog-results' });
     // A result belongs to the place it was searched for: another place drops it and its request.
     const clearResults = (): void => {
-      this.cancel();
-      this._dropOpening();
+      this._cancelPoint();
+      this._releaseOpening(results);
       results.replaceChildren();
       status.textContent = '';
       status.classList.remove('is-error');
+      submit.disabled = false;
+      submit.textContent = 'Search';
+    };
+    this._pcStopped = () => {
+      status.textContent = 'The search was stopped.';
       submit.disabled = false;
       submit.textContent = 'Search';
     };
@@ -459,7 +507,7 @@ export class CatalogPanel {
     submit.textContent = 'Searching…';
     status.textContent = '';
     status.classList.remove('is-error');
-    this._dropOpening();
+    this._releaseOpening(results);
     results.replaceChildren();
     try {
       // Reached through lazyChunks so the live transform can't scramble
@@ -572,7 +620,7 @@ export class CatalogPanel {
    * them, or a new search, takes over from the open that went quiet. The
    * open taken over from is no longer followed: its late outcome is dropped.
    */
-  private _openResult(row: HTMLButtonElement, item: PcStacItem, title: string, status: HTMLElement, mark: (on: boolean) => void): void {
+  private _openResult(row: HTMLButtonElement, item: PcStacItem, title: string, status: HTMLElement, mark: OpeningResult['mark']): void {
     if (this._opening?.row === row) return;
     this._dropOpening();
     const opening: OpeningResult = { row, status, mark, owned: false, stop: () => {} };
@@ -605,7 +653,7 @@ export class CatalogPanel {
    */
   private _settleOpen(failure: string | null, which: OpeningResult | null = this._opening?.owned ? null : this._opening): boolean {
     if (!which || which !== this._opening) return false;
-    this._dropOpening();
+    this._dropOpening(failure !== null);
     if (failure !== null) {
       which.status.textContent = failure;
       which.status.classList.add('is-error');
@@ -614,13 +662,18 @@ export class CatalogPanel {
   }
 
   /** Stop following the open in progress, if any, and free its row. */
-  private _dropOpening(): void {
+  private _dropOpening(failed = false): void {
     const o = this._opening;
     if (!o) return;
     this._opening = null;
     o.stop();
-    o.mark(false);
+    o.mark(false, failed);
     o.row.setAttribute('aria-disabled', 'false');
+  }
+
+  /** Stop following the open in progress when its row is in `list`. The two searches each hold their own rows. */
+  private _releaseOpening(list: HTMLElement): void {
+    if (this._opening && list.contains(this._opening.row)) this._dropOpening();
   }
 
   /** Map raw PC STAC errors to a one-line plain-English status message. */
@@ -629,7 +682,7 @@ export class CatalogPanel {
     if (lower.includes('cors') || lower.includes('cross-origin')) {
       return 'Couldn\'t reach Planetary Computer (CORS).';
     }
-    if (lower.includes('failed to fetch') || lower.includes('networkerror')) {
+    if (lower.includes('failed to fetch') || lower.includes('networkerror') || lower.includes('load failed')) {
       return 'Couldn\'t reach Planetary Computer: check your connection.';
     }
     if (lower.includes('malformed collection') || lower.includes('invalid json')) {
@@ -658,17 +711,24 @@ export class CatalogPanel {
     this._open();
   }
 
-  /** Cancel any in-flight PC STAC search. */
+  /** Stop any running search, by point or by area. The page calls it when the panel goes out of view. A tile being opened goes on. */
   cancel(): void {
-    if (this._pcAbort) {
-      try { this._pcAbort.abort(); } catch { /* ignore */ }
-      this._pcAbort = null;
-    }
+    this._areaSearch?.cancel();
+    if (this._cancelPoint()) this._pcStopped();
+  }
+
+  /** Stop the point search. False when none was running. */
+  private _cancelPoint(): boolean {
+    if (!this._pcAbort) return false;
+    this._pcAbort.abort();
+    this._pcAbort = null;
+    return true;
   }
 
   /** Free DOM event listeners (the form's listener is removed with the node). */
   dispose(): void {
     this.cancel();
+    this._areaSearch?.dispose();
     this._dropOpening();
     this.root.remove();
   }

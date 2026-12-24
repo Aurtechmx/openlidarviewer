@@ -1,0 +1,43 @@
+/* Side panels open at the same time: Inspect terrain, the checkpoint review and a review package, beside each other and beside the docked Profile Workbench. */
+.olv-review-panel { --olv-side-end: var(--space-xl); }
+/* The workbench keeps the foot of the window. */
+.olv-wb-docked .olv-review-panel { --olv-side-end: calc(var(--space-xl) + var(--olv-wb-drop)); }
+@media (min-width: 768px) {
+  .olv-wb-docked .olv-review-panel { bottom: var(--olv-side-end); }
+  .olv-wb-docked .olv-checkpoint-review:has(.olv-checkpoint-list[hidden]) { max-height: calc(100% - var(--space-xl) - var(--olv-side-end)); }
+  /* The inspection and the checkpoint review share the right edge, one above the other. The column stays in its half of the view, so what is centred on the scan is uncovered. */
+  body:has(.olv-inspection-panel):has(.olv-checkpoint-review):not(:has(.olv-review-panel:not(.olv-inspection-panel, .olv-checkpoint-review))) .olv-review-panel {
+    right: var(--space-xl); width: min(var(--olv-review-panel-width), calc(50vw - 2 * var(--space-xl)));
+  }
+  body:has(.olv-inspection-panel):has(.olv-checkpoint-review):not(:has(.olv-review-panel:not(.olv-inspection-panel, .olv-checkpoint-review))) .olv-inspection-panel {
+    bottom: calc(50% + var(--olv-side-end) / 2);
+  }
+  body:has(.olv-inspection-panel):has(.olv-checkpoint-review):not(:has(.olv-review-panel:not(.olv-inspection-panel, .olv-checkpoint-review))) .olv-checkpoint-review {
+    top: calc(50% - var(--olv-side-end) / 2 + var(--space-xl)); bottom: var(--olv-side-end);
+  }
+}
+/* A phone on its side has no height for two panels, so the inspection folds to its bar there too and opens over the review. */
+@media (min-width: 768px) and (max-height: 500px) {
+  body:has(.olv-checkpoint-review) .olv-inspection-fold { display: inline-flex; align-items: center; }
+  body:has(.olv-inspection-panel):has(.olv-checkpoint-review):not(:has(.olv-review-panel:not(.olv-inspection-panel, .olv-checkpoint-review))) .olv-inspection-panel { bottom: var(--olv-side-end); z-index: calc(var(--z-dock) + 1); }
+  body:has(.olv-inspection-panel):has(.olv-checkpoint-review):not(:has(.olv-review-panel:not(.olv-inspection-panel, .olv-checkpoint-review))) .olv-inspection-panel.is-folded { bottom: auto; z-index: var(--z-dock); }
+  body:has(.olv-inspection-panel):has(.olv-checkpoint-review) .olv-inspection-panel.is-folded .olv-review-body { display: none; }
+  body:has(.olv-inspection-panel):has(.olv-checkpoint-review) .olv-inspection-panel.is-folded .olv-inspection-head { box-sizing: border-box; height: 56px; padding-block: 0; border-bottom: 0; }
+  body:has(.olv-inspection-panel):has(.olv-checkpoint-review):not(:has(.olv-review-panel:not(.olv-inspection-panel, .olv-checkpoint-review))) .olv-checkpoint-review { top: calc(56px + 1.5 * var(--space-xl)); }
+}
+/* A folded inspection is a bar at the foot of a phone. The other panels end above it, and an unfolded one covers them. */
+@media (max-width: 767px) {
+  body:has(.olv-inspection-panel.is-folded) { --olv-side-bar: calc(64px + env(safe-area-inset-bottom)); }
+  .olv-inspection-panel { z-index: calc(var(--z-dock) + 1); }
+  .olv-inspection-panel.is-folded { z-index: var(--z-dock); padding-top: 0; }
+  .olv-inspection-panel.is-folded .olv-inspection-head { box-sizing: border-box; height: 64px; padding-block: 0; border-bottom: 0; }
+  body:has(.olv-inspection-panel.is-folded) .olv-review-panel:not(.olv-inspection-panel) {
+    bottom: calc(var(--olv-side-bar) + var(--space-sm));
+    max-height: min(75vh, calc(100dvh - var(--olv-side-bar) - 2 * var(--space-sm)));
+  }
+  /* With the list put away the review stays under the middle of the view, over the bar too. */
+  body:has(.olv-inspection-panel.is-folded) aside.olv-review-panel.olv-checkpoint-review:has(.olv-checkpoint-list[hidden]) { max-height: calc(50dvh - var(--olv-side-bar) - var(--space-xl) - 1.5rem); }
+  body:has(.olv-inspection-panel.is-folded):has(.olv-recovery-notice.is-expanded, .olv-toast:not(.olv-hidden, .olv-recovery-notice)) .olv-review-panel:not(.olv-inspection-panel) {
+    max-height: min(75vh, calc(100dvh - var(--olv-side-bar) - var(--olv-notice-top) - var(--olv-notice-room) - 2 * var(--space-sm)));
+  }
+}

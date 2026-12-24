@@ -278,17 +278,18 @@ export interface DataRow {
 /**
  * Key and value rows: keys in the dim colour, as written, so RMSEz stays
  * RMSEz; values in ink with tabular numerals, so the figures lead. A value too
- * wide for its column wraps onto further lines. Returns the y below the block.
+ * wide for its column wraps onto further lines, by {@link wrapSheetText} or
+ * `wrap`. Returns the y below the block.
  */
 export function drawDataBlock(
   page: PDFPage, rows: readonly DataRow[], x: number, y: number, width: number, t: SheetTokens, f: SheetFonts,
-  keyWidth = 64, k = 1,
+  keyWidth = 64, k = 1, wrap = wrapSheetText,
 ): number {
   const step = SHEET_TYPE.dataValue * 1.5 * k;
   let cy = y;
   for (const r of rows) {
     sheetText(page, r.key, x, cy, { font: f.sans, size: SHEET_TYPE.dataKey * k, color: t.dim }, f);
-    const lines = wrapSheetText(r.value, f.mono, SHEET_TYPE.dataValue * k, width - keyWidth * k, f);
+    const lines = wrap(r.value, f.mono, SHEET_TYPE.dataValue * k, width - keyWidth * k, f);
     for (const ln of lines) {
       sheetText(page, ln, x + keyWidth * k, cy, { font: f.mono, size: SHEET_TYPE.dataValue * k, color: t.ink }, f);
       cy -= step;
@@ -298,9 +299,9 @@ export function drawDataBlock(
 }
 
 /** Height {@link drawDataBlock} uses for `rows`, matching its returned y. */
-export function dataBlockHeight(rows: readonly DataRow[], width: number, f: SheetFonts, keyWidth = 64, k = 1): number {
+export function dataBlockHeight(rows: readonly DataRow[], width: number, f: SheetFonts, keyWidth = 64, k = 1, wrap = wrapSheetText): number {
   let lines = 0;
-  for (const r of rows) lines += wrapSheetText(r.value, f.mono, SHEET_TYPE.dataValue * k, width - keyWidth * k, f).length;
+  for (const r of rows) lines += wrap(r.value, f.mono, SHEET_TYPE.dataValue * k, width - keyWidth * k, f).length;
   return lines * SHEET_TYPE.dataValue * 1.5 * k;
 }
 

@@ -141,3 +141,49 @@ describe('multi-file drop cancel scope', () => {
     expect(t.cancelRest.cls.has('olv-hidden')).toBe(true);
   });
 });
+
+describe('a drop that holds a tile index', () => {
+  /** A zone with a tile index route; `folders` in a drop arrive as directory entries. */
+  async function indexed(route = true) {
+    const { DropZone } = await import('../src/ui/DropZone');
+    const body = new Node0('body');
+    const opened: string[] = [];
+    const taken: { names: string[]; folders: number }[] = [];
+    new DropZone(body as unknown as HTMLElement, (f) => { opened.push(f.name); }, undefined,
+      route ? (files, folders) => { taken.push({ names: files.map((f) => f.name), folders }); } : undefined);
+    const drop = async (...names: string[]) => {
+      const items = names.map((n) => ({ webkitGetAsEntry: () => ({ isDirectory: n.endsWith('/') }) }));
+      const e = { preventDefault() {}, dataTransfer: { files: names.map((name) => ({ name })), items } };
+      for (const fn of body.listeners.drop ?? []) (fn as unknown as (e: unknown) => void)(e);
+      for (let i = 0; i < 8; i++) await Promise.resolve();
+    };
+    return { opened, taken, drop };
+  }
+
+  it('goes to the index whole, and opens no file', async () => {
+    const t = await indexed();
+    await t.drop('b.las', 'Site.VPC', 'a.laz', 'tiles/');
+    expect(t.taken).toEqual([{ names: ['b.las', 'Site.VPC', 'a.laz'], folders: 1 }]);
+    expect(t.opened).toEqual([]);
+  });
+
+  it('takes a lone index', async () => {
+    const t = await indexed();
+    await t.drop('site.vpc');
+    expect(t.taken).toEqual([{ names: ['site.vpc'], folders: 0 }]);
+    expect(t.opened).toEqual([]);
+  });
+
+  it('leaves a drop with no index to the ordinary queue, in order', async () => {
+    const t = await indexed();
+    await t.drop('b.las', 'a.laz', 'x.vpc.las', 'c.olvsession');
+    expect(t.taken).toEqual([]);
+    expect(t.opened).toEqual(['b.las', 'a.laz', 'x.vpc.las', 'c.olvsession']);
+  });
+
+  it('opens every file in turn where no index route is given', async () => {
+    const t = await indexed(false);
+    await t.drop('site.vpc', 'a.las');
+    expect(t.opened).toEqual(['site.vpc', 'a.las']);
+  });
+});

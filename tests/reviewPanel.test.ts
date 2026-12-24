@@ -199,7 +199,7 @@ describe('analysis records in the panel', () => {
     const t = root.textContent;
     expect(t).toContain('Analysis records (archived)');
     expect(t).toContain('They describe analyses run before the package was made. They are not recomputed from an open scan.');
-    for (const label of ['Terrain finding', 'Checkpoint summary', 'Zone summary']) expect(t).toContain(label);
+    for (const label of ['Terrain record', 'Checkpoint summary', 'Zone summary']) expect(t).toContain(label);
     expect(t).toContain('Scan: north.laz. Finding: Gap. Saved view: Gap view.');
     expect(t).toContain('Within ±0.15 m: 20 of 21.');
     const { buttons: without } = await make({ m: withRecords() });

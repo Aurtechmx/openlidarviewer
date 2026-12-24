@@ -10,6 +10,7 @@ import { describe, it, expect } from 'vitest';
 import {
   bbox2D,
   describeValidity,
+  firstConflictingEdges,
   isPolygonDegenerate,
   isPolygonSelfIntersecting,
   polygonXY,
@@ -279,5 +280,40 @@ describe('describeValidity — surfaces a human reason string per tag', () => {
       expect(seen.has(reason)).toBe(false);
       seen.add(reason);
     }
+  });
+});
+
+describe('firstConflictingEdges: which two edges meet', () => {
+  it('names the crossing edges of a bow tie by their first vertex', () => {
+    expect(firstConflictingEdges([{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 10, y: 0 }, { x: 0, y: 10 }])).toEqual([0, 2]);
+    expect(firstConflictingEdges(SQUARE_CCW)).toBeNull();
+    expect(firstConflictingEdges(SQUARE_CW)).toBeNull();
+  });
+
+  it('numbers edges as the input does when a vertex is repeated', () => {
+    const p = [{ x: 0, y: 0 }, { x: 0, y: 0 }, { x: 10, y: 10 }, { x: 10, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }, { x: 0, y: 0 }];
+    // Edge 1 leaves the second copy of the first corner; edge 4 the second copy of the third.
+    expect(firstConflictingEdges(p)).toEqual([1, 4]);
+  });
+
+  it('agrees with the yes or no answer over random rings', () => {
+    let seed = 7;
+    const rnd = (): number => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.round((seed / 2147483648) * 12); };
+    let crossing = 0;
+    for (let k = 0; k < 400; k++) {
+      const ring = Array.from({ length: 3 + (k % 6) }, () => ({ x: rnd(), y: rnd() }));
+      const pair = firstConflictingEdges(ring);
+      expect(pair !== null).toBe(isPolygonSelfIntersecting(ring));
+      if (pair) { crossing++; expect(pair[0]).toBeLessThan(pair[1]); expect(pair[1]).toBeLessThan(ring.length); }
+    }
+    expect(crossing).toBeGreaterThan(50);
+    expect(crossing).toBeLessThan(400);
+  });
+
+  it('checks a simple ring of 10,000 vertices without a long wait', () => {
+    const ring = Array.from({ length: 10_000 }, (_, i) => ({ x: 300 * Math.cos((i * Math.PI) / 5000), y: 200 * Math.sin((i * Math.PI) / 5000) }));
+    const start = performance.now();
+    expect(firstConflictingEdges(ring)).toBeNull();
+    expect(performance.now() - start).toBeLessThan(3000);
   });
 });

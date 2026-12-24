@@ -53,7 +53,7 @@ export class CopcSource {
   private readonly _size: number;
   /**
    * Content fingerprint of the head slice and root hierarchy page this open
-   * read (`olvsrc1-copc:`), or null when Web Crypto is unavailable.
+   * read (`olvsrc1-copc:`), or null when it could not be hashed.
    */
   readonly sourceDigest: string | null;
   /**

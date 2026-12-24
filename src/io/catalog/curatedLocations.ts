@@ -2,8 +2,9 @@
  * curatedLocations.ts
  *
  * Curated public point-cloud datasets. Each URL was reachable on the
- * date its record carries in `verifiedAt`, returning either a parseable
- * `ept.json` manifest or a streamable `.copc.laz` COPC file. The
+ * date its record carries in `verifiedAt`, returning a streamable file of
+ * the format the record states. Every record is a `.copc.laz` COPC file;
+ * the `ept` format is kept for an EPT dataset added to the list. The
  * reported sizes / point counts are taken from those checks; the
  * streaming pipeline only fetches the resident set the camera needs,
  * never the full file. No script in this repository re-runs the check:
@@ -15,7 +16,7 @@
  * surfaces legacy non-streamable LAZ — zero `.copc.laz` URLs across
  * every bbox we tested. Rather than ship a feature that always returns
  * "0 COPC tiles," the picker carries a curated list of direct URLs that
- * actually work. Power users can paste their own COPC URL into the
+ * actually work. Power users can paste their own COPC or EPT URL into the
  * dedicated URL field below this picker.
  *
  * Provenance
@@ -31,11 +32,10 @@
  *
  * Ordering
  * ────────
- * The list opens with the smaller European COPC tiles (a first-time
- * visitor sees streaming work in seconds) and graduates to the
- * multi-billion-point USGS EPT datasets. The `streamUrl` is either a
- * COPC file (single `.copc.laz`) or an EPT manifest (`.../ept.json`);
- * the streaming pipeline detects the format by URL pattern.
+ * The list opens with the showcase tile, then the other European COPC
+ * tiles. A `streamUrl` is a COPC file (single `.copc.laz`) or an EPT
+ * manifest (`.../ept.json`); the streaming pipeline detects the format by
+ * URL pattern.
  */
 
 import { acquisitionPeriod, bindSource, canonicalSource, creditLine, shortCredit, type SourceCredit } from '../../model/sourceCredit';
@@ -157,12 +157,11 @@ export function curatedUsageCategory(streamUrl: string): string {
 }
 
 /**
- * Shipped list, sorted smallest-first. Each entry's size and point
- * count are noted in the hint so users can pick by network budget.
+ * Shipped list, the showcase tile first. Each entry's size is in its
+ * label so users can pick by network budget.
  *
- * European national programmes from FLAI Open LiDAR Data
- * (https://github.com/flai-ai/open-lidar-data) are folded into the
- * smallest-first ordering. Each was checked live (CORS preflight + HEAD
+ * All are European national programmes from FLAI Open LiDAR Data
+ * (https://github.com/flai-ai/open-lidar-data). Each was checked live (CORS preflight + HEAD
  * size + ranged-GET LAS-header parse) on the date in its `verifiedAt`.
  *
  * Licence and publisher live in the records below, one field each, and
@@ -254,6 +253,15 @@ export const CURATED_LOCATIONS: readonly CuratedLocation[] = [
     verifiedAt: '2026-12-14',
   },
 ];
+
+/** How many records of each format the list holds: "3 COPC datasets", or "3 COPC and 1 EPT datasets". */
+export function curatedFormatText(locations: readonly Pick<CuratedLocation, 'format'>[] = CURATED_LOCATIONS): string {
+  const parts = (['copc', 'ept'] as const)
+    .map((format) => ({ format, n: locations.filter((l) => l.format === format).length }))
+    .filter(({ n }) => n > 0)
+    .map(({ format, n }) => `${n} ${format.toUpperCase()}`);
+  return `${parts.join(' and ') || '0'} dataset${locations.length === 1 ? '' : 's'}`;
+}
 
 /** Look up a curated location by its id. */
 export function getCuratedLocation(id: string): CuratedLocation | undefined {

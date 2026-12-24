@@ -19,8 +19,7 @@
  * Pure: no DOM; the caller reads the bytes.
  */
 
-import type { SourceSpectral } from '../io/sourceSpectral';
-import { lasSpectral } from '../io/sourceSpectral';
+import { lasSpectral, type SourceSpectral } from '../io/sourceSpectral';
 import { parseLasHeaderFields, pointFormatHasRgb } from '../io/lasHeader';
 import type { Truncation } from '../io/truncation';
 import { isExtendedPdrf, minimumRecordLength } from '../lasSemantics';
@@ -177,7 +176,7 @@ export function headerLosses(head: ArrayBuffer | null, target: PreflightTarget, 
   } catch {
     header = null;
   }
-  if (!head || !header || header.pointFormat === undefined) return unreadLosses(target);
+  if (!head || header?.pointFormat === undefined) return unreadLosses(target);
   const pdrf = header.pointFormat;
   const points = header.pointCount;
   const { format } = target;
@@ -193,11 +192,11 @@ export function headerLosses(head: ArrayBuffer | null, target: PreflightTarget, 
   const held = { rgb16: true, nir: true, extraBytes: true };
   const details = [...missingRecords(head, header, sizeBytes), ...spectralDetails(spectralLossFacts(spectral, held, format), g, format)];
   if (isAscii(format)) {
-    details.push(...columnDetails(asciiDroppedColumns({
+    const dropped = asciiDroppedColumns({
       classification: true, returnNumber: true, pointSourceId: true, userData: true, scanAngle: true, intensity: true,
       scanDirection: true, scannerChannel: extended, gpsTime: time, colors: rgb,
-    }, format), points));
-    details.push(pending('classification.flags.omitted', 'dropped'));
+    }, format);
+    details.push(...columnDetails(dropped, points), pending('classification.flags.omitted', 'dropped'));
     if (time) details.push(pending('acquisition.gps-time.omitted', 'dropped', { requiresApproval: true }));
   } else if (format === 'las' && header.syntheticReturnNumbers) {
     details.push(detailOfField('synthetic-returns-dropped', points, format));
@@ -306,7 +305,8 @@ export function loadedLosses(facts: LoadedFacts, request: LoadedRequest): LossLi
   if (format === 'las' && classes && wrapped) details.push(detailOfField('class-wrap', wrapped, format));
   const meta = columns?.metadata;
   if (isAscii(format) || !classes) {
-    details.push(...unwrittenDescriptions(meta?.classLookup, !facts.hasClassification ? 'keep-source' : classes ? 'use-las14' : omittedClassesRemedy(isAscii(format))));
+    const remedy = classes ? 'use-las14' : omittedClassesRemedy(isAscii(format));
+    details.push(...unwrittenDescriptions(meta?.classLookup, facts.hasClassification ? remedy : 'keep-source'));
   }
   if (format === 'las' && meta?.syntheticReturnNumbers) details.push(detailOfField('synthetic-returns-dropped', n, format));
 
@@ -317,9 +317,14 @@ export function loadedLosses(facts: LoadedFacts, request: LoadedRequest): LossLi
   // Only the records of a LAS file limit a value to what LAS 1.4 holds.
   const pdrf = columns ? meta?.pointFormat : undefined;
   const marked = (spectral?.colourMissing ?? 0) + (spectral?.intensityMissing ?? 0) > 0;
+  const unsteppedAngle = (): 'any' | 'whole' | false => {
+    if (!field('scanAngle')) return false;
+    if (pdrf === undefined) return 'any';
+    return isExtendedPdrf(pdrf) ? false : 'whole';
+  };
   const open = openValues(format, {
     returns: has('returnNumber') || has('returnCount'), highReturns: pdrf === undefined && (has('returnNumber') || has('returnCount')),
-    unsteppedAngle: !field('scanAngle') || (pdrf !== undefined && isExtendedPdrf(pdrf)) ? false : pdrf === undefined ? 'any' : 'whole',
+    unsteppedAngle: unsteppedAngle(),
     wideAngle: field('scanAngle') && !(pdrf !== undefined && !isExtendedPdrf(pdrf)), highClasses: classes && wrapped === null,
     classMeaning: classes && (format === 'las' || legacySource), classFlags: classes && legacySource,
     classDescriptions: columns ? (meta?.classLookup?.length ?? 0) > 0 : true,

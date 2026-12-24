@@ -64,6 +64,10 @@ export class FakeEl {
   remove(): void {
     /* detach no-op */
   }
+  /** This node, or one below it. */
+  contains(n: unknown): boolean {
+    return n === this || this.children.some((c) => c.contains(n));
+  }
   addEventListener(type: string, cb: Listener): void {
     if (!this._listeners.has(type)) this._listeners.set(type, []);
     this._listeners.get(type)!.push(cb);

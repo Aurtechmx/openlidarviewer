@@ -32,10 +32,9 @@ type LegacyAllowances = Required<Pick<ConvertOptions,
   | 'allowLegacyOverlapDrop'>>;
 
 export type LegacyFlag = keyof LegacyAllowances;
-type Flag = LegacyFlag;
 
 interface OptIn {
-  readonly flag: Flag;
+  readonly flag: LegacyFlag;
   readonly label: string;
   readonly hint: string;
   /** About the classes, so it means nothing while no classification is written. */
@@ -59,11 +58,11 @@ const OPT_INS: readonly OptIn[] = [
 export class LegacyOptIns {
   /** One row per box, in the order the panel lists them. */
   readonly rows: readonly HTMLElement[];
-  private readonly _rows = new Map<Flag, HTMLElement>();
-  private readonly _boxes = new Map<Flag, HTMLInputElement>();
-  private readonly _ticked = new Set<Flag>();
+  private readonly _rows = new Map<LegacyFlag, HTMLElement>();
+  private readonly _boxes = new Map<LegacyFlag, HTMLInputElement>();
+  private readonly _ticked = new Set<LegacyFlag>();
   /** The boxes a refusal named for {@link _for}. */
-  private readonly _named = new Set<Flag>();
+  private readonly _named = new Set<LegacyFlag>();
   /** The format and scan the ticks and the named boxes belong to. */
   private _for: string | null = null;
 
@@ -135,7 +134,7 @@ export class LegacyOptIns {
   /** The request flags, as ticked for `key`. */
   allowances(key: string): LegacyAllowances {
     this.sync(key);
-    const on = (flag: Flag): boolean => this._ticked.has(flag);
+    const on = (flag: LegacyFlag): boolean => this._ticked.has(flag);
     return {
       allowLegacyClassWrap: on('allowLegacyClassWrap'),
       allowLegacyReturnClamp: on('allowLegacyReturnClamp'),

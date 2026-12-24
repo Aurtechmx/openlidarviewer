@@ -27,7 +27,7 @@
  */
 
 import { classifyLoadError, reportChunkFailure } from './staleChunkReload';
-import { ProcessStudioPanel } from '../ui/ProcessStudioPanel';
+import { ProcessStudioPanel, type ProcessStudioPanelOptions } from '../ui/ProcessStudioPanel';
 import { deriveScanFacts } from '../process/scanFacts';
 import type { RawScanSignals } from '../process/scanFacts';
 import type { ScanFacts, ProductId, ClassActionGates, SpacingWithheld } from '../process/ProcessPlan';
@@ -373,6 +373,8 @@ export interface ProcessStudioDeps {
    * it drew some or none is held. The Contours row shows it after such a run.
    */
   runNoContourReason?(): string | null;
+  /** Opens Repeat analysis, and why it cannot be opened. Absent: the panel does not list it. */
+  repeat?: ProcessStudioPanelOptions['repeat'];
 }
 
 /**
@@ -456,7 +458,7 @@ export function createProcessStudio(deps: ProcessStudioDeps): MountedProcessStud
   let loading: Promise<void> | null = null;
   const canRemediate = (action: PreflightActionId, tool: ToolId): boolean => runner?.canRun(action, tool) === true;
   const remediate = (action: PreflightActionId, tool: ToolId): void => { runner?.run(action, tool); };
-  const panel = new ProcessStudioPanel({ canRemediate, onRemediate: remediate });
+  const panel = new ProcessStudioPanel({ canRemediate, onRemediate: remediate, ...(deps.repeat ? { repeat: deps.repeat } : {}) });
   let last: ProcessStudioState = { facts: null, view: undefined, produced: new Set() };
   const listeners = new Set<() => void>();
   const notify = (): void => { for (const fn of listeners) fn(); };
@@ -577,7 +579,7 @@ export interface StudioViewer {
    * null for a format that states no total and is never read as an answer to
    * that question.
    */
-  readonly streamingCloud: { readonly sourcePointCount: number | null; availableColorModes?(): readonly string[] } | null;
+  readonly streamingCloud: { readonly sourcePointCount: number | null; readonly kind?: string; availableColorModes?(): readonly string[] } | null;
   /** Every loaded static layer's id. */
   clouds(): readonly string[];
   getCloud(id: string):
@@ -653,6 +655,14 @@ export interface ProcessStudioShell {
   runIsStale?(): boolean;
   /** Why the last terrain run on this scan drew no contour lines, or null. */
   runNoContourReason?(): string | null;
+  /** Open Repeat analysis. Absent: the studio does not list it. */
+  repeatAnalysis?(): void;
+}
+
+/** Why Repeat analysis cannot start on what is open, or null. */
+export function repeatAnalysisRefusal(viewer: { readonly streamingCloud: { readonly kind?: string } | null; clouds(): readonly string[] }): string | null {
+  if (viewer.streamingCloud?.kind !== 'copc') return 'Repeat analysis reads a COPC scan. Open the COPC file the area receipt was made from.';
+  return viewer.clouds().length > 0 ? 'Another scan is open beside the COPC scan. Close it, then repeat the analysis.' : null;
 }
 
 /**
@@ -725,6 +735,7 @@ export function createProcessStudioFromShell(shell: ProcessStudioShell): Mounted
     runIsForOtherScan: () => shell.runIsForOtherScan?.() === true,
     runIsStale: () => shell.runIsStale?.() === true,
     runNoContourReason: () => shell.runNoContourReason?.() ?? null,
+    ...(shell.repeatAnalysis ? { repeat: { run: () => shell.repeatAnalysis!(), unavailable: () => repeatAnalysisRefusal(shell.getViewer()) } } : {}),
     preflight: {
       getActiveSignals: () => signalsFromLive(accessors),
       getSpatialContext: () => shell.crsService.context(),

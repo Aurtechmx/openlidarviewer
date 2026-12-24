@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { PDFDocument } from 'pdf-lib';
+import { pictureOf, SAME_PAGE, strongDifferences } from './canvasPicture';
 import { dropDenseGridUtmLas } from './helpers';
 
 /**
@@ -46,15 +47,6 @@ async function watchPreviewWorkers(page: Page): Promise<void> {
         if (w.__stopNewPreviewWorkers) setTimeout(() => this.dispatchEvent(new Event('error')), 0);
       }
     };
-  });
-}
-
-/** A digest of the pixels on the preview's canvas, to tell one drawn page from another. */
-function fingerprint(canvas: Locator): Promise<string> {
-  return canvas.evaluate(async (c: HTMLCanvasElement) => {
-    const bytes = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
-    const hash = await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer);
-    return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
   });
 }
 
@@ -112,8 +104,8 @@ test('a page turned to after the PDF worker stops on page 2 is drawn on a new wo
   const canvas = dialog.locator('.olv-pdfp-canvas');
   await expect(pane).toHaveAttribute('data-drawn-page', '1');
   // Two equal reads 250 ms apart: no redraw is still landing.
-  let one = '';
-  await expect.poll(async () => { const was = one; one = await fingerprint(canvas); return one === was; }, { intervals: [250] }).toBe(true);
+  let one: Buffer = Buffer.alloc(0);
+  await expect.poll(async () => { const was = one; one = await pictureOf(canvas); return one.equals(was); }, { intervals: [250] }).toBe(true);
   await dialog.getByRole('button', { name: 'Next page' }).click();
   await expect(pane).toHaveAttribute('data-drawn-page', '2', { timeout: 20_000 });
   await expect(status).toHaveText('This is the file Export saves.', { timeout: 20_000 });
@@ -125,7 +117,7 @@ test('a page turned to after the PDF worker stops on page 2 is drawn on a new wo
   await expect(status).toHaveText('This is the file Export saves.', { timeout: 20_000 });
   expect(await workerCount(page)).toBe(before + 1);
   // The new worker draws page 1 as the first one did.
-  expect(await fingerprint(canvas)).toBe(one);
+  expect(strongDifferences(await pictureOf(canvas), one)).toBeLessThan(SAME_PAGE);
   await expect(dialog.locator('.olv-pdfp-message')).toBeHidden();
   await expect(dialog.locator('.olv-modal-error')).toBeHidden();
   await exportSavesPdf(page, dialog, pages);

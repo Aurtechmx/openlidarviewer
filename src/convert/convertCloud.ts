@@ -325,7 +325,8 @@ export function convertCloud(
     const compound = isCompoundSourceWkt(wkt);
     const in14: WrittenHeights = { code, wkt: compound ? wkt : null };
     if (heightsNotStated(sourceCrs, in14).length > 0 || verticalCodeReplaced(sourceCrs, in14) !== null) return 'keep-source';
-    if (compound) return keeps ? 'use-las14' : opts.format === 'las' ? 'keep-source' : 'keep-crs';
+    if (compound && keeps) return 'use-las14';
+    if (compound) return opts.format === 'las' ? 'keep-source' : 'keep-crs';
     return keeps && opts.format !== 'las14' && isUsableWkt(wkt) && compoundWkt(wkt, code) !== null ? 'use-las14' : 'keep-source';
   };
   /**
@@ -337,7 +338,7 @@ export function convertCloud(
   const noteHeights = (written: WrittenHeights, o: { readonly other: boolean; readonly assumed: boolean }): void => {
     const missing = heightsNotStated(sourceCrs, written);
     if (missing.length > 0) {
-      const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]}`;
+      const list = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(', ')} and ${missing.at(-1)}`;
       log.push({ level: 'warn', message: `The source gives ${list}, which the file does not state.` });
     }
     if (o.other || missing.length > 0) {
@@ -361,12 +362,14 @@ export function convertCloud(
       ledger?.add(lossDetail(null, { fieldCode: 'crs.name.omitted', kind: 'dropped', count: 1, countBasis: 'file', remedy: 'keep-source' }));
     }
     if (!wktReplaced(wkt, written)) return;
+    const kept = written === null ? `the file names EPSG:${outEpsg}` : `the CRS is written as the WKT for EPSG:${outEpsg}`;
+    const keepRemedy = opts.format === 'las' && isUsableWkt(wkt) ? 'use-las14' : 'keep-source';
     log.push({ level: 'warn', message: opts.format === 'las'
       ? `The LAS 1.2 output holds no WKT: the source WKT is not written, and the file names EPSG:${outEpsg}.`
-      : `The source WKT is not written; ${written === null ? `the file names EPSG:${outEpsg}` : `the CRS is written as the WKT for EPSG:${outEpsg}`}.` });
+      : `The source WKT is not written; ${kept}.` });
     ledger?.add(lossDetail(null, {
       fieldCode: 'crs.wkt.replaced', kind: 'reinterpreted', count: 1, countBasis: 'file',
-      remedy: mode !== 'keep' ? 'keep-crs' : opts.format === 'las' && isUsableWkt(wkt) ? 'use-las14' : 'keep-source',
+      remedy: mode === 'keep' ? keepRemedy : 'keep-crs',
     }));
   };
   // True only when a reproject ACTUALLY moved coordinates into the target CRS.
@@ -1106,7 +1109,14 @@ function roundingDetails(points: number): LossDetail[] {
 /** The origin the 32-bit positions are held about, in the written axes; null for computed coordinates. */
 function heldFrame(cloud: PointCloud, rotated: boolean, reprojected: boolean): readonly [number, number, number] | null {
   const [x, y, z] = cloud.sourceOrigin;
-  return reprojected ? null : rotated ? [x, -z, y] : [x, y, z];
+  if (reprojected) return null;
+  return rotated ? [x, -z, y] : [x, y, z];
+}
+
+/** How to keep the descriptions of classes an output writes no codes for. */
+function descriptionRemedy(cloud: PointCloud, opts: ConvertOptions): LossRemedy {
+  if (!cloud.classification) return 'keep-source';
+  return opts.omitClassification ? omittedClassesRemedy(opts.format === 'xyz' || opts.format === 'asc') : 'use-las14';
 }
 
 /** What the points to be written leave out of the source, whatever the format. */
@@ -1128,8 +1138,7 @@ function sourceScopeDetails(cloud: PointCloud, opts: ConvertOptions): LossDetail
  */
 function descriptionDetails(cloud: PointCloud, opts: ConvertOptions, writesCodes: boolean, unused: readonly { readonly code: number }[]): LossDetail[] {
   if (!writesCodes) {
-    const remedy = !cloud.classification ? 'keep-source' : opts.omitClassification ? omittedClassesRemedy(opts.format === 'xyz' || opts.format === 'asc') : 'use-las14';
-    return unwrittenDescriptions(cloud.metadata?.classLookup, remedy);
+    return unwrittenDescriptions(cloud.metadata?.classLookup, descriptionRemedy(cloud, opts));
   }
   return unused.map((e) => lossDetail(null, {
     fieldCode: `classification.description.class-${e.code}`, kind: 'dropped', count: 1, countBasis: 'records', remedy: opts.format === 'las' ? 'use-las14' : 'keep-source',

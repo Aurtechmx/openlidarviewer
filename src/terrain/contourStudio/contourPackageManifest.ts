@@ -18,7 +18,7 @@
 import { contourBasis, type ContourFeature } from '../contour/contourFeatureModel';
 import type { ContourGeometryRole } from './contourGeometryProduct';
 import type { ScientificExportDecision } from '../../export/exportManifest';
-import type { AnalysedArea } from '../export/analysedBasis';
+import { areaWords, type AnalysedArea } from '../export/analysedBasis';
 
 /** Sanitize a project name into a filesystem- and zip-safe stem. */
 export function packageStem(raw: string, fallback = 'contour-deliverable'): string {
@@ -203,6 +203,8 @@ export interface PackageInput {
     readonly unsupportedPct: number;
     /** True when the shares are of a drawn area's cells. */
     readonly ofSelection?: boolean;
+    /** With `ofSelection`: the area came from a boundary file and was not drawn. */
+    readonly ofBoundary?: boolean;
   };
 }
 
@@ -271,7 +273,7 @@ function buildReadme(stem: string, entries: readonly PackageEntry[], input: Pack
   const omitted = entries.filter((e) => e.status === 'omitted');
   const lf = input.localFrame;
   const descOf = (role: PackageRole): string =>
-    (lf ? LOCAL_FRAME_DESCS[role] : undefined) ?? input.descriptions?.[role] ?? FILE_SPECS.find((s) => s.role === role)?.desc ?? '';
+    (lf ? LOCAL_FRAME_DESCS[role] : undefined) ?? input.descriptions?.[role] ?? areaWords(FILE_SPECS.find((s) => s.role === role)?.desc ?? '', input.supportCoverage?.ofBoundary === true);
   const lines: string[] = [];
 
   lines.push(`${stem}: Contour deliverable`, '');
@@ -326,7 +328,7 @@ function buildReadme(stem: string, entries: readonly PackageEntry[], input: Pack
       '  Measured cells hold at least one ground return; interpolated cells are filled from',
       '  nearby measured cells; unsupported cells have no reachable data.',
       sc.ofSelection
-        ? '  Cells outside the drawn area are NoData (255) and are left out of these shares.'
+        ? areaWords('  Cells outside the drawn area are NoData (255) and are left out of these shares.', sc.ofBoundary === true)
         : '  Cells outside the survey also carry code 0 in the raster and are left out of these shares.',
     );
   }

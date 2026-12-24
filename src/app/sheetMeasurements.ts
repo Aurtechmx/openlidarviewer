@@ -28,11 +28,13 @@ export function sheetAnnotations(viewer: Viewer, view: OwnershipView): readonly 
 /** Kinds drawn as a closed ring. */
 const RINGS = new Set(['area', 'volume', 'lasso']);
 
-export function sheetMeasurements(viewer: Viewer, view: OwnershipView): SheetMeasurement[] {
+/** The measurements on the scan `view` describes, or the one with the ID `only`. */
+export function sheetMeasurements(viewer: Viewer, view: OwnershipView, only?: string): SheetMeasurement[] {
   const byId = new Map(viewer.measure.getSummaries().map((s) => [s.id, s]));
   const out: SheetMeasurement[] = [];
   const d = placementOf(viewer, view);
   for (const m of viewer.measure.getMeasurements()) {
+    if (only !== undefined && m.id !== only) continue;
     if (ownershipOf(m, view).kind !== 'own') continue;
     const s = byId.get(m.id);
     if (!s || m.points.length === 0) continue;

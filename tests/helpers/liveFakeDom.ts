@@ -88,6 +88,10 @@ export class FakeEl {
     else this.children.splice(i, 0, node);
   }
   get parentElement(): FakeEl | null { return this.parent; }
+  contains(node: FakeEl | null): boolean {
+    for (let e = node; e; e = e.parent) if (e === this) return true;
+    return false;
+  }
   private _matches(sel: string): boolean {
     if (sel.startsWith('.')) return this._classes.has(sel.slice(1));
     const attr = /^\[([^=\]]+)="([^"]+)"\]$/.exec(sel);

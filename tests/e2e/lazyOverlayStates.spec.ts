@@ -150,15 +150,9 @@ test.describe('performance (quality) panel — busy + failure states', () => {
     await expect(button).toHaveAttribute('aria-busy', 'false');
   });
 
-  // The toast-on-failure contract for this surface (message + a "Try again"
-  // action wired to a retry that re-enters open(), per qualityControl.ts) is
-  // covered by qualityControlLazyFailure.test.ts's mocked-loader unit tests
-  // instead of here. An e2e route.abort() on this one chunk did not
-  // reliably produce the toast across repeated runs and all three
-  // browsers, unlike the identical pattern on the other four surfaces
-  // above; the cause was not isolated in the time available, so this
-  // surface keeps only the busy-cue coverage e2e and the failure-path
-  // coverage at the unit level, rather than ship a flaky assertion.
+  // The failure toast and its retry are covered by qualityControlLazyFailure.test.ts
+  // with a mocked loader: aborting this chunk's request does not raise the toast
+  // on every run.
 });
 
 test.describe('context menu — failure state', () => {

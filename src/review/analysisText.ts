@@ -5,14 +5,14 @@
  *
  * Pure: no DOM.
  */
-import { ATTENTION_REASON_CODE as REASON } from '../terrain/export/demAttention';
 import type { Basis } from '../process/runRecord';
 import type { AccuracyStats } from '../validation/checkpointAccuracy';
 import type { CheckpointSummaryRecord } from '../validation/checkpointExport';
-import type { AnalysisKind, AnalysisRecord, TerrainFindingPayload, ZoneHeights, ZoneSummaryPayload } from './analysisRecords';
+import { FINDING_REASON, type TerrainFindingPayload } from '../terrain/inspection/findingRecord';
+import type { AnalysisKind, AnalysisRecord, ZoneHeights, ZoneSummaryPayload } from './analysisRecords';
 
 export const ANALYSIS_KIND_LABEL: Readonly<Record<AnalysisKind, string>> = {
-  'terrain-finding': 'Terrain finding',
+  'terrain-finding': 'Terrain record',
   'checkpoint-summary': 'Checkpoint summary',
   'zone-summary': 'Zone summary',
 };
@@ -76,14 +76,6 @@ export function checkpointSummaryText(p: CheckpointSummaryRecord): string[] {
   return out;
 }
 
-const FINDING_REASON: Readonly<Record<number, string>> = {
-  [REASON.LONG_INTERPOLATION]: 'long interpolation',
-  [REASON.LOW_SUPPORT]: 'low support',
-  [REASON.EDGE_AFFECTED]: 'edge affected',
-  [REASON.MODEL_SENSITIVITY]: 'model sensitivity',
-  [REASON.RECONSTRUCTION_RESIDUAL]: 'reconstruction residual',
-};
-
 function findingText(p: TerrainFindingPayload): string[] {
   const [l1, l2, l3] = p.levelCounts;
   return [
@@ -113,21 +105,31 @@ const COVERAGE: Readonly<Record<Basis['coverage'], string>> = {
   partial: 'A truncated file',
 };
 
+/** A read inside an area records its coverage as 'sampled', being part of the scan; the parts read say whether the area was read in full. */
 function basisText(b: Basis): string {
-  const points = `Points analysed: ${n(b.analysed)}${b.declared === null ? '' : ` of ${n(b.declared)}`}.`;
+  const declared = b.declared === null ? '' : ` of ${n(b.declared)}`;
+  const points = `Points analysed: ${n(b.analysed)}${declared}.`;
   if (!b.area) return `${points} ${COVERAGE[b.coverage]}.`;
-  return `${points} Read inside a selected area, ${b.area.complete ? 'complete' : `${n(b.area.readNodes)} of ${n(b.area.requiredNodes)} parts read`}${b.area.pastSource ? ', reaching past the scan' : ''}.${b.coverage === 'full' ? '' : ` ${COVERAGE[b.coverage]}.`}`;
+  const read = b.area.complete ? 'complete' : `${n(b.area.readNodes)} of ${n(b.area.requiredNodes)} parts read`;
+  // Every point of the area can be used, so an area is not called a sample.
+  const rest = b.coverage === 'full' || b.coverage === 'sampled' ? '' : ` ${COVERAGE[b.coverage]}.`;
+  return `${points} Read inside a selected area, ${read}${b.area.pastSource ? ', reaching past the scan' : ''}.${rest}`;
 }
 
 /** What a record holds that its lines do not print. */
 function alsoHolds(r: AnalysisRecord): string {
-  if (r.kind === 'checkpoint-summary') return 'It also holds these figures unrounded, the ID of the comparison, the ID of the terrain grid, and a SHA-256 of the settings and checkpoints.';
-  if (r.kind === 'terrain-finding') return 'It also holds these figures unrounded, the ID of the terrain grid, and a SHA-256 of the settings.';
-  return `It also holds these figures unrounded, the ID of the terrain grid, a SHA-256 of the zone outline, a SHA-256 of the area receipt, ${r.basis.area ? 'a SHA-256 of the area read, ' : ''}and a SHA-256 of the settings.`;
+  const area = r.basis.area ? 'a SHA-256 of the area read, ' : '';
+  if (r.kind === 'checkpoint-summary') return `It also holds these figures unrounded, the ID of the comparison, the ID of the terrain grid, ${area}and a SHA-256 of the settings and checkpoints.`;
+  if (r.kind === 'terrain-finding') return `It also holds these figures unrounded, the ID of the terrain grid, ${area}and a SHA-256 of the settings.`;
+  return `It also holds these figures unrounded, the ID of the terrain grid, a SHA-256 of the zone outline, a SHA-256 of the area receipt, ${area}and a SHA-256 of the settings.`;
+}
+
+function payloadLines(r: AnalysisRecord): string[] {
+  if (r.kind === 'checkpoint-summary') return checkpointSummaryText(r.payload);
+  return r.kind === 'terrain-finding' ? findingText(r.payload) : zoneText(r.payload);
 }
 
 /** Every line that states a record: its payload, then its basis, method, warnings and what it holds unprinted. */
 export function analysisRecordLines(r: AnalysisRecord): string[] {
-  const own = r.kind === 'checkpoint-summary' ? checkpointSummaryText(r.payload) : r.kind === 'terrain-finding' ? findingText(r.payload) : zoneText(r.payload);
-  return [...own, basisText(r.basis), `Method: ${r.method.id}, version ${r.method.version}.`, ...r.warnings, alsoHolds(r)];
+  return [...payloadLines(r), basisText(r.basis), `Method: ${r.method.id}, version ${r.method.version}.`, ...r.warnings, alsoHolds(r)];
 }

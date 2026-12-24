@@ -238,7 +238,7 @@ describe('memory', () => {
     r.look(512, 512, 512, 512);
     await r.settled();
     expect(r.surface.shown.size).toBe(4);
-    expect(r.worker.sent.length).toBe(reads);
+    expect(r.worker.sent).toHaveLength(reads);
   });
 
   it.each([1, 2, 3, 4])('draws %i layers of tiles of 4096 pixels within the budget, at every zoom and over a corner of four tiles', async (count) => {

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, it, expect, vi } from 'vitest';
+import { primeDevFlags, resetDevFlagsForTest } from '../src/perf/devFlags';
 import {
   isEptUrl,
   isAbortError,
@@ -872,5 +873,69 @@ describe('handleRemoteEpt: a committed open resets the classification surfaces',
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('handleRemoteEpt: the code of the binary decode worker', () => {
+  const route = {};
+
+  async function open(flags: string, dataType: 'binary' | 'laszip', cancelDuringLoad = false) {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}')));
+    primeDevFlags(flags);
+    const outer = new AbortController();
+    const { deps, calls } = makeCopcDeps({ priorStreamingCloud: true });
+    const cloud = {
+      kind: 'ept' as const, name: 'site', dataType, sourcePointCount: 10,
+      availableColorModes: () => [], defaultColorMode: () => 'elevation', maxDepth: () => 1,
+      octree: { nodes: () => [] as unknown[] }, crs: () => null,
+    };
+    const loadEptBinaryRoute = vi.fn(async () => {
+      if (cancelDuringLoad) outer.abort();
+      return { openEptBinaryRoute: () => route };
+    });
+    const EptChunkDecoder = vi.fn(function decoder() {});
+    try {
+      await handleRemoteEpt('https://example.com/ept.json', outer.signal, {
+        ...deps,
+        getEptLaszipDecoder: () => ({}) as never,
+        loadEpt: (async () => ({
+          validateRemoteEptUrl: (url: string) => ({ ok: true, url }),
+          describeRemoteEptError: () => 'EPT error',
+          parseEptMetadata: () => ({
+            isEpt: true,
+            metadata: { bounds: { conforming: [0, 0, 0, 1, 1, 1] }, dataType, schema: [], span: 128 },
+          }),
+          EptStreamingPointCloud: { open: async () => cloud },
+          EptChunkDecoder, EptTimeoutError, loadEptBinaryRoute,
+          eptUrlSearch: () => '', createEptTransport: () => ({}),
+        })) as unknown as OpenStreamingDeps['loadEpt'],
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      resetDevFlagsForTest();
+    }
+    return { calls, loadEptBinaryRoute, routeOf: () => (EptChunkDecoder.mock.calls as unknown[][])[0]?.[2] };
+  }
+
+  it('is not requested by a default open', async () => {
+    const o = await open('', 'binary');
+    expect(o.calls.attachStreamingCloud).toHaveBeenCalledTimes(1);
+    expect(o.loadEptBinaryRoute).not.toHaveBeenCalled();
+    expect(o.routeOf()).toBeNull();
+  });
+
+  it('is requested once under the flag, for a binary dataset only', async () => {
+    const binary = await open('?eptBinaryWorker=on', 'binary');
+    expect(binary.loadEptBinaryRoute).toHaveBeenCalledTimes(1);
+    expect(binary.routeOf()).toBe(route);
+    const laszip = await open('?eptBinaryWorker=on', 'laszip');
+    expect(laszip.loadEptBinaryRoute).not.toHaveBeenCalled();
+    expect(laszip.routeOf()).toBeNull();
+  });
+
+  it('a cancel while it loads attaches nothing', async () => {
+    const o = await open('?eptBinaryWorker=on', 'binary', true);
+    expect(o.loadEptBinaryRoute).toHaveBeenCalledTimes(1);
+    expect(o.calls.attachStreamingCloud).not.toHaveBeenCalled();
   });
 });

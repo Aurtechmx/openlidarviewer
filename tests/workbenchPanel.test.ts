@@ -719,6 +719,27 @@ describe('Profile Workbench: Compare ground methods', () => {
     expect(btn.getAttribute('aria-pressed')).toBe('false');
   });
 
+  it('opens the line-of-sight panel beside the plot and hands it over, then takes it back', async () => {
+    const asked: unknown[] = [];
+    const { root } = await mount(new FakeHost(1000), { onToggleSightline: (slot) => { asked.push(slot); } });
+    const btn = find(root, 'Line of sight (experimental)')!;
+    const slot = root.byClass('olv-sightline')! as FakeEl & { hidden?: boolean };
+    expect(btn.getAttribute('aria-controls')).toBe((slot as unknown as { id: string }).id);
+    expect([slot.hidden, btn.getAttribute('aria-expanded')]).toEqual([true, 'false']);
+    btn.dispatch('click', {});
+    expect([slot.hidden, btn.getAttribute('aria-expanded')]).toEqual([false, 'true']);
+    expect(btn.classList.contains('is-on')).toBe(true); // the chip's lit style, with its readable ink
+    btn.dispatch('click', {});
+    expect([slot.hidden, btn.getAttribute('aria-expanded')]).toEqual([true, 'false']);
+    expect(asked).toEqual([slot, null]);
+  });
+
+  it('has no line-of-sight control when the host offers none', async () => {
+    const { root } = await mount(new FakeHost(1000), {});
+    expect(find(root, 'Line of sight (experimental)')).toBeUndefined();
+    expect(root.byClass('olv-sightline')).toBeFalsy();
+  });
+
   async function settleText(btn: FakeEl): Promise<void> {
     for (let i = 0; i < 20 && btn.textContent !== 'Compare ground methods'; i++) await Promise.resolve();
     expect(btn.textContent).toBe('Compare ground methods');

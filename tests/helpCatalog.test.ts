@@ -40,6 +40,11 @@ describe('help catalogue', () => {
     expect(orphanActionReferences(actions)).toEqual([]);
   });
 
+  it('leads to the checkpoint comparison from what a surveyor would type', () => {
+    for (const q of ['checkpoint', 'LandXML', 'survey points', 'Review on scan', 'Compare with checkpoints']) expect(searchHelp(q, actions).map((h) => h.topic.id), q).toContain('analyse');
+    expect(helpActionRows(HELP_TOPICS.find((t) => t.id === 'analyse')!, actions).map((r) => r.id)).toContain('analyse.checkpoints');
+  });
+
   it('action rows carry the canonical title, hint and key', () => {
     const tools = HELP_TOPICS.find((t) => t.id === 'tools')!;
     const rows = helpActionRows(tools, actions);

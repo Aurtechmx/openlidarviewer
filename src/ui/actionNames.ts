@@ -41,12 +41,15 @@ export const HELP = 'Help';
 export const OPEN_SCAN = 'Open scan';
 export const OPEN_FROM_URL = 'Open from URL…';
 export const OPEN_PUBLIC_DATASET = 'Open public dataset…';
+export const OPEN_TILE_INDEX = 'Open tile index…';
+export const FIND_SURVEYS = 'Find surveys for this area…';
 export const CLOSE_SCAN = 'Close scan';
 export const SAVE_SESSION = 'Save session';
 export const OPEN_SESSION = 'Open session';
 export const CREATE_REVIEW_PACKAGE = 'Create review package';
 export const OPEN_REVIEW_PACKAGE = 'Open review package';
 export const REPORT_PDF = 'Scan report (PDF)';
+export const REPORT_SERIES = 'Report series (PDF)';
 
 /**
  * What Save session keeps, for its tooltip and palette hint. The session

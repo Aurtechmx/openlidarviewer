@@ -23,6 +23,7 @@
  */
 
 import { TRUNCATED_REASON } from '../../io/truncation';
+import { areaWords } from '../export/analysedBasis';
 
 /**
  * The facts the launcher needs, lifted out of the analysis result. Every field
@@ -80,6 +81,8 @@ export interface ContourStudioPrerequisites {
   readonly coverage?: 'full' | 'sampled' | 'resident-only' | 'partial';
   /** The `sampled` coverage is a drawn area read from the source. */
   readonly drawnArea?: boolean;
+  /** With `drawnArea`: the outline came from a boundary file and was not drawn. */
+  readonly importedArea?: boolean;
   /**
    * The ground the surface stands on is not confirmed as the producer's
    * class 2 as delivered: the filter derived it, or the class 2 was edited,
@@ -258,7 +261,7 @@ export function evaluateContourStudioLaunchState(
   // cap the result to exploratory (visual/inspection) rather than validated.
   const exploratoryReasons: string[] = [];
   if (prereqs.streaming) exploratoryReasons.push(REASON.streaming);
-  if (prereqs.coverage === 'sampled') exploratoryReasons.push(prereqs.drawnArea ? REASON.area : REASON.sampled);
+  if (prereqs.coverage === 'sampled') exploratoryReasons.push(prereqs.drawnArea ? areaWords(REASON.area, prereqs.importedArea === true) : REASON.sampled);
   if (prereqs.coverage === 'partial') exploratoryReasons.push(REASON.partial);
   if (prereqs.coverage === 'resident-only') exploratoryReasons.push(REASON.residentOnly);
   if (prereqs.groundIsDerived) exploratoryReasons.push(prereqs.groundSource === 'smrf' ? REASON.smrfGround : REASON.derivedGround);

@@ -5,10 +5,12 @@
  * check by check whether the points, the support mask and the terrain come out
  * the same.
  */
-import { readCopcArea, type AreaReadResult, type AreaSource } from '../io/copc/copcAreaReader';
+import { EDGE_TEST_CEILING } from '../model/planEdgeIndex';
+import { readCopcArea, type AreaReadProgress, type AreaReadResult, type AreaSource } from '../io/copc/copcAreaReader';
 import type { ChunkDecoder } from '../io/copc/copcChunkDecode';
 import type { TerrainCoreParams } from '../terrain/contour/analyseContours';
 import type { DtmGrid } from '../terrain/ground/cellConfidence';
+import type { TerrainExecution } from '../terrain/ground/terrainExecution';
 import { AREA_MARGIN_CELLS, type AreaReport } from '../terrain/ground/areaReport';
 import { areaResultDigests, type AreaReceipt } from '../terrain/export/areaReceipt';
 import { pointsSha256 } from '../science/pointsSha256';
@@ -55,12 +57,16 @@ export interface ReplayCheck {
   readonly same: boolean;
 }
 
-interface AreaReplay {
+export interface AreaReplay {
   readonly same: boolean;
   readonly checks: readonly ReplayCheck[];
   /** What the checks do not say: a receipt made with settings this version no longer uses. */
   readonly notes: readonly string[];
   readonly dtm: DtmGrid;
+  /** The operations the terrain core ran. */
+  readonly execution?: TerrainExecution;
+  /** The points the repeat read, with any gap of the file's hierarchy counted in. */
+  readonly read: AreaReadResult;
 }
 
 /** Said when a receipt's margin is not the one an analysis reads now. The repeat keeps the receipt's. */
@@ -70,17 +76,20 @@ export function receiptMarginNote(cells: number): string | null {
     + `The check repeated the receipt's ${cells} cells. A new analysis of this area reads ${AREA_MARGIN_CELLS} cells, so cells near the polygon's edge can differ from the receipt.`;
 }
 
+type ReplayCore = Pick<AreaReplay, 'dtm' | 'execution'>;
+
 interface AreaReplayOptions {
   readonly source: AreaSource & { readonly sourceDigest?: string | null };
   readonly decoder: ChunkDecoder;
   /** The open file's hierarchy, so a gap in it counts against the read as it did in the run. */
   readonly hierarchy: AreaHierarchy;
-  readonly compute: (xyz: Float32Array, params: TerrainCoreParams) => { readonly dtm: DtmGrid } | Promise<{ readonly dtm: DtmGrid }>;
+  readonly compute: (xyz: Float32Array, params: TerrainCoreParams) => ReplayCore | Promise<ReplayCore>;
   /** SHA-256 of the source file, when the caller has it. */
   readonly sourceSha256?: string | null;
   /** Heights of the packaged surface on the receipt's grid, relative to the render origin; compared within the stated tolerance. */
   readonly heights?: ArrayLike<number>;
   readonly signal?: AbortSignal;
+  readonly onProgress?: (p: AreaReadProgress) => void;
 }
 
 /** A repeat refused by design, such as another file than the receipt's source. Its message is meant for the user. */
@@ -89,6 +98,14 @@ export class ReceiptRefusalError extends Error {
     super(message);
     this.name = 'ReceiptRefusalError';
   }
+}
+
+/** Read the points a receipt selects from `source`, by the receipt's own margin, height range and origin. */
+export async function readReceiptArea(receipt: AreaReceipt, opts: Pick<AreaReplayOptions, 'source' | 'decoder' | 'hierarchy' | 'signal' | 'onProgress'>): Promise<AreaReadResult> {
+  return withHierarchyGaps(await readCopcArea({
+    source: opts.source, decoder: opts.decoder, ring: receipt.area.ring, heightRange: receipt.area.heightRange, renderOrigin: receipt.frame.renderOrigin, margin: receipt.margin.distance, signal: opts.signal, onProgress: opts.onProgress,
+    ...(receipt.area.imported ? { edgeTestCeiling: EDGE_TEST_CEILING } : {}),
+  }), opts.hierarchy);
 }
 
 /** Repeat the analysis a receipt describes. Throws a {@link ReceiptRefusalError} when the source is not the stated one. */
@@ -102,9 +119,7 @@ export async function reproduceAreaReceipt(receipt: AreaReceipt, opts: AreaRepla
   const check = (name: string, stated: unknown, repeated: unknown): void => {
     checks.push({ name, stated: String(stated), repeated: String(repeated), same: stated === repeated });
   };
-  const read = withHierarchyGaps(await readCopcArea({
-    source: opts.source, decoder: opts.decoder, ring: receipt.area.ring, heightRange: receipt.area.heightRange, renderOrigin: frame.renderOrigin, margin: margin.distance, signal: opts.signal,
-  }), opts.hierarchy);
+  const read = await readReceiptArea(receipt, opts);
   check('read status', receipt.read.status, read.complete ? 'complete' : 'partial');
   check('points selected', counts.selected, read.pointsInside);
   check('points sent to the estimator', counts.sentToEstimator, read.insideUsed);
@@ -114,7 +129,7 @@ export async function reproduceAreaReceipt(receipt: AreaReceipt, opts: AreaRepla
   check('point classes', receipt.inputs.classes, inputs.classes);
   check('inside flags', receipt.inputs.inside, inputs.inside);
 
-  const { dtm } = await opts.compute(read.xyz, {
+  const { dtm, execution } = await opts.compute(read.xyz, {
     ...receipt.settings,
     classification: read.classification,
     areaReport: areaReportOf(receipt.area.ring, frame.renderOrigin, areaEdgePad(read.edgeTolerance, receipt.area.ring, frame.renderOrigin), read.inside, margin.cells),
@@ -136,5 +151,5 @@ export async function reproduceAreaReceipt(receipt: AreaReceipt, opts: AreaRepla
     });
   } else check('terrain heights', receipt.result.heights, digests.heights);
   const note = receiptMarginNote(margin.cells);
-  return { same: checks.every((c) => c.same), checks, notes: note ? [note] : [], dtm };
+  return { same: checks.every((c) => c.same), checks, notes: note ? [note] : [], dtm, execution, read };
 }

@@ -9,7 +9,8 @@
  * laz-perf has no encoder, so a node's chunk is its raw PDRF 6 records and
  * `rawChunkDecoder` stands in for the decompression step only: the record
  * decode and the polygon test are the app's own. Real LAZ chunks are covered
- * against `terrain-access-utm.copc.laz`.
+ * against `terrain-access-utm.copc.laz`, and a browser test passes a LAZ
+ * compressor to write this scene as a file it can open.
  */
 import { buildSyntheticCopc, type SynthNode, type SynthPage } from './synthCopc';
 import { ArrayBufferRangeSource } from '../../../src/io/range/ArrayBufferRangeSource';
@@ -70,20 +71,48 @@ export interface StockpileFixture {
   readonly records: readonly Rec[];
   /** Records per node id, in stored order. */
   readonly nodes: ReadonlyMap<string, readonly Rec[]>;
+  /** Where each node's chunk starts in the file. */
+  readonly offsets: ReadonlyMap<string, number>;
 }
 
-export async function buildStockpileCopc(): Promise<StockpileFixture> {
-  const records = stockpileRecords();
+/** A node's records as PDRF 6 bytes. */
+function rawRecords(recs: readonly Rec[]): Uint8Array {
+  const out = new Uint8Array(recs.length * REC);
+  const view = new DataView(out.buffer);
+  recs.forEach((r, i) => {
+    const p = i * REC;
+    view.setInt32(p, r.x, true);
+    view.setInt32(p + 4, r.y, true);
+    view.setInt32(p + 8, r.z, true);
+    view.setUint8(p + 14, 0x11);
+    view.setUint8(p + 15, r.withheld ? 0x04 : 0);
+    view.setUint8(p + 16, r.cls);
+  });
+  return out;
+}
+
+/** What makes the file one a browser opens: real LAZ chunks and a coordinate system. */
+export interface StockpileFile {
+  readonly compress: (records: Uint8Array, start: number, count: number) => Uint8Array;
+  readonly wkt: string;
+}
+
+/** `offset` moves the whole scene; the records and nodes stay the same. `records` puts another scene in the same frame. */
+export async function buildStockpileCopc(offset: readonly [number, number, number] = OFFSET, file?: StockpileFile, records: readonly Rec[] = stockpileRecords()): Promise<StockpileFixture> {
   const nodes = new Map<string, Rec[]>();
   records.forEach((r, i) => {
     const key = nodeKeyOf(r, i % 7 === 0 ? 0 : i % 7 <= 2 ? 1 : 2);
     const id = key.join('-');
     (nodes.get(id) ?? nodes.set(id, []).get(id)!).push(r);
   });
+  const chunks = new Map([...nodes].map(([id, recs]) => {
+    const raw = rawRecords(recs);
+    return [id, file ? file.compress(raw, 0, recs.length) : raw] as const;
+  }));
   const entry = (id: string): SynthNode => ({
     key: id.split('-').map(Number) as SynthNode['key'],
     pointCount: nodes.get(id)!.length,
-    byteSize: nodes.get(id)!.length * REC,
+    byteSize: chunks.get(id)!.length,
   });
   const ids = [...nodes.keys()];
   const branches = [...new Set(ids.filter((id) => id.startsWith('1-')))];
@@ -98,25 +127,21 @@ export async function buildStockpileCopc(): Promise<StockpileFixture> {
       return { pageKey: b.split('-').map(Number) as SynthPage['pageKey'], nodes: [b, ...kids].map(entry) };
     }),
   ];
-  const { buffer } = buildSyntheticCopc({ scale: [STEP, STEP, STEP], offset: OFFSET, center: CENTER, halfsize: HALF, pages });
+  const { buffer } = buildSyntheticCopc({
+    scale: [STEP, STEP, STEP], offset: [...offset], halfsize: HALF, pages, ...(file ? { wkt: file.wkt, globalEncoding: 0x10 } : {}),
+    center: [CENTER[0] - OFFSET[0] + offset[0], CENTER[1] - OFFSET[1] + offset[1], CENTER[2] - OFFSET[2] + offset[2]],
+  });
   // Fill each placeholder chunk with its node's records.
   const source = await CopcSource.open(new ArrayBufferRangeSource(buffer));
   const all = [source.rootPage, ...await Promise.all(source.rootPage.childPages.map((ref) => source.loadChildPage(ref)))];
-  const view = new DataView(buffer);
+  const offsets = new Map<string, number>();
   for (const page of all) {
     for (const node of page.nodes) {
-      nodes.get(node.id)!.forEach((r, i) => {
-        const p = node.byteOffset + i * REC;
-        view.setInt32(p, r.x, true);
-        view.setInt32(p + 4, r.y, true);
-        view.setInt32(p + 8, r.z, true);
-        view.setUint8(p + 14, 0x11);
-        view.setUint8(p + 15, r.withheld ? 0x04 : 0);
-        view.setUint8(p + 16, r.cls);
-      });
+      offsets.set(node.id, node.byteOffset);
+      new Uint8Array(buffer).set(chunks.get(node.id)!, node.byteOffset);
     }
   }
-  return { buffer, records, nodes };
+  return { buffer, records, nodes, offsets };
 }
 
 /** The COPC worker's decode with the LAZ step taken out (chunks are raw records here). */

@@ -1,0 +1,22 @@
+/* The line-of-sight panel of the Profile Workbench (src/ui/profileSightlineForm.ts):
+   a scrolling column between the plot and the figures. */
+.olv-sightline {
+  flex: 0 1 300px; min-width: 200px; overflow-y: auto;
+  font-size: var(--text-sm); line-height: var(--leading-body); font-variant-numeric: tabular-nums;
+}
+.olv-sightline[hidden] { display: none; }
+.olv-sightline-title { font-weight: 600; color: var(--text); }
+.olv-sightline-note { margin: var(--space-2xs) 0 var(--space-xs); color: var(--text-dim); }
+.olv-sightline-label { color: var(--text-dim); }
+.olv-sightline-field {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--space-2xs) var(--space-sm); padding: var(--space-2xs) 0;
+}
+.olv-sightline-height { width: 88px; }
+.olv-sightline-status { padding: var(--space-xs) 0; }
+.olv-sightline-status.is-note::before { left: 0; }
+/* A narrowed window leaves the panel no height, so its control goes too. */
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .olv-workbench .olv-sightline,
+  .olv-workbench .olv-workbench-btn[aria-controls="olv-workbench-sightline"] { display: none; }
+}

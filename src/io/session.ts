@@ -43,6 +43,7 @@ import type { Annotation, SavedCameraState, Vec3Object } from '../render/annotat
 import { freshAnnotationId, isAnnotationType } from '../render/annotate/types';
 import { parseIssueDetails } from '../render/annotate/issueWorkflow';
 import { parseAttachmentRefs } from '../model/annotationAttachments';
+import { parseTerrainFinding } from '../terrain/inspection/findingRecord';
 import type { ColorMode } from '../render/colorModes';
 import type { PointSizeMode } from '../render/pointStyle';
 import type { CrsKind, ResolvedCrs } from '../geo/CoordinateTypes';
@@ -2368,6 +2369,8 @@ function parseAnnotations(v: unknown): Annotation[] {
     // Attachment references only; the bytes are not part of a session file.
     const attachments = parseAttachmentRefs(item.attachments);
     if (attachments.length > 0) annotation.attachments = attachments;
+    const terrainFinding = parseTerrainFinding(item.terrainFinding);
+    if (terrainFinding) annotation.terrainFinding = terrainFinding;
     out.push(annotation);
   }
   return out;

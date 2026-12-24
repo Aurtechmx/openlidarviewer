@@ -228,11 +228,23 @@ describe('the text shown for a record', () => {
     expect(z).toContain('Points analysed: 500 of 1,000. Read inside a selected area, complete.');
   });
 
-  it('states an incomplete read of an area, and a sample inside one', () => {
+  it('states an incomplete read of an area by the parts read', () => {
     const z = zoneRecord();
     const area = { ...z.basis.area!, readNodes: 3, complete: false, pastSource: true };
     const lines = analysisRecordLines({ ...z, basis: { ...z.basis, coverage: 'sampled', area } });
-    expect(lines).toContain('Points analysed: 500 of 1,000. Read inside a selected area, 3 of 4 parts read, reaching past the scan. A sample of the source.');
+    expect(lines).toContain('Points analysed: 500 of 1,000. Read inside a selected area, 3 of 4 parts read, reaching past the scan.');
+  });
+
+  it('does not call an area read in full a sample, and names the digest of the area in every kind', () => {
+    const area = zoneRecord().basis.area!;
+    for (const r of [checkpointRecord(), terrainFindingRecord(), zoneRecord()]) {
+      const lines = analysisRecordLines({ ...r, basis: { ...r.basis, scope: 'area', coverage: 'sampled', area } });
+      expect(lines.join(' ')).toContain('Read inside a selected area, complete.');
+      expect(lines.join(' ')).not.toContain('A sample of the source');
+      expect(lines.at(-1), r.kind).toContain('a SHA-256 of the area read, and a SHA-256 of the settings');
+      expect(analysisRecordLines({ ...r, basis: { ...r.basis, scope: 'source', coverage: 'sampled', area: null } }).join(' '), r.kind).toContain('A sample of the source.');
+      expect(analysisRecordLines({ ...r, basis: { ...r.basis, scope: 'source', area: null } }).at(-1), r.kind).not.toContain('area read');
+    }
   });
 
   it('holds no ID of a checkpoint and no digest', () => {

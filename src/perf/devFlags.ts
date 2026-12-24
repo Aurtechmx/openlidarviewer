@@ -15,6 +15,10 @@
  *   ?decodePool=on           OPT-IN: pooled COPC/EPT decode workers
  *   ?decodePool=off          OPT-OUT: no pooled decoding, whatever asked
  *   ?decodeWorkers=N         OPT-IN: pooled decode with exactly N (1-4) workers
+ *   ?eptBinaryWorker=on      OPT-IN: binary EPT tiles above the page's size limit
+ *                            decode in a worker (`io/ept/eptBinaryDispatch.ts`)
+ *   ?streamMarks=on          OPT-IN: timing marks of streaming jobs, kept in this
+ *                            page as `window.__olvStreamMarks`
  *
  * `decodePool` runs the other way round from the flags above: absent it, the
  * COPC/EPT decode clients ship on the historical single-worker path until a
@@ -154,6 +158,10 @@ export interface DevFlags {
    * getting one would be a flag that lies.
    */
   decodeWorkers: number | null;
+  /** Binary EPT tiles may decode in a worker. OFF by default. */
+  eptBinaryWorker: boolean;
+  /** Record streaming job marks in this page. OFF by default. */
+  streamMarks: boolean;
 }
 
 /**
@@ -181,6 +189,8 @@ export const DEV_FLAG_DEFAULTS: Readonly<DevFlags> = Object.freeze({
   // is not observable from Node, so it stays opt-in until a browser run on a
   // real streamed cloud shows it settling the pulsing WITHOUT stalling refinement.
   residentStickiness: false,
+  eptBinaryWorker: false,
+  streamMarks: false,
   // Every continuity capability is off, for the reason pooled decoding is: a
   // default that has never been measured on a device is the mistake the
   // multi-layer mount already made once.
@@ -309,6 +319,8 @@ export function parseDevFlags(search: string | URLSearchParams): DevFlags {
     decodePoolOff: parseOptOut(params.get('decodePool')),
     residentStickiness: parseOptIn(params.get('stickiness')),
     decodeWorkers: parseWorkerCount(params.get('decodeWorkers')),
+    eptBinaryWorker: parseOptIn(params.get('eptBinaryWorker')),
+    streamMarks: parseOptIn(params.get('streamMarks')),
   };
 }
 

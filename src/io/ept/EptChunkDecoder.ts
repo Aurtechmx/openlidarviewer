@@ -4,7 +4,8 @@
  * The EPT-aware `ChunkDecoder` the scheduler hands tiles to. Dispatches
  * on the source's `dataType`:
  *
- *   • `binary`    → in-process `decodeEptBinaryTile` (no worker round-trip).
+ *   • `binary`    → in-process `decodeEptBinaryTile`, or the dispatch policy's
+ *                   route when one is supplied (`eptBinaryRoute.ts`).
  *                   The synthetic fixture + end-to-end tests exercise this
  *                   path.
  *   • `laszip`    → per-tile laz-perf decode (each EPT laszip tile is a
@@ -26,9 +27,11 @@ import type {
 } from '../copc/copcChunkDecode';
 import type { EptStreamingPointCloud } from '../../render/streaming/EptStreamingPointCloud';
 import type { EptLaszipWorkerClient } from './worker/eptLaszipWorkerClient';
+import type { EptBinaryRoute } from './eptBinaryRoute';
 import { decodeEptLaszipTile } from './eptLaszipDecode';
 import { parseLasHeader } from '../lasHeader';
 import { LoadError } from '../loadErrors';
+import { markedDecode } from '../../perf/streamMarksHook';
 
 export class EptChunkDecoder implements ChunkDecoder {
   private readonly _cloud: EptStreamingPointCloud;
@@ -40,13 +43,29 @@ export class EptChunkDecoder implements ChunkDecoder {
    * `main.ts` — one per session, like the COPC decode worker.
    */
   private readonly _laszipWorker: EptLaszipWorkerClient | null;
+  /** Where binary tiles decode when the dispatch policy allows the worker. */
+  private readonly _binaryRoute: EptBinaryRoute | null;
 
   constructor(
     cloud: EptStreamingPointCloud,
     laszipWorker: EptLaszipWorkerClient | null = null,
+    binaryRoute: EptBinaryRoute | null = null,
   ) {
     this._cloud = cloud;
     this._laszipWorker = laszipWorker;
+    this._binaryRoute = binaryRoute;
+  }
+
+  reserve(signal: AbortSignal, meta: ChunkDecodeMetadata): boolean {
+    return this._binaryRoute?.reserve(signal, meta) ?? true;
+  }
+
+  release(signal: AbortSignal): void {
+    this._binaryRoute?.release(signal);
+  }
+
+  retryRequested(): void {
+    this._binaryRoute?.retryRequested();
   }
 
   async decode(
@@ -57,12 +76,14 @@ export class EptChunkDecoder implements ChunkDecoder {
     if (signal?.aborted) throw new Error('EPT decode aborted');
     switch (this._cloud.dataType) {
       case 'binary':
+        if (this._binaryRoute) return this._binaryRoute.decode(chunk, meta, signal);
         // Synchronous schema-driven decode — keep on the main thread for
         // the binary path; tile sizes are typically tens-of-thousands of
         // points and decoding is a few hundred microseconds. The dataset-
         // level RGB bit-depth rides `meta.rgbEightBit` (pinned by the source
         // from the first decoded RGB tile) so every tile narrows identically.
-        return this._cloud.decodeBinary(chunk, meta.pointCount, meta.rgbEightBit, meta.pointSemantics);
+        return markedDecode(signal, () =>
+          this._cloud.decodeBinary(chunk, meta.pointCount, meta.rgbEightBit, meta.pointSemantics));
       case 'laszip':
         // Full-tile laz-perf decode. EPT laszip tiles are complete LAZ files
         // (each with its own LAS header); the decoder applies the per-tile

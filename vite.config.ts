@@ -731,6 +731,9 @@ export default defineConfig(({ mode }) => {
           // The EPSG WKT tables are shared by the converter and the terrain
           // packages. The fixed name is the one the bundle budget reads.
           if (/\/src\/io\/epsg(Projected)?Wkt(Table)?\.ts$/.test(id)) return 'epsgWkt';
+          // Two leaves that several lazy chunks of a streaming open share. Beside
+          // loadErrors, which the shell loads, they cost no request of their own.
+          if (/\/src\/(io\/loadErrors|io\/ept\/eptBinaryDispatch|perf\/streamMarksHook)\.ts$/.test(id)) return 'loadErrors';
           // LocalFileRangeSource is reached only through lazyChunks' dynamic
           // import, and rolldown emits it as its own chunk today. Pinning it
           // states that boundary explicitly: rolldown 1.2.6 changed its

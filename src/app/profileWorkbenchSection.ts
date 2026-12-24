@@ -110,9 +110,11 @@ import {
   groundComparisonLegend,
   groundComparisonRows,
   groundReadingAt,
+  wrapWords,
   type GroundComparison,
   type GroundUnits,
 } from '../render/measure/groundComparisonDisplay';
+import { boundsWithSightline, drawSightline, sightlineLegendLines, viewWithSightline, type Sightline } from '../render/measure/profileSightlineDisplay';
 import { drawSupportStrip, SUPPORT_STRIP_KEY, supportAlong, supportSharesText, type SupportSpan } from '../terrain/surface/groundSupport';
 import { annotationToMapXY } from '../render/measure/annotationMapProjection';
 import type { ProfileTerrainRef } from './profileSheetExtras';
@@ -474,6 +476,8 @@ export interface ComposeSectionOptions {
   readonly rawFilter?: ProfileRawFilterRequest;
   /** The ground comparison to draw over the returns and list in the rows. */
   readonly groundComparison?: GroundComparison | null;
+  /** The line of sight to draw over the returns. */
+  readonly sightline?: Sightline | null;
   /** What the scan's terrain grid rests on along the line, from a fresh terrain run. */
   readonly support?: readonly SupportSpan[] | null;
   /**
@@ -486,11 +490,20 @@ export interface ComposeSectionOptions {
   readonly reference?: VerticalReference;
 }
 
-/** The legend of what is drawn over the returns: the ground comparison, the terrain strip, or both. */
-function sectionLegend(input: { readonly size: { readonly width: number }; readonly groundComparison?: GroundComparison | null; readonly groundUnits?: GroundUnits; readonly support?: readonly SupportSpan[] | null }): ProfileSectionImageRequest['legend'] {
-  const ground = input.groundComparison ? groundComparisonLegend(input.groundComparison, Math.floor((input.size.width - 40) / 6), input.groundUnits) : null;
-  if (!input.support?.length) return ground;
-  return ground ? { ...ground, lines: [...ground.lines, SUPPORT_STRIP_KEY] } : { caption: 'Terrain grid along the line', lines: [`${supportSharesText(input.support)}. ${SUPPORT_STRIP_KEY}`] };
+/** The legend of what is drawn over the returns: the ground comparison, the line of sight and the terrain strip. */
+function sectionLegend(input: { readonly size: { readonly width: number }; readonly groundComparison?: GroundComparison | null; readonly groundUnits?: GroundUnits; readonly sightline?: Sightline | null; readonly support?: readonly SupportSpan[] | null }): ProfileSectionImageRequest['legend'] {
+  const maxChars = Math.floor((input.size.width - 40) / 6);
+  const parts: NonNullable<ProfileSectionImageRequest['legend']>[] = [];
+  if (input.groundComparison) parts.push(groundComparisonLegend(input.groundComparison, maxChars, input.groundUnits));
+  if (input.sightline) {
+    const [caption, ...lines] = sightlineLegendLines(input.sightline, input.groundUnits).flatMap((l) => wrapWords(l, maxChars));
+    parts.push({ caption: caption!, lines });
+  }
+  if (input.support?.length) {
+    parts.push(parts.length > 0 ? { caption: SUPPORT_STRIP_KEY, lines: [] } : { caption: 'Terrain grid along the line', lines: [`${supportSharesText(input.support)}. ${SUPPORT_STRIP_KEY}`] });
+  }
+  const [first, ...rest] = parts;
+  return first ? { ...first, lines: [...first.lines, ...rest.flatMap((p) => [p.caption, ...p.lines])] } : null;
 }
 
 /**
@@ -519,6 +532,7 @@ export function buildProfileSectionImageRequest(input: {
   readonly groundComparison?: GroundComparison | null;
   /** The unit system the comparison's legend is printed in; metres when absent. */
   readonly groundUnits?: GroundUnits;
+  readonly sightline?: Sightline | null;
   readonly support?: readonly SupportSpan[] | null;
 }): ProfileSectionImageRequest {
   return {
@@ -547,6 +561,7 @@ export function buildProfileSectionImageRequest(input: {
     acceptedCount: input.section.points.count,
     legend: sectionLegend(input),
     ...(input.groundComparison ? { groundComparison: input.groundComparison } : {}),
+    ...(input.sightline ? { sightline: input.sightline } : {}),
     ...(input.support?.length ? { support: { spans: input.support, length: input.section.frame.horizontalLength } } : {}),
     generatedAt: input.generatedAt,
     ...(input.section.reduction
@@ -689,6 +704,7 @@ export function prepareWorkbenchSection(options: ComposeSectionOptions): Workben
   );
 
   const bounds = boundsOf(section);
+  const plotBounds = boundsWithSightline(bounds, options.sightline ?? null);
   const devicePixelRatio = options.devicePixelRatio ?? 1;
 
   const ctx = canvas.getContext('2d');
@@ -720,11 +736,12 @@ export function prepareWorkbenchSection(options: ComposeSectionOptions): Workben
     // `fit` claims no ratio, which is the honest mode for a plot whose box the
     // user drags: a stated exaggeration would need both unit scales AND a box
     // that does not change under it.
-    const view = fitProfileView(bounds, viewport, { kind: 'fit' }, {
+    const fitted = fitProfileView(plotBounds, viewport, { kind: 'fit' }, {
       horizontalToMetres: null,
       verticalToMetres: null,
     });
-    if (!view) return;
+    if (!fitted) return;
+    const view = viewWithSightline(fitted, viewport, options.sightline);
     renderer.setFrame({
       scene: { points: section.points, indices, colours, stations: null },
       view,
@@ -755,6 +772,7 @@ export function prepareWorkbenchSection(options: ComposeSectionOptions): Workben
       ctx.globalAlpha = 1;
       drawGroundComparison(ctx, options.groundComparison, view, viewport);
     }
+    if (options.sightline) drawSightline(ctx, options.sightline, view, viewport);
     if (options.support?.length) {
       const at = new Float64Array(2), len = section.frame.horizontalLength;
       drawSupportStrip(ctx, options.support, (t) => { profileDataToScreen(view, viewport, t * len, 0, at); return at[0]!; }, viewport.width, viewport.height);
@@ -837,13 +855,14 @@ export function prepareWorkbenchSection(options: ComposeSectionOptions): Workben
         section,
         indices,
         colours,
-        bounds,
+        bounds: plotBounds,
         reference,
         horizontalUnit: h,
         verticalUnit: v,
         name: opts.name,
         generatedAt: opts.generatedAt,
         groundComparison: options.groundComparison ?? null,
+        sightline: options.sightline ?? null,
         ...(options.spanUnits ? { groundUnits: options.spanUnits } : {}),
         support: options.support ?? null,
       }),
@@ -1044,6 +1063,7 @@ export function presentWorkbenchSection(
     onControls?: (controls: {
       setRawFilter(request: ProfileRawFilterRequest): void;
       setGroundComparison(comparison: GroundComparison | null): void;
+      setSightline(sightline: Sightline | null): void;
       /** Re-compose over the same section when the unit system differs from the one drawn. */
       refreshUnits(): void;
     }) => void;
@@ -1091,6 +1111,7 @@ export function presentWorkbenchSection(
   // filter change re-composes from memory rather than re-walking the scene.
   let currentRawFilter: ProfileRawFilterRequest = { filter: { kind: 'all' } };
   let currentGround: GroundComparison | null = null;
+  let currentSightline: Sightline | null = null;
   let liveSection: ProfileSectionResult | null = null;
   let liveIndices: Uint32Array | null = null;
   // The unit system the detail rows were last drawn in.
@@ -1106,6 +1127,7 @@ export function presentWorkbenchSection(
       indices,
       rawFilter: currentRawFilter,
       groundComparison: currentGround,
+      sightline: currentSightline,
       support: supportFor(scene, id),
       canvas: handle.canvas as unknown as WorkbenchCanvas,
       devicePixelRatio: scene.devicePixelRatio(),
@@ -1162,6 +1184,11 @@ export function presentWorkbenchSection(
     setRawFilter(currentRawFilter);
   }
 
+  function setSightline(sightline: Sightline | null): void {
+    currentSightline = sightline;
+    setRawFilter(currentRawFilter);
+  }
+
   function refreshUnits(): void {
     if (scene.unitSystem?.() !== composedSystem) setRawFilter(currentRawFilter);
   }
@@ -1181,7 +1208,7 @@ export function presentWorkbenchSection(
     // The plot is ready: hand over the re-filter control and let an export
     // control compose from the same state. Skipped if already disposed.
     if (!stopped) {
-      hooks.onControls?.({ setRawFilter, setGroundComparison, refreshUnits });
+      hooks.onControls?.({ setRawFilter, setGroundComparison, setSightline, refreshUnits });
       hooks.onReady?.(plot);
     }
   }

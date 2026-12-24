@@ -134,6 +134,8 @@ export interface FitnessInputs {
    * still makes no QL comparison (the figure is not the whole scan's).
    */
   readonly densityOnArea?: boolean;
+  /** True when that area's outline came from a boundary file and was not drawn. */
+  readonly areaImported?: boolean;
   /**
    * True when the run analysed every point read from a truncated file. The
    * figure is then on the points read, not a sample, so the row names the
@@ -352,13 +354,22 @@ function densityRegularity(mean: number, median: number | null | undefined): str
   return ` Median ${densityRound(median)} ground pts/m² (median/mean ${ratio.toFixed(2)}).`;
 }
 
+/** What the area a run read is called: a boundary from a file was not drawn. */
+const areaNameOf = (inp: { readonly areaImported?: boolean }): string => (inp.areaImported ? 'boundary area' : 'drawn area');
+/** The points an ungraded ground density was counted on. */
+function densityScope(inp: { readonly areaImported?: boolean; readonly densityOnArea?: boolean; readonly densityOnTruncated?: boolean }): string {
+  if (inp.densityOnArea === true) return `for the ${areaNameOf(inp)} only`;
+  return inp.densityOnTruncated === true ? 'from the points read of a truncated file' : 'from a sample';
+}
+
 function densityDimension(
   d: number | null,
   median: number | null | undefined,
   unitKnown: boolean,
   meanCounts: number | null | undefined,
   onSample = false,
-  onArea = false,
+  /** What the area read is called, or null when the run read no area. */
+  areaName: string | null = null,
   onTruncated = false,
 ): FitnessDimension {
   if (d == null) return { key: 'density', label: 'Ground detail', tone: 'review', summary: 'Ground density unknown.' };
@@ -389,7 +400,7 @@ function densityDimension(
   const indicative = ' (indicative only: QL figures are an aggregate pulse-density reference, not a ground-point count).';
   // On a sample the figure describes the points read, not the file, so it is
   // stated with that basis and set against no QL figure (as the map sheet does).
-  if (onSample && onArea) summary = `${v} ground pts/m² in the drawn area; not compared with QL figures, as only the drawn area was analysed.`;
+  if (onSample && areaName) summary = `${v} ground pts/m² in the ${areaName}; not compared with QL figures, as only the ${areaName} was analysed.`;
   else if (onSample && onTruncated) summary = `${v} ground pts/m² from the points read; not compared with QL figures on a truncated file.`;
   else if (onSample) summary = `${v} ground pts/m² from a sample of the points; not compared with QL figures on a sample.`;
   else if (d >= QL1_DENSITY) summary = `${v} ground pts/m², above the ${QL1_DENSITY} pts/m² QL1 figure${indicative}`;
@@ -507,7 +518,7 @@ function integrityDimension(inp: FitnessInputs): FitnessDimension {
   const loaded = known(basis?.residentPointCount) ? basis.residentPointCount : null;
   const kept = loaded != null && known(basis?.clipKeptPointCount) ? basis.clipKeptPointCount : null;
   if (known(basis?.areaPointsRead)) {
-    const what = basis.sampled ? 'a sample of the drawn area' : 'the drawn area only';
+    const what = basis.sampled ? `a sample of the ${areaNameOf(inp)}` : `the ${areaNameOf(inp)} only`;
     return { key: 'integrity', label: 'Integrity', tone: 'ready', summary: `Graded on ${what} (${fmtInt(basis.areaPointsRead)} points read from the source).` };
   }
   if (!basis?.sampled && known(basis?.truncatedPointsRead)) {
@@ -569,7 +580,7 @@ export function buildScanFitness(inp: FitnessInputs): ScanFitness {
   const dimensions: FitnessDimension[] = [
     georefDimension(inp),
     coverageDimension(inp.measuredFraction),
-    densityDimension(inp.groundDensityPerM2, inp.medianGroundDensityPerM2, unitKnown, inp.meanCountsPerMeasuredCell, inp.densityOnSample, inp.densityOnArea === true, inp.densityOnTruncated === true),
+    densityDimension(inp.groundDensityPerM2, inp.medianGroundDensityPerM2, unitKnown, inp.meanCountsPerMeasuredCell, inp.densityOnSample, inp.densityOnArea === true ? areaNameOf(inp) : null, inp.densityOnTruncated === true),
     inp.verticalScaleResolved === false
       ? VERTICAL_UNRESOLVED_DIMENSION
       : accuracyDimension(inp.verticalRmse, unit, unitToMetres, unitKnown),
@@ -645,13 +656,12 @@ export function buildScanFitness(inp: FitnessInputs): ScanFitness {
     // DEM export is named only when export readiness on the analysed basis is
     // Ready, as the terrain report's Best for does. A sample, a clip box or a
     // drawn area holds it at Preview even with a known CRS and vertical datum.
-    const readyFor = !inp.noLinesReason
-      ? 'terrain products'
-      : inp.exportReady === true
-        ? 'DEM export, measurement and inspection'
-        : 'measurement, inspection and terrain analysis';
+    const withoutLines = inp.exportReady === true
+      ? 'DEM export, measurement and inspection'
+      : 'measurement, inspection and terrain analysis';
+    const readyFor = inp.noLinesReason ? withoutLines : 'terrain products';
     verdict = dimensions.some((d) => d.ungraded)
-      ? `Ready for ${readyFor}: coverage and hold-out residuals pass. Ground density is stated ${inp.densityOnArea === true ? 'for the drawn area only' : inp.densityOnTruncated === true ? 'from the points read of a truncated file' : 'from a sample'} and is not graded.`
+      ? `Ready for ${readyFor}: coverage and hold-out residuals pass. Ground density is stated ${densityScope(inp)} and is not graded.`
       : `Ready for ${readyFor}: coverage, density and hold-out residuals all pass.`;
     if (inp.noLinesReason) verdict = `${verdict} ${inp.noLinesReason}`;
   } else {

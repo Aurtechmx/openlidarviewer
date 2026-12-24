@@ -60,6 +60,7 @@ data basis the terrain report states: a terrain run that analysed a
 subsample of a fully loaded scan reads as sampled here too. A drawn area is
 not a sample, since every point inside it was read: the run records coverage
 `area` (partial), and its limitation says only the drawn area was analysed.
+An area whose outline came from a file is recorded as `boundary-area`.
 
 ## Raw vs conditioned
 

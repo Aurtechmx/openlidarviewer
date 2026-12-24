@@ -22,11 +22,11 @@ const SHARED_WORDS: Readonly<Record<string, readonly string[]>> = {
   pt: ['Horizontal', 'local', 'Software', 'Vertical', 'probable', 'vertical', 'streaming', 'opaque'],
   fr: [
     'A3 portrait', 'A4 portrait', 'Letter portrait', 'Annotations', 'Classification', 'Client', 'Convention', 'Date',
-    'Dense', 'Description', 'Dimensions', 'Document', 'Note', 'Notes', 'Plan', 'Points', 'Provenance', 'Relief',
-    'Scan', 'Source', 'Station', 'Style', 'Surface', 'Validation', 'Verdict', 'Vertical', 'compatible', 'vertical',
+    'Dense', 'Description', 'Dimensions', 'Document', 'Note', 'Notes', 'Plan', 'Points', 'Position', 'Provenance', 'Relief',
+    'Scan', 'Source', 'Station', 'Style', 'Surface', 'Type', 'Validation', 'Verdict', 'Vertical', 'compatible', 'vertical',
     'probable', 'streaming', 'opaque', 'points', 'portrait',
   ],
-  de: ['Build', 'Interpretation', 'Manifest', 'Relief', 'Revision', 'Scan', 'Software', 'Station', 'Status', 'streaming', 'opaque'],
+  de: ['Build', 'Interpretation', 'Manifest', 'Relief', 'Revision', 'Scan', 'Software', 'Station', 'Status', 'Zone', 'streaming', 'opaque'],
 };
 
 /** Strip what any language shares: placeholders, figures, units, symbols, codes. */

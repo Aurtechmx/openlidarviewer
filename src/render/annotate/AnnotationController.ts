@@ -112,6 +112,7 @@ export class AnnotationController {
   /** Touch screens tap, and have no Space or Esc key to name. */
   private _coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
   private _onChange: (() => void) | null = null;
+  private readonly _listeners = new Set<() => void>();
   private _onSelect: ((id: string | null) => void) | null = null;
   /** Supplies the measurements an annotation may link to; empty by default. */
   private _measurements: () => MeasurementRef[] = () => [];
@@ -657,6 +658,12 @@ export class AnnotationController {
     this._onChange = cb;
   }
 
+  /** Told after the {@link setOnChange} callback, for as long as a panel needs it. Returns an unsubscribe. */
+  subscribe(fn: () => void): () => void {
+    this._listeners.add(fn);
+    return () => { this._listeners.delete(fn); };
+  }
+
   /** Register a callback fired whenever the selection changes. */
   setOnSelect(cb: (id: string | null) => void): void {
     this._onSelect = cb;
@@ -939,6 +946,7 @@ export class AnnotationController {
 
   private _emit(): void {
     this._onChange?.();
+    for (const fn of [...this._listeners]) fn();
   }
 }
 

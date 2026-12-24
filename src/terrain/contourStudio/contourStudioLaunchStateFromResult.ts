@@ -163,6 +163,7 @@ export function contourStudioPrerequisitesFromResult(
     ...(ctx.crsKind != null ? { crsKind: ctx.crsKind } : {}),
     ...(ctx.coverage != null ? { coverage: ctx.coverage } : {}),
     ...(ctx.analysedBasis?.area ? { drawnArea: true } : {}),
+    ...(ctx.analysedBasis?.area?.imported ? { importedArea: true } : {}),
     ...(ctx.groundIsDerived != null ? { groundIsDerived: ctx.groundIsDerived } : {}),
     // The run's own ground source, so an SMRF run names the filter.
     ...(groundSourceOf(result) ? { groundSource: groundSourceOf(result) } : {}),

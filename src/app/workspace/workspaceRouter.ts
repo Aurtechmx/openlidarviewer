@@ -174,6 +174,8 @@ export function createWorkspaceRouter(
       api.sync();
       if (!focus) return;
       onReveal?.();
+      // A page shown for a run started in a modal dialog lies behind it, so the dialog keeps the focus.
+      if (document.activeElement?.closest?.('[aria-modal="true"]')) return;
       // The heading of the page, or the first control of the home (past the header).
       const home = (Array.from(ws.mode(mode).children) as HTMLElement[])
         .find((c) => c !== headers.get(mode)?.root && !c.classList.contains('olv-ws-off') && !c.hidden);

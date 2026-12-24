@@ -16,6 +16,7 @@ import type { WorkOwnership } from '../../model/workOwnership';
 import type { SourceRecord } from '../../model/sourceRecord';
 import type { IssueDetails } from './issueWorkflow';
 import type { AttachmentRef } from '../../model/annotationAttachments';
+import type { TerrainFinding } from '../../terrain/inspection/findingRecord';
 
 /** The four annotation categories — each drives a distinct marker style. */
 export type AnnotationType = 'note' | 'info' | 'warning' | 'issue';
@@ -141,6 +142,11 @@ export interface Annotation {
    * in a review package, not in the session file. Absent means none.
    */
   attachments?: AttachmentRef[];
+  /**
+   * The group of terrain cells this annotation was saved from. Editing the
+   * annotation does not change it. Absent on every other annotation.
+   */
+  terrainFinding?: TerrainFinding;
 }
 
 /** Type guard for a valid {@link AnnotationType}. */
@@ -192,6 +198,7 @@ export interface NewAnnotation {
   cameraState?: SavedCameraState;
   linkedMeasurementId?: string;
   attachments?: readonly AttachmentRef[];
+  terrainFinding?: TerrainFinding;
 }
 
 /**
@@ -216,6 +223,7 @@ export function createAnnotation(input: NewAnnotation, now: number = Date.now())
   if (input.cameraState) a.cameraState = input.cameraState;
   if (input.linkedMeasurementId) a.linkedMeasurementId = input.linkedMeasurementId;
   if (input.attachments && input.attachments.length > 0) a.attachments = input.attachments.map((r) => ({ ...r }));
+  if (input.terrainFinding) a.terrainFinding = input.terrainFinding;
   return a;
 }
 

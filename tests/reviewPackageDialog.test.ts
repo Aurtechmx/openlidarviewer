@@ -270,3 +270,37 @@ describe('image layers over the package limit in the package dialog', () => {
     expect(notes(d).some((n) => n.includes('512 MiB'))).toBe(false);
   });
 });
+
+describe('the zone summary in the package dialog', () => {
+  const zone = (over: Partial<NonNullable<ReviewPackageDialogInput['zoneSummary']>> = {}): Pick<ReviewPackageDialogInput, 'zoneSummary'> => ({
+    zoneSummary: { name: 'North pad', unavailable: null, lines: () => ['Zone ID: zone-1.'], ...over },
+  });
+  const LABEL = 'Zone summary (North pad)';
+  const region = (d: ReturnType<typeof open>) => d.body.find((e) => e.attrs['aria-label'] === 'What the zone summary holds')!;
+
+  it('is left out unless ticked, and shows what it holds when it is', async () => {
+    const left = open(zone());
+    expect(left.byLabel(LABEL).checked).toBe(false);
+    expect(region(left).hidden).toBe(true);
+    expect((await left.create())!.zoneSummary).toBeUndefined();
+    const d = open(zone());
+    d.byLabel(LABEL).checked = true;
+    d.byLabel(LABEL).fire('change');
+    expect(region(d).hidden).toBe(false);
+    expect(region(d).textContent).toBe('Zone ID: zone-1. It holds no boundary file, boundary name or coordinates.');
+    expect((await d.create())!.zoneSummary).toBe(true);
+  });
+
+  it('is off with its reason, unticks itself when it does not fit, and is hidden when there is none', async () => {
+    const off = open(zone({ unavailable: 'Its scan is not open.' }));
+    expect(off.byLabel(LABEL).disabled).toBe(true);
+    expect(off.body.textContent).toContain('Zone summary: Its scan is not open.');
+    const d = open(zone({ lines: () => ({ refused: 'It is over 1 MiB.' }) }));
+    d.byLabel(LABEL).checked = true;
+    d.byLabel(LABEL).fire('change');
+    expect(d.byLabel(LABEL).checked).toBe(false);
+    expect(d.body.textContent).toContain('The zone summary is not included. It is over 1 MiB.');
+    expect((await d.create())!.zoneSummary).toBeUndefined();
+    expect(open().byLabel('Zone summary').parent!.hidden).toBe(true);
+  });
+});

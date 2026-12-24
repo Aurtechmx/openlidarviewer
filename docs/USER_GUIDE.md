@@ -33,7 +33,7 @@ LAS, LAZ, E57, PLY, PCD, GLB and `.pnts` are identified from their own contents,
 ### Other ways to open
 
 - For a dataset on a web server, enter the address of a COPC, EPT or 3D Tiles dataset in the Open from URL field and press Open.
-- For public data, Open public dataset… lists curated public LiDAR and a location search; see [public-lidar-catalog.md](public-lidar-catalog.md).
+- For public data, Open public dataset… lists curated public LiDAR and a location search, and Find surveys for this area… searches US tiles by an outline and dates; see [public-lidar-catalog.md](public-lidar-catalog.md).
 - On a phone, export the scan from your scanning app as PLY, OBJ, GLB, XYZ or CSV, then tap Open scan. App-specific notes are in [supported-formats.md](supported-formats.md#phone-and-mobile-scan-exports).
 
 Once a scan is open, the start screen goes away; the command palette (`Cmd-K` or `Ctrl-K`) has Open from URL… and Open public dataset….
@@ -370,7 +370,7 @@ While recovery is on, your work is kept across a page reload. The recovery notic
 
 ## Privacy
 
-Files you open from your device are read and rendered in your browser and are not uploaded. There is no account and no telemetry. The app requests its own files (and the full offline copy if you ask for one), the datasets and samples you open, and, only when you run a location search in the public catalogue, Microsoft Planetary Computer and its signing service. None of these sends your scan or your measurements anywhere. A large file streamed from disk is indexed into browser storage on your own device, capped in size and cleared with your browser's site data. A compressed archive that holds more than 1 GiB is decompressed into the same storage, and that copy is deleted when the scan closes, or at the next start after a crash or a closed tab. See [PRIVACY.md](governance/PRIVACY.md).
+Files you open from your device are read and rendered in your browser and are not uploaded. There is no account and no telemetry. The app requests its own files (and the full offline copy if you ask for one), the datasets and samples you open, and, only when you run a location or area search in the public catalogue, Microsoft Planetary Computer and its signing service. None of these sends your scan or your measurements anywhere. A large file streamed from disk is indexed into browser storage on your own device, capped in size and cleared with your browser's site data. A compressed archive that holds more than 1 GiB is decompressed into the same storage, and that copy is deleted when the scan closes, or at the next start after a crash or a closed tab. See [PRIVACY.md](governance/PRIVACY.md).
 
 ---
 

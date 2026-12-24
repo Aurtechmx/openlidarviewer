@@ -42,8 +42,10 @@ version not listed in it, and on a change to the OLV side.
    (`docs/architecture/float64-transform.md`, invariant 2), written once by
    the loader.
 2. The centre is the position node, unmodified. `src/render/Viewer.ts:1501`
-   sets `material.positionNode = instancedBufferAttribute(positionAttr)`. No
-   other file in `src/` assigns `positionNode` or `vertexNode`, overrides
+   sets `material.positionNode = instancedBufferAttribute(positionAttr)`. The
+   checkpoint markers (`src/render/CheckpointOverlay.ts`) set `positionNode` on
+   their own overlay, not on scan points. No other file in `src/` assigns
+   `positionNode` or `vertexNode`, overrides
    `setupPositionView`, or sets a context `modelViewMatrix`. The mesh is a plain
    `THREE.Mesh` (`Viewer.ts:1540`), not an `InstancedMesh`, so three.js adds no
    instance matrix, and no morph, skinning or displacement is set.

@@ -28,10 +28,27 @@
 
 import type { EptSchemaField } from './eptTypes';
 import type { DecodedChunk } from '../copc/copcChunkDecode';
-import { LoadError } from '../loadErrors';
+import { LoadError, withFailureAction } from '../loadErrors';
 import { MAX_DECODE_PEAK_BYTES } from '../heavy/heavyByteBudget';
 import { assertFiniteNodeTransform, assertFinitePositions } from '../streamingFiniteGuard';
 import { normalizeClassificationFlagsByte, scanAngleToDegrees } from '../lasDecodeShared';
+
+/**
+ * The first and largest channel. Running out of memory here says nothing about
+ * the bytes, so another try may decode them again.
+ */
+function allocatePositions(pointCount: number): Float32Array {
+  try {
+    return new Float32Array(pointCount * 3);
+  } catch (err) {
+    throw withFailureAction(err as Error, 'retry-cached');
+  }
+}
+
+/** A refusal the same schema and bytes always give, so no retry can help. */
+function permanent(category: 'malformed-file' | 'memory-constraint', message: string): LoadError {
+  return withFailureAction(new LoadError(category, message), 'terminal');
+}
 
 /**
  * Thrown when an EPT binary tile arrives shorter than the schema
@@ -202,7 +219,7 @@ function assertChannelWidthsFit(attrs: readonly AttrLayout[]): void {
     if (!allowed) continue;
     if (!allowed.some((w) => w.type === attr.type && w.size === attr.size)) {
       const widths = allowed.map((w) => `${w.type} ${w.size}-byte`).join(' or ');
-      throw new LoadError(
+      throw permanent(
         'malformed-file',
         `unsupported EPT schema: attribute "${attr.name}" is declared ${attr.type} ` +
           `${attr.size}-byte, which cannot be read without losing bits ` +
@@ -332,6 +349,98 @@ export function eptBinaryPeakBytes(
   return bodyBytes + pointCount * perPoint;
 }
 
+/** The joint peak of one tile's decode: its body, every channel, and the scratch arrays. */
+function peakBytesOf(
+  attrs: readonly AttrLayout[],
+  bodyBytes: number,
+  pointCount: number,
+  pointSemantics: boolean,
+): number {
+  const has = (name: string): boolean => findAttr(attrs, name) !== undefined;
+  const semantic = (name: string): AttrLayout | undefined => (pointSemantics ? findAttr(attrs, name) : undefined);
+  const colour = ['Red', 'Green', 'Blue'].map((name) => findAttr(attrs, name));
+  const rgb = colour.every((attr) => attr !== undefined);
+  const peak = eptBinaryPeakBytes(bodyBytes, pointCount, {
+    intensity: has('Intensity'),
+    classification: has('Classification'),
+    classificationFlags: has('ClassFlags') || has('Withheld'),
+    returnNumber: has('ReturnNumber'),
+    returnCount: has('NumberOfReturns'),
+    scanAngle: semantic('ScanAngleRank') !== undefined || semantic('ScanAngle') !== undefined,
+    userData: semantic('UserData') !== undefined,
+    scannerChannel: semantic('ScanChannel') !== undefined,
+    scanDirection: semantic('ScanDirectionFlag') !== undefined,
+    edgeOfFlightLine: semantic('EdgeOfFlightLine') !== undefined,
+    gpsTime: has('GpsTime'),
+    rgb,
+    rgb16Staging: rgb && colour.every((attr) => attr!.size === 2),
+  });
+  // A scaled integer attribute is staged in Float64 for the fit check.
+  const staged = [
+    ...['Intensity', 'Classification', 'ReturnNumber', 'NumberOfReturns'].map((name) => findAttr(attrs, name)),
+    ...['UserData', 'ScanChannel', 'ScanDirectionFlag', 'EdgeOfFlightLine'].map(semantic),
+    ...(rgb ? colour : []),
+  ].filter(transformed).length;
+  return peak + staged * 8 * pointCount;
+}
+
+/**
+ * Peak bytes one tile of `pointCount` points holds while it decodes, by the
+ * schema alone: the tile's own copy, the output channels and the scratch.
+ */
+export function eptBinaryTilePeakBytes(
+  schema: readonly EptSchemaField[],
+  pointCount: number,
+  pointSemantics = false,
+): number {
+  const { attrs, stride } = computeSchemaLayout(schema);
+  return peakBytesOf(attrs, pointCount * stride, pointCount, pointSemantics);
+}
+
+/**
+ * Refuse a tile whose length is not the schema's for `pointCount` points:
+ * {@link EptTruncatedTileError} when it is short, a permanent refusal when it
+ * has bytes to spare.
+ */
+function assertTileLength(byteLength: number, pointCount: number, stride: number): void {
+  const expectedBytes = pointCount * stride;
+  if (byteLength < expectedBytes) {
+    // A short tile is almost always a transport problem: a partial body
+    // from the server or a cut connection. Throw a tagged
+    // error so the scheduler can distinguish "retry me" from a
+    // permanent schema/parse failure and re-queue the node.
+    throw new EptTruncatedTileError(
+      `EPT binary tile is short: expected ${expectedBytes} bytes for ${pointCount} ` +
+        `points × ${stride} stride, got ${byteLength}.`,
+      expectedBytes,
+      byteLength,
+    );
+  }
+  // A tile LONGER than the schema-exact size is not a transport hiccup: trailing
+  // bytes mean the hierarchy count, the schema stride, or the writer disagree
+  // about the record layout, and decoding the first N records would silently
+  // read a tile whose real shape we don't know. Require exact equality and fail
+  // closed (permanent) on any surplus.
+  if (byteLength > expectedBytes) {
+    throw permanent(
+      'malformed-file',
+      `malformed EPT binary tile: expected exactly ${expectedBytes} bytes for ` +
+        `${pointCount} points × ${stride} stride, got ${byteLength} ` +
+        `(${byteLength - expectedBytes} trailing).`,
+    );
+  }
+}
+
+/**
+ * The checks {@link decodeEptBinaryTile} makes of the schema's widths and the
+ * tile's length, for a tile that is decoded elsewhere.
+ */
+export function checkEptBinaryTile(byteLength: number, pointCount: number, schema: readonly EptSchemaField[]): void {
+  const { attrs, stride } = computeSchemaLayout(schema);
+  assertChannelWidthsFit(attrs);
+  assertTileLength(byteLength, pointCount, stride);
+}
+
 /**
  * Decode one EPT binary tile into a {@link DecodedChunk}.
  *
@@ -370,32 +479,7 @@ export function decodeEptBinaryTile(
   // corruption, not a display quirk (see the note on the helper).
   assertChannelWidthsFit(attrs);
 
-  const expectedBytes = pointCount * stride;
-  if (buffer.byteLength < expectedBytes) {
-    // A short tile is almost always a transport problem — partial body
-    // returned by the CDN, mid-flight network cut, etc. Throw a tagged
-    // error so the scheduler can distinguish "retry me" from a
-    // permanent schema/parse failure and re-queue the node.
-    throw new EptTruncatedTileError(
-      `EPT binary tile is short: expected ${expectedBytes} bytes for ${pointCount} ` +
-        `points × ${stride} stride, got ${buffer.byteLength}.`,
-      expectedBytes,
-      buffer.byteLength,
-    );
-  }
-  // A tile LONGER than the schema-exact size is not a transport hiccup: trailing
-  // bytes mean the hierarchy count, the schema stride, or the writer disagree
-  // about the record layout, and decoding the first N records would silently
-  // read a tile whose real shape we don't know. Require exact equality and fail
-  // closed (permanent) on any surplus.
-  if (buffer.byteLength > expectedBytes) {
-    throw new LoadError(
-      'malformed-file',
-      `malformed EPT binary tile: expected exactly ${expectedBytes} bytes for ` +
-        `${pointCount} points × ${stride} stride, got ${buffer.byteLength} ` +
-        `(${buffer.byteLength - expectedBytes} trailing).`,
-    );
-  }
+  assertTileLength(buffer.byteLength, pointCount, stride);
 
   const view = new DataView(buffer);
 
@@ -403,12 +487,12 @@ export function decodeEptBinaryTile(
   const yAttr = findAttr(attrs, 'Y');
   const zAttr = findAttr(attrs, 'Z');
   if (!xAttr || !yAttr || !zAttr) {
-    throw new Error('EPT binary decode: schema is missing X/Y/Z.');
+    throw withFailureAction(new Error('EPT binary decode: schema is missing X/Y/Z.'), 'terminal');
   }
   // A coordinate scale of 0 or below collapses or mirrors the axis.
   for (const attr of [xAttr, yAttr, zAttr]) {
     if (!(attr.scale > 0)) {
-      throw new LoadError(
+      throw permanent(
         'malformed-file',
         `malformed EPT schema: "${attr.name}" has scale ${attr.scale}; a coordinate scale must be above 0.`,
       );
@@ -416,11 +500,15 @@ export function decodeEptBinaryTile(
   }
   // Fail before decoding a whole tile when its transform is non-finite (a bad
   // scale/offset in the schema, or a non-finite render origin from the CRS).
-  assertFiniteNodeTransform(
-    [xAttr.scale, yAttr.scale, zAttr.scale],
-    [xAttr.offsetVal, yAttr.offsetVal, zAttr.offsetVal],
-    renderOrigin,
-  );
+  try {
+    assertFiniteNodeTransform(
+      [xAttr.scale, yAttr.scale, zAttr.scale],
+      [xAttr.offsetVal, yAttr.offsetVal, zAttr.offsetVal],
+      renderOrigin,
+    );
+  } catch (err) {
+    throw withFailureAction(err as Error, 'terminal');
+  }
   const intensityAttr = findAttr(attrs, 'Intensity');
   const classAttr = findAttr(attrs, 'Classification');
   const classFlagsAttr = findAttr(attrs, 'ClassFlags');
@@ -454,37 +542,17 @@ export function decodeEptBinaryTile(
   // materialises (plus the temporary Uint16 rgb16 staging when colour is uniform
   // 16-bit) and refuse before allocation when the joint peak exceeds the budget.
   const hasRgb = rAttr !== undefined && gAttr !== undefined && bAttr !== undefined;
-  const rgb16Staging =
-    hasRgb && rAttr!.size === 2 && gAttr!.size === 2 && bAttr!.size === 2;
-  const peakBytes = eptBinaryPeakBytes(buffer.byteLength, pointCount, {
-    intensity: intensityAttr !== undefined,
-    classification: classAttr !== undefined,
-    classificationFlags: hasFlags,
-    returnNumber: retNumAttr !== undefined,
-    returnCount: retCntAttr !== undefined,
-    scanAngle: scanAngleRankAttr !== undefined || scanAngleAttr !== undefined,
-    userData: userDataAttr !== undefined,
-    scannerChannel: scanChannelAttr !== undefined,
-    scanDirection: scanDirectionAttr !== undefined,
-    edgeOfFlightLine: edgeOfFlightLineAttr !== undefined,
-    gpsTime: gpsAttr !== undefined,
-    rgb: hasRgb,
-    rgb16Staging,
-  });
-  // A scaled integer attribute is staged in Float64 for the fit check.
-  const stagedBytes = [intensityAttr, classAttr, retNumAttr, retCntAttr, userDataAttr, scanChannelAttr,
-    scanDirectionAttr, edgeOfFlightLineAttr, ...(hasRgb ? [rAttr, gAttr, bAttr] : [])]
-    .filter(transformed).length * 8 * pointCount;
-  if (peakBytes + stagedBytes > maxPeakBytes) {
-    throw new LoadError(
+  const peak = peakBytesOf(attrs, buffer.byteLength, pointCount, pointSemantics);
+  if (peak > maxPeakBytes) {
+    throw permanent(
       'memory-constraint',
       `EPT binary tile of ${pointCount.toLocaleString('en-US')} points would peak at ` +
-        `${(peakBytes + stagedBytes).toLocaleString('en-US')} bytes (raw tile body + decoded channel arrays), ` +
+        `${peak.toLocaleString('en-US')} bytes (raw tile body + decoded channel arrays), ` +
         `over the ${maxPeakBytes.toLocaleString('en-US')}-byte decode budget.`,
     );
   }
 
-  const positions = new Float32Array(pointCount * 3);
+  const positions = allocatePositions(pointCount);
   // Only X/Y/Z are required of an EPT schema; every measured attribute below is
   // one an EPT writer is free to omit because the source format lacked it, and
   // `findAttr` returning undefined is how this decoder learns that. Each array

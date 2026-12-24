@@ -91,10 +91,10 @@ describe('building with analysis records', () => {
 describe('a format 1 copy', () => {
   it('is the package without its records, and names them', async () => {
     const copy = formatOneCopy(await withRecords());
-    expect(copy.omitted).toEqual(['Terrain finding (scan.laz)', 'Checkpoint summary (scan.laz)', 'Zone summary (scan.laz)']);
+    expect(copy.omitted).toEqual(['Terrain record (scan.laz)', 'Checkpoint summary (scan.laz)', 'Zone summary (scan.laz)']);
     const { blob, manifest } = await buildReviewPackage(copy.input);
     expect(manifest.version).toBe(1);
-    expect(manifest.project).toEqual({ site: 'North pit', 'Not in this copy': 'Terrain finding (scan.laz), Checkpoint summary (scan.laz), Zone summary (scan.laz)' });
+    expect(manifest.project).toEqual({ site: 'North pit', 'Not in this copy': 'Terrain record (scan.laz), Checkpoint summary (scan.laz), Zone summary (scan.laz)' });
     expect((await readZipDirectory(blob)).some((e) => e.name.startsWith('analysis/'))).toBe(false);
     const { 'Not in this copy': _left, ...project } = manifest.project;
     expect(await digestOf((await buildReviewPackage({ ...copy.input, project })).blob)).toBe(FORMAT_1_SHA256);
@@ -134,8 +134,8 @@ describe('assembling with analysis records', () => {
     const { input: made, notes } = await assembleReviewPackage(input({ findings: [], analysis: [finding, checkpointRecord('s9')] }));
     expect(made.analysisRecords).toBeUndefined();
     expect(notes).toEqual([
-      'The terrain finding record terrain-finding-1 is left out: its finding is not in the package.',
-      'The checkpoint summary record checkpoint-summary-1 is left out: its scan is not in the package.',
+      'The terrain record terrain-finding-1 is left out: its finding is not in the package.',
+      'The checkpoint summary checkpoint-summary-1 is left out: its scan is not in the package.',
     ]);
   });
 });

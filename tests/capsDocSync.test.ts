@@ -42,4 +42,10 @@ describe('documented caps match the code', () => {
     expect(limits).toContain(`data node larger than ${MAX_COPC_NODE_BYTES / MIB} MiB is dropped`);
     expect(MAX_COPC_NODE_BYTES / MIB).toBe(128);
   });
+
+  it('says where a zone summary goes', () => {
+    const section = limits.split('#### Analyse by boundary')[1]!.split('####')[0]!;
+    expect(section).not.toContain('dialog only');
+    expect(section).toContain('report series');
+  });
 });

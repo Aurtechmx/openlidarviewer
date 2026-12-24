@@ -297,6 +297,7 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
 
   // Analysis records: text of past runs, with nothing to press.
   const findingTitle = new Map(m.findings.map((f) => [f.id, f.title]));
+  const leftOut = o.formatOne ? el('p', { text: `An OLV that reads format 1 only cannot open this package. The format 1 copy leaves out: ${o.formatOne.omitted.join(', ')}.` }) : null;
   const analysis = !o.analysis || o.analysis.length === 0 ? null : section(
     'Analysis records (archived)',
     el('p', { text: 'They describe analyses run before the package was made. They are not recomputed from an open scan.' }),
@@ -314,7 +315,7 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
           : el('p', { className: 'olv-review-bad', text: `Not shown. ${problem}` }),
       ]);
     }),
-    o.formatOne ? el('p', { text: `An OLV that reads format 1 only cannot open this package. The format 1 copy leaves out: ${o.formatOne.omitted.join(', ')}.` }) : null,
+    leftOut,
   );
 
   const contents = o.mode !== 'preview' ? null : section(

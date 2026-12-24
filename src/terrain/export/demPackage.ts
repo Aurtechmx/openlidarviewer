@@ -66,7 +66,6 @@ import {
 import { chooseNoData, DEFAULT_NO_DATA } from './demNoData';
 import {
   hasEvidenceArrays,
-  terrainEvidenceBands,
   writeTerrainEvidenceGeoTiff,
   terrainEvidenceReadmeLines,
   TERRAIN_EVIDENCE_METHOD_ID,
@@ -82,10 +81,7 @@ import {
   type SensitivityMemberGrid,
 } from './demSensitivity';
 import {
-  reconstructionResidual,
-  terrainAttentionBands,
   writeTerrainAttentionGeoTiff,
-  verticalReferenceInUnit,
   demEvidenceTier,
   demEvidenceRecord,
   terrainAttentionReadmeLines,
@@ -97,7 +93,7 @@ import {
   type ReconstructionResidual,
   ATTENTION_NO_DATA,
 } from './demAttention';
-import { horizontalCellMetresXY } from '../ground/horizontalScale';
+import { attentionFrameOf, attentionOf, attentionScaleOf, resolvedVerticalFactor } from './attentionInputs';
 import {
   evidenceCodeTable,
   attentionCodeTables,
@@ -119,7 +115,7 @@ import {
 import { SURFACE_POLICY_JSON, SURFACE_POLICY_METHOD_VERSION, surfacePolicyBytes, type SurfacePolicy } from './surfacePolicyRecord';
 import { basisOf } from '../../process/runRecord';
 import type { ClassOrigin } from '../../model/PointCloud';
-import { verticalUnitLabel, horizontalUnitLabel, UNIT_FACTORS } from '../../units/units';
+import { verticalUnitLabel, horizontalUnitLabel } from '../../units/units';
 
 // The integrity manifest moved beside the hash it is built from, where the
 // contour package can reach it without importing a DEM module. Re-exported so
@@ -605,15 +601,6 @@ export function renderEvidenceContract(view: EvidenceContractView, grid?: DtmGri
   return lines;
 }
 
-/**
- * The vertical factor the package states heights in: the claim factor, gated
- * on the result's own statement that a vertical scale resolved, falling back
- * to the geometry factor only when the caller states no claim. Null = unknown.
- */
-function resolvedVerticalFactor(result: AnalyseContoursResult, claim: number | null | undefined): number | null {
-  return result.verticalScaleResolved === false ? null : (claim ?? result.dtm.verticalUnitToMetres ?? null);
-}
-
 /** What the README states about the DSM beside the DTM. */
 function dsmFacts(dsm: PackageDsm, dtm: AnalyseContoursResult['dtm'], noiseLeftOut: boolean): Parameters<typeof dsmReadmeLines>[0] {
   let withoutTerrain = 0;
@@ -939,11 +926,11 @@ export function assembleDemPackage(
   // at project-frame offsets, so no CRS is written onto them: no EPSG or
   // vertical GeoKeys and no .prj. The README says the frame is local.
   const placed = options.worldOrigin != null;
-  const epsg = placed ? (dtm.horizontalEpsg ?? parseEpsg(dtm.crs)) : null;
+  const frame = attentionFrameOf(result, options);
+  const epsg = frame.epsg;
   const verticalEpsg = placed ? (dtm.verticalEpsg ?? parseEpsg(dtm.verticalDatum)) : null;
   // GeoTIFF unit code for the Z values, from the factor the analysis carried.
-  const evFactor = resolvedVerticalFactor(result, options.verticalUnitToMetres);
-  const verticalUnitCode = verticalUnitGeoKeyCode(evFactor);
+  const verticalUnitCode = verticalUnitGeoKeyCode(frame.verticalUnitToMetres);
   // The vertical CRS the DTM and DSM carry: the code in the heights' unit, or
   // none when the code and unit give no consistent one, including a code whose
   // own unit contradicts the heights. The README says which.
@@ -1083,8 +1070,8 @@ export function assembleDemPackage(
   const hUnit = isGeographic ? 'degrees' : projectedUnitLabel(options.linearUnit);
   // Band 5's unit and the unresolved state (cell_state 6) follow the README's
   // own elevation-unit rule, plus a horizontal CRS code.
-  const evVUnit = evFactor == null || verticalUnitLabel(evFactor) === 'units' ? 'unknown' : verticalUnitLabel(evFactor);
-  const evFrameResolved = evVUnit !== 'unknown' && epsg != null;
+  const evVUnit = frame.verticalUnit;
+  const evFrameResolved = frame.frameResolved;
   let evidenceBytes: Uint8Array | null = null;
   let evidenceProduct: DemPackageProducts['evidence'] = null;
   if (hasEvidenceArrays(dtm)) {
@@ -1155,37 +1142,15 @@ export function assembleDemPackage(
   const attentionName = `${basename}_attention.tif`;
   let attentionBytes: Uint8Array | null = null;
   let attentionProduct: DemPackageProducts['attention'] = null;
-  let residual: ReturnType<typeof reconstructionResidual> | null = null;
-  const vRef = evVUnit === 'unknown' ? null : verticalReferenceInUnit(evFactor);
+  let residual: ReconstructionResidual | null = null;
+  const vRef = frame.verticalReference;
   if (evidenceBytes && hasEvidenceArrays(dtm) && options.attention === true) {
-    const byFactor = options.horizontalUnitToMetres;
-    const hFactor = options.linearUnit === 'foot' ? UNIT_FACTORS.M_PER_FT
-      : options.linearUnit === 'us-survey-foot' ? UNIT_FACTORS.M_PER_US_FT
-        : options.linearUnit === 'unknown' && byFactor != null && Number.isFinite(byFactor) && byFactor > 0 ? byFactor : 1;
-    const lat = isGeographic ? yll + (dtm.rows * cellSize) / 2 : 0;
-    const step = horizontalCellMetresXY(cellSize, isGeographic, lat, hFactor);
-    residual = reconstructionResidual(dtm, {
-      cellMetresX: step.x,
-      cellMetresY: step.y,
-      verticalUnitToMetres: evFactor ?? 1,
-    });
-    const ev = terrainEvidenceBands(dtm, { frameResolved: evFrameResolved });
     const sens = options.sensitivityGrids && options.sensitivityGrids.length > 0
       ? terrainSensitivityBands(options.sensitivityGrids).range
       : null;
-    const attentionInputs: AttentionInputs = {
-      cols: dtm.cols,
-      rows: dtm.rows,
-      coverage: dtm.coverage,
-      interpDistanceCells: dtm.interpDistanceCells,
-      confidence: dtm.confidence,
-      cellState: ev.cellState,
-      residual: residual.residual,
-      residualUnsampled: residual.unsampled,
-      sensitivityRange: sens,
-      verticalReference: vRef,
-    };
-    const bands = terrainAttentionBands(attentionInputs);
+    const attention = attentionOf(dtm, attentionScaleOf(result, options), sens);
+    residual = attention.residual;
+    const { inputs: attentionInputs, bands } = attention;
     const attentionGeo: AttentionGeoreference = {
       xllCorner: xll,
       yllCorner: yll,

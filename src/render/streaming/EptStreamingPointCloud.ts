@@ -463,6 +463,11 @@ export class EptStreamingPointCloud implements StreamingSource {
       undefined,
       pointSemantics,
     );
+    return this.noteBinaryDecode(decoded);
+  }
+
+  /** Report what a decoded binary tile says about the dataset, and return the tile. */
+  noteBinaryDecode(decoded: DecodedChunk): DecodedChunk {
     for (const note of decoded.attributeNotes ?? []) this._notify(note);
     if (decoded.classificationFlagConflicts) {
       this.classificationFlagConflicts += decoded.classificationFlagConflicts;
@@ -474,6 +479,14 @@ export class EptStreamingPointCloud implements StreamingSource {
       );
     }
     return decoded;
+  }
+
+  /** Tell the user why tiles above `fallbackMaxPoints` points are missing. */
+  noteDecodeWorkerMissing(fallbackMaxPoints: number): void {
+    this._notify(
+      `The decode worker could not start, so tiles above ${fallbackMaxPoints.toLocaleString('en-US')} points are not shown. ` +
+        'Use Retry in the streaming panel to try again.',
+    );
   }
 
   /** Points decoded so far whose packed and separate classification flags disagree. */

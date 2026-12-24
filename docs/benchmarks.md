@@ -921,6 +921,62 @@ tail.
 
 ---
 
+## Binary EPT decoding
+
+Binary EPT tiles are decoded on the page. A decode worker exists and is off; the
+limits it would run under are in `src/io/ept/eptBinaryDispatch.ts` and are not
+measured crossover points. No timing is published here yet.
+
+The first script times the decoder alone, in Node, for tiles of 50,000, 100,000,
+250,000 and 500,000 points of 31 bytes. Each size runs in its own process: one
+cold decode, ten warmups and eleven measured decodes, with every output channel
+of every decode checked. It prints the median, the p95 and the host as JSON.
+
+```
+npm run benchmark:ept-binary-decode
+node scripts/bench-ept-binary-decode.mjs --sizes 50000,100000 --out decode.json
+```
+
+The second runs one orbit, zoom, quality change and close in a browser on a
+dataset made in memory, once with tiles decoded on the page and once in the
+worker. The pairs alternate which goes first. The root tile loads in the open.
+The other tiles are held by the script's own server and let through during the
+orbit, the zoom and the quality change, and each of those parts sends inputs
+until its tiles are decoded. The close is taken on a loaded view.
+
+For each part, the open included, the record has the delay from every input to
+the end of the next frame, the same for the inputs that met a running decode,
+the frames over 50 ms, and how many tiles were decoded and how many of those met
+an input. The open has no inputs. For the run it has the time to the first
+points, the tile bytes read and, in Chromium, the highest JavaScript heap
+reading of the page, which leaves out the worker's own heap. The script fails
+when a part had no input during a decode, or when the two paths read different
+tiles or end on a different view.
+
+```
+# One short pair: checks that both paths work, and asserts no time
+npx playwright test tests/e2e/eptDecodePaths.spec.ts --project=deterministic
+
+# A measurement: 30 pairs, one close each
+OLV_EPT_PATHS_PAIRS=30 OLV_EPT_PATHS_DEPTH=2 OLV_EPT_PATHS_POINTS=100000 \
+OLV_EPT_PATHS_THERMAL="nominal" OLV_EPT_PATHS_OUT=paths.json \
+npx playwright test tests/e2e/eptDecodePaths.spec.ts --project=deterministic --workers=1 --headed
+```
+
+`enoughInputs` in the record is false when the orbit, the zoom or the quality
+change has fewer than 30 inputs that met a decode, or the close fewer than 30.
+Compare records only within one machine, browser and graphics backend, and take
+them with nothing else running.
+
+`?streamMarks=on` keeps the timing marks of streaming jobs in the page as
+`window.__olvStreamMarks`. A job has a number and no name or address, and the
+marks are not sent anywhere. `decode` is the time the decoder itself ran, on the
+page or inside the worker, and `transfer` the way back from the worker; binary
+EPT tiles report both. `decode-request` runs from the end of the read to the
+decoded tile being on the page, for every format. In a worker it includes
+starting the worker, waiting for it and both transfers, so it is not a decode
+time. The deployed build ignores this flag and `?eptBinaryWorker=on`.
+
 ## Profile section measurement
 
 `npm run benchmark:profile-section` puts the v0.6.7 profile section against its two

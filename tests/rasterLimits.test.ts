@@ -147,7 +147,7 @@ describe('the size of a JPEG or WebP picture', () => {
       calls++;
       return { width: picture[0], height: picture[1], data: new Uint8ClampedArray(picture[0] * picture[1] * 4).fill(50) };
     };
-    const { bytes } = plainTiff({ width: 256, height: 256, block: { tile: 256 }, compression: 7, blocks: Array<Uint8Array>(blocks).fill(block), ...o });
+    const { bytes } = plainTiff({ width: 256, height: 256, block: { tile: 256 }, compression: 7, blocks: new Array<Uint8Array>(blocks).fill(block), ...o });
     const run = async (work: () => Promise<unknown>) => work().then(() => 'read', (e: Error) => e.message);
     const size = { width: o.width ?? 256, height: o.height ?? 256 };
     const results = [
@@ -262,7 +262,7 @@ describe('strips and tiles read from a web address', () => {
     a.reads.length = 0;
     const windows = [0, 512, 1024].map((col) => ({ ifd: 0, col, row: 0, width: 512, height: 256 }));
     const drawn = await drawWindows(raster, windows, null);
-    expect(a.reads.length).toBe(6);
+    expect(a.reads).toHaveLength(6);
     expect(Math.max(...a.reads.map(([, n]) => n))).toBeLessThanOrEqual(4 * 1024 * 1024);
     expect(a.reads.reduce((n, [, l]) => n + l, 0)).toBe(256 * 90_000);
     expect(drawn).toEqual(await drawWindows(await open(wide.bytes), windows, null));

@@ -20,13 +20,16 @@ const NOT_A_NAME = /^(unknown( crs\b.*)?|crs unknown|unnamed|local coordinates\b
 
 export const hasText = (s: string | null | undefined): s is string => s != null && s.trim() !== '';
 
+function statedName(crs: SourceCrs): string | null | undefined {
+  if (!('kind' in crs)) return crs.horizontalUnresolved ? null : crs.name;
+  if (crs.kind === 'unknown') return null;
+  return crs.kind === 'local' ? crs.localFrameName : crs.name;
+}
+
 /** The name the source gives its system, or null for a placeholder or a name made from its code. */
 export function ownName(crs: SourceCrs): string | null {
-  const name = 'kind' in crs
-    ? crs.kind === 'unknown' ? null : crs.kind === 'local' ? crs.localFrameName ?? null : crs.name
-    : crs.horizontalUnresolved ? null : crs.name;
   // The reader puts the code after a name; the CRS override can add what the file declares.
-  const own = name?.replace(/\s*\((?:EPSG:\d+|the file declares [^()]*)\)$/, '');
+  const own = statedName(crs)?.replace(/\s*\((?:EPSG:\d+|the file declares [^()]*)\)$/, '');
   return hasText(own) && !NOT_A_NAME.test(own.trim()) ? own : null;
 }
 

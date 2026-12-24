@@ -270,6 +270,7 @@ const DATA_BASIS_WORDS: Readonly<Record<string, string>> = {
   'resident-only': 'the streamed part of the source that was loaded (partial)',
   partial: 'part of a truncated source file (partial)',
   area: 'every point of a drawn area',
+  'boundary-area': 'every point of a boundary area',
 };
 
 /** The format probe's verdict in words, or null when the export path did not record it. */

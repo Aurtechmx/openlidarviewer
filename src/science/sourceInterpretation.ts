@@ -22,7 +22,7 @@
 /** The registered method the manifest op is stamped with. */
 export const SOURCE_INTERPRETATION_METHOD_ID = 'olv.provenance.source-interpretation';
 
-type SourceDataBasis = 'full' | 'sampled' | 'resident-only' | 'partial' | 'area' | 'unknown';
+type SourceDataBasis = 'full' | 'sampled' | 'resident-only' | 'partial' | 'area' | 'boundary-area' | 'unknown';
 
 import type { CrsOriginRecord } from './crsOrigin';
 
@@ -36,7 +36,7 @@ export interface SourceInterpretationRecord {
   readonly coverageNote?: string;
 }
 
-const BASES: ReadonlySet<string> = new Set(['full', 'sampled', 'resident-only', 'partial', 'area']);
+const BASES: ReadonlySet<string> = new Set(['full', 'sampled', 'resident-only', 'partial', 'area', 'boundary-area']);
 
 /**
  * Build the record from the loader's level and the coverage the result was

@@ -35,8 +35,9 @@ import { makeStreamingCommit, type StreamingCommit } from './meteredCommit';
 import { PntsChunkDecoder } from '../../io/tiles3d/pntsDecode';
 import type { ChunkDecoder, DecodedChunk } from '../../io/copc/copcChunkDecode';
 import { renderLocalPositions } from '../../model/pointFrames';
-import { loadStreamingRenderer, loadStreamingScheduler } from '../../lazyChunks';
+import { loadStreamMarks, loadStreamingRenderer, loadStreamingScheduler } from '../../lazyChunks';
 import { readDevFlags } from '../../perf/devFlags';
+import { streamMarks } from '../../perf/streamMarksHook';
 import { holdCloudStorage, releaseCloudStorage } from '../../io/storedScans';
 
 /** The Viewer lets go of a removed static layer's storage through here too. */
@@ -133,7 +134,8 @@ export function shouldFadeIn(isMobile: boolean, quality: StreamingQuality): bool
  * benchmark bookkeeping are Node-testable with fakes.
  */
 export function buildSchedulerCallbacks(deps: {
-  renderer: Pick<StreamingRenderer, 'onNodeReady' | 'onNodeEvicted' | 'applyReplaceVisibility'>;
+  renderer: Pick<StreamingRenderer, 'onNodeReady' | 'onNodeEvicted' | 'applyReplaceVisibility'>
+    & Partial<Pick<StreamingRenderer, 'discardNode'>>;
   benchmark: StreamingBenchmark | null;
   nodeClassesHook(): ((nodeId: string, classes: Uint8Array) => void) | undefined;
   nodeReadyHook(): (() => void) | undefined;
@@ -147,7 +149,15 @@ export function buildSchedulerCallbacks(deps: {
       // before the display-only hooks below, which are guarded precisely
       // because they may throw, and ahead of them so one that does cannot
       // cost the node its frame.
-      geometryChanged();
+      try {
+        geometryChanged();
+      } catch (err) {
+        // The scheduler counts a node that threw as not drawn, so the job ends
+        // as a failure before the mesh goes.
+        streamMarks()?.end(node, 'failure');
+        renderer.discardNode?.(node);
+        throw err;
+      }
       // DISPLAY-ONLY class legend hook — hand the host the node's CANONICAL id
       // and its decoded per-point classification so the legend can fold its
       // histogram in. The id is what makes the fold idempotent: a node evicted
@@ -176,14 +186,23 @@ export function buildSchedulerCallbacks(deps: {
         }
       }
       if (benchmark) {
-        benchmark.recordFirstResidentMesh();
-        benchmark.recordNodeReady(node.record.id);
-        // Position bytes are a stable proxy for "decoded points" volume.
-        benchmark.recordDecodedBytes(renderLocalPositions(decoded).byteLength);
+        try {
+          benchmark.recordFirstResidentMesh();
+          benchmark.recordNodeReady(node.record.id);
+          // Position bytes are a stable proxy for "decoded points" volume.
+          benchmark.recordDecodedBytes(renderLocalPositions(decoded).byteLength);
+        } catch {
+          /* a benchmark must never break the streaming pipeline */
+        }
       }
     },
     onNodeEvicted: (node: StreamingNode): void => {
-      renderer.onNodeEvicted(node);
+      try {
+        renderer.onNodeEvicted(node);
+      } catch (err) {
+        renderer.discardNode?.(node);
+        console.error('[streaming] fade-out', err);
+      }
       // A node leaving is as much a change to the screen as one arriving, and
       // eviction runs in the scheduler tick — after this frame's render.
       geometryChanged();
@@ -240,6 +259,7 @@ export async function buildStreamingSession(
     loadStreamingRenderer(),
     loadStreamingScheduler(),
   ]);
+  if (readDevFlags().streamMarks) (await loadStreamMarks()).installStreamMarks();
   const fadeIn = shouldFadeIn(isMobile, quality);
   // the default colour mode comes from the source itself, not from a
   // COPC-specific helper. Both `StreamingPointCloud` (COPC) and

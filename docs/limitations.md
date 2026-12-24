@@ -210,9 +210,12 @@ layers.
 A tile that fails to load is tried up to four times, with a growing wait between
 attempts. After that it stays missing until Retry missing tiles is pressed in the
 streaming panel or the browser reports that it is back online; each gives it four
-more tries. The same retry reads again the COPC and EPT hierarchy pages that did
+more tries. A tile that loads but cannot be drawn follows the same rule. The same retry reads again the COPC and EPT hierarchy pages that did
 not load. A tileset with a `tileset.json` or subtree file that does not load is
 not opened. Copy view link is off while a streamed scan is shown.
+
+Binary EPT tiles decode on the page's main thread, so a large tile can delay a
+frame.
 
 Analyse this area reads a COPC scan only, open alone, in a projected CRS with a
 known length unit and not on Web Mercator, World Mercator, PDC Mercator or
@@ -229,6 +232,10 @@ declaration could not be read from the file, they are marked of unknown
 origin. On a 3D Tiles tileset the section lists colour only
 when the loaded tiles carry it. See
 [streaming.md](streaming.md).
+
+#### Tile index
+
+A tile index (`.vpc`) is a preview. It is read up to 8 MiB, 10,000 tiles and 10,000 files, and only local files you choose are used; a web address or a path outside the folder of the index is refused. Counts and bounds come from the file headers, and the rectangles do not show that a tile is covered by points or that the survey is complete. One tile opens at a time, and no figure or export covers several tiles. A tile can be ready although its coordinate system was not confirmed; the tile then says so. A coordinate system given only as PROJJSON is not read. The index and its links last until the page closes.
 
 #### Storage history
 
@@ -296,6 +303,10 @@ coordinate system and units; nothing is converted. Rows are joined in file order
 with no time or speed check. The path is not drawn over a Y-up or geographic
 scan and enters no measurement or terrain run. See
 [usage.md](usage.md#flight-path).
+
+#### Find surveys for this area
+
+The search covers the USGS 3DEP COPC collection on Microsoft Planetary Computer only. It compares outlines the catalogue states, not points, and gives no coverage share. An area with holes, in several parts or across 180 degrees of longitude is refused. A partial result does not show that an area has no survey.
 
 ### Coordinates and units
 
@@ -643,6 +654,28 @@ phone or tablet.
 Sun shading is a display aid for loaded scans with a readable height unit, not
 in degrees. It exaggerates relief and gets coarser on very large scans.
 
+#### Inspect terrain
+
+Inspect terrain ranks where to check first. Level 0 means no reason was found, not that the surface is verified, and a residual shows how well neighbouring points predict a cell, not survey accuracy. An inspection covers the points the terrain run read. Sensitivity is left out until it is run. The height step search has been tested on made grids only. A terrace, a wall or a kerb gives the same result as an error in the data.
+
+#### Repeat analysis
+
+Repeat analysis works on COPC scans and complete area receipts, and reads checkpoints from CSV only. Partial and sampled receipts are refused. A receipt that records a whole-file hash can be repeated on a local file only. A receipt written by version 0.7.2 on a page served over plain HTTP has no fingerprint and cannot be repeated. A matching repeat shows the same result from the same file and says nothing about accuracy. The checks cover no density, accuracy or quality figure, since an area receipt states none. Checkpoints are compared only when heights and horizontal positions are in the same known unit, and the reference system of the checkpoint file is not checked.
+
+#### Open reference terrain
+
+The raster must have the cell size and cell edges of the terrain, in the same projected coordinate system and on the same vertical reference. Nothing is resampled, reprojected or moved between vertical datums or epochs, and the cell size of the terrain cannot be set. A file that does not state its vertical reference is not compared, and neither the coordinate system nor the vertical reference can be entered by hand, so an Esri ASCII Grid needs a .prj with a vertical system. A file without an EPSG code is matched by its definition for transverse Mercator, Lambert conformal conic, Albers and oblique stereographic systems with a known datum; others are refused.
+
+The file does not say which of its cells are measured, so its support is unknown. A surface model from a DEM package that keeps noise states nothing about its surface, so it is compared as bare earth if you say it is. The difference is not an accuracy figure for either surface. The figures are shown in the dialog only and are not exported or saved in the session. Up to 16 million cells and 512 MiB are read at once.
+
+#### Analyse by boundary
+
+Analyse by boundary reads one polygon without holes, in longitude and latitude on WGS 84, on a COPC scan in a WGS 84 UTM zone in metres. No datum shift is applied, and a boundary that leaves the scan's zone or hemisphere is refused. The summary counts whole cells by their centre and is not weighted by the part of a cell inside. It is not an accuracy statement and is not saved in the session. A report series can print it, and a review package can carry its figures.
+
+#### Line of sight along a profile
+
+Line of sight is experimental. It has not been compared with observations, and no accuracy is stated. It uses a straight line and one height per grid cell: Earth curvature, refraction and detail smaller than a cell are left out. A cell with no measured height gives an unknown result. It checks one line, reads at most 1,000,000 cells, and is not available on phone widths. It does not map the area visible from a point.
+
 #### Flow Pulse
 
 Flow Pulse is topographic D8 routing, not a rainfall-runoff, infiltration or
@@ -757,8 +790,8 @@ beside them.
 #### Checkpoints
 
 Checkpoints are compared with the current terrain run, each with the height of
-the cell that contains it, with no interpolation and no datum or unit
-conversion. Only
+the cell that contains it, with no interpolation and no datum
+conversion. Units are converted for LandXML points only. Only
 independent checkpoints enter the figures, which need at least 20 with a
 height, pooled and per stratum. A checkpoint over a cell with no height lowers
 the share within tolerance. No share is given when the ID of an independent
@@ -776,7 +809,15 @@ the two figures is not a measure of interpolation error. The figures describe
 this terrain at these checkpoints and are not a survey accuracy class. See
 [checkpoints.md](methods/checkpoints.md).
 
+Review on scan draws markers only when the scan names its coordinate system. The coordinate system and vertical reference of a checkpoint CSV are not read, so an offset between two vertical references shows in every difference. Checkpoint markers are drawn through the scan, so a marker can show in front of points that are nearer.
+
+From LandXML only the points in `CgPoints` are read. Surfaces, breaklines, alignments and survey observations are left out and listed, and references between points are not resolved. Horizontal datums and vertical references are recognised by name. The name of a projection or zone is shown and not checked, so a wrong confirmation of it is not detected.
+
 ### Exports and sheets
+
+#### Report series
+
+A report series holds up to 50 items of the active scan, and the last zone summary only. Maps need a current terrain result and are not made on Web Mercator. Pictures show the points loaded and the layers on screen, have no scale and carry no accuracy figure. A saved view gives its camera, not its display settings. Attached files are not printed. The Classic style is not offered. Characters the PDF font does not have, such as Cyrillic or Chinese, are printed as "?", and the page and the dialog say so.
 
 #### Report digests and signatures
 

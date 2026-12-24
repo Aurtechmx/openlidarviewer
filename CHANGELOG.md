@@ -83,6 +83,26 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - Save conversion-losses.json, off by default, writes the list of changes, the settings and the outcome of each file beside the converted files.
 - A tiled GeoTIFF over 8192 pixels a side or 33,554,432 pixels, in the scan's coordinate system, is drawn in windows: only the tiles in view are read, in the coarsest resolution that fills the screen.
 - Open remote image layer (preview), in the command palette, draws a GeoTIFF from an https address under the scan. Nothing is requested until you choose Open, and the address is not saved.
+- Analyse by boundary (preview), in the command palette, reads one polygon from a GeoJSON file, shows where it falls on an open COPC scan in a WGS 84 UTM zone and how much would be read, then analyses the terrain inside it. The summary gives the count and heights of the cells whose centre is inside.
+- Results from a boundary file are named a boundary area on the panels and in exports, and the area receipt records the SHA-256 of the polygon and how it was projected.
+- Open tile index (preview) lists the LAS, LAZ and COPC tiles of a local `.vpc` file from their headers, with a table and their rectangles, and opens one tile at a time. Web addresses in the index are not fetched.
+- Line of sight (experimental), in the Profile Workbench, states whether a straight line between the two ends of a profile is clear, grazing, blocked or unknown over the terrain grid, on bare earth or on the top surface without returns classed as noise.
+- A page shown while a dialog is open does not take the keyboard focus from it.
+- Inspect terrain (preview) lists groups of terrain cells that need a check, with the reason for each, draws the selected one in the scene, proposes a profile across it and saves it as a finding.
+- A review package can carry the terrain record of a finding saved from Inspect terrain. It is off until ticked.
+- Height steps (preview), in Inspect terrain, searches measured terrain cells for sudden height changes with two thresholds you set. It changes no height.
+- Review on scan (preview), in Compare with checkpoints, lists every checkpoint beside the scan, largest difference first, with filters for what the terrain gives, usage and tolerance, and marks each one on the scan: the surveyed position, the terrain height on the same X and Y, the line between them and the cell that was read. Selecting a row centres its marker, and clicking a marker selects its row. The review closes when the terrain, the file or a setting changes.
+- The Compare with checkpoints dialog lists every checkpoint, 100 to a page.
+- Repeat analysis (preview) runs an area receipt again on the open COPC scan from a small recipe file and lists every check with the receipt's value and the repeated one. When a check differs, the steps after it do not run and the terrain is discarded. An optional step compares the repeated terrain with a checkpoint file. The result reaches the Analyse panel only when you choose it, and the run can be saved as a record.
+- A scan opened on a page served over plain HTTP gets the same fingerprint as on a secure page.
+- Compare with checkpoints takes survey points from a LandXML 1.2 file (`CgPoints`), up to 16 MiB and 100,000 points. The dialog shows the units and coordinate system the file declares, and compares nothing until you confirm the horizontal system, the vertical reference, the order of the values and the units. Metres, international feet and US survey feet are converted to the terrain's unit. Every point starts with no role, and you give roles to one point, a selection or all. The ZIP then has a third file, `survey-points.json`, with the declarations, the confirmation and the points as written.
+- Find surveys for this area (preview) searches US 3DEP COPC tiles by a GeoJSON polygon or an area drawn on the open scan, and by survey dates. The box and dates sent are listed before Search, and the outline stays on the device.
+- The public dataset picker states what its list holds and when each address was last checked.
+- Open reference terrain (preview) reads a one-band GeoTIFF or an Esri ASCII Grid as heights and gives the difference from the terrain on screen in metres, with the cells compared, missing on each side, measured and interpolated. Grids whose cells, coordinate system, vertical reference or surface differ are refused with the reason.
+- Report series (PDF, preview) makes one PDF with a page for each chosen finding and for the last zone summary, with maps to scale, pictures marked as not to scale, and long notes in an annex.
+- A review package can carry the zone summary of Analyse by boundary. It is off until ticked.
+- Inspect terrain and the checkpoint review can be open together. They share the right edge and leave the selected checkpoint in view; on a phone the inspection folds to a bar.
+- `npm run benchmark:ept-binary-decode` times the decoder for binary EPT tiles and checks every channel of each decode. A worker for these tiles can be tried in a test build; tiles decode on the page by default.
 
 ### Changed
 
@@ -118,6 +138,8 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 ### Fixed
 
+- A streamed COPC or EPT tile that loads but cannot be drawn is removed from the scene, keeps its downloaded data and is tried up to four times. The streaming panel counts such tiles apart from those that did not load, and Retry covers both.
+- A binary EPT tile that holds more data than its points need, or has a layout OLV cannot decode, is read once. It was read four times.
 - Batch conversion works on a page served over plain HTTP, where the browser has no digest function. Every file failed there.
 - Batch convert locks its file list while a conversion runs and says why. Removing a queued file during a run ended the run and lost the files already converted, and removing one then adding another could mark a skipped file as converted. If a run stops on an error, the reason stays on screen. Files dropped anywhere on the open dialog join its list and do not open in the viewer behind it. A dropped folder is left out with a message. The file field can be reached and opened from the keyboard.
 - When a streamed scan replaces another, the streaming panel drops the title, file details and data credit of the scan that was closed. A large local LAS opened after a public dataset kept them. The credit for a remote dataset appears once that dataset has opened.

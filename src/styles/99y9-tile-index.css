@@ -1,0 +1,71 @@
+/* Tile index dialog: header rectangles, the tile table and the selected tile.
+ * A rectangle's state is its outline pattern; the table writes it out. */
+.olv-ti-dialog .olv-modal { width: 860px; }
+.olv-ti { display: flex; flex-direction: column; gap: var(--space-lg); }
+.olv-ti > .olv-modal-text, .olv-ti-foot > p { max-width: 68ch; margin: 0; }
+.olv-ti .olv-modal-text { font-size: var(--text-md); line-height: var(--leading-body); }
+.olv-ti-actions { display: flex; flex-wrap: wrap; gap: var(--space-md); }
+.olv-ti-result {
+  display: grid; gap: var(--space-xl);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.olv-ti-result > * { min-width: 0; margin: 0; }
+.olv-ti-result > .olv-modal-text { grid-column: 1 / -1; }
+.olv-ti-list { grid-row: 2 / span 2; grid-column: 2; }
+.olv-ti-mapbox, .olv-ti-list { display: flex; flex-direction: column; gap: var(--space-sm); align-self: start; }
+/* `display` above would show an element the dialog hides. */
+.olv-ti-dialog [hidden] { display: none; }
+
+.olv-ti-map {
+  width: 100%; height: 260px; box-sizing: border-box;
+  border: 0.5px solid var(--hairline); border-radius: var(--radius-sm);
+}
+.olv-ti-map rect {
+  fill: var(--accent); fill-opacity: 0.08; stroke: var(--text-dim); stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke; cursor: pointer;
+}
+.olv-ti-map rect:hover { fill-opacity: 0.24; }
+.olv-ti-map rect.is-mismatch { stroke-dasharray: 7 4; }
+.olv-ti-map rect.is-incompatible { stroke-dasharray: 1.5 4; stroke-linecap: round; stroke-width: 2.5px; }
+.olv-ti-map rect.is-selected { stroke: var(--text); stroke-width: 4px; fill-opacity: 0.32; }
+
+.olv-ti-scroll { max-height: 320px; overflow: auto; border: 0.5px solid var(--hairline); border-radius: var(--radius-sm); }
+.olv-ti-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); color: var(--text); }
+.olv-ti-table th, .olv-ti-table td { padding: var(--space-xs) var(--space-md); text-align: start; font-weight: 400; vertical-align: baseline; overflow-wrap: anywhere; }
+.olv-ti-table thead th:first-child { width: 44%; }
+.olv-ti-table thead th { position: sticky; top: 0; background: var(--panel); color: var(--text-dim); font-weight: 600; overflow-wrap: normal; }
+.olv-ti-table tbody tr + tr { border-top: 0.5px solid var(--hairline); }
+.olv-ti-table tr.is-selected { background: var(--accent-soft); }
+.olv-ti-table .olv-ti-num, .olv-ti-table thead th:last-child { text-align: end; font-variant-numeric: tabular-nums; overflow-wrap: normal; }
+.olv-ti-pick {
+  appearance: none; border: 0; background: none; padding: var(--space-xs) 0; min-height: 28px; width: 100%;
+  font: inherit; color: var(--text); text-align: start; cursor: pointer; overflow-wrap: anywhere;
+  text-decoration: underline; text-decoration-color: var(--text-faint); text-underline-offset: 3px;
+}
+.olv-ti-pick[aria-pressed='true'] { font-weight: 600; }
+.olv-ti-pick:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+
+.olv-ti-name { margin: 0 0 var(--space-sm); font-size: var(--text-md); font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.olv-ti-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2xs) var(--space-lg); margin: 0; font-size: var(--text-sm); }
+.olv-ti-facts dt { color: var(--text-dim); }
+.olv-ti-facts dd { margin: 0; color: var(--text); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.olv-ti-notes { margin: var(--space-md) 0; padding-inline-start: 1.2em; font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text); }
+.olv-ti-notes li + li { margin-top: var(--space-xs); }
+.olv-ti-foot { display: flex; flex-direction: column; gap: var(--space-xs); }
+.olv-ti-foot .olv-modal-actions { margin-top: var(--space-sm); }
+
+@media (max-width: 767px) {
+  .olv-ti-result { grid-template-columns: minmax(0, 1fr); }
+  .olv-ti-list { grid-row: auto; grid-column: auto; }
+  .olv-ti-facts { grid-template-columns: minmax(0, 1fr); }
+  .olv-ti-facts dd { margin-bottom: var(--space-xs); }
+  .olv-ti-map { height: 200px; }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .olv-ti-pick { min-height: 44px; }
+}
+/* Open tile stays focusable while it is unavailable, so it is drawn as a disabled button here. */
+.olv-ti-foot .olv-modal-btn[aria-disabled='true'] { opacity: 0.4; cursor: not-allowed; box-shadow: none; transform: none; }
+@media (forced-colors: active) {
+  .olv-ti-foot .olv-modal-btn[aria-disabled='true'] { color: GrayText; border-color: GrayText; }
+}

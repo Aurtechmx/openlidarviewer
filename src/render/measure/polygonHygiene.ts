@@ -205,34 +205,48 @@ function edgesConflict(
 }
 
 /**
- * `true` when any two edges of the polygon cross, touch, or overlap. O(n²)
- * brute-force pair walk; volume polygons are small enough that this
- * costs microseconds.
+ * The first two edges that cross, touch, or overlap, in edge order, or null
+ * when the polygon is simple. Edge `i` runs from vertex `i` to the vertex after
+ * it, numbered as in `input`. Every pair is visited; a pair whose boxes do not
+ * meet cannot conflict and is passed over before the exact test.
  */
-export function isPolygonSelfIntersecting(input: ReadonlyArray<Vec2Like>): boolean {
+export function firstConflictingEdges(input: ReadonlyArray<Vec2Like>): readonly [number, number] | null {
   // A repeated pick (consecutive identical vertices, or a closing copy of the
   // first) adds a zero-length edge and no geometry, so it is set aside.
   const polygon: Vec2Like[] = [];
-  for (const p of input) {
+  // Where each kept vertex's outgoing edge starts in `input`: at its last copy.
+  const edge: number[] = [];
+  input.forEach((p, i) => {
     const last = polygon[polygon.length - 1];
-    if (!last || last.x !== p.x || last.y !== p.y) polygon.push(p);
-  }
+    if (last?.x !== p.x || last.y !== p.y) {
+      polygon.push(p);
+      edge.push(i);
+    } else edge[edge.length - 1] = i;
+  });
   if (polygon.length > 1 && polygon[0].x === polygon.at(-1)!.x && polygon[0].y === polygon.at(-1)!.y) {
     polygon.pop();
+    edge.pop();
   }
   const n = polygon.length;
-  if (n < 4) return false; // 3 vertices = triangle, always simple
+  if (n < 4) return null; // 3 vertices = triangle, always simple
   for (let i = 0; i < n; i++) {
     const a0 = polygon[i];
     const a1 = polygon[(i + 1) % n];
+    const minX = Math.min(a0.x, a1.x), maxX = Math.max(a0.x, a1.x), minY = Math.min(a0.y, a1.y), maxY = Math.max(a0.y, a1.y);
     for (let j = i + 1; j < n; j++) {
       const adjacent = j === (i + 1) % n || (i === 0 && j === n - 1);
       const b0 = polygon[j];
       const b1 = polygon[(j + 1) % n];
-      if (edgesConflict(a0, a1, b0, b1, adjacent)) return true;
+      if ((b0.x < minX && b1.x < minX) || (b0.x > maxX && b1.x > maxX) || (b0.y < minY && b1.y < minY) || (b0.y > maxY && b1.y > maxY)) continue;
+      if (edgesConflict(a0, a1, b0, b1, adjacent)) return [edge[i], edge[j]];
     }
   }
-  return false;
+  return null;
+}
+
+/** `true` when any two edges of the polygon cross, touch, or overlap. */
+export function isPolygonSelfIntersecting(input: ReadonlyArray<Vec2Like>): boolean {
+  return firstConflictingEdges(input) !== null;
 }
 
 /**

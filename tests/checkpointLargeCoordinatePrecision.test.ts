@@ -28,6 +28,8 @@
 import { describe, it, expect } from 'vitest';
 import { computeOrigin } from '../src/io/coordinateBridge';
 import { DtmSurfaceModel } from '../src/terrain/validate/dtmSurfaceModel';
+import { compareCheckpoints } from '../src/validation/checkpointTerrain';
+import { buildCheckpointMarkers } from '../src/render/checkpointMarkerGeometry';
 
 // A sloped ground plane at real world UTM magnitudes. The slope is what turns a
 // horizontal (XY) Float32 snap into a vertical height error — exactly how the
@@ -199,4 +201,35 @@ describe('checkpoint harness large-coordinate precision', () => {
       expect(worstRecentred).toBeLessThan(1e-3);
     });
   }
+});
+
+describe('checkpoint markers at world coordinates', () => {
+  /** A 0.1 m grid at 0 to 4 m from its corner, on a scan whose origin is not the corner. */
+  const grid = { z: new Float32Array(1600).fill(12.25), coverage: new Uint8Array(1600).fill(2), cols: 40, rows: 40, cellSizeM: 0.1, originH1: 30.5, originH2: -7.25 };
+  const checkpoint = (x: number, y: number, z: number) => ({ line: 2, id: 'c', x, y, z, usage: 'independent' as const, usageText: 'independent', stratum: null, sigma: null, problem: null });
+
+  it.each([
+    ['a projected coordinate system', { x: 500_000, y: 4_650_000, z: 800 }],
+    ['ten million metres', { x: 9_999_000, y: 9_998_000, z: -40 }],
+  ])('places the survey point, the terrain point and the cell within 5 µm in %s', (_, origin) => {
+    const at = checkpoint(origin.x + 31.873, origin.y - 5.139, origin.z + 12.118);
+    const { samples } = compareCheckpoints(grid, origin, [at], null, 'unknown');
+    const b = buildCheckpointMarkers(samples, [0], { worldOrigin: origin, ...grid });
+    const near = (got: number, want: number): void => { expect(Math.abs(got - want)).toBeLessThan(5e-6); };
+    [31.873, -5.139, 12.25, 31.873, -5.139, 12.118].forEach((want, i) => near(b.points[i]!, want));
+    // 31.873 is 1.373 m along the grid: cell 13. -5.139 is 2.111 m: cell 21.
+    [30.5 + 1.3, -7.25 + 2.1, 12.25, 30.5 + 1.4, -7.25 + 2.1, 12.25].forEach((want, i) => near(b.lineVerts[i]!, want));
+    // The segment is the difference, terrain minus survey.
+    near(b.points[2]! - b.points[5]!, samples[0]!.difference!);
+  });
+
+  it('outlines the cell the comparison took for a position on an edge that rounding moves', () => {
+    const origin = { x: 500_000, y: 4_650_000, z: 0 };
+    const flush = { ...grid, originH1: 0, originH2: 0 };
+    const { samples } = compareCheckpoints(flush, origin, [checkpoint(500_000.3, 4_650_000.7, 12)], null, 'unknown');
+    expect([samples[0]!.col, samples[0]!.gridRow]).toEqual([3, 7]);
+    const b = buildCheckpointMarkers(samples, [0], { worldOrigin: origin, ...flush });
+    expect(b.lineVerts[0]).toBeCloseTo(0.3, 6);
+    expect(b.lineVerts[1]).toBeCloseTo(0.7, 6);
+  });
 });

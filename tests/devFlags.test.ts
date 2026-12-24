@@ -34,6 +34,8 @@ describe('parseDevFlags — defaults', () => {
       decodePoolOff: false,
       decodeWorkers: null,
       residentStickiness: false,
+      eptBinaryWorker: false,
+      streamMarks: false,
       continuityTier: 'source',
       continuityNodeCulling: false,
       continuityPackedAttributes: false,
@@ -93,6 +95,8 @@ describe('parseDevFlags — the program §P0 flag set', () => {
       decodePoolOff: false,
       decodeWorkers: null,
       residentStickiness: false,
+      eptBinaryWorker: false,
+      streamMarks: false,
       continuityTier: 'source',
       continuityNodeCulling: false,
       continuityPackedAttributes: false,
@@ -101,6 +105,11 @@ describe('parseDevFlags — the program §P0 flag set', () => {
       continuityTemporalAccumulation: false,
       continuityEvidenceLens: false,
     });
+  });
+
+  it.each(['eptBinaryWorker', 'streamMarks'] as const)('?%s=on opts in; every other input leaves it off', (flag) => {
+    expect(parseDevFlags(`?${flag}=on`)[flag]).toBe(true);
+    for (const other of ['', `?${flag}`, `?${flag}=off`, `?${flag}=yes`]) expect(parseDevFlags(other)[flag]).toBe(false);
   });
 
   it('?stickiness=on opts into resident stickiness; every other input leaves it off', () => {

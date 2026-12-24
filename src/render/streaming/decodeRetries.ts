@@ -4,29 +4,46 @@
  * A node whose read, decode or drawing fails is retried with exponential backoff, up to
  * {@link MAX_DECODE_RETRIES} attempts in all. Past the cap it stays in the
  * `error` state and is not requested again, so a bad tile cannot cause an
- * endless fetch and decode loop or keep the queued signal busy. Only
+ * endless fetch and decode loop or keep the queued signal busy. A failure the
+ * same bytes always repeat is `terminal` and goes past the cap at once. Only
  * {@link DecodeRetries.clear}, called for the retry action and when the browser
  * is back online, gives such a node its attempts back.
  *
  * Pure: the caller passes the time.
  */
 
+/** What a decode error allows next: read again, decode the same bytes again, or stop. */
+export { failureActionOf } from '../../io/loadErrors';
+
 /** Attempts a node has before it stays in the `error` state. */
 export const MAX_DECODE_RETRIES = 4;
 const RETRY_BACKOFF_BASE_MS = 500;
 const RETRY_BACKOFF_MAX_MS = 30_000;
 
+/** What is known about one failed attempt. */
+export interface FailedAttempt {
+  /** Another try cannot succeed. */
+  readonly terminal?: boolean;
+  /** The node decoded, and drawing it is what failed. */
+  readonly drawing?: boolean;
+}
+
 /** Failed attempts per node, and when each failed node may be tried again. */
 export class DecodeRetries {
   private readonly _failures = new Map<string, number>();
   private readonly _readyAt = new Map<string, number>();
+  /** Nodes whose last failure was in the drawing. */
+  private readonly _undrawn = new Set<string>();
   private _exhausted = 0;
 
   /** Count one failed attempt; the wait before the next one doubles each time. */
-  fail(id: string, now: number): void {
-    const failures = (this._failures.get(id) ?? 0) + 1;
+  fail(id: string, now: number, attempt: FailedAttempt = {}): void {
+    const before = this._failures.get(id) ?? 0;
+    const failures = attempt.terminal ? Math.max(before + 1, MAX_DECODE_RETRIES) : before + 1;
     this._failures.set(id, failures);
-    if (failures === MAX_DECODE_RETRIES) this._exhausted++;
+    if (before < MAX_DECODE_RETRIES && failures >= MAX_DECODE_RETRIES) this._exhausted++;
+    if (attempt.drawing) this._undrawn.add(id);
+    else this._undrawn.delete(id);
     this._readyAt.set(
       id,
       now + Math.min(RETRY_BACKOFF_MAX_MS, RETRY_BACKOFF_BASE_MS * 2 ** (failures - 1)),
@@ -38,6 +55,7 @@ export class DecodeRetries {
     if ((this._failures.get(id) ?? 0) >= MAX_DECODE_RETRIES) this._exhausted--;
     this._failures.delete(id);
     this._readyAt.delete(id);
+    this._undrawn.delete(id);
   }
 
   /** Whether a failed node has an attempt left and its wait is over. */
@@ -52,6 +70,13 @@ export class DecodeRetries {
     return this._exhausted;
   }
 
+  /** Nodes with no attempt left whose last failure was in the drawing. */
+  get exhaustedDrawCount(): number {
+    let n = 0;
+    for (const id of this._undrawn) if ((this._failures.get(id) ?? 0) >= MAX_DECODE_RETRIES) n++;
+    return n;
+  }
+
   /** Failed attempts on record, summed over every node. */
   get failedAttempts(): number {
     let total = 0;
@@ -64,6 +89,7 @@ export class DecodeRetries {
     const ids = [...this._failures.keys()];
     this._failures.clear();
     this._readyAt.clear();
+    this._undrawn.clear();
     this._exhausted = 0;
     return ids;
   }

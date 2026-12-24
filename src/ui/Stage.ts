@@ -77,6 +77,8 @@ export interface StageOptions {
    * UI file. When omitted the empty state simply skips the section.
    */
   catalogPanel?: HTMLElement;
+  /** Told when the picker goes out of view: its dialog closed, or a scan replaced the start screen. */
+  onCatalogHidden?: () => void;
 }
 
 /**
@@ -229,6 +231,7 @@ export class Stage {
   /** The Open from URL form and the public dataset picker, which the palette can show while a scan is open. */
   private _urlRow: HTMLElement | null = null;
   private _catalogNode: HTMLElement | null = null;
+  private _onCatalogHidden?: () => void;
   /** The one of them now shown in a dialog, put back when the dialog closes. */
   private readonly _startControlLoan = createStartControlLoan();
   /** Bound handlers kept so dispose can detach them. */
@@ -340,22 +343,24 @@ export class Stage {
 
   /**
    * Show the start screen's Open from URL field or public dataset picker, for
-   * the palette. With the start screen up it is focused there. With a scan
-   * open the same node moves into a dialog and goes back when the dialog
-   * closes, so its checks, its messages and its open path stay the start
+   * the palette; `area` is the picker with its area search open. With the start
+   * screen up it is focused there. With a scan open the same node moves into a
+   * dialog and goes back when the dialog closes, so its checks, its messages and its open path stay the start
    * screen's own. A scan attaching or the start screen returning closes it.
    */
-  openStartControl(kind: 'url' | 'catalog'): void {
+  openStartControl(kind: 'url' | 'catalog' | 'area'): void {
     const node = kind === 'url' ? this._urlRow : this._catalogNode;
     if (!node) return;
-    const field = node.querySelector<HTMLElement>('input, select:not([disabled])');
+    const section = kind === 'area' ? node.querySelector<HTMLDetailsElement>('.olv-area-search-disclosure') : null;
+    if (section) section.open = true;
+    const field = section?.querySelector<HTMLElement>('summary') ?? node.querySelector<HTMLElement>('input, select:not([disabled])');
     if (!this._empty.classList.contains('olv-hidden')) {
-      node.scrollIntoView?.({ block: 'center' });
+      (section ?? node).scrollIntoView?.({ block: section ? 'start' : 'center' });
       field?.focus();
       return;
     }
-    const title = kind === 'url' ? 'Open from URL' : 'Open public dataset';
-    this._startControlLoan.lend(node, (body, onClose) => openModal({ title, body, onClose }));
+    const title = { url: 'Open from URL', area: 'Find surveys for this area', catalog: 'Open public dataset' }[kind];
+    this._startControlLoan.lend(node, (body, onClose) => openModal({ title, body, onClose: () => { onClose(); if (kind !== 'url') this._onCatalogHidden?.(); } }));
     field?.focus();
   }
 
@@ -372,6 +377,7 @@ export class Stage {
     for (const control of this._emptyTitles.keys()) control.title = '';
     this._cancelUrlLoad();
     this._startControlLoan.end();
+    this._onCatalogHidden?.();
   }
 
   /** Show the empty state again (e.g. after the last cloud is removed). */
@@ -784,6 +790,7 @@ export class Stage {
     const urlRow = this._buildUrlRow(options);
     this._urlRow = urlRow;
     this._catalogNode = options.catalogPanel ?? null;
+    this._onCatalogHidden = options.onCatalogHidden;
 
     // Convert: a small peer chip beside the primary "Open scan"
     // button (promoted from a buried text link). Clicking it opens the batch

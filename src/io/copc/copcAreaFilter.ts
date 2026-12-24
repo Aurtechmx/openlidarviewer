@@ -25,6 +25,7 @@
  */
 
 import { ringBox, ringSelects } from '../../model/planRing';
+import { indexedRingSelects, type EdgeTally, type PlanEdgeIndex } from '../../model/planEdgeIndex';
 import { decodeRecords, validityNotFlagOf, type ChunkDecodeMetadata, type DecodedChunk } from './copcChunkDecode';
 
 /** The polygon a node's records are tested against. Plain data; it crosses to the worker. */
@@ -39,6 +40,18 @@ export interface AreaRecordFilter {
   readonly margin: number;
   /** The node's XY box, in source coordinates: `[minX, minY, maxX, maxY]`. */
   readonly nodeBox: readonly [number, number, number, number];
+  /**
+   * The polygon and margin tests through an edge index, for a read whose points
+   * times edges pass the ceiling. Absent tests every edge. The selection is the same.
+   */
+  readonly indexed?: AreaEdgeIndexes;
+}
+
+/** An edge index for each of the two tests, and the edge tests either may make in one read. */
+export interface AreaEdgeIndexes {
+  readonly polygon: PlanEdgeIndex;
+  readonly margin: PlanEdgeIndex;
+  readonly ceiling: number;
 }
 
 /** What the filter saw in one node. */
@@ -54,6 +67,8 @@ export interface AreaFilterCounts {
    * by their box cannot vouch for a file whose points are not inside theirs.
    */
   readonly outsideNode: number;
+  /** Edge tests made through {@link AreaRecordFilter.indexed}, for the polygon and for its margin. A node stops at the ceiling. */
+  readonly edgeTests?: { readonly polygon: number; readonly margin: number };
 }
 
 /** The edge tolerance for a file's LAS scale over an area of this extent. */
@@ -94,19 +109,25 @@ function filterRecordsInArea(
   let kept = 0;
   let inside = 0;
   let outsideNode = 0;
+  const { indexed } = area;
+  const polygonTests: EdgeTally = { tests: 0 };
+  const marginTests: EdgeTally = { tests: 0 };
   for (let i = 0; i < n; i++) {
+    if (indexed && Math.max(polygonTests.tests, marginTests.tests) > indexed.ceiling) break;
     const p = i * len;
     const x = view.getInt32(p, true) * sx + ox;
     const y = view.getInt32(p + 4, true) * sy + oy;
     if (!(x >= nx0 && x <= nx1 && y >= ny0 && y <= ny1)) outsideNode++;
     if (x < minX - reach || x > maxX + reach || y < minY - reach || y > maxY + reach) continue;
-    const within = ringSelects(area.ring, x, y, tol);
-    if (!within && !(area.margin > tol && ringSelects(area.ring, x, y, area.margin))) continue;
+    const within = indexed ? indexedRingSelects(indexed.polygon, x, y, polygonTests) : ringSelects(area.ring, x, y, tol);
+    if (!within && !(area.margin > tol
+      && (indexed ? indexedRingSelects(indexed.margin, x, y, marginTests) : ringSelects(area.ring, x, y, area.margin)))) continue;
     if (kept !== i) raw.copyWithin(kept * len, p, p + len);
     if (within) { flags[kept] = 1; inside++; }
     kept++;
   }
-  return { records: raw.subarray(0, kept * len), counts: { tested: n, inside, flags: flags.slice(0, kept), outsideNode } };
+  const edgeTests = indexed ? { edgeTests: { polygon: polygonTests.tests, margin: marginTests.tests } } : {};
+  return { records: raw.subarray(0, kept * len), counts: { tested: n, inside, flags: flags.slice(0, kept), outsideNode, ...edgeTests } };
 }
 
 /**

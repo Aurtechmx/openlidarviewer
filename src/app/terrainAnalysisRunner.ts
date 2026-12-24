@@ -74,6 +74,7 @@ import {
   loadDerivedLayersList,
   loadDerivedLayerReceipt,
   loadWithheldAwareTerrainGather,
+  invalidateCheckpointReview,
   invalidateFlowOverlay,
   invalidateTerrainAccessOverlay,
   invalidateObservatoryOverlay,
@@ -504,8 +505,9 @@ export interface TerrainAnalysisRunner {
    */
   abortAndClearCache(opts?: { readonly keepResult?: boolean; readonly editedScan?: string }): void;
   /**
-   * End the Flow Pulse run, the Terrain Access route and the contour layers:
-   * their Results entries go and their 3D layers are released. For a change
+   * End the Flow Pulse run, the Terrain Access route, the checkpoint review
+   * and the contour layers: their Results entries go and their 3D layers are
+   * released. For a change
    * that leaves the held terrain result out of date for good, such as a
    * coordinate system change.
    */
@@ -1508,7 +1510,7 @@ export function createTerrainAnalysisRunner(
           // A drawn area was read from the file: nothing in it is still streaming,
           // and it is part of the scan however much of the scan is resident.
           const ground = { groundClassified: producerGround, ...(runGroundSource ? { groundSource: runGroundSource } : {}), ...(sourceStep ? { sourceStepNote: sourceStepNote(sourceStep) } : {}) };
-          runFacts = areaRun ? { ...f, ...ground, kind: 'static', coverage: 'sampled', drawnArea: true } : { ...f, ...ground };
+          runFacts = areaRun ? { ...f, ...ground, kind: 'static', coverage: 'sampled', drawnArea: true, ...(areaRun.basis.imported ? { importedArea: true } : {}) } : { ...f, ...ground };
         }
         return runFacts;
       };
@@ -1672,6 +1674,7 @@ export function createTerrainAnalysisRunner(
     // No-ops when a lab's chunk was never loaded this session.
     invalidateFlowOverlay();
     invalidateTerrainAccessOverlay();
+    invalidateCheckpointReview();
     // The contours were drawn from the same result, so they end with the runs.
     releaseContourLayers();
   }

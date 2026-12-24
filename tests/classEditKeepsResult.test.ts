@@ -5,7 +5,7 @@
  * result current, so the runner's teardown keeps everything built on it: its
  * contour layer and the panel's Contours in 3D controls, the core an export
  * reuses, and the Observatory overlay. Only the edited scan's own contour
- * layer goes. Every other caller (a class edit on a scan the result read,
+ * layer goes. An open checkpoint review follows the same rule. Every other caller (a class edit on a scan the result read,
  * every scan closing, a CRS change) still ends all of it.
  *
  * The runs go through the real runner, so the contour layers are the ones a
@@ -15,7 +15,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createTerrainAnalysisRunner } from '../src/app/terrainAnalysisRunner';
 import { clearTerrainCoreCache } from '../src/terrain/contour/terrainCoreCache';
-import { registerObservatoryOverlayInvalidator } from '../src/lazyChunks';
+import { registerCheckpointReviewInvalidator, registerObservatoryOverlayInvalidator } from '../src/lazyChunks';
 import type { Viewer } from '../src/render/Viewer';
 import type { AnalysePanel } from '../src/ui/AnalysePanel';
 import type { CrsService } from '../src/geo/CrsService';
@@ -80,7 +80,10 @@ async function analysedTwice() {
 describe('the terrain runner teardown after a class edit', { timeout: 120_000 }, () => {
   let warnSpy: ReturnType<typeof vi.spyOn>;
   let observatoryCleared = 0;
+  let reviewsEnded = 0;
   beforeEach(() => {
+    reviewsEnded = 0;
+    registerCheckpointReviewInvalidator(() => { reviewsEnded += 1; });
     warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     observatoryCleared = 0;
     registerObservatoryOverlayInvalidator(() => { observatoryCleared += 1; });
@@ -88,6 +91,7 @@ describe('the terrain runner teardown after a class edit', { timeout: 120_000 },
   afterEach(() => {
     warnSpy.mockRestore();
     registerObservatoryOverlayInvalidator(null);
+    registerCheckpointReviewInvalidator(null);
   });
 
   it('on a scan the held result did not read keeps its contour layer, controls, core and Observatory overlay', async () => {
@@ -101,6 +105,7 @@ describe('the terrain runner teardown after a class edit', { timeout: 120_000 },
     expect(controls.length).toBe(before);
     expect(controls.at(-1)).toBeTruthy();
     expect(observatoryCleared).toBe(0);
+    expect(reviewsEnded).toBe(0);
     expect((await runner.buildResultAtInterval(0.05)).model.features.length).toBe(heldLines);
   });
 
@@ -112,12 +117,14 @@ describe('the terrain runner teardown after a class edit', { timeout: 120_000 },
     expect(layers.layerFor('scan-2')).toBeUndefined();
     expect(controls.at(-1)).toBeNull();
     expect(observatoryCleared).toBe(1);
+    expect(reviewsEnded).toBe(1);
     expect((await runner.buildResultAtInterval(0.05)).model.features.length).not.toBe(heldLines);
   });
 
   it('a CRS change ends the contour layers with the lab runs', async () => {
     const { runner, controls } = await analysedTwice();
     runner.endLabRuns();
+    expect(reviewsEnded).toBe(1);
     expect(runner.getContourLayers()!.layerFor('scan-1')).toBeUndefined();
     expect(runner.getContourLayers()!.layerFor('scan-2')).toBeUndefined();
     expect(controls.at(-1)).toBeNull();
@@ -147,5 +154,6 @@ describe('the terrain runner teardown after a class edit', { timeout: 120_000 },
     expect(runner.getContourLayers()!.layerFor('scan-1')).toBeUndefined();
     expect(controls.at(-1)).toBeNull();
     expect(observatoryCleared).toBe(1);
+    expect(reviewsEnded).toBe(1);
   });
 });

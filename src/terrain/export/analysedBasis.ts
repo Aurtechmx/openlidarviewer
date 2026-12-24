@@ -9,6 +9,7 @@
 
 import type { Coverage, ScanFacts } from '../../process/ProcessPlan';
 import { truncationOf, TRUNCATED_REASON, type Truncation } from '../../io/truncation';
+import type { ImportedOutline } from '../../geo/utmRing';
 import type { ReadinessGap } from '../quality/readinessEngine';
 import type { TerrainUpAxisBasis } from '../gatherUpAxis';
 
@@ -21,6 +22,8 @@ export interface AnalysedArea {
   readonly name: string;
   /** Its plan outline in source coordinates, in drawing order. */
   readonly polygon: ReadonlyArray<readonly [number, number]>;
+  /** The boundary file the outline came from; absent for a drawn polygon and a clip box. */
+  readonly imported?: ImportedOutline;
   /** Lowest and highest height read, source coordinates; absent when every height was read (a drawn polygon). */
   readonly heightRange?: readonly [number, number];
   /** Source points the polygon selects, Withheld ones included. */
@@ -365,6 +368,10 @@ export function densityReferenceFloorFor(
 /** Shown in place of the density reference when the figure is on a sample. */
 export const DENSITY_REF_SAMPLE_NOTE = 'not stated on a sample';
 
+/** A sentence about a drawn area, worded for `imported` areas as a boundary: their outline came from a file and nobody drew it. */
+export const areaWords = (text: string, imported: boolean): string => (imported ? text.replaceAll('drawn area', 'boundary area').replaceAll('Drawn area', 'Boundary area') : text);
+const wordsFor = (text: string, basis: AnalysedBasis): string => areaWords(text, basis.area?.imported !== undefined);
+
 /** Shown in place of the density reference when the run read only a drawn area: every point there, not a sample. */
 export const DENSITY_REF_AREA_NOTE = 'not stated for a drawn area';
 
@@ -383,18 +390,20 @@ export const DENSITY_REF_TRUNCATED_SAMPLE_NOTE = 'not stated on a sample of a tr
 export const ACCURACY_TRUNCATED_SAMPLE_NOTE = 'Figures are from a sample of the points read of a truncated file';
 
 /** Every text the density reference row prints in place of a floor. */
-export const DENSITY_REF_NOTES: readonly string[] = [DENSITY_REF_SAMPLE_NOTE, DENSITY_REF_AREA_NOTE, DENSITY_REF_TRUNCATED_NOTE, DENSITY_REF_TRUNCATED_SAMPLE_NOTE];
+export const DENSITY_REF_NOTES: readonly string[] = [DENSITY_REF_SAMPLE_NOTE, DENSITY_REF_AREA_NOTE, areaWords(DENSITY_REF_AREA_NOTE, true), DENSITY_REF_TRUNCATED_NOTE, DENSITY_REF_TRUNCATED_SAMPLE_NOTE];
 
 /** Why the density reference is withheld, as the provenance accuracy block records it. */
 export interface DensityRefBasisFlags {
   readonly accuracyOnSample?: boolean;
   readonly accuracyOnArea?: boolean;
+  /** With `accuracyOnArea`: the area's outline came from a boundary file. */
+  readonly accuracyOnBoundary?: boolean;
   readonly accuracyOnTruncated?: boolean;
 }
 
 /** The flags for a run's basis: a drawn area, a truncated file (read in full or sampled), or a sample. */
 export function densityRefBasisFlags(basis: AnalysedBasis | null | undefined, coverageMode?: string | null): DensityRefBasisFlags {
-  if (basis?.area) return { accuracyOnArea: true };
+  if (basis?.area) return { accuracyOnArea: true, ...(basis.area.imported ? { accuracyOnBoundary: true } : {}) };
   if (isTruncatedBasis(basis)) {
     return analysedEveryPointRead(basis) && coverageMode !== 'sampled'
       ? { accuracyOnTruncated: true } : { accuracyOnTruncated: true, accuracyOnSample: true };
@@ -404,14 +413,14 @@ export function densityRefBasisFlags(basis: AnalysedBasis | null | undefined, co
 
 /** The density reference row's text in place of a floor, or null when no reason is recorded. */
 export function densityRefNoteFor(f: DensityRefBasisFlags | null | undefined): string | null {
-  if (f?.accuracyOnArea) return DENSITY_REF_AREA_NOTE;
+  if (f?.accuracyOnArea) return areaWords(DENSITY_REF_AREA_NOTE, f.accuracyOnBoundary === true);
   if (f?.accuracyOnTruncated) return f.accuracyOnSample ? DENSITY_REF_TRUNCATED_SAMPLE_NOTE : DENSITY_REF_TRUNCATED_NOTE;
   return f?.accuracyOnSample ? DENSITY_REF_SAMPLE_NOTE : null;
 }
 
 /** The accuracy block's basis note, or null on a full read. */
 export function accuracyNoteFor(f: DensityRefBasisFlags | null | undefined): string | null {
-  if (f?.accuracyOnArea) return ACCURACY_AREA_NOTE;
+  if (f?.accuracyOnArea) return areaWords(ACCURACY_AREA_NOTE, f.accuracyOnBoundary === true);
   if (f?.accuracyOnTruncated) return f.accuracyOnSample ? ACCURACY_TRUNCATED_SAMPLE_NOTE : ACCURACY_TRUNCATED_NOTE;
   return f?.accuracyOnSample ? ACCURACY_SAMPLE_NOTE : null;
 }
@@ -451,7 +460,7 @@ export function readinessOnBasis<T extends string>(
   coverageMode: string | undefined,
 ): { readonly tier: T | 'Preview'; readonly reason: string } {
   if (tier !== 'Ready' || (coverageMode !== 'sampled' && !isSampledBasis(basis))) return { tier, reason };
-  if (basis?.area) return { tier: 'Preview', reason: 'Only the drawn area was analysed, so whole-dataset support is not claimed.' };
+  if (basis?.area) return { tier: 'Preview', reason: wordsFor('Only the drawn area was analysed, so whole-dataset support is not claimed.', basis) };
   // A truncated file is not a sample: the records missing are not in the file.
   if (isTruncatedBasis(basis)) return { tier: 'Preview', reason: TRUNCATED_REASON };
   if (isWholeResidentSet(basis)) return { tier: 'Preview', reason: RESIDENT_SET_REASON };
@@ -516,7 +525,7 @@ export function previewReasons(
   }
   const out: string[] = [];
   if (resident) out.push('Only the loaded points were analysed.');
-  else if (basis?.area && isSampledBasis(basis)) out.push('Only the drawn area was analysed.');
+  else if (basis?.area && isSampledBasis(basis)) out.push(wordsFor('Only the drawn area was analysed.', basis));
   // A truncated file is not a sample of the file; the run may still have analysed a sample of the points read.
   else if (isTruncatedBasis(basis)) out.push(analysedEveryPointRead(basis) ? TRUNCATED_CLAIM : TRUNCATED_SAMPLE_CLAIM);
   else if (coverageMode === 'sampled' || isSampledBasis(basis)) out.push('Only a sample of the scan was analysed.');
@@ -564,7 +573,7 @@ export function readyStep(
   const resident = coverageMode === 'resident-only' || basis?.coverage === 'resident-only';
   const hold = isSampledBasis(basis) || isTruncatedBasis(basis) ? basisHoldOf(basis) : undefined;
   if (resident) steps.push(READY_STEPS.loaded);
-  else if (hold) steps.push(READY_STEPS[hold]);
+  else if (hold) steps.push(areaWords(READY_STEPS[hold], basis?.area?.imported !== undefined));
   else if (coverageMode === 'sampled') steps.push(READY_STEPS.sample);
   else if (coverageMode !== 'full') steps.push(READY_STEPS.part);
   if (rawTier !== 'Ready') {
@@ -598,16 +607,17 @@ export function assessmentOnBasis<A extends {
     exportReadiness: shown.tier,
     exportReason: shown.reason,
     bestFor: 'measurement, inspection and terrain analysis',
-    deliverableNote: basis?.area ? 'drawn area only, whole dataset not analysed'
+    deliverableNote: basis?.area ? wordsFor('drawn area only, whole dataset not analysed', basis)
       : isWholeResidentSet(basis) ? 'resident streaming set, whole-dataset support not claimed'
       : isTruncatedBasis(basis) ? 'truncated file, whole dataset not analysed'
       : 'sample only, whole dataset not analysed',
   };
 }
 
-/** Which part of the source a run read, for the export record. A whole drawn area is every point of it, not a sample. */
+/** Which part of the source a run read, for the export record. A whole drawn area, or a boundary from a file, is every point of it, not a sample. */
 export function dataBasisOf(b: AnalysedBasis | null | undefined): string | undefined {
-  return b?.area?.complete ? 'area' : b?.coverage;
+  if (!b?.area?.complete) return b?.coverage;
+  return b.area.imported ? 'boundary-area' : 'area';
 }
 
 /** What a run read beyond the active scan, for the grade and class-share rows. */

@@ -30,6 +30,10 @@ rectangle and between its lowest and highest height, faces included, and
 analyses those as below. The margin around the rectangle is limited to the same
 heights. The receipt records the height range.
 
+Analyse by boundary, in the command palette, takes the outline from a GeoJSON
+file and reads it the same way. See
+[methods/boundary-summary.md](methods/boundary-summary.md).
+
 - The polygon is tested in plan, point by point, against the file's own
   coordinates. A point on an edge is included, which means within half of the
   file's coordinate step of it.
@@ -48,6 +52,8 @@ heights. The receipt records the height range.
   margin points too.
 - Check a receipt repeats the receipt's own margin. A receipt made with another
   margin says so, because a new analysis of the area reads the current one.
+  [Repeat analysis](methods/repeat-analysis.md) runs a receipt from a recipe
+  file and can put the repeated terrain on the Analyse panel.
 - The grid's origin and cell size come from the polygon: about 256 cells
   across, and never under 0.25 m.
 - The result states the points inside the polygon and the points used, apart.
@@ -108,4 +114,4 @@ Memory is bounded by the streaming budget, set with the Quality control in the s
 
 ## EPT
 
-EPT streams through the same pipeline, and the rules above apply to it, except Analyse this area, which reads COPC only. See [streaming.md](streaming.md#ept-entwine-point-tile).
+EPT streams through the same pipeline, and the rules above apply to it, except Analyse this area and Analyse by boundary, which read COPC only. See [streaming.md](streaming.md#ept-entwine-point-tile).

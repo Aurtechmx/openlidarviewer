@@ -67,17 +67,20 @@ export function describeDiscardableWork(w: DiscardableWork): string {
 /**
  * Build the guarded close. Resolves true when the scan was closed, false when
  * the user cancelled (or a save failed), leaving the scan, drafts and results
- * untouched.
+ * untouched. `still`, when given, runs right before the scan closes; false
+ * keeps it. A request that joins an open dialog does not run its own.
  */
-export function createCloseScanGuard(deps: CloseScanGuardDeps): () => Promise<boolean> {
+export function createCloseScanGuard(deps: CloseScanGuardDeps): (still?: () => Promise<boolean>) => Promise<boolean> {
   const confirm = deps.confirm ?? openConfirmChoice;
   let pending: Promise<boolean> | null = null;
-  const run = async (): Promise<boolean> => {
+  const run = async (still?: () => Promise<boolean>): Promise<boolean> => {
     const work = deps.work();
-    if (!hasDiscardableWork(work)) {
+    const close = async (): Promise<boolean> => {
+      if (still && !(await still())) return false;
       deps.close();
       return true;
-    }
+    };
+    if (!hasDiscardableWork(work)) return close();
     // The session file stores measurements, annotations, saved views and a loaded scan's class changes.
     const counted = work.measurements > 0 || work.annotations > 0 || work.views > 0;
     const storable = counted || work.classEdits;
@@ -109,12 +112,11 @@ export function createCloseScanGuard(deps: CloseScanGuardDeps): () => Promise<bo
       const leftOut = work.classEdits ? classChangesLeftOutOfLastSave() : [];
       if (leftOut.length > 0) { deps.notify?.(classChangesLeftOutLine(leftOut)); return false; }
     }
-    deps.close();
-    return true;
+    return close();
   };
   // A second request while the dialog is open joins it rather than stacking another.
-  return () => {
-    if (!pending) pending = run().finally(() => { pending = null; });
+  return (still) => {
+    if (!pending) pending = run(still).finally(() => { pending = null; });
     return pending;
   };
 }

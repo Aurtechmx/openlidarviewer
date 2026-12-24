@@ -15,7 +15,9 @@ export type ClosedSchema =
   | { readonly type: 'flag' }
   | { readonly type: 'list'; readonly of: ClosedSchema; readonly length?: number; readonly max?: number }
   | { readonly type: 'record'; readonly fields: Readonly<Record<string, ClosedSchema>>; readonly optional?: readonly string[] }
-  | { readonly type: 'nullable'; readonly of: ClosedSchema };
+  | { readonly type: 'nullable'; readonly of: ClosedSchema }
+  /** A record whose field `tag` names which of the listed record schemas it must fit. */
+  | { readonly type: 'variant'; readonly tag: string; readonly of: Readonly<Record<string, ClosedSchema>> };
 
 export const SHA256_HEX = /^[0-9a-f]{64}$/;
 
@@ -73,6 +75,12 @@ export function schemaProblem(schema: ClosedSchema, value: unknown, at = 'value'
         if (p) return p;
       }
       return null;
+    }
+    case 'variant': {
+      if (!isPlainRecord(value)) return `${at} is not a record`;
+      const tag = Object.hasOwn(value, schema.tag) ? value[schema.tag] : undefined;
+      if (typeof tag !== 'string' || !Object.hasOwn(schema.of, tag)) return `${at}.${schema.tag} is not one of ${Object.keys(schema.of).join(', ')}`;
+      return schemaProblem(schema.of[tag]!, value, at);
     }
     case 'record': {
       if (!isPlainRecord(value)) return `${at} is not a record`;

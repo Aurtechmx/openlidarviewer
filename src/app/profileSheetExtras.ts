@@ -31,6 +31,7 @@ import type { ProfileProvenance } from '../render/measure/profileProvenance';
 import type { ContourFeatureModel } from '../terrain/contour/contourFeatureModel';
 import { ownerIdsOf, type OwnedItem } from './measurementOwnership';
 import type { AnalyseContoursResult } from '../terrain/contour/analyseContours';
+import type { AnalysedBasis } from '../terrain/export/analysedBasis';
 import { supportAlong, supportBasis } from '../terrain/surface/groundSupport';
 import { annotationToMapXY } from '../render/measure/annotationMapProjection';
 import { sheetReliefFromDtm } from '../export/sheetKit/contourSheetModel';
@@ -47,6 +48,8 @@ export interface ProfileTerrainRef {
   readonly worldOrigin?: { readonly x: number; readonly y: number } | null;
   /** The resolved CRS's WKT; true north is read from it when OLV holds no definition for the code. */
   readonly horizontalWkt?: string | null;
+  /** What the analysis read of the scan; absent or null when not recorded. */
+  readonly basis?: AnalysedBasis | null;
 }
 
 /** The raw-to-sheet conversion read off a sample pair: chainage × f, (height + datum) × vf. */

@@ -156,3 +156,8 @@ export function drawableText(s: string, font: PDFFont, fonts: SheetFonts): strin
   }
   return out;
 }
+
+/** The characters of `s`, each once, that {@link drawableText} prints as '?'. A line end is not one. */
+export function missingCharacters(s: string, font: PDFFont, fonts: SheetFonts): string[] {
+  return [...new Set(s)].filter((ch) => ch !== '?' && ch !== '\n' && drawableText(ch, font, fonts).includes('?'));
+}

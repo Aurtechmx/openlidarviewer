@@ -11,7 +11,7 @@
  *
  * Pure: no DOM.
  */
-import { buildZip } from '../convert/zipStore';
+import { buildZip, type ZipEntry } from '../convert/zipStore';
 import { splitCsv } from '../io/delimitedText';
 import { methodRef } from '../science/methodRegistry';
 import { parametersSha256 } from '../process/runRecord';
@@ -478,8 +478,8 @@ export function checkpointPairProblem(csv: string, summary: CheckpointSummaryRec
   return null;
 }
 
-/** The ZIP of both files. Throws, with the disagreement, when they do not describe one comparison. */
-export function checkpointResultsZip(c: CheckpointComparison, summary: CheckpointSummaryRecord): Uint8Array {
+/** The ZIP of both files, then of `also`. Throws, with the disagreement, when they do not describe one comparison. */
+export function checkpointResultsZip(c: CheckpointComparison, summary: CheckpointSummaryRecord, also: readonly ZipEntry[] = []): Uint8Array {
   const csv = checkpointV2Csv(c);
   const problem = checkpointPairProblem(csv, summary);
   if (problem) throw new Error(problem);
@@ -487,5 +487,6 @@ export function checkpointResultsZip(c: CheckpointComparison, summary: Checkpoin
   return buildZip([
     { name: CHECKPOINT_V2_CSV, bytes: enc.encode(csv) },
     { name: CHECKPOINT_SUMMARY_JSON, bytes: enc.encode(`${JSON.stringify(summary, null, 2)}\n`) },
+    ...also,
   ]);
 }

@@ -28,8 +28,9 @@ export function fullCheckpointRecord(): Extract<AnalysisRecord, { kind: 'checkpo
   coverage[0] = 1;
   coverage[30] = 1;
   const grid = { z: new Float32Array(cols).fill(99), coverage, cols, rows: 1, cellSizeM: 1, originH1: 0, originH2: 0 };
-  const rows = Array.from({ length: 53 }, (_, i) =>
-    checkpointRow(`p${i}`, i + 0.5, 99 - (i === 3 ? 7.77 : i * 0.001), { line: i + 2, sigma: 0.0234, stratum: i < 25 ? 'Meadow' : i < 50 ? 'Road' : 'Wood' }));
+  const names = [...new Array<string>(25).fill('Meadow'), ...new Array<string>(25).fill('Road'), ...new Array<string>(3).fill('Wood')];
+  const rows = names.map((stratum, i) =>
+    checkpointRow(`p${i}`, i + 0.5, 99 - (i === 3 ? 7.77 : i * 0.001), { line: i + 2, sigma: 0.0234, stratum }));
   const c = compareCheckpoints(grid, FIXTURE_ORIGIN, rows, 0.15, 'standard-deviation');
   const base = checkpointRecord();
   const frame = { sourceId: base.sourceId, terrainId: base.payload.terrainId, crs: base.payload.crs, unit: 'm' };

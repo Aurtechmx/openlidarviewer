@@ -36,6 +36,9 @@ import { PURPOSE_META } from '../src/terrain/contourStudio/contourStudioPurpose'
 import { EVIDENCE_REGISTRY } from '../src/validation/evidenceRegistry';
 import { MAP_STATES, MEASUREMENTS, mapInput } from './helpers/mapSheetStates';
 import { BASIS_MATRIX } from './helpers/basisMatrix';
+import { LINKED, ZONE, layoutFaults, planFinding, seriesInput, textsOf, viewFinding, zoneEntry } from './helpers/reportSeriesStates';
+import { buildReportSeriesPdf } from '../src/render/measure/mapSheetSeriesPdf';
+import { REPORT_SERIES_TEXT, type ReportSeriesKey } from '../src/i18n/deliverables/reportSeries';
 import { analysedBasisLine, upAxisLine } from '../src/terrain/export/analysedBasis';
 
 const loadFont = async (n: string): Promise<Uint8Array> => new Uint8Array(await readFile(join(process.cwd(), 'src', 'export', 'sheetKit', 'fonts', n)));
@@ -331,4 +334,54 @@ describe('the title and notes the app makes', () => {
     expect(typed.ts.map((t) => t.text).join(' ')).toContain('My Contours');
     expect(typed.ts.map((t) => t.text).join(' ')).toContain('Contours from my drone');
   }, 240_000);
+});
+
+describe('a report series in every export language', () => {
+  const dates = { created: '2026-11-01', updated: '2026-11-02', observed: '2026-10-30' };
+  const SAME = { basis: 'differs', fileName: 'Q9', sha256: 'cd'.repeat(32) } as const;
+  const issue = (severity: 'low' | 'medium' | 'high' | 'critical', status: 'open' | 'resolved') => ({ issue: { severity, status } });
+  const entries = () => [
+    planFinding('a', 'Scour at outlet 1.5', { note: 'Qz wy qx. '.repeat(600), measurement: LINKED, position: [412030, 4501030, 110.5], dates, ...issue('critical', 'resolved'), recordedOn: { basis: 'differs', fileName: 'Q8', sha256: 'ab'.repeat(32), elevation: 33.5 }, measuredOn: { basis: 'unconfirmed' } }),
+    planFinding('b', 'Soft ground', { type: 'warning', issue: null, note: null, at: [60, 34], measurement: LINKED, recordedOn: SAME, measuredOn: SAME }, 40),
+    viewFinding('c', 'Fence', { type: 'note', issue: null, note: '岸' }, { otherDisplay: 'Q7' }),
+    viewFinding('d', 'Gate', { ...issue('low', 'open'), note: null }, { projection: 'parallel', picture: async (w, h) => ({ ...(await (await import('./helpers/reportSeriesStates')).picture(w, h)), mark: null }) }),
+    zoneEntry('e', 'Road', { ...ZONE, complete: false }),
+    zoneEntry('f', 'Road', { ...ZONE, measuredOnly: { count: 0, min: null, max: null, mean: null } } as never),
+  ];
+  for (const locale of FOREIGN) for (const orientation of ['landscape', 'portrait'] as const) for (const declared of [2_000_000, null]) {
+    it(`${locale.lang} ${orientation} ${declared === null ? 'no total' : 'part loaded'}`, async () => {
+      const missed: string[] = [];
+      const input = seriesInput(entries(), {
+        locale, orientation, title: 'Report series', methodPage: true, gridLabels: true, onUntranslated: (m) => missed.push(m), policy: { kind: 'fixed', denominator: 300 },
+        scan: { ...seriesInput([]).scan, crs: null, verticalDatum: null, points: { loaded: 1_000_000, declared }, pointsHidden: true },
+      });
+      const { ts, result } = await textsOf(() => buildReportSeriesPdf(input, { loadFont }));
+      expect(result.state === 'ready' ? '' : result.detail).toBe('');
+      expect(missed).toEqual([]);
+      // "Contour" is a French word for an outline too.
+      const plain = ts.map((t) => ({ ...t, text: locale.lang === 'fr' ? t.text.replace(/\bcontour\b/gi, '') : t.text }));
+      const bad = plain.filter((t) => !t.rotated && ENGLISH_ONLY.test(english(t.text))).map((t) => t.text);
+      const column = EXPORT_LANGUAGES.findIndex((l) => l.id === locale.lang);
+      const running = ` ${english(plain.map((t) => t.text).join(' ')).toLowerCase()} `;
+      const left = Object.values(REPORT_SERIES_TEXT).flatMap((row) => row[0].toLowerCase().split(/\{\w+\}/).map((p) => p.trim())
+        .filter((p) => /[a-z]{3}\s+[a-z]/.test(p) && !row[column]!.toLowerCase().includes(p) && running.includes(` ${p} `)));
+      expect([...bad, ...left, ...layoutFaults(ts)]).toEqual([]);
+      const all = ts.map((t) => t.text).join(' ').replace(/\s+/g, ' ');
+      for (const k of ['subPlan', 'subZone', 'subPerspective', 'subParallel', 'viewNotScaled', 'viewEvidence', 'zoneRule', 'zonePast', 'zonePartial', 'viewPart', 'viewHidden', 'markOutside', 'noGround', 'charactersLost', 'sourceNoSha', 'sourceUnnamed', 'sourceSame'] as const) expect(all, k).toContain(REPORT_SERIES_TEXT[k][column]);
+    }, 240_000);
+  }
+
+  const keys = Object.keys(REPORT_SERIES_TEXT) as ReportSeriesKey[];
+  it('uses the English parameters in every language, with no empty entry', () => {
+    for (const k of keys) for (const t of REPORT_SERIES_TEXT[k]) {
+      expect(t.trim().length, k).toBeGreaterThan(0);
+      expect(templateParams(t), k).toEqual(templateParams(REPORT_SERIES_TEXT[k][0]));
+    }
+  });
+  it('still denies in every language what the English denies', () => {
+    const denies = [/\b(no|sin|ninguna|faltan)\b/i, /\b(não|sem|nenhum|nenhuma|faltam)\b/i, /\b(pas|aucune?|ne|non|sans|manquent)\b/i, /\b(kein|keinen?|nicht|fehlen|ohne)\b/i];
+    for (const k of ['subPerspective', 'subParallel', 'kMissing', 'noHeights', 'zoneRule', 'zonePast', 'zonePartial', 'pointsUnknown', 'viewNotScaled', 'viewEvidence', 'viewPart', 'viewHidden', 'noGround', 'scaleException', 'sourceUnconfirmed', 'sourceUnnamed', 'sourceNoSha', 'charactersLost'] as const) {
+      REPORT_SERIES_TEXT[k].slice(1).forEach((t, i) => expect(t, k).toMatch(denies[i]!));
+    }
+  });
 });

@@ -4,7 +4,7 @@
  * the coordinates. The fixture datasets are in
  * tests/fixtures/ept-binary-attributes (see its README).
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseEptMetadata } from '../src/io/ept/eptDetect';
@@ -13,6 +13,8 @@ import type { EptSchemaField } from '../src/io/ept/eptTypes';
 import { sampleStridedTerrain } from '../src/render/terrainStreamSample';
 import { rasterizeDtm } from '../src/terrain/ground/rasterizeDtm';
 import { decodeEptLaszipTile } from '../src/io/ept/eptLaszipDecode';
+import { EptBinaryWorkerClient } from '../src/io/ept/worker/eptBinaryWorkerClient';
+import { eptBinaryFakeWorker } from './helpers/eptBinaryFakeWorker';
 
 const DIR = join(__dirname, 'fixtures', 'ept-binary-attributes');
 
@@ -226,5 +228,23 @@ describe('LASzip EPT tiles', () => {
     expect(flags.filter((f) => f & 8)).toHaveLength(2);
     expect(flags.filter((f) => f & 1)).toHaveLength(1);
     expect(flags.filter((f) => f & 2)).toHaveLength(1);
+  });
+});
+
+describe('the decode worker on the fixture datasets', () => {
+  const names = readdirSync(DIR, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+
+  it.each(names)('%s gives the page decoder’s channels, notes and flags', async (name) => {
+    const { schema, tile, count } = openFixture(name);
+    const worker = await eptBinaryFakeWorker();
+    const client = new EptBinaryWorkerClient(() => worker);
+    for (const pointSemantics of [false, true]) {
+      const page = decodeEptBinaryTile(tile, count, schema, [0, 0, 0], undefined, undefined, pointSemantics);
+      const own = await client.decodeTile({
+        generation: 1, buffer: tile.slice(0), pointCount: count, schema, renderOrigin: [0, 0, 0], pointSemantics,
+      });
+      expect(own).toEqual(page);
+    }
+    expect(tile.byteLength).toBeGreaterThan(0);
   });
 });

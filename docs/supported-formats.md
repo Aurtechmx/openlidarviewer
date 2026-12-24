@@ -25,6 +25,7 @@ This page lists the formats the viewer reads and writes, and the limits of each.
 | `.las.gz` | Gzipped LAS | Opens as the LAS or LAZ it holds; decompressed in memory up to 1 GiB, and into browser storage past it |
 | `.zip` | Zipped scan | Opens when it holds exactly one LAS, LAZ or COPC file, under that file's name; classic and ZIP64 archives are read; a stored file is read in place, including one over 4 GiB; a deflated one is decompressed in memory up to 1 GiB and into browser storage past it, in either format; a ZIP with no scan or several, split archives, encrypted entries or other compression methods is refused with what it holds |
 | `.tar`, `.tar.gz`, `.tgz` | Tar archive | Opens when it holds exactly one LAS, LAZ or COPC file, under that file's name; ustar, pax and GNU headers are read, extended attributes and global pax headers included; the scan is read in place from a `.tar`, and a `.tar.gz` is read as it decompresses, holding only the scan's bytes, in memory for a tar up to 1 GiB and in browser storage past it; directories, macOS metadata and links, devices or FIFOs not named as a scan are ignored; an archive with no scan or several, a scan that is a link, a sparse file or a global pax header that sets the size, name or link target of every entry is refused with the reason |
+| `.vpc` | Virtual point cloud index | Preview; lists local LAS, LAZ and COPC tiles from their headers and opens one at a time; nothing is fetched: see [usage.md](usage.md#tile-index) |
 
 ## Plain-text point files
 
@@ -189,6 +190,10 @@ Other 3D Tiles content does not open. B3DM, I3DM, CMPT and glTF content are refu
 Both the single `content` and the 3D Tiles 1.1 `contents[]` array are read, and a tile whose entries are all point clouds streams all of them.
 
 Content is selected by the URI extension. 3D Tiles 1.1 does not require a content URI to have a file extension, so a tileset that names its tiles without an extension is not opened even when every tile in it is PNTS.
+
+## Reference terrain
+
+Open reference terrain reads a one-band GeoTIFF or an Esri ASCII Grid as heights, to subtract it from the terrain on screen. It is a separate command: the same GeoTIFF opened in the usual way is an image layer, and the same ASCII grid is refused as a scan. The accepted files are in [methods/reference-terrain.md](methods/reference-terrain.md).
 
 ## GeoTIFF image layer
 

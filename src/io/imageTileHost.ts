@@ -25,6 +25,12 @@ export interface ImageTileHostOptions {
 /** A read the host answered with a client-error status is a refusal, not a host out of reach. */
 const rangeCode = (e: RangeReadError): string => (e.code === 'transport' && (e.status ?? 0) >= 400 ? 'http-status' : e.code);
 
+/** The code of a read that failed for another reason than a stop. */
+function failureCode(e: unknown): string {
+  if (e instanceof RangeReadError) return rangeCode(e);
+  return e instanceof GeoTiffError ? 'file' : 'failed';
+}
+
 export function createImageTileHost(post: (reply: TileReply, transfer: Transferable[]) => void, options: ImageTileHostOptions = {}): (message: TileMessage) => void {
   const rasters = new Map<string, OpenRaster>();
   const running = new Map<number, { readonly session: string; readonly abort: AbortController }>();
@@ -82,7 +88,7 @@ export function createImageTileHost(post: (reply: TileReply, transfer: Transfera
         post({ id: m.id, ok: true, value }, m.kind === 'windows' ? (value as DrawnWindow[]).map((w) => w.rgba.buffer) : []);
       },
       (e: unknown) => {
-        const code = abort.signal.aborted ? 'aborted' : e instanceof RangeReadError ? rangeCode(e) : e instanceof GeoTiffError ? 'file' : 'failed';
+        const code = abort.signal.aborted ? 'aborted' : failureCode(e);
         post({ id: m.id, ok: false, code, error: e instanceof Error ? e.message : String(e) }, []);
       },
     ).finally(() => running.delete(m.id));

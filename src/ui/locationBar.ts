@@ -376,7 +376,7 @@ export function createLocationBar(d: LocationBarDeps): LocationBar {
     const t = e.target as Element | null;
     const popover = doc.querySelector('.olv-tool-more[aria-expanded="true"], [aria-haspopup][aria-expanded="true"]');
     const capturing = doc.querySelector('.olv-dock [aria-pressed="true"]:not(.olv-tool-analyse)');
-    const owned = t && typeof t.closest === 'function' && t.closest('[role="dialog"], .olv-results-shelf, .olv-workbench, .olv-context-menu, .olv-palette');
+    const owned = t && typeof t.closest === 'function' && t.closest('[role="dialog"], .olv-results-shelf, .olv-workbench, .olv-context-menu, .olv-palette, .olv-review-panel');
     escapeBack = !e.repeat && !editable(t) && !dragging && !popover && !capturing && !owned && d.hasScan();
   };
   const onEscapeBubble = (e: KeyboardEvent): void => {

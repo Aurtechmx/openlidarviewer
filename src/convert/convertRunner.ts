@@ -124,6 +124,13 @@ export interface BatchLossRun {
  */
 export type BatchPhase = 'decoding' | 'converting' | 'done' | 'review' | 'checked' | 'error';
 
+/** Where a file that was read ends: written, checked only, held back for approval, or failed. */
+function endPhase(written: boolean, report: ConvertReport): BatchPhase {
+  if (written) return 'done';
+  if (report.checked) return 'checked';
+  return report.withheld ? 'review' : 'error';
+}
+
 export interface BatchProgress {
   readonly index: number;
   readonly total: number;
@@ -245,7 +252,7 @@ export async function runBatch(
         sidecar = { filename: prjName, mime: 'text/plain', bytes: new TextEncoder().encode(finalFile.prj) };
       }
       results.push({ source: input.name, report, file: finalFile, sidecar, sha256, sourcePoints: cloud.pointCount });
-      emit(file ? 'done' : report.checked ? 'checked' : report.withheld ? 'review' : 'error');
+      emit(endPhase(file !== null, report));
     } catch (err) {
       if (signal?.aborted) break; // the user stopped the run; the file is not at fault
       const detail = err instanceof Error ? err.message : String(err);

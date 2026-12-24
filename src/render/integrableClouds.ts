@@ -238,7 +238,8 @@ export function gatherClassOrigin(sources: ReadonlyArray<GatherGroundSource>, st
     if (origin) seen.add(origin);
   }
   if (seen.size === 0) return {};
-  return { classOrigin: seen.size === 1 ? [...seen][0]! : seen.has('unknown') ? 'unknown' : 'mixed' };
+  if (seen.size === 1) return { classOrigin: [...seen][0]! };
+  return { classOrigin: seen.has('unknown') ? 'unknown' : 'mixed' };
 }
 
 /**

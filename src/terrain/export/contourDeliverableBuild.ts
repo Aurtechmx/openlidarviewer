@@ -155,6 +155,7 @@ interface GatheredDeliverable {
     readonly interpolatedPct: number;
     readonly unsupportedPct: number;
     readonly ofSelection?: boolean;
+    readonly ofBoundary?: boolean;
   } | null;
   readonly bytes: Map<PackageRole, Uint8Array>;
   /** Why the WGS 84 GeoJSON was not written, or null. */
@@ -369,6 +370,7 @@ function gatherDeliverable(
       interpolatedPct,
       unsupportedPct: Math.max(0, 100 - measuredPct - interpolatedPct),
       ...(dtm.selection ? { ofSelection: true } : {}),
+      ...(dtm.selection && provenance.analysedBasis?.area?.imported ? { ofBoundary: true } : {}),
     };
   }
 

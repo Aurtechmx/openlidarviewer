@@ -11,6 +11,7 @@ import type { DtmGrid } from '../ground/cellConfidence';
 import { receiptSupportMask, RECEIPT_SUPPORT } from '../ground/supportMasks';
 import type { TerrainCoreParams } from '../contour/analyseContours';
 import { pointsSha256 } from '../../science/pointsSha256';
+import type { ImportedOutline } from '../../geo/utmRing';
 import { sha256Hex } from './sha256';
 import type { AreaRunFacts } from './areaRunFacts';
 
@@ -18,7 +19,14 @@ export const AREA_RECEIPT_KIND = 'olv.area-analysis-receipt' as const;
 export const AREA_RECEIPT_VERSION = 1 as const;
 
 /** Largest height difference a repeat may show at a cell, vertical units: float32 text and raster rounding. */
-const AREA_HEIGHT_TOLERANCE = 0.001;
+export const AREA_HEIGHT_TOLERANCE = 0.001;
+
+/** The rules every version 1 receipt states in the same words. */
+export const AREA_RECEIPT_RULES = {
+  registration: 'lower-left corner of the lower-left cell',
+  marginUse: 'ground filtering and gap filling only; not reported',
+  order: 'nodes by depth, x, y, z; records in stored order',
+} as const;
 
 /** The settings a repeat needs: every one but the per-point arrays, which the read gives again. */
 type ReceiptParams = Omit<TerrainCoreParams, 'classification' | 'areaReport'>;
@@ -31,6 +39,8 @@ export interface AreaReceipt {
     readonly name: string;
     /** Open ring in drawing order, source coordinates. */
     readonly ring: ReadonlyArray<readonly [number, number]>;
+    /** The boundary file the ring was projected from, and how; absent for a drawn polygon and a clip box. */
+    readonly imported?: ImportedOutline;
     /** Lowest and highest height read, source coordinates; absent when every height was read. */
     readonly heightRange?: readonly [number, number];
     readonly bounds: readonly [number, number, number, number];
@@ -52,7 +62,7 @@ export interface AreaReceipt {
   };
   readonly grid: {
     readonly origin: readonly [number, number];
-    readonly registration: 'lower-left corner of the lower-left cell';
+    readonly registration: typeof AREA_RECEIPT_RULES.registration;
     readonly cellSize: number;
     readonly cols: number;
     readonly rows: number;
@@ -210,7 +220,7 @@ export function buildAreaReceipt({ run, dtm, sourceSha256, sourceSha256Note, sof
     kind: AREA_RECEIPT_KIND,
     version: AREA_RECEIPT_VERSION,
     software,
-    area: { name: area.name, ring: area.polygon, ...(area.heightRange ? { heightRange: area.heightRange } : {}), bounds: area.bounds, reachesPastSource: area.pastSource },
+    area: { name: area.name, ring: area.polygon, ...(area.imported ? { imported: area.imported } : {}), ...(area.heightRange ? { heightRange: area.heightRange } : {}), bounds: area.bounds, reachesPastSource: area.pastSource },
     frame: {
       coordinates: 'source',
       horizontalCrs: params.crs ?? null,
@@ -227,19 +237,19 @@ export function buildAreaReceipt({ run, dtm, sourceSha256, sourceSha256Note, sof
     },
     grid: {
       origin: area.gridOrigin,
-      registration: 'lower-left corner of the lower-left cell',
+      registration: AREA_RECEIPT_RULES.registration,
       cellSize: params.cellSizeM,
       cols: dtm.cols,
       rows: dtm.rows,
     },
-    margin: { cells: area.marginCells, distance: area.marginDistance, use: 'ground filtering and gap filling only; not reported' },
+    margin: { cells: area.marginCells, distance: area.marginDistance, use: AREA_RECEIPT_RULES.marginUse },
     selection: {
       edge: 'included',
       edgeTolerance: area.edgeTolerance,
       withheld: 'excluded',
       classesExcludedBeforeGround: area.excludedClasses,
       thinned: false,
-      order: 'nodes by depth, x, y, z; records in stored order',
+      order: AREA_RECEIPT_RULES.order,
     },
     source: {
       name: area.source.name,

@@ -71,7 +71,8 @@ import type { HeldDifference } from '../src/app/comparePair';
 import { holdCheckpointComparison, type HeldCheckpointComparison } from '../src/app/heldCheckpointComparison';
 import { compareCheckpoints } from '../src/validation/checkpointTerrain';
 import { fixtureGrid, fixtureRows, FIXTURE_ORIGIN } from './helpers/checkpointFixture';
-import { checkpointRecord, zoneRecord } from './helpers/analysisRecords';
+import { checkpointRecord, terrainFindingRecord, zoneRecord } from './helpers/analysisRecords';
+import { holdZoneSummary, type HeldZoneSummary } from '../src/app/heldZoneSummary';
 
 const appended: unknown[] = [];
 beforeAll(() => {
@@ -891,6 +892,33 @@ describe('making a review package', () => {
 
 afterEach(() => { openOverride.wrap = null; });
 
+describe('the terrain record of a finding', () => {
+  const { id: _id, kind: _kind, version: _version, sourceId: _source, viewId: _view, findingId: _finding, ...data } = terrainFindingRecord();
+  const make = async (terrainRecord: boolean) => {
+    const json = await sessionJson({ owner: { layerId: 'L1', frame: 'project' }, terrainFinding: { ...data, scans: 1 } });
+    dialog.next = choices({ findings: [{ id: 'a1', choice: { kind: 'snapshot' }, ...(terrainRecord ? { terrainRecord: true as const } : {}) }] });
+    const r = recorder({ sessionJson: async () => json, stableIdFor: stableIds }, makerViewer());
+    await createReviewPackage(r.shell);
+    expect(r.toasts).toEqual([]);
+    return (dialog.inputs.at(-1) as ReviewPackageDialogInput).findings;
+  };
+
+  it('is offered on that finding only, and stays out until it is ticked', async () => {
+    const offered = await make(false);
+    expect(offered.map((f) => f.terrainRecord?.unavailable)).toEqual([null, undefined]);
+    expect(lastPanel().opts.manifest.version).toBe(1);
+  });
+
+  it('is shown in the preview with the lines the dialog gave, and has a format 1 copy without it', async () => {
+    const [offer] = await make(true);
+    const p = lastPanel();
+    expect(p.opts.manifest).toMatchObject({ version: 2, analysisRecords: [{ id: 'terrain-finding-1', kind: 'terrain-finding', sourceId: 'L1', findingId: 'a1' }] });
+    const { analysisRecordLines } = await import('../src/review/analysisText');
+    expect(analysisRecordLines(p.opts.analysis![0]!.record!)).toEqual(offer!.terrainRecord!.lines());
+    expect(p.opts.formatOne!.omitted).toEqual(['Terrain record (pier.laz)']);
+  });
+});
+
 describe('a checkpoint summary in a review package', () => {
   const ROWS = fixtureRows().map((r) => ({ ...r, stratum: 'Secret meadow' }));
   function hold(over: Partial<HeldCheckpointComparison> = {}): HeldCheckpointComparison {
@@ -1006,6 +1034,62 @@ describe('a checkpoint summary in a review package', () => {
     const p = lastPanel();
     expect(p.opts.manifest.version).toBe(1);
     expect(p.opts.notes).toContain('The checkpoint summary is left out: the terrain on screen changed, or the checkpoints were compared again.');
+  });
+});
+
+describe('a zone summary in a review package', () => {
+  const RECORD = zoneRecord();
+  function hold(over: Partial<HeldZoneSummary> = {}): void {
+    holdZoneSummary({
+      name: 'Secret field', payload: RECORD.payload, ring: [[0, 0], [9, 0], [9, 9]], settings: { rule: 'center-included-v1', edgeTolerance: 0.001, cellSize: 0.5 }, result: {} as never, layerId: 'v1', isStale: () => false,
+      analysedBasis: { analysedPointCount: 500, declaredPointCount: 1000, coverage: 'full', loadStride: null, area: { polygon: [[0, 0], [9, 0], [9, 9]], heightRange: null, edgeTolerance: 0.001, nodesRequired: 4, nodesRead: 4, complete: true, pastSource: false, cellSize: 0.5 } } as never,
+      ...over,
+    });
+  }
+  afterEach(() => { hold({ isStale: () => true }); });
+  const make = async (over: Partial<ReviewPackageChoices> | null, shell: Partial<ReviewShell> = {}) => {
+    const json = await sessionJson();
+    dialog.next = over === null ? null : choices(over);
+    const r = recorder({ sessionJson: async () => json, stableIdFor: stableIds, ...shell }, makerViewer());
+    await createReviewPackage(r.shell);
+    return { r, offer: (dialog.inputs.at(-1) as ReviewPackageDialogInput).zoneSummary };
+  };
+
+  it('is offered with the lines the recipient reads, and is not in a package unless ticked', async () => {
+    hold();
+    const { offer } = await make({});
+    expect(offer).toMatchObject({ name: 'Secret field', unavailable: null });
+    expect(offer!.lines()).toContain('Zone ID: zone-1.');
+    expect(lastPanel().opts.manifest.version).toBe(1);
+  });
+
+  it('goes in when ticked, without the name of the boundary or its outline', async () => {
+    hold();
+    const { r, offer } = await make({ zoneSummary: true });
+    expect(r.toasts).toEqual([]);
+    const p = lastPanel();
+    expect(p.opts.manifest).toMatchObject({ version: 2, analysisRecords: [{ id: 'zone-summary-1', kind: 'zone-summary', version: 1, sourceId: 'L1' }] });
+    const [shown] = p.opts.analysis!;
+    expect(shown!.problem).toBeNull();
+    expect(shown!.record!.payload).toEqual(RECORD.payload);
+    const { analysisRecordLines } = await import('../src/review/analysisText');
+    expect(analysisRecordLines(shown!.record!)).toEqual(offer!.lines());
+    expect(JSON.stringify(shown!.record)).not.toMatch(/Secret field|polygon|ring/);
+  });
+
+  it('is off with a reason when its scan is not a source, and is not offered when it is stale', async () => {
+    hold({ layerId: 'gone' });
+    expect((await make(null)).offer!.unavailable).toBe('Its scan is not open.');
+    hold({ isStale: () => true });
+    expect((await make(null)).offer).toBeUndefined();
+  });
+
+  it('is left out, with a note, when the terrain changed while the package was being made', async () => {
+    let stale = false;
+    hold({ isStale: () => stale });
+    await make({ includeReport: true, zoneSummary: true }, { report: async () => { stale = true; return []; } });
+    expect(lastPanel().opts.manifest.version).toBe(1);
+    expect(lastPanel().opts.notes).toContain('The zone summary is left out: the scan or the terrain on screen changed, or another boundary was analysed.');
   });
 });
 

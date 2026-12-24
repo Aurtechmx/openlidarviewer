@@ -4,7 +4,7 @@ Can I view LAS / LAZ / COPC files in the browser?
 Yes. Drag a `.las`, `.laz`, or `.copc.laz` onto [app.openlidarviewer.org](https://app.openlidarviewer.org/), or enter a remote COPC / `ept.json` URL in the Open from URL field. No install, no plugin.
 
 Is my data uploaded anywhere?
-No. Files from your device are read and rendered locally and are not uploaded. The app requests its own files, any remote dataset or sample you open, and, only when you run a location search, the public LiDAR catalogue (Microsoft Planetary Computer). The full list is in [PRIVACY.md](governance/PRIVACY.md).
+No. Files from your device are read and rendered locally and are not uploaded. The app requests its own files, any remote dataset or sample you open, and, only when you run a location or area search, the public LiDAR catalogue (Microsoft Planetary Computer). The full list is in [PRIVACY.md](governance/PRIVACY.md).
 
 What's the largest scan it can open?
 Most local files are bounded by browser memory and the GPU. A very large uncompressed LAS or chunked LAZ is indexed into browser storage and streamed, and reopening the same file reuses that index. The browser may clear it. When storage is too small, an evenly spread sample of the file opens instead and says so.

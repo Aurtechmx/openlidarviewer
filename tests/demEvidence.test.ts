@@ -13,7 +13,8 @@ import { describe, it, expect } from 'vitest';
 import { evidenceExpectedJson } from './support/demOracleFixtures';
 import { DTM_CLAIMS, validatedDecision } from './helpers/exportDecisions';
 import { extractEntry } from './helpers/zipReader';
-import { DEM_PKG_OPTS, demResultAround } from './helpers/demPackageFixture';
+import { DEM_PKG_OPTS, decodeBands, demResultAround } from './helpers/demPackageFixture';
+import { inspectionOf } from './helpers/terrainInspection';
 import { writeGeoTiff, gdalMetadataXml } from '../src/terrain/export/demGeoTiff';
 import { buildDemPackage } from '../src/terrain/export/demPackage';
 import {
@@ -499,6 +500,31 @@ describe('terrain_evidence.tif in the DEM package', () => {
     const z = buildDemPackage(resultFor(bare), PKG_OPTS);
     expect(extractEntry(z, 'terrain_evidence.tif')).toBeNull();
     expect(new TextDecoder().decode(extractEntry(z, 'terrain-README.txt')!)).not.toContain('evidence.tif');
+  });
+});
+
+// ── the terrain inspection reads the same support ───────────────────────────
+
+describe('the inspection of a grid with every cell state', () => {
+  const grid = evidenceGrid();
+  const shown = inspectionOf(resultFor(grid), PKG_OPTS);
+
+  it('covers the cells the evidence raster covers, and shows the exported levels and reasons there', () => {
+    const zip = buildDemPackage(resultFor(grid), { ...PKG_OPTS, attention: true });
+    const support = decodeFloatBands(extractEntry(zip, 'terrain_evidence.tif')!).bands[0];
+    const [level, reason] = decodeBands(extractEntry(zip, 'terrain_attention.tif')!, (n) => new Uint8Array(n), 1, (dv, o) => dv.getUint8(o));
+    const written = Array.from(support, (v) => (v === -9999 ? 0 : 1));
+    expect(Array.from(shown.mask)).toEqual(written);
+    expect(written).toContain(0);
+    const where = (a: ArrayLike<number>): number[] => Array.from(a).filter((_, i) => written[i] === 1);
+    expect(where(shown.level)).toEqual(where(level));
+    expect(where(shown.reason)).toEqual(where(reason));
+  });
+
+  it('counts measured, interpolated and missing cells apart', () => {
+    const of = (c: number): number => grid.coverage.filter((v) => v === c).length;
+    expect(shown.counts).toMatchObject({ measured: of(2), interpolated: of(1), missing: of(0) });
+    expect(shown.table.count).toBeGreaterThan(0);
   });
 });
 

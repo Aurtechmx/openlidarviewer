@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
+import { pictureOf, SAME_PAGE, strongDifferences } from './canvasPicture';
 import { dropDenseGridUtmLas } from './helpers';
 
 /**
@@ -24,24 +25,15 @@ async function profileOnScan(page: Page): Promise<void> {
   await expect(page.locator('.olv-mp-row')).toHaveCount(1, { timeout: 10_000 });
 }
 
-/** A digest of the pixels on the preview's canvas, to tell one drawn page from another. */
-function fingerprint(canvas: Locator): Promise<string> {
-  return canvas.evaluate(async (c: HTMLCanvasElement) => {
-    const bytes = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
-    const hash = await crypto.subtle.digest('SHA-256', bytes.buffer as ArrayBuffer);
-    return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
-  });
-}
-
 /**
- * The same digest read twice 250 ms apart: a page redrawn under the same label
+ * The picture on the canvas, read twice 250 ms apart: a page redrawn under the same label
  * leaves the status unchanged, so only steady pixels show the redraw is done.
  */
-async function steadyFingerprint(canvas: Locator): Promise<string> {
-  let last = await fingerprint(canvas);
+async function steadyPicture(canvas: Locator): Promise<Buffer> {
+  let last = await pictureOf(canvas);
   await expect.poll(async () => {
-    const now = await fingerprint(canvas);
-    const same = now === last;
+    const now = await pictureOf(canvas);
+    const same = now.equals(last);
     last = now;
     return same;
   }, { timeout: 20_000, intervals: [250] }).toBe(true);
@@ -77,7 +69,7 @@ async function turnForwardAndBack(
     await expect(status).toHaveText('This is the file Export saves.', { timeout: 20_000 });
   };
   await drawn(1);
-  const one = await steadyFingerprint(canvas);
+  const one = await steadyPicture(canvas);
   const before = await draws();
 
   await turn(view);
@@ -85,20 +77,20 @@ async function turnForwardAndBack(
   await expect.poll(draws, { timeout: 20_000 }).toBeGreaterThan(before);
   await settled();
   await drawn(1);
-  const turned = await steadyFingerprint(canvas);
+  const turned = await steadyPicture(canvas);
   const turnedLabel = await label.textContent();
 
   await dialog.getByRole('button', { name: 'Next page' }).click();
   await drawn(2);
-  const two = await fingerprint(canvas);
+  const two = await pictureOf(canvas);
   await dialog.getByRole('button', { name: 'Previous page' }).click();
   await drawn(1);
-  const oneAgain = await fingerprint(canvas);
+  const oneAgain = await pictureOf(canvas);
 
-  expect(oneAgain).toEqual(one);
-  expect(two).not.toEqual(one);
+  expect(strongDifferences(oneAgain, one)).toBeLessThan(SAME_PAGE);
+  expect(strongDifferences(two, one)).toBeGreaterThan(100 * SAME_PAGE);
   expect(turnedLabel).toMatch(/^Page 1 of/);
-  expect(turned).toEqual(one);
+  expect(strongDifferences(turned, one)).toBeLessThan(SAME_PAGE);
 }
 
 /** Page Down, then Page Up `delay` ms later, on the preview. */

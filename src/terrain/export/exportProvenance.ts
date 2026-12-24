@@ -197,6 +197,8 @@ export interface ExportProvenanceAccuracy {
    * withheld for the same reason: the floors describe the whole cloud.
    */
   readonly accuracyOnArea?: boolean;
+  /** With `accuracyOnArea`: the area's outline came from a boundary file. */
+  readonly accuracyOnBoundary?: boolean;
   /**
    * True when the run read a truncated file. With `accuracyOnSample` the run
    * analysed a sample of the points read; without it, every point read.
@@ -549,8 +551,9 @@ export function buildExportProvenance(
   const readiness = readinessOnBasis(assessment.exportReadiness, assessment.exportReason, opts.analysedBasis, coverageMode);
   // The scan can be fully loaded while the terrain gather reads a bounded subset.
   const sourceCoverage = opts.analysedBasis?.coverage;
-  const dataBasis = dataBasisOf(opts.analysedBasis) === 'area' ? 'area' : sourceCoverage === 'full' && (isSampledBasis(opts.analysedBasis) || coverageMode === 'sampled')
-    ? 'sampled' : sourceCoverage;
+  const area = opts.analysedBasis?.area?.complete ? dataBasisOf(opts.analysedBasis) : undefined;
+  const dataBasis = area ?? (sourceCoverage === 'full' && (isSampledBasis(opts.analysedBasis) || coverageMode === 'sampled')
+    ? 'sampled' : sourceCoverage);
   // A run that drew no lines has no interval and no style: its empty model
   // carries a placeholder interval of 0, which is not a chosen interval.
   const noLines = Array.isArray(result.model?.features) && result.model.features.length === 0;

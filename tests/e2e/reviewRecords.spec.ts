@@ -32,14 +32,14 @@ test('terrain finding and zone summary records show as text, and one that contra
   const review = page.locator('.olv-review-panel');
   await expect(review).toContainText('Analysis records (archived)', { timeout: 60_000 });
   const record = (name: string): Locator => review.locator('.olv-review-source', { has: page.getByText(name, { exact: true }) });
-  await expect(record('Terrain finding')).toContainText('Scan: ridge.las. Finding: Sparse slope. Saved view: North face.');
-  await expect(record('Terrain finding')).toContainText('Reason: long interpolation.');
-  await expect(record('Terrain finding')).toContainText('Grid columns 10 to 14, rows 8 to 11 from the south.');
+  await expect(record('Terrain record')).toContainText('Scan: ridge.las. Finding: Sparse slope. Saved view: North face.');
+  await expect(record('Terrain record')).toContainText('Reason: long interpolation.');
+  await expect(record('Terrain record')).toContainText('Grid columns 10 to 14, rows 8 to 11 from the south.');
   await expect(record('Zone summary')).toContainText('Cells selected by their centre: 10. Measured: 5. Interpolated: 3. No height: 2.');
   await expect(record('Zone summary')).toContainText('Measured heights (5 cells): 2.000 to 9.000 m, mean 5.000 m.');
   await expect(record('zone-summary (zone-summary-2)')).toContainText('Not shown.');
   await expect(record('zone-summary (zone-summary-2)').getByRole('listitem')).toHaveCount(0);
-  for (const name of ['Terrain finding', 'Zone summary']) await expect(record(name).getByRole('button')).toHaveCount(0);
+  for (const name of ['Terrain record', 'Zone summary']) await expect(record(name).getByRole('button')).toHaveCount(0);
   await expect(page.locator('.olv-layer')).toHaveCount(0);
 });
 
@@ -102,7 +102,7 @@ test('the ZIP button, the summary preview and the format 1 copy fit a 320 px pag
   await firePaletteAction(page, 'compare with checkpoints', 'Compare with checkpoints');
   const dialog = page.getByRole('dialog');
   const rows = Array.from({ length: 20 }, (_, i) => `cp${i},${500005.5 + (i % 5) * 4},${4000012.5 + Math.floor(i / 5) * 3},100.1,independent,Gravel car park beside the old quarry entrance`);
-  await dialog.locator('input[type="file"]').setInputFiles({ name: 'checks.csv', mimeType: 'text/csv', buffer: Buffer.from(['id,x,y,z,usage,stratum', ...rows].join('\n')) });
+  await dialog.getByLabel('Checkpoint file', { exact: true }).setInputFiles({ name: 'checks.csv', mimeType: 'text/csv', buffer: Buffer.from(['id,x,y,z,usage,stratum', ...rows].join('\n')) });
   await dialog.getByRole('button', { name: 'Compare', exact: true }).click();
   const zip = dialog.locator('button', { hasText: 'Save CSV and summary (ZIP)' });
   await expect(zip).toBeEnabled({ timeout: 30_000 });

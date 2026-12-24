@@ -730,7 +730,7 @@ export class PointCloud {
   /**
    * Versioned content fingerprint of the source file (`io/sourceFingerprint`),
    * set once by the open before the cloud is attached. Null when the open had
-   * no file bytes to take it from or Web Crypto was unavailable.
+   * no file bytes to take it from or a read failed.
    */
   sourceDigest: string | null = null;
 

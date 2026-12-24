@@ -37,10 +37,11 @@ export function packageContentLines(m: ReviewManifest): string[] {
     const name = a.name ?? scanName.get(a.path) ?? a.path.split('/').pop() ?? a.path;
     out.push(`${FILE_LABEL[a.type]}: ${name} (${fileSize(a.bytes)})`);
   }
-  if (comparison.length > 0) out.push(`Comparison: ${comparison.length === 1 ? '1 file' : `${comparison.length} files`} (${fileSize(comparison.reduce((n, a) => n + a.bytes, 0))}), with the acquisition dates you gave and the days read from the points.`);
+  const files = comparison.length === 1 ? '1 file' : `${comparison.length} files`;
+  if (comparison.length > 0) out.push(`Comparison: ${files} (${fileSize(comparison.reduce((n, a) => n + a.bytes, 0))}), with the acquisition dates you gave and the days read from the points.`);
   for (const a of comparison) out.push(`Comparison file: ${a.name ?? a.path.split('/').pop() ?? a.path} (${fileSize(a.bytes)})`);
   const notes = m.findings.filter((f) => f.note).length;
-  if (notes > 0) out.push(`Notes on ${notes === 1 ? '1 finding' : `${notes} findings`}.`);
+  if (notes > 0) out.push(`Notes on ${notes} ${notes === 1 ? 'finding' : 'findings'}.`);
   const remote = m.sources.filter((s) => s.remote).map((s) => s.remote!.address);
   if (remote.length > 0) out.push(`Web addresses of scans: ${remote.join(', ')}`);
   out.push('The date the package was made.');

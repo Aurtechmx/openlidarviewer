@@ -1,8 +1,9 @@
 # Public LiDAR: verified-dataset picker
 
-The start screen offers two ways to load public LiDAR without typing a URL: a
-curated list of checked COPC datasets, and a coordinate search that asks
-Microsoft Planetary Computer for US 3DEP COPC tiles near a point. Both stream
+The start screen offers three ways to load public LiDAR without typing a URL: a
+curated list of checked COPC datasets, a coordinate search that asks Microsoft
+Planetary Computer for US 3DEP COPC tiles near a point, and a search of the same
+tiles by an area and dates. All stream
 through the same pipeline as the Open from URL field. No account is required.
 
 ## What the picker does
@@ -21,6 +22,16 @@ COPC tiles near that point. Matching tiles open through the same COPC path.
 There is no street-address box and no geocoder. The search sends a small
 bounding box around the chosen point to Microsoft's public catalog, not to an
 OpenLiDARViewer server, and only when you run it.
+
+## Find surveys for this area
+
+This section, also a command in the palette, looks for the same US tiles by an
+outline and by survey dates. This is a preview. The outline is a GeoJSON polygon
+or an area drawn on the open scan. The section lists the bounding box, the dates
+and the provider before **Search**, and sends nothing until then. The outline is
+compared with each tile on the device, so tiles that only share the bounding box
+are left out. Rules, limits and method:
+[methods/survey-area-search.md](methods/survey-area-search.md).
 
 ## Datasets in the curated list
 
@@ -43,7 +54,8 @@ Swiss tile is under the swisstopo free geodata terms.
 ## Privacy contract
 
 - The location search sends a bounding box to Microsoft Planetary Computer only
-  when you run it. The curated list sends no request until Open, and then only a
+  when you run it. The area search sends the box round your area and the dates
+  you gave, only on Search; the outline and its file are not sent. The curated list sends no request until Open, and then only a
   direct GET to the public bucket.
 - `?notelemetry=1` disables the whole public-LiDAR lookup. With the flag set, the
   panel shows a one-line "lookup is disabled" notice in place of the dropdown and
@@ -58,7 +70,7 @@ Swiss tile is under the swisstopo free geodata terms.
 
 ## What the picker does not do
 
-- No global coverage. The coordinate search covers US 3DEP COPC only; for
+- No global coverage. Both searches cover US 3DEP COPC only; for
   anything else, paste a `.copc.laz` or `ept.json` URL into the field below the
   picker.
 - No OpenLiDARViewer server and no proxy: every request goes straight to a public

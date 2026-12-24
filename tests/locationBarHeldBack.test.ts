@@ -89,8 +89,8 @@ async function setup() {
     doc.fire('olv-palette-open', { target: doc.body, detail: { add: (l: readonly Action[]) => { list = l; } } });
     return list.find((a) => a.id === 'goto.workspace.contour-studio')!;
   };
-  const escape = (): void => {
-    const ev = { key: 'Escape', target: doc.body, repeat: false, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+  const escape = (target: SNode = doc.body): void => {
+    const ev = { key: 'Escape', target, repeat: false, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
     doc.fire('keydown', ev);
     for (const fn of win.listeners) fn(ev);
   };
@@ -187,6 +187,18 @@ describe('Go to Contour Studio while its section is held out of view', () => {
     t.escape();
     expect(t.navigate).toHaveBeenCalledWith({ mode: 'analyse', page: 'terrain' });
     expect(t.deliverable.classList.contains('olv-hidden')).toBe(false);
+  });
+
+  it('leaves Escape to a side panel that holds the focus', async () => {
+    const t = await setup();
+    t.part.classList.add('olv-hidden');
+    t.bar.update();
+    const inside = node('button', 'olv-checkpoint-row');
+    doc.body.append(node('aside', 'olv-review-panel', inside));
+    t.escape(inside);
+    expect(t.navigate).not.toHaveBeenCalled();
+    t.escape();
+    expect(t.navigate).toHaveBeenCalledTimes(1);
   });
 
   it('a repaint scheduled before dispose does not run after it', async () => {

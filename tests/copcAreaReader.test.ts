@@ -13,7 +13,7 @@ import { StreamingScheduler } from '../src/render/streaming/StreamingScheduler';
 import { streamingBudgets } from '../src/render/streaming/streamingBudget';
 import { ArrayBufferRangeSource } from '../src/io/range/ArrayBufferRangeSource';
 import { boxReachesRing, ringSelects } from '../src/model/planRing';
-import { AreaRefusedError, readCopcArea, type AreaSource } from '../src/io/copc/copcAreaReader';
+import { AreaRefusedError, estimateCopcArea, readCopcArea, type AreaSource } from '../src/io/copc/copcAreaReader';
 import { areaEdgeTolerance, decodeRecordsInArea } from '../src/io/copc/copcAreaFilter';
 import { decompressChunk } from '../src/io/copc/copcChunkDecompress';
 import { decodeRecords, type ChunkDecoder } from '../src/io/copc/copcChunkDecode';
@@ -211,6 +211,62 @@ describe('a drawn area read from a COPC stockpile', () => {
     expect(reads).toBe(0);
     const within = await readCopcArea({ ...opts, maxPoints: cropWholeFile(await buildStockpileCopc()).used.length });
     expect(within.complete).toBe(true);
+  });
+});
+
+describe('an edge-test ceiling', () => {
+  /** The fixture's polygon with every edge cut in 200, slightly waved so no two pieces are in line. */
+  const FINE = POLYGON.flatMap(([ax, ay], k) => {
+    const [bx, by] = POLYGON[(k + 1) % POLYGON.length]!;
+    return Array.from({ length: 200 }, (_, i) => {
+      const t = i / 200, w = i % 2 === 0 ? 0 : 0.0301;
+      return [ax + t * (bx - ax) - w * Math.sign(by - ay), ay + t * (by - ay) + w * Math.sign(bx - ax)] as const;
+    });
+  });
+
+  it('gives the same points through the index as with every edge tested', { timeout: 60_000 }, async () => {
+    const f = await buildStockpileCopc();
+    const cloud = await open(f);
+    for (const ring of [FINE, [...FINE].reverse(), POLYGON]) {
+      for (const margin of [0, 6]) {
+        const seen: boolean[] = [];
+        const decoder: ChunkDecoder = { decode: (c, m, s) => { seen.push(m.area!.indexed !== undefined); return rawChunkDecoder.decode(c, m, s); } };
+        const opts = { source: cloud.source, decoder, ring, margin, renderOrigin: cloud.renderOrigin };
+        const full = await readCopcArea(opts);
+        // Every edge for every point would be over this; the index is well under it.
+        const looked = await readCopcArea({ ...opts, edgeTestCeiling: f.records.length * ring.length / 3 });
+        expect(new Set(seen.slice(0, seen.length / 2))).toEqual(new Set([false]));
+        expect(new Set(seen.slice(seen.length / 2))).toEqual(new Set([true]));
+        expect(looked).toEqual(full);
+        expect(looked.pointsInside).toBeGreaterThan(1000);
+        // Under the ceiling every edge is tested, as without one.
+        expect(await readCopcArea({ ...opts, edgeTestCeiling: 1e12 })).toEqual(full);
+      }
+    }
+  });
+
+  it('refuses when even the index passes it, and says to use a smaller boundary', async () => {
+    const cloud = await open(await buildStockpileCopc());
+    const run = readCopcArea({
+      source: cloud.source, decoder: rawChunkDecoder, ring: FINE, margin: 6, renderOrigin: cloud.renderOrigin, edgeTestCeiling: 50, smallerHint: 'Use a smaller boundary.',
+    });
+    await expect(run).rejects.toBeInstanceOf(AreaRefusedError);
+    await expect(run).rejects.toThrow(/1,000 edges takes more than 50 edge tests.*Use a smaller boundary/s);
+  });
+
+  it('states what a read will take before it, from the nodes alone', async () => {
+    const cloud = await open(await buildStockpileCopc());
+    const nodes = cloud.octree.nodes().map((n) => n.record);
+    const estimate = estimateCopcArea({ source: cloud.source, ring: POLYGON, margin: 6, nodes });
+    const read = await readCopcArea({ source: cloud.source, decoder: rawChunkDecoder, ring: POLYGON, margin: 6, renderOrigin: cloud.renderOrigin });
+    expect(estimate.nodes).toBe(read.nodesRequired);
+    expect(estimate.edgeTolerance).toBe(read.edgeTolerance);
+    expect(estimate.points).toBeGreaterThanOrEqual(read.pointsInside);
+    expect(estimate.refusal).toBeNull();
+    const huge = nodes.map((n) => ({ ...n, pointCount: 100_000_000 }));
+    expect(estimateCopcArea({ source: cloud.source, ring: POLYGON, nodes: huge, smallerHint: 'Use a smaller boundary.' }).refusal).toMatch(/above the limit of 200,000,000 points or 2,048 MiB. Use a smaller boundary/);
+    const heavy = nodes.map((n) => ({ ...n, byteSize: 1024 ** 3 }));
+    expect(estimateCopcArea({ source: cloud.source, ring: POLYGON, nodes: heavy }).refusal).toMatch(/MiB.*Draw a smaller area/);
   });
 });
 

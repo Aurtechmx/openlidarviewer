@@ -62,7 +62,7 @@ import { noteEdit, withSuppressed } from './ui/undoRouter';
 // empty-state shell); its whole mount lifecycle lives in `measurePanelMount.ts`,
 // which pulls the panel class through `loadMeasurePanel()` inside `ensure()`.
 import { clearJobDetails, createMeasurePanelMount, createAnalyseProfileVisibility, mountClip, leaveClipPage, sheetAnnotations, sheetMeasurements, verticalUnitDeclared } from './app/measurePanelMount';
-import { createProcessStudioFromShell, productsMadeByRun } from './app/processStudioMount';
+import { createProcessStudioFromShell, productsMadeByRun, repeatAnalysisRefusal } from './app/processStudioMount';
 import { readTerrainComputePath } from './app/terrainComputePath';
 import { lazyCoordinateHud } from './app/coordinateHudLazy';
 import { ICON_LASSO } from './render/measure/measureIcons';
@@ -211,7 +211,7 @@ import {
   loadActionRegistry,
   loadToolLauncher, loadActiveToolStatus,
   loadWorkspaceShell,
-  loadStockpilePresenter, loadSessionIo, loadAnalysisModules, loadRecovery, loadSessionSnapshot, loadSessionSaveModules, loadRemoteDeepLink, loadSnapshotAction, loadModal, loadImageLayerWiring, loadReviewPackageWiring, loadGroundPointsWiring, loadCheckpointWiring, loadFlightPathWiring,
+  loadStockpilePresenter, loadSessionIo, loadAnalysisModules, loadRecovery, loadSessionSnapshot, loadSessionSaveModules, loadRemoteDeepLink, loadSnapshotAction, loadModal, loadImageLayerWiring, loadTileIndexWiring, loadReviewPackageWiring, loadGroundPointsWiring, loadTerrainInspectionWiring, loadCheckpointWiring, loadFlightPathWiring, loadRepeatAnalysisWiring, loadBoundaryWiring, loadDrawnSearchAreas, loadReferenceTerrainWiring, loadReportSeriesWiring,
 } from './lazyChunks';
 // Local-first usage counter. Categorical event counts only; stays in
 // localStorage; never transmitted. The `?notelemetry=1` URL flag suppresses
@@ -355,16 +355,16 @@ const testApi = urlParams.has('test');
 const DEMO_SAMPLE = buildCuratedDemoSample();
 
 /**
- * Public-LiDAR picker for the empty-state. The picker is a curated
- * dropdown of direct EPT URLs — every entry is probed at build time and
- * the URL handed back to handleRemoteUrl() on click. The previous
- * bbox-query path against USGS TNM Products was removed because TNM
- * does not surface COPC URLs in its public inventory.
+ * Public-LiDAR picker for the empty-state: a curated dropdown of direct
+ * URLs, handed to handleRemoteUrl() on Open, and the point and area
+ * searches of Planetary Computer's 3DEP COPC collection, whose picks go
+ * through pcOpener. USGS TNM Products is not queried: it does not
+ * surface COPC URLs in its public inventory.
  */
 // Each accepted open takes ownership (setLoading below), so a catalog pick still signing drops its late result.
 const pcOpener = createPcCatalogOpener({ sign: async (href, signal) => (await loadPlanetaryComputerCatalog()).signAssetUrl(href, fetch, signal), isLoading: () => loading, openUrl: (url) => handleRemoteUrl(url), markLoaded: () => catalogPanel.markLoaded(), showError: (m) => dropZone.setError(m), onCrsRecordFailed: (err) => { if (debug) console.warn('[crs] PC catalogue EPSG record failed', err); } });
 const catalogPanel = new CatalogPanel({
-  suppressed: usageIsSuppressed(),
+  suppressed: usageIsSuppressed(), drawnAreas: () => loadDrawnSearchAreas().then((m) => m.drawnSearchAreas({ ...kmlDeps, onDrawnFrame: (look) => viewer.onDrawnFrame(look) })),
   onPickUrl: (url: string, _displayName: string, usageCategory: string) => {
     // The panel computes the counter's suffix from the record it picked,
     // so a European COPC tile is not filed as a US EPT dataset. The URL
@@ -417,7 +417,7 @@ const stage = new Stage(app, {
     // Re-throw so Stage's inline branch sees the error too.
     throw err instanceof Error ? err : new Error(message);
   }),
-  catalogPanel: catalogPanel.root,
+  catalogPanel: catalogPanel.root, onCatalogHidden: () => catalogPanel.cancel(),
   onBatchConvert: () => void openBatchConverter(),
 });
 
@@ -1144,7 +1144,7 @@ let pendingWorkflowConfig: Parameters<typeof workflowController.setConfig>[0] | 
 // One load for every caller; the next call retries a failed one.
 const ensureWorkflowConfigPanel = retryableOnce(() => loadWorkflowConfigPanel().then(({ WorkflowConfigPanel }) => {
   const panel = new WorkflowConfigPanel({ chordConflict: workflowChordConflict });
-  stage.overlay.append(panel.element);
+  document.body.append(panel.element); // over the side panels, which are on the body
   panel.onChange((cfg) => {
     workflowController.setConfig(cfg);
     persistPrefs();
@@ -1166,7 +1166,7 @@ const commandPaletteSingleton = createLazySingleton(async () => {
   const { CommandPalette } = await loadCommandPalette();
   const palette = new CommandPalette();
   palette.setActions(await ensureActionRegistry());
-  stage.overlay.append(palette.element); // mounted once its actions arrive, so a failed registry leaves nothing behind
+  document.body.append(palette.element); // over the side panels, which are on the body; mounted once its actions arrive, so a failed registry leaves nothing behind
   return palette;
 }, 'command palette', { show: showLassoToast }, buttonLazyTrigger(() => dock.dock.querySelector<HTMLButtonElement>('.olv-tool-command')));
 function openCommandPalette(): void {
@@ -1184,7 +1184,7 @@ stage.overlay.append(recommendedViewChip.element);
 const shortcutSheetSingleton = createLazySingleton(async () => {
   const [{ ShortcutSheet }, actions] = await Promise.all([loadShortcutSheet(), ensureActionRegistry()]);
   const sheet = new ShortcutSheet();
-  stage.overlay.append(sheet.element);
+  document.body.append(sheet.element); // over the side panels, which are on the body
   sheet.setActions(actions);
   return sheet;
 }, 'shortcut sheet', { show: showLassoToast });
@@ -1279,8 +1279,8 @@ const ensureActionRegistry = retryableOnce((): Promise<Action[]> => loadActionRe
   ensureWorkflowConfigPanel,
   ensureShortcutSheet: () => ensureShortcutSheet((sheet) => sheet.open()), // wrapped so a "Try again" retry opens the sheet too
   hasScan: () => viewerReady && hasScan(),
-  saveSnapshot, copyShareLink, shareBlocked: () => !dock.isEnabled('tool.share'), exportSession: saveSessionFromUser, handleFile, openScan: () => stage.promptAddDataset(), openStartControl: (kind) => stage.openStartControl(kind), exportReport: () => exportReportPdf(null), createReviewPackage: () => loadReviewPackageWiring().then((m) => m.createReviewPackage(reviewShell())), exportGroundPoints: () => loadGroundPointsWiring().then((m) => m.exportGroundPoints({ activeCloud: () => scans.activeCloud() ?? null, stableIdFor: (c) => { const id = viewer.clouds().find((v) => viewer.getCloud(v) === c); return id ? runtime.layerIdentity.stableIdFor(id) : null; }, sourceIdentity: sessionIoDeps.sourceIdentity, toast: showLassoToast })), checkpointCompare: () => void loadCheckpointWiring().then((m) => m.openCheckpointCheck({ input: () => ensureAnalysePanel().then(m.checkpointInputOf), toast: showLassoToast })), flightPath: () => void loadFlightPathWiring().then((m) => { flightPathModule = m; m.openFlightPath({ viewer, activeScanId: () => scans.activeId, crsService, toast: showLassoToast }); }), remoteImage: () => void loadImageLayerWiring().then((m) => m.openRemoteImage({ viewer, activeScanId: () => scans.activeId, crsService, inspector, toast: showLassoToast, frameBox: navWiring.frameBox })).catch(() => showLassoToast('The remote image dialog could not load. Reload the page and try again.')),
-  terrainAnalysisEntry: {
+  saveSnapshot, copyShareLink, shareBlocked: () => !dock.isEnabled('tool.share'), exportSession: saveSessionFromUser, handleFile, openScan: () => stage.promptAddDataset(), openStartControl: (kind) => stage.openStartControl(kind), exportReport: () => exportReportPdf(null), openTileIndex: () => openTileIndex(), createReviewPackage: () => loadReviewPackageWiring().then((m) => m.createReviewPackage(reviewShell())), exportGroundPoints: () => loadGroundPointsWiring().then((m) => m.exportGroundPoints({ activeCloud: () => scans.activeCloud() ?? null, stableIdFor: (c) => { const id = viewer.clouds().find((v) => viewer.getCloud(v) === c); return id ? runtime.layerIdentity.stableIdFor(id) : null; }, sourceIdentity: sessionIoDeps.sourceIdentity, toast: showLassoToast })), inspectTerrain, inspectTerrainRefusal: () => (analysePanel ? analysePanel.inspectionRefusal() : 'Run a terrain analysis first.'), checkpointCompare: () => void loadCheckpointWiring().then((m) => m.openCheckpointCheck({ input: () => ensureAnalysePanel().then(m.checkpointInputOf), toast: showLassoToast })), flightPath: () => void loadFlightPathWiring().then((m) => { flightPathModule = m; m.openFlightPath({ viewer, activeScanId: () => scans.activeId, crsService, toast: showLassoToast }); }), remoteImage: () => void loadImageLayerWiring().then((m) => m.openRemoteImage({ viewer, activeScanId: () => scans.activeId, crsService, inspector, toast: showLassoToast, frameBox: navWiring.frameBox })).catch(() => showLassoToast('The remote image dialog could not load. Reload the page and try again.')),
+  reportSeries: () => loadReportSeriesWiring().then((m) => m.openReportSeries({ getViewer: () => viewer, crsService, activeId: () => scans.activeExportTargetId(), identity: runtime.layerIdentity, savedViews: () => viewBookmarks.savedViews, displayState: captureViewState, panel: () => analysePanel, toast: showLassoToast })), referenceTerrain: () => loadReferenceTerrainWiring().then((m) => m.openReferenceTerrain({ panel: ensureAnalysePanel, crs: crsService, toast: showLassoToast })), repeatAnalysis: () => openRepeatAnalysis(), repeatAnalysisRefusal: () => repeatAnalysisRefusal(viewer), boundaryAnalysis: () => loadBoundaryWiring().then((m) => m.openBoundaryAnalysis({ getViewer: () => viewer, crsService, ...areaRunAccess, toast: showLassoToast })), terrainAnalysisEntry: {
     showAnalyseMode: () => showWorkspaceMode('analyse'), showPage: (page) => workspaceShell?.openAnalysePage(page),
     showPanel: () => ensureAnalysePanel().then((p) => { p.setVisible(true); return { hasResult: p.currentResultForProvenance() != null, held: p.currentResult() != null, otherScan: p.runIsForOtherScan() ? p.resultRef()?.filename ?? '' : null, flowInput: p.flowPulseInput(), terrainAccessInput: p.terrainAccessInput() }; }),
     run: () => terrainRunner.run(),
@@ -1371,7 +1371,7 @@ stage.addTeardown(installKeyDispatch(buildViewerKeyBindings(keyBindingDeps), key
 
 /** Helper: type-guard a string before passing to the typed Viewer setter. */
 
-const helpOverlay = createHelpOverlayLazy(stage.overlay, { getActions: () => ensureActionRegistry(), toast: { show: showLassoToast }, trigger: buttonLazyTrigger(() => dock.dock.querySelector<HTMLButtonElement>('.olv-tool-help')) }); // lazy chunk, see helpOverlayLazy.ts
+const helpOverlay = createHelpOverlayLazy(document.body, { getActions: () => ensureActionRegistry(), toast: { show: showLassoToast }, trigger: buttonLazyTrigger(() => dock.dock.querySelector<HTMLButtonElement>('.olv-tool-help')) }); // lazy chunk, see helpOverlayLazy.ts
 
 const dock = new ToolDock({
   onFrameAll: () => navWiring.callbacks.onReset(),
@@ -1404,7 +1404,7 @@ const dock = new ToolDock({
   },
   onHelp: () => helpOverlay.open(),
   onCommandPalette: openCommandPalette,
-  onClose: () => { requestCloseScan().catch(() => { closeGuard = null; showLassoToast('Could not close the scan. Try again.'); }); },
+  onClose: () => { requestCloseScan().catch(() => showLassoToast('Could not close the scan. Try again.')); },
 });
 // Start the dock hidden — the empty state shows no scan-dependent tools.
 // `setEmpty(false)` is called from every successful attach path.
@@ -1446,9 +1446,9 @@ const streamingPanel: StreamingPanel = streamingUi.panel;
 // civilProfileStats) stays out of the empty-state shell — no measurement can
 // exist before a scan opens. The mount lifecycle (single-flight lazy construct,
 // DOM hook, tracked desired-visible / geographic-notice intent, refresh) lives in
-// `measurePanelMount.ts`; the shell keeps only thin call sites through it. Its
-// deps are accessor thunks — `viewer` resolves from a lazy chunk and `exportPanel`
-// is built below, so both are read only at call time (after a scan opens).
+// `measurePanelMount.ts`. Its deps are accessor thunks: `viewer` resolves from a
+// lazy chunk and `exportPanel` is built below, so both are read only at call time.
+const areaRunAccess = { runner: () => terrainRunner, showPanel: () => { analyseExpanded = true; workspaceShell?.openAnalysePage('terrain'); return ensureAnalysePanel().then((p) => { p.setVisible(true); p.expand(); return p; }); } }; const openRepeatAnalysis = () => loadRepeatAnalysisWiring().then((m) => m.openRepeatAnalysis({ getViewer: () => viewer, crsService, ...areaRunAccess, createReviewPackage: () => loadReviewPackageWiring().then((r) => r.createReviewPackage(reviewShell())), toast: showLassoToast }));
 const measureMount = createMeasurePanelMount({
   getViewer: () => viewer,
   crsService,
@@ -1457,7 +1457,7 @@ const measureMount = createMeasurePanelMount({
   recordUsage, getScanBaseName: () => activeScanName(),
   workbenchStage: stage, placeCamera: layerService.placeCamera,
   onWorkbenchClose: () => analyseProfileVisibility.restore(),
-  areaAnalysis: { runner: () => terrainRunner, showPanel: () => { analyseExpanded = true; workspaceShell?.openAnalysePage('terrain'); return ensureAnalysePanel().then((p) => { p.setVisible(true); p.expand(); return p; }); } }, onUseAsClip: (id) => clipFlow.isolate(id), terrainFor: (m) => { const r = analysePanel?.resultRef(); const ok = !!r?.fresh && !!r.scanId && ownershipOf(m, ownershipViewOf(viewer, runtime.layerIdentity.stableIdFor, r.scanId)).kind === 'own'; return ok ? { result: r!.result, sceneUpAxis: r!.sceneUpAxis, worldOrigin: r!.worldOrigin, horizontalWkt: r!.wkt ?? null } : null; },
+  areaAnalysis: areaRunAccess, onUseAsClip: (id) => clipFlow.isolate(id), terrainFor: (m) => { const r = analysePanel?.resultRef(); const ok = !!r?.fresh && !!r.scanId && ownershipOf(m, ownershipViewOf(viewer, runtime.layerIdentity.stableIdFor, r.scanId)).kind === 'own'; return ok ? { result: r!.result, sceneUpAxis: r!.sceneUpAxis, worldOrigin: r!.worldOrigin, horizontalWkt: r!.wkt ?? null, basis: analysePanel?.currentAnalysedBasis() ?? null } : null; },
 });
 // Save the AnalysePanel's visibility when a profile hides it, and restore that
 // exact state on the workbench close (kind-change fires on open, not on close).
@@ -1548,7 +1548,7 @@ function newAnalysePanel(
     // Same cached-core rebuild, generalised with the contour shape-style picker so
     // an export reflects the user's chosen interval AND line shape.
     buildResultForExport: (opts) => terrainRunner.buildResultForExport(opts),
-    getExportBasename: analysedScanName, getAnnotations: (scanId) => sheetAnnotations(viewer, ownershipViewOf(viewer, runtime.layerIdentity.stableIdFor, scanId)), getSheetMeasurements: (scanId) => sheetMeasurements(viewer, ownershipViewOf(viewer, runtime.layerIdentity.stableIdFor, scanId)), getActiveScanId: () => scans.activeExportTargetId(), getFeatureCloud: (id) => viewer.getCloud(id) ?? null, getStreamClassProvenance: (id) => (viewer.streamingCloud?.id === id ? 'source' : undefined), activeClassificationEpoch: () => { const id = scans.activeId; return id ? viewer.classificationEpoch(id) : 0; }, crsRevision: () => crsService.crsRevision(), classificationEpochOf: (id) => viewer.classificationEpoch(id), activeClassCodeChanges: () => (scans.activeId ? viewer.classCodeChanges(scans.activeId) : 0), classCodeChangesOf: (id) => viewer.classCodeChanges(id), clipKey: () => terrainRunner.clipKey(), onStaleChange: () => { terrainRunner.refreshDatasetStory(analysePanel); exportPanel.refresh(); processStudio.refresh(); }, onAnalyseClipBox: () => void loadAreaAnalysis().then(({ analyseClipBox }) => analyseClipBox({ getViewer: () => viewer, crsService, runner: () => terrainRunner, showPanel: () => ensureAnalysePanel(), toast: showLassoToast })).catch(() => showLassoToast('The clip box analysis could not load. Reload the page and try again.')), getDerivedLayerHost: () => viewer.derivedLayerHost(), getScanPickTarget: () => ({ viewer, canvas: stage.canvas }),
+    getExportBasename: analysedScanName, getAnnotations: (scanId) => sheetAnnotations(viewer, ownershipViewOf(viewer, runtime.layerIdentity.stableIdFor, scanId)), getSheetMeasurements: (scanId) => sheetMeasurements(viewer, ownershipViewOf(viewer, runtime.layerIdentity.stableIdFor, scanId)), getActiveScanId: () => scans.activeExportTargetId(), getFeatureCloud: (id) => viewer.getCloud(id) ?? null, getStreamClassProvenance: (id) => (viewer.streamingCloud?.id === id ? 'source' : undefined), activeClassificationEpoch: () => { const id = scans.activeId; return id ? viewer.classificationEpoch(id) : 0; }, crsRevision: () => crsService.crsRevision(), classificationEpochOf: (id) => viewer.classificationEpoch(id), activeClassCodeChanges: () => (scans.activeId ? viewer.classCodeChanges(scans.activeId) : 0), classCodeChangesOf: (id) => viewer.classCodeChanges(id), clipKey: () => terrainRunner.clipKey(), onStaleChange: () => { terrainRunner.refreshDatasetStory(analysePanel); exportPanel.refresh(); processStudio.refresh(); }, onInspectTerrain: inspectTerrain, onAnalyseClipBox: () => void loadAreaAnalysis().then(({ analyseClipBox }) => analyseClipBox({ getViewer: () => viewer, crsService, runner: () => terrainRunner, showPanel: () => ensureAnalysePanel(), toast: showLassoToast })).catch(() => showLassoToast('The clip box analysis could not load. Reload the page and try again.')), getDerivedLayerHost: () => viewer.derivedLayerHost(), getScanPickTarget: () => ({ viewer, canvas: stage.canvas }),
     // Terrain Intelligence Report (v0.4.5): hand the report the Inspector
     // card's CURRENT Dataset Intelligence summary so the PDF's bucket labels
     // are the card's own strings (null when the card is empty — the report
@@ -1704,7 +1704,7 @@ const processStudio = createProcessStudioFromShell({
   crsService, classLegend: classLegendPanel,
   resolveLayerCrs: (name, detected, identity) => crsService.resolveFor({ name, detected: detected ?? undefined, source: 'las-vlr', identity }),
   soloLayer: (id) => { layerService.soloOnly(id); showLassoToast('Only the active layer is showing. Turn the others back on in the Data tab.'); }, soloAvailable: () => layerService.buildLayerInfos().filter((i) => i.visible).length > 1, classifyScan: () => { void runDeriveClassification(); },
-  focusCrs: () => { inspector.focusCrsOverride(); }, focusLayers: () => { inspector.focusLayers(); }, addDataset: () => { stage.promptAddDataset(); }, runIsForOtherScan: () => analysePanel?.runIsForOtherScan() === true, runIsStale: () => analysePanel?.runIsStale() === true, runNoContourReason: () => analysePanel?.runNoContourReason() ?? null,
+  focusCrs: () => { inspector.focusCrsOverride(); }, focusLayers: () => { inspector.focusLayers(); }, addDataset: () => { stage.promptAddDataset(); }, runIsForOtherScan: () => analysePanel?.runIsForOtherScan() === true, runIsStale: () => analysePanel?.runIsStale() === true, repeatAnalysis: () => { openRepeatAnalysis().catch(() => showLassoToast('Repeat analysis could not be loaded. Try again.')); }, runNoContourReason: () => analysePanel?.runNoContourReason() ?? null,
 });
 
 // Manual classification-edit panel — lazy-loaded below the legend on first
@@ -2632,7 +2632,7 @@ void viewerLoaded.then(() => {
   });
 });
 
-const dropZone = new DropZone(document.body, (file) => handleFile(file), prewarmLoaders);
+const dropZone = new DropZone(document.body, (file) => handleFile(file), prewarmLoaders, (files, folders) => void openTileIndex(files, folders));
 stage.overlay.append(dropZone.toast);
 
 // The Playwright seam under `?test=1`. `__OLV_TEST_SEAM__` (vite.config.ts) is
@@ -3145,7 +3145,7 @@ async function importSession(file: File, opts: { skipScanConfirm?: boolean; reap
  */
 const openScanDeps: OpenScanDeps = {
   get viewerReady() { return ensureViewer(); },
-  getViewer: () => viewer, openReviewPackage: (f) => loadReviewPackageWiring().then((m) => m.openReviewPackageFile(f, reviewShell())), openImageLayer: (f) => loadImageLayerWiring().then((m) => m.imageLayers({ viewer, activeScanId: () => scans.activeId, crsService, inspector, toast: showLassoToast, frameBox: navWiring.frameBox }).open(f)),
+  getViewer: () => viewer, openReviewPackage: (f) => loadReviewPackageWiring().then((m) => m.openReviewPackageFile(f, reviewShell())), openTileIndex: (f) => openTileIndex([f]), openImageLayer: (f) => loadImageLayerWiring().then((m) => m.imageLayers({ viewer, activeScanId: () => scans.activeId, crsService, inspector, toast: showLassoToast, frameBox: navWiring.frameBox }).open(f)),
   importSession, restoreHeldWork: (v) => loadSessionIo().then((m) => m.restoreHeldSessionWork(sessionIoDeps, runtime.layerIdentity.stableIdFor(v))).catch(() => 0),
   isLoading: () => loading,
   setLoading: (v) => { loading = v; if (v) pcOpener.claimOpen(); },
@@ -3195,7 +3195,7 @@ const openScanDeps: OpenScanDeps = {
 };
 
 /** Load a File in place: the rail keeps its mode; the load status shows on the stage. */
-function handleFile(file: File): Promise<void> { return openScan(file, openScanDeps); } function reviewShell() { return { get viewer() { return viewer; }, imageLayer: { held: () => loadImageLayerWiring().then((m) => m.heldImageLayers()), remote: () => loadImageLayerWiring().then((m) => m.heldRemoteImageLayers()), open: (f: File, o: number) => loadImageLayerWiring().then((m) => m.imageLayers({ viewer, activeScanId: () => scans.activeId, crsService, inspector, toast: showLassoToast, frameBox: navWiring.frameBox }).open(f, o)) }, stableIdFor: (v: string) => runtime.layerIdentity.stableIdFor(v), sourceIdentity: sessionIoDeps.sourceIdentity, toast: showLassoToast, applyView, handleFile, importSession: (f: File) => importSession(f), heldComparison: () => inspector.compareDifference.current(), setBusy: (t: string | null) => dropZone.setProgress(t), measurementFigure: (id: string) => loadMeasurementExportActions().then((m) => m.collectMeasurementFindings(measurementExportActionDeps(viewer), id)), report: (deliver: (b: Blob, n: string) => void) => loadReportEngine().then((e) => runGenerateReportPdf(e.DEFAULT_TEMPLATE_ID, reportExportDeps, deliver)), sessionJson: async (): Promise<string | { refused: string }> => { const refused = sessionSaveRefusal({ hasScan: !!scans.activeExportTargetId(), heldWork: !!heldSessionWork(), savedViews: viewBookmarks.savedViews.length }); if (refused) return { refused }; await sessionIoDeps.sourceIdentity?.hashForSave().catch(() => null); const m = await loadSessionSaveModules(); return m.serializeActiveSession(m, { ...sessionSnapshotDeps, classChanges: true }); } }; }
+function handleFile(file: File): Promise<void> { return openScan(file, openScanDeps); } function openTileIndex(files?: readonly File[], folders?: number): Promise<void> { return loadTileIndexWiring().then((m) => m.tileIndex({ isLoading: () => loading, hasScan, closeScan: requestCloseScan, handleFile, get viewer() { return viewer; }, toast: showLassoToast }).open(files, folders)); } function inspectTerrain(): void { void loadTerrainInspectionWiring().then((m) => m.openTerrainInspection({ panel: ensureAnalysePanel, viewer, toast: showLassoToast, openClipBox: () => workspaceShell?.openToolPage('clip') })).catch(() => showLassoToast('The terrain inspection could not load. Reload the page and try again.')); } function reviewShell() { return { get viewer() { return viewer; }, imageLayer: { held: () => loadImageLayerWiring().then((m) => m.heldImageLayers()), remote: () => loadImageLayerWiring().then((m) => m.heldRemoteImageLayers()), open: (f: File, o: number) => loadImageLayerWiring().then((m) => m.imageLayers({ viewer, activeScanId: () => scans.activeId, crsService, inspector, toast: showLassoToast, frameBox: navWiring.frameBox }).open(f, o)) }, stableIdFor: (v: string) => runtime.layerIdentity.stableIdFor(v), sourceIdentity: sessionIoDeps.sourceIdentity, toast: showLassoToast, applyView, handleFile, importSession: (f: File) => importSession(f), heldComparison: () => inspector.compareDifference.current(), setBusy: (t: string | null) => dropZone.setProgress(t), measurementFigure: (id: string) => loadMeasurementExportActions().then((m) => m.collectMeasurementFindings(measurementExportActionDeps(viewer), id)), report: (deliver: (b: Blob, n: string) => void) => loadReportEngine().then((e) => runGenerateReportPdf(e.DEFAULT_TEMPLATE_ID, reportExportDeps, deliver)), sessionJson: async (): Promise<string | { refused: string }> => { const refused = sessionSaveRefusal({ hasScan: !!scans.activeExportTargetId(), heldWork: !!heldSessionWork(), savedViews: viewBookmarks.savedViews.length }); if (refused) return { refused }; await sessionIoDeps.sourceIdentity?.hashForSave().catch(() => null); const m = await loadSessionSaveModules(); return m.serializeActiveSession(m, { ...sessionSnapshotDeps, classChanges: true }); } }; }
 
 /**
  * Remote / streaming opens — thin callers over the extracted
@@ -3222,7 +3222,7 @@ const openStreamingDeps: OpenStreamingDeps = {
   getCopcDecoder: () => copcDecoder,
   setCopcDecoder: (d) => { copcDecoder = d; },
   getEptLaszipDecoder: () => eptLaszipDecoder,
-  setEptLaszipDecoder: (d) => { eptLaszipDecoder = d; },
+  setEptLaszipDecoder: (d) => { eptLaszipDecoder = d; }, ownForPage: (label, dispose) => { runtime.lifetime.register(dispose, label); },
   getStreamingQuality: () => streamingUi.quality(),
   setLastStreamingReportCloud: (c) => { lastStreamingReportCloud = c; processStudio.refresh(); },
   debug,
@@ -3664,7 +3664,7 @@ function closeScan(): void { // the guarded entry is requestCloseScan
   layers.solo = null; recovery?.clear();
   resetToEmptyState();
 }
-const requestReplace = (req: import('./app/discardGuard').ReplaceRequest): Promise<import('./app/discardGuard').ReplaceOutcome> => loadDiscardGuard().then((m) => m.requestReplace(req, { work: discardableWork, saveSession: exportSession, snapshot: async () => (await recovery?.snapshotNow()) === true, notify: showLassoToast })); let closeGuard: Promise<() => Promise<boolean>> | null = null; const requestCloseScan = (): Promise<boolean> => (closeGuard ??= loadCloseScanGuard().then((m) => m.createCloseScanGuard({ close: closeScan, saveSession: exportSession, onSaveFailed: () => showLassoToast('Session not saved. The scan is still open.'), notify: showLassoToast, work: discardableWork }))).then((g) => g());
+const requestReplace = (req: import('./app/discardGuard').ReplaceRequest): Promise<import('./app/discardGuard').ReplaceOutcome> => loadDiscardGuard().then((m) => m.requestReplace(req, { work: discardableWork, saveSession: exportSession, snapshot: async () => (await recovery?.snapshotNow()) === true, notify: showLassoToast })); let closeGuard: Promise<(still?: () => Promise<boolean>) => Promise<boolean>> | null = null; const requestCloseScan = (still?: () => Promise<boolean>): Promise<boolean> => { closeGuard ??= loadCloseScanGuard().then((m) => m.createCloseScanGuard({ close: closeScan, saveSession: exportSession, onSaveFailed: () => showLassoToast('Session not saved. The scan is still open.'), notify: showLassoToast, work: discardableWork })); return closeGuard.then((g) => g(still)).catch((e: unknown) => { closeGuard = null; throw e; }); };
 function discardableWork() {
   return ({ measurements: viewerReady ? viewer.measure.getMeasurements().length : 0, annotations: viewerReady ? viewer.annotate.getAnnotations().length : 0, views: viewBookmarks.savedViews.length, ...staticClassEditWork(viewer), results: workspaceShell?.readyResultCount() ?? 0, draft: viewerReady && viewer.annotate.hasUnsavedEdit });
 }

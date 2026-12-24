@@ -238,7 +238,8 @@ export function spectralLossFacts(
   }
   // LAS 1.2, PLY and OBJ cannot mark a missing colour: the whole file is written without colour.
   const noColour = held.colourMissing ?? source?.colourMissing ?? 0;
-  const colourFormat = las12 ? 'LAS 1.2' : target === 'ply' || target === 'obj' ? target.toUpperCase() : null;
+  const meshFormat = target === 'ply' || target === 'obj' ? target.toUpperCase() : null;
+  const colourFormat = las12 ? 'LAS 1.2' : meshFormat;
   if (noColour > 0 && colourFormat) {
     add('spectral.rgb.omitted', 'all', `colour is left out of the whole file because ${pointsText(noColour)} ${noColour === 1 ? 'has' : 'have'} no colour measurement, which ${colourFormat} cannot mark (LAS 1.4, XYZ and CSV can)`);
   }

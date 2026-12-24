@@ -140,3 +140,20 @@ describe('results belong to the place searched', () => {
     expect(s.rowText()).toEqual([expect.stringContaining('Extent only, unverified'), expect.not.stringContaining('unverified')]);
   });
 });
+
+describe('the area search section', () => {
+  it('comes after the point search, says where it searches, and starts closed and empty', async () => {
+    const { root } = await makePanel();
+    const sections = root.allByClass('olv-empty-formats');
+    expect(sections).toHaveLength(2);
+    expect(sections[1]!.children[0]!.ownText).toBe('Find surveys for this area (US only: Planetary Computer)');
+    expect(sections[1]!.children[1]!.attrs['role']).toBe('status');
+    expect(sections[1]!.children[1]!.ownText).toBe('');
+  });
+
+  it('is absent when the page makes no provider requests', async () => {
+    const { CatalogPanel } = await import('../src/ui/CatalogPanel');
+    const root = new CatalogPanel({ onPickUrl: () => {}, suppressed: true }).root as unknown as FakeEl;
+    expect(root.allByClass('olv-area-search-disclosure')).toHaveLength(0);
+  });
+});

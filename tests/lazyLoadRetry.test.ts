@@ -141,10 +141,10 @@ describe('main.ts lazy loaders', () => {
     expect(start).toBeGreaterThan(-1);
     const build = MAIN.slice(start, MAIN.indexOf('return palette;', start));
     const setActions = build.indexOf('palette.setActions(await ensureActionRegistry());');
-    const mount = build.indexOf('stage.overlay.append(palette.element);');
+    const mount = build.indexOf('document.body.append(palette.element);');
     expect(setActions).toBeGreaterThan(-1);
     // A registry that fails to build throws before the append, so a failed
-    // attempt leaves no palette element behind in the overlay.
+    // attempt leaves no palette element behind on the page.
     expect(mount).toBeGreaterThan(setActions);
   });
 });

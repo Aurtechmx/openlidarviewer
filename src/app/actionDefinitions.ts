@@ -62,15 +62,23 @@ export interface ActionRegistryDeps {
   exportSession: () => unknown;
   handleFile: (file: File) => unknown;
   openScan: () => void;
-  /** Show the start screen's Open from URL field or public dataset picker. */
-  openStartControl: (kind: 'url' | 'catalog') => void;
+  /** Show the start screen's Open from URL field or public dataset picker, or the picker's area search. */
+  openStartControl: (kind: 'url' | 'catalog' | 'area') => void;
   exportReport: () => void | Promise<void>;
+  openTileIndex?: () => unknown;
   createReviewPackage?: () => unknown;
   exportGroundPoints?: () => unknown;
+  reportSeries?: () => unknown;
   checkpointCompare?: () => void;
+  inspectTerrain?: () => void;
+  inspectTerrainRefusal?: () => string | null;
+  referenceTerrain?: () => Promise<void>;
   flightPath?: () => void;
   /** Ask for the web address of an image layer. */
   remoteImage?: () => void;
+  boundaryAnalysis?: () => Promise<void>;
+  repeatAnalysis?: () => Promise<void>;
+  repeatAnalysisRefusal?: () => string | null;
   terrainAnalysisEntry: TerrainAnalysisEntryDeps;
   observatoryEntry: ObservatoryEntryDeps;
   runFillUnclassified: () => Promise<void>;
@@ -140,8 +148,12 @@ export function buildActionRegistry(deps: ActionRegistryDeps): Action[] {
     showLassoToast: { show: deps.showLassoToast },
     hasScan: deps.hasScan,
     ...(deps.checkpointCompare ? { checkpointCompare: deps.checkpointCompare } : {}),
+    ...(deps.inspectTerrain ? { inspectTerrain: deps.inspectTerrain, inspectTerrainRefusal: deps.inspectTerrainRefusal } : {}),
+    ...(deps.referenceTerrain ? { referenceTerrain: deps.referenceTerrain } : {}),
     ...(deps.flightPath ? { flightPath: deps.flightPath } : {}),
     ...(deps.remoteImage ? { remoteImage: deps.remoteImage } : {}),
+    ...(deps.boundaryAnalysis ? { boundaryAnalysis: deps.boundaryAnalysis } : {}),
+    ...(deps.repeatAnalysis ? { repeatAnalysis: deps.repeatAnalysis, repeatAnalysisRefusal: deps.repeatAnalysisRefusal } : {}),
   });
   const exports_ = contributeExportActions({
     saveSnapshot: deps.saveSnapshot,
@@ -152,7 +164,9 @@ export function buildActionRegistry(deps: ActionRegistryDeps): Action[] {
     openScan: deps.openScan,
     openStartControl: deps.openStartControl,
     exportReport: deps.exportReport,
+    ...(deps.openTileIndex ? { openTileIndex: deps.openTileIndex } : {}),
     ...(deps.createReviewPackage ? { createReviewPackage: deps.createReviewPackage } : {}),
+    ...(deps.reportSeries ? { reportSeries: deps.reportSeries } : {}),
     ...(deps.exportGroundPoints ? { exportGroundPoints: deps.exportGroundPoints } : {}),
     buildCurrentStoryInputs: deps.buildCurrentStoryInputs,
     showLassoToast: deps.showLassoToast,
