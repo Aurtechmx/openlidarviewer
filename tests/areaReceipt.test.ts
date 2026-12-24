@@ -30,6 +30,7 @@ import { boundaryText, readBoundary } from './helpers/boundaryGeoJson';
 import { POLYGON, buildStockpileCopc, rawChunkDecoder } from './fixtures/copc/stockpileCopc';
 import type { ChunkDecoder } from '../src/io/copc/copcChunkDecode';
 import type { Measurement } from '../src/render/measure/types';
+import { TERRAIN_RUN_TIMEOUT_MS } from './helpers/terrainRunTimeout';
 
 vi.mock('../src/ui/DerivedLayersList', () => ({ createDerivedLayersList: () => ({ element: {} }) }));
 beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); });
@@ -106,7 +107,7 @@ const pack = (result: AnalyseContoursResult, o: object = {}): Uint8Array => buil
 } as never);
 const text = (zip: Uint8Array, name: string): string => new TextDecoder().decode(extractEntry(zip, name)!);
 
-describe('the area receipt', { timeout: 60_000 }, () => {
+describe('the area receipt', { timeout: TERRAIN_RUN_TIMEOUT_MS }, () => {
   it('states what was read and how, and is bound by the passport and the checksum list', async () => {
     const { run, result, cloud } = await analysed();
     const zip = pack(result, { digests: { sourceSha256: 'a'.repeat(64), sourceSha256Note: null, crsOrigin: null } });
@@ -343,7 +344,7 @@ describe('the area receipt', { timeout: 60_000 }, () => {
   });
 });
 
-describe('sensitivity of a drawn area', { timeout: 120_000 }, () => {
+describe('sensitivity of a drawn area', { timeout: TERRAIN_RUN_TIMEOUT_MS }, () => {
   it('reads the same points once more, runs the members and writes the two-band raster', async () => {
     const { result, cloud } = await analysed();
     const reads = vi.spyOn(cloud.source, 'readNodeChunk');

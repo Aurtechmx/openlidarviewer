@@ -487,8 +487,8 @@ jobs:
     needs: verify
     # Three shards, each a third of the test files. The whole suite takes over
     # 90 minutes under instrumentation on one runner; the longest shard takes
-    # about 40, with a single file (the watershed report PDF) at over 20.
-    timeout-minutes: 75
+    # 31 to 63, with a single file (the watershed report PDF) at over 20.
+    timeout-minutes: 110
     strategy:
       fail-fast: false
       matrix:
