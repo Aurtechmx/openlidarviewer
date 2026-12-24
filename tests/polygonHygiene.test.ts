@@ -310,10 +310,15 @@ describe('firstConflictingEdges: which two edges meet', () => {
     expect(crossing).toBeLessThan(400);
   });
 
-  it('checks a simple ring of 10,000 vertices without a long wait', () => {
-    const ring = Array.from({ length: 10_000 }, (_, i) => ({ x: 300 * Math.cos((i * Math.PI) / 5000), y: 200 * Math.sin((i * Math.PI) / 5000) }));
-    const start = performance.now();
+  it('passes over a pair of edges that lie apart on the box test alone', () => {
+    const n = 1000;
+    let reads = 0;
+    const ring = Array.from({ length: n }, (_, i) => {
+      const x = 300 * Math.cos((i * 2 * Math.PI) / n), y = 200 * Math.sin((i * 2 * Math.PI) / n);
+      return { get x() { reads++; return x; }, get y() { reads++; return y; } };
+    });
     expect(firstConflictingEdges(ring)).toBeNull();
-    expect(performance.now() - start).toBeLessThan(3000);
+    // The box test reads each coordinate of an edge's two ends at most twice. Comparing the edges takes about 40 reads.
+    expect(reads / ((n * (n - 1)) / 2)).toBeLessThan(8);
   });
 });

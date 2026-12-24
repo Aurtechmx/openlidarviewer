@@ -14,6 +14,7 @@ import { computeTerrainCore } from '../src/terrain/contour/analyseContours';
 import { HttpRangeSource } from '../src/io/range/HttpRangeSource';
 import { StreamingPointCloud } from '../src/render/streaming/StreamingPointCloud';
 import { AREA_STEP, checkpointCsvFor, COMPARE_STEP, groundClassBytes, makeScene, openScene, planScene, recipeFile, reviewStepOf, sceneCrs, sceneHost, sceneViewer, terrainPanel, type Scene } from './helpers/repeatScene';
+import { TERRAIN_RUN_TIMEOUT_MS } from './helpers/terrainRunTimeout';
 
 vi.mock('../src/ui/DerivedLayersList', () => ({ createDerivedLayersList: () => ({ element: {} }) }));
 beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); });
@@ -23,7 +24,7 @@ let whole: Scene;
 beforeAll(async () => {
   scene = await makeScene();
   whole = await makeScene({ wholeFile: true });
-}, 60_000);
+}, TERRAIN_RUN_TIMEOUT_MS);
 
 const quiet = { line: () => {} };
 const states = (r: AnalysisRunRecord): string[] => r.steps.map((s) => s.state);
@@ -190,7 +191,7 @@ describe('binding', () => {
   });
 });
 
-describe('a run', { timeout: 60_000 }, () => {
+describe('a run', { timeout: TERRAIN_RUN_TIMEOUT_MS }, () => {
   it('repeats the same receipt twice with the same record, checks, support, heights and checkpoint populations', async () => {
     const csv = checkpointCsvFor(whole, 25);
     const once = async () => {
@@ -327,7 +328,7 @@ describe('a run', { timeout: 60_000 }, () => {
   });
 });
 
-describe('a run that does not repeat', { timeout: 60_000 }, () => {
+describe('a run that does not repeat', { timeout: TERRAIN_RUN_TIMEOUT_MS }, () => {
   const steps = [AREA_STEP, COMPARE_STEP, reviewStepOf(true)];
   const attempt = async (s: Scene, receipt: AreaReceipt, over: Partial<RecipeHost> = {}, viewer = sceneViewer(s.cloud)) => {
     const host = sceneHost(viewer, over);
@@ -480,7 +481,7 @@ describe('a run that does not repeat', { timeout: 60_000 }, () => {
   });
 });
 
-describe('a run that is stopped', { timeout: 60_000 }, () => {
+describe('a run that is stopped', { timeout: TERRAIN_RUN_TIMEOUT_MS }, () => {
   const steps = [AREA_STEP, COMPARE_STEP, reviewStepOf(true)];
   const started = async () => {
     const cloud = await openScene(scene.bytes);
@@ -545,7 +546,7 @@ describe('a run that is stopped', { timeout: 60_000 }, () => {
   });
 });
 
-describe('using the repeated terrain', { timeout: 60_000 }, () => {
+describe('using the repeated terrain', { timeout: TERRAIN_RUN_TIMEOUT_MS }, () => {
   const heldRun = async (landing?: (panel: ReturnType<typeof terrainPanel>) => RecipeHost['land']) => {
     const cloud = await openScene(scene.bytes);
     const crs = sceneCrs();

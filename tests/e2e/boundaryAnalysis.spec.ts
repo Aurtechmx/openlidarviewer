@@ -9,9 +9,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { isDeepStrictEqual } from 'node:util';
 import { COPC_FIXTURE } from './streamingFixtures';
-import { dropTinyLas } from './helpers';
+import { dropTinyLas, waitForCameraSettled } from './helpers';
 import { boundaryText } from '../helpers/boundaryGeoJson';
 import { multiNodeCopc, recordsInBox } from '../helpers/multiNodeCopc';
 
@@ -65,10 +64,15 @@ const reads = (page: Page) => page.evaluate(() => (window as unknown as { reads:
 const held = (page: Page) => page.waitForFunction(() => typeof (window as unknown as { releaseRead?: () => void }).releaseRead === 'function');
 const release = (page: Page) => page.evaluate(() => (window as unknown as { releaseRead: () => void }).releaseRead());
 
-/** What a boundary file must leave alone: the scan's name, the camera and the measurements. */
+/**
+ * What a boundary file must leave alone: the scan's name, the camera and the
+ * measurements. The orbit controls rewrite the camera position at every frame,
+ * so positions are read to a billionth of a unit.
+ */
 const sceneState = (page: Page) => page.evaluate(() => {
   const api = (window as unknown as { __OLV_TEST_API__: { getCameraPose: () => unknown; getMeasurementCount: () => number } }).__OLV_TEST_API__;
-  return { title: document.title, pose: api.getCameraPose(), measurements: api.getMeasurementCount() };
+  const rounded = JSON.stringify(api.getCameraPose(), (_key, v: unknown) => (typeof v === 'number' ? Math.round(v * 1e9) / 1e9 : v));
+  return { title: document.title, pose: rounded, measurements: api.getMeasurementCount() };
 });
 type Pose = { position: number[]; target: number[] };
 const poseNow = (page: Page): Promise<Pose> => page.evaluate(() => (window as unknown as { __OLV_TEST_API__: { getCameraPose: () => Pose } }).__OLV_TEST_API__.getCameraPose());
@@ -85,7 +89,7 @@ async function pan(page: Page): Promise<void> {
       expect(Math.hypot(...now[k].map((v, i) => v - wanted[k][i]!))).toBeLessThan(step / 100);
       expect(Math.hypot(...now[k].map((v, i) => v - before[k][i]!))).toBeGreaterThan(step);
     }
-  }).toPass({ timeout: 10_000 });
+  }).toPass({ timeout: 30_000 });
 }
 
 /** Per-node control of reads of the open file, by where the node's chunk starts. Set up before the page loads. */
@@ -130,15 +134,10 @@ async function dropOn(page: Page, selector: string, files: ReadonlyArray<ReturnT
   return marked;
 }
 
-/** The state once the camera's opening glide has ended: two readings half a second apart are equal. */
+/** The state once the camera's opening glide has ended. */
 async function settledState(page: Page): Promise<Awaited<ReturnType<typeof sceneState>>> {
-  let last: Awaited<ReturnType<typeof sceneState>> | null = null;
-  await expect.poll(async () => {
-    const earlier = last;
-    last = await sceneState(page);
-    return isDeepStrictEqual(last, earlier);
-  }, { intervals: [500], timeout: 15_000 }).toBe(true);
-  return last!;
+  await waitForCameraSettled(page);
+  return sceneState(page);
 }
 
 test.describe('Analyse by boundary', () => {
@@ -213,35 +212,38 @@ test.describe('Analyse by boundary', () => {
   });
 
   test('gives the same figures on a file of many nodes, whatever part of it the display holds', async ({ page }) => {
+    // Three terrain runs pass 90 s together where the page is drawn in software.
+    test.setTimeout(420_000);
     const scan = await multiNodeCopc();
     const square = [500_838.5, 4_649_838.5, 45] as const;
     const inside = recordsInBox(scan.records, square);
     const withheld = inside.filter((r) => r.withheld).length;
-    // Two of the nodes with the most points inside stay out of the display.
-    const missing = ['2-1-1-0', '2-2-2-0'].map((id) => scan.offsets.get(id)!);
+    // The display never gets one of the nodes with the most points inside. One
+    // held read leaves a slot free: on slow frames only two nodes load at once.
+    const missing = scan.offsets.get('2-1-1-0')!;
     await controlNodes(page);
     await page.goto('/?test=1');
-    await setNodes(page, { hold: missing });
+    await setNodes(page, { hold: [missing] });
     await page.locator('.olv-file-input').first().setInputFiles(scan.file);
     const panel = page.locator('.olv-streaming-panel');
-    await expect(panel).toContainText('19 / 21 requested nodes resident', { timeout: 30_000 });
-    // Reads that start later go through; the two the display waits for stay held.
+    await expect(panel).toContainText('20 / 21 requested nodes resident', { timeout: 90_000 });
+    // Reads that start later go through; the one the display waits for stays held.
     await setNodes(page, { hold: [] });
     await openDialog(page);
     await choose(page, geojson(boundaryText(box(...square), 32613, 'Cone')));
     await expect(status(page)).toContainText('Cone is ready to run');
     const run = async (): Promise<string> => {
       await button(page, 'Run analysis').click();
-      await expect(status(page)).toHaveText('Cone is analysed. Its terrain is on the Analyse panel.', { timeout: 60_000 });
+      await expect(status(page)).toHaveText('Cone is analysed. Its terrain is on the Analyse panel.', { timeout: 120_000 });
       return figures(page);
     };
     const first = await run();
-    await expect(panel).toContainText('19 / 21 requested nodes resident');
+    await expect(panel).toContainText('20 / 21 requested nodes resident');
     const counts = `Read from the source inside Cone: ${inside.length.toLocaleString('en-US')} points, ${(inside.length - withheld).toLocaleString('en-US')} used, ${withheld} Withheld left out`;
     await expect(page.locator('.olv-analyse-status')).toContainText(counts);
 
     await setNodes(page, { release: true });
-    await expect(panel).toContainText('21 / 21 requested nodes resident', { timeout: 30_000 });
+    await expect(panel).toContainText('21 / 21 requested nodes resident', { timeout: 90_000 });
     expect(await run()).toBe(first);
 
     await watchReads(page, true);
@@ -249,12 +251,13 @@ test.describe('Analyse by boundary', () => {
     await held(page);
     await pan(page);
     await release(page);
-    await expect(status(page)).toHaveText('Cone is analysed. Its terrain is on the Analyse panel.', { timeout: 60_000 });
+    await expect(status(page)).toHaveText('Cone is analysed. Its terrain is on the Analyse panel.', { timeout: 120_000 });
     expect(await figures(page)).toBe(first);
     await expect(page.locator('.olv-analyse-status')).toContainText(counts);
   });
 
   test('a node that cannot be read gives a partial summary that names it, and a later run a complete one', async ({ page }) => {
+    test.setTimeout(300_000);
     const scan = await multiNodeCopc();
     await controlNodes(page);
     await openScan(page, scan.file);
@@ -263,14 +266,14 @@ test.describe('Analyse by boundary', () => {
     await expect(status(page)).toContainText('Cone is ready to run');
     await setNodes(page, { fail: [scan.offsets.get('2-1-1-0')!] });
     await button(page, 'Run analysis').click();
-    await expect(status(page)).toHaveText('Cone is analysed in part: some of the scan could not be read. The summary covers only what was read.', { timeout: 60_000 });
+    await expect(status(page)).toHaveText('Cone is analysed in part: some of the scan could not be read. The summary covers only what was read.', { timeout: 120_000 });
     await expect(dialog(page).getByRole('heading', { name: 'Partial summary' })).toBeVisible();
     await expect(dialog(page).getByRole('list', { name: 'Parts of the scan that were not read' }).getByRole('listitem')).toHaveText(['node 2-1-1-0 could not be read: disk error']);
     await expect(dialog(page)).toContainText(/\d+ of the \d+ nodes this boundary needs were read/);
     const partial = await figures(page);
     await setNodes(page, { fail: [] });
     await button(page, 'Run analysis').click();
-    await expect(status(page)).toHaveText('Cone is analysed. Its terrain is on the Analyse panel.', { timeout: 60_000 });
+    await expect(status(page)).toHaveText('Cone is analysed. Its terrain is on the Analyse panel.', { timeout: 120_000 });
     await expect(dialog(page).getByRole('list', { name: 'Parts of the scan that were not read' })).toHaveCount(0);
     expect(await figures(page)).not.toBe(partial);
   });

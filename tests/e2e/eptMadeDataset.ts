@@ -5,7 +5,7 @@
  * `benchmarks/fixtures/eptBinaryTile.ts`. The tiles under the root can be held
  * back and let through in step with a script.
  */
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 import { BENCH_SCHEMA, BENCH_STRIDE } from '../../benchmarks/fixtures/eptBinaryTile';
 
 const ORIGIN = 'https://fixtures.olv.example';
@@ -60,8 +60,8 @@ function makeTile(key: string, points: number): Buffer {
 /** Make the dataset once; serve it to any number of pages with {@link serveMadeEpt}. */
 export function makeEpt(pointsPerTile: number, depth: 1 | 2): MadeEpt & {
   readonly files: ReadonlyMap<string, Buffer>;
-  /** Resolves when the tile file `name` may be answered. */
-  turn(name: string): Promise<void>;
+  /** Resolves when the tile file `name` may be answered. A request that `gone` reports as given up takes no turn. */
+  turn(name: string, gone?: () => boolean): Promise<void>;
 } {
   const nodes: string[] = [];
   for (let d = 0; d <= depth; d++) {
@@ -82,31 +82,39 @@ export function makeEpt(pointsPerTile: number, depth: 1 | 2): MadeEpt & {
   ]);
   const served = { bytes: 0, tiles: 0, names: [] as string[] };
   let free = Infinity;
-  const waiting: (() => void)[] = [];
+  const waiting: { go: () => void; gone: () => boolean }[] = [];
   const release = (count = Infinity): void => {
     free += count;
-    while (free > 0 && waiting.length > 0) { free--; waiting.shift()!(); }
+    while (free > 0 && waiting.length > 0) {
+      const { go, gone } = waiting.shift()!;
+      if (!gone()) free--;
+      go();
+    }
   };
   return {
     url: `${ORIGIN}${BASE}ept.json`, nodes, points, served, files, release,
     reset: () => { served.bytes = 0; served.tiles = 0; served.names = []; waiting.length = 0; free = Infinity; },
     hold: () => { free = 0; },
-    turn: (name) => {
+    turn: (name, gone = () => false) => {
       if (name === `ept-data/${nodes[0]}.bin`) return Promise.resolve();
       if (free > 0) { free--; return Promise.resolve(); }
-      return new Promise((resolve) => { waiting.push(resolve); });
+      return new Promise((go) => { waiting.push({ go, gone }); });
     },
   };
 }
 
 export async function serveMadeEpt(page: Page, ept: ReturnType<typeof makeEpt>): Promise<void> {
+  const failed = new Set<Request>();
+  page.on('requestfailed', (r) => failed.add(r));
   await page.route(`${ORIGIN}/**`, async (route) => {
     const path = new URL(route.request().url()).pathname;
     const name = path.startsWith(BASE) ? path.slice(BASE.length) : '';
     const body = ept.files.get(name);
     if (!body) return route.fulfill({ status: 404 });
     if (name.endsWith('.bin')) {
-      await ept.turn(name);
+      const gone = (): boolean => failed.has(route.request());
+      await ept.turn(name, gone);
+      if (gone()) return;
       ept.served.bytes += body.length;
       ept.served.tiles++;
       ept.served.names.push(name);

@@ -65,7 +65,12 @@ const lines = (page: Page): Promise<string[]> => review(page).locator('.olv-chec
 const selected = (page: Page): Locator => review(page).locator('.olv-checkpoint-row[aria-pressed="true"]');
 
 interface Pose { readonly position: readonly number[]; readonly target: readonly number[] }
-const pose = (page: Page): Promise<Pose> => page.evaluate(() => (window as unknown as { __OLV_TEST_API__: { getCameraPose(): Pose } }).__OLV_TEST_API__.getCameraPose());
+/** The camera to a billionth of a unit: the orbit controls rewrite its position at every frame and move the last digits. */
+const pose = (page: Page): Promise<Pose> => page.evaluate(() => {
+  const { position, target } = (window as unknown as { __OLV_TEST_API__: { getCameraPose(): Pose } }).__OLV_TEST_API__.getCameraPose();
+  const round = (p: readonly number[]): number[] => p.map((v) => Math.round(v * 1e9) / 1e9);
+  return { position: round(position), target: round(target) };
+});
 
 /** Page position of a world position. */
 const onPage = (page: Page, x: number, y: number, z: number): Promise<{ x: number; y: number }> => page.evaluate(
@@ -475,8 +480,7 @@ test('the largest file is listed a page at a time, in the dialog and beside the 
   await expect(rowButton(page, 100_001)).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(selected(page)).toHaveText('100001');
-  await waitForCameraSettled(page);
   // Surveyed heights run from 0.500 below the terrain to 0.499 above it.
   await review(page).getByLabel('Tolerance', { exact: true }).selectOption('past');
-  await expect(count).toHaveText('69,900 of 100,000 checkpoints listed.');
+  await expect(count).toHaveText('69,900 of 100,000 checkpoints listed.', { timeout: 30_000 });
 });

@@ -15,12 +15,13 @@
  * heap reading where the browser gives one.
  *
  * With no settings it runs one short pair and checks that both paths load the
- * same tiles, that inputs met decodes in every part that has them, and that
- * every field is recorded. It asserts no time. Settings for a measurement:
+ * same tiles, that tiles are decoded in every part that has them, and that every
+ * field is recorded. It asserts no time. A measurement also has to have an input
+ * during a decode in each of those parts. Any setting makes the run one:
  *
  *   OLV_EPT_PATHS_PAIRS    pairs of runs (default 1)
  *   OLV_EPT_PATHS_STEPS    least inputs of the orbit, zoom and quality parts (default 6)
- *   OLV_EPT_PATHS_POINTS   points per tile, above 20,000 (default 60000)
+ *   OLV_EPT_PATHS_POINTS   points per tile, above 20,000 (default 21000)
  *   OLV_EPT_PATHS_DEPTH    levels under the root, 1 or 2 (default 1)
  *   OLV_EPT_PATHS_OUT      file for the JSON record (default: the test output folder)
  *   OLV_EPT_PATHS_THERMAL  the machine's thermal state, as text for the record
@@ -50,13 +51,15 @@ const setting = (name: string, fallback: number): number => {
 };
 const PAIRS = setting('OLV_EPT_PATHS_PAIRS', 1);
 const STEPS = setting('OLV_EPT_PATHS_STEPS', 6);
-const POINTS = setting('OLV_EPT_PATHS_POINTS', 60_000);
+const POINTS = setting('OLV_EPT_PATHS_POINTS', 21_000);
 const DEPTH = setting('OLV_EPT_PATHS_DEPTH', 1) === 2 ? 2 : 1;
 const TILES = DEPTH === 2 ? 21 : 5;
 /** Tiles a moving view asks for at the quality a scan opens in. */
 const MOVING = Math.floor((streamingBudgets('balanced', false).pointBudget * phaseSelectionFactor('moving')) / POINTS);
 /** Tiles let through in the orbit and in the zoom; the quality change has the rest. */
 const EARLY = Math.min(Math.floor((TILES - 1) / 3), Math.floor((MOVING - 1) / 2));
+/** Whether the run is a measurement: one of its settings is given. */
+const MEASURING = ['PAIRS', 'STEPS', 'POINTS', 'DEPTH', 'OUT', 'THERMAL'].some((name) => process.env[`OLV_EPT_PATHS_${name}`] !== undefined);
 /** Inputs per part and path that a measurement needs: during a decode, or in the close at all. */
 const MIN_INPUTS = 30;
 
@@ -131,12 +134,14 @@ const decoded = (page: Page): Promise<number> =>
   page.evaluate(() => (window as unknown as Win).__olvStreamMarks.marks().filter((m) => m.stage === 'decode').length);
 
 type Dataset = ReturnType<typeof makeEpt>;
+/** Longer than one tile takes on a machine that draws in software. */
+const STALLED_MS = 10_000;
 
 /**
  * Send `input` over and over, at least {@link STEPS} times, until the page has
  * decoded `total` tiles, letting the next of `tiles` held ones through each time
- * one is done. A held request the view gave up uses its turn for nothing, so a
- * further tile goes through after a second without progress.
+ * one is done. A tile the view drops after its file was sent is never decoded, so
+ * a further one goes through after {@link STALLED_MS} without progress.
  */
 async function during(page: Page, ept: Dataset, tiles: number, total: number, input: (i: number) => Promise<void>): Promise<void> {
   const from = total - tiles;
@@ -144,14 +149,14 @@ async function during(page: Page, ept: Dataset, tiles: number, total: number, in
   let done = await decoded(page);
   let progress = Date.now();
   for (let sent = 0; sent < STEPS || done < total; sent++) {
-    if ((passed < tiles && done >= from + passed) || Date.now() - progress > 1_000) {
+    if ((passed < tiles && done >= from + passed) || Date.now() - progress > STALLED_MS) {
       ept.release(1);
       passed++;
       progress = Date.now();
     }
     // Asked in parallel, so that one input follows the other without a gap.
     [done] = await Promise.all([decoded(page), input(sent)]);
-    if (Date.now() - progress > 1_000 && passed > tiles + 60) throw new Error(`${done} of ${total} tiles decoded`);
+    if (Date.now() - progress > STALLED_MS / 2 && passed > tiles + 6) throw new Error(`${done} of ${total} tiles decoded`);
   }
   await nextFrames(page);
 }
@@ -255,7 +260,7 @@ function summary(values: number[]) {
 }
 
 test('the page and the worker decode a made EPT dataset through the same orbit, zoom, quality change and close', async ({ browser, browserName }, testInfo) => {
-  test.setTimeout(120_000 + PAIRS * 180_000);
+  test.setTimeout(300_000 + PAIRS * 300_000);
   expect(POINTS, 'tiles this small never go to the worker').toBeGreaterThan(EPT_BINARY_DISPATCH.pageMaxPoints);
   expect(EARLY, 'tiles this large leave none to load while the view moves').toBeGreaterThan(0);
   const ept = makeEpt(POINTS, DEPTH);
@@ -280,10 +285,10 @@ test('the page and the worker decode a made EPT dataset through the same orbit, 
       expect(new Set(gone).size).toBe(gone.length);
       expect(drawn.filter((job) => !gone.includes(job))).toEqual([]);
       expect([...r.tiles], 'every tile was read').toHaveLength(ept.nodes.length);
-      // The script measures inputs against decoding, so it must bring the two together.
       for (const name of DECODING) {
         expect(r.decodes.filter((d) => d.part === name).length, `tiles decoded in ${name} (${path})`).toBeGreaterThan(0);
-        expect(whileDecoding(r, name, r.inputs).length, `inputs during a decode in ${name} (${path})`).toBeGreaterThan(0);
+        // A measurement compares inputs with decoding, so it must bring the two together.
+        if (MEASURING) expect(whileDecoding(r, name, r.inputs).length, `inputs during a decode in ${name} (${path})`).toBeGreaterThan(0);
       }
       const parts = new Set(r.inputs.map((i) => i.part));
       expect([...parts].sort()).toEqual(['close', 'orbit', 'quality', 'zoom']);

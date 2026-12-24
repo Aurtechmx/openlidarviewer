@@ -208,7 +208,9 @@ test('a window resized during a picture gives the view its new size afterwards',
   await letGo(page);
   await ready(page);
   await button(page, 'Close').click();
-  await expect.poll(() => page.evaluate(() => { const c = document.querySelector<HTMLCanvasElement>('.olv-canvas')!; return [c.width / c.clientWidth, c.height / c.clientHeight].map((r) => Math.round(r * 100) / 100); }), { timeout: 10_000 }).toEqual([1, 1]);
+  // The view draws at the screen's pixel ratio, up to 1.5.
+  const ratio = await page.evaluate(() => Math.min(window.devicePixelRatio, 1.5));
+  await expect.poll(() => page.evaluate(() => { const c = document.querySelector<HTMLCanvasElement>('.olv-canvas')!; return [c.width / c.clientWidth, c.height / c.clientHeight].map((r) => Math.round(r * 100) / 100); }), { timeout: 30_000 }).toEqual([ratio, ratio]);
 });
 
 test('a recorded view of a streamed scan shows the same points wherever the live camera looks', async ({ page }) => {
@@ -253,8 +255,8 @@ test('a recorded view of a streamed scan shows the same points wherever the live
     const d = [0, 1, 2].map((i) => was.position[i]! - was.target[i]!);
     (window as unknown as { __OLV_TEST_API__: Camera }).__OLV_TEST_API__.applyCameraPose({ ...was, target: was.position.map((v, i) => v + d[i]!) });
   }, pose);
-  // The view turns over several frames, so its start is waited for first.
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __OLV_TEST_API__: Camera }).__OLV_TEST_API__.getCameraPose().target)).not.toEqual(pose.target);
+  // The look target changes only when the turn ends, several drawn frames later.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __OLV_TEST_API__: Camera }).__OLV_TEST_API__.getCameraPose().target), { timeout: 30_000 }).not.toEqual(pose.target);
   await waitForCameraSettled(page);
   const away = await lit();
   if (process.env.OLV_SERIES_OUT) console.log(JSON.stringify({ here, away }));

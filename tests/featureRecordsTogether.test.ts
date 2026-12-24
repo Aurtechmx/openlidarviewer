@@ -43,9 +43,13 @@ import { guessCheckpointColumns, mapCheckpointRows, readCheckpointTable } from '
 import { analysePanelDom } from './helpers/areaPanelDom';
 import { boundaryText } from './helpers/boundaryGeoJson';
 import { AREA_STEP, checkpointCsvFor, COMPARE_STEP, recipeFile, reviewStepOf, sceneCrs, stockpileBytes } from './helpers/repeatScene';
+import { TERRAIN_RUN_TIMEOUT_MS } from './helpers/terrainRunTimeout';
 import { POLYGON, rawChunkDecoder } from './fixtures/copc/stockpileCopc';
 
 const quiet = (): void => {};
+/** The fixture's outline at a third of its size, which keeps the app's own cell size and makes a small grid. */
+const [OUTLINE_X, OUTLINE_Y] = POLYGON[0]!;
+const OUTLINE = POLYGON.map(([x, y]) => [OUTLINE_X + (x - OUTLINE_X) / 3, OUTLINE_Y + (y - OUTLINE_Y) / 3] as const);
 beforeEach(() => { dialogs.length = 0; });
 
 const UTM = { kind: 'projected', name: 'WGS 84 / UTM zone 13N', epsg: 32613, linearUnitToMetres: 1, linearUnitKnown: true, linearUnit: 'metre' };
@@ -78,7 +82,7 @@ type App = Awaited<ReturnType<typeof app>>;
 
 async function boundaryGrid(a: App): Promise<string> {
   const shell = { getViewer: () => a.viewer as never, crsService: a.crs as never, runner: () => a.runner, showPanel: async () => a.panel as never, toast: quiet } as BoundaryShell;
-  const p = await previewBoundary(shell, new File([boundaryText(POLYGON, 32613)], 'pad.geojson'));
+  const p = await previewBoundary(shell, new File([boundaryText(OUTLINE, 32613)], 'pad.geojson'));
   if (!('run' in p)) throw new Error(p.refusal);
   const end = await p.run(new AbortController().signal, quiet);
   if (end.state !== 'ready') throw new Error(end.message);
@@ -105,7 +109,7 @@ describe.each([
   ['states no height unit', UTM, true],
   ['states its height unit', { ...UTM, verticalUnitToMetres: 1, verticalDatum: 'EGM2008 height', verticalEpsg: 3855 }, false],
 ] as const)('one terrain of a boundary file, on a scan that %s', (_what, info, assumed) => {
-  it('is the same grid in every record, and each record says what was read, held and assumed', { timeout: 120_000 }, async () => {
+  it('is the same grid in every record, and each record says what was read, held and assumed', { timeout: TERRAIN_RUN_TIMEOUT_MS }, async () => {
     const a = await app(info);
     const zone = await boundaryGrid(a);
     const dtm = a.held.result!.dtm;

@@ -950,8 +950,9 @@ the frames over 50 ms, and how many tiles were decoded and how many of those met
 an input. The open has no inputs. For the run it has the time to the first
 points, the tile bytes read and, in Chromium, the highest JavaScript heap
 reading of the page, which leaves out the worker's own heap. The script fails
-when a part had no input during a decode, or when the two paths read different
-tiles or end on a different view.
+when no tile was decoded in one of the three parts, or when the two paths read
+different tiles or end on a different view. A measurement also fails when one of
+those parts had no input during a decode.
 
 ```
 # One short pair: checks that both paths work, and asserts no time

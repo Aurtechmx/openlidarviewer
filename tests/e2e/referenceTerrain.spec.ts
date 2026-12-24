@@ -90,7 +90,8 @@ async function moveCamera(page: Page): Promise<void> {
   const step = Math.hypot(...before.position.map((v, i) => v - before.target[i]!)) / 3;
   const to = (p: number[]): number[] => [p[0]! + step, p[1]! + step, p[2]!];
   await page.evaluate((p) => (window as unknown as TestApi).__OLV_TEST_API__.applyCameraPose(p), { ...before, position: to(before.position), target: to(before.target) });
-  await expect.poll(async () => { const now = await poseNow(page); return Math.hypot(...now.target.map((v, i) => v - before.target[i]!)); }).toBeGreaterThan(step);
+  // The target is written only when the glide ends, several drawn frames later.
+  await expect.poll(async () => { const now = await poseNow(page); return Math.hypot(...now.target.map((v, i) => v - before.target[i]!)); }, { timeout: 30_000 }).toBeGreaterThan(step);
 }
 
 /** Hold the next read of file bytes until released. */

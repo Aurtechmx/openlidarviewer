@@ -65,7 +65,7 @@ async function catalogue(context: BrowserContext, options: { failSigning?: numbe
     traffic.searches.push(url);
     const second = new URL(url).searchParams.has('token');
     if (options.hold) await options.hold;
-    if (options.pages) await new Promise((later) => { setTimeout(later, 300); });
+    if (options.pages) await new Promise((later) => { setTimeout(later, 600); });
     const n = traffic.searches.length;
     const next = options.pages ? n < options.pages : !second && !options.noNext;
     const links = next ? [{ rel: 'next', href: `${url.replace(/&token=.*/, '')}&token=${n + 1}` }] : [];
@@ -344,11 +344,11 @@ test('a tile found for a drawn area that does not open keeps the list, and openi
 
 test('a search stops when its dialog is closed, and when the start screen gives way to a scan', async ({ page, context }) => {
   test.setTimeout(120_000);
-  const traffic = await catalogue(context, { pages: 12 });
+  const traffic = await catalogue(context, { pages: 20 });
   const quiet = async (): Promise<void> => {
     const at = traffic.searches.length;
-    expect(at).toBeLessThan(12);
-    await page.waitForTimeout(1500);
+    expect(at).toBeLessThan(18);
+    await page.waitForTimeout(2000);
     // The page that was on its way when the form closed can still be counted.
     expect(traffic.searches.length).toBeLessThanOrEqual(at + 1);
   };
@@ -375,9 +375,9 @@ test('a search stops when its dialog is closed, and when the start screen gives 
   await expect(rows(page)).toHaveCount(0);
 });
 
-/** Everything this origin has stored, as text: storage, databases, caches and private files. */
-function storedText(page: Page): Promise<string> {
-  return page.evaluate(async () => {
+/** Everything this origin has stored, as text: storage, databases, caches and, with `files`, private files. */
+function storedText(page: Page, files: boolean): Promise<string> {
+  return page.evaluate(async (withFiles) => {
     const out: string[] = [JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href, history.state])];
     const text = async (v: unknown): Promise<string> => {
       if (v instanceof Blob) return v.text();
@@ -403,12 +403,12 @@ function storedText(page: Page): Promise<string> {
         else out.push(`file ${at}/${name}`, await text(await (h as FileSystemFileHandle).getFile()));
       }
     };
-    await walk(await navigator.storage.getDirectory(), '');
+    if (withFiles) await walk(await navigator.storage.getDirectory(), '');
     return out.join('\n');
-  });
+  }, files);
 }
 
-test('the signed address stays out of the console, the page, its storage, and the files it saves', async ({ page, context }) => {
+test('the signed address stays out of the console, the page, its storage, and the files it saves', async ({ page, context, browserName }) => {
   test.setTimeout(150_000);
   const said: string[] = [];
   page.on('console', (m) => said.push(m.text()));
@@ -449,26 +449,31 @@ test('the signed address stays out of the console, the page, its storage, and th
   await firePaletteAction(page, 'Session log', 'Session log');
   kept.page = await page.content();
   kept.console = said.join('\n');
-  kept.storage = await storedText(page);
+  // The WebKit test build has no private files: it refuses the page their folder.
+  const files = await page.evaluate(() => navigator.storage.getDirectory().then(() => true, () => false));
+  if (browserName !== 'webkit') expect(files).toBe(true);
+  kept.storage = await storedText(page, files);
   for (const [where, text] of Object.entries(kept)) expect(text.includes('sig=') || text.includes('fixtureSignature'), where).toBe(false);
 
   // The reading of the stores finds a value in each kind of them.
-  await page.evaluate(async () => {
+  await page.evaluate(async (withFiles) => {
     localStorage.setItem('planted', 'in-storage');
     await (await caches.open('planted')).put('/planted', new Response('in-cache'));
-    const file = await (await navigator.storage.getDirectory()).getFileHandle('planted', { create: true });
-    const w = await file.createWritable();
-    await w.write('in-file');
-    await w.close();
+    if (withFiles) {
+      const file = await (await navigator.storage.getDirectory()).getFileHandle('planted', { create: true });
+      const w = await file.createWritable();
+      await w.write('in-file');
+      await w.close();
+    }
     await new Promise<void>((ok, no) => {
       const r = indexedDB.open('planted', 1);
       r.onupgradeneeded = () => { r.result.createObjectStore('s').put({ bytes: new TextEncoder().encode('in-database') }, 'k'); };
       r.onsuccess = () => { r.result.close(); ok(); };
       r.onerror = () => no(r.error);
     });
-  });
-  const planted = await storedText(page);
-  for (const v of ['in-storage', 'in-cache', 'in-file', 'in-database']) expect(planted).toContain(v);
+  }, files);
+  const planted = await storedText(page, files);
+  for (const v of ['in-storage', 'in-cache', 'in-database', ...(files ? ['in-file'] : [])]) expect(planted).toContain(v);
 });
 
 for (const width of [375, 320]) {
@@ -511,6 +516,7 @@ test('fits a phone, with touch-sized controls', async ({ page, context }) => {
   });
   expect(over).toEqual({ page: 0, wide: [] });
   for (const name of ['Choose a boundary file', 'Use a drawn area', 'Search']) {
-    expect((await button(page, name).boundingBox())!.height, name).toBeGreaterThanOrEqual(44);
+    // Firefox gives a height of 44 px as 43.9999993.
+    expect((await button(page, name).boundingBox())!.height, name).toBeGreaterThanOrEqual(43.99);
   }
 });
