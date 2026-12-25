@@ -360,13 +360,17 @@ test('a signed report with a repeated member name fails in the dialog', async ({
 
 test('a tab that loses the key-creation race adopts the winning key', async ({ page, context, browserName }) => {
   skipOnMacWebKit(browserName);
+  test.slow();
   const panelA = await prepare(page);
   const second = await context.newPage();
   const panelB = await prepare(second);
   await panelB.locator('[data-testid="report-sign-toggle"]').click();
   await expect(panelB.locator('[data-testid="report-sign-create"]')).toBeVisible();
+  // A tab behind another draws few frames, and a click waits for frames.
+  await page.bringToFront();
   await createKey(panelA);
   const winner = (await panelA.locator('[data-testid="report-sign-key-id"]').textContent())!;
+  await second.bringToFront();
   // Make the second tab's lookup miss the stored key, so its create reaches the
   // atomic add and meets the key the first tab wrote.
   await second.evaluate(() => {

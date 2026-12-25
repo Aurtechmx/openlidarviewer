@@ -170,6 +170,24 @@ interface SceneApi {
   projectToClient(p: { x: number; y: number; z: number }): { x: number; y: number } | null;
 }
 
+/**
+ * A picture of part of the 3D view with the page over it hidden: the Project
+ * ready card closes by itself. A constructed sheet, because the page's content
+ * policy refuses an injected style element.
+ */
+async function sceneShot(page: Page, clip: { x: number; y: number; width: number; height: number }): Promise<Buffer> {
+  await page.evaluate(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('body * { visibility: hidden !important; transition: none !important; } canvas.olv-canvas { visibility: visible !important; }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  });
+  try {
+    return await page.screenshot({ clip });
+  } finally {
+    await page.evaluate(() => { document.adoptedStyleSheets = document.adoptedStyleSheets.slice(0, -1); });
+  }
+}
+
 test('the cells of a Y-up scan are drawn over the gap in its points', async ({ page }) => {
   test.setTimeout(180_000);
   const { xs, ys, zs } = gapPoints();
@@ -188,10 +206,10 @@ test('the cells of a Y-up scan are drawn over the gap in its points', async ({ p
   await page.waitForTimeout(500);
   // The scene left of the panel and right of the side rail.
   const clip = { x: 420, y: 70, width: 420, height: 560 };
-  const without = await page.screenshot({ clip });
+  const without = await sceneShot(page, clip);
   await show.check();
   await page.waitForTimeout(500);
-  const drawn = await page.screenshot({ clip });
+  const drawn = await sceneShot(page, clip);
   const found = await page.evaluate(async ({ a, b, first, area }) => {
     const pixels = async (src: string) => {
       const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(src), (k) => k.charCodeAt(0))], { type: 'image/png' }));
