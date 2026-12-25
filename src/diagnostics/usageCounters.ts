@@ -90,8 +90,8 @@ const SUPPRESSED = suppressed();
 let storageWarningEmitted = false;
 
 function safeLoad(): UsageCounter[] {
-  if (typeof localStorage === 'undefined') return [];
   try {
+    if (typeof localStorage === 'undefined') return [];
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
@@ -114,8 +114,8 @@ function safeLoad(): UsageCounter[] {
 }
 
 function safeSave(rows: UsageCounter[]): void {
-  if (typeof localStorage === 'undefined') return;
   try {
+    if (typeof localStorage === 'undefined') return;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(rows));
   } catch (err) {
     if (!storageWarningEmitted) {
@@ -215,8 +215,8 @@ export function snapshot(): readonly UsageCounter[] {
  * Does not affect the suppression flag.
  */
 export function reset(): void {
-  if (typeof localStorage === 'undefined') return;
   try {
+    if (typeof localStorage === 'undefined') return;
     localStorage.removeItem(STORAGE_KEY);
   } catch {
     /* swallow — best-effort */

@@ -18,6 +18,15 @@ class Node extends FakeEl {
   override querySelector(sel: string): FakeEl | null { return sel === 'button' ? this.find((e) => e.tagName === 'button') ?? null : super.querySelector(sel); }
   override contains(n: FakeEl): boolean { return this.find((e) => e === n) !== undefined; }
   get isConnected(): boolean { return true; }
+  /** The drawing is laid out one screen pixel to a unit, and the list 100 px high with rows of 40 px. */
+  scrollTop = 0;
+  getScreenCTM(): object { return { inverse: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) }; }
+  getBoundingClientRect(): { top: number; bottom: number } {
+    if (this.hasClass('olv-area-results')) return { top: 0, bottom: 100 };
+    const list = this.parent as Node;
+    const top = list.children.indexOf(this) * 40 - list.scrollTop;
+    return { top, bottom: top + 40 };
+  }
 }
 
 const fetched: Array<{ url: string; signal: AbortSignal; answer: (r: Response) => void; fail: (e: Error) => void }> = [];
@@ -25,7 +34,7 @@ const fetched: Array<{ url: string; signal: AbortSignal; answer: (r: Response) =
 beforeEach(() => {
   fetched.length = 0;
   const body = new Node('body');
-  vi.stubGlobal('document', { createElement: (tag: string) => new Node(tag), body, activeElement: body });
+  vi.stubGlobal('document', { createElement: (tag: string) => new Node(tag), createElementNS: (_ns: string, tag: string) => new Node(tag), body, activeElement: body });
   vi.stubGlobal('HTMLInputElement', class {});
   vi.stubGlobal('HTMLAnchorElement', class {});
   vi.stubGlobal('fetch', (url: string, init: RequestInit) => new Promise((answer, fail) => {
@@ -282,6 +291,17 @@ describe('results', () => {
     expect(f.root.textContent).not.toMatch(/\d%/);
   });
 
+  test('leaves out an entry date that is no date and keeps the readable one', async () => {
+    const f = await form();
+    await f.choose(geojson());
+    await searched(f, [tile('A', { properties: { title: 'Tile A', datetime: 'not-a-date', created: 'not-a-date', updated: '2024-01-01T00:00:00Z' } }), tile('B', { properties: { title: 'Tile B', created: 'soon' } })]);
+    const [a, b] = f.rows().map((r) => r.textContent);
+    expect(a).toContain('Survey date unclear: "not-a-date" is not a date with a time and time zone');
+    expect(a).toContain('Catalogue entry changed 2024-01-01');
+    expect(a).not.toContain('added');
+    expect(b).not.toContain('Catalogue entry');
+  });
+
   test('a partial answer with nothing in it does not say there is no survey', async () => {
     const f = await form();
     await f.choose(geojson());
@@ -337,6 +357,152 @@ describe('results', () => {
     expect(f.rows()).toHaveLength(51);
     expect(more.hidden).toBe(true);
     expect((document.activeElement as unknown as Node).attrs['aria-label']).toBe('Open Tile last');
+  });
+});
+
+describe('the drawing', () => {
+  /** Tiles over the west and the east of the area, one over both, and one known by its extent. */
+  const box = (w: number, e: number): object => ({ bbox: [w, 39, e, 39.1], geometry: { type: 'Polygon', coordinates: [[[w, 39], [e, 39], [e, 39.1], [w, 39.1], [w, 39]]] } });
+  const SET = [tile('West', box(-105.04, -105)), tile('East', box(-105, -104.95)), tile('Both', box(-105.05, -104.94)), tile('Unknown', { ...box(-105.04, -105), geometry: null })];
+  const parts = (f: Form) => {
+    const svg = f.root.find((e) => e.hasClass('olv-area-map')) as Node;
+    const shape = (id: string): Node => svg.find((e) => e.hasClass('olv-area-tile') && e.attrs['aria-label']!.startsWith(`Tile ${id}`)) as Node;
+    const text = (f.root.find((e) => e.hasClass('olv-area-map-text')) as Node);
+    const row = (id: string): Node => f.rows().find((e) => e.textContent.includes(`Tile ${id} `)) as Node;
+    const press = (key: string): boolean => { let kept = false; svg.fire('keydown', { key, preventDefault: () => { kept = true; }, stopPropagation: () => {} }); return kept; };
+    return { svg, shape, text, row, press, chosen: () => (f.rows() as Node[]).filter((e) => e.hasClass('is-selected')).map((e) => e.children[0]!.children[0]!.ownText) };
+  };
+  async function drawn(features = SET) {
+    const f = await form();
+    await f.choose(geojson());
+    await searched(f, features);
+    return { f, ...parts(f) };
+  }
+
+  test('shows the area and each listed tile, a tile known by its extent with another line, and asks for nothing more', async () => {
+    const { f, svg, shape, text } = await drawn();
+    expect(svg.findAll((e) => e.hasClass('olv-area-tile'))).toHaveLength(4);
+    expect(shape('Unknown').hasClass('is-extent')).toBe(true);
+    expect(shape('West').hasClass('is-extent')).toBe(false);
+    for (const p of svg.findAll((e) => e.tagName === 'path' && e.parent!.hasClass('olv-area-tile'))) expect(p.attrs['fill-rule']).toBe('evenodd');
+    expect(shape('Unknown').attrs['aria-label']).toBe('Tile Unknown: Unconfirmed: it states no usable outline');
+    expect(svg.attrs['aria-describedby']).toBe(text.id);
+    expect(text.ownText).toMatch(/^The searched area and 4 listed tiles, north up\. No gap between the tiles was found/);
+    const key = f.root.find((e) => e.hasClass('olv-area-key')) as Node;
+    expect(key.textContent).toContain('Tile without a usable outline, drawn by its extent');
+    expect(fetched).toHaveLength(1);
+  });
+
+  test('marks where no listed tile lies, and leaves the line for an extent out of the key when there is none', async () => {
+    const { f, svg, text } = await drawn([SET[0]!]);
+    expect(svg.find((e) => e.hasClass('olv-area-gap'))).toBeDefined();
+    expect(text.ownText).toMatch(/No listed tile lies over parts of the area: .*east/);
+    expect((f.root.find((e) => e.hasClass('olv-area-key')) as Node).textContent).not.toContain('extent');
+  });
+
+  test('says when the search was incomplete', async () => {
+    const f = await form();
+    await f.choose(geojson());
+    search(f).click();
+    fetched[0]!.answer(page([SET[0]!], 'https://elsewhere.test/next'));
+    await settle();
+    expect(parts(f).text.ownText).toContain('The search did not finish, so a tile can be missing from the drawing.');
+  });
+
+  test('is hidden when no tile is listed, and leaves with the list', async () => {
+    const { f, svg } = await drawn([]);
+    expect(svg.parent!.hidden).toBe(true);
+    const other = await drawn();
+    expect(other.svg.parent!.hidden).toBe(false);
+    other.f.setDay(other.f.from, '2021-01-01');
+    expect(other.svg.parent!.hidden).toBe(true);
+    expect(other.svg.findAll((e) => e.hasClass('olv-area-tile'))).toHaveLength(0);
+    expect(f.rows()).toHaveLength(0);
+  });
+
+  test('a row pointed at, focused or pressed shows its tile', async () => {
+    const { row, shape, chosen } = await drawn();
+    row('East').fire('pointerenter');
+    expect(shape('East').hasClass('is-pointed')).toBe(true);
+    row('East').fire('pointerleave');
+    expect(shape('East').hasClass('is-pointed')).toBe(false);
+    row('West').fire('focusin');
+    expect(chosen()).toEqual(['Tile West']);
+    expect(shape('West').attrs['aria-selected']).toBe('true');
+    expect(row('West').attrs['aria-current']).toBe('true');
+    row('East').fire('click');
+    expect(chosen()).toEqual(['Tile East']);
+    expect(shape('West').attrs['aria-selected']).toBe('false');
+    expect(row('West').attrs['aria-current']).toBeUndefined();
+  });
+
+  test('a place of the drawing points at the smallest tile there, and pressing again goes through the others', async () => {
+    const { f, svg, row, chosen, shape } = await drawn();
+    // The middle of the western tile.
+    const at = shape('West').children[0]!.attrs.d!.match(/-?[\d.]+/g)!.map(Number);
+    const middle = (axis: number): number => { const v = at.filter((_, i) => i % 2 === axis); return v.reduce((a, b) => a + b) / v.length; };
+    const [x, y] = [middle(0), middle(1)];
+    svg.fire('pointermove', { clientX: x, clientY: y });
+    expect(row('West').hasClass('is-pointed')).toBe(true);
+    svg.fire('pointerleave');
+    expect(row('West').hasClass('is-pointed')).toBe(false);
+    const seen: string[] = [];
+    for (let i = 0; i < 4; i++) { svg.fire('click', { clientX: x, clientY: y }); seen.push(...chosen()); }
+    expect(seen).toEqual(['Tile West', 'Tile Unknown', 'Tile Both', 'Tile West']);
+    svg.fire('click', { clientX: -500, clientY: -500 });
+    expect(chosen()).toEqual(['Tile West']);
+    expect(f.open).not.toHaveBeenCalled();
+  });
+
+  test('the line below the drawing names the tile taken by a second press at one place', async () => {
+    const { f, svg, shape } = await drawn();
+    const line = f.root.find((e) => e.hasClass('olv-area-map-name')) as Node;
+    const at = shape('West').children[0]!.attrs.d!.match(/-?[\d.]+/g)!.map(Number);
+    const place = { clientX: (at[0]! + at[2]! + at[4]! + at[6]!) / 4, clientY: (at[1]! + at[3]! + at[5]! + at[7]!) / 4 };
+    svg.fire('pointermove', place);
+    svg.fire('click', place);
+    expect(line.ownText).toMatch(/^Tile West:/);
+    svg.fire('click', place);
+    expect(line.ownText).toMatch(/^Tile Unknown:/);
+    svg.fire('pointerleave');
+    expect(line.ownText).toMatch(/^Tile Unknown:/);
+  });
+
+  test('keys held with Alt, Ctrl or Cmd stay with the browser', async () => {
+    const { svg, chosen } = await drawn();
+    for (const held of ['altKey', 'ctrlKey', 'metaKey']) {
+      let kept = false;
+      svg.fire('keydown', { key: 'ArrowLeft', [held]: true, preventDefault: () => { kept = true; }, stopPropagation: () => {} });
+      expect(kept).toBe(false);
+    }
+    expect(chosen()).toEqual([]);
+  });
+
+  test('the arrow keys go through the tiles and Enter goes to the button that opens one', async () => {
+    const { f, svg, press, chosen, row, shape } = await drawn();
+    expect(svg.attrs.tabindex).toBe('0');
+    expect(press('ArrowDown')).toBe(true);
+    expect(chosen()).toEqual(['Tile West']);
+    expect(svg.attrs['aria-activedescendant']).toBe(shape('West').attrs.id);
+    press('End');
+    expect(chosen()).toEqual(['Tile Unknown']);
+    // The row was below the visible part of the list.
+    expect((row('Unknown').parent as Node).scrollTop).toBe(60);
+    press('ArrowRight');
+    expect(chosen()).toEqual(['Tile Unknown']);
+    press('Home');
+    press('Enter');
+    expect((document.activeElement as unknown as Node).attrs['aria-label']).toBe('Open Tile West');
+    expect(press('Tab')).toBe(false);
+    expect(f.open).not.toHaveBeenCalled();
+  });
+
+  test('a tile past the rows shown brings its row', async () => {
+    const { f, press, chosen } = await drawn(Array.from({ length: 60 }, (_, i) => tile(`n${i}`)));
+    expect(f.rows()).toHaveLength(50);
+    press('End');
+    expect(f.rows()).toHaveLength(60);
+    expect(chosen()).toEqual(['Tile n59']);
   });
 });
 

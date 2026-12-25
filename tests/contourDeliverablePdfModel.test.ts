@@ -17,6 +17,7 @@ import {
 import type { ScientificExportDecision } from '../src/export/exportManifest';
 import { areaBasisLine, type AnalysedArea } from '../src/terrain/export/analysedBasis';
 import { STUDIO_STATES } from './helpers/terrainReportStates';
+import { AREAS, READ_FAULTS } from './helpers/basisMatrix';
 
 const validated: ScientificExportDecision = validatedDecision(CONTOUR_CLAIMS, ['Suitability: not survey-grade.']);
 const exploratory: ScientificExportDecision = exploratoryDecision(CONTOUR_CLAIMS, ['Suitability: not survey-grade.', 'Metric contour support is not claimed.']);
@@ -157,6 +158,18 @@ describe('Contour summary page of a drawn-area run in another language', () => {
     const text = m.pages[0]!.lines.join('\n');
     expect(text).toContain('Équidistance : 2 ft');
     expect(text).toMatch(/^Base analysée : Lu à la source dans Area 1 : /m);
+  });
+
+  it('names the clip box in the language, and copies what the file reader said of an incomplete read', () => {
+    for (const [name, a] of Object.entries(AREAS)) for (const lang of ['es', 'pt', 'fr', 'de'] as const) {
+      const m = buildContourPdfModel(translatable({ analysis: { ...analysis, basis: areaBasisLine(a), area: a } }), { lang, numberStyle: 'point' });
+      expect(m.titleBlock.join('\n'), `${lang} ${name}`).not.toContain('English');
+      const line = m.pages[0]!.lines[2]!;
+      expect(line, `${lang} ${name}`).not.toMatch(/clip box|nodes read|Points may be missing/);
+      if (!a.complete) expect(line).toContain(`(${READ_FAULTS[0]}`);
+    }
+    const part = buildContourPdfModel(translatable({ analysis: { ...analysis, basis: areaBasisLine(AREAS.clipBoxPart!), area: AREAS.clipBoxPart } }), { lang: 'de', numberStyle: 'comma' });
+    expect(part.pages[0]!.lines[2]).toMatch(/^Analysierte Grundlage: Aus der Quelle innerhalb der Zuschnittbox zwischen den Höhen 12,5 und 1\s234,567 gelesen: .*\. Fläche unvollständig gelesen: 11 von 12 Knoten gelesen \(node 3-1-2-0 could not be read: HTTP 503\)\. In der Zuschnittbox können Punkte fehlen\.$/);
   });
 
   it('an untranslatable basis puts the whole model in English', () => {

@@ -10,7 +10,7 @@
 import type { Viewer } from '../render/Viewer';
 import type { AnalysePanel } from '../ui/AnalysePanel';
 import { readBoundaryFile, type AnalysisBoundary } from '../io/analysisBoundary';
-import { estimateCopcArea } from '../io/copc/copcAreaReader';
+import { estimateCopcArea, MAX_AREA_ESTIMATOR_POINTS } from '../io/copc/copcAreaReader';
 import type { SpatialContext } from '../geo/SpatialContext';
 import { AREA_MARGIN_CELLS } from '../terrain/ground/areaReport';
 import { NON_GROUND_CLASSES } from '../terrain/ground/classificationFilter';
@@ -23,7 +23,8 @@ import { zoneSummaryPayload, type ZoneSummaryPayload } from '../terrain/export/z
 import type { AnalysedArea, AnalysedBasis } from '../terrain/export/analysedBasis';
 import type { DtmGrid } from '../terrain/ground/cellConfidence';
 import type { TerrainAnalysisRunner, TerrainCrsFacts } from './terrainAnalysisRunner';
-import { areaCellSize, boundaryTarget, extentText, planImportedArea, reachesPastSource, ringSpan, runAreaPlan, type AreaPlan } from './areaAnalysis';
+import { areaCellSize, boundaryTarget, extentText, planImportedArea, reachesPastSource, runAreaPlan, type AreaPlan } from './areaAnalysis';
+import { ringSpan } from './areaReceiptReplay';
 import { holdZoneSummary } from './heldZoneSummary';
 import { heightUnit } from './heightUnit';
 import { openBoundaryDialog, type BoundaryPreview, type BoundaryRunResult } from '../ui/boundaryDialog';
@@ -77,6 +78,9 @@ export function describeBoundaryPlan(plan: AreaPlan, ctx: SpatialContext): Omit<
     name: plan.name,
     figure: { ring: plan.ring, scan, margin },
     refusal: cost.refusal,
+    // The estimate counts whole nodes, so the boundary can hold fewer points than it states.
+    caution: cost.points > MAX_AREA_ESTIMATOR_POINTS
+      ? `One run takes at most ${fmt(MAX_AREA_ESTIMATOR_POINTS)} points inside the boundary and its margin. The nodes to read hold ${fmt(cost.points)}, so the run may be refused.` : null,
     facts: [
       ['Boundary', `${fmt(fileVertices)} vertices in the file, ${fmt(plan.ring.length)} on the scan's grid. ${extentText(ringSpan(plan.ring))}.`],
       ['Scan extent', `${extentText(scan)}.`],

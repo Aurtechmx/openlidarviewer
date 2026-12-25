@@ -9,6 +9,7 @@
 
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import type { CrsLinearUnit } from '../io/crs';
+import type { PointField, PointFieldsAnswer } from '../io/lasScalarFields';
 import { classificationName, classificationNameUnknownFormat } from '../lasSemantics';
 import {
   type HeightValue,
@@ -526,11 +527,15 @@ function normalizeScopeStamp(stamp: ClassScopeStamp | undefined): string | null 
  * does: a `CRS:` line for a georeferenced scan, the CRS's own axis names and
  * units, and the datum-aware height label. A local or unknown frame keeps
  * X / Y / Z with no CRS line, and degrees never get a metre suffix.
+ *
+ * `fields` are the point's Extra Bytes fields once read, or the reason they
+ * were not; without it the text has no such lines.
  */
 export function pointInfoCopyText(
   info: PointInfo,
   scopeStamp?: ClassScopeStamp,
   frame?: { readonly crs: ResolvedCrs | undefined },
+  fields?: PointFieldsAnswer | null,
 ): string {
   const lines = [
     'OpenLiDARViewer Point Info',
@@ -550,11 +555,35 @@ export function pointInfoCopyText(
   if (gps) lines.push(`GPS time: ${gps}`);
   const normal = normalText(info);
   if (normal) lines.push(`Normal: ${normal}`);
+  if (fields) lines.push(...fieldLines(fields));
   // Class-scope stamp — last line, present only while a filter is active so
   // the no-filter clipboard payload is unchanged.
   const scope = normalizeScopeStamp(scopeStamp);
   if (scope) lines.push(`Class scope: ${scope}`);
   return lines.join('\n');
+}
+
+/** The name of an Extra Bytes field as shown and copied. */
+export function fieldName(f: PointField): string {
+  return f.validity ? `${f.label} (validity field)` : f.label;
+}
+
+/** What the card and the copied text say of the fields that are not listed. */
+export function fieldsNotListed({ skipped, reservedAt }: { readonly skipped: number; readonly reservedAt: number | null }): string[] {
+  return [
+    ...(skipped > 0 ? [`${skipped === 1 ? '1 field is' : `${skipped} fields are`} not listed: not a single value of a known type.`] : []),
+    ...(reservedAt !== null ? [`Fields from field ${reservedAt} on are not listed: field ${reservedAt} has a reserved type.`] : []),
+  ];
+}
+
+/** The copied Extra Bytes lines: one per field and what is not listed, or the reason there are none. */
+function fieldLines(answer: PointFieldsAnswer): string[] {
+  if ('reason' in answer) return [`Extra Bytes: ${answer.reason}`];
+  const lines = [
+    ...answer.fields.map((f) => `${fieldName(f)}: ${f.value} (${f.description ? `producer's text: ${f.description}` : 'unit not stated'})`),
+    ...fieldsNotListed(answer),
+  ];
+  return lines.length === 0 ? [] : ['Extra Bytes:', ...lines.map((l) => `  ${l}`)];
 }
 
 /** The copied coordinate lines in the CRS's own axes, as the card's World group shows them. */
@@ -587,6 +616,8 @@ export interface PointInfoJson {
   pointSourceId?: number;
   gpsTime?: number;
   normal?: [number, number, number];
+  /** Extra Bytes fields read from the stored record; values are text, so 64-bit integers keep every digit. */
+  extraBytes?: { name: string; value: string; producerText?: string; validityField?: true }[];
   /**
    * Active class-filter scope stamp — e.g.
    * `"Ground + Building · 2 of 5 classes"`. Present ONLY while a class filter
@@ -606,6 +637,7 @@ export interface PointInfoJson {
 export function pointInfoJson(
   info: PointInfo,
   scopeStamp?: ClassScopeStamp,
+  fields?: PointFieldsAnswer | null,
 ): PointInfoJson {
   const json: PointInfoJson = {
     layer: info.layer,
@@ -625,6 +657,13 @@ export function pointInfoJson(
   if (info.pointSourceId !== undefined) json.pointSourceId = info.pointSourceId;
   if (info.gpsTime !== undefined) json.gpsTime = info.gpsTime;
   if (info.normal) json.normal = info.normal;
+  if (fields && 'fields' in fields && fields.fields.length > 0) {
+    json.extraBytes = fields.fields.map((f) => ({
+      name: f.label, value: f.value,
+      ...(f.description ? { producerText: f.description } : {}),
+      ...(f.validity ? { validityField: true as const } : {}),
+    }));
+  }
   // Class-scope stamp — added only while a filter is active.
   const scope = normalizeScopeStamp(scopeStamp);
   if (scope) json.classScope = scope;

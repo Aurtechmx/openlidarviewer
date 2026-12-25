@@ -20,6 +20,7 @@ import type { SceneScans } from './sceneFollow';
 import type { WorkplaneSettings } from '../model/workplaneSettings';
 import { cloudFileOf, knownSha256Field } from '../io/sourceFiles';
 import { archiveNameOf } from '../io/archiveSource';
+import { unsavedCopyField } from './memoryCopies';
 import { sourceAddressOf } from '../model/sourceCredit';
 import { strongEtagOf } from '../io/remoteSourceIdentity';
 import { isZUpFormat } from '../io/sniffFormat';
@@ -27,13 +28,15 @@ import { resolveLayerUpFrame } from '../geo/frame/layerUpFrame';
 import { TERRAIN_METRIC_VERSION } from '../terrain/datasetIntelligence';
 import { ownerIdsOf, partitionSessionWork, type OwnedItem, type OwnershipView } from './measurementOwnership';
 import { isPreviewRecord, streamRecordOf } from '../io/previewRecord';
-import { buildSessionProjectFrame, carryHeldSessionWork, recordBase, shiftClip, shiftSavedView, type HeldSessionWork, type SessionFrameInput, type SessionLayerRecord, type SessionLayerSource, type SessionProjectFrame } from '../io/sessionFrame';
+import type { ViewDisplay, ViewLayerColor } from '../io/viewDisplay';
+import { buildSessionProjectFrame, carryHeldSessionWork, MAX_FRAME_LAYERS, recordBase, shiftClip, shiftSavedView, type HeldSessionWork, type SessionFrameInput, type SessionLayerRecord, type SessionLayerSource, type SessionProjectFrame } from '../io/sessionFrame';
+import type { HeldClip } from './pendingSessionRestore';
 import { openStreamScan, sameFile } from './sessionViewFrame';
 import { overlayRegistry } from './overlayRegistry';
 import { volumeUnitFactorsOf, withVolumeUnits } from '../render/measure/volumeRecordCheck';
 import { sheetStyle } from '../export/sheetKit/sessionStyle';
-import { classChangesSavedSentence, classFrameKey, collectClassChanges, fitClassChangesToFile, noteClassChangeSave, type ClassChangeSaveOutcome } from './session/classChanges';
-import type { SessionClassChange, SessionClassChanges } from '../io/sessionClassChanges';
+import { classChangesLeftOutOfLastSave, classChangesSavedSentence, classFrameKey, collectClassChanges, fitClassChangesToFile, noteClassChangeSave, type ClassChangeSaveOutcome } from './session/classChanges';
+import { SESSION_FILE_MAX_BYTES, type SessionClassChange, type SessionClassChanges } from '../io/sessionClassChanges';
 
 export type SessionWriterModules = typeof import('../io/session') &
   Partial<typeof import('../terrain/export/exportProvenance')>;
@@ -73,6 +76,10 @@ export interface SessionSnapshotDeps {
   heldWork?(): HeldSessionWork | null;
   /** Class changes an import holds for a scan that is not open; written back while they wait. */
   heldClassChanges?(): readonly SessionClassChange[];
+  /** Colour modes an import holds for scans that are not open; written back while they wait. */
+  heldColours?(): readonly ViewLayerColor[];
+  /** The clip box of a restored session whose layer is not open. */
+  heldClip?(): HeldClip | null;
   /**
    * The open layers, for checking that saved work belongs to the scan being
    * saved. Absent: every item is written as recorded.
@@ -90,6 +97,24 @@ export interface SessionSnapshotDeps {
    */
   readonly classChanges?: boolean | { readonly budgetChars?: number; readonly maxFileBytes?: number };
   readonly appVersion: string;
+}
+
+/**
+ * The display record to write: the colour modes of the open layers, then those
+ * held for scans that are not open. An open scan states its own mode, so none
+ * held for it is written. When the open layers have no modes to write beside,
+ * the held ones are left out, and the reason is given.
+ */
+function withHeldColours(display: ViewDisplay | undefined, scanOpen: boolean, deps: SessionSnapshotDeps): ViewDisplay | undefined {
+  const open = display?.layers ?? [];
+  const held = (deps.heldColours?.() ?? []).filter((h) => !open.some((l) => l.source.layerId === h.source.layerId || sameFile(l.source, h.source)));
+  if (held.length === 0) return display;
+  if (scanOpen && !display?.layers) {
+    const names = [...new Set(held.map((h) => `“${h.source.sourceName}”`))];
+    deps.onWithheld?.(`The colour ${names.length === 1 ? 'mode' : 'modes'} of ${names.join(' and ')} left out of the session: an open layer has no proven identity to record ${names.length === 1 ? 'it' : 'them'} beside.`);
+    return display;
+  }
+  return { revision: 1, cleared: display?.cleared ?? [], layers: [...open, ...held].slice(0, MAX_FRAME_LAYERS) };
 }
 
 /**
@@ -154,6 +179,59 @@ function baseName(name: string): string {
   return dot > 0 ? name.slice(0, dot) : name;
 }
 
+/** The address and strong ETag of a remote stream. */
+const remoteSummary = (stream: object): { sourceAddress?: string; strongEtag?: string } => {
+  const address = sourceAddressOf(stream);
+  const etag = strongEtagOf(stream);
+  return address && /^https?:/i.test(address) ? { sourceAddress: address, ...(etag ? { strongEtag: etag } : {}) } : {};
+};
+
+/** The facts a session stores about a streamed scan; `beside`: a static layer is open with it. */
+function streamedSummary(streamingCloud: NonNullable<Viewer['streamingCloud']>, beside: boolean): SessionScanSummary {
+  // Tight data AABB, not the octree cube. No summary without a source total.
+  const b = streamingCloud.dataBounds();
+  const crs = streamingCloud.crs();
+  return {
+    fileName: streamingCloud.name,
+    ...sourceArchiveField(streamingCloud),
+    ...(streamingCloud.sourceDigest ? { contentFingerprint: streamingCloud.sourceDigest } : {}),
+    ...knownSha256Field(streamingCloud),
+    ...remoteSummary(streamingCloud),
+    sourcePoints: streamingCloud.sourcePointCount ?? 0,
+    width: b[3] - b[0],
+    depth: b[4] - b[1],
+    height: b[5] - b[2],
+    ...(beside ? { streamOrigin: [streamingCloud.renderOrigin[0], streamingCloud.renderOrigin[1], streamingCloud.renderOrigin[2]] } : {}),
+    ...(crs ? { crs: crs.name, crsUnit: crs.linearUnit, ...(crs.epsg != null ? { epsg: crs.epsg } : {}) } : {}),
+  };
+}
+
+/** The facts a session stores about a loaded scan. */
+function staticSummary(cloud: NonNullable<ReturnType<Viewer['getCloud']>>): SessionScanSummary {
+  const b = cloud.bounds();
+  const crs = cloud.metadata?.crs;
+  return {
+    fileName: cloud.name,
+    ...sourceArchiveField(cloud),
+    ...unsavedCopyField(cloud),
+    ...(cloud.sourceDigest ? { contentFingerprint: cloud.sourceDigest } : {}),
+    sourcePoints: cloud.declaredPointCount ?? cloud.decodedPointCount ?? cloud.pointCount,
+    width: b.max[0] - b.min[0],
+    depth: b.max[1] - b.min[1],
+    height: b.max[2] - b.min[2],
+    ...(crs ? { crs: crs.name, crsUnit: crs.linearUnit, ...(crs.epsg != null ? { epsg: crs.epsg } : {}) } : {}),
+    boundsMin: [cloud.sourceOrigin[0] + b.min[0], cloud.sourceOrigin[1] + b.min[1], cloud.sourceOrigin[2] + b.min[2]],
+    ...knownSha256Field(cloud),
+  };
+}
+
+/** The facts of every open scan, as a session saved over each would store them. */
+export function openScanSummaries(viewer: Pick<Viewer, 'clouds' | 'getCloud' | 'streamingCloud'>): SessionScanSummary[] {
+  const stream = viewer.streamingCloud;
+  const loaded = viewer.clouds().flatMap((id) => viewer.getCloud(id) ?? []);
+  return [...(stream && stream.sourcePointCount !== null ? [streamedSummary(stream, loaded.length > 0)] : []), ...loaded.map(staticSummary)];
+}
+
 /** Said when Save session leaves out an analysis history above the reader's 4 MB cap. */
 export function analysisHistoryLeftOutSentence(scanName: string | null): string {
   const of = scanName ? ` for ${scanName}` : '';
@@ -165,11 +243,6 @@ export function serializeActiveSession(
   deps: SessionSnapshotDeps,
 ): string {
   const viewer = deps.getViewer();
-  const remoteSummary = (stream: object): { sourceAddress?: string; strongEtag?: string } => {
-    const address = sourceAddressOf(stream);
-    const etag = strongEtagOf(stream);
-    return address && /^https?:/i.test(address) ? { sourceAddress: address, ...(etag ? { strongEtag: etag } : {}) } : {};
-  };
   const cloud = deps.activeCloud() ?? undefined;
   // Streaming-only: no static cloud, but COPC/EPT are LAS-derived (Z-up) with a
   // renderOrigin frame; [0,0,0] + Y-up reopened the session displaced and mis-oriented.
@@ -186,39 +259,8 @@ export function serializeActiveSession(
   let scanSummary: SessionScanSummary | undefined;
   const view = deps.ownershipView?.();
   const beside = view?.layers.some((l) => !l.stream) === true;
-  if (streamingCloud && streamingCloud.sourcePointCount !== null) {
-    // Tight data AABB, not the octree cube. No summary without a source total.
-    const b = streamingCloud.dataBounds();
-    const crs = streamingCloud.crs();
-    scanSummary = {
-      fileName: streamingCloud.name,
-      ...sourceArchiveField(streamingCloud),
-      ...(streamingCloud.sourceDigest ? { contentFingerprint: streamingCloud.sourceDigest } : {}),
-      ...knownSha256Field(streamingCloud),
-      ...remoteSummary(streamingCloud),
-      sourcePoints: streamingCloud.sourcePointCount,
-      width: b[3] - b[0],
-      depth: b[4] - b[1],
-      height: b[5] - b[2],
-      ...(beside ? { streamOrigin: [streamingCloud.renderOrigin[0], streamingCloud.renderOrigin[1], streamingCloud.renderOrigin[2]] } : {}),
-      ...(crs ? { crs: crs.name, crsUnit: crs.linearUnit, ...(crs.epsg != null ? { epsg: crs.epsg } : {}) } : {}),
-    };
-  } else if (cloud) {
-    const b = cloud.bounds();
-    const crs = cloud.metadata?.crs;
-    scanSummary = {
-      fileName: cloud.name,
-      ...sourceArchiveField(cloud),
-      ...(cloud.sourceDigest ? { contentFingerprint: cloud.sourceDigest } : {}),
-      sourcePoints: cloud.declaredPointCount ?? cloud.decodedPointCount ?? cloud.pointCount,
-      width: b.max[0] - b.min[0],
-      depth: b.max[1] - b.min[1],
-      height: b.max[2] - b.min[2],
-      ...(crs ? { crs: crs.name, crsUnit: crs.linearUnit, ...(crs.epsg != null ? { epsg: crs.epsg } : {}) } : {}),
-      boundsMin: [cloud.sourceOrigin[0] + b.min[0], cloud.sourceOrigin[1] + b.min[1], cloud.sourceOrigin[2] + b.min[2]],
-      ...knownSha256Field(cloud),
-    };
-  }
+  if (streamingCloud && streamingCloud.sourcePointCount !== null) scanSummary = streamedSummary(streamingCloud, beside);
+  else if (cloud) scanSummary = staticSummary(cloud);
 
   // v7 — the verify-only processing manifest, filled into the slot the schema
   // reserved. Derived from the CURRENT analysis result's provenance (the same
@@ -275,7 +317,8 @@ export function serializeActiveSession(
     const units = volumeUnitFactorsOf(viewer.measure.unitFrameOf(x));
     return units ? { ...x, volume: withVolumeUnits(x.volume, units) } : x;
   };
-  let measurements = m.keep.map(withUnits);
+  // A corridor read from the file is saved as the loaded points, with the read as history.
+  let measurements = m.keep.map((x) => withUnits(x.profileProvenance?.fileRead ? viewer.measure.loadedProfile(x) : x));
   let annotations = a.keep;
   let streamed: HeldSessionWork | null = null;
   // A view of the streamed scan names no layer: the summary names that scan, and beside static layers its origin.
@@ -290,7 +333,10 @@ export function serializeActiveSession(
   const onScreen = deps.sceneScans?.();
   const cameraOn = elsewhere(onScreen?.camera) ? onScreen!.camera! : null;
   const clipOn = viewState.clip && elsewhere(onScreen?.clip?.[0]) ? onScreen!.clip![0]! : null;
-  const apart = saved.some((v) => elsewhere(v.scan) || !!v.clipScans?.length) || !!cameraOn || !!clipOn;
+  // The box of a layer that is not open goes back into the file when the scene has none, moved with its record.
+  const heldClip = deps.heldClip?.() ?? null;
+  const keptClip = viewState.clip ? null : heldClip;
+  const apart = saved.some((v) => elsewhere(v.scan) || !!v.clipScans?.length) || !!cameraOn || !!clipOn || !!keptClip;
   if (streamRecord && !beside) {
     measurements = measurements.map((x) => (onStream(x) ? noMarks(x) : x));
     annotations = annotations.map((x) => (onStream(x) ? noMarks(x) : x));
@@ -352,6 +398,10 @@ export function serializeActiveSession(
       if (n > 0) deps.onWithheld?.(`${n} item${n === 1 ? '' : 's'} on “${streamRecord!.sourceName}” left out of the session: another open scan has no proven identity to record ${n === 1 ? 'it' : 'them'} beside.`);
     }
   }
+  // The layer of a kept clip box is recorded in its own frame, so a reader does not put the box on an open layer.
+  if (keptClip && projectFrame && !projectFrame.layers.some((l) => l.layerId === keptClip.on.layerId || sameFile(l, keptClip.on))) {
+    projectFrame = { ...projectFrame, layers: [...projectFrame.layers, { ...keptClip.on, sourceToProject: [0, 0, 0] }] };
+  }
   if (held) {
     if (projectFrame) carry(held);
     else {
@@ -407,7 +457,12 @@ export function serializeActiveSession(
     return [{ ...view, clip: shiftClip(box, intoFile(r, own)), ...(own.layerId === view.layerId ? {} : { clipLayerId: own.layerId }) }];
   });
   const cameraRecord = cameraOn && projectFrame ? recorded(cameraOn) : null;
-  const clipRecord = clipOn && projectFrame ? recorded(clipOn) : null;
+  const clipSource = clipOn ?? keptClip?.on ?? null;
+  const clipRecord = clipSource && projectFrame ? recorded(clipSource) : null;
+  const clipBox = viewState.clip ?? (clipRecord ? keptClip?.clip : undefined);
+  if (heldClip && clipBox !== heldClip.clip) {
+    deps.onWithheld?.(`The clip box of “${heldClip.on.sourceName}” left out of the session: ${viewState.clip ? 'a session holds one clip box, and the open scan has its own.' : 'the file has no record of its scan to write it with.'}`);
+  }
   if (boxesOut > 0) {
     deps.onWithheld?.(`The clip ${boxesOut === 1 ? 'box of 1 saved view was' : `boxes of ${boxesOut} saved views were`} left out of the session: the file cannot say which scan ${boxesOut === 1 ? 'it is' : 'they are'} on.`);
   }
@@ -420,6 +475,8 @@ export function serializeActiveSession(
       : `${left}made on ${names.map((x) => `“${x}”`).join(' and ')}, which ${names.length === 1 ? 'is' : 'are'} not open. Open ${names.length === 1 ? 'it' : 'them'}, then save the session again.`);
   }
   const views = [...listed, ...heldViews];
+  const shownDisplay = keptClip && clipRecord && viewState.display ? { ...viewState.display, cleared: viewState.display.cleared.filter((c) => c !== 'clip') } : viewState.display;
+  const display = withHeldColours(shownDisplay, !!(cloud ?? streamingCloud), deps);
   const layerGroups = withMemberSources(deps.layerGroups(), deps);
   const limits = typeof deps.classChanges === 'object' ? deps.classChanges : {};
   // The stable layer id tells two open copies of one file apart on a restore.
@@ -451,8 +508,9 @@ export function serializeActiveSession(
     scanSummary,
     classFilter: viewState.classFilter,
     ...(viewState.pointFilters ? { pointFilters: viewState.pointFilters } : {}),
-    clip: clipRecord ? shiftClip(viewState.clip!, intoFile(clipOn!, clipRecord)) : viewState.clip,
+    clip: clipRecord ? shiftClip(clipBox!, intoFile(clipSource!, clipRecord)) : clipBox,
     ...(clipRecord ? { clipLayerId: clipRecord.layerId } : {}),
+    ...(display ? { display } : {}),
     // v6 — stamp the producing app version so a later re-open can tell whether a
     // newer build would read the scan differently (see exportStaleness).
     software: deps.appVersion,
@@ -481,11 +539,27 @@ export function serializeActiveSession(
   // A file the reader would refuse is not written: the save fails with the
   // reader's reason before anything reports success.
   const reopen = sessionReopenProblem(json);
-  if (reopen) throw new Error(`This session could not be saved, because it would not open again. ${reopen}`);
+  if (reopen) {
+    const path = json.length > SESSION_FILE_MAX_BYTES ? deps.flightPath?.() : undefined;
+    const size = path?.runs.reduce((n, r) => n + r.length / 3, 0) ?? 0;
+    throw new Error(`This session could not be saved, because it would not open again. ${reopen}${path ? ` The flight path “${path.name}” in it has ${size.toLocaleString('en-US')} positions.` : ''}`);
+  }
   if (deps.classChanges) noteClassChangeSave(outcome);
   deps.onWritten?.({
     measurements: measurements.length, annotations: annotations.length, views: views.length,
     ...(outcome ? { classNote: classChangesSavedSentence(outcome, false) } : {}),
   });
+  return json;
+}
+
+/**
+ * The session for a review package. Colour modes and a clip box that wait for
+ * a scan that is not open are not in it. `onLeftOut` gets one sentence for each
+ * other thing a save would report as left out.
+ */
+export function serializePackagedSession(modules: SessionWriterModules, deps: SessionSnapshotDeps, onLeftOut: (sentence: string) => void): string {
+  const json = serializeActiveSession(modules, { ...deps, classChanges: deps.classChanges ?? true, heldColours: undefined, heldClip: undefined, onWithheld: onLeftOut });
+  const classes = classChangesSavedSentence({ stored: [], tooLarge: classChangesLeftOutOfLastSave() }, false);
+  if (classes) onLeftOut(classes);
   return json;
 }

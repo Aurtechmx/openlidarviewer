@@ -85,6 +85,8 @@ test('a queued file whose name truncates carries a title so the full name is rec
 
 test('the file picker opens from the keyboard, and the field shows the focus', async ({ page, browserName }) => {
   test.skip(browserName === 'webkit', 'WebKit omits file inputs from native Tab order by default');
+  // Listened for from the start: the browser takes a moment to begin reporting pickers.
+  const picker = page.waitForEvent('filechooser');
   await page.goto('/');
   await page.locator('.olv-empty-formats-summary', { hasText: 'Compatible data' }).click();
   await page.locator('.olv-convert-chip').click();
@@ -97,7 +99,6 @@ test('the file picker opens from the keyboard, and the field shows the focus', a
   await expect(input).toHaveAccessibleName(/Drop point-cloud files here, or click to choose/);
   await expect(dialog.locator('.olv-bc-drop')).toHaveCSS('outline-style', 'solid');
 
-  const picker = page.waitForEvent('filechooser');
   await page.keyboard.press('Space');
   await (await picker).setFiles({ name: 'keyboard.las', mimeType: 'application/octet-stream', buffer: Buffer.from('LASF') });
   await expect(dialog.locator('.olv-bc-file-name').first()).toHaveText('keyboard.las');

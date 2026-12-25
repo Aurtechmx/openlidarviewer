@@ -36,7 +36,7 @@ interface Scan {
   /** Declared horizontal EPSG, or null for a local scan with no CRS. */
   readonly epsg: number | null;
   /** The sampled content fingerprint of the file's bytes. */
-  readonly content: string;
+  readonly content?: string;
 }
 
 const content = (c: string): string => `olvsrc1-file:${c.repeat(64).slice(0, 64)}`;
@@ -70,7 +70,7 @@ class Page {
   readonly scans: Scan[];
   constructor(scans: Scan[], opts: { shared?: boolean; active?: number } = {}) {
     this.scans = scans;
-    this.ids = scans.map((s, i) => `layer_${this.page}_${i}_${s.content.slice(-4)}`);
+    this.ids = scans.map((s, i) => `layer_${this.page}_${i}_${s.content?.slice(-4)}`);
     this.active = opts.active ?? scans.length - 1;
     this.shared = !!opts.shared;
     this.panel = new LayerGroupsPanel(new FakeEl('div') as unknown as HTMLElement, {
@@ -288,10 +288,19 @@ describe('group members that cannot be placed', () => {
     expect(p3.members()).toEqual([['hall.las', 'room.las']]);
   });
 
-  it('hold a member two open scans match, and say so', async () => {
+  it('go on the first of two open copies of their file', async () => {
     const p1 = new Page([L1, L2]);
     p1.group('Rooms', [0]);
     const p2 = new Page([L1, L1, L2]);
+    await p2.import(p1.save());
+    expect(p2.panel.groupsForSession()[0]!.memberIds).toEqual([p2.ids[0]]);
+  });
+
+  it('hold a member two open scans match, and say so', async () => {
+    const p1 = new Page([L1, L2]);
+    p1.group('Rooms', [0]);
+    const unread = { ...L1, content: undefined };
+    const p2 = new Page([unread, unread, L2]);
     await p2.import(p1.save());
     expect(p2.members()).toEqual([[]]);
     expect(p2.toasts.join(' ')).toMatch(/1 layer group member \(“room\.las”\) matches more than one open scan/);

@@ -5,10 +5,13 @@
  * by role (ID, X, Y, Z, usage, stratum, reference uncertainty); the roles are
  * guessed from the header names and the caller may change them. Lines that
  * start with `#` are skipped. A value that cannot be read is kept with a
- * problem stated, so every line of the file stays accounted for.
+ * problem stated, so every line of the file stays accounted for. A line with a
+ * value past the last column the header names is not read: a comma inside a
+ * number (`100,75`, `1,250.5`) or a column with no name puts values in the wrong
+ * columns. Empty fields at the end of a line are ignored.
  */
 
-import { semicolonSeparated, splitCsv, splitTabs, unquote } from '../io/delimitedText';
+import { filledCount, mayBeOneNumber, semicolonSeparated, splitCsv, splitTabs, unquote } from '../io/delimitedText';
 import { CHECKPOINT_USAGES, type CheckpointUsage } from './checkpointAccuracy';
 
 export const CHECKPOINT_ROLES = ['id', 'x', 'y', 'z', 'usage', 'stratum', 'sigma'] as const;
@@ -113,7 +116,7 @@ export function readDelimitedTable(text: string, noun: string, max: number, isHe
   const header = split(first).map(unquote);
   if (header.length < 3) return { refusal: 'The first line must name at least three columns, separated by commas, semicolons or tabs.' };
   if (header.every((h) => h !== '' && Number.isFinite(Number(h)))) {
-    return { refusal: 'The first line holds numbers. The file needs a header row that names the columns.' };
+    return { refusal: `Line ${headerAt + 1} holds numbers, not column names. Add a header row above it that names the columns.` };
   }
   if (hasDecimalCommas(first)) {
     return { refusal: `Line ${headerAt + 1} holds values with a decimal comma, not column names. Add a header row above it that names the columns, and write decimals with a point.` };
@@ -132,13 +135,31 @@ export function readDelimitedTable(text: string, noun: string, max: number, isHe
   return { header, separator, rows };
 }
 
+/** What to change in a file whose lines have values past the last column the header names. */
+export const pastHeaderFix = ({ separator }: CheckpointTable): string =>
+  separator === ',' ? 'Name every column, and write numbers with no comma inside, such as 100.75 or 1250.5.' : 'Name every column.';
+
+/** Whether a line has a value past the last column the header names, so that its values cannot be matched to the columns. */
+export const isPastHeader = (table: CheckpointTable, fields: readonly string[]): boolean => filledCount(fields) > filledCount(table.header);
+
+/**
+ * The place of the first column whose name is in `names`, leaving out the places
+ * in `taken`. `e`, `n` and `h` can also head a number or an hour, so they count
+ * only when no other name fits.
+ */
+export function columnNamed(header: readonly string[], names: readonly string[], taken: ReadonlySet<number> = new Set()): number {
+  const norm = header.map((h) => h.trim().toLowerCase().replace(/[\s-]+/g, '_'));
+  const find = (of: readonly string[]): number => norm.findIndex((h, i) => !taken.has(i) && of.includes(h));
+  const at = find(names.filter((name) => !/^[enh]$/.test(name)));
+  return at >= 0 ? at : find(names);
+}
+
 /** The column for each role, guessed from the header names. */
 export function guessCheckpointColumns(header: readonly string[]): CheckpointMapping {
-  const norm = header.map((h) => h.trim().toLowerCase().replace(/[\s-]+/g, '_'));
   const out: CheckpointMapping = {};
   const taken = new Set<number>();
   for (const role of CHECKPOINT_ROLES) {
-    const at = norm.findIndex((h, i) => !taken.has(i) && ALIASES[role].includes(h));
+    const at = columnNamed(header, ALIASES[role], taken);
     if (at >= 0) { out[role] = at; taken.add(at); }
   }
   return out;
@@ -151,6 +172,33 @@ export const REQUIRED_CHECKPOINT_ROLES: readonly CheckpointRole[] = ['x', 'y', '
 export function sharedCheckpointColumns(m: CheckpointMapping): CheckpointRole[] {
   const set = REQUIRED_CHECKPOINT_ROLES.filter((r) => m[r] !== undefined);
   return set.filter((r) => set.some((o) => o !== r && m[o] === m[r]));
+}
+
+/** Two values of a line that may be one number with a comma inside (`100,75`). */
+export interface SplitNumber { readonly line: number; readonly first: string; readonly next: string }
+
+/**
+ * The lines of a comma-separated file that are read although two of their values
+ * may be one number with a comma inside: a whole height and the digits after it
+ * (`100,75`), or X, Y or the height and three digits with decimals after it
+ * (`1,250.5`) where a value of 1 or more stands behind the last coordinate. Such
+ * a line leaves out its last column, so it is no wider than the header.
+ */
+export function maybeSplitNumbers(table: CheckpointTable, mapping: CheckpointMapping): SplitNumber[] {
+  const { id, x, y, z } = mapping;
+  if (table.separator !== ',' || x === undefined || y === undefined || z === undefined) return [];
+  const after = Math.max(x, y, z) + 1;
+  const heightIsLast = ![id, x, y].includes(z + 1);
+  // X and Y with decimals on most lines: a whole one with digits after it may be split.
+  const pointed = [x, y].filter((c) => table.rows.filter((r) => (r.fields[c] ?? '').includes('.')).length * 2 > table.rows.length);
+  const splitWhole = (c: number, fields: readonly string[]): boolean => pointed.includes(c) && mayBeOneNumber(fields[c]!, fields[c + 1] ?? '') && (fields[after] ?? '') !== '';
+  return table.rows.flatMap(({ line, fields }) => {
+    if (isPastHeader(table, fields) || ![x, y, z].every((c) => isNumber(fields[c]))) return [];
+    const pair = (c: number): boolean => mayBeOneNumber(fields[c]!, fields[c + 1] ?? '');
+    const grouped = (c: number): boolean => pair(c) && fields[c + 1]!.includes('.') && Number(fields[after]) >= 1;
+    const at = heightIsLast && pair(z) && Number.parseFloat(fields[z + 1]!) > 0 ? z : [x, y, z].find((c) => grouped(c) || splitWhole(c, fields));
+    return at === undefined ? [] : [{ line, first: fields[at]!, next: fields[at + 1]! }];
+  });
 }
 
 /** A usage written in the file, or null when it is not one this reader knows. */
@@ -168,13 +216,19 @@ const number = (f: string | undefined): number => (f === undefined || f.trim() =
  */
 export function mapCheckpointRows(table: CheckpointTable, mapping: CheckpointMapping, defaultUsage: CheckpointUsage | null): CheckpointRow[] {
   return table.rows.map(({ line, fields }) => {
+    const past = isPastHeader(table, fields);
     const at = (role: CheckpointRole) => (mapping[role] === undefined ? undefined : fields[mapping[role]!]);
     const x = number(at('x'));
     const y = number(at('y'));
     const z = number(at('z'));
-    const id = (at('id') ?? '').trim() || `line ${line}`;
+    // A field too many shifts the columns after it, never the first one.
+    const id = (past && mapping.id !== 0 ? '' : at('id') ?? '').trim() || `line ${line}`;
     const usageText = mapping.usage === undefined ? (defaultUsage ?? 'not stated') : (at('usage') ?? '').trim();
     const usage = mapping.usage === undefined ? defaultUsage : readUsage(usageText);
+    if (past) {
+      const problem = `The line has ${filledCount(fields)} fields and the header names ${filledCount(table.header)}. ${pastHeaderFix(table)}`;
+      return { line, id, x: NaN, y: NaN, z: NaN, usage, usageText, stratum: null, sigma: null, problem };
+    }
     const stratum = (at('stratum') ?? '').trim() || null;
     const sigmaText = at('sigma');
     const sigma = sigmaText === undefined || sigmaText.trim() === '' ? null : number(sigmaText);

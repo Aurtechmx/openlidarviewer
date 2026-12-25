@@ -64,6 +64,7 @@ import { assembleReviewPackage, IMAGE_LAYER_PACKAGE_MAX_BYTES } from '../src/rev
 import { buildReviewPackage } from '../src/review/buildPackage';
 import { sha256OfBytes } from '../src/io/heavy/sha256OfBytes';
 import { rememberCloudFile } from '../src/io/sourceFiles';
+import { markMemoryCopySaved, packageCopyLine, rememberMemoryCopy } from '../src/app/memoryCopies';
 import { compareDtms } from '../src/terrain/change/compareDtms';
 import type { DtmGrid } from '../src/terrain/ground/cellConfidence';
 import type { AttachmentRef } from '../src/model/annotationAttachments';
@@ -73,6 +74,8 @@ import { compareCheckpoints } from '../src/validation/checkpointTerrain';
 import { fixtureGrid, fixtureRows, FIXTURE_ORIGIN } from './helpers/checkpointFixture';
 import { checkpointRecord, terrainFindingRecord, zoneRecord } from './helpers/analysisRecords';
 import { holdZoneSummary, type HeldZoneSummary } from '../src/app/heldZoneSummary';
+import { flightPathHeldBack } from '../src/app/packagePictureHold';
+import { packageContentLines } from '../src/review/packageContents';
 
 const appended: unknown[] = [];
 beforeAll(() => {
@@ -154,6 +157,7 @@ function recorder(over: Partial<ReviewShell> = {}, viewer: Record<string, unknow
     },
     importSession: async (f: File) => { r.imported.push(f); return true; },
     applyView: (i: number) => r.views.push(i),
+    savedViewFrom: (_file: File, i: number) => i,
     toast: (m: string) => r.toasts.push(m),
     setBusy: (t: string | null) => r.busy.push(t),
     ...over,
@@ -417,6 +421,8 @@ describe('opening a review package', () => {
     await openReviewPackageFile(await packageFile(), r.shell);
     const p = lastPanel();
     const v = p.opts.manifest.views.find((x) => x.sessionView !== null)!;
+    p.opts.restoreFindings();
+    await vi.waitFor(() => expect(p.restores.at(-1)?.[0]).toBe('restored'));
     p.opts.openSavedView(v.id, 'a1');
     expect(r.views).toEqual([v.sessionView]);
     expect(r.selected).toEqual(['a1']);
@@ -739,6 +745,48 @@ describe('making a review package', () => {
     expect(input.comparison).toBeUndefined();
   });
 
+  it('tells the author and the recipient that a scan was an unsaved copy held only in memory', async () => {
+    const parent = 'harbour.copc.laz';
+    const box = [-8, -8, -1000, 8, 8, 1000];
+    const sha = await sha256OfBytes(scanBytes);
+    const plain = JSON.parse(await sessionJson()) as Record<string, unknown>;
+    /** Makes a package of a scan that is a copy, saved or not, with or without its file. */
+    const make = async (saved: boolean, includeScans: boolean) => {
+      const viewer = { ...makerViewer(), streamingCloud: null };
+      const file = new File([scanBytes], 'pier.laz');
+      const cloud = viewer.getCloud('v1')!;
+      rememberCloudFile(cloud, file);
+      rememberMemoryCopy(file, parent, [], { min: box.slice(0, 3), max: box.slice(3) });
+      if (saved) markMemoryCopySaved(file);
+      const summary = { fileName: 'pier.laz', sourcePoints: 4096, width: 10, depth: 10, height: 2, ...(saved ? {} : { unsavedCopyOf: parent, unsavedCopyBox: box }) };
+      dialog.next = choices({ includeScans });
+      const r = recorder({
+        sessionJson: async () => JSON.stringify({ ...plain, scanSummary: summary }), stableIdFor: stableIds,
+        sourceIdentity: { digest: async (id: string | null) => (id === 'L1' ? { sha256: sha } : { sha256: null, note: 'not computed' }) } as unknown as ReviewShell['sourceIdentity'],
+      }, viewer);
+      await createReviewPackage(r.shell);
+      const preview = lastPanel().opts;
+      preview.download!();
+      await openReviewPackageFile(new File([downloads.at(-1)!.blob], 'pier.olvreview'), recorder().shell);
+      return { scans: (dialog.inputs.at(-1) as ReviewPackageDialogInput).scans, preview, received: lastPanel().opts };
+    };
+    const { scans, preview, received } = await make(false, false);
+    expect(scans.map((s) => s.note)).toEqual(['pier.laz exists only in memory. Tick Scan files to put it in the package, or use Save copy and send that file: the recipient has no other copy of it.', undefined]);
+    expect(received.mode).toBe('review');
+    expect([...preview.unsavedCopies!.keys()]).toEqual(['L1']);
+    expect(preview.unsavedCopies!.get('L1')).toContain('the recipient has no copy of it');
+    expect([...received.unsavedCopies!]).toEqual([['L1', 'When the package was made, this scan was a copy of a clip of harbour.copc.laz held only in memory. Ask the sender for the file. Or open harbour.copc.laz, make an editable copy with the same clip box: X -8 to 8, Y -8 to 8, Z -1000 to 1000 in the Advanced fields of the Clip box page, then restore the findings.']]);
+
+    // Without a whole-file SHA-256 the file cannot go in, so the note does not offer it.
+    expect(packageCopyLine('pier.laz', false)).toBe('pier.laz exists only in memory. Use Save copy and send that file: the recipient has no other copy of it.');
+
+    // Saved with Save copy: a file exists, and nothing is said.
+    const kept = await make(true, true);
+    expect(kept.scans.map((s) => s.note)).toEqual([undefined, undefined]);
+    expect(kept.preview.unsavedCopies).toBeUndefined();
+    expect(kept.received.unsavedCopies).toBeUndefined();
+  });
+
   it('builds the package with report, figure and comparison, previews it, and downloads only on request', async () => {
     const json = await sessionJson({ linkedMeasurementId: 'm1' });
     const sha = await sha256OfBytes(scanBytes);
@@ -871,10 +919,70 @@ describe('making a review package', () => {
       const m = lastPanel().opts.manifest;
       expect(m.artifacts.some((a) => a.path === 'views/overview.jpg')).toBe(true);
       expect(m.views[0]).toMatchObject({ id: 'overview', sessionView: null });
+      dialog.next = choices({ includeOverview: true, leaveOutFlightPath: true });
+      const withPath = JSON.stringify({ ...JSON.parse(json), flightPath: { name: 'run3.csv', runs: [[1, 2, 3, 4, 5, 6]], skipped: 0, skippedLines: [] } });
+      await createReviewPackage(recorder({ sessionJson: async () => withPath, stableIdFor: stableIds }, { ...makerViewer(), streamingCloud: null }).shell);
+      expect(lastPanel().opts.notes).toContain('The flight path run3.csv is left out of the session and of the picture.');
     } finally {
       delete g.createImageBitmap;
       delete g.OffscreenCanvas;
     }
+  });
+
+  it('offers the job details and flight path of the session, and leaves them out of the file and the picture when unticked', async () => {
+    const plain = await sessionJson();
+    const json = JSON.stringify({ ...JSON.parse(plain), job: { client: 'Harbour Trust' }, flightPath: { name: 'run3.csv', runs: [[1, 2, 3, 4, 5, 6]], skipped: 0, skippedLines: [] } });
+    const held: boolean[] = [];
+    const make = async (session: string, over: Partial<ReviewPackageChoices>) => {
+      dialog.next = choices({ includeOverview: true, ...over });
+      await createReviewPackage(recorder({ sessionJson: async () => session, stableIdFor: stableIds }, { ...makerViewer({ snapshot: async () => { held.push(flightPathHeldBack()); throw new Error('no canvas'); } }), streamingCloud: null }).shell);
+      const o = lastPanel().opts;
+      o.download!();
+      return { offered: (dialog.inputs.at(-1) as ReviewPackageDialogInput).sessionHolds!, notes: o.notes!, line: packageContentLines(o.manifest, o.sessionHolds)[0]!, file: await downloads.at(-1)!.blob.text() };
+    };
+    const kept = await make(json, {});
+    expect(kept.offered).toMatchObject({ jobDetails: ['client'], flightPath: { name: 'run3.csv', positionCount: 2 } });
+    expect(kept.line).toContain('It also holds the job details (client) and the flight path run3.csv with its 2 positions.');
+    expect(kept.file).toContain('Harbour Trust');
+    const out = await make(json, { leaveOutJobDetails: true, leaveOutFlightPath: true });
+    expect(out.notes).toEqual(expect.arrayContaining(['The job details are left out: client.', 'The flight path run3.csv is left out of the session.']));
+    expect(out.line).not.toContain('It also holds');
+    expect(out.file).not.toContain('Harbour Trust');
+    expect(out.file).not.toContain('run3.csv');
+    const none = await make(plain, {});
+    expect(none.offered).toMatchObject({ jobDetails: [], flightPath: null });
+    expect(none.line).not.toContain('It also holds');
+    expect(held).toEqual([false, true, false]);
+  });
+
+  it('takes the picture with the markers of the ticked findings only, in the order of the packaged session', async () => {
+    const json = await sessionJson();
+    const markers = async (ids: string[]): Promise<unknown> => {
+      const asked: Array<{ annotations?: unknown }> = [];
+      dialog.next = choices({ includeOverview: true, findings: ids.map((id) => ({ id, choice: { kind: 'snapshot' as const } })) });
+      const v = { ...makerViewer(), snapshot: async (o: { annotations?: unknown }) => { asked.push(o); throw new Error('no canvas'); }, streamingCloud: null };
+      await createReviewPackage(recorder({ sessionJson: async () => json, stableIdFor: stableIds }, v).shell);
+      return asked[0]!.annotations;
+    };
+    expect(await markers(['a2'])).toEqual(['a2']);
+    expect(await markers(['a2', 'a1'])).toEqual(['a1', 'a2']);
+    expect(await markers([])).toEqual([]);
+  });
+
+  it('names what the session left out in the dialog and in the preview', async () => {
+    const json = await sessionJson();
+    const sentence = '1 measurement or annotation left out of the session: taken on a scan that is no longer open, so there is no frame to save it in.';
+    const make = async (leftOut: readonly string[]) => {
+      dialog.next = choices();
+      await createReviewPackage(recorder({ sessionJson: async (tell) => { leftOut.forEach(tell); return json; }, stableIdFor: stableIds }, { ...makerViewer(), streamingCloud: null }).shell);
+      return { offered: (dialog.inputs.at(-1) as ReviewPackageDialogInput).sessionLeftOut, notes: lastPanel().opts.notes! };
+    };
+    const some = await make([sentence]);
+    expect(some.offered).toEqual([sentence]);
+    expect(some.notes).toContain(sentence);
+    const none = await make([]);
+    expect(none.offered).toBeUndefined();
+    expect(none.notes).not.toContain(sentence);
   });
 
   it('reports a package that cannot be made and clears the busy line', async () => {

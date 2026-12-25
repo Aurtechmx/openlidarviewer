@@ -183,7 +183,7 @@ export interface FullCloudGradeCoverage {
  * be labelled "exact" ONLY when `complete` is true.
  */
 export interface OctreeCompleteness {
-  /** false when the hierarchy dropped a node — a page/file ceiling, a fetch failure, or a malformed entry. */
+  /** false when the hierarchy dropped a node (a page/file ceiling, a fetch failure, a malformed entry) or contradicts itself. */
   readonly complete: boolean;
   /** How many hierarchy load errors were recorded — surfaced so the count isn't write-only. */
   readonly errorCount: number;
@@ -197,15 +197,16 @@ const SAMPLED_NOTE =
 
 /**
  * The caveat for a grade over an INCOMPLETE hierarchy — some of the file never
- * loaded, so the figures cover only the part that did. Distinct from
+ * loaded, so the figures cover only the part that did, or the index lists a page
+ * or a byte range twice, so its counts prove nothing. Distinct from
  * {@link SAMPLED_NOTE}: sampling is a deliberate budget choice over a whole
  * cloud; this is a shortfall in the cloud itself, and it names the recorded
  * error count so the otherwise write-only `octree.errors` reaches the user.
  */
 function incompleteNote(sampledPoints: number, errorCount: number): string {
   const base =
-    `This scan's point hierarchy did not fully load, so the check covers only the ` +
-    `${formatPointCount(sampledPoints)} points that were read: a partial figure, not the whole file.`;
+    `This scan's point hierarchy did not fully load or contradicts itself, so the check covers the ` +
+    `${formatPointCount(sampledPoints)} points that were read and may not match the whole file.`;
   if (errorCount <= 0) return base;
   const noun = errorCount === 1 ? 'load error was' : 'load errors were';
   return `${base} ${errorCount} ${noun} recorded.`;

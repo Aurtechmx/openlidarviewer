@@ -33,6 +33,8 @@ export function extra(overrides: Partial<SchedulerDiagnosticsExtra> = {}): Sched
     effectiveMaxConcurrent: 3,
     pressureDepthReduction: 1,
     fpsBudgetFactor: 0.85,
+    deferredNodes: 40,
+    deferralReason: 'frame-rate',
     fullRescoreCount: 12,
     cacheBytes: 8_388_608,
     cacheEntries: 64,

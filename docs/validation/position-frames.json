@@ -274,6 +274,13 @@
       "why": "Read to transfer the buffer to the page, not to interpret it; the chunk leaves the worker in the frame the parser produced."
     },
     {
+      "file": "src/io/pointFieldRead.ts",
+      "symbol": "readLazRecord",
+      "frame": "source-local",
+      "reads": 1,
+      "why": "Compares the one record decoded for a picked point with the loaded point. The decode job carries the cloud's own sourceOrigin, so both sides are the loader's source-local floats and must be equal."
+    },
+    {
       "file": "src/io/tiles3d/pnts.ts",
       "symbol": "finishPnts",
       "frame": "source-local",

@@ -6,7 +6,8 @@
  * starts at 0 or 1 and counts up by 1 on every row of the file, has that
  * column read as a point id:
  * x, y and z come from columns 2 to 4, with a load warning. Any row that
- * breaks the count leaves the whole file read from columns 1 to 3.
+ * breaks the count leaves the whole file read from columns 1 to 3. So does a
+ * colour in columns 4 to 6 on every row, unless columns 5 to 7 hold one too.
  */
 import { describe, expect, it } from 'vitest';
 import { loadXyz } from '../src/io/loadXyz';
@@ -16,7 +17,8 @@ function xyzBuffer(text: string): ArrayBuffer {
   return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength);
 }
 
-const ID_WARNING = 'The first column starts at 0 or 1 and counts up by 1 on every row, so it was read as a point id; x, y and z come from columns 2 to 4.';
+const ID_WARNING = 'The first column starts at 0 or 1 and counts up by 1 on every row, so it was read as a point id; x, y and z come from columns 2 to 4. If the first column is x, add a first line that names the columns, such as "x y z intensity", and open the file again.';
+const COLOUR_WARNING = 'The first column starts at 0 or 1 and counts up by 1 on every row, but columns 4 to 6 hold colour values on every row, so the file was read as x, y, z, red, green, blue. If the first column is a point id, add a first line that names the columns, such as "id x y z", and open the file again.';
 
 async function load(text: string) {
   const cloud = await loadXyz(xyzBuffer(text));
@@ -148,5 +150,65 @@ describe('leading point id column', () => {
     const { points, warnings } = await load('x y z i\n1 10.5 20.5 3\n2 11.5 21.5 4\n3 12.5 22.5 5\n');
     expect(points[0]).toEqual([1, 10.5, 20.5]);
     expect(warnings).not.toContain(ID_WARNING);
+  });
+
+  it('reads six columns of x y z and byte colour from columns 1 to 6 when x counts up by 1', async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => `${i} 5 ${100 + i / 10} 10 20 ${30 + i}`);
+    const { cloud, points, warnings } = await load(rows.join('\n'));
+    expect(points[0]).toEqual([0, 5, 100]);
+    expect(points[11]).toEqual([11, 5, 101.1]);
+    expect(Array.from(cloud.colors!.slice(0, 6))).toEqual([10, 20, 30, 10, 20, 31]);
+    expect(warnings).toEqual([COLOUR_WARNING]);
+  });
+
+  it('reads the same six columns in a CSV whose lines end with a comma', async () => {
+    const { cloud, points } = await load('1,5,100.5,10,20,30,\n2,5,100.6,11,21,31,\n3,5,100.7,12,22,255,\n');
+    expect(points).toEqual([[1, 5, 100.5], [2, 5, 100.6], [3, 5, 100.7]]);
+    expect(Array.from(cloud.colors!)).toEqual([10, 20, 30, 11, 21, 31, 12, 22, 255]);
+  });
+
+  it('reads byte colour written with a decimal point the same way', async () => {
+    const { cloud, points } = await load('0 5 100.5 10.0 20.0 30.0\n1 5 100.6 10.0 20.0 30.0\n2 5 100.7 10.0 20.0 30.0\n');
+    expect(points[2]).toEqual([2, 5, 100.7]);
+    expect(Array.from(cloud.colors!.slice(0, 3))).toEqual([10, 20, 30]);
+  });
+
+  it('reads six columns of x y z and 0 to 1 colour from columns 1 to 6', async () => {
+    const { cloud, points } = await load('0 5 100.5 0.2 0.4 1.0\n1 5 100.6 0.2 0.4 0\n2 5 100.7 0 0.4 1\n');
+    expect(points[2]).toEqual([2, 5, 100.7]);
+    expect(Array.from(cloud.colors!)).toEqual([51, 102, 255, 51, 102, 0, 0, 102, 255]);
+  });
+
+  it.each([
+    ['above 255 in one row', '1 10 20 3 4 5\n2 11 21 4 4 5\n3 12 22 256 4 5\n', [12, 22, 256]],
+    ['below 0 in one row', '1 10 20 3 4 5\n2 11 21 -4 4 5\n3 12 22 5 4 5\n', [12, 22, 5]],
+    ['with a fraction above 1 in one row', '1 10 20 3 4 5\n2 11 21 4.5 4 5\n3 12 22 5 4 5\n', [12, 22, 5]],
+    ['with an empty column 6 in one row', '1,10,20,3,4,5\n2,11,21,4,4,\n3,12,22,5,4,5\n', [12, 22, 5]],
+  ])('reads a point id when columns 4 to 6 hold a value %s', async (_name, text, last) => {
+    const { cloud, points, warnings } = await load(text);
+    expect(points[2]).toEqual(last);
+    expect(cloud.colors).toBeUndefined();
+    expect(warnings).toEqual([ID_WARNING]);
+  });
+
+  it('reads a point id from seven columns that all hold byte values', async () => {
+    const { cloud, points, warnings } = await load('0 5 100 10 20 30 40\n1 5 100 11 20 30 40\n2 5 100 12 20 30 40\n');
+    expect(points).toEqual([[5, 100, 10], [5, 100, 11], [5, 100, 12]]);
+    expect(Array.from(cloud.colors!.slice(0, 3))).toEqual([20, 30, 40]);
+    expect(warnings).toEqual([ID_WARNING]);
+  });
+
+  it('reads four columns either way when a first line names them, as the warnings say', async () => {
+    const rows = '0 0 100 0\n1 0 100.1 3\n2 0 100.2 6\n';
+    const bare = await load(rows);
+    expect(bare.points[1]).toEqual([0, 100.1, 3]);
+    expect(bare.warnings).toEqual([ID_WARNING]);
+    const named = await load(`x y z intensity\n${rows}`);
+    expect(named.points[1]).toEqual([1, 0, 100.1]);
+    expect(Array.from(named.cloud.intensity!)).toEqual([0, 3, 6]);
+    expect(named.warnings).toEqual([]);
+    const id = await load('id x y z\n1 10 20 3 4 5\n2 11 21 4 4 5\n3 12 22 5 4 5\n');
+    expect(id.points[2]).toEqual([12, 22, 5]);
+    expect(id.cloud.colors).toBeUndefined();
   });
 });

@@ -122,7 +122,9 @@ import { triggerDownload } from '../io/download';
 import { pointVerticalReference } from '../render/pointInfo';
 import { createProfileLinkController } from './profileLinkController';
 
-import type { ProfileWorkbenchDetailRow } from '../ui/ProfileWorkbench';
+import { attachStationView, type ProfileStationSeries, type StationView } from './profileStationView';
+
+import type { ProfileWorkbenchDetailRow, ProfileWorkbenchStations } from '../ui/ProfileWorkbench';
 import type { ProfileHitTestIndex } from '../render/measure/profileHitTest';
 import type {
   ProfileDataBounds,
@@ -133,8 +135,10 @@ import type { ProfileAxesModel, ProfileAxisUnit } from '../render/measure/profil
 import type { UnitSystem } from '../render/measure/types';
 import type { VerticalReference } from '../geo/height';
 import type { ProfileLinkOverlayContext } from '../render/measure/profileLinkOverlay2d';
+import type { ClassificationProvenance, ProfileReturnsSource } from '../render/measure/profileReturnsCsv';
 import type { ProfileLinkController, ProfileLinkMarker } from './profileLinkController';
 import type {
+  ProfileReadKind,
   ProfileReturnLocation,
   ProfileReturnRef,
   ProfileSectionRequest,
@@ -202,6 +206,8 @@ export const AXIS_FONT_PX = 11;
 
 /** How far a label sits from the edge of the plot it labels, CSS pixels. */
 export const AXIS_LABEL_INSET_PX = 4;
+/** Clear space between the height axis title and the label under it, CSS pixels. */
+const AXIS_TITLE_GAP_PX = 2;
 
 /**
  * Rule, label and title inks.
@@ -315,8 +321,12 @@ export function drawWorkbenchAxes(
   });
   text.textAlign = 'left';
   text.textBaseline = 'middle';
+  // The axis title sits at the top of the same edge; a label that would run
+  // into it is left out, and its grid rule stays.
+  const titleBottom = AXIS_LABEL_INSET_PX + AXIS_FONT_PX + AXIS_TITLE_GAP_PX;
   for (let i = 0; i < axes.y.labels.length; i++) {
     if (!keepY[i]) continue;
+    if (axes.y.pixels[i]! - AXIS_FONT_PX / 2 < titleBottom) continue;
     text.fillText(axes.y.labels[i]!, AXIS_LABEL_INSET_PX, axes.y.pixels[i]!);
   }
 
@@ -556,6 +566,7 @@ export function buildProfileSectionImageRequest(input: {
     name: input.name,
     scope: input.section.scope,
     streamingComplete: input.section.streamingComplete,
+    fileRead: input.section.fileRead ?? null,
     // Every accepted return, never the display cap: the drawn count is counted
     // from the draw inside the compose, so decimation discloses itself.
     acceptedCount: input.section.points.count,
@@ -933,6 +944,14 @@ export interface WorkbenchSectionScene {
   sectionChunks(
     request: ProfileSectionRequest,
   ): Generator<number, ProfileSectionResult | null, void>;
+  /** The profile's stations as last sampled. Absent offers no station picks. */
+  stations?(id: string): ProfileStationSeries | null;
+  /** Changes when a scan is shown, hidden, opened or closed (`profileSeam.sourcesKey`). */
+  sourcesKey?(): string;
+  /** Whether a scan the section read is hidden (`profileSeam.sourceHidden`). Absent reads as shown. */
+  sourceHidden?(id: string): boolean;
+  /** Whether Read from the file can read this corridor. Absent reads as no. */
+  fileReadOffered?(): boolean;
   /** Horizontal render units to metres, or null when the frame cannot state a unit. */
   metresPerUnit(): number | null;
   /** The Measurements panel's unit system, so a station reads as it does there. Absent ⇒ metric. */
@@ -986,6 +1005,8 @@ export interface WorkbenchSectionScene {
    * Null when the clouds share none; absent leaves them in render space.
    */
   sceneOrigin?(): readonly [number, number, number] | null;
+  /** Where a static layer's class codes came from when the section was read, as the returns export names it. Absent reads as unknown. */
+  classOf?(layerId: string): ClassificationProvenance;
   /** Subscribe to pointer input on the plot. Absent ⇒ DOM listeners. */
   observePointer?(canvas: HTMLCanvasElement, handlers: WorkbenchPointerHandlers): () => void;
   /** One frame for the pointer flush. Absent ⇒ a frame callback. */
@@ -1044,6 +1065,7 @@ export function presentWorkbenchSection(
     setStatus(text: string, tone?: 'note'): void;
     setDetail(rows: readonly ProfileWorkbenchDetailRow[] | null): void;
     setReadout?(text: string | null): void;
+    stations?: ProfileWorkbenchStations;
   },
   id: string,
   scene: WorkbenchSectionScene,
@@ -1072,6 +1094,7 @@ export function presentWorkbenchSection(
   let stopped = false;
   let releaseSize: (() => void) | null = null;
   let link: SectionPointLink | null = null;
+  let stations: StationView | null = null;
   // The seam reads this on every chunk boundary, so abandoning the walk costs
   // one more chunk rather than the rest of the scene.
   const signal = { aborted: false };
@@ -1085,6 +1108,8 @@ export function presentWorkbenchSection(
     // standing in the scene over a section nobody can see any more.
     link?.release();
     link = null;
+    stations?.release();
+    stations = null;
     // …and the sample-corridor outline, for the same reason.
     scene.markSampleCorridor?.(null);
   }
@@ -1102,6 +1127,7 @@ export function presentWorkbenchSection(
     corridorWidth: profile.corridorWidth,
     chunkSize: SECTION_CHUNK_SIZE,
     signal,
+    ...(handle.stations && scene.stations ? { stationReads: true } : {}),
   });
   const now = scene.now ?? Date.now;
   const schedule = scene.scheduleSlice ?? scheduleFrame;
@@ -1116,6 +1142,7 @@ export function presentWorkbenchSection(
   let liveIndices: Uint32Array | null = null;
   // The unit system the detail rows were last drawn in.
   let composedSystem: UnitSystem | undefined;
+  let livePlot: WorkbenchSectionPlot | null = null;
 
   function compose(section: ProfileSectionResult, indices: Uint32Array): WorkbenchSectionPlot {
     composedSystem = scene.unitSystem?.();
@@ -1167,11 +1194,45 @@ export function presentWorkbenchSection(
       // The plot's placement just changed, so the hit index built over the
       // previous one would answer for pixels that now hold different returns.
       link?.invalidate();
+      stations?.refresh();
     });
+    livePlot = plot;
+    stations?.refresh();
     return plot;
   }
 
+  /** Wire the station picks, once per section: a re-filter keeps them. */
+  function attachStations(section: ProfileSectionResult): StationView | null {
+    const panel = handle.stations, series = scene.stations;
+    if (!panel || !series || !section.stationReads) return null;
+    const slots = new Set(section.points.sourceSlot.subarray(0, section.points.count));
+    const statics = section.sources.filter((s) => s.kind === 'static' && slots.has(s.slot));
+    const streamed = section.sources.some((s) => s.kind === 'resident');
+    return attachStationView({
+      section, panel, line: profile!,
+      lineNow: () => scene.profile(id),
+      series: () => series(id),
+      sourcesKey: () => scene.sourcesKey?.() ?? '',
+      hiddenScans: () => statics.filter((s) => scene.sourceHidden?.(s.id)).map((s) => s.name ?? s.id),
+      fileReadOffered: () => streamed && scene.fileReadOffered?.() === true,
+      units: () => {
+        const vertical = scene.verticalScale();
+        return {
+          unitToMetres: scene.metresPerUnit(), system: scene.unitSystem?.() ?? 'metric',
+          foot: isUsSurveyFoot(vertical.toMetres) ? 'us' : 'intl',
+          heightUnit: profileAxisUnit(vertical.toMetres, vertical.assumed).axis,
+          reference: sectionReference(scene),
+          datum: (scene.heightDatum ? scene.heightDatum() : 0) ?? 0,
+        };
+      },
+      frame: () => livePlot?.frame() ?? null,
+      canvas: handle.canvas,
+      onClick: (pick) => (scene.observePointer ?? observePointerOnCanvas)(handle.canvas, { move: () => {}, leave: () => {}, focus: () => {}, click: pick }),
+    });
+  }
+
   function setRawFilter(request: ProfileRawFilterRequest): void {
+    if (JSON.stringify(request) !== JSON.stringify(currentRawFilter)) stations?.clear();
     currentRawFilter = request;
     if (stopped || !liveSection || !liveIndices) return;
     const plot = compose(liveSection, liveIndices);
@@ -1197,6 +1258,7 @@ export function presentWorkbenchSection(
     liveSection = section;
     liveIndices = indices;
     const plot = compose(section, indices);
+    if (!stopped) stations = attachStations(section);
     // The corridor the section sampled from, built from the SAME frame + resolved
     // half-width the walk used, so the outline encloses exactly the returns the
     // transect drew from. The runtime decides whether it is currently shown. A
@@ -1412,7 +1474,7 @@ export function attachSectionPointLink(
   // uses, so an evicted node blanks the coordinate rows instead of showing
   // where the point used to be.
   const locator = (
-    identity: { kind: 'static' | 'resident'; sourceId: string; pointIndex: number },
+    identity: { kind: ProfileReadKind; sourceId: string; pointIndex: number },
     out: Float64Array,
   ): ProfileReturnLocation =>
     locateReturn(
@@ -1433,7 +1495,8 @@ export function attachSectionPointLink(
         return state;
       }
     : locator;
-  const detailSources = profileDetailSources(section.sources, cardLocator, section.streamingSourceId);
+  // Read for each card: the class source is settled once the section has finished, after this link is made.
+  const detailSources = (): ProfileReturnsSource[] => profileDetailSources(section.sources, cardLocator, section.streamingSourceId, scene.classOf);
   // Each return's class is named under the format its own source declares.
   const classFormats = profileClassFormats(section.sources);
   const markerSize = profileMarkerSize(section.band);
@@ -1516,7 +1579,7 @@ export function attachSectionPointLink(
     },
     detail: (i) =>
       buildProfilePointDetail(points, i, {
-        sources: detailSources,
+        sources: detailSources(),
         crs: scene.crs?.(),
         heightUnit: options.heightUnit,
         system: systemOf(options.unitSystem),

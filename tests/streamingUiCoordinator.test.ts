@@ -178,6 +178,16 @@ describe('streaming UI coordinator', () => {
     expect(h.panel.setMissing).toHaveBeenCalledWith(3, { missing: 0, retrying: 0 }, 2);
   });
 
+  it('a poll tick says when the tiles are missing because the file on the server changed', () => {
+    const h = harness();
+    const scan = h.scan({ missing: 0, retrying: 0 }, 3);
+    Object.assign(scan.scheduler, { sourceChanged: true });
+    Object.assign(h.open, scan);
+    h.c.startPolling();
+    h.tick();
+    expect(h.panel.setMissing).toHaveBeenCalledWith(3, { missing: 0, retrying: 0, changed: true });
+  });
+
   it('the retry reaches the open scan and refreshes the panel at once', () => {
     const h = harness();
     h.callbacks().onRetryMissing();

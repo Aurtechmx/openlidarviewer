@@ -5,6 +5,7 @@ import {
   startEmbedBridge,
   MAX_EMBED_FILE_BYTES,
   type EmbedBridgeHandlers,
+  type EmbedBridgeOptions,
 } from '../src/ui/embedBridge';
 
 /**
@@ -38,6 +39,20 @@ test('a jump-camera with optional mode/fov omitted still parses', () => {
     kind: 'jump-camera',
     camera: { position: [1, 1, 1], target: [2, 2, 2] },
   });
+});
+
+test('a jump-camera keeps a stated projection of the two known values', () => {
+  for (const projection of ['perspective', 'orthographic']) {
+    expect(interpretEmbedMessage({ type: 'jump-camera', camera: { position: [1, 2, 3], target: [0, 0, 0], fov: 60, projection } }))
+      .toEqual({ kind: 'jump-camera', camera: { position: [1, 2, 3], target: [0, 0, 0], fov: 60, projection } });
+  }
+});
+
+test('a jump-camera ignores an unknown projection and still moves', () => {
+  for (const projection of ['isometric', 'Orthographic', '', 1, null, {}, ['orthographic']]) {
+    expect(interpretEmbedMessage({ type: 'jump-camera', camera: { position: [1, 2, 3], target: [0, 0, 0], projection } }))
+      .toEqual({ kind: 'jump-camera', camera: { position: [1, 2, 3], target: [0, 0, 0] } });
+  }
 });
 
 test('a jump-camera missing its target is rejected', () => {
@@ -431,5 +446,88 @@ describe('interpretEmbedMessage — load-file limits', () => {
     expect(interpretEmbedMessage({ type: 'load-file', buffer, name: '' })).toBeNull();
     expect(interpretEmbedMessage({ type: 'load-file', buffer, name: 'a'.repeat(256) })).toBeNull();
     expect(interpretEmbedMessage({ type: 'load-file', buffer, name: 'a'.repeat(255) })).not.toBeNull();
+  });
+});
+
+describe('startEmbedBridge: ready is announced once the viewer can take commands', () => {
+  const COMMANDS = [
+    { type: 'jump-camera', camera: { position: [1, 2, 3], target: [0, 0, 0] } },
+    { type: 'toggle-layer', id: 'cloud_0', visible: false },
+    { type: 'focus-annotation', id: 'a1' },
+    { type: 'load-file', name: 'x.las', buffer: new ArrayBuffer(8) },
+  ];
+  const settle = async (): Promise<void> => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+
+  /** A bridge whose viewer starts when the test says so, with handlers that use that viewer as the app does. */
+  function start(shape: FrameShape = {}, options: EmbedBridgeOptions = HOST) {
+    const env = withWindow(false, shape);
+    let finish!: () => void;
+    let fail!: (err: Error) => void;
+    let viewer = null as unknown as { act: () => void };
+    const act = vi.fn<() => void>();
+    const boot = vi.fn(() => new Promise<void>((resolve, reject) => { finish = resolve; fail = reject; }).then(() => { viewer = { act }; }));
+    const run = (): void => { viewer.act(); };
+    const dispose = startEmbedBridge({ onLoadFile: run, onJumpCamera: run, onToggleLayer: run, onFocusAnnotation: run }, { ...options, boot });
+    const send = (): void => { for (const data of COMMANDS) env.dispatch({ source: env.parent, origin: 'https://host.example', data }); };
+    const post = (env.parent as { postMessage: ReturnType<typeof vi.fn> }).postMessage;
+    return { env, act, boot, dispose, send, post, finish: () => finish(), fail: (e: Error) => fail(e) };
+  }
+
+  it('listens during the start, neither runs nor keeps a command, and sends ready after it', async () => {
+    const b = start({ ancestorOrigins: ['https://host.example'] });
+    await settle();
+    expect(b.env.listening()).toBe(true);
+    expect(b.send).not.toThrow();
+    expect(b.post).not.toHaveBeenCalled();
+
+    b.finish();
+    await settle();
+    expect(b.post.mock.calls).toEqual([[{ source: 'openlidarviewer', type: 'ready', version: __APP_VERSION__ }, 'https://host.example']]);
+    expect(b.act).not.toHaveBeenCalled();
+    b.send();
+    expect(b.act).toHaveBeenCalledTimes(COMMANDS.length);
+    b.dispose();
+  });
+
+  it('a command sent on receipt of ready runs', async () => {
+    const b = start({ ancestorOrigins: ['https://host.example'] });
+    b.post.mockImplementation(() => b.send());
+    await settle();
+    b.finish();
+    await settle();
+    expect(b.act).toHaveBeenCalledTimes(COMMANDS.length);
+    b.dispose();
+  });
+
+  it('never sends ready and stays inert when the viewer fails to start', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const b = start();
+    await settle();
+    b.fail(new Error('no graphics'));
+    await settle();
+    expect(b.send).not.toThrow();
+    expect(b.post).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    b.dispose();
+    warn.mockRestore();
+  });
+
+  it('disposal before the start ends cancels ready and removes the listener', async () => {
+    const b = start();
+    await settle();
+    b.dispose();
+    b.finish();
+    await settle();
+    expect(b.post).not.toHaveBeenCalled();
+    expect(b.env.win.removeEventListener).toHaveBeenCalledTimes(1);
+    b.send();
+    expect(b.act).not.toHaveBeenCalled();
+  });
+
+  it('an unlisted parent does not start the viewer', async () => {
+    const b = start({ ancestorOrigins: ['https://attacker.example'] });
+    await settle();
+    expect(b.boot).not.toHaveBeenCalled();
+    expect(b.env.listening()).toBe(false);
   });
 });

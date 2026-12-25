@@ -193,8 +193,11 @@ export function* prepareTerrainAccessRunSteps(
 
   yield;
   const features = yield* prepareTerrainAccessFeaturesSteps(grid, profile);
+  yield;
   const eligibilityBeforeWidth = nodeEligibility(grid, features, profile);
+  yield;
   const eligibility = applyWidthClearance(grid, eligibilityBeforeWidth, profile);
+  yield;
 
   let eligibleCount = 0;
   for (const b of eligibility.blocked) if (b === 0) eligibleCount++;

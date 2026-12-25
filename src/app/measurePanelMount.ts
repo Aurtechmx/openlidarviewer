@@ -49,7 +49,7 @@ import { browserOnline, chunkReloadAction, markChunkFailureReported } from './st
 export { createAnalyseProfileVisibility } from './analyseProfileVisibility';
 // Same reason: the Box → clip flow (the row's "Use as clipping region" and
 // the Clip page's "Isolate this box" both run its one conversion).
-export { mountClip, leaveClipPage } from './clipMount';
+export { mountClip, leaveClipPage, showClipPanel } from './clipMount';
 export type {
   AnalyseProfileVisibility,
   AnalyseProfileVisibilityDeps,
@@ -221,6 +221,12 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
       // every point of every eligible layer, and the presenter spreads it
       // across frames so the dock stays usable while a dense cloud is read.
       sectionChunks: (request) => deps.getViewer().profileSeam.sectionChunks(request),
+      stations: (id) => {
+        const m = deps.getViewer().measure.getMeasurements().find((x) => x.id === id);
+        return m?.profileChart ? { samples: m.profileChart, percentile: m.profileGroundPercentile ?? null } : null;
+      },
+      sourcesKey: () => deps.getViewer().profileSeam.sourcesKey(),
+      sourceHidden: (id) => deps.getViewer().profileSeam.sourceHidden(id),
       metresPerUnit: () => profileMetresPerUnit(deps.crsService.context()),
       unitSystem: () => deps.getViewer().measure.unitSystem,
       verticalScale: () => profileVerticalScale(deps.crsService.context()),
@@ -289,6 +295,8 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
             return v.streamingCloud ? { cloud: v.streamingCloud, decoder: v.streamingDecoder, statics: v.clouds().length } : null;
           },
         },
+        fileRead: { measure: () => deps.getViewer().measure, seam: () => deps.getViewer().profileSeam },
+        notify: deps.toast ? (text) => deps.toast?.(text) : undefined,
         markerHost: () => deps.getViewer().derivedLayerHost(),
         // The pose pair, not a focus call: the workbench composes the move so
         // the arithmetic stays testable, and so the only way here is the
@@ -538,6 +546,7 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
         if (refusal) { closeWorkbench(); deps.toast?.(refusal); }
         else if (docked) {
           launcher?.handle?.setTitle?.(docked.name);
+          launcher?.checkFileRead?.();
           launcher?.unitsChanged?.(); // a unit switch redraws the details in the new system
           // A line dragged or a corridor changed under the open dock: say so, and offer to read it again.
           const stale = launcher?.sectionStale?.(docked.id) ?? false;

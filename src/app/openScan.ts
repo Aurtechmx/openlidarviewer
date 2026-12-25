@@ -24,9 +24,11 @@ import { classCountSampleOf, legendProvenance } from './classLegendRefresh';
 import { sourcePositions } from '../model/pointFrames';
 import { isReviewPackageFile, isSessionFile, isTileIndexFile } from '../io/sessionFile';
 import { scanFactsFromStatic } from './sessionScanFacts';
-import { offerSessionAwaitingScan, sessionRestoreOvertaken, sessionRestoreSince, sessionWorkWaits, takePendingSessionRestore } from './pendingSessionRestore';
+import { offerSessionAwaitingScan, readSessionEdits, sessionRestoreOvertaken, sessionRestoreSince, sessionWorkWaits, takePendingSessionRestore } from './pendingSessionRestore';
+import { noteOpeningMode } from './viewLayerColors';
 import { applyImportedCredits } from '../io/sessionCredits';
-export { clearPendingSessionRestore, heldSessionClassChanges, heldSessionWork, pendingSessionWaits, sessionSaveRefusal, snapshotRefusal } from './pendingSessionRestore';
+import { adoptMemoryCopy } from './memoryCopies';
+export { clearPendingSessionRestore, heldSessionClassChanges, heldSessionClip, heldSessionColours, heldSessionWork, pendingSessionWaits, sessionSaveRefusal, snapshotRefusal } from './pendingSessionRestore';
 // The shell binds held work to the recovery journal and to a streamed open through this.
 export { heldWorkRecovery } from './heldWorkRecoveryDeps';
 import { rememberCloudFile } from '../io/sourceFiles';
@@ -57,6 +59,7 @@ import type { LoadResult, LoadCallbacks, LoadOptions } from '../io/loadFile';
 import type { ColorMode } from '../render/colorModes';
 import type { PointCloud } from '../model/PointCloud';
 import type { ShareState } from '../io/shareState';
+import type { ViewStateBundle } from '../io/viewState';
 import type { ClassScope } from '../render/class/classScope';
 import type { AnalysisRow } from '../analysis/ModuleApi';
 import type { Viewer } from '../render/Viewer';
@@ -100,6 +103,21 @@ export function layerChipCount(
   return originalPointCount && originalPointCount > displayPointCount
     ? originalPointCount
     : displayPointCount;
+}
+
+/**
+ * The clip box and the point filters on screen in `current` that are not those of
+ * `before`, or null when there are none. A box that was only turned on or off
+ * is the same box.
+ */
+export function clipAndFiltersSince(before: ViewStateBundle | undefined, current: ViewStateBundle | undefined): ViewStateBundle | null {
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+  const boxOf = (s: ViewStateBundle | undefined): unknown => s?.clip && [s.clip.box, s.clip.mode];
+  const set = (part: 'elevation' | 'intensity') => { const w = current?.pointFilters?.[part]; return w && !same(w, before?.pointFilters?.[part]) ? { [part]: w } : {}; };
+  const pointFilters = { ...set('elevation'), ...set('intensity') };
+  const clip = current?.clip && !same(boxOf(current), boxOf(before)) ? current.clip : undefined;
+  if (!clip && Object.keys(pointFilters).length === 0) return null;
+  return { ...(clip ? { clip } : {}), ...(Object.keys(pointFilters).length > 0 ? { pointFilters } : {}) };
 }
 
 /**
@@ -178,6 +196,11 @@ export interface OpenScanDeps {
   replaceGuard?: (req: ReplaceRequest) => Promise<ReplaceOutcome>;
   /** Drop the replaced scene's clip box and point filters. */
   retireSceneState?: () => void;
+  /** The clip box and the point filters on screen, and the call that puts them back. */
+  captureViewState?: () => ViewStateBundle;
+  applyViewState?: (state: ViewStateBundle) => void;
+  /** Show the Clip panel over the open scan. */
+  showClipPanel?: () => void;
   /** Active-scan selection + lookup. */
   scans: Pick<ScanService, 'setActive' | 'activeId'>;
   /**
@@ -441,6 +464,8 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
     // loader would face the same too-large allocation, so this REFUSES with a
     // named reason instead of falling through into an out-of-memory crash.
     let streamed = false;
+    /** The preview or the finished scan was on screen. */
+    let shown = false;
     const heavy = reloading ? { status: 'not-heavy' as const } : await openLocalHeavyLas(file, controller.signal, {
       viewerReady: deps.viewerReady,
       getViewer: deps.getViewer,
@@ -478,7 +503,7 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
       streaming: deps.getStreamingDeps(),
       stableLayerId: (id) => deps.layerIdentity.stableIdFor(id),
       sourceDigest,
-      streamOpened: () => deps.layerService.refreshCrsFlags(), streamClosed: () => deps.layerService.followScene?.(),
+      streamOpened: () => { shown = true; deps.layerService.refreshCrsFlags(); }, streamClosed: () => deps.layerService.followScene?.(),
       savedViews: savedViewsOf(deps.bookmarks),
     }, { head: headSlice });
     previewWork = 'previewWork' in heavy ? heavy.previewWork ?? null : null;
@@ -488,6 +513,9 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
       finishLoad(deps).catch(() => false);
       return;
     }
+    // A clip box or filter window set on a preview goes with it, so the next
+    // scan is not drawn through it. A sample of the same file keeps both.
+    if (shown && heavy.status !== 'sample' && deps.getViewer().clouds().length === 0 && !deps.getViewer().hasStreamingCloud) deps.retireSceneState?.();
     // No room for the index: the loader below opens a stratified sample of the
     // whole file by ranged reads, as an ordinary scan, and says so once it is open.
     const sample = heavy.status === 'sample' ? heavy : null;
@@ -733,6 +761,8 @@ export async function attachStaticCloud(
   // already looking at, not a blank stage with no cloud in it yet.
   await new Promise((resolve) => setTimeout(resolve, 0));
   // A project imported before this scan opened may hold its credit.
+  // An editable copy keeps the credit of the scan it was made from.
+  adoptMemoryCopy(result.cloud, source.file);
   applyImportedCredits([result.cloud]);
   // A static load replaces any open streaming scan once the replacement
   // exists. A failed or cancelled parse above leaves the current scene as it
@@ -766,6 +796,7 @@ export async function attachStaticCloud(
   // runs after Replace is chosen) stops the open before the scene changes.
   if (replaced === 'cancel' || source.signal.aborted) throw new LoadCancelledError();
   const recommended = recommendColorMode(result.cloud); // coloured once, in this mode (see below)
+  readSessionEdits();
   const id = viewer.addCloud(result.cloud, recommended.mode);
   source.preview?.dispose();
   if (viewer.hasStreamingCloud) {
@@ -872,6 +903,7 @@ export async function attachStaticCloud(
   const mode = recommended.mode;
   deps.setCurrentColorMode(mode);
   viewer.setColorMode(id, mode);
+  noteOpeningMode(result.cloud, mode);
 
   // ── CRITICAL UI REVEAL — runs BEFORE any inspector / module setup ────
   // The dock backend indicator + NavBar (Orbit/Walk/Fly mode switcher
@@ -1037,6 +1069,7 @@ export async function attachStaticCloud(
   if (pendingSession && freshProject) {
     const restoredM = new Set(viewer.measure.getMeasurements().map((m) => m.id));
     const restoredA = new Set(viewer.annotate.getAnnotations().map((a) => a.id));
+    const asOpened = deps.captureViewState?.();
     void deps.importSession(pendingSession, { reapply: true, since: reapplySince }).then((ok) => {
       if (ok !== false || deps.scans.activeId !== id || sessionRestoreOvertaken(reapplySince)) return;
       const placedSince = viewer.measure.getMeasurements().some((m) => !restoredM.has(m.id))
@@ -1050,7 +1083,13 @@ export async function attachStaticCloud(
         viewer.measure.reset(); viewer.annotate.reset();
       }
       deps.bookmarks.clear(); deps.inspector.setViews([]);
+      const userSet = clipAndFiltersSince(asOpened, deps.captureViewState?.());
       deps.retireSceneState?.();
+      // That also hid the Clip panel and the filter ranges, and the scan is open.
+      deps.showClipPanel?.();
+      deps.inspector.setElevationExtent(viewer.elevationExtent());
+      deps.inspector.setIntensityExtent(viewer.intensityExtent());
+      if (userSet) deps.applyViewState?.(userSet);
       deps.refreshAnnotationPanel();
     }).then(placePreviewWork, placePreviewWork).then(() => {
       // Work held for this scan from elsewhere is not in that session's file.

@@ -277,7 +277,7 @@ describe('the legend', () => {
     for (const present of ['Scan footprint', 'Highest measured ground', 'Measurement, lettered as listed', 'Annotation, numbered as listed']) expect(running(marked, 1), present).toContain(squash(present));
     const kinds = await draw({ ...MAP_STATES.allKinds, orientation: 'portrait' });
     // Sparse ground is measured and drawn as measured; filled cells and gaps share one row.
-    for (const present of ['Index contour, labelled', 'Intermediate contour', 'Not on measured ground: over filled cells or a low-confidence gap']) expect(running(kinds, 1), present).toContain(squash(present));
+    for (const present of ['Index contour', 'Intermediate contour', 'Not on measured ground: over filled cells or a low-confidence gap']) expect(running(kinds, 1), present).toContain(squash(present));
     for (const absent of ['Sparse measured ground', 'Contour over filled cells', 'Low-confidence gap']) expect(running(kinds, 1), absent).not.toContain(squash(absent));
     const measuredOnly = { ...mapInput().model, features: mapInput().model.features.map((f) => ({ ...f, grade: 'solid' as const, provBits: undefined, basis: 'measured' as const })) };
     const solid = await draw({ model: measuredOnly as never, orientation: 'portrait' });
@@ -286,7 +286,7 @@ describe('the legend', () => {
 
   it('sets its rows in columns where the block is wide enough', async () => {
     const s = await draw({ ...MAP_STATES.measured, sheet: 'a3', orientation: 'portrait' });
-    const rows = s.texts.filter((t) => t.page === 1 && ['Index contour, labelled', 'Scan footprint', 'Highest measured ground', 'Annotation, numbered as listed'].includes(t.text));
+    const rows = s.texts.filter((t) => t.page === 1 && ['Index contour', 'Scan footprint', 'Highest measured ground', 'Annotation, numbered as listed'].includes(t.text));
     expect(rows).toHaveLength(4);
     expect(new Set(rows.map((r) => Math.round(r.x))).size).toBeGreaterThan(1);
   }, 120_000);

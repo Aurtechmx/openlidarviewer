@@ -10,6 +10,7 @@ The dialog has one field for each kind of file and holds one file at a time. Thi
 - Columns are mapped by role: ID, X, Y, surveyed Z, and optionally usage, stratum and reference uncertainty. Roles are guessed from the header names and can be changed. X, Y and surveyed Z each need their own column; Compare stays off while two of them are set to the same column.
 - Choosing another file clears the column mapping, the results and the usage chosen for a file with no usage column. Only the last file chosen is read into the dialog.
 - X, Y and Z are in the terrain's horizontal coordinate system and unit, with heights in the scan's vertical frame. No datum or unit conversion is applied. The dialog states this before a file is chosen, with the scan's vertical reference when it has one and a note when the scan does not state its height unit. The references of the file itself are not read, so an offset between two vertical references shows in every difference.
+- A line with a value past the last named column is not read, because a comma inside a number (`100,75`, `1,250.5`) or a name puts the values after it in the wrong columns. This holds for a remark in a column with no name as well. The reason gives the number of fields found and named, and what to change: name every column, and write numbers with no comma inside. Empty fields at the end of a line are ignored, and a line may leave out the last optional columns. On such a line, a height with a comma inside fills the column left out, such as the uncertainty, and is read as two values. The dialog lists the lines that are not read, and names a line whose values may be one number, before the comparison runs. X and Y are checked this way when most lines have decimals in that column. A comma inside an ID on a line that leaves out its last column is not detected.
 - The file is read up to 100,000 checkpoints.
 - Terrain in a geographic coordinate system, terrain with no world position, terrain with an unknown horizontal unit, terrain whose height unit differs from its horizontal unit, and Y-up scans are refused.
 
@@ -114,7 +115,7 @@ Only checkpoints whose usage is `independent` enter the accuracy figures. A usag
 | Column | Content |
 | --- | --- |
 | `line` | Line number in the checkpoint file. For LandXML, the place of the point in the file. |
-| `id`, `x`, `y`, `surveyed_z`, `usage`, `stratum` | As read from the file. An unreadable usage is written as `not read: ` and the text. |
+| `id`, `x`, `y`, `surveyed_z`, `usage`, `stratum` | As read from the file. An unreadable usage is written as `not read: ` and the text. On a line with more fields than the header names, `x`, `y`, `surveyed_z` and `stratum` are empty, and `id` is the line number unless the ID is the first column. |
 | `status` | `returned`, `nodata`, `outside` or `rejected`. |
 | `terrain_z` | Terrain height at the checkpoint, empty with no height. |
 | `terrain_minus_survey` | Terrain minus survey, empty with no height. |
@@ -123,6 +124,7 @@ Only checkpoints whose usage is `independent` enter the accuracy figures. A usag
 | `in_accuracy` | `yes` when the checkpoint entered an accuracy figure that was reported. When the figure is refused, every row is `no`. |
 | `accuracy_status` | On eligible rows, `reported` or the reason the figure was refused: `insufficient` (fewer than 20), `duplicate-id`, `leakage` (the ID is also listed with another usage), `unknown-usage`, `invalid-reference-sigma` or `no-valid-residuals`. Empty on other rows. |
 | `within_tolerance` | `yes` or `no`, empty with no tolerance or no height. |
+| `problem` | On a `rejected` row, why the line was not read. Empty on other rows. |
 
 Heights and differences are written to three decimals, or to one more decimal than the tolerance is written with when that is more, so a 0.125 tolerance gives four. A difference that would round to the tolerance but lies outside it is written with as many more decimals as show it outside, so −0.1501 against 0.15 is −0.1501 and not −0.150. A checkpoint with no height is never written as zero.
 

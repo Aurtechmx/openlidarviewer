@@ -297,4 +297,9 @@
   .olv-toast.olv-recovery-notice.has-compact:not(.is-expanded) { padding-top: 0; padding-bottom: 0; }
   .olv-toast.olv-recovery-notice.has-compact:not(.is-expanded)::before { top: 11px; }
 }
+/* A narrow phone has no room for the text beside a direct action and Review: it gets a line of its own. */
+@media (max-width: 480px) {
+  .olv-recovery-notice.has-compact:not(.is-expanded) > .olv-recovery-compact:has(> :nth-child(3)) { flex-wrap: wrap; row-gap: 0; }
+  .olv-recovery-compact:has(> :nth-child(3)) > .olv-recovery-compact-text { flex-basis: 100%; padding-top: var(--space-sm); }
+}
 .olv-recovery-compact { display: none; }

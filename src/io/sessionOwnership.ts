@@ -221,7 +221,12 @@ export function layersNeedingDigest(
  * agree. Anything weaker is not identity: a file name is shared by unrelated
  * captures, so a key without content facts never matches. Several open layers
  * matching one record, or one open layer matched by several records, is
- * ambiguous, and ambiguous work is never bound to whichever layer is active.
+ * ambiguous, and its work is bound to none of them.
+ *
+ * Open copies of one file are the exception. They have the same whole-file
+ * SHA-256, or the same sampled content fingerprint, so the work has one place
+ * on each. A record goes on the copy with its own layer id, else on the first
+ * copy in `live` that no other record has. A caller puts the active layer first.
  *
  * A record no key matches is the open layer with the same whole-file SHA-256
  * and the same frame (origin, axis, EPSG, content fingerprint), whatever the
@@ -260,11 +265,12 @@ export function mapSessionLayers(
   // A record no key matched: the one open layer with its whole-file digest and frame.
   const keyMatched = new Set([...candidates.values()].flat().map((l) => l.layerId));
   const ambiguousByDigest = new Set<string>();
+  const copies = new Map<string, readonly LiveLayerEvidence[]>();
   for (const rec of records) {
     const digest = normDigest(rec.sha256);
     if (!digest || candidates.get(rec.layerId)!.length > 0) continue;
     const same = live.filter((l) => normDigest(l.sha256) === digest && sameFrame(rec, l));
-    if (same.length > 1) ambiguousByDigest.add(rec.layerId);
+    if (same.length > 1) { ambiguousByDigest.add(rec.layerId); copies.set(rec.layerId, same); }
     else if (same.length === 1 && !keyMatched.has(same[0]!.layerId)) candidates.set(rec.layerId, same);
   }
   // A record still unmatched: the same file, read at another density.
@@ -294,6 +300,17 @@ export function mapSessionLayers(
     else if (c.length > 1 || claims.get(c[0]!.layerId)! > 1) byId.set(savedId, { kind: 'ambiguous' });
     else byId.set(savedId, { kind: 'resolved', liveId: c[0]!.layerId });
   }
+  // One file open more than once.
+  for (const [savedId, c] of candidates) if (c.length > 1) copies.set(savedId, c);
+  const has = new Set([...byId.values()].flatMap((m) => (m.kind === 'resolved' ? [m.liveId] : [])));
+  const twice = [...copies].filter(([, c]) => oneFile(c));
+  for (const own of [true, false]) {
+    for (const [savedId, c] of twice) {
+      if (byId.get(savedId)!.kind === 'resolved') continue;
+      const l = c.find((x) => !has.has(x.layerId) && (!own || x.layerId === savedId));
+      if (l) { byId.set(savedId, { kind: 'resolved', liveId: l.layerId }); has.add(l.layerId); }
+    }
+  }
   for (const rec of records) {
     if (byId.get(rec.layerId)!.kind === 'resolved' || !rec.contentFingerprint) continue;
     const open = live.filter((l) => l.contentFingerprint === rec.contentFingerprint && nameAndCount(l.fingerprint) === nameAndCount(rec.sourceFingerprint) && sameFrame(rec, l));
@@ -303,6 +320,14 @@ export function mapSessionLayers(
   }
   for (const rec of frame.layers) if (isPreviewRecord(rec.layerId)) byId.set(rec.layerId, streamedRecordMatch(rec, live));
   return { byId };
+}
+
+/** Whether the open layers are copies of one file. */
+function oneFile(layers: readonly LiveLayerEvidence[]): boolean {
+  return layers.every((a, i) => layers.slice(i + 1).every((b) => {
+    const [digest, other] = [normDigest(a.sha256), normDigest(b.sha256)];
+    return digest && other ? digest === other : !!a.contentFingerprint && b.contentFingerprint === a.contentFingerprint;
+  }));
 }
 
 /** Whether two records of a project frame state one scene origin. A source record outside a frame states none. */
@@ -320,7 +345,7 @@ function streamedRecordMatch(rec: SessionLayerSource, live: readonly LiveLayerEv
     || (!!rec.contentFingerprint && l.contentFingerprint === rec.contentFingerprint && l.upAxis === rec.upAxis && l.sourceOrigin !== null
       && nameAndCount(l.fingerprint) === nameAndCount(rec.sourceFingerprint)));
   if (same.length === 0) return { kind: 'missing' };
-  return same.length === 1 ? { kind: 'resolved', liveId: same[0]!.layerId } : { kind: 'ambiguous' };
+  return oneFile(same) ? { kind: 'resolved', liveId: same[0]!.layerId } : { kind: 'ambiguous' };
 }
 
 /**

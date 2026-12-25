@@ -32,6 +32,7 @@ const SHARED_WORDS: Readonly<Record<string, readonly string[]>> = {
 /** Strip what any language shares: placeholders, figures, units, symbols, codes. */
 function wordsOf(s: string): string {
   return s
+    .replace(/\bUS ft\b/g, ' ')
     .replace(/\{[A-Za-z_0-9]+\}/g, '')
     .replace(/\bA[345]\b|pts\/m²|mm\/h|m²/g, '')
     .replace(/\b(m|km|ft|ha|USGS|RMSE|N|X|Y|Z|C)\b/g, '')

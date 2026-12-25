@@ -32,8 +32,8 @@ lockfile. Since v0.7.2:
 
 - Runtime: las-laz-js 0.26.1 is new; draco3d is 1.5.9 and
   @fontsource/jetbrains-mono 5.3.1.
-- Development: meshoptimizer 1.1.1 is new; @playwright/test is 1.66.0, vite
-  8.4.2 (6.4.6 under vitepress), rolldown 1.4.0 and semver 7.8.6.
+- Development: meshoptimizer 1.3.0 is new; @playwright/test is 1.66.1, vite
+  8.4.4 (6.4.6 under vitepress), typescript 7.1.2, rolldown 1.5.1 and semver 7.8.6.
 
 ## Evidence identity
 

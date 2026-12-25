@@ -6,6 +6,8 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { analyseContours, type AnalyseContoursResult } from '../src/terrain/contour/analyseContours';
+import { noiseFreeSurface } from '../src/terrain/surface/noiseFreeSurface';
+import { canopyScale } from '../src/ui/noiseSurfaceControls';
 import { FakeEl, installAnalysePanelDom } from './helpers/analysePanelDom';
 import { noiseScene, sceneReturns, LONE_NOISE, LOW_NOISE, OPEN_NOISE, ROOF_NOISE } from './helpers/noiseSurfaceScene';
 import { textOf } from './helpers/zipReader';
@@ -48,7 +50,7 @@ describe('the above-ground height tile', () => {
     const p = await shown(noiseScene([ROOF_NOISE, OPEN_NOISE]));
     expect(p.stats[0]).toMatch(/^Above-ground height: p95 .* · max 40\.0 m · max without noise 3\.0 m$/);
     expect(p.stats[1]).toBe('The p95 and max include returns classed as noise (7, 18), which change 2 cells.');
-    expect(p.canopy).toBe('Above ground. Includes returns classed as noise (7, 18).');
+    expect(p.canopy).toBe('Above ground. Includes returns classed as noise (7, 18). Colours run from 0 to 3.0 m, the maximum without them. Higher cells have the last colour.');
   });
 
   it('prints both maxima in feet on a foot file', async () => {
@@ -91,6 +93,48 @@ describe('the above-ground height tile', () => {
     expect(p.stats[0]).toMatch(/max 3\.0 m$/);
     expect(p.stats[1]).toMatch(/^Returns classed as noise \(7, 18\) change 1 cell\. The maximum reads the same without them/);
     expect(p.canopy).toBe('Above ground. Includes returns classed as noise (7, 18).');
+  });
+});
+
+describe('the colour scale of the canopy tile', () => {
+  const height = (v: number): string => `${v.toFixed(1)} m`;
+  const scaleOf = (r: AnalyseContoursResult) => canopyScale(noiseFreeSurface(r), r.surface!.canopy, height);
+
+  it('is not stretched by a noise return, and the heights keep it', () => {
+    const r = noiseScene([ROOF_NOISE, OPEN_NOISE]);
+    const before = Array.from(r.surface!.canopy.heightM);
+    expect(scaleOf(r).top).toBeCloseTo(3, 5);
+    expect(Array.from(r.surface!.canopy.heightM)).toEqual(before);
+    expect(r.surface!.canopy.maxHeightM).toBeCloseTo(40, 5);
+  });
+
+  it('ends at the maximum when noise does not raise it, or when the maximum without it is not known', () => {
+    const plain = noiseScene([]);
+    expect(scaleOf(plain)).toEqual({ top: plain.surface!.canopy.maxHeightM, note: '' });
+    const r = noiseScene([ROOF_NOISE]);
+    const unknown = { ...r, surface: { ...r.surface, obstructionGrid: null } } as AnalyseContoursResult;
+    expect(scaleOf(unknown)).toEqual({ top: r.surface!.canopy.maxHeightM, note: '' });
+  });
+
+  it('is what the tile draws and its legend states', async () => {
+    const drawn: Uint8ClampedArray[] = [];
+    const ctx = { createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: (i: { data: Uint8ClampedArray }) => { drawn.push(i.data); } };
+    const spy = vi.spyOn(FakeEl.prototype, 'getContext').mockReturnValue(ctx as never);
+    try {
+      const tile = async (extra: Parameters<typeof noiseScene>[0]) => {
+        drawn.length = 0;
+        const legend = (await shown(noiseScene(extra))).root.findByText('3.0 m').length;
+        return { legend, pixels: drawn[0]! };
+      };
+      const [plain, noisy] = [await tile([]), await tile([ROOF_NOISE])];
+      const changed = [];
+      for (let i = 0; i < plain.pixels.length; i += 4) if ([0, 1, 2, 3].some((k) => plain.pixels[i + k] !== noisy.pixels[i + k])) changed.push(i);
+      expect(plain.legend).toBeGreaterThan(0);
+      expect(noisy.legend).toBe(plain.legend);
+      // The one cell the noise return raised can differ; every other cell keeps its colour.
+      expect(changed.length).toBeLessThanOrEqual(1);
+      expect(plain.pixels.some((v) => v > 0)).toBe(true);
+    } finally { spy.mockRestore(); }
   });
 });
 

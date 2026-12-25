@@ -166,7 +166,7 @@ export function probeCapabilities(options: ProbeOptions = {}): CapabilityReport 
     }),
     indexedDB: safe(() => flag(g.indexedDB != null)),
     opfs: flag(typeof nav.storage?.getDirectory === 'function'),
-    serviceWorker: flag(nav.serviceWorker != null),
+    serviceWorker: safe(() => flag(nav.serviceWorker != null)),
     cacheApi: safe(() => flag(g.caches != null)),
     wasm: flag(typeof g.WebAssembly?.validate === 'function'),
     wasmSimd: typeof g.WebAssembly?.validate !== 'function' ? no

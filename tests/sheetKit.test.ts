@@ -424,11 +424,11 @@ describe('sheet furniture', () => {
     const { f } = await sheet();
     const band = 8;
     const asc = f.mono.heightAtSize(7, { descender: false });
-    // A 200 pt edge for 100 m of ground: 2 pt a metre.
-    const frame = { x: 60, y: 60, w: 200, h: 400 };
+    // A 218 pt edge for 109 m of ground: 2 pt a metre.
+    const frame = { x: 60, y: 60, w: 218, h: 400 };
     const ticksFor = (step: number) => {
       const out = [];
-      for (let v = Math.ceil(432990 / step) * step; v <= 433090; v += step) out.push({ at: frame.x + (v - 432990) * 2, label: `${v} E` });
+      for (let v = Math.ceil(432990 / step) * step; v <= 433099; v += step) out.push({ at: frame.x + (v - 432990) * 2, label: `${v} E` });
       return out;
     };
     const longest = (step: number): number => Math.max(...ticksFor(step).map((c) => f.mono.widthOfTextAtSize(c.label, 7)));
@@ -482,6 +482,36 @@ describe('sheet furniture', () => {
     const [a, b] = placed as number[];
     expect(a + len).toBeLessThanOrEqual(b);
     expect(b + len).toBeLessThanOrEqual(176);
+  });
+
+  it('coordinate labels: two on one edge stay a label height apart, and no label crosses its tick to get there', async () => {
+    const { f } = await sheet();
+    const band = 8;
+    const asc = f.mono.heightAtSize(7, { descender: false });
+    // Five ticks 75 pt apart. The top one is too near the corner for a label after it, and before it the label would end 1 pt from the one below.
+    const frame = { x: 40, y: 40, w: 400, h: 374 };
+    const ticks = [0, 1, 2, 3, 4].map((k) => ({ at: 88.65 + 75.15 * k, label: `234 ${400 + 20 * k} N` }));
+    const len = f.mono.widthOfTextAtSize(ticks[0]!.label, 7);
+    const placed = placeCoordinateLabels('north', frame, ticks, f, band, []) as number[];
+    expect(placed.every((p) => p !== null)).toBe(true);
+    placed.slice(1).forEach((s, i) => expect(s - (placed[i]! + len)).toBeGreaterThanOrEqual(asc - 1e-3));
+    placed.forEach((s, i) => expect(s + len <= ticks[i]!.at || s >= ticks[i]!.at).toBe(true));
+  });
+
+  it('coordinate labels: one that cannot stay a label height from its neighbour is left off, and the step is widened', async () => {
+    const { f } = await sheet();
+    const band = 8;
+    // 100 m on 200 pt. At 25 m four labels fit end to end with less than a label height between two of them.
+    const frame = { x: 60, y: 60, w: 200, h: 400 };
+    const ticksFor = (step: number) => {
+      const out = [];
+      for (let v = Math.ceil(432990 / step) * step; v <= 433090; v += step) out.push({ at: frame.x + (v - 432990) * 2, label: `${v} E` });
+      return out;
+    };
+    expect(placeCoordinateLabels('east', frame, ticksFor(25), f, band, []).filter((p) => p === null).length).toBe(1);
+    const step = coordinateTickStep('east', frame, band, f, [], 5, ticksFor);
+    expect(step).toBe(50);
+    expect(placeCoordinateLabels('east', frame, ticksFor(step), f, band, []).every((p) => p !== null)).toBe(true);
   });
 
   it('section label upper-cases, footer prints both ends, wrap respects the width', async () => {

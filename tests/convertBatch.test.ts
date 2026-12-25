@@ -247,7 +247,7 @@ describe('guardedBatchInput — per-file memory preflight', () => {
 
 describe('the information-loss checks of a batch', () => {
   const rounded = (name: string, k = 1): PointCloud => new PointCloud({
-    positions: Float32Array.from([0.0004, 0, 0, 1, 1, 1, k > 1 ? 0.0004 : 2, 2, 2]), origin: [0, 0, 0], sourceFormat: 'xyz', name,
+    positions: Float32Array.from([0, 0, 0.0004, 1, 1, 1, 2, 2, k > 1 ? 0.0004 : 2]), origin: [0, 0, 0], sourceFormat: 'xyz', name,
   });
   const input = (name: string, fill = 0) => ({ name, sizeBytes: 8, bytes: async () => new Uint8Array(8).fill(fill).buffer as ArrayBuffer });
   const decode: DecodeFn = async (_b, name) => (name.startsWith('round') ? rounded(name) : tinyCloud(name));

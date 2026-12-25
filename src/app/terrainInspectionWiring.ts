@@ -38,7 +38,7 @@ import { overlayRegistry } from './overlayRegistry';
 import { marksHeldBack, ownSceneMarks } from './packagePictureHold';
 import { onTerrainSurfacesChanged } from './results/resultSignals';
 import { showSidePanel } from './sidePanelRoom';
-import { gridFrameOf } from '../terrain/ground/gridIdentity';
+import { placedGrid } from '../terrain/ground/gridIdentity';
 
 type LinearUnit = 'metre' | 'foot' | 'us-survey-foot' | 'unknown';
 
@@ -186,9 +186,8 @@ function inspect(shell: TerrainInspectionShell, panel: InspectedPanel, input: In
     dtm,
     scale,
     sensitivityRange: heldSensitivityRange(dtm),
-    worldOrigin: origin ?? { x: 0, y: 0, z: 0 },
-    // The same facts the checkpoint summary names its terrain by.
-    frame: origin ? gridFrameOf(dtm, input) : { ...gridFrameOf(dtm, input), crs: null },
+    // The same facts the checkpoint summary and a report series name their terrain by.
+    ...placedGrid(dtm, input),
   });
 
   const heightAt = ([col, row]: Cell, otherwise: number): number => {

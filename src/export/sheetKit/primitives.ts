@@ -439,11 +439,14 @@ export type CoordEdge = 'east' | 'north';
  * Where each label of one edge starts along that edge, in the band of width
  * `band` inside the frame: beside its tick, before it where it would run past
  * the band at the far end, a band's width clear of the corners. Where that
- * covers a rectangle in `taken` (a box to avoid, or a label already set), the
+ * covers a rectangle in `taken` (a box to avoid, or a label of the other
+ * edge) or comes within a label's height of a label of the same edge, the
  * label goes past it instead; with no clear place within a label's length of
- * its tick the entry is null. When that leaves a label off, the labels are set
- * again before their ticks, from the far end, and the way that sets more is kept. Each label placed is added to `taken`. A tick
- * outside the frame's edge gets null.
+ * its tick the entry is null. When that leaves a label off or across its own
+ * tick, the labels are set again before their ticks, from the far end, and the
+ * way that sets more is kept, or of two that set as many the one with fewer
+ * across their ticks. Each label placed is added to `taken`. A tick outside
+ * the frame's edge gets null.
  */
 export function placeCoordinateLabels(
   edge: CoordEdge, frame: SheetRect, ticks: readonly CoordTick[], f: SheetFonts, band: number, taken: SheetRect[],
@@ -454,43 +457,48 @@ export function placeCoordinateLabels(
   const east = edge === 'east';
   const [lo, hi] = east ? [frame.x, frame.x + frame.w] : [frame.y, frame.y + frame.h];
   const across = (s: number, len: number): SheetRect => (east ? { x: s, y: frame.y + lift, w: len, h: asc } : { x: frame.x + lift, y: s, w: asc, h: len });
-  // First each label after its tick, from the low end; if that leaves any
-  // off, each before its tick from the high end, and the pass that sets more.
-  const pass = (before: boolean): { at: Array<number | null>; set: SheetRect[] } => {
+  const meets = (r: SheetRect, a: SheetRect): boolean => r.x < a.x + a.w && a.x < r.x + r.w && r.y < a.y + a.h && a.y < r.y + r.h;
+  // First each label after its tick, from the low end; if that leaves any off
+  // or across its tick, each before its tick from the high end.
+  const pass = (before: boolean): { at: Array<number | null>; set: SheetRect[]; off: number; crossed: number } => {
     const set: SheetRect[] = [];
     const at: Array<number | null> = ticks.map(() => null);
+    let off = 0, crossed = 0;
     const order = ticks.map((_, i) => i);
     if (before) order.reverse();
     for (const i of order) {
       const c = ticks[i]!;
       if (c.at < lo || c.at > hi) continue;
+      off++;
       const len = east ? sheetTextWidth(c.label, f.mono, size, f) : f.mono.widthOfTextAtSize(drawableText(c.label, f.mono, f), size);
       if (hi - lo - 2 * band < len) continue;
       const fit = (s: number): number => Math.min(hi - band - len, Math.max(lo + band, s));
-      const clear = (s: number): boolean => {
-        const r = across(s, len);
-        return Math.abs(s + len / 2 - c.at) <= len && ![...taken, ...set].some((a) => r.x < a.x + a.w && a.x < r.x + r.w && r.y < a.y + a.h && a.y < r.y + r.h);
-      };
+      // A label's height from the labels of this edge, less a rounding error.
+      const room = asc - 1e-6;
+      const clear = (s: number): boolean => Math.abs(s + len / 2 - c.at) <= len
+        && !taken.some((a) => meets(across(s, len), a)) && !set.some((a) => meets(across(s - room, len + 2 * room), a));
       const first = before
         ? (c.at - 2 - len >= lo + band ? c.at - 2 - len : c.at + 2)
         : (c.at + 2 + len <= hi - band ? c.at + 2 : c.at - 2 - len);
       const tries = [first, c.at + 2, c.at - 2 - len];
       for (const a of [...taken, ...set]) {
         const [s0, s1] = east ? [a.x, a.x + a.w] : [a.y, a.y + a.h];
-        tries.push(s1 + 2, s0 - 2 - len);
+        const gap = set.includes(a) ? asc : 2;
+        tries.push(s1 + gap, s0 - gap - len);
       }
       const s = tries.map(fit).find(clear);
       if (s === undefined) continue;
+      off--;
+      if (s < c.at && c.at < s + len) crossed++;
       set.push(across(s, len));
       at[i] = s;
     }
-    return { at, set };
+    return { at, set, off, crossed };
   };
-  const missing = (r: { at: Array<number | null> }): number => r.at.filter((s, i) => s === null && ticks[i]!.at >= lo && ticks[i]!.at <= hi).length;
   let best = pass(false);
-  if (missing(best) > 0) {
+  if (best.off + best.crossed > 0) {
     const other = pass(true);
-    if (missing(other) < missing(best)) best = other;
+    if (other.off < best.off || (other.off === best.off && other.crossed < best.crossed)) best = other;
   }
   taken.push(...best.set);
   return best.at;

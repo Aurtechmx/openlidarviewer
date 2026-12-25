@@ -227,6 +227,49 @@ test.each([
   expect(friendlyUrlError(new Error(shown), url)).toBe(shown);
 });
 
+/** A host that answers HEAD as a range server and every ranged GET as given. */
+function headOkThen(get: () => Promise<Response>): typeof fetch {
+  return (async (_url: string, init?: RequestInit) =>
+    init?.method === 'HEAD'
+      ? new Response(null, { status: 200, headers: { 'accept-ranges': 'bytes', 'content-length': '5000' } })
+      : get()) as typeof fetch;
+}
+
+test.each([
+  [403, /refused access/],
+  [401, /refused access/],
+  [404, /No file found/],
+  [418, /status 418/],
+  [429, /status 429/],
+])('a %i range read after a good HEAD names the status and does not blame CORS', async (status, text) => {
+  const url = 'https://example.com/a.copc.laz';
+  const src = new HttpRangeSource(url, { ...testOpts, fetchImpl: headOkThen(async () => new Response(null, { status })) });
+  const err = await src.readRange(0, 10).catch((e: unknown) => e);
+  expect(err).toMatchObject({ code: 'http-status', status });
+  const shown = describeRemoteCopcError(err, url);
+  expect(shown).toMatch(text);
+  expect(shown).not.toMatch(/CORS|cross-origin/i);
+  expect(friendlyUrlError(new Error(shown), url)).toBe(shown);
+});
+
+test('a range read the browser blocks after a good HEAD still names CORS', async () => {
+  const url = 'https://example.com/a.copc.laz';
+  const src = new HttpRangeSource(url, { ...testOpts, fetchImpl: headOkThen(() => Promise.reject(new TypeError('Failed to fetch'))) });
+  const err = await src.readRange(0, 10).catch((e: unknown) => e);
+  expect(err).toMatchObject({ code: 'transport' });
+  expect(describeRemoteCopcError(err, url)).toMatch(/CORS/);
+});
+
+test('a range read the server fails joins its message and the advice with a full stop', async () => {
+  const url = 'https://example.com/a.copc.laz';
+  for (const status of [501, 503]) {
+    const src = new HttpRangeSource(url, { ...testOpts, fetchImpl: headOkThen(async () => new Response(null, { status })) });
+    const err = await src.readRange(0, 10).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'server-error', status });
+    expect(describeRemoteCopcError(err, url)).toContain('. The host returned a server-side error');
+  }
+});
+
 test('HttpRangeSource.readRange rejects an already-aborted signal', async () => {
   const src = new HttpRangeSource('https://example.com/a.copc.laz', testOpts);
   const controller = new AbortController();
@@ -308,7 +351,7 @@ test('404 fails immediately without retry (non-retryable status)', async () => {
     maxRetries: 3,
     sleep: async () => {},
   });
-  await expect(src.readRange(0, 3)).rejects.toMatchObject({ code: 'transport' });
+  await expect(src.readRange(0, 3)).rejects.toMatchObject({ code: 'http-status' });
   expect(calls).toBe(1);
 });
 
@@ -579,7 +622,7 @@ test('a refused read names the status, and a read that never reached the host na
       fetchImpl: (async (_url: string, init?: RequestInit) => (init?.method === 'HEAD' ? head() : new Response(null, { status }))) as typeof fetch,
       sleep: async () => {},
     });
-    await expect(src.readRange(0, 3)).rejects.toMatchObject({ code: 'transport', status });
+    await expect(src.readRange(0, 3)).rejects.toMatchObject({ code: 'http-status', status });
   }
   const gone = new HttpRangeSource('https://example.com/a.tif', {
     fetchImpl: (async (_url: string, init?: RequestInit) => {

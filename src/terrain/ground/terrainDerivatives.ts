@@ -79,6 +79,8 @@
  * no I/O.
  */
 
+import { rowsPerSlice, runSteps, type Steps } from '../../simulation/simulationSteps';
+
 /** Slope (rise/run) and aspect (radians) per cell, row-major. */
 export interface TerrainDerivatives {
   /** Slope as rise/run (dimensionless). 0 on flat ground. */
@@ -103,14 +105,19 @@ export interface TerrainDerivatives {
  * (X) and north/south (Y) metres the east–west gradient is mis-scaled and
  * slope/aspect come out anisotropically wrong off the equator.
  */
-export function hornSlopeAspect(
+export function hornSlopeAspect(...args: Parameters<typeof hornSlopeAspectSteps>): TerrainDerivatives {
+  return runSteps(hornSlopeAspectSteps(...args));
+}
+
+/** {@link hornSlopeAspect} in bounded steps. `z` must not change between them. */
+export function* hornSlopeAspectSteps(
   z: Float32Array,
   cols: number,
   rows: number,
   cellMetresX: number,
   cellMetresY: number = cellMetresX,
   zScale = 1,
-): TerrainDerivatives {
+): Steps<TerrainDerivatives> {
   const n = cols * rows;
   const slope = new Float32Array(n);
   const aspect = new Float32Array(n);
@@ -202,37 +209,44 @@ export function hornSlopeAspect(
     }
   };
 
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      const i = row * cols + col;
-      const e = z[i];
-      if (!Number.isFinite(e)) {
-        slope[i] = 0;
-        aspect[i] = 0;
-        continue;
-      }
-      // 3x3 neighbourhood (a b c / d e f / g h i2), border-extrapolated per the
-      // header, NaN→centre.
-      fillWindow(row, col, e);
-      const a = w[0];
-      const b = w[1];
-      const c = w[2];
-      const d = w[3];
-      const f = w[5];
-      const g = w[6];
-      const h = w[7];
-      const ii = w[8];
+  const deriveRows = (fromRow: number, toRow: number): void => {
+    for (let row = fromRow; row < toRow; row++) {
+      for (let col = 0; col < cols; col++) {
+        const i = row * cols + col;
+        const e = z[i];
+        if (!Number.isFinite(e)) {
+          slope[i] = 0;
+          aspect[i] = 0;
+          continue;
+        }
+        // 3x3 neighbourhood (a b c / d e f / g h i2), border-extrapolated per the
+        // header, NaN→centre.
+        fillWindow(row, col, e);
+        const a = w[0];
+        const b = w[1];
+        const c = w[2];
+        const d = w[3];
+        const f = w[5];
+        const g = w[6];
+        const h = w[7];
+        const ii = w[8];
 
-      // Northing-up grid: row+1 (g, h, ii) is NORTH, row−1 (a, b, c) is
-      // south, so dzdy is +∂z/∂northing.
-      const dzdx = (c + 2 * f + ii - (a + 2 * d + g)) / (8 * cellMetresX);
-      const dzdy = (g + 2 * h + ii - (a + 2 * b + c)) / (8 * cellMetresY);
-      slope[i] = Math.hypot(dzdx, dzdy) * zs;
-      // Aspect = downslope direction −∇z in the math frame: negate BOTH
-      // gradient components. atan2(+dzdy, −dzdx) (the image-row form)
-      // mirrored aspect north–south on this northing-up grid.
-      aspect[i] = dzdx === 0 && dzdy === 0 ? 0 : Math.atan2(-dzdy, -dzdx);
+        // Northing-up grid: row+1 (g, h, ii) is NORTH, row−1 (a, b, c) is
+        // south, so dzdy is +∂z/∂northing.
+        const dzdx = (c + 2 * f + ii - (a + 2 * d + g)) / (8 * cellMetresX);
+        const dzdy = (g + 2 * h + ii - (a + 2 * b + c)) / (8 * cellMetresY);
+        slope[i] = Math.hypot(dzdx, dzdy) * zs;
+        // Aspect = downslope direction −∇z in the math frame: negate BOTH
+        // gradient components. atan2(+dzdy, −dzdx) (the image-row form)
+        // mirrored aspect north–south on this northing-up grid.
+        aspect[i] = dzdx === 0 && dzdy === 0 ? 0 : Math.atan2(-dzdy, -dzdx);
+      }
     }
+  };
+  const slice = rowsPerSlice(cols);
+  for (let row = 0; row < rows; row += slice) {
+    deriveRows(row, Math.min(rows, row + slice));
+    yield;
   }
   return { slope, aspect };
 }

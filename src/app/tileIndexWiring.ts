@@ -11,7 +11,7 @@ import type { Viewer } from '../render/Viewer';
 import { cloudFileOf } from '../io/sourceFiles';
 import { isTileIndexFile } from '../io/sessionFile';
 import { VPC_MAX_BYTES, VPC_MAX_FILES, VpcError, parseVpc, resolveVpcAssets, selectionByPath, type VpcIndex, type VpcLink } from '../io/vpc';
-import { HeaderSlots, checkTileFiles, readTileHeader, sameTile, tileReport, type TileCheck, type TileReport } from '../io/vpcTiles';
+import { HeaderSlots, checkTileFiles, fileFacts, readTileHeader, sameContent, sameTile, tileReport, type TileCheck, type TileReport, type TileRow } from '../io/vpcTiles';
 import { displayEntryName } from '../export/safeText';
 import { openTileIndexDialog, type TileIndexDialogHandle, type TileIndexView } from '../ui/tileIndexDialog';
 
@@ -39,13 +39,22 @@ interface Held {
   readonly checks: Map<File, TileCheck>;
 }
 
+/** The file of the last tile opened, kept because the same folder chosen again gives other File objects. */
+interface OpenedTile {
+  readonly file: File;
+  /** Its path below the index, or null for a file linked by hand. */
+  readonly path: string | null;
+  readonly facts: string;
+}
+
 /** How often the dialog is drawn again while headers arrive. */
 const REFRESH_MS = 300;
 
 const n = (v: number): string => v.toLocaleString('en-US');
 const files = (v: number): string => `${n(v)} ${v === 1 ? 'file' : 'files'}`;
 const isTileFile = (name: string): boolean => /\.(?:las|laz)$/i.test(name);
-const sameFile = (a: File, b: File): boolean => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+/** Two files can agree in these, so a match is followed by a comparison of the content. */
+const alike = (a: File, b: File): boolean => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
 
 export function createTileIndex(shell: TileIndexShell): TileIndexController {
   let held: Held | null = null;
@@ -60,13 +69,29 @@ export function createTileIndex(shell: TileIndexShell): TileIndexController {
   /** Bumped to drop an opening that has not reached the close guard. */
   let opening = 0;
   let busy = false;
+  let opened: OpenedTile | null = null;
   const slots = new HeaderSlots();
+  /** Whether two files hold the same bytes; null when that could not be decided. */
+  let compared = new WeakMap<File, WeakMap<File, boolean | null>>();
+  const answer = (a: File, b: File): boolean | null | undefined => compared.get(a)?.get(b);
+  const keepAnswer = (a: File, b: File, same: boolean | null): void => {
+    for (const [x, y] of [[a, b], [b, a]] as const) compared.set(x, (compared.get(x) ?? new WeakMap<File, boolean | null>()).set(y, same));
+  };
 
-  const redraw = (): void => {
+  /** Draw the report. The pairs of files it needs compared are given back. */
+  const redraw = (): [File, File][] => {
     if (timer !== null) clearTimeout(timer);
     timer = null;
-    report = held ? tileReport(held.index, resolved, held.checks) : null;
+    const ask: [File, File][] = [];
+    const same = (a: File, b: File): boolean | null => {
+      const known = answer(a, b);
+      if (known === undefined) ask.push([a, b]);
+      return known ?? null;
+    };
+    report = held ? tileReport(held.index, resolved, held.checks, same) : null;
+    for (const r of likeOpened()) same(opened!.file, r.file!);
     dialog?.refresh();
+    return ask;
   };
   const say = (text: string): void => {
     status = text;
@@ -78,11 +103,21 @@ export function createTileIndex(shell: TileIndexShell): TileIndexController {
     const v = shell.viewer;
     return new Set([v.streamingCloud, ...v.clouds().map((id) => v.getCloud(id))].map((c) => (c ? cloudFileOf(c) : undefined)));
   };
-  /** Every tile that names an open file, also through another handle on it. */
+  /** The tiles whose file can be the opened one, chosen again: at its path or linked by hand, with its facts. */
+  const likeOpened = (): readonly TileRow<File>[] => {
+    const o = opened;
+    if (!o || !report || !openFiles().has(o.file)) return [];
+    return report.rows.filter((r) => r.file && r.header && r.file !== o.file && fileFacts(r.file, r.header) === o.facts
+      && (o.path === null || r.linkedBy === 'user' || (r.tile.asset.kind === 'path' && r.tile.asset.path === o.path)));
+  };
+  /** Every tile that names an open file, also through another File object for it. */
   const openIds = (): string[] => {
     const open = openFiles();
-    const first = (r: TileReport<File>['rows'][number]): string => r.sameFileAs ?? r.tile.id;
-    const found = new Set((report?.rows ?? []).filter((r) => r.file && open.has(r.file)).map(first));
+    const first = (r: TileRow<File>): string => r.sameFileAs ?? r.tile.id;
+    const found = new Set([
+      ...(report?.rows ?? []).filter((r) => r.file && open.has(r.file)),
+      ...likeOpened().filter((r) => answer(opened!.file, r.file!) === true),
+    ].map(first));
     return found.size === 0 ? [] : report!.rows.filter((r) => found.has(first(r))).map((r) => r.tile.id);
   };
 
@@ -98,6 +133,10 @@ export function createTileIndex(shell: TileIndexShell): TileIndexController {
     const parts = [`${n(r.ready.tiles)} of ${n(r.rows.length)} tiles ready.`];
     if (r.unresolved > 0) parts.push(`${n(r.unresolved)} not ready.`);
     if (r.pending > 0) parts.push(`${n(r.pending)} ${r.pending === 1 ? 'header' : 'headers'} not read.`);
+    if (openIds().length === 0) {
+      const maybe = likeOpened().find((t) => answer(opened!.file, t.file!) !== false);
+      if (maybe) parts.push(`${displayEntryName(maybe.tile.id)} may be the open scan: the name, size, time, point count and bounds agree, and the whole content was not compared.`);
+    }
     return parts.join(' ');
   };
 
@@ -110,17 +149,28 @@ export function createTileIndex(shell: TileIndexShell): TileIndexController {
     const wanted = linkedFiles();
     for (const f of h.checks.keys()) if (!wanted.has(f)) h.checks.delete(f);
     const todo = [...wanted].filter((f) => !h.checks.has(f));
-    const finish = (): void => {
-      report = tileReport(h.index, resolved, h.checks);
-      say([lead, summary()].filter(Boolean).join(' '));
-    };
-    if (todo.length === 0) {
+    const finish = (): void => say([lead, summary()].filter(Boolean).join(' '));
+    let ask = redraw();
+    if (todo.length === 0 && ask.length === 0) {
       finish();
       return;
     }
     const run = { done: 0, total: todo.length, stop: new AbortController() };
     checking = run;
-    say([lead, `Reading ${n(todo.length)} ${todo.length === 1 ? 'header' : 'headers'}.`].filter(Boolean).join(' '));
+    /** Compare the files the report asks about, until it asks about none. */
+    const compare = async (): Promise<void> => {
+      for (ask = redraw(); ask.length > 0; ask = redraw()) {
+        say([lead, 'Comparing files with the same name, size, time, point count and bounds.'].filter(Boolean).join(' '));
+        for (const [a, b] of ask) {
+          // Two tiles that name one file ask about the same pair.
+          if (answer(a, b) !== undefined) continue;
+          const same = await sameContent(a, b, run.stop.signal);
+          if (checking !== run) return;
+          keepAnswer(a, b, same);
+        }
+      }
+    };
+    if (todo.length > 0) say([lead, `Reading ${n(todo.length)} ${todo.length === 1 ? 'header' : 'headers'}.`].filter(Boolean).join(' '));
     void checkTileFiles(todo, {
       slots,
       signal: run.stop.signal,
@@ -129,7 +179,7 @@ export function createTileIndex(shell: TileIndexShell): TileIndexController {
         h.checks.set(f, c);
         timer ??= setTimeout(redraw, REFRESH_MS);
       },
-    }).then(() => {
+    }).then(() => (checking === run ? compare() : undefined)).then(() => {
       if (checking !== run) return;
       checking = null;
       finish();
@@ -146,7 +196,12 @@ export function createTileIndex(shell: TileIndexShell): TileIndexController {
     }
     const mine = ++choice;
     let manifests = chosen.filter((f) => isTileIndexFile(f.name));
-    const again = held ? manifests.filter((f) => sameFile(f, held!.manifest)) : [];
+    const again: File[] = [];
+    for (const f of held ? manifests.filter((m) => alike(m, held!.manifest)) : []) {
+      const same = await sameContent(f, held!.manifest);
+      if (mine !== choice) return;
+      if (same) again.push(f);
+    }
     if (again.length > 0) manifests = again;
     if (manifests.length > 1) {
       refuse(folder ? 'The folder holds more than one .vpc file. Choose the .vpc file first, then its folder.' : 'Choose one .vpc file at a time.');
@@ -225,6 +280,8 @@ export function createTileIndex(shell: TileIndexShell): TileIndexController {
     const { file } = row;
     const { checks } = held;
     const known = checks.get(file);
+    const path = row.linkedBy === 'path' && row.tile.asset.kind === 'path' ? row.tile.asset.path : null;
+    const facts = fileFacts(file, row.header!);
     const name = displayEntryName(id);
     const mine = ++opening;
     /** Why the tile cannot open at this moment, or ''. A file that changed gets its new header, or the reason it has none. */
@@ -270,6 +327,7 @@ export function createTileIndex(shell: TileIndexShell): TileIndexController {
       status = `Opening ${name}.`;
       dialog?.close();
       await shell.handleFile(file);
+      if (openFiles().has(file)) opened = { file, path, facts };
       if (openFiles().has(file)) shell.toast(`Tile ${name} is open. Measurements, reports and exports cover this tile only.`);
     } finally {
       busy = false;
@@ -302,6 +360,7 @@ export function createTileIndex(shell: TileIndexShell): TileIndexController {
           check: () => check(),
           checkAgain: () => {
             held?.checks.clear();
+            compared = new WeakMap();
             check();
           },
           stop: () => {

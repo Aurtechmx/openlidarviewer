@@ -184,7 +184,7 @@ export function createRepeatSession(shell: RepeatShell, hashFile: RecipeHost['ha
       else file = got;
       return null;
     },
-    checkpointHeader: () => file?.table.header ?? null,
+    checkpointTable: () => file?.table ?? null,
     plan: (settings) => {
       const plan = planOf(settings);
       const ready = plan && !('state' in plan) ? plan : null;

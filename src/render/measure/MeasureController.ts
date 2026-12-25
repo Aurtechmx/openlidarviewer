@@ -35,8 +35,10 @@ import type {
 } from './types';
 import { checkedVolumeRecord, unitCheckedVolumeRecord, volumeUnitFactorsOf, crossFrameRefusalText, volumeFootprintPlanVerdict, GEOGRAPHIC_NOT_AVAILABLE, MIN_POINTS, UP_AXIS_CONFLICT, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE, frameRefusalText, isFull, pickedUnitFrame, upAxisRefusesKind, type MeasureUnitFrame } from './types';
 import type { WorkOwnership } from '../../model/workOwnership';
+import type { ProfileFileRead } from '../../science/profileFileRead';
 import type { ProfileProvenance, ProfileProvenanceInput, ProfileUnitContext } from './profileProvenance';
 import { stampProfileSample, profileUnitContextOf } from './profileSampleStamp';
+import { clearProfileSample, LoadedSamples } from './profileLoadedSample';
 import type { WithheldReadCounts } from '../../science/withheldCounts';
 import {
   distance,
@@ -318,6 +320,8 @@ export interface ProfileSamplerOptions {
   corridorWidth?: number | null;
   groundPercentile?: number | null;
   sampleCount?: number | null;
+  /** Read the loaded points although the corridor is held from the file. */
+  loadedOnly?: boolean;
 }
 
 /**
@@ -417,6 +421,7 @@ export interface MeasurementSummary {
    * Absent on a measurement recorded before the record existed.
    */
   profileProvenance?: ProfileProvenance;
+  profileFileRead?: ProfileFileRead; // an earlier read of the file; the chart is of the loaded points
   /**
    * Profile only — points walked, Withheld points left out, and points the
    * percentile read. Absent on a profile sampled before the exclusion
@@ -1325,6 +1330,7 @@ export class MeasureController {
       profileWithheld: m.profileWithheld,
       profileMethod: m.profileMethod,
       ...(m.profileCoverageNote ? { profileCoverageNote: m.profileCoverageNote } : {}),
+      ...(m.profileFileRead ? { profileFileRead: m.profileFileRead } : {}),
       // Station-dot chainages in metres (× the same B2 factor as the samples),
       // in dot order, so the panel can couple a hovered tick/row to the scene
       // dot at the matching index. Only meaningful for profiles.
@@ -1545,12 +1551,14 @@ export class MeasureController {
     // exact inverse, so what the user typed is what the sampler walks. The
     // normalisation is pure + tested in profileSampler.ts.
     const opts = profileSampleParams(params, m.points[0], m.points[1], this.upFor(m), this.unitFrameOf(m));
-    const sampler = this._profileSampler;
+    const sampler = this._profileSampler, was = this.profileCorridorOf(m) ?? 0;
     try {
       const result = this._inFrameOf(m, () => sampler(m.points[0], m.points[1], opts));
       if (!result) return false;
       stampProfileSample(m, result, this._inFrameOf(m, () => this._profileUnits()));
+      if (Math.abs((m.profileCorridorWidth ?? was) - was) > was * 1e-9) delete m.profileFileRead; // read for another width
       this._noteDerivedUp(m);
+      this._refreshLoaded(m);
     } catch {
       // Sampler errors must not poison the existing measurement — the row
       // keeps its previous chart and the panel stays consistent.
@@ -1575,13 +1583,16 @@ export class MeasureController {
    */
   resampleProfilesInPlace(): void {
     let changed = false;
-    for (const m of this._measurements) changed = this._resampleInPlace(m) || changed;
+    for (const m of this._measurements) {
+      changed = this._resampleInPlace(m) || changed;
+      this._refreshLoaded(m);
+    }
     if (changed) { this._forgetMoveUndo(); this._emitChange(); }
   }
 
   profileCorridorOf(m: Measurement): number | null { return m.profileCorridorWidth ?? profileSampleParams(null, m.points[0], m.points[1], this.upFor(m), this.unitFrameOf(m)).corridorWidth; } // the recorded width, or the automatic corridor of a profile with none
   /** Re-sample one profile with the parameters it was last sampled with; true when it was. */
-  private _resampleInPlace(m: Measurement): boolean {
+  private _resampleInPlace(m: Measurement, loadedOnly = false): boolean {
     const sampler = this._profileSampler;
     if (!sampler || m.kind !== 'profile' || m.points.length < 2) return false;
     // A chart withheld for a moved axis is re-cut with the default sample count.
@@ -1589,7 +1600,7 @@ export class MeasureController {
     try {
       const result = this._inFrameOf(m, () => sampler(m.points[0], m.points[1], {
         corridorWidth: this.profileCorridorOf(m), groundPercentile: m.profileGroundPercentile ?? null,
-        sampleCount: m.profileChart?.length ?? null,
+        sampleCount: m.profileChart?.length ?? null, loadedOnly,
       }));
       if (!result) return false;
       stampProfileSample(m, result, this._inFrameOf(m, () => this._profileUnits()));
@@ -1599,6 +1610,78 @@ export class MeasureController {
       // A failed re-sample keeps the previous chart, as in `resampleProfile`.
       return false;
     }
+  }
+
+  /** The read of the file the profile seam holds, if any. The viewer wires it. */
+  heldFileRead: (() => ProfileFileRead | null) | null = null;
+  private readonly _loadedSamples = new LoadedSamples();
+
+  /** Sample the loaded points again for a profile drawn from the file, to be put back when that read goes. */
+  private _refreshLoaded(m: Measurement): void {
+    const read = m.profileProvenance?.fileRead;
+    if (!read) return;
+    const loaded = { ...m };
+    if (this._resampleInPlace(loaded, true)) this._loadedSamples.keep(read, loaded);
+  }
+
+  /** Give `m` the chart of the loaded points in place of the one read from the file. False when there is none. */
+  private _toLoaded(m: Measurement, read: ProfileFileRead): boolean {
+    return this._loadedSamples.restore(read, m) || this._resampleInPlace(m, true);
+  }
+
+  /** The points of `m`, or where they were before a vertex drag that is still open. */
+  settledPoints(m: Measurement): readonly Vec3[] { return this._drag?.id === m.id ? this._drag.start : m.points; }
+
+  /** Draw profile `id` from the read `read`, which the seam holds. False, with the profile as it was, when it cannot be. */
+  readProfileAgain(id: string, read: ProfileFileRead): boolean {
+    const i = this._measurements.findIndex((x) => x.id === id);
+    const m = this._measurements[i];
+    if (!m) return false;
+    const next = { ...m };
+    if (!this._resampleInPlace(next) || next.profileProvenance?.fileRead !== read) return false;
+    this._loadedSamples.keep(read, m);
+    Object.assign(m, next);
+    delete m.profileFileRead;
+    m.trust = this._gradeMeasurement(m);
+    this._chartWithheld.delete(m.id);
+    this._forgetMoveUndo();
+    this._emitChange();
+    return true;
+  }
+
+  /** Bring every profile drawn from a read that is not held any more back to the loaded points. */
+  settleFileReads(): void {
+    if (this._returnToLoaded()) this._emitChange();
+  }
+
+  private _returnToLoaded(): boolean {
+    const stale = this._measurements.filter((m) => m.profileProvenance?.fileRead);
+    if (stale.length === 0) return false;
+    const held = this.heldFileRead?.() ?? null;
+    let changed = false;
+    for (const m of stale) {
+      const read = m.profileProvenance!.fileRead!;
+      if (read === held) continue;
+      changed = true;
+      if (!this._toLoaded(m, read)) {
+        clearProfileSample(m);
+        this._chartWithheld.set(m.id, 'Profile chart withheld: the corridor read from the file was let go and no loaded points can be read along this line.');
+      }
+      m.profileFileRead = read;
+      m.trust = this._gradeMeasurement(m);
+    }
+    return changed;
+  }
+
+  /** `m` as a file keeps it: the loaded points in place of a corridor read from the file, with that read as history. */
+  loadedProfile(m: Measurement): Measurement {
+    const read = m.profileProvenance?.fileRead;
+    if (!read) return m;
+    const out: Measurement = { ...m };
+    if (!this._toLoaded(out, read)) clearProfileSample(out);
+    out.profileFileRead = read;
+    out.trust = this._gradeMeasurement(out);
+    return out;
   }
 
   /** Record the up axis `m`'s profile chart or volume was just cut along. */
@@ -2544,6 +2627,7 @@ export class MeasureController {
   private _owed = false;
 
   private _emitChange(): void {
+    this._returnToLoaded();
     if (this._holds > 0) this._owed = true;
     else this._onChange?.();
   }
@@ -2594,6 +2678,7 @@ export class MeasureController {
     if (!drag) return false;
     const m = this._byId(drag.id);
     if (m && drag.moved) { drag.start.forEach((p, i) => { m.points[i] = [p[0], p[1], p[2]]; }); m.pickLayers = drag.layers?.slice(); } // a scan the drag passed over is not one the points came from
+    if (m && m.kind === 'profile' && m.profileChart !== drag.before.profileChart) this._resampleInPlace(m); // read along the dragged line meanwhile
     this._endDrag();
     return true;
   }
@@ -2687,6 +2772,7 @@ export class MeasureController {
   /** Re-cut a profile chart or volume after its outline was edited; withhold it with the reason when that fails. */
   private _rederiveEdited(m: Measurement): void {
     if (m.kind === 'profile') {
+      delete m.profileFileRead;
       const before = m.profileChart;
       if (!before) return;
       if (this._resampleInPlace(m) && m.profileChart !== before) { this._chartWithheld.delete(m.id); return; }

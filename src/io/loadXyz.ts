@@ -2,7 +2,7 @@
  * XYZ / CSV loader.
  *
  * Reads a plain-text point cloud: one point per line. A file whose first
- * content line holds a comma is read as CSV: fields keep their positions, so
+ * record holds a comma is read as CSV: fields keep their positions, so
  * an empty field is a missing value, never a reason to shift the next column
  * into its place, and a double-quoted field may hold a comma. Any other file
  * is split on whitespace.
@@ -10,10 +10,14 @@
  * Columns: x, y, z, then r, g, b when the first data line has six or more
  * values. A file read by position with four or more columns whose first
  * column is a whole number (no decimal point) that starts at 0 or 1 and
- * counts up by 1 on every row, over at least three rows and with no record skipped, has that column
+ * counts up by 1 on every row, over at least three rows, has that column
  * read as a point id: x, y and z come from columns 2 to 4 and r, g, b from 5
- * to 7, with a load warning. One row that breaks the count, or one skipped
- * record, leaves the whole file read from columns 1 to 3. A header row naming the columns (`x,y,z,r,g,b,intensity`) or the
+ * to 7, with a load warning. One row that breaks the count, or one record
+ * skipped for an unreadable x, y or z (not one skipped for its extra fields),
+ * leaves the whole file read from columns 1 to 3. So does a colour in
+ * columns 4 to 6 (whole numbers from 0 to 255 on every row, or values from 0
+ * to 1 on every row), unless columns 5 to 7 hold one as well: the file is read
+ * as x, y, z, r, g, b, with a load warning. A header row naming the columns (`x,y,z,r,g,b,intensity`) or the
  * `# columns:` comment OLV writes overrides that, and is how an `intensity`
  * and a `classification` column are found. An `intensity_normalised` column
  * is intensity that stays marked as a display mapping. A classification
@@ -76,16 +80,26 @@
  * A title does not stand in for the header row: a header on the line after it
  * is still read (`Site Alpha`, then `z,y,x`). Any other record whose x, y or
  * z is empty or not a number is skipped, and the load warning lists its
- * line. An empty or `nan` colour or intensity is marked unavailable for that
- * point, not read as 0. An intensity that is not a whole number from 0 to
- * 65535 is kept as measured beside the 16-bit display store.
+ * line. So is a record of a comma-separated file that has more fields than the
+ * header or, with no header, than the first record, when a comma inside a number
+ * (`100,75`, `1,250.5`) or a name may have moved a value that is read (see
+ * `wideRecords.ts`). Any other
+ * record with more fields is read from the left: with only words in the fields
+ * too many, as a remark gives, nothing is said, and with a number there the load
+ * warning lists its line. In a file separated by spaces the line is listed when
+ * all its fields are values. Empty fields at the end do not count. An empty or
+ * `nan` colour or intensity is marked unavailable for that point, not read as 0.
+ * An intensity that is not a whole number from 0 to 65535 is kept as measured
+ * beside the 16-bit display store.
  *
  * Comment lines (starting with `#`) are skipped. The `# crs: EPSG:<code>`
  * comment in a file OLV exported (opened by `# OpenLiDARViewer ASC export` or
  * `# OpenLiDARViewer XYZ export`) gives the horizontal CRS, and a
  * `# vertical-crs: EPSG:<code>` comment the vertical one, and a
  * `# vertical-unit:` comment the declared unit of the heights, datum or not
- * (see `textVerticalUnit.ts`). Coordinates may be
+ * (see `textVerticalUnit.ts`). With no code, a `# horizontal-unit:` comment, or
+ * a `# crs:` comment that is the name OLV gives local coordinates in metres or
+ * feet, gives the unit of x and y and no georeference. Coordinates may be
  * large (survey eastings/northings), so the same float64 coordinate bridge
  * used for LAS is applied here.
  *
@@ -97,18 +111,22 @@
 import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, PointCloud, type CloudMetadata } from '../model/PointCloud';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
 import { readTextLines } from './textChunkReader';
-import { crsFromEpsg, metresPerLinearUnit, resolveVerticalUnit, verticalUnitFields, type CrsInfo } from './crs';
+import { crsFromEpsg, metresPerLinearUnit, resolveVerticalUnit, verticalDatumLabel, verticalUnitFields, type CrsInfo } from './crs';
 import { columnNamesCrs, isLinearUnitKnown, unitColumnsWords } from '../geo/CoordinateTypes';
+import { LOCAL_UNIT_NAMES, type LocalLinearUnit } from '../geo/CrsOverrideStore';
+import { knownVerticalCrs } from '../geo/height';
 import { UNIT_FACTORS } from '../units/units';
-import { readVerticalUnitComment, verticalUnitCommentAssumed } from './textVerticalUnit';
+import { readHorizontalUnitComment, readVerticalUnitComment, verticalUnitCommentAssumed } from './textVerticalUnit';
 import { LoadError } from './loadErrors';
 import { pcdIntensityStore } from './pcdIntensity';
 import type { SourceIntensityFacts } from './sourceSpectral';
 import { isGeographicEpsg } from '../convert/epsg';
 import type { ProgressUpdate } from './loadProgress';
+import { largestCoordinates, isStatedStepLine, statedFloat32Step, statedSteps } from './statedSourceStep';
 import { mixedSelection, readXyzSelectionLine, repeatedRows, selectionRows, type InheritedSelection, type SelectionRows } from './olvSelection';
 import { CLASS_ORIGIN_UNKNOWN_NOTE } from '../export/clearedClassNote';
-import { semicolonSeparated, splitCsv, splitTabs, splitWhitespace, unquote } from './delimitedText';
+import { filledCount, holdsSplitNumber, lineList, LISTED_LINES, semicolonSeparated, splitCsv, splitTabs, splitWhitespace, unquote } from './delimitedText';
+import { ColumnKinds, widerOf, type ReadColumns, type RowWidth } from './wideRecords';
 
 /** Field separators that keep field positions. Null: runs of whitespace. */
 type Separator = ',' | ';' | '\t' | null;
@@ -153,6 +171,16 @@ function allValues(fields: readonly string[]): boolean {
 /** The number of names in a header, a trailing empty one (a trailing comma) not counted. */
 function fieldCount(names: readonly string[]): number {
   return names.length > 0 && names[names.length - 1] === '' ? names.length - 1 : names.length;
+}
+
+/** The records with more fields than the width they are held to. */
+interface WideRows { count: number; readonly lines: number[]; readonly than: Set<RowWidth['of']> }
+const wideRows = (): WideRows => ({ count: 0, lines: [], than: new Set() });
+
+function noteWide(rows: WideRows, line: number, width: RowWidth): void {
+  rows.count++;
+  rows.than.add(width.of);
+  if (rows.lines.length < LISTED_LINES) rows.lines.push(line);
 }
 
 /** Column positions the loader reads. -1: the file has no such column. */
@@ -402,17 +430,21 @@ function joinBracketedUnits(tok: readonly string[]): string[] {
   return out;
 }
 
+/** Names of a column of point numbers, compared as `NOT_COORDINATES` is. */
+const POINT_NUMBERS: readonly string[] = [
+  'id', 'pointid', 'ptid', 'pid', 'fid', 'oid', 'objectid', 'gid', 'uid', 'point', 'pt',
+  'index', 'idx', 'pointindex', 'number', 'pointnumber', 'pointno', 'no', 'nr', 'num',
+];
+
 /**
  * Column names that are not coordinates, compared in lower case with spaces,
  * `_`, `-` and `.` removed. Reading a file by position under a header that puts
  * one of these in its first three columns would make it x, y or z.
  */
 const NOT_COORDINATES: ReadonlySet<string> = new Set([
-  'id', 'pointid', 'ptid', 'pid', 'fid', 'oid', 'objectid', 'gid', 'uid',
-  'index', 'idx', 'pointindex', 'number', 'pointnumber', 'name', 'pointname', 'label',
+  ...POINT_NUMBERS, 'name', 'pointname', 'label', 'code', 'station',
   'class', 'classification', 'classcode', 'time', 'gpstime', 'timestamp', 'datetime', 'date',
   'intensity', 'r', 'g', 'b', 'red', 'green', 'blue', 'rgb', 'color', 'colour',
-  'point', 'pt', 'pointno', 'no', 'nr', 'num', 'code', 'station',
 ]);
 
 /** Coordinate words this reader does not map, counted only to tell a header from a title. */
@@ -558,15 +590,8 @@ function titleMayBeHeader(names: readonly string[]): boolean {
   return hint && headerShaped(names);
 }
 
-/** The first line numbers of a list, with a count of the rest. */
-function lineList(lines: readonly number[], total: number): string {
-  const shown = lines.join(', ');
-  return total > lines.length ? `${shown} and ${total - lines.length} more` : shown;
-}
-
-/** Line numbers kept for a warning; the count goes on past this. */
-const LISTED_LINES = 10;
-
+/** Most step statements kept from the headers of an appended file. */
+const MAX_STEP_LINES = 128;
 const OLV_HEADER = /^#\s*OpenLiDARViewer (ASC|XYZ) export\s*$/;
 
 /**
@@ -593,9 +618,18 @@ function appendedXyzSelection(
   const kind = !tooMany && kinds.size === 1 ? [...kinds][0]! : null;
   return { selection: mixedSelection(kind), mixedParts: true };
 }
+/** Added to the warning about a first record wider than the header when a comma may stand inside its numbers. */
+const SPLIT_HINT = ' If the numbers have a comma inside (100,75 or 1,250.5), each one is split in two and read in the wrong columns. Write them without one.';
 const CRS_COMMENT = /^#\s*crs:\s*(?:EPSG:(\d{1,6})\s*$)?/;
+/** The named local units, and the unit of a `# crs:` line that is exactly the name OLV gives local coordinates in one. */
+const LOCAL_UNITS = Object.keys(LOCAL_UNIT_NAMES) as LocalLinearUnit[];
+function localUnitNamed(line: string): number | undefined {
+  const name = /^#\s*crs:(.*)$/.exec(line)?.[1]!.trim();
+  const unit = LOCAL_UNITS.find((u) => LOCAL_UNIT_NAMES[u] === name);
+  return unit && metresPerLinearUnit(unit);
+}
 const VERTICAL_CRS_COMMENT = /^#\s*vertical-crs:\s*EPSG:(\d{1,6})\s*$/;
-const COLUMNS_COMMENT = /^#\s*columns:\s*(.+)$/i;
+const COLUMNS_COMMENT = /^#\s*columns:\s*(\S.*)$/i;
 /** A `//`, `%` or `;` comment marker, as CloudCompare, MATLAB and some survey tools write before column names. */
 const OTHER_COMMENT = /^(?:\/\/+|%+|;+)\s*/;
 /** A `# key: value` comment: a statement about the file, never a line of column names. */
@@ -815,7 +849,10 @@ const WHOLE_NUMBER = /^[+-]?\d+$/;
 const ID_MIN_ROWS = 3;
 
 const ID_COLUMN_WARNING =
-  'The first column starts at 0 or 1 and counts up by 1 on every row, so it was read as a point id; x, y and z come from columns 2 to 4.';
+  'The first column starts at 0 or 1 and counts up by 1 on every row, so it was read as a point id; x, y and z come from columns 2 to 4. If the first column is x, add a first line that names the columns, such as "x y z intensity", and open the file again.';
+
+const COUNTED_X_WARNING =
+  'The first column starts at 0 or 1 and counts up by 1 on every row, but columns 4 to 6 hold colour values on every row, so the file was read as x, y, z, red, green, blue. If the first column is a point id, add a first line that names the columns, such as "id x y z", and open the file again.';
 
 /**
  * Reads the file. With `leadingId`, a file read by position takes x, y and z
@@ -857,9 +894,11 @@ function loadXyzSync(
   // A file read by position with four or more columns: whether its first
   // column is a whole number that starts at 0 or 1 and counts up by 1 on
   // every row read so far.
-  // Any skipped record or row that breaks the count ends the run, and the
-  // whole file keeps the reading from columns 1 to 3.
-  let idRun: { next: number; rows: number } | null = null;
+  // A row that breaks the count, or a record with an unreadable coordinate, ends
+  // the run, and the whole file keeps the reading from columns 1 to 3.
+  // `notByte` and `notUnit` hold a bit per column (tok index 3 to 6) with a
+  // value on some row that is not a whole number from 0 to 255, or not from 0 to 1.
+  let idRun: { next: number; rows: number; notByte: number; notUnit: number } | null = null;
   let idBroken = false;
   let seenData = false;
   let seenHeaderRow = false;
@@ -906,9 +945,28 @@ function loadXyzSync(
   let verticalEpsg: number | null = null;
   let verticalUnit: number | undefined;
   let verticalUnitAssumed = false;
+  // Metres per unit of local x and y: by the name in the crs line, and by the horizontal-unit line.
+  let namedLocalUnit: number | undefined;
+  let horizontalUnit: number | undefined;
   // Records skipped for a missing or unreadable coordinate.
   const badLines: number[] = [];
   let badCount = 0;
+  // The fields of the header, or of the first record when that has more, and
+  // the records with values past them: skipped when a comma inside a value may
+  // have moved one that is read, read from the left otherwise (wideRecords.ts).
+  let width: RowWidth | null = null;
+  // The first record's width when it is more than its header's. It holds under a repeated header too.
+  let raised: RowWidth | null = null;
+  let headerWidth = 0;
+  // The fields of the records above a repeated header that names at least two fewer. One
+  // field more cannot be told from a number split at its decimal comma.
+  let above = 0;
+  const split = wideRows();
+  const wide = wideRows();
+  const kinds = new ColumnKinds();
+  let readColumns: ReadColumns | null = null;
+  // The number of points some programs write on a line of its own above the data.
+  let countLine = false;
   let missingColour = 0;
   let missingIntensity = 0;
   const classes: number[] = [];
@@ -935,6 +993,12 @@ function loadXyzSync(
   // its selection and its notes alike, starts at an OLV header, selection or
   // class note line after rows of data: an appended OLV export.
   const laterNotes: PartNotes[] = [];
+  // The lines of every OLV header that state the step of the source's coordinates.
+  const stepLines: string[] = [];
+  const noteStep = (line: string): void => {
+    const text = line.replace(/^#+\s*/, '');
+    if (stepLines.length < MAX_STEP_LINES && isStatedStepLine(text)) stepLines.push(text);
+  };
   let openNotes: PartNotes | null = null;
   const firstNotes: PartNotes = emptyNotes();
   // Other comment lines after rows of data: the rows after them may come from
@@ -955,7 +1019,7 @@ function loadXyzSync(
   // The declarations of an OLV part appended after rows of data, read as the
   // first part's are: the first of each under its product line. The file is
   // refused when one differs from the value the first part declared.
-  let laterHeader: { crs: boolean; vertical: boolean; unit: boolean } | null = null;
+  let laterHeader: { crs: boolean; vertical: boolean; unit: boolean; horizontal: boolean } | null = null;
   const refuseLaterPart = (n: number, what: string, later: string, first: string, kind: string): never => {
     throw new LoadError(
       'malformed-file',
@@ -967,7 +1031,7 @@ function loadXyzSync(
   const unitText = (toMetres: number, assumed: boolean): string =>
     `${Number.isNaN(toMetres) ? 'a unit that cannot be read' : `${toMetres} m per unit`}${assumed ? ' (assumed)' : ''}`;
   const checkLaterPartReference = (line: string, n: number): void => {
-    if (OLV_HEADER.test(line)) { laterHeader = { crs: false, vertical: false, unit: false }; return; }
+    if (OLV_HEADER.test(line)) { laterHeader = { crs: false, vertical: false, unit: false, horizontal: false }; return; }
     if (!laterHeader) return;
     const crsM = CRS_COMMENT.exec(line);
     if (crsM && !laterHeader.crs) {
@@ -976,6 +1040,14 @@ function loadXyzSync(
       if (crsSeen && code !== crsEpsg) {
         const show = (c: number | null): string => (c == null ? 'no EPSG code' : `EPSG:${c}`);
         refuseLaterPart(n, 'coordinate system', show(code), show(crsEpsg), 'coordinate systems');
+      }
+    }
+    const xyUnit = laterHeader.horizontal ? undefined : localUnitNamed(line) ?? readHorizontalUnitComment(line);
+    if (xyUnit !== undefined) {
+      laterHeader.horizontal = true;
+      const first = horizontalUnit ?? namedLocalUnit;
+      if (first !== undefined && !Object.is(xyUnit, first)) {
+        refuseLaterPart(n, 'horizontal unit', unitText(xyUnit, false), unitText(first, false), 'horizontal units');
       }
     }
     const vM = VERTICAL_CRS_COMMENT.exec(line);
@@ -999,8 +1071,12 @@ function loadXyzSync(
   };
   // A `# columns:` line or a header row after rows of data is checked against
   // the columns in force: the rows after it are read with those columns.
+  // The names of a comment leave out the point number in column 1, so each stands one column on.
+  let numbered = false;
+  const oneOn = (m: ColumnMap): ColumnMap => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, typeof v === 'number' && v >= 0 ? v + 1 : v])) as unknown as ColumnMap;
   const checkLaterColumns = (names: readonly string[], n: number, shown: string): void => {
-    const later = declaredColumns(names);
+    const own = declaredColumns(names);
+    const later = own && numbered ? oneOn(own) : own;
     if (!later || !columns) return;
     if (!meaningDiffers(columnMeaning(columns, declaredNames), columnMeaning(later, names))) return;
     throw new LoadError(
@@ -1009,6 +1085,14 @@ function loadXyzSync(
       undefined,
       { userFacing: true },
     );
+  };
+  // The rows under a repeated header are held to its fields.
+  const holdTo = (names: readonly string[], raw: number): void => {
+    if (!declaredColumns(names)) return;
+    const header: RowWidth = { raw, filled: filledCount(names), of: 'the header' };
+    above = Math.max(above, width!.filled);
+    if (above < header.filled + 2) above = 0;
+    width = raised ? widerOf(header, raised) : header;
   };
   let unreadOrigin: string | null = null;
   // Some intensity is not a whole number from 0 to 65535, so the 16-bit
@@ -1066,6 +1150,9 @@ function loadXyzSync(
     return verdict === 'tabs' ? tabs : ws;
   };
 
+  const holdsPoint = (fields: readonly string[]): boolean =>
+    (columns ? [columns.x, columns.y, columns.z] : [0, 1, 2]).every((i) => Number.isFinite(num(fields[i])));
+
   const onLine = (raw: string, n: number, replay = false): void => {
     const line = raw.trim();
     if (line === '') return;
@@ -1079,13 +1166,19 @@ function loadXyzSync(
     if (line.startsWith('#')) {
       if (seenData) {
         checkLaterPartReference(line, n);
+        if (laterHeader) noteStep(line);
         const laterCols = COLUMNS_COMMENT.exec(line);
         if (laterCols) {
           const names = joinBracketedUnits(columnsList(laterCols[1]!).split(/[\s,]+/).filter((t) => t.length > 0).map(unquote));
           checkLaterColumns(names, n, names.join(' '));
+          holdTo(names, names.length);
         } else if (!DIRECTIVE_COMMENT.test(line)) {
           const text = line.replace(/^#+\s*/, '');
-          if (commentMapping(text) !== null) checkLaterColumns(commentNames(text).names, n, text);
+          if (commentMapping(text) !== null) {
+            const { names } = commentNames(text);
+            checkLaterColumns(names, n, text);
+            holdTo(names, names.length);
+          }
         }
         notePart(line, n);
         if (openNotes) readClassNote(line, openNotes);
@@ -1094,10 +1187,12 @@ function loadXyzSync(
       readClassNote(line, firstNotes);
       noteComment(DIRECTIVE_COMMENT.test(line) ? null : line.replace(/^#+\s*/, ''), n);
       if (leadingComments && OLV_HEADER.test(line)) olvHeader = true;
+      if (olvHeader) noteStep(line);
       // The first of each, as the writer puts them right after its product
       // line; a later provenance line may name the source CRS.
       const crsM = CRS_COMMENT.exec(line);
-      if (crsM && olvHeader && !crsSeen) { crsSeen = true; crsEpsg = crsM[1] ? Number(crsM[1]) : null; }
+      if (crsM && olvHeader && !crsSeen) { crsSeen = true; crsEpsg = crsM[1] ? Number(crsM[1]) : null; namedLocalUnit = localUnitNamed(line); }
+      if (olvHeader) horizontalUnit ??= readHorizontalUnitComment(line);
       const vM = VERTICAL_CRS_COMMENT.exec(line);
       if (vM && olvHeader && verticalEpsg == null) verticalEpsg = Number(vM[1]);
       if (olvHeader && verticalUnit === undefined) {
@@ -1143,7 +1238,17 @@ function loadXyzSync(
       }
     }
 
-    sep ??= line.includes(',') ? ',' : semicolonSeparated(line) ? ';' : tabData && line.includes('\t') ? '\t' : null;
+    // It is no record, and the names above it stay those of the data.
+    if (!seenData && !countLine && /^\d+$/.test(line)) {
+      countLine = true;
+      return;
+    }
+
+    if (sep === undefined || sep === null) {
+      const own: Separator = line.includes(',') ? ',' : semicolonSeparated(line) ? ';' : tabData && line.includes('\t') ? '\t' : null;
+      // After records between spaces a comma may stand in a remark: it separates only a line that is a record that way alone.
+      if (sep === undefined || !seenData || (own !== null && !holdsPoint(splitWhitespace(line)) && holdsPoint(splitBy(line, own)))) sep = own;
+    }
     let tok = splitBy(line, sep);
     if ((sep === null || sep === '\t') && raw.includes('\t')) {
       const fields = tabRecordFields(raw, line, n, tok);
@@ -1157,24 +1262,34 @@ function loadXyzSync(
     // The last comment line before the data is a declaration when it holds
     // only names, one per field of the first record (`# id x y z`,
     // `//X Y Z R G B`). It is mapped or refused like a header row. Prose,
-    // and names over another number of fields, are left alone.
+    // and names over another number of fields, are left alone, except a list
+    // with the separator of the data (`# northing,easting,elevation`): it is
+    // mapped over a first record with more or fewer fields too.
     // A comment of names that maps x, y and z is used even when metadata comments follow it.
     const pendingComment = namedComment ?? commentHeader;
     if (!seenData && !columns && !partialHeader && pendingComment !== null) {
       const { names, split, sep: cSep } = commentNames(pendingComment);
       const spaced = cSep === '\t' && sep === null && line.includes('\t') && names.some((n) => /\s/.test(n));
       const fields = spaced ? splitTabs(line) : tok;
-      if (names.length > 1 && names.length === fields.length && split.every((t) => !Number.isFinite(num(t)))) {
-        const declared = declaredColumns(names);
+      const whole = names.length === fields.length;
+      if (names.length > 1 && (whole || (cSep !== null && cSep === sep)) && split.every((t) => !Number.isFinite(num(t)))) {
+        const named = declaredColumns(names);
+        // Only x, y and z in that order: read by position, which finds a colour in columns 4 to 6 as well.
+        const inOrder = named !== null && names.length === 3 && named.x === 0 && named.y === 1 && named.z === 2;
+        const mapped = whole || !inOrder ? named : null;
+        const fewer = !whole && names.length < filledCount(fields);
+        numbered = mapped !== null && fewer && leadingId;
+        const declared = mapped && numbered ? oneOn(mapped) : mapped;
         const at = declared && [declared.x, declared.y, declared.z].map((i) => num(fields[i]));
         if (declared && at!.every((v) => Number.isFinite(v))) {
           columns = declared;
           declaredWidth = names.length;
-          declaredNames = names;
+          declaredNames = numbered ? ['', ...names] : names;
+          if (fewer && !leadingId) idRun = { next: NaN, rows: 0, notByte: 0, notUnit: 0 };
           skippedNames = null;
           [x, y, z] = at as [number, number, number];
           if (spaced) { tabData = true; sep = '\t'; tok = fields; }
-        } else if (!declared && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) && titleMayBeHeader(names)) {
+        } else if (whole && !declared && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) && titleMayBeHeader(names)) {
           const refusal = headerRefusal(names);
           if (refusal) throw new LoadError('malformed-file', refusal, undefined, { userFacing: true });
         }
@@ -1197,9 +1312,11 @@ function loadXyzSync(
       if (seenData) {
         // A header row repeated with the same columns is skipped as a record.
         const rowSep: Separator = line.includes(',') ? ',' : line.includes('\t') ? '\t' : semicolonSeparated(line) ? ';' : null;
-        const split = splitBy(rowSep === '\t' ? raw : line, rowSep).map(unquote);
-        if (split.length > 1 && split.every((t) => !Number.isFinite(num(t)))) {
-          checkLaterColumns(rowSep === null ? joinBracketedUnits(split) : split, n, line);
+        const names = splitBy(rowSep === '\t' ? raw : line, rowSep).map(unquote);
+        if (names.length > 1 && names.every((t) => !Number.isFinite(num(t)))) {
+          const later = rowSep === null ? joinBracketedUnits(names) : names;
+          checkLaterColumns(later, n, line);
+          holdTo(later, rowSep === '\t' ? raw.split('\t').length : later.length);
         }
         badCount++;
         if (badLines.length < LISTED_LINES) badLines.push(n);
@@ -1220,6 +1337,7 @@ function loadXyzSync(
       const names = nameSep === null ? joinBracketedUnits(split) : split;
       if (nameSep === '\t' && names.some((n) => /\s/.test(n))) tabData = true;
       const namesOnly = names.length > 1 && split.every((t) => !Number.isFinite(num(t)));
+      if (namesOnly && !mappedHeader) headerWidth = nameSep === '\t' ? raw.split('\t').length : names.length;
       // The first content line may be a title when it starts with a word. A
       // separated line is never a title for the refusal below.
       const wordFirst = contentLines === 1 && startsWithWord(tok[0]);
@@ -1277,10 +1395,19 @@ function loadXyzSync(
     }
 
     if (!seenData) {
+      const own: RowWidth = { raw: sep === '\t' ? raw.split('\t').length : tok.length, filled: filledCount(tok), of: 'the first record' };
+      // The words of a title name no columns.
+      const unread = partialHeader?.fromTitle || skippedNames?.title ? null : partialHeader ?? skippedNames;
+      const names = declaredNames ?? unread?.names;
+      const header: RowWidth | null = names ? { raw: Math.max(names.length, mappedHeader || !declaredNames ? headerWidth : 0), filled: filledCount(names), of: 'the header' } : null;
+      width = header ? widerOf(header, own) : own;
+      if (header && width !== header) raised = width;
       // A comma-separated line may end with an empty field; it is not a column.
       const fields = sep !== null && tok.length > 0 && tok[tok.length - 1] === '' ? tok.length - 1 : tok.length;
       const countOf = (names: readonly string[]): number => (names.length > 0 && names[names.length - 1] === '' ? names.length - 1 : names.length);
       const shown = (names: readonly string[]): string => names.filter((n) => n !== '').join(', ');
+      const splitHint = (named: number): string => (sep === ',' && fields > named && holdsSplitNumber(tok) ? SPLIT_HINT : '');
+      const fromTheLeft = (named: number): string => `The names were matched to the columns from the left.${splitHint(named)}`;
       if (partialHeader && (partialHeader.strict ? tok.length >= partialHeader.names.length : tok.length === partialHeader.names.length)) {
         throw new LoadError('malformed-file', partialHeader.refusal, undefined, { userFacing: true });
       }
@@ -1292,10 +1419,16 @@ function loadXyzSync(
           const xyzOnly = have === 3 && columns.x === 0 && columns.y === 1 && columns.z === 2 && columns.intensity < 0 && columns.classification < 0;
           const colour = xyzOnly && tok.length >= 6 && [3, 4, 5].every((i) => isMissing(tok[i]) || Number.isFinite(num(tok[i])));
           if (colour) columns = { ...columns, r: 3, g: 4, b: 5 };
+          // Three numbers with decimal commas fill six fields as well.
+          const pairs = sep === ',' && [0, 2, 4].every((i) => holdsSplitNumber(tok.slice(i, i + 2)));
           headerWarnings.push(
-            `The header has ${have} names (${shown(mappedHeader)}) but the first record has ${fields} fields. ${colour ? 'Columns 4 to 6 were read as red, green and blue.' : 'The names were matched to the columns from the left.'}`,
+            `The header has ${have} names (${shown(mappedHeader)}) but the first record has ${fields} fields. ${colour ? `Columns 4 to 6 were read as red, green and blue.${pairs ? SPLIT_HINT : ''}` : fromTheLeft(have)}`,
           );
         }
+      } else if (columns && declaredNames && fields !== countOf(declaredNames)) {
+        headerWarnings.push(
+          `The line that names the columns has ${countOf(declaredNames)} names (${shown(declaredNames)}) but the first record has ${fields} fields. ${fromTheLeft(countOf(declaredNames))}`,
+        );
       } else if (!columns) {
         const READ_BY_POSITION = leadingId ? 'The columns were read by position.' : 'Columns 1 to 3 were read as x, y and z.';
         if (partialHeader) {
@@ -1309,9 +1442,31 @@ function loadXyzSync(
         } else if (skippedNames) {
           const n = skippedNames.names;
           const count = countOf(n) === fields ? '' : ` and has ${countOf(n)} names where the first record has ${fields} fields`;
-          headerWarnings.push(`The header (${shown(n)}) names no x, y or z column${count}. ${READ_BY_POSITION}`);
+          headerWarnings.push(`The header (${shown(n)}) names no x, y or z column${count}. ${READ_BY_POSITION}${splitHint(countOf(n))}`);
         }
       }
+    }
+    const filled = width && tok.length > width.filled ? filledCount(tok) : 0;
+    if (width && filled > width.filled && filled !== above) {
+      const beyond = (sep === '\t' ? raw.split('\t').length : tok.length) - width.raw;
+      // A value under an unnamed last column of the header may be the end of a split number.
+      const extra = width.of === 'the header' ? filled - width.filled : Math.min(filled - width.filled, beyond);
+      const { x, y, z, r, g, b, intensity, classification } = columns!;
+      readColumns ??= { coordinates: [x, y, z], others: [r, g, b, intensity, classification] };
+      if (sep === ',' && kinds.mayBeCut(tok, readColumns, width.filled, extra)) {
+        noteWide(split, n, width);
+        // It stands for one row of a point id, which counts on behind it.
+        if (idRun) {
+          if (WHOLE_NUMBER.test(tok[0]!) && Number(tok[0]) === idRun.next) idRun.rows++;
+          idRun.next++;
+        }
+        return;
+      }
+      // Between spaces, text at the end of a line may hold any number of words.
+      const isNumber = (f: string): boolean => f !== '' && Number.isFinite(num(f));
+      if (extra > 0 && (sep === null ? tok.every((f) => isMissing(f) || isNumber(f)) : tok.slice(width.filled).some(isNumber))) noteWide(wide, n, width);
+    } else if (sep === ',') {
+      kinds.learn(tok);
     }
     if (!columns) {
       // No declaration: x y z, then r g b when the first data line has them,
@@ -1321,7 +1476,7 @@ function loadXyzSync(
       columns = { x: at, y: at + 1, z: at + 2, r: colour ? at + 3 : -1, g: colour ? at + 4 : -1, b: colour ? at + 5 : -1, intensity: -1, classification: -1, classOrigin: -1 };
       // This row's x, y and z were read from columns 1 to 3 before the columns were set.
       if (leadingId) [x, y, z] = [num(tok[1]), num(tok[2]), num(tok[3])];
-      else if (!seenData) idRun = { next: NaN, rows: 0 };
+      else if (!seenData) idRun = { next: NaN, rows: 0, notByte: 0, notUnit: 0 };
     }
     const c: ColumnMap = columns;
     if (idRun && !idBroken) {
@@ -1331,6 +1486,11 @@ function loadXyzSync(
       if (Number.isSafeInteger(id) && (idRun.rows === 0 ? id === 0 || id === 1 : id === idRun.next) && Number.isFinite(num(tok[3]))) {
         idRun.next = id + 1;
         idRun.rows++;
+        for (let i = 3; i <= 6; i++) {
+          const v = num(tok[i]);
+          if (!(Number.isInteger(v) && v >= 0 && v <= 255)) idRun.notByte |= 1 << i;
+          if (!(v >= 0 && v <= 1)) idRun.notUnit |= 1 << i;
+        }
       } else {
         idBroken = true;
       }
@@ -1428,10 +1588,14 @@ function loadXyzSync(
   }
 
   // A file read by position whose first column started at 0 or 1 and counted up by 1 on every row,
-  // with no record skipped: read again with x, y and z from columns 2 to 4.
+  // with no unreadable record: read again with x, y and z from columns 2 to 4.
   // The whole file is read once each way, so the two readings never mix.
-  const run = idRun as { next: number; rows: number } | null;
-  if (run && !idBroken && badCount === 0 && run.rows >= ID_MIN_ROWS) {
+  // A colour in columns 4 to 6 that columns 5 to 7 do not hold keeps the first reading, x y z r g b.
+  const run = idRun as { rows: number; notByte: number; notUnit: number } | null;
+  const colourFrom = (at: number): boolean => run !== null && ((run.notByte & (7 << at)) === 0 || (run.notUnit & (7 << at)) === 0);
+  const counted = run !== null && !idBroken && badCount === 0 && run.rows >= ID_MIN_ROWS;
+  const countedX = counted && colourFrom(3) && !colourFrom(4);
+  if (counted && !countedX) {
     xs.length = 0; ys.length = 0; zs.length = 0;
     rgb.length = 0; intensities.length = 0; invalid.length = 0; classes.length = 0;
     return loadXyzSync(buffer, name, onProgress, true);
@@ -1580,11 +1744,19 @@ function loadXyzSync(
   invalid.length = 0;
 
   const note = declaredNames ? pairNote(declaredNames) : null;
-  const warnings: string[] = [...(leadingId ? [ID_COLUMN_WARNING] : []), ...(note ? [note] : []), ...headerWarnings, ...classWarnings];
+  const warnings: string[] = [...(leadingId ? [ID_COLUMN_WARNING] : countedX ? [COUNTED_X_WARNING] : []), ...(note ? [note] : []), ...headerWarnings, ...classWarnings];
   if (badCount > 0) {
     warnings.push(
       `${badCount.toLocaleString('en-US')} record${badCount === 1 ? ' was' : 's were'} skipped for an empty or unreadable x, y or z (line${badCount === 1 ? '' : 's'} ${lineList(badLines, badCount)}).`,
     );
+  }
+  const moreFields = ({ lines, count, than }: WideRows): string =>
+    `more fields than ${[...than].join(' or ')} (line${count === 1 ? '' : 's'} ${lineList(lines, count)})`;
+  if (split.count > 0) {
+    warnings.push(`${split.count.toLocaleString('en-US')} record${split.count === 1 ? ' was' : 's were'} skipped for ${moreFields(split)}. A comma inside a number (100,75 or 1,250.5) or a name puts values in the wrong columns. Write them without one.`);
+  }
+  if (wide.count > 0) {
+    warnings.push(`${wide.count.toLocaleString('en-US')} record${wide.count === 1 ? ' has' : 's have'} ${moreFields(wide)}. The columns were read from the left.`);
   }
   if (colors && missingColour > 0) {
     warnings.push(`${missingColour.toLocaleString('en-US')} point${missingColour === 1 ? ' has' : 's have'} an empty or nan colour, marked unavailable.`);
@@ -1606,10 +1778,18 @@ function loadXyzSync(
   // floored-min origin the survivors deserve and recentres in float64.
   const clean = sanitizeAndRecenter(global, { colors, intensity, sourceIntensity, classification, attributeInvalid });
 
-  let metadata: CloudMetadata | undefined = textHeaderCrs(crsEpsg, verticalEpsg, verticalUnit, verticalUnitAssumed);
+  let metadata: CloudMetadata | undefined = textHeaderCrs({
+    epsg: crsEpsg, verticalEpsg, verticalUnit, assumed: verticalUnitAssumed, localUnit: statedLocalUnit(crsEpsg, namedLocalUnit, horizontalUnit),
+  });
+  if (Number.isNaN(horizontalUnit)) warnings.push('The horizontal-unit line was not read: it does not name metres, international feet or US survey feet.');
+  // The unit on its own line wins, as in a LAS file. The writers never state two that differ.
+  const vCodeUnit = knownVerticalCrs(verticalEpsg ?? undefined)?.metresPerUnit;
+  if (metadata && vCodeUnit !== undefined && verticalUnit !== undefined && Math.abs(vCodeUnit - verticalUnit) > 1e-9) {
+    warnings.push(`The vertical-crs line declares EPSG:${verticalEpsg} in ${unitWords(vCodeUnit)}, but the vertical-unit line declares ${unitWords(verticalUnit)}. The heights are read in ${unitWords(verticalUnit)}.`);
+  }
   // x, y and z that all name one unit: the unit, from the column names.
   const namedUnit = declaredNames ? columnUnit(declaredNames) : null;
-  if (namedUnit) metadata = withColumnUnit(metadata, namedUnit, crsEpsg, verticalUnit);
+  if (namedUnit) metadata = withColumnUnit(metadata, namedUnit, { epsg: crsEpsg, verticalEpsg, verticalUnit, fromUnitLine: horizontalUnit !== undefined });
   // x and y named as longitude and latitude, with values that can be degrees:
   // a unit fact for the writers. The CRS and the datum stay as read.
   const pair = declaredNames ? horizontalPair(declaredNames) : null;
@@ -1640,6 +1820,8 @@ function loadXyzSync(
   if (repeat) metadata = withLoadWarning(metadata, repeat.warning);
   const inherited = repeat?.selection ?? shared;
   if (inherited) metadata = { ...metadata, inheritedSelection: inherited };
+  const stated = statedSteps(stepLines);
+  if (stated.length > 0) metadata = { ...metadata, sourceFloat32: statedFloat32Step(stated, metadata?.crs, largestCoordinates(global)) };
 
   const cloud = new PointCloud({
     positions: clean.positions,
@@ -1673,40 +1855,76 @@ function unitWords(toMetres: number): string {
 
 /**
  * The metadata with the unit x, y and z name together. A crs line keeps its
- * CRS when its unit agrees; one in another unit, or in degrees, and a
- * vertical-unit line in another unit refuse the load, as the file then states
- * two units for the same values. With no crs line the unit is recorded as a
+ * CRS when its unit agrees; one in another unit, or in degrees, a
+ * horizontal-unit or vertical-unit line in another unit, and, with no
+ * vertical-unit line, a vertical-crs line whose code is in another unit refuse
+ * the load, as the file then states two units for the same values. With no crs line the unit is recorded as a
  * local frame whose source is the column names. No value is converted.
  */
-function withColumnUnit(metadata: CloudMetadata | undefined, named: ColumnUnit, epsg: number | null, verticalUnit: number | undefined): CloudMetadata | undefined {
+function withColumnUnit(
+  metadata: CloudMetadata | undefined,
+  named: ColumnUnit,
+  h: { readonly epsg: number | null; readonly verticalEpsg: number | null; readonly verticalUnit: number | undefined; readonly fromUnitLine: boolean },
+): CloudMetadata | undefined {
   const toMetres = metresPerLinearUnit(named.unit);
   const given = `The column names ${unitColumnsWords(named.columns)} give ${unitWords(toMetres)}`;
   const refuse = (line: string, declared: string): never => {
     throw new LoadError('malformed-file', `${given}, but the ${line} line declares ${declared}. Correct the column names or the ${line} line.`, undefined, { userFacing: true });
   };
   const crs = metadata?.crs;
-  if (crs) {
-    const code = epsg != null ? `EPSG:${epsg}` : crs.name;
+  if (crs?.localFrame) {
+    if (crs.linearUnitToMetres !== toMetres) refuse(h.fromUnitLine ? 'horizontal-unit' : 'crs', unitWords(crs.linearUnitToMetres));
+  } else if (crs) {
+    const code = h.epsg != null ? `EPSG:${h.epsg}` : crs.name;
     if (crs.isGeographic) refuse('crs', `${code} in degrees`);
     if (isLinearUnitKnown(crs) && crs.linearUnitToMetres !== toMetres) refuse('crs', `${code} in ${unitWords(crs.linearUnitToMetres)}`);
   }
-  if (verticalUnit !== undefined && verticalUnit !== toMetres) refuse('vertical-unit', unitWords(verticalUnit));
-  if (crs) return metadata;
+  if (h.verticalUnit !== undefined && h.verticalUnit !== toMetres) refuse('vertical-unit', unitWords(h.verticalUnit));
+  const codeUnit = knownVerticalCrs(h.verticalEpsg ?? undefined)?.metresPerUnit;
+  if (h.verticalUnit === undefined && codeUnit !== undefined && codeUnit !== toMetres) refuse('vertical-crs', `EPSG:${h.verticalEpsg} in ${unitWords(codeUnit)}`);
+  if (crs && !crs.localFrame && !crs.horizontalUnresolved) return metadata;
   return { ...metadata, crs: columnNamesCrs(named.unit, named.columns) };
 }
 
 /**
+ * The unit an OLV header states for x and y, checked against its crs line.
+ * Undefined when it states none or one that cannot be read. Two units for the
+ * same values refuse the load.
+ */
+function statedLocalUnit(epsg: number | null, named: number | undefined, line: number | undefined): LocalLinearUnit | undefined {
+  if (line !== undefined && !Number.isNaN(line)) {
+    const crs = epsg != null && epsg > 0 ? crsFromEpsg(epsg, { isGeographic: isGeographicEpsg(epsg) }) : null;
+    const differs = crs ? crs.isGeographic || (isLinearUnitKnown(crs) && crs.linearUnitToMetres !== line) : named !== undefined && named !== line;
+    if (differs) {
+      const declared = `${crs ? `EPSG:${epsg}` : 'local coordinates'} in ${crs?.isGeographic ? 'degrees' : unitWords(crs?.linearUnitToMetres ?? named!)}`;
+      throw new LoadError('malformed-file', `The crs line declares ${declared}, but the horizontal-unit line declares ${unitWords(line)}. Correct one of the two lines.`, undefined, { userFacing: true });
+    }
+  }
+  const toMetres = Number.isNaN(line) ? named : line ?? named;
+  return LOCAL_UNITS.find((u) => metresPerLinearUnit(u) === toMetres);
+}
+
+/**
  * The CRS an OLV point-list export states in its header comments, labelled as
- * read from that header. Undefined when it states no EPSG code. A stated
+ * read from that header. With no EPSG code it is the unit of local coordinates,
+ * with no georeference; with only a height unit the horizontal system stays
+ * unknown, and it is undefined when the header states none. A stated
  * vertical unit is a declared unit, with or without a vertical CRS; it is
  * resolved against the vertical code the way a LAS VerticalUnitsGeoKey is.
  */
-function textHeaderCrs(epsg: number | null, verticalEpsg: number | null, verticalUnit: number | undefined, assumed = false): CloudMetadata | undefined {
-  if (epsg == null || !(epsg > 0)) return undefined;
-  const base = crsFromEpsg(epsg, {
-    isGeographic: isGeographicEpsg(epsg),
-    ...(verticalEpsg != null ? { verticalEpsg } : {}),
-  });
+function textHeaderCrs(h: {
+  readonly epsg: number | null;
+  readonly verticalEpsg: number | null;
+  readonly localUnit: LocalLinearUnit | undefined;
+  readonly verticalUnit: number | undefined;
+  readonly assumed: boolean;
+}): CloudMetadata | undefined {
+  const { epsg, verticalEpsg, localUnit, verticalUnit, assumed } = h;
+  const known = epsg != null && epsg > 0;
+  if (!known && !localUnit && verticalUnit === undefined) return undefined;
+  const base: CrsInfo = known
+    ? crsFromEpsg(epsg, { isGeographic: isGeographicEpsg(epsg), ...(verticalEpsg != null ? { verticalEpsg } : {}) })
+    : localUnit ? localTextCrs(localUnit, verticalEpsg) : { source: 'text-header', name: 'Unknown CRS', linearUnit: 'unknown', linearUnitToMetres: 1, isGeographic: false, horizontalUnresolved: true };
   const crs: CrsInfo = {
     ...base,
     ...(verticalUnit !== undefined ? verticalUnitFields(resolveVerticalUnit({ toMetres: verticalUnit }, base.verticalEpsg)) : {}),
@@ -1716,4 +1934,18 @@ function textHeaderCrs(epsg: number | null, verticalEpsg: number | null, vertica
     textHeader: true,
   };
   return { crs };
+}
+
+/** Local coordinates in a unit the header states, with the vertical code it states beside it. */
+function localTextCrs(unit: LocalLinearUnit, verticalEpsg: number | null): CrsInfo {
+  const verticalDatum = verticalEpsg != null ? verticalDatumLabel(verticalEpsg) : undefined;
+  return {
+    source: 'text-header',
+    name: LOCAL_UNIT_NAMES[unit],
+    linearUnit: unit,
+    linearUnitToMetres: metresPerLinearUnit(unit),
+    isGeographic: false,
+    localFrame: true,
+    ...(verticalDatum ? { verticalEpsg: verticalEpsg!, verticalDatum, ...verticalUnitFields(resolveVerticalUnit(undefined, verticalEpsg!)) } : {}),
+  };
 }

@@ -52,6 +52,7 @@ import {
   pointVerticalReference,
   worldCoordLabels,
 } from '../pointInfo';
+import { profileAxisUnit } from './profileAxes';
 import { formatStation } from './profileSummary';
 import { profileSectionHas, type ProfileSectionPoints } from './profileSectionBuilder';
 import type { ClassificationProvenance, ProfileReturnsSource } from './profileReturnsCsv';
@@ -149,7 +150,8 @@ export interface ProfilePointDetailOptions {
    * Metres per section unit. Civil stationing is defined on a real length, so
    * with no known scale the station row is omitted rather than labelling raw
    * render units as chainage in metres — the returns CSV omits its `station`
-   * column under the same rule.
+   * column under the same rule. It also names the unit of the chainage and the
+   * lateral offset, which carry none without it.
    */
   readonly unitToMetres?: number;
   /** Unit of the raw height, when known. */
@@ -297,8 +299,10 @@ export function buildProfilePointDetail(
   if (metresPerUnit !== null && Number.isFinite(chainage)) {
     push(known('station', 'section', 'Station', formatStation(chainage * metresPerUnit, system, options.foot)));
   }
+  // Chainage and offset are lengths on the scan's horizontal axes; an unknown unit is not named.
+  const flatUnit = metresPerUnit === null ? '' : ` ${profileAxisUnit(metresPerUnit).axis}`;
   const chainageText = num(chainage, COORD_DECIMALS);
-  if (chainageText !== null) push(known('chainage', 'section', 'Chainage', chainageText));
+  if (chainageText !== null) push(known('chainage', 'section', 'Chainage', `${chainageText}${flatUnit}`));
 
   // Wording straight from `heightLabel`, so "Elevation" appears for an
   // orthometric reference and for nothing else.
@@ -309,7 +313,7 @@ export function buildProfilePointDetail(
 
   const offsetText = signed(points.lateralOffset[i]!, COORD_DECIMALS);
   if (offsetText !== null) {
-    push(known('lateralOffset', 'section', 'Lateral offset', offsetText));
+    push(known('lateralOffset', 'section', 'Lateral offset', `${offsetText}${flatUnit}`));
   }
 
   // ── Identity ───────────────────────────────────────────────────────────

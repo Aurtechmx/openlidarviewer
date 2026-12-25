@@ -45,6 +45,7 @@
  */
 
 import type { TerrainDerivatives } from '../../terrain/ground/terrainDerivatives';
+import { runSteps, SLICE_CELLS, type Steps } from '../simulationSteps';
 
 /** The elevation gradient (east, north), metres of rise per metre of run. */
 export interface GradientVector {
@@ -69,14 +70,25 @@ export function gradientAt(slope: number, aspect: number): GradientVector {
 
 /** The gradient vector field over a whole grid, from Horn slope/aspect. */
 export function gradientField(derivatives: TerrainDerivatives): GradientField {
+  return runSteps(gradientFieldSteps(derivatives));
+}
+
+/** {@link gradientField} in bounded steps. */
+export function* gradientFieldSteps(derivatives: TerrainDerivatives): Steps<GradientField> {
   const { slope, aspect } = derivatives;
   const n = slope.length;
   const east = new Float32Array(n);
   const north = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const g = gradientAt(slope[i], aspect[i]);
-    east[i] = g.east;
-    north[i] = g.north;
+  const slice = (from: number, to: number): void => {
+    for (let i = from; i < to; i++) {
+      const g = gradientAt(slope[i], aspect[i]);
+      east[i] = g.east;
+      north[i] = g.north;
+    }
+  };
+  for (let from = 0; from < n; from += SLICE_CELLS) {
+    slice(from, Math.min(n, from + SLICE_CELLS));
+    yield;
   }
   return { east, north };
 }

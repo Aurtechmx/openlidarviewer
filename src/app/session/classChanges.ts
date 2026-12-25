@@ -265,6 +265,8 @@ export interface ClassRestoreContext {
   readonly classifierFrame?: ClassifierFrame | null;
   /** The stable layer id of an open scan, to tell two copies of one file apart. */
   readonly stableIdFor?: (id: string) => string | null | undefined;
+  /** The viewer id of the scan the restore put the other work of a saved layer on, so its classes go there too. */
+  readonly placedOn?: (layerId: string | undefined) => string | null;
   /**
    * Set when the caller is offering changes it already holds to a scan that
    * has just opened: an entry whose file is still not open stays held and is
@@ -402,6 +404,12 @@ export function restoreClassChangesDetailed(viewer: ClassChangeViewer, block: Se
     if (entry.layerId === undefined || !ctx.stableIdFor) continue;
     const exact = ids.find((id) => !taken.has(id) && ctx.stableIdFor!(id) === entry.layerId && (!entry.sha256 || digestOf(id) === entry.sha256) && fitsOn(entry, id));
     if (exact) { reserved.set(entry, exact); taken.add(exact); }
+  }
+  // Of several open copies of the file, the one the work of the entry's layer went on, unless its classes were changed since it was opened.
+  for (const entry of block.layers) {
+    if (reserved.has(entry) || !entry.sha256 || ids.filter((id) => digestOf(id) === entry.sha256).length < 2) continue;
+    const on = ctx.placedOn?.(entry.layerId);
+    if (on && ids.includes(on) && !taken.has(on) && digestOf(on) === entry.sha256 && fitsOn(entry, on) && !changedHere(on)) { reserved.set(entry, on); taken.add(on); }
   }
   // An open scan that carries another entry's recorded id is that entry's.
   const claimed = new Set(block.layers.map((e) => e.layerId).filter((l): l is string => l !== undefined));

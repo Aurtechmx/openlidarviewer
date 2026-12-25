@@ -43,7 +43,7 @@
  *
  * Pure: no DOM, no I/O.
  */
-import type { ClassMark, ClassState } from '../model/PointCloud';
+import type { ClassificationState, ClassMark, ClassState } from '../model/PointCloud';
 import { CLASS_ORIGIN_UNKNOWN_NOTE } from '../export/clearedClassNote';
 import { recordFields, selectionFromRecord, selectionRecordFields, type InheritedSelection } from './olvSelection';
 
@@ -74,6 +74,16 @@ export function classMarkOf(o: OlvClassOrigin): ClassMark {
     ...(o.edited ? { edited: true } : {}),
     ...(o.state === 'source' && o.originUnknown ? { originUnknown: true } : {}),
   };
+}
+
+/**
+ * The class facts of a streamed source's codes, by the rules of a whole-file
+ * load of the file: a declared origin marks them, null leaves them the
+ * producer's, and a declaration that was not read marks them of unknown origin.
+ */
+export function streamedClassFacts(declared: OlvClassOrigin | null | undefined): { readonly classificationProvenance: ClassificationState; readonly classMark?: ClassMark } {
+  const o: OlvClassOrigin | null = declared === undefined ? { state: 'source', originUnknown: true } : declared;
+  return o ? { classificationProvenance: o.state, classMark: classMarkOf(o) } : { classificationProvenance: 'source' };
 }
 
 export interface OlvDeclaration {
@@ -245,6 +255,16 @@ const TEXT_AREA_RECORD_ID = 3;
  * OpenLiDARViewer wrote, holds no declaration, or the head stops before it.
  */
 export function readOlvDeclaration(buffer: ArrayBuffer, headerSize: number, vlrCount: number, systemIdentifier: string): OlvDeclaration | null {
+  const text = readOlvProvenanceText(buffer, headerSize, vlrCount, systemIdentifier);
+  if (text === null) return null;
+  const declared = parseOlvDeclaration(text);
+  // No v1 line: an earlier build's file, read from its prose.
+  if (declared === null && !text.includes(OLV_DECLARATION_PREFIX)) return legacyClassOrigin(text);
+  return declared;
+}
+
+/** The provenance text of a LAS file OpenLiDARViewer wrote, or null when there is none in the bytes given. */
+export function readOlvProvenanceText(buffer: ArrayBuffer, headerSize: number, vlrCount: number, systemIdentifier: string): string | null {
   if (systemIdentifier !== OLV_SYSTEM_IDENTIFIER) return null;
   const view = new DataView(buffer);
   const bytes = new Uint8Array(buffer);
@@ -258,11 +278,7 @@ export function readOlvDeclaration(buffer: ArrayBuffer, headerSize: number, vlrC
     const size = view.getUint16(p + 20, true);
     if (ascii(p + 2, 16) === 'LASF_Spec' && view.getUint16(p + 18, true) === TEXT_AREA_RECORD_ID && ascii(p + 22, 32) === OLV_PROVENANCE_LABEL) {
       if (p + VLR_HEADER + size > buffer.byteLength) return null;
-      const text = ascii(p + VLR_HEADER, size);
-      const declared = parseOlvDeclaration(text);
-      // No v1 line: an earlier build's file, read from its prose.
-      if (declared === null && !text.includes(OLV_DECLARATION_PREFIX)) return legacyClassOrigin(text);
-      return declared;
+      return ascii(p + VLR_HEADER, size);
     }
     p += VLR_HEADER + size;
   }

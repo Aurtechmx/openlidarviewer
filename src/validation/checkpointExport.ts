@@ -14,7 +14,9 @@
 import { buildZip, type ZipEntry } from '../convert/zipStore';
 import { splitCsv } from '../io/delimitedText';
 import { methodRef } from '../science/methodRegistry';
-import { parametersSha256 } from '../process/runRecord';
+import { canonicalJson } from '../canonicalHash';
+import { IncrementalSha256 } from '../io/heavy/incrementalSha256';
+import { runSteps, type Steps } from '../simulation/simulationSteps';
 import { schemaProblem, type ClosedSchema } from '../process/closedSchema';
 import { CI_ASSUMPTION, UNSTRATIFIED, REFERENCE_UNCERTAINTY_MEANINGS, type AccuracyStats, type CheckpointRefusalReason, type CheckpointResult, type StratumAccuracy } from './checkpointAccuracy';
 import { CHECKPOINT_MIN_SAMPLE, CHECKPOINT_RESULTS_HEADER, checkpointResultsRow, resultsCsvDecimals, type CheckpointComparison, type CheckpointSample } from './checkpointTerrain';
@@ -291,6 +293,13 @@ export function checkpointSummaryProblem(value: unknown): string | null {
 // Identity.
 
 const nullableNumber: ClosedSchema = { type: 'nullable', of: { type: 'number' } };
+const COMPARISON_ROW: ClosedSchema = {
+  type: 'record',
+  fields: {
+    line: { type: 'number', integer: true }, id: { type: 'text' }, x: nullableNumber, y: nullableNumber, z: nullableNumber,
+    usage: { type: 'text' }, stratum: { type: 'nullable', of: { type: 'text' } }, sigma: { type: 'nullable', of: { type: 'text' } }, problem: { type: 'nullable', of: { type: 'text' } },
+  },
+};
 const COMPARISON_PARAMETERS: ClosedSchema = {
   type: 'record',
   fields: {
@@ -301,28 +310,48 @@ const COMPARISON_PARAMETERS: ClosedSchema = {
     tolerance: nullableNumber,
     uncertaintyMeaning: { type: 'text', oneOf: REFERENCE_UNCERTAINTY_MEANINGS },
     minimumSample: { type: 'number', integer: true, min: 1 },
-    rows: {
-      type: 'list',
-      of: {
-        type: 'record',
-        fields: {
-          line: { type: 'number', integer: true }, id: { type: 'text' }, x: nullableNumber, y: nullableNumber, z: nullableNumber,
-          usage: { type: 'text' }, stratum: { type: 'nullable', of: { type: 'text' } }, sigma: { type: 'nullable', of: { type: 'text' } }, problem: { type: 'nullable', of: { type: 'text' } },
-        },
-      },
-    },
+    rows: { type: 'list', of: COMPARISON_ROW },
   },
 };
 
 const finiteOrNull = (v: number | null): number | null => (v !== null && Number.isFinite(v) ? v : null);
+
+export interface ComparisonIdentity {
+  readonly comparisonId: string;
+  readonly parametersSha256: string;
+}
+
+/** Rows checked and digested between two pauses. */
+const ROWS_PER_STEP = 1024;
+
+/** Rows `from` to `to` as canonical JSON, with a comma before every row but the first of all. */
+function rowsText(c: CheckpointComparison, from: number, to: number): string {
+  let text = '';
+  for (let i = from; i < to; i++) {
+    const r = c.samples[i]!.row;
+    const value = {
+      line: r.line, id: r.id, x: finiteOrNull(r.x), y: finiteOrNull(r.y), z: finiteOrNull(r.z),
+      usage: r.usage ?? `not read: ${r.usageText}`, stratum: r.stratum, sigma: r.sigma === null ? null : String(r.sigma), problem: r.problem,
+    };
+    const problem = schemaProblem(COMPARISON_ROW, value, `parameters.rows[${i}]`);
+    if (problem) throw new RangeError(problem);
+    text += (i === 0 ? '' : ',') + canonicalJson(value);
+  }
+  return text;
+}
 
 /**
  * The digest of everything the comparison was computed from, and the ID made
  * from it. The same rows on the same terrain with the same settings give the
  * same ID. The scan's own ID is not part of it.
  */
-export function comparisonIdentity(c: CheckpointComparison, f: ComparisonFrame): { readonly comparisonId: string; readonly parametersSha256: string } {
-  const sha = parametersSha256(COMPARISON_PARAMETERS, {
+export function comparisonIdentity(c: CheckpointComparison, f: ComparisonFrame): ComparisonIdentity {
+  return runSteps(comparisonIdentitySteps(c, f));
+}
+
+/** {@link comparisonIdentity} in bounded steps: a pause after every {@link ROWS_PER_STEP} rows. */
+export function* comparisonIdentitySteps(c: CheckpointComparison, f: ComparisonFrame): Steps<ComparisonIdentity> {
+  const settings = {
     method: { ...CHECKPOINT_METHOD },
     terrainId: f.terrainId,
     crs: f.crs,
@@ -330,11 +359,23 @@ export function comparisonIdentity(c: CheckpointComparison, f: ComparisonFrame):
     tolerance: c.tolerance,
     uncertaintyMeaning: c.sigmaMeaning,
     minimumSample: CHECKPOINT_MIN_SAMPLE,
-    rows: c.samples.map(({ row: r }) => ({
-      line: r.line, id: r.id, x: finiteOrNull(r.x), y: finiteOrNull(r.y), z: finiteOrNull(r.z),
-      usage: r.usage ?? `not read: ${r.usageText}`, stratum: r.stratum, sigma: r.sigma === null ? null : String(r.sigma), problem: r.problem,
-    })),
-  });
+    rows: [],
+  };
+  const problem = schemaProblem(COMPARISON_PARAMETERS, settings, 'parameters');
+  if (problem) throw new RangeError(problem);
+  // The digest is of the canonical JSON of the settings with every row in the
+  // list. A quote inside a text value is escaped, so this splits at the list.
+  const [head, tail] = canonicalJson(settings).split('"rows":[]') as [string, string];
+  const hasher = new IncrementalSha256();
+  const encoder = new TextEncoder();
+  const add = (text: string): void => { hasher.update(encoder.encode(text)); };
+  add(`${head}"rows":[`);
+  for (let from = 0; from < c.samples.length; from += ROWS_PER_STEP) {
+    add(rowsText(c, from, Math.min(from + ROWS_PER_STEP, c.samples.length)));
+    yield;
+  }
+  add(`]${tail}`);
+  const sha = hasher.digestHex();
   return { comparisonId: `checkpoints-${sha.slice(0, 40)}`, parametersSha256: sha };
 }
 
@@ -354,14 +395,14 @@ function toleranceStatusOf(c: CheckpointComparison): FigureStatus {
   return { state: 'reported', reason: null };
 }
 
-/** The summary of a comparison, from its own counts and figures. */
-export function summaryOf(c: CheckpointComparison, f: ComparisonFrame): CheckpointSummaryRecord {
+/** The summary of a comparison, from its own counts and figures. `identity` is its {@link comparisonIdentity} in `f`, when the caller has it. */
+export function summaryOf(c: CheckpointComparison, f: ComparisonFrame, identity: ComparisonIdentity = comparisonIdentity(c, f)): CheckpointSummaryRecord {
   const s = c.summary;
   const a = s.accuracy;
   const toleranceStatus = toleranceStatusOf(c);
   return {
     schemaVersion: SCHEMA_VERSION,
-    comparisonId: comparisonIdentity(c, f).comparisonId,
+    comparisonId: identity.comparisonId,
     sourceId: f.sourceId,
     terrainId: f.terrainId,
     methodVersion: CHECKPOINT_METHOD.version,

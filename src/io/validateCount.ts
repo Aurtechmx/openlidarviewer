@@ -12,21 +12,15 @@
  * here once: bound the declared count by what the bytes we actually
  * hold could plausibly decompress to.
  *
- * The bound is deliberately loose — `minBytesPerPoint` is a conservative
- * floor, because the goal is blocking absurd allocations, not byte-exact
- * validation. A real file is never within orders of magnitude of the limit; a
- * header lying about its count by 1000x is. Mirrors the silent clamp
- * `loadLas.ts` applies to uncompressed records, but throws instead of clamping:
- * a compressed stream whose header wildly disagrees with its payload
- * cannot be partially trusted the way fixed-length records can.
+ * The bound is deliberately loose: `minBytesPerPoint` is a conservative floor,
+ * because the goal is blocking absurd allocations, not byte-exact validation.
+ * It throws and does not clamp, where `loadLas.ts` clamps uncompressed records.
  *
- * For a LAZ stream the floor comes from {@link compressedBytesPerPointFloor},
- * which derives it from the point record length rather than fixing it at one
- * byte. One byte per point is a different compression ratio for every point
- * format: 20x for PDRF 0's twenty-byte record and 36x for PDRF 7's thirty-six,
- * so the guard was strictest on exactly the formats that carry least. Deriving
- * the floor from the record makes the admitted ratio the same everywhere and
- * keeps the allocation bound where it was.
+ * It fits a record whose smallest size is known, as in E57. A LASzip stream has
+ * no such size per point: a point that continues a regular pattern costs a
+ * small part of a bit, so any ratio refuses some valid file. LAZ counts are
+ * bounded by the chunk table (`heavy/lazChunkTable.ts`), and a single chunk by
+ * {@link minLazChunkBytes} with the limits of `heavy/heavyByteBudget.ts`.
  *
  * Throws the typed {@link LoadError} (`malformed-file`) so the toast
  * explains the failure clearly. The message also contains the word
@@ -38,6 +32,7 @@
  */
 
 import { LoadError } from './loadErrors';
+import { minimumRecordLength } from '../lasSemantics';
 
 /**
  * Smallest floor the guard will use, whatever a caller passes.
@@ -48,54 +43,31 @@ import { LoadError } from './loadErrors';
  */
 export const MIN_BYTES_PER_POINT_FLOOR = 0.01;
 
-/**
- * Compression ratio above which a LAZ stream is treated as impossible.
- *
- * A judgement, not a measurement, and worth saying so. The one figure available
- * here is a committed 120,000-point PDRF 7 fixture at 14.8x, which is a single
- * synthetic file. Settling the number would take a corpus of real files
- * compressed and measured, which this tree does not hold.
- *
- * What the choice IS grounded in is the bound it leaves behind. This guard is a
- * sanity check against a header lying by orders of magnitude, not a memory
- * guarantee: the real ceilings are the per-node point cap and the preflight
- * memory plan. At one byte per point the output arrays a header could force
- * ranged from 19x the input bytes for PDRF 0 to 33x for PDRF 3, varying by
- * format for no reason anyone chose. At `recordLength / 50` the multiple is
- * 45x to 49x for every format. That is looser, by 1.4x to 2.5x depending on
- * format, and it is uniform, and it buys back a class of legitimate
- * high-compression LAZ the flat byte refused.
- *
- * Degenerate content is where that matters: a node whose points share one
- * classification, one intensity and a near-constant coordinate delta feeds the
- * arithmetic coder almost no entropy, and a bare-earth node on a plane can pass
- * 30x without being malformed in any way.
- */
-export const MAX_LAZ_COMPRESSION_RATIO = 50;
+/** Layer sizes a layered chunk stores for the point fields of formats 6 to 10. */
+const POINT14_LAYERS = 9;
+/** Further layer sizes for colour, near infrared and wave packets, by point format. */
+const FORMAT_LAYERS: Readonly<Record<number, number>> = { 7: 1, 8: 2, 9: 1, 10: 3 };
 
 /**
- * Floor used when a record length is missing or nonsense.
- *
- * One byte per point, which is what every LAZ caller passed before the floor
- * was derived from the record. A header can declare a zero record length,
- * nothing upstream rejects it, and falling back to
- * {@link MIN_BYTES_PER_POINT_FLOOR} there would leave the guard a hundred times
- * weaker than the flat byte it replaced, on exactly the malformed input it
- * exists for. This change must never be looser than what it replaced.
+ * Fewest bytes a LASzip chunk of at least one point can have. Every chunk
+ * stores its first record uncompressed. A layered chunk (formats 6 to 10)
+ * follows it with a uint32 point count and one uint32 size per layer, with one
+ * layer per extra byte. What the other points add has no useful lower bound.
  */
-export const UNKNOWN_RECORD_BYTES_PER_POINT = 1;
+export function minLazChunkBytes(
+  pointFormat: number,
+  recordLength: number,
+  layered: boolean = pointFormat >= 6,
+): number {
+  if (!layered) return recordLength;
+  const extraBytes = Math.max(0, recordLength - (minimumRecordLength(pointFormat) ?? recordLength));
+  return recordLength + 4 + 4 * (POINT14_LAYERS + (FORMAT_LAYERS[pointFormat] ?? 0) + extraBytes);
+}
 
-/**
- * The bytes-per-point floor for a LAZ stream of the given record length.
- *
- * Callers pass the uncompressed point record length from the LAS header, so the
- * floor scales with what a point actually carries.
- */
-export function compressedBytesPerPointFloor(pointRecordLength: number): number {
-  if (!Number.isFinite(pointRecordLength) || pointRecordLength <= 0) {
-    return UNKNOWN_RECORD_BYTES_PER_POINT;
-  }
-  return pointRecordLength / MAX_LAZ_COMPRESSION_RATIO;
+/** Refuse a count that is not a safe non-negative integer: it poisons array lengths and byte offsets. */
+export function assertCountIsInteger(declared: number, context: string): void {
+  if (Number.isSafeInteger(declared) && declared >= 0) return;
+  throw new LoadError('malformed-file', `malformed ${context}: invalid declared point count (${declared}).`);
 }
 
 /**
@@ -108,11 +80,11 @@ export function compressedBytesPerPointFloor(pointRecordLength: number): number 
  * @param declared        The count the file's header claims.
  * @param bytesAvailable  The bytes actually present (compressed or raw).
  * @param minBytesPerPoint Conservative floor on bytes consumed per point. May
- *                         be fractional for a compressed stream; clamped to
+ *                         be fractional; clamped to
  *                         {@link MIN_BYTES_PER_POINT_FLOOR}, because a zero or
  *                         negative floor would make the bound vacuous.
- * @param context         Loader name for the error message ("LAZ",
- *                        "COPC node", "E57 CompressedVector", …).
+ * @param context         Loader name for the error message
+ *                        ("E57 CompressedVector", …).
  */
 export function validateDeclaredPointCount(
   declared: number,
@@ -120,15 +92,7 @@ export function validateDeclaredPointCount(
   minBytesPerPoint: number,
   context: string,
 ): number {
-  // Non-finite, negative, fractional, or beyond 2^53 — none of these can
-  // be a real record count; all of them poison downstream arithmetic
-  // (array lengths, byte offsets) in ways that surface far from here.
-  if (!Number.isSafeInteger(declared) || declared < 0) {
-    throw new LoadError(
-      'malformed-file',
-      `malformed ${context}: invalid declared point count (${declared}).`,
-    );
-  }
+  assertCountIsInteger(declared, context);
   const floor = Number.isFinite(minBytesPerPoint)
     ? Math.max(MIN_BYTES_PER_POINT_FLOOR, minBytesPerPoint)
     : MIN_BYTES_PER_POINT_FLOOR;

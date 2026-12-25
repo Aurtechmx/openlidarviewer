@@ -241,8 +241,8 @@ export interface DeriveClassificationOptions {
   readonly existingClassification?: Uint8Array;
   /**
    * Optional per-point classification flags byte (same point order), as the
-   * decoder normalises it. A point the producer marked Withheld keeps its code
-   * but does not define the ground surface. Absent: no point is withheld.
+   * decoder normalises it. A point the producer marked Withheld does not define
+   * the ground surface; it gets a code like any other. Absent: none is withheld.
    */
   readonly classificationFlags?: Uint8Array;
   /**
@@ -768,9 +768,9 @@ export function deriveClassification(
   // 1. Grid-minimum surface. The SECOND lowest return per cell is tracked
   //    alongside it, so the low-outlier rejection below has something real to
   //    fall back to rather than an interpolated guess.
-  //    Producer noise (7, 18) and Withheld points are not terrain: they keep
-  //    their codes but stay out of the surface, or a clustered patch below
-  //    grade would drop the bare earth and lift real ground into vegetation.
+  //    Producer noise (7, 18) and Withheld points are not terrain: they stay
+  //    out of the surface, or a clustered patch below grade would drop the
+  //    bare earth and lift real ground into vegetation.
   phase(CLASSIFY_PHASES[0]);
   const keptCodes = options.existingClassification?.length === count ? options.existingClassification : undefined;
   const flags = options.classificationFlags?.length === count ? options.classificationFlags : undefined;

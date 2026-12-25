@@ -197,3 +197,24 @@ measurement is a negative result.
 - `pdal-crosscheck.json` holds the PDAL result at the three detections.
 - `table1.json` is the transcription of the source table, with its provenance marked.
 - `reference-runs.json` records every tool version, resolved path, command and output digest.
+
+## Script version
+
+The recorded run used an earlier version of `scripts/run-change-pair.py`, with the SHA-256 that
+`reference-runs.json` gives (`b62bf793...`). The script in this folder has another digest, because two edits
+followed the run:
+
+- The cells of the slope fit for the horizontal shift were a seeded random choice of up to 250,000. They are
+  all the textured cells, or an even stride above 250,000.
+- The two command line paths are resolved and checked before they are opened.
+
+The run was not repeated with the edited script, so the recorded results belong to the earlier version. These
+changes to the script in this folder give the earlier version and its recorded digest:
+
+1. Replace the line `MAX_FIT_CELLS = 250000` with `SEED = 20230516`.
+2. Delete the function `resolved_dir` and the two blank lines after it.
+3. In `main`, replace the lines from `if len(sys.argv) < 3:` to `outdir = resolved_dir(...)` with
+   `ds, outdir = Path(sys.argv[1]), Path(sys.argv[2])`.
+4. After the `outdir.mkdir(...)` line, add `rng = np.random.default_rng(SEED)`.
+5. Replace the comment that starts `# Deterministic selection.` and the `sel = (...)` statement after it with
+   `sel = rng.choice(textured, size=min(250000, textured.size), replace=False)`.

@@ -310,6 +310,33 @@ describe('ExportPanel — full-resolution export re-verifies before it writes', 
     expect(statusText(root)).toMatch(/Clipped: 1 of [\d,]+ points/);
   });
 
+  it('tells the editable copy how many points it wrote, and nothing when it wrote no file', async () => {
+    const { ExportPanel } = await import('../src/ui/ExportPanel');
+    const cloud = twoPointCloud();
+    const noted: number[] = [];
+    let clip: ClipBox | null = null;
+    let activeId = 'scan-a';
+    const panel = new ExportPanel({
+      getCloud: () => cloud,
+      hasFullSource: () => false,
+      isReduced: () => false,
+      getFullCloud: async () => cloud,
+      getActiveClip: () => clip,
+      getActiveScanId: () => activeId,
+      editableCopy: { offered: () => false, open: () => {}, unsaved: () => null, save: () => {}, noteExport: (n) => { noted.push(n); } },
+    });
+    const root = panel.element as unknown as FakeEl;
+    await pressExport(root);
+    expect(noted).toEqual([2]);
+    clip = keepsFirstPointOnly;
+    await pressExport(root);
+    expect(noted).toEqual([2, 1]);
+    clip = null;
+    hoisted.onEngineLoad = () => { activeId = 'scan-b'; };
+    await pressExport(root);
+    expect(noted).toEqual([2, 1]);
+  });
+
   it('exports normally when nothing moved during the decode', async () => {
     const { ExportPanel } = await import('../src/ui/ExportPanel');
     const cloud = twoPointCloud();

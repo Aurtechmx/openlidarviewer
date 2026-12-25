@@ -53,6 +53,8 @@ export function hasEstablishedCrs(crs: CrsInfo | ResolvedCrs | null | undefined)
   if (crs.formatSpecification) return false;
   // Local coordinates in a unit the column names state (a point list with no CRS).
   if (crs.unitColumns) return false;
+  // Local coordinates in a unit a point list header states. It gives no georeference.
+  if (!('kind' in crs) && crs.source === 'text-header') return false;
   if (crs.epsg != null || crs.verticalEpsg != null) return true;
   if (typeof crs.wkt === 'string' && crs.wkt.trim() !== '') return true;
   if ('kind' in crs) return crs.kind === 'projected' || crs.kind === 'geographic' || crs.kind === 'geocentric';

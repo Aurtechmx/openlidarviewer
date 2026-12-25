@@ -17,7 +17,8 @@
 
 import { describe, it, expect } from 'vitest';
 import { PointCloud } from '../src/model/PointCloud';
-import { datumShiftCaveat, epsgDatumFamily } from '../src/convert/epsg';
+import { datumShiftAccuracyMetres, datumShiftCaveat, epsgDatumFamily, epsgToProj4 } from '../src/convert/epsg';
+import { GRID_SHIFTS } from '../src/geo/datumToWgs84';
 import { reprojectGlobal } from '../src/convert/reproject';
 import { convertCloud } from '../src/convert/convertCloud';
 import type { CrsInfo } from '../src/io/crs';
@@ -225,5 +226,56 @@ describe('convertCloud reproject honesty', () => {
     const keys = geoKeysOf(file!.bytes);
     expect(keys.get(3072)).toBe(32615);
     expect(keys.get(3076)).toBe(9001);
+  });
+});
+
+describe('grids whose definition shifts them to WGS 84', () => {
+  it.each([
+    [27700, 'OSGB36 to WGS 84 (6) (EPSG:1314)', 2],
+    [2056, 'CH1903+ to WGS 84 (1) (EPSG:1676)', 1],
+    [5514, 'S-JTSK to WGS 84 (1) (EPSG:1623)', 1],
+  ])('names the shift and its accuracy for EPSG:%i in both directions', (code, name, metres) => {
+    for (const [from, to] of [[code, 32630], [4326, code]] as const) {
+      expect(datumShiftCaveat(from, to)).toContain(name);
+      expect(datumShiftCaveat(from, to)).toContain(`published accuracy of ${metres} m`);
+      expect(datumShiftAccuracyMetres(from, to)).toBe(metres);
+    }
+    expect(datumShiftCaveat(code, code)).toBeNull();
+    expect(datumShiftAccuracyMetres(code, code)).toBeNull();
+  });
+
+  it('states both shifts between two such grids', () => {
+    expect(datumShiftCaveat(2056, 5514)).toMatch(/EPSG:1676.*EPSG:1623/);
+    expect(datumShiftAccuracyMetres(2056, 5514)).toBe(2);
+  });
+
+  it('stays quiet for a transform with no such grid', () => {
+    expect(datumShiftCaveat(32630, 4326)).toBeNull();
+    expect(datumShiftCaveat(25831, 4326)).toBeNull();
+  });
+
+  it('covers every definition that carries a shift other than zero', () => {
+    for (let code = 1024; code < 32768; code++) {
+      const m = /\+towgs84=(\S+)/.exec(epsgToProj4(code) ?? '');
+      if (m && m[1]!.split(',').some((v) => Number(v) !== 0)) expect(Object.hasOwn(GRID_SHIFTS, code), `EPSG:${code}`).toBe(true);
+    }
+  });
+
+  it('writes the shift into the log and the converted file, and leaves the coordinates as they were', () => {
+    const { file, report } = convertCloud(
+      cloudWith(
+        { source: 'wkt', name: 'OSGB36 / British National Grid', epsg: 27700, linearUnit: 'metre', linearUnitToMetres: 1, isGeographic: false },
+        [530000, 180000, 10],
+      ),
+      { format: 'xyz', crsMode: 'reproject', targetEpsg: 32630 },
+    );
+    expect(report.crsNote).toMatch(/APPROXIMATE/);
+    expect(report.log.find((l) => l.level === 'warn')?.message).toContain('OSGB36 to WGS 84 (6) (EPSG:1314)');
+    const text = new TextDecoder().decode(file!.bytes);
+    expect(text).toContain('OSGB36 to WGS 84 (6) (EPSG:1314)');
+    const [x, y] = text.split('\n').find((l) => /^\d/.test(l))!.trim().split(/[ ,\t]+/).map(Number);
+    // PROJ 9.8.1 with EPSG:1314 gives these for the first point.
+    expect(x).toBeCloseTo(699292.682, 2);
+    expect(y).toBeCloseTo(5709783.210, 2);
   });
 });

@@ -363,7 +363,7 @@ describe('the sheet carries the provenance a reader of the file cannot see', () 
     expect(text).toContain('streaming');
     expect(text).toContain('static');
     // The counts the record keeps.
-    expect(text).toContain('Total accepted returns: 3.');
+    expect(text).toContain('Returns used by the stations: 3. Returns past the line ends and in excluded classes are not counted.');
     expect(text).toContain('Sources read');
     expect(text).toContain('2 (2 contributing)');
   });

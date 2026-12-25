@@ -30,6 +30,7 @@
 import type { SavedCameraState } from '../render/annotate/types';
 import type { ColorMode } from '../render/colorModes';
 import type { ClipBox } from '../render/clip/clipBox';
+import type { ClearedPart, ViewLayerColor } from './viewDisplay';
 import type {
   SessionPointFilters,
   SessionRenderSettings,
@@ -51,9 +52,13 @@ export type { ViewStateBundle } from './session';
 export interface ViewStateSinks {
   render(settings: SessionRenderSettings): void;
   colorMode(mode: ColorMode): void;
+  /** The colour mode of each layer, in place of the one mode for all of them. */
+  layerColors(layers: readonly ViewLayerColor[]): void;
   classFilter(hiddenCodes: number[]): void;
   pointFilters(filters: SessionPointFilters): void;
   clip(clip: ClipBox): void;
+  /** The parts the view states as clear. */
+  clear(parts: readonly ClearedPart[]): void;
   camera(camera: SavedCameraState): void;
 }
 
@@ -65,7 +70,9 @@ export interface ViewStateSinks {
  */
 export function applyViewStateInOrder(vs: ViewStateBundle, sinks: ViewStateSinks): void {
   if (vs.render) sinks.render(vs.render);
-  if (vs.colorMode) sinks.colorMode(vs.colorMode);
+  if (vs.display?.layers) sinks.layerColors(vs.display.layers);
+  else if (vs.colorMode) sinks.colorMode(vs.colorMode);
+  if (vs.display && vs.display.cleared.length > 0) sinks.clear(vs.display.cleared);
   if (vs.classFilter && vs.classFilter.length > 0) sinks.classFilter(vs.classFilter);
   if (vs.pointFilters) sinks.pointFilters(vs.pointFilters);
   if (vs.clip) sinks.clip(vs.clip);
@@ -91,5 +98,6 @@ export function buildViewState(raw: ViewStateBundle): ViewStateBundle | undefine
     out.pointFilters = raw.pointFilters;
   }
   if (raw.clip) out.clip = raw.clip;
+  if (raw.display && (raw.display.cleared.length > 0 || raw.display.layers)) out.display = raw.display;
   return Object.keys(out).length > 0 ? out : undefined;
 }

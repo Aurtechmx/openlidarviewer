@@ -37,7 +37,7 @@ The dialog lists everything that blocks the comparison. None of it can be overri
 | --- | --- |
 | Surface | State what the file's heights show: bare earth, the top surface of every return, or the top surface without noise classes 7 and 18. Only the same surface is compared. A file OLV wrote with a noise policy holds a top surface, and only that answer is accepted for it. |
 | Coordinate system | Both projected, stated and the same, in a known unit. See below for a file without an EPSG code. |
-| Vertical reference | Both stated and the same, with heights upward and a known height unit. The horizontal unit is never taken for it. The unit itself may differ. |
+| Vertical reference | Both stated and the same, with heights upward and a known height unit. The horizontal unit is never taken for it. The unit itself may differ. A geoid model named by one side must be named by the other: in the name of the vertical system, in the `GEOIDMODEL` of a `.prj` or in the citation of a GeoTIFF. |
 | Coordinate epoch | Equal, or stated by neither. |
 | Cell size and edges | Equal square cells whose edges meet within 0.000001 of a cell at both ends of the overlap, on both axes. |
 | Overlap | At least one shared cell. |
@@ -68,4 +68,17 @@ The height figures are given for all compared cells, for those where the terrain
 
 The dialog gives the part of the file that was read and the SHA-256 of the whole file. A new terrain result clears the dialog.
 
-Code: `src/io/referenceGrid.ts`, `src/io/asciiGridRead.ts`, `src/io/esriPrj.ts`, `src/io/float32Limit.ts`, `src/terrain/change/referenceComparison.ts`, `src/terrain/change/currentTerrainGrid.ts`. Tests: `tests/referenceGrid.test.ts`, `tests/referenceComparison.test.ts`, `tests/esriPrj.test.ts`, `tests/demPackageRasters.test.ts` (OLV's own rasters read back), `tests/demPackageGdal.test.ts` (the same files, and files GDAL writes, against GDAL's own reading), `tests/referenceTerrainWiring.test.ts`, `tests/referenceTerrainDialog.test.ts`, `tests/e2e/referenceTerrain.spec.ts`.
+## Saved files
+
+Save difference (ZIP) is offered once a cell was compared. The ZIP holds:
+
+| File | Contents |
+| --- | --- |
+| `figures.json` | The names and SHA-256 of the scan and of the reference file, or the reason a digest is not known, and the credit the scan asks for. The coordinate system, the grid in its unit, both vertical references and height units, the surface, what the terrain was built from, the part of the file read, the counts of cells, and the figures in metres. |
+| `difference.tif` | Terrain minus reference in metres for each shared cell, as Float32, with cells left out as NoData. The same statements are in its metadata. |
+| `difference.prj` | The horizontal coordinate system, when its definition is known. |
+| `SHA256SUMS.txt` | The SHA-256 of the other files. |
+
+The raster has no vertical coordinate system, because its cells are differences and not heights. When neither an EPSG code nor a definition can be written, the raster is left out and `figures.json` gives the reason. Grids that do not match are refused as a whole, so the count of refused cells is always 0. The terrain cells outside the part of the file that was read, and the cells of that part outside the terrain, are counted separately.
+
+Code: `src/io/referenceGrid.ts`, `src/io/asciiGridRead.ts`, `src/io/esriPrj.ts`, `src/io/float32Limit.ts`, `src/terrain/change/referenceComparison.ts`, `src/terrain/change/currentTerrainGrid.ts`, `src/terrain/change/referenceDifferenceExport.ts`. Tests: `tests/referenceGrid.test.ts`, `tests/referenceComparison.test.ts`, `tests/esriPrj.test.ts`, `tests/demPackageRasters.test.ts` (OLV's own rasters read back), `tests/demPackageGdal.test.ts` (the same files, and files GDAL writes, against GDAL's own reading), `tests/exportReferenceDifference.test.ts` (the saved raster read by GDAL), `tests/referenceTerrainWiring.test.ts`, `tests/referenceTerrainDialog.test.ts`, `tests/e2e/referenceTerrain.spec.ts`.

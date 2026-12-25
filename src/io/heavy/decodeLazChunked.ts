@@ -37,7 +37,7 @@ import { readLazChunkTable, type LazChunkRange } from './lazChunkTable';
 import { ArrayBufferRangeSource } from '../range/ArrayBufferRangeSource';
 import type { RangeSource } from '../range/RangeSource';
 import { decompressChunk } from '../copc/copcChunkDecompress';
-import { getLazPerf, type LazPerfModule } from '../lazDecode';
+import { assertLastChunkHoldsPoints, getLazPerf, type LazPerfModule } from '../lazDecode';
 import {
   decodeContext,
   decodeRecord,
@@ -51,6 +51,7 @@ import {
 } from '../lasDecodeShared';
 import { makePrng, pickInBucket, STRIDE_SAMPLE_SEED } from '../strideSample';
 import type { ProgressUpdate } from '../loadProgress';
+import { assertLazOutputFits } from './lazOutputLimit';
 import type { LasHeader } from '../lasHeader';
 
 /** Record formats the per-chunk laz-perf decoder is exercised for: LAS 1.0-1.3's 0-3 and COPC's 6-8. */
@@ -80,6 +81,8 @@ export interface LazChunkJob {
   readonly compressedBytes: number;
   readonly pointCount: number;
   readonly firstPointIndex: number;
+  /** True for the last chunk of the file, tested by {@link assertLastChunkHoldsPoints}. */
+  readonly last?: boolean;
   readonly pointDataRecordFormat: number;
   readonly pointRecordLength: number;
   readonly scale: [number, number, number];
@@ -116,6 +119,10 @@ export interface LazChunkJob {
  * is one arithmetic-coded unit and its records cannot be reached out of order.
  */
 export function decodeLazChunkLocal(lazPerf: LazPerfModule, job: LazChunkJob): RawPoints {
+  if (job.last) {
+    const layout = { pointFormat: job.pointDataRecordFormat, pointDataRecordLength: job.pointRecordLength };
+    assertLastChunkHoldsPoints(lazPerf, job.chunk, layout, job);
+  }
   const records = decompressChunk(lazPerf, job.chunk, {
     compressedBytes: job.compressedBytes,
     pointDataRecordFormat: job.pointDataRecordFormat,
@@ -260,6 +267,7 @@ export async function jobFor(
     compressedBytes: c.byteLength,
     pointCount: c.pointCount,
     firstPointIndex: c.firstPointIndex,
+    last: c.firstPointIndex + c.pointCount === header.pointCount,
     pointDataRecordFormat: header.pointFormat,
     pointRecordLength: header.pointDataRecordLength,
     scale: header.scale,
@@ -323,6 +331,7 @@ async function planChunked(
   // Sized to what the decode KEEPS. At stride 10 on a 90 M-point file that is
   // the 9 M-record sample, not the file.
   const total = step > 1 ? Math.ceil(header.pointCount / step) : header.pointCount;
+  assertLazOutputFits(total, header, await source.size(), { pointSemantics, extraBytes: ctx.extraWidth });
   const out = allocRawPoints(total, ctx.gpsTimeOffset !== null, ctx.rgbOffset !== null, ctx.extended, {
     pointSemantics, hasNir: ctx.nirOffset !== null, extraBytes: ctx.extraWidth, validity: ctx.validity,
   });

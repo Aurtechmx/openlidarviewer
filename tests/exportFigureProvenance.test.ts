@@ -233,6 +233,30 @@ test('olv:classification states origin-unknown codes', () => {
   expect(entries.find((e) => e.keyword === 'olv:classification')?.text).toContain('origin unknown');
 });
 
+test('olv:classification states hand edits the source file records from an earlier session', () => {
+  const entries = buildFigureProvenance({
+    build: BUILD,
+    timestamp: TS,
+    colorMode: 'classification',
+    classification: { provenance: 'source', edited: false, editedEarlier: true },
+  });
+  expect(entries.find((e) => e.keyword === 'olv:classification')?.text).toBe(
+    'Classes edited in app: yes, in an earlier session (as the source file records).',
+  );
+});
+
+test('olv:classification says the producer classes were kept after Fill unclassified', () => {
+  const entries = buildFigureProvenance({
+    build: BUILD,
+    timestamp: TS,
+    colorMode: 'classification',
+    classification: { provenance: 'derived', edited: true, filled: true },
+  });
+  expect(entries.find((e) => e.keyword === 'olv:classification')?.text).toBe(
+    'Classes: producer classes kept; unclassified points derived by the viewer (heuristic), not survey-grade. Validate before use. Classes edited in app: yes.',
+  );
+});
+
 test('a null classification fact produces no chunk even in classification colour', () => {
   const entries = buildFigureProvenance({
     build: BUILD,

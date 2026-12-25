@@ -29,7 +29,7 @@
  */
 
 import type { RangeSource, RangeSourceKind } from './RangeSource';
-import { RangeReadError, clampRange, sanitizeUrlForDisplay } from './RangeSource';
+import { RangeReadError, RESOURCE_CHANGED_MESSAGE, clampRange, sanitizeUrlForDisplay } from './RangeSource';
 import { readExactlyBounded } from './boundedRead';
 
 /** Per-attempt timeout for one HTTP request, in milliseconds. */
@@ -44,10 +44,6 @@ const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const PRECONDITION_FAILED = 412;
 /** The requested bytes lie past the end of the object the server holds. */
 const RANGE_NOT_SATISFIABLE = 416;
-/** Shown when a mid-load object change is detected. Not retryable — the bytes
- *  already decoded belong to a version that no longer exists. */
-const RESOURCE_CHANGED_MESSAGE =
-  'The file on the server changed while it was loading. Reload to read the current version.';
 
 /** Tunables for {@link HttpRangeSource}. Defaulted, injected for unit tests. */
 export interface HttpRangeSourceOptions {
@@ -73,8 +69,8 @@ export interface HttpRangeSourceOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
-/** Plain text for a probe answered with a client-error status. Never echoes the URL. */
-function probeStatusMessage(status: number): string {
+/** Plain text for a request answered with a client-error status. Never echoes the URL. */
+function clientStatusMessage(status: number): string {
   if (status === 404 || status === 410) return 'No file found at this URL. Check the path and try again.';
   if (status === 401 || status === 403) return 'The host refused access to this file. Check the link or its permissions.';
   return `The host answered with status ${status}.`;
@@ -157,7 +153,7 @@ export class HttpRangeSource implements RangeSource {
    * and discovers the total size via the response's `Content-Range`.
    *
    * Throws a categorised {@link RangeReadError} on failure: `transport` for
-   * an unreachable / 4xx host, `range-unsupported` for a host that cannot
+   * an unreachable host, `http-status` for a 4xx answer, `range-unsupported` for a host that cannot
    * do ranges, `timeout` if every attempt exceeded the request timeout,
    * `aborted` if the caller cancelled. The caller turns these into clear,
    * user-facing messages via the `describeRemoteCopcError` helper.
@@ -176,7 +172,7 @@ export class HttpRangeSource implements RangeSource {
         }
         throw new RangeReadError(
           'server-error',
-          `Server returned ${head.status} for ${sanitizeUrlForDisplay(this._url)}`,
+          `Server returned ${head.status} for ${sanitizeUrlForDisplay(this._url)}.`,
         );
       }
       // Pin the object's validators from the first successful response; every
@@ -282,9 +278,10 @@ export class HttpRangeSource implements RangeSource {
     }
     if (response.status !== 206) {
       cancelResponseBody(response);
+      if (response.status < 500) throw new RangeReadError('http-status', clientStatusMessage(response.status), response.status);
       throw new RangeReadError(
-        response.status >= 500 ? 'server-error' : 'transport',
-        `Range read returned an unexpected status ${response.status}`,
+        'server-error',
+        `Range read returned an unexpected status ${response.status}.`,
         response.status,
       );
     }
@@ -359,8 +356,8 @@ export class HttpRangeSource implements RangeSource {
     }
     if (response.status !== 206) {
       cancelResponseBody(response);
-      if (response.status < 500) throw new RangeReadError('http-status', probeStatusMessage(response.status));
-      throw new RangeReadError('server-error', `Probe returned an unexpected status ${response.status}`);
+      if (response.status < 500) throw new RangeReadError('http-status', clientStatusMessage(response.status));
+      throw new RangeReadError('server-error', `Probe returned an unexpected status ${response.status}.`);
     }
     // Pin the object's validators when HEAD was skipped and this ranged GET is
     // the first successful response.
@@ -425,21 +422,19 @@ export class HttpRangeSource implements RangeSource {
    * present-but-changed signal is what fires, never a missing one.
    */
   private _assertSameObject(response: Response, total: number | null): void {
-    const etag = response.headers.get('etag')?.trim();
-    if (this._etag !== null && etag !== undefined && etag !== '' && etag !== this._etag) {
-      throw new RangeReadError('resource-changed', RESOURCE_CHANGED_MESSAGE);
-    }
-    const lastModified = response.headers.get('last-modified')?.trim();
-    if (this._lastModified !== null && lastModified !== undefined && lastModified !== '' && lastModified !== this._lastModified) {
-      throw new RangeReadError('resource-changed', RESOURCE_CHANGED_MESSAGE);
-    }
+    const differs = (pinned: string | null, header: string): boolean => {
+      const answered = response.headers.get(header)?.trim();
+      return pinned !== null && answered !== undefined && answered !== '' && answered !== pinned;
+    };
     // The total from Content-Range is the identity signal every compliant range
     // server sends, exposed cross-origin with no extra CORS header beyond the
     // Content-Range already read. A re-uploaded object of a different size is
     // caught here even when it kept its ETag.
-    if (total !== null && this._size !== undefined && total !== this._size) {
-      throw new RangeReadError('resource-changed', RESOURCE_CHANGED_MESSAGE);
-    }
+    const resized = total !== null && this._size !== undefined && total !== this._size;
+    if (!resized && !differs(this._etag, 'etag') && !differs(this._lastModified, 'last-modified')) return;
+    // An unread body holds its connection, and the tile is read again.
+    cancelResponseBody(response);
+    throw new RangeReadError('resource-changed', RESOURCE_CHANGED_MESSAGE);
   }
 
   /**
@@ -543,11 +538,13 @@ export class HttpRangeSource implements RangeSource {
       // throw. Best-effort and guarded: a runtime whose Response has no
       // streaming body just skips it.
       cancelResponseBody(response);
-      lastError = new RangeReadError(
-        response.status >= 500 ? 'server-error' : 'transport',
-        `Server returned ${response.status} for ${sanitizeUrlForDisplay(this._url)}`,
-        response.status,
-      );
+      lastError = response.status < 500
+        ? new RangeReadError('http-status', clientStatusMessage(response.status), response.status)
+        : new RangeReadError(
+          'server-error',
+          `Server returned ${response.status} for ${sanitizeUrlForDisplay(this._url)}.`,
+          response.status,
+        );
       if (attempt < this._maxRetries) {
         await this._sleepWithJitter(attempt);
         continue;

@@ -15,6 +15,7 @@ import { INPUT_NOT_RECORDED_NOTE, sourceSha256Text } from '../../science/exportD
 import { crsOriginLine } from '../../science/crsOrigin';
 import type { RunStop } from '../../process/runRecord';
 import type { ZoneSummaryPayload } from '../../terrain/export/zoneSummaryPayload';
+import type { TerrainFindingPayload } from '../../terrain/inspection/findingRecord';
 import type { ZoneHeights } from '../../terrain/ground/zoneSummary';
 import type { ContourFeature, ContourFeatureModel } from '../../terrain/contour/contourFeatureModel';
 import { ptPerWorldAtScale, type Box, type Frame } from '../../terrain/contour/mapSheetLayout';
@@ -23,7 +24,7 @@ import {
   SERIES_DEFAULT_BUDGET, planSeries, type PlannedSeriesItem, type SeriesItemFacts, type SeriesPage, type SeriesPlan, type SeriesProblem, type SeriesScalePolicy,
 } from '../../terrain/contour/mapSheetSeriesPlan';
 import { embedSheetFonts, missingCharacters, type SheetFonts } from '../../export/sheetKit/fonts';
-import { contourSheetRelief, rasterSizeFor, type ContourSheetRelief } from '../../export/sheetKit/contourSheetModel';
+import { classifyCells, contourSheetRelief, holeInWindow, rasterSizeFor, type ContourSheetRelief } from '../../export/sheetKit/contourSheetModel';
 import {
   clipPolyline, dataBlockHeight, drawDataBlock, drawFooter, drawLegendRow, drawPaper, drawSectionLines, legendRowHeight, pdfColor, sectionLinesHeight,
   sheetText, sheetTextWidth, wrapAtMost, wrapSectionLabel, wrapSheetText, wrapTitle, wrapWithin, type DataRow, type LegendKey,
@@ -40,7 +41,7 @@ import { grouped } from '../../i18n/numberStyle';
 import { badge, drawMapLayers, groupThousands, paintMapPage, type MapTransform } from './mapSheetPagePainter';
 import { drawRunningHead, planDataPage, sheetBlocks, SCALES, SHEET_PT, type BlockId, type PanelContext, type SheetBlock } from './mapSheetStyled';
 import { annotationColor } from './mapSheetStyledMarks';
-import { mapLinearUnitLabel, mapSheetFacts, type MapSheetInput, type SheetSize } from './mapSheetPdf';
+import { mapSheetFacts, type MapSheetFacts, type MapSheetInput, type SheetSize } from './mapSheetPdf';
 
 /** What the pages state about the scan itself. */
 export interface SeriesScan {
@@ -49,7 +50,7 @@ export interface SeriesScan {
   readonly verticalDatum: string | null;
   /** Horizontal positions are longitude and latitude in degrees. */
   readonly geographic: boolean;
-  /** English unit labels, such as "m". */
+  /** English unit labels, such as "m"; "US ft" for the US survey foot on both axes. */
   readonly unit: string;
   readonly verticalUnit: string;
   /** True when the scan states no height unit and that of its coordinates is used. */
@@ -61,6 +62,12 @@ export interface SeriesScan {
   readonly otherScans: boolean;
 }
 
+/** The group of terrain cells a finding was saved from. */
+export interface SeriesGroup extends Pick<TerrainFindingPayload, 'bounds' | 'levelCounts' | 'measured' | 'interpolated' | 'maxResidual' | 'zUnit'> {
+  /** The ground its bounds take, in the terrain grid's frame; null when it was saved on another grid. */
+  readonly box: Box | null;
+}
+
 export interface SeriesFinding {
   readonly type: 'note' | 'info' | 'warning' | 'issue';
   readonly issue: { readonly severity: 'low' | 'medium' | 'high' | 'critical'; readonly status: 'open' | 'resolved' } | null;
@@ -68,13 +75,14 @@ export interface SeriesFinding {
   readonly note: string | null;
   /** East, north and height in the scan's coordinates; null when left out. */
   readonly position: readonly [number, number, number] | null;
-  /** ISO days; null when left out. */
+  /** Days as printed: UTC days say so, and the day of the observation is the one in the note's Observed field. Null when left out. */
   readonly dates: { readonly created: string; readonly updated: string; readonly observed: string | null } | null;
   readonly measurement: SheetMeasurement | null;
   /** The file the finding was made on, when it is not confirmed to be the open scan's. */
   readonly recordedOn: SourceRecord | null;
   /** The same for its measurement. */
   readonly measuredOn: SourceRecord | null;
+  readonly group: SeriesGroup | null;
   /** Where the finding is on the map, in the terrain grid's frame. */
   readonly at: readonly [number, number];
 }
@@ -97,7 +105,11 @@ export interface SeriesPicture {
 export interface SeriesView {
   readonly projection: 'perspective' | 'parallel';
   /** The saved view whose stored display settings are not applied, or null. */
-  readonly otherDisplay: string | null;
+  readonly otherDisplay: {
+    readonly name: string;
+    /** Its place among the saved views with its name, and how many there are; null when it is the only one. */
+    readonly place: readonly [place: number, of: number] | null;
+  } | null;
   readonly picture: (widthPx: number, heightPx: number, signal: AbortSignal | undefined) => Promise<SeriesPicture>;
 }
 
@@ -219,7 +231,7 @@ function tidyEntry(e: SeriesEntry): SeriesEntry {
       recordedOn: tidySource(f.recordedOn), measuredOn: tidySource(f.measuredOn),
     },
     zone: zone && { ...zone, name: tidy(zone.name) },
-    view: view && { ...view, otherDisplay: tidyOr(view.otherDisplay) },
+    view: view && { ...view, otherDisplay: view.otherDisplay && { ...view.otherDisplay, name: tidy(view.otherDisplay.name) } },
   };
 }
 
@@ -248,7 +260,7 @@ export function cropModel(model: ContourFeatureModel, box: Box): ContourFeatureM
 }
 
 /** The relief inside `box`; the footprint becomes open lines, and a spot height outside is left off. */
-function cropRelief(relief: ContourSheetRelief, box: Box): ContourSheetRelief {
+function cropRelief(relief: ContourSheetRelief, box: Box, hasHoles: boolean): ContourSheetRelief {
   const e = relief.extent;
   const extent = e ? { minX: Math.max(e.minX, box.minX), minY: Math.max(e.minY, box.minY), maxX: Math.min(e.maxX, box.maxX), maxY: Math.min(e.maxY, box.maxY) } : null;
   const shown = (p: { x: number; y: number } | null): boolean => p !== null && p.x >= box.minX && p.x <= box.maxX && p.y >= box.minY && p.y <= box.maxY;
@@ -259,7 +271,17 @@ function cropRelief(relief: ContourSheetRelief, box: Box): ContourSheetRelief {
     outline: relief.outline.flatMap((ring) => (ring.length < 2 ? [] : clipPolyline([...ring, ring[0]!].map(([x, y]) => [x, y] as [number, number]), window))),
     highest: shown(relief.highest) ? relief.highest : null,
     lowest: shown(relief.lowest) ? relief.lowest : null,
+    hasHoles,
   };
+}
+
+/** The facts of a map page. The map sheet writes "ft" for either foot; these pages name the US survey foot, as their units row does. */
+function pageFacts(terrain: MapSheetInput, scan: SeriesScan, scale: number): MapSheetFacts {
+  const facts = mapSheetFacts(terrain, scale);
+  const named = scan.unit === 'US ft' && facts.unit === 'ft' ? { ...facts, unit: scan.unit } : facts;
+  if (scan.verticalUnit !== 'US ft' || facts.verticalUnit !== 'ft') return named;
+  const verticalSuffix = ` ${scan.verticalUnit}`;
+  return { ...named, verticalUnit: scan.verticalUnit, verticalSuffix, interval: facts.interval.replace(facts.verticalSuffix, verticalSuffix) };
 }
 
 /** What the planner must know of an entry. */
@@ -299,6 +321,8 @@ class SeriesPainter {
   readonly s: Words;
   readonly w: MapSheetWords;
   readonly relief: ContourSheetRelief | null;
+  /** The state of each grid cell, kept only when some have no ground. */
+  readonly holeCells: Uint8Array | null;
   readonly titleLines: (title: string, w: number, k: number) => { lines: string[]; size: number; cut: boolean };
 
   constructor(doc: PDFDocument, f: SheetFonts, input: ReportSeriesInput) {
@@ -311,6 +335,7 @@ class SeriesPainter {
     this.s = reportSeriesWords(locale, input.onUntranslated);
     this.w = mapSheetWords(locale, input.onUntranslated);
     this.relief = input.terrain?.relief ? contourSheetRelief(input.terrain.relief) : null;
+    this.holeCells = this.relief?.hasHoles ? classifyCells(input.terrain!.relief!) : null;
     this.titleLines = (title, w, k) => {
       let size = SHEET_TYPE.title * k;
       while (size > 12 * k && sheetTextWidth(title, f.sansBold, size, f) > w) size -= 0.5;
@@ -373,7 +398,7 @@ class SeriesPainter {
   /** Characters of an item's own text that are printed as "?". */
   missingOf(e: SeriesEntry): string[] {
     const fd = e.finding;
-    return this.missing([e.zone?.name ?? e.title, fd?.note, fd?.measurement?.name, fd?.recordedOn?.fileName, fd?.measuredOn?.fileName, e.view?.otherDisplay]);
+    return this.missing([e.zone?.name ?? e.title, fd?.note, fd?.measurement?.name, fd?.recordedOn?.fileName, fd?.measuredOn?.fileName, e.view?.otherDisplay?.name]);
   }
   /** The same for the text every page carries. */
   missingOnAll(): string[] {
@@ -449,14 +474,18 @@ class SeriesPainter {
     if (fd.position) {
       const flat = this.input.scan.geographic ? DEGREE_DECIMALS : LENGTH_DECIMALS;
       const [x, y, z] = fd.position.map((v, i) => w.num(groupThousands(v.toFixed(i < 2 ? flat : LENGTH_DECIMALS))));
-      rows.push({ key: pick('kPosition'), value: `${x}, ${y}, ${z}` });
+      rows.push({ key: pick('kPosition'), value: `${x} · ${y} · ${z}` });
     }
     if (fd.dates) {
       rows.push({ key: pick('kCreated'), value: fd.dates.created }, { key: pick('kUpdated'), value: fd.dates.updated });
       if (fd.dates.observed) rows.push({ key: pick('kObserved'), value: fd.dates.observed });
     }
+    const { group } = fd;
+    const outlined = onMap && group !== null && group.box !== null;
+    if (group) rows.push(...this.groupRows(group));
     const m = fd.measurement;
     const lines: Line[] = [
+      ...(group && !outlined ? (onMap ? ['groupOtherGrid', 'groupOneCell'] as const : ['groupOneCell'] as const).map((key) => ({ text: pick(key), color: t.warn })) : []),
       ...(m ? [
         { text: s.say('measured', { u_name: onMap ? `A. ${m.name}` : m.name }), bold: true, color: t.ink },
         { text: w.value(m.value), color: t.ink },
@@ -466,7 +495,23 @@ class SeriesPainter {
       ] : []),
       ...warnings.map((text) => ({ text, color: t.warn })),
     ];
-    return this.block('item', pick('finding'), rows, [[{ kind: 'marker', color: annotationColor(t, fd.type), shape: 'dot' }, pick('markKey')]], lines);
+    return this.block('item', pick('finding'), rows, [[{ kind: 'marker', color: annotationColor(t, fd.type), shape: 'dot' }, pick('markKey')], ...(outlined ? [[{ kind: 'line', color: t.area, width: t.weight.area }, pick('groupKey')] as const] : [])], lines);
+  }
+
+  /** The size and figures of a group of terrain cells. */
+  private groupRows(g: SeriesGroup): DataRow[] {
+    const { s, w } = this;
+    const n = (v: number): string => v.toLocaleString('en-US');
+    const [c0, r0, c1, r1] = g.bounds;
+    const [l1, l2, l3] = g.levelCounts;
+    const side = (v: number): string => w.num(groupThousands(v.toFixed(LENGTH_DECIMALS)));
+    return [
+      { key: s.say('kGroup'), value: s.say('groupCells', { n: n(g.measured + g.interpolated), m: n(g.measured), k: n(g.interpolated) }) },
+      { key: s.say('kLevels'), value: s.say('groupLevels', { n: n(l1), m: n(l2), k: n(l3) }) },
+      { key: s.say('kResidual'), value: g.zUnit === null ? s.say('residualNoUnit') : g.maxResidual === null ? s.say('residualNone') : `${w.num(g.maxResidual.toFixed(3))} ${w.translate(g.zUnit)}` },
+      { key: s.say('kBounds'), value: s.say('groupBounds', { n: c0, m: c1, k: r0, j: r1 }) },
+      ...(g.box ? [{ key: s.say('kExtent'), value: `${side(g.box.maxX - g.box.minX)} × ${side(g.box.maxY - g.box.minY)} ${w.translate(this.input.scan.unit)}` }] : []),
+    ];
   }
 
   private zoneBlock(p: ZoneSummaryPayload, warnings: readonly string[]): SeriesBlock {
@@ -496,22 +541,22 @@ class SeriesPainter {
     const rows: DataRow[] = [{ key: s.say('kScan'), value: scan.name }];
     const lines: Line[] = [];
     const tail = (): void => {
-      rows.push({ key: w.say('kGenerated'), value: input.generatedAt.toISOString().slice(0, 10) });
+      rows.push({ key: w.say('kGenerated'), value: `${input.generatedAt.toISOString().slice(0, 10)} UTC` });
       if (input.preparedBy) rows.push({ key: w.say('kPrepared'), value: input.preparedBy });
     };
     const units = (): DataRow => ({ key: s.say('kUnits'), value: `${s.say('units', { u_h: w.translate(scan.unit), u_v: this.measuredUnit() })}${scan.verticalUnitAssumed ? ` ${s.say('vUnverified')}` : ''}` });
     if (scale !== null && input.terrain) {
-      const facts = mapSheetFacts(input.terrain, scale);
+      const facts = pageFacts(input.terrain, scan, scale);
       const placed = !input.terrain.provenance?.notPlaced;
       rows.push(
         { key: w.say('kCrs'), value: facts.crsNamed && placed ? facts.crs : w.translate(facts.crs) },
         { key: w.say('kVertical'), value: facts.datumNamed && placed ? facts.datum : w.translate(facts.datum) },
         units(),
       );
-      if (input.terrain.relief) rows.push({ key: w.say('kGrid'), value: w.say('gridCells', { n: String(Number(input.terrain.relief.cellSize.toPrecision(4))), t_unit: mapLinearUnitLabel(input.terrain.linearUnit) }) });
+      if (input.terrain.relief) rows.push({ key: w.say('kGrid'), value: w.say('gridCells', { n: String(Number(input.terrain.relief.cellSize.toPrecision(4))), t_unit: facts.unit }) });
       rows.push({ key: s.say('kMethod'), value: s.say('methodPlan', { u_style: w.translate(facts.styleLabel) }) });
       tail();
-      if (facts.analysedBasis) lines.push({ text: w.translate(`Analysed basis: ${facts.analysedBasis}`), color: t.dim });
+      if (facts.analysedBasis) lines.push({ text: w.basis(facts.analysedBasis, input.terrain.provenance?.analysedBasis?.area), color: t.dim });
       if (facts.upAxis) lines.push({ text: w.translate(`Up axis: ${facts.upAxis}`), color: t.dim });
     } else {
       const { loaded, declared } = scan.points;
@@ -533,13 +578,14 @@ class SeriesPainter {
   private viewNotice(e: SeriesEntry): SeriesBlock {
     const { t, s, input } = this;
     const { loaded, declared } = input.scan.points;
+    const other = e.view?.otherDisplay;
     const lines: Line[] = [
       { text: s.say('viewNotScaled'), bold: true, color: t.warn },
       { text: s.say('viewEvidence'), color: t.dim },
       ...(declared === null || loaded < declared ? [{ text: s.say('viewPart'), color: t.warn }] : []),
       ...(input.scan.pointsHidden ? [{ text: s.say('viewHidden'), color: t.warn }] : []),
       ...(input.scan.otherScans ? [{ text: s.say('viewOthers'), color: t.warn }] : []),
-      ...(e.view?.otherDisplay ? [{ text: s.say('viewDisplay', { u_name: e.view.otherDisplay }), color: t.dim }] : []),
+      ...(other ? [{ text: other.place ? s.say('viewDisplayPlace', { u_name: other.name, n: other.place[0], m: other.place[1] }) : s.say('viewDisplay', { u_name: other.name }), color: t.dim }] : []),
       ...(e.finding ? [{ text: s.say('markThrough'), color: t.dim }] : []),
     ];
     return {
@@ -574,7 +620,7 @@ class SeriesPainter {
     const hw = inner.w / scale / 2, hh = inner.h / scale / 2;
     const window: Box = { minX: cx - hw, minY: cy - hh, maxX: cx + hw, maxY: cy + hh };
     const tr: MapTransform = { area: window, scale, ox: inner.x, oy: inner.y };
-    const relief = this.relief ? cropRelief(this.relief, window) : null;
+    const relief = this.relief ? cropRelief(this.relief, window, this.holeCells !== null && holeInWindow(input.terrain.relief!, this.holeCells, window)) : null;
     const ratio = (d: number): string => `1:${grouped(this.w.locale.numberStyle, d)}`;
     const { policy } = input;
     const warnings = [
@@ -583,9 +629,10 @@ class SeriesPainter {
       ...(e.finding && this.noGroundAt(e.finding.at) ? [s.say('noGround')] : []),
     ];
     const ctx: PanelContext = {
-      facts: mapSheetFacts(input.terrain, scale), tr, offMap: { measurements: 0, annotations: 0 }, listed: { measurements: 0, annotations: 0 }, orient: input.orientation,
+      facts: pageFacts(input.terrain, input.scan, scale), tr, offMap: { measurements: 0, annotations: 0 }, listed: { measurements: 0, annotations: 0 }, orient: input.orientation,
     };
-    const own = sheetBlocks({ ...input.terrain, measurements: e.finding?.measurement ? [e.finding.measurement] : [], includeAnnotations: false }, ctx, relief, this.t, this.f, input.sheet, this.w);
+    // The legend names what this page draws, so it reads the lines inside the window.
+    const own = sheetBlocks({ ...input.terrain, model: cropModel(input.terrain.model, window), measurements: e.finding?.measurement ? [e.finding.measurement] : [], includeAnnotations: false }, ctx, relief, this.t, this.f, input.sheet, this.w);
     const of1 = (id: BlockId): SheetBlock => own.find((b) => b.id === id)!;
     const facts = e.finding ? this.findingBlock(e.finding, warnings, true) : this.zoneBlock(e.zone!.payload, warnings);
     return { entry: e, blocks: [header, of1('notice'), facts, of1('scale'), of1('legend'), this.factsBlock(scale)], relief, window, tr };
@@ -686,6 +733,8 @@ class SeriesPainter {
           const px = (x: number): number => p.tr!.ox + (x - p.tr!.area.minX) * p.tr!.scale;
           const py = (y: number): number => p.tr!.oy + (y - p.tr!.area.minY) * p.tr!.scale;
           if (e.zone) this.drawRing(page, e.zone.ring.map(([x, y]) => [px(x), py(y)]));
+          const box = e.finding?.group?.box;
+          if (box) this.drawRing(page, [[box.minX, box.minY], [box.maxX, box.minY], [box.maxX, box.maxY], [box.minX, box.maxY]].map(([x, y]) => [px(x!), py(y!)]));
           if (e.finding) badge(page, String(n), px(e.finding.at[0]), py(e.finding.at[1]), annotationColor(t, e.finding.type), t, f);
           return;
         }
@@ -758,7 +807,7 @@ class SeriesPainter {
     const page = doc.addPage([layout.PW, layout.PH]);
     drawPaper(page, t);
     drawRunningHead(page, `${input.title || s.say('title')}  ·  ${s.say('method')}`, M, layout.PH - M, layout.PW - 2 * M, t, f);
-    const ctx: PanelContext = { facts: mapSheetFacts(terrain, 0), tr: null, offMap: { measurements: 0, annotations: 0 }, listed: { measurements: 0, annotations: 0 }, orient: input.orientation };
+    const ctx: PanelContext = { facts: pageFacts(terrain, input.scan, 0), tr: null, offMap: { measurements: 0, annotations: 0 }, listed: { measurements: 0, annotations: 0 }, orient: input.orientation };
     const blocks = sheetBlocks(terrain, ctx, this.relief, t, f, input.sheet, this.w)
       .filter((b) => b.id === 'data' || b.id === 'accuracy' || b.id === 'ramp' || b.id === 'notes');
     const plan = planDataPage(layout.PW, layout.PH, blocks);

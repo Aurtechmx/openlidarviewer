@@ -4,6 +4,7 @@ import { geomFixtures, dropBytes } from './geomFixtures';
 import { firePaletteAction, openToolPage } from './helpers';
 import { isBenignPageError } from './pageErrors';
 import { noteRow, placeNote, savedNotes } from './placeNote';
+import { openReviewPackage } from '../../src/review/openPackage';
 
 /**
  * A review package made from a scan with one finding opens in a fresh page:
@@ -83,4 +84,78 @@ test('a review package is made, checked and opened on a page served over plain H
   } finally {
     await browser.close();
   }
+});
+
+/** Orange pixels of the packaged picture: the flight path is the only orange in the scene, and JPEG dulls a thin line. */
+const pathPixels = (page: Page, bytes: Uint8Array): Promise<number> => page.evaluate(async (b64) => {
+  const image = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }));
+  const canvas = new OffscreenCanvas(image.width, image.height);
+  const g = canvas.getContext('2d')!;
+  g.drawImage(image, 0, 0);
+  const d = g.getImageData(0, 0, image.width, image.height).data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i]! - d[i + 2]! > 60) n++;
+  return n;
+}, Buffer.from(bytes).toString('base64'));
+
+test('the job details and the flight path can be left out of the session and the picture', async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto('/?test=1');
+  const scan = (await geomFixtures()).geomPlane;
+  const open = async (): Promise<void> => {
+    await dropBytes(page, scan, 'plane.las');
+    await expect(page.locator('.olv-layer')).toHaveCount(1, { timeout: 60_000 });
+  };
+  await open();
+  const saved = page.waitForEvent('download');
+  await firePaletteAction(page, 'save session', 'Save session');
+  const session = JSON.parse(readFileSync((await (await saved).path())!, 'utf8')) as Record<string, unknown>;
+  Object.assign(session, {
+    job: { project: 'Quay 7', client: 'Harbour Trust' },
+    flightPath: { name: 'run3.csv', runs: [[500002, 4000002, 101, 500038, 4000028, 101], [500002, 4000028, 101, 500038, 4000002, 101]], skipped: 0, skippedLines: [] },
+  });
+  await page.goto('/?test=1');
+  await open();
+  await dropBytes(page, new TextEncoder().encode(JSON.stringify(session)), 'saved.olvsession');
+  // Restoring shows two messages, and either can be the last. The path is on the scan when its dialog names it.
+  await expect(page.getByText(/^(Session restored|run3\.csv: 4 positions)/).first()).toBeVisible({ timeout: 60_000 });
+  await expect(async () => {
+    await firePaletteAction(page, 'flight path', 'Show flight path');
+    await expect(page.locator('.olv-flight-path-dialog [role="status"]')).toContainText('run3.csv: 4 positions in 2 parts, drawn in file order.', { timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
+  await page.locator('.olv-modal-actions button', { hasText: 'Close' }).click();
+
+  const make = async (leaveOut: boolean) => {
+    await firePaletteAction(page, 'create review package', 'Create review package');
+    const dialog = page.getByRole('dialog', { name: 'Create review package' });
+    const boxes = [dialog.getByRole('checkbox', { name: 'Job details (project and client)' }), dialog.getByRole('checkbox', { name: 'Flight path (run3.csv, 4 positions)' })];
+    for (const b of boxes) await expect(b).toBeChecked({ timeout: 30_000 });
+    const holds = dialog.getByText(/^The saved session is included/);
+    await expect(holds).toContainText('It also holds the job details (project and client) and the flight path run3.csv with its 4 positions.');
+    if (leaveOut) for (const b of boxes) await b.uncheck();
+    if (leaveOut) await expect(holds).not.toContainText('It also holds');
+    await dialog.getByRole('checkbox', { name: /^Picture of the current view/ }).check();
+    await dialog.getByRole('button', { name: 'Create package' }).click();
+    const preview = page.locator('.olv-review-panel');
+    await expect(preview).toContainText('Preview of', { timeout: 60_000 });
+    const text = await preview.innerText();
+    const download = page.waitForEvent('download');
+    await preview.getByRole('button', { name: /^Download/ }).click();
+    const bytes = readFileSync((await (await download).path())!);
+    await preview.getByRole('button', { name: /^Close/ }).first().click();
+    await expect(preview).toHaveCount(0);
+    const picture = await (await openReviewPackage(new Blob([bytes]))).readArtifact('views/overview.jpg');
+    if (!picture.ok) throw new Error(picture.message);
+    return { text, raw: bytes.toString('latin1'), orange: await pathPixels(page, picture.bytes) };
+  };
+
+  const without = await make(true);
+  expect(without.text).toContain('The job details are left out: project and client.');
+  expect(without.text).toContain('The flight path run3.csv is left out of the session and of the picture.');
+  for (const t of ['Harbour Trust', 'Quay 7', 'run3.csv']) expect(without.raw).not.toContain(t);
+  const kept = await make(false);
+  expect(kept.text).toContain('It also holds the job details (project and client) and the flight path run3.csv with its 4 positions.');
+  expect(kept.raw).toContain('Harbour Trust');
+  expect(without.orange).toBe(0);
+  expect(kept.orange).toBeGreaterThan(100);
 });

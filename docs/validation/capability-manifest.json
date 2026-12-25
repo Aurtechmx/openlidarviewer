@@ -580,14 +580,16 @@
         "src/io/catalog/surveyDates.ts",
         "src/io/catalog/surveyAreaSearch.ts",
         "src/app/drawnSearchAreas.ts",
-        "src/ui/areaSearch.ts"
+        "src/io/catalog/surveyDrawing.ts",
+        "src/ui/areaSearch.ts",
+        "src/ui/areaMap.ts"
       ],
       "claims": [],
       "uiLabel": {
         "file": "src/ui/actionNames.ts",
         "text": "Find surveys for this area"
       },
-      "note": "Method: docs/methods/survey-area-search.md. Tests: tests/polygonRelation.test.ts, tests/surveyDates.test.ts, tests/surveyAreaSearch.test.ts, tests/drawnSearchAreas.test.ts, tests/areaSearchPanel.test.ts, tests/e2e/surveyAreaSearch.spec.ts. The provider is replaced by local answers in every test. No claim register entry backs it yet."
+      "note": "Method: docs/methods/survey-area-search.md. Tests: tests/polygonRelation.test.ts, tests/surveyDates.test.ts, tests/surveyAreaSearch.test.ts, tests/surveyDrawing.test.ts, tests/drawnSearchAreas.test.ts, tests/areaSearchPanel.test.ts, tests/e2e/surveyAreaSearch.spec.ts. The provider is replaced by local answers in every test. No claim register entry backs it yet."
     },
     {
       "id": "reference-terrain",
@@ -602,6 +604,7 @@
         "src/io/referenceAsciiWorkerClient.ts",
         "src/terrain/change/referenceComparison.ts",
         "src/terrain/change/currentTerrainGrid.ts",
+        "src/terrain/change/referenceDifferenceExport.ts",
         "src/app/referenceTerrainWiring.ts",
         "src/ui/referenceTerrainDialog.ts"
       ],
@@ -610,7 +613,7 @@
         "file": "src/app/actions/analysisActions.ts",
         "text": "Open reference terrain"
       },
-      "note": "Method: docs/methods/reference-terrain.md. Tests: tests/referenceGrid.test.ts, tests/referenceAsciiWorkerClient.test.ts, tests/referenceComparison.test.ts, tests/esriPrj.test.ts, tests/demPackageRasters.test.ts, tests/demPackageGdal.test.ts, tests/referenceTerrainWiring.test.ts, tests/referenceTerrainDialog.test.ts, tests/e2e/referenceTerrain.spec.ts. No claim register entry backs it yet."
+      "note": "Method: docs/methods/reference-terrain.md. Tests: tests/referenceGrid.test.ts, tests/referenceAsciiWorkerClient.test.ts, tests/referenceComparison.test.ts, tests/esriPrj.test.ts, tests/demPackageRasters.test.ts, tests/demPackageGdal.test.ts, tests/exportReferenceDifference.test.ts, tests/referenceTerrainWiring.test.ts, tests/referenceTerrainDialog.test.ts, tests/e2e/referenceTerrain.spec.ts. No claim register entry backs it yet."
     },
     {
       "id": "local-tile-index",
@@ -678,14 +681,16 @@
         "src/app/reviewPackageWiring.ts",
         "src/app/checkpointSummaryRecord.ts",
         "src/app/terrainFindingRecord.ts",
-        "src/app/zoneSummaryRecord.ts"
+        "src/app/zoneSummaryRecord.ts",
+        "src/app/replayInputsOffer.ts",
+        "src/app/packageReplay.ts"
       ],
       "claims": [],
       "uiLabel": {
         "file": "src/ui/actionNames.ts",
         "text": "Create review package"
       },
-      "note": "Format and use: docs/usage.md (Review packages). Tests: tests/reviewPackageManifest.test.ts, tests/reviewPackageAssemble.test.ts, tests/reviewPackageRoundTrip.test.ts, tests/reviewPackageOpenFlow.test.ts, tests/reviewPanel.test.ts, tests/analysisRecords.test.ts, tests/reviewPackageAnalysis.test.ts, tests/terrainFindingPackage.test.ts, tests/e2e/reviewRecords.spec.ts. The manifest carries a format version, and a package made by a newer format version is refused. Format 2 adds analysis records; the app writes checkpoint summaries, zone summaries and terrain findings. No claim register entry backs it yet."
+      "note": "Format and use: docs/usage.md (Review packages). Tests: tests/reviewPackageManifest.test.ts, tests/reviewPackageAssemble.test.ts, tests/reviewPackageRoundTrip.test.ts, tests/reviewPackageOpenFlow.test.ts, tests/reviewPanel.test.ts, tests/analysisRecords.test.ts, tests/reviewPackageAnalysis.test.ts, tests/terrainFindingPackage.test.ts, tests/replayInputs.test.ts, tests/packageReplay.test.ts, tests/packageReplayWiring.test.ts, tests/e2e/reviewRecords.spec.ts, tests/e2e/packageReplay.spec.ts. The manifest carries a format version, and a package made by a newer format version is refused. Format 2 adds analysis records; the app writes checkpoint summaries, zone summaries and terrain findings. It can also hold the receipt and points of one area terrain, which the recipient computes again. No claim register entry backs it yet."
     },
     {
       "id": "report-series",
@@ -793,6 +798,41 @@
         "text": "Line of sight (experimental)"
       },
       "note": "Experimental. Method: docs/methods/profile-line-of-sight.md. Tests: tests/profileVisibility.test.ts, tests/profileSightline.test.ts, tests/profileSightlineDisplay.test.ts, tests/profileSightlineForm.test.ts, tests/profileSightlineWorkbench.test.ts, tests/profileSightlineWorkerClient.test.ts. Straight line over one height per grid cell; Earth curvature, refraction and detail smaller than a cell are left out. No accuracy is stated and no claim register entry backs it."
+    },
+    {
+      "id": "editable-clip-copy",
+      "title": "Editable copy of a clip of a streamed COPC scan",
+      "status": "preview",
+      "modules": [
+        "src/app/editableClipCopy.ts",
+        "src/app/editableCopyHost.ts",
+        "src/app/memoryCopies.ts",
+        "src/io/copc/copcBoxEstimate.ts",
+        "src/ui/editableCopyControls.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/ui/editableCopyControls.ts",
+        "text": "Open editable copy"
+      },
+      "note": "Use: docs/usage.md (Open an editable copy). Limits: docs/limitations.md. Tests: tests/editableClipCopy.test.ts, tests/editableCopyWork.test.ts, tests/editableCopyControls.test.ts, tests/e2e/editableClipCopy.spec.ts. The memory limit rests on peaks measured in Node (docs/benchmarks.md, Editable copy memory), without graphics buffers. No claim register entry backs it yet."
+    },
+    {
+      "id": "profile-file-read",
+      "title": "Profile corridor read from the COPC file",
+      "status": "preview",
+      "modules": [
+        "src/app/profileFileRead.ts",
+        "src/io/copc/copcAreaReader.ts",
+        "src/io/sessionFileRead.ts",
+        "src/science/profileFileRead.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/ui/ProfileWorkbench.ts",
+        "text": "Read from the file"
+      },
+      "note": "Use: docs/usage.md (In the Profile Workbench). Limits: docs/limitations.md (A profile read from the file). Tests: tests/copcCorridorReader.test.ts, tests/profileFileReadSeam.test.ts, tests/profileFileRead.test.ts, tests/profileFileReadExports.test.ts, tests/profileFileReadWorkbench.test.ts, tests/profileFileReadKept.test.ts, tests/e2e/profileFileRead.spec.ts. The counts state what was read. No accuracy is stated and no claim register entry backs it."
     }
   ]
 }

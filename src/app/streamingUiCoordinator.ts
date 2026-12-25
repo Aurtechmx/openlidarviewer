@@ -127,7 +127,8 @@ export function createStreamingUiCoordinator(deps: StreamingUiCoordinatorDeps): 
   const cancelGrade = (): void => gradeController?.abort();
 
   function showMissing(cloud: StreamingSource, scheduler: StreamingScheduler): void {
-    const pages = cloud.hierarchyPageGaps?.() ?? NO_PAGE_GAPS;
+    const gaps = cloud.hierarchyPageGaps?.() ?? NO_PAGE_GAPS;
+    const pages = scheduler.sourceChanged ? { ...gaps, changed: true as const } : gaps;
     const undrawn = scheduler.undrawnNodeCount;
     if (undrawn > 0) panel.setMissing(scheduler.exhaustedNodeCount, pages, undrawn);
     else panel.setMissing(scheduler.exhaustedNodeCount, pages);

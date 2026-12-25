@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { dropTinyPly, useAdvancedInspector } from './helpers';
+import { COPC_FIXTURE } from './streamingFixtures';
 
 // These specs drive the Inspector's Advanced sections.
 test.beforeEach(async ({ page }) => useAdvancedInspector(page));
@@ -88,6 +89,47 @@ test('Workflow rail has six presets plus the inert Custom chip', async ({ page }
   await expect(mining).toHaveClass(/olv-chip-active/);
   await expect(mining).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('a Workflow look on a streamed scan marks its own chip and the panel chip, and a colour picked by hand returns to Custom', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.olv-file-input').first().setInputFiles(COPC_FIXTURE);
+  const panel = page.locator('.olv-streaming-panel');
+  await expect(panel).toContainText('Current view ready', { timeout: 60_000 });
+  const chip = (name: string) => panel.locator('.olv-chip', { hasText: new RegExp(`^${name}$`) });
+  await chip('Intensity').click();
+  await expect(chip('Intensity')).toHaveAttribute('aria-pressed', 'true');
+  await expandVisualsGroup(page, 'Workflow');
+  const rail = page.locator('.olv-visuals-body .olv-chips').nth(0);
+  const look = (name: string) => rail.locator('.olv-chip', { hasText: name });
+  await look('Terrain').click();
+  await expect(look('Terrain')).toHaveClass(/olv-chip-active/);
+  await expect(look('Custom')).not.toHaveClass(/olv-chip-active/);
+  await expect(chip('Height')).toHaveAttribute('aria-pressed', 'true');
+  await expect(chip('Intensity')).toHaveAttribute('aria-pressed', 'false');
+  await page.screenshot({ path: test.info().outputPath('streamed-terrain.png') });
+  await chip('Intensity').click();
+  await expect(look('Custom')).toHaveClass(/olv-chip-active/);
+  await expect(look('Terrain')).not.toHaveClass(/olv-chip-active/);
+});
+
+for (const [first, open] of [
+  ['streamed', (page: Page) => page.locator('.olv-file-input').first().setInputFiles(COPC_FIXTURE)],
+  ['loaded', dropTinyPly],
+] as const) {
+  test(`a look on a ${first} scan is not marked on the next scan, which opens in another colour`, async ({ page }) => {
+    await page.goto('/');
+    await open(page);
+    await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 60_000 });
+    await expandVisualsGroup(page, 'Workflow');
+    const rail = page.locator('.olv-visuals-body .olv-chips').nth(0);
+    const look = (label: string) => rail.locator('.olv-chip', { hasText: label });
+    await look('Terrain').click();
+    await expect(look('Terrain')).toHaveAttribute('aria-pressed', 'true');
+    await dropTinyPly(page);
+    await expect(look('Terrain')).toHaveAttribute('aria-pressed', 'false', { timeout: 30_000 });
+    await expect(look('Custom')).toHaveClass(/olv-chip-active/);
+  });
+}
 
 test('RGB rail has six chips and clicking one flips .olv-chip-active', async ({ page }) => {
   await loadSampleAndOpenVisuals(page);

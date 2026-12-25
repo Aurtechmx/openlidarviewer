@@ -1,5 +1,5 @@
 {
-  "total": 164,
+  "total": 165,
   "files": {
     "src/app/classifyActions.ts": 1,
     "src/app/epochFramePrep.ts": 2,
@@ -32,6 +32,7 @@
     "src/io/loadPtx.ts": 1,
     "src/io/loadXyz.ts": 1,
     "src/io/parseWorker.ts": 3,
+    "src/io/pointFieldRead.ts": 1,
     "src/io/tiles3d/pnts.ts": 1,
     "src/io/tiles3d/pntsDecode.ts": 1,
     "src/main.ts": 1,

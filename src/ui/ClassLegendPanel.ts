@@ -23,6 +23,7 @@
 
 import { createPressGuard, type PressGuard } from './pressGuard';
 import { el, iconButton } from './dom';
+import { editableCopyOffer, unsavedCopyControl, type EditableCopyControl, type EditableCopyHost } from './editableCopyControls';
 import { announcePolite } from './politeAnnounce';
 import { ClassVisibility } from '../render/class/classVisibility';
 
@@ -190,6 +191,9 @@ export class ClassLegendPanel {
   private readonly _countsNote: HTMLElement;
   private readonly _streamingEditNote: HTMLElement;
   private _streaming = false;
+  /** Slot of the editable copy controls, empty until a host is wired. */
+  private readonly _copySlot = el('div', { className: 'olv-copy-slot' });
+  private _copyControls: readonly EditableCopyControl[] = [];
   /** What the held points are of the file: a display sample, every point read from a truncated file, or the whole file. */
   private _held: HeldPoints = 'whole';
   /** Pre-reduction class counts; shares use them while the counts are unedited. */
@@ -358,6 +362,7 @@ export class ClassLegendPanel {
       this._frameStaleNote,
       this._countsNote,
       this._streamingEditNote,
+      this._copySlot,
       this._unavailableNote,
       this._banner,
       this._list,
@@ -494,6 +499,17 @@ export class ClassLegendPanel {
    */
   setHandEditedQuery(fn: (() => boolean) | null): void {
     this._handEdited = fn;
+  }
+
+  /** Wire the editable copy: its button on a streamed scan, its note while the copy is unsaved. */
+  setEditableCopy(host: EditableCopyHost): void {
+    this._copyControls = [editableCopyOffer(host), unsavedCopyControl(host, () => { this.element.tabIndex = -1; this.element.focus({ preventScroll: true }); })];
+    this._copySlot.replaceChildren(...this._copyControls.map((c) => c.element));
+  }
+
+  /** Bring the editable copy controls in line with the open scan and the clip box. */
+  refreshEditableCopy(): void {
+    for (const c of this._copyControls) c.refresh();
   }
 
   /**
@@ -653,6 +669,7 @@ export class ClassLegendPanel {
     const changed = this._streaming !== on;
     this._streaming = on;
     this._streamingEditNote.classList.toggle('olv-hidden', !on);
+    this.refreshEditableCopy();
     this._syncCountsNote();
     // The empty-state line and the hint's next step are not offered while streaming.
     if (changed) this._render();
@@ -842,6 +859,7 @@ export class ClassLegendPanel {
   /** Rebuild the list, banner, and empty state from the current model. */
   private _render(): void {
     this.refreshFrameStale();
+    this.refreshEditableCopy();
     this._listPress.cancel();
     this._countSpans.clear();
     this._renderedShape = this._rowShape();

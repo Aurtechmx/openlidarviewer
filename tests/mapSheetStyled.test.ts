@@ -142,7 +142,7 @@ describe('the styled sheet', () => {
 
   it('the legend lists the line kinds the map draws and the marks for the relief', async () => {
     const texts = (await drawn(input({ style: 'dark' }))).map((t) => t.text);
-    expect(texts).toContain('Index contour, labelled');
+    expect(texts).toContain('Index contour');
     expect(texts).toContain('Scan footprint');
     expect(texts).toContain('No ground data inside the footprint');
     expect(texts).toContain('Highest measured ground');
@@ -183,10 +183,16 @@ describe('the styled sheet', () => {
     expect(texts).toContain('every 5th contour');
   }, 120_000);
 
+  it('leaves the index contour out of the legend of a page that draws no line', async () => {
+    const texts = (await drawn(input({ style: 'light', model: { ...r.model, features: [] } }))).map((t) => t.text);
+    expect(texts).toContain('Scan footprint');
+    expect(texts).not.toContain('Index contour');
+  }, 120_000);
+
   it('labels index contours only, whatever the purpose asks, and says so', async () => {
     const all = { label: 'Custom', statement: 'You drive every setting.', analytical: true, cartographic: true, cartographicSmoothing: true, generalizeToleranceCells: 0.5, indexEvery: 5, labelsIndexOnly: false, hillshade: true, hypsometricTint: true, allowExploratory: true, completePackage: false, appendixRequired: false };
     const texts = (await drawn(input({ style: 'light', purpose: all }))).map((t) => t.text);
-    expect(texts).toContain('Index contour, labelled');
+    expect(texts).toContain('Index contour');
     expect(texts).toContain('Intermediate contour');
     // The interval is printed with the scale, not as a legend row.
     expect(texts.join(' ')).not.toMatch(/Contour interval [^,]*, labelled/);

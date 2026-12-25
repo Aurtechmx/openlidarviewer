@@ -48,6 +48,34 @@ async function make() {
 const clip = (min: number[], max: number[], mode: ClipBox['mode'] = 'keep-inside'): ClipBox =>
   ({ box: { min: min as [number, number, number], max: max as [number, number, number] }, mode, enabled: true });
 
+describe('ClipPanel.turnedOff', () => {
+  it('is the box the user set, once the clip is off, and none while it is on', async () => {
+    const t = await make();
+    t.panel.adoptBounds(clip([1, 2, 3], [4, 5, 6], 'keep-outside'));
+    expect(t.panel.turnedOff).toBeNull();
+    t.panel.clear();
+    expect(t.panel.turnedOff).toEqual({ ...clip([1, 2, 3], [4, 5, 6], 'keep-outside'), enabled: false });
+    t.panel.setState({ ...clip([7, 7, 7], [8, 8, 8]), enabled: false });
+    expect(t.panel.turnedOff!.box.min).toEqual([7, 7, 7]);
+  });
+
+  it('is none once the scan is closed, whether the clip was on or off', async () => {
+    for (const on of [true, false]) {
+      const t = await make();
+      t.panel.adoptBounds(clip([1, 2, 3], [4, 5, 6]));
+      if (!on) t.panel.clear();
+      t.panel.setVisible(false);
+      expect(t.panel.turnedOff).toBeNull();
+    }
+  });
+
+  it('is none for the box fitted to the scan', async () => {
+    const t = await make();
+    t.panel.fitToScan();
+    expect(t.panel.turnedOff).toBeNull();
+  });
+});
+
 describe('ClipPanel.adoptBounds', () => {
   it('goes through the normal apply path and syncs every control', async () => {
     const t = await make();

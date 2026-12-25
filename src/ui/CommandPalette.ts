@@ -59,6 +59,9 @@ export class CommandPalette {
   private _open = false;
   /** Escape-anywhere + Tab-trap + focus-restore, wired for the life of one open(). */
   private _a11y: DialogA11yHandle | null = null;
+  /** The reason each row was drawn unavailable with, and the check that redraws the list when one changes, as when a scan opens. */
+  private _reasons: ReadonlyArray<string | undefined> = [];
+  private _reasonCheck: ReturnType<typeof setInterval> | null = null;
 
   constructor() {
     this._input = el('input', {
@@ -151,6 +154,7 @@ export class CommandPalette {
     // Wired before the deferred focus below, so it captures the trigger
     // (not the search input) as the element to restore focus to on close.
     this._a11y = wireDialogA11y(this._card, { onEscape: () => this.close() });
+    this._reasonCheck = setInterval(() => this._redrawReasons(), 500);
     // Defer focus to the next tick so the show transition starts
     // before the input demands attention.
     queueMicrotask(() => this._input.focus());
@@ -166,6 +170,8 @@ export class CommandPalette {
     // Restores focus to whatever triggered the palette (Tab-trap teardown).
     this._a11y?.teardown();
     this._a11y = null;
+    if (this._reasonCheck !== null) clearInterval(this._reasonCheck);
+    this._reasonCheck = null;
   }
 
   /** Open if closed; close if open. Never opens over another open dialog. */
@@ -204,8 +210,17 @@ export class CommandPalette {
     row?.scrollIntoView?.({ block: 'nearest' });
   }
 
+  /** Redraw the list in place when a command became available, or stopped being so, since it was drawn. */
+  private _redrawReasons(): void {
+    if (this._ranked.every((r, i) => r.action.unavailable === this._reasons[i])) return;
+    const scrollTop = this._list.scrollTop;
+    this._render();
+    this._list.scrollTop = scrollTop;
+  }
+
   /** Repaint the list from `_ranked` + `_selected`. */
   private _render(): void {
+    this._reasons = this._ranked.map((r) => r.action.unavailable);
     this._list.replaceChildren();
     if (this._ranked.length === 0) {
       this._empty.classList.remove('olv-hidden');

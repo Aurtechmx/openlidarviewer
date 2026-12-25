@@ -49,6 +49,9 @@ import { TERRAIN_ACCESS_NEIGHBOURS, type TerrainAccessGrid, type TerrainAccessPr
 import type { CostWeights, NodeEligibility, TerrainAccessFeatures } from './traversabilityCost';
 import { runSteps, SLICE_CELLS, type Steps } from '../simulationSteps';
 
+/** Cells taken off the open set between two pauses. Each weighs its eight moves. */
+const SEARCH_CELLS = SLICE_CELLS >> 3;
+
 export type AStarOutcome = 'FOUND' | 'NO_ROUTE' | 'START_BLOCKED' | 'END_BLOCKED';
 
 /** A completed (or failed) search. */
@@ -135,7 +138,7 @@ export function aStarTerrain(...args: Parameters<typeof aStarTerrainSteps>): ASt
   return runSteps(aStarTerrainSteps(...args));
 }
 
-/** {@link aStarTerrain} in bounded steps: one pause per {@link SLICE_CELLS} cells taken off the open set. */
+/** {@link aStarTerrain} in bounded steps: one pause per {@link SEARCH_CELLS} cells taken off the open set. */
 export function* aStarTerrainSteps(
   grid: TerrainAccessGrid,
   features: TerrainAccessFeatures,
@@ -168,7 +171,7 @@ export function* aStarTerrainSteps(
 
   let explored = 0;
   const searchSlice = (): AStarResult | null => {
-    for (let left = SLICE_CELLS; left > 0 && open.size > 0; left--) {
+    for (let left = SEARCH_CELLS; left > 0 && open.size > 0; left--) {
       const current = open.pop() as OpenEntry;
       const i = current.index;
       if (closed[i] === 1) continue; // a stale duplicate entry from an earlier, worse push

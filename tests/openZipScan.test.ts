@@ -129,10 +129,10 @@ describe('opening a scan inside a .zip', () => {
     expect(out.name).toBe('tile.copc.laz');
   });
 
-  it('ignores directory entries and macOS metadata', async () => {
+  it.each([['stored', false], ['deflated', true]])('ignores %s directory entries and macOS metadata', async (_how, deflate) => {
     const las = fixture('tiny.las');
     const out = await scanFromZip(await zipFile([
-      { name: 'survey/', data: new Uint8Array(0) },
+      { name: 'survey/', data: new Uint8Array(0), deflate },
       { name: '__MACOSX/survey/._tiny.las', data: enc('apple double') },
       { name: 'survey/._tiny.las', data: enc('apple double') },
       { name: '.DS_Store', data: enc('finder') },

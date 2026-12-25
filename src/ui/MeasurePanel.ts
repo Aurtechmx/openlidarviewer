@@ -7,6 +7,7 @@
  * computes the summaries; the panel renders them and reports intents back.
  */
 
+import { fileReadNote } from '../science/profileFileRead';
 import type { ProfileExportContext } from './profilePdfInput';
 import { sourceRecordText } from '../model/sourceRecord';
 import { classifyLoadError, reportChunkFailure } from '../app/staleChunkReload';
@@ -407,11 +408,10 @@ export class MeasurePanel {
    */
   private _chartObservers: ResizeObserver[] = [];
   /**
-   * Pending debounced sampler-resample timer (B7/B8). One panel-wide handle
-   * — the user can only interact with one control at a time, and a new edit
-   * anywhere supersedes the pending one. Cancelled by `_renderList` so a
-   * stale timer can never fire against torn-down inputs.
+   * Sampler edits not applied yet, by measurement ID, and the one timer that
+   * applies them (B7/B8). They hold values and no input, so a redraw keeps them.
    */
+  private readonly _samplerEdits = new Map<string, ProfileResampleParams>();
   private _samplerTimer: ReturnType<typeof setTimeout> | null = null;
   /**
    * Scene-level measurement-context facts, fed by the host via
@@ -941,6 +941,8 @@ export class MeasurePanel {
       s.profileCoverageNote,
       s.profileWithheld?.reduction ?? s.profileProvenance?.reduction,
       s.profileFoot,
+      s.profileProvenance?.fileRead,
+      s.profileChartResidentOnly,
     );
     const scanName = source?.scanName;
     triggerDownload(
@@ -1059,6 +1061,8 @@ export class MeasurePanel {
             }),
           );
         }
+        const read = fileReadNote(s);
+        if (read) container.append(el('div', { className: 'olv-mp-chart-caveat', text: read }));
         if (!datumKnown) {
           container.append(
             el('div', { className: 'olv-mp-chart-caveat', text: DATUM_CONFLICT_MEASURE_NOTICE }),
@@ -1126,7 +1130,11 @@ export class MeasurePanel {
     corrInput.min = String(toDisplay(MIN_CORRIDOR_HALF_WIDTH_M));
     corrInput.max = String(Math.round(toDisplay(MAX_CORRIDOR_HALF_WIDTH_M)));
     corrInput.step = 'any';
-    if (corrM != null) corrInput.value = String(Number(toDisplay(corrM).toFixed(2)));
+    // The inputs show an edit that is still waiting; the caption, the chart's own settings.
+    const waiting = this._samplerEdits.get(s.id);
+    const shownCorrM = waiting ? waiting.corridorWidthM : corrM;
+    const shownSamples = waiting?.sampleCount ?? nSamples;
+    if (shownCorrM != null) corrInput.value = String(Number(toDisplay(shownCorrM).toFixed(2)));
     else corrInput.placeholder = 'auto';
 
     const pctInput = el('input', {
@@ -1143,7 +1151,7 @@ export class MeasurePanel {
     pctInput.min = '0';
     pctInput.max = '100';
     pctInput.step = '5';
-    pctInput.value = String(pct);
+    pctInput.value = String(waiting?.groundPercentile ?? pct);
 
     const cntSelect = el('select', {
       className: 'olv-mp-sampler-input',
@@ -1158,11 +1166,11 @@ export class MeasurePanel {
     // Pre-select the chart's actual bin count when it is one of the choices;
     // otherwise fall back to the default so the select never lies silently
     // (the caption above always states the true count).
-    cntSelect.value = (PROFILE_SAMPLE_COUNT_OPTIONS as readonly number[]).includes(nSamples)
-      ? String(nSamples)
+    cntSelect.value = (PROFILE_SAMPLE_COUNT_OPTIONS as readonly number[]).includes(shownSamples)
+      ? String(shownSamples)
       : '64';
 
-    const apply = (): void => {
+    const edited = (): ProfileResampleParams => {
       const rawCorr = corrInput.value.trim();
       const corrVal = rawCorr === '' ? Number.NaN : Number(rawCorr);
       const cnt = Number(cntSelect.value);
@@ -1174,28 +1182,17 @@ export class MeasurePanel {
       } else {
         corridorWidthM = null;
       }
-      resample(s.id, {
+      return {
         corridorWidthM,
         groundPercentile: Number.isFinite(pctVal) ? pctVal : null,
         sampleCount: Number.isFinite(cnt) ? cnt : null,
-      });
+      };
     };
-    // Debounced apply — same timer-coalescing pattern the panel's resize
-    // persistence uses. Every successful resample re-renders the whole list
-    // (the controller emits a change), which REPLACES these inputs; holding
-    // a number spinner therefore fires a burst of 'change' events against a
-    // node that is being torn down per step. The trailing-edge debounce
-    // coalesces the burst into one resample after the user settles. Pending
-    // timers are tracked panel-wide so `_renderList` can cancel them before
-    // rebuilding (the same hygiene `_chartObservers` gets) — a stale timer
-    // firing after a re-render would resample with values that already
-    // shaped the chart.
+    // Every successful resample redraws the whole list and replaces these
+    // inputs, so a held number spinner is applied once, after it settles.
     const applyDebounced = (): void => {
-      if (this._samplerTimer !== null) clearTimeout(this._samplerTimer);
-      this._samplerTimer = setTimeout(() => {
-        this._samplerTimer = null;
-        apply();
-      }, SAMPLER_DEBOUNCE_MS);
+      this._samplerEdits.set(s.id, edited());
+      this._armSamplerTimer();
     };
     corrInput.addEventListener('change', applyDebounced);
     pctInput.addEventListener('change', applyDebounced);
@@ -1209,12 +1206,8 @@ export class MeasurePanel {
     });
     resetBtn.addEventListener('click', () => {
       resetBtn.blur();
-      // Reset is immediate and beats any pending debounced edit — a stale
-      // timer firing after this would re-apply the values just discarded.
-      if (this._samplerTimer !== null) {
-        clearTimeout(this._samplerTimer);
-        this._samplerTimer = null;
-      }
+      // Reset is immediate and discards an edit of this profile still waiting.
+      this._samplerEdits.delete(s.id);
       resample(s.id, { corridorWidthM: null, groundPercentile: null, sampleCount: null });
     });
 
@@ -1238,6 +1231,25 @@ export class MeasurePanel {
       }),
       body,
     ]);
+  }
+
+  /** Apply the waiting sampler edits after {@link SAMPLER_DEBOUNCE_MS}, counted from the last call. */
+  private _armSamplerTimer(): void {
+    if (this._samplerTimer !== null) clearTimeout(this._samplerTimer);
+    this._samplerTimer = setTimeout(() => {
+      this._samplerTimer = null;
+      const listed = new Set(this._summaries.map((s) => s.id));
+      const due = [...this._samplerEdits].filter(([id]) => listed.has(id));
+      this._dropLostSamplerEdits();
+      for (const [id] of due) this._samplerEdits.delete(id);
+      for (const [id, params] of due) this._cb.onProfileResample?.(id, params);
+    }, SAMPLER_DEBOUNCE_MS);
+  }
+
+  /** Drop the waiting edits of measurements that are gone, unless an Undo can still bring them back. */
+  private _dropLostSamplerEdits(): void {
+    if (this._undoOff) return;
+    for (const id of this._samplerEdits.keys()) if (!this._summaries.some((s) => s.id === id)) this._samplerEdits.delete(id);
   }
 
   /**
@@ -1271,6 +1283,13 @@ export class MeasurePanel {
     const valid = new Set(summaries.map((s) => s.id));
     for (const id of this._chainSelection) {
       if (!valid.has(id)) this._chainSelection.delete(id);
+    }
+    // While the timer runs, a deletion may still get its Undo offer.
+    if (this._samplerTimer === null && this._samplerEdits.size > 0) {
+      this._dropLostSamplerEdits();
+      // What waits here was deleted. Only the Undo brings its edit back, not a session that holds the same ID.
+      if (!this._undoing) for (const s of summaries) this._samplerEdits.delete(s.id);
+      if (summaries.some((s) => this._samplerEdits.has(s.id))) this._armSamplerTimer();
     }
     this._renderList();
     if (this._chainOn) this._recomputeChain();
@@ -1340,6 +1359,8 @@ export class MeasurePanel {
   }
 
   private _undoOff: (() => void) | null = null;
+  /** True while an Undo puts its measurements back. */
+  private _undoing = false;
 
   /**
    * Offer Undo for a delete: a toast action, and Ctrl+Z / Cmd+Z while the
@@ -1354,7 +1375,11 @@ export class MeasurePanel {
     isDrafting?: () => boolean,
   ): void {
     this._undoOff?.();
-    const run = (): void => { this._undoOff?.(); undo(); };
+    const run = (): void => {
+      this._undoOff?.();
+      this._undoing = true;
+      try { undo(); } finally { this._undoing = false; }
+    };
     const onKey = (e: KeyboardEvent): void => {
       if (e.key.toLowerCase() !== 'z' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
       if (isDrafting?.()) {
@@ -1390,14 +1415,6 @@ export class MeasurePanel {
     // see `_chartObservers` for the full rationale.
     for (const ro of this._chartObservers) ro.disconnect();
     this._chartObservers = [];
-    // Cancel any pending debounced resample — its closure references inputs
-    // this rebuild is about to replace, and the values it would apply
-    // already shaped the chart being rendered (resample → change → here).
-    if (this._samplerTimer !== null) {
-      clearTimeout(this._samplerTimer);
-      this._samplerTimer = null;
-    }
-
     if (this._summaries.length === 0) {
       this._list.replaceChildren(
         el('div', { className: 'olv-mp-empty', text: 'No measurements yet. Place a distance, area or profile to list it here.' }),
@@ -1900,6 +1917,8 @@ export class MeasurePanel {
           }),
         );
       }
+      const read = fileReadNote(s);
+      if (read) children.push(el('div', { className: 'olv-mp-chart-caveat', text: read }));
       // A chart of local heights looks exactly like a chart of elevations, so
       // the only thing standing between the reader and a wrong number is this
       // line. Same slot and voice as the resident-node caveat above.

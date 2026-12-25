@@ -15,6 +15,7 @@ import { boundaryText } from '../helpers/boundaryGeoJson';
 import { elevationTiff } from '../helpers/elevationTiff';
 import { NAVD88, UTM_13N } from '../helpers/esriWkt';
 import { readGeoTiff } from '../helpers/geoTiffReader';
+import { extractEntry, textOf } from '../helpers/zipReader';
 
 const SURFACE = 'What the heights of the file show';
 const STATUS = 'Reference terrain status';
@@ -146,6 +147,17 @@ test.describe('Open reference terrain', () => {
     await expect(status(page)).toHaveText('lower.tif is ready. No height has been read yet.');
     const first = await compare(page);
     await expect(status(page)).toContainText('mean difference 1.000 m over');
+    const [saved] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), button(page, 'Save difference (ZIP)').click()]);
+    expect(saved.suggestedFilename()).toBe('geom-a-minus-lower.zip');
+    await expect(status(page)).toHaveText('Saved geom-a-minus-lower.zip.');
+    const zip = new Uint8Array(readFileSync((await saved.path())!));
+    const figures = JSON.parse(textOf(zip, 'figures.json'));
+    expect(figures).toMatchObject({ terrain: { files: ['geom-a.las'], sha256: expect.stringMatching(/^[0-9a-f]{64}$/) }, reference: { file: 'lower.tif', sha256: expect.stringMatching(/^[0-9a-f]{64}$/) }, coordinateSystem: { epsg: 32613 } });
+    expect(figures.figures.all.mean).toBeCloseTo(1, 4);
+    const raster = readGeoTiff(extractEntry(zip, 'difference.tif')!);
+    const cells = Array.from(raster.samples).filter((v) => v !== raster.noData);
+    expect(cells).toHaveLength(figures.cells.compared);
+    for (const v of cells) expect(v).toBeCloseTo(1, 4);
     await button(page, 'Close').click();
     await expect(dialog(page)).toHaveCount(0);
 

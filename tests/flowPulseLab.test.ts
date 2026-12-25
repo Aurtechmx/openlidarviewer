@@ -117,7 +117,7 @@ describe('the record build field', () => {
 
 describe('the grid digest', () => {
   it('is computed only for a run the runner accepts', () => {
-    const spy = vi.spyOn(digestModule, 'dtmProductDigest');
+    const spy = vi.spyOn(digestModule, 'dtmProductDigestSteps');
     runLabFlowPulse(input({ isGeographic: true, worldOriginY: null }));
     expect(spy).toHaveBeenCalledTimes(0);
     runLabFlowPulse(input());

@@ -382,6 +382,59 @@ describe('the tileset decoder when its Draco worker dies', () => {
     expect(workers).toHaveLength(2);
   });
 
+  it('loads a tile that stopped a worker once, in a new worker, when a retry is asked for', async () => {
+    let short = true;
+    const { decoder, workers, decode } = await setup((id) => id === 'heavy' && short);
+    await expect(decode('heavy')).rejects.toThrow('The PNTS Draco decode worker failed.');
+    short = false;
+    await expect(decode('heavy')).rejects.toThrow(/stopped on this tile/);
+    decoder.retryRequested();
+    expect(await decode('heavy')).toEqual({ points: POINTS, inWorker: true });
+    // Loaded again after it left memory, still in the worker.
+    expect(await decode('heavy')).toEqual({ points: POINTS, inWorker: true });
+    expect(workers.map((w) => w.tiles)).toEqual([['heavy'], ['heavy', 'heavy']]);
+  });
+
+  it('gives a tile one retry: refused after its second death, however often a retry is asked for', async () => {
+    const { decoder, workers, decode } = await setup((id) => id === 'bad');
+    await expect(decode('bad')).rejects.toThrow('The PNTS Draco decode worker failed.');
+    decoder.retryRequested();
+    decoder.retryRequested();
+    await expect(decode('bad')).rejects.toThrow('The PNTS Draco decode worker failed.');
+    for (let i = 0; i < 3; i++) {
+      decoder.retryRequested();
+      await expect(decode('bad')).rejects.toThrow(/stopped on this tile/);
+    }
+    expect(workers).toHaveLength(2);
+    // The other tiles keep a worker.
+    expect((await decode('b')).inWorker).toBe(true);
+  });
+
+  it('never spends the last replacement on a retry, nor decodes the tile in the calling thread', async () => {
+    const { decoder, workers, decode } = await setup((id) => id.startsWith('bad'));
+    for (let i = 0; i < DRACO_WORKER_RESTARTS; i++) await expect(decode(`bad${i}`)).rejects.toThrow('The PNTS Draco decode worker failed.');
+    decoder.retryRequested();
+    await expect(decode('bad0')).rejects.toThrow(/stopped on this tile/);
+    expect((await decode('b')).inWorker).toBe(true);
+    await expect(decode('badLast')).rejects.toThrow('The PNTS Draco decode worker failed.');
+    decoder.retryRequested();
+    for (const id of ['bad0', 'badLast']) await expect(decode(id)).rejects.toThrow(/stopped on this tile/);
+    expect((await decode('b')).inWorker).toBe(false);
+    expect(workers).toHaveLength(DRACO_WORKER_RESTARTS + 1);
+  });
+
+  it('keeps retried tiles that stop their workers within the replacement limit', async () => {
+    const { decoder, workers, decode } = await setup((id) => id.startsWith('bad'));
+    for (const id of ['bad0', 'bad1']) await expect(decode(id)).rejects.toThrow('The PNTS Draco decode worker failed.');
+    decoder.retryRequested();
+    const results = await Promise.allSettled(['bad0', 'bad1', 'b'].map((id) => decode(id)));
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected', 'fulfilled']);
+    expect(results[2]).toMatchObject({ value: { inWorker: true } });
+    // One retried tile took the third replacement; the other was refused with none left.
+    expect(workers).toHaveLength(DRACO_WORKER_RESTARTS + 1);
+    expect(workers.at(-1)!.terminated).toBe(false);
+  });
+
   it('refuses no tile when the worker dies holding none', async () => {
     const { workers, decode } = await setup();
     await decode('a');

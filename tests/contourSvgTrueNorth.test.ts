@@ -30,6 +30,15 @@ function model(): ContourFeatureModel {
   };
 }
 
+describe('the interval on the contour SVG', () => {
+  it('names the unit of the heights, the US survey foot too', () => {
+    const at = (verticalUnitToMetres: number): string => serializeContours({ ...model(), intervalM: 2, verticalUnitToMetres }, 'svg', { worldOrigin: ORIGIN }).content;
+    expect(at(1200 / 3937)).toMatch(/Contour interval 2(\.0+)? US ft</);
+    expect(at(0.3048)).toMatch(/Contour interval 2(\.0+)? ft</);
+    expect(at(1)).toMatch(/Contour interval 2(\.0+)? m</);
+  });
+});
+
 describe('true north on the contour SVG', () => {
   it('works the angle at the map centre, and none without a placed projected map', () => {
     const tn = sheetTrueNorth({ horizontalEpsg: 32612 }, model().bbox!, ORIGIN);

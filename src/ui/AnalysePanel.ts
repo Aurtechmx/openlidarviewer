@@ -2918,7 +2918,7 @@ export class AnalysePanel {
         verticalUnitToMetres: ctx.verticalUnitToMetres ?? null,
         worldOrigin: ctx.worldOrigin ?? null, localFrameReason: localFrameReasonFor(ctx.lonLatRefusal),
         basename,
-        wkt: ctx.wkt ?? null,
+        wkt: ctx.wkt ?? null, verticalGeoid: ctx.crs?.verticalGeoid ?? null,
         isGeographic: ctx.isGeographic ?? false,
         // Resolved linear unit so a foot-based CRS labels the README's cell
         // size / bounds / elevation as feet instead of the metre default.
@@ -3004,7 +3004,7 @@ export class AnalysePanel {
         toLonLat: ctx.worldToLonLat, lonLatRefusal: ctx.lonLatRefusal, localFrameReason: localFrameReasonFor(ctx.lonLatRefusal),
         // Real elevation-axis unit when the CRS declares one; undefined ⇒ the
         // README honestly reports the vertical unit as unknown (never the plan unit).
-        verticalUnitToMetres: ctx.verticalUnitToMetres,
+        verticalUnitToMetres: ctx.verticalUnitToMetres, verticalGeoid: ctx.crs?.verticalGeoid ?? null,
         isGeographic: ctx.isGeographic ?? false,
         softwareVersion: __APP_VERSION__,
         metricVersion: TERRAIN_METRIC_VERSION,

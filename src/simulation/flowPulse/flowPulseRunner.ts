@@ -197,8 +197,8 @@ export interface FlowRunIdentity {
   readonly layerId: string | null;
   readonly filename: string | null;
   readonly sourceDigest: string | null;
-  /** Digest of the exact terrain product read. */
-  readonly analysisInputDigest: string;
+  /** Digest of the exact terrain product read, or the steps that take it. They run only when a record is sealed, never for a refusal. */
+  readonly analysisInputDigest: string | (() => Steps<string>);
   /**
    * Digest of the terrain-core METHOD that built the DTM (algorithm and
    * version), see {@link SimulationSource.terrainCoreDigest}. Optional and
@@ -324,7 +324,8 @@ export function* runFlowPulseSteps(
 
   const limitations = [...basisLimitations(basis), ...modelLimitations(params, summary, verticalUnitLabel)];
   const fieldDigest = yield* flowFieldDigestSteps(routingGrid, routed, accumulation, conditioned);
-  // The record reads the input digest when it is sealed.
+  const analysisInputDigest = typeof identity.analysisInputDigest === 'function'
+    ? yield* identity.analysisInputDigest() : identity.analysisInputDigest;
   yield;
 
   const record = sealRunRecord({
@@ -337,7 +338,7 @@ export function* runFlowPulseSteps(
       layerId: identity.layerId,
       filename: identity.filename,
       sourceDigest: identity.sourceDigest,
-      analysisInputDigest: identity.analysisInputDigest,
+      analysisInputDigest,
       terrainCoreDigest: identity.terrainCoreDigest ?? null,
       basis,
     },

@@ -9,6 +9,6 @@ describe('Export panel note for a scan without a usable CRS', () => {
     expect(crsLocalNoteText(true, 'Site grid 7')).toContain('rotated to Z-up');
   });
   it('keeps the no-CRS wording for a file with no CRS record', () => {
-    expect(crsLocalNoteText(false)).toBe('No CRS recorded in the file. Coordinates are written unchanged from the source.');
+    expect(crsLocalNoteText(false)).toBe('No CRS recorded in the file. The export applies no shift and no reprojection.');
   });
 });

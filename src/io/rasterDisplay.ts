@@ -5,9 +5,9 @@
  * (`composeRgba`), so a window equals the same rectangle of the whole image
  * drawn with the same stretch.
  */
-import { composeRgba, GeoTiffError, JOINED_READ_GAP, type PixelWindow, type Stretch } from './geotiffRead';
+import { composeRgba, GeoTiffError, JOINED_READ_GAP, largestAlpha, readingOfAlpha, type AlphaReading, type PixelWindow, type Stretch } from './geotiffRead';
 import type { DrawnWindow, TiledImageInfo, TileLevel } from './imageTileProtocol';
-import { RASTER_BLOCK_MAX_BYTES, type OpenRaster, type RasterImage } from './rasterWindow';
+import { RASTER_BLOCK_MAX_BYTES, type OpenRaster, type RasterImage, type RawWindow } from './rasterWindow';
 
 /** Shortest side of a drawn window made of whole blocks. */
 const TILE_MIN_SIDE = 256;
@@ -23,19 +23,63 @@ const JOINED_READ_MAX_BYTES = 4 * 1024 * 1024;
 const REMOTE_GROUP_MAX_BLOCKS = 256 * 5;
 /** Most requests for the internal mask under one window of a remote image. */
 const REMOTE_MASK_MAX_READS = 1280;
+/** Largest overview read whole to decide the scale of a 16-bit alpha band. */
+const ALPHA_OVERVIEW_PIXELS = 512 * 1024;
+/** Where windows are read for it when there is no such overview, as parts of the width and height. */
+const ALPHA_WINDOWS_AT = [[0.5, 0.5], [0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]] as const;
 
-export async function drawWindow(raster: OpenRaster, window: PixelWindow & { readonly ifd: number }, stretch: Stretch | null, signal?: AbortSignal, shared?: Map<string, Uint8Array>): Promise<DrawnWindow> {
+type ImageWindow = PixelWindow & { readonly ifd: number };
+
+/** How the 16-bit alpha band of a raster is drawn, once {@link readAlpha} has decided it. */
+const alphaReadings = new WeakMap<OpenRaster, AlphaReading>();
+
+/**
+ * Decide the scale of a 16-bit alpha band, the same for every window, from what
+ * the file states and the values of a small overview or of a few windows spread
+ * over the image. Does nothing for any other raster.
+ */
+export async function readAlpha(raster: OpenRaster, signal?: AbortSignal): Promise<void> {
+  const { alphaBand, sampleType, images, statedAlphaMax } = raster.metadata;
+  const level = images.map((i) => levelOf(raster, i)).filter((l) => l !== null).at(-1);
+  if (alphaBand === null || sampleType !== 'uint16' || !level) return;
+  const { ifd, width, height, tileWidth, tileHeight } = level;
+  const part = ([x, y]: readonly [number, number]): ImageWindow => {
+    const col = Math.floor((x * width) / tileWidth) * tileWidth;
+    const row = Math.floor((y * height) / tileHeight) * tileHeight;
+    return { ifd, col, row, width: Math.min(tileWidth, width - col), height: Math.min(tileHeight, height - row) };
+  };
+  const windows = width * height <= ALPHA_OVERVIEW_PIXELS ? [{ ifd, col: 0, row: 0, width, height }] : ALPHA_WINDOWS_AT.map(part);
+  let largest: number | null = null;
+  for (const w of windows) {
+    try {
+      const raw = await rawWindow(raster, w, signal);
+      const found = largestAlpha(raw.spec, raw.bytes, w.width * w.height, raw.visible, raw.absent);
+      if (found !== null) largest = Math.max(largest ?? 0, found);
+    } catch {
+      // A part that cannot be read is reported where it is drawn.
+      signal?.throwIfAborted();
+    }
+  }
+  alphaReadings.set(raster, readingOfAlpha(statedAlphaMax, largest));
+}
+
+export async function drawWindow(raster: OpenRaster, window: ImageWindow, stretch: Stretch | null, signal?: AbortSignal, shared?: Map<string, Uint8Array>): Promise<DrawnWindow> {
+  const raw = await rawWindow(raster, window, signal, shared);
+  const alpha = alphaReadings.get(raster);
+  return composeRgba(alpha ? { ...raw.spec, alphaMax: alpha.max } : raw.spec, raw.bytes, window.width * window.height, raw.visible, stretch ?? undefined);
+}
+
+function rawWindow(raster: OpenRaster, window: ImageWindow, signal?: AbortSignal, shared?: Map<string, Uint8Array>): Promise<RawWindow> {
   const image = raster.metadata.images.find((i) => i.ifd === window.ifd);
   const { joinBytes, maskNotApplied } = image ? readsOf(raster, image) : { joinBytes: 0, maskNotApplied: undefined };
-  const raw = await raster.readRawWindow({ ...window, ...(joinBytes > 0 ? { joinBytes } : {}), ...(maskNotApplied ? { withoutMask: true } : {}) }, signal, shared);
-  return composeRgba(raw.spec, raw.bytes, window.width * window.height, raw.visible, stretch ?? undefined);
+  return raster.readRawWindow({ ...window, ...(joinBytes > 0 ? { joinBytes } : {}), ...(maskNotApplied ? { withoutMask: true } : {}) }, signal, shared);
 }
 
 /**
  * Draw windows of one image, each stored block they share decoded once. Without
  * a stretch, the first window that shows a value gives it to the ones after it.
  */
-export async function drawWindows(raster: OpenRaster, windows: ReadonlyArray<PixelWindow & { readonly ifd: number }>, stretch: Stretch | null, signal?: AbortSignal): Promise<DrawnWindow[]> {
+export async function drawWindows(raster: OpenRaster, windows: readonly ImageWindow[], stretch: Stretch | null, signal?: AbortSignal): Promise<DrawnWindow[]> {
   const shared = windows.length > 1 ? new Map<string, Uint8Array>() : undefined;
   const out: DrawnWindow[] = [];
   let using = stretch;
@@ -144,9 +188,11 @@ export function tiledImageInfo(raster: OpenRaster, versionChecked: boolean): Til
     const stored = tooMany === 'mask' ? `The image mask is stored in blocks of ${maskBlock} pixels, so each part of the image` : `The image is stored in blocks of ${full.blockWidth} x ${full.blockHeight} pixels, so each part of it`;
     throw new GeoTiffError(`${stored} would take thousands of requests. Store it in tiles of 256 or 512 pixels.`);
   }
+  const alphaNote = alphaReadings.get(raster)?.note;
   return {
     width: m.width,
     height: m.height,
+    ...(alphaNote ? { alphaNote } : {}),
     transform: m.transform,
     crs: m.crs,
     samplesPerPixel: m.samplesPerPixel,

@@ -55,6 +55,7 @@ import {
   type ProfileSourceBounds,
 } from './profileSectionExtract';
 import type { ProfileSourceChannels, ProfileSectionPoints } from './profileSectionBuilder';
+import type { ProfileStationReads } from './profileStationReads';
 import {
   orderResidentNodes,
   streamingIsComplete,
@@ -70,6 +71,8 @@ import { accumulatorOffset } from '../layerPlacement';
 import type { LayerSpatialTransform } from '../../geo/ProjectSpatialFrame';
 import type { ProfileChartSample, Vec3 } from './types';
 import { combinedTruncationNote, type Truncation } from '../../io/truncation';
+import { renderLocalPositions, type DecodedChunkPositions } from '../../model/pointFrames';
+import { describeFileRead, type ProfileFileRead } from '../../science/profileFileRead';
 
 /**
  * Where a layer's class codes came from. Cleared codes are no classes, unless
@@ -215,12 +218,41 @@ export interface ProfileSeriesOptions {
   corridorWidth?: number | null;
   groundPercentile?: number | null;
   sampleCount?: number | null;
+  /** Read the loaded points although the corridor is held from the file. */
+  loadedOnly?: boolean;
+}
+
+/**
+ * Where a source's points are read: a loaded layer, a loaded node of the
+ * stream, or the returns of one node kept by a read of the file. An index
+ * into a `file` source counts the kept returns, not the node's records.
+ */
+export type ProfileReadKind = 'static' | 'resident' | 'file';
+
+/**
+ * One corridor read from the file and held for the profile it was read for.
+ * Nothing in it changes: every surface of that profile reads these returns.
+ */
+export interface HeldFileRead {
+  readonly a: Vec3;
+  readonly b: Vec3;
+  /** The up axis the corridor was cut along. */
+  readonly up: Vec3;
+  /** Corridor half-width, in the units of the positions. */
+  readonly halfWidth: number;
+  readonly record: ProfileFileRead;
+  /** The returns kept, by octree node. Withheld records are not among them. */
+  readonly nodes: readonly (ProfileSeamResidentNode & DecodedChunkPositions)[];
+  /** Chainages of the Withheld records in the corridor. Absent when they were not all noted. */
+  readonly withheldChainage?: Float64Array;
+  /** False once the source, its frame or the layers beside it are not the ones the read was made with. */
+  readonly current: () => boolean;
 }
 
 /** Where one slot's returns came from. */
 export interface ProfileSectionSourceRef {
   readonly slot: number;
-  readonly kind: 'static' | 'resident';
+  readonly kind: ProfileReadKind;
   /** Layer id, or octree key. */
   readonly id: string;
   /** A static layer's display name, when it differs from the id. */
@@ -270,6 +302,10 @@ export interface ProfileSectionResult {
   readonly examined: number;
   /** Points examined, Withheld left out, and points the corridor test read. */
   readonly withheld: WithheldReadCounts;
+  /** The read of the file the returns came from, when they did. */
+  readonly fileRead?: ProfileFileRead;
+  /** What the stations were made from, when the request asked. Held in memory only. */
+  readonly stationReads?: ProfileStationReads;
 }
 
 /** A section request. */
@@ -288,6 +324,8 @@ export interface ProfileSectionRequest {
    * computing nor is superseded by it. Its result carries generation -1.
    */
   readonly independent?: boolean;
+  /** Also hold what each station is made from ({@link ProfileSectionResult.stationReads}). */
+  readonly stationReads?: boolean;
 }
 
 /** The seam a host wires its measure controller and section workbench to. */
@@ -314,6 +352,10 @@ export interface ProfileSectionSeam {
    * extraction can never replace the section the user is actually looking at.
    */
   sectionChunks(req: ProfileSectionRequest): Generator<number, ProfileSectionResult | null, void>;
+  /** The sources a section would read, as one key: it changes when a layer is shown, hidden, opened or closed. */
+  sourcesKey(): string;
+  /** Whether the open layer a section recorded under `id` is hidden. */
+  sourceHidden(id: string): boolean;
   /** {@link sectionChunks} run to completion. */
   section(req: ProfileSectionRequest): ProfileSectionResult | null;
   /**
@@ -337,15 +379,21 @@ export interface ProfileSectionSeam {
    * {@link locateReturn}, for a caller reading many returns of each source.
    * The buffers and placements are held for as long as the lookup is.
    */
-  returnReaders(): (kind: 'static' | 'resident', id: string) => ProfileReturnReader;
+  returnReaders(): (kind: ProfileReadKind, id: string) => ProfileReturnReader;
+  /** Hold a corridor read from the file; it replaces the one held before. */
+  holdFileRead(held: HeldFileRead): void;
+  /** Let the held read go. Its profile reads the loaded points again. */
+  dropFileRead(): void;
+  /** The held read, or null. One whose source is not current is let go here. */
+  fileRead(): HeldFileRead | null;
   /** Refuse every outstanding and future extraction. Permanent. */
   abandon(): void;
 }
 
 /** One source point, addressed the way a section records it. */
 export interface ProfileReturnRef {
-  readonly kind: 'static' | 'resident';
-  /** Layer id for a static source; octree node key for a resident one. */
+  readonly kind: ProfileReadKind;
+  /** Layer id for a static source; octree node key for the others. */
   readonly id: string;
   /** The point's index in its own source. */
   readonly pointIndex: number;
@@ -416,6 +464,32 @@ interface ResidentSource {
 interface SceneWalk {
   readonly statics: readonly StaticSource[];
   readonly residents: readonly ResidentSource[];
+  /** Set when `residents` are the returns of a held read of the file. */
+  readonly held?: HeldFileRead;
+}
+
+/** Stream nodes that hold points, in the fixed read order. */
+function orderedNodes(nodes: Iterable<{ readonly node: ProfileSeamResidentNode; readonly pos: Float32Array | null }>): ResidentSource[] {
+  // `orderResidentNodes` decides the read order from the octree key alone, so
+  // its input is a bare ref. The buffer is carried back through the ref's own
+  // identity rather than by re-parsing the key.
+  const refs: ResidentNodeRef[] = [];
+  const held = new Map<ResidentNodeRef, ResidentSource>();
+  for (const { node, pos } of nodes) {
+    if (!pos || pos.length === 0) continue;
+    const ref: ResidentNodeRef = { key: node.key, pointCount: pos.length / 3 };
+    refs.push(ref);
+    held.set(ref, { node, pos });
+  }
+  return orderResidentNodes(refs).flatMap((ref) => held.get(ref) ?? []);
+}
+
+/** The same corridor: the same ends, the same axis, and a width that may have gone through metres and back. */
+function sameCorridor(h: HeldFileRead, a: Vec3, b: Vec3, up: Vec3, halfWidth: number): boolean {
+  const dot = up[0] * h.up[0] + up[1] * h.up[1] + up[2] * h.up[2];
+  const len = Math.hypot(...up) * Math.hypot(...h.up);
+  return h.a.every((v, i) => v === a[i]) && h.b.every((v, i) => v === b[i])
+    && len > 0 && dot / len >= 1 - 1e-12 && Math.abs(halfWidth - h.halfWidth) <= h.halfWidth * 1e-9;
 }
 
 /**
@@ -438,28 +512,20 @@ function walkScene(deps: ProfileSectionSeamDeps): SceneWalk {
   // accepted, so it can never get in on terms a static cloud would be
   // refused on.
   if (!deps.streamingMayCombine(statics.length)) return { statics, residents: [] };
-  // `orderResidentNodes` decides the read order from the octree key alone, so
-  // its input is a bare ref. The buffer is carried back through the ref's own
-  // identity rather than by re-parsing the key.
-  const refs: ResidentNodeRef[] = [];
-  const held = new Map<ResidentNodeRef, ResidentSource>();
-  for (const node of deps.residentNodes()) {
-    const pos = node.positions;
-    if (!pos || pos.length === 0) continue;
-    const ref: ResidentNodeRef = { key: node.key, pointCount: pos.length / 3 };
-    refs.push(ref);
-    held.set(ref, { node, pos });
-  }
-  const residents: ResidentSource[] = [];
-  for (const ref of orderResidentNodes(refs)) {
-    const source = held.get(ref);
-    if (source) residents.push(source);
-  }
-  return { statics, residents };
+  return { statics, residents: orderedNodes(Array.from(deps.residentNodes(), (node) => ({ node, pos: node.positions }))) };
 }
 
 /** Layer id the provenance record files every resident streaming node under. */
 export const STREAMING_SOURCE_ID = 'streaming';
+
+/** A held read's counts: the records in the corridor, the Withheld ones left out, and the returns kept. */
+const heldCounts = (r: ProfileFileRead): WithheldReadCounts => withheldReadCounts(r.inCorridor, r.withheld, true);
+
+/** Chainages of a held read's Withheld records between the line ends, or null when they were not all noted. */
+function heldWithheld(held: HeldFileRead, frame: ProfileFrame): Float64Array | null {
+  const slack = profileEndSlack(frame);
+  return held.withheldChainage?.filter((c) => profileChainageFeedsStation(c, frame.horizontalLength, slack)) ?? null;
+}
 
 function formatInt(n: number): string {
   return Math.round(n).toLocaleString('en-US');
@@ -516,6 +582,19 @@ function corridorSlots(
 export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileSectionSeam {
   const generation = new SectionGeneration();
   let lastFullyResident = false;
+  let holding: { held: HeldFileRead; walk: SceneWalk } | null = null;
+
+  function fileRead(): HeldFileRead | null {
+    // Another layer in the read is a scene the file's corridor does not cover.
+    if (holding && (!holding.held.current() || integrableClouds(deps.layers()).length > 0)) holding = null;
+    return holding?.held ?? null;
+  }
+
+  /** What a request for this corridor reads: the held returns when they are the same corridor, else the scene. */
+  function walkFor(a: Vec3, b: Vec3, up: Vec3, halfWidth: number): SceneWalk {
+    const held = fileRead();
+    return held && sameCorridor(held, a, b, up, halfWidth) ? holding!.walk : walkScene(deps);
+  }
 
   function fullyResident(): boolean {
     const coverage = deps.streamingCoverage();
@@ -545,7 +624,14 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
     let withheldExcluded = 0;
     let everySourceFlagged = true;
     const reductions: Array<CloudReduction | undefined> = [];
-    const { statics, residents } = walkScene(deps);
+    // The configured world up: a phone scan can have Y up.
+    const up = deps.worldUp();
+    // Absent or null fields take the defaults: a corridor of 5 % of the length,
+    // the 25th percentile and 64 bins. The values used are passed back, so the
+    // measurement record and the PDF and CSV provenance print them.
+    const askedWidth = opts?.corridorWidth ?? autoCorridorWidth(a, b, up);
+    const { statics, residents, held } = opts?.loadedOnly ? walkScene(deps) : walkFor(a, b, up, askedWidth);
+    const corridorWidth = held?.halfWidth ?? askedWidth;
     // Provenance slot per buffer: one per static layer, and one shared slot
     // for every resident node of the streaming source.
     const bufferSlots: number[] = [];
@@ -589,14 +675,6 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
     // folds each layer's Float64 placement into the project frame as it
     // copies (identity while mounting is off = the same bytes as before).
     const { positions, classification } = assembleProfileBuffers(buffers, total, anyClass);
-    // `up` is the configured world up — hardcoding [0,0,1] here cut Y-up
-    // phone scans along the wrong axis.
-    const up = deps.worldUp();
-    // Absent/null fields fall back to the standing defaults — the 5 %-of-length
-    // auto corridor, p25, 64 bins. Every value that ACTUALLY shaped the
-    // estimate is passed back so it lands on the measurement record and the
-    // PDF/CSV provenance prints the real numbers instead of "auto" (B4).
-    const corridorWidth = opts?.corridorWidth ?? autoCorridorWidth(a, b, up);
     const groundPercentile = opts?.groundPercentile ?? DEFAULT_GROUND_PERCENTILE;
     const sampleCount = opts?.sampleCount ?? DEFAULT_PROFILE_SAMPLE_COUNT;
     const samples = sampleProfile({
@@ -619,11 +697,11 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
     const withheldReduction = withSourceMix(summariseReductions(reductions), reductions, residents.length);
     return {
       samples,
-      residentOnly: streamingPoints > 0 && !fullyResident(),
+      residentOnly: !held && streamingPoints > 0 && !fullyResident(),
       corridorWidth,
       groundPercentile,
       withheld: {
-        ...withheldReadCounts(sourcePoints, withheldExcluded, everySourceFlagged),
+        ...(held ? heldCounts(held.record) : withheldReadCounts(sourcePoints, withheldExcluded, everySourceFlagged)),
         ...(withheldReduction ? { reduction: withheldReduction } : {}),
       },
       method: PROFILE_SERIES_METHOD_TAG,
@@ -645,10 +723,10 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
             ? [{
                 slot: statics.length,
                 layerId: deps.streamingSourceId?.() ?? STREAMING_SOURCE_ID,
-                displayName: `Streaming source (${formatInt(residents.length)} resident nodes)`,
+                displayName: held ? held.record.sourceName : `Streaming source (${formatInt(residents.length)} resident nodes)`,
                 classification: streamingClassified ? ('producer' as const) : ('absent' as const),
                 streaming: true,
-                coverage: deps.streamingCoverage(),
+                coverage: held ? null : deps.streamingCoverage(),
               }]
             : []),
         ],
@@ -658,6 +736,7 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
         // replaces it with the scan's units when it stamps the record.
         units: { linearUnit: 'unknown', verticalReference: 'unknown', verticalMetresPerUnit: null },
         ...(withheldReduction ? { reduction: withheldReduction } : {}),
+        ...(held ? { fileRead: held.record } : {}),
       },
     };
   }
@@ -666,13 +745,15 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
     req: ProfileSectionRequest,
   ): Generator<number, ProfileSectionResult | null, void> {
     const token = req.independent ? -1 : generation.next();
-    const frame = buildProfileFrame(req.a, req.b, req.up ?? deps.worldUp());
-    const band = resolveCorridorHalfWidth(
+    const up = req.up ?? deps.worldUp();
+    const frame = buildProfileFrame(req.a, req.b, up);
+    const askedBand = resolveCorridorHalfWidth(
       frame.horizontalLength,
       req.corridorWidth,
       AUTO_CORRIDOR_FRACTION,
     );
-    const { statics, residents } = walkScene(deps);
+    const { statics, residents, held } = walkFor(req.a, req.b, up, askedBand);
+    const band = held?.halfWidth ?? askedBand;
     const sources: ProfileSectionSourceView[] = [];
     const refs: ProfileSectionSourceRef[] = [];
     // Tallied while the views are built, from the same `alignedClassification`
@@ -697,7 +778,7 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
       // origin is the project's.
       sources.push(viewOf(slot, pos, node.channels, null, null));
       if (alignedClassification(node.channels, pos.length) !== undefined) classifiedSources++;
-      refs.push({ slot, kind: 'resident', id: node.key, pointCount: pos.length / 3, ...formatOf(streamFormat) });
+      refs.push({ slot, kind: held ? 'file' : 'resident', id: node.key, pointCount: pos.length / 3, ...formatOf(streamFormat) });
     }
     const extraction = extractProfileSectionChunks({
       frame,
@@ -705,6 +786,7 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
       sources,
       chunkSize: req.chunkSize,
       signal: req.signal,
+      ...(req.stationReads ? { stationReads: true } : {}),
     });
     let step = extraction.next();
     while (!step.done) {
@@ -715,7 +797,7 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
     // a request made WHILE this one ran wins, and only the end of the scan
     // can know whether that happened.
     if (!req.independent && !generation.accepts(token)) return null;
-    const scope = resolveSectionScope({
+    const scope = held ? 'file-corridor' : resolveSectionScope({
       staticSourceCount: statics.length,
       streamingSourceCount: residents.length,
     });
@@ -729,7 +811,7 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
       scope,
       // A reduced static source is named as the sample it is, not as "the
       // full static source": the heights are read off the sample.
-      scopeLabel:
+      scopeLabel: held ? describeFileRead(held.record) :
         reduction && scope === 'full-static-source'
           ? describeSampleBasis(reduction)
           : describeSectionScope(scope, complete),
@@ -743,12 +825,21 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
       aborted: step.value.aborted,
       skippedSlots: step.value.skippedSlots,
       examined: step.value.examined,
-      withheld: withheldReadCounts(
+      withheld: held ? heldCounts(held.record) : withheldReadCounts(
         step.value.examined,
         step.value.withheldExcluded,
         step.value.everySourceFlagged,
       ),
+      ...(held ? { fileRead: held.record } : {}),
+      ...(step.value.stationReads
+        ? { stationReads: held ? { ...step.value.stationReads, withheld: heldWithheld(held, frame) } : step.value.stationReads }
+        : {}),
     };
+  }
+
+  function sourcesKey(): string {
+    const ids = integrableClouds(deps.layers()).map((l) => l.id);
+    return JSON.stringify([ids, deps.streamingMayCombine(ids.length)]);
   }
 
   /**
@@ -770,7 +861,7 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
     return reader(ref.pointIndex, out) ? 'linked' : 'unavailable';
   }
 
-  function returnReaders(): (kind: 'static' | 'resident', id: string) => ProfileReturnReader {
+  function returnReaders(): (kind: ProfileReadKind, id: string) => ProfileReturnReader {
     // The SAME walk an extraction runs, so a return the section accepted and a
     // marker placed on it can never come from different scenes. Static layers
     // come through `integrableClouds`: a layer hidden since the section was
@@ -793,7 +884,12 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
         return true;
       };
     };
+    const kept = new Map((fileRead() ? holding!.walk.residents : []).map((s) => [s.node.key, s]));
     return (kind, id) => {
+      if (kind === 'file') {
+        const node = kept.get(id);
+        return node ? reader(node.pos, null) : 'unavailable';
+      }
       if (kind === 'resident') {
         // Residency is decided by the node KEY, never by arrival order or by
         // what a buffer happens to hold.
@@ -819,8 +915,17 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
     },
     sampleSeries,
     sectionChunks,
+    sourcesKey,
+    sourceHidden: (id) => [...deps.layers()].some((l) => l.id === id && !l.mesh.visible),
     locateReturn,
     returnReaders,
+    fileRead,
+    holdFileRead(held) {
+      holding = { held, walk: { statics: [], residents: orderedNodes(held.nodes.map((node) => ({ node, pos: renderLocalPositions(node) }))), held } };
+    },
+    dropFileRead() {
+      holding = null;
+    },
     section(req) {
       const it = sectionChunks(req);
       let step = it.next();

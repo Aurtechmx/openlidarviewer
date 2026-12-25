@@ -73,8 +73,9 @@ fails any of these falls back to the whole-file path, and the failure is
 recorded in load telemetry.
 
 Pointwise-compressed LAZ (compressor 1, written by pre-2011 tools) has no
-chunk table and takes the whole-file path, as do files whose chunk-table offset
-is the `-1` sentinel (an interrupted writer).
+chunk table and takes the whole-file path. A LAZ written to a pipe holds `-1`
+for its chunk-table offset, and the offset is read from its last 8 bytes. A file
+that gives no table in either place is refused.
 
 ## Decode performance
 

@@ -81,7 +81,7 @@ export const SOFTWARE_NAME = 'OpenLiDARViewer';
  * `export ... from`, which would not create a usable local binding).
  */
 import { NOT_SURVEY_GRADE_NOTE } from './exportNotes';
-import { verticalUnitLabel } from '../../units/units';
+import { verticalUnitLabel, verticalUnitSymbol } from '../../units/units';
 import { analysedBasisLine, dataBasisOf, upAxisLine, densityRefBasisFlags, densityRefNoteFor, densityReferenceFloorFor, isSampledBasis, readinessOnBasis, type AnalysedBasis } from './analysedBasis';
 import type { TransformProvenance } from '../../convert/transformProvenance';
 import type { OrganizedRangeSet } from '../../model/OrganizedRange';
@@ -999,9 +999,13 @@ export function kv(key: string, value: string): string {
 }
 
 /** The contour interval with its unit, as every text export prints it. */
-export function contourIntervalText(p: Pick<ExportProvenance, 'contourIntervalM' | 'contourIntervalUnit'>): string {
+export function contourIntervalText(p: Pick<ExportProvenance, 'contourIntervalM' | 'contourIntervalUnit' | 'contourIntervalMetres'>): string {
   if (p.contourIntervalM == null) return 'none';
-  if (p.contourIntervalUnit && p.contourIntervalUnit !== 'unknown') return `${p.contourIntervalM} ${p.contourIntervalUnit}`;
+  if (p.contourIntervalUnit && p.contourIntervalUnit !== 'unknown') {
+    // The metres beside a foot interval tell the US survey foot from the international one.
+    const us = p.contourIntervalUnit === 'ft' && p.contourIntervalMetres != null && verticalUnitSymbol(p.contourIntervalMetres / p.contourIntervalM) === 'US ft';
+    return `${p.contourIntervalM} ${us ? 'US ft' : p.contourIntervalUnit}`;
+  }
   return `${p.contourIntervalM} (vertical unit unverified)`;
 }
 

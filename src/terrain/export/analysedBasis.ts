@@ -272,6 +272,9 @@ const fmt = (n: number): string => n.toLocaleString('en-US');
 /** Why "Analyse this area" is off for a streamed scan that is not COPC. */
 export const AREA_COPC_ONLY = 'Reading an area from the source is available for COPC only. EPT is not supported: its reads have not passed the checks COPC reads have.';
 
+/** The name an analysis of the clip box goes by in its messages and its basis. */
+export const CLIP_AREA_NAME = 'the clip box';
+
 /** Why an area read is incomplete, or null when it is complete. */
 export function areaIncompleteText(a: AnalysedArea): string | null {
   if (a.complete) return null;

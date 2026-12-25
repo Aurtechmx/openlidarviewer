@@ -17,8 +17,10 @@ import {
   colorByIntensity,
   colorByClassification,
   colorByNormal,
+  colorByGpsTime,
   colorByScalar,
   finiteMinMax,
+  gpsTimeWindow,
   intensityWindow,
   maskInvalid,
   UNSTATED_COLOUR_GREY,
@@ -114,6 +116,9 @@ export interface StreamingColorRanges {
   maxReturnNumber: number;
 }
 
+/** The windows of {@link StreamingColorRanges}, each seeded on its own. */
+export type StreamingRangeChannel = 'elevation' | 'intensity' | 'gpsTime' | 'returnNumber';
+
 /**
  * The colour modes a COPC streaming cloud supports. RGB only when the point
  * format carries it; normal mode is omitted (COPC PDRF 6/7/8 carry no
@@ -158,7 +163,8 @@ export function scalarRangeOf(
 
 /**
  * The intensity `[min, max]` of a decoded chunk — used to seed the global
- * range — or null when the chunk carries no intensity.
+ * range, or null when the chunk carries no intensity, or none that is not
+ * flagged missing.
  *
  * Null rather than `{ 0, 0 }`: a seeded window of zero width would be a claim
  * about the cloud's intensity, and a source with no intensity channel has no
@@ -171,7 +177,17 @@ export function intensityRangeOf(
   // The same p2–p98 window the static intensity mode paints against, with
   // the points the file marks as missing left out.
   const r = intensityWindow(decoded.intensity, decoded.pointCount, decoded.attributeInvalid);
-  return { min: r.min, max: r.max };
+  return r.sampleCount === 0 ? null : { min: r.min, max: r.max };
+}
+
+/**
+ * The GPS-time window of a decoded chunk, or null when no point of it has a
+ * measured time, so an all-flagged node sets no window for the cloud.
+ */
+export function gpsTimeRangeOf(
+  decoded: DecodedChunk,
+): { min: number; max: number } | null {
+  return decoded.gpsTime ? gpsTimeWindow(decoded.gpsTime, decoded.pointCount, decoded.attributeInvalid) : null;
 }
 
 /**
@@ -263,7 +279,7 @@ export function streamingNodeColors(
     // happens in double precision, so sub-second deltas survive the ramp.
     case 'gpsTime':
       if (!decoded.gpsTime) return channelAbsentColors(n);
-      return colorByScalar(decoded.gpsTime, n, ranges.minGpsTime, ranges.maxGpsTime);
+      return colorByGpsTime(decoded.gpsTime, n, ranges.minGpsTime, ranges.maxGpsTime, decoded.attributeInvalid);
     case 'returnNumber':
       if (!decoded.returnNumber) return channelAbsentColors(n);
       return colorByScalar(

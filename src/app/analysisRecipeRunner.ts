@@ -16,7 +16,6 @@ import { compareStep, reviewStep, type AnalysisRecipe, type RecipeOp } from '../
 import type { AnalysisRunRecord, RunCheck, RunComparison, RunStepState } from '../process/analysisRunRecord';
 import { basisOf, basisWarnings, inputKey, parametersSha256, RunSequence, type InputKey, type MethodVersion, type RunStop } from '../process/runRecord';
 import type { ClosedSchema } from '../process/closedSchema';
-import { methodRef } from '../science/methodRegistry';
 import { AREA_RECEIPT_KIND, AREA_RECEIPT_VERSION, areaResultDigests, parseAreaReceipt, type AreaReceipt } from '../terrain/export/areaReceipt';
 import { receiptPlanProblem } from '../terrain/export/areaReceiptPlan';
 import { sha256Hex } from '../terrain/export/sha256';
@@ -24,16 +23,15 @@ import type { AnalysedArea, AnalysedBasis } from '../terrain/export/analysedBasi
 import type { TerrainCoreParams } from '../terrain/contour/analyseContours';
 import type { DtmGrid } from '../terrain/ground/cellConfidence';
 import { gridIdentity } from '../terrain/ground/gridIdentity';
-import { executedMethodIds } from '../terrain/ground/terrainExecution';
 import type { CheckpointUsage, ReferenceUncertaintyMeaning } from '../validation/checkpointAccuracy';
 import { CHECKPOINT_ROLES, mapCheckpointRows, readCheckpointTable, REQUIRED_CHECKPOINT_ROLES, sharedCheckpointColumns, type CheckpointMapping, type CheckpointTable } from '../validation/checkpointCsv';
 import { compareCheckpoints, type CheckpointComparison } from '../validation/checkpointTerrain';
 import { CHECKPOINT_METHOD, summaryOf } from '../validation/checkpointExport';
 import { describeValidity, validatePolygon } from '../render/measure/polygonHygiene';
-import { areaEdgePad, areaInputDigests, areaReportOf, readReceiptArea, type AreaReplay } from './areaReceiptReplay';
-import { areaCoreParams, areaProgressText, groundEligible, reachesPastSource, recordAreaSource } from './areaAnalysis';
+import { areaEdgePad, areaInputDigests, areaReportOf, groundEligible, readReceiptArea, sourceChecks, terrainMethodsOf, type AreaReplay } from './areaReceiptReplay';
+import { areaCoreParams, areaProgressText, reachesPastSource, recordAreaSource } from './areaAnalysis';
 import { isReplayRefusal, MAX_RECEIPT_BYTES, replayReceipt, replayScanOf, type ReplayScan, type ReplayViewer } from './receiptReplayService';
-import { changedSettingsNote, foreignSetting, referenceChecks, repeatChecks, sourceChecks } from './repeatChecks';
+import { changedSettingsNote, foreignSetting, notCheckedNote, referenceChecks, repeatChecks } from './repeatChecks';
 import { deriveCoreParams, type AreaTerrainRun, type TerrainCrsFacts } from './terrainAnalysisRunner';
 import { unitSymbol } from './checkpointWiring';
 
@@ -119,7 +117,7 @@ export function bindReceipt(bytes: Uint8Array, host: Pick<RecipeHost, 'getViewer
     return refused('frame.mismatch', `The receipt and the open scan give different values for the ${different.name}: ${different.stated} in the receipt, ${different.repeated} on the scan. Set the scan's coordinate system as it was for the receipt, then choose the receipt again.`);
   }
   if (foreign) return refused('method.unsupported', `This receipt cannot be repeated: its ${foreign} is not the one an area analysis in this build takes.`);
-  const other = sourceChecks(receipt, cloud).find((c) => !c.same);
+  const other = sourceChecks(receipt, cloud.source.metadata.header).find((c) => !c.same);
   if (other) return refused('source.mismatch', `The receipt does not describe this scan. ${other.name.charAt(0).toUpperCase()}${other.name.slice(1)}: ${other.stated} in the receipt, ${other.repeated} on the scan.`);
   const { ring, heightRange } = receipt.area;
   const cost = estimateCopcArea({
@@ -316,16 +314,14 @@ function terrainRunFrom({ plan: { bound }, replay, basis }: Held, signal: AbortS
       const again = await readReceiptArea(receipt, { source: cloud.source, decoder, hierarchy: cloud.octree, signal: s });
       const got = areaInputDigests(again);
       if (got.xyz !== inputs.xyz || got.classes !== inputs.classes || got.inside !== inputs.inside) throw changed;
-      return again.xyz;
+      return again;
     },
   };
 }
 
 /** The registered ground and surface methods the terrain core ran; none before it ran. */
 function terrainMethods(replay: AreaReplay | null): MethodVersion[] {
-  if (!replay?.execution) return [];
-  // The core's own validations give figures the run neither states nor checks.
-  return executedMethodIds(replay.execution).filter((id) => !id.startsWith('olv.validation.')).map(methodRef);
+  return replay?.execution ? terrainMethodsOf(replay.execution) : [];
 }
 
 function runComparison({ comparison, terms, terrainId }: HeldComparison, settings: CheckpointSettings): RunComparison {
@@ -499,7 +495,7 @@ export class RecipeRunner {
       replay = got.value;
       const { read, dtm } = replay;
       const fresh = areaCoreParams({ cloud: scan.cloud, ring: receipt.area.ring, metresPerUnit: this.host.crsService.context().linearUnitToMetres }, read, this.host.crsService);
-      checks = repeatChecks(receipt, replay, fresh, scan.cloud);
+      checks = repeatChecks(receipt, replay, fresh);
       const area = basisFrom(bound, replay);
       basis = {
         analysedPointCount: read.insideUsed,
@@ -510,7 +506,7 @@ export class RecipeRunner {
         area,
       };
       const changed = changedSettingsNote(receipt, fresh);
-      notes.push(...replay.notes, ...(changed ? [changed] : []), UNCHECKED_NOTE);
+      notes.push(...replay.notes, ...(changed ? [changed] : []), notCheckedNote(receipt), UNCHECKED_NOTE);
       const differ = checks.filter((c) => !c.same).length;
       if (!read.complete) return finish(failed('coverage.incomplete', 'Parts of the scan could not be read, so the result was not repeated.'), read.problems[0]);
       if (differ > 0) return finish(failed('artifact.mismatch', `The repeat does not match the receipt: ${differ} of ${checks.length} checks differ.`));

@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest';
 import * as sessionIo from '../src/io/session';
 import { parseSession, MAX_MANIFEST_BYTES } from '../src/io/session';
-import { serializeActiveSession, type SessionSnapshotDeps, type SessionWriterModules } from '../src/app/sessionSnapshot';
+import { serializeActiveSession, serializePackagedSession, type SessionSnapshotDeps, type SessionWriterModules } from '../src/app/sessionSnapshot';
 
 function modules(manifest: unknown): SessionWriterModules {
   return {
@@ -21,7 +21,7 @@ function modules(manifest: unknown): SessionWriterModules {
 
 function deps(withheld: string[]): SessionSnapshotDeps {
   const viewer = {
-    streamingCloud: null,
+    streamingCloud: null, clouds: () => [],
     measure: { unitSystem: 'metric', getMeasurements: () => [] },
     annotate: { getAnnotations: () => [] },
   };
@@ -63,5 +63,20 @@ describe('analysis history size cap on Save session', () => {
     const text = serializeActiveSession(modules(small), deps(withheld));
     expect(parseSession(text).processingManifest).toEqual(small);
     expect(withheld).toEqual([]);
+  });
+});
+
+describe('the session of a review package', () => {
+  it('reports what it leaves out, as a save does, and nothing when it leaves nothing out', () => {
+    const big = { ops: ['x'.repeat(MAX_MANIFEST_BYTES)] };
+    const saved: string[] = [];
+    serializeActiveSession(modules(big), deps(saved));
+    const packaged: string[] = [];
+    serializePackagedSession(modules(big), deps([]), (s) => { packaged.push(s); });
+    expect(packaged).toHaveLength(1);
+    expect(packaged).toEqual(saved);
+    const none: string[] = [];
+    serializePackagedSession(modules({ ops: [] }), deps([]), (s) => { none.push(s); });
+    expect(none).toEqual([]);
   });
 });

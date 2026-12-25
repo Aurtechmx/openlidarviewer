@@ -49,6 +49,45 @@ describe('work detection', () => {
 });
 
 describe('requestReplace', () => {
+  const held = { measurements: 1, annotations: 2, views: 0, names: ['b.las'] };
+  it('keeps a copy of waiting work that the saved file cannot hold', async () => {
+    const stream = guardDeps(some());
+    stream.confirm.mockResolvedValue('alternate');
+    expect(await requestReplace({ kind: 'import', name: 'n', held, noScan: true }, stream.deps)).toBe('replace');
+    expect(stream.saveSession).toHaveBeenCalledOnce();
+    expect(stream.snapshot).toHaveBeenCalledWith(true);
+    const scan = guardDeps(some());
+    scan.confirm.mockResolvedValue('alternate');
+    await requestReplace({ kind: 'import', name: 'n', held }, scan.deps);
+    expect(scan.snapshot).not.toHaveBeenCalled();
+  });
+  it('asks about work that waits for another scan, with nothing in the viewer, and keeps a copy', async () => {
+    const { deps, confirm, snapshot, notify } = guardDeps(none);
+    confirm.mockResolvedValue('confirm');
+    expect(await requestReplace({ kind: 'import', name: 'n.olvsession', held }, deps)).toBe('replace');
+    expect(confirm.mock.calls[0]![0].message).toBe('Importing n.olvsession replaces 1 measurement, 2 annotations waiting for “b.las”.\nSave the current session first to keep it.');
+    expect(snapshot).toHaveBeenCalledWith(true);
+    expect(notify).toHaveBeenCalledWith('The replaced work is kept for recovery in this browser.');
+  });
+  it('names both the work in the viewer and the work that waits', async () => {
+    const { deps, confirm } = guardDeps(some());
+    confirm.mockResolvedValue('cancel');
+    expect(await requestReplace({ kind: 'import', name: 'n', held }, deps)).toBe('cancel');
+    expect(confirm.mock.calls[0]![0].message).toContain('replaces 2 measurements in the viewer, and 1 measurement, 2 annotations waiting for “b.las”.');
+  });
+  it('leaves out work in the viewer that the file brings back', async () => {
+    const { deps, confirm } = guardDeps(some());
+    confirm.mockResolvedValue('cancel');
+    await requestReplace({ kind: 'import', name: 'n', identical: true, held }, deps);
+    expect(confirm.mock.calls[0]![0].message).not.toContain('in the viewer,');
+  });
+  it('offers no save with no scan open, and still keeps a copy', async () => {
+    const { deps, confirm, snapshot } = guardDeps(none);
+    confirm.mockResolvedValue('confirm');
+    await requestReplace({ kind: 'import', name: 'n', held, noScan: true }, deps);
+    expect(confirm.mock.calls[0]![0].alternateLabel).toBeUndefined();
+    expect(snapshot).toHaveBeenCalledWith(true);
+  });
   it('asks nothing and answers none when no work is at risk', async () => {
     const { deps, confirm } = guardDeps(none);
     expect(await requestReplace({ kind: 'scan', name: 'a.copc.laz' }, deps)).toBe('none');
@@ -95,6 +134,45 @@ describe('requestReplace', () => {
     await requestReplace({ kind: 'scan', name: 'a' }, deps);
     expect(confirm.mock.calls[0]![0]).toHaveProperty('alternateLabel', 'Save session, then replace');
     expect(confirm.mock.calls[0]![0].message).toContain('Save session stores class changes when they fit in the file');
+  });
+  it('asks about the waiting session when a scan replaces one, and offers no save', async () => {
+    const { deps, confirm, saveSession } = guardDeps(some({ annotations: 1 }));
+    confirm.mockResolvedValue('confirm');
+    expect(await requestReplace({ kind: 'scan', name: 'b.copc.laz', noSave: true }, deps)).toBe('replace');
+    expect(confirm.mock.calls[0]![0]).toMatchObject({
+      title: 'Replace the waiting session?',
+      message: 'Opening b.copc.laz clears the session that waits for its scan: 2 measurements, 1 annotation.\nThe file it came from keeps the work it holds, without edits made since.',
+    });
+    expect(confirm.mock.calls[0]![0]).not.toHaveProperty('alternateLabel');
+    expect(saveSession).not.toHaveBeenCalled();
+  });
+  it('calls edits to a waiting session edits, which its file does not hold', async () => {
+    const { deps, confirm } = guardDeps(some());
+    confirm.mockResolvedValue('cancel');
+    expect(await requestReplace({ kind: 'scan', name: 'b.las', noSave: true, editsOnly: true }, deps)).toBe('cancel');
+    expect(confirm.mock.calls[0]![0]).toMatchObject({
+      title: 'Discard the edits to the waiting session?',
+      message: 'Opening b.las discards the edits made to the session that waits for its scan: 2 measurements.\nThis cannot be undone from the viewer.',
+    });
+  });
+  it.each(['scan', 'import'] as const)('says that attached files are not in the session file (%s)', async (kind) => {
+    const { deps, confirm, notify } = guardDeps(some({ annotations: 1, attachedFiles: 1 }));
+    confirm.mockResolvedValue('confirm');
+    await requestReplace({ kind, name: 'a' }, deps);
+    expect(confirm.mock.calls[0]![0].message).toContain('\nAttached files are not in the session file. Create a review package to keep them.');
+    expect(notify).toHaveBeenCalledWith('The replaced work is kept for recovery in this browser, without its attached files.');
+    const none = guardDeps(some({ annotations: 1, attachedFiles: 0 }));
+    none.confirm.mockResolvedValue('cancel');
+    await requestReplace({ kind, name: 'a' }, none.deps);
+    expect(none.confirm.mock.calls[0]![0].message).not.toContain('Attached files');
+  });
+  it('counts the attached files of the stream alone when the layers beside it stay open', async () => {
+    const { staticWorkScope } = await import('../src/app/heavyReplace');
+    const on = (id: string, layerId: string, files: number) => ({ id, owner: { layerId, frame: 'project' }, attachments: Array.from({ length: files }, () => ({})) });
+    const notes = [on('a', 'layer', 3), on('b', 'stream', 2)];
+    const viewer = { measure: { getMeasurements: () => [] }, annotate: { getAnnotations: () => notes, attachments: { has: () => true } } };
+    const scoped = staticWorkScope(viewer as never, ['layer'])(some({ attachedFiles: 5 }));
+    expect(scoped).toMatchObject({ annotations: 1, attachedFiles: 2 });
   });
   it('a second request while the dialog is open is refused instead of stacking', async () => {
     let release: (v: 'confirm') => void = () => {};

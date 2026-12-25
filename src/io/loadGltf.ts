@@ -1203,12 +1203,13 @@ export async function loadGltf(
       collectNode(root, identity, walk);
     }
   } else if (gltf.nodes) {
-    // No scene: every node is walked as a root unless an earlier walk
-    // already reached it as a descendant.
+    // No scene: the roots are the nodes that are no node's child, whatever
+    // order the nodes are listed in. A node no root leads to is in a cycle.
+    const children = new Set(gltf.nodes.flatMap((node) => node.children ?? []));
     for (const node of gltf.nodes) {
-      if (walk.visited.has(node)) continue;
-      collectNode(node, identity, walk);
+      if (!children.has(node)) collectNode(node, identity, walk);
     }
+    if (walk.visited.size < gltf.nodes.length) throw notATree();
   }
 
   if (walk.vertexCount === 0) {

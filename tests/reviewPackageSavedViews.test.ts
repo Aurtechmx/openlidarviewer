@@ -218,6 +218,7 @@ describe('saved views from the dialog to a reopened package', () => {
       handleFile: async () => {},
       importSession: async (f: File) => { rec.imported.push(f); return true; },
       applyView: (i: number) => rec.views.push(i),
+      savedViewFrom: (_file: File, i: number) => i,
       toast: () => {},
       setBusy: () => {},
     };

@@ -88,7 +88,7 @@ const STEP_END = /(?:…|\.\.\.)$/;
 const SENTENCE_END = /[!?]|\.(?![^\s.])/;
 
 function isProgress(t: string): boolean {
-  if (/\d+\s?%/.test(t) || t.startsWith('Location: ')) return true;
+  if (/\d\s?%/.test(t) || t.startsWith('Location: ')) return true;
   const end = STEP_END.exec(t);
   return !!end && STEP_VERB.test(t) && !SENTENCE_END.test(t.slice(0, end.index));
 }

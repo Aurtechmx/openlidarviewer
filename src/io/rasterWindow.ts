@@ -22,11 +22,13 @@ import {
   emptySample,
   GeoTiffError,
   isNoData,
+  isWideAlpha,
   levelTransform,
   maskReadsOf,
   maskSourceOf,
   readTiffDirectory,
   sampleReader,
+  statedAlphaMax,
   TiffReader,
   type Affine,
   type Blocks,
@@ -79,6 +81,8 @@ export interface RasterMetadata extends Omit<GeoTiffInfo, 'images'> {
   readonly bytesPerSample: number;
   /** Index of the alpha band, or null. */
   readonly alphaBand: number | null;
+  /** The largest value the file states for a 16-bit alpha band, or null. */
+  readonly statedAlphaMax: number | null;
   /** False for JPEG and WebP, whose samples can differ from the ones that were compressed. */
   readonly lossless: boolean;
   /** Strips or tiles that follow each other in the file can be fetched in one read; see `joinBytes`. */
@@ -243,6 +247,7 @@ export async function openRaster(source: RangeSource, signal?: AbortSignal, opti
     sampleType: sampleTypeOf(depth, format),
     bytesPerSample: depth / 8,
     alphaBand: alphaSample >= 0 && alphaSample < spp ? alphaSample : null,
+    statedAlphaMax: isWideAlpha(main.spec) ? statedAlphaMax(images[0]!.ifd, le, alphaSample) : null,
     lossless: info.compression !== 7 && info.compression !== 50001,
     joinsReads: options.joinReads === true,
     maskCacheBytes: maskCacheOf([...levels.values()]),

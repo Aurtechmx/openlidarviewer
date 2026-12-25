@@ -21,7 +21,10 @@ import type { GlobalPoints } from '../src/convert/globalPoints';
 import { loadLas } from '../src/io/loadLas';
 import { loadXyz } from '../src/io/loadXyz';
 import { toCsv } from '../src/io/exporters';
-import { olvDeclarationLine, type OlvClassOrigin } from '../src/io/olvDeclaration';
+import { OLV_SYSTEM_IDENTIFIER, olvDeclarationLine, readOlvProvenanceText, type OlvClassOrigin } from '../src/io/olvDeclaration';
+import { buildExportAdapter } from '../src/render/exportAdapter';
+import { figureClassificationLine, measurementCsvProvenance } from '../src/export/exportProvenanceLines';
+import { activeScanBasisOf } from '../src/app/measurementScanHooks';
 import { rememberCloudFile } from '../src/io/sourceFiles';
 import type { PointCloud } from '../src/model/PointCloud';
 import type { ClipBox } from '../src/render/clip/clipBox';
@@ -47,6 +50,7 @@ interface Case {
 
 const CASES: Case[] = [
   { name: 'derived', streamed: { state: 'derived', method: METHOD }, control: { state: 'derived', method: METHOD }, csv: `derived:${METHOD}` },
+  { name: 'filled, then edited by hand', streamed: { state: 'derived', method: METHOD, filled: true, edited: true }, control: { state: 'derived', method: METHOD, filled: true, edited: true }, csv: `derived:${METHOD}+filled+edited` },
   { name: 'cleared', streamed: { state: 'cleared' }, control: { state: 'cleared' }, csv: 'cleared' },
   { name: 'the producer\'s, edited by hand', streamed: { state: 'source', edited: true }, control: { state: 'source', edited: true }, csv: 'edited' },
   { name: 'the producer\'s (null)', streamed: null, control: null, csv: 'source' },
@@ -91,13 +95,14 @@ function copcWith(text: string, systemIdentifier: string): ArrayBuffer {
   return buffer;
 }
 
-/** A range source whose read of the whole VLR block fails, so the declaration is not read. */
+/** A range source whose reads of the VLR block past the first 16,384 bytes fail, so the declaration is not read. */
 function failingBlockRead(buffer: ArrayBuffer): RangeSource {
   const inner = new ArrayBufferRangeSource(buffer);
+  const blockEnd = new DataView(buffer).getUint32(96, true);
   return new Proxy(inner, {
     get(target, prop, receiver) {
       if (prop === 'readRange') {
-        return (offset: number, length: number, signal?: AbortSignal) => offset === 0 && length > 16384
+        return (offset: number, length: number, signal?: AbortSignal) => offset < blockEnd && offset + length > 16384
           ? Promise.reject(new Error('read failed'))
           : target.readRange(offset, length, signal);
       }
@@ -174,6 +179,42 @@ describe('a streamed COPC crop states the class origin a static export states', 
       expect(got.csv).toBe(c.csv);
       expect(got.las.provenance).toBe(c.control?.state ?? 'source');
       expect(got.las.unknown).toBe(c.streamed === undefined);
+    });
+  }
+});
+
+/** The class lines a LAS 1.4 export of `c` holds: what the classes are, and whether they were edited. */
+function lasClassLines(c: PointCloud): { readonly what: string | null; readonly edited: string } {
+  const las = ab(convertCloud(c, { format: 'las14' }).file!.bytes);
+  const view = new DataView(las);
+  const lines = readOlvProvenanceText(las, view.getUint16(94, true), view.getUint32(100, true), OLV_SYSTEM_IDENTIFIER)!.split('\n');
+  // For codes of unknown origin the edit line says it as well.
+  return { what: lines.find((l) => l.startsWith('Classes: ') && !l.includes('origin unknown')) ?? null, edited: lines.find((l) => l.startsWith('Classes edited in app: '))! };
+}
+
+/** The figure note and the class lines of the measurement CSV's text file for one scan. */
+function figureAndSidecar(key: object, streamed: boolean) {
+  const layer = { mode: 'classification', visible: true, placement: null, cloud: key };
+  const adapter = buildExportAdapter({
+    clouds: () => new Map(streamed ? [] : [['a', layer]]), streaming: () => (streamed ? { cloud: key } : null),
+  } as never);
+  const sidecar = measurementCsvProvenance({ generatedAt: '', source: 's', crsName: 'none', digests: null } as never, activeScanBasisOf({ key, streamed }, 0)!);
+  return { figure: figureClassificationLine(adapter.classificationProvenance!()!), sidecar: sidecar.split('\n').filter((l) => l.startsWith('Classes')) };
+}
+
+describe('a figure, a measurement CSV and a LAS export of one scan state the same class origin', () => {
+  for (const c of CASES) {
+    it(c.name, async () => {
+      const { what, edited } = lasClassLines((await copcCrop(c.streamed)).cloud);
+      if (c.control?.state === 'derived') expect(what).toContain(METHOD);
+      if (c.control?.state === 'cleared') expect(what).toContain('source classes cleared in viewer');
+      // The producer's own classes need no note on a figure.
+      const figure = c.streamed === null ? null : `${what ? `${what}${what.endsWith('.') ? '' : '.'} ` : ''}${edited}.`;
+      const want = { figure, sidecar: [edited, ...(what ? [what] : [])] };
+      expect(figureAndSidecar(await streamFor(c.streamed), true)).toEqual(want);
+      const control = await loadLas(ab(olvLas(c.control)), 'las', 'control.las');
+      expect(lasClassLines(control)).toEqual({ what, edited });
+      if (c.streamed !== undefined) expect(figureAndSidecar(control, false)).toEqual(want);
     });
   }
 });

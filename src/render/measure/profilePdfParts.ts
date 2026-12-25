@@ -76,8 +76,8 @@ export const NO_SOURCE_RECORD =
   'No provenance record was attached to this export, so the contributing sources, ' +
   'their classification and the read scope are not recorded on this sheet.';
 
-export function residencyWord(s: ProfileProvenance['sources'][number]): string {
-  return !s.streaming ? '-' : s.residency === true ? 'complete' : s.residency === false ? 'incomplete' : 'unknown';
+export function residencyWord(s: ProfileProvenance['sources'][number], record: Pick<ProfileProvenance, 'fileRead'>): string {
+  return !s.streaming || record.fileRead ? '-' : s.residency === true ? 'complete' : s.residency === false ? 'incomplete' : 'unknown';
 }
 
 /** The method sheet's sections for a styled set: the sentences the Classic method sheet prints. */
@@ -157,8 +157,8 @@ export function drawFollowingSheets(set: ProfileSetContext, p: {
     notes: p.notes,
     sources: record == null ? null : record.sources.map((src) => ({
       name: src.displayName !== '' ? src.displayName : '-', id: src.layerId, classification: words.translate(profileClassificationWord(src.classification)),
-      read: words.say(src.streaming ? 'wStreaming' : 'wStatic'), accepted: words.num(formatCount(src.acceptedCount)), contributed: words.say(src.contributed ? 'wYes' : 'wNo'),
-      residency: words.translate(residencyWord(src)),
+      read: words.say(record.fileRead ? 'wFile' : src.streaming ? 'wStreaming' : 'wStatic'), accepted: words.num(formatCount(src.acceptedCount)), contributed: words.say(src.contributed ? 'wYes' : 'wNo'),
+      residency: words.translate(residencyWord(src, record)),
     })),
     noSources: words.say('noSources'),
     totalAccepted: record == null ? null : formatCount(record.acceptedCount),

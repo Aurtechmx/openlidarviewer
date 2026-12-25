@@ -5,7 +5,8 @@
  * The packaged session is the Save session file with two changes: only the
  * chosen findings' annotations stay, and its saved views are the ones the
  * chosen findings open, plus any new views made for them (every saved view
- * when the author asks). Saved views and files left out are named, with the
+ * when the author asks). The job details and the flight path are left out when
+ * the author unticks them. Saved views and files left out are named, with the
  * reason, in `notes`.
  *
  * Pure: no DOM, no viewer.
@@ -20,6 +21,14 @@ import { planPackageViews, type FindingViewChoice } from './packageViews';
 import type { ComparisonSection } from './packageComparison';
 import { analysisRecordFile, type AnalysisRecord } from './analysisRecords';
 import { ANALYSIS_KIND_LABEL } from './analysisText';
+import { listed, sessionHoldings, type SessionHoldings } from './packageContents';
+import type { ReviewReplayEntry } from './replayEntry';
+
+/** The receipt and points of an area terrain, so it can be built again without the scan. */
+export interface ReplayInputs {
+  readonly entry: ReviewReplayEntry;
+  readonly files: readonly PackageFile[];
+}
 
 export interface AssembleSource {
   /** The scan's stable layer id; annotations name their scan by it. */
@@ -48,6 +57,10 @@ export interface AssembleInput {
   readonly includeScans: boolean;
   /** Keep every saved view of the session, not only the ones the chosen findings open. */
   readonly includeOtherViews?: boolean;
+  /** Leave the job details (project, client, location, date, status) out of the session. */
+  readonly leaveOutJobDetails?: boolean;
+  /** Leave the flight path out of the session. */
+  readonly leaveOutFlightPath?: boolean;
   readonly report: { readonly name: string; readonly bytes: Uint8Array } | null;
   /** A JPEG of the view when the package was made. */
   readonly overview: Uint8Array | null;
@@ -63,6 +76,8 @@ export interface AssembleInput {
   readonly imageLayers?: ReadonlyArray<{ readonly name: string; readonly bytes: Uint8Array | null; readonly opacity: number }>;
   /** Structured records the author ticked. One that names a finding gets the view that finding opens. */
   readonly analysis?: readonly AnalysisRecord[];
+  /** Present when the author ticked the terrain replay inputs. */
+  readonly replay?: ReplayInputs;
   readonly signal?: AbortSignal;
 }
 
@@ -70,6 +85,8 @@ export interface AssembledPackage {
   readonly input: ReviewPackageInput;
   /** What was left out, each with its reason. */
   readonly notes: readonly string[];
+  /** What the packaged session holds beyond what every session does. */
+  readonly sessionHolds: SessionHoldings;
 }
 
 export const PACKAGED_SESSION_PATH = 'session/review.olvsession';
@@ -142,6 +159,17 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
   // The terrain data of a note travels only with the record the author ticked.
   const withRecord = new Set((a.analysis ?? []).filter((r) => r.kind === 'terrain-finding' && known.has(r.sourceId)).map((r) => r.findingId));
   dropTerrainFindings(raw, (id) => !withRecord.has(id));
+  const all = sessionHoldings(session);
+  const noJob = a.leaveOutJobDetails === true && all.jobDetails.length > 0;
+  const noPath = a.leaveOutFlightPath === true && all.flightPath !== null;
+  if (noJob) {
+    delete raw.job;
+    notes.push(`The job details are left out: ${listed(all.jobDetails)}.`);
+  }
+  if (noPath) {
+    delete raw.flightPath;
+    notes.push(`The flight path ${all.flightPath!.name} is left out of the session${a.overview ? ' and of the picture' : ''}.`);
+  }
   const sessionText = JSON.stringify(raw);
   const problem = sessionReopenProblem(sessionText);
   if (problem) throw new Error(`The packaged session would not reopen: ${problem}`);
@@ -195,6 +223,10 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
     analysisRecords.push(entry);
   }
 
+  const replay = a.replay && known.has(a.replay.entry.sourceId) ? a.replay : null;
+  if (replay) files.push(...replay.files);
+  else if (a.replay) notes.push('The terrain replay inputs are left out: their scan is not in the package.');
+
   const scans: PackageScan[] = [];
   const taken = new Set<string>();
   const sources = a.sources.map((s) => ({
@@ -233,7 +265,9 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
       ...(comparison ? { comparison } : {}),
       ...(imageLayers.length > 0 ? { imageLayers } : {}),
       ...(analysisRecords.length > 0 ? { analysisRecords } : {}),
+      ...(replay ? { replay: replay.entry } : {}),
     },
     notes,
+    sessionHolds: { ...all, ...(noJob ? { jobDetails: [] } : {}), ...(noPath ? { flightPath: null } : {}) },
   };
 }

@@ -109,7 +109,7 @@ function streamingState(
   };
   return {
     streaming: {
-      renderer: { colorRanges: full, colorRangesSeeded: seeded },
+      renderer: { colorRanges: full, colorRangesSeeded: { elevation: seeded, intensity: seeded, gpsTime: seeded, returnNumber: seeded } },
       cloud: {
         renderOrigin: [0, 0, zOff],
         dataBounds: () => [0, 0, full.minZ, 0, 0, full.maxZ],

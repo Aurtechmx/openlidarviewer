@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { dropDenseGridUtmLas, dropTinyLas, openAnalysePage, openAnalysePanel, showWorkspaceMode } from './helpers';
+import { pdfText as drawnText } from './pdfText';
 
 /**
  * The Export mode's terrain lane: "Contour map sheet (PDF)" writes the same
@@ -154,6 +155,25 @@ test('Export mode: the contour map sheet button downloads the PDF', async ({ pag
   expect(lane.deliverable).toContain('Deliverable - Custom');
   expect(lane.deliverable).toEqual(viaStudio.deliverable);
   expect(Math.abs(studioBytes.length - bytes.length)).toBeLessThan(bytes.length * 0.005);
+});
+
+test('Contour Studio: the terrain report of a LAS scan is in the export language', async ({ page }) => {
+  test.setTimeout(120_000);
+  await analyseFixture(page);
+  await openAnalysePage(page, 'contours');
+  const more = page.locator('.olv-cs-more');
+  await expect(more).toBeVisible({ timeout: 20_000 });
+  if (!(await more.evaluate((e) => (e as HTMLDetailsElement).open))) await more.locator('summary').first().click();
+  await more.locator('.olv-export-lang-select').selectOption('es');
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 60_000 }),
+    page.locator('.olv-cs-export-btn', { hasText: /^Terrain report \(PDF\)$/ }).click(),
+  ]);
+  const text = (await drawnText(readFileSync((await download.path())!))).replace(/\s+/g, ' ');
+  expect(text).toContain('Informe de análisis del terreno');
+  expect(text).toContain('Eje vertical Z (de los metadatos: especificación del formato)');
+  expect(text).toContain('Idioma Español (México)');
+  expect(text).not.toMatch(/Terrain Intelligence Report|Up axis|no Español/);
 });
 
 test('Export mode: the map sheet defaults to Light, with the relief and the sheet fonts embedded', async ({ page }) => {

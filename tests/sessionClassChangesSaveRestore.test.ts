@@ -6,7 +6,7 @@
 import { CLASSIFIER_METHOD_TAG as TAG } from '../src/render/class/deriveClassification';
 import { describe, expect, it, vi } from 'vitest';
 import { importSession, type SessionIoDeps } from '../src/app/sessionIo';
-import { serializeActiveSession, type SessionSnapshotDeps } from '../src/app/sessionSnapshot';
+import { serializeActiveSession, serializePackagedSession, type SessionSnapshotDeps } from '../src/app/sessionSnapshot';
 import * as sessionModule from '../src/io/session';
 import { SESSION_VERSION, parseSession } from '../src/io/session';
 import { PointCloud, type ClassState, type DerivedRunMark } from '../src/model/PointCloud';
@@ -84,6 +84,7 @@ function app(cloud: PointCloud) {
   return {
     cloud, viewer, events, showToast, setDropError, written,
     save: (classChanges: SessionSnapshotDeps['classChanges'] = true) => serializeActiveSession(sessionModule, saveDeps(classChanges)),
+    savePackaged: (leftOut: string[], classChanges?: SessionSnapshotDeps['classChanges']) => serializePackagedSession(sessionModule, saveDeps(classChanges), (s) => { leftOut.push(s); }),
     saveForJournal: () => serializeActiveSession(sessionModule, saveDeps()),
     open: (json: string) => importSession({ text: async () => json, size: json.length, name: 'a.olvsession' } as unknown as File, {}, ioDeps),
     lasso: () => viewer.editClassification('v0', (buf) => buf.fill(6, 100, 250)),
@@ -136,6 +137,19 @@ describe('Save session with class changes', () => {
     expect(note).toMatch(/too large to store in the session file/);
     expect(note).toMatch(/export a\.las as LAS at display resolution/);
     expect(classChangesLeftOutOfLastSave()).toEqual(['a.las']);
+    noteClassChangeSave(null);
+  });
+
+  it('a review package names the scan whose class changes are too large, and says nothing when they fit', () => {
+    const a = app(makeCloud(SHA_A));
+    a.lasso();
+    const fits: string[] = [];
+    expect(parseSession(a.savePackaged(fits)).classChanges?.layers).toHaveLength(1);
+    expect(fits).toEqual([]);
+    const out: string[] = [];
+    expect(parseSession(a.savePackaged(out, { budgetChars: 4 })).classChanges).toBeUndefined();
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatch(/^Class changes on a\.las were too large to store/);
     noteClassChangeSave(null);
   });
 

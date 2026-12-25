@@ -1,3 +1,4 @@
+import { mercatorDefinitionOf, withMercatorScale } from '../geo/mercatorScale';
 import type { SourceFormat } from '../io/sniffFormat';
 import type { InterpretationLevel } from '../io/probe/formatProbes';
 import type { CrsInfo } from '../io/crs';
@@ -247,6 +248,21 @@ export const ATTR_INTENSITY_INVALID = 2;
 /** {@link PointCloud.attributeInvalid} bit: the point's GPS time is flagged invalid. */
 export const ATTR_TIME_INVALID = 4;
 
+/**
+ * The GPS time of point `index`, or undefined when there is none: no time
+ * channel, an index outside it, a value that is not finite, or a point flagged
+ * {@link ATTR_TIME_INVALID}. A stored zero that is not flagged is a time.
+ */
+export function measuredTimeAt(
+  gpsTime: ArrayLike<number> | undefined,
+  invalid: ArrayLike<number> | undefined,
+  index: number,
+): number | undefined {
+  const t = gpsTime?.[index];
+  if (t === undefined || !Number.isFinite(t)) return undefined;
+  return invalid && ((invalid[index] ?? 0) & ATTR_TIME_INVALID) !== 0 ? undefined : t;
+}
+
 /** How many points of `mask` carry `bit` among the first `count`. */
 export function countAttributeInvalid(mask: Uint8Array | undefined, bit: number, count: number): number {
   if (!mask) return 0;
@@ -282,6 +298,12 @@ export interface SourceFloat32Step {
    * several placements leave no such point.
    */
   readonly zero?: readonly [number, number, number];
+  /**
+   * Set when the step is the one an OpenLiDARViewer export states about its
+   * source (`io/statedSourceStep.ts`), and not read from how this file stores
+   * its numbers: the axis the statement names, in this file's order.
+   */
+  readonly stated?: 'X' | 'Y' | 'Z';
 }
 
 /**
@@ -828,7 +850,7 @@ export class PointCloud {
     this.pointReduction = options.pointReduction;
     this.classSample = options.classSample;
     this.sourceDeclaredPointCount = options.sourceDeclaredPointCount;
-    this.metadata = options.metadata;
+    this.metadata = withCheckedMercator(options.metadata, this);
   }
 
   /** Number of points: three position components per point. */
@@ -1145,4 +1167,12 @@ export class PointCloud {
       max: [max[0], max[1], max[2]],
     };
   }
+}
+
+/** `metadata` with the scale of a Mercator grid checked at the cloud's northings. */
+function withCheckedMercator(metadata: CloudMetadata | undefined, cloud: PointCloud): CloudMetadata | undefined {
+  const crs = metadata?.crs;
+  if (!crs || !mercatorDefinitionOf(crs) || cloud.pointCount === 0) return metadata;
+  const { min, max } = cloud.bounds();
+  return { ...metadata, crs: withMercatorScale(crs, min[1] + cloud.sourceOrigin[1], max[1] + cloud.sourceOrigin[1]) };
 }

@@ -168,8 +168,8 @@ describe('a run from the dialog', { timeout: 60_000 }, () => {
     const d = await ready();
     await d.press('Run repeat');
     await d.ended();
-    expect(d.status()).toContain('The repeat matches the receipt: 30 of 30 checks are the same.');
-    expect(d.text()).toContain('Receipt against repeat: 30 of 30 checks are the same');
+    expect(d.status()).toContain('The repeat matches the receipt: 31 of 31 checks are the same.');
+    expect(d.text()).toContain('Receipt against repeat: 31 of 31 checks are the same');
     expect(d.text()).toContain('Within ±0.15 m: 25 of the 25 independent checkpoints');
     expect(d.text()).toContain('Waiting for you');
     expect({ shown: d.panel.shown, result: d.panel.result, held: heldCheckpointComparison() }).toEqual({ shown: 0, result: null, held: null });
@@ -226,7 +226,7 @@ describe('a run from the dialog', { timeout: 60_000 }, () => {
     await d.choose('Area receipt', 'r.json', areaReceiptBytes(other as never));
     await d.press('Run repeat');
     await d.ended();
-    expect(d.status()).toBe('The repeat does not match the receipt: 1 of 30 checks differ.');
+    expect(d.status()).toBe('The repeat does not match the receipt: 1 of 31 checks differ.');
     expect(d.text()).toContain('Not repeated');
     expect(d.text()).toContain('Not run');
     expect(d.button('Use this terrain')).toBeFalsy();

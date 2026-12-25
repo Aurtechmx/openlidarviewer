@@ -376,6 +376,26 @@ describe('the workbench plot reads heights in the source frame', () => {
   });
 });
 
+describe('the height axis title', () => {
+  it('has no height label under it, and the grid rule of that label stays', () => {
+    const viewport: ProfileViewport = { width: 420, height: 200, devicePixelRatio: 1 };
+    for (const top of [8, 14, 20, 23]) {
+      const ctx = recordingContext();
+      drawWorkbenchAxes(ctx as never, {
+        x: { title: 'Chainage (m)', labels: [], pixels: [] },
+        y: { title: 'Elevation (m)', labels: ['255', '250', '245'], pixels: [top, top + 60, top + 120] },
+      } as never, viewport);
+      const texts = (ctx as unknown as FakeCanvas['ctx']).texts;
+      const title = texts.find((t) => t.text === 'Elevation (m)')!;
+      const labels = texts.filter((t) => t.align === 'left' && t.baseline === 'middle');
+      expect(labels.map((t) => t.text).slice(-2)).toEqual(['250', '245']);
+      for (const t of labels) expect(t.y - AXIS_FONT_PX / 2, `"${t.text}" at ${top}`).toBeGreaterThanOrEqual(title.y + AXIS_FONT_PX);
+      expect(labels).toHaveLength(top === 23 ? 3 : 2);
+      expect((ctx as unknown as { lines: unknown[] }).lines.length).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
 describe('each axis carries its own unit', () => {
   const FT = 0.3048, US = 1200 / 3937;
   const name: Array<[number | null, string]> = [[1, 'm'], [FT, 'ft'], [US, 'US ft'], [null, 'unit unverified']];

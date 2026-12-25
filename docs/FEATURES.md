@@ -1,6 +1,6 @@
 # Features
 
-The full feature list of OpenLiDARViewer, by area. The [README](../README.md) gives the summary.
+The main features of OpenLiDARViewer, by area. The [usage guide](usage.md) describes every tool. The [README](../README.md) gives the summary.
 
 <details>
 <summary><b>Core viewer</b></summary>
@@ -11,7 +11,7 @@ The full feature list of OpenLiDARViewer, by area. The [README](../README.md) gi
 - Import: LAS (also gzipped as `.las.gz`), LAZ, E57, PLY, OBJ, GLB, GLTF, XYZ, CSV, ASC, TXT, PCD, PTX, PTS, and 3D Tiles
 - Export: LAS (1.2 / 1.4), LAZ, gzipped LAS (`.las.gz`), XYZ, ASC, PLY, OBJ, CSV, and PNG snapshots
 - Fast loading of large LAS/LAZ surveys within the point budget, with staged progress and Cancel
-- Chunked, bounded-memory reading of large text point clouds (XYZ, CSV, PTS); a large survey reduces in density instead of crashing on weak devices
+- Chunked, bounded-memory reading of large text point clouds (XYZ, CSV, PTS); a survey too large for the device loads at a lower density
 - A summary card for every file that opens, and load-error messages grouped by cause
 - Large georeferenced (UTM-scale) coordinates kept precise
 </details>
@@ -107,7 +107,7 @@ Open the Measure tool, pick a kind from the toolbar, and place points directly o
 - Density heatmap overlay for coverage QA, box clipping / slicing for interactive cross-cuts, and measurement chains that combine placed measurements as sum / difference / ratio
 - A scan report in the right rail with point count, dimensions, density, spacing, attributes, and an Advanced report of integrity diagnostics
 - A Dataset Intelligence card (header-derived Point Density, Terrain Complexity, Ground Visibility, Streaming Coverage, Terrain Confidence) that leaves a row blank when no signal is available
-- Point inspection: click a point to read its coordinates and attributes (LAS return number, point source ID, GPS time, and UTM + lat/lon when a CRS is known), with one-click copy, or hover with the live probe for a click-free readout
+- Point inspection: click a point to read its coordinates and attributes (LAS return number, point source ID, GPS time, and UTM + lat/lon when a CRS is known) and the single-value Extra Bytes fields of a LAS, LAZ or COPC point, with one-click copy, or hover with the live probe for a click-free readout
 - Capture provenance from LAS/LAZ and E57 headers (sensor, source software, date), shown in the Scan Report when the file carries it
 
 Measurement is meant for visual inspection and research, not survey-grade use. OLV makes no survey-grade claim; if accuracy matters, check against ground control using your own procedures.

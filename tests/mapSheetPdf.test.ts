@@ -564,9 +564,10 @@ describe('map sheet — interpolated and sparse ground apart', () => {
 
   it('names five line kinds in the legend, with the share of each kind apart', async () => {
     const text = drawnText(await buildMapSheetPdf({ model: split, labels: [], provenance: PROV }));
-    for (const label of ['Index contour (labelled)', 'Intermediate contour', 'Sparse ground (measured)', 'Interpolated', 'Low-confidence gap']) {
+    for (const label of ['Index contour', 'Intermediate contour', 'Sparse ground (measured)', 'Interpolated', 'Low-confidence gap']) {
       expect(text).toContain(label);
     }
+    expect(text, 'some index contours carry no label').not.toContain('labelled');
     expect(text).toContain('8% interpolated \xb7');
     expect(text).toContain('75% sparse ground \xb7');
     expect(text).toContain('8% gap (by contour length)');

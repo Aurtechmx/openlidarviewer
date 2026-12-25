@@ -105,7 +105,7 @@ import type { LassoEmptyReason, LassoSelectionBasis } from './measure/lassoVolum
 import { cameraPresetPose, standardViewPose, openingFit, presetInputForBounds, type PresetInput } from './camera/cameraPresets';
 import type { CameraPresetName, StandardView } from './camera/cameraPresets';
 import { followPerspective, LensShift } from './camera/orthoCamera';
-import { projectionFromLegacyFov } from './camera/orthoProjection';
+import { isParallel, storedLensFov } from './camera/orthoProjection';
 export type { CameraPresetName, StandardView } from './camera/cameraPresets';
 export { chooseRenderBackendForPage } from './viewerRenderBootstrap';
 import type { CameraOrientation, SceneVec } from './viewCubeMath';
@@ -168,7 +168,7 @@ import { annotationGeorefFor, streamedAnnotationGeoref } from './annotate/pickGe
 import type { SavedCameraState } from './annotate/types';
 import { LiveProbe } from './LiveProbe';
 import { downsampleToBudget } from '../process/voxelDownsample';
-import { staticPickInfo, streamingPickInfo } from './pickPointInfo';
+import { staticFieldsRequest, staticPickInfo, streamingFieldsRequest, streamingPickInfo } from './pickPointInfo';
 import {
   applySelectionHighlight,
   bindOrganizedRangeLink,
@@ -927,7 +927,7 @@ export class Viewer {
             returnCount: e.cloud.returnCount,
             pointSourceId: e.cloud.pointSourceId,
             gpsTime: e.cloud.gpsTime,
-            normals: e.cloud.normals,
+            normals: e.cloud.normals, attributeInvalid: e.cloud.attributeInvalid,
             classificationFlags: e.cloud.classificationFlags,
           },
           bounds: null, truncation: e.cloud.metadata?.truncation ?? null, pointFormat: e.cloud.metadata?.pointFormat, reductionSource: e.cloud, classes: seamClassesOf(e.cloud, this._classEpochs.current(cloudId)),
@@ -944,7 +944,7 @@ export class Viewer {
       worldUp: (): Vec3 => this._measure.worldUp, // the scene's, or the measurement's own layer's while it samples
       streamingCoverage: () => this._streamingCoverage(), streamingPointFormat: () => this._streaming?.cloud.pointFormat, streamingSourceId: () => (this._streaming ? `${STREAMING_SOURCE_ID}:${this._streaming.cloud.name}` : STREAMING_SOURCE_ID),
     });
-    this._measure.setProfileSampler((a, b, opts) => this.profileSeam.sampleSeries(a, b, opts)); this._measure.profileChartRefusal = () => sharedDatumRefusal(this._clouds.values());
+    this._measure.setProfileSampler((a, b, opts) => this.profileSeam.sampleSeries(a, b, opts)); this._measure.profileChartRefusal = () => sharedDatumRefusal(this._clouds.values()); this._measure.heldFileRead = () => this.profileSeam.fileRead()?.record ?? null;
     // Volume sampler: visible, unlocked clouds plus resident streaming nodes,
     // with their flags and classes so Withheld and noise points stay out.
     // `up` is the measurement's own layer up, matching `autoReferenceZ` (v0.4.4 B1).
@@ -1547,6 +1547,9 @@ export class Viewer {
 
   /** Optional point channels the resident streaming meshes uploaded, so a memory readout prices a point by what it carries. */
   get streamingUploadedAttributes(): { classification: boolean; intensity: boolean } { return this._streaming?.renderer.uploadedAttributes ?? { classification: false, intensity: false }; }
+
+  /** Which colour ranges a resident streaming node has measured values for, or null with no stream. */
+  get streamingRangesSeeded(): StreamingSession['renderer']['colorRangesSeeded'] | null { return this._streaming?.renderer.colorRangesSeeded ?? null; }
 
   /** The streaming scheduler, or null — for the streaming panel and diagnostics. */
   get streamingScheduler(): StreamingScheduler | null { return this._streaming?.scheduler ?? null; }
@@ -2837,9 +2840,7 @@ export class Viewer {
    * the elevation-filter control. Streaming falls back to the header data
    * bounds. Null when nothing is loaded. Logic lives in {@link buildColorLegend}.
    */
-  elevationExtent(): { min: number; max: number } | null {
-    return this._colorLegend.elevationExtent();
-  }
+  elevationExtent(): { min: number; max: number } | null { return this._colorLegend.elevationExtent(); }
 
   /**
    * Set the intensity filter window in raw intensity units, or clear it with
@@ -2865,9 +2866,7 @@ export class Viewer {
    * The scene-wide intensity-filter extent over the visible layers with intensity
    * (streaming: resident chunks); null when none. See {@link buildColorLegend}.
    */
-  intensityExtent(): IntensityExtent | null {
-    return this._colorLegend.intensityExtent();
-  }
+  intensityExtent(): IntensityExtent | null { return this._colorLegend.intensityExtent(); }
 
   /**
    * The resident nodes an export would actually write: the deterministic leaf
@@ -3089,22 +3088,19 @@ export class Viewer {
 
   /**
    * Restore a {@link getCameraState} capture, centred (no lens shift): mode
-   * first, projection last. A legacy `fov ≈ 2` (old near-ortho lens) restores
-   * as orthographic; a real perspective fov is clamped and applied.
+   * first, projection last. A legacy `fov ≈ 2` (old near-ortho lens) with no
+   * projection restores as orthographic; any other lens is applied in both projections.
    */
   applyCameraState(state: SavedCameraState): void {
     this._setLensShift(null);
     if (state.mode && state.mode !== this._nav.mode) this._nav.setMode(state.mode);
-    const ortho = state.projection === 'orthographic'
-      || projectionFromLegacyFov(state.fov, 2) === 'orthographic';
-    // A non-ortho saved fov is a genuine perspective lens. Clamp it to a sane
-    // range — a share/session file could carry a non-finite or extreme value.
-    if (!ortho && state.fov != null) {
-      const fov = Math.min(120, Math.max(10, Number.isFinite(state.fov) ? state.fov : DEFAULT_FOV));
-      if (this._camera.fov !== fov) {
-        this._camera.fov = fov;
-        this._camera.updateProjectionMatrix();
-      }
+    const ortho = isParallel(state);
+    // The orthographic follower takes its height from the perspective lens, so
+    // both projections restore it. A file could carry an extreme value: clamped.
+    const fov = storedLensFov(state, DEFAULT_FOV);
+    if (fov !== null && this._camera.fov !== fov) {
+      this._camera.fov = fov;
+      this._camera.updateProjectionMatrix();
     }
     this._nav.applyPose({ position: state.position, target: state.target });
     this.setOrthographic(ortho);
@@ -3893,7 +3889,7 @@ export class Viewer {
    * with this exact camera, serialised to a self-styled SVG, rasterised and
    * drawn on top — so markers land precisely where they sit in the live view.
    *
-   * The pipeline itself lives in `snapshot.ts` behind a structural
+   * The pipeline lives in `snapshot.ts` behind a structural
    * {@link SnapshotHost}; this method only binds the Viewer's own state to it.
    */
   async snapshot(options?: SnapshotOptions): Promise<Blob> {
@@ -3920,9 +3916,9 @@ export class Viewer {
         this._measure.render(this._activeCamera() as THREE.PerspectiveCamera, this._canvas);
         return this._measure.overlaySVG();
       },
-      annotationsOverlaySVG: () => {
+      annotationsOverlaySVG: (ids) => {
         this._annotate.render(this._activeCamera() as THREE.PerspectiveCamera, this._canvas);
-        return this._annotate.markerSVG();
+        return this._annotate.markerSVG(ids);
       },
       inspectorOverlaySVG: () => {
         this._inspect.render();
@@ -5147,7 +5143,7 @@ export class Viewer {
     const hit = this._pickDetailed(ndcX, ndcY);
     if (hit) {
       const info = this._infoForHit(hit);
-      this._inspect.showPoint(info, hit.point);
+      this._inspect.showPoint(info, hit.point, false, staticFieldsRequest(hit.cloud, hit.index, () => [...this._clouds.values()].some((e) => e.cloud === hit.cloud)));
       // Publish the inspected record as an IDENTITY, never a coordinate.
       this._organized.publishPick(info.layerId, info.index);
       return;
@@ -5155,7 +5151,7 @@ export class Viewer {
     // Fall back to the resident streaming nodes — COPC point inspection.
     const streamHit = this._pickStreamingDetailed(ndcX, ndcY);
     if (streamHit) {
-      this._inspect.showPoint(this._infoForStreamingHit(streamHit), streamHit.point);
+      this._inspect.showPoint(this._infoForStreamingHit(streamHit), streamHit.point, false, streamingFieldsRequest(() => this._streaming, this._streamingPickData.values(), streamHit));
       this._organized.publishPick(undefined, 0);
       return;
     }

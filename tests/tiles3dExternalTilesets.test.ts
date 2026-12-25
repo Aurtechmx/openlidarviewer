@@ -112,6 +112,114 @@ describe('expandExternalTilesets', () => {
     ]);
   });
 
+  it('requests each tile from the folder of the document that names it', async () => {
+    const split = (uri: string, more: object = {}): object => ({
+      asset: { version: '1.1' },
+      geometricError: 50,
+      root: {
+        boundingVolume: BOX, geometricError: 10, refine: 'ADD', content: { uri },
+        children: [{ boundingVolume: BOX, geometricError: 0, contents: [{ uri: '../shared/s.pnts' }, { url: 'c1.pnts?v=2' }] }],
+        ...more,
+      },
+    });
+    const { run } = expanderOver({
+      'https://tiles.example.com/city/A/tileset.json': split('r.pnts'),
+      'https://tiles.example.com/city/B/tileset.json': split('r.pnts', { children: [] }),
+    });
+    const child = (uri: string): object => ({ boundingVolume: BOX, geometricError: 20, content: { uri } });
+    const out = await run({
+      boundingVolume: BOX, geometricError: 50, refine: 'ADD', content: { uri: 'r.pnts' },
+      children: [child('A/tileset.json'), child('B/tileset.json')],
+    });
+    const nodes = tilesetNodes(parseTileset(out), undefined, ENTRY);
+    expect(nodes.skipped).toEqual([]);
+    expect([...nodes.contentUri.values()]).toEqual([
+      'https://tiles.example.com/city/r.pnts',
+      'https://tiles.example.com/city/A/r.pnts',
+      'https://tiles.example.com/city/shared/s.pnts',
+      'https://tiles.example.com/city/A/c1.pnts?v=2',
+      'https://tiles.example.com/city/B/r.pnts',
+    ]);
+  });
+
+  it('keeps a point content beside a further reference in a document in a subfolder', async () => {
+    const { run } = expanderOver({
+      'https://tiles.example.com/city/A/tileset.json': {
+        asset: { version: '1.1' }, geometricError: 50,
+        root: { boundingVolume: BOX, geometricError: 10, refine: 'ADD', contents: [{ uri: 'r.pnts' }, { uri: 'deep/b.json' }] },
+      },
+      'https://tiles.example.com/city/A/deep/b.json': externalDoc('r.pnts'),
+    });
+    const out = await run({ boundingVolume: BOX, geometricError: 50, refine: 'ADD', content: { uri: 'A/tileset.json' } });
+    const nodes = tilesetNodes(parseTileset(out), undefined, ENTRY);
+    expect(nodes.skipped).toEqual([]);
+    expect([...nodes.contentUri.values()]).toEqual(['https://tiles.example.com/city/A/r.pnts', 'https://tiles.example.com/city/A/deep/r.pnts']);
+  });
+
+  it('follows a reference from one subfolder to another, and refuses one above the entry folder', async () => {
+    const doc = (uri: string): object => ({
+      asset: { version: '1.1' }, geometricError: 50,
+      root: { boundingVolume: BOX, geometricError: 10, refine: 'ADD', content: { uri } },
+    });
+    const { run, fetched } = expanderOver({
+      'https://tiles.example.com/city/A/tileset.json': doc('../B/tileset.json'),
+      'https://tiles.example.com/city/B/tileset.json': externalDoc('r.pnts'),
+      'https://tiles.example.com/city/C/tileset.json': doc('../../D/tileset.json'),
+    });
+    const root = (uri: string): object => ({ boundingVolume: BOX, geometricError: 50, refine: 'ADD', content: { uri } });
+    const nodes = tilesetNodes(parseTileset(await run(root('A/tileset.json'))), undefined, ENTRY);
+    expect([...nodes.contentUri.values()]).toEqual(['https://tiles.example.com/city/B/r.pnts']);
+    await expect(run(root('C/tileset.json'))).rejects.toThrow(/escapes the tileset directory/);
+    expect(fetched).toEqual(['A', 'B', 'C'].map((f) => `https://tiles.example.com/city/${f}/tileset.json`));
+  });
+
+  it('follows each reference of a tile whose address has a space at its end', async () => {
+    const { run, fetched } = expanderOver({
+      'https://tiles.example.com/city/A/tileset.json': {
+        asset: { version: '1.1' }, geometricError: 50,
+        root: { boundingVolume: BOX, geometricError: 10, refine: 'ADD', contents: [{ uri: 'x.json ' }, { uri: 'y.json' }] },
+      },
+      'https://tiles.example.com/city/A/x.json': externalDoc('x.pnts'),
+      'https://tiles.example.com/city/A/y.json': externalDoc('y.pnts'),
+    });
+    await run({ boundingVolume: BOX, geometricError: 50, refine: 'ADD', content: { uri: 'A/tileset.json' } });
+    expect(fetched).toEqual(['tileset', 'x', 'y'].map((f) => `https://tiles.example.com/city/A/${f}.json`));
+  });
+
+  it('keeps the query of the entry address on a tile of a document in a subfolder', async () => {
+    const entryUrl = `${ENTRY}?token=T1`;
+    const out = await expandExternalTilesets(
+      { asset: { version: '1.1' }, geometricError: 100, root: { boundingVolume: BOX, geometricError: 50, refine: 'ADD', content: { uri: 'A/tileset.json' } } },
+      { entryUrl, fetchTilesetJson: async () => JSON.stringify(externalDoc('r.pnts')), fetchSubtreeBytes: async () => new ArrayBuffer(0) },
+    );
+    const nodes = tilesetNodes(parseTileset(out), undefined, entryUrl);
+    expect([...nodes.contentUri.values()]).toEqual(['https://tiles.example.com/city/A/r.pnts?token=T1']);
+  });
+
+  it('reads a path that is not a plain relative one from the same address', async () => {
+    const { run } = expanderOver({
+      'https://tiles.example.com/city/x:1/a.json': externalDoc('r.pnts'),
+      'https://tiles.example.com/city//b.json': externalDoc('r.pnts'),
+    });
+    const child = (uri: string): object => ({ boundingVolume: BOX, geometricError: 20, content: { uri } });
+    const out = await run({ boundingVolume: BOX, geometricError: 50, refine: 'ADD', children: [child('./x:1/a.json'), child('.//b.json')] });
+    expect([...tilesetNodes(parseTileset(out), undefined, ENTRY).contentUri.values()]).toEqual([
+      'https://tiles.example.com/city/x:1/r.pnts',
+      'https://tiles.example.com/city//r.pnts',
+    ]);
+  });
+
+  it.each([
+    ['another host', 'https://attacker.example.net/r.pnts', /outside the tileset's own host/],
+    ['a folder above the entry', '../../r.pnts', /escapes the tileset directory/],
+  ])('still skips a tile of a document in a subfolder that points to %s', async (_what, uri, reason) => {
+    const { run } = expanderOver({ 'https://tiles.example.com/city/A/tileset.json': externalDoc(uri) });
+    const out = await run({ boundingVolume: BOX, geometricError: 50, refine: 'ADD', content: { uri: 'A/tileset.json' } });
+    const nodes = tilesetNodes(parseTileset(out), undefined, ENTRY);
+    expect(nodes.records).toEqual([]);
+    expect(nodes.skipped).toEqual([expect.stringMatching(reason)]);
+  });
+
   it.each([
     ['references itself', { boundingVolume: BOX, geometricError: 10, refine: 'ADD', content: { uri: 'a.json?key=SECRET9' } }],
     ['declares no root tile', undefined],

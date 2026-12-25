@@ -105,7 +105,7 @@ import { overlayRegistry } from './overlayRegistry';
 import { onTerrainSurfacesChanged } from './results/resultSignals';
 import { CONTOUR_LAYER_DEFAULTS } from '../model/contourLayerStyle';
 import { TerrainRequests, type TerrainRequest } from './terrainRequests';
-import { recordAreaRun, type AreaRunFacts } from '../terrain/export/areaRunFacts';
+import { recordAreaRun, type AreaReread, type AreaRunFacts } from '../terrain/export/areaRunFacts';
 import type { PrecisionPermit } from '../geo/inMemoryPrecision';
 import type { TerrainWithheldOutcome } from '../render/terrainStreamSample';
 import { chunkFailureText, classifyLoadError, OFFLINE_CHUNK_MESSAGE } from './staleChunkReload';
@@ -416,8 +416,8 @@ export interface AreaTerrainRun {
   readonly signal: AbortSignal;
   /** The request the click made; absent for a caller that takes its place here. */
   readonly request?: TerrainRequest;
-  /** Reads the same points again for the sensitivity runs, or throws when they differ. */
-  readonly reread?: (signal?: AbortSignal) => Promise<Float32Array>;
+  /** Reads the same points again for the sensitivity runs and a review package, or throws when they differ. */
+  readonly reread?: AreaReread;
   /** What the exported receipt states about this run. */
   readonly receipt?: AreaRunFacts;
   /** The clip box the area was read from ({@link terrainClipKey}); absent for a drawn polygon. */
@@ -1175,13 +1175,13 @@ export function createTerrainAnalysisRunner(
   async function areaCore(area: AreaTerrainRun, compute: ComputeCoreAsyncFn): Promise<TerrainCore> {
     const { registerCoreInputs, recordDtmRebuild } = await loadTerrainCoreCache();
     const core = await compute(area.xyz, area.coreParams);
-    recordAreaRun(core.dtm, area.receipt);
     const { coreParams, reread } = area;
+    recordAreaRun(core.dtm, area.receipt, reread);
     if (reread) {
       recordDtmRebuild(core.dtm, {
         params: coreParams,
         prepare: async (signal) => {
-          const xyz = await reread(signal);
+          const { xyz } = await reread(signal);
           const apart = await loadComputeTerrainCoreAsync();
           return async (params, s) => (await apart.computeTerrainCoreApart(xyz, params, s)).dtm;
         },

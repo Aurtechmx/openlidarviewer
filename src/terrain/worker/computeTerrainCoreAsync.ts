@@ -193,16 +193,18 @@ async function getSharedClient(): Promise<TerrainCoreClientLike> {
 
 /**
  * Compute a terrain core in a worker of its own. Aborting it ends that worker
- * and leaves the shared one, and any analysis on it, alone.
+ * and leaves the shared one, and any analysis on it, alone. `limits` bounds the
+ * main-thread fallback, as for {@link computeTerrainCoreAsync}.
  */
 export async function computeTerrainCoreApart(
   positions: Float32Array,
   coreParams: TerrainCoreParams,
   signal?: AbortSignal,
+  limits?: TerrainFallbackLimits,
 ): Promise<TerrainCore> {
   const client: TerrainCoreClientLike & { dispose?(): void } = await (clientFactory ?? defaultClientFactory)();
   try {
-    return await computeTerrainCoreAsync(positions, positions.length / 3, coreParams, coreParams.classification, signal, client);
+    return await computeTerrainCoreAsync(positions, positions.length / 3, coreParams, coreParams.classification, signal, client, limits);
   } finally {
     client.dispose?.();
   }

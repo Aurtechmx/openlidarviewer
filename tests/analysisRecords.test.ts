@@ -37,7 +37,7 @@ describe('writing and reading a record', () => {
     expect(() => analysisRecordFile({ ...zoneRecord(), parametersSha256: 'x' })).toThrow(/parametersSha256/);
   });
 
-  it.each([['', 'Users', 'me', 'scan.laz'].join('/'), 'file:///scan.laz', 'C:\\data\\scan.laz', '\\\\server\\share\\scan.laz', 'https://h.test/a.laz?sig=1', 'https://u:p@h.test/a.laz'])('refuses to write %s in any text', (text) => {
+  it.each([['', 'Users', 'me', 'scan.laz'].join('/'), 'file:///scan.laz', 'C:\\data\\scan.laz', '\\\\server\\share\\scan.laz', 'https://h.test/a.laz?sig=1', 'https://u:p@h.example/a.laz'])('refuses to write %s in any text', (text) => {
     expect(() => analysisRecordFile({ ...checkpointRecord(), warnings: [`From ${text}`] })).toThrow('holds a local path or a private web address');
   });
 

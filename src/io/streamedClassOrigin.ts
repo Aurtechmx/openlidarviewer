@@ -16,9 +16,13 @@
  *     producer's, as they do on a whole-file load;
  *   - undefined when the block could not be read: nothing is stated.
  *
+ * The step of the source's coordinates an OpenLiDARViewer file states is read
+ * from the same block (`statedSourceStep.ts`).
+ *
  * Pure: no DOM; bytes arrive through the injected reader.
  */
-import { OLV_SYSTEM_IDENTIFIER, readOlvDeclaration, type OlvClassOrigin } from './olvDeclaration';
+import { OLV_SYSTEM_IDENTIFIER, readOlvDeclaration, readOlvProvenanceText, type OlvClassOrigin } from './olvDeclaration';
+import { statedSteps, type StatedStep } from './statedSourceStep';
 
 /** Reads `length` bytes at `offset` of the file. */
 export type ByteRangeReader = (offset: number, length: number) => Promise<ArrayBuffer>;
@@ -46,16 +50,10 @@ function systemIdentifier(view: DataView): string {
   return s.trim();
 }
 
-/**
- * The class origin a streamed file declares: see the module note for null and
- * undefined. `head` is the start of the file the caller already read, when it
- * holds one; otherwise the public header is read first.
- */
-export async function readStreamedClassOrigin(
-  read: ByteRangeReader,
-  fileBytes: number,
-  head?: ArrayBuffer,
-): Promise<OlvClassOrigin | null | undefined> {
+/** The head of an OpenLiDARViewer LAS up to its point data; null for another writer's file, undefined when unread. */
+interface OlvHead { readonly block: ArrayBuffer; readonly headerSize: number; readonly vlrCount: number }
+
+async function readOlvHead(read: ByteRangeReader, fileBytes: number, head?: ArrayBuffer): Promise<OlvHead | null | undefined> {
   let block: ArrayBuffer;
   try {
     block = head ?? await read(0, Math.min(fileBytes, HEADER_BYTES));
@@ -77,5 +75,26 @@ export async function readStreamedClassOrigin(
     }
     if (block.byteLength < blockEnd) return undefined;
   }
-  return readOlvDeclaration(block, headerSize, vlrCount, OLV_SYSTEM_IDENTIFIER)?.classOrigin ?? null;
+  return { block, headerSize, vlrCount };
+}
+
+/**
+ * The class origin a streamed file declares: see the module note for null and
+ * undefined. `head` is the start of the file the caller already read, when it
+ * holds one; otherwise the public header is read first.
+ */
+export async function readStreamedClassOrigin(
+  read: ByteRangeReader,
+  fileBytes: number,
+  head?: ArrayBuffer,
+): Promise<OlvClassOrigin | null | undefined> {
+  const olv = await readOlvHead(read, fileBytes, head);
+  return olv ? readOlvDeclaration(olv.block, olv.headerSize, olv.vlrCount, OLV_SYSTEM_IDENTIFIER)?.classOrigin ?? null : olv;
+}
+
+/** What a streamed file states about the step of its source's coordinates; empty when it states nothing or was not read. */
+export async function readStreamedStatedSteps(read: ByteRangeReader, fileBytes: number): Promise<readonly StatedStep[]> {
+  const olv = await readOlvHead(read, fileBytes);
+  const text = olv ? readOlvProvenanceText(olv.block, olv.headerSize, olv.vlrCount, OLV_SYSTEM_IDENTIFIER) : null;
+  return text ? statedSteps(text.split('\n')) : [];
 }

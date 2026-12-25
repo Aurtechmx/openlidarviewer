@@ -220,7 +220,7 @@ export function openTileIndexDialog(d: TileIndexDialogDeps): TileIndexDialogHand
   const detail = el('section', { className: 'olv-ti-detail', ariaLabel: 'Selected tile' }, [detailTitle, facts, notes, linkFile]);
 
   const result = el('div', { className: 'olv-ti-result' }, [totals, mapBox, list, detail]);
-  const intro = text('An index (.vpc) lists the tiles of one survey. Choose it with its LAS, LAZ or COPC files, or choose the folder that holds them. Only the headers are read, on this device, and the links last until this page closes.');
+  const intro = text('An index (.vpc) lists the tiles of one survey. Choose it with its LAS, LAZ or COPC files, or choose the folder that holds them. The headers are read on this device, and the links last until this page closes. A file is read whole only to compare two files with the same name, size, time, point count and bounds.');
   const body = el('div', { className: 'olv-ti' }, [
     intro,
     el('div', { className: 'olv-ti-actions' }, [chooseFiles, chooseFolder, run]),
@@ -349,12 +349,12 @@ export function openTileIndexDialog(d: TileIndexDialogDeps): TileIndexDialogHand
     const sentence = v.status || 'No index chosen.';
     if (status.textContent !== sentence) status.textContent = sentence;
     progress.textContent = v.checking ? `Headers read: ${n(v.checking.done)} of ${n(v.checking.total)}.` : '';
-    progress.hidden = !v.checking;
+    progress.hidden = !v.checking || v.checking.total === 0;
     const waiting = report !== null && report.pending > 0;
     run.hidden = report === null;
     const [idleText, idleTitle] = waiting ? ['Read the rest', 'Read the headers that are not read yet'] : ['Check again', 'Read every header again'];
     run.textContent = v.checking ? 'Stop reading' : idleText;
-    run.title = v.checking ? 'Stop reading headers' : idleTitle;
+    run.title = v.checking ? 'Stop reading files' : idleTitle;
     result.hidden = report === null;
     intro.hidden = report !== null;
     if (report && v.indexName !== indexShown) {

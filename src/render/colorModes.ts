@@ -13,7 +13,7 @@
  */
 
 import { clamp, clamp01 } from '../numeric';
-import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, type PointCloud } from '../model/PointCloud';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID, measuredTimeAt, type PointCloud } from '../model/PointCloud';
 import { sourcePositions } from '../model/pointFrames';
 import { densityForChunk, densityCellSizeFor } from './densityColors';
 import { computeElevationRange, computeScalarRange } from './elevationRange';
@@ -799,21 +799,10 @@ export function intensityWindow(
   count: number,
   invalid?: ArrayLike<number>,
 ): { min: number; max: number; sampleCount: number; fullRange?: true } {
-  let values: ArrayLike<number> = intensity;
-  if (invalid) {
-    let masked: Float32Array | null = null;
-    for (let i = 0; i < count; i++) {
-      if ((invalid[i] & ATTR_INTENSITY_INVALID) === 0) continue;
-      if (!masked) {
-        masked = new Float32Array(count);
-        for (let j = 0; j < count; j++) masked[j] = intensity[j];
-      }
-      masked[i] = Number.NaN; // the core skips non-finite values
-    }
-    if (masked) values = masked;
-  }
-  const r = computeScalarRange(values, {
+  const r = computeScalarRange(intensity, {
     count,
+    invalid,
+    invalidBit: ATTR_INTENSITY_INVALID,
     lowerPercentile: INTENSITY_PERCENTILE_TRIM,
     upperPercentile: 100 - INTENSITY_PERCENTILE_TRIM,
   });
@@ -822,6 +811,37 @@ export function intensityWindow(
     return { min: r.trueMin, max: r.trueMax, sampleCount: r.sampleCount, fullRange: true };
   }
   return { min: r.min, max: r.max, sampleCount: r.sampleCount };
+}
+
+/**
+ * The GPS-time window: p5 to p95 of the measured times, or null when no point
+ * has one. Flagged and non-finite times are left out; a real zero is kept.
+ */
+export function gpsTimeWindow(
+  gpsTime: ArrayLike<number>,
+  count: number,
+  invalid?: ArrayLike<number>,
+): { min: number; max: number } | null {
+  const r = computeScalarRange(gpsTime, { count, invalid, invalidBit: ATTR_TIME_INVALID });
+  return r.sampleCount === 0 ? null : { min: r.min, max: r.max };
+}
+
+/**
+ * Colour `count` points by GPS time over `[min, max]`. A point without a
+ * measured time takes the neutral grey, never an end of the ramp.
+ */
+export function colorByGpsTime(
+  gpsTime: ArrayLike<number>,
+  count: number,
+  min: number,
+  max: number,
+  invalid?: ArrayLike<number>,
+): Uint8Array {
+  const out = colorByScalar(gpsTime, count, min, max);
+  for (let i = 0; i < count; i++) {
+    if (measuredTimeAt(gpsTime, invalid, i) === undefined) out.fill(UNSTATED_COLOUR_GREY, i * 3, i * 3 + 3);
+  }
+  return out;
 }
 
 /**
@@ -836,7 +856,8 @@ export function intensityWindow(
  * the categorical / vector modes (rgb, classification, normal), density
  * (per-chunk normalised — no global window), the analysis-gated overlays
  * (coverage / confidence — bucketed, their legend lives in the Analyse
- * panel), and any scalar mode whose attribute the cloud does not carry.
+ * panel), any scalar mode whose attribute the cloud does not carry, and
+ * intensity or GPS time when no point has a measured value.
  */
 export function rampRangeForMode(
   mode: ColorMode,
@@ -848,13 +869,13 @@ export function rampRangeForMode(
     case 'intensity': {
       // Percentile-clipped (p2–p98) — see intensityWindow.
       if (!cloud.intensity) return null;
-      return intensityWindow(cloud.intensity, n, cloud.attributeInvalid);
+      const w = intensityWindow(cloud.intensity, n, cloud.attributeInvalid);
+      return w.sampleCount === 0 ? null : w;
     }
     case 'gpsTime': {
       // Percentile-clipped (default p5–p95) — see the gpsTime case below.
       if (!cloud.gpsTime) return null;
-      const r = computeScalarRange(cloud.gpsTime, { count: n });
-      return { min: r.min, max: r.max };
+      return gpsTimeWindow(cloud.gpsTime, n, cloud.attributeInvalid);
     }
     case 'returnNumber': {
       // Raw finite min/max, DELIBERATELY unclipped — see the case below.
@@ -946,8 +967,9 @@ export function colorForMode(
       }
       // Range through the shared legend seam (the p2–p98 window) so the
       // colorbar labels exactly the window these greys normalise against.
-      const { min, max } = mustRampRange(rampRangeForMode('intensity', cloud, opts), 'intensity');
-      return maskInvalid(colorByIntensity(cloud.intensity, n, min, max), cloud.attributeInvalid, ATTR_INTENSITY_INVALID);
+      const window = rampRangeForMode('intensity', cloud, opts);
+      if (!window) return new Uint8Array(n * 3).fill(UNSTATED_COLOUR_GREY); // no measured value
+      return maskInvalid(colorByIntensity(cloud.intensity, n, window.min, window.max), cloud.attributeInvalid, ATTR_INTENSITY_INVALID);
     }
 
     // ── gpsTime (continuous scalar, Cividis ramp) ─────────────────────────────
@@ -961,11 +983,12 @@ export function colorForMode(
       // information — and a raw min/max would let one garbage timestamp (an
       // epoch-zero record from a malformed writer) compress the whole flight
       // line into a single colour stop, the exact failure the elevation ramp
-      // already guards against. The core also skips non-finite values, so a
-      // NaN timestamp cannot poison the range. Routed through the shared
+      // already guards against. The core also skips flagged and non-finite
+      // values, so neither can move the range. Routed through the shared
       // legend seam so the colorbar labels this exact clipped window.
-      const range = mustRampRange(rampRangeForMode('gpsTime', cloud, opts), 'gpsTime');
-      return colorByScalar(cloud.gpsTime, n, range.min, range.max);
+      const range = rampRangeForMode('gpsTime', cloud, opts);
+      if (!range) return new Uint8Array(n * 3).fill(UNSTATED_COLOUR_GREY); // no measured time
+      return colorByGpsTime(cloud.gpsTime, n, range.min, range.max, cloud.attributeInvalid);
     }
 
     // ── returnNumber (ordered scalar, Cividis ramp) ───────────────────────────

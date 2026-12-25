@@ -47,7 +47,9 @@
  */
 
 import { sha256Hex } from '../../terrain/export/sha256';
-import { dtmProductDigest } from '../../science/dtmProductDigest';
+import { dtmProductDigestSteps } from '../../science/dtmProductDigest';
+import { bytesDigestSteps, float32DigestSteps } from '../../science/hashSteps';
+import { runSteps, type Steps } from '../simulationSteps';
 import { GEOGRAPHIC_DEGREE_MODEL } from '../../terrain/ground/horizontalScale';
 import { methodRef } from '../../science/methodRegistry';
 import type { AboveGroundSurface, HorizontalScale } from './dtmTerrainAccessGrid';
@@ -87,14 +89,7 @@ export interface TerrainAccessDigestInput {
   readonly evidenceGapPolicy: EvidenceGapPolicy;
 }
 
-function float32Digest(values: ArrayLike<number>): string {
-  const bytes = new Uint8Array(values.length * 4);
-  const view = new DataView(bytes.buffer);
-  for (let i = 0; i < values.length; i++) view.setFloat32(i * 4, values[i], true);
-  return sha256Hex(bytes);
-}
-
-function surfaceIdentity(dtm: DtmGrid, dsm: AboveGroundSurface | null): Record<string, unknown> | null {
+function* surfaceIdentitySteps(dtm: DtmGrid, dsm: AboveGroundSurface | null): Steps<Record<string, unknown> | null> {
   if (!dsm) return null;
   const basis = aboveGroundBasisOf(dtm, dsm);
   return {
@@ -120,19 +115,30 @@ function surfaceIdentity(dtm: DtmGrid, dsm: AboveGroundSurface | null): Record<s
       noiseExcluded: basis.noiseExcluded,
       withheldExcluded: basis.withheldExcluded ?? null,
     },
-    zDigest: float32Digest(dsm.z),
-    coverageDigest: sha256Hex(dsm.coverage),
+    zDigest: yield* float32DigestSteps(dsm.z),
+    coverageDigest: yield* bytesDigestSteps(dsm.coverage),
   };
 }
 
 /** SHA-256 (lowercase hex) over every input a Terrain Access run reads; see the module doc. */
 export function terrainAccessSimulationInputDigest(input: TerrainAccessDigestInput): string {
+  return runSteps(terrainAccessSimulationInputDigestSteps(input));
+}
+
+/**
+ * {@link terrainAccessSimulationInputDigest} in bounded steps. `surfaceDigest`
+ * is the `dtmProductDigest` of `input.dtm` when the caller has just taken it.
+ */
+export function* terrainAccessSimulationInputDigestSteps(
+  input: TerrainAccessDigestInput,
+  surfaceDigest?: string,
+): Steps<string> {
   const { dtm, scale, dsm, roi, evidenceGapPolicy } = input;
   // A fixed literal, so JSON.stringify's insertion order is the canonical order.
   const header = JSON.stringify({
     scheme: TERRAIN_ACCESS_INPUT_DIGEST_SCHEME,
-    surfaceDigest: dtmProductDigest(dtm),
-    confidenceDigest: float32Digest(dtm.confidence),
+    surfaceDigest: surfaceDigest ?? (yield* dtmProductDigestSteps(dtm)),
+    confidenceDigest: yield* float32DigestSteps(dtm.confidence),
     verticalUnitToMetres: dtm.verticalUnitToMetres ?? null,
     horizontalScale: {
       isGeographic: scale.isGeographic,
@@ -141,8 +147,8 @@ export function terrainAccessSimulationInputDigest(input: TerrainAccessDigestInp
       unitToMetres: scale.unitToMetres,
       resolved: scale.resolved,
     },
-    roiDigest: roi ? sha256Hex(roi) : null,
-    aboveGround: surfaceIdentity(dtm, dsm),
+    roiDigest: roi ? yield* bytesDigestSteps(roi) : null,
+    aboveGround: yield* surfaceIdentitySteps(dtm, dsm),
     evidenceGapPolicy,
     methods: TERRAIN_ACCESS_METHODS.map((id) => {
       const ref = methodRef(id);
@@ -191,17 +197,22 @@ function canonicalJson(value: unknown): string {
  * grid, features, eligibility and traversability map, so a run may reuse the
  * preview's instead of building them again.
  */
-export function terrainAccessPreparationDigest(
+export function terrainAccessPreparationDigest(...args: Parameters<typeof terrainAccessPreparationDigestSteps>): string {
+  return runSteps(terrainAccessPreparationDigestSteps(...args));
+}
+
+/** {@link terrainAccessPreparationDigest} in bounded steps. */
+export function* terrainAccessPreparationDigestSteps(
   dtm: DtmGrid,
   scale: HorizontalScale,
   profile: TerrainAccessProfile,
   params: TerrainAccessPreparationParams,
-): string {
+): Steps<string> {
   const dsm = params.dsm ?? null;
   const roi = params.roi ?? null;
   const body = canonicalJson({
     scheme: TERRAIN_ACCESS_PREPARATION_SCHEME,
-    input: terrainAccessSimulationInputDigest({
+    input: yield* terrainAccessSimulationInputDigestSteps({
       dtm, scale, dsm, roi, evidenceGapPolicy: resolveEvidenceGapPolicy(profile),
     }),
     profile,

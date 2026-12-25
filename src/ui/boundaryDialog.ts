@@ -38,6 +38,8 @@ export interface BoundaryPreview {
   readonly facts: ReadonlyArray<readonly [label: string, value: string]>;
   /** Why this boundary cannot be run, or null. */
   readonly refusal: string | null;
+  /** Why a run may be refused once the points are read, or null. */
+  readonly caution?: string | null;
   /** Read and analyse. Settles once; aborting `signal` ends it as cancelled. */
   readonly run: (signal: AbortSignal, line: (text: string) => void) => Promise<BoundaryRunResult>;
 }
@@ -212,7 +214,8 @@ export function openBoundaryDialog(d: BoundaryDialogDeps): ModalHandle {
           drawFigure(p.figure, p.name),
           el('dl', { className: 'olv-boundary-facts' }, p.facts.flatMap(([label, value]) => [el('dt', { text: label }), el('dd', { text: value })])),
         );
-        status.textContent = p.refusal ?? `${p.name} is ready to run. Nothing has been read from the scan yet.`;
+        const ready = p.caution ? `${p.name} can be run. ${p.caution}` : `${p.name} is ready to run.`;
+        status.textContent = p.refusal ?? `${ready} Nothing has been read from the scan yet.`;
         sync();
       },
       () => { if (gen === generation) status.textContent = `${f.name} could not be read.`; },

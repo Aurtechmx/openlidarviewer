@@ -28,7 +28,7 @@ const cells = (csv: string): Record<string, string>[] => {
 };
 
 describe('checkpoint-v2.csv', () => {
-  it('keeps the 15 results columns and adds six after them', () => {
+  it('keeps the 16 results columns and adds six after them', () => {
     const c = compare();
     const legacy = checkpointResultsCsv(c.samples, c.summary, resultsCsvDecimals(0.15)).split('\n');
     const v2 = checkpointV2Csv(c).split('\n');

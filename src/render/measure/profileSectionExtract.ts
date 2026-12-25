@@ -32,6 +32,8 @@ import {
 } from './profileSectionBuilder';
 import { isWithheld } from '../../science/withheldPolicy';
 import { alignedFlags } from '../../science/withheldCounts';
+import { NON_GROUND_CLASSES } from '../../terrain/ground/classificationFilter';
+import { StationReadsBuilder, type ProfileStationReads } from './profileStationReads';
 
 /** An axis-aligned box in the project frame. */
 export interface ProfileSourceBounds {
@@ -71,6 +73,8 @@ export interface ExtractProfileSectionOptions {
   readonly chunkSize?: number;
   /** Consulted at each yield point. */
   readonly signal?: { readonly aborted: boolean };
+  /** Also hold what the stations were made from, as the sampler reads it. */
+  readonly stationReads?: boolean;
   /** Skip the bounds pre-test, for differential testing of that test. */
   readonly skipBoundsTest?: boolean;
 }
@@ -87,6 +91,8 @@ export interface ProfileSectionExtractResult {
   readonly withheldExcluded: number;
   /** True when every examined source carried an aligned flags channel. */
   readonly everySourceFlagged: boolean;
+  /** Present when the request asked for them. */
+  readonly stationReads?: ProfileStationReads;
 }
 
 const DEFAULT_CHUNK = 65536;
@@ -167,6 +173,8 @@ export function* extractProfileSectionChunks(
   let aborted = false;
   let withheld = 0;
   let everySourceFlagged = true;
+  const reads = opts.stationReads ? new StationReadsBuilder(frame) : null;
+  const drop = new Set<number>(NON_GROUND_CLASSES);
 
   for (const src of sources) {
     if (opts.signal?.aborted) {
@@ -183,18 +191,27 @@ export function* extractProfileSectionChunks(
     // its source point exactly.
     const flags = alignedFlags(src.channels?.classificationFlags, src.pointCount);
     if (!flags) everySourceFlagged = false;
+    const cls = src.channels?.classification?.length === src.pointCount ? src.channels.classification : null;
     for (let i = 0; i < src.pointCount; i++) {
-      if (flags && isWithheld(flags[i]!)) {
-        withheld++;
-      } else {
+      const held = flags !== undefined && isWithheld(flags[i]!);
+      if (held) withheld++;
+      if (!held || reads) {
         src.readProjectXYZ(i, xyz);
-        if (profileCorridorAccepts(frame, band, bandSq, xyz[0]!, xyz[1]!, xyz[2]!, scratch)) {
+        const x = xyz[0]!, y = xyz[1]!, z = xyz[2]!;
+        let inside = profileCorridorAccepts(frame, band, bandSq, x, y, z, scratch);
+        if (inside && !held) {
           builder.push(
             i,
             scratch[PROFILE_HIT_CHAINAGE]!,
             scratch[PROFILE_HIT_HEIGHT]!,
             scratch[PROFILE_HIT_LATERAL]!,
           );
+        }
+        if (reads) {
+          // The sampler tests the placed coordinate in float32.
+          const fx = Math.fround(x), fy = Math.fround(y), fz = Math.fround(z);
+          if (fx !== x || fy !== y || fz !== z) inside = profileCorridorAccepts(frame, band, bandSq, fx, fy, fz, scratch);
+          if (inside) reads.push(scratch[PROFILE_HIT_CHAINAGE]!, scratch[PROFILE_HIT_HEIGHT]!, held ? 'withheld' : cls && drop.has(cls[i]!) ? 'class' : null);
         }
       }
       examined++;
@@ -217,6 +234,7 @@ export function* extractProfileSectionChunks(
     examined,
     withheldExcluded: withheld,
     everySourceFlagged,
+    ...(reads ? { stationReads: reads.finish(everySourceFlagged) } : {}),
   };
 }
 

@@ -186,7 +186,7 @@ describe('decompressChunk — window view carries only the chunk, byte-identical
     const u8 = new Uint8Array(span);
     for (let i = 0; i < u8.length; i++) u8[i] = (i * 7 + 3) & 0xff;
     const rel = 100;
-    const len = 50;
+    const len = 60; // a PDRF 7 chunk of ten-byte records has at least 54
     const recordLength = 10;
     const pointCount = 2;
     const meta = copcMeta(recordLength, pointCount);

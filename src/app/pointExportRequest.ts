@@ -27,6 +27,7 @@ import type { PointCloud } from '../model/PointCloud';
 import type { ClipBox } from '../render/clip/clipBox';
 import type { loadExporters } from '../lazyChunks';
 import { geoContextForCloud } from './reportExport';
+import { noteMemoryCopyExport } from './memoryCopies';
 import { classesHandEdited } from '../export/fullResClassGuard';
 
 type Vec3 = readonly [number, number, number];
@@ -226,6 +227,7 @@ export async function writePointExport(
   const bytes = await m.exportCloudBytesWithDigests(r.cloud, r.format, r.isGeographic, { source: r.digestSource, crs: r.crs }, r.scope, r.handEdited);
   const name = m.pointExportFileName(r.base, r.cloud, r.format, r.scope);
   io.download(name, bytes, 'text/plain');
+  noteMemoryCopyExport(r.source, r.cloud.pointCount);
   if (r.format === 'csv') {
     const sidecar = await m.pointCsvProvenanceWithDigests(r.cloud, { source: r.digestSource, crs: r.crs }, r.scope, r.handEdited);
     io.download(`${name.replace(/\.csv$/, '')}.provenance.txt`, new TextEncoder().encode(sidecar), 'text/plain');

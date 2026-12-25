@@ -1,6 +1,6 @@
 /**
- * textVerticalUnit.ts: the `# vertical-unit:` header line of an OLV XYZ or
- * ASC export.
+ * textVerticalUnit.ts: the `# vertical-unit:` and `# horizontal-unit:` header
+ * lines of an OLV XYZ or ASC export.
  *
  * The line states the unit of the heights apart from any vertical CRS, so a
  * unit the source declared without a vertical datum (LAS VerticalUnitsGeoKey
@@ -23,6 +23,10 @@
  * header reads as a declared unit that cannot be read, so no height is
  * converted with a guessed unit.
  *
+ * The `# horizontal-unit:` line states the unit of local x and y, which no EPSG
+ * code carries. It is a unit only, never a georeference. It is written for
+ * metres, international feet and US survey feet, in the first three forms.
+ *
  * Pure data, no DOM.
  */
 
@@ -34,7 +38,9 @@ const NAMED: ReadonlyArray<{ readonly code: number; readonly toMetres: number; r
   { code: 9003, toMetres: UNIT_FACTORS.M_PER_US_FT, text: 'US survey foot (1200/3937 m)' },
 ];
 
-const LINE = /^#\s*vertical-unit:\s*(.*?)\s*$/;
+/** Read on a line with no space at its end. */
+const LINE = /^#\s*vertical-unit:\s*(?!\s)(.*)$/;
+const HORIZONTAL_LINE = /^#\s*horizontal-unit:\s*(?!\s)(.*)$/;
 const CODE = /^EPSG:(\d{4,5})(?:\s.*)?$/;
 const ASSUMED_SUFFIX = ', assumed from the source horizontal unit';
 const FACTOR = /^(\d+(?:\.\d+)?(?:e[+-]?\d+)?) m per unit$/i;
@@ -54,7 +60,8 @@ export function verticalUnitComment(toMetres: number | null | undefined, assumed
 
 /** Whether a `# vertical-unit:` line marks its unit as assumed from the source horizontal unit. */
 export function verticalUnitCommentAssumed(line: string): boolean {
-  return LINE.test(line) && line.trimEnd().endsWith(ASSUMED_SUFFIX);
+  const text = line.trimEnd();
+  return LINE.test(text) && text.endsWith(ASSUMED_SUFFIX);
 }
 
 /**
@@ -63,7 +70,7 @@ export function verticalUnitCommentAssumed(line: string): boolean {
  * Undefined when the line is not a vertical-unit line.
  */
 export function readVerticalUnitComment(line: string): number | undefined {
-  const m = LINE.exec(line);
+  const m = LINE.exec(line.trimEnd());
   if (!m) return undefined;
   const value = m[1]!.endsWith(ASSUMED_SUFFIX) ? m[1]!.slice(0, -ASSUMED_SUFFIX.length) : m[1]!;
   const code = CODE.exec(value);
@@ -71,4 +78,21 @@ export function readVerticalUnitComment(line: string): number | undefined {
   const factor = FACTOR.exec(value);
   const n = factor ? Number(factor[1]) : Number.NaN;
   return Number.isFinite(n) && n > 0 ? n : Number.NaN;
+}
+
+/** The header line for the unit of local x and y, given as metres per unit, or null when it is not one of the named units. */
+export function horizontalUnitComment(toMetres: number | null | undefined): string | null {
+  const named = toMetres == null ? undefined : NAMED.find((u) => Math.abs(u.toMetres - toMetres) < 1e-12);
+  return named ? `# horizontal-unit: EPSG:${named.code} ${named.text}` : null;
+}
+
+/**
+ * Metres per unit a `# horizontal-unit:` line states, or NaN for a value that
+ * cannot be read. Undefined when the line is not a horizontal-unit line.
+ */
+export function readHorizontalUnitComment(line: string): number | undefined {
+  const m = HORIZONTAL_LINE.exec(line.trimEnd());
+  if (!m) return undefined;
+  const code = CODE.exec(m[1]!);
+  return NAMED.find((u) => u.code === Number(code?.[1]))?.toMetres ?? Number.NaN;
 }

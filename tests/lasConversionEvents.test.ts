@@ -280,7 +280,7 @@ describe('the loss list beside the event list', () => {
     const note = 'ř'.repeat(40_000);
     const { result } = await toLegacy(LOSSY, { ...ALLOW_ALL, scopeNote: note, lossPolicy: {} });
     const { result: plain } = await toLegacy(LOSSY, { ...ALLOW_ALL, lossPolicy: {} });
-    expect(result.report.log.some((l) => l.message.includes('only the conversion events are recorded'))).toBe(true);
+    expect(result.report.log.some((l) => l.message.includes('only the conversion events, and the step of 32-bit source coordinates'))).toBe(true);
     expect(recordLines(result.file!.bytes).join('\n')).not.toContain('Scope');
     expect(result.report.losses).toEqual(plain.report.losses);
     const events: ConversionEvent[] = Array.from({ length: 900 }, (_, i) => ({

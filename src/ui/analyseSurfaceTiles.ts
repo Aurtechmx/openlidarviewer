@@ -36,7 +36,7 @@ import { verticalUnitSuffix, verticalUnitLabel } from '../units/units';
 import { convergenceSentence, gridConvergenceAt } from '../geo/gridConvergence';
 import type { CrsKind } from '../geo/CoordinateTypes';
 import { noiseFreeSurface } from '../terrain/surface/noiseFreeSurface';
-import { DemNoiseOption, noiseHeightNote } from './noiseSurfaceControls';
+import { canopyScale, DemNoiseOption, noiseHeightNote } from './noiseSurfaceControls';
 
 const SAMPLE_HINT = 'Click the map to sample a point.';
 
@@ -190,7 +190,9 @@ export class SurfaceTiles {
     const fmt = (v: number, d = 1): string => (Number.isFinite(v) ? v.toFixed(d) : '—');
 
     const vu = this._verticalSuffix();
-    const noise = noiseHeightNote(noiseFreeSurface(r), s.canopy, (v) => `${fmt(v)}${vu}`);
+    const noiseFree = noiseFreeSurface(r);
+    const height = (v: number): string => `${fmt(v)}${vu}`;
+    const noise = noiseHeightNote(noiseFree, s.canopy, height);
     const stats = el('div', { className: 'olv-analyse-surface-stats' });
     stats.append(
       el('div', { className: 'olv-analyse-surface-stat', text: `Above-ground height: p95 ${fmt(s.canopy.p95HeightM)}${vu} · max ${fmt(s.canopy.maxHeightM)}${vu}${noise.afterMax}` }),
@@ -214,22 +216,20 @@ export class SurfaceTiles {
     // Canopy height model, above-ground height (DSM − DTM) on a green ramp.
     // Ground (≈0 m) is left transparent so the eye reads structure, not a
     // flat green field.
-    const canopyMax = Number.isFinite(s.canopy.maxHeightM) && s.canopy.maxHeightM > 0
-      ? s.canopy.maxHeightM
-      : 1;
+    const scale = canopyScale(noiseFree, s.canopy, height);
     const tiles: HTMLElement[] = [];
     const chm = this._rasterPreview({
       label: 'Canopy height (CHM)',
-      caption: `Above ground${noise.caption}`,
+      caption: `Above ground${noise.caption}${scale.note}`,
       values: s.canopy.heightM,
       cols: r.dtm.cols,
       rows: r.dtm.rows,
       color: (v) => {
-        const c = hypsometricColor(v, 0, canopyMax, DEFAULT_CANOPY_PALETTE);
+        const c = hypsometricColor(v, 0, scale.top, DEFAULT_CANOPY_PALETTE);
         return [c.r, c.g, c.b];
       },
       visible: (v) => Number.isFinite(v) && v > 0.05,
-      legend: { min: 0, max: s.canopy.maxHeightM, palette: DEFAULT_CANOPY_PALETTE, unit: this._verticalUnitToken() },
+      legend: { min: 0, max: s.canopy.maxHeightM > 0 ? scale.top : s.canopy.maxHeightM, palette: DEFAULT_CANOPY_PALETTE, unit: this._verticalUnitToken() },
       filename: 'canopy-height',
     });
     if (chm) tiles.push(chm);

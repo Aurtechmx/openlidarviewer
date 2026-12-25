@@ -76,7 +76,7 @@ import {
 import { needsNativeChannels, withNativeChannels, NATIVE_CHANNELS_MISMATCH } from '../convert/nativeChannels';
 import { acquisitionForTarget, acquisitionNotHeld, acquisitionNotReadEvent, streamedAcquisition, type AcquisitionField, type AcquisitionSource } from '../convert/acquisitionFields';
 import { statesCrs } from '../convert/crsStatement';
-import { RGB_DEPTH_UNKNOWN_LOSS, spectralLosses, spectralLossSentence, SPECTRAL_LOSS_OPT_IN, storedChannelsHeld, type StoredColumns, validityUnconfirmedPanelLine, validityUnconfirmedShown } from '../convert/spectralLoss';
+import { recordsNotReadLines, RGB_DEPTH_UNKNOWN_LOSS, spectralLosses, spectralLossSentence, SPECTRAL_LOSS_OPT_IN, storedChannelsHeld, type StoredColumns, validityUnconfirmedPanelLine, validityUnconfirmedShown } from '../convert/spectralLoss';
 import { streamedSpectral, type SourceSpectral } from '../io/sourceSpectral';
 import { truncationOf, type Truncation } from '../io/truncation';
 import { sourceStepLine } from '../io/sourceCoordinateStep';
@@ -84,6 +84,7 @@ import { collectForOpenScan, findingsScanOpen, sameExportTarget, EXPORT_SCAN_CHA
 import { prepareExportScope } from '../render/clip/clipExportScope';
 import type { ClipBox } from '../render/clip/clipBox';
 import { clipOn, clipScope, clipStatusText, subscribeClipScope } from '../render/clip/clipScope';
+import { editableCopyOffer, type EditableCopyControl, type EditableCopyHost } from './editableCopyControls';
 import type { ExportFormat } from '../io/exporters';
 import type { ExportMode } from '../export/types';
 import { buildExportDeliverables, type ExportDeliverables } from './export/exportDeliverables';
@@ -394,6 +395,8 @@ export interface ExportPanelCallbacks {
     wholeFile?(): boolean;
     read(clip: ClipBox | null, signal: AbortSignal, onProgress: (text: string) => void): Promise<StreamCropOutcome>;
   };
+  /** Opening the clip of a streamed COPC scan as a loaded scan, offered under Convert at full resolution. */
+  editableCopy?: EditableCopyHost;
   /** Export the active cloud to a point-cloud file format (ply / obj / xyz / csv). */
   onExport?: (format: ExportFormat) => void | PromiseLike<unknown>;
   /** Render the live scan in one Visual Export Studio mode and download a PNG. */
@@ -497,6 +500,8 @@ export class ExportPanel {
   /** Whether the status is the refusal of a write in the format it was asked for. */
   private _formatRefused = false;
   private readonly _fullResRow: HTMLElement;
+  /** One control for every redraw of the row: a button drawn anew would lose the keyboard focus. */
+  private _copyOffer: EditableCopyControl | null = null;
   private readonly _compressRow: HTMLElement;
   private readonly _classRow: HTMLElement;
   /** The LAS 1.2 opt-in boxes, shown once a refusal or the wrap preview names one. */
@@ -661,7 +666,7 @@ export class ExportPanel {
     this._crsLocalNote.style.display = 'none';
     this._axisRow = optInRow(Y_UP_TO_Z_UP_OPT_IN, Y_UP_TO_Z_UP_HINT, (on) => {
       this._rotateYUp = on;
-      this._crsLocalNote.textContent = crsLocalNoteText(on, this._localFrameName);
+      this._syncCrsLocalNote();
     });
     this._axisRow.style.display = 'none';
     this._fullResRow = el('div', { className: 'olv-export-fullres' });
@@ -1131,8 +1136,13 @@ export class ExportPanel {
       const box = this._axisRow.querySelector<HTMLInputElement>('input');
       if (box) box.checked = false;
     }
-    this._crsLocalNote.textContent = crsLocalNoteText(this._rotateYUp, this._localFrameName);
+    this._syncCrsLocalNote();
     this._axisRow.style.display = collapsed ? '' : 'none';
+  }
+
+  private _syncCrsLocalNote(): void {
+    const unread = this._cb.summaryInfo?.()?.spectral?.recordsNotRead?.includes('crs') === true;
+    this._crsLocalNote.textContent = crsLocalNoteText(this._rotateYUp, this._localFrameName, unread);
   }
 
   /**
@@ -1142,7 +1152,6 @@ export class ExportPanel {
    * re-read) and only useful when the loaded view is actually reduced.
    */
   private _renderFullResRow(): void {
-    this._fullResRow.replaceChildren();
     const crop = this._streamCropAvailable();
     const available = this._cb.hasFullSource() || crop;
     const reduced = this._cb.isReduced();
@@ -1175,7 +1184,15 @@ export class ExportPanel {
     }
     else hint = 'The loaded scan is already full resolution.';
 
-    this._fullResRow.append(label, ...(hint ? [el('span', { className: 'olv-export-fullres-hint', text: hint })] : []));
+    const drawn = [label, ...(hint ? [el('span', { className: 'olv-export-fullres-hint', text: hint })] : [])];
+    const host = this._cb.editableCopy;
+    const copy = host?.offered() ? (this._copyOffer ??= editableCopyOffer(host)) : null;
+    copy?.refresh();
+    if (copy && this._fullResRow.lastElementChild === copy.element) {
+      // The control stays in the page, and with it the focus.
+      while (this._fullResRow.firstElementChild !== copy.element) this._fullResRow.firstElementChild!.remove();
+      this._fullResRow.prepend(...drawn);
+    } else this._fullResRow.replaceChildren(...drawn, ...(copy ? [copy.element] : []));
   }
 
   /**
@@ -1459,7 +1476,8 @@ export class ExportPanel {
     const fieldKept = this._format === 'las14' && this._writesStoredChannels();
     const fullDecode = this._fullRes && this._cb.hasFullSource();
     const unconfirmed = validityUnconfirmedShown(info.spectral, fullDecode).map((f) => validityUnconfirmedPanelLine(f, fieldKept));
-    this._summary.replaceChildren(...[...lines, ...unconfirmed].map((text) => el('span', { className: 'olv-export-summary-line', text })));
+    const unread = recordsNotReadLines(info.spectral, this._includeClass && (this._format === 'las' || this._format === 'las14')).map((l) => `${l}.`);
+    this._summary.replaceChildren(...[...lines, ...unconfirmed, ...unread].map((text) => el('span', { className: 'olv-export-summary-line', text })));
     // Nothing to write while the clip keeps no points; a run in progress keeps its own lock.
     this._clipEmpty = s.clipKeepsNone;
     this._goScopeText = lines.length > 0 ? `${formatLabel} · ${lines[0]}` : formatLabel;
@@ -2464,7 +2482,7 @@ export class ExportPanel {
         // a full-resolution re-decode holds every record the file yields.
         pointBasis: crop ? crop.pointBasis : pointBasisOfCloud(sourceCloud, useFull ? false : this._cb.isReduced()),
         // Source codes count as edited only while hand edits are still applied (the class edit history).
-        classesEdited: loadedCloud?.classificationProvenance === 'source' ? classesChangedInApp(loadedCloud) : (this._cb.hasClassEdits?.() ?? false),
+        classesEdited: crop ? classesChangedInApp(crop.cloud) : loadedCloud?.classificationProvenance === 'source' ? classesChangedInApp(loadedCloud) : (this._cb.hasClassEdits?.() ?? false),
         // Session hand edits live in the loaded codes only, so a re-read source never has them.
         classesHandEdited: !useFull && !crop && (this._cb.classesHandEdited?.() ?? false),
         createdAt: new Date(),
@@ -2499,6 +2517,7 @@ export class ExportPanel {
           return;
         }
         downloadBytes(out.filename, out.bytes, out.mime);
+        if (!crop) this._cb.editableCopy?.noteExport?.(report.pointCount);
         // ASCII: also emit the `.prj` sidecar the converter built from the same
         // request-time snapshot, so the sidecar and the data never name different frames.
         if ((format === 'xyz' || format === 'asc') && file.prj) {
@@ -2581,13 +2600,13 @@ function streamCropSummary(mode: 'keep-inside' | 'keep-outside' | null, format: 
 }
 
 /** The note shown in place of the CRS step for a scan with no CRS. */
-export function crsLocalNoteText(rotateYUp: boolean, localFrameName: string | null = null): string {
+export function crsLocalNoteText(rotateYUp: boolean, localFrameName: string | null = null, recordsNotRead = false): string {
   const lead = localFrameName
     ? `The file records the local frame ${localFrameName}, with no tie to the Earth.`
-    : 'No CRS recorded in the file.';
+    : recordsNotRead ? 'No CRS was found in the header records that could be read.' : 'No CRS recorded in the file.';
   return rotateYUp
     ? `${lead} The Y-up model is rotated to Z-up as requested below; the file and the report record the rotation.`
-    : `${lead} Coordinates are written unchanged from the source.`;
+    : `${lead} The export applies no shift and no reprojection.`;
 }
 
 /** The app state {@link exportLayerHooks} reads. */

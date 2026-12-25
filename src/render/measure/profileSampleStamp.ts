@@ -66,9 +66,11 @@ export function stampProfileSample(
       ? buildProfileProvenance({
           ...result.provenanceInput,
           ...(units ? { units } : {}),
-          capturedAt: new Date().toISOString(),
+          // A read of the file has its own time: sampling it again reads nothing new.
+          capturedAt: result.provenanceInput.fileRead?.readAt ?? new Date().toISOString(),
         })
       : undefined;
+  if (m.profileProvenance?.fileRead) delete m.profileFileRead;
   if (!Array.isArray(result)) {
     if (
       typeof result.corridorWidth === 'number' &&

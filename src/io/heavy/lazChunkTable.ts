@@ -12,7 +12,7 @@
  * path the COPC reader uses.
  *
  * Fail-closed contract: a file whose table is absent (pointwise compressor,
- * `-1` offset sentinel), unreadable, or inconsistent with the header reports
+ * no table offset), unreadable, or inconsistent with the header reports
  * `supported: false` with a reason. A `supported: false` result is NOT a licence
  * to read the file whole: the caller may fall back to the legacy whole-file path
  * ONLY when an independent load plan proves the whole-file path fits in memory.
@@ -33,7 +33,10 @@
 import type { RangeSource } from '../range/RangeSource';
 import { parseLasHeader, type LasHeader } from '../lasHeader';
 import { ArithmeticDecoder, IntegerDecompressor } from './arithmeticCoder';
+import { LoadError } from '../loadErrors';
+import { assertCountIsInteger, minLazChunkBytes } from '../validateCount';
 import {
+  MAX_CHUNK_POINTS,
   MAX_CHUNK_TABLE_ENTRIES,
   MAX_DECODED_ALLOCATION_BYTES,
   withinDecodedByteBudget,
@@ -73,6 +76,9 @@ export type LazChunkTableResult = LazChunkTable | LazChunkTableUnsupported;
 // LAS public-header fields the VLR walk needs beyond what LasHeader carries.
 const OFFSET_HEADER_SIZE = 94;
 const OFFSET_VLR_COUNT = 100;
+/** The point format byte; its top bit marks compressed points. */
+const OFFSET_POINT_FORMAT = 104;
+const COMPRESSED_BIT = 0x80;
 
 // VLR framing (LAS 1.x): 2 reserved + 16 user id + 2 record id + 2 payload
 // length + 32 description.
@@ -165,6 +171,200 @@ function unsupported(reason: string): LazChunkTableUnsupported {
   return { supported: false, reason };
 }
 
+/** Whether the file's chunks store their fields in layers (formats 6 to 10, compressor 3). */
+function isLayered(vlr: LaszipVlr, pointFormat: number): boolean {
+  return vlr.compressor === 3 && pointFormat >= 6;
+}
+
+/** Why a file that holds -1 for its chunk table offset cannot be read. */
+const NO_TABLE_OFFSET =
+  'it has no chunk table offset: its field holds -1, and the last 8 bytes of the file point to no chunk table';
+
+/**
+ * Where the chunk table of a LAZ held in memory starts, or -1 when there is none
+ * to read. A file written to a pipe stores -1 before its chunks and the offset
+ * in its last 8 bytes.
+ */
+function findChunkTable(view: DataView, offsetToPointData: number): number {
+  const chunksStart = offsetToPointData + 8;
+  const size = view.byteLength;
+  if (chunksStart > size) return -1;
+  let offset = Number(view.getBigInt64(offsetToPointData, true));
+  if (offset === -1) offset = Number(view.getBigInt64(size - 8, true));
+  return offset >= chunksStart && offset + 8 <= size && view.getUint32(offset, true) === 0 ? offset : -1;
+}
+
+/**
+ * The point count a chunk of formats 6 to 10 stores after its first record, or 0
+ * when its layer sizes do not add up to its `bytes`: the table then gives a
+ * wrong place for it, which the decoder does not use.
+ */
+function storedPoints(view: DataView, start: number, bytes: number, recordLength: number, least: number): number {
+  let sum = least;
+  for (let at = start + recordLength + 4; at < start + least; at += 4) sum += view.getUint32(at, true);
+  return sum === bytes ? view.getUint32(start + recordLength, true) : 0;
+}
+
+/**
+ * The byte length of each chunk and, for variable-size chunks, its point count.
+ * Each value is predicted from the one before it.
+ */
+function decodeChunkDeltas(
+  body: Uint8Array,
+  numChunks: number,
+  variable: boolean,
+): { startDeltas: Float64Array; countDeltas: Float64Array | null } {
+  const dec = new ArithmeticDecoder(body);
+  dec.init();
+  const ic = new IntegerDecompressor(dec, 2);
+  const startDeltas = new Float64Array(numChunks);
+  const countDeltas = variable ? new Float64Array(numChunks) : null;
+  let prevCount = 0;
+  let prevStart = 0;
+  for (let i = 0; i < numChunks; i++) {
+    if (countDeltas) {
+      const c = ic.decompress(prevCount | 0, 0) >>> 0;
+      countDeltas[i] = c;
+      prevCount = c;
+    }
+    const s = ic.decompress(prevStart | 0, 1) >>> 0;
+    startDeltas[i] = s;
+    prevStart = s;
+  }
+  return { startDeltas, countDeltas };
+}
+
+/** The header fields {@link assertLazPointCount} reads. */
+type LazCountHeader = Pick<LasHeader, 'pointCount' | 'offsetToPointData' | 'pointFormat' | 'pointDataRecordLength'>;
+
+/** The chunk table {@link assertLazPointCount} read. */
+export interface HeldChunkTable {
+  /** Absolute byte offset of the table. */
+  readonly offset: number;
+  /**
+   * The last chunk, when only the header says how many points it holds (formats
+   * 0 to 5, chunks of one size): `assertLastChunkHoldsPoints` in lazDecode.ts
+   * tests it. Absent too when the chunks do not end where the table starts,
+   * since its place is then unknown.
+   */
+  readonly last?: LazChunkRange;
+}
+
+/**
+ * Refuse a whole LAZ file held in memory whose header declares more points than
+ * its chunks can hold, or whose chunk table cannot be true: a chunk that runs
+ * past the table, one too short for its first record and layer sizes, or one
+ * over {@link MAX_CHUNK_POINTS}. Call it before any output array is sized.
+ *
+ * A chunk of formats 6 to 10 stores its point count, which is compared too. An
+ * empty chunk before one with points is refused when the decoder would take its
+ * bytes, or its place at the start, for points.
+ *
+ * Without a readable chunk table (a cut file) the count is held to the chunks of
+ * the declared size that fit in the bytes, and the decoder gives its own verdict
+ * on the rest. A file with -1 for its table offset, and none in its last 8
+ * bytes, is refused. Compressed points with no LASzip record cannot
+ * be decoded and are refused; the pointwise compressor has no chunks to check
+ * and is left to the decoder. The decoder also reads uncompressed records, and
+ * their count is held to the records the bytes hold.
+ *
+ * Returns the chunk table, or null when there is none to read.
+ */
+export function assertLazPointCount(buffer: ArrayBuffer, header: LazCountHeader, context: string): HeldChunkTable | null {
+  const declared = header.pointCount;
+  assertCountIsInteger(declared, context);
+  const view = new DataView(buffer);
+  if (declared === 0) {
+    const offset = findChunkTable(view, header.offsetToPointData);
+    return offset === -1 ? null : { offset };
+  }
+  const n = (v: number): string => v.toLocaleString('en-US');
+  const chunksOf = (v: number): string => `${n(v)} ${v === 1 ? 'chunk' : 'chunks'}`;
+  const refuse = (why: string): LoadError => new LoadError('malformed-file', `malformed ${context}: ${why}.`);
+  if ((view.getUint8(OFFSET_POINT_FORMAT) & COMPRESSED_BIT) === 0) {
+    const held = Math.floor((buffer.byteLength - header.offsetToPointData) / header.pointDataRecordLength);
+    if (declared > held) throw refuse(`the header declares ${n(declared)} points, but the file holds ${n(Math.max(0, held))} records`);
+    return null;
+  }
+  const vlr = findLaszipVlr(buffer);
+  if (!vlr) throw refuse('it has no LASzip record, so its compressed points cannot be read');
+  if (vlr.compressor !== 2 && vlr.compressor !== 3) return null;
+
+  // With no chunk size given, the decoder reads every point from the first chunk.
+  const chunkSize = vlr.chunkSize || declared;
+  const variable = vlr.chunkSize === VARIABLE_CHUNK_SIZE;
+  const layered = isLayered(vlr, header.pointFormat);
+  const least = minLazChunkBytes(header.pointFormat, header.pointDataRecordLength, layered);
+  const chunksStart = header.offsetToPointData + 8;
+  const tableOffset = findChunkTable(view, header.offsetToPointData);
+  const hasTable = tableOffset !== -1;
+  const room = Math.floor(Math.max(0, (hasTable ? tableOffset : buffer.byteLength) - chunksStart) / least);
+
+  if (!hasTable) {
+    if (!variable && declared > room * chunkSize) {
+      throw refuse(
+        `the header declares ${n(declared)} points, but its bytes have room for ` +
+          `${chunksOf(room)} of ${n(chunkSize)} points at most`,
+      );
+    }
+    if (chunksStart <= buffer.byteLength && view.getBigInt64(header.offsetToPointData, true) === -1n) throw refuse(NO_TABLE_OFFSET);
+    return null;
+  }
+
+  const numChunks = view.getUint32(tableOffset + 4, true);
+  if (vlr.chunkSize === 0 && numChunks !== 1) {
+    throw refuse(`its LASzip record gives no chunk size, and the chunk table lists ${chunksOf(numChunks)}`);
+  }
+  if (!variable && declared > numChunks * chunkSize) {
+    throw refuse(
+      `the header declares ${n(declared)} points, but the chunk table lists ${chunksOf(numChunks)} of ` +
+        `${n(chunkSize)} points at most`,
+    );
+  }
+  // The chunks that hold the declared points, bounded by the bytes before the
+  // table is decoded.
+  const used = variable ? numChunks : Math.ceil(declared / chunkSize);
+  if (used > room) {
+    const needs = variable ? 'the chunk table lists' : `the ${n(declared)} declared points need`;
+    throw refuse(`${needs} ${chunksOf(used)}, but the point data has room for ${n(room)} at most`);
+  }
+  const { startDeltas, countDeltas } = decodeChunkDeltas(new Uint8Array(buffer, tableOffset + 8), used, variable);
+  let start = chunksStart;
+  let end = chunksStart;
+  let points = 0;
+  let held = 0;
+  let misread = 0;
+  for (let i = 0; i < used; i++) {
+    points = countDeltas ? countDeltas[i] : Math.min(chunkSize, declared - held);
+    held += points;
+    start = end;
+    end += startDeltas[i];
+    if (end > tableOffset) throw refuse(`chunk ${n(i + 1)} runs past the end of the point data`);
+    // The decoder passes over an empty chunk only when it has no bytes and is not the first.
+    if (points === 0 && (i === 0 || startDeltas[i] > 0)) misread ||= i + 1;
+    else if (points > 0 && misread > 0) throw refuse(`chunk ${n(misread)} holds no points, and chunk ${n(i + 1)} does`);
+    if (points > 0 && startDeltas[i] < least) {
+      throw refuse(`chunk ${n(i + 1)} has ${n(startDeltas[i])} bytes, and any chunk of this format has at least ${n(least)}`);
+    }
+    if (points > MAX_CHUNK_POINTS) {
+      throw refuse(`chunk ${n(i + 1)} declares ${n(points)} points (limit ${n(MAX_CHUNK_POINTS)})`);
+    }
+    // The decoder makes up the points a chunk lacks. A count of 0 is one the writer left unset.
+    const stored = layered && points > 0 ? storedPoints(view, start, startDeltas[i], header.pointDataRecordLength, least) : 0;
+    if (stored > 0 && stored < points) {
+      throw refuse(`chunk ${n(i + 1)} should hold ${n(points)} of the ${n(declared)} declared points, but it stores ${n(stored)}`);
+    }
+  }
+  if (declared > held) {
+    throw refuse(`the header declares ${n(declared)} points, but its chunks hold ${n(held)}`);
+  }
+  if (layered || variable || end !== tableOffset) return { offset: tableOffset };
+  return {
+    offset: tableOffset,
+    last: { byteOffset: start, byteLength: end - start, pointCount: points, firstPointIndex: held - points },
+  };
+}
+
 /**
  * Read a plain LAZ file's chunk table over partial reads.
  *
@@ -214,15 +414,18 @@ export async function readLazChunkTable(
     return unsupported('file ends before the chunk-table offset field');
   }
   const offsetBytes = await range.readRange(header.offsetToPointData, 8, signal);
-  const tableOffsetBig = new DataView(offsetBytes).getBigInt64(0, true);
-  if (tableOffsetBig === -1n) {
-    return unsupported('chunk-table offset is the -1 sentinel (interrupted writer)');
+  const chunksStart = header.offsetToPointData + 8;
+  let tableOffsetBig = new DataView(offsetBytes).getBigInt64(0, true);
+  // A file written to a pipe stores -1 here and the offset in its last 8 bytes.
+  const piped = tableOffsetBig === -1n;
+  if (piped) {
+    tableOffsetBig = new DataView(await range.readRange(size - 8, 8, signal)).getBigInt64(0, true);
+    if (tableOffsetBig < BigInt(chunksStart) || tableOffsetBig > BigInt(size - 8)) return unsupported(NO_TABLE_OFFSET);
   }
   if (tableOffsetBig < 0n || tableOffsetBig > BigInt(Number.MAX_SAFE_INTEGER)) {
     return unsupported('chunk-table offset is out of range');
   }
   const tableOffset = Number(tableOffsetBig);
-  const chunksStart = header.offsetToPointData + 8;
   if (tableOffset < chunksStart || tableOffset + 8 > size) {
     return unsupported('chunk-table offset points outside the file');
   }
@@ -230,7 +433,7 @@ export async function readLazChunkTable(
   // Table head: u32 version (0), u32 chunk count.
   const tableHead = new DataView(await range.readRange(tableOffset, 8, signal));
   const version = tableHead.getUint32(0, true);
-  if (version !== 0) return unsupported(`chunk-table version ${version} is not 0`);
+  if (version !== 0) return unsupported(piped ? NO_TABLE_OFFSET : `chunk-table version ${version} is not 0`);
   const numChunks = tableHead.getUint32(4, true);
   if (numChunks === 0) {
     if (header.pointCount !== 0) {
@@ -261,27 +464,10 @@ export async function readLazChunkTable(
   const bodyCap = Math.min(size - tableOffset - 8, numChunks * 12 + 1024);
   const body = new Uint8Array(await range.readRange(tableOffset + 8, bodyCap, signal));
 
-  const dec = new ArithmeticDecoder(body);
-  dec.init();
-  const ic = new IntegerDecompressor(dec, 2);
-
-  // Deltas are predicted from the previous delta, then prefix-summed:
-  // starts[i] is the absolute offset of chunk i, starts[n] the end of the
-  // last chunk; totals mirror that for point counts on variable-size files.
-  const startDeltas = new Float64Array(numChunks);
-  const countDeltas = variable ? new Float64Array(numChunks) : null;
-  let prevCount = 0;
-  let prevStart = 0;
-  for (let i = 0; i < numChunks; i++) {
-    if (countDeltas) {
-      const c = ic.decompress(prevCount | 0, 0) >>> 0;
-      countDeltas[i] = c;
-      prevCount = c;
-    }
-    const s = ic.decompress(prevStart | 0, 1) >>> 0;
-    startDeltas[i] = s;
-    prevStart = s;
-  }
+  // starts[i] prefix-sums to the absolute offset of chunk i; the counts mirror
+  // that for variable-size files.
+  const { startDeltas, countDeltas } = decodeChunkDeltas(body, numChunks, variable);
+  const leastBytes = minLazChunkBytes(header.pointFormat, header.pointDataRecordLength, isLayered(vlr, header.pointFormat));
 
   const chunks: LazChunkRange[] = [];
   let start = chunksStart;
@@ -337,6 +523,9 @@ export async function readLazChunkTable(
         `chunk ${i} decodes to ${pointCount} points of ${header.pointDataRecordLength} bytes, ` +
           `over the ${MAX_DECODED_ALLOCATION_BYTES}-byte decode budget; convert it to COPC or EPT`,
       );
+    }
+    if (startDeltas[i] < leastBytes) {
+      return unsupported(`chunk ${i} is ${startDeltas[i]} bytes, and a chunk of this format has at least ${leastBytes}`);
     }
     if (end > tableOffset) {
       return unsupported(`chunk ${i} runs past the chunk table`);

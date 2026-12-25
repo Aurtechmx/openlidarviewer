@@ -91,7 +91,7 @@ MIT (42 packages):
 - @types/node 25.9.8
 - json-with-bigint 3.5.12
 - ktx-parse 0.7.1
-- meshoptimizer 1.2.0
+- meshoptimizer 1.3.0
 - mgrs 1.0.0
 - pdf-lib 1.17.1
 - proj4 2.23.0
@@ -185,14 +185,14 @@ notices are included below.
 
 | Package | Declared range | Resolved | License | Upstream |
 | --- | --- | --- | --- | --- |
-| typescript | ~7.0.2 | 7.0.2 | Apache-2.0 | https://github.com/microsoft/TypeScript |
-| vite | ^8.4.2 | 8.4.2 | MIT | https://github.com/vitejs/vite |
+| typescript | ~7.1.2 | 7.1.2 | Apache-2.0 | https://github.com/microsoft/TypeScript |
+| vite | ^8.4.4 | 8.4.4 | MIT | https://github.com/vitejs/vite |
 | vitest | ^5.0.5 | 5.1.2 | MIT | https://github.com/vitest-dev/vitest |
 | vitepress | 1.6.4 | 1.6.4 | MIT | https://github.com/vuejs/vitepress |
 | vite-plugin-javascript-obfuscator | ^3.1.0 | 3.1.0 | MIT | https://github.com/elmesutupu/vite-plugin-javascript-obfuscator |
-| @playwright/test | ^1.66.0 | 1.66.0 | Apache-2.0 | https://github.com/microsoft/playwright |
+| @playwright/test | ^1.66.1 | 1.66.1 | Apache-2.0 | https://github.com/microsoft/playwright |
 | @types/three | ^0.187.0 | 0.187.0 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
-| meshoptimizer | 1.1.1 | 1.1.1 | MIT | https://github.com/zeux/meshoptimizer |
+| meshoptimizer | 1.3.0 | 1.3.0 | MIT | https://github.com/zeux/meshoptimizer |
 | rollup-plugin-visualizer | ^7.3.0 | 7.3.0 | MIT | https://github.com/btd/rollup-plugin-visualizer |
 | @vitest/coverage-v8 | ^5.1.2 | 5.1.2 | MIT | https://github.com/vitest-dev/vitest |
 | @stryker-mutator/core | ^10.1.1 | 10.1.1 | Apache-2.0 | https://github.com/stryker-mutator/stryker-js |
@@ -202,7 +202,7 @@ notices are included below.
 
 ## Notices for emitted runtime helpers and PDF font metrics
 The production chunks named `preload-helper-*.js` and `rolldown-runtime-*.js`
-carry code emitted by Vite 8.4.2 and Rolldown 1.4.0. The following are the
+carry code emitted by Vite 8.4.4 and Rolldown 1.5.1. The following are the
 upstream notices for Vite core, Rolldown and the components credited by Rolldown.
 
 ### Vite core
@@ -304,7 +304,7 @@ The MIT permission text is reproduced below with the package notices.
 The app contains two copies of the meshoptimizer decoder. three 0.187.0 ships
 the one from meshoptimizer 1.1 (`examples/jsm/libs/meshopt_decoder.module.js`),
 which decodes meshopt-compressed glTF and loads only for such a file.
-@loaders.gl/gltf 4.5.5 imports the one from meshoptimizer 1.2.0, which is in the
+@loaders.gl/gltf 4.5.5 imports the one from meshoptimizer 1.3.0, which is in the
 glTF loader's code. Both carry the licence below.
 
 MIT License
@@ -986,82 +986,88 @@ Licence: Apache-2.0. Text: T11. The published package ships no licence file; the
 
 - Copyright Hobu, Inc. and the laz-perf contributors (https://github.com/hobuinc/laz-perf) (from the upstream repository; the package names no holder)
 
-#### mgrs 1.0.0
+#### meshoptimizer 1.3.0
 
 Licence: MIT. Text: T16.
+
+- Copyright (c) 2016-2026 Arseny Kapoulkine
+
+#### mgrs 1.0.0
+
+Licence: MIT. Text: T17.
 
 - Copyright (c) 2012, Mike Adair, Richard Greenwood, Didier Richard, Stephen Irons, Olivier Terral, Calvin Metcalf
 
 #### pako 1.0.11
 
-Licence: (MIT AND Zlib). Text: T17, T18.
+Licence: (MIT AND Zlib). Text: T18, T19.
 
 - Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn
 
 #### pdf-lib 1.17.1
 
-Licence: MIT. Text: T19.
+Licence: MIT. Text: T20.
 
 - Copyright (c) 2019 Andrew Dillon
 
 #### pdfjs-dist 6.5.438
 
-Licence: Apache-2.0. Text: T20.
+Licence: Apache-2.0. Text: T21.
 
 - No copyright line in the shipped files; the licence text applies as published.
 
 #### proj4 2.23.0
 
-Licence: MIT. Text: T21.
+Licence: MIT. Text: T22.
 
 - Copyright (c) 2014, Mike Adair, Richard Greenwood, Didier Richard, Stephen Irons, Olivier Terral and Calvin Metcalf
 
 #### three 0.187.0
 
-Licence: MIT. Text: T22.
+Licence: MIT. Text: T23.
 
 - Copyright © 2010-2026 three.js authors
 
 #### tslib 2.8.1
 
-Licence: 0BSD. Text: T23.
+Licence: 0BSD. Text: T24.
 
 - Copyright (c) Microsoft Corporation.
 
 #### undici-types 7.24.6
 
-Licence: MIT. Text: T24.
+Licence: MIT. Text: T25.
 
 - Copyright (c) Matteo Collina and Undici contributors
 
 #### wkt-parser 1.9.0
 
-Licence: MIT. Text: T21.
+Licence: MIT. Text: T22.
 
 - Copyright (c) 2014, Mike Adair, Richard Greenwood, Didier Richard, Stephen Irons, Olivier Terral and Calvin Metcalf
 
 #### Olv Font 2.000
 
-Licence: OFL-1.1. Text: T25.
+Licence: OFL-1.1. Text: T26.
 
 - Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)
 - Modified in 2026 for the Olv Font project: horizontal proportions, spacing, additional glyphs and OpenType features. A derivative of Poppins, renamed as the OFL requires.
 
 #### Newsreader google/fonts@e7db6ca6
 
-Licence: OFL-1.1. Text: T26.
+Licence: OFL-1.1. Text: T27.
 
 - Copyright 2020 The Newsreader Project Authors (http://github.com/productiontype/Newsreader)
 
 #### Figtree google/fonts@e7db6ca6
 
-Licence: OFL-1.1. Text: T27.
+Licence: OFL-1.1. Text: T28.
 
 - Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
 
 #### spe-check sha256-53229a0e
 
-Licence: MIT. Text: T28.
+Licence: MIT. Text: T29.
 
 - Copyright (c) 2026 A. Urias
 
@@ -1923,6 +1929,34 @@ END OF TERMS AND CONDITIONS
 
 #### T16: MIT
 
+Applies to: meshoptimizer 1.3.0.
+
+```
+MIT License
+
+Copyright (c) 2016-2026 Arseny Kapoulkine
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+#### T17: MIT
+
 Applies to: mgrs 1.0.0.
 
 ```
@@ -1947,7 +1981,7 @@ Copyright (c) 2012, Mike Adair, Richard Greenwood, Didier Richard, Stephen Irons
  DEALINGS IN THE SOFTWARE._
 ```
 
-#### T17: (MIT AND Zlib)
+#### T18: (MIT AND Zlib)
 
 Applies to: pako 1.0.11.
 
@@ -1975,7 +2009,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### T18: Zlib
+#### T19: Zlib
 
 Applies to: pako 1.0.11.
 
@@ -1997,7 +2031,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-#### T19: MIT
+#### T20: MIT
 
 Applies to: pdf-lib 1.17.1.
 
@@ -2025,7 +2059,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### T20: Apache-2.0
+#### T21: Apache-2.0
 
 Applies to: pdfjs-dist 6.5.438.
 
@@ -2208,7 +2242,7 @@ Apache License
    END OF TERMS AND CONDITIONS
 ```
 
-#### T21: MIT
+#### T22: MIT
 
 Applies to: proj4 2.23.0, wkt-parser 1.9.0.
 
@@ -2244,7 +2278,7 @@ Copyright (c) 2014, Mike Adair, Richard Greenwood, Didier Richard, Stephen Irons
  DEALINGS IN THE SOFTWARE._
 ```
 
-#### T22: MIT
+#### T23: MIT
 
 Applies to: three 0.187.0.
 
@@ -2272,7 +2306,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### T23: 0BSD
+#### T24: 0BSD
 
 Applies to: tslib 2.8.1.
 
@@ -2291,7 +2325,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-#### T24: MIT
+#### T25: MIT
 
 Applies to: undici-types 7.24.6.
 
@@ -2319,7 +2353,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### T25: OFL-1.1
+#### T26: OFL-1.1
 
 Applies to: Olv Font 2.000.
 
@@ -2419,7 +2453,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-#### T26: OFL-1.1
+#### T27: OFL-1.1
 
 Applies to: Newsreader google/fonts@e7db6ca6.
 
@@ -2519,7 +2553,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-#### T27: OFL-1.1
+#### T28: OFL-1.1
 
 Applies to: Figtree google/fonts@e7db6ca6.
 
@@ -2619,7 +2653,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-#### T28: MIT
+#### T29: MIT
 
 Applies to: spe-check sha256-53229a0e.
 

@@ -80,6 +80,51 @@ export const WGS84_TRANSFORMATIONS: Readonly<Record<number, readonly Wgs84Transf
 };
 
 /**
+ * The shift to WGS 84 that a projected grid's own proj4 definition applies
+ * (`+towgs84` in `src/convert/epsg.ts`), as the EPSG transformation with the
+ * same parameters. proj4 applies it at every point, inside its area of use or
+ * not. Name, accuracy and area are from PROJ 9.8.1 with the EPSG dataset
+ * v12.029 (`projinfo -k operation EPSG:<code>`).
+ */
+export interface GridShift {
+  /** EPSG code and name of the transformation. */
+  readonly epsg: number;
+  readonly name: string;
+  /** Name of the grid's datum. */
+  readonly datum: string;
+  readonly method: '7-parameter Helmert shift' | 'geocentric translation';
+  /** X, Y, Z in metres; rotations in arc-seconds (position vector); scale in parts per million. */
+  readonly parameters: readonly [number, number, number, number, number, number, number];
+  readonly accuracyMetres: number;
+  /** The area the transformation is published for, in words and as its box. */
+  readonly areaName: string;
+  readonly area: AreaOfUse;
+  /** A neighbour that uses the grid with another EPSG transformation. Its box overlaps `area`, so a point in both can be in either. */
+  readonly neighbour?: { readonly areaName: string; readonly area: AreaOfUse };
+}
+
+/** The grids of `epsg.ts` whose definition holds a shift that is not zero, by projected EPSG code. */
+export const GRID_SHIFTS: Readonly<Record<number, GridShift>> = {
+  27700: {
+    epsg: 1314, name: 'OSGB36 to WGS 84 (6)', datum: 'OSGB36', method: '7-parameter Helmert shift',
+    parameters: [446.448, -125.157, 542.06, 0.15, 0.247, 0.842, -20.489], accuracyMetres: 2,
+    areaName: 'Great Britain and the Isle of Man', area: { south: 49.79, west: -8.82, north: 60.94, east: 1.92 },
+  },
+  2056: {
+    epsg: 1676, name: 'CH1903+ to WGS 84 (1)', datum: 'CH1903+', method: 'geocentric translation',
+    parameters: [674.374, 15.056, 405.346, 0, 0, 0, 0], accuracyMetres: 1,
+    areaName: 'Switzerland and Liechtenstein', area: { south: 45.81, west: 5.95, north: 47.81, east: 10.5 },
+  },
+  5514: {
+    epsg: 1623, name: 'S-JTSK to WGS 84 (1)', datum: 'S-JTSK', method: '7-parameter Helmert shift',
+    parameters: [570.8, 85.7, 462.8, 4.998, 1.587, 5.261, 3.56], accuracyMetres: 1,
+    areaName: 'Czechia', area: { south: 48.58, west: 12.09, north: 51.06, east: 18.86 },
+    // The area of S-JTSK to WGS 84 (4), EPSG:4836.
+    neighbour: { areaName: 'Slovakia', area: { south: 47.73, west: 16.84, north: 49.61, east: 22.56 } },
+  },
+};
+
+/**
  * The geographic CRS a code OLV resolves is based on, for the codes with a
  * transformation above, or null. The ranges follow `epsgDatumFamily`; the
  * oracle record checks each against PROJ. EPSG:3794 is on Slovenia 1996, an
@@ -99,7 +144,8 @@ export function geographicBaseEpsg(epsg: number): number | null {
   return null;
 }
 
-function inArea(a: AreaOfUse, lon: number, lat: number): boolean {
+/** Whether a longitude and latitude lie in an area of use. */
+export function inArea(a: AreaOfUse, lon: number, lat: number): boolean {
   if (lat < a.south || lat > a.north) return false;
   return a.west <= a.east ? lon >= a.west && lon <= a.east : lon >= a.west || lon <= a.east;
 }

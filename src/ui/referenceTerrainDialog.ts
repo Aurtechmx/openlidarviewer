@@ -28,7 +28,9 @@ export interface ReferenceRead {
 }
 
 export type ReferenceRunResult =
-  | { readonly state: 'ready'; readonly name: string; readonly value: ReferenceDifference; readonly reference: Pick<ReferenceGrid, 'source' | 'window' | 'provenance'> }
+  | { readonly state: 'ready'; readonly name: string; readonly value: ReferenceDifference; readonly reference: Pick<ReferenceGrid, 'source' | 'window' | 'provenance'>;
+      /** Save the figures and the raster of this comparison. Gives the file name; throws when it was not saved. */
+      readonly save: (dropped: AbortSignal) => Promise<string> }
   | { readonly state: 'refused' | 'stale' | 'cancelled' | 'failed'; readonly message: string };
 
 export interface ReferencePreview {
@@ -120,6 +122,9 @@ const PICK_TITLE = 'Choose a .tif or .asc file, with the .prj of the same name f
 const REOPEN = 'Close this dialog and open it again.';
 const COMPARE_TITLE = 'Read the heights and subtract them from the terrain';
 
+const SAVE = 'Save difference (ZIP)';
+const SAVE_TITLE = 'Save the figures as JSON and the difference of each cell as a GeoTIFF, with the names and SHA-256 of both files';
+
 const SURFACE_OPTIONS: ReadonlyArray<readonly [string, string]> = [
   ['', 'Not stated'],
   ['dtm', 'Bare-earth terrain (DTM)'],
@@ -170,6 +175,8 @@ export function openReferenceTerrainDialog(d: ReferenceTerrainDialogDeps): Modal
   let running: AbortController | null = null;
   /** Raised by every file choice and by closing; an answer whose number is not current is dropped. */
   let generation = 0;
+  /** Aborted once the figures shown are taken away, which ends a save of them. */
+  let onShow: AbortController | null = null;
   /** The terrain this dialog was opened for is gone, and nothing more is read or shown. */
   let gone = false;
 
@@ -209,6 +216,30 @@ export function openReferenceTerrainDialog(d: ReferenceTerrainDialogDeps): Modal
     for (const s of [surface, missing, read]) s.input.disabled = gone || running !== null;
   };
 
+  const dropResult = (): void => {
+    onShow?.abort();
+    onShow = null;
+    resultBox.replaceChildren();
+  };
+
+  /** The button that saves the comparison shown. */
+  const saveButton = (r: Extract<ReferenceRunResult, { state: 'ready' }>, dropped: AbortSignal): HTMLElement => {
+    const save = el('button', { className: 'olv-modal-btn olv-modal-cancel', text: SAVE, title: SAVE_TITLE });
+    save.addEventListener('click', () => {
+      save.disabled = true;
+      save.title = 'The difference is being saved.';
+      status.textContent = 'Saving the difference.';
+      void r.save(dropped).then((name) => `Saved ${name}.`, (e: unknown) => `The difference was not saved: ${e instanceof Error ? e.message : String(e)}`).then((text) => {
+        if (dropped.aborted) return;
+        save.disabled = false;
+        save.title = SAVE_TITLE;
+        status.textContent = text;
+        focusIfLost(save);
+      });
+    });
+    return el('div', { className: 'olv-modal-actions' }, [save]);
+  };
+
   const clear = (): void => {
     generation++;
     probing?.abort();
@@ -216,7 +247,7 @@ export function openReferenceTerrainDialog(d: ReferenceTerrainDialogDeps): Modal
     shown = null;
     fileName.textContent = '';
     factsBox.replaceChildren();
-    resultBox.replaceChildren();
+    dropResult();
     sync();
   };
 
@@ -279,7 +310,7 @@ export function openReferenceTerrainDialog(d: ReferenceTerrainDialogDeps): Modal
     s.input.addEventListener('change', () => {
       // The figures shown belong to the choices they were made with.
       if (resultBox.firstChild) {
-        resultBox.replaceChildren();
+        dropResult();
         status.textContent = 'A choice changed. Press Compare for its figures.';
       }
       sync();
@@ -291,7 +322,7 @@ export function openReferenceTerrainDialog(d: ReferenceTerrainDialogDeps): Modal
     const gen = generation;
     const mine = new AbortController();
     running = mine;
-    resultBox.replaceChildren();
+    dropResult();
     status.textContent = `Reading ${shown.name}.`;
     sync();
     cancel.focus();
@@ -303,7 +334,8 @@ export function openReferenceTerrainDialog(d: ReferenceTerrainDialogDeps): Modal
       sync();
       if (hadFocus) run.focus(); else focusIfLost(run);
       if (r.state !== 'ready') { status.textContent = r.message; return; }
-      resultBox.replaceChildren(...drawResult(r, d.terrain.basis));
+      onShow = new AbortController();
+      resultBox.replaceChildren(...drawResult(r, d.terrain.basis), ...(r.value.compared > 0 ? [saveButton(r, onShow.signal)] : []));
       status.textContent = r.value.compared === 0
         ? `${r.name} was read. No shared cell has a height in both grids.`
         : `${r.name} is compared: mean difference ${metres(r.value.all.mean)} over ${fmt(r.value.compared)} of ${fmt(r.value.cells)} shared cells.`;
@@ -338,7 +370,7 @@ export function openReferenceTerrainDialog(d: ReferenceTerrainDialogDeps): Modal
     title: 'Open reference terrain',
     body,
     footer: el('div', {}, [waits, el('div', { className: 'olv-modal-actions' }, [close, cancel, run])]),
-    onClose: () => { generation++; probing?.abort(); running?.abort(); probing = running = null; unwatch(); },
+    onClose: () => { generation++; probing?.abort(); running?.abort(); onShow?.abort(); probing = running = null; unwatch(); },
   });
   // The page opens any file dropped on it as a scan, so a drop on this dialog stops here.
   const card = body.closest('.olv-modal') as HTMLElement;

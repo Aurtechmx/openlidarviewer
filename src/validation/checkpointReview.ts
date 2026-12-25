@@ -112,7 +112,8 @@ export function signedDifference(s: CheckpointSample, tolerance: number | null, 
 function withSign(s: CheckpointSample, side: DifferenceSide, tolerance: number | null, decimals: number): string {
   const text = differenceText(s, tolerance, decimals);
   if (side === 'above') return `+${text}`;
-  return side === 'level' ? text.replace('-', '') : text;
+  const size = text.replace('-', '');
+  return side === 'level' ? size : `-${size}`;
 }
 
 /** Why a checkpoint has no place on the terrain, or null when it has one. */

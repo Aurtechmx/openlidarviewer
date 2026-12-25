@@ -16,6 +16,7 @@
  * only so this module stays tree-shakeable.
  */
 
+import { describeFileRead } from '../science/profileFileRead';
 import { FT_PER_M, UNIT_FACTORS } from '../units/units';
 import type { Measurement, UnitSystem, Vec3 } from '../render/measure/types';
 import type { ReportMeasurementRow, ReportProfileDeliverableExtras } from './types';
@@ -379,7 +380,7 @@ function buildProfileExtras(
     slopeSummary: slopeLine,
     coverageCaveat: m.profileChartResidentOnly
       ? 'Resident-node analysis only: profile may refine as streaming loads.'
-      : undefined,
+      : m.profileProvenance?.fileRead ? describeFileRead(m.profileProvenance.fileRead) : undefined,
     chart: !verticalWithheld && chart && chart.filter((s) => Number.isFinite(s.height)).length >= 2 ? chart : undefined,
   };
 }

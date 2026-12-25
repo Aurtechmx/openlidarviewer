@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PDFPage } from 'pdf-lib';
 import { buildReportSeriesPdf, cropModel, seriesLayout, type ReportSeriesInput, type ReportSeriesMade, type ReportSeriesOptions } from '../src/render/measure/mapSheetSeriesPdf';
 import { SERIES_MAX_ITEMS, estimateSeriesBytes } from '../src/terrain/contour/mapSheetSeriesPlan';
-import { LINKED, LONG_NAMES, LONG_NOTE, ZONE, layoutFaults, loadFont, pageCount, picture, planFinding, seriesInput, textsOf, viewFinding, zoneEntry, type Drawn } from './helpers/reportSeriesStates';
+import { GROUP, LINKED, LONG_NAMES, LONG_NOTE, ZONE, layoutFaults, loadFont, mapInUnits, pageCount, picture, planFinding, seriesInput, textsOf, viewFinding, zoneEntry, type Drawn } from './helpers/reportSeriesStates';
 import { MAP_STATES, mapInput } from './helpers/mapSheetStates';
 
 const make = (input: ReportSeriesInput, o: ReportSeriesOptions = {}) => textsOf(() => buildReportSeriesPdf(input, { loadFont, ...o }));
@@ -108,7 +108,7 @@ describe('a report series', () => {
 
   it('states that a perspective page has no scale, what it shows, and what was not loaded', async () => {
     const over = { scan: { ...seriesInput([]).scan, points: { loaded: 400_000, declared: 1_000_000 }, pointsHidden: true } };
-    const { ts, result } = await make(seriesInput([viewFinding('v', 'Crack', {}, { otherDisplay: 'East wall' })], over));
+    const { ts, result } = await make(seriesInput([viewFinding('v', 'Crack', {}, { otherDisplay: { name: 'East wall', place: null } })], over));
     expect(ready(result).plan.items[0]).toMatchObject({ display: 'view', denominator: null, disclosures: ['evidence', 'coverage', 'unscaled'] });
     const [page] = pagesOf(ts);
     expect(page).toContain('Perspective view, not to scale');
@@ -131,6 +131,18 @@ describe('a report series', () => {
     expect(layoutFaults(ts)).toEqual([]);
   }, 120_000);
 
+  it.each([['US ft', 'm'], ['m', 'US ft'], ['ft', 'US ft'], ['US ft', 'ft']])('prints lengths in %s and heights in %s when the axes differ', async (unit, verticalUnit) => {
+    const linearUnit = ({ m: 'metre', ft: 'foot', 'US ft': 'us-survey-foot' } as const)[unit as 'm'];
+    const base = seriesInput([planFinding('p', 'Scour')], { terrain: mapInUnits(linearUnit, verticalUnit === 'm' ? 'm' : 'ft'), methodPage: true });
+    const { ts } = await make({ ...base, scan: { ...base.scan, unit, verticalUnit } });
+    const [map, method] = pagesOf(ts).map((p) => p.replace(/\s+/g, ' '));
+    expect(ts.map((t) => t.text)).toContain(unit);
+    expect(map).toContain(`${unit} horizontal, ${verticalUnit} vertical`);
+    expect(map).toMatch(new RegExp(`Contour interval [\\d.]+ ${verticalUnit} `));
+    expect(method).toMatch(new RegExp(`Elevation \\(${verticalUnit}\\)`, 'i'));
+    for (const page of [map, method]) expect(page).toMatch(new RegExp(` [\\d.]+ ${unit} cells`));
+  }, 120_000);
+
   it('makes a series of views without a terrain result', async () => {
     const { result } = await make(seriesInput([viewFinding('v', 'Crack')], { terrain: null, unitToMetres: null }));
     expect(ready(result).plan.pages).toHaveLength(1);
@@ -144,6 +156,11 @@ describe('a report series', () => {
     expect(pagesOf(off.ts)[0]).toContain('The position of the finding is outside this view.');
     const hole = await make(seriesInput([planFinding('p', 'Pool', { at: [60, 34] })]));
     expect(pagesOf(hole.ts)[0]).toContain('No ground was read at the position of the finding.');
+  }, 120_000);
+
+  it('lists ground without data only on the pages whose map shows some', async () => {
+    const { ts } = await make(seriesInput([planFinding('p', 'Pool', { at: [60, 34] }), planFinding('b', 'Bank', { at: [30, 15] })], { policy: { kind: 'fixed', denominator: 200 } }));
+    expect(pagesOf(ts).map((p) => p.includes('No ground data inside the footprint'))).toEqual([true, false]);
   }, 120_000);
 
   it('prints a position, dates and grid coordinates only when they are asked for', async () => {
@@ -161,6 +178,66 @@ describe('a report series', () => {
     const { ts } = await make(seriesInput([zoneEntry('z', 'Field 1', { ...ZONE, complete: false })]));
     const page = pagesOf(ts)[0]!.replace(/\s+/g, ' ');
     for (const line of ['1,200', '1,100', '101.250 to 131.500 m, mean 116.125 m', 'The outline reaches past the scan.', 'Part of the zone could not be read.', 'when their centre is inside the outline']) expect(page).toContain(line);
+  }, 120_000);
+
+  it('draws the bounds of a group at the printed scale inside the frame, with its figures, on every paper', async () => {
+    const long = { note: 'Resurvey this slope before spring.', measurement: LINKED, position: [412030, 4501030, 110.5] as const, dates: { created: '2026-11-01 UTC', updated: '2026-11-02 UTC', observed: '2026-10-30' }, recordedOn: { basis: 'differs', fileName: LONG_NAMES[0]!, sha256: 'ab'.repeat(32) } as const };
+    for (const orientation of ['landscape', 'portrait'] as const) for (const sheet of ['letter', 'a4', 'a3'] as const) {
+      const paths: string[] = [];
+      const orig = PDFPage.prototype.drawSvgPath;
+      const spy = vi.spyOn(PDFPage.prototype, 'drawSvgPath').mockImplementation(function (this: PDFPage, d: string, o) { paths.push(d); return orig.call(this, d, o); });
+      const entry = { ...planFinding('g', 'Reconstruction residual, 1,334 terrain cells', { ...long, group: GROUP, at: [57.5, 20.5] }), window: { minX: 27, minY: 17, maxX: 61, maxY: 44 } };
+      const { ts, result } = await make(seriesInput([entry], { orientation, sheet }));
+      spy.mockRestore();
+      const n = ready(result).plan.items[0]!.denominator!;
+      const { PH, inner } = seriesLayout(sheet, orientation);
+      const [w, h] = [28, 21].map((m) => (m / n) * (72 / 0.0254)) as [number, number];
+      const rings = paths.map((d) => [...d.matchAll(/[ML](-?[\d.]+)[ ,](-?[\d.]+)/g)].map((m) => [Number(m[1]), PH - Number(m[2])] as const)).filter((r) => r.length === 5);
+      const drawn = rings.filter((r) => Math.abs(r[1]![0] - r[0]![0] - w) < 0.1 && Math.abs(r[2]![1] - r[1]![1] - h) < 0.1);
+      expect(drawn, `${sheet} ${orientation}`).toHaveLength(2);
+      for (const [x, y] of drawn[0]!) {
+        expect(x).toBeGreaterThan(inner.x); expect(x).toBeLessThan(inner.x + inner.w);
+        expect(y).toBeGreaterThan(inner.y); expect(y).toBeLessThan(inner.y + inner.h);
+      }
+      const page = pagesOf(ts)[0]!.replace(/\s+/g, ' ');
+      for (const part of ['1,334: 1,234 measured, 100 interpolated', 'level 1: 200, level 2: 1,000, level 3: 134', '1.234 m', 'columns 30 to 57, rows 20 to 40 from the south', '28.00 × 21.00 m', 'Bounds of the group']) expect(page).toContain(part);
+      expect(page).not.toContain('one cell of the group');
+      expect(layoutFaults(ts)).toEqual([]);
+    }
+  }, 240_000);
+
+  it('prints the figures of a group without its bounds on a picture, and on a map of another grid', async () => {
+    const group = { ...GROUP, box: null };
+    const { ts, result } = await make(seriesInput([planFinding('p', 'Slope', { group }), viewFinding('v', 'Slope', { group: GROUP }), planFinding('u', 'Gap', { group: { ...group, maxResidual: null, zUnit: null } })]));
+    ready(result);
+    const pages = pagesOf(ts).map((p) => p.replace(/\s+/g, ' '));
+    for (const p of pages) {
+      expect(p).toContain('1,334: 1,234 measured');
+      expect(p).toContain('The mark was placed on one cell of the group and does not show its extent.');
+      expect(p).not.toContain('Bounds of the group');
+    }
+    expect(pages.map((p) => p.includes('The group was saved on another terrain grid, so its bounds are not drawn.'))).toEqual([true, false, true]);
+    expect(pages[2]).toContain('not given, the height unit is not known');
+    expect(layoutFaults(ts)).toEqual([]);
+  }, 120_000);
+
+  it('makes a page of a group over a very large ground, at the scale it needs', async () => {
+    const box = { minX: 0, minY: 0, maxX: 400_000, maxY: 250_000 };
+    const entry = { ...planFinding('g', 'Low support, 90,000,000 terrain cells', { group: { ...GROUP, box, bounds: [0, 0, 399_999, 249_999], levelCounts: [0, 0, 90_000_000], measured: 90_000_000, interpolated: 0 } }), window: { minX: -40_000, minY: -40_000, maxX: 440_000, maxY: 290_000 } };
+    const { ts, result } = await make(seriesInput([entry], { policy: { kind: 'fixed', denominator: 500 } }));
+    const { plan, bytes } = ready(result);
+    expect(plan.exceptions).toEqual([{ id: 'g', title: 'Low support, 90,000,000 terrain cells', denominator: plan.items[0]!.denominator }]);
+    expect(plan.items[0]!.denominator).toBeGreaterThan(1_000_000);
+    expect(await pageCount(bytes)).toBe(1);
+    const page = pagesOf(ts)[0]!.replace(/\s+/g, ' ');
+    expect(page).toContain('does not fit on the page at the set scale of 1:500');
+    expect(page.replace(/[^\d.,× m]/g, '')).toMatch(/400.?000\.00 × 250.?000\.00 m/);
+    expect(layoutFaults(ts)).toEqual([]);
+  }, 120_000);
+
+  it('states that the day a page was made is a UTC day', async () => {
+    const { ts } = await make(seriesInput([planFinding('a', 'Scour'), viewFinding('v', 'Crack')]));
+    expect(ts.filter((t) => t.text === '2026-11-20 UTC')).toHaveLength(2);
   }, 120_000);
 
   it('prints a linked measurement with its support', async () => {
@@ -225,8 +302,8 @@ describe('a report series', () => {
       expect(layoutFaults(ts)).toEqual([]);
       return pagesOf(ts)[0]!.replaceAll('−', '-').replace(/\s+/g, ' ');
     };
-    expect(await at([-122.419416, 37.774929, 12.5], true)).toContain('-122.4194160, 37.7749290, 12.50');
-    expect(await at([412030, 4501030, 110.5], false)).toMatch(/412.030\.00, 4.501.030\.00, 110\.50/);
+    expect(await at([-122.419416, 37.774929, 12.5], true)).toContain('-122.4194160 · 37.7749290 · 12.50');
+    expect(await at([412030, 4501030, 110.5], false)).toMatch(/412.030\.00 · 4.501.030\.00 · 110\.50/);
   }, 120_000);
 
   it('says on the page and to the dialog that characters the fonts do not have are printed as "?"', async () => {

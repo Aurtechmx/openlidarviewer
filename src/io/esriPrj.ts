@@ -11,45 +11,16 @@
  *
  * Pure: no DOM.
  */
-import { crsFromWkt, type CrsInfo } from './crs';
+import { crsFromWkt, readTrailingSystems, type CrsInfo } from './crs';
 import type { FrameComparison } from '../model/layerCompatibility';
-import { collectWktNodes, parseWkt, wktChildNodes, wktFirstNumber, wktNodeName, type WktNode } from './wktParser';
+import { parseWkt, wktChildNodes, wktFirstNumber, wktNodeName, type WktNode } from './wktParser';
 
-const isVertical = (n: WktNode): boolean => /^(VERTCS|VERT_CS|VERTCRS|VERTICALCRS)$/.test(n.keyword);
 const nameOf = (n: WktNode): string => (wktNodeName(n) ?? '').toLowerCase();
-const parameterOf = (n: WktNode, name: string): number | undefined => {
-  const p = wktChildNodes(n).find((c) => c.keyword === 'PARAMETER' && nameOf(c) === name);
-  return p && wktFirstNumber(p);
-};
-
-/** Most definitions read after the coordinate system. Each one reads the rest of the text again. */
-const MAX_TRAILING = 8;
 
 /** The coordinate system of a .prj file, its vertical system included, or why the text cannot be used. */
 export function crsFromPrj(text: string): CrsInfo | { readonly refusal: string } {
-  const root = parseWkt(text);
-  if (root?.end == null) return crsFromWkt(text);
-  let vertical: { readonly node: WktNode; readonly wkt: string } | null = null;
-  let rest = text.slice(root.end).replaceAll('\0', '').trim();
-  let count = 0;
-  while (rest !== '') {
-    count++;
-    const next = rest.replace(/^,\s*/, '');
-    const node = count > MAX_TRAILING ? null : parseWkt(next);
-    // METADATA gives the area of use, which defines nothing.
-    if (next === rest || node?.start !== 0 || node.end === null || !(isVertical(node) || node.keyword === 'METADATA')) {
-      return { refusal: 'It holds text after the coordinate system that cannot be read.' };
-    }
-    if (isVertical(node)) {
-      if (vertical || collectWktNodes(root).some(isVertical)) return { refusal: 'It states two vertical coordinate systems.' };
-      vertical = { node, wkt: next.slice(0, node.end) };
-    }
-    rest = next.slice(node.end).trim();
-  }
-  if (!vertical) return crsFromWkt(text.slice(0, root.end));
-  const shift = parameterOf(vertical.node, 'vertical_shift') ?? 0;
-  if (shift !== 0) return { refusal: `Its vertical coordinate system shifts its heights by ${shift} (Vertical_Shift), which is not applied here.` };
-  return crsFromWkt(`COMPD_CS["${wktNodeName(root) ?? ''} + ${wktNodeName(vertical.node) ?? ''}",${text.slice(root.start, root.end)},${vertical.wkt}]`);
+  const read = readTrailingSystems(text);
+  return 'refusal' in read ? { refusal: read.refusal } : crsFromWkt(read.wkt);
 }
 
 /** Datums by the name in an OGC definition and the name Esri software gives them, both without case and punctuation. */

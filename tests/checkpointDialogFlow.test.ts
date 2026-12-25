@@ -292,6 +292,29 @@ describe('checkpoint dialog: one column for two roles', () => {
   });
 });
 
+describe('checkpoint dialog: values that may be one number', () => {
+  it('names the line beside the column mapping and leaves Compare on', async () => {
+    const ui = open();
+    const a = deferred();
+    ui.choose('A.csv', a);
+    a.resolve('id,x,y,z,sigma\nA1,5,5,100,75\nA2,15,5,1.5,0.02\n');
+    await flush();
+    const note = () => ui.byLabel('Column check').textContent;
+    expect(note()).toBe('Line 2 has 100,75, read as 100 and then 75. If that is one number, write it with no comma inside, such as 100.75 or 1250.5.');
+    expect(ui.compare.disabled).toBe(false);
+    const b = deferred();
+    ui.choose('B.csv', b);
+    b.resolve('id,x,y,z,sigma\nB1,5,5,100,75\nB2,15,5,7,5\n');
+    await flush();
+    expect(note()).toBe('2 lines have a pair such as 100,75 on line 2, read as 100 and then 75. If that is one number, write it with no comma inside, such as 100.75 or 1250.5.');
+    const c = deferred();
+    ui.choose('C.csv', c);
+    c.resolve('id,x,y,z,sigma\nC1,5,5,100.75,0.02\n');
+    await flush();
+    expect(note()).toBe('');
+  });
+});
+
 describe('checkpoint dialog: a file with no header row', () => {
   it('refuses it with the line number and leaves Compare off', async () => {
     const ui = open();
@@ -314,6 +337,29 @@ describe('checkpoint dialog: results table', () => {
     ui.byLabel('Tolerance in m (optional)').value = '0.15';
     ui.compare.fire('click');
     expect(ui.table().slice(1).map((r) => [r[1], r[5]])).toEqual([['in', '-0.150'], ['out', '-0.1501']]);
+  });
+
+  it('writes a difference that rounds to zero without a sign', async () => {
+    const ui = open();
+    const a = deferred();
+    ui.choose('A.csv', a);
+    a.resolve('id,x,y,z,usage\nlow,5,5,0.0004,independent\n');
+    await flush();
+    ui.compare.fire('click');
+    expect(ui.table()[1]![5]).toBe('0.000');
+  });
+
+  it('brings the first result line into view after Compare', async () => {
+    const ui = open();
+    const a = deferred();
+    ui.choose('A.csv', a);
+    a.resolve(CSV_A);
+    await flush();
+    const seen: unknown[] = [];
+    const list = [...(ui.m.body as Node).walk()].find((x) => x.className === 'olv-ground-summary')!;
+    Object.assign(list, { scrollIntoView: (o: unknown) => { seen.push([o, list.children.length > 0]); } });
+    ui.compare.fire('click');
+    expect(seen).toEqual([[{ block: 'start' }, true]]);
   });
 
   it('names the cell of each checkpoint as measured or interpolated', async () => {
@@ -644,6 +690,14 @@ describe('checkpoint dialog: survey points from a LandXML file', () => {
     ui.set('Role to assign', '');
     ui.button('Assign to all points').fire('click');
     expect(ui.roles()).toBe('4 points. No role: 4. Ticked: 4.');
+  });
+
+  it('lists the coordinates of a point before its role, beside its name', async () => {
+    const ui = openSurvey();
+    await ui.give(landXml(TWO_POINTS));
+    const [head, first] = ui.table();
+    expect(head).toEqual(['Tick', 'Point', 'Name', 'Northing, easting, elevation', 'Role', 'Description']);
+    expect([first![2], first![3]]).toEqual(['P17', '3210000.25\n512345.75\n82.125']);
   });
 
   it('keeps ticks and roles on other pages of a long list', async () => {

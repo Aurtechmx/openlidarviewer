@@ -28,7 +28,8 @@ import { OBJLoader } from '@loaders.gl/obj';
 import { LOCAL_ONLY_LOADER_OPTIONS } from './loaderConfig';
 import { ATTR_COLOUR_INVALID, PointCloud } from '../model/PointCloud';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
-import { sourceFloat32Step } from './sourceFloat32';
+import { coarserFloat32Step, sourceFloat32Step } from './sourceFloat32';
+import { largestCoordinates, statedFloat32Step, statedSteps, type StatedStep } from './statedSourceStep';
 
 /** The `v` records in float64 and the vertex references the f/l/p statements make. */
 interface ObjRecords {
@@ -167,6 +168,19 @@ function pointColours(colours: Float64Array | null, order: ArrayLike<number>): {
   return { colors, ...(invalid ? { invalid } : {}) };
 }
 
+/** Characters of the text read for its leading comments. */
+const HEADER_CHARS = 65_536;
+
+/** The source steps this app's OBJ export states in the comments before its first record. */
+function statedInComments(text: string): StatedStep[] {
+  const comments: string[] = [];
+  for (const line of text.slice(0, HEADER_CHARS).split('\n')) {
+    if (line.trim() !== '' && !line.startsWith('#')) break;
+    comments.push(line.replace(/^#+\s*/, ''));
+  }
+  return comments[0]?.trim() === 'OpenLiDARViewer point-cloud export' ? statedSteps(comments) : [];
+}
+
 /**
  * Load a `.obj` file into a `PointCloud` made of its mesh vertices.
  *
@@ -204,7 +218,11 @@ export async function loadObj(buffer: ArrayBuffer, name = 'cloud.obj'): Promise<
   const clean = sanitizeAndRecenter(global, colour ? { colors: colour.colors, attributeInvalid: colour.invalid } : {});
 
   const parserFloat = resolved === null;
-  const sourceFloat32 = sourceFloat32Step(global, [parserFloat, parserFloat, parserFloat]);
+  const stated = statedInComments(text);
+  const sourceFloat32 = coarserFloat32Step(
+    sourceFloat32Step(global, [parserFloat, parserFloat, parserFloat]),
+    stated.length > 0 ? statedFloat32Step(stated, null, largestCoordinates(global)) : undefined,
+  );
 
   return new PointCloud({
     positions: clean.positions,

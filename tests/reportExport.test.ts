@@ -14,6 +14,7 @@ import {
 import type { ResolvedCrs } from '../src/geo/CoordinateTypes';
 import type { Viewer } from '../src/render/Viewer';
 import type { SpaceKind } from '../src/terrain/scanShape';
+import { clearJobDetails, setJobDetails } from '../src/model/deliverableFields';
 import { stubDownloadGlobals } from './helpers/downloadGlobalsStub';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -302,6 +303,15 @@ describe('generateReportPdf — the report assembly body', () => {
     expect(inputs.metadata).toBeDefined();
     expect(generateReport).toHaveBeenCalledTimes(1);
     expect(setError).not.toHaveBeenCalled();
+  });
+
+  it('does not carry the job details written for profile drawings', async () => {
+    setJobDetails({ client: 'Harbour Trust', project: 'Quay 7' });
+    try {
+      const { deps, composeReportInputs } = makeReportDeps({ staticCloud });
+      await generateReportPdf('survey-summary', deps);
+      expect(JSON.stringify(composeReportInputs.mock.calls[0]![0])).not.toMatch(/Harbour Trust|Quay 7/);
+    } finally { clearJobDetails(); }
   });
 
   it('computes density from the points read on a truncated file and carries the coverage note', async () => {

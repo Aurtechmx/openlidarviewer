@@ -61,6 +61,10 @@ describe('the profile station CSV', () => {
     expect(downloads[0]!.name).toMatch(/\.csv$/);
     expect(await head(downloads[0]!.blob)).toEqual(BOM_BYTES);
     expect((await downloads[0]!.blob.text()).charCodeAt(0)).not.toBe(0xfeff);
+    expect(await downloads[0]!.blob.text()).toMatch(/^station,/);
+    // Sampled from the loaded part of a stream, the file says so.
+    (panel as unknown as { _exportProfileCsv(s: MeasurementSummary): void })._exportProfileCsv({ ...s, profileChartResidentOnly: true });
+    expect(await downloads[1]!.blob.text()).toMatch(/^# Sampled from streaming-resident points only\./);
   });
 });
 

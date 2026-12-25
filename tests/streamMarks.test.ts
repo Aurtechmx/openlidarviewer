@@ -118,10 +118,9 @@ describe('with a recorder installed', () => {
   it('marks the transfer back from the decode worker', async () => {
     const marks = installStreamMarks();
     const t = await openTile();
-    const holder = new EptBinaryWorkerHolder(3, async () => {
-      const worker = await eptBinaryFakeWorker();
-      return new EptBinaryWorkerClient(() => worker);
-    });
+    // Loaded first: its import can outlast the driver's ticks on a busy machine.
+    const worker = await eptBinaryFakeWorker();
+    const holder = new EptBinaryWorkerHolder(3, async () => new EptBinaryWorkerClient(() => worker));
     const route = new EptBinaryRoute(t.cloud, { ...EPT_BINARY_DISPATCH, worker: true, pageMaxPoints: 1 }, holder);
     await drive(t.cloud, new EptChunkDecoder(t.cloud, null, route)).run(500);
     expect(stages(marks)).toEqual(['demand', 'queue', 'read', 'decode', 'transfer', 'decode-request']);
@@ -223,6 +222,9 @@ it('ends a decoded tile dropped from the upload queue for its colour depth', asy
     return Object.assign(chunk, { rgbEightBit: ++n === 1 });
   } };
   const d = drive(t.cloud, decoder, {}, { ...ONE_AT_A_TIME, uploadQueue, datasetId: 'd' });
+  await d.run(250);
+  expect(byJob(marks)[0]).toEqual(LOADED);
+  // The 8-bit tile is withdrawn by the tick after the one that showed the file is 16-bit.
   await d.run(250);
   expect(byJob(marks)[0]).toEqual([...LOADED, 'cancellation']);
 });

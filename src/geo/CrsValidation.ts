@@ -34,8 +34,9 @@
  *       to measure" prompt.
  *
  *   `grid-only`
- *       Web Mercator (EPSG:3857 and its aliases), World Mercator (EPSG:3395)
- *       and the ocean-wide Mercator grids (`mercatorGridOf`). The grid has a
+ *       Web Mercator (EPSG:3857 and its aliases), World Mercator (EPSG:3395),
+ *       the ocean-wide Mercator grids, and any other Mercator grid that is
+ *       more than 1% off true scale at the scan (`mercatorGridOf`). It has a
  *       metre unit but a grid metre is not a ground metre: the scale grows as
  *       1/cos φ, so a 100-unit segment at 60° N is about 50 m on the ground.
  *       Horizontal lengths, areas, slopes and volumes are refused; a pure
@@ -58,6 +59,7 @@
 
 import { epsgToProj4 } from '../convert/epsg';
 import { isLinearUnitKnown, resolvedFromCrsInfo, unitColumnsWords, type ResolvedCrs } from './CoordinateTypes';
+import { isCaspianMercator, mercatorDefinitionOf, type MercatorScaleFacts } from './mercatorScale';
 import type { CrsInfo } from '../io/crs';
 
 /** The verdict tags the inspector branches on. */
@@ -105,7 +107,7 @@ export function isWebMercator(crs: Pick<ResolvedCrs, 'epsg' | 'name' | 'wkt'>): 
 }
 
 /** A Mercator grid whose metres are not ground metres, by the name its refusal gives. A grid of another body is 'Mercator'. */
-export type MercatorGrid = 'Mercator' | 'Web Mercator' | 'World Mercator' | 'PDC Mercator' | 'Mercator 41';
+export type MercatorGrid = 'Mercator' | 'Web Mercator' | 'World Mercator' | 'PDC Mercator' | 'Mercator 41' | 'Caspian Sea Mercator';
 
 /**
  * The Mercator grids, other than Web Mercator, that cover an ocean or the
@@ -113,8 +115,9 @@ export type MercatorGrid = 'Mercator' | 'Web Mercator' | 'World Mercator' | 'PDC
  * World Mercator (3395; Esri 54004, and 53004 on a sphere), 1.00 to 2.52 on
  * PDC Mercator (3832, formerly 3349) and 0.83 to 1.51 on Mercator 41 (3994,
  * formerly 3752). The Mercator grids made for one area stay within 1% of true
- * scale (NEIEZ 3000 to 3002 and 5329 to 5331, Brazil 5641), or 9% on the
- * Caspian Sea (3388), and are not listed. Figures are from PROJ 9.8.1.
+ * scale (NEIEZ 3000 to 3002 and 5329 to 5331, Brazil 5641) and are not
+ * listed. The Caspian Sea grid (3388) is up to 9% off at the edges of its area,
+ * so it is checked at the scan. Figures are from PROJ 9.8.1.
  */
 const WIDE_MERCATOR_GRIDS: ReadonlyArray<{ readonly grid: MercatorGrid; readonly codes: readonly number[]; readonly name: RegExp }> = [
   { grid: 'World Mercator', codes: [3395, 54004, 53004], name: /(?:^|[^a-z])(?:world|sphere)[ _]mercator(?![a-z])/im },
@@ -144,17 +147,30 @@ function onWebMercatorSphere(wkt: string): boolean {
  * The Mercator grid of `crs` when its metres are not ground metres, or null.
  * Names are read from the CRS name and the projected CRS in the WKT. A
  * transverse or oblique Mercator grid, and a Mercator grid made for one area,
- * give null.
+ * give null. Any other Mercator, and the Caspian Sea grid, gives null when its
+ * scale at the scan is within the limit terrain on Web Mercator uses
+ * (`withMercatorScale`). With no position or no readable parameters the scale
+ * is not known, and the grid is returned.
  */
-export function mercatorGridOf(crs: Pick<ResolvedCrs, 'epsg' | 'name' | 'wkt'>): MercatorGrid | null {
+export function mercatorGridOf(crs: MercatorFacts): MercatorGrid | null {
   const { epsg, wkt = '' } = crs;
-  if (isOtherBody(wkt)) return namesWebMercator(crs) || hasWorldMercatorParameters(wkt) ? 'Mercator' : null;
+  if (isOtherBody(wkt)) return namesWebMercator(crs) || hasWorldMercatorParameters(wkt) ? 'Mercator' : ownMercatorGrid(crs, crs.name);
   if (namesWebMercator(crs)) return 'Web Mercator';
   const names = `${crs.name}\n${projectedName(wkt)}`;
   const known = WIDE_MERCATOR_GRIDS.find((g) => (epsg !== undefined && g.codes.includes(epsg)) || g.name.test(names));
   if (known) return known.grid;
-  if (!hasWorldMercatorParameters(wkt)) return null;
-  return onWebMercatorSphere(wkt) ? 'Web Mercator' : 'World Mercator';
+  if (hasWorldMercatorParameters(wkt)) return onWebMercatorSphere(wkt) ? 'Web Mercator' : 'World Mercator';
+  return ownMercatorGrid(crs, names);
+}
+
+/** What {@link mercatorGridOf} reads. The unit and the scale verdict are absent where a caller holds only the names. */
+type MercatorFacts = Pick<ResolvedCrs, 'epsg' | 'name' | 'wkt'> & Partial<Pick<MercatorScaleFacts, 'mercatorScale' | 'linearUnitToMetres'>>;
+
+/** The grid of a Mercator with parameters of its own when its scale at the scan is not known to be within the limit. */
+function ownMercatorGrid(crs: MercatorFacts, names: string): MercatorGrid | null {
+  if (crs.mercatorScale === 'within-limit' || isLocalMercator(crs.epsg, names)) return null;
+  if (mercatorDefinitionOf({ linearUnitToMetres: 1, ...crs }) === undefined) return null;
+  return isCaspianMercator({ epsg: crs.epsg, name: names }) ? 'Caspian Sea Mercator' : 'Mercator';
 }
 
 /** The name of the projected CRS in a WKT, or an empty string. */
@@ -173,19 +189,24 @@ const WORLD_MAP_EPSG: ReadonlySet<number> = new Set([
 /** Mercator grids made for one area, within 1% of true scale: NEIEZ and Brazil Mercator. */
 const LOCAL_MERCATOR_EPSG: ReadonlySet<number> = new Set([3000, 3001, 3002, 5329, 5330, 5331, 5641]);
 
+/** Whether a code or a name is one of those grids. */
+const isLocalMercator = (epsg: number | undefined, names: string): boolean =>
+  (epsg !== undefined && LOCAL_MERCATOR_EPSG.has(epsg)) || /(?:^|[^a-z])neiez(?![a-z])|brazil[ _]mercator/im.test(names);
+
 /**
  * Whether `crs` is a map projection whose grid distance can be far from the
- * distance on the ground: any Mercator that is not transverse, oblique or one
- * of the area grids within 1% of true scale, a cylindrical projection,
+ * distance on the ground: any Mercator that is not transverse, oblique, one
+ * of the area grids or within 1% of true scale at the scan, a cylindrical projection,
  * Mollweide, Robinson or Equal Earth. At latitude 60 a World Mercator metre is
  * half a metre on the ground.
  */
-export function isWorldMapGrid(crs: Pick<ResolvedCrs, 'epsg' | 'name' | 'wkt'>): boolean {
+export function isWorldMapGrid(crs: MercatorFacts): boolean {
   const { epsg, wkt = '' } = crs;
-  if (mercatorGridOf(crs) !== null || (epsg !== undefined && WORLD_MAP_EPSG.has(epsg))) return true;
-  if (epsg !== undefined && LOCAL_MERCATOR_EPSG.has(epsg)) return false;
+  if (mercatorGridOf(crs) !== null) return true;
+  if (crs.mercatorScale === 'within-limit') return false;
+  if (epsg !== undefined && WORLD_MAP_EPSG.has(epsg)) return true;
   const names = `${crs.name}\n${projectedName(wkt)}`;
-  if (/(?:^|[^a-z])neiez(?![a-z])|brazil[ _]mercator/im.test(names)) return false;
+  if (isLocalMercator(epsg, names)) return false;
   // Robinson is also a county, so only the projection's own name counts.
   if (/(?:world|sphere)[ _]robinson/i.test(names) || /(?:PROJECTION|METHOD)\s*\[\s*"Robinson"/i.test(wkt)) return true;
   const text = `${crs.name} ${wkt}`.replace(/(?:transverse|oblique)[ _](?:mercator|cylindrical)/gi, '');

@@ -113,7 +113,7 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
   // A view keeps the record of the scan it was made on.
   const isMyView = (v: StoredView): boolean => (v.scan ? v.scan.layerId === own.layerId : v.scan === undefined && startedAlone && !before.has(v));
   const viewsOnIt = (): StoredView[] => listedViews().filter(isMyView);
-  const savedForm = (v: StoredView): SavedView => ({ name: v.name, camera: v.pose, ...(v.state ?? {}) });
+  const savedForm = (v: StoredView): SavedView => ({ name: v.name, camera: v.pose, ...(v.state ?? {}), ...(v.importedFrom ? { importedFrom: v.importedFrom } : {}) });
   /** The scan the clip box of a view on the preview is on, when that is another. */
   const boxOf = (v: StoredView): SessionLayerRecord | undefined => (v.state?.clip && v.clipScans?.[0]?.layerId !== own.layerId ? v.clipScans?.[0] : undefined);
   /** The record of a layer beside the preview, at the origin it is drawn from here. */

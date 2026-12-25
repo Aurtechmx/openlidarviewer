@@ -344,11 +344,43 @@ export function noteAcquisition(url: string, when: { readonly start: string; rea
 /** Host of the 3DEP tiles the U.S. search opens. */
 const PC_3DEP_HOST = /^usgslidar[a-z]*\.blob\.core\.windows\.net$/i;
 
+const USGS_CREDIT = 'Data available from U.S. Geological Survey, National Geospatial Program.';
+const USGS_TERMS_URL = 'https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits';
+
+/** An EPT dataset in the public USGS 3DEP bucket, by its host and path. */
+const USGS_EPT = /^https?:\/\/(?:s3(?:[.-]us-west-2)?\.amazonaws\.com\/usgs-lidar-public|usgs-lidar-public\.s3(?:[.-]us-west-2)?\.amazonaws\.com)\/([^/]+)\/ept\.json$/;
+
+/** Recorded periods of USGS EPT datasets. The period of any other is not known. */
+const USGS_EPT_PERIODS: ReadonlyMap<string, string> = new Map([
+  ['CA_LosAngeles_2_B23', '2023'],
+  ['CA_SanFrancisco_1_B23', '2023'],
+  ['CO_DRCOG_1_2020', '2020'],
+  ['AZ_GrandCanyonNP_1_2019', '2019'],
+]);
+
+/** The dataset name in a USGS EPT address, or null for any other address. */
+function usgsEptName(url: string): string | null {
+  return USGS_EPT.exec(datasetKey(url) ?? '')?.[1] ?? null;
+}
+
 /** The credit of the public dataset at `url`, or null when no catalog knows the address. */
 export function creditForUrl(url: string): SourceCredit | null {
   const found = curatedSurveyFor(url);
   const source = canonicalSource(url);
   if (found) return curatedExportCredit(found.loc, source, found.tile);
+  const ept = usgsEptName(url);
+  if (ept !== null) {
+    return {
+      requiredCredit: USGS_CREDIT,
+      provider: 'United States Geological Survey (3DEP)',
+      survey: `3DEP ${ept}`,
+      tile: null,
+      period: USGS_EPT_PERIODS.get(ept) ?? null,
+      source,
+      terms: CURATED_LICENSE_LABELS['public-domain'],
+      termsUrl: USGS_TERMS_URL,
+    };
+  }
   let u: URL;
   try { u = new URL(url); } catch { return null; }
   if (!PC_3DEP_HOST.test(u.host)) return null;
@@ -356,20 +388,20 @@ export function creditForUrl(url: string): SourceCredit | null {
   const last = parts[parts.length - 1] ?? '';
   const tile = (/^(ept|tileset)\.json$/i.test(last) ? parts[parts.length - 2] ?? '' : last).replace(/(\.copc)?\.la[sz]$/i, '');
   return {
-    requiredCredit: 'Data available from U.S. Geological Survey, National Geospatial Program.',
+    requiredCredit: USGS_CREDIT,
     provider: 'U.S. Geological Survey',
     survey: `3DEP tile ${tile}`,
     tile,
     period: acquisitions.get(`${u.origin}${u.pathname}`) ?? null,
     source,
     terms: 'public domain',
-    termsUrl: 'https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits',
+    termsUrl: USGS_TERMS_URL,
   };
 }
 
-/** The on-screen credit for a streamed curated source: the export credit line without its address and terms. */
+/** The on-screen credit for a streamed curated source or USGS EPT dataset: the export credit line without its address and terms. */
 export function curatedCreditText(url: string): string | undefined {
-  if (!curatedSurveyFor(url)) return undefined;
+  if (!curatedCreditFor(url)) return undefined;
   const credit = creditForUrl(url);
   return credit ? shortCredit(creditLine(credit)).replace(/\.$/, '') : undefined;
 }
@@ -392,6 +424,6 @@ export function curatedCreditFor(
   url: string,
 ): { attribution: string; licenseId: CuratedLicenseId; licenseUrl: string } | undefined {
   const loc = curatedSurveyFor(url)?.loc;
-  if (!loc) return undefined;
+  if (!loc) return usgsEptName(url) === null ? undefined : { attribution: USGS_CREDIT, licenseId: 'public-domain', licenseUrl: USGS_TERMS_URL };
   return { attribution: loc.attribution, licenseId: loc.licenseId, licenseUrl: loc.licenseUrl };
 }

@@ -13,7 +13,8 @@ import { LoadError } from './loadErrors';
 import { parseCrsFromVlrs } from './crs';
 import { readExtraBytesRecord } from './lasExtraBytes';
 import { readClassLookupRecord, type ClassLookupEntry } from './lasClassLookup';
-import { readOlvDeclaration, type OlvDeclaration } from './olvDeclaration';
+import { readOlvDeclaration, readOlvProvenanceText, type OlvDeclaration } from './olvDeclaration';
+import { statedSteps, type StatedStep } from './statedSourceStep';
 import type { CrsInfo } from './crs';
 
 /**
@@ -94,8 +95,12 @@ export interface LasHeader {
   extraBytesRecord?: Uint8Array;
   /** The LASF_Spec record 0 (Classification Lookup) entries, when the head holds one. */
   classLookup?: ClassLookupEntry[];
+  /** Set when that record is there and is not the standard length, so it was not read. */
+  classLookupUnreadable?: true;
   /** The declaration line of a LAS this viewer wrote (`olvDeclaration.ts`), when the head holds one. */
   olvDeclaration?: OlvDeclaration;
+  /** What a LAS this viewer wrote states about the step of its source's coordinates (`statedSourceStep.ts`). */
+  statedSteps?: readonly StatedStep[];
 }
 
 // --- ASPRS LAS public-header byte offsets (little-endian) ------------------
@@ -192,8 +197,10 @@ export function parseLasHeader(buffer: ArrayBuffer): LasHeader {
   const extraBytesRecord = headerSize > 0 && vlrCount > 0 ? readExtraBytesRecord(buffer, headerSize, vlrCount) : null;
   const classLookup = headerSize > 0 && vlrCount > 0 ? readClassLookupRecord(buffer, headerSize, vlrCount) : null;
   const olvDeclaration = headerSize > 0 && vlrCount > 0 ? readOlvDeclaration(buffer, headerSize, vlrCount, fields.systemIdentifier) : null;
+  const provenance = headerSize > 0 && vlrCount > 0 ? readOlvProvenanceText(buffer, headerSize, vlrCount, fields.systemIdentifier) : null;
+  const stated = provenance ? statedSteps(provenance.split('\n')) : [];
   // `crs` keeps its place among the fields.
-  return { ...fields, crs, ...(extraBytesRecord ? { extraBytesRecord } : {}), ...(classLookup ? { classLookup } : {}), ...(olvDeclaration ? { olvDeclaration } : {}) };
+  return { ...fields, crs, ...(extraBytesRecord ? { extraBytesRecord } : {}), ...(classLookup?.entries ? { classLookup: classLookup.entries } : {}), ...(classLookup?.unreadable ? { classLookupUnreadable: true as const } : {}), ...(olvDeclaration ? { olvDeclaration } : {}), ...(stated.length > 0 ? { statedSteps: stated } : {}) };
 }
 
 /**

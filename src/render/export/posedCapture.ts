@@ -6,7 +6,7 @@ import { Matrix4, PerspectiveCamera, Vector3, type Camera, type OrthographicCame
 import type { SavedCameraState } from '../annotate/types';
 import type { SizedCapture } from '../snapshot';
 import { followPerspective, makeOrthoCamera } from '../camera/orthoCamera';
-import { projectionFromLegacyFov } from '../camera/orthoProjection';
+import { isParallel } from '../camera/orthoProjection';
 import { DEFAULT_FOV } from '../viewerRenderBootstrap';
 
 /** What `Viewer.renderFigure` draws: the live view, or `pose`, with the place of the scene point `mark` on it. */
@@ -37,11 +37,6 @@ export interface PosedCapture {
    * also when drawing fails.
    */
   readonly draw: (renderer: { render(scene: Scene, camera: Camera): void }, scene: Scene, parallel: SizeUniform, distance: SizeUniform, view?: StreamedView) => void;
-}
-
-/** Whether a stored state shows a parallel projection. An old view stored it as a lens of about 2 degrees. */
-export function isParallel(state: Pick<SavedCameraState, 'projection' | 'fov'>): boolean {
-  return state.projection === 'orthographic' || projectionFromLegacyFov(state.fov, 2) === 'orthographic';
 }
 
 export function posedCapture(

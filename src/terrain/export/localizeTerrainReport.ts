@@ -10,9 +10,11 @@
  */
 import { languageInfo } from '../../i18n/languages';
 import { ENGLISH, type ExportLocale } from '../../i18n/exportLocale';
+import { LOCAL_UNIT_NAMES } from '../../geo/CrsOverrideStore';
 import { kv, type ExportProvenance } from './exportProvenance';
 import { crsSourceFrom } from '../../i18n/deliverables/terrainReport';
 import { crsNameAndCode, crsSourceSentence, isCrsSourceKind, splitCrsSource, verticalDatumNamed, type CrsOriginRecord } from '../../science/crsOrigin';
+import { areaBasisIn } from './localizeAreaBasis';
 import { englishFallbackWords, reportWords, type ReportWords } from './reportWords';
 import type { TerrainReportContent, TerrainReportRow } from './terrainReportContent';
 
@@ -40,6 +42,15 @@ function pair(text: string, prefix: string, w: ReportWords): string {
   return w.say('X_pair', { u_a: said, u_b: need(w.translate(rest), rest) });
 }
 
+/** The names the program itself gives a scan with no coordinate system. */
+const OWN_CRS_NAMES: Readonly<Record<string, 'CRS_noneKnown' | 'CRS_local' | 'CRS_localMetre' | 'CRS_localUsFoot' | 'CRS_localFoot'>> = {
+  'CRS unknown': 'CRS_noneKnown',
+  'Local coordinates (no CRS)': 'CRS_local',
+  [LOCAL_UNIT_NAMES.metre]: 'CRS_localMetre',
+  [LOCAL_UNIT_NAMES['us-survey-foot']]: 'CRS_localUsFoot',
+  [LOCAL_UNIT_NAMES.foot]: 'CRS_localFoot',
+};
+
 /**
  * The CRS origin row, rebuilt from the record's fields in the export language
  * with the same parts as crsSourceSentence: the CRS, where it came from, and
@@ -53,7 +64,9 @@ export function localizedCrsOrigin(o: CrsOriginRecord, w: ReportWords): string {
     const words = `${crsSourceFrom(lang, kind)}${label ? ` (${label})` : ''}`;
     return kind === 'catalog-tile' ? w.say('X_crsNotFile', { u_f: words }) : words;
   };
-  const crs = crsNameAndCode(o.name, o.epsg) ?? w.say('CRS_unknown');
+  // The program's own names are translated; a name read from a file is copied.
+  const own = o.epsg === 'unknown' ? OWN_CRS_NAMES[o.name] : undefined;
+  const crs = own ? w.say(own) : crsNameAndCode(o.name, o.epsg) ?? w.say('CRS_unknown');
   const horizontal = o.source !== 'unknown'
     ? w.say('X_crsFrom', { u_c: crs, u_f: from(o.source) })
     : o.name === 'unknown' && o.epsg === 'unknown' ? w.say('CRS_unknown') : w.say('X_crsNoSource', { u_c: crs });
@@ -101,6 +114,11 @@ function datumValue(english: string, p: ExportProvenance, w: ReportWords): strin
 /** The application and its version, which can be unknown. */
 const software = (text: string, w: ReportWords): string => text.replace(/ unknown$/, () => ` ${w.say('unknown')}`);
 
+/** The analysed basis: a run read inside an area from its own record, any other from its rows. */
+function basisValue(value: string, p: ExportProvenance, w: ReportWords): string {
+  return p.analysedBasis?.area ? areaBasisIn(p.analysedBasis.area, w) : need(w.translate(value), value);
+}
+
 /** A provenance value by its English key. */
 function provenanceValue(key: string, value: string, p: ExportProvenance, w: ReportWords): string {
   const tr = (): string => need(w.translate(value), value);
@@ -116,12 +134,13 @@ function provenanceValue(key: string, value: string, p: ExportProvenance, w: Rep
     case 'Horizontal CRS': return p.crsKnown ? crsValue(value, p.horizontalCrs, p.horizontalCrs, w) : tr();
     case 'Vertical datum': return p.datumKnown ? datumValue(value, p, w) : tr();
     case 'Coverage': case 'Data basis': return need(w.word('COV', value), value);
+    case 'Analysed basis': return basisValue(value, p, w);
     case 'Interpretation': return need(w.word('IL', value), value);
     case 'Source SHA-256': return p.sourceSha256 !== null ? value : tr();
     case 'Input SHA-256': return p.analysisInputSha256 !== null ? value : tr();
     case 'CRS origin': return crsValue(value, crsSourceSentence(p.crsOrigin), localizedCrsOrigin(p.crsOrigin, w), w);
     case 'Contour interval': {
-      const m = /^(\S+) (m|ft|units)$/.exec(value);
+      const m = /^(\S+) (m|US ft|ft|units)$/.exec(value);
       return m ? `${w.num(m[1]!)} ${w.word('UNIT', m[2]!)}` : tr();
     }
     case 'Contour style': return need(w.word('ST', value), value);
@@ -157,6 +176,7 @@ function rowValue(row: TerrainReportRow, p: ExportProvenance, w: ReportWords): s
     case 'Surface quality': return need(w.word('SQ', v), v);
     case 'Export readiness': return pair(v, 'ER', w);
     case 'Grid extent walked': case 'Data basis': return need(w.word('COV', v), v);
+    case 'Analysed basis': return basisValue(v, p, w);
     case 'Interpretation level': return need(w.word('IL', v), v);
     case 'Terrain complexity': return need(w.word('CX', v), v);
     case 'Volumetric point density (all returns, bounding box)':

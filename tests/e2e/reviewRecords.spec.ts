@@ -10,6 +10,7 @@ import { firePaletteAction, openAnalysePanel } from './helpers';
  * read from a package show as text and open nothing. The ZIP button, the
  * preview of what the summary holds and the format 1 copy button stay readable
  * and on screen in a 320 px wide page, in every theme and with long texts.
+ * Long names and digests wrap inside the panel.
  */
 
 test('terrain finding and zone summary records show as text, and one that contradicts itself is named', async ({ page }) => {
@@ -41,6 +42,33 @@ test('terrain finding and zone summary records show as text, and one that contra
   await expect(record('zone-summary (zone-summary-2)').getByRole('listitem')).toHaveCount(0);
   for (const name of ['Terrain record', 'Zone summary']) await expect(record(name).getByRole('button')).toHaveCount(0);
   await expect(page.locator('.olv-layer')).toHaveCount(0);
+});
+
+test('long names and digests wrap inside the panel on a 375 px page', async ({ page }) => {
+  const { sourceId, viewId, findingId } = terrainFindingRecord();
+  const digest = 'ab12cd34'.repeat(8);
+  const record = analysisRecordFile(zoneRecord());
+  const { blob } = await buildReviewPackage({
+    title: `Review_${digest}`, createdAt: '2026-12-14T10:00:00.000Z', generator: { app: 'OpenLiDARViewer', version: '0.7.3', commit: 'abc1234' }, project: { 'Prepared by': digest },
+    files: [record.file], analysisRecords: [record.entry], scans: [],
+    views: [{ id: viewId!, title: `View_${digest}`, sourceIds: [sourceId], sessionView: null }],
+    findings: [{ id: findingId!, title: `Finding_${digest}`, note: digest, sourceId, viewId: viewId!, attachments: [] }],
+    sources: [{ id: sourceId, name: `${digest}.copc.laz`, sha256: null, sha256Note: 'not computed' }],
+  });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/?test=1');
+  await expect(page.locator('.olv-empty-title')).toBeVisible();
+  await dropBytes(page, new Uint8Array(await blob.arrayBuffer()), 'long.olvreview');
+  const body = page.locator('.olv-review-panel .olv-review-body');
+  await expect(body).toContainText('Analysis records (archived)', { timeout: 60_000 });
+  // A check that differs lists both digests in one line.
+  await body.getByRole('listitem').first().evaluate((e, d) => { e.textContent = `support mask: ${d} stated, ${d} here`; }, digest);
+  const wide = await body.evaluate((b) => [b, ...b.querySelectorAll('*')].filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0).map((e) => `${e.tagName} ${e.className}`));
+  expect(wide).toEqual([]);
+  // Short words are left whole.
+  const button = body.getByRole('button', { name: 'Open my copy' });
+  expect((await button.boundingBox())!.height).toBeLessThan(60);
+  await page.screenshot({ path: test.info().outputPath('long-names.png') });
 });
 
 const THEMES = [[], ['olv-theme-field'], ['olv-theme-high-contrast']];

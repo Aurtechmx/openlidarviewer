@@ -18,6 +18,7 @@ import { CHUNK_DECODE_FORMATS } from './heavy/decodeLazChunked';
 import { decompressChunk } from './copc/copcChunkDecompress';
 import { LocalFileRangeSource } from './range/LocalFileRangeSource';
 import { LoadError } from './loadErrors';
+import { withMercatorScale } from '../geo/mercatorScale';
 
 export const LAS_WALK_PART_BYTES = 8 * 1024 * 1024;
 
@@ -51,6 +52,8 @@ export async function readLasFileHeader(file: File): Promise<{ header: LasHeader
   const head = await readLasHead(file, file.name);
   const header = parseLasHeader(head);
   await attachEvlrCrs(header, head, async (offset, length) => file.slice(offset, offset + length).arrayBuffer(), file.size);
+  // No point is read here, so a Mercator grid is checked at the northings the header states.
+  if (header.crs) header.crs = withMercatorScale(header.crs, header.min[1], header.max[1]);
   const compressed = findLaszipVlr(head) !== null;
   if (compressed) assertReadableLaszipVlr(head, file.name);
   return { header, compressed };

@@ -797,7 +797,7 @@ describe('a session saved beside a static layer after the build ended', () => {
     await settled();
     expect(b.work.measure.getMeasurements().map((m) => m.id)).toEqual(['m']);
     expect(b.views().map((v) => v.pose.target)).toEqual([[8, 8, 8]]);
-    expect(b.toasts.some((t) => t.includes('3 items are waiting for their scans (“other.las”)'))).toBe(true);
+    expect(b.toasts.some((t) => t.includes('3 items are waiting for their scans (“other.las”): open it to place them.'))).toBe(true);
     // The view goes back with the other work when its scan opens.
     await b.openStatic(OTHER);
     await settled();
@@ -915,12 +915,14 @@ describe('a session saved beside a static layer after the build ended', () => {
     });
   });
 
-  it('keeps a view of a file that is open twice with the record it names', async () => {
+  it('keeps a view of a scan that two open scans match with the record it names', async () => {
     const a = await app({ statics: [OTHER, { ...OTHER, id: 's2' }] });
     const id = a.identity.stableIdFor('s1')!;
     staticWork(a);
     const doc = a.save();
     const view = { name: 'V', camera: { position: [5, 6, 7], target: [1, 2, 3] }, layerId: id } as unknown as Doc['views'][number];
+    // Nothing shows that the two scans are one file.
+    for (const c of a.clouds.values()) c.sourceDigest = null;
     expect(await runImport(sessionFile({ ...doc, views: [view] }), {}, a.io)).toBe(true);
     const held = heldSessionWork()!;
     expect(held.views).toHaveLength(1);
@@ -1398,5 +1400,29 @@ describe('the tools open on the preview', () => {
     Object.assign(a.viewer.streamingCloud!, { crs: () => utm });
     measure.refreshUnitFrames();
     expect(rows()[0]).toContain('Not available: the picked scans have no verified common horizontal coordinate system');
+  });
+});
+
+describe('the clip box and the filter windows set on a preview', () => {
+  /** How often the scene state was dropped once an open had ended with `end`. */
+  async function dropped(end: (a: App) => Error | void, statics: StaticLayer[] = []): Promise<number> {
+    const a = await app({ statics });
+    const retire = vi.fn();
+    a.deps.retireSceneState = retire;
+    await a.open(() => { expect(retire).not.toHaveBeenCalled(); return end(a); });
+    return retire.mock.calls.length;
+  }
+
+  it.each<[string, (a: App) => Error | void]>([
+    ['is cancelled', (a) => { a.cancel(); }],
+    ['fails', () => new Error('the index build failed')],
+  ])('go with it when the open %s and nothing is left on screen', async (_what, end) => {
+    expect(await dropped(end)).toBe(1);
+  });
+
+  it('stay when the file opens in full or as a sample, or a static layer is open beside it', async () => {
+    expect(await dropped(() => {})).toBe(0);
+    expect(await dropped(() => quota())).toBe(0);
+    expect(await dropped((a) => { a.cancel(); }, [OTHER])).toBe(0);
   });
 });

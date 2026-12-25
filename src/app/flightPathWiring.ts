@@ -14,6 +14,7 @@ import { placeFlightPath } from './flightPathPlacement';
 import { activeScanFrame } from './activeScanFrame';
 import { FlightPathOverlay } from '../render/FlightPathOverlay';
 import { openFlightPathDialog } from '../ui/flightPathDialog';
+import { flightPathHeldBack, ownFlightPath } from './packagePictureHold';
 
 export interface FlightPathShell {
   readonly viewer: Viewer;
@@ -22,10 +23,15 @@ export interface FlightPathShell {
   readonly toast: (message: string) => void;
 }
 
+/** Marks a path placed over the streamed scan, which has no layer id. */
+const STREAMED = 'streamed-scan';
+
 interface Held {
   readonly name: string;
   readonly path: FlightPath;
   readonly overlay: FlightPathOverlay;
+  /** The loaded scan it was placed over, {@link STREAMED} for a streamed one; null while no scan is open. */
+  over: string | null;
   status: string;
 }
 
@@ -36,6 +42,7 @@ const count = (n: number): string => n.toLocaleString('en-US');
 
 /** Place the held path against the active scan and return its status line. */
 function place(shell: FlightPathShell, h: Held): string {
+  h.over ??= shell.activeScanId() ?? (shell.viewer.streamingCloud ? STREAMED : null);
   const at = activeScanFrame(shell);
   const p = placeFlightPath(h.path, at?.frame ?? null, at?.worldBounds ?? null);
   if (!p.ok) {
@@ -43,20 +50,47 @@ function place(shell: FlightPathShell, h: Held): string {
     h.status = `${h.name}: not drawn. ${p.reason}`;
     return h.status;
   }
-  h.overlay.show(p.verts);
+  if (flightPathHeldBack()) h.overlay.hide();
+  else h.overlay.show(p.verts);
   const runs = h.path.runs.length;
   const parts = [`${h.name}: ${count(h.path.points)} positions in ${count(runs)} ${runs === 1 ? 'part' : 'parts'}, drawn in file order.`];
   if (h.path.skipped > 0) {
-    parts.push(`${count(h.path.skipped)} ${h.path.skipped === 1 ? 'row was' : 'rows were'} skipped (line ${h.path.skippedLines.join(', ')}${h.path.skipped > h.path.skippedLines.length ? ', …' : ''}); the path breaks there.`);
+    parts.push(`${count(h.path.skipped)} ${h.path.skipped === 1 ? 'row was' : 'rows were'} skipped (line ${h.path.skippedLines.join(', ')}${h.path.skipped > h.path.skippedLines.length ? ', …' : ''}), with an X, Y or Z that cannot be read or more fields than the header names. The path breaks there.`);
   }
   if (p.apart) parts.push('The path lies outside the scan’s extent; check that it uses the scan’s coordinate system.');
   h.status = parts.join(' ');
   return h.status;
 }
 
+ownFlightPath(() => { if (held && shellRef) place(shellRef, held); });
+
 export function removeFlightPath(): void {
   held?.overlay.dispose();
   held = null;
+}
+
+/**
+ * One of several open scans was removed, or the streamed scan beside loaded
+ * ones was closed. A path placed over that scan stays when it meets the scan
+ * that is active now, such as the next tile or the same file opened again.
+ * Otherwise it goes, so the next save does not carry it. When a stream closes
+ * with no scan left, the scene closes or the same file is attached again, and
+ * the path is left to that step.
+ */
+export function flightPathScanRemoved(): void {
+  if (!held || !shellRef || held.over === null) return;
+  const { viewer } = shellRef;
+  if (held.over === STREAMED ? viewer.streamingCloud : viewer.getCloud(held.over)) return;
+  const at = activeScanFrame(shellRef);
+  if (!at && held.over === STREAMED) return;
+  const p = placeFlightPath(held.path, at?.frame ?? null, at?.worldBounds ?? null);
+  if (p.ok && !p.apart) {
+    held.over = null;
+    place(shellRef, held);
+    return;
+  }
+  shellRef.toast(`${held.name}: the flight path was removed with the scan it was opened over.`);
+  removeFlightPath();
 }
 
 /** The world bounds of `runs`, recomputed rather than carried, since a session need not store them. */
@@ -73,7 +107,10 @@ function boundsOfRuns(runs: readonly Float64Array[]): FlightPath['bounds'] {
   return b as unknown as FlightPath['bounds'];
 }
 
-/** The shown path, in the shape a session keeps. Null with none shown. */
+/** The name of the held path. */
+export const shownFlightPathName = (): string | undefined => held?.name;
+
+/** The held path, in the shape a session keeps. Null with none held. It is removed with the scene it was opened over. */
 export function flightPathForSession(): SessionFlightPath | null {
   if (!held) return null;
   return {
@@ -91,18 +128,16 @@ function flightPathFromSession(data: SessionFlightPath): FlightPath {
   return { runs, points, skipped: data.skipped, skippedLines: data.skippedLines, bounds: boundsOfRuns(runs) };
 }
 
-/** Draw the flight path a session saved, over whichever scan `shell` names. */
+/** Draw the flight path a session saved, over whichever scan `shell` names. Returns its status line, which the restore notice carries. */
 export function restoreFlightPathFromSession(shell: FlightPathShell, data: SessionFlightPath): string {
   if (!shellRef) {
     registerFlightPathReplacer(() => { if (held && shellRef) place(shellRef, held); });
   }
   shellRef = shell;
   removeFlightPath();
-  const h: Held = { name: data.name, path: flightPathFromSession(data), overlay: new FlightPathOverlay(shell.viewer.derivedLayerHost()), status: '' };
+  const h: Held = { name: data.name, path: flightPathFromSession(data), overlay: new FlightPathOverlay(shell.viewer.derivedLayerHost()), over: null, status: '' };
   held = h;
-  const line = place(shell, h);
-  shell.toast(line);
-  return line;
+  return place(shell, h);
 }
 
 async function openFile(shell: FlightPathShell, file: File): Promise<string> {
@@ -115,7 +150,7 @@ async function openFile(shell: FlightPathShell, file: File): Promise<string> {
   const path = readFlightPath(text);
   if ('refusal' in path) return `${file.name}: ${path.refusal}`;
   removeFlightPath();
-  const h: Held = { name: file.name, path, overlay: new FlightPathOverlay(shell.viewer.derivedLayerHost()), status: '' };
+  const h: Held = { name: file.name, path, overlay: new FlightPathOverlay(shell.viewer.derivedLayerHost()), over: null, status: '' };
   held = h;
   return place(shell, h);
 }

@@ -3,9 +3,11 @@
  *
  * The optional cross-frame control protocol for embedded OpenLiDARViewer.
  *
- * Outbound: once the viewer is ready it posts a single `ready` message to the
- * embedding parent. Inbound: it accepts a fixed, validated set of four
- * commands — `load-file`, `jump-camera`, `toggle-layer`, `focus-annotation`.
+ * Outbound: once the viewer exists, its renderer has started and the message
+ * handler is in place, it posts a single `ready` message to the embedding
+ * parent. A viewer that fails to start posts nothing. Inbound: it accepts a
+ * fixed, validated set of four commands: `load-file`, `jump-camera`,
+ * `toggle-layer`, `focus-annotation`.
  *
  * The verb set is closed: every message is shape-validated, anything
  * unrecognised is ignored, and the bridge performs only these four specific,
@@ -85,6 +87,7 @@ function asCamera(v: unknown): SavedCameraState | null {
   // 'pan' joined the mode union in v0.5.5 (P1 hand tool).
   if (v.mode === 'orbit' || v.mode === 'walk' || v.mode === 'fly' || v.mode === 'pan') camera.mode = v.mode;
   if (typeof v.fov === 'number' && Number.isFinite(v.fov)) camera.fov = v.fov;
+  if (v.projection === 'perspective' || v.projection === 'orthographic') camera.projection = v.projection;
   return camera;
 }
 
@@ -133,6 +136,12 @@ export interface EmbedBridgeOptions {
   readonly allowedOrigins?: readonly string[];
   /** The deployer's allow-list. Defaults to the build-time `OLV_EMBED_ORIGINS`. */
   readonly deployerOrigins?: readonly string[];
+  /**
+   * Starts the viewer and resolves when it can take commands. Called only for a
+   * parent the policy accepts. `ready` waits for it, and a command that arrives
+   * earlier is ignored, not queued. Omit it when the viewer is already running.
+   */
+  readonly boot?: () => Promise<unknown>;
 }
 
 /**
@@ -153,11 +162,12 @@ export function embedBridgeOptionsFromUrl(search: string): EmbedBridgeOptions {
 }
 
 /**
- * Start the embed bridge: announce readiness to the embedding parent and
- * listen for the documented commands from it. Which parent counts is decided by
- * {@link decideFramePolicy}: the page's own origin, or an origin on the
- * deployer's allow-list. A page framed by anything else gets no `ready` message
- * and no listener. Returns a disposer that removes the listener.
+ * Start the embed bridge: listen for the documented commands from the embedding
+ * parent, then announce readiness to it when `options.boot` resolves. Which
+ * parent counts is decided by {@link decideFramePolicy}: the page's own origin,
+ * or an origin on the deployer's allow-list. A page framed by anything else gets no `ready` message
+ * and no listener. Returns a disposer that removes the listener and cancels an
+ * announcement still waiting for the viewer.
  */
 export function startEmbedBridge(
   handlers: EmbedBridgeHandlers,
@@ -170,16 +180,7 @@ export function startEmbedBridge(
   if (decision.kind === 'safe') return () => {};
   const allow = decision.origins;
 
-  // Announce readiness to the embedding parent on each allowed origin; the
-  // browser delivers only the one matching the parent's actual origin.
-  if (window.parent && window.parent !== window) {
-    for (const origin of allow) {
-      window.parent.postMessage(
-        { source: SOURCE, type: 'ready', version: __APP_VERSION__ },
-        origin,
-      );
-    }
-  }
+  let state: 'starting' | 'ready' | 'disposed' = 'starting';
 
   const onMessage = (event: MessageEvent): void => {
     // Only the actual embedding parent may drive the viewer — never a sibling
@@ -192,6 +193,7 @@ export function startEmbedBridge(
     // A genuine iframe embed is unaffected: `event.source === window.parent` still.
     if (event.source !== window.parent) return;
     if (!allow.includes(event.origin)) return;
+    if (state !== 'ready') return; // the handlers act on a viewer that is not there yet
     const command = interpretEmbedMessage(event.data);
     if (!command) return;
     switch (command.kind) {
@@ -210,6 +212,28 @@ export function startEmbedBridge(
     }
   };
 
+  // Announce readiness to the embedding parent on each allowed origin; the
+  // browser delivers only the one matching the parent's actual origin.
+  const announce = (): void => {
+    if (state !== 'starting') return;
+    state = 'ready';
+    if (!window.parent || window.parent === window) return;
+    for (const origin of allow) {
+      window.parent.postMessage(
+        { source: SOURCE, type: 'ready', version: __APP_VERSION__ },
+        origin,
+      );
+    }
+  };
+
   window.addEventListener('message', onMessage);
-  return () => window.removeEventListener('message', onMessage);
+  if (options.boot) {
+    options.boot().then(announce, (err: unknown) => console.warn('[embed] the viewer did not start', err));
+  } else {
+    announce();
+  }
+  return () => {
+    state = 'disposed';
+    window.removeEventListener('message', onMessage);
+  };
 }

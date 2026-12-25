@@ -41,6 +41,8 @@ import { getCrsEntry } from '../geo/CrsRegistry';
 import { epsgCrsKind } from '../convert/epsg';
 import { isVerticalReferenceCode, knownVerticalCrs, nameContradictsCode, resolveVerticalEpsg, sameDatumVariantInUnit, saysMoreThanCode, verticalCodeOfName, verticalDatumFamily, verticalReferenceFromDatum } from '../geo/height';
 import { geoidModelIn } from '../geo/verticalNames';
+import type { MercatorDefinition, MercatorScaleVerdict } from '../geo/mercatorScale';
+import { mercatorOfGeoKeys, type GeoKeyEntry } from './geoKeyMercator';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -59,7 +61,7 @@ const GEOTIFF_LINEAR_UNITS: Readonly<Record<number, CrsLinearUnit>> = {
 /** What we extract from the VLRs. All fields optional — a header may carry one and not others. */
 export interface CrsInfo {
   /** Where the metadata came from — diagnostic, surfaced in the Scan Report. */
-  readonly source: 'wkt' | 'geotiff' | 'epsg' | 'format-specification' | 'column-names';
+  readonly source: 'wkt' | 'geotiff' | 'epsg' | 'format-specification' | 'column-names' | 'text-header';
   /** Raw WKT string (when source is `wkt`) — kept so the UI can show it on request. */
   readonly wkt?: string;
   /** Best-effort human label, e.g. "WGS 84 / UTM zone 12N" or "EPSG:32612". */
@@ -109,6 +111,14 @@ export interface CrsInfo {
    * and z. Not a georeference, and not a named local frame.
    */
   readonly unitColumns?: readonly string[];
+  /**
+   * Whether the grid scale of a normal Mercator is within 1% of true scale at
+   * the scan (`geo/mercatorScale.ts`). 'unchecked' until a position is known,
+   * and where the file's GeoKeys state one that cannot be read.
+   */
+  readonly mercatorScale?: MercatorScaleVerdict;
+  /** The normal Mercator the GeoKeys of a CRS with no projected code define. */
+  readonly geoKeyMercator?: MercatorDefinition;
   /** Whether the CRS is geographic (lat/lon in degrees) vs projected (metres on a plane). */
   readonly isGeographic: boolean;
   /**
@@ -208,7 +218,8 @@ export interface CrsInfo {
   /**
    * Set when the CRS was read from the `# crs:` header comment of a point list
    * OLV exported (XYZ or ASC). It names the source as that comment, not a LAS
-   * record.
+   * record. With {@link source} 'text-header' the header states no code, only
+   * the unit of local coordinates: no georeference, and not a named local frame.
    */
   readonly textHeader?: true;
   /**
@@ -680,6 +691,58 @@ function trimWkt(wkt: string): string {
   return wkt.slice(0, end).trim();
 }
 
+/** Most definitions read after the coordinate system. Each one reads the rest of the text again. */
+const MAX_TRAILING = 8;
+const VERTICAL_DEFINITION = /\b(?:VERT_CS|VERTCS|VERTCRS|VERTICALCRS)\s*[[(]/i;
+
+/**
+ * What a WKT holds after its first system. Esri software writes a compound
+ * system as `PROJCS[...],VERTCS[...]`:
+ * - `wkt`: the text to read. `joined` says it is the two systems put in one
+ *   COMPD_CS; else it is the first system alone;
+ * - `refusal`: why what follows cannot be used, with the height unit where a
+ *   vertical system states one.
+ */
+export type TrailingSystems =
+  | { readonly wkt: string; readonly joined: boolean }
+  | { readonly refusal: string; readonly unit?: DeclaredVerticalUnit; readonly down?: boolean };
+
+/** Read the systems after the first one of a WKT. See {@link TrailingSystems}. */
+export function readTrailingSystems(text: string): TrailingSystems {
+  const root = parseWkt(text);
+  if (root?.end == null) return { wkt: text, joined: false };
+  let vertical: { readonly node: WktNode; readonly wkt: string } | null = null;
+  let rest = text.slice(root.end).replaceAll('\0', '').trim();
+  const unreadable = { toMetres: Number.NaN };
+  let count = 0;
+  while (rest !== '') {
+    count++;
+    const next = rest.replace(/^,\s*/, '');
+    const node = count > MAX_TRAILING ? null : parseWkt(next);
+    // METADATA gives the area of use, which defines nothing.
+    if (next === rest || node?.start !== 0 || node.end === null || !(isVerticalKeyword(node.keyword) || node.keyword === 'METADATA')) {
+      return { refusal: 'It holds text after the coordinate system that cannot be read.', ...(vertical || VERTICAL_DEFINITION.test(rest) ? { unit: unreadable } : {}) };
+    }
+    if (isVerticalKeyword(node.keyword)) {
+      if (vertical || collectWktNodes(root).some((n) => isVerticalKeyword(n.keyword))) return { refusal: 'It states two vertical coordinate systems.', unit: unreadable };
+      vertical = { node, wkt: next.slice(0, node.end) };
+    }
+    rest = next.slice(node.end).trim();
+  }
+  const first = text.slice(root.start, root.end);
+  if (!vertical) return { wkt: first, joined: false };
+  const shift = wktChildNodes(vertical.node).find((n) => n.keyword === 'PARAMETER' && wktNodeName(n)?.toLowerCase() === 'vertical_shift');
+  const by = (shift && wktFirstNumber(shift)) ?? 0;
+  if (by !== 0) {
+    return {
+      refusal: `Its vertical coordinate system shifts its heights by ${by} (Vertical_Shift), which is not applied here.`,
+      unit: verticalUnitClause(vertical.node) ?? unreadable,
+      down: verticalAxisIsDown(vertical.node),
+    };
+  }
+  return { wkt: `COMPD_CS["${wktNodeName(root) ?? ''} + ${wktNodeName(vertical.node) ?? ''}",${first},${vertical.wkt}]`, joined: true };
+}
+
 /**
  * WKT → {@link CrsInfo}. Tokenises the WKT into a `KEYWORD["name", child, …]`
  * AST (see {@link parseWkt}) and reads every field by STRUCTURE: the CRS name,
@@ -694,10 +757,14 @@ function trimWkt(wkt: string): string {
  * inside its base GEOGCS, projection or parameters does not count) takes the
  * unit its EPSG code defines, or `unknown`, never an assumed metre; a unit is
  * read from its factor, not its name; and only the horizontal slice of a
- * compound CRS decides name / EPSG / unit.
+ * compound CRS decides name / EPSG / unit. A vertical system written after the
+ * horizontal one is read with it; one that cannot be used names no datum, and
+ * its height unit is the one it states or is unreadable, never the horizontal.
  */
 export function crsFromWkt(wkt: string): CrsInfo {
-  const text = trimWkt(wkt);
+  const given = trimWkt(wkt);
+  const after = readTrailingSystems(given);
+  const text = 'wkt' in after && after.joined ? after.wkt : given;
 
   // A BOUNDCRS (WKT2) is analysed as its SOURCECRS, the CRS the coordinates
   // are in. Its TARGETCRS and transformation carry their own units (the
@@ -799,7 +866,8 @@ export function crsFromWkt(wkt: string): CrsInfo {
   // VERT_CS. The vertical block's own UNIT (when present) gives the Z-axis
   // unit, which can differ from the horizontal.
   const vert = verticalNode ? extractVerticalFromNode(verticalNode) : {};
-  const vUnit: VerticalUnitResolution = verticalNode ? resolveVerticalUnit(vert.unit, vert.epsg) : {};
+  const unused = !verticalNode && 'refusal' in after ? after : undefined;
+  const vUnit: VerticalUnitResolution = verticalNode ? resolveVerticalUnit(vert.unit, vert.epsg) : resolveVerticalUnit(unused?.unit, undefined);
 
   return {
     source: 'wkt',
@@ -823,7 +891,7 @@ export function crsFromWkt(wkt: string): CrsInfo {
     // No horizontal or local CRS could be identified (empty, malformed, or a
     // compound or vertical CRS with no horizontal component).
     ...(!localRoot && !horizCrsNode ? { horizontalUnresolved: true as const } : {}),
-    ...(verticalNode && (verticalAxisIsDown(verticalNode) || namesDepth(vert.name)) ? { verticalAxisDown: true } : {}),
+    ...(unused?.down || (verticalNode && (verticalAxisIsDown(verticalNode) || namesDepth(vert.name))) ? { verticalAxisDown: true } : {}),
   };
 }
 
@@ -1281,7 +1349,7 @@ function horizontalUnitOf(name: string, scale: number): { unit: CrsLinearUnit; t
 export function crsFromGeoTiff(
   geokeyBytes: Uint8Array,
   geoAsciiBytes: Uint8Array | null,
-  _geoDoubleBytes: Uint8Array | null,
+  geoDoubleBytes: Uint8Array | null,
 ): CrsInfo {
   const view = new DataView(
     geokeyBytes.buffer,
@@ -1327,6 +1395,7 @@ export function crsFromGeoTiff(
   let verticalUnitCode: number | undefined;
   let verticalCitationOffset: number | undefined;
   let verticalCitationCount: number | undefined;
+  const entries = new Map<number, GeoKeyEntry>();
 
   for (let i = 0; i < numKeys; i++) {
     const o = 8 + i * 8;
@@ -1334,6 +1403,7 @@ export function crsFromGeoTiff(
     const tiffTag = view.getUint16(o + 2, true);
     const count = view.getUint16(o + 4, true);
     const value = view.getUint16(o + 6, true);
+    if (!entries.has(keyId)) entries.set(keyId, { tag: tiffTag, count, value });
 
     switch (keyId) {
       case GEOKEY_GT_MODEL_TYPE:           modelType = value; break;
@@ -1484,15 +1554,19 @@ export function crsFromGeoTiff(
   // 1026 ranks below both code-derived names because GTCitationGeoKey
   // guarantees only free text describing the CRS the file is in, not that the
   // text names the projected CRS: a 32615 file whose 1026 reads "NAD83" would
-  // otherwise print a geographic datum name over a metre grid.
+  // otherwise print a geographic datum name over a metre grid. A geographic
+  // CRS takes its 2049 first, and 1026 only when it has no code: "NAD83" beside
+  // 4326 may be another datum.
   //
   // A WKT VLR outranks all five: `parseCrsFromVlrs` takes the WKT name and
   // reads the GeoKeys only for vertical fields.
   const codeDerivedName =
     (isGeographic ? undefined : curatedProjectedName(epsg)) ?? wellKnownCrsName(epsg);
-  const baseName = isGeographic
-    ? (citation ?? codeDerivedName)
-    : (projectedCitation ?? codeDerivedName ?? gtCitation);
+  const generalName = isGeographic && epsg !== undefined ? undefined : plainCitation(gtCitation);
+  const baseName = (isGeographic ? citation : projectedCitation) ?? codeDerivedName ?? generalName;
+  // A Mercator defined by parameters: its scale is checked at the scan's position.
+  const mercator = projected === undefined && !isGeographic && !geocentric
+    ? mercatorOfGeoKeys(entries, geoDoubleBytes, linearUnitToMetres) : undefined;
   let name: string;
   if (baseName === undefined) {
     name = epsg ? `EPSG:${epsg}` : 'Unknown CRS';
@@ -1534,6 +1608,8 @@ export function crsFromGeoTiff(
     linearUnit,
     linearUnitToMetres,
     ...(linearUnitNote ? { linearUnitNote } : {}),
+    ...(mercator !== undefined ? { mercatorScale: 'unchecked' as const } : {}),
+    ...(mercator ? { geoKeyMercator: mercator } : {}),
     ...(projLinearUnitCode !== undefined ? { projLinearUnitsKey: GEOTIFF_LINEAR_UNITS[projLinearUnitCode] ?? 'unknown' } : {}),
     isGeographic,
     verticalEpsg,
@@ -1662,6 +1738,16 @@ function readGeoTiffCitation(
     s += String.fromCharCode(c);
   }
   return s.trim() || undefined;
+}
+
+/** Longest name taken from the general citation, in characters. */
+const MAX_CITATION_NAME = 120;
+
+/** The general citation as one line of plain text of bounded length: a writer can put any text there. */
+function plainCitation(text: string | undefined): string | undefined {
+  const line = text?.replace(/[\u0000-\u001f\u007f-\u009f\s]+/g, ' ').trim();
+  if (!line) return undefined;
+  return line.length > MAX_CITATION_NAME ? `${line.slice(0, MAX_CITATION_NAME - 1).trimEnd()}…` : line;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

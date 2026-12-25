@@ -22,7 +22,8 @@
 import type { Viewer } from '../render/Viewer';
 import type { ProfileChartSample } from '../render/measure/types';
 import type { MeasurementSummary } from '../render/measure/MeasureController';
-import { quantileSorted } from '../terrain/quantile';
+import { profileEndSlack } from '../render/measure/profileCorridor';
+import { reduceStation, stationMembers } from '../render/measure/profileStationReads';
 import { NON_GROUND_CLASSES } from '../terrain/ground/classificationFilter';
 import type { ProfileSheetExtras, ProfileSheetReturns, ProfileStationSample } from '../render/measure/profileSheetStyled';
 import type { ProfileSectionResult } from '../render/measure/profileSectionSeam';
@@ -125,7 +126,7 @@ function recordedSlots(
   open: ReadonlyArray<{ readonly id: string; readonly name: string }>,
 ): { readonly slots: ReadonlySet<number> } | { readonly note: string } {
   const statics = section.sources.filter((s) => s.kind === 'static');
-  const residents = section.sources.filter((s) => s.kind === 'resident');
+  const residents = section.sources.filter((s) => s.kind !== 'static');
   if (!provenance) {
     return open.length + (residents.length > 0 ? 1 : 0) <= 1 ? { slots: new Set(section.sources.map((s) => s.slot)) } : { note: RETURNS_UNRECORDED };
   }
@@ -196,7 +197,9 @@ const STATION_MATCH = 0.005;
  * The accepted returns of the station at `index`, and the height they give, in
  * the raw frame; null unless that height is the one the profile recorded. The
  * section keeps every class, so the sampler's class rule is applied again, and
- * only a station whose own percentile comes back is worth showing.
+ * only a station whose own percentile comes back is worth showing. A return
+ * past a line end feeds no station, as in the sampler; `slack` is the frame's
+ * end slack.
  */
 export function stationReturns(
   raw: readonly ProfileChartSample[],
@@ -204,22 +207,16 @@ export function stationReturns(
   percentile: number,
   pts: { readonly count: number; readonly chainage: ArrayLike<number>; readonly height: ArrayLike<number>; readonly classification?: ArrayLike<number> | null },
   accept: (i: number) => boolean,
+  slack = 0,
 ): { heights: Float64Array; kept: number } | null {
-  const at = raw[index], next = raw[index + 1] ?? raw[index - 1];
-  if (!at || !next || !Number.isFinite(at.height)) return null;
-  const step = Math.abs(next.distance - at.distance);
-  if (!(step > 0)) return null;
+  const at = raw[index], length = raw[raw.length - 1]?.distance ?? 0;
+  if (!at || !(length > 0) || !Number.isFinite(at.height)) return null;
   const drop = new Set<number>(NON_GROUND_CLASSES);
-  const hs: number[] = [];
-  for (let i = 0; i < pts.count; i++) {
-    if (!accept(i) || (pts.classification && drop.has(pts.classification[i]!))) continue;
-    // The sampler's own binning: the nearest station.
-    if (Math.round(pts.chainage[i]! / step) === index) hs.push(pts.height[i]!);
-  }
-  if (hs.length < 8 || (at.count != null && at.count !== hs.length)) return null;
-  const heights = Float64Array.from(hs).sort();
-  const kept = quantileSorted(heights, percentile / 100);
-  return Math.abs(kept - at.height) <= STATION_MATCH ? { heights, kept } : null;
+  const members = stationMembers({ length, samples: raw.length, slack }, index, pts.chainage,
+    (i) => i < pts.count && accept(i) && !(pts.classification && drop.has(pts.classification[i]!)));
+  if (members.length < 8 || (at.count != null && at.count !== members.length)) return null;
+  const { sorted, height } = reduceStation(members.map((i) => pts.height[i]!), percentile);
+  return Math.abs(height - at.height) <= STATION_MATCH ? { heights: sorted, kept: height } : null;
 }
 
 /** The lowest station clear of the ends, with its returns, converted to the sheet's frame. */
@@ -229,6 +226,7 @@ function lowestStation(
   pts: Parameters<typeof stationReturns>[3],
   accept: (i: number) => boolean,
   frame: SampleFrame,
+  slack: number,
 ): ProfileStationSample | null {
   if (percentile == null) return null;
   let low = -1;
@@ -236,7 +234,7 @@ function lowestStation(
     if (Number.isFinite(raw[i]!.height) && (low < 0 || raw[i]!.height < raw[low]!.height)) low = i;
   }
   if (low < 0) return null;
-  const got = stationReturns(raw, low, percentile, pts, accept);
+  const got = stationReturns(raw, low, percentile, pts, accept, slack);
   if (!got) return null;
   const up = (h: number): number => (h + frame.datum) * frame.vf;
   const stride = Math.max(1, Math.ceil(got.heights.length / MAX_STATION_HEIGHTS));
@@ -280,6 +278,8 @@ export async function profileSheetExtras(
     step = walk.next();
   }
   const section = step.value;
+  // A sheet is of one read: the chart and the returns under it both from the file, or both from the loaded points.
+  if (section && section.fileRead !== summary.profileProvenance?.fileRead) throw new Error('The returns under the line and the chart come from different reads.');
   if (section) {
     const pts = section.points;
     const open = viewer.clouds().map((c) => {
@@ -309,7 +309,7 @@ export async function profileSheetExtras(
       if (n > 0) {
         if (returnsAgree(chainageM, heightM, summary.profileChart)) {
           returns = { count: n, chainageM, heightM, ground, accepted: total };
-          station = lowestStation(m.profileChart, m.profileGroundPercentile ?? null, pts, (i) => own.slots.has(pts.sourceSlot[i]!), frame);
+          station = lowestStation(m.profileChart, m.profileGroundPercentile ?? null, pts, (i) => own.slots.has(pts.sourceSlot[i]!), frame, section.frame ? profileEndSlack(section.frame) : 0);
         } else returnsNote = RETURNS_OFF_LINE;
       }
     }

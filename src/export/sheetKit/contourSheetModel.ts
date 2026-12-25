@@ -144,6 +144,15 @@ export function classifyCells(g: SheetReliefInput): Uint8Array {
   return state;
 }
 
+/** Whether a cell inside the footprint without ground touches the window. */
+export function holeInWindow(g: SheetReliefInput, state: Uint8Array, w: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number }): boolean {
+  const { cols, rows, cellSize: s, originX: ox, originY: oy } = g;
+  const c0 = Math.max(0, Math.floor((w.minX - ox) / s)), c1 = Math.min(cols, Math.ceil((w.maxX - ox) / s));
+  const r0 = Math.max(0, Math.floor((w.minY - oy) / s)), r1 = Math.min(rows, Math.ceil((w.maxY - oy) / s));
+  for (let r = r0; r < r1; r++) for (let c = c0; c < c1; c++) if (state[r * cols + c] === CELL_HOLE) return true;
+  return false;
+}
+
 /**
  * The footprint's outline as closed rings in the grid frame, traced along cell
  * edges between footprint and outside cells. Holes are inside the footprint,

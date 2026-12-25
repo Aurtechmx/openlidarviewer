@@ -21,13 +21,13 @@ import { buildActiveColorbarSpec, type ActiveColorbar } from './activeColorbar';
 import { elevationShadeNote } from './sunShading/elevationShade';
 import { cloudUpAxisIndex } from './layerUpRegistry';
 import { ATTR_INTENSITY_INVALID, type PointCloud } from '../model/PointCloud';
-import type { StreamingColorRanges } from './streaming/streamingColors';
+import type { StreamingColorRanges, StreamingRangeChannel } from './streaming/streamingColors';
 
 /** The streaming slice the legend reads — a structural subset of the session. */
 export interface ColorLegendStreaming {
   readonly renderer: {
     readonly colorRanges: StreamingColorRanges;
-    readonly colorRangesSeeded: boolean;
+    readonly colorRangesSeeded: Readonly<Record<StreamingRangeChannel, boolean>>;
   };
   readonly cloud: {
     readonly renderOrigin: readonly [number, number, number];
@@ -135,8 +135,8 @@ export function buildColorLegend(host: ColorLegendHost): ColorLegend {
      *
      * Streaming clouds: ranges are read VERBATIM from the renderer's seeded
      * cloud-global windows — recomputing here would race the reseed. Pre-seed,
-     * only elevation is labelable (header cube extent); the other scalar
-     * fields are placeholders and yield null. The streaming reseed always
+     * only elevation is labelable (header cube extent); each other scalar
+     * field is a placeholder and yields null until its own window is seeded. The streaming reseed always
      * clips at the default p5–p95, so the legend reports that fixed window
      * (see StreamingRenderer.onNodeReady).
      */
@@ -156,20 +156,20 @@ export function buildColorLegend(host: ColorLegendHost): ColorLegend {
             range = { min: r.minZ + zOff, max: r.maxZ + zOff };
             // Seeded window = computeElevationRange defaults (p5–p95);
             // pre-seed = raw header cube (no trim to disclose).
-            trim = seeded ? 5 : 0;
+            trim = seeded.elevation ? 5 : 0;
             break;
           case 'intensity':
-            range = seeded ? { min: r.minIntensity, max: r.maxIntensity } : null;
+            range = seeded.intensity ? { min: r.minIntensity, max: r.maxIntensity } : null;
             // Seeded by intensityRangeOf with the same p2–p98 clip.
             trim = INTENSITY_PERCENTILE_TRIM;
             break;
           case 'gpsTime':
-            range = seeded ? { min: r.minGpsTime, max: r.maxGpsTime } : null;
+            range = seeded.gpsTime ? { min: r.minGpsTime, max: r.maxGpsTime } : null;
             // computeScalarRange defaults — see StreamingRenderer.onNodeReady.
             trim = 5;
             break;
           case 'returnNumber':
-            range = seeded ? { min: r.minReturnNumber, max: r.maxReturnNumber } : null;
+            range = seeded.returnNumber ? { min: r.minReturnNumber, max: r.maxReturnNumber } : null;
             break;
           default:
             return null;

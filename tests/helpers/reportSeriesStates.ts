@@ -9,14 +9,20 @@ import { deflateSync, crc32 } from 'node:zlib';
 import { vi } from 'vitest';
 import { padExtent } from '../../src/terrain/contour/mapSheetSeriesPlan';
 import type { ReportSeriesInput, SeriesEntry, SeriesFinding, SeriesPicture } from '../../src/render/measure/mapSheetSeriesPdf';
+import type { MapSheetInput } from '../../src/render/measure/mapSheetPdf';
 import type { ZoneSummaryPayload } from '../../src/terrain/export/zoneSummaryPayload';
 import { MAP_STATES, MEASUREMENTS, mapInput } from './mapSheetStates';
 
 export const loadFont = async (n: string): Promise<Uint8Array> => new Uint8Array(await readFile(join(process.cwd(), 'src', 'export', 'sheetKit', 'fonts', n)));
 
 const finding = (over: Partial<SeriesFinding> = {}): SeriesFinding => ({
-  type: 'issue', issue: { severity: 'high', status: 'open' }, note: 'Bank undercut at the outlet.', position: null, dates: null, measurement: null, at: [30, 30], recordedOn: null, measuredOn: null, ...over,
+  type: 'issue', issue: { severity: 'high', status: 'open' }, note: 'Bank undercut at the outlet.', position: null, dates: null, measurement: null, at: [30, 30], recordedOn: null, measuredOn: null, group: null, ...over,
 });
+
+/** A group of cells over the ground from (30, 20) to (58, 41). */
+export const GROUP: NonNullable<SeriesFinding['group']> = {
+  bounds: [30, 20, 57, 40], levelCounts: [200, 1000, 134], measured: 1234, interpolated: 100, maxResidual: 1.2345, zUnit: 'm', box: { minX: 30, minY: 20, maxX: 58, maxY: 41 },
+};
 
 /** A 24-bit PNG of one colour with a dark lower left quarter. */
 function png(w: number, h: number): Uint8Array {
@@ -59,6 +65,10 @@ export function seriesInput(entries: readonly SeriesEntry[], over: Partial<Repor
     terrain: mapInput(MAP_STATES.ready), unitToMetres: 1, entries, selected: entries.map((e) => e.id), ...over,
   };
 }
+
+/** The map of a scan with its own units. The run states its heights as the app does: "ft" for either foot. */
+export const mapInUnits = (linearUnit: MapSheetInput['linearUnit'], verticalUnitLabel: 'm' | 'ft'): MapSheetInput =>
+  mapInput({ linearUnit, provenance: { ...MAP_STATES.ready!.provenance!, verticalUnitLabel } });
 
 /** Scan names of survey length, with and without places to break them. */
 export const LONG_NAMES = [

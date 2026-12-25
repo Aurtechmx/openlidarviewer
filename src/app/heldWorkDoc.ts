@@ -21,7 +21,7 @@ export function heldWorkToJson(work: HeldSessionWork): string {
     upAxis: work.upAxis,
     origin: [o[0], o[1], o[2]],
     unitSystem: 'metric',
-    views: (work.views ?? []).map(({ layerId, view }) => ({ ...view, layerId })),
+    views: (work.views ?? []).map(({ layerId, view: { importedFrom: _files, ...view } }) => ({ ...view, layerId })),
     measurements: work.measurements,
     annotations: work.annotations,
     projectFrame: { projectOrigin: [o[0], o[1], o[2]], layers: work.layers },

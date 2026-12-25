@@ -117,14 +117,15 @@ export function buildImageLayerRow(o: ImageLayerRowOptions): ImageLayerRow {
   };
 }
 
-/** Show an image on its own, with the reason it is not placed over the scan. */
-export function openImagePreview(name: string, image: { width: number; height: number; rgba: Uint8ClampedArray }, reason: string): void {
+/** Show an image on its own, with the reason it is not placed over the scan. `notes` says how it is drawn. */
+export function openImagePreview(name: string, image: { width: number; height: number; rgba: Uint8ClampedArray }, reason: string, notes: readonly string[] = []): void {
   const canvas = el('canvas', { className: 'olv-image-preview' });
   canvas.width = image.width;
   canvas.height = image.height;
   canvas.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(image.rgba), image.width, image.height), 0, 0);
   const body = el('div', { className: 'olv-image-preview-body' }, [
     el('p', { text: `${reason} The image is shown on its own and is not placed over the scan.` }),
+    ...notes.map((n) => el('p', { text: `${n.charAt(0).toUpperCase()}${n.slice(1)}.` })),
     canvas,
   ]);
   const close = el('button', { className: 'olv-modal-btn olv-modal-cancel', text: 'Close', title: 'Close the preview' });

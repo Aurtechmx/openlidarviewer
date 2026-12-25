@@ -57,7 +57,7 @@ function manifest(extra: Partial<ReviewManifest> = {}): ReviewManifest {
   };
 }
 
-async function make(opts: { mode?: 'preview' | 'review'; failed?: { path: string; message: string }[]; comparison?: ComparisonSummary | null; m?: ReviewManifest; analysis?: ReviewPanelOptions['analysis']; formatOne?: readonly string[] } = {}) {
+async function make(opts: { mode?: 'preview' | 'review'; failed?: { path: string; message: string }[]; comparison?: ComparisonSummary | null; m?: ReviewManifest; analysis?: ReviewPanelOptions['analysis']; formatOne?: readonly string[]; replay?: boolean; unsavedCopies?: ReviewPanelOptions['unsavedCopies'] } = {}) {
   const { createReviewPanel } = await import('../src/ui/reviewPanel');
   const calls: string[] = [];
   const p = createReviewPanel({
@@ -68,6 +68,8 @@ async function make(opts: { mode?: 'preview' | 'review'; failed?: { path: string
     comparison: opts.comparison ?? null,
     ...(opts.analysis ? { analysis: opts.analysis } : {}),
     ...(opts.formatOne ? { formatOne: { omitted: opts.formatOne, download: () => calls.push('format 1') } } : {}),
+    ...(opts.replay ? { replay: { run: (check) => calls.push(`replay ${check}`), cancel: () => calls.push('replay cancel') } } : {}),
+    ...(opts.unsavedCopies ? { unsavedCopies: opts.unsavedCopies } : {}),
     imageUrl: async () => null,
     openArtifact: (path) => calls.push(`open ${path}`),
     openIncludedScan: (id) => calls.push(`scan ${id}`),
@@ -82,6 +84,24 @@ async function make(opts: { mode?: 'preview' | 'review'; failed?: { path: string
   const button = (text: string) => buttons().find((b) => b.textContent === text);
   return { p, root, calls, button, buttons };
 }
+
+describe('a scan that was held only in memory', () => {
+  const status = async (o: Parameters<typeof make>[0]): Promise<string> => (await make(o)).root.querySelector('.olv-review-status')!.textContent;
+  const unsavedCopies = new Map([['L1', 'How to get it.']]);
+
+  it.each(['preview', 'review'] as const)('is described by its own text while it is not in the package (%s)', async (mode) => {
+    expect(await status({ mode, unsavedCopies })).toBe('Not included. How to get it.');
+    expect(await status({ mode, unsavedCopies: new Map([['L2', 'Other.']]) })).toMatch(/own copy|your copy/);
+  });
+
+  it('is said to be included when its file is in the package, and by its state once a copy was checked', async () => {
+    const m = manifest({ sources: [{ id: 'L1', name: 'north.laz', sha256: sha('a'), path: 'sources/north.laz' }] });
+    expect(await status({ mode: 'preview', unsavedCopies, m })).toBe('Included in the package.');
+    const { p, root } = await make({ unsavedCopies });
+    p.setSource('L1', { kind: 'different' });
+    expect(root.querySelector('.olv-review-status')!.textContent).toContain('Different file');
+  });
+});
 
 describe('review panel', () => {
   it('shows each finding before a scan is open, and opens its view only after restore on a matching scan', async () => {
@@ -255,5 +275,103 @@ describe('the file list of the preview', () => {
     expect(text).toContain('Comparison file: summary.json (2 KB)');
     expect(text).toContain('Comparison file: change-map.png (3 KB)');
     expect(text).toContain('Comparison file: difference.asc (4 KB)');
+  });
+});
+
+describe('terrain replay in the review panel', () => {
+  const paths = { receipt: 'replay/area-receipt.json', xyz: 'replay/xyz.f32le', classes: 'replay/class.u8', inside: 'replay/inside.u8' };
+  const m = manifest({ version: 2, replay: { kind: 'area-terrain', algorithm: [], sourceId: 'L1', rows: 900, ...paths } });
+
+  const notChecked = { summary: 'Not checked: 2 parts of the receipt, listed last.', lines: ['height range: not checked', 'names: not checked'] };
+
+  it('states the three facts apart, and only the one that was checked changes', async () => {
+    const { p, root, calls, button } = await make({ m, replay: true });
+    expect(findContaining(root, 'Files: the replay files match the package.')).toBeTruthy();
+    expect(findContaining(root, 'Terrain: not computed again.')).toBeTruthy();
+    expect(findContaining(root, 'Scan: not checked.')).toBeTruthy();
+    expect(findContaining(root, 'A match does not show who made the package.')).toBeTruthy();
+    button('Compute the terrain again')!.click();
+    expect(calls).toEqual(['replay terrain']);
+    p.setReplay('terrain', { kind: 'running' });
+    expect(button('Compute the terrain again')!.disabled).toBe(true);
+    expect(button('Check against the open scan')!.disabled).toBe(true);
+    expect((button('Cancel') as unknown as { hidden: boolean }).hidden).toBe(false);
+    p.setReplay('terrain', { kind: 'same', notChecked });
+    expect(findContaining(root, 'The cells with support and every height are the same as in the receipt.')).toBeTruthy();
+    expect(findContaining(root, 'Scan: not checked.')).toBeTruthy();
+    expect((button('Cancel') as unknown as { hidden: boolean }).hidden).toBe(true);
+    p.setReplay('scan', { kind: 'same', notChecked });
+    expect(findContaining(root, 'Scan: checked. The scan that was open gave')).toBeTruthy();
+  });
+
+  it('moves the keyboard to Cancel while a check runs, and back when it ends', async () => {
+    const { p, button } = await make({ m, replay: true });
+    const doc = document as unknown as { activeElement: unknown };
+    const [run, scan, cancel] = ['Compute the terrain again', 'Check against the open scan', 'Cancel'].map((t) => button(t) as unknown as { focus: () => void });
+    for (const b of [run!, scan!, cancel!]) b.focus = () => { doc.activeElement = b; };
+    run!.focus();
+    p.setReplay('terrain', { kind: 'running' });
+    expect(doc.activeElement).toBe(cancel);
+    p.setReplay('terrain', { kind: 'same', notChecked });
+    expect(doc.activeElement).toBe(run);
+    const elsewhere = {};
+    doc.activeElement = elsewhere;
+    p.setReplay('scan', { kind: 'running' });
+    p.setReplay('scan', { kind: 'same', notChecked });
+    expect(doc.activeElement).toBe(elsewhere);
+  });
+
+  it('names each field that differs, and the reason nothing was compared', async () => {
+    const { p, root } = await make({ m, replay: true });
+    p.setReplay('terrain', { kind: 'different', fields: ['support mask: aa stated, bb here'], notChecked });
+    expect(findContaining(root, 'It differs from the receipt.')).toBeTruthy();
+    expect(findContaining(root, 'support mask: aa stated, bb here')).toBeTruthy();
+    p.setReplay('terrain', { kind: 'stopped', message: 'This version of OLV does not have another method, which the package names.' });
+    expect(findContaining(root, 'Terrain: not computed again. This version of OLV does not have another method')).toBeTruthy();
+    expect(findContaining(root, 'support mask: aa')).toBeFalsy();
+  });
+
+  it('lists what a match and a difference leave out, and nothing when nothing was compared', async () => {
+    const { p, root } = await make({ m, replay: true });
+    const listed = (): string[] => root.querySelectorAll('li').map((li) => li.textContent).filter((t) => /(?: stated, )|(?:not checked$)/.test(t));
+    for (const check of ['terrain', 'scan'] as const) {
+      p.setReplay(check, { kind: 'same', notChecked });
+      expect(findContaining(root, 'of the receipt. Not checked: 2 parts of the receipt, listed last.') ?? findContaining(root, 'in the receipt. Not checked: 2 parts of the receipt, listed last.')).toBeTruthy();
+      expect(listed()).toEqual(['height range: not checked', 'names: not checked']);
+      p.setReplay(check, { kind: 'different', fields: ['grid: 1 stated, 2 here'], notChecked });
+      expect(findContaining(root, 'differs from the receipt. Not checked: 2 parts of the receipt, listed last.')).toBeTruthy();
+      expect(listed()).toEqual(['grid: 1 stated, 2 here', 'height range: not checked', 'names: not checked']);
+      for (const st of [{ kind: 'stopped', message: 'x' }, { kind: 'cancelled' }, { kind: 'running' }, { kind: 'idle' }] as const) {
+        p.setReplay(check, st);
+        expect(listed()).toEqual([]);
+        expect(findContaining(root, 'Not checked: 2')).toBeFalsy();
+      }
+    }
+  });
+
+  it('shows the notes of a check with its result, and none when there are none', async () => {
+    const { p, root } = await make({ m, replay: true });
+    const note = "The receipt's margin is 40 cells, and this version reads 60.";
+    p.setReplay('scan', { kind: 'same', notChecked, notes: [note] });
+    expect(findContaining(root, `of the receipt. Not checked: 2 parts of the receipt, listed last. ${note}`)).toBeTruthy();
+    p.setReplay('scan', { kind: 'different', fields: ['grid: 1 stated, 2 here'], notChecked, notes: [note] });
+    expect(findContaining(root, `differs from the receipt. Not checked: 2 parts of the receipt, listed last. ${note}`)).toBeTruthy();
+    for (const st of [{ kind: 'same', notChecked, notes: [] }, { kind: 'same', notChecked }, { kind: 'cancelled' }] as const) {
+      p.setReplay('scan', st);
+      expect(findContaining(root, note)).toBeFalsy();
+    }
+  });
+
+  it('does not compute from a file that changed, and shows nothing for a package without inputs', async () => {
+    const bad = await make({ m, replay: true, failed: [{ path: paths.xyz, message: 'changed' }] });
+    expect(findContaining(bad.root, 'Files: replay/xyz.f32le does not match the package, so the terrain is not computed.')).toBeTruthy();
+    expect(bad.button('Compute the terrain again')!.disabled).toBe(true);
+    expect(bad.button('Check against the open scan')!.disabled).toBe(false);
+    expect(findContaining((await make()).root, 'Terrain replay')).toBeFalsy();
+  });
+
+  it('names what the format 1 copy leaves out when there are no analysis records', async () => {
+    const { root } = await make({ m, replay: true, mode: 'preview', formatOne: ['Terrain replay inputs (north.laz)'] });
+    expect(findContaining(root, 'The format 1 copy leaves out: Terrain replay inputs (north.laz).')).toBeTruthy();
   });
 });

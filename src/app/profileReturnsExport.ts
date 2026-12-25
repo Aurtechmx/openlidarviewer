@@ -39,6 +39,8 @@ import { groundComparisonCsv, groundComparisonText, type GroundComparison } from
 import { profileCsvRefusal, profileExportFileName, safeFileStem } from '../render/measure/profileSummary';
 import { resolveProfileVerticalReference } from '../render/measure/profileVerticalReference';
 import { pauser } from './pagePause';
+import { describeFileRead } from '../science/profileFileRead';
+import { strongEtagOf } from '../io/remoteSourceIdentity';
 
 import type { ChunkDecoder } from '../io/copc/copcChunkDecode';
 import type { StreamingSource } from '../render/streaming/StreamingSource';
@@ -48,7 +50,7 @@ import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import type { MeasureController } from '../render/measure/MeasureController';
 import type { ProfileFrame } from '../render/measure/profileGeometry';
 import type { ProfileSectionPoints } from '../render/measure/profileSectionBuilder';
-import type { ProfileReturnReader, ProfileSectionResult } from '../render/measure/profileSectionSeam';
+import type { ProfileReadKind, ProfileReturnReader, ProfileSectionResult } from '../render/measure/profileSectionSeam';
 
 /**
  * Most bytes the CSV may reach. A section past it is refused: the file is
@@ -73,7 +75,7 @@ export class ProfileReturnsRefusal extends Error {
 
 /** The open streamed scan, with what reads points from its source. */
 export interface StreamedScan {
-  readonly cloud: Pick<StreamingSource, 'kind' | 'name'>;
+  readonly cloud: Pick<StreamingSource, 'kind' | 'name' | 'sourceDigest'>;
   readonly decoder: ChunkDecoder | null;
   /** Static scans open beside it. */
   readonly statics: number;
@@ -94,7 +96,7 @@ export interface ProfileReturnsPorts {
     readonly stableIdFor: (viewerId: string) => string | null;
   } | null;
   classificationEpoch(viewerId: string): number;
-  returnReaders(): (kind: 'static' | 'resident', id: string) => ProfileReturnReader;
+  returnReaders(): (kind: ProfileReadKind, id: string) => ProfileReturnReader;
   crs(): ResolvedCrs | null;
   metresPerUnit(): number | null;
   /** The open streamed scan, or null. Absent reads as null. */
@@ -110,7 +112,7 @@ interface OpenLayer {
 interface SectionState {
   readonly frame: string | null;
   readonly classes: ReadonlyMap<string, { readonly source: ClassificationProvenance; readonly epoch: number; readonly cloud: PointCloud }>;
-  readonly stream: object | null;
+  readonly stream: StreamedScan['cloud'] | null;
 }
 
 /** A section's circumstances, fixed when it finished. Taken once per dock. */
@@ -126,7 +128,7 @@ export interface ProfileReturnsSnapshot {
   readonly clouds: ReadonlyMap<string, PointCloud>;
   readonly readAt: string;
   /** The streamed scan that was open throughout the read, or null. */
-  readonly stream: object | null;
+  readonly stream: StreamedScan['cloud'] | null;
 }
 
 /** The open layers by the id the section records them under. A shared id names none. */
@@ -321,7 +323,9 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
   const contributing = new Set<number>();
   for (let i = 0; i < points.count; i++) contributing.add(points.sourceSlot[i]!);
   const refs = section.sources.filter((s) => contributing.has(s.slot));
-  const streamed = refs.some((s) => s.kind === 'resident');
+  const streamed = refs.some((s) => s.kind !== 'static');
+  const fileRead = section.fileRead ?? null;
+  const etag = fileRead && snap.stream ? strongEtagOf(snap.stream) : null;
   const digestOf = r.digestOf ?? ((cloud: PointCloud) => sourceDigestOf({ key: cloud, streamed: false }));
   const streamId = section.streamingSourceId ?? 'streaming';
 
@@ -347,7 +351,7 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
       classificationSource: s.kind === 'static' ? snap.classOf(s.id) : 'source',
       // The format the source declares names its class codes in the name column.
       ...(s.pointFormat !== undefined ? { pointFormat: s.pointFormat } : {}),
-      ...(s.kind === 'resident' ? { streamingNodeKey: s.id } : {}),
+      ...(s.kind !== 'static' ? { streamingNodeKey: s.id } : {}),
       ...(mask && mask.length === s.pointCount ? { attributeInvalid: mask } : {}),
       ...(note ? { intensityNote: note } : {}),
       ...(measured && measured.length === s.pointCount ? { sourceIntensity: measured } : {}),
@@ -421,10 +425,13 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
       rows: 'Every return the corridor accepted when the section was read. A display filter or thinning changes the picture and never removes a row; Withheld points are left out and counted in withheld.',
       values: 'chainage, lateral_offset and the height column are in the units of the source coordinates. The height is read along the up axis.',
       coordinateFrame: origin ? 'source coordinates, as x, y, z in the file\'s axis order; the endpoints are in the same frame' : 'scene-local: the open scans share no origin, so x, y, z are blank and the endpoints are scene positions',
-      sourcePointIndex: 'the index in the points as loaded (or in the streamed node), not a record number in the file',
+      sourcePointIndex: fileRead
+        ? 'the index among the returns kept from the node, in file order, not a record number in the file'
+        : 'the index in the points as loaded (or in the streamed node), not a record number in the file',
       sectionReadAt: snap.readAt,
       scope: section.scopeLabel,
-      streamedPoints: streamed ? (section.streamingComplete === true ? 'every known node was resident when the section was read' : RESIDENT_ONLY_NOTE) : null,
+      streamedPoints: fileRead ? 'every node that meets the corridor was read from the file; the points loaded for display were not used' : streamed ? (section.streamingComplete === true ? 'every known node was resident when the section was read' : RESIDENT_ONLY_NOTE) : null,
+      ...(fileRead ? { fileRead: { readAt: fileRead.readAt, nodesRead: fileRead.nodes, recordsTested: fileRead.tested, inCorridor: fileRead.inCorridor, withheldLeftOut: fileRead.withheld, headFingerprint: snap.stream?.sourceDigest ?? null, ...(etag ? { etag } : {}) } } : {}),
       classificationOnEverySource: section.classificationOnEverySource,
       scansLeftOut: section.leftOutScans ?? null,
       reduction: section.reduction ? { basis: describeSampleBasis(section.reduction), caveat: describeSampleCaveat(section.reduction) } : null,
@@ -511,7 +518,7 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
   const notes = [
     `Saved ${filename} with ${formatCount(points.count)} ${points.count === 1 ? 'return' : 'returns'} and the receipt${r.groundComparison ? ', with the ground comparison' : ''}.`,
     blank > 0 ? `${formatCount(blank)} ${blank === 1 ? 'row has' : 'rows have'} no coordinate: the source is no longer loaded, or has changed.` : null,
-    streamed && section.streamingComplete !== true ? `Streamed: ${RESIDENT_ONLY_NOTE}.` : null,
+    fileRead ? `${describeFileRead(fileRead)}.` : streamed && section.streamingComplete !== true ? `Streamed: ${RESIDENT_ONLY_NOTE}.` : null,
   ];
   return { filename, receipt, message: notes.filter((n) => n !== null).join(' ') };
 }

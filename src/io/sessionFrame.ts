@@ -37,8 +37,9 @@ import type { WorkOwnership } from '../model/workOwnership';
 import type { Measurement } from '../render/measure/types';
 import type { Annotation } from '../render/annotate/types';
 import type { ClipBox } from '../render/clip/clipBox';
-import type { SavedView } from './session';
+import type { SavedView, ViewOrigin } from './session';
 import { buildViewState, type ViewStateBundle } from './viewState';
+import { sameViewStyle, styleMissing } from './viewStyle';
 
 export type { SerializedResolvedCrs };
 
@@ -64,6 +65,12 @@ export interface SessionLayerRecord {
   readonly sha256?: string;
   /** The display label at export time. Disclosure only; never an identity. */
   readonly sourceName: string;
+  /** Set when the layer was an unsaved copy of a clip, held only in memory: the scan it was made from. */
+  readonly unsavedCopyOf?: string;
+  /** The content fingerprint of that scan, when it has one. */
+  readonly unsavedCopyFingerprint?: string;
+  /** The clip box of that copy, local to the scan it was made from: minimum X, Y, Z, then maximum. */
+  readonly unsavedCopyBox?: readonly number[];
   /** The layer's own origin, as its FILE declared it, in source-CRS units (Float64). */
   readonly sourceOrigin: Vec3;
   /**
@@ -114,6 +121,9 @@ export interface SessionFrameLayerInput {
   /** SHA-256 of the whole source file, when it was computed. */
   readonly sha256?: string;
   readonly sourceName: string;
+  readonly unsavedCopyOf?: string;
+  readonly unsavedCopyFingerprint?: string;
+  readonly unsavedCopyBox?: readonly number[];
   readonly sourceOrigin: Vec3;
   readonly crs?: SerializedResolvedCrs;
   readonly upAxis: FrameUpAxis;
@@ -256,6 +266,14 @@ function refuse(reasons: readonly string[]): never {
   );
 }
 
+/** The scan an unsaved copy was made from, its fingerprint and the clip box, as a file states them; a value that is not a name, not a fingerprint or not six numbers is left out. */
+export function unsavedCopyFrom(raw: Record<string, unknown>): { unsavedCopyOf?: string; unsavedCopyFingerprint?: string; unsavedCopyBox?: readonly number[] } {
+  const { unsavedCopyOf: of, unsavedCopyBox: box } = raw;
+  if (typeof of !== 'string' || of.length === 0 || of.length > 500) return {};
+  const fingerprint = sessionContentFingerprint(raw.unsavedCopyFingerprint);
+  return { unsavedCopyOf: of, ...(fingerprint ? { unsavedCopyFingerprint: fingerprint } : {}), ...(Array.isArray(box) && box.length === 6 && box.every(isFiniteNumber) ? { unsavedCopyBox: [...box] } : {}) };
+}
+
 /** Normalise a validated record: known fields only, Float64 copies, CRS re-parsed. */
 function normalizeRecord(raw: Record<string, unknown>): SessionLayerRecord {
   const crs = parseResolvedCrs(raw.crs);
@@ -266,6 +284,7 @@ function normalizeRecord(raw: Record<string, unknown>): SessionLayerRecord {
     ...(contentFingerprint ? { contentFingerprint } : {}),
     ...(typeof raw.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(raw.sha256) ? { sha256: raw.sha256.toLowerCase() } : {}),
     sourceName: raw.sourceName as string,
+    ...unsavedCopyFrom(raw),
     sourceOrigin: toVec3(raw.sourceOrigin as Vec3),
     sourceToProject: toVec3(raw.sourceToProject as Vec3),
     ...(crs ? { crs } : {}),
@@ -326,6 +345,7 @@ export function buildSessionProjectFrame(input: SessionFrameInput): SessionProje
       ...(l.contentFingerprint ? { contentFingerprint: l.contentFingerprint } : {}),
       ...(l.sha256 ? { sha256: l.sha256 } : {}),
       sourceName: l.sourceName,
+      ...(l.unsavedCopyOf ? { unsavedCopyOf: l.unsavedCopyOf, ...(l.unsavedCopyFingerprint ? { unsavedCopyFingerprint: l.unsavedCopyFingerprint } : {}), ...(l.unsavedCopyBox ? { unsavedCopyBox: l.unsavedCopyBox } : {}) } : {}),
       sourceOrigin: toVec3(l.sourceOrigin),
       sourceToProject,
       ...(l.crs ? { crs: l.crs } : {}),
@@ -519,32 +539,52 @@ interface ListedView {
   state?: ViewStateBundle;
   scan?: SessionLayerRecord | null;
   clipScans?: readonly SessionLayerRecord[];
+  importedFrom?: readonly ViewOrigin[];
 }
 
 /** A saved view with the records of the scans it is placed on (`StoredView.scan`, `StoredView.clipScans`). */
 export type PlacedView = Omit<SavedView, 'layerId' | 'clipLayerId'> & { readonly scan?: SessionLayerRecord | null; readonly clipScans?: readonly SessionLayerRecord[] };
 
 /** A placed view as the saved-view list holds it. */
-export function listedView({ name, camera, scan, clipScans, ...state }: PlacedView): ListedView {
-  return { name, pose: camera, state: buildViewState(state), ...(scan !== undefined ? { scan } : {}), ...(clipScans && state.clip ? { clipScans } : {}) };
+export function listedView({ name, camera, scan, clipScans, importedFrom, ...state }: PlacedView): ListedView {
+  return { name, pose: camera, state: buildViewState(state), ...(scan !== undefined ? { scan } : {}), ...(clipScans && state.clip ? { clipScans } : {}), ...(importedFrom ? { importedFrom } : {}) };
 }
 
 /**
  * The saved-view list with `views` added after it. A name already in the list
  * gets a number. A view already listed on the same scan, with the same name
- * (numbered or not) and camera, is not added again.
+ * (numbered or not), camera, lens, projection and display state, is not added
+ * again: the listed one gains what only the other states, and stands for it
+ * (`importedFrom`).
  */
 export function withSavedViews<V extends ListedView>(list: readonly V[], views: readonly PlacedView[]): Array<V | ListedView> {
   const out: Array<V | ListedView> = [...list];
   const used = new Set(list.map((v) => v.name));
   const spot = (scan: SessionLayerRecord, c: SavedView['camera']): string => [scan.layerId, ...[...c.position, ...c.target].map((x) => Math.round(x * 1e4))].join();
-  const listed = new Map<string, string[]>();
-  for (const v of list) if (v.scan) { const k = spot(v.scan, v.pose); listed.set(k, [...(listed.get(k) ?? []), v.name]); }
+  /** The places in the list of the views at each spot. */
+  const listed = new Map<string, number[]>();
+  list.forEach((v, i) => { if (v.scan) { const k = spot(v.scan, v.pose); listed.set(k, [...(listed.get(k) ?? []), i]); } });
   // The next number to try for each name, so many views with one name stay fast.
   const next = new Map<string, number>();
   for (const view of views) {
     const { name, camera, scan } = view;
-    if (scan && listed.get(spot(scan, camera))?.some((n) => n === name || n.startsWith(`${name} (`))) continue;
+    const copies = (scan && listed.get(spot(scan, camera)) || []).filter((i) => { const v = out[i]!; return (v.name === name || v.name.startsWith(`${name} (`)) && sameViewStyle({ ...v.state, camera: v.pose }, view); });
+    if (copies.length > 0) {
+      const lacks = copies.map((i) => styleMissing(out[i]!.state ?? {}, view));
+      const whole = lacks.indexOf(null);
+      const at = copies[Math.max(whole, 0)]!;
+      const more = whole < 0 ? lacks[0] : null;
+      const v = out[at]!;
+      if (more || view.importedFrom) {
+        out[at] = {
+          ...v,
+          ...(more ? { state: { ...v.state, ...more } } : {}),
+          ...(more?.clip ? { clipScans: view.clipScans } : {}),
+          ...(view.importedFrom ? { importedFrom: [...(v.importedFrom ?? []), ...view.importedFrom] } : {}),
+        };
+      }
+      continue;
+    }
     let free = name;
     let n = next.get(name) ?? 2;
     while (used.has(free)) {

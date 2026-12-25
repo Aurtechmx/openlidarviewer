@@ -783,8 +783,40 @@ describe('Profile Workbench: one bright button, quiet buttons, chips and notices
     expect(tools).toContain('Export PDF');
     expect(tools).not.toContain('Collapse');
     // Tab order is the order in the tree: the tools, then Collapse, then Close.
-    const buttons = root.tree().filter((n) => n.tagName === 'button').map((n) => n.textContent);
+    const buttons = head.tree().filter((n) => n.tagName === 'button').map((n) => n.textContent);
     expect(buttons.slice(-2)).toEqual(['Collapse', 'Close Profile Workbench']);
+  });
+
+  it('opens a strip that states the picked station, with a button for the previous and the next one', async () => {
+    const { handle, root } = await mount(new FakeHost(1000), all());
+    const chip = named(root, 'Station returns');
+    const strip = root.byClass('olv-workbench-stations')! as unknown as { hidden: boolean; attrs: Record<string, string> };
+    const text = root.byClass('olv-workbench-station-text')!;
+    expect(strip.hidden).toBe(true);
+    expect(chip.attrs['aria-expanded']).toBe('false');
+    expect(chip.attrs['aria-controls']).toBe('olv-workbench-stations');
+    expect(strip.attrs).toMatchObject({ role: 'group', 'aria-label': 'Station returns' });
+    expect(text.attrs).toMatchObject({ role: 'status', 'aria-live': 'polite' });
+    // Pressed with no section read, whether one is on its way or the read gave none: said, and taken up once it is there.
+    chip.click();
+    expect(strip.hidden).toBe(false);
+    expect(chip.attrs['aria-expanded']).toBe('true');
+    expect(text.textContent).toBe('A station can be picked once a section has been read.');
+    const calls: (boolean | number)[] = [];
+    handle.stations!.bind({ toggle: (on) => { calls.push(on); }, step: (by) => { calls.push(by); } });
+    expect(text.textContent).toMatch(/^No station picked\. Click the plot/);
+    named(root, 'Next station').click();
+    named(root, 'Previous station').click();
+    handle.stations!.say('Station 2 of 64.');
+    expect(text.textContent).toBe('Station 2 of 64.');
+    handle.stations!.say(null);
+    expect(text.textContent).toMatch(/^No station picked/);
+    chip.click();
+    expect(calls).toEqual([true, 1, -1, false]);
+    // Unbound, the buttons do nothing.
+    handle.stations!.bind(null);
+    named(root, 'Next station').click();
+    expect(calls).toHaveLength(4);
   });
 
   it('hands the bright button to Re-read section while the section is out of date, and back', async () => {

@@ -21,6 +21,8 @@
  * scanned count.
  */
 
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID } from '../../model/PointCloud';
+
 /** The per-point attributes a section can carry through from a source. */
 export type ProfileAttribute =
   | 'rgb'
@@ -55,6 +57,15 @@ export const PROFILE_ATTRIBUTES: readonly ProfileAttribute[] = [
   'normals',
 ];
 
+/** The presence bits left when a point's missing-value flags are `flags`. */
+function presentBits(mask: number, flags: number): number {
+  let out = mask;
+  if ((flags & ATTR_COLOUR_INVALID) !== 0) out &= ~PROFILE_ATTRIBUTE_BIT.rgb;
+  if ((flags & ATTR_INTENSITY_INVALID) !== 0) out &= ~PROFILE_ATTRIBUTE_BIT.intensity;
+  if ((flags & ATTR_TIME_INVALID) !== 0) out &= ~PROFILE_ATTRIBUTE_BIT.gpsTime;
+  return out;
+}
+
 /**
  * The channels one source carries, aligned to that source's point index.
  *
@@ -71,6 +82,11 @@ export interface ProfileSourceChannels {
   readonly pointSourceId?: Uint16Array;
   readonly gpsTime?: Float64Array;
   readonly normals?: Float32Array;
+  /**
+   * The source's per-point missing-value flags (`PointCloud.attributeInvalid`).
+   * A flagged value is stored, but the point does not count as carrying it.
+   */
+  readonly attributeInvalid?: Uint8Array;
   /**
    * The normalised classification-flag byte, read only to leave Withheld
    * points out of the walk. It is not carried into a section: the policy
@@ -154,6 +170,7 @@ export class ProfileSectionBuilder {
   private _srcSlot = 0;
   private _srcChannels: ProfileSourceChannels | null = null;
   private _srcMask = 0;
+  private _srcInvalid: Uint8Array | null = null;
 
   /**
    * Bind the source whose returns follow.
@@ -180,6 +197,7 @@ export class ProfileSectionBuilder {
       if (channels.normals?.length === pointCount * 3) mask |= PROFILE_ATTRIBUTE_BIT.normals;
     }
     this._srcMask = mask;
+    this._srcInvalid = channels?.attributeInvalid?.length === pointCount ? channels.attributeInvalid : null;
     this._seen |= mask;
   }
 
@@ -223,7 +241,7 @@ export class ProfileSectionBuilder {
     this._lateral[i] = lateralOffset;
     this._slot[i] = this._srcSlot;
     this._index[i] = sourceIndex;
-    this._presence[i] = this._srcMask;
+    this._presence[i] = this._srcInvalid ? presentBits(this._srcMask, this._srcInvalid[sourceIndex]) : this._srcMask;
 
     const c = this._srcChannels;
     if (c) {

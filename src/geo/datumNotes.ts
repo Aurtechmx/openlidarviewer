@@ -6,7 +6,7 @@
  * state the same name, code, method, accuracy and remaining difference.
  */
 import type { DatumFamily } from '../convert/epsg';
-import type { Wgs84Transformation } from './datumToWgs84';
+import { inArea, type GridShift, type Wgs84Transformation } from './datumToWgs84';
 
 export const DATUM_LABEL: Record<DatumFamily, string> = {
   WGS84: 'WGS 84',
@@ -64,4 +64,20 @@ export function transformationClause(t: Wgs84Transformation): string {
   return t.method === 'geocentric-translation'
     ? `${head}a geocentric translation with a published accuracy of ${t.accuracyMetres} m`
     : `${head}a null transformation with a published accuracy of ${t.accuracyMetres} m, so the longitude and latitude are unchanged`;
+}
+
+/**
+ * The export note for a grid whose own definition shifts it to WGS 84: the
+ * EPSG transformation, its published accuracy and where that accuracy holds.
+ * `lon` and `lat` are the scan origin's. Where a neighbour that uses the grid
+ * can hold the origin too, no size is given for its positions.
+ */
+export function gridShiftNote(s: GridShift, lon: number, lat: number): string {
+  const inside = inArea(s.area, lon, lat);
+  const shared = inside && s.neighbour && inArea(s.neighbour.area, lon, lat) ? s.neighbour.areaName : null;
+  const size = inside && !shared ? ` (about ${s.accuracyMetres} m)` : '';
+  return `Approximate positions${size}: the source CRS is on ${s.datum}. Datum transformation applied: ${s.name} (EPSG:${s.epsg}), `
+    + `a ${s.method} with a published accuracy of ${s.accuracyMetres} m in ${s.areaName}.`
+    + (shared ? ` In ${shared} the accuracy of this shift is not known.` : '')
+    + (inside ? '' : ' The scan origin is outside that area, so the accuracy of its positions is not known.');
 }

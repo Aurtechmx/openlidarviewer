@@ -76,6 +76,14 @@ export function parentKey(key: VoxelKey): VoxelKey | null {
   };
 }
 
+/** Whether `key` is `root` or lies beneath it. */
+export function inSubtree(key: VoxelKey, root: VoxelKey): boolean {
+  const up = key.depth - root.depth;
+  if (up < 0) return false;
+  const f = 2 ** up;
+  return Math.floor(key.x / f) === root.x && Math.floor(key.y / f) === root.y && Math.floor(key.z / f) === root.z;
+}
+
 /**
  * The axis-aligned bounds of a node, derived from the octree cube. A node at
  * depth `d` is a sub-cube of side `2·halfsize / 2^d`, its min corner offset

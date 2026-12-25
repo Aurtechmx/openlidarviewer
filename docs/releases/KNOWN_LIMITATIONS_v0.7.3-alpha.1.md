@@ -83,8 +83,21 @@ The checkpoint figures describe this terrain at these checkpoints and are not a
 survey accuracy class. The pooled figures include checkpoints on interpolated
 cells, whose differences describe the interpolation as well as the ground; the
 dialog adds the figures over measured cells when 20 or more checkpoints lie on
-them. See
-[checkpoints.md](../methods/checkpoints.md).
+them. The coordinate system and vertical reference of a checkpoint CSV are not
+read, and for LandXML a projection or zone confirmed wrongly is not detected.
+See [checkpoints.md](../methods/checkpoints.md).
+
+### Reference terrain, line of sight and terrain checks
+
+A difference from a reference terrain compares two surfaces and is not an
+accuracy figure for either. The raster must have the cell size, cell edges,
+coordinate system and vertical reference of the terrain, because nothing is
+resampled. Line of sight is experimental: it uses one height per grid cell,
+leaves out Earth curvature and refraction, and has not been compared with
+observations. In Inspect terrain, level 0 means no reason was found, not that
+the surface is verified, and the height step search has been tested on made
+grids only. A repeated analysis or a terrain replay that matches shows that the
+result repeats, not that it is accurate.
 
 ### Coordinates
 
@@ -100,9 +113,17 @@ published accuracy, 1 to 8 m. Except NAD83 to WGS 84 (2) and (3), for the
 western Aleutian Islands and Hawaii, these are null transformations: the
 coordinates are unchanged and differ from WGS 84 by about 1 to 2 m, more each
 year for a datum fixed to its plate. A point outside every area of use is not
-transformed, and the export says so. OLV
-has no geoid model. Compass, hillshade, sun shading and aspect azimuths are measured from
-grid north. The view cube, Sun shading and the Relief (hillshade) tile state the
+transformed, and the export says so. Scans on British National Grid, CH1903+ /
+LV95 and S-JTSK / Krovak East North take one fixed shift at every point. The
+export names it with its published accuracy, 1 or 2 m in the country it is made
+for; elsewhere the accuracy is not known. OLV has no geoid model.
+
+A Mercator grid other than the ones made for one area is measured only where its
+scale at the scan is within 1% of true scale. A GeoTIFF that names its Mercator
+conversion by code alone is not recognised and is measured as it is, so compare
+a known distance first.
+
+Compass, hillshade, sun shading and aspect azimuths are measured from grid north. The view cube, Sun shading and the Relief (hillshade) tile state the
 angle to true north at the scan centre, and a distance bearing gives its bearing
 from true north beside the grid one. A geographic, local or unknown CRS, a Y-up
 scan, or a projected CRS with neither a projection definition in OLV nor a WKT
@@ -131,8 +152,22 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
   WGS 84 most of the transformations are null, so the datum difference, about
   1 to 2 m, stays in the image. Between GDA94 and GDA2020 the distortion model
   is not applied.
-- Only one streamed source is open at a time, and it cannot share the view
-  with static layers.
+- Only one streamed source is open at a time. A COPC, EPT or 3D Tiles source
+  closes the static layers. A large local LAS or LAZ streamed from disk keeps
+  them.
+- Check a receipt, Repeat analysis, Analyse by boundary, Read from the file and
+  Open editable copy work on a COPC scan. Analyse by boundary also needs it to
+  be in a WGS 84 UTM zone. On EPT and 3D Tiles they are refused
+  or not offered.
+- An editable copy holds a clip of the scan, has to fit in the memory of the
+  device, and is lost when the tab closes unless it is saved or exported.
+- The Inspect card lists Extra Bytes for LAS, LAZ and COPC points, not for a
+  large LAS or LAZ streamed from disk, EPT or 3D Tiles.
+- The terrain replay of a review package compares heights exactly. Browsers can
+  round the last digit differently, so a difference found in another browser
+  does not by itself show that the inputs were changed.
+- An image layer opened from a web address must be in the scan's coordinate
+  system, and is not saved in a session or a review package.
 - An area or volume is written with no geometry in the GeoJSON and KML
   exports when its boundary winds round a pole more than once, passes through
   a pole more than once or through both poles, or passes through one pole
@@ -145,11 +180,12 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 - Observatory is a preview. No-return evidence comes only from structured
   scan grids, and no maximum range is read, so a no-return ray never marks
   space as empty.
-- Classic sheets, the scan report, other reports, every data file and the app
-  itself are in English.
+- Classic sheets, the scan report, any report not listed under Language in
+  [usage.md](../usage.md#sheet-options), every data file and the app itself are
+  in English.
 - macOS, Android and ChromeOS browsers, and real touch devices, are not tested.
 
 ## Source code
 
-`src/main.ts` is 3,697 lines and `src/render/Viewer.ts` is 5,435, as recorded
+`src/main.ts` is 3,689 lines and `src/render/Viewer.ts` is 5,431, as recorded
 in `docs/validation/monolith-size-baseline.json`.

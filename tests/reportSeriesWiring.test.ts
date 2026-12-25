@@ -21,8 +21,11 @@ import { spatialContextFrom } from '../src/geo/SpatialContext';
 import { setExportLanguage } from '../src/i18n/exportLocale';
 import type { StoredView } from '../src/app/appContext';
 import type { Annotation } from '../src/render/annotate/types';
+import { gridIdentity } from '../src/terrain/ground/gridIdentity';
+import type { TerrainFinding } from '../src/terrain/inspection/findingRecord';
 import { computeTerrainCore, contoursFromCore } from '../src/terrain/contour/analyseContours';
 import { defaultContourShapeStyle } from '../src/terrain/contour/contourShapeStyle';
+import { seriesLayout } from '../src/render/measure/mapSheetSeriesPdf';
 import { holdZoneSummary, type HeldZoneSummary } from '../src/app/heldZoneSummary';
 import { openReportSeries, plannedCameras, seriesBudget, viewCamera, ZONE_ITEM_ID, type ReportSeriesShell } from '../src/app/reportSeriesWiring';
 import type { ReportSeriesDialogDeps, SeriesBuildHooks, SeriesChoices } from '../src/ui/reportSeriesDialog';
@@ -49,13 +52,14 @@ const READS = new Set(['clouds', 'getCloud', 'streamingCloud', 'layerProjectOffs
 
 const MERCATOR = { ...(UTM as object), name: 'WGS 84 / Pseudo-Mercator', epsg: 3857 } as never;
 
-function scene(over: { crs?: never; annotations?: Annotation[]; terrain?: boolean; views?: StoredView[]; terrainOf?: string; basis?: null; metres?: null } = {}) {
+function scene(over: { crs?: never; annotations?: Annotation[]; terrain?: boolean; grid?: typeof result; views?: StoredView[]; terrainOf?: string; basis?: null; metres?: null } = {}) {
   const cloud = { name: 'bridge.laz', pointCount: 3600, declaredPointCount: 3600, sourceOrigin: [500000, 4100000, 0], sourceFormat: 'laz' };
   const annotations = over.annotations ?? [note('a1'), note('a2')];
   const drawn = new Set<() => void>();
   const renders: Array<Record<string, unknown>> = [];
   let active: string | null = 'v1';
-  let current: unknown = over.terrain ? result : null;
+  const shown = over.grid ?? result;
+  let current: unknown = over.terrain ? shown : null;
   let render = async (o: Record<string, unknown>): Promise<unknown> => {
     renders.push(o);
     const { bytes, mark } = await picture(o.widthPx as number, o.heightPx as number);
@@ -81,8 +85,8 @@ function scene(over: { crs?: never; annotations?: Annotation[]; terrain?: boolea
     savedViews: () => over.views ?? [], displayState: () => ({}), toast: (t: string) => { toasts.push(t); },
     panel: () => ({
       currentResultForProvenance: () => current, resultRef: () => null,
-      mapSheetSource: () => (current ? { result, env, frame } : null),
-      flowPulseInput: () => (current ? { layerId: over.terrainOf ?? 'v1', filename: 'other.laz', isGeographic: false, resolvedUnitToMetres: over.metres === undefined ? 1 : null, sceneUpAxis: 'z', worldOriginX: 500000, worldOriginY: 4100000, worldOriginZ: 0 } : null),
+      mapSheetSource: () => (current ? { result: shown, env, frame } : null),
+      flowPulseInput: () => (current ? { result: shown, layerId: over.terrainOf ?? 'v1', filename: 'other.laz', isGeographic: false, resolvedUnitToMetres: over.metres === undefined ? 1 : null, sceneUpAxis: 'z', worldOriginX: 500000, worldOriginY: 4100000, worldOriginZ: 0 } : null),
     }),
   } as unknown as ReportSeriesShell;
   return {
@@ -188,6 +192,73 @@ describe('the PDF of a report series', () => {
     expect(new Uint8Array(await h.downloads[0]!.blob.arrayBuffer())).toEqual(made.bytes);
   });
 
+  describe('of a finding saved from a group of cells', () => {
+    // A point shows 40 cells, 20 m here, and the whole grid is over 29 m wide.
+    const fine = contoursFromCore(computeTerrainCore(hill, { cellSizeM: 0.5, crs: 'EPSG:32610', verticalUnitToMetres: 1 }), { intervalM: 1, shapeStyle: defaultContourShapeStyle });
+    const { dtm } = fine;
+    const own = gridIdentity(dtm, { x: 500000, y: 4100000, z: 0 }, { crs: dtm.crs ?? 'the scan\'s coordinate system', horizontalUnitToMetres: 1, verticalUnitToMetres: null });
+    const group = (gridId: string, bounds: readonly [number, number, number, number] = [0, 0, dtm.cols - 1, dtm.rows - 1]): Annotation => {
+      const cells = (bounds[2] - bounds[0] + 1) * (bounds[3] - bounds[1] + 1);
+      return note('a1', {
+        localPosition: { x: dtm.originH1 + 0.25, y: dtm.originH2 + 0.25, z: 0 },
+        terrainFinding: { payload: { gridId, bounds, componentKey: 0, focusCell: [bounds[0], bounds[1]], reasonCode: 1, levelCounts: [0, cells, 0], measured: 0, interpolated: cells, maxResidual: null, zUnit: 'm', sensitivityIncluded: false } } as unknown as TerrainFinding,
+      });
+    };
+    const pageOf = async (annotation: Annotation) => {
+      const d = await scene({ terrain: true, grid: fine, annotations: [annotation, note('a2', { localPosition: { x: dtm.originH1 + 0.5, y: dtm.originH2 + 0.5, z: 0 } })] }).open();
+      const { ts, result: made } = await textsOf(() => d.build({ ...CHOICES, items: both('plan') }, hooks()));
+      if (made.state !== 'ready') throw new Error(made.detail);
+      const pages = [...new Set(ts.map((t) => t.page))].map((p) => ts.filter((t) => t.page === p).map((t) => t.text).join(' ').replace(/\s+/g, ' '));
+      return { page: pages[0]!, plain: pages[1]!, denominators: made.plan.items.map((i) => i.denominator!) };
+    };
+
+    it('fits the map to the whole group and prints its ground size', async () => {
+      const { page, plain, denominators } = await pageOf(group(own));
+      expect(page).toContain(`${(dtm.cols / 2).toFixed(2)} × ${(dtm.rows / 2).toFixed(2)} m`);
+      const { inner } = seriesLayout('a4', 'landscape');
+      const metres = (pt: number): number => (pt / 72) * 0.0254 * denominators[0]!;
+      expect(metres(inner.w)).toBeGreaterThan(1.2 * (dtm.cols / 2));
+      expect(metres(inner.h)).toBeGreaterThan(1.2 * (dtm.rows / 2));
+      expect(denominators[0]).toBeGreaterThan(denominators[1]!);
+      expect(page).toContain('Bounds of the group');
+      expect(page).not.toContain('one cell of the group');
+      expect(plain).not.toContain('group');
+    });
+
+    it('says that a group of another grid is not outlined, and still prints its figures', async () => {
+      for (const other of [group('grid-other'), group(own, [0, 0, dtm.cols, dtm.rows - 1])]) {
+        const { page, denominators } = await pageOf(other);
+        expect(page).toContain('The group was saved on another terrain grid, so its bounds are not drawn. The mark was placed on one cell of the group');
+        expect(page).toContain('from the south');
+        expect(denominators[0]).toBe(denominators[1]);
+      }
+    });
+  });
+
+  it('marks UTC days, and prints the day of an observation as it was typed', async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'Asia/Tokyo';
+    try {
+      expect(new Date().getTimezoneOffset()).toBe(-540);
+      const issue = { severity: 'high', status: 'open', observedAt: new Date(2026, 8, 30).getTime() } as const;
+      const d = await scene({ annotations: [note('a1', { type: 'issue', issue })] }).open();
+      const { ts } = await textsOf(() => d.build({ ...CHOICES, dates: true, items: [{ id: 'a1', display: 'camera' }] }, hooks()));
+      expect(ts.map((t) => t.text)).toEqual(expect.arrayContaining(['2026-10-01 UTC', '2026-10-02 UTC', '2026-09-30']));
+    } finally {
+      if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+    }
+  });
+
+  it('leaves out the day of an observation that is not a valid date', async () => {
+    const issue = { severity: 'high', status: 'open', observedAt: 1e20 } as const;
+    const d = await scene({ annotations: [note('a1', { type: 'issue', issue })] }).open();
+    const { ts, result: made } = await textsOf(() => d.build({ ...CHOICES, dates: true, items: [{ id: 'a1', display: 'camera' }] }, hooks()));
+    expect(made.state).toBe('ready');
+    const texts = ts.map((t) => t.text);
+    expect(texts).toContain('2026-10-01 UTC');
+    expect(texts.filter((x) => /NaN|Observed/.test(x))).toEqual([]);
+  });
+
   it('prints coordinates and dates only when they are asked for', async () => {
     const d = await scene().open();
     const plain = await textsOf(() => d.build({ ...CHOICES, items: both('camera') }, hooks()));
@@ -208,12 +279,28 @@ describe('the PDF of a report series', () => {
     }
   });
 
+  it.each([
+    ['us-survey-foot', 1200 / 3937, undefined, 'US ft horizontal, US ft vertical (unit unverified)'],
+    ['us-survey-foot', 1200 / 3937, 1200 / 3937, 'US ft horizontal, US ft vertical'],
+    ['us-survey-foot', 1200 / 3937, 1, 'US ft horizontal, m vertical'],
+    ['foot', 0.3048, 0.3048, 'ft horizontal, ft vertical'],
+    ['foot', 0.3048, 1200 / 3937, 'ft horizontal, US ft vertical'],
+    ['metre', 1, 1200 / 3937, 'm horizontal, US ft vertical'],
+  ] as const)('names the unit of each axis of a scan in %s (%d m) with heights at %s', async (linearUnit, linearUnitToMetres, verticalUnitToMetres, line) => {
+    const crs = { ...(UTM as object), linearUnit, linearUnitToMetres, verticalUnitToMetres } as never;
+    const d = await scene({ crs }).open();
+    const { ts } = await textsOf(() => d.build({ ...CHOICES, items: [{ id: 'a1', display: 'camera' }] }, hooks()));
+    const page = ts.map((t) => t.text).join(' ').replace(/\s+/g, ' ');
+    expect(page).toContain(`Units ${line}`);
+    if (!line.includes('unverified')) expect(page).not.toContain('unit unverified');
+  });
+
   it('prints the position on a scan in degrees to seven decimals', async () => {
     const s = scene({ annotations: [note('a1', { worldPosition: { x: -122.419416, y: 37.774929, z: 12.5 } })] });
     Object.assign(s.shell.crsService, { context: () => spatialContextFrom(WGS84), current: () => WGS84 });
     const d = await s.open();
     const { ts } = await textsOf(() => d.build({ ...CHOICES, coordinates: true, items: [{ id: 'a1', display: 'camera' }] }, hooks()));
-    expect(ts.map((t) => t.text).join(' ').replaceAll('−', '-')).toContain('-122.4194160, 37.7749290, 12.50');
+    expect(ts.map((t) => t.text).join(' ').replaceAll('−', '-')).toContain('-122.4194160 · 37.7749290 · 12.50');
   });
 
   it.each([['es', 'Zona: North bank', 'Serie de informe'], ['pt', 'Zona: North bank', 'Série de relatório'], ['fr', 'Zone : North bank', 'Série de rapport'], ['de', 'Zone: North bank', 'Berichtsreihe']] as const)('words the zone heading and the default title in the export language (%s)', async (lang, zone, title) => {
@@ -306,12 +393,59 @@ describe('the cameras of the pages', () => {
 
   it('uses the saved view chosen for a finding, else its own camera', () => {
     const findings = new Map([['a1', { note: note('a1') }], ['a2', { note: note('a2') }]]);
-    const views = new Map([['North pier', { camera: pose, ownDisplay: true }]]);
+    const views = [{ name: 'North pier', camera: pose, ownDisplay: true }];
     const cameras = plannedCameras({ findings, views } as never, [{ id: 'a1', display: 'view:North pier' }, { id: 'a2', display: 'camera' }], 'z') as Map<string, unknown>;
     expect(cameras.get('a1')).toEqual(pose);
     expect(cameras.get('a2')).toEqual({ position: [...CAMERA.position], target: [...CAMERA.target] });
     findings.set('a2', { note: note('a2', { cameraState: undefined }) });
     expect(plannedCameras({ findings, views } as never, [{ id: 'a2', display: 'camera' }], 'z')).toEqual({ problem: expect.stringContaining('"Crack a2"') });
+  });
+
+  describe('of two views with one name', () => {
+    const at = (x: number) => ({ position: [x, 0, 9], target: [x, 5, 0] });
+    const stored = (name: string, x: number, over: object = {}): StoredView => ({ name, pose: at(x), scan: undefined, ...over }) as unknown as StoredView;
+    const views = [stored('Pier', 1), stored('Deck', 2), stored('Pier', 3)];
+    const options = (d: ReportSeriesDialogDeps) => d.items[0]!.displays.filter((x) => x.value !== 'camera');
+    const drawnFrom = async (list: StoredView[], pick: (d: ReportSeriesDialogDeps) => string) => {
+      const s = scene({ views: list });
+      const d = await s.open();
+      const made = await d.build({ ...CHOICES, items: [{ id: 'a1', display: pick(d) }] }, hooks());
+      return { made, poses: s.renders.map((r) => r.pose) };
+    };
+
+    it('tells them apart in the list, and draws the page from the one chosen', async () => {
+      const d = await scene({ views }).open();
+      expect(options(d).map((x) => x.label)).toEqual(['Saved view: Pier (1 of 2 with this name)', 'Saved view: Deck', 'Saved view: Pier (2 of 2 with this name)']);
+      expect(new Set(options(d).map((x) => x.value)).size).toBe(3);
+      for (const [i, x] of [1, 2, 3].entries()) expect((await drawnFrom(views, (o) => options(o)[i]!.value)).poses).toEqual([at(x)]);
+    });
+
+    it('takes the last one for a choice that gives the name', async () => {
+      expect((await drawnFrom(views, () => 'view:Pier')).poses).toEqual([at(3)]);
+    });
+
+    it('says on the page which of them stores another display', async () => {
+      const shown = { state: {} };
+      const pageText = async (list: StoredView[], i: number): Promise<string> => {
+        const d = await scene({ views: list }).open();
+        const { ts } = await textsOf(() => d.build({ ...CHOICES, items: [{ id: 'a1', display: options(d)[i]!.value }] }, hooks()));
+        return ts.map((t) => t.text).join(' ').replace(/\s+/g, ' ');
+      };
+      const list = [stored('Pier', 1, shown), stored('Deck', 2, shown), stored('Pier', 3, shown)];
+      expect(await pageText(list, 0)).toContain('not those stored in the saved view "Pier" (1 of 2 with this name).');
+      expect(await pageText(list, 2)).toContain('not those stored in the saved view "Pier" (2 of 2 with this name).');
+      expect(await pageText(list, 1), 'control: one of its name').toContain('not those stored in the saved view "Deck".');
+      expect(await pageText(views, 0), 'control: no stored display').not.toContain('stored in the saved view');
+    });
+
+    it('offers the one whose scan is open, and refuses the name when the last one is on a closed scan', async () => {
+      const list = [stored('Pier', 1), stored('Pier', 3, { scan: { ...record, layerId: 'gone', sourceFingerprint: 'other' } })];
+      const first = await drawnFrom(list, (d) => { expect(options(d).map((x) => x.label)).toEqual(['Saved view: Pier (1 of 2 with this name)']); return options(d)[0]!.value; });
+      expect(first.poses).toEqual([at(1)]);
+      const named = await drawnFrom(list, () => 'view:Pier');
+      expect(named.made).toEqual({ state: 'refused', code: 'view.missing', detail: 'The saved view "Pier" is not in the session.' });
+      expect(named.poses).toEqual([]);
+    });
   });
 
   it('allows less memory on a small device', () => {

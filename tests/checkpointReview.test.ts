@@ -91,6 +91,10 @@ describe('the words of a checkpoint', () => {
     expect(say(3)).toMatch(/^0\.0+ m, same height$/);
     for (const i of [2, 4, 5]) expect(say(i)).toBe('');
   });
+  it('gives a difference that rounds to zero the sign of its side', () => {
+    const at = (z: number): string => signedDifference(compareCheckpoints(GRID, O, [row(2, 5, 5, z)], 0.15, 'unknown').samples[0]!, 0.15, 3, 'm', O.z);
+    expect([at(100.0004), at(99.9996)]).toEqual(['-0.000 m below', '+0.000 m above']);
+  });
   it('calls heights the same when only the rounding of the stored terrain height parts them', () => {
     // 1.1 and 1.3 are not held exactly in 32 bits: one is stored above, the other below.
     for (const [local, surveyed] of [[1.1, 251.1], [1.3, 251.3]] as const) {

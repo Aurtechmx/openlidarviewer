@@ -81,6 +81,16 @@ export interface ProfileWorkbenchDetailRow {
   readonly note?: boolean;
 }
 
+/** The station picks of the panel: a toggle, two step buttons, the station in words and a surface for its marks. */
+export interface ProfileWorkbenchStations {
+  /** Stacked over the plot, under the hover marks. */
+  readonly canvas: HTMLCanvasElement;
+  /** Take the controls over. `toggle` is called at once when they are already on. Null gives them back. */
+  bind(handlers: { toggle(on: boolean): void; step(by: 1 | -1): void } | null): void;
+  /** State the picked station; null shows how to pick one. */
+  say(text: string | null): void;
+}
+
 export interface ProfileWorkbenchOptions {
   /** Region title. Also the panel's accessible name. */
   readonly title?: string;
@@ -138,6 +148,12 @@ export interface ProfileWorkbenchOptions {
    */
   readonly onToggleGroundCompare?: (on: boolean) => Promise<boolean>;
   /**
+   * Read this corridor from the open file, or go back to the loaded points;
+   * resolves to whether the profile is drawn from the file. Called with
+   * false while a read runs, to cancel it. Absent renders no control.
+   */
+  readonly onToggleFileRead?: (on: boolean) => Promise<boolean>;
+  /**
    * Fill the line-of-sight panel, or empty it. Called with the panel's element
    * when it opens and null when it closes. Absent renders no control.
    */
@@ -160,6 +176,8 @@ export interface ProfileWorkbenchHandle {
    * through `fillRect` on each hover frame.
    */
   readonly overlay?: HTMLCanvasElement;
+  /** OPTIONAL, so a handle built by an older double still satisfies the type. */
+  readonly stations?: ProfileWorkbenchStations;
   /** Occupied height in pixels, as the dock module derives it. */
   height(): number;
   collapsed(): boolean;
@@ -194,6 +212,8 @@ export interface ProfileWorkbenchHandle {
   setReadout?(text: string | null): void;
   /** Show the ground comparison's control as on or off, when the host turns it off itself. */
   setGroundCompared?(shown: boolean): void;
+  /** Show the file read's control as on or off, when the host lets the read go itself. */
+  setFileRead?(held: boolean): void;
   /**
    * Say the plot is of a line or corridor that has since changed, with a
    * Re-read section control that runs `onReread`; null takes both down.
@@ -209,9 +229,13 @@ const KEY_RESIZE_STEP = 24;
 /** The canvas is a picture of the returns; the numbers live in the detail list. */
 const CANVAS_DESCRIPTION =
   'Plot of the individual returns across the measured section. Every exact figure is listed in the selected-return details beside it. ' +
-  'Left and Right arrows step through the returns by station, Shift jumps ten, Enter centres the 3D view on the selected return, Esc clears the selection.';
+  'Left and Right arrows step through the returns by station, Shift jumps ten, Enter centres the 3D view on the selected return, Esc clears the selection. ' +
+  'With Station returns on, Page Down and Page Up step through the stations.';
 
 const NO_SELECTION = 'No return selected. Click a return to see its figures, or double-click it to centre the 3D view on it.';
+
+const STATION_HINT = 'No station picked. Click the plot at a station, or use Previous and Next station.';
+const STATION_UNREAD = 'A station can be picked once a section has been read.';
 
 /** The export control's resting label, and the two states it passes through. */
 const EXPORT_LABEL = 'Export PDF';
@@ -228,6 +252,8 @@ const EXPORT_RETURNS_WORKING_LABEL = 'Saving\u2026';
 
 const GROUND_LABEL = 'Compare ground methods';
 const GROUND_WORKING_LABEL = 'Cancel comparison';
+const FILE_READ_LABEL = 'Read from the file (preview)';
+const FILE_READ_WORKING_LABEL = 'Cancel reading';
 
 /** A detail value this short is a figure, and a figure stays on one line with its unit. */
 const FIGURE_MAX_CHARS = 28;
@@ -265,12 +291,15 @@ class ProfileWorkbench {
   private readonly _corridorBtn: HTMLButtonElement | null;
   private readonly _rawScope: HTMLSelectElement | null;
   private readonly _groundBtn: HTMLButtonElement | null;
-  private _groundRunning = false;
+  private readonly _fileReadBtn: HTMLButtonElement | null;
+  /** The toggles whose work is still running; a press on one of them cancels it. */
+  private readonly _running = new Set<HTMLButtonElement>();
   private readonly _status: HTMLElement;
   private readonly _detail: HTMLElement;
   private readonly _readout: HTMLElement;
   private readonly _canvas: HTMLCanvasElement;
   private readonly _overlay: HTMLCanvasElement;
+  private readonly _stations: ProfileWorkbenchStations;
   private readonly _collapseBtn: HTMLButtonElement;
   private readonly _closeBtn: HTMLButtonElement;
   private readonly _rereadBtn: HTMLButtonElement;
@@ -460,8 +489,27 @@ class ProfileWorkbench {
     if (this._groundBtn) {
       const btn = this._groundBtn;
       btn.setAttribute('aria-pressed', 'false');
-      this._on(btn, 'click', () => void this._toggleGround(btn));
+      const run = options.onToggleGroundCompare!;
+      this._on(btn, 'click', () => void this._toggle(btn, run, [GROUND_LABEL, GROUND_WORKING_LABEL], 'The ground comparison could not be made.'));
     }
+
+    this._fileReadBtn = options.onToggleFileRead
+      ? el('button', {
+          className: 'olv-workbench-btn olv-lt-chip',
+          type: 'button',
+          text: FILE_READ_LABEL,
+          tip: 'Read every return in this corridor from the COPC file for the chart, stations and exports. It states what was read, not how accurate the points are.',
+        })
+      : null;
+    if (this._fileReadBtn) {
+      const btn = this._fileReadBtn;
+      btn.setAttribute('aria-pressed', 'false');
+      const run = options.onToggleFileRead!;
+      this._on(btn, 'click', () => void this._toggle(btn, run, [FILE_READ_LABEL, FILE_READ_WORKING_LABEL], 'The corridor could not be read from the file.'));
+    }
+
+    const stations = this._stationControl();
+    this._stations = stations.panel;
 
     const sightline = options.onToggleSightline ? this._sightlineControl(options.onToggleSightline) : null;
 
@@ -475,7 +523,9 @@ class ProfileWorkbench {
       this._rereadBtn,
       this._corridorBtn,
       this._rawScope,
+      stations.btn,
       this._groundBtn,
+      this._fileReadBtn,
       sightline?.btn ?? null,
       ...exportBtns,
     ].filter((b): b is HTMLButtonElement | HTMLSelectElement => b !== null);
@@ -516,9 +566,9 @@ class ProfileWorkbench {
     // and announcing each one would talk over everything else.
     this._readout = el('div', { className: 'olv-workbench-readout' });
 
-    const plot = el('div', { className: 'olv-workbench-plot' }, [this._canvas, this._overlay]);
+    const plot = el('div', { className: 'olv-workbench-plot' }, [this._canvas, this._stations.canvas, this._overlay]);
     const body = el('div', { className: 'olv-workbench-body' }, [
-      el('div', { className: 'olv-workbench-plotwrap' }, [plot, this._readout]),
+      el('div', { className: 'olv-workbench-plotwrap' }, [plot, this._readout, stations.strip]),
       ...(sightline ? [sightline.slot] : []),
       this._detail,
     ]);
@@ -561,6 +611,7 @@ class ProfileWorkbench {
       element: this._root,
       canvas: this._canvas,
       overlay: this._overlay,
+      stations: this._stations,
       height: () => dockOccupiedHeight(this._state, this._limits()),
       collapsed: () => this._state.collapsed,
       setCollapsed: (v: boolean) => this.setCollapsed(v),
@@ -577,7 +628,8 @@ class ProfileWorkbench {
       setReadout: (t: string | null) => {
         this._readout.textContent = t ?? '';
       },
-      setGroundCompared: (shown: boolean) => this._showGroundState(shown),
+      setGroundCompared: (shown: boolean) => this._showState(this._groundBtn, shown),
+      setFileRead: (held: boolean) => this._showState(this._fileReadBtn, held),
       setStale: (text: string | null, onReread?: () => void) => this._setStale(text, onReread),
       close: () => this.close(),
     };
@@ -759,24 +811,22 @@ class ProfileWorkbench {
     focusIfLost(btn);
   }
 
-  /** Ask for the comparison, or turn it off. A press while it runs cancels it. */
-  private async _toggleGround(btn: HTMLButtonElement): Promise<void> {
-    const run = this._options.onToggleGroundCompare;
-    if (!run) return;
-    if (this._groundRunning) { void run(false); return; }
-    this._groundRunning = true;
-    btn.textContent = GROUND_WORKING_LABEL;
+  /** Run a toggle's work, or turn it off. A press while it runs cancels it. */
+  private async _toggle(btn: HTMLButtonElement, run: (on: boolean) => Promise<boolean>, [label, working]: readonly [string, string], failed: string): Promise<void> {
+    if (this._running.has(btn)) { void run(false); return; }
+    this._running.add(btn);
+    btn.textContent = working;
     let shown = false;
     try {
       shown = await run(btn.getAttribute('aria-pressed') !== 'true');
     } catch (error) {
-      this._say('The ground comparison could not be made.', true);
-      console.error('OpenLiDARViewer: the ground comparison failed.', error);
+      this._say(failed, true);
+      console.error(`OpenLiDARViewer: ${failed}`, error);
     }
-    this._groundRunning = false;
+    this._running.delete(btn);
     if (this._closed) return;
-    btn.textContent = GROUND_LABEL;
-    this._showGroundState(shown);
+    btn.textContent = label;
+    this._showState(btn, shown);
   }
 
   /** The line-of-sight toggle and the panel it opens beside the plot. */
@@ -803,9 +853,60 @@ class ProfileWorkbench {
     return { btn, slot };
   }
 
-  private _showGroundState(shown: boolean): void {
-    this._groundBtn?.setAttribute('aria-pressed', shown ? 'true' : 'false');
-    this._groundBtn?.classList.toggle('is-active', shown);
+  /** The station toggle, and the strip under the plot it opens. */
+  private _stationControl(): { btn: HTMLButtonElement; strip: HTMLElement; panel: ProfileWorkbenchStations } {
+    const canvas = el('canvas', { className: 'olv-workbench-overlay' });
+    canvas.setAttribute('aria-hidden', 'true');
+    // Polite: a step of the buttons or the keys is announced as the station it reached.
+    const text = el('div', { className: 'olv-workbench-station-text', text: STATION_UNREAD });
+    text.setAttribute('role', 'status');
+    text.setAttribute('aria-live', 'polite');
+    let bound: Parameters<ProfileWorkbenchStations['bind']>[0] = null;
+    const stepBtn = (label: string, by: 1 | -1): HTMLButtonElement => {
+      const tip = `${label} along the line. ${by < 0 ? 'Page Up' : 'Page Down'} does the same on the focused plot.`;
+      const b = el('button', { className: 'olv-workbench-btn olv-lt-quiet', type: 'button', text: label, tip });
+      this._on(b, 'click', () => bound?.step(by));
+      return b;
+    };
+    const strip = el('div', { className: 'olv-workbench-stations', ariaLabel: 'Station returns' }, [stepBtn('Previous station', -1), stepBtn('Next station', 1), text]);
+    strip.id = 'olv-workbench-stations';
+    strip.setAttribute('role', 'group');
+    strip.hidden = true;
+    const btn = el('button', {
+      className: 'olv-workbench-btn olv-lt-chip',
+      type: 'button',
+      text: 'Station returns',
+      tip: 'Pick a station to see the returns its height was made from.',
+    });
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-controls', strip.id);
+    this._on(btn, 'click', () => {
+      const open = strip.hidden !== false;
+      strip.hidden = !open;
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      btn.classList.toggle('is-on', open);
+      bound?.toggle(open);
+    });
+    const say = (t: string | null): void => {
+      const next = t ?? (bound ? STATION_HINT : STATION_UNREAD);
+      if (text.textContent !== next) text.textContent = next; // a redraw is not announced again
+    };
+    return {
+      btn, strip,
+      panel: {
+        canvas, say,
+        bind: (handlers) => {
+          bound = handlers;
+          say(null);
+          if (!strip.hidden) handlers?.toggle(true);
+        },
+      },
+    };
+  }
+
+  private _showState(btn: HTMLButtonElement | null, shown: boolean): void {
+    btn?.setAttribute('aria-pressed', shown ? 'true' : 'false');
+    btn?.classList.toggle('is-active', shown);
   }
 
   setCollapsed(collapsed: boolean): void {

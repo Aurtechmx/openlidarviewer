@@ -30,6 +30,8 @@ export interface CrsOriginInput {
   readonly epsg?: number;
   readonly verticalEpsg?: number;
   readonly verticalDatum?: string;
+  /** Geoid model the source names beside the datum; the DEM exports write it. */
+  readonly verticalGeoid?: string;
   readonly assertedBy?: string;
 }
 
@@ -44,8 +46,8 @@ export function declaredCrsOrigin(
   // Local metres a format specification states is not a CRS the file declared.
   if (!crs || crs.source === 'format-specification') return null;
   return {
-    // A unit the column names state is named as such, not as a CRS record.
-    source: crs.source === 'column-names' ? 'column-names' : `file-${crs.source}`,
+    // A unit the column names or a point list header state is named as such, not as a CRS record.
+    source: crs.source === 'column-names' || crs.source === 'text-header' ? crs.source : `file-${crs.source}`,
     name: crs.name,
     ...(crs.epsg !== undefined ? { epsg: crs.epsg } : {}),
     ...(crs.verticalEpsg !== undefined ? { verticalEpsg: crs.verticalEpsg } : {}),
@@ -79,7 +81,7 @@ const RESOLVED_SOURCE_WORDS: Readonly<Record<CrsSource, string>> = {
   'ept-srs': 'the EPT manifest',
   'tileset-region': 'the region bounding volume of the 3D Tiles tileset',
   'catalog-tile': 'the catalogue entry',
-  'text-header': 'the crs header line of the file',
+  'text-header': 'the header comment lines of the file',
   'e57-header': 'the coordinate metadata in the E57 file',
   'user-override': 'the CRS set in the app',
   'format-specification': 'the format specification (local metres, no georeference)',

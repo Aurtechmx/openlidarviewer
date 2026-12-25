@@ -18,6 +18,8 @@ export interface SurveyArea {
   readonly name: string;
   /** Vertices of the outline, without the closing one. */
   readonly vertices: number;
+  /** The outline as longitude and latitude, for drawing it. */
+  readonly ring: PlaneRing;
   readonly outline: PlanePolygon;
   /** The box sent to the catalogue: the outline's extent, widened outward to {@link BOX_DECIMALS} decimals. */
   readonly bbox: BboxWGS84;
@@ -92,7 +94,7 @@ export function surveyArea(name: string, ring: PlaneRing, caveat: string | null 
   const outline = planePolygon([ring]);
   if ('problem' in outline) return no(outline.problem);
   const [w, s, e, n] = outline.box;
-  return { name, vertices: ring.length, outline, caveat, bbox: [outward(w, -1, -180), outward(s, -1, -90), outward(e, 1, 180), outward(n, 1, 90)] };
+  return { name, vertices: ring.length, ring, outline, caveat, bbox: [outward(w, -1, -180), outward(s, -1, -90), outward(e, 1, 180), outward(n, 1, 90)] };
 }
 
 /** What a search sends, as text for the screen: the same values {@link searchSurveys} puts in its requests. */

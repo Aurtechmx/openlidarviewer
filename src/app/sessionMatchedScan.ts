@@ -3,10 +3,12 @@
  *
  * It is the scan the session's summary names. The streamed scan is tried
  * first, else the active layer. When that one is another scan, the session
- * goes on the open layer that is its own, whichever layer is active.
+ * goes on the open layer that is its own, whichever layer is active. When its
+ * file is open more than once, that is the active copy, else the first opened.
  */
 import type { DeclaredSpatialFacts, ScanFacts, ScanMatch, SessionScanSummary } from '../io/session';
 import type { CrsInfo } from '../io/crs';
+import { knownSourceSha256 } from '../io/sourceFiles';
 import type { PointCloud } from '../model/PointCloud';
 import type { Viewer } from '../render/Viewer';
 import { declaredSpatialFromStatic, declaredSpatialFromStreaming, scanFactsFromStatic, scanFactsFromStreaming } from './sessionScanFacts';
@@ -54,6 +56,13 @@ export interface OpenScanDeps {
   layerOrigin?(layerId: string): readonly [number, number, number] | null;
 }
 
+/** Whether the scans are copies of one file: one sampled content, and no two whole-file SHA-256 that differ. */
+const oneFile = (scans: readonly MatchedScan[]): boolean => {
+  const [first] = scans.map((o) => o.scan.facts.contentFingerprint);
+  const digests = scans.flatMap((o) => knownSourceSha256(o.scan.cloud)?.toLowerCase() ?? []);
+  return !!first && scans.every((o) => o.scan.facts.contentFingerprint === first) && new Set(digests).size < 2;
+};
+
 /**
  * The open scan `judge` matches the session to, or null with none open.
  * `fileName` is the name its summary gives.
@@ -93,7 +102,7 @@ export function matchedScanOf(
   const isActive = (o: MatchedScan): boolean => o.scan.viewerId === activeId;
   const strong = others.filter((o) => o.match.verdict === 'strong');
   const best = strong.find(isActive)
-    ?? (strong.length === 1 ? strong.find((o) => o.scan.layerId !== null && !!deps.layerOrigin?.(o.scan.layerId)) : undefined);
+    ?? (strong.length === 1 || oneFile(strong) ? strong.find((o) => o.scan.layerId !== null && !!deps.layerOrigin?.(o.scan.layerId)) : undefined);
   if (best) return best;
   if (first.match.verdict !== 'conflict') return first;
   const maybe = others.find((o) => isActive(o) && o.match.verdict === 'partial');

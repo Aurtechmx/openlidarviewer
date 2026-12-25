@@ -34,15 +34,17 @@ export interface SourceCoordinateStep {
   readonly metres: number | null;
   /** `metres` is null because the ground size of the unit varies with latitude. */
   readonly variesWithLatitude?: true;
+  /** The step is the one the file states about its source. */
+  readonly stated?: true;
 }
 
 const AXES = ['X', 'Y', 'Z'] as const;
 
-/** The coarsest axis of `s`. An axis with no known unit is compared by its number. */
+/** The coarsest axis of `s`, the one a statement names first among equals. An axis with no known unit is compared by its number. */
 export function sourceCoordinateStep(s: SourceFloat32Step, frame: SourceStepFrame): SourceCoordinateStep {
   const up = frame.upAxis === 'y' ? 1 : 2;
   let out: SourceCoordinateStep | null = null;
-  for (let i = 0; i < 3; i++) {
+  for (const i of s.stated ? [AXES.indexOf(s.stated), 0, 1, 2] : [0, 1, 2]) {
     const step = s.step[i]!;
     const degrees = i !== up && frame.geographic;
     const factor = i === up ? frame.verticalToMetres : degrees ? METRES_PER_DEGREE : frame.horizontalToMetres;
@@ -51,7 +53,7 @@ export function sourceCoordinateStep(s: SourceFloat32Step, frame: SourceStepFram
     out = { axis: AXES[i]!, step, unit: degrees ? 'degrees' : factor === null ? 'units' : verticalUnitLabel(factor), metres,
       ...(i !== up && metres === null && frame.mercator ? { variesWithLatitude: true as const } : {}) };
   }
-  return out!;
+  return s.stated ? { ...out!, stated: true } : out!;
 }
 
 /** The frame of a source's own coordinates, for {@link sourceCoordinateStep}. */
@@ -81,7 +83,7 @@ function stepText(s: SourceCoordinateStep): string {
 
 /** Why a terrain result on such a source sits below Good; one phrase of the verdict. */
 export function sourceStepCap(s: SourceCoordinateStep): string {
-  const lead = `the source coordinates are 32-bit floats in steps of up to ${stepText(s)}`;
+  const lead = `${s.stated ? 'the file states its source coordinates as' : 'the source coordinates are'} 32-bit floats in steps of up to ${stepText(s)}`;
   return s.metres === null
     ? `${lead}, which cannot be checked against the ${PRECISION_BUDGET_M * 1000} mm limit because the size of the unit in metres is not known`
     : `${lead}, coarser than the ${PRECISION_BUDGET_M * 1000} mm limit for terrain products`;
@@ -95,7 +97,7 @@ export function sourceStepNote(s: SourceCoordinateStep): string {
 /** The step as a value of the provenance stamps: "up to 0.250 m on the source Y axis (32-bit source coordinates)". */
 export function sourceStepValue(s: SourceCoordinateStep): string {
   const unknown = s.metres !== null ? '' : s.variesWithLatitude ? ', ground size of the unit varies with latitude' : ', size of the unit in metres not known';
-  return `up to ${stepText(s)} on the source ${s.axis} axis${unknown} (32-bit source coordinates)`;
+  return `up to ${stepText(s)} on the source ${s.axis} axis${unknown} (32-bit source coordinates${s.stated ? ', as the file states' : ''})`;
 }
 
 /** What a point export states about its source's step, and whether the step passes the budget. */
@@ -118,7 +120,8 @@ export function sourceStepLine(
   const s = sourceCoordinateStep(step, sourceStepFrame(spatialContextFrom(crs), upAxis));
   if ((s.metres ?? s.step) <= PRECISION_GRADE_THRESHOLDS_M.fine) return null;
   return {
-    text: `Source coordinate step: ${sourceStepValue(s)}. The points are no more precise than this step.`,
+    // One wording for every export, so a file that passes the line on is read the same way.
+    text: `Source coordinate step: ${sourceStepValue({ ...s, stated: undefined })}. The points are no more precise than this step.`,
     coarse: passesPrecisionBudget(s),
   };
 }

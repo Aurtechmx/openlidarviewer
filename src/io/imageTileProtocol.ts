@@ -39,6 +39,8 @@ export interface TiledImageInfo {
   readonly bytesPerSample: number;
   /** True for 16-bit and floating-point samples, which are drawn with a stretch. */
   readonly stretched: boolean;
+  /** How a 16-bit alpha band was read, when that has to be said. */
+  readonly alphaNote?: string;
   /** Decoded mask blocks the worker keeps between reads while the image is open. */
   readonly keptBytes: number;
   /** Full resolution first. */

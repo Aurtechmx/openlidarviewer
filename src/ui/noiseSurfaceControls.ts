@@ -56,6 +56,24 @@ export function noiseHeightNote(s: NoiseFreeSurface, all: Pick<CanopyHeight, 'p9
   };
 }
 
+/** The height the canopy tile gives its last colour, and what its caption says when that is not the maximum. */
+export interface CanopyScale {
+  readonly top: number;
+  readonly note: string;
+}
+
+/**
+ * The colour scale of the canopy tile. It ends at the maximum without returns
+ * classed as noise where that is known and lower, so a stray return does not
+ * leave the rest of the map in one colour. Otherwise it ends at the maximum.
+ */
+export function canopyScale(s: NoiseFreeSurface, all: Pick<CanopyHeight, 'maxHeightM'>, height: (v: number) => string): CanopyScale {
+  const max = Number.isFinite(all.maxHeightM) && all.maxHeightM > 0 ? all.maxHeightM : 1;
+  const free = s.available ? s.canopy.maxHeightM : NaN;
+  if (!(free > 0 && free < max)) return { top: max, note: '' };
+  return { top: free, note: ` Colours run from 0 to ${height(free)}, the maximum without them. Higher cells have the last colour.` };
+}
+
 const HELP = 'Writes the DSM and height above ground (CHM) without returns classed as noise. The DTM and evidence rasters stay the same.';
 
 /** What leaving noise out changes in the surface of a result. */

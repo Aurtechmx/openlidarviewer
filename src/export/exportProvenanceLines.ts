@@ -14,7 +14,7 @@
  */
 
 import { singleLine } from './safeText';
-import { CLASS_ORIGIN_UNKNOWN_TEXT } from './clearedClassNote';
+import { CLASS_ORIGIN_UNKNOWN_TEXT, CLEARED_CLASS_NOTE } from './clearedClassNote';
 import { BUILD_IDENTITY, treeMarker, type BuildIdentity } from '../build/buildIdentity';
 import { classificationDiffersFromSource } from './fullResClassGuard';
 import { pointBasisLine } from './exportSummary';
@@ -62,11 +62,12 @@ export interface DerivedClassFacts {
 
 /**
  * "Classes: derived by the viewer (heuristic, <method>), not survey-grade..."
- * for codes the viewer's classifier wrote, so a file that leaves the app still
- * says its classes are derived. Null when the codes are not derived or the
- * export leaves the classes out.
+ * for codes the viewer's classifier wrote, or "Classes: source classes cleared
+ * in viewer..." for cleared ones, so a file that leaves the app still says
+ * so. Null for source codes, or when the export leaves the classes out.
  */
 export function derivedClassLine(f: DerivedClassFacts, omitted = false): string | null {
+  if (!omitted && f.provenance === 'cleared') return `Classes: ${CLEARED_CLASS_NOTE}.`;
   if (omitted || f.provenance !== 'derived') return null;
   const by = `derived by the viewer (heuristic${f.method ? `, ${singleLine(f.method)}` : ''}), not survey-grade. Validate before use.`;
   return f.filled ? `Classes: producer classes kept; unclassified points ${by}` : `Classes: ${by}`;
@@ -134,8 +135,14 @@ export function pointBasisOfCloud(c: PointBasisCloud, reduced: boolean | null): 
 
 /** The classification facts a figure's `olv:classification` PNG chunk reads. */
 export interface FigureClassFacts {
-  readonly provenance: 'source' | 'derived' | 'unknown';
+  readonly provenance: 'source' | 'cleared' | 'derived' | 'unknown';
   readonly edited: boolean;
+  /** Hand edits from an earlier session, as the file or the session records (`ClassMark.edited`). */
+  readonly editedEarlier?: boolean;
+  /** Fill unclassified: the producer classes were kept, only the gaps derived. */
+  readonly filled?: boolean;
+  /** `methodRegistry` id@version of the classifier behind derived codes. */
+  readonly method?: string;
 }
 
 /**
@@ -147,9 +154,9 @@ export interface FigureClassFacts {
  */
 export function figureClassificationLine(f: FigureClassFacts): string | null {
   const originUnknown = f.provenance === 'unknown';
-  const derived = derivedClassLine({ provenance: f.provenance });
-  if (derived === null && !f.edited && !originUnknown) return null;
-  const edit = classEditLine(f.edited, false, false, originUnknown);
+  const derived = derivedClassLine({ provenance: f.provenance, method: f.method, filled: f.filled });
+  if (derived === null && !f.edited && f.editedEarlier !== true && !originUnknown) return null;
+  const edit = classEditLine(f.edited, false, f.editedEarlier === true, originUnknown);
   return derived ? `${derived} ${edit}.` : `${edit}.`;
 }
 
@@ -163,7 +170,7 @@ export interface MeasurementCsvBasis {
   readonly classOriginUnknown?: boolean;
   /** The scan's codes were read from a file that says they were edited by hand (`ClassMark.edited`). */
   readonly classesEditedEarlier?: boolean;
-  /** 'derived' when the scan's codes came from the viewer's heuristic classifier; unset otherwise. */
+  /** 'derived' when the scan's codes came from the viewer's heuristic classifier, 'cleared' when they were cleared; unset otherwise. */
   readonly classificationProvenance?: string;
   /** `methodRegistry` id@version of the classifier behind derived codes. */
   readonly derivedMethod?: string;

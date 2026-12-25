@@ -11,13 +11,14 @@ import { isTiffHead } from '../src/io/tiffSignature';
 
 const rows: Array<{ state: unknown; removed: boolean; position: [number, number] | null; opts: Record<string, (...a: unknown[]) => void> }> = [];
 const previews: string[] = [];
+const previewNotes: string[][] = [];
 vi.mock('../src/ui/imageLayerRow', () => ({
   buildImageLayerRow: (opts: Record<string, (...a: unknown[]) => void>) => {
     const row = { state: null as unknown, removed: false, position: null as [number, number] | null, opts };
     rows.push(row);
     return { element: { row: rows.length - 1, remove: () => (row.removed = true) }, setState: (s: unknown) => (row.state = s), setPosition: (k: number, n: number) => (row.position = [k, n]) };
   },
-  openImagePreview: (_name: string, _img: unknown, reason: string) => previews.push(reason),
+  openImagePreview: (_name: string, _img: unknown, reason: string, notes: string[]) => { previews.push(reason); previewNotes.push(notes); },
 }));
 
 const { createImageLayerService } = await import('../src/app/imageLayerService');
@@ -177,6 +178,14 @@ describe('image layer service', () => {
     frame = null;
     s.replace();
     expect((rows[0]!.state as { reason: string }).reason).toMatch(/No scan/);
+  });
+
+  it('says in the preview that a mask was not applied, and nothing without one', async () => {
+    previewNotes.length = 0;
+    const s = service();
+    await s.open(await withOtherSizeMask(tinyGeoTiff(26712)));
+    await s.open(tinyGeoTiff(26712) as File);
+    expect(previewNotes).toEqual([['internal mask not applied (The image mask is not the size of the image)'], []]);
   });
 
   it('previews an image it cannot place, with the reason, and draws nothing', async () => {

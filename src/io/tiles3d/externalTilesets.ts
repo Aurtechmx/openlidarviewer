@@ -15,7 +15,9 @@
  * A child inherits the referencing tile's transform, so the external root lands
  * in the referencing tile's frame exactly as the specification requires, and
  * every existing refusal (a mesh content, a bad URL, a point budget) then
- * applies to the spliced-in result unchanged.
+ * applies to the spliced-in result unchanged. A content URI is relative to the
+ * document that names it, so one from a document in another folder is rewritten
+ * to name the same address from the entry document.
  *
  * The three things a small document can make unbounded are all capped and none
  * is truncated, for the reason the implicit ceilings give: a hierarchy pruned
@@ -115,6 +117,38 @@ function withKeptContents(tile: RawTile, keep: unknown[]): RawTile {
   return next;
 }
 
+/** The address `uri` names from the folder `base`, or null when it names none. */
+function addressOf(uri: string, base: string): string | null {
+  try {
+    return new URL(uri, base).href;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A content entry of a document in the folder `base`, with its URI rewritten to
+ * name the same address from the entry folder `entryBase`. It is relative where
+ * that is possible, which keeps it short, and absolute otherwise. Whether the
+ * address may be fetched is decided later, as for the entry's own URIs.
+ */
+function fromEntryFolder(entry: unknown, base: string, entryBase: string): unknown {
+  const uri = contentUri(entry);
+  const href = uri === null ? null : addressOf(uri, base);
+  if (href === null) return entry;
+  const relative = href.startsWith(entryBase) ? href.slice(entryBase.length) : '';
+  const { url: _url, ...rest } = entry as RawContent;
+  return { ...rest, uri: relative !== '' && addressOf(relative, entryBase) === href ? relative : href };
+}
+
+/** A tile of a document in the folder `base` with {@link fromEntryFolder} applied to each content entry. */
+function withContentsFrom(tile: RawTile, base: string, entryBase: string): RawTile {
+  const next: RawTile = { ...tile };
+  if (tile.content !== undefined) next.content = fromEntryFolder(tile.content, base, entryBase) as RawContent;
+  if (Array.isArray(tile.contents)) next.contents = tile.contents.map((entry) => fromEntryFolder(entry, base, entryBase));
+  return next;
+}
+
 export async function expandExternalTilesets(
   doc: object,
   options: ExpandExternalOptions,
@@ -127,6 +161,8 @@ export async function expandExternalTilesets(
     maxDepth: options.maxExternalDepth ?? MAX_EXTERNAL_DEPTH,
     fetched: 0,
   };
+
+  const entryBase = tilesetBaseUrl(options.entryUrl);
 
   function abortIfCancelled(): void {
     const signal = options.signal;
@@ -180,7 +216,8 @@ export async function expandExternalTilesets(
   /**
    * Walk a tile, following each external-tileset content it names and recursing
    * into its children. `docUrl` is the URL of the document this tile came from;
-   * external URIs on it resolve against that document's directory, not the entry.
+   * external URIs on it resolve against that document's directory, not the entry,
+   * and must stay at or below the entry directory.
    */
   async function walk(
     tile: RawTile,
@@ -203,11 +240,12 @@ export async function expandExternalTilesets(
 
     const base = tilesetBaseUrl(docUrl);
     const search = tilesetUrlSearch(docUrl);
-    const { external, keep } = partitionContents(tile);
+    const here = base === entryBase ? tile : withContentsFrom(tile, base, entryBase);
+    const { external, keep } = partitionContents(here);
 
     const spliced: RawTile[] = [];
     for (const uri of external) {
-      const resolved = resolveTilesetContentUrl(base, uri, search);
+      const resolved = resolveTilesetContentUrl(entryBase, uri, search);
       if (!resolved.ok) {
         throw new Error(`3D Tiles: external tileset "${uri}": ${resolved.reason}`);
       }
@@ -222,10 +260,10 @@ export async function expandExternalTilesets(
     if (external.length === 0) {
       // No external content here: return the tile with its children walked, and
       // only rebuild the children field when there were any to walk.
-      return tile.children === undefined ? tile : { ...tile, children: walkedChildren };
+      return tile.children === undefined ? here : { ...here, children: walkedChildren };
     }
     const children = [...walkedChildren, ...spliced];
-    return withKeptContents({ ...tile, children }, keep);
+    return withKeptContents({ ...here, children }, keep);
   }
 
   const source = doc as { root?: RawTile };

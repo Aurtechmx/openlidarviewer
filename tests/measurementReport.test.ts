@@ -220,6 +220,50 @@ describe('a grid-canonical volume finding', () => {
     expect(text).toContain(`${covered.toLocaleString('en-US')} of ${trials.toLocaleString('en-US')} trials (${(coverage * 100).toFixed(1)}%; nominal ${(study.nominalCoverage * 100).toFixed(1)}%)`);
   });
 
+  test('a record of an earlier grid version states its method and no accuracy statement of the current one', () => {
+    const measuredBand = /Known limits|Measured on held-out|1,203/;
+    // The control: the same record under the measured version carries both.
+    expect(measurementsToFindings([gridVolume('v1')], up, 1)[0].caveats!.join(' ')).toMatch(measuredBand);
+    for (const version of [2, 3, 4, 5]) {
+      const method = `olv.volume.stockpile-area-grid@${version}`;
+      const f = measurementsToFindings([gridVolume('v1', { method })], up, 1)[0];
+      const text = f.caveats!.join(' ');
+      expect(f.value).toBeCloseTo(95, 6);
+      expect(text).not.toMatch(measuredBand);
+      expect(text).toContain(`Method: ${method}. An earlier version of the method computed this record, so the limits and band coverage measured for olv.volume.stockpile-area-grid@6 are not stated for it.`);
+    }
+  });
+
+  test('a withheld record of an earlier grid version carries no accuracy statement either', () => {
+    const f = measurementsToFindings([gridVolume('v1', {
+      method: 'olv.volume.stockpile-area-grid@4', // method-literal-ok: a record stored at an earlier version
+      fill: undefined, cut: undefined, net: undefined, gridAuthority: 'withheld', gridAuthorityReason: 'insufficient observations',
+    })], up, 1)[0];
+    expect(f.value).toBeNull();
+    expect(f.caveats!.join(' ')).not.toMatch(/Known limits|1,203/);
+    expect(f.caveats!.join(' ')).toContain('An earlier version of the method computed this record');
+  });
+
+  test('a record with no method, or of a version not measured here, says so', () => {
+    const none = measurementsToFindings([gridVolume('v1', { method: undefined })], up, 1)[0].caveats!.join(' ');
+    expect(none).not.toMatch(/Known limits|1,203/);
+    expect(none).toContain('The record does not name the method that computed it, so no limits or band coverage are stated for it.');
+    const later = measurementsToFindings([gridVolume('v1', { method: 'olv.volume.stockpile-area-grid@99' })], up, 1)[0].caveats!.join(' '); // method-literal-ok: a version OLV does not hold
+    expect(later).not.toMatch(/Known limits|1,203|earlier version/);
+    expect(later).toContain('Method: olv.volume.stockpile-area-grid@99. The limits and band coverage measured for olv.volume.stockpile-area-grid@6 are not stated for it.'); // method-literal-ok: a version OLV does not hold, and the one measured
+    // A tag with no version number is not dated.
+    const bare = measurementsToFindings([gridVolume('v1', { method: 'olv.volume.stockpile-area-grid@' })], up, 1)[0].caveats!.join(' ');
+    expect(bare).not.toMatch(/Known limits|1,203|earlier version/);
+  });
+
+  test('a withheld polygon record names its own method and the method the limits belong to', () => {
+    const f = measurementsToFindings([gridVolume('v1', {
+      method: 'olv.volume.stockpile@3', // method-literal-ok: a record stored at an earlier version
+      fill: undefined, cut: undefined, net: undefined, gridAuthority: 'withheld', gridAuthorityReason: 'too much of the footprint interpolated',
+    })], up, 1)[0];
+    expect(f.caveats!.join(' ')).toContain('Method: olv.volume.stockpile@3. The limits and band coverage measured for olv.volume.stockpile-area-grid@6 are not stated for it.'); // method-literal-ok: the stored version and the one measured
+  });
+
   test('a preview record labels the finding PREVIEW with its reason', () => {
     const f = measurementsToFindings(
       [gridVolume('v1', { gridAuthority: 'preview', gridAuthorityReason: 'display sample' })],

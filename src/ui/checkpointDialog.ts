@@ -6,9 +6,10 @@
 import { el, focusIfLost } from './dom';
 import { openModal, type ModalHandle } from './Modal';
 import { createPagedRows } from './pagedRows';
-import { CHECKPOINT_ROLES, guessCheckpointColumns, mapCheckpointRows, readCheckpointTable, REQUIRED_CHECKPOINT_ROLES as REQUIRED, sharedCheckpointColumns as sharedColumns, type CheckpointMapping, type CheckpointRole, type CheckpointRow, type CheckpointTable } from '../validation/checkpointCsv';
+import { CHECKPOINT_ROLES, guessCheckpointColumns, isPastHeader, mapCheckpointRows, maybeSplitNumbers, pastHeaderFix, readCheckpointTable, REQUIRED_CHECKPOINT_ROLES as REQUIRED, sharedCheckpointColumns as sharedColumns, type CheckpointMapping, type CheckpointRole, type CheckpointRow, type CheckpointTable } from '../validation/checkpointCsv';
 import type { CheckpointUsage, ReferenceUncertaintyMeaning, AccuracyStats, CheckpointRefusal } from '../validation/checkpointAccuracy';
-import { CHECKPOINT_MIN_SAMPLE, differenceText, isTolerance, resultsCsvDecimals, type CheckpointComparison, type CheckpointSample, type CheckpointSummary } from '../validation/checkpointTerrain';
+import { CHECKPOINT_MIN_SAMPLE, differenceText, fixedText, isTolerance, resultsCsvDecimals, type CheckpointComparison, type CheckpointSample, type CheckpointSummary } from '../validation/checkpointTerrain';
+import { lineList } from '../io/delimitedText';
 import type { Outcome } from '../process/runRecord';
 import type { SurveySource } from '../validation/landXmlRecord';
 import { createSurveyPointsInput, type SurveyPointsOptions } from './surveyPointsInput';
@@ -117,7 +118,7 @@ export function checkpointReadingSelects(): { readonly usageDefault: HTMLSelectE
 }
 
 function statsLine(s: AccuracyStats, u: string): string {
-  const f = (v: number | null): string => (v === null ? 'n/a' : v.toFixed(3));
+  const f = (v: number | null): string => (v === null ? 'n/a' : fixedText(v, 3));
   const ci = s.biasCiLower !== null && s.biasCiUpper !== null ? ` (95 % interval ${f(s.biasCiLower)} to ${f(s.biasCiUpper)})` : '';
   const note = s.nmad === 0 && s.medianResidual !== null && s.maxAbsResidual !== null &&
     (s.maxAbsResidual > Math.abs(s.medianResidual) || (s.bias !== null && Math.abs(s.bias - s.medianResidual) > 1e-12 * Math.max(1, s.maxAbsResidual)))
@@ -199,6 +200,27 @@ export function checkpointSummaryLines(sum: CheckpointSummary, tolerance: number
   }
   lines.push('Cells are interpolated where the scan has no ground returns, so checkpoints on measured cells and on interpolated cells sit on different ground. The gap between the two figures is not a measure of interpolation error.');
   return lines;
+}
+
+/** The lines of a file with more fields than its header names, by number. */
+const pastHeaderLines = (table: CheckpointTable): number[] => table.rows.filter((r) => isPastHeader(table, r.fields)).map((r) => r.line);
+
+/** What to check in a file before it is compared, or '': the lines that are not read, and the values that may be one number split in two. */
+export function columnNotes(table: CheckpointTable, mapping: CheckpointMapping): string {
+  const notes: string[] = [];
+  const past = pastHeaderLines(table);
+  if (past.length > 0) {
+    const which = past.length === 1 ? `Line ${past[0]} is not read: it has` : `${n(past.length)} lines are not read (lines ${lineList(past)}): they have`;
+    notes.push(`${which} more fields than the header names. ${pastHeaderFix(table)}`);
+  }
+  const split = maybeSplitNumbers(table, mapping);
+  const [pair] = split;
+  if (pair) {
+    const { line, first, next } = pair;
+    const which = split.length === 1 ? `Line ${line} has ${first},${next}` : `${n(split.length)} lines have a pair such as ${first},${next} on line ${line}`;
+    notes.push(`${which}, read as ${first} and then ${next}. If that is one number, write it with no comma inside, such as 100.75 or 1250.5.`);
+  }
+  return notes.join(' ');
 }
 
 /** What the two downloads and the share count, shown under the results. */
@@ -307,7 +329,7 @@ export function openCheckpointDialog(d: CheckpointDialogInput): (from: HTMLEleme
     const shared = sharedColumns(m);
     mapNote.textContent = shared.length > 0
       ? `${listRoles(shared)} are set to the same column. Choose a separate column for each.`
-      : '';
+      : loaded ? columnNotes(loaded.table, m) : '';
     compareBtn.disabled = !loaded || REQUIRED.some((r) => m[r] === undefined) || shared.length > 0;
   };
   const syncMapping = (): void => {
@@ -343,7 +365,7 @@ export function openCheckpointDialog(d: CheckpointDialogInput): (from: HTMLEleme
         const t = readCheckpointTable(text);
         if ('refusal' in t) { status.textContent = t.refusal; return; }
         loaded = { table: t, name: f.name };
-        status.textContent = `${n(t.rows.length)} lines read from ${f.name}.`;
+        status.textContent = `${n(t.rows.length - pastHeaderLines(t).length)} lines read from ${f.name}.`;
         columns = checkpointColumns(t.header, syncMapping);
         mapBox.replaceChildren(...columns.fields);
         syncMapping();
@@ -392,6 +414,7 @@ export function openCheckpointDialog(d: CheckpointDialogInput): (from: HTMLEleme
       shown = out;
       allowSaves(true);
       status.textContent = '';
+      results.scrollIntoView?.({ block: 'start' });
     } catch (e) {
       clearResults();
       say(e instanceof Error ? e.message : String(e));

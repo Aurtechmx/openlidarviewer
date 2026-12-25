@@ -101,7 +101,8 @@ export function provenanceRows(lines: readonly string[], width: number, kit: Sty
   const f = kit.fonts;
   const wrap = (s: string, font: PDFFont, w: number): string[] => wrapReportField(s, font, PROV_SIZE, w, false);
   return lines.map((line) => {
-    const m = /^(.+?) {2,}(.+)$/.exec(line);
+    // A line that holds a line break is no row, and is not searched for one.
+    const m = /[\n\r\u2028\u2029]/.test(line) ? null : /^(.+?) {2,}(.+)$/.exec(line);
     return m
       ? { key: wrap(m[1]!, f.sans, PROV_KEY_W - 10), value: wrap(m[2]!, f.sans, width - PROV_KEY_W) }
       : { key: [], value: wrap(line, f.sans, width - PROV_KEY_W) };

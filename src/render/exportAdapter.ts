@@ -32,6 +32,7 @@ import type { LayerSpatialTransform } from '../geo/ProjectSpatialFrame';
 import { placeAabb } from './layerPlacement';
 import type { ExportSceneAdapter, FigureViewContext, ExportColorModeSnapshot, FigureProvenanceSource, FigureClassification, FigureClipSummary, ExportGeorefContext, ExportGroundFrame } from '../export/types';
 import { classesChangedInApp } from '../model/PointCloud';
+import { streamedClassFacts } from '../io/olvDeclaration';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import { extentFrameVerdict, type ExtentFrameVerdict } from '../analysis/streamingExtentRows';
 import { linearUnitLabel } from '../io/crs';
@@ -497,23 +498,25 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
       return { source: { key: cloud, streamed: false }, crs: host.resolveCloudCrs?.(cloud).resolved ?? null };
     },
     classificationProvenance(): FigureClassification | null {
-      // Streaming carries no edit capability and no derive/clear state, its
-      // codes are always the file's own, which is not a fact worth a chunk
-      // (figureClassificationLine says so). Several visible static sources
-      // have no single set of codes to describe, mirroring provenanceSource's
-      // own single-source rule.
-      if (host.streaming()) return null;
-      const visible = visibleEntries();
-      if (visible.length !== 1) return null;
-      const cloud = visible[0]!.cloud;
+      // A stream is not edited here, and its codes arose as its file declares.
+      // Several visible static sources have no single set of codes to
+      // describe, mirroring provenanceSource's own single-source rule.
+      const streaming = host.streaming();
+      const visible = streaming ? [] : visibleEntries();
+      if (!streaming && visible.length !== 1) return null;
+      const cloud: ReturnType<typeof streamedClassFacts> = streaming ? streamedClassFacts(streaming.cloud.classOrigin) : visible[0]!.cloud;
       if (cloud.classificationProvenance === 'none') return null;
       const originUnknown = cloud.classificationProvenance === 'source' && cloud.classMark?.originUnknown === true;
       const provenance: FigureClassification['provenance'] = originUnknown
         ? 'unknown'
-        : cloud.classificationProvenance === 'derived'
-          ? 'derived'
-          : 'source';
-      return { provenance, edited: classesChangedInApp(cloud) };
+        : cloud.classificationProvenance;
+      return {
+        provenance,
+        edited: classesChangedInApp(cloud),
+        ...(cloud.classMark?.edited === true ? { editedEarlier: true } : {}),
+        ...(provenance === 'derived' && cloud.classMark?.filled === true ? { filled: true } : {}),
+        ...(provenance === 'derived' && cloud.classMark?.method ? { method: cloud.classMark.method } : {}),
+      };
     },
     crsLabel(): { name: string; unit: string; epsg?: number } | null {
       // read off the abstract `cloud.crs()` so both COPC and

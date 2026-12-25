@@ -7,7 +7,7 @@
 import { GeoTiffError, type TileImageDecoder } from './geotiffRead';
 import type { DrawnWindow, TileMessage, TileReply, TileRequest, TileSource } from './imageTileProtocol';
 import { openRaster, type OpenRaster } from './rasterWindow';
-import { drawWindow, drawWindows, tiledImageInfo } from './rasterDisplay';
+import { drawWindow, drawWindows, readAlpha, tiledImageInfo } from './rasterDisplay';
 import { LocalFileRangeSource } from './range/LocalFileRangeSource';
 import { HttpRangeSource } from './range/HttpRangeSource';
 import { RangeReadError } from './range/RangeSource';
@@ -22,12 +22,9 @@ export interface ImageTileHostOptions {
   readonly tileDecoder?: TileImageDecoder;
 }
 
-/** A read the host answered with a client-error status is a refusal, not a host out of reach. */
-const rangeCode = (e: RangeReadError): string => (e.code === 'transport' && (e.status ?? 0) >= 400 ? 'http-status' : e.code);
-
 /** The code of a read that failed for another reason than a stop. */
 function failureCode(e: unknown): string {
-  if (e instanceof RangeReadError) return rangeCode(e);
+  if (e instanceof RangeReadError) return e.code;
   return e instanceof GeoTiffError ? 'file' : 'failed';
 }
 
@@ -52,6 +49,7 @@ export function createImageTileHost(post: (reply: TileReply, transfer: Transfera
       signal.throwIfAborted();
     }
     try {
+      await readAlpha(raster, signal);
       const info = tiledImageInfo(raster, versionChecked);
       rasters.set(session, raster);
       return info;

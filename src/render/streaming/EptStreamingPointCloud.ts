@@ -50,14 +50,17 @@ import type { EptDataType, EptKey, EptMetadata } from '../../io/ept/eptTypes';
 import { eptStringToKey } from '../../io/ept/eptTypes';
 import { eptHierarchyUrl, eptTileUrl } from '../../io/ept/eptUrls';
 import { fingerprintParts } from '../../io/sourceFingerprint';
+import { indexOverLimit, noReadablePoints } from '../../io/noReadablePoints';
 import { canonicalJson } from '../../canonicalHash';
 import { decodeEptBinaryTile, eptFlagLayoutNotes } from '../../io/ept/eptBinaryDecode';
 import { EptOctree } from './EptOctree';
+import { MAX_HIERARCHY_NODES } from './StreamingOctree';
 import { nextStreamingScanId } from './streamingScanId';
 import type { CrsInfo } from '../../io/crs';
 import type { SourceFloat32Step } from '../../model/PointCloud';
 import { float32Spacing } from '../../geo/inMemoryPrecision';
 import { resolveEptCrs } from './eptCrs';
+import { withMercatorScale } from '../../geo/mercatorScale';
 import { createTranslatedFrame, type SpatialFrame } from '../../geo/frame/spatialFrame';
 
 /**
@@ -202,16 +205,21 @@ export class EptStreamingPointCloud implements StreamingSource {
     // rest deepen in the background and the scheduler refines as they arrive. A
     // small dataset whose hierarchy fits the budget finishes here, unchanged.
     await octree.loadInitialHierarchy(FIRST_PAINT_HIERARCHY_FILES, signal);
-    // The octree tolerates a failed hierarchy fetch by recording the error,
-    // draining the frontier, and marking itself fullyLoaded — so a root file
-    // that never arrived (or parsed) still resolves the walk. Left unchecked,
-    // open() would hand back a cloud with zero nodes, zero points, and
-    // isComplete=false: a "successful" open of nothing that renders blank. The
-    // initial walk must yield at least one usable node (the root/coarse geometry
-    // the scan attaches to) or the open is a failure, not an empty success.
+    // Files that hold only links name no tile yet: follow them until one does.
+    let files = FIRST_PAINT_HIERARCHY_FILES;
+    while (octree.nodes().length === 0 && !octree.fullyLoaded) {
+      files *= 2;
+      await octree.loadInitialHierarchy(files, signal);
+    }
+    signal?.throwIfAborted();
+    // The octree records a file that failed and carries on, so a walk with no
+    // tile in it also ends here. That is a refused open, not an empty scan.
     if (octree.nodes().length === 0) {
-      const detail = octree.errors[0] ? ` (${octree.errors[0]})` : '';
-      throw new Error(`unable to open EPT hierarchy: no nodes loaded from the root index${detail}`);
+      if (octree.readFailure !== undefined) {
+        throw new Error(`unable to open EPT hierarchy: no nodes loaded from the root index (${octree.readFailure})`);
+      }
+      if (octree.capNotice !== undefined) throw indexOverLimit(name, MAX_HIERARCHY_NODES);
+      throw noReadablePoints(name, metadata.points, metadata.points === 0 && octree.errors.length === 0);
     }
     const cloud = new EptStreamingPointCloud(
       metadata, baseUrl, name, renderOrigin, octree, transport, search,
@@ -317,7 +325,9 @@ export class EptStreamingPointCloud implements StreamingSource {
    */
   crs(): CrsInfo | null {
     if (this._crsCached !== undefined) return this._crsCached;
-    this._crsCached = resolveEptCrs(this.metadata);
+    const crs = resolveEptCrs(this.metadata);
+    const extent = this.metadata.bounds.conforming;
+    this._crsCached = crs && withMercatorScale(crs, extent[1], extent[4]);
     return this._crsCached;
   }
 

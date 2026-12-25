@@ -9,8 +9,8 @@ A COPC file is a LAZ 1.4 file whose points are organised into a clustered octree
 ## How a COPC scan opens
 
 1. Detect. The viewer confirms the file is COPC from its first bytes.
-2. Read the metadata. The LAS 1.4 header and the `info` VLR give the octree cube, the point spacing, the scale and offset, and where the hierarchy lives, from one small range read.
-3. Read the hierarchy, an index of a few tens of kilobytes even for a multi-gigabyte cloud. It is read up to a 4,096-page cap; a hierarchy that exceeds the cap is reported incomplete.
+2. Read the metadata. The LAS 1.4 header and the `info` VLR give the octree cube, the point spacing, the scale and offset, and where the hierarchy lives, from one small range read. Header records that run past its 16 KiB take one more read, up to 1 MiB.
+3. Read the hierarchy, an index of a few tens of kilobytes even for a multi-gigabyte cloud. It is read up to a 4,096-page cap; a hierarchy that exceeds the cap is reported incomplete. So is one that lists a page or a node twice or under a page of another key, or gives two nodes overlapping byte ranges.
 4. Stream. A coarse view renders almost immediately, and a view-dependent scheduler loads finer nodes as the camera moves.
 
 ## The streaming engine
@@ -21,9 +21,9 @@ The colour modes, Eye Dome Lighting, adaptive point sizing and both the WebGPU a
 
 ## The streaming panel
 
-While a COPC scan is open, a panel shows the load phase (detecting, reading metadata, reading hierarchy, loading the coarse view, refining, ready), the live node and point counts, and the cache size. A view that could not load shows an exclamation mark on Load.
+While a COPC scan is open, a panel shows the load phase (detecting, reading metadata, reading hierarchy, loading the coarse view, refining, ready), the live node and point counts, and the cache size. A view that could not load shows an exclamation mark on Load. When nodes in view are left out, the panel says how many and why: the point target is reached, or it is lowered for a low frame rate.
 
-The scan summary's Extent row gives width × depth × height in metres when the CRS states its units, so a foot CRS is converted, as the Root node spacing row is. A Web Mercator, World Mercator, PDC Mercator, Mercator 41 or geocentric CRS keeps width and depth in source units, because its metres are not ground metres, and a geocentric Z span is not a height. With no stated unit the extent stays in source units and says so. The row's tooltip gives the reason.
+The scan summary's Extent row gives width × depth × height in metres when the CRS states its units, so a foot CRS is converted, as the Root node spacing row is. A geocentric CRS, Web Mercator, World Mercator, PDC Mercator, Mercator 41 and any other Mercator grid more than 1% off true scale at the scan keep width and depth in source units, because their metres are not ground metres, and a geocentric Z span is not a height. With no stated unit the extent stays in source units and says so. The row's tooltip gives the reason.
 
 The controls:
 
@@ -32,7 +32,7 @@ The controls:
 - Check full cloud: samples the whole octree rather than only what is on screen and shows summary lines for density and extent. A label says whether the result is exact or a sample of the cloud.
 - Pause / Resume: stop or resume loading new detail.
 - Clear cache: drop the cached compressed chunks.
-- Retry missing tiles: request again the tiles and index pages that could not load. It shows only while there are some, below a line that counts them.
+- Retry missing tiles: request again the tiles and index pages that could not load. It shows only while there are some, below a line that counts them. It is not offered for a COPC page that is damaged, for a hierarchy page that contradicts the others, or when the file on the server changed.
 
 `?debug=1` adds a streaming section to the diagnostics overlay. It shows
 node counts by state (visible, queued, loading, resident) and displayed against
@@ -125,7 +125,7 @@ Any conforming `.copc.laz` from PDAL, untwine or another COPC writer opens the s
 
 EPT is the open hierarchical-point-tile format produced by Entwine and consumed by many of the same tools that read COPC. Where COPC packs an octree into a single LAZ file with an internal hierarchy, EPT spreads it across a directory tree: a top-level `ept.json` manifest, an `ept-hierarchy/` directory of small JSON files describing the octree, and an `ept-data/` directory of one tile per node (either raw `binary` records or self-contained `.laz` files).
 
-EPT streams through the same pipeline as COPC, so the tools and colour modes behave the same. Both `binary` and LAZ tiles are decoded. Open an `…/ept.json` URL in the Open from URL field or with a `?copc=` link. Failures name the cause: CORS, manifest 404, manifest 5xx, malformed manifest, hierarchy or tile fetch failure, or network down.
+EPT streams through the same pipeline as COPC, so the colour modes and streaming controls behave the same. Some tools read COPC only; [copc.md](copc.md#ept) lists them. Both `binary` and LAZ tiles are decoded. Open an `…/ept.json` URL in the Open from URL field or with a `?copc=` link. Failures name the cause: CORS, manifest 404, manifest 5xx, malformed manifest, hierarchy or tile fetch failure, or network down. A dataset whose hierarchy lists no tile with points is refused, and the open scan stays.
 
 ### Hosting an EPT dataset
 
@@ -158,13 +158,14 @@ Remote COPC and EPT reads share these rules:
 
 A host that is still unreachable after the retries fails with a message naming the cause.
 
-In an open scan, a tile that fails to load or decode is tried up to four times, with a growing wait between attempts, and downloaded again each time. After that the panel counts it as missing and offers Retry missing tiles, which gives it four more tries. The same retry runs once each time the browser reports that it is back online. There is no other automatic retry.
+In an open scan, a tile that fails to load or decode is tried up to four times, with a growing wait between attempts, and downloaded again each time. After that the panel counts it as missing and offers Retry missing tiles, which gives it four more tries. A COPC tile the server answers with another ETag, modification date or file size than the one opened has the same four tries, and its bytes are not used: servers behind one address can name an unchanged file differently. If the last try is answered that way too, the panel says that the file on the server changed and offers no retry. The same retry runs once each time the browser reports that it is back online. There is no other automatic retry.
 
-A COPC hierarchy page or an EPT hierarchy file that does not load leaves the nodes it indexes unknown. The panel counts it as an index page and says the view may be incomplete, and the same retry reads it again. A tileset reads every `tileset.json` and subtree before it opens; if one does not load, the open is refused.
+A COPC hierarchy page or an EPT hierarchy file that does not load leaves the nodes it indexes unknown. The panel counts it as an index page and says the view may be incomplete, and the same retry reads it again. For a COPC page that is damaged, or a page that contradicts the others, the panel says that its part of the scan is left out and offers no retry. If the file on the server changed, the panel says to open it again and offers no retry. A tileset reads every `tileset.json` and subtree before it opens; if one does not load, the open is refused.
 
 ## Limits
 
 - An EPT hierarchy of more than 2,000,000 nodes is read up to that point. The scene is missing the rest and the open reports it. An EPT manifest schema of more than 64 attributes is refused.
 - A COPC hierarchy entry for a data node larger than 128 MiB is dropped.
+- When the header records (VLRs) of a COPC file run past 1 MiB, or the read past the first 16 KiB fails, only the first 16 KiB of the file are read for them. The Coordinate system section says so. The Export panel and the written file say when the coordinate system records, the Extra Bytes record or the class descriptions could not be read.
 - A streamed COPC, EPT or 3D Tiles source is open one at a time. Opening one closes the stream already open and every static layer.
 - The full list is in [limitations.md](limitations.md#streamed-sources).

@@ -18,6 +18,8 @@ Below the dropdown, a "search by location" control (US only, backed by Planetary
 Computer) takes coordinates of a US point, or a city pick that auto-fills them,
 and asks Microsoft Planetary Computer's public STAC `3dep-lidar-copc` catalog for
 COPC tiles near that point. Matching tiles open through the same COPC path.
+Survey dates are UTC days. A tile whose date is missing, incomplete or not a
+calendar date reads "Survey date not stated" and is listed after the dated ones.
 
 There is no street-address box and no geocoder. The search sends a small
 bounding box around the chosen point to Microsoft's public catalog, not to an
@@ -43,8 +45,8 @@ city centre). Sizes run from 87.9 MB to 211.8 MB.
 
 Every entry was checked before shipping, with a CORS preflight, a HEAD for size,
 and a ranged read of the LAS header. Each entry carries the date of that check.
-A host can move or remove a file, so the date says when the URL last answered,
-not that it answers now.
+A host can move or remove a file, so the date says when the URL last answered.
+It may have stopped since.
 
 Each record also states who published the data, who mirrors it, its licence as a
 normalized identity, its format, its native EPSG where one is recorded, and the

@@ -24,6 +24,8 @@ export interface ViewBookmarksService {
   rename(index: number, name: string): void;
   /** The saved-view names in creation order, for the panel lists. */
   names(): string[];
+  /** The place in the list of the view read from place `index` of the session file `file`, or -1. */
+  importedFrom(file: File, index: number): number;
   /** How many views are saved. */
   count(): number;
   /** Replace the whole list (session restore) and reseed the name counter. */
@@ -71,6 +73,9 @@ export function createViewBookmarks(context: AppContext): ViewBookmarksService {
     },
     names() {
       return state.savedViews.map((v) => v.name);
+    },
+    importedFrom(file, index) {
+      return state.savedViews.findIndex((v) => v.importedFrom?.some((o) => o.file === file && o.index === index));
     },
     count() {
       return state.savedViews.length;

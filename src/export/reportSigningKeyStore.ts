@@ -33,11 +33,14 @@ const RECORD = 'default';
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') {
-      reject(new SigningError('This browser does not allow key storage here, which private browsing can cause. Turn off "Sign this report" or use a normal window.'));
+    let req: IDBOpenDBRequest;
+    try {
+      // Missing, or refused: with site data blocked, even naming it throws.
+      req = indexedDB.open(DB_NAME, 1);
+    } catch {
+      reject(new SigningError('This browser does not allow key storage here, which private browsing or blocked site data can cause. Turn off "Sign this report" or use a normal window.'));
       return;
     }
-    const req = indexedDB.open(DB_NAME, 1);
     req.onupgradeneeded = () => { req.result.createObjectStore(STORE); };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(new SigningError('This browser would not open its key storage, which private browsing can cause. Turn off "Sign this report" or use a normal window.'));

@@ -13,6 +13,7 @@
  */
 
 import { LoadError } from '../loadErrors';
+import { noReadablePoints } from '../noReadablePoints';
 import { readSafeUint64 } from '../lasHeader';
 import { recordLengthFitsFormat, minimumRecordLength } from '../../lasSemantics';
 import { parseCrsFromVlrs } from '../crs';
@@ -72,6 +73,12 @@ export function parseCopcMetadata(headSlice: ArrayBuffer): CopcMetadata {
     );
   }
 
+  const pointCount = readSafeUint64(view, 247, 'LAS point count');
+  const rootHierSize = readSafeUint64(view, INFO_VLR_PAYLOAD_OFFSET + 48, 'COPC root hierarchy size');
+  // No points and no index is an empty file, not a damaged one. Its bounds and
+  // cube may be unset, so this is decided before they are checked.
+  if (pointCount === 0 && rootHierSize === 0) throw noReadablePoints('This file', 0, true);
+
   const scale: [number, number, number] = [
     view.getFloat64(131, true),
     view.getFloat64(139, true),
@@ -106,16 +113,12 @@ export function parseCopcMetadata(headSlice: ArrayBuffer): CopcMetadata {
   if (min.some((v) => !Number.isFinite(v)) || max.some((v) => !Number.isFinite(v))) {
     throw new LoadError('malformed-file', 'LAS header bounds are invalid.');
   }
-  const pointCount = readSafeUint64(view, 247, 'LAS point count');
-  if (!Number.isFinite(pointCount) || pointCount < 0) {
-    throw new LoadError('malformed-file', 'LAS point count is invalid.');
-  }
 
   // walk the LAS VLR list for a LASF_Projection CRS VLR.
   // COPC files always start with the COPC info VLR at offset 375; any
-  // LASF_Projection VLRs follow it. The head-slice the preflight reads is
-  // typically large enough to include them; `parseCrsFromVlrs` handles a
-  // truncated slice by returning `null` so we can proceed without CRS.
+  // LASF_Projection VLRs follow it. A slice that ends before the last VLR
+  // gives the CRS of the records in it, or null; `CopcSource.open` reads the
+  // rest of the list and resolves the CRS again.
   const numVlr = view.getUint32(100, true);
   const crs = (numVlr > 0)
     ? parseCrsFromVlrs(headSlice, headerSize, numVlr)
@@ -151,7 +154,7 @@ export function parseCopcMetadata(headSlice: ArrayBuffer): CopcMetadata {
     halfsize: view.getFloat64(ip + 24, true),
     spacing: view.getFloat64(ip + 32, true),
     rootHierOffset: readSafeUint64(view, ip + 40, 'COPC root hierarchy offset'),
-    rootHierSize: readSafeUint64(view, ip + 48, 'COPC root hierarchy size'),
+    rootHierSize,
     gpsTimeRange: [
       view.getFloat64(ip + 56, true),
       view.getFloat64(ip + 64, true),

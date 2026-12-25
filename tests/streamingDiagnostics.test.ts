@@ -56,8 +56,8 @@ describe('field completeness', () => {
     );
   });
 
-  it('declares 32 value fields — at or above the ~24 the diagnostics contract names', () => {
-    expect(STREAMING_DIAGNOSTIC_FIELDS).toHaveLength(32);
+  it('declares 34 value fields, at or above the ~24 the diagnostics contract names', () => {
+    expect(STREAMING_DIAGNOSTIC_FIELDS).toHaveLength(34);
     expect(STREAMING_DIAGNOSTIC_FIELDS.length).toBeGreaterThanOrEqual(24);
   });
 
@@ -98,6 +98,8 @@ describe('values pass through from the scheduler unaltered', () => {
     expect(d.effectiveMaxConcurrent).toBe(3);
     expect(d.pressureDepthReduction).toBe(1);
     expect(d.fpsBudgetFactor).toBe(0.85);
+    expect(d.deferredNodes).toBe(40);
+    expect(d.deferralReason).toBe('frame-rate');
     expect(d.fullRescoreCount).toBe(12);
     expect(d.cacheBytes).toBe(8_388_608);
     expect(d.cacheEntries).toBe(64);
@@ -177,6 +179,13 @@ describe('the unavailable-field honesty path', () => {
     expect(d.generationId).toBe(0);
     expect(d.unavailable).not.toContain('decodeRetryCount');
     expect(d.unavailable).not.toContain('generationId');
+  });
+
+  it('nulls and names the deferral before the first selection', () => {
+    const d = build(FACTS, { deferredNodes: undefined, deferralReason: undefined });
+    expect(d.deferredNodes).toBeNull();
+    expect(d.deferralReason).toBeNull();
+    expect(d.unavailable).toEqual(['deferredNodes', 'deferralReason', ...OPTIONAL_FIELDS]);
   });
 
   it('nulls and names the derived readiness terms when nothing is wanted', () => {

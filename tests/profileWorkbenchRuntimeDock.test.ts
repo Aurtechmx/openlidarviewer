@@ -3,12 +3,14 @@
  *
  * What the runtime keeps between a dock's controls and its section: a scatter
  * scope picked while the section is still being read, the sample-corridor
- * toggle from one dock to the next, the name a PNG is saved under, and the
- * refusal a PNG pressed too early gives.
+ * toggle from one dock to the next, the name a PNG is saved under, the
+ * refusal a PNG pressed too early gives, and the source of the class codes the
+ * point card names.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ProfileWorkbenchOptions } from '../src/ui/ProfileWorkbench';
 import type { WorkbenchSectionScene } from '../src/app/profileWorkbenchSection';
+import type { ProfileReturnsPorts } from '../src/app/profileReturnsExport';
 
 interface Presented {
   scene: WorkbenchSectionScene;
@@ -131,5 +133,28 @@ describe('the PNG export', () => {
       name: 'ProfileExportRefusal',
       message: 'The section is not ready to export yet.',
     });
+  });
+});
+
+describe('the source of the class codes on the point card', () => {
+  it('is the one the returns export writes for the layer, fixed when the section finished', async () => {
+    const cloud = { name: 'a.las', classificationProvenance: 'source', classMark: {} };
+    const measure = {
+      getMeasurements: () => [{ id: 'p', points: [[0, 0, 0], [10, 0, 0]] }], unitFrameOf: () => ({ up: [0, 0, 1] }), profileCorridorOf: () => 1,
+      sceneOrigin: [0, 0, 0], elevationDatum: 0,
+    };
+    const returns = {
+      measure: () => measure, crs: () => null, metresPerUnit: () => 1, classificationEpoch: () => 0,
+      layers: () => ({ clouds: () => ['v1'], cloud: () => cloud, stableIdFor: () => 'layer-1' }),
+    } as unknown as ProfileReturnsPorts;
+    const live = createProfileWorkbenchRuntime({ stage: { root: {} as HTMLElement }, scene: {} as WorkbenchSectionScene, returns });
+    await live.open({ id: 'p', kind: 'profile', name: 'P' });
+    const { scene, hooks } = h.presented[0]!;
+    expect(scene.classOf!('layer-1')).toBe('unknown');
+    hooks.onReady!({});
+    expect(scene.classOf!('layer-1')).toBe('source');
+    expect(scene.classOf!('another layer')).toBe('unknown');
+    cloud.classificationProvenance = 'derived';
+    expect(scene.classOf!('layer-1')).toBe('source');
   });
 });

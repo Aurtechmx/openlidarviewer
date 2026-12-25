@@ -335,7 +335,7 @@ const ROWS: readonly Row[] = [
   { name: 'headerless whitespace', text: WS, points: P, warnings: [], v071: true },
   { name: 'headerless, id column included', text: ID_WS, points: ID_AS_X, warnings: [], v071: true },
   { name: 'a numeric first line cannot be told from data', text: `0,1,2\n${CSV}`, points: [[0, 1, 2], P[0]!], warnings: [], v071: true },
-  { name: 'a point count on the first line', text: `2\n${WS}`, points: P, warnings: ['1 record was skipped'], v071: true },
+  { name: 'a point count on the first line', text: `2\n${WS}`, points: P, warnings: [], v071: true },
 ];
 
 describe('point list headers', () => {

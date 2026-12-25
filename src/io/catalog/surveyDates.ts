@@ -46,8 +46,8 @@ const DAY_MS = 86_400_000;
 const FIRST_YEAR = 1900;
 const LAST_YEAR = 2100;
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
-/** An RFC 3339 date and time with its offset from UTC. */
-const INSTANT = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
+/** An RFC 3339 date and time with its offset from UTC. Its hours run from 00 to 23. */
+const INSTANT = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i;
 
 /** Midnight UTC of a calendar day written YYYY-MM-DD, or null when there is no such day. */
 function dayStart(text: string): number | null {
@@ -100,6 +100,12 @@ function instant(text: string): number | null {
   if (!m || dayStart(m[1]!) === null) return null;
   const at = Date.parse(text.trim().toUpperCase());
   return Number.isFinite(at) ? at : null;
+}
+
+/** The UTC day of a stated date, or null when it is no date and time with an offset. */
+export function statedDay(text: string | undefined): string | null {
+  const at = text === undefined ? null : instant(text);
+  return at === null ? null : utcDay(at);
 }
 
 /** When an item says it was acquired. Entry dates are never read as acquisition dates. */

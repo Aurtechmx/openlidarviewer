@@ -44,6 +44,7 @@ import {
   validateCrsForMeasurement,
   type CrsValidationResult,
 } from './CrsValidation';
+import { withMercatorScale } from './mercatorScale';
 import { spatialContextFrom, type SpatialContext } from './SpatialContext';
 import {
   latLonToUtm,
@@ -456,6 +457,8 @@ export interface ResolveForScanInput {
    * (the active scan gets it as a suggestion instead).
    */
   readonly identity?: DatasetIdentity;
+  /** Part of the file's header records could not be read, so `detected` may be missing or incomplete. */
+  readonly recordsNotRead?: boolean;
 }
 
 /**
@@ -551,6 +554,7 @@ export class CrsService {
   /** The active scan's detection, for applying an accepted suggestion. */
   private _currentDetected: CrsInfo | undefined;
   private _currentSource: CrsSource = 'las-vlr';
+  private _currentRecordsNotRead = false;
   /** A remembered override offered for the active scan but not applied. */
   private _suggestion: OverrideSuggestion | null = null;
   /**
@@ -642,6 +646,7 @@ export class CrsService {
     this._currentIdentity = input.identity;
     this._currentDetected = input.detected;
     this._currentSource = input.source;
+    this._currentRecordsNotRead = input.recordsNotRead === true;
     const { resolved, suggestion } = this._resolveWithMatch(input);
     const layer = input.identity?.layer;
     this._suggestion = suggestion && layer && this._dismissed.get(layer)?.has(suggestionKey(suggestion)) ? null : suggestion;
@@ -725,14 +730,14 @@ export class CrsService {
       const resolved = bound
         ? this._fromOverride(bound, input.detected)
         : resolvedFromCrsInfo(input.detected, input.source) ?? unknownCrs();
-      return { resolved: this._resolveDatum(resolved), suggestion: null };
+      return { resolved: this._resolveDatum(resolved, input.identity), suggestion: null };
     }
     // A local source: only an exact whole-file SHA-256 match applies a stored
     // choice. The sampled fingerprint can be shared by two different files.
     const sha = layer ? input.identity?.sha256 : undefined;
     const exact = sha ? this._port.get(keyForSourceSha256(sha)) : undefined;
     if (exact) {
-      return { resolved: this._resolveDatum(this._fromOverride(exact, input.detected)), suggestion: null };
+      return { resolved: this._resolveDatum(this._fromOverride(exact, input.detected), input.identity), suggestion: null };
     }
     const override = layer
       ? this._port.get(datasetKey)
@@ -744,12 +749,12 @@ export class CrsService {
       match = { kind: 'candidate', reason: 'legacy' };
     }
     if (override && match?.kind === 'verified') {
-      return { resolved: this._resolveDatum(this._fromOverride(override, input.detected)), suggestion: null };
+      return { resolved: this._resolveDatum(this._fromOverride(override, input.detected), input.identity), suggestion: null };
     }
     if (override && match?.kind === 'catalogue') {
-      return { resolved: this._resolveDatum(this._fromCatalogue(override, input.detected)), suggestion: null };
+      return { resolved: this._resolveDatum(this._fromCatalogue(override, input.detected), input.identity), suggestion: null };
     }
-    const resolved = this._resolveDatum(resolvedFromCrsInfo(input.detected, input.source) ?? unknownCrs());
+    const resolved = this._resolveDatum(resolvedFromCrsInfo(input.detected, input.source) ?? unknownCrs(), input.identity);
     // Nothing to offer when the remembered choice is what the file already says.
     const redundant = override?.epsg !== null && override?.epsg === resolved.epsg && override?.kind === resolved.kind;
     const k = override?.kind;
@@ -821,7 +826,7 @@ export class CrsService {
       this._sessionOverrides.delete(key);
       this._port.clear(key);
       return publish(this._resolveDatum(
-        resolvedFromCrsInfo(args.detected, args.source) ?? unknownCrs(),
+        resolvedFromCrsInfo(args.detected, args.source) ?? unknownCrs(), identity,
       ));
     }
     const localUnit = args.override.kind === 'local' && isLocalLinearUnit(args.override.localUnit) ? args.override.localUnit : undefined;
@@ -849,7 +854,7 @@ export class CrsService {
     }
     const override = this._sessionOverrides.get(key) ?? this._port.get(key);
     if (!override) return active ? this._current : null;
-    return publish(this._resolveDatum(this._fromOverride(override, args.detected)));
+    return publish(this._resolveDatum(this._fromOverride(override, args.detected), identity));
   }
 
   /**
@@ -874,7 +879,7 @@ export class CrsService {
       // The digest is still being computed: a record stored for these bytes
       // would return on the next open, so its deletion waits for the digest.
       else this._queuePending(layer, { kind: 'clear' });
-      return this._resolveDatum(resolvedFromCrsInfo(args.detected, args.source) ?? unknownCrs());
+      return this._resolveDatum(resolvedFromCrsInfo(args.detected, args.source) ?? unknownCrs(), loaded);
     }
     const localUnit = args.override.kind === 'local' && isLocalLinearUnit(args.override.localUnit) ? args.override.localUnit : undefined;
     const identity = storableIdentity(loaded);
@@ -896,7 +901,7 @@ export class CrsService {
     } else {
       this._queuePending(layer, { kind: 'set', record });
     }
-    return this._resolveDatum(this._fromOverride({ ...record, updatedAt: Date.now() }, args.detected));
+    return this._resolveDatum(this._fromOverride({ ...record, updatedAt: Date.now() }, args.detected), loaded);
   }
 
   /** Hold `write` for `layer` until its digest settles. The last call wins. */
@@ -1091,8 +1096,14 @@ export class CrsService {
     this._currentDatasetKey = undefined;
     this._currentIdentity = undefined;
     this._currentDetected = undefined;
+    this._currentRecordsNotRead = false;
     this._suggestion = null;
     this._setCurrent(null);
+  }
+
+  /** Whether part of the active scan's header records could not be read; see {@link ResolveForScanInput.recordsNotRead}. */
+  recordsNotRead(): boolean {
+    return this._currentRecordsNotRead;
   }
 
   /** The validation verdict for the current CRS — `null` when no scan is open. */
@@ -1362,6 +1373,7 @@ export class CrsService {
       linearUnitToMetres: unit.linearUnitToMetres,
       ...(confirmsDetected && detected.linearUnitByFactor ? { linearUnitByFactor: true as const } : {}),
       ...(confirmsDetected && detected.linearUnitNote ? { linearUnitNote: detected.linearUnitNote } : {}),
+      ...(confirmsDetected && detected.mercatorScale ? { mercatorScale: detected.mercatorScale } : {}),
       // Horizontal datum: borrow the detector's WKT datum only when it described
       // this exact EPSG (so an override to a DIFFERENT EPSG drops the now-wrong
       // WKT datum); the registry fallback for the chosen EPSG is then applied
@@ -1399,11 +1411,16 @@ export class CrsService {
 
   /**
    * Fill the registry datum fallback so every resolution path ends with ONE
-   * consistent horizontal datum (a WKT datum already present is preserved —
-   * never downgraded; see {@link resolveHorizontalDatum}). Idempotent.
+   * consistent horizontal datum (a WKT datum already present is preserved,
+   * never downgraded; see {@link resolveHorizontalDatum}), and check the scale
+   * of a Mercator grid at the scan's position when the scan has not. Idempotent.
    */
-  private _resolveDatum(crs: ResolvedCrs): ResolvedCrs {
+  private _resolveDatum(crs: ResolvedCrs, scan: DatasetIdentity | undefined): ResolvedCrs {
     const datum = resolveHorizontalDatum(crs.horizontalDatum, crs.epsg);
-    return datum === crs.horizontalDatum ? crs : { ...crs, horizontalDatum: datum };
+    const out = datum === crs.horizontalDatum ? crs : { ...crs, horizontalDatum: datum };
+    const y = scan?.min?.[1];
+    const span = scan?.extent?.[1];
+    if (out.kind !== 'projected' || (out.mercatorScale ?? 'unchecked') !== 'unchecked' || y === undefined || span === undefined) return out;
+    return withMercatorScale(out, y, y + span);
   }
 }

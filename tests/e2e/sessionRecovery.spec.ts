@@ -27,6 +27,8 @@ const placeDistance = (page: Page): Promise<void> =>
     a.placeMeasurementPoint({ x: 0, y: 0, z: 0 });
     a.placeMeasurementPoint({ x: 1, y: 0.5, z: 0.25 });
   });
+/** Turn the Measure tool on, which points are placed with. */
+const startMeasuring = (page: Page): Promise<void> => page.locator('.olv-tool', { hasText: 'Measure' }).click();
 const measurementCount = (page: Page): Promise<number> =>
   page.evaluate(() => (window as unknown as { __OLV_TEST_API__: Api }).__OLV_TEST_API__.getMeasurementCount());
 const cameraPose = (page: Page): Promise<Pose> =>
@@ -50,6 +52,12 @@ const journal = (page: Page): Promise<Array<[string, number]>> =>
         open.onerror = () => resolve([]);
       }),
   );
+
+/** The count of measurements of each entry, smallest first. */
+const savedCounts = async (page: Page): Promise<number[]> => (await journal(page)).map(([, n]) => n).sort((a, b) => a - b);
+
+/** An interaction the journal listens for, away from the scan. */
+const interact = (page: Page): Promise<void> => page.keyboard.press('Shift');
 
 async function openTiny(page: Page): Promise<void> {
   await dropTinyPly(page);
@@ -190,4 +198,113 @@ test('an entry older than seven days is deleted and not offered; Clear removes t
   await reloadSettled(page);
   await page.waitForTimeout(1500);
   await expect(page.locator('.olv-recovery-notice')).toHaveCount(0);
+});
+
+test('steady work is saved while it goes on', async ({ page }) => {
+  await gotoSettled(page, '/?test=1');
+  await openTiny(page);
+  await startMeasuring(page);
+  await placeDistance(page);
+  // An interaction every 0.2 s leaves no pause of a second, which is what a write otherwise waits for.
+  await page.evaluate(() => { setInterval(() => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift' })), 200); });
+  await expect.poll(() => journal(page), { timeout: 20_000 }).toEqual([['tiny.ply', 1]]);
+});
+
+test('work done after a stored copy is offered back once it is stored too', async ({ page }) => {
+  await gotoSettled(page, '/?test=1');
+  await openTiny(page);
+  await startMeasuring(page);
+  await placeDistance(page);
+  await interact(page);
+  await expect.poll(() => savedCounts(page), { timeout: 15_000 }).toEqual([1]);
+  await placeDistance(page);
+  await expect.poll(() => measurementCount(page)).toBe(2);
+  await interact(page);
+  await expect.poll(() => savedCounts(page), { timeout: 15_000 }).toEqual([2]);
+  await reloadSettled(page);
+  await expect(page.locator('.olv-recovery-notice')).toContainText('Unsaved work found: 2 measurements on tiny.ply');
+});
+
+test('two tabs on one scan each keep their work, and both are offered', async ({ page, context }) => {
+  await gotoSettled(page, '/?test=1');
+  await openTiny(page);
+  await startMeasuring(page);
+  await placeDistance(page);
+  await interact(page);
+  await expect.poll(() => savedCounts(page), { timeout: 15_000 }).toEqual([1]);
+
+  const other = await context.newPage();
+  await gotoSettled(other, '/?test=1');
+  await openTiny(other);
+  await startMeasuring(other);
+  await placeDistance(other);
+  await placeDistance(other);
+  await placeDistance(other);
+  await interact(other);
+  await expect.poll(() => savedCounts(other), { timeout: 15_000 }).toEqual([1, 3]);
+  // Closing the scan in the other tab would remove its own entry only; here that tab just goes away.
+  await other.close();
+
+  await reloadSettled(page);
+  await openTiny(page);
+  const notice = page.locator('.olv-recovery-notice');
+  await expect(notice).toContainText('This file matches your unsaved work: 3 measurements on tiny.ply');
+  await notice.getByRole('button', { name: 'Discard this work', exact: true }).click();
+  await expect(notice).toContainText('This file matches your unsaved work: 1 measurement on tiny.ply');
+  await notice.getByRole('button', { name: 'Restore previous work' }).first().click();
+  await expect.poll(() => measurementCount(page)).toBe(1);
+});
+
+test('a file opens when the browser blocks site data, and a message offers to save the session', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    const refuse = { configurable: true, get(): never { throw new DOMException('The operation is insecure.', 'SecurityError'); } };
+    for (const name of ['localStorage', 'sessionStorage', 'indexedDB', 'caches']) Object.defineProperty(window, name, refuse);
+    Object.defineProperty(Navigator.prototype, 'serviceWorker', refuse);
+    Object.defineProperty(Navigator.prototype, 'storage', refuse);
+  });
+  await gotoSettled(page, '/?test=1');
+  await openTiny(page);
+  await interact(page);
+  await page.waitForTimeout(2000);
+  const toast = page.getByRole('status').filter({ hasText: 'not being saved for recovery' });
+  await expect(toast).toHaveCount(0);
+  await startMeasuring(page);
+  await placeDistance(page);
+  await expect.poll(() => measurementCount(page)).toBe(1);
+  await interact(page);
+  await expect(toast).toContainText('this browser does not let the page store data');
+  const download = page.waitForEvent('download');
+  await toast.getByRole('button', { name: 'Save session' }).click();
+  expect((await download).suggestedFilename()).toMatch(/\.olvsession$/);
+  expect(errors).toEqual([]);
+});
+
+test('full storage brings a message that offers to save the session', async ({ page }) => {
+  await page.addInitScript(() => {
+    IDBObjectStore.prototype.put = () => { throw new DOMException('Quota exceeded.', 'QuotaExceededError'); };
+  });
+  await gotoSettled(page, '/?test=1');
+  await openTiny(page);
+  await startMeasuring(page);
+  await placeDistance(page);
+  await interact(page);
+  const toast = page.getByRole('status').filter({ hasText: 'not being saved for recovery' });
+  await expect(toast).toContainText('the storage of this browser is full');
+  await expect(toast.getByRole('button', { name: 'Save session' })).toBeVisible();
+});
+
+test('on a phone the offer for the open scan is in front at once', async ({ page }) => {
+  await journalWork(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await reloadSettled(page);
+  await openTiny(page);
+  const notice = page.locator('.olv-recovery-notice');
+  await expect(notice).toContainText('Unsaved work for tiny.ply', { timeout: 5_000 });
+  await expect(notice).not.toHaveClass(/olv-lane-wait/);
+  // The line of text is whole, not cut with an ellipsis.
+  expect(await notice.locator('.olv-recovery-compact-text').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await notice.getByRole('button', { name: 'Restore previous work' }).last().click();
+  await expect.poll(() => measurementCount(page)).toBe(1);
 });

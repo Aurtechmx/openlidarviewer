@@ -39,7 +39,7 @@ describe('pending session restore', () => {
   it('the reset that Close and removing the last scan run clears it', () => {
     const main = readFileSync(join(import.meta.dirname, '..', 'src', 'main.ts'), 'utf8');
     const body = main.slice(main.indexOf('function resetToEmptyState(): void {'));
-    expect(body.slice(0, body.indexOf('\n}\n'))).toContain('clearPendingSessionRestore();');
+    expect(body.slice(0, body.indexOf('\n}\n'))).toContain('clearPendingSessionRestore(true);');
   });
 });
 

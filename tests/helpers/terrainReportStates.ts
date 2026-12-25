@@ -12,6 +12,8 @@ import { SLOPE_ASPECT_CONVENTION_NOTE } from '../../src/terrain/complexity/compl
 import { SOURCE_CANCELLED_NOTE, SOURCE_NOT_COMPUTED_NOTE, SOURCE_NOT_HELD_NOTE, STREAMED_SOURCE_NOTE } from '../../src/science/exportDigestRecord';
 import { exploratoryDecision, validatedDecision } from './exportDecisions';
 import { NOT_SURVEY_GRADE_NOTE } from '../../src/terrain/export/exportNotes';
+import { areaIncompleteText, type AnalysedBasis } from '../../src/terrain/export/analysedBasis';
+import { AREAS, UP_AXES } from './basisMatrix';
 
 type Over = Record<string, unknown>;
 const READY = {
@@ -118,6 +120,50 @@ export const REPORT_STATES: Record<string, { r: AnalyseContoursResult; o?: Parti
   intelLow: { r: terrainState(), o: { intelligence: summariseDataset({ residentDensity: 1, meanSlopeDeg: 1, groundEvidence: { returns: 10_000, class2Returns: 100, unclassifiedReturns: 50, occupiedCells: 100, groundCells: 1, cellSize: 1, cellMetres: 1, sampled: true }, coverageMeta: { coverage: 'full', confidence: 40 } } as never) } },
   intelHigh: { r: terrainState(), o: { intelligence: summariseDataset({ residentDensity: 9000, meanSlopeDeg: 44, meanRoughness: 0.5, elevationVariance: 25, groundEvidence: { returns: 10_000, class2Returns: null, unclassifiedReturns: null, occupiedCells: 100, groundCells: 90, cellSize: 1, cellMetres: null, sampled: false }, terrainSuggestion: { groundFraction: 0.9, vegetationFraction: 0 }, coverageMeta: { coverage: 'full', confidence: 88 } } as never) } },
   unresolvedXY: { r: terrainState({ horizontalScaleResolved: false }) },
+};
+
+type ReportState = (typeof REPORT_STATES)[string];
+const US_FT = 1200 / 3937;
+const Z_UP = { up: 'z', basis: 'specification' } as const;
+const readAll: AnalysedBasis = { analysedPointCount: 900_000, declaredPointCount: 900_000, coverage: 'full', loadStride: null, interpretationLevel: 'VERIFIED', upAxis: Z_UP };
+const utm = crsOriginOf({ source: 'las-vlr', name: 'NAD83(2011) / UTM zone 16N', epsg: 6345, verticalEpsg: 5703, verticalGeoid: 'GEOID18' });
+const wisconsin = (verticalEpsg: number): ReturnType<typeof crsOriginOf> => crsOriginOf({ source: 'file-wkt', name: 'NAD83(2011) / Wisconsin South (ftUS)', epsg: 6609, verticalEpsg, verticalGeoid: 'GEOID18' });
+/** A scan in one frame: the CRS and datum the run records, and what the app passes with it. */
+const scan = (crs: string | null, verticalDatum: string | null, o: Partial<TerrainReportContentOptions>, over: Over = {}): ReportState => ({
+  r: terrainState({ ...over, dtm: { crs, verticalDatum, ...(over.dtm as Over) }, model: { crs, verticalDatum }, quality: { crsKnown: crs !== null, datumKnown: verticalDatum !== null, ...(over.quality as Over) } }),
+  o: { analysedBasis: readAll, groundIsDerived: true, notPlaced: false, ...o },
+});
+const metres = (o: Partial<TerrainReportContentOptions> = {}, over: Over = {}): ReportState =>
+  scan('NAD83(2011) / UTM zone 16N', 'NAVD88 height (GEOID18)', { digests: { sourceSha256: 'a1'.repeat(32), sourceSha256Note: null, crsOrigin: utm }, ...o }, over);
+const feet = (verticalUnitToMetres: number, verticalDatum: string, verticalEpsg: number): ReportState =>
+  scan('NAD83(2011) / Wisconsin South (ftUS)', verticalDatum, { linearUnit: 'us-survey-foot', verticalUnitToMetres, digests: { sourceSha256: 'b2'.repeat(32), sourceSha256Note: null, crsOrigin: wisconsin(verticalEpsg) } }, { dtm: { cellSizeM: 3, cellUnitToMetres: US_FT } });
+const smrf = { ...READY.execution, ground: { ...READY.execution.ground, source: 'smrf', trust: null, settings: {} } };
+
+/** What a scan opened in the app puts into the report: its frame and units, how it was read, and where the ground came from. */
+export const SCAN_STATES: Record<string, ReportState> = {
+  lasMetres: metres(),
+  lasUsFeet: feet(US_FT, 'NAVD88 height (ftUS)', 6360),
+  lasMixedUnits: feet(1, 'NAVD88 height', 5703),
+  lasFeet: scan('EPSG:2992', 'NAVD88 height (ft)', { linearUnit: 'foot', verticalUnitToMetres: 0.3048 }, { dtm: { cellUnitToMetres: 0.3048 } }),
+  lasGeographic: scan('WGS 84', null, { linearUnit: 'unknown', isGeographic: true, analysedBasis: { ...readAll, upAxis: { up: 'z', basis: 'crs' } }, digests: { sourceSha256: 'a1'.repeat(32), sourceSha256Note: null, crsOrigin: crsOriginOf({ source: 'las-vlr', name: 'WGS 84', epsg: 4326 }) } }, { dtm: { cellSizeM: 1e-5, cellUnitToMetres: null } }),
+  localCoordinates: scan(null, null, { linearUnit: 'unknown', verticalUnitToMetres: null, notPlaced: true, digests: { sourceSha256: 'a1'.repeat(32), sourceSha256Note: null, crsOrigin: crsOriginOf(null) } }, { horizontalScaleResolved: false, verticalScaleResolved: false }),
+  notPlaced: metres({ notPlaced: true }),
+  streamed: metres({ analysedBasis: { ...readAll, analysedPointCount: 5000, declaredPointCount: 90_000, coverage: 'resident-only' }, digests: { sourceSha256: null, sourceSha256Note: STREAMED_SOURCE_NOTE, crsOrigin: utm } }, { dtm: { coverageMode: 'resident-only' }, quality: { coverageMode: 'resident-only' } }),
+  groundOfFile: metres({ groundIsDerived: false }, { execution: { ...READY.execution, ground: { ...READY.execution.ground, trust: 'automatic' } } }),
+  groundOfFilter: metres({}, { execution: smrf }),
+  severalScans: metres({ analysedBasis: { ...readAll, scanCount: 3 } }),
+  severalScansSample: metres({ analysedBasis: { ...readAll, scanCount: 3, declaredPointCount: 2_700_000 } }),
+  withheldLeftOut: metres({ analysedBasis: { ...readAll, withheldExcludedCount: 1200 } }),
+  truncatedFile: metres({ analysedBasis: { ...readAll, coverage: 'partial', readPointCount: 900_000, declaredPointCount: 1_800_000 } }),
+  ...Object.fromEntries(UP_AXES.map((upAxis) => [`upAxis ${upAxis.up} ${upAxis.basis}`, metres({ analysedBasis: { ...readAll, upAxis } })])),
+  ...Object.fromEntries(Object.entries(AREAS).map(([name, area]) => {
+    const incomplete = areaIncompleteText(area);
+    return [`area ${name}`, metres({ analysedBasis: { ...readAll, coverage: 'sampled', declaredPointCount: 90_000, area } }, {
+      ...(incomplete ? { warnings: [incomplete] } : {}),
+      quality: { emptySelectionRatio: 0.12, emptySurveyRatio: 0, emptyCellRatio: 0.12 },
+      cellStatusTally: { domain: 'selection', measured: 88, empty: 12, interpolated: 0, total: 100, outsideCoverage: 0, missingOutsideSurvey: 12 },
+    })];
+  })),
 };
 
 const CS_PROV = {

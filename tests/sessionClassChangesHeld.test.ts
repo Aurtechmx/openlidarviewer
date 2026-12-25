@@ -5,7 +5,7 @@
  * when one opens, class changes included. With another scan open, the class
  * changes are held with the rest of the held work: nothing is applied, the
  * next save writes them back, and when their scan opens they are applied
- * through the same match a session import makes. They are forgotten with the
+ * through the same match a session import makes. They stay with the
  * held work when the scene is closed, and are not in the recovery journal's
  * snapshot.
  *
@@ -215,13 +215,24 @@ describe('class changes for a scan that is not open', () => {
     expect(b.cloud('v1').classification!.every((c) => c === 2 || c === 5)).toBe(true);
   });
 
-  it('are forgotten with the held work when the scene is closed', async () => {
+  it('stay held when the scene is closed', async () => {
     const { json } = sessionOfA();
     const b = app([['v0', makeCloud('b.las', SHA_B)]]);
     await b.importFile(json, true);
     expect(heldSessionClassChanges()).toHaveLength(1);
-    clearPendingSessionRestore();
-    expect(heldSessionClassChanges()).toEqual([]);
+    clearPendingSessionRestore(true);
+    expect(heldSessionClassChanges()).toHaveLength(1);
+  });
+
+  it('go on the active copy with the other work when their file is open twice', async () => {
+    const { json, codes } = sessionOfA();
+    for (const id of ['v0', 'v1']) {
+      const b = app([['v0', makeCloud('a.las', SHA_A)], ['v1', makeCloud('a.las', SHA_A)]]);
+      Object.assign(b.ioDeps, { getActiveScanId: () => id, getActiveCloud: () => b.cloud(id) });
+      expect(await b.importFile(json)).toBe(true);
+      expect([...b.cloud(id).classification!]).toEqual(codes);
+      expect([...b.cloud(id === 'v0' ? 'v1' : 'v0').classification!]).toEqual(FILE_CODES);
+    }
   });
 
   it('are replaced by the next import\'s own', async () => {

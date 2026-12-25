@@ -80,7 +80,6 @@ export { measurementLetter } from './mapSheetStyledMarks';
 export { exportLocale } from '../../i18n/exportLocale';
 import {
   buildMapSheetPdf,
-  mapLinearUnitLabel,
   mapSheetFacts,
   printedNotes,
   purposeAppendixContent,
@@ -372,7 +371,7 @@ export function sheetBlocks(
   words: MapSheetWords,
   appendix: PurposeAppendixContent | null = null,
 ): SheetBlock[] {
-  const unit = mapLinearUnitLabel(input.linearUnit);
+  const { unit } = ctx.facts;
   const vSuffix = ctx.facts.verticalSuffix;
   const zUnit = ctx.facts.verticalUnit;
   const oz = input.worldOrigin?.z ?? 0;
@@ -459,15 +458,18 @@ export function sheetBlocks(
     return { kind: 'line', color: st.color, width: Math.max(st.width, LEGEND_MIN_WIDTH), opacity: st.opacity, ...(st.dash ? { dash: st.dash } : {}) };
   };
   // Three line styles, as styledContourStroke draws them; the interval is printed under the scale.
-  legend.push([line(true, 'measured'), words.say('indexLabelled')]);
+  const index: [LegendKey, string] = [line(true, 'measured'), words.say('indexContour')];
+  if (input.model.features.some((ft) => ft.isIndex)) legend.push(index);
   if (input.model.features.some((ft) => !ft.isIndex)) legend.push([line(false, 'measured'), words.say('intermediate')]);
   if (kinds.has('interpolated') || kinds.has('gap')) legend.push([line(false, 'interpolated'), words.say('notMeasured')]);
-  if (relief) legend.push([{ kind: 'line', color: t.outline, width: t.weight.outline * 0.75 }, words.say('footprint')]);
+  if (relief && relief.outline.length > 0) legend.push([{ kind: 'line', color: t.outline, width: t.weight.outline * 0.75 }, words.say('footprint')]);
   if (relief?.hasHoles) legend.push([{ kind: 'hatch', color: t.hatch, background: t.nodata }, words.say('hole')]);
   if (relief?.highest) legend.push([{ kind: 'marker', color: t.ink, shape: 'up' }, words.say('highest')]);
   if (relief?.lowest) legend.push([{ kind: 'marker', color: t.ink, shape: 'down' }, words.say('lowest')]);
   if ((input.measurements?.length ?? 0) > 0) legend.push([{ kind: 'line', color: t.area, width: t.weight.area }, words.say('measurementKey')]);
   if (input.includeAnnotations && (input.annotations?.length ?? 0) > 0) legend.push([{ kind: 'marker', color: t.accent, shape: 'dot' }, words.say('annotationKey')]);
+  // The page plan needs a legend, so a map with nothing to list keeps one row.
+  if (legend.length === 0) legend.push(index);
   const legendStep = (k: number): number => SHEET_TYPE.legend * 1.25 * k;
   // The rows sit in up to three columns, filled downwards, as many as the
   // widest label allows; a label too long for its column wraps.
@@ -538,7 +540,7 @@ export function sheetBlocks(
       const cy = heading(page, words.say('scale'), x, y, w, k);
       let by = cy;
       if (ctx.tr) {
-        by = drawScaleBar(page, { scalePtPerWorld: ctx.tr.scale, maxBarPt: Math.max(60, w - northRoom), num: words.num, unitFor: (g) => { const u = scaleBarUnit(g, input.linearUnit); return { ...u, unit: words.translate(u.unit) }; } }, x, cy + 2 * k, t, f);
+        by = drawScaleBar(page, { scalePtPerWorld: ctx.tr.scale, maxBarPt: Math.max(60, w - northRoom), num: words.num, unitFor: (g) => { const u = scaleBarUnit(g, input.linearUnit); return { ...u, unit: words.translate(u.unit === 'ft' ? unit : u.unit) }; } }, x, cy + 2 * k, t, f);
       }
       const n = ctx.facts.scaleN;
       const ratio = n == null ? words.say('scaleUnknown') : n > 0
@@ -578,7 +580,7 @@ export function sheetBlocks(
   // Wide enough for the longest key in any language, so no key runs into its value.
   const dataKeyW = (): number => Math.max(64, ...rows().map((row) => sheetTextWidth(row.key, f.sans, SHEET_TYPE.dataKey, f) + 8));
   const basisLines = (w: number, k: number): string[] => [
-    ...(ctx.facts.analysedBasis ? wrapSheetText(words.translate(`Analysed basis: ${ctx.facts.analysedBasis}`), f.sans, SHEET_TYPE.note * k, w, f).slice(0, words.translated ? undefined : 4) : []),
+    ...(ctx.facts.analysedBasis ? wrapSheetText(words.basis(ctx.facts.analysedBasis, input.provenance?.analysedBasis?.area), f.sans, SHEET_TYPE.note * k, w, f) : []),
     ...(ctx.facts.upAxis ? wrapSheetText(words.translate(`Up axis: ${ctx.facts.upAxis}`), f.sans, SHEET_TYPE.note * k, w, f) : []),
   ];
   blocks.push({

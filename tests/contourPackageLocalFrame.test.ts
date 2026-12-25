@@ -74,6 +74,15 @@ describe('Complete (ZIP) with no world origin', () => {
     }
   });
 
+  it('states no height unit in DTM.tif when the scan has none', () => {
+    const result = analyseContours(points(), { intervalM: 0.5, cellSizeM: 1, shapeStyle: 'generalized', verticalUnitToMetres: 1, verticalScaleKnown: false } as Parameters<typeof analyseContours>[1]);
+    const zip = buildContourDeliverableFromResult(result, {
+      decision: validatedDecision(DTM_CLAIMS), basename: 'plain', worldOrigin: { x: 0, y: 0, z: 0 }, isGeographic: false,
+      softwareVersion: '0.7.3', metricVersion: 'v0.4.4', generatedAt: new Date('2026-01-01T00:00:00.000Z'), exportPermit: null,
+    } as DeliverableBuildOptions);
+    expect(geoKey(extractEntry(zip, 'plain_DTM.tif')!, 4099)).toBeNull();
+  });
+
   it('keeps the CRS keys when the package is placed', () => {
     const get = build({ x: 548950, y: 4118490, z: 600 });
     expect(geoKey(get('east_DTM.tif')!, 3072)).toBe(6346);

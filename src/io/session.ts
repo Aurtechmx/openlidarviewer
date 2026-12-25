@@ -14,6 +14,7 @@
  * imports, `Measurement` / `Annotation` and friends, are themselves pure.)
  */
 
+import { parseFileRead } from './sessionFileRead';
 import { canonicalSource } from '../model/sourceCredit';
 import { parseSessionCredits, type SessionSourceCredit } from './sessionCredits';
 import type {
@@ -63,8 +64,10 @@ import {
   parseSessionProjectFrame,
   serializeSessionProjectFrame,
   streamedBesideLayers,
+  unsavedCopyFrom,
 } from './sessionFrame';
 import type { SessionLayerSource, SessionProjectFrame } from './sessionFrame';
+import { parseViewDisplay, type ViewDisplay } from './viewDisplay';
 import { parseWorkOwnership, serializeWorkOwnership } from '../model/workOwnership';
 import type { WorkOwnership } from '../model/workOwnership';
 import { parseSourceReduction, parseWithheldReadCounts } from './withheldCountsJson';
@@ -192,6 +195,12 @@ export interface SessionScanSummary {
   fileName: string;
   /** Name of the ZIP the scan was read from; `fileName` and `sha256` are of the file inside it. */
   sourceArchive?: string;
+  /** Set when the scan was an unsaved copy of a clip, held only in memory: the scan it was made from. */
+  unsavedCopyOf?: string;
+  /** The content fingerprint of that scan, when it has one. */
+  unsavedCopyFingerprint?: string;
+  /** The clip box of that copy, local to the scan it was made from: minimum X, Y, Z, then maximum. */
+  unsavedCopyBox?: readonly number[];
   /** Source point count. */
   sourcePoints: number;
   /**
@@ -316,6 +325,12 @@ export interface ViewStateBundle {
   classFilter?: number[];
   pointFilters?: SessionPointFilters;
   clip?: ClipBox;
+  /**
+   * What was clear, and the colour mode of each layer (`io/viewDisplay.ts`).
+   * Additive within v8. Absent in older files, whose missing fields leave the
+   * scene as it is.
+   */
+  display?: ViewDisplay;
 }
 
 /**
@@ -339,6 +354,14 @@ export interface SavedView extends Omit<ViewStateBundle, 'camera'> {
    * within v8.
    */
   clipLayerId?: string;
+  /** The session files the page read this view from, for `ViewBookmarksService.importedFrom`. Never written to a file. */
+  importedFrom?: readonly ViewOrigin[];
+}
+
+/** A session file read by the page, and the place of a view in its list. */
+export interface ViewOrigin {
+  readonly file: File;
+  readonly index: number;
 }
 
 /** A serialised OpenLiDARViewer inspection session. */
@@ -420,6 +443,8 @@ export interface InspectionSession {
    * malformed box is dropped, not thrown.
    */
   clip?: ClipBox;
+  /** What was clear, and the colour mode of each layer (`ViewStateBundle.display`). Additive within v8. */
+  display?: ViewDisplay;
   /**
    * v6 — the app version that wrote the file (e.g. "0.5.2"). On import the
    * Viewer can tell whether a newer build would interpret the scan differently
@@ -606,6 +631,8 @@ export function serializeSession(
   // disabled-but-positioned clip round-trips its geometry).
   if (session.clip) doc.clip = session.clip;
   if (session.clip && session.clipLayerId) doc.clipLayerId = session.clipLayerId;
+  const display = session.display && parseViewDisplay(session.display, doc, isColorMode);
+  if (display) doc.display = display;
   // v6 — the producing app version, only when the caller supplies it.
   if (typeof session.software === 'string' && session.software !== '') {
     doc.software = session.software;
@@ -685,6 +712,8 @@ function serializeSavedView(view: SavedView): SavedView {
   if (view.clip) doc.clip = view.clip;
   if (view.layerId) doc.layerId = view.layerId;
   if (view.clip && view.clipLayerId) doc.clipLayerId = view.clipLayerId;
+  const display = view.display && parseViewDisplay(view.display, doc, isColorMode);
+  if (display) doc.display = display;
   return doc;
 }
 
@@ -842,7 +871,7 @@ export function parseSession(text: string): InspectionSession {
     upAxis: parseUpAxis(raw.upAxis),
     origin: parseOrigin(raw.origin),
     unitSystem: raw.unitSystem === 'imperial' ? 'imperial' : 'metric',
-    views: parseViews(raw.views),
+    views: parseViews(raw.views, loadNotes),
     measurements: parseMeasurements(raw.measurements, loadNotes),
     annotations: parseAnnotations(raw.annotations),
   };
@@ -873,6 +902,11 @@ export function parseSession(text: string): InspectionSession {
   // v5 — the clipping box. Dropped (not thrown) if the box geometry is malformed.
   const clip = parseClipBox(raw.clip);
   if (clip) out.clip = clip;
+  if (raw.display != null) {
+    const display = parseViewDisplay(raw.display, raw, isColorMode);
+    if (display) out.display = display;
+    else loadNotes.push(displayLeftOut('the session'));
+  }
   // v6 — the producing app version. A non-string is ignored (treated as absent).
   if (typeof raw.software === 'string' && raw.software !== '') {
     out.software = textWithinCap(raw.software, MAX_SESSION_ID_CHARS, 'a program version');
@@ -1794,9 +1828,10 @@ function parseCameraState(v: unknown): SavedCameraState {
  * dropped when malformed, so a partly-broken view still restores its name,
  * camera, and whatever else IS valid. A pre-v7 view simply has none of them.
  */
-function parseViews(v: unknown): SavedView[] {
+function parseViews(v: unknown, notes: string[]): SavedView[] {
   if (!Array.isArray(v)) return [];
   const out: SavedView[] = [];
+  const unread: string[] = [];
   withinCap(v, MAX_SESSION_ITEMS, 'saved views').forEach((item, i) => {
     if (!isRecord(item)) return;
     const name =
@@ -1817,13 +1852,22 @@ function parseViews(v: unknown): SavedView[] {
     if (pointFilters) view.pointFilters = pointFilters;
     const clip = parseClipBox(item.clip);
     if (clip) view.clip = clip;
+    if (item.display != null) {
+      const display = parseViewDisplay(item.display, item, isColorMode);
+      if (display) view.display = display;
+      else unread.push(name);
+    }
     if (typeof item.layerId === 'string' && item.layerId.length > 0 && item.layerId.length <= 128) view.layerId = item.layerId;
     // Kept only when the project frame has its record (`parseSession`).
     if (typeof item.clipLayerId === 'string' && view.clip) view.clipLayerId = item.clipLayerId;
     out.push(view);
   });
+  if (unread.length > 0) notes.push(displayLeftOut(unread.length === 1 ? `the saved view “${unread[0]}”` : `${unread.length} saved views`));
   return out;
 }
+
+/** The notice for a display record that was not read. */
+const displayLeftOut = (of: string): string => `The layer colours and cleared filters of ${of} were left out: the file’s record of them cannot be read.`;
 
 /** Most layers one measurement's points may name. */
 const MAX_PICK_LAYERS = 512;
@@ -1867,10 +1911,14 @@ function parseMeasurements(v: unknown, notes: string[]): Measurement[] {
   // Ids already taken in this file: a later duplicate gets a fresh id, so a
   // delete by id removes one measurement, and links keep naming the first.
   const seen = new Set<string>();
+  const unknownKind: string[] = [];
   for (const item of v) {
     if (!isRecord(item)) continue;
     const kind = item.kind;
-    if (typeof kind !== 'string' || !KINDS.has(kind as MeasurementKind)) continue;
+    if (typeof kind !== 'string' || !KINDS.has(kind as MeasurementKind)) {
+      unknownKind.push(typeof item.name === 'string' ? item.name : '');
+      continue;
+    }
     const k = kind as MeasurementKind;
     // Checked BEFORE the vertex check so the cap bounds the WORK, not just the
     // output: a single measurement carrying tens of millions of points can't
@@ -1947,6 +1995,9 @@ function parseMeasurements(v: unknown, notes: string[]): Measurement[] {
       if (typeof item.profileCoverageNote === 'string' && item.profileCoverageNote !== '') {
         m.profileCoverageNote = item.profileCoverageNote;
       }
+      // Additive: an earlier read of this corridor from the file. The saved chart is of the loaded points.
+      const fileRead = parseFileRead(item.profileFileRead);
+      if (fileRead) m.profileFileRead = fileRead;
       // Additive: the user's own words for the exported sheets.
       const sheet = cleanProfileFields(item.sheet);
       if (!isEmptyFields(sheet)) m.sheet = sheet;
@@ -1962,6 +2013,11 @@ function parseMeasurements(v: unknown, notes: string[]): Measurement[] {
       if (typeof item.derivedWithheld === 'string' && item.derivedWithheld !== '') m.derivedWithheld = item.derivedWithheld;
     }
     out.push(m);
+  }
+  if (unknownKind.length > 0) {
+    notes.push(unknownKind.length === 1
+      ? `${unknownKind[0] ? `Measurement “${unknownKind[0]}”` : '1 measurement'} was not restored: this version does not read its kind.`
+      : `${unknownKind.length} measurements were not restored: this version does not read their kinds.`);
   }
   return out;
 }
@@ -2538,6 +2594,7 @@ function parseScanSummary(v: unknown): SessionScanSummary | null {
     height: v.height,
   };
   if (typeof v.sourceArchive === 'string' && v.sourceArchive.length > 0 && v.sourceArchive.length <= 500) out.sourceArchive = v.sourceArchive;
+  Object.assign(out, unsavedCopyFrom(v));
   if (typeof v.crs === 'string' && v.crs.length > 0) out.crs = v.crs;
   if (isFiniteNumber(v.epsg)) out.epsg = v.epsg;
   if (typeof v.crsUnit === 'string' && v.crsUnit.length > 0) out.crsUnit = v.crsUnit;

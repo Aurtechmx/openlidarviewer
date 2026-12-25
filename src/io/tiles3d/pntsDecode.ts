@@ -29,8 +29,9 @@
  * started on the layer's first Draco tile and closed by {@link
  * PntsChunkDecoder.dispose}; without `Worker` it decodes in the calling
  * thread. A worker that dies is replaced, within {@link DRACO_WORKER_RESTARTS},
- * and the tile it held is refused from then on. Each tile carries its own
- * position quantisation step; the decoder keeps the largest one seen so far,
+ * and the tile it held is refused until {@link
+ * PntsChunkDecoder.retryRequested} gives it one more try. Each tile carries its
+ * own position quantisation step; the decoder keeps the largest one seen so far,
  * scaled by the tile's placement, as {@link PntsChunkDecoder.dracoPositionStep}.
  *
  * Positions arrive tile-local. The tile's own `RTC_CENTER`, then its cumulative
@@ -85,7 +86,7 @@ export interface PntsDecodeMetadata {
   readonly renderOrigin: readonly [number, number, number];
   /**
    * The tile's id in its tileset, the same on every retry. It is how a tile
-   * that stopped the Draco worker is recognised and refused; without it such a
+   * that stopped a Draco worker is recognised and refused; without it such a
    * tile is decoded again.
    */
   readonly tileId?: string;
@@ -340,8 +341,9 @@ export interface PntsDracoWorker {
 
 /**
  * How many times one layer replaces a Draco worker that died. A tile that kills
- * its worker is refused afterwards, so it can spend one restart. The bound
- * covers deaths no single tile explains, such as a device short of memory.
+ * its worker is refused until a retry is asked for, and for good after a second
+ * death, so it can spend two restarts. The bound covers deaths no single tile
+ * explains, such as a device short of memory.
  */
 export const DRACO_WORKER_RESTARTS = 3;
 
@@ -381,8 +383,10 @@ export class PntsChunkDecoder implements ChunkDecoder {
   private _dracoWorker: Promise<PntsDracoWorker | null> | null = null;
   private _dracoWorkerStarted: PntsDracoWorker | null = null;
   private _dracoRestartsLeft = DRACO_WORKER_RESTARTS;
-  /** Ids of the tiles a Draco worker died on. */
-  private readonly _dracoRefused = new Set<string>();
+  /** How many Draco workers died on each tile, by tile id. A tile not listed stopped none. */
+  private readonly _dracoDeaths = new Map<string, number>();
+  /** Tiles listed above that a retry allows in a worker once more. */
+  private readonly _dracoAllowed = new Set<string>();
   private _disposed = false;
 
   constructor(options: PntsChunkDecoderOptions = {}) {
@@ -424,9 +428,10 @@ export class PntsChunkDecoder implements ChunkDecoder {
    * that meets the same dead worker calls this and only the first one acts, so
    * they share one restart and one worker runs at a time.
    *
-   * The tile the worker held is refused from then on. The scheduler retries a
-   * failed node a few times, and a retry in the calling thread is refused too:
-   * what took the worker down could take the page down.
+   * The tile the worker held is refused until {@link retryRequested}. The
+   * scheduler retries a failed node a few times on its own, and those tries are
+   * refused. The tile never decodes in the calling thread: what took the worker
+   * down could take the page down.
    *
    * A worker that died before its module ran says nothing about the tile. No
    * worker can be loaded here, so the layer decodes in the calling thread, as
@@ -437,7 +442,10 @@ export class PntsChunkDecoder implements ChunkDecoder {
     const { started, tileId } = worker.crash;
     worker.dispose();
     this._dracoWorkerStarted = null;
-    if (started && tileId !== null) this._dracoRefused.add(tileId);
+    if (started && tileId !== null) {
+      this._dracoDeaths.set(tileId, (this._dracoDeaths.get(tileId) ?? 0) + 1);
+      this._dracoAllowed.delete(tileId);
+    }
     if (started && this._dracoRestartsLeft > 0) {
       this._dracoRestartsLeft--;
       this._dracoWorker = null;
@@ -446,10 +454,26 @@ export class PntsChunkDecoder implements ChunkDecoder {
     }
   }
 
-  /** Throw when the layer is closed, or when a Draco worker died on this tile. */
-  private _checkDracoTile(tileId: string | undefined): void {
+  /**
+   * The user asked for the failed tiles again. A tile that stopped one worker
+   * may go to a worker once more, while the layer has a replacement left: a
+   * device short of memory can stop a worker on a tile that decodes later. A
+   * tile that stopped two stays refused.
+   */
+  retryRequested(): void {
+    for (const [tileId, deaths] of this._dracoDeaths) if (deaths === 1) this._dracoAllowed.add(tileId);
+  }
+
+  /**
+   * Throw when the layer is closed, or when a Draco worker died on this tile
+   * and no retry allows it. `inWorker` is false once the decode would run in
+   * the calling thread, where no such tile is allowed.
+   */
+  private _checkDracoTile(tileId: string | undefined, inWorker = true): void {
     if (this._disposed) throw new Error('The PNTS Draco decode worker has been closed.');
-    if (tileId !== undefined && this._dracoRefused.has(tileId)) {
+    if (tileId === undefined || !this._dracoDeaths.has(tileId)) return;
+    // With no replacement left, another death would move the whole layer to the calling thread.
+    if (!inWorker || this._dracoRestartsLeft === 0 || !this._dracoAllowed.has(tileId)) {
       throw new Error('PNTS: the Draco decode worker stopped on this tile, so it is not decoded again.');
     }
   }
@@ -470,7 +494,7 @@ export class PntsChunkDecoder implements ChunkDecoder {
         this._retireDracoWorker(opened, worker);
         continue;
       }
-      this._checkDracoTile(job.tileId);
+      this._checkDracoTile(job.tileId, worker !== null);
       if (worker === null) return decodePntsDracoInThread(job);
       try {
         return await worker.decode(job);

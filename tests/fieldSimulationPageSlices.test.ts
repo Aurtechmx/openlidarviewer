@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createFieldSimulationRunner } from '../src/app/fieldSimulation/fieldSimulationWorkerClient';
 import {
-  flowPulseJobSteps, runFlowPulseJob, runTerrainAccessPreviewJob, runTerrainAccessRouteJob,
+  flowPulseJobSteps, runFlowPulseJob, runTerrainAccessPreviewJob, runTerrainAccessRouteJob, terrainAccessPreviewJobSteps, terrainAccessRouteJobSteps,
   type FlowPulseJob, type TerrainAccessPreviewJob, type TerrainAccessRouteJob,
 } from '../src/app/fieldSimulation/fieldSimulationJobs';
 import { FLOW_PULSE_DEFAULTS } from '../src/simulation/flowPulse/flowPulseRunner';
@@ -16,6 +16,7 @@ import { TERRAIN_ACCESS_DEFAULTS } from '../src/simulation/terrainAccess/terrain
 import type { TerrainAccessProfile } from '../src/simulation/terrainAccess/terrainAccessTypes';
 import type { DtmGrid } from '../src/terrain/ground/cellConfidence';
 import { FLOW_PROJECTED_SCALE } from './helpers/flowFixtures';
+import type { Steps } from '../src/simulation/simulationSteps';
 
 // Above one slice (65536 cells), so every kernel pauses inside its own loop.
 const COLS = 400;
@@ -168,5 +169,54 @@ describe('a field simulation run on the page', () => {
     const runner = createFieldSimulationRunner({ pageSliceMs: 0, pause: countedPause().pause });
     const job = { ...flowJob(), params: { ...FLOW_PULSE_DEFAULTS, fillEpsilon: -1 } };
     await expect(runner.flowPulse(job)).rejects.toThrow('epsilon must be');
+  });
+});
+
+describe('the work of one step', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  /** The most values one step writes for a digest, and the most cosines it takes (one per cell normal). */
+  function heaviest<R>(steps: Steps<R>): { readonly digested: number; readonly cosines: number; readonly value: R } {
+    let digested = 0;
+    let cosines = 0;
+    const write = DataView.prototype.setFloat32;
+    vi.spyOn(DataView.prototype, 'setFloat32').mockImplementation(function (this: DataView, at, value, little) { digested++; write.call(this, at, value, little); });
+    const cos = Math.cos;
+    vi.spyOn(Math, 'cos').mockImplementation((x) => { cosines++; return cos(x); });
+    const most = { digested: 0, cosines: 0 };
+    for (;;) {
+      digested = 0;
+      cosines = 0;
+      const step = steps.next();
+      most.digested = Math.max(most.digested, digested);
+      most.cosines = Math.max(most.cosines, cosines);
+      if (step.done) { vi.restoreAllMocks(); return { ...most, value: step.value }; }
+    }
+  }
+  // One slice, and one more row where a slice is whole rows.
+  const SLICE = 65536;
+
+  it('digests no more than one slice of the terrain when a flow run is recorded', () => {
+    const { digested, value } = heaviest(flowPulseJobSteps(flowJob()));
+    expect(value.ok && value.record.digest).toBe(FLOW_RECORD_DIGEST);
+    expect(digested).toBeGreaterThan(0);
+    expect(digested).toBeLessThanOrEqual(SLICE);
+  });
+
+  it('digests and takes the ruggedness of no more than one slice in a preview and a route', () => {
+    const preview = heaviest(terrainAccessPreviewJobSteps(previewJob()));
+    expect(preview.cosines).toBeGreaterThan(0);
+    expect(preview.cosines).toBeLessThanOrEqual(SLICE + COLS);
+    expect(preview.digested).toBeLessThanOrEqual(SLICE);
+    if (!preview.value.ok) throw new Error('no preview');
+    const route = heaviest(terrainAccessRouteJobSteps(routeJob(preview.value.preparationDigest), preview.value));
+    expect(route.value.ok && route.value.record.digest).toBe(ROUTE_RECORD_DIGEST);
+    expect(route.digested).toBeLessThanOrEqual(SLICE);
+  });
+
+  it('digests nothing for a refused run', () => {
+    const { digested, value } = heaviest(flowPulseJobSteps({ ...flowJob(), params: { ...FLOW_PULSE_DEFAULTS, maxCells: 10 } }));
+    expect(value.ok).toBe(false);
+    expect(digested).toBe(0);
   });
 });

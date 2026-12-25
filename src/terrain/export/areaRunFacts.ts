@@ -17,10 +17,27 @@ export interface AreaRunFacts {
   readonly inputs: { readonly xyz: string; readonly classes: string; readonly inside: string };
 }
 
-const runs = new WeakMap<object, AreaRunFacts>();
+/** The points an area run was built from, margin included. */
+export interface AreaPoints {
+  readonly xyz: Float32Array;
+  readonly classification: Uint8Array;
+  readonly inside: Uint8Array;
+}
 
-export function recordAreaRun(dtm: object, facts: AreaRunFacts | undefined): void {
+/** Reads a run's points from the source again, or throws when they are not the ones analysed. */
+export type AreaReread = (signal?: AbortSignal) => Promise<AreaPoints>;
+
+const runs = new WeakMap<object, AreaRunFacts>();
+const rereads = new WeakMap<object, AreaReread>();
+
+/** `reread` is kept rather than the points, so a surface on screen holds no second copy of them. */
+export function recordAreaRun(dtm: object, facts: AreaRunFacts | undefined, reread?: AreaReread): void {
   if (facts) runs.set(dtm, facts);
+  if (facts && reread) rereads.set(dtm, reread);
+}
+
+export function areaRereadOf(dtm: object): AreaReread | undefined {
+  return rereads.get(dtm);
 }
 
 export function areaRunOf(dtm: object): AreaRunFacts | undefined {

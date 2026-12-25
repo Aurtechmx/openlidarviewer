@@ -13,8 +13,8 @@ import proj4 from 'proj4';
 
 import { utmConverter, decodeUtmEpsg } from '../geo/UtmConverter';
 import { epsgToProj4, epsgDatumFamily, datumShiftCaveat, type DatumFamily } from '../convert/epsg';
-import { applyWgs84Transformation, geographicBaseEpsg, selectWgs84Transformation, WGS84_TRANSFORMATIONS, type Wgs84Transformation } from '../geo/datumToWgs84';
-import { DATUM_LABEL, NULL_SHIFT_SIZE, driftSentence, nullTransformationSize, transformationClause } from '../geo/datumNotes';
+import { applyWgs84Transformation, geographicBaseEpsg, GRID_SHIFTS, selectWgs84Transformation, WGS84_TRANSFORMATIONS, type Wgs84Transformation } from '../geo/datumToWgs84';
+import { DATUM_LABEL, NULL_SHIFT_SIZE, driftSentence, gridShiftNote, nullTransformationSize, transformationClause } from '../geo/datumNotes';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 
 const WGS84_LONLAT = '+proj=longlat +datum=WGS84 +no_defs';
@@ -44,7 +44,8 @@ export class LonLatConversionError extends Error {}
  * either prove the vertical reference themselves or decline to publish it.
  *
  * `datumCaveat`, when set, says the output is NOT exact WGS 84: the source is
- * on a datum (NAD83, ETRS89, GDA94, GDA2020, NZGD2000, RGF93). It names the
+ * on a datum (NAD83, ETRS89, GDA94, GDA2020, NZGD2000, RGF93, OSGB36, CH1903+,
+ * S-JTSK). It names the
  * EPSG transformation to WGS 84 that was applied and its published accuracy,
  * or says that none was applied. Every file that states WGS 84
  * longitude/latitude must carry it.
@@ -65,7 +66,13 @@ export type LocalToLonLatSourceZ = ((
 
 /** The mapper for a CRS, or the sentence that says why there is none. */
 export type LonLatMapperResult =
-  | { readonly ok: true; readonly map: LocalToLonLatSourceZ; readonly datumCaveat: string | null }
+  | {
+    readonly ok: true;
+    readonly map: LocalToLonLatSourceZ;
+    readonly datumCaveat: string | null;
+    /** Set when the grid's own definition shifts it to WGS 84 ({@link GRID_SHIFTS}); the caveat then states that shift. */
+    readonly gridShift?: true;
+  }
   | { readonly ok: false; readonly reason: string };
 
 /** The refusal for a CRS this mapper has no conversion for at all. */
@@ -385,9 +392,9 @@ export function resolveLocalToLonLat(
     // null shift (61.7 m off PROJ in UTM zone 12), and the UTM fast path does
     // not decode it.
     if (family === 'NAD27') return { ok: false, reason: lonLatDatumRefusal(resolved.epsg) };
-    // The same note as the geographic path. A family with no note (OSGB36,
-    // or a grid with no family such as CH1903+ or S-JTSK) carries a real
-    // Helmert shift in its proj4 definition and passes uncaveated.
+    // The same note as the geographic path. A grid whose proj4 definition
+    // holds a datum shift (OSGB36, CH1903+, S-JTSK) takes the note of that
+    // shift on the general path below.
     const gate = datumNote(resolved.epsg);
     const gateCaveat = gate.ok ? gate.caveat : null;
     // Fast path: the vendored UTM converter handles WGS 84 and NAD83 UTM zones
@@ -438,7 +445,10 @@ export function resolveLocalToLonLat(
       originLon = Number.NaN;
     }
     if (!Number.isFinite(originLon)) return { ok: false, reason: LONLAT_UNSUPPORTED_CRS };
-    const { select, caveat } = transformationAt(resolved.epsg, originLon, originLat, gateCaveat);
+    const at = transformationAt(resolved.epsg, originLon, originLat, gateCaveat);
+    const select = at.select;
+    const shift = resolved.epsg != null && Object.hasOwn(GRID_SHIFTS, resolved.epsg) ? GRID_SHIFTS[resolved.epsg] : undefined;
+    const caveat = shift ? gridShiftNote(shift, originLon, originLat) : at.caveat;
     const map = projectedMapper((p) => {
       let out: number[];
       try {
@@ -455,7 +465,7 @@ export function resolveLocalToLonLat(
       }
       return toWgs84(select, [out[0], out[1], p[2] + oz]);
     }, originLon, `EPSG:${resolved.epsg} point`, caveat);
-    return { ok: true, map, datumCaveat: caveat };
+    return { ok: true, map, datumCaveat: caveat, ...(shift ? { gridShift: true as const } : {}) };
   }
   return { ok: false, reason: LONLAT_UNSUPPORTED_CRS };
 }

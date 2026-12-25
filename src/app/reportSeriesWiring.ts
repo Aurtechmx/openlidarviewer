@@ -28,8 +28,10 @@ import { loadContourStudioMount, loadMapSheetBuild, loadReportSeriesPdf } from '
 import { imageThumbnail } from '../model/annotationAttachments';
 import { annotationToMapXY } from '../render/measure/annotationMapProjection';
 import { ensurePdfExtension, sanitizeMapFilename } from '../render/measure/mapSheetExportOptions';
-import { isParallel } from '../render/export/posedCapture';
-import { planPackageViews, type PackageFindingInput } from '../review/packageViews';
+import { isParallel } from '../render/camera/orthoProjection';
+import { planPackageViews, savedViewLabels, savedViewPlaces, type PackageFindingInput } from '../review/packageViews';
+import { gridIdentitySteps, placedGrid } from '../terrain/ground/gridIdentity';
+import type { TerrainFindingPayload } from '../terrain/inspection/findingRecord';
 import { padExtent, SERIES_DEFAULT_BUDGET } from '../terrain/contour/mapSheetSeriesPlan';
 import { horizontalUnitLabel } from '../units/units';
 import { openReportSeriesDialog, type SeriesBuildHooks, type SeriesChoices, type SeriesDialogItem } from '../ui/reportSeriesDialog';
@@ -37,6 +39,7 @@ import { heightUnit } from './heightUnit';
 import { heldZoneSummary, type HeldZoneSummary } from './heldZoneSummary';
 import { annotationsOwnedByActive, ownershipViewOf } from './measurementOwnership';
 import { effectiveCrsName } from './reportExport';
+import { runPaced } from './pagePause';
 import { openLayerRecord, openStreamScan, sameSource } from './sessionViewFrame';
 import { sheetAnnotations, sheetMeasurements } from './sheetMeasurements';
 
@@ -96,6 +99,8 @@ interface Ground {
   readonly worldOrigin: { readonly x: number; readonly y: number; readonly z?: number } | null;
   readonly unitToMetres: number;
   readonly cell: number;
+  /** The ID of the terrain grid, or null when no note holds a group of its cells. */
+  readonly gridId: string | null;
 }
 
 async function groundOf(shell: ReportSeriesShell, scanId: string): Promise<Ground | { readonly refusal: string }> {
@@ -112,9 +117,13 @@ async function groundOf(shell: ReportSeriesShell, scanId: string): Promise<Groun
   const permit = resolveContourExportPermit('pdf', permitContextFor('pdf', frame, intent.methodId === 'olv.contour.analytical'));
   if (!permit.ok) return { refusal: `Maps in plan are withheld. ${permit.reasons.join(' ')}` };
   const { worldOriginX: x, worldOriginY: y, worldOriginZ: z } = facts;
+  const { dtm } = source.result;
+  const placed = placedGrid(dtm, facts);
+  const grouped = shell.getViewer().annotate.getAnnotations().some((a) => a.terrainFinding);
   return {
     source, permit, purpose: intent.deliverable, upAxis: facts.sceneUpAxis ?? 'z', unitToMetres: facts.resolvedUnitToMetres,
-    worldOrigin: x === null || y === null ? null : { x, y, ...(z === null ? {} : { z }) }, cell: source.result.dtm.cellSizeM,
+    worldOrigin: x === null || y === null ? null : { x, y, ...(z === null ? {} : { z }) }, cell: dtm.cellSizeM,
+    gridId: grouped ? await runPaced(gridIdentitySteps(dtm, placed.worldOrigin, placed.frame), () => true) : null,
   };
 }
 
@@ -122,7 +131,21 @@ const boxOf = (points: ReadonlyArray<readonly [number, number]>): Box => points.
   (b, [x, y]) => ({ minX: Math.min(b.minX, x), minY: Math.min(b.minY, y), maxX: Math.max(b.maxX, x), maxY: Math.max(b.maxY, y) }),
   { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
 );
-const day = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+const day = (ms: number): string => `${new Date(ms).toISOString().slice(0, 10)} UTC`;
+/** The day of an observation, kept as local midnight, as the note's Observed field shows it. Null when a session holds no valid date. */
+function typedDay(ms: number): string | null {
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? null : [String(d.getFullYear()).padStart(4, '0'), ...[d.getMonth() + 1, d.getDate()].map((v) => String(v).padStart(2, '0'))].join('-');
+}
+
+/** The ground a saved group of cells takes, in the terrain grid's frame, or null when it was saved on another grid. */
+function groupBox(p: TerrainFindingPayload, ground: Ground | null): Box | null {
+  if (!ground || p.gridId !== ground.gridId) return null;
+  const { originH1, originH2, cellSizeM, cols, rows } = ground.source.result.dtm;
+  const [c0, r0, c1, r1] = p.bounds;
+  if (c1 >= cols || r1 >= rows) return null;
+  return { minX: originH1 + c0 * cellSizeM, minY: originH2 + r0 * cellSizeM, maxX: originH1 + (c1 + 1) * cellSizeM, maxY: originH2 + (r1 + 1) * cellSizeM };
+}
 
 /** One finding as it stood when the dialog opened. */
 interface HeldFinding {
@@ -133,19 +156,41 @@ interface HeldFinding {
   readonly measurement: SeriesFinding['measurement'];
   /** The file the measurement was made on, when it is not confirmed to be the open scan's. */
   readonly measuredOn: SeriesFinding['measuredOn'];
+  /** The group of terrain cells it was saved from. */
+  readonly group: SeriesFinding['group'];
   readonly window: Box | null;
+}
+
+/** A saved view as it stood when the dialog opened. */
+interface HeldView {
+  readonly name: string;
+  /** Null when its scan is not open, so it cannot be chosen. */
+  readonly camera: SavedCameraState | null;
+  readonly ownDisplay: boolean;
 }
 
 /** Everything that can be chosen, copied once. */
 interface Held {
   readonly findings: ReadonlyMap<string, HeldFinding>;
   readonly zone: { readonly id: string; readonly held: HeldZoneSummary; readonly window: Box | null } | null;
-  /** Saved views with a camera on an open scan, by name. A name used twice is its last view. */
-  readonly views: ReadonlyMap<string, { readonly camera: SavedCameraState; readonly ownDisplay: boolean }>;
+  /** The saved views in list order. Two can have one name. */
+  readonly views: readonly HeldView[];
 }
 
 export const ZONE_ITEM_ID = 'zone-summary';
+/** A display that is the saved view at this place in the list. */
+const VIEW_AT = 'view-at:';
+/** A display that names a saved view: the last one of that name. */
 const VIEW = 'view:';
+
+/** The saved view a display is, or null when it is none. The view is undefined when it is not there or its scan is not open. */
+function savedViewOf(views: readonly HeldView[], display: string): { readonly name: string; readonly view: HeldView | undefined } | null {
+  const at = display.startsWith(VIEW_AT) ? views[Number(display.slice(VIEW_AT.length))] : undefined;
+  if (!at && !display.startsWith(VIEW)) return null;
+  const name = at?.name ?? display.slice(VIEW.length);
+  const view = at ?? views.findLast((v) => v.name === name);
+  return { name, view: view?.camera ? view : undefined };
+}
 
 function holdItems(shell: ReportSeriesShell, viewer: Viewer, scanId: string, ground: Ground | null): Held & { readonly withheld: string | null } {
   const owners = ownershipViewOf(viewer, (id) => shell.identity.stableIdFor(id), scanId);
@@ -160,15 +205,14 @@ function holdItems(shell: ReportSeriesShell, viewer: Viewer, scanId: string, gro
       const m = annotationToMapXY({ x, y, z }, ground?.upAxis ?? 'z');
       return [m.x, m.y] as const;
     })];
+    const cells = note.terrainFinding?.payload;
+    const group = cells ? { ...cells, box: groupBox(cells, ground) } : null;
+    if (group?.box) around.push([group.box.minX, group.box.minY], [group.box.maxX, group.box.maxY]);
     const measuredOn = measurement ? structuredClone(viewer.measure.getMeasurements().find((m) => m.id === note.linkedMeasurementId)?.sourceRecord ?? null) : null;
-    findings.set(note.id, { note, mark: [p.x, p.y, p.z], at: [at.x, at.y], measurement, measuredOn, window: ground ? padExtent(boxOf(around), minSide) : null });
+    findings.set(note.id, { note, mark: [p.x, p.y, p.z], at: [at.x, at.y], measurement, measuredOn, group, window: ground ? padExtent(boxOf(around), minSide) : null });
   }
   const zone = heldZoneSummary();
-  const views = new Map<string, { camera: SavedCameraState; ownDisplay: boolean }>();
-  for (const v of shell.savedViews()) {
-    const camera = viewCamera(v, viewer, shell.identity);
-    if (camera) views.set(v.name, { camera: structuredClone(camera), ownDisplay: v.state !== undefined }); else views.delete(v.name);
-  }
+  const views = shell.savedViews().map((v): HeldView => ({ name: v.name, camera: structuredClone(viewCamera(v, viewer, shell.identity)), ownDisplay: v.state !== undefined }));
   return {
     findings, views,
     zone: zone && zone.layerId === scanId && zone.result === (ground?.source.result ?? shell.panel()?.currentResultForProvenance())
@@ -179,11 +223,13 @@ function holdItems(shell: ReportSeriesShell, viewer: Viewer, scanId: string, gro
 
 /** The list the dialog shows: each item, the pages it can have, and why it has none. */
 export function dialogItems(held: Held, planRefusal: string | null): SeriesDialogItem[] {
+  const labels = savedViewLabels(held.views.map((v) => v.name));
+  const views = held.views.flatMap((v, i) => (v.camera ? [{ value: `${VIEW_AT}${i}`, label: labels[i]! }] : []));
   const items = [...held.findings.values()].map(({ note }): SeriesDialogItem => {
     const displays = [
       ...(planRefusal === null ? [{ value: 'plan', label: 'Map in plan, to scale' }] : []),
       ...(note.cameraState ? [{ value: 'camera', label: 'View when it was placed' }] : []),
-      ...[...held.views.keys()].map((name) => ({ value: `${VIEW}${name}`, label: `Saved view: ${name}` })),
+      ...views,
     ];
     return {
       id: note.id, title: note.title, kind: 'finding', displays,
@@ -200,14 +246,16 @@ export function dialogItems(held: Held, planRefusal: string | null): SeriesDialo
 /** The camera of each chosen picture, by finding, planned as a review package plans its views. */
 export function plannedCameras(held: Pick<Held, 'findings' | 'views'>, chosen: SeriesChoices['items'], upAxis: 'y' | 'z'): Map<string, SavedCameraState> | { readonly problem: string } {
   const pictures = chosen.filter((c) => c.display !== 'plan' && held.findings.has(c.id));
+  const open = held.views.flatMap((v) => (v.camera ? [{ view: v, saved: { name: v.name, camera: v.camera } }] : []));
   const session: InspectionSession = {
     app: 'OpenLiDARViewer', kind: 'measurement-session', version: 1, upAxis, origin: [0, 0, 0], unitSystem: 'metric', measurements: [],
-    views: [...held.views].map(([name, v]) => ({ name, camera: v.camera })),
+    views: open.map((o) => o.saved),
     annotations: pictures.map((c) => held.findings.get(c.id)!.note),
   };
-  const inputs = pictures.map((c): PackageFindingInput => ({
-    id: c.id, choice: c.display.startsWith(VIEW) ? { kind: 'existing', viewName: c.display.slice(VIEW.length) } : { kind: 'snapshot' },
-  }));
+  const inputs = pictures.map((c): PackageFindingInput => {
+    const v = savedViewOf(held.views, c.display);
+    return { id: c.id, choice: v ? { kind: 'existing', viewName: v.name, viewIndex: open.findIndex((o) => o.view === v.view) } : { kind: 'snapshot' } };
+  });
   let planned: ReturnType<typeof planPackageViews>;
   try {
     planned = planPackageViews(session, inputs, []);
@@ -246,13 +294,15 @@ export async function openReportSeries(shell: ReportSeriesShell): Promise<void> 
   const state = shell.displayState();
   const generatedAt = new Date();
   const stale = (): string | null => (scanChanged() || (ground !== null && shell.panel()?.currentResultForProvenance() !== ground.source.result) ? CHANGED : null);
+  const flat = horizontalUnitLabel({ isGeographic: ctx.isGeographic, linearUnit: ctx.linearUnitKnown ? ctx.linearUnit : null });
   const scan = (): SeriesScan => ({
     name: cloud?.name ?? stream?.name ?? '',
     crs: effectiveCrsName(resolved) ?? null,
     verticalDatum: ctx.verticalDatum ?? null,
     // A file can state degrees while its coordinate system is not known.
     geographic: ctx.isGeographic || cloud?.metadata?.horizontalUnit?.unit === 'degree',
-    unit: horizontalUnitLabel({ isGeographic: ctx.isGeographic, linearUnit: ctx.linearUnitKnown ? ctx.linearUnit : null }),
+    // The US survey foot has the label it has for heights.
+    unit: flat === 'ft' && ctx.linearUnit === 'us-survey-foot' ? 'US ft' : flat,
     verticalUnit: heightUnit(ctx),
     verticalUnitAssumed: ctx.verticalUnitToMetres === undefined && heightUnit(ctx) !== 'units',
     points: pointsOf(viewer, scanId),
@@ -266,7 +316,7 @@ export async function openReportSeries(shell: ReportSeriesShell): Promise<void> 
   let moved = false;
   const viewOf = (id: string, display: string, camera: SavedCameraState, stated: number): SeriesView => ({
     projection: isParallel(camera) ? 'parallel' : 'perspective',
-    otherDisplay: display.startsWith(VIEW) && held.views.get(display.slice(VIEW.length))?.ownDisplay ? display.slice(VIEW.length) : null,
+    otherDisplay: ((v) => (v?.ownDisplay ? { name: v.name, place: savedViewPlaces(held.views.map((x) => x.name))[held.views.indexOf(v)] ?? null } : null))(savedViewOf(held.views, display)?.view),
     picture: async (widthPx, heightPx, signal) => {
       const key = JSON.stringify([id, display, widthPx, heightPx, stated]);
       const taken = pictures.get(key);
@@ -299,10 +349,11 @@ export async function openReportSeries(shell: ReportSeriesShell): Promise<void> 
         issue: note.issue ? { severity: note.issue.severity, status: note.issue.status } : null,
         note: o.notes ? note.note ?? null : null,
         position: o.coordinates && w ? [w.x, w.y, w.z] : null,
-        dates: o.dates ? { created: day(note.createdAt), updated: day(note.updatedAt), observed: note.issue?.observedAt === undefined ? null : day(note.issue.observedAt) } : null,
+        dates: o.dates ? { created: day(note.createdAt), updated: day(note.updatedAt), observed: note.issue?.observedAt === undefined ? null : typedDay(note.issue.observedAt) } : null,
         measurement: f.measurement,
         recordedOn: note.sourceRecord ?? null,
         measuredOn: f.measuredOn,
+        group: f.group,
         at: f.at,
       },
     };

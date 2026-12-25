@@ -52,6 +52,7 @@ import {
 import { writeAsciiGrid } from './demAsciiGrid';
 import { crsFromWkt, rasterHorizontalWkt } from '../../io/crs';
 import { compoundWkt, wktForEpsg } from '../../io/epsgWkt';
+import { verticalNameWithGeoid } from './verticalNameWithGeoid';
 import { definitionForStatedUnit } from '../../convert/epsgUnitConflict';
 import {
   isGeoTiffEpsgCode,
@@ -185,6 +186,8 @@ export interface DemPackageOptions {
   readonly verticalUnitToMetres?: number | null;
   /** CRS WKT for the .prj sidecar, when available. */
   readonly wkt?: string | null;
+  /** The geoid model the source names, when it is not in the vertical datum name. */
+  readonly verticalGeoid?: string | null;
   /** True when the horizontal CRS is geographic (lat/lon, degree cells). */
   readonly isGeographic?: boolean;
   /**
@@ -945,6 +948,8 @@ export function assembleDemPackage(
   const fromCode = !placed || options.wkt != null || unstorableEpsg
     ? { wkt: null, conflict: null }
     : definitionForStatedUnit(wktForEpsg(epsg), epsg, { unit: options.linearUnit, geographic: isGeographic });
+  const verticalName = verticalGeoKeys.status === 'written'
+    ? verticalNameWithGeoid({ verticalEpsg, verticalDatum: dtm.verticalDatum, verticalGeoid: options.verticalGeoid ?? undefined }, verticalGeoKeys.epsg) : null;
   // ASCII Grid readers discover a .prj only under the raster's own stem.
   const horizontalWkt = placed ? rasterHorizontalWkt(options.wkt ?? fromCode.wkt) : null;
   let elevationWkt = horizontalWkt;
@@ -952,7 +957,7 @@ export function assembleDemPackage(
     // Prefer a verified definition in the unit actually exported. A WKT2
     // horizontal cannot take a WKT1 vertical clause; keep a matching source
     // compound verbatim when its vertical axis and unit agree with our grid.
-    const compound = compoundWkt(horizontalWkt, verticalGeoKeys.epsg);
+    const compound = compoundWkt(horizontalWkt, verticalGeoKeys.epsg, verticalName);
     if (compound) elevationWkt = compound;
     else if (options.wkt && options.wkt.trim() !== horizontalWkt) {
       const source = crsFromWkt(options.wkt);
@@ -1057,7 +1062,7 @@ export function assembleDemPackage(
       },
       {
         name: `${basename}-${g.key}.tif`,
-        bytes: writeGeoTiffDroppingVerticalConflict({ ...common, epsg, isGeographic, verticalEpsg: g.verticalEpsg, verticalUnitCode: g.unitCode, metadata: g.key === 'dtm' ? metadata : topMetadata }),
+        bytes: writeGeoTiffDroppingVerticalConflict({ ...common, epsg, isGeographic, verticalEpsg: g.verticalEpsg, verticalUnitCode: g.unitCode, verticalCitation: verticalName, metadata: g.key === 'dtm' ? metadata : topMetadata }),
       },
     );
     const prj = g.key === 'chm' ? horizontalWkt : elevationWkt;

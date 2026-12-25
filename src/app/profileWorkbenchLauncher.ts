@@ -131,6 +131,14 @@ export interface ProfileWorkbenchLauncherDeps {
    * refusal has been stated on the panel. Absent renders no control.
    */
   onToggleGroundCompare?: (on: boolean, request: ProfileWorkbenchLaunchRequest) => Promise<boolean>;
+  /**
+   * Read the corridor from the open file, or go back to the loaded points.
+   * Resolves to whether the profile is drawn from the file; a refusal has
+   * been stated on the panel. Absent renders no control.
+   */
+  onToggleFileRead?: (on: boolean, request: ProfileWorkbenchLaunchRequest) => Promise<boolean>;
+  /** Whether a file is open that a corridor could be read from. False renders no control for it. */
+  offersFileRead?: () => boolean;
   /** Fill the dock's line-of-sight panel, or empty it with null. Absent renders no control. */
   onToggleSightline?: (slot: HTMLElement | null, request: ProfileWorkbenchLaunchRequest) => void;
   /** Told about a rejected import, so a silent fallback still leaves a trace. */
@@ -159,6 +167,8 @@ export interface ProfileWorkbenchLauncher {
   groundComparisonFor?(id: string): GroundComparison | null;
   /** True when the dock plots profile `id` along a line or corridor that has changed since it was read. */
   sectionStale?(id: string): boolean;
+  /** Take a corridor read from the file down when what it was read for has changed. */
+  checkFileRead?(): void;
   /** Redraw the dock's details when the unit system has changed since they were drawn. */
   unitsChanged?(): void;
 }
@@ -216,6 +226,7 @@ export function createProfileWorkbenchLauncher(
     const onToggleCorridor = deps.onToggleCorridor;
     const onRawScope = deps.onRawScope;
     const onToggleGroundCompare = deps.onToggleGroundCompare;
+    const onToggleFileRead = deps.offersFileRead?.() ? deps.onToggleFileRead : undefined;
     const onToggleSightline = deps.onToggleSightline;
     let mounted: ProfileWorkbenchHandle;
     try {
@@ -231,6 +242,7 @@ export function createProfileWorkbenchLauncher(
       ...(onToggleCorridor ? { onToggleCorridor } : {}),
       ...(onRawScope ? { onRawScope } : {}),
       ...(onToggleGroundCompare ? { onToggleGroundCompare: (on: boolean) => onToggleGroundCompare(on, request) } : {}),
+      ...(onToggleFileRead ? { onToggleFileRead: (on: boolean) => onToggleFileRead(on, request) } : {}),
       ...(onToggleSightline ? { onToggleSightline: (slot: HTMLElement | null) => onToggleSightline(slot, request) } : {}),
       onClose: () => {
         // Only for the dock that is still the live one: a panel closed by the

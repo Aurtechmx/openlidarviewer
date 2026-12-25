@@ -23,7 +23,8 @@ let modal: { body: FakeEl; footer: FakeEl };
 const settle = async (): Promise<void> => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 const none = { cells: 0, mean: null, lowest: null, highest: null, meanAbsolute: null, largestAbsolute: null };
 const figures = { cells: 3, mean: 1, lowest: -0.0001, highest: 3, meanAbsolute: 1.25, largestAbsolute: 3 };
-const ready = (o: Partial<ReferenceDifference> = {}): ReferenceRunResult => ({
+const ready = (o: Partial<ReferenceDifference> = {}, save: (dropped: AbortSignal) => Promise<string> = async () => 'ridge-minus-ref.zip'): ReferenceRunResult => ({
+  save,
   state: 'ready', name: 'ref.tif',
   value: { cells: 5, compared: 3, missingInTerrain: 1, missingInReference: 1, missingInBoth: 0, all: figures, measured: figures, interpolated: none, ...o } as ReferenceDifference,
   reference: { source: { name: 'ref.tif', byteLength: 9, lastModified: 1, prj: null, sha256: 'c'.repeat(64) }, window: { col: 0, row: 0, width: 5, height: 1 }, provenance: { format: 'geotiff', sampleType: 'float32', scale: 1, offset: 0, cellsWithHeight: 4, absentCells: 0 } } as never,
@@ -115,6 +116,51 @@ describe('the reference terrain dialog', () => {
     d.set(SURFACE, '');
     expect(d.status()).toBe('A choice changed. Press Compare for its figures.');
     expect(d.text()).not.toContain('60.0 %');
+  });
+
+  describe('saving the difference', () => {
+    const saveOf = (): FakeEl | null => modal.body.find((e) => e.tagName === 'button' && e.textContent === 'Save difference (ZIP)') ?? null;
+    async function compared(save: (dropped: AbortSignal) => Promise<string>, o: Partial<ReferenceDifference> = {}) {
+      const d = open(async () => previewOf({ issues: () => [], run: async () => ready(o, save) }));
+      await d.choose('ref.tif');
+      expect(saveOf()).toBeNull();
+      d.run.fire('click');
+      await settle();
+      return d;
+    }
+
+    it('names the file saved, or says why nothing was, and can be pressed again', async () => {
+      let answer = async (): Promise<string> => 'ridge-minus-ref.zip';
+      const d = await compared(() => answer());
+      saveOf()!.fire('click');
+      expect([d.status(), saveOf()!.disabled]).toEqual(['Saving the difference.', true]);
+      await settle();
+      expect([d.status(), saveOf()!.disabled]).toEqual(['Saved ridge-minus-ref.zip.', false]);
+      answer = async () => { throw new Error('No room.'); };
+      saveOf()!.fire('click');
+      await settle();
+      expect([d.status(), saveOf()!.disabled]).toEqual(['The difference was not saved: No room.', false]);
+    });
+
+    it('is not offered when no cell was compared', async () => {
+      await compared(async () => 'x.zip', { compared: 0, all: none, measured: none });
+      expect(saveOf()).toBeNull();
+    });
+
+    it.each([
+      ['a choice changes', (d: ReturnType<typeof open>) => d.set(SURFACE, 'dtm'), 'A choice changed. Press Compare for its figures.'],
+      ['the terrain changes', (d: ReturnType<typeof open>) => d.changed(), 'The terrain on screen changed, so nothing is shown for it here. Close this dialog and open it again.'],
+    ] as const)('ends with the figures when %s', async (_what, act, status) => {
+      let signal: AbortSignal | null = null;
+      let finish!: (name: string) => void;
+      const d = await compared((s) => { signal = s; return new Promise((r) => { finish = r; }); });
+      saveOf()!.fire('click');
+      act(d);
+      expect([signal!.aborted, saveOf()]).toEqual([true, null]);
+      finish('late.zip');
+      await settle();
+      expect(d.status()).toBe(status);
+    });
   });
 
   it('names what is open beside Compare, and nothing once it can be pressed', async () => {

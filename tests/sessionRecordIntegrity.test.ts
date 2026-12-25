@@ -35,6 +35,26 @@ describe('a measurement with a malformed vertex', () => {
   });
 });
 
+describe('a measurement of a kind this version does not read', () => {
+  const odd = (id: string, name?: string) => ({ id, kind: 'futurekind', ...(name ? { name } : {}), points: [[0, 0, 0], [1, 0, 0]] });
+  const ok = { id: 'd1', kind: 'distance', name: 'Ok', points: [[0, 0, 0], [1, 0, 0]] };
+
+  it('is left out and named in the load notes', () => {
+    const s = parseSession(sessionText({ measurements: [odd('x', 'Spiral'), ok] }));
+    expect(s.measurements.map((m) => m.id)).toEqual(['d1']);
+    expect(s.loadNotes).toEqual(['Measurement “Spiral” was not restored: this version does not read its kind.']);
+  });
+
+  it('is counted when it has no name', () => {
+    expect(parseSession(sessionText({ measurements: [odd('x')] })).loadNotes).toEqual(['1 measurement was not restored: this version does not read its kind.']);
+  });
+
+  it('is counted in one note when there are several', () => {
+    const s = parseSession(sessionText({ measurements: [odd('x', 'Spiral'), ok, odd('y')] }));
+    expect(s.loadNotes).toEqual(['2 measurements were not restored: this version does not read their kinds.']);
+  });
+});
+
 describe('duplicate ids in one session file', () => {
   it('keeps the first annotation id and gives a later duplicate a fresh one', () => {
     const s = parseSession(sessionText({ annotations: [pin('DUP'), pin('DUP'), pin('other')] }));

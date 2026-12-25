@@ -6,9 +6,10 @@
  * the review was made on, and the findings and saved views a recipient can
  * open. Viewer state travels as an ordinary session file inside the package.
  *
- * Version 2 adds a list of analysis records, each a JSON file of its own. A
- * package with no such record is written as version 1. In a version 1 manifest
- * an analysis file is refused and an analysis record list is not read.
+ * Version 2 adds a list of analysis records, each a JSON file of its own, and
+ * the replay inputs of one area terrain. A package with neither is written as
+ * version 1. In a version 1 manifest an analysis or replay file is refused, and
+ * an analysis record list or replay entry is not read.
  *
  * Pure: no DOM, no I/O. {@link parseReviewManifest} checks the manifest against
  * the archive's directory before anything else is read; sizes and digests
@@ -19,11 +20,12 @@ import { canonicalSource, canonicalSourceIsPartial } from '../model/sourceCredit
 import { displayEntryName, unsafeEntryName } from '../export/safeText';
 import type { ZipDirEntry } from '../io/zipRead';
 import { schemaProblem, type ClosedSchema } from '../process/closedSchema';
+import { parseReplayEntry, type ReviewReplayEntry } from './replayEntry';
 
 export const REVIEW_PACKAGE_FORMAT = 'olv-review-package';
 /** Highest manifest version read. */
 export const REVIEW_PACKAGE_VERSION = 2;
-/** Version written when the package holds no analysis record. */
+/** Version written when the package holds no analysis record and no replay inputs. */
 export const REVIEW_PACKAGE_BASE_VERSION = 1;
 export const REVIEW_MANIFEST_PATH = 'review.json';
 export const REVIEW_PACKAGE_EXTENSION = '.olvreview';
@@ -31,7 +33,7 @@ export const REVIEW_PACKAGE_EXTENSION = '.olvreview';
 export const REVIEW_IMAGE_LAYERS_MAX = 4;
 
 const ARTIFACT_TYPES_V1 = ['session', 'report', 'thumbnail', 'attachment', 'comparison', 'source', 'image'] as const;
-const ARTIFACT_TYPES_V2 = [...ARTIFACT_TYPES_V1, 'analysis'] as const;
+const ARTIFACT_TYPES_V2 = [...ARTIFACT_TYPES_V1, 'analysis', 'replay'] as const;
 export type ReviewArtifactType = (typeof ARTIFACT_TYPES_V2)[number];
 
 /** The form of an analysis record's ID, which also names its file. */
@@ -77,7 +79,7 @@ export interface ReviewView {
   readonly sessionView: number | null;
 }
 
-/** A linked measurement's figure as the author's viewer stated it, in the scan's units. */
+/** A linked measurement's figure as the author's viewer stated it, with its unit. */
 export interface ReviewMeasurement {
   readonly label: string;
   /** Null when the figure was withheld; the caveats say why. */
@@ -135,6 +137,8 @@ export interface ReviewManifest {
   readonly imageLayers?: readonly ReviewImageLayer[];
   /** Present, with at least one entry, in version 2 only. */
   readonly analysisRecords?: readonly ReviewAnalysisEntry[];
+  /** The receipt and points of one area terrain, in version 2 only. */
+  readonly replay?: ReviewReplayEntry;
   readonly artifacts: readonly ReviewArtifact[];
 }
 
@@ -437,9 +441,11 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
     }
   }
 
-  const analysisRecords = raw.version === REVIEW_PACKAGE_BASE_VERSION
-    ? []
-    : parseAnalysisEntries(raw.analysisRecords, { artifacts, sourceIds, viewIds, findings }, fail);
+  const second = raw.version !== REVIEW_PACKAGE_BASE_VERSION;
+  const replay = second ? parseReplayEntry(raw.replay, { artifacts, sourceIds, stored: (path) => members.get(path)?.method === 0 }, fail) : undefined;
+  // A format 2 package holds analysis records, replay inputs, or both.
+  const listsRecords = raw.analysisRecords !== undefined || raw.replay === undefined || artifacts.some((a) => a.type === 'analysis');
+  const analysisRecords = second && listsRecords ? parseAnalysisEntries(raw.analysisRecords, { artifacts, sourceIds, viewIds, findings }, fail) : [];
 
   if (problems.length > 0) return { ok: false, problems };
   return {
@@ -459,6 +465,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
       ...(comparison ? { comparison } : {}),
       ...(imageLayers.length > 0 ? { imageLayers } : {}),
       ...(analysisRecords.length > 0 ? { analysisRecords } : {}),
+      ...(replay ? { replay } : {}),
       artifacts,
     },
   };

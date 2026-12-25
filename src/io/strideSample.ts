@@ -18,6 +18,9 @@
  * and the behaviour is unit-testable. No DOM or three.js dependency.
  */
 
+/** Added to the generator's state for every value drawn. */
+const PRNG_STEP = 0x6d2b79f5;
+
 /** Fixed seed for the stride sampler — keeps every load deterministic. */
 export const STRIDE_SAMPLE_SEED = 0x9e3779b9;
 
@@ -28,7 +31,7 @@ export const STRIDE_SAMPLE_SEED = 0x9e3779b9;
 export function makePrng(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
-    state = (state + 0x6d2b79f5) | 0;
+    state = (state + PRNG_STEP) | 0;
     let t = Math.imul(state ^ (state >>> 15), 1 | state);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
@@ -64,6 +67,14 @@ export function pickInBucket(
   // safely: without it, b*step alone lands beyond the last record.
   const size = Math.max(1, Math.min(step, count - b * step));
   return Math.min(count - 1, b * step + Math.floor(rand() * size));
+}
+
+/**
+ * The record index the sample keeps for bucket `b`, without drawing the
+ * buckets before it: the generator's state after `b` draws is known.
+ */
+export function sampledRecordIndex(b: number, step: number, count: number, seed = STRIDE_SAMPLE_SEED): number {
+  return pickInBucket(b, step, count, makePrng((seed + Math.imul(b, PRNG_STEP)) | 0)); // i32-ok: the generator's 32-bit state
 }
 
 /**

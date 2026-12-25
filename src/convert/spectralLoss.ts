@@ -6,6 +6,7 @@
  * Pure: no DOM, no I/O.
  */
 import type { ChannelGap, SourceAlphaFacts, SourceIntensityFacts, SourceSpectral } from '../io/sourceSpectral';
+import { CRS_RECORDS_NOT_READ } from '../geo/CoordinateTypes';
 import { acquisitionLoss, type AcquisitionField } from './acquisitionFields';
 
 /** The label of the control that sets `allowSpectralLoss`. */
@@ -48,6 +49,27 @@ export function validityUnconfirmedShown(
   if (!fullDecode) return all;
   const bySample = spectral?.validityUnconfirmedBySample ?? [];
   return all.filter((f) => !bySample.includes(f));
+}
+
+/**
+ * One sentence, without its full stop, per header record of the source that
+ * could not be read, for the Export panel and the written file.
+ * `writesClasses`: the output holds class codes, which the descriptions name.
+ */
+export function recordsNotReadLines(spectral: Pick<SourceSpectral, 'recordsNotRead'> | null | undefined, writesClasses: boolean): string[] {
+  const unread = spectral?.recordsNotRead ?? [];
+  return [
+    ...(unread.includes('crs') ? [CRS_RECORDS_NOT_READ] : []),
+    ...(unread.includes('extra-bytes')
+      ? ["The source's Extra Bytes record could not be read: its field names are not known, and missing-sample flags, if it has any, are not applied"]
+      : []),
+    ...(writesClasses && unread.includes('class-descriptions')
+      ? ["The source's class descriptions, if it has any, could not be read and are not written"]
+      : []),
+    ...(writesClasses && unread.includes('class-record')
+      ? ['The source has a class description record that could not be read (it is not the standard 4,096 bytes, or the 4,080 of LAS 1.2), so its class names are not written']
+      : []),
+  ];
 }
 
 /**

@@ -3,9 +3,10 @@
  * after Save / Replace / Cancel, a bad file changes nothing, and an import with
  * nothing at risk asks nothing.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { importSession, sameSessionWork, type SessionIoDeps, type SessionModule } from '../src/app/sessionIo';
 import { requestReplace, type ReplaceGuardDeps } from '../src/app/discardGuard';
+import { clearPendingSessionRestore } from '../src/app/pendingSessionRestore';
 import { serializeSession, parseSession, rebaseSessionGeometry, matchSessionToScan, detectSessionSpatialConflict } from '../src/io/session';
 import type { Viewer } from '../src/render/Viewer';
 import type { Measurement, Vec3 } from '../src/render/measure/types';
@@ -48,6 +49,7 @@ function harness(open: Measurement[], choice: 'confirm' | 'alternate' | 'cancel'
 }
 
 describe('session import over work already open', () => {
+  beforeEach(() => { clearPendingSessionRestore(); });
   it('Cancel leaves the open work, views and scene exactly as they were', async () => {
     const h = harness([m1, m2], 'cancel');
     expect(await importSession(asFile(json([m1])), {}, h.deps)).toBe(false);
@@ -85,6 +87,17 @@ describe('session import over work already open', () => {
     h.saveSession.mockResolvedValue(false);
     expect(await importSession(asFile(json([m1])), {}, h.deps)).toBe(false);
     expect(h.loadMeasurements).not.toHaveBeenCalled();
+  });
+  it('names the waiting session, with no save, when the work is that of a session imported with no scan open', async () => {
+    const h = harness([], 'cancel');
+    expect(await importSession(asFile(json([m1])), {}, h.deps)).toBe(true);
+    expect(await importSession(asFile(json([m2]), 'later.olvsession'), {}, h.deps)).toBe(false);
+    expect(h.confirm).toHaveBeenCalledTimes(1);
+    const [asked] = h.confirm.mock.calls[0] as unknown as [{ title: string; message: string; alternateLabel?: string }];
+    expect(asked.title).toBe('Replace the waiting session?');
+    expect(asked.message).toBe('Importing later.olvsession replaces the session that waits for its scan: 1 measurement.\nThe file it came from keeps the work it holds, without edits made since.');
+    expect(asked.alternateLabel).toBeUndefined();
+    expect(h.store.measurements.map((m) => m.id)).toEqual(['m1']);
   });
   it('asks nothing on an empty viewer', async () => {
     const h = harness([], 'cancel');

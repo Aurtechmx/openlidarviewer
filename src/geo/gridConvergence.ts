@@ -13,7 +13,7 @@
  * East of a UTM central meridian in the northern hemisphere it is negative,
  * true north lying west of grid north.
  */
-import { hasProjectionFor, trueNorthFromGridDeg } from '../export/sheetKit/trueNorth';
+import { gridAxesRefused, hasProjectionFor, trueNorthFromGridDeg } from '../export/sheetKit/trueNorth';
 import type { CrsKind } from './CoordinateTypes';
 
 /** What the scan centre's convergence is worked from. */
@@ -37,6 +37,7 @@ export type GridConvergenceGap =
   | 'unknown-crs'
   | 'not-grid'
   | 'no-definition'
+  | 'axes'
   | 'no-position'
   | 'not-converted';
 
@@ -61,6 +62,7 @@ export function gridConvergenceAt(input: GridConvergenceInput): GridConvergence 
   const wkt = typeof input.wkt === 'string' && input.wkt.trim() !== '' ? input.wkt : null;
   const noDefinition: GridConvergence = { kind: 'none', reason: 'no-definition', epsg, ...(wkt ? { wkt: true as const } : {}) };
   if (epsg == null && !wkt) return noDefinition;
+  if (gridAxesRefused(epsg, wkt)) return { kind: 'none', reason: 'axes', epsg };
   const defined = hasProjectionFor(epsg, wkt);
   if (!input.centre || !Number.isFinite(input.centre.x) || !Number.isFinite(input.centre.y)) {
     return defined ? { kind: 'none', reason: 'no-position', epsg } : noDefinition;
@@ -86,6 +88,7 @@ function gapText(reason: GridConvergenceGap, epsg: number | null | undefined, wk
       return wkt
         ? 'the coordinate system has no EPSG code, and OLV cannot read the projection from its WKT'
         : 'the coordinate system has no EPSG code or WKT OLV can project with';
+    case 'axes': return 'the axes of the coordinate system do not point east and north';
     case 'no-position': return 'the scan’s position in its coordinate system is not known';
     case 'not-converted': return 'the scan centre does not convert in this projection or is within 0.1° of a pole';
   }

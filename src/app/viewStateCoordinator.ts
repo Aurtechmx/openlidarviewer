@@ -34,7 +34,9 @@ import type { RenderingState } from '../ui/Inspector';
 import { labelOverlayCap } from '../render/measure/labelOverlayCap';
 import type { SavedCameraState } from '../render/annotate/types';
 import type { CameraPose } from '../render/NavController';
-import { availableModes, type ColorMode } from '../render/colorModes';
+import type { ColorMode } from '../render/colorModes';
+import type { ClearedPart, ViewDisplay, ViewLayerColor } from '../io/viewDisplay';
+import { createViewLayerColors, setLayerMode, setStreamMode, type LayerColorDeps } from './viewLayerColors';
 import type { PointCloud } from '../model/PointCloud';
 import type { StreamingSource } from '../render/streaming/StreamingSource';
 import type { ClipBox } from '../render/clip/clipBox';
@@ -61,6 +63,7 @@ export interface ViewStateViewer {
   getCloud(id: string): PointCloud | undefined;
   readonly streamingCloud: Pick<StreamingSource, 'availableColorModes'> | null;
   activeColorMode(): ColorMode;
+  colorModeOf?(id: string): ColorMode | undefined;
   getClip(): ClipBox | null;
   setClip(clip: ClipBox | null): void;
   getCameraState(): SavedCameraState;
@@ -96,6 +99,10 @@ export interface ViewStateClassLegend {
 export interface ViewStateClipPanel {
   setVisible(on: boolean): void;
   setState(clip: ClipBox): void;
+  /** Turn the clip off and keep the bounds. */
+  clear(): void;
+  /** The box the user set, while the clip is off; null when there is none. */
+  readonly turnedOff?: ClipBox | null;
 }
 
 /** The shell's live point-filter windows, as capture reads them. */
@@ -123,15 +130,17 @@ export interface ViewStateCoordinatorDeps {
   /** The shell's tracked elevation / intensity windows, read on capture. */
   getPointFilters: () => ActivePointFilters;
   /** Record a restored elevation window back onto the shell's tracked state. */
-  onElevationFilterRestored: (range: [number, number]) => void;
+  onElevationFilterRestored: (range: [number, number] | null) => void;
   /** Record a restored intensity window back onto the shell's tracked state. */
-  onIntensityFilterRestored: (range: [number, number]) => void;
+  onIntensityFilterRestored: (range: [number, number] | null) => void;
   /** Called before and after a restore sets the camera and the clip box, the second time with the scans they are on (`sceneFollow.ts`). */
   followScene?: (on?: SceneScans) => void;
   /** The scans the camera and the clip box are on, which a saved view records. */
   sceneScans?: () => SceneScans;
   /** A restore set the colour mode: the Colour by chips and their caption follow the viewer. */
   onColorModeRestored?: () => void;
+  /** Reads and finds the open layers. Absent: a view records one colour mode for all of them. */
+  layers?: LayerColorDeps;
   /** The sun shading settings. Absent: the shared `sunShadingSession`. */
   sunShading?: {
     settings(): SessionSunShading | null;
@@ -145,6 +154,8 @@ export interface ViewStateCoordinator {
   capture(): ViewStateBundle;
   /** Apply a bundle through the ordered sinks, camera strictly last. `layerId` and `clipLayerId` are the open layers its camera and its clip box are on; null is the current scan. */
   apply(vs: ViewStateBundle, layerId?: string | null, clipLayerId?: string | null): void;
+  /** Bring back the colour modes of layers, and nothing else of a view. */
+  restoreLayerColors(layers: readonly ViewLayerColor[]): void;
   /** Capture the current viewpoint AND display state as a named saved view. */
   saveCurrentView(): void;
   /** Push the saved-view names to whichever panel is currently shown. */
@@ -158,15 +169,35 @@ export function createViewStateCoordinator(
   deps: ViewStateCoordinatorDeps,
 ): ViewStateCoordinator {
   const sunShading = deps.sunShading ?? sunShadingSession;
+  const layerColors = deps.layers ? createViewLayerColors(() => deps.getViewer(), deps.layers, () => deps.onColorModeRestored?.()) : null;
+
+  /** What is clear on screen, and the colour mode of each layer. None with no scan open. */
+  function displayNow(clip: ClipBox | null): ViewDisplay | undefined {
+    if (!deps.hasScan()) return undefined;
+    const filters = deps.getPointFilters();
+    const cleared: ClearedPart[] = [
+      ...(deps.classLegend.getVisibility().hiddenCodes().length === 0 ? ['classes' as const] : []),
+      ...(filters.elevation ? [] : ['elevation' as const]),
+      ...(filters.intensity ? [] : ['intensity' as const]),
+      ...(clip ? [] : ['clip' as const]),
+    ];
+    const layers = layerColors?.read();
+    return { revision: 1, cleared, ...(layers ? { layers } : {}) };
+  }
+  const clipInUse = (): ClipBox | null => { const c = deps.getViewer().getClip(); return c?.enabled ? c : null; };
+
   /**
    * ONE capture path for a restorable view state. The session exporter's
-   * GLOBAL fields and every named saved view both come from here, so the two
-   * surfaces can never drift — what a `.olvsession` restores globally is
-   * exactly what a saved view restores by name. `buildViewState` prunes unset
+   * GLOBAL fields and every named saved view both come from here, and differ
+   * only in a clip box that is off (`clip`). `buildViewState` prunes unset
    * fields (emit-only-when-set), which is what keeps a bundle-free view's
    * serialisation byte-identical to the v6 writer's output.
+   *
+   * `clip` is the box a session records: the one in use, else the one the user
+   * set and turned off. A saved view records the one in use alone, so going to
+   * a view leaves the bounds of a box that is off.
    */
-  function capture(): ViewStateBundle {
+  function capture(clip = clipInUse() ?? (deps.hasScan() ? deps.clipPanel.turnedOff ?? null : null)): ViewStateBundle {
     const viewer = deps.getViewer();
     const filters = deps.getPointFilters();
     const sun = sunShading.settings();
@@ -197,9 +228,8 @@ export function createViewStateCoordinator(
             },
           }
         : {}),
-      // Whenever the viewer holds a clip — enabled or not — so a
-      // positioned-but-dormant box keeps its geometry across the round trip.
-      clip: viewer.getClip() ?? undefined,
+      clip: clip ?? undefined,
+      display: displayNow(clip),
     }) ?? {};
   }
 
@@ -259,16 +289,30 @@ export function createViewStateCoordinator(
       colorMode: (mode) => {
         // A saved view can span scans with different attributes. Leave a
         // layer's display alone when it cannot draw this colour mode.
-        for (const id of viewer.clouds()) {
-          const cloud = viewer.getCloud(id);
-          if (cloud && (mode === 'coverage' || mode === 'confidence' || availableModes(cloud).includes(mode))) {
-            viewer.setColorMode(id, mode);
-          }
-        }
-        if (viewer.streamingCloud?.availableColorModes().some((available) => available === mode)) {
-          viewer.setStreamingColorMode(mode);
-        }
+        layerColors?.stop();
+        for (const id of viewer.clouds()) setLayerMode(viewer, id, mode);
+        setStreamMode(viewer, mode);
         deps.onColorModeRestored?.();
+      },
+      layerColors: (layers) => layerColors?.restore(layers),
+      clear: (parts) => {
+        // Only what is set is cleared: each clear redraws, and the class filter runs the scan report again.
+        if (parts.includes('classes') && deps.classLegend.getVisibility().hiddenCodes().length > 0) deps.classLegend.applyFilter([]);
+        const filters = deps.getPointFilters();
+        if (parts.includes('elevation') && filters.elevation) {
+          viewer.setElevationFilter(undefined);
+          deps.inspector.restoreElevationFilter(null);
+          deps.onElevationFilterRestored(null);
+        }
+        if (parts.includes('intensity') && filters.intensity) {
+          viewer.setIntensityFilter(undefined);
+          deps.inspector.restoreIntensityFilter(null);
+          deps.onIntensityFilterRestored(null);
+        }
+        if (parts.includes('clip') && viewer.getClip()) {
+          viewer.setClip(null);
+          deps.clipPanel.clear();
+        }
       },
       classFilter: (codes) => {
         // v5 — re-apply the saved class-visibility filter. The panel re-renders
@@ -326,8 +370,9 @@ export function createViewStateCoordinator(
   }
 
   return {
-    capture,
+    capture: () => capture(),
     apply,
+    restoreLayerColors: (layers) => layerColors?.restore(layers),
     refreshViewsUi,
 
     /**
@@ -338,7 +383,7 @@ export function createViewStateCoordinator(
      * full picture — the "Figure 3 = view state 'north-scarp'" contract.
      */
     saveCurrentView(): void {
-      const { camera, ...rest } = capture();
+      const { camera, ...rest } = capture(clipInUse());
       const on = deps.sceneScans?.();
       // `getCameraState` (not the bare pose) so a non-default FOV or nav mode is
       // part of what the view restores; the empty-state fallback keeps the old

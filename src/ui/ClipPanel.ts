@@ -407,6 +407,8 @@ export class ClipPanel {
       this._hasCount = false;
       this._enabled = false;
       this._enableBox.checked = false;
+      // The box was on the scan that closed, so it is not one set on the next scan.
+      this._ownBox = false;
       this._cb.onApply(null);
       this._cb.onOutline?.(null, false, false);
       this.offerUndoResize(null);
@@ -568,6 +570,11 @@ export class ClipPanel {
   /** The box as the fields hold it, kept while the clip is off. */
   get box(): BoxBounds {
     return { min: [...this._min], max: [...this._max] };
+  }
+
+  /** The box the user set, while the clip is off. Null while it is on, and for the box fitted to the scan. */
+  get turnedOff(): ClipBox | null {
+    return this._ownBox && !this._enabled ? this._current() : null;
   }
 
   /** The scan the box is on is drawn from another origin: move the bounds by `d`. The viewer already holds the moved clip. */

@@ -142,6 +142,24 @@ describe('Inspector.setCrs — lazy renderCrs chunk', () => {
     await resolveNextImport();
   });
 
+  it('says when header records were not read, on the first render, after a retry and on a later scan', async () => {
+    state.pending.length = 0;
+    const inspector = new Inspector(fakeCallbacks());
+    const crsBody = byClass((inspector as unknown as { element: FakeEl }).element, 'olv-crs')!;
+    const said = () => findContaining(crsBody, "The source file's header counts more records than could be read") !== undefined;
+    inspector.setCrs(makeCrs(), null, true);
+    state.pending.pop()?.reject(new Error('network error'));
+    await tick();
+    byClass(crsBody, 'olv-inline-retry')!.click();
+    await resolveNextImport();
+    expect(said()).toBe(true);
+    inspector.setCrs(makeCrs(), null, false);
+    expect(said()).toBe(false);
+    inspector.setCrs(makeCrs({ source: 'catalog-tile' }), null, true);
+    expect(said()).toBe(true);
+    expect(findContaining(crsBody, 'the file declares none')).toBeUndefined();
+  });
+
   it('names the record kind: a VLR CRS and an EVLR CRS get different source labels', async () => {
     for (const [source, label] of [
       ['las-vlr', 'Source: LAS / LAZ georeference VLR'],

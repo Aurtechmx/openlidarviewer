@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { PerspectiveCamera, Vector3, type Camera, type OrthographicCamera } from 'three';
-import { isParallel, posedCapture } from '../src/render/export/posedCapture';
+import { isParallel } from '../src/render/camera/orthoProjection';
+import { posedCapture } from '../src/render/export/posedCapture';
 import { serialJobs } from '../src/render/export/serialJobs';
 import { DEFAULT_FOV } from '../src/render/viewerRenderBootstrap';
 import type { SavedCameraState } from '../src/render/annotate/types';
@@ -40,6 +41,9 @@ describe('a stored camera state', () => {
       expect(c.right).toBeCloseTo(2 * c.top, 9);
     }
     expect(isParallel(state({ fov: 45 }))).toBe(false);
+    // A view that states the perspective projection keeps it, whatever its lens.
+    expect(isParallel(state({ fov: 2, projection: 'perspective' }))).toBe(false);
+    expect(drawn(state({ fov: 2, projection: 'perspective' })).flag).toBe(0);
   });
 
   it('says where a point falls on the picture, or that it is outside', () => {

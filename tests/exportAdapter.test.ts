@@ -610,7 +610,16 @@ describe('export adapter: classification provenance facts', () => {
     expect(a.classificationProvenance?.()).toEqual({ provenance: 'unknown', edited: false });
   });
 
-  it('is null when no classes are loaded, when several sources are visible, or when streaming', () => {
+  it('reads hand edits the source file records from an earlier session, and a gap fill', () => {
+    const of = (over: Record<string, unknown>) =>
+      buildExportAdapter(host({ clouds: () => new Map([['a', cloud({ classHandEdits: false, ...over })]]) })).classificationProvenance?.();
+    expect(of({ classificationProvenance: 'source', classMark: { edited: true } }))
+      .toEqual({ provenance: 'source', edited: false, editedEarlier: true });
+    expect(of({ classificationProvenance: 'derived', classMark: { filled: true } }))
+      .toEqual({ provenance: 'derived', edited: true, filled: true });
+  });
+
+  it('is null when no classes are loaded or several sources are visible, and reads the stream when streaming', () => {
     const none = buildExportAdapter(
       host({ clouds: () => new Map([['a', cloud({ classificationProvenance: 'none', classMark: {} })]]) }),
     );
@@ -630,9 +639,17 @@ describe('export adapter: classification provenance facts', () => {
     const streaming = buildExportAdapter(
       host({
         clouds: () => new Map([['a', cloud({ classificationProvenance: 'derived', classMark: {} })]]),
-        streaming: () => ({ cloud: { availableColorModes: () => ['classification'] } } as never),
+        streaming: () => ({ cloud: { availableColorModes: () => ['classification'], classOrigin: null } } as never),
       }),
     );
-    expect(streaming.classificationProvenance?.()).toBeNull();
+    // The codes of the streamed file itself: the producer's, not those of the hidden static scan.
+    expect(streaming.classificationProvenance?.()).toEqual({ provenance: 'source', edited: false });
+  });
+
+  it('names the classifier, and tells cleared classes from hand edits', () => {
+    const of = (over: Record<string, unknown>) =>
+      buildExportAdapter(host({ clouds: () => new Map([['a', cloud({ classHandEdits: false, ...over })]]) })).classificationProvenance?.();
+    expect(of({ classificationProvenance: 'derived', classMark: { method: 'm@1' } })).toEqual({ provenance: 'derived', edited: true, method: 'm@1' });
+    expect(of({ classificationProvenance: 'cleared', classMark: {} })).toEqual({ provenance: 'cleared', edited: true });
   });
 });

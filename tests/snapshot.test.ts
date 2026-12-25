@@ -99,6 +99,11 @@ describe('resolveSnapshotPlan — option → plan mapping', () => {
     expect(resolveSnapshotPlan({ supersample: 3 as 1 | 2 | 4 }).supersample).toBe(1);
     expect(resolveSnapshotPlan({}).supersample).toBe(1);
   });
+
+  it('reads a list of annotations as the markers to draw, and an empty list as none', () => {
+    expect(resolveSnapshotPlan({ annotations: ['a1'] }).wantAnnotations).toBe(true);
+    expect(resolveSnapshotPlan({ annotations: [] }).wantAnnotations).toBe(false);
+  });
 });
 
 describe('fastPathEligible — when the untouched GL canvas can be returned', () => {
@@ -184,6 +189,22 @@ describe('captureSnapshot — fast path', () => {
       await captureSnapshot(h);
       const last = order.lastIndexOf('render');
       expect(order[last + 1]).toBe('drawImage');
+    } finally {
+      g.document = prev;
+    }
+  });
+
+  it('asks for the markers of the annotations it was given, and for every marker when given none by name', async () => {
+    const g = globalThis as unknown as { document?: unknown };
+    const prev = g.document;
+    const ctx = { drawImage: () => {}, save: () => {}, restore: () => {}, fillRect: () => {} };
+    g.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx, toBlob: (cb: BlobCallback) => cb(new Blob(['copy'])) }) };
+    try {
+      const h = host();
+      await captureSnapshot(h, { annotations: ['a2', 'a3'] });
+      expect(h.annotationsOverlaySVG).toHaveBeenLastCalledWith(['a2', 'a3']);
+      await captureSnapshot(h, { annotations: true });
+      expect(h.annotationsOverlaySVG).toHaveBeenLastCalledWith(undefined);
     } finally {
       g.document = prev;
     }

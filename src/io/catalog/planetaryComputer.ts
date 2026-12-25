@@ -36,7 +36,7 @@
  * surface entirely. No PII leaves the device.
  */
 
-import type { StatedDates } from './surveyDates';
+import { acquisitionOf, type StatedDates } from './surveyDates';
 
 /**
  * Public STAC search endpoint. Free, no auth, CORS-enabled. Documented
@@ -102,15 +102,15 @@ export interface PcStacItem {
    * contradicts itself. Feeds the CRS short-circuit.
    */
   readonly epsg?: number;
-  /** ISO datetime range of the capture. */
+  /** The capture as UTC instants in ISO form. Absent when the item states none, or one that cannot be read. */
   readonly datetime?: { readonly start: string; readonly end?: string };
   /** The collection the item says it is in. */
   readonly collection?: string;
-  /** Every date the item states, as written; `datetime` above is read from the same members. */
+  /** Every date the item states, as written; `datetime` above is read from these. */
   readonly dates?: StatedDates;
   /** Optional human-readable title (falls back to the id). */
   readonly title?: string;
-  /** Optional point count if the STAC item declares one. */
+  /** The point count, when the STAC item declares a whole number of points. */
   readonly pointCount?: number;
 }
 
@@ -620,9 +620,9 @@ function parseFeature(f: RawStacFeature): PcStacItem | null {
   const epsg = assetEpsg(dataAsset, props);
   const title = typeof props.title === 'string' ? props.title : undefined;
   const pointCount = parsePointCount(props['pc:count']);
-  const datetime = parseDatetime(props);
   const footprint = parseFootprint(f.geometry, bbox);
   const dates = statedDates(props);
+  const datetime = captureOf(dates);
 
   return {
     id,
@@ -766,17 +766,15 @@ function assetEpsg(asset: Record<string, unknown>, props: Record<string, unknown
 }
 
 function parsePointCount(v: unknown): number | null {
-  if (typeof v === 'number' && Number.isFinite(v) && v > 0) return Math.floor(v);
-  return null;
+  return typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : null;
 }
 
-function parseDatetime(props: Record<string, unknown>): PcStacItem['datetime'] {
-  const single = typeof props.datetime === 'string' ? props.datetime : null;
-  const start = typeof props.start_datetime === 'string' ? props.start_datetime : null;
-  const end = typeof props.end_datetime === 'string' ? props.end_datetime : null;
-  if (start) return { start, end: end ?? undefined };
-  if (single) return { start: single };
-  return undefined;
+/** The stated capture by the rules of the area search, or undefined when there is none that can be read. */
+function captureOf(dates: StatedDates | undefined): PcStacItem['datetime'] {
+  const a = acquisitionOf(dates);
+  if (a.kind !== 'stated') return undefined;
+  const iso = (ms: number): string => new Date(ms).toISOString().replace('.000Z', 'Z');
+  return a.from === a.to ? { start: iso(a.from) } : { start: iso(a.from), end: iso(a.to) };
 }
 
 /** The item's dates as written. A date that is not text is given as its JSON, so it is not taken for a missing one. */

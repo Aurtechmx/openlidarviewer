@@ -204,10 +204,10 @@ const recordProblem = (r: AnalysisRecord): string | null => basisProblem(r.basis
 export const PRIVATE_TEXT: readonly RegExp[] = [
   /file:\/\/|\\\\[^\\\s]+\\/,
   /(?:^|[\s"'(])(?:[A-Za-z]:\\|\/(?:Users|home|private|var|tmp|mnt|Volumes)\/)/,
-  /\bhttps?:\/\/[^\s"]*[?@]/,
+  /\bhttps?:\/\/(?:(?!\bhttps?:\/\/)[^\s"])*[?@]/,
 ];
 
-function holdsPrivateText(v: unknown): boolean {
+export function holdsPrivateText(v: unknown): boolean {
   if (typeof v === 'string') return PRIVATE_TEXT.some((p) => p.test(v));
   return typeof v === 'object' && v !== null && Object.values(v).some(holdsPrivateText);
 }

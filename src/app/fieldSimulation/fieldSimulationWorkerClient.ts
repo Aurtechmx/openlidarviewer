@@ -10,7 +10,7 @@
  * Where no worker can be started the job runs on the page, after one frame so
  * the waiting state paints first, and `onPhase` says so. There it runs in the
  * kernels' bounded steps (`simulationSteps.ts`), handing the page back about
- * every {@link PAGE_SLICE_MS} ms, and a cancel or a newer job stops it at the
+ * every 12 ms (`PAGE_SLICE_MS`), and a cancel or a newer job stops it at the
  * next pause and answers null, as in a worker. A job that fails inside a
  * worker that did start rejects with the kernel's own message.
  *
@@ -25,7 +25,7 @@ import type { FlowPulseResult, FlowRefusal } from '../../simulation/flowPulse/fl
 import type { TerrainAccessRefusal, TerrainAccessResult } from '../../simulation/terrainAccess/terrainAccessRunner';
 import type { TerrainAccessPreview } from '../../simulation/terrainAccess/terrainAccessPreview';
 import type { Steps } from '../../simulation/simulationSteps';
-import { pauser } from '../pagePause';
+import { runPaced } from '../pagePause';
 
 /** Where a job is: handed to the worker, computing there, or computing on the page. */
 export type FieldSimulationPhase = 'sent' | 'computing' | 'on-page';
@@ -50,11 +50,8 @@ export interface FieldSimulationRunner {
   dispose(): void;
 }
 
-/** Work on the page between two pauses, in milliseconds. */
-export const PAGE_SLICE_MS = 12;
-
 export interface FieldSimulationRunnerOptions {
-  /** Work on the page between two pauses; {@link PAGE_SLICE_MS} when absent. */
+  /** Work on the page between two pauses; `PAGE_SLICE_MS` when absent. */
   readonly pageSliceMs?: number;
   /** How the page is handed back between slices; a message-channel turn when absent. */
   readonly pause?: () => Promise<void>;
@@ -74,7 +71,6 @@ const nextFrame = (): Promise<void> => new Promise((resolve) => {
 });
 
 export function createFieldSimulationRunner(options: FieldSimulationRunnerOptions = {}): FieldSimulationRunner {
-  const sliceMs = options.pageSliceMs ?? PAGE_SLICE_MS;
   let worker: Worker | null = null;
   /** The worker has answered at least once, so its script loaded. */
   let spoke = false;
@@ -125,28 +121,6 @@ export function createFieldSimulationRunner(options: FieldSimulationRunnerOption
     return w;
   }
 
-  /**
-   * Run job `id`'s steps on the page to the end, pausing whenever a slice has
-   * taken `sliceMs`. Null when, at a pause, another job is pending or none is.
-   */
-  async function runOnPage<R>(id: number, steps: Steps<R>): Promise<R | null> {
-    const channel = pauser();
-    const pause = options.pause ?? channel.pause;
-    try {
-      let until = performance.now() + sliceMs;
-      for (;;) {
-        const step = steps.next();
-        if (step.done) return step.value;
-        if (performance.now() < until) continue;
-        await pause();
-        if (pending?.id !== id) return null;
-        until = performance.now() + sliceMs;
-      }
-    } finally {
-      channel.close();
-    }
-  }
-
   /** Run `job` in the worker, or `inPage`'s steps here when there is none. */
   function run<R>(
     job: FieldSimulationJob,
@@ -156,20 +130,21 @@ export function createFieldSimulationRunner(options: FieldSimulationRunnerOption
   ): Promise<R | null> {
     stop();
     const id = ++jobs;
+    const current = (): boolean => pending?.id === id;
     return new Promise<R | null>((resolve, reject) => {
       const onPage = (): void => {
-        if (pending?.id !== id) return;
+        if (!current()) return;
         onPhase?.('on-page');
         void nextFrame().then(async () => {
-          if (pending?.id !== id) return;
+          if (!current()) return;
           try {
-            const value = await runOnPage(id, inPage());
+            const value = await runPaced(inPage(), current, { sliceMs: options.pageSliceMs, pause: options.pause });
             // A cancel or a newer job has already answered null.
-            if (pending?.id !== id) return;
+            if (!current()) return;
             pending = null;
             resolve(value);
           } catch (err) {
-            if (pending?.id !== id) return;
+            if (!current()) return;
             pending = null;
             reject(err);
           }

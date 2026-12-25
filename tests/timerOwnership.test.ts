@@ -20,6 +20,7 @@ const ACCEPTED: Record<string, readonly Site[]> = {
   'src/ui/busyScan.ts': [{ kind: 'setTimeout-rearm', count: 1, owner: 'trail reset fade: two one-shot steps (fade out, then fade back in), dropped by a newer reset; not repeating' }],
   'src/ui/DebugOverlay.ts': [{ kind: 'setInterval', count: 1, owner: '?debug=1 refresh; stop() clears it (lifetime: viewer)' }],
   'src/ui/qualityControl.ts': [{ kind: 'setInterval', count: 1, owner: 'precision line refresh; runs only while the Performance panel is open, cleared on close and dispose' }],
+  'src/ui/CommandPalette.ts': [{ kind: 'setInterval', count: 1, owner: 'refresh of the reasons on disabled rows; runs only while the palette is open, close() clears it' }],
   'src/ui/WorkflowController.ts': [{ kind: 'setInterval', count: 1, owner: 'record countdown; bounded to countdownSeconds, cancelCountdown() clears it' }],
   'src/render/frameScheduler.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'the render loop; FrameDemand.dispose() cancels it (lifetime: viewer)' }],
   'src/ui/pdfPreview/pdfPreviewPane.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'export preview redraw: one frame per scroll, zoom or resize, not repeating; dispose() cancels a pending one when the dialog closes' }],

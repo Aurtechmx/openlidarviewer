@@ -37,6 +37,7 @@ import {
   type LayerSpatialTransform,
 } from '../geo/ProjectSpatialFrame';
 import { knownSha256Field } from '../io/sourceFiles';
+import { unsavedCopyField } from './memoryCopies';
 import { remoteIdentity, strongEtagOf } from '../io/remoteSourceIdentity';
 import { sourceAddressIsPartial, sourceAddressOf } from '../model/sourceCredit';
 import { loadSessionSourceGate } from '../lazyChunks';
@@ -348,6 +349,7 @@ export function projectFrameInputFrom(src: ProjectFrameSources, force: boolean |
       ...(cloud.sourceDigest ? { contentFingerprint: cloud.sourceDigest } : {}),
       ...knownSha256Field(cloud),
       sourceName: record.displayName,
+      ...unsavedCopyField(cloud),
       sourceOrigin: [o[0], o[1], o[2]],
       upAxis: isZUpFormat(cloud.sourceFormat) ? 'z' : 'y',
       placed: placement != null,

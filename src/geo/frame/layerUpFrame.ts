@@ -89,6 +89,8 @@ export function hasHorizontalCrs(crs: LayerCrs | null | undefined): boolean {
   if (crs.formatSpecification) return false;
   // Local coordinates in a unit the column names state (a point list with no CRS).
   if (crs.unitColumns) return false;
+  // Local coordinates in a unit a point list header states. It gives no georeference.
+  if (!('kind' in crs) && crs.source === 'text-header') return false;
   if ('kind' in crs) {
     if (crs.kind === 'local') return false;
     if (crs.kind === 'projected' || crs.kind === 'geographic' || crs.kind === 'geocentric') return true;

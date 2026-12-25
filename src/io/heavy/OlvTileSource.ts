@@ -46,7 +46,10 @@
 import type { ChunkDecodeMetadata } from '../copc/copcChunkDecode';
 import type { Box6, StreamingNodeRecord, VoxelKey } from '../copc/copcTypes';
 import type { CrsInfo } from '../crs';
+import { withMercatorScale } from '../../geo/mercatorScale';
 import type { OlvClassOrigin } from '../olvDeclaration';
+import { largestInBox, statedFloat32Step, type StatedStep } from '../statedSourceStep';
+import type { SourceFloat32Step } from '../../model/PointCloud';
 import type { NodeCounts } from '../../render/streaming/StreamingNodeStore';
 import { StreamingNodeStore } from '../../render/streaming/StreamingNodeStore';
 import type {
@@ -250,6 +253,8 @@ export interface OlvTileSourceOptions {
    * reports no CRS rather than guessing one.
    */
   readonly crs?: CrsInfo | null;
+  /** What the file states about the step of its source's coordinates (`streamedClassOrigin.ts`). */
+  readonly statedSteps?: readonly StatedStep[];
   /**
    * How the class codes arose, as the source file declares it
    * (`io/streamedClassOrigin.ts`). The manifest keeps no declaration, so the
@@ -284,6 +289,8 @@ export class OlvTileSource implements StreamingSource {
 
   private readonly _store: TileStoreReader;
   private readonly _tiles: TileBytesReader;
+  /** The step the file states about its source's coordinates; its own are scaled integers. */
+  readonly sourceFloat32?: SourceFloat32Step;
   private readonly _crs: CrsInfo | null;
   private readonly _close: (() => Promise<void>) | undefined;
 
@@ -292,7 +299,9 @@ export class OlvTileSource implements StreamingSource {
     this.name = options.name;
     this._store = options.store;
     this._tiles = options.tiles;
-    this._crs = options.crs ?? null;
+    const { origin, bounds } = options.store.manifest;
+    this._crs = options.crs ? withMercatorScale(options.crs, bounds.min[1] + origin[1], bounds.max[1] + origin[1]) : null;
+    this.sourceFloat32 = statedFloat32Step(options.statedSteps ?? [], options.crs, largestInBox(bounds.min, bounds.max, origin));
     this.classOrigin = options.classOrigin;
     this._close = options.close;
     const o = options.store.manifest.origin;
@@ -489,6 +498,8 @@ export interface PreviewCloudSourceOptions {
   readonly name: string;
   readonly sample: PreviewSample;
   readonly crs?: CrsInfo | null;
+  /** What the file states about the step of its source's coordinates (`streamedClassOrigin.ts`). */
+  readonly statedSteps?: readonly StatedStep[];
   /** The file's own point total and content fingerprint, which a remembered CRS correction is matched on. */
   readonly declaredPointCount?: number;
   readonly sourceDigest?: string | null;
@@ -510,6 +521,8 @@ export class PreviewCloudSource implements StreamingSource {
   readonly sourceDigest: string | null;
 
   private readonly _sample: PreviewSample;
+  /** The step the file states about its source's coordinates; its own are scaled integers. */
+  readonly sourceFloat32?: SourceFloat32Step;
   private readonly _crs: CrsInfo | null;
   private readonly _localCube: Box6;
   private readonly _onClose: (() => void) | undefined;
@@ -519,7 +532,9 @@ export class PreviewCloudSource implements StreamingSource {
     this.id = options.id;
     this.name = options.name;
     this._sample = options.sample;
-    this._crs = options.crs ?? null;
+    const { origin, localMin: lo, localMax: hi } = options.sample;
+    this._crs = options.crs ? withMercatorScale(options.crs, lo[1] + origin[1], hi[1] + origin[1]) : null;
+    this.sourceFloat32 = statedFloat32Step(options.statedSteps ?? [], options.crs, largestInBox(lo, hi, origin));
     this.sourceDeclaredPointCount = options.declaredPointCount;
     this.sourceDigest = options.sourceDigest ?? null;
     const o = options.sample.origin;

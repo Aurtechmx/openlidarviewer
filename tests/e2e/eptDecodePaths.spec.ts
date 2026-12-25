@@ -134,23 +134,37 @@ const decoded = (page: Page): Promise<number> =>
   page.evaluate(() => (window as unknown as Win).__olvStreamMarks.marks().filter((m) => m.stage === 'decode').length);
 
 type Dataset = ReturnType<typeof makeEpt>;
+/** Releases of the run in progress. */
+let letThrough = 0;
 /** Longer than one tile takes on a machine that draws in software. */
 const STALLED_MS = 10_000;
+/** The wait before a tile is taken from a later part of the script. */
+const STARVED_MS = 6 * STALLED_MS;
+
+/** Tiles let through so far under the root, a tile asked for twice counted once. */
+function taken(ept: Dataset, released: number): number {
+  const names = ept.served.names.filter((n) => n !== `ept-data/${ept.nodes[0]}.bin`);
+  return released - (names.length - new Set(names).size);
+}
 
 /**
  * Send `input` over and over, at least {@link STEPS} times, until the page has
  * decoded `total` tiles, letting the next of `tiles` held ones through each time
  * one is done. A tile the view drops after its file was sent is never decoded, so
- * a further one goes through after {@link STALLED_MS} without progress.
+ * a further one goes through after {@link STALLED_MS} without progress. The last
+ * `later` tiles belong to the parts that follow, one each: on a machine that
+ * takes longer than that for a tile, they are kept until {@link STARVED_MS}.
  */
-async function during(page: Page, ept: Dataset, tiles: number, total: number, input: (i: number) => Promise<void>): Promise<void> {
+async function during(page: Page, ept: Dataset, tiles: number, total: number, later: number, input: (i: number) => Promise<void>): Promise<void> {
   const from = total - tiles;
   let passed = 0;
   let done = await decoded(page);
   let progress = Date.now();
   for (let sent = 0; sent < STEPS || done < total; sent++) {
-    if ((passed < tiles && done >= from + passed) || Date.now() - progress > STALLED_MS) {
+    const spare = ept.nodes.length - 1 - taken(ept, letThrough) > later;
+    if ((passed < tiles && done >= from + passed) || Date.now() - progress > (spare ? STALLED_MS : STARVED_MS)) {
       ept.release(1);
+      letThrough++;
       passed++;
       progress = Date.now();
     }
@@ -172,6 +186,7 @@ async function run(browser: Browser, use: Record<string, unknown>, ept: Dataset,
   try {
     ept.reset();
     ept.hold();
+    letThrough = 0;
     await page.addInitScript(installProbe);
     await serveMadeEpt(page, ept);
     await page.goto(`/?test=1&streamMarks=on${path === 'worker' ? '&eptBinaryWorker=on' : ''}`);
@@ -191,11 +206,11 @@ async function run(browser: Browser, use: Record<string, unknown>, ept: Dataset,
     await part(page, 'orbit');
     await page.mouse.move(cx, cy);
     await page.mouse.down();
-    await during(page, ept, EARLY, 1 + EARLY, drag);
+    await during(page, ept, EARLY, 1 + EARLY, 2, drag);
     await page.mouse.up();
 
     await part(page, 'zoom');
-    await during(page, ept, EARLY, 1 + 2 * EARLY, (i) => page.mouse.wheel(0, i % 4 < 2 ? -240 : 240));
+    await during(page, ept, EARLY, 1 + 2 * EARLY, 1, (i) => page.mouse.wheel(0, i % 4 < 2 ? -240 : 240));
 
     await part(page, 'quality');
     const panel = page.locator('.olv-streaming-panel');
@@ -205,7 +220,7 @@ async function run(browser: Browser, use: Record<string, unknown>, ept: Dataset,
     await quality('High');
     await page.mouse.move(cx, cy);
     await page.mouse.down();
-    await during(page, ept, ept.nodes.length - 1 - 2 * EARLY, ept.nodes.length, drag);
+    await during(page, ept, ept.nodes.length - 1 - 2 * EARLY, ept.nodes.length, 0, drag);
     await page.mouse.up();
     ept.release();
     await expect(panel).toContainText('Current view ready', { timeout: 60_000 });

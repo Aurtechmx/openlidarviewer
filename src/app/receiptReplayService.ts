@@ -15,8 +15,7 @@ import { TerrainRefusalError } from '../terrain/ground/horizontalScale';
 import { loadComputeTerrainCoreAsync } from '../lazyChunks';
 import { ReceiptRefusalError, reproduceAreaReceipt, type AreaReplay } from './areaReceiptReplay';
 
-/** A receipt is a few kilobytes plus its ring; anything far larger is not one. */
-export const MAX_RECEIPT_BYTES = 16 * 1024 * 1024;
+export { RECEIPT_MAX_BYTES as MAX_RECEIPT_BYTES } from '../review/replayEntry';
 
 export type ReplayViewer = Pick<Viewer, 'streamingCloud' | 'streamingDecoder' | 'clouds'>;
 

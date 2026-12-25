@@ -20,11 +20,9 @@
 
 import type { createLazPerf } from 'laz-perf';
 import { LoadError } from '../loadErrors';
+import { assertCountIsInteger, minLazChunkBytes } from '../validateCount';
 import {
-  validateDeclaredPointCount,
-  compressedBytesPerPointFloor,
-} from '../validateCount';
-import {
+  MAX_CHUNK_POINTS,
   MAX_DECODED_ALLOCATION_BYTES,
   MAX_DECODE_PEAK_BYTES,
   withinDecodedByteBudget,
@@ -44,7 +42,7 @@ export type LazPerfModule = Awaited<ReturnType<typeof createLazPerf>>;
  * `pointCount * recordLength` output buffers (plus the decoded attribute
  * arrays in `decodeRecords`) into the gigabytes.
  */
-export const MAX_NODE_POINTS = 50_000_000;
+export const MAX_NODE_POINTS = MAX_CHUNK_POINTS;
 
 /**
  * Hard ceiling on a node's DECOMPRESSED size, `pointCount * recordLength`, in
@@ -115,12 +113,35 @@ export function estimateCopcPeakBytes(
 }
 
 /**
+ * Refuse a chunk of formats 6 to 10 that stores fewer points than the `declared`
+ * ones: laz-perf makes up the rest. The count is a uint32 after the first
+ * record, and 0 when the writer left it unset.
+ */
+export function assertStoredPointCount(
+  chunk: ArrayBuffer | Uint8Array,
+  pointFormat: number,
+  recordLength: number,
+  declared: number,
+): void {
+  if (pointFormat < 6 || chunk.byteLength < recordLength + 4) return;
+  const bytes = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
+  const stored = new DataView(bytes.buffer, bytes.byteOffset).getUint32(recordLength, true);
+  if (stored === 0 || stored >= declared) return;
+  throw new LoadError(
+    'malformed-file',
+    `malformed COPC node or LAZ chunk: ${declared.toLocaleString('en-US')} points are declared for it, ` +
+      `but it stores ${stored.toLocaleString('en-US')}.`,
+  );
+}
+
+/**
  * Decompress one COPC node chunk into raw concatenated LAS records using
  * laz-perf's per-chunk `ChunkDecoder` — the same `open(pdrf, recordLength,
  * pointer)` + N×`getPoint` contract a C++ COPC reader uses.
  *
- * Throws `LoadError('malformed-file')` when the declared point count is
- * implausible for the bytes present, or when laz-perf rejects the stream.
+ * Throws `LoadError('malformed-file')` when the chunk is too short to be one,
+ * when the declared point count is over the limits below, or when laz-perf
+ * rejects the stream.
  */
 export function decompressChunk(
   lazPerf: LazPerfModule,
@@ -138,15 +159,21 @@ export function decompressChunk(
         `${meta.compressedBytes.toLocaleString('en-US')}; the chunk is truncated or misread, so it is not decoded.`,
     );
   }
-  // Allocation guard — bound the node's declared count by its compressed
-  // bytes, at a floor derived from the record length rather than a flat byte,
-  // and by the practical node ceiling BEFORE sizing the output buffer below.
-  const pointCount = validateDeclaredPointCount(
-    meta.pointCount,
-    chunk.byteLength,
-    compressedBytesPerPointFloor(meta.pointRecordLength),
-    'COPC node',
-  );
+  // Checks before the output buffer below is sized. The bytes give no ratio to
+  // hold the count to, so the count is bounded by the limits that follow; the
+  // chunk itself must at least hold its first record and its layer sizes.
+  const pointCount = meta.pointCount;
+  assertCountIsInteger(pointCount, 'COPC node');
+  const leastBytes = minLazChunkBytes(meta.pointDataRecordFormat, meta.pointRecordLength);
+  if (pointCount > 0 && chunk.byteLength < leastBytes) {
+    throw new LoadError(
+      'malformed-file',
+      `malformed COPC node: ${pointCount.toLocaleString('en-US')} points are declared for a chunk of ` +
+        `${chunk.byteLength.toLocaleString('en-US')} bytes, and any chunk of this format has at least ` +
+        `${leastBytes.toLocaleString('en-US')}.`,
+    );
+  }
+  assertStoredPointCount(chunk, meta.pointDataRecordFormat, meta.pointRecordLength, pointCount);
   if (pointCount > MAX_NODE_POINTS) {
     throw new LoadError(
       'malformed-file',

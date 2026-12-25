@@ -37,9 +37,11 @@ describe('LAZ decode of a corrupt stream', () => {
         expect((e as LoadError).category).toBe('malformed-file');
         // The message is ours, not an Emscripten address-and-text string, and
         // the raw value that was thrown stays reachable as the cause.
-        expect((e as LoadError).message).toMatch(/^malformed LAZ: decompression failed/);
-        expect((e as LoadError).message).not.toMatch(/Exception catching|^\d+\b/);
-        const cause = (e as LoadError).cause;
+        const { message, cause } = e as LoadError;
+        expect(message).not.toMatch(/Exception catching|^\d+\b/);
+        // Damage can also make the last chunk read on past its end, and nothing is thrown then.
+        if (/^malformed LAZ: the last chunk should hold 8 of the 8 declared points, but it ends sooner/.test(message)) continue;
+        expect(message).toMatch(/^malformed LAZ: decompression failed/);
         expect(typeof cause === 'string' || typeof cause === 'number' || cause instanceof WebAssembly.RuntimeError).toBe(true);
       }
     }

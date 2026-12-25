@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { dropTinyLas, openExpandedPanel, openToolPage, waitForLoadIdle } from './helpers';
+import { dropTinyLas, openClipAdvanced, openExpandedPanel, openToolPage, waitForLoadIdle } from './helpers';
 import { COPC_FIXTURE } from './streamingFixtures';
 
 /**
@@ -69,4 +69,28 @@ test('a scan added beside a clipped one keeps the clip', async ({ page }) => {
   await expect.poll(() => staticLayerCount(page), { timeout: 20_000 }).toBe(2);
   await waitForLoadIdle(page);
   expect((await clipState(page))?.clip?.enabled).toBe(true);
+});
+
+test('a scan added beside others keeps a box the user set and turned off, and refits one that was only fitted', async ({ page }) => {
+  await openExpandedPanel(page, 'work', '.olv-clip-panel');
+  const panel = page.locator('.olv-clip-panel');
+  const bounds = () => panel.locator('.olv-clip-num').evaluateAll((all) => all.map((i) => (i as HTMLInputElement).value));
+  const fitted = await bounds();
+  await dropTinyLas(page);
+  await expect.poll(() => staticLayerCount(page), { timeout: 20_000 }).toBe(2);
+  await waitForLoadIdle(page);
+  await expect.poll(bounds, { timeout: 10_000 }).not.toEqual(fitted);
+
+  await openToolPage(page, 'Clip box');
+  await openClipAdvanced(panel);
+  const x = panel.getByRole('spinbutton', { name: 'X max' });
+  await x.fill('0.625');
+  await x.press('Enter');
+  const own = await bounds();
+  expect(own[1]).toBe('0.625');
+  await dropTinyLas(page);
+  await expect.poll(() => staticLayerCount(page), { timeout: 20_000 }).toBe(3);
+  await waitForLoadIdle(page);
+  expect(await bounds()).toEqual(own);
+  expect((await clipState(page))?.clip ?? null).toBeNull();
 });
