@@ -128,9 +128,11 @@ figures are in [cross-implementation.md](../validation/cross-implementation.md).
   drawn in windows and opened from a web address. Attachments and the comparison
   section have no browser test, and the comparison section was not exercised on
   a real survey from two dates.
-- Read from the file was not tried on a large real scan or on a scan from a
-  remote address. Line of sight was not compared with observations, and the
-  height step search was tested on made grids only.
+- Read from the file was checked on one large scan, a USGS COPC tile of
+  18.8 million points: the 163,801 returns of a 565 m profile match a separate
+  count of the whole file with laspy. It was not tried on a scan from a remote
+  address. Line of sight was not compared with observations, and the height step
+  search was tested on made grids only.
 - The colours of the canopy height tile, the 16-bit alpha of an image layer and
   the lens of a restored view are covered by unit tests, not by a browser test.
 - The GeoTIFF reader is tested on images built by its tests in each supported
