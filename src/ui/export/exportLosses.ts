@@ -90,9 +90,8 @@ export class ExportLosses {
   /** The line a check ends with. */
   checkedLine(report: ConvertReport): string {
     const n = (report.losses ?? []).filter((d) => isMaterial(d) || d.certainty === 'pending').length;
-    return n === 0
-      ? 'Checked. No change that cannot be undone or settled. Nothing was written.'
-      : `Checked. ${n} change${n === 1 ? '' : 's'} cannot be undone or settled. Nothing was written.`;
+    if (n === 0) return 'Checked. No change that cannot be undone or settled. Nothing was written.';
+    return `Checked. ${n} ${n === 1 ? 'change' : 'changes'} cannot be undone or settled. Nothing was written.`;
   }
 
   say(text: string): void {

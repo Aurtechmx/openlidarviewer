@@ -95,7 +95,7 @@
     },
     {
       "id": "public-catalog",
-      "title": "Curated catalog of public COPC and EPT datasets",
+      "title": "Curated catalog of 3 COPC datasets, and a point search of public US COPC tiles",
       "status": "stable",
       "modules": [
         "src/io/catalog",
@@ -491,6 +491,26 @@
       }
     },
     {
+      "id": "terrain-inspection",
+      "title": "Inspect terrain (groups of terrain cells that need a check, saved findings and a height step search)",
+      "status": "preview",
+      "modules": [
+        "src/terrain/inspection",
+        "src/ui/terrainInspectionPanel.ts",
+        "src/ui/terrainInspectionLauncher.ts",
+        "src/app/terrainInspectionWiring.ts",
+        "src/app/sidePanelRoom.ts",
+        "src/render/terrainInspectionGeometry.ts",
+        "src/render/TerrainInspectionOverlay.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/app/actions/analysisActions.ts",
+        "text": "Inspect terrain"
+      },
+      "note": "Method: docs/methods/terrain-inspection.md. Tests: tests/terrainInspectionGroups.test.ts, tests/terrainInspectionWorkerClient.test.ts, tests/terrainInspectionGeometry.test.ts, tests/terrainInspectionWiring.test.ts, tests/terrainInspectionLauncher.test.ts, tests/terrainFindingPackage.test.ts, tests/e2e/terrainInspection.spec.ts, tests/e2e/terrainInspectionStates.spec.ts, tests/e2e/featurePanelsTogether.spec.ts, tests/featureRecordsTogether.test.ts. The height step search has been tested on made grids only. No claim register entry backs it yet."
+    },
+    {
       "id": "checkpoint-comparison",
       "title": "Compare with checkpoints (surveyed checkpoints against the terrain cell heights)",
       "status": "preview",
@@ -511,6 +531,143 @@
       "note": "Method: docs/methods/checkpoints.md. Tests: tests/checkpointAccuracy.test.ts, tests/checkpointTerrain.test.ts, tests/checkpointDialog.test.ts, tests/checkpointWiring.test.ts, tests/checkpointExport.test.ts, tests/independentCheckpointHarness.test.ts, tests/e2e/checkpointFlow.spec.ts. No claim register entry backs it yet."
     },
     {
+      "id": "boundary-analysis",
+      "title": "Analyse by boundary (GeoJSON polygon on a COPC scan, with a summary of the terrain cells inside)",
+      "status": "preview",
+      "modules": [
+        "src/io/analysisBoundary.ts",
+        "src/geo/utmRing.ts",
+        "src/app/importedBoundary.ts",
+        "src/app/boundaryWiring.ts",
+        "src/ui/boundaryDialog.ts",
+        "src/terrain/ground/zoneSummary.ts",
+        "src/terrain/export/zoneSummaryPayload.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/app/actions/analysisActions.ts",
+        "text": "Analyse by boundary"
+      },
+      "note": "Method: docs/methods/boundary-summary.md. Tests: tests/analysisBoundary.test.ts, tests/utmRing.test.ts, tests/verifyBoundaryProj.test.ts, tests/planEdgeIndex.test.ts, tests/zoneSummary.test.ts, tests/boundaryAnalysis.test.ts, tests/boundaryDialog.test.ts, tests/e2e/boundaryAnalysis.spec.ts. No claim register entry backs it yet."
+    },
+    {
+      "id": "repeat-analysis",
+      "title": "Repeat analysis (an area receipt built again from a recipe file and compared with it)",
+      "status": "preview",
+      "modules": [
+        "src/process/analysisRecipe.ts",
+        "src/process/analysisRunRecord.ts",
+        "src/terrain/export/areaReceiptPlan.ts",
+        "src/app/receiptReplayService.ts",
+        "src/app/repeatChecks.ts",
+        "src/app/analysisRecipeRunner.ts",
+        "src/app/repeatAnalysisWiring.ts",
+        "src/ui/repeatAnalysisDialog.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/app/actions/analysisActions.ts",
+        "text": "Repeat analysis"
+      },
+      "note": "Method: docs/methods/repeat-analysis.md. Tests: tests/analysisRecipe.test.ts, tests/analysisRecipeRunner.test.ts, tests/analysisRunRecord.test.ts, tests/repeatAnalysis.test.ts, tests/areaReceipt.test.ts, tests/receiptCheckRead.test.ts, tests/e2e/repeatAnalysis.spec.ts. No claim register entry backs it yet."
+    },
+    {
+      "id": "survey-area-search",
+      "title": "Find surveys for this area (US 3DEP COPC tiles by outline and acquisition date)",
+      "status": "preview",
+      "modules": [
+        "src/geo/polygonRelation.ts",
+        "src/io/catalog/surveyDates.ts",
+        "src/io/catalog/surveyAreaSearch.ts",
+        "src/app/drawnSearchAreas.ts",
+        "src/ui/areaSearch.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/ui/actionNames.ts",
+        "text": "Find surveys for this area"
+      },
+      "note": "Method: docs/methods/survey-area-search.md. Tests: tests/polygonRelation.test.ts, tests/surveyDates.test.ts, tests/surveyAreaSearch.test.ts, tests/drawnSearchAreas.test.ts, tests/areaSearchPanel.test.ts, tests/e2e/surveyAreaSearch.spec.ts. The provider is replaced by local answers in every test. No claim register entry backs it yet."
+    },
+    {
+      "id": "reference-terrain",
+      "title": "Open reference terrain (GeoTIFF or Esri ASCII elevation raster subtracted from the terrain result)",
+      "status": "preview",
+      "modules": [
+        "src/io/referenceGrid.ts",
+        "src/io/asciiGridRead.ts",
+        "src/io/esriPrj.ts",
+        "src/io/float32Limit.ts",
+        "src/io/referenceAsciiWorker.ts",
+        "src/io/referenceAsciiWorkerClient.ts",
+        "src/terrain/change/referenceComparison.ts",
+        "src/terrain/change/currentTerrainGrid.ts",
+        "src/app/referenceTerrainWiring.ts",
+        "src/ui/referenceTerrainDialog.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/app/actions/analysisActions.ts",
+        "text": "Open reference terrain"
+      },
+      "note": "Method: docs/methods/reference-terrain.md. Tests: tests/referenceGrid.test.ts, tests/referenceAsciiWorkerClient.test.ts, tests/referenceComparison.test.ts, tests/esriPrj.test.ts, tests/demPackageRasters.test.ts, tests/demPackageGdal.test.ts, tests/referenceTerrainWiring.test.ts, tests/referenceTerrainDialog.test.ts, tests/e2e/referenceTerrain.spec.ts. No claim register entry backs it yet."
+    },
+    {
+      "id": "local-tile-index",
+      "title": "Local tile index (.vpc): list tiles from their headers and open one",
+      "status": "preview",
+      "modules": [
+        "src/io/vpc.ts",
+        "src/io/vpcTiles.ts",
+        "src/ui/tileIndexDialog.ts",
+        "src/app/tileIndexWiring.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/ui/actionNames.ts",
+        "text": "Open tile index"
+      },
+      "note": "Use and limits: docs/usage.md (Tile index). Tests: tests/vpc.test.ts, tests/vpcTiles.test.ts, tests/tileIndexWiring.test.ts, tests/tileIndexDialog.test.ts, tests/e2e/tileIndex.spec.ts. Counts and bounds are header declarations. No claim register entry backs it yet."
+    },
+    {
+      "id": "landxml-survey-points",
+      "title": "Survey points from LandXML 1.2 (CgPoints as input to Compare with checkpoints)",
+      "status": "preview",
+      "modules": [
+        "src/io/strictXml.ts",
+        "src/validation/landXmlCheckpoints.ts",
+        "src/validation/landXmlFrame.ts",
+        "src/validation/landXmlRecord.ts",
+        "src/ui/surveyPointsInput.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/ui/checkpointDialog.ts",
+        "text": "Or survey points (LandXML)"
+      },
+      "note": "Method: docs/methods/checkpoints.md. Tests: tests/strictXml.test.ts, tests/landXmlCheckpoints.test.ts, tests/landXmlFrame.test.ts, tests/checkpointDialogFlow.test.ts, tests/checkpointWiring.test.ts, tests/e2e/surveyPoints.spec.ts. No claim register entry backs it yet."
+    },
+    {
+      "id": "checkpoint-review",
+      "title": "Review on scan (compared checkpoints listed beside the scan and marked on it)",
+      "status": "preview",
+      "modules": [
+        "src/validation/checkpointReview.ts",
+        "src/render/checkpointMarkerGeometry.ts",
+        "src/render/CheckpointOverlay.ts",
+        "src/ui/pagedRows.ts",
+        "src/ui/checkpointReviewPanel.ts",
+        "src/app/checkpointReview.ts",
+        "src/app/packagePictureHold.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/ui/checkpointDialog.ts",
+        "text": "Review on scan"
+      },
+      "note": "Method: docs/methods/checkpoints.md. Tests: tests/checkpointReview.test.ts, tests/checkpointReviewFlow.test.ts, tests/checkpointReviewPackage.test.ts, tests/checkpointDialogFlow.test.ts, tests/checkpointWiring.test.ts, tests/checkpointLargeCoordinatePrecision.test.ts, tests/e2e/checkpointReview.spec.ts. No claim register entry backs it yet."
+    },
+    {
       "id": "review-packages",
       "title": "Review packages (.olvreview): create, open and verify",
       "status": "preview",
@@ -519,14 +676,39 @@
         "src/ui/reviewPackageDialog.ts",
         "src/ui/reviewPanel.ts",
         "src/app/reviewPackageWiring.ts",
-        "src/app/checkpointSummaryRecord.ts"
+        "src/app/checkpointSummaryRecord.ts",
+        "src/app/terrainFindingRecord.ts",
+        "src/app/zoneSummaryRecord.ts"
       ],
       "claims": [],
       "uiLabel": {
         "file": "src/ui/actionNames.ts",
         "text": "Create review package"
       },
-      "note": "Format and use: docs/usage.md (Review packages). Tests: tests/reviewPackageManifest.test.ts, tests/reviewPackageAssemble.test.ts, tests/reviewPackageRoundTrip.test.ts, tests/reviewPackageOpenFlow.test.ts, tests/reviewPanel.test.ts, tests/analysisRecords.test.ts, tests/reviewPackageAnalysis.test.ts, tests/e2e/reviewRecords.spec.ts. The manifest carries a format version, and a package made by a newer format version is refused. Format 2 adds analysis records; the app writes checkpoint summaries, and reads terrain findings and zone summaries it does not write. No claim register entry backs it yet."
+      "note": "Format and use: docs/usage.md (Review packages). Tests: tests/reviewPackageManifest.test.ts, tests/reviewPackageAssemble.test.ts, tests/reviewPackageRoundTrip.test.ts, tests/reviewPackageOpenFlow.test.ts, tests/reviewPanel.test.ts, tests/analysisRecords.test.ts, tests/reviewPackageAnalysis.test.ts, tests/terrainFindingPackage.test.ts, tests/e2e/reviewRecords.spec.ts. The manifest carries a format version, and a package made by a newer format version is refused. Format 2 adds analysis records; the app writes checkpoint summaries, zone summaries and terrain findings. No claim register entry backs it yet."
+    },
+    {
+      "id": "report-series",
+      "title": "Report series: one PDF with a page for each saved finding and zone summary",
+      "status": "preview",
+      "modules": [
+        "src/terrain/contour/mapSheetSeriesPlan.ts",
+        "src/render/measure/mapSheetPagePainter.ts",
+        "src/render/measure/mapSheetSeriesPdf.ts",
+        "src/render/export/posedCapture.ts",
+        "src/render/export/serialJobs.ts",
+        "src/i18n/deliverables/reportSeries.ts",
+        "src/export/localizeReportSeries.ts",
+        "src/ui/reportSeriesDialog.ts",
+        "src/app/heldZoneSummary.ts",
+        "src/app/reportSeriesWiring.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/ui/actionNames.ts",
+        "text": "Report series (PDF)"
+      },
+      "note": "Use and limits: docs/usage.md (Report series). Tests: tests/mapSheetPagePlan.test.ts, tests/mapSheetSeriesPdf.test.ts, tests/mapSheetLanguages.test.ts, tests/posedCapture.test.ts, tests/reportSeriesDialog.test.ts, tests/reportSeriesWiring.test.ts, tests/e2e/reportSeries.spec.ts. Maps carry the evidence notice of the map sheet; pictures carry no accuracy figure. No claim register entry backs it yet."
     },
     {
       "id": "image-layer-windows",
@@ -592,6 +774,25 @@
         "text": "Information loss (preview)"
       },
       "note": "Use: docs/usage.md (Information loss before a conversion). Tests: tests/lossDetails.test.ts, tests/lossPreflight.test.ts, tests/lossCoverage.test.ts, tests/lossReport.test.ts, tests/batchConverterLosses.test.ts, tests/exportPanelLosses.test.ts, tests/e2e/lossPreflight.spec.ts. The saved list is conversion-losses.json, format olv-conversion-losses, version 1. No claim register entry backs it yet."
+    },
+    {
+      "id": "profile-line-of-sight",
+      "title": "Line of sight along a profile (experimental)",
+      "status": "preview",
+      "modules": [
+        "src/terrain/profileVisibility.ts",
+        "src/app/profileSightline.ts",
+        "src/app/profileSightlineWorker.ts",
+        "src/app/profileSightlineWorkerClient.ts",
+        "src/render/measure/profileSightlineDisplay.ts",
+        "src/ui/profileSightlineForm.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/ui/ProfileWorkbench.ts",
+        "text": "Line of sight (experimental)"
+      },
+      "note": "Experimental. Method: docs/methods/profile-line-of-sight.md. Tests: tests/profileVisibility.test.ts, tests/profileSightline.test.ts, tests/profileSightlineDisplay.test.ts, tests/profileSightlineForm.test.ts, tests/profileSightlineWorkbench.test.ts, tests/profileSightlineWorkerClient.test.ts. Straight line over one height per grid cell; Earth curvature, refraction and detail smaller than a cell are left out. No accuracy is stated and no claim register entry backs it."
     }
   ]
 }

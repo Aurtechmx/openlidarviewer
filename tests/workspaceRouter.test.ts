@@ -148,6 +148,21 @@ describe('workspaceRouter', () => {
     expect(t.title().tabIndex).toBe(-1);
   });
 
+  it('shows the page and leaves the focus in an open modal dialog', async () => {
+    const t = await make();
+    const dialog = new FakeEl('div');
+    dialog.setAttribute('aria-modal', 'true');
+    const cancel = new FakeEl('button');
+    dialog.append(cancel);
+    const doc = document as unknown as { activeElement?: unknown };
+    doc.activeElement = cancel;
+    try {
+      t.router.navigate({ mode: 'work', page: 'measure' }, true);
+      expect(t.router.route()).toEqual({ mode: 'work', page: 'measure' });
+      expect(t.title().focused).toBe(false);
+    } finally { delete doc.activeElement; }
+  });
+
   it('falls back to home while the page panel is hidden by its owner or not mounted', async () => {
     const t = await make();
     t.measure.classList.add('olv-hidden');

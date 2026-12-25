@@ -9,6 +9,8 @@
  *
  * No DOM. Returns the archive as a Blob.
  */
+import { ANALYSIS_KIND_LABEL } from './analysisText';
+import type { AnalysisKind } from './analysisRecords';
 import { crc32, zipStoreParts, ZIP_MAX_TOTAL_BYTES } from '../convert/zipStore';
 import { unsafeEntryName } from '../export/safeText';
 import { sha256OfBytes } from '../io/heavy/sha256OfBytes';
@@ -172,9 +174,27 @@ export async function buildReviewPackage(
 /** Most groups of left-out records named in a format 1 copy; the rest are counted. */
 const OMITTED_NAMED = 10;
 
+/** Remove the terrain data of each note `drop` accepts from a parsed session file. Returns whether any was removed. */
+export function dropTerrainFindings(session: Record<string, unknown>, drop: (annotationId: string) => boolean): boolean {
+  let dropped = false;
+  for (const a of Array.isArray(session.annotations) ? (session.annotations as Array<Record<string, unknown> | null>) : []) {
+    if (typeof a !== 'object' || a === null || !Object.hasOwn(a, 'terrainFinding') || !drop(String(a.id))) continue;
+    delete a.terrainFinding;
+    dropped = true;
+  }
+  return dropped;
+}
+
+/** The packaged session without terrain data, or the same file when it holds none. */
+function plainSession(file: PackageFile): PackageFile {
+  const session = JSON.parse(new TextDecoder().decode(file.bytes)) as Record<string, unknown>;
+  return dropTerrainFindings(session, () => true) ? { ...file, bytes: new TextEncoder().encode(JSON.stringify(session)) } : file;
+}
+
 /**
  * `input` without its analysis records, for an OLV that reads format 1 only.
- * The project details of the copy list what it leaves out.
+ * Its session holds no terrain data either. The project details of the copy
+ * list what it leaves out.
  */
 export function formatOneCopy(input: ReviewPackageInput): { readonly input: ReviewPackageInput; readonly omitted: readonly string[] } {
   const { analysisRecords = [], ...rest } = input;
@@ -182,19 +202,19 @@ export function formatOneCopy(input: ReviewPackageInput): { readonly input: Revi
   const groups = new Map<string, { kind: string; sourceId: string; n: number }>();
   for (const r of analysisRecords) {
     const key = JSON.stringify([r.kind, r.sourceId]);
-    const g = groups.get(key) ?? { kind: r.kind.replace(/-/g, ' '), sourceId: r.sourceId, n: 0 };
+    const g = groups.get(key) ?? { kind: ANALYSIS_KIND_LABEL[r.kind as AnalysisKind], sourceId: r.sourceId, n: 0 };
     g.n++;
     groups.set(key, g);
   }
   const omitted = [...groups.values()].map(({ kind, sourceId, n }) => {
-    const what = n === 1 ? kind[0]!.toUpperCase() + kind.slice(1) : `${n} ${kind.replace(/y$/, 'ie')}s`;
+    const what = n === 1 ? kind : `${n} ${kind.toLowerCase().replace(/y$/, 'ie')}s`;
     return `${what} (${nameOf.get(sourceId) ?? sourceId})`;
   });
   const more = omitted.length - OMITTED_NAMED;
   const text = omitted.slice(0, OMITTED_NAMED).join(', ') + (more > 0 ? ` and ${more} more` : '');
   // A project detail holds at most 2,000 characters.
   return {
-    input: { ...rest, files: input.files.filter((f) => f.type !== 'analysis'), project: omitted.length > 0 ? { ...input.project, 'Not in this copy': text.slice(0, 2000) } : input.project },
+    input: { ...rest, files: input.files.filter((f) => f.type !== 'analysis').map((f) => (f.type === 'session' ? plainSession(f) : f)), project: omitted.length > 0 ? { ...input.project, 'Not in this copy': text.slice(0, 2000) } : input.project },
     omitted,
   };
 }

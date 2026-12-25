@@ -50,6 +50,25 @@ describe('close scan guard', () => {
     expect(t.close).not.toHaveBeenCalled();
   });
 
+  it('asks the caller once more after the prompt, and keeps the scan when it says no', async () => {
+    const order: string[] = [];
+    const t = setup({ measurements: 1 }, 'confirm');
+    t.confirm.mockImplementation(async () => { order.push('prompt'); return 'confirm'; });
+    expect(await t.guard(async () => { order.push('check'); return false; })).toBe(false);
+    expect(order).toEqual(['prompt', 'check']);
+    expect(t.close).not.toHaveBeenCalled();
+    expect(await t.guard(async () => true)).toBe(true);
+    expect(t.close).toHaveBeenCalledTimes(1);
+    // Nothing to lose: no prompt, and the check still decides.
+    const quiet = setup({});
+    expect(await quiet.guard(async () => false)).toBe(false);
+    expect(quiet.close).not.toHaveBeenCalled();
+    // A declined prompt asks nothing.
+    const still = vi.fn(async () => true);
+    expect(await setup({ measurements: 1 }, 'cancel').guard(still)).toBe(false);
+    expect(still).not.toHaveBeenCalled();
+  });
+
   it('leaves everything untouched on cancel', async () => {
     const t = setup({ measurements: 1 }, 'cancel');
     expect(await t.guard()).toBe(false);

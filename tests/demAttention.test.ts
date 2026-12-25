@@ -13,6 +13,7 @@ import { describe, it, expect } from 'vitest';
 import { attentionExpectedJson } from './support/demOracleFixtures';
 import { extractEntry } from './helpers/zipReader';
 import { DEM_PKG_OPTS, decodeBands, demResultFor } from './helpers/demPackageFixture';
+import { inspectionOf } from './helpers/terrainInspection';
 import { buildDemPackage } from '../src/terrain/export/demPackage';
 import {
   ATTENTION_PARAMS,
@@ -431,6 +432,77 @@ describe('terrain_attention.tif in the DEM package', () => {
     const again = buildDemPackage(resultFor(oracleGrid()), ON);
     expect(sha256Hex(extractEntry(again, 'terrain_attention.tif')!)).toBe(sha256Hex(extractEntry(def, 'terrain_attention.tif')!));
     expect(text(again, 'terrain-dtm.tif.olv-passport.json')).toBe(text(def, 'terrain-dtm.tif.olv-passport.json'));
+  });
+});
+
+// ── the terrain inspection shows what the package writes ────────────────────
+
+describe('the inspection and the exported attention raster', () => {
+  /** Compares both bands at every cell and returns how many cells the DEM writes a height for. */
+  function sameBands(result: ReturnType<typeof resultFor>, opts: Partial<Parameters<typeof buildDemPackage>[1]> = {}): { valid: number; shown: ReturnType<typeof inspectionOf> } {
+    const o = { ...PKG_OPTS, ...opts, attention: true };
+    const [lv, rs] = decodeByteBands(extractEntry(buildDemPackage(result, o), 'terrain_attention.tif')!);
+    const shown = inspectionOf(result, o, o.sensitivityGrids ?? null);
+    let valid = 0;
+    for (let i = 0; i < shown.mask.length; i++) {
+      if (shown.mask[i] === 0) {
+        expect([lv[i], rs[i]], `cell ${i} has no height`).toEqual([ATTENTION_NO_DATA, ATTENTION_NO_DATA]);
+        continue;
+      }
+      valid++;
+      if (lv[i] !== shown.level[i] || rs[i] !== shown.reason[i]) {
+        expect([shown.level[i], shown.reason[i]], `cell ${i}`).toEqual([lv[i], rs[i]]);
+      }
+    }
+    return { valid, shown };
+  }
+  const g = oracleGrid();
+
+  it('agree at every valid cell without sensitivity, with a cell that has no height', () => {
+    const { valid, shown } = sameBands(resultFor(g));
+    expect(valid).toBe(N - 1);
+    expect(shown.sensitivityIncluded).toBe(false);
+    expect(shown.counts).toMatchObject({ measured: 18, interpolated: 5, missing: 1, sampled: 18, reconstructed: 17, unsampled: 0, stride: 1, unresolved: 0 });
+    expect(shown.counts.levels.reduce((a, b) => a + b, 0)).toBe(N - 1);
+  });
+
+  it('agree at every valid cell with sensitivity', () => {
+    const { shown } = sameBands(resultFor(g), { sensitivityGrids: members(g, 0.5) });
+    expect(shown.sensitivityIncluded).toBe(true);
+    expect(Array.from(shown.reason)).toContain(RC.MODEL_SENSITIVITY);
+  });
+
+  it('agree when the vertical unit is unresolved, with neither vertical input scored', () => {
+    const r = { ...resultFor(g), verticalScaleResolved: false } as ReturnType<typeof resultFor>;
+    const { shown } = sameBands(r, { sensitivityGrids: members(g, 0.5) });
+    expect(Array.from(shown.reason)).not.toContain(RC.MODEL_SENSITIVITY);
+    expect(Array.from(shown.reason)).not.toContain(RC.RECONSTRUCTION_RESIDUAL);
+  });
+
+  it.each([
+    ['feet', 0.3048, { linearUnit: 'foot', verticalUnitToMetres: 0.3048 }],
+    ['US survey feet', 1200 / 3937, { linearUnit: 'us-survey-foot', verticalUnitToMetres: 1200 / 3937 }],
+    ['a unit known by its factor', 1, { linearUnit: 'unknown', horizontalUnitToMetres: 0.01 }],
+    ['degrees', 1, { isGeographic: true, worldOrigin: { x: -120, y: 45 } }],
+    ['no survey position', 1, { worldOrigin: undefined }],
+  ] as const)('agree on a grid in %s', (_name, unit, opts) => {
+    const uneven = grid((c, r) => 100 + 0.17 * c * r + (c > 2 ? 0.4 : 0));
+    sameBands(resultFor(uneven, unit), { ...opts, sensitivityGrids: members(uneven, 0.2) });
+  });
+
+  it('agree above the residual sample limit, where skipped cells have no level', () => {
+    const { valid, shown } = sameBands(resultFor(grid((c) => (c < 300 ? 100 : 101), 600, 500)));
+    expect(valid).toBe(300_000);
+    expect(shown.counts).toMatchObject({ measured: 300_000, sampled: 150_000, reconstructed: 150_000, unsampled: 150_000, stride: 2, unresolved: 150_000 });
+    expect(shown.level[1]).toBe(ATTENTION_NO_DATA);
+    expect(shown.labels[1]).toBe(0);
+  });
+
+  it('leave the grid as it was', () => {
+    const r = resultFor(g);
+    const before = structuredClone(r.dtm);
+    inspectionOf(r, PKG_OPTS, members(g, 0.5));
+    expect(r.dtm).toEqual(before);
   });
 });
 

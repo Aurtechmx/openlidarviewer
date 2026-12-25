@@ -11,20 +11,34 @@ import type { CheckpointDialogInput } from '../src/ui/checkpointDialog';
 
 const dialogs = vi.hoisted(() => [] as unknown[]);
 vi.mock('../src/ui/checkpointDialog', () => ({ openCheckpointDialog: (d: unknown) => { dialogs.push(d); } }));
+const reviews = vi.hoisted(() => ({ shown: [] as unknown[], ended: 0, reopen: false }));
+vi.mock('../src/app/checkpointReview', () => ({
+  showCheckpointReview: (d: unknown) => { reviews.shown.push(d); return () => {}; },
+  endCheckpointReview: () => { reviews.ended++; },
+  reopenCheckpointSettings: () => reviews.reopen,
+}));
 const downloads = vi.hoisted(() => [] as Array<{ blob: Blob; name: string }>);
 vi.mock('../src/io/download', () => ({ triggerDownload: (blob: Blob, name: string) => downloads.push({ blob, name }) }));
 
+import { announceTerrainSurfaces, restateLabRuns } from '../src/app/results/resultSignals';
 import { checkpointInputOf, openCheckpointCheck, type CheckpointShell, type CheckpointTerrainInput, type TerrainResultPanel } from '../src/app/checkpointWiring';
 import type { AnalyseContoursResult } from '../src/terrain/contour/analyseContours';
 import type { CheckpointRow } from '../src/validation/checkpointCsv';
 import { heldCheckpointComparison } from '../src/app/heldCheckpointComparison';
+import type { CheckpointReviewInput } from '../src/app/checkpointReview';
 import { exportDigests } from '../src/science/exportDigestRecord';
 import { readZipDirectory, readZipEntry } from '../src/io/zipRead';
 import type { CheckpointSummaryRecord } from '../src/validation/checkpointExport';
+import { checkpointSummaryOffer } from '../src/app/checkpointSummaryRecord';
+import { readLandXml } from '../src/validation/landXmlCheckpoints';
+import { declaredFrame, surveyCheckpointRows } from '../src/validation/landXmlFrame';
+import type { SurveySource } from '../src/validation/landXmlRecord';
+import { landXml, xmlBytes } from './helpers/landXml';
 
 beforeEach(() => {
   dialogs.length = 0;
   downloads.length = 0;
+  Object.assign(reviews, { shown: [], ended: 0, reopen: false });
 });
 
 /** A 2 × 2 terrain of 10 m cells, heights 0, 1, 2, 3 above the world origin. */
@@ -338,6 +352,25 @@ describe('a new terrain analysis on the same scan', () => {
     expect(heldCheckpointComparison()).toBeNull();
   });
 
+  it('tells a dialog that a second scan was opened beside the compared one, though the panel said nothing', () => {
+    const t = panel();
+    const surface = {};
+    const seen: Array<boolean> = [];
+    let surfaces = { held: surface as object | null, current: surface as object | null };
+    announceTerrainSurfaces(() => surfaces);
+    const inp = checkpointInputOf(t.p)!;
+    const leave = inp.onResultChange!(() => { seen.push(inp.isStale()); });
+    t.frameChanged();
+    surfaces = { held: surface, current: null };
+    restateLabRuns();
+    expect(seen).toEqual([true]);
+    leave();
+    surfaces = { held: null, current: null };
+    restateLabRuns();
+    expect(seen).toEqual([true]);
+    expect(t.listeners.size).toBe(0);
+  });
+
   it('refuses a ZIP whose terrain is run again while the hash is awaited', async () => {
     const t = panel();
     const c = await compared(t);
@@ -372,5 +405,143 @@ describe('a page served over plain HTTP', () => {
       vi.unstubAllGlobals();
       vi.resetModules();
     }
+  });
+});
+
+describe('checkpoint check: Review on scan', () => {
+  const compared = async (over: Partial<CheckpointTerrainInput> = {}, crs: string | null = 'EPSG:26919') => {
+    await openCheckpointCheck(shellWith(terrain(over, crs)).shell);
+    const d = lastDialog();
+    return { d, shown: d.compare([row('cp1', 300015, 4700005, 51.1)], 0.15, 'unknown') };
+  };
+  const review = () => reviews.shown.at(-1) as CheckpointReviewInput;
+
+  it('hands over the comparison made last, with the grid it was placed on', async () => {
+    const { d, shown } = await compared();
+    const show = d.review!(shown);
+    expect(reviews.shown).toHaveLength(0);
+    show();
+    expect(review().comparison).toBe(shown);
+    expect(review().frame).toEqual({ worldOrigin: { x: 300000, y: 4700000, z: 50 }, originH1: 0, originH2: 0, cellSizeM: 10 });
+    expect([review().unit, review().unplaced, review().isStale()]).toEqual(['m', null, false]);
+  });
+
+  it('refuses an earlier comparison and a changed terrain', async () => {
+    let stale = false;
+    const { d, shown } = await compared({ isStale: () => stale });
+    const next = d.compare([row('cp1', 300005, 4700005, 50)], null, 'unknown');
+    expect(() => d.review!(shown)).toThrow('These results are from an earlier comparison. Press Compare again.');
+    stale = true;
+    expect(() => d.review!(next)).toThrow('The terrain on screen changed since this dialog opened.');
+  });
+
+  it('is out of date once the comparison is dropped, and drops it for saves and packages', async () => {
+    const { d, shown } = await compared();
+    d.review!(shown)();
+    expect(heldCheckpointComparison()?.comparison).toBe(shown);
+    d.dropped!();
+    expect(review().isStale()).toBe(true);
+    expect(reviews.ended).toBe(1);
+    expect(heldCheckpointComparison()).toBeNull();
+    expect(() => d.save(shown)).toThrow('These results are from an earlier comparison.');
+  });
+
+  it('draws no markers for a scan that names no coordinate system', async () => {
+    const { d, shown } = await compared({ crsName: null }, null);
+    d.review!(shown)();
+    expect(review().unplaced).toMatch(/^Markers are not drawn: the scan names no coordinate system/);
+    expect(d.assumptions![0]).toBe('The scan names no coordinate system.');
+  });
+
+  it('states that the references are not checked, and a height unit that is not stated', async () => {
+    const { d } = await compared();
+    expect(d.assumptions!.join(' ')).toContain('are not read, so they are not checked. The scan states no vertical reference.');
+    expect(d.assumptions!.at(-1)).toBe('The scan does not state its height unit. Its heights are taken as m.');
+    expect((await compared({ verticalUnitToMetres: 1 })).d.assumptions).toHaveLength(1);
+  });
+
+  it('opens the settings of a review that is open, not a new dialog', async () => {
+    reviews.reopen = true;
+    await openCheckpointCheck(shellWith(terrain()).shell);
+    expect(dialogs).toHaveLength(0);
+  });
+});
+
+describe('checkpoint check: survey points from a LandXML file', () => {
+  const never = new AbortController().signal;
+  const FT = '<Units><Imperial linearUnit="foot" elevationUnit="feet"/></Units>';
+  /** Two points, one in the cell of height 51 and one in the cell of height 50, in international feet. */
+  const FEET = `<CgPoint name="cp1" desc="nail">${4700005 / 0.3048} ${300015 / 0.3048} ${51.1 / 0.3048}</CgPoint><CgPoint name="gcp">${4700005 / 0.3048} ${300005 / 0.3048} ${50 / 0.3048}</CgPoint>`;
+
+  async function sourceOf(xml: string, over: Partial<SurveySource> = {}): Promise<SurveySource> {
+    const r = await readLandXml(xmlBytes(xml), never);
+    if (r.state !== 'ready') throw new Error(JSON.stringify(r));
+    const declared = declaredFrame(r.survey);
+    if ('code' in declared) throw new Error(declared.detail);
+    return { fileName: 'site.xml', fileSha256: 'b'.repeat(64), survey: r.survey, declared, xyUnit: 'ft', zUnit: 'ft', roles: ['independent', 'control'], meaning: 'unknown', ...over };
+  }
+  const rowsOf = (s: SurveySource) => surveyCheckpointRows(s.survey.points, { ...s, unit: 'm' });
+  async function compared(over: Partial<CheckpointTerrainInput> = {}) {
+    const { shell } = shellWith(terrain({ layerId: 'c1', ...over }));
+    await openCheckpointCheck(shell);
+    const d = lastDialog();
+    const source = await sourceOf(landXml(FEET, FT));
+    return { d, source, shown: d.compare(rowsOf(source), 0.15, 'unknown', source) };
+  }
+  const entries = async (blob: Blob) => new Map(await Promise.all((await readZipDirectory(blob)).map(async (e) => [e.name, new TextDecoder().decode(await readZipEntry(blob, e))] as const)));
+
+  it('gives the dialog the frame of the scan and what the scan does not state', async () => {
+    const { d } = await compared();
+    expect(d.survey).toEqual({ scan: { crs: 'EPSG:26919', crsNamed: true, verticalReference: null, unit: 'm' }, notes: ['The scan does not state its height unit. Its heights are taken as m.'] });
+    await openCheckpointCheck(shellWith(terrain({ crsName: null, verticalUnitToMetres: 1 }, null)).shell);
+    expect(lastDialog().survey).toMatchObject({ scan: { crsNamed: false }, notes: ['The scan names no coordinate system.'] });
+  });
+
+  it('reads the terrain under points in feet', async () => {
+    const { shown } = await compared();
+    expect(shown.samples.map((s) => [s.row.id, s.status, s.terrainZ])).toEqual([['cp1', 'returned', 51], ['gcp', 'returned', 50]]);
+    expect(shown.samples[0]!.difference).toBeCloseTo(-0.1, 9);
+    expect(shown.summary).toMatchObject({ eligible: 1, notIndependent: 1, withinTolerance: 1 });
+  });
+
+  it('writes the survey file beside the pair, which has the same bytes as from a table of the same rows', async () => {
+    const { d, shown, source } = await compared();
+    await d.saveVersioned!(shown, never);
+    const table = d.compare(rowsOf(source), 0.15, 'unknown');
+    await d.saveVersioned!(table, never);
+    const [xml, csv] = await Promise.all(downloads.map((x) => entries(x.blob)));
+    expect([...csv!.keys()]).toEqual(['checkpoint-v2.csv', 'summary.json']);
+    expect([...xml!.keys()]).toEqual(['checkpoint-v2.csv', 'summary.json', 'survey-points.json']);
+    expect(xml!.get('checkpoint-v2.csv')).toBe(csv!.get('checkpoint-v2.csv'));
+    const [a, b] = [xml, csv].map((m) => ({ ...(JSON.parse(m!.get('summary.json')!) as CheckpointSummaryRecord), sourceId: '' }));
+    expect(a).toEqual(b);
+    expect(JSON.parse(xml!.get('survey-points.json')!)).toMatchObject({
+      fileName: 'site.xml', declaredByFile: { linearUnit: 'foot', elevationUnit: 'feet' }, confirmedByOperator: { horizontalSystem: { name: 'EPSG:26919' }, xyUnit: 'ft', zUnit: 'ft' },
+      conversion: { unit: 'm', xyFactor: 0.3048, zFactor: 0.3048 }, points: [{ point: 1, name: 'cp1', description: 'nail', role: 'independent' }, { point: 2, name: 'gcp', role: 'control' }],
+    });
+  });
+
+  it('holds the units and the confirmation for a review package, and drops them with the comparison', async () => {
+    const { d, source } = await compared({ analysedBasis: { analysedPointCount: 10, declaredPointCount: 10, coverage: 'full', loadStride: null } });
+    const held = heldCheckpointComparison()!;
+    const NOTE = 'The checkpoints come from a LandXML file with X, Y and heights in ft, converted to m. The operator confirmed its horizontal system and vertical reference as the scan\'s.';
+    expect(held.sourceNote).toBe(NOTE);
+    const offer = checkpointSummaryOffer(held, 'c1');
+    expect(offer.unavailable).toBeNull();
+    expect(offer.record(false).warnings.at(-1)).toBe(NOTE);
+    expect(offer.lines(false)).toContain(NOTE);
+    expect(JSON.stringify(offer.record(true))).not.toMatch(/cp1|nail|site\.xml/);
+    d.compare(rowsOf(source), 0.15, 'unknown');
+    expect(heldCheckpointComparison()!.sourceNote).toBeUndefined();
+  });
+
+  it('hands the points to the review as points', async () => {
+    const { d, shown, source } = await compared();
+    d.review!(shown)();
+    const input = reviews.shown.at(-1) as CheckpointReviewInput;
+    expect(input).toMatchObject({ comparison: shown, rowName: 'Point', unplaced: null });
+    expect(input.about).toContain('converted to m');
+    d.review!(d.compare(rowsOf(source), 0.15, 'unknown'))();
+    expect(reviews.shown.at(-1)).not.toHaveProperty('rowName');
   });
 });

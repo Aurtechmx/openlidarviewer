@@ -3,6 +3,7 @@
  * first, then Spanish, Portuguese, French and German, with where it came from.
  */
 import { MAP_SHEET_TEXT } from '../../src/i18n/deliverables/mapSheet';
+import { REPORT_SERIES_TEXT } from '../../src/i18n/deliverables/reportSeries';
 import { PROFILE_SHEET_TEXT } from '../../src/i18n/deliverables/profileSheet';
 import { TERRAIN_REPORT_TEXT, CRS_SOURCE_FROM } from '../../src/i18n/deliverables/terrainReport';
 import { DRAINAGE_SHEET_ROWS } from '../../src/i18n/deliverables/drainageSheet';
@@ -43,6 +44,7 @@ function fromLanguages(catalog: string, byLang: Readonly<Record<string, Readonly
 export function exportCatalogRows(): CatalogRow[] {
   return [
     ...fromTuples('mapSheet', MAP_SHEET_TEXT as unknown as Record<string, Tuple>),
+    ...fromTuples('reportSeries', REPORT_SERIES_TEXT as unknown as Record<string, Tuple>),
     ...fromTuples('profileSheet', PROFILE_SHEET_TEXT as unknown as Record<string, Tuple>),
     ...fromTuples('terrainReport', TERRAIN_REPORT_TEXT as unknown as Record<string, Tuple>),
     ...fromTuples('terrainReport.crsSource', CRS_SOURCE_FROM as unknown as Record<string, Tuple>),

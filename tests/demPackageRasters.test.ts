@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { GEOKEY, readGeoTiff } from './helpers/geoTiffReader';
 import { buildNyPackages, readmeSurfaceDigest, type NyPackage } from './helpers/nyDemPackages';
 import { demSurfaceDigest, DEM_SURFACE_DIGEST_VERSION } from '../src/terrain/export/demSurfaceDigest';
+import { deliveredHeight, readBack, roundTripPackages } from './helpers/referenceRoundTrip';
 
 const PACKAGES = buildNyPackages();
 const byName = (name: string): NyPackage => PACKAGES.find((p) => p.name === name)!;
@@ -46,6 +47,42 @@ describe('DEM package rasters, read without GDAL', () => {
       });
     }
   }
+});
+
+describe('DEM package rasters, read back by the reference terrain reader', () => {
+  for (const pkg of roundTripPackages()) {
+    for (const ext of ['tif', 'asc'] as const) {
+      it(`${pkg.name} ${ext}: placement, holes, heights and no difference from the terrain`, async () => {
+        const { grid, difference } = await readBack(pkg, ext);
+        expect([grid.originX, grid.originY, grid.cellSize, grid.cols, grid.rows]).toEqual([pkg.originX, pkg.originY, pkg.cellSize, pkg.cols, pkg.rows]);
+        expect([grid.context.epsg, grid.context.verticalEpsg, grid.context.verticalUnitToMetres]).toEqual([pkg.epsg, pkg.verticalEpsg, 1]);
+        // Float32 holds the rounded height exactly; text holds it to half the last decimal written.
+        const allowed = ext === 'tif' ? 0 : 0.0005 + 1e-9;
+        for (let i = 0; i < pkg.cols * pkg.rows; i++) {
+          const h = deliveredHeight(pkg, i);
+          expect(grid.valid[i], `cell ${i}`).toBe(h === null ? 0 : 1);
+          if (h !== null) expect(Math.abs(grid.heights[i]! - Math.fround(h)), `cell ${i}`).toBeLessThanOrEqual(ext === 'tif' ? allowed : allowed + Math.abs(h - Math.fround(h)));
+        }
+        const covered = pkg.support.filter((c) => c !== 0).length;
+        expect(difference).toMatchObject({ cells: pkg.cols * pkg.rows, compared: covered, missingInTerrain: 0, missingInReference: 0 });
+        expect(difference.all.largestAbsolute!).toBeLessThanOrEqual(ext === 'tif' ? 4e-5 : 0.0005 + 4e-5);
+      });
+    }
+  }
+
+  it('a height above ground has no vertical reference, so it is not compared', async () => {
+    await expect(readBack(roundTripPackages()[0]!, 'tif', { product: 'chm' })).rejects.toThrow(/does not state the vertical reference/);
+  });
+
+  it('a part of the file reads the same heights at its own corner', async () => {
+    const pkg = roundTripPackages().find((p) => p.name === 'cropped edge')!;
+    const whole = (await readBack(pkg, 'tif')).grid;
+    const part = (await readBack(pkg, 'tif', { window: { col: 1, row: 0, width: pkg.cols - 1, height: 2 } })).grid;
+    expect([part.originX, part.originY]).toEqual([pkg.originX + pkg.cellSize, pkg.originY + (pkg.rows - 2) * pkg.cellSize]);
+    for (let r = 0; r < part.rows; r++) {
+      for (let c = 0; c < part.cols; c++) expect(part.heights[r * part.cols + c]).toBe(whole.heights[(r + pkg.rows - 2) * whole.cols + c + 1]);
+    }
+  });
 });
 
 describe('README surface digest identifies the delivered DTM', () => {

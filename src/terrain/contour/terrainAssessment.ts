@@ -56,7 +56,7 @@
 import type { AnalyseContoursResult } from './analyseContours';
 import { sourceStepCap, sourceStepNote } from '../../io/sourceCoordinateStep';
 import { groundDensityText } from '../quality/demAccuracyStandards';
-import { analysedEveryPointRead, isSampledBasis, type AnalysedBasis } from '../export/analysedBasis';
+import { analysedEveryPointRead, areaWords, isSampledBasis, type AnalysedBasis } from '../export/analysedBasis';
 
 /**
  * What the assessment says of a surface built from the resident nodes of a
@@ -214,7 +214,8 @@ export function scanScopeOf(basis: AnalysedBasis | null | undefined): string | n
   if (basis?.coverage === 'partial' && !basis.area) return analysedEveryPointRead(basis) ? 'truncated file' : 'truncated file, analysis sample';
   const analysisSample = basis?.coverage === 'full' && isSampledBasis(basis);
   if (basis?.coverage !== 'sampled' && !analysisSample) return null;
-  return basis?.area ? 'drawn area' : analysisSample ? 'full load, analysis sample' : 'display sample';
+  if (basis?.area) return areaWords('drawn area', basis.area.imported !== undefined);
+  return analysisSample ? 'full load, analysis sample' : 'display sample';
 }
 
 /** Band a metric where a HIGHER value is better into good/fair/poor. NaN → 'poor'. */

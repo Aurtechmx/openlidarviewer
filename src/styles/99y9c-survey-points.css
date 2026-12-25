@@ -1,0 +1,13 @@
+/* Survey points in the checkpoint dialog: the declared facts, the frame confirmation and the role controls. */
+.olv-review-dialog-notes, .olv-survey-points { display: flex; flex-direction: column; gap: var(--space-md); }
+.olv-survey-facts { margin: 0; padding-left: var(--space-lg); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.olv-survey-confirm { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: var(--space-sm); }
+.olv-survey-confirm select, .olv-survey-assign select { width: 100%; min-width: 0; }
+.olv-survey-assign { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-sm); }
+.olv-survey-assign .olv-review-dialog-field { flex: 1 1 12rem; }
+.olv-survey-points td { overflow-wrap: anywhere; }
+.olv-survey-points .olv-survey-values { white-space: pre; }
+.olv-survey-points td select { min-width: 9.5rem; }
+@media (pointer: coarse) {
+  .olv-survey-points td input[type="checkbox"] { width: 1.5rem; height: 1.5rem; }
+}

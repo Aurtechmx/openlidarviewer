@@ -46,6 +46,17 @@ describe('overlayRegistry', () => {
     expect(reg.snapshot()).toEqual({ contours: false });
   });
 
+  it('leaves an overlay a session does not bring back out of the saved session, and still lists it', () => {
+    const reg = createOverlayRegistry();
+    const a = owner('contours');
+    const b = owner('checkpoints');
+    a.state.available = b.state.available = true;
+    reg.register(a.entry);
+    reg.register({ ...b.entry, saved: false });
+    expect(reg.available().map((e) => e.id)).toEqual(['contours', 'checkpoints']);
+    expect(reg.snapshot()).toEqual({ contours: true });
+  });
+
   it('unregister removes the row and notifies', () => {
     const reg = createOverlayRegistry();
     const a = owner('flow');

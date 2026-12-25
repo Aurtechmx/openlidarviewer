@@ -9,6 +9,10 @@ import {
   MAP_PAGE, flowBlocks, largerMapOrientation, leastColumnHeight, mapArea, planMapPage, type MapPagePlan, type PlanBlock,
 } from '../src/terrain/contour/mapSheetPagePlan';
 import { conventionalScaleDenominator, mapScaleRatio, ptPerWorldAtScale } from '../src/terrain/contour/mapSheetLayout';
+import {
+  SERIES_DEFAULT_BUDGET, estimateSeriesBytes, padExtent, planSeries, requiredDenominator,
+  type SeriesItemFacts, type SeriesPlan, type SeriesPlanOutcome, type SeriesPlanSpec,
+} from '../src/terrain/contour/mapSheetSeriesPlan';
 
 const PAPER = { letter: [612, 792], a4: [595.28, 841.89], a3: [841.89, 1190.55] } as const;
 const MM = 25.4 / 72;
@@ -232,5 +236,91 @@ describe('column flow', () => {
     const h = leastColumnHeight(blocks, 2, 200, 1);
     expect(flowBlocks(blocks, [{ x: 0, y: 0, w: 200, h }, { x: 220, y: 0, w: 200, h }], 1)).not.toBeNull();
     expect(flowBlocks(blocks, [{ x: 0, y: 0, w: 200, h: h - 1 }, { x: 220, y: 0, w: 200, h: h - 1 }], 1)).toBeNull();
+  });
+});
+
+describe('the pages of a report series', () => {
+  /** A 200 mm by 100 mm printable frame, in points. */
+  const FRAME = { w: (200 / 25.4) * 72, h: (100 / 25.4) * 72 };
+  const facts = (id: string, over: Partial<SeriesItemFacts> = {}): SeriesItemFacts => ({
+    id, title: `Finding ${id}`, display: 'plan', source: 'site.laz', frame: 'verified', extent: { w: 40, h: 20 }, coverage: 'Every point was read.', ...over,
+  });
+  const plan = (selected: string[], over: Partial<SeriesPlanSpec> = {}): SeriesPlanOutcome => planSeries({
+    selected, held: ['a', 'b', 'c'].map((id) => facts(id)), printable: FRAME, policy: { kind: 'each' }, rasterPx: { w: 1200, h: 600 }, budgetBytes: SERIES_DEFAULT_BUDGET, annexPagesOf: () => 0, methodPages: 0, ...over,
+  });
+  const ok = (o: SeriesPlanOutcome): SeriesPlan => { if (!o.ok) throw new Error(o.problems.map((p) => p.message).join(' ')); return o.plan; };
+  const codes = (o: SeriesPlanOutcome): string[] => (o.ok ? [] : o.problems.map((p) => `${p.id}:${p.code}`));
+
+  it('puts three findings on three pages in the chosen order', () => {
+    const p = ok(plan(['c', 'a', 'b']));
+    expect(p.items.map((i) => i.id)).toEqual(['c', 'a', 'b']);
+    expect(p.pages).toEqual([1, 2, 3].map((number, item) => ({ number, total: 3, kind: 'item', item, part: 1, of: 1 })));
+  });
+
+  it('adds annex pages after every item page and counts them in each total', () => {
+    const p = ok(plan(['a', 'b', 'c'], { annexPagesOf: (id) => (id === 'b' ? 2 : 0), methodPages: 1 }));
+    expect(p.pages.map((q) => [q.number, q.kind, q.item, q.part, q.of])).toEqual([
+      [1, 'item', 0, 1, 1], [2, 'item', 1, 1, 1], [3, 'item', 2, 1, 1], [4, 'annex', 1, 1, 2], [5, 'annex', 1, 2, 2], [6, 'method', null, 1, 1],
+    ]);
+    expect(new Set(p.pages.map((q) => q.total))).toEqual(new Set([6]));
+    expect(p.items.map((i) => i.annexPage)).toEqual([null, 4, null]);
+  });
+
+  it('needs at least 1:1,000 for 200 m by 100 m in a 200 mm by 100 mm frame', () => {
+    expect(requiredDenominator({ w: 200, h: 100 }, FRAME)).toBeCloseTo(1000, 6);
+    expect(ok(plan(['a'], { held: [facts('a', { extent: { w: 200, h: 100 } })] })).items[0]!.denominator).toBe(1000);
+    // The larger of the two ratios rules, and the result is rounded up, never down.
+    expect(requiredDenominator({ w: 100, h: 101 }, FRAME)).toBeCloseTo(1010, 6);
+    expect(ok(plan(['a'], { held: [facts('a', { extent: { w: 100, h: 101 } })] })).items[0]!.denominator).toBe(1100);
+  });
+
+  it('pads an extent on every side and widens a point to the smallest window', () => {
+    expect(padExtent({ minX: 0, minY: 0, maxX: 100, maxY: 50 }, 20)).toEqual({ minX: -10, minY: -10, maxX: 110, maxY: 60 });
+    expect(padExtent({ minX: 5, minY: 5, maxX: 5, maxY: 5 }, 40)).toEqual({ minX: -15, minY: -15, maxX: 25, maxY: 25 });
+  });
+
+  it('takes the largest scale any map needs as the common one', () => {
+    const held = [facts('a', { extent: { w: 40, h: 20 } }), facts('b', { extent: { w: 410, h: 20 } }), facts('v', { display: 'view', extent: null, frame: 'unverified' })];
+    const p = ok(plan(['a', 'b', 'v'], { held, policy: { kind: 'common' } }));
+    expect(p.items.map((i) => i.denominator)).toEqual([2100, 2100, null]);
+    expect(p.exceptions).toEqual([]);
+  });
+
+  it('names the maps a set scale would crop, prints them at the scale they need, and offers one that fits all', () => {
+    const held = [facts('a', { extent: { w: 40, h: 20 } }), facts('b', { extent: { w: 410, h: 20 } })];
+    const p = ok(plan(['a', 'b'], { held, policy: { kind: 'fixed', denominator: 500 } }));
+    expect(p.items.map((i) => i.denominator)).toEqual([500, 2100]);
+    expect(p.exceptions).toEqual([{ id: 'b', title: 'Finding b', denominator: 2100 }]);
+    expect(p.revisedDenominator).toBe(2100);
+    expect(codes(plan(['a'], { held, policy: { kind: 'fixed', denominator: Number.NaN } }))).toEqual([':scale.invalid']);
+  });
+
+  it('lists what each page must state', () => {
+    const held = [facts('a', { extent: { w: 40, h: 20 } }), facts('b', { extent: { w: 410, h: 20 } }), facts('v', { display: 'view', extent: null })];
+    const p = ok(plan(['a', 'b', 'v'], { held, policy: { kind: 'fixed', denominator: 500 }, annexPagesOf: (id) => (id === 'v' ? 1 : 0) }));
+    expect(p.items.map((i) => i.disclosures)).toEqual([['evidence', 'coverage'], ['evidence', 'coverage', 'scale-exception'], ['evidence', 'coverage', 'unscaled', 'annex']]);
+  });
+
+  it('lists every entry that cannot have a page', () => {
+    expect(codes(plan([]))).toEqual([':selection.empty']);
+    expect(codes(plan(['a', 'gone', 'a']))).toEqual(['gone:item.missing', 'a:item.duplicate']);
+    const held = [
+      facts('t', { title: '  ' }), facts('s', { source: null }), facts('f', { frame: 'unverified' }), facts('e', { extent: null }),
+      facts('n', { extent: { w: Number.NaN, h: 1 } }), facts('c', { coverage: null }),
+    ];
+    expect(codes(plan(['t', 's', 'f', 'e', 'n', 'c'], { held }))).toEqual([
+      't:title.missing', 's:source.missing', 'f:frame.unsupported', 'e:extent.missing', 'n:extent.missing', 'c:coverage.incomplete',
+    ]);
+  });
+
+  it('stops at 50 items, and sooner when the memory estimate is over the budget', () => {
+    const held = Array.from({ length: 51 }, (_, i) => facts(`i${i}`));
+    const ids = held.map((h) => h.id);
+    expect(ok(plan(ids.slice(0, 50), { held, budgetBytes: Infinity })).items).toHaveLength(50);
+    expect(codes(plan(ids, { held, budgetBytes: Infinity }))).toEqual([':budget.exceeded']);
+    const o = plan(ids.slice(0, 10), { held, budgetBytes: estimateSeriesBytes(ids.slice(0, 4).map(() => 'plan'), { w: 1200, h: 600 }) });
+    expect(codes(o)).toEqual([':budget.exceeded']);
+    expect(o.ok ? '' : o.problems[0]!.message).toContain('Choose 4 items or fewer');
+    expect(estimateSeriesBytes(['plan', 'plan'], { w: 1200, h: 600 })).toBeGreaterThan(estimateSeriesBytes(['plan'], { w: 1200, h: 600 }));
   });
 });

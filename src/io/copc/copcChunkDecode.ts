@@ -206,6 +206,16 @@ export interface DecodedChunk {
  */
 export interface ChunkDecoder<TMeta = ChunkDecodeMetadata> {
   decode(chunk: ArrayBuffer, meta: TMeta, signal?: AbortSignal): Promise<DecodedChunk>;
+  /**
+   * Set aside the memory one decode needs, under the signal it will be called
+   * with. False when there is no room until another decode ends. A decoder
+   * without this method is limited by the count of concurrent decodes alone.
+   */
+  reserve?(signal: AbortSignal, meta: TMeta): boolean;
+  /** The request behind `signal` is over, whether or not it was decoded. */
+  release?(signal: AbortSignal): void;
+  /** The user asked for the failed nodes again. */
+  retryRequested?(): void;
 }
 
 /**

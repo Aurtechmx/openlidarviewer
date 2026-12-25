@@ -40,10 +40,11 @@ import type { TerrainCoverageMode } from '../terrain/TerrainContracts';
 
 /**
  * How much of the source a simulation's terrain saw: terrain's own modes, plus
- * 'area' for a terrain run over a drawn area. Every point inside the area was
- * read, so it is not a sample, but the run covers only that area.
+ * 'area' for a terrain run over a drawn area and 'boundary-area' for one inside
+ * a boundary from a file. Every point inside the area was read, so it is not a
+ * sample, but the run covers only that area.
  */
-export type SimulationCoverage = TerrainCoverageMode | 'area';
+export type SimulationCoverage = TerrainCoverageMode | 'area' | 'boundary-area';
 
 /** What a simulation read, and what it is entitled to say about it. */
 export interface SimulationInputBasis {
@@ -145,9 +146,9 @@ export function basisLimitations(
       'The terrain behind this run was built from a sample of the source, '
       + 'so cells away from the sampled returns rest on fewer measurements.',
     );
-  } else if (basis.coverage === 'area') {
+  } else if (basis.coverage === 'area' || basis.coverage === 'boundary-area') {
     out.push(
-      'Only the drawn area was analysed, so results describe the ground inside it, '
+      `Only the ${basis.coverage === 'area' ? 'drawn' : 'boundary'} area was analysed, so results describe the ground inside it, `
       + 'not the whole scan.',
     );
   }

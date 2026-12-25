@@ -43,6 +43,8 @@ interface SheetPreviewOptions {
   readonly build: () => Promise<SheetBuild | string>;
   /** Called when `current()` changes, so the dialog can enable or disable Export. */
   readonly onChange?: () => void;
+  /** Called at each change to a setting, before the next build, so a long build of the old settings can be stopped. */
+  readonly onEdit?: () => void;
   /**
    * Called with the reason no page can be shown (a setting to fix, or a build
    * that failed), and with null once a page is shown. The dialog says it beside
@@ -305,6 +307,7 @@ export function createSheetPreview(o: SheetPreviewOptions): SheetPreview {
     if (disposed) return;
     turn++;
     waiting = edited = true;
+    o.onEdit?.();
     set(null);
     pane?.say('Updating the preview…');
     note();

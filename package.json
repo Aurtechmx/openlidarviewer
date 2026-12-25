@@ -81,6 +81,7 @@
     "benchmark:archive-portability": "node scripts/verify-archive-portability.mjs",
     "benchmark:seeds": "vitest run tests/benchmark/seedSensitivity.test.ts --testTimeout=1800000",
     "benchmark:frame:compare": "vitest run tests/benchmark/frameRecord.test.ts",
+    "benchmark:ept-binary-decode": "node scripts/bench-ept-binary-decode.mjs",
     "benchmark:streaming-nav": "STREAMING_NAV_WRITE=1 vitest run tests/benchmark/streamingNav.test.ts --testTimeout=600000",
     "benchmark:profile-section": "PROFILE_SECTION_WRITE=1 vitest run tests/benchmark/profileSection.test.ts --testTimeout=3600000 --reporter=verbose",
     "benchmark:profile-section:gc": "BENCHMARK_FORCE_GC=1 npm run benchmark:profile-section",

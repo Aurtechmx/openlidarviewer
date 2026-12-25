@@ -22,6 +22,7 @@ import type { StreamingSource } from './StreamingSource';
 import type { StreamingNode } from './StreamingNode';
 import type { DecodedChunk } from '../../io/copc/copcChunkDecode';
 import { renderLocalPositions } from '../../model/pointFrames';
+import { streamMarks } from '../../perf/streamMarksHook';
 import type { ColorMode } from '../colorModes';
 import { streamingNodeColors, intensityRangeOf, scalarRangeOf } from './streamingColors';
 // Shared sRGB → linear seam (a leaf module — no Viewer cycle). The recolour
@@ -450,7 +451,7 @@ export class StreamingRenderer {
         // mesh is a distinct object with its own (fade-in) entry.
         this._fades.delete(existing.mesh);
         this._host.endNodeDissolve(fade.mat);
-        this._host.removeStreamingMesh(existing.mesh);
+        this._removeMesh(existing.mesh);
         this._meshes.delete(node.record.id);
         this._visibility.forget(node.record.id);
       } else {
@@ -536,6 +537,17 @@ export class StreamingRenderer {
     // Coarse-LOD display compensation: record this node's resolution and its
     // source's root reference on the material, for the size-graph fold the
     // Viewer applies. Display only — no decoded value is touched.
+    try {
+      this._mount(node, decoded, handle);
+    } catch (err) {
+      // The caller counts the node as not drawn, so nothing of it may stay.
+      this._discard(node.record.id, handle.mesh);
+      throw err;
+    }
+  }
+
+  /** Put a built mesh in the scene and record it. */
+  private _mount(node: StreamingNode, decoded: DecodedChunk, handle: PointMeshHandle): void {
     const lodMaterial = handle.material as unknown as { userData?: Record<string, unknown> };
     lodMaterial.userData ??= {};
     markNodeResolution(lodMaterial.userData, node.record.spacing, this._rootReferenceResolution());
@@ -561,6 +573,31 @@ export class StreamingRenderer {
     // keeps the dither fold at progress 1 (an exact multiplier of 1), so its
     // fade-out later needs no pipeline rebuild.
     if (this._fadeIn) this._startFade(handle.mesh);
+    streamMarks()?.drawable(node, handle.mesh);
+  }
+
+  /** Drop a node's mesh at once, with no fade. A node it does not hold is ignored. */
+  discardNode(node: StreamingNode): void {
+    const entry = this._meshes.get(node.record.id);
+    if (entry) this._discard(node.record.id, entry.mesh);
+  }
+
+  /** Forget a mesh, then take it out of the scene. */
+  private _discard(id: string, mesh: THREE.Mesh): void {
+    this._fades.delete(mesh);
+    this._meshes.delete(id);
+    this._visibility.forget(id);
+    try {
+      this._removeMesh(mesh);
+    } catch (err) {
+      console.error('[streaming] mesh removal', err);
+    }
+  }
+
+  /** Take a mesh out of the scene and free its buffers. */
+  private _removeMesh(mesh: THREE.Mesh): void {
+    streamMarks()?.end(mesh, 'disposal');
+    this._host.removeStreamingMesh(mesh);
   }
 
   /**
@@ -599,7 +636,7 @@ export class StreamingRenderer {
     if (!entry) return;
     if (!this._fadeIn) {
       this._fades.delete(entry.mesh);
-      this._host.removeStreamingMesh(entry.mesh);
+      this._removeMesh(entry.mesh);
       this._meshes.delete(node.record.id);
       this._visibility.forget(node.record.id);
       return;
@@ -675,7 +712,7 @@ export class StreamingRenderer {
     // asking for frames as soon as the map below is empty.
     this._fades.clear();
     for (const entry of this._meshes.values()) {
-      this._host.removeStreamingMesh(entry.mesh);
+      this._removeMesh(entry.mesh);
     }
     this._meshes.clear();
   }
@@ -740,7 +777,7 @@ export class StreamingRenderer {
         if (elapsed >= FADE_MS) {
           this._host.endNodeDissolve(state.mat);
           this._fades.delete(mesh);
-          this._host.removeStreamingMesh(mesh);
+          this._removeMesh(mesh);
           if (state.nodeId) {
             this._meshes.delete(state.nodeId);
             this._visibility.forget(state.nodeId);

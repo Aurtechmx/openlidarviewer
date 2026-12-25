@@ -337,7 +337,9 @@ run that analysed a subsample of a fully loaded scan keeps a grid that reads
 data basis the terrain report states (`src/process/flowTerrainCaveat.ts`). A
 drawn area also keeps a grid that reads `'full'`, but it is not a sample:
 every point inside it was read. The Lab records its coverage as `'area'`
-(partial), and the limitation says only the drawn area was analysed. Terrain
+(partial), and the limitation says only the drawn area was analysed. An area
+whose outline came from a file is recorded as `'boundary-area'` and named a
+boundary area. Terrain
 Access and Flow Pulse therefore state the same basis as the terrain run. The
 basis counts the cells with an elevation as `readableCells` (measured and
 interpolated together); the key `measuredCells` carries the same count for

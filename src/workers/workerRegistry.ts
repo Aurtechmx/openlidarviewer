@@ -65,6 +65,15 @@ export const WORKER_REGISTRY: readonly WorkerDeclaration[] = [
     clientModule: 'src/io/ept/worker/eptLaszipWorkerClient.ts',
   },
   {
+    id: 'eptBinary',
+    workerModule: 'src/io/ept/worker/eptBinaryWorker.ts',
+    workerChunk: 'eptBinaryWorker',
+    clientModule: 'src/io/ept/worker/eptBinaryWorkerClient.ts',
+    // Reached through src/io/ept/lazyChunks.ts, which the live transform
+    // already leaves alone by the `lazyChunks.ts` entry in vite.config.ts.
+    pinClientChunk: true,
+  },
+  {
     id: 'terrainCore',
     workerModule: 'src/terrain/worker/terrainCoreWorker.ts',
     workerChunk: 'terrainCoreWorker',
@@ -119,6 +128,12 @@ export const WORKER_REGISTRY: readonly WorkerDeclaration[] = [
     clientModule: 'src/app/groundComparisonWorkerClient.ts',
   },
   {
+    id: 'profileSightline',
+    workerModule: 'src/app/profileSightlineWorker.ts',
+    workerChunk: 'profileSightlineWorker',
+    clientModule: 'src/app/profileSightlineWorkerClient.ts',
+  },
+  {
     id: 'fieldSimulation',
     workerModule: 'src/app/fieldSimulation/fieldSimulationWorker.ts',
     workerChunk: 'fieldSimulationWorker',
@@ -162,6 +177,18 @@ export const WORKER_REGISTRY: readonly WorkerDeclaration[] = [
     workerModule: 'src/io/scanUnpackWorker.ts',
     workerChunk: 'scanUnpackWorker',
     clientModule: 'src/io/scanUnpackWorkerClient.ts',
+  },
+  {
+    id: 'terrainInspection',
+    workerModule: 'src/terrain/inspection/terrainInspectionWorker.ts',
+    workerChunk: 'terrainInspectionWorker',
+    clientModule: 'src/terrain/inspection/terrainInspectionWorkerClient.ts',
+  },
+  {
+    id: 'referenceAscii',
+    workerModule: 'src/io/referenceAsciiWorker.ts',
+    workerChunk: 'referenceAsciiWorker',
+    clientModule: 'src/io/referenceAsciiWorkerClient.ts',
   },
 ] as const;
 

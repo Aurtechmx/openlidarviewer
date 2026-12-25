@@ -64,6 +64,17 @@ import './99y6f-lit-workbench.css'; // Profile Workbench on the step track: one 
 import './99y6g-lit-run-card.css'; // Run card for a running analysis (emblem, title, elapsed time, stage track) and the Contours in 3D layer card.
 import './99y6g-lit-shelf.css'; // Results shelf rows, the measure result card, the Clip box card, the streaming panel's quiet actions and the navigation toggle in the step-track look.
 import './99y7-reading-space.css'; // Room around explanatory text: gaps between paragraphs and groups, and a readable line length for prose.
+import './99y6h-terrain-inspection.css'; // Terrain inspection: the panel's lists, map and fields, its phone sheet, and the button beside the terrain result.
+import './99y6h-profile-sightline.css'; // Line-of-sight panel of the Profile Workbench: its fields, status and interval list.
 import './99y8-information-loss.css'; // Information loss block: the changes of a conversion per file, in the batch converter and the Export tab.
 import './99y8-image-windows.css'; // Image layers drawn in windows: the row's status line and Retry, and the web address dialog.
+import './99y8b-checkpoint-review.css'; // Checkpoint review: the paged checkpoint table and the panel that lists checkpoints beside the scan.
+import './99y9-boundary-analysis.css'; // Analyse by boundary: plan drawing, fact list and summary tables.
+import './99y9-reference-terrain.css'; // Open reference terrain: choices, facts of the file, what blocks the comparison and the figures.
+import './99y9-tile-index.css'; // Tile index dialog: header rectangles, the tile table and the facts of the selected tile.
+import './99y9-report-series.css'; // Report series dialog: the item list with its order buttons, the choices and the page status.
+import './99y9-survey-area-search.css'; // Find surveys for this area: its form, the values it sends, the counts and the tile list.
+import './99y9b-repeat-analysis.css'; // Repeat analysis: the step list, the checkpoint columns and the table of checks.
+import './99y9c-survey-points.css'; // Survey points in the checkpoint dialog: the declared facts, the frame confirmation and the role controls.
+import './99y9d-side-panels-together.css'; // Side panels open at the same time: the shared right edge, the docked workbench and the phone bar.
 import './99z-forced-colors.css'; // Windows High Contrast / forced-colors — the final override block.

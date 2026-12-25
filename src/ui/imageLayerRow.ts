@@ -64,7 +64,8 @@ export function buildImageLayerRow(o: ImageLayerRowOptions): ImageLayerRow {
   const syncRestretch = (): void => {
     if (!restretch) return;
     restretch.disabled = !placed || !show.checked;
-    restretch.title = !placed ? 'The image is not shown over the scan' : !show.checked ? 'Show the image to stretch it' : RESTRETCH_TITLE;
+    const placedTitle = show.checked ? RESTRETCH_TITLE : 'Show the image to stretch it';
+    restretch.title = placed ? placedTitle : 'The image is not shown over the scan';
   };
   syncRestretch();
   let label = 'Image layer';

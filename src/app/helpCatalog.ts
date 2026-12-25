@@ -31,10 +31,10 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     title: 'Getting started',
     summary: 'Open a scan, look around, and find the tools.',
     paragraphs: [
-      'Drop a point-cloud file (LAS, LAZ, E57, PLY and more) on the page, or use Open scan. The start page lists every format. Files you open stay on your device: nothing is uploaded. Remote datasets are downloaded from their hosts.',
+      'Drop a point-cloud file (LAS, LAZ, E57, PLY and more) on the page, or use Open scan. The start page lists every format. Public LiDAR can be opened from its list there, or searched by place, or by area and date. Files you open stay on your device: nothing is uploaded. Remote datasets are downloaded from their hosts.',
       'The tool dock along the bottom holds the tools. The left tabs (Data, Tools, Analyse, Export) switch the panel column. The command palette lists every action by name.',
     ],
-    actionIds: ['camera.frame-all', 'tour.replay', 'help.shortcuts', 'help.copy-diagnostics', 'help.offline-save', 'help.offline-remove'],
+    actionIds: ['camera.frame-all', 'catalog.searchBoundary', 'tour.replay', 'help.shortcuts', 'help.copy-diagnostics', 'help.offline-save', 'help.offline-remove'],
     keywords: ['open', 'drop', 'file', 'start', 'begin', 'privacy', 'local', 'offline'],
   },
   {
@@ -66,10 +66,14 @@ export const HELP_TOPICS: readonly HelpTopic[] = [
     title: 'Analyse',
     summary: 'Terrain analysis, contours, classification, the Dataset Story.',
     paragraphs: [
-      'Terrain analysis classifies ground and builds the digital terrain model (DTM). It checks the surface against held-out returns (an internal check, not checkpoint accuracy) and states what the result can support. Contour Studio runs on that core. The Field Simulation Labs, Flow Pulse and Terrain Access, run a model over the same surface; their results are model output, not observations. A derived classification is a heuristic the app computed, never a producer classification.',
+      'Terrain analysis classifies ground and builds the digital terrain model (DTM). It checks the surface against held-out returns (an internal check, not checkpoint accuracy) and states what the result can support. Contour Studio runs on that core. Inspect terrain, under the result, groups the cells that need a check and gives the reason for each group. The Field Simulation Labs, Flow Pulse and Terrain Access, run a model over the same surface; their results are model output, not observations. A derived classification is a heuristic the app computed, never a producer classification.',
+      'Compare with checkpoints reads surveyed checkpoints from a CSV file, or survey points from a LandXML file whose units and coordinate system you confirm. It gives the difference between the terrain and each one. Review on scan then lists them beside the scan, with a marker at each.',
+      'Analyse by boundary takes a polygon from a GeoJSON file, shows where it falls on an open COPC scan and what a run would read, then summarises the terrain cells whose centre is inside it.',
+      'Repeat analysis, in the Process Studio, takes a recipe file and an area receipt. It builds the terrain of the receipt again on the same COPC file, compares it with the receipt, and can compare that terrain with a checkpoint file in CSV. A match shows the result repeats, not that it is accurate.',
+      'Open reference terrain reads a GeoTIFF or Esri ASCII elevation raster and subtracts it from the terrain on screen, where the two have the same cells, coordinate system and height reference.',
     ],
-    actionIds: ['analyse.run', 'analyse.contours', 'analyse.flowPulse', 'analyse.observatory', 'tool.classify', 'tool.fillUnclassified', 'story.dataset'],
-    keywords: ['terrain', 'dtm', 'contour', 'ground', 'classification', 'derived', 'analysis', 'story'],
+    actionIds: ['analyse.run', 'analyse.contours', 'analyse.flowPulse', 'analyse.observatory', 'analyse.checkpoints', 'analyse.boundary', 'open.referenceTerrain', 'process.repeatArea', 'analyse.inspectTerrain', 'tool.classify', 'tool.fillUnclassified', 'story.dataset'],
+    keywords: ['terrain', 'dtm', 'contour', 'ground', 'classification', 'derived', 'analysis', 'story', 'boundary', 'geojson', 'repeat', 'recipe', 'receipt', 'reference', 'difference', 'asc', 'checkpoint', 'survey points', 'landxml', 'csv', 'review on scan'],
   },
   {
     id: 'terrain-access',

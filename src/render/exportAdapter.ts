@@ -20,6 +20,9 @@
  * `docs/architecture/architecture-map.md`).
  */
 
+/** The Viewer runs its captures through this, one at a time. */
+export { serialJobs } from './export/serialJobs';
+
 import { creditLines, creditsOfLayers } from '../model/sourceCredit';
 import { sourceInterpretationOf } from '../science/sourceInterpretation';
 import type { ColorMode } from './colorModes';

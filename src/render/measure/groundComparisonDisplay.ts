@@ -230,7 +230,7 @@ export function groundComparisonText(c: GroundComparison, u: GroundUnits = METRI
 }
 
 /** Break a line at spaces, so it fits an image's width. */
-function wrap(text: string, max: number): string[] {
+export function wrapWords(text: string, max: number): string[] {
   const out: string[] = [];
   let line = '';
   for (const word of text.split(' ')) {
@@ -250,7 +250,7 @@ export function groundComparisonLegend(c: GroundComparison, maxChars: number, u:
     ...groundMethodRows(c, u).map((r) => `${r.label}: ${r.value}`),
     CANDIDATE_NOTE,
   ];
-  return { caption: `${spansText[0]!.label}: ${spansText[0]!.value}`, lines: lines.flatMap((l) => wrap(l, maxChars)) };
+  return { caption: `${spansText[0]!.label}: ${spansText[0]!.value}`, lines: lines.flatMap((l) => wrapWords(l, maxChars)) };
 }
 
 /**

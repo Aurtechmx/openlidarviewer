@@ -35,7 +35,7 @@ import { refusesHorizontalGround, validateCrsForMeasurement } from '../geo/CrsVa
 import { derivedSupportText } from '../render/class/classifyCopy';
 import { producerClassesEditedInViewer, type ClassOriginFacts } from '../model/PointCloud';
 import { CLASSES_EDITED_IN_VIEWER_LABEL } from '../export/clearedClassNote';
-import { RESIDENT_SET_REASON, type BasisHold } from '../terrain/export/analysedBasis';
+import { areaWords, RESIDENT_SET_REASON, type BasisHold } from '../terrain/export/analysedBasis';
 import { truncationOf } from '../io/truncation';
 
 /** Surface-quality / fitness tier, mirroring terrainAssessment's axis. */
@@ -130,6 +130,8 @@ export interface ScanStoryInputs {
   readonly terrainBasisNote?: string;
   /** What part of the scan that basis read (a drawn area, a clip box, a truncated file, a sample). */
   readonly terrainBasisHold?: BasisHold;
+  /** With an 'area' hold: the outline came from a boundary file and was not drawn. */
+  readonly terrainAreaImported?: boolean;
   /**
    * The truncated scans the latest terrain run read, by name. When the active
    * scan is complete, a truncated basis is another scan's, so the story names
@@ -392,7 +394,7 @@ function primaryLimiter(i: ScanStoryInputs): string {
   if (i.surfaceTier === 'Blocked') return 'Surface quality: no usable bare-earth model';
   // A drawn-area run read every point inside the area from the source: the
   // area is its limit, and more streaming does not change it.
-  if (i.coverageMode === 'resident-only' && i.terrainBasisHold === 'area') return i.terrainBasisNote ?? DRAWN_AREA_LIMITER;
+  if (i.coverageMode === 'resident-only' && i.terrainBasisHold === 'area') return i.terrainBasisNote ?? areaWords(DRAWN_AREA_LIMITER, i.terrainAreaImported === true);
   if (i.coverageMode === 'resident-only') return 'Partial coverage: the analysis is a streaming preview';
   if (truncatedScan(i)) {
     return i.coverageMode === 'display-sample'
@@ -424,7 +426,7 @@ const DRAWN_AREA_LIMITER = 'Drawn area only: the analysis read the drawn area, n
 
 /** The region a drawn-area or clip-box run measured, as the headline names it. */
 function drawnRegion(i: ScanStoryInputs): string | null {
-  if (i.terrainBasisHold === 'area') return 'drawn area';
+  if (i.terrainBasisHold === 'area') return areaWords('drawn area', i.terrainAreaImported === true);
   return i.terrainBasisHold === 'clip' ? 'clip box' : null;
 }
 
@@ -721,7 +723,7 @@ export function buildExportHealth(i: ScanStoryInputs): ExportHealth {
   const areaRun = i.coverageMode === 'resident-only' && i.terrainBasisHold === 'area';
   if (areaRun) {
     if (!i.streamComplete) limit(STREAMED_POINT_EXPORT_ITEM);
-    limit(i.terrainBasisNote ?? DRAWN_AREA_EXPORT_ITEM);
+    limit(i.terrainBasisNote ?? areaWords(DRAWN_AREA_EXPORT_ITEM, i.terrainAreaImported === true));
   } else if (pointFullRead) {
     // Only a terrain run on the streamed-in part is still partial.
     if (i.surfaceTier !== undefined && i.surfaceTier !== 'Unknown' && i.surfaceTier !== 'Blocked') limit(STREAMED_TERRAIN_ITEM);

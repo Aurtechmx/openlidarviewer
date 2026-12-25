@@ -1717,7 +1717,7 @@ function namedUnitForFactor(m: number): CrsLinearUnit | undefined {
  * or "kilometre" never reads as a metre. Used only to notice a name that
  * disagrees with its factor; the factor decides the unit.
  */
-function namedUnitForName(name: string | undefined): CrsLinearUnit | undefined {
+export function namedUnitForName(name: string | undefined): CrsLinearUnit | undefined {
   const n = (name ?? '').trim().toLowerCase().replaceAll('_', ' ');
   if (/^(us survey foot|us survey feet|foot us|ftus|us foot|us feet|survey foot)$/.test(n)) return 'us-survey-foot';
   if (/^(foot|feet|ft|international foot|international feet)$/.test(n)) return 'foot';

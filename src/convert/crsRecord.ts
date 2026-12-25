@@ -51,7 +51,7 @@ function nameWords(name: string): string[] {
   const text = name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
     // The Esri names of the state plane systems hold a FIPS zone number beside the zone name.
     .replace(/fips[\s_]*\d+/g, ' ')
-    .replace(/(zone[\s_]*\d+)[\s,_]*(n|s)(?:orth|outh)(?:ern)?(?:[\s_]+hemisphere)?/g, '$1 $2');
+    .replace(/(zone[\s_]*\d+)[\s,_]*([ns])(?:orth|outh)(?:ern)?(?:[\s_]+hemisphere)?/g, '$1 $2');
   return (text.match(/\p{L}+|\p{N}+/gu) ?? []).map((w) => w.replace(/^19(?=\d\d$)/, '').replace(/^0+(?=\d)/, ''));
 }
 

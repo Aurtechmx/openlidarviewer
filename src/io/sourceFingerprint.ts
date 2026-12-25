@@ -21,10 +21,11 @@
  *
  * Each part hashes at most its first {@link FINGERPRINT_PART_MAX_BYTES}.
  *
- * Fails soft: where Web Crypto is unavailable (an insecure context) or a read
- * fails, the fingerprint is null and the identity falls back to its metadata
- * facts.
+ * A page served over plain HTTP gives the same fingerprint as a secure one.
+ * Fails soft: when a read fails, the fingerprint is null and the identity falls
+ * back to its metadata facts.
  */
+import { sha256OfBytes } from './heavy/sha256OfBytes';
 
 /** Bumped when any scheme's inputs or layout change. */
 export const SOURCE_FINGERPRINT_VERSION = 1;
@@ -43,13 +44,6 @@ export function sessionContentFingerprint(value: unknown): string | undefined {
 /** A positive conflict needs two fingerprints of the same version and byte-selection scheme. */
 export function sessionContentsDiffer(saved: string | undefined, live: string | undefined): boolean {
   return !!saved && !!live && saved !== live && saved.split(':', 1)[0] === live.split(':', 1)[0];
-}
-
-function toHex(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer);
-  let hex = '';
-  for (let i = 0; i < bytes.length; i++) hex += bytes[i].toString(16).padStart(2, '0');
-  return hex;
 }
 
 /**
@@ -75,8 +69,6 @@ export async function fingerprintParts(
   totalBytes: number,
   parts: readonly Uint8Array[],
 ): Promise<string | null> {
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle) return null;
   const scheme = `olvsrc${SOURCE_FINGERPRINT_VERSION}-${kind}`;
   try {
     const head = new TextEncoder().encode(`${scheme}|${totalBytes}|${parts.map((p) => p.byteLength).join(',')}\n`);
@@ -88,7 +80,7 @@ export async function fingerprintParts(
       buffer.set(p, offset);
       offset += p.byteLength;
     }
-    return `${scheme}:${toHex(await subtle.digest('SHA-256', buffer))}`;
+    return `${scheme}:${await sha256OfBytes(buffer)}`;
   } catch {
     return null;
   }

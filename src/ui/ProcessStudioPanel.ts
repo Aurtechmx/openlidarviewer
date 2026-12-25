@@ -77,6 +77,8 @@ export interface ProcessStudioPanelOptions {
   canRemediate?: (action: PreflightActionId, tool: ToolId) => boolean;
   /** Carry out a remediation the user chose. */
   onRemediate?: (action: PreflightActionId, tool: ToolId) => void;
+  /** Opens Repeat analysis, and why it cannot be opened, or null. */
+  repeat?: { readonly run: () => void; readonly unavailable: () => string | null };
 }
 
 export class ProcessStudioPanel {
@@ -86,6 +88,7 @@ export class ProcessStudioPanel {
   private readonly _toolsTitle: HTMLElement;
   private readonly _tools: HTMLElement;
   private readonly _qa: HTMLElement;
+  private readonly _repeat: HTMLElement;
   private readonly _opts: ProcessStudioPanelOptions;
   /** Products already generated for the loaded scan (e.g. DTM + contours after an analysis run). */
   private _produced = new Set<ProductId>();
@@ -107,7 +110,9 @@ export class ProcessStudioPanel {
       el('ul', { className: 'olv-ps-tools' }),
       el('h3', { className: 'olv-ps-subtitle', text: 'Quality checks' }),
       el('ul', { className: 'olv-ps-qa' }),
+      el('div', { className: 'olv-ps-repeat' }),
     ]);
+    this._repeat = this.element.querySelector('.olv-ps-repeat') as HTMLElement;
     this._stages = this.element.querySelector('.olv-ps-stages') as HTMLElement;
     this._products = this.element.querySelector('.olv-ps-products') as HTMLElement;
     this._toolsTitle = this.element.querySelector('.olv-ps-tools-title') as HTMLElement;
@@ -157,6 +162,7 @@ export class ProcessStudioPanel {
     this._products.replaceChildren();
     this._tools.replaceChildren();
     this._qa.replaceChildren();
+    this._renderRepeat(facts !== null);
 
     if (!facts) {
       this._produced.clear(); // no scan → nothing produced
@@ -239,6 +245,26 @@ export class ProcessStudioPanel {
     for (const check of runQaChecks(facts)) {
       this._qa.append(this._verdictRow(`olv-ps-check olv-ps-${check.status}`, check.label, check.status, check.reason));
     }
+  }
+
+  /** The Repeat analysis entry: its button, with the reason beside it when the open scan cannot take one. */
+  private _renderRepeat(open: boolean): void {
+    const { repeat } = this._opts;
+    this._repeat.hidden = !repeat || !open;
+    if (!repeat || !open) {
+      this._repeat.replaceChildren();
+      return;
+    }
+    const why = repeat.unavailable();
+    const button = el('button', { className: 'olv-ps-remedy', text: 'Repeat analysis', title: why ?? 'Choose a recipe and an area receipt' });
+    button.type = 'button';
+    button.disabled = why !== null;
+    button.addEventListener('click', () => { repeat.run(); });
+    this._repeat.replaceChildren(
+      el('h3', { className: 'olv-ps-subtitle', text: 'Repeatable runs' }),
+      el('p', { className: 'olv-ps-empty', text: why ?? 'Run the terrain of an area receipt again from a recipe file and compare it with the receipt.' }),
+      button,
+    );
   }
 
   /**

@@ -18,10 +18,17 @@ export interface CheckpointSummaryOffer {
   readonly lines: (named: boolean) => readonly string[] | { readonly refused: string };
 }
 
+/** Why a package cannot hold the record, or null when it can. */
+function unavailable(sourceId: string | null, held: HeldCheckpointComparison): string | null {
+  if (sourceId === null) return 'Its scan is not open.';
+  if (held.analysedBasis === null) return 'The analysis did not record how many points it read.';
+  const scans = held.analysedBasis.scanCount ?? 1;
+  return scans > 1 ? `Its terrain was made from ${scans} scans together, and a record names one scan.` : null;
+}
+
 /** `sourceId` is the scan's ID in the package, or null when the scan is not one of its sources. */
 export function checkpointSummaryOffer(held: HeldCheckpointComparison, sourceId: string | null): CheckpointSummaryOffer {
   const basis = held.analysedBasis;
-  const scans = basis?.scanCount ?? 1;
   const made = new Map<boolean, AnalysisRecord>();
   const make = (named: boolean): AnalysisRecord => {
     if (sourceId === null || basis === null) throw new Error('The checkpoint summary has no scan or no point counts.');
@@ -35,7 +42,7 @@ export function checkpointSummaryOffer(held: HeldCheckpointComparison, sourceId:
       basis: basisOf(basis),
       method: CHECKPOINT_METHOD,
       parametersSha256: comparisonIdentity(held.comparison, frame).parametersSha256,
-      warnings: basisWarnings(basis),
+      warnings: [...basisWarnings(basis), ...(held.unitNote ? [held.unitNote] : []), ...(held.sourceNote ? [held.sourceNote] : [])],
       payload: named ? summary : neutralStrata(summary),
     };
   };
@@ -47,14 +54,7 @@ export function checkpointSummaryOffer(held: HeldCheckpointComparison, sourceId:
   const accuracy = held.comparison.summary.accuracy;
   const strata = accuracy.status === 'reported' ? accuracy.strata : [];
   return {
-    unavailable:
-      sourceId === null
-        ? 'Its scan is not open.'
-        : basis === null
-          ? 'The analysis did not record how many points it read.'
-          : scans > 1
-            ? `Its terrain was made from ${scans} scans together, and a record names one scan.`
-            : null,
+    unavailable: unavailable(sourceId, held),
     strata: namedStrata(strata),
     record,
     lines: (named) => {

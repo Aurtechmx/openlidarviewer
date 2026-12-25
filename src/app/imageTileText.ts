@@ -50,7 +50,8 @@ export function tiledDetail(info: TiledImageInfo, status: TileStatus | null, rem
   const ratio = level ? Math.round(info.width / level.width) : 1;
   const parts = [`${px(info.width)} × ${px(info.height)} px`];
   if (info.crs) parts.push(info.crs.name);
-  parts.push(level ? `drawn in windows at ${ratio > 1 ? `1:${ratio}` : 'full detail'}` : 'drawn in windows');
+  const detail = ratio > 1 ? `1:${ratio}` : 'full detail';
+  parts.push(level ? `drawn in windows at ${detail}` : 'drawn in windows');
   if (status?.stretch) parts.push(`drawn from ${stretchValue(status.stretch.low)} (black) to ${stretchValue(status.stretch.high)} (white)`);
   if (level?.maskNotApplied) parts.push(`internal mask not applied (${level.maskNotApplied.replace(/\.$/, '')})`);
   if (remote && !info.versionChecked) parts.push('file version not verifiable: the host gives neither an ETag nor a modification date');

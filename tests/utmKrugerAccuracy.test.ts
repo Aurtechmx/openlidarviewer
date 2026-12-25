@@ -76,3 +76,25 @@ describe('UTM forward matches proj4 utm to under 1 mm', () => {
     expect(worst).toBeLessThan(0.001);
   });
 });
+
+describe('UTM forward along both edges of a zone', () => {
+  it('matches proj4 utm to under 1 mm in both hemispheres', () => {
+    let worst = 0;
+    let n = 0;
+    for (const zone of [1, 12, 31, 56, 60]) {
+      const west = zone * 6 - 186;
+      for (let lat = -79.5; lat <= 55.5; lat += 4.5) {
+        for (const lon of [west, west + 1e-7, west + 6 - 1e-7]) {
+          const g = latLonToUtm(lat, lon);
+          expect(g.zone).toBe(zone);
+          expect(g.hemisphere).toBe(lat < 0 ? 'S' : 'N');
+          const [e, north] = proj4(WGS84, `+proj=utm +zone=${zone}${lat < 0 ? ' +south' : ''} +datum=WGS84 +units=m +no_defs`).forward([lon, lat]);
+          worst = Math.max(worst, Math.hypot(g.easting - e, g.northing - north));
+          n++;
+        }
+      }
+    }
+    expect(n).toBeGreaterThan(400);
+    expect(worst).toBeLessThan(0.001);
+  });
+});

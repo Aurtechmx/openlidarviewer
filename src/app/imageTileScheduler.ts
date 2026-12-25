@@ -434,7 +434,7 @@ export class TileLayer {
   unplace(): void {
     this.corners = null;
     this.stop();
-    for (const t of [...this.tiles.values()]) this.discard(t);
+    for (const t of this.tiles.values()) this.discard(t);
     this.drawn = null;
     this.show();
   }
@@ -449,7 +449,7 @@ export class TileLayer {
 
   /** Read again the windows that failed. */
   retry(): void {
-    for (const t of [...this.tiles.values()]) if (t.state === 'failed') this.tiles.delete(t.key);
+    for (const t of this.tiles.values()) if (t.state === 'failed') this.tiles.delete(t.key);
     this.failure = null;
     this.replan();
     this.host.changed();
@@ -489,7 +489,7 @@ export class TileLayer {
     if (this.closed) return;
     this.closed = true;
     this.stop();
-    for (const t of [...this.tiles.values()]) this.discard(t);
+    for (const t of this.tiles.values()) this.discard(t);
     this.uncharge();
     this.host.closed();
   }
@@ -736,7 +736,7 @@ export class TileLayer {
       return tile;
     });
     const wanted = new Set(this.want);
-    for (const t of [...this.tiles.values()]) {
+    for (const t of this.tiles.values()) {
       if (wanted.has(t) || t.state === 'ready' || (t.state === 'failed' && t.revision === this.revision)) continue;
       this.tiles.delete(t.key);
     }
@@ -757,7 +757,7 @@ export class TileLayer {
     const waiting = this.want.some((t) => t.state === 'queued' || t.state === 'reading');
     const before = this.drawn;
     if (this.target) {
-      const same = before && before.level === this.target.level && before.revision === this.target.revision;
+      const same = before?.level === this.target.level && before.revision === this.target.revision;
       const kept = before && !same && waiting && [...this.tiles.values()].some((t) => t.state === 'ready' && isOf(t, before));
       if (!kept) this.drawn = this.target;
     }

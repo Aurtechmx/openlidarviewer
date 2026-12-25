@@ -49,6 +49,7 @@ describe('the map sheet language choice', () => {
     expect(src).toMatch(/field\('Sheet style'[^\n]*\n\s*languageSlot,/);
     // The sheet is built in mapSheetBuild.ts, for the dialog's preview and its Export.
     const build = readFileSync(join(process.cwd(), 'src', 'ui', 'mapSheetBuild.ts'), 'utf8');
-    expect(build).toMatch(/buildContourSheetPdf\(\{[\s\S]*?locale: exportLocale\(\)/);
+    expect(build).toMatch(/const made = await mapSheetInput\([\s\S]*?buildContourSheetPdf\(made\.input\)/);
+    expect(build).toMatch(/const input: MapSheetInput = \{[\s\S]*?locale: exportLocale\(\)[\s\S]*?return \{ ok: true, input \};/);
   });
 });

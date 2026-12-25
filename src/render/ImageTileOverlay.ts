@@ -151,7 +151,7 @@ export class ImageTileOverlay {
       changed = true;
     }
     const wanted = new Map(marks.map((m) => [m.key, m]));
-    for (const [key, m] of [...this.marks]) {
+    for (const [key, m] of this.marks) {
       if (wanted.get(key)?.state === m.state) continue;
       this.unmark(key);
       changed = true;
@@ -188,8 +188,8 @@ export class ImageTileOverlay {
   /** Detach and release the GPU resources. Idempotent. */
   dispose(): void {
     if (this.disposed) return;
-    for (const key of [...this.tiles.keys()]) this.drop(key);
-    for (const key of [...this.marks.keys()]) this.unmark(key);
+    for (const key of this.tiles.keys()) this.drop(key);
+    for (const key of this.marks.keys()) this.unmark(key);
     this.disposed = true;
     this.anchor.geometry.dispose();
     this.anchor.material.dispose();

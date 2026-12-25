@@ -15,7 +15,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CrsService, classifyOverrideMatch, datasetIdentity, OVERRIDE_IDENTITY_VERSION, type CrsOverridePort } from '../src/geo/CrsService';
 import type { CrsOverride } from '../src/geo/CrsOverrideStore';
 import {
@@ -123,6 +123,17 @@ describe('fingerprintParts', () => {
     expect(ab).toMatch(/^olvsrc1-copc:/);
     expect(ept).toMatch(/^olvsrc1-ept:/);
     expect(ab).not.toBe(a_b);
+  });
+
+  it('gives the same fingerprint on a page served over plain HTTP, which has no crypto.subtle', async () => {
+    const parts = [new Uint8Array([1, 2]), new Uint8Array([3])];
+    const secure = await fingerprintParts('copc', 10, parts);
+    vi.stubGlobal('crypto', { getRandomValues: () => undefined });
+    try {
+      expect(await fingerprintParts('copc', 10, parts)).toBe(secure);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('hashes at most the first window of an oversized part, and still keys its length', async () => {

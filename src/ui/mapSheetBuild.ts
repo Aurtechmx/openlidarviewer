@@ -47,7 +47,7 @@ export interface MapSheetChoices {
 }
 
 /** What only the panel knows about the analysed scan. */
-interface MapSheetEnv {
+export interface MapSheetEnv {
   readonly mapContext: () => {
     readonly linearUnit?: MapSheetInput['linearUnit'];
     readonly sceneUpAxis?: MapSheetInput['sceneUpAxis'];
@@ -74,6 +74,16 @@ export type MapSheetMade =
  * line for each typed field the sheet shortened to fit.
  */
 export async function buildMapSheet(env: MapSheetEnv, result: AnalyseContoursResult, opts: MapSheetChoices, fitNotes?: string[]): Promise<MapSheetMade> {
+  const made = await mapSheetInput(env, result, opts, fitNotes);
+  if (!made.ok) return made;
+  const { buildContourSheetPdf } = await loadMapSheetPdf();
+  return { ok: true, bytes: await buildContourSheetPdf(made.input), fileName: ensurePdfExtension(sanitizeMapFilename(opts.filename)) };
+}
+
+/** Everything the sheet states and draws, or why the evidence permit or the scan on screen does not allow one. */
+export async function mapSheetInput(
+  env: MapSheetEnv, result: AnalyseContoursResult, opts: MapSheetChoices, fitNotes?: string[],
+): Promise<{ readonly ok: true; readonly input: MapSheetInput } | { readonly ok: false; readonly reason: string }> {
   // §19 ENFORCEMENT: the map sheet is a gated contour deliverable. It is only
   // reachable via the Studio 'pdf' product, which stashes a granted permit; a
   // null / blocked permit means write nothing (defensive: matches the vector
@@ -102,7 +112,7 @@ export async function buildMapSheet(env: MapSheetEnv, result: AnalyseContoursRes
   // Only when opted in; the up-axis is the gather's own (annotationMapProjection.ts).
   const annotations = opts.annotations ?? [];
   const sceneUpAxis = mapCtx?.sceneUpAxis ?? 'z';
-  const { buildContourSheetPdf, exportLocale } = await loadMapSheetPdf();
+  const { exportLocale } = await loadMapSheetPdf();
   // The styled sheets draw the analysed grid under the contours. Every style
   // draws a true-north arrow on a projected Z-up scan.
   const { relief, trueNorth } = (await loadSheetInputs()).styledSheetInputs(opts.style, result.dtm, result.model.bbox, opts.worldOrigin, sceneUpAxis, mapCtx?.wkt ?? null);
@@ -131,7 +141,7 @@ export async function buildMapSheet(env: MapSheetEnv, result: AnalyseContoursRes
   // No world origin: the sheet is drawn in the local frame, so its title block
   // names the scan's CRS as the source, not placed.
   const provenance = opts.worldOrigin ? built : notPlacedProvenance(built);
-  const bytes = await buildContourSheetPdf({
+  const input: MapSheetInput = {
     model: result.model,
     labels: result.labels,
     worldOrigin: opts.worldOrigin,
@@ -164,6 +174,6 @@ export async function buildMapSheet(env: MapSheetEnv, result: AnalyseContoursRes
     measurements: opts.measurements,
     relief,
     trueNorth,
-  });
-  return { ok: true, bytes, fileName: ensurePdfExtension(sanitizeMapFilename(opts.filename)) };
+  };
+  return { ok: true, input };
 }

@@ -233,10 +233,24 @@ export async function runDemSensitivity(
   if (!run) throw new SensitivityRebuildMissingError();
   const member = run;
   let k = 0;
-  return runSensitivityEnsemble(dtm, rebuild.params, (params, s) => {
+  const grids = await runSensitivityEnsemble(dtm, rebuild.params, (params, s) => {
     onMember(++k, of);
     return orStop(member(params, s));
   }, signal);
+  heldRanges.set(dtm, terrainSensitivityBands(grids).range);
+  return grids;
+}
+
+/**
+ * The range of the last full ensemble run on each grid. The key is the grid
+ * object, so another analysis of the same scan finds nothing here, and an entry
+ * goes with its grid.
+ */
+const heldRanges = new WeakMap<SensitivityMemberGrid, Float32Array>();
+
+/** The per-cell range of an ensemble that finished on exactly this grid in this session, or null. */
+export function heldSensitivityRange(dtm: SensitivityMemberGrid): Float32Array | null {
+  return heldRanges.get(dtm) ?? null;
 }
 
 /** README lines describing the sensitivity raster. */

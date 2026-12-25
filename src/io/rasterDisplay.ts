@@ -82,9 +82,15 @@ const remoteReads = new WeakMap<OpenRaster, Map<number, RemoteReads>>();
 function readsOf(raster: OpenRaster, i: RasterImage): RemoteReads {
   if (!raster.metadata.joinsReads) return LOCAL_READS;
   let known = remoteReads.get(raster);
-  if (!known) remoteReads.set(raster, (known = new Map()));
+  if (!known) {
+    known = new Map();
+    remoteReads.set(raster, known);
+  }
   let reads = known.get(i.ifd);
-  if (!reads) known.set(i.ifd, (reads = remoteReadsOf(raster, i)));
+  if (!reads) {
+    reads = remoteReadsOf(raster, i);
+    known.set(i.ifd, reads);
+  }
   return reads;
 }
 
@@ -98,6 +104,11 @@ function remoteReadsOf(raster: OpenRaster, i: RasterImage): RemoteReads {
   if (!mask.tooMany) return { joinBytes: Math.max(joinBytes, mask.joinBytes) };
   if (!mask.reduced) return { joinBytes, tooMany: 'mask', maskBlock: `${mask.blockWidth} x ${mask.blockHeight}` };
   return { joinBytes, maskNotApplied: `One window would take over ${REMOTE_MASK_MAX_READS.toLocaleString('en-US')} requests for the image mask.` };
+}
+
+function storageOf(compression: number): TileLevel['storage'] {
+  if (compression === 1) return 'raw';
+  return compression === 7 || compression === 50001 ? 'picture' : 'packed';
 }
 
 function levelOf(raster: OpenRaster, i: RasterImage): TileLevel | null {
@@ -115,7 +126,7 @@ function levelOf(raster: OpenRaster, i: RasterImage): TileLevel | null {
     groupWidth: x.group,
     groupHeight: y.group,
     groupBlocks: x.blocks * y.blocks,
-    storage: i.compression === 1 ? 'raw' : i.compression === 7 || i.compression === 50001 ? 'picture' : 'packed',
+    storage: storageOf(i.compression),
     blockBytes: i.blockBytes,
     largestStoredBlock: i.largestStoredBlock,
     maskBlockBytes: maskNotApplied ? 0 : i.maskBlockBytes,

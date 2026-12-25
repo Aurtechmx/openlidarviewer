@@ -261,6 +261,6 @@ describe('format 2', () => {
     expect(read(two((m) => { m.version = 1; }))).not.toBe('read');
     const one = { ...base(), analysisRecords: [record] };
     const r = parseReviewManifest(one, baseDir());
-    expect(r.ok && r.manifest.analysisRecords).toBe(undefined);
+    expect(r.ok && r.manifest.analysisRecords).toBeUndefined();
   });
 });

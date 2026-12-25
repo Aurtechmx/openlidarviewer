@@ -25,7 +25,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { utmConverter, utmZoneFor, utmLatitudeFailure } from '../src/geo/UtmConverter';
+import { latLonToUtm, utmConverter, utmZoneFor, utmLatitudeFailure } from '../src/geo/UtmConverter';
 import type { ResolvedCrs } from '../src/geo/CoordinateTypes';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -448,5 +448,28 @@ describe('UTM zone irregularities and validity', () => {
     expect(utmZoneFor(40, -111).zone).toBe(12);
     expect(utmZoneFor(-33, 151).zone).toBe(56);
     expect(utmZoneFor(41.9, -8.5).zone).toBe(29);
+  });
+});
+
+describe('latLonToUtm at zone edges and the equator', () => {
+  it('takes latitude first: 0 N, 111 W is 500,000 m east and 0 m north in zone 12N', () => {
+    const p = latLonToUtm(0, -111);
+    expect(p).toMatchObject({ zone: 12, hemisphere: 'N' });
+    expect(p.easting).toBeCloseTo(500_000, 6);
+    expect(p.northing).toBeCloseTo(0, 6);
+  });
+
+  it('gives a zone its western edge and not its eastern one', () => {
+    expect(latLonToUtm(40, -114).zone).toBe(12);
+    expect(latLonToUtm(40, -108).zone).toBe(13);
+    expect(latLonToUtm(40, -108 - 1e-9).zone).toBe(12);
+    expect(latLonToUtm(-40, 180).zone).toBe(1);
+  });
+
+  it('starts the southern hemisphere just below the equator, at 10,000,000 m north', () => {
+    const p = latLonToUtm(-1e-9, -111);
+    expect(p.hemisphere).toBe('S');
+    expect(p.northing).toBeCloseTo(10_000_000, 3);
+    expect(latLonToUtm(-0, -111).hemisphere).toBe('N');
   });
 });

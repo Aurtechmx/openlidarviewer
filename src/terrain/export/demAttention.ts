@@ -31,7 +31,10 @@ import { EVIDENCE_THRESHOLDS } from '../ground/cellConfidence';
 import { rebuildHeldOutCell, isMeasuredCell, type ResidualGrid, type ResidualScale } from '../ground/leaveLocalOut';
 import { writeGeoTiff, type GeoTiffMetadataItem } from './demGeoTiff';
 import { EVIDENCE_STATE_CODE, demWrittenMask } from './demEvidence';
+import { ATTENTION_REASON_CODE } from './attentionCodes';
 import type { SensitivityMemberGrid } from './demSensitivity';
+
+export { ATTENTION_REASON_CODE } from './attentionCodes';
 
 /** Registered method id for the attention raster. */
 export const TERRAIN_ATTENTION_METHOD_ID = 'olv.terrain.evidence.attention';
@@ -40,25 +43,6 @@ export const TERRAIN_RESIDUAL_METHOD_ID = 'olv.terrain.evidence.residual';
 
 /** Band names in band order, as written to GDAL_METADATA. */
 export const TERRAIN_ATTENTION_BANDS = ['attention_level', 'dominant_reason'] as const;
-
-/**
- * The reason vocabulary in tie-break order, with its band 2 codes. 0 = no
- * reason; 6 and 7 are reserved and not scored; 8 marks a measured cell the
- * residual sampling skipped that no other input flags (method version 2).
- * This table is part of the method version: any change to it is a new
- * version of olv.terrain.evidence.attention.
- */
-export const ATTENTION_REASON_CODE = {
-  NONE: 0,
-  LONG_INTERPOLATION: 1,
-  LOW_SUPPORT: 2,
-  EDGE_AFFECTED: 3,
-  MODEL_SENSITIVITY: 4,
-  RECONSTRUCTION_RESIDUAL: 5,
-  TERRAIN_COMPLEXITY: 6,
-  CLASSIFICATION_AMBIGUITY: 7,
-  UNRESOLVED: 8,
-} as const;
 
 /**
  * Band 1 codes. The level is the highest input score banded at

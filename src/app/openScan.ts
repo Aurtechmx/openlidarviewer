@@ -22,7 +22,7 @@ import { isGzipHead, isTarHead, isZipScanCandidate } from '../io/gzipMagic';
 import { takeReloadBudget } from './fullFileActions';
 import { classCountSampleOf, legendProvenance } from './classLegendRefresh';
 import { sourcePositions } from '../model/pointFrames';
-import { isReviewPackageFile, isSessionFile } from '../io/sessionFile';
+import { isReviewPackageFile, isSessionFile, isTileIndexFile } from '../io/sessionFile';
 import { scanFactsFromStatic } from './sessionScanFacts';
 import { offerSessionAwaitingScan, sessionRestoreOvertaken, sessionRestoreSince, sessionWorkWaits, takePendingSessionRestore } from './pendingSessionRestore';
 import { applyImportedCredits } from '../io/sessionCredits';
@@ -265,6 +265,8 @@ export interface OpenScanDeps {
   openImageLayer?: (file: File) => Promise<void>;
   /** Open a review package in the review panel; the scene is not changed. */
   openReviewPackage?: (file: File) => Promise<void>;
+  /** List the tiles of a local index; the scene is not changed. */
+  openTileIndex?: (file: File) => Promise<void>;
 }
 
 /** Load a dropped or sampled File: parse, render, and populate the Inspector. */
@@ -308,6 +310,15 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
   if (deps.openReviewPackage && isReviewPackageFile(file.name)) {
     try {
       await deps.openReviewPackage(file);
+    } finally {
+      deps.setLoading(false);
+    }
+    return;
+  }
+  // A tile index lists scans; one of its tiles opens from there.
+  if (deps.openTileIndex && isTileIndexFile(file.name)) {
+    try {
+      await deps.openTileIndex(file);
     } finally {
       deps.setLoading(false);
     }

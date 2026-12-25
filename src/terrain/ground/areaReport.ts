@@ -22,6 +22,7 @@ import { IDW_FILL_RADIUS_CELLS } from './idwFill';
 import { DESPIKE_RADIUS_CELLS } from './despike';
 import { axisGetters } from './axisGetters';
 import { boxReachesRing } from '../../model/planRing';
+import { boxReachesRingAmong, edgesAcross, EDGE_TEST_CEILING } from '../../model/planEdgeIndex';
 
 /** The drawn area a core reports, in the points' own horizontal coordinates. */
 export interface AreaReport {
@@ -74,13 +75,13 @@ export function areaMarginCells(maxWindowCells: number): number {
 export const AREA_MARGIN_CELLS = areaMarginCells(DEFAULT_MAX_WINDOW_CELLS);
 
 /** Columns or rows over a length, as the ground filter counts them. */
-const span = (length: number, cell: number): number => Math.max(1, Math.floor(length / cell) + 1);
+export const gridSpan = (length: number, cell: number): number => Math.max(1, Math.floor(length / cell) + 1);
 
 /** The reported extent grown by the margin, on the same grid lines. */
 export function workingExtent(e: GridExtent, cell: number, marginCells: number): GridExtent {
   const grow = marginCells * cell;
   // Half a cell past the last line, so rounding cannot add or drop a column.
-  const last = (min: number, max: number): number => min + (span(max - min, cell) - 0.5 + marginCells) * cell;
+  const last = (min: number, max: number): number => min + (gridSpan(max - min, cell) - 0.5 + marginCells) * cell;
   return { minH1: e.minH1 - grow, minH2: e.minH2 - grow, maxH1: last(e.minH1, e.maxH1), maxH2: last(e.minH2, e.maxH2) };
 }
 
@@ -97,14 +98,19 @@ interface AreaWindow {
 }
 
 export function areaWindow(e: GridExtent, cell: number, report: AreaReport): AreaWindow {
-  const cols = span(e.maxH1 - e.minH1, cell);
-  const rows = span(e.maxH2 - e.minH2, cell);
+  const cols = gridSpan(e.maxH1 - e.minH1, cell);
+  const rows = gridSpan(e.maxH2 - e.minH2, cell);
   const mask = new Uint8Array(cols * rows);
+  const pad = report.edgeTolerance;
+  // Above the ceiling each row tests the edges at its own level, which gives the same cells.
+  const byRow = cols * rows * (report.ring.length / 2) > EDGE_TEST_CEILING;
   for (let r = 0; r < rows; r++) {
+    const y = e.minH2 + r * cell;
+    const across = byRow ? edgesAcross(report.ring, y - 3 * pad, y + cell + 3 * pad) : null;
     for (let c = 0; c < cols; c++) {
       const x = e.minH1 + c * cell;
-      const y = e.minH2 + r * cell;
-      if (boxReachesRing(report.ring, [x, y, x + cell, y + cell], report.edgeTolerance)) mask[r * cols + c] = 1;
+      const box = [x, y, x + cell, y + cell] as const;
+      if (across ? boxReachesRingAmong(report.ring, box, pad, across) : boxReachesRing(report.ring, box, pad)) mask[r * cols + c] = 1;
     }
   }
   return { offset: report.marginCells, cols, rows, workCols: cols + 2 * report.marginCells, originH1: e.minH1, originH2: e.minH2, mask };

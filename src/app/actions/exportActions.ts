@@ -33,16 +33,21 @@ export interface ExportActionDeps {
   /** Open the device file picker the empty state and "+ Add dataset" use. */
   openScan: () => void;
   /**
-   * Show the start screen's Open from URL field or public dataset picker:
+   * Show the start screen's Open from URL field or public dataset picker, or
+   * that picker with its area search open:
    * focused there when the start screen is up, else in a dialog.
    */
-  openStartControl: (kind: 'url' | 'catalog') => void;
+  openStartControl: (kind: 'url' | 'catalog' | 'area') => void;
   /** The PDF report with the default template, as the Export panel runs it. */
   exportReport: () => void | Promise<void>;
+  /** List the tiles of a local .vpc index and open one of them. */
+  openTileIndex?: () => unknown;
   /** Choose findings, views and files, preview them, and write a review package. */
   createReviewPackage?: () => unknown;
   /** Select ground returns one per grid cell from the scan's file, preview, and save. */
   exportGroundPoints?: () => unknown;
+  /** Choose findings and a zone summary, preview a page for each, and save one PDF. */
+  reportSeries?: () => unknown;
   buildCurrentStoryInputs: () => ScanStoryInputs;
   /** Where a failed verifier load shows, with a Try again action. */
   showLassoToast: LazyLoadToast['show'];
@@ -99,6 +104,27 @@ export function contributeExportActions(deps: ExportActionDeps): Action[] {
       },
     },
     {
+      id: 'catalog.searchBoundary',
+      title: actionTitle('catalog.searchBoundary'),
+      section: 'Data',
+      hint: 'Search US 3DEP survey tiles by an outline from a GeoJSON file or a drawn area, and by date.',
+      keywords: ['find', 'survey', 'surveys', 'search', 'area', 'boundary', 'polygon', 'geojson', 'date', 'stac', 'catalog', 'catalogue', '3dep', 'usgs', 'planetary computer', 'lidar'],
+      run: () => {
+        deps.openStartControl('area');
+      },
+    },
+    {
+      id: 'open.tileIndex',
+      get unavailable() { return deps.openTileIndex ? undefined : 'Not available in this build.'; },
+      title: actionTitle('open.tileIndex'),
+      section: 'Data',
+      hint: 'List the tiles of a .vpc index from their headers, and open one.',
+      keywords: ['open', 'tile', 'tiles', 'index', 'vpc', 'virtual point cloud', 'catalog', 'mosaic', 'folder', 'las', 'laz', 'copc'],
+      run: () => {
+        void deps.openTileIndex?.();
+      },
+    },
+    {
       id: 'session.open',
       title: actionTitle('session.open'),
       section: 'Data',
@@ -127,6 +153,17 @@ export function contributeExportActions(deps: ExportActionDeps): Action[] {
       keywords: ['review', 'package', 'olvreview', 'share', 'send', 'findings', 'zip', 'deliverable'],
       run: () => {
         void deps.createReviewPackage?.();
+      },
+    },
+    {
+      id: 'export.reportSeries',
+      get unavailable() { return deps.reportSeries ? scanRequired(deps.hasScan) : 'Not available in this build.'; },
+      title: actionTitle('export.reportSeries'),
+      section: 'Export',
+      hint: 'One PDF with a page for each chosen finding or zone summary, previewed before it is saved.',
+      keywords: ['report', 'series', 'pdf', 'findings', 'annotations', 'map', 'sheet', 'atlas', 'pages', 'zone', 'print'],
+      run: () => {
+        void deps.reportSeries?.();
       },
     },
     {

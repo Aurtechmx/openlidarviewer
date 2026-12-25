@@ -113,6 +113,8 @@ In the Profile Workbench:
 
 Compare ground methods draws two ground lines for a scan with class 2 returns: the file's own class 2 ground, and OLV's SMRF ground run without class labels. It works on a fully loaded local scan and on a streamed COPC scan, where it reads every return around the line from the file; it is refused if part of the file cannot be read, and on a streamed EPT scan. Where both have a ground return, the details give OLV minus publisher; elsewhere they name the method that has ground. The figures read in the Measurements panel's unit system and go into the PNG, the returns ZIP and the profile sheet.
 
+Line of sight (experimental) says whether a straight line between the profile's two ends clears the grid of the last terrain analysis. Set the observer and target heights in metres, the surface each stands on, and the surface that can block the line: bare earth, or the top surface without returns classed as noise. The answer is clear, grazing, blocked or unknown, drawn on the plot and listed by distance. A cell with no measured height is unknown. The tool is not available on phone widths. Earth curvature, refraction and detail smaller than a grid cell are left out, and no accuracy is stated. See [methods/profile-line-of-sight.md](methods/profile-line-of-sight.md).
+
 ### When a measurement reports no number
 
 When a figure cannot be backed up, OLV withholds it: it is left out of the Measurements panel, the totals and every export, with the reason, instead of being written as 0. The terrain workflows below are terrain analysis, contours, DEM export, Flow Pulse and Terrain Access.
@@ -153,6 +155,16 @@ Every row has its status, a one-line reason and one action. A row missing a prer
 Each lab page shows its stages, one status line, its map and up to three key figures. Open the status line for the full verdict, the terrain caveat and the checklist; the method, the limitations and the reading notes are under Details.
 
 A lab run works in the background with Cancel. A cancelled run keeps the earlier result; a run that is refused or fails removes it from Results and from the 3D view. In a browser that cannot run background work, the run happens on the page, and a large grid can hold the page until it ends.
+
+### Inspect terrain (preview)
+
+After a terrain run, Inspect terrain on the Terrain page, or in the command palette, lists the groups of cells that most need a check, with the reason for each. While it cannot run, the button names what is missing.
+
+1. Select a group in the list or on the map. Its cells are drawn in the scene at the height of the terrain grid, and Focus moves the view to them.
+2. Draw profile adds a profile across the group. Change either end first if you need another line. The panel says how many of its stations have points.
+3. Edit the note and press Save as finding. It becomes an ordinary note, saved with the session, that also keeps the figures of the group.
+
+Level 0 means no reason was found, not that the surface is verified. Include sensitivity runs the terrain model three more times, then adds the model's sensitivity to the reasons. Height steps (preview) searches measured cells for sudden height changes with two values you type in; it corrects nothing. A new terrain result takes the cells out of the scene until you inspect again. The rules and limits are in [methods/terrain-inspection.md](methods/terrain-inspection.md).
 
 ### Flow Pulse on the page
 
@@ -200,6 +212,40 @@ A new terrain result, a class edit on a scan the result read, or a coordinate sy
 On a sample, a drawn area or a truncated file, the map sheet, the Analyse panel, the terrain report and the export provenance leave out the USGS density reference and say why; see [What the analysis was built from](terrain-intelligence.md#what-the-analysis-was-built-from) in the terrain intelligence notes. The hold-out figures are internal checks on withheld ground returns, not a survey accuracy statement.
 
 The blocked hold-out RMSE comes with a 95% confidence interval when two or more blocks were scored. When no interval could be computed, the Analyse panel and the report show "Confidence interval unavailable" with the reason (only one block was scored, the bootstrap was disabled, or no held-out points were scored) and keep the point RMSE.
+
+### Analyse by boundary
+
+Analyse by boundary, in the command palette, analyses the terrain inside a polygon from a GeoJSON file. It needs an open COPC scan in a WGS 84 UTM zone.
+
+1. Choose the file, or drop it on the dialog. It holds one polygon without holes, in longitude and latitude on WGS 84. To read it again after editing it, choose it again.
+2. Check the preview: the outline over the scan's extent, the coordinates it was read in, the grid spacing, the margin, the classes left out, how far it reaches past the scan, and how much would be read. Nothing has been read from the scan at this point.
+3. Run analysis reads the points inside the boundary from the scan's file at full density. Cancel run, or closing the dialog, stops it and keeps the terrain result before it.
+
+If the scan is closed or replaced, or its coordinate system changes, the dialog clears its preview and figures. Close it and open it again on the open scan.
+
+The summary counts the terrain cells whose centre is inside the boundary, measured, interpolated and without a height, and gives the lowest, highest and mean height of all cells with a height and of the measured cells alone. When part of the scan cannot be read the summary is marked partial and lists what is missing. The terrain itself, with its assessment, is on the Analyse panel and exports from there.
+
+The boundary cannot be edited, is not added to the measurements and is not saved in the session. The last complete summary is held while its scan and terrain are open. A [report series](#report-series) can print it, and a [review package](#review-packages) can carry its figures. It is not saved in the session either. The rules are in [methods/boundary-summary.md](methods/boundary-summary.md).
+
+### Repeat analysis
+
+Repeat analysis, in the Process Studio on the Terrain page and in the command palette, builds the terrain of an area receipt again and compares it with the receipt. It needs the COPC file the receipt was made from, open with no other scan beside it. The receipt is the `-area-receipt.json` file inside the DEM package of an analysed area.
+
+1. Choose a recipe, the receipt and, when the recipe compares checkpoints, the checkpoint file, a CSV table. Survey points in a LandXML file are compared with Compare with checkpoints. Save an example recipe writes one to edit. The dialog lists what was read from each file and what a run would read; nothing is read from the scan at this point.
+2. Run repeat reads the area again and lists each check with the receipt's value and the repeated one. A check that differs stops the run, and the terrain is discarded.
+3. Use this terrain puts the repeated terrain on the Analyse panel. Until then the panel stays as it is. Preview a review package is available after that.
+
+A match shows the result repeats. It is not an accuracy statement. The steps, checks and files are described in [methods/repeat-analysis.md](methods/repeat-analysis.md).
+
+### Open reference terrain
+
+Open reference terrain, in the command palette, subtracts an elevation raster from the terrain result on screen. Run the terrain analysis first.
+
+1. Choose a one-band GeoTIFF, or an Esri ASCII Grid together with its `.prj` file, or drop them on the dialog. The dialog lists what the file states: its grid, coordinate system, height reference, height unit and NoData value.
+2. State what the heights of the file show. If the file does not say how it marks a cell with no height, state that too. The dialog lists what still blocks the comparison, such as another vertical datum or cell edges that do not meet, and says so when the terrain was built from a sample or a part of the scan.
+3. Compare reads the heights and gives the difference in metres, terrain minus file, with the number of cells compared and left out. Cancel reading stops it.
+
+Nothing is resampled or converted to another coordinate system, so the raster needs the cell size and cell edges of the terrain. The analysis takes that cell size from the extent of the points, and it cannot be chosen. For a raster on other cells the dialog gives the cell size and edges to resample it to in GIS software. The DTM of a DEM package from the same scan and settings has them. The figures are shown in the dialog only and are not saved. The rules are in [methods/reference-terrain.md](methods/reference-terrain.md).
 
 ### Terrain products
 
@@ -341,6 +387,22 @@ For a PDF report, pick a template and press Scan report (PDF). Survey Summary is
 
 Imperial figures use the international foot (1 ft = 0.3048 m), which differs from the US survey foot by 2 parts per million. On a scan whose heights are in US survey feet, Height measurements, the volume Base level and every profile figure, station and export read in US survey feet, labelled `US ft`, to match the file's heights. When the horizontal unit is US survey feet too, distances, areas and volumes read in them as well (`US ft`, `US ft²`, `US ft³`, `US yd³`, `US survey acre`), and stay in US ft at every size. The profile outputs name the foot they use.
 
+### Report series
+
+Report series (PDF), on the Export tab and in the command palette, writes one PDF with a page for each saved finding of the active scan and for the last zone summary.
+
+1. Tick the items and put them in order with the arrows. One PDF holds up to 50. An item that cannot have a page is off and says why.
+2. Choose what each finding's page shows: a map in plan to scale, the view recorded when the finding was placed, or a saved view.
+3. Set the title, the paper, the orientation, the style, the language and the scale. Notes are included. Coordinates, dates and the method page are off until you tick them.
+4. Page through the preview. The line under it gives the number of pages and the memory they take to make. Any change makes the pages again.
+5. Press Export PDF. The file is the one shown. Stop, or closing the dialog, ends the work and makes no file.
+
+Scale. A map takes the smallest round scale that shows its whole item with a margin. One scale for every map uses the one the largest item needs. With a set scale, a map that does not fit is printed at the scale it needs, and its page and the dialog name it. No map is cropped to keep a scale. A page with a picture is marked as not to scale.
+
+Pages. The page of each item names the scan, the coordinate system, the height reference, the units, the grid, the method and how many points were read. A map page has the evidence notice of the map sheet. A page with a picture says that it has no scale and that no accuracy figure applies to it. A height unit that the scan does not state is marked as unverified. A long title or note continues in an annex at the end, which gives the title and page number of the item only. A finding or measurement reapplied from another file carries that file's name and the first 12 characters of its SHA-256, when they were recorded, also when notes are left out. A position in degrees has seven decimals. A character the PDF font does not have, such as Cyrillic or Chinese, is printed as "?"; the page and the dialog say so.
+
+Limits. A map in plan needs a terrain result of the active scan, and is withheld for the reasons that withhold the map sheet. A picture shows the points loaded, with the colours, filters, clip box and layers on screen, and says so. A saved view gives its camera only. Attached files are not printed. Only the last zone summary can be printed, and the Classic style is not offered. A series that needs more than 512 MiB, or an eighth of the device's memory when that is less, is refused before a page is drawn. The scan, the camera, the clip box and the findings are left as they are.
+
 ### Information loss before a conversion
 
 The batch converter and the Export tab show an Information loss (preview) list for the LAS, XYZ and ASC outputs. It covers the converter's formats, not the quick PLY, OBJ, XYZ and CSV buttons.
@@ -398,6 +460,21 @@ Open remote image layer, in the command palette, asks for the https address of a
 
 Show flight path draws one path at a time from a CSV file with a header row naming X, Y and Z (or easting, northing and altitude), read up to 1,000,000 rows. The coordinates must already be in the active scan's coordinate system and units; nothing is reprojected, and no datum or unit conversion is applied. A path whose extent misses the scan's is drawn and flagged. Rows are joined in file order with no time or speed check. The path breaks at a row whose X, Y or Z cannot be read, and where a segment column changes value. It is not drawn over a Y-up scan or a scan in geographic coordinates. A session saves the path's name and the positions it drew, up to 1,000,000 in all. The path takes no clicks and enters no measurement, terrain run or count.
 
+## Tile index
+
+Open tile index… lists the tiles of a virtual point cloud index (`.vpc`, the GeoJSON tile list used by PDAL tools) from their headers, and opens one of them. Drop the `.vpc` file with its LAS, LAZ or COPC tiles, or use Choose files or Choose folder in the dialog. This is a preview.
+
+- Files: only the files you choose are used. Nothing is fetched and no folder is searched. Choose the folder that holds the `.vpc` file when the index names tiles in subfolders; a browser that cannot choose a folder says so. A tile chosen on its own matches only a reference that is a plain file name. Names are compared with their case, and percent signs are compared as written. For a missing or ambiguous tile, Link a file… sets the file by hand.
+- References: a reference that leaves the folder of the index, is an absolute path, names a drive, a network share or an address, uses a backslash, or holds an encoded separator, an encoded dot or a control character is refused, and cannot be linked by hand. That holds for every LAS or LAZ reference of a tile, whatever the index calls it. A tile with several references, one of them usable, is ambiguous and can be linked.
+- Limits: 8 MiB of UTF-8 JSON, 64 levels of nesting, 10,000 tiles and 10,000 LAS or LAZ files. Every tile needs an identifier of its own. An index past a limit is refused and the one on screen stays.
+- Headers: two are read at a time, also when files are linked or added during a check, and no point is decoded. Counts and bounds are the ones each header declares. A file whose bounds are not finite and ordered, or that declares no points, is unreadable.
+- States: ready; file missing; ambiguous; reference refused; unreadable; differs from the index (the point count or the bounds); other coordinate system (the header names another system than the index states for the tile, or than the one most files that name a system use; on a tie, the one listed first). When the index gives a tile a code and a definition of two different systems, the header is compared with both: the tile differs from the index, or has another system when the header agrees with neither. Only a ready tile opens.
+- Bounds are compared where the header and the index are shown to use one projected system, within one storage step of the file and at least 0.001 of its unit. Heights are compared only when both also name one vertical system. A difference is given in the unit of the header. A comparison that was not made is listed with the tile, also when two systems are not shown to be one: a tile can then be ready although its system was not confirmed. The longitude and latitude footprint in the index is shown and not compared.
+- Rectangles are the bounds in the headers, drawn for one coordinate system at a time. They do not show that a tile is covered by points or that the survey is complete.
+- Totals count each file once, also when several tiles name it.
+- Opening a tile reads its header again, and refuses when the file changed or cannot be read. It then closes the open scan through the same prompt as Close scan. The header is read once more after you accept; if you decline, or the file changed meanwhile, the scan stays. Every tile that names the open file is marked open. Measurements, reports and exports cover the open tile only.
+- The index and the links last until the page closes. A session file does not hold them.
+
 ## Review packages
 
 A review package (`.olvreview`) is one uncompressed ZIP.
@@ -406,9 +483,9 @@ A review package (`.olvreview`) is one uncompressed ZIP.
 - Scans: a scan is included only when it was opened from a local file and has a whole-file SHA-256. It opens from a package only when its SHA-256 matches the one recorded; a copy that does not match is not opened and gets no findings, and a file that cannot be read is reported as unreadable. A scan recorded without a whole-file SHA-256 opens without a hash check, and the panel says so. A remote scan is never included: it is identified by its address, the fingerprint of its head and root page, and its ETag when it has one, and the reader opens it from its address. When the scan was opened with a query string, user name or password in the URL, the package leaves those out and says so, and the reader needs the full URL from the sender. Open my copy and Use my copy check the file chosen, so choose the scan, not a ZIP holding it.
 - Session: the package carries the saved session with two changes. Only the ticked findings' annotations stay, and only the saved views those findings open stay, plus a new view for each finding that does not open a saved view. Include the other saved views, unticked by default and shown when there are other views, keeps every saved view. The rest travels as saved: every measurement; the coordinate origin and CRS; the layer names; each scan's file name and SHA-256, the active scan's point count and extents, and a streamed scan's address; layer groups and data credits; the camera and display settings (colour mode, class filter, point filters, clip box, render settings), the reference plane and overlay visibility; job details, class changes and the flight path when set. The scan file names and SHA-256 travel because the reader needs them to match the scans.
 - Format: a package with no analysis records is written as format 1. A package with at least one is written as format 2, which an OLV that reads format 1 only refuses to open. The preview then also offers Download format 1 copy, which leaves the records out and lists them in the project details of the copy.
-- Analysis records: each is one JSON file at `analysis/<id>.json`, listed in the manifest with its kind, its version and the scan it belongs to. Three kinds are read: a terrain finding, a checkpoint summary and a zone summary. The create dialog offers the checkpoint summary, unticked, after a comparison with checkpoints, and shows the lines the recipient reads: every figure, and the names of the IDs and SHA-256 values the record holds. A summary that cannot be packaged, one over 1 MiB for example, is unticked with the reason. It holds no checkpoint file, checkpoint IDs or coordinates, and writes stratum names as `stratum-1`, `stratum-2` unless the author ticks them. The dialog does not offer the other two kinds. The panel shows records as text under Analysis records (archived): they describe a past run, are not recomputed, and open or start nothing. A record is checked against its SHA-256 before it is read. One that does not match, holds an unknown field, contradicts itself or is of an unknown kind or version is named with the reason and not shown; the rest of the package opens. A terrain finding holds the grid position of its group and selected cell, not the cells of the group, so the reader can check the two against the bounds and cannot tell whether either belongs to the group.
+- Analysis records: each is one JSON file at `analysis/<id>.json`, listed in the manifest with its kind, its version and the scan it belongs to. Three kinds are read: a terrain record of a finding, a checkpoint summary and a zone summary. The create dialog offers two summaries, unticked: the checkpoint summary after a comparison with checkpoints, and the zone summary after a complete run of Analyse by boundary. It shows the lines the recipient reads: every figure, and the names of the IDs and SHA-256 values the record holds. A summary that cannot be packaged, one over 1 MiB for example, is unticked with the reason. The checkpoint summary holds no checkpoint file, checkpoint IDs or coordinates, and writes stratum names as `stratum-1`, `stratum-2` unless the author ticks them. The zone summary holds cell counts and heights, and no boundary file, boundary name or coordinates. Under a finding saved from Inspect terrain, the dialog offers its terrain record, unticked, with the lines the recipient reads. A record that cannot be packaged is unticked with the reason, and without the record the terrain figures stay out of the package, apart from the main reason and the number of cells, which are in the finding's title. The panel shows records as text under Analysis records (archived): they describe a past run, are not recomputed, and open or start nothing. A record is checked against its SHA-256 before it is read. One that does not match, holds an unknown field, contradicts itself or is of an unknown kind or version is named with the reason and not shown; the rest of the package opens. A terrain record holds the grid position of its group and selected cell, not the cells of the group, so the reader can check the two against the bounds and cannot tell whether either belongs to the group.
 - Contents and privacy: the create dialog says what each ticked finding carries, and the preview lists every file with its size before the package is downloaded. The package is not encrypted.
-- Left out: annotations that are not ticked findings; saved views that no ticked finding opens, unless Include the other saved views is ticked; the saved view of a finding with no recorded camera, in a session with none; an attachment whose bytes are not held in the session, or do not match the SHA-256 recorded when it was attached; a comparison whose two scans are not both among the package's sources; an image layer over 512 MiB, which is not read and which the create dialog also names. Each is listed in the preview before the package is downloaded.
+- Left out: annotations that are not ticked findings; saved views that no ticked finding opens, unless Include the other saved views is ticked; the saved view of a finding with no recorded camera, in a session with none; an attachment whose bytes are not held in the session, or do not match the SHA-256 recorded when it was attached; a comparison whose two scans are not both among the package's sources; an image layer over 512 MiB, which is not read and which the create dialog also names; the markers of a checkpoint review and the cells selected in Inspect terrain, which are not in the picture of the current view. Each is listed in the preview before the package is downloaded.
 - Attachments: PNG, JPEG, WebP or PDF files, recognised by their first bytes, up to 50 MiB each and 20 per annotation; a file name is cut at 200 characters. The bytes are held in memory while the scan is open and cleared when it closes, except those of work held from the preview of a large file. A session file and the recovery journal keep only each attachment's name, type, size and SHA-256, so a reopened session lists the file as "(not held)" until it is attached again or the session is opened from a review package. PDFs open in a new browser tab, or download when the browser blocks the tab.
 
 ## Mobile usage

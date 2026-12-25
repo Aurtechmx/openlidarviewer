@@ -35,6 +35,7 @@ import { rememberStrongEtag } from '../io/remoteSourceIdentity';
 import type { ReplaceOutcome, ReplaceRequest } from './discardGuard';
 import { RETIRED_SCAN_OWNER } from './measurementOwnership';
 import { describeLoadError, graphicsReady, LoadError } from '../io/loadErrors';
+import { activeEptBinaryDispatch } from '../io/ept/eptBinaryDispatch';
 import { increment as recordUsage } from '../diagnostics/usageCounters';
 import { remoteCopcName, remoteEptName } from './remoteSourceNaming';
 import { catalogueItemFor } from './pcCatalogueCrs';
@@ -568,6 +569,8 @@ export interface OpenStreamingDeps {
   setCopcDecoder: (decoder: CopcWorkerClient) => void;
   getEptLaszipDecoder: () => EptLaszipWorkerClient | null;
   setEptLaszipDecoder: (decoder: EptLaszipWorkerClient) => void;
+  /** Close a page-session resource with the page. */
+  ownForPage?: (label: string, dispose: () => void) => void;
   getStreamingQuality: () => StreamingQuality;
   setLastStreamingReportCloud: (cloud: StreamingReportInput) => void;
 
@@ -1014,15 +1017,20 @@ export async function handleRemoteEpt(
 
     // Laszip tiles are CPU-heavy (laz-perf decompress + coordinate transform);
     // decode them off the main thread in a dedicated worker, created lazily and
-    // reused for the session like the COPC decode worker. The binary path stays
-    // in-process (microsecond decodes) so it never pays the worker round-trip.
+    // reused for the session like the COPC decode worker. Binary tiles decode on
+    // the page unless the dispatch policy opens a route to their own worker.
     if (cloud.dataType === 'laszip' && !deps.getEptLaszipDecoder()) {
       const { EptLaszipWorkerClient } = await deps.loadEptLaszipWorkerClient();
       deps.setEptLaszipDecoder(new EptLaszipWorkerClient());
     }
+    // The route's code is requested only where the policy uses it.
+    const binaryRoute = cloud.dataType === 'binary' && activeEptBinaryDispatch().worker
+      ? (await eptUrlMod.loadEptBinaryRoute()).openEptBinaryRoute(cloud, deps.ownForPage ?? (() => {}))
+      : null;
     const decoder = new EptChunkDecoder(
       cloud,
       cloud.dataType === 'laszip' ? deps.getEptLaszipDecoder() : null,
+      binaryRoute,
     );
     // A streaming scan is exclusive, but the replacement is TRANSACTIONAL.
     // attachStreamingCloud disposes any prior STREAMING session only after it

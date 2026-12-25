@@ -131,6 +131,8 @@ export interface ProfileWorkbenchLauncherDeps {
    * refusal has been stated on the panel. Absent renders no control.
    */
   onToggleGroundCompare?: (on: boolean, request: ProfileWorkbenchLaunchRequest) => Promise<boolean>;
+  /** Fill the dock's line-of-sight panel, or empty it with null. Absent renders no control. */
+  onToggleSightline?: (slot: HTMLElement | null, request: ProfileWorkbenchLaunchRequest) => void;
   /** Told about a rejected import, so a silent fallback still leaves a trace. */
   onLoadFailure?: (error: unknown) => void;
   /** The window is too narrow to dock, so the caller falls back to the focus view. */
@@ -214,6 +216,7 @@ export function createProfileWorkbenchLauncher(
     const onToggleCorridor = deps.onToggleCorridor;
     const onRawScope = deps.onRawScope;
     const onToggleGroundCompare = deps.onToggleGroundCompare;
+    const onToggleSightline = deps.onToggleSightline;
     let mounted: ProfileWorkbenchHandle;
     try {
       mounted = module.mountProfileWorkbench(host, {
@@ -228,6 +231,7 @@ export function createProfileWorkbenchLauncher(
       ...(onToggleCorridor ? { onToggleCorridor } : {}),
       ...(onRawScope ? { onRawScope } : {}),
       ...(onToggleGroundCompare ? { onToggleGroundCompare: (on: boolean) => onToggleGroundCompare(on, request) } : {}),
+      ...(onToggleSightline ? { onToggleSightline: (slot: HTMLElement | null) => onToggleSightline(slot, request) } : {}),
       onClose: () => {
         // Only for the dock that is still the live one: a panel closed by the
         // mount that replaced it must not hand back the successor's height.

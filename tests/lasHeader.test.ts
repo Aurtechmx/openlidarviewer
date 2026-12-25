@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseLasHeader } from '../src/io/lasHeader';
 import { LoadError } from '../src/io/loadErrors';
+import { readLasFileHeader } from '../src/io/lasRecordWalk';
 
 const fixturePath = fileURLToPath(new URL('./fixtures/tiny.las', import.meta.url));
 
@@ -131,5 +132,32 @@ describe('parseLasHeader — corrupted numeric header fields', () => {
     expect(caught).toBeInstanceOf(LoadError);
     expect((caught as LoadError).category).toBe('malformed-file');
     expect((caught as LoadError).message).toMatch(/safe integer range/);
+  });
+});
+
+describe('readLasFileHeader reads a header without its points', () => {
+  /** A File that records the byte ranges asked of it. */
+  const watched = (name: string): { file: File; ranges: [number, number][] } => {
+    const bytes = new Uint8Array(readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url))));
+    const ranges: [number, number][] = [];
+    const file = new File([bytes], name.split('/').pop()!);
+    const slice = file.slice.bind(file);
+    Object.defineProperty(file, 'slice', { value: (from = 0, to = file.size) => { ranges.push([from, Math.min(to, file.size)]); return slice(from, to); } });
+    Object.defineProperty(file, 'arrayBuffer', { value: () => Promise.reject(new Error('the whole file was read')) });
+    return { file, ranges };
+  };
+
+  test.each([
+    ['terrain-access-utm.las', 900, false, 32613],
+    ['copc/terrain-access-utm.copc.laz', 900, true, 32613],
+    ['storage-history-regridded.las', 20_000, false, 32610],
+    ['evlr-crs-utm15.laz', 400, true, 6344],
+  ])('%s', async (name, count, compressed, epsg) => {
+    const { file, ranges } = watched(name);
+    const got = await readLasFileHeader(file);
+    expect([got.header.pointCount, got.compressed, got.header.crs?.epsg]).toEqual([count, compressed, epsg]);
+    for (let i = 0; i < 3; i++) expect(got.header.min[i]).toBeLessThanOrEqual(got.header.max[i]!);
+    // No range runs to the end of the records of the largest file here.
+    if (name.startsWith('storage')) expect(Math.max(...ranges.map(([, to]) => to))).toBeLessThan(file.size);
   });
 });

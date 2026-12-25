@@ -18,6 +18,7 @@
  * any range source; both paths run the same code.
  */
 import { crsFromGeoTiff, type CrsInfo } from './crs';
+import { FLOAT32_MAX, shortensFloat32Max } from './float32Limit';
 
 export class GeoTiffError extends Error {
   constructor(message: string) {
@@ -215,7 +216,7 @@ const MAX_JPEG_TABLES_BYTES = 64 * 1024;
 /** Largest strip or tile, stored or decompressed, read from a mask that is reduced onto an overview. */
 const MAX_MASK_BLOCK_BYTES = 64 * 1024 * 1024;
 
-async function readIfds(r: TiffReader, signal: AbortSignal | undefined, maxBytes: number): Promise<{ layout: Layout; ifds: Ifd[] }> {
+async function readIfds(r: TiffReader, signal: AbortSignal | undefined, maxBytes: number, gdalMetadata = false): Promise<{ layout: Layout; ifds: Ifd[] }> {
   const head = await r.bytes(0, Math.min(16, r.size), signal);
   if (head.length < 8) throw new GeoTiffError('The file is too short to be a TIFF.');
   const order = String.fromCharCode(head[0]!, head[1]!);
@@ -275,7 +276,7 @@ async function readIfds(r: TiffReader, signal: AbortSignal | undefined, maxBytes
       const off = (): number => (big ? Number(bv.getBigUint64(p + 12, le)) : bv.getUint32(p + 8, le));
       if (size <= inline) ifd.set(tag, { tag, type, count, bytes: block.slice(p + (big ? 12 : 8), p + (big ? 12 : 8) + size) });
       else if (BLOCK_TABLE_TAGS.has(tag)) tables.push([tag, type, count, off()]);
-      else if (!USED_TAGS.has(tag) || (tag === T.JPEGTables && size > MAX_JPEG_TABLES_BYTES)) ifd.set(tag, { tag, type, count, bytes: NOT_LOADED });
+      else if (!(USED_TAGS.has(tag) || (gdalMetadata && tag === GDAL_METADATA)) || (tag === T.JPEGTables && size > MAX_JPEG_TABLES_BYTES)) ifd.set(tag, { tag, type, count, bytes: NOT_LOADED });
       else await load(tag, type, Math.min(count, VALUES_USED[tag] ?? count), off());
     }
     for (const [tag, type, count, off] of tables) await load(tag, type, Math.min(count, blocksNeeded(ifd, tag, le)), off);
@@ -318,6 +319,8 @@ const T = {
 
 /** Tags whose out-of-line values are loaded; other fields keep their tag, type and count only. */
 const USED_TAGS: ReadonlySet<number> = new Set(Object.values(T));
+/** GDAL's XML of dataset and band items, loaded only for {@link TiffDeclarations}. */
+const GDAL_METADATA = 42112;
 const NOT_LOADED = new Uint8Array(0);
 const BLOCK_TABLE_TAGS: ReadonlySet<number> = new Set([T.StripOffsets, T.StripByteCounts, T.TileOffsets, T.TileByteCounts]);
 /** Most values used of fields that hold one value per sample, and of the colour map of an 8-bit palette. The rest is not loaded. */
@@ -375,6 +378,13 @@ function geoKey(ifd: Ifd, le: boolean, key: number): number | null {
   return null;
 }
 
+/** The first value of a key kept in GeoDoubleParams, or null. */
+function geoKeyDouble(ifd: Ifd, le: boolean, key: number): number | null {
+  const keys = nums(ifd, T.GeoKeyDirectory, le) ?? [];
+  const at = keys.findIndex((k, i) => i >= 4 && i % 4 === 0 && k === key && keys[i + 1] === T.GeoDoubleParams);
+  return at < 0 ? null : nums(ifd, T.GeoDoubleParams, le)?.[keys[at + 3]!] ?? null;
+}
+
 function transformOf(ifd: Ifd, le: boolean): Affine | null {
   const m = nums(ifd, T.ModelTransformation, le);
   let t: Affine | null = null;
@@ -422,6 +432,24 @@ export interface TiffDirectory {
   readonly le: boolean;
   readonly images: readonly ImageIfd[];
   readonly info: GeoTiffInfo;
+  /** Present when asked for. */
+  readonly declarations?: TiffDeclarations;
+}
+
+/** What a file states about its values beyond their type and NoData, for a reader that uses the values as numbers. */
+export interface TiffDeclarations {
+  /** The GDAL_METADATA text of the first image, or null. */
+  readonly gdalMetadata: string | null;
+  /** The NoData text as written, or null; `GeoTiffInfo.noData` is null too when the text is no number. */
+  readonly noDataText: string | null;
+  /** The first image is marked as a reduced copy of another one. */
+  readonly reduced: boolean;
+  /** Images that are neither a reduced copy nor a mask. */
+  readonly fullImages: number;
+  /** CoordinateEpochGeoKey (5120), or null. */
+  readonly coordinateEpoch: number | null;
+  /** The Z terms of the georeferencing, height = scale * stored + offset; null when the file gives none, NaN when Z also depends on the position. */
+  readonly heightPlacement: { readonly scale: number; readonly offset: number } | null;
 }
 
 /** Read the structure, georeferencing and CRS without decoding pixels. */
@@ -430,10 +458,35 @@ export async function readGeoTiffInfo(blob: Blob): Promise<GeoTiffInfo> {
 }
 
 /** Read the directory chain once: every image in the file and what it says about itself. */
-export async function readTiffDirectory(r: TiffReader, signal?: AbortSignal, maxMetadataBytes = MAX_METADATA_BYTES): Promise<TiffDirectory> {
-  const { layout, ifds } = await readIfds(r, signal, maxMetadataBytes);
+export async function readTiffDirectory(r: TiffReader, signal?: AbortSignal, maxMetadataBytes = MAX_METADATA_BYTES, declarations = false): Promise<TiffDirectory> {
+  const { layout, ifds } = await readIfds(r, signal, maxMetadataBytes, declarations);
   const all = classify(ifds, layout.le);
-  return { le: layout.le, images: all, info: infoOf(layout, all) };
+  return { le: layout.le, images: all, info: infoOf(layout, all), ...(declarations ? { declarations: declarationsOf(all, layout.le) } : {}) };
+}
+
+function heightPlacementOf(ifd: Ifd, le: boolean): TiffDeclarations['heightPlacement'] {
+  const m = nums(ifd, T.ModelTransformation, le);
+  if (m && m.length >= 16) return m[2] || m[6] || m[8] || m[9] ? { scale: NaN, offset: NaN } : { scale: m[10]!, offset: m[11]! };
+  const tie = nums(ifd, T.ModelTiepoint, le);
+  const sc = nums(ifd, T.ModelPixelScale, le);
+  return tie && tie.length >= 6 && sc && sc.length >= 3 ? { scale: sc[2]!, offset: tie[5]! - tie[2]! * sc[2]! } : null;
+}
+
+function declarationsOf(all: readonly ImageIfd[], le: boolean): TiffDeclarations {
+  const { ifd } = all[0]!;
+  const text = (tag: number): string | null => {
+    const e = ifd.get(tag);
+    return e ? new TextDecoder().decode(e.bytes).replace(/\0+$/, '').trim() : null;
+  };
+  const reduced = (num(ifd, T.NewSubfileType, le, 0) & 1) !== 0;
+  return {
+    gdalMetadata: text(GDAL_METADATA),
+    noDataText: text(T.GdalNoData),
+    reduced,
+    fullImages: all.filter((i) => i.kind === 'main' || i.kind === 'other').length,
+    coordinateEpoch: geoKeyDouble(ifd, le, 5120),
+    heightPlacement: heightPlacementOf(ifd, le),
+  };
 }
 
 function infoOf({ le, big }: Layout, all: readonly ImageIfd[]): GeoTiffInfo {
@@ -480,7 +533,8 @@ function infoOf({ le, big }: Layout, all: readonly ImageIfd[]): GeoTiffInfo {
 function noDataNumber(text: string): number | null {
   if (text === '') return null;
   const special = /^([+-]?)(?:(inf|infinity|1\.#inf)|nan|1\.#(?:qnan|snan|ind))$/i.exec(text);
-  if (special) return special[2] ? (special[1] === '-' ? -Infinity : Infinity) : NaN;
+  if (special && !special[2]) return NaN;
+  if (special) return special[1] === '-' ? -Infinity : Infinity;
   const x = Number(text);
   return Number.isNaN(x) ? null : x;
 }
@@ -669,7 +723,9 @@ async function inflate(input: Uint8Array, expected: number): Promise<Uint8Array>
   const pieces = new ReadableStream<Uint8Array<ArrayBuffer>>({
     pull: (to) => {
       if (at >= input.length) return to.close();
-      to.enqueue((input as Uint8Array<ArrayBuffer>).subarray(at, (at += INFLATE_PIECE)));
+      const from = at;
+      at += INFLATE_PIECE;
+      to.enqueue((input as Uint8Array<ArrayBuffer>).subarray(from, at));
     },
   });
   const stream = pieces.pipeThrough(new DecompressionStream('deflate'));
@@ -1166,7 +1222,7 @@ function maskSpans(window: number, side: number, maskSide: number, block: number
     const first = Math.floor(footprint(at, maskSide, side)[0] / block);
     const end = Math.ceil(footprint(Math.min(at + window, side) - 1, maskSide, side)[1] / block);
     const last = spans.at(-1);
-    if (!last || last[0] !== first || last[1] !== end) spans.push([first, end]);
+    if (last?.[0] !== first || last[1] !== end) spans.push([first, end]);
   }
   return spans;
 }
@@ -1427,8 +1483,6 @@ export function alphaByteOf(spec: Pick<DisplaySpec, 'depth' | 'format'>, a: numb
   return a > 0 && Number.isFinite(a) ? 255 : 0;
 }
 
-const FLOAT32_MAX = 3.4028234663852886e38;
-
 /**
  * The samples that are NoData, and the sample a block the file leaves out
  * holds: NoData as GDAL fills it, clamped to the sample type, or 0.
@@ -1451,14 +1505,6 @@ function noDataOf(noData: number | null, depth: number, format: number): { noDat
   const limit = Math.sign(noData) * FLOAT32_MAX;
   if (!values.includes(limit) && shortensFloat32Max(Math.abs(noData))) values.push(limit);
   return { noData: values, emptyValue: nearest };
-}
-
-/** True when `x` is the highest Float32 rounded or cut to the digits `x` has, two at least. */
-function shortensFloat32Max(x: number): boolean {
-  const text = x.toExponential();
-  const digits = text.slice(0, text.indexOf('e')).replace('.', '');
-  if (digits.length < 2 || !text.endsWith('e+38')) return false;
-  return text === FLOAT32_MAX.toExponential(digits.length - 1) || FLOAT32_MAX.toExponential().replace('.', '').startsWith(digits);
 }
 
 /** The one test for a NoData sample, used for drawing, for the stretch and for validity. */
@@ -1495,7 +1541,8 @@ function stretchTo8Bit(spec: DisplaySpec, raw: Uint8Array, n: number, visible: U
     for (let k = 0; k < spp; k++) {
       const i = p * spp + k;
       if (k < colorBands) {
-        bytes[i] = hidden[p] ? 0 : scale === 0 ? 128 : Math.max(0, Math.min(255, Math.round((get(i) - low) * scale)));
+        if (hidden[p]) bytes[i] = 0;
+        else bytes[i] = scale === 0 ? 128 : Math.max(0, Math.min(255, Math.round((get(i) - low) * scale)));
       } else {
         bytes[i] = alphaByteOf(spec, get(i));
       }
@@ -1539,7 +1586,7 @@ function stretchLimits(spec: DisplaySpec, get: (i: number) => number, n: number,
       if (x > max) max = x;
     }
   }
-  if (!(min <= max)) return null;
+  if (min > max) return null;
   const BINS = 65536;
   const span = max - min;
   const bin = (x: number) => (span === 0 ? 0 : Math.min(BINS - 1, Math.floor(((x - min) / span) * BINS)));

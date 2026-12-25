@@ -13,6 +13,7 @@ import { buildReviewPackage } from '../src/review/buildPackage';
 import { sha256OfBytes } from '../src/io/heavy/sha256OfBytes';
 import { rememberCloudFile } from '../src/io/sourceFiles';
 import type { AttachmentRef } from '../src/model/annotationAttachments';
+import { openScene, stockpileBytes } from './helpers/repeatScene';
 import type { ReviewShell } from '../src/app/reviewPackageWiring';
 
 const body = new FakeEl('body');
@@ -99,5 +100,21 @@ describe('opening a review package', () => {
     expect(imported).toHaveLength(1);
     expect(stored).toEqual([await sha256OfBytes(photo)]);
     expect(findContaining(root, 'Restore findings again')).toBeTruthy();
+  });
+
+  it('reads nothing from the open scan, and opens nothing, until a choice is made', async () => {
+    const { openReviewPackageFile } = await import('../src/app/reviewPackageWiring');
+    const { s, opened, imported } = shell();
+    const cloud = await openScene(await stockpileBytes());
+    const reads: string[] = [];
+    for (const name of ['readNodeChunk', 'loadChildPage', 'rereadDigest'] as const) {
+      (cloud.source as unknown as Record<string, unknown>)[name] = () => { reads.push(name); return Promise.reject(new Error('read')); };
+    }
+    Object.assign(cloud.source.localFile!, { slice: () => { reads.push('file'); throw new Error('read'); } });
+    Object.assign(s.viewer, { streamingCloud: cloud });
+    await openReviewPackageFile(await packageFile(), s);
+    await settle();
+    expect(findContaining(body.children.at(-1)!, 'All 2 files match the SHA-256')).toBeTruthy();
+    expect({ reads, opened, imported }).toEqual({ reads: [], opened: [], imported: [] });
   });
 });

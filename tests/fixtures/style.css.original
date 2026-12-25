@@ -18005,6 +18005,89 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
 /* Line length for prose in wide panels and dialogs. */
 :is(.olv-help-desc, .olv-help-summary, .olv-modal-limit, .olv-sp-notes, .olv-cs-subtitle,
   .olv-lab-purpose, .olv-ta-form-intro, .olv-analyse-status, .olv-fit-caveat) { max-width: 68ch; }
+/* Terrain inspection: the side panel and its button beside the terrain result. */
+.olv-inspection-head { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-md) var(--space-lg); border-bottom: 0.5px solid var(--hairline); }
+.olv-inspection-head h2 { flex: 1; margin: 0; font-size: var(--text-lg); }
+.olv-inspection-fold { display: none; }
+.olv-inspection-results .olv-review-actions { margin: var(--space-sm) 0; }
+.olv-inspection-results { display: flex; flex-direction: column; gap: var(--space-lg); }
+.olv-inspection-results[hidden] { display: none; }
+.olv-inspection-counts { display: grid; grid-template-columns: auto 1fr; gap: var(--space-xs) var(--space-md); margin: 0 0 var(--space-sm); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.olv-inspection-counts dt { color: var(--text-dim); }
+.olv-inspection-counts dd { margin: 0; }
+.olv-inspection-map { display: block; max-width: 100%; max-height: 280px; image-rendering: pixelated; border-radius: var(--radius-sm); cursor: crosshair; margin: var(--space-sm) 0; min-width: min(100%, 160px); object-fit: contain; }
+.olv-inspection-fields { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-sm); margin: 0 0 var(--space-sm); }
+.olv-inspection-field { display: flex; flex-direction: column; gap: var(--space-xs); min-width: 0; font-size: var(--text-sm); }
+.olv-inspection-field :is(input, select, textarea) {
+  width: 100%; box-sizing: border-box; background: var(--hover-wash); color: var(--text);
+  border: 0.5px solid var(--hairline); border-radius: var(--radius-sm);
+  padding: var(--space-sm) var(--space-md); font: inherit; font-size: var(--text-sm);
+}
+.olv-inspection-field textarea { resize: vertical; }
+.olv-inspection-set { margin: var(--space-sm) 0; padding: var(--space-sm) var(--space-md); border: 0.5px solid var(--hairline); border-radius: var(--radius-sm); min-width: 0; }
+.olv-inspection-set legend { padding: 0 var(--space-xs); font-size: var(--text-sm); font-weight: 600; }
+.olv-review-section ul.olv-inspection-list { list-style: none; margin: 0 0 var(--space-sm); padding: 0; display: flex; flex-direction: column; gap: var(--space-xs); }
+.olv-inspection-row {
+  width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
+  padding: var(--space-sm) var(--space-md); font: inherit; font-size: var(--text-sm); color: var(--text);
+  background: none; border: 0.5px solid var(--hairline); border-radius: var(--radius-sm); cursor: pointer;
+}
+.olv-inspection-row:hover { background: var(--hover-wash); }
+.olv-inspection-row[aria-pressed="true"] { border: 1px solid var(--accent); background: var(--accent-soft); }
+.olv-inspection-row span { font-size: var(--text-xs); color: var(--text-dim); }
+.olv-inspection-panel :is(button, input, select, textarea, summary):focus-visible, .olv-inspection-launch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.olv-inspection-panel [aria-disabled="true"] { opacity: 0.5; cursor: default; }
+.olv-inspection-steps summary { cursor: pointer; font-size: var(--text-sm); font-weight: 600; }
+.olv-inspection-steps[open] summary { margin-bottom: var(--space-sm); }
+.olv-inspection-steps h4 { margin: var(--space-sm) 0; font-size: var(--text-sm); }
+.olv-inspection-saved { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-xs); padding: var(--space-xs) 0; }
+.olv-inspection-launcher { margin: var(--space-md) 0; }
+.olv-inspection-launch {
+  width: 100%; padding: var(--space-sm) var(--space-md); font: inherit; font-size: var(--text-sm); color: var(--text);
+  background: var(--hover-wash); border: 0.5px solid var(--hairline); border-radius: var(--radius-sm); cursor: pointer;
+}
+.olv-inspection-launch:disabled { opacity: 0.6; cursor: default; }
+.olv-inspection-launch-note { margin: var(--space-xs) 0 0; font-size: var(--text-xs); color: var(--text-dim); }
+@media (forced-colors: active) {
+  .olv-inspection-row[aria-pressed="true"] { border: 3px solid Highlight; }
+  /* A key without its colour says nothing about the map. */
+  .olv-review-swatch { forced-color-adjust: none; }
+}
+/* A review package panel takes the right edge. The inspection stands beside it, and under its edge where both do not fit. */
+@media (min-width: 768px) {
+  body:has(.olv-review-panel:not(.olv-inspection-panel)) .olv-inspection-panel {
+    right: min(calc(var(--olv-review-panel-width) + 2 * var(--space-xl)), calc(100vw - var(--olv-review-panel-width) - var(--space-xl)));
+  }
+}
+@media (max-width: 767px) {
+  .olv-inspection-panel { inset: 0; width: auto; max-height: none; border-radius: 0; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  .olv-inspection-panel.is-folded { top: auto; }
+  .olv-inspection-panel.is-folded .olv-review-body { display: none; }
+  .olv-inspection-fold { display: inline-flex; align-items: center; }
+  .olv-inspection-panel :is(button, select, input:not([type="checkbox"])) { min-height: 44px; }
+}
+/* The line-of-sight panel of the Profile Workbench (src/ui/profileSightlineForm.ts):
+   a scrolling column between the plot and the figures. */
+.olv-sightline {
+  flex: 0 1 300px; min-width: 200px; overflow-y: auto;
+  font-size: var(--text-sm); line-height: var(--leading-body); font-variant-numeric: tabular-nums;
+}
+.olv-sightline[hidden] { display: none; }
+.olv-sightline-title { font-weight: 600; color: var(--text); }
+.olv-sightline-note { margin: var(--space-2xs) 0 var(--space-xs); color: var(--text-dim); }
+.olv-sightline-label { color: var(--text-dim); }
+.olv-sightline-field {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: var(--space-2xs) var(--space-sm); padding: var(--space-2xs) 0;
+}
+.olv-sightline-height { width: 88px; }
+.olv-sightline-status { padding: var(--space-xs) 0; }
+.olv-sightline-status.is-note::before { left: 0; }
+/* A narrowed window leaves the panel no height, so its control goes too. */
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .olv-workbench .olv-sightline,
+  .olv-workbench .olv-workbench-btn[aria-controls="olv-workbench-sightline"] { display: none; }
+}
 /* Information loss block: the list of changes per file in the batch converter and the Export tab. */
 .olv-loss { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-sm); min-width: 0; }
 .olv-loss-lists { display: flex; flex-direction: column; gap: var(--space-sm); width: 100%; min-width: 0; }
@@ -18049,6 +18132,326 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
 .olv-remote-image-dialog { display: flex; flex-direction: column; gap: var(--space-md); }
 .olv-remote-image-field { display: flex; flex-direction: column; gap: var(--space-xs); font-size: var(--text-sm); color: var(--text-dim); }
 .olv-remote-image-status { overflow-wrap: anywhere; }
+/* Checkpoint review: the paged checkpoint table and the panel that lists checkpoints beside the scan. */
+.olv-paged-rows { display: flex; flex-direction: column; gap: var(--space-sm); }
+.olv-paged-rows-pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); font-size: var(--text-xs); color: var(--text-dim); }
+.olv-paged-rows-pager[hidden] { display: none; }
+.olv-paged-rows-pager input {
+  width: 5.5em; padding: var(--space-xs) var(--space-sm); font: inherit;
+  background: var(--hover-wash); color: var(--text); border: 0.5px solid var(--hairline); border-radius: var(--radius-sm);
+}
+.olv-paged-rows-pager button[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
+.olv-checkpoint-review h3 { margin: 0 0 var(--space-xs); font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
+.olv-checkpoint-review p { margin: 0 0 var(--space-xs); font-size: var(--text-sm); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@media (min-width: 768px) {
+  .olv-checkpoint-review:has(.olv-checkpoint-list[hidden]) { bottom: auto; }
+}
+.olv-checkpoint-list { display: flex; flex-direction: column; gap: var(--space-md); }
+.olv-checkpoint-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); }
+.olv-checkpoint-count { font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.olv-checkpoint-review .olv-checkpoint-table { max-height: min(26rem, 45vh); }
+.olv-checkpoint-review tbody tr { cursor: pointer; }
+.olv-checkpoint-review tbody tr:hover { background: var(--hover-wash); }
+.olv-checkpoint-review tbody tr.is-selected { background: var(--accent-soft); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+.olv-checkpoint-row {
+  min-width: 2.75rem; min-height: 1.75rem; padding: 0 var(--space-xs); text-align: left; cursor: pointer;
+  background: none; color: var(--accent); border: none; font: inherit; text-decoration: underline;
+}
+.olv-checkpoint-row:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+.olv-checkpoint-offered { flex: none; display: flex; flex-direction: column; align-items: stretch; gap: var(--space-xs); max-height: 14rem; overflow-y: auto; padding: var(--space-sm); border: 0.5px solid var(--hairline); border-radius: var(--radius-sm); }
+.olv-checkpoint-review .olv-review-foot { flex-wrap: wrap; }
+/* With the list put away where the panel would reach the middle of the view, the panel stays in its own half, so a marker centred there is uncovered. */
+@media (max-width: 960px) {
+  aside.olv-review-panel.olv-checkpoint-review:has(.olv-checkpoint-list[hidden]) { max-height: calc(50vh - var(--space-xl) - 1.5rem); max-height: calc(50dvh - var(--space-xl) - 1.5rem); }
+  .olv-checkpoint-review:has(.olv-checkpoint-list[hidden]) :is(.olv-review-head, .olv-review-actions, .olv-review-dialog-check) { display: none; }
+}
+@media (pointer: coarse) {
+  .olv-checkpoint-row { min-height: 2.75rem; }
+}
+@media (forced-colors: active) {
+  .olv-paged-rows-pager button[aria-disabled="true"] { color: GrayText; border-color: GrayText; }
+}
+/* Analyse by boundary: the plan drawing, the fact list and the summary tables of its dialog. */
+.olv-boundary-dialog p { margin: 0; }
+.olv-boundary-file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-lg); }
+.olv-boundary-file-name { min-width: 0; overflow-wrap: anywhere; }
+.olv-boundary-status { font-size: var(--text-sm); line-height: var(--leading-body); }
+.olv-boundary-preview, .olv-boundary-summary { display: flex; flex-direction: column; gap: var(--space-md); }
+.olv-boundary-preview:empty, .olv-boundary-summary:empty { display: none; }
+.olv-boundary-figure { display: block; width: 100%; height: 12rem; background: var(--well); border: 1px solid var(--hairline); border-radius: var(--radius-sm); }
+.olv-boundary-scan { fill: none; stroke: var(--text-dim); stroke-width: 1px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.olv-boundary-margin { fill: none; stroke: var(--accent-soft); stroke-linejoin: round; }
+.olv-boundary-ring { fill: var(--well); stroke: var(--accent); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.olv-boundary-keys { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-xl); margin-top: var(--space-xs); font-size: var(--text-xs); color: var(--text-dim); }
+.olv-boundary-keys span { display: inline-flex; align-items: center; gap: var(--space-sm); }
+.olv-boundary-key { width: 14px; height: 0; border-top: 2px solid var(--accent); }
+.olv-boundary-key-margin { height: 8px; border-top: 0; background: var(--accent-soft); }
+.olv-boundary-key-scan { border-top: 1px dashed var(--text-dim); }
+.olv-boundary-facts { display: grid; grid-template-columns: 9rem 1fr; gap: var(--space-xs) var(--space-lg); margin: 0; font-size: var(--text-sm); line-height: var(--leading-body); }
+.olv-boundary-facts dt { color: var(--text-dim); }
+.olv-boundary-facts dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.olv-boundary-problems { margin: 0; padding-left: var(--space-xl); max-height: 8rem; overflow: auto; font-size: var(--text-sm); }
+.olv-boundary-table { display: flex; flex-wrap: wrap; gap: var(--space-lg); }
+.olv-boundary-table table { flex: 1 1 14rem; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.olv-boundary-table caption { padding-bottom: var(--space-xs); text-align: left; color: var(--text-dim); }
+.olv-boundary-table th, .olv-boundary-table td { padding: var(--space-xs) var(--space-sm); text-align: left; font-weight: 400; border-bottom: 1px solid var(--hairline); }
+@media (max-width: 767px) {
+  .olv-boundary-facts { grid-template-columns: 1fr; gap: 0; }
+  .olv-boundary-facts dd { margin-bottom: var(--space-sm); }
+}
+@media (forced-colors: active) {
+  .olv-boundary-figure { background: Canvas; }
+  .olv-boundary-ring { fill: none; stroke: Highlight; }
+  .olv-boundary-scan { stroke: CanvasText; }
+  .olv-boundary-margin { stroke: GrayText; stroke-opacity: 0.4; }
+  .olv-boundary-key { border-color: Highlight; }
+  .olv-boundary-key-margin { background: GrayText; forced-color-adjust: none; }
+  .olv-boundary-key-scan { border-color: CanvasText; }
+}
+/* Open reference terrain: the choices, the facts of the file, what blocks the comparison and the figures. */
+.olv-reference-dialog p { margin: 0; }
+.olv-reference-file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-lg); }
+.olv-reference-file-name { min-width: 0; overflow-wrap: anywhere; }
+.olv-reference-why { margin: 0 0 var(--space-md); color: var(--text-dim); }
+.olv-reference-why:empty { display: none; }
+.olv-reference-status, .olv-reference-blocks, .olv-reference-why { font-size: var(--text-sm); line-height: var(--leading-body); }
+.olv-reference-choices, .olv-reference-facts-box, .olv-reference-result { display: flex; flex-direction: column; gap: var(--space-md); }
+.olv-reference-facts-box:empty, .olv-reference-result:empty, .olv-reference-choices p:empty { display: none; }
+.olv-reference-select { width: 100%; min-width: 0; min-height: 2.25rem; background: var(--hover-wash); color: var(--text); border: 0.5px solid var(--hairline); border-radius: var(--radius-sm); padding: var(--space-sm) var(--space-md); font: inherit; font-size: var(--text-sm); }
+.olv-reference-blocks ul { margin: var(--space-xs) 0 0; padding-left: 1.25rem; }
+.olv-reference-facts { display: grid; grid-template-columns: 9rem 1fr; gap: var(--space-xs) var(--space-lg); margin: 0; font-size: var(--text-sm); line-height: var(--leading-body); }
+.olv-reference-facts dt { color: var(--text-dim); }
+.olv-reference-facts dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.olv-reference-digest { overflow-wrap: anywhere; }
+.olv-reference-tables { display: flex; flex-wrap: wrap; gap: var(--space-lg); }
+.olv-reference-tables table { flex: 1 1 14rem; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.olv-reference-tables caption { padding-bottom: var(--space-xs); text-align: left; color: var(--text-dim); }
+.olv-reference-tables th, .olv-reference-tables td { padding: var(--space-xs) var(--space-sm); text-align: left; font-weight: 400; border-bottom: 1px solid var(--hairline); }
+@media (max-width: 767px) {
+  .olv-reference-facts { grid-template-columns: 1fr; gap: 0; }
+  .olv-reference-facts dd { margin-bottom: var(--space-sm); }
+  .olv-reference-select { min-height: 44px; }
+}
+/* Tile index dialog: header rectangles, the tile table and the selected tile.
+ * A rectangle's state is its outline pattern; the table writes it out. */
+.olv-ti-dialog .olv-modal { width: 860px; }
+.olv-ti { display: flex; flex-direction: column; gap: var(--space-lg); }
+.olv-ti > .olv-modal-text, .olv-ti-foot > p { max-width: 68ch; margin: 0; }
+.olv-ti .olv-modal-text { font-size: var(--text-md); line-height: var(--leading-body); }
+.olv-ti-actions { display: flex; flex-wrap: wrap; gap: var(--space-md); }
+.olv-ti-result {
+  display: grid; gap: var(--space-xl);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.olv-ti-result > * { min-width: 0; margin: 0; }
+.olv-ti-result > .olv-modal-text { grid-column: 1 / -1; }
+.olv-ti-list { grid-row: 2 / span 2; grid-column: 2; }
+.olv-ti-mapbox, .olv-ti-list { display: flex; flex-direction: column; gap: var(--space-sm); align-self: start; }
+/* `display` above would show an element the dialog hides. */
+.olv-ti-dialog [hidden] { display: none; }
+
+.olv-ti-map {
+  width: 100%; height: 260px; box-sizing: border-box;
+  border: 0.5px solid var(--hairline); border-radius: var(--radius-sm);
+}
+.olv-ti-map rect {
+  fill: var(--accent); fill-opacity: 0.08; stroke: var(--text-dim); stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke; cursor: pointer;
+}
+.olv-ti-map rect:hover { fill-opacity: 0.24; }
+.olv-ti-map rect.is-mismatch { stroke-dasharray: 7 4; }
+.olv-ti-map rect.is-incompatible { stroke-dasharray: 1.5 4; stroke-linecap: round; stroke-width: 2.5px; }
+.olv-ti-map rect.is-selected { stroke: var(--text); stroke-width: 4px; fill-opacity: 0.32; }
+
+.olv-ti-scroll { max-height: 320px; overflow: auto; border: 0.5px solid var(--hairline); border-radius: var(--radius-sm); }
+.olv-ti-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); color: var(--text); }
+.olv-ti-table th, .olv-ti-table td { padding: var(--space-xs) var(--space-md); text-align: start; font-weight: 400; vertical-align: baseline; overflow-wrap: anywhere; }
+.olv-ti-table thead th:first-child { width: 44%; }
+.olv-ti-table thead th { position: sticky; top: 0; background: var(--panel); color: var(--text-dim); font-weight: 600; overflow-wrap: normal; }
+.olv-ti-table tbody tr + tr { border-top: 0.5px solid var(--hairline); }
+.olv-ti-table tr.is-selected { background: var(--accent-soft); }
+.olv-ti-table .olv-ti-num, .olv-ti-table thead th:last-child { text-align: end; font-variant-numeric: tabular-nums; overflow-wrap: normal; }
+.olv-ti-pick {
+  appearance: none; border: 0; background: none; padding: var(--space-xs) 0; min-height: 28px; width: 100%;
+  font: inherit; color: var(--text); text-align: start; cursor: pointer; overflow-wrap: anywhere;
+  text-decoration: underline; text-decoration-color: var(--text-faint); text-underline-offset: 3px;
+}
+.olv-ti-pick[aria-pressed='true'] { font-weight: 600; }
+.olv-ti-pick:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+
+.olv-ti-name { margin: 0 0 var(--space-sm); font-size: var(--text-md); font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.olv-ti-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2xs) var(--space-lg); margin: 0; font-size: var(--text-sm); }
+.olv-ti-facts dt { color: var(--text-dim); }
+.olv-ti-facts dd { margin: 0; color: var(--text); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.olv-ti-notes { margin: var(--space-md) 0; padding-inline-start: 1.2em; font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text); }
+.olv-ti-notes li + li { margin-top: var(--space-xs); }
+.olv-ti-foot { display: flex; flex-direction: column; gap: var(--space-xs); }
+.olv-ti-foot .olv-modal-actions { margin-top: var(--space-sm); }
+
+@media (max-width: 767px) {
+  .olv-ti-result { grid-template-columns: minmax(0, 1fr); }
+  .olv-ti-list { grid-row: auto; grid-column: auto; }
+  .olv-ti-facts { grid-template-columns: minmax(0, 1fr); }
+  .olv-ti-facts dd { margin-bottom: var(--space-xs); }
+  .olv-ti-map { height: 200px; }
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .olv-ti-pick { min-height: 44px; }
+}
+/* Open tile stays focusable while it is unavailable, so it is drawn as a disabled button here. */
+.olv-ti-foot .olv-modal-btn[aria-disabled='true'] { opacity: 0.4; cursor: not-allowed; box-shadow: none; transform: none; }
+@media (forced-colors: active) {
+  .olv-ti-foot .olv-modal-btn[aria-disabled='true'] { color: GrayText; border-color: GrayText; }
+}
+/* Report series: the item list, the page choices and the status line of its dialog. */
+.olv-series-dialog { max-height: none; overflow: visible; gap: var(--space-lg); }
+.olv-series-dialog p { margin: 0; }
+.olv-series-dialog [hidden], .olv-series-footer [hidden] { display: none; }
+.olv-series-section { display: flex; flex-direction: column; gap: var(--space-md); min-width: 0; }
+.olv-series-count, .olv-series-moved, .olv-series-included, .olv-series-scale-note { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-dim); overflow-wrap: anywhere; }
+.olv-series-moved:empty, .olv-series-scale-note:empty { display: none; }
+.olv-series-choose { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.olv-series-items { margin: 0; padding: 0; list-style: none; max-height: 20rem; overflow-y: auto; border: 1px solid var(--hairline); border-radius: var(--radius-sm); }
+.olv-series-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-xs) var(--space-md); padding: var(--space-sm) var(--space-md); }
+.olv-series-item + .olv-series-item { border-top: 1px solid var(--hairline); }
+.olv-series-name { display: flex; align-items: flex-start; gap: var(--space-sm); min-width: 0; font-size: var(--text-sm); line-height: var(--leading-body); overflow-wrap: anywhere; }
+.olv-series-name span { min-width: 0; }
+.olv-series-name input, .olv-series-check input { flex: none; margin-top: 0.2em; }
+.olv-series-item > select, .olv-series-item > .olv-modal-hint { grid-column: 1 / -1; min-width: 0; }
+.olv-series-item > .olv-modal-hint:empty { display: none; }
+.olv-series-moves { display: inline-flex; gap: var(--space-xs); }
+.olv-series-move { min-width: 2rem; min-height: 2rem; padding: 0; border: 1px solid var(--hairline); border-radius: var(--radius-sm); background: var(--well); color: var(--text); font: inherit; cursor: pointer; }
+.olv-series-move:disabled { opacity: 0.45; cursor: default; }
+.olv-series-check { display: flex; align-items: flex-start; gap: var(--space-sm); font-size: var(--text-sm); line-height: var(--leading-body); }
+.olv-series-check .olv-modal-hint { display: block; }
+.olv-series-footer { display: flex; flex-direction: column; gap: var(--space-xs); }
+.olv-series-footer p { margin: 0; font-size: var(--text-sm); line-height: var(--leading-body); overflow-wrap: anywhere; }
+.olv-series-footer p:empty { display: none; }
+.olv-series-footer .olv-sp-pending { flex: none; }
+@media (max-width: 767px), (pointer: coarse) {
+  .olv-series-move { min-width: 2.75rem; min-height: 2.75rem; }
+}
+/* Find surveys for this area: the form, what is sent, the counts and the tile list. */
+.olv-area-search-disclosure[open] { margin-left: -12px; padding-left: var(--space-lg); border-left: 2px solid var(--ui-accent-a0p55); }
+.olv-area-search { display: flex; flex-direction: column; gap: var(--space-md); width: 100%; margin-top: var(--space-md); text-align: left; }
+.olv-area-search p, .olv-area-search dl { margin: 0; }
+.olv-area-line { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-dim); overflow-wrap: anywhere; }
+.olv-area-line:empty, .olv-area-row-status:empty { display: none; }
+.olv-area-head { margin: 0; font-size: var(--text-sm); font-weight: 600; color: var(--text); }
+.olv-area-actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-md); }
+.olv-area-field { display: flex; flex: 1 1 9rem; flex-direction: column; gap: var(--space-2xs); font-size: var(--text-sm); color: var(--text-dim); }
+.olv-area-day {
+  min-width: 0; font: inherit; color: var(--text);
+  background: var(--panel); border: 0.5px solid var(--hairline);
+  border-radius: var(--radius-md); padding: var(--space-md);
+}
+.olv-area-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.olv-area-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2xs) var(--space-lg); font-size: var(--text-sm); line-height: var(--leading-body); }
+.olv-area-facts dt { color: var(--text-dim); }
+.olv-area-facts dd { margin: 0; color: var(--text); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.olv-area-found { display: flex; flex-direction: column; gap: var(--space-md); }
+.olv-area-found[hidden], .olv-area-partial[hidden] { display: none; }
+.olv-area-partial { padding: var(--space-md); border: 1px solid var(--rating-weak); border-radius: var(--radius-md); font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text); }
+.olv-area-results { display: flex; flex-direction: column; max-height: 22rem; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.olv-area-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-lg); padding: var(--space-md) 0; border-top: 1px solid var(--hairline); }
+.olv-area-row-text { display: flex; flex-direction: column; gap: var(--space-2xs); min-width: 0; font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-dim); overflow-wrap: anywhere; }
+.olv-area-row-name, .olv-area-row-relation { color: var(--text); }
+.olv-area-row-relation.is-meets { font-weight: 600; }
+.olv-area-row-status { color: var(--rating-weak); }
+.olv-area-row > .olv-catalog-btn { flex: none; }
+@media (max-width: 767px), (pointer: coarse) {
+  .olv-area-search .olv-catalog-btn, .olv-area-day { min-height: 44px; }
+}
+@media (max-width: 480px) {
+  .olv-area-facts:not(.olv-area-counts) { grid-template-columns: 1fr; gap: 0; }
+  .olv-area-facts:not(.olv-area-counts) dd { margin-bottom: var(--space-sm); }
+  .olv-area-row { flex-direction: column; align-items: stretch; gap: var(--space-sm); }
+}
+/* Repeat analysis dialog: its steps, checkpoint column choices and the table of checks.
+ * The file rows, the status line and the fact list are the boundary dialog's. */
+.olv-repeat-modal .olv-modal { width: 640px; }
+.olv-repeat-dialog [hidden] { display: none; }
+.olv-repeat-facts { grid-template-columns: 10rem minmax(0, 1fr); }
+.olv-repeat-steps { display: flex; flex-direction: column; gap: var(--space-xs); margin: 0; padding-inline-start: var(--space-xl); font-size: var(--text-sm); line-height: var(--leading-body); }
+.olv-repeat-state { margin-inline-start: var(--space-md); padding: 0 var(--space-sm); border: 1px solid var(--hairline); border-radius: var(--radius-sm); color: var(--text-dim); white-space: nowrap; }
+.olv-repeat-done { border-color: var(--accent); color: var(--text); }
+.olv-repeat-failed, .olv-repeat-refused { border-color: var(--state-blocked); color: var(--text); }
+.olv-repeat-columns { display: flex; flex-direction: column; gap: var(--space-md); min-width: 0; margin: 0; padding: var(--space-md) var(--space-lg); border: 1px solid var(--hairline); border-radius: var(--radius-sm); }
+.olv-repeat-columns legend { padding: 0 var(--space-xs); font-size: var(--text-sm); color: var(--text-dim); }
+.olv-repeat-scroll { max-height: 18rem; overflow: auto; border: 1px solid var(--hairline); border-radius: var(--radius-sm); }
+.olv-repeat-checks { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.olv-repeat-checks caption { padding: var(--space-xs) var(--space-sm); text-align: start; color: var(--text-dim); }
+.olv-repeat-checks th, .olv-repeat-checks td { padding: var(--space-xs) var(--space-sm); text-align: start; vertical-align: baseline; font-weight: 400; overflow-wrap: anywhere; border-top: 1px solid var(--hairline); }
+.olv-repeat-checks thead th { color: var(--text-dim); }
+.olv-repeat-checks tr > :last-child { white-space: nowrap; overflow-wrap: normal; }
+.olv-repeat-checks tbody th { min-width: 8rem; }
+.olv-repeat-differs > * { font-weight: 600; background: var(--accent-soft); }
+.olv-repeat-actions { display: flex; flex-wrap: wrap; gap: var(--space-md); }
+.olv-ps-repeat { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-xs); }
+.olv-ps-repeat[hidden] { display: none; }
+@media (max-width: 767px) {
+  .olv-repeat-facts { grid-template-columns: minmax(0, 1fr); }
+  .olv-repeat-checks tbody th { min-width: 6rem; }
+}
+@media (forced-colors: active) {
+  .olv-repeat-differs > * { background: Canvas; border-block: 1px solid Highlight; }
+}
+/* Survey points in the checkpoint dialog: the declared facts, the frame confirmation and the role controls. */
+.olv-review-dialog-notes, .olv-survey-points { display: flex; flex-direction: column; gap: var(--space-md); }
+.olv-survey-facts { margin: 0; padding-left: var(--space-lg); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.olv-survey-confirm { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: var(--space-sm); }
+.olv-survey-confirm select, .olv-survey-assign select { width: 100%; min-width: 0; }
+.olv-survey-assign { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-sm); }
+.olv-survey-assign .olv-review-dialog-field { flex: 1 1 12rem; }
+.olv-survey-points td { overflow-wrap: anywhere; }
+.olv-survey-points .olv-survey-values { white-space: pre; }
+.olv-survey-points td select { min-width: 9.5rem; }
+@media (pointer: coarse) {
+  .olv-survey-points td input[type="checkbox"] { width: 1.5rem; height: 1.5rem; }
+}
+/* Side panels open at the same time: Inspect terrain, the checkpoint review and a review package, beside each other and beside the docked Profile Workbench. */
+.olv-review-panel { --olv-side-end: var(--space-xl); }
+/* The workbench keeps the foot of the window. */
+.olv-wb-docked .olv-review-panel { --olv-side-end: calc(var(--space-xl) + var(--olv-wb-drop)); }
+@media (min-width: 768px) {
+  .olv-wb-docked .olv-review-panel { bottom: var(--olv-side-end); }
+  .olv-wb-docked .olv-checkpoint-review:has(.olv-checkpoint-list[hidden]) { max-height: calc(100% - var(--space-xl) - var(--olv-side-end)); }
+  /* The inspection and the checkpoint review share the right edge, one above the other. The column stays in its half of the view, so what is centred on the scan is uncovered. */
+  body:has(.olv-inspection-panel):has(.olv-checkpoint-review):not(:has(.olv-review-panel:not(.olv-inspection-panel, .olv-checkpoint-review))) .olv-review-panel {
+    right: var(--space-xl); width: min(var(--olv-review-panel-width), calc(50vw - 2 * var(--space-xl)));
+  }
+  body:has(.olv-inspection-panel):has(.olv-checkpoint-review):not(:has(.olv-review-panel:not(.olv-inspection-panel, .olv-checkpoint-review))) .olv-inspection-panel {
+    bottom: calc(50% + var(--olv-side-end) / 2);
+  }
+  body:has(.olv-inspection-panel):has(.olv-checkpoint-review):not(:has(.olv-review-panel:not(.olv-inspection-panel, .olv-checkpoint-review))) .olv-checkpoint-review {
+    top: calc(50% - var(--olv-side-end) / 2 + var(--space-xl)); bottom: var(--olv-side-end);
+  }
+}
+/* A phone on its side has no height for two panels, so the inspection folds to its bar there too and opens over the review. */
+@media (min-width: 768px) and (max-height: 500px) {
+  body:has(.olv-checkpoint-review) .olv-inspection-fold { display: inline-flex; align-items: center; }
+  body:has(.olv-inspection-panel):has(.olv-checkpoint-review):not(:has(.olv-review-panel:not(.olv-inspection-panel, .olv-checkpoint-review))) .olv-inspection-panel { bottom: var(--olv-side-end); z-index: calc(var(--z-dock) + 1); }
+  body:has(.olv-inspection-panel):has(.olv-checkpoint-review):not(:has(.olv-review-panel:not(.olv-inspection-panel, .olv-checkpoint-review))) .olv-inspection-panel.is-folded { bottom: auto; z-index: var(--z-dock); }
+  body:has(.olv-inspection-panel):has(.olv-checkpoint-review) .olv-inspection-panel.is-folded .olv-review-body { display: none; }
+  body:has(.olv-inspection-panel):has(.olv-checkpoint-review) .olv-inspection-panel.is-folded .olv-inspection-head { box-sizing: border-box; height: 56px; padding-block: 0; border-bottom: 0; }
+  body:has(.olv-inspection-panel):has(.olv-checkpoint-review):not(:has(.olv-review-panel:not(.olv-inspection-panel, .olv-checkpoint-review))) .olv-checkpoint-review { top: calc(56px + 1.5 * var(--space-xl)); }
+}
+/* A folded inspection is a bar at the foot of a phone. The other panels end above it, and an unfolded one covers them. */
+@media (max-width: 767px) {
+  body:has(.olv-inspection-panel.is-folded) { --olv-side-bar: calc(64px + env(safe-area-inset-bottom)); }
+  .olv-inspection-panel { z-index: calc(var(--z-dock) + 1); }
+  .olv-inspection-panel.is-folded { z-index: var(--z-dock); padding-top: 0; }
+  .olv-inspection-panel.is-folded .olv-inspection-head { box-sizing: border-box; height: 64px; padding-block: 0; border-bottom: 0; }
+  body:has(.olv-inspection-panel.is-folded) .olv-review-panel:not(.olv-inspection-panel) {
+    bottom: calc(var(--olv-side-bar) + var(--space-sm));
+    max-height: min(75vh, calc(100dvh - var(--olv-side-bar) - 2 * var(--space-sm)));
+  }
+  /* With the list put away the review stays under the middle of the view, over the bar too. */
+  body:has(.olv-inspection-panel.is-folded) aside.olv-review-panel.olv-checkpoint-review:has(.olv-checkpoint-list[hidden]) { max-height: calc(50dvh - var(--olv-side-bar) - var(--space-xl) - 1.5rem); }
+  body:has(.olv-inspection-panel.is-folded):has(.olv-recovery-notice.is-expanded, .olv-toast:not(.olv-hidden, .olv-recovery-notice)) .olv-review-panel:not(.olv-inspection-panel) {
+    max-height: min(75vh, calc(100dvh - var(--olv-side-bar) - var(--olv-notice-top) - var(--olv-notice-room) - 2 * var(--space-sm)));
+  }
+}
 /* ── Windows High Contrast / forced-colors ──────────────────────────────────
    Windows High Contrast replaces the author palette with a small system one.
    Backgrounds, borders and shadows are forced, `backdrop-filter` stops

@@ -9,7 +9,7 @@
  * decline reason this walk reports.
  */
 
-import type { PointCloud } from '../model/PointCloud';
+import type { ClassOrigin, PointCloud } from '../model/PointCloud';
 import type { DecodedChunk } from '../io/copc/copcChunkDecode';
 import type { LayerSpatialTransform } from '../geo/ProjectSpatialFrame';
 import type { ClipBox } from './clip/clipBox';
@@ -23,7 +23,6 @@ import {
   type TerrainStreamBuffer,
   type TerrainWithheldOutcome,
 } from './terrainStreamSample';
-import type { ClassOrigin } from '../model/PointCloud';
 import { settleTerrainGatherFrame, unprovenFrameReasonFor, type TerrainGatherSource, type TerrainUpAxisBasis } from '../terrain/gatherUpAxis';
 
 /** What {@link gatherTerrainScene} returns for a scene with points to analyse. */

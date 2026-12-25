@@ -6,7 +6,10 @@
  * leaves the previous result on the panel.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { planArea, areaProgressText, areaRunFrom, readPlannedArea, type AreaPlan } from '../src/app/areaAnalysis';
+import { planArea, planImportedArea, areaProgressText, areaRunFrom, readPlannedArea, type AreaPlan, type ImportRefusal } from '../src/app/areaAnalysis';
+import { boundaryText, lonLatOf, readBoundary, type Outline } from './helpers/boundaryGeoJson';
+import { isWgs84Datum, projectBoundary } from '../src/app/importedBoundary';
+import { EDGE_TEST_CEILING } from '../src/model/planEdgeIndex';
 import { AREA_CORE_GONE, createTerrainAnalysisRunner, deriveCoreParams } from '../src/app/terrainAnalysisRunner';
 import { RETIRED_SCAN_OWNER } from '../src/app/measurementOwnership';
 import { StreamingPointCloud } from '../src/render/streaming/StreamingPointCloud';
@@ -152,6 +155,26 @@ describe('the run', { timeout: TERRAIN_RUN_TIMEOUT_MS }, () => {
     // A whole-scan run is still the Run button's.
     await runner.run();
     expect(gather).toHaveBeenCalledTimes(1);
+  });
+
+  it('a line of sight does not call a complete read a sample, and withholds clear from an incomplete one', async () => {
+    const { readSightline } = await import('../src/app/profileSightline');
+    const { traceVisibility } = await import('../src/terrain/profileVisibility');
+    for (const complete of [true, false]) {
+      const { cloud, run } = await readyRun();
+      const { panel, state } = panelOf();
+      const read = complete ? run : { ...run, basis: { ...run.basis, complete: false } };
+      expect(await runnerFor(cloud, panel).runner.runArea(read)).toBe(true);
+      const { dtm } = state.result!;
+      const at = (f: number): [number, number, number] => [dtm.originH1 + dtm.cols * dtm.cellSizeM * f, dtm.originH2 + dtm.rows * dtm.cellSizeM * 0.5, 0];
+      const answer = await readSightline(
+        { profile: () => ({ a: at(0.45), b: at(0.55), corridorWidth: 1 }), terrain: () => ({ result: state.result!, basis: state.frame!.analysedBasis }), crs: () => ({ ...UTM, isGeographic: false, verticalUnitToMetres: 1 }), heightDatum: () => 0 } as never,
+        'p', { observerOffsetM: 200, targetOffsetM: 200, observerSurface: 'top', targetSurface: 'top', obstruction: 'top' }, new AbortController().signal, (r) => Promise.resolve(traceVisibility(r)),
+      );
+      if (!answer || 'refusal' in answer) throw new Error(answer?.refusal ?? 'cancelled');
+      expect(answer.sightline.limit).toBe(complete ? null : 'part of the drawn area could not be read from the file');
+      expect(answer.sightline.trace.status).toBe(complete ? 'clear' : 'unknown');
+    }
   });
 
   it('an incomplete read says so on screen, in the warnings and in the basis', async () => {
@@ -403,5 +426,104 @@ describe('the data basis of an area run', () => {
     expect(of(true)).toBe('area');
     expect(of(false)).toBe('sampled');
     expect(dataBasisOf({ coverage: 'full' } as never)).toBe('full');
+  });
+});
+
+describe('a boundary from a file', () => {
+  /** The stockpile moved so the polygon's first corner is 500,000 m east and 0 m north in zone 12N. */
+  const AT: [number, number, number] = [499_160, -840, 0];
+  const ZONE_12N = { ...UTM, name: 'UTM 12N', epsg: 32612, horizontalDatum: 'WGS 84' };
+  const moved: Outline = POLYGON.map(([x, y]) => [x - 500_000 + AT[0], y - 4_649_000 + AT[1]] as const);
+
+  async function equator() {
+    const cloud = await StreamingPointCloud.open(new ArrayBufferRangeSource((await buildStockpileCopc(AT)).buffer), 'equator.copc.laz');
+    const reads: string[] = [];
+    const s = cloud.source;
+    const [node, page] = [s.readNodeChunk.bind(s), s.loadChildPage.bind(s)];
+    s.readNodeChunk = (n, sig) => { reads.push(n.id); return node(n, sig); };
+    s.loadChildPage = (r, sig) => { reads.push(`page ${r.pageOffset}`); return page(r, sig); };
+    const viewer = { streamingCloud: cloud, streamingDecoder: rawChunkDecoder, clouds: () => [] as string[] };
+    return { cloud, viewer, reads };
+  }
+  const plan = (text: string, viewer: object, c: unknown = ZONE_12N) => planImportedArea(readBoundary(text), viewer as never, crsOf(c));
+
+  it('places 0 N, 111 W at 500,000 m east and 0 m north, without the render origin', async () => {
+    const { cloud, viewer } = await equator();
+    expect(cloud.renderOrigin[0]).not.toBe(0);
+    const text = boundaryText(moved, 32612);
+    expect(lonLatOf(moved, 32612)[0]).toEqual([expect.closeTo(-111, 9), expect.closeTo(0, 9)]);
+    const p = plan(text, viewer) as AreaPlan;
+    expect(p.ring).toHaveLength(moved.length);
+    p.ring.forEach(([x, y], i) => {
+      expect(Math.hypot(x - moved[i]![0], y - moved[i]![1])).toBeLessThan(1e-6);
+    });
+    expect(p).toMatchObject({ name: 'North pad', smallerHint: 'Use a smaller boundary.', edgeTestCeiling: EDGE_TEST_CEILING, imported: { toEpsg: 32612, fileVertices: 5, transform: { version: 1 } } });
+    expect(p.heightRange).toBeUndefined();
+  });
+
+  it('reads the same points as the outline given on the grid, and records the file it came from', async () => {
+    const { cloud, viewer } = await equator();
+    const p = plan(boundaryText(moved, 32612), viewer) as AreaPlan;
+    const imported = await readPlannedArea(p);
+    const direct = await readPlannedArea({ cloud, decoder: rawChunkDecoder, name: 'direct', ring: moved, metresPerUnit: 1 });
+    expect(imported.pointsInside).toBeGreaterThan(1000);
+    expect(imported.xyz).toEqual(direct.xyz);
+    expect(imported.classification).toEqual(direct.classification);
+    expect(imported.inside).toEqual(direct.inside);
+    const run = areaRunFrom(p, imported, crsOf(ZONE_12N), new AbortController().signal);
+    expect(run.basis.imported).toBe(p.imported);
+    expect(run.basis.polygon).toBe(p.ring);
+  });
+
+  it('refuses with a stable code and reads nothing from the scan', async () => {
+    const { viewer, reads } = await equator();
+    const text = boundaryText(moved, 32612);
+    const why = (t: string, v: object = {}, c: unknown = ZONE_12N): ImportRefusal => {
+      const r = plan(t, { ...viewer, ...v }, c);
+      if (!('refusal' in r)) throw new Error('was planned');
+      return r;
+    };
+    const lonLat = lonLatOf(moved, 32612);
+    const polygon = (ring: number[][]): string => JSON.stringify({ type: 'Polygon', coordinates: [[...ring, ring[0]]] });
+    expect(why(text, {}, { ...ZONE_12N, epsg: 32613 })).toMatchObject({ code: 'frame.unsupported', refusal: expect.stringMatching(/zone 12N.*zone 13N/) });
+    expect(why(text, {}, { ...ZONE_12N, epsg: 32712 }).refusal).toMatch(/zone 12N.*zone 12S/);
+    expect(why(text, {}, { ...ZONE_12N, epsg: 26912, name: 'NAD83 / UTM 12N' })).toMatchObject({ code: 'frame.unsupported', refusal: expect.stringMatching(/WGS 84 UTM zone.*NAD83/) });
+    expect(why(text, {}, { ...ZONE_12N, horizontalDatum: 'WGS 72' }).refusal).toMatch(/datum WGS 72/);
+    expect(why(text, {}, { ...ZONE_12N, epsg: undefined }).code).toBe('frame.unsupported');
+    expect(why(text, {}, { ...ZONE_12N, kind: 'geographic' }).code).toBe('frame.unsupported');
+    expect(why(text, {}, { ...ZONE_12N, verticalAxisDown: true }).code).toBe('vertical.unverified');
+    expect(why(text, { streamingCloud: null })).toMatchObject({ code: 'source.unsupported', refusal: expect.stringMatching(/open COPC/) });
+    expect(why(text, { streamingCloud: { kind: 'ept' } }).refusal).toMatch(/EPT is not supported/);
+    expect(why(text, { clouds: () => ['a'] }).refusal).toMatch(/Another scan/);
+    // A bow tie, named by its edges.
+    expect(why(polygon([lonLat[0]!, lonLat[2]!, lonLat[1]!, lonLat[4]!]))).toMatchObject({
+      code: 'geometry.invalid', refusal: expect.stringMatching(/The polygon crosses or touches itself: the edge from vertex 1 to vertex 2 meets the edge from vertex 3 to vertex 4/),
+    });
+    expect(why(polygon([[-111, 0], [-110.9995, 0.0005], [-110.999, 0.001]])).refusal).toMatch(/collapses to a line/);
+    expect(why(polygon([[-111, 1], [-110.999, 1], [-110.999, 1.001]]))).toMatchObject({ code: 'extent.disjoint', refusal: expect.stringMatching(/does not overlap this scan.*N 110,5\d\d to 110,6\d\d.*the scan covers E 499,960 to 500,088/) });
+    // Too many vertices once its edges follow the grid.
+    expect(why(polygon([[-113.9, 0], [-108.1, 0], [-108.1, 5], [-113.9, 5]])).code).toBe('budget.exceeded');
+    expect(reads).toEqual([]);
+  });
+
+  it('takes a boundary round the whole scan, and one that only reaches into it', async () => {
+    const { viewer } = await equator();
+    const box = (x: number, y: number, w: number): Outline => [[x, y], [x + w, y], [x + w, y + w], [x, y + w]];
+    expect(plan(boundaryText(box(499_000, 0, 3000), 32612), viewer)).toHaveProperty('ring');
+    expect(plan(boundaryText(box(500_080, 10, 500), 32612), viewer)).toHaveProperty('ring');
+    expect(plan(boundaryText(box(500_100, 10, 500), 32612), viewer)).toHaveProperty('refusal');
+  });
+
+  it('reads the datum name as WGS 84 in the spellings files use', () => {
+    for (const name of [undefined, 'WGS 84', 'WGS_1984', 'WGS84', 'World Geodetic System 1984 ensemble', 'World_Geodetic_System_1984']) expect(isWgs84Datum(name), String(name)).toBe(true);
+    for (const name of ['WGS 72', 'NAD83', 'ETRS89', 'WGS 842', '']) expect(isWgs84Datum(name), name).toBe(false);
+  });
+
+  it('checks the outline again on the grid', () => {
+    // Two parallels 1 cm apart: apart in latitude, and still apart once their middles are bent together.
+    const b = readBoundary(JSON.stringify({ type: 'Polygon', coordinates: [[[-111, 60], [-110.9, 60], [-110.9, 60.0001], [-111, 60.0001], [-111, 60]]] }));
+    const p = projectBoundary(b, 32612);
+    expect('ring' in p && p.ring.length).toBeGreaterThan(20);
+    expect(projectBoundary(b, 3857)).toMatchObject({ code: 'frame.unsupported' });
   });
 });

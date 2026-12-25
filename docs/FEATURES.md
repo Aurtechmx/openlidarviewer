@@ -24,6 +24,7 @@ The full feature list of OpenLiDARViewer, by area. The [README](../README.md) gi
 - 3D Tiles / `.pnts`: a single `.pnts` tile opens as a point cloud. It opens with its colour, placed in its own coordinates
 - 3D Tiles / `tileset.json`: a 3D Tiles 1.0 or 1.1 point-cloud (PNTS) tileset streams from a URL like COPC and EPT, including implicit tiling, external child tilesets and both refinement modes. Draco-compressed point tiles stream and state their position quantisation step; mesh content is refused. See [`docs/supported-formats.md`](supported-formats.md) for the supported subset
 - A curated catalog of three checked public COPC datasets
+- Find surveys for this area: US 3DEP COPC tiles that meet a GeoJSON outline or a drawn area, in a range of days (preview; see [`docs/methods/survey-area-search.md`](methods/survey-area-search.md))
 - Remote URLs on a local or private network are refused. An EPT hierarchy of more than 2,000,000 nodes is read only up to that point, and a COPC data node above 128 MiB is dropped
 
 See [`docs/streaming.md`](streaming.md) and [`docs/copc.md`](copc.md).

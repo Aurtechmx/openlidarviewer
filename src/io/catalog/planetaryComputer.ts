@@ -17,6 +17,9 @@
  *     out. Aborts cleanly via the optional `signal`.
  *   • `searchByLatLon` — wraps `searchByBbox` with a small radius so
  *     the UI can take a single point + zoom and get coverage.
+ *   • `searchAllByBbox`: every page of a bbox search, up to 20, each item
+ *     once, with whether all of it was read. The point search and the area
+ *     search (`surveyAreaSearch.ts`) both read through it.
  *   • `pcStacItemToCrsHint`: extracts the asset or item EPSG code so
  *     the streaming pipeline can preset the CRS *before* the LAS VLR
  *     probe, cutting ~500-700 ms off CRS-resolved time for PC sources.
@@ -25,13 +28,15 @@
  *
  * Privacy contract — the endpoint is a public, unauthenticated STAC API
  * hosted by Microsoft Planetary Computer. Requests are made on the
- * user's behalf: a bbox-scoped search of the public catalog and its next
- * pages on the same server, and, when a
+ * user's behalf: a bbox-scoped search of the public catalog, with dates when
+ * the user gave any, and its next pages on the same server, and, when a
  * result is opened, a GET to the SAS `/sign` endpoint carrying that
  * asset's blob URL (`signAssetUrl`). No API key, no personal identifier. The user gates the request explicitly by
- * typing a location and pressing Search; `?notelemetry=1` suppresses the
+ * typing a location or choosing an area and pressing Search; `?notelemetry=1` suppresses the
  * surface entirely. No PII leaves the device.
  */
+
+import type { StatedDates } from './surveyDates';
 
 /**
  * Public STAC search endpoint. Free, no auth, CORS-enabled. Documented
@@ -99,13 +104,17 @@ export interface PcStacItem {
   readonly epsg?: number;
   /** ISO datetime range of the capture. */
   readonly datetime?: { readonly start: string; readonly end?: string };
+  /** The collection the item says it is in. */
+  readonly collection?: string;
+  /** Every date the item states, as written; `datetime` above is read from the same members. */
+  readonly dates?: StatedDates;
   /** Optional human-readable title (falls back to the id). */
   readonly title?: string;
   /** Optional point count if the STAC item declares one. */
   readonly pointCount?: number;
 }
 
-/** Parameters accepted by `searchByBbox`. */
+/** Parameters accepted by `searchByBbox` and `searchAllByBbox`. */
 export interface PcSearchByBboxParams {
   readonly bbox: BboxWGS84;
   /** Max items to return (clamped 1..50). Default 12. */
@@ -157,7 +166,7 @@ export async function searchByBbox(
 export const MAX_SEARCH_PAGES = 20;
 
 /** What a paged search found, and why it stopped early when it did. */
-interface PcSearchResult {
+export interface PcSearchResult {
   readonly items: readonly PcStacItem[];
   /** True only when every page was read and every record on them was readable. */
   readonly complete: boolean;
@@ -166,14 +175,16 @@ interface PcSearchResult {
 }
 
 /**
- * Every page of a search, following the provider's next links, each item once.
+ * Every page of a search, following the provider's next links, each item once
+ * by its collection and id. `onPage` is told the pages and items read so far.
  * Throws when the first page fails; a later failure keeps what was read and
  * says so. Throws on cancellation at any page.
  */
-async function searchAllByBbox(
+export async function searchAllByBbox(
   params: PcSearchByBboxParams,
   fetcher: typeof fetch = fetch,
-): Promise<PcSearchResult> {
+  onPage?: (pages: number, items: number) => void,
+): Promise<PcSearchResult & { readonly unreadable: number }> {
   const { signal } = params;
   const items = new Map<string, PcStacItem>();
   const seen = new Set<string>();
@@ -195,7 +206,12 @@ async function searchAllByBbox(
     }
     pages++;
     unreadable += page.unreadable;
-    for (const item of page.items) if (!items.has(item.id)) items.set(item.id, item);
+    for (const item of page.items) {
+      const id = JSON.stringify([item.collection ?? PC_COLLECTION_3DEP_COPC, item.id]);
+      if (!items.has(id)) items.set(id, item);
+    }
+    if (signal?.aborted) throw signal.reason ?? new DOMException('Search cancelled', 'AbortError');
+    onPage?.(pages, items.size);
     const next = nextRequest(page.links, request);
     if (next === null) break;
     if (typeof next === 'string') { problem = next; break; }
@@ -203,7 +219,7 @@ async function searchAllByBbox(
     request = next;
   }
   if (problem === null && unreadable > 0) problem = `${unreadable} record${unreadable === 1 ? '' : 's'} could not be read`;
-  return { items: [...items.values()], complete: problem === null, problem };
+  return { items: [...items.values()], complete: problem === null, problem, unreadable };
 }
 
 interface PageRequest {
@@ -447,7 +463,7 @@ export async function searchCovering(
   fetcher: typeof fetch = fetch,
 ): Promise<PcSearchResult> {
   const { lat, lon, signal } = params;
-  const found = await searchAllByBbox({ bbox: aroundPoint(lat, lon, POINT_HALF_DEG), limit: 50, signal }, fetcher);
+  const { unreadable: _, ...found } = await searchAllByBbox({ bbox: aroundPoint(lat, lon, POINT_HALF_DEG), limit: 50, signal }, fetcher);
   const newest = (a: PcStacItem, b: PcStacItem): number => (b.datetime?.start ?? '').localeCompare(a.datetime?.start ?? '');
   const by = (c: PcCoverage): PcStacItem[] => found.items.filter((i) => itemCoverage(i, lat, lon) === c).sort(newest);
   return { ...found, items: [...by('geometry'), ...by('extent')] };
@@ -459,7 +475,7 @@ export async function searchNearby(
   fetcher: typeof fetch = fetch,
 ): Promise<PcSearchResult & { readonly total: number }> {
   const { lat, lon, signal } = params;
-  const found = await searchAllByBbox({ bbox: aroundPoint(lat, lon, 0.05), limit: 50, signal }, fetcher);
+  const { unreadable: _, ...found } = await searchAllByBbox({ bbox: aroundPoint(lat, lon, 0.05), limit: 50, signal }, fetcher);
   const items = found.items
     .filter((i) => itemCoverage(i, lat, lon) === 'none')
     .map((item) => ({ item, km: itemDistanceKm(item, lat, lon) }))
@@ -557,6 +573,7 @@ interface RawStacFeatureCollection {
 interface RawStacFeature {
   type?: string;
   id?: string | number;
+  collection?: unknown;
   bbox?: readonly number[];
   geometry?: unknown;
   properties?: Record<string, unknown>;
@@ -605,6 +622,7 @@ function parseFeature(f: RawStacFeature): PcStacItem | null {
   const pointCount = parsePointCount(props['pc:count']);
   const datetime = parseDatetime(props);
   const footprint = parseFootprint(f.geometry, bbox);
+  const dates = statedDates(props);
 
   return {
     id,
@@ -616,6 +634,8 @@ function parseFeature(f: RawStacFeature): PcStacItem | null {
     pointCount: pointCount ?? undefined,
     datetime,
     ...(footprint ? { footprint } : {}),
+    ...(typeof f.collection === 'string' ? { collection: f.collection } : {}),
+    ...(dates ? { dates } : {}),
   };
 }
 
@@ -757,6 +777,17 @@ function parseDatetime(props: Record<string, unknown>): PcStacItem['datetime'] {
   if (start) return { start, end: end ?? undefined };
   if (single) return { start: single };
   return undefined;
+}
+
+/** The item's dates as written. A date that is not text is given as its JSON, so it is not taken for a missing one. */
+function statedDates(props: Record<string, unknown>): StatedDates | undefined {
+  const members = { datetime: 'datetime', start: 'start_datetime', end: 'end_datetime', created: 'created', updated: 'updated' } as const;
+  const out: { -readonly [K in keyof StatedDates]: StatedDates[K] } = {};
+  for (const [name, member] of Object.entries(members) as Array<[keyof typeof members, string]>) {
+    const v = props[member];
+    if (v !== undefined && v !== null) out[name] = typeof v === 'string' ? v : JSON.stringify(v);
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 function clampInt(value: number, min: number, max: number): number {

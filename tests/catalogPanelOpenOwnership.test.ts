@@ -170,3 +170,109 @@ it('an open the host dropped because a newer open took over frees its row withou
   expect(pcStatus.ownText).not.toBe('A newer open took over.');
   expect(pcStatus.classList.contains('is-error')).toBe(false);
 });
+
+/** The area search's form is replaced by a stand-in, so the test holds what the panel gives it. */
+async function panelWithAreaSearch(onPickPcItem: (i: unknown) => unknown) {
+  vi.resetModules();
+  const cancel = vi.fn();
+  let load = 0;
+  let given: { open: (...a: unknown[]) => void; release: (list: unknown) => void } | null = null;
+  vi.doMock('../src/lazyChunks', async (orig) => ({ ...(await orig<object>()), loadAreaSearch: async () => {
+    load++;
+    return { createAreaSearch: (d: typeof given) => { given = d; return { element: new FakeEl('div'), cancel, dispose: cancel }; } };
+  } }));
+  const { CatalogPanel } = await import('../src/ui/CatalogPanel');
+  const panel = new CatalogPanel({ onPickUrl: () => {}, onPickPcItem: onPickPcItem as never });
+  const details = (panel.root as unknown as FakeEl).byClass('olv-area-search-disclosure')! as FakeEl & { open: boolean };
+  const toggle = async (open: boolean): Promise<void> => { details.open = open; details.fire('toggle'); await tick(); };
+  return { panel, toggle, cancel, loads: () => load, given: () => given! };
+}
+
+it('the area search loads once, when its section is first opened', async () => {
+  const p = await panelWithAreaSearch(() => {});
+  expect(p.loads()).toBe(0);
+  await p.toggle(false);
+  expect(p.loads()).toBe(0);
+  await p.toggle(true);
+  await p.toggle(false);
+  await p.toggle(true);
+  expect(p.loads()).toBe(1);
+  p.panel.cancel();
+  expect(p.cancel).toHaveBeenCalledTimes(1);
+});
+
+it('a tile of the area search that does not open is marked failed on its own row, and opens on a second try', async () => {
+  const host = heldOpens();
+  const p = await panelWithAreaSearch(host.pick);
+  await p.toggle(true);
+  const row = new FakeEl('button'), status = new FakeEl('p');
+  const marks: Array<[boolean, boolean | undefined]> = [];
+  const open = (): void => p.given().open(row, item, 'Denver 2020', status, (on: boolean, failed?: boolean) => { marks.push([on, failed]); });
+  open();
+  host.opens[0]!.reject(new Error('Denver request failed'));
+  await tick();
+  expect(status.ownText).toBe('Denver request failed');
+  expect(marks.at(-1)).toEqual([false, true]);
+  open();
+  expect(host.opens).toHaveLength(2);
+  host.opens[1]!.resolve();
+  await tick();
+  expect(marks.at(-1)).toEqual([false, false]);
+});
+
+it('a list that is replaced lets go of the tile it was opening', async () => {
+  const host = heldOpens();
+  const p = await panelWithAreaSearch(host.pick);
+  await p.toggle(true);
+  const row = new FakeEl('button'), status = new FakeEl('p');
+  p.given().open(row, item, 'Denver 2020', status, () => {});
+  p.given().release({ contains: (n: unknown) => n === row });
+  const before = status.ownText;
+  host.opens[0]!.reject(new Error('Denver request failed'));
+  await tick();
+  expect(status.ownText).toBe(before);
+});
+
+it('the point search lets go of its own opening tile only', async () => {
+  const host = heldOpens();
+  const p = await panelWithAreaSearch(host.pick);
+  await p.toggle(true);
+  const row = new FakeEl('button'), status = new FakeEl('p');
+  const marks: Array<[boolean, boolean | undefined]> = [];
+  p.given().open(row, item, 'Denver 2020', status, (on: boolean, failed?: boolean) => { marks.push([on, failed]); });
+  const root = p.panel.root as unknown as FakeEl;
+  const [lat, lon] = root.allByClass('olv-catalog-input');
+  lat!.value = '39.74'; lat!.fire('input');
+  lon!.value = '-104.99'; lon!.fire('input');
+  root.allByClass('olv-catalog-form')[1]!.fire('submit', { preventDefault() {} });
+  await tick();
+  expect(marks).toEqual([[true, undefined]]);
+  // The open that fails afterwards is still shown on its own row.
+  host.opens[0]!.reject(new Error('Denver request failed'));
+  await tick();
+  expect(status.ownText).toBe('Denver request failed');
+  expect(marks.at(-1)).toEqual([false, true]);
+});
+
+it('cancel() stops a point search and frees its form', async () => {
+  vi.resetModules();
+  let signal: AbortSignal | undefined;
+  vi.doMock('../src/lazyChunks', async (orig) => ({ ...(await orig<object>()), loadPlanetaryComputerCatalog: async () => ({
+    searchCovering: (q: { signal: AbortSignal }) => { signal = q.signal; return new Promise(() => {}); },
+  }) }));
+  const { CatalogPanel } = await import('../src/ui/CatalogPanel');
+  const panel = new CatalogPanel({ onPickUrl: () => {} });
+  const root = panel.root as unknown as FakeEl;
+  const form = root.allByClass('olv-catalog-form')[1]!;
+  const [lat, lon] = root.allByClass('olv-catalog-input');
+  const submit = form.allByClass('olv-catalog-btn')[0]!;
+  lat!.value = '39.74'; lon!.value = '-104.99';
+  form.fire('submit', { preventDefault() {} });
+  await tick();
+  expect(submit.disabled).toBe(true);
+  panel.cancel();
+  expect(signal!.aborted).toBe(true);
+  expect(submit.disabled).toBe(false);
+  expect(submit.ownText).toBe('Search');
+  expect(root.allByClass('olv-catalog-status')[1]!.ownText).toBe('The search was stopped.');
+});

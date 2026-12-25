@@ -6,27 +6,16 @@
  * the scan is not the receipt's source. Loaded on first use.
  */
 
-import type { Viewer } from '../render/Viewer';
 import type { AnalysePanel } from '../ui/AnalysePanel';
-import type { StreamingPointCloud } from '../render/streaming/StreamingPointCloud';
 import type { ChunkDecoder } from '../io/copc/copcChunkDecode';
-import type { AreaSource } from '../io/copc/copcAreaReader';
 import { parseAreaReceipt } from '../terrain/export/areaReceipt';
-import type { TerrainCoreParams } from '../terrain/contour/analyseContours';
-import { loadComputeTerrainCoreAsync } from '../lazyChunks';
-import { ReceiptRefusalError, reproduceAreaReceipt, type ReplayCheck } from './areaReceiptReplay';
-import { AreaRefusedError } from '../io/copc/copcAreaReader';
-import { TerrainRefusalError } from '../terrain/ground/horizontalScale';
+import type { ReplayCheck } from './areaReceiptReplay';
+import { isReplayRefusal, MAX_RECEIPT_BYTES, replayReceipt, replayScanOf, unidentifiedSource, type ReplayViewer } from './receiptReplayService';
 import { chunkFailureText, chunkReloadAction, classifyLoadError } from './staleChunkReload';
 import { el } from '../ui/dom';
 
 /** How long a cancelled pick waits for a change that may follow it. */
 const PICK_CANCEL_GRACE_MS = 1000;
-
-/** A receipt is a few kilobytes plus its ring; anything far larger is not one. */
-const MAX_RECEIPT_BYTES = 16 * 1024 * 1024;
-
-type CheckViewer = Pick<Viewer, 'streamingCloud' | 'streamingDecoder' | 'clouds'>;
 
 type ReceiptCheckOutcome =
   | { readonly kind: 'refused'; readonly message: string }
@@ -39,42 +28,30 @@ type ReceiptCheckOutcome =
 /** Repeat a receipt's analysis on the open scan. Every way it can end is a value, not a throw. */
 export async function checkReceiptText(
   text: string,
-  viewer: CheckViewer,
+  viewer: ReplayViewer,
   signal: AbortSignal,
   decoderOverride?: ChunkDecoder,
 ): Promise<ReceiptCheckOutcome> {
   const refused = (message: string): ReceiptCheckOutcome => ({ kind: 'refused', message });
-  const cloud = viewer.streamingCloud;
-  const decoder = decoderOverride ?? viewer.streamingDecoder;
-  if (!cloud || !decoder || cloud.kind !== 'copc') return refused('Checking a receipt needs the COPC scan it was made from to be open.');
-  if (viewer.clouds().length > 0) return refused('Another scan is open beside the COPC scan. Close it, then check the receipt again.');
+  const scan = replayScanOf(viewer, 'Close it, then check the receipt again.', decoderOverride);
+  if ('refusal' in scan) return refused(scan.refusal);
   let receipt;
   try { receipt = parseAreaReceipt(text); } catch (e) { return refused(e instanceof Error ? e.message : String(e)); }
-  const copc = cloud as StreamingPointCloud;
-  const source = copc.source as AreaSource & { readonly sourceDigest?: string | null };
-  if (!receipt.source.headFingerprint || !source.sourceDigest) {
-    return refused('The receipt or the open scan does not identify its source file, so they cannot be shown to be the same file.');
-  }
+  const unidentified = unidentifiedSource(receipt, scan);
+  if (unidentified) return refused(unidentified);
   // The scan can be closed and another opened while the check runs. The check
   // then stops at its next chunk, and its result is never shown as being about
   // the scan open now.
-  const scanChanged = (): boolean => viewer.streamingCloud !== cloud;
-  const watched: ChunkDecoder = {
-    decode: (chunk, meta, s) => (scanChanged() ? Promise.reject(new Error('The scan changed.')) : decoder.decode(chunk, meta, s)),
-  };
+  const scanChanged = (): boolean => viewer.streamingCloud !== scan.cloud;
   try {
-    // The terrain runs in a worker of its own: Cancel ends it at once and leaves
-    // any analysis on the shared worker alone.
-    const { computeTerrainCoreApart } = await loadComputeTerrainCoreAsync();
-    const compute = (xyz: Float32Array, params: TerrainCoreParams) => computeTerrainCoreApart(xyz, params, signal);
-    const r = await reproduceAreaReceipt(receipt, { source, decoder: watched, hierarchy: copc.octree, compute, signal });
+    const r = await replayReceipt(receipt, scan, { signal, scanChanged });
     if (signal.aborted) return { kind: 'cancelled' };
     if (scanChanged()) return { kind: 'stopped' };
     return { kind: 'done', same: r.same, checks: r.checks, notes: r.notes };
   } catch (e) {
     if (signal.aborted) return { kind: 'cancelled' };
     if (scanChanged()) return { kind: 'stopped' };
-    if (e instanceof ReceiptRefusalError || e instanceof AreaRefusedError || e instanceof TerrainRefusalError) return refused(e.message);
+    if (isReplayRefusal(e)) return refused(e.message);
     console.error('OpenLiDARViewer: receipt check failed.', e);
     if (classifyLoadError(e) === 'stale-chunk') return { kind: 'failed', staleChunk: true, message: chunkFailureText('The receipt check') };
     return { kind: 'failed', staleChunk: false, message: 'Receipt not checked: the check could not be run. Try again, and reload the page if it keeps failing.' };
@@ -122,7 +99,7 @@ function receiptCheckView(outcome: ReceiptCheckOutcome, onClose: () => void): HT
 }
 
 interface ReceiptCheckDeps {
-  readonly getViewer: () => CheckViewer;
+  readonly getViewer: () => ReplayViewer;
   readonly showPanel: () => Promise<Pick<AnalysePanel, 'element'>>;
   readonly toast: (message: string) => void;
   /** Ask for the receipt file; resolves null when none was chosen. */

@@ -160,6 +160,14 @@ describe('run tickets', () => {
     await expect(seq.current(b, Promise.reject(new Error('read')))).rejects.toThrow('read');
   });
 
+  it('fits a tagged record to the schema its tag names, and to no other', () => {
+    const rec = (fields: Record<string, ClosedSchema>): ClosedSchema => ({ type: 'record', fields: { op: { type: 'text' }, ...fields } });
+    const s: ClosedSchema = { type: 'variant', tag: 'op', of: { a: rec({ n: { type: 'number' } }), b: rec({}) } };
+    expect(schemaProblem(s, { op: 'a', n: 1 })).toBeNull();
+    expect(schemaProblem(s, { op: 'b' })).toBeNull();
+    for (const v of [{ op: 'b', n: 1 }, { op: 'a' }, { op: 'c' }, { op: 'constructor' }, {}, null, ['a']]) expect(schemaProblem(s, v)).not.toBeNull();
+  });
+
   it('refuses an input listed twice and keys an input without a file hash to this session', () => {
     const seq = new RunSequence();
     const file = inputKey('scan', 'a'.repeat(64));

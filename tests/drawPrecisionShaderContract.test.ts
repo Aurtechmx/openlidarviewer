@@ -83,7 +83,7 @@ describe('OLV point draw path', () => {
     expect(v).not.toMatch(/new THREE\.InstancedMesh\(/);
   });
 
-  it('no other source assigns a position or vertex node or overrides the view position', () => {
+  it('only the scan points and the checkpoint markers assign a position node, and nothing overrides the view position', () => {
     const hits: string[] = [];
     for (const f of walk(resolve(ROOT, 'src'))) {
       const text = readFileSync(f, 'utf8');
@@ -93,8 +93,10 @@ describe('OLV point draw path', () => {
         }
       });
     }
-    expect(hits).toHaveLength(1);
-    expect(hits[0]).toMatch(/^src\/render\/Viewer\.ts:\d+$/);
+    // Checkpoint markers are their own overlay: positions relative to the scene origin, held as Float32.
+    expect(hits.map((h) => h.replace(/:\d+$/, '')).sort()).toEqual(['src/render/CheckpointOverlay.ts', 'src/render/Viewer.ts']);
+    expect(read('src/render/CheckpointOverlay.ts')).toContain("m.positionNode = attribute('aPos', 'vec3') as TslNode;");
+    expect(read('src/render/CheckpointOverlay.ts')).toContain("quad.setAttribute('aPos', new InstancedBufferAttribute(b.points, 3));");
   });
 
   it('the composition mirrors three: camera.matrixWorldInverse x mesh.matrixWorld, read-only', () => {

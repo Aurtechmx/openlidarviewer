@@ -48,6 +48,22 @@ export function ringBox(ring: Float64Array): [number, number, number, number] {
   return box;
 }
 
+/** Whether any part of the segment from a to b lies in the box (Liang-Barsky). */
+export function segmentMeetsBox(ax: number, ay: number, bx: number, by: number, x0: number, y0: number, x1: number, y1: number): boolean {
+  let t0 = 0, t1 = 1, hit = true;
+  const clip = (p: number, q: number): void => {
+    if (p === 0) { if (q < 0) hit = false; return; }
+    const r = q / p;
+    if (p < 0) t0 = Math.max(t0, r);
+    else t1 = Math.min(t1, r);
+  };
+  clip(ax - bx, ax - x0);
+  clip(bx - ax, x1 - ax);
+  clip(ay - by, ay - y0);
+  clip(by - ay, y1 - ay);
+  return hit && t0 <= t1;
+}
+
 /** Whether a plan box, relative to the ring's origin, reaches the polygon or its edge band. */
 export function boxReachesRing(ring: Float64Array, box: readonly [number, number, number, number], pad: number): boolean {
   const x0 = box[0] - pad, y0 = box[1] - pad, x1 = box[2] + pad, y1 = box[3] + pad;
@@ -58,19 +74,7 @@ export function boxReachesRing(ring: Float64Array, box: readonly [number, number
   for (let i = 0; i < ring.length; i += 2) {
     const bx = ring[i];
     const by = ring[i + 1];
-    // Liang-Barsky: does any part of the edge lie in the box?
-    let t0 = 0, t1 = 1, hit = true;
-    const clip = (p: number, q: number): void => {
-      if (p === 0) { if (q < 0) hit = false; return; }
-      const r = q / p;
-      if (p < 0) t0 = Math.max(t0, r);
-      else t1 = Math.min(t1, r);
-    };
-    clip(ax - bx, ax - x0);
-    clip(bx - ax, x1 - ax);
-    clip(ay - by, ay - y0);
-    clip(by - ay, y1 - ay);
-    if (hit && t0 <= t1) return true;
+    if (segmentMeetsBox(ax, ay, bx, by, x0, y0, x1, y1)) return true;
     ax = bx;
     ay = by;
   }

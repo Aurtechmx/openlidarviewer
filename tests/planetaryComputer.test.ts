@@ -25,6 +25,7 @@ import {
   pcStacItemToCrsHint,
   searchByBbox,
   searchByLatLon,
+  searchAllByBbox,
   searchCovering,
   searchNearby,
   itemCovers,
@@ -506,6 +507,36 @@ describe('every page of a search', () => {
 
   it('does not call a search finished when a record on it could not be read', async () => {
     expect(await searchCovering(at, serve([() => page([{ id: 'x' }])]).fetcher)).toMatchObject({ items: [], complete: false, problem: '1 record could not be read' });
+  });
+
+  it('sends the dates with every search page, by GET link and by merged POST', async () => {
+    const datetime = '2020-05-01T00:00:00Z/2020-06-01T00:00:00Z';
+    const { calls, fetcher } = serve([
+      () => page([], { href: `${PLANETARY_COMPUTER_STAC}/search`, method: 'POST', merge: true, body: { token: 'a' } }),
+      () => page([]),
+    ]);
+    await searchAllByBbox({ bbox: [-105, 39, -104, 40], limit: 50, datetime }, fetcher);
+    expect(new URL(calls[0]!.url).searchParams.get('datetime')).toBe(datetime);
+    expect(JSON.parse(String(calls[1]!.init.body))).toMatchObject({ datetime, token: 'a' });
+  });
+
+  it('counts one item per collection and id, and the records it could not read', async () => {
+    const { fetcher } = serve([
+      () => page([f('a', '2020'), { ...f('a', '2020'), collection: PC_COLLECTION_3DEP_COPC }, { ...f('a', '2020'), collection: 'other' }], { href: NEXT }),
+      () => page([f('a', '2020'), { id: 'x' }, { id: 'y' }]),
+    ]);
+    const pages: Array<[number, number]> = [];
+    const r = await searchAllByBbox({ bbox: [-105, 39, -104, 40], limit: 50 }, fetcher, (n, items) => pages.push([n, items]));
+    expect(r.items.map((i) => i.collection)).toEqual([undefined, 'other']);
+    expect(r).toMatchObject({ unreadable: 2, complete: false });
+    expect(pages).toEqual([[1, 2], [2, 2]]);
+  });
+
+  it('keeps every date as the provider wrote it, with the entry dates apart', () => {
+    const [item] = parseFeatureCollection({ type: 'FeatureCollection', features: [{
+      ...f('a', '2020'), properties: { datetime: null, start_datetime: '2020-05-01', end_datetime: 20200601, created: '2023-02-01T00:00:00Z', updated: '2024-01-01T00:00:00Z' },
+    }] });
+    expect(item!.dates).toEqual({ start: '2020-05-01', end: '20200601', created: '2023-02-01T00:00:00Z', updated: '2024-01-01T00:00:00Z' });
   });
 
   it('sorts the nearby tiles of every page before cutting the list', async () => {

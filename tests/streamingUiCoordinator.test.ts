@@ -168,6 +168,16 @@ describe('streaming UI coordinator', () => {
     expect(h.panel.setOctree.mock.calls).toEqual([[3, 9]]); // only when the node count moved
   });
 
+  it('a poll tick states how many of the missing tiles could not be drawn', () => {
+    const h = harness();
+    const scan = h.scan({ missing: 0, retrying: 0 }, 3);
+    Object.assign(scan.scheduler, { undrawnNodeCount: 2 });
+    Object.assign(h.open, scan);
+    h.c.startPolling();
+    h.tick();
+    expect(h.panel.setMissing).toHaveBeenCalledWith(3, { missing: 0, retrying: 0 }, 2);
+  });
+
   it('the retry reaches the open scan and refreshes the panel at once', () => {
     const h = harness();
     h.callbacks().onRetryMissing();

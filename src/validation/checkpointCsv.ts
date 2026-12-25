@@ -144,6 +144,15 @@ export function guessCheckpointColumns(header: readonly string[]): CheckpointMap
   return out;
 }
 
+/** The roles a comparison needs a column for, each its own. */
+export const REQUIRED_CHECKPOINT_ROLES: readonly CheckpointRole[] = ['x', 'y', 'z'];
+
+/** Required roles set to a column another required role already uses. */
+export function sharedCheckpointColumns(m: CheckpointMapping): CheckpointRole[] {
+  const set = REQUIRED_CHECKPOINT_ROLES.filter((r) => m[r] !== undefined);
+  return set.filter((r) => set.some((o) => o !== r && m[o] === m[r]));
+}
+
 /** A usage written in the file, or null when it is not one this reader knows. */
 export function readUsage(text: string): CheckpointUsage | null {
   const t = text.trim().toLowerCase().replace(/[\s_]+/g, '-');

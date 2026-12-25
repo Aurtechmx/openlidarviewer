@@ -137,6 +137,11 @@ export interface ProfileWorkbenchOptions {
    * control.
    */
   readonly onToggleGroundCompare?: (on: boolean) => Promise<boolean>;
+  /**
+   * Fill the line-of-sight panel, or empty it. Called with the panel's element
+   * when it opens and null when it closes. Absent renders no control.
+   */
+  readonly onToggleSightline?: (slot: HTMLElement | null) => void;
   /** Called when the user closes the panel. */
   readonly onClose?: () => void;
 }
@@ -458,6 +463,8 @@ class ProfileWorkbench {
       this._on(btn, 'click', () => void this._toggleGround(btn));
     }
 
+    const sightline = options.onToggleSightline ? this._sightlineControl(options.onToggleSightline) : null;
+
     const exportBtns = [this._exportBtn, this._exportImageBtn, this._exportReturnsBtn].filter(
       (b): b is HTMLButtonElement => b !== null,
     );
@@ -469,6 +476,7 @@ class ProfileWorkbench {
       this._corridorBtn,
       this._rawScope,
       this._groundBtn,
+      sightline?.btn ?? null,
       ...exportBtns,
     ].filter((b): b is HTMLButtonElement | HTMLSelectElement => b !== null);
     const head = el('div', { className: 'olv-workbench-head' }, [
@@ -511,6 +519,7 @@ class ProfileWorkbench {
     const plot = el('div', { className: 'olv-workbench-plot' }, [this._canvas, this._overlay]);
     const body = el('div', { className: 'olv-workbench-body' }, [
       el('div', { className: 'olv-workbench-plotwrap' }, [plot, this._readout]),
+      ...(sightline ? [sightline.slot] : []),
       this._detail,
     ]);
 
@@ -768,6 +777,30 @@ class ProfileWorkbench {
     if (this._closed) return;
     btn.textContent = GROUND_LABEL;
     this._showGroundState(shown);
+  }
+
+  /** The line-of-sight toggle and the panel it opens beside the plot. */
+  private _sightlineControl(toggle: (slot: HTMLElement | null) => void): { btn: HTMLButtonElement; slot: HTMLElement } {
+    const slot = el('div', { className: 'olv-sightline', ariaLabel: 'Line of sight' });
+    slot.id = 'olv-workbench-sightline';
+    slot.setAttribute('role', 'group');
+    slot.hidden = true;
+    const btn = el('button', {
+      className: 'olv-workbench-btn olv-lt-chip',
+      type: 'button',
+      text: 'Line of sight (experimental)',
+      tip: 'Check whether a straight line between the two ends of this profile clears the terrain grid.',
+    });
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-controls', slot.id);
+    this._on(btn, 'click', () => {
+      const open = slot.hidden !== false;
+      slot.hidden = !open;
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      btn.classList.toggle('is-on', open);
+      toggle(open ? slot : null);
+    });
+    return { btn, slot };
   }
 
   private _showGroundState(shown: boolean): void {

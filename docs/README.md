@@ -103,7 +103,13 @@ digests and the tests that pin each rule.
 | [methods/terrain-intelligence.md](methods/terrain-intelligence.md) | The terrain pipeline file by file, the shared result contracts, the assessment rules and the terrain core cache key. |
 | [methods/terrain-flow-pulse.md](methods/terrain-flow-pulse.md) | Priority-Flood and D8 detail, the depression inventory, registered method ids, the run record and field digest, and the package layout. |
 | [methods/terrain-access.md](methods/terrain-access.md) | Step-height maths, the cost model, the A* tie-break, refusal codes, input digests and the export package. |
-| [methods/checkpoints.md](methods/checkpoints.md) | Checkpoint CSV columns, containing-cell placement, statuses, usage rules and the figures. |
+| [methods/boundary-summary.md](methods/boundary-summary.md) | GeoJSON boundary rules, placement on a UTM scan, which cells count and the summary figures. |
+| [methods/reference-terrain.md](methods/reference-terrain.md) | Which GeoTIFF and Esri ASCII elevation rasters are read, what must agree and the difference figures. |
+| [methods/survey-area-search.md](methods/survey-area-search.md) | Searching public US tiles by an outline and days: what is sent, the date rules and the exact outline comparison. |
+| [methods/repeat-analysis.md](methods/repeat-analysis.md) | Repeat analysis: the recipe file, what is checked before and during a run, and the run record. |
+| [methods/terrain-inspection.md](methods/terrain-inspection.md) | Inspect terrain: levels, counts, group rules, saved findings and the height step search. |
+| [methods/checkpoints.md](methods/checkpoints.md) | Checkpoint CSV columns, LandXML survey points, containing-cell placement, statuses, usage rules and the figures. |
+| [methods/profile-line-of-sight.md](methods/profile-line-of-sight.md) | The experimental line of sight along a profile: inputs, surfaces, the cell-by-cell trace, states and what it leaves out. |
 | [methods/ground-points.md](methods/ground-points.md) | The ground points selection specification, metadata schema and reproducible fixture. |
 
 ## Release records

@@ -400,6 +400,7 @@ export class StreamingPanel {
   private readonly _retry: HTMLButtonElement;
   private readonly _retryRow: HTMLElement;
   private _pageGaps: HierarchyPageGaps = NO_PAGE_GAPS;
+  private _undrawn = 0;
   /** Shown only while the Scan section has rows. */
   private readonly _scanLabel = el('div', { className: 'olv-streaming-label olv-hidden', text: 'Scan' });
   private readonly _summary: HTMLElement;
@@ -731,17 +732,18 @@ export class StreamingPanel {
    * halves of the model come from the same instant.
    */
   setViewDiagnostics(diagnostics: StreamingDiagnostics): void {
-    this.setViewStatus(streamingViewStatus(diagnostics, this._paused, this._pageGaps));
+    this.setViewStatus(streamingViewStatus(diagnostics, this._paused, this._pageGaps, this._undrawn));
   }
 
   /**
    * Say what did not load, and offer the retry only while something has used
    * up its tries. Set before {@link setViewDiagnostics}, whose line reads the
-   * same page counts.
+   * same page counts. `undrawn` of the `tiles` loaded and could not be drawn.
    */
-  setMissing(tiles: number, pages: HierarchyPageGaps): void {
+  setMissing(tiles: number, pages: HierarchyPageGaps, undrawn = 0): void {
     this._pageGaps = pages;
-    const line = missingPartsLine(tiles, pages);
+    this._undrawn = undrawn;
+    const line = missingPartsLine(tiles, pages, undrawn);
     if (this._missing.textContent !== line) this._missing.textContent = line;
     const offer = tiles > 0 || pages.missing > 0;
     if (!offer && document.activeElement === this._retry) this._phase.focus();

@@ -1,0 +1,39 @@
+/* Checkpoint review: the paged checkpoint table and the panel that lists checkpoints beside the scan. */
+.olv-paged-rows { display: flex; flex-direction: column; gap: var(--space-sm); }
+.olv-paged-rows-pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); font-size: var(--text-xs); color: var(--text-dim); }
+.olv-paged-rows-pager[hidden] { display: none; }
+.olv-paged-rows-pager input {
+  width: 5.5em; padding: var(--space-xs) var(--space-sm); font: inherit;
+  background: var(--hover-wash); color: var(--text); border: 0.5px solid var(--hairline); border-radius: var(--radius-sm);
+}
+.olv-paged-rows-pager button[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
+.olv-checkpoint-review h3 { margin: 0 0 var(--space-xs); font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
+.olv-checkpoint-review p { margin: 0 0 var(--space-xs); font-size: var(--text-sm); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+@media (min-width: 768px) {
+  .olv-checkpoint-review:has(.olv-checkpoint-list[hidden]) { bottom: auto; }
+}
+.olv-checkpoint-list { display: flex; flex-direction: column; gap: var(--space-md); }
+.olv-checkpoint-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); }
+.olv-checkpoint-count { font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.olv-checkpoint-review .olv-checkpoint-table { max-height: min(26rem, 45vh); }
+.olv-checkpoint-review tbody tr { cursor: pointer; }
+.olv-checkpoint-review tbody tr:hover { background: var(--hover-wash); }
+.olv-checkpoint-review tbody tr.is-selected { background: var(--accent-soft); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+.olv-checkpoint-row {
+  min-width: 2.75rem; min-height: 1.75rem; padding: 0 var(--space-xs); text-align: left; cursor: pointer;
+  background: none; color: var(--accent); border: none; font: inherit; text-decoration: underline;
+}
+.olv-checkpoint-row:focus-visible { outline: var(--focus-ring); outline-offset: 1px; }
+.olv-checkpoint-offered { flex: none; display: flex; flex-direction: column; align-items: stretch; gap: var(--space-xs); max-height: 14rem; overflow-y: auto; padding: var(--space-sm); border: 0.5px solid var(--hairline); border-radius: var(--radius-sm); }
+.olv-checkpoint-review .olv-review-foot { flex-wrap: wrap; }
+/* With the list put away where the panel would reach the middle of the view, the panel stays in its own half, so a marker centred there is uncovered. */
+@media (max-width: 960px) {
+  aside.olv-review-panel.olv-checkpoint-review:has(.olv-checkpoint-list[hidden]) { max-height: calc(50vh - var(--space-xl) - 1.5rem); max-height: calc(50dvh - var(--space-xl) - 1.5rem); }
+  .olv-checkpoint-review:has(.olv-checkpoint-list[hidden]) :is(.olv-review-head, .olv-review-actions, .olv-review-dialog-check) { display: none; }
+}
+@media (pointer: coarse) {
+  .olv-checkpoint-row { min-height: 2.75rem; }
+}
+@media (forced-colors: active) {
+  .olv-paged-rows-pager button[aria-disabled="true"] { color: GrayText; border-color: GrayText; }
+}

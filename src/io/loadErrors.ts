@@ -67,6 +67,33 @@ export class LoadError extends Error {
   }
 }
 
+// ── What a streamed tile's failure allows next ──────────────────────────────
+// The decoder that knows why a tile failed states it on the error; the scheduler
+// reads it without importing any format's code or matching message text. An
+// error that states nothing is treated as `refetch`.
+
+/**
+ * - `refetch`: the bytes may be at fault, so the next try reads them again.
+ * - `terminal`: the same bytes and schema always fail, so no try is left.
+ * - `retry-cached`: the bytes are good (a worker failed, memory ran out), so
+ *   the next try decodes the cached copy.
+ */
+export type DecodeFailureAction = 'refetch' | 'terminal' | 'retry-cached';
+
+const ACTION = Symbol.for('openlidarviewer.decodeFailureAction');
+
+/** State on `error` what it allows next, and return it. */
+export function withFailureAction<E extends object>(error: E, action: DecodeFailureAction): E {
+  Object.defineProperty(error, ACTION, { value: action, configurable: true });
+  return error;
+}
+
+/** What a failed read or decode allows next. */
+export function failureActionOf(error: unknown): DecodeFailureAction {
+  if (typeof error !== 'object' || error === null) return 'refetch';
+  return ((error as Record<symbol, unknown>)[ACTION] as DecodeFailureAction | undefined) ?? 'refetch';
+}
+
 /** The message shown when neither graphics backend can start, so no scan can be drawn. */
 export const GRAPHICS_UNAVAILABLE_MESSAGE =
   'This browser could not start 3D graphics. Neither WebGPU nor WebGL 2 is available. '

@@ -1,0 +1,24 @@
+/* Open reference terrain: the choices, the facts of the file, what blocks the comparison and the figures. */
+.olv-reference-dialog p { margin: 0; }
+.olv-reference-file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-lg); }
+.olv-reference-file-name { min-width: 0; overflow-wrap: anywhere; }
+.olv-reference-why { margin: 0 0 var(--space-md); color: var(--text-dim); }
+.olv-reference-why:empty { display: none; }
+.olv-reference-status, .olv-reference-blocks, .olv-reference-why { font-size: var(--text-sm); line-height: var(--leading-body); }
+.olv-reference-choices, .olv-reference-facts-box, .olv-reference-result { display: flex; flex-direction: column; gap: var(--space-md); }
+.olv-reference-facts-box:empty, .olv-reference-result:empty, .olv-reference-choices p:empty { display: none; }
+.olv-reference-select { width: 100%; min-width: 0; min-height: 2.25rem; background: var(--hover-wash); color: var(--text); border: 0.5px solid var(--hairline); border-radius: var(--radius-sm); padding: var(--space-sm) var(--space-md); font: inherit; font-size: var(--text-sm); }
+.olv-reference-blocks ul { margin: var(--space-xs) 0 0; padding-left: 1.25rem; }
+.olv-reference-facts { display: grid; grid-template-columns: 9rem 1fr; gap: var(--space-xs) var(--space-lg); margin: 0; font-size: var(--text-sm); line-height: var(--leading-body); }
+.olv-reference-facts dt { color: var(--text-dim); }
+.olv-reference-facts dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.olv-reference-digest { overflow-wrap: anywhere; }
+.olv-reference-tables { display: flex; flex-wrap: wrap; gap: var(--space-lg); }
+.olv-reference-tables table { flex: 1 1 14rem; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.olv-reference-tables caption { padding-bottom: var(--space-xs); text-align: left; color: var(--text-dim); }
+.olv-reference-tables th, .olv-reference-tables td { padding: var(--space-xs) var(--space-sm); text-align: left; font-weight: 400; border-bottom: 1px solid var(--hairline); }
+@media (max-width: 767px) {
+  .olv-reference-facts { grid-template-columns: 1fr; gap: 0; }
+  .olv-reference-facts dd { margin-bottom: var(--space-sm); }
+  .olv-reference-select { min-height: 44px; }
+}

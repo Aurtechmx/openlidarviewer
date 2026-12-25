@@ -1,0 +1,37 @@
+/* Analyse by boundary: the plan drawing, the fact list and the summary tables of its dialog. */
+.olv-boundary-dialog p { margin: 0; }
+.olv-boundary-file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-lg); }
+.olv-boundary-file-name { min-width: 0; overflow-wrap: anywhere; }
+.olv-boundary-status { font-size: var(--text-sm); line-height: var(--leading-body); }
+.olv-boundary-preview, .olv-boundary-summary { display: flex; flex-direction: column; gap: var(--space-md); }
+.olv-boundary-preview:empty, .olv-boundary-summary:empty { display: none; }
+.olv-boundary-figure { display: block; width: 100%; height: 12rem; background: var(--well); border: 1px solid var(--hairline); border-radius: var(--radius-sm); }
+.olv-boundary-scan { fill: none; stroke: var(--text-dim); stroke-width: 1px; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.olv-boundary-margin { fill: none; stroke: var(--accent-soft); stroke-linejoin: round; }
+.olv-boundary-ring { fill: var(--well); stroke: var(--accent); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.olv-boundary-keys { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-xl); margin-top: var(--space-xs); font-size: var(--text-xs); color: var(--text-dim); }
+.olv-boundary-keys span { display: inline-flex; align-items: center; gap: var(--space-sm); }
+.olv-boundary-key { width: 14px; height: 0; border-top: 2px solid var(--accent); }
+.olv-boundary-key-margin { height: 8px; border-top: 0; background: var(--accent-soft); }
+.olv-boundary-key-scan { border-top: 1px dashed var(--text-dim); }
+.olv-boundary-facts { display: grid; grid-template-columns: 9rem 1fr; gap: var(--space-xs) var(--space-lg); margin: 0; font-size: var(--text-sm); line-height: var(--leading-body); }
+.olv-boundary-facts dt { color: var(--text-dim); }
+.olv-boundary-facts dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.olv-boundary-problems { margin: 0; padding-left: var(--space-xl); max-height: 8rem; overflow: auto; font-size: var(--text-sm); }
+.olv-boundary-table { display: flex; flex-wrap: wrap; gap: var(--space-lg); }
+.olv-boundary-table table { flex: 1 1 14rem; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.olv-boundary-table caption { padding-bottom: var(--space-xs); text-align: left; color: var(--text-dim); }
+.olv-boundary-table th, .olv-boundary-table td { padding: var(--space-xs) var(--space-sm); text-align: left; font-weight: 400; border-bottom: 1px solid var(--hairline); }
+@media (max-width: 767px) {
+  .olv-boundary-facts { grid-template-columns: 1fr; gap: 0; }
+  .olv-boundary-facts dd { margin-bottom: var(--space-sm); }
+}
+@media (forced-colors: active) {
+  .olv-boundary-figure { background: Canvas; }
+  .olv-boundary-ring { fill: none; stroke: Highlight; }
+  .olv-boundary-scan { stroke: CanvasText; }
+  .olv-boundary-margin { stroke: GrayText; stroke-opacity: 0.4; }
+  .olv-boundary-key { border-color: Highlight; }
+  .olv-boundary-key-margin { background: GrayText; forced-color-adjust: none; }
+  .olv-boundary-key-scan { border-color: CanvasText; }
+}

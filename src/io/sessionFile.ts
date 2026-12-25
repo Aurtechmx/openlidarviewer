@@ -27,3 +27,8 @@ export const REVIEW_PACKAGE_EXTENSION = '.olvreview';
 export function isReviewPackageFile(name: string): boolean {
   return name.toLowerCase().endsWith(REVIEW_PACKAGE_EXTENSION);
 }
+
+/** A virtual point cloud index: a manifest naming local LAS and LAZ tiles. */
+export function isTileIndexFile(name: string): boolean {
+  return name.toLowerCase().endsWith('.vpc');
+}

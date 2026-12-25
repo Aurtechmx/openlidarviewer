@@ -102,6 +102,9 @@ export function withinTolerance(difference: number, tolerance: number, ...height
   return Math.abs(difference) <= tolerance + ULPS * Number.EPSILON * scale;
 }
 
+/** Whether `v` can be a tolerance: finite and above zero. */
+export const isTolerance = (v: number): boolean => Number.isFinite(v) && v > 0;
+
 /** Place each checkpoint on the grid and read the terrain height under it. */
 export function sampleCheckpoints(
   grid: CheckpointGrid,

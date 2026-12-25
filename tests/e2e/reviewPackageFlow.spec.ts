@@ -69,6 +69,7 @@ test('a review package opened in a fresh page opens its scan and restores the fi
 });
 
 test('a review package is made, checked and opened on a page served over plain HTTP', async ({ baseURL }, info) => {
+  // Only Chromium takes the flag that maps the host name.
   test.skip(info.project.name !== 'deterministic', 'the host mapping is a Chromium flag');
   test.setTimeout(150_000);
   const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP 10.9.9.9 localhost'] });

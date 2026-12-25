@@ -31,8 +31,13 @@ import { spanDays, type ScanTime } from '../terrain/change/acquisitionOrder';
 import { createReviewPanel, type PanelAnalysisRecord, type ReviewPanel } from '../ui/reviewPanel';
 import { openAttachmentBlob } from '../ui/attachmentViewer';
 import { REVIEW_PACKAGE_EXTENSION } from '../io/sessionFile';
+import { withoutSceneMarks } from './packagePictureHold';
 import { heldCheckpointComparison } from './heldCheckpointComparison';
 import { checkpointSummaryOffer } from './checkpointSummaryRecord';
+import { terrainFindingOffers } from './terrainFindingRecord';
+import { heldZoneSummary } from './heldZoneSummary';
+import { zoneSummaryOffer } from './zoneSummaryRecord';
+import { showSidePanel } from './sidePanelRoom';
 
 export interface ReviewShell {
   readonly viewer: Viewer;
@@ -155,15 +160,23 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
   const recordedOf = (t: ScanTime | undefined) => (t?.ok ? { recorded: { days: spanDays(t.span), loadedOnly: t.span.loadedOnly } } : {});
   const heldImages = (await shell.imageLayer?.held().catch(() => [])) ?? [];
   const heldCheckpoints = heldCheckpointComparison();
-  const checkpointSource = heldCheckpoints?.layerId ? shell.stableIdFor(heldCheckpoints.layerId) ?? heldCheckpoints.layerId : null;
-  const checkpoints = heldCheckpoints ? checkpointSummaryOffer(heldCheckpoints, sources.find((s) => s.id === checkpointSource)?.id ?? null) : null;
+  /** The package's ID of a scan open in the viewer, or null when it is not one of the sources. */
+  const sourceIdOf = (layerId: string | null): string | null => {
+    const stable = layerId ? shell.stableIdFor(layerId) ?? layerId : null;
+    return sources.find((s) => s.id === stable)?.id ?? null;
+  };
+  const checkpoints = heldCheckpoints ? checkpointSummaryOffer(heldCheckpoints, sourceIdOf(heldCheckpoints.layerId)) : null;
+  const heldZone = heldZoneSummary();
+  const zone = heldZone ? zoneSummaryOffer(heldZone, sourceIdOf(heldZone.layerId)) : null;
   const remoteImages = (await shell.imageLayer?.remote?.().catch(() => [])) ?? [];
+  const terrainFindings = new Map(terrainFindingOffers(session.annotations, sources.map((s) => s.id)).map((o) => [o.findingId, o]));
   const choices = await openReviewPackageDialog({
     ...(checkpoints ? { checkpointSummary: { unavailable: checkpoints.unavailable, strata: checkpoints.strata, lines: checkpoints.lines } } : {}),
+    ...(zone ? { zoneSummary: { name: heldZone!.name, unavailable: zone.unavailable, lines: zone.lines } } : {}),
     ...(remoteImages.length > 0 ? { remoteImages } : {}),
     ...(heldImages.length > 0 ? { imageLayers: heldImages.map((h) => ({ name: h.file.name, bytes: h.file.size })) } : {}),
     title: sources[0]?.name ? `Review of ${sources[0].name}` : 'Review package',
-    findings: session.annotations.map((a) => ({ id: a.id, title: a.title, hasCamera: !!a.cameraState, ...(a.note ? { hasNote: true } : {}), ...(a.attachments?.length ? { attachments: { count: a.attachments.length, bytes: a.attachments.reduce((n, x) => n + x.bytes, 0) } } : {}) })),
+    findings: session.annotations.map((a) => ({ id: a.id, title: a.title, hasCamera: !!a.cameraState, ...(a.note ? { hasNote: true } : {}), ...(a.attachments?.length ? { attachments: { count: a.attachments.length, bytes: a.attachments.reduce((n, x) => n + x.bytes, 0) } } : {}), ...(terrainFindings.has(a.id) ? { terrainRecord: terrainFindings.get(a.id)! } : {}) })),
     viewNames: session.views.map((v) => v.name),
     scans: sources.map((s) => ({
       name: s.name,
@@ -183,6 +196,7 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
 
   shell.setBusy('Making the review package…');
   try {
+    const notes: string[] = [];
     let report: { name: string; bytes: Uint8Array } | null = null;
     if (choices.includeReport) {
       let pdf: { blob: Blob; name: string } | null = null;
@@ -193,7 +207,8 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
     }
     let overview: Uint8Array | null = null;
     if (choices.includeOverview) {
-      const png = await shell.viewer.snapshot({ annotations: true, measurements: true, colorbar: true }).catch(() => null);
+      const { value: png, leftOut } = await withoutSceneMarks(() => shell.viewer.snapshot({ annotations: true, measurements: true, colorbar: true }).catch(() => null));
+      notes.push(...leftOut);
       const jpeg = png ? await imageThumbnail(png, 1600) : null;
       if (jpeg) overview = await bytesOf(jpeg);
     }
@@ -226,11 +241,15 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
       if (tooLarge || choices.includeImageLayer) imageLayers.push({ name: h.file.name, bytes: tooLarge ? null : await bytesOf(h.file), opacity: h.opacity });
     }
     const analysis: AnalysisRecord[] = [];
-    let checkpointNote: string | null = null;
     if (choices.checkpointSummary && checkpoints) {
       if (heldCheckpointComparison() === heldCheckpoints) analysis.push(checkpoints.record(choices.checkpointSummary.stratumNames));
-      else checkpointNote = 'The checkpoint summary is left out: the terrain on screen changed, or the checkpoints were compared again.';
+      else notes.push('The checkpoint summary is left out: the terrain on screen changed, or the checkpoints were compared again.');
     }
+    if (choices.zoneSummary && zone) {
+      if (heldZoneSummary() === heldZone) analysis.push(zone.record());
+      else notes.push('The zone summary is left out: the scan or the terrain on screen changed, or another boundary was analysed.');
+    }
+    for (const f of choices.findings) if (f.terrainRecord) analysis.push(terrainFindings.get(f.id)!.record());
     const id = __BUILD_IDENTITY__;
     const assembled = await assembleReviewPackage({
       title: choices.title,
@@ -254,7 +273,7 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
     const fileName = `${fileStem(choices.title)}${REVIEW_PACKAGE_EXTENSION}`;
     const opened = await openReviewPackage(built.blob, fileName);
     const copy = assembled.input.analysisRecords ? formatOneCopy(assembled.input) : null;
-    await showPanel(shell, opened, 'preview', checkpointNote ? [...assembled.notes, checkpointNote] : assembled.notes, {
+    await showPanel(shell, opened, 'preview', [...assembled.notes, ...notes], {
       download: () => triggerDownload(built.blob, fileName),
       ...(copy
         ? {
@@ -538,7 +557,7 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
   abort.signal.addEventListener('abort', () => {
     for (const u of urls) URL.revokeObjectURL(u);
   });
-  document.body.append(p.element);
+  showSidePanel(p.element);
   if (mode === 'review' && !m.session) p.setRestore('failed', 'The package holds no session, so there are no findings to restore.');
 }
 

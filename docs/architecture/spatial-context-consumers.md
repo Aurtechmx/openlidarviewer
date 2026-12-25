@@ -49,7 +49,7 @@ duplicates that context.
   `carrier` path must be free of the deprecated predicates listed below.
 - Reads: the context fields it now uses.
 
-## Inventory (23 consumers)
+## Inventory (25 consumers)
 
 | # | Consumer | Status | Routes through | Reads |
 |---|----------|--------|----------------|-------|
@@ -58,10 +58,10 @@ duplicates that context.
 | 3 | Space / object report | migrated | `src/main.ts`, `src/app/scanRouteCoordinator.ts`, `src/app/scanSummaryFacts.ts` (project size) | `mercatorGridOfContext`, `linearUnitToMetres`, `linearUnitKnown`, `groundMetresPermitted`, `verticalMetresPerUnit`, `verticalScaleState`, `upAxis` |
 | 4 | Stockpile and cut/fill volume | migrated | `src/main.ts` | `linearUnitToMetres`, `linearUnitKnown`, `verticalMetresPerUnit` |
 | 5 | Density and fitness grades | migrated | `src/render/streaming/runFullCloudGradeAction.ts`, `src/app/streamingUiCoordinator.ts` | `linearUnitKnown`, `linearUnitToMetres`, `verticalMetresPerUnit` |
-| 6 | Terrain analysis and ground comparison | migrated | `src/app/terrainAnalysisRunner.ts`, `src/app/profileGroundCompare.ts`, `src/app/profileWorkbenchSection.ts` | `isGeographic`, `linearUnitToMetres`, `epsg`, `verticalEpsg`, `verticalDatum`, `crsName`, `kind`, `verticalAxisDown`, `verticalMetresPerUnit` |
+| 6 | Terrain analysis and ground comparison | migrated | `src/app/terrainAnalysisRunner.ts`, `src/app/areaAnalysis.ts` and `src/app/boundaryWiring.ts` (an area read from the file, Analyse by boundary), `src/app/referenceTerrainWiring.ts`, `src/terrain/change/referenceComparison.ts` and `src/io/referenceGrid.ts` (Open reference terrain), `src/app/profileGroundCompare.ts`, `src/app/profileSightline.ts`, `src/app/profileWorkbenchSection.ts` | `isGeographic`, `linearUnitToMetres`, `epsg`, `verticalEpsg`, `verticalDatum`, `crsName`, `kind`, `verticalAxisDown`, `verticalMetresPerUnit`, `metricClaimsPermitted`, `verticalScaleKnown` |
 | 7 | Epoch comparison | migrated | `src/app/epochFramePrep.ts`, `src/app/compareExport.ts`, `src/geo/frameCompatibility.ts`, `src/main.ts`, `src/terrain/change/epochComparison.ts`, `src/terrain/change/alignEpochs.ts`, `src/terrain/change/compareDtms.ts` | `isGeographic`, `linearUnitKnown`, `linearUnitToMetres`, `verticalDatum`, `verticalEpsg`, `verticalEpsgFromName`, `verticalGeoid`, `verticalReferenceConflict`, `verticalUnitToMetres`, `verticalScaleKnown` |
 | 8 | Contours | carrier | `src/terrain/contour/geojsonContours.ts` | `verticalReference`, carried on `ContourFeatureModel` |
-| 9 | PDF reports | migrated | `src/app/reportExport.ts` | `linearUnitKnown`, `linearUnitToMetres`, `verticalUnitToMetres` |
+| 9 | PDF reports | migrated | `src/app/reportExport.ts`, `src/app/reportSeriesWiring.ts` and `src/app/heightUnit.ts` (Report series) | `linearUnitKnown`, `linearUnit`, `linearUnitToMetres`, `verticalUnitToMetres`, `verticalMetresPerUnit`, `verticalDatum`, `isGeographic` |
 | 10 | LAS and point-list export | migrated | `src/convert/convertCloud.ts`, `src/convert/lasOutputUnits.ts`, `src/convert/writeAscii.ts`, `src/convert/lasVerticalIdentity.ts`, `src/io/sourceCoordinateStep.ts` (the source step line) | `linearUnit`, `linearUnitKnown`, `linearUnitToMetres`, `horizontalMetricRefused`, `metricValidity`, `verticalLinearUnit`, `verticalEpsg`, `kind`, `isGeographic`, `verticalScaleState`, `verticalMetresPerUnit` |
 | 11 | GeoJSON / KML / DXF export | migrated | `src/main.ts`, `src/app/kmlActions.ts`, `src/app/measurementExportActions.ts`, `src/app/measurementExportFrame.ts`, `src/export/scanFootprint.ts`, `src/ui/featureCandidatesMount.ts`, `src/app/layerUpFrames.ts`, `src/geo/frame/layerUpFrame.ts` | `isGeographic`, `verticalDatum`, `verticalMetresPerUnit`, `upAxis` (from the per-layer up frame: format, then the layer's own CRS), `kind`, `epsg`, `crsName` |
 | 12 | Measurement labels | migrated | `src/app/measureLayerUnits.ts`, `src/app/measurementExportFrame.ts` (profile section axes), `src/main.ts` | `linearUnitToMetres`, `linearUnitKnown`, `isGeographic`, `verticalMetresPerUnit` |
@@ -76,6 +76,8 @@ duplicates that context.
 | 21 | Sun shading of height colours | migrated | `src/app/sunShading.ts` | `verticalMetresPerUnit`, `linearUnitToMetres` (the height to horizontal ratio only; display, no figure is stated) |
 | 22 | Capture type and Dataset Intelligence density | migrated | `src/app/inspectorCardRefreshers.ts` | `groundMetresPermitted`, `horizontalGroundRefusal`, `linearUnitToMetres`, `verticalUnitToMetres` |
 | 23 | Observatory metres per unit | migrated | `src/app/observatoryLiveDeps.ts` | `groundMetresPermitted`, `mercatorGridOfContext`, `kind`, `linearUnitToMetres` |
+| 24 | Tile index header check | migrated | `src/io/vpcTiles.ts` | `epsg`, `crsName`, `crsDefinition`, `isGeographic`, `linearUnitToMetres`; frame agreement delegated to `src/geo/frameCompatibility.ts` |
+| 25 | Survey points from LandXML | migrated | `src/validation/landXmlFrame.ts` | `verticalDatum`; the vertical references of the file and the scan are compared by `src/geo/frameCompatibility.ts` |
 
 ## Deprecated predicates
 

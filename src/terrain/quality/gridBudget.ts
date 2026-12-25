@@ -59,9 +59,10 @@ export interface GridBudgetResult {
 }
 
 const DEFAULT_BYTES_PER_CELL = 20;
-const DEFAULT_SOFT_MAX_CELLS = 16_000_000;
-const DEFAULT_SOFT_MAX_CPU_BYTES = 512 * 1024 * 1024;
-const DEFAULT_HARD_MAX_CELLS = 268_435_456; // 16384²
+/** Cells and bytes a grid may take when the caller names no limit of its own. */
+export const DEFAULT_SOFT_MAX_CELLS = 16_000_000;
+export const DEFAULT_SOFT_MAX_CPU_BYTES = 512 * 1024 * 1024;
+export const DEFAULT_HARD_MAX_CELLS = 268_435_456; // 16384²
 
 /**
  * Decide whether a proposed terrain grid may be allocated. Fail-closed: any

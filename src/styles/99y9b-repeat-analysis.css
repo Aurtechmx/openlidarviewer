@@ -1,0 +1,29 @@
+/* Repeat analysis dialog: its steps, checkpoint column choices and the table of checks.
+ * The file rows, the status line and the fact list are the boundary dialog's. */
+.olv-repeat-modal .olv-modal { width: 640px; }
+.olv-repeat-dialog [hidden] { display: none; }
+.olv-repeat-facts { grid-template-columns: 10rem minmax(0, 1fr); }
+.olv-repeat-steps { display: flex; flex-direction: column; gap: var(--space-xs); margin: 0; padding-inline-start: var(--space-xl); font-size: var(--text-sm); line-height: var(--leading-body); }
+.olv-repeat-state { margin-inline-start: var(--space-md); padding: 0 var(--space-sm); border: 1px solid var(--hairline); border-radius: var(--radius-sm); color: var(--text-dim); white-space: nowrap; }
+.olv-repeat-done { border-color: var(--accent); color: var(--text); }
+.olv-repeat-failed, .olv-repeat-refused { border-color: var(--state-blocked); color: var(--text); }
+.olv-repeat-columns { display: flex; flex-direction: column; gap: var(--space-md); min-width: 0; margin: 0; padding: var(--space-md) var(--space-lg); border: 1px solid var(--hairline); border-radius: var(--radius-sm); }
+.olv-repeat-columns legend { padding: 0 var(--space-xs); font-size: var(--text-sm); color: var(--text-dim); }
+.olv-repeat-scroll { max-height: 18rem; overflow: auto; border: 1px solid var(--hairline); border-radius: var(--radius-sm); }
+.olv-repeat-checks { width: 100%; border-collapse: collapse; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.olv-repeat-checks caption { padding: var(--space-xs) var(--space-sm); text-align: start; color: var(--text-dim); }
+.olv-repeat-checks th, .olv-repeat-checks td { padding: var(--space-xs) var(--space-sm); text-align: start; vertical-align: baseline; font-weight: 400; overflow-wrap: anywhere; border-top: 1px solid var(--hairline); }
+.olv-repeat-checks thead th { color: var(--text-dim); }
+.olv-repeat-checks tr > :last-child { white-space: nowrap; overflow-wrap: normal; }
+.olv-repeat-checks tbody th { min-width: 8rem; }
+.olv-repeat-differs > * { font-weight: 600; background: var(--accent-soft); }
+.olv-repeat-actions { display: flex; flex-wrap: wrap; gap: var(--space-md); }
+.olv-ps-repeat { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-xs); }
+.olv-ps-repeat[hidden] { display: none; }
+@media (max-width: 767px) {
+  .olv-repeat-facts { grid-template-columns: minmax(0, 1fr); }
+  .olv-repeat-checks tbody th { min-width: 6rem; }
+}
+@media (forced-colors: active) {
+  .olv-repeat-differs > * { background: Canvas; border-block: 1px solid Highlight; }
+}

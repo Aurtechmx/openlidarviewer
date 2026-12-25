@@ -471,9 +471,15 @@ export const loadLazWriteCore = () => import('./convert/lazWrite');
 export const loadStreamingBenchmark = () =>
   import('./render/streaming/streamingBenchmark');
 
+/** Load the streaming job marks (`?streamMarks=on`). */
+export const loadStreamMarks = () => import('./perf/streamMarks');
+
 /** Load the instrumented RangeSource wrapper (network-bytes accounting). */
 export const loadInstrumentedRangeSource = () =>
   import('./io/range/InstrumentedRangeSource');
+
+/** Load the route that sends binary EPT tiles to their decode worker (off by default). */
+export const loadEptBinaryRoute = () => import('./io/ept/eptBinaryRoute');
 
 /**
  * Load the EPT (Entwine Point Tile) module: detector + types +
@@ -495,6 +501,7 @@ export const loadEpt = () =>
     detectEptUrl: detect.detectEptUrl,
     EptStreamingPointCloud: cloud.EptStreamingPointCloud,
     EptChunkDecoder: decoder.EptChunkDecoder,
+    loadEptBinaryRoute,
     // remote-UX polish helpers; same chunk as the
     // rest of the EPT runtime so the lazy boundary is preserved.
     validateRemoteEptUrl: urlValidation.validateRemoteEptUrl,
@@ -715,6 +722,9 @@ export const loadProfileWorkbenchRuntime = () => import('./app/profileWorkbenchR
 
 /** The ground comparison of a profile line, with its worker client. Reached only from its toggle. */
 export const loadGroundComparison = () => import('./app/profileGroundCompare');
+
+/** The line-of-sight tool of a profile, with its panel and worker client. Reached only from its toggle. */
+export const loadProfileSightline = () => import('./app/profileSightline');
 
 /**
  * The Range Frame Workbench — the launcher, the 2D raster, the acquisition-grid
@@ -940,6 +950,37 @@ export const loadImageLayerWiring = () => import('./app/imageLayerWiring');
 export const loadReviewPackageWiring = () => import('./app/reviewPackageWiring');
 export const loadGroundPointsWiring = () => import('./app/groundPointsWiring');
 export const loadCheckpointWiring = () => import('./app/checkpointWiring');
+/** Open reference terrain: the elevation raster reader, its dialog and the comparison, reached only from its command. */
+export const loadReferenceTerrainWiring = () => import('./app/referenceTerrainWiring');
+/** Analyse by boundary: the GeoJSON reader, its dialog and the zone figures, reached only from its command. */
+export const loadBoundaryWiring = () => import('./app/boundaryWiring');
+/** Repeat analysis: the recipe reader, its runner and dialog, reached from the Process Studio or the command. */
+export const loadRepeatAnalysisWiring = () => import('./app/repeatAnalysisWiring');
+/** The report series: its choices, dialog and pictures, reached only from its command. */
+export const loadReportSeriesWiring = () => import('./app/reportSeriesWiring');
+/** The PDF of a report series, when its first pages are made. */
+export const loadReportSeriesPdf = () => import('./render/measure/mapSheetSeriesPdf');
+/** The local tile index: its manifest reader, header checks and dialog, reached from a .vpc file or the command. */
+export const loadTileIndexWiring = () => import('./app/tileIndexWiring');
+/** The terrain inspection: its panel, scene cells and worker client. */
+export const loadTerrainInspectionWiring = () => import('./app/terrainInspectionWiring');
+
+let checkpointReviewInvalidator: (() => void) | null = null;
+
+/** Called by the checkpoint review while one is open. */
+export function registerCheckpointReviewInvalidator(fn: (() => void) | null): void {
+  checkpointReviewInvalidator = fn;
+}
+
+/** Close the checkpoint review and remove its markers once its terrain is out of date; a no-op with none open. */
+export function invalidateCheckpointReview(): void {
+  checkpointReviewInvalidator?.();
+}
+
+/** Find surveys for this area: its form and search, loaded when that part of the public LiDAR picker is first opened. */
+export const loadAreaSearch = () => import('./ui/areaSearch');
+/** The closed areas of the open scan as longitude and latitude, for the survey search. */
+export const loadDrawnSearchAreas = () => import('./app/drawnSearchAreas');
 /** The flight path overlay and its dialog, reached only from its command. */
 export const loadFlightPathWiring = () => import('./app/flightPathWiring');
 
@@ -1058,6 +1099,8 @@ export { loadTestSeamMount } from './app/testSeam/testSeamLoader';
  * the toggle (`ui/referencePlaneSection.ts`).
  */
 export const loadWorkplane = () => import('./app/workplaneMount');
+/** The camera of a picture drawn from a stored view, loaded with the first one. */
+export const loadPosedCapture = () => import('./render/export/posedCapture');
 /** The Save view snapshot pipeline, loaded on the first snapshot. */
 export const loadSnapshotAction = () => import('./app/snapshotAction');
 /** Load the deep-link gate (validate + confirm the host) for a `?copc=` URL. */

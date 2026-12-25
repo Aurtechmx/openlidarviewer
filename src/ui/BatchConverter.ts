@@ -458,7 +458,7 @@ export class BatchConverter {
 
   /** Keep the list a run read for `input`, for the request it ran with. */
   private _keepList(input: BatchInput, request: string, r: BatchItemResult): void {
-    const problem = r.report.log.filter((l) => l.level === 'error').at(-1)?.message;
+    const problem = r.report.log.findLast((l) => l.level === 'error')?.message;
     if (r.report.losses) {
       this._checked.set(input, { request, list: { details: r.report.losses, basis: 'full', points: r.sourcePoints ?? null, sha256: r.sha256 } });
     } else if (problem !== undefined) {
@@ -483,8 +483,9 @@ export class BatchConverter {
     const lossy = run.results.filter((r) => r.report.losses?.some((d) => isMaterial(d) || d.certainty === 'pending')).length;
     const unread = run.results.filter((r) => !r.report.losses).length;
     const n = run.results.length;
+    const checked = `Checked ${n} ${n === 1 ? 'file' : 'files'}.`;
     this._loss.say([
-      n < queue.length ? `Stopped: ${n} of ${queue.length} files checked.` : `Checked ${n} file${n === 1 ? '' : 's'}.`,
+      n < queue.length ? `Stopped: ${n} of ${queue.length} files checked.` : checked,
       `${lossy === 0 ? 'None' : lossy} with a change that cannot be undone or settled.`,
       unread > 0 ? `${unread} could not be checked.` : '',
     ].filter(Boolean).join(' '));
@@ -502,7 +503,8 @@ export class BatchConverter {
     if (this._filePainted[i] === state) return;
     this._filePainted[i] = state;
     const row = this._fileRows[i];
-    const dot = trackDot(state === 'done' ? 'done' : state === 'failed' || state === 'withheld' ? 'note' : 'later');
+    const unfinished = state === 'failed' || state === 'withheld' ? 'note' : 'later';
+    const dot = trackDot(state === 'done' ? 'done' : unfinished);
     // The file being converted has a steady ring: the pulse belongs to the track's own dot.
     if (state === 'running') dot.classList.add('is-here');
     const word = FILE_STATE_WORD[state];
@@ -833,11 +835,9 @@ export class BatchConverter {
     // A withheld file is reviewed from the list its reading gave.
     results.forEach((r, i) => { if (r.report.withheld) this._keepList(queue[i], request, r); });
     const unconverted = queue.length - results.length;
-    const stopped = run.fatal !== null
-      ? el('p', { className: 'olv-bc-row-error', text: `Conversion stopped: ${run.fatal}` })
-      : run.aborted && unconverted > 0
-        ? el('p', { className: 'olv-bc-stopped', text: `Stopped: ${unconverted} of ${queue.length} files not converted` })
-        : null;
+    let stopped: HTMLElement | null = null;
+    if (run.fatal !== null) stopped = el('p', { className: 'olv-bc-row-error', text: `Conversion stopped: ${run.fatal}` });
+    else if (run.aborted && unconverted > 0) stopped = el('p', { className: 'olv-bc-stopped', text: `Stopped: ${unconverted} of ${queue.length} files not converted` });
     this._renderResults(results, stopped, companion);
     this._refresh();
   }
@@ -851,11 +851,12 @@ export class BatchConverter {
     const header = el('div', { className: 'olv-bc-results-head' });
     const withheld = results.filter((r) => r.report.withheld).length;
     const failed = sum.failed - withheld;
-    const failedNote = `${withheld ? `, ${withheld} withheld` : ''}${failed ? `, ${failed} failed` : ''}`;
+    const withheldNote = withheld ? `, ${withheld} withheld` : '';
+    const failedNote = failed ? `, ${failed} failed` : '';
     header.append(
       el('span', {
         className: 'olv-bc-results-summary',
-        text: `${sum.ok} converted${failedNote} · ${sum.points.toLocaleString('en-US')} points`,
+        text: `${sum.ok} converted${withheldNote}${failedNote} · ${sum.points.toLocaleString('en-US')} points`,
       }),
     );
     if (this._produced.length > 1) {
@@ -883,12 +884,13 @@ export class BatchConverter {
 
     for (const r of results) {
       const ok = r.report.ok;
+      const refused = r.report.withheld ? 'withheld' : 'failed';
       const row = el('div', { className: `olv-bc-row ${ok ? 'is-ok' : 'is-error'}` });
       const top = el('div', { className: 'olv-bc-row-top' });
       top.append(
         el('span', { className: 'olv-bc-row-icon', text: ok ? '●' : '▲' }),
         el('span', { className: 'olv-bc-row-name', text: r.source, title: r.source }),
-        el('span', { className: 'olv-bc-row-meta', text: ok ? `${r.report.pointCount.toLocaleString('en-US')} pts · ${r.report.crsNote}` : r.report.withheld ? 'withheld' : 'failed' }),
+        el('span', { className: 'olv-bc-row-meta', text: ok ? `${r.report.pointCount.toLocaleString('en-US')} pts · ${r.report.crsNote}` : refused }),
       );
       if (ok && r.file) {
         const dl = el('button', {

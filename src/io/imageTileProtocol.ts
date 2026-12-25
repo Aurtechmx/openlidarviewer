@@ -68,14 +68,12 @@ export interface DrawnWindow {
 
 export type TileReply =
   | { readonly id: number; readonly ok: true; readonly value: unknown }
-  | { readonly id: number; readonly ok: false; readonly code: TileErrorCode; readonly error: string };
-
-/** `aborted`, `file` for a file the reader refuses, a range read code such as `resource-changed`, or `failed`. */
-export type TileErrorCode = string;
+  | { readonly id: number; readonly ok: false; readonly code: string; readonly error: string };
 
 export class TileReadError extends Error {
-  readonly code: TileErrorCode;
-  constructor(code: TileErrorCode, message: string) {
+  /** `aborted`, `file` for a file the reader refuses, a range read code such as `resource-changed`, or `failed`. */
+  readonly code: string;
+  constructor(code: string, message: string) {
     super(message);
     this.name = 'TileReadError';
     this.code = code;

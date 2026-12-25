@@ -156,4 +156,19 @@ describe('createPcCatalogOpener', () => {
     expect(err?.message).toBe('The host does not serve byte ranges.');
     expect(h.deps.showError).toHaveBeenCalledWith('The host does not serve byte ranges.');
   });
+
+  it('the same pick can be tried again after its signing failed', async () => {
+    const h = host();
+    const first = h.opener.pick(itemOf(A));
+    await tick();
+    h.signs[0]!.reject(new Error('SAS sign returned HTTP 503'));
+    await first.catch(() => {});
+    const again = h.opener.pick(itemOf(A));
+    await tick();
+    expect(h.signs).toHaveLength(2);
+    h.signs[1]!.resolve(`${A}?sig=b`);
+    await again;
+    expect(h.deps.openUrl).toHaveBeenCalledTimes(1);
+    expect(h.deps.openUrl).toHaveBeenCalledWith(`${A}?sig=b`);
+  });
 });

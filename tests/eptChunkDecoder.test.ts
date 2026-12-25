@@ -3,7 +3,7 @@
  *
  * Dispatch tests for `EptChunkDecoder` — the routing layer the scheduler hands
  * tiles to. Verifies each `dataType` reaches the right backend:
- *   • binary  → in-process `decodeBinary` (no worker)
+ *   • binary  → in-process `decodeBinary` (no worker), or the route when one is given
  *   • laszip + worker → the worker client (off the main thread)
  *   • laszip, no worker → in-process `decodeEptLaszipTile` fallback
  *   • zstandard → typed unsupported error
@@ -19,6 +19,7 @@ vi.mock('../src/io/ept/eptLaszipDecode', () => ({
 
 import { EptChunkDecoder } from '../src/io/ept/EptChunkDecoder';
 import type { EptStreamingPointCloud } from '../src/render/streaming/EptStreamingPointCloud';
+import type { EptBinaryRoute } from '../src/io/ept/eptBinaryRoute';
 import type { EptLaszipWorkerClient } from '../src/io/ept/worker/eptLaszipWorkerClient';
 import type { ChunkDecodeMetadata, DecodedChunk } from '../src/io/copc/copcChunkDecode';
 import { lasHeaderBuffer } from './helpers/lasHeaderBytes';
@@ -195,5 +196,34 @@ describe('EptChunkDecoder pre-decode admission (Finding 5)', () => {
     await decoder.decode(tile, HIERARCHY_100);
 
     expect(decodeTile).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('EptChunkDecoder with a binary route', () => {
+  function fakeRoute() {
+    return { decode: vi.fn(async () => fakeChunk()), reserve: vi.fn(() => false), release: vi.fn(), retryRequested: vi.fn() };
+  }
+
+  test('binary tiles, reservations and retries go to the route', async () => {
+    const cloud = fakeCloud('binary');
+    const route = fakeRoute();
+    const decoder = new EptChunkDecoder(cloud, null, route as unknown as EptBinaryRoute);
+    const { signal } = new AbortController();
+    const chunk = new ArrayBuffer(16);
+    await decoder.decode(chunk, META_RGB, signal);
+    expect(route.decode).toHaveBeenCalledWith(chunk, META_RGB, signal);
+    expect(cloud.decodeBinary).not.toHaveBeenCalled();
+    expect(decoder.reserve(signal, META)).toBe(false);
+    decoder.release(signal);
+    decoder.retryRequested();
+    expect(route.release).toHaveBeenCalledWith(signal);
+    expect(route.retryRequested).toHaveBeenCalledTimes(1);
+  });
+
+  test('without a route every tile is let through', () => {
+    const decoder = new EptChunkDecoder(fakeCloud('binary'));
+    const { signal } = new AbortController();
+    expect(decoder.reserve(signal, META)).toBe(true);
+    expect(() => { decoder.release(signal); decoder.retryRequested(); }).not.toThrow();
   });
 });

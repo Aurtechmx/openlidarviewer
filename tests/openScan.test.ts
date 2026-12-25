@@ -475,6 +475,26 @@ describe('openScan: review packages and TIFF image layers', () => {
     expect(calls.setOpening).not.toHaveBeenCalled();
   });
 
+  it('gives a tile index to its dialog without reading it as a scan, and releases the load flag', async () => {
+    const { deps, calls } = makeDeps();
+    const openTileIndex = vi.fn(async () => {});
+    deps.openTileIndex = openTileIndex;
+    const { file, slice } = spiedFile('Site.VPC', new ArrayBuffer(0));
+    await openScan(file, deps);
+    expect(openTileIndex).toHaveBeenCalledWith(file);
+    expect(slice).not.toHaveBeenCalled();
+    expect(calls.setLoading.mock.calls).toEqual([[true], [false]]);
+    expect(calls.loadLocalSource).not.toHaveBeenCalled();
+    expect(calls.setOpening).not.toHaveBeenCalled();
+  });
+
+  it('releases the load flag when the tile index fails to open', async () => {
+    const { deps, calls } = makeDeps();
+    deps.openTileIndex = vi.fn(async () => { throw new Error('no chunk'); });
+    await expect(openScan(fakeFile('site.vpc'), deps)).rejects.toThrow('no chunk');
+    expect(calls.setLoading).toHaveBeenLastCalledWith(false);
+  });
+
   it('releases the load flag when a review package fails to open', async () => {
     const { deps, calls } = makeDeps();
     deps.openReviewPackage = vi.fn(async () => { throw new Error('not a package'); });

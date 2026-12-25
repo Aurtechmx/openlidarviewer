@@ -73,14 +73,20 @@ export const NO_PAGE_GAPS: HierarchyPageGaps = { missing: 0, retrying: 0 };
 
 /**
  * The line about parts of the scan that did not load, or '' when there are
- * none. `tiles` counts nodes that used up their tries, in the view or not.
+ * none. `tiles` counts nodes that used up their tries, in the view or not;
+ * `undrawn` counts those of them that loaded and could not be drawn.
  */
-export function missingPartsLine(tiles: number, pages: HierarchyPageGaps): string {
+export function missingPartsLine(tiles: number, pages: HierarchyPageGaps, undrawn = 0): string {
+  const count = (n: number): string => `${n} tile${n === 1 ? '' : 's'}`;
   const parts: string[] = [];
-  if (tiles > 0) parts.push(`${tiles} tile${tiles === 1 ? '' : 's'}`);
+  if (tiles > undrawn) parts.push(count(tiles - undrawn));
   if (pages.missing > 0) parts.push(indexPages(pages.missing));
   const again = pages.retrying > 0 ? `Reading ${indexPages(pages.retrying)} again.` : '';
-  return [parts.length > 0 ? `${parts.join(' and ')} could not load.` : '', again].filter(Boolean).join(' ');
+  return [
+    parts.length > 0 ? `${parts.join(' and ')} could not load.` : '',
+    undrawn > 0 ? `${count(undrawn)} loaded but could not be drawn.` : '',
+    again,
+  ].filter(Boolean).join(' ');
 }
 
 /**
@@ -111,11 +117,13 @@ export function missingPartsLine(tiles: number, pages: HierarchyPageGaps): strin
  * describes the same instant.
  * @param paused whether the user has paused streaming.
  * @param pages the hierarchy pages that did not load.
+ * @param undrawn nodes that loaded and could not be drawn.
  */
 export function streamingViewStatus(
   diagnostics: StreamingDiagnostics,
   paused: boolean,
   pages: HierarchyPageGaps = NO_PAGE_GAPS,
+  undrawn = 0,
 ): StreamingViewStatus {
   const wanted = diagnostics.wantedNodes;
   if (wanted === 0) {
@@ -138,7 +146,7 @@ export function streamingViewStatus(
   if (diagnostics.failedNodes > 0) {
     return {
       state: 'incomplete',
-      headline: `Current view incomplete: ${nodes(diagnostics.failedNodes)} could not load`,
+      headline: `Current view incomplete: ${nodes(diagnostics.failedNodes)} could not ${undrawn > 0 ? 'be shown' : 'load'}`,
       fraction,
       determinate: true,
       detail,

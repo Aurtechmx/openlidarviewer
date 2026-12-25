@@ -49,7 +49,7 @@ async function openScanAndAnalyse(page: Page, url = '/?test=1'): Promise<void> {
 async function compareTwenty(page: Page): Promise<Locator> {
   await firePaletteAction(page, 'compare with checkpoints', 'Compare with checkpoints');
   const dialog = page.getByRole('dialog');
-  await dialog.locator('input[type="file"]').setInputFiles({ name: 'checks.csv', mimeType: 'text/csv', buffer: Buffer.from(checkpointCsv(20)) });
+  await dialog.getByLabel('Checkpoint file', { exact: true }).setInputFiles({ name: 'checks.csv', mimeType: 'text/csv', buffer: Buffer.from(checkpointCsv(20)) });
   await dialog.getByLabel(/^Tolerance in m/).fill('0.15');
   await dialog.getByRole('button', { name: 'Compare', exact: true }).click();
   await expect(dialog).toContainText('Within ±0.15 m: 20 of the 20 independent checkpoints on the terrain.', { timeout: 30_000 });
@@ -85,7 +85,7 @@ test('checkpoints give one set of counts on screen, in both saves and in a revie
   const zipButton = dialog.getByRole('button', { name: 'Save CSV and summary (ZIP)' });
   await expect(zipButton).toBeDisabled({ timeout: 30_000 });
   await expect(zipButton).toHaveAttribute('title', 'Press Compare first');
-  const choose = (n: number) => dialog.locator('input[type="file"]').setInputFiles({ name: 'checks.csv', mimeType: 'text/csv', buffer: Buffer.from(checkpointCsv(n)) });
+  const choose = (n: number) => dialog.getByLabel('Checkpoint file', { exact: true }).setInputFiles({ name: 'checks.csv', mimeType: 'text/csv', buffer: Buffer.from(checkpointCsv(n)) });
   const compare = dialog.getByRole('button', { name: 'Compare', exact: true });
 
   await choose(19);
@@ -211,6 +211,7 @@ test('a new terrain analysis of the same scan ends the comparison and its saves'
 });
 
 test('checkpoints are compared and saved on a page served over plain HTTP', async ({ baseURL }, info) => {
+  // Only Chromium takes the flag that maps the host name.
   test.skip(info.project.name !== 'deterministic', 'the host mapping is a Chromium flag');
   test.setTimeout(120_000);
   // A plain HTTP page on another host than localhost is not a secure context.

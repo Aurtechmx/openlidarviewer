@@ -70,6 +70,7 @@ import {
 } from './profileViewTransform';
 import { drawSupportStrip, type SupportSpan } from '../../terrain/surface/groundSupport';
 import { drawGroundComparison, type GroundComparison } from './groundComparisonDisplay';
+import { drawSightline, viewWithSightline, type Sightline } from './profileSightlineDisplay';
 import { profileAxes, type ProfileAxesConfig, type ProfileAxesModel } from './profileAxes';
 import { describeSectionScope, type ProfileSectionScope } from './profileSectionSnapshot';
 
@@ -206,6 +207,8 @@ export interface ProfileSectionImageRequest {
   readonly legend?: ProfileOverlayLegendText | null;
   /** The ground comparison drawn over the returns. Its text comes in `legend`. */
   readonly groundComparison?: GroundComparison | null;
+  /** The line of sight drawn over the returns. Its text comes in `legend`. */
+  readonly sightline?: Sightline | null;
   /** What the terrain grid rests on along the line; `length` is the line's, in chainage units. */
   readonly support?: { readonly spans: readonly SupportSpan[]; readonly length: number } | null;
   /** Marked only when present. */
@@ -565,6 +568,8 @@ export function composeProfileSectionImage(
   if (view === null) {
     view = fitProfileView(request.bounds, plotViewport, { kind: 'fit' }, request.axes.units);
   }
+  // A stated exaggeration keeps its ratio.
+  if (view && (fellBackToFit || requested.kind === 'fit')) view = viewWithSightline(view, plotViewport, request.sightline);
   const resolvedView: ProfileView = view ?? {
     centreChainage: 0,
     centreHeight: 0,
@@ -604,6 +609,10 @@ export function composeProfileSectionImage(
   if (request.groundComparison) {
     proxy.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawGroundComparison(proxy, request.groundComparison, resolvedView, plotViewport);
+  }
+  if (request.sightline) {
+    proxy.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawSightline(proxy, request.sightline, resolvedView, plotViewport);
   }
   if (request.support) {
     const at = new Float64Array(2), { spans, length } = request.support;

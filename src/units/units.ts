@@ -121,6 +121,11 @@ export function verticalUnitLabel(metresPerUnit: number): 'm' | 'ft' | 'units' {
   return 'units';
 }
 
+/** As {@link verticalUnitLabel}, with the US survey foot by its own symbol: what a record states, as the two feet differ by 2 parts per million. */
+export function verticalUnitSymbol(metresPerUnit: number): 'm' | 'ft' | 'US ft' | 'units' {
+  return Math.abs(metresPerUnit - M_PER_US_FT) < 1e-9 ? 'US ft' : verticalUnitLabel(metresPerUnit);
+}
+
 /**
  * Convert a source-unit length to metres ONLY when the unit is known. Returns
  * `null` for an unknown unit, so the caller is forced to handle it (show source

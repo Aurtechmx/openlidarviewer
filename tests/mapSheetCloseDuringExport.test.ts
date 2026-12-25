@@ -96,3 +96,32 @@ describe('map sheet dialog closed while Export builds the sheet', () => {
     expect(again.sheetPicked()).toBe('letter');
   }, 20_000);
 });
+
+describe('report series dialog closed while its pages are made', () => {
+  it('stops the pages and downloads nothing', async () => {
+    vi.stubGlobal('HTMLInputElement', class { readonly inert = true; });
+    const { openReportSeriesDialog } = await import('../src/ui/reportSeriesDialog');
+    const { triggerDownload } = await import('../src/io/download');
+    let release!: () => void;
+    let signal: AbortSignal | undefined;
+    openReportSeriesDialog({
+      scanLabel: 'river', notes: [], methodPage: null, onScanChange: () => () => {},
+      items: [{ id: 'a', title: 'Scour', kind: 'finding', displays: [{ value: 'plan', label: 'Map' }], unavailable: null, note: false, position: false, attachments: 0 }],
+      build: async (_choices, hooks) => {
+        signal = hooks.signal;
+        await new Promise<void>((r) => { release = r; });
+        return { state: 'ready', notes: [], bytes: new Uint8Array([1]), plan: { items: [], pages: [], exceptions: [], revisedDenominator: null, estimatedBytes: 0 } };
+      },
+      save: (bytes, title) => { triggerDownload(new Blob([bytes as BlobPart]), title); return { name: title }; },
+    });
+    const rec = recorded.modals.at(-1)!;
+    const save = (rec.footer as FakeEl).findByText('Export PDF')[0]!;
+    await settle();
+    rec.close();
+    release();
+    await settle();
+    fire(save, 'click');
+    expect(signal!.aborted).toBe(true);
+    expect(recorded.downloads).toEqual([]);
+  }, 20_000);
+});

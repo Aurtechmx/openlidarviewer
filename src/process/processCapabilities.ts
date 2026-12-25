@@ -244,14 +244,15 @@ function partialCoverage(
   if (scan.coverage === 'partial') {
     return cap(p, status, 'TRUNCATED', TRUNCATED_REASON);
   }
-  return scan.coverage === 'resident-only'
-    ? cap(p, status, residentCode, residentMessage)
-    : cap(p, status, 'SAMPLED', scan.drawnArea ? sampledMessage.replace(SAMPLE_LEAD, AREA_LEAD) : sampledMessage);
+  if (scan.coverage === 'resident-only') return cap(p, status, residentCode, residentMessage);
+  if (!scan.drawnArea) return cap(p, status, 'SAMPLED', sampledMessage);
+  return cap(p, status, 'SAMPLED', sampledMessage.replace(SAMPLE_LEAD, scan.importedArea ? BOUNDARY_LEAD : AREA_LEAD));
 }
 
 /** How a sampled-coverage verdict opens, and how it opens for a drawn-area run instead. */
 const SAMPLE_LEAD = 'Only a sample of the scan was read';
 const AREA_LEAD = 'Only the drawn area was analysed';
+const BOUNDARY_LEAD = 'Only the boundary area was analysed';
 
 /**
  * The surface verdict on a streamed scan. It does not say part of the scan is

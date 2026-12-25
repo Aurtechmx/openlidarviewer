@@ -145,6 +145,7 @@ function countReducedRgb(rgb16: Uint16Array, count: number): number {
 }
 
 const slug = (field: string): string => field.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+const notReadCode = (field: string): string => `acquisition.${slug(field)}.not-read`;
 
 /** What a write cannot carry whatever the target. */
 const NO_OUTPUT = new Set(['waveform.omitted', 'alpha.omitted', 'source-field.omitted', 'returns.omitted']);
@@ -153,11 +154,12 @@ const REREAD = new Set(['intensity.missing-marker', 'acquisition.gps-time.missin
 
 /** The details of the reduced-copy event, one or more per lost field. */
 export function spectralDetails(facts: readonly SpectralLossFact[], g: Pick<GlobalPoints, 'count' | 'rgb16'>, target: ConvertFormat): LossDetail[] {
+  const writtenRemedy = target === 'las14' ? 'use-full-resolution' as const : 'use-las14' as const;
   return facts.flatMap((f): LossDetail[] => {
     const base = {
       requiresApproval: true,
       count: f.count === 'all' ? g.count : f.count,
-      remedy: NO_OUTPUT.has(f.code) ? 'keep-source' as const : target === 'las14' ? 'use-full-resolution' as const : 'use-las14' as const,
+      remedy: NO_OUTPUT.has(f.code) ? 'keep-source' as const : writtenRemedy,
     };
     if (f.code === 'spectral.rgb.rescaled') {
       return [lossDetail('spectral-reduced', { ...base, fieldCode: f.code, kind: 'translated', reversible: true, remedy: 'none' })];
@@ -173,16 +175,17 @@ export function spectralDetails(facts: readonly SpectralLossFact[], g: Pick<Glob
       return [lossDetail('spectral-reduced', { ...base, fieldCode: f.code, kind: 'quantised', certainty: f.count === null ? 'pending' : 'known' })];
     }
     if (f.code === 'acquisition.not-read') {
-      return (f.fields ?? []).map((field) => lossDetail('spectral-reduced', { ...base, fieldCode: `acquisition${slug(`.${field}`)}.not-read`, kind: 'dropped' }));
+      return (f.fields ?? []).map((field) => lossDetail('spectral-reduced', { ...base, fieldCode: notReadCode(field), kind: 'dropped' }));
     }
-    const kind: ConversionEventKind = f.code === 'intensity.measured.reduced' ? 'quantised' : REREAD.has(f.code) ? 'reinterpreted' : 'dropped';
+    const otherKind = REREAD.has(f.code) ? 'reinterpreted' : 'dropped';
+    const kind: ConversionEventKind = f.code === 'intensity.measured.reduced' ? 'quantised' : otherKind;
     return [lossDetail('spectral-reduced', { ...base, fieldCode: f.code, kind, ...(f.fields && f.fields.length > 0 ? { fieldNames: f.fields } : {}) })];
   });
 }
 
 /** The details of acquisition fields the points do not hold. */
 export function notReadDetails(fields: readonly string[], count: number): LossDetail[] {
-  return fields.map((f) => lossDetail('acquisition-not-read', { fieldCode: `acquisition${slug(`.${f}`)}.not-read`, kind: 'dropped', count, remedy: 'use-full-resolution' }));
+  return fields.map((f) => lossDetail('acquisition-not-read', { fieldCode: notReadCode(f), kind: 'dropped', count, remedy: 'use-full-resolution' }));
 }
 
 /** The details of the columns an ASCII write leaves out. */
@@ -224,14 +227,18 @@ export function unwrittenDescriptions(entries: readonly ClassLookupEntry[] | nul
     : [];
 }
 
+interface Sample { readonly held: number; readonly source: number | null }
+const outsideSample = (s: Sample): number | null => (s.source === null ? null : s.source - s.held);
+const outsideCut = (c: Truncation): number | null => (truncationCountUnknown(c) ? null : c.declared - c.read);
+
 /**
  * The source points a write leaves out: those outside a display sample, else
  * the records a cut file declares and does not hold. None when every one is
  * written.
  */
-export function notIncludedDetails(sample: { readonly held: number; readonly source: number | null } | null | undefined, cut: Truncation | null): LossDetail[] {
+export function notIncludedDetails(sample: Sample | null | undefined, cut: Truncation | null): LossDetail[] {
   if (!sample && !cut) return [];
-  const left = sample ? (sample.source === null ? null : sample.source - sample.held) : truncationCountUnknown(cut!) ? null : cut!.declared - cut!.read;
+  const left = sample ? outsideSample(sample) : outsideCut(cut!);
   return left !== null && left <= 0
     ? []
     : [lossDetail(null, { fieldCode: 'points.not-included', kind: 'dropped', count: left, remedy: cut ? 'keep-source' : 'use-full-resolution' })];

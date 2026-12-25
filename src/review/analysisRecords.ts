@@ -13,34 +13,10 @@
  */
 import { BASIS_SCHEMA, basisProblem, type Basis, type MethodVersion } from '../process/runRecord';
 import { readClosedJson, schemaProblem, SHA256_HEX, type ClosedSchema } from '../process/closedSchema';
-import { ATTENTION_REASON_CODE as REASON } from '../terrain/export/demAttention';
+import { RECORD_METHOD, RECORD_WARNINGS, TERRAIN_FINDING_SCHEMA, terrainFindingProblem, type TerrainFindingPayload } from '../terrain/inspection/findingRecord';
 import { CHECKPOINT_METHOD, CHECKPOINT_SUMMARY_SCHEMA, checkpointSummaryProblem, type CheckpointSummaryRecord } from '../validation/checkpointExport';
 import type { PackageFile } from './buildPackage';
 import { ANALYSIS_ID, ANALYSIS_RECORD_MAX_BYTES, type ReviewAnalysisEntry } from './packageManifest';
-
-/** A group of terrain cells flagged for one reason. */
-export interface TerrainFindingPayload {
-  readonly gridId: string;
-  /**
-   * Lowest cell index of the group: row × columns + column, south row first.
-   * The payload holds neither the grid nor the cells of the group, so a reader
-   * checks this and `focusCell` against the bounds and each other, and cannot
-   * tell whether either cell belongs to the group.
-   */
-  readonly componentKey: number;
-  /** [column, row], south row first. */
-  readonly focusCell: readonly [number, number];
-  /** [first column, first row, last column, last row], all included. */
-  readonly bounds: readonly [number, number, number, number];
-  readonly reasonCode: number;
-  /** Cells at attention level 1, 2 and 3. */
-  readonly levelCounts: readonly [number, number, number];
-  readonly measured: number;
-  readonly interpolated: number;
-  readonly maxResidual: number | null;
-  readonly zUnit: string | null;
-  readonly sensitivityIncluded: boolean;
-}
 
 export interface ZoneHeights {
   readonly count: number;
@@ -97,42 +73,8 @@ const digest: ClosedSchema = { type: 'text', pattern: SHA256_HEX };
 const text = (max: number): ClosedSchema => ({ type: 'text', pattern: /^[^\p{Cc}]+$/u, max });
 const nullable = (of: ClosedSchema): ClosedSchema => ({ type: 'nullable', of });
 const positiveVersion: ClosedSchema = { type: 'number', integer: true, min: 1 };
-const REASONS: readonly number[] = [REASON.LONG_INTERPOLATION, REASON.LOW_SUPPORT, REASON.EDGE_AFFECTED, REASON.MODEL_SENSITIVITY, REASON.RECONSTRUCTION_RESIDUAL];
 
 const heights: ClosedSchema = { type: 'record', fields: { count, min: nullable({ type: 'number' }), max: nullable({ type: 'number' }), mean: nullable({ type: 'number' }) } };
-
-function findingProblem(p: TerrainFindingPayload): string | null {
-  const [c0, r0, c1, r1] = p.bounds;
-  const [col, row] = p.focusCell;
-  const cells = p.measured + p.interpolated;
-  if (cells === 0) return 'the finding has no cells';
-  if (p.levelCounts[0] + p.levelCounts[1] + p.levelCounts[2] !== cells) return 'the level counts and the cell counts do not add up to one size';
-  if (c1 < c0 || r1 < r0) return 'the bounds are not in order';
-  if (!Number.isSafeInteger((c1 + 1) * (r1 + 1))) return 'the bounds are past the largest grid';
-  const w = c1 - c0 + 1;
-  const h = r1 - r0 + 1;
-  // Cells joined by their edges need at least this many to reach every side of their bounds.
-  if (cells > w * h || cells < w + h - 1) return 'the bounds do not fit the number of cells';
-  if (col < c0 || col > c1 || row < r0 || row > r1) return 'the focus cell lies outside the bounds';
-  if (!keyFits(p.componentKey, p.bounds, p.focusCell)) return 'componentKey is not a cell on the first row of the bounds, at or before the focus cell';
-  if (!REASONS.includes(p.reasonCode)) return `reasonCode ${p.reasonCode} is not one a finding can have`;
-  if (p.reasonCode === REASON.MODEL_SENSITIVITY && !p.sensitivityIncluded) return 'the reason is model sensitivity, and none was included';
-  if (p.reasonCode === REASON.RECONSTRUCTION_RESIDUAL && p.maxResidual === null) return 'the reason is a reconstruction residual, and none is given';
-  return p.maxResidual !== null && p.zUnit === null ? 'a residual is given with no unit' : null;
-}
-
-/**
- * Whether `key`, the lowest cell index of a group, can lie on the first row of
- * its bounds. The record does not hold the number of grid columns, so any
- * number that covers the bounds is allowed: key = row × columns + column.
- */
-function keyFits(key: number, [c0, r0, c1]: TerrainFindingPayload['bounds'], [focusCol, focusRow]: TerrainFindingPayload['focusCell']): boolean {
-  // The key is the first cell of the group in row order, so it is not after a focus cell on its row.
-  const last = Math.min(focusRow === r0 ? focusCol : c1, key - r0 * (c1 + 1));
-  if (r0 === 0) return key >= c0 && key <= last;
-  // The largest column up to `last` that leaves a whole number of columns for each row.
-  return last - ((((last - key) % r0) + r0) % r0) >= c0;
-}
 
 /** Slack for a mean summed in double precision, relative to the heights. */
 const MEAN_SLACK = 1e-9;
@@ -190,23 +132,8 @@ interface KindSpec {
 
 const KINDS: Readonly<Record<AnalysisKind, KindSpec>> = {
   'terrain-finding': {
-    payload: {
-      type: 'record',
-      fields: {
-        gridId: text(200),
-        componentKey: count,
-        focusCell: { type: 'list', length: 2, of: count },
-        bounds: { type: 'list', length: 4, of: count },
-        reasonCode: count,
-        levelCounts: { type: 'list', length: 3, of: count },
-        measured: count,
-        interpolated: count,
-        maxResidual: nullable({ type: 'number', min: 0 }),
-        zUnit: nullable(text(40)),
-        sensitivityIncluded: { type: 'flag' },
-      },
-    },
-    problem: (r) => (r.kind === 'terrain-finding' ? findingProblem(r.payload) : null),
+    payload: TERRAIN_FINDING_SCHEMA,
+    problem: (r) => (r.kind === 'terrain-finding' ? terrainFindingProblem(r.payload) : null),
   },
   'checkpoint-summary': {
     payload: CHECKPOINT_SUMMARY_SCHEMA,
@@ -263,9 +190,9 @@ const recordSchema = (kind: AnalysisKind): ClosedSchema => ({
     viewId: text(100),
     findingId: text(100),
     basis: BASIS_SCHEMA,
-    method: { type: 'record', fields: { id: { type: 'text', pattern: /^[a-z0-9][a-z0-9.-]{0,99}$/ }, version: positiveVersion } },
+    method: RECORD_METHOD,
     parametersSha256: digest,
-    warnings: { type: 'list', max: 20, of: text(500) },
+    warnings: RECORD_WARNINGS,
     payload: KINDS[kind].payload,
   },
 });
@@ -274,10 +201,14 @@ const recordSchema = (kind: AnalysisKind): ClosedSchema => ({
 const recordProblem = (r: AnalysisRecord): string | null => basisProblem(r.basis) ?? KINDS[r.kind].problem(r);
 
 /** A local or network path, or a web address that carries a query or a sign-in. */
-const PRIVATE_TEXT = /file:\/\/|(?:^|[\s"'(])[A-Za-z]:\\|\\\\[^\\\s]+\\|(?:^|[\s"'(])\/(?:Users|home|private|var|tmp|mnt|Volumes)\/|\bhttps?:\/\/[^\s"]*[?@]/;
+export const PRIVATE_TEXT: readonly RegExp[] = [
+  /file:\/\/|\\\\[^\\\s]+\\/,
+  /(?:^|[\s"'(])(?:[A-Za-z]:\\|\/(?:Users|home|private|var|tmp|mnt|Volumes)\/)/,
+  /\bhttps?:\/\/[^\s"]*[?@]/,
+];
 
 function holdsPrivateText(v: unknown): boolean {
-  if (typeof v === 'string') return PRIVATE_TEXT.test(v);
+  if (typeof v === 'string') return PRIVATE_TEXT.some((p) => p.test(v));
   return typeof v === 'object' && v !== null && Object.values(v).some(holdsPrivateText);
 }
 

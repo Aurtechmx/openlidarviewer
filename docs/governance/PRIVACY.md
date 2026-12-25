@@ -13,7 +13,9 @@ IP address and the requested URLs.
 
 When you run a location search in the public LiDAR catalogue, the viewer sends
 a geographic bounding box centred on the coordinates you entered to Microsoft
-Planetary Computer. Opening a result sends the tile URL to Microsoft's signing
+Planetary Computer. Find surveys for this area sends the bounding box round your
+area and the dates you gave, as the section lists them before Search; the outline
+stays on the device. Opening a result sends the tile URL to Microsoft's signing
 service and then requests the tile from its host. Add `?notelemetry=1` to the
 viewer URL to disable the public catalogue and local usage counters. You can
 still choose to open a remote dataset or sample.

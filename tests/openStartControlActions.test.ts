@@ -40,17 +40,39 @@ describe('the start-screen open actions in the palette', () => {
     expect(a.openStartControl).toHaveBeenCalledWith('catalog');
   });
 
+  it('Find surveys for this area opens the picker at its area search', () => {
+    const a = actions();
+    const find = a.list.find((x) => x.id === 'catalog.searchBoundary')!;
+    expect(find.title).toBe('Find surveys for this area…');
+    expect(find.section).toBe('Data');
+    void find.run();
+    expect(a.openStartControl).toHaveBeenCalledWith('area');
+  });
+
   it('are offered with no scan open', () => {
     const a = actions();
-    for (const id of ['open.url', 'open.catalog']) {
+    for (const id of ['open.url', 'open.catalog', 'catalog.searchBoundary']) {
       const action = a.list.find((x) => x.id === id)!;
       expect(action.unavailable, id).toBeUndefined();
     }
+  });
+
+  it('Open tile index shows the index dialog, and says when a build has none', () => {
+    const openTileIndex = vi.fn();
+    const find = (deps: Partial<ExportActionDeps>) => contributeExportActions(deps as ExportActionDeps).find((x) => x.id === 'open.tileIndex')!;
+    const action = find({ openTileIndex, hasScan: () => false });
+    expect(action.title).toBe('Open tile index…');
+    expect(action.section).toBe('Data');
+    expect(action.unavailable).toBeUndefined();
+    void action.run();
+    expect(openTileIndex).toHaveBeenCalledTimes(1);
+    expect(find({}).unavailable).toBe('Not available in this build.');
   });
 
   it('are in the assembled registry', () => {
     const ids = buildTestActionRegistry().map((a) => a.id);
     expect(ids).toContain('open.url');
     expect(ids).toContain('open.catalog');
+    expect(ids).toContain('catalog.searchBoundary');
   });
 });

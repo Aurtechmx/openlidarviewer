@@ -106,11 +106,17 @@ async function holdChunk(page: Page, glob: string): Promise<{ requested: Promise
   return { requested, release };
 }
 
+/** The worker that hashes a source file. The app starts it by itself about 2 s after a scan opens. */
+const HASH_WORKER = '**/assets/localOocIndexerWorker-*.js';
+
 /**
- * Hold `glob` from here on, once the scan's own load traffic has settled: the
- * source hash worker can start during a load, and holding it then would stall
- * the load rather than the export under test.
+ * Hold the hash worker from before the scan opens. The export then waits on
+ * the hash the app started, and a slow page cannot finish it before the hold.
  */
+const holdHashWorker = (page: Page, glob: string): Promise<{ requested: Promise<void>; release: () => void }> | null =>
+  glob === HASH_WORKER ? holdChunk(page, glob) : null;
+
+/** Hold `glob` from here on, once the scan's own load traffic has settled. */
 async function holdAfterLoad(page: Page, glob: string): Promise<{ requested: Promise<void>; release: () => void }> {
   await page.waitForLoadState('networkidle');
   return holdChunk(page, glob);
@@ -296,15 +302,16 @@ test.describe('quick-format export over placed tiles', () => {
 test.describe('an export describes the scan it was asked for', () => {
   for (const [label, glob] of [
     ['the writer loads', '**/assets/exporters-*.js'],
-    ['the source is hashed', '**/assets/localOocIndexerWorker-*.js'],
+    ['the source is hashed', HASH_WORKER],
   ] as const) {
     test(`quick XYZ keeps scan A's identity when scan B opens while ${label}`, async ({ page }) => {
       const f = await geomFixtures();
       const b = await lasB4326();
       await page.goto('/?test=1');
+      const early = await holdHashWorker(page, glob);
       await dropBytes(page, f.geomA, 'source-a.las');
       await expect(page.locator('.olv-layer')).toHaveCount(1, { timeout: 20_000 });
-      const hold = await holdAfterLoad(page, glob);
+      const hold = early ?? await holdAfterLoad(page, glob);
       const exp = await exportPanel(page);
       await quickSection(exp);
       let downloaded: { name: string; text: string } | null = null;
@@ -328,7 +335,7 @@ test.describe('an export describes the scan it was asked for', () => {
 
 test.describe('the technical PDF describes one scan', () => {
   for (const [label, glob] of [
-    ['the source is hashed', '**/assets/localOocIndexerWorker-*.js'],
+    ['the source is hashed', HASH_WORKER],
     ['the report engine loads', '**/assets/report-*.js'],
   ] as const) {
     test(`scan B opened while ${label} does not reach scan A's report`, async ({ page }) => {
@@ -339,9 +346,10 @@ test.describe('the technical PDF describes one scan', () => {
         { epsg: 2225, linearUnitCode: 9003, verticalUnitCode: 9003 },
       );
       await page.goto('/?test=1');
+      const early = await holdHashWorker(page, glob);
       await dropBytes(page, f.geomA, 'report-source-a.las');
       await expect(page.locator('.olv-layer')).toHaveCount(1, { timeout: 20_000 });
-      const hold = await holdAfterLoad(page, glob);
+      const hold = early ?? await holdAfterLoad(page, glob);
       const distance = async (points: number[][], openPage = true): Promise<void> => {
         if (openPage) await openToolPage(page, 'Measure');
         await page.evaluate((ps) => {

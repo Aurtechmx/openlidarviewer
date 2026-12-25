@@ -38,6 +38,8 @@ import type { BusyScanController } from './busyScan';
 import { RUN_CARD_CLASS, showRunCard, terrainRunTrack, showBusyScan, clearBusyScan, createBusyScan, createBusyScanController } from './runCard';
 import type { AnalyseContoursResult } from '../terrain/contour/analyseContours';
 import { aboveGroundSurfaceFromAnalysis, type AboveGroundSurface } from '../simulation/terrainAccess/aboveGroundSurface';
+import { createInspectionLauncher, type InspectionLauncher } from './terrainInspectionLauncher';
+import { inspectionInputProblem } from '../terrain/inspection/eligibility';
 import type { SensitivityMemberGrid, runDemSensitivity as RunDemSensitivity } from '../terrain/export/demSensitivity';
 import { SurfaceTiles } from './analyseSurfaceTiles';
 // TYPE-ONLY: `SceneOverlayHost` names only `THREE.Object3D`-shaped methods, so
@@ -106,7 +108,7 @@ import {
 import type { MountedRangeWorkbench } from './rangeWorkbenchMount';
 import type { MountedFeatureCandidates } from './featureCandidatesMount';
 import type { PointCloud } from '../model/PointCloud';
-import type { MapSheetChoices, MapSheetMade } from './mapSheetBuild';
+import type { MapSheetChoices, MapSheetEnv, MapSheetMade } from './mapSheetBuild';
 import { openSheetPreviewDialog, pendingLine, sameBytes, type SheetBuild } from './sheetPreview';
 import type { SheetMeasurement } from '../export/sheetKit/sheetMeasurement';
 /** ExportPanel's TerrainLaneKind, restated to keep the edge out; a type test keeps them equal. */
@@ -195,7 +197,7 @@ export interface AnalysePanelCallbacks {
   /** Run (or re-run) terrain analysis on the loaded scan. */
   onRun?: () => void;
   /** Read every point inside a keep-inside clip box from the open COPC file and analyse them. */
-  onAnalyseClipBox?: () => void;
+  onAnalyseClipBox?: () => void; onInspectTerrain?: () => void;
   /** The clip a whole-scan run would read through now, as a key ('' for none). Omitted ⇒ ''. */
   clipKey?: () => string;
   /** The fact the held result is stale against changed (a clip, class or frame change, or back to current), or a DEM package option the Export tab states changed: rebuild the Dataset Story and refresh Export. */
@@ -513,7 +515,7 @@ export class AnalysePanel {
   private readonly _qualityRow: HTMLElement;
   private readonly _assessmentRow: HTMLElement;
   private readonly _scoreRow: HTMLElement;
-  private readonly _surfaceRow: HTMLElement;
+  private readonly _surfaceRow: HTMLElement; private readonly _inspection: InspectionLauncher;
   private readonly _validationRow: HTMLElement;
   private readonly _body: HTMLElement;
   private _result: AnalyseContoursResult | null = null;
@@ -772,7 +774,7 @@ export class AnalysePanel {
     this._clipScopeNote.append(this._clipScopeText, this._clipFromFile);
     this._assessmentRow = el('div', { className: 'olv-analyse-assessment' });
     this._scoreRow = el('div', { className: 'olv-analyse-score' });
-    this._surfaceRow = el('div', { className: 'olv-analyse-surface' });
+    this._surfaceRow = el('div', { className: 'olv-analyse-surface' }); this._inspection = createInspectionLauncher({ refusal: () => this.inspectionRefusal(), open: () => this._cb.onInspectTerrain?.() });
     this._fitnessRow = el('div', { className: 'olv-analyse-fitness' });
     this._fitnessMore = el('div', { className: 'olv-analyse-fitness-more' });
     this._readinessRow = el('div', { className: 'olv-analyse-readiness' });
@@ -893,7 +895,7 @@ export class AnalysePanel {
       this._links,
       this._parts.contours,
       this._fitnessMore,
-      this._assessmentRow,
+      this._assessmentRow, this._inspection.element,
       details,
     );
 
@@ -1107,6 +1109,7 @@ export class AnalysePanel {
   /** True when the panel holds a result built on a scan other than the active one. */
   runIsForOtherScan(): boolean { return this._freshnessBreach() === 'scan'; }
   runIsStale(): boolean { return this._freshnessBreach() !== null; } // a held result whose exports wait for a new run: another scan, or its classes, frame or clip changed
+  /** Why the result cannot be inspected, or null when it can. */ inspectionRefusal(): string | null { const b = this._freshnessBreach(); if (!this._result) return NO_TERRAIN_RESULT; return b === null ? inspectionInputProblem(this._result.dtm) : FRESHNESS_STANDING[b]; }
   runStaleReason(): string | null { const b = this._freshnessBreach(); return b === null || b === 'scan' ? null : FRESHNESS_STANDING[b]; } // why a run on this scan waits for a new one; null when current or on another scan
 
   /** Why the last run on this scan drew no contour lines, or null when it drew some or none is held. */
@@ -1267,7 +1270,7 @@ export class AnalysePanel {
     const show = text != null && this._result != null;
     const now = this._freshnessBreach(); this._noticeAbout = show ? (now === 'scan' ? about ?? now : now) : null;
     this._staleNotice.textContent = show ? text : '';
-    this._staleNotice.classList.toggle('olv-hidden', !show);
+    this._staleNotice.classList.toggle('olv-hidden', !show); this._inspection.refresh();
     if (text != null) this._refreshFeatureLauncher(); // a class edit can change the Feature candidates (class 6 at mount); a clear leaves them, so a new run does not churn them
     this._restateStory();
   }
@@ -1463,8 +1466,8 @@ export class AnalysePanel {
     readonly crsName: string | null;
     readonly linearUnit: DxfLinearUnit | null;
     readonly resolvedUnitToMetres: number | null;
-    /** Metres per Z unit, or null when the height unit is not known. */
-    readonly verticalUnitToMetres: number | null;
+    /** Metres per Z unit, or null when the height unit is not known, and whether the scan states one. */
+    readonly verticalUnitToMetres: number | null; readonly verticalUnitDeclared: boolean | undefined;
     readonly layerId: string | null;
     readonly filename: string | null;
     readonly sceneUpAxis: 'z' | 'y' | null;
@@ -1496,7 +1499,7 @@ export class AnalysePanel {
       crsName: ctx.resolvedCrsLabel ?? null,
       linearUnit: ctx.linearUnit ?? null,
       resolvedUnitToMetres: ctx.resolvedUnitToMetres ?? null,
-      verticalUnitToMetres: ctx.verticalUnitToMetres ?? null,
+      verticalUnitToMetres: ctx.verticalUnitToMetres ?? null, verticalUnitDeclared: ctx.verticalUnitDeclared,
       layerId: scanId,
       filename: this._resultName,
       sceneUpAxis: ctx.sceneUpAxis ?? null,
@@ -1652,7 +1655,7 @@ export class AnalysePanel {
     this._renderValidation();
     this._renderSurface();
     this._renderBody();
-    this._renderExportGate();
+    this._renderExportGate(); this._inspection.refresh();
     this._notifyResult();
   }
 
@@ -2277,7 +2280,7 @@ export class AnalysePanel {
     datumKnown?: boolean;
     dataAreaM2?: number; dataAreaScanCount?: number; // the scans that data area covers, from the run's own basis
     exportReadiness: 'Ready' | 'Preview' | 'Blocked';
-    basisNote?: string; basisHold?: BasisHold; basisTruncatedScans?: readonly string[]; // what part of the scan the basis read; the truncated scans the run read, by name
+    basisNote?: string; basisHold?: BasisHold; basisImported?: true; basisTruncatedScans?: readonly string[]; // what part of the scan the basis read; the truncated scans the run read, by name
     staleNote?: string; noContourReason?: string; // why a current run drew no contour lines
     verdictNote?: string; // the terrain verdict's cause as the panel states it: SMRF ground, the source coordinate step, or the gate's own Preview cause
     sourceStepCap?: true; // the step of 32-bit source coordinates caps the surface at Preview
@@ -2310,7 +2313,7 @@ export class AnalysePanel {
       products,
       // The readiness the panel shows, so the Export tab cannot call it export-ready.
       exportReadiness: breach !== null ? 'Blocked' : a.exportReadiness,
-      ...(breach !== null ? { staleNote: FRESHNESS_STANDING[breach] } : ((n) => (n ? { noContourReason: n } : {}))(noLinesReason(this._result))), ...(a.exportReadiness !== raw.exportReadiness ? { basisNote: a.exportReason, basisHold: basisHoldOf(this._contourFrame?.analysedBasis) } : ((h) => (h === 'area' || h === 'clip' ? { basisHold: h } : {}))(basisHoldOf(this._contourFrame?.analysedBasis))), // why a stale run's exports wait; the sample note apart; a drawn area or clip box is named on any grade
+      ...(breach !== null ? { staleNote: FRESHNESS_STANDING[breach] } : ((n) => (n ? { noContourReason: n } : {}))(noLinesReason(this._result))), ...(a.exportReadiness !== raw.exportReadiness ? { basisNote: a.exportReason, basisHold: basisHoldOf(this._contourFrame?.analysedBasis) } : ((h) => (h === 'area' || h === 'clip' ? { basisHold: h } : {}))(basisHoldOf(this._contourFrame?.analysedBasis))), ...(this._contourFrame?.analysedBasis?.area?.imported ? { basisImported: true as const } : {}), // why a stale run's exports wait; the sample note apart; a drawn area or clip box is named on any grade
       basisTruncatedScans: truncatedScanNames(Object.keys(this._resultStamp?.sourceEpochs ?? {}).map((id) => this._cb.getFeatureCloud?.(id))), // a scan closed since the run is not named
       // A run on part of a stream stays a streaming preview after the rest arrives.
       runCoverage: this._result.dtm.coverageMode,
@@ -3487,13 +3490,19 @@ export class AnalysePanel {
 
   /** The contour map sheet's bytes, for the dialog's preview and Export (mapSheetBuild.ts). */
   private async _buildMapPdf(result: AnalyseContoursResult, opts: MapSheetChoices, fitNotes?: string[]): Promise<MapSheetMade> {
-    const { buildMapSheet } = await loadMapSheetBuild();
-    return buildMapSheet({
-      mapContext: () => this._cb.getMapContext?.(), basename: () => this._cb.getExportBasename?.(),
-      analysedBasis: this._contourFrame?.analysedBasis ?? null, groundIsDerived: this._contourFrame?.groundIsDerived !== false,
-      digests: (res) => terrainExportDigests(this._cb, res),
-      refusal: () => (this._refuseForeignScanExport() ? ((b) => (b ? FRESHNESS_REFUSALS[b] : true))(this._freshnessBreach()) : null),
-    }, result, opts, fitNotes);
+    return (await loadMapSheetBuild()).buildMapSheet(this._mapSheetEnv(), result, opts, fitNotes);
+  }
+
+  private readonly _mapSheetEnv = (): MapSheetEnv => ({
+    mapContext: () => this._cb.getMapContext?.(), basename: () => this._cb.getExportBasename?.(), digests: (res) => terrainExportDigests(this._cb, res),
+    analysedBasis: this._contourFrame?.analysedBasis ?? null, groundIsDerived: this._contourFrame?.groundIsDerived !== false,
+    refusal: () => (this._refuseForeignScanExport() ? ((b) => (b ? FRESHNESS_REFUSALS[b] : true))(this._freshnessBreach()) : null),
+  });
+
+  /** What maps of the current result state and draw, for pages made outside this panel. Null with no current result. */
+  mapSheetSource(): { readonly result: AnalyseContoursResult; readonly env: MapSheetEnv; readonly frame: LaunchFrameContext | null } | null {
+    const result = this.currentResultForProvenance();
+    return result && { result, env: this._mapSheetEnv(), frame: this._contourFrame };
   }
 
   /**
@@ -3505,15 +3514,9 @@ export class AnalysePanel {
     const wrap = el('div', { className: 'olv-analyse-roadmap' });
     wrap.append(section('Planned'));
     const tags = el('div', { className: 'olv-analyse-plan' });
-    // Genuinely-future capabilities only. Advertising shipped work as "planned"
-    // contradicts the buttons in this very panel, so the earlier items are gone
-    // as they land: 3D Tiles now streams tile bodies as the camera needs them
-    // (openTilesetLayer), heavy files load out of core (openLocalHeavyLas), and
-    // two-epoch change detection runs over epochs already in a compatible frame
-    // (compareLoadedLayers). What remains open is bringing scans that are NOT
-    // already in a common frame together: automatic scan-to-scan registration,
-    // and cross-CRS reprojection into one viewer frame — the mount still refuses
-    // a CRS mismatch rather than reprojecting (see KNOWN_LIMITATIONS).
+    // Only what the app does not do. Scans that are not in a common frame are
+    // not registered to each other or reprojected, and the mount refuses a CRS
+    // mismatch (see KNOWN_LIMITATIONS).
     for (const item of [
       'Scan-to-scan registration',
       'Cross-CRS reprojection to a common frame',
@@ -3605,7 +3608,7 @@ export class AnalysePanel {
       groundIsDerived: this._contourFrame?.groundIsDerived === true, groundSource: r.execution?.ground.source === 'smrf' ? 'smrf' : r.execution?.ground.source === 'class-2' ? 'class-2' : undefined,
       coverageMode: r.dtm.coverageMode,
       densityReferenceFloor: densityFloor,
-      densityOnSample: isSampledBasis(this._contourFrame?.analysedBasis) || r.dtm.coverageMode === 'sampled', densityOnArea: this._contourFrame?.analysedBasis?.area != null, densityOnTruncated: analysedEveryPointRead(this._contourFrame?.analysedBasis),
+      densityOnSample: isSampledBasis(this._contourFrame?.analysedBasis) || r.dtm.coverageMode === 'sampled', densityOnArea: this._contourFrame?.analysedBasis?.area != null, areaImported: this._contourFrame?.analysedBasis?.area?.imported != null, densityOnTruncated: analysedEveryPointRead(this._contourFrame?.analysedBasis),
       // The result does not carry the strided sample size itself, so the row
       // states the ground returns the DTM analysed and the resident count.
       gradedBasis: {

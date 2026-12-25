@@ -35,6 +35,7 @@ import {
   type ImageIfd,
   type PixelWindow,
   type TiffBytes,
+  type TiffDeclarations,
   type TileImageDecoder,
 } from './geotiffRead';
 import type { RangeSource } from './range/RangeSource';
@@ -86,6 +87,8 @@ export interface RasterMetadata extends Omit<GeoTiffInfo, 'images'> {
   readonly maskCacheBytes: number;
   /** Full resolution first, then the overviews that hold the same bands and sample type, by decreasing size. */
   readonly images: readonly RasterImage[];
+  /** Present when the raster was opened with `declarations`. */
+  readonly declarations?: TiffDeclarations;
 }
 
 export interface RasterWindowRequest extends PixelWindow {
@@ -172,6 +175,8 @@ export interface OpenRasterOptions {
   readonly maxMetadataBytes?: number;
   /** Allow neighbouring strips or tiles to be fetched in one read, for a source where each read is a request. */
   readonly joinReads?: boolean;
+  /** Read what the file states about its values (scale, offset, band unit, epoch) into `metadata.declarations`. */
+  readonly declarations?: boolean;
 }
 
 interface Level {
@@ -204,6 +209,13 @@ function readAhead(source: TiffBytes, piece: number): TiffBytes {
   };
 }
 
+/** `format` is the TIFF SampleFormat, 2 for signed integers. */
+function sampleTypeOf(depth: number, format: number): RasterSampleType {
+  if (depth === 8) return 'uint8';
+  if (depth === 32) return 'float32';
+  return format === 2 ? 'int16' : 'uint16';
+}
+
 /** Open a GeoTIFF for reading windows. The directory chain is read here, once. */
 export async function openRaster(source: RangeSource, signal?: AbortSignal, options: OpenRasterOptions = {}): Promise<OpenRaster> {
   const size = await source.size();
@@ -213,7 +225,7 @@ export async function openRaster(source: RangeSource, signal?: AbortSignal, opti
     read: async (offset, length, s) => new Uint8Array(await source.readRange(offset, length, s)),
   };
   const ahead = options.metadataReadBytes ?? 0;
-  const directory = await readTiffDirectory(new TiffReader(ahead > 0 ? readAhead(bytes, ahead) : bytes), signal, options.maxMetadataBytes);
+  const directory = await readTiffDirectory(new TiffReader(ahead > 0 ? readAhead(bytes, ahead) : bytes), signal, options.maxMetadataBytes, options.declarations);
   signal?.throwIfAborted();
   const { le, images, info } = directory;
   const levels = new Map<number, Level>();
@@ -228,13 +240,14 @@ export async function openRaster(source: RangeSource, signal?: AbortSignal, opti
     ...info,
     transform: info.transform && Object.freeze({ ...info.transform }),
     crs: info.crs && Object.freeze({ ...info.crs }),
-    sampleType: depth === 8 ? 'uint8' : depth === 32 ? 'float32' : format === 2 ? 'int16' : 'uint16',
+    sampleType: sampleTypeOf(depth, format),
     bytesPerSample: depth / 8,
     alphaBand: alphaSample >= 0 && alphaSample < spp ? alphaSample : null,
     lossless: info.compression !== 7 && info.compression !== 50001,
     joinsReads: options.joinReads === true,
     maskCacheBytes: maskCacheOf([...levels.values()]),
     images: Object.freeze([...levels.values()].map((l) => l.info)),
+    ...(directory.declarations ? { declarations: Object.freeze(directory.declarations) } : {}),
   });
   return new Raster(new TiffReader(bytes), source, le, metadata, levels, options.tileDecoder);
 }

@@ -103,7 +103,7 @@ export function flowTerrainBannerText(caveat: FlowTerrainCaveat): string {
 
 /** The data basis token the terrain exports record for this run; same rule as buildExportProvenance. */
 export function labDataBasisOf(b: AnalysedBasis | null | undefined, coverageMode: string | undefined): string | undefined {
-  if (dataBasisOf(b) === 'area') return 'area';
+  if (b?.area?.complete) return dataBasisOf(b);
   const coverage = b?.coverage;
   return coverage === 'full' && (isSampledBasis(b) || coverageMode === 'sampled') ? 'sampled' : coverage;
 }
@@ -128,6 +128,7 @@ export function labInputCoverageOf(dtm: DtmGrid, b: AnalysedBasis | null | undef
 
 /**
  * The coverage a lab run records: 'area' for a terrain run over a drawn area
+ * ('boundary-area' when the outline came from a file)
  * of a grid that says 'full', so the run states that only the drawn area was
  * analysed rather than a sample; otherwise the stated input coverage.
  */
@@ -136,5 +137,5 @@ export function labRunCoverageOf(
   coverageMode: string | null | undefined,
   inputCoverage?: SimulationCoverage,
 ): SimulationCoverage | undefined {
-  return dataBasis === 'area' && coverageMode === 'full' ? 'area' : inputCoverage;
+  return (dataBasis === 'area' || dataBasis === 'boundary-area') && coverageMode === 'full' ? dataBasis : inputCoverage;
 }

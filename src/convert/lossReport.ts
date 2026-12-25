@@ -107,7 +107,13 @@ export function lossReportFile(input: LossReportInput): LossReportFile {
   const { report, options, file } = input;
   const las = options.format === 'las' || options.format === 'las14';
   const approvals = Object.fromEntries(FLAGS.map((f) => [f, options[f] === true])) as Record<ApprovalFlag, boolean>;
-  const error = report.log.filter((l) => l.level === 'error').at(-1)?.message ?? null;
+  const error = report.log.findLast((l) => l.level === 'error')?.message ?? null;
+  const unwritten = report.withheld ? 'withheld' : 'not-written';
+  const approvalOf = (d: LossDetail): LossReportFile['entries'][number]['approval'] => {
+    if (!d.requiresApproval) return 'not-needed';
+    const flag = approvalFlagOf(d);
+    return flag && approvals[flag] ? 'allowed' : 'not-allowed';
+  };
   return {
     source: { name: sourceName(report.source), sha256: input.sha256, points: input.sourcePoints, scope: singleLine(input.scope) },
     target: {
@@ -120,14 +126,11 @@ export function lossReportFile(input: LossReportInput): LossReportFile {
       asciiDecimals: las ? null : options.asciiPrecision ?? 3,
       classification: options.omitClassification === true ? 'left out' : 'as held',
     },
-    outcome: file ? 'written' : report.withheld ? 'withheld' : 'not-written',
+    outcome: file ? 'written' : unwritten,
     output: file ? { name: file.filename, bytes: file.bytes.byteLength, points: report.pointCount } : null,
     stopOnLoss: options.lossPolicy?.strict === true,
     approvals,
-    entries: (report.losses ?? []).map((d) => {
-      const flag = approvalFlagOf(d);
-      return { ...d, label: lossLabel(d.fieldCode), approval: !d.requiresApproval ? 'not-needed' : flag && approvals[flag] ? 'allowed' : 'not-allowed' };
-    }),
+    entries: (report.losses ?? []).map((d) => ({ ...d, label: lossLabel(d.fieldCode), approval: approvalOf(d) })),
     entriesComplete: report.losses !== undefined,
     withheldFor: report.withheld ?? [],
     message: file ? null : error,

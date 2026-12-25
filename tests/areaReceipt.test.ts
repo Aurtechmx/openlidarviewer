@@ -6,7 +6,7 @@
  * And the sensitivity runs of a drawn area: they read the same points again.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { areaCellSize, areaRunFrom, planArea, readPlannedArea, rereadArea, type AreaPlan } from '../src/app/areaAnalysis';
+import { areaCellSize, areaRunFrom, planArea, planImportedArea, readPlannedArea, rereadArea, type AreaPlan } from '../src/app/areaAnalysis';
 import { areaEdgePad, receiptMarginNote, reproduceAreaReceipt } from '../src/app/areaReceiptReplay';
 import { AREA_MARGIN_CELLS } from '../src/terrain/ground/areaReport';
 import { readCopcArea } from '../src/io/copc/copcAreaReader';
@@ -26,9 +26,11 @@ import { verifyScientificArtifactPassport } from '../src/science/scientificArtif
 import { analysisSourceDigest } from '../src/export/exportDigests';
 import { sha256Hex } from '../src/terrain/export/sha256';
 import { extractEntry } from './helpers/zipReader';
+import { boundaryText, readBoundary } from './helpers/boundaryGeoJson';
 import { POLYGON, buildStockpileCopc, rawChunkDecoder } from './fixtures/copc/stockpileCopc';
 import type { ChunkDecoder } from '../src/io/copc/copcChunkDecode';
 import type { Measurement } from '../src/render/measure/types';
+import { TERRAIN_RUN_TIMEOUT_MS } from './helpers/terrainRunTimeout';
 
 vi.mock('../src/ui/DerivedLayersList', () => ({ createDerivedLayersList: () => ({ element: {} }) }));
 beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); });
@@ -36,7 +38,7 @@ beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); });
 const UTM = { kind: 'projected', name: 'UTM 13N', epsg: 32613, linearUnitToMetres: 1, linearUnitKnown: true, linearUnit: 'metre' };
 const crs = { crsRevision: () => 0, current: () => UTM, context: () => spatialContextFrom(UTM as never) } as never;
 
-async function analysed(opts: { spoil?: boolean; file?: boolean; hierarchyGap?: boolean; marginCells?: number } = {}) {
+async function analysed(opts: { spoil?: boolean; file?: boolean; hierarchyGap?: boolean; marginCells?: number; boundary?: boolean } = {}) {
   const { buffer } = await buildStockpileCopc();
   const range = opts.file ? new LocalFileRangeSource(new File([buffer], 's.copc.laz')) : new ArrayBufferRangeSource(buffer);
   const cloud = await StreamingPointCloud.open(range, 's.copc.laz');
@@ -48,7 +50,8 @@ async function analysed(opts: { spoil?: boolean; file?: boolean; hierarchyGap?: 
   }
   const [ox, oy] = cloud.renderOrigin;
   const m = { id: 'm1', kind: 'area', name: 'Polygon 1', closed: true, points: POLYGON.map(([x, y]) => [x - ox, y - oy, 0]) } as unknown as Measurement;
-  const plan = planArea(m, { streamingCloud: cloud, streamingDecoder: rawChunkDecoder, clouds: () => [] } as never, crs) as AreaPlan;
+  const viewer = { streamingCloud: cloud, streamingDecoder: rawChunkDecoder, clouds: () => [] } as never;
+  const plan = (opts.boundary ? planImportedArea(readBoundary(boundaryText(POLYGON, 32613)), viewer, crs) : planArea(m, viewer, crs)) as AreaPlan;
   // A coarse grid keeps the runs short; the receipt must carry whatever grid ran.
   const base = opts.marginCells === undefined
     ? areaRunFrom(plan, await readPlannedArea(plan), crs, new AbortController().signal)
@@ -104,7 +107,7 @@ const pack = (result: AnalyseContoursResult, o: object = {}): Uint8Array => buil
 } as never);
 const text = (zip: Uint8Array, name: string): string => new TextDecoder().decode(extractEntry(zip, name)!);
 
-describe('the area receipt', { timeout: 60_000 }, () => {
+describe('the area receipt', { timeout: TERRAIN_RUN_TIMEOUT_MS }, () => {
   it('states what was read and how, and is bound by the passport and the checksum list', async () => {
     const { run, result, cloud } = await analysed();
     const zip = pack(result, { digests: { sourceSha256: 'a'.repeat(64), sourceSha256Note: null, crsOrigin: null } });
@@ -158,6 +161,32 @@ describe('the area receipt', { timeout: 60_000 }, () => {
     expect(cloud.source.sourceDigest).toBe(again.source.sourceDigest);
   });
 
+  it('of a boundary file states where the outline came from, and repeats from the outline it holds', async () => {
+    const { plan, run, result, buffer } = await analysed({ boundary: true });
+    const zip = pack(result);
+    const json = text(zip, 'site-area-receipt.json');
+    const receipt = parseAreaReceipt(json);
+    expect(receipt.area).toMatchObject({ name: 'North pad', ring: run.basis.polygon });
+    expect(receipt.area.imported).toEqual(plan.imported);
+    expect(receipt.area.imported).toMatchObject({
+      geometrySha256: readBoundary(boundaryText(POLYGON, 32613)).geometrySha256,
+      from: 'WGS 84 longitude and latitude (OGC:CRS84)', toEpsg: 32613, fileVertices: POLYGON.length, transform: { maxDeviation: 0.01 },
+    });
+    // The drawn polygon's receipt has no such member, so its bytes are as before.
+    expect(JSON.parse(text(pack((await analysed()).result), 'site-area-receipt.json')).area).not.toHaveProperty('imported');
+    const passport = JSON.parse(text(zip, 'site-dtm.tif.olv-passport.json'));
+    expect(passport.areaReceipt.sha256).toBe(sha256Hex(new TextEncoder().encode(json)));
+
+    const again = await StreamingPointCloud.open(new ArrayBufferRangeSource(buffer.slice(0)), 'copy.copc.laz');
+    const from = { source: again.source, decoder: rawChunkDecoder, hierarchy: again.octree, compute: computeTerrainCore };
+    const r = await reproduceAreaReceipt(receipt, from);
+    expect(r.checks.filter((c) => !c.same)).toEqual([]);
+    expect(r.same).toBe(true);
+    // An outline changed after the run does not repeat it.
+    const moved = { ...receipt, area: { ...receipt.area, ring: receipt.area.ring.map(([x, y], i): [number, number] => (i === 0 ? [x - 5, y] : [x, y])) } };
+    expect((await reproduceAreaReceipt(moved, from)).same).toBe(false);
+  });
+
   it('repeats a receipt made with a narrower margin with that margin, and says the margin differs from the one read now', async () => {
     const { result, buffer, run } = await analysed({ marginCells: 40 });
     expect(run.coreParams.ground).toBeUndefined();
@@ -181,7 +210,10 @@ describe('the area receipt', { timeout: 60_000 }, () => {
     const viewer = { streamingCloud: again, streamingDecoder: rawChunkDecoder, clouds: () => [] } as never;
     const ok = await checkReceiptText(json, viewer, new AbortController().signal);
     expect(ok).toMatchObject({ kind: 'done', same: true, notes: [] });
-    expect(ok.kind === 'done' && ok.checks.map((c) => c.name)).toContain('support mask');
+    expect(ok.kind === 'done' && ok.checks.map((c) => c.name)).toEqual([
+      'read status', 'points selected', 'points sent to the estimator', 'margin points', 'point positions', 'point classes', 'inside flags', 'grid',
+      'accepted ground returns', 'support mask', 'terrain heights',
+    ]);
 
     const other = JSON.stringify({ ...JSON.parse(json), source: { ...JSON.parse(json).source, headFingerprint: 'olvsrc1-copc:other' } });
     expect(await checkReceiptText(other, viewer, new AbortController().signal)).toMatchObject({ kind: 'refused', message: expect.stringMatching(/not the source/) });
@@ -312,7 +344,7 @@ describe('the area receipt', { timeout: 60_000 }, () => {
   });
 });
 
-describe('sensitivity of a drawn area', { timeout: 120_000 }, () => {
+describe('sensitivity of a drawn area', { timeout: TERRAIN_RUN_TIMEOUT_MS }, () => {
   it('reads the same points once more, runs the members and writes the two-band raster', async () => {
     const { result, cloud } = await analysed();
     const reads = vi.spyOn(cloud.source, 'readNodeChunk');

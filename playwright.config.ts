@@ -111,6 +111,13 @@ const FIREFOX_USE = {
   ...(FIREFOX_DISPLAY ? { launchOptions: { env: { ...process.env, DISPLAY: FIREFOX_DISPLAY } } } : {}),
 };
 
+/**
+ * The renderer starts on the empty page only on a connection the browser does
+ * not rate as slow. Chrome lowers its rating after requests that a test held
+ * back, for every later test in that browser, so the rating is fixed here.
+ */
+const FAST_CONNECTION = { launchOptions: { args: ['--force-effective-connection-type=4G'] } };
+
 export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: true,
@@ -171,7 +178,7 @@ export default defineConfig({
   // Both are BLOCKING in CI: the e2e-firefox and e2e-webkit jobs are listed in
   // `ci-green`'s `needs` in .github/workflows/ci.yml.
   projects: [
-    { name: 'deterministic', use: { ...devices['Desktop Chrome'] }, grepInvert: /@gpu|@bench|@soak/, testIgnore: NOT_BLOCKING },
+    { name: 'deterministic', use: { ...devices['Desktop Chrome'], ...FAST_CONNECTION }, grepInvert: /@gpu|@bench|@soak/, testIgnore: NOT_BLOCKING },
     { name: 'gpu', use: { ...devices['Desktop Chrome'] }, grep: /@gpu/, grepInvert: /@bench|@soak/, testIgnore: /firefoxWebglPreflight/ },
     // Navigation benchmark runs. They measure frame pacing and replay whole
     // trajectories, which only means something on a real GPU and outlasts the

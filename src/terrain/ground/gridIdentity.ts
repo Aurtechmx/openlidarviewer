@@ -32,6 +32,14 @@ export interface GridFrame {
   readonly verticalUnitToMetres: number | null;
 }
 
+/** The frame a terrain on screen is identified in. Every record of that terrain takes it from here, so they name the same grid. */
+export function gridFrameOf(
+  dtm: { readonly crs?: string | null },
+  panel: { readonly crsName: string | null; readonly resolvedUnitToMetres: number | null; readonly verticalUnitToMetres?: number | null },
+): GridFrame & { readonly crs: string } {
+  return { crs: dtm.crs ?? panel.crsName ?? 'the scan\'s coordinate system', horizontalUnitToMetres: panel.resolvedUnitToMetres, verticalUnitToMetres: panel.verticalUnitToMetres ?? null };
+}
+
 export function gridIdentity(
   grid: DtmProductInput & { readonly selection?: ArrayLike<number> },
   worldOrigin: { readonly x: number; readonly y: number; readonly z: number },

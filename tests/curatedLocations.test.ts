@@ -15,6 +15,7 @@ import {
   CURATED_LICENSE_LABELS,
   CURATED_LOCATIONS,
   curatedCreditFor,
+  curatedFormatText,
   curatedSizeBytes,
   curatedUsageCategory,
   getCuratedLocation,
@@ -47,6 +48,29 @@ function treeText(): string {
     .join('\n');
   return TREE_TEXT;
 }
+
+describe('what the list is said to hold', () => {
+  it('counts the formats from the records', () => {
+    expect(curatedFormatText()).toBe(`${CURATED_LOCATIONS.filter((l) => l.format === 'copc').length} COPC datasets`);
+    expect(CURATED_LOCATIONS.every((l) => l.format === 'copc')).toBe(true);
+    expect(curatedFormatText([{ format: 'copc' }, { format: 'ept' }, { format: 'copc' }])).toBe('2 COPC and 1 EPT datasets');
+    expect(curatedFormatText([{ format: 'ept' }])).toBe('1 EPT dataset');
+    expect(curatedFormatText([])).toBe('0 datasets');
+  });
+
+  it('is the same in the capability manifest and the catalogue page', () => {
+    const manifest = JSON.parse(readFileSync(resolve(REPO_ROOT, 'docs/validation/capability-manifest.json'), 'utf8')) as { capabilities: Array<{ id: string; title: string }> };
+    expect(manifest.capabilities.find((c) => c.id === 'public-catalog')!.title).toContain(`Curated catalog of ${curatedFormatText()}`);
+    expect(readFileSync(resolve(REPO_ROOT, 'docs/public-lidar-catalog.md'), 'utf8')).toContain(`The shipped list holds ${CURATED_LOCATIONS.length} entries, all single COPC tiles`);
+  });
+
+  it('says in the picker what the records say, and only when an address was last checked', () => {
+    const panel = readFileSync(resolve(REPO_ROOT, 'src/ui/CatalogPanel.ts'), 'utf8');
+    expect(panel).toContain('${curatedFormatText()} from European national programmes');
+    expect(panel).toContain('Address last checked on ${loc.verifiedAt}; the host can move or remove the file.');
+    expect(CURATED_LOCATIONS.some((l) => /USGS/.test(l.publisher))).toBe(false);
+  });
+});
 
 describe('curated locations dataset', () => {
   it('ships at least one option', () => {

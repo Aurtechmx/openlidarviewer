@@ -107,6 +107,7 @@ const SUPPORTING_TESTS: Readonly<Record<string, readonly string[]>> = {
   ],
   'olv.terrain.vrm': ['tests/vrmCrossCheck.test.ts', 'tests/terrainDescriptorSyntheticTruth.test.ts'],
   'olv.terrain.tpi': ['tests/tpiCrossCheck.test.ts', 'tests/terrainDescriptorSyntheticTruth.test.ts'],
+  'olv.terrain.profile-visibility': ['tests/profileVisibility.test.ts', 'tests/profileSightline.test.ts'],
   'olv.dtm.geodesic-fill': [
     'tests/surfaceFromRaster.test.ts',
     'tests/geodesicFillAccuracy.test.ts',
@@ -117,10 +118,14 @@ const SUPPORTING_TESTS: Readonly<Record<string, readonly string[]>> = {
     'tests/geodesicFillAccuracy.test.ts',
     'tests/terrainCoverageFootprint.test.ts',
   ],
+  'olv.terrain.zone-summary': ['tests/zoneSummary.test.ts', 'tests/boundaryAnalysis.test.ts'],
+  'olv.terrain.reference-difference': ['tests/referenceComparison.test.ts', 'tests/referenceTerrainWiring.test.ts'],
   'olv.terrain.evidence.support': ['tests/demEvidence.test.ts'],
   'olv.terrain.evidence.sensitivity': ['tests/demSensitivity.test.ts'],
   'olv.terrain.evidence.residual': ['tests/demAttention.test.ts'],
   'olv.terrain.evidence.attention': ['tests/demAttention.test.ts'],
+  'olv.terrain.evidence.attention-groups': ['tests/terrainInspectionGroups.test.ts', 'tests/demAttention.test.ts'],
+  'olv.terrain.step-preview': ['tests/terrainInspectionGroups.test.ts'],
   'olv.validation.checkpoint-comparison': [
     'tests/checkpointTerrain.test.ts',
     'tests/checkpointAccuracy.test.ts',

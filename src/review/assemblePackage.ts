@@ -13,12 +13,13 @@
 import { parseSession, sessionReopenProblem } from '../io/session';
 import type { AttachmentRef } from '../model/annotationAttachments';
 import type { RemoteIdentity } from '../io/remoteSourceIdentity';
-import type { PackageFile, PackageScan, ReviewPackageInput } from './buildPackage';
+import { dropTerrainFindings, type PackageFile, type PackageScan, type ReviewPackageInput } from './buildPackage';
 import type { ReviewAnalysisEntry, ReviewComparison, ReviewManifest, ReviewMeasurement, ReviewView } from './packageManifest';
 import { planAttachmentFiles, attachmentSlug } from './packageAttachments';
 import { planPackageViews, type FindingViewChoice } from './packageViews';
 import type { ComparisonSection } from './packageComparison';
 import { analysisRecordFile, type AnalysisRecord } from './analysisRecords';
+import { ANALYSIS_KIND_LABEL } from './analysisText';
 
 export interface AssembleSource {
   /** The scan's stable layer id; annotations name their scan by it. */
@@ -138,6 +139,9 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
   // Only the chosen findings travel: an unticked annotation stays with the author.
   const keep = new Set(a.findings.map((f) => f.id));
   if (Array.isArray(raw.annotations)) raw.annotations = raw.annotations.filter((x) => typeof x === 'object' && x !== null && keep.has((x as { id?: unknown }).id as string));
+  // The terrain data of a note travels only with the record the author ticked.
+  const withRecord = new Set((a.analysis ?? []).filter((r) => r.kind === 'terrain-finding' && known.has(r.sourceId)).map((r) => r.findingId));
+  dropTerrainFindings(raw, (id) => !withRecord.has(id));
   const sessionText = JSON.stringify(raw);
   const problem = sessionReopenProblem(sessionText);
   if (problem) throw new Error(`The packaged session would not reopen: ${problem}`);
@@ -180,9 +184,10 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
   const analysisRecords: ReviewAnalysisEntry[] = [];
   for (const r of a.analysis ?? []) {
     const finding = r.findingId === undefined ? null : planned.findings.find((f) => f.id === r.findingId);
-    const missing = !known.has(r.sourceId) ? 'scan' : finding === undefined ? 'finding' : null;
+    const noFinding = finding === undefined ? 'finding' : null;
+    const missing = known.has(r.sourceId) ? noFinding : 'scan';
     if (missing) {
-      notes.push(`The ${r.kind.replace(/-/g, ' ')} record ${r.id} is left out: its ${missing} is not in the package.`);
+      notes.push(`The ${ANALYSIS_KIND_LABEL[r.kind].toLowerCase()} ${r.id} is left out: its ${missing} is not in the package.`);
       continue;
     }
     const { entry, file } = analysisRecordFile(finding?.viewId ? { ...r, viewId: finding.viewId } : r);

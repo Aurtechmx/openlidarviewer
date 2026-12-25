@@ -70,6 +70,14 @@ describe('StreamingPanel retry of missing tiles', () => {
     expect(line().textContent).toBe('');
   });
 
+  it('tells tiles that loaded and could not be drawn from tiles that did not load', () => {
+    panel.setMissing(1, NONE, 1);
+    expect(shown(button())).toBe(true);
+    expect(line().textContent).toBe('1 tile loaded but could not be drawn.');
+    panel.setMissing(5, { missing: 1, retrying: 0 }, 2);
+    expect(line().textContent).toBe('3 tiles and 1 index page could not load. 2 tiles loaded but could not be drawn.');
+  });
+
   it('says it in a status region outside the hidden row, so a screen reader hears it', () => {
     expect(line().attrs.role).toBe('status');
     expect(shown(line())).toBe(true);

@@ -89,7 +89,7 @@ export function tiledTiff(s: TiledTiffSpec): TiledTiff {
     [254, 4, [(i.step > 1 ? 1 : 0) | (i.mask ? 4 : 0)]],
     [256, 4, [i.width]],
     [257, 4, [i.height]],
-    [258, 3, i.mask ? [1] : Array<number>(spp).fill(bps * 8)],
+    [258, 3, i.mask ? [1] : new Array<number>(spp).fill(bps * 8)],
     [259, 3, [s.deflate ? 8 : 1]],
     [262, 3, [i.mask ? 4 : 1]],
     [277, 3, [i.mask ? 1 : spp]],
@@ -112,7 +112,7 @@ export function tiledTiff(s: TiledTiffSpec): TiledTiff {
   let at = 8;
   const starts = images.map((i) => {
     const start = at;
-    at += directoryBytes(fieldsOf(i, Array(tilesOf(i)).fill(0)));
+    at += directoryBytes(fieldsOf(i, new Array(tilesOf(i)).fill(0)));
     return start;
   });
   const offsets = stored.map((tiles) => tiles.map((t) => {

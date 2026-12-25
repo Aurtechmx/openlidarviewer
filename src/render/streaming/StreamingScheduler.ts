@@ -20,6 +20,9 @@ import {
 } from './streamingHierarchy';
 import { GpuUploadQueue } from '../gpuUploadQueue';
 import type { ChunkDecoder, DecodedChunk } from '../../io/copc/copcChunkDecode';
+import { streamMarks } from '../../perf/streamMarksHook';
+import { decodedChunkBytes } from './decodedChunkBytes';
+import { copyVp, distance, messageOf, nowMs, vpMatches } from './schedulerMath';
 import type { NodeDecodeMetadata } from './StreamingSource';
 import type { StreamingSource } from './StreamingSource';
 import type { StreamingNode } from './StreamingNode';
@@ -40,7 +43,7 @@ import {
 } from './streamingBudget';
 import type { StreamingBudgets, ScoredCandidate } from './streamingBudget';
 import { CompressedChunkCache } from './StreamingCache';
-import { DecodeRetries } from './decodeRetries';
+import { DecodeRetries, failureActionOf } from './decodeRetries';
 import {
   planEviction,
   resolveEvictionHysteresis,
@@ -55,6 +58,8 @@ import {
   phaseSelectionFactor,
   type RefinementPhase,
 } from '../refinementPhase';
+
+export { decodedChunkBytes };
 
 /** Renderer-facing callbacks the scheduler drives. */
 export interface SchedulerCallbacks {
@@ -470,56 +475,6 @@ export function buildRefinedAwayIds(
 /** Centre of a Box6 — used as a node's worldspace position proxy. */
 function boxCentre(b: Box6): [number, number, number] {
   return [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2];
-}
-
-/**
- * Per-point bytes one channel contributes, or 0 when the chunk omits it.
- *
- * The width comes from the array's own `BYTES_PER_ELEMENT` rather than a
- * repeated literal, so the figure cannot drift from the element type a decoder
- * actually allocates. `perPoint` is the element count per point: 1 for a
- * scalar channel, 3 for an interleaved triple.
- */
-function channelBytes(
-  channel: { readonly BYTES_PER_ELEMENT: number } | undefined,
-  perPoint: number,
-): number {
-  return channel === undefined ? 0 : channel.BYTES_PER_ELEMENT * perPoint;
-}
-
-/**
- * Bytes a decoded chunk occupies.
- *
- * Derived from `pointCount` and the channels the chunk ACTUALLY carries, not
- * from a fixed LAS-shaped layout. Every measured channel is optional on
- * {@link DecodedChunk}, so a per-point constant would over-count a source that
- * fills fewer of them: a `.pnts` tile carries positions alone, and charging it
- * for intensity, classification, both return fields and GPS time would tell the
- * queue's byte budget that 13 bytes per point exist which do not. The budget
- * bounds what the next frame absorbs, so an inflated figure throttles a stream
- * that had room and a deflated one lets through more than the guard allows.
- *
- * Array lengths are not read here: `pointCount` plus each present channel's
- * element width is exact, because a decoder sizes every array it produces to
- * the chunk's point count. Reading `.positions` would additionally raise the
- * direct-position-access ratchet for no gain. `decodedChunkBytes matches the
- * allocated arrays` in the integration suite asserts the arithmetic against
- * real arrays, where reading them is permitted.
- */
-export function decodedChunkBytes(decoded: DecodedChunk): number {
-  const n = Math.max(0, decoded.pointCount);
-  // Positions are the one required channel — Float32, three per point.
-  const perPoint =
-    3 * Float32Array.BYTES_PER_ELEMENT +
-    channelBytes(decoded.intensity, 1) +
-    channelBytes(decoded.classification, 1) +
-    channelBytes(decoded.returnNumber, 1) +
-    channelBytes(decoded.returnCount, 1) +
-    channelBytes(decoded.gpsTime, 1) +
-    channelBytes(decoded.rgb, 3) +
-    channelBytes(decoded.normals, 3) +
-    channelBytes(decoded.pointSourceId, 1);
-  return n * perPoint;
 }
 
 /**
@@ -1397,8 +1352,7 @@ export class StreamingScheduler {
       // Cache hysteresis (hysteresis): bump the compressed chunk so a quick
       // camera return finds it warm.
       this._cache.touch(id);
-      this._callbacks.onNodeEvicted(node);
-      store.setState(node, 'unloaded');
+      this._evict(node);
       this._deferredEvictAt.delete(id);
     }
 
@@ -1455,8 +1409,7 @@ export class StreamingScheduler {
         }
         // cache hysteresis — keep the chunk warm post-eviction.
         this._cache.touch(id);
-        this._callbacks.onNodeEvicted(node);
-        store.setState(node, 'unloaded');
+        this._evict(node);
         this._deferredEvictAt.delete(id);
       }
     }
@@ -1477,6 +1430,7 @@ export class StreamingScheduler {
         this._inFlightGraceAt.set(id, nowTs + this._evictDeferMs);
       } else if (nowTs >= deadline) {
         controller.abort();
+        streamMarks()?.end(controller.signal, 'cancellation');
         this._inFlightGraceAt.delete(id);
       }
     }
@@ -1488,6 +1442,8 @@ export class StreamingScheduler {
     // attached, which is why nothing has hit it yet.
     // `wanted` is drawn from `scored` (a prefix of it, or a subset when
     // stickiness reorders), so the walk stops once every wanted id is seen.
+    const marks = streamMarks();
+    const waited = marks && this._queue.slice();
     this._queue.length = 0;
     let wantedSeen = 0;
     for (const { node } of scored) {
@@ -1506,9 +1462,12 @@ export class StreamingScheduler {
           continue;
         }
         store.setState(node, 'queued');
+        marks?.demand(node);
         this._queue.push(node);
       }
     }
+    // A node that waited and is not asked for this time.
+    for (const node of waited ?? []) if (node.state === 'unloaded') marks!.end(node, 'cancellation');
 
     this._dispatch();
     this._emitReplaceFrontier();
@@ -1553,6 +1512,11 @@ export class StreamingScheduler {
     return this._retries.exhaustedCount;
   }
 
+  /** Those of {@link exhaustedNodeCount} that decoded and could not be drawn. */
+  get undrawnNodeCount(): number {
+    return this._retries.exhaustedDrawCount;
+  }
+
   /**
    * Give every failed node its tries back, so the next `update` requests the
    * ones the view wants. After `stop` there is no failure on record and this
@@ -1560,6 +1524,7 @@ export class StreamingScheduler {
    */
   retryFailed(): void {
     const store = this._cloud.octree.store;
+    this._decoder.retryRequested?.();
     for (const id of this._retries.clear()) {
       const node = store.get(id);
       if (node?.state === 'error') store.setState(node, 'unloaded');
@@ -1589,10 +1554,14 @@ export class StreamingScheduler {
       const node = store.get(id);
       if (node?.state === 'loading') store.setState(node, 'unloaded');
     }
+    for (const { signal } of this._inFlight.values()) streamMarks()?.end(signal, 'cancellation');
     for (const controller of this._inFlight.values()) controller.abort();
     this._inFlight.clear();
+    this._inFlightGraceAt.clear();
     for (const node of this._queue) {
-      if (node.state === 'queued') store.setState(node, 'unloaded');
+      if (node.state !== 'queued') continue;
+      store.setState(node, 'unloaded');
+      streamMarks()?.end(node, 'cancellation');
     }
     this._queue.length = 0;
     // Nodes decoded but not yet committed hold their points in the store's
@@ -1681,28 +1650,47 @@ export class StreamingScheduler {
       onDiscard: () => {
         // Never drawn, so it returns to unloaded rather than resident. The
         // store subtracts the pending points on the transition.
-        if (node.state === 'decoded') store.setState(node, 'unloaded');
+        if (node.state !== 'decoded') return;
+        store.setState(node, 'unloaded');
+        streamMarks()?.end(node, 'cancellation');
       },
     });
   }
 
   /**
    * Make a decoded node resident and hand it to the renderer. A throw there is
-   * a failed try of this node, so one the renderer never takes stops after its
-   * tries. A node the renderer took starts with no failure on record.
+   * a failed try of this node that keeps the downloaded bytes, so one the
+   * renderer never takes stops after its tries. A node the renderer took
+   * starts with no failure on record.
    */
   private _present(node: StreamingNode, decoded: DecodedChunk): void {
-    const store = this._cloud.octree.store;
-    store.setState(node, 'resident', decoded.pointCount);
+    this._cloud.octree.store.setState(node, 'resident', decoded.pointCount);
     // Stamp the residency clock at the commit, not at the decode: the dwell
     // rule is about how long the node has been ON SCREEN.
     node.residentSinceMs = this._now();
     try {
       this._callbacks.onNodeReady(node, decoded);
-      this._retries.succeed(node.record.id);
     } catch (err) {
-      store.setError(node, err instanceof Error ? err.message : String(err));
-      this._retries.fail(node.record.id, this._now());
+      this._failDrawing(node, err);
+      return;
+    }
+    this._retries.succeed(node.record.id);
+  }
+
+  /** A decoded node could not be drawn: one try spent, its bytes kept. */
+  private _failDrawing(node: StreamingNode, err: unknown): void {
+    this._cloud.octree.store.setError(node, `drawing failed: ${messageOf(err)}`);
+    this._retries.fail(node.record.id, this._now(), { drawing: true });
+    streamMarks()?.end(node, 'failure');
+  }
+
+  /** Take a resident node off the books, whatever the renderer does with it. */
+  private _evict(node: StreamingNode): void {
+    this._cloud.octree.store.setState(node, 'unloaded');
+    try {
+      this._callbacks.onNodeEvicted(node);
+    } catch (err) {
+      console.error('[streaming] eviction', err);
     }
   }
 
@@ -1766,10 +1754,15 @@ export class StreamingScheduler {
             `past the ${this._firstAdmissionMaxPoints} point ceiling for a decode admitted ` +
             `before anything is resident.`,
         );
+        streamMarks()?.end(node, 'failure');
         continue;
       }
+      if (!this._startDecode(node)) {
+        // No memory left for the decode until one in progress ends.
+        this._queue.unshift(node);
+        break;
+      }
       inFlightEstimate += node.record.pointCount;
-      this._startDecode(node);
     }
   }
 
@@ -1794,67 +1787,116 @@ export class StreamingScheduler {
       const store = this._cloud.octree.store;
       for (const staleId of this._rgbEightBitIds) {
         const node = store.get(staleId);
-        if (node?.state === 'resident') this._callbacks.onNodeEvicted(node);
-        if (node?.state === 'resident' || node?.state === 'decoded') store.setState(node, 'unloaded');
+        if (node?.state === 'resident') this._evict(node);
+        else if (node?.state === 'decoded') {
+          store.setState(node, 'unloaded');
+          streamMarks()?.end(node, 'cancellation');
+        }
         this._deferredEvictAt.delete(staleId);
       }
       this._rgbEightBitIds.clear();
     }
   }
 
-  /** Read and decode one node's chunk, then hand the result to the renderer. */
-  private _startDecode(node: StreamingNode): void {
+  /**
+   * Read and decode one node's chunk, then hand the result to the renderer.
+   * False when the decoder has no memory for it yet; the node then stays queued.
+   */
+  private _startDecode(node: StreamingNode): boolean {
     const id = node.record.id;
     const controller = new AbortController();
+    const { signal } = controller;
+    let meta: NodeDecodeMetadata;
+    try {
+      meta = this._cloud.decodeMeta(node.record);
+      if (this._decoder.reserve?.(signal, meta) === false) return false;
+    } catch (err) {
+      this._failLoading(node, err);
+      return true;
+    }
     this._inFlight.set(id, controller);
-    const store = this._cloud.octree.store;
-    store.setState(node, 'loading');
-
-    const meta = this._cloud.decodeMeta(node.record);
-    this._readChunk(node, controller.signal)
+    this._cloud.octree.store.setState(node, 'loading');
+    const marks = streamMarks();
+    marks?.dispatched(node, signal);
+    let from = marks?.now() ?? 0;
+    this._readChunk(node, signal)
       .then((chunk) => {
-        return this._decoder.decode(chunk, meta, controller.signal);
+        if (marks) marks.span(signal, 'read', from, (from = marks.now()));
+        return this._decoder.decode(chunk, meta, signal);
       })
       .then((decoded) => {
-        this._inFlight.delete(id);
-        this._inFlightGraceAt.delete(id);
-        // Which channels this chunk actually carried, recorded BEFORE the abort
-        // check and whether or not the node is still wanted. A format that
-        // states a channel per node settles the layer's answer inside the
-        // decoder as each tile is read, so a source that skipped an aborted
-        // chunk would answer `availableColorModes()` from a different set of
-        // tiles than the one the decoder settled on.
-        this._cloud.noteDecodedChannels?.(decoded);
-        // A node's not-a-flag validity values settle the field for the whole
-        // source, whether or not the node is still wanted.
-        this._cloud.noteDecodedValidity?.(node.record, decoded);
-        if (controller.signal.aborted) {
-          store.setState(node, 'unloaded');
-        } else {
-          // Pin 16-bit colour once a chunk proves it, so every later node
-          // narrows the same way (see decodeMeta and _settleRgbDepth).
-          this._cloud.noteDecodedRgbDepth?.(decoded.rgbEightBit);
-          this._settleRgbDepth(id, decoded);
-          this._commitDecoded(node, decoded);
-        }
-        this._dispatch();
-        this._callbacks.onChange?.();
+        marks?.span(signal, 'decode-request', from, marks.now());
+        this._onDecoded(node, controller, decoded);
+      }, (err: unknown) => {
+        if (this._endRequest(node, controller)) this._failLoading(node, err);
+        this._afterRequest();
       })
-      .catch((err: unknown) => {
-        this._inFlight.delete(id);
-        this._inFlightGraceAt.delete(id);
-        if (controller.signal.aborted) {
-          store.setState(node, 'unloaded');
-        } else {
-          store.setError(node, err instanceof Error ? err.message : String(err));
-          // The bytes may be what failed (a download that ended short), so
-          // the next try reads the source again.
-          this._cache.delete(id);
-          this._retries.fail(id, this._now());
-        }
-        this._dispatch();
-        this._callbacks.onChange?.();
-      });
+      .catch((err: unknown) => console.error('[streaming] after a decode', err));
+    return true;
+  }
+
+  /**
+   * Take a finished request off the books. False when its result must not be
+   * used: it was cancelled, or the scheduler stopped and may have asked for the
+   * same node again since, in which case that newer request is left alone.
+   */
+  private _endRequest(node: StreamingNode, controller: AbortController): boolean {
+    const id = node.record.id;
+    this._decoder.release?.(controller.signal);
+    if (this._inFlight.get(id) !== controller) return false;
+    this._inFlight.delete(id);
+    this._inFlightGraceAt.delete(id);
+    if (!controller.signal.aborted) return true;
+    this._cloud.octree.store.setState(node, 'unloaded');
+    return false;
+  }
+
+  private _onDecoded(node: StreamingNode, controller: AbortController, decoded: DecodedChunk): void {
+    const usable = this._endRequest(node, controller);
+    let drawing = false;
+    try {
+      // Which channels this chunk actually carried, whether or not the node is
+      // still wanted. A format that states a channel per node settles the
+      // layer's answer inside the decoder as each tile is read, so a source
+      // that skipped an aborted chunk would answer `availableColorModes()`
+      // from a different set of tiles than the one the decoder settled on.
+      this._cloud.noteDecodedChannels?.(decoded);
+      // A node's not-a-flag validity values settle the field for the whole
+      // source, whether or not the node is still wanted.
+      this._cloud.noteDecodedValidity?.(node.record, decoded);
+      if (usable) {
+        // Pin 16-bit colour once a chunk proves it, so every later node
+        // narrows the same way (see decodeMeta and _settleRgbDepth).
+        this._cloud.noteDecodedRgbDepth?.(decoded.rgbEightBit);
+        this._settleRgbDepth(node.record.id, decoded);
+        drawing = true;
+        this._commitDecoded(node, decoded);
+      }
+    } catch (err) {
+      if (drawing) this._failDrawing(node, err);
+      // The tile decoded, so its bytes are good.
+      else if (usable) this._failLoading(node, err, 'retry-cached');
+    }
+    this._afterRequest();
+  }
+
+  /** Give the freed slot to the next node and tell the listener. */
+  private _afterRequest(): void {
+    this._dispatch();
+    this._callbacks.onChange?.();
+  }
+
+  /**
+   * A read or decode failed: one try spent. The bytes may be what failed (a
+   * download that ended short), so the next try reads the source again unless
+   * the decoder says they are good.
+   */
+  private _failLoading(node: StreamingNode, err: unknown, action = failureActionOf(err)): void {
+    const id = node.record.id;
+    this._cloud.octree.store.setError(node, messageOf(err));
+    if (action !== 'retry-cached') this._cache.delete(id);
+    this._retries.fail(id, this._now(), { terminal: action === 'terminal' });
+    streamMarks()?.end(node, 'failure');
   }
 
   /**
@@ -1880,39 +1922,4 @@ export class StreamingScheduler {
     const stored = this._cache.put(id, fresh);
     return stored ? fresh.slice(0) : fresh;
   }
-}
-
-/** Euclidean distance between two points. */
-function distance(
-  a: readonly [number, number, number],
-  b: readonly [number, number, number],
-): number {
-  const dx = a[0] - b[0];
-  const dy = a[1] - b[1];
-  const dz = a[2] - b[2];
-  return Math.sqrt(dx * dx + dy * dy + dz * dz);
-}
-
-/** A monotonic millisecond clock, available on both the main thread and Node. */
-function nowMs(): number {
-  return typeof performance !== 'undefined' ? performance.now() : Date.now();
-}
-
-/**
- * bit-equality check on a 4×4 view-projection matrix.
- * The caller's matrix may be a `Float32Array`, a `Float64Array`, or a plain
- * `ArrayLike<number>` (Three.js's `Matrix4.elements` is typed as the broad
- * shape). Iterates the 16 entries; returns true only on exact equality.
- */
-function vpMatches(cached: Float64Array, incoming: ArrayLike<number>): boolean {
-  if (incoming.length !== 16) return false;
-  for (let i = 0; i < 16; i++) {
-    if (cached[i] !== incoming[i]) return false;
-  }
-  return true;
-}
-
-/** copy 16 numbers from the live VP into the cached array. */
-function copyVp(src: ArrayLike<number>, dst: Float64Array): void {
-  for (let i = 0; i < 16; i++) dst[i] = src[i];
 }

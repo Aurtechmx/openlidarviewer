@@ -71,6 +71,8 @@ export interface ScanFacts {
    * not as a sample of the scan.
    */
   readonly drawnArea?: true;
+  /** With `drawnArea`: the outline came from a boundary file and was not drawn. */
+  readonly importedArea?: true;
   /** Detected CRS, or null when none is recoverable. */
   readonly crs: CrsInfo | ResolvedCrs | null;
   /**

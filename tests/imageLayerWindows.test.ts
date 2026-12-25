@@ -218,7 +218,7 @@ describe('a large local file', () => {
     const frames = a.requested();
     button(row, 'Retry')!.fire('click');
     expect(part(row, 'olv-image-layer-status').textContent).toBe('Loading the image for this view.');
-    expect(a.workers[0]!.sent.length).toBe(sent + 1);
+    expect(a.workers[0]!.sent).toHaveLength(sent + 1);
     expect(a.requested()).toBeGreaterThan(frames);
     await a.loaded();
     expect(part(row, 'olv-image-layer-status').textContent).toContain('1 of 2 windows in view could not be read');

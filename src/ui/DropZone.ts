@@ -3,6 +3,7 @@ import { createBusyScanController, type BusyScanController } from './busyScan';
 import { clamp01 } from '../numeric';
 import { createDisplayThrottle, type DisplayThrottle } from './displayThrottle';
 import { SESSION_LOG_OPEN_EVENT } from '../app/sessionLog/sessionLog';
+import { isTileIndexFile } from '../io/sessionFile';
 
 /** What is known about the file an open is reading, as plain text. */
 export interface LoadContext {
@@ -156,7 +157,13 @@ export class DropZone {
   /** Paces same-stage updates; stage changes and ends bypass it. */
   private readonly _throttle: DisplayThrottle = createDisplayThrottle();
 
-  constructor(target: HTMLElement, onFile: (file: File) => void | Promise<void>, onDragIntent?: () => void) {
+  constructor(
+    target: HTMLElement,
+    onFile: (file: File) => void | Promise<void>,
+    onDragIntent?: () => void,
+    /** Takes a drop that holds a tile index whole; `folders` were dropped with it and cannot be read. */
+    onTileIndex?: (files: readonly File[], folders: number) => void,
+  ) {
     this._onDragIntent = onDragIntent;
     this._text = el('span', { className: 'olv-toast-text' });
     this._scan = createBusyScanController();
@@ -307,6 +314,11 @@ export class DropZone {
       const opened = withoutFolders(Array.from(files), e.dataTransfer?.items);
       if (opened.folders > 0 && opened.files.length === 0) {
         this.setError(FOLDER_DROP_MESSAGE);
+        return;
+      }
+      // An index and its tiles are listed, not opened one after another.
+      if (onTileIndex && opened.files.some((f) => isTileIndexFile(f.name))) {
+        onTileIndex(opened.files, opened.folders);
         return;
       }
       // Multiple datasets mount together, loaded one at a time. A multi-file

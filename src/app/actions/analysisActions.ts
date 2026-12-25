@@ -26,10 +26,20 @@ export interface AnalysisActionDeps {
   hasScan?: () => boolean;
   /** Compare a checkpoint file with the current terrain. */
   checkpointCompare?: () => void;
+  /** Inspect the current terrain result, and why it cannot be inspected (the reason the panel's button gives). */
+  inspectTerrain?: () => void;
+  inspectTerrainRefusal?: () => string | null;
+  /** Compare an elevation raster with the current terrain. */
+  referenceTerrain?: () => Promise<void>;
   /** Draw a flight path CSV over the active scan. */
   flightPath?: () => void;
   /** Ask for the web address of an image layer. */
   remoteImage?: () => void;
+  /** Analyse the area of a GeoJSON boundary, read from the open COPC file. */
+  boundaryAnalysis?: () => Promise<void>;
+  repeatAnalysis?: () => Promise<void>;
+  /** Why Repeat analysis cannot start on what is open, or null. Asked once a scan is open. */
+  repeatAnalysisRefusal?: () => string | null;
 }
 
 type LabPanel = Awaited<ReturnType<TerrainAnalysisEntryDeps['showPanel']>>;
@@ -165,13 +175,58 @@ export function contributeAnalysisActions(deps: AnalysisActionDeps): Action[] {
       },
     },
     {
+      id: 'analyse.inspectTerrain',
+      title: 'Inspect terrain',
+      section: 'Analyse',
+      hint: 'See which cells of the terrain result need a check and why, group by group, and save one as a finding.',
+      keywords: ['inspect', 'terrain', 'attention', 'check', 'groups', 'low support', 'interpolated', 'residual', 'step', 'finding'],
+      get unavailable() { return deps.inspectTerrain ? scanRequired(deps.hasScan) ?? deps.inspectTerrainRefusal?.() ?? undefined : 'Not available in this build.'; },
+      run: () => deps.inspectTerrain?.(),
+    },
+    {
       id: 'analyse.checkpoints',
       title: 'Compare with checkpoints',
       section: 'Analyse',
-      hint: 'Read surveyed checkpoints from a CSV file and compare them with the height of the terrain cell under each one.',
-      keywords: ['checkpoint', 'checkpoints', 'survey', 'accuracy', 'rmse', 'ground truth', 'gcp', 'csv', 'vertical accuracy'],
+      hint: 'Read surveyed checkpoints from a CSV or LandXML file and compare them with the height of the terrain cell under each one.',
+      keywords: ['checkpoint', 'checkpoints', 'survey', 'accuracy', 'rmse', 'ground truth', 'gcp', 'csv', 'landxml', 'survey points', 'vertical accuracy'],
       get unavailable() { return deps.checkpointCompare ? scanRequired(deps.hasScan) : 'Not available in this build.'; },
       run: () => deps.checkpointCompare?.(),
+    },
+    {
+      id: 'open.referenceTerrain',
+      title: 'Open reference terrain',
+      section: 'Analyse',
+      hint: 'Read the heights of a GeoTIFF or an Esri ASCII Grid and subtract them from the terrain, on cells that coincide.',
+      keywords: ['reference terrain', 'reference dem', 'compare dem', 'dem', 'dtm', 'dsm', 'elevation raster', 'geotiff', 'tif', 'asc', 'ascii grid', 'esri', 'difference', 'subtract'],
+      get unavailable() { return deps.referenceTerrain ? scanRequired(deps.hasScan) : 'Not available in this build.'; },
+      run: () => {
+        const { referenceTerrain } = deps;
+        if (referenceTerrain) runWithRetry(deps.showLassoToast, referenceTerrain, 'Open reference terrain');
+      },
+    },
+    {
+      id: 'analyse.boundary',
+      title: 'Analyse by boundary',
+      section: 'Analyse',
+      hint: 'Choose a GeoJSON polygon, see where it falls on the open COPC scan, then read the points inside it and summarise the terrain cells.',
+      keywords: ['analyze by boundary', 'boundary', 'geojson', 'polygon', 'zone', 'zonal statistics', 'area of interest', 'aoi', 'import boundary', 'cells'],
+      get unavailable() { return deps.boundaryAnalysis ? scanRequired(deps.hasScan) : 'Not available in this build.'; },
+      run: () => {
+        const { boundaryAnalysis } = deps;
+        if (boundaryAnalysis) runWithRetry(deps.showLassoToast, boundaryAnalysis, 'Analyse by boundary');
+      },
+    },
+    {
+      id: 'process.repeatArea',
+      title: 'Repeat analysis',
+      section: 'Analyse',
+      hint: 'Choose a recipe and an area receipt, then run the same terrain again on the open COPC scan and compare it with the receipt.',
+      keywords: ['repeat analysis', 'repeatable', 'reproduce', 'recipe', 'olvrecipe', 'receipt', 'rerun', 'verify', 'process studio'],
+      get unavailable() { return deps.repeatAnalysis ? scanRequired(deps.hasScan) ?? deps.repeatAnalysisRefusal?.() ?? undefined : 'Not available in this build.'; },
+      run: () => {
+        const { repeatAnalysis } = deps;
+        if (repeatAnalysis) runWithRetry(deps.showLassoToast, repeatAnalysis, 'Repeat analysis');
+      },
     },
     {
       id: 'view.flight-path',

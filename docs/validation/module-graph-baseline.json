@@ -15,7 +15,7 @@
     },
     "io->render": {
       "runtime": 5,
-      "typeOnly": 21,
+      "typeOnly": 22,
       "dynamic": 0,
       "edges": [
         "src/io/heavy/OlvTileSource.ts -> src/render/streaming/StreamingNodeStore.ts",
@@ -157,7 +157,7 @@
     },
     "src/render/Viewer.ts": {
       "runtime": 72,
-      "typeOnly": 20,
+      "typeOnly": 21,
       "dynamic": 2,
       "modules": [
         "src/io/coordinateBridge.ts",
@@ -237,7 +237,7 @@
   },
   "watchFanOut": {
     "src/ui/AnalysePanel.ts": {
-      "runtime": 32,
+      "runtime": 34,
       "typeOnly": 26,
       "dynamic": 2,
       "modules": [
@@ -262,6 +262,7 @@
         "src/terrain/contour/whyNotReasons.ts",
         "src/terrain/datasetIntelligence.ts",
         "src/terrain/export/analysedBasis.ts",
+        "src/terrain/inspection/eligibility.ts",
         "src/terrain/quality/scanFitness.ts",
         "src/terrain/validate/holdoutCiText.ts",
         "src/ui/analyseSurfaceTiles.ts",
@@ -272,6 +273,7 @@
         "src/ui/runCard.ts",
         "src/ui/scanTypeControl.ts",
         "src/ui/sheetPreview.ts",
+        "src/ui/terrainInspectionLauncher.ts",
         "src/ui/workflowCardRender.ts"
       ]
     },
@@ -383,18 +385,21 @@
       ]
     },
     "src/render/streaming/StreamingScheduler.ts": {
-      "runtime": 12,
+      "runtime": 15,
       "typeOnly": 4,
       "dynamic": 0,
       "modules": [
+        "src/perf/streamMarksHook.ts",
         "src/render/gpuUploadQueue.ts",
         "src/render/refinementPhase.ts",
         "src/render/streaming/StreamingCache.ts",
         "src/render/streaming/decodeRetries.ts",
+        "src/render/streaming/decodedChunkBytes.ts",
         "src/render/streaming/evictionPolicy.ts",
         "src/render/streaming/refinementReadiness.ts",
         "src/render/streaming/replaceFrontier.ts",
         "src/render/streaming/schedulerCadence.ts",
+        "src/render/streaming/schedulerMath.ts",
         "src/render/streaming/streamingBudget.ts",
         "src/render/streaming/streamingDiagnostics.ts",
         "src/render/streaming/streamingHierarchy.ts",
@@ -468,25 +473,29 @@
     "components": []
   },
   "context": {
-    "filesScanned": 1561,
+    "filesScanned": 1659,
     "inlineTypeOnlyImports": 4,
     "note": "inlineTypeOnlyImports counts declarations whose named bindings are all inline `type` specifiers. Under verbatimModuleSyntax the declaration survives as `import {} from \"x\"`, a module load with no binding, so it is counted as a runtime edge above.",
     "topFanIn": [
       {
         "file": "src/ui/dom.ts",
-        "importers": 129
+        "importers": 141
       },
       {
         "file": "src/io/loadErrors.ts",
-        "importers": 62
-      },
-      {
-        "file": "src/lazyChunks.ts",
-        "importers": 52
+        "importers": 67
       },
       {
         "file": "src/units/units.ts",
-        "importers": 52
+        "importers": 57
+      },
+      {
+        "file": "src/lazyChunks.ts",
+        "importers": 54
+      },
+      {
+        "file": "src/geo/SpatialContext.ts",
+        "importers": 42
       },
       {
         "file": "src/model/PointCloud.ts",
@@ -497,15 +506,15 @@
         "importers": 40
       },
       {
-        "file": "src/geo/SpatialContext.ts",
-        "importers": 35
+        "file": "src/ui/Modal.ts",
+        "importers": 36
       },
       {
         "file": "src/export/safeText.ts",
-        "importers": 32
+        "importers": 35
       },
       {
-        "file": "src/ui/Modal.ts",
+        "file": "src/io/crs.ts",
         "importers": 31
       },
       {
@@ -517,10 +526,6 @@
         "importers": 28
       },
       {
-        "file": "src/io/crs.ts",
-        "importers": 27
-      },
-      {
         "file": "src/model/pointFrames.ts",
         "importers": 27
       },
@@ -530,7 +535,7 @@
       },
       {
         "file": "src/convert/epsg.ts",
-        "importers": 23
+        "importers": 25
       }
     ],
     "topFanInNote": "The most-imported files by distinct static importers, runtime edges only. Recorded so a review can see what the tree leans on; not enforced, because a widely imported pure module is a healthy hub and a widely imported stateful one is a defect, and this scan cannot tell them apart."
