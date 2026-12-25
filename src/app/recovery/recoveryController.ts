@@ -548,6 +548,14 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     return flightPath ? { flightPath } : {};
   };
 
+  /** Whether all the work in `json` waits for scans that are not open, so its held copy holds it. */
+  const onlyHeldWork = (json: string): boolean => {
+    if (heldWorkJson === null) return false;
+    const waiting = new Set(heldWorkItemIds(heldWorkJson));
+    const ids = heldWorkItemIds(json);
+    return ids.length > 0 && ids.every((id) => waiting.has(id));
+  };
+
   const write = async (leaving: boolean): Promise<void> => {
     if (!recoveryEnabled()) disable('user');
     if (untold) return tellIfWork(untold);
@@ -559,14 +567,16 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     if (!s || stale(gen)) return again();
     const seen = imports;
     const json = await snapshot();
+    // Stored before the check below, so the copy of held work is there to stand for it.
+    if (json && !heldWorkKey && !leaving && onlyHeldWork(json)) await syncHeldWork();
     // Serializing waits on lazy imports. Everything from this check to the
     // store call below runs in one task, so nothing can change in between.
     if (stale(gen)) return again();
     if (!json) return;
-    const built = buildEntry(json, Date.now());
+    const built = heldWorkKey && onlyHeldWork(json) ? { skip: 'no-work' as const } : buildEntry(json, Date.now());
     if ('skip' in built) {
       if (built.skip === 'too-large') tellNotKept(skipped(s, 'skipped-too-large'));
-      // Work cleared on this source: drop the entry this visit wrote, so an empty session is never offered.
+      // No work on this source: drop the entry this visit wrote, so an empty session is never offered.
       const source = built.skip === 'no-work' ? fingerprintKey(summaryOf(json)) : null;
       const own = source && liveKeyOf({ key: source }, visit);
       if (own && written.delete(own)) await s.remove(own).catch(() => {});

@@ -315,6 +315,43 @@ describe('several open scans, a flight path and held work', () => {
     expect([...s.entries.values()].map((e) => e.fileName)).toEqual(['b.las']);
     expect(await app.handle.snapshotNow()).toBe(false);
   });
+
+  it('stores work that waits for a closed scan once, and beside work of the open scan in both copies', async () => {
+    const waits = JSON.stringify({ measurements: [{ id: 'm0' }], annotations: [], views: [], projectFrame: { layers: [{ layerId: 'B', sourceName: 'b.las' }] } });
+    const s = fakeStore();
+    let tell: (json: string | null) => void = () => {};
+    const app = await start(s.store, { heldWork: { watch: (fn) => { tell = fn; }, matchesOpen: async () => false, restore: async () => ({ placed: 0, rest: null }) } });
+    const store = async (n: number): Promise<string[]> => {
+      await app.editAndHide();
+      app.snapshots.at(-1)!.resolve(session(n));
+      await drain();
+      return [...s.entries.values()].map((e) => `${e.fileName} ${e.measurements}`).sort();
+    };
+    tell(waits);
+    await drain();
+    expect(await store(1)).toEqual(['b.las 1']);
+    expect(await store(2)).toEqual(['b.las 1', 'site.las 2']);
+    // The work of the open scan is deleted: its own copy goes, the waiting work stays.
+    expect(await store(1)).toEqual(['b.las 1']);
+  });
+
+  it('stores waiting work the session lists before its own copy is stored', async () => {
+    const waits = JSON.stringify({ measurements: [{ id: 'm0' }], annotations: [], views: [], projectFrame: { layers: [{ layerId: 'B', sourceName: 'b.las' }] } });
+    const s = fakeStore();
+    let tell: (json: string | null) => void = () => {};
+    vi.useFakeTimers();
+    try {
+      const app = await start(s.store, { heldWork: { watch: (fn) => { tell = fn; }, matchesOpen: async () => false, restore: async () => ({ placed: 0, rest: null }) } });
+      app.edit();
+      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+      expect(app.snapshots).toHaveLength(1);
+      // The import holds the work while the session is being taken.
+      tell(waits);
+      app.snapshots[0]!.resolve(session(1));
+      await drain();
+      expect([...s.entries.values()].map((e) => `${e.fileName} ${e.measurements}`)).toEqual(['b.las 1']);
+    } finally { vi.useRealTimers(); }
+  });
 });
 
 describe('a recovery snapshot that went out of date while it was being taken is never stored', () => {
