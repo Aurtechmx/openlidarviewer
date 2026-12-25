@@ -5,11 +5,11 @@
   "releaseChannel": "development",
   "releaseAuthoritative": false,
   "tag": null,
-  "commit": "f73d390d8645ad09963e1d6588714c4512bff7dc",
+  "commit": "b7af8b11d7d1e33d1e9ce224475f981c62038f76",
   "source": "git",
   "identityFrom": "git",
   "repository": null,
-  "generatedAt": "2026-12-24T04:57:24.606Z",
+  "generatedAt": "2026-12-25T20:48:42.726Z",
   "nodeVersion": "v22.18.0",
   "npmVersion": "10.9.3",
   "platform": "darwin-arm64",
@@ -19,7 +19,7 @@
   "workflowSha": null,
   "gateExit": 0,
   "gateLog": "release/gate.log",
-  "gateLogSha256": "868f8c22527c18106db0149486602d179fde1125053f38b1b233cb34c881181f",
+  "gateLogSha256": "155caa486132e9cc26865606171eed66ce594bade0375609ae4c246682803971",
   "stages": {
     "mutation": "not-executed"
   },
@@ -54,46 +54,46 @@
   },
   "buckets": {
     "unit": {
-      "passed": 24239,
+      "passed": 26735,
       "skipped": 50,
       "runs": 3
     },
     "export": {
-      "passed": 2291,
+      "passed": 2369,
       "skipped": 0,
       "runs": 1
     },
     "terrain": {
-      "passed": 6869,
+      "passed": 7737,
       "skipped": 3,
       "runs": 2
     },
     "ui": {
-      "passed": 2374,
+      "passed": 2596,
       "skipped": 1,
       "runs": 1
     },
     "slow": {
-      "passed": 2114,
+      "passed": 2447,
       "skipped": 7,
       "runs": 2
     }
   },
   "total": {
-    "passed": 37887,
+    "passed": 41884,
     "skipped": 61
   },
   "bundle": {
-    "liveEntryKiB": 508,
+    "liveEntryKiB": 501,
     "ceilingKiB": 795
   },
-  "packageLockSha256": "9eb2b5d11acf098065e8b25491f1bda5106076c4fe74ed6c37c8347ed201dec3",
+  "packageLockSha256": "4758326ced9acd0ebc2244849ebcfd3d79995df3228ffddeae602cc87469c852",
   "sbom": {
-    "sha256": "fa964dd9288d8197093888d9c43b377ee6d18defb9375aa9e99de7b830ddc8dd",
+    "sha256": "66b9fcb274b1bc0d4db9043d4a80b6d1963cca4c01bfcd67879de5c533e5107c",
     "rootName": "openlidarviewer",
     "rootVersion": "0.7.3-alpha.1",
     "bomRef": "openlidarviewer@0.7.3-alpha.1",
-    "components": 50
+    "components": 51
   },
   "science": {
     "e4ClaimCount": 23,
