@@ -94,6 +94,7 @@ import {
   type MeasureSceneContext,
 } from '../render/measure/measureConfidence';
 import { SAVE_SESSION_HINT, actionTitle } from './actionDescriptors';
+import { holdWhilePressed } from './pressHold';
 // B7/B8 (v0.4.5) — sampler-control defaults + bounds, read from the sampler
 // module so the inputs, the controller clamp and the tests share one rule.
 import {
@@ -376,6 +377,7 @@ export class MeasurePanel {
   readonly element: HTMLElement;
   private readonly _cb: MeasurePanelCallbacks;
   private readonly _list: HTMLElement;
+  private readonly _listPressed: () => boolean;
   /** Chain mode state — owned by the panel. */
   private _chainOn = false;
   /** Set of measurement ids checked in chain mode. */
@@ -424,6 +426,7 @@ export class MeasurePanel {
   constructor(callbacks: MeasurePanelCallbacks) {
     this._cb = callbacks;
     this._list = el('div', { className: 'olv-mp-list' });
+    this._listPressed = holdWhilePressed(this._list, () => this._renderList());
     this._chainBar = this._buildChainBar();
     this._chainResult = this._chainBar.querySelector('.olv-mp-chain-result') as HTMLElement;
 
@@ -1403,16 +1406,13 @@ export class MeasurePanel {
 
   /** Internal — rebuild the list DOM from `_summaries`. */
   private _renderList(): void {
+    if (this._listPressed()) return; // drawn when the press ends
     // Drop any live station-hover highlight BEFORE the old chart/table nodes are
     // replaced: their `mouseleave` will never fire once detached, so without
     // this an in-flight hover would leave a scene dot lit indefinitely. The
     // host no-ops (and skips the frame) when nothing was highlighted.
     this._cb.onStationHover?.(null, null);
-    // Disconnect any ResizeObservers attached to the old chart
-    // nodes BEFORE we drop those nodes on the floor. Otherwise
-    // the observers keep their callbacks (and the chart elements
-    // they close over) alive until GC happens to collect both —
-    // see `_chartObservers` for the full rationale.
+    // The old charts' ResizeObservers go before their nodes; see `_chartObservers`.
     for (const ro of this._chartObservers) ro.disconnect();
     this._chartObservers = [];
     if (this._summaries.length === 0) {

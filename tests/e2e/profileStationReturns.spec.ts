@@ -17,6 +17,11 @@ async function openWorkbench(page: Page) {
 
 const USED = /^Station \d+ of 64 at 0\+\d{3}\.\d{2}\. .+ m(, height unit not declared)?: percentile 25 of [\d,]+ returns?, (between .+ \(rank \d+\) and .+ \(rank \d+\)|the height at rank \d+), ranked from the smallest height\. Left out: \d+ by class, (\d+ Withheld|Withheld not known)\.$/;
 
+/** A picture for review, taken when OLV_SHOT_DIR is set: in WebKit a screenshot adds a style that the page's policy refuses, which reads as a page error. */
+async function shot(page: Page, name: string): Promise<void> {
+  if (process.env.OLV_SHOT_DIR) await page.screenshot({ path: `${process.env.OLV_SHOT_DIR}/${name}.png` });
+}
+
 /** Pixels painted on the station surface. */
 const painted = (page: Page) => page.locator('.olv-workbench-plot canvas').nth(1).evaluate((c: HTMLCanvasElement) => {
   const d = c.getContext('2d')!.getImageData(0, 0, c.width || 1, c.height || 1).data;
@@ -55,7 +60,7 @@ test('a station is picked by pointer and by keyboard, and ends with the filter a
   await expect(text).toContainText(`Station ${picked} of 64`);
   for (const theme of ['', 'olv-theme-field', 'olv-theme-high-contrast']) {
     if (theme) await page.evaluate((t) => { document.body.classList.remove('olv-theme-field', 'olv-theme-high-contrast'); document.body.classList.add(t); }, theme);
-    await page.screenshot({ path: test.info().outputPath(`station${theme}.png`) });
+    await shot(page, `station${theme}`);
   }
 
   await panel.locator('.olv-workbench-select').selectOption({ index: 1 });
@@ -80,9 +85,9 @@ test('a station is picked by pointer and by keyboard, and ends with the filter a
     expect(r.x + r.width).toBeLessThanOrEqual(390);
   }
   for (const b of await strip.getByRole('button').all()) expect((await b.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await page.screenshot({ path: test.info().outputPath('station-narrow-top.png') });
+  await shot(page, 'station-narrow-top');
   await plot.evaluate((e) => e.parentElement!.scrollIntoView({ block: 'start' }));
-  await page.screenshot({ path: test.info().outputPath('station-narrow.png') });
+  await shot(page, 'station-narrow');
   expect((await plot.boundingBox())!.height).toBeGreaterThan(100);
   await expect(plot).toBeInViewport({ ratio: 0.9 });
   for (const part of [strip.getByRole('button', { name: 'Next station' }), text]) await expect(part).toBeInViewport({ ratio: 1 });
