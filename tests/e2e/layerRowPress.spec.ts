@@ -96,19 +96,28 @@ test('Show only this group hides a scan that opened during the click', async ({ 
   await groupTheScan(page);
   const solo = page.locator('.olv-group-solo');
   await solo.scrollIntoViewIfNeeded();
-  const centre = async () => { const b = (await solo.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
-  const pressedAt = await centre();
-  await page.mouse.move(pressedAt.x, pressedAt.y);
+  /** The button's centre and width, and the room the panel's scrollbar takes. */
+  const read = () => solo.evaluate((b) => {
+    const r = b.getBoundingClientRect();
+    const body = b.closest<HTMLElement>('.olv-ws-body');
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, width: r.width, bar: body ? body.offsetWidth - body.clientWidth : -1, scrolls: body ? body.scrollHeight > body.clientHeight : false };
+  });
+  const under = (at: { x: number; y: number }) => solo.evaluate((b, p) => { const e = document.elementFromPoint(p.x, p.y); return e === b || b.contains(e); }, at);
+  const pressed = await read();
+  await page.mouse.move(pressed.x, pressed.y);
+  expect(await under(pressed), 'the press is on the button').toBe(true);
   await solo.evaluate((b) => b.addEventListener('click', () => b.setAttribute('data-clicked', ''), { once: true }));
   await page.mouse.down();
   await dropDenseGridPly(page);
   await secondScanOpen(page);
-  // The second scan makes the panel long enough to scroll, and a scrollbar that
-  // takes room moves this 16 px button sideways. The release follows the button.
-  const releasedAt = await centre();
-  await page.mouse.move(releasedAt.x, releasedAt.y);
-  const under = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className ?? null, releasedAt);
-  expect(under, `the button moved by ${releasedAt.x - pressedAt.x}, ${releasedAt.y - pressedAt.y} px`).toBe('olv-group-solo');
+  // The button can move sideways while the second scan opens; the release follows it.
+  let released = pressed;
+  await expect(async () => {
+    released = await read();
+    if (released.x !== pressed.x || released.y !== pressed.y) await page.mouse.move(released.x, released.y);
+    expect(await under(released), 'the release is on the button').toBe(true);
+  }).toPass({ timeout: 5_000 });
+  console.log(`[show only button] moved ${(released.x - pressed.x).toFixed(1)}, ${(released.y - pressed.y).toFixed(1)} px during the press; width ${pressed.width.toFixed(1)} px; scrollbar room ${pressed.bar} to ${released.bar} px; panel scrolls ${pressed.scrolls} to ${released.scrolls}`);
   await page.mouse.up();
   await expect(solo, 'the release is a click on the button that was pressed').toHaveAttribute('data-clicked', '');
   await expect(rows(page)).toHaveCount(2);
