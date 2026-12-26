@@ -1763,7 +1763,8 @@ export function openScanOf(deps: SessionIoDeps, held: HeldSessionWork, mapping: 
 
 /** What a restore of held work says it placed. Work placed on a streamed large file did not come from a session. */
 export function restoredSentence(from: readonly SessionLayerRecord[], n: { readonly measurements: number; readonly annotations: number; readonly views: number }, onto: string): string {
-  if (from.every((r) => isPreviewRecord(r.layerId))) return `Put back ${countedWork(n.measurements, n.annotations, n.views)} on ${onto}.`;
+  const work = countedWork(n.measurements, n.annotations, n.views);
+  if (from.every((r) => isPreviewRecord(r.layerId))) return work ? `Put back ${work} on ${onto}.` : `The saved views kept for ${onto} are already in the list.`;
   return `Restored ${plural(n.measurements, 'measurement')} and ${plural(n.annotations, 'annotation')} from the session onto ${onto}.`
     + (n.views > 0 ? ` ${plural(n.views, 'saved view')} ${n.views === 1 ? 'was' : 'were'} restored too.` : '');
 }

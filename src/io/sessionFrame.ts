@@ -550,9 +550,9 @@ export function listedView({ name, camera, scan, clipScans, importedFrom, ...sta
   return { name, pose: camera, state: buildViewState(state), ...(scan !== undefined ? { scan } : {}), ...(clipScans && state.clip ? { clipScans } : {}), ...(importedFrom ? { importedFrom } : {}) };
 }
 
-/** The scans the clip box of a view is on: its own, else the scan of the camera. */
+/** The scan the clip box of a view is on: its own first one, which is the one a session keeps, else the scan of the camera. */
 const boxScansOf = (v: { readonly scan?: SessionLayerRecord | null; readonly clipScans?: readonly SessionLayerRecord[] }): string =>
-  (v.clipScans ?? (v.scan ? [v.scan] : [])).map((s) => s.layerId).join();
+  (v.clipScans ?? (v.scan ? [v.scan] : []))[0]?.layerId ?? '';
 
 /**
  * The saved-view list with `views` added after it. A name already in the list

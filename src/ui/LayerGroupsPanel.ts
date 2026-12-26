@@ -578,10 +578,9 @@ class GroupHeader {
       const accepted = commit && this._actions.onRename(input.value);
       // A refused (blank) name leaves the group exactly as it was; the label
       // comes back rather than the row turning nameless.
-      if (!accepted) {
-        input.replaceWith(this._name);
-        this._name.textContent = this._label;
-      }
+      // The label goes back on a kept name too: its header is drawn again as it is.
+      input.replaceWith(this._name);
+      if (!accepted) this._name.textContent = this._label;
     };
     input.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') finish(true);

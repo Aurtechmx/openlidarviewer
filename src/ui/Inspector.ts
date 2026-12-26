@@ -508,7 +508,7 @@ function buildRangeFilter(opts: {
       // Re-seeding with the same extent is a no-op so a streaming extent that
       // re-reports the same range can't stomp the user's current window.
       const changed =
-        !extent || !ext || extent.min !== ext.min || extent.max !== ext.max;
+        !extent || !ext || extent.min !== ext.min || extent.max !== ext.max || extent.sample !== ext.sample;
       extent = ext;
       if (scopeLine && ext) scopeLine.textContent = opts.scope!.text(ext);
       if (!ext || !Number.isFinite(ext.min) || !Number.isFinite(ext.max)) {

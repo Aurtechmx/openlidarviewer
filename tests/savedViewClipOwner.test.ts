@@ -37,6 +37,9 @@ describe('saved views with one camera and clip box on different scans', () => {
 
   it('a box on no scan is not the box on the scan of the camera', () => {
     expect(withSavedViews([listedView(cut)], [{ ...cut, clipScans: [] }])).toHaveLength(2);
+    // A session keeps the first scan of a box on two scans, so that one decides.
+    expect(withSavedViews([listedView({ ...cut, clipScans: [a, b] })], [cut])).toHaveLength(1);
+    expect(withSavedViews([listedView({ ...cut, clipScans: [b, a] })], [{ ...cut, clipScans: [b] }])).toHaveLength(1);
   });
 
   it('a view without a box gains the box and its scan from its copy', () => {

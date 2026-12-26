@@ -272,6 +272,18 @@ describe('LayerGroupsPanel — header controls', () => {
     expect(h.groupBox(0).querySelector('.olv-group-rename-input')).toBeNull();
   });
 
+  it('a rename that keeps the name puts the label back, and the group can be renamed again', () => {
+    const h = mount(LAYERS);
+    h.newGroup();
+    const name = h.groupBox(0).querySelector('.olv-group-name')?.textContent;
+    h.groupBox(0).querySelector('.olv-group-rename')?.dispatchEvent({ type: 'click' });
+    h.groupBox(0).querySelector('.olv-group-rename-input')!.dispatchEvent({ type: 'keydown', key: 'Enter' });
+    expect(h.groupBox(0).querySelector('.olv-group-rename-input')).toBeNull();
+    expect(h.groupBox(0).querySelector('.olv-group-name')?.textContent).toBe(name);
+    h.groupBox(0).querySelector('.olv-group-rename')?.dispatchEvent({ type: 'click' });
+    expect(h.groupBox(0).querySelector('.olv-group-rename-input')).not.toBeNull();
+  });
+
   it('names the group visibility box after the group and follows a rename', () => {
     const h = mount(LAYERS);
     h.newGroup();

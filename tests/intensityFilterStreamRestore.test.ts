@@ -92,3 +92,15 @@ describe('intensity window on scans held whole', () => {
     expect(r.state.gpu).toEqual([150, 400]);
   });
 });
+
+describe('intensity window when the streamed scan is gone', () => {
+  it('a window that hides nothing of the whole scans left stops filtering', () => {
+    const r = rig(true);
+    r.restore([0, 400]);
+    r.visuals.seedStreamingFilterExtents();
+    expect(r.state.gpu).toEqual([0, 400]);
+    // The same bounds, read from whole scans: the window is known to hide nothing.
+    r.inspector.setIntensityExtent({ min: 100, max: 300 });
+    expect(r.state.gpu).toBeNull();
+  });
+});
