@@ -6,12 +6,14 @@
  * file order. The path breaks at a row whose coordinates cannot be read, at a
  * row with more fields than the header names, as a comma inside a number
  * (`100,75`) gives, and where the segment value changes, so no line joins two
- * segments or bridges a bad row. Coordinates stay in float64 here; placement
+ * segments or bridges a bad row. A row that leaves out its last value can hold
+ * such a comma and still be as wide as the header: it is drawn, and `check`
+ * names its line. Coordinates stay in float64 here; placement
  * subtracts the scan's origin before they become scene floats.
  *
  * Pure data: no DOM, no I/O.
  */
-import { columnNamed, isPastHeader, pastHeaderFix, readDelimitedTable } from '../validation/checkpointCsv';
+import { columnNamed, isPastHeader, maybeSplitNumbers, pastHeaderFix, readDelimitedTable, splitNumberNote } from '../validation/checkpointCsv';
 import { lineList } from './delimitedText';
 
 /** Most rows read from one file. */
@@ -33,6 +35,8 @@ export interface FlightPath {
   readonly skipped: number;
   /** The first lines (counting from 1) that were skipped, at most five. */
   readonly skippedLines: readonly number[];
+  /** The lines to check: two of their values may be one number with a comma inside. Absent when there are none. */
+  readonly check?: string;
   /** World bounds of the drawn positions: [minX, minY, minZ, maxX, maxY, maxZ]. */
   readonly bounds: readonly [number, number, number, number, number, number];
 }
@@ -95,5 +99,6 @@ export function readFlightPath(text: string): FlightPath | { readonly refusal: s
     const why = past.length > 0 ? ` ${past.length.toLocaleString('en-US')} ${one ? 'row has' : 'rows have'} more fields than the header names (line${one ? '' : 's'} ${lineList(past)}). ${pastHeaderFix(table)}` : '';
     return { refusal: `The file has no two consecutive rows with readable X, Y and Z, so there is no path to draw.${why}` };
   }
-  return { runs, points, skipped, skippedLines, bounds: b as unknown as FlightPath['bounds'] };
+  const check = splitNumberNote(maybeSplitNumbers(table, { x: xi, y: yi, z: zi }, true));
+  return { runs, points, skipped, skippedLines, ...(check ? { check } : {}), bounds: b as unknown as FlightPath['bounds'] };
 }

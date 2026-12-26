@@ -182,23 +182,36 @@ export interface SplitNumber { readonly line: number; readonly first: string; re
  * may be one number with a comma inside: a whole height and the digits after it
  * (`100,75`), or X, Y or the height and three digits with decimals after it
  * (`1,250.5`) where a value of 1 or more stands behind the last coordinate. Such
- * a line leaves out its last column, so it is no wider than the header.
+ * a line leaves out its last column, so it is no wider than the header. With
+ * `decimalColumns`, only a value whose column has decimals on most lines counts:
+ * a path's whole heights beside whole speeds or times are ordinary.
  */
-export function maybeSplitNumbers(table: CheckpointTable, mapping: CheckpointMapping): SplitNumber[] {
+export function maybeSplitNumbers(table: CheckpointTable, mapping: CheckpointMapping, decimalColumns = false): SplitNumber[] {
   const { id, x, y, z } = mapping;
   if (table.separator !== ',' || x === undefined || y === undefined || z === undefined) return [];
   const after = Math.max(x, y, z) + 1;
   const heightIsLast = ![id, x, y].includes(z + 1);
   // X and Y with decimals on most lines: a whole one with digits after it may be split.
-  const pointed = [x, y].filter((c) => table.rows.filter((r) => (r.fields[c] ?? '').includes('.')).length * 2 > table.rows.length);
+  const mostlyDecimal = (c: number): boolean => table.rows.filter((r) => (r.fields[c] ?? '').includes('.')).length * 2 > table.rows.length;
+  const pointed = [x, y].filter(mostlyDecimal);
+  const counts = [x, y, z].filter((c) => !decimalColumns || mostlyDecimal(c));
   const splitWhole = (c: number, fields: readonly string[]): boolean => pointed.includes(c) && mayBeOneNumber(fields[c]!, fields[c + 1] ?? '') && (fields[after] ?? '') !== '';
   return table.rows.flatMap(({ line, fields }) => {
     if (isPastHeader(table, fields) || ![x, y, z].every((c) => isNumber(fields[c]))) return [];
     const pair = (c: number): boolean => mayBeOneNumber(fields[c]!, fields[c + 1] ?? '');
     const grouped = (c: number): boolean => pair(c) && fields[c + 1]!.includes('.') && Number(fields[after]) >= 1;
-    const at = heightIsLast && pair(z) && Number.parseFloat(fields[z + 1]!) > 0 ? z : [x, y, z].find((c) => grouped(c) || splitWhole(c, fields));
+    const at = heightIsLast && counts.includes(z) && pair(z) && Number.parseFloat(fields[z + 1]!) > 0 ? z : counts.find((c) => grouped(c) || splitWhole(c, fields));
     return at === undefined ? [] : [{ line, first: fields[at]!, next: fields[at + 1]! }];
   });
+}
+
+/** What to check on the lines `maybeSplitNumbers` found, or ''. */
+export function splitNumberNote(split: readonly SplitNumber[]): string {
+  const [pair] = split;
+  if (!pair) return '';
+  const { line, first, next } = pair;
+  const which = split.length === 1 ? `Line ${line} has ${first},${next}` : `${split.length.toLocaleString('en-US')} lines have a pair such as ${first},${next} on line ${line}`;
+  return `${which}, read as ${first} and then ${next}. If that is one number, write it with no comma inside, such as 100.75 or 1250.5.`;
 }
 
 /** A usage written in the file, or null when it is not one this reader knows. */

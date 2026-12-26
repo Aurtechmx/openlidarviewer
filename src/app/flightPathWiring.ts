@@ -57,6 +57,7 @@ function place(shell: FlightPathShell, h: Held): string {
   if (h.path.skipped > 0) {
     parts.push(`${count(h.path.skipped)} ${h.path.skipped === 1 ? 'row was' : 'rows were'} skipped (line ${h.path.skippedLines.join(', ')}${h.path.skipped > h.path.skippedLines.length ? ', …' : ''}), with an X, Y or Z that cannot be read or more fields than the header names. The path breaks there.`);
   }
+  if (h.path.check) parts.push(h.path.check);
   if (p.apart) parts.push('The path lies outside the scan’s extent; check that it uses the scan’s coordinate system.');
   h.status = parts.join(' ');
   return h.status;
