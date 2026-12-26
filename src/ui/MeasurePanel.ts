@@ -1433,7 +1433,8 @@ export class MeasurePanel {
       title: 'Type to rename this measurement',
       ariaLabel: 'Measurement name',
     });
-    name.value = name.defaultValue = s.name; // defaultValue: the saved name, for a redraw to tell typed text by
+    name.value = s.name;
+    name.defaultValue = name.value; // the saved name as the field shows it, for a redraw to tell typed text by
     name.dataset.focusKey = `name:${s.id}`; // text being typed is kept over a redraw
     let committed = s.name; // a rename does not rebuild the row, so s.name goes stale
 

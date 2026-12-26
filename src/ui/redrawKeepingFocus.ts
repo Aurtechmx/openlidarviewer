@@ -23,10 +23,13 @@ export function redrawKeepingFocus(list: HTMLElement, draw: () => void): void {
   field.setSelectionRange(text.from, text.to);
   // A value set by a script fires no change event of its own, on Enter or when the field is left.
   const save = (e: Event): void => {
-    if (e.type === 'keydown' && (e as KeyboardEvent).key !== 'Enter') return;
+    const key = e as KeyboardEvent;
+    // The Enter that accepts an input method's candidate is not the end of the name.
+    if (e.type === 'keydown' && (key.key !== 'Enter' || key.isComposing || key.keyCode === 229)) return;
     field.removeEventListener('blur', save);
     field.removeEventListener('keydown', save);
-    if (field.value !== field.defaultValue) field.dispatchEvent(new Event('change', { bubbles: true }));
+    // A field taken out by the next redraw is not saved: its text was carried on.
+    if (field.isConnected !== false && field.value !== field.defaultValue) field.dispatchEvent(new Event('change', { bubbles: true }));
   };
   field.addEventListener('blur', save);
   field.addEventListener('keydown', save);
