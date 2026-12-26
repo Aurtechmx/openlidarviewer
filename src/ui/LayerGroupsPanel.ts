@@ -86,6 +86,8 @@ export class LayerGroupsPanel {
   private readonly _deps: LayerGroupsPanelDeps;
   /** Group headers by group id, so a header can be re-read without a rebuild. */
   private readonly _headers = new Map<string, GroupHeader>();
+  /** The headers of the last draw, while the next one is built. */
+  private _drawn = new Map<string, GroupHeader>();
   /** The selected group, or null. Panel-local: it targets nothing but the UI. */
   private _selected: string | null = null;
   /** Groups whose member picker is open. */
@@ -151,6 +153,8 @@ export class LayerGroupsPanel {
     const ids = this._deps.layerIds();
     this._store.reconcile(ids);
     this._adoptWaiting(ids);
+    // A group still listed keeps its header, so a button pressed on it is the one released on.
+    this._drawn = new Map(this._headers);
     this._headers.clear();
     const placed: HTMLElement[] = [];
     for (const node of this._store.tree(ids)) {
@@ -164,6 +168,7 @@ export class LayerGroupsPanel {
     // The very same rows are placed again. Rebuilding them instead would drop the CRS flags,
     // lock state and listeners the Inspector put on each one.
     placeChildren(this._rows, placed);
+    this._drawn.clear();
     for (const t of typing) this._headers.get(t.id)?.beginRename(t);
   }
 
@@ -321,7 +326,9 @@ export class LayerGroupsPanel {
     memberIds: readonly string[],
     allIds: readonly string[],
   ): HTMLElement {
-    const header = new GroupHeader(group, {
+    // Its buttons are titled with the group's name, so a renamed group gets a new header.
+    const kept = this._drawn.get(group.id);
+    const header = kept?.label === group.name ? kept : new GroupHeader(group, {
       onFold: (collapsed) => {
         this._store.setCollapsed(group.id, collapsed);
         this.render();
@@ -547,6 +554,11 @@ class GroupHeader {
   }
 
   /** End a rename under way without saving it, and return what is typed so far. */
+  /** The group name this header shows. */
+  get label(): string {
+    return this._label;
+  }
+
   takeRename(): TypedName | null {
     return this._takeRename?.() ?? null;
   }
@@ -580,6 +592,8 @@ class GroupHeader {
     this._takeRename = () => {
       settled = true;
       this._takeRename = null;
+      // The header may be drawn again: the label goes back, and the name is typed on in a new field.
+      input.replaceWith(this._name);
       return { value: input.value, from: input.selectionStart ?? input.value.length, to: input.selectionEnd ?? input.value.length };
     };
     input.focus();

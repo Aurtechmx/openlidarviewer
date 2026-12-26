@@ -253,6 +253,25 @@ describe('LayerGroupsPanel — header controls', () => {
     expect(h.groupBox(0).querySelector('.olv-group-name')?.textContent).toBe('Flight 2');
   });
 
+  it('a redraw keeps the buttons of a group, so a press begun on one ends on it', () => {
+    const h = mount(LAYERS);
+    h.newGroup();
+    const solo = h.groupBox(0).querySelector('.olv-group-solo');
+    h.panel.render();
+    expect(h.groupBox(0).querySelector('.olv-group-solo')).toBe(solo);
+  });
+
+  it('a renamed group gets buttons titled with the new name', () => {
+    const h = mount(LAYERS);
+    h.newGroup();
+    h.groupBox(0).querySelector('.olv-group-rename')?.dispatchEvent({ type: 'click' });
+    const input = h.groupBox(0).querySelector('.olv-group-rename-input');
+    input!.value = 'Flight 2';
+    input!.dispatchEvent({ type: 'keydown', key: 'Enter' });
+    expect(h.groupBox(0).querySelector('.olv-group-solo')?.getAttribute('aria-label')).toBe('Show only Flight 2');
+    expect(h.groupBox(0).querySelector('.olv-group-rename-input')).toBeNull();
+  });
+
   it('names the group visibility box after the group and follows a rename', () => {
     const h = mount(LAYERS);
     h.newGroup();
