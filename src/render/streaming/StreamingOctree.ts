@@ -174,7 +174,9 @@ export class StreamingOctree {
    * decodes every node it can see still covers less than the file. A page
    * or a node listed twice, or under a page of another key, and nodes with
    * overlapping byte ranges are recorded there too: the index is not sound, so
-   * its counts prove nothing. Consumers that must not overclaim
+   * its counts prove nothing. A listed node whose byte range cannot be read is
+   * recorded there as well: the index then leads to less than the file states.
+   * Whether a node's bytes decode is not part of this. Consumers that must not overclaim
    * completeness (the full-cloud grade's "exact" label) gate on THIS, not on
    * `fullyLoaded`.
    */
@@ -438,18 +440,30 @@ export class StreamingOctree {
    * Add a page's data nodes to the store and record its parse errors and the
    * nodes and pages it lists again or that do not lie beneath its key. The
    * repeated nodes of a page are one error, and so are its nodes or pages of
-   * another key, so a file that lists them by the million does not fill memory.
+   * another key and its nodes whose byte range cannot be read, so a file that
+   * lists them by the million does not fill memory.
    */
   private _ingestPage(page: HierarchyPage, at: Pick<ChildPageRef, 'key' | 'pageOffset'>): void {
     let repeated: string | undefined;
     let stray: string | undefined;
+    let unreadable: string | undefined;
+    let unreadableMore = 0;
     for (const record of page.nodes) {
       if (repeated === undefined && this.store.has(record.id)) repeated = record.id;
       if (stray === undefined && !inSubtree(record.key, at.key)) stray = record.id;
+      // A listed node whose bytes cannot be read is a part of the file this index does not lead to.
+      const fault = this._source.nodeRangeFault(record);
+      if (fault !== null) {
+        if (unreadable === undefined) unreadable = fault;
+        else unreadableMore++;
+      }
       this.store.add(record);
     }
     if (repeated !== undefined) this._errors.push(`node ${repeated} is listed more than once`);
     if (stray !== undefined) this._errors.push(strayNodeText(at.key, stray));
+    if (unreadable !== undefined) {
+      this._errors.push(unreadableMore > 0 ? `${unreadable} This page lists ${unreadableMore} more nodes that cannot be read.` : unreadable);
+    }
     this._loadedPageOffsets.add(at.pageOffset);
     for (const err of page.errors) this._errors.push(err);
     let strayPage = false;

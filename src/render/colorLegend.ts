@@ -72,6 +72,11 @@ export interface IntensityExtent {
   readonly min: number;
   readonly max: number;
   readonly layers?: number;
+  /**
+   * Set when the range was read from the nodes of a streamed scan loaded so
+   * far. Nodes that load later can hold values outside it.
+   */
+  readonly sample?: true;
 }
 
 export interface ColorLegend {
@@ -272,14 +277,19 @@ export function buildColorLegend(host: ColorLegendHost): ColorLegend {
         layers++;
       }
       // The layer count names the scope only when the host reports visibility.
-      if (layers > 0) return shown ? { min, max, layers } : { min, max };
+      // With a streamed scan also open, the whole scans do not bound its values.
+      if (layers > 0) {
+        const range: IntensityExtent = shown ? { min, max, layers } : { min, max };
+        return host.streaming() ? { ...range, sample: true } : range;
+      }
       // Streaming: LAS headers carry no intensity range, so scan the resident
       // chunks' intensity buffers. Called once when the streaming scan seeds
       // its control, so the O(resident) pass is paid a single time and the
       // extent stays stable even as more nodes stream in.
       if (host.streaming()) {
         const buffers = host.residentIntensityBuffers();
-        return buffers.length > 0 ? intensityRange(buffers) : null;
+        const range = buffers.length > 0 ? intensityRange(buffers) : null;
+        return range ? { ...range, sample: true } : null;
       }
       return null;
     },

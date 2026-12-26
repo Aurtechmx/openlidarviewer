@@ -27,8 +27,8 @@ async function setup() {
     views: [{ name: 'Overview', camera: cam(1) }],
     measurements: [],
     annotations: [
-      { id: 'a1', title: 'Crack', note: 'Runs 2 m along the joint.', type: 'issue', createdAt: 1, updatedAt: 1, localPosition: { x: 1, y: 2, z: 3 }, layerId: 'L-north', cameraState: cam(5), attachments: [photoRef, lost], linkedMeasurementId: 'm1' },
-      { id: 'a2', title: 'Spall', type: 'warning', createdAt: 2, updatedAt: 2, localPosition: { x: 4, y: 5, z: 6 }, layerId: 'L-south' },
+      { id: 'a1', title: 'Crack', note: 'Runs 2 m along the joint.', type: 'issue', createdAt: 1, updatedAt: 1, localPosition: { x: 1, y: 2, z: 3 }, layerId: 'north.laz', owner: { layerId: 'L-north', frame: 'source-local' }, cameraState: cam(5), attachments: [photoRef, lost], linkedMeasurementId: 'm1' },
+      { id: 'a2', title: 'Spall', type: 'warning', createdAt: 2, updatedAt: 2, localPosition: { x: 4, y: 5, z: 6 }, layerId: 'south.laz', owner: { layerId: 'L-south', frame: 'source-local' } },
     ],
     colorMode: 'intensity',
   } as unknown as Omit<InspectionSession, 'app' | 'kind' | 'version'>);

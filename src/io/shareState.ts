@@ -27,6 +27,43 @@ export interface ShareState {
   selectedAnnotation?: string;
 }
 
+/**
+ * The scan a link is made on. The recipient opens that scan first, and a scan
+ * opened first is drawn from its own origin.
+ */
+export interface ShareScanFrame {
+  /** The origin the scan is drawn from in the scene the link is made in. */
+  readonly sceneOrigin: readonly [number, number, number];
+  /** The origin of the scan's file, which it is drawn from when opened first. */
+  readonly sourceOrigin: readonly [number, number, number];
+}
+
+/**
+ * The camera a link carries: `camera`, which is local to the scene, moved to
+ * be local to the file origin of the scan the link is made on. A scan drawn
+ * from its own origin gives the camera back unchanged. Null when the frame of
+ * that scan cannot be read: a camera local to the scene would point beside
+ * the scan, so the link leaves it out.
+ */
+export function shareCamera(camera: SavedCameraState, frame: ShareScanFrame | null): SavedCameraState | null {
+  if (!frame) return null;
+  const d = frame.sceneOrigin.map((v, i) => v - frame.sourceOrigin[i]!);
+  if (!d.every(Number.isFinite)) return null;
+  if (d.every((v) => v === 0)) return camera;
+  const move = (p: readonly [number, number, number]): [number, number, number] => [p[0] + d[0]!, p[1] + d[1]!, p[2] + d[2]!];
+  return { ...camera, position: move(camera.position), target: move(camera.target) };
+}
+
+/**
+ * What the notice of a copied link says. `scan` names the scan the link is for
+ * when other scans are open beside it. Without a camera the notice says why.
+ */
+export function shareLinkNotice(camera: boolean, scan: string | null): string {
+  if (!camera) return 'View link copied. It restores the colour settings. The camera is left out: no scan file is active to place it on.';
+  if (scan) return `View link copied. It restores the camera and colour settings on “${scan}”. Open that scan first.`;
+  return 'View link copied. It restores the camera and colour settings on the same scan file.';
+}
+
 /** Hard cap on an accepted hash payload — a sane bound against abuse. */
 const MAX_ENCODED_LENGTH = 4096;
 

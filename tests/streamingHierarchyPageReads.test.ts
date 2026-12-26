@@ -43,6 +43,7 @@ class HeldPages {
     return {
       rootPage: this.rootPage,
       metadata: { header: { pointCount: this.points }, info: { rootHierOffset: 1 } },
+      nodeRangeFault: () => null,
       loadChildPage: (ref: ChildPageRef, signal?: AbortSignal) => new Promise<HierarchyPage>((resolve, reject) => {
         this.asked.push(ref.pageOffset);
         const nth = this.asked.filter((at) => at === ref.pageOffset).length;

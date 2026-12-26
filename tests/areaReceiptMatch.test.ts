@@ -221,6 +221,25 @@ describe('a receipt that contradicts itself', () => {
     const bounds = [r.area.bounds[0] + 1, r.area.bounds[1], r.area.bounds[2] + 1, r.area.bounds[3]] as const;
     expect(receiptContradiction({ ...r, area: { ...r.area, ring: far, bounds } })).toMatch(/does not lie on its outline/);
   });
+
+  it('refuses more points inside and in the margin than a whole read of the file gives, and takes a partial read of a file with a wrong total', () => {
+    const r = drawn.receipt;
+    const held = r.counts.selected + r.counts.marginPoints;
+    expect(receiptContradiction({ ...r, source: { ...r.source, pointCount: held } })).toBeNull();
+    const short = { ...r, source: { ...r.source, pointCount: held - 1 } };
+    expect(receiptContradiction(short)).toMatch(/its points inside and in the margin are more than its scan file holds/);
+    const partial = { ...short, read: { ...short.read, status: 'partial' as const }, settings: { ...short.settings, sampled: true } };
+    expect(receiptContradiction(partial)).toBeNull();
+  });
+
+  it('refuses points that come of no node, and takes a read that found none', () => {
+    const r = drawn.receipt;
+    expect(receiptContradiction({ ...r, read: { ...r.read, nodesRequired: 0, nodesRead: 0 } })).toMatch(/it counts points and no node read/);
+    expect(receiptContradiction({ ...r, read: { ...r.read, nodesRead: r.read.nodesRequired + 1 } })).toMatch(/it reads more nodes than it needs/);
+    const none = { selected: 0, withheldExcluded: 0, sentToEstimator: 0, marginPoints: 0, groundEligible: 0, acceptedGround: 0 };
+    const empty = { ...r, read: { ...r.read, nodesRequired: 0, nodesRead: 0 }, counts: none, settings: { ...r.settings, withheldExcludedCount: 0 } };
+    expect(receiptContradiction(empty)).toBeNull();
+  });
 });
 
 describe('reading a receipt', () => {

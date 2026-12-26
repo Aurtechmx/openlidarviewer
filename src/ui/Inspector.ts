@@ -358,7 +358,13 @@ function enterConfirms(input: HTMLInputElement): void {
 }
 
 /** A seeded filter extent; `layers` counts the visible scans it was read from. */
-type RangeExtent = { readonly min: number; readonly max: number; readonly layers?: number };
+type RangeExtent = {
+  readonly min: number;
+  readonly max: number;
+  readonly layers?: number;
+  /** The range covers only the loaded part of a streamed scan. */
+  readonly sample?: true;
+};
 
 /**
  * The scope line under the intensity filter: the bounds it was seeded from and
@@ -463,6 +469,11 @@ function buildRangeFilter(opts: {
     return Number.isFinite(n) ? n : null;
   };
 
+  // A sampled range cannot show that a window hides nothing: points outside
+  // it may load later. A window set on one is a filter, however wide it is.
+  const hides = (lo: number, hi: number, ext: RangeExtent | null): boolean =>
+    (held && ext?.sample === true) || narrowsExtent(lo, hi, ext);
+
   const apply = (): void => {
     const lo = readField(minInput.value);
     const hi = readField(maxInput.value);
@@ -471,7 +482,7 @@ function buildRangeFilter(opts: {
     // a full-range window hides nothing, so it shouldn't read as active. The
     // intensity window is then not applied either: applied, it would hide the
     // points with no intensity while the section reads as not filtering.
-    const narrows = narrowsExtent(lo, hi, extent);
+    const narrows = hides(lo, hi, extent);
     opts.onApply(narrows || !opts.scope ? [lo, hi] : null);
     setActive(narrows);
   };
@@ -531,7 +542,7 @@ function buildRangeFilter(opts: {
         const lo = readField(minInput.value);
         const hi = readField(maxInput.value);
         if (lo !== null && hi !== null) {
-          const narrows = narrowsExtent(lo, hi, ext);
+          const narrows = hides(lo, hi, ext);
           opts.onApply(narrows ? [lo, hi] : null);
           setActive(narrows);
           return;

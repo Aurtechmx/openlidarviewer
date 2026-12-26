@@ -26,7 +26,7 @@
 
 import { ringBox, ringSelects } from '../../model/planRing';
 import { indexedRingSelects, type EdgeTally, type PlanEdgeIndex } from '../../model/planEdgeIndex';
-import { decodeRecords, validityNotFlagOf, type ChunkDecodeMetadata, type DecodedChunk } from './copcChunkDecode';
+import { decodeRecords, validityNotFlagOf, withdrawValidityBits, type ChunkDecodeMetadata, type DecodedChunk } from './copcChunkDecode';
 
 /** The polygon a node's records are tested against. Plain data; it crosses to the worker. */
 export interface AreaRecordFilter {
@@ -134,15 +134,16 @@ function filterRecordsInArea(
  * Decode only the kept records, with the filter's counts on the chunk. With
  * validity fields declared, {@link DecodedChunk.validityNotFlag} covers every
  * record of the node, kept or not, so whether a field is a flag never depends
- * on the selection; the kept records carry no mask of their own.
+ * on the selection. The kept records carry their own missing-sample mask,
+ * without the fields that are not flags anywhere in the node.
  */
 export function decodeRecordsInArea(raw: Uint8Array, meta: ChunkDecodeMetadata, area: AreaRecordFilter): DecodedChunk {
   // Read before the filter, which packs the kept records over the others.
   const notFlag = validityNotFlagOf(raw, meta);
   const { records, counts } = filterRecordsInArea(raw, meta, area);
-  return {
-    ...decodeRecords(records, { ...meta, validity: null, pointCount: counts.flags.length }),
-    area: counts,
-    ...(notFlag !== 0 ? { validityNotFlag: notFlag } : {}),
-  };
+  const chunk: DecodedChunk = { ...decodeRecords(records, { ...meta, pointCount: counts.flags.length }), area: counts };
+  // The kept records alone may show only 0 and 1 in a field that is not a flag.
+  withdrawValidityBits(chunk, notFlag);
+  if (notFlag !== 0) chunk.validityNotFlag = notFlag;
+  return chunk;
 }

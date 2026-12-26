@@ -15,9 +15,10 @@ import { parseSession, sessionReopenProblem } from '../io/session';
 import type { AttachmentRef } from '../model/annotationAttachments';
 import type { RemoteIdentity } from '../io/remoteSourceIdentity';
 import { dropTerrainFindings, type PackageFile, type PackageScan, type ReviewPackageInput } from './buildPackage';
-import type { ReviewAnalysisEntry, ReviewComparison, ReviewManifest, ReviewMeasurement, ReviewView } from './packageManifest';
+import { REVIEW_TITLE_MAX, type ReviewAnalysisEntry, type ReviewComparison, type ReviewManifest, type ReviewMeasurement, type ReviewView } from './packageManifest';
+import { findingSourceId } from './findingSource';
 import { planAttachmentFiles, attachmentSlug } from './packageAttachments';
-import { planPackageViews, type FindingViewChoice } from './packageViews';
+import { planPackageViews, shortened, type FindingViewChoice } from './packageViews';
 import type { ComparisonSection } from './packageComparison';
 import { analysisRecordFile, type AnalysisRecord } from './analysisRecords';
 import { ANALYSIS_KIND_LABEL } from './analysisText';
@@ -91,6 +92,8 @@ export interface AssembledPackage {
 
 export const PACKAGED_SESSION_PATH = 'session/review.olvsession';
 export const OVERVIEW_PATH = 'views/overview.jpg';
+/** Most characters of a title in the refusal that names its finding. */
+const FINDING_NAMED_CHARS = 40;
 /** Most left-out saved views named in the note; the rest are counted. */
 const VIEWS_LEFT_OUT_NAMED = 10;
 
@@ -123,6 +126,10 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
   const chosen = a.findings.map((f) => {
     const ann = byId.get(f.id);
     if (!ann) throw new Error(`The finding "${f.id}" is not in the saved session.`);
+    // The package reader refuses a longer title, and a cut title would not match the annotation.
+    if (ann.title.length > REVIEW_TITLE_MAX) {
+      throw new Error(`The finding “${shortened(ann.title, FINDING_NAMED_CHARS + 1)}” has a title of ${ann.title.length} characters, and a review package holds at most ${REVIEW_TITLE_MAX}. Shorten the title, or untick the finding.`);
+    }
     return ann;
   });
 
@@ -133,13 +140,16 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
 
   const sourceIds = a.sources.map((s) => s.id);
   const known = new Set(sourceIds);
-  const sourceOf = (layerId: string | undefined): string | undefined =>
-    layerId && known.has(layerId) ? layerId : sourceIds.length === 1 ? sourceIds[0] : undefined;
+  for (const ann of chosen) {
+    if (sourceIds.length === 0 || findingSourceId(ann, sourceIds) !== null) continue;
+    const why = ann.owner ? 'the scan it was made on is not among the packaged scans' : `the package holds ${sourceIds.length} scans and the annotation does not record which one it is on`;
+    notes.push(`“${ann.title}” names no scan: ${why}.`);
+  }
 
   const planned = planPackageViews(
     session,
     a.findings.map((f) => {
-      const sourceId = sourceOf(byId.get(f.id)!.layerId);
+      const sourceId = findingSourceId(byId.get(f.id)!, sourceIds);
       const leftOut = plan.missing.filter((m) => m.findingId === f.id).map((m) => m.name);
       return { id: f.id, ...(sourceId ? { sourceId } : {}), choice: f.choice, attachments: plan.byFinding.get(f.id) ?? [], ...(leftOut.length > 0 ? { attachmentsLeftOut: leftOut } : {}) };
     }),

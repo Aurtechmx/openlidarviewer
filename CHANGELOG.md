@@ -18,6 +18,11 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - The review panel counts the files it has checked and says that an included scan is checked when it is opened.
 - A scan copy that cannot be read is reported as unreadable in the review panel, not as a different file.
 - The review panel prints the date from a scan's GPS time in that scan's line, with its source.
+- A finding in a review package of several scans names the scan that its annotation is on, read from the annotation's owner and never from the scan's display name. A finding whose scan cannot be told is packaged without one, and the preview says why.
+- A saved view that findings on several scans open lists each of those scans in the review package.
+- A review package holds a finding title of up to 300 characters. The label of a view made for a finding is shortened to fit, with an ellipsis, and the finding keeps its full title. A longer title is refused by name before the package is written.
+- When the picture of the current view cannot be made, the review package is made without it, and a notice and the preview say so.
+- Checkpoint markers, selected terrain cells and the flight path are drawn again after a review package picture that fails, whichever step fails.
 - The recovery notice does not cover the review panel, and on a phone notices stay clear of the title and Close button of the panel. With one scan open, the recovery notice does not offer work that a review package has already put back.
 - Opening a review package refuses a comparison summary whose applied offset, cell count or stable area differs from its stable-ground check, whose correction counts more cells than the comparable ones, or whose comparable share is outside 0 to 1. A package without a stable-ground check or correction opens.
 - A review package in which a file's local header, through its extra field or a UTF-8 name, places the file's data over the next file or the central directory is refused, so two files cannot read the same bytes.
@@ -151,6 +156,13 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 ### Fixed
 
+- A profile read from the file leaves intensity, GPS time and colour blank in the returns CSV, the chart and the point detail where the file's validity fields mark them as not measured, as the streamed view does. It wrote the stored numbers, so a missing time read as 0.
+- A COPC file whose only node starts before the point data, or is smaller than any LAZ chunk of its format, is refused when it is opened. A file that lists a node it cannot read, such as one past the end of the file, opens with its readable nodes and is not treated as complete: exports and reads that need the whole file refuse it and give the reason.
+- Save View adds a view when a restored view has a name such as "View 20240131093000000". The name stays as written, and the next view takes the first free `View N`. v0.7.2 did not finish the save for a number above 9007199254740991.
+- A saved view whose clip box is on a second scan is kept beside a view with the same name, camera and box on the first scan, when a session is merged and when a view waiting for a scan is put back. The message counts only the views added to the list.
+- A merged saved view named "Slope" stays beside a listed "Slope (north)". Only a number in parentheses, as in "Slope (2)", marks a copy of the same view.
+- Copy view link, with several scans open, writes the camera from the origin of the active scan's file, and the message names that scan: opened first, it shows the same place. v0.7.2 wrote the camera from the scene origin, so a link made on a placed scan opened beside the scan.
+- Compute the terrain again, in the review panel, is not run on a package whose records disagree. It stops and names the field when the receipt and the package's list of scans state different fingerprints or point counts for the scan file, when the receipt counts more points inside and in the margin than a whole read of its scan file gives, when it counts points and no node read, or when an included point lies outside its height range. A fingerprint or point count that only one of them states is left as not checked. Check a receipt refuses the same count contradictions.
 - The contour interval printed on the contour SVG and PNG carries the unit of the heights. v0.7.2 printed the unit of the map, so a 2 ft interval on a map in metres read as 2 m.
 - Longitude and latitude in a text list whose columns have no names keep 7 decimals in every point export. v0.7.2 wrote 3, which moves a point by up to 79 m. The same holds for a LAS file with no coordinate system stored at a step finer than 0.001.
 - The height GeoTIFF in the complete contour ZIP states no unit when the height unit is not known. v0.7.2 stated metres.
@@ -175,6 +187,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - GPS times and intensities that a file flags as missing are left out of colour ranges, legends, profile point details and profile CSVs, and flagged GPS times out of point picks. Their points are drawn grey, and a scan with no measured value is all grey with no legend. A stored GPS time of zero that is not flagged is kept.
 - A paused stream keeps its drawn nodes when its colours turn out to be 16-bit, and a lower streaming quality limits new decodes at once.
 - A saved view made with no hidden classes, no elevation or intensity window, or no clip clears those when it is restored. They stayed on. Views from older files, which do not record this, leave them as they are.
+- An intensity window set or restored on a streamed scan stays applied when it is wider than the range of the points loaded so far. That range is a sample, so points that load later can fall outside it; the window was dropped as hiding nothing. The same holds with whole scans and a streamed scan open together.
 - A class filter or a filter window restored before a streamed scan reports its classes or range stays on.
 - Opening another scan beside the open ones keeps a clip box you set and turned off. It was fitted again to every scan.
 - An edit of a profile's corridor width, percentile or sample count is kept when the measurement list is redrawn before the edit is applied.

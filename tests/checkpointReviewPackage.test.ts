@@ -65,7 +65,7 @@ function reviewOn(scene: string[]): void {
   showCheckpointReview(input);
 }
 
-async function packageOf(scene: string[], snapshot: () => Promise<Blob> = async () => new Blob([scene.join()])) {
+async function packageOf(scene: string[], snapshot: () => Promise<Blob> = async () => new Blob([scene.join()]), expectedToasts: readonly string[] = []) {
   const json = serializeSession({
     upAxis: 'z', origin: [0, 0, 0], unitSystem: 'metric', views: [], measurements: [], annotations: [], overlayVisibility: overlayRegistry.snapshot(),
   } as unknown as Omit<InspectionSession, 'app' | 'kind' | 'version'>);
@@ -78,7 +78,7 @@ async function packageOf(scene: string[], snapshot: () => Promise<Blob> = async 
     viewer: { clouds: () => ['v1'], getCloud: () => ({ name: 'ridge.laz', metadata: {} }), snapshot, annotate: { attachments: { get: () => undefined } } },
     stableIdFor: () => 'L1', sessionJson: async () => json, heldComparison: () => null, setBusy: () => {}, toast: (m: string) => { toasts.push(m); },
   } as unknown as ReviewShell);
-  expect(toasts).toEqual([]);
+  expect(toasts).toEqual(expectedToasts);
   panels.at(-1)!.download!();
   const opened = await openReviewPackage(saved.at(-1)!, 'ridge.olvreview');
   const files = new Map<string, string>();
@@ -126,8 +126,10 @@ describe('a review package made while a checkpoint review is open', () => {
   it('draws the markers again when the picture fails', async () => {
     const scene: string[] = [];
     reviewOn(scene);
-    await packageOf(scene, async () => { throw new Error('no picture'); });
+    const p = await packageOf(scene, async () => { throw new Error('no picture'); }, ['The picture of the current view could not be made. The package has no picture.']);
     expect(scene).toEqual(['olv-checkpoints']);
+    // With no picture, the note about the markers has nothing to describe.
+    expect(p.notes).toEqual(['The picture of the current view is left out: it could not be made.']);
   });
 
   it('keeps the markers of a review opened, or shown, while the picture is taken out of it', async () => {

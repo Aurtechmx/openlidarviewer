@@ -4,6 +4,7 @@
  */
 import { encodeAnalysisRecord, type AnalysisRecord } from '../review/analysisRecords';
 import { analysisRecordLines } from '../review/analysisText';
+import { findingSourceId } from '../review/findingSource';
 import type { Annotation } from '../render/annotate/types';
 
 export interface TerrainFindingOffer {
@@ -16,13 +17,6 @@ export interface TerrainFindingOffer {
 }
 
 type Note = Pick<Annotation, 'id' | 'owner' | 'sourceRecord' | 'terrainFinding'>;
-
-/** The package source a note was made on: the scan it names, or the only one. */
-function sourceOf(note: Note, sourceIds: readonly string[]): string | null {
-  const named = note.owner?.layerId;
-  if (named !== undefined) return sourceIds.includes(named) ? named : null;
-  return sourceIds.length === 1 ? sourceIds[0]! : null;
-}
 
 /** Why a package cannot hold the record, or null when it can. */
 function unavailable(note: Note, sourceId: string | null): string | null {
@@ -37,7 +31,7 @@ function unavailable(note: Note, sourceId: string | null): string | null {
 export function terrainFindingOffers(notes: readonly Note[], sourceIds: readonly string[]): TerrainFindingOffer[] {
   return notes.filter((a) => a.terrainFinding).map((a, k) => {
     const { payload, basis, method, parametersSha256, warnings } = a.terrainFinding!;
-    const sourceId = sourceOf(a, sourceIds);
+    const sourceId = findingSourceId(a, sourceIds);
     const record = (): AnalysisRecord => {
       if (sourceId === null || basis === null) throw new Error('The terrain record has no scan or no point counts.');
       return { id: `terrain-finding-${k + 1}`, kind: 'terrain-finding', version: 1, sourceId, findingId: a.id, basis, method, parametersSha256, warnings, payload };

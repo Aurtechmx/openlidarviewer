@@ -16,7 +16,7 @@ import type { InspectionSession, SavedView } from '../io/session';
 import type { Annotation } from '../render/annotate/types';
 import { frameLayer, recordBase, shiftClip, shiftSavedView, streamedBesideLayers } from '../io/sessionFrame';
 import { summaryRecordOf } from '../app/sessionViewFrame';
-import type { ReviewFinding, ReviewView } from './packageManifest';
+import { REVIEW_TITLE_MAX, type ReviewFinding, type ReviewView } from './packageManifest';
 
 /**
  * For one finding: an existing saved view, or 'snapshot'. `viewIndex` is the
@@ -67,9 +67,22 @@ export interface PlanPackageViewsOptions {
   readonly keepAllViews?: boolean;
 }
 
+/** `text` in at most `max` UTF-16 units, ending in an ellipsis when cut. A surrogate pair is kept whole or dropped. */
+export function shortened(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let cut = Math.max(0, max - 1);
+  const last = text.charCodeAt(cut - 1);
+  if (last >= 0xd800 && last <= 0xdbff) cut--;
+  return `${text.slice(0, cut)}…`;
+}
+
+/** `base`, numbered when it is taken, within the length a package holds for a view title. The number is never cut. */
 function uniqueName(base: string, taken: Set<string>): string {
-  let name = base;
-  for (let n = 2; taken.has(name); n++) name = `${base} (${n})`;
+  let name = shortened(base, REVIEW_TITLE_MAX);
+  for (let n = 2; taken.has(name); n++) {
+    const suffix = ` (${n})`;
+    name = `${shortened(base, REVIEW_TITLE_MAX - suffix.length)}${suffix}`;
+  }
   taken.add(name);
   return name;
 }
@@ -149,29 +162,34 @@ export function planPackageViews(
   const outByIndex = new Map<number, string>();
   const withoutView: Array<{ id: string; reason: string }> = [];
 
-  /** `index` is a position in the packaged session's views. */
-  const viewIdFor = (index: number, title: string, sourceIds: readonly string[], thumbnail?: string): string => {
-    const known = outByIndex.get(index);
-    if (known) return known;
-    const id = `view-${out.length + 1}`;
-    out.push({ id, title, sourceIds, sessionView: index, ...(thumbnail ? { thumbnail } : {}) });
-    outByIndex.set(index, id);
+  /** For each view id, the scans of the findings that open it; null when it is on every packaged scan. */
+  const scansOf = new Map<string, Set<string> | null>();
+  /** `index` is a position in the packaged session's views. `sourceId` is the finding's scan; without one the view is on every scan. */
+  const viewIdFor = (index: number, title: string, sourceId: string | undefined, thumbnail?: string): string => {
+    let id = outByIndex.get(index);
+    if (!id) {
+      id = `view-${out.length + 1}`;
+      out.push({ id, title: shortened(title, REVIEW_TITLE_MAX), sourceIds: allSourceIds, sessionView: index, ...(thumbnail ? { thumbnail } : {}) });
+      outByIndex.set(index, id);
+      scansOf.set(id, new Set());
+    }
+    if (sourceId === undefined) scansOf.set(id, null);
+    else scansOf.get(id)?.add(sourceId);
     return id;
   };
 
   for (const name of extraViews) {
     const saved = savedByName.get(name);
-    if (saved !== undefined) viewIdFor(packagedIndexOf.get(saved)!, name, allSourceIds);
+    if (saved !== undefined) viewIdFor(packagedIndexOf.get(saved)!, name, undefined);
   }
 
   const result: ReviewFinding[] = [];
   for (const f of findings) {
     const ann = annotations.get(f.id);
     if (!ann) throw new Error(`Finding "${f.id}" is not in the session.`);
-    const sourceIds = f.sourceId ? [f.sourceId] : allSourceIds;
     let viewId: string | undefined;
     if (f.choice.kind === 'existing') {
-      viewId = viewIdFor(packagedIndexOf.get(savedIndexOf(f.choice))!, f.choice.viewName, sourceIds);
+      viewId = viewIdFor(packagedIndexOf.get(savedIndexOf(f.choice))!, f.choice.viewName, f.sourceId);
     } else {
       const made = viewFromFinding(session, ann);
       if ('refused' in made) {
@@ -179,7 +197,7 @@ export function planPackageViews(
       } else {
         const name = uniqueName(`Finding: ${ann.title}`, taken);
         views.push({ name, ...made });
-        viewId = viewIdFor(views.length - 1, name, sourceIds, f.thumbnail);
+        viewId = viewIdFor(views.length - 1, name, f.sourceId, f.thumbnail);
       }
     }
     result.push({
@@ -192,5 +210,11 @@ export function planPackageViews(
       ...(f.attachmentsLeftOut && f.attachmentsLeftOut.length > 0 ? { attachmentsLeftOut: f.attachmentsLeftOut } : {}),
     });
   }
-  return { session: { ...session, views }, views: out, findings: result, withoutView, viewsLeftOut };
+  // A view's scans are listed in source order, so the order of the findings does not change them.
+  const listed = out.map((v) => {
+    const scans = scansOf.get(v.id);
+    if (!scans) return v;
+    return { ...v, sourceIds: [...allSourceIds.filter((id) => scans.has(id)), ...[...scans].filter((id) => !allSourceIds.includes(id)).sort()] };
+  });
+  return { session: { ...session, views }, views: listed, findings: result, withoutView, viewsLeftOut };
 }

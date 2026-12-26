@@ -72,6 +72,16 @@ export interface CopcHeaderInfo {
   gpsTimeType?: 'adjusted-standard' | 'week';
   /** LAS Global Encoding bit 3: the file declares its return numbers generated rather than measured. */
   syntheticReturnNumbers?: boolean;
+  /**
+   * File offset of the first byte of point data (LAS header offset 96). No
+   * node chunk starts before it. Optional so hand-built headers may leave it out.
+   */
+  pointDataOffset?: number;
+  /**
+   * Bit 7 of the point format byte: the header states that the point data is
+   * LASzip-compressed, so every chunk has at least the size of `minLazChunkBytes`.
+   */
+  lazCompressed?: boolean;
 }
 
 /** The combined COPC metadata produced by the cheap preflight. */
