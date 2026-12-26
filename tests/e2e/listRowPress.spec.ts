@@ -65,3 +65,32 @@ test('a note opens for editing when the list is redrawn during the click', async
   await page.mouse.up();
   await expect(page.locator('.olv-anno-editor')).toBeVisible();
 });
+
+test('a measurement name being typed is kept when the list is redrawn', async ({ page }) => {
+  await placeProfile(page, dropDenseGridUtmLas);
+  const name = page.locator('.olv-mp-name').first();
+  await expect(page.locator('.olv-mp-chart-wrap')).toBeVisible();
+  await name.fill('North');
+  await addDistance(page);
+  await expect(page.locator('.olv-mp-row')).toHaveCount(2);
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue('North');
+  await page.keyboard.type(' bank');
+  await addDistance(page);
+  await expect(page.locator('.olv-mp-row')).toHaveCount(3);
+  await expect(name).toHaveValue('North bank');
+  await page.locator('.olv-mp-name').nth(1).focus();
+  await addDistance(page); // the list is drawn again from the saved names
+  await expect(page.locator('.olv-mp-row')).toHaveCount(4);
+  await expect(name).toHaveValue('North bank');
+});
+
+test('a new measurement name stays when a panel button redraws the list', async ({ page }) => {
+  await placeProfile(page, dropDenseGridUtmLas);
+  const name = page.locator('.olv-mp-name').first();
+  await name.fill('North bank');
+  await name.press('Enter');
+  await page.locator('.olv-measure-panel, .olv-mp').getByRole('button', { name: /chain/i }).first().click();
+  await expect(page.locator('.olv-mp-row input[type="checkbox"]').first()).toBeVisible();
+  await expect(name).toHaveValue('North bank');
+});

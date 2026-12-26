@@ -12,6 +12,7 @@ import type { ProfileExportContext } from './profilePdfInput';
 import { sourceRecordText } from '../model/sourceRecord';
 import { classifyLoadError, reportChunkFailure } from '../app/staleChunkReload';
 import { el, focusIfLost } from './dom';
+import { redrawKeepingFocus } from './redrawKeepingFocus';
 import { readingValue, savedDot } from './measureRowParts';
 import { openResultFocus } from './ResultFocus';
 import { spreadsheetCsvBlob, triggerDownload } from '../io/download';
@@ -1421,17 +1422,7 @@ export class MeasurePanel {
       );
       return;
     }
-    // A redraw keeps focus on the same control: the rows are rebuilt, so the
-    // focused chart is found again by its focus key.
-    const active = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-    const focused = active && typeof this._list.contains === 'function' && this._list.contains(active)
-      ? active.dataset?.focusKey
-      : undefined;
-    this._list.replaceChildren(...this._summaries.map((s) => this._row(s)));
-    if (focused) {
-      const again = [...this._list.querySelectorAll<HTMLElement>('[data-focus-key]')].find((e) => e.dataset?.focusKey === focused);
-      again?.focus({ preventScroll: true });
-    }
+    redrawKeepingFocus(this._list, () => this._list.replaceChildren(...this._summaries.map((s) => this._row(s))));
   }
 
   private _row(s: MeasurementSummary): HTMLElement {
@@ -1443,6 +1434,7 @@ export class MeasurePanel {
       ariaLabel: 'Measurement name',
     });
     name.value = s.name;
+    name.dataset.focusKey = `name:${s.id}`; // text being typed is kept over a redraw
     let committed = s.name; // a rename does not rebuild the row, so s.name goes stale
 
     // Each figure with its unit is one unbroken part, so a narrow panel wraps
