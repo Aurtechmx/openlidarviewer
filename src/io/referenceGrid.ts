@@ -16,6 +16,7 @@
  * No DOM.
  */
 import { crsFromPrj } from './esriPrj';
+import { withMercatorScale } from '../geo/mercatorScale';
 import { metresPerLinearUnit, namedUnitForName, type CrsInfo } from './crs';
 import { GeoTiffError, type TiffDeclarations } from './geotiffRead';
 import { openRaster, type OpenRaster, type RasterMetadata, type RasterSampleType } from './rasterWindow';
@@ -207,7 +208,7 @@ async function probeAscii(file: File, prj: File | null, signal?: AbortSignal): P
     signal?.throwIfAborted();
     const read = crsFromPrj(wkt);
     if ('refusal' in read) throw new ReferenceGridError('schema.unsupported', `${prj.name} cannot be used. ${read.refusal}`);
-    crs = read;
+    crs = withMercatorScale(read, h.yllCorner, h.yllCorner + h.rows * h.cellSize);
     epoch = coordinateEpochOf(wkt);
   }
   return {
@@ -262,7 +263,8 @@ function probeOf(m: RasterMetadata, file: File, prj: File | null): ReferenceProb
   if (Math.abs(t.a + t.e) * Math.max(m.width, m.height) > LATTICE_TOLERANCE_CELLS * t.a) refuse(`The cells are ${t.a} by ${-t.e}. Square cells are read.`);
   const band = bandItems(d.gdalMetadata);
   const values = scaleAndOffset(band, d.heightPlacement, m.crs?.verticalEpsg != null || !!m.crs?.verticalDatum);
-  const { context, notes } = verticalUnitOf(m.crs, band.unit);
+  const crs = m.crs && withMercatorScale(m.crs, t.f, t.f + t.e * m.height);
+  const { context, notes } = verticalUnitOf(crs, band.unit);
   if (m.noData !== null && !fitsType(m.noData, m.sampleType)) notes.push(`The declared NoData value ${m.noData} cannot occur in ${m.sampleType} samples, so it marks no cell.`);
   if (m.noData === null) notes.push('The file declares no NoData value. Every stored cell its mask shows is read as a height.');
   if (prj) notes.push(`${prj.name} is not used. A GeoTIFF is placed by its own coordinate system.`);

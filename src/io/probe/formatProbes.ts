@@ -173,7 +173,7 @@ function isPcdHeader(inp: ProbeInput): boolean {
 /** Text probes read at most this much of the window (400 lines fit easily). */
 const TEXT_SCAN_BYTES = 256 * 1024;
 
-const NUM = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/;
+const NUM = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?$/;
 
 /** The complete lines of a text window (the last, possibly cut, line dropped). */
 function textLines(inp: ProbeInput, maxLines = 400): string[] {

@@ -80,7 +80,7 @@ describe('the details of a conversion', () => {
 
   it('counts the points whose coordinates the output step rounds', () => {
     // 1.5 and 2.25 are on the 1 mm step; 0.0004 is not.
-    const c = cloud({}, [1.5, 2.25, 3, 0.0004, 0, 0, 7, 8, 9]);
+    const c = cloud({}, [1.5, 2.25, 3, 0, 0, 0.0004, 7, 8, 9]);
     expect(find(lossesOf(c, { format: 'xyz' }), 'coordinates.rounded')).toMatchObject({ count: 1, kind: 'quantised' });
     expect(find(lossesOf(c, { format: 'las' }), 'coordinates.rounded')).toMatchObject({ count: 1 });
     expect(find(lossesOf(c, { format: 'xyz', asciiPrecision: 6 }), 'coordinates.rounded')).toBeUndefined();

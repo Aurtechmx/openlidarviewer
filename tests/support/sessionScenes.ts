@@ -20,7 +20,7 @@ import { useBoxAsClip } from '../../src/app/boxToClip';
 import { createAppContext, type StoredView } from '../../src/app/appContext';
 import { importSession as runImport, restoreHeldSessionWork, type SessionIoDeps } from '../../src/app/sessionIo';
 import { restoreHeldWorkOntoStream } from '../../src/app/heldWorkRestore';
-import { heldSessionWork, holdSessionWork, clearPendingSessionRestore, pendingSessionWaits, replaceWaitingSessions } from '../../src/app/pendingSessionRestore';
+import { heldSessionClip, heldSessionColours, heldSessionWork, holdSessionWork, clearPendingSessionRestore, pendingSessionWaits, replaceWaitingSessions } from '../../src/app/pendingSessionRestore';
 import { createProjectFrameService, projectFrameInputFrom, sceneOriginFor, sessionImportOrigins } from '../../src/app/projectFrame';
 import { createLayerService } from '../../src/app/LayerService';
 import { handOverLayer, moveLayerWork } from '../../src/app/layerWorkMove';
@@ -41,6 +41,7 @@ import type { WorkOwnership } from '../../src/model/workOwnership';
 import type { Measurement } from '../../src/render/measure/types';
 import type { ViewStateBundle } from '../../src/io/viewState';
 import type { ClipBox } from '../../src/render/clip/clipBox';
+import type { ColorMode } from '../../src/render/colorModes';
 import type { LoadResult } from '../../src/io/loadFile';
 import { ownershipViewOf, releaseOpenStreamMarks } from '../../src/app/measurementOwnership';
 
@@ -207,6 +208,8 @@ export function makeApp(opts: AppOptions) {
     metadata: { crs: CRS_OF[crs] }, bounds: () => ({ min: [0.5, 0.5, 0], max: dense ? [290.25, 440.5, 4.875] : [290, 440, 4.8] }), attributes: {},
   } as unknown as PointCloud);
   let clip: ClipBox | null = null;
+  /** The colour mode of each layer and of the stream, the hidden classes and the filter windows on screen. */
+  const shown = { modes: new Map<string, ColorMode>(), stream: 'rgb' as ColorMode, hidden: [] as number[], elevation: null as [number, number] | null, intensity: null as [number, number] | null };
   /** Where the layer service placed each layer in the project frame. */
   const placements = new Map<string, V3>();
   const detach = (): void => { const s = stream; stream = null; void s?.close?.(); };
@@ -236,14 +239,18 @@ export function makeApp(opts: AppOptions) {
       if (n) { viewer.cameraPlaced++; const p: V3 = [n.localPosition.x, n.localPosition.y, n.localPosition.z]; viewer.pose = { target: p, position: add(p, sub(viewer.pose.position, viewer.pose.target)) }; }
     },
     frameClip: () => { if (clip) { viewer.cameraPlaced++; viewer.pose = { target: [...clip.box.min] as V3, position: add(clip.box.min, [5.5, 5, 5]) }; } },
-    pointSize: 2, edlEnabled: true, edlStrength: 1, pointSizeMode: 'adaptive', antialiasing: true, twoFingerTwistEnabled: false, splatMode: 'off', activeColorMode: () => 'rgb',
-    setPointSize: () => {}, setPointSizeMode: () => {}, setEdlEnabled: () => {}, setEdlStrength: () => {}, setAntialiasing: () => {}, setElevationFilter: () => {}, setIntensityFilter: () => {},
+    pointSize: 2, edlEnabled: true, edlStrength: 1, pointSizeMode: 'adaptive', antialiasing: true, twoFingerTwistEnabled: false, splatMode: 'off',
+    activeColorMode: (): ColorMode => (stream ? shown.stream : viewer.colorModeOf([...clouds.keys()][0] ?? '') ?? 'rgb'),
+    colorModeOf: (id: string): ColorMode | undefined => (clouds.has(id) ? shown.modes.get(id) ?? 'rgb' : undefined),
+    setStreamingColorMode: (m: ColorMode) => { shown.stream = m; },
+    setPointSize: () => {}, setPointSizeMode: () => {}, setEdlEnabled: () => {}, setEdlStrength: () => {}, setAntialiasing: () => {},
+    setElevationFilter: () => {}, setIntensityFilter: () => {},
     addCloud: (c: PointCloud) => { rememberCloudFile(c, new File([], c.name)); const id = opening?.id ?? `cloud_${added++}`; clouds.set(id, c); return id; },
     layerProjectOffset: (id: string) => placements.get(id) ?? null,
     setLayerPlacement: (id: string, p: { sourceToProject: V3 } | null) => { if (p) placements.set(id, [...p.sourceToProject]); else placements.delete(id); },
     setCloudMounted: () => {}, setCloudCompatibility: () => {}, isCloudLocked: () => false, setCloudVisible: () => {}, setInspectCoordinateContext: () => {},
     refreshProjectSharedElevation: () => {}, projectSharedElevationRange: () => null, projectSharedElevation: false,
-    setCoverageGrid: () => {}, setColorMode: () => {}, elevationExtent: () => null, intensityExtent: () => null, reconfigureForClouds: () => {},
+    setCoverageGrid: () => {}, setColorMode: (id: string, m: ColorMode) => { shown.modes.set(id, m); }, elevationExtent: () => null, intensityExtent: () => null, reconfigureForClouds: () => {},
   };
   const identity = createLayerIdentityService();
   let activeId: string | null = null;
@@ -284,8 +291,9 @@ export function makeApp(opts: AppOptions) {
   const listed = { views: [] as string[] };
   const viewStates = createViewStateCoordinator({
     getViewer: () => viewer as never, inspector: quiet as never, bookmarks, hasScan: () => clouds.size > 0 || stream !== null, getActiveScanId: () => activeId,
-    classLegend: { getVisibility: () => ({ hiddenCodes: () => [] }), applyFilter: () => {} }, clipPanel: { setVisible: () => {}, setState: () => {} },
-    getPointFilters: () => ({ elevation: null, intensity: null }), onElevationFilterRestored: () => {}, onIntensityFilterRestored: () => {},
+    classLegend: { getVisibility: () => ({ hiddenCodes: () => shown.hidden }), applyFilter: (codes) => { shown.hidden = [...codes]; } }, clipPanel: { setVisible: () => {}, setState: () => {}, clear: () => {} },
+    layers: { identity, liveLayers: () => io.liveLayers?.() ?? [], showToast: (m) => { toasts.push(m); } },
+    getPointFilters: () => shown, onElevationFilterRestored: (w) => { shown.elevation = w; }, onIntensityFilterRestored: (w) => { shown.intensity = w; },
     followScene: (on) => layerService.followScene(on), sceneScans: () => layerService.sceneScans(), sunShading: { settings: () => null, restore: () => {} },
   } satisfies ViewStateCoordinatorDeps);
   /** Use a Box measurement as the clip, as its row in the Measurements list does. */
@@ -319,6 +327,7 @@ export function makeApp(opts: AppOptions) {
       live.applied = s;
       viewStates.apply(s, layerId, clipLayerId);
     },
+    restoreLayerColors: viewStates.restoreLayerColors,
     refreshLayerFrames: () => layerService.refreshCrsFlags(), retireSceneState: () => { clip = null; }, setCrsOverride: (args: Parameters<CrsService['setOverride']>[0]) => crsService.setOverride(args), currentCrs: () => crsService.current(), showToast: (m: string) => { toasts.push(m); }, setDropError: (m: string) => { errors.push(m); },
   } as unknown as SessionIoDeps;
   Object.assign(s.streaming, {
@@ -381,7 +390,7 @@ export function makeApp(opts: AppOptions) {
   const save = (onScreen = false): ReturnType<typeof sessionModule.parseSession> => sessionModule.parseSession(serializeActiveSession(sessionModule, {
     getViewer: () => viewer as never, activeCloud: () => (activeId ? clouds.get(activeId)! : null), analysedResult: () => null, verticalUnitToMetres: () => null,
     captureViewState: () => { if (!onScreen) return live.state; const { camera, clip: box } = viewStates.capture(); return { camera, clip: box }; }, ...(onScreen ? { sceneScans: () => layerService.sceneScans() } : {}), savedViews: views, origin: sceneOrigin, crs: () => crsService.current(), layerGroups: () => [],
-    ownershipView: () => ownershipViewOf(viewer, identity.stableIdFor, activeId), heldWork: heldSessionWork, appVersion: 'test',
+    ownershipView: () => ownershipViewOf(viewer, identity.stableIdFor, activeId), heldWork: heldSessionWork, heldColours: heldSessionColours, heldClip: heldSessionClip, appVersion: 'test',
     onWithheld: (m) => { toasts.push(`withheld: ${m}`); },
     projectFrame: (force) => projectFrameInputFrom({ frame: frame(), layerIds: [...clouds.keys()], cloud: (id) => clouds.get(id), record: identity.recordFor, placement }, force),
   }));
@@ -415,6 +424,7 @@ export function makeApp(opts: AppOptions) {
     /** Save, restore: the saved views as their panel does. */
     /** Go to a note from the annotation list. */
     goToNote: (id: string) => layerService.jumpToNote(id), layerService,
+    shown, capture: () => viewStates.capture(),
     saveView: () => viewStates.saveCurrentView(), restoreView: (i: number) => viewStates.applyView(i), useBox, refreshFrames: () => layerService.refreshCrsFlags(),
     crsService, removeStatic, reload, open, openStatic, save, live, viewer, work, clouds, bookmarks, views, toasts, errors, listed, identity, confirm, io, deps, streaming: s.streaming,
     cancel: () => cancel?.(), active: () => activeId, sampled: () => sampled, sceneOrigin, closeScan: () => {

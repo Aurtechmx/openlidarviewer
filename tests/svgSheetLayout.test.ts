@@ -46,6 +46,36 @@ for (const [name, draw] of Object.entries(SHEETS)) {
   });
 }
 
+describe('legend of the light and dark SVG', () => {
+  it('names the index contour alone: a line can carry no elevation label', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const svg = svgContoursStyled(model(100, 100), { tokens: sheetTokens(mode) });
+      expect(svg).toContain('>Index contour</text>');
+      expect(svg).not.toContain('labelled');
+    }
+  });
+});
+
+describe('spot heights of the light SVG', () => {
+  const label = (x: number): RegExpExecArray => {
+    const extent = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+    const svg = svgContoursStyled(model(100, 100), { tokens: sheetTokens('light'), relief: { href: 'data:,', extent, outline: [], hasHoles: false, highest: null, lowest: { x, y: 50, z: 1225.7 } } });
+    return /<text x="([\d.]+)"[^>]*font-size="8"([^>]*)>1225\.7<\/text>/.exec(svg)!;
+  };
+  it('stay inside the map frame beside its right edge, and right of the mark elsewhere', () => {
+    // The frame of a 100 by 100 map runs from 28 to 936 px, and the data from 42 to 922 px.
+    const mark = (x: number): number => 42 + (x / 100) * 880;
+    expect([Number(label(50)[1]), label(50)[2]!.includes('text-anchor')]).toEqual([mark(50) + 6, false]);
+    for (const x of [96, 98, 99.8, 100]) {
+      const [, at, attrs] = label(x);
+      const end = attrs!.includes('text-anchor="end"');
+      expect(Number(at)).toBeCloseTo(mark(x) + (end ? -6 : 6), 1);
+      expect(end ? Number(at) : Number(at) + 6 * 4.5).toBeLessThan(936);
+    }
+    expect(label(99.8)[2]).toContain('text-anchor="end"');
+  });
+});
+
 describe('svgSheetLayout', () => {
   it('keeps the size and positions of a sheet with room', () => {
     expect(svgSheetLayout({ mapW: 880, mapH: 400, margin: 28, legend: ['Contour'], title: ['Interval 1 m'] })).toEqual({

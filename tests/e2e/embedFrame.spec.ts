@@ -1,6 +1,7 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { isBenignPageError } from './pageErrors';
 
 /**
  * Framing policy for the viewer on a host that sends no `frame-ancestors`
@@ -110,4 +111,96 @@ test('a same-origin page that another site frames does not carry the viewer into
   } finally {
     await new Promise<void>((done) => (server ? server.close(() => done()) : done()));
   }
+});
+
+test.describe('the ready message waits for the renderer', () => {
+  const CAMERA = { type: 'jump-camera', camera: { position: [1, 2, 3], target: [0, 0, 0] } };
+  const VIEWER_CHUNK = /\/assets\/Viewer-[^/]+\.js(\?|$)|\/src\/render\/Viewer\.ts(\?|$)/;
+  const readyCount = (page: Page): Promise<number> =>
+    page.evaluate(() => (window as unknown as { __msgs: Array<{ type?: string }> }).__msgs.filter((m) => m?.type === 'ready').length);
+  /** Post a camera command to the viewer, then a sentinel, and wait until the viewer's window has had both. */
+  async function command(page: Page): Promise<void> {
+    const frame = page.frames().find((f) => f !== page.mainFrame())!;
+    const seen = frame.evaluate(() => new Promise<void>((done) => {
+      addEventListener('message', function on(e) { if (e.origin === location.origin && e.data === 'sentinel') { removeEventListener('message', on); done(); } });
+      (window as unknown as { __armed?: boolean }).__armed = true;
+    }));
+    await frame.waitForFunction(() => (window as unknown as { __armed?: boolean }).__armed === true);
+    await page.evaluate((camera) => {
+      const target = (document.getElementById('v') as HTMLIFrameElement).contentWindow!;
+      target.postMessage(camera, '*');
+      target.postMessage('sentinel', '*');
+    }, CAMERA);
+    await seen;
+  }
+  async function openHost(page: Page, baseURL: string | undefined): Promise<string[]> {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => { if (!isBenignPageError(e.message)) errors.push(e.message); });
+    await page.route(`${baseURL}/__frame-host.html`, (route) => route.fulfill({ contentType: 'text/html', body: HOST_PAGE('/?embed=1') }));
+    await page.goto('/__frame-host.html', { waitUntil: 'commit' });
+    return errors;
+  }
+
+  test('no ready and no error from an early command while the viewer loads, then one ready', async ({ page, baseURL }) => {
+    let release!: () => void;
+    const held = new Promise<void>((ok) => { release = ok; });
+    let asked = false;
+    await page.route(VIEWER_CHUNK, async (route) => { asked = true; await held; await route.continue(); });
+    const bridge = page.waitForResponse(/embedBridge/);
+    const errors = await openHost(page, baseURL);
+    await bridge;
+    await expect.poll(() => asked).toBe(true);
+    await command(page);
+    expect(await readyCount(page)).toBe(0);
+
+    release();
+    await expect.poll(() => readyCount(page), { timeout: 30_000 }).toBe(1);
+    await command(page);
+    expect(await readyCount(page)).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  test('no ready when the browser has no graphics backend', async ({ page, baseURL }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(Navigator.prototype, 'gpu', { value: undefined, configurable: true });
+      const real = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+        return kind.startsWith('webgl') ? null : (real as (...a: unknown[]) => unknown).call(this, kind, ...rest);
+      } as typeof real;
+    });
+    const failed = page.waitForEvent('console', (m) => m.text().includes('[embed] the viewer did not start'));
+    const errors = await openHost(page, baseURL);
+    await failed;
+    await command(page);
+    expect(await readyCount(page)).toBe(0);
+    expect(errors).toEqual([]);
+  });
+});
+
+test('jump-camera sets the stated projection and the Ortho button follows it', async ({ page, baseURL }) => {
+  await page.route(`${baseURL}/__frame-host.html`, (route) => route.fulfill({ contentType: 'text/html', body: HOST_PAGE('/?embed=1') }));
+  await page.goto('/__frame-host.html');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __msgs: Array<{ type?: string }> }).__msgs.map((m) => m?.type)), { timeout: 30_000 }).toContain('ready');
+  await page.evaluate(() => {
+    const points = Array.from({ length: 400 }, (_, i) => `${i % 20} ${Math.floor(i / 20)} ${(i % 7) / 7}`);
+    const text = `ply\nformat ascii 1.0\nelement vertex ${points.length}\nproperty float x\nproperty float y\nproperty float z\nend_header\n${points.join('\n')}\n`;
+    (document.getElementById('v') as HTMLIFrameElement).contentWindow!
+      .postMessage({ type: 'load-file', name: 'grid.ply', buffer: new TextEncoder().encode(text).buffer }, '*');
+  });
+  const viewer = page.frameLocator('#v');
+  await expect(viewer.locator('.olv-nav-panel-toggle')).toBeVisible({ timeout: 30_000 });
+  const jump = (projection?: string): Promise<void> => page.evaluate((stated) => {
+    (document.getElementById('v') as HTMLIFrameElement).contentWindow!
+      .postMessage({ type: 'jump-camera', camera: { position: [10, -30, 25], target: [10, 10, 0], ...(stated === undefined ? {} : { projection: stated }) } }, '*');
+  }, projection);
+  const ortho = viewer.locator('.olv-ortho-toggle');
+  await expect(ortho).toHaveAttribute('aria-pressed', 'false');
+  await jump('orthographic');
+  await expect(ortho).toHaveAttribute('aria-pressed', 'true');
+  await jump('perspective');
+  await expect(ortho).toHaveAttribute('aria-pressed', 'false');
+  await jump('orthographic');
+  await expect(ortho).toHaveAttribute('aria-pressed', 'true');
+  await jump();
+  await expect(ortho).toHaveAttribute('aria-pressed', 'false');
 });

@@ -16,7 +16,7 @@ import { MAP_SHEET_TEXT, type MapSheetKey } from '../src/i18n/deliverables/mapSh
 import { EXPORT_LANGUAGES } from '../src/i18n/languages';
 import { templateParams } from '../src/i18n/message';
 import { mapSheetWords } from '../src/export/localizeMapSheet';
-import type { ExportLocale } from '../src/i18n/exportLocale';
+import { ENGLISH, type ExportLocale } from '../src/i18n/exportLocale';
 import { supportWord } from '../src/export/sheetKit/sheetMeasurement';
 import { gradeMeasurement, type MeasurementTrustInput } from '../src/render/measure/measurementTrust';
 import {
@@ -35,11 +35,11 @@ import { CONTOUR_SHAPE_STYLES } from '../src/terrain/contour/contourShapeStyle';
 import { PURPOSE_META } from '../src/terrain/contourStudio/contourStudioPurpose';
 import { EVIDENCE_REGISTRY } from '../src/validation/evidenceRegistry';
 import { MAP_STATES, MEASUREMENTS, mapInput } from './helpers/mapSheetStates';
-import { BASIS_MATRIX } from './helpers/basisMatrix';
-import { LINKED, ZONE, layoutFaults, planFinding, seriesInput, textsOf, viewFinding, zoneEntry } from './helpers/reportSeriesStates';
+import { AREAS, BASIS_MATRIX, READ_FAULTS, UP_AXES } from './helpers/basisMatrix';
+import { GROUP, LINKED, ZONE, layoutFaults, mapInUnits, planFinding, seriesInput, textsOf, viewFinding, zoneEntry } from './helpers/reportSeriesStates';
 import { buildReportSeriesPdf } from '../src/render/measure/mapSheetSeriesPdf';
 import { REPORT_SERIES_TEXT, type ReportSeriesKey } from '../src/i18n/deliverables/reportSeries';
-import { analysedBasisLine, upAxisLine } from '../src/terrain/export/analysedBasis';
+import { analysedBasisLine, areaBasisLine, upAxisLine, type AnalysedBasis } from '../src/terrain/export/analysedBasis';
 
 const loadFont = async (n: string): Promise<Uint8Array> => new Uint8Array(await readFile(join(process.cwd(), 'src', 'export', 'sheetKit', 'fonts', n)));
 const FOREIGN: ExportLocale[] = EXPORT_LANGUAGES.filter((l) => l.id !== 'en').map((l) => ({ lang: l.id, numberStyle: l.numberStyle }));
@@ -105,6 +105,13 @@ describe('the map sheet in every export language', () => {
       }, 240_000);
     }
   }
+});
+
+describe('the index contour row of the legend', () => {
+  it('claims no label in any language, since some index contours have none', () => {
+    const rows = Object.values(MAP_SHEET_TEXT).filter((row) => row[0].startsWith('Index contour'));
+    expect(rows).toEqual([['Index contour', 'Curva maestra', 'Curva mestra', 'Courbe maîtresse', 'Zähllinie']]);
+  });
 });
 
 describe('what is never translated or renumbered', () => {
@@ -189,8 +196,7 @@ describe('the document', () => {
 /** A grid bearing with its true bearing and the angle between the norths: east, west and none. */
 const TRUE_NORTH_VALUES = [1.29, -1.29, 0].map((c) => `40.090 m · ${formatFramedBearing(0, 'grid', c)}`);
 /** Every form of the up axis line. */
-const UP_AXIS_LINES = (['z', 'y'] as const).flatMap((up) => (['detected', 'crs', 'specification'] as const)
-  .map((basis) => `Up axis: ${upAxisLine({ analysedPointCount: 1, declaredPointCount: 1, coverage: 'full', loadStride: null, upAxis: { up, basis } } as never)}`));
+const UP_AXIS_LINES = UP_AXES.map((upAxis) => `Up axis: ${upAxisLine({ analysedPointCount: 1, declaredPointCount: 1, coverage: 'full', loadStride: null, upAxis })}`);
 
 describe('the bearings and the up axis', () => {
   for (const locale of FOREIGN) it(`${locale.lang} has no English word`, () => {
@@ -218,6 +224,41 @@ describe('the bearings and the up axis', () => {
     expect(all).toContain('Hochachse: Z (aus den Metadaten:');
     expect(all).not.toMatch(/\btrue\b|from metadata|von Gitter$/);
     expect(all).toContain('Geogr. N 0,00° von Gitter-N');
+  }, 240_000);
+});
+
+describe('the basis of a run on an area or on several scans', () => {
+  const read: AnalysedBasis = { analysedPointCount: 1200, declaredPointCount: 90_000, coverage: 'sampled', loadStride: null };
+  const bases: Record<string, AnalysedBasis> = {
+    ...Object.fromEntries(Object.entries(AREAS).map(([name, area]) => [name, { ...read, area }])),
+    severalScans: { ...read, coverage: 'full', declaredPointCount: 1200, scanCount: 3 },
+    severalScansClipped: { ...read, scanCount: 3, clip: { kept: 1200, total: 5000, mode: 'keep-inside' } },
+  };
+  const provenance = (b: AnalysedBasis): NonNullable<MapSheetInput['provenance']> => ({ ...MAP_STATES.ready!.provenance!, analysedBasis: b, analysedBasisLine: analysedBasisLine(b) });
+  /** Names and the file reader's own words, which are copied. */
+  const bare = (s: string): string => READ_FAULTS.reduce((t, fault) => t.replaceAll(fault, ''), s).replace(/Area 1|Parcel 7/g, '');
+
+  it('in English is the line every export prints', () => {
+    const en = mapSheetWords();
+    for (const b of Object.values(bases)) expect(en.basis(analysedBasisLine(b), b.area)).toBe(`Analysed basis: ${analysedBasisLine(b)}`);
+    expect(areaBasisLine(AREAS.clipBox!)).toContain('inside the clip box between heights');
+  });
+
+  for (const locale of [ENGLISH, ...FOREIGN]) it(`${locale.lang} prints it whole on the map sheet and the report series`, async () => {
+    for (const [name, b] of Object.entries(bases)) {
+      const { ts, missed } = await drawn(mapInput({ ...MAP_STATES.ready, provenance: provenance(b), locale }));
+      const line = mapSheetWords(locale).basis(analysedBasisLine(b), b.area);
+      expect(missed, name).toEqual([]);
+      if (locale !== ENGLISH) expect(english(bare(line)), name).not.toMatch(ENGLISH_ONLY);
+      expect(ts.map((t) => t.text).join(' ').replace(/\s+/g, ' '), name).toContain(line.replace(/\s+/g, ' '));
+      expect(overlaps(ts), name).toEqual([]);
+      const lost: string[] = [];
+      const series = await textsOf(() => buildReportSeriesPdf(seriesInput([planFinding('a', 'Soft ground')], {
+        locale, methodPage: true, onUntranslated: (m) => lost.push(m), terrain: mapInput({ ...MAP_STATES.ready, provenance: provenance(b) }),
+      }), { loadFont }));
+      expect(lost, name).toEqual([]);
+      expect(series.ts.map((t) => t.text).join(' ').replace(/\s+/g, ' '), name).toContain(line.replace(/\s+/g, ' '));
+    }
   }, 240_000);
 });
 
@@ -266,7 +307,7 @@ describe('the sentences other modules write', () => {
     ...Object.values(MAP_STATES).flatMap((s) => (s.purpose ? purposeAppendixContent(s.purpose, mapInput(s), { hillshade: true, tint: false }).settings.flatMap(([k, v]) => [k, v]) : [])),
     // Every form of the basis line, a clipped run's included, as the sheet writes it.
     ...UP_AXIS_LINES,
-    ...BASIS_MATRIX.map((b) => `Analysed basis: ${analysedBasisLine(b)}`),
+    ...BASIS_MATRIX.flatMap((b) => [b, { ...b, scanCount: 3 }]).map((b) => `Analysed basis: ${analysedBasisLine(b)}`),
   ];
   for (const locale of FOREIGN) it(locale.lang, () => {
     const missed: string[] = [];
@@ -305,7 +346,7 @@ describe('the catalog', () => {
   it('a statement that denies or hedges still does in every language', () => {
     const denies = [/\b(no|sin|ni|denegada)\b/i, /\b(não|sem|nem|NÃO|recusada)\b/i, /\b(pas|ni|aucune|non|PAS|refusé)\b/, /\b(keine|nicht|KEINE|NICHT|verweigert|unter)\b/i];
     const below = [/por debajo|\bno\b|sin/, /abaixo|não|sem/i, /sous|pas|non/, /unter|nicht|keine/];
-    const rowsOf: MapSheetKey[] = ['ready', 'preview', 'evValidated', 'evGeometry', 'evRefused', 'valDisclaimer', 'valCross', 'valNone', 'valRefused', 'psSurvey', 'bSubOf', 'bPointsOf', 'bPoints', 'bPointsOfClip', 'bPointsClip', 'accNotOnSample', 'vUnverified', 'vertUnverified', 'notGeoref', 'vWithheld', 'noteUnit', 'rGeographic', 'rVertical', 'rScale', 'rCross'];
+    const rowsOf: MapSheetKey[] = ['ready', 'preview', 'evValidated', 'evGeometry', 'evRefused', 'valDisclaimer', 'valCross', 'valNone', 'valRefused', 'psSurvey', 'bSubOf', 'bPointsOf', 'bPoints', 'bPointsOfClip', 'bPointsClip', 'bPointsOfScans', 'bPointsScans', 'bPointsOfScansClip', 'bPointsScansClip', 'aNotClaimed', 'accNotOnSample', 'vUnverified', 'vertUnverified', 'notGeoref', 'vWithheld', 'noteUnit', 'rGeographic', 'rVertical', 'rScale', 'rCross'];
     for (const k of rowsOf) MAP_SHEET_TEXT[k].slice(1).forEach((t, i) => {
       expect(denies[i]!.test(t) || below[i]!.test(t) || /ungeprüft|zurückgehalten/.test(t), `${k}: ${t}`).toBe(true);
     });
@@ -343,8 +384,11 @@ describe('a report series in every export language', () => {
   const entries = () => [
     planFinding('a', 'Scour at outlet 1.5', { note: 'Qz wy qx. '.repeat(600), measurement: LINKED, position: [412030, 4501030, 110.5], dates, ...issue('critical', 'resolved'), recordedOn: { basis: 'differs', fileName: 'Q8', sha256: 'ab'.repeat(32), elevation: 33.5 }, measuredOn: { basis: 'unconfirmed' } }),
     planFinding('b', 'Soft ground', { type: 'warning', issue: null, note: null, at: [60, 34], measurement: LINKED, recordedOn: SAME, measuredOn: SAME }, 40),
-    viewFinding('c', 'Fence', { type: 'note', issue: null, note: '岸' }, { otherDisplay: 'Q7' }),
-    viewFinding('d', 'Gate', { ...issue('low', 'open'), note: null }, { projection: 'parallel', picture: async (w, h) => ({ ...(await (await import('./helpers/reportSeriesStates')).picture(w, h)), mark: null }) }),
+    viewFinding('c', 'Fence', { type: 'note', issue: null, note: '岸' }, { otherDisplay: { name: 'Q7', place: [1, 2] } }),
+    viewFinding('d', 'Gate', { ...issue('low', 'open'), note: null }, { projection: 'parallel', otherDisplay: { name: 'Q6', place: null }, picture: async (w, h) => ({ ...(await (await import('./helpers/reportSeriesStates')).picture(w, h)), mark: null }) }),
+    planFinding('g', 'Slope 3', { type: 'note', issue: null, note: null, group: GROUP }),
+    planFinding('h', 'Slope 4', { type: 'note', issue: null, note: null, group: { ...GROUP, box: null, maxResidual: null } }),
+    viewFinding('i', 'Slope 5', { type: 'note', issue: null, note: null, group: { ...GROUP, box: null, maxResidual: null, zUnit: null } }),
     zoneEntry('e', 'Road', { ...ZONE, complete: false }),
     zoneEntry('f', 'Road', { ...ZONE, measuredOnly: { count: 0, min: null, max: null, mean: null } } as never),
   ];
@@ -367,8 +411,30 @@ describe('a report series in every export language', () => {
         .filter((p) => /[a-z]{3}\s+[a-z]/.test(p) && !row[column]!.toLowerCase().includes(p) && running.includes(` ${p} `)));
       expect([...bad, ...left, ...layoutFaults(ts)]).toEqual([]);
       const all = ts.map((t) => t.text).join(' ').replace(/\s+/g, ' ');
-      for (const k of ['subPlan', 'subZone', 'subPerspective', 'subParallel', 'viewNotScaled', 'viewEvidence', 'zoneRule', 'zonePast', 'zonePartial', 'viewPart', 'viewHidden', 'markOutside', 'noGround', 'charactersLost', 'sourceNoSha', 'sourceUnnamed', 'sourceSame'] as const) expect(all, k).toContain(REPORT_SERIES_TEXT[k][column]);
+      for (const k of ['subPlan', 'subZone', 'subPerspective', 'subParallel', 'viewNotScaled', 'viewEvidence', 'zoneRule', 'zonePast', 'zonePartial', 'viewPart', 'viewHidden', 'markOutside', 'noGround', 'charactersLost', 'sourceNoSha', 'sourceUnnamed', 'sourceSame', 'kGroup', 'kExtent', 'groupKey', 'groupOneCell', 'groupOtherGrid', 'residualNone', 'residualNoUnit'] as const) expect(all, k).toContain(REPORT_SERIES_TEXT[k][column]);
     }, 240_000);
+  }
+
+  for (const locale of [ENGLISH, ...FOREIGN]) for (const [foot, linearUnit] of [['US ft', 'us-survey-foot'], ['ft', 'foot']] as const) {
+    it(`${locale.lang} names every length and height of a scan in feet "${foot}"`, async () => {
+      const missed: string[] = [];
+      const { ts, result } = await textsOf(() => buildReportSeriesPdf(seriesInput([
+        planFinding('g', 'Slope 3', { type: 'note', issue: null, note: null, group: { ...GROUP, zUnit: foot } }),
+        zoneEntry('e', 'Road', { ...ZONE, units: foot }),
+        viewFinding('d', 'Gate', { type: 'note', issue: null, note: null }),
+      ], {
+        locale, methodPage: true, onUntranslated: (m) => missed.push(m), unitToMetres: 0.3048,
+        terrain: mapInUnits(linearUnit, 'ft'), scan: { ...seriesInput([]).scan, unit: foot, verticalUnit: foot },
+      }), { loadFont }));
+      expect(result.state === 'ready' ? '' : result.detail).toBe('');
+      expect(missed).toEqual([]);
+      const pages = [...new Set(ts.map((t) => t.page))].map((p) => ts.filter((t) => t.page === p));
+      expect(pages).toHaveLength(4);
+      for (const page of pages) expect(new Set(page.map((t) => t.text).join(' ').match(/(?:US )?(?<!\p{L})ft(?!\p{L})/gu))).toEqual(new Set([foot]));
+      // The two maps have a scale bar, whose unit stands alone.
+      for (const page of pages.slice(0, 2)) expect(page.map((t) => t.text)).toContain(foot);
+      expect(layoutFaults(ts)).toEqual([]);
+    }, 120_000);
   }
 
   const keys = Object.keys(REPORT_SERIES_TEXT) as ReportSeriesKey[];
@@ -380,7 +446,7 @@ describe('a report series in every export language', () => {
   });
   it('still denies in every language what the English denies', () => {
     const denies = [/\b(no|sin|ninguna|faltan)\b/i, /\b(não|sem|nenhum|nenhuma|faltam)\b/i, /\b(pas|aucune?|ne|non|sans|manquent)\b/i, /\b(kein|keinen?|nicht|fehlen|ohne)\b/i];
-    for (const k of ['subPerspective', 'subParallel', 'kMissing', 'noHeights', 'zoneRule', 'zonePast', 'zonePartial', 'pointsUnknown', 'viewNotScaled', 'viewEvidence', 'viewPart', 'viewHidden', 'noGround', 'scaleException', 'sourceUnconfirmed', 'sourceUnnamed', 'sourceNoSha', 'charactersLost'] as const) {
+    for (const k of ['subPerspective', 'subParallel', 'kMissing', 'viewDisplay', 'viewDisplayPlace', 'noHeights', 'zoneRule', 'zonePast', 'zonePartial', 'pointsUnknown', 'viewNotScaled', 'viewEvidence', 'viewPart', 'viewHidden', 'noGround', 'scaleException', 'sourceUnconfirmed', 'sourceUnnamed', 'sourceNoSha', 'charactersLost', 'groupOneCell', 'groupOtherGrid', 'residualNone', 'residualNoUnit'] as const) {
       REPORT_SERIES_TEXT[k].slice(1).forEach((t, i) => expect(t, k).toMatch(denies[i]!));
     }
   });

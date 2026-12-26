@@ -14,7 +14,10 @@
 
 import { openConfirmChoice, type ConfirmChoice, type ConfirmOptions } from '../ui/Modal';
 import { describeDiscardableWork, hasDiscardableWork, type DiscardableWork } from './closeScanGuard';
+import { ATTACHED_FILES_NOTE } from './attachedFiles';
+import { memoryCopyLine } from './memoryCopies';
 import { keepClassEditsLine } from './classEditLayers';
+import type { HeldLoss } from './pendingSessionRestore';
 import { classChangesLeftOutLine, classChangesLeftOutOfLastSave } from './session/classChanges';
 
 /** What is replacing the work: a scan opened over the current one, or a session file imported. */
@@ -29,6 +32,16 @@ export interface ReplaceRequest {
    * is less than the whole scene (a stream replaced while static layers stay).
    */
   readonly scope?: (work: DiscardableWork) => DiscardableWork;
+  /** The work is that of a session waiting for its scan, so no session can be saved and the question is about that session. */
+  readonly noSave?: boolean;
+  /** With `noSave`: the counts are the edits made to the waiting session, which its file does not hold. */
+  readonly editsOnly?: boolean;
+  /** The import takes the place of this session, which waits for its scan with edits. The question is about it alone, whatever is in the viewer. */
+  readonly waiting?: string;
+  /** Work of an earlier session, waiting for scans that are not open, that the import leaves out. */
+  readonly held?: HeldLoss | null;
+  /** With `held`: no scan is open, so a session cannot carry that work. */
+  readonly noScan?: boolean;
 }
 
 /** `none`: nothing at risk, no question asked. `replace`: go ahead and discard. `cancel`: change nothing. */
@@ -38,8 +51,8 @@ export interface ReplaceGuardDeps {
   work(): DiscardableWork;
   /** Download the session file. Resolves true only once a file was written. */
   saveSession?(): Promise<boolean>;
-  /** Keep the current work in the recovery journal. Resolves true once it is stored. */
-  snapshot?(): Promise<boolean>;
+  /** Keep the current work in the recovery journal, with `held` also the work that waits for other scans. Resolves true once it is stored. */
+  snapshot?(held: boolean): Promise<boolean>;
   /** Tell the user something (save failed, snapshot kept). */
   notify?(message: string): void;
   /** The shared confirm dialog; replaceable in tests. */
@@ -58,13 +71,41 @@ export function workAtRisk(work: DiscardableWork, kind: ReplaceRequest['kind']):
 
 /** Whether the request would discard anything. */
 export function wouldLoseWork(work: DiscardableWork, req: ReplaceRequest): boolean {
-  return !req.identical && hasDiscardableWork(requestedWork(work, req));
+  return !!req.held || (!req.identical && hasDiscardableWork(requestedWork(work, req)));
 }
 
 /** The work at risk for `req`, narrowed by its scope when it has one. */
 function requestedWork(work: DiscardableWork, req: ReplaceRequest): DiscardableWork {
   const atRisk = workAtRisk(work, req.kind);
   return req.scope ? req.scope(atRisk) : atRisk;
+}
+
+/** The question about a session that waits for its scan: about its work, or with `editsOnly` about the edits made to it. */
+function waitingSessionQuestion(req: ReplaceRequest, what: string): ConfirmOptions {
+  if (req.editsOnly) return {
+    title: 'Discard the edits to the waiting session?',
+    message: `Opening ${req.name} discards the edits made to the session that waits for its scan: ${what}.\nThis cannot be undone from the viewer.`,
+    confirmLabel: 'Discard edits',
+    confirmTip: 'Discard the edits and open the scan.',
+    cancelLabel: 'Cancel',
+    cancelTip: 'Keep the waiting session and its edits.',
+    risk: true,
+  };
+  return {
+    title: 'Replace the waiting session?',
+    message: `${req.kind === 'scan' ? `Opening ${req.name} clears` : `Importing ${req.name} replaces`} the session that waits for its scan: ${what}.\nThe file it came from keeps the work it holds, without edits made since.`,
+    confirmLabel: 'Replace',
+    confirmTip: 'Clear the waiting session and continue.',
+    cancelLabel: 'Cancel',
+    cancelTip: 'Keep the waiting session as it is.',
+    risk: true,
+  };
+}
+
+/** The held work an import leaves out, as one phrase. */
+function describeHeld(h: HeldLoss): string {
+  const what = describeDiscardableWork({ ...h, classEdits: false, results: 0 });
+  return h.names.length > 0 ? `${what} waiting for ${h.names.map((n) => `“${n}”`).join(' and ')}` : `${what} waiting for a scan that is not open`;
 }
 
 let pending: Promise<ReplaceOutcome> | null = null;
@@ -76,21 +117,47 @@ let pending: Promise<ReplaceOutcome> | null = null;
 export function requestReplace(req: ReplaceRequest, deps: ReplaceGuardDeps): Promise<ReplaceOutcome> {
   if (pending) return Promise.resolve('cancel');
   const run = async (): Promise<ReplaceOutcome> => {
+    if (req.waiting !== undefined) {
+      const answer = await (deps.confirm ?? openConfirmChoice)({
+        title: 'Replace the waiting session?',
+        message: `Importing ${req.name} replaces “${req.waiting}”, which waits for its scan with your edits.\nThis cannot be undone from the viewer.`,
+        confirmLabel: 'Replace',
+        confirmTip: 'Discard the waiting session and its edits, and continue.',
+        cancelLabel: 'Cancel',
+        cancelTip: 'Keep the waiting session and its edits.',
+        risk: true,
+      });
+      return answer === 'cancel' ? 'cancel' : 'replace';
+    }
     const work = requestedWork(deps.work(), req);
     if (!wouldLoseWork(deps.work(), req)) return 'none';
-    const storable = work.measurements > 0 || work.annotations > 0 || work.views > 0 || work.classEdits;
+    const inScene = !req.identical && hasDiscardableWork(work);
+    const keep = async (): Promise<void> => {
+      let kept = false;
+      try { kept = (await deps.snapshot?.(!!req.held)) === true; } catch { kept = false; }
+      if (kept) deps.notify?.(`The replaced work is kept for recovery in this browser${work.attachedFiles ? ', without its attached files' : ''}.`);
+    };
+    if (req.noSave && inScene) {
+      const q = waitingSessionQuestion(req, describeDiscardableWork(work));
+      if ((await (deps.confirm ?? openConfirmChoice)(req.held ? { ...q, message: `${q.message}\nIt also replaces ${describeHeld(req.held)}.` } : q)) === 'cancel') return 'cancel';
+      if (req.held) await keep();
+      return 'replace';
+    }
+    const storable = !req.noSave && ((!!req.held && !req.noScan) || work.measurements > 0 || work.annotations > 0 || work.views > 0 || work.classEdits);
     const save = storable ? deps.saveSession : undefined;
-    const what = describeDiscardableWork(work);
+    const what = [inScene ? `${describeDiscardableWork(work)}${req.kind === 'import' ? ' in the viewer' : ''}` : '', req.held ? describeHeld(req.held) : ''].filter(Boolean).join(', and ');
     const lines = [
       req.kind === 'scan'
         ? `Opening ${req.name} replaces the open scan and discards ${what}.`
-        : `Importing ${req.name} replaces ${what} in the viewer.`,
+        : `Importing ${req.name} replaces ${what}.`,
     ];
     const counted = work.measurements > 0 || work.annotations > 0 || work.views > 0;
     if (!save) lines.push('This cannot be undone from the viewer.');
     else if (!work.classEdits) lines.push('Save the current session first to keep it.');
     else if (counted) lines.push('Save the current session first to keep the measurements, annotations and views.');
+    if (save && work.attachedFiles) lines.push(ATTACHED_FILES_NOTE);
     if (work.classEdits) lines.push(keepClassEditsLine(work.classEditLayers ?? []));
+    if (work.memoryCopy && req.kind === 'scan') lines.push(memoryCopyLine(work.memoryCopy));
     const choice = await (deps.confirm ?? openConfirmChoice)({
       title: req.kind === 'scan' ? 'Replace the open scan?' : 'Replace the current work?',
       message: lines.join('\n'),
@@ -115,11 +182,11 @@ export function requestReplace(req: ReplaceRequest, deps: ReplaceGuardDeps): Pro
         deps.notify?.(classChangesLeftOutLine(leftOut));
         return 'cancel';
       }
+      // The saved file holds no work that waits for a scan that is not open.
+      if (req.held && req.noScan) await keep();
       return 'replace';
     }
-    let kept = false;
-    try { kept = (await deps.snapshot?.()) === true; } catch { kept = false; }
-    if (kept) deps.notify?.('The replaced work is kept for recovery in this browser.');
+    await keep();
     return 'replace';
   };
   pending = run().finally(() => { pending = null; });

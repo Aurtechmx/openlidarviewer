@@ -70,6 +70,33 @@ New in this build:
   files are covered by unit tests, including a round trip from creating a
   package to reopening it.
 
+The tools below are covered by unit tests and by a browser test on small scans
+and made files. These tests check behaviour and figures on known input, not
+accuracy on a survey:
+
+| Tool | Unit tests (`tests/`) | Browser test (`tests/e2e/`) |
+| --- | --- | --- |
+| Inspect terrain, with Height steps | `terrainInspectionGroups.test.ts` | `terrainInspection.spec.ts` |
+| Analyse by boundary | `boundaryAnalysis.test.ts` | `boundaryAnalysis.spec.ts` |
+| Tile index (`.vpc`) | `vpcTiles.test.ts` | `tileIndex.spec.ts` |
+| Remote image layer, drawing in windows | `imageTileView.test.ts` | `imageLayerWindows.spec.ts` |
+| Line of sight | `profileSightline.test.ts` | `profileSightline.spec.ts` |
+| Find surveys for this area, with the drawing | `surveyAreaSearch.test.ts`, `surveyDrawing.test.ts` | `surveyAreaSearch.spec.ts` |
+| Open reference terrain, Save difference | `referenceComparison.test.ts`, `exportReferenceDifference.test.ts` (raster read by GDAL) | `referenceTerrain.spec.ts` |
+| Report series | `reportSeriesWiring.test.ts` | `reportSeries.spec.ts` |
+| Repeat analysis | `repeatAnalysis.test.ts` | `repeatAnalysis.spec.ts` |
+| Checkpoints from LandXML | `landXmlCheckpoints.test.ts` | `surveyPoints.spec.ts` |
+| Review on scan | `checkpointReview.test.ts` | `checkpointReview.spec.ts` |
+| Terrain replay in a package | `packageReplay.test.ts`, `replayInputs.test.ts` | `packageReplay.spec.ts` |
+| Open editable copy | `editableClipCopy.test.ts` | `editableClipCopy.spec.ts` |
+| Read from the file | `profileFileRead.test.ts` | `profileFileRead.spec.ts` |
+| Station returns | `profileStationReads.test.ts` | `profileStationReturns.spec.ts` |
+| Extra Bytes in the Inspect card | `pointFieldRead.test.ts` | `inspectExtraBytes.spec.ts` |
+| Retry missing tiles | `streamingPanelRetry.test.ts`, `streamingHierarchyPageReads.test.ts` | `streamingRecovery.spec.ts` |
+| Information loss, Stop on information loss | `lossPreflight.test.ts`, `batchConverterLosses.test.ts` | `lossPreflight.spec.ts` |
+| Leave out classified noise | `noiseFreeSurface.test.ts` | `analysePanel.spec.ts` |
+| Views with layer colours and clip box | `savedViewLayerColours.test.ts` | `savedViewLayerColours.spec.ts`, `restoredViewAndBox.spec.ts` |
+
 ## Evidence levels
 
 The [claim register](../validation/claim-register.yaml) holds 41 claims, 23 of
@@ -95,10 +122,17 @@ figures are in [cross-implementation.md](../validation/cross-implementation.md).
   validation. Terrain Access is not validated as a safety or trafficability
   result.
 - Review packages, attachments, the image layer and the comparison section are
-  covered by unit tests. Two browser tests cover a package with a note and its
-  scan, created and opened in a fresh page, and a GeoTIFF dropped on a scan.
-  Attachments and the comparison section have no browser test, and the
-  comparison section was not exercised on a real survey from two dates.
+  covered by unit tests. Browser tests cover a package created and opened in a
+  fresh page, over plain HTTP as well, its saved views and clip box, checkpoint
+  results and terrain replay in a package, and GeoTIFF images dropped on a scan,
+  drawn in windows and opened from a web address. Attachments and the comparison
+  section have no browser test, and the comparison section was not exercised on
+  a real survey from two dates.
+- Read from the file was not tried on a large real scan or on a scan from a
+  remote address. Line of sight was not compared with observations, and the
+  height step search was tested on made grids only.
+- The colours of the canopy height tile, the 16-bit alpha of an image layer and
+  the lens of a restored view are covered by unit tests, not by a browser test.
 - The GeoTIFF reader is tested on images built by its tests in each supported
   layout. No aerial orthomosaic is part of the tests.
 - Touch gestures were not exercised on a real device. CI drives them as
@@ -106,9 +140,10 @@ figures are in [cross-implementation.md](../validation/cross-implementation.md).
 - Registration has no user-facing tool and is not validated.
 - Analyses on a sampled or partly resident source were not validated against the
   full file.
-- Native Windows and physical phones and tablets were not part of this build's
-  checks. Speed and memory figures come from one machine and do not apply to
-  other hardware.
+- On Windows, CI runs the type check, lints, a third of the unit tests and a
+  startup test in Chromium, not the full browser suite. Physical phones and
+  tablets were not part of this build's checks. Speed and memory figures come
+  from one machine and do not apply to other hardware.
 
 [KNOWN_LIMITATIONS_v0.7.3-alpha.1.md](KNOWN_LIMITATIONS_v0.7.3-alpha.1.md) lists
 what the measured values do not show and what this release does not do, and

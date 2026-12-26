@@ -25,6 +25,9 @@
  * unit-testable without a Viewer or a panel.
  */
 
+// The way to edit the classes of a streamed scan, wired with the legend.
+export { editableCopyHost, openUnsavedCopy, unsavedCopySaveNote, watchEditableCopy } from './editableCopyHost';
+export { attachedFileCount, attachedFilesSaveNote } from './attachedFiles';
 import { classesHandEdited, classificationDiffersFromSource, type ClassOriginFacts } from '../export/fullResClassGuard';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import { countClasses } from '../render/class/classHistogram';
@@ -438,4 +441,27 @@ export function noteFrameChangeOnPanel(panel: StaleNoticePanel | null | undefine
   if (!panel) return;
   const run = panel.resultRef();
   panel.setStaleNotice(!run || heldRunRead(run, ids) ? message : FRESHNESS_STANDING.frame, 'frame');
+}
+
+/** The legend {@link seedStreamLegend} fills. */
+export interface StreamLegend {
+  getVisibility(): { hiddenCodes(): number[] };
+  setClasses(counts: Map<number, number>, sample?: ClassCountSample, pointFormat?: number): void;
+  setStreamingMode(on: boolean): void;
+  hasClasses(): boolean;
+  show(): void;
+  applyFilter(hidden: readonly number[]): void;
+}
+
+/**
+ * Fill the legend from the first node of a stream that reports classes. The
+ * classes hidden before it, by a restored view, stay hidden. A COPC declares
+ * its point format.
+ */
+export function seedStreamLegend(legend: StreamLegend, counts: Map<number, number>, pointFormat: number | undefined): void {
+  const hidden = legend.getVisibility().hiddenCodes();
+  legend.setClasses(counts, undefined, pointFormat);
+  legend.setStreamingMode(true); // `setClasses` turns it off
+  if (legend.hasClasses()) legend.show();
+  if (hidden.length > 0) legend.applyFilter(hidden);
 }

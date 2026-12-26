@@ -12,6 +12,7 @@ import { createTerrainAnalysisRunner } from '../src/app/terrainAnalysisRunner';
 import { heldZoneSummary } from '../src/app/heldZoneSummary';
 import { zoneSummaryOffer } from '../src/app/zoneSummaryRecord';
 import { checkReceiptText } from '../src/app/areaReceiptCheck';
+import { MAX_AREA_ESTIMATOR_POINTS } from '../src/io/copc/copcAreaReader';
 import { areaRunOf } from '../src/terrain/export/areaRunFacts';
 import { areaReceiptBytes, buildAreaReceipt, parseAreaReceipt } from '../src/terrain/export/areaReceipt';
 import { sha256Hex } from '../src/terrain/export/sha256';
@@ -32,7 +33,7 @@ const UTM = { kind: 'projected', name: 'UTM 13N', epsg: 32613, linearUnitToMetre
 const FILE = new File([boundaryText(POLYGON, 32613)], 'pad.geojson');
 const quiet = (): void => {};
 
-async function app() {
+async function app(o: { ownGrid?: boolean } = {}) {
   analysePanelDom();
   const cloud = await StreamingPointCloud.open(new ArrayBufferRangeSource((await buildStockpileCopc()).buffer), 's.copc.laz');
   const frame = { revision: 0, facts: UTM as object };
@@ -53,8 +54,8 @@ async function app() {
     flowPulseInput: () => held.result && { result: held.result, crsName: 'EPSG:32613', resolvedUnitToMetres: 1, verticalUnitToMetres: 1 },
   };
   const runner = createTerrainAnalysisRunner({ getViewer: () => viewer as never, getAnalysePanel: () => panel as never, getActiveId: () => 's', crsService: crs });
-  // A 2 m grid keeps each run short; the receipt records the settings the run used.
-  const quick = {
+  // A 2 m grid keeps each run short; `ownGrid` keeps the app's, whose margin a receipt check holds to its cells.
+  const quick = o.ownGrid ? runner : {
     ...runner,
     runArea: (a: Parameters<typeof runner.runArea>[0]) => {
       const coreParams = { ...a.coreParams, cellSizeM: 2 };
@@ -118,6 +119,15 @@ describe('the preview', () => {
     expect(Object.fromEntries(d.facts)['Estimated read']).toMatch(/^At least /);
   });
 
+  it('warns when the nodes to read hold more points than one run takes, and not at the limit', async () => {
+    const a = await app();
+    const plan = planImportedArea(readBoundary(boundaryText(POLYGON, 32613)), a.shell.getViewer(), a.shell.crsService) as AreaPlan;
+    const [first] = a.cloud.octree.nodes();
+    const of = (pointCount: number) => describeBoundaryPlan({ ...plan, cloud: { source: a.cloud.source, octree: { isComplete: true, nodes: () => [{ record: { ...first!.record, pointCount } }] } } as never }, a.shell.crsService.context());
+    expect(of(MAX_AREA_ESTIMATOR_POINTS)).toMatchObject({ refusal: null, caution: null });
+    expect(of(5_520_837)).toMatchObject({ refusal: null, caution: 'One run takes at most 2,000,000 points inside the boundary and its margin. The nodes to read hold 5,520,837, so the run may be refused.' });
+  });
+
   it('names the height unit', () => {
     const of = (o: object): string => heightUnit(spatialContextFrom({ ...UTM, ...o } as never));
     expect(of({})).toBe('m');
@@ -152,7 +162,7 @@ describe('a run', { timeout: TERRAIN_RUN_TIMEOUT_MS }, () => {
   beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(quiet); });
 
   it('summarises the cells whose centre is inside, and the receipt it names repeats the area', async () => {
-    const a = await app();
+    const a = await app({ ownGrid: true });
     const lines: string[] = [];
     const r = ready(await a.run(undefined, undefined, (t) => lines.push(t)));
     const dtm = a.held.result!.dtm;

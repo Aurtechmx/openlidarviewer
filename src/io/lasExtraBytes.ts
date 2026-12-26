@@ -34,12 +34,14 @@ const MIN_AT = 64;
 const MAX_AT = 88;
 const NO_DATA_AT = 40;
 /** Bytes of one value for data types 1 to 10 (LAS 1.4 R15 Table 25). */
-const TYPE_WIDTH = [0, 1, 1, 2, 2, 4, 4, 8, 8, 4, 8];
+export const TYPE_WIDTH: readonly number[] = [0, 1, 1, 2, 2, 4, 4, 8, 8, 4, 8];
 
 type Kind = 'unsigned' | 'signed' | 'float';
-const kindOf = (t: number): Kind => (t === 9 || t === 10 ? 'float' : t % 2 === 1 ? 'unsigned' : 'signed');
+/** Whether data type 1 to 10 is an unsigned integer, a signed integer or a float. */
+export const kindOf = (t: number): Kind => (t === 9 || t === 10 ? 'float' : t % 2 === 1 ? 'unsigned' : 'signed');
 
-function readValue(dv: DataView, at: number, t: number): number | bigint {
+/** One stored value of data type `t` (1 to 10) at byte `at`. */
+export function readValue(dv: DataView, at: number, t: number): number | bigint {
   switch (t) {
     case 1: return dv.getUint8(at);
     case 2: return dv.getInt8(at);
@@ -55,7 +57,7 @@ function readValue(dv: DataView, at: number, t: number): number | bigint {
 }
 
 /** An `anytype` slot of the descriptor: uint64, int64 or double by the column's kind. */
-function readSlot(dv: DataView, at: number, kind: Kind): number | bigint {
+export function readSlot(dv: DataView, at: number, kind: Kind): number | bigint {
   return kind === 'float' ? dv.getFloat64(at, true) : kind === 'unsigned' ? dv.getBigUint64(at, true) : dv.getBigInt64(at, true);
 }
 

@@ -23,6 +23,7 @@ import { GDAL_PYTHON, gdalPythonEnv, requireGdalTools } from './helpers/requireG
 import { GEOKEY, readGeoTiff } from './helpers/geoTiffReader';
 import { buildNyPackages, readmeSurfaceDigest } from './helpers/nyDemPackages';
 import { fileOf } from './helpers/elevationTiff';
+import { geoidPackage } from './helpers/geoidPackage';
 import { readBack, roundTripPackages } from './helpers/referenceRoundTrip';
 import { importReferenceGrid, probeReferenceGrid, type ReferenceGrid, type ReferenceImportOptions } from '../src/io/referenceGrid';
 import { compareProjectedDefinitions } from '../src/io/esriPrj';
@@ -30,7 +31,7 @@ import { projectedWktCodes, wktForEpsg } from '../src/io/epsgWkt';
 import { comparisonIssues, compareWithReference, type CurrentGrid } from '../src/terrain/change/referenceComparison';
 import { readAsciiGrid } from '../src/io/asciiGridRead';
 
-const HAVE = requireGdalTools(['gdalinfo', 'gdallocationinfo', 'projinfo', 'python3 osgeo.gdal + numpy']);
+const HAVE = requireGdalTools(['gdalinfo', 'gdalsrsinfo', 'gdallocationinfo', 'projinfo', 'python3 osgeo.gdal + numpy']);
 const PACKAGES = buildNyPackages();
 const dir = mkdtempSync(join(tmpdir(), 'olv-dem-gdal-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -78,6 +79,31 @@ describe.skipIf(!HAVE)('gdalinfo reads what the package states', () => {
         expect(wktEpsg(wkt, 'VERTCRS')).toBe(product === 'chm' ? null : pkg.verticalEpsg);
       });
     }
+  }
+});
+
+describe.skipIf(!HAVE)('a geoid model in the vertical name', () => {
+  const feet = 1200 / 3937;
+  for (const [epsg, unit, unitName, label] of [[5703, 1, 'metre', 'NAVD88 height'], [6360, feet, 'US survey foot', 'NAVD88 height (ftUS)']] as const) {
+    it(`EPSG:${epsg}: GDAL reads the codes and unit of the export without it, from the .tif and the .prj`, () => {
+      const read = (folder: string, verticalDatum: string): string[] => {
+        const files = geoidPackage({ verticalEpsg: epsg, verticalDatum }, unit);
+        return ['terrain-dtm.tif', 'terrain-dtm.asc'].map((name) => {
+          for (const n of [name, 'terrain-dtm.prj']) writeFileSync(join(dir, `${folder}-${n}`), files.get(n)!);
+          const info = gdalinfo(join(dir, `${folder}-${name}`));
+          if (name.endsWith('.tif')) expect(info.bands[0].unit).toBe(unitName);
+          const { wkt } = info.coordinateSystem!;
+          const unitOf = /LENGTHUNIT\["([^"]+)"/.exec(wkt.slice(wkt.indexOf('VERTCRS[')))![1];
+          expect([wktEpsg(wkt, 'PROJCRS'), wktEpsg(wkt, 'VERTCRS'), unitOf], name).toEqual([32610, epsg, unitName]);
+          return execFileSync('gdalsrsinfo', ['-o', 'wkt2', join(dir, `${folder}-terrain-dtm.prj`)], { encoding: 'utf8' });
+        });
+      };
+      expect(read(`plain${epsg}`, label).join()).not.toMatch(/geoid ?12b/i);
+      for (const wkt of read(`geoid${epsg}`, `${label} - Geoid12B`)) {
+        expect(wkt).toMatch(/geoid ?12b/i);
+        expect([wktEpsg(wkt, 'PROJCRS'), wktEpsg(wkt, 'VERTCRS')]).toEqual([32610, epsg]);
+      }
+    });
   }
 });
 

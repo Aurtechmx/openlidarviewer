@@ -76,7 +76,7 @@ interface Harness {
     applyFilter: ReturnType<typeof vi.fn>;
     hidden: number[];
   };
-  clipPanel: { setVisible: ReturnType<typeof vi.fn>; setState: ReturnType<typeof vi.fn> };
+  clipPanel: { setVisible: ReturnType<typeof vi.fn>; setState: ReturnType<typeof vi.fn>; clear: ReturnType<typeof vi.fn> };
   /** The saved views the fake bookmark service holds. */
   views: StoredView[];
   /** The shell-side filter windows the coordinator reads and writes back. */
@@ -99,6 +99,8 @@ function harness(
     clouds?: string[];
     layerClouds?: Record<string, PointCloud>;
     clip?: ClipBox | null;
+    /** The box the panel keeps while the clip is off. */
+    turnedOff?: ClipBox | null;
     hiddenCodes?: number[];
     filters?: { elevation: [number, number] | null; intensity: [number, number] | null };
     /** Record in `order` when the camera and the clip box are read again. */
@@ -165,7 +167,7 @@ function harness(
       hiddenCodes: () => classLegend.hidden,
     }),
   };
-  const clipPanel = { setVisible: vi.fn(), setState: vi.fn() };
+  const clipPanel = { setVisible: vi.fn(), setState: vi.fn(), clear: vi.fn(), turnedOff: opts.turnedOff ?? null };
   const views: StoredView[] = [];
   const filters = opts.filters ?? { elevation: null, intensity: null };
 
@@ -263,6 +265,69 @@ describe('capture — what a session and a saved view both record', () => {
   it('records a clip the viewer holds, and nothing when it holds none', () => {
     expect(harness({ clip: CLIP }).coordinator.capture().clip).toBe(CLIP);
     expect(harness({ clip: null }).coordinator.capture().clip).toBeUndefined();
+  });
+});
+
+describe('a clip box that is off and kept in the panel', () => {
+  const OFF: ClipBox = { ...CLIP, enabled: false };
+
+  it('is in the session, which then does not state the clip as clear', () => {
+    const got = harness({ turnedOff: OFF }).coordinator.capture();
+    expect(got.clip).toEqual(OFF);
+    expect(got.display!.cleared).not.toContain('clip');
+  });
+
+  it('is not in the session with no scan open, nor beside a clip that is on', () => {
+    expect(harness({ turnedOff: OFF, hasScan: false }).coordinator.capture().clip).toBeUndefined();
+    expect(harness({ turnedOff: OFF, clip: CLIP }).coordinator.capture().clip).toBe(CLIP);
+  });
+
+  it('is not in a saved view, which states the clip as clear', () => {
+    const h = harness({ turnedOff: OFF });
+    h.coordinator.saveCurrentView();
+    expect(h.views[0]!.state).not.toHaveProperty('clip');
+    expect(h.views[0]!.state!.display!.cleared).toContain('clip');
+  });
+
+  it('comes back in the panel, off, and is not in a view saved then', () => {
+    const h = harness({ clip: OFF, turnedOff: OFF });
+    h.coordinator.apply({ clip: OFF });
+    expect(h.setClip).toHaveBeenCalledWith(OFF);
+    expect(h.clipPanel.setState).toHaveBeenCalledWith(OFF);
+    h.coordinator.saveCurrentView();
+    expect(h.views[0]!.state).not.toHaveProperty('clip');
+    expect(h.coordinator.capture().clip).toEqual(OFF);
+  });
+});
+
+describe('the parts a view states as clear', () => {
+  it('are the ones not set, and none with no scan open', () => {
+    expect(harness().coordinator.capture().display).toEqual({ revision: 1, cleared: ['classes', 'elevation', 'intensity', 'clip'] });
+    const set = harness({ hiddenCodes: [0], filters: { elevation: [1, 2], intensity: null }, clip: CLIP });
+    expect(set.coordinator.capture().display).toEqual({ revision: 1, cleared: ['intensity'] });
+    expect(harness({ hasScan: false }).coordinator.capture()).not.toHaveProperty('display');
+  });
+
+  it('are cleared in the viewer and in the panels, before the camera', () => {
+    const h = harness({ hiddenCodes: [0], filters: { elevation: [1, 2], intensity: [3, 4] }, clip: CLIP });
+    h.coordinator.apply({ display: { revision: 1, cleared: ['classes', 'elevation', 'intensity', 'clip'] }, camera: CAMERA });
+    expect(h.classLegend.applyFilter).toHaveBeenCalledWith([]);
+    expect(h.setElevationFilter).toHaveBeenCalledWith(undefined);
+    expect(h.inspector.restoreElevationFilter).toHaveBeenCalledWith(null);
+    expect(h.inspector.restoreIntensityFilter).toHaveBeenCalledWith(null);
+    expect(h.filters).toEqual({ elevation: null, intensity: null });
+    expect(h.setClip).toHaveBeenCalledWith(null);
+    expect(h.clipPanel.clear).toHaveBeenCalledTimes(1);
+    expect(h.order.at(-1)).toBe('camera');
+  });
+
+  it('are left when nothing is set, and one part leaves the others', () => {
+    const none = harness();
+    none.coordinator.apply({ display: { revision: 1, cleared: ['classes', 'elevation', 'intensity', 'clip'] } });
+    expect(none.order).toEqual([]);
+    const h = harness({ hiddenCodes: [0], filters: { elevation: [1, 2], intensity: [3, 4] }, clip: CLIP });
+    h.coordinator.apply({ display: { revision: 1, cleared: ['intensity'] } });
+    expect(h.order).toEqual(['intensityFilter']);
   });
 });
 

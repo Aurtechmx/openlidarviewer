@@ -116,6 +116,19 @@ export function leaveClipPage(router: Pick<WorkspaceRouter, 'route' | 'navigate'
   if (r?.mode === 'work' && r.page === 'clip') router?.navigate({ mode: 'work', page: null });
 }
 
+/**
+ * Show the Clip panel over an open scan. The box is fitted to the visible
+ * scans, unless a clip is held or the user set a box and turned it off.
+ * Returns whether it was fitted.
+ */
+export function showClipPanel(viewer: Pick<Viewer, 'getClip'>, panel: Pick<ClipPanel, 'setVisible' | 'turnedOff' | 'fitToScan'>): boolean {
+  panel.setVisible(true);
+  // Fitting applies the panel's own state, so it would also turn off a clip a session restored before the scan was shown.
+  if (viewer.getClip() || panel.turnedOff) return false;
+  panel.fitToScan();
+  return true;
+}
+
 export function mountClip(d: ClipMountDeps): ClipMount {
   // The placeholder before the Viewer loads is a null cast, so read it as nullable.
   const live = (): Viewer | null => d.viewer() ?? null;

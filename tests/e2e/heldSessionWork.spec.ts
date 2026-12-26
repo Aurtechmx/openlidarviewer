@@ -183,6 +183,9 @@ test.describe('held session work', () => {
     await open(page, [b]);
     await importSession(page, saved);
     await expect.poll(() => heldCopies(page), { timeout: 60_000 }).toEqual([[NAMES, 1]]);
+    // A key press starts the regular save. It leaves the waiting work in its one copy.
+    await page.keyboard.press('Shift');
+    await page.waitForTimeout(3000);
     await reloadSettled(page);
     await notice(page).getByRole('button', { name: 'Discard this work' }).click();
     await expect.poll(() => heldCopies(page), { timeout: 30_000 }).toEqual([]);

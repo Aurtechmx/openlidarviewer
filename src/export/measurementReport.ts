@@ -29,6 +29,7 @@ import type { HashFn } from '../render/measure/auditLog';
 import { SigningError, signReportManifest, type SignOptions } from './reportSignature';
 import { indexedDbBackend, loadSigningKey, type SigningKeyBackend } from './reportSigningKeyStore';
 import { exportGate } from '../validation/evidenceRegistry';
+import { methodRef } from '../science/methodRegistry';
 import {
   evidenceNote,
   evidenceStatus,
@@ -69,6 +70,9 @@ function roundTo3(v: number): number {
   return Number.isFinite(v) ? (roundMeasured(v) ?? v) : v;
 }
 
+/** The version of the volume grid the two statements below were measured for. */
+const GRID_METHOD_ID = 'olv.volume.stockpile-area-grid';
+const GRID_MEASURED = `${GRID_METHOD_ID}@6`;
 /** What the volume grid does not resolve, and how its band held on held-out scenes with a known base. */
 const GRID_LIMITS =
   'Known limits: a step inside one grid cell can shift the volume by up to ' +
@@ -76,8 +80,24 @@ const GRID_LIMITS =
   'coverage reaches PREVIEW at best.';
 const GRID_BAND_EVIDENCE =
   'Measured on held-out synthetic surfaces with a known base ' +
-  '(olv.volume.stockpile-area-grid@6): the ± band covered the true volume in ' + // method-literal-ok: names the version measured
+  `(${GRID_MEASURED}): the ± band covered the true volume in ` +
   '1,203 of 1,800 trials (66.8%; nominal 68.3%). With a fitted base the band is a diagnostic.';
+
+/**
+ * The accuracy caveats of a grid volume. The limits and the band coverage
+ * belong to the version they were measured for, so a record of any other
+ * version, such as one saved in an earlier session, names its method and
+ * carries neither.
+ */
+function gridEvidenceCaveats(method: string | undefined): string[] {
+  if (method === GRID_MEASURED) return [GRID_LIMITS, GRID_BAND_EVIDENCE];
+  if (!method) return ['The record does not name the method that computed it, so no limits or band coverage are stated for it.'];
+  const [id, version = ''] = method.split('@');
+  const earlier = id === GRID_METHOD_ID && /^[1-9]\d*$/.test(version) && Number(version) < methodRef(GRID_METHOD_ID).version;
+  return [earlier
+    ? `Method: ${method}. An earlier version of the method computed this record, so the limits and band coverage measured for ${GRID_MEASURED} are not stated for it.`
+    : `Method: ${method}. The limits and band coverage measured for ${GRID_MEASURED} are not stated for it.`];
+}
 
 /** The input counts a lasso result carries, as one caveat, or null. */
 function withheldCaveat(w: NonNullable<Measurement['volume']>['withheld']): string | null {
@@ -266,7 +286,7 @@ export function measurementsToFindings(
             `${density[0].toUpperCase()}${density.slice(1)}. That base is ${(Math.abs(vol.equalAreaBaseOffset!) * Vv).toFixed(2)} ${u('m')} ${vol.equalAreaBaseOffset! < 0 ? 'lower' : 'higher'} than the lowest-ground base the volume uses.`,
           );
         }
-        caveats.push(GRID_LIMITS, GRID_BAND_EVIDENCE);
+        caveats.push(...gridEvidenceCaveats(vol.method));
       } else {
         caveats.push(
           `Cut ${formatVolumeNumber(((vol.cut ?? 0) * V))} ${u('m³')} / fill ${formatVolumeNumber(((vol.fill ?? 0) * V))} ${u('m³')}${footprintNote ? '' : ` over ${footprint} footprint`}${vol.method ? ` (${vol.method})` : ''}.`,

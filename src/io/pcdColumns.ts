@@ -133,7 +133,7 @@ function countUnsafe(
 }
 
 /** A whole token in decimal or exponent notation, with an optional sign. */
-const PCD_DECIMAL = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const PCD_DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const PCD_INFINITY = /^[+-]?Infinity$/;
 
 /**

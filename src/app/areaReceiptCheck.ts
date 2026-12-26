@@ -2,14 +2,16 @@
  * areaReceiptCheck.ts
  *
  * "Check a receipt": open an area receipt JSON and repeat its analysis against
- * the open COPC scan, then list each check as same or different. Refused when
- * the scan is not the receipt's source. Loaded on first use.
+ * the open COPC scan, then list each check as same or different, and what the
+ * receipt states and no check compares. Refused when the scan is not the
+ * receipt's source or the receipt contradicts itself. Loaded on first use.
  */
 
 import type { AnalysePanel } from '../ui/AnalysePanel';
 import type { ChunkDecoder } from '../io/copc/copcChunkDecode';
 import { parseAreaReceipt } from '../terrain/export/areaReceipt';
-import type { ReplayCheck } from './areaReceiptReplay';
+import { receiptContradiction } from '../terrain/export/areaReceiptPlan';
+import { differenceLine, notCheckedText, type ReplayCheck } from './areaReceiptReplay';
 import { isReplayRefusal, MAX_RECEIPT_BYTES, replayReceipt, replayScanOf, unidentifiedSource, type ReplayViewer } from './receiptReplayService';
 import { chunkFailureText, chunkReloadAction, classifyLoadError } from './staleChunkReload';
 import { el } from '../ui/dom';
@@ -23,7 +25,7 @@ type ReceiptCheckOutcome =
   | { readonly kind: 'failed'; readonly message: string; readonly staleChunk: boolean }
   | { readonly kind: 'cancelled' }
   | { readonly kind: 'stopped' }
-  | { readonly kind: 'done'; readonly same: boolean; readonly checks: readonly ReplayCheck[]; readonly notes: readonly string[] };
+  | { readonly kind: 'done'; readonly same: boolean; readonly checks: readonly ReplayCheck[]; readonly notChecked: readonly string[]; readonly notes: readonly string[] };
 
 /** Repeat a receipt's analysis on the open scan. Every way it can end is a value, not a throw. */
 export async function checkReceiptText(
@@ -37,8 +39,8 @@ export async function checkReceiptText(
   if ('refusal' in scan) return refused(scan.refusal);
   let receipt;
   try { receipt = parseAreaReceipt(text); } catch (e) { return refused(e instanceof Error ? e.message : String(e)); }
-  const unidentified = unidentifiedSource(receipt, scan);
-  if (unidentified) return refused(unidentified);
+  const problem = unidentifiedSource(receipt, scan) ?? receiptContradiction(receipt);
+  if (problem) return refused(problem);
   // The scan can be closed and another opened while the check runs. The check
   // then stops at its next chunk, and its result is never shown as being about
   // the scan open now.
@@ -47,7 +49,7 @@ export async function checkReceiptText(
     const r = await replayReceipt(receipt, scan, { signal, scanChanged });
     if (signal.aborted) return { kind: 'cancelled' };
     if (scanChanged()) return { kind: 'stopped' };
-    return { kind: 'done', same: r.same, checks: r.checks, notes: r.notes };
+    return { kind: 'done', same: r.same, checks: r.checks, notChecked: r.notChecked, notes: r.notes };
   } catch (e) {
     if (signal.aborted) return { kind: 'cancelled' };
     if (scanChanged()) return { kind: 'stopped' };
@@ -58,7 +60,7 @@ export async function checkReceiptText(
   }
 }
 
-/** The result as a short list: one line per check, with both values when they differ. */
+/** The result as a short list: one line per check, with both values when they differ, then what was not checked. */
 function receiptCheckView(outcome: ReceiptCheckOutcome, onClose: () => void): HTMLElement {
   const close = el('button', { className: 'olv-mp-profile-pdf', text: 'Close', ariaLabel: 'Close the receipt check' });
   close.addEventListener('click', onClose);
@@ -87,14 +89,19 @@ function receiptCheckView(outcome: ReceiptCheckOutcome, onClose: () => void): HT
     box.append(el('p', { text: 'Receipt check stopped: the scan changed.' }), close);
     return box;
   }
+  const { checks } = outcome;
+  const notChecked = notCheckedText(outcome.notChecked);
   const head = outcome.same
-    ? 'Receipt check: every check came out the same on this scan.'
-    : `Receipt check: ${outcome.checks.filter((c) => !c.same).length} of ${outcome.checks.length} checks differ on this scan.`;
-  const list = el('ul', {}, outcome.checks.map((c) => el('li', {
-    className: c.same ? 'olv-receipt-same' : 'olv-receipt-differs',
-    text: c.same ? `${c.name}: same` : `${c.name}: different (receipt ${c.stated}, now ${c.repeated})`,
-  })));
-  box.append(el('p', { text: head }), ...outcome.notes.map((text) => el('p', { text })), list, close);
+    ? `Receipt check: all ${checks.length} checks came out the same on this scan.`
+    : `Receipt check: ${checks.filter((c) => !c.same).length} of ${checks.length} checks differ on this scan.`;
+  const list = el('ul', {}, [
+    ...checks.map((c) => el('li', {
+      className: c.same ? 'olv-receipt-same' : 'olv-receipt-differs',
+      text: c.same ? `${c.name}: same` : differenceLine(c),
+    })),
+    ...notChecked.lines.map((text) => el('li', { text })),
+  ]);
+  box.append(el('p', { text: `${head} ${notChecked.summary}` }), ...outcome.notes.map((text) => el('p', { text })), list, close);
   return box;
 }
 

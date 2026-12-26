@@ -37,9 +37,9 @@ import type { CloudMetadata } from '../model/PointCloud';
 import { assertReadableLaszipVlr, parseLasHeader } from './lasHeader';
 import { bufferRangeReader, MAX_RANGE_VLR_BLOCK_BYTES, resolveLasCrs, type ByteRangeReader } from './crs';
 import { LoadError } from './loadErrors';
-import { compressedBytesPerPointFloor, validateDeclaredPointCount } from './validateCount';
 import type { LasHeader } from './lasHeader';
 import { classMarkOf, type OlvDeclaration } from './olvDeclaration';
+import { largestInBox, statedFloat32Step } from './statedSourceStep';
 import { lasOriginFor, lasRecord0, type LasOriginChoice } from './lasDataOrigin';
 import { holdsPointTime, lasSpectral } from './sourceSpectral';
 import { FLAG_NOT_A_FLAG, GPS_TIME_VALID_FIELD, INTENSITY_VALID_FIELD, RGB_VALID_FIELD, flagOf, flaggedMeasured, maskFromFlags } from './lasExtraBytes';
@@ -177,6 +177,7 @@ function lasMetadata(header: LasHeader, rgbDepth: RgbDepth | null, extraBytes = 
   metadata.pointFormat = header.pointFormat;
   const spectral = lasSpectral(header.pointFormat, rgbDepth, extraBytes, pointTime, header.extraBytesRecord ?? null);
   if (spectral) metadata.spectral = spectral;
+  if (header.classLookupUnreadable) metadata.spectral = { ...spectral, recordsNotRead: ['class-record'] };
   if (header.gpsTimeType !== null) metadata.gpsTimeType = header.gpsTimeType;
   if (header.syntheticReturnNumbers) metadata.syntheticReturnNumbers = true;
   metadata.sourceQuantisation = {
@@ -191,6 +192,7 @@ function lasMetadata(header: LasHeader, rgbDepth: RgbDepth | null, extraBytes = 
   // CRS declares a non-metric linear unit.
   if (header.crs) metadata.crs = header.crs;
   if (header.classLookup) metadata.classLookup = header.classLookup;
+  if (header.statedSteps) metadata.sourceFloat32 = statedFloat32Step(header.statedSteps, header.crs, largestInBox(header.min, header.max));
   return Object.keys(metadata).length > 0 ? metadata : undefined;
 }
 
@@ -230,14 +232,10 @@ export async function loadLas(
   if (sourceFormat === 'laz') {
     // A compression record LASzip itself would reject is refused by name.
     assertReadableLaszipVlr(buffer, name);
-    // Bound the declared count by the compressed bytes before any decoder,
+    // Bound the declared count by the file's chunks before any decoder,
     // worker or output array is set up for it.
-    validateDeclaredPointCount(
-      header.pointCount,
-      buffer.byteLength - header.offsetToPointData,
-      compressedBytesPerPointFloor(header.pointDataRecordLength),
-      'LAZ',
-    );
+    const { assertLazPointCount } = await import('./heavy/lazChunkTable');
+    assertLazPointCount(buffer, header, 'LAZ');
     // Origin from the floored header min, or from record 0 when the header
     // bounds do not enclose it — known before decoding, so records are
     // converted straight into local coordinates.

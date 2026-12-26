@@ -73,6 +73,13 @@ export interface ScalarRangeOptions {
    * 10 M-point cloud, statistically stable on smaller ones.
    */
   stride?: number;
+  /**
+   * Per-point flag bytes, aligned to `values`. A value whose byte has
+   * `invalidBit` set is not a measurement and is left out.
+   */
+  invalid?: ArrayLike<number>;
+  /** The bit of `invalid` that marks this channel. */
+  invalidBit?: number;
 }
 
 /** A clipped elevation range, ready to feed `colorByElevation`. */
@@ -131,6 +138,8 @@ export function computeScalarRange(
     options.stride,
     1,
     0,
+    options.invalid,
+    options.invalidBit,
   );
 }
 
@@ -176,6 +185,8 @@ function percentileRangeCore(
   strideOption: number | undefined,
   elemStride: number,
   elemOffset: number,
+  invalid?: ArrayLike<number>,
+  invalidBit = 0,
 ): ScalarRange {
   if (total === 0) {
     return { min: 0, max: 0, trueMin: 0, trueMax: 0, sampleCount: 0 };
@@ -183,6 +194,7 @@ function percentileRangeCore(
   const lowerPct = Math.max(0, Math.min(50, lowerPercentile ?? 5));
   const upperPct = Math.max(50, Math.min(100, upperPercentile ?? 95));
   const targetSamples = 50_000;
+  const sparseDivisor = 16; // under 1/16 of the walked positions is too few
   const stride = Math.max(1, strideOption ?? Math.max(1, Math.floor(total / targetSamples)));
 
   // First pass — track true min/max and copy the samples into a typed
@@ -196,16 +208,36 @@ function percentileRangeCore(
   let trueMin = Number.POSITIVE_INFINITY;
   let trueMax = Number.NEGATIVE_INFINITY;
   let idx = 0;
-  for (let i = 0; i < total && idx < sampleCap; i += stride) {
-    const v = values[i * elemStride + elemOffset];
-    // Skip non-finite values: a malformed binary loader can hand us
-    // NaN/Infinity, and letting them into the sorted sample lets a NaN land
-    // on the percentile index, making the max NaN and rendering the whole
-    // ramp-coloured cloud solid black (range = NaN → every t = NaN → 0).
-    if (!Number.isFinite(v)) continue;
+  // Skip non-finite values: a malformed binary loader can hand us
+  // NaN/Infinity, and letting them into the sorted sample lets a NaN land
+  // on the percentile index, making the max NaN and rendering the whole
+  // ramp-coloured cloud solid black (range = NaN → every t = NaN → 0).
+  // A value flagged missing is skipped the same way.
+  const measured = (i: number, v: number): boolean =>
+    Number.isFinite(v) && (invalid === undefined || (invalid[i] & invalidBit) === 0);
+  const take = (v: number): void => {
     sample[idx++] = v;
     if (v < trueMin) trueMin = v;
     if (v > trueMax) trueMax = v;
+  };
+  for (let i = 0; i < total && idx < sampleCap; i += stride) {
+    const v = values[i * elemStride + elemOffset];
+    if (measured(i, v)) take(v);
+  }
+  // The strided walk can step over most or all of the measured values. When it
+  // finds few, count them and sample evenly among the measured values alone.
+  if (stride > 1 && idx < sampleCap / sparseDivisor) {
+    idx = 0;
+    trueMin = Number.POSITIVE_INFINITY;
+    trueMax = Number.NEGATIVE_INFINITY;
+    let present = 0;
+    for (let i = 0; i < total; i++) if (measured(i, values[i * elemStride + elemOffset])) present++;
+    const every = Math.max(1, Math.ceil(present / sampleCap));
+    let seen = 0;
+    for (let i = 0; i < total && present > 0; i++) {
+      const v = values[i * elemStride + elemOffset];
+      if (measured(i, v) && seen++ % every === 0) take(v);
+    }
   }
 
   // Trim the sample to the actual length we filled. Sort then pick

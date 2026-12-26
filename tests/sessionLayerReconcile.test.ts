@@ -29,6 +29,7 @@ import { importSession, restoreHeldSessionWork, type SessionIoDeps, type Session
 import { serializeActiveSession, type SessionSnapshotDeps } from '../src/app/sessionSnapshot';
 import { projectFrameInputFrom, sceneOriginFor } from '../src/app/projectFrame';
 import { clearPendingSessionRestore, heldSessionWork, markSessionWorkPlaced, offerSessionAwaitingScan, replaceWaitingSessions, sessionRestoreQuestionOpen } from '../src/app/pendingSessionRestore';
+import type { ReplaceRequest } from '../src/app/discardGuard';
 import { ownershipOf, partitionSessionWork, relabelWorkLayer } from '../src/app/measurementOwnership';
 import { createLayerIdentityService } from '../src/app/layerIdentityService';
 import { exportLayerHooks } from '../src/ui/ExportPanel';
@@ -290,7 +291,7 @@ describe('mapping saved layers onto open layers', () => {
     expect(mapSessionLayers(f, [{ layerId: 'n', fingerprint: nameOnly, sourceOrigin: A_SO, upAxis: 'z' }]).byId.get('old')).toEqual({ kind: 'missing' });
   });
 
-  it('is ambiguous, never the active layer, when the same source is open twice', () => {
+  it('is ambiguous, never the active layer, when two open scans have the key and nothing shows they are one file', () => {
     const m = mapSessionLayers(frame([['old-a', A]]), [evidence('n1', A), evidence('n2', A)]);
     expect(m.byId.get('old-a')).toEqual({ kind: 'ambiguous' });
   });
@@ -445,7 +446,7 @@ describe('save → fresh page → import → save → import', () => {
     const partial = new Page([B]);
     await partial.import(saved);
     expect(partial.measurements.map((m) => m.id)).toEqual(['mB']);
-    expect(partial.toasts.join(' ')).toMatch(/1 item is waiting for its scan \(“geom-a\.las”\)/);
+    expect(partial.toasts.join(' ')).toMatch(/1 item is waiting for its scan \(“geom-a\.las”\): open it to place it\. Saving/);
     // Not in the scene, so no output can take it; it is still in the session.
     expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['mA']);
     const resaved = partial.save();
@@ -460,7 +461,37 @@ describe('save → fresh page → import → save → import', () => {
     expect(fileWorld(both.save())).toEqual({ mA: ON_A, mB: ON_B });
   });
 
-  it('the same source open twice: the work is held as ambiguous, never bound to the active copy', async () => {
+  it('work held for another scan stays held when the open scan closes, and is placed when its own opens', async () => {
+    const saved = firstSave();
+    const only = new Page([B]);
+    await only.import(saved);
+    expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['mA']);
+    clearPendingSessionRestore(true);
+    expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['mA']);
+    const next = new Page([A]);
+    expect(await restoreHeldSessionWork(next.importDeps(), next.ids[0]!)).toBe(1);
+    expect(next.world()).toEqual({ mA: ON_A });
+    expect(heldSessionWork()).toBeNull();
+  });
+
+  it('asks before an import replaces held work, and names what waits; the same session asks nothing', async () => {
+    const saved = firstSave();
+    const p = new Page([B]);
+    await p.import(saved);
+    p.measurements = [];
+    const other = JSON.parse(JSON.stringify(saved)) as typeof saved;
+    other.measurements = other.measurements.filter((m) => m.id === 'mB');
+    const asked: ReplaceRequest[] = [];
+    const run = (doc: unknown): Promise<boolean> =>
+      importSession(new File([JSON.stringify(doc)], 'next.olvsession'), {}, { ...p.importDeps(), confirmReplace: async (req) => { asked.push(req); return 'cancel'; } });
+    expect(await run(other)).toBe(false);
+    expect(asked[0]!.held).toEqual({ measurements: 1, annotations: 0, views: 0, names: ['geom-a.las'] });
+    expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['mA']);
+    await run(saved);
+    expect(asked[1]!.held).toBeNull();
+  });
+
+  it('two scans with one key and no content evidence: the work is held as ambiguous, never bound to the active one', async () => {
     const saved = firstSave();
     const p = new Page([A, A, B]);
     await p.import(saved);
@@ -1263,11 +1294,36 @@ describe('a renamed source file in a session with several scans', () => {
     expect(one.byId.get('old-a')).toEqual({ kind: 'resolved', liveId: 'new-a' });
   });
 
-  it('is ambiguous when the same bytes are open twice under other names', () => {
+  it('is the first copy given when the same bytes are open twice under other names', () => {
     const f = recordsOf([['old-a', A, SHA.a], ['old-b', B, SHA.b]]);
-    const m = mapSessionLayers(f, [hashed('n1', renamedA), hashed('n2', { ...A, name: 'copy-a.las' }), hashed('new-b', B)]);
-    expect(m.byId.get('old-a')).toEqual({ kind: 'ambiguous' });
-    expect(m.byId.get('old-b')).toEqual({ kind: 'resolved', liveId: 'new-b' });
+    const [n1, n2] = [hashed('n1', renamedA), hashed('n2', { ...A, name: 'copy-a.las' })];
+    for (const [first, second] of [[n1, n2], [n2, n1]] as const) {
+      const m = mapSessionLayers(f, [first, second, hashed('new-b', B)]);
+      expect(m.byId.get('old-a')).toEqual({ kind: 'resolved', liveId: first.layerId });
+      expect(m.byId.get('old-b')).toEqual({ kind: 'resolved', liveId: 'new-b' });
+    }
+  });
+
+  it('gives each record of one file its own open copy, by layer id first, and none to a third record', () => {
+    const f = recordsOf([['old-1', A, SHA.a], ['n1', A, SHA.a]]);
+    const m = mapSessionLayers(f, [hashed('n1', A), hashed('n2', A)]);
+    expect(m.byId.get('n1')).toEqual({ kind: 'resolved', liveId: 'n1' });
+    expect(m.byId.get('old-1')).toEqual({ kind: 'resolved', liveId: 'n2' });
+    const three = mapSessionLayers(recordsOf([['x', A, SHA.a], ['y', A, SHA.a], ['z', A, SHA.a]]), [hashed('n1', A), hashed('n2', A)]);
+    expect([...three.byId.values()].map((v) => (v.kind === 'resolved' ? v.liveId : v.kind))).toEqual(['n1', 'n2', 'ambiguous']);
+  });
+
+  it('is ambiguous when two matching scans have other whole-file digests, or none and no sampled content', () => {
+    const f = recordsOf([['old-a', A]]);
+    const sampled = `olvsrc1-file:${'1'.repeat(64)}`;
+    const two = (a: object, b: object) => mapSessionLayers(f, [{ ...evidence('n1', A), ...a }, { ...evidence('n2', A), ...b }]).byId.get('old-a');
+    expect(two({}, {})).toEqual({ kind: 'ambiguous' });
+    expect(two({ contentFingerprint: sampled }, {})).toEqual({ kind: 'ambiguous' });
+    expect(two({ contentFingerprint: sampled, sha256: SHA.a }, { contentFingerprint: sampled, sha256: SHA.b })).toEqual({ kind: 'ambiguous' });
+    expect(two({ contentFingerprint: sampled }, { contentFingerprint: sampled })).toEqual({ kind: 'resolved', liveId: 'n1' });
+    // One of three has no digest: the other two still differ, in any order.
+    const three = [{}, { sha256: SHA.a }, { sha256: SHA.b }].map((x, i) => ({ ...evidence(`n${i}`, A), contentFingerprint: sampled, ...x }));
+    for (const order of [[0, 1, 2], [1, 0, 2], [1, 2, 0]]) expect(mapSessionLayers(f, order.map((i) => three[i]!)).byId.get('old-a')).toEqual({ kind: 'ambiguous' });
   });
 
   it('is ambiguous when two saved records with one digest claim one renamed layer', () => {
@@ -1325,13 +1381,14 @@ describe('a renamed source file in a session with several scans', () => {
     }
   });
 
-  it('holds the work when the renamed bytes are open twice', async () => {
+  it('puts the work on the copy opened first when the renamed bytes are open twice', async () => {
     const saved = stamped(firstSave(), [A, B]);
     const p = new Page([renamedA, { ...A, name: 'copy-a.las' }, B]);
     await importHashed(p, saved);
-    expect(p.measurements.map((m) => m.id)).toEqual(['mB']);
-    expect(p.toasts.join(' ')).toMatch(/1 item names a scan that more than one open scan matches/);
-    expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['mA']);
+    expect(p.measurements.map((m) => [m.id, m.owner!.layerId])).toEqual([['mA', p.ids[0]], ['mB', p.ids[2]]]);
+    expect(p.world()).toEqual({ mA: ON_A, mB: ON_B });
+    expect(p.toasts.join(' ')).not.toMatch(/more than one open scan matches/);
+    expect(heldSessionWork()).toBeNull();
   });
 
   it('held work is restored when its renamed file opens later in the same page', async () => {
@@ -1433,11 +1490,11 @@ describe('every scan of a session renamed', () => {
     expect(p.toasts.join(' ')).toMatch(/1 item is waiting for its scan \(“geom-a\.las”\)/);
   });
 
-  it('holds the work when both renamed copies of one file are open', async () => {
+  it('puts the work on the first of two renamed copies of one file', async () => {
     const { p, deps } = hashing([renamedA, { ...A, name: 'site-a-copy.las' }, renamedB]);
     await importSession(fileOf(saved()), {}, deps);
-    expect(p.measurements.map((m) => m.id)).toEqual(['mB']);
-    expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['mA']);
-    expect(p.toasts.join(' ')).toMatch(/more than one open scan matches/);
+    expect(p.measurements.map((m) => [m.id, m.owner!.layerId])).toEqual([['mA', p.ids[0]], ['mB', p.ids[2]]]);
+    expect(p.world()).toEqual({ mA: ON_A, mB: ON_B });
+    expect(heldSessionWork()).toBeNull();
   });
 });

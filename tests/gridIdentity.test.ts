@@ -3,7 +3,7 @@
  * support, its selection and its place in the world, and nothing else.
  */
 import { describe, it, expect } from 'vitest';
-import { gridIdentity } from '../src/terrain/ground/gridIdentity';
+import { gridIdentity, placedGrid } from '../src/terrain/ground/gridIdentity';
 
 const grid = (over: Record<string, unknown> = {}) => ({
   z: new Float32Array([1, 2, NaN, 4]), coverage: new Uint8Array([2, 1, 0, 2]), cols: 2, rows: 2, cellSizeM: 0.5, originH1: 3, originH2: 4, horizontalEpsg: 26919, verticalEpsg: null, ...over,
@@ -32,6 +32,12 @@ describe('grid identity', () => {
       gridIdentity(grid(), place, { ...frame, crs: null }),
     ];
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('names no coordinate system without a world position', () => {
+    const panel = { crsName: 'EPSG:26919', resolvedUnitToMetres: 1, verticalUnitToMetres: 1, worldOriginX: 5, worldOriginY: 6, worldOriginZ: 7 };
+    expect(placedGrid({}, panel)).toEqual({ worldOrigin: { x: 5, y: 6, z: 7 }, frame });
+    expect(placedGrid({}, { ...panel, worldOriginZ: null })).toEqual({ worldOrigin: { x: 0, y: 0, z: 0 }, frame: { ...frame, crs: null } });
   });
 
   it('refuses a world position that is not finite', () => {

@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { areaCellSize, areaRunFrom, planArea, planImportedArea, readPlannedArea, rereadArea, type AreaPlan } from '../src/app/areaAnalysis';
-import { areaEdgePad, receiptMarginNote, reproduceAreaReceipt } from '../src/app/areaReceiptReplay';
+import { areaEdgePad, areaInputDigests, receiptMarginNote, reproduceAreaReceipt } from '../src/app/areaReceiptReplay';
 import { AREA_MARGIN_CELLS } from '../src/terrain/ground/areaReport';
 import { readCopcArea } from '../src/io/copc/copcAreaReader';
 import { checkReceiptText } from '../src/app/areaReceiptCheck';
@@ -22,6 +22,7 @@ import { computeTerrainCore, type AnalyseContoursResult } from '../src/terrain/c
 import { buildDemPackage } from '../src/terrain/export/demPackage';
 import { runDemSensitivity } from '../src/terrain/export/demSensitivity';
 import { AREA_RECEIPT_KIND, AREA_RECEIPT_VERSION, parseAreaReceipt, type AreaReceipt } from '../src/terrain/export/areaReceipt';
+import { areaRereadOf } from '../src/terrain/export/areaRunFacts';
 import { verifyScientificArtifactPassport } from '../src/science/scientificArtifactPassport';
 import { analysisSourceDigest } from '../src/export/exportDigests';
 import { sha256Hex } from '../src/terrain/export/sha256';
@@ -51,13 +52,12 @@ async function analysed(opts: { spoil?: boolean; file?: boolean; hierarchyGap?: 
   const [ox, oy] = cloud.renderOrigin;
   const m = { id: 'm1', kind: 'area', name: 'Polygon 1', closed: true, points: POLYGON.map(([x, y]) => [x - ox, y - oy, 0]) } as unknown as Measurement;
   const viewer = { streamingCloud: cloud, streamingDecoder: rawChunkDecoder, clouds: () => [] } as never;
-  const plan = (opts.boundary ? planImportedArea(readBoundary(boundaryText(POLYGON, 32613)), viewer, crs) : planArea(m, viewer, crs)) as AreaPlan;
-  // A coarse grid keeps the runs short; the receipt must carry whatever grid ran.
-  const base = opts.marginCells === undefined
+  const planned = (opts.boundary ? planImportedArea(readBoundary(boundaryText(POLYGON, 32613)), viewer, crs) : planArea(m, viewer, crs)) as AreaPlan;
+  // A 2 m grid keeps the runs short; the smallest cell is 0.25 over the plan's unit.
+  const plan: AreaPlan = { ...planned, metresPerUnit: 0.125 };
+  const run = opts.marginCells === undefined
     ? areaRunFrom(plan, await readPlannedArea(plan), crs, new AbortController().signal)
     : await olderMargin(plan, opts.marginCells);
-  const coreParams = { ...base.coreParams, cellSizeM: 2 };
-  const run = { ...base, coreParams, receipt: { ...base.receipt!, params: coreParams } };
   let result: AnalyseContoursResult | null = null;
   const runner = createTerrainAnalysisRunner({
     getViewer: () => ({ gatherTerrainPositions: () => null, clouds: () => [], getCloud: () => null, layerProjectOffset: () => null, streamingCloud: cloud }) as never,
@@ -119,7 +119,7 @@ describe('the area receipt', { timeout: TERRAIN_RUN_TIMEOUT_MS }, () => {
       frame: { horizontalEpsg: 32613, renderOrigin: [...cloud.renderOrigin] },
       units: { horizontalToMetres: 1, horizontalKnown: true },
       grid: { origin: run.basis.gridOrigin, cellSize: 2, cols: result.dtm.cols, rows: result.dtm.rows },
-      margin: { cells: AREA_MARGIN_CELLS, distance: AREA_MARGIN_CELLS * 0.25 },
+      margin: { cells: AREA_MARGIN_CELLS, distance: AREA_MARGIN_CELLS * 2 },
       selection: { edge: 'included', withheld: 'excluded', classesExcludedBeforeGround: [3, 4, 5, 6, 7, 18] },
       source: { name: cloud.name, headFingerprint: cloud.source.sourceDigest, sha256: 'a'.repeat(64) },
       read: { status: 'complete', nodesRequired: run.basis.nodesRequired, nodesRead: run.basis.nodesRead, problems: [] },
@@ -191,7 +191,7 @@ describe('the area receipt', { timeout: TERRAIN_RUN_TIMEOUT_MS }, () => {
     const { result, buffer, run } = await analysed({ marginCells: 40 });
     expect(run.coreParams.ground).toBeUndefined();
     const json = text(pack(result), 'site-area-receipt.json');
-    expect(parseAreaReceipt(json).margin).toMatchObject({ cells: 40, distance: 10 });
+    expect(parseAreaReceipt(json).margin).toMatchObject({ cells: 40, distance: 80 });
     const again = await StreamingPointCloud.open(new ArrayBufferRangeSource(buffer.slice(0)), 'copy.copc.laz');
     const viewer = { streamingCloud: again, streamingDecoder: rawChunkDecoder, clouds: () => [] } as never;
     const outcome = await checkReceiptText(json, viewer, new AbortController().signal);
@@ -211,8 +211,9 @@ describe('the area receipt', { timeout: TERRAIN_RUN_TIMEOUT_MS }, () => {
     const ok = await checkReceiptText(json, viewer, new AbortController().signal);
     expect(ok).toMatchObject({ kind: 'done', same: true, notes: [] });
     expect(ok.kind === 'done' && ok.checks.map((c) => c.name)).toEqual([
-      'read status', 'points selected', 'points sent to the estimator', 'margin points', 'point positions', 'point classes', 'inside flags', 'grid',
-      'accepted ground returns', 'support mask', 'terrain heights',
+      'read status', 'nodes needed', 'nodes read', 'parts not read', 'points selected', 'Withheld points left out', 'edge tolerance', 'points in the scan file', 'area reaches past the scan',
+      'points sent to the estimator', 'margin points', 'points offered to the ground filter', 'point positions', 'point classes', 'inside flags',
+      'rules', 'grid', 'grid origin', 'grid extent', 'grid spacing', 'accepted ground returns', 'measured cells', 'filled cells', 'support mask', 'terrain heights',
     ]);
 
     const other = JSON.stringify({ ...JSON.parse(json), source: { ...JSON.parse(json).source, headFingerprint: 'olvsrc1-copc:other' } });
@@ -358,10 +359,17 @@ describe('sensitivity of a drawn area', { timeout: TERRAIN_RUN_TIMEOUT_MS }, () 
     expect([...grids[2].z]).toEqual([...result.dtm.z]);
   });
 
+  it('leaves the way to read its points again with the surface, for a review package', async () => {
+    const { result, run } = await analysed();
+    const points = await areaRereadOf(result.dtm)!();
+    expect(areaInputDigests(points)).toEqual(run.receipt!.inputs);
+    expect(areaRereadOf({ ...result.dtm })).toBeUndefined();
+  });
+
   it('refuses a source that changed', async () => {
     const { plan, run, cloud } = await analysed();
     const inputs = run.receipt!.inputs;
-    expect((await rereadArea(plan, inputs)).length).toBeGreaterThan(0);
+    expect((await rereadArea(plan, inputs)).xyz.length).toBeGreaterThan(0);
     const orig = cloud.source.rereadDigest.bind(cloud.source);
     cloud.source.rereadDigest = async () => 'olvsrc1-copc:other';
     await expect(rereadArea(plan, inputs)).rejects.toThrow(/no longer gives the points/);
@@ -397,10 +405,17 @@ describe('a drawn area with a very long outline', () => {
   });
 });
 
+/** The least a receipt holds to be read, on a 1 by 1 area. */
+const SMALL_RECEIPT = {
+  kind: AREA_RECEIPT_KIND, version: AREA_RECEIPT_VERSION, area: { ring: [[0, 0], [1, 0], [1, 1]], bounds: [0, 0, 1, 1], reachesPastSource: false }, frame: { renderOrigin: [0, 0, 0] },
+  units: { horizontalToMetres: 1, verticalToMetres: 1 }, margin: { cells: 40, distance: 40 }, grid: { origin: [0, 0], cellSize: 1, cols: 82, rows: 82 },
+  selection: { edgeTolerance: 0.001, classesExcludedBeforeGround: [] }, source: { pointCount: 1, headFingerprint: null, sha256: null }, read: { status: 'complete', nodesRequired: 1, nodesRead: 1, problems: [] },
+  counts: { selected: 1, withheldExcluded: 0, sentToEstimator: 1, marginPoints: 0, groundEligible: 1, acceptedGround: 1 }, inputs: { xyz: 'a', classes: 'd', inside: 'e' },
+  result: { heights: 'b', supportMask: 'c', measuredCells: 1, filledCells: 0, heightTolerance: 0.001 },
+};
+
 describe('an edited area receipt', () => {
-  const base = { kind: AREA_RECEIPT_KIND, version: AREA_RECEIPT_VERSION, area: { ring: [[0, 0], [1, 0], [1, 1]] }, frame: { renderOrigin: [0, 0, 0] },
-    margin: { cells: 40, distance: 40 }, grid: { cellSize: 1, cols: 82, rows: 82 }, counts: { selected: 1 }, inputs: { xyz: 'a' },
-    result: { heights: 'b', supportMask: 'c' }, source: {}, read: {} };
+  const base = SMALL_RECEIPT;
   const parse = (settings: object, grid: object = base.grid) => () => parseAreaReceipt(JSON.stringify({ ...base, grid, settings }));
   it('refuses a cell size or extent that would build an unbounded grid', () => {
     const extent = { minH1: 0, minH2: 0, maxH1: 1, maxH2: 1 };
@@ -409,15 +424,13 @@ describe('an edited area receipt', () => {
     expect(parse({ cellSizeM: 0, gridExtent: extent })).toThrow(/cannot be repeated/);
     expect(parse({ cellSizeM: 1, gridExtent: { ...extent, maxH1: 1e9 } })).toThrow(/cannot be repeated/);
     expect(parse({ cellSizeM: 1, gridExtent: { ...extent, maxH2: 'x' } })).toThrow(/cannot be repeated/);
-    expect(parse({ cellSizeM: 1, gridExtent: extent }, { cellSize: 1, cols: 1e5, rows: 1e5 })).toThrow(/cannot be repeated/);
+    expect(parse({ cellSizeM: 1, gridExtent: extent }, { ...base.grid, cols: 1e5, rows: 1e5 })).toThrow(/cannot be repeated/);
   });
 });
 
 describe('the settings of an edited area receipt', () => {
   const extent = { minH1: 0, minH2: 0, maxH1: 1, maxH2: 1 };
-  const base = { kind: AREA_RECEIPT_KIND, version: AREA_RECEIPT_VERSION, area: { ring: [[0, 0], [1, 0], [1, 1]] }, frame: { renderOrigin: [0, 0, 0] },
-    margin: { cells: 40, distance: 40 }, grid: { cellSize: 1, cols: 82, rows: 82 }, counts: { selected: 1 }, inputs: { xyz: 'a' },
-    result: { heights: 'b', supportMask: 'c' }, source: {}, read: {} };
+  const base = SMALL_RECEIPT;
   const parse = (settings: object) => () => parseAreaReceipt(JSON.stringify({ ...base, settings: { cellSizeM: 1, gridExtent: extent, ...settings } }));
   it('accepts every setting a run writes, with its own type', () => {
     expect(parse({

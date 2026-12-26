@@ -268,7 +268,8 @@ export async function readZipDirectory(blob: Blob, limits: ZipReadLimits = DEFAU
       if (disk64 !== 0) throw new ZipReadError('unsupported', 'Split or multi-part ZIP archives are not supported.');
     }
     if (flags & 0x0001) throw new ZipReadError('encrypted', `"${displayEntryName(name)}" is encrypted.`, name);
-    if (name.endsWith('/') && size === 0 && compressedSize === 0) continue;
+    // A directory entry holds no data. A deflated one still has the 2 bytes of an empty stream.
+    if (name.endsWith('/') && size === 0) continue;
     if (method !== 0 && method !== 8) {
       throw new ZipReadError('method', `"${displayEntryName(name)}" uses a compression method OLV does not read.`, name);
     }

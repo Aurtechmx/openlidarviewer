@@ -2,9 +2,11 @@
  * vpcTiles.ts: read the header of each linked tile and say how it compares
  * with the index.
  *
- * Only headers and their coordinate system records are read; no point record
- * is decoded. Every count is the one a header declares. Bounds are compared
- * only where the header and the index are shown to share one projected system.
+ * Only headers and their coordinate system records are read, and no point
+ * record is decoded. Two files that agree in name, size, time, count and
+ * bounds are read whole when their paths cannot tell them apart. Every count is
+ * the one a header declares. Bounds are compared only where the header and the
+ * index are shown to share one projected system.
  */
 import { compareSpatialFrames } from '../geo/frameCompatibility';
 import { spatialContextFrom, type SpatialContext } from '../geo/SpatialContext';
@@ -20,6 +22,9 @@ import type { Triple, VpcDeclared, VpcIndex, VpcLink, VpcTile } from './vpc';
 export const VPC_HEADER_READS = 2;
 /** The least difference in bounds that counts, in the unit of the coordinates, for files stored finer than this. */
 const BOUNDS_STEP = 0.001;
+/** The largest file compared byte for byte. */
+export const COMPARE_MAX_BYTES = 1024 ** 3;
+const COMPARE_STEP_BYTES = 4 * 1024 ** 2;
 
 export interface TileHeader {
   readonly count: number;
@@ -138,6 +143,34 @@ export async function checkTileFiles(files: Iterable<File>, o: CheckOptions): Pr
 /** Whether two readings describe one unchanged file. */
 export function sameTile(a: TileCheck | undefined, b: TileCheck): boolean {
   return !!a && a.ok && b.ok && JSON.stringify(a.header) === JSON.stringify(b.header);
+}
+
+/** The facts a listing and a header give about a file. Two files can share them all. */
+export const fileFacts = (file: { readonly name: string }, h: TileHeader): string =>
+  JSON.stringify([file.name, h.size, h.lastModified, h.count, h.min, h.max]);
+
+/**
+ * Whether two files hold the same bytes: true after all of them were compared,
+ * false at the first difference. Null when a read failed or was stopped, and
+ * for files over {@link COMPARE_MAX_BYTES} whose first 4 MiB agree.
+ */
+export async function sameContent(a: File, b: File, signal?: AbortSignal): Promise<boolean | null> {
+  if (a === b) return true;
+  if (a.size !== b.size) return false;
+  const whole = a.size <= COMPARE_MAX_BYTES;
+  const end = whole ? a.size : COMPARE_STEP_BYTES;
+  try {
+    for (let at = 0; at < end; at += COMPARE_STEP_BYTES) {
+      if (signal?.aborted) return null;
+      const to = Math.min(end, at + COMPARE_STEP_BYTES);
+      const [x, y] = (await Promise.all([a.slice(at, to).arrayBuffer(), b.slice(at, to).arrayBuffer()])).map((buf) => new Uint8Array(buf)) as [Uint8Array, Uint8Array];
+      if (x.length !== to - at || y.length !== to - at) return null;
+      for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+    }
+  } catch {
+    return null;
+  }
+  return whole ? true : null;
 }
 
 /** The system a code names, or null when it is not a horizontal one that can be compared. */
@@ -276,11 +309,26 @@ const frameName = (c: SpatialContext): string => {
   return c.epsg === undefined || name.includes(String(c.epsg)) ? name : `${name} (EPSG:${c.epsg})`;
 };
 
-/** The state of every tile. Pure: draw it again whenever a link or a check changes. */
+/** A file on disk, as far as it is known, with the first tile that uses it. */
+interface UsedFile<F> {
+  readonly file: F;
+  readonly id: string;
+  /** A file found by its path is in here. */
+  byPath: boolean;
+}
+
+/**
+ * The state of every tile. Pure: draw it again whenever a link or a check changes.
+ *
+ * Two paths are two files. A file linked by hand can be one that is already
+ * here, so where the facts agree `same` says whether the bytes do; null means
+ * that is not known, and the two are then counted apart.
+ */
 export function tileReport<F extends { readonly name: string; readonly size: number; readonly lastModified: number }>(
   index: VpcIndex,
   links: ReadonlyMap<string, VpcLink<F>>,
   checks: ReadonlyMap<F, TileCheck>,
+  same: (a: F, b: F) => boolean | null = () => null,
 ): TileReport<F> {
   const frames: { ctx: SpatialContext | null; label: string; tiles: number; files: Set<string> }[] = [];
   const frameByKey = new Map<string, number>();
@@ -299,7 +347,30 @@ export function tileReport<F extends { readonly name: string; readonly size: num
     return at;
   };
 
-  const firstUse = new Map<string, string>();
+  const usedFiles = new Map<F, UsedFile<F>>();
+  const usedFacts = new Map<string, UsedFile<F>[]>();
+  /** The file already used that this one is, and the tile of one that it may be. */
+  const useOf = (file: F, id: string, byPath: boolean, facts: string): { readonly used: UsedFile<F>; readonly maybe: string | null } => {
+    const known = usedFiles.get(file);
+    if (known) return { used: known, maybe: null };
+    const alike = usedFacts.get(facts) ?? [];
+    let maybe: string | null = null;
+    for (const used of alike) {
+      if (byPath && used.byPath) continue;
+      const answer = same(used.file, file);
+      if (answer) {
+        used.byPath ||= byPath;
+        usedFiles.set(file, used);
+        return { used, maybe: null };
+      }
+      if (answer === null) maybe ??= used.id;
+    }
+    const used = { file, id, byPath };
+    usedFiles.set(file, used);
+    alike.push(used);
+    usedFacts.set(facts, alike);
+    return { used, maybe };
+  };
   const drafts = index.tiles.map((tile) => {
     const link = links.get(tile.id)!;
     if (link.state !== 'linked') return { tile, status: link.state, file: null, linkedBy: null, header: null, frame: null, notes: [link.detail, ...tile.declared.notes], sameFileAs: null, key: '' };
@@ -308,12 +379,12 @@ export function tileReport<F extends { readonly name: string; readonly size: num
     if (!check) return { ...base, status: 'pending' as const, header: null, frame: null, notes: ['The header is not read yet.'] };
     if (!check.ok) return { ...base, status: 'unreadable' as const, header: null, frame: null, notes: [check.detail] };
     const h = check.header;
-    // Two File objects can stand for one file on disk, so the facts decide, not the object.
-    const key = JSON.stringify([link.file.name, h.size, h.lastModified, h.count, h.min, h.max]);
-    const sameFileAs = firstUse.get(key) ?? null;
-    if (sameFileAs === null) firstUse.set(key, tile.id);
+    const { used, maybe } = useOf(link.file, tile.id, link.by === 'path', fileFacts(link.file, h));
     const compared = compareWithIndex(h, h.crs && contextOf(h.crs), tile.declared);
-    return { ...base, status: compared.status, header: h, frame: frameOf(h, key), notes: compared.notes, sameFileAs, key };
+    const notes = [...compared.notes];
+    if (used.id !== tile.id && used.file !== link.file) notes.push(`Every byte of this file is the same as in the file of ${displayEntryName(used.id)}.`);
+    if (maybe !== null) notes.push(`This may be the file of ${displayEntryName(maybe)}: the name, size, time, point count and bounds agree, and the whole content was not compared. It is counted on its own.`);
+    return { ...base, status: compared.status, header: h, frame: frameOf(h, used.id), notes, sameFileAs: used.id === tile.id ? null : used.id, key: used.id };
   });
 
   // The system most files share; the first listed wins a tie.

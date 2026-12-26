@@ -73,6 +73,8 @@ export interface StreamingOctreeView {
    * write-only.
    */
   readonly errors: readonly string[];
+  /** Whether tiles are missing because the file on the server changed. Set by the scheduler that reads them. */
+  sourceChanged?: () => boolean;
 }
 
 /**
@@ -95,6 +97,10 @@ export interface HierarchyPageGaps {
   readonly missing: number;
   /** Failed, and being read again. */
   readonly retrying: number;
+  /** Those of `missing` the file itself has wrong, so another read gives the same. Absent for none. */
+  readonly final?: number;
+  /** The file on the server changed since it was opened, so it has to be opened again. */
+  readonly changed?: true;
 }
 
 /** The on-disk format a streaming source is backed by. */
@@ -368,6 +374,11 @@ export interface StreamingSource {
    * covers every node read.
    */
   noteDecodedValidity?(record: StreamingNodeRecord, chunk: DecodedChunk): void;
+  /**
+   * Mask bits whose validity field is known not to hold flags. The scheduler
+   * reads it each tick and decodes the nodes masked by such a field again.
+   */
+  readonly validityNotFlagBits?: number;
   /**
    * Release any resource the source holds open — a file handle, a range
    * reader, a decode worker. Called by the Viewer when the streaming cloud is

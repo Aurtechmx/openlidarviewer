@@ -56,7 +56,7 @@ export type SourceClassificationProvenance = 'producer' | 'derived' | 'edited' |
 export type SectionClassificationProvenance = SourceClassificationProvenance | 'mixed';
 
 /** How a source's points were read for this walk. */
-export type SourceReadKind = 'static' | 'static-truncated' | 'streaming-resident';
+export type SourceReadKind = 'static' | 'static-truncated' | 'streaming-resident' | 'file-corridor';
 
 /**
  * The section's read scope. `resident-snapshot` and `partial-resident` both
@@ -65,7 +65,7 @@ export type SourceReadKind = 'static' | 'static-truncated' | 'streaming-resident
  * that never happened. `partial-static` is a static read of a truncated file:
  * only the points the file held were sampled.
  */
-export type SectionReadScope = 'full-static' | 'partial-static' | 'resident-snapshot' | 'partial-resident' | 'unknown';
+export type SectionReadScope = 'file-corridor' | 'full-static' | 'partial-static' | 'resident-snapshot' | 'partial-resident' | 'unknown';
 
 /** Whether the class-exclusion policy could reach the whole section. */
 export type ExclusionScope = 'every-source' | 'partial' | 'none';
@@ -190,6 +190,7 @@ function summariseProvenance(
 
 function summariseRead(sources: readonly DerivedSurfaceSource[]): SectionReadScope {
   if (sources.length === 0) return 'unknown';
+  if (sources.every((s) => s.read === 'file-corridor')) return 'file-corridor';
   let statics = 0;
   let resident = 0;
   let truncated = 0;
@@ -248,6 +249,8 @@ function exclusionLine(
 
 function readLine(scope: SectionReadScope): string {
   switch (scope) {
+    case 'file-corridor':
+      return 'Read: every node of the file that meets the corridor. The points loaded for display were not used.';
     case 'full-static':
       return 'Read: every loaded point of the static sources.';
     case 'partial-static':

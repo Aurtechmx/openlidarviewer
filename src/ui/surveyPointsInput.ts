@@ -182,7 +182,7 @@ export function createSurveyPointsInput(o: SurveyPointsOptions, host: SurveyPoin
   const clearTicks = button('Clear ticks', 'No point is ticked', () => { movingFocus(clearTicks, tickPage, () => { held?.ticked.clear(); syncRoles(); }); });
   const sheet = createPagedRows({
     of: 'survey points',
-    head: ['Tick', 'Point', 'Name', 'Role', 'Description', 'Northing, easting, elevation'],
+    head: ['Tick', 'Point', 'Name', 'Northing, easting, elevation', 'Role', 'Description'],
     row: (i) => {
       const p = held!.survey.points[i]!;
       const who = p.name === null ? `point ${p.ordinal}` : `point ${p.ordinal}, ${cut(p.name, 60)}`;
@@ -198,12 +198,12 @@ export function createSurveyPointsInput(o: SurveyPointsOptions, host: SurveyPoin
         el('td', {}, [tick]),
         el('td', { text: String(p.ordinal) }),
         el('td', { text: p.name === null ? 'no name' : cut(p.name, 200) }),
-        el('td', {}, [own]),
-        el('td', { text: cut(p.description ?? '', 200) }),
         // One value to a line, so that no number is broken in two.
         p.problem === null
           ? el('td', { className: 'olv-survey-values', text: p.written.split(' ').map((v) => cut(v, 32)).join('\n') })
           : el('td', { text: `${cut(p.written, 80)} (not read: ${p.problem})` }),
+        el('td', {}, [own]),
+        el('td', { text: cut(p.description ?? '', 200) }),
       ]);
     },
     onPage: () => { shown.clear(); },

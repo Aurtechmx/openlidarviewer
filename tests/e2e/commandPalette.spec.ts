@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { dropTinyLas, seedStaleReloadCooldown } from './helpers';
+import { dropTinyLas, dropTinyPly, seedStaleReloadCooldown } from './helpers';
 
 /**
  * v0.3.9 command palette — Cmd-K / Ctrl-K.
@@ -283,4 +283,15 @@ test('typing a kind of measurement offers it, and Enter arms it', async ({ page 
     await expect(page.locator('.olv-measure-bar')).toBeVisible();
     await expect(page.locator('.olv-mkind-active', { hasText: kind })).toBeVisible();
   }
+});
+
+test('commands that need a scan become available in an open palette once the scan is open', async ({ page }) => {
+  await openPalette(page);
+  await page.locator('.olv-palette-input').fill('top view');
+  const row = page.locator('.olv-palette-row', { hasText: 'Top view' }).first();
+  await expect(row).toContainText('Open a scan first.');
+  await dropTinyPly(page);
+  await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
+  await expect(row).not.toContainText('Open a scan first.');
+  await expect(page.locator('.olv-palette')).toBeVisible();
 });

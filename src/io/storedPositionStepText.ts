@@ -45,7 +45,8 @@ export interface StoredStepRow {
 /**
  * The row for a scan's stored step, or null when there is nothing to state.
  * A 32-bit float step is stated from 1 mm up, so an ordinary local scan has no
- * row; when a glTF has both kinds of step, the coarser is stated.
+ * row; when a glTF has both kinds of step, the coarser is stated. A step an
+ * export states about its source is marked as the file's statement.
  */
 export function storedStepRow(
   meta: Pick<CloudMetadata, 'storedPositionStep' | 'sourceFloat32'> | undefined,
@@ -54,7 +55,7 @@ export function storedStepRow(
   const declared = meta?.storedPositionStep;
   const float = meta?.sourceFloat32 ? float32Step(meta.sourceFloat32, ctx) : null;
   if (float && float.metres > PRECISION_GRADE_THRESHOLDS_M.fine && !(declared && declared.step >= float.metres)) {
-    return { text: `${float.step.toPrecision(3)} ${float.unit} (largest)`, coarse: float.metres > PRECISION_BUDGET_M };
+    return { text: `${float.step.toPrecision(3)} ${float.unit} (largest${meta?.sourceFloat32?.stated ? ', as the file states' : ''})`, coarse: float.metres > PRECISION_BUDGET_M };
   }
   return declared ? { text: storedPositionStepText(declared), coarse: false } : null;
 }

@@ -77,6 +77,7 @@
  * Pure data: no DOM, no three.js, no I/O. Deterministic.
  */
 
+import { rowsPerSlice, runSteps, SLICE_CELLS, type Steps } from '../simulationSteps';
 import type { GradientField } from './directionalGrade';
 import type { TerrainAccessGrid } from './terrainAccessTypes';
 
@@ -94,32 +95,44 @@ export type StepGrid = Pick<TerrainAccessGrid, 'z' | 'valid' | 'cols' | 'rows' |
  * unless a caller declares otherwise).
  */
 export function computeLocalStep(grid: TerrainAccessGrid, footprintRadius = 1): Float32Array {
+  return runSteps(localStepSteps(grid, footprintRadius));
+}
+
+/** {@link computeLocalStep} in bounded steps. */
+export function* localStepSteps(grid: TerrainAccessGrid, footprintRadius = 1): Steps<Float32Array> {
   const { z, valid, cols, rows } = grid;
   const n = cols * rows;
   const step = new Float32Array(n).fill(Number.NaN);
   const radius = Number.isInteger(footprintRadius) && footprintRadius >= 1 ? footprintRadius : 1;
 
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      const i = row * cols + col;
-      if (valid[i] === 0) continue;
-      const zHere = z[i];
-      let worst = Number.NaN;
-      for (let dr = -radius; dr <= radius; dr++) {
-        const r = row + dr;
-        if (r < 0 || r >= rows) continue;
-        for (let dc = -radius; dc <= radius; dc++) {
-          if (dr === 0 && dc === 0) continue;
-          const c = col + dc;
-          if (c < 0 || c >= cols) continue;
-          const j = r * cols + c;
-          if (valid[j] === 0) continue;
-          const d = Math.abs(zHere - z[j]);
-          if (!(worst >= d)) worst = d; // NaN-safe "worst < d" that also captures the first sample
+  const reliefOf = (fromRow: number, toRow: number): void => {
+    for (let row = fromRow; row < toRow; row++) {
+      for (let col = 0; col < cols; col++) {
+        const i = row * cols + col;
+        if (valid[i] === 0) continue;
+        const zHere = z[i];
+        let worst = Number.NaN;
+        for (let dr = -radius; dr <= radius; dr++) {
+          const r = row + dr;
+          if (r < 0 || r >= rows) continue;
+          for (let dc = -radius; dc <= radius; dc++) {
+            if (dr === 0 && dc === 0) continue;
+            const c = col + dc;
+            if (c < 0 || c >= cols) continue;
+            const j = r * cols + c;
+            if (valid[j] === 0) continue;
+            const d = Math.abs(zHere - z[j]);
+            if (!(worst >= d)) worst = d; // NaN-safe "worst < d" that also captures the first sample
+          }
         }
+        step[i] = worst;
       }
-      step[i] = worst;
     }
+  };
+  const slice = rowsPerSlice(cols);
+  for (let row = 0; row < rows; row += slice) {
+    reliefOf(row, Math.min(rows, row + slice));
+    yield;
   }
   return step;
 }
@@ -201,12 +214,23 @@ export interface OrthogonalSteps {
 
 /** Build {@link OrthogonalSteps} for a whole grid. */
 export function computeOrthogonalSteps(grid: StepGrid, gradient: GradientField): OrthogonalSteps {
+  return runSteps(orthogonalStepsSteps(grid, gradient));
+}
+
+/** {@link computeOrthogonalSteps} in bounded steps. */
+export function* orthogonalStepsSteps(grid: StepGrid, gradient: GradientField): Steps<OrthogonalSteps> {
   const n = grid.cols * grid.rows;
   const east = new Float64Array(n).fill(Number.NaN);
   const north = new Float64Array(n).fill(Number.NaN);
-  for (let i = 0; i < n; i++) {
-    east[i] = trendStep(grid, gradient, i, 1, 0);
-    north[i] = trendStep(grid, gradient, i, 0, 1);
+  const stepsOf = (from: number, to: number): void => {
+    for (let i = from; i < to; i++) {
+      east[i] = trendStep(grid, gradient, i, 1, 0);
+      north[i] = trendStep(grid, gradient, i, 0, 1);
+    }
+  };
+  for (let from = 0; from < n; from += SLICE_CELLS) {
+    stepsOf(from, Math.min(n, from + SLICE_CELLS));
+    yield;
   }
   return { east, north };
 }

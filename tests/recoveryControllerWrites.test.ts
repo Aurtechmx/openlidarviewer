@@ -16,6 +16,7 @@ import { readFileSync } from 'node:fs';
  * clock.
  */
 
+import { markSourceDigestFailed } from '../src/io/sourceFiles';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import type { RecoveryEntry, RecoveryStore } from '../src/app/recovery/recoveryJournal';
@@ -27,8 +28,8 @@ vi.mock('../src/app/recovery/recoveryJournal', async (importOriginal) => {
   return { ...actual, openRecoveryStore: async () => fake.store };
 });
 
-import { clearRecoveryJournal, startRecovery, type RecoveryHandle } from '../src/app/recovery/recoveryController';
-import { buildEntry, fingerprintKey } from '../src/app/recovery/recoveryJournal';
+import { clearRecoveryJournal, keepLoaded, startRecovery, type RecoveryHandle } from '../src/app/recovery/recoveryController';
+import { buildEntry, DEBOUNCE_MS, fingerprintKey, LONGEST_WAIT_MS } from '../src/app/recovery/recoveryJournal';
 import { recoveryStatus, setRecoveryEnabled } from '../src/app/recovery/recoveryStatus';
 
 interface Deferred<T> {
@@ -89,9 +90,9 @@ function fakeStore(initial: RecoveryEntry[] = []) {
         entries.set(e.key, e);
       });
     },
-    remove(key) {
+    remove(key, savedAt) {
       log.push(`remove ${key.split('|')[0]}`);
-      return inOrder(() => { entries.delete(key); });
+      return inOrder(() => { if (savedAt === undefined || entries.get(key)?.savedAt === savedAt) entries.delete(key); });
     },
     clear() {
       log.push('clear');
@@ -108,6 +109,8 @@ function fakeStore(initial: RecoveryEntry[] = []) {
     store,
     entries,
     log,
+    /** The live entry of `fileName`: the one a page visit wrote under a key of its own. */
+    live: (fileName: string): RecoveryEntry | undefined => [...entries.values()].find((e) => e.fileName === fileName && e.key.includes('#visit-')),
     holdPuts(): Deferred<void> {
       heldPut = deferred<void>();
       return heldPut;
@@ -174,12 +177,13 @@ afterEach(() => {
 });
 
 /** Start the controller over `store` with a serializer and a restore the test drives. */
-async function start(store: RecoveryStore | Promise<RecoveryStore>) {
+async function start(store: RecoveryStore | null | Promise<RecoveryStore>, more: Partial<Parameters<typeof startRecovery>[0]> = {}) {
   fake.store = store;
   const lifetime = new AbortController();
   const host = new FakeElement();
   const snapshots: Array<Deferred<string | null>> = [];
   const restores: Array<Deferred<boolean>> = [];
+  const messages: string[] = [];
   let loading = false;
   const handle: RecoveryHandle = startRecovery({
     lifetime: { signal: lifetime.signal, register: () => () => {} } as never,
@@ -195,6 +199,8 @@ async function start(store: RecoveryStore | Promise<RecoveryStore>) {
     },
     isLoading: () => loading,
     host: host as unknown as HTMLElement,
+    notKept: (message) => { messages.push(message); },
+    ...more,
   });
   await drain(); // the store opens and any saved entry is offered
   const notice = (): FakeElement | null => host.children.filter((el) => !el.removed).at(-1) ?? null;
@@ -202,8 +208,13 @@ async function start(store: RecoveryStore | Promise<RecoveryStore>) {
     handle,
     snapshots,
     restores,
+    messages,
     lifetime,
     setLoading: (v: boolean) => { loading = v; },
+    /** An interaction: the write starts after the quiet period. */
+    edit(): void {
+      for (const fn of windowListeners.get('pointerup') ?? []) fn();
+    },
     /** An interaction followed by the tab going to the background: the write starts now. */
     async editAndHide(): Promise<void> {
       for (const fn of windowListeners.get('pointerup') ?? []) fn();
@@ -228,6 +239,120 @@ async function start(store: RecoveryStore | Promise<RecoveryStore>) {
     },
   };
 }
+
+describe('several open scans, a flight path and held work', () => {
+  const facts = (json: string) => (JSON.parse(json) as { scanSummary: RecoveryEntry['summary'] }).scanSummary;
+  const onBoth = (): RecoveryEntry => entryFor(JSON.stringify({
+    ...JSON.parse(session(2, OTHER)) as object,
+    measurements: [{ id: 'a', owner: { layerId: 'A' } }, { id: 'b', owner: { layerId: 'B' } }],
+    projectFrame: { layers: [{ layerId: 'A', sourceName: 'site.las' }, { layerId: 'B', sourceName: 'other.las' }] },
+  }));
+
+  it('asks only for the scan that is still to be opened', async () => {
+    const app = await start(fakeStore([onBoth()]).store, { openSources: async () => [facts(session(0))] });
+    app.handle.onSourceLoaded();
+    app.snapshots[0].resolve(session(0));
+    await drain();
+    expect(app.noticeText()).toMatch(/^Unsaved work is waiting: 2 measurements on site\.las and other\.las, saved .*\. Open other\.las as well to restore it\.$/);
+  });
+
+  it('keeps the offer when another scan opens beside the matched one', async () => {
+    const app = await start(fakeStore([onBoth()]).store, { openSources: async () => [facts(session(0, OTHER)), facts(session(0))] });
+    app.handle.onSourceLoaded();
+    app.snapshots[0].resolve(session(0));
+    await drain();
+    expect(app.buttons()).toContain('Restore previous work');
+  });
+
+  it('names the flight path a copy leaves out', async () => {
+    const s = fakeStore();
+    const app = await start(s.store, { flightPathName: () => 'trajectory.csv' });
+    await app.editAndHide();
+    app.snapshots[0].resolve(session(1));
+    await drain();
+    expect(s.live('site.las')?.flightPath).toBe('trajectory.csv');
+    const later = await start(fakeStore([...s.entries.values()]).store);
+    expect(later.noticeText()).toContain(', without the flight path trajectory.csv. Open site.las again');
+  });
+
+  it('closing removes the copy of every layer that was active in this visit, and none of an earlier one', async () => {
+    const s = fakeStore([entryFor(session(5, { ...OTHER, fileName: 'earlier.las' }))]);
+    const app = await start(s.store);
+    for (const [i, scan] of [undefined, OTHER].entries()) {
+      await app.editAndHide();
+      app.snapshots.at(-1)!.resolve(scan ? session(i + 1, scan) : session(i + 1));
+      await drain();
+    }
+    expect([...s.entries.values()].map((e) => e.fileName).sort()).toEqual(['earlier.las', 'other.las', 'site.las']);
+    app.handle.clear();
+    await drain();
+    expect([...s.entries.values()].map((e) => e.fileName)).toEqual(['earlier.las']);
+  });
+
+  it('stores the work again once the hash of the source file is known', async () => {
+    const app = await start(fakeStore().store);
+    markSourceDigestFailed(new File([], 'a'));
+    vi.useFakeTimers();
+    try {
+      await app.editAndHide();
+      app.snapshots[0].resolve(session(1));
+      await drain();
+      expect(app.snapshots).toHaveLength(1);
+      markSourceDigestFailed(new File([], 'site.las'));
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(app.snapshots).toHaveLength(2);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('keeps held work through its own copy when no scan is open', async () => {
+    const doc = JSON.stringify({ measurements: [{ id: 'h1' }], annotations: [], views: [], projectFrame: { layers: [{ layerId: 'B', sourceName: 'b.las' }] } });
+    const s = fakeStore();
+    let tell: (json: string | null) => void = () => {};
+    const app = await start(s.store, { serialize: async () => null, heldWork: { watch: (fn) => { tell = fn; fn(doc); }, matchesOpen: async () => false, restore: async () => ({ placed: 0, rest: null }) } });
+    expect(await app.handle.snapshotNow(true)).toBe(true);
+    tell(null);
+    await drain();
+    expect([...s.entries.values()].map((e) => e.fileName)).toEqual(['b.las']);
+    expect(await app.handle.snapshotNow()).toBe(false);
+  });
+
+  it('stores work that waits for a closed scan once, and beside work of the open scan in both copies', async () => {
+    const waits = JSON.stringify({ measurements: [{ id: 'm0' }], annotations: [], views: [], projectFrame: { layers: [{ layerId: 'B', sourceName: 'b.las' }] } });
+    const s = fakeStore();
+    let tell: (json: string | null) => void = () => {};
+    const app = await start(s.store, { heldWork: { watch: (fn) => { tell = fn; }, matchesOpen: async () => false, restore: async () => ({ placed: 0, rest: null }) } });
+    const store = async (n: number): Promise<string[]> => {
+      await app.editAndHide();
+      app.snapshots.at(-1)!.resolve(session(n));
+      await drain();
+      return [...s.entries.values()].map((e) => `${e.fileName} ${e.measurements}`).sort();
+    };
+    tell(waits);
+    await drain();
+    expect(await store(1)).toEqual(['b.las 1']);
+    expect(await store(2)).toEqual(['b.las 1', 'site.las 2']);
+    // The work of the open scan is deleted: its own copy goes, the waiting work stays.
+    expect(await store(1)).toEqual(['b.las 1']);
+  });
+
+  it('stores waiting work the session lists before its own copy is stored', async () => {
+    const waits = JSON.stringify({ measurements: [{ id: 'm0' }], annotations: [], views: [], projectFrame: { layers: [{ layerId: 'B', sourceName: 'b.las' }] } });
+    const s = fakeStore();
+    let tell: (json: string | null) => void = () => {};
+    vi.useFakeTimers();
+    try {
+      const app = await start(s.store, { heldWork: { watch: (fn) => { tell = fn; }, matchesOpen: async () => false, restore: async () => ({ placed: 0, rest: null }) } });
+      app.edit();
+      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+      expect(app.snapshots).toHaveLength(1);
+      // The import holds the work while the session is being taken.
+      tell(waits);
+      app.snapshots[0]!.resolve(session(1));
+      await drain();
+      expect([...s.entries.values()].map((e) => `${e.fileName} ${e.measurements}`)).toEqual(['b.las 1']);
+    } finally { vi.useRealTimers(); }
+  });
+});
 
 describe('a recovery snapshot that went out of date while it was being taken is never stored', () => {
   it('closing the scan while the session serializes', async () => {
@@ -377,7 +502,7 @@ describe('clears go out at once, and writes run in the order they were asked for
     await drain();
 
     expect(s.log).toEqual(['put site.las 1', 'put site.las 2']);
-    expect(s.entries.get(SITE_KEY)?.measurements).toBe(2);
+    expect(s.live('site.las')?.measurements).toBe(2);
   });
 });
 
@@ -445,7 +570,9 @@ describe('the restore offer stays until the saved work is back on screen', () =>
     await app.editAndHide();
     app.snapshots.at(-1)!.resolve(session(3));
     await drain();
-    expect(s.log).toEqual(['put site.las 3']);
+    // The live entry holds the restored work, so its earlier copy goes.
+    expect(s.log).toEqual(['put site.las 3', 'remove site.las']);
+    expect([...s.entries.values()].map((e) => e.measurements)).toEqual([3]);
   });
 
   it('a refused restore keeps the entry when the file already holds work of its own', async () => {
@@ -463,10 +590,9 @@ describe('the restore offer stays until the saved work is back on screen', () =>
     await app.editAndHide();
     app.snapshots.at(-1)!.resolve(session(1));
     await drain();
-    // The saved work is kept unchanged under its held key; the new work is journaled beside it.
-    const stored = [...s.entries.values()];
-    expect(stored.find((e) => e.key !== SITE_KEY)?.json).toBe(saved.json);
-    expect(s.entries.get(SITE_KEY)?.measurements).toBe(1);
+    // The saved work is kept unchanged under its own key; the new work is journaled beside it.
+    expect(s.entries.get(SITE_KEY)).toBe(saved);
+    expect(s.live('site.las')?.measurements).toBe(1);
     expect(app.buttons()).toContain('Restore previous work');
   });
 
@@ -492,12 +618,10 @@ describe('the restore offer stays until the saved work is back on screen', () =>
     app.snapshots.at(-1)!.resolve(session(5));
     await drain();
 
-    // Copied to its held key before the live write for the file replaces the old slot.
-    expect(s.log).toEqual(['put site.las 2', 'put site.las 5']);
-    const kept = [...s.entries.values()].filter((e) => e.key !== SITE_KEY);
-    expect(kept).toHaveLength(1);
-    expect(kept[0].json).toBe(saved.json);
-    expect(kept[0].savedAt).toBe(saved.savedAt);
+    // The live write goes under the key of this visit, so the saved entry is not touched.
+    expect(s.log).toEqual(['put site.las 5']);
+    expect(s.entries.get(SITE_KEY)).toBe(saved);
+    expect(s.live('site.las')?.measurements).toBe(5);
   });
 });
 
@@ -652,6 +776,62 @@ describe('reopening a source offers the newest saved work for that source', () =
     return built.entry;
   };
 
+  const both = { openSources: async () => [SITE, OTHER] };
+  const files = (s: ReturnType<typeof fakeStore>): string[] => [...s.entries.values()].map((e) => e.fileName).sort();
+
+  it('one copy stays once it holds the work of the scan that was active before', async () => {
+    const s = fakeStore();
+    const app = await start(s.store, both);
+    await app.editAndHide();
+    app.snapshots.at(-1)!.resolve(session(1));
+    await drain();
+    await app.editAndHide();
+    app.snapshots.at(-1)!.resolve(session(3, OTHER));
+    await drain();
+    expect(files(s)).toEqual(['other.las']);
+  });
+
+  it('a copy with an item the new one lacks stays', async () => {
+    const s = fakeStore();
+    const app = await start(s.store, both);
+    await app.editAndHide();
+    app.snapshots.at(-1)!.resolve(session(3));
+    await drain();
+    await app.editAndHide();
+    app.snapshots.at(-1)!.resolve(session(1, OTHER));
+    await drain();
+    expect(files(s)).toEqual(['other.las', 'site.las']);
+  });
+
+  it('work deleted while another scan is active is not offered again', async () => {
+    const s = fakeStore();
+    const app = await start(s.store, both);
+    await app.editAndHide();
+    app.snapshots.at(-1)!.resolve(session(1));
+    await drain();
+    await app.editAndHide();
+    app.snapshots.at(-1)!.resolve(session(1, OTHER));
+    await drain();
+    await app.editAndHide();
+    app.snapshots.at(-1)!.resolve(session(0, OTHER));
+    await drain();
+    expect(files(s)).toEqual([]);
+  });
+
+  it('closing drops the earlier copy of work restored beside another scan', async () => {
+    const s = fakeStore([at(session(2), Date.now() - 2000)]);
+    const app = await start(s.store, both);
+    app.handle.onSourceLoaded();
+    app.snapshots[0].resolve(session(0, OTHER));
+    await drain();
+    await app.click('Restore previous work');
+    app.restores[0].resolve(true);
+    await drain();
+    app.handle.clear();
+    await drain();
+    expect(files(s)).toEqual([]);
+  });
+
   it('save A then B, reopen A: offers A and keeps B', async () => {
     const a = at(session(2), Date.now() - 2000);
     const b = at(session(4, OTHER), Date.now() - 1000);
@@ -668,6 +848,45 @@ describe('reopening a source offers the newest saved work for that source', () =
     app.restores[0].resolve(true);
     await drain();
     expect(s.entries.get(OTHER_KEY)).toBe(b);
+  });
+
+  it('work on another scan than the one opened last names its scan, and the order to open them', async () => {
+    const doc = { ...JSON.parse(session(2, OTHER)) as { measurements: object[] }, projectFrame: { layers: [{ layerId: 'A', sourceName: 'site.las' }, { layerId: 'B', sourceName: 'other.las' }] } };
+    doc.measurements = doc.measurements.map((m) => ({ ...m, owner: { layerId: 'A' } }));
+    const s = fakeStore([at(JSON.stringify({ ...doc, annotations: [{ attachments: [{}] }] }), Date.now())]);
+    const app = await start(s.store);
+    expect(app.noticeText()).toContain('2 measurements, 1 annotation on site.las and other.las, saved ');
+    expect(app.noticeText()).toContain(', without 1 attached file. Open site.las, then other.las again (the same files or URLs) to restore it.');
+
+    app.handle.onSourceLoaded();
+    app.snapshots[0].resolve(session(0));
+    await drain();
+    expect(app.noticeText()).toContain('Open site.las, then other.las to restore it.');
+
+    app.handle.onSourceLoaded();
+    app.snapshots[1].resolve(session(0, OTHER));
+    await drain();
+    expect(app.buttons()).toContain('Restore previous work');
+  });
+
+  it('says how to make a scan again that was a copy held only in memory, also when it was not opened last', async () => {
+    const layers = [{ layerId: 'A', sourceName: 'clip.las', unsavedCopyOf: 'survey.las' }, { layerId: 'B', sourceName: 'other.las' }, { layerId: 'C', sourceName: 'spare.las', unsavedCopyOf: 'far.las' }];
+    const doc = { ...JSON.parse(session(1, OTHER)) as object, measurements: [{ id: 'm', owner: { layerId: 'A' } }], projectFrame: { layers } };
+    const app = await start(fakeStore([at(JSON.stringify(doc), Date.now())]).store);
+    expect(app.noticeText()).toContain('Open clip.las, then other.las again (the same files or URLs) to restore it. clip.las was a copy of a clip of survey.las held only in memory.');
+    expect(app.noticeText()).not.toContain('spare.las');
+    app.handle.onSourceLoaded();
+    app.snapshots[0].resolve(session(0));
+    await drain();
+    expect(app.noticeText()).toContain('Open clip.las, then other.las to restore it. clip.las was a copy');
+  });
+
+  it('keeps the notice short when the work is on many scans', async () => {
+    const layers = Array.from({ length: 30 }, (_, i) => ({ layerId: `L${i}`, sourceName: `county-survey-tile-${i}.las` }));
+    const doc = { ...JSON.parse(session(1, OTHER)) as object, measurements: layers.map((l) => ({ id: l.layerId, owner: { layerId: l.layerId } })), projectFrame: { layers } };
+    const app = await start(fakeStore([at(JSON.stringify(doc), Date.now())]).store);
+    expect(app.noticeText()).toContain('Open those scans, then other.las again (the same files or URLs) to restore it.');
+    expect(app.noticeText().length).toBeLessThan(500);
   });
 
   it('a source with no saved work says the file differs', async () => {
@@ -951,13 +1170,13 @@ describe('closing the scan removes only that scan\'s own recovery entry', () => 
     await app.editAndHide();
     app.snapshots.at(-1)!.resolve(session(1));
     await drain();
-    expect(s.entries.get(SITE_KEY)?.measurements).toBe(1);
+    expect(s.live('site.las')?.measurements).toBe(1);
 
     app.handle.clear();
     await drain();
 
     expect(s.log).not.toContain('clear');
-    expect(s.entries.has(SITE_KEY)).toBe(false);
+    expect(s.live('site.las')).toBeUndefined();
     expect([...s.entries.values()]).toEqual([other]);
     // Reopening that file still offers its saved work.
     app.handle.onSourceLoaded();
@@ -1008,7 +1227,7 @@ describe('work on a file whose earlier work is held is still journaled', () => {
     expect(app.restores).toHaveLength(1);
   });
 
-  it('restoring the moved work releases its held copy once the live entry stores it', async () => {
+  it('restoring the saved work releases its copy once the live entry stores it', async () => {
     const saved = entryFor(session(2));
     const s = fakeStore([saved]);
     const app = await start(s.store);
@@ -1024,14 +1243,14 @@ describe('work on a file whose earlier work is held is still journaled', () => {
     app.restores[0].resolve(true);
     await drain();
     expect(app.handle.hasPending()).toBe(false);
-    // Until the restored work reaches the live entry, its held copy stays.
+    // Until the restored work reaches the live entry, its earlier copy stays.
     expect(s.entries.size).toBe(2);
 
     await app.editAndHide();
     app.snapshots.at(-1)!.resolve(session(2));
     await drain();
-    expect([...s.entries.keys()]).toEqual([SITE_KEY]);
-    expect(s.entries.get(SITE_KEY)?.measurements).toBe(2);
+    expect([...s.entries.values()]).toEqual([s.live('site.las')]);
+    expect(s.live('site.las')?.measurements).toBe(2);
   });
 
   it('work after a Replace snapshot is journaled, and the snapshot is kept', async () => {
@@ -1047,7 +1266,7 @@ describe('work on a file whose earlier work is held is still journaled', () => {
     await drain();
 
     expect([...s.entries.values()].map((e) => e.measurements).sort()).toEqual([2, 7]);
-    expect(s.entries.get(SITE_KEY)?.measurements).toBe(7);
+    expect(s.live('site.las')?.measurements).toBe(7);
   });
 
   it('after a reload both are offered for the file, newest first', async () => {
@@ -1094,7 +1313,7 @@ describe('a write the store refuses for its size skips that write and keeps reco
     expect(app.snapshots).toHaveLength(2);
     app.snapshots.at(-1)!.resolve(session(1));
     await drain();
-    expect(s.entries.get(SITE_KEY)?.measurements).toBe(1);
+    expect(s.live('site.las')?.measurements).toBe(1);
     expect(recoveryStatus()).toBe('on:indexeddb');
   });
 });
@@ -1147,5 +1366,273 @@ describe('a snapshot that cannot be taken says so in the status and the console'
     await drain();
     expect(app.buttons()).toContain('Restore previous work');
     warn.mockRestore();
+  });
+});
+
+describe('each page visit keeps its own entry, so tabs on one scan do not write over each other', () => {
+  /** Another tab on the same browser store, with `measurements` on the same scan. */
+  async function tabWith(s: ReturnType<typeof fakeStore>, measurements: number) {
+    const app = await start(s.store);
+    app.handle.onSourceLoaded();
+    await app.editAndHide();
+    app.snapshots.at(-1)!.resolve(session(measurements));
+    await drain();
+    return app;
+  }
+
+  it('two tabs with different work both keep it, and the next visit offers both, newest first', async () => {
+    const s = fakeStore();
+    await tabWith(s, 1);
+    await new Promise((r) => setTimeout(r, 2));
+    await tabWith(s, 4);
+    expect([...s.entries.values()].map((e) => e.measurements).sort()).toEqual([1, 4]);
+
+    const app = await start(s.store);
+    app.handle.onSourceLoaded();
+    app.snapshots.at(-1)!.resolve(session(0));
+    await drain();
+    expect(app.noticeText()).toContain('4 measurements on site.las');
+    await app.click('Discard this work');
+    expect(app.noticeText()).toContain('1 measurement on site.las');
+    expect([...s.entries.values()].map((e) => e.measurements)).toEqual([1]);
+  });
+
+  it('a second tab on the scan with no work of its own deletes nothing', async () => {
+    const s = fakeStore();
+    const second = await start(s.store);
+    second.handle.onSourceLoaded();
+    await tabWith(s, 3);
+
+    await second.editAndHide();
+    second.snapshots.at(-1)!.resolve(session(0));
+    await drain();
+    expect([...s.entries.values()].map((e) => e.measurements)).toEqual([3]);
+
+    second.handle.clear();
+    await drain();
+    expect([...s.entries.values()].map((e) => e.measurements)).toEqual([3]);
+  });
+
+  it('closing the scan in one tab leaves the work of the other', async () => {
+    const s = fakeStore();
+    const first = await tabWith(s, 1);
+    await tabWith(s, 2);
+    first.handle.clear();
+    await drain();
+    expect([...s.entries.values()].map((e) => e.measurements)).toEqual([2]);
+  });
+
+  it('work cleared on the scan removes the entry this visit stored for it', async () => {
+    const s = fakeStore();
+    const app = await tabWith(s, 2);
+    await app.editAndHide();
+    app.snapshots.at(-1)!.resolve(session(0));
+    await drain();
+    expect(s.entries.size).toBe(0);
+  });
+
+  it.each([
+    ['Discard this work', async (app: Awaited<ReturnType<typeof start>>) => { await app.click('Discard this work'); }],
+    ['a restore that is then stored', async (app: Awaited<ReturnType<typeof start>>) => {
+      await app.click('Restore previous work');
+      app.restores[0].resolve(true);
+      await drain();
+      await app.editAndHide();
+      app.snapshots.at(-1)!.resolve(session(1));
+      await drain();
+    }],
+  ])('%s leaves newer work the other tab has stored since', async (_what, act) => {
+    const s = fakeStore();
+    const other = await tabWith(s, 1);
+    const app = await start(s.store);
+    app.handle.onSourceLoaded();
+    app.snapshots.at(-1)!.resolve(session(0));
+    await drain();
+    expect(app.noticeText()).toContain('1 measurement on site.las');
+
+    await new Promise((r) => setTimeout(r, 2));
+    await other.editAndHide();
+    other.snapshots.at(-1)!.resolve(session(6));
+    await drain();
+    await act(app);
+    expect([...s.entries.values()].map((e) => e.measurements)).toContain(6);
+  });
+});
+
+describe('when a write starts', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  const pass = async (ms: number): Promise<void> => { vi.advanceTimersByTime(ms); await drain(); };
+
+  it('a second after the last interaction, and at the latest five seconds after the first while they go on', async () => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    app.edit();
+    await pass(DEBOUNCE_MS - 1);
+    expect(app.snapshots).toHaveLength(0);
+    await pass(1);
+    expect(app.snapshots).toHaveLength(1);
+    app.snapshots[0].resolve(session(1));
+    await drain();
+    expect(s.log).toEqual(['put site.las 1']);
+
+    for (let t = 0; t < LONGEST_WAIT_MS; t += 500) { app.edit(); await pass(500); }
+    expect(app.snapshots).toHaveLength(2);
+  });
+
+  it('after the file that was loading is open, for an interaction made during the load', async () => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    app.setLoading(true);
+    app.edit();
+    await pass(DEBOUNCE_MS);
+    expect(app.snapshots).toHaveLength(0);
+    app.setLoading(false);
+    await pass(DEBOUNCE_MS);
+    app.snapshots[0].resolve(session(2));
+    await drain();
+    expect(s.log).toEqual(['put site.las 2']);
+  });
+
+  it('again, when a scan finished opening while the session was read', async () => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    app.edit();
+    await pass(DEBOUNCE_MS);
+    app.handle.onSourceLoaded();
+    app.snapshots[0].resolve(session(1));
+    await drain();
+    expect(s.log).toEqual([]);
+    await pass(DEBOUNCE_MS);
+    app.snapshots[1].resolve(session(1));
+    await drain();
+    expect(s.log).toEqual(['put site.las 1']);
+  });
+
+  it('once the store is open, for an interaction made before', async () => {
+    const s = fakeStore();
+    const opening = deferred<RecoveryStore>();
+    const app = await start(opening.promise);
+    app.edit();
+    await pass(DEBOUNCE_MS);
+    expect(app.snapshots).toHaveLength(0);
+    opening.resolve(s.store);
+    await drain();
+    await pass(DEBOUNCE_MS);
+    app.snapshots[0].resolve(session(3));
+    await drain();
+    expect(s.log).toEqual(['put site.las 3']);
+  });
+
+  it('as the page is hidden or goes away, and says so to the store', async () => {
+    const s = fakeStore();
+    const last: Array<boolean | undefined> = [];
+    s.store.put = ((orig) => (e: RecoveryEntry, keep?: readonly string[], leaving?: boolean) => {
+      last.push(leaving);
+      return orig(e, keep, leaving);
+    })(s.store.put.bind(s.store));
+    const app = await start(s.store);
+    app.edit();
+    await pass(DEBOUNCE_MS);
+    app.snapshots.at(-1)!.resolve(session(1));
+    await drain();
+    await app.editAndHide();
+    app.snapshots.at(-1)!.resolve(session(2));
+    await drain();
+    app.edit();
+    for (const fn of windowListeners.get('pagehide') ?? []) fn();
+    await drain();
+    app.snapshots.at(-1)!.resolve(session(3));
+    await drain();
+    expect(last).toEqual([false, true, true]);
+    // Nothing is pending, so leaving again reads and stores nothing.
+    for (const fn of windowListeners.get('pagehide') ?? []) fn();
+    await drain();
+    expect(app.snapshots).toHaveLength(3);
+  });
+});
+
+describe('work that is not kept is reported to the user', () => {
+  const refusing = (error: () => Error) => {
+    const s = fakeStore();
+    s.store.put = () => Promise.reject(error());
+    return s;
+  };
+  const twoWrites = async (app: Awaited<ReturnType<typeof start>>): Promise<void> => {
+    for (let i = 1; i <= 2; i++) {
+      await app.editAndHide();
+      app.snapshots.at(-1)?.resolve(session(i));
+      await drain();
+    }
+  };
+
+  it.each([
+    ['full storage', () => Object.assign(new Error('quota'), { name: 'QuotaExceededError' }), 'the storage of this browser is full. Save the session to keep the work.'],
+    ['work too large for the store', () => new Error('too-large-for-localstorage'), 'it is too large for the storage of this browser. Save the session to keep the work.'],
+    ['every place taken by waiting work', () => new Error('held-full'), 'all 5 places hold earlier work that waits to be restored. Save the session to keep the work, or run Clear recovery data.'],
+    ['a store that fails', () => new Error('disk'), 'the storage of this browser failed. Save the session to keep the work.'],
+  ])('%s, once', async (_what, error, why) => {
+    const app = await start(refusing(error).store);
+    expect(app.messages).toEqual([]);
+    await twoWrites(app);
+    expect(app.messages).toEqual([`Work on this page is not being saved for recovery: ${why}`]);
+  });
+
+  it('blocked storage, once there is work on the page', async () => {
+    const app = await start(null);
+    expect(recoveryStatus()).toBe('off:storage-unavailable');
+    await app.editAndHide();
+    app.snapshots.at(-1)!.resolve(session(0));
+    await drain();
+    expect(app.messages).toEqual([]);
+    await twoWrites(app);
+    expect(app.messages).toEqual(['Work on this page is not being saved for recovery: this browser does not let the page store data. Save the session to keep the work.']);
+    // Told: later interactions read nothing.
+    const read = app.snapshots.length;
+    await app.editAndHide();
+    expect(app.snapshots).toHaveLength(read);
+  });
+
+  it('blocked storage that throws on access does not stop the app', async () => {
+    const blocked = { configurable: true, get(): never { throw new DOMException('The operation is insecure.', 'SecurityError'); } };
+    const names = ['indexedDB', 'localStorage'] as const;
+    const kept = names.map((n) => Object.getOwnPropertyDescriptor(globalThis, n));
+    for (const n of names) Object.defineProperty(globalThis, n, blocked);
+    try {
+      const app = await start(null);
+      await twoWrites(app);
+      expect(app.messages).toHaveLength(1);
+      await expect(clearRecoveryJournal()).resolves.toBeUndefined();
+    } finally {
+      for (const [i, n] of names.entries()) {
+        if (kept[i]) Object.defineProperty(globalThis, n, kept[i]!);
+        else delete (globalThis as Record<string, unknown>)[n];
+      }
+    }
+  });
+
+  it('nothing is said after the user turned recovery off', async () => {
+    setRecoveryEnabled(false);
+    const app = await start(fakeStore().store);
+    await twoWrites(app);
+    expect(app.messages).toEqual([]);
+    expect(app.snapshots).toHaveLength(0);
+  });
+
+  it('nothing is said while the work is stored', async () => {
+    const app = await start(fakeStore().store);
+    await twoWrites(app);
+    expect(app.messages).toEqual([]);
+  });
+});
+
+describe('keepLoaded', () => {
+  it('loads once, and asks again after a failure', async () => {
+    const load = vi.fn<() => Promise<{ n: number }>>().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ n: 1 });
+    const get = keepLoaded(load);
+    await expect(get()).rejects.toThrow('offline');
+    const first = await get();
+    expect(await get()).toBe(first);
+    expect(load).toHaveBeenCalledTimes(2);
   });
 });

@@ -683,7 +683,9 @@ function drawBand(p: Pen, s: StyledProfileSheet, g: {
   const sta = (m: number): string => s.formatStation(m).replace(/[.,]00$/, '');
   const peakH = Math.max(Math.abs(s.minM ?? 0), Math.abs(s.maxM ?? 0)) * s.k;
   const colW = Math.max(sheetTextWidth(sta(Math.floor(g.len)), f.sansBold, size, f), sheetTextWidth(`${(s.minM ?? 0) < 0 ? '-' : ''}${peakH.toFixed(2)}`, f.sans, size, f)) + 8;
-  const band = buildRoundChainageBand({ stations: stationsIn, lengthM: g.len, k: s.k, mapX: g.mapX, columnWpt: colW, startClearColumns: 1.4 });
+  const band = buildRoundChainageBand({ stations: stationsIn, lengthM: g.len, k: s.k, mapX: g.mapX, columnWpt: colW, startClearColumns: 1.4,
+    // The end chainage keeps its decimals, so it is wider than the round ones beside it.
+    endClearWpt: 8 + sheetTextWidth(sta(g.len), f.sansBold, size, f) + (colW - 8) / 2 + 4 });
   // The count is of every return the sampler kept, whatever its class.
   const per = s.unitsVerified === false ? p.w.say('unit') : s.unit;
   // Each row's name on a line of its own over the row, at the band's left inside edge, so the figures can start at the line's start.
@@ -1107,18 +1109,16 @@ async function drawPlanStrip(
   if (scale) text(p, scale, box.x + EDGE_GAP, yTop - 26, T.small, { color: t.dim });
   // North: the grid's +Y direction in strip coordinates, top right, with its name to the left of the arrow.
   const ang = Math.atan2(perp[1], dir[1]);
-  const gn = s.words.say('gridNorth'), gw = sheetTextWidth(gn, f.sans, T.small, f);
   const cx = box.x + box.w - EDGE_GAP - 12, cy = yTop - 18;
-  // True north at the line's midpoint, on a line of its own under the arrow.
+  const names = [s.words.say('gridNorth')];
+  // True north at the line's midpoint, on a second line under that name.
   const tnDeg = plan.trueNorthDeg;
-  const tn = tnDeg != null && Number.isFinite(tnDeg) ? s.words.say(tnDeg >= 0 ? 'trueNorthEast' : 'trueNorthWest', { n: Math.abs(tnDeg).toFixed(2) }) : null;
-  const tnw = tn ? sheetTextWidth(tn, f.sans, T.small, f) : 0;
-  const right = cx + 12, plateW = Math.max(gw + 6 + 24 + 3, tnw + 6);
-  page.drawRectangle({ x: right - plateW, y: yTop - (tn ? 45 : 33), width: plateW, height: tn ? 42 : 30, color: pdfColor(t.paper), opacity: 0.9 });
-  if (tn) text(p, tn, cx + 12, yTop - 41, T.small, { color: t.dim, align: 'right' });
+  if (tnDeg != null && Number.isFinite(tnDeg)) names.push(s.words.say(tnDeg >= 0 ? 'trueNorthEast' : 'trueNorthWest', { n: Math.abs(tnDeg).toFixed(2) }));
+  const plateW = Math.max(...names.map((n) => sheetTextWidth(n, f.sans, T.small, f))) + 6 + 24 + 3;
+  page.drawRectangle({ x: cx + 12 - plateW, y: yTop - 33, width: plateW, height: 30, color: pdfColor(t.paper), opacity: 0.9 });
   const R = (a: number, r: number): string => `${(cx + Math.cos(ang + a) * r).toFixed(2)} ${(PH - (cy + Math.sin(ang + a) * r)).toFixed(2)}`;
   page.drawSvgPath(`M ${R(0, 13)} L ${R(2.65, 9.5)} L ${R(Math.PI, 4.5)} L ${R(-2.65, 9.5)} Z`, { x: 0, y: PH, color: pdfColor(t.ink) });
-  text(p, gn, cx - 12 - 6, cy - 3.4, T.small, { color: t.dim, align: 'right' });
+  names.forEach((n, i) => text(p, n, cx - 12 - 6, cy - 3.4 + ((names.length - 1) / 2 - i) * 12, T.small, { color: t.dim, align: 'right' }));
 }
 
 /**

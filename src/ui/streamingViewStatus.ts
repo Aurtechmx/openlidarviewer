@@ -55,6 +55,8 @@ export interface StreamingViewStatus {
   readonly determinate: boolean;
   /** Compact counts under the headline; empty when there is nothing to count. */
   readonly detail: string;
+  /** Nodes in view that a ready view leaves out, and why; absent when there are none. */
+  readonly note?: string;
   readonly tone: StreamingViewTone;
 }
 
@@ -79,14 +81,34 @@ export const NO_PAGE_GAPS: HierarchyPageGaps = { missing: 0, retrying: 0 };
 export function missingPartsLine(tiles: number, pages: HierarchyPageGaps, undrawn = 0): string {
   const count = (n: number): string => `${n} tile${n === 1 ? '' : 's'}`;
   const parts: string[] = [];
+  const final = pages.changed ? 0 : pages.final ?? 0;
   if (tiles > undrawn) parts.push(count(tiles - undrawn));
-  if (pages.missing > 0) parts.push(indexPages(pages.missing));
+  if (pages.missing > final) parts.push(indexPages(pages.missing - final));
+  const why = pages.changed ? ': the file on the server changed. Open it again to read the current version.' : '.';
+  const damaged = final === 1 ? 'is damaged or contradicts the others, so its part' : 'are damaged or contradict the others, so their part';
   const again = pages.retrying > 0 ? `Reading ${indexPages(pages.retrying)} again.` : '';
   return [
-    parts.length > 0 ? `${parts.join(' and ')} could not load.` : '',
+    parts.length > 0 ? `${parts.join(' and ')} could not load${why}` : '',
+    final > 0 ? `${indexPages(final)} ${damaged} of the scan is left out.` : '',
     undrawn > 0 ? `${count(undrawn)} loaded but could not be drawn.` : '',
     again,
   ].filter(Boolean).join(' ');
+}
+
+/**
+ * How many nodes in view the selection left out, and what limited it, or ''
+ * when nothing was left out or the target is reduced only while the view
+ * refines. "Not requested", because such a node can still be drawn from an
+ * earlier selection. `canRaise` says a higher quality is on offer. It is
+ * suggested only when the point target alone is the limit: at a low frame rate
+ * more points would slow the view further.
+ */
+export function deferredNodesLine(d: StreamingDiagnostics, canRaise: boolean): string {
+  const n = d.deferredNodes ?? 0;
+  if (n === 0 || (d.deferralReason !== 'point-target' && d.deferralReason !== 'frame-rate')) return '';
+  const lead = `${n} more ${n === 1 ? 'node in view is' : 'nodes in view are'} not requested:`;
+  if (d.deferralReason === 'frame-rate') return `${lead} the point target is lowered for a low frame rate.`;
+  return `${lead} the point target is reached.${canRaise ? ' A higher quality loads more.' : ''}`;
 }
 
 /**
@@ -118,12 +140,14 @@ export function missingPartsLine(tiles: number, pages: HierarchyPageGaps, undraw
  * @param paused whether the user has paused streaming.
  * @param pages the hierarchy pages that did not load.
  * @param undrawn nodes that loaded and could not be drawn.
+ * @param canRaise whether a higher quality is on offer.
  */
 export function streamingViewStatus(
   diagnostics: StreamingDiagnostics,
   paused: boolean,
   pages: HierarchyPageGaps = NO_PAGE_GAPS,
   undrawn = 0,
+  canRaise = false,
 ): StreamingViewStatus {
   const wanted = diagnostics.wantedNodes;
   if (wanted === 0) {
@@ -177,6 +201,7 @@ export function streamingViewStatus(
     };
   }
 
+  const note = deferredNodesLine(diagnostics, canRaise);
   switch (settled && pages.retrying > 0 ? 'settling' : diagnostics.readinessPhase) {
     case 'settled':
       return {
@@ -185,6 +210,7 @@ export function streamingViewStatus(
         fraction,
         determinate: true,
         detail,
+        ...(note ? { note } : {}),
         tone: 'ready',
       };
     case 'settling':

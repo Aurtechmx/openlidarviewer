@@ -5,13 +5,14 @@
  */
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 
-const h = vi.hoisted(() => ({ modals: [] as Array<{ body: unknown; footer: unknown }> }));
+const h = vi.hoisted(() => ({ modals: [] as Array<{ body: unknown; footer: unknown; close: () => void }> }));
 vi.mock('../src/ui/Modal', async () => {
   const { FakeEl } = await import('./helpers/liveFakeDom');
   return {
     openModal: (o: { body: unknown; footer: unknown; onClose?: () => void }) => {
-      h.modals.push({ body: o.body, footer: o.footer });
-      return { element: new FakeEl('div'), close: () => o.onClose?.() };
+      const close = (): void => o.onClose?.();
+      h.modals.push({ body: o.body, footer: o.footer, close });
+      return { element: new FakeEl('div'), close };
     },
   };
 });
@@ -52,11 +53,31 @@ function open(over: Partial<ReviewPackageDialogInput> = {}) {
   };
 }
 
+describe('a scan held only in memory in the package dialog', () => {
+  const notes = (scan: Partial<ReviewPackageDialogInput['scans'][number]>): string[] =>
+    open({ scans: [{ name: 'pier-clip.las', bytes: 10, unavailable: null, ...scan }] }).body.findAll((e) => e.className === 'olv-review-dialog-note').map((e) => e.textContent);
+
+  it('shows its note, also when the scan cannot be included, and nothing for any other scan', () => {
+    expect(notes({ note: 'Only in memory.' })).toContain('Only in memory.');
+    const both = notes({ note: 'Only in memory.', unavailable: 'No whole-file SHA-256 (stopped).' });
+    expect(both).toEqual(expect.arrayContaining(['Only in memory.', 'pier-clip.las: No whole-file SHA-256 (stopped).']));
+    expect(notes({}).join(' ')).not.toContain('pier-clip.las');
+  });
+});
+
 describe('saved views in the package dialog', () => {
   it('states what the saved session carries', () => {
     const d = open();
     const notes = d.body.findAll((e) => e.hasClass('olv-review-dialog-note')).map((e) => e.ownText);
     expect(notes).toContain('The saved session is included: all measurements, layer and scan file names, and the camera and display settings.');
+  });
+
+  it('names what the session left out, and then does not say that it holds all measurements', () => {
+    const left = '1 measurement or annotation left out of the session: taken on a scan that is no longer open, so there is no frame to save it in.';
+    const notes = open({ sessionLeftOut: [left] }).body.findAll((e) => e.hasClass('olv-review-dialog-note')).map((e) => e.ownText);
+    expect(notes).toContain(left);
+    expect(notes).toContain('The saved session is included: its measurements, layer and scan file names, and the camera and display settings.');
+    expect(notes.join(' ')).not.toContain('all measurements');
   });
 
   it('offers the other saved views unticked, counted against the ticked findings’ choices', async () => {
@@ -67,7 +88,7 @@ describe('saved views in the package dialog', () => {
     expect(d.otherBox()!.attrs['aria-label']).toBe('Include the other saved views (3)');
 
     const spall = d.byLabel('Saved view for Spall');
-    spall.value = 'South deck';
+    spall.value = '2';
     spall.fire('change');
     expect(d.otherBox()!.attrs['aria-label']).toBe('Include the other saved views (2)');
     expect(d.otherRow()!.textContent).toContain('Include the other saved views (2)');
@@ -91,7 +112,7 @@ describe('saved views in the package dialog', () => {
   it('hides the box when every saved view is chosen, or there are none', async () => {
     const d = open({ viewNames: ['South deck'] });
     const crack = d.byLabel('Saved view for Crack');
-    crack.value = 'South deck';
+    crack.value = '0';
     crack.fire('change');
     expect(d.otherRow()!.hidden).toBe(true);
     d.otherBox()!.checked = true;
@@ -101,12 +122,28 @@ describe('saved views in the package dialog', () => {
     expect(none.otherRow()!.hidden).toBe(true);
   });
 
-  it('counts a repeated name as one view chosen', () => {
-    const d = open({ viewNames: ['Detail', 'Detail', 'Wide'] });
+  it('tells two views with one name apart, and returns the one chosen', async () => {
+    const d = open({ viewNames: ['Detail', 'Wide', 'Detail'] });
     const crack = d.byLabel('Saved view for Crack');
-    crack.value = 'Detail';
+    expect(crack.children.map((o) => (o as FakeEl).ownText).slice(1)).toEqual([
+      'Saved view: Detail (1 of 2 with this name)', 'Saved view: Wide', 'Saved view: Detail (2 of 2 with this name)',
+    ]);
+    crack.value = '0';
     crack.fire('change');
-    expect(d.otherBox()!.attrs['aria-label']).toBe('Include the other saved views (2)');
+    const spall = d.byLabel('Saved view for Spall');
+    spall.value = '2';
+    spall.fire('change');
+    expect(d.otherBox()!.attrs['aria-label']).toBe('Include the other saved views (1)');
+    expect((await d.create())!.findings.map((f) => f.choice)).toEqual([
+      { kind: 'existing', viewName: 'Detail', viewIndex: 0 },
+      { kind: 'existing', viewName: 'Detail', viewIndex: 2 },
+    ]);
+  });
+
+  it('chooses the first saved view for a finding with no camera, and none when there is no view', async () => {
+    const findings = [{ id: 'a1', title: 'Crack', hasCamera: false }];
+    expect((await open({ findings }).create())!.findings[0]!.choice).toEqual({ kind: 'existing', viewName: 'North pier', viewIndex: 0 });
+    expect((await open({ findings, viewNames: [] }).create())!.findings[0]!.choice).toEqual({ kind: 'snapshot' });
   });
 });
 
@@ -302,5 +339,102 @@ describe('the zone summary in the package dialog', () => {
     expect(d.body.textContent).toContain('The zone summary is not included. It is over 1 MiB.');
     expect((await d.create())!.zoneSummary).toBeUndefined();
     expect(open().byLabel('Zone summary').parent!.hidden).toBe(true);
+  });
+});
+
+describe('the terrain replay inputs in the package dialog', () => {
+  const lines = ['The package then holds the coordinates and classes of 900 points.', 'They give the location: X 1 to 2, Y 3 to 4.'];
+  const label = 'Terrain replay inputs (900 points, 15 KB)';
+  const holds = (d: ReturnType<typeof open>): FakeEl => d.body.find((e) => e.attrs['aria-label'] === 'What the terrain replay inputs disclose')!;
+
+  it('are unticked, and state their size and what they disclose before the package is made', async () => {
+    const d = open({ replayInputs: { unavailable: null, rows: 900, bytes: 15_000, lines, read: async () => {} } });
+    expect(d.byLabel(label).checked).toBe(false);
+    expect(holds(d).hidden).toBe(true);
+    d.byLabel(label).checked = true;
+    d.byLabel(label).fire('change');
+    expect(holds(d).hidden).toBe(false);
+    expect(holds(d).textContent).toContain(lines[1]);
+    expect((await d.create())!.replayInputs).toBe(true);
+    expect((await open({ replayInputs: { unavailable: null, rows: 900, bytes: 15_000, lines, read: async () => {} } }).create())!.replayInputs).toBeUndefined();
+  });
+
+  it('are off with the reason, or absent when there is no area terrain', async () => {
+    const d = open({ replayInputs: { unavailable: 'Its scan is not open.', rows: 900, bytes: 15_000, lines, read: async () => {} } });
+    expect(d.byLabel(label).disabled).toBe(true);
+    expect(d.body.textContent).toContain('Terrain replay inputs: Its scan is not open.');
+    d.byLabel(label).checked = true;
+    expect((await d.create())!.replayInputs).toBeUndefined();
+    expect(open().byLabel('Terrain replay inputs').parent!.hidden).toBe(true);
+  });
+});
+
+describe('creating a package with the terrain replay inputs', () => {
+  /** The dialog with the inputs ticked; each read ends when the test says so. */
+  function ticked() {
+    const reads: Array<{ signal: AbortSignal; end: () => void }> = [];
+    const d = open({
+      replayInputs: {
+        unavailable: null, rows: 900, bytes: 15_000, lines: [],
+        read: (signal) => new Promise<void>((end) => { reads.push({ signal, end }); }),
+      },
+    });
+    const footer = h.modals.at(-1)!.footer as FakeEl;
+    const box = d.body.find((e) => /^Terrain replay inputs/.test(e.attrs['aria-label'] ?? '')) as Input;
+    box.checked = true;
+    let settled: ReviewPackageChoices | null | undefined;
+    void d.result.then((v) => { settled = v; });
+    const button = (text: string): FakeEl | undefined => footer.find((e) => e.tagName === 'button' && e.ownText === text);
+    return {
+      ...d, box, reads, button,
+      press: (text: string) => button(text)!.fire('click'),
+      status: () => footer.find((e) => e.attrs.role === 'status')!.ownText,
+      inert: () => (d.body as FakeEl & { inert?: boolean }).inert === true,
+      settled: async () => { await new Promise((r) => setTimeout(r, 0)); return settled; },
+    };
+  }
+
+  it('stays open while the points are read, then gives the choices', async () => {
+    const d = ticked();
+    d.press('Create package');
+    expect(d.reads).toHaveLength(1);
+    expect(d.status()).toBe('Reading the 900 points from the scan again.');
+    expect([d.inert(), d.button('Create package')!.disabled, d.button('Cancel')]).toEqual([true, true, undefined]);
+    expect(await d.settled()).toBeUndefined();
+    d.reads[0]!.end();
+    expect(await d.settled()).toMatchObject({ title: 'Deck review', replayInputs: true });
+  });
+
+  it('is usable again after the read is stopped, and a late end of that read makes nothing', async () => {
+    const d = ticked();
+    d.press('Create package');
+    d.press('Stop reading');
+    expect(d.reads[0]!.signal.aborted).toBe(true);
+    expect(d.status()).toBe('Reading was stopped. No package was made.');
+    expect([d.inert(), d.button('Create package')!.disabled, d.button('Stop reading')]).toEqual([false, false, undefined]);
+    d.reads[0]!.end();
+    expect(await d.settled()).toBeUndefined();
+    d.press('Create package');
+    d.reads[1]!.end();
+    expect(await d.settled()).toMatchObject({ replayInputs: true });
+  });
+
+  it('can go on without the points after the read is stopped', async () => {
+    const d = ticked();
+    d.press('Create package');
+    d.press('Stop reading');
+    d.box.checked = false;
+    const choices = await d.create();
+    expect(choices).toMatchObject({ title: 'Deck review' });
+    expect(choices!.replayInputs).toBeUndefined();
+    expect(d.reads).toHaveLength(1);
+  });
+
+  it('stops the read when the dialog is closed', async () => {
+    const d = ticked();
+    d.press('Create package');
+    h.modals.at(-1)!.close();
+    expect(d.reads[0]!.signal.aborted).toBe(true);
+    expect(await d.settled()).toBeNull();
   });
 });

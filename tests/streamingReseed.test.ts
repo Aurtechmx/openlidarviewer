@@ -119,9 +119,9 @@ describe('onNodeReady gpsTime window seeding', () => {
     // NaN in slot 0 — the worst case for a raw first-element min/max seed.
     renderer.onNodeReady(nodeAt(0, 'root'), gpsChunk([NaN, base, base + 10]));
     const colors = captured[0];
-    // The NaN point keeps honest "no data" black; the finite points ramp to
+    // The NaN point takes the no-value grey; the finite points ramp to
     // the Cividis endpoints — proof the seeded window is finite, not NaN.
-    expect([colors[0], colors[1], colors[2]]).toEqual([0, 0, 0]);
+    expect([colors[0], colors[1], colors[2]]).toEqual([128, 128, 128]);
     expect([colors[3], colors[4], colors[5]]).toEqual([0, 32, 76]);
     expect([colors[6], colors[7], colors[8]]).toEqual([253, 231, 37]);
   });

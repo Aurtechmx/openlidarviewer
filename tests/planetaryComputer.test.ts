@@ -344,7 +344,7 @@ describe('searchByLatLon', () => {
 describe('tiles for one point', () => {
   const LAT = 39.74, LON = -104.99;
   const feature = (id: string, box: [number, number, number, number], date: string, ring?: number[][]) => ({
-    type: 'Feature', id, bbox: box, properties: { start_datetime: `${date}T00:00:00Z` }, assets: { data: { href: `https://x.test/${id}.copc.laz` } },
+    type: 'Feature', id, bbox: box, properties: { datetime: `${date}T00:00:00Z` }, assets: { data: { href: `https://x.test/${id}.copc.laz` } },
     geometry: { type: 'Polygon', coordinates: [ring ?? [[box[0], box[1]], [box[2], box[1]], [box[2], box[3]], [box[0], box[3]], [box[0], box[1]]]] },
   });
   const over = (id: string, date: string) => feature(id, [-105, 39.73, -104.98, 39.75], date);
@@ -427,10 +427,57 @@ describe('coverage and distance on the stated geometry', () => {
   });
 });
 
+describe('survey dates and point counts', () => {
+  const read = (properties: Record<string, unknown>, id = 'a'): PcStacItem => parseFeatureCollection({
+    type: 'FeatureCollection', features: [{ id, bbox: [-105, 39, -104, 40], properties, assets: { data: { href: `https://x.test/${id}.copc.laz` } } }],
+  })[0]!;
+  const DAY = '2020-05-01T00:00:00Z', LATER = '2020-06-01T00:00:00Z';
+
+  it.each([
+    ['one instant', { datetime: DAY }, { start: DAY }],
+    ['a period', { datetime: null, start_datetime: DAY, end_datetime: LATER }, { start: DAY, end: LATER }],
+    ['an offset, as its UTC day', { datetime: '2020-05-01T23:00:00-05:00' }, { start: '2020-05-02T04:00:00Z' }],
+    ['a leap day', { datetime: '2020-02-29T12:00:00Z' }, { start: '2020-02-29T12:00:00Z' }],
+  ])('reads %s', (_name, props, want) => {
+    expect(read(props).datetime).toEqual(want);
+  });
+
+  it.each([
+    ['no date', {}],
+    ['a text that is no date', { datetime: 'not-a-date' }],
+    ['a day the calendar lacks', { datetime: '2021-02-29T00:00:00Z' }],
+    ['a time the clock lacks', { datetime: '2020-05-01T25:00:00Z' }],
+    ['a day without a time', { datetime: '2020-05-01' }],
+    ['a time without a zone', { datetime: '2020-05-01T00:00:00' }],
+    ['a number', { datetime: 20200501 }],
+    ['a start that is no date', { start_datetime: 'not-a-date', end_datetime: LATER }],
+    ['an end that is no date', { start_datetime: DAY, end_datetime: 'not-a-date' }],
+    ['an end before the start', { start_datetime: LATER, end_datetime: DAY }],
+    ['a start without an end', { start_datetime: DAY }],
+  ])('states no survey date for %s', (_name, props) => {
+    const item = read(props);
+    expect(item.datetime).toBeUndefined();
+    expect(item.id).toBe('a');
+  });
+
+  it('keeps a whole count and leaves any other out', () => {
+    expect(read({ 'pc:count': 12_400_000 }).pointCount).toBe(12_400_000);
+    for (const n of [1.9, 0, -5, 2 ** 53, '12', null, undefined]) expect(read({ 'pc:count': n }).pointCount, String(n)).toBeUndefined();
+  });
+
+  it('sorts by instant, with a tile whose date cannot be read after the dated ones', async () => {
+    const features = [['bad', 'not-a-date'], ['early', '2020-05-02T01:00:00+09:00'], ['late', '2020-05-01T23:00:00-05:00']].map(([id, datetime]) => ({
+      id, bbox: [-105, 39, -104, 40], properties: { datetime }, assets: { data: { href: `https://x.test/${id}.copc.laz` } },
+    }));
+    const { items } = await searchCovering({ lat: 39.5, lon: -104.5 }, async () => new Response(JSON.stringify({ type: 'FeatureCollection', features })));
+    expect(items.map((i) => i.id)).toEqual(['late', 'early', 'bad']);
+  });
+});
+
 describe('every page of a search', () => {
   const LAT = 39.5, LON = -104.5;
-  const f = (id: string, date: string) => ({
-    id, bbox: [-105, 39, -104, 40], properties: { start_datetime: date, end_datetime: '2022-01-01' }, assets: { data: { href: `https://x.test/${id}.copc.laz` } },
+  const f = (id: string, year: string) => ({
+    id, bbox: [-105, 39, -104, 40], properties: { start_datetime: `${year}-01-01T00:00:00Z`, end_datetime: '2022-01-01T00:00:00Z' }, assets: { data: { href: `https://x.test/${id}.copc.laz` } },
     geometry: { type: 'Polygon', coordinates: [[[-105, 39], [-104, 39], [-104, 40], [-105, 40], [-105, 39]]] },
   });
   const page = (features: unknown[], next?: object): Response =>
@@ -448,7 +495,7 @@ describe('every page of a search', () => {
     const { calls, fetcher } = serve([() => page([f('old', '2010')], { href: NEXT }), () => page([f('old', '2010'), f('new', '2020')])]);
     const r = await searchCovering(at, fetcher);
     expect(r.items.map((i) => i.id)).toEqual(['new', 'old']);
-    expect(r.items[0]!.datetime).toEqual({ start: '2020', end: '2022-01-01' });
+    expect(r.items[0]!.datetime).toEqual({ start: '2020-01-01T00:00:00Z', end: '2022-01-01T00:00:00Z' });
     expect(r.complete).toBe(true);
     expect(calls[1]).toMatchObject({ url: NEXT, init: { method: 'GET', credentials: 'omit' } });
   });

@@ -91,7 +91,8 @@ export class EptOctree implements StreamingOctreeView {
   private _frontier: EptKey[] | null = null;
   private _filesLoaded = 0;
   /** Files that did not load or parse, by id, with the error each recorded. */
-  private readonly _failedFiles = new Map<string, { key: EptKey; error: string }>();
+  private readonly _failedFiles = new Map<string, { key: EptKey; error: string; final: boolean }>();
+  private _readFailure: string | undefined;
   /** Failed files put back on the frontier and not read again yet. */
   private readonly _retryingFiles = new Set<string>();
   private _walking = false;
@@ -132,6 +133,11 @@ export class EptOctree implements StreamingOctreeView {
 
   get errors(): readonly string[] {
     return this._errors;
+  }
+
+  /** The recorded error of the first file that could not be fetched, or undefined. */
+  get readFailure(): string | undefined {
+    return this._readFailure;
   }
 
   get fullyLoaded(): boolean {
@@ -185,7 +191,9 @@ export class EptOctree implements StreamingOctreeView {
 
   /** The files that did not load; see {@link HierarchyPageGaps}. */
   pageGaps(): HierarchyPageGaps {
-    return { missing: this._failedFiles.size, retrying: this._retryingFiles.size };
+    // A file that contradicts the others does so on every read; one that did not parse may have ended short.
+    const final = [...this._failedFiles.values()].filter((f) => f.final).length;
+    return { missing: this._failedFiles.size, retrying: this._retryingFiles.size, ...(final > 0 ? { final } : {}) };
   }
 
   /**
@@ -213,7 +221,8 @@ export class EptOctree implements StreamingOctreeView {
   private _noteFailedFile(id: string, key: EptKey, what: 'fetch' | 'parse' | 'ingest', err: unknown): void {
     const error = `EPT hierarchy ${what} failed at ${id}: ${err instanceof Error ? err.message : String(err)}`;
     this._errors.push(error);
-    this._failedFiles.set(id, { key, error });
+    if (what === 'fetch') this._readFailure ??= error;
+    this._failedFiles.set(id, { key, error, final: what === 'ingest' });
   }
 
   /**
@@ -309,7 +318,8 @@ export class EptOctree implements StreamingOctreeView {
           this._capNotice =
             `This EPT hierarchy has more than ${this._maxNodes.toLocaleString('en-US')} nodes. ` +
             'Only those were read, so part of the scene is missing.';
-          this._onNotice?.(this._capNotice);
+          // With no tile read there is no scene, and the open is refused.
+          if (this.store.size > 0) this._onNotice?.(this._capNotice);
           break;
         }
         // NODE entries become nodes; link entries (`value === -1`) name the next

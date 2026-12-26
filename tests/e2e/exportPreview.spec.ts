@@ -30,9 +30,15 @@ async function profileOnScan(page: Page): Promise<void> {
   await expect(page.locator('.olv-mp-row')).toHaveCount(1, { timeout: 10_000 });
 }
 
-/** Dark pixels drawn on the preview's canvas: a blank or never drawn page has none. */
+/**
+ * Dark pixels drawn on the preview's canvas: a blank or never drawn page has
+ * none. The canvas is found and read in one step, because each finished draw
+ * swaps in the other canvas and empties the one it replaces.
+ */
 function ink(page: Page): Promise<number> {
-  return page.locator('.olv-pdfp-canvas').evaluate((c: HTMLCanvasElement) => {
+  return page.evaluate(() => {
+    const c = document.querySelector<HTMLCanvasElement>('.olv-pdfp-canvas');
+    if (!c) return 0;
     const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
     let n = 0;
     // Opaque only: a canvas nothing was drawn on is transparent black.

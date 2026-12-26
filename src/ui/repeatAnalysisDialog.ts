@@ -8,11 +8,11 @@
  */
 import { el, focusIfLost, politeStatus } from './dom';
 import { openModal, type ModalHandle } from './Modal';
-import { checkpointColumns, checkpointReadingSelects, field, type CheckpointColumns } from './checkpointDialog';
+import { checkpointColumns, checkpointReadingSelects, columnNotes, field, type CheckpointColumns } from './checkpointDialog';
 import type { RunStepState } from '../process/analysisRunRecord';
 import type { RecipeOp } from '../process/analysisRecipe';
 import type { CheckpointUsage, ReferenceUncertaintyMeaning } from '../validation/checkpointAccuracy';
-import type { CheckpointMapping } from '../validation/checkpointCsv';
+import type { CheckpointMapping, CheckpointTable } from '../validation/checkpointCsv';
 
 export type RepeatFile = 'recipe' | 'receipt' | 'checkpoints';
 
@@ -51,8 +51,8 @@ export interface RepeatDialogDeps {
    * it is not, or undefined when a later choice replaced it.
    */
   readonly choose: (kind: RepeatFile, file: File) => Promise<string | null | undefined>;
-  /** The header of the checkpoint file, or null when none is loaded. */
-  readonly checkpointHeader: () => readonly string[] | null;
+  /** The checkpoint file as read, or null when none is loaded. */
+  readonly checkpointTable: () => CheckpointTable | null;
   readonly plan: (settings: RepeatSettings) => RepeatPlanView;
   readonly run: (settings: RepeatSettings, on: { readonly line: (text: string) => void; readonly step: (op: RecipeOp, state: RunStepState) => void }) => Promise<RepeatRunView>;
   readonly cancel: () => void;
@@ -113,6 +113,7 @@ export function openRepeatAnalysisDialog(d: RepeatDialogDeps): ModalHandle {
   const factsBox = el('dl', { className: 'olv-boundary-facts olv-repeat-facts' });
   const stepsBox = el('ol', { className: 'olv-repeat-steps', ariaLabel: 'Steps' });
   const columnBox = el('fieldset', { className: 'olv-repeat-columns' });
+  const columnNote = el('div', { className: 'olv-review-dialog-note', ariaLabel: 'Column check' });
   const resultBox = el('section', { className: 'olv-boundary-summary', ariaLabel: 'Result' });
   const button = (text: string, title: string, main = false): HTMLButtonElement => el('button', { className: `olv-modal-btn ${main ? 'olv-modal-cta' : 'olv-modal-cancel'}`, text, title });
   const example = button('Save an example recipe', 'Save a recipe with every step, to edit as text');
@@ -164,7 +165,7 @@ export function openRepeatAnalysisDialog(d: RepeatDialogDeps): ModalHandle {
       void d.choose(kind, f).then((problem) => {
         if (closed || gone || problem === undefined) return;
         if (problem !== null) name.textContent = '';
-        if (kind === 'checkpoints') showColumns(d.checkpointHeader());
+        if (kind === 'checkpoints') showColumns(d.checkpointTable());
         paint();
         const { refusal } = d.plan(settings());
         status.textContent = problem !== null ? `${f.name} was not used. ${problem}`
@@ -174,13 +175,19 @@ export function openRepeatAnalysisDialog(d: RepeatDialogDeps): ModalHandle {
     return { kind, pick: choose, row: el('div', { className: 'olv-review-dialog-field' }, [el('span', { text: label }), el('div', { className: 'olv-boundary-file' }, [input, choose, name])]) };
   });
 
+  /** State what the chosen columns make of the lines of the checkpoint file. */
+  const noteColumns = (): void => {
+    const table = columns && d.checkpointTable();
+    columnNote.textContent = table ? columnNotes(table, columns!.mapping()) : '';
+  };
   /** Lay out the column choices of the loaded checkpoint file. */
-  const showColumns = (header: readonly string[] | null): void => {
-    columns = header && checkpointColumns(header, changed);
+  const showColumns = (table: CheckpointTable | null): void => {
+    columns = table && checkpointColumns(table.header, changed);
     columnBox.hidden = columns === null;
     columnBox.replaceChildren(...(columns
-      ? [el('legend', { text: 'How the checkpoint file is read' }), ...columns.fields, field('Usage when the file has none', usageDefault), field('Reference uncertainty states', meaning)]
+      ? [el('legend', { text: 'How the checkpoint file is read' }), ...columns.fields, columnNote, field('Usage when the file has none', usageDefault), field('Reference uncertainty states', meaning)]
       : []));
+    noteColumns();
   };
 
   /** Forget a finished run: its inputs are not the ones on screen. */
@@ -194,6 +201,7 @@ export function openRepeatAnalysisDialog(d: RepeatDialogDeps): ModalHandle {
   };
   function changed(): void {
     dropRun();
+    noteColumns();
     paint();
     status.textContent = d.plan(settings()).refusal ?? 'Ready to run. Nothing has been read from the scan yet.';
   }

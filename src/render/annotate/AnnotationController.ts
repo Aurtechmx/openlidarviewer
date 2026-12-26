@@ -297,7 +297,7 @@ export class AnnotationController {
     georef?: AnnotationGeoref,
   ): void {
     if (this._movePending()) {
-      this._movePin(this._movingId!, local, georef);
+      this._movePin(this._movingId!, local, cameraState, georef);
       return;
     }
     this._guardReopen(() =>
@@ -483,9 +483,11 @@ export class AnnotationController {
   /**
    * Move a placed pin to a newly picked point, as one undo step. The position,
    * its survey coordinate, its coordinate system and the layer it sits on are
-   * all read again from the pick; the title, note and saved camera view stay.
+   * all read again from the pick; the title and note stay. The saved camera
+   * view stays on the same scan. It is in the frame of the pin's scan, so a pin
+   * moved to another scan takes `cameraState`, the view at the click.
    */
-  private _movePin(id: string, local: Vec3Object, georef: AnnotationGeoref | undefined): void {
+  private _movePin(id: string, local: Vec3Object, cameraState: SavedCameraState | undefined, georef: AnnotationGeoref | undefined): void {
     this._movingId = null;
     this._editor?.setMovePending(false);
     const i = this._annotations.findIndex((a) => a.id === id);
@@ -495,7 +497,8 @@ export class AnnotationController {
       return;
     }
     this._snapshot();
-    const next: Annotation = { ...this._annotations[i]!, localPosition: { x: local.x, y: local.y, z: local.z }, updatedAt: Date.now() };
+    const was = this._annotations[i]!;
+    const next: Annotation = { ...was, localPosition: { x: local.x, y: local.y, z: local.z }, updatedAt: Date.now() };
     delete next.worldPosition;
     delete next.crs;
     delete next.layerId;
@@ -509,11 +512,18 @@ export class AnnotationController {
     const owner = this._pickedOwner(georef) ?? this._ownerProvider?.();
     if (owner) next.owner = owner;
     else delete next.owner;
+    const [from, to] = was.owner?.layerId && next.owner?.layerId ? [was.owner.layerId, next.owner.layerId] : [was.layerId, next.layerId];
+    const elsewhere = !!from && !!to && from !== to;
+    if (elsewhere && was.cameraState) {
+      if (cameraState) next.cameraState = cameraState;
+      else delete next.cameraState;
+    }
     this._annotations[i] = next;
     this._sync();
     this._emit();
     this._editor?.setPositionNote(next.worldPosition ? null : VIEWER_FRAME_ONLY);
-    this._setHint(`Pin #${i + 1} moved. The saved camera view is unchanged.`);
+    this._setHint(!elsewhere ? `Pin #${i + 1} moved. The saved camera view is unchanged.`
+      : `Pin #${i + 1} moved to another scan. ${next.cameraState ? 'Its saved camera view is the view at that click.' : 'It has no saved camera view.'}`);
   }
 
   /** The line after a save, naming the marker number the note got. */
@@ -542,7 +552,7 @@ export class AnnotationController {
       onMove: () => {
         this._movingId = id;
         editor.setMovePending(true);
-        this._setHint(`${this._coarse ? 'Tap' : 'Click'} the new spot for pin #${this._markerNumber(id)}. Its title, note and saved view stay.`);
+        this._setHint(`${this._coarse ? 'Tap' : 'Click'} the new spot for pin #${this._markerNumber(id)}. Its title and note stay.`);
       },
       initial: {
         title: a.title,
@@ -885,9 +895,9 @@ export class AnnotationController {
     this._draw.render(camera, canvas);
   }
 
-  /** The marker SVG serialised to a string — used by the screenshot export. */
-  markerSVG(): string {
-    return this._draw.toSVGString();
+  /** The marker SVG serialised to a string, for the screenshot export: every marker, or those of `ids`. */
+  markerSVG(ids?: readonly string[]): string {
+    return this._draw.toSVGString(ids);
   }
 
   /** Free DOM references. */

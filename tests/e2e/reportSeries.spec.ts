@@ -314,3 +314,28 @@ test('the zone summary of a boundary run is a page of its own, and is offered un
   await zone.check();
   await expect(make.getByRole('region', { name: 'What the zone summary holds' })).toContainText(cells);
 });
+
+test('two saved views with one name are told apart, and each can be chosen', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openScan(page);
+  await placeNote(page, 'Slope crack');
+  await page.keyboard.press('Escape');
+  await waitForCameraSettled(page);
+  const names = page.locator('.olv-view-name');
+  await page.locator('body').press('v');
+  await page.locator('body').press('v');
+  await expect(page.locator('.olv-view-row')).toHaveCount(2);
+  await page.evaluate(() => { (document.querySelector('.olv-views')!.closest('details') as HTMLDetailsElement).open = true; });
+  for (const i of [0, 1]) {
+    await names.nth(i).fill('Pier');
+    await names.nth(i).press('Enter');
+  }
+  await openSeries(page);
+  const choice = row(page, 'Slope crack').getByRole('combobox');
+  await expect(choice.locator('option', { hasText: 'Pier' })).toHaveText(['Saved view: Pier (1 of 2 with this name)', 'Saved view: Pier (2 of 2 with this name)']);
+  for (const label of ['Saved view: Pier (1 of 2 with this name)', 'Saved view: Pier (2 of 2 with this name)']) {
+    await choice.selectOption({ label });
+    await expect(choice.locator('option:checked')).toHaveText(label);
+    await ready(page);
+  }
+});

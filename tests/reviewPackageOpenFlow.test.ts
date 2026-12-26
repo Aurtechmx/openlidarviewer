@@ -68,6 +68,7 @@ function shell() {
     },
     importSession: async (f: File) => { imported.push(f); return true; },
     applyView: () => {},
+    savedViewFrom: (_file: File, i: number) => i,
     toast: () => {},
     setBusy: () => {},
   };

@@ -29,7 +29,7 @@ import { UrlFieldMessage } from '../ui/urlFieldMessage';
 import { LoadCancelledError } from '../io/loadFile';
 import { rememberCloudFile } from '../io/sourceFiles';
 import { prefetchDigestWhenIdle } from './sourceDigestPrefetch';
-import { dropPendingSessionForStream, heldSessionWork, offerSessionAwaitingScan } from './pendingSessionRestore';
+import { coverSessionEdits, dropPendingSessionForStream, noteUncoveredSessionEdits, offerSessionAwaitingScan, pendingCopyOf, pendingSessionEdits, pendingSessionWaits, sessionWorkWaits } from './pendingSessionRestore';
 import { applyImportedCredits } from '../io/sessionCredits';
 import { rememberStrongEtag } from '../io/remoteSourceIdentity';
 import type { ReplaceOutcome, ReplaceRequest } from './discardGuard';
@@ -49,6 +49,7 @@ import type { StreamingBenchmark } from '../render/streaming/streamingBenchmark'
 import type { CopcWorkerClient } from '../io/copc/worker/copcWorkerClient';
 import type { EptLaszipWorkerClient } from '../io/ept/worker/eptLaszipWorkerClient';
 import type { CrsInfo } from '../io/crs';
+import type { UnreadRecord } from '../io/sourceSpectral';
 import type { AnalysisRow } from '../analysis/ModuleApi';
 import type { Viewer } from '../render/Viewer';
 import type { Inspector } from '../ui/Inspector';
@@ -217,14 +218,20 @@ type WorkStores = {
 export async function guardReplacedWork(
   deps: Pick<OpenStreamingDeps, 'replaceGuard'> & Partial<Pick<OpenStreamingDeps, 'getViewer'>>,
   name: string,
+  /** The content fingerprint of the scan that opens, when it is known by then. */
+  fingerprint?: string | null,
 ): Promise<ReplaceDecision> {
   const v = deps.getViewer?.() as WorkStores | undefined;
   const ms = v?.measure.getMeasurements?.();
   const as = v?.annotate.getAnnotations?.();
   const seen = ms && as ? { measurements: new Set(ms.map((m) => m.id)), annotations: new Set(as.map((a) => a.id)) } : null;
   const replacesScene = (v?.clouds?.().length ?? 0) > 0 || v?.hasStreamingCloud === true;
-  const outcome = (await deps.replaceGuard?.({ kind: 'scan', name })) ?? 'none';
+  // The work of a session that waits for a copy of this scan is kept as its file has it, so only other work and edits are lost.
+  const kept = pendingCopyOf(name, fingerprint) !== null;
+  const cover = coverSessionEdits();
+  const outcome = (await deps.replaceGuard?.({ kind: 'scan', name, ...(kept ? { scope: (w) => ({ ...w, ...pendingSessionEdits() }), editsOnly: true } : {}), ...(pendingSessionWaits() ? { noSave: true } : {}) })) ?? 'none';
   if (outcome === 'cancel') throw new LoadCancelledError();
+  cover();
   return { outcome, name, seen, replacesScene };
 }
 
@@ -248,6 +255,7 @@ export function settleReplacedWork(
   deps: Pick<OpenStreamingDeps, 'getViewer' | 'bookmarks' | 'refreshViewsUI'> & Partial<Pick<OpenStreamingDeps, 'showToast' | 'retireSceneState'>>,
   decision: ReplaceDecision,
 ): void {
+  noteUncoveredSessionEdits();
   if (decision.replacesScene) deps.retireSceneState?.();
   const v = deps.getViewer();
   const stores = v as unknown as WorkStores;
@@ -300,6 +308,7 @@ export function publishStreamingCrs(
       localBounds?(): readonly number[] | null | undefined;
       readonly sourceDigest?: string | null;
       readonly catalogItem?: { readonly id: string; readonly bbox: readonly [number, number, number, number] } | null;
+      readonly recordsNotRead?: readonly UnreadRecord[];
     });
   } catch (err) {
     if (deps.debug) console.warn('[crs] refreshCrsForStreamingCloud threw', err);
@@ -346,7 +355,7 @@ export function activateCommittedStreamingCloud(
     // The session was imported on an empty viewer, so its clip box and point
     // filters were applied as saved; they go with the rest of its work.
     deps.retireSceneState?.();
-  });
+  }, cloud.name, (cloud as { readonly sourceDigest?: string | null }).sourceDigest);
   // A session refused on another scan is offered to this one through the same
   // match a session dropped on a stream meets, and applies only if this is its
   // scan. The import yields before it reads the scene, so the rest of this
@@ -355,8 +364,8 @@ export function activateCommittedStreamingCloud(
   // Work an earlier import held because its scan was not open is checked
   // against this stream too. A waiting session is offered first, and the held
   // work only when that session did not apply.
-  if (heldSessionWork()) {
-    if (offered) void offered.then((applied) => { if (!applied && heldSessionWork()) void deps.restoreHeldWork?.(); });
+  if (sessionWorkWaits()) {
+    if (offered) void offered.then((applied) => { if (!applied && sessionWorkWaits()) void deps.restoreHeldWork?.(); });
     else void deps.restoreHeldWork?.();
   }
   // Local-first counter — the categorical source kind, never the URL. Only a
@@ -487,6 +496,23 @@ export function linkAbortSignals(
   const onAbort = (): void => controller.abort();
   outer.addEventListener('abort', onAbort, { once: true });
   return () => outer.removeEventListener('abort', onAbort);
+}
+
+/**
+ * Run one step of an open whose cloud is not on screen yet. When the step
+ * throws, the cloud is closed, unless `closedAlready` says the step did it.
+ */
+async function closingOnFailure<T>(
+  cloud: { close?(): Promise<void> },
+  step: () => Promise<T>,
+  closedAlready: (err: unknown) => boolean = () => false,
+): Promise<T> {
+  try {
+    return await step();
+  } catch (err) {
+    if (!closedAlready(err)) await cloud.close?.().catch(() => {});
+    throw err;
+  }
 }
 
 /**
@@ -670,11 +696,14 @@ export async function openStreamingCopc(
   // before `await viewer.ready`, which on cold WebGPU runners can sit for
   // 10–18 s compiling shaders. The panel reads "Loading metadata…" while
   // the viewer warms up, so the user gets immediate confirmation that the
-  // file was recognised as COPC instead of staring at the empty state.
-  deps.streamingPanel.setPhase('Loading metadata…');
-  deps.streamingPanel.show();
-
+  // file was recognised as COPC, not a bare empty state. Over an
+  // open stream the panel is that scan's, and stays so until this one commits;
+  // the drop zone carries the progress.
   const viewer = deps.getViewer();
+  if (!viewer.hasStreamingCloud) {
+    deps.streamingPanel.setPhase('Loading metadata…');
+    deps.streamingPanel.show();
+  }
   await graphicsReady(viewer.ready);
   // Inspector stays visible during streaming — it carries the sections
   // that work uniformly against either source type (Scan report,
@@ -689,16 +718,15 @@ export async function openStreamingCopc(
   // (which adds a session report on close) or `?debug=1` (which surfaces the
   // live thrash / scheduler-histogram readout in the overlay) is set. Off by
   // default — no overhead in normal sessions. The diagnostics chunk loads
-  // lazily on first need; cached afterwards.
+  // lazily on first need; cached afterwards. It belongs to this candidate until
+  // the attach commits, so a refused file leaves an open stream's own in place.
+  let benchmark: StreamingBenchmark | null = null;
   // Read before the wrapper below, which does not carry the file.
   const localFile = (range as { readonly file?: File }).file;
   if (deps.benchmark || deps.debug) {
     const d = await deps.loadDiagnostics();
-    deps.setStreamingBenchmark(new d.StreamingBenchmark());
-    deps.setCoarseStableFired(false);
-    range = new d.InstrumentedRangeSource(range, (n) => {
-      deps.getStreamingBenchmark()?.recordNetworkBytes(n);
-    });
+    const collector = (benchmark = new d.StreamingBenchmark());
+    range = new d.InstrumentedRangeSource(range, (n) => collector.recordNetworkBytes(n));
   }
 
   // Await the hoisted chunk fetches; if `viewer.ready` was the slow
@@ -706,8 +734,12 @@ export async function openStreamingCopc(
   const [{ StreamingPointCloud }, { CopcWorkerClient }, streamingColors] =
     await chunksPromise;
 
-  const cloud = await StreamingPointCloud.open(range, displayName, signal);
-  if (signal.aborted) throw new LoadCancelledError();
+  // Refuses a file with no readable point data, before anything open is touched.
+  const cloud = await StreamingPointCloud.open(range, displayName, signal, deps.isPhone()).catch((err: unknown) => {
+    // Only a user cancel aborts this signal, whatever shape the read threw.
+    throw signal.aborted ? new LoadCancelledError() : err;
+  });
+  await closingOnFailure(cloud, async () => { if (signal.aborted) throw new LoadCancelledError(); });
   // A stream opened from a catalogue pick carries the item, so the pick's
   // catalogue EPSG applies to this stream and no other (app/pcCatalogueCrs.ts).
   if (range.kind() === 'http-range') {
@@ -725,12 +757,6 @@ export async function openStreamingCopc(
     copcDecoder = new CopcWorkerClient();
     deps.setCopcDecoder(copcDecoder);
   }
-  // Wire the per-chunk decode timing hook only when a benchmark is collecting;
-  // clearing it on close keeps a non-benchmark session free of any callback.
-  copcDecoder.onDecodeMs = deps.getStreamingBenchmark()
-    ? (ms) => deps.getStreamingBenchmark()?.recordDecodeMs(ms)
-    : undefined;
-
   // A streaming scan is exclusive, but the replacement must be TRANSACTIONAL:
   // attach the new cloud FIRST (attachStreamingCloud disposes any prior
   // streaming session only after it has built the new one), and only then clear
@@ -740,18 +766,28 @@ export async function openStreamingCopc(
   // Whether this replaces STATIC layers — captured before the attach commits so
   // the post-attach cancel handling below knows which scene the user still has.
   const replacingStatic = viewer.clouds().length > 0;
-  const replaced = await guardReplacedWork(deps, displayName);
+  const replaced = await closingOnFailure(cloud, () => guardReplacedWork(deps, displayName, cloud.sourceDigest));
   // attachStreamingCloud observes `signal` and aborts BEFORE its internal commit,
   // so a cancel during the build keeps the previous scene (blocker #4). Passing it
-  // makes a streaming→streaming replace transactional.
-  await viewer.attachStreamingCloud(
+  // makes a streaming→streaming replace transactional. That abort closes the
+  // candidate itself; any other failure leaves it to be closed here.
+  const decoder = copcDecoder;
+  await closingOnFailure(cloud, () => viewer.attachStreamingCloud(
     cloud,
-    copcDecoder,
+    decoder,
     deps.getStreamingQuality(),
     deps.isPhone(),
-    deps.getStreamingBenchmark(),
+    benchmark,
     signal,
-  );
+  ), isAbortError);
+  const collector = benchmark;
+  if (collector) {
+    deps.setStreamingBenchmark(collector);
+    deps.setCoarseStableFired(false);
+  }
+  // Wire the per-chunk decode timing hook only when a benchmark is collecting;
+  // clearing it on close keeps a non-benchmark session free of any callback.
+  decoder.onDecodeMs = collector ? (ms) => collector.recordDecodeMs(ms) : undefined;
   // A cancel that lands in the tiny window AFTER the commit: if this replaced
   // STATIC layers they are still present (the clear below has not run), so drop
   // the fresh stream and keep them. A streaming→streaming replace has already
@@ -780,6 +816,7 @@ export async function openStreamingCopc(
   );
   deps.streamingPanel.setQuality(deps.getStreamingQuality());
   deps.streamingPanel.setPhase('Streaming coarse geometry…');
+  deps.streamingPanel.show();
   // Classification legend (v0.4.1) — reset to empty for the new streaming scan.
   // The legend is seeded + revealed lazily by `viewer.onStreamingNodeClasses`
   // as nodes carrying classification become resident, and refines as deeper
@@ -978,8 +1015,11 @@ export async function handleRemoteEpt(
 
     await graphicsReady(viewer.ready);
     controller.signal.throwIfAborted();
-    deps.streamingPanel.setPhase('Building hierarchy…');
-    deps.streamingPanel.show();
+    // Over an open stream the panel is that scan's until this one commits.
+    if (!hadStreamingScene) {
+      deps.streamingPanel.setPhase('Building hierarchy…');
+      deps.streamingPanel.show();
+    }
     // Inspector stays visible during streaming — same rationale as the
     // COPC path. Streaming-only sections drop out via setStreamingMode
     // once the cloud finishes attaching.
@@ -1013,47 +1053,49 @@ export async function handleRemoteEpt(
       (message: string) => deps.showToast(message),
     );
     bindRemoteSource(cloud, url);
-    if (controller.signal.aborted) throw new LoadCancelledError();
+    const { loadEptBinaryRoute } = eptUrlMod;
+    const { decoder, replacingStatic, replaced } = await closingOnFailure(cloud, async () => {
+      if (controller.signal.aborted) throw new LoadCancelledError();
 
-    // Laszip tiles are CPU-heavy (laz-perf decompress + coordinate transform);
-    // decode them off the main thread in a dedicated worker, created lazily and
-    // reused for the session like the COPC decode worker. Binary tiles decode on
-    // the page unless the dispatch policy opens a route to their own worker.
-    if (cloud.dataType === 'laszip' && !deps.getEptLaszipDecoder()) {
-      const { EptLaszipWorkerClient } = await deps.loadEptLaszipWorkerClient();
-      deps.setEptLaszipDecoder(new EptLaszipWorkerClient());
-    }
-    // The route's code is requested only where the policy uses it.
-    const binaryRoute = cloud.dataType === 'binary' && activeEptBinaryDispatch().worker
-      ? (await eptUrlMod.loadEptBinaryRoute()).openEptBinaryRoute(cloud, deps.ownForPage ?? (() => {}))
-      : null;
-    const decoder = new EptChunkDecoder(
-      cloud,
-      cloud.dataType === 'laszip' ? deps.getEptLaszipDecoder() : null,
-      binaryRoute,
-    );
-    // A streaming scan is exclusive, but the replacement is TRANSACTIONAL.
-    // attachStreamingCloud disposes any prior STREAMING session only after it
-    // has built the new one, so there is no eager closeStreaming() here — that
-    // tore the previous scene (and its UI) down before the new cloud was proven
-    // attachable, leaving a blank viewer on any failure. Static layers are
-    // cleared only after the attach succeeds (pass-7 A).
-    if (controller.signal.aborted) throw new LoadCancelledError();
-    // Whether this replaces STATIC layers — captured before the commit so the
-    // post-attach cancel handling knows which scene the user still has.
-    const replacingStatic = viewer.clouds().length > 0;
-    const replaced = await guardReplacedWork(deps, remoteEptName(url));
+      // Laszip tiles are CPU-heavy (laz-perf decompress + coordinate transform);
+      // decode them off the main thread in a dedicated worker, created lazily and
+      // reused for the session like the COPC decode worker. Binary tiles decode on
+      // the page unless the dispatch policy opens a route to their own worker.
+      if (cloud.dataType === 'laszip' && !deps.getEptLaszipDecoder()) {
+        const { EptLaszipWorkerClient } = await deps.loadEptLaszipWorkerClient();
+        deps.setEptLaszipDecoder(new EptLaszipWorkerClient());
+      }
+      // The route's code is requested only where the policy uses it.
+      const binaryRoute = cloud.dataType === 'binary' && activeEptBinaryDispatch().worker
+        ? (await loadEptBinaryRoute()).openEptBinaryRoute(cloud, deps.ownForPage ?? (() => {}))
+        : null;
+      const decoder = new EptChunkDecoder(
+        cloud,
+        cloud.dataType === 'laszip' ? deps.getEptLaszipDecoder() : null,
+        binaryRoute,
+      );
+      // A streaming scan is exclusive, but the replacement is TRANSACTIONAL.
+      // attachStreamingCloud disposes any prior STREAMING session only after it
+      // has built the new one, so there is no closeStreaming() here: it would
+      // leave a blank viewer when the new cloud cannot be attached. Static layers are
+      // cleared only after the attach succeeds (pass-7 A).
+      if (controller.signal.aborted) throw new LoadCancelledError();
+      // Whether this replaces STATIC layers, captured before the commit so the
+      // post-attach cancel handling knows which scene the user still has.
+      const replacingStatic = viewer.clouds().length > 0;
+      return { decoder, replacingStatic, replaced: await guardReplacedWork(deps, remoteEptName(url)) };
+    });
     // attachStreamingCloud observes the load-cancel signal and aborts BEFORE its
     // internal commit, so a cancel during the build keeps the previous scene and a
     // failed candidate B never disposes a valid streaming A (blocker #4).
-    await viewer.attachStreamingCloud(
+    await closingOnFailure(cloud, () => viewer.attachStreamingCloud(
       cloud,
       decoder,
       deps.getStreamingQuality(),
       deps.isPhone(),
       null,
       controller.signal,
-    );
+    ), isAbortError);
     // A cancel in the tiny window AFTER the commit: if this replaced STATIC layers
     // they are still present (the clear below has not run), so drop the fresh
     // stream and keep them. A streaming→streaming replace already disposed the old
@@ -1084,6 +1126,7 @@ export async function handleRemoteEpt(
     );
     deps.streamingPanel.setQuality(deps.getStreamingQuality());
     deps.streamingPanel.setPhase('Streaming coarse geometry…');
+    deps.streamingPanel.show();
     // The same fresh-scan legend and reclassify state the COPC path sets, before
     // the Scan Report reads the legend's filter.
     resetClassificationUi(deps);

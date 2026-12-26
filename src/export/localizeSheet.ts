@@ -20,7 +20,7 @@ import { escapeRe, fill, type TemplateMatcher } from '../i18n/message';
 /** One phrase in each export language, in the order of `EXPORT_LANGUAGES`. */
 type SheetTextRow = readonly [en: string, es: string, pt: string, fr: string, de: string];
 
-const SHEET_TEXT_COLUMN: Readonly<Record<ExportLanguage, 0 | 1 | 2 | 3 | 4>> = { en: 0, es: 1, pt: 2, fr: 3, de: 4 };
+export const SHEET_TEXT_COLUMN: Readonly<Record<ExportLanguage, 0 | 1 | 2 | 3 | 4>> = { en: 0, es: 1, pt: 2, fr: 3, de: 4 };
 
 export interface SheetWords<K extends string> {
   readonly locale: ExportLocale;
@@ -43,7 +43,22 @@ interface SheetTextRoles<K extends string> {
   readonly listAnd?: K;
 }
 
-interface Matcher<K> extends TemplateMatcher { readonly key: K }
+interface Matcher<K> extends TemplateMatcher {
+  readonly key: K;
+  /** The row's own words, in order. A text without them is not searched for its parameters. */
+  readonly words: readonly string[];
+}
+
+/** Whether `s` holds `words` one after another. */
+function holdsInOrder(s: string, words: readonly string[]): boolean {
+  let at = 0;
+  for (const w of words) {
+    const i = s.indexOf(w, at);
+    if (i < 0) return false;
+    at = i + w.length;
+  }
+  return true;
+}
 
 
 /** The localizer of one catalog. The matchers are built once, when the sheet's chunk loads. */
@@ -70,7 +85,7 @@ export function sheetLocalizer<K extends string>(
     }).join('');
     for (const part of parts) { const m = /^\{(\w+)\}$/.exec(part); if (m) names.push(m[1]!); }
     // A phrase can hold its neighbour's separator, so both the shortest and the longest first part are tried.
-    matchers.push({ key, res: ['(.+?)', '(.+)'].map((q) => new RegExp(`^${pattern(q)}$`, 's')), names, weight: en.replace(/\{\w+\}/g, '').length });
+    matchers.push({ key, res: ['(.+?)', '(.+)'].map((q) => new RegExp(`^${pattern(q)}$`, 's')), names, words: parts.filter((p) => !/^\{\w+\}$/.test(p)), weight: en.replace(/\{\w+\}/g, '').length });
   }
   matchers.sort((a, b) => b.weight - a.weight);
 
@@ -93,11 +108,18 @@ export function sheetLocalizer<K extends string>(
       const joined = roles.listAnd ? s.replaceAll(en + text[roles.listAnd][0], T(k) + T(roles.listAnd)) : s;
       return joined.replaceAll(en, T(k));
     }, v);
+    /** The parts of the text being translated that were looked up. Rows of phrases split a list in many ways, and each part is looked up once. */
+    const looked = new Map<string, string | null>();
     /** The text's translation, or null when it has no row. */
     function find(s: string): string | null {
+      let got = looked.get(s);
+      if (got === undefined) looked.set(s, got = search(s));
+      return got;
+    }
+    function search(s: string): string | null {
       const hit = exact.get(s);
       if (hit) return T(hit);
-      for (const m of matchers) for (const re of m.res) {
+      for (const m of matchers) if (holdsInOrder(s, m.words)) for (const re of m.res) {
         const got = re.exec(s);
         if (!got) break;
         const p: Record<string, string> = {};
@@ -117,6 +139,7 @@ export function sheetLocalizer<K extends string>(
     }
     function translate(s: string): string {
       if (plain) return s;
+      looked.clear();
       const got = find(s);
       if (got !== null) return got;
       // Figures alone need no row: "1.35 m / 4.89 m", "64 · 100%", "—".

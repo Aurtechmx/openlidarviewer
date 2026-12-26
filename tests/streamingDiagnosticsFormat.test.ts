@@ -82,6 +82,8 @@ describe('formatStreamingDiagnostics', () => {
       effectiveMaxConcurrent: /concurrency [\d,]+/,
       pressureDepthReduction: /pressure -[\d,]+ depth/,
       fpsBudgetFactor: /fps budget ×/,
+      deferredNodes: /deferred {6}[\d,]+ nodes/,
+      deferralReason: /nodes · limit frame-rate/,
       fullRescoreCount: /rescores [\d,]+/,
       cacheBytes: /cache {9}[\d.]+ [KMGT]?i?B \//,
       cacheEntries: /[\d,]+ entries/,

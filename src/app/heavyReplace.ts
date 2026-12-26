@@ -6,10 +6,13 @@
  * open REPLACES a stream already on screen, exactly as a COPC open does, and
  * asks the same Save / Replace / Cancel question first. Unlike a COPC open it
  * does not clear the static layers: over static layers (or an empty viewer) it
- * is additive, so nothing is asked and nothing is cleared.
+ * is additive, so nothing is asked and nothing is cleared, but for the work of
+ * a session imported with no scan open: edits made to it are asked about.
  *
- * The question is asked once, before any work starts, so Cancel costs no build
- * and the loader's own preview is never mistaken for a second replacement. The
+ * The question is asked before any work starts, so Cancel costs no build
+ * and the loader's own preview is never mistaken for a second replacement. It
+ * is asked again before the attach only when that session's work was edited
+ * while the index was built ({@link askEditsSince}). The
  * answer is applied only after the new source commits ({@link settleHeavyReplace}).
  * A cancel or a failure before the commit leaves the previous stream and every
  * piece of work as it was.
@@ -20,6 +23,10 @@ import type { ReplaceOutcome } from './discardGuard';
 import { RETIRED_SCAN_OWNER, ownerIdsOf, type OwnedItem } from './measurementOwnership';
 import { guardReplacedWork, settleReplacedWork, type ReplaceDecision } from './openStreaming';
 import type { HeavyLasBridgeDeps } from './heavyLasTypes';
+import { heldFileCount } from './attachedFiles';
+import type { AttachmentRef, AttachmentStore } from '../model/annotationAttachments';
+import { isPreviewRecord } from '../io/previewRecord';
+import { askForSessionRestore, coverSessionEdits, noteUncoveredSessionEdits, pendingSessionEdits, pendingSessionWaits, uncoveredSessionEdits } from './pendingSessionRestore';
 
 /** The decision taken before the open, applied after its commit. */
 export interface HeavyReplacePlan {
@@ -43,7 +50,7 @@ function ownedByStatic(item: OwnedItem, staticOwners: readonly string[]): boolea
 /** The stores a replace reads and prunes. */
 export interface ReplaceWorkStores {
   measure: { getMeasurements(): readonly (OwnedItem & { id: string })[]; removeMeasurement(id: string): unknown; claimUnowned(owner: string): void };
-  annotate: { getAnnotations(): readonly (OwnedItem & { id: string })[]; remove(id: string): void; claimUnowned(owner: string): void; resetHistory(): void };
+  annotate: { readonly attachments?: Pick<AttachmentStore, 'has'>; getAnnotations(): readonly (OwnedItem & { id: string; readonly attachments?: readonly AttachmentRef[] })[]; remove(id: string): void; claimUnowned(owner: string): void; resetHistory(): void };
 }
 
 /** The stable ids of the open static layers that stay open through a replace. */
@@ -56,11 +63,16 @@ export function staticOwnersOf(statics: readonly string[], stableLayerId: (id: s
  * open: work owned by a static layer stays, and so do the saved views.
  */
 export function staticWorkScope(viewer: ReplaceWorkStores, staticOwners: readonly string[]): (work: DiscardableWork) => DiscardableWork {
+  const { measure, annotate } = viewer;
+  const notes = () => annotate.getAnnotations().filter((a) => !ownedByStatic(a, staticOwners));
   return (work) => ({
     ...work,
-    measurements: viewer.measure.getMeasurements().filter((m) => !ownedByStatic(m, staticOwners)).length,
-    annotations: viewer.annotate.getAnnotations().filter((a) => !ownedByStatic(a, staticOwners)).length,
+    measurements: measure.getMeasurements().filter((m) => !ownedByStatic(m, staticOwners)).length,
+    annotations: notes().length,
     views: 0,
+    ...(work.attachedFiles && annotate.attachments ? { attachedFiles: heldFileCount(notes(), annotate.attachments) } : {}),
+    // A copy open as a static layer stays open.
+    ...(work.memoryCopy ? { memoryCopy: null } : {}),
   });
 }
 
@@ -96,6 +108,13 @@ export async function askHeavyReplace(deps: HeavyLasBridgeDeps, name: string): P
   const statics = viewer.clouds();
   const staticOwners = staticOwnersOf(statics, (id) => deps.stableLayerId?.(id) ?? null);
   const replacingStream = viewer.hasStreamingCloud === true;
+  if (!replacingStream) {
+    // The stream clears the work of a session imported with no scan open. Its file keeps that work, but not the edits made since.
+    const edits = pendingSessionEdits();
+    const cover = coverSessionEdits();
+    if (edits && (await deps.streaming.replaceGuard?.({ kind: 'scan', name, scope: (w) => ({ ...w, ...edits }), noSave: true, editsOnly: true })) === 'cancel') return null;
+    cover();
+  }
   if (!replacingStream) return { replacingStream, outcome: 'none', decision: null, staticOwners, staticCount: statics.length };
   const scope = statics.length === 0 ? undefined : staticWorkScope(viewer, staticOwners);
   try {
@@ -114,6 +133,29 @@ export async function askHeavyReplace(deps: HeavyLasBridgeDeps, name: string): P
 }
 
 /**
+ * Just before the finished source attaches: ask about edits made to the work of
+ * a waiting session since {@link askHeavyReplace}. Work placed on the preview is
+ * not that session's. Cancel throws, and the open ends with the work kept. An
+ * import that runs is waited for: it can have a question open, and can take the
+ * place of that session.
+ */
+export async function askEditsSince(deps: HeavyLasBridgeDeps, name: string, signal: AbortSignal): Promise<void> {
+  const guard = deps.streaming.replaceGuard;
+  if (!guard || !pendingSessionWaits()) return;
+  // A card left open on its work is saved first, as when a preview ends.
+  deps.getViewer().annotate.settleCard?.((id) => id === null || !isPreviewRecord(id));
+  if (!uncoveredSessionEdits()) return;
+  await askForSessionRestore(undefined, async () => {
+    if (signal.aborted) throw new LoadCancelledError();
+    const edits = uncoveredSessionEdits();
+    if (!edits) return;
+    const cover = coverSessionEdits();
+    if ((await guard({ kind: 'scan', name, scope: (w) => ({ ...w, ...edits }), noSave: true, editsOnly: true })) === 'cancel') throw new LoadCancelledError();
+    cover();
+  });
+}
+
+/**
  * After the new source committed. Replacing a stream: a confirmed Replace
  * clears the work the question named; anything else keeps it, stamped as the
  * retired scan's so a saved session never writes it under the new file. Over
@@ -123,6 +165,7 @@ export async function askHeavyReplace(deps: HeavyLasBridgeDeps, name: string): P
 export function settleHeavyReplace(deps: HeavyLasBridgeDeps, plan: HeavyReplacePlan): void {
   const viewer = deps.getViewer();
   if (!plan.replacingStream) {
+    noteUncoveredSessionEdits();
     const sole = plan.staticCount === 1 ? plan.staticOwners[0] : undefined;
     if (sole) {
       viewer.measure.claimUnowned(sole);

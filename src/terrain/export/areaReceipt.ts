@@ -281,6 +281,46 @@ export function buildAreaReceipt({ run, dtm, sourceSha256, sourceSha256Note, sof
 export const areaReceiptBytes = (receipt: AreaReceipt): Uint8Array =>
   new TextEncoder().encode(`${JSON.stringify(receipt, null, 2)}\n`);
 
+/** The blocks every version 1 receipt holds. */
+const BLOCKS = ['area', 'frame', 'units', 'grid', 'margin', 'selection', 'source', 'read', 'counts', 'settings', 'inputs', 'result'] as const satisfies ReadonlyArray<keyof AreaReceipt>;
+
+const positive: SettingCheck = (v) => finite(v) && (v as number) > 0;
+const zeroOrMore: SettingCheck = (v) => finite(v) && (v as number) >= 0;
+const count: SettingCheck = (v) => Number.isSafeInteger(v) && (v as number) >= 0;
+const numbers = (n: number): SettingCheck => (v) => Array.isArray(v) && v.length === n && v.every(finite);
+const factor: SettingCheck = (v) => v === null || positive(v);
+
+/**
+ * What a repeat reads of each block, by field, with the words for a value it
+ * cannot take. Every version 1 receipt holds all of them but the height range,
+ * which is written for a clip box alone. The settings have their own checks.
+ */
+const FIELD_CHECKS: ReadonlyArray<readonly [block: Exclude<(typeof BLOCKS)[number], 'settings'>, fields: readonly string[], check: SettingCheck, words: string]> = [
+  ['area', ['ring'], (v) => Array.isArray(v) && v.every(numbers(2)) && new Set(v.map(String)).size >= 3, 'an outline of at least three distinct corners'],
+  ['area', ['bounds'], (v) => numbers(4)(v) && (v as number[])[0]! <= (v as number[])[2]! && (v as number[])[1]! <= (v as number[])[3]!, 'four numbers, lowest corner first'],
+  ['area', ['heightRange'], (v) => v === undefined || (numbers(2)(v) && (v as number[])[0]! <= (v as number[])[1]!), 'two numbers, lowest first'],
+  ['area', ['reachesPastSource'], bool, 'true or false'],
+  ['frame', ['renderOrigin'], numbers(3), 'three numbers'],
+  ['units', ['horizontalToMetres', 'verticalToMetres'], factor, 'a number above zero'],
+  ['grid', ['origin'], numbers(2), 'two numbers'],
+  ['grid', ['cellSize'], positive, 'a number above zero'],
+  ['grid', ['cols', 'rows'], count, 'a whole number'],
+  ['margin', ['cells'], count, 'a whole number of zero or more'],
+  ['margin', ['distance'], zeroOrMore, 'a number of zero or more'],
+  ['selection', ['edgeTolerance'], zeroOrMore, 'a number of zero or more'],
+  ['selection', ['classesExcludedBeforeGround'], (v) => Array.isArray(v) && v.every(count), 'a list of class codes'],
+  ['source', ['pointCount'], count, 'a whole number of zero or more'],
+  ['source', ['headFingerprint', 'sha256'], textOrNull, 'text or null'],
+  ['read', ['status'], oneOf('complete', 'partial'), 'complete or partial'],
+  ['read', ['nodesRequired', 'nodesRead'], count, 'a whole number of zero or more'],
+  ['read', ['problems'], (v) => Array.isArray(v), 'a list'],
+  ['counts', ['selected', 'withheldExcluded', 'sentToEstimator', 'marginPoints', 'groundEligible', 'acceptedGround'], count, 'a whole number of zero or more'],
+  ['inputs', ['xyz', 'classes', 'inside'], (v) => typeof v === 'string', 'a SHA-256'],
+  ['result', ['supportMask', 'heights'], (v) => typeof v === 'string', 'a SHA-256'],
+  ['result', ['measuredCells', 'filledCells'], count, 'a whole number of zero or more'],
+  ['result', ['heightTolerance'], zeroOrMore, 'a number of zero or more'],
+];
+
 /** Read a receipt back, or throw saying what is wrong with it. */
 export function parseAreaReceipt(text: string): AreaReceipt {
   let r: unknown;
@@ -288,17 +328,12 @@ export function parseAreaReceipt(text: string): AreaReceipt {
   const o = r as Partial<AreaReceipt> | null;
   if (typeof o !== 'object' || o === null || o.kind !== AREA_RECEIPT_KIND) throw new Error('This is not an area receipt.');
   if (o.version !== AREA_RECEIPT_VERSION) throw new Error(`Area receipt version ${String(o.version)} cannot be read; this build reads version ${AREA_RECEIPT_VERSION}.`);
-  const numbers = (v: unknown, n: number): boolean => Array.isArray(v) && v.length === n && v.every((x) => Number.isFinite(x));
-  const ok = Array.isArray(o.area?.ring) && o.area.ring.length >= 3 && o.area.ring.every((p) => numbers(p, 2))
-    && (o.area.heightRange === undefined || numbers(o.area.heightRange, 2))
-    && numbers(o.frame?.renderOrigin, 3)
-    && Number.isFinite(o.margin?.distance) && Number.isInteger(o.margin?.cells)
-    && Number.isFinite(o.grid?.cellSize) && Number.isInteger(o.grid?.cols) && Number.isInteger(o.grid?.rows)
-    && typeof o.settings === 'object' && o.settings !== null && typeof o.settings.gridExtent === 'object'
-    && Number.isFinite(o.counts?.selected) && typeof o.inputs?.xyz === 'string'
-    && typeof o.result?.heights === 'string' && typeof o.result.supportMask === 'string'
-    && typeof o.source === 'object' && typeof o.read === 'object';
-  if (!ok) throw new Error('This area receipt is missing fields a repeat needs.');
+  const missing = BLOCKS.filter((b) => !isObject(o[b]));
+  if (missing.length > 0) throw new Error(`This area receipt is missing fields a repeat needs: ${missing.join(', ')}.`);
+  for (const [block, fields, check, words] of FIELD_CHECKS) {
+    const bad = fields.find((f) => !check((o[block] as unknown as Readonly<Record<string, unknown>>)[f]));
+    if (bad) throw new Error(`This area receipt cannot be used: ${block}.${bad} is not ${words}.`);
+  }
   const setting = receiptSettingProblem(o.settings as Readonly<Record<string, unknown>>);
   if (setting) throw new Error(`This area receipt has a setting that cannot be repeated: ${setting} is not a value this build reads.`);
   if (!receiptGridFits(o as AreaReceipt)) throw new Error('This area receipt names a grid that cannot be repeated: its cell size or extent is not valid, or the grid is too large.');
@@ -308,13 +343,14 @@ export function parseAreaReceipt(text: string): AreaReceipt {
 /** Cells a repeat may build; far above any drawn area a run accepts. */
 const MAX_RECEIPT_CELLS = 1 << 26;
 
-/** The settings name a positive cell and a finite extent whose grid a repeat can hold. */
+/** The settings name a positive cell and a finite, ordered extent whose grid a repeat can hold. */
 function receiptGridFits(r: AreaReceipt): boolean {
   const s = r.settings as { cellSizeM?: unknown; gridExtent?: Partial<Record<'minH1' | 'minH2' | 'maxH1' | 'maxH2', unknown>> };
   const cell = s.cellSizeM, e = s.gridExtent ?? {};
   if (typeof cell !== 'number' || !Number.isFinite(cell) || !(cell > 0)) return false;
   const [a, b, c, d] = [e.minH1, e.minH2, e.maxH1, e.maxH2];
   if (![a, b, c, d].every((v) => typeof v === 'number' && Number.isFinite(v))) return false;
+  if (!((c as number) > (a as number) && (d as number) > (b as number))) return false;
   const span = (lo: number, hi: number): number => (hi - lo) / cell + 1 + 2 * Math.max(0, r.margin.cells);
   const cells = span(a as number, c as number) * span(b as number, d as number);
   return Number.isFinite(cells) && cells > 0 && cells <= MAX_RECEIPT_CELLS

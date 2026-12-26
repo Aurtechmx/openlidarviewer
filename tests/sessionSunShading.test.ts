@@ -38,7 +38,7 @@ function coordinator(sun: ViewStateCoordinatorDeps['sunShading']) {
     getViewer: () => viewer,
     inspector: { syncRendering: () => {}, restoreElevationFilter: () => {}, restoreIntensityFilter: () => {}, setViews: () => {} },
     classLegend: { getVisibility: () => ({ hiddenCodes: () => [] }), applyFilter: () => {} },
-    clipPanel: { setVisible: () => {}, setState: () => {} },
+    clipPanel: { setVisible: () => {}, setState: () => {}, clear: () => {} },
     bookmarks: { add: () => '', get: () => undefined, names: () => [] },
     hasScan: () => false,
     getActiveScanId: () => null,

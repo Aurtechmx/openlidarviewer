@@ -5,7 +5,8 @@
  * `parseAreaReceipt` checks what the receipt check needs to run. This checks
  * the rest before anything is read: every count, digest, factor and bound has
  * its type and range, the grid belongs to the ring and the settings, and the
- * read was complete. A receipt whose fields contradict each other is refused.
+ * read was complete. A receipt whose fields contradict each other is refused;
+ * the receipt check, which also takes partial receipts, refuses it too.
  *
  * Pure: no DOM, no I/O.
  */
@@ -72,6 +73,16 @@ const SCHEMA = record({
   result: record({ supportMask: digest, measuredCells: count, filledCells: count, heights: digest, heightTolerance: { type: 'number', min: AREA_HEIGHT_TOLERANCE, max: AREA_HEIGHT_TOLERANCE } }),
 });
 
+/** The fields of a receipt this version does not know, by path. The parser refuses an unknown setting. */
+export function unknownFields({ settings: _known, ...rest }: AreaReceipt): string[] {
+  const walk = (schema: ClosedSchema | undefined, value: unknown, at: string): string[] => {
+    if (schema?.type !== 'record' || typeof value !== 'object' || value === null) return [];
+    return Object.entries(value).flatMap(([key, v]) =>
+      (Object.hasOwn(schema.fields, key) ? walk(schema.fields[key], v, `${at}${key}.`) : [`${at}${key.slice(0, 60)}`]));
+  };
+  return walk(SCHEMA, rest, '');
+}
+
 const near = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 const sameList = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);
 
@@ -99,7 +110,8 @@ function contradiction(r: AreaReceipt): string | null {
     return 'its grid dimensions are not those its settings give';
   }
   const off = Math.max(...[[extent.minH1 + ox, x0], [extent.minH2 + oy, y0], [extent.maxH1 + ox, x1], [extent.maxH2 + oy, y1]].map(([a, b]) => Math.abs(a! - b!)));
-  if (off > grid.cellSize) return 'its grid does not lie on its outline';
+  // The grid is wider than the outline by the edge tolerance, which a coarse coordinate step makes wider than a cell.
+  if (off > grid.cellSize + selection.edgeTolerance) return 'its grid does not lie on its outline';
   if (!near(margin.distance, margin.cells * grid.cellSize)) return 'its margin distance is not its margin cells times its grid spacing';
 
   const stated: ReadonlyArray<readonly [string, unknown, unknown]> = [
@@ -107,19 +119,28 @@ function contradiction(r: AreaReceipt): string | null {
     ['EPSG code', frame.horizontalEpsg, s.horizontalEpsg ?? null],
     ['vertical datum', frame.verticalDatum, s.verticalDatum ?? null],
     ['vertical EPSG code', frame.verticalEpsg, s.verticalEpsg ?? null],
-    ['horizontal unit', units.horizontalToMetres, s.horizontalUnitToMetres],
+    ['horizontal unit', units.horizontalToMetres, s.horizontalUnitToMetres ?? null],
     ['horizontal unit', units.horizontalKnown, s.horizontalScaleKnown === true],
-    ['height unit', units.verticalToMetres, s.verticalUnitToMetres],
+    ['height unit', units.verticalToMetres, s.verticalUnitToMetres ?? null],
     ['height unit', units.verticalKnown, s.verticalScaleKnown === true],
     ['Withheld count', counts.withheldExcluded, s.withheldExcludedCount],
+    ['rule for Withheld points', selection.withheld === 'excluded', s.withheldExcluded === true],
+    ['read status', r.read.status !== 'complete', s.sampled === true],
   ];
   for (const [name, a, b] of stated) if (a !== b) return `its ${name} is not the one in its settings`;
   if (!sameList(selection.classesExcludedBeforeGround, s.excludeClasses ?? [])) return 'its excluded classes are not those in its settings';
 
   if (counts.sentToEstimator !== counts.selected - counts.withheldExcluded) return 'its point counts do not add up';
-  if (counts.selected > r.source.pointCount || counts.groundEligible > counts.sentToEstimator || counts.acceptedGround > counts.groundEligible) return 'its point counts do not add up';
+  // A partial read can come of a file whose own point total is wrong.
+  if ((r.read.status === 'complete' && counts.selected > r.source.pointCount) || counts.groundEligible > counts.sentToEstimator || counts.acceptedGround > counts.groundEligible) return 'its point counts do not add up';
   if (result.measuredCells + result.filledCells > grid.cols * grid.rows) return 'it counts more cells than its grid holds';
   return null;
+}
+
+/** Why a receipt that contradicts itself is not repeated, or null. Expects a receipt `parseAreaReceipt` returned. */
+export function receiptContradiction(receipt: AreaReceipt): string | null {
+  const problem = contradiction(receipt);
+  return problem && `This receipt cannot be repeated: ${problem}.`;
 }
 
 const refused = (code: string, detail: string): RunStop => ({ state: 'refused', code, detail });
@@ -141,6 +162,6 @@ export function receiptPlanProblem(receipt: AreaReceipt): RunStop | null {
   if (imported && rule.some(([k, v]) => imported.transform[k] !== v)) {
     return refused('method.unsupported', 'This receipt places its boundary file on the scan\'s grid by a rule this build does not have.');
   }
-  const problem = contradiction(receipt);
-  return problem ? refused('receipt.invalid', `This receipt cannot be repeated: ${problem}.`) : null;
+  const problem = receiptContradiction(receipt);
+  return problem ? refused('receipt.invalid', problem) : null;
 }

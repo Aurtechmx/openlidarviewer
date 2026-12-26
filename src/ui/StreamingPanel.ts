@@ -394,6 +394,9 @@ export class StreamingPanel {
   private readonly _progressTrack: HTMLElement;
   private readonly _progressFill: HTMLElement;
   private readonly _progressNodes: HTMLElement;
+  /** Nodes in view that a ready view leaves out. Not a live region: the figure follows the camera. */
+  private readonly _deferred: HTMLElement;
+  private _quality: StreamingQuality | null = null;
   private readonly _progressPoints: HTMLElement;
   /** Says what did not load. Always in the page, so a screen reader hears it change. */
   private readonly _missing: HTMLElement;
@@ -453,6 +456,7 @@ export class StreamingPanel {
     this._progressTrack.setAttribute('aria-valuemax', '100');
     this._progressNodes = el('span', { className: 'olv-stream-prog-nodes olv-lt-fact', text: '—' });
     this._progressPoints = el('span', { className: 'olv-stream-prog-points olv-lt-fact', text: '—' });
+    this._deferred = el('div', { className: 'olv-chips-note olv-stream-deferred' });
     this._progress = el('div', { className: 'olv-stream-prog olv-lt-well olv-hidden' }, [
       this._progressTrack,
       el('div', { className: 'olv-stream-prog-readout' }, [
@@ -585,6 +589,7 @@ export class StreamingPanel {
       this._stages.element,
       this._phase,
       this._progress,
+      this._deferred,
       this._missing,
       this._retryRow,
       this._scanLabel,
@@ -650,6 +655,7 @@ export class StreamingPanel {
     this._credit.classList.add('olv-hidden');
     this._stats.open = true;
     this._statsTouched = false;
+    this._deferred.textContent = '';
     this._paused = false;
     this._pause.textContent = 'Pause';
     this._gradeRunning = false;
@@ -732,12 +738,12 @@ export class StreamingPanel {
    * halves of the model come from the same instant.
    */
   setViewDiagnostics(diagnostics: StreamingDiagnostics): void {
-    this.setViewStatus(streamingViewStatus(diagnostics, this._paused, this._pageGaps, this._undrawn));
+    this.setViewStatus(streamingViewStatus(diagnostics, this._paused, this._pageGaps, this._undrawn, this._quality !== null && this._quality !== 'high'));
   }
 
   /**
    * Say what did not load, and offer the retry only while something has used
-   * up its tries. Set before {@link setViewDiagnostics}, whose line reads the
+   * up its tries and another read of it can succeed. Set before {@link setViewDiagnostics}, whose line reads the
    * same page counts. `undrawn` of the `tiles` loaded and could not be drawn.
    */
   setMissing(tiles: number, pages: HierarchyPageGaps, undrawn = 0): void {
@@ -745,7 +751,7 @@ export class StreamingPanel {
     this._undrawn = undrawn;
     const line = missingPartsLine(tiles, pages, undrawn);
     if (this._missing.textContent !== line) this._missing.textContent = line;
-    const offer = tiles > 0 || pages.missing > 0;
+    const offer = !pages.changed && (tiles > 0 || pages.missing > (pages.final ?? 0));
     if (!offer && document.activeElement === this._retry) this._phase.focus();
     this._retryRow.classList.toggle('olv-hidden', !offer);
   }
@@ -784,6 +790,8 @@ export class StreamingPanel {
     }
     this._progress.classList.remove('olv-hidden');
     this._progressNodes.textContent = view.detail;
+    const note = view.note ?? '';
+    if (this._deferred.textContent !== note) this._deferred.textContent = note;
     if (view.determinate && view.fraction != null) {
       this._progressTrack.classList.remove('olv-stream-prog-shimmer');
       const pct = Math.round(view.fraction * 100);
@@ -999,6 +1007,7 @@ export class StreamingPanel {
   }
 
   private _selectQuality(quality: StreamingQuality): void {
+    this._quality = quality;
     const chips = [...this._qualityRow.children] as HTMLButtonElement[];
     chips.forEach((chip, i) => {
       const active = QUALITIES[i] === quality;

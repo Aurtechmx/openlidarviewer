@@ -50,6 +50,15 @@ describe('close scan guard', () => {
     expect(t.close).not.toHaveBeenCalled();
   });
 
+  it('says that attached files are not in the session file, only when some are held', async () => {
+    const t = setup({ annotations: 1, attachedFiles: 2 });
+    await t.guard();
+    expect(t.confirm.mock.calls[0]![0].message).toBe('Closing the scan discards 1 annotation.\nSave the session first to keep your measurements, annotations and views.\nAttached files are not in the session file. Create a review package to keep them.');
+    const none = setup({ annotations: 1, attachedFiles: 0 });
+    await none.guard();
+    expect(none.confirm.mock.calls[0]![0].message).not.toContain('Attached files');
+  });
+
   it('asks the caller once more after the prompt, and keeps the scan when it says no', async () => {
     const order: string[] = [];
     const t = setup({ measurements: 1 }, 'confirm');

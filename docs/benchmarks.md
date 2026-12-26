@@ -76,7 +76,7 @@ machine, not as a scaling law.
 ### Garbage collection is not the explanation
 
 The suites can be run with `global.gc` available, so the falling limb can be
-measured with collection forced between runs instead of left to the runtime.
+measured with collection forced between runs and not left to the runtime.
 `npm run benchmark:scaling:gc` and `npm run benchmark:quick:gc` set
 `BENCHMARK_FORCE_GC=1`, which `vitest.config.ts` turns into an `--expose-gc` on
 every pool worker, including the workers of the child `vitest run` the ladder
@@ -270,8 +270,8 @@ away or grounds for widening the comparison.
 
 Several science-scoped artifacts are raw
 typed-array bytes, which serialise in host order. Every leg records its byte
-order, and a leg from an unsupported architecture halts the comparison by name
-instead of producing a mismatch that names the wrong cause. The claim covers
+order, and a leg from an unsupported architecture halts the comparison by name,
+so no mismatch names the wrong cause. The claim covers
 little-endian platforms only.
 
 ### Runtime is per platform
@@ -723,7 +723,7 @@ nothing uploaded.
 ## Test 3: Multi-gigabyte local LAZ (out-of-core path)
 
 A file far larger than the browser can hold decoded at once, which the
-out-of-core path streams from an OPFS-backed store instead of decoding whole.
+out-of-core path streams from an OPFS-backed store without decoding it whole.
 
 | | |
 |---|---|
@@ -977,6 +977,32 @@ EPT tiles report both. `decode-request` runs from the end of the read to the
 decoded tile being on the page, for every format. In a worker it includes
 starting the worker, waiting for it and both transfers, so it is not a decode
 time. The deployed build ignores this flag and `?eptBinaryWorker=on`.
+
+## Editable copy memory
+
+`npm run benchmark:editable-copy-memory` runs the steps of Open editable copy on
+a generated COPC scan: read every point of the clip, write LAS 1.4, and load
+that file. Each size runs in its own Node process, and the figure is the growth
+of the process's high-water resident size, so the points read, the file bytes
+and the loaded scan all count, with memory still waiting for collection. The
+scan is generated inside the decoder and takes no memory of its own.
+
+The highest of three runs, in MB, on an Apple M3 Max with Node 22.18.0:
+
+| Points | 30-byte records | 38-byte records | 100-byte records |
+| ---: | ---: | ---: | ---: |
+| 250,000 | 102 | 134 | 239 |
+| 1,000,000 | 253 | 371 | 724 |
+| 2,000,000 | 493 | 626 | 1,382 |
+| 4,000,000 | 955 | 1,180 | 2,653 |
+| 8,000,000 | 1,825 | 2,288 | 5,052 |
+
+The app estimates 100 MB plus 60 bytes per point and 7 bytes per byte of the
+point record, which is at least a tenth above every figure from 1,000,000 points
+up. The peak varies between runs: a separate run gave 288 MB for 1,000,000
+points of 30 bytes. A browser adds the
+graphics buffers of the copy and the parts of the streamed scan still loaded,
+which Node does not measure.
 
 ## Profile section measurement
 

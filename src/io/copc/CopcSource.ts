@@ -15,14 +15,16 @@ import type { RangeSource, RangeSourceKind } from '../range/RangeSource';
 import { LoadError } from '../loadErrors';
 import { detectCopc } from './copcDetect';
 import { parseCopcMetadata } from './copcHeader';
-import { readStreamedClassOrigin } from '../streamedClassOrigin';
+import { MAX_DECLARATION_BLOCK_BYTES, readStreamedClassOrigin } from '../streamedClassOrigin';
 import type { OlvClassOrigin } from '../olvDeclaration';
-import { readLasCrsLocation, resolveLasCrs } from '../crs';
+import { parseCrsFromVlrs, readLasCrsLocation, resolveLasCrs } from '../crs';
 import { parseHierarchyPage, MAX_COPC_NODE_BYTES } from './copcHierarchy';
 import type { HierarchyPage } from './copcHierarchy';
 import { fingerprintParts } from '../sourceFingerprint';
 import { readExtraBytesRecord } from '../lasExtraBytes';
 import { readClassLookupRecord, type ClassLookupEntry } from '../lasClassLookup';
+import { minimumRecordLength } from '../../lasSemantics';
+import type { UnreadRecord } from '../sourceSpectral';
 import type {
   CopcMetadata,
   OctreeCube,
@@ -34,14 +36,53 @@ import type {
  * Bytes read from the file head for detection + metadata.
  *
  *   • Minimum needed: 589 bytes (LAS header 375 + COPC info VLR 54 + 160).
- *   • bumped 4 KB → 16 KB so the same read also captures the
- *     LASF_Projection CRS VLR(s) that immediately follow the COPC info
- *     VLR. CRS detection (`parseCrsFromVlrs`) needs that whole VLR list;
- *     without the bump CRS would silently fail to detect on most files.
- *     Cost: ~12 KB extra over HTTP — negligible vs the latency saved on a
- *     would-be second range request.
+ *   • 16 KiB holds the whole VLR list of most files, CRS records included,
+ *     so they open without a second request. The rest of a longer list is
+ *     read by {@link readVlrBlock}.
  */
 const HEAD_BYTES = 16384;
+
+const VLR_HEADER_BYTES = 54;
+
+/** The file's first bytes, and whether every VLR the header counts is in them. */
+interface VlrBlock {
+  readonly bytes: ArrayBuffer;
+  readonly whole: boolean;
+}
+
+/** Whether every VLR the header counts ends inside `bytes` and before the point data. */
+function holdsEveryVlr(bytes: ArrayBuffer): boolean {
+  const view = new DataView(bytes);
+  const end = Math.min(bytes.byteLength, view.getUint32(96, true));
+  const count = view.getUint32(100, true);
+  let at = view.getUint16(94, true);
+  for (let i = 0; i < count; i++) {
+    if (at + VLR_HEADER_BYTES > end) return false;
+    at += VLR_HEADER_BYTES + view.getUint16(at + 20, true);
+  }
+  return at <= end;
+}
+
+/**
+ * The VLR block. One that ends in the head takes no read; the rest of a longer
+ * one is read up to {@link MAX_DECLARATION_BLOCK_BYTES}. Never rejects: a block
+ * that cannot be read gives the head, not whole.
+ */
+async function readVlrBlock(range: RangeSource, head: ArrayBuffer, size: number, signal?: AbortSignal): Promise<VlrBlock> {
+  if (holdsEveryVlr(head)) return { bytes: head, whole: true };
+  const end = new DataView(head).getUint32(96, true);
+  if (end <= head.byteLength || end > size || end > MAX_DECLARATION_BLOCK_BYTES) return { bytes: head, whole: false };
+  try {
+    const rest = await range.readRange(head.byteLength, end - head.byteLength, signal);
+    if (rest.byteLength !== end - head.byteLength) return { bytes: head, whole: false };
+    const bytes = new Uint8Array(end);
+    bytes.set(new Uint8Array(head));
+    bytes.set(new Uint8Array(rest), head.byteLength);
+    return { bytes: bytes.buffer, whole: holdsEveryVlr(bytes.buffer) };
+  } catch {
+    return { bytes: head, whole: false };
+  }
+}
 
 /** An opened COPC file, ready to stream. */
 export class CopcSource {
@@ -57,14 +98,21 @@ export class CopcSource {
    */
   readonly sourceDigest: string | null;
   /**
-   * The LASF_Spec record 4 (Extra Bytes) payload among the VLRs in the head
-   * slice, or null when the file has none there. A file export carries it.
+   * The LASF_Spec record 4 (Extra Bytes) payload among the VLRs, or null when
+   * none was found. A file export carries it.
    */
   readonly extraBytesRecord: Uint8Array | null;
-  /** The LASF_Spec record 0 (Classification Lookup) entries in the head slice, or null. */
+  /** The LASF_Spec record 0 (Classification Lookup) entries among the VLRs, or null. */
   readonly classLookup: readonly ClassLookupEntry[] | null;
   /** How the class codes arose, as the file declares it (`io/streamedClassOrigin.ts`). */
   readonly classOrigin: OlvClassOrigin | null | undefined;
+  /**
+   * The header records that could not be read: those not found in a VLR block
+   * that was not read whole, `crs` for every such block, since a record that
+   * decides or completes the coordinate system may lie in the rest, and a
+   * class description record that is not the standard length.
+   */
+  readonly recordsNotRead: readonly UnreadRecord[];
 
   private constructor(
     range: RangeSource,
@@ -76,6 +124,7 @@ export class CopcSource {
     extraBytesRecord: Uint8Array | null = null,
     classLookup: readonly ClassLookupEntry[] | null = null,
     classOrigin: OlvClassOrigin | null | undefined = undefined,
+    recordsNotRead: readonly UnreadRecord[] = [],
   ) {
     this._range = range;
     this._metadata = metadata;
@@ -86,6 +135,7 @@ export class CopcSource {
     this.extraBytesRecord = extraBytesRecord;
     this.classLookup = classLookup;
     this.classOrigin = classOrigin;
+    this.recordsNotRead = recordsNotRead;
   }
 
   /**
@@ -123,6 +173,9 @@ export class CopcSource {
       );
     }
 
+    // Read beside the root page, so a long block adds no round trip.
+    const vlrRead = readVlrBlock(range, head, size, signal);
+
     // A LAS 1.4 writer may put the CRS in an EVLR after the point data; read
     // those records by bounded range reads and let a VLR keep precedence. The
     // walk is skipped when a VLR WKT already decides the CRS, and when the one
@@ -147,9 +200,14 @@ export class CopcSource {
         evlrAt != null ? range.readRange(evlrAt, 60, signal).then(isCopcHierarchyEvlr, () => false) : false,
       ]);
     }
-    if (needsCrs && !onlyHierarchy) {
+    const { bytes: block, whole } = await vlrRead;
+    signal?.throwIfAborted();
+    if (location != null && block !== head) {
+      metadata.header.crs = parseCrsFromVlrs(block, location.headerSize, location.vlrCount);
+    }
+    if (needsCrs && !onlyHierarchy && !metadata.header.crs?.wkt) {
       metadata.header.crs = await resolveLasCrs(
-        head,
+        block,
         location.headerSize,
         location.vlrCount,
         location,
@@ -163,10 +221,19 @@ export class CopcSource {
     const sourceDigest = await fingerprintParts('copc', size, [new Uint8Array(head), new Uint8Array(rootBuffer)]);
 
     const headView = new DataView(head);
-    const extraBytesRecord = readExtraBytesRecord(head, headView.getUint16(94, true), headView.getUint32(100, true));
-    const classLookup = readClassLookupRecord(head, headView.getUint16(94, true), headView.getUint32(100, true));
-    const classOrigin = await readStreamedClassOrigin((offset, length) => range.readRange(offset, length, signal), size, head);
-    return new CopcSource(range, metadata, cube, rootPage, size, sourceDigest, extraBytesRecord, classLookup, classOrigin);
+    const extraBytesRecord = readExtraBytesRecord(block, headView.getUint16(94, true), headView.getUint32(100, true));
+    const classLookup = readClassLookupRecord(block, headView.getUint16(94, true), headView.getUint32(100, true));
+    const classOrigin = await readStreamedClassOrigin((offset, length) => range.readRange(offset, length, signal), size, block);
+    // Only a record with bytes past its format's own fields has Extra Bytes to name.
+    const { pointDataRecordFormat, pointRecordLength } = metadata.header;
+    const hasExtraBytes = pointRecordLength > (minimumRecordLength(pointDataRecordFormat) ?? pointRecordLength);
+    const recordsNotRead: UnreadRecord[] = [
+      ...(whole ? [] : ['crs' as const]),
+      ...(!whole && extraBytesRecord === null && hasExtraBytes ? ['extra-bytes' as const] : []),
+      ...(!whole && classLookup.entries === null && !classLookup.unreadable ? ['class-descriptions' as const] : []),
+      ...(classLookup.unreadable ? ['class-record' as const] : []),
+    ];
+    return new CopcSource(range, metadata, cube, rootPage, size, sourceDigest, extraBytesRecord, classLookup.entries, classOrigin, recordsNotRead);
   }
 
   /** The local file this was opened from, or null for a remote one. */
@@ -221,26 +288,41 @@ export class CopcSource {
     return parseHierarchyPage(buffer, this._cube, this._metadata.info.spacing);
   }
 
-  /** Read a node's compressed LAZ chunk bytes — a single partial read. */
+  /** Whether a node's byte range can be read: a positive size within the limit, inside the file. */
+  canReadNode(node: StreamingNodeRecord): boolean {
+    return this._nodeRangeFault(node) === null;
+  }
+
+  /**
+   * Why a node's byte range cannot be read, or null. A hierarchy entry can be
+   * well-formed in isolation yet point outside the file; the range source would
+   * clamp the read and hand the decoder a short (or empty) buffer.
+   */
+  private _nodeRangeFault(node: StreamingNodeRecord): string | null {
+    const { byteOffset, byteSize } = node;
+    if (!Number.isSafeInteger(byteOffset) || !Number.isSafeInteger(byteSize) || byteOffset < 0 || byteSize <= 0) {
+      return `COPC hierarchy entry for node ${node.id} has no valid byte range.`;
+    }
+    if (byteOffset > this._size - byteSize) {
+      return (
+        `COPC hierarchy entry for node ${node.id} (offset ${byteOffset}, ` +
+        `${byteSize} bytes) points past the end of the file (${this._size} bytes): ` +
+        `the file appears truncated.`
+      );
+    }
+    if (byteSize > MAX_COPC_NODE_BYTES) {
+      return (
+        `COPC hierarchy entry for node ${node.id} declares ${byteSize} bytes, ` +
+        `above the ${MAX_COPC_NODE_BYTES}-byte limit.`
+      );
+    }
+    return null;
+  }
+
+  /** Read a node's compressed LAZ chunk bytes in a single partial read. */
   async readNodeChunk(node: StreamingNodeRecord, signal?: AbortSignal): Promise<ArrayBuffer> {
-    // A hierarchy entry can be well-formed in isolation yet point outside the
-    // file; the range source would clamp the read and hand the decoder a short
-    // (or empty) buffer. Refuse the truncated node range with its name instead.
-    if (node.byteOffset + node.byteSize > this._size) {
-      throw new LoadError(
-        'malformed-file',
-        `COPC hierarchy entry for node ${node.id} (offset ${node.byteOffset}, ` +
-          `${node.byteSize} bytes) points past the end of the file (${this._size} bytes): ` +
-          `the file appears truncated.`,
-      );
-    }
-    if (node.byteSize > MAX_COPC_NODE_BYTES) {
-      throw new LoadError(
-        'malformed-file',
-        `COPC hierarchy entry for node ${node.id} declares ${node.byteSize} bytes, ` +
-          `above the ${MAX_COPC_NODE_BYTES}-byte limit.`,
-      );
-    }
+    const fault = this._nodeRangeFault(node);
+    if (fault !== null) throw new LoadError('malformed-file', fault);
     return this._range.readRange(node.byteOffset, node.byteSize, signal);
   }
 

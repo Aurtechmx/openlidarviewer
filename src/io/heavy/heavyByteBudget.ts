@@ -97,6 +97,12 @@ export const MAX_DECODE_PEAK_BYTES = 256 * 1024 * 1024;
  */
 export const MAX_TILE_BYTES = 256 * 1024 * 1024;
 
+/**
+ * The most points one LASzip chunk may declare, in a LAZ file or a COPC node.
+ * Writers use tens of thousands; a chunk's bytes cannot disprove a higher count.
+ */
+export const MAX_CHUNK_POINTS = 50_000_000;
+
 /** A heavy allocation refused for exceeding the decoded-byte budget. */
 export class HeavyByteBudgetError extends Error {
   constructor(message: string) {

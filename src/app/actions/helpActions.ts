@@ -21,6 +21,8 @@ export interface HelpActionDeps {
   notify?: (message: string) => void;
 }
 
+const RECOVERY_HINT = 'Session recovery keeps your measurements, annotations, views and camera in this browser so they can be restored after a crash or reload. The point cloud is never stored.';
+
 export function contributeHelpActions(deps: HelpActionDeps): Action[] {
   const actions: Action[] = [];
   actions.push(
@@ -109,7 +111,7 @@ export function contributeHelpActions(deps: HelpActionDeps): Action[] {
       id: 'help.session-recovery',
       title: 'Turn session recovery on or off',
       section: 'Help',
-      hint: 'Session recovery keeps your measurements, annotations, views and camera in this browser so they can be restored after a crash or reload. The point cloud is never stored.',
+      get hint(): string { return `${recoveryEnabled() ? 'On' : 'Off'}. ${RECOVERY_HINT}`; },
       keywords: ['recovery', 'autosave', 'crash', 'reload', 'restore', 'session', 'privacy'],
       run: () => {
         const notify = deps.notify ?? (() => {});

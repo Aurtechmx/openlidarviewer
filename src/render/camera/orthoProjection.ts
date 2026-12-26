@@ -59,6 +59,18 @@ export function orthoPointPixels(
 }
 
 /**
+ * The lens a stored camera restores, in degrees, for either projection: the
+ * orthographic view takes its height from it. The writer leaves out the default
+ * lens, so a camera that records a mode or a projection and no lens had the
+ * default one. Null leaves the lens as it is: a position and target alone, or
+ * the old near-orthographic lens, which no perspective view uses.
+ */
+export function storedLensFov(s: { readonly fov?: number; readonly mode?: string; readonly projection?: ProjectionMode }, fallback: number): number | null {
+  if (s.fov == null ? !s.mode && !s.projection : !s.projection && projectionFromLegacyFov(s.fov, 2) === 'orthographic') return null;
+  return Math.min(120, Math.max(10, Number.isFinite(s.fov) ? s.fov! : fallback));
+}
+
+/**
  * Read a saved view's stored field of view as a projection mode.
  *
  * Before a real orthographic camera existed, "orthographic" was a 2° perspective
@@ -72,4 +84,12 @@ export function projectionFromLegacyFov(
 ): ProjectionMode {
   if (fov == null || !Number.isFinite(fov)) return 'perspective';
   return Math.abs(fov - orthoFovDeg) < 0.5 ? 'orthographic' : 'perspective';
+}
+
+/**
+ * Whether a stored camera shows a parallel projection: the one it states, or,
+ * when it states none, the lens of about 2 degrees an old view stored for it.
+ */
+export function isParallel(s: { readonly fov?: number; readonly projection?: ProjectionMode }): boolean {
+  return (s.projection ?? projectionFromLegacyFov(s.fov, 2)) === 'orthographic';
 }

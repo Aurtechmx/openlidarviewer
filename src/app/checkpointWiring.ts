@@ -15,10 +15,12 @@ import { triggerDownload } from '../io/download';
 import { spreadsheetCsvBlob } from '../io/spreadsheetCsv';
 import { UNIT_FACTORS } from '../units/units';
 import { checkpointResultsCsv, compareCheckpoints, resultsCsvDecimals, type CheckpointComparison } from '../validation/checkpointTerrain';
-import { CHECKPOINT_METHOD, checkpointResultsZip, comparisonIdentity, summaryOf } from '../validation/checkpointExport';
+import { CHECKPOINT_METHOD, checkpointResultsZip, comparisonIdentitySteps, summaryOf } from '../validation/checkpointExport';
 import { basisOf, basisWarnings, inputKey, runKey, RunSequence, type Outcome } from '../process/runRecord';
 import { sourceSha256Text, type ExportDigests } from '../science/exportDigestRecord';
-import { gridFrameOf, gridIdentity } from '../terrain/ground/gridIdentity';
+import { gridFrameOf, gridIdentitySteps } from '../terrain/ground/gridIdentity';
+import { runSteps, type Steps } from '../simulation/simulationSteps';
+import { runPaced } from './pagePause';
 import { openCheckpointDialog } from '../ui/checkpointDialog';
 import type { SurveyScanFrame } from '../validation/landXmlFrame';
 import { surveyPointsEntry, surveySourceNote, type SurveySource } from '../validation/landXmlRecord';
@@ -130,7 +132,24 @@ export async function openCheckpointCheck(shell: CheckpointShell): Promise<void>
   let source: SurveySource | null = null;
   const scanFrame: SurveyScanFrame = { crs, crsNamed: Boolean(namedCrs), verticalReference: datum, unit };
   let terrainKey: string | null = null;
-  const terrainId = (): string => (terrainKey ??= gridIdentity(dtm, { x: ox, y: oy, z: oz }, gridFrame));
+  let digesting: Steps<string> | null = null;
+  /** The ID of the grid. Every caller advances the same digest, so it is taken once. */
+  function* terrainIdSteps(): Steps<string> {
+    while (terrainKey === null) {
+      const work = (digesting ??= gridIdentitySteps(dtm, { x: ox!, y: oy!, z: oz! }, gridFrame));
+      try {
+        const step = work.next();
+        if (step.done) { terrainKey = step.value; digesting = null; }
+      } catch (e) {
+        digesting = null;
+        throw e;
+      }
+      if (terrainKey === null) yield;
+    }
+    return terrainKey;
+  }
+  /** The ID at once: what is left of the digest runs in this call. */
+  const terrainId = (): string => runSteps(terrainIdSteps());
   const runs = new RunSequence();
 
   const saveVersioned = async (shown: unknown, signal: AbortSignal): Promise<Outcome<null>> => {
@@ -141,20 +160,30 @@ export async function openCheckpointCheck(shell: CheckpointShell): Promise<void>
     if (signal.aborted) return cancelled;
     const ticket = runs.begin();
     signal.addEventListener('abort', () => { if (runs.isCurrent(ticket)) runs.invalidate(); }, { once: true });
+    const stopped = (): Outcome<null> | null => {
+      if (!runs.isCurrent(ticket)) return cancelled;
+      if (inp.isStale()) return { state: 'stale', code: 'source.changed', detail: TERRAIN_CHANGED };
+      return c !== current ? { state: 'stale', code: 'comparison.changed', detail: EARLIER } : null;
+    };
     let code = 'source.unreadable';
     try {
-      // The timer lets the dialog paint its status before the digests of the grid and the rows are taken.
+      // The timer lets the dialog paint its status before the digests of the grid and the rows start.
       const waited = await runs.current(ticket, Promise.all([inp.exportDigests?.() ?? null, new Promise((r) => { setTimeout(r, 0); })]));
       if (!waited) return cancelled;
       const [digests] = waited.value;
-      if (inp.isStale()) return { state: 'stale', code: 'source.changed', detail: TERRAIN_CHANGED };
-      if (c !== current) return { state: 'stale', code: 'comparison.changed', detail: EARLIER };
+      const changed = stopped();
+      if (changed) return changed;
       code = 'artifact.mismatch';
       const scan = inputKey(inp.layerId ?? 'scan', digests?.sourceSha256 ?? null);
       const known = scan.identity === 'sha256';
-      const frame = { sourceId: `${known ? 'sha256' : 'session'}:${scan.value}`, terrainId: terrainId(), crs, unit };
-      const zip = checkpointResultsZip(c, summaryOf(c, frame), source ? [surveyPointsEntry(source, scanFrame)] : []);
-      const key = runKey(ticket, [scan], comparisonIdentity(c, frame).parametersSha256, CHECKPOINT_METHOD);
+      const sourceId = `${known ? 'sha256' : 'session'}:${scan.value}`;
+      const made = await runPaced((function* () {
+        const frame = { sourceId, terrainId: yield* terrainIdSteps(), crs, unit };
+        return { frame, identity: yield* comparisonIdentitySteps(c, frame) };
+      })(), () => stopped() === null);
+      if (made === null) return stopped() ?? cancelled;
+      const zip = checkpointResultsZip(c, summaryOf(c, made.frame, made.identity), source ? [surveyPointsEntry(source, scanFrame)] : []);
+      const key = runKey(ticket, [scan], made.identity.parametersSha256, CHECKPOINT_METHOD);
       triggerDownload(new Blob([zip as Uint8Array<ArrayBuffer>], { type: 'application/zip' }), `${stem}-checkpoints-v2.zip`);
       const basis = inp.analysedBasis ?? null;
       const why = digests ? sourceSha256Text(digests) : 'not recorded';
@@ -184,10 +213,13 @@ export async function openCheckpointCheck(shell: CheckpointShell): Promise<void>
     ],
     compare: (rows, tolerance, meaning, survey) => {
       requireCurrentTerrain();
-      current = compareCheckpoints(dtm, { x: ox, y: oy, z: oz }, rows, tolerance, meaning);
+      const c = compareCheckpoints(dtm, { x: ox, y: oy, z: oz }, rows, tolerance, meaning);
+      current = c;
       source = survey ?? null;
       holdCheckpointComparison({ comparison: current, layerId: inp.layerId ?? null, analysedBasis: inp.analysedBasis ?? null, crs, unit, terrainId, isStale: inp.isStale, ...(noHeightUnit[0] ? { unitNote: noHeightUnit[0] } : {}), ...(source ? { sourceNote: surveySourceNote(source, scanFrame) } : {}) }, inp.onResultChange);
-      return current;
+      // Taken ahead, so a save or a review package finds the digest ready. A failure is reported where the ID is used.
+      runPaced(terrainIdSteps(), () => c === current && !inp.isStale()).catch(() => {});
+      return c;
     },
     save: (shown) => {
       requireCurrentTerrain();

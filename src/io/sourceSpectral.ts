@@ -24,6 +24,8 @@ export interface SourceSpectral {
   readonly extraBytes?: number;
   /** What the Extra Bytes hold, named in a loss when they are not written: the meaning OLV gives them, or the field names a LAS Extra Bytes record declares. */
   readonly extraBytesFields?: readonly string[];
+  /** Fields a LAS Extra Bytes record declares when none of them has a name, so `extraBytesFields` is absent. */
+  readonly extraBytesBlankFields?: number;
   /** Of `extraBytes`, the bytes per record no named field of the Extra Bytes record covers. */
   readonly extraBytesUnnamed?: number;
   /**
@@ -83,7 +85,17 @@ export interface SourceSpectral {
    * next export declares them again.
    */
   readonly validityRenamed?: readonly { readonly from: string; readonly to: string }[];
+  /** Header records of a LAS, LAZ or COPC source that could not be read, so what they state is not known. */
+  readonly recordsNotRead?: readonly UnreadRecord[];
 }
+
+/**
+ * The LAS header records {@link SourceSpectral.recordsNotRead} names. The
+ * first three may exist past the header bytes that were read: the coordinate
+ * system records, and LASF_Spec records 4 and 0. `class-record` is a
+ * LASF_Spec record 0 that is there and is not the standard length.
+ */
+export type UnreadRecord = 'crs' | 'extra-bytes' | 'class-descriptions' | 'class-record';
 
 /** One per-point field a source declares, and whether the loaded cloud keeps its values. */
 export interface SourceField {
@@ -148,9 +160,11 @@ const WAVEFORM_FORMATS: ReadonlySet<number> = new Set([4, 5, 9, 10]);
  */
 export function lasSpectral(pointFormat: number, rgb: RgbDepth | null, extraBytes = 0, pointTime = false, extraBytesRecord: Uint8Array | null = null): SourceSpectral | undefined {
   const names = extraBytes > 0 ? extraBytesFieldNames(extraBytesRecord) : [];
+  const blank = extraBytes > 0 && names.length === 0 ? Math.floor((extraBytesRecord?.length ?? 0) / 192) : 0;
   const out: SourceSpectral = {
     ...(extraBytes > 0 ? { extraBytes } : {}),
     ...(names.length > 0 ? { extraBytesFields: names } : {}),
+    ...(blank > 0 ? { extraBytesBlankFields: blank } : {}),
     ...(pointTime ? { pointTime: true as const } : {}),
     ...(pointFormat === 8 || pointFormat === 10 ? { nir: true as const } : {}),
     ...(rgb === 'full' || rgb === 'low-byte' ? { rgb } : {}),
@@ -176,13 +190,18 @@ export function extraBytesFieldNames(record: Uint8Array | null | undefined): str
 
 /** The name of the descriptor at `d`, as {@link extraBytesFieldNames} lists it. */
 function descriptorName(record: Uint8Array, d: number): string {
-  let name = '';
+  return descriptorText(record, d + 4);
+}
+
+/** A 32-byte NUL-padded text field of a descriptor at byte `at`, as printable ASCII; any other byte reads as `?`. */
+export function descriptorText(record: Uint8Array, at: number): string {
+  let text = '';
   for (let k = 0; k < 32; k++) {
-    const c = record[d + 4 + k];
+    const c = record[at + k];
     if (c === 0) break;
-    name += c >= 0x20 && c < 0x7f ? String.fromCharCode(c) : '?';
+    text += c >= 0x20 && c < 0x7f ? String.fromCharCode(c) : '?';
   }
-  return name.trim();
+  return text.trim();
 }
 
 /** Bytes of one value for Extra Bytes data types 1 to 10 (LAS 1.4 R15 Table 25). */
@@ -238,6 +257,7 @@ export function streamedSpectral(source: {
   readonly extraBytesRecord?: Uint8Array | null;
   unconfirmedValidityFields?(): readonly string[];
   settledValidityFields?(): readonly string[];
+  readonly recordsNotRead?: readonly UnreadRecord[];
 }): SourceSpectral | undefined {
   const base = streamedChannels(source);
   const unconfirmed = source.unconfirmedValidityFields?.() ?? [];
@@ -247,6 +267,7 @@ export function streamedSpectral(source: {
     ...base,
     ...(unconfirmed.length > 0 ? { validityUnconfirmed: unconfirmed } : {}),
     ...(settled.length > 0 ? { extraBytesFromFlags: settled } : {}),
+    ...(source.recordsNotRead?.length ? { recordsNotRead: source.recordsNotRead } : {}),
   };
   return Object.keys(out).length > 0 ? out : undefined;
 }

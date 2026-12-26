@@ -620,7 +620,7 @@ export interface AxisSteps {
   readonly y: number;
   readonly z: number;
   /** The step of the file's own 32-bit coordinates, when it stores them so; the axes above are then no finer. */
-  readonly source?: { readonly x: number; readonly y: number; readonly z: number };
+  readonly source?: { readonly x: number; readonly y: number; readonly z: number; readonly stated?: true };
 }
 
 /** The 32-bit coordinates of a layer's file: their step, and the origin the layer's buffer is held from. */
@@ -656,7 +656,7 @@ export function positionSteps(points: readonly Vec3[], offset: Vec3 | null | und
     }
   }
   if (!source) return { x, y, z };
-  return { x: Math.max(x, fx), y: Math.max(y, fy), z: Math.max(z, fz), source: { x: fx, y: fy, z: fz } };
+  return { x: Math.max(x, fx), y: Math.max(y, fy), z: Math.max(z, fz), source: { x: fx, y: fy, z: fz, ...(source.stated ? { stated: true as const } : {}) } };
 }
 
 /** The larger of two step sets, axis by axis: a measurement spanning layers is held at the coarser. */
@@ -664,7 +664,10 @@ export function coarserSteps(a: AxisSteps | null, b: AxisSteps | null): AxisStep
   if (!a) return b;
   if (!b) return a;
   const s = a.source, t = b.source;
-  const source = s && t ? { x: Math.max(s.x, t.x), y: Math.max(s.y, t.y), z: Math.max(s.z, t.z) } : s ?? t;
+  const coarser = (p: NonNullable<AxisSteps['source']>): number => Math.max(p.x, p.y, p.z);
+  const source = s && t
+    ? { x: Math.max(s.x, t.x), y: Math.max(s.y, t.y), z: Math.max(s.z, t.z), ...((coarser(s) >= coarser(t) ? s : t).stated ? { stated: true as const } : {}) }
+    : s ?? t;
   return { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y), z: Math.max(a.z, b.z), ...(source ? { source } : {}) };
 }
 
@@ -828,10 +831,16 @@ export function limitedBySource(steps: AxisSteps, up: Vec3, unitToMetres: number
     linearSteps(steps.source, up, unitToMetres, verticalToMetres).spatial >= linearSteps(steps, up, unitToMetres, verticalToMetres).spatial;
 }
 
+/** Why a figure is withheld on an export that states the step of its source's 32-bit coordinates. */
+const statedLead = (spatial: number): string =>
+  `not resolved: this file states that its source stored 32-bit coordinates about ${formatPrecisionMetres(spatial)} apart, too coarse`;
+const FINER_SOURCE = 'open a file made from finer source coordinates';
+
 /** The short form the Measure panel prints in place of a headline it cannot give. */
 export function unresolvedHeadline(steps: AxisSteps, up: Vec3, unitToMetres: number, verticalToMetres = unitToMetres): string {
   const s = linearSteps(steps, up, unitToMetres, verticalToMetres);
   if (limitedBySource(steps, up, unitToMetres, verticalToMetres)) {
+    if (steps.source?.stated) return `${statedLead(s.spatial)} for this figure; ${FINER_SOURCE} to measure it`;
     return `not resolved: this file stores 32-bit coordinates about ${formatPrecisionMetres(s.spatial)} apart, too coarse for this figure; open a version with 64-bit or scaled integer coordinates to measure it`;
   }
   return `not resolved: this scan holds positions about ${formatPrecisionMetres(s.spatial)} apart, too coarse for this figure; load a smaller tile to measure it`;
@@ -867,6 +876,7 @@ export function unresolvedKeysFor(
 export function unresolvedReason(steps: AxisSteps, up: Vec3, unitToMetres: number, verticalToMetres = unitToMetres): string {
   const s = linearSteps(steps, up, unitToMetres, verticalToMetres);
   if (limitedBySource(steps, up, unitToMetres, verticalToMetres)) {
+    if (steps.source?.stated) return `${statedLead(s.spatial)} to give this figure within ${formatPrecisionMetres(PRECISION_BUDGET_M)}. O${FINER_SOURCE.slice(1)} to measure it.`;
     return (
       `not resolved: this file stores 32-bit coordinates about ${formatPrecisionMetres(s.spatial)} apart, ` +
       `too coarse to give this figure within ${formatPrecisionMetres(PRECISION_BUDGET_M)}. Open a version with 64-bit or scaled integer coordinates to measure it.`

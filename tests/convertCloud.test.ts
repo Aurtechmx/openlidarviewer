@@ -8,6 +8,7 @@ import { epsgToProj4, isGeographicEpsg, epsgLabel } from '../src/convert/epsg';
 import { reprojectGlobal } from '../src/convert/reproject';
 import { cloudToGlobal } from '../src/convert/globalPoints';
 import { convertCloud } from '../src/convert/convertCloud';
+import { lazFileName } from '../src/convert/lazFileName';
 import type { CrsInfo } from '../src/io/crs';
 import type { ResolvedCrs } from '../src/geo/CoordinateTypes';
 
@@ -100,6 +101,15 @@ describe('convertCloud', () => {
     expect(file?.filename).toBe('survey.las');
     expect(String.fromCharCode(file!.bytes[0], file!.bytes[1], file!.bytes[2], file!.bytes[3])).toBe('LASF');
     expect(report.crsNote).toMatch(/kept/i);
+  });
+
+  it('drops .copc from the name of a COPC source, since no output is COPC', () => {
+    const named = (name: string, format: 'las' | 'las14' | 'xyz') =>
+      convertCloud(new PointCloud({ positions: Float32Array.from([0, 0, 0, 1, 1, 1]), origin: [0, 0, 0], sourceFormat: 'las', name }), { format }).file!.filename;
+    expect(named('site.copc.laz', 'xyz')).toBe('site.xyz');
+    expect(named('SITE.COPC.LAZ', 'las')).toBe('SITE.las');
+    expect(lazFileName(named('site.copc.laz', 'las14'))).toBe('site.laz');
+    expect(lazFileName(named('site.v2.laz', 'las14'))).toBe('site.v2.laz');
   });
 
   it('assign mode tags a new EPSG and warns when it overrides a known CRS', () => {

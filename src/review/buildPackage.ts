@@ -9,6 +9,7 @@
  *
  * No DOM. Returns the archive as a Blob.
  */
+import { compareCodeUnits } from '../canonicalHash';
 import { ANALYSIS_KIND_LABEL } from './analysisText';
 import type { AnalysisKind } from './analysisRecords';
 import { crc32, zipStoreParts, ZIP_MAX_TOTAL_BYTES } from '../convert/zipStore';
@@ -29,6 +30,7 @@ import {
   type ReviewSource,
   type ReviewView,
 } from './packageManifest';
+import type { ReviewReplayEntry } from './replayEntry';
 
 export interface PackageFile {
   readonly path: string;
@@ -61,6 +63,8 @@ export interface ReviewPackageInput {
   readonly imageLayers?: readonly ReviewImageLayer[];
   /** One entry for each file of type `analysis`. With at least one, the package is format 2. */
   readonly analysisRecords?: readonly ReviewAnalysisEntry[];
+  /** The entry for the four files of type `replay`. With it, the package is format 2. */
+  readonly replay?: ReviewReplayEntry;
 }
 
 export interface BuildOptions {
@@ -105,6 +109,9 @@ export async function buildReviewPackage(
   for (const r of analysis) if (!analysisFiles.delete(r.path)) throw new Error(`The analysis record ${r.id} has no packaged file.`);
   const [unlisted] = analysisFiles;
   if (unlisted !== undefined) throw new Error(`Cannot package "${unlisted}": no record lists it.`);
+  const { replay } = input;
+  const replayFiles = input.files.filter((f) => f.type === 'replay').map((f) => f.path).sort(compareCodeUnits);
+  if (replayFiles.join() !== (replay ? [replay.receipt, replay.xyz, replay.classes, replay.inside].sort(compareCodeUnits).join() : '')) throw new Error('The replay files are not those the replay entry lists.');
   const sourceIds = new Set(input.sources.map((s) => s.id));
   for (const s of input.scans) {
     if (!sourceIds.has(s.sourceId)) throw new Error(`The included scan "${s.path}" has no source record.`);
@@ -145,7 +152,7 @@ export async function buildReviewPackage(
   const sessionFile = input.files.find((f) => f.type === 'session');
   const manifest: ReviewManifest = {
     format: REVIEW_PACKAGE_FORMAT,
-    version: analysis.length > 0 ? REVIEW_PACKAGE_VERSION : REVIEW_PACKAGE_BASE_VERSION,
+    version: analysis.length > 0 || replay ? REVIEW_PACKAGE_VERSION : REVIEW_PACKAGE_BASE_VERSION,
     title: input.title,
     createdAt: input.createdAt,
     generator: input.generator,
@@ -158,6 +165,7 @@ export async function buildReviewPackage(
     ...(input.comparison ? { comparison: input.comparison } : {}),
     ...(input.imageLayers?.length ? { imageLayers: input.imageLayers } : {}),
     ...(analysis.length > 0 ? { analysisRecords: analysis } : {}),
+    ...(replay ? { replay } : {}),
     artifacts,
   };
   const json = new TextEncoder().encode(JSON.stringify(manifest, null, 2) + '\n');
@@ -192,12 +200,12 @@ function plainSession(file: PackageFile): PackageFile {
 }
 
 /**
- * `input` without its analysis records, for an OLV that reads format 1 only.
+ * `input` without its analysis records and replay inputs, for an OLV that reads format 1 only.
  * Its session holds no terrain data either. The project details of the copy
  * list what it leaves out.
  */
 export function formatOneCopy(input: ReviewPackageInput): { readonly input: ReviewPackageInput; readonly omitted: readonly string[] } {
-  const { analysisRecords = [], ...rest } = input;
+  const { analysisRecords = [], replay, ...rest } = input;
   const nameOf = new Map(input.sources.map((s) => [s.id, s.name]));
   const groups = new Map<string, { kind: string; sourceId: string; n: number }>();
   for (const r of analysisRecords) {
@@ -210,11 +218,12 @@ export function formatOneCopy(input: ReviewPackageInput): { readonly input: Revi
     const what = n === 1 ? kind : `${n} ${kind.toLowerCase().replace(/y$/, 'ie')}s`;
     return `${what} (${nameOf.get(sourceId) ?? sourceId})`;
   });
+  if (replay) omitted.unshift(`Terrain replay inputs (${nameOf.get(replay.sourceId) ?? replay.sourceId})`);
   const more = omitted.length - OMITTED_NAMED;
   const text = omitted.slice(0, OMITTED_NAMED).join(', ') + (more > 0 ? ` and ${more} more` : '');
   // A project detail holds at most 2,000 characters.
   return {
-    input: { ...rest, files: input.files.filter((f) => f.type !== 'analysis').map((f) => (f.type === 'session' ? plainSession(f) : f)), project: omitted.length > 0 ? { ...input.project, 'Not in this copy': text.slice(0, 2000) } : input.project },
+    input: { ...rest, files: input.files.filter((f) => f.type !== 'analysis' && f.type !== 'replay').map((f) => (f.type === 'session' ? plainSession(f) : f)), project: omitted.length > 0 ? { ...input.project, 'Not in this copy': text.slice(0, 2000) } : input.project },
     omitted,
   };
 }

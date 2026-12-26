@@ -13,6 +13,7 @@
 import type { Viewer } from '../render/Viewer';
 import { datasetIdentity, resolveLayerCrs, type OverrideSuggestion } from '../geo/CrsService';
 import type { CrsInfo } from '../io/crs';
+import type { UnreadRecord } from '../io/sourceSpectral';
 import { type CrsSource } from '../geo/CoordinateTypes';
 import type { CrsService } from '../geo/CrsService';
 import {
@@ -157,6 +158,8 @@ export interface CrsCoordinator {
     /** Content fingerprint taken at open, and the catalogue item it was picked from. */
     readonly sourceDigest?: string | null;
     readonly catalogItem?: { readonly id: string; readonly bbox: readonly [number, number, number, number] } | null;
+    /** The header records that could not be read (`CopcSource.recordsNotRead`). */
+    readonly recordsNotRead?: readonly UnreadRecord[];
   }): void;
   /** Handle a user CRS override picked from the Inspector. */
   handleCrsOverride(override: {
@@ -452,6 +455,7 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
     readonly sourcePointCount?: number | null;
     dataBounds?(): readonly number[] | null | undefined;
     localBounds?(): readonly number[] | null | undefined;
+    readonly recordsNotRead?: readonly UnreadRecord[];
   }): void {
     const source: CrsSource = crsSourceForKind(cloud.kind);
     trackDataset(cloud.name);
@@ -465,6 +469,7 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
       // The static path already does this. Without it a remembered override
       // keyed on the filename reattaches to any same-named stream.
       identity,
+      recordsNotRead: cloud.recordsNotRead?.includes('crs') === true,
     });
     offerSuggestion(identity);
     if (isViewerReady()) {

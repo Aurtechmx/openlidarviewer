@@ -170,8 +170,8 @@ describe('readLazChunkTable — fail-closed', () => {
   it('pointwise compressor has no table', () =>
     expectUnsupported({ ...good, compressor: 1 }, 'pointwise'));
 
-  it('the -1 offset sentinel falls back', () =>
-    expectUnsupported({ ...good, tableOffsetOverride: -1n }, 'sentinel'));
+  it('an offset of -1 falls back when the last 8 bytes give no table', () =>
+    expectUnsupported({ ...good, tableOffsetOverride: -1n }, 'no chunk table offset'));
 
   it('an out-of-file table offset falls back', () =>
     expectUnsupported({ ...good, tableOffsetOverride: 10_000_000n }, 'outside the file'));

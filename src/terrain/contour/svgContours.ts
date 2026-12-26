@@ -31,8 +31,9 @@ import {
 import { contourShareLine } from './evidenceGrade';
 import { decimalsForInterval, type ContourLabel } from './labelPlacement';
 import { contourShapeStyleLabel } from './contourShapeStyle';
-import { horizontalCrsText, provenanceLines, verticalDatumText, type ExportProvenance } from '../export/exportProvenance';
+import { contourIntervalText, horizontalCrsText, provenanceLines, verticalDatumText, type ExportProvenance } from '../export/exportProvenance';
 import { NOT_SURVEY_GRADE_NOTE } from '../export/exportNotes';
+import { verticalUnitSymbol } from '../../units/units';
 import { formatScaleTick } from './mapSheetLayout';
 import { scaleBarSpan, svgSheetLayout } from './svgSheetLayout';
 import { formatTrueNorthFromGrid } from '../../render/measure/format';
@@ -202,7 +203,11 @@ export function titleLines(model: ContourFeatureModel, prov: ExportProvenance | 
   if (src) lines.push(`Source: ${src}`);
   if (prov?.sourceCredit) lines.push(shortCredit(prov.sourceCredit));
   if (Number.isFinite(model.intervalM) && model.intervalM > 0) {
-    lines.push(`Contour interval ${model.intervalM.toFixed(intervalDec)} ${unit}`);
+    // The interval is a height: its unit is the vertical one, not the map's.
+    const z = model.verticalUnitToMetres;
+    const said = z != null && z > 0 ? `${model.intervalM.toFixed(intervalDec)} ${verticalUnitSymbol(z)}`
+      : prov?.contourIntervalM != null ? contourIntervalText(prov) : `${model.intervalM.toFixed(intervalDec)} ${unit}`;
+    lines.push(`Contour interval ${said}`);
   }
   if (prov) {
     lines.push(

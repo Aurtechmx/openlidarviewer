@@ -65,6 +65,26 @@ describe('remote object identity pinning', () => {
     expect((await readErr(src)).code).toBe('resource-changed');
   });
 
+  it.each([
+    ['ETag', { etag: 'W/"v1"' }, { etag: 'W/"v2"' }],
+    ['Last-Modified', { 'last-modified': 'Wed, 01 Jan 2025 00:00:00 GMT' }, { 'last-modified': 'Thu, 02 Jan 2025 00:00:00 GMT' }],
+    ['Content-Range total', {}, { 'content-range': 'bytes 0-3/2048' }],
+    ['ETag, with no Content-Range', { etag: 'W/"v1"' }, { etag: 'W/"v2"', 'content-range': '' }],
+  ])('releases the unread body of an answer for another version: %s', async (_what, pinned, answered) => {
+    let released = 0;
+    const src = new HttpRangeSource(URL, {
+      ...opts,
+      fetchImpl: (async (_u: string, init?: RequestInit) => {
+        if (init?.method === 'HEAD') return head(pinned as Record<string, string>);
+        const headers = new Headers({ 'content-range': 'bytes 0-3/1000', ...answered });
+        if (headers.get('content-range') === '') headers.delete('content-range');
+        return new Response(new ReadableStream({ cancel: () => { released++; } }), { status: 206, headers });
+      }) as unknown as typeof fetch,
+    });
+    expect((await readErr(src)).code).toBe('resource-changed');
+    expect(released).toBe(1);
+  });
+
   it('fails with resource-changed when the Content-Range total changes', async () => {
     const src = new HttpRangeSource(URL, {
       ...opts,

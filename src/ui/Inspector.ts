@@ -377,9 +377,11 @@ interface RangeFilter {
   readonly section: HTMLElement;
   /**
    * Seed the Min/Max inputs from the data extent and reveal the section; pass
-   * null to hide it (no cloud, or no channel). Clears the active-state cue.
+   * null to hide it (no cloud, or no channel). A window already set is cleared
+   * with the scan it was set on; `keepWindow` keeps it, for a range that belongs
+   * to the scene the window was set for.
    */
-  setExtent(ext: RangeExtent | null): void;
+  setExtent(ext: RangeExtent | null, keepWindow?: boolean): void;
   /**
    * Restore a saved window (from a session): write it into the inputs and
    * re-run the apply path (fires `onApply`, refreshes the active cue). Null
@@ -414,6 +416,10 @@ function buildRangeFilter(opts: {
   scope?: { text: (ext: RangeExtent) => string; title: string };
 }): RangeFilter {
   let extent: RangeExtent | null = null;
+  /** A window restored before the scan reported its range. */
+  let early: readonly [number, number] | null = null;
+  /** The fields hold a window the user or a restored view set, not a seeded range. */
+  let held = false;
   let active = false;
   const mkInput = (bound: string): HTMLInputElement => {
     const i = el('input', { type: 'number', className: 'olv-elev-input' }) as HTMLInputElement;
@@ -469,11 +475,13 @@ function buildRangeFilter(opts: {
     opts.onApply(narrows || !opts.scope ? [lo, hi] : null);
     setActive(narrows);
   };
-  minInput.addEventListener('input', apply);
-  maxInput.addEventListener('input', apply);
+  const edited = (): void => { held = true; apply(); };
+  minInput.addEventListener('input', edited);
+  maxInput.addEventListener('input', edited);
   enterConfirms(minInput);
   enterConfirms(maxInput);
   reset.addEventListener('click', () => {
+    held = false;
     if (extent) {
       minInput.value = String(Math.floor(extent.min));
       maxInput.value = String(Math.ceil(extent.max));
@@ -484,7 +492,7 @@ function buildRangeFilter(opts: {
 
   return {
     section: sectionEl,
-    setExtent(ext): void {
+    setExtent(ext, keepWindow = false): void {
       // Only act when the extent actually CHANGES — a new (or first) scan.
       // Re-seeding with the same extent is a no-op so a streaming extent that
       // re-reports the same range can't stomp the user's current window.
@@ -493,6 +501,8 @@ function buildRangeFilter(opts: {
       extent = ext;
       if (scopeLine && ext) scopeLine.textContent = opts.scope!.text(ext);
       if (!ext || !Number.isFinite(ext.min) || !Number.isFinite(ext.max)) {
+        early = null;
+        held = false;
         sectionEl.classList.add('olv-hidden');
         // No usable extent ⇒ no scan to filter: clear any live GPU filter so the
         // renderer can't keep applying a stale window from a previous scan.
@@ -503,6 +513,19 @@ function buildRangeFilter(opts: {
         return;
       }
       if (!changed) return;
+      if (early) {
+        // The range of the scan the window was restored on: the window stays.
+        [minInput.value, maxInput.value] = [String(early[0]), String(early[1])];
+        early = null;
+        sectionEl.classList.remove('olv-hidden');
+        apply();
+        return;
+      }
+      if (keepWindow && held) {
+        sectionEl.classList.remove('olv-hidden');
+        apply();
+        return;
+      }
       if (opts.scope && active) {
         // The user's window stays applied; only the bounds line moved.
         const lo = readField(minInput.value);
@@ -514,6 +537,7 @@ function buildRangeFilter(opts: {
           return;
         }
       }
+      held = false;
       minInput.value = String(Math.floor(ext.min));
       maxInput.value = String(Math.ceil(ext.max));
       // A fresh seed is the full extent — visible, nothing filtered yet. Clear
@@ -524,6 +548,8 @@ function buildRangeFilter(opts: {
       opts.onApply(null);
     },
     applyWindow(range): void {
+      early = extent ? null : range;
+      held = range !== null;
       if (range) {
         minInput.value = String(range[0]);
         maxInput.value = String(range[1]);
@@ -759,12 +785,13 @@ export class Inspector {
   private _onCrsOverride: ((override: CrsOverride) => void) | null = null;
   /** The lazy `renderCrs` chunk, once loaded — see `_renderProvenanceFn`. */
   private _renderCrsFn:
-    | ((body: HTMLElement, c: ResolvedCrs, onOverride: (override: CrsOverride) => void, saved?: 'saved' | 'pending' | 'session' | 'unsaved' | null) => void)
+    | ((body: HTMLElement, c: ResolvedCrs, onOverride: (override: CrsOverride) => void, saved?: 'saved' | 'pending' | 'session' | 'unsaved' | null, recordsNotRead?: boolean) => void)
     | null = null;
   /** In-flight import of the CRS chunk. */
   private _crsChunkPromise: Promise<typeof this._renderCrsFn> | null = null;
   /** The last CRS handed to setCrs(), for latest-wins and for the retry caption. */
   private _pendingCrs: ResolvedCrs | null = null;
+  private _pendingCrsRecordsNotRead = false;
   /** Set by focusCrsOverride() when the override control isn't rendered yet. */
   private _focusCrsOverrideOnHydrate = false;
   /** The last fingerprint handed to setProvenance(), for latest-wins and retry. */
@@ -1524,10 +1551,11 @@ export class Inspector {
 
   /**
    * Seed the elevation-filter inputs from a cloud's world extent and reveal the
-   * section. Passing null hides it (no static cloud loaded).
+   * section. Passing null hides it (no static cloud loaded). `keepWindow` keeps
+   * a window the user or a restored view set.
    */
-  setElevationExtent(ext: { min: number; max: number } | null): void {
-    this._elevFilter.setExtent(ext);
+  setElevationExtent(ext: { min: number; max: number } | null, keepWindow = false): void {
+    this._elevFilter.setExtent(ext, keepWindow);
   }
 
   /**
@@ -1535,8 +1563,8 @@ export class Inspector {
    * and reveal the section with its scope line. A window the user set is kept
    * when the range moves. Passing null hides it (no visible scan has intensity).
    */
-  setIntensityExtent(ext: RangeExtent | null): void {
-    this._intenFilter.setExtent(ext);
+  setIntensityExtent(ext: RangeExtent | null, keepWindow = false): void {
+    this._intenFilter.setExtent(ext, keepWindow);
   }
 
   /** Restore a saved elevation window (session import) — applies + shows it. */
@@ -2775,11 +2803,12 @@ export class Inspector {
    * synchronously; latest-wins if a second call arrives before the chunk
    * resolves.
    */
-  setCrs(resolved: ResolvedCrs, saved?: 'saved' | 'pending' | 'session' | 'unsaved' | null): void {
+  setCrs(resolved: ResolvedCrs, saved?: 'saved' | 'pending' | 'session' | 'unsaved' | null, recordsNotRead = false): void {
     this._pendingCrs = resolved;
+    this._pendingCrsRecordsNotRead = recordsNotRead;
     this._notifySource();
     if (this._renderCrsFn) {
-      this._renderCrsFn(this._crsBody, resolved, (o) => this._onCrsOverride?.(o), saved);
+      this._renderCrsFn(this._crsBody, resolved, (o) => this._onCrsOverride?.(o), saved, recordsNotRead);
       this._deliverDeferredCrsFocus();
       return;
     }
@@ -2792,7 +2821,7 @@ export class Inspector {
         this._showCrsLoadError();
         return;
       }
-      renderCrs(this._crsBody, resolved, (o) => this._onCrsOverride?.(o), saved);
+      renderCrs(this._crsBody, resolved, (o) => this._onCrsOverride?.(o), saved, recordsNotRead);
       this._deliverDeferredCrsFocus();
     });
   }
@@ -2881,7 +2910,7 @@ export class Inspector {
   }
 
   private _showCrsLoadError(): void {
-    this._crsBody.replaceChildren(chunkFailureNote({ key: 'crs', what: 'The coordinate system', firstText: 'Could not load the coordinate system.', retry: () => { if (this._pendingCrs) this.setCrs(this._pendingCrs); } }));
+    this._crsBody.replaceChildren(chunkFailureNote({ key: 'crs', what: 'The coordinate system', firstText: 'Could not load the coordinate system.', retry: () => { if (this._pendingCrs) this.setCrs(this._pendingCrs, undefined, this._pendingCrsRecordsNotRead); } }));
     announce('Could not load the coordinate system.');
   }
 

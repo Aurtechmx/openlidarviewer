@@ -1216,6 +1216,8 @@ export interface MapSheetFacts {
   /** False when {@link datum} states that it is unknown, rather than naming one. */
   readonly datumNamed: boolean;
   readonly generated: string;
+  /** The label of the map's linear unit: "m", "ft" for either foot, or "units". */
+  readonly unit: string;
   readonly interval: string;
   /** The vertical unit as the interval prints it: " m", " ft", or a hedge when unverified. */
   readonly verticalSuffix: string;
@@ -1340,6 +1342,7 @@ export function mapSheetFacts(input: MapSheetInput, mapScale: number): MapSheetF
     datum,
     datumNamed: prov ? prov.datumKnown : input.verticalDatum != null,
     generated,
+    unit: mapLinearUnitLabel(input.linearUnit),
     interval,
     verticalSuffix,
     verticalUnit: verticalSuffix === verticalSuffixFromLabel(null) ? null : verticalLabel ?? null,
@@ -1477,7 +1480,7 @@ function drawTitleBlock(
   };
   // Swatches drawn from the SAME contourDrawStyle the map plots, so the legend
   // can never describe a line weight/tint the sheet doesn't use.
-  sample(topY - 31, 'Index contour (labelled)', contourDrawStyle(true, 'measured'));
+  sample(topY - 31, 'Index contour', contourDrawStyle(true, 'measured'));
   sample(topY - 41.5, 'Intermediate contour', contourDrawStyle(false, 'measured'));
   sample(topY - 52, 'Sparse ground (measured)', contourDrawStyle(false, 'sparse'));
   sample(topY - 62.5, 'Interpolated', contourDrawStyle(false, 'interpolated'));

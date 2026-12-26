@@ -12,7 +12,7 @@ import { compoundWkt, wktForEpsg } from '../io/epsgWkt';
 import { isLinearUnitKnown } from '../geo/CoordinateTypes';
 import { getCrsEntry } from '../geo/CrsRegistry';
 import { saysMoreThanCode, verticalReferenceFromDatum } from '../geo/height';
-import { hasText, ownName, statesUnit, type SourceCrs } from './crsStatement';
+import { hasText, localUnitOf, ownName, statesUnit, type SourceCrs } from './crsStatement';
 import { epsgCrsKind, epsgLabel, isGeographicEpsg } from './epsg';
 import { epsgUnitConflict } from './epsgUnitConflict';
 
@@ -72,12 +72,9 @@ export function nameBesideCode(crs: SourceCrs, epsg: number, verticalEpsg: numbe
   return nameWords(name).every((w) => known.has(w)) ? null : name;
 }
 
-/** The labels of local coordinates that name their unit. */
-const NAMES_UNIT = /^local coordinates in\b/i;
-
-/** Whether a text header that gives the name of the system alone leaves out the unit the source states. */
+/** Whether a text header with no EPSG code leaves out the unit the source states: it holds that of a local frame in a named unit. */
 export function unitBesideName(crs: SourceCrs | null | undefined): boolean {
-  return crs != null && statesUnit(crs) && !NAMES_UNIT.test(crs.name);
+  return crs != null && statesUnit(crs) && localUnitOf(crs) === null;
 }
 
 /** What an output holds of the heights: a vertical code, and the compound WKT of the source when it is written as it is. */

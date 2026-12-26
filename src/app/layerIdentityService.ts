@@ -204,7 +204,7 @@ export function createLayerIdentityService(
     if (head(from.fingerprint) !== head(to.fingerprint)) return null;
     // The replacement's own key is what a later open of this file produces at
     // that density, so the kept id is bound to it.
-    byViewerId.set(toViewerId, registry.carryOver(from.layerId, to.fingerprint, to.displayName));
+    byViewerId.set(toViewerId, registry.carryOver(from.layerId, to.fingerprint, to.displayName, to.layerId));
     if (to.layerId !== from.layerId && ![...byViewerId.values()].some((r) => r.layerId === to.layerId)) registry.remove(to.layerId);
     return { kept: from.layerId, released: to.layerId };
   };

@@ -13,7 +13,7 @@ import { StreamingScheduler } from '../src/render/streaming/StreamingScheduler';
 import { streamingBudgets } from '../src/render/streaming/streamingBudget';
 import { ArrayBufferRangeSource } from '../src/io/range/ArrayBufferRangeSource';
 import { boxReachesRing, ringSelects } from '../src/model/planRing';
-import { AreaRefusedError, estimateCopcArea, readCopcArea, type AreaSource } from '../src/io/copc/copcAreaReader';
+import { AreaRefusedError, estimateCopcArea, readCopcArea, readCopcBox, readCopcCorridor, type AreaSource } from '../src/io/copc/copcAreaReader';
 import { areaEdgeTolerance, decodeRecordsInArea } from '../src/io/copc/copcAreaFilter';
 import { decompressChunk } from '../src/io/copc/copcChunkDecompress';
 import { decodeRecords, type ChunkDecoder } from '../src/io/copc/copcChunkDecode';
@@ -180,6 +180,55 @@ describe('a drawn area read from a COPC stockpile', () => {
     expect(short.problems.length).toBeGreaterThan(0);
     expect(short.problems.every((p) => p.endsWith('came back short'))).toBe(true);
     expect(short.complete).toBe(false);
+  });
+
+  it('reads two hierarchy pages at a time and takes them in the listed order', async () => {
+    const cloud = await open(await buildStockpileCopc());
+    const s = cloud.source;
+    const orig = s.loadChildPage.bind(s);
+    /** Pages answer one at a time, the last one asked for first. Every other page fails, or lists the one before it again. */
+    const read = async (fault: 'none' | 'fails' | 'repeats', signal?: AbortSignal, onWaiting?: (signals: AbortSignal[]) => void) => {
+      const waiting: Array<{ go: () => void; signal: AbortSignal }> = [];
+      const asked: number[] = [];
+      let most = 0;
+      let ended = false;
+      const run = readCopcArea({
+        source: {
+          metadata: s.metadata, cube: s.cube, rootPage: s.rootPage, readNodeChunk: s.readNodeChunk.bind(s),
+          loadChildPage: async (ref, sig) => {
+            const nth = asked.push(ref.pageOffset);
+            await new Promise<void>((go, stop) => { waiting.push({ go, signal: sig! }); sig?.addEventListener('abort', () => stop(sig.reason)); });
+            if (fault === 'fails' && nth % 2 === 1) throw new Error('503');
+            const page = await orig(ref, sig);
+            return fault === 'repeats' ? { ...page, childPages: [...page.childPages, { ...ref, pageOffset: asked[0]! }] } : page;
+          },
+        },
+        decoder: rawChunkDecoder, ring: POLYGON, renderOrigin: cloud.renderOrigin, signal,
+      }).finally(() => { ended = true; });
+      run.catch(() => {});
+      while (!ended) {
+        await new Promise((r) => { setImmediate(r); });
+        most = Math.max(most, waiting.length);
+        onWaiting?.(waiting.map((w) => w.signal));
+        waiting.pop()?.go();
+      }
+      return { result: await run, asked, most };
+    };
+    const listed = s.rootPage.childPages.map((ref) => ref.pageOffset);
+    const sound = await read('none');
+    expect(sound.most).toBe(2);
+    expect(sound.asked).toEqual(listed);
+    expect(sound.result).toEqual(await readCopcArea({ source: s, decoder: rawChunkDecoder, ring: POLYGON, renderOrigin: cloud.renderOrigin }));
+    expect(sound.result.complete).toBe(true);
+    const name = (i: number): string => { const { depth, x, y, z } = s.rootPage.childPages[i]!.key; return `${depth}-${x}-${y}-${z}`; };
+    const failed = await read('fails');
+    expect(failed.result.problems).toEqual(listed.flatMap((_, i) => (i % 2 === 0 ? [`hierarchy page ${name(i)} could not be read: 503`] : [])));
+    const repeated = await read('repeats');
+    expect(repeated.result.problems).toEqual(listed.map((_, i) => `hierarchy page ${name(i)} repeats a page already read`));
+    const controller = new AbortController();
+    let last: AbortSignal[] = [];
+    await expect(read('none', controller.signal, (signals) => { if (signals.length === 2) { last = signals; controller.abort(); } })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(last.map((x) => x.aborted)).toEqual([true, true]);
   });
 
   it('cancels: the promise rejects with an abort and the reads in flight are aborted', async () => {
@@ -432,6 +481,30 @@ describe('a hostile or inconsistent hierarchy', () => {
       loadChildPage: async (ref, sig) => { const p = await loadChildPage(ref, sig); return { ...p, nodes: [...p.nodes, root] }; } });
     expect(stray.problems.some((p) => p.includes('not beneath it'))).toBe(true);
     expect(stray.pointsInside).toBe(sound.pointsInside);
+  });
+
+  it('two nodes whose byte ranges overlap in part are reported by the area, box and corridor reads', async () => {
+    const { cloud, s, loadChildPage, readNodeChunk } = await base();
+    const root = s.rootPage.nodes[0];
+    const read = (shift: number) => {
+      const second = { ...root, id: '1-0-0-1', key: { depth: 1, x: 0, y: 0, z: 1 }, byteOffset: root.byteOffset + shift };
+      const source = { metadata: s.metadata, cube: s.cube, loadChildPage, readNodeChunk, rootPage: { ...s.rootPage, nodes: [root, second], childPages: [] } };
+      const common = { source, decoder: rawChunkDecoder, renderOrigin: cloud.renderOrigin, maxKept: 1e6 };
+      const { center: c, halfsize: h } = s.cube;
+      const [ox, oy, oz] = cloud.renderOrigin;
+      return Promise.all([
+        run(cloud, source),
+        readCopcBox({ ...common, box: { min: [c[0] - h - ox, c[1] - h - oy, c[2] - h - oz], max: [c[0] + h - ox, c[1] + h - oy, c[2] + h - oz] } }),
+        readCopcCorridor({ ...common, ring: POLYGON, accepts: () => true }),
+      ]);
+    };
+    const said = 'nodes 0-0-0-0 and 1-0-0-1 state overlapping byte ranges';
+    for (const r of await read(30)) {
+      expect(r.problems).toContain(said);
+      expect(r.complete).toBe(false);
+    }
+    // Control: the ranges touch.
+    for (const r of await read(root.byteSize)) expect(r.problems).not.toContain(said);
   });
 
   it('a count that disagrees, and points outside their node, are reported', async () => {

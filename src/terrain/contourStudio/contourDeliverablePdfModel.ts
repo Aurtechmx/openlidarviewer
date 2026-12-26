@@ -23,7 +23,8 @@ import { englishFallbackWords, reportWords, type ReportWords } from '../export/r
 import { languageInfo } from '../../i18n/languages';
 import { ENGLISH, type ExportLocale } from '../../i18n/exportLocale';
 import type { ScientificExportDecision } from '../../export/exportManifest';
-import { areaBasisLine, type AnalysedArea } from '../export/analysedBasis';
+import type { AnalysedArea } from '../export/analysedBasis';
+import { areaBasisIn } from '../export/localizeAreaBasis';
 
 export interface ContourPdfProvenance {
   readonly software: string;
@@ -137,25 +138,6 @@ export function buildContourPdfModel(input: ContourPdfInput, locale: ExportLocal
     }
     return modelIn(input, plain, language);
   }
-}
-
-/** A drawn area's basis in the export language, clause by clause; an incomplete read has no rows. */
-function areaBasisIn(a: AnalysedArea, w: ReportWords): string {
-  const en = (n: number): string => n.toLocaleString('en-US');
-  if (!a.complete) return need(w.translate(areaBasisLine(a)), areaBasisLine(a));
-  const counts = { u_a: a.name, n: en(a.pointsInside), m: en(a.pointsUsed) };
-  const height = (h: number): string => h.toLocaleString('en-US', { maximumFractionDigits: 3 });
-  const head = a.heightRange
-    ? w.say('aHeadHeights', { ...counts, h: height(a.heightRange[0]), k: height(a.heightRange[1]) })
-    : w.say('aHead', counts);
-  const sep = w.say('aSep');
-  return [
-    head + (a.withheldExcluded > 0 ? w.say('aWithheld', { n: en(a.withheldExcluded) }) : ''),
-    w.say(a.heightRange ? 'aEdgeBox' : 'aEdgePolygon'),
-    ...(a.excludedClasses.length > 0 ? [w.say('aClasses', { u_c: a.excludedClasses.join(', ') })] : []),
-    w.say('aMargin', { n: en(a.marginPoints), m: en(a.marginCells) }),
-    w.say('aNotClaimed'),
-  ].join(sep) + (a.pastSource ? `. ${w.say('aPast', { u_a: a.name })}` : '');
 }
 
 function modelIn(input: ContourPdfInput, w: ReportWords, language: string | null): ContourPdfModel {

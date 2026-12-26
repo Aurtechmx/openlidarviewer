@@ -95,14 +95,12 @@ jobs:
     needs: validate
     permissions:
       contents: read
-    # Measured basis: on a hosted runner the static gate takes about 11 minutes
-    # and the deterministic e2e suite (651 tests on two workers, one retry)
-    # takes more than 50, before the docs build, audit, coverage and packaging.
-    # Hosted coverage of the whole suite, which this gate runs in one piece,
-    # takes over 90 minutes. The deterministic suite has since grown to 842
-    # tests, so 270 minutes keeps room for a slow runner. The scheduled
-    # mutation workflow carries its own, larger budget.
-    timeout-minutes: 270
+    # Measured basis: this job took 119 minutes on one hosted runner and 199 on
+    # a slower one with a deterministic e2e suite of about 990 tests. The suite
+    # holds about 1,240, and hosted coverage, which this gate runs in one piece,
+    # takes over 90 minutes, so 350 minutes keeps room for a slow runner (a
+    # hosted job ends at 360). The scheduled mutation workflow has its own limit.
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -338,7 +336,8 @@ jobs:
       contents: read
       actions: read
       checks: read
-    timeout-minutes: 140
+    # The WebKit suite alone takes up to 108 minutes on a hosted runner.
+    timeout-minutes: 220
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -357,7 +356,7 @@ jobs:
             --repo "$REPO" \
             --sha "$SHA" \
             --workflow ci.yml \
-            --timeout-minutes 120 \
+            --timeout-minutes 200 \
             --missing-grace-minutes 15 \
             --interval-seconds 60
 

@@ -13,6 +13,8 @@
  */
 
 import { openConfirmChoice, type ConfirmChoice, type ConfirmOptions } from '../ui/Modal';
+import { ATTACHED_FILES_NOTE } from './attachedFiles';
+import { memoryCopyLine } from './memoryCopies';
 import { describeClassEdits, keepClassEditsLine } from './classEditLayers';
 import { classChangesLeftOutLine, classChangesLeftOutOfLastSave } from './session/classChanges';
 
@@ -29,6 +31,14 @@ export interface DiscardableWork {
   readonly results: number;
   /** An annotation card with unsaved changes is open. The session file does not hold it. */
   readonly draft?: boolean;
+  /**
+   * File name of an open copy that exists only in memory. The session file
+   * holds no points, so the question says how to keep them. A copy with no
+   * work on it can be made again and asks nothing.
+   */
+  readonly memoryCopy?: string | null;
+  /** Files attached to the counted annotations whose bytes are held. The session file does not hold them. */
+  readonly attachedFiles?: number;
 }
 
 export interface CloseScanGuardDeps {
@@ -87,9 +97,11 @@ export function createCloseScanGuard(deps: CloseScanGuardDeps): (still?: () => P
     const save = storable ? deps.saveSession : undefined;
     const lines = [`Closing the scan discards ${describeDiscardableWork(work)}.`];
     if (counted) lines.push(save ? 'Save the session first to keep your measurements, annotations and views.' : 'This cannot be undone.');
+    if (save && work.attachedFiles) lines.push(ATTACHED_FILES_NOTE);
     if (work.classEdits) lines.push(keepClassEditsLine(work.classEditLayers ?? []));
     if (work.results > 0 && !storable) lines.push('Computed results can be recomputed by running the analysis again.');
     if (!storable && !work.classEdits && work.results === 0) lines.push('This cannot be undone.');
+    if (work.memoryCopy) lines.push(memoryCopyLine(work.memoryCopy));
     const choice = await confirm({
       title: 'Close this scan?',
       message: lines.join('\n'),

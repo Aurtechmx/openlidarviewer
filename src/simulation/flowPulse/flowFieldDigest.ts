@@ -56,34 +56,13 @@ import type { D8Result } from './d8Flow';
 import type { AccumulationResult } from './flowAccumulation';
 import type { PriorityFloodResult } from './priorityFlood';
 import { runSteps, type Steps } from '../simulationSteps';
+import { feedBytes, feedFloat32, feedInt32, feedUint32 } from '../../science/hashSteps';
 
 /** Domain-separation header: names the encoding and pins it to a version. */
 export const FLOW_FIELD_DIGEST_ENCODING = 'olv.simulation.terrain-flow.field-digest.v1';
 
 function byteViewOf(values: { buffer: ArrayBufferLike; byteOffset: number; byteLength: number }): Uint8Array {
   return new Uint8Array(values.buffer, values.byteOffset, values.byteLength);
-}
-
-function feedInt32LE(hasher: IncrementalSha256, values: Int32Array): void {
-  const bytes = new Uint8Array(values.length * 4);
-  const view = new DataView(bytes.buffer);
-  for (let i = 0; i < values.length; i++) view.setInt32(i * 4, values[i], true);
-  hasher.update(bytes);
-}
-
-function feedUint32LE(hasher: IncrementalSha256, values: Uint32Array): void {
-  const bytes = new Uint8Array(values.length * 4);
-  const view = new DataView(bytes.buffer);
-  for (let i = 0; i < values.length; i++) view.setUint32(i * 4, values[i], true);
-  hasher.update(bytes);
-}
-
-/** Each value at Float32, rounded to nearest as `DataView.setFloat32` does. */
-function feedFloat32LE(hasher: IncrementalSha256, values: Float32Array | Float64Array): void {
-  const bytes = new Uint8Array(values.length * 4);
-  const view = new DataView(bytes.buffer);
-  for (let i = 0; i < values.length; i++) view.setFloat32(i * 4, values[i], true);
-  hasher.update(bytes);
 }
 
 /**
@@ -103,7 +82,7 @@ export function flowFieldDigest(
   return runSteps(flowFieldDigestSteps(grid, routed, accumulation, conditioned));
 }
 
-/** {@link flowFieldDigest} in steps, one pause after each array. */
+/** {@link flowFieldDigest} in bounded steps. */
 export function* flowFieldDigestSteps(
   grid: { readonly cols: number; readonly rows: number },
   routed: D8Result,
@@ -136,14 +115,12 @@ export function* flowFieldDigestSteps(
   header[8] = conditioned ? 1 : 0;
   hasher.update(header);
 
-  feedInt32LE(hasher, routed.receiver);
-  yield;
-  hasher.update(byteViewOf(routed.direction));
-  hasher.update(byteViewOf(routed.status));
-  yield;
-  feedUint32LE(hasher, accumulation.upstreamCells);
-  yield;
-  if (conditioned) feedFloat32LE(hasher, conditioned.z);
+  yield* feedInt32(hasher, routed.receiver);
+  yield* feedBytes(hasher, byteViewOf(routed.direction));
+  yield* feedBytes(hasher, byteViewOf(routed.status));
+  yield* feedUint32(hasher, accumulation.upstreamCells);
+  // Rounded to nearest, as the encoding above states.
+  if (conditioned) yield* feedFloat32(hasher, conditioned.z);
 
   return hasher.digestHex();
 }

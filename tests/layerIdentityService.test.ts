@@ -88,6 +88,40 @@ describe('LayerIdentityService — binding a loaded cloud to a stable id', () =>
     expect(a!.layerId).not.toBe(b!.layerId);
   });
 
+  it('gives a file its id back when its content is known on one open only', () => {
+    const known = { ...FACTS_A, contentFingerprint: `olvsrc1-file:${'a'.repeat(64)}` };
+    for (const [one, two] of [[known, FACTS_A], [FACTS_A, known]] as const) {
+      const svc = createLayerIdentityService({ generateId: counter() });
+      const id = svc.bindOnLoad('cloud_0', one, 'survey.laz', [])!.layerId;
+      expect(svc.bindOnLoad('cloud_1', two, 'survey.laz', [])!.layerId).toBe(id);
+    }
+  });
+
+  it('gives two files with the same facts and other content distinct ids, each kept on reopen', () => {
+    const svc = createLayerIdentityService({ generateId: counter() });
+    const raw = { ...FACTS_A, contentFingerprint: `olvsrc1-file:${'a'.repeat(64)}` };
+    const classified = { ...FACTS_A, contentFingerprint: `olvsrc1-file:${'b'.repeat(64)}` };
+    const other = svc.bindOnLoad('cloud_0', FACTS_B_SAME_NAME, 'survey.laz', [])!;
+    const first = svc.bindOnLoad('cloud_1', raw, 'survey.laz', ['cloud_0'])!;
+    // The first file closes, then the other one opens beside the scan that stayed.
+    const second = svc.bindOnLoad('cloud_2', classified, 'survey.laz', ['cloud_0'])!;
+    expect(new Set([other.layerId, first.layerId, second.layerId]).size).toBe(3);
+    expect(svc.bindOnLoad('cloud_3', raw, 'survey.laz', ['cloud_0'])!.layerId).toBe(first.layerId);
+    expect(svc.bindOnLoad('cloud_4', classified, 'survey.laz', ['cloud_0'])!.layerId).toBe(second.layerId);
+    // Without its content, the file can be either of the two.
+    expect([first.layerId, second.layerId]).not.toContain(svc.bindOnLoad('cloud_5', FACTS_A, 'survey.laz', ['cloud_0'])!.layerId);
+  });
+
+  it('keeps the handed over id on reopen when only the replacement has its content read', () => {
+    const svc = createLayerIdentityService({ generateId: counter() });
+    const thin = { ...FACTS_A, width: FACTS_A.width! - 0.5 };
+    const known = { ...FACTS_A, contentFingerprint: `olvsrc1-file:${'a'.repeat(64)}` };
+    const kept = svc.bindOnLoad('cloud_0', thin, 'survey.laz', [])!.layerId;
+    svc.bindOnLoad('cloud_1', known, 'survey.laz', ['cloud_0']);
+    expect(svc.handOver('cloud_0', 'cloud_1')!.kept).toBe(kept);
+    expect(svc.bindOnLoad('cloud_2', known, 'survey.laz', [])!.layerId).toBe(kept);
+  });
+
   it('reuses the remembered id when the same scan is reopened under a fresh viewer id', () => {
     const svc = createLayerIdentityService({ generateId: counter() });
     const first = svc.bindOnLoad('cloud_0', FACTS_A, 'survey.laz');

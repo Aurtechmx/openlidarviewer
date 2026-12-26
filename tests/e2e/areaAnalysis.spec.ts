@@ -147,8 +147,8 @@ test('an area receipt is checked against the open scan, and another source is re
   };
   await check(Buffer.from(receipt));
   const box = page.locator('.olv-receipt-check');
-  await expect(box).toContainText('every check came out the same', { timeout: 60_000 });
-  await expect(box.locator('li')).toContainText(['points selected: same']);
+  await expect(box).toContainText(/all \d+ checks came out the same on this scan\. Not checked: \d+ parts of the receipt, listed last\./, { timeout: 60_000 });
+  await expect(box.locator('li')).toContainText(['points selected: same', 'grid origin: same', 'SHA-256 of the whole scan file: not checked']);
   await box.getByRole('button', { name: 'Close the receipt check' }).click();
   await expect(box).toHaveCount(0);
 
@@ -159,6 +159,12 @@ test('an area receipt is checked against the open scan, and another source is re
   await page.waitForTimeout(1500);
   await expect(box).toHaveCount(0);
   await expect(page.locator('.olv-receipt-input')).toHaveCount(0);
+
+  const miscounted = JSON.parse(new TextDecoder().decode(receipt));
+  miscounted.result.measuredCells -= 1;
+  await check(Buffer.from(JSON.stringify(miscounted)));
+  await expect(box).toContainText(/Receipt check: 1 of \d+ checks differ on this scan\./, { timeout: 60_000 });
+  await expect(box.locator('.olv-receipt-differs')).toHaveText(/^measured cells: 288 stated, 289 here$/);
 
   const other = JSON.parse(new TextDecoder().decode(receipt));
   other.source.headFingerprint = 'olvsrc1-copc:another-file';

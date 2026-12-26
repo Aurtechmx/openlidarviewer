@@ -18,6 +18,7 @@
  * the PDF and the CSV all read from one tested source of truth.
  */
 
+import { describeFileRead, fileReadTime, type ProfileFileRead } from '../../science/profileFileRead';
 import type { ProfileChartSample } from './types';
 import { VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE } from './types';
 import { formatStationing, formatGradePercent, formatEndpointGradient, profileSampleCovered } from './civilProfileStats';
@@ -605,6 +606,9 @@ export function buildProfileCsv(
   coverageNote?: string | null,
   reduction?: SourceReduction | null,
   foot: FootKind = 'intl',
+  fileRead?: ProfileFileRead | null,
+  /** True when the stations were sampled from the loaded part of a stream. */
+  residentOnly?: boolean,
 ): string {
   const unit = system === 'imperial' && foot === 'us' ? 'usft' : unitToken(system);
   // An unearned reference renames the column; it must NOT blank it. A blank
@@ -616,6 +620,8 @@ export function buildProfileCsv(
   const note = coverageNote?.trim().replace(/[\r\n]+/g, ' ');
   const lines: string[] = [
     ...(note ? [`# ${note}. Profile sampled from the points read.`] : []),
+    ...(fileRead ? [`# ${describeFileRead(fileRead)}. Read ${fileReadTime(fileRead)}.`] : []),
+    ...(residentOnly && !fileRead ? ['# Sampled from streaming-resident points only. May refine as more data loads.'] : []),
     // A reduced sample is not the file: the percentile is over the sample.
     ...(reduction ? [`# ${describeSampleBasis(reduction)}. ${describeSampleCaveat(reduction)}`] : []),
     // A US survey foot file differs from the international foot by 2 ppm, so the foot is named.

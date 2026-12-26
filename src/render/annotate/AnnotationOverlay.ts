@@ -221,16 +221,21 @@ export class AnnotationOverlay {
    * Serialise the on-screen markers to a standalone, self-styled SVG string
    * for the screenshot compositor. Only markers visible this frame are
    * included; the document carries its own `<style>` so it rasterises with the
-   * correct type colours without the app stylesheet.
+   * correct type colours without the app stylesheet. With `ids`, only their
+   * markers are drawn, numbered by their place in `ids`.
    */
-  toSVGString(): string {
+  toSVGString(ids?: readonly string[]): string {
     const [w, h] = viewBoxSize(this.element);
     const serializer = new XMLSerializer();
     let inner = '';
-    for (const m of this._markers.values()) {
+    for (const [i, id] of (ids ?? [...this._markers.keys()]).entries()) {
+      const m = this._markers.get(id);
       // Skip markers culled behind the camera or off-screen this frame.
-      if (m.group.style.display === 'none') continue;
+      if (!m || m.group.style.display === 'none') continue;
+      const onScreen = m.label.textContent;
+      if (ids) m.label.textContent = String(i + 1);
       inner += serializer.serializeToString(m.group);
+      m.label.textContent = onScreen;
     }
     return standaloneSvg(inner, w, h, annotationSnapshotCss());
   }
@@ -246,6 +251,8 @@ export class AnnotationOverlay {
     const group = svgEl('g');
     group.setAttribute('class', `olv-anno-marker ${typeClass(a.type)}`);
     group.dataset.aid = a.id;
+    // Hidden until `render` has placed it: with no transform it would sit in the corner.
+    group.style.display = 'none';
 
     // A finger-sized target, transparent inline so a screenshot, which does
     // not carry the stylesheet, draws nothing for it.

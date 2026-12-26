@@ -65,6 +65,24 @@ describe('Coordinate HUD vs tool dock stacking', () => {
 });
 
 // The onboarding tour card at 320-375px.
+describe('Messages and cards that can share a place', () => {
+  it('the note editor is drawn above the result card', () => {
+    expect(css('70-measurement-panels.css')).toMatch(/\.olv-anno-editor \{[^}]*z-index: calc\(var\(--z-float\) \+ 1\);/);
+    expect(css('70-measurement-panels.css')).toMatch(/\.olv-flow-lane \{[^}]*z-index: var\(--z-float\);/);
+  });
+
+  it('the suggested view is hidden while the hint of an active tool shows', () => {
+    expect(css('40-inspector.css')).toContain('body:has(.olv-ati:not(.olv-hidden)) .olv-rvc { display: none; }');
+  });
+
+  it('the start page shows no result card, measurement or note drawing, at any width', () => {
+    const [before, after] = css('70-measurement-panels.css').split('body:has(.olv-empty:not(.olv-hidden)) :is(.olv-flow-lane, .olv-measure-svg, .olv-anno-svg) { display: none; }');
+    expect(after).toBeDefined();
+    // Outside every media query.
+    expect(before!.split('{').length).toBe(before!.split('}').length);
+  });
+});
+
 describe('Tour card width at phone widths', () => {
   it('.olv-tour-card is responsive, not a fixed 360px', () => {
     const rule = css('78-shortcuts-recorder-tour.css').match(/\.olv-tour-card\s*\{[^}]*\}/)?.[0] ?? '';

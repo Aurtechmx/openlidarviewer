@@ -14,7 +14,7 @@
  * This module is that single derivation: a value, built once, that a display
  * can render and a test can check.
  *
- * WHAT IS IN IT. 32 named fields, every one traceable to something the
+ * WHAT IS IN IT. 34 named fields, every one traceable to something the
  * streaming path actually tracks: the readiness verdict and churn from
  * `refinementReadiness.ts`; the six wanted-set node counts that verdict was
  * derived from; the hierarchy and view counts from `StreamingNodeStore.counts()`
@@ -52,6 +52,12 @@ import type {
   SchedulerReadinessFacts,
 } from './refinementReadiness';
 import { formatByteSize, groupInt } from '../../io/formatByteSize';
+
+/**
+ * What limited the last selection: nothing, the point target alone, a target
+ * reduced for a low frame rate, or a target reduced while the view refines.
+ */
+export type DeferralReason = 'none' | 'point-target' | 'frame-rate' | 'refinement';
 
 /**
  * Everything outside the readiness facts, as the scheduler already reports it.
@@ -95,6 +101,15 @@ export interface SchedulerDiagnosticsExtra {
   readonly cacheMisses: number;
   /** `cacheStats().evictions` — cumulative. */
   readonly cacheEvictions: number;
+
+  /**
+   * Nodes in view that the last selection left out for want of budget. One can
+   * still be drawn while there is room to keep it. Nodes outside the view or
+   * past the depth cap are not counted. Absent until a selection has run.
+   */
+  readonly deferredNodes?: number;
+  /** What limited that selection; absent with {@link deferredNodes}. */
+  readonly deferralReason?: DeferralReason;
 
   /**
    * Scheduler generation id. Private (`_generationId`) with no accessor today —
@@ -156,6 +171,9 @@ export interface StreamingDiagnostics {
   readonly effectiveMaxConcurrent: number;
   readonly pressureDepthReduction: number;
   readonly fpsBudgetFactor: number;
+  /** Null until a selection has run. */
+  readonly deferredNodes: number | null;
+  readonly deferralReason: DeferralReason | null;
   readonly fullRescoreCount: number;
 
   // — compressed-chunk cache tier —
@@ -211,6 +229,8 @@ export const STREAMING_DIAGNOSTIC_FIELDS: readonly StreamingDiagnosticField[] = 
   'effectiveMaxConcurrent',
   'pressureDepthReduction',
   'fpsBudgetFactor',
+  'deferredNodes',
+  'deferralReason',
   'fullRescoreCount',
   'cacheBytes',
   'cacheEntries',
@@ -306,6 +326,8 @@ export function buildStreamingDiagnostics(
   // Named in field order, so the list reads the way the record does.
   const unavailable: string[] = [];
   if (derived === null) unavailable.push('fractionResident', 'churn');
+  const deferredNodes = optionalQuantity(extra.deferredNodes, 'deferredNodes', unavailable);
+  if (extra.deferralReason === undefined) unavailable.push('deferralReason');
 
   return {
     readinessPhase: readiness.phase,
@@ -332,6 +354,8 @@ export function buildStreamingDiagnostics(
     effectiveMaxConcurrent: extra.effectiveMaxConcurrent,
     pressureDepthReduction: extra.pressureDepthReduction,
     fpsBudgetFactor: extra.fpsBudgetFactor,
+    deferredNodes,
+    deferralReason: extra.deferralReason ?? null,
     fullRescoreCount: extra.fullRescoreCount,
 
     cacheBytes: extra.cacheBytes,
@@ -394,6 +418,8 @@ export function formatStreamingDiagnostics(d: StreamingDiagnostics | null): stri
   const uploadBytes = show('uploadPendingBytes', () => formatByteSize(d.uploadPendingBytes ?? 0));
   const residentDecoded = show('residentDecodedBytes', () => formatByteSize(d.residentDecodedBytes ?? 0));
 
+  const deferred = show('deferredNodes', () => `${groupInt(d.deferredNodes ?? 0)} nodes`);
+
   const lines: string[] = [
     `readiness     ${d.readinessPhase}` +
       ` · resident ${show('fractionResident', () => fraction(d.fractionResident))}` +
@@ -415,6 +441,7 @@ export function formatStreamingDiagnostics(d: StreamingDiagnostics | null): stri
     `adaptation    concurrency ${groupInt(d.effectiveMaxConcurrent)}` +
       ` · pressure -${groupInt(d.pressureDepthReduction)} depth` +
       ` · fps budget ×${d.fpsBudgetFactor.toFixed(2)}`,
+    `deferred      ${deferred} · limit ${show('deferralReason', () => d.deferralReason ?? '')}`,
     `cache         ${formatByteSize(d.cacheBytes)} / ${formatByteSize(d.cacheMaxBytes)}` +
       ` · ${groupInt(d.cacheEntries)} entries` +
       ` · hits ${groupInt(d.cacheHits)} misses ${groupInt(d.cacheMisses)}` +

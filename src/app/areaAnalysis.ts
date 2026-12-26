@@ -24,12 +24,12 @@ import type { ChunkDecoder } from '../io/copc/copcChunkDecode';
 import type { AnalysisBoundary } from '../io/analysisBoundary';
 import { AreaRefusedError, readCopcArea, type AreaReadProgress, type AreaReadResult } from '../io/copc/copcAreaReader';
 import { NON_GROUND_CLASSES } from '../terrain/ground/classificationFilter';
-import { areaEdgePad, areaInputDigests, areaReportOf, withHierarchyGaps } from './areaReceiptReplay';
+import { areaEdgePad, areaExtent, areaInputDigests, areaReportOf, groundEligible, ringReachesPast, ringSpan, withHierarchyGaps } from './areaReceiptReplay';
 import { rememberCloudFile } from '../io/sourceFiles';
 import { AREA_MARGIN_CELLS } from '../terrain/ground/areaReport';
 import { TerrainRefusalError } from '../terrain/ground/horizontalScale';
-import { AREA_COPC_ONLY, type AnalysedArea } from '../terrain/export/analysedBasis';
-import type { AreaRunFacts } from '../terrain/export/areaRunFacts';
+import { AREA_COPC_ONLY, CLIP_AREA_NAME, type AnalysedArea } from '../terrain/export/analysedBasis';
+import type { AreaPoints, AreaRunFacts } from '../terrain/export/areaRunFacts';
 import type { TerrainCoreParams } from '../terrain/contour/analyseContours';
 import type { GridExtent } from '../terrain/ground/groundFilter';
 import { recordAnalysisCredits, recordAnalysisInputs } from '../io/streamedClouds';
@@ -180,9 +180,6 @@ const wholeMetres = (v: number): string => v.toLocaleString('en-US', { maximumFr
 export const extentText = (b: readonly [number, number, number, number]): string =>
   `E ${wholeMetres(b[0])} to ${wholeMetres(b[2])}, N ${wholeMetres(b[1])} to ${wholeMetres(b[3])}`;
 
-/** The name an analysis of the clip box goes by in its messages and its basis. */
-export const CLIP_AREA_NAME = 'the clip box';
-
 /**
  * The clip box as an area to read from the file: its plan rectangle and its
  * height range. Only a keep-inside clip has a region to read.
@@ -207,19 +204,6 @@ export function planClipBox(viewer: ClipAreaViewer, crs: TerrainCrsFacts): AreaP
   };
 }
 
-/** `[minX, minY, maxX, maxY]` of an outline. */
-export const ringSpan = (ring: AreaPlan['ring']): [number, number, number, number] => {
-  // A loop, not a spread: a long outline would pass more arguments than a call can take.
-  let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const [x, y] of ring) {
-    minX = Math.min(minX, x);
-    minY = Math.min(minY, y);
-    maxX = Math.max(maxX, x);
-    maxY = Math.max(maxY, y);
-  }
-  return [minX, minY, maxX, maxY];
-};
-
 /** The run's cell size, from the polygon and the length unit alone. */
 export function areaCellSize(plan: Pick<AreaPlan, 'ring' | 'metresPerUnit'>): number {
   const [x0, y0, x1, y1] = ringSpan(plan.ring);
@@ -228,9 +212,7 @@ export function areaCellSize(plan: Pick<AreaPlan, 'ring' | 'metresPerUnit'>): nu
 
 /** Whether the area reaches past the extent the file states for its points. */
 export function reachesPastSource(plan: Pick<AreaPlan, 'cloud' | 'ring'>): boolean {
-  const [x0, y0, x1, y1] = ringSpan(plan.ring);
-  const { min, max } = plan.cloud.source.metadata.header;
-  return x0 < min[0] || y0 < min[1] || x1 > max[0] || y1 > max[1];
+  return ringReachesPast(plan.ring, plan.cloud.source.metadata.header);
 }
 
 /** Read the area. Any gap the open recorded in the file's hierarchy makes the result incomplete too. */
@@ -247,13 +229,13 @@ export async function readPlannedArea(
 }
 
 /** The run's points from the source again. Refused when the file or the points are not the ones analysed. */
-export async function rereadArea(plan: AreaPlan, inputs: AreaRunFacts['inputs'], signal?: AbortSignal): Promise<Float32Array> {
+export async function rereadArea(plan: AreaPlan, inputs: AreaRunFacts['inputs'], signal?: AbortSignal): Promise<AreaPoints> {
   const changed = new Error('the source no longer gives the points this area was analysed from; run the analysis again');
   if ((await plan.cloud.source.rereadDigest(signal)) !== plan.cloud.source.sourceDigest) throw changed;
   const read = await readPlannedArea(plan, signal);
   const now = areaInputDigests(read);
   if (now.xyz !== inputs.xyz || now.classes !== inputs.classes || now.inside !== inputs.inside) throw changed;
-  return read.xyz;
+  return read;
 }
 
 /** The settings of a run: grid from the polygon, classes and Withheld rule from the read, frame from the scan's context. */
@@ -263,18 +245,11 @@ export function areaCoreParams(plan: Pick<AreaPlan, 'cloud' | 'ring' | 'metresPe
     withheldExcluded: true,
     withheldExcludedCount: read.withheldExcluded,
   });
-  const [ox, oy] = plan.cloud.renderOrigin;
-  const bounds = ringSpan(plan.ring);
-  const [minX, minY, maxX, maxY] = [bounds[0] - ox, bounds[1] - oy, bounds[2] - ox, bounds[3] - oy];
   const pad = areaEdgePad(read.edgeTolerance, plan.ring, plan.cloud.renderOrigin);
-  const extent = { minH1: minX - pad, minH2: minY - pad, maxH1: maxX + pad, maxH2: maxY + pad };
+  const extent = areaExtent(plan.ring, plan.cloud.renderOrigin, read.edgeTolerance);
   return { ...derived, cellSizeM: areaCellSize(plan), gridExtent: extent, excludeClasses: NON_GROUND_CLASSES, sampled: !read.complete,
       areaReport: areaReportOf(plan.ring, plan.cloud.renderOrigin, pad, read.inside, AREA_MARGIN_CELLS) };
 }
-
-/** Points inside handed on after `excluded` classes are left out. */
-export const groundEligible = (read: Pick<AreaReadResult, 'classification' | 'inside'>, excluded: readonly number[]): number =>
-  read.classification.reduce((k, c, i) => k + (read.inside[i] === 1 && !excluded.includes(c) ? 1 : 0), 0);
 
 /** Tie an area's points to the scan they were read from, so an export can name its file and credits. */
 export function recordAreaSource(xyz: Float32Array, cloud: StreamingPointCloud): void {

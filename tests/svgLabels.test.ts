@@ -6,7 +6,10 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { svgContours } from '../src/terrain/contour/svgContours';
+import { svgContours, titleLines } from '../src/terrain/contour/svgContours';
+import { svgContoursStyled } from '../src/terrain/contour/svgContoursStyled';
+import type { ExportProvenance } from '../src/terrain/export/exportProvenance';
+import { sheetTokens } from '../src/export/sheetKit/tokens';
 import type { ContourFeature, ContourFeatureModel } from '../src/terrain/contour/contourFeatureModel';
 import type { ContourLabel } from '../src/terrain/contour/labelPlacement';
 
@@ -61,6 +64,23 @@ describe('svgContours labels', () => {
     expect(svg).toMatch(/>10\.50<\/text>/);
     // And the title block states the interval at the same precision.
     expect(svg).toMatch(/Contour interval 0\.25 m/);
+  });
+
+  it('states the interval in the height unit, not in the unit of the map', () => {
+    const m = model();
+    const say = (contourIntervalM: number, contourIntervalUnit: string): string =>
+      titleLines({ ...m, intervalM: contourIntervalM }, { contourIntervalM, contourIntervalUnit, datumKnown: false, crsKnown: false } as unknown as ExportProvenance, 'm', 1).find((l) => l.startsWith('Contour interval'))!;
+    expect(say(2, 'US ft')).toBe('Contour interval 2 US ft');
+    expect(say(0.5, 'm')).toBe('Contour interval 0.5 m');
+    expect(say(1, 'unknown')).toBe('Contour interval 1 (vertical unit unverified)');
+  });
+
+  it('lists in the legend only the lines the Light sheet draws', () => {
+    const plain = { ...model(), features: model().features.map((f) => ({ ...f, isIndex: false })) };
+    const tokens = sheetTokens('light');
+    expect(svgContoursStyled(model(), { tokens })).toContain('Index contour');
+    expect(svgContoursStyled(plain, { tokens })).not.toContain('Index contour');
+    expect(svgContoursStyled(plain, { tokens })).toContain('>Contour<');
   });
 
   it('stamps the caller-resolved unit into the scale bar', () => {

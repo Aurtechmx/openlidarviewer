@@ -474,7 +474,11 @@ async function walkTar(
     if (isDir) size = 0;
 
     let name = stripDotSlash(raw);
-    if (isDir) name = name.replace(/\/+$/, '');
+    if (isDir) {
+      let end = name.length;
+      while (name[end - 1] === '/') end--;
+      name = name.slice(0, end);
+    }
     if (!(isDir && (name === '' || name === '.'))) {
       // The archive root (`./`) names nothing to read, so it is not listed.
       const unsafe = unsafeEntryName(name);

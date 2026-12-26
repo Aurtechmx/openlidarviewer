@@ -12,9 +12,11 @@ import { describe, expect, it } from 'vitest';
 import { StreamingPointCloud } from '../src/render/streaming/StreamingPointCloud';
 import { buildResidentSnapshot } from '../src/render/streaming/residentSnapshot';
 import { intensityRangeOf, streamingNodeColors } from '../src/render/streaming/streamingColors';
+import { StreamingScheduler } from '../src/render/streaming/StreamingScheduler';
+import { streamingBudgets } from '../src/render/streaming/streamingBudget';
 import { ArrayBufferRangeSource } from '../src/io/range/ArrayBufferRangeSource';
 import { CopcSource } from '../src/io/copc/CopcSource';
-import type { DecodedChunk } from '../src/io/copc/copcChunkDecode';
+import type { ChunkDecodeMetadata, DecodedChunk } from '../src/io/copc/copcChunkDecode';
 import { loadLas } from '../src/io/loadLas';
 import { toCsv } from '../src/io/exporters';
 import { UNSTATED_COLOUR_GREY } from '../src/render/colorModes';
@@ -103,10 +105,10 @@ function writeRecord(view: DataView, p: number, r: Rec, flags: readonly number[]
   view.setUint16(at, r.i, true); // label
 }
 
-interface Options { readonly enc?: Encoding; readonly withFlags?: boolean; readonly noData?: boolean; readonly notFlagAt?: number }
+interface Options { readonly enc?: Encoding; readonly withFlags?: boolean; readonly noData?: boolean; readonly notFlagAt?: number; readonly notFlagTimeAt?: number }
 
-function rawFlags(r: Rec, enc: Encoding, notFlagAt?: number): number[] {
-  return [enc.raw(r.intensity), r.i === notFlagAt ? 7 : enc.raw(r.rgb), enc.raw(r.time)];
+function rawFlags(r: Rec, enc: Encoding, notFlagAt?: number, notFlagTimeAt?: number): number[] {
+  return [enc.raw(r.intensity), r.i === notFlagAt ? 7 : enc.raw(r.rgb), r.i === notFlagTimeAt ? 7 : enc.raw(r.time)];
 }
 
 /** The COPC (root plus depth-1 nodes, every eighth record in the root) and the same records as a plain LAS 1.4. */
@@ -116,7 +118,7 @@ async function buildFixture(opts: Options = {}): Promise<{ copc: ArrayBuffer; la
   const recs = records(opts.noData);
   const record = extraBytesRecord(enc, withFlags);
   const len = CORE + (withFlags ? WIDTH : 2);
-  const flagsOf = (r: Rec): number[] | null => (withFlags ? rawFlags(r, enc, opts.notFlagAt) : null);
+  const flagsOf = (r: Rec): number[] | null => (withFlags ? rawFlags(r, enc, opts.notFlagAt, opts.notFlagTimeAt) : null);
   const keyOf = (r: Rec): string => {
     if (r.i % 8 === 0) return '0-0-0-0';
     const at = (v: number, a: number): number => Math.floor((v * SCALE - (CENTER[a] - HALF)) / HALF);
@@ -319,5 +321,74 @@ describe('screen exports and display reads of a streamed COPC honour the mask', 
     // Point 399 is missing (399 % 9 === 3), so the top is point 398; the
     // stored 60000 under each missing flag never reaches the extent.
     expect(legend.intensityExtent()).toEqual({ min: 100, max: 498 });
+  });
+});
+
+describe('a time field shown not to be a flag after nodes were drawn', () => {
+  const AT = 41;
+  /** Streams the file; the node holding point 41 is delivered only on `release`. */
+  async function stream() {
+    const { copc } = await buildFixture({ notFlagTimeAt: AT });
+    const cloud = await StreamingPointCloud.open(new ArrayBufferRangeSource(copc), 'validity.copc.laz');
+    const shown = new Map<string, DecodedChunk>();
+    let release = (): void => undefined;
+    const gate = new Promise<void>((r) => { release = r; });
+    const scheduler = new StreamingScheduler(cloud, {
+      decode: async (bytes, meta) => {
+        const chunk = await rawChunkDecoder.decode(bytes, meta as ChunkDecodeMetadata);
+        if (chunk.pointSourceId!.includes(AT)) await gate;
+        return chunk;
+      },
+    }, {
+      onNodeReady: (node, d) => shown.set(node.record.id, d),
+      onNodeEvicted: (node) => shown.delete(node.record.id),
+    }, streamingBudgets('balanced', false));
+    const s = 1 / 1000;
+    const tick = async (n = 8): Promise<void> => {
+      for (let i = 0; i < n; i++) {
+        scheduler.update({ viewProjection: [s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, 0, 0, 0, 1], cameraPosition: [0, 0, 0] });
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    };
+    const bits = (): number => [...shown.values()].reduce((all, c) => [...(c.attributeInvalid ?? [])].reduce((a, b) => a | b, all), 0);
+    await tick();
+    const total = [...cloud.octree.nodes()].length;
+    expect(shown.size).toBe(total - 1);
+    expect(bits()).toBe(I | C | T);
+    return { cloud, scheduler, shown, release, tick, bits, total };
+  }
+
+  it('stops hiding times and keeps the other two masks', async () => {
+    const t = await stream();
+    t.release();
+    await t.tick();
+    expect(t.shown.size).toBe(t.total);
+    expect(t.bits()).toBe(I | C);
+  });
+
+  it('leaves the drawn nodes in place while paused and corrects them on resume', async () => {
+    const t = await stream();
+    const before = [...t.shown.keys()];
+    t.scheduler.pause();
+    t.release();
+    await t.tick(3);
+    expect([...t.shown.keys()]).toEqual(expect.arrayContaining(before));
+    t.scheduler.resume();
+    await t.tick();
+    expect(t.shown.size).toBe(t.total);
+    expect(t.bits()).toBe(I | C);
+  });
+
+  it('corrects the drawn nodes when an export of a box is what showed it', async () => {
+    const t = await stream();
+    // The crop export adds every node it reads to the stream's own record.
+    t.cloud.validityEvidence.noteNode('2-0-0-0', 0, T);
+    await t.tick();
+    expect(t.shown.size).toBe(t.total - 1);
+    expect(t.bits()).toBe(I | C);
+    t.release();
+    await t.tick();
+    expect(t.shown.size).toBe(t.total);
+    expect(t.bits()).toBe(I | C);
   });
 });

@@ -12,10 +12,13 @@ import { join } from 'node:path';
 import { EptChunkDecoder } from '../src/io/ept/EptChunkDecoder';
 import { parseEptMetadata } from '../src/io/ept/eptDetect';
 import type { EptMetadata } from '../src/io/ept/eptTypes';
-import { PntsChunkDecoder } from '../src/io/tiles3d/pntsDecode';
+import { PntsChunkDecoder, type PntsDracoWorker } from '../src/io/tiles3d/pntsDecode';
+import { decodePntsDracoInThread } from '../src/io/tiles3d/pnts';
 import { expandExternalTilesets } from '../src/io/tiles3d/externalTilesets';
 import { parseTileset } from '../src/io/tiles3d/tileset';
 import { ArrayBufferRangeSource } from '../src/io/range/ArrayBufferRangeSource';
+import { HttpRangeSource } from '../src/io/range/HttpRangeSource';
+import { RangeReadError } from '../src/io/range/RangeSource';
 import { EptStreamingPointCloud } from '../src/render/streaming/EptStreamingPointCloud';
 import { StreamingPointCloud } from '../src/render/streaming/StreamingPointCloud';
 import { StreamingScheduler } from '../src/render/streaming/StreamingScheduler';
@@ -24,6 +27,7 @@ import { TilesetStreamingSource } from '../src/render/streaming/TilesetStreaming
 import { streamingViewStatus } from '../src/ui/streamingViewStatus';
 import { buildSyntheticCopc } from './fixtures/copc/synthCopc';
 import { gridPoints, makePnts } from './fixtures/tileset3d';
+import { dracoPntsTile, encodePntsDraco } from './helpers/dracoPnts';
 
 const DIR = join(__dirname, 'fixtures', 'ept-tiny');
 const WIDE = [1e-4, 0, 0, 0, 0, 1e-4, 0, 0, 0, 0, 1e-4, 0, 0, 0, 0, 1];
@@ -51,9 +55,8 @@ async function eptTile(serve: Serve) {
   return { cloud: cloud as StreamingSource, decoder: new EptChunkDecoder(cloud) as never, reads: () => reads };
 }
 
-async function pntsTile(serve: Serve) {
+async function pntsTile(serve: Serve, body = makePnts(gridPoints(4, 5)), decoder = new PntsChunkDecoder()) {
   let reads = 0;
-  const body = makePnts(gridPoints(4, 5));
   const cloud = new TilesetStreamingSource('i', 'n', 'https://h.example/tileset.json', {
     fetchTilesetJson: async () => '{}',
     fetchSubtreeBytes: async () => new ArrayBuffer(0),
@@ -62,7 +65,7 @@ async function pntsTile(serve: Serve) {
     asset: { version: '1.0' }, geometricError: 100,
     root: { boundingVolume: { box: [0, 0, 0, 10, 0, 0, 0, 10, 0, 0, 0, 10] }, geometricError: 5, refine: 'ADD', content: { uri: 'r.pnts' } },
   }) as never));
-  return { cloud: cloud as StreamingSource, decoder: new PntsChunkDecoder() as never, reads: () => reads };
+  return { cloud: cloud as StreamingSource, decoder: decoder as never, reads: () => reads };
 }
 
 function drive(cloud: StreamingSource, decoder: never, onNodeReady: () => void = () => {}) {
@@ -133,6 +136,73 @@ describe.each([['EPT', eptTile], ['PNTS', pntsTile]] as const)('a short %s tile'
     await settle();
     expect(d.scheduler.exhaustedNodeCount).toBe(0);
     expect(t.reads()).toBe(4);
+  });
+});
+
+it('a file that changed on the server is told apart from a tile that did not load', async () => {
+  let error: Error = new RangeReadError('resource-changed', 'The file on the server changed.');
+  const { cloud } = await copcWithChildPage(() => false);
+  let reads = 0;
+  (cloud as unknown as { readNodeChunk(): Promise<ArrayBuffer> }).readNodeChunk = async () => { reads++; throw error; };
+  const d = drive(cloud, instant as never);
+  await d.run(500);
+  // One differing answer does not settle it: another read may meet the version that was opened.
+  expect([d.scheduler.exhaustedNodeCount, d.scheduler.sourceChanged]).toEqual([0, false]);
+  await d.run(12_000);
+  expect([d.scheduler.exhaustedNodeCount, d.scheduler.sourceChanged, reads]).toEqual([2, true, 8]);
+  error = new Error('network down');
+  d.scheduler.retryFailed();
+  expect(d.scheduler.sourceChanged).toBe(false);
+  await d.run(12_000);
+  expect([d.scheduler.exhaustedNodeCount, d.scheduler.sourceChanged]).toEqual([2, false]);
+});
+
+describe('a host whose servers name one unchanged file differently', () => {
+  const NAMES = {
+    'strong ETag': [{ etag: '"a"' }, { etag: '"b"' }],
+    'weak ETag': [{ etag: 'W/"a"' }, { etag: 'W/"b"' }],
+    'gzip suffix': [{ etag: '"a"' }, { etag: '"a-gzip"' }],
+    'modification date': [{ 'last-modified': 'Wed, 01 Jan 2025 00:00:00 GMT' }, { 'last-modified': 'Wed, 01 Jan 2025 00:00:07 GMT' }],
+  } as const;
+
+  /** A scan opened from server 0. From then on `serverOf` names the server that answers read `n` (from 1) of a byte offset. */
+  async function balanced(names: readonly [Record<string, string>, Record<string, string>], serverOf: (n: number) => 0 | 1) {
+    const { buffer } = buildSyntheticCopc({
+      center: [0, 0, 0], halfsize: 128,
+      nodes: [{ key: [0, 0, 0, 0], pointCount: 1000 }, { key: [1, 1, 0, 0], pointCount: 400 }],
+    });
+    const reads = new Map<number, number>();
+    let opened = false;
+    const fetchImpl = (async (_url: string, init: RequestInit = {}) => {
+      const sent = new Headers(init.headers);
+      const [from, to] = (sent.get('range') ?? 'bytes=0-0').slice(6).split('-').map(Number) as [number, number];
+      const n = (reads.get(from) ?? 0) + 1;
+      if (opened) reads.set(from, n);
+      const name = names[opened ? serverOf(n) : 0];
+      if (init.method === 'HEAD') return new Response(null, { headers: { 'accept-ranges': 'bytes', 'content-length': String(buffer.byteLength), ...name } });
+      const asked = sent.get('if-match');
+      if (asked !== null && asked !== name.etag) return new Response(null, { status: 412 });
+      return new Response(buffer.slice(from, to + 1), { status: 206, headers: { 'content-range': `bytes ${from}-${to}/${buffer.byteLength}`, ...name } });
+    }) as unknown as typeof fetch;
+    const cloud = await StreamingPointCloud.open(new HttpRangeSource('https://h.example/p.copc.laz', { fetchImpl }), 'p.copc.laz');
+    opened = true;
+    return { cloud, reads };
+  }
+
+  it.each(Object.entries(NAMES))('%s: a tile loads once the server that was opened answers', async (_what, names) => {
+    const { cloud, reads } = await balanced(names, (n) => (n < 3 ? 1 : 0));
+    const d = drive(cloud, instant as never);
+    await d.run(12_000);
+    expect(cloud.counts()).toMatchObject({ resident: 2, error: 0 });
+    expect([d.scheduler.exhaustedNodeCount, d.scheduler.sourceChanged, ...reads.values()]).toEqual([0, false, 3, 3]);
+  });
+
+  it.each(Object.entries(NAMES))('%s: control, bytes of the other version are never drawn', async (_what, names) => {
+    const { cloud, reads } = await balanced(names, () => 1);
+    const d = drive(cloud, instant as never);
+    await d.run(12_000);
+    expect(cloud.counts()).toMatchObject({ resident: 0, error: 2 });
+    expect([d.scheduler.exhaustedNodeCount, d.scheduler.sourceChanged, ...reads.values()]).toEqual([2, true, 4, 4]);
   });
 });
 
@@ -270,7 +340,7 @@ it('a COPC page that contradicts the nodes already read stays missing, and the o
   down = false;
   for (let retry = 0; retry < 2; retry++) {
     await cloud.retryHierarchyPages();
-    expect(cloud.hierarchyPageGaps()).toEqual({ missing: 1, retrying: 0 });
+    expect(cloud.hierarchyPageGaps()).toEqual({ missing: 1, retrying: 0, final: 1 });
     expect([...cloud.octree.store.iterate()].map((n) => n.record.id).sort()).toEqual(['0-0-0-0', '1-1-0-0', '1-1-1-0', '2-2-0-0']);
     expect(cloud.octree.errors.filter((e) => e.includes('HIERARCHY_CONFLICT'))).toHaveLength(1);
     expect(cloud.octree.isComplete).toBe(false);
@@ -347,7 +417,7 @@ it('an EPT file that contradicts the nodes already read stays missing, and the o
   down = false;
   for (let retry = 0; retry < 2; retry++) {
     await cloud.retryHierarchyPages();
-    expect(cloud.hierarchyPageGaps()).toEqual({ missing: 1, retrying: 0 });
+    expect(cloud.hierarchyPageGaps()).toEqual({ missing: 1, retrying: 0, final: 1 });
     expect(cloud.octree.errors).toHaveLength(1);
     expect(cloud.octree.store.get('0-0-0-0')!.childIds.slice().sort()).toEqual(['1-0-1-0', '1-1-0-0']);
   }
@@ -362,4 +432,58 @@ it('a tileset with an external tileset.json that does not load is refused, so no
     fetchTilesetJson: () => Promise.reject(new Error('network down')),
     fetchSubtreeBytes: async () => new ArrayBuffer(0),
   })).rejects.toThrow('network down');
+});
+
+describe('a Draco tile that stopped its decode worker', () => {
+  /** A tileset of one Draco tile whose first `deaths` workers die on it. */
+  async function dracoTile(deaths: number) {
+    const positions = Float32Array.from(gridPoints(4, 5).flat());
+    const count = positions.length / 3;
+    const body = new Uint8Array(dracoPntsTile(await encodePntsDraco({ positions }), count));
+    let started = 0;
+    const startWorker = (): PntsDracoWorker => {
+      const dies = ++started <= deaths;
+      let crash: PntsDracoWorker['crash'] = null;
+      return {
+        get crash() { return crash; },
+        decode: async (job) => {
+          if (!dies) return decodePntsDracoInThread(job);
+          crash = { started: true, tileId: job.tileId ?? null };
+          structuredClone(job.buffer, { transfer: [job.buffer as ArrayBuffer] });
+          throw new Error('the worker stopped');
+        },
+        dispose: () => {},
+      };
+    };
+    const t = await pntsTile((_n, b) => b, body, new PntsChunkDecoder({ dracoWorker: startWorker }));
+    return { ...drive(t.cloud, t.decoder), cloud: t.cloud, started: () => started };
+  }
+
+  it('is counted missing, and loads in a new worker after a retry', async () => {
+    const d = await dracoTile(1);
+    await d.run(12_000);
+    expect(d.started()).toBe(1);
+    expect(d.scheduler.exhaustedNodeCount).toBe(1);
+    d.scheduler.retryFailed();
+    // The second try runs the real decoder, whose time the driven clock does not count.
+    await expect.poll(async () => {
+      await d.run(250);
+      return d.cloud.counts().resident;
+    }, { timeout: 4_000 }).toBe(1);
+    expect(d.started()).toBe(2);
+    expect(d.cloud.counts()).toMatchObject({ resident: 1, error: 0 });
+    expect(d.scheduler.exhaustedNodeCount).toBe(0);
+  });
+
+  it('stays missing after it stopped a second one, with no third started for it', async () => {
+    const d = await dracoTile(9);
+    await d.run(12_000);
+    for (let i = 0; i < 2; i++) {
+      d.scheduler.retryFailed();
+      await d.run(12_000);
+    }
+    expect(d.started()).toBe(2);
+    expect(d.cloud.counts()).toMatchObject({ resident: 0, error: 1 });
+    expect(d.scheduler.exhaustedNodeCount).toBe(1);
+  });
 });

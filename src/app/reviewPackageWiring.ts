@@ -11,48 +11,60 @@
  * which keeps its own source checks.
  */
 import type { Viewer } from '../render/Viewer';
+import type { StreamingPointCloud } from '../render/streaming/StreamingPointCloud';
 import type { SessionSourceDeps } from './projectFrame';
 import { sha256Hex, type HeldDifference } from './comparePair';
 import type { ReportFinding } from '../render/measure/reportManifest';
 import type { ReviewMeasurement } from '../review/packageManifest';
-import { assembleReviewPackage, IMAGE_LAYER_PACKAGE_MAX_BYTES, type AssembleSource } from '../review/assemblePackage';
+import { assembleReviewPackage, IMAGE_LAYER_PACKAGE_MAX_BYTES, type AssembleSource, type ReplayInputs } from '../review/assemblePackage';
 import { buildReviewPackage, formatOneCopy } from '../review/buildPackage';
 import { readAnalysisRecord, type AnalysisRecord } from '../review/analysisRecords';
 import { openReviewPackage, ReviewPackageError, type OpenedReviewPackage } from '../review/openPackage';
 import { buildComparisonSection, parseComparisonSummary, type ComparisonSummary } from '../review/packageComparison';
 import { parseSession } from '../io/session';
+import { sessionHoldings, type SessionHoldings } from '../review/packageContents';
+import { heldViewLayers } from '../io/sessionFrame';
 import { cloudFileOf, markSourceDigestSettled } from '../io/sourceFiles';
 import { archiveNameOf } from '../io/archiveSource';
+import { packageCopyLine, packageCopyTexts, unsavedCopyParent } from './memoryCopies';
 import { wholeFileSha256, onDigestProgress } from '../export/exportDigests';
 import { triggerDownload } from '../io/download';
 import { imageThumbnail } from '../model/annotationAttachments';
 import { openReviewPackageDialog } from '../ui/reviewPackageDialog';
 import { spanDays, type ScanTime } from '../terrain/change/acquisitionOrder';
-import { createReviewPanel, type PanelAnalysisRecord, type ReviewPanel } from '../ui/reviewPanel';
+import { createReviewPanel, type PanelAnalysisRecord, type ReplayCheckName, type ReplayStatus, type ReviewPanel } from '../ui/reviewPanel';
 import { openAttachmentBlob } from '../ui/attachmentViewer';
 import { REVIEW_PACKAGE_EXTENSION } from '../io/sessionFile';
-import { withoutSceneMarks } from './packagePictureHold';
+import { withoutFlightPath, withoutSceneMarks } from './packagePictureHold';
 import { heldCheckpointComparison } from './heldCheckpointComparison';
 import { checkpointSummaryOffer } from './checkpointSummaryRecord';
 import { terrainFindingOffers } from './terrainFindingRecord';
 import { heldZoneSummary } from './heldZoneSummary';
 import { zoneSummaryOffer } from './zoneSummaryRecord';
 import { showSidePanel } from './sidePanelRoom';
+import { heldSessionWork, keepSessionFiles, sessionAwaitsScan } from './pendingSessionRestore';
+import { loadAreaReceiptCheck, loadPackageReplay, loadReplayInputsOffer } from '../lazyChunks';
+import { chunkFailureText, classifyLoadError } from './staleChunkReload';
+import type { AnalyseContoursResult } from '../terrain/contour/analyseContours';
 
 export interface ReviewShell {
   readonly viewer: Viewer;
   readonly stableIdFor: (viewerId: string) => string | null;
   readonly sourceIdentity?: SessionSourceDeps;
-  /** The active session as .olvsession JSON, or why it cannot be saved. */
-  readonly sessionJson: () => Promise<string | { readonly refused: string }>;
+  /** The active session as .olvsession JSON, or why it cannot be saved. `leftOut` gets one sentence for each thing the session could not hold. */
+  readonly sessionJson: (leftOut: (sentence: string) => void) => Promise<string | { readonly refused: string }>;
   /** The scan report as a PDF, handed to `deliver`; the sections that failed. */
   readonly report: (deliver: (blob: Blob, fileName: string) => void) => Promise<readonly string[]>;
   /** One measurement's figure as the report states it, or none. */
   readonly measurementFigure: (measurementId: string) => Promise<readonly ReportFinding[]>;
   readonly heldComparison: () => HeldDifference | null;
+  /** The terrain result on screen, or null. */
+  readonly terrainResult?: () => AnalyseContoursResult | null;
   readonly handleFile: (file: File) => Promise<unknown>;
   readonly importSession: (file: File) => Promise<boolean>;
   readonly applyView: (index: number) => void;
+  /** The place in the saved-view list of the view read from place `index` of a session file, or -1. */
+  readonly savedViewFrom: (file: File, index: number) => number;
   /** The image layers: those held, bottom first, and opening one at a given opacity. */
   readonly imageLayer?: {
     readonly held: () => Promise<ReadonlyArray<{ readonly file: File; readonly opacity: number }>>;
@@ -87,6 +99,17 @@ const fileStem = (name: string): string => name.replace(/[^\p{L}\p{N}._-]+/gu, '
 function archiveField(file: File | undefined): { archive?: string } {
   const archive = archiveNameOf(file);
   return archive ? { archive } : {};
+}
+
+/** Why the view read from place `index` of `file` cannot be opened. */
+function viewNotOpened(title: string, file: File | null, index: number): string {
+  const held = heldSessionWork();
+  const waiting = held?.views?.find((v) => v.view.importedFrom?.some((o) => o.file === file && o.index === index));
+  const names = waiting ? [...new Set(heldViewLayers(waiting).flatMap((id) => held!.layers.find((l) => l.layerId === id)?.sourceName ?? []))].map((n) => `“${n}”`) : [];
+  const why = names.length > 0
+    ? `It waits for ${names.join(' and ')}${names.length === 1 ? ', which' : ': one of them'} is not open or matches more than one open scan.`
+    : 'It is not in the list of saved views.';
+  return `The saved view “${title}” was not opened. ${why}`;
 }
 
 /** Every open scan as a package source. */
@@ -143,9 +166,30 @@ function toMeasurement(f: ReportFinding | undefined): ReviewMeasurement | null {
 
 const bytesOf = async (b: Blob): Promise<Uint8Array> => new Uint8Array(await b.arrayBuffer());
 
+/** The replay inputs of the area terrain on screen, or null when there is no such terrain. */
+async function areaReplayOffer(shell: ReviewShell, sources: readonly AssembleSource[], sourceIdOf: (layerId: string | null) => string | null) {
+  const result = shell.terrainResult?.() ?? null;
+  if (!result?.drawnArea) return null;
+  const { replayInputsOffer } = await loadReplayInputsOffer();
+  const scan = (shell.viewer.streamingCloud ?? null) as StreamingPointCloud | null;
+  const listed = sources.find((s) => scan !== null && s.id === sourceIdOf(scan.id));
+  const offer = replayInputsOffer(
+    result,
+    scan && listed ? { id: listed.id, headFingerprint: scan.source?.sourceDigest ?? null, sha256: listed.sha256, ...(listed.sha256Note ? { sha256Note: listed.sha256Note } : {}) } : null,
+    `OpenLiDARViewer ${__BUILD_IDENTITY__.version}`,
+  );
+  return offer && { ...offer, current: () => shell.terrainResult?.() === result && shell.viewer.streamingCloud === scan };
+}
+
+const TERRAIN_CHANGED = 'the terrain on screen changed';
+
+/** What a read of the replay points gave: the inputs, or why there are none. */
+type ReplayRead = { readonly inputs: ReplayInputs } | { readonly why: string };
+
 /** Create: choose, build, preview. */
 export async function createReviewPackage(shell: ReviewShell): Promise<void> {
-  const json = await shell.sessionJson();
+  const sessionLeftOut: string[] = [];
+  const json = await shell.sessionJson((sentence) => { sessionLeftOut.push(sentence); });
   if (typeof json !== 'string') {
     shell.toast(json.refused);
     return;
@@ -169,18 +213,41 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
   const heldZone = heldZoneSummary();
   const zone = heldZone ? zoneSummaryOffer(heldZone, sourceIdOf(heldZone.layerId)) : null;
   const remoteImages = (await shell.imageLayer?.remote?.().catch(() => [])) ?? [];
+  const replayOffer = await areaReplayOffer(shell, sources, sourceIdOf).catch((e: unknown) => {
+    // The rest of the package can still be made.
+    shell.toast(`The terrain replay inputs cannot be offered: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  });
   const terrainFindings = new Map(terrainFindingOffers(session.annotations, sources.map((s) => s.id)).map((o) => [o.findingId, o]));
+  const replayRead: { last: ReplayRead | null } = { last: null };
+  /** Reads the points while the dialog is open, so the author can stop it. A stopped read leaves nothing. */
+  const readReplay = async (signal: AbortSignal): Promise<void> => {
+    replayRead.last = null;
+    let got: ReplayRead;
+    try {
+      // A terrain replaced before or during the read is not the one the author ticked.
+      got = replayOffer!.current() ? { inputs: await replayOffer!.inputs(signal) } : { why: TERRAIN_CHANGED };
+    } catch (e) {
+      got = { why: e instanceof Error ? e.message : String(e) };
+    }
+    if (!signal.aborted) replayRead.last = got;
+  };
+  const inMemory = new Set(shell.viewer.clouds().filter((id) => unsavedCopyParent(shell.viewer.getCloud(id)) !== null).map((id) => shell.stableIdFor(id) ?? id));
   const choices = await openReviewPackageDialog({
     ...(checkpoints ? { checkpointSummary: { unavailable: checkpoints.unavailable, strata: checkpoints.strata, lines: checkpoints.lines } } : {}),
     ...(zone ? { zoneSummary: { name: heldZone!.name, unavailable: zone.unavailable, lines: zone.lines } } : {}),
+    ...(replayOffer ? { replayInputs: { unavailable: replayOffer.unavailable, rows: replayOffer.rows, bytes: replayOffer.bytes, lines: replayOffer.lines, read: readReplay } } : {}),
     ...(remoteImages.length > 0 ? { remoteImages } : {}),
     ...(heldImages.length > 0 ? { imageLayers: heldImages.map((h) => ({ name: h.file.name, bytes: h.file.size })) } : {}),
     title: sources[0]?.name ? `Review of ${sources[0].name}` : 'Review package',
     findings: session.annotations.map((a) => ({ id: a.id, title: a.title, hasCamera: !!a.cameraState, ...(a.note ? { hasNote: true } : {}), ...(a.attachments?.length ? { attachments: { count: a.attachments.length, bytes: a.attachments.reduce((n, x) => n + x.bytes, 0) } } : {}), ...(terrainFindings.has(a.id) ? { terrainRecord: terrainFindings.get(a.id)! } : {}) })),
     viewNames: session.views.map((v) => v.name),
+    sessionHolds: sessionHoldings(session),
+    ...(sessionLeftOut.length > 0 ? { sessionLeftOut } : {}),
     scans: sources.map((s) => ({
       name: s.name,
       bytes: s.file?.size ?? null,
+      ...(inMemory.has(s.id) ? { note: packageCopyLine(s.name, !!s.file && !!s.sha256) } : {}),
       unavailable: !s.file ? 'Not opened from a local file.' : !s.sha256 ? `No whole-file SHA-256 (${s.sha256Note ?? 'not computed'}).` : null,
     })),
     ...(heldPair
@@ -196,7 +263,7 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
 
   shell.setBusy('Making the review package…');
   try {
-    const notes: string[] = [];
+    const notes: string[] = [...sessionLeftOut];
     let report: { name: string; bytes: Uint8Array } | null = null;
     if (choices.includeReport) {
       let pdf: { blob: Blob; name: string } | null = null;
@@ -207,7 +274,11 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
     }
     let overview: Uint8Array | null = null;
     if (choices.includeOverview) {
-      const { value: png, leftOut } = await withoutSceneMarks(() => shell.viewer.snapshot({ annotations: true, measurements: true, colorbar: true }).catch(() => null));
+      // The markers of the ticked findings, numbered as in the packaged session.
+      const ticked = new Set(choices.findings.map((f) => f.id));
+      const annotations = session.annotations.filter((a) => ticked.has(a.id)).map((a) => a.id);
+      const take = () => withoutSceneMarks(() => shell.viewer.snapshot({ annotations, measurements: true, colorbar: true }).catch(() => null));
+      const { value: png, leftOut } = await (choices.leaveOutFlightPath ? withoutFlightPath(take) : take());
       notes.push(...leftOut);
       const jpeg = png ? await imageThumbnail(png, 1600) : null;
       if (jpeg) overview = await bytesOf(jpeg);
@@ -250,6 +321,12 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
       else notes.push('The zone summary is left out: the scan or the terrain on screen changed, or another boundary was analysed.');
     }
     for (const f of choices.findings) if (f.terrainRecord) analysis.push(terrainFindings.get(f.id)!.record());
+    let replay: ReplayInputs | null = null;
+    if (choices.replayInputs && replayOffer?.unavailable === null) {
+      const read = replayRead.last;
+      if (read && 'inputs' in read && replayOffer.current()) replay = read.inputs;
+      else notes.push(`The terrain replay inputs are left out: ${read && 'why' in read ? read.why : TERRAIN_CHANGED}.`);
+    }
     const id = __BUILD_IDENTITY__;
     const assembled = await assembleReviewPackage({
       title: choices.title,
@@ -261,6 +338,8 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
       sources,
       includeScans: choices.includeScans,
       includeOtherViews: choices.includeOtherViews,
+      ...(choices.leaveOutJobDetails ? { leaveOutJobDetails: true } : {}),
+      ...(choices.leaveOutFlightPath ? { leaveOutFlightPath: true } : {}),
       report,
       overview,
       attachmentBlob: (ref) => shell.viewer.annotate.attachments.get(ref),
@@ -268,12 +347,14 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
       ...(comparison ? { comparison } : {}),
       ...(imageLayers.length > 0 ? { imageLayers } : {}),
       ...(analysis.length > 0 ? { analysis } : {}),
+      ...(replay ? { replay } : {}),
     });
     const built = await buildReviewPackage(assembled.input);
     const fileName = `${fileStem(choices.title)}${REVIEW_PACKAGE_EXTENSION}`;
     const opened = await openReviewPackage(built.blob, fileName);
-    const copy = assembled.input.analysisRecords ? formatOneCopy(assembled.input) : null;
+    const copy = assembled.input.analysisRecords || assembled.input.replay ? formatOneCopy(assembled.input) : null;
     await showPanel(shell, opened, 'preview', [...assembled.notes, ...notes], {
+      sessionHolds: assembled.sessionHolds,
       download: () => triggerDownload(built.blob, fileName),
       ...(copy
         ? {
@@ -309,13 +390,14 @@ export async function openReviewPackageFile(file: File, shell: ReviewShell): Pro
   await showPanel(shell, opened, 'review', [], {});
 }
 
-/** The files the author can save from the preview. The signal aborts when the panel closes. */
+/** What only the author's preview has. The signal aborts when the panel closes. */
 interface PreviewSaves {
+  readonly sessionHolds?: SessionHoldings;
   readonly download?: () => void;
   readonly formatOne?: { readonly omitted: readonly string[]; readonly download: (signal: AbortSignal) => void };
 }
 
-async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'preview' | 'review', notes: readonly string[], { download, formatOne }: PreviewSaves): Promise<void> {
+async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'preview' | 'review', notes: readonly string[], { sessionHolds, download, formatOne }: PreviewSaves): Promise<void> {
   closePanel();
   const m = pkg.manifest;
   const abort = new AbortController();
@@ -326,6 +408,8 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
   const readFailure = new Map<string, { reason: 'digest' | 'damaged' | 'missing'; message: string }>();
   const cache = new Map<string, Uint8Array>();
   let cachedBytes = 0;
+  // From the packaged session: the scans that were copies held only in memory.
+  let unsavedCopies = new Map<string, string>();
   for (const a of m.artifacts) {
     if (a.type === 'source') continue;
     if (abort.signal.aborted) return;
@@ -338,6 +422,13 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     else if (r.bytes.byteLength <= REVIEW_PANEL_CACHE.maxEntryBytes && cachedBytes + r.bytes.byteLength <= REVIEW_PANEL_CACHE.maxTotalBytes) {
       cache.set(a.path, r.bytes);
       cachedBytes += r.bytes.byteLength;
+    }
+    if (r.ok && a.path === m.session) {
+      try {
+        unsavedCopies = packageCopyTexts(parseSession(new TextDecoder().decode(r.bytes)), m.sources, mode);
+      } catch {
+        // Restore findings says why a session cannot be read.
+      }
     }
   }
   if (abort.signal.aborted) return;
@@ -387,6 +478,8 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     analysis.push(r.ok ? { entry, record: r.record, problem: null } : { entry, record: null, problem: r.message });
   }
 
+  // One file for every restore, so a view keeps its place in it (`savedViewFrom`).
+  let sessionFile: File | null = null;
   let restored = false;
   let restoring: Promise<void> | null = null;
   const restore = (): Promise<void> => (restoring ??= restoreOnce().finally(() => { restoring = null; }));
@@ -402,9 +495,11 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     }
     if (abort.signal.aborted) return;
     view?.setRestore('restoring');
-    const ok = await shell.importSession(new File([bytes as BlobPart], `${fileStem(m.title)}.olvsession`, { type: 'application/json' })).catch(() => false);
+    sessionFile ??= new File([bytes as BlobPart], `${fileStem(m.title)}.olvsession`, { type: 'application/json' });
+    const ok = await shell.importSession(sessionFile).catch(() => false);
     // From here the findings are in the viewer, so their attachments are stored even if this panel closes.
-    if (!ok) {
+    const waits = !ok && sessionAwaitsScan(sessionFile);
+    if (!ok && !waits) {
       if (abort.signal.aborted) return;
       view?.setRestore('failed', 'The findings were not restored. The message on screen says why.');
       return;
@@ -417,21 +512,34 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
       session = null;
     }
     const store = shell.viewer.annotate.attachments;
+    const files: Array<() => void> = [];
     for (const a of session?.annotations ?? []) {
       for (const ref of a.attachments ?? []) {
         const art = m.artifacts.find((x) => x.type === 'attachment' && x.sha256 === ref.sha256);
         const b = art ? await read(art.path) : null;
         if (!b) continue;
-        try {
-          store.put(ref, new Blob([b as BlobPart], { type: ref.mediaType }));
-        } catch {
-          // An attachment whose recorded size or type disagrees stays unavailable; the finding still restores.
-        }
+        files.push(() => {
+          try {
+            store.put(ref, new Blob([b as BlobPart], { type: ref.mediaType }));
+          } catch {
+            // An attachment whose recorded size or type disagrees stays unavailable; the finding still restores.
+          }
+        });
       }
     }
+    const putFiles = (): void => { for (const put of files) put(); };
+    if (waits && sessionAwaitsScan(sessionFile)) {
+      // Refused on the open scan and kept for its own: the files go in with the findings.
+      keepSessionFiles(sessionFile, putFiles);
+      if (!abort.signal.aborted) view?.setRestore('failed', 'The findings were not restored. The message on screen says why.');
+      return;
+    }
+    putFiles();
     restored = true;
     if (abort.signal.aborted) return;
     view?.setRestore('restored');
+    // A scan opened outside this panel, or a remote one, gets the image with the findings.
+    if (shell.viewer.streamingCloud || shell.viewer.clouds().length > 0) await showImageLayer();
   };
 
   const checkAndOpen = async (sourceId: string, file: File): Promise<void> => {
@@ -441,6 +549,7 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     if (abort.signal.aborted) return;
     if (!want) {
       await shell.handleFile(file);
+      if (restored && (shell.viewer.streamingCloud || shell.viewer.clouds().length > 0)) await showImageLayer();
       view?.setSource(sourceId, { kind: 'unchecked', reason: `the package records no whole-file SHA-256 for ${s.name}.` });
       return;
     }
@@ -501,6 +610,40 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     }
   };
 
+  /** Repeat the packaged receipt on the scan that is open. */
+  const replayOnScan = async (signal: AbortSignal): Promise<ReplayStatus> => {
+    const [{ checkReceiptText }, { replayOutcome }] = await Promise.all([loadAreaReceiptCheck(), loadPackageReplay()]);
+    const receipt = await read(m.replay!.receipt);
+    if (!receipt) return { kind: 'stopped', message: 'The packaged receipt could not be read.' };
+    const r = await checkReceiptText(new TextDecoder().decode(receipt), shell.viewer, signal);
+    switch (r.kind) {
+      case 'cancelled': return r;
+      case 'stopped': return { kind: 'stopped', message: 'The open scan changed.' };
+      case 'done': return replayOutcome(r);
+      default: return { kind: 'stopped', message: r.message };
+    }
+  };
+  /** Compute the packaged terrain from the packaged points. */
+  const replayOnPoints = async (signal: AbortSignal): Promise<ReplayStatus> => {
+    const { replayPackagedTerrain, replayOutcome } = await loadPackageReplay();
+    const r = await replayPackagedTerrain({ manifest: m, read, signal });
+    return r.kind === 'done' ? replayOutcome(r) : r;
+  };
+  let replaying: AbortController | null = null;
+  const runReplay = async (check: ReplayCheckName): Promise<void> => {
+    if (replaying || abort.signal.aborted) return;
+    const run = new AbortController();
+    replaying = run;
+    const end = (): void => run.abort();
+    abort.signal.addEventListener('abort', end, { once: true });
+    view?.setReplay(check, { kind: 'running' });
+    const status = await (check === 'terrain' ? replayOnPoints : replayOnScan)(run.signal)
+      .catch((e: unknown): ReplayStatus => ({ kind: 'stopped', message: classifyLoadError(e) === 'stale-chunk' ? chunkFailureText('The terrain replay') : e instanceof Error ? e.message : String(e) }));
+    abort.signal.removeEventListener('abort', end);
+    replaying = null;
+    if (!abort.signal.aborted) view?.setReplay(check, run.signal.aborted ? { kind: 'cancelled' } : status);
+  };
+
   const urls: string[] = [];
   panel = createReviewPanel({
     manifest: m,
@@ -508,8 +651,11 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     mode,
     failedFiles,
     notes,
+    ...(sessionHolds ? { sessionHolds } : {}),
     comparison,
     ...(analysis.length > 0 ? { analysis } : {}),
+    ...(unsavedCopies.size > 0 ? { unsavedCopies } : {}),
+    ...(m.replay ? { replay: { run: (check: ReplayCheckName) => void runReplay(check), cancel: () => replaying?.abort() } } : {}),
     ...(formatOne ? { formatOne: { omitted: formatOne.omitted, download: () => formatOne.download(abort.signal) } } : {}),
     imageUrl: async (path) => {
       const b = await read(path);
@@ -546,7 +692,10 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     openSavedView: (viewId, findingId) => {
       const v = m.views.find((x) => x.id === viewId);
       if (!v || v.sessionView === null) return;
-      shell.applyView(v.sessionView);
+      // Views can wait for a scan, move in the list or be deleted, so the packaged place is not the place in the list.
+      const at = sessionFile ? shell.savedViewFrom(sessionFile, v.sessionView) : -1;
+      if (at < 0) shell.toast(viewNotOpened(v.title, sessionFile, v.sessionView));
+      else shell.applyView(at);
       if (findingId) shell.viewer.annotate.select(findingId);
     },
     ...(download ? { download } : {}),

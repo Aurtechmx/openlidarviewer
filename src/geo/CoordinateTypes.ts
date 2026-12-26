@@ -13,6 +13,7 @@
 
 import type { CrsInfo, CrsLinearUnit } from '../io/crs';
 import { LOCAL_UNIT_NAMES } from './CrsOverrideStore';
+import type { MercatorScaleVerdict } from './mercatorScale';
 import { UNIT_FACTORS } from '../units/units';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -185,6 +186,8 @@ export interface ResolvedCrs {
   readonly linearUnitByFactor?: true;
   /** See `CrsInfo.linearUnitNote`: why the horizontal unit reads as it does, or why it is withheld. */
   readonly linearUnitNote?: string;
+  /** See `CrsInfo.mercatorScale`: the scale of a Mercator grid at the scan. */
+  readonly mercatorScale?: MercatorScaleVerdict;
   /** With source `format-specification`: the format whose specification gives the metres. */
   readonly formatSpecification?: MetreFormatSpecification;
   /** With source `column-names`: the x, y and z column names that state the unit. */
@@ -193,6 +196,9 @@ export interface ResolvedCrs {
 
 /** The formats whose specification gives coordinates in metres. */
 type MetreFormatSpecification = 'glTF' | 'E57';
+
+/** Shown, without its full stop, for a file whose header records were not all read. */
+export const CRS_RECORDS_NOT_READ = "The source file's header counts more records than could be read, so a coordinate system record may be missing unless that count is too high";
 
 /**
  * The CRS of a glTF/GLB or E57 file that declares none: local coordinates in
@@ -334,7 +340,7 @@ export function resolvedFromCrsInfo(
   // A unit a format specification gives is stated, not read from the file,
   // and a writer can break the specification: medium, not high.
   let confidence: CrsConfidence;
-  if (info.formatSpecification || info.unitColumns) {
+  if (info.formatSpecification || info.unitColumns || info.source === 'text-header') {
     confidence = 'medium';
   } else if (typeof info.epsg === 'number' && info.wkt) {
     confidence = 'high';
@@ -351,6 +357,7 @@ export function resolvedFromCrsInfo(
     linearUnitToMetres: info.linearUnitToMetres,
     ...(info.linearUnitByFactor ? { linearUnitByFactor: true as const } : {}),
     ...(info.linearUnitNote ? { linearUnitNote: info.linearUnitNote } : {}),
+    ...(info.mercatorScale ? { mercatorScale: info.mercatorScale } : {}),
     // A LAS CRS read from an EVLR is labelled as such, not as a header VLR,
     // and a catalogue assertion as the catalogue's, not the file's. An E57
     // declaration and a point list comment are named as such, not as a VLR.
@@ -373,8 +380,8 @@ export function resolvedFromCrsInfo(
     horizontalDatum: info.horizontalDatum,
     // A frame a format specification states is not a named frame: two phone
     // scans in it are not thereby in one frame.
-    // Nor is a unit the column names state.
-    ...(info.localFrame && !info.formatSpecification && !info.unitColumns ? { localFrameName: info.name } : {}),
+    // Nor is a unit the column names or a point list header state.
+    ...(info.localFrame && !info.formatSpecification && !info.unitColumns && info.source !== 'text-header' ? { localFrameName: info.name } : {}),
     ...(info.formatSpecification ? { formatSpecification: info.formatSpecification } : {}),
     ...(info.unitColumns ? { unitColumns: info.unitColumns } : {}),
   };

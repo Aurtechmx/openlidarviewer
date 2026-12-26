@@ -280,8 +280,9 @@ function boxOutsideFrame(c: CalloutPlacement, frame: SheetFrame): boolean {
  */
 export function crsDisplayLabel(crs: string | null | undefined): string | null {
   if (crs == null || crs.trim() === '') return null;
-  const m = /^\s*(EPSG:\d+)\s*[-–—]\s*(.+?)\s*$/.exec(crs);
-  if (!m) return crs.trim();
+  const text = crs.trim();
+  const m = /^(EPSG:\d+)\s*[-–—]\s*(\S.*)$/.exec(text);
+  if (!m) return text;
   const code = m[1];
   const name = m[2];
   return name.includes(code) ? name : `${name} (${code})`;
@@ -537,6 +538,8 @@ export interface RoundBandRequest {
    * frame. A sheet that sets it left-aligned at the frame needs only 1.
    */
   readonly startClearColumns?: number;
+  /** Least clear width before the end figure, points: its inset, its own width and half a round figure. */
+  readonly endClearWpt?: number;
 }
 
 export interface RoundBandLayout extends StationBandLayout {
@@ -573,7 +576,7 @@ export function buildRoundChainageBand(req: RoundBandRequest): RoundBandLayout {
   for (let n = 0; n * interval < lenD - 1e-9 && n < 10_000; n++) chainages.push((n * interval) / k);
   // The end figures are set inward from the frame edges, so the round
   // stations beside them need a column and a half of clear width.
-  const endClear = req.columnWpt * 1.5;
+  const endClear = Math.max(req.columnWpt * 1.5, req.endClearWpt ?? 0);
   const roundCount = chainages.length;
   while (
     chainages.length > 1 &&

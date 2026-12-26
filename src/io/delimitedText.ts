@@ -31,6 +31,38 @@ export function splitCsv(line: string, sep: ',' | ';' = ','): string[] {
   return out;
 }
 
+/** A number written with digits only. */
+export const WHOLE = /^[-+]?\d+$/;
+/** What follows a decimal comma: digits, with a unit, an exponent or a remark behind them or not (`75`, `75 m`). */
+export const DECIMALS = /^\d+(?![\d.])/;
+
+/**
+ * Whether two fields side by side in a comma-separated line can be one number: with
+ * a decimal comma (`100,75`), or with a thousands separator, up to three digits and
+ * then three (`1,250.5`).
+ */
+export const mayBeOneNumber = (a: string, b: string): boolean =>
+  WHOLE.test(a) && (DECIMALS.test(b) || (/^[-+]?\d{1,3}$/.test(a) && /^\d{3}\.\d*$/.test(b)));
+
+/** Whether any two fields side by side in a comma-separated line can be one number. */
+export const holdsSplitNumber = (fields: readonly string[]): boolean =>
+  fields.some((f, i) => i > 0 && mayBeOneNumber(fields[i - 1]!, f));
+
+/** The number of fields up to the last one that is not empty. */
+export function filledCount(fields: readonly string[]): number {
+  return fields.findLastIndex((f) => f !== '') + 1;
+}
+
+/** Line numbers kept for a message; the count goes on past this. */
+export const LISTED_LINES = 10;
+
+/** The first line numbers of a list, with a count of the rest. */
+export function lineList(lines: readonly number[], total = lines.length): string {
+  const shown = lines.slice(0, LISTED_LINES);
+  const rest = total - shown.length;
+  return rest > 0 ? `${shown.join(', ')} and ${rest.toLocaleString('en-US')} more` : shown.join(', ');
+}
+
 /** Split a whitespace-delimited line into its values. */
 export function splitWhitespace(line: string): string[] {
   return line.split(/\s+/).filter((t) => t.length > 0);

@@ -27,6 +27,7 @@ import { LONLAT_LOCAL_FRAME, LONLAT_NO_CRS } from '../../export/lonLatMapper';
 import type { ExportDigests } from '../../science/exportDigestRecord';
 import { upAxisLine, type AnalysedBasis } from './analysedBasis';
 import type { AnalyseContoursResult } from '../contour/analyseContours';
+import { resolvedVerticalFactor } from './attentionInputs';
 import type { ExportPermitStamp, ExportProvenance } from './exportProvenance';
 import type { PackageAnalysis } from '../contourStudio/contourPackageManifest';
 import type { ScientificExportDecision } from '../../export/exportManifest';
@@ -50,6 +51,7 @@ import { sourceSha256Text } from '../../science/exportDigestRecord';
 import { validationDeliverableJson, contourStudioDeliverableJson } from './contourDeliverableJson';
 import { verticalUnitLabel, horizontalUnitLabel } from '../../units/units';
 import { writeGeoTiff, writeGeoTiffDroppingVerticalConflict, verticalUnitGeoKeyCode, rasterVerticalGeoKeys } from './demGeoTiff';
+import { verticalNameWithGeoid } from './verticalNameWithGeoid';
 import { parseEpsg, verticalCrsReadmeLines, LOCAL_FRAME_REASON, LOCAL_FRAME_STATE } from './demPackage';
 export { localFrameReasonFor } from './demPackage';
 import { outsideReportMask } from '../ground/coverageFootprint';
@@ -90,6 +92,8 @@ export interface DeliverableBuildOptions {
    * unit is never inferred from the horizontal unit.
    */
   readonly verticalUnitToMetres?: number | null;
+  /** The geoid model the source names, when it is not in the vertical datum name. */
+  readonly verticalGeoid?: string | null;
   /** Source frame → WGS 84 lon/lat, for the RFC 7946 contour GeoJSON. */
   readonly toLonLat?: ToLonLat;
   /** Why `toLonLat` is absent, when a reason is known. */
@@ -167,6 +171,8 @@ interface GatheredDeliverable {
   readonly localFrame: boolean;
   /** True when the native GeoJSON carries a crs member (the CRS has an EPSG code). */
   readonly nativeCrsMember: boolean;
+  /** Metres per height unit the scan claims, or null when none is known. */
+  readonly verticalFactor: number | null;
 }
 
 /**
@@ -296,6 +302,10 @@ function gatherDeliverable(
       for (let i = 0; i < shifted.length; i++) if (dtm.coverage[i] !== 0) shifted[i] += oz;
       dtmValues = shifted;
     }
+    // The claimed height unit: the grid's own factor is a placeholder of 1 when no unit is known.
+    const zFactor = resolvedVerticalFactor(result, opts.verticalUnitToMetres);
+    const verticalEpsg = localFrame ? null : (dtm.verticalEpsg ?? parseEpsg(dtm.verticalDatum));
+    const verticalKeys = rasterVerticalGeoKeys(verticalEpsg, verticalUnitGeoKeyCode(zFactor));
     bytes.set(
       'dtm-raster',
       // A vertical CRS code whose own unit contradicts the heights is left
@@ -311,11 +321,13 @@ function gatherDeliverable(
         // NoData is left to the writer: -9999 unless a height equals it.
         epsg: horizontalEpsg,
         isGeographic: opts.isGeographic ?? false,
-        verticalEpsg: localFrame ? null : (dtm.verticalEpsg ?? parseEpsg(dtm.verticalDatum)),
+        verticalEpsg,
         // Same grid, same vertical unit key as the standalone DEM package
         // writes: without 4099 a foot-height raster read as ambiguous between
         // metres and feet depending only on which product emitted it.
-        verticalUnitCode: verticalUnitGeoKeyCode(dtm.verticalUnitToMetres),
+        verticalUnitCode: verticalUnitGeoKeyCode(zFactor),
+        verticalCitation: verticalKeys.status === 'written'
+          ? verticalNameWithGeoid({ verticalEpsg, verticalDatum: dtm.verticalDatum, verticalGeoid: opts.verticalGeoid ?? undefined }, verticalKeys.epsg) : null,
         metadata,
       }),
     );
@@ -422,7 +434,8 @@ function gatherDeliverable(
   }
 
   return { basename, provenance, isAnalytical, hasContours, dtm, horizontalUnit, verticalUnit, supportPct, bytes, geojsonOmission, geojsonCaveat, dxfTwoDReason, localFrame,
-    nativeCrsMember: !localFrame && crsUrn(model?.crs) != null };
+    nativeCrsMember: !localFrame && crsUrn(model?.crs) != null,
+    verticalFactor: resolvedVerticalFactor(result, opts.verticalUnitToMetres) };
 }
 
 /** Basis, readiness and interval for the README and PDF, from the same record as Provenance.json. */
@@ -470,7 +483,7 @@ function manifestFor(g: GatheredDeliverable, opts: DeliverableBuildOptions, pdf:
     },
     // The native GeoJSON of a scan with no CRS or a declared local frame is in
     // the file's own coordinates, not a projected CRS.
-    ...((d) => (d ? { descriptions: { 'contours-native-geojson': d } } : {}))(nativeGeojsonDesc(g.localFrame, g.provenance.crsKnown, opts.lonLatRefusal, g.nativeCrsMember)),
+    ...((d) => (d ? { descriptions: { 'contours-native-geojson': d } } : {}))(nativeGeojsonDesc(g.localFrame, g.provenance.crsKnown, opts.lonLatRefusal, g.nativeCrsMember, opts.isGeographic === true)),
     descriptionNotes: {
       ...(g.geojsonCaveat ? { [g.isAnalytical ? 'contours-analytical-geojson' : 'contours-cartographic-geojson']: g.geojsonCaveat } : {}),
       ...(g.dxfTwoDReason ? { 'contours-cartographic-dxf': `2D: ${g.dxfTwoDReason}, so no elevation is written to Z. Elevations are in the labels.` } : {}),
@@ -490,7 +503,7 @@ function manifestFor(g: GatheredDeliverable, opts: DeliverableBuildOptions, pdf:
     // The same decision the DTM GeoTIFF writer makes from the same inputs.
     verticalCrsLines: g.dtm && g.bytes.has('dtm-raster') && !g.localFrame
       ? verticalCrsReadmeLines(
-          rasterVerticalGeoKeys(g.dtm.verticalEpsg ?? parseEpsg(g.dtm.verticalDatum), verticalUnitGeoKeyCode(g.dtm.verticalUnitToMetres)),
+          rasterVerticalGeoKeys(g.dtm.verticalEpsg ?? parseEpsg(g.dtm.verticalDatum), verticalUnitGeoKeyCode(g.verticalFactor)),
           { files: 'the DTM GeoTIFF', holders: 'The DTM' },
         )
       : [],
@@ -593,6 +606,10 @@ export const NATIVE_GEOJSON_NO_CRS_DESC =
 export const NATIVE_GEOJSON_UNIDENTIFIED_CRS_DESC =
   'The contours in the file\'s own coordinates. The CRS could not be identified, so no crs member is written. Not RFC 7946.';
 
+/** The native GeoJSON on a scan whose own CRS is geographic. */
+export const NATIVE_GEOJSON_GEOGRAPHIC_DESC =
+  'The same lines in the scan\'s own geographic CRS, in degrees, declared with the pre-RFC crs member. Not RFC 7946.';
+
 /** The native GeoJSON on a scan that declares a local frame. */
 export const NATIVE_GEOJSON_LOCAL_FRAME_DESC =
   'The contours in the scan\'s local frame, in the file\'s own coordinates. The frame has no tie to the Earth, so no crs member is written. Not RFC 7946.';
@@ -603,7 +620,7 @@ export const NATIVE_GEOJSON_LOCAL_FRAME_DESC =
  * project frame has its own local-frame description.
  */
 export function nativeGeojsonDesc(
-  localFrame: boolean, crsKnown: boolean, lonLatRefusal: string | undefined, crsMemberWritten = true,
+  localFrame: boolean, crsKnown: boolean, lonLatRefusal: string | undefined, crsMemberWritten = true, geographic = false,
 ): string | null {
   if (localFrame) return null;
   if (lonLatRefusal === LONLAT_LOCAL_FRAME) return NATIVE_GEOJSON_LOCAL_FRAME_DESC;
@@ -611,7 +628,7 @@ export function nativeGeojsonDesc(
   // Another refusal (a CRS the app cannot resolve) does not mean the scan has none.
   // A named CRS with no EPSG code gets no crs member, so the default text would be false.
   if (!crsKnown || !crsMemberWritten) return NATIVE_GEOJSON_UNIDENTIFIED_CRS_DESC;
-  return null;
+  return geographic ? NATIVE_GEOJSON_GEOGRAPHIC_DESC : null;
 }
 
 /** Where the README points for the contours when the lon/lat GeoJSON is left out. */

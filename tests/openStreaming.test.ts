@@ -18,6 +18,10 @@ import type { Viewer } from '../src/render/Viewer';
 import type { RangeSource } from '../src/io/range/RangeSource';
 import { RangeReadError } from '../src/io/range/RangeSource';
 import { EptTimeoutError } from '../src/io/ept/eptTransport';
+import { LoadCancelledError } from '../src/io/loadFile';
+import { ArrayBufferRangeSource } from '../src/io/range/ArrayBufferRangeSource';
+import { StreamingPointCloud } from '../src/render/streaming/StreamingPointCloud';
+import { buildSyntheticCopc } from './fixtures/copc/synthCopc';
 
 const SRC_ROOT = join(import.meta.dirname, '..');
 
@@ -937,5 +941,161 @@ describe('handleRemoteEpt: the code of the binary decode worker', () => {
     const o = await open('?eptBinaryWorker=on', 'binary', true);
     expect(o.loadEptBinaryRoute).toHaveBeenCalledTimes(1);
     expect(o.calls.attachStreamingCloud).not.toHaveBeenCalled();
+  });
+});
+
+describe('a COPC with no readable data never reaches the open scene', () => {
+  const damaged = () => buildSyntheticCopc({ corrupt: 'bad-hierarchy-entry' }).buffer;
+  const signal = () => new AbortController().signal;
+
+  /** Deps that open with the real COPC reader. */
+  function realDeps(over: { priorStreamingCloud: boolean; staticLayers: number }) {
+    const { deps, calls } = makeCopcDeps(over);
+    const replaceGuard = vi.fn(async () => 'none' as const);
+    return {
+      calls, replaceGuard,
+      deps: { ...deps, replaceGuard, loadStreamingPointCloud: (async () => ({ StreamingPointCloud })) as unknown as OpenStreamingDeps['loadStreamingPointCloud'] },
+    };
+  }
+
+  /** Nothing the user has open was asked about, replaced or relabelled. */
+  function expectSceneUntouched({ deps, calls, replaceGuard }: ReturnType<typeof realDeps>): void {
+    expect(replaceGuard).not.toHaveBeenCalled();
+    expect(calls.attachStreamingCloud).not.toHaveBeenCalled();
+    expect(calls.closeStreaming).not.toHaveBeenCalled();
+    expect(calls.clearOpenStaticLayers).not.toHaveBeenCalled();
+    expect(calls.hideEmptyState).not.toHaveBeenCalled();
+    expect(calls.refreshCrs).not.toHaveBeenCalled();
+    expect(calls.refreshProvenance).not.toHaveBeenCalled();
+    expect(deps.bookmarks.clear).not.toHaveBeenCalled();
+    expect(deps.setLastStreamingReportCloud).not.toHaveBeenCalled();
+    expect(deps.setCopcDecoder).not.toHaveBeenCalled();
+    expect(deps.setStreamingBenchmark).not.toHaveBeenCalled();
+    const panel = deps.streamingPanel as unknown as Record<string, ReturnType<typeof vi.fn>>;
+    for (const call of ['setSourceUrl', 'setSummary', 'setColorModes', 'setQuality']) expect(panel[call], call).not.toHaveBeenCalled();
+  }
+
+  it.each([
+    ['a loaded scan', { priorStreamingCloud: false, staticLayers: 1 }],
+    ['a streamed scan', { priorStreamingCloud: true, staticLayers: 0 }],
+  ])('over %s', async (_label, prior) => {
+    const open = realDeps(prior);
+    await expect(openStreamingCopc(new ArrayBufferRangeSource(damaged()), 'bad.copc.laz', signal(), open.deps))
+      .rejects.toThrow(/bad\.copc\.laz declares 100 points.*damaged or incomplete/);
+    expectSceneUntouched(open);
+  });
+
+  it('leaves the panel of an open stream as it was, and shows it when no stream is open', async () => {
+    for (const priorStreamingCloud of [true, false]) {
+      const { deps } = realDeps({ priorStreamingCloud, staticLayers: 0 });
+      await openStreamingCopc(new ArrayBufferRangeSource(damaged()), 'bad.copc.laz', signal(), deps).catch(() => {});
+      expect(deps.streamingPanel.setPhase).toHaveBeenCalledTimes(priorStreamingCloud ? 0 : 1);
+      expect(deps.streamingPanel.show).toHaveBeenCalledTimes(priorStreamingCloud ? 0 : 1);
+    }
+  });
+
+  it('leaves the benchmark of an open stream in place, and sets a new one once a file is attached', async () => {
+    const benchmark = { recordNetworkBytes: vi.fn() };
+    const instrumented = (deps: OpenStreamingDeps): OpenStreamingDeps => ({
+      ...deps,
+      benchmark: true,
+      loadDiagnostics: (async () => ({
+        StreamingBenchmark: function StreamingBenchmark() { return benchmark; },
+        InstrumentedRangeSource: function InstrumentedRangeSource(inner: RangeSource, onBytes: (n: number) => void) {
+          return Object.assign(Object.create(inner) as RangeSource, {
+            readRange: async (at: number, n: number, s?: AbortSignal) => { onBytes(n); return inner.readRange(at, n, s); },
+          });
+        },
+      })) as unknown as OpenStreamingDeps['loadDiagnostics'],
+    });
+    const refused = realDeps({ priorStreamingCloud: true, staticLayers: 0 });
+    await openStreamingCopc(new ArrayBufferRangeSource(damaged()), 'bad.copc.laz', signal(), instrumented(refused.deps)).catch(() => {});
+    expect(benchmark.recordNetworkBytes).toHaveBeenCalled();
+    expectSceneUntouched(refused);
+
+    const opened = realDeps({ priorStreamingCloud: true, staticLayers: 0 });
+    await openStreamingCopc(new ArrayBufferRangeSource(buildSyntheticCopc().buffer), 'good.copc.laz', signal(), instrumented(opened.deps));
+    expect((opened.calls.attachStreamingCloud.mock.calls[0] as unknown[])[4]).toBe(benchmark);
+    expect(opened.deps.setStreamingBenchmark).toHaveBeenCalledWith(benchmark);
+  });
+
+  it('a readable file still replaces the scene (control)', async () => {
+    const { deps, calls, replaceGuard } = realDeps({ priorStreamingCloud: false, staticLayers: 1 });
+    await openStreamingCopc(new ArrayBufferRangeSource(buildSyntheticCopc().buffer), 'good.copc.laz', signal(), deps);
+    expect(replaceGuard).toHaveBeenCalledTimes(1);
+    expect(calls.attachStreamingCloud).toHaveBeenCalledTimes(1);
+    expect(calls.clearOpenStaticLayers).toHaveBeenCalledTimes(1);
+  });
+
+  it('a cancel while the file is read is a cancel, whatever the read threw', async () => {
+    const cancel = new AbortController();
+    const range = new ArrayBufferRangeSource(damaged());
+    const read = range.readRange.bind(range);
+    range.readRange = async (at, n, s) => { cancel.abort(); return read(at, n, s); };
+    const open = realDeps({ priorStreamingCloud: true, staticLayers: 0 });
+    await expect(openStreamingCopc(range, 'bad.copc.laz', cancel.signal, open.deps)).rejects.toBeInstanceOf(LoadCancelledError);
+    expectSceneUntouched(open);
+  });
+});
+
+describe('a candidate that is not attached is closed', () => {
+  const run = async (over: Parameters<typeof makeCopcDeps>[0], outcome: 'none' | 'cancel') => {
+    const { deps, calls } = makeCopcDeps(over);
+    const close = vi.fn(async () => {});
+    const inner = calls.openSpy.getMockImplementation()!;
+    calls.openSpy.mockImplementation(async () => Object.assign((await inner())!, { close }));
+    await openStreamingCopc({ kind: () => 'local-file' } as unknown as RangeSource, 'scan.copc.laz', new AbortController().signal,
+      { ...deps, replaceGuard: async () => outcome }).catch(() => {});
+    return close.mock.calls.length;
+  };
+
+  it('once, when the replace question is cancelled or the attach fails', async () => {
+    expect(await run({}, 'cancel')).toBe(1);
+    expect(await run({ attachRejects: true }, 'none')).toBe(1);
+  });
+
+  it('never, once it is on screen', async () => {
+    expect(await run({}, 'none')).toBe(0);
+  });
+});
+
+describe('handleRemoteEpt: a refused dataset leaves the open stream as it was', () => {
+  async function openEpt(over: { rejects?: boolean; cancelReplace?: boolean; priorStreamingCloud: boolean }) {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}')));
+    const { deps, calls } = makeCopcDeps({ priorStreamingCloud: over.priorStreamingCloud });
+    const close = vi.fn(async () => {});
+    const cloud = { kind: 'ept' as const, name: 'site', dataType: 'binary', close };
+    try {
+      await handleRemoteEpt('https://example.com/ept.json', undefined, {
+        ...deps,
+        replaceGuard: async () => (over.cancelReplace ? 'cancel' : 'none'),
+        loadEpt: (async () => ({
+          validateRemoteEptUrl: (url: string) => ({ ok: true, url }),
+          describeRemoteEptError: (err: Error) => err.message,
+          parseEptMetadata: () => ({ isEpt: true, metadata: { bounds: { conforming: [0, 0, 0, 1, 1, 1] }, dataType: 'binary', schema: [], span: 128 } }),
+          EptStreamingPointCloud: { open: async () => { if (over.rejects) throw new Error('no tile'); return cloud; } },
+          EptChunkDecoder: class {}, EptTimeoutError, eptUrlSearch: () => '', createEptTransport: () => ({}),
+        })) as unknown as OpenStreamingDeps['loadEpt'],
+      }).catch(() => {});
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    return { deps, calls, close };
+  }
+
+  it('does not write on its panel, and shows the panel when no stream is open', async () => {
+    const over = await openEpt({ rejects: true, priorStreamingCloud: true });
+    expect(over.deps.dropZone.setError).toHaveBeenCalledWith('no tile');
+    expect(over.deps.streamingPanel.setPhase).not.toHaveBeenCalled();
+    expect(over.deps.streamingPanel.setSourceUrl).not.toHaveBeenCalled();
+    expect(over.calls.attachStreamingCloud).not.toHaveBeenCalled();
+    const first = await openEpt({ rejects: true, priorStreamingCloud: false });
+    expect(first.deps.streamingPanel.show).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the dataset when the replace question is cancelled', async () => {
+    const { calls, close } = await openEpt({ cancelReplace: true, priorStreamingCloud: true });
+    expect(calls.attachStreamingCloud).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
   });
 });

@@ -9,9 +9,10 @@
  * source produces the same key AND `matchSessionToScan` calls it a strong
  * match.
  *
- * Each source has one live entry under its fingerprint key. Work held for a
- * restore (read at boot, or kept before a Replace) is stored under
- * {@link heldKey}, so the live entry keeps being written beside it.
+ * Each page visit writes its own live entry for a source, under
+ * {@link liveKeyOf}, so tabs on the same scan do not write over each other.
+ * Work kept before a Replace is stored under {@link heldKey}. Entries read at
+ * boot stay under the key they were stored with.
  *
  * Storage is IndexedDB, falling back to localStorage for entries up to
  * {@link LOCAL_STORAGE_MAX_BYTES}. A write refused for its size or the quota
@@ -21,6 +22,7 @@
 import { settle } from '../settle';
 import { canonicalJson } from '../../canonicalHash';
 import type { InspectionSession, ScanMatch, SessionScanSummary } from '../../io/session';
+import type { ViewDisplay } from '../../io/viewDisplay';
 
 /** Largest session JSON the journal keeps. A larger session is skipped with a note. */
 export const MAX_ENTRY_BYTES = 4 * 1024 * 1024;
@@ -29,7 +31,9 @@ export const LOCAL_STORAGE_MAX_BYTES = 512 * 1024;
 /** Entries kept, newest first; older ones are pruned on write. */
 export const MAX_ENTRIES = 5;
 /** Quiet period after the last interaction before a write. */
-export const DEBOUNCE_MS = 3000;
+export const DEBOUNCE_MS = 1000;
+/** Longest wait from the first interaction that asked for a write to that write, however steadily others follow. */
+export const LONGEST_WAIT_MS = 5000;
 /** Entries older than this are deleted on boot and never offered (7 days). */
 export const MAX_ENTRY_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -52,6 +56,44 @@ export interface RecoveryEntry {
   readonly heldWork?: true;
   /** Saved views left out because the entry would pass its size cap. */
   readonly viewsLeftOut?: number;
+  /** The scans the work is on, when it is on another scan than the one of `summary`. */
+  readonly workOn?: readonly string[];
+  /** Name of the flight path shown over the scan, which the entry leaves out. */
+  readonly flightPath?: string;
+  /** Files attached to the annotations. The entry holds their names and not their bytes. */
+  readonly attachedFiles?: number;
+}
+
+/** The parts of an item or a saved view that name the layers it is on. */
+interface StoredWork {
+  readonly owner?: { readonly layerId?: unknown };
+  readonly pickLayers?: unknown;
+  readonly layerId?: unknown;
+  readonly clipLayerId?: unknown;
+  readonly attachments?: unknown;
+}
+interface StoredDoc {
+  readonly measurements?: StoredWork[];
+  readonly annotations?: StoredWork[];
+  readonly views?: StoredWork[];
+  readonly projectFrame?: { readonly layers?: Array<{ readonly layerId?: unknown; readonly sourceName?: unknown }> };
+}
+
+/** The names of the scans the work of a session is on. An item that names no scan of the frame is on `active`. */
+function scansOfWork(doc: StoredDoc, active: string): string[] {
+  const nameOf = new Map((doc.projectFrame?.layers ?? []).map((l) => [l?.layerId, l?.sourceName]));
+  const named = [...(doc.measurements ?? []), ...(doc.annotations ?? []), ...(doc.views ?? [])].flatMap((x) => {
+    const ids = [x?.owner?.layerId, ...(Array.isArray(x?.pickLayers) ? x.pickLayers as unknown[] : []), x?.layerId, x?.clipLayerId].filter((id) => typeof id === 'string' && id !== '');
+    const names = ids.map((id) => nameOf.get(id)).filter((n): n is string => typeof n === 'string' && n !== '');
+    return names.length > 0 ? names : [active];
+  });
+  return [...new Set(named)];
+}
+
+/** How many attached files the annotations of a document name, to spread into its entry. */
+function attachedFilesOf(doc: StoredDoc): { attachedFiles?: number } {
+  const attachedFiles = (doc.annotations ?? []).reduce((n, a) => n + (Array.isArray(a?.attachments) ? a.attachments.length : 0), 0);
+  return attachedFiles > 0 ? { attachedFiles } : {};
 }
 
 export interface RecoveryStore {
@@ -59,10 +101,12 @@ export interface RecoveryStore {
   /**
    * Store an entry and evict past the caps. Entries whose keys are in `keep`
    * are never evicted; when they and the new entry do not fit, the put
-   * rejects with `held-full` and changes nothing.
+   * rejects with `held-full` and changes nothing. With `leaving` the page is
+   * going away: the entry is sent whole and at once, and the next put evicts.
    */
-  put(entry: RecoveryEntry, keep?: readonly string[]): Promise<void>;
-  remove(key: string): Promise<void>;
+  put(entry: RecoveryEntry, keep?: readonly string[], leaving?: boolean, spare?: readonly string[]): Promise<void>;
+  /** Delete an entry. With `savedAt`, only the version saved then: another tab may have stored newer work under the key. */
+  remove(key: string, savedAt?: number): Promise<void>;
   clear(): Promise<void>;
   /** All entries, newest first. */
   list(): Promise<RecoveryEntry[]>;
@@ -71,11 +115,12 @@ export interface RecoveryStore {
 /**
  * The entries to keep after storing `entry` over `rest` (newest first): the new
  * entry and every kept key first, then the newest others while the count and
- * byte caps allow. Throws `held-full` when the kept entries alone do not fit.
+ * byte caps allow. With `spare`, only those keys may be dropped: any other entry
+ * may be the only copy another tab has. Throws `held-full` when the kept entries alone do not fit.
  */
-export function evict(entry: RecoveryEntry, rest: readonly RecoveryEntry[], keep: readonly string[] = [], maxBytes = Infinity): RecoveryEntry[] {
+export function evict(entry: RecoveryEntry, rest: readonly RecoveryEntry[], keep: readonly string[] = [], maxBytes = Infinity, spare?: readonly string[]): RecoveryEntry[] {
   const others = rest.filter((e) => e.key !== entry.key);
-  const held = others.filter((e) => keep.includes(e.key));
+  const held = others.filter((e) => keep.includes(e.key) || spare?.includes(e.key) === false);
   const kept = [entry, ...held];
   let total = kept.reduce((n, e) => n + e.json.length, 0);
   if (kept.length > MAX_ENTRIES || total > maxBytes) throw new Error('held-full');
@@ -100,9 +145,15 @@ export function fingerprintKey(s: Partial<SessionScanSummary> | undefined): stri
   return [s.fileName.toLowerCase(), s.sourcePoints ?? '', fmt(s.width), fmt(s.depth), fmt(s.height), s.epsg ?? ''].join('|');
 }
 
+/** A new id for a page visit. `getRandomValues` also works on a page served over plain HTTP. */
+export const newVisit = (): string => Array.from(crypto.getRandomValues(new Uint32Array(2)), (n) => n.toString(36)).join('-');
+
+/** The store key of the live entry the page visit `visit` writes for the source of `e`. */
+export const liveKeyOf = (e: Pick<RecoveryEntry, 'key'>, visit: string): string => `${e.key}#visit-${visit}`;
+
 /**
- * The store key for work held for restore, apart from the source's live entry
- * (keyed by {@link fingerprintKey}) so writes for the open source never replace it.
+ * The store key for work held for restore, apart from the live entries
+ * ({@link liveKeyOf}), so writes for the open source never replace it.
  */
 export const heldKey = (e: RecoveryEntry): string => `${fingerprintKey(e.summary) ?? e.key}#${e.savedAt}`;
 
@@ -122,7 +173,7 @@ export function buildEntry(json: string, now: number, maxBytes = MAX_ENTRY_BYTES
   if (json.length > maxBytes || (json.length * 3 > maxBytes && new TextEncoder().encode(json).length > maxBytes)) {
     return { skip: 'too-large' };
   }
-  let doc: { scanSummary?: SessionScanSummary; measurements?: unknown[]; annotations?: unknown[]; views?: unknown[] };
+  let doc: StoredDoc & { scanSummary?: SessionScanSummary };
   try {
     doc = JSON.parse(json);
   } catch {
@@ -134,8 +185,13 @@ export function buildEntry(json: string, now: number, maxBytes = MAX_ENTRY_BYTES
   const annotations = doc.annotations?.length ?? 0;
   const views = doc.views?.length ?? 0;
   if (measurements + annotations + views === 0) return { skip: 'no-work' };
+  const { fileName } = doc.scanSummary;
+  const workOn = scansOfWork(doc, fileName);
   return {
-    entry: { v: 1, key, savedAt: now, fileName: doc.scanSummary.fileName, summary: doc.scanSummary, measurements, annotations, views, json },
+    entry: {
+      v: 1, key, savedAt: now, fileName, summary: doc.scanSummary, measurements, annotations, views, json,
+      ...(workOn.some((n) => n !== fileName) ? { workOn } : {}), ...attachedFilesOf(doc),
+    },
   };
 }
 
@@ -189,7 +245,7 @@ export function buildHeldWorkEntry(json: string, now: number, key = `held-work#$
     const built = buildHeldWorkEntry(items.json, now, key, maxBytes);
     return 'entry' in built ? { entry: { ...built.entry, viewsLeftOut: items.views } } : built;
   }
-  let doc: { measurements?: unknown[]; annotations?: unknown[]; views?: unknown[]; projectFrame?: { layers?: Array<{ sourceName?: unknown }> } };
+  let doc: StoredDoc;
   try {
     doc = JSON.parse(json);
   } catch {
@@ -203,7 +259,7 @@ export function buildHeldWorkEntry(json: string, now: number, key = `held-work#$
   const fileName = (names.join(' and ') || 'a scan that is not open').slice(0, 200);
   // The summary holds a name only, so `fingerprintKey` reads it as no source.
   const summary = { fileName } as SessionScanSummary;
-  return { entry: { v: 1, key, savedAt: now, fileName, summary, measurements, annotations, views, json, heldWork: true } };
+  return { entry: { v: 1, key, savedAt: now, fileName, summary, measurements, annotations, views, json, heldWork: true, ...attachedFilesOf(doc) } };
 }
 
 /**
@@ -258,41 +314,59 @@ export function pageHolds(page: string, saved: string, parse: (json: string) => 
     return false;
   }
   if (open.projectFrame || copy.projectFrame || copy.loadNotes) return false;
-  const item = ({ owner: _owner, pickLayers: _picks, ...rest }: Record<string, unknown>): string => canonicalJson(rest);
+  // The layers of a display record are compared by file: their ids are of a page.
+  const display = (d: unknown): unknown => {
+    const v = d as ViewDisplay | undefined;
+    return v?.layers ? { ...v, layers: v.layers.map(({ source: s, colorMode }) => [s.contentFingerprint ?? s.sourceFingerprint, colorMode]) } : v ?? null;
+  };
+  const item = ({ owner: _owner, pickLayers: _picks, display: d, ...rest }: Record<string, unknown>): string => canonicalJson({ ...rest, display: display(d) });
   const lists = ['measurements', 'annotations', 'views'] as const;
   for (const list of lists) {
     const here = new Set((open[list] as unknown as Record<string, unknown>[]).map(item));
     if (!(copy[list] as unknown as Record<string, unknown>[]).every((x) => here.has(item(x)))) return false;
   }
-  const field = (s: InspectionSession, k: string): string => canonicalJson((s as unknown as Record<string, unknown>)[k] ?? null);
+  const field = (s: InspectionSession, k: string): string => {
+    const v = (s as unknown as Record<string, unknown>)[k] ?? null;
+    return canonicalJson(k === 'display' ? display(v ?? undefined) : v);
+  };
   return Object.keys(copy).every((k) => NOT_WORK.has(k) || (lists as readonly string[]).includes(k) || field(copy, k) === field(open, k));
 }
 
 interface DebounceTimers {
   set: (fn: () => void, ms: number) => unknown;
   clear: (h: unknown) => void;
+  now: () => number;
 }
 
 const REAL_TIMERS: DebounceTimers = {
   set: (fn, t) => setTimeout(fn, t),
   clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+  now: () => performance.now(),
 };
 
-/** A trailing-edge debounce with injectable timers. One pending one-shot timeout at most. */
+/**
+ * Runs `run` once `ms` have passed with no further `schedule`, and at the
+ * latest `longest` after the first one, so steady calls do not put it off for
+ * good. One pending one-shot timeout at most, with injectable timers.
+ */
 export function createDebouncer(
   run: () => void,
   ms: number,
+  longest: number,
   timers: DebounceTimers = REAL_TIMERS,
 ): { schedule(): void; flush(): void; cancel(): void; readonly pending: boolean } {
   let handle: unknown = null;
+  let due = 0;
   const fire = (): void => {
     handle = null;
     run();
   };
   return {
     schedule() {
-      if (handle !== null) timers.clear(handle);
-      handle = timers.set(fire, ms);
+      const now = timers.now();
+      if (handle === null) due = now + longest;
+      else timers.clear(handle);
+      handle = timers.set(fire, Math.max(0, Math.min(ms, due - now)));
     },
     flush() {
       if (handle === null) return;
@@ -334,11 +408,11 @@ export function createLocalStore(storage: Pick<Storage, 'getItem' | 'setItem' | 
   };
   return {
     backend: 'localstorage',
-    put: (entry, keep) => settle(() => {
+    put: (entry, keep, _leaving, spare) => settle(() => {
       if (entry.json.length > LOCAL_STORAGE_MAX_BYTES) throw new Error('too-large-for-localstorage');
-      write(evict(entry, read(), keep, LOCAL_STORAGE_MAX_BYTES));
+      write(evict(entry, read(), keep, LOCAL_STORAGE_MAX_BYTES, spare));
     }),
-    remove: (k) => settle(() => write(read().filter((e) => e.key !== k))),
+    remove: (k, savedAt) => settle(() => write(read().filter((e) => e.key !== k || (savedAt !== undefined && e.savedAt !== savedAt)))),
     clear: () => settle(() => storage.removeItem(key)),
     list: () => settle(read),
   };
@@ -362,10 +436,10 @@ export const isStale = (e: RecoveryEntry, now: number, maxAge = MAX_ENTRY_AGE_MS
 /** The newest fresh entry that may be restored onto the open source, or null. Entries are newest first. */
 export const newestMatch = (
   entries: readonly RecoveryEntry[],
-  loaded: SessionScanSummary | undefined,
+  loaded: readonly (SessionScanSummary | undefined)[],
   now: number,
   match: (summary: SessionScanSummary, loaded: SessionScanSummary) => ScanMatch,
-): RecoveryEntry | null => entries.find((e) => !isStale(e, now) && entryMatchesSource(e, loaded, match)) ?? null;
+): RecoveryEntry | null => entries.find((e) => !isStale(e, now) && loaded.some((l) => entryMatchesSource(e, l, match))) ?? null;
 
 /**
  * Delete every entry older than the age limit and return the rest, newest
@@ -376,7 +450,7 @@ export async function pruneStale(store: RecoveryStore, now: number, maxAge = MAX
   const all = await store.list();
   const fresh: RecoveryEntry[] = [];
   for (const e of all) {
-    if (isStale(e, now, maxAge)) await store.remove(e.key).catch(() => {});
+    if (isStale(e, now, maxAge)) await store.remove(e.key, e.savedAt).catch(() => {});
     else fresh.push(e);
   }
   return fresh;
@@ -399,26 +473,38 @@ export async function openIndexedDbStore(idb: IDBFactory): Promise<RecoveryStore
     if (!open.result.objectStoreNames.contains(STORE)) open.result.createObjectStore(STORE, { keyPath: 'key' });
   };
   const db = await req(open);
-  const tx = <T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> =>
-    req(f(db.transaction(STORE, mode).objectStore(STORE)));
-  const all = async (): Promise<RecoveryEntry[]> =>
-    ((await tx('readonly', (s) => s.getAll())) as unknown[]).filter(isEntry).sort(newestFirst);
-  const list = async (): Promise<RecoveryEntry[]> => (await all()).slice(0, MAX_ENTRIES);
+  const all = async (s: IDBObjectStore): Promise<RecoveryEntry[]> => ((await req(s.getAll())) as unknown[]).filter(isEntry).sort(newestFirst);
+  /** One change to the store. It is one transaction, so no other tab can change the entries between its steps, and it is done once that has committed. */
+  const change = async (steps: (s: IDBObjectStore, t: IDBTransaction) => Promise<unknown>): Promise<void> => {
+    const t = db.transaction(STORE, 'readwrite');
+    const committed = new Promise<void>((resolve, reject) => {
+      t.oncomplete = () => resolve();
+      t.onabort = () => reject(t.error ?? new Error('IndexedDB transaction aborted'));
+    });
+    // Reported below; without this a refused step would leave it unhandled.
+    committed.catch(() => {});
+    await steps(t.objectStore(STORE), t);
+    await committed;
+  };
   return {
     backend: 'indexeddb',
-    async put(entry, keep) {
-      const kept = evict(entry, await all(), keep).map((e) => e.key);
-      await tx('readwrite', (s) => s.put(entry));
-      const stale = (await all()).filter((e) => !kept.includes(e.key));
-      await Promise.all(stale.map((old) => tx('readwrite', (s) => s.delete(old.key))));
-    },
-    async remove(key) {
-      await tx('readwrite', (s) => s.delete(key));
-    },
-    async clear() {
-      await tx('readwrite', (s) => s.clear());
-    },
-    list,
+    put: (entry, keep = [], leaving = false, spare) => change(async (s, t) => {
+      if (leaving) {
+        if (keep.filter((k) => k !== entry.key).length >= MAX_ENTRIES) throw new Error('held-full');
+        const sent = req(s.put(entry));
+        t.commit?.();
+        return sent;
+      }
+      const before = await all(s);
+      const kept = evict(entry, before, keep, Infinity, spare).map((e) => e.key);
+      return Promise.all([req(s.put(entry)), ...before.filter((e) => !kept.includes(e.key)).map((old) => req(s.delete(old.key)))]);
+    }),
+    remove: (key, savedAt) => change(async (s) => {
+      if (savedAt !== undefined && ((await req(s.get(key))) as RecoveryEntry | undefined)?.savedAt !== savedAt) return undefined;
+      return req(s.delete(key));
+    }),
+    clear: () => change((s) => req(s.clear())),
+    list: async () => (await all(db.transaction(STORE, 'readonly').objectStore(STORE))).slice(0, MAX_ENTRIES),
   };
 }
 

@@ -54,7 +54,7 @@ export async function openReviewPackage(file: Blob, fileName = 'review.olvreview
   try {
     raw = JSON.parse(new TextDecoder().decode(await readZipEntry(file, manifestEntry)));
   } catch (e) {
-    throw new ReviewPackageError(`The package manifest cannot be read${e instanceof ZipReadError ? `: ${e.message}` : ''}.`);
+    throw new ReviewPackageError(e instanceof ZipReadError ? `The package manifest cannot be read: ${e.message}` : 'The package manifest cannot be read.');
   }
   const parsed = parseReviewManifest(raw, dir);
   if (!parsed.ok) throw new ReviewPackageError('The package is not valid.', parsed.problems);

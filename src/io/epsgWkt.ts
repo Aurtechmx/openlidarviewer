@@ -59,11 +59,13 @@ function wktName(wkt: string): string | null {
  * A WKT1 compound CRS of a horizontal WKT1 (`PROJCS` or `GEOGCS`) and the
  * stored VERT_CS for `verticalEpsg`, in the form PROJ writes for
  * `EPSG:<h>+<v>`. Null when either half is missing or not WKT1.
+ * `verticalName`, with no quote in it, stands for the EPSG name of the VERT_CS.
  */
-export function compoundWkt(horizontal: string, verticalEpsg: number | null | undefined): string | null {
+export function compoundWkt(horizontal: string, verticalEpsg: number | null | undefined, verticalName?: string | null): string | null {
   if (verticalEpsg == null) return null;
-  const vert = VERT_CS_WKT[verticalEpsg];
-  if (vert == null) return null;
+  const stored = VERT_CS_WKT[verticalEpsg];
+  if (stored == null) return null;
+  const vert = verticalName ? `VERT_CS["${verticalName}"${stored.slice(stored.indexOf('"', 9) + 1)}` : stored;
   if (!/^(PROJCS|GEOGCS)\[/.test(horizontal)) return null;
   const h = wktName(horizontal);
   const v = wktName(vert);

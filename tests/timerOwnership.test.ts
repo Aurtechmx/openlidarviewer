@@ -20,6 +20,7 @@ const ACCEPTED: Record<string, readonly Site[]> = {
   'src/ui/busyScan.ts': [{ kind: 'setTimeout-rearm', count: 1, owner: 'trail reset fade: two one-shot steps (fade out, then fade back in), dropped by a newer reset; not repeating' }],
   'src/ui/DebugOverlay.ts': [{ kind: 'setInterval', count: 1, owner: '?debug=1 refresh; stop() clears it (lifetime: viewer)' }],
   'src/ui/qualityControl.ts': [{ kind: 'setInterval', count: 1, owner: 'precision line refresh; runs only while the Performance panel is open, cleared on close and dispose' }],
+  'src/ui/CommandPalette.ts': [{ kind: 'setInterval', count: 1, owner: 'refresh of the reasons on disabled rows; runs only while the palette is open, close() clears it' }],
   'src/ui/WorkflowController.ts': [{ kind: 'setInterval', count: 1, owner: 'record countdown; bounded to countdownSeconds, cancelCountdown() clears it' }],
   'src/render/frameScheduler.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'the render loop; FrameDemand.dispose() cancels it (lifetime: viewer)' }],
   'src/ui/pdfPreview/pdfPreviewPane.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'export preview redraw: one frame per scroll, zoom or resize, not repeating; dispose() cancels a pending one when the dialog closes' }],
@@ -45,6 +46,7 @@ const ACCEPTED: Record<string, readonly Site[]> = {
   'src/app/groundComparisonWatch.ts': [{ kind: 'setInterval', count: 1, owner: 'input check of a drawn ground comparison; runs only while one is drawn, cleared when it is turned off, dropped or its dock is released' }],
   'src/ui/ProjectCard.ts': [{ kind: 'setTimeout-rearm', count: 1, owner: 'fade hand-off poll; bounded by FADE_WAIT_CEILING_MS' }],
   'src/ui/ClipPanel.ts': [{ kind: 'setTimeout-rearm', count: 1, owner: 'held clip step button repeat: runs only while a finger is down on it; pointerup, pointercancel, pointerleave and the click clear it' }],
+  'src/ui/pressHold.ts': [{ kind: 'setTimeout-rearm', count: 1, owner: 'one-shot end of a press: at most 5 s after it began, 100 ms after its release; the click, a cancelled press and the next press clear it' }],
   'src/render/clip/clipHandles.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'one-shot coalesced live update per frame during a face-handle drag, at most one pending frame; the drag end cancels it' }],
 };
 

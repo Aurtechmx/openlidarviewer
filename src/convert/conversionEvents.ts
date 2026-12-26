@@ -12,6 +12,7 @@
 
 import type { ConvertReport, LogEntry } from './types';
 import { roundHalfAwayFromZero } from './lasQuantisation';
+import { isStatedStepLine } from '../io/statedSourceStep';
 
 /** What happened to the data. */
 export type ConversionEventKind =
@@ -58,7 +59,8 @@ export const MAX_RECORD_BYTES = 0xffff - 1;
 /**
  * The provenance lines for a write: the lines the converter already carries
  * plus one line per event. When the whole text cannot fit the VLR, the
- * existing lines are dropped before any event is. When the events alone do not
+ * existing lines, less the source coordinate step, are dropped before any
+ * event is. When the events alone do not
  * fit, as many as fit are kept with a last line counting the rest. Either way
  * `trimmed` is set and the caller reports it, so a caveat never disappears
  * without a trace.
@@ -71,12 +73,13 @@ export function fitProvenance(
 ): { lines: string[]; trimmed: boolean; eventsOmitted: number } {
   // Pinned lines (the machine-readable declaration) lead every outcome: a
   // reader that reopens the file depends on them, so they are never trimmed.
-  const eventLines = [...pinned, ...events.map(eventRecordLine)];
+  // So does the step of the source's coordinates, which limits the reopened file.
+  const eventLines = [...pinned, ...baseLines.filter(isStatedStepLine), ...events.map(eventRecordLine)];
   // UTF-8 bytes, the unit of the VLR length field; the writer folds to ASCII,
   // which is never longer.
   const size = (lines: readonly string[]): number =>
     utf8Bytes(lines.join('\n')) + (datumNote ? utf8Bytes(datumNote) + 1 : 0);
-  const all = [...baseLines, ...eventLines];
+  const all = [...baseLines, ...pinned, ...events.map(eventRecordLine)];
   if (size(all) <= MAX_RECORD_BYTES) return { lines: all, trimmed: false, eventsOmitted: 0 };
   if (size(eventLines) <= MAX_RECORD_BYTES) return { lines: eventLines, trimmed: true, eventsOmitted: 0 };
   const kept: string[] = [];
@@ -96,7 +99,7 @@ const utf8Bytes = (s: string): number => new TextEncoder().encode(s).length;
 export function provenanceTrimmedMessage(eventsOmitted: number): string {
   return eventsOmitted > 0
     ? `The provenance text was too long for the file's text area, so the other provenance lines and ${eventsOmitted.toLocaleString('en-US')} conversion event${eventsOmitted === 1 ? '' : 's'} are not recorded in it. They are all in this report.`
-    : 'The provenance text was too long for the file, so only the conversion events are recorded in it.';
+    : 'The provenance text was too long for the file, so only the conversion events, and the step of 32-bit source coordinates where there is one, are recorded in it.';
 }
 
 /** The report entries the panels must show: every warning and error, and each translation. */

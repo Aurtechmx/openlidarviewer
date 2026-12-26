@@ -157,6 +157,22 @@ describe('createPcCatalogOpener', () => {
     expect(h.deps.showError).toHaveBeenCalledWith('The host does not serve byte ranges.');
   });
 
+  it('an open the user cancelled reports nothing and the same pick opens on another try', async () => {
+    const h = host();
+    // The URL open resolves without a scan when it is cancelled.
+    h.deps.openUrl.mockImplementationOnce(async () => { h.opener.claimOpen(); });
+    const first = h.opener.pick(itemOf(A));
+    await tick();
+    h.signs[0]!.resolve(`${A}?sig=a`);
+    await first;
+    expect(h.deps.showError).not.toHaveBeenCalled();
+    const again = h.opener.pick(itemOf(A));
+    await tick();
+    h.signs[1]!.resolve(`${A}?sig=b`);
+    await again;
+    expect(h.deps.openUrl).toHaveBeenLastCalledWith(`${A}?sig=b`);
+  });
+
   it('the same pick can be tried again after its signing failed', async () => {
     const h = host();
     const first = h.opener.pick(itemOf(A));

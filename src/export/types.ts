@@ -46,10 +46,16 @@ export type ExportMode =
  * stamped, when the figure is captured in classification colour.
  */
 export interface FigureClassification {
-  /** Where the codes came from: the file, the viewer's heuristic classifier, or of unknown origin (an earlier build changed them without recording how). */
-  readonly provenance: 'source' | 'derived' | 'unknown';
-  /** The codes were changed in the app: derived, cleared, or hand-edited. */
+  /** Where the codes came from: the file, cleared in the viewer, the viewer's heuristic classifier, or of unknown origin (an earlier build changed them without recording how). */
+  readonly provenance: 'source' | 'cleared' | 'derived' | 'unknown';
+  /** The codes were changed in the app in this session: derived, cleared, or hand-edited. */
   readonly edited: boolean;
+  /** The source file or the session records hand edits made in an earlier session (`ClassMark.edited`). */
+  readonly editedEarlier?: boolean;
+  /** Derived codes from Fill unclassified: the producer classes were kept. */
+  readonly filled?: boolean;
+  /** `methodRegistry` id@version of the classifier behind derived codes. */
+  readonly method?: string;
 }
 
 /**

@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   nativeGeojsonDesc,
+  NATIVE_GEOJSON_GEOGRAPHIC_DESC,
   NATIVE_GEOJSON_UNIDENTIFIED_CRS_DESC,
 } from '../src/terrain/export/contourDeliverableBuild';
 import { buildExportSummary } from '../src/export/exportSummary';
@@ -22,6 +23,10 @@ describe('native GeoJSON README line', () => {
   });
   it('keeps the default text when a crs member is written', () => {
     expect(nativeGeojsonDesc(false, true, undefined, true)).toBeNull();
+  });
+  it('does not call a geographic CRS projected', () => {
+    expect(nativeGeojsonDesc(false, true, undefined, true, true)).toBe(NATIVE_GEOJSON_GEOGRAPHIC_DESC);
+    expect(NATIVE_GEOJSON_GEOGRAPHIC_DESC).not.toMatch(/projected|survey grid/);
   });
 });
 

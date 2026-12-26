@@ -15,7 +15,7 @@
     },
     "io->render": {
       "runtime": 5,
-      "typeOnly": 22,
+      "typeOnly": 25,
       "dynamic": 0,
       "edges": [
         "src/io/heavy/OlvTileSource.ts -> src/render/streaming/StreamingNodeStore.ts",
@@ -57,7 +57,7 @@
     "src/main.ts": {
       "runtime": 94,
       "typeOnly": 27,
-      "dynamic": 6,
+      "dynamic": 5,
       "modules": [
         "@fontsource/jetbrains-mono/latin-400.css",
         "@fontsource/jetbrains-mono/latin-500.css",
@@ -305,8 +305,8 @@
       ]
     },
     "src/render/measure/MeasureController.ts": {
-      "runtime": 21,
-      "typeOnly": 7,
+      "runtime": 22,
+      "typeOnly": 8,
       "dynamic": 0,
       "modules": [
         "src/render/measure/MeasureOverlay.ts",
@@ -320,6 +320,7 @@
         "src/render/measure/measurementTrust.ts",
         "src/render/measure/nativeTitleStrip.ts",
         "src/render/measure/profileGeometry.ts",
+        "src/render/measure/profileLoadedSample.ts",
         "src/render/measure/profileSampleStamp.ts",
         "src/render/measure/profileSampler.ts",
         "src/render/measure/profileStations.ts",
@@ -333,7 +334,7 @@
       ]
     },
     "src/ui/MeasurePanel.ts": {
-      "runtime": 22,
+      "runtime": 23,
       "typeOnly": 5,
       "dynamic": 0,
       "modules": [
@@ -351,6 +352,7 @@
         "src/render/measure/profileSampler.ts",
         "src/render/measure/profileSummary.ts",
         "src/render/measure/profileVerticalReference.ts",
+        "src/science/profileFileRead.ts",
         "src/ui/ResultFocus.ts",
         "src/ui/actionDescriptors.ts",
         "src/ui/dom.ts",
@@ -385,10 +387,11 @@
       ]
     },
     "src/render/streaming/StreamingScheduler.ts": {
-      "runtime": 15,
+      "runtime": 16,
       "typeOnly": 4,
       "dynamic": 0,
       "modules": [
+        "src/io/range/RangeSource.ts",
         "src/perf/streamMarksHook.ts",
         "src/render/gpuUploadQueue.ts",
         "src/render/refinementPhase.ts",
@@ -473,69 +476,69 @@
     "components": []
   },
   "context": {
-    "filesScanned": 1659,
+    "filesScanned": 1701,
     "inlineTypeOnlyImports": 4,
     "note": "inlineTypeOnlyImports counts declarations whose named bindings are all inline `type` specifiers. Under verbatimModuleSyntax the declaration survives as `import {} from \"x\"`, a module load with no binding, so it is counted as a runtime edge above.",
     "topFanIn": [
       {
         "file": "src/ui/dom.ts",
-        "importers": 141
+        "importers": 143
       },
       {
         "file": "src/io/loadErrors.ts",
-        "importers": 67
-      },
-      {
-        "file": "src/units/units.ts",
-        "importers": 57
+        "importers": 71
       },
       {
         "file": "src/lazyChunks.ts",
-        "importers": 54
+        "importers": 60
+      },
+      {
+        "file": "src/units/units.ts",
+        "importers": 59
       },
       {
         "file": "src/geo/SpatialContext.ts",
-        "importers": 42
-      },
-      {
-        "file": "src/model/PointCloud.ts",
-        "importers": 40
+        "importers": 43
       },
       {
         "file": "src/model/sourceCredit.ts",
-        "importers": 40
+        "importers": 43
+      },
+      {
+        "file": "src/model/PointCloud.ts",
+        "importers": 42
+      },
+      {
+        "file": "src/export/safeText.ts",
+        "importers": 37
       },
       {
         "file": "src/ui/Modal.ts",
         "importers": 36
       },
       {
-        "file": "src/export/safeText.ts",
-        "importers": 35
-      },
-      {
         "file": "src/io/crs.ts",
-        "importers": 31
+        "importers": 33
       },
       {
         "file": "src/geo/height.ts",
+        "importers": 31
+      },
+      {
+        "file": "src/model/pointFrames.ts",
+        "importers": 30
+      },
+      {
+        "file": "src/io/sourceFiles.ts",
         "importers": 29
+      },
+      {
+        "file": "src/geo/CoordinateTypes.ts",
+        "importers": 28
       },
       {
         "file": "src/io/truncation.ts",
         "importers": 28
-      },
-      {
-        "file": "src/model/pointFrames.ts",
-        "importers": 27
-      },
-      {
-        "file": "src/geo/CoordinateTypes.ts",
-        "importers": 26
-      },
-      {
-        "file": "src/convert/epsg.ts",
-        "importers": 25
       }
     ],
     "topFanInNote": "The most-imported files by distinct static importers, runtime edges only. Recorded so a review can see what the tree leans on; not enforced, because a widely imported pure module is a healthy hub and a widely imported stateful one is a defect, and this scan cannot tell them apart."

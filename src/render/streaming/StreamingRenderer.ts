@@ -24,12 +24,12 @@ import type { DecodedChunk } from '../../io/copc/copcChunkDecode';
 import { renderLocalPositions } from '../../model/pointFrames';
 import { streamMarks } from '../../perf/streamMarksHook';
 import type { ColorMode } from '../colorModes';
-import { streamingNodeColors, intensityRangeOf, scalarRangeOf } from './streamingColors';
+import { streamingNodeColors, gpsTimeRangeOf, intensityRangeOf, scalarRangeOf } from './streamingColors';
 // Shared sRGB → linear seam (a leaf module — no Viewer cycle). The recolour
 // path must apply the same EOTF the initial `buildPointMesh` upload does.
 import { writeFloatColorsInto } from '../colorEncode';
-import { computeElevationRange, computeScalarRange } from '../elevationRange';
-import type { StreamingColorRanges } from './streamingColors';
+import { computeElevationRange } from '../elevationRange';
+import type { StreamingColorRanges, StreamingRangeChannel } from './streamingColors';
 import type { RgbAppearance } from '../rgbAppearance';
 import { markNodeResolution } from '../streamingLodSize';
 import { VisibilityReasonStore, isDrawn } from './visibilityReasons';
@@ -181,19 +181,19 @@ export class StreamingRenderer {
   private _mode: ColorMode;
   private _ranges: StreamingColorRanges;
   /**
-   * Depth of the coarsest node that has seeded the intensity + elevation colour
-   * ranges so far (Infinity = not yet seeded). Concurrent decode means the first
-   * node to *arrive* may be a deep node covering a small spatial extent, whose
-   * 2nd/98th-percentile band is a poor estimate of the whole cloud — seeding
-   * from it tints the entire stream off a sliver. So we (re)seed only from a
-   * node strictly shallower than the last seed, converging to the depth-0 root
-   * (which spans the full extent); once the root seeds, the ramp is final.
+   * The coarsest node that has seeded each colour window so far. Concurrent
+   * decode means the first node to *arrive* may be a deep node covering a small
+   * spatial extent, whose percentile band is a poor estimate of the whole
+   * cloud, so a window is (re)seeded only from a node strictly shallower than
+   * its last seed, converging to the depth-0 root (which spans the full
+   * extent). A node with no measured value of a channel leaves that channel's
+   * window alone, so each window has its own seed.
    *
-   * Before any seed the ranges use the COPC bounding-box min/max, which tall
-   * outliers (a tree, a flag-mast, a power line) would otherwise compress into
-   * a single colour stop — the percentile reseed is what fixes that.
+   * Before any seed the elevation window uses the COPC bounding-box min/max,
+   * which tall outliers (a tree, a flag-mast, a power line) would otherwise
+   * compress into a single colour stop. The percentile reseed fixes that.
    */
-  private _rangeSeedDepth = Number.POSITIVE_INFINITY;
+  private readonly _seeds = new Map<StreamingRangeChannel, { readonly depth: number; readonly id: string }>();
   /**
    * Active RGB appearance bundle. Pushed in by the Viewer whenever the
    * user picks an RGB preset or moves the white-balance sliders; every
@@ -294,14 +294,19 @@ export class StreamingRenderer {
   }
 
   /**
-   * Whether a decoded node has seeded the scalar ranges. Before the first
-   * seed, `minZ`/`maxZ` hold the tight data-bounds Z extent (usable for an
-   * elevation legend, with no percentile trim to disclose) while the
-   * intensity / gpsTime / returnNumber fields are 0..1 placeholders that
-   * describe nothing — a legend must not label them.
+   * Which windows a decoded node has seeded. Before its first seed, `minZ`/`maxZ`
+   * hold the tight data-bounds Z extent (usable for an elevation legend, with no
+   * percentile trim to disclose) while the intensity / gpsTime / returnNumber
+   * fields are 0..1 placeholders that describe nothing, so a legend must not
+   * label them. A channel no decoded node has a measured value for stays false.
    */
-  get colorRangesSeeded(): boolean {
-    return this._rangeSeedDepth !== Number.POSITIVE_INFINITY;
+  get colorRangesSeeded(): Readonly<Record<StreamingRangeChannel, boolean>> {
+    return {
+      elevation: this._seeds.has('elevation'),
+      intensity: this._seeds.has('intensity'),
+      gpsTime: this._seeds.has('gpsTime'),
+      returnNumber: this._seeds.has('returnNumber'),
+    };
   }
 
   /** Count of resident node meshes currently in the scene. */
@@ -458,60 +463,9 @@ export class StreamingRenderer {
         return; // settled or fading in — already the current mesh
       }
     }
-    // Seed the global intensity + elevation ranges from the COARSEST node seen
-    // so far — see _rangeSeedDepth. Re-seeding from a strictly shallower node
-    // converges the ramp to the depth-0 root's whole-cloud percentile band
-    // instead of locking onto whichever node won the decode race.
-    const seedDepth = node.record.key.depth;
-    if (shouldReseedColorRange(this._rangeSeedDepth, seedDepth, decoded.pointCount)) {
-      const intensity = intensityRangeOf(decoded);
-      const elevation = computeElevationRange({
-        positions: renderLocalPositions(decoded),
-        pointCount: decoded.pointCount,
-      });
-      // A coarse COPC node is a spatially-uniform sample of the whole cloud,
-      // so its scalar spans approximate the full acquisition. The gpsTime
-      // window routes through the SAME percentile-clipped core the static
-      // pipeline's gpsTime mode uses — a raw min/max would let one garbage
-      // timestamp in the seeding node own the cloud-global window (and a NaN
-      // from a malformed chunk would poison it; the core skips non-finite
-      // values). returnNumber seeds on exact finite min/max like intensity:
-      // return ordinals are a handful of small integers, so percentile
-      // clipping would merge real ordinals into an endpoint colour instead
-      // of guarding against anything.
-      //
-      // A channel the chunk does not carry seeds NOTHING. Its window keeps
-      // whatever it held, because a window derived from an absent array would
-      // be a statement about a measurement the source never made. Elevation is
-      // derived from positions, which every chunk has, so it always seeds.
-      const gpsTime = decoded.gpsTime
-        ? computeScalarRange(decoded.gpsTime, { count: decoded.pointCount })
-        : null;
-      const returns = decoded.returnNumber
-        ? scalarRangeOf(decoded.returnNumber, decoded.pointCount)
-        : null;
-      this._ranges = {
-        ...this._ranges,
-        ...(intensity ? { minIntensity: intensity.min, maxIntensity: intensity.max } : {}),
-        minZ: elevation.minZ,
-        maxZ: elevation.maxZ,
-        ...(gpsTime ? { minGpsTime: gpsTime.min, maxGpsTime: gpsTime.max } : {}),
-        ...(returns
-          ? { minReturnNumber: returns.min, maxReturnNumber: returns.max }
-          : {}),
-      };
-      this._rangeSeedDepth = seedDepth;
-      // Every mode that colours against a seeded range must repaint the
-      // resident nodes when the range converges to a shallower seed.
-      if (
-        this._mode === 'intensity' ||
-        this._mode === 'elevation' ||
-        this._mode === 'gpsTime' ||
-        this._mode === 'returnNumber'
-      ) {
-        this._recolorAll();
-      }
-    }
+    // Every mode that colours against a seeded window must repaint the resident
+    // nodes when that window moves.
+    if (this._seedRanges(node, decoded).has(this._mode)) this._recolorAll();
     const colors = streamingNodeColors(this._mode, decoded, this._ranges, this._rgbAppearance);
     // Pass the node's decoded per-point classification so the shared class
     // mask applies to streaming nodes too. A chunk from a format that carries
@@ -544,6 +498,52 @@ export class StreamingRenderer {
       this._discard(node.record.id, handle.mesh);
       throw err;
     }
+  }
+
+  /**
+   * Seed each colour window from the COARSEST node with a value for it, and
+   * return the windows that moved. The seeding node decoded again replaces its
+   * own window: its missing-value flags may have been withdrawn since.
+   */
+  private _seedRanges(node: StreamingNode, decoded: DecodedChunk): Set<ColorMode> {
+    const { id, key: { depth } } = node.record;
+    const moved = new Set<ColorMode>();
+    const seed = (
+      channel: StreamingRangeChannel,
+      rangeOf: () => { min: number; max: number } | null,
+      minKey: keyof StreamingColorRanges,
+      maxKey: keyof StreamingColorRanges,
+    ): void => {
+      const held = this._seeds.get(channel);
+      const again = held?.id === id && decoded.pointCount > 0;
+      if (!again && !shouldReseedColorRange(held?.depth ?? Number.POSITIVE_INFINITY, depth, decoded.pointCount)) return;
+      const r = rangeOf();
+      if (!r) return;
+      this._seeds.set(channel, { depth, id });
+      if (held && r.min === this._ranges[minKey] && r.max === this._ranges[maxKey]) return;
+      this._ranges = { ...this._ranges, [minKey]: r.min, [maxKey]: r.max };
+      moved.add(channel);
+    };
+    // A coarse COPC node is a spatially-uniform sample of the whole cloud, so
+    // its scalar spans approximate the full acquisition. The gpsTime window
+    // routes through the SAME percentile-clipped core the static pipeline's
+    // gpsTime mode uses, so one garbage timestamp cannot own the cloud-global
+    // window. returnNumber seeds on exact finite min/max: return ordinals are a
+    // handful of small integers, so percentile clipping would only merge
+    // real ordinals into an endpoint colour.
+    //
+    // A channel the chunk does not carry, or has no measured value of, seeds
+    // NOTHING: a window derived from it would be a statement about a
+    // measurement the source never made. Elevation is derived from positions,
+    // which every chunk has, so it always seeds.
+    seed('elevation', () => {
+      const e = computeElevationRange({ positions: renderLocalPositions(decoded), pointCount: decoded.pointCount });
+      return { min: e.minZ, max: e.maxZ };
+    }, 'minZ', 'maxZ');
+    seed('intensity', () => intensityRangeOf(decoded), 'minIntensity', 'maxIntensity');
+    seed('gpsTime', () => gpsTimeRangeOf(decoded), 'minGpsTime', 'maxGpsTime');
+    seed('returnNumber', () => (decoded.returnNumber ? scalarRangeOf(decoded.returnNumber, decoded.pointCount) : null), 'minReturnNumber', 'maxReturnNumber');
+    return moved;
   }
 
   /** Put a built mesh in the scene and record it. */

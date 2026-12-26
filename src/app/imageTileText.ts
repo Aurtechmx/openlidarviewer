@@ -44,6 +44,14 @@ export function remoteReadFailure(code: string, message: string, host: string): 
   }
 }
 
+/** What the image drawn does not take from the file, or takes by a rule: the mask left out, and how a 16-bit alpha band was read. */
+export function drawingNotes(o: { readonly maskNotApplied?: string; readonly alphaNote?: string }): string[] {
+  return [
+    ...(o.maskNotApplied ? [`internal mask not applied (${o.maskNotApplied.replace(/\.$/, '')})`] : []),
+    ...(o.alphaNote ? [o.alphaNote] : []),
+  ];
+}
+
 /** The size, frame and drawing of an image, on one line. */
 export function tiledDetail(info: TiledImageInfo, status: TileStatus | null, remote: boolean): string {
   const level = status?.level ?? null;
@@ -53,7 +61,7 @@ export function tiledDetail(info: TiledImageInfo, status: TileStatus | null, rem
   const detail = ratio > 1 ? `1:${ratio}` : 'full detail';
   parts.push(level ? `drawn in windows at ${detail}` : 'drawn in windows');
   if (status?.stretch) parts.push(`drawn from ${stretchValue(status.stretch.low)} (black) to ${stretchValue(status.stretch.high)} (white)`);
-  if (level?.maskNotApplied) parts.push(`internal mask not applied (${level.maskNotApplied.replace(/\.$/, '')})`);
+  parts.push(...drawingNotes({ maskNotApplied: level?.maskNotApplied, alphaNote: info.alphaNote }));
   if (remote && !info.versionChecked) parts.push('file version not verifiable: the host gives neither an ETag nor a modification date');
   return parts.join(', ');
 }

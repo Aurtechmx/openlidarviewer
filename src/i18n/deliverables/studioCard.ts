@@ -23,6 +23,7 @@ const mercatorReasons = (text: (grid: MercatorGrid) => string) => ({
   [mercatorGridReason('World Mercator')]: text('World Mercator'),
   [mercatorGridReason('PDC Mercator')]: text('PDC Mercator'),
   [mercatorGridReason('Mercator 41')]: text('Mercator 41'),
+  [mercatorGridReason('Caspian Sea Mercator')]: text('Caspian Sea Mercator'),
 }) as Record<ReturnType<typeof mercatorGridReason<MercatorGrid>>, string>;
 
 /** The English text the card prints verbatim, mapped to itself. */

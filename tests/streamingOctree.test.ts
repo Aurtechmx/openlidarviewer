@@ -138,15 +138,10 @@ test('StreamingOctree loads child pages and resolves parent/child links', async 
       {
         pageKey: [0, 0, 0, 0],
         nodes: [{ key: [0, 0, 0, 0], pointCount: 2000 }],
-        childPages: [1],
+        childPages: [1, 2],
       },
-      {
-        pageKey: [1, 0, 0, 0],
-        nodes: [
-          { key: [1, 0, 0, 0], pointCount: 800 },
-          { key: [1, 1, 0, 0], pointCount: 600 },
-        ],
-      },
+      { pageKey: [1, 0, 0, 0], nodes: [{ key: [1, 0, 0, 0], pointCount: 800 }] },
+      { pageKey: [1, 1, 0, 0], nodes: [{ key: [1, 1, 0, 0], pointCount: 600 }] },
     ],
   });
   const cloud = await StreamingPointCloud.open(

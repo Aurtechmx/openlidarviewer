@@ -20,11 +20,11 @@ import {
 } from '../../simulation/terrainAccess/terrainAccessRunner';
 import { prepareTerrainAccessPreviewSteps, type TerrainAccessPreview } from '../../simulation/terrainAccess/terrainAccessPreview';
 import {
-  TERRAIN_ACCESS_INPUT_DIGEST_SCHEME, terrainAccessPreparationDigest, terrainAccessSimulationInputDigest,
+  TERRAIN_ACCESS_INPUT_DIGEST_SCHEME, terrainAccessPreparationDigest, terrainAccessSimulationInputDigestSteps,
 } from '../../simulation/terrainAccess/terrainAccessInputDigest';
 import { resolveEvidenceGapPolicy, type TerrainAccessProfile } from '../../simulation/terrainAccess/terrainAccessTypes';
 import type { NodeEligibility, TerrainAccessFeatures, TraversabilityMapCell } from '../../simulation/terrainAccess/traversabilityCost';
-import { dtmProductDigest } from '../../science/dtmProductDigest';
+import { dtmProductDigestSteps } from '../../science/dtmProductDigest';
 import type { DtmGrid } from '../../terrain/ground/cellConfidence';
 import { runSteps, type Steps } from '../../simulation/simulationSteps';
 
@@ -162,9 +162,7 @@ export function flowPulseJobSteps(job: FlowPulseJob): Steps<FlowPulseResult | Fl
     layerId: identity.layerId,
     filename: identity.filename,
     sourceDigest: null,
-    // A getter, because the runner reads the digest only when it seals a
-    // record. A refused run then never hashes the grid it declined to read.
-    get analysisInputDigest() { return dtmProductDigest(dtm); },
+    analysisInputDigest: () => dtmProductDigestSteps(dtm),
     terrainCoreDigest: identity.terrainCoreDigest,
     build: identity.build,
     id: identity.id,
@@ -200,19 +198,18 @@ export function terrainAccessRouteJobSteps(
   preview: TerrainAccessPreview | null,
 ): Steps<TerrainAccessResult | TerrainAccessRefusal> {
   const { dtm, scale, profile, params, identity } = job;
+  // The run seals its record with the surface digest first, then the input digest that wraps it.
+  let surface: string | undefined;
   return runTerrainAccessSteps(dtm, scale, profile, job.startIndex, job.endIndex, params, {
     layerId: identity.layerId,
     filename: identity.filename,
     sourceDigest: null,
-    // Read only when a run seals its record, never for a refusal.
-    get analysisInputDigest() {
-      return terrainAccessSimulationInputDigest({
-        dtm, scale, dsm: params.dsm ?? null, roi: params.roi ?? null,
-        evidenceGapPolicy: resolveEvidenceGapPolicy(profile),
-      });
-    },
+    analysisInputDigest: () => terrainAccessSimulationInputDigestSteps({
+      dtm, scale, dsm: params.dsm ?? null, roi: params.roi ?? null,
+      evidenceGapPolicy: resolveEvidenceGapPolicy(profile),
+    }, surface),
     analysisInputDigestScheme: TERRAIN_ACCESS_INPUT_DIGEST_SCHEME,
-    get surfaceDigest() { return dtmProductDigest(dtm); },
+    *surfaceDigest() { return (surface = yield* dtmProductDigestSteps(dtm)); },
     build: identity.build,
     id: identity.id,
     generatedAt: identity.generatedAt,

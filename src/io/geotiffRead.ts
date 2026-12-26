@@ -77,6 +77,8 @@ export interface DecodedImage {
   readonly stretch?: { readonly low: number; readonly high: number };
   /** Why the file's internal mask is not applied to this image; absent when it is, or when there is none. */
   readonly maskNotApplied?: string;
+  /** How a 16-bit alpha band was read, when that has to be said; see {@link readingOfAlpha}. */
+  readonly alphaNote?: string;
 }
 
 // ── Byte access ─────────────────────────────────────────────────────────────
@@ -262,6 +264,7 @@ async function readIfds(r: TiffReader, signal: AbortSignal | undefined, maxBytes
     };
     // The block tables come last: the other fields say how many of their entries the image needs.
     const tables: Array<readonly [tag: number, type: number, count: number, offset: number]> = [];
+    const alphaFacts: Array<readonly [tag: number, type: number, count: number, offset: number]> = [];
     for (let i = 0; i < n; i++) {
       const p = i * entrySize;
       const tag = bv.getUint16(p, le);
@@ -276,10 +279,16 @@ async function readIfds(r: TiffReader, signal: AbortSignal | undefined, maxBytes
       const off = (): number => (big ? Number(bv.getBigUint64(p + 12, le)) : bv.getUint32(p + 8, le));
       if (size <= inline) ifd.set(tag, { tag, type, count, bytes: block.slice(p + (big ? 12 : 8), p + (big ? 12 : 8) + size) });
       else if (BLOCK_TABLE_TAGS.has(tag)) tables.push([tag, type, count, off()]);
-      else if (!(USED_TAGS.has(tag) || (gdalMetadata && tag === GDAL_METADATA)) || (tag === T.JPEGTables && size > MAX_JPEG_TABLES_BYTES)) ifd.set(tag, { tag, type, count, bytes: NOT_LOADED });
+      else if (!(USED_TAGS.has(tag) || (gdalMetadata && tag === GDAL_METADATA)) || (tag === T.JPEGTables && size > MAX_JPEG_TABLES_BYTES)) {
+        ifd.set(tag, { tag, type, count, bytes: NOT_LOADED });
+        if (ALPHA_FACT_TAGS.has(tag) && size <= MAX_ALPHA_FACT_BYTES && off() + size <= r.size) alphaFacts.push([tag, type, count, off()]);
+      }
       else await load(tag, type, Math.min(count, VALUES_USED[tag] ?? count), off());
     }
     for (const [tag, type, count, off] of tables) await load(tag, type, Math.min(count, blocksNeeded(ifd, tag, le)), off);
+    if (ifds.length === 0 && hasWideAlpha(ifd, le)) {
+      for (const [tag, type, count, off] of alphaFacts) if (loaded + TYPE_SIZE[type]! * count <= maxBytes) await load(tag, type, count, off);
+    }
     ifds.push(ifd);
     next = big ? Number(bv.getBigUint64(n * entrySize, le)) : bv.getUint32(n * entrySize, le);
   }
@@ -322,9 +331,25 @@ const USED_TAGS: ReadonlySet<number> = new Set(Object.values(T));
 /** GDAL's XML of dataset and band items, loaded only for {@link TiffDeclarations}. */
 const GDAL_METADATA = 42112;
 const NOT_LOADED = new Uint8Array(0);
+/** MaxSampleValue and SMaxSampleValue: the largest value of each sample. */
+const MAX_SAMPLE_TAGS = [281, 341] as const;
+/** Fields that can state the largest alpha value. Loaded for a 16-bit alpha band only, and left out where they cannot be read. */
+const ALPHA_FACT_TAGS: ReadonlySet<number> = new Set([...MAX_SAMPLE_TAGS, GDAL_METADATA]);
+/** Largest of those fields that is loaded. */
+const MAX_ALPHA_FACT_BYTES = 64 * 1024;
 const BLOCK_TABLE_TAGS: ReadonlySet<number> = new Set([T.StripOffsets, T.StripByteCounts, T.TileOffsets, T.TileByteCounts]);
 /** Most values used of fields that hold one value per sample, and of the colour map of an 8-bit palette. The rest is not loaded. */
 const VALUES_USED: Readonly<Record<number, number>> = { [T.BitsPerSample]: 8, [T.SampleFormat]: 8, [T.ExtraSamples]: 8, [T.ColorMap]: 768 };
+
+/** Unsigned 16-bit samples with an alpha sample among them. False for a directory whose fields cannot be read. */
+function hasWideAlpha(ifd: Ifd, le: boolean): boolean {
+  try {
+    const isAlpha = (nums(ifd, T.ExtraSamples, le) ?? []).some((x) => x === 1 || x === 2);
+    return isAlpha && nums(ifd, T.BitsPerSample, le)?.[0] === 16 && (nums(ifd, T.SampleFormat, le)?.[0] ?? 1) === 1;
+  } catch {
+    return false;
+  }
+}
 
 /** Blocks of one plane of an image. */
 function blocksPerPlane(b: { readonly tiled: boolean; readonly across: number; readonly bh: number }, height: number): number {
@@ -1343,9 +1368,12 @@ export async function decodeGeoTiff(blob: Blob, info: GeoTiffInfo, opts: DecodeO
   const img = all[pick.ifd]!;
   checkSupported(img.ifd, le);
   const spec = displaySpecOf(img.ifd, le, info.noData);
-  const raw = await decodeSamples(r, img.ifd, le, img.width, img.height, spec.spp, spec.depth / 8, { signal: opts.signal, decoder: opts.tileDecoder, empty: emptySample(spec) });
+  const n = img.width * img.height;
+  const absent = isWideAlpha(spec) ? new Uint8Array(n) : undefined;
+  const raw = await decodeSamples(r, img.ifd, le, img.width, img.height, spec.spp, spec.depth / 8, { signal: opts.signal, decoder: opts.tileDecoder, empty: emptySample(spec), ...(absent ? { absent } : {}) });
   const { visible, reason: maskNotApplied } = await maskFor(r, all, img, le, opts.signal);
-  const { rgba, stretch } = composeRgba(spec, raw, img.width * img.height, visible);
+  const alpha = absent ? readingOfAlpha(statedAlphaMax(all[0]!.ifd, le, spec.alphaSample), largestAlpha(spec, raw, n, visible, absent)) : null;
+  const { rgba, stretch } = composeRgba(alpha ? { ...spec, alphaMax: alpha.max } : spec, raw, n, visible);
   return {
     width: img.width,
     height: img.height,
@@ -1353,6 +1381,7 @@ export async function decodeGeoTiff(blob: Blob, info: GeoTiffInfo, opts: DecodeO
     transform: levelTransform(info, img),
     ...(spec.depth === 8 ? {} : { stretch: stretch ?? { low: 0, high: 0 } }),
     ...(maskNotApplied ? { maskNotApplied } : {}),
+    ...(alpha?.note ? { alphaNote: alpha.note } : {}),
   };
 }
 
@@ -1378,6 +1407,8 @@ export interface DisplaySpec {
   readonly colorBands: number;
   /** Index of the alpha sample, or -1. */
   readonly alphaSample: number;
+  /** The alpha value that is opaque in unsigned 16-bit samples; 65535 when absent. See {@link readingOfAlpha}. */
+  readonly alphaMax?: AlphaMax;
   readonly depth: number;
   /** TIFF SampleFormat: 1 unsigned, 2 signed, 3 floating point. */
   readonly format: number;
@@ -1471,15 +1502,86 @@ export function sampleReader(spec: Pick<DisplaySpec, 'depth' | 'format' | 'le'>,
   return spec.format === 2 ? (i) => v.getInt16(i * 2, le) : (i) => v.getUint16(i * 2, le);
 }
 
+/** The value that is opaque in a 16-bit alpha band. */
+export type AlphaMax = 255 | 65535;
+
+/** An alpha band whose samples are unsigned 16-bit, so what is opaque has to be decided. */
+export function isWideAlpha(spec: Pick<DisplaySpec, 'alphaSample' | 'spp' | 'depth' | 'format'>): boolean {
+  return spec.depth === 16 && spec.format === 1 && spec.alphaSample >= 0 && spec.alphaSample < spec.spp;
+}
+
+/**
+ * The largest value the first image states for sample `sample`, or null: the
+ * MaxSampleValue and SMaxSampleValue tags, and the band maximum in the GDAL
+ * metadata. 65535 in a tag is its default for 16-bit samples and states nothing.
+ */
+export function statedAlphaMax(ifd: Ifd, le: boolean, sample: number): number | null {
+  const loaded = (tag: number): Entry | null => {
+    const e = ifd.get(tag);
+    return e && e.count > 0 && e.bytes.byteLength >= (TYPE_SIZE[e.type] ?? Infinity) * e.count ? e : null;
+  };
+  const stated: number[] = [];
+  for (const tag of MAX_SAMPLE_TAGS) {
+    const e = loaded(tag);
+    const v = e && e.type !== 2 && sample < e.count ? valueAt(viewOf(e), e.type, sample, le) : null;
+    if (v !== null && v !== 65535) stated.push(v);
+  }
+  const xml = loaded(GDAL_METADATA);
+  if (xml) {
+    for (const [, attributes, value] of new TextDecoder().decode(xml.bytes).matchAll(/<Item\s([^<>]*)>([^<]*)<\/Item>/g)) {
+      if (/\bname="STATISTICS_MAXIMUM"/.test(attributes!) && new RegExp(`\\bsample="${sample}"`).test(attributes!) && value!.trim() !== '') stated.push(Number(value));
+    }
+  }
+  const usable = stated.filter((v) => Number.isFinite(v) && v > 0);
+  return usable.length > 0 ? Math.max(...usable) : null;
+}
+
+/** The largest 16-bit alpha value of the pixels that the file stores and the mask shows, or null when there is none. */
+export function largestAlpha(spec: DisplaySpec, raw: Uint8Array, n: number, visible: Uint8Array | null, absent: Uint8Array | null): number | null {
+  const get = sampleReader(spec, raw);
+  let largest = -1;
+  for (let p = 0; p < n; p++) {
+    if (absent?.[p] || (visible && !visible[p])) continue;
+    largest = Math.max(largest, get(p * spec.spp + spec.alphaSample));
+  }
+  return largest < 0 ? null : largest;
+}
+
+/** Which 16-bit alpha value is opaque, and what the layer info says about it. */
+export interface AlphaReading {
+  readonly max: AlphaMax;
+  readonly note: string | null;
+}
+
+/**
+ * Decide the scale of a 16-bit alpha band, 65535 unless both hold:
+ *
+ * - no alpha value read is over 255;
+ * - the file states 255 as the largest value or, where it states none, 255 is
+ *   the largest value read.
+ *
+ * Every other reading leaves values up to 255 transparent. The note says when
+ * 255 is taken as opaque, and when the values read leave their pixels
+ * transparent.
+ */
+export function readingOfAlpha(stated: number | null, largest: number | null): AlphaReading {
+  const small = largest === null || largest <= 255;
+  if (small && stated === 255) return { max: 255, note: 'alpha read as 0 to 255, the largest value the file states for its 16-bit alpha' };
+  if (stated === null && largest === 255) return { max: 255, note: 'alpha read as 0 to 255: the largest 16-bit alpha value read is 255' };
+  if (largest === 0) return { max: 65535, note: 'every alpha value read is 0, so those pixels are transparent' };
+  if (small && largest !== null) return { max: 65535, note: `the 16-bit alpha values read are at most ${largest} of 65,535, so those pixels are transparent` };
+  return { max: 65535, note: null };
+}
+
 /**
  * An alpha sample as a byte. 8-bit alpha is kept, and a 16-bit unsigned one
- * keeps its high byte. A signed or floating-point alpha does not state its scale
+ * keeps its high byte, or is kept up to 255 where 255 is opaque. A signed or floating-point alpha does not state its scale
  * (GDAL writes Float32 as 0 to 255, others as 0 to 1): zero, negative and
  * non-finite values are transparent, any other is opaque.
  */
-export function alphaByteOf(spec: Pick<DisplaySpec, 'depth' | 'format'>, a: number): number {
+export function alphaByteOf(spec: Pick<DisplaySpec, 'depth' | 'format' | 'alphaMax'>, a: number): number {
   if (spec.depth === 8) return a;
-  if (spec.depth === 16 && spec.format === 1) return a >> 8;
+  if (spec.depth === 16 && spec.format === 1) return spec.alphaMax === 255 ? Math.min(a, 255) : a >> 8;
   return a > 0 && Number.isFinite(a) ? 255 : 0;
 }
 

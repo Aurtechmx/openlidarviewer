@@ -11,7 +11,7 @@ import { dropDenseGridUtmLas, dropTinyPly, gotoSettled, openToolPage, reloadSett
 
 type Api = MeasureTestApi & { getMeasurementCount: () => number };
 type Saved = { measurements: Array<Record<string, unknown> & { name: string }>; annotations: unknown[]; views: unknown[]; unitSystem: string };
-type Hooks = { __readingOld?: boolean; __releaseOld?: () => void };
+type Hooks = { __hashing?: boolean; __releaseHash?: () => void; __readingNew?: boolean };
 
 async function openTiny(page: Page): Promise<void> {
   await dropTinyPly(page);
@@ -67,20 +67,35 @@ async function openWrongScan(page: Page): Promise<void> {
   await waitForLoadIdle(page);
 }
 
-/** Hold the second read of `older.olvsession` (the waiting session's offer) until released. */
-async function holdOlderOffer(page: Page): Promise<void> {
+/**
+ * Hold the hash of `tiny.ply` until released. The offer of the waiting session
+ * is checked against that hash, and so is a session dropped meanwhile.
+ */
+async function holdScanHash(page: Page): Promise<void> {
   await page.evaluate(() => {
     const w = window as unknown as Hooks;
+    const post = Worker.prototype.postMessage as (...args: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]): void {
+      const message = args[0] as { type?: string; file?: File } | null;
+      if (message?.type !== 'digest' || message.file?.name !== 'tiny.ply') return post.apply(this, args);
+      w.__hashing = true;
+      w.__releaseHash = () => post.apply(this, args);
+    };
     const read = File.prototype.text;
-    let reads = 0;
-    File.prototype.text = async function (this: File): Promise<string> {
-      if (this.name === 'older.olvsession' && ++reads === 2) {
-        w.__readingOld = true;
-        await new Promise<void>((r) => { w.__releaseOld = r; });
-      }
+    File.prototype.text = function (this: File): Promise<string> {
+      if (this.name === 'revised.olvsession') w.__readingNew = true;
       return read.call(this);
     };
   });
+}
+
+/** Open the waiting session's scan, and import `newer` while the older session is being checked against it. */
+async function importWhileOlderIsChecked(page: Page, newer: unknown): Promise<void> {
+  await dropTinyPly(page);
+  await page.waitForFunction(() => (window as unknown as Hooks).__hashing === true, undefined, { timeout: 20_000 });
+  await dropSession(page, newer, 'revised.olvsession');
+  await page.waitForFunction(() => (window as unknown as Hooks).__readingNew === true, undefined, { timeout: 20_000 });
+  await page.evaluate(() => (window as unknown as Hooks).__releaseHash!());
 }
 
 const replaceDialog = (page: Page) => page.getByRole('dialog', { name: 'Replace the current work?' });
@@ -110,14 +125,11 @@ test('the latest imported session is the one the viewer saves after an older res
   const newer = { ...file, measurements: [{ ...orig, name: 'Revised survey' }, { ...orig, id: 'revised-extra', name: 'Revised extra' }] };
   const older = { ...file, measurements: [{ ...orig, name: 'Old survey' }] };
   await openWrongScan(page);
-  await holdOlderOffer(page);
+  await holdScanHash(page);
   await dropSession(page, older, 'older.olvsession');
   await expect(page.getByText(/It will be applied when/).last()).toBeVisible({ timeout: 15_000 });
-  await dropTinyPly(page);
-  await page.waitForFunction(() => (window as unknown as Hooks).__readingOld === true, undefined, { timeout: 20_000 });
-  await dropSession(page, newer, 'revised.olvsession');
+  await importWhileOlderIsChecked(page, newer);
   await expect.poll(() => measurementCount(page), { timeout: 18_000 }).toBe(2);
-  await page.evaluate(() => (window as unknown as Hooks).__releaseOld!());
   await page.waitForTimeout(1600);
   const asked = await replaceDialog(page).isVisible();
   if (asked) await replaceDialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -133,16 +145,11 @@ test('a revised empty session stays empty after an older restore resumes', async
   const newer = { ...file, annotations: [], views: [], measurements: [], unitSystem: 'imperial' };
   const older = { ...file, measurements: [{ ...orig, name: 'Old survey' }] };
   await openWrongScan(page);
-  await holdOlderOffer(page);
+  await holdScanHash(page);
   await dropSession(page, older, 'older.olvsession');
   await expect(page.getByText(/It will be applied when/).last()).toBeVisible({ timeout: 15_000 });
-  await dropTinyPly(page);
-  await page.waitForFunction(() => (window as unknown as Hooks).__readingOld === true, undefined, { timeout: 20_000 });
-  await dropSession(page, newer, 'revised.olvsession');
+  await importWhileOlderIsChecked(page, newer);
   await expect(page.getByText(/Session restored.*0 items/).last()).toBeVisible({ timeout: 15_000 });
-  const before = await saveSession(page);
-  expect(before.measurements).toHaveLength(0);
-  await page.evaluate(() => (window as unknown as Hooks).__releaseOld!());
   await page.waitForTimeout(1600);
   const asked = await replaceDialog(page).isVisible();
   if (asked) await replaceDialog(page).getByRole('button', { name: 'Cancel', exact: true }).click();

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { dropTinyLas, suppressOnboardingTour, waitForLoadIdle } from './helpers';
+import { dropDenseGridUtmLas, dropTinyLas, suppressOnboardingTour, waitForLoadIdle } from './helpers';
 
 /**
  * tests/e2e/idleFrames.spec.ts
@@ -12,7 +12,8 @@ import { dropTinyLas, suppressOnboardingTour, waitForLoadIdle } from './helpers'
  *   1.75 s (the idle heartbeat on its long interval), where it asked for four
  *   a second;
  * - a pointer move over the canvas brings full-rate frames back at once;
- * - while the page is hidden it asks for none, and it draws again on return.
+ * - while the page is hidden it asks for none, and it draws again on return;
+ * - the units button asks for one, which rewrites the labels on the scan.
  *
  * The rendering library keeps an animation-frame callback of its own running
  * at the display rate, which draws nothing; that one is counted apart and is
@@ -142,4 +143,33 @@ test('a hidden page asks for no frames, and draws again when shown', async ({ pa
 
   await setHidden(page, false);
   expect(await framesOver(page, 1_000)).toBeGreaterThan(0);
+});
+
+test('the units button asks for a frame at once, and the label on the scan follows it', async ({ page }) => {
+  test.setTimeout(60_000);
+  await suppressOnboardingTour(page);
+  await countFrames(page);
+  await page.goto('/?test=1');
+  await dropDenseGridUtmLas(page);
+  await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
+  await waitForLoadIdle(page);
+  await page.locator('.olv-tool', { hasText: 'Measure' }).first().click();
+  await page.evaluate(() => {
+    const api = (window as unknown as { __OLV_TEST_API__: { setMeasureKind(k: string): void; placeMeasurementPoint(p: { x: number; y: number; z: number }): void } }).__OLV_TEST_API__;
+    api.setMeasureKind('distance');
+    api.placeMeasurementPoint({ x: 0, y: 0, z: 0 });
+    api.placeMeasurementPoint({ x: 3, y: 4, z: 0 });
+  });
+  const label = page.locator('.olv-measure-label.olv-m-label-primary').first();
+  await expect(label).toContainText(/\d m\b/, { timeout: 10_000 });
+  // Past the frames the last input keeps running.
+  await page.waitForTimeout(6_000);
+  // Counted within the click, so the frame of the idle heartbeat cannot stand in for it.
+  const asked = await page.evaluate(() => {
+    const before = window.__olvFrames ?? 0;
+    document.querySelector<HTMLElement>('.olv-units-toggle')!.click();
+    return (window.__olvFrames ?? 0) - before;
+  });
+  expect(asked).toBeGreaterThan(0);
+  await expect(label).toContainText(/\d ft\b/);
 });

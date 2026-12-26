@@ -115,20 +115,27 @@ test('repeats a receipt, compares checkpoints on the repeated grid, and changes 
   await expect(status(page)).toHaveText('Choose the area receipt to repeat.');
   await pick(page, 'Area receipt', 'r.json', JSON.stringify(receipt));
   await expect(status(page)).toHaveText('Choose the checkpoint file the recipe compares with.');
+  // A height with a comma inside: past the last column on line 2, in the place of the usage on line 3.
+  const columnCheck = dialog(page).getByLabel('Column check');
+  const split = survey(receipt).replace(',100,independent', ',100,25,independent').replace(',100,independent', ',100,75');
+  await pick(page, 'Checkpoint file', 'split.csv', split);
+  await expect(columnCheck).toContainText('Line 2 is not read: it has more fields than the header names.');
+  await expect(columnCheck).toContainText('Line 3 has 100,75, read as 100 and then 75.');
   await pick(page, 'Checkpoint file', 'c.csv', survey(receipt));
+  await expect(columnCheck).toHaveText('');
   await expect(status(page)).toHaveText('Ready to run. Nothing has been read from the scan yet.');
-  // One read for each of the three chosen files, none for the scan.
-  expect(await reads(page)).toBe(3);
+  // One read for each of the four chosen files, none for the scan.
+  expect(await reads(page)).toBe(4);
   const facts = dialog(page).locator('.olv-repeat-facts');
   for (const part of [receipt.source!.sha256 as string, receipt.source!.headFingerprint as string, 'EPSG:', 'Estimated read', 'Settings SHA-256']) await expect(facts).toContainText(part);
   await expect(dialog(page).getByLabel('Column for X (easting)')).toHaveValue('1');
 
   await button(page, 'Run repeat').click();
-  await expect(status(page)).toContainText('The repeat matches the receipt: 30 of 30 checks are the same.', { timeout: 60_000 });
+  await expect(status(page)).toContainText('The repeat matches the receipt: 31 of 31 checks are the same.', { timeout: 60_000 });
   const result = dialog(page).getByRole('region', { name: 'Result' });
   await expect(result).toContainText('the SHA-256 of the whole file');
   await expect(result).toContainText('25 independent checkpoints on the terrain');
-  await expect(result.locator('.olv-repeat-checks tbody tr')).toHaveCount(30);
+  await expect(result.locator('.olv-repeat-checks tbody tr')).toHaveCount(31);
   await expect(button(page, 'Preview a review package')).toBeDisabled();
   expect(await heading(page)).toBe(before);
 
@@ -178,7 +185,7 @@ test('a receipt that does not repeat, a cancel and a replaced scan leave the pan
   await pick(page, 'Checkpoint file', 'c.csv', survey(receipt));
   await expect(button(page, 'Run repeat')).toBeEnabled();
   await button(page, 'Run repeat').click();
-  await expect(status(page)).toHaveText('The repeat does not match the receipt: 1 of 30 checks differ.', { timeout: 60_000 });
+  await expect(status(page)).toHaveText('The repeat does not match the receipt: 1 of 31 checks differ.', { timeout: 60_000 });
   await expect(dialog(page).locator('.olv-repeat-checks tbody tr').first()).toContainText('support mask');
   await expect(dialog(page).locator('.olv-repeat-steps')).toContainText('Not run');
   await expect(button(page, 'Use this terrain')).toHaveCount(0);
@@ -235,7 +242,7 @@ test('repeats a receipt on a page served over plain HTTP', async ({ baseURL }, i
     await pick(page, 'Recipe', 'a.olvrecipe.json', recipe(AREA));
     await pick(page, 'Area receipt', 'r.json', JSON.stringify(receipt));
     await button(page, 'Run repeat').click();
-    await expect(status(page)).toContainText('The repeat matches the receipt: 30 of 30 checks are the same.', { timeout: 60_000 });
+    await expect(status(page)).toContainText('The repeat matches the receipt: 31 of 31 checks are the same.', { timeout: 60_000 });
   } finally {
     await browser.close();
   }

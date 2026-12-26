@@ -2,7 +2,8 @@
  * packagePictureHold.ts: keeps marks that show recorded positions out of the
  * picture in a review package: the markers of a checkpoint review and the cells
  * selected in Inspect terrain. The package lists each record it holds, and the
- * picture adds none.
+ * picture adds none. A flight path is kept out only when the author leaves it
+ * out of the package.
  */
 interface MarkOwner {
   /** What the package preview says when these marks were left out. */
@@ -36,5 +37,27 @@ export async function withoutSceneMarks<T>(take: () => Promise<T>): Promise<{ re
   } finally {
     holds--;
     redrawAll();
+  }
+}
+
+let pathHolds = 0;
+let redrawPath = (): void => {};
+
+/** Name what draws the flight path again, or hides it while {@link flightPathHeldBack}. */
+export function ownFlightPath(redraw: () => void): void {
+  redrawPath = redraw;
+}
+
+export const flightPathHeldBack = (): boolean => pathHolds > 0;
+
+/** Run `take` with no flight path in the scene. */
+export async function withoutFlightPath<T>(take: () => Promise<T>): Promise<T> {
+  pathHolds++;
+  redrawPath();
+  try {
+    return await take();
+  } finally {
+    pathHolds--;
+    redrawPath();
   }
 }

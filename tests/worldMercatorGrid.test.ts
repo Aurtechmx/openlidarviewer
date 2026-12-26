@@ -3,7 +3,7 @@
  * or the whole world are conformal grids whose metre is not a ground metre:
  * 100 grid metres at 60° N are 50.1 m on the ground. They are refused like Web
  * Mercator, with a reason that names the grid. Mercator grids made for one
- * area, and transverse and oblique Mercator grids, keep measuring.
+ * area within 1% of true scale, and transverse and oblique Mercator grids, keep measuring.
  *
  * WKT layouts, scale ranges and coordinates are from PROJ 9.8.1.
  */
@@ -124,7 +124,7 @@ describe('what a refused grid is told to do', () => {
 });
 
 const WGS84_TM = `PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",0],PARAMETER["scale_factor",1],PARAMETER["false_easting",0],PARAMETER["false_northing",0],UNIT["metre",1]`;
-/** Grids made for one area. The scale range over the area of use, from PROJ, is in the label. */
+/** Grids made for one area. The scale range over the area of use, from PROJ, is in the label. EPSG:3388 and other Mercators are in ownMercatorGrid.test.ts. */
 const MEASURED: ReadonlyArray<readonly [string, ResolvedCrs]> = [
   ['EPSG:3000 Segara / NEIEZ, Mercator A, 0.997 to 1.000', byCode(3000, 'Segara / NEIEZ')],
   ['EPSG:3001 Batavia / NEIEZ, Mercator A, 0.997 to 1.009', byCode(3001, 'Batavia / NEIEZ')],
@@ -133,13 +133,11 @@ const MEASURED: ReadonlyArray<readonly [string, ResolvedCrs]> = [
   ['EPSG:5330 Batavia (Jakarta) / NEIEZ', byCode(5330, 'Batavia (Jakarta) / NEIEZ')],
   ['EPSG:5331 Makassar (Jakarta) / NEIEZ', byCode(5331, 'Makassar (Jakarta) / NEIEZ')],
   ['EPSG:5641 Brazil Mercator, Mercator B, 0.999 to 1.007', byCode(5641, 'SIRGAS 2000 / Brazil Mercator')],
-  ['EPSG:3388 Caspian Sea Mercator, Mercator B, 0.935 to 1.089', byCode(3388, 'Pulkovo 1942 / Caspian Sea Mercator')],
   ['NEIEZ as WKT1', byWkt(merc1sp('Batavia / NEIEZ', 110, 0.997, 3900000, 900000))],
   ['NEIEZ as WKT2', byWkt(wkt2Merc('Batavia / NEIEZ', 110, 0.997, 3900000, 900000))],
   ['NEIEZ as Esri WKT', byWkt(esriMerc('Batavia_NEIEZ', 110, 4.45405154589748, 3900000, 900000))],
   ['Brazil Mercator as Esri WKT', byWkt(esriMerc('SIRGAS_2000_Brazil_Mercator', -43, -2, 5000000, 10000000))],
   ['NEIEZ with a vertical CRS', byWkt(`COMPD_CS["site",${merc1sp('Batavia / NEIEZ', 110, 0.997, 3900000, 900000)},VERT_CS["Height",VERT_DATUM["Unknown",2005],UNIT["metre",1],AXIS["Up",UP]]]`)],
-  ['a site grid on a Mercator with its own origin', byWkt(merc1sp('Site grid', 104, 1, 50000, 50000))],
   ['UTM', byCode(32632, 'WGS 84 / UTM zone 32N')],
   ['a transverse Mercator with every offset zero', byWkt(`PROJCS["Site grid",${WGS84},${WGS84_TM}]`)],
   ['LV95, WKT naming Swiss_Oblique_Cylindrical', byWkt(`PROJCS["CH1903+ / LV95",${WGS84},PROJECTION["Swiss_Oblique_Cylindrical"],PARAMETER["latitude_of_center",46.9524055555556],PARAMETER["central_meridian",7.43958333333333],PARAMETER["false_easting",2600000],PARAMETER["false_northing",1200000],UNIT["metre",1]]`)],

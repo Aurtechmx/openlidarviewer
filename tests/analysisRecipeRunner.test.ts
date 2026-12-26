@@ -205,10 +205,10 @@ describe('a run', { timeout: TERRAIN_RUN_TIMEOUT_MS }, () => {
     expect(states(a.record)).toEqual(['done', 'done', 'waiting']);
     expect(a.record.checks.filter((c) => !c.same)).toEqual([]);
     expect(a.record.checks.map((c) => c.name)).toEqual([
-      'read status', 'points selected', 'points sent to the estimator', 'margin points', 'point positions', 'point classes', 'inside flags', 'grid',
-      'accepted ground returns', 'support mask', 'terrain heights', 'grid origin', 'grid extent', 'grid spacing', 'coordinate system', 'EPSG code', 'vertical datum',
-      'vertical EPSG code', 'horizontal unit', 'height unit', 'points in the scan file', 'area reaches past the scan', 'nodes needed', 'nodes read', 'parts not read', 'Withheld points left out',
-      'points offered to the ground filter', 'edge tolerance', 'measured cells', 'filled cells',
+      'read status', 'nodes needed', 'nodes read', 'parts not read', 'points selected', 'Withheld points left out', 'edge tolerance', 'points in the scan file', 'area reaches past the scan',
+      'points sent to the estimator', 'margin points', 'points offered to the ground filter', 'point positions', 'point classes', 'inside flags',
+      'rules', 'grid', 'grid origin', 'grid extent', 'grid spacing', 'accepted ground returns', 'measured cells', 'filled cells', 'support mask', 'terrain heights',
+      'coordinate system', 'EPSG code', 'vertical datum', 'vertical EPSG code', 'horizontal unit', 'height unit',
     ]);
     expect(a.record.inputs.map((i) => [i.id, i.identity])).toEqual([['scan', 'copc-head-root'], ['scan-file', 'sha256'], ['receipt', 'sha256'], ['checkpoints', 'sha256']]);
     expect(a.record).toMatchObject({
@@ -219,6 +219,7 @@ describe('a run', { timeout: TERRAIN_RUN_TIMEOUT_MS }, () => {
     });
     expect(a.record.methods.map((m) => m.id)).toEqual([...whole.methods, 'olv.validation.checkpoint-comparison']);
     expect(a.record.warnings).toContain(UNCHECKED_NOTE);
+    expect(a.record.warnings).toContain('Not checked: names of the area, the scan file and the software.');
     expect(scientificPart(b.record)).toEqual(scientificPart(a.record));
     expect(b.record.run.jobId).not.toBe(a.record.run.jobId);
     expect(b.held?.comparison?.comparison.samples).toEqual(a.held?.comparison?.comparison.samples);

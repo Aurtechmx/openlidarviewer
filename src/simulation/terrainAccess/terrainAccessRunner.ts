@@ -51,7 +51,7 @@ import {
 } from './traversabilityCost';
 import { prepareTerrainAccessRunSteps, type TerrainAccessPrepared } from './terrainAccessPrepare';
 import {
-  TERRAIN_ACCESS_METHODS, TERRAIN_ACCESS_MODEL, terrainAccessPreparationDigest,
+  TERRAIN_ACCESS_METHODS, TERRAIN_ACCESS_MODEL, terrainAccessPreparationDigestSteps,
 } from './terrainAccessInputDigest';
 import type { TerrainAccessPreview } from './terrainAccessPreview';
 import { aStarTerrainSteps, type AStarOutcome } from './aStarTerrain';
@@ -144,11 +144,12 @@ export interface TerrainAccessRunIdentity {
   readonly layerId: string | null;
   readonly filename: string | null;
   readonly sourceDigest: string | null;
-  readonly analysisInputDigest: string;
+  /** The digest, or the steps that take it. They run only when a record is sealed, never for a refusal. */
+  readonly analysisInputDigest: string | (() => Steps<string>);
   /** Which digest `analysisInputDigest` is; see `SimulationSource.analysisInputDigestScheme`. */
   readonly analysisInputDigestScheme?: string;
   /** The surface-only digest the input digest wraps, when there is one. */
-  readonly surfaceDigest?: string | null;
+  readonly surfaceDigest?: string | null | (() => Steps<string>);
   /** Digest of the terrain-core method that built the input; see `SimulationSource`.
    * Optional and defaults to null — most callers have no terrain-core descriptor
    * to report and null is the honest default, never a fabricated one. */
@@ -294,15 +295,15 @@ export { TERRAIN_ACCESS_METHODS, TERRAIN_ACCESS_MODEL } from './terrainAccessInp
  * The preview's preparation and map when `preview` was built from exactly the
  * inputs this run reads (same `terrainAccessPreparationDigest`), else null.
  */
-function reusablePreview(
+function* reusablePreviewSteps(
   preview: TerrainAccessPreview | null,
   dtm: DtmGrid | null,
   scale: HorizontalScale,
   profile: TerrainAccessProfile,
   params: TerrainAccessParams,
-): (TerrainAccessPrepared & { readonly map: readonly TraversabilityMapCell[] }) | null {
+): Steps<(TerrainAccessPrepared & { readonly map: readonly TraversabilityMapCell[] }) | null> {
   if (!preview?.ok || !dtm) return null;
-  if (preview.preparationDigest !== terrainAccessPreparationDigest(dtm, scale, profile, params)) return null;
+  if (preview.preparationDigest !== (yield* terrainAccessPreparationDigestSteps(dtm, scale, profile, params))) return null;
   const { grid, features, eligibility, basis, gridWarnings, weights, map } = preview;
   return { ok: true, grid, features, eligibility, basis, gridWarnings, weights, map };
 }
@@ -333,7 +334,7 @@ export function* runTerrainAccessSteps(
   identity: TerrainAccessRunIdentity,
   preview: TerrainAccessPreview | null = null,
 ): Steps<TerrainAccessResult | TerrainAccessRefusal> {
-  const reused = reusablePreview(preview, dtm, scale, profile, params);
+  const reused = yield* reusablePreviewSteps(preview, dtm, scale, profile, params);
   yield;
   const prepared = reused ?? (yield* prepareTerrainAccessRunSteps(dtm, scale, profile, params));
   if (!prepared.ok) return prepared;
@@ -386,8 +387,10 @@ export function* runTerrainAccessSteps(
     ...Object.values(constraintEstimates),
   ];
 
-  // The record reads the input digests when it is sealed.
   yield;
+  const surfaceDigest = typeof identity.surfaceDigest === 'function' ? yield* identity.surfaceDigest() : identity.surfaceDigest;
+  const analysisInputDigest = typeof identity.analysisInputDigest === 'function'
+    ? yield* identity.analysisInputDigest() : identity.analysisInputDigest;
   const record = sealRunRecord({
     schemaVersion: 2,
     id: identity.id,
@@ -398,11 +401,11 @@ export function* runTerrainAccessSteps(
       layerId: identity.layerId,
       filename: identity.filename,
       sourceDigest: identity.sourceDigest,
-      analysisInputDigest: identity.analysisInputDigest,
+      analysisInputDigest,
       terrainCoreDigest: identity.terrainCoreDigest ?? null,
       ...(identity.analysisInputDigestScheme !== undefined
         ? { analysisInputDigestScheme: identity.analysisInputDigestScheme } : {}),
-      ...(identity.surfaceDigest !== undefined ? { surfaceDigest: identity.surfaceDigest } : {}),
+      ...(surfaceDigest !== undefined ? { surfaceDigest } : {}),
       basis,
     },
     model: { ...TERRAIN_ACCESS_MODEL },

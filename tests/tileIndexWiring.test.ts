@@ -176,6 +176,15 @@ describe('choosing an index and its files', () => {
     expect(view().indexName).toBe('quick.vpc');
   });
 
+  it('takes an index with other content although its name, size and time are the same', async () => {
+    const { shell } = makeShell();
+    await createTileIndex(shell).open([vpc({ a: 'a.las' }), fixture('tiny.las', 'a.las')]);
+    await settled();
+    await deps().choose([vpc({ b: 'b.las' }), fixture('tiny.las', 'b.las')], false);
+    await settled();
+    expect(states()).toEqual({ b: 'ready' });
+  });
+
   it('keeps the index for the session and shows it again', async () => {
     const { shell } = makeShell();
     const t = createTileIndex(shell);
@@ -322,6 +331,90 @@ describe('opening a tile', () => {
     await deps().openTile('a');
     await deps().openTile('copy');
     expect(log.filter((l) => l.startsWith('open'))).toEqual(['open a.las']);
+  });
+
+  /** The same bytes but the last, under the same name, size and time. */
+  const altered = (file: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> => {
+    const b = file.slice();
+    b[b.length - 1] = b[b.length - 1]! ^ 1;
+    return b;
+  };
+  const TINY = new Uint8Array(readFileSync(fileURLToPath(new URL('./fixtures/tiny.las', import.meta.url))));
+  const tileAt = (path: string, bytes: Uint8Array<ArrayBuffer>): File => inFolder(new File([bytes], path.split('/').pop()!, { lastModified: 1_700_000_000_000 }), path);
+  /** The survey folder as a picker gives it: new File objects each time. */
+  const folder = (one = TINY, two = altered(TINY)): File[] => [inFolder(vpc({ a: 'a/tile.las', b: 'b/tile.las' }), 'survey/site.vpc'), tileAt('survey/a/tile.las', one), tileAt('survey/b/tile.las', two)];
+
+  it('opens each of two tiles that share a name, size, time and header', async () => {
+    const { shell, log, scene } = makeShell();
+    const t = createTileIndex(shell);
+    await t.open();
+    const chosen = folder();
+    await deps().choose(chosen, true);
+    await settled();
+    expect(view().report!.ready).toEqual({ tiles: 2, files: 2, points: 24 });
+    await deps().openTile('a');
+    expect(view().openIds).toEqual(['a']);
+    await t.open();
+    await deps().openTile('b');
+    expect(log.filter((l) => l.startsWith('open'))).toHaveLength(2);
+    expect(files.byCloud.get(scene.cloud!)).toBe(chosen[2]);
+    expect(view().openIds).toEqual(['b']);
+  });
+
+  it('keeps the open mark on the opened tile when the folder is chosen again', async () => {
+    const { shell } = makeShell();
+    const t = createTileIndex(shell);
+    await t.open();
+    await deps().choose(folder(), true);
+    await settled();
+    await deps().openTile('b');
+    await t.open();
+    await deps().choose(folder(), true);
+    await settled();
+    expect(view().openIds).toEqual(['b']);
+    expect(view().status).toBe('2 of 2 tiles ready.');
+    // Byte for byte the opened file, at another path: that is another file.
+    await deps().choose(folder(altered(TINY), altered(TINY)), true);
+    await settled();
+    expect(view().openIds).toEqual(['b']);
+    // Another file is at the path of the opened one.
+    await deps().choose(folder(altered(TINY), TINY), true);
+    await settled();
+    expect(view().openIds).toEqual([]);
+    expect(view().status).toBe('2 of 2 tiles ready.');
+  });
+
+  it('reads two files once to compare them, also when two tiles name one of them', async () => {
+    const { shell } = makeShell();
+    const t = createTileIndex(shell);
+    await t.open();
+    const pick = (): File[] => [inFolder(vpc({ a: 'a/tile.las', again: './a/tile.las' }), 'survey/site.vpc'), tileAt('survey/a/tile.las', TINY)];
+    const first = pick();
+    await deps().choose(first, true);
+    await settled();
+    await deps().openTile('again');
+    await t.open();
+    const whole = vi.spyOn(first[1]!, 'slice');
+    await deps().choose(pick(), true);
+    await settled();
+    expect(view().openIds).toEqual(['a', 'again']);
+    expect(whole).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that a tile may be the open scan when the opened file cannot be compared', async () => {
+    const { shell } = makeShell();
+    const t = createTileIndex(shell);
+    await t.open();
+    const first = folder();
+    await deps().choose(first, true);
+    await settled();
+    await deps().openTile('b');
+    Object.defineProperty(first[2]!, 'slice', { value: () => ({ arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotReadableError')) }) });
+    await t.open();
+    await deps().choose(folder(), true);
+    await settled();
+    expect(view().openIds).toEqual([]);
+    expect(view().status).toBe('2 of 2 tiles ready. b may be the open scan: the name, size, time, point count and bounds agree, and the whole content was not compared.');
   });
 
   it('says when the open scan could not be closed, and opens on a second request', async () => {

@@ -13,7 +13,7 @@ import { spatialContextFrom } from '../../src/geo/SpatialContext';
 import { ArrayBufferRangeSource } from '../../src/io/range/ArrayBufferRangeSource';
 import { LocalFileRangeSource } from '../../src/io/range/LocalFileRangeSource';
 import type { ChunkDecoder } from '../../src/io/copc/copcChunkDecode';
-import { readCopcArea } from '../../src/io/copc/copcAreaReader';
+import { readCopcArea, type AreaReadResult } from '../../src/io/copc/copcAreaReader';
 import { StreamingPointCloud } from '../../src/render/streaming/StreamingPointCloud';
 import { AREA_MARGIN_CELLS } from '../../src/terrain/ground/areaReport';
 import { computeTerrainCore, type AnalyseContoursResult } from '../../src/terrain/contour/analyseContours';
@@ -21,10 +21,11 @@ import { areaReceiptBytes, buildAreaReceipt, type AreaReceipt } from '../../src/
 import { sha256Hex } from '../../src/terrain/export/sha256';
 import { guessCheckpointColumns } from '../../src/validation/checkpointCsv';
 import type { DtmGrid } from '../../src/terrain/ground/cellConfidence';
-import { executedMethodIds } from '../../src/terrain/ground/terrainExecution';
+import { executedMethodIds, type TerrainExecution } from '../../src/terrain/ground/terrainExecution';
+import type { AreaRunFacts } from '../../src/terrain/export/areaRunFacts';
 import type { Measurement } from '../../src/render/measure/types';
 import { boundaryText, readBoundary } from './boundaryGeoJson';
-import { buildStockpileCopc, POLYGON, rawChunkDecoder } from '../fixtures/copc/stockpileCopc';
+import { buildStockpileCopc, OFFSET, POLYGON, rawChunkDecoder } from '../fixtures/copc/stockpileCopc';
 
 const UTM = { kind: 'projected', name: 'UTM 13N', epsg: 32613, linearUnitToMetres: 1, linearUnitKnown: true, linearUnit: 'metre' };
 
@@ -47,6 +48,10 @@ export interface Scene {
   readonly bytes: ArrayBuffer;
   /** Registered IDs of the ground and surface methods the terrain core ran. */
   readonly methods: readonly string[];
+  /** What the run records for its receipt, the operations it ran and the points it read. */
+  readonly run: AreaRunFacts;
+  readonly execution: TerrainExecution;
+  readonly read: AreaReadResult;
 }
 
 let built: Promise<ArrayBuffer> | null = null;
@@ -69,18 +74,20 @@ export async function openScene(bytes: ArrayBuffer, local = true): Promise<Strea
 /**
  * Open the scan and make the receipt of its polygon, from a drawn outline, from
  * a boundary file, or from a clip box that keeps the heights of `clip`.
- * `appGrid` takes the app's own cell and margin.
+ * `appGrid` takes the app's own cell and margin. `offset` places the scene at
+ * another map position.
  */
-export async function makeScene(o: { boundary?: boolean; clip?: readonly [number, number]; appGrid?: boolean; wholeFile?: boolean; crs?: ReturnType<typeof sceneCrs>; bytes?: ArrayBuffer } = {}): Promise<Scene> {
-  const bytes = o.bytes ?? await stockpileBytes();
+export async function makeScene(o: { boundary?: boolean; clip?: readonly [number, number]; appGrid?: boolean; wholeFile?: boolean; crs?: ReturnType<typeof sceneCrs>; bytes?: ArrayBuffer; offset?: readonly [number, number, number] } = {}): Promise<Scene> {
+  const bytes = o.bytes ?? (o.offset ? (await buildStockpileCopc(o.offset)).buffer : await stockpileBytes());
+  const outline = o.offset ? POLYGON.map(([x, y]): [number, number] => [x - OFFSET[0] + o.offset![0], y - OFFSET[1] + o.offset![1]]) : POLYGON;
   const cloud = await openScene(bytes);
   const crs = (o.crs ?? sceneCrs()) as never;
   const [ox, oy, oz] = cloud.renderOrigin;
-  const xs = POLYGON.map(([x]) => x);
-  const ys = POLYGON.map(([, y]) => y);
+  const xs = outline.map(([x]) => x);
+  const ys = outline.map(([, y]) => y);
   const box = o.clip && { min: [Math.min(...xs) - ox, Math.min(...ys) - oy, o.clip[0] - oz], max: [Math.max(...xs) - ox, Math.max(...ys) - oy, o.clip[1] - oz] };
   const viewer = { streamingCloud: cloud, streamingDecoder: rawChunkDecoder, clouds: () => [], getClip: () => ({ enabled: true, mode: 'keep-inside', box }) } as never;
-  const drawn = { id: 'm1', kind: 'area', name: 'Polygon 1', closed: true, points: POLYGON.map(([x, y]) => [x - ox, y - oy, 0]) } as unknown as Measurement;
+  const drawn = { id: 'm1', kind: 'area', name: 'Polygon 1', closed: true, points: outline.map(([x, y]) => [x - ox, y - oy, 0]) } as unknown as Measurement;
   const planned = () => {
     if (o.boundary) return planImportedArea(readBoundary(boundaryText(POLYGON, 32613)), viewer, crs);
     return o.clip ? planClipBox(viewer, crs) : planArea(drawn, viewer, crs);
@@ -98,11 +105,12 @@ export async function makeScene(o: { boundary?: boolean; clip?: readonly [number
   };
   const { dtm, execution } = computeTerrainCore(read.xyz, params);
   const area = { ...base.basis, marginCells: MARGIN, marginDistance: MARGIN * CELL, cellSize: CELL };
+  const run = { ...base.receipt!, area, params };
   const receipt = buildAreaReceipt({
-    run: { ...base.receipt!, area, params }, dtm, software: 'OpenLiDARViewer test',
+    run, dtm, software: 'OpenLiDARViewer test',
     sourceSha256: o.wholeFile ? sha256Hex(new Uint8Array(bytes)) : null, sourceSha256Note: 'not computed',
   });
-  return { cloud, receipt, dtm, bytes, methods: executedMethodIds(execution!).filter((id) => !id.startsWith('olv.validation.')) };
+  return { cloud, receipt, dtm, bytes, methods: executedMethodIds(execution!).filter((id) => !id.startsWith('olv.validation.')), run, execution: execution!, read };
 }
 
 /** A viewer whose scan a test can switch, and a decoder that counts the chunks it decodes. */

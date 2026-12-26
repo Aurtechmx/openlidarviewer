@@ -59,6 +59,8 @@ test('a LAS streamed from disk exports every point with its attributes', async (
   await dropBase64(page, await lasBase64(N), 'streamed.las');
   await expect(page.locator('.olv-empty-title')).toBeHidden({ timeout: 90_000 });
 
+  // The file is indexed before its panels open, which takes most of a minute on a slow machine.
+  await expect(page.locator('.olv-ws-tab[data-mode="output"], .olv-msheet-tab[data-tab="output"]').filter({ visible: true }).first()).toBeVisible({ timeout: 90_000 });
   await showWorkspaceMode(page, 'output');
   const exp = page.locator('.olv-export-panel');
   await expect(exp).toBeVisible({ timeout: 30_000 });

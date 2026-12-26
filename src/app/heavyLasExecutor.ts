@@ -69,15 +69,18 @@ import type { StreamingSource } from '../render/streaming/StreamingSource';
 import { LocalOocIndexerClient } from '../io/heavy/worker/localOocIndexerWorkerClient';
 import type { LocalOocPhase } from '../io/heavy/localOocBuild';
 import { readLazChunkTable } from '../io/heavy/lazChunkTable';
+import { assertStoredPointCount } from '../io/copc/copcChunkDecompress';
+import { assertLastChunkHoldsPoints, getLazPerf } from '../io/lazDecode';
 import { sweepAbandonedOocStores, sweepPromotedOrphans } from '../io/heavy/opfsStoreJanitor';
 import { LocalFileRangeSource } from '../io/range/LocalFileRangeSource';
 import type { RangeSource } from '../io/range/RangeSource';
 import { LoadError } from '../io/loadErrors';
 import { resolveLasCrsFromRange, type CrsInfo } from '../io/crs';
-import { readStreamedClassOrigin } from '../io/streamedClassOrigin';
+import { readStreamedClassOrigin, readStreamedStatedSteps } from '../io/streamedClassOrigin';
+import type { StatedStep } from '../io/statedSourceStep';
 import type { OlvClassOrigin } from '../io/olvDeclaration';
 import { LoadCancelledError } from '../io/loadFile';
-import { askHeavyReplace, settleHeavyReplace, type HeavyReplacePlan, streamFrameNotice } from './heavyReplace';
+import { askEditsSince, askHeavyReplace, settleHeavyReplace, type HeavyReplacePlan, streamFrameNotice } from './heavyReplace';
 import { followPreviewWork, recordStream, type HeldPreviewWork, type PreviewWork, type StreamFile } from './previewWork';
 import type {
   HeavyLasBridgeDeps,
@@ -218,6 +221,7 @@ async function reopenFromCache(
   file: File,
   crs: CrsInfo | null,
   classOrigin: OlvClassOrigin | null | undefined,
+  statedSteps: readonly StatedStep[],
 ): Promise<{ source: OlvTileSource; decoder: TileChunkDecoder } | null> {
   // RESIDENCY IS TAKEN FIRST, before the directory is even looked up. Taken
   // after the reads, it left a window: an evictor in another tab could win the
@@ -262,6 +266,7 @@ async function reopenFromCache(
     name: file.name,
     crs,
     classOrigin,
+    statedSteps,
     store: reader,
     tiles: tileBytesReader(spill),
     // RETAIN: a reused store is kept for the next open. Release the tile handles
@@ -292,6 +297,7 @@ async function tryReopen(
   locks: ReturnType<typeof resolveLockManager>,
   crs: CrsInfo | null,
   classOrigin: OlvClassOrigin | null | undefined,
+  statedSteps: readonly StatedStep[],
   replace: HeavyReplacePlan,
   streamFile: Omit<StreamFile, 'contentFingerprint'>,
 ): Promise<HeavyOpenResult | null> {
@@ -301,7 +307,7 @@ async function tryReopen(
   // windows) is not returned, so a stale source can never receive a hit.
   const entry = verifiedEntry(map, generation, sourceContentSha256);
   if (!entry) return null;
-  const opened = await reopenFromCache(root, entry.storeName, file, crs, classOrigin);
+  const opened = await reopenFromCache(root, entry.storeName, file, crs, classOrigin, statedSteps);
   if (!opened) {
     // The map named a store that is no longer usable; drop the stale entry so a
     // later open does not keep chasing it, then build fresh.
@@ -453,6 +459,15 @@ export async function executeHeavyLasBuild(
         error: new LoadError('memory-constraint', describeUnchunkableLaz(file.name, table.reason)),
       };
     }
+    // The header count decides how many points the last chunk should hold, so a
+    // count that is too high is refused here, before the build.
+    const last = table.chunks.at(-1);
+    if (last) {
+      const { pointFormat, pointDataRecordLength } = table.header;
+      const chunk = await openRange(file).readRange(last.byteOffset, last.byteLength, signal);
+      assertStoredPointCount(chunk, pointFormat, pointDataRecordLength, last.pointCount);
+      assertLastChunkHoldsPoints(await getLazPerf(), chunk, table.header, last);
+    }
   }
 
   const root = await getOpfsRoot();
@@ -477,6 +492,8 @@ export async function executeHeavyLasBuild(
   // Nor does it keep the declaration of how the class codes arose: read from
   // the file's header and VLR block (`io/streamedClassOrigin.ts`).
   const classOrigin = await readStreamedClassOrigin((offset, length) => crsRange.readRange(offset, length, signal), facts.fileBytes);
+  // The step of its source's coordinates that such a file states is read there too.
+  const statedSteps = await readStreamedStatedSteps((offset, length) => crsRange.readRange(offset, length, signal), facts.fileBytes);
   if (signal.aborted) return { status: 'cancelled' };
 
   // Persistent cache. The quick locator (a sampled fingerprint) finds a
@@ -510,7 +527,7 @@ export async function executeHeavyLasBuild(
       const digest = await sourceDigest();
       if (signal.aborted) return { status: 'cancelled' };
       if (digest) {
-        const reopened = await tryReopen(root, generation, digest, file, deps, signal, resolveLockManager(), crs, classOrigin, replace, streamFile);
+        const reopened = await tryReopen(root, generation, digest, file, deps, signal, resolveLockManager(), crs, classOrigin, statedSteps, replace, streamFile);
         if (reopened) return reopened;
       }
     }
@@ -575,6 +592,7 @@ export async function executeHeavyLasBuild(
         id: `preview-${storeName}`,
         name: file.name,
         crs,
+        statedSteps,
         declaredPointCount: facts.declaredPointCount,
         sourceDigest: contentFingerprint,
         sample,
@@ -650,6 +668,7 @@ export async function executeHeavyLasBuild(
       name: file.name,
       crs,
       classOrigin,
+      statedSteps,
       store: reader,
       tiles: tileBytesReader(spill),
       // Release the tile handles FIRST (so a close racing a read unlocks before
@@ -771,6 +790,7 @@ async function attachHeavyStream(
   streamFile: Omit<StreamFile, 'contentFingerprint'>,
   preview: PreviewWork | null = null,
 ): Promise<void> {
+  await askEditsSince(deps, source.name, signal);
   await attachStreamingScan(source, decoder, deps, signal);
   // Work placed on the stream beside a static layer names its record from here.
   recordStream(source, { ...streamFile, contentFingerprint: null });

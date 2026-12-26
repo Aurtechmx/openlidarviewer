@@ -58,6 +58,8 @@ const SANS = "font-family=\"Figtree, 'Helvetica Neue', Arial, sans-serif\"";
 
 /** Space between the data and the map frame, px. */
 const MAP_PAD = 14;
+/** Widest a digit of a spot height, 8 px high, is taken to be, px. */
+const SPOT_CHAR_W = 5;
 /** Thinnest legend swatch, px: a hairline kind still shows in the key. */
 const LEGEND_MIN_PX = 1.2;
 
@@ -101,8 +103,8 @@ export function svgContoursStyled(model: ContourFeatureModel, params: SvgStyledP
   const kinds = new Set(model.features.map((f) => contourLineKind(f)));
   type Row = [string, string];
   const legendRows: Row[] = [];
-  legendRows.push([strokeAttrs(t, true, 'measured', k, LEGEND_MIN_PX), 'Index contour, labelled']);
-  legendRows.push([strokeAttrs(t, false, 'measured', k, LEGEND_MIN_PX), 'Contour']);
+  if (model.features.some((f) => f.isIndex)) legendRows.push([strokeAttrs(t, true, 'measured', k, LEGEND_MIN_PX), 'Index contour']);
+  if (model.features.some((f) => !f.isIndex)) legendRows.push([strokeAttrs(t, false, 'measured', k, LEGEND_MIN_PX), 'Contour']);
   // Three styles, as styledContourStroke draws them: sparse ground is measured and drawn as measured.
   if (kinds.has('interpolated') || kinds.has('gap')) legendRows.push([strokeAttrs(t, false, 'interpolated', k, LEGEND_MIN_PX), 'Not on measured ground: over filled cells or a low-confidence gap']);
   if (rel) legendRows.push([`stroke="${cssColor(t.outline)}" stroke-width="${Math.max(t.weight.outline * 0.75 * k, LEGEND_MIN_PX).toFixed(3)}" fill="none"`, 'Scan footprint']);
@@ -166,9 +168,12 @@ export function svgContoursStyled(model: ContourFeatureModel, params: SvgStyledP
       ? `${x.toFixed(2)},${(y - r).toFixed(2)} ${(x + r).toFixed(2)},${(y + r * 0.8).toFixed(2)} ${(x - r).toFixed(2)},${(y + r * 0.8).toFixed(2)}`
       : `${x.toFixed(2)},${(y + r).toFixed(2)} ${(x + r).toFixed(2)},${(y - r * 0.8).toFixed(2)} ${(x - r).toFixed(2)},${(y - r * 0.8).toFixed(2)}`;
     out.push(`  <polygon points="${pts}" fill="${ink}" data-layer="${up ? 'highest' : 'lowest'}"/>`);
+    const text = (p.z + oz).toFixed(1);
+    // The label goes left of its mark where it would reach past the right side of the frame.
+    const left = x + 6 + text.length * SPOT_CHAR_W + 1.2 > frameX + frameW;
     out.push(
-      `  <text x="${(x + 6).toFixed(2)}" y="${(y + 3).toFixed(2)}" font-size="8" ${SANS} fill="${ink}" ` +
-        `paint-order="stroke" stroke="${cssColor(t.halo)}" stroke-width="2.4">${(p.z + oz).toFixed(1)}</text>`,
+      `  <text x="${(left ? x - 6 : x + 6).toFixed(2)}" y="${(y + 3).toFixed(2)}" font-size="8"${left ? ' text-anchor="end"' : ''} ${SANS} fill="${ink}" ` +
+        `paint-order="stroke" stroke="${cssColor(t.halo)}" stroke-width="2.4">${text}</text>`,
     );
   };
   if (rel) { spot(rel.highest, true); spot(rel.lowest, false); }

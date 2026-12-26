@@ -36,7 +36,7 @@ OpenLiDARViewer is for viewing and checking scans. It does not edit GIS data, an
 
 OpenLiDARViewer does not claim survey-grade measurement or support for every LiDAR format. See [Limitations](#limitations).
 
-The full feature list, by area, is in [docs/FEATURES.md](docs/FEATURES.md). How the viewer works is in [docs/ARCHITECTURE_OVERVIEW.md](docs/ARCHITECTURE_OVERVIEW.md), and common questions are in [docs/FAQ.md](docs/FAQ.md).
+The main features, by area, are in [docs/FEATURES.md](docs/FEATURES.md). How the viewer works is in [docs/ARCHITECTURE_OVERVIEW.md](docs/ARCHITECTURE_OVERVIEW.md), and common questions are in [docs/FAQ.md](docs/FAQ.md).
 
 ## Screenshots
 
@@ -61,10 +61,10 @@ All images use the GURS CLSS 2023 survey of Slovenia (© GURS. Surveying and Map
 
 | Task | Formats and outputs |
 |---|---|
-| Open a local scan | LAS, LAZ, E57, PLY, OBJ, GLB, glTF, XYZ, CSV, ASC, TXT, PCD, PTX, PTS |
+| Open a local scan | LAS, LAZ, E57, PLY, OBJ, GLB, glTF, XYZ, CSV, ASC, TXT, PCD, PTX, PTS, a single 3D Tiles PNTS tile, or a ZIP or tar archive that holds one LAS, LAZ or COPC file |
 | Stream | COPC, EPT, 3D Tiles PNTS or large LAS and LAZ indexed in the browser |
-| Export points | LAS 1.2 or 1.4, PLY, OBJ, XYZ, ASC, CSV |
-| Hand over findings | PDF reports and sheets, PNG images and `.olvsession` sessions |
+| Export points | LAS 1.2 or 1.4, LAZ, PLY, OBJ, XYZ, ASC, CSV |
+| Hand over findings | PDF reports and sheets, PNG images, `.olvsession` sessions and `.olvreview` review packages |
 | Export terrain | GeoTIFF and ASCII Grid in the DEM package, contour vectors in GeoJSON, DXF or SVG |
 
 See the [format matrix](docs/supported-formats.md), [terrain export rules](docs/USER_GUIDE.md#analyse-the-terrain) and [system requirements](docs/FEATURES.md#formats--requirements). Use a browser with WebGL 2 and hardware acceleration. The viewer uses WebGPU when available.

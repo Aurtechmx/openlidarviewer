@@ -595,7 +595,9 @@ export function geoJsonLonLat(
   if (!mapper.ok) return { refused: `GeoJSON export refused. ${mapper.reason} ${GEOJSON_CSV_HINT}` };
   const axis = lonLatUpAxisRefusal(upAxis);
   if (axis) return { refused: `GeoJSON export refused. ${axis} ${GEOJSON_CSV_HINT}` };
-  const policy = geoJsonHeightPolicy(crs, mapper.datumCaveat);
+  // A grid shifted to WGS 84 by its own definition keeps the heights that
+  // already are above the WGS 84 ellipsoid; the caveat states the horizontal shift.
+  const policy = geoJsonHeightPolicy(crs, mapper.gridShift ? null : mapper.datumCaveat);
   const [ox, oy, oz] = geo.origin;
   return {
     lonLat: {

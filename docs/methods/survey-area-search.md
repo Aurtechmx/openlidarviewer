@@ -25,7 +25,7 @@ The outline, the file, its name and the scan are not sent. The provider sees the
 
 Days are UTC. A range holds its first day from midnight and its last day up to the midnight that ends it. The provider is asked with that closing midnight included, and a tile dated exactly at it is left out on the device. Either day can be empty.
 
-A tile acquired over a period is kept when any of the period is in the range. A tile with no acquisition date, or with one that has no time zone, no end, or an end before its start, is kept, marked and counted. The dates on which a catalogue entry was added or changed are shown apart and never stand in for an acquisition date.
+A tile acquired over a period is kept when any of the period is in the range. A tile with no acquisition date, or with one that has no time zone, no end, or an end before its start, is kept, marked and counted. The dates on which a catalogue entry was added or changed are shown apart, when they can be read, and never stand in for an acquisition date.
 
 ## Comparing a tile with the area
 
@@ -42,6 +42,18 @@ The comparison is exact for the coordinates as they are stored. A double is a wh
 An edge is the straight line between its vertices in longitude and latitude, as RFC 7946 sets it. Tile outlines are as accurate as the catalogue states them.
 
 `tests/fixtures/polygon-relation` holds 544 pairs of polygons with their relation, worked out by a script that cuts the plane into strips in exact fractions. The 421 pairs with whole-number coordinates were also compared with GEOS.
+
+## The drawing
+
+A drawing above the list shows the searched outline, the outline of each listed tile and, hatched, where no listed tile lies over the area. It has no background map and makes no request. Longitude is scaled by the cosine of the area's middle latitude.
+
+- Each part of a tile is filled by the even-odd rule, so a hole is open. A tile listed as unconfirmed is drawn by its extent with a dashed line, and the key says so.
+- Pointing at or choosing a tile marks its row, and the other way round. A click takes the tile with the smallest extent at that place, and another click there takes the next one. The drawing is one Tab stop: arrow keys go through the tiles and Enter goes to **Open** in the row.
+- The text below names the parts of the area (north-west to south-east) with a gap. It looks at a grid of 32 to 128 places along the longer side and compares each place with the outlines as the catalogue states them. When it finds no gap it gives the number of places, since a smaller gap can be missed. Parts that only an extent reaches are named apart.
+- At most 1,000 tiles and 12,000 tile vertices are drawn. Past that number of vertices the outlines are drawn coarser and the hatching can leave out a narrow gap, and past that number of tiles the rest are counted and no gap is marked. Pointing and the search for gaps always use the outlines as the catalogue states them.
+- After a search that did not finish, the text says that a tile can be missing.
+
+The drawing shows outlines. It does not show where a tile has points.
 
 ## Partial results
 

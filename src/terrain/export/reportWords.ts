@@ -37,7 +37,7 @@ export interface ReportWords {
 interface Matcher extends TemplateMatcher { readonly key: TerrainReportKey; readonly list: boolean }
 
 /** A figure, with its unit if it has one, or the dash that stands for none. */
-const FIGURE = '((?:>= |-)?\\d[\\d.,]*(?:e[+-]?\\d+)?(?: (?:source Z units|z-units|units|ft|m))?|—)';
+const FIGURE = '((?:>= |-)?\\d[\\d.,]*(?:e[+-]?\\d+)?(?: (?:source Z units|z-units|units|US ft|ft|m))?|—)';
 
 const EXACT = new Map<string, TerrainReportKey>();
 const FIELD = new Map<string, TerrainReportKey>();

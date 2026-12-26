@@ -78,6 +78,19 @@ describe('StreamingPanel retry of missing tiles', () => {
     expect(line().textContent).toBe('3 tiles and 1 index page could not load. 2 tiles loaded but could not be drawn.');
   });
 
+  it('is not offered for a page the file itself has wrong, or once the file on the server changed', () => {
+    panel.setMissing(0, { missing: 1, retrying: 0, final: 1 });
+    expect(shown(button())).toBe(false);
+    expect(line().textContent).toBe('1 index page is damaged or contradicts the others, so its part of the scan is left out.');
+    panel.setMissing(2, { missing: 1, retrying: 0, changed: true });
+    expect(shown(button())).toBe(false);
+    expect(line().textContent).toBe('2 tiles and 1 index page could not load: the file on the server changed. Open it again to read the current version.');
+    // Control: beside a damaged page, one that did not load can still arrive.
+    panel.setMissing(0, { missing: 3, retrying: 0, final: 2 });
+    expect(shown(button())).toBe(true);
+    expect(line().textContent).toBe('1 index page could not load. 2 index pages are damaged or contradict the others, so their part of the scan is left out.');
+  });
+
   it('says it in a status region outside the hidden row, so a screen reader hears it', () => {
     expect(line().attrs.role).toBe('status');
     expect(shown(line())).toBe(true);

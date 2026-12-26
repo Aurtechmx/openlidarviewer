@@ -8,11 +8,10 @@
  * setters and re-projects the surfaces the change touched; nothing renders
  * and no preference is written here, the shell is told a preference changed.
  *
- * The streaming filter seed is a two-state machine owned here: UNSEEDED until
- * a resident extent exists, SEEDED once the Inspector has been handed the
- * elevation and intensity windows, and back to UNSEEDED when the shell says a
- * streaming source opened or closed. Seeding once, not per node, keeps a
- * growing resident range from stomping a window the user set mid-stream.
+ * Each streaming filter extent is handed to the Inspector once per stream:
+ * elevation as soon as it is known, intensity once a resident node has measured
+ * values. Both keep a window the user or a restored view set. The shell resets
+ * the record when a streaming source opens or closes.
  */
 import {
   getTerrainWorkflowPreset,
@@ -44,6 +43,8 @@ export interface VisualStateSource {
   hasStreamingCloud(): boolean;
   elevationExtent(): ReturnType<Viewer['elevationExtent']>;
   intensityExtent(): ReturnType<Viewer['intensityExtent']>;
+  /** Which colour ranges a resident node has measured values for; null with no stream. */
+  streamingRangesSeeded(): Viewer['streamingRangesSeeded'];
 }
 
 /** What the coordinator sets on the renderer. */
@@ -83,18 +84,15 @@ export interface InspectorVisualCoordinatorDeps {
   readonly warn?: (message: string, err: unknown) => void;
 }
 
-export type StreamingFilterSeed = 'unseeded' | 'seeded';
-
 export interface InspectorVisualCoordinator {
   /** Push the renderer's Visuals Studio state into the Inspector rails. */
   syncVisuals(): void;
   /** Push the renderer's rendering knobs into the Inspector sliders. */
   syncRendering(): void;
-  /** Seed the streaming filter controls from resident data; true once seeded. */
-  seedStreamingFilterExtents(): boolean;
-  /** A streaming source opened or closed: the next node seeds again. */
+  /** Hand over the streaming filter extents that are known and not handed over yet. */
+  seedStreamingFilterExtents(): void;
+  /** A streaming source opened or closed: the next node hands them over again. */
   resetStreamingFilterSeed(): void;
-  streamingFilterSeed(): StreamingFilterSeed;
   applyWorkflowPreset(id: TerrainWorkflowPresetId): void;
   /** Ignores an id that is not a known preset. */
   applyRgbAppearancePreset(id: string): void;
@@ -109,7 +107,7 @@ export interface InspectorVisualCoordinator {
 export function createInspectorVisualCoordinator(deps: InspectorVisualCoordinatorDeps): InspectorVisualCoordinator {
   const { source, sink, view } = deps;
   const warn = deps.warn ?? ((message, err) => console.warn(message, err));
-  let seed: StreamingFilterSeed = 'unseeded';
+  const handedOver = { elevation: false, intensity: false };
 
   function syncVisuals(): void {
     // Which preset (if any) the current knobs equal; a hand-tweak of a
@@ -154,21 +152,25 @@ export function createInspectorVisualCoordinator(deps: InspectorVisualCoordinato
     syncVisuals,
     syncRendering,
     seedStreamingFilterExtents() {
-      if (seed === 'seeded' || !source.hasStreamingCloud()) return seed === 'seeded';
-      const elev = source.elevationExtent();
-      const inten = source.intensityExtent();
-      // Elevation is header-derived and available at once; intensity needs a
-      // resident node. Wait until at least one is present.
-      if (!elev && !inten) return false;
-      view.setElevationExtent(elev);
-      view.setIntensityExtent(inten);
-      seed = 'seeded';
-      return true;
+      if (!source.hasStreamingCloud()) return;
+      if (!handedOver.elevation) {
+        const elev = source.elevationExtent();
+        if (elev) {
+          view.setElevationExtent(elev, true);
+          handedOver.elevation = true;
+        }
+      }
+      if (!handedOver.intensity && source.streamingRangesSeeded()?.intensity) {
+        const inten = source.intensityExtent();
+        if (inten) {
+          view.setIntensityExtent(inten, true);
+          handedOver.intensity = true;
+        }
+      }
     },
     resetStreamingFilterSeed() {
-      seed = 'unseeded';
+      handedOver.elevation = handedOver.intensity = false;
     },
-    streamingFilterSeed: () => seed,
     applyWorkflowPreset(id) {
       const p = getTerrainWorkflowPreset(id);
       sink.setEdlPreset(p.edlPresetId);

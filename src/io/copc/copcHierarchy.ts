@@ -163,3 +163,39 @@ export function parseHierarchyPage(
 
   return { nodes, childPages, emptyKeys, errors };
 }
+
+/** How a gap states a node, or a page, listed under the page of a key it does not lie beneath. */
+export const strayNodeText = (page: VoxelKey, id: string): string => `hierarchy page ${keyId(page)} lists node ${id}, which is not beneath it`;
+export const strayPageText = (page: VoxelKey, key: VoxelKey): string => `hierarchy page ${keyId(page)} refers to page ${keyId(key)}, which is not beneath it`;
+
+/** One node's compressed byte range. */
+type NodeRange = Pick<StreamingNodeRecord, 'id' | 'byteOffset' | 'byteSize'>;
+
+/**
+ * The ids of two nodes whose compressed ranges overlap, or null when no two do.
+ * With the starts and the ends each sorted, the ranges are disjoint exactly
+ * when every start is at or past the end before it. Takes n log n time.
+ */
+export function overlappingNodes(nodes: readonly NodeRange[]): [string, string] | null {
+  const starts = new Float64Array(nodes.length);
+  const ends = new Float64Array(nodes.length);
+  nodes.forEach((n, i) => {
+    starts[i] = n.byteOffset;
+    ends[i] = n.byteOffset + n.byteSize;
+  });
+  starts.sort();
+  ends.sort();
+  for (let i = 1; i < starts.length; i++) {
+    const at = starts[i]!;
+    if (at >= ends[i - 1]!) continue;
+    // At least two ranges hold the byte at `at`.
+    const holding: string[] = [];
+    for (const n of nodes) {
+      if (n.byteOffset <= at && at < n.byteOffset + n.byteSize && holding.push(n.id) === 2) return [holding[0]!, holding[1]!];
+    }
+  }
+  return null;
+}
+
+/** How a gap states the pair {@link overlappingNodes} found. */
+export const overlapText = ([a, b]: readonly [string, string]): string => `nodes ${a} and ${b} state overlapping byte ranges`;

@@ -24,15 +24,18 @@ import { GPS_TIME_VALID_FIELD, INTENSITY_VALID_FIELD, RGB_VALID_FIELD, ValidityE
 import { recordValidityColumns } from '../io/lasDecodeShared';
 import { inheritSource } from '../model/sourceCredit';
 import { markStreamedCloud } from '../io/streamedClouds';
-import { holdsPointTime, lasSpectral } from '../io/sourceSpectral';
+import { holdsPointTime, lasSpectral, type SourceSpectral } from '../io/sourceSpectral';
 import { renderLocalPositions } from '../model/pointFrames';
 import type { RgbDepth } from '../io/lasDecodeShared';
 import type { CrsInfo } from '../io/crs';
 import type { ClassLookupEntry } from '../io/lasClassLookup';
 import { classMarkOf, type OlvClassOrigin } from '../io/olvDeclaration';
 import { MAX_WHOLE_FILE_BYTES } from '../io/loadPlan';
+import type { StreamingNodeRecord } from '../io/copc/copcTypes';
+import type { IndexGap } from '../render/streaming/StreamingOctree';
 import { minimumRecordLength } from '../lasSemantics';
 import { pointBasisLine } from '../export/exportSummary';
+import { indexGapRemedy, problemWords } from './indexGapReason';
 import { EMPTY_CLIP_EXPORT_REFUSAL } from './pointExportRequest';
 import type { SelectionCountsCloud } from '../io/olvSelection';
 import { cloudFileOf, rememberCloudFile } from '../io/sourceFiles';
@@ -140,12 +143,16 @@ export interface CropStream {
   readonly renderOrigin: readonly [number, number, number];
   readonly sourcePointCount: number | null;
   readonly source: AreaSource & {
+    /** Content fingerprint of the file. */
+    readonly sourceDigest?: string | null;
     readonly extraBytesRecord?: Uint8Array | null;
     readonly classLookup?: readonly ClassLookupEntry[] | null;
     /** How the class codes arose, as the file declares it (`io/streamedClassOrigin.ts`). */
     readonly classOrigin: OlvClassOrigin | null | undefined;
+    /** The header records that could not be read. */
+    readonly recordsNotRead?: SourceSpectral['recordsNotRead'];
   };
-  readonly octree?: { readonly isComplete: boolean; readonly errors: readonly string[] };
+  readonly octree?: { indexGap(): IndexGap | null; nodes?(): readonly { readonly record: StreamingNodeRecord }[] };
   /** What the stream has shown so far about its validity fields; see {@link ValidityEvidence}. */
   readonly validityEvidence?: ValidityEvidence;
   crs(): CrsInfo | null;
@@ -282,8 +289,9 @@ export function cropCloudOf(read: BoxReadResult, stream: CropStream): PointCloud
     : null;
   const pointTime = holdsPointTime(gpsTime, attributeInvalid, ATTR_TIME_INVALID) || flaggedMeasured(gpsTime, timeFlags);
   const channels = lasSpectral(header.pointDataRecordFormat, rgbDepth, extraBytes ? extraWidth : 0, pointTime, record);
-  const spectral = unconfirmed.length > 0 || notFlagFields.length > 0
-    ? { ...channels, ...(unconfirmed.length > 0 ? { validityUnconfirmed: unconfirmed } : {}), ...(notFlagFields.length > 0 ? { validityNotFlag: notFlagFields } : {}) }
+  const recordsNotRead = stream.source.recordsNotRead ?? [];
+  const spectral = unconfirmed.length > 0 || notFlagFields.length > 0 || recordsNotRead.length > 0
+    ? { ...channels, ...(recordsNotRead.length > 0 ? { recordsNotRead } : {}), ...(unconfirmed.length > 0 ? { validityUnconfirmed: unconfirmed } : {}), ...(notFlagFields.length > 0 ? { validityNotFlag: notFlagFields } : {}) }
     : channels;
   // The header declarations and the stored grid travel with the crop as a LAS
   // load carries them, so a LAS export keeps the time convention, the
@@ -338,6 +346,33 @@ export function cropCloudOf(read: BoxReadResult, stream: CropStream): PointCloud
   return inheritSource(cloud, stream);
 }
 
+/** Why a file whose index is not whole is not read for a clip box. Where the missing points would lie is not known. */
+export function indexGapText(outcome: string, { cause, error }: IndexGap): string {
+  const why = problemWords(error);
+  const unread = `Part of the list of nodes in this file could not be loaded, so points inside the clip box could be missing and ${outcome}: ${why}.`;
+  switch (cause) {
+    case 'loading':
+      return `The list of nodes in this file is still loading, so ${outcome}.${indexGapRemedy(cause)}`;
+    case 'unread':
+    case 'replaced': // The error says that the file changed and to reload.
+      return `${unread}${indexGapRemedy(cause)}`;
+    case 'limit':
+      return `The list of nodes in this file is over the size limit and was read only in part, so points inside the clip box could be missing and ${outcome}: ${why}.`;
+    case 'fault':
+      return `The list of nodes in this file is incomplete or contradicts itself, so points inside the clip box could be missing or counted twice and ${outcome}: ${why}.`;
+  }
+}
+
+/** The limit and the refusals of a read whose points do not go to an exported file. */
+export interface StreamCropUse {
+  readonly maxKept: number;
+  readonly overLimit: string;
+  readonly empty: string;
+  readonly changed: string;
+  readonly unread: (problem: string) => string;
+  readonly indexGap: (gap: IndexGap) => string;
+}
+
 /**
  * Read the crop for `clip` from the open stream. Resolves to the cloud, or to
  * the sentence that says why nothing is written. Throws only on cancellation
@@ -348,6 +383,7 @@ export async function readStreamCrop(
   clip: ClipBox | null,
   signal: AbortSignal,
   onProgress: (text: string) => void,
+  use?: StreamCropUse,
 ): Promise<StreamCrop | { readonly refusal: string }> {
   const target = cropStreamOf(viewer);
   if ('refusal' in target) return target;
@@ -362,7 +398,8 @@ export async function readStreamCrop(
       decoder,
       box: clip!.box,
       renderOrigin: stream.renderOrigin,
-      maxKept: streamCropCeiling(header.pointRecordLength),
+      maxKept: use?.maxKept ?? streamCropCeiling(header.pointRecordLength),
+      ...(use ? { overLimit: use.overLimit } : {}),
       signal,
       onProgress: (p) => onProgress(streamCropProgressText(stream.name, p)),
       validity: recordValidityColumns(stream.source.extraBytesRecord, header.pointDataRecordFormat, header.pointRecordLength),
@@ -371,13 +408,15 @@ export async function readStreamCrop(
     if (err instanceof AreaRefusedError && !signal.aborted) return { refusal: err.message };
     throw err;
   }
-  if (viewer?.streamingCloud !== stream) return { refusal: STREAM_CROP_SCAN_CHANGED };
-  const gaps = stream.octree && !stream.octree.isComplete ? [`the file's hierarchy is not whole: ${stream.octree.errors[0] ?? 'the point total could not be checked'}`] : [];
-  const problems = [...read.problems, ...gaps];
-  if (problems.length > 0) {
-    return { refusal: `Part of the file inside the clip box could not be read, so nothing was written: ${problems[0]}.` };
+  if (viewer?.streamingCloud !== stream) return { refusal: use?.changed ?? STREAM_CROP_SCAN_CHANGED };
+  // An index gap comes first: a read names it as well, also where it lies outside the box.
+  const gap = stream.octree?.indexGap();
+  if (gap) return { refusal: use?.indexGap(gap) ?? indexGapText('nothing was written', gap) };
+  const problem = read.problems[0];
+  if (problem !== undefined) {
+    return { refusal: use?.unread(problem) ?? `Part of the file inside the clip box could not be read, so nothing was written: ${problemWords(problem)}.` };
   }
-  if (read.kept === 0) return { refusal: EMPTY_CLIP_EXPORT_REFUSAL };
+  if (read.kept === 0) return { refusal: use?.empty ?? EMPTY_CLIP_EXPORT_REFUSAL };
   const total = stream.sourcePointCount ?? header.pointCount;
   return {
     cloud: cropCloudOf(read, stream),

@@ -36,6 +36,29 @@ async function overlay() {
   return { svg, onClick, onEdit, fire };
 }
 
+describe('a new annotation marker', () => {
+  it('is hidden until a frame has placed it, and drawn after that', async () => {
+    const { AnnotationOverlay } = await import('../src/render/annotate/AnnotationOverlay');
+    const { PerspectiveCamera } = await import('three/webgpu');
+    const o = new AnnotationOverlay();
+    o.sync([{ id: 'a1', title: 'A', type: 'note', localPosition: { x: 0, y: 0, z: 0 }, createdAt: 0, updatedAt: 0 } as never], null);
+    const marker = (o.element as unknown as FakeEl).children[0]!;
+    expect(marker.style.display).toBe('none');
+    const camera = new PerspectiveCamera(60, 1, 0.1, 100);
+    camera.position.set(0, 0, 10);
+    camera.updateMatrixWorld(true);
+    o.render(camera, { clientWidth: 200, clientHeight: 100 } as HTMLCanvasElement);
+    expect(marker.style.display).toBe('');
+    expect(marker.getAttribute('transform')).toBe('translate(100.0 50.0)');
+  });
+
+  it('gets that frame from the shell, which asks for one when annotations change', () => {
+    const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+    const change = main.slice(main.indexOf('viewer.annotate.setOnChange('));
+    expect(change.slice(0, change.indexOf('\n  });'))).toContain('viewer.requestFrame()');
+  });
+});
+
 describe('annotation markers under a finger', () => {
   it('carry an invisible finger-sized hit circle', async () => {
     const { svg } = await overlay();

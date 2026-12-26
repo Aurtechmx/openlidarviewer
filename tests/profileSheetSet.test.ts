@@ -157,6 +157,19 @@ describe('stationReturns', () => {
     expect(stationReturns(raw, 2, 25, pts(), (i) => i > 0)).toBeNull();
     expect(stationReturns(raw, 1, 25, pts(), () => true)).toBeNull();
   });
+  it('gives the first and last stations, whose returns do not include the end caps', () => {
+    const ends = [
+      { chainage: [0, 0.1, 0.2, 0.3, 0.1, 0.2, 0.3, 0.4], cap: -0.3, index: 0 },
+      { chainage: [3, 2.9, 2.8, 2.7, 2.9, 2.8, 2.7, 2.6], cap: 3.3, index: 3 },
+    ];
+    const chart = raw.map((r) => ({ ...r, height: 11.75 }));
+    for (const { chainage, cap, index } of ends) {
+      const at = { count: 9, chainage: [...chainage, cap], height: [...hs, 99], classification: null };
+      expect([...stationReturns(chart, index, 25, at, () => true)!.heights], `station ${index}`).toEqual(hs);
+      // Control: the same extra return moved between the ends does feed the station.
+      expect(stationReturns(chart, index, 25, { ...at, chainage: [...chainage, chainage[0]!] }, () => true)).toBeNull();
+    }
+  });
   it('leaves out the classes the sampler leaves out', () => {
     expect(stationReturns(raw, 2, 25, pts({ heights: [...hs, 30], classes: [2, 2, 2, 2, 2, 2, 2, 1, 5] }), () => true)?.heights).toHaveLength(8);
   });

@@ -10,12 +10,17 @@ import type { ReferenceChoice, ReferencePreview, ReferenceTerrainDialogDeps } fr
 const dialogs = vi.hoisted(() => [] as unknown[]);
 vi.mock('../src/ui/referenceTerrainDialog', () => ({ openReferenceTerrainDialog: (d: unknown) => { dialogs.push(d); } }));
 
+const downloads = vi.hoisted(() => [] as Array<{ name: string; blob: Blob }>);
+vi.mock('../src/io/download', () => ({ triggerDownload: (blob: Blob, name: string) => { downloads.push({ name, blob }); } }));
+
 import { openReferenceComparison, openReferenceTerrain, type ReferenceTerrainHost, type ReferenceTerrainInput, type ReferenceTerrainShell } from '../src/app/referenceTerrainWiring';
+import { recordTerrainRunReads } from '../src/app/projectFrame';
 import { spatialContextFrom, type SpatialContext } from '../src/geo/SpatialContext';
 import { crsFromWkt } from '../src/io/crs';
 import { compoundWkt, wktForEpsg } from '../src/io/epsgWkt';
 import { readAsciiGrid } from '../src/io/asciiGridRead';
 import { NAVD88, UTM_10N } from './helpers/esriWkt';
+import { textOf } from './helpers/zipReader';
 import { asciiGrid, elevationTiff, fileOf, type ElevationTiffSpec } from './helpers/elevationTiff';
 
 const frameOf = (): SpatialContext => spatialContextFrom({ ...crsFromWkt(wktForEpsg(32610)!), epsg: 32610, verticalEpsg: 5703, verticalDatum: 'NAVD88 height', verticalLinearUnit: 'metre', verticalUnitToMetres: 1 });
@@ -34,7 +39,7 @@ const tif = (s: Partial<ElevationTiffSpec> = {}): File => fileOf('ref.tif', elev
 const CHOICE: ReferenceChoice = { surface: 'dtm', missing: null, read: 'whole' };
 const idle = (): AbortSignal => new AbortController().signal;
 
-beforeEach(() => { dialogs.length = 0; });
+beforeEach(() => { dialogs.length = 0; downloads.length = 0; });
 
 async function open(input: ReferenceTerrainInput | null, over: Partial<ReferenceTerrainShell> = {}) {
   const toasts: string[] = [];
@@ -126,13 +131,61 @@ describe('a comparison', () => {
     expect(r).toMatchObject({ state: 'ready', name: 'ref.tif', value: { cells: 4, compared: 3, missingInTerrain: 1, all: { mean: 1 }, interpolated: { cells: 1 } } });
   });
 
+  const comparedWith = async (over: Partial<ReferenceTerrainInput>) => {
+    const r = await (await previewOf([tif()], terrain(over))).run(CHOICE, idle(), () => {});
+    if (r.state !== 'ready') throw new Error(r.message);
+    return r;
+  };
+
+  it('is saved with the names and digests of both files', async () => {
+    // The panel names its scan without the extension, and a name can hold a dot of its own.
+    const input = terrain({ filename: 'ridge.v2' });
+    recordTerrainRunReads(input.result, { ids: ['1'], names: ['ridge.v2.laz'], singleOrigin: true });
+    const r = await comparedWith({ ...input, exportDigests: async () => ({ sourceSha256: 'a'.repeat(64), sourceSha256Note: null }) as never });
+    expect(await r.save(idle())).toBe('ridge.v2-minus-ref.zip');
+    expect(downloads.map((d) => d.name)).toEqual(['ridge.v2-minus-ref.zip']);
+    const figures = JSON.parse(textOf(new Uint8Array(await downloads[0]!.blob.arrayBuffer()), 'figures.json'));
+    expect(figures).toMatchObject({
+      terrain: { files: ['ridge.v2.laz'], sha256: 'a'.repeat(64) }, reference: { file: 'ref.tif', sha256: r.reference.source.sha256 },
+      cells: { shared: 4, compared: 3, missingInTerrain: 1, refused: 0 }, figures: { all: { mean: 1 } }, coordinateSystem: { epsg: 32610 },
+    });
+    expect(figures.software).toMatch(/^OpenLiDARViewer \d/);
+  });
+
+  it('names the scan as the panel does when the run recorded no file, and says that its digest is not recorded', async () => {
+    const r = await comparedWith({ filename: 'ridge' });
+    await r.save(idle());
+    const { terrain: t } = JSON.parse(textOf(new Uint8Array(await downloads[0]!.blob.arrayBuffer()), 'figures.json'));
+    expect(t).toMatchObject({ files: ['ridge'], sha256: null, sha256Note: 'not recorded by this export path' });
+  });
+
+  it('gives the name the browser writes when the scan name cannot be a file name', async () => {
+    const r = await comparedWith({ filename: 'ridge 09:30' });
+    expect(await r.save(idle())).toBe('ridge 09_30-minus-ref.zip');
+    expect(downloads.map((d) => d.name)).toEqual(['ridge 09_30-minus-ref.zip']);
+  });
+
+  it('is not saved once the terrain or the figures shown are others', async () => {
+    let stale = false;
+    const r = await comparedWith({ isStale: () => stale });
+    const dropped = new AbortController();
+    const late = r.save(dropped.signal);
+    dropped.abort();
+    await expect(late).rejects.toThrow('The terrain on screen changed.');
+    stale = true;
+    await expect(r.save(idle())).rejects.toThrow('The terrain on screen changed.');
+    expect(downloads).toEqual([]);
+  });
+
   it('is the same after the camera moved: it reads the terrain, its place and the file only', async () => {
     const input = terrain();
     const p = await previewOf([tif({ rows: [[102.5, 103], [99, 101.25]] })], input);
-    const first = await p.run(CHOICE, idle(), () => {});
+    const cellsOf = (r: Awaited<ReturnType<typeof p.run>>) => (r.state === 'ready' ? { value: r.value, reference: r.reference } : r.message);
+    const first = cellsOf(await p.run(CHOICE, idle(), () => {}));
     // Neither the input nor the preview holds a camera.
-    const again = await p.run(CHOICE, idle(), () => {});
-    const reopened = await (await previewOf([tif({ rows: [[102.5, 103], [99, 101.25]] })], input)).run(CHOICE, idle(), () => {});
+    const again = cellsOf(await p.run(CHOICE, idle(), () => {}));
+    const reopened = cellsOf(await (await previewOf([tif({ rows: [[102.5, 103], [99, 101.25]] })], input)).run(CHOICE, idle(), () => {}));
+    expect(first).toHaveProperty('value.compared', 3);
     expect(again).toEqual(first);
     expect(reopened).toEqual(first);
   });

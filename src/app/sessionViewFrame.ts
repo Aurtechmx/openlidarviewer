@@ -12,7 +12,7 @@
  * session's summary names, which is the streamed one while it is open.
  */
 import type { InspectionSession } from '../io/session';
-import { recordBase, shiftAnnotation, streamedBesideLayers, type SessionLayerRecord } from '../io/sessionFrame';
+import { recordBase, shiftAnnotation, streamedBesideLayers, type SessionLayerRecord, type SessionLayerSource } from '../io/sessionFrame';
 import type { Annotation } from '../render/annotate/types';
 import { PREVIEW_RECORD, isPreviewRecord, streamRecordOf } from '../io/previewRecord';
 import { scanFactsFromStreaming } from './sessionScanFacts';
@@ -36,7 +36,7 @@ export interface DrawnScan {
  * A streamed scan's summary may state the count of its preview, so it is
  * compared by name alone.
  */
-export function isSummaryScan(session: InspectionSession, r: SessionLayerRecord): boolean {
+export function isSummaryScan(session: InspectionSession, r: SessionLayerSource): boolean {
   const s = session.scanSummary;
   if (!s || r.sourceName !== s.fileName) return false;
   if (r.contentFingerprint && s.contentFingerprint) return r.contentFingerprint === s.contentFingerprint;
@@ -161,12 +161,12 @@ export function openStreamScan(stream: StreamingSource | null | undefined): Sess
 }
 
 /** Whether two records are proven to be of one file: its name, its declared point count and its sampled content. */
-export function sameSource(a: SessionLayerRecord, b: SessionLayerRecord): boolean {
+export function sameSource(a: SessionLayerSource, b: SessionLayerSource): boolean {
   return !!a.contentFingerprint && a.contentFingerprint === b.contentFingerprint && nameAndCount(a.sourceFingerprint) === nameAndCount(b.sourceFingerprint);
 }
 
 /** Whether two records are of one file: its name, and its sampled content or else its declared point count. */
-export function sameFile(a: SessionLayerRecord, b: SessionLayerRecord): boolean {
+export function sameFile(a: SessionLayerSource, b: SessionLayerSource): boolean {
   if (a.sourceName !== b.sourceName) return false;
   if (a.contentFingerprint && b.contentFingerprint) return a.contentFingerprint === b.contentFingerprint;
   return factsOfFingerprintKey(a.sourceFingerprint)?.sourcePoints === factsOfFingerprintKey(b.sourceFingerprint)?.sourcePoints;

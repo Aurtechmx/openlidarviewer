@@ -12,11 +12,15 @@
  * Any change of area or dates drops the list and stops a search in progress,
  * and an answer that arrives for an earlier search is not shown. A search that
  * fails or is cancelled leaves the list of the same area and dates in place.
+ *
+ * The drawing above the list (`areaMap.ts`) and the rows follow each other: a
+ * tile pointed at or chosen in one is marked in the other.
  */
 import { el, focusIfLost, politeStatus } from './dom';
+import { createAreaMap } from './areaMap';
 import { readBoundaryFile } from '../io/analysisBoundary';
-import { outgoing, searchSurveys, surveyArea, type AreaRefusal, type SurveyArea, type SurveyMatch, type SurveySearchResult } from '../io/catalog/surveyAreaSearch';
-import { dayRange, rangeText, utcDay, type DatesRefusal, type DayRange } from '../io/catalog/surveyDates';
+import { outgoing, searchSurveys, surveyArea, type AreaRefusal, type SurveyArea, type SurveyMatch, type SurveyQuery, type SurveySearchResult } from '../io/catalog/surveyAreaSearch';
+import { dayRange, rangeText, statedDay, utcDay, type DatesRefusal, type DayRange } from '../io/catalog/surveyDates';
 import { PLANETARY_COMPUTER_STAC, type PcStacItem } from '../io/catalog/planetaryComputer';
 import type { DrawnAreas } from '../app/drawnSearchAreas';
 
@@ -59,7 +63,8 @@ function acquiredText({ acquired }: SurveyMatch): string {
 
 /** When the catalogue entry was made and changed, kept apart from the survey date. */
 function entryText({ created, updated }: NonNullable<PcStacItem['dates']>): string | null {
-  const parts = [created && `added ${created.slice(0, 10)}`, updated && `changed ${updated.slice(0, 10)}`].filter(Boolean);
+  const [added, changed] = [statedDay(created), statedDay(updated)];
+  const parts = [added && `added ${added}`, changed && `changed ${changed}`].filter(Boolean);
   return parts.length > 0 ? `Catalogue entry ${parts.join(', ')}` : null;
 }
 
@@ -115,7 +120,12 @@ export function createAreaSearch(d: AreaSearchDeps): AreaSearch {
     className: 'olv-area-line',
     text: 'Data from the U.S. Geological Survey, National Geospatial Program (3DEP), listed and hosted by Microsoft Planetary Computer.',
   });
-  const found = el('section', { className: 'olv-area-found', ariaLabel: 'Surveys found' }, [partial, counts, list, more, credit]);
+  const map = createAreaMap({
+    choose: (i) => { choose(i); reveal(i); },
+    point: (i) => point(i),
+    go: (i) => rowOf[i]?.querySelector('button')?.focus(),
+  });
+  const found = el('section', { className: 'olv-area-found', ariaLabel: 'Surveys found' }, [partial, counts, map.element, list, more, credit]);
   found.hidden = true;
 
   let area: SurveyArea | null = null;
@@ -129,6 +139,10 @@ export function createAreaSearch(d: AreaSearchDeps): AreaSearch {
   let choice = 0;
   let rows: readonly SurveyMatch[] = [];
   let shown = 0;
+  /** The rows listed so far, and the ones marked because of the drawing or of themselves. */
+  let rowOf: HTMLElement[] = [];
+  let chosen: number | null = null;
+  let pointed: number | null = null;
 
   const refusal = (): string | null => {
     if (running) return 'A search is running.';
@@ -161,7 +175,10 @@ export function createAreaSearch(d: AreaSearchDeps): AreaSearch {
     d.release(list);
     rows = [];
     shown = 0;
+    rowOf = [];
+    chosen = pointed = null;
     list.replaceChildren();
+    map.clear();
     found.hidden = true;
   };
   /** The area or the dates changed: the list and any search belong to the values before. */
@@ -253,8 +270,33 @@ export function createAreaSearch(d: AreaSearchDeps): AreaSearch {
     input.addEventListener('blur', () => { if (input.validity?.badInput) readDates(); });
   }
 
-  const row = (m: SurveyMatch): HTMLElement => {
-    const title = m.item.title ?? m.item.id;
+  function choose(i: number): void {
+    while (shown <= i && shown < rows.length) showMore();
+    if (chosen !== null) {
+      rowOf[chosen]?.classList.toggle('is-selected', false);
+      rowOf[chosen]?.removeAttribute('aria-current');
+    }
+    chosen = i;
+    rowOf[i]?.classList.toggle('is-selected', true);
+    rowOf[i]?.setAttribute('aria-current', 'true');
+    map.choose(i);
+  }
+  function point(i: number | null): void {
+    if (pointed !== null) rowOf[pointed]?.classList.toggle('is-pointed', false);
+    pointed = i;
+    if (i !== null) rowOf[i]?.classList.toggle('is-pointed', true);
+    map.point(i);
+  }
+  /** Scroll the list to a row, and leave the page where it is. */
+  function reveal(i: number): void {
+    const r = rowOf[i]?.getBoundingClientRect(), box = list.getBoundingClientRect();
+    if (r && r.top < box.top) list.scrollTop += r.top - box.top;
+    else if (r && r.bottom > box.bottom) list.scrollTop += r.bottom - box.bottom;
+  }
+
+  const titleOf = (m: SurveyMatch): string => m.item.title ?? m.item.id;
+  const row = (m: SurveyMatch, i: number): HTMLElement => {
+    const title = titleOf(m);
     const line = politeStatus(el('p', { className: 'olv-area-row-status' }));
     const open = el('button', { className: 'olv-catalog-btn', type: 'button', text: 'Open', ariaLabel: `Open ${title}` });
     const label = (text: string): void => { open.textContent = text; open.setAttribute('aria-label', `${text} ${title}`); };
@@ -268,7 +310,7 @@ export function createAreaSearch(d: AreaSearchDeps): AreaSearch {
       acquiredText(m), m.item.dates ? entryText(m.item.dates) : null, m.item.epsg ? `EPSG:${m.item.epsg}` : null,
       `Extent ${w.toFixed(3)}, ${s.toFixed(3)} to ${e.toFixed(3)}, ${n.toFixed(3)}`,
     ].filter(Boolean).join(' · ');
-    return el('li', { className: 'olv-area-row' }, [
+    const item = el('li', { className: 'olv-area-row' }, [
       el('div', { className: 'olv-area-row-text' }, [
         el('span', { className: 'olv-area-row-name', text: title }),
         el('span', { className: `olv-area-row-relation is-${m.relation}`, text: relationText(m) }),
@@ -277,12 +319,18 @@ export function createAreaSearch(d: AreaSearchDeps): AreaSearch {
       ]),
       open,
     ]);
+    item.addEventListener('pointerenter', () => point(i));
+    item.addEventListener('pointerleave', () => point(null));
+    // The row's button is its keyboard route, so the focus chooses as a click does.
+    for (const act of ['focusin', 'click']) item.addEventListener(act, () => choose(i));
+    return item;
   };
   const kept = (): string => (found.hidden ? '' : ' The list below is from the search before.');
   /** List the next tiles, and give the first of them. */
   const showMore = (): HTMLElement | undefined => {
-    const next = rows.slice(shown, shown + PAGE).map(row);
+    const next = rows.slice(shown, shown + PAGE).map((m, i) => row(m, shown + i));
     shown += next.length;
+    rowOf.push(...next);
     list.append(...next);
     more.hidden = shown >= rows.length;
     return next[0];
@@ -290,7 +338,7 @@ export function createAreaSearch(d: AreaSearchDeps): AreaSearch {
   // The button leaves with the last rows, so the focus goes to the first new one.
   more.addEventListener('click', () => showMore()?.querySelector('button')?.focus());
 
-  const show = (r: SurveySearchResult, asked: DayRange): void => {
+  const show = (r: SurveySearchResult, asked: SurveyQuery): void => {
     clearFound();
     const c = r.counts;
     partial.hidden = r.complete;
@@ -302,15 +350,16 @@ export function createAreaSearch(d: AreaSearchDeps): AreaSearch {
     counts.replaceChildren(...figures.flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: fmt(v) })]));
     rows = r.matches;
     showMore();
+    map.show(asked.area, r, rows.map((m) => `${titleOf(m)}: ${relationText(m)}`));
     found.hidden = false;
-    status.textContent = `${r.complete ? '' : 'Partial results. '}${resultText(r, asked)}`;
+    status.textContent = `${r.complete ? '' : 'Partial results. '}${resultText(r, asked.dates)}`;
   };
 
   search.addEventListener('click', () => {
     look();
     if (!area || 'refusal' in dates || running) return;
     const mine = new AbortController();
-    const query = { area, dates };
+    const query: SurveyQuery = { area, dates };
     running = mine;
     status.textContent = 'Searching.';
     sync();
@@ -328,7 +377,7 @@ export function createAreaSearch(d: AreaSearchDeps): AreaSearch {
       signal: mine.signal,
       onPage: (pages, records) => { if (running === mine) status.textContent = `Searching: ${some(pages, 'page', 'pages')} read, ${some(records, 'record', 'records')}.`; },
     }).then(
-      (r) => settle(() => show(r, query.dates)),
+      (r) => settle(() => show(r, query)),
       (err) => settle(() => { status.textContent = `${d.explain(err instanceof Error ? err.message : String(err))}${kept()}`; }),
     );
   });

@@ -12,7 +12,7 @@
 
 The tool is not available on phone widths. A window narrowed to a phone width hides it, and it comes back with its result when the window is widened.
 
-It is refused without terrain analysis, without a confirmed projected coordinate system in a known unit, in Web Mercator, with a depth axis, with an unknown height unit, when both ends are at one place in plan, and when an end is outside the grid. When the coordinate system names no height unit, heights are read in the horizontal unit and the result says so.
+It is refused without terrain analysis, without a confirmed projected coordinate system in a known unit, in Web Mercator or another Mercator grid whose units are not ground lengths, with a depth axis, with an unknown height unit, when both ends are at one place in plan, and when an end is outside the grid. When the coordinate system names no height unit, heights are read in the horizontal unit and the result says so.
 
 ## Surfaces
 

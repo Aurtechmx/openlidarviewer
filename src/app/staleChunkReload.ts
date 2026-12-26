@@ -508,10 +508,13 @@ export function installStaleChunkRecovery(
   let storage: StorageLike | null;
   if (opts.storage !== undefined) {
     storage = opts.storage;
-  } else if (typeof sessionStorage !== 'undefined') {
-    storage = sessionStorage;
   } else {
-    storage = null;
+    // With site data blocked, even `typeof sessionStorage` throws.
+    try {
+      storage = sessionStorage;
+    } catch {
+      storage = null;
+    }
   }
   let eventTarget: EventTargetLike | null;
   if (opts.eventTarget !== undefined) {

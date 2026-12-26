@@ -24,9 +24,9 @@
  *
  * Completeness. A page, entry or node that cannot be read does not stop the
  * read: it is recorded, and the result is incomplete. A point count that
- * disagrees with the hierarchy, or a record outside its own node's box, is
- * recorded the same way, because either means the hierarchy does not describe
- * the points that were looked for.
+ * disagrees with the hierarchy, a record outside its own node's box, or two
+ * nodes whose byte ranges overlap, is recorded the same way, because each means
+ * the hierarchy does not describe the points that were looked for.
  *
  * Limits. The area is refused, with its reason and before any point is read,
  * when the hierarchy asks for more than the candidate-point or byte ceilings;
@@ -39,9 +39,9 @@
  */
 
 import type { CopcSource } from './CopcSource';
-import type { HierarchyPage } from './copcHierarchy';
+import { overlappingNodes, overlapText, strayNodeText, strayPageText, type HierarchyPage } from './copcHierarchy';
 import type { ChildPageRef, StreamingNodeRecord, VoxelKey } from './copcTypes';
-import { keyId, nodeBounds } from './voxelKey';
+import { inSubtree, keyId, nodeBounds } from './voxelKey';
 import type { ChunkDecoder, DecodedChunk } from './copcChunkDecode';
 import type { ValidityColumns } from '../lasExtraBytes';
 import { areaEdgeTolerance, type AreaEdgeIndexes, type AreaRecordFilter } from './copcAreaFilter';
@@ -49,6 +49,7 @@ import { boxReachesRing, ringBox } from '../../model/planRing';
 import { buildPlanEdgeIndex } from '../../model/planEdgeIndex';
 import { renderLocalPositions } from '../../model/pointFrames';
 import { isWithheld } from '../../science/withheldPolicy';
+import { OrderedReads } from '../range/orderedReads';
 
 /** Hierarchy pages read for one area before the walk stops and reports itself incomplete. */
 const MAX_AREA_PAGES = 4096;
@@ -63,9 +64,11 @@ const MAX_AREA_CANDIDATE_POINTS = 200_000_000;
 /** Compressed bytes the needed nodes may hold between them: 2 GiB. */
 const MAX_AREA_READ_BYTES = 2 * 1024 ** 3;
 /** Points the terrain estimator takes in one run; more are refused, never thinned. */
-const MAX_AREA_ESTIMATOR_POINTS = 2_000_000;
+export const MAX_AREA_ESTIMATOR_POINTS = 2_000_000;
 /** Node reads in flight at once. */
 const READ_AHEAD = 3;
+/** Hierarchy page reads in flight at once. */
+const PAGE_READS = 2;
 const DRAW_SMALLER = 'Draw a smaller area.';
 
 /** The slice of {@link CopcSource} the reader uses. */
@@ -165,14 +168,6 @@ function localRing(ring: AreaReadOptions['ring']): { readonly ring: Float64Array
   return { ring: out, origin };
 }
 
-/** Whether `key` is `root` or lies beneath it. */
-function inSubtree(key: VoxelKey, root: VoxelKey): boolean {
-  const up = key.depth - root.depth;
-  if (up < 0) return false;
-  const f = 2 ** up;
-  return Math.floor(key.x / f) === root.x && Math.floor(key.y / f) === root.y && Math.floor(key.z / f) === root.z;
-}
-
 const byKey = (a: StreamingNodeRecord, b: StreamingNodeRecord): number =>
   a.key.depth - b.key.depth || a.key.x - b.key.x || a.key.y - b.key.y || a.key.z - b.key.z;
 
@@ -196,7 +191,7 @@ async function requiredNodes(
     for (const e of page.errors) problems.push(`hierarchy ${e}`);
     for (const node of page.nodes) {
       if (root && !inSubtree(node.key, root)) {
-        problems.push(`hierarchy page ${keyId(root)} lists node ${node.id}, which is not beneath it`);
+        problems.push(strayNodeText(root, node.id));
         continue;
       }
       if (!reaches(node.key)) continue;
@@ -219,7 +214,7 @@ async function requiredNodes(
     }
     for (const ref of page.childPages) {
       if (root && !inSubtree(ref.key, root)) {
-        problems.push(`hierarchy page ${keyId(root)} refers to page ${keyId(ref.key)}, which is not beneath it`);
+        problems.push(strayPageText(root, ref.key));
       } else if (reaches(ref.key)) {
         if (queue.length < MAX_AREA_PAGES) queue.push(ref);
         else problems.push(`hierarchy page ${keyId(ref.key)} is past the ${MAX_AREA_PAGES}-page limit and was not read`);
@@ -227,40 +222,66 @@ async function requiredNodes(
     }
   };
 
+  /** What becomes of a listed page. It does not depend on what the pages before it held. */
+  const admit = (ref: ChildPageRef): 'read' | 'repeat' | 'stop' => {
+    // A page is read once; a second reference to it is a cycle or a copy.
+    if (pages.has(ref.pageOffset)) return 'repeat';
+    // The root page is in `pages` as well, so its size is the count of pages charged.
+    if (pages.size >= MAX_AREA_PAGES || pageBytes + ref.pageSize > MAX_AREA_PAGE_BYTES) return 'stop';
+    pages.add(ref.pageOffset);
+    pageBytes += ref.pageSize;
+    return 'read';
+  };
+
+  /** The nodes found, in reading order. Two that overlap in part are both read, and reported. */
+  const found = (): { readonly nodes: StreamingNodeRecord[]; readonly pagesRead: number } => {
+    const list = [...nodes.values()].sort(byKey);
+    const pair = overlappingNodes(list);
+    if (pair) problems.push(overlapText(pair));
+    return { nodes: list, pagesRead };
+  };
+
   ingest(source.rootPage, null);
-  while (queue.length > 0) {
-    const level = queue;
-    queue = [];
-    for (const ref of level) {
-      throwIfAborted(signal);
-      // A page is read once; a second reference to it is a cycle or a copy.
-      if (pages.has(ref.pageOffset)) {
-        problems.push(`hierarchy page ${keyId(ref.key)} repeats a page already read`);
-        continue;
-      }
-      if (pagesRead >= MAX_AREA_PAGES || pageBytes + ref.pageSize > MAX_AREA_PAGE_BYTES) {
-        problems.push(`the hierarchy needs more than ${MAX_AREA_PAGES} pages or ${MAX_AREA_PAGE_BYTES / 1024 ** 2} MiB; the rest was not read`);
-        return { nodes: [...nodes.values()].sort(byKey), pagesRead };
-      }
-      pages.add(ref.pageOffset);
-      pagesRead++;
-      pageBytes += ref.pageSize;
-      let page: HierarchyPage;
-      try {
-        page = await source.loadChildPage(ref, signal);
-      } catch (err) {
+  const reads = new OrderedReads((ref: ChildPageRef, s) => source.loadChildPage(ref, s), signal);
+  try {
+    while (queue.length > 0) {
+      const level = queue;
+      queue = [];
+      const plan: Array<ReturnType<typeof admit>> = [];
+      let ahead = 0;
+      for (const [i, ref] of level.entries()) {
         throwIfAborted(signal);
-        problems.push(`hierarchy page ${keyId(ref.key)} could not be read: ${text(err)}`);
-        continue;
+        for (; ahead < level.length && reads.waiting.length < PAGE_READS && plan.at(-1) !== 'stop'; ahead++) {
+          plan.push(admit(level[ahead]!));
+          if (plan[ahead] === 'read') reads.start(level[ahead]!);
+        }
+        if (plan[i] === 'repeat') {
+          problems.push(`hierarchy page ${keyId(ref.key)} repeats a page already read`);
+          continue;
+        }
+        if (plan[i] === 'stop') {
+          problems.push(`the hierarchy needs more than ${MAX_AREA_PAGES} pages or ${MAX_AREA_PAGE_BYTES / 1024 ** 2} MiB; the rest was not read`);
+          return found();
+        }
+        pagesRead++;
+        const outcome = await reads.take();
+        throwIfAborted(signal);
+        if ('error' in outcome) {
+          problems.push(`hierarchy page ${keyId(ref.key)} could not be read: ${text(outcome.error)}`);
+          continue;
+        }
+        const page = outcome.value;
+        if (page.nodes.length + page.childPages.length + page.emptyKeys.length + page.errors.length < ref.pageSize / 32) {
+          problems.push(`hierarchy page ${keyId(ref.key)} came back short`);
+        }
+        ingest(page, ref.key);
+        onProgress?.({ phase: 'hierarchy', done: pagesRead, total: null, inside: 0 });
       }
-      if (page.nodes.length + page.childPages.length + page.emptyKeys.length + page.errors.length < ref.pageSize / 32) {
-        problems.push(`hierarchy page ${keyId(ref.key)} came back short`);
-      }
-      ingest(page, ref.key);
-      onProgress?.({ phase: 'hierarchy', done: pagesRead, total: null, inside: 0 });
     }
+  } finally {
+    reads.stop();
   }
-  return { nodes: [...nodes.values()].sort(byKey), pagesRead };
+  return found();
 }
 
 /** How {@link readNodesInOrder} reads and decodes each node. */
@@ -572,6 +593,8 @@ interface BoxReadOptions {
   readonly renderOrigin: readonly [number, number, number];
   /** Points kept before the read is refused. */
   readonly maxKept: number;
+  /** The refusal past `maxKept`; absent, the one of a file export. */
+  readonly overLimit?: string;
   readonly signal?: AbortSignal;
   readonly onProgress?: (p: AreaReadProgress) => void;
   /**
@@ -708,7 +731,7 @@ export async function readCopcBox(opts: BoxReadOptions): Promise<BoxReadResult> 
     kept += k;
     if (kept > opts.maxKept) {
       throw new AreaRefusedError(
-        `The clip box keeps more than ${opts.maxKept.toLocaleString('en-US')} points of this scan, the most one export ` +
+        opts.overLimit ?? `The clip box keeps more than ${opts.maxKept.toLocaleString('en-US')} points of this scan, the most one export ` +
           'reads from a streamed file. Nothing was written. Make the box smaller and export again.',
       );
     }
@@ -717,4 +740,127 @@ export async function readCopcBox(opts: BoxReadOptions): Promise<BoxReadResult> 
   }, onProgress);
   const list = problems.list();
   return { chunks, kept, pagesRead, nodesRequired: nodes.length, nodesRead, problems: list, complete: list.length === 0, seen };
+}
+
+/** What a corridor read will take, known before any record is read. */
+export interface CorridorReadCost {
+  readonly nodes: number;
+  /** Records those nodes hold, in the corridor or not. */
+  readonly points: number;
+  /** Compressed bytes to read. */
+  readonly bytes: number;
+}
+
+interface CorridorReadOptions {
+  readonly source: AreaSource;
+  readonly decoder: ChunkDecoder;
+  /** An outline in SOURCE coordinates that holds the whole corridor, end caps included. */
+  readonly ring: ReadonlyArray<readonly [number, number]>;
+  /** The corridor's own test, on the decoded render-local position. */
+  readonly accepts: (x: number, y: number, z: number) => boolean;
+  /** Told of each accepted record that is left out as Withheld, right after `accepts` took it. */
+  readonly onWithheld?: () => void;
+  readonly renderOrigin: readonly [number, number, number];
+  /** Returns kept before the read is refused. */
+  readonly maxKept: number;
+  /** False when the file is known to store 16-bit colour. Asked after the last node. */
+  readonly rgbEightBit?: () => boolean | undefined;
+  readonly signal?: AbortSignal;
+  /** Told once, after the hierarchy is walked and before a node is read. */
+  readonly onCost?: (cost: CorridorReadCost) => void;
+  readonly onProgress?: (p: AreaReadProgress) => void;
+  /** Ceiling override (tests). */
+  readonly maxCandidatePoints?: number;
+}
+
+export interface CorridorReadResult {
+  /** The kept returns of each node that has any, in node order, every channel the decode gave. */
+  readonly nodes: ReadonlyArray<{ readonly id: string; readonly chunk: DecodedChunk }>;
+  /** Records tested: every record of every node read. */
+  readonly tested: number;
+  /** Records in the corridor, Withheld ones included. */
+  readonly inCorridor: number;
+  /** Of those, the ones flagged Withheld and left out. */
+  readonly withheld: number;
+  /** `inCorridor` less `withheld`. */
+  readonly kept: number;
+  readonly nodesRequired: number;
+  readonly nodesRead: number;
+  /** Why returns may be missing; empty when the read is complete. */
+  readonly problems: readonly string[];
+  readonly complete: boolean;
+}
+
+/**
+ * Read every return of the file that lies in one profile corridor. Nodes are
+ * found by the plan outline and read in the same fixed order as an area. The
+ * worker first keeps the records in the outline; `accepts` then decides on the
+ * decoded render-local position, so the returns kept are the ones the same
+ * test keeps in a loaded cloud. A record is counted in the corridor before its
+ * Withheld flag is looked at. Refused, before any node is read, over the area
+ * ceilings, and while reading as soon as more than `maxKept` returns are kept.
+ */
+export async function readCopcCorridor(opts: CorridorReadOptions): Promise<CorridorReadResult> {
+  const { source, decoder, signal, onProgress, renderOrigin, accepts } = opts;
+  const smaller = 'Draw a shorter line or a narrower corridor.';
+  throwIfAborted(signal);
+  if (opts.ring.length < 3 || opts.ring.some((v) => !Number.isFinite(v[0]) || !Number.isFinite(v[1]))) {
+    throw new AreaRefusedError('The corridor has no finite outline.');
+  }
+  const { ring, origin, edgeTolerance, planBox, reaches } = areaPlanTest(source, opts.ring, 0);
+  if (!(edgeTolerance > 0) || !Number.isFinite(edgeTolerance)) {
+    throw new AreaRefusedError('The file states no usable coordinate step, so the corridor cannot be tested against its points.');
+  }
+  const problems = new ProblemList();
+  const { nodes } = await requiredNodes(opts, reaches, problems, 'corridor', smaller);
+  const cost = readCost(nodes, opts.maxCandidatePoints ?? MAX_AREA_CANDIDATE_POINTS, smaller);
+  if (cost.refusal) throw new AreaRefusedError(cost.refusal.replace('this area and its margin', 'this corridor'));
+  opts.onCost?.({ nodes: nodes.length, points: cost.points, bytes: cost.bytes });
+
+  const out: Array<{ id: string; chunk: DecodedChunk }> = [];
+  let tested = 0;
+  let inCorridor = 0;
+  let withheld = 0;
+  let kept = 0;
+  let nodesRead = 0;
+  await readNodesInOrder(nodes, {
+    source, decoder, signal, renderOrigin, problems,
+    filter: (node) => ({ ring, origin, edgeTolerance, margin: 0, nodeBox: planBox(node.key) }),
+  }, (node, chunk) => {
+    const flags = chunk.classificationFlags;
+    if (!flags || !chunk.classification) {
+      problems.push(`node ${node.id} was decoded without its classes and flags`);
+      return kept;
+    }
+    nodesRead++;
+    tested += chunk.area!.tested;
+    const pos = renderLocalPositions(chunk);
+    const n = chunk.pointCount;
+    const keep = new Uint32Array(n);
+    let k = 0;
+    for (let i = 0; i < n; i++) {
+      if (!accepts(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2])) continue;
+      inCorridor++;
+      if (isWithheld(flags[i])) {
+        withheld++;
+        opts.onWithheld?.();
+      } else keep[k++] = i;
+    }
+    kept += k;
+    if (kept > opts.maxKept) {
+      throw new AreaRefusedError(
+        `This corridor holds more than ${opts.maxKept.toLocaleString('en-US')} returns, the most one profile holds in memory. ${smaller}`,
+      );
+    }
+    if (k > 0) out.push({ id: node.id, chunk: keepChunk(chunk, keep.subarray(0, k)) });
+    return kept;
+  }, onProgress);
+
+  // One colour depth for the whole read. A chunk whose channels all fit in 8 bits is
+  // decoded as 8-bit; in a 16-bit file the high byte of every one of them is 0.
+  if (opts.rgbEightBit?.() === false || out.some((n) => n.chunk.rgbEightBit === false)) {
+    for (const { chunk } of out) if (chunk.rgbEightBit === true) chunk.rgb?.fill(0);
+  }
+  const list = problems.list();
+  return { nodes: out, tested, inCorridor, withheld, kept, nodesRequired: nodes.length, nodesRead, problems: list, complete: list.length === 0 };
 }

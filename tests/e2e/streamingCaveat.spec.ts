@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { openAnalysePanel, type MeasureTestApi } from './helpers';
 import { EPT_FIXTURE_NODES, openEptFixture, routeEptFixture } from './streamingFixtures';
@@ -106,6 +107,13 @@ test.describe('streaming caveats', () => {
     const caveat = page.locator('.olv-mp-chart-caveat').first();
     await expect(caveat).toBeVisible({ timeout: 15_000 });
     await expect(caveat).toContainText('Resident-node analysis only');
+    // The station CSV says the same on its first line.
+    const stationCsv = async (): Promise<string> => {
+      const file = page.waitForEvent('download', { timeout: 30_000 });
+      await page.locator('.olv-mp-list button', { hasText: 'CSV' }).first().evaluate((e: HTMLElement) => e.click());
+      return readFileSync((await (await file).path())!, 'utf8').replace(/^\uFEFF/, '');
+    };
+    expect(await stationCsv()).toMatch(/^# Sampled from streaming-resident points only\. /);
 
     // Once every node is resident the profile is re-sampled over the whole
     // stream and the caption goes away.
@@ -113,5 +121,6 @@ test.describe('streaming caveats', () => {
     await expectFullyResident(page);
     await expect(page.locator('.olv-mp-row')).toHaveCount(1);
     await expect(page.locator('.olv-mp-chart-caveat')).toHaveCount(0, { timeout: 15_000 });
+    expect(await stationCsv()).toMatch(/^station,/);
   });
 });

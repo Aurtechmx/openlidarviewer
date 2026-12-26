@@ -578,6 +578,8 @@ export const loadKmlExport = () => import('./export/kmlExport');
 export const loadConfirmFullExport = () => import('./convert/confirmFullExport');
 /** The full-resolution crop of a streamed COPC scan to the clip box, on its first use. */
 export const loadStreamCropExport = () => import('./app/streamCropExport');
+/** An editable copy of the clip of a streamed COPC scan, on its first use. */
+export const loadEditableClipCopy = () => import('./app/editableClipCopy');
 export const loadCloseScanGuard = () => import('./app/closeScanGuard');
 export const loadDiscardGuard = () => import('./app/discardGuard');
 export const loadFloorPlanConfidence = () =>
@@ -689,6 +691,9 @@ export const loadDerivedLayerReceipt = () => import('./science/derivedLayerRecei
  */
 export const loadSessionOwnership = () => import('./io/sessionOwnership');
 
+/** Matching the layers of a saved view to the open ones, when their ids do not say. */
+export const loadViewLayerMatch = () => import('./app/viewLayerMatch');
+
 /**
  * The session processing-manifest verifier, reached only while restoring a
  * session that carries one. Same hazard as the loaders above.
@@ -722,6 +727,9 @@ export const loadProfileWorkbenchRuntime = () => import('./app/profileWorkbenchR
 
 /** The ground comparison of a profile line, with its worker client. Reached only from its toggle. */
 export const loadGroundComparison = () => import('./app/profileGroundCompare');
+
+/** The read of a profile's corridor from its COPC file. Reached only from its button. */
+export const loadProfileFileRead = () => import('./app/profileFileRead');
 
 /** The line-of-sight tool of a profile, with its panel and worker client. Reached only from its toggle. */
 export const loadProfileSightline = () => import('./app/profileSightline');
@@ -948,6 +956,10 @@ export const loadImageReproject = () => import('./app/imageReproject');
 /** The image layer's session service, built the first time a GeoTIFF is opened. */
 export const loadImageLayerWiring = () => import('./app/imageLayerWiring');
 export const loadReviewPackageWiring = () => import('./app/reviewPackageWiring');
+/** Computes the terrain of a review package again, reached only from the panel's button. */
+export const loadPackageReplay = () => import('./app/packageReplay');
+/** The replay inputs of the area terrain on screen, read only while a review package is made. */
+export const loadReplayInputsOffer = () => import('./app/replayInputsOffer');
 export const loadGroundPointsWiring = () => import('./app/groundPointsWiring');
 export const loadCheckpointWiring = () => import('./app/checkpointWiring');
 /** Open reference terrain: the elevation raster reader, its dialog and the comparison, reached only from its command. */
@@ -1118,6 +1130,9 @@ export const loadExportDigests = () => import('./export/exportDigests');
  * Drainage sheet button, so a session that never prints one never downloads it.
  */
 export const loadFlowDrainageSheet = () => import('./export/flowDrainageSheetPdf');
+
+/** The one-record reader behind the inspector's Extra Bytes section; loaded when a point of a file that declares such fields is picked. */
+export const loadPointFieldRead = () => import('./io/pointFieldRead');
 
 /** The abandoned-scan-store janitor; main.ts runs it once from the idle prewarm, off the boot path. */
 export const loadStoreJanitor = () => import('./io/heavy/opfsStoreJanitor');

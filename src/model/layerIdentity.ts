@@ -11,7 +11,8 @@
  * Reopen stability is anchored on the source FINGERPRINT — the same spatial
  * facts the session matcher already uses (filename, source point count, extent
  * spans, CRS). A reopened scan whose fingerprint matches one the registry has
- * seen reuses that scan's id; anything else gets a fresh one. The fingerprint
+ * seen reuses that scan's id, unless the sampled content of the two files
+ * differs; anything else gets a fresh one. The fingerprint
  * is a source fact, never inferred from coordinates in the render frame.
  *
  * Pure: no DOM, no three.js, no viewer. The running app owns one registry and
@@ -49,6 +50,8 @@ export interface LayerFingerprint {
   readonly origin?: readonly [number, number, number];
   /** SHA-256 of the source bytes, when known. */
   readonly sha256?: string;
+  /** Sampled content of the source, when known. It is no part of the key. */
+  readonly contentFingerprint?: string;
 }
 
 /** A layer's identity record: the stable id, its display name, its source key. */
@@ -99,7 +102,9 @@ export function newLayerId(): string {
  *   • the live records keyed by id, for rename and lookup.
  */
 export class LayerIdentityRegistry {
-  private readonly byFingerprint = new Map<string, string>();
+  /** The ids met under each key, the last bound first: two files can share a key. */
+  private readonly byFingerprint = new Map<string, readonly string[]>();
+  private readonly contentOf = new Map<string, string>();
   private readonly records = new Map<string, LayerRecord>();
   private readonly gen: () => string;
 
@@ -110,19 +115,27 @@ export class LayerIdentityRegistry {
   /**
    * Resolve the id for a layer being loaded. Reuses the id last bound to this
    * fingerprint (reopen), otherwise generates a fresh one and remembers it.
+   * An id whose file has other sampled content is not reused.
    * An id a live record still holds is never handed out again: a second open
    * layer with the same fingerprint gets a fresh id.
    */
   resolve(fingerprint: LayerFingerprint, displayName: string): LayerRecord {
     const key = fingerprintKey(fingerprint);
-    let layerId = this.byFingerprint.get(key);
+    const content = fingerprint.contentFingerprint;
+    const ids = this.byFingerprint.get(key) ?? [];
+    // With no content to compare, a key that several files share names none of them.
+    const files = new Set(ids.flatMap((id) => this.contentOf.get(id) ?? []));
+    let layerId = content === undefined
+      ? (files.size > 1 ? undefined : ids[0])
+      : ids.find((id) => this.contentOf.get(id) === content) ?? ids.find((id) => !this.contentOf.has(id));
     if (layerId === undefined) {
       layerId = this.gen();
-      this.byFingerprint.set(key, layerId);
+      this.remember(key, layerId);
     } else if (this.records.has(layerId)) {
       // The remembered id is in use; the key keeps pointing at it for a reopen.
       layerId = this.gen();
     }
+    if (content !== undefined) this.contentOf.set(layerId, content);
     const record: LayerRecord = { layerId, displayName, fingerprint: key };
     this.records.set(layerId, record);
     return record;
@@ -136,7 +149,7 @@ export class LayerIdentityRegistry {
    */
   adopt(layerId: string, fingerprint: LayerFingerprint, displayName: string): LayerRecord {
     const key = fingerprintKey(fingerprint);
-    this.byFingerprint.set(key, layerId);
+    this.remember(key, layerId);
     return { layerId, displayName, fingerprint: key };
   }
 
@@ -144,13 +157,20 @@ export class LayerIdentityRegistry {
    * Carry a live id over to a replacement of the same source whose fingerprint
    * key differs only by what was read of it (a reload at another density
    * recomputes the extents). The id keeps its owner's work; the key now in use
-   * remembers it for a later reopen.
+   * remembers it for a later reopen. `replacedId` is the id the replacement
+   * was given; what is known of its content goes to the kept id.
    */
-  carryOver(layerId: string, key: string, displayName: string): LayerRecord {
-    this.byFingerprint.set(key, layerId);
+  carryOver(layerId: string, key: string, displayName: string, replacedId: string): LayerRecord {
+    this.remember(key, layerId);
+    const content = this.contentOf.get(replacedId);
+    if (content !== undefined && !this.contentOf.has(layerId)) this.contentOf.set(layerId, content);
     const record: LayerRecord = { layerId, displayName, fingerprint: key };
     this.records.set(layerId, record);
     return record;
+  }
+
+  private remember(key: string, layerId: string): void {
+    this.byFingerprint.set(key, [layerId, ...(this.byFingerprint.get(key) ?? []).filter((id) => id !== layerId)]);
   }
 
   /** Change a layer's display label. Identity is untouched. */

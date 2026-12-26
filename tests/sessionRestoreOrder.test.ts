@@ -2,7 +2,7 @@
  * A waiting session offered to a scan that opens, and a session the user
  * imports while that offer is still running.
  *
- * The offer reads the queued file, matches it, may hash the open files and may
+ * The offer reads the queued session, matches it, may hash the open files and may
  * ask before replacing work. A session imported meanwhile is the newer request:
  * the offer that it overtook changes nothing and says nothing, whichever step
  * it was at.
@@ -50,15 +50,15 @@ function answer<T>() {
 
 const QUESTION_OPEN = /^Session not imported because a question about another session is open\. Answer it, then import this session again\.$/;
 
-/** A file whose second read waits until released: the first read is the drop, the second the offer. */
-function slowSecondRead(text: string, name: string) {
+/** A reader whose second load waits until released: the first is for the drop, the second for the offer. */
+function slowOffer() {
   let release!: () => void;
   let started!: () => void;
   const gate = new Promise<void>((r) => { release = r; });
-  const reading = new Promise<void>((r) => { started = r; });
-  let reads = 0;
-  const file = { name, size: text.length, text: async () => { if (++reads > 1) { started(); await gate; } return text; } } as unknown as File;
-  return { file, release, reading };
+  const loading = new Promise<void>((r) => { started = r; });
+  let loads = 0;
+  const loadSession = async (): Promise<SessionModule> => { if (++loads === 2) { started(); await gate; } return module; };
+  return { loadSession, release, loading };
 }
 
 function scene(extra: Partial<SessionIoDeps> = {}) {
@@ -118,13 +118,13 @@ afterEach(() => {
 
 describe('a waiting session offered while the user imports another', () => {
   it('a delayed automatic restore cannot replace the manual session just opened for that scan', async () => {
-    const s = scene();
-    const old = slowSecondRead(textFor(X, 'Old survey'), 'old.olvsession');
+    const old = slowOffer();
+    const s = scene({ loadSession: old.loadSession });
     s.open(W);
-    expect(await s.drop(old.file)).toBe(false);
+    expect(await s.drop(asFile(textFor(X, 'Old survey'), 'old.olvsession'))).toBe(false);
     s.open(X);
     const automatic = s.offer();
-    await old.reading;
+    await old.loading;
     expect(await s.drop(asFile(textFor(X, 'Revised survey'), 'revised.olvsession'))).toBe(true);
     old.release();
     const oldResult = await automatic;
@@ -133,13 +133,13 @@ describe('a waiting session offered while the user imports another', () => {
   });
 
   it('a revised session with no work stays empty after the older restore resumes', async () => {
-    const s = scene();
-    const old = slowSecondRead(textFor(X, 'Old survey'), 'old.olvsession');
+    const old = slowOffer();
+    const s = scene({ loadSession: old.loadSession });
     s.open(W);
-    await s.drop(old.file);
+    await s.drop(asFile(textFor(X, 'Old survey'), 'old.olvsession'));
     s.open(X);
     const automatic = s.offer();
-    await old.reading;
+    await old.loading;
     expect(await s.drop(asFile(textFor(X, null), 'revised.olvsession'))).toBe(true);
     s.showToast.mockClear();
     old.release();

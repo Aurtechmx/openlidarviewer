@@ -15,7 +15,7 @@
  */
 
 import { el } from '../dom';
-import { unitColumnsWords, type ResolvedCrs } from '../../geo/CoordinateTypes';
+import { CRS_RECORDS_NOT_READ, unitColumnsWords, type ResolvedCrs } from '../../geo/CoordinateTypes';
 import { listCrsEntriesByRegion, getCrsEntry } from '../../geo/CrsRegistry';
 import { LOCAL_UNIT_NAMES, type LocalLinearUnit } from '../../geo/CrsOverrideStore';
 
@@ -40,6 +40,8 @@ export function renderCrs(
   onOverride: (override: CrsOverride) => void,
   /** Where a local layer's own override is kept, when it has one. */
   saved?: 'saved' | 'pending' | 'session' | 'unsaved' | null,
+  /** Part of the file's header records could not be read, so `c` may miss what they declare. */
+  recordsNotRead = false,
 ): void {
   body.replaceChildren();
 
@@ -111,6 +113,9 @@ export function renderCrs(
       }),
     );
   }
+  if (recordsNotRead) {
+    body.append(el('div', { className: 'olv-crs-warning olv-crs-unread', text: `${CRS_RECORDS_NOT_READ}.` }));
+  }
   // Why the linear unit reads as it does, or why it is withheld.
   if (c.linearUnitNote) {
     body.append(el('div', { className: 'olv-crs-warning olv-crs-unit-note', text: `${c.linearUnitNote}.` }));
@@ -146,7 +151,7 @@ export function renderCrs(
     body.append(
       el('div', {
         className: 'olv-crs-warning-soft',
-        text: 'CRS taken from the catalogue entry; the file declares none. Pick another if it is wrong.',
+        text: `CRS taken from the catalogue entry${recordsNotRead ? '' : '; the file declares none'}. Pick another if it is wrong.`,
       }),
     );
   }

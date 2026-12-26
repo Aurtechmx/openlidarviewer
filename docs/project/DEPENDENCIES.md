@@ -58,15 +58,15 @@ Build, test, docs, and mutation tooling. None reaches the deployed app.
 |---|---|---|---|
 | @axe-core/playwright | 4.14.1 | 4.14.1 | MPL-2.0 |
 | @loaders.gl/las | ^4.5.5 | 4.5.5 | MIT |
-| @playwright/test | ^1.66.0 | 1.66.0 | Apache-2.0 |
+| @playwright/test | ^1.66.1 | 1.66.1 | Apache-2.0 |
 | @stryker-mutator/core | ^10.1.1 | 10.1.1 | Apache-2.0 |
 | @stryker-mutator/vitest-runner | ^10.1.1 | 10.1.1 | Apache-2.0 |
 | @types/three | ^0.187.0 | 0.187.0 | MIT |
 | @vitest/coverage-v8 | ^5.1.2 | 5.1.2 | MIT |
-| meshoptimizer | 1.1.1 | 1.1.1 | MIT |
+| meshoptimizer | 1.3.0 | 1.3.0 | MIT |
 | rollup-plugin-visualizer | ^7.3.0 | 7.3.0 | MIT |
-| typescript | ~7.0.2 | 7.0.2 | Apache-2.0 |
-| vite | ^8.4.2 | 8.4.2 | MIT |
+| typescript | ~7.1.2 | 7.1.2 | Apache-2.0 |
+| vite | ^8.4.4 | 8.4.4 | MIT |
 | vite-plugin-javascript-obfuscator | ^3.1.0 | 3.1.0 | MIT |
 | vitepress | 1.6.4 | 1.6.4 | MIT |
 | vitest | ^5.0.5 | 5.1.2 | MIT |
@@ -93,11 +93,11 @@ tooling and none reaches the deploy archive.
 | brace-expansion (under minimatch 3) | 1.1.21 | CVE-2026-13149, exponential-time expansion; GHSA-mh99-v99m-4gvg, unbounded expansion |
 | minimatch (under @stryker-mutator/core) | 11.0.10 | GHSA-g3hv-75wg-m249 and GHSA-3924-r96c-gp9w, denial of service through glob pattern amplification; Stryker 10.1.1 asks for `~10.2.4` |
 | laz-perf (under @loaders.gl/las) | 0.0.7 | holds the LAS loader on the same `laz-perf` as the app, so one copy is installed |
-| rolldown | 1.4.0 | the bundler Vite builds with; Vite 8.4.2 needs `~1.4.0`, and the pin stays exact so a rolldown patch cannot change the entry chunk size without a reviewed lockfile change |
+| rolldown | 1.5.1 | the bundler Vite builds with; Vite 8.4.4 needs `~1.5.0`, and the pin stays exact so a rolldown patch cannot change the entry chunk size without a reviewed lockfile change |
 | texture-compressor | local stub | no package in the current tree depends on it, so the override has no effect |
 
 The `vite` override applies to `vitepress` alone, so the application builds on
-Vite 8.4.2, and `npm run docs:build` passes on the overridden tree. The current
+Vite 8.4.4, and `npm run docs:build` passes on the overridden tree. The current
 entry-chunk size is `bundle.liveEntryKiB` in `docs/validation/test-evidence.json`.
 
 `@napi-rs/canvas` (about 28 MB installed) is not stubbed. `pdfjs-dist` declares

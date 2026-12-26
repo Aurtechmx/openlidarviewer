@@ -194,7 +194,8 @@ function inputsNow(ports: ProfileReturnsPorts, r: GroundCompareInputs): InputsNo
   const context = spatialContextFrom(crs);
   const up = frame.up;
   const why = groundCompareRefusal({
-    sources: refs.map((s) => s.kind),
+    // The comparison reads the scan's file itself, whichever returns the section drew.
+    sources: refs.map((s) => (s.kind === 'static' ? 'static' : 'resident')),
     owners: m ? new Set(ownerIdsOf(m)).size : 0,
     cloud,
     ...(stream ? { stream: streamRefusal(stream) ?? (stream.cloud === snapshot.stream && owned ? 'ok' as const : 'closed' as const) } : {}),
@@ -208,7 +209,7 @@ function inputsNow(ports: ProfileReturnsPorts, r: GroundCompareInputs): InputsNo
     lineLength: frame.horizontalLength,
   });
   if (why) return { why, unit };
-  if (refs.some((s) => s.kind === 'resident') || refs.length === 0) {
+  if (refs.some((s) => s.kind !== 'static') || refs.length === 0) {
     // COPC is Z-up, and the corridor is found by its plan outline.
     const flat = Math.abs(up[0]) + Math.abs(up[1]) < 1e-9 && up[2] > 0;
     if (!flat) return { why: 'moved', unit };
@@ -391,7 +392,7 @@ export async function compareSectionGround(ports: ProfileReturnsPorts, r: Ground
       if (r.signal.aborted) return null;
       if (!(err instanceof StreamedReadError)) throw err;
       if (err.tooLarge) return refuse('long');
-      throw new GroundCompareRefusal(`${PREFIX}not every return around this line could be read from the file (${err.message.replace(/\.$/, '')}).`);
+      throw new GroundCompareRefusal(`${PREFIX}not every return around this line could be read from the file (${err.message.replace(/\.$/, '')}).${err.remedy}`);
     }
   };
 

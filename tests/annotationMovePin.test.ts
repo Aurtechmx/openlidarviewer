@@ -75,6 +75,48 @@ describe('Move pin', () => {
     expect(r.c.canUndo).toBe(false);
   });
 
+  it('takes the camera view of the click when it goes to another scan, and keeps its own on the same one', async () => {
+    const r = await rig();
+    r.c.setLayerResolver((l) => (l === layerA ? 'layer-a' : 'layer-b'));
+    r.c.setActive(true);
+    const saved = { position: [1, 1, 1] as [number, number, number], target: [0, 0, 0] as [number, number, number] };
+    const here = { position: [9, 9, 9] as [number, number, number], target: [5, 5, 5] as [number, number, number] };
+    const move = (id: string, cloud: { name: string }, camera?: typeof here) => {
+      r.c.beginEdit(id, 0, 0);
+      r.q('.olv-anno-editor-move').click();
+      expect(r.text()).toContain('Click the new spot for pin #1. Its title and note stay.');
+      r.c.beginDraft({ x: 5, y: 5, z: 5 }, 0, 0, camera, { worldPosition: { x: 5, y: 5, z: 5 }, layerId: `${cloud.name}.las`, pickedCloud: cloud });
+      return r.c.get(id)!;
+    };
+    const a = r.c.add({ title: 'A', type: 'note', localPosition: { x: 0, y: 0, z: 0 }, cameraState: saved }, { layerId: 'layer-a', frame: 'project' });
+    expect(move(a.id, layerA, here).cameraState).toEqual(saved);
+    expect(r.text()).toContain('Pin #1 moved. The saved camera view is unchanged.');
+    expect(move(a.id, layerB, here).cameraState).toEqual(here);
+    expect(r.text()).toContain('Pin #1 moved to another scan. Its saved camera view is the view at that click.');
+    r.c.undo();
+    expect(r.c.get(a.id)!.cameraState).toEqual(saved);
+    expect(move(a.id, layerB)).not.toHaveProperty('cameraState');
+    expect(r.text()).toContain('Pin #1 moved to another scan. It has no saved camera view.');
+  });
+
+  it('gives no camera view to a pin that had none, and reads the file name when no owner is recorded', async () => {
+    const r = await rig();
+    r.c.setActive(true);
+    const camera = { position: [9, 9, 9] as [number, number, number], target: [5, 5, 5] as [number, number, number] };
+    const move = (id: string, file: string) => {
+      r.c.beginEdit(id, 0, 0);
+      r.q('.olv-anno-editor-move').click();
+      r.c.beginDraft({ x: 5, y: 5, z: 5 }, 0, 0, camera, { worldPosition: { x: 5, y: 5, z: 5 }, layerId: file });
+      return r.c.get(id)!.cameraState;
+    };
+    const plain = r.c.add({ title: 'A', type: 'note', localPosition: { x: 0, y: 0, z: 0 }, layerId: 'a.las' });
+    expect(move(plain.id, 'b.las')).toBeUndefined();
+    const own = { ...camera, position: [1, 1, 1] as [number, number, number] };
+    const b = r.c.add({ title: 'B', type: 'note', localPosition: { x: 0, y: 0, z: 0 }, layerId: 'a.las', cameraState: own });
+    expect(move(b.id, 'a.las')).toEqual(own);
+    expect(move(b.id, 'b.las')).toEqual(camera);
+  });
+
   it('updates the open card when the pin lands on a survey coordinate', async () => {
     const r = await rig();
     r.c.setActive(true);

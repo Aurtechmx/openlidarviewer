@@ -5,6 +5,7 @@
  * bounded, cancellable. One unreadable node refuses the whole comparison.
  */
 import { AreaRefusedError, readCopcArea, type AreaReadProgress, type AreaReadResult, type AreaSource } from '../io/copc/copcAreaReader';
+import { indexGapClause, indexGapRemedy } from './indexGapReason';
 
 import type { ChunkDecoder } from '../io/copc/copcChunkDecode';
 import type { ProfileFrame } from '../render/measure/profileGeometry';
@@ -23,9 +24,12 @@ export function streamRefusal(s: StreamedScan): 'ept' | 'tiles' | 'mesh' | 'besi
 /** The read could not supply every return; the message says why. */
 export class StreamedReadError extends Error {
   readonly tooLarge: boolean;
-  constructor(message: string, tooLarge: boolean) {
+  /** A sentence on what settles it, after a space, or ''. */
+  readonly remedy: string;
+  constructor(message: string, tooLarge: boolean, remedy = '') {
     super(message);
     this.tooLarge = tooLarge;
+    this.remedy = remedy;
   }
 }
 
@@ -92,7 +96,7 @@ interface StreamedCorridorRequest {
 }
 
 /** The corridor's corners in source coordinates, a float32 step wider than the box. */
-function corridorRing(r: Pick<StreamedCorridorRequest, 'cloud' | 'frame' | 'along' | 'offset'>): Array<[number, number]> {
+export function corridorRing(r: Pick<StreamedCorridorRequest, 'cloud' | 'frame' | 'along' | 'offset'>): Array<[number, number]> {
   const { along, lateral, horizontalAnchor: a, horizontalLength } = r.frame;
   const [ox, oy] = r.cloud.renderOrigin;
   const reach = Math.abs(a[0]) + Math.abs(a[1]) + horizontalLength + r.along + r.offset;
@@ -106,6 +110,11 @@ function corridorRing(r: Pick<StreamedCorridorRequest, 'cloud' | 'frame' | 'alon
 
 /** Every return in the corridor box, or a {@link StreamedReadError}. Rethrows a cancellation. */
 export async function readStreamedCorridor(r: StreamedCorridorRequest): Promise<AreaReadResult> {
+  const wholeIndex = (): void => {
+    const gap = r.cloud.octree.indexGap();
+    if (gap) throw new StreamedReadError(indexGapClause(gap), false, indexGapRemedy(gap.cause));
+  };
+  wholeIndex();
   let read: AreaReadResult;
   try {
     read = await readCopcArea({
@@ -116,10 +125,7 @@ export async function readStreamedCorridor(r: StreamedCorridorRequest): Promise<
     if (r.signal.aborted || !(err instanceof AreaRefusedError)) throw err;
     throw new StreamedReadError(err.message, /more than|above the limit/.test(err.message));
   }
-  const { octree } = r.cloud;
-  const problem = read.complete
-    ? octree.isComplete ? null : octree.errors[0] ?? 'the file’s hierarchy is not whole'
-    : read.problems[0] ?? 'the read is incomplete';
-  if (problem !== null) throw new StreamedReadError(problem, false);
+  if (!read.complete) throw new StreamedReadError(read.problems[0] ?? 'the read is incomplete', false);
+  wholeIndex();
   return read;
 }

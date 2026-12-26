@@ -184,8 +184,8 @@ describe('checkpoint check: saving after the terrain changed', () => {
     await openCheckpointCheck(shell);
     lastDialog().save(lastDialog().compare([row('cp1', 300015, 4700005, 50.875)], 0.125, 'unknown'));
     const lines = (await downloads[0]!.blob.text()).replace(/^\uFEFF/, '').trim().split('\n');
-    expect(lines[0]).toBe('line,id,x,y,surveyed_z,usage,stratum,status,terrain_z,terrain_minus_survey,cell_height,eligible,in_accuracy,accuracy_status,within_tolerance');
-    expect(lines[1]).toBe('2,cp1,300015,4700005,50.875,independent,,returned,51.0000,0.1250,measured,yes,no,insufficient,yes');
+    expect(lines[0]).toBe('line,id,x,y,surveyed_z,usage,stratum,status,terrain_z,terrain_minus_survey,cell_height,eligible,in_accuracy,accuracy_status,within_tolerance,problem');
+    expect(lines[1]).toBe('2,cp1,300015,4700005,50.875,independent,,returned,51.0000,0.1250,measured,yes,no,insufficient,yes,');
   });
 });
 

@@ -372,8 +372,8 @@
   --z-hud: 10;            /* persistent navigation-bar HUD */
   --z-panel: 15;          /* Inspector panel (16 = panel + 1) */
   --z-dock: 20;           /* tool dock + left/right panels (21 = dock + 1) */
-  --z-overlay: 30;        /* annotation inline editor */
-  --z-float: 35;          /* floating readouts (36 = float + 1) */
+  --z-overlay: 30;        /* below the floating readouts */
+  --z-float: 35;          /* floating readouts (36 = float + 1: measure bar, annotation editor) */
   --z-sheet: 40;          /* mobile file-picker sheet */
   --z-backdrop: 50;       /* help / converter / phone-sheet backdrops */
   --z-popover: 60;        /* tooltips, layer-health, toast popovers */
@@ -1986,6 +1986,8 @@ button:disabled { cursor: not-allowed; }
   body:has(.olv-right-rail.olv-right-collapsed) .olv-rvc { --olv-right-rail-width: 0px; }
   body:has(.olv-left-panels.olv-rail-collapsed) .olv-rvc { --olv-rail-width: 0px; }
 }
+/* The hint of an active tool takes the same line below the header. */
+body:has(.olv-ati:not(.olv-hidden)) .olv-rvc { display: none; }
 @keyframes olv-rvc-in { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .olv-rvc-apply {
   display: inline-flex; align-items: center; gap: 6px;
@@ -4770,7 +4772,8 @@ body:has(.olv-colorbar.olv-colorbar-floating) .olv-project-card {
 
 /* ── Annotation inline editor ────────────────────────────────────────────── */
 .olv-anno-editor {
-  position: absolute; z-index: var(--z-overlay);
+  /* Above the result card in the flow lane, which can share its place. */
+  position: absolute; z-index: calc(var(--z-float) + 1);
   display: flex; flex-direction: column; gap: var(--space-md);
   width: 264px; box-sizing: border-box;
   background: var(--panel); border: 0.5px solid var(--hairline);
@@ -5178,6 +5181,9 @@ body:has(.olv-colorbar.olv-colorbar-floating) .olv-project-card {
   .olv-flow-lane { top: calc(var(--olv-lane-top) + 80px + var(--olv-seat, 0px)); left: var(--space-lg); }
   body:has(.olv-measure-bar:not(.olv-hidden)) .olv-flow-lane { left: 88px; }
 }
+/* A session that waits for its scan has a result and drawings while the start
+   page is up. They show once a scan is open. */
+body:has(.olv-empty:not(.olv-hidden)) :is(.olv-flow-lane, .olv-measure-svg, .olv-anno-svg) { display: none; }
 .olv-flow-lane > * { pointer-events: auto; max-width: 100%; box-sizing: border-box; }
 .olv-result-card, .olv-empty-view {
   background: var(--panel); border: 0.5px solid var(--hairline); border-radius: var(--radius-lg);
@@ -5220,6 +5226,8 @@ body:has(.olv-colorbar.olv-colorbar-floating) .olv-project-card {
   box-shadow: var(--shadow-floating);
 }
 .olv-review-body { flex: 1; overflow-y: auto; padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-lg); }
+/* A digest or a long name has no space to break at. */
+.olv-review-panel:not(.olv-inspection-panel, .olv-checkpoint-review) .olv-review-body { overflow-wrap: anywhere; }
 .olv-review-head h2 { margin: 0 0 var(--space-xs); font-size: var(--text-lg); }
 .olv-review-meta, .olv-review-basis { font-size: var(--text-xs); color: var(--text-dim); }
 .olv-review-section h3 { margin: 0 0 var(--space-sm); font-size: var(--text-sm); font-weight: 600; }
@@ -14056,6 +14064,11 @@ body.olv-cvd .olv-layerhealth-report-line[data-status="warn"] { color: #e69f00; 
   .olv-toast.olv-recovery-notice.has-compact:not(.is-expanded) { padding-top: 0; padding-bottom: 0; }
   .olv-toast.olv-recovery-notice.has-compact:not(.is-expanded)::before { top: 11px; }
 }
+/* A narrow phone has no room for the text beside a direct action and Review: it gets a line of its own. */
+@media (max-width: 480px) {
+  .olv-recovery-notice.has-compact:not(.is-expanded) > .olv-recovery-compact:has(> :nth-child(3)) { flex-wrap: wrap; row-gap: 0; }
+  .olv-recovery-compact:has(> :nth-child(3)) > .olv-recovery-compact-text { flex-basis: 100%; padding-top: var(--space-sm); }
+}
 .olv-recovery-compact { display: none; }
 /* Tablet touch targets. The large-touch layout in 99-mobile-gui-refresh.css
    sizes the rails, dock, measure bar and dialogs; this partition covers the
@@ -17124,6 +17137,22 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
   outline-offset: 1px;
 }
 .olv-workbench-scope.olv-lt-fact { margin-top: var(--space-xs); }
+/* The name shares the first row with the tools. The scope and the caution
+   about the heights take full rows under it, so they stay short and leave the
+   height to the plot. */
+@media (min-width: 768px) {
+  .olv-workbench-head {
+    display: grid;
+    grid-template-columns: minmax(160px, 1fr) auto auto;
+    align-items: start;
+    gap: var(--space-xs) var(--space-xl);
+  }
+  .olv-workbench-titles { display: contents; }
+  .olv-workbench-title { grid-area: 1 / 1; }
+  .olv-workbench-actions { grid-area: 1 / 2; }
+  .olv-workbench-panel-actions { grid-area: 1 / 3; }
+  .olv-workbench-head :is(.olv-workbench-scope.olv-lt-fact, .olv-workbench-basis.olv-lt-note) { grid-column: 1 / -1; margin-top: 0; max-width: none; }
+}
 
 /* ── Notices ──────────────────────────────────────────────────────────────
    The caution about the heights, a status line that is a caution or a
@@ -17288,10 +17317,29 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
 .olv-workbench-detail-empty { color: var(--text-dim); line-height: 1.45; }
 .olv-workbench-readout { color: var(--lt-ink); }
 
+/* ── Station returns ──────────────────────────────────────────────────────
+   The strip under the plot: two step buttons and the picked station in
+   words, every word of it. */
+.olv-workbench-stations {
+  flex: none;
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: var(--space-2xs) var(--space-sm);
+  padding-top: var(--space-2xs);
+}
+.olv-workbench-stations[hidden] { display: none; }
+.olv-workbench-stations > .olv-lt-quiet { align-self: center; min-height: 28px; white-space: nowrap; }
+.olv-workbench-station-text {
+  flex: 1 1 260px; min-width: 0;
+  color: var(--text);
+  font-size: var(--text-sm); line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ── Phone and touch ──────────────────────────────────────────────────────
    A 44 px target for every control of the header. */
 @media (pointer: coarse), (max-width: 767px) {
   :is(.olv-workbench-actions, .olv-workbench-panel-actions) > :is(.olv-lt-go, .olv-lt-beam, .olv-lt-quiet, .olv-lt-chip, .olv-workbench-select),
+  .olv-workbench-stations > .olv-lt-quiet,
   .olv-workbench-title-input { min-height: var(--target-touch); }
 }
 /* A tablet keeps its 48 px close button (99y4-tablet-touch.css). */
@@ -17300,16 +17348,21 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
 }
 /* A window narrowed to a phone's width while the dock is open (it does not
    open at that width): the name and scope take the first row and the actions
-   the rows under it, from the left. The figures go under the plot and scroll. */
+   the rows under it, from the left. The figures go under the plot and scroll.
+   The rows can be taller than the dock, so the dock scrolls under its handle
+   and the plot keeps a height. */
 @media (max-width: 767px) {
+  .olv-workbench { overflow-y: auto; }
+  .olv-workbench-splitter { position: sticky; flex: none; margin-bottom: -8px; z-index: 1; }
   .olv-workbench-head { flex-direction: column; align-items: stretch; }
   .olv-workbench-titles { flex: none; min-width: 0; }
   .olv-workbench-title-input { max-width: none; }
   .olv-workbench-actions { justify-content: flex-start; }
   .olv-workbench-panel-actions { justify-content: flex-end; }
-  .olv-workbench-body { flex-direction: column; gap: var(--space-sm); }
-  .olv-workbench-plotwrap { min-height: 96px; }
-  .olv-workbench-detail { width: auto; max-height: 30%; min-height: 64px; }
+  .olv-workbench-body { flex: 1 0 auto; flex-direction: column; gap: var(--space-sm); }
+  .olv-workbench-plotwrap { flex: 1 0 auto; }
+  .olv-workbench-plot { min-height: 120px; }
+  .olv-workbench-detail { width: auto; max-height: 160px; min-height: 64px; }
 }
 
 /* High contrast: the bright button's glow is dropped by the track; here the
@@ -17349,6 +17402,7 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
   .olv-workbench-status.is-note,
   .olv-workbench-detail-row.is-note,
   .olv-workbench-detail-row.is-note > :is(.olv-workbench-detail-key, .olv-workbench-detail-value),
+  .olv-workbench-station-text,
   .olv-workbench-readout { color: CanvasText; }
   .olv-workbench-basis.olv-lt-note::before,
   .olv-workbench-status.is-note::before,
@@ -18350,7 +18404,7 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
 .olv-area-facts dt { color: var(--text-dim); }
 .olv-area-facts dd { margin: 0; color: var(--text); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .olv-area-found { display: flex; flex-direction: column; gap: var(--space-md); }
-.olv-area-found[hidden], .olv-area-partial[hidden] { display: none; }
+.olv-area-found[hidden], .olv-area-partial[hidden], .olv-area-map-box[hidden] { display: none; }
 .olv-area-partial { padding: var(--space-md); border: 1px solid var(--rating-weak); border-radius: var(--radius-md); font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text); }
 .olv-area-results { display: flex; flex-direction: column; max-height: 22rem; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .olv-area-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-lg); padding: var(--space-md) 0; border-top: 1px solid var(--hairline); }
@@ -18359,6 +18413,23 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
 .olv-area-row-relation.is-meets { font-weight: 600; }
 .olv-area-row-status { color: var(--rating-weak); }
 .olv-area-row > .olv-catalog-btn { flex: none; }
+.olv-area-row.is-pointed { background: var(--accent-soft); }
+.olv-area-row.is-selected { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); padding-left: var(--space-md); }
+.olv-area-map-box { display: flex; flex-direction: column; gap: var(--space-sm); min-width: 0; }
+.olv-area-map { display: block; width: 100%; height: 280px; box-sizing: border-box; border: 0.5px solid var(--hairline); border-radius: var(--radius-sm); cursor: pointer; }
+.olv-area-map:focus { outline: none; }
+.olv-area-map:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.olv-area-map-box path { vector-effect: non-scaling-stroke; }
+.olv-area-map-box mask path { vector-effect: none; }
+.olv-area-tile path { fill: var(--accent); fill-opacity: 0.08; stroke: var(--text-dim); stroke-width: 1.5px; }
+.olv-area-tile.is-extent path { stroke-dasharray: 7 4; }
+.olv-area-tile.is-pointed path { fill-opacity: 0.24; stroke: var(--text); }
+.olv-area-tile.is-selected path { fill-opacity: 0.32; stroke: var(--text); stroke-width: 4px; }
+.olv-area-outline, .olv-area-outline path { fill: none; stroke: var(--accent); stroke-width: 3px; pointer-events: none; }
+.olv-area-hatch { fill: var(--rating-weak); }
+.olv-area-key { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-lg); margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); color: var(--text-dim); }
+.olv-area-key li { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
+.olv-area-swatch { flex: none; width: 28px; height: 14px; }
 @media (max-width: 767px), (pointer: coarse) {
   .olv-area-search .olv-catalog-btn, .olv-area-day { min-height: 44px; }
 }

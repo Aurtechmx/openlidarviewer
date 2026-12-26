@@ -13,6 +13,7 @@ import { sourceFileLine, measurementCsvProvenance } from '../src/export/exportPr
 import { MAX_ENTRY_NAME_BYTES, safeEntryName, singleLine, unsafeEntryName } from '../src/export/safeText';
 import { exportDigests } from '../src/science/exportDigestRecord';
 import { buildExportSummary } from '../src/export/exportSummary';
+import { statedSteps } from '../src/io/statedSourceStep';
 import { fitProvenance, provenanceTrimmedMessage, type ConversionEvent } from '../src/convert/conversionEvents';
 import { loadLas } from '../src/io/loadLas';
 import { buildLas } from './helpers/rawLas';
@@ -343,10 +344,27 @@ describe('the text area limit counts UTF-8 bytes', () => {
     expect(fit.lines).toEqual([expect.stringMatching(/^Conversion event scan-angle-clipped:/)]);
   });
 
+  it('keeps the source coordinate step, which a reopened file is limited by', () => {
+    const step = 'Source coordinate step: up to 0.25 m on the source Y axis (32-bit source coordinates). The points are no more precise than this step.';
+    const long = 'x'.repeat(70_000);
+    const pinned = ['OpenLiDARViewer declaration v1: gps-time=measured'];
+    const fit = fitProvenance([long, step], null, [one], pinned);
+    expect(fit.trimmed).toBe(true);
+    expect(fit.lines).toEqual([...pinned, step, expect.stringMatching(/^Conversion event scan-angle-clipped:/)]);
+    expect(statedSteps(fit.lines)).toEqual([{ step: 0.25, metres: 0.25, degrees: false, axis: 1 }]);
+    // It also stays when the events alone do not fit, and the count of those left out holds.
+    const many = Array.from({ length: 300 }, (): ConversionEvent => ({ ...one, message: 'x'.repeat(400) }));
+    const over = fitProvenance([step], null, many);
+    expect(over.lines[0]).toBe(step);
+    expect(over.lines.filter((l) => l.startsWith('Conversion event ')).length + over.eventsOmitted).toBe(300);
+    // Control: a record that fits is written whole and in order.
+    expect(fitProvenance(['a', step], null, [one]).lines.slice(0, 2)).toEqual(['a', step]);
+  });
+
   it('names both the provenance lines and the events when it drops both', () => {
     expect(provenanceTrimmedMessage(3)).toMatch(/the other provenance lines and 3 conversion events are not recorded/);
     expect(provenanceTrimmedMessage(1)).toMatch(/the other provenance lines and 1 conversion event are not recorded/);
-    expect(provenanceTrimmedMessage(0)).toMatch(/only the conversion events are recorded/);
+    expect(provenanceTrimmedMessage(0)).toMatch(/only the conversion events, and the step of 32-bit source coordinates where there is one, are recorded/);
   });
 });
 

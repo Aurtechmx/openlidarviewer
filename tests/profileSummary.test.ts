@@ -22,6 +22,7 @@
 import { describe, it, expect } from 'vitest';
 import type { ProfileChartSample } from '../src/render/measure/types';
 import type { VerticalReference } from '../src/geo/height';
+import type { ProfileFileRead } from '../src/science/profileFileRead';
 import {
   buildProfileCsv,
   computeProfileSummary,
@@ -715,5 +716,22 @@ describe('buildProfileCsv coverage note for a truncated file', () => {
     const csv = buildProfileCsv(FIXTURE, 'metric', 'orthometric', undefined);
     expect(csv).toBe(buildProfileCsv(FIXTURE, 'metric', 'orthometric'));
     expect(csv.startsWith('station,')).toBe(true);
+  });
+});
+
+describe('buildProfileCsv on a streamed scan', () => {
+  const csv = (fileRead: ProfileFileRead | null, residentOnly?: boolean) =>
+    buildProfileCsv(FIXTURE, 'metric', 'orthometric', null, null, 'intl', fileRead, residentOnly);
+
+  it('says first that the stations came from the loaded points only', () => {
+    const [first, ...rest] = csv(null, true).split('\n');
+    expect(first).toBe('# Sampled from streaming-resident points only. May refine as more data loads.');
+    expect(rest.join('\n')).toBe(csv(null));
+  });
+
+  it('keeps the line off a read of the file and off a loaded scan', () => {
+    const read: ProfileFileRead = { readAt: '2026-01-02T03:04:05.000Z', sourceName: 'a.copc.laz', nodes: 1, tested: 9, inCorridor: 5, withheld: 0 } as ProfileFileRead;
+    expect(csv(read, true)).toBe(csv(read));
+    expect(csv(null, false)).toBe(csv(null));
   });
 });

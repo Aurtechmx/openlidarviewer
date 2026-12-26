@@ -109,9 +109,9 @@ test('decodeEptLaszipTile refuses a non-finite render origin', async () => {
 // ─────────────────────────────────────────────────────────────────────────────
 // Decoded-memory ceiling
 //
-// The declared-count guard only bounds the point count by the tile's own
-// compressed bytes at the loose LAZ ratio floor, so a large-but-plausible count
-// can still stage far more decoded memory than the compressed payload — the
+// The declared-count guard only bounds the point count by what the tile's own
+// chunks can hold, so a large-but-possible count
+// can still stage far more decoded memory than the compressed payload: the
 // positions, intensity, classification, returns, source id, GPS time and both
 // RGB buffers all coexist. A total decoded-byte ceiling refuses such a tile
 // BEFORE any of those arrays is allocated.
@@ -119,18 +119,20 @@ test('decodeEptLaszipTile refuses a non-finite render origin', async () => {
 
 test('decodeEptLaszipTile refuses a tile whose decoded channels exceed the memory budget', async () => {
   // A buffer large enough that the count guard admits a huge declared count
-  // (its floor is recordLength / 50), but whose decoded channels would stage
+  // (its bytes have room for the chunks), but whose decoded channels would stage
   // well over the 256 MiB decode budget. The header parses; the LAZ stream is
   // never touched because the budget check throws first, before allocation.
   const size = 8 * 1024 * 1024;
   const buf = new Uint8Array(size);
-  // Seed the ASPRS public header from the real fixture, then override the
-  // fields the guard reads: PDRF 1 (positions + GPS time, no RGB), a 28-byte
-  // record, and a point count that trips the budget yet stays within what the
-  // 8 MiB of bytes could plausibly hold at the ratio floor.
-  buf.set(new Uint8Array(TINY_LAZ_BUF).subarray(0, 375));
+  // Seed the public header and VLRs from the real fixture, with no chunk table
+  // to read, then override the fields the guard reads: PDRF 1
+  // (positions + GPS time, no RGB), a 28-byte record, and a point count that
+  // trips the budget yet stays within the chunks 8 MiB has room for.
   const v = new DataView(buf.buffer);
-  v.setUint8(104, 1); // OFFSET_POINT_FORMAT → PDRF 1
+  const toPoints = new DataView(TINY_LAZ_BUF).getUint32(96, true);
+  buf.set(new Uint8Array(TINY_LAZ_BUF).subarray(0, toPoints));
+  v.setBigInt64(toPoints, 0n, true);
+  v.setUint8(104, 0x80 | 1); // OFFSET_POINT_FORMAT → compressed PDRF 1
   v.setUint16(105, 28, true); // OFFSET_POINT_RECORD_LENGTH
   const declared = 12_000_000;
   v.setUint32(107, declared, true); // legacy point count (LAS < 1.4)

@@ -25,8 +25,8 @@ import { DERIVED_COLOR_NOTE, isDerivedColorMode } from './colorModeProvenance';
 import { composeNoDataAlpha } from './export/orthoNoData';
 
 export interface SnapshotOptions {
-  /** Include the annotation markers. */
-  annotations?: boolean;
+  /** Include the annotation markers: all of them, or those of the ids given, numbered in that order. */
+  annotations?: boolean | readonly string[];
   /** Include the measurement geometry and value labels. */
   measurements?: boolean;
   /**
@@ -94,8 +94,8 @@ export interface SnapshotHost {
   activeColorbar(): ActiveColorbar | null;
   /** Render the measurement overlay against the live camera and serialise it. */
   measurementsOverlaySVG(): string;
-  /** Render the annotation markers against the live camera and serialise them. */
-  annotationsOverlaySVG(): string;
+  /** Render the annotation markers, or those of `ids`, against the live camera and serialise them. */
+  annotationsOverlaySVG(ids?: readonly string[]): string;
   /** Render the inspector marker against the live camera and serialise it. */
   inspectorOverlaySVG(): string;
   /** The inspector's selected point for the info-card bake, or null. */
@@ -125,8 +125,9 @@ export interface SnapshotPlan {
 
 /** Resolve the raw options into the flags the capture path branches on. */
 export function resolveSnapshotPlan(options?: SnapshotOptions): SnapshotPlan {
+  const annotations = options?.annotations;
   return {
-    wantAnnotations: options?.annotations === true,
+    wantAnnotations: typeof annotations === 'object' ? annotations.length > 0 : annotations === true,
     wantMeasurements: options?.measurements === true,
     wantInspector: options?.inspector === true,
     wantProbe: options?.probe === true,
@@ -441,7 +442,7 @@ export async function captureSnapshot(
     layers.push(host.measurementsOverlaySVG());
   }
   if (plan.wantAnnotations) {
-    layers.push(host.annotationsOverlaySVG());
+    layers.push(host.annotationsOverlaySVG(typeof options?.annotations === 'object' ? options.annotations : undefined));
   }
   if (plan.wantInspector) {
     // The marker overlay is re-rendered against the live canvas so the

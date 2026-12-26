@@ -16,6 +16,7 @@ import type { VerticalReference } from '../../geo/height';
 import type { Vec3 } from '../navMath';
 import type { MeasurementTrust } from './measurementTrust';
 import type { ProfileProvenance } from './profileProvenance';
+import type { ProfileFileRead } from '../../science/profileFileRead';
 import type { ProfileSheetFields } from '../../model/deliverableFields';
 import type { WithheldReadCounts } from '../../science/withheldCounts';
 import type { SourceRecord } from '../../model/sourceRecord';
@@ -457,6 +458,13 @@ export interface Measurement {
    * when the profile was sampled from a truncated file. Absent otherwise.
    */
   profileCoverageNote?: string;
+  /**
+   * Profile only: this corridor was read from the file at some time, and the
+   * chart here is of the loaded points. A profile drawn from the read itself
+   * carries it on {@link profileProvenance} instead. Dropped with the line or
+   * the width it was read for.
+   */
+  profileFileRead?: ProfileFileRead;
   /**
    * Volume only — the cut/fill record from `volumeCutFill`. Optional so
    * a volume measurement loaded from a session file that pre-dates the

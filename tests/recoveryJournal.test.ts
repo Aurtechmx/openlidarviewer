@@ -1,16 +1,20 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildEntry,
   createDebouncer,
   createLocalStore,
+  DEBOUNCE_MS,
   entryMatchesSource,
   heldKey,
   fingerprintKey,
+  liveKeyOf,
   LOCAL_STORAGE_MAX_BYTES,
+  LONGEST_WAIT_MS,
   MAX_ENTRIES,
   MAX_ENTRY_AGE_MS,
   isStale,
   newestMatch,
+  newVisit,
   pruneStale,
   migrateLocalFallback,
   openRecoveryStore,
@@ -60,6 +64,14 @@ describe('fingerprintKey', () => {
     expect(fingerprintKey({ ...summary, width: 2.001 })).not.toBe(k);
     expect(fingerprintKey({ ...summary, epsg: 32611 })).not.toBe(k);
   });
+  it('gives each page visit a live key of its own, apart from the key of held work', () => {
+    const built = buildEntry(session(), 1000);
+    if (!('entry' in built)) throw new Error('expected an entry');
+    const [a, b] = [newVisit(), newVisit()];
+    const keys = [built.entry.key, heldKey(built.entry), liveKeyOf(built.entry, a), liveKeyOf(built.entry, b)];
+    expect(new Set(keys).size).toBe(4);
+    expect(liveKeyOf(built.entry, a)).toBe(liveKeyOf(built.entry, a));
+  });
   it('refuses a summary with no name or no finite extents', () => {
     expect(fingerprintKey(undefined)).toBeNull();
     expect(fingerprintKey({ ...summary, fileName: '' })).toBeNull();
@@ -100,6 +112,25 @@ describe('buildEntry', () => {
     const r = buildEntry(json, 42);
     expect('entry' in r && r.entry).toMatchObject({ json, savedAt: 42, measurements: 2, fileName: 'tiny.ply', key: fingerprintKey(summary) });
   });
+  it('names the scans the work is on, when it is on another scan than the one it is matched by', () => {
+    const layers = [{ layerId: 'A', sourceName: 'one.ply' }, { layerId: 'B', sourceName: 'tiny.ply' }];
+    const doc = (over: Record<string, unknown>) => buildEntry(JSON.stringify({ scanSummary: summary, projectFrame: { layers }, ...over }), 0);
+    const on = (layerId: string) => ({ owner: { layerId } });
+    expect(doc({ measurements: [on('A')] })).toMatchObject({ entry: { fileName: 'tiny.ply', key: fingerprintKey(summary), workOn: ['one.ply'] } });
+    expect(doc({ measurements: [on('B')], annotations: [on('A')] })).toMatchObject({ entry: { workOn: ['tiny.ply', 'one.ply'] } });
+    expect(doc({ measurements: [{ ...on('B'), pickLayers: ['B', 'A'] }] })).toMatchObject({ entry: { workOn: ['tiny.ply', 'one.ply'] } });
+    expect(doc({ views: [{ layerId: 'A' }] })).toMatchObject({ entry: { workOn: ['one.ply'] } });
+    for (const over of [{ measurements: [on('B')] }, { measurements: [{}] }, { measurements: [on('gone')] }]) {
+      const r = doc(over);
+      expect('entry' in r && r.entry).not.toHaveProperty('workOn');
+    }
+  });
+  it('counts the attached files, whose bytes it does not hold', () => {
+    const r = buildEntry(JSON.stringify({ scanSummary: summary, annotations: [{ attachments: [{}, {}] }, {}] }), 0);
+    expect(r).toMatchObject({ entry: { attachedFiles: 2 } });
+    const none = buildEntry(session(), 0);
+    expect('entry' in none && none.entry).not.toHaveProperty('attachedFiles');
+  });
   it('skips a session over the size cap', () => {
     expect(buildEntry(session(), 0, 100)).toEqual({ skip: 'too-large' });
   });
@@ -116,10 +147,11 @@ describe('buildEntry', () => {
 });
 
 describe('createDebouncer', () => {
+  afterEach(() => { vi.useRealTimers(); });
   it('runs once, after the quiet period following the last schedule', () => {
     vi.useFakeTimers();
     const run = vi.fn();
-    const d = createDebouncer(run, 3000);
+    const d = createDebouncer(run, 3000, 60_000);
     d.schedule();
     vi.advanceTimersByTime(2000);
     d.schedule();
@@ -127,12 +159,50 @@ describe('createDebouncer', () => {
     expect(run).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(run).toHaveBeenCalledTimes(1);
-    vi.useRealTimers();
+  });
+  it('runs at the latest `longest` after the first schedule, however steadily others follow', () => {
+    vi.useFakeTimers();
+    const runs: number[] = [];
+    const t0 = Date.now();
+    const d = createDebouncer(() => runs.push(Date.now() - t0), DEBOUNCE_MS, LONGEST_WAIT_MS);
+    // One interaction every 0.4 s for 20 s: no quiet second in between.
+    for (let i = 0; i < 50; i++) {
+      d.schedule();
+      vi.advanceTimersByTime(400);
+    }
+    expect(runs.length).toBeGreaterThanOrEqual(3);
+    expect(runs[0]).toBe(LONGEST_WAIT_MS);
+    for (const [i, at] of runs.entries()) expect(at - (runs[i - 1] ?? 0)).toBeLessThanOrEqual(LONGEST_WAIT_MS + 400);
+    // The last interactions are written after the quiet period.
+    vi.advanceTimersByTime(DEBOUNCE_MS);
+    expect(d.pending).toBe(false);
+    expect(runs.at(-1)).toBeGreaterThan(49 * 400);
+  });
+  it('counts the longest wait afresh after a flush or a cancel', () => {
+    vi.useFakeTimers();
+    const run = vi.fn();
+    const d = createDebouncer(run, 1000, 5000);
+    d.schedule();
+    vi.advanceTimersByTime(900);
+    d.flush();
+    d.schedule();
+    vi.advanceTimersByTime(999);
+    expect(run).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect(run).toHaveBeenCalledTimes(2);
+    d.schedule();
+    d.cancel();
+    vi.advanceTimersByTime(20_000);
+    d.schedule();
+    vi.advanceTimersByTime(999);
+    expect(run).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(1);
+    expect(run).toHaveBeenCalledTimes(3);
   });
   it('flush runs a pending write now and does nothing when idle', () => {
     vi.useFakeTimers();
     const run = vi.fn();
-    const d = createDebouncer(run, 3000);
+    const d = createDebouncer(run, 3000, 60_000);
     d.flush();
     expect(run).not.toHaveBeenCalled();
     d.schedule();
@@ -145,7 +215,6 @@ describe('createDebouncer', () => {
     vi.advanceTimersByTime(5000);
     expect(run).toHaveBeenCalledTimes(1);
     expect(d.pending).toBe(false);
-    vi.useRealTimers();
   });
 });
 
@@ -270,38 +339,128 @@ describe('newestMatch', () => {
   it('finds the entry for the open source behind a newer one for another source', () => {
     const a = at(summary, now - 2);
     const b = at(other, now - 1);
-    expect(newestMatch([b, a], { ...summary }, now, matchSessionToScan)).toBe(a);
-    expect(newestMatch([b, a], { ...other }, now, matchSessionToScan)).toBe(b);
+    expect(newestMatch([b, a], [{ ...summary }], now, matchSessionToScan)).toBe(a);
+    expect(newestMatch([b, a], [{ ...other }], now, matchSessionToScan)).toBe(b);
+    expect(newestMatch([b, a], [undefined, { ...summary }], now, matchSessionToScan)).toBe(a);
   });
 
   it('returns null when nothing matches, the match is weak, or the entry expired', () => {
     const a = at(summary, now - 2);
-    expect(newestMatch([at(other, now)], { ...summary }, now, matchSessionToScan)).toBeNull();
-    expect(newestMatch([a], undefined, now, matchSessionToScan)).toBeNull();
-    expect(newestMatch([a], { ...summary, fileName: 'TINY.ply', sourcePoints: 11 }, now, matchSessionToScan)).toBeNull();
-    expect(newestMatch([a], { ...summary }, now - 2 + MAX_ENTRY_AGE_MS + 1, matchSessionToScan)).toBeNull();
+    expect(newestMatch([at(other, now)], [{ ...summary }], now, matchSessionToScan)).toBeNull();
+    expect(newestMatch([a], [undefined], now, matchSessionToScan)).toBeNull();
+    expect(newestMatch([a], [{ ...summary, fileName: 'TINY.ply', sourcePoints: 11 }], now, matchSessionToScan)).toBeNull();
+    expect(newestMatch([a], [{ ...summary }], now - 2 + MAX_ENTRY_AGE_MS + 1, matchSessionToScan)).toBeNull();
     const partial = () => ({ verdict: 'partial' as const, reasons: [] });
-    expect(newestMatch([a], { ...summary }, now, partial)).toBeNull();
+    expect(newestMatch([a], [{ ...summary }], now, partial)).toBeNull();
   });
 });
 
-/** A minimal IndexedDB: one object store keyed by `key`, requests settle on a microtask. */
-function fakeIdb(): IDBFactory {
-  const rows = new Map<string, RecoveryEntry>();
-  const request = <T>(run: () => T) => {
+/**
+ * A minimal IndexedDB: one object store keyed by `key`. As in a browser,
+ * transactions run one at a time in the order they were opened, and one ends
+ * when a task passes in which it has nothing left to do. `refuse` is the error
+ * its commit fails with, if any; `asked` lists the requests and explicit commits.
+ */
+function fakeIdb(opts: { refuse?: Error | null; asked?: string[] } = {}): IDBFactory {
+  let rows = new Map<string, RecoveryEntry>();
+  let turn: Promise<void> = Promise.resolve();
+  const request = <T>(after: Promise<unknown>, run: () => T, then?: () => void) => {
     const r = { result: undefined as T | undefined, error: null, onsuccess: null as null | (() => void), onerror: null, onupgradeneeded: null };
-    queueMicrotask(() => { r.result = run(); r.onsuccess?.(); });
+    void after.then(() => { r.result = run(); r.onsuccess?.(); then?.(); });
     return r;
   };
-  const objectStore = {
-    getAll: () => request(() => [...rows.values()]),
-    put: (e: RecoveryEntry) => request(() => { rows.set(e.key, e); }),
-    delete: (k: string) => request(() => { rows.delete(k); }),
-    clear: () => request(() => { rows.clear(); }),
+  const transaction = () => {
+    const mine = turn;
+    let end!: () => void;
+    turn = new Promise((resolve) => { end = resolve; });
+    let left = 0;
+    let ended = false;
+    let before: Map<string, RecoveryEntry> | null = null;
+    const t = { error: null as Error | null, oncomplete: null as null | (() => void), onabort: null as null | (() => void), commit: () => { opts.asked?.push('commit'); }, objectStore: () => objectStore };
+    const finish = (): void => {
+      if (left > 0 || ended) return;
+      ended = true;
+      if (opts.refuse && before) {
+        rows = before;
+        t.error = opts.refuse;
+        t.onabort?.();
+      } else t.oncomplete?.();
+      end();
+    };
+    const ask = <T>(name: string, run: () => T) => {
+      if (ended) throw new Error('TransactionInactiveError');
+      left += 1;
+      opts.asked?.push(name);
+      return request(mine, () => { before ??= new Map(rows); return run(); }, () => { left -= 1; setTimeout(finish, 0); });
+    };
+    const objectStore = {
+      getAll: () => ask('getAll', () => [...rows.values()]),
+      get: (k: string) => ask('get', () => rows.get(k)),
+      put: (e: RecoveryEntry) => ask('put', () => { rows.set(e.key, e); }),
+      delete: (k: string) => ask('delete', () => { rows.delete(k); }),
+      clear: () => ask('clear', () => { rows.clear(); }),
+    };
+    void mine.then(() => setTimeout(finish, 0));
+    return t;
   };
-  const db = { objectStoreNames: { contains: () => true }, transaction: () => ({ objectStore: () => objectStore }) };
-  return { open: () => request(() => db) } as unknown as IDBFactory;
+  const db = { objectStoreNames: { contains: () => true }, transaction };
+  return { open: () => request(Promise.resolve(), () => db) } as unknown as IDBFactory;
 }
+
+describe('IndexedDB store with several tabs', () => {
+  const keysOf = async (store: { list(): Promise<RecoveryEntry[]> }): Promise<string[]> => (await store.list()).map((e) => e.key).sort();
+
+  it('two tabs that store at the same moment both keep their entry while there is room', async () => {
+    const idb = fakeIdb();
+    const [a, b] = [await openIndexedDbStore(idb), await openIndexedDbStore(idb)];
+    for (const [i, k] of ['k0', 'k1', 'k2'].entries()) await a.put(entry(k, i));
+    await Promise.all([a.put(entry('a', 10)), b.put(entry('b', 11))]);
+    expect(await keysOf(a)).toEqual(['a', 'b', 'k0', 'k1', 'k2']);
+  });
+
+  it('stores nothing and says why when the browser refuses the commit', async () => {
+    const opts = { refuse: null as Error | null };
+    const store = await openIndexedDbStore(fakeIdb(opts));
+    await store.put(entry('k', 1, '{"n":1}'));
+    opts.refuse = Object.assign(new Error('full'), { name: 'QuotaExceededError' });
+    await expect(store.put(entry('k', 2, '{"n":2}'))).rejects.toMatchObject({ name: 'QuotaExceededError' });
+    opts.refuse = null;
+    expect((await store.list()).map((e) => e.json)).toEqual(['{"n":1}']);
+  });
+
+  it('sends the entry of a page that is going away without reading first, and the next put evicts', async () => {
+    const asked: string[] = [];
+    const store = await openIndexedDbStore(fakeIdb({ asked }));
+    for (let i = 0; i < MAX_ENTRIES; i++) await store.put(entry(`k${i}`, i));
+    asked.length = 0;
+    await store.put(entry('last', 50), ['k0'], true);
+    expect(asked).toEqual(['put', 'commit']);
+    expect(await keysOf(store)).toContain('last');
+    await store.put(entry('last', 51), ['k0']);
+    // The count is back within the cap, and the entry that waits to be restored is still there.
+    expect(await keysOf(store)).toEqual(['k0', 'k2', 'k3', 'k4', 'last']);
+    await expect(store.put(entry('one-more', 60), ['k0', 'k2', 'k3', 'k4', 'last'], true)).rejects.toThrow('held-full');
+  });
+});
+
+describe('a removal can name the version it means', () => {
+  it.each([
+    ['IndexedDB', async () => openIndexedDbStore(fakeIdb())],
+    ['localStorage', async () => createLocalStore(new MemStorage())],
+  ])('%s: newer work under the same key stays', async (_name, open) => {
+    const store = await open();
+    await store.put(entry('k', 1));
+    await store.put(entry('k', 2));
+    await store.remove('k', 1);
+    expect((await store.list()).map((e) => e.savedAt)).toEqual([2]);
+    await store.remove('k', 2);
+    expect(await store.list()).toEqual([]);
+    await store.put(entry('k', 3));
+    await store.remove('k');
+    expect(await store.list()).toEqual([]);
+    await store.remove('gone', 1);
+  });
+});
 
 describe('eviction keeps entries waiting to be restored', () => {
   const held = ['k0', 'k1', 'k2', 'k3', 'k4'];

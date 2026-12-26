@@ -79,11 +79,11 @@ unlike aspect, the geographic fixture is included.
 
 Recorded in `results.json` under `boundaries`. In short:
 
-- Border slope is roughly halved. Under `-compute_edges`, gdaldem
-  extrapolates a virtual ring and recovers the true gradient; `hornSlopeAspect`
-  clamps, halving the run while the rise stays the same. On a 19.3° plane we
-  report 9.9°. Up to 16.2° of shortfall, bias always negative, on the whole outer
-  ring.
+- Border slope differs from the closed form on curved surfaces: by up to 0.62°
+  on an edge, and by up to 13.0° at a corner over the 17 fixtures. The
+  recorded mean differences are negative, so border slopes read low. Slope is
+  compared with `gdaldem -compute_edges` on the border as well, and no
+  divergence from it is recorded there.
 - Geographic aspect diverges by 7.5° at latitude 45. `gdaldem aspect` accepts
   neither `-xscale` nor `-yscale`, so its only model is equal spacing in degrees.
   `gdaldem slope` and `gdaldem hillshade` do accept them. An anisotropic aspect

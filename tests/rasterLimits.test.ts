@@ -322,6 +322,17 @@ describe('strips and tiles read from a web address', () => {
     return { reply, reads: reads.length };
   };
 
+  it.each([403, 404])('answers a remote image whose host refuses its bytes with %i as a refusal', async (status) => {
+    const fetchImpl = (async (_url: string, init?: RequestInit) =>
+      init?.method === 'HEAD'
+        ? new Response(null, { status: 200, headers: { 'accept-ranges': 'bytes', 'content-length': '5000' } })
+        : new Response(null, { status })) as typeof fetch;
+    const reply = await new Promise<TileReply>((resolve) => {
+      createImageTileHost(resolve, { fetchImpl })({ id: 1, kind: 'open', session: 's', source: { url: 'https://example.org/a.tif' } });
+    });
+    expect(reply).toMatchObject({ ok: false, code: 'http-status' });
+  });
+
   it('refuses at open a remote image whose tiles would take thousands of requests for one window', async () => {
     const one = plainTiff({ width: 256, height: 256, block: { tile: 1 }, blocks: Array.from({ length: 65536 }, () => Uint8Array.of(1)) });
     const { reply } = await ask(one.bytes, 'url');

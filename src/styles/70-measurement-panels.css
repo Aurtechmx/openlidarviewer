@@ -58,7 +58,8 @@
 
 /* ── Annotation inline editor ────────────────────────────────────────────── */
 .olv-anno-editor {
-  position: absolute; z-index: var(--z-overlay);
+  /* Above the result card in the flow lane, which can share its place. */
+  position: absolute; z-index: calc(var(--z-float) + 1);
   display: flex; flex-direction: column; gap: var(--space-md);
   width: 264px; box-sizing: border-box;
   background: var(--panel); border: 0.5px solid var(--hairline);
@@ -466,6 +467,9 @@
   .olv-flow-lane { top: calc(var(--olv-lane-top) + 80px + var(--olv-seat, 0px)); left: var(--space-lg); }
   body:has(.olv-measure-bar:not(.olv-hidden)) .olv-flow-lane { left: 88px; }
 }
+/* A session that waits for its scan has a result and drawings while the start
+   page is up. They show once a scan is open. */
+body:has(.olv-empty:not(.olv-hidden)) :is(.olv-flow-lane, .olv-measure-svg, .olv-anno-svg) { display: none; }
 .olv-flow-lane > * { pointer-events: auto; max-width: 100%; box-sizing: border-box; }
 .olv-result-card, .olv-empty-view {
   background: var(--panel); border: 0.5px solid var(--hairline); border-radius: var(--radius-lg);
@@ -508,6 +512,8 @@
   box-shadow: var(--shadow-floating);
 }
 .olv-review-body { flex: 1; overflow-y: auto; padding: var(--space-lg); display: flex; flex-direction: column; gap: var(--space-lg); }
+/* A digest or a long name has no space to break at. */
+.olv-review-panel:not(.olv-inspection-panel, .olv-checkpoint-review) .olv-review-body { overflow-wrap: anywhere; }
 .olv-review-head h2 { margin: 0 0 var(--space-xs); font-size: var(--text-lg); }
 .olv-review-meta, .olv-review-basis { font-size: var(--text-xs); color: var(--text-dim); }
 .olv-review-section h3 { margin: 0 0 var(--space-sm); font-size: var(--text-sm); font-weight: 600; }

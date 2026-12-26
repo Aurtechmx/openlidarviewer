@@ -81,7 +81,8 @@ class LandXmlRefusal extends Error {
   }
 }
 
-const DECIMAL = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/;
+/** Each digit has one place to go, so a long run that is no number is refused in linear time. */
+const DECIMAL = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?$/;
 
 /** A whole text that is one finite decimal number, with or without an exponent; NaN for anything else. */
 export function strictDecimal(text: string): number {

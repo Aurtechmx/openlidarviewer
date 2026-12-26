@@ -83,11 +83,12 @@ function shell(toasts: string[]) {
       const text = await f.text();
       imported.push(text);
       const session = parseSession(text);
-      const fp = { viewer: { getCloud: () => undefined, derivedLayerHost: () => ({}) }, activeScanId: () => null, crsService: {}, toast: (m: string) => toasts.push(m) } as never;
-      if (session.flightPath) restoreFlightPathFromSession(fp, session.flightPath);
+      const fp = { viewer: { getCloud: () => undefined, derivedLayerHost: () => ({}) }, activeScanId: () => null, crsService: {}, toast: () => {} } as never;
+      if (session.flightPath) toasts.push(`Session restored. ${restoreFlightPathFromSession(fp, session.flightPath)}`);
       return true;
     },
     applyView: () => {},
+    savedViewFrom: (_file: File, i: number) => i,
     toast: () => {},
     setBusy: () => {},
   };
@@ -117,7 +118,7 @@ describe('a review package with a flight path', () => {
     await openAndRestore(await packageBlob(true), s);
     expect(imported).toHaveLength(1);
     expect(flightPathForSession()).toEqual(flight);
-    expect(toasts).toEqual(['survey.csv: 5 positions in 2 parts, drawn in file order. 1 row was skipped (line 4); the path breaks there.']);
+    expect(toasts).toEqual(['Session restored. survey.csv: 5 positions in 2 parts, drawn in file order. 1 row was skipped (line 4), with an X, Y or Z that cannot be read or more fields than the header names. The path breaks there.']);
   });
 
   it('opens a package without a path as before: no path, no notice', async () => {

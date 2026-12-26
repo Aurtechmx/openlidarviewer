@@ -20,6 +20,8 @@ export type ProfileSectionScope =
   | 'full-static-source'
   | 'mixed-full-and-resident'
   | 'resident-snapshot'
+  /** Every return of the corridor, read from the file. Held while a profile is open, never saved. */
+  | 'file-corridor'
   | 'empty';
 
 /** One resident streaming node offered to a section. */
@@ -144,6 +146,8 @@ export function describeSectionScope(
       if (streamingComplete === true) return 'Resident snapshot, every known node resident';
       if (streamingComplete === false) return 'Resident snapshot, streaming source incomplete';
       return 'Resident snapshot, coverage unknown';
+    case 'file-corridor':
+      return 'Read from the file';
     default:
       return 'No source read';
   }

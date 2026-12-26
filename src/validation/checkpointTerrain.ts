@@ -318,7 +318,13 @@ export function compareCheckpoints(
   });
 }
 
-const fixed = (v: number | null, d: number): string => (v === null ? '' : v.toFixed(d));
+/** `v` to `d` decimals; a value that rounds to zero has no sign. */
+export function fixedText(v: number, d: number): string {
+  const text = v.toFixed(d);
+  return Number(text) === 0 ? text.replace('-', '') : text;
+}
+
+const fixed = (v: number | null, d: number): string => (v === null ? '' : fixedText(v, d));
 
 /**
  * Decimals for heights and differences in the results: three, or one more
@@ -340,14 +346,14 @@ export function resultsCsvDecimals(tolerance: number | null): number {
  */
 export function differenceText(s: Pick<CheckpointSample, 'difference' | 'withinTolerance'>, tolerance: number | null, decimals: number): string {
   if (s.difference === null) return '';
-  let text = s.difference.toFixed(decimals);
+  let text = fixedText(s.difference, decimals);
   if (tolerance === null || s.withinTolerance !== false) return text;
   for (let d = decimals + 1; d <= 100 && Math.abs(Number(text)) <= tolerance; d++) text = s.difference.toFixed(d);
   return text;
 }
 
 /** Columns of the results CSV, in order. */
-export const CHECKPOINT_RESULTS_HEADER = 'line,id,x,y,surveyed_z,usage,stratum,status,terrain_z,terrain_minus_survey,cell_height,eligible,in_accuracy,accuracy_status,within_tolerance';
+export const CHECKPOINT_RESULTS_HEADER = 'line,id,x,y,surveyed_z,usage,stratum,status,terrain_z,terrain_minus_survey,cell_height,eligible,in_accuracy,accuracy_status,within_tolerance,problem';
 
 /** Writes one sample as the cells of {@link CHECKPOINT_RESULTS_HEADER}, joined by commas. */
 export function checkpointResultsRow(summary: CheckpointSummary, decimals: number): (s: CheckpointSample) => string {
@@ -373,6 +379,7 @@ export function checkpointResultsRow(summary: CheckpointSummary, decimals: numbe
       eligible && inFigure.has(r.id) ? 'yes' : 'no',
       eligible ? accuracyStatus : '',
       s.withinTolerance === null ? '' : s.withinTolerance ? 'yes' : 'no',
+      csvTextCell(r.problem ?? ''),
     ].join(',');
   };
 }
@@ -383,7 +390,8 @@ export function checkpointResultsRow(summary: CheckpointSummary, decimals: numbe
  * - `eligible`: independent and with a height;
  * - `in_accuracy`: the row entered an accuracy figure that was reported;
  * - `accuracy_status`: on eligible rows, `reported` or the reason the figure
- *   was refused; empty on other rows.
+ *   was refused; empty on other rows;
+ * - `problem`: why a row was not read; empty on other rows.
  */
 export function checkpointResultsCsv(samples: readonly CheckpointSample[], summary: CheckpointSummary, decimals: number): string {
   return [CHECKPOINT_RESULTS_HEADER, ...samples.map(checkpointResultsRow(summary, decimals))].join('\n') + '\n';

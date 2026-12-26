@@ -61,6 +61,7 @@
  */
 
 import { quantileSorted } from '../quantile';
+import { rowsPerSlice, runSteps, type Steps } from '../../simulation/simulationSteps';
 import {
   finaliseComplexityEnvelope,
   type ComplexityEnvelope,
@@ -133,18 +134,27 @@ export interface VrmResult extends ComplexityEnvelope {
   readonly warnings: ReadonlyArray<string>;
 }
 
+/** The per-cell part of a {@link VrmResult}, without the summary and the envelope. */
+export interface VrmCells {
+  readonly vrm: Float32Array;
+  readonly validCellCount: number;
+  readonly truncatedWindowCount: number;
+  /** Sum over valid cells of (valid window members / full window size). */
+  readonly supportSum: number;
+  readonly warnings: string[];
+}
+
 /**
- * Compute per-cell VRM over the existing Horn slope/aspect grids
- * (row-major, length cols×rows). See the header for the exact convention
- * mapping. Deterministic; O(cells × window²).
+ * The VRM of every cell in bounded steps: the values {@link computeVRM}
+ * summarises. The input arrays must not change between steps.
  */
-export function computeVRM(
+export function* vrmCellsSteps(
   slope: ArrayLike<number>,
   aspect: ArrayLike<number>,
   cols: number,
   rows: number,
   params: VrmParams,
-): VrmResult {
+): Steps<VrmCells> {
   const warnings: string[] = [];
   const n = cols > 0 && rows > 0 ? cols * rows : 0;
   const vrm = new Float32Array(n).fill(Number.NaN);
@@ -160,7 +170,7 @@ export function computeVRM(
   if (n === 0 || slope.length < n || aspect.length < n) {
     if (n > 0) warnings.push('slope/aspect shorter than cols×rows: no cells analysed');
     warnings.push('empty grid: no VRM computed');
-    return emptyVrmResult(vrm, n, warnings, params.meta);
+    return { vrm, validCellCount: 0, truncatedWindowCount: 0, supportSum: 0, warnings };
   }
 
   const valid = params.valid;
@@ -171,56 +181,89 @@ export function computeVRM(
   const ny = new Float64Array(n);
   const nz = new Float64Array(n);
   const ok = new Uint8Array(n);
-  for (let i = 0; i < n; i++) {
-    const m = slope[i];
-    const a = aspect[i];
-    if (valid?.[i] === 0 || !Number.isFinite(m) || !Number.isFinite(a)) continue;
-    const inv = 1 / Math.sqrt(1 + m * m); // cosθ
-    const sinTheta = m * inv;
-    nx[i] = sinTheta * Math.cos(a); // east
-    ny[i] = sinTheta * Math.sin(a); // north
-    nz[i] = inv; // up
-    ok[i] = 1;
-  }
+  const normalsOf = (from: number, to: number): void => {
+    for (let i = from; i < to; i++) {
+      const m = slope[i];
+      const a = aspect[i];
+      if (valid?.[i] === 0 || !Number.isFinite(m) || !Number.isFinite(a)) continue;
+      const inv = 1 / Math.sqrt(1 + m * m); // cosθ
+      const sinTheta = m * inv;
+      nx[i] = sinTheta * Math.cos(a); // east
+      ny[i] = sinTheta * Math.sin(a); // north
+      nz[i] = inv; // up
+      ok[i] = 1;
+    }
+  };
 
   let validCellCount = 0;
   let truncatedWindowCount = 0;
   let supportSum = 0; // Σ (count / fullWindow) over valid cells
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      const i = row * cols + col;
-      if (ok[i] === 0) continue; // invalid centre → NaN
-      let sx = 0;
-      let sy = 0;
-      let sz = 0;
-      let count = 0;
-      const r0 = Math.max(0, row - half);
-      const r1 = Math.min(rows - 1, row + half);
-      const c0 = Math.max(0, col - half);
-      const c1 = Math.min(cols - 1, col + half); // shrink, never wrap
-      for (let r = r0; r <= r1; r++) {
-        for (let c = c0; c <= c1; c++) {
-          const j = r * cols + c;
-          if (ok[j] === 0) continue; // NoData member skipped, n counts valid only
-          sx += nx[j];
-          sy += ny[j];
-          sz += nz[j];
-          count++;
+  const windowsOf = (fromRow: number, toRow: number): void => {
+    for (let row = fromRow; row < toRow; row++) {
+      for (let col = 0; col < cols; col++) {
+        const i = row * cols + col;
+        if (ok[i] === 0) continue; // invalid centre → NaN
+        let sx = 0;
+        let sy = 0;
+        let sz = 0;
+        let count = 0;
+        const r0 = Math.max(0, row - half);
+        const r1 = Math.min(rows - 1, row + half);
+        const c0 = Math.max(0, col - half);
+        const c1 = Math.min(cols - 1, col + half); // shrink, never wrap
+        for (let r = r0; r <= r1; r++) {
+          for (let c = c0; c <= c1; c++) {
+            const j = r * cols + c;
+            if (ok[j] === 0) continue; // NoData member skipped, n counts valid only
+            sx += nx[j];
+            sy += ny[j];
+            sz += nz[j];
+            count++;
+          }
         }
+        // count ≥ 1 (the centre itself is valid).
+        if (count < fullWindow) truncatedWindowCount++;
+        supportSum += count / fullWindow;
+        const resultant = Math.sqrt(sx * sx + sy * sy + sz * sz);
+        // Unit vectors ⇒ R ≤ n; clamp float-error excursions to keep [0, 1].
+        const v = 1 - resultant / count;
+        vrm[i] = Math.min(1, Math.max(0, v));
+        validCellCount++;
       }
-      // count ≥ 1 (the centre itself is valid).
-      if (count < fullWindow) truncatedWindowCount++;
-      supportSum += count / fullWindow;
-      const resultant = Math.sqrt(sx * sx + sy * sy + sz * sz);
-      // Unit vectors ⇒ R ≤ n; clamp float-error excursions to keep [0, 1].
-      const v = 1 - resultant / count;
-      vrm[i] = Math.min(1, Math.max(0, v));
-      validCellCount++;
     }
+  };
+
+  const slice = rowsPerSlice(cols);
+  for (let row = 0; row < rows; row += slice) {
+    normalsOf(row * cols, Math.min(rows, row + slice) * cols);
+    yield;
   }
+  for (let row = 0; row < rows; row += slice) {
+    windowsOf(row, Math.min(rows, row + slice));
+    yield;
+  }
+  return { vrm, validCellCount, truncatedWindowCount, supportSum, warnings };
+}
+
+/**
+ * Compute per-cell VRM over the existing Horn slope/aspect grids
+ * (row-major, length cols×rows). See the header for the exact convention
+ * mapping. Deterministic; O(cells × window²).
+ */
+export function computeVRM(
+  slope: ArrayLike<number>,
+  aspect: ArrayLike<number>,
+  cols: number,
+  rows: number,
+  params: VrmParams,
+): VrmResult {
+  const { vrm, validCellCount, truncatedWindowCount, supportSum, warnings } = runSteps(
+    vrmCellsSteps(slope, aspect, cols, rows, params),
+  );
+  const n = vrm.length;
 
   if (validCellCount === 0) {
-    warnings.push('no valid cells: VRM undefined everywhere');
+    if (n > 0 && slope.length >= n && aspect.length >= n) warnings.push('no valid cells: VRM undefined everywhere');
     return emptyVrmResult(vrm, n, warnings, params.meta);
   }
 

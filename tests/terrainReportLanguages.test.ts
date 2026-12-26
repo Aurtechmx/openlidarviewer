@@ -20,8 +20,9 @@ import { localizeTerrainReport, localizedCrsOrigin } from '../src/terrain/export
 import { crsOriginOf, crsSourceSentence, type CrsOriginRecord, type CrsSourceKind } from '../src/science/crsOrigin';
 import { reportWords } from '../src/terrain/export/reportWords';
 import { METRIC_TOOLTIPS, blockedTreatmentContrast } from '../src/terrain/contour/contourCopy';
-import { analysedBasisLine } from '../src/terrain/export/analysedBasis';
-import { BASIS_MATRIX as bases } from './helpers/basisMatrix';
+import { analysedBasisLine, areaBasisLine } from '../src/terrain/export/analysedBasis';
+import { areaBasisIn } from '../src/terrain/export/localizeAreaBasis';
+import { AREAS, BASIS_MATRIX as bases, READ_FAULTS } from './helpers/basisMatrix';
 import { EVIDENCE_GATE_NOTE, kv } from '../src/terrain/export/exportProvenance';
 import { EVIDENCE_LEVELS, evidenceLabel } from '../src/validation/evidenceLevel';
 import { dtmCellsEvidenceText } from '../src/validation/scopedEvidence';
@@ -36,20 +37,23 @@ import { checkGridBudget } from '../src/terrain/quality/gridBudget';
 import type { InterpretationLevel } from '../src/io/probe/formatProbes';
 import * as DIGEST_NOTES from '../src/science/exportDigestRecord';
 import { CRS_SOURCE_FROM, TERRAIN_REPORT_TEXT, type TerrainReportKey } from '../src/i18n/deliverables/terrainReport';
+import { localCrs, unknownCrs } from '../src/geo/CoordinateTypes';
+import { LOCAL_UNIT_NAMES } from '../src/geo/CrsOverrideStore';
 import { EXPORT_LANGUAGES, languageInfo } from '../src/i18n/languages';
 import { templateParams } from '../src/i18n/message';
 import type { ExportLocale } from '../src/i18n/exportLocale';
 import type { NumberStyle } from '../src/i18n/numberStyle';
 import { winAnsiSafe } from '../src/winAnsiText';
 import { interpretationLevelText } from '../src/science/sourceInterpretation';
-import { REPORT_OPTS, REPORT_STATES, STUDIO_STATES, terrainState } from './helpers/terrainReportStates';
+import { REPORT_OPTS, REPORT_STATES, SCAN_STATES, STUDIO_STATES, terrainState } from './helpers/terrainReportStates';
 
 const loadFont = async (n: string): Promise<Uint8Array> => new Uint8Array(await readFile(join(process.cwd(), 'src', 'export', 'sheetKit', 'fonts', n)));
 const FOREIGN = EXPORT_LANGUAGES.map((l) => l.id).filter((l) => l !== 'en');
 const LOCALES: ExportLocale[] = FOREIGN.flatMap((lang) => (['point', 'comma'] as NumberStyle[]).map((numberStyle) => ({ lang, numberStyle })));
 const KEYS = Object.keys(TERRAIN_REPORT_TEXT) as TerrainReportKey[];
+const STATES = { ...REPORT_STATES, ...SCAN_STATES };
 const content = (name: string): TerrainReportContent => {
-  const { r, o } = REPORT_STATES[name]!;
+  const { r, o } = STATES[name]!;
   return buildTerrainReportContent(r, { ...REPORT_OPTS, ...o });
 };
 const allText = (c: TerrainReportContent): string[] => [
@@ -61,8 +65,8 @@ afterEach(() => { vi.restoreAllMocks(); });
 /** English words that no row in another language uses. */
 const ENGLISH = /(?<!\p{L})(the|and|with|from|which|returns|ground|grid|cells?|not|only|was|were|is|are|of|unknown|height|quality|readiness|preview|blocked|available|good|ready|generated|coverage|sampled|measured|interpolated|evidence|level|warnings|none|yes|unit|vertical datum|language)(?!\p{L})/iu;
 /** Copied on purpose, or the same word in that language. */
-const copied = (t: string): string => t
-  .replace(/OpenLiDARViewer \S+|olv\.\S+|WGS 84 \/ UTM zone 10N|My grid|trustGroundClassification|Git commit|site-42|EGM2008 height|E\d_[A-Z_]+/g, '')
+const copied = (t: string): string => READ_FAULTS.reduce((s, fault) => s.replaceAll(fault, ''), t)
+  .replace(/OpenLiDARViewer \S+|olv\.\S+|WGS 84 \/ UTM zone 10N|NAVD88 height|My grid|trustGroundClassification|Git commit|site-42|EGM2008 height|E\d_[A-Z_]+/g, '')
   .replace(/\b(Software|Scan|Scans|Contour Studio|Datum|Verdict|Index|Build|Manifest|Note|Source|sources?|Interpretation|RMSE\w*|Median|Radius|Smart|Motif|vertical|horizontal)\b/g, '');
 
 describe('the CRS origin row', () => {
@@ -101,6 +105,17 @@ describe('the CRS origin row', () => {
     expect(localizedCrsOrigin(catalogue, es)).toBe(`CH1903+ / LV95 (EPSG:2056) tomado de la entrada del catálogo (swisstopo LV95), no del archivo; datum vertical ${crsSourceSentence(catalogue).match(/vertical datum (.+) from/)![1]} tomado de la misma entrada`);
     const las = crsOriginOf({ source: 'las-vlr', name: 'NAD83(2011) / UTM zone 15N', epsg: 6344 });
     expect(localizedCrsOrigin(las, es)).toBe('NAD83(2011) / UTM zone 15N (EPSG:6344) tomado del registro de georreferencia del archivo (VLR del LAS); datum vertical no declarado');
+  });
+
+  it.each(LOCALES)('$lang $numberStyle: the names the program gives a scan with no system are translated', (locale) => {
+    const crs = [unknownCrs(), localCrs(), ...(['metre', 'foot', 'us-survey-foot'] as const).map((u) => ({ ...localCrs(), name: LOCAL_UNIT_NAMES[u] })), { ...localCrs(), name: 'Local coordinates (no CRS)' }];
+    for (const c of crs) {
+      const o = crsOriginOf(c);
+      const said = localizedCrsOrigin(o, reportWords(locale));
+      if (locale.lang === 'en') expect(said).toBe(crsSourceSentence(o));
+      else expect(said).not.toMatch(/CRS unknown|Local coordinates|no CRS/);
+      expect(winAnsiSafe(said)).not.toContain('?');
+    }
   });
 
   it('an unknown source kind keeps the report in English', () => {
@@ -152,13 +167,13 @@ describe('the catalog', () => {
 
 describe('every state of the terrain report', () => {
   it('in English with point decimals is the content as built', () => {
-    for (const name of Object.keys(REPORT_STATES)) {
+    for (const name of Object.keys(STATES)) {
       const c = content(name);
       expect(localizeTerrainReport(c).content).toBe(c);
     }
   });
 
-  it.each(Object.keys(REPORT_STATES))('%s has every sentence in every language and number style', (name) => {
+  it.each(Object.keys(STATES))('%s has every sentence in every language and number style', (name) => {
     const c = content(name);
     const english = allText(c);
     for (const locale of [...LOCALES, { lang: 'en', numberStyle: 'comma' } as ExportLocale]) {
@@ -182,6 +197,14 @@ describe('every state of the terrain report', () => {
         expect(figures(t.provenanceLines.slice(0, c.provenanceLines.length))).toEqual(figures(c.provenanceLines));
         expect(figures(t.sections.flatMap((x) => x.rows.map((r) => r.value)))).toEqual(figures(c.sections.flatMap((x) => x.rows.map((r) => r.value))));
       }
+    }
+  });
+
+  it('states the interval of a scan in US survey feet with its unit', () => {
+    for (const locale of LOCALES) {
+      const { content: t, missed } = localizeTerrainReport(content('lasUsFeet'), locale);
+      expect(missed, locale.lang).toBeNull();
+      expect(t.provenanceLines.some((l) => / 1 US ft$/.test(l)), locale.lang).toBe(true);
     }
   });
 
@@ -211,6 +234,25 @@ describe('every state of the terrain report', () => {
         expect(copied(basis!)).not.toMatch(ENGLISH);
       }
     }
+  });
+
+  it('writes the basis of an area read clause by clause, in English as areaBasisLine words it', () => {
+    const en = reportWords();
+    for (const [name, area] of Object.entries(AREAS)) expect(areaBasisIn(area, en), name).toBe(areaBasisLine(area));
+  });
+
+  it('states the up axis and an area read in Spanish', () => {
+    const lines = (name: string): readonly string[] => localizeTerrainReport(content(name), { lang: 'es', numberStyle: 'comma' }).content.provenanceLines;
+    expect(lines('lasUsFeet')).toContainEqual(expect.stringMatching(/^Eje vertical +Z \(de los metadatos: especificación del formato\)$/));
+    expect(lines('upAxis y detected')).toContainEqual(expect.stringMatching(/^Eje vertical +Y, girado a Z para el análisis \(detectado por la disposición de los puntos\)$/));
+    expect(lines('area drawn')).toContainEqual(expect.stringMatching(/^Base analizada +Leído de la fuente dentro de Area 1: 12.345 puntos, 12.000 usados; puntos en el borde del polígono incluidos; /));
+    expect(lines('area drawn')).toContainEqual(expect.stringMatching(/^Base de datos leída +área$/));
+    expect(lines('area boundary')).toContainEqual(expect.stringMatching(/^Base de datos leída +área delimitada$/));
+    expect(lines('area clipBox')).toContainEqual(expect.stringMatching(/^Base analizada +Leído de la fuente dentro de la caja de recorte entre las alturas 12,5 y 1.234,567: /));
+    // What the file reader said is copied.
+    const part = localizeTerrainReport(content('area clipBoxParts'), { lang: 'es', numberStyle: 'comma' }).content;
+    expect(part.warnings).toEqual([`Lectura incompleta del área: 9 de 12 nodos leídos (${READ_FAULTS[0]}, y 2 más). Pueden faltar puntos en la caja de recorte.`]);
+    expect(part.provenanceLines.join('\n')).toContain(part.warnings[0]!);
   });
 
   it('writes comma figures, and leaves versions, codes, times and DOIs alone', () => {
@@ -310,12 +352,12 @@ function wholeWords(drawn: readonly Drawn[], source: readonly string[]): void {
   for (const t of drawn) for (const w of t.text.split(/\s+/)) if (w !== '' && w !== '-' && !/^[0-9a-f]{16,}$/.test(w)) expect(words.has(w), `${w} in: ${t.text}`).toBe(true);
 }
 
-const LONGEST = ['full', 'limited', 'resident', 'trusted', 'transform', 'geographic', 'scopedOutside', 'noCrs', 'unresolvedZ', 'blockedEmpty', 'gatePreview', 'intelHigh'];
+const LONGEST = ['full', 'limited', 'resident', 'trusted', 'transform', 'geographic', 'scopedOutside', 'noCrs', 'unresolvedZ', 'blockedEmpty', 'gatePreview', 'intelHigh', 'upAxis y detected', 'area drawnParts', 'area clipBoxParts'];
 const CHROME: TerrainReportKey[] = ['hWarnings', 'noWarnings', 'hImprove', 'hDefinitions', 'hProvenance', 'continued'];
 describe.each(['classic', 'light', 'dark'] as const)('%s pages', (style) => {
   it.each(LOCALES.filter((l) => l.numberStyle === languageInfo(l.lang).numberStyle))('$lang: the terrain report fits, in whole words, with nothing overprinted', async (locale) => {
     for (const name of LONGEST) {
-      const { r, o } = REPORT_STATES[name]!;
+      const { r, o } = STATES[name]!;
       const warnings = name === 'full' ? PRODUCED.slice(0, 40) : r.warnings;
       const opts = { ...REPORT_OPTS, ...o };
       const { ts: drawn, bytes } = await drawing(() => buildTerrainReportPdf({ ...r, warnings } as typeof r, opts, { style, loadFont, locale }));
@@ -599,6 +641,18 @@ describe('every sentence another module can put in the report has a row', () => 
     for (const g of gaps) { check(g); check(`surface quality is below export grade; ${g}; validate before hand-off`); }
   });
 
+  it('the label of every provenance line and every row', () => {
+    const labels = (file: string, re: RegExp): string[] => [...readFileSync(file, 'utf8').matchAll(re)].map((m) => m[1]!);
+    const found = new Set([
+      ...labels('src/terrain/export/exportProvenance.ts', /\b(?:kv\(\s*|key: )'([^']+)'/g),
+      ...labels('src/terrain/export/terrainReportContent.ts', /\blabel: '([^']+)'/g),
+    ]);
+    expect(found.size).toBeGreaterThan(70);
+    // Written from class names, which have no rows, and by no export of the app.
+    found.delete('Class scope');
+    found.forEach(check);
+  });
+
   it('the basis line, the accuracy scopes, the evidence text, the tooltips and the notes', () => {
     bases.forEach((b) => check(analysedBasisLine(b)));
     expect(bases.filter((b) => b.clip).length).toBeGreaterThan(0);
@@ -625,7 +679,7 @@ describe('every sentence another module can put in the report has a row', () => 
   it('the one-field words', () => {
     const levels: Record<InterpretationLevel, 1> = { VERIFIED: 1, COMPATIBLE: 1, PROBABLE: 1, RECOVERED: 1, PREVIEW_ONLY: 1, OPAQUE: 1, NOT_POINT_CLOUD: 1 };
     const fields: Record<string, readonly string[]> = {
-      IL: [...Object.keys(levels), 'not-probed', 'not-recorded'].map(interpretationLevelText), COV: ['full', 'sampled', 'resident-only', 'partial', 'unknown'],
+      IL: [...Object.keys(levels), 'not-probed', 'not-recorded'].map(interpretationLevelText), COV: ['full', 'sampled', 'resident-only', 'partial', 'area', 'boundary-area', 'unknown'],
       DE: (['sparse', 'moderate', 'dense', 'very-dense'] as const).map(densityLabel), CX: (['low', 'moderate', 'high', 'very-high'] as const).map(complexityLabel),
       GV: (['poor', 'fair', 'good', 'excellent'] as const).map(groundVisibilityLabel), ST: [...CONTOUR_SHAPE_STYLES.map((s) => s.label), 'unknown'],
       RS: ['validated-in-scope', 'external-evidence-out-of-scope', 'applicability-unknown', 'cross-implementation', 'exploratory', 'refused'],

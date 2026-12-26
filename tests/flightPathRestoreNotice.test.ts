@@ -1,3 +1,4 @@
+/** The line a restored flight path gives the restore notice. It shows no message of its own, which would replace that notice. */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const placement = vi.hoisted(() => ({ result: { ok: true, verts: new Float32Array(6), apart: false } as Record<string, unknown> }));
@@ -27,21 +28,24 @@ describe('a flight path restored from a session', () => {
   it('says it was drawn', () => {
     placement.result = { ok: true, verts: new Float32Array(6), apart: false };
     const toast = vi.fn();
-    restoreFlightPathFromSession(shell(toast), data);
-    expect(toast).toHaveBeenCalledWith('survey.csv: 2 positions in 1 part, drawn in file order.');
+    const line = restoreFlightPathFromSession(shell(toast), data);
+    expect(toast).not.toHaveBeenCalled();
+    expect(line).toBe('survey.csv: 2 positions in 1 part, drawn in file order.');
   });
 
   it('says why it was not drawn', () => {
     placement.result = { ok: false, reason: 'The active scan is Y-up.' };
     const toast = vi.fn();
-    restoreFlightPathFromSession(shell(toast), data);
-    expect(toast).toHaveBeenCalledWith('survey.csv: not drawn. The active scan is Y-up.');
+    const line = restoreFlightPathFromSession(shell(toast), data);
+    expect(toast).not.toHaveBeenCalled();
+    expect(line).toBe('survey.csv: not drawn. The active scan is Y-up.');
   });
 
   it('says when it lies outside the scan', () => {
     placement.result = { ok: true, verts: new Float32Array(6), apart: true };
     const toast = vi.fn();
-    restoreFlightPathFromSession(shell(toast), data);
-    expect(toast.mock.calls[0]![0]).toContain('The path lies outside the scan’s extent');
+    const line = restoreFlightPathFromSession(shell(toast), data);
+    expect(toast).not.toHaveBeenCalled();
+    expect(line).toContain('The path lies outside the scan’s extent');
   });
 });

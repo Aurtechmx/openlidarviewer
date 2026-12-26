@@ -11,8 +11,10 @@
 
 import type { RangeSource } from '../../io/range/RangeSource';
 import { CopcSource } from '../../io/copc/CopcSource';
+import { localFileUnreadable, noReadablePoints, indexOverLimits } from '../../io/noReadablePoints';
 import { catalogueCrsFor } from '../../io/catalog/catalogueCrs';
-import { StreamingOctree } from './StreamingOctree';
+import { withMercatorScale } from '../../geo/mercatorScale';
+import { HIERARCHY_PAGE_READS, MAX_HIERARCHY_NODES, MAX_HIERARCHY_PAGES, StreamingOctree } from './StreamingOctree';
 import { nextStreamingScanId } from './streamingScanId';
 import type {
   CopcMetadata,
@@ -71,6 +73,7 @@ export class StreamingPointCloud implements StreamingSource {
   /** File-level RGB bit-depth: `false` once a decoded chunk proved 16-bit
    *  colour (see {@link noteDecodedRgbDepth}), otherwise undefined. */
   private _rgbEightBit: boolean | undefined;
+  get rgbEightBit(): boolean | undefined { return this._rgbEightBit; }
   /** Where each record holds its validity Extra Bytes fields, or null when the file declares none. */
   private _validity: ValidityColumns | null;
   /** The validity fields the file declares, kept as declared. */
@@ -122,6 +125,11 @@ export class StreamingPointCloud implements StreamingSource {
     return this.source.extraBytesRecord;
   }
 
+  /** The header records that could not be read; see {@link CopcSource.recordsNotRead}. */
+  get recordsNotRead(): CopcSource['recordsNotRead'] {
+    return this.source.recordsNotRead;
+  }
+
   /** The declared validity fields no record has shown not to be flags. */
   private _flagFieldsNotRuledOut(): string[] {
     const v = this._declaredValidity;
@@ -138,20 +146,47 @@ export class StreamingPointCloud implements StreamingSource {
   /**
    * Open a COPC cloud over a range source: read the metadata, load the whole
    * hierarchy index (not the point data), and pick the render origin.
+   *
+   * Refuses a file whose index leads to no node that can be read, so a caller
+   * never replaces an open scan with it. A file with at least one readable node
+   * opens, and its gaps are reported by the octree. The range source is closed
+   * when the open fails. A phone reads fewer
+   * hierarchy pages at once.
    */
   static async open(
     range: RangeSource,
     name: string,
     signal?: AbortSignal,
+    phone = false,
   ): Promise<StreamingPointCloud> {
+    try {
+      return await StreamingPointCloud._open(range, name, signal, phone);
+    } catch (err) {
+      await range.close?.().catch(() => {});
+      throw err;
+    }
+  }
+
+  private static async _open(range: RangeSource, name: string, signal: AbortSignal | undefined, phone: boolean): Promise<StreamingPointCloud> {
     const source = await CopcSource.open(range, signal);
     // A curated tile published without a CRS record takes the frame its
     // product specification states, labelled as a catalogue assertion.
     if (!source.metadata.header.crs && range.kind() === 'http-range') {
       source.metadata.header.crs = catalogueCrsFor(range.id());
     }
-    const octree = new StreamingOctree(source);
+    const { crs, min, max } = source.metadata.header;
+    if (crs) source.metadata.header.crs = withMercatorScale(crs, min[1], max[1]);
+    const octree = new StreamingOctree(source, MAX_HIERARCHY_NODES, HIERARCHY_PAGE_READS[phone ? 'phone' : 'desktop']);
     await octree.loadFullHierarchy(signal);
+    signal?.throwIfAborted();
+    if (!octree.hasReadableNode()) {
+      if (octree.readFailure !== undefined) {
+        throw range.kind() === 'local-file' ? localFileUnreadable(name, octree.readFailure) : octree.readFailure;
+      }
+      if (octree.indexGap()?.cause === 'limit') throw indexOverLimits(name, MAX_HIERARCHY_NODES, MAX_HIERARCHY_PAGES);
+      const declared = source.metadata.header.pointCount;
+      throw noReadablePoints(name, declared, declared === 0 && octree.errors.length === 0 && octree.nodes().length === 0);
+    }
     const renderOrigin = pickRenderOrigin(source.metadata.info.center);
     return new StreamingPointCloud(source, octree, renderOrigin, name);
   }
@@ -354,6 +389,11 @@ export class StreamingPointCloud implements StreamingSource {
       ...(time !== null ? { time } : {}),
       ...(v.codes ? { codes: v.codes } : {}),
     };
+  }
+
+  /** {@link StreamingSource.validityNotFlagBits}, from every node read so far, an export's included. */
+  get validityNotFlagBits(): number {
+    return this.validityEvidence.notFlag;
   }
 
   /**

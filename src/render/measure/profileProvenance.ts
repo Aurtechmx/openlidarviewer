@@ -48,6 +48,7 @@
  * compile there.
  */
 
+import { describeFileRead, type ProfileFileRead } from '../../science/profileFileRead';
 import { canonicalize } from './auditLog';
 import { resolveSectionScope, streamingIsComplete } from './profileSectionSnapshot';
 import type { ProfileSectionScope, StreamingCoverage } from './profileSectionSnapshot';
@@ -216,6 +217,8 @@ export interface ProfileProvenance {
    * cloud, and for a record saved before this field existed.
    */
   readonly reduction?: SourceReduction;
+  /** Set when the corridor was read from the file. The object is the read's identity. Never saved. */
+  readonly fileRead?: ProfileFileRead;
 }
 
 /** One source as the caller describes it to the builder. */
@@ -272,6 +275,8 @@ export interface ProfileProvenanceInput {
   readonly units: ProfileUnitContext;
   /** The sources' reduction, when the loader handed over fewer points than declared. */
   readonly reduction?: SourceReduction | null;
+  /** The read of the file the returns came from, when they did. */
+  readonly fileRead?: ProfileFileRead;
 }
 
 /**
@@ -342,7 +347,7 @@ export function buildProfileProvenance(input: ProfileProvenanceInput): ProfilePr
   const inCorridor = sources.filter((s) => corridorIds.has(s.layerId));
   const staticSourceCount = contributing.filter((s) => !s.streaming).length;
   const streamingSourceCount = contributing.length - staticSourceCount;
-  const scope = resolveSectionScope({ staticSourceCount, streamingSourceCount });
+  const scope = input.fileRead && contributing.length > 0 ? 'file-corridor' : resolveSectionScope({ staticSourceCount, streamingSourceCount });
 
   return {
     recordVersion: PROFILE_PROVENANCE_VERSION,
@@ -359,7 +364,7 @@ export function buildProfileProvenance(input: ProfileProvenanceInput): ProfilePr
     acceptedCount: total,
     scope,
     residentOnly: scope === 'resident-snapshot',
-    complete: resolveCompleteness(scope, contributing),
+    complete: scope === 'file-corridor' ? true : resolveCompleteness(scope, contributing),
     classPolicy: {
       excludedClasses: sortedClassCodes(input.excludedClasses),
       // Over the sources with a corridor return before the class rule: a
@@ -387,6 +392,7 @@ export function buildProfileProvenance(input: ProfileProvenanceInput): ProfilePr
           },
         }
       : {}),
+    ...(input.fileRead ? { fileRead: input.fileRead } : {}),
   };
 }
 
@@ -429,6 +435,7 @@ export function describeProfileProvenance(
     // nothing was read.
     return record.sources.length > 0 ? PROFILE_SOURCES_READ_NONE_USED : 'No source read';
   }
+  if (record.fileRead) return `${describeFileRead(record.fileRead)}, ${describeClassBasis(record.classPolicy.availableOnEverySource)}`;
   // A reduced static source is not "the full source": the sample basis takes
   // the place of that phrase, and "complete read" is dropped because the read
   // was complete only over the sample.

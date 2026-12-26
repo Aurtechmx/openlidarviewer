@@ -372,8 +372,8 @@
   --z-hud: 10;            /* persistent navigation-bar HUD */
   --z-panel: 15;          /* Inspector panel (16 = panel + 1) */
   --z-dock: 20;           /* tool dock + left/right panels (21 = dock + 1) */
-  --z-overlay: 30;        /* annotation inline editor */
-  --z-float: 35;          /* floating readouts (36 = float + 1) */
+  --z-overlay: 30;        /* below the floating readouts */
+  --z-float: 35;          /* floating readouts (36 = float + 1: measure bar, annotation editor) */
   --z-sheet: 40;          /* mobile file-picker sheet */
   --z-backdrop: 50;       /* help / converter / phone-sheet backdrops */
   --z-popover: 60;        /* tooltips, layer-health, toast popovers */

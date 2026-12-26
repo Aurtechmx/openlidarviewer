@@ -90,6 +90,13 @@ describe('the boundary dialog', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
+  it('does not call a boundary ready when its run may be refused, and still lets it run', async () => {
+    const d = open(async () => ({ ...previewOf('Dunes', never), caution: 'The run may be refused.' }));
+    await d.choose('dunes.geojson');
+    expect(d.status()).toBe('Dunes can be run. The run may be refused. Nothing has been read from the scan yet.');
+    expect(d.run.disabled).toBe(false);
+  });
+
   it('a refused file clears the earlier preview, and a plan over the limits keeps Run off with the reason', async () => {
     const answers: Record<string, BoundaryPreview | { refusal: string }> = { 'a.json': previewOf('A', never), 'b.json': { refusal: 'The polygon crosses itself.' }, 'c.json': previewOf('C', never, 'Too much to read. Use a smaller boundary.') };
     const d = open(async (f) => answers[f.name]!);

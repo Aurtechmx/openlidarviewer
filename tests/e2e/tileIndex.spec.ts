@@ -1,5 +1,5 @@
 import { test, expect as baseExpect, type Locator, type Page } from '@playwright/test';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { firePaletteAction, waitForLoadIdle } from './helpers';
@@ -311,6 +311,41 @@ test('a folder resolves nested tiles by path, and a second index is refused with
   await dialog.getByLabel('Index and tile files').setInputFiles({ name: 'deep.vpc', mimeType: '', buffer: Buffer.from('['.repeat(100_000)) });
   await expect(dialog.getByRole('status').first()).toHaveText(/^deep\.vpc: The index nests more than 64 levels deep\..* The index shown is unchanged\.$/);
   await expect(row(dialog, 'nested').locator('td')).toHaveText(['Ready', '900']);
+});
+
+test('two tiles with one name, size, time and header open one after the other, also after the folder is chosen again', async ({ page }, info) => {
+  test.setTimeout(150_000);
+  const root = info.outputPath('twins');
+  const recoded = Buffer.from(NORTH);
+  recoded[recoded.length - 1] = recoded[recoded.length - 1]! ^ 1;
+  for (const [path, bytes] of [['site.vpc', manifest({ a: { href: 'a/tile.las' }, b: { href: 'b/tile.las' } })], ['a/tile.las', NORTH], ['b/tile.las', recoded]] as const) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), bytes);
+    utimesSync(join(root, path), 1_700_000_000, 1_700_000_000);
+  }
+  await start(page);
+  await firePaletteAction(page, 'tile index', 'Open tile index');
+  const dialog = dialogOf(page);
+  const choose = (): Promise<void> => dialog.getByLabel('Folder that holds the index').setInputFiles(root);
+  const states = (): Locator => dialog.locator('.olv-ti-table tbody td:nth-child(2)');
+  await choose();
+  await expect(dialog).toContainText('Ready: 2, from 2 files whose headers declare 1,800 points.');
+  await pick(dialog, 'a').click();
+  await dialog.getByRole('button', { name: 'Open tile' }).click();
+  await expect(layers(page)).toHaveCount(1, { timeout: 60_000 });
+  await waitForLoadIdle(page);
+
+  await firePaletteAction(page, 'tile index', 'Open tile index');
+  await expect(states()).toHaveText(['Ready, open', 'Ready']);
+  await choose();
+  await expect(dialog.getByRole('status').first()).toHaveText('2 of 2 tiles ready.');
+  await expect(states()).toHaveText(['Ready, open', 'Ready']);
+  await pick(dialog, 'b').click();
+  await dialog.getByRole('button', { name: 'Open tile' }).click();
+  await expect(dialog).toBeHidden();
+  await waitForLoadIdle(page);
+  await firePaletteAction(page, 'tile index', 'Open tile index');
+  await expect(states()).toHaveText(['Ready', 'Ready, open'], { timeout: 60_000 });
 });
 
 test('a long index shows 200 rows at a time, and fits a phone', async ({ page }) => {

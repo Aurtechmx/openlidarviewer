@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { dropTinyPly, gotoSettled, openToolPage, reloadSettled, showWorkspaceMode, type MeasureTestApi, waitForLoadIdle } from './helpers';
+import { dropDenseGridUtmLas, dropTinyPly, gotoSettled, openToolPage, reloadSettled, showWorkspaceMode, type MeasureTestApi, waitForLoadIdle } from './helpers';
 
 /**
  * A session imported on an empty viewer keeps its annotations and views when
@@ -77,4 +77,40 @@ test('a session imported before its scan keeps its annotations and views when th
   expect(second.annotations.map((a) => a.title)).toEqual(['Pending note']);
   expect(second.annotations[0]!.localPosition).toEqual({ x: 0.5, y: 0.25, z: 0.1 });
   expect(second.views.map((v) => v.name)).toEqual(['Pending view']);
+});
+
+test('the Clip panel stays on screen when a waiting session is refused on the scan that opened', async ({ page }) => {
+  test.slow();
+  await gotoSettled(page, '/?test=1');
+  await openTiny(page);
+  await page.locator('.olv-tool', { hasText: 'Measure' }).click();
+  await page.evaluate(() => {
+    const a = (window as unknown as { __OLV_TEST_API__: Api }).__OLV_TEST_API__;
+    a.setMeasureKind('distance');
+    a.placeMeasurementPoint({ x: 0, y: 0, z: 0 });
+    a.placeMeasurementPoint({ x: 1, y: 0.5, z: 0.25 });
+  });
+  await expect.poll(() => measurementCount(page)).toBe(1);
+  await page.keyboard.press('Escape');
+  const file = await saveSession(page);
+
+  await reloadSettled(page);
+  const dt = await page.evaluateHandle((t) => {
+    const d = new DataTransfer();
+    d.items.add(new File([t], 'pending.olvsession'));
+    return d;
+  }, JSON.stringify(file));
+  await waitForLoadIdle(page);
+  await page.dispatchEvent('body', 'drop', { dataTransfer: dt });
+  await page.waitForFunction(() => 'getMeasurementCount' in ((window as unknown as { __OLV_TEST_API__?: object }).__OLV_TEST_API__ ?? {}), undefined, { timeout: 30_000 });
+  await expect.poll(() => measurementCount(page), { timeout: 20_000 }).toBe(1);
+
+  await dropDenseGridUtmLas(page);
+  await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 30_000 });
+  await expect(page.getByText(/It will be applied when “tiny\.ply” opens\./).last()).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => measurementCount(page), { timeout: 20_000 }).toBe(0);
+  await waitForLoadIdle(page);
+  await openToolPage(page, 'Clip box');
+  await expect(page.locator('.olv-clip-panel')).toBeVisible();
+  await expect(page.locator('.olv-clip-panel')).toContainText('Clipping is off.');
 });

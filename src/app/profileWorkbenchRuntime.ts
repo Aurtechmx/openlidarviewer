@@ -32,7 +32,7 @@ import {
   exportProfileSectionImagePng,
   presentWorkbenchSection,
 } from './profileWorkbenchSection';
-import { loadProfileWorkbench, loadGroundComparison, loadProfileSightline } from '../lazyChunks';
+import { loadProfileWorkbench, loadGroundComparison, loadProfileFileRead, loadProfileSightline } from '../lazyChunks';
 import { ProfileLinkOverlay } from '../render/ProfileLinkOverlay';
 import { ProfileCorridorOverlay } from '../render/ProfileCorridorOverlay';
 import type { ProfileCorridorOutline } from '../render/measure/profileCorridorOutline';
@@ -45,6 +45,7 @@ import { isUsSurveyFoot } from '../render/measure/format';
 import { focusPoseOnPoint } from '../render/measure/profilePointLink';
 import { profileExportFileName } from '../render/measure/profileSummary';
 
+import type { FileReadPorts } from './profileFileRead';
 import type { ProfileWorkbenchLauncher } from './profileWorkbenchLauncher';
 import type { ProfileWorkbenchHandle } from '../ui/ProfileWorkbench';
 import type { GroundComparison } from '../render/measure/groundComparisonDisplay';
@@ -119,6 +120,10 @@ export interface ProfileWorkbenchRuntimeDeps {
   currentName?: (id: string) => string | null;
   /** What the returns export reads. Absent means the dock renders no returns control. */
   returns?: ProfileReturnsPorts;
+  /** Where a corridor read from the file is held and drawn from. Needs `returns`; absent renders no control for it. */
+  fileRead?: Omit<FileReadPorts, 'returns'>;
+  /** Say something after the dock it concerns is gone. */
+  notify?: (text: string) => void;
   /**
    * Told about a rejected panel chunk, or a fill that threw. Defaults to a
    * console record: the user already has the focus view, so nothing about the
@@ -157,6 +162,11 @@ export function createProfileWorkbenchRuntime(
 
   const scene: WorkbenchSectionScene = {
     ...deps.scene,
+    fileReadOffered: () => {
+      const s = (deps.fileRead && deps.returns?.streamed?.()) || null;
+      return s?.cloud.kind === 'copc' && s.statics === 0 && s.decoder !== null && deps.returns?.metresPerUnit() != null;
+    },
+    classOf: (layerId) => live?.returns?.classOf(layerId) ?? 'unknown',
     ...(markerHost
       ? {
           markLinkedReturn: (marker): void => {
@@ -200,6 +210,8 @@ export function createProfileWorkbenchRuntime(
   let setRawFilter: ((request: ProfileRawFilterRequest) => void) | null = null;
   // A scope picked before the plot was ready, applied once it is.
   let pendingScope: ProfileRawScope | null = null;
+  // The scope the dock's selector stands at, for a section read again in place.
+  let scopeNow: ProfileRawScope | null = null;
   // The live dock's comparison: its panel, how to draw one, and what cancels it.
   let panel: ProfileWorkbenchHandle | null = null;
   let setGround: ((comparison: GroundComparison | null) => void) | null = null;
@@ -266,6 +278,70 @@ export function createProfileWorkbenchRuntime(
     }
   }
 
+  const fileRead: FileReadPorts | null = returns && deps.fileRead ? { returns, ...deps.fileRead } : null;
+  let reading: AbortController | null = null;
+  // Watches the read the profile is drawn from while one is held.
+  let heldWatch: ComparisonWatch | null = null;
+  // Reads the section of the live dock again in place, then states the line it is given.
+  let sectionAgain: ((said: string, tone?: 'note') => void) | null = null;
+  let saidWhenReady: readonly [text: string, tone?: 'note'] | null = null;
+
+  /** Take the held read down, if there is one: the profile reads the loaded points again. */
+  function letFileReadGo(): boolean {
+    if (!heldWatch || !fileRead) return false;
+    heldWatch.stop();
+    heldWatch = null;
+    fileRead.seam().dropFileRead();
+    fileRead.measure().settleFileReads();
+    return true;
+  }
+
+  /** Read the live dock's corridor from the file, or say on the panel why not. True when the profile is drawn from it. */
+  async function readFromFile(ports: FileReadPorts, id: string): Promise<boolean> {
+    const handle = panel;
+    if (!handle) return false;
+    if (!live) {
+      handle.setStatus('The section is still being read. Read the file when it has finished.', 'note');
+      return false;
+    }
+    const job = new AbortController();
+    reading = job;
+    handle.setStatus('Reading this corridor from the file.');
+    try {
+      const { readProfileFromFile, applyFileRead, fileReadStands } = await loadProfileFileRead();
+      const held = await readProfileFromFile(ports, {
+        id, signal: job.signal, onStatus: (text) => { if (panel === handle && !job.signal.aborted) handle.setStatus(text); },
+      });
+      // A dock closed or replaced since has no use for the answer.
+      if (panel !== handle) return false;
+      if (!held || job.signal.aborted) {
+        handle.setStatus('Reading cancelled. The profile shows the loaded points.');
+        return false;
+      }
+      if (!applyFileRead(ports, id, held)) {
+        handle.setStatus('The profile could not be drawn from the returns read. It shows the loaded points.', 'note');
+        return false;
+      }
+      heldWatch = watchComparison(() => (fileReadStands(ports, id, held) ? null : ''), () => {
+        letFileReadGo();
+        if (panel !== handle) return;
+        handle.setFileRead?.(false);
+        sectionAgain?.('The returns read from the file were let go: the line, the corridor, the coordinate system or the open scans changed. The profile shows the loaded points.', 'note');
+      });
+      sectionAgain?.('The chart, the stations, this section and every export of this profile use the returns read from the file.');
+      return true;
+    } catch (error) {
+      if (panel !== handle) return false;
+      if (!(error instanceof Error && error.name === 'FileReadRefusal')) throw error;
+      handle.setStatus(error.message, 'note');
+      return false;
+    } finally {
+      if (reading === job) reading = null;
+    }
+  }
+
+  // The line of sight on the plot, kept when the section is read again along the same line.
+  let drawnSightline: Sightline | null = null;
   // The live dock's line-of-sight panel, and the element it was last asked to fill.
   let sight: SightlineForm | null = null;
   let sightSlot: HTMLElement | null = null;
@@ -291,7 +367,10 @@ export function createProfileWorkbenchRuntime(
           const answer = await tool.readSightline(scene, id, choices, signal, tool.traceVisibilityInWorker);
           return answer && 'sightline' in answer ? { ...answer, stale: () => lineChanged() ?? answer.stale() } : answer;
         },
-        draw: (sightline) => setSightline?.(sightline),
+        draw: (sightline) => {
+          drawnSightline = sightline;
+          setSightline?.(sightline);
+        },
         units: (): SightlineUnits => ({ system: scene.unitSystem?.() ?? 'metric', foot: isUsSurveyFoot(scene.verticalScale().toMetres) ? 'us' : 'intl' }),
         watch: tool.watchComparison,
       });
@@ -320,6 +399,7 @@ export function createProfileWorkbenchRuntime(
         }
       : {}),
     exportImage: async (request) => {
+      heldWatch?.check();
       if (sectionStale(request.id)) throw Object.assign(new Error(STALE_EXPORT_REFUSAL), { name: 'ProfileExportRefusal' });
       watch?.check();
       sight?.check();
@@ -340,7 +420,9 @@ export function createProfileWorkbenchRuntime(
     ...(returns
       ? {
           exportReturns: async (request, onProgress): Promise<string | null> => {
+            heldWatch?.check();
             if (sectionStale(request.id)) throw new ProfileReturnsRefusal(STALE_EXPORT_REFUSAL);
+            const handle = panel;
             watch?.check();
             const current = live;
             if (!current?.returns) throw new ProfileReturnsRefusal('The section is still being read. Export again when it has finished.');
@@ -358,6 +440,7 @@ export function createProfileWorkbenchRuntime(
               cancelled: () => live?.returns !== current.returns,
               onProgress,
             });
+            if (!saved && panel === handle) throw new ProfileReturnsRefusal('Not exported: the section was read again while the files were being made. Export again.');
             return saved?.message ?? null;
           },
         }
@@ -375,52 +458,96 @@ export function createProfileWorkbenchRuntime(
           },
         }
       : {}),
+    ...(fileRead
+      ? {
+          offersFileRead: () => returns?.streamed?.() != null,
+          onToggleFileRead: async (on, request): Promise<boolean> => {
+            if (on) return readFromFile(fileRead, request.id);
+            if (reading) reading.abort();
+            else if (letFileReadGo()) sectionAgain?.('The profile shows the loaded points.');
+            return false;
+          },
+        }
+      : {}),
     onToggleSightline: (slot, request): void => {
       if (slot) void openSightline(slot, request.id);
       else closeSightline();
     },
     onRawScope: (scope): void => {
+      scopeNow = scope;
       if (setRawFilter) setRawFilter(rawFilterRequestForScope(scope));
       else pendingScope = scope;
     },
     present: (handle, request) => {
       panel = handle;
       dockedId = request.id;
-      readAlong = deps.scene.profile?.(request.id) ?? null;
-      const before = returns ? beginReturnsSection(returns, request.id) : null;
-      const dispose = presentWorkbenchSection(handle, request.id, scene, {
-        onReady: (plot) => {
-          live = {
-            plot,
-            name: request.name,
-            returns: live?.returns ?? (returns && before ? finishReturnsSection(returns, request.id, before, new Date().toISOString()) : null),
-          };
-          const scope = pendingScope;
-          pendingScope = null;
-          if (scope && setRawFilter) setRawFilter(rawFilterRequestForScope(scope)); // re-composes and comes back here with that plot
-        },
-        onControls: (controls) => {
-          setRawFilter = controls.setRawFilter;
-          setGround = controls.setGroundComparison;
-          refreshUnits = controls.refreshUnits;
-          setSightline = controls.setSightline;
-        },
-      });
-      return () => {
+      scopeNow = null;
+      let pendingSight: Sightline | null = null;
+      const start = (): (() => void) => {
+        readAlong = deps.scene.profile?.(request.id) ?? null;
+        const before = returns ? beginReturnsSection(returns, request.id) : null;
+        return presentWorkbenchSection(handle, request.id, scene, {
+          onReady: (plot) => {
+            live = {
+              plot,
+              name: request.name,
+              returns: live?.returns ?? (returns && before ? finishReturnsSection(returns, request.id, before, new Date().toISOString()) : null),
+            };
+            const scope = pendingScope;
+            pendingScope = null;
+            if (scope && setRawFilter) setRawFilter(rawFilterRequestForScope(scope)); // re-composes and comes back here with that plot
+            const sightline = pendingSight;
+            pendingSight = null;
+            if (sightline) setSightline?.(sightline); // the same
+            const said = saidWhenReady;
+            saidWhenReady = null;
+            if (said) handle.setStatus(...said);
+          },
+          onControls: (controls) => {
+            setRawFilter = controls.setRawFilter;
+            setGround = controls.setGroundComparison;
+            refreshUnits = controls.refreshUnits;
+            setSightline = controls.setSightline;
+          },
+        });
+      };
+      /** Take the section on screen down: nothing may be exported from it any more. */
+      const clear = (): void => {
         live = null;
-        dockedId = null;
         readAlong = null;
         setRawFilter = null;
-        pendingScope = null;
         setGround = null;
         refreshUnits = null;
         setSightline = null;
-        panel = null;
-        closeSightline();
+        saidWhenReady = null;
         running?.abort();
         stopWatch();
+      };
+      let dispose = start();
+      sectionAgain = (said, tone) => {
+        sight?.check(); // a line of sight along another line goes with it
+        clear();
+        handle.setGroundCompared?.(false);
+        dispose();
+        pendingScope = scopeNow;
+        pendingSight = drawnSightline;
+        saidWhenReady = [said, tone];
+        dispose = start();
+      };
+      return () => {
+        clear();
+        dockedId = null;
+        pendingScope = null;
+        sectionAgain = null;
+        panel = null;
+        closeSightline();
+        drawnSightline = null;
+        reading?.abort();
         dispose();
         corridorVisible = false; // the next dock's toggle starts off
+        const name = deps.currentName ? deps.currentName(request.id) : request.name;
+        // Nothing is said of a profile or a scan that is gone.
+        if (letFileReadGo() && name !== null && returns?.streamed?.()) deps.notify?.(`${name} shows the loaded points: the returns read from the file were held for the workbench only.`);
       };
     },
     ...(deps.onCannotDock ? { onCannotDock: deps.onCannotDock } : {}),
@@ -442,6 +569,7 @@ export function createProfileWorkbenchRuntime(
     close: () => launcher.close(),
     // The same check the PNG and returns exports make: a comparison whose inputs changed is taken down, not printed.
     sectionStale,
+    checkFileRead: () => { heldWatch?.check(); },
     unitsChanged: () => {
       refreshUnits?.();
       sight?.refreshUnits();

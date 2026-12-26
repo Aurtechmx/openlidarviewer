@@ -36,12 +36,12 @@
  * Pure data: no DOM, no three.js, no I/O. Deterministic.
  */
 
-import { hornSlopeAspect, synthesisedNeighbourMask } from '../../terrain/ground/terrainDerivatives';
-import { computeVRM } from '../../terrain/complexity/vectorRuggedness';
-import { computeLocalStep, computeOrthogonalSteps, edgeRise, moveStep, type OrthogonalSteps } from './localStep';
+import { hornSlopeAspectSteps, synthesisedNeighbourMask } from '../../terrain/ground/terrainDerivatives';
+import { vrmCellsSteps } from '../../terrain/complexity/vectorRuggedness';
+import { edgeRise, localStepSteps, moveStep, orthogonalStepsSteps, type OrthogonalSteps } from './localStep';
 import { classifyObstruction, type ObstructionState } from './obstacleEvidence';
 import { diagonalSweepClear, dilateBlocked } from './footprintClearance';
-import { directionalSlope, gradientField, headingUnit, type GradientField } from './directionalGrade';
+import { directionalSlope, gradientFieldSteps, headingUnit, type GradientField } from './directionalGrade';
 import {
   TERRAIN_ACCESS_NEIGHBOURS,
   resolveEvidenceGapPolicy,
@@ -51,12 +51,15 @@ import {
   type TerrainAccessGrid,
   type TerrainAccessProfile,
 } from './terrainAccessTypes';
-import { rowsPerSlice, runSteps, SLICE_CELLS, type Steps } from '../simulationSteps';
+import { runSteps, SLICE_CELLS, type Steps } from '../simulationSteps';
 
 /** The 3×3 (1-cell-radius) window Horn slope, VRM and the local relief
  * all share by default in this module, so "local" means one neighbourhood
  * everywhere a Terrain Access feature says it. */
 const LOCAL_WINDOW_CELLS = 3;
+
+/** Cells between two pauses where each cell weighs its eight moves. */
+const MOVE_CELLS = SLICE_CELLS >> 3;
 
 /** Terrain features prepared once per run and read by every edge/node query. */
 export interface TerrainAccessFeatures {
@@ -144,7 +147,7 @@ export function prepareTerrainAccessFeatures(grid: TerrainAccessGrid, profile: T
   return runSteps(prepareTerrainAccessFeaturesSteps(grid, profile));
 }
 
-/** {@link prepareTerrainAccessFeatures} in steps, one pause after each feature. */
+/** {@link prepareTerrainAccessFeatures} in steps: at least one pause after each feature. */
 export function* prepareTerrainAccessFeaturesSteps(
   grid: TerrainAccessGrid,
   profile: TerrainAccessProfile,
@@ -158,24 +161,21 @@ export function* prepareTerrainAccessFeaturesSteps(
   // flat at 0 m.
   const maskedZ = new Float32Array(grid.z.length);
   for (let i = 0; i < maskedZ.length; i++) maskedZ[i] = grid.valid[i] === 0 ? Number.NaN : grid.z[i];
-  const { slope, aspect } = hornSlopeAspect(maskedZ, grid.cols, grid.rows, grid.cellMetresX, grid.cellMetresY);
-  yield;
-  const gradient = gradientField({ slope, aspect });
-  yield;
-  const vrmResult = computeVRM(slope, aspect, grid.cols, grid.rows, {
+  const { slope, aspect } = yield* hornSlopeAspectSteps(maskedZ, grid.cols, grid.rows, grid.cellMetresX, grid.cellMetresY);
+  const gradient = yield* gradientFieldSteps({ slope, aspect });
+  const { vrm } = yield* vrmCellsSteps(slope, aspect, grid.cols, grid.rows, {
     windowCells: LOCAL_WINDOW_CELLS,
     valid: grid.valid,
   });
-  yield;
-  const localStep = computeLocalStep(grid, (LOCAL_WINDOW_CELLS - 1) / 2);
-  yield;
-  const orthogonalSteps = computeOrthogonalSteps(grid, gradient);
-  yield;
+  const localStep = yield* localStepSteps(grid, (LOCAL_WINDOW_CELLS - 1) / 2);
+  const orthogonalSteps = yield* orthogonalStepsSteps(grid, gradient);
   const obstruction = classifyObstruction(grid, profile.obstacleHeightThreshold);
+  yield;
   const derivativeSynthesised = synthesisedNeighbourMask(maskedZ, grid.cols, grid.rows);
+  yield;
   const supportCause = derivativeSupportCause(maskedZ, derivativeSynthesised, grid.cols, grid.rows);
   return {
-    slope, aspect, gradient, vrm: vrmResult.vrm, localStep, orthogonalSteps, obstruction, derivativeSynthesised,
+    slope, aspect, gradient, vrm, localStep, orthogonalSteps, obstruction, derivativeSynthesised,
     derivativeSupportCause: supportCause,
   };
 }
@@ -547,7 +547,7 @@ export function* buildTraversabilityMapSteps(
       }
     }
   };
-  const band = rowsPerSlice(grid.cols);
+  const band = Math.max(1, Math.floor(MOVE_CELLS / grid.cols));
   for (let row = 0; row < grid.rows; row += band) {
     mapRows(row, Math.min(grid.rows, row + band));
     yield;
@@ -586,7 +586,7 @@ export function closedAreaBetween(...args: Parameters<typeof closedAreaBetweenSt
   return runSteps(closedAreaBetweenSteps(...args));
 }
 
-/** {@link closedAreaBetween} in bounded steps: one pause per {@link SLICE_CELLS} cells grown. */
+/** {@link closedAreaBetween} in bounded steps: one pause per {@link MOVE_CELLS} cells grown. */
 export function* closedAreaBetweenSteps(
   grid: TerrainAccessGrid,
   features: TerrainAccessFeatures,
@@ -610,7 +610,7 @@ export function* closedAreaBetweenSteps(
 
   let done = -1;
   const growSlice = (): boolean => {
-    for (let left = SLICE_CELLS; left > 0 && done < 0; left--) {
+    for (let left = MOVE_CELLS; left > 0 && done < 0; left--) {
       for (let k = 0; k < 2 && done < 0; k++) {
         if (heads[k] >= queues[k].length) { done = k; break; }
         const i = queues[k][heads[k]++];

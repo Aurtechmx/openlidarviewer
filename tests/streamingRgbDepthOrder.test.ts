@@ -172,6 +172,72 @@ describe('streamed RGB bit depth does not depend on arrival order', () => {
   }
 });
 
+describe('a file shown to be 16-bit after dark nodes were drawn', () => {
+  /** Streams the file; the bright node (800 points) is delivered only on `release`. */
+  async function held(colours: Map<number, Rgb[]>) {
+    const cloud = await openCloud();
+    const inner = decoderFor(colours, new Map());
+    const drawn = new Map<number, number[]>();
+    const evicted: number[] = [];
+    let release = (): void => undefined;
+    const gate = new Promise<void>((r) => { release = r; });
+    const scheduler = new StreamingScheduler(cloud, {
+      decode: async (chunk, meta, signal) => {
+        const d = await inner.decode(chunk, meta as ChunkDecodeMetadata, signal);
+        if (d.pointCount === 800) await gate;
+        return d;
+      },
+    }, {
+      onNodeReady: (node, d) => drawn.set(node.record.pointCount, Array.from(d.rgb!.subarray(0, 9))),
+      onNodeEvicted: (node) => { evicted.push(node.record.pointCount); drawn.delete(node.record.pointCount); },
+    }, streamingBudgets('balanced', false));
+    const tick = async (n = 12): Promise<void> => {
+      for (let i = 0; i < n; i++) {
+        scheduler.update({ viewProjection: WIDE, cameraPosition: [0, 0, 0] });
+        await new Promise((r) => setTimeout(r, 1));
+      }
+    };
+    await tick();
+    expect(drawn.size).toBe(4);
+    return { scheduler, drawn, evicted, release, tick };
+  }
+  const darkButOne = (): Map<number, Rgb[]> => new Map<number, Rgb[]>([[1000, DARK], [800, BRIGHT], [600, DARK], [400, DARK], [300, DARK]]);
+  const BLACK = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+  it('keeps the drawn nodes while paused, and corrects them on resume', async () => {
+    const t = await held(darkButOne());
+    t.scheduler.pause();
+    t.release();
+    await t.tick(3);
+    expect(t.evicted).toEqual([]);
+    expect([...t.drawn.keys()]).toEqual(expect.arrayContaining([1000, 600, 400, 300]));
+    t.scheduler.resume();
+    await t.tick();
+    expect(t.drawn.size).toBe(5);
+    for (const n of [1000, 600, 400, 300]) expect(t.drawn.get(n)).toEqual(BLACK);
+    expect([...t.evicted].sort((a, b) => a - b)).toEqual([300, 400, 600, 1000]);
+  });
+
+  it('corrects them at once when streaming is not paused', async () => {
+    const t = await held(darkButOne());
+    t.release();
+    await t.tick();
+    expect(t.drawn.size).toBe(5);
+    for (const n of [1000, 600, 400, 300]) expect(t.drawn.get(n)).toEqual(BLACK);
+  });
+
+  it('evicts nothing when the last node is 8-bit too', async () => {
+    const t = await held(new Map<number, Rgb[]>([[1000, DARK], [800, DARK], [600, DARK], [400, DARK], [300, DARK]]));
+    t.scheduler.pause();
+    t.release();
+    await t.tick(3);
+    t.scheduler.resume();
+    await t.tick();
+    expect(t.evicted).toEqual([]);
+    expect(t.drawn.get(1000)).toEqual([200, 150, 100, 0, 0, 0, 200, 150, 100]);
+  });
+});
+
 describe('the streaming source pins only 16-bit colour', () => {
   it('ignores an all-8-bit chunk and keeps a 16-bit decision', async () => {
     const cloud = await openCloud();

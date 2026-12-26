@@ -22,7 +22,7 @@ import { formatLength } from '../render/measure/format';
 import type { ImageLayerOverlay } from '../render/ImageLayerOverlay';
 import type { SceneOverlayHost } from '../render/sceneLineOverlay';
 export { isTiffHead } from '../io/tiffSignature';
-import { stretchValue, tiledDetail, tiledStatusText, remoteHost, remoteReadFailure } from './imageTileText';
+import { drawingNotes, stretchValue, tiledDetail, tiledStatusText, remoteHost, remoteReadFailure } from './imageTileText';
 import { TileReadError } from '../io/imageTileProtocol';
 import type { TileStatus } from './imageTileScheduler';
 import type { ImageTiles, ImageTilesDeps, OpenedTiles, TiledLayer } from './imageTiles';
@@ -316,7 +316,7 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
       try {
         const small = await decodeGeoTiff(file, info, { maxPixels: PREVIEW_MAX_PIXELS });
         if (stale()) return;
-        openImagePreview(file.name, small, reason);
+        openImagePreview(file.name, small, reason, drawingNotes(small));
       } catch (e) {
         if (stale()) return;
         deps.toast(`${file.name}: ${reason} ${e instanceof GeoTiffError ? e.message : ''}`.trim());
@@ -504,7 +504,7 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
     if (stale()) return;
     const overlay = new ImageLayerOverlay(deps.overlayHost());
     const reduced = image.width < info.width;
-    const detail = `${image.width.toLocaleString('en-US')} × ${image.height.toLocaleString('en-US')} px${reduced ? ' (overview)' : ''}${info.crs ? `, ${info.crs.name}` : ''}${image.stretch ? `, drawn from ${stretchValue(image.stretch.low)} (black) to ${stretchValue(image.stretch.high)} (white)` : ''}${image.maskNotApplied ? `, internal mask not applied (${image.maskNotApplied.replace(/\.$/, '')})` : ''}`;
+    const detail = `${image.width.toLocaleString('en-US')} × ${image.height.toLocaleString('en-US')} px${reduced ? ' (overview)' : ''}${info.crs ? `, ${info.crs.name}` : ''}${image.stretch ? `, drawn from ${stretchValue(image.stretch.low)} (black) to ${stretchValue(image.stretch.high)} (white)` : ''}${drawingNotes(image).map((t) => `, ${t}`).join('')}`;
     const row = buildImageLayerRow({ name: file.name, detail, ...rowActions(() => h) });
     const h: WholeLayer = { kind: 'whole', seq, file, name: file.name, info, image, overlay, row, visible: true, opacity: Math.min(1, Math.max(0, opacity)), box: null, drawn: null, detail, apart: null, reprojected, job: 0, overBudget: false };
     insert(h);

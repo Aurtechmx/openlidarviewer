@@ -13,18 +13,21 @@
  * The projection is OLV's own definition for the EPSG code when it holds one.
  * Otherwise it is read from the CRS's WKT: polar stereographic and Krovak East
  * North by polarKrovakWkt.ts, the other methods with proj4's WKT parser where
- * its reading agrees with PROJ (see WKT_METHODS).
+ * its reading agrees with PROJ (see WKT_METHODS). A WKT whose axes do not point
+ * east and north gives no angle (see wktGridAxes.ts).
  */
 import proj4 from 'proj4';
 import { epsgToProj4 } from '../../convert/epsg';
 import { polarOrKrovakDefinition } from './polarKrovakWkt';
+import { isSouthWestCode, wktGridAxes } from './wktGridAxes';
 
 /**
  * True north at (`x`, `y`) of the CRS `epsg`, in degrees from grid north,
  * clockwise positive (east of grid north). `wkt` is the CRS's own WKT, read
  * when OLV holds no definition for `epsg` or there is no code. Null when the
  * CRS is unknown, has neither a definition here nor a WKT whose projection
- * OLV reads, is geographic (no grid), the point does not convert, or it is
+ * OLV reads, is geographic (no grid), its axes do not point east and north,
+ * the point does not convert, or it is
  * within 0.1° of a pole, where the angle turns by degrees over a short way and
  * at the pole itself has no value.
  */
@@ -61,6 +64,11 @@ export function hasProjectionFor(epsg: number | null | undefined, wkt?: string |
   return converterFor(epsg, wkt) !== null;
 }
 
+/** Whether OLV reads the projection from `wkt` and gives no angle because the axes do not point east and north. */
+export function gridAxesRefused(epsg: number | null | undefined, wkt?: string | null): boolean {
+  return heldConverter(epsg, wkt) === OTHER_AXES;
+}
+
 /** Latitude in degrees past which no angle is given. */
 const MAX_LAT = 89.9;
 
@@ -82,6 +90,12 @@ const MAX_WKT_ENTRIES = 64;
 let wktEntries = 0;
 
 function converterFor(epsg: number | null | undefined, wkt: string | null | undefined): Converter | null {
+  const conv = heldConverter(epsg, wkt);
+  return conv === OTHER_AXES ? null : conv;
+}
+
+/** The converter, null, or {@link OTHER_AXES}. */
+function heldConverter(epsg: number | null | undefined, wkt: string | null | undefined): Converter | null {
   const text = typeof wkt === 'string' && wkt.trim() !== '' ? wkt : null;
   if (epsg != null) {
     const key = `epsg:${epsg}`;
@@ -94,17 +108,25 @@ function converterFor(epsg: number | null | undefined, wkt: string | null | unde
       converters.set(key, conv);
     }
     if (conv === NO_GRID) return null;
-    if (conv || !text) return conv ?? null;
+    if (!text) return conv ?? null;
+    // The definition is for east and north axes and is never polar, so a WKT that states others is not the grid it describes.
+    if (conv) return heldForWkt('axes:', text, () => (['other', 'polar'].includes(wktGridAxes(text).axes) ? OTHER_AXES : null)) ?? conv;
   }
   if (!text) return null;
-  const key = `wkt:${hashText(text)}:${text.length}`;
+  const southWest = isSouthWestCode(epsg);
+  return heldForWkt(southWest ? 'sw:' : '', text, () => converterFromWkt(text, southWest));
+}
+
+/** What `make` reads from a WKT, held by its text and `use`. */
+function heldForWkt(use: string, text: string, make: () => Converter | null): Converter | null {
+  const key = `wkt:${use}${hashText(text)}:${text.length}`;
   const held = converters.get(key);
   if (held !== undefined) return held;
   if (wktEntries >= MAX_WKT_ENTRIES) {
     for (const k of [...converters.keys()]) if (k.startsWith('wkt:')) converters.delete(k);
     wktEntries = 0;
   }
-  const conv = converterFromWkt(text);
+  const conv = make();
   converters.set(key, conv);
   wktEntries++;
   return conv;
@@ -112,6 +134,8 @@ function converterFor(epsg: number | null | undefined, wkt: string | null | unde
 
 /** Marks an EPSG code whose definition here gives no grid. */
 const NO_GRID: Converter = { forward: () => [NaN, NaN], inverse: () => [NaN, NaN] };
+/** Marks a WKT whose projection OLV reads and whose axes do not point east and north. */
+const OTHER_AXES: Converter = { forward: () => [NaN, NaN], inverse: () => [NaN, NaN] };
 
 function converterFromDef(def: string): Converter | null {
   if (/\+proj=(longlat|latlong|lonlat|latlon)\b/.test(def)) return null;
@@ -138,13 +162,16 @@ interface WktProjection {
   readonly projName?: string;
   readonly names?: readonly string[];
   readonly to_meter?: number;
+  /** Latitude of origin, radians. */
+  readonly lat0?: number;
   forward(p: { x: number; y: number }): { x: number; y: number } | null | undefined;
   inverse(p: { x: number; y: number }): { x: number; y: number } | null | undefined;
 }
 
 const DEG = Math.PI / 180;
 
-function converterFromWkt(wkt: string): Converter | null {
+/** `southWest` when the EPSG code beside the WKT names a grid whose axes point south and west. */
+function converterFromWkt(wkt: string, southWest: boolean): Converter | null {
   // A WKT opens with a keyword and a bracket; anything else could be taken by
   // proj4 as the name of a definition it holds.
   if (!/^\s*[A-Za-z][A-Za-z0-9_]*\s*\[/.test(wkt)) return null;
@@ -161,6 +188,10 @@ function converterFromWkt(wkt: string): Converter | null {
     const impl = p.names ?? [];
     if (!WKT_METHODS.some((m) => impl.includes(m))) return null;
     if (WKT_VARIANTS_REFUSED.test(p.projName ?? '')) return null;
+    const stated = wktGridAxes(wkt);
+    const atPole = impl.includes('laea') && Math.abs(Math.abs(p.lat0 ?? 0) - Math.PI / 2) < 1e-9;
+    if (stated.axes === 'other' || (stated.axes === 'polar' && !atPole)) return OTHER_AXES;
+    if (stated.axes === 'none' && (southWest || stated.southWest)) return OTHER_AXES;
   }
   const unit = own ? own.toMetre : p.to_meter;
   const k = typeof unit === 'number' && Number.isFinite(unit) && unit > 0 ? unit : 1;

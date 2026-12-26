@@ -40,14 +40,17 @@
  * identical numbers under a different horizontal/vertical EPSG is a different
  * surface on the ground.
  *
- * Pure data: no DOM, no three.js, no I/O. Deterministic. Reuses the repo's
- * synchronous byte-wise `sha256Hex` (no new crypto). Consumed by validation and
+ * Pure data: no DOM, no three.js, no I/O. Deterministic. The stream is hashed
+ * piece by piece (`hashSteps.ts`), so it is never held whole and a caller on
+ * the page can pause between pieces. Consumed by validation and
  * (later) export-provenance paths only; never imported from an eager module, so
  * it stays out of the index chunk.
  */
 
 import { canonicalize } from '../render/measure/auditLog';
-import { sha256Hex } from '../terrain/export/sha256';
+import { IncrementalSha256 } from '../io/heavy/incrementalSha256';
+import { runSteps, type Steps } from '../simulation/simulationSteps';
+import { feedBytes, feedFloat32, feedFloat64 } from './hashSteps';
 
 /** Schema of the digested header. Bump only on a breaking layout change. */
 export const DTM_PRODUCT_DIGEST_SCHEMA = 1 as const;
@@ -85,22 +88,6 @@ function floatDtype(z: Float32Array | Float64Array): FloatDtype {
 }
 
 /**
- * Serialize `z` as explicit little-endian float bytes through a DataView, so
- * the byte stream is identical on any host regardless of native endianness.
- */
-function zBytesLE(z: Float32Array | Float64Array, dtype: FloatDtype): Uint8Array {
-  const bytesPerElem = dtype === 'Float64' ? 8 : 4;
-  const out = new Uint8Array(z.length * bytesPerElem);
-  const dv = new DataView(out.buffer);
-  if (dtype === 'Float64') {
-    for (let i = 0; i < z.length; i++) dv.setFloat64(i * 8, z[i], true);
-  } else {
-    for (let i = 0; i < z.length; i++) dv.setFloat32(i * 4, z[i], true);
-  }
-  return out;
-}
-
-/**
  * SHA-256 (lowercase hex) over a DTM surface's geometry, CRS, delivered heights
  * and coverage, plus an optional method digest. Identical surfaces yield an
  * identical digest; any change to a Z cell, a coverage state, the grid
@@ -111,6 +98,11 @@ function zBytesLE(z: Float32Array | Float64Array, dtype: FloatDtype): Uint8Array
  * digest differently, so the pair (surface, method) is what is proven equal.
  */
 export function dtmProductDigest(dtm: DtmProductInput, methodDigest?: string): string {
+  return runSteps(dtmProductDigestSteps(dtm, methodDigest));
+}
+
+/** {@link dtmProductDigest} in bounded steps. `dtm` must not change between them. */
+export function* dtmProductDigestSteps(dtm: DtmProductInput, methodDigest?: string): Steps<string> {
   const dtype = floatDtype(dtm.z);
   const cellCount = dtm.cols * dtm.rows;
   if (dtm.z.length !== cellCount) {
@@ -123,9 +115,6 @@ export function dtmProductDigest(dtm: DtmProductInput, methodDigest?: string): s
       `dtmProductDigest: coverage.length ${dtm.coverage.length} does not match cols*rows ${cellCount}`,
     );
   }
-
-  const zBytes = zBytesLE(dtm.z, dtype);
-  const coverageBytes = dtm.coverage;
 
   // Explicitly-typed, key-sorted header. `?? null` normalises absent CRS codes
   // and method digest to a single form so an undefined and an explicit null
@@ -142,8 +131,8 @@ export function dtmProductDigest(dtm: DtmProductInput, methodDigest?: string): s
       verticalEpsg: dtm.verticalEpsg ?? null,
       dtype,
       endianness: 'LE',
-      zByteLength: zBytes.length,
-      coverageByteLength: coverageBytes.length,
+      zByteLength: cellCount * (dtype === 'Float64' ? 8 : 4),
+      coverageByteLength: dtm.coverage.length,
       methodDigest: methodDigest ?? null,
     }),
   );
@@ -151,14 +140,10 @@ export function dtmProductDigest(dtm: DtmProductInput, methodDigest?: string): s
   // Frame: [header length as 4-byte LE uint32][header][Z bytes][coverage bytes].
   // The length prefix plus the two byte lengths recorded inside the header make
   // every section boundary explicit, so distinct inputs cannot alias.
-  const stream = new Uint8Array(4 + headerBytes.length + zBytes.length + coverageBytes.length);
-  new DataView(stream.buffer).setUint32(0, headerBytes.length, true);
-  let at = 4;
-  stream.set(headerBytes, at);
-  at += headerBytes.length;
-  stream.set(zBytes, at);
-  at += zBytes.length;
-  stream.set(coverageBytes, at);
-
-  return sha256Hex(stream);
+  const headerLength = new Uint8Array(4);
+  new DataView(headerLength.buffer).setUint32(0, headerBytes.length, true);
+  const hasher = new IncrementalSha256().update(headerLength).update(headerBytes);
+  yield* (dtype === 'Float64' ? feedFloat64 : feedFloat32)(hasher, dtm.z);
+  yield* feedBytes(hasher, dtm.coverage);
+  return hasher.digestHex();
 }

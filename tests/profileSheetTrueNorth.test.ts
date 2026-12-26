@@ -1,15 +1,17 @@
 /**
- * The profile sheet's plan strip states true north under its grid-north arrow,
- * in the export language, when the scan is placed on a CRS with a projection
- * definition. The angle is read at the line's midpoint by the map sheet's rule.
+ * The profile sheet's plan strip states true north under the name of grid
+ * north, in the export language, when the scan is placed on a CRS with a
+ * projection definition. The angle is read at the line's midpoint by the map
+ * sheet's rule.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { PDFPage } from 'pdf-lib';
 import { buildProfilePdf } from '../src/render/measure/profilePdf';
 import { profileSheetExtras } from '../src/app/profileSheetExtras';
 import { trueNorthFromGridDeg } from '../src/export/sheetKit/trueNorth';
 import type { ProfileChartSample } from '../src/render/measure/types';
 import { profileInput as input } from './helpers/profileOrientationInput';
-import { drawnBoxes } from './helpers/pdfDrawnBoxes';
+import { drawnBoxes, type DrawnBox } from './helpers/pdfDrawnBoxes';
 import { TRUE_NORTH_2227_DEG, WKT1_2227 } from './helpers/wkt2227';
 
 async function texts(trueNorthDeg: number | null, lang: 'en' | 'es' = 'en'): Promise<string[]> {
@@ -33,6 +35,33 @@ describe('true north on the profile sheet plan strip', () => {
     expect(t).toContain('Grid N');
     expect(t.some((s) => s.startsWith('True N'))).toBe(false);
   }, 60_000);
+
+  const NAMES = {
+    en: ['Grid N', 'True N 2.55° W of grid N', 'Plan'], es: ['N cuadr.', 'N verdadero 2.55° al oeste del N cuadr.', 'Planta'],
+    pt: ['N quadr.', 'N verdadeiro 2.55° a oeste do N quadr.', 'Planta'], fr: ['N quadr.', "N vrai 2.55° à l'ouest du N quadr.", 'Plan'],
+    de: ['Gitter-N', 'Geogr. N 2.55° westlich von Gitter-N', 'Lageplan'],
+  } as const;
+  for (const paper of ['a3', 'tabloid'] as const) for (const orientation of ['landscape', 'portrait'] as const) {
+    it.each(Object.entries(NAMES))(`keeps the plate behind both names clear of the end marker and the strip name, ${paper} ${orientation}, %s`, async (lang, [grid, north, strip]) => {
+      const base = input();
+      const extras = { ...base.extras!, plan: { ...base.extras!.plan!, trueNorthDeg: -2.55 } };
+      const circles: Array<{ x: number; top: number }> = [];
+      const draw = PDFPage.prototype.drawCircle;
+      const spy = vi.spyOn(PDFPage.prototype, 'drawCircle').mockImplementation(function (this: PDFPage, o?: { x?: number; y?: number; size?: number }) {
+        circles.push({ x: o?.x ?? 0, top: (o?.y ?? 0) + (o?.size ?? 0) });
+        return draw.call(this, o as never);
+      });
+      const { boxes, rects } = await drawnBoxes(() => buildProfilePdf(input({ extras, paper, orientation, locale: { lang, numberStyle: 'point' } } as never))).finally(() => spy.mockRestore());
+      const one = (text: string): DrawnBox => boxes.find((b) => b.page === boxes[0]!.page && b.text === text)!;
+      const plateOf = (b: DrawnBox) => rects.find((r) => !r.image && r.page === b.page && r.h < 60 && b.x > r.x && b.right < r.x + r.w + 0.5 && b.y > r.y && b.y + b.size * 0.75 < r.y + r.h)!;
+      const plate = plateOf(one(grid)), name = plateOf(one(strip));
+      expect(plateOf(one(north))).toBe(plate);
+      const b = circles.reduce((far, c) => (c.x > far.x ? c : far));
+      expect(plate.x).toBeLessThan(b.x);
+      expect(plate.y).toBeGreaterThan(b.top + 3);
+      expect(plate.x).toBeGreaterThan(name.x + name.w + 3);
+    }, 60_000);
+  }
 });
 
 describe('the plan strip angle comes from the placed midpoint', () => {

@@ -314,6 +314,10 @@ export const CHAIN_UNRESOLVED =
 export const CHAIN_UNRESOLVED_SOURCE =
   'not resolved: a measurement in it comes from a file whose 32-bit coordinates are too coarse to give this figure; open a version with 64-bit or scaled integer coordinates to measure it';
 
+/** The same refusal when the member's file states that step about its source. */
+export const CHAIN_UNRESOLVED_STATED =
+  'not resolved: a measurement in it comes from a file that states its 32-bit source coordinates are too coarse to give this figure; open a file made from finer source coordinates to measure it';
+
 /**
  * The `measurementMetrics` keys a chain dimension's value is made from, for
  * every kind `valueForDimension` reads from the points. A volume's cut and fill
@@ -384,7 +388,7 @@ export function aggregate(
       const steps = keys.length > 0 ? scale.positionSteps(m) : null;
       const unresolved = steps ? unresolvedMetricKeys(m, worldUp, unitToMetres, verticalUnitToMetres, steps) : [];
       if (steps && keys.some((k) => unresolved.includes(k))) {
-        const refusal = limitedBySource(steps, worldUp, unitToMetres, verticalUnitToMetres) ? CHAIN_UNRESOLVED_SOURCE : CHAIN_UNRESOLVED;
+        const refusal = limitedBySource(steps, worldUp, unitToMetres, verticalUnitToMetres) ? steps.source?.stated ? CHAIN_UNRESOLVED_STATED : CHAIN_UNRESOLVED_SOURCE : CHAIN_UNRESOLVED;
         return { value: Number.NaN, unit: '', contributingCount: 0, totalCount, operation, dimension, refusal };
       }
     }

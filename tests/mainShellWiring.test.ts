@@ -8,6 +8,8 @@
 //    changes, so a typed draft was thrown away with no question.
 //  - Delete or Backspace removing a selected annotation, off screen and with
 //    no word, while Measure or another tool was active.
+//  - A Workflow look applied to a streamed scan leaving Custom lit, or the old
+//    Colour chip lit on the streaming panel.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -43,5 +45,28 @@ describe('the Delete key', () => {
     const line = main.slice(start, main.indexOf('\n', start));
     expect(line).toContain('deleteSelectedAnnotation(');
     for (const tool of ['viewer.measureMode', 'viewer.inspectMode', 'lassoVolumeTool.enabled', 'reclassifyUi?.armed()']) expect(line).toContain(tool);
+  });
+});
+
+describe('the colour of a streamed scan', () => {
+  const block = (from: string): string => {
+    const start = main.indexOf(from);
+    expect(start).toBeGreaterThan(-1);
+    return main.slice(start, main.indexOf('\n});\n', start));
+  };
+
+  it('is the mode the Workflow chip compares with, and its panel chip follows a look', () => {
+    const visuals = block('createInspectorVisualCoordinator({');
+    expect(visuals).toMatch(/colorMode: \{ get: \(\) => \(viewer\.streamingCloud && !scans\.activeId \? viewer\.activeColorMode\(\) : currentColorMode\)/);
+    expect(visuals).toMatch(/afterColorModeChange: .*streamingPanel\.showColorMode\(viewer\.activeColorMode\(\)\)/);
+  });
+
+  it('picked on the streaming panel compares the Workflow chip again', () => {
+    expect(block('createStreamingUiCoordinator({')).toMatch(/setStreamingColorMode: .*visuals\.syncVisuals\(\)/);
+  });
+
+  it('of the next scan, streamed or loaded, is compared with the looks as it opens', () => {
+    expect(main).toMatch(/startStreamingStatusPolling: \(\) => \{ streamingUi\.startPolling\(\); visuals\.syncVisuals\(\); \}/);
+    expect(main).toMatch(/setCurrentColorMode: \(mode\) => \{ currentColorMode = mode; visuals\.syncVisuals\(\); \}/);
   });
 });

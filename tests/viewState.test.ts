@@ -27,6 +27,8 @@ function recordingSinks(calls: string[]): ViewStateSinks {
   return {
     render: () => calls.push('render'),
     colorMode: () => calls.push('colorMode'),
+    layerColors: () => calls.push('layerColors'),
+    clear: () => calls.push('clear'),
     classFilter: () => calls.push('classFilter'),
     pointFilters: () => calls.push('pointFilters'),
     clip: () => calls.push('clip'),
@@ -52,6 +54,27 @@ function fullBundle(): ViewStateBundle {
     },
   };
 }
+
+describe('the display record in the ordered apply', () => {
+  it('puts the layer colours in place of the one colour mode, and clears before what is set', () => {
+    const calls: string[] = [];
+    applyViewStateInOrder({ ...fullBundle(), display: { revision: 1, cleared: ['clip'], layers: [] } }, recordingSinks(calls));
+    expect(calls.slice(0, 3)).toEqual(['render', 'layerColors', 'clear']);
+    expect(calls).not.toContain('colorMode');
+    expect(calls.at(-1)).toBe('camera');
+  });
+
+  it('leaves the one colour mode in use when it records no layers', () => {
+    const calls: string[] = [];
+    applyViewStateInOrder({ colorMode: 'rgb', display: { revision: 1, cleared: [] } }, recordingSinks(calls));
+    expect(calls).toEqual(['colorMode']);
+  });
+
+  it('is pruned when it states nothing', () => {
+    expect(buildViewState({ display: { revision: 1, cleared: [] } })).toBeUndefined();
+    expect(buildViewState({ display: { revision: 1, cleared: ['clip'] } })).toEqual({ display: { revision: 1, cleared: ['clip'] } });
+  });
+});
 
 describe('applyViewStateInOrder — the single ordered apply path', () => {
   it('applies the camera LAST, after every display field', () => {

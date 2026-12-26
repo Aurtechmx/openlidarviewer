@@ -40,7 +40,7 @@ Once a scan is open, the start screen goes away; the command palette (`Cmd-K` or
 
 ### Plain-text point files
 
-A plain point list gives x, y and z on each line, with colour and intensity where the file has them. A header line can name the columns: `x`, `y` and `z`, `easting` and `northing`, `lon` and `lat`, or a height word such as `elevation`. An ambiguous header, such as one with a unit in a name like `altitude_ft`, is refused, and the message names the columns it found. No value is converted, so convert the values and name the columns x, y and z. A file with no column names is read by position from its first three columns, with a load warning. The full rules, including the `classification` and `classification_origin` columns, are in [supported-formats.md](supported-formats.md#plain-text-point-files).
+A plain point list gives x, y and z on each line, with colour and intensity where the file has them. A header line can name the columns: `x`, `y` and `z`, `easting` and `northing`, `lon` and `lat`, or a height word such as `elevation`. When the names of x, y and z all state metres (`easting_m`) or all state US survey feet (`x_usft`), the file opens in that unit. An ambiguous header, such as one with mixed units or with a name like `altitude_ft`, which does not say which foot, is refused, and the message names the columns it found. No value is converted, so convert such values to metres and name the columns x, y and z. A file with no column names is read by position from its first three columns, with a load warning. The full rules, including the `classification` and `classification_origin` columns, are in [supported-formats.md](supported-formats.md#plain-text-point-files).
 
 ### Several scans and streams
 
@@ -195,11 +195,11 @@ Click, tap or hover the dot to see the reasons. The badge travels with the measu
 
 ### When there is no number
 
-When a figure cannot be backed up, OLV withholds it instead of writing 0. It is left out of the panel, the totals and every export, with the reason. The common cases:
+When a figure cannot be backed up, OLV withholds it and does not write 0. It is left out of the panel, the totals and every export, with the reason. The common cases:
 
 - A polygon that crosses itself or collapses to a line has no area.
 - On a scan in degrees, every measurement except a height is marked as not a distance.
-- Web Mercator (EPSG:3857) and World Mercator (EPSG:3395) grid metres are not ground metres, so Measure refuses both.
+- On Web Mercator (EPSG:3857), World Mercator (EPSG:3395) and any other Mercator grid more than 1% off true scale at the scan, grid metres are not ground metres, so Measure refuses them.
 - A length on a scan whose scale is not confirmed as metres is labelled in source units, never in metres.
 
 The full list, the up-axis rules and the bearing and unit conventions are in [usage.md](usage.md#when-a-measurement-reports-no-number). Measurement is for visual inspection; see [limitations.md](limitations.md).
@@ -335,7 +335,7 @@ Coordinates are written in the source's own axis order. When LAS 1.2 cannot hold
 - Scan report (PDF) uses the Survey Summary, Technical Report or Scan QA template.
 - Save a snapshot, in the dock, writes a PNG of the view with measurements and annotations drawn in.
 
-Longitude and latitude exports (KML, GeoJSON) apply no datum shift, so a scan on NAD27 or an unlisted datum is refused with the reason; see [supported-formats.md](supported-formats.md#longitude-and-latitude-exports). Report and image details are in [usage.md](usage.md#exporting).
+Longitude and latitude exports (KML, GeoJSON) apply the EPSG transformation to WGS 84 at each point for the listed datums, such as NAD83, ETRS89 and GDA2020, and name it with its published accuracy. A scan on NAD27 or an unlisted datum is refused with the reason. The list is in [supported-formats.md](supported-formats.md#longitude-and-latitude-exports). Report and image details are in [usage.md](usage.md#exporting).
 
 ### Ready, Preview or refused
 
@@ -364,7 +364,7 @@ Copy view link copies a link to the current view: camera, colour mode, point siz
 
 ### Recovery
 
-While recovery is on, your work is kept across a page reload. The recovery notice names the scans it needs and offers Restore previous work once they are open. It does not bring back class changes.
+While recovery is on, your work is kept across a page reload. The recovery notice names the scans it needs and offers Restore previous work once they are open. It does not bring back class changes or a flight path. Work is saved about a second after you pause and at least every 5 seconds while you work, so the last few seconds before a crash or reload may be missing. If the browser cannot keep the work, a message says why and offers Save session.
 
 ---
 
@@ -381,7 +381,7 @@ Files you open from your device are read and rendered in your browser and are no
 | A measurement dot is red, or the number is faded | An endpoint is not on real data, or the coordinate system makes the figure unreliable. | Click the dot to see which, then move the endpoint or set the coordinate system. |
 | Lengths do not look like metres, and dots are yellow | The scan has no coordinate system. glTF, GLB and E57 open in metres, as their specifications state. | For a PLY or OBJ phone scan, choose Local coordinates in metres or feet in the Inspector. |
 | "No value to report" | The figure was withheld. | Read the reason; see *When there is no number*. |
-| A text file's header is refused | The column names are ambiguous or carry a unit. | Convert the values and name the columns x, y and z. |
+| A text file's header is refused | The column names are ambiguous, state feet without saying which foot, or mix units. | Name US survey feet `usft` on all three columns, or convert the values to metres and name the columns x, y and z. |
 | Coverage and Confidence are greyed out | No terrain run yet. | Run terrain analysis. |
 | "Areas withheld: needs known units" | The horizontal scale is not resolved. | Assign a coordinate system with known units and run terrain again. |
 | A terrain export reads Preview | The surface is not Good, or the coordinate system or vertical datum is unknown. | Read the reason; see *What the verdict means*. |
@@ -395,7 +395,7 @@ Files you open from your device are read and rendered in your browser and are no
 
 ## Where to read more
 
-- [FEATURES.md](FEATURES.md): every feature in one list.
+- [FEATURES.md](FEATURES.md): the main features, by area.
 - [usage.md](usage.md): reference detail for each screen, measurements, terrain pages, classes, exports, sessions and embedding.
 - [supported-formats.md](supported-formats.md): what opens, what is written, and the export rules.
 - [limitations.md](limitations.md): current limits, with a link to the release's full known-limitations list.

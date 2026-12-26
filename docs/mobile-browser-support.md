@@ -24,7 +24,7 @@ The panels sit in a bottom sheet with Data, Tools, Analyse, Export and View tabs
 
 ## Tablets
 
-A tablet counts as a touch layout when it has a touch screen at least 768 px wide and 600 px tall, a coarse primary pointer and no hover. A tablet with a trackpad attached still counts. On such a tablet the controls outside the rails, dock and dialogs are 44 px targets, and panel close buttons and Frame all are 48 px. The view cube grows to 144 px with 44 px circular buttons, a long label wraps instead of widening the button, and the cube moves to the right of the left rail while that rail is open.
+A tablet counts as a touch layout when it has a touch screen at least 768 px wide and 600 px tall, a coarse primary pointer and no hover. A tablet with a trackpad attached still counts. On such a tablet the controls outside the rails, dock and dialogs are 44 px targets, and panel close buttons and Frame all are 48 px. The view cube grows to 144 px with 44 px circular buttons, a long label wraps and does not widen the button, and the cube moves to the right of the left rail while that rail is open.
 
 ## Touch navigation
 

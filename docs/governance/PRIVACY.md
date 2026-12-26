@@ -49,8 +49,12 @@ whoever hosts it. Send privacy questions to info@aurtech.mx.
   local usage counts that Session Stats shows.
 - The viewer keeps the sheet style (Light, Dark or
   Classic) chosen for exports in local storage. When you ask it to, it also
-  keeps the company, logo and people details for export sheets there. Neither
-  is written to a session file.
+  keeps the company, logo and people details for export sheets there.
+- A session file records the sheet style. It does not record the company, logo
+  and people details. It does record the job details you enter (project, client,
+  location, date and status) and the text you enter on a profile sheet, with
+  the names in its revision rows. A review package carries a saved session, so
+  it can hold the same details.
 - A saved session file and a review package keep a remote scan's URL without
   its user name, password, query string and fragment, so a key or token in
   one of those parts is not written to them. The host and path stay, and so

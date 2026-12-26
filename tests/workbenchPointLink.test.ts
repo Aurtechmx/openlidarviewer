@@ -737,6 +737,7 @@ describe('the profile link never touches the inspector', () => {
     // mutation has to add a member here, and adding one fails this.
     expect([...touched].sort()).toEqual(
       [
+        'classOf',
         'crs',
         'focusPoint',
         'heightDatum',
@@ -892,6 +893,13 @@ describe('the card sources', () => {
     expect(built[1]!.layerName).toBe('tile.copc.laz');
   });
 
+  it('names the source of the class codes: the layer\'s own for a static slot, the file for a streaming one', () => {
+    const section = fixtureSection();
+    const built = profileDetailSources(section.sources, undefined, undefined, (id) => (id === STATIC_ID ? 'edited' : 'unknown'));
+    expect(built.map((s) => s.classificationSource)).toEqual(['edited', 'source']);
+    expect(profileDetailSources(section.sources)[0]!.classificationSource).toBeUndefined();
+  });
+
   it('reads coordinates through the SAME locator the marker uses', () => {
     const section = fixtureSection();
     const { locate, calls } = tableLocator(fixtureTable());
@@ -936,6 +944,7 @@ function endToEnd(
     watch?: Set<string>;
     sceneOrigin?: readonly [number, number, number];
     unitSystem?: 'metric' | 'imperial' | (() => 'metric' | 'imperial');
+    classOf?: WorkbenchSectionScene['classOf'];
   } = {},
 ): EndToEndRig {
   const section = fixtureSection();
@@ -969,6 +978,7 @@ function endToEnd(
       frames.push(run);
     },
     ...(options.sceneOrigin ? { sceneOrigin: () => options.sceneOrigin! } : {}),
+    ...(options.classOf ? { classOf: options.classOf } : {}),
   };
 
   // Every read of a seam member is recorded, so a test can pin the whole
@@ -1057,6 +1067,15 @@ describe('the plot, end to end', () => {
     expect(rig.detail.at(-1)!.some((r) => r.label === 'Station' && r.value === formatStation(chainage, 'imperial'))).toBe(true);
   });
 
+  it('names the class source on the card once the section has settled it', () => {
+    let source: 'unknown' | 'derived' = 'unknown';
+    const rig = endToEnd({ classOf: () => source });
+    source = 'derived';
+    const p = rig.pixelOf(0);
+    rig.canvas.fire('click', { offsetX: p.x, offsetY: p.y });
+    expect(rig.detail.at(-1)!.find((r) => r.label === 'Classification source')?.value).toBe('Derived (heuristic)');
+  });
+
   it('follows a unit system switched while the dock is open', () => {
     let system: 'metric' | 'imperial' = 'metric';
     const rig = endToEnd({ unitSystem: () => system });
@@ -1113,7 +1132,7 @@ describe('the plot, end to end', () => {
       true,
     );
     // The section's own figures survive; only the world coordinates go.
-    expect(rows!.some((r) => r.label === 'Chainage' && r.value === '5.000')).toBe(true);
+    expect(rows!.some((r) => r.label === 'Chainage' && r.value === '5.000 m')).toBe(true);
     expect(rig.markers.at(-1)).toBeNull();
     expect(rig.link.controller.selection()).not.toBeNull();
   });

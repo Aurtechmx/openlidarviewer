@@ -89,12 +89,12 @@ function legacyOverlapDropRefusal(points: number): string {
     `Choose LAS 1.4 to keep it, or tick "${LEGACY_OVERLAP_DROP_OPT_IN}" to write the base class without it.`
   );
 }
-import { spectralLossFacts, spectralLossRefusal, spectralLossSentence, validityUnconfirmedLine } from './spectralLoss';
+import { recordsNotReadLines, spectralLossFacts, spectralLossRefusal, spectralLossSentence, validityUnconfirmedLine } from './spectralLoss';
 import {
   classTranslationReversible, columnDetails, countOverwrittenColour, countOverwrittenIntensity, countRoundedCoordinates,
   channelGapDetails, lossDetail, lossLedger, notIncludedDetails, notReadDetails, omittedClassesRemedy, sourceColumnDetails, spectralDetails, unwrittenDescriptions, type LossDetail, type LossRemedy,
 } from './lossDetails';
-import { hasText, statesCrs } from './crsStatement';
+import { hasText, localUnitOf, statesCrs, statesHorizontal } from './crsStatement';
 import { assignReplaces, definitionOfCodes, heightsNotStated, nameBesideCode, unitBesideCode, unitBesideName, verticalCodeReplaced, wktReplaced, type WrittenHeights } from './crsRecord';
 import { lossBlockMessage, lossBlocks } from './lossPolicy';
 import { GPS_TIME_VALID_FIELD, INTENSITY_VALID_FIELD, RGB_VALID_FIELD, SOURCE_INTENSITY_FIELD, extraBytesNames, withIntensityExtraBytes, type RenamedField } from './intensityExtraBytes';
@@ -110,6 +110,7 @@ import { epsgUnitConflict } from './epsgUnitConflict';
 import { lasOutputUnits } from './lasOutputUnits';
 import { assumedHeightScaleOf, planTextVertical, verifyLasVertical, verifyLasWktVertical } from './lasVerticalIdentity';
 import { writeXyzBytes, writeAscBytes } from './writeAscii';
+import { canBeDegrees, mayHoldDegrees } from '../io/possibleDegrees';
 import { compoundWkt, isUsableWkt, wktForEpsg } from '../io/epsgWkt';
 import { sourceStepLine } from '../io/sourceCoordinateStep';
 import { reprojectGlobal } from './reproject';
@@ -144,11 +145,12 @@ const MIME: Record<string, string> = {
   asc: 'text/plain',
 };
 
+/** The name without its folder and extension. `.copc` goes too: no format written here is COPC. */
 function baseName(name: string): string {
   const slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
   const stem = slash >= 0 ? name.slice(slash + 1) : name;
   const dot = stem.lastIndexOf('.');
-  return dot > 0 ? stem.slice(0, dot) : stem;
+  return (dot > 0 ? stem.slice(0, dot) : stem).replace(/\.copc$/i, '');
 }
 
 /** Z range of the points the writer emits. */
@@ -169,6 +171,9 @@ function nad27DatumLeg(src: number, dst: number): boolean {
   const b = epsgDatumFamily(dst);
   return a !== b && (a === 'NAD27' || b === 'NAD27');
 }
+
+/** Said when x and y have no stated system and fit longitude and latitude. */
+const POSSIBLE_DEGREES = ': the source states no coordinate system or unit, and the values fit longitude and latitude. No CRS is written.';
 
 /** Both user-facing download routes require a valid CRS record for LAS 1.4 extended point formats. */
 export function convertCloudForDownload(cloud: PointCloud, opts: ConvertOptions): ReturnType<typeof convertCloud> {
@@ -255,6 +260,7 @@ export function convertCloud(
     // A validity field a streamed source has not confirmed as flags is not applied, and says so.
     ...(cloud.metadata?.spectral?.validityUnconfirmed ?? []).map((f) =>
       validityUnconfirmedLine(f, opts.format === 'las14' && cloud.extraBytes !== undefined && cloud.extraBytesRecord !== undefined)),
+    ...recordsNotReadLines(cloud.metadata?.spectral, (opts.format === 'las' || opts.format === 'las14') && opts.omitClassification !== true),
     // Derived codes say so, with the method, in every file that carries them.
     ...[derivedClassLine({ provenance: cloud.classificationProvenance, method: cloud.derivedMethod, filled: cloud.classMark.filled }, opts.omitClassification === true),
       unknownClassOriginLine(cloud.classificationProvenance === 'source' && cloud.classMark.originUnknown === true, opts.omitClassification === true)].filter((l): l is string => l !== null),
@@ -388,7 +394,8 @@ export function convertCloud(
   let transformProvenance: TransformProvenance | null = null;
 
   if (mode === 'keep') {
-    crsNote = sourceEpsg != null ? `kept ${epsgLabel(sourceEpsg)}` : rotatedToZUp ? 'no CRS recorded (axes rotated Y-up to Z-up)' : 'no CRS recorded (coordinates unchanged)';
+    const none = cloud.metadata?.spectral?.recordsNotRead?.includes('crs') ? 'no CRS found, and the header counts more records than could be read' : 'no CRS recorded';
+    crsNote = sourceEpsg != null ? `kept ${epsgLabel(sourceEpsg)}` : `${none} (${rotatedToZUp ? 'axes rotated Y-up to Z-up' : 'coordinates unchanged'})`;
   } else if (mode === 'assign') {
     if (opts.targetEpsg == null) return fail('Assign mode needs a target EPSG.');
     outEpsg = opts.targetEpsg;
@@ -617,6 +624,9 @@ export function convertCloud(
   // x and y the source names as longitude and latitude, with no CRS to say so:
   // degrees for the decimals and the LAS scale only. No CRS or datum is written.
   const degreesWithoutCrs = !geo && outEpsg == null && !reprojectApplied && cloud.metadata?.horizontalUnit?.unit === 'degree';
+  // x and y nothing describes, with values that fit degrees: 0.001 could be 111 m, so the finer step is kept.
+  const possibleDegrees = !geo && !degreesWithoutCrs && outEpsg == null && !reprojectApplied && mayHoldDegrees(cloud.sourceFormat) && !statesHorizontal(sourceCrs)
+    && canBeDegrees(g.count, (i, out) => { out[0] = g.x[i]!; out[1] = g.y[i]!; });
   const angularXY = geo || degreesWithoutCrs;
   if (mode === 'assign' && kind.unit != null) {
     log.push({
@@ -703,12 +713,18 @@ export function convertCloud(
       angularOutput: angularXY,
     });
     log.push({ level: 'info', message: quantPlan.line });
-    if (geo && quantPlan.use == null) {
-      log.push({ level: 'info', message: 'X and Y are written at 1e-7 degree steps because the output CRS is geographic.' });
-    } else if (degreesWithoutCrs && quantPlan.use == null) {
-      log.push({ level: 'info', message: 'X and Y are written at 1e-7 degree steps because the source names them longitude and latitude. No CRS is written.' });
+    const degreeScale: [number, number, number] | undefined = degreesWithoutCrs || possibleDegrees ? [1e-7, 1e-7, 0.001] : undefined;
+    if ((geo || degreeScale) && quantPlan.use == null) {
+      // Over more than 200 units the step is wider than 1e-7.
+      const [x, y] = deriveQuantisation(g, geo, degreeScale).scale.map((v) => +v.toPrecision(3)) as [number, number, number];
+      const steps = (unit: string): string => (x === y ? `X and Y are written at ${x}${unit} steps` : `X is written at ${x}${unit} steps and Y at ${y}${unit} steps`);
+      log.push({
+        level: 'info',
+        message: geo ? `${steps(' degree')} because the output CRS is geographic.`
+          : degreesWithoutCrs ? `${steps(' degree')} because the source names them longitude and latitude. No CRS is written.`
+            : `${steps('')}${POSSIBLE_DEGREES}`,
+      });
     }
-    const degreeScale: [number, number, number] | undefined = degreesWithoutCrs ? [1e-7, 1e-7, 0.001] : undefined;
     if (ledger && quantPlan.status === 'kept-approximate') {
       ledger.add(lossDetail(null, { fieldCode: 'coordinates.rounded', kind: 'quantised', count: null, certainty: 'pending', remedy: 'keep-source' }));
     } else if (ledger && quantPlan.status === 'requantised') {
@@ -1047,17 +1063,18 @@ export function convertCloud(
       // Fields the source carries and the points do not hold are left out too.
       ledger.add(...sourceColumnDetails(acquisitionNotHeld({ ...g, metadata: cloud.metadata }), asciiDroppedColumns(g, opts.format === 'asc' ? 'asc' : 'xyz'), g.count));
       const decimals = opts.asciiPrecision ?? 3;
-      const xy = 10 ** -(angularXY ? Math.max(decimals, 7) : decimals);
+      const xy = 10 ** -(angularXY || possibleDegrees ? Math.max(decimals, 7) : decimals);
       ledger.add(...roundingDetails(countRoundedCoordinates(
         g, { scale: [xy, xy, 10 ** -decimals], offset: [0, 0, 0] }, heldFrame(cloud, rotatedToZUp, reprojectApplied),
       )));
     }
+    if (possibleDegrees) log.push({ level: 'info', message: `X and Y are written at 1e-7 steps${POSSIBLE_DEGREES}` });
     const heldText = gate(crsNote);
     if (heldText) return heldText;
     bytes =
       opts.format === 'asc'
-        ? writeAscBytes(g, { precision: opts.asciiPrecision, epsg: outEpsg, verticalEpsg, verticalUnitToMetres, verticalUnitAssumed, crsName: sourceCrs?.name ?? null, geographic: angularXY, datumNote, provenance: asciiProvenance })
-        : writeXyzBytes(g, opts.asciiPrecision ?? 3, angularXY, datumNote, asciiProvenance, { epsg: outEpsg, verticalEpsg, verticalUnitToMetres, verticalUnitAssumed, crsName: sourceCrs?.name ?? null });
+        ? writeAscBytes(g, { precision: opts.asciiPrecision, epsg: outEpsg, verticalEpsg, verticalUnitToMetres, verticalUnitAssumed, crsName: sourceCrs?.name ?? null, localUnit: localUnitOf(sourceCrs), geographic: angularXY || possibleDegrees, degreeAxes: degreesWithoutCrs, datumNote, provenance: asciiProvenance })
+        : writeXyzBytes(g, opts.asciiPrecision ?? 3, angularXY || possibleDegrees, datumNote, asciiProvenance, { epsg: outEpsg, verticalEpsg, verticalUnitToMetres, verticalUnitAssumed, crsName: sourceCrs?.name ?? null, localUnit: localUnitOf(sourceCrs), degreeAxes: degreesWithoutCrs });
   }
 
   log.push({ level: 'info', message: `Wrote ${g.count.toLocaleString('en-US')} points as ${spec.label}.` });

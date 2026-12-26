@@ -1,6 +1,6 @@
 /** Days of a survey search: the calendar, the UTC range sent, and the closing midnight kept out. */
 import { describe, expect, test } from 'vitest';
-import { acquiredIn, acquisitionOf, dayRange, type DayRange, type StatedDates } from '../src/io/catalog/surveyDates';
+import { acquiredIn, acquisitionOf, dayRange, statedDay, type DayRange, type StatedDates } from '../src/io/catalog/surveyDates';
 
 const range = (a: string, b: string): DayRange => {
   const r = dayRange(a, b);
@@ -61,6 +61,16 @@ describe('acquisition dates', () => {
     expect(period('2020-01-01T00:00:00Z', '2020-05-01T00:00:00Z')).toBe(true);
     expect(period('2020-06-01T00:00:00Z', '2020-07-01T00:00:00Z')).toBe(false);
     expect(period('2020-01-01T00:00:00Z', '2020-04-30T00:00:00Z')).toBe(false);
+  });
+
+  test('an hour of 24 is not a time, so a period that ends with one is not put in the next month', () => {
+    // RFC 3339 hours run from 00 to 23.
+    expect(acquisitionOf({ datetime: '2020-05-31T24:00:00Z' })).toMatchObject({ kind: 'unclear' });
+    expect(acquisitionOf({ start: '2020-05-01T00:00:00Z', end: '2020-05-31T24:00:00Z' })).toMatchObject({ kind: 'unclear' });
+    expect(statedDay('2020-05-31T24:00:00Z')).toBeNull();
+    // Control: the last hour of the day, and the first of the next.
+    expect(statedDay('2020-05-31T23:00:00Z')).toBe('2020-05-31');
+    expect(statedDay('2020-06-01T00:00:00Z')).toBe('2020-06-01');
   });
 
   test('a missing date is absent, whatever the entry dates say', () => {

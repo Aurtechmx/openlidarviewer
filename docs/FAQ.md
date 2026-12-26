@@ -12,7 +12,7 @@ Most local files are bounded by browser memory and the GPU. A very large uncompr
 For anything else too large, stream it as COPC or EPT, or convert it with PDAL or Entwine. Streaming loads only the set the camera needs.
 
 Which formats are supported?
-For static loads, LAS / LAZ (and a gzipped `.las.gz`), PLY, OBJ, PCD, PTX, PTS, XYZ / CSV / ASC / TXT, E57, glTF / GLB and a single 3D Tiles `.pnts` tile; for streaming: COPC, EPT, a 3D Tiles PNTS tileset, and a very large uncompressed LAS or chunked LAZ indexed out of core. See [Formats & requirements](FEATURES.md#formats--requirements).
+For static loads, LAS / LAZ (and a gzipped `.las.gz`), PLY, OBJ, PCD, PTX, PTS, XYZ / CSV / ASC / TXT, E57, glTF / GLB and a single 3D Tiles `.pnts` tile; for streaming: COPC, EPT, a 3D Tiles PNTS tileset, and a very large uncompressed LAS or chunked LAZ indexed out of core. A ZIP or tar archive that holds one LAS, LAZ or COPC file opens as that file. See [Formats & requirements](FEATURES.md#formats--requirements).
 
 Is it survey-grade?
 No. Measurements and quality grades describe the data you loaded; they are not a survey-grade certification. Check against ground control where accuracy matters.

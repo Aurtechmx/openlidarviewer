@@ -28,7 +28,7 @@ import {
   buildTraversabilityMapSteps, DERIVATIVE_CAUSE_BOUNDARY, DERIVATIVE_CAUSE_HOLE,
   type CostWeights, type NodeEligibility, type TerrainAccessFeatures, type TraversabilityMapCell,
 } from './traversabilityCost';
-import { terrainAccessPreparationDigest } from './terrainAccessInputDigest';
+import { terrainAccessPreparationDigestSteps } from './terrainAccessInputDigest';
 import { derivativeEstimateGridStatement } from './terrainAccessExplain';
 import { prepareTerrainAccessRunSteps, type TerrainAccessPrepareParams } from './terrainAccessPrepare';
 import { resolveEvidenceGapPolicy, type TerrainAccessGrid, type TerrainAccessProfile } from './terrainAccessTypes';
@@ -84,6 +84,7 @@ export function* prepareTerrainAccessPreviewSteps(
   const { grid, features, eligibility, basis, gridWarnings, weights } = prepared;
 
   const map = yield* buildTraversabilityMapSteps(grid, features, eligibility, profile, weights);
+  const preparationDigest = yield* terrainAccessPreparationDigestSteps(dtm as DtmGrid, scale, profile, params);
 
   return {
     ok: true,
@@ -94,7 +95,7 @@ export function* prepareTerrainAccessPreviewSteps(
     basis,
     gridWarnings,
     weights,
-    preparationDigest: terrainAccessPreparationDigest(dtm as DtmGrid, scale, profile, params),
+    preparationDigest,
     limitations: [
       ...basisLimitations(basis, 'terrain-access'),
       ...gridWarnings,

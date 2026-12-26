@@ -356,6 +356,8 @@
   body:has(.olv-right-rail.olv-right-collapsed) .olv-rvc { --olv-right-rail-width: 0px; }
   body:has(.olv-left-panels.olv-rail-collapsed) .olv-rvc { --olv-rail-width: 0px; }
 }
+/* The hint of an active tool takes the same line below the header. */
+body:has(.olv-ati:not(.olv-hidden)) .olv-rvc { display: none; }
 @keyframes olv-rvc-in { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }
 .olv-rvc-apply {
   display: inline-flex; align-items: center; gap: 6px;

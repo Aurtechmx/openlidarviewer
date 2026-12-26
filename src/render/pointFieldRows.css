@@ -1,0 +1,4 @@
+/* Extra Bytes of the picked point: names and values wrap, so no digit is cut. */
+.olv-inspect-fields { display: flex; flex-direction: column; gap: var(--space-sm); margin-top: var(--space-md); padding-top: var(--space-sm); border-top: 0.5px solid var(--hairline); }
+.olv-inspect-field :is(.olv-inspect-row-label, .olv-inspect-row-value) { min-width: 0; overflow: visible; white-space: normal; overflow-wrap: anywhere; }
+.olv-inspect-field-note { font-size: var(--text-2xs); color: var(--text-faint); overflow-wrap: anywhere; }

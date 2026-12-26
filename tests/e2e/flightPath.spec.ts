@@ -1,7 +1,7 @@
 /**
  * Show flight path: a CSV is read, drawn over the scan in file order and
  * reported in the dialog; a path off the scan is flagged; a file without
- * X, Y and Z is refused; closing the scan takes the path off the view.
+ * X, Y and Z is refused; closing the scan removes the path.
  */
 import { test, expect, type Page } from '@playwright/test';
 import { dropFixtureFile, closeScanFromDock } from './helpers';
@@ -31,7 +31,7 @@ test.describe('Flight path', () => {
 
     await input.setInputFiles(csv('path.csv', 'easting,northing,altitude,line\n500001,4100001,140,1\n500003,4100003,141,1\nnan,0,0,1\n500004,4100004,142,2\n500006,4100006,143,2\n'));
     await expect(status).toContainText('path.csv: 4 positions in 2 parts, drawn in file order.');
-    await expect(status).toContainText('1 row was skipped (line 4); the path breaks there.');
+    await expect(status).toContainText('1 row was skipped (line 4), with an X, Y or Z that cannot be read or more fields than the header names. The path breaks there.');
     await expect(status).not.toContainText('outside the scan');
     await expect(page.locator('.olv-modal-actions button', { hasText: 'Remove path' })).toBeEnabled();
 
@@ -46,7 +46,7 @@ test.describe('Flight path', () => {
     await dropFixtureFile(page, 'ground-points/survey.las');
     await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
     await openFlightPathDialog(page);
-    // The last good path (far.csv) was placed again against the new scan.
-    await expect(status).toContainText('far.csv');
+    // The path went with the scan that was closed.
+    await expect(status).toHaveText('No flight path shown.');
   });
 });

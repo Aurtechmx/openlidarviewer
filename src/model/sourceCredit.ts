@@ -76,7 +76,7 @@ const VERSION_ID = /^[A-Za-z0-9._-]{1,1024}$/;
 export function canonicalSource(address: string): string {
   let u: URL;
   try { u = new URL(address); } catch {
-    return address.replace(/[?#][\s\S]*$/, '').replace(/^([a-z][a-z0-9+.-]*:[\\/]*)[\s\S]*@/i, '$1');
+    return address.replace(/[?#][\s\S]*$/, '').replace(/^([a-z][a-z0-9+.-]*:[\\/]*)(?![\\/])[\s\S]*@/i, '$1');
   }
   const version = u.searchParams.get('versionId');
   u.username = '';
@@ -133,7 +133,9 @@ export const shortCredit = (credit: string): string => credit.split(JOIN).map((c
 export function shortAddress(address: string): string {
   try {
     const u = new URL(address);
-    return `${u.host.replace(/^www\./i, '')}${u.pathname.replace(/\/+$/, '')}`;
+    let end = u.pathname.length;
+    while (u.pathname[end - 1] === '/') end--;
+    return `${u.host.replace(/^www\./i, '')}${u.pathname.slice(0, end)}`;
   } catch {
     return address;
   }

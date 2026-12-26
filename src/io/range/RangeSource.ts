@@ -48,7 +48,7 @@ export type RangeReadErrorCode =
   | 'out-of-range'
   | 'aborted'
   | 'transport'
-  // The host answered a probe with a client-error status (404, 403 and so on).
+  // The host answered a request with a client-error status (404, 403 and so on).
   // It was reached, so this is not a CORS or network fault.
   | 'http-status'
   | 'range-unsupported'
@@ -74,6 +74,16 @@ export class RangeReadError extends Error {
     this.status = status;
   }
 }
+
+/** Shown when a read meets another version of the file than the one opened. */
+export const RESOURCE_CHANGED_MESSAGE =
+  'The file on the server changed while it was loading. Reload to read the current version.';
+
+/**
+ * Whether a read was answered for another version of the file than the one
+ * opened: its ETag, modification date or size differs. The bytes are not used.
+ */
+export const isResourceChanged = (err: unknown): boolean => err instanceof RangeReadError && err.code === 'resource-changed';
 
 /**
  * Validate a requested `[offset, length)` against a known total size and
@@ -273,7 +283,10 @@ export function isBlockedHost(hostname: string): boolean {
   // Strip brackets AND any trailing dot(s): a root-anchored FQDN like
   // "localhost." or "svc.internal." resolves to the same host but would slip
   // past the equality / endsWith checks below.
-  const h = hostname.toLowerCase().replace(/^\[/, '').replace(/\]$/, '').replace(/\.+$/, '');
+  const name = hostname.toLowerCase().replace(/^\[/, '').replace(/\]$/, '');
+  let end = name.length;
+  while (name[end - 1] === '.') end--;
+  const h = name.slice(0, end);
   if (h === '') return true;
   if (h.includes(':')) return isBlockedIpv6(h);
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
@@ -313,6 +326,6 @@ export function sanitizeUrlForDisplay(raw: string): string {
     // Best-effort textual scrub for inputs that won't parse — strip
     // the first `userinfo@` segment AND any query string.
     const noUserInfo = raw.replace(/^([a-zA-Z][a-zA-Z0-9+.-]*:\/\/)[^/@]*@/, '$1');
-    return noUserInfo.replace(/\?.*$/, '?…');
+    return noUserInfo.replace(/\?[\s\S]*$/, '?…');
   }
 }

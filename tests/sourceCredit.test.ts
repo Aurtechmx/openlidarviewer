@@ -90,6 +90,49 @@ describe('the credit of an address', () => {
       expect(curatedCreditFor(url), url).toBeUndefined();
     }
   });
+  it.each([
+    ['CA_LosAngeles_2_B23', '2023'],
+    ['CA_SanFrancisco_1_B23', '2023'],
+    ['CO_DRCOG_1_2020', '2020'],
+    ['AZ_GrandCanyonNP_1_2019', '2019'],
+  ])('credits the USGS EPT dataset %s opened from its address', (name, period) => {
+    const url = `https://s3-us-west-2.amazonaws.com/usgs-lidar-public/${name}/ept.json`;
+    const credit = {
+      requiredCredit: 'Data available from U.S. Geological Survey, National Geospatial Program.',
+      provider: 'United States Geological Survey (3DEP)',
+      survey: `3DEP ${name}`,
+      tile: null,
+      period,
+      source: url,
+      terms: 'public domain',
+      termsUrl: 'https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits',
+    };
+    expect(creditForUrl(`${url}?token=SECRET9`)).toEqual(credit);
+    const layer = {};
+    bindRemoteSource(layer, url);
+    expect(sourceCreditsOf(layer)).toEqual([credit]);
+    expect(curatedCreditFor(url)).toEqual({ attribution: credit.requiredCredit, licenseId: 'public-domain', licenseUrl: credit.termsUrl });
+    expect(curatedCreditText(url)).toBe(`Data available from U.S. Geological Survey, National Geospatial Program. 3DEP ${name}, ${period}`);
+  });
+  it('credits another dataset of the USGS bucket with its name and no period', () => {
+    for (const base of ['https://s3-us-west-2.amazonaws.com/usgs-lidar-public', 'https://s3.us-west-2.amazonaws.com/usgs-lidar-public', 'https://usgs-lidar-public.s3.us-west-2.amazonaws.com', 'https://usgs-lidar-public.s3.amazonaws.com']) {
+      expect(creditForUrl(`${base}/IA_FullState/ept.json`), base).toMatchObject({ survey: '3DEP IA_FullState', tile: null, period: null, terms: 'public domain' });
+    }
+  });
+  it('gives no USGS credit to another bucket, host or file', () => {
+    for (const url of [
+      'https://s3-us-west-2.amazonaws.com/other-bucket/CO_DRCOG_1_2020/ept.json',
+      'https://s3-us-west-2.amazonaws.com/other/usgs-lidar-public/CO_DRCOG_1_2020/ept.json',
+      'https://s3-us-west-2.amazonaws.com.example.org/usgs-lidar-public/CO_DRCOG_1_2020/ept.json',
+      'https://example.org/usgs-lidar-public/CO_DRCOG_1_2020/ept.json',
+      'https://example.org/?u=https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CO_DRCOG_1_2020/ept.json',
+      'https://s3-us-west-2.amazonaws.com/usgs-lidar-public/ept.json',
+    ]) {
+      expect(creditForUrl(url), url).toBeNull();
+      expect(curatedCreditFor(url), url).toBeUndefined();
+      expect(curatedCreditText(url), url).toBeUndefined();
+    }
+  });
   it('is none for an unknown address', () => {
     for (const u of ['https://example.org/2485_1109.copc.laz', 'not an address']) expect(creditForUrl(u)).toBeNull();
   });

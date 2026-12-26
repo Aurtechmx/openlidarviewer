@@ -75,6 +75,12 @@ export interface DemGeoTiffInput {
    */
   readonly verticalUnitCode?: number | null;
   /**
+   * Name of the vertical CRS in printable ASCII, for a geoid model its code
+   * does not state ({@link verticalNameWithGeoid}). Written as
+   * VerticalCitationGeoKey (4097) beside 4096, and only there.
+   */
+  readonly verticalCitation?: string | null;
+  /**
    * Sample band type. 'float32' (default) writes the IEEE-float surface — the
    * DEM's long-standing format, byte-for-byte unchanged. 'uint8' writes a
    * single-band unsigned-byte grid (BitsPerSample 8, SampleFormat 1) for a
@@ -527,6 +533,8 @@ export function writeGeoTiff(input: DemGeoTiffInput): Uint8Array {
   // 19-008r4 requirement 2.9 asks for it, and GDAL drops the vertical part of a
   // 1.0 file on a default read. Every other file keeps 0 and its bytes.
   const keys: number[] = [];
+  // GeoAsciiParams text: each citation ends in '|', which its key counts.
+  const citation = vertical.status === 'written' && input.verticalCitation ? `${input.verticalCitation}|` : null;
   // GTModelType (1024): 1=Projected, 2=Geographic, 32767=user-defined.
   let modelType: number;
   if (epsg == null) modelType = 32767;
@@ -544,6 +552,7 @@ export function writeGeoTiff(input: DemGeoTiffInput): Uint8Array {
   if (vertical.status === 'written') {
     keys.push(
       4096, 0, 1, vertical.epsg, // VerticalGeoKey, in the heights' unit
+      ...(citation ? [4097, 34737, citation.length, 0] : []), // VerticalCitationGeoKey
       4099, 0, 1, vertical.unitCode, // VerticalUnitsGeoKey, the same unit
     );
   }
@@ -614,6 +623,10 @@ export function writeGeoTiff(input: DemGeoTiffInput): Uint8Array {
     { tag: 33922, type: T_DOUBLE, count: 6, value: 0, blob: tiepoint }, // ModelTiepoint
     { tag: 34735, type: T_SHORT, count: geoDir.length, value: 0, blob: geoDirBlob }, // GeoKeyDirectory
   );
+  if (citation) {
+    const ascii = new TextEncoder().encode(`${citation}\0`);
+    tags.push({ tag: 34737, type: T_ASCII, count: ascii.length, value: 0, blob: ascii }); // GeoAsciiParams
+  }
   if (metadataXml != null) {
     const xml = new TextEncoder().encode(`${metadataXml}\0`);
     tags.push({ tag: 42112, type: T_ASCII, count: xml.length, value: 0, blob: xml }); // GDAL_METADATA

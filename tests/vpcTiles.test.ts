@@ -1,13 +1,13 @@
 /**
  * Tile states drawn from real LAS and LAZ headers, compared with what an
- * index states about them. Only headers are read.
+ * index states about them. No point is decoded.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { crsFromWkt } from '../src/io/crs';
 import { parseVpc, resolveVpcAssets, selectionByPath, type VpcIndex } from '../src/io/vpc';
-import { HeaderSlots, boundsUnits, checkTileFiles, indexBoundsUnits, readTileHeader, sameTile, tileReport, type TileCheck, type TileReport } from '../src/io/vpcTiles';
+import { COMPARE_MAX_BYTES, HeaderSlots, boundsUnits, checkTileFiles, indexBoundsUnits, readTileHeader, sameContent, sameTile, tileReport, type TileCheck, type TileReport } from '../src/io/vpcTiles';
 
 const fixture = (name: string): File => {
   const b = readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url)));
@@ -27,7 +27,18 @@ async function report(index: VpcIndex, files: Record<string, File>, links: Recor
   const resolved = resolveVpcAssets(index, selectionByPath(Object.entries(files).map(([path, file]) => ({ path, file }))), new Map(Object.entries(links)));
   const checks = new Map<File, TileCheck>();
   await checkTileFiles([...resolved.values()].flatMap((r) => (r.state === 'linked' ? [r.file] : [])), { onChecked: (f, c) => checks.set(f, c) });
-  return tileReport(index, resolved, checks);
+  // Compare the pairs the report asks about, as the controller does.
+  const answers = new Map<string, boolean | null>();
+  const key = (a: File, b: File): string => [a, b].map((f) => [...checks.keys()].indexOf(f)).join();
+  for (;;) {
+    const ask: [File, File][] = [];
+    const got = tileReport(index, resolved, checks, (a, b) => {
+      if (!answers.has(key(a, b))) ask.push([a, b]);
+      return answers.get(key(a, b)) ?? null;
+    });
+    if (ask.length === 0) return got;
+    for (const [a, b] of ask) answers.set(key(a, b), await sameContent(a, b));
+  }
 }
 const only = async (entry: Entry, file: File): Promise<TileReport<File>['rows'][number]> =>
   (await report(indexOf(entry), { [entry[1]]: file })).rows[0]!;
@@ -56,6 +67,14 @@ async function patched(file: File, edits: readonly (readonly [offset: number, va
   const view = new DataView(buf);
   for (const [offset, value] of edits) view.setFloat64(offset, value, true);
   return new File([buf], file.name, { lastModified: file.lastModified });
+}
+/** The same file with the class of its last point changed, so only the content tells them apart. */
+async function recoded(file: File): Promise<File> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const view = new DataView(bytes.buffer);
+  const at = view.getUint32(96, true) + 899 * view.getUint16(105, true) + (view.getUint8(104) >= 6 ? 16 : 15);
+  bytes[at] = bytes[at]! ^ 1;
+  return new File([bytes], file.name, { lastModified: file.lastModified });
 }
 const MAX_X = 179;
 const MIN_X = 187;
@@ -286,6 +305,39 @@ describe('totals', () => {
     expect(r.rows.map((x) => x.sameFileAs)).toEqual([null, 'a', 'a', null, null, null]);
   });
 
+  it('count two files with the same name, size, time, count and bounds apart when their paths differ', async () => {
+    const [one, two] = [utm13(), await recoded(utm13())];
+    const r = await report(indexOf(['a', 'a/tile.las'], ['again', './a/tile.las'], ['b', 'b/tile.las'], ['copy', 'c/tile.las']), { 'a/tile.las': one, 'b/tile.las': two, 'c/tile.las': utm13() });
+    expect(r.ready).toEqual({ tiles: 4, files: 3, points: 2700 });
+    expect(r.rows.map((x) => x.sameFileAs)).toEqual([null, 'a', null, null]);
+  });
+
+  it('compare a file linked by hand with the files that share its facts', async () => {
+    const idx = indexOf(['a', 'a.las'], ['b', 'x/b.las'], ['c', 'x/c.las']);
+    const r = await report(idx, { 'a.las': utm13() }, { b: await recoded(utm13()), c: await recoded(utm13()) });
+    expect(r.ready).toEqual({ tiles: 3, files: 2, points: 1800 });
+    expect(r.rows.map((x) => x.sameFileAs)).toEqual([null, null, 'b']);
+    expect(r.rows[1]!.notes.join(' ')).not.toMatch(/may be|Every byte/);
+    expect(r.rows[2]!.notes.join(' ')).toContain('Every byte of this file is the same as in the file of b.');
+  });
+
+  it('count a hand link that was not compared on its own, and say so', async () => {
+    const idx = indexOf(['a', 'a.las'], ['b', 'x/b.las']);
+    const [one, two] = [utm13(), utm13()];
+    const checks = new Map<File, TileCheck>();
+    await checkTileFiles([one, two], { onChecked: (f, c) => checks.set(f, c) });
+    const r = tileReport(idx, resolveVpcAssets(idx, selectionByPath([{ path: 'a.las', file: one }]), new Map([['b', two]])), checks);
+    expect(r.ready).toEqual({ tiles: 2, files: 2, points: 1800 });
+    expect(r.rows[1]).toMatchObject({ status: 'ready', sameFileAs: null });
+    expect(r.rows[1]!.notes.at(-1)).toMatch(/^This may be the file of a: .* was not compared\. It is counted on its own\.$/);
+  });
+
+  it('keep two paths apart when one hand link holds the content of both', async () => {
+    const r = await report(indexOf(['hand', 'x/h.las'], ['a', 'a/t.las'], ['b', 'b/t.las']), { 'a/t.las': utm13(), 'b/t.las': utm13() }, { hand: utm13() });
+    expect(r.rows.map((x) => x.sameFileAs)).toEqual([null, 'hand', null]);
+    expect(r.ready).toEqual({ tiles: 3, files: 2, points: 1800 });
+  });
+
   it('say nothing about tiles that are not checked yet', () => {
     const idx = indexOf(['a', 'a.las']);
     const r = tileReport(idx, resolveVpcAssets(idx, selectionByPath([{ path: 'a.las', file: utm13() }]), new Map()), new Map());
@@ -388,5 +440,47 @@ describe('sameTile', () => {
       { ok: false, detail: 'x' } as const,
     ];
     for (const o of other) expect(sameTile(first, o)).toBe(false);
+  });
+});
+
+describe('sameContent', () => {
+  const MB = 1024 ** 2;
+  const filled = (size: number, at?: number): File => {
+    const b = new Uint8Array(size);
+    if (at !== undefined) b[at] = 1;
+    return new File([b], 'a.las');
+  };
+  /** A file that states a size it does not hold, and serves zeros. */
+  const large = (size: number, first = 0): { file: File; read: () => number } => {
+    let read = 0;
+    const file = new File([], 'a.las');
+    Object.defineProperty(file, 'size', { value: size });
+    Object.defineProperty(file, 'slice', { value: (a: number, b: number) => {
+      read += b - a;
+      const part = new Uint8Array(b - a);
+      if (a === 0) part[0] = first;
+      return new Blob([part]);
+    } });
+    return { file, read: () => read };
+  };
+
+  it('compares every byte, also past the first step', async () => {
+    expect(await sameContent(filled(5 * MB), filled(5 * MB))).toBe(true);
+    expect(await sameContent(filled(5 * MB), filled(5 * MB, 5 * MB - 1))).toBe(false);
+    expect(await sameContent(filled(10), filled(11))).toBe(false);
+  });
+
+  it('does not call two files over the limit the same, and reads only their start', async () => {
+    const [a, b] = [large(COMPARE_MAX_BYTES + 1), large(COMPARE_MAX_BYTES + 1)];
+    expect(await sameContent(a.file, b.file)).toBeNull();
+    expect([a.read(), b.read()]).toEqual([4 * MB, 4 * MB]);
+    expect(await sameContent(a.file, large(COMPARE_MAX_BYTES + 1, 1).file)).toBe(false);
+  });
+
+  it('leaves the answer open when a read fails or is stopped', async () => {
+    const broken = filled(10);
+    Object.defineProperty(broken, 'slice', { value: () => ({ arrayBuffer: () => Promise.reject(new DOMException('gone', 'NotReadableError')) }) });
+    expect(await sameContent(filled(10), broken)).toBeNull();
+    expect(await sameContent(filled(10), filled(10), AbortSignal.abort())).toBeNull();
   });
 });

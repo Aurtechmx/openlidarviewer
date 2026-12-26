@@ -166,6 +166,67 @@ test('sends the listed box and dates and nothing of the outline, and signs only 
   expect(kept).not.toContain('sig=');
 });
 
+for (const width of [1280, 375, 320]) {
+  test(`the drawing and the list follow each other by pointer and by keyboard, ${width} px wide`, async ({ page, context }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width, height: 812 });
+    const traffic = await catalogue(context);
+    await openSection(page);
+    await fill(page);
+    const box = section(page).locator('.olv-area-map-box');
+    await expect(box).toBeHidden();
+    await button(page, 'Search').click();
+    await expect(rows(page)).toHaveCount(3);
+    const drawing = section(page).getByRole('listbox', { name: 'Drawing of the searched area and the listed tiles' });
+    await expect(drawing).toBeVisible();
+    await expect(drawing.getByRole('option')).toHaveCount(3);
+    await expect(box).toContainText(/The searched area and 3 listed tiles, north up\. No listed tile lies over parts of the area: north-west, north-east/);
+    await expect(box).toContainText('Outlines do not show where a tile has points.');
+    await expect(box).toContainText('Tile without a usable outline, drawn by its extent');
+    const asked = traffic.outside.length;
+
+    // The tile known by its extent has a dashed line, and the drawing keeps inside the page.
+    const option = (id: string) => drawing.getByRole('option', { name: `Tile ${id}:` });
+    const dash = (id: string): Promise<string> => option(id).locator('path').evaluate((p) => getComputedStyle(p).strokeDasharray);
+    expect(await dash('unknown')).not.toBe('none');
+    expect(await dash('inside')).toBe('none');
+    const at = (await drawing.boundingBox())!;
+    expect(at.x).toBeGreaterThanOrEqual(0);
+    expect(at.x + at.width).toBeLessThanOrEqual(width + 0.5);
+
+    // East of the area only one tile lies.
+    await drawing.scrollIntoViewIfNeeded();
+    const across = (await option('across').boundingBox())!;
+    const spot = [across.x + across.width * 0.93, across.y + across.height / 2] as const;
+    await page.mouse.move(...spot);
+    await expect(rows(page).nth(1)).toHaveClass(/is-pointed/);
+    await page.mouse.click(...spot);
+    await expect(rows(page).nth(1)).toHaveAttribute('aria-current', 'true');
+    await expect(option('across')).toHaveAttribute('aria-selected', 'true');
+    await expect(box.locator('.olv-area-map-name')).toHaveText('Tile across: Meets the area');
+
+    await rows(page).nth(0).hover();
+    await expect(option('inside')).toHaveClass(/is-pointed/);
+    await rows(page).nth(0).getByRole('button', { name: 'Open Tile inside' }).focus();
+    await expect(option('inside')).toHaveAttribute('aria-selected', 'true');
+
+    // From the row back to the drawing by Tab, through the tiles, and to the row again.
+    await page.keyboard.press('Shift+Tab');
+    for (let i = 0; i < 3 && !(await drawing.evaluate((e) => e === document.activeElement)); i++) await page.keyboard.press('Shift+Tab');
+    await expect(drawing).toBeFocused();
+    expect(await drawing.evaluate((e) => getComputedStyle(e).outlineStyle)).toBe('solid');
+    await page.keyboard.press('End');
+    await expect(option('unknown')).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Enter');
+    await expect(rows(page).nth(2).getByRole('button', { name: 'Open Tile unknown' })).toBeFocused();
+    await expect(rows(page).nth(2)).toHaveAttribute('aria-current', 'true');
+    expect(traffic.outside).toHaveLength(asked);
+    expect(traffic.signed).toEqual([]);
+    if (process.env.OLV_SHOT) await box.screenshot({ path: `${process.env.OLV_SHOT}/map-${width}.png` });
+    if (process.env.OLV_SHOT) await section(page).screenshot({ path: `${process.env.OLV_SHOT}/section-${width}.png` });
+  });
+}
+
 test('works by keyboard: Search moves the focus to Cancel, and a late answer after Cancel is not shown', async ({ page, context }) => {
   let release!: () => void;
   const traffic = await catalogue(context, { hold: new Promise<void>((r) => { release = r; }), noNext: true });
@@ -494,7 +555,8 @@ for (const width of [375, 320]) {
       const seen = [...d.querySelectorAll<HTMLElement>('*')].filter((e) => e.offsetParent).map((e) => ({ e, r: e.getBoundingClientRect() }));
       return {
         wide: seen.filter(({ r }) => r.right > innerWidth + 0.5 || r.left < -0.5).map(({ e }) => e.className),
-        small: seen.filter(({ e, r }) => e.closest('.olv-area-search') && e.matches('button, input, select') && r.height < 44).map(({ e }) => e.className),
+        // The laid-out height: a pressed button is drawn at 97 % for a moment.
+        small: seen.filter(({ e }) => e.closest('.olv-area-search') && e.matches('button, input, select') && e.offsetHeight < 44).map(({ e }) => e.className),
       };
     });
     expect({ wide, small }).toEqual({ wide: [], small: [] });

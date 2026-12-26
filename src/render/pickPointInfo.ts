@@ -7,11 +7,17 @@
  * value the attribute-invalid flags mark as missing shows no row. The Viewer
  * supplies what only the view knows: the camera distance, the layer id and
  * whether the horizontal frame is in degrees.
+ *
+ * The Inspect click can also ask for the point's Extra Bytes fields, which the
+ * display load does not hold. The request reads nothing until it is run.
  */
 
-import type { PointCloud } from '../model/PointCloud';
-import type { DecodedChunk } from '../io/copc/copcChunkDecode';
+import { measuredTimeAt, type PointCloud } from '../model/PointCloud';
+import type { ChunkDecoder, DecodedChunk } from '../io/copc/copcChunkDecode';
+import type { PointFieldsAnswer, PointFieldsRequest } from '../io/lasScalarFields';
+import { loadPointFieldRead } from '../lazyChunks';
 import { makePointInfo, type PointInfo } from './pointInfo';
+import type { StreamingPointCloud } from './streaming/StreamingPointCloud';
 
 /** What the view adds to a static layer's pick. */
 export interface StaticPickContext {
@@ -53,7 +59,7 @@ export function staticPickInfo(cloud: PointCloud, index: number, ctx: StaticPick
     returnNumber: cloud.returnNumber ? cloud.returnNumber[index] : undefined,
     returnCount: cloud.returnCount ? cloud.returnCount[index] : undefined,
     pointSourceId: cloud.pointSourceId ? cloud.pointSourceId[index] : undefined,
-    gpsTime: cloud.gpsTime ? cloud.gpsTime[index] : undefined,
+    gpsTime: measuredTimeAt(cloud.gpsTime, cloud.attributeInvalid, index),
     normal: normals
       ? [normals[index * 3], normals[index * 3 + 1], normals[index * 3 + 2]]
       : undefined,
@@ -91,8 +97,50 @@ export function streamingPickInfo(
     returnNumber: decoded.returnNumber ? decoded.returnNumber[index] : undefined,
     returnCount: decoded.returnCount ? decoded.returnCount[index] : undefined,
     pointSourceId: decoded.pointSourceId ? decoded.pointSourceId[index] : undefined,
-    gpsTime: decoded.gpsTime ? decoded.gpsTime[index] : undefined,
+    gpsTime: measuredTimeAt(decoded.gpsTime, decoded.attributeInvalid, index),
     normal: nrm ? [nrm[index * 3], nrm[index * 3 + 1], nrm[index * 3 + 2]] : undefined,
     streamingRefining,
   });
+}
+
+/**
+ * A read of the Extra Bytes fields of point `index` of a static layer, or
+ * undefined when the layer is not a LAS or LAZ whose header declares fields.
+ */
+export function staticFieldsRequest(cloud: PointCloud, index: number, held: () => boolean): PointFieldsRequest | undefined {
+  if (cloud.sourceFormat !== 'las' && cloud.sourceFormat !== 'laz') return undefined;
+  const s = cloud.metadata?.spectral;
+  if (!s?.extraBytes || !(s.extraBytesFields?.length || s.extraBytesBlankFields)) return undefined;
+  return { held, read: async (signal) => (await loadPointFieldRead()).readStaticPointFields(cloud, index, signal) };
+}
+
+/** Shown and copied for a streamed file whose Extra Bytes record could not be read. */
+const FIELDS_NOT_DESCRIBED: PointFieldsAnswer = {
+  reason: 'Not read: no header record that describes the extra fields of this file could be read, so it is not known whether the file flags the intensity, colour or GPS time of this point as not measured.',
+};
+
+/**
+ * The same for a point of a streamed node. `session` gives the open stream and
+ * `nodes` the resident nodes, which name the picked chunk. Only a COPC file
+ * states where a node's records are stored and what fields they hold.
+ */
+export function streamingFieldsRequest(
+  session: () => { readonly cloud: { readonly kind: string }; readonly decoder: ChunkDecoder } | null | undefined,
+  nodes: Iterable<{ readonly decoded: DecodedChunk; readonly key: string }>,
+  hit: { readonly decoded: DecodedChunk; readonly index: number },
+): PointFieldsRequest | undefined {
+  const open = session();
+  if (open?.cloud.kind !== 'copc') return undefined;
+  const cloud = open.cloud as StreamingPointCloud;
+  const held = (): boolean => session()?.cloud === cloud;
+  if (cloud.recordsNotRead.includes('extra-bytes')) return { held, read: () => Promise.resolve(FIELDS_NOT_DESCRIBED) };
+  if (!cloud.extraBytesRecord?.length) return undefined;
+  let key: string | undefined;
+  for (const n of nodes) if (n.decoded === hit.decoded) { key = n.key; break; }
+  if (key === undefined) return undefined;
+  const id = key;
+  return {
+    held,
+    read: async (signal) => (await loadPointFieldRead()).readCopcPointFields(cloud, open.decoder, id, hit.decoded, hit.index, signal),
+  };
 }

@@ -32,7 +32,7 @@ function grid(): CheckpointGrid {
 const ORIGIN = { x: 500000, y: 4100000, z: 100 };
 const row = (id: string, x: number, y: number, z: number, usage: CheckpointRow['usage'] = 'independent', extra: Partial<CheckpointRow> = {}): CheckpointRow =>
   ({ line: 2, id, x, y, z, usage, usageText: usage ?? '', stratum: null, sigma: null, problem: null, ...extra });
-const CSV_HEAD = 'line,id,x,y,surveyed_z,usage,stratum,status,terrain_z,terrain_minus_survey,cell_height,eligible,in_accuracy,accuracy_status,within_tolerance';
+const CSV_HEAD = 'line,id,x,y,surveyed_z,usage,stratum,status,terrain_z,terrain_minus_survey,cell_height,eligible,in_accuracy,accuracy_status,within_tolerance,problem';
 const csvOf = (samples: readonly CheckpointSample[], tolerance: number | null, decimals: number): string =>
   checkpointResultsCsv(samples, summariseCheckpoints(samples, tolerance, 'standard-deviation'), decimals);
 
@@ -57,6 +57,10 @@ describe('checkpoint CSV', () => {
     expect(readCheckpointTable('x,y,z\n')).toHaveProperty('refusal');
     expect(readCheckpointTable('x;y\n1;2\n')).toHaveProperty('refusal');
     expect(readCheckpointTable('\n# only a comment\n')).toHaveProperty('refusal');
+  });
+
+  it('names the line when the first line holds only numbers', () => {
+    expect(readCheckpointTable('# survey 2026\n\n1.5,2.5,100.5\n2.5,3.5,101.5\n')).toEqual({ refusal: 'Line 3 holds numbers, not column names. Add a header row above it that names the columns.' });
   });
 
   it.each([
@@ -171,9 +175,9 @@ describe('checkpoints against the terrain grid', () => {
     // One returned independent checkpoint: under the minimum, so no figure and in_accuracy is no.
     expect(csvOf(samples, 0.5, 3).split('\n')).toEqual([
       CSV_HEAD,
-      '2,"a,1",500010.5,4100020.5,99.75,independent,,returned,100.000,0.250,measured,yes,no,insufficient,yes',
-      '2,gap,500012.5,4100021.5,100,independent,,nodata,,,,no,no,,',
-      '2,gcp,500010.5,4100020.5,99,control,,returned,100.000,1.000,measured,no,no,,no',
+      '2,"a,1",500010.5,4100020.5,99.75,independent,,returned,100.000,0.250,measured,yes,no,insufficient,yes,',
+      '2,gap,500012.5,4100021.5,100,independent,,nodata,,,,no,no,,,',
+      '2,gcp,500010.5,4100020.5,99,control,,returned,100.000,1.000,measured,no,no,,no,',
       '',
     ]);
   });
@@ -236,9 +240,9 @@ describe('checkpoint results CSV text cells', () => {
       row('a', 500010.5, 4100020.5, 100.12, null, { usageText: '=1+1' }),
     ], null);
     expect(csvOf(samples, null, 3).split('\n').slice(1, 4)).toEqual([
-      `2,"'=HYPERLINK(""http://x"")",500010.5,4100020.5,100.12,independent,"'+grass",returned,100.000,-0.120,measured,yes,no,insufficient,`,
-      `2,"'-1",500010.5,4100020.5,100.12,independent,"'@cover",returned,100.000,-0.120,measured,yes,no,insufficient,`,
-      '2,a,500010.5,4100020.5,100.12,not read: =1+1,,returned,100.000,-0.120,measured,no,no,,',
+      `2,"'=HYPERLINK(""http://x"")",500010.5,4100020.5,100.12,independent,"'+grass",returned,100.000,-0.120,measured,yes,no,insufficient,,`,
+      `2,"'-1",500010.5,4100020.5,100.12,independent,"'@cover",returned,100.000,-0.120,measured,yes,no,insufficient,,`,
+      '2,a,500010.5,4100020.5,100.12,not read: =1+1,,returned,100.000,-0.120,measured,no,no,,,',
     ]);
   });
 });
@@ -419,6 +423,9 @@ describe('the tolerance at its boundary', () => {
     [99, 99.151, 0.15, '-0.151', 'no'],
     [99, 99.125, 0.125, '-0.1250', 'yes'],
     [99, 99, 0.15, '0.000', 'yes'],
+    [99, 99.0004, 0.15, '0.000', 'yes'],
+    [99, 98.9996, 0.15, '0.000', 'yes'],
+    [99, 99.0004, 0.0001, '-0.00040', 'no'],
   ])('writes a difference that agrees with its flag: %d against %d, tolerance %d', (terrain, surveyed, tol, written, flag) => {
     const s = at(terrain, surveyed, tol);
     const cells = csvOf([s], tol, resultsCsvDecimals(tol)).split('\n')[1]!.split(',');
@@ -520,12 +527,12 @@ describe('figures over checkpoints on measured cells', () => {
     expect(sum.withinToleranceMeasured).toBeNull();
   });
 
-  it('keeps the 15 results CSV columns and writes the cell of each row', () => {
+  it('keeps the 16 results CSV columns and writes the cell of each row', () => {
     const samples = sampleCheckpoints(grid(), ORIGIN, split(1, 1), 0.15);
     expect(csvOf(samples, 0.15, 3).split('\n')).toEqual([
       CSV_HEAD,
-      '2,m0,500010.5,4100020.5,99.9,independent,,returned,100.000,0.100,measured,yes,no,insufficient,yes',
-      '2,i0,500013.5,4100022.5,121,independent,,returned,123.000,2.000,interpolated,yes,no,insufficient,no',
+      '2,m0,500010.5,4100020.5,99.9,independent,,returned,100.000,0.100,measured,yes,no,insufficient,yes,',
+      '2,i0,500013.5,4100022.5,121,independent,,returned,123.000,2.000,interpolated,yes,no,insufficient,no,',
       '',
     ]);
   });
@@ -548,7 +555,7 @@ describe('one comparison and its sets of rows', () => {
   it('writes the fixed results CSV bytes for that file', () => {
     const c = compare(fixtureRows());
     const csv = checkpointResultsCsv(c.samples, c.summary, resultsCsvDecimals(0.15));
-    expect(createHash('sha256').update(csv).digest('hex')).toBe('d4d7a92492acdfc3810377a194dfbbfaaebcf8cbd77a3bad848f82d8d0a4f317');
+    expect(createHash('sha256').update(csv).digest('hex')).toBe('15908bc122de4dbf3a6255ea595759122194cc308b52fea9b70fe04343025084');
   });
 
   it('cannot be changed after it is made', () => {

@@ -7,7 +7,8 @@
 import { createHash } from 'node:crypto';
 import { describe, it, expect, vi } from 'vitest';
 import { PointCloud } from '../src/model/PointCloud';
-import { rememberCloudFile } from '../src/io/sourceFiles';
+import { cloudFileOf, rememberCloudFile } from '../src/io/sourceFiles';
+import { memoryCopyOf, rememberMemoryCopy } from '../src/app/memoryCopies';
 import { makeClipBox, type ClipBox } from '../src/render/clip/clipBox';
 import { resolvedFromCrsInfo, type ResolvedCrs } from '../src/geo/CoordinateTypes';
 import type { CrsInfo } from '../src/io/crs';
@@ -76,6 +77,22 @@ const rows = (text: string, format: ExportFormat): number[][] => {
 };
 
 describe('quick point export request', () => {
+  it('records that an editable copy was exported once a file holds all its points, and not for a clipped one', async () => {
+    const { cloud } = row('survey-clip.las', 10, [500000, 4000000, 100], 'copy');
+    rememberMemoryCopy(cloudFileOf(cloud)!, 'survey.copc.laz', []);
+    const { state, deps } = liveApp(cloud, UTM);
+    const write = async (): Promise<boolean> => {
+      const { io, release } = heldIo();
+      release();
+      await runPointExport('xyz', deps, io);
+      return memoryCopyOf(cloud)!.exported;
+    };
+    state.clip = clipX(500000, 500004);
+    expect(await write()).toBe(false);
+    state.clip = null;
+    expect(await write()).toBe(true);
+  });
+
   it('captures the clip at the click and writes the same points the conversion scope step keeps', async () => {
     const a = row('a.las', 10, [500000, 4000000, 100], 'scan-a');
     for (const format of ['xyz', 'ply', 'obj', 'csv'] as const) {

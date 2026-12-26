@@ -510,7 +510,9 @@ function legendSources(record: ProfileProvenance | null | undefined): DerivedSur
     .map((s) => ({
       label: s.displayName !== '' ? s.displayName : s.layerId,
       classification: s.classification,
-      read: s.streaming
+      read: record.fileRead
+        ? ('file-corridor' as const)
+        : s.streaming
         ? ('streaming-resident' as const)
         : s.truncation != null
           ? ('static-truncated' as const)
@@ -1680,6 +1682,8 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
           : describeProfileProvenance(record, reduction),
       remark: reduction
         ? describeSampleCaveat(reduction)
+        : record?.fileRead
+        ? 'The counts say what was read, not how accurate the points are.'
         : 'A resident snapshot may refine as more of the source streams in.',
       limit: record == null || residentOnly || reduction != null,
     },
@@ -2084,10 +2088,10 @@ function renderMethodSheet(
         s.layerId,
         s.displayName !== '' ? s.displayName : '-',
         profileClassificationWord(s.classification),
-        s.streaming ? 'streaming' : 'static',
+        input.record!.fileRead ? 'file' : s.streaming ? 'streaming' : 'static',
         formatCount(s.acceptedCount),
         s.contributed ? 'yes' : 'no',
-        residencyWord(s),
+        residencyWord(s, input.record!),
       ];
       cells.forEach((cell, i) => {
         const c = cols[i];
@@ -2096,7 +2100,7 @@ function renderMethodSheet(
       y -= 13;
     }
     y -= 5;
-    para(`Total accepted returns: ${formatCount(input.record.acceptedCount)}.`, T_PARA, INK_SOFT);
+    para(`Returns used by the stations: ${formatCount(input.record.acceptedCount)}. Returns past the line ends and in excluded classes are not counted.`, T_PARA, INK_SOFT);
 
     heading('Read scope');
     // The scope sentence is the provenance general note, on this sheet and on

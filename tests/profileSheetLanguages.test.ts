@@ -92,6 +92,7 @@ const STATES: Record<string, object> = {
   noSources: { provenance: { ...prov(), sources: [], scope: 'empty', complete: null } },
   noneUsed: { provenance: { ...prov(), sources: prov().sources.map((x) => ({ ...x, acceptedCount: 0, contributed: false })), acceptedCount: 0, scope: 'empty', complete: null } },
   resident: { provenance: prov({ streaming: true, scope: 'resident-snapshot', complete: false, residentOnly: true }), residentOnly: true },
+  fileRead: { provenance: { ...prov({ streaming: true, scope: 'file-corridor', complete: true, cls: ['producer'] }), fileRead: { readAt: '2026-01-02T03:04:05.000Z', sourceName: 'scan-0.copc.laz', nodes: 12, tested: 54321, inCorridor: 1236, withheld: 2 } }, withheld: { sourcePoints: 1236, analysedPoints: 1234, withheldExcluded: 2 } },
   residentUnknown: { provenance: prov({ streaming: true, scope: 'resident-snapshot', complete: null, residentOnly: true, cls: ['producer', 'producer'] }), withheld: { sourcePoints: 10, analysedPoints: 10, withheldExcluded: 'unknown' } },
   mixedRead: { provenance: { ...prov({ scope: 'mixed-full-and-resident', complete: false, cls: ['producer', 'producer'] }), sources: [prov().sources[0], { ...prov({ streaming: true }).sources[0], layerId: 's' }] } },
   truncated: { provenance: prov({ trunc: true, cls: ['producer', 'producer'] }), withheld: { sourcePoints: 10, analysedPoints: 10, withheldExcluded: 'unknown' } },
@@ -168,6 +169,17 @@ function noOverlap(ts: readonly Drawn[]): void {
   }
   expect(hits).toEqual([]);
 }
+
+describe('the total under the sources', () => {
+  it('names what it counts and what it leaves out, in every language', async () => {
+    for (const locale of LOCALES) {
+      const { ts } = await drawn(base({ locale }));
+      const line = ts.map((t) => t.text).find((t) => /^\S.*: 1.?234\. \S.*\.$/.test(t));
+      expect(line, locale.lang).toBeDefined();
+      if (locale.lang === 'en') expect(line).toBe('Returns used by the stations: 1,234. Returns past the line ends and in excluded classes are not counted.');
+    }
+  }, 60_000);
+});
 
 describe('the profile set in every export language', () => {
   for (const locale of FOREIGN) {

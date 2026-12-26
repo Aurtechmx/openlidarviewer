@@ -43,10 +43,7 @@
 
 import { parseLasHeaderFields } from '../lasHeader';
 import { getLazPerf } from '../loadLas';
-import {
-  validateDeclaredPointCount,
-  compressedBytesPerPointFloor,
-} from '../validateCount';
+import { assertLazPointCount } from '../heavy/lazChunkTable';
 import {
   HeavyByteBudgetError,
   MAX_DECODE_PEAK_BYTES,
@@ -104,6 +101,7 @@ export interface TileDecodeContext {
   readonly pdrf: number;
   readonly recordLength: number;
   readonly pointCount: number;
+  readonly offsetToPointData: number;
   readonly scale: readonly [number, number, number];
   readonly offset: readonly [number, number, number];
   readonly extended: boolean;
@@ -165,6 +163,7 @@ export function buildContext(buffer: ArrayBuffer): TileDecodeContext {
     pdrf,
     recordLength: header.pointDataRecordLength,
     pointCount: header.pointCount,
+    offsetToPointData: header.offsetToPointData,
     scale: header.scale,
     offset: header.offset,
     extended,
@@ -192,9 +191,8 @@ export function buildContext(buffer: ArrayBuffer): TileDecodeContext {
  * Throws:
  *   • If the buffer isn't a LASF-signed file.
  *   • If the LAS point data record format isn't one of {0, 1, 2, 3, 6, 7, 8}.
- *   • If the per-tile header declares more points than the tile bytes
- *     could plausibly hold (typed malformed-file LoadError — blocks a
- *     hostile remote tile from forcing a giant allocation below).
+ *   • If the per-tile header declares more points than the tile's chunks
+ *     hold (typed malformed-file LoadError, before any allocation below).
  *   • If the laz-perf WASM fails to instantiate (network / sandbox issue).
  *
  * Resolves with a `DecodedChunk` shaped exactly like the COPC pipeline
@@ -240,21 +238,18 @@ export function decodeEptLaszipTileWith(
   pointSemantics = false,
 ): DecodedChunk {
   const ctx = buildContext(buffer);
-  // Bound the per-tile declared count by the tile's own bytes BEFORE the
-  // seven typed-array allocations below. EPT tiles arrive from remote
-  // URLs, and the floor comes from the record length, so this only trips
-  // on a header lying by orders of magnitude.
-  const n = validateDeclaredPointCount(
-    ctx.pointCount,
-    buffer.byteLength,
-    compressedBytesPerPointFloor(ctx.recordLength),
+  // Bound the per-tile declared count by the tile's own chunk table BEFORE the
+  // seven typed-array allocations below: EPT tiles arrive from remote URLs.
+  const n = ctx.pointCount;
+  const table = assertLazPointCount(
+    buffer,
+    { pointCount: n, offsetToPointData: ctx.offsetToPointData, pointFormat: ctx.pdrf, pointDataRecordLength: ctx.recordLength },
     'EPT laszip tile',
   );
-  // The count guard above only bounds the declared count by the tile's own
-  // compressed bytes, and at the loose LAZ ratio floor a large-but-honest tile
-  // can still pass with a point count whose decoded channels — positions,
+  // Chunks of a regular surface hold many points in few bytes, so an honest
+  // tile can still pass with a point count whose decoded channels (positions,
   // intensity, classification, returns, source id, GPS time, and both RGB
-  // buffers — stage far more transient memory than the compressed payload. Bound
+  // buffers) stage far more transient memory than the compressed payload. Bound
   // the SUMMED peak (compressed span held in the WASM heap + every decoded
   // channel) against the shared heavy-path ceiling BEFORE the seven typed-array
   // allocations below, so an over-budget tile is refused rather than allocated.
@@ -333,6 +328,8 @@ export function decodeEptLaszipTileWith(
 
   try {
     lazPerf.HEAPU8.set(fileBytes, filePtr);
+    // laz-perf looks for the chunk table offset in front of the chunks only.
+    if (table) new DataView(lazPerf.HEAPU8.buffer).setBigInt64(filePtr + ctx.offsetToPointData, BigInt(table.offset), true);
     reader.open(filePtr, fileBytes.byteLength);
     pointPtr = lazPerf._malloc(reader.getPointLength());
     let heap = new DataView(lazPerf.HEAPU8.buffer);

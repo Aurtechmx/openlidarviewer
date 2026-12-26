@@ -51,6 +51,7 @@
  * substituted in a Node test.
  */
 
+import { describeFileRead, type ProfileFileRead } from '../../science/profileFileRead';
 import { cssColor, sheetTokens, type SheetStyle } from '../../export/sheetKit/tokens';
 import {
   ProfileSectionRenderer,
@@ -226,6 +227,8 @@ export interface ProfileSectionImageRequest {
    * is captioned under the counts. Absent for a whole cloud.
    */
   readonly sampleBasis?: { readonly basis: string; readonly caveat: string } | null;
+  /** The read of the file the returns came from. Its sentence is the header's read line. */
+  readonly fileRead?: ProfileFileRead | null;
 }
 
 /** What was composed, and what the image now claims. */
@@ -634,10 +637,10 @@ export function composeProfileSectionImage(
   drawAxes(ctx, ink, axes, plot, theme);
 
   // ── Header ────────────────────────────────────────────────────────────────
-  const scopeLine = request.sampleBasis?.basis ?? describeSectionScope(request.scope, request.streamingComplete);
+  const scopeLine = request.fileRead ? describeFileRead(request.fileRead) : request.sampleBasis?.basis ?? describeSectionScope(request.scope, request.streamingComplete);
   ink.write(request.name, PAD, PAD, TITLE_SIZE, theme.text, 'left', 'top');
   ink.write(
-    `Source read: ${scopeLine}`,
+    request.fileRead ? scopeLine : `Source read: ${scopeLine}`,
     PAD,
     PAD + TITLE_SIZE + 6,
     BODY_SIZE,

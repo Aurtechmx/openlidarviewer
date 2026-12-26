@@ -21,7 +21,7 @@
  *     two paths, out of its own slot, so it never replaces work this page
  *     holds.
  */
-import { plural, openScanOf, placeHeldViews, restoreHeldSessionWork, restoreHeldViews, restoredSentence, PAGE_HELD_WORK, type HeldWorkSlot, type OpenScan, type SessionIoDeps, type SessionModule } from './sessionIo';
+import { layerFirst, offerHeldColours, plural, openScanOf, placeHeldViews, restoreHeldSessionWork, restoreHeldViews, restoredSentence, PAGE_HELD_WORK, type HeldWorkSlot, type OpenScan, type SessionIoDeps, type SessionModule } from './sessionIo';
 import { scanFactsFromStreaming, type StreamingScanSource } from './sessionScanFacts';
 import { askForSessionRestore, heldSessionWork, holdSessionWork, sessionRestoreOvertaken, sessionRestoreSince } from './pendingSessionRestore';
 import { heldWorkFromSession, heldWorkToJson } from './heldWorkDoc';
@@ -108,6 +108,7 @@ export function streamRecordsFor(
  * were placed; the rest stay held.
  */
 export async function restoreHeldWorkOntoStream(deps: SessionIoDeps, slot: HeldWorkSlot = PAGE_HELD_WORK): Promise<number> {
+  if (slot === PAGE_HELD_WORK) await offerHeldColours(deps, null);
   const held = slot.get();
   const identity = deps.sourceIdentity;
   // With no way to ask about the source, nothing is placed on a stream.
@@ -145,7 +146,7 @@ export async function restoreHeldWorkOntoStream(deps: SessionIoDeps, slot: HeldW
     const { owner: _owner, ...rest } = shiftAnnotation(a, shiftOf(a));
     return rest;
   });
-  const live = beside && held.views?.some((v) => v.view.clipLayerId) ? deps.liveLayers?.() ?? [] : [];
+  const live = beside && held.views?.some((v) => v.view.clipLayerId) ? layerFirst(deps.liveLayers?.() ?? [], deps.getActiveLayerId()) : [];
   const mapping = live.length > 0 ? (await loadSessionOwnership()).mapSessionLayers({ projectOrigin: held.projectOrigin, layers: held.layers }, live) : null;
   if (!current()) return 0;
   const scanOf = (id: string): OpenScan | null => (recordOf(id) ? { origin, scan: openStreamScan(viewer.streamingCloud) ?? undefined } : openScanOf(deps, held, mapping, id));
@@ -205,7 +206,7 @@ async function targetsOf(held: HeldSessionWork, deps: SessionIoDeps): Promise<Ar
   await deps.viewerReady;
   const viewer = deps.getViewer();
   const out: Array<string | typeof STREAM> = [];
-  const live = deps.liveLayers?.() ?? [];
+  const live = layerFirst(deps.liveLayers?.() ?? [], deps.getActiveLayerId());
   if (live.length > 0) {
     const own = await loadSessionOwnership();
     const mapping = own.mapSessionLayers({ projectOrigin: held.projectOrigin, layers: held.layers }, live);

@@ -113,6 +113,18 @@ describe('the ground comparison of a streamed COPC scan', () => {
     await expect(r.compare()).rejects.toThrow(/not every return around this line could be read from the file \(node .* could not be read: HTTP 503\)\.$/);
   });
 
+  it('refuses when the list of nodes is not whole, with the cause and what settles it', { timeout: 60_000 }, async () => {
+    const r = await rig();
+    const gap = vi.spyOn(r.cloud.octree, 'indexGap');
+    const said = async (cause: 'loading' | 'unread' | 'fault'): Promise<string> => {
+      gap.mockReturnValue({ cause, error: 'reason.' });
+      return r.compare().then(() => '', (e: Error) => e.message);
+    };
+    expect(await said('loading')).toMatch(/the file \(the list of nodes in this file is still loading\)\. Try again when it has finished\.$/);
+    expect(await said('unread')).toMatch(/could not be loaded: reason\)\. Use Retry missing tiles in the streaming panel, then try again\.$/);
+    expect(await said('fault')).toMatch(/contradicts itself: reason\)\.$/);
+  });
+
   it('is bounded, cancellable, and says when the file has no ground here', { timeout: 60_000 }, async () => {
     const r = await rig();
     await expect(r.compare({ maxReturns: 50 })).rejects.toThrow(GROUND_COMPARE_REASONS.long);

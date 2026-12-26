@@ -50,7 +50,6 @@ export interface ImplicitTiling {
 }
 
 const PLACEHOLDER = /\{(level|x|y|z)\}/g;
-const ANY_PLACEHOLDER = /\{[^}]*\}/;
 
 /**
  * Validate one `implicitTiling` object.
@@ -159,11 +158,12 @@ export function substituteTemplateUri(
         return String(coord.z as number);
     }
   });
-  const leftover = ANY_PLACEHOLDER.exec(out);
-  if (leftover) {
+  const open = out.indexOf('{');
+  const close = open < 0 ? -1 : out.indexOf('}', open);
+  if (close >= 0) {
     throw new Error(
       `3D Tiles: the implicit template URI "${template}" carries the placeholder ` +
-        `"${leftover[0]}", which this reader does not substitute.`,
+        `"${out.slice(open, close + 1)}", which this reader does not substitute.`,
     );
   }
   return out;

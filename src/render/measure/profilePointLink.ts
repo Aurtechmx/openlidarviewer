@@ -35,15 +35,15 @@ import { classificationLabel } from '../pointInfo';
 import { formatStation } from './profileSummary';
 import { profileSectionHas } from './profileSectionBuilder';
 
-import type { ProfileReturnsSource } from './profileReturnsCsv';
+import type { ClassificationProvenance, ProfileReturnsSource } from './profileReturnsCsv';
 import type { ProfileSectionPoints } from './profileSectionBuilder';
-import type { ProfileSectionSourceRef } from './profileSectionSeam';
+import type { ProfileReadKind, ProfileSectionSourceRef } from './profileSectionSeam';
 import type { ProfileClassFormats } from './profileColour';
 import type { UnitSystem } from './types';
 import type { FootKind } from './format';
 
 /** What one section slot was read from. Mirrors `ProfileSectionSourceRef`. */
-export type ProfileSourceKind = 'static' | 'resident';
+export type ProfileSourceKind = ProfileReadKind;
 
 /**
  * The stable route from one section return back to the scene.
@@ -58,9 +58,9 @@ export interface ProfileReturnIdentity {
   /** The builder slot this return was pushed under. */
   readonly slot: number;
   readonly kind: ProfileSourceKind;
-  /** Layer id for a static source; octree node key for a resident one. */
+  /** Layer id for a static source; octree node key for the others. */
   readonly sourceId: string;
-  /** The point's index in its OWN source, not in the section. */
+  /** The point's index in its OWN source, not in the section. Of a file read, among the returns kept from the node. */
   readonly pointIndex: number;
 }
 
@@ -167,11 +167,15 @@ export function profileLinkStatusText(state: ProfileLinkState): string {
  * `readXYZ` is the SAME locator the 3D marker uses, so the card's world
  * coordinates are read from the scene as it is now: an evicted node's rows go
  * unknown rather than showing the position it used to be at.
+ *
+ * `classOf` names where a static layer's class codes came from. A streamed
+ * node's codes are the ones its file holds, as in the returns export.
  */
 export function profileDetailSources(
   sources: readonly ProfileSectionSourceRef[],
   locate?: ProfileReturnLocator,
   streamingSourceId?: string,
+  classOf?: (layerId: string) => ClassificationProvenance,
 ): ProfileReturnsSource[] {
   // A resident node belongs to the streamed scan: the scan is the layer, and
   // the node key is a row of its own, as the returns export writes them.
@@ -185,16 +189,24 @@ export function profileDetailSources(
           ) === 'linked'
       : undefined;
     const format = s.pointFormat !== undefined ? { pointFormat: s.pointFormat } : {};
-    return s.kind === 'resident'
+    return s.kind !== 'static'
       ? {
           slot: s.slot,
           layerId: streamId,
           layerName: streamId.replace(/^streaming:/, ''),
           streamingNodeKey: s.id,
+          classificationSource: 'source',
           ...format,
           ...(readXYZ ? { readXYZ } : {}),
         }
-      : { slot: s.slot, layerId: s.id, layerName: s.name ?? s.id, ...format, ...(readXYZ ? { readXYZ } : {}) };
+      : {
+          slot: s.slot,
+          layerId: s.id,
+          layerName: s.name ?? s.id,
+          ...(classOf ? { classificationSource: classOf(s.id) } : {}),
+          ...format,
+          ...(readXYZ ? { readXYZ } : {}),
+        };
   });
 }
 

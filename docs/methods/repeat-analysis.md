@@ -57,12 +57,14 @@ Checkpoints are read from a CSV table with a header row. A LandXML file is refus
 | --- | --- |
 | Read | read status, nodes needed, nodes read, parts not read |
 | Points | points selected, points sent to the estimator, margin points, Withheld points left out, points offered to the ground filter, edge tolerance, digests of the positions, classes and inside flags |
-| Grid | dimensions, origin, extent, spacing |
+| Grid | the rules for selection, order, grid origin, margin and height tolerance; dimensions, origin, extent, spacing |
 | Reference | coordinate system, EPSG codes, vertical datum, horizontal unit, height unit |
 | Scan file | points in the file, whether the area reaches past the scan |
 | Result | accepted ground returns, measured cells, filled cells, digest of the support mask, digest of the heights |
 
-These parts of a receipt are copied and not checked: the names of the area, the scan file and the software, the note beside a missing file hash, and the digest and vertex count of a boundary file. The receipt states no density, accuracy or quality figure, so the checks cover none; the Analyse panel works them out again from the receipt's settings.
+Check a receipt and the terrain replay of a review package use the same list, without the reference group; the package replay has no scan, so it leaves out the read and scan file groups and the points selected, Withheld points and edge tolerance. When the rules differ, only the rules that differ are named, with both values.
+
+These parts of a receipt are copied and not checked: the names of the area, the scan file and the software, the note beside a missing file hash, and the digest and vertex count of a boundary file. The height range of a clip box is taken from the receipt, and is checked only through the points it selects. The result names those that apply. The receipt states no density, accuracy or quality figure, so the checks cover none; the Analyse panel works them out again from the receipt's settings.
 
 A step that differs, is refused, fails or is cancelled stops every step after it. The repeated terrain is then discarded. So is a finished run when a file, a column or a setting changes, when the dialog closes, and when the scan is closed, replaced, joined by another scan or given another coordinate system.
 

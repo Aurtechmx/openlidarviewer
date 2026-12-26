@@ -12,6 +12,7 @@
  */
 
 import { EPSG_DATASET_VERSION, GEOGRAPHIC_EPSG_RANGES, GEOGRAPHIC_GRAD_EPSG_RANGES } from './geographicEpsgCodes';
+import { GRID_SHIFTS, type GridShift } from '../geo/datumToWgs84';
 import {
   COMPOUND_EPSG_RANGES,
   ENGINEERING_EPSG_RANGES,
@@ -282,17 +283,25 @@ const WGS84_COINCIDENT: ReadonlySet<DatumFamily> = new Set([
 
 /**
  * The three degenerate datum-shift classes our proj4 definitions cannot model
- * faithfully. `null` means the pair is clean (same family, a pure projection
+ * faithfully, and the grids whose definition carries one published shift for
+ * every point (`grid-shift`, {@link GRID_SHIFTS}). `null` means the pair is clean (same family, a pure projection
  * change, or a conventionally-coincident cluster pair) OR unresolvable. This is
  * the SINGLE classification both {@link datumShiftCaveat} (the human warning) and
  * {@link datumShiftAccuracyMetres} (the machine-readable magnitude) read, so the
  * two can never disagree about which pairs are degenerate.
  */
-type DatumShiftClass = 'nad27-legless' | 'gda94-gda2020-identity' | 'nad83-wgs84-identity';
+type DatumShiftClass = 'nad27-legless' | 'gda94-gda2020-identity' | 'nad83-wgs84-identity' | 'grid-shift';
+
+/** The published shifts a transform between the two codes applies. */
+function gridShiftsBetween(srcEpsg: number, dstEpsg: number): GridShift[] {
+  if (srcEpsg === dstEpsg) return [];
+  return [srcEpsg, dstEpsg].filter((c) => Object.hasOwn(GRID_SHIFTS, c)).map((c) => GRID_SHIFTS[c]!);
+}
 
 function classifyDatumShift(srcEpsg: number, dstEpsg: number): DatumShiftClass | null {
   const a = epsgDatumFamily(srcEpsg);
   const b = epsgDatumFamily(dstEpsg);
+  if (gridShiftsBetween(srcEpsg, dstEpsg).length > 0) return 'grid-shift';
   if (a == null || b == null || a === b) return null;
   if (a === 'NAD27' || b === 'NAD27') return 'nad27-legless';
   if ((a === 'GDA94' && b === 'GDA2020') || (a === 'GDA2020' && b === 'GDA94')) {
@@ -330,6 +339,11 @@ export function datumShiftCaveat(srcEpsg: number, dstEpsg: number): string | nul
         '(0.9 to 1.6 m for NAD83(2011) against WGS 84 in the conterminous United States in 2026); ' +
         'no NAD83 to WGS 84 transformation was applied'
       );
+    case 'grid-shift':
+      return gridShiftsBetween(srcEpsg, dstEpsg)
+        .map((g) => `the ${g.datum} datum leg is ${g.name} (EPSG:${g.epsg}), a ${g.method} with a published accuracy of `
+          + `${g.accuracyMetres} m in ${g.areaName}; elsewhere its accuracy is not known`)
+        .join(', and ');
     default:
       return null;
   }
@@ -347,6 +361,8 @@ export function datumShiftCaveat(srcEpsg: number, dstEpsg: number): string | nul
  *   - GDA94 ↔ GDA2020: 1.8 m — the plate-motion difference the identity omits.
  *   - NAD83 ↔ the WGS84-coincident cluster: 2 m — the conservative top of the
  *     "≈ 1–2 m" offset.
+ *   - A grid with a published shift: that shift's published accuracy, or the
+ *     sum of both when each side has one. It holds in the shift's own area.
  *
  * Returns `null` when there is NO cross-datum leg to characterise (a same-family
  * projection change, a conventionally-coincident cluster pair, or an
@@ -361,6 +377,8 @@ export function datumShiftAccuracyMetres(srcEpsg: number, dstEpsg: number): numb
       return 1.8;
     case 'nad83-wgs84-identity':
       return 2;
+    case 'grid-shift':
+      return gridShiftsBetween(srcEpsg, dstEpsg).reduce((sum, g) => sum + g.accuracyMetres, 0);
     default:
       return null;
   }

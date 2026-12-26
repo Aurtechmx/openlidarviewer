@@ -73,5 +73,9 @@ export function coarserFloat32Step(
   if (!a || !b) return a ?? b;
   const step: [number, number, number] = [Math.max(a.step[0], b.step[0]), Math.max(a.step[1], b.step[1]), Math.max(a.step[2], b.step[2])];
   const { zero } = a;
-  return zero && b.zero && zero.every((v, i) => v === b.zero![i]) ? { step, zero } : { step };
+  // A record counts as stated by the file when the statement is what sets its coarsest axis.
+  const top = Math.max(...step);
+  const stated = Math.max(...a.step) === top && Math.max(...b.step) === top ? a.stated && b.stated : Math.max(...a.step) === top ? a.stated : b.stated;
+  const how = stated ? { stated } : {};
+  return zero && b.zero && zero.every((v, i) => v === b.zero![i]) ? { step, zero, ...how } : { step, ...how };
 }

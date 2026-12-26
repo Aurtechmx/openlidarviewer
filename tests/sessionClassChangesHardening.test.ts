@@ -259,6 +259,23 @@ describe('one file open twice', () => {
     expect([...v.getCloud('v1')!.classification!]).toEqual(FILE_CODES(100));
   });
 
+  it('takes the copy the other work of its layer went on, unless that one has class changes of its own', () => {
+    const block = saved(lasso);
+    const open = () => scene(cloud('a.las', 100, { sha: SHA_A }), cloud('a.las', 100, { sha: SHA_A }));
+    const v = open();
+    expect(restore(v, block, { placedOn: () => 'v1' })).toMatch(/Class changes restored on a\.las/);
+    expect([...v.getCloud('v1')!.classification!.slice(10, 40)].every((x) => x === 6)).toBe(true);
+    expect([...v.getCloud('v0')!.classification!]).toEqual(FILE_CODES(100));
+    const w = open();
+    w.editClassification('v1', (buf) => buf.fill(9, 0, 5));
+    restore(w, block, { placedOn: () => 'v1' });
+    expect([...w.getCloud('v0')!.classification!.slice(10, 40)].every((x) => x === 6)).toBe(true);
+    // Another file at that id takes nothing.
+    const x = scene(cloud('a.las', 100, { sha: SHA_A }), cloud('b.las', 100, { sha: 'b2'.repeat(32) }));
+    restore(x, block, { placedOn: () => 'v1' });
+    expect([...x.getCloud('v1')!.classification!]).toEqual(FILE_CODES(100));
+  });
+
   it('skips a copy that already has class changes of its own for one that has none', () => {
     const block = saved(lasso);
     const v = scene(cloud('a.las', 100, { sha: SHA_A }), cloud('a.las', 100, { sha: SHA_A }));

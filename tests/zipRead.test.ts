@@ -123,6 +123,16 @@ describe('readZipDirectory', () => {
     expect(dir.map((e) => e.name)).toEqual(['views/a.png']);
   });
 
+  it('skips a deflated directory entry, whose empty stream takes 2 bytes', async () => {
+    const empty = await deflateRaw(new Uint8Array(0));
+    expect(empty).toHaveLength(2);
+    const file = { name: 'views/a.png', data: enc('x'), crc: crc32(enc('x')) };
+    const dir = await readZipDirectory(blobOf(rawZip([{ name: 'views/', data: empty, method: 8, size: 0 }, file])));
+    expect(dir.map((e) => e.name)).toEqual(['views/a.png']);
+    // A name that ends in a slash and holds data is not a directory entry.
+    expect(await codeOf(readZipDirectory(blobOf(rawZip([{ name: 'views/', data: enc('data') }, file]))))).toBe('name');
+  });
+
   it('refuses a file that is not a ZIP', async () => {
     expect(await codeOf(readZipDirectory(blobOf(enc('not a zip at all, just text'))))).toBe('not-zip');
   });

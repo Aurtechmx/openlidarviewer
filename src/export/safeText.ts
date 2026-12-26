@@ -37,8 +37,12 @@ const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[1-9\u00b9\u00b2\u00b3]|lpt[1-9\u00
  */
 export const MAX_ENTRY_NAME_BYTES = 200;
 
-/** Dots and spaces Windows drops from the end of a name. */
-const TRAILING = /[. ]+$/;
+/** `name` without the dots and spaces Windows drops from its end. */
+function withoutTrailing(name: string): string {
+  let end = name.length;
+  while (name[end - 1] === '.' || name[end - 1] === ' ') end--;
+  return name.slice(0, end);
+}
 
 const utf8Length = (s: string): number => new TextEncoder().encode(s).length;
 
@@ -142,11 +146,11 @@ export function safeEntryName(name: string, fallback = 'file'): string {
   // Nothing but dots and spaces names no file.
   if (/^[. ]*$/.test(leaf)) return fallback;
   // A leading dot makes a hidden file in a ZIP or a download.
-  leaf = leaf.replace(/^\.+/, '_').replace(TRAILING, '');
+  leaf = withoutTrailing(leaf.replace(/^\.+/, '_'));
   if (WINDOWS_DEVICE.test(leaf)) leaf = `_${leaf}`;
   // Cutting can leave a dot or space at the end; trim again so the result is
   // stable when passed through this function a second time.
-  leaf = capBytes(leaf).replace(TRAILING, '');
+  leaf = withoutTrailing(capBytes(leaf));
   return leaf.length === 0 ? fallback : leaf;
 }
 

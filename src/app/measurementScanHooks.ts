@@ -15,7 +15,8 @@
 
 import { pointBasisLine } from '../export/exportSummary';
 import { classesEdited, pointBasisOfCloud, type PointBasisCloud } from '../export/exportProvenanceLines';
-import { classesChangedInApp } from '../export/fullResClassGuard';
+import { classesChangedInApp, type ClassOriginFacts } from '../export/fullResClassGuard';
+import { streamedClassFacts, type OlvClassOrigin } from '../io/olvDeclaration';
 import { streamFullyLoaded } from '../intelligence/scanStory';
 
 /** The active scan's point basis and class-edit state. */
@@ -26,7 +27,7 @@ export interface ActiveScanBasis {
   readonly classOriginUnknown?: boolean;
   /** Codes read from a file that says they were edited by hand. */
   readonly classesEditedEarlier?: boolean;
-  /** 'derived' when the viewer's heuristic classifier wrote the codes; unset otherwise. */
+  /** 'derived' when the viewer's heuristic classifier wrote the codes, 'cleared' when they were cleared; unset otherwise. */
   readonly classificationProvenance?: string;
   /** `methodRegistry` id@version of the classifier behind derived codes. */
   readonly derivedMethod?: string;
@@ -41,6 +42,8 @@ interface SourceCounts {
   readonly declaredPointCount?: number;
   readonly classificationProvenance?: string;
   readonly classMark?: { readonly edited?: boolean; readonly originUnknown?: boolean; readonly method?: string; readonly filled?: boolean };
+  /** A stream's class origin, as its file declares it (`StreamingSource.classOrigin`). */
+  readonly classOrigin?: OlvClassOrigin | null;
   /** Hand edits still applied, from the class edit history (`PointCloud.classHandEdits`). */
   readonly classHandEdits?: boolean;
   readonly loadStride?: number;
@@ -72,8 +75,8 @@ function basisLine(c: SourceCounts, streamed: boolean): string | null {
  * The basis of the scan the export frame names, or null when the frame has no
  * source. A loaded cloud's source codes count as edited only while hand edits
  * are still applied (its class edit history); cleared or derived codes always
- * do. A streaming snapshot carries no class provenance, so its codes count as
- * the source's unless the edit epoch moved.
+ * do. A streaming snapshot's codes arose as its file declares, by the rules of
+ * a whole-file load.
  */
 export function activeScanBasisOf(
   source: { readonly key: object; readonly streamed: boolean } | undefined,
@@ -83,19 +86,21 @@ export function activeScanBasisOf(
   const c = source.key as SourceCounts;
   const pointBasis = basisLine(c, source.streamed);
   if (pointBasis === null) return null;
-  const provenance = c.classificationProvenance ?? 'source';
-  const originUnknown = provenance === 'source' && c.classMark?.originUnknown === true;
+  const k: ClassOriginFacts & Pick<SourceCounts, 'classMark'> = source.streamed ? streamedClassFacts(c.classOrigin) : c;
+  const provenance = k.classificationProvenance ?? 'source';
+  const originUnknown = provenance === 'source' && k.classMark?.originUnknown === true;
   return {
     pointBasis,
-    classesEdited: c.classificationProvenance === undefined ? classesEdited({ provenance, editEpoch }) : classesChangedInApp(c),
+    classesEdited: k.classificationProvenance === undefined ? classesEdited({ provenance, editEpoch }) : classesChangedInApp(k),
     ...(originUnknown ? { classOriginUnknown: true } : {}),
-    ...(c.classMark?.edited === true ? { classesEditedEarlier: true } : {}),
+    ...(k.classMark?.edited === true ? { classesEditedEarlier: true } : {}),
     // Derived codes carry the heuristic method and fill mark so the CSV
     // sidecar can give the same warning the point-cloud exports give.
+    ...(provenance === 'cleared' ? { classificationProvenance: provenance } : {}),
     ...(provenance === 'derived' ? {
       classificationProvenance: provenance,
-      ...(c.classMark?.method ? { derivedMethod: c.classMark.method } : {}),
-      ...(c.classMark?.filled === true ? { classFilled: true } : {}),
+      ...(k.classMark?.method ? { derivedMethod: k.classMark.method } : {}),
+      ...(k.classMark?.filled === true ? { classFilled: true } : {}),
     } : {}),
   };
 }

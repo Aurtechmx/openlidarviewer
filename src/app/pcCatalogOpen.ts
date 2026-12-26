@@ -13,7 +13,8 @@
  * and it never opens its tile or writes the drop zone over the newer scan.
  *
  * The returned promise is the tile's open, so the catalog row settles on its
- * own outcome; it rejects whenever the tile did not open.
+ * own outcome. It rejects when the tile was refused or failed. An open the
+ * user cancels resolves, so the row is free again without a message.
  */
 import type { PcStacItem } from '../io/catalog/planetaryComputer';
 import { createOpenOwnership, openSuperseded } from './openOwnership';
@@ -24,9 +25,9 @@ export interface PcCatalogOpenDeps {
   sign: (href: string, signal: AbortSignal) => Promise<string>;
   /** True while any open is loading. */
   isLoading: () => boolean;
-  /** Open the signed URL through the remote-URL router. */
+  /** Open the signed URL through the remote-URL router. Resolves when the user cancels, too. */
   openUrl: (url: string) => Promise<void>;
-  /** Clear the catalog's "Opening" status once the tile attached. */
+  /** Clear the catalog's "Opening" status once the open ended without a failure. */
   markLoaded: () => void;
   /** The drop zone's error toast. */
   showError: (message: string) => void;

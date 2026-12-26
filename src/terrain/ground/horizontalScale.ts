@@ -7,6 +7,10 @@
  * metres or they read as near-vertical. Projected data passes through.
  */
 
+import {
+  GROUND_SCALE_MAX_AREA_ERROR, GROUND_SCALE_MAX_LENGTH_ERROR, groundScaleError, groundScaleWithin,
+} from '../../geo/groundScaleLimit';
+
 /**
  * Mean length of one degree of latitude on the WGS84 ellipsoid: the meridian
  * quadrant (10 001 965.729 m) divided by 90, ≈ 111 132.95 m.
@@ -223,13 +227,9 @@ const WGS84_A_M = 6_378_137;
 const WGS84_E2 = 0.006_694_379_990_14;
 
 /** Largest relative error in a ground length accepted from one Web Mercator factor. */
-export const WEB_MERCATOR_MAX_SCALE_ERROR = 0.01;
-/**
- * Largest relative error in a horizontal cell-area factor accepted from one
- * factor. Held to the same 1% as lengths: an area error is about twice a length
- * error, so this narrows the accepted footprint rather than widening the claim.
- */
-export const WEB_MERCATOR_MAX_AREA_ERROR = 0.01;
+export const WEB_MERCATOR_MAX_SCALE_ERROR = GROUND_SCALE_MAX_LENGTH_ERROR;
+/** Largest relative error in a horizontal cell-area factor accepted from one factor. */
+export const WEB_MERCATOR_MAX_AREA_ERROR = GROUND_SCALE_MAX_AREA_ERROR;
 
 /** Geodetic latitude of a Web Mercator northing, degrees (the inverse of y = a·ln tan(π/4 + φ/2)). */
 export function webMercatorLatitudeOfY(yMetres: number): number {
@@ -277,9 +277,10 @@ export function webMercatorScaleBound(yMinMetres: number, yMaxMetres: number): W
   let worst = 0;
   let worstArea = 0;
   for (const y of samples) {
-    const e = webMercatorGroundScale(webMercatorLatitudeOfY(y));
-    worst = Math.max(worst, Math.abs(at.mean / e.x - 1), Math.abs(at.mean / e.y - 1));
-    worstArea = Math.max(worstArea, Math.abs((at.mean * at.mean) / (e.x * e.y) - 1));
+    const there = webMercatorGroundScale(webMercatorLatitudeOfY(y));
+    const e = groundScaleError(at.mean, there.x, there.y);
+    worst = Math.max(worst, e.length);
+    worstArea = Math.max(worstArea, e.area);
   }
   return { latitudeDeg: centre, groundPerGrid: at.mean, maxRelativeError: worst, maxRelativeAreaError: worstArea };
 }
@@ -289,10 +290,9 @@ export function webMercatorRefusal(bound: WebMercatorScaleBound): string | null 
   if (!Number.isFinite(bound.groundPerGrid) || !(bound.groundPerGrid > 0)) {
     return 'This scan is Web Mercator and its latitude cannot be read, so its ground scale is unknown.';
   }
-  const lengthOk = bound.maxRelativeError <= WEB_MERCATOR_MAX_SCALE_ERROR;
-  const areaOk = bound.maxRelativeAreaError <= WEB_MERCATOR_MAX_AREA_ERROR;
-  if (lengthOk && areaOk) return null;
-  const spans = lengthOk
+  const within = groundScaleWithin({ length: bound.maxRelativeError, area: bound.maxRelativeAreaError });
+  if (within.length && within.area) return null;
+  const spans = within.length
     ? `${(bound.maxRelativeAreaError * 100).toFixed(1)}% of horizontal cell-area error, more than the ${(WEB_MERCATOR_MAX_AREA_ERROR * 100).toFixed(0)}%`
     : `${(bound.maxRelativeError * 100).toFixed(1)}% of length error, more than the ${(WEB_MERCATOR_MAX_SCALE_ERROR * 100).toFixed(0)}%`;
   return (

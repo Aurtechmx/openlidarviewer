@@ -33,6 +33,8 @@ import { clearPendingSessionRestore, holdSessionWork, keepSessionForItsScan, mar
 import * as THREE from 'three/webgpu';
 import { Viewer } from '../src/render/Viewer';
 import type { Inspector } from '../src/ui/Inspector';
+import type { ClipBox } from '../src/render/clip/clipBox';
+import type { ViewStateBundle } from '../src/io/viewState';
 import type { PointCloud } from '../src/model/PointCloud';
 import type { AnalysisRow } from '../src/analysis/ModuleApi';
 import type { LoadCallbacks, LoadResult } from '../src/io/loadFile';
@@ -529,6 +531,55 @@ describe('what the completed attach leaves behind', () => {
     } finally {
       clearPendingSessionRestore();
     }
+  });
+
+  it.each([[false, ['reveal', 'retire', 'show clip']], [true, ['reveal']]] as const)('leaves the clip panel and the filter ranges of the open scan on screen (session applied: %s)', async (applied, order) => {
+    const h = harness();
+    const steps: string[] = [];
+    const extents: unknown[] = [];
+    const viewer = h.deps.getViewer() as unknown as { measure: { reset?: () => void } };
+    viewer.measure.reset = vi.fn();
+    vi.mocked(h.deps.inspector.setElevationExtent).mockImplementation((e) => { extents.push(e); });
+    markPendingSessionRestore(fakeFile('s.olvsession'));
+    try {
+      await openScan(fakeFile(), {
+        ...h.deps, importSession: vi.fn(async () => applied),
+        revealAnalysePanel: () => { steps.push('reveal'); },
+        retireSceneState: () => { steps.push('retire'); h.deps.inspector.setElevationExtent(null); },
+        showClipPanel: () => { steps.push('show clip'); },
+      });
+      await settle();
+      expect(steps).toEqual(order);
+      expect(extents.at(-1)).toEqual({ min: 0, max: 2 });
+    } finally {
+      clearPendingSessionRestore();
+    }
+  });
+
+  it('keeps the clip box and the filters the user set while the waiting session was checked', async () => {
+    const box = (max: number, enabled = true): ClipBox => ({ box: { min: [0, 0, 0], max: [max, 1, 1] }, mode: 'keep-inside', enabled });
+    /** What is put back after the refusal: `session` was on screen when the scan opened, `user` when the check ended. */
+    const refused = async (session: ViewStateBundle, user: ViewStateBundle): Promise<ViewStateBundle[]> => {
+      const h = harness();
+      const steps: ViewStateBundle[] = [];
+      let shown = session;
+      (h.deps.getViewer() as unknown as { measure: { reset?: () => void } }).measure.reset = vi.fn();
+      markPendingSessionRestore(fakeFile('s.olvsession'));
+      try {
+        await openScan(fakeFile(), {
+          ...h.deps, importSession: vi.fn(async () => { shown = user; return false; }),
+          captureViewState: () => shown, retireSceneState: () => { shown = {}; }, applyViewState: (s) => { steps.push(s); },
+        });
+        await settle();
+        return steps;
+      } finally {
+        clearPendingSessionRestore();
+      }
+    };
+    expect(await refused({ clip: box(1) }, { clip: box(2), pointFilters: { elevation: [1, 2] } })).toEqual([{ clip: box(2), pointFilters: { elevation: [1, 2] } }]);
+    expect(await refused({ clip: box(1) }, { clip: box(1), pointFilters: { intensity: [5, 9] } })).toEqual([{ pointFilters: { intensity: [5, 9] } }]);
+    // The box of the session goes with it, turned off or not.
+    expect(await refused({ clip: box(1), colorMode: 'rgb' }, { clip: box(1, false), colorMode: 'elevation' })).toEqual([]);
   });
 
   it('removes only the refused session\'s work, keeping what the user placed while it was checked', async () => {

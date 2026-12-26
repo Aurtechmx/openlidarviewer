@@ -16,10 +16,15 @@ import { basisWarnings } from '../process/runRecord';
 import { currentTerrainGrid, type CurrentPlacement } from '../terrain/change/currentTerrainGrid';
 import { comparisonIssues, compareWithReference, type ComparisonIssue, type CurrentGrid } from '../terrain/change/referenceComparison';
 import { describeVerticalReference } from '../geo/frameCompatibility';
+import { safeEntryName } from '../export/safeText';
+import { triggerDownload } from '../io/download';
+import { SOURCE_NOT_SUPPLIED_NOTE } from '../science/exportDigestRecord';
+import { referenceDifferenceZip } from '../terrain/change/referenceDifferenceExport';
+import { terrainRunReads } from './projectFrame';
 import { checkpointInputOf, unitSymbol, type CheckpointTerrainInput, type TerrainResultPanel } from './checkpointWiring';
 import { openReferenceTerrainDialog, type ReferenceChoice, type ReferencePreview, type ReferenceRead, type ReferenceRunResult, type TerrainBasis } from '../ui/referenceTerrainDialog';
 
-export type ReferenceTerrainInput = Pick<CheckpointTerrainInput, 'result' | 'worldOriginX' | 'worldOriginY' | 'worldOriginZ' | 'sceneUpAxis' | 'filename' | 'isStale' | 'onResultChange' | 'analysedBasis'>;
+export type ReferenceTerrainInput = Pick<CheckpointTerrainInput, 'result' | 'worldOriginX' | 'worldOriginY' | 'worldOriginZ' | 'sceneUpAxis' | 'filename' | 'isStale' | 'onResultChange' | 'analysedBasis' | 'exportDigests'>;
 
 export interface ReferenceTerrainShell {
   readonly input: () => Promise<ReferenceTerrainInput | null>;
@@ -66,6 +71,12 @@ export async function openReferenceComparison(shell: ReferenceTerrainShell): Pro
     preview: (files, signal) => previewReference(inp, at, files, signal, shell.readAscii),
     onTerrainChange: (changed) => inp.onResultChange?.(() => { if (inp.isStale()) changed(); }) ?? (() => {}),
   });
+}
+
+/** The files of the scans the analysis read. The name in `filename` has no extension and stands in for a run that recorded none. */
+function terrainFilesOf({ result, filename }: ReferenceTerrainInput): string[] {
+  const read = (terrainRunReads(result)?.names ?? []).filter((n) => n !== null);
+  return read.length > 0 || !filename ? read : [filename];
 }
 
 /** What the terrain was built from, as its other results state it, and whether that is less or more than the whole scan. */
@@ -126,7 +137,21 @@ export async function previewReference(inp: ReferenceTerrainInput, at: CurrentPl
       const outcome = await compareWithReference(current, reference, stop);
       if (inp.isStale()) return stale;
       if (outcome.state === 'refused') return { state: 'refused', message: outcome.issues.map((i) => i.detail).join(' ') };
-      return { state: 'ready', name: probe.source.name, value: outcome.value, reference };
+      const { value } = outcome;
+      const save = async (dropped: AbortSignal): Promise<string> => {
+        // The wait also lets the dialog show that it is saving.
+        const [digests] = await Promise.all([inp.exportDigests?.() ?? null, new Promise((go) => { setTimeout(go, 0); })]);
+        if (dropped.aborted || inp.isStale()) throw new Error(STALE);
+        const zip = referenceDifferenceZip({
+          value, reference, terrain: current, terrainFiles: terrainFilesOf(inp), terrainBasis: terrainBasisOf(inp).basis,
+          digests: digests ?? { sourceSha256: null, sourceSha256Note: SOURCE_NOT_SUPPLIED_NOTE },
+          software: `OpenLiDARViewer ${__APP_VERSION__}`,
+        });
+        const name = safeEntryName(`${inp.filename || 'terrain'}-minus-${reference.source.name.replace(/\.[^.]+$/, '')}.zip`);
+        triggerDownload(new Blob([zip as Uint8Array<ArrayBuffer>], { type: 'application/zip' }), name);
+        return name;
+      };
+      return { state: 'ready', name: probe.source.name, value, reference, save };
     } catch (e) {
       if (stop.aborted) return { state: 'cancelled', message: 'Cancelled. Nothing was compared.' };
       if (e instanceof ReferenceGridError) return { state: 'refused', message: e.message };

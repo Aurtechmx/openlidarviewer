@@ -37,4 +37,21 @@ describe('glTF scene selection', () => {
     const cloud = await loadGltf(file, 'gltf');
     expect(cloud.pointCount).toBe(3);
   });
+
+  const mesh = { mesh: 0, translation: [1, 0, 0] };
+  it.each([
+    ['its child', [mesh, { children: [0], translation: [100, 0, 0] }]],
+    ['its parent', [{ children: [1], translation: [100, 0, 0] }, mesh]],
+  ])('places a mesh under its parent when the file has no scene and lists %s first', async (_first, nodes) => {
+    const cloud = await loadGltf(gltfFile({ positions: TRIANGLE, scenes: null, scene: null, nodes }, 'gltf'), 'gltf');
+    expect(globalPoints(cloud).map((p) => p[0])).toEqual([101.125, 102.125, 101.125]);
+  });
+
+  it.each([
+    ['two nodes that are each other\'s child', [{ mesh: 0, children: [1] }, { children: [0] }]],
+    ['such a pair beside a root', [{ mesh: 0 }, { mesh: 0, children: [2] }, { children: [1] }]],
+    ['a node with two parents', [{ mesh: 0 }, { children: [0] }, { children: [0] }]],
+  ])('refuses a file with no scene that has %s', async (_what, nodes) => {
+    await expect(loadGltf(gltfFile({ positions: TRIANGLE, scenes: null, scene: null, nodes }, 'gltf'), 'gltf')).rejects.toThrow(/not a tree/);
+  });
 });

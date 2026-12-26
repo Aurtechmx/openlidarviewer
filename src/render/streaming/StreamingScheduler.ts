@@ -44,6 +44,7 @@ import {
 import type { StreamingBudgets, ScoredCandidate } from './streamingBudget';
 import { CompressedChunkCache } from './StreamingCache';
 import { DecodeRetries, failureActionOf } from './decodeRetries';
+import { isResourceChanged } from '../../io/range/RangeSource';
 import {
   planEviction,
   resolveEvictionHysteresis,
@@ -51,7 +52,7 @@ import {
 } from './evictionPolicy';
 import type { EvictionCandidate, EvictionHysteresis } from './evictionPolicy';
 import { evaluateRefinementReadiness, type SchedulerReadinessFacts } from './refinementReadiness';
-import { buildStreamingDiagnostics, type StreamingDiagnostics } from './streamingDiagnostics';
+import { buildStreamingDiagnostics, type DeferralReason, type StreamingDiagnostics } from './streamingDiagnostics';
 import { computeReplaceHidden } from './replaceFrontier';
 import {
   phaseFocusStrength,
@@ -544,6 +545,10 @@ export class StreamingScheduler {
    *  file 16-bit; re-decoded once one does (see `_settleRgbDepth`). */
   private readonly _rgbEightBitIds = new Set<string>();
   private _rgbSixteenBit = false;
+  /** Drawn or waiting nodes masked by a validity field, with the mask bits each uses. */
+  private readonly _maskedIds = new Map<string, number>();
+  /** The source's not-a-flag bits already applied to the drawn nodes. */
+  private _notFlagBits = 0;
   private readonly _evictDeferMs: number;
   private readonly _memoryPressureRatio: number;
   /** Resolved thresholds handed to the pure eviction policy each pressure run. */
@@ -645,6 +650,7 @@ export class StreamingScheduler {
     options: SchedulerOptions = {},
   ) {
     this._cloud = cloud;
+    cloud.octree.sourceChanged = () => this.sourceChanged;
     this._decoder = decoder;
     this._callbacks = callbacks;
     this._uploadQueue = options.uploadQueue;
@@ -726,6 +732,8 @@ export class StreamingScheduler {
   ): void {
     this._pointBudget = budgets.pointBudget;
     this._maxConcurrent = budgets.maxConcurrentDecodes;
+    // A read that finishes before the next tick dispatches with these slots.
+    this._effectiveMaxConcurrent = Math.min(this._effectiveMaxConcurrent, this._maxConcurrent);
     // A budget change invalidates `_lastWanted` even if every other input
     // is bit-equal — the signature check picks this up via `_lastSigBudget`
     // anyway, but invalidating here makes the intent explicit and protects
@@ -909,6 +917,7 @@ export class StreamingScheduler {
       effectiveMaxConcurrent: s.effectiveMaxConcurrent,
       pressureDepthReduction: s.pressureDepthReduction,
       fpsBudgetFactor: s.fpsBudgetFactor,
+      ...this._deferral(),
       fullRescoreCount: s.fullRescoreCount,
       cacheBytes: c.byteSize,
       cacheEntries: c.count,
@@ -920,6 +929,21 @@ export class StreamingScheduler {
       uploadPendingNodes: uploadQueue?.pendingCount,
       uploadPendingBytes: uploadQueue?.pendingBytes,
     });
+  }
+
+  /**
+   * What the last selection left out and what limited it, read from the cached
+   * selection. Empty while there is none.
+   */
+  private _deferral(): { deferredNodes?: number; deferralReason?: DeferralReason } {
+    if (!this._lastScored || !this._lastWanted) return {};
+    const deferredNodes = this._lastScored.length - this._lastWanted.size;
+    const phase = this._lastSigPhase;
+    let deferralReason: DeferralReason = 'point-target';
+    if (deferredNodes === 0) deferralReason = 'none';
+    else if (phase !== undefined && phaseSelectionFactor(phase) < 1) deferralReason = 'refinement';
+    else if (this._lastSigFpsFactor < 1) deferralReason = 'frame-rate';
+    return { deferredNodes, deferralReason };
   }
 
   /** Whether the camera has settled long enough for full-detail refinement. */
@@ -944,6 +968,8 @@ export class StreamingScheduler {
     if (this._paused) return;
     const startedAt = nowMs();
     this._tick++;
+    this._withdrawFlags();
+    this._withdrawNarrowColour();
 
     // Smoothed camera-motion awareness. The raw position
     // delta over wall-clock dt gives a velocity in world units per second
@@ -1517,6 +1543,9 @@ export class StreamingScheduler {
     return this._retries.exhaustedDrawCount;
   }
 
+  /** Whether a node used up its tries because the file on the server changed. */
+  get sourceChanged(): boolean { return this._retries.sourceChanged; }
+
   /**
    * Give every failed node its tries back, so the next `update` requests the
    * ones the view wants. After `stop` there is no failure on record and this
@@ -1770,7 +1799,7 @@ export class StreamingScheduler {
    * Make RGB bit depth independent of decode order. A chunk whose channels all
    * fit in 8 bits is narrowed as 8-bit until some chunk shows a value above
    * 255; from then on the file is 16-bit, and the earlier 8-bit nodes are
-   * dropped so they re-decode (from the chunk cache) with the 16-bit rule.
+   * decoded again at the next tick (see `_withdrawNarrowColour`).
    * A late 8-bit result is fixed in place: every value was <= 255, so its
    * high byte is 0.
    */
@@ -1782,20 +1811,63 @@ export class StreamingScheduler {
       }
       decoded.rgb?.fill(0);
       decoded.rgbEightBit = false;
-    } else if (decoded.rgbEightBit === false && !this._rgbSixteenBit) {
+    } else if (decoded.rgbEightBit === false) {
       this._rgbSixteenBit = true;
-      const store = this._cloud.octree.store;
-      for (const staleId of this._rgbEightBitIds) {
-        const node = store.get(staleId);
-        if (node?.state === 'resident') this._evict(node);
-        else if (node?.state === 'decoded') {
-          store.setState(node, 'unloaded');
-          streamMarks()?.end(node, 'cancellation');
-        }
-        this._deferredEvictAt.delete(staleId);
-      }
-      this._rgbEightBitIds.clear();
     }
+    this._rgbEightBitIds.delete(id);
+  }
+
+  /**
+   * In a file shown to be 16-bit, decode the nodes narrowed as 8-bit again
+   * from the chunk cache. Runs in a tick, so a paused view keeps its nodes
+   * until resume.
+   */
+  private _withdrawNarrowColour(): void {
+    if (!this._rgbSixteenBit || this._rgbEightBitIds.size === 0) return;
+    for (const id of this._rgbEightBitIds) this._decodeAgain(id);
+    this._rgbEightBitIds.clear();
+  }
+
+  /** Drop a decoded node, so the next tick decodes it again from the chunk cache. */
+  private _decodeAgain(id: string): void {
+    const store = this._cloud.octree.store;
+    const node = store.get(id);
+    if (node?.state === 'resident') this._evict(node);
+    else if (node?.state === 'decoded') {
+      store.setState(node, 'unloaded');
+      streamMarks()?.end(node, 'cancellation');
+    }
+    this._deferredEvictAt.delete(id);
+  }
+
+  /**
+   * Make missing-value flags independent of decode order. Once a validity
+   * field is known not to hold flags, the nodes masked by it are decoded again
+   * without it. Runs in a tick, so a paused view keeps its nodes until resume.
+   */
+  private _withdrawFlags(): void {
+    const fresh = (this._cloud.validityNotFlagBits ?? 0) & ~this._notFlagBits;
+    if (fresh === 0) return;
+    this._notFlagBits |= fresh;
+    for (const [id, bits] of this._maskedIds) {
+      if ((bits & fresh) === 0) continue;
+      this._maskedIds.delete(id);
+      this._decodeAgain(id);
+    }
+  }
+
+  /**
+   * Note which flags mask a chunk. A field known not to hold flags is taken out
+   * of the mask in place: the stored values are not altered by the mask.
+   */
+  private _noteMask(id: string, decoded: DecodedChunk): void {
+    const mask = decoded.attributeInvalid;
+    this._maskedIds.delete(id);
+    if (!mask) return;
+    const keep = ~(this._cloud.validityNotFlagBits ?? 0);
+    let bits = 0;
+    for (let i = 0; i < mask.length; i++) bits |= (mask[i] &= keep);
+    if (bits !== 0) this._maskedIds.set(id, bits);
   }
 
   /**
@@ -1869,6 +1941,7 @@ export class StreamingScheduler {
         // narrows the same way (see decodeMeta and _settleRgbDepth).
         this._cloud.noteDecodedRgbDepth?.(decoded.rgbEightBit);
         this._settleRgbDepth(node.record.id, decoded);
+        this._noteMask(node.record.id, decoded);
         drawing = true;
         this._commitDecoded(node, decoded);
       }
@@ -1895,7 +1968,7 @@ export class StreamingScheduler {
     const id = node.record.id;
     this._cloud.octree.store.setError(node, messageOf(err));
     if (action !== 'retry-cached') this._cache.delete(id);
-    this._retries.fail(id, this._now(), { terminal: action === 'terminal' });
+    this._retries.fail(id, this._now(), { terminal: action === 'terminal', changed: isResourceChanged(err) });
     streamMarks()?.end(node, 'failure');
   }
 

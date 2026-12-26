@@ -509,7 +509,7 @@ describe('placement and identity rows', () => {
       ],
     })!;
     expect(profileDetailRow(detail, 'station')!.value).toBe('0+125.50');
-    expect(profileDetailRow(detail, 'chainage')!.value).toBe('125.500');
+    expect(profileDetailRow(detail, 'chainage')!.value).toBe('125.500 m');
     expect(profileDetailRow(detail, 'layerName')!.value).toBe('Corridor scan');
     expect(profileDetailRow(detail, 'layerId')!.value).toBe('layer-a');
     expect(profileDetailRow(detail, 'sourcePointIndex')!.value).toBe('42');
@@ -529,9 +529,18 @@ describe('placement and identity rows', () => {
     ]);
     const at = (i: number): string =>
       profileDetailRow(buildProfilePointDetail(points, i, OPTS)!, 'lateralOffset')!.value!;
-    expect(at(0)).toBe('-1.500');
-    expect(at(1)).toBe('+2.250');
-    expect(at(2)).toBe('0.000');
+    expect(at(0)).toBe('-1.500 m');
+    expect(at(1)).toBe('+2.250 m');
+    expect(at(2)).toBe('0.000 m');
+  });
+
+  it.each([
+    [1200 / 3937, 'US ft'], [0.3048, 'ft'], [1, 'm'], [0.9144, 'source units of 0.9144 m'],
+  ])('names the horizontal unit of the scan on chainage and offset (%d m: %s)', (unitToMetres, unit) => {
+    const detail = buildProfilePointDetail(oneReturn(), 0, { ...OPTS, unitToMetres, heightUnit: 'm, height unit not declared' })!;
+    expect(profileDetailRow(detail, 'chainage')!.value).toBe(`125.500 ${unit}`);
+    expect(profileDetailRow(detail, 'lateralOffset')!.value).toBe(`-1.500 ${unit}`);
+    expect(profileDetailRow(detail, 'height')!.value).toBe('1204.250 m, height unit not declared');
   });
 
   it('omits the station row when the section unit has no known metre scale', () => {
@@ -541,6 +550,7 @@ describe('placement and identity rows', () => {
     })!;
     expect(profileDetailRow(detail, 'station')).toBeNull();
     expect(profileDetailRow(detail, 'chainage')!.value).toBe('125.500');
+    expect(profileDetailRow(detail, 'lateralOffset')!.value).toBe('-1.500');
   });
 
   it('shows the streaming node key only for a streaming source', () => {

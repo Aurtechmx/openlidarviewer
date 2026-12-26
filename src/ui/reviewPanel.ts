@@ -14,7 +14,7 @@ import { readFromArchiveText } from '../io/archiveSource';
 import type { ReviewAnalysisEntry, ReviewFinding, ReviewManifest, ReviewSource } from '../review/packageManifest';
 import type { AnalysisRecord } from '../review/analysisRecords';
 import { ANALYSIS_KIND_LABEL, analysisRecordLines } from '../review/analysisText';
-import { packageContentLines, SHARING_CAUTION } from '../review/packageContents';
+import { packageContentLines, SHARING_CAUTION, type SessionHoldings } from '../review/packageContents';
 import type { ComparisonSummary } from '../review/packageComparison';
 
 export type SourceStatus =
@@ -35,6 +35,28 @@ export type PanelAnalysisRecord = { readonly entry: ReviewAnalysisEntry } & (
   | { readonly record: null; readonly problem: string }
 );
 
+/** What a receipt states and a check of it did not compare: how many parts, and one line each. */
+interface NotChecked {
+  readonly summary: string;
+  readonly lines: readonly string[];
+}
+
+/** `notes` are what the checks do not say, such as a margin other than the one read here. */
+interface ReplayFacts { readonly notChecked: NotChecked; readonly notes?: readonly string[] }
+
+/** How one check of the terrain replay stands. */
+export type ReplayStatus =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'running' }
+  | { readonly kind: 'cancelled' }
+  /** Nothing was compared, for the reason given. */
+  | { readonly kind: 'stopped'; readonly message: string }
+  | ({ readonly kind: 'same' } & ReplayFacts)
+  /** One line for each field that differs. */
+  | ({ readonly kind: 'different'; readonly fields: readonly string[] } & ReplayFacts);
+
+export type ReplayCheckName = 'terrain' | 'scan';
+
 export interface ReviewPanelOptions {
   readonly manifest: ReviewManifest;
   readonly fileName: string;
@@ -43,11 +65,17 @@ export interface ReviewPanelOptions {
   readonly failedFiles: ReadonlyArray<{ readonly path: string; readonly message: string }>;
   /** What the author's choices left out, with reasons (preview only). */
   readonly notes?: readonly string[];
+  /** What the packaged session holds beyond what every session does, for the preview. */
+  readonly sessionHolds?: SessionHoldings;
   readonly comparison: ComparisonSummary | null;
   /** The package's analysis records, in package order. */
   readonly analysis?: readonly PanelAnalysisRecord[];
-  /** A copy without analysis records, for an OLV that reads format 1 only (preview only). */
+  /** Computes the packaged terrain again, or repeats its receipt on the open scan. */
+  readonly replay?: { readonly run: (check: ReplayCheckName) => void; readonly cancel: () => void };
+  /** A copy without analysis records and replay inputs, for an OLV that reads format 1 only (preview only). */
   readonly formatOne?: { readonly omitted: readonly string[]; readonly download: () => void };
+  /** For each scan that was an unsaved copy held only in memory, by source id: how the recipient can get it, shown while its file is not in the package. */
+  readonly unsavedCopies?: ReadonlyMap<string, string>;
   /** An object URL for a verified image in the package, or null. */
   readonly imageUrl: (path: string) => Promise<string | null>;
   readonly openArtifact: (path: string) => void;
@@ -63,6 +91,7 @@ export interface ReviewPanel {
   readonly element: HTMLElement;
   setSource(sourceId: string, status: SourceStatus): void;
   setRestore(state: RestoreState, note?: string): void;
+  setReplay(check: ReplayCheckName, status: ReplayStatus): void;
   dispose(): void;
 }
 
@@ -80,7 +109,8 @@ function basisLine(s: ReviewSource): string {
   return `No whole-file SHA-256 recorded (${s.sha256Note ?? 'not computed'}), so a copy cannot be confirmed by hash.`;
 }
 
-function statusLine(s: ReviewSource, st: SourceStatus, preview: boolean): string {
+function statusLine(s: ReviewSource, st: SourceStatus, preview: boolean, unsavedCopy?: string): string {
+  if (unsavedCopy && !s.path && (preview || st.kind === 'idle')) return `Not included. ${unsavedCopy}`;
   if (preview) return s.path ? 'Included in the package.' : s.remote ? (s.remote.addressPartial ? 'Not included. The recipient needs the full URL from you, because the package leaves out its query string or sign-in.' : 'Not included. The recipient opens it from its address.') : 'Not included. The recipient opens their own copy, which is checked against the package.';
   switch (st.kind) {
     case 'idle':
@@ -106,6 +136,29 @@ function measurementText(f: ReviewFinding): string | null {
   if (m.value === null) return `${m.label}: withheld`;
   const band = m.sigma !== undefined ? ` ± ${fmt(m.sigma, 3)} ${m.unit} (1σ)` : '';
   return `${m.label}: ${fmt(m.value, 3)} ${m.unit}${band}`;
+}
+
+const REPLAY_TEXT: Readonly<Record<ReplayCheckName, Readonly<Record<Exclude<ReplayStatus['kind'], 'stopped'>, string>>>> = {
+  terrain: {
+    idle: 'Terrain: not computed again.',
+    running: 'Terrain: computing it from the included points…',
+    cancelled: 'Terrain: cancelled. Nothing was compared.',
+    same: 'Terrain: computed again from the included points. The cells with support and every height are the same as in the receipt.',
+    different: 'Terrain: computed again from the included points. It differs from the receipt.',
+  },
+  scan: {
+    idle: 'Scan: not checked.',
+    running: 'Scan: repeating the receipt on the open scan…',
+    cancelled: 'Scan: not checked. The check was cancelled.',
+    same: 'Scan: checked. The scan that was open gave the points and the terrain of the receipt.',
+    different: 'Scan: checked. The scan that was open differs from the receipt.',
+  },
+};
+
+function replayText(check: ReplayCheckName, st: ReplayStatus): string {
+  if (st.kind === 'same' || st.kind === 'different') return [REPLAY_TEXT[check][st.kind], st.notChecked.summary, ...(st.notes ?? [])].join(' ');
+  if (st.kind !== 'stopped') return REPLAY_TEXT[check][st.kind];
+  return `${check === 'terrain' ? 'Terrain: not computed again.' : 'Scan: not checked.'} ${st.message}`;
 }
 
 function section(title: string, ...kids: (Node | null)[]): HTMLElement {
@@ -315,24 +368,52 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
           : el('p', { className: 'olv-review-bad', text: `Not shown. ${problem}` }),
       ]);
     }),
+    m.replay ? null : leftOut,
+  );
+
+  // Terrain replay: three facts, each on its own line.
+  const replayOf = { terrain: { kind: 'idle' }, scan: { kind: 'idle' } } as Record<ReplayCheckName, ReplayStatus>;
+  const replayRow = (check: ReplayCheckName): { line: HTMLElement; fields: HTMLElement } => {
+    const line = el('p', { text: replayText(check, replayOf[check]) });
+    line.setAttribute('role', 'status');
+    const fields = el('ul', {});
+    fields.hidden = true;
+    return { line, fields };
+  };
+  const replayRows = { terrain: replayRow('terrain'), scan: replayRow('scan') };
+  const replayBad = m.replay ? [m.replay.receipt, m.replay.xyz, m.replay.classes, m.replay.inside].filter((p) => failed.has(p)) : [];
+  const recompute = button('Compute the terrain again', 'Build the terrain from the included points and compare it with the receipt', () => o.replay?.run('terrain'));
+  recompute.disabled = replayBad.length > 0;
+  const checkScan = button('Check against the open scan', 'Repeat the receipt on the scan that is open and compare the two', () => o.replay?.run('scan'));
+  checkScan.disabled = m.replay !== undefined && failed.has(m.replay.receipt);
+  const stopReplay = button('Cancel', 'Stop the check that is running', () => o.replay?.cancel());
+  stopReplay.hidden = true;
+  const replay = !m.replay || !o.replay ? null : section(
+    'Terrain replay',
+    el('p', { className: 'olv-review-basis', text: `${m.replay.rows.toLocaleString('en-US')} points and the receipt of an area of ${sourceName.get(m.replay.sourceId) ?? m.replay.sourceId}. The report in the package stays as it is.` }),
+    el('p', { ...(replayBad.length > 0 ? { className: 'olv-review-bad' } : {}), text: replayBad.length === 0 ? 'Files: the replay files match the package.' : `Files: ${replayBad.join(', ')} ${replayBad.length === 1 ? 'does' : 'do'} not match the package, so the terrain is not computed.` }),
+    replayRows.terrain.line, replayRows.terrain.fields,
+    replayRows.scan.line, replayRows.scan.fields,
+    el('div', { className: 'olv-review-actions' }, [recompute, checkScan, stopReplay]),
+    el('p', { className: 'olv-review-basis', text: 'A match does not show who made the package.' }),
     leftOut,
   );
 
   const contents = o.mode !== 'preview' ? null : section(
     'In this package',
-    el('ul', {}, packageContentLines(m).map((l) => el('li', { text: l }))),
+    el('ul', {}, packageContentLines(m, o.sessionHolds).map((l) => el('li', { text: l }))),
     el('p', { text: SHARING_CAUTION }),
   );
 
   const close = button('Close', 'Close the review panel; the package is not changed', () => o.onClose(), 'olv-modal-btn olv-modal-cancel');
   const footer = el('div', { className: 'olv-review-foot' }, [
     ...(o.download ? [button('Download package', 'Save the package as shown here', () => o.download?.(), 'olv-modal-btn olv-modal-cta')] : []),
-    ...(o.formatOne ? [button('Download format 1 copy', 'Save a copy without the analysis records, for an OLV that reads format 1 only', () => o.formatOne?.download(), 'olv-modal-btn olv-modal-cancel')] : []),
+    ...(o.formatOne ? [button('Download format 1 copy', `Save a copy without ${m.replay ? 'the analysis records and replay inputs' : 'the analysis records'}, for an OLV that reads format 1 only`, () => o.formatOne?.download(), 'olv-modal-btn olv-modal-cancel')] : []),
     close,
   ]);
 
   const element = el('aside', { className: 'olv-review-panel', ariaLabel: `Review package: ${m.title}` }, [
-    el('div', { className: 'olv-review-body' }, [header, contents, integrity, docs, scans, findings, comparison, analysis].filter((k): k is HTMLElement => k !== null)),
+    el('div', { className: 'olv-review-body' }, [header, contents, integrity, docs, scans, findings, comparison, analysis, replay].filter((k): k is HTMLElement => k !== null)),
     footer,
   ]);
 
@@ -340,7 +421,7 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
     for (const s of m.sources) {
       const row = sourceRows.get(s.id)!;
       const st = status.get(s.id)!;
-      row.status.textContent = statusLine(s, st, o.mode === 'preview');
+      row.status.textContent = statusLine(s, st, o.mode === 'preview', o.unsavedCopies?.get(s.id));
       row.status.classList.toggle('olv-review-bad', st.kind === 'different' || st.kind === 'failed');
       for (const b of row.actions.querySelectorAll('button')) (b as HTMLButtonElement).disabled = st.kind === 'checking' || st.kind === 'opening';
     }
@@ -372,6 +453,24 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
       restoreNote.textContent = note ?? '';
       restoreNote.hidden = !note;
       refresh();
+    },
+    setReplay(check, st) {
+      replayOf[check] = st;
+      const started = document.activeElement === recompute || document.activeElement === checkScan;
+      const { line, fields } = replayRows[check];
+      line.textContent = replayText(check, st);
+      line.classList.toggle('olv-review-bad', st.kind === 'different' || st.kind === 'stopped');
+      const lines = [...(st.kind === 'different' ? st.fields : []), ...(st.kind === 'same' || st.kind === 'different' ? st.notChecked.lines : [])];
+      fields.hidden = lines.length === 0;
+      fields.replaceChildren(...lines.map((text) => el('li', { text })));
+      const hadFocus = document.activeElement === stopReplay;
+      const running = replayOf.terrain.kind === 'running' || replayOf.scan.kind === 'running';
+      recompute.disabled = running || replayBad.length > 0;
+      checkScan.disabled = running || (m.replay !== undefined && failed.has(m.replay.receipt));
+      stopReplay.hidden = !running;
+      // A disabled or hidden button loses the keyboard's place.
+      if (running && started) stopReplay.focus();
+      if (!running && hadFocus) (check === 'terrain' ? recompute : checkScan).focus();
     },
     dispose() {
       for (const u of urls) URL.revokeObjectURL(u);

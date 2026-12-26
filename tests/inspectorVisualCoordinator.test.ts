@@ -5,7 +5,7 @@
  * workflow rail reads the preset the knobs equal or 'custom', the advanced
  * white-balance disclosure follows streaming, a preset fans out through the
  * setters and re-projects every touched surface, unknown ids are ignored, and
- * the streaming filter seed moves UNSEEDED to SEEDED exactly once until reset.
+ * each streaming filter extent is handed over exactly once until reset.
  * The sink and view are spies; the source is a mutable record. Setters write
  * back into that record, so a preset's effect is observable through the same
  * reads the projection uses. No Viewer, no DOM. The colour-mode record is a
@@ -34,6 +34,7 @@ function harness() {
     hasStreamingCloud: false,
     elevationExtent: null as [number, number] | null,
     intensityExtent: null as [number, number] | null,
+    streamingRangesSeeded: null as Record<'elevation' | 'intensity', boolean> | null,
     colorMode: 'elevation' as string | undefined,
   };
   const source = Object.fromEntries(Object.keys(state).map((k) => [k, () => (state as never)[k]])) as never;
@@ -144,24 +145,61 @@ describe('inspector visual coordinator', () => {
     expect(h.prefs).toHaveBeenCalledTimes(1);
   });
 
-  it('the streaming filter seed moves to seeded once and resets on lifecycle', () => {
-    const h = harness();
-    expect(h.c.seedStreamingFilterExtents()).toBe(false); // no streaming cloud
-    h.state.hasStreamingCloud = true;
-    expect(h.c.seedStreamingFilterExtents()).toBe(false); // nothing resident yet
-    expect(h.c.streamingFilterSeed()).toBe('unseeded');
-    h.state.elevationExtent = [10, 20];
-    expect(h.c.seedStreamingFilterExtents()).toBe(true);
-    expect(h.c.streamingFilterSeed()).toBe('seeded');
-    expect(h.view.setElevationExtent).toHaveBeenCalledWith([10, 20]);
-    expect(h.view.setIntensityExtent).toHaveBeenCalledWith(null);
-    h.state.intensityExtent = [0, 255];
-    expect(h.c.seedStreamingFilterExtents()).toBe(true); // already seeded: no re-seed
-    expect(h.view.setIntensityExtent).toHaveBeenCalledTimes(1);
-    h.c.resetStreamingFilterSeed();
-    expect(h.c.streamingFilterSeed()).toBe('unseeded');
-    expect(h.c.seedStreamingFilterExtents()).toBe(true);
-    expect(h.view.setIntensityExtent).toHaveBeenLastCalledWith([0, 255]);
+  describe('the streaming filter extents', () => {
+    /** A stream whose first node is resident; `intensity` is what that node measured. */
+    function stream(intensity: [number, number] | null) {
+      const h = harness();
+      h.state.hasStreamingCloud = true;
+      h.state.elevationExtent = [10, 20];
+      h.state.intensityExtent = intensity;
+      h.state.streamingRangesSeeded = { elevation: true, intensity: intensity !== null };
+      h.c.seedStreamingFilterExtents();
+      return h;
+    }
+
+    it('are not handed over with no stream, or before a node is resident', () => {
+      const h = harness();
+      h.state.elevationExtent = [10, 20];
+      h.c.seedStreamingFilterExtents();
+      h.state.elevationExtent = null;
+      h.state.hasStreamingCloud = true;
+      h.state.streamingRangesSeeded = { elevation: false, intensity: false };
+      h.c.seedStreamingFilterExtents();
+      expect(h.view.setElevationExtent).not.toHaveBeenCalled();
+      expect(h.view.setIntensityExtent).not.toHaveBeenCalled();
+    });
+
+    it('are handed over once, keeping a window already set, and again for the next stream', () => {
+      const h = stream([0, 255]);
+      expect(h.view.setElevationExtent.mock.calls).toEqual([[[10, 20], true]]);
+      expect(h.view.setIntensityExtent.mock.calls).toEqual([[[0, 255], true]]);
+      h.state.intensityExtent = [0, 4000];
+      h.c.seedStreamingFilterExtents();
+      expect(h.view.setElevationExtent).toHaveBeenCalledTimes(1);
+      expect(h.view.setIntensityExtent).toHaveBeenCalledTimes(1);
+      h.c.resetStreamingFilterSeed();
+      h.c.seedStreamingFilterExtents();
+      expect(h.view.setElevationExtent).toHaveBeenCalledTimes(2);
+      expect(h.view.setIntensityExtent).toHaveBeenLastCalledWith([0, 4000], true);
+    });
+
+    it('give the intensity range once a later node measured it', () => {
+      const h = stream(null);
+      expect(h.view.setElevationExtent).toHaveBeenCalledTimes(1);
+      expect(h.view.setIntensityExtent).not.toHaveBeenCalled();
+      h.state.intensityExtent = [3, 900];
+      h.state.streamingRangesSeeded = { elevation: true, intensity: true };
+      h.c.seedStreamingFilterExtents();
+      h.c.seedStreamingFilterExtents();
+      expect(h.view.setElevationExtent).toHaveBeenCalledTimes(1);
+      expect(h.view.setIntensityExtent.mock.calls).toEqual([[[3, 900], true]]);
+    });
+
+    it('never give an intensity range for a stream with no measured intensity', () => {
+      const h = stream(null);
+      h.c.seedStreamingFilterExtents();
+      expect(h.view.setIntensityExtent).not.toHaveBeenCalled();
+    });
   });
 
   it('rendering projection carries every knob', () => {

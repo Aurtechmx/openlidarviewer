@@ -40,6 +40,8 @@ import { buildPatchView } from './patchView';
 import { sourcePositions, renderLocalPositions, type DecodedChunkPositions } from '../model/pointFrames';
 import type { PointCloud } from '../model/PointCloud';
 import { colorProvenance, formatColorProvenance } from './colorProvenance';
+import type { PointFieldsAnswer, PointFieldsRequest } from '../io/lasScalarFields';
+import { FIELDS_CLOSED, FIELDS_FAILED, FIELDS_PENDING, pointFieldRows } from './pointFieldRows';
 
 /**
  * The pieces of cloud / CRS context the inspector needs to compute
@@ -255,6 +257,12 @@ export class InspectTool {
   /** The currently selected point, or null when nothing is picked. */
   private _selected: { info: PointInfo; world: Vector3 } | null = null;
   private _copyTimer: number | null = null;
+  /** The selected point's Extra Bytes: being read, or the answer. Null when its file declares none. */
+  private _fields: PointFieldsAnswer | 'reading' | null = null;
+  /** Cancels the read behind {@link _fields}. */
+  private _fieldsRead: AbortController | null = null;
+  /** The card's Extra Bytes section, filled again when the answer arrives. */
+  private readonly _fieldsBox = el('div', { className: 'olv-inspect-fields' });
   /**
    * Active class-filter scope stamp — e.g. `"Ground + Building · 2 of 5
    * classes"`. Empty string when the view is full / unfiltered, in which case
@@ -358,6 +366,7 @@ export class InspectTool {
       // (a CRS override, or another layer made active). Relabelling it under
       // the new frame would show wrong values, so ask for a new pick instead.
       this._selected = null;
+      this._readFields(undefined);
       this.card.classList.add('olv-hidden');
       if (this._active) this._setHint(START_HINT);
       this.render();
@@ -401,6 +410,7 @@ export class InspectTool {
     } else {
       // Leaving the tool clears the selection, marker and card.
       this._selected = null;
+      this._readFields(undefined);
       this.card.classList.add('olv-hidden');
     }
     // Ctrl or Cmd+C copies the held point while the tool is on.
@@ -448,8 +458,9 @@ export class InspectTool {
   /**
    * Show data for a picked point. Pass `null` when a click missed the cloud so
    * the tool can prompt the user; a new point replaces any previous selection.
+   * `fields` reads the point's Extra Bytes; it runs here, once per pick.
    */
-  showPoint(info: PointInfo | null, world: Vector3 | null, lockedMiss = false): void {
+  showPoint(info: PointInfo | null, world: Vector3 | null, lockedMiss = false, fields?: PointFieldsRequest): void {
     if (!this._active) return;
     if (!info || !world) {
       // A miss (between sparse points) keeps the point being read; only the hint changes.
@@ -459,12 +470,34 @@ export class InspectTool {
       return;
     }
     this._selected = { info, world: world.clone() };
+    this._readFields(fields);
     this._fillCard(info);
     this.card.classList.remove('olv-hidden');
     this._setHint(`${PICK_VERB} another point, or ${FINISH_HINT}`);
     // The card title names the layer; say it once per new pick, not on every repaint.
     announce(`Point on ${info.layer}`);
     this.render();
+  }
+
+  /**
+   * Cancel the read of the previous point and start `request`, if any. The
+   * answer is shown only when this read is still the current one and the scan
+   * it was picked on is open.
+   */
+  private _readFields(request: PointFieldsRequest | undefined): void {
+    this._fieldsRead?.abort();
+    this._fieldsRead = null;
+    this._fields = null;
+    if (!request) return;
+    const read = new AbortController();
+    this._fieldsRead = read;
+    this._fields = 'reading';
+    void request.read(read.signal).catch(() => FIELDS_FAILED).then((answer) => {
+      if (this._fieldsRead !== read || read.signal.aborted) return;
+      this._fields = request.held() ? answer : FIELDS_CLOSED;
+      this._fieldsBox.replaceChildren(...pointFieldRows(this._fields));
+      this.render();
+    });
   }
 
   /** Re-project the marker and reposition the card. Call once per frame. */
@@ -540,6 +573,7 @@ export class InspectTool {
 
   /** Free DOM references. */
   dispose(): void {
+    this._readFields(undefined);
     if (this._copyTimer !== null) clearTimeout(this._copyTimer);
     if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') window.removeEventListener('keydown', this._onKey);
     this._canvas.style.cursor = '';
@@ -733,6 +767,10 @@ export class InspectTool {
         ),
       );
     }
+    if (this._fields) {
+      this._fieldsBox.replaceChildren(...pointFieldRows(this._fields));
+      rows.push(this._fieldsBox);
+    }
     // ── Photometric witness — patch view + colour provenance ──────────────
     // The witness only renders when the cloud actually carries per-point
     // RGB (which the patch provider returns null for otherwise) and the
@@ -817,7 +855,7 @@ export class InspectTool {
   private async _copy(): Promise<void> {
     if (!this._selected) return;
     const ok = await copyToClipboard(
-      pointInfoCopyText(this._selected.info, this._classScopeStamp, { crs: this._coordContext.crs }),
+      pointInfoCopyText(this._selected.info, this._classScopeStamp, { crs: this._coordContext.crs }, this._fields === 'reading' ? FIELDS_PENDING : this._fields),
     );
     const message = ok ? 'Point info copied' : 'Copy failed: try again';
     this._copyNote.textContent = message;
@@ -845,15 +883,42 @@ export class InspectTool {
     };
   }
 
-  /** Place the card beside the marker, flipping and clamping to stay in view. */
+  /** Place the card beside the marker, flipping and clamping to stay in view and above the tool dock. */
   private _positionCard(px: number, py: number, w: number, h: number): void {
     const cw = this.card.offsetWidth || 210;
-    const ch = this.card.offsetHeight || 220;
     let left = px + 20;
     if (left + cw > w - 12) left = px - 20 - cw; // flip to the marker's left
     left = clamp(left, 12, w - cw - 12);
-    const top = clamp(py - ch / 2, 12, h - ch - 12);
+    const bottom = cardBottom(this._dockBox(), left, cw, h);
+    const cap = bottom < h ? `${bottom - 24}px` : '';
+    if (this.card.style.maxHeight !== cap) this.card.style.maxHeight = cap;
+    const ch = this.card.offsetHeight || 220;
+    const top = clamp(py - ch / 2, 12, Math.max(12, bottom - ch - 12));
     this.card.style.left = `${left}px`;
     this.card.style.top = `${top}px`;
   }
+
+  /** The tool dock's box in the card's own coordinates, or null when there is none. */
+  private _dockBox(): DockBox | null {
+    const stage = this.card.parentElement;
+    const dock = stage?.querySelector<HTMLElement>('.olv-dock');
+    if (!stage || !dock) return null;
+    const s = stage.getBoundingClientRect();
+    const d = dock.getBoundingClientRect();
+    return { left: d.left - s.left, right: d.right - s.left, top: d.top - s.top };
+  }
+}
+
+/** The sides of the tool dock that can meet the card. */
+export interface DockBox { readonly left: number; readonly right: number; readonly top: number }
+
+/**
+ * The lowest edge a card at `left`, `width` wide, may use in a view `height`
+ * tall. The dock is drawn over the card, so where it lies across the bottom
+ * the card ends at its top and the Copy button stays clickable. A dock that
+ * starts in the upper half is a side rail and does not limit the height.
+ */
+export function cardBottom(dock: DockBox | null, left: number, width: number, height: number): number {
+  if (!dock || dock.top < height / 2 || dock.right <= left || dock.left >= left + width) return height;
+  return Math.min(height, dock.top);
 }

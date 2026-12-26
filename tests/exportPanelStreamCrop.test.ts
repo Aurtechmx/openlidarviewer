@@ -241,6 +241,20 @@ describe('Export panel, streamed COPC at full resolution', () => {
     expect(p._cropCancel.classList.contains('olv-hidden')).toBe(true);
   });
 
+  it('states whether the classes were changed from the crop itself, not from the scan on screen', async () => {
+    const editedOf = async (cloud: unknown): Promise<unknown> => {
+      cap.converted = [];
+      const { p } = await panelWith(async () => ({ cloud, scopeNote: 's', pointBasis: 'b', scopeBasis: BASIS }), undefined, { hasClassEdits: () => false });
+      p._fullRes = true;
+      await p._export();
+      return cap.converted[0].opts.classesEdited;
+    };
+    expect(await editedOf({ ...CROP, classificationProvenance: 'derived', classMark: {} })).toBe(true);
+    expect(await editedOf({ ...CROP, classificationProvenance: 'cleared', classMark: {} })).toBe(true);
+    // Control: the producer's own classes.
+    expect(await editedOf({ ...CROP, classificationProvenance: 'source', classMark: {} })).toBe(false);
+  });
+
   it('states a refusal and writes nothing', async () => {
     cap.converted = [];
     const { p } = await panelWith(async () => ({ refusal: 'The clip box keeps no points of this scan.' }));
@@ -277,5 +291,39 @@ describe('Export panel, streamed COPC at full resolution', () => {
     // The display sample is taken (this fake one is too thin to convert); the file is not read.
     expect(read).not.toHaveBeenCalled();
     expect(snapshots()).toBeGreaterThan(0);
+  });
+});
+
+describe('Export panel, editable copy of the clip', () => {
+  const row = async (extra: Record<string, unknown>): Promise<FakeEl> => {
+    const { p } = await panelWith(async () => ({ refusal: 'x' }), undefined, extra);
+    p._renderFullResRow();
+    return p._fullResRow;
+  };
+  const host = (offered: boolean) => ({ offered: () => offered, open: () => {}, unsaved: () => null, save: () => {} });
+
+  it('offers the copy under full resolution for a scan that can be copied', async () => {
+    const button = (await row({ editableCopy: host(true) })).findByClass('olv-copy-open');
+    expect(button.map((b) => b.textContent)).toEqual(['Open editable copy']);
+  });
+
+  it('keeps one button when the row is drawn again, so a question opened from it gives the focus back to it', async () => {
+    let offered = true;
+    const { p } = await panelWith(async () => ({ refusal: 'x' }), undefined, { editableCopy: { ...host(true), offered: () => offered } });
+    const buttons = (): FakeEl[] => { p._renderFullResRow(); return p._fullResRow.findByClass('olv-copy-open'); };
+    const [first] = buttons();
+    expect(first).toBeDefined();
+    const again = buttons();
+    expect(again).toHaveLength(1);
+    expect(again[0]).toBe(first);
+    offered = false;
+    expect(buttons()).toHaveLength(0);
+    offered = true;
+    expect(buttons()).toEqual([first]);
+  });
+
+  it('shows nothing for a scan that cannot be copied, or with no host', async () => {
+    expect((await row({ editableCopy: host(false) })).findByClass('olv-copy-offer')).toHaveLength(0);
+    expect((await row({})).findByClass('olv-copy-offer')).toHaveLength(0);
   });
 });

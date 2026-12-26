@@ -7,6 +7,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { cardBottom } from '../src/render/InspectTool';
 
 const css = readFileSync('src/styles/60-measure-inspect.css', 'utf8');
 const rule = (sel: string): string => {
@@ -28,5 +29,18 @@ describe('Inspect card height', () => {
     expect(foot).toMatch(/position: sticky/);
     expect(foot).toMatch(/bottom: 0/);
     expect(foot).toMatch(/background: /);
+  });
+
+  it('ends above a dock that lies across the bottom', () => {
+    expect(cardBottom({ left: 16, right: 1140, top: 650 }, 590, 212, 720)).toBe(650);
+  });
+
+  it('uses the whole view without a dock, beside it, or next to a side rail', () => {
+    expect(cardBottom(null, 590, 212, 720)).toBe(720);
+    expect(cardBottom({ left: 16, right: 500, top: 650 }, 590, 212, 720)).toBe(720);
+    // A phone in landscape: the dock is a column on the left.
+    expect(cardBottom({ left: 4, right: 60, top: 58 }, 12, 212, 390)).toBe(390);
+    // A dock that is not laid out has no width.
+    expect(cardBottom({ left: 0, right: 0, top: 0 }, 12, 212, 720)).toBe(720);
   });
 });

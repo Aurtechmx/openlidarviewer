@@ -34,10 +34,8 @@ import { LAZ_PERF_WASM_BASE64 } from './lazPerfWasm';
 import type { LasHeader } from './lasHeader';
 import type { ProgressUpdate } from './loadProgress';
 import { makePrng, pickInBucket, STRIDE_SAMPLE_SEED } from './strideSample';
-import {
-  validateDeclaredPointCount,
-  compressedBytesPerPointFloor,
-} from './validateCount';
+import { assertLazPointCount, type LazChunkRange } from './heavy/lazChunkTable';
+import { assertLazOutputFits } from './heavy/lazOutputLimit';
 import {
   allocRawPoints,
   decodeContext,
@@ -86,6 +84,59 @@ export function getLazPerf(): Promise<LazPerfModule> {
   return mod;
 }
 
+/** What a stream laz-perf stops on is refused with. */
+const DECOMPRESSION_FAILED = 'malformed LAZ: decompression failed. The compressed point data is corrupt or truncated.';
+
+/** The bytes put behind the chunk for each decoder of {@link assertLastChunkHoldsPoints}. */
+const CHUNK_TAILS = [new Uint8Array(64), Uint8Array.from({ length: 64 }, (_, i) => (i * 167 + 91) & 0xff)];
+
+/**
+ * Refuse a LAZ of point formats 0 to 3 whose last chunk holds fewer points than
+ * the header leaves for it. Such a chunk stores no point count, and laz-perf
+ * reads on past its end and makes points up. A sound chunk decodes from its own
+ * bytes alone, so two decoders that find different bytes behind it give the same
+ * points. The first point that differs is one the chunk does not hold.
+ */
+export function assertLastChunkHoldsPoints(
+  lazPerf: LazPerfModule,
+  chunk: ArrayBuffer | Uint8Array,
+  header: Pick<LasHeader, 'pointFormat' | 'pointDataRecordLength'>,
+  last: Pick<LazChunkRange, 'firstPointIndex' | 'pointCount'>,
+): void {
+  if (header.pointFormat > 3) return;
+  const length = header.pointDataRecordLength;
+  // One record per decoder, then the chunk, then the bytes behind it.
+  const points = lazPerf._malloc(2 * length + chunk.byteLength + CHUNK_TAILS[0].length);
+  const start = points + 2 * length;
+  const decoders = CHUNK_TAILS.map(() => new lazPerf.ChunkDecoder());
+  let same = true;
+  try {
+    lazPerf.HEAPU8.set(chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk), start);
+    for (const decoder of decoders) decoder.open(header.pointFormat, length, start);
+    for (let i = 0; same && i < last.pointCount; i++) {
+      for (let d = 0; d < 2; d++) {
+        lazPerf.HEAPU8.set(CHUNK_TAILS[d], start + chunk.byteLength);
+        decoders[d].getPoint(points + d * length);
+      }
+      const heap = lazPerf.HEAPU8;
+      for (let at = points; same && at < start - length; at++) same = heap[at] === heap[at + length];
+    }
+  } catch (err) {
+    throw new LoadError('malformed-file', DECOMPRESSION_FAILED, undefined, { cause: err });
+  } finally {
+    for (const decoder of decoders) decoder.delete();
+    lazPerf._free(points);
+  }
+  if (same) return;
+  const n = (v: number): string => v.toLocaleString('en-US');
+  throw new LoadError(
+    'malformed-file',
+    `malformed LAZ: the last chunk should hold ${n(last.pointCount)} of the ` +
+      `${n(last.firstPointIndex + last.pointCount)} declared points, but it ends sooner: ` +
+      'the header count is too high, or the chunk is damaged.',
+  );
+}
+
 /** A table under which no stored byte is a non-flag, for an absent field. */
 const NO_FIELD = new Uint8Array(256);
 
@@ -112,20 +163,19 @@ export async function decodeLaz(
   pointSemantics?: boolean,
 ): Promise<RawPoints> {
   const ctx = decodeContext(header, origin);
-  // Bound the declared count by the compressed payload BEFORE sizing the
-  // output arrays or entering the getPoint loop — the LAZ mirror of the
-  // record-length clamp `loadLas.ts` applies to uncompressed files.
-  const pointCount = validateDeclaredPointCount(
-    header.pointCount,
-    buffer.byteLength,
-    compressedBytesPerPointFloor(header.pointDataRecordLength),
-    'LAZ file',
-  );
+  // Bound the declared count by the file's chunks BEFORE sizing the output
+  // arrays or entering the getPoint loop.
+  const table = assertLazPointCount(buffer, header, 'LAZ');
+  const pointCount = header.pointCount;
   const step = Math.max(1, Math.floor(stride));
   const total = Math.ceil(pointCount / step);
 
   const lazPerf = await getLazPerf();
   const fileBytes = new Uint8Array(buffer);
+  if (table?.last) {
+    const { byteOffset, byteLength } = table.last;
+    assertLastChunkHoldsPoints(lazPerf, fileBytes.subarray(byteOffset, byteOffset + byteLength), header, table.last);
+  }
 
   const filePtr = lazPerf._malloc(fileBytes.byteLength);
   // Created inside the try so a constructor that throws still frees the file
@@ -135,11 +185,14 @@ export async function decodeLaz(
   try {
     reader = new lazPerf.LASZip();
     lazPerf.HEAPU8.set(fileBytes, filePtr);
+    // laz-perf looks for the chunk table offset in front of the chunks only.
+    if (table) new DataView(lazPerf.HEAPU8.buffer).setBigInt64(filePtr + header.offsetToPointData, BigInt(table.offset), true);
     reader.open(filePtr, fileBytes.byteLength);
 
     const recordLength = reader.getPointLength();
     pointPtr = lazPerf._malloc(recordLength);
 
+    assertLazOutputFits(total, header, fileBytes.byteLength, { pointSemantics, extraBytes: ctx.extraWidth });
     const out = allocRawPoints(total, ctx.gpsTimeOffset !== null, ctx.rgbOffset !== null, ctx.extended, {
       pointSemantics, hasNir: ctx.nirOffset !== null, extraBytes: ctx.extraWidth, validity: ctx.validity,
     });
@@ -200,12 +253,7 @@ export async function decodeLaz(
     // same corrupt-stream case and is rewrapped too.
     const emscriptenAbort = err instanceof Error && err.message.startsWith('Aborted(');
     if (typeof err === 'string' || typeof err === 'number' || err instanceof WebAssembly.RuntimeError || emscriptenAbort) {
-      throw new LoadError(
-        'malformed-file',
-        'malformed LAZ: decompression failed. The compressed point data is corrupt or truncated.',
-        undefined,
-        { cause: err },
-      );
+      throw new LoadError('malformed-file', DECOMPRESSION_FAILED, undefined, { cause: err });
     }
     throw err;
   } finally {

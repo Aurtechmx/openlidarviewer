@@ -11,7 +11,7 @@
  */
 
 import type { CameraPose } from '../render/NavController';
-import type { ViewStateBundle } from '../io/session';
+import type { ViewOrigin, ViewStateBundle } from '../io/session';
 import type { SessionLayerRecord } from '../io/sessionFrame';
 import type { ScanTypeOverride } from '../terrain/scanRoute';
 import type {
@@ -68,6 +68,8 @@ export interface StoredView {
    * origin of the first. Empty for a layer with no proven identity.
    */
   clipScans?: readonly SessionLayerRecord[];
+  /** The session files this view was read from, and its place in each. */
+  importedFrom?: readonly ViewOrigin[];
 }
 
 /** Saved camera viewpoints (v7: view states) for the current scan. */
