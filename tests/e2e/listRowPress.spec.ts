@@ -1,8 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
 import { dropDenseGridUtmLas, placeProfile, type MeasureTestApi } from './helpers';
+import { placeNote } from './placeNote';
 
 /**
- * A click on a measurement row counts when the list changes while the button is
+ * A click on a row counts when the list changes while the button is
  * held down, and the change is on the list after the click.
  */
 const addDistance = (page: Page) => page.evaluate(() => {
@@ -41,4 +42,26 @@ test('a change made during a press that ends elsewhere still reaches the list', 
   await page.mouse.up();
   await expect(page.locator('.olv-mp-row')).toHaveCount(2);
   await expect(page.locator('.olv-workbench')).toHaveCount(0);
+});
+
+test('a result opens when the results list changes during the click', async ({ page }) => {
+  await placeProfile(page, dropDenseGridUtmLas);
+  const shelf = page.locator('#olv-left-panels .olv-results-shelf');
+  await page.mouse.move(1, 1); // a hover tip would cover the toggle
+  await shelf.locator('.olv-results-toggle').click();
+  const row = '#olv-left-panels .olv-results-row[data-result-type="measurement"]';
+  await pressOn(page, `${row} .olv-results-focus`);
+  await addDistance(page);
+  await page.mouse.up();
+  await expect(shelf.locator('[role="status"], [aria-live]').first()).not.toBeEmpty();
+  await expect(page.locator(row)).toHaveCount(2);
+});
+
+test('a note opens for editing when the list is redrawn during the click', async ({ page }) => {
+  await placeProfile(page, dropDenseGridUtmLas);
+  await placeNote(page, 'North wall');
+  await pressOn(page, '.olv-ap-row .olv-ap-edit');
+  await page.keyboard.press('a'); // turning the tool on or off redraws the list
+  await page.mouse.up();
+  await expect(page.locator('.olv-anno-editor')).toBeVisible();
 });

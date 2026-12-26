@@ -1,8 +1,7 @@
 /**
- * pressGuard.ts: a list rebuilt between mouse down and mouse up swallows the
- * click, because the pressed node is gone. This holds a rebuild back while a
- * press that began in the list is down and runs the latest one after release.
- * It waits a task past pointerup, since the click fires after pointerup.
+ * pressGuard.ts: a list rebuilt between press and release swallows the click,
+ * because the pressed node is gone. This holds a rebuild back while a press
+ * that began in the list is under way and runs the latest one after the click.
  */
 export interface PressGuard {
   /** Run now, or after the press ends. A later call replaces a held one. */
@@ -11,24 +10,41 @@ export interface PressGuard {
   cancel(): void;
 }
 
+/** A click follows its release at once with a mouse, and a moment later with a finger. */
+const CLICK_WAIT_MS = 100;
+/** The longest a rebuild waits, for a release the page is never told about. */
+const LONGEST_HOLD_MS = 5_000;
+
 export function createPressGuard(target: EventTarget): PressGuard {
   let pressed = false;
   let held: (() => void) | null = null;
-  const release = (): void => {
-    window.removeEventListener('pointerup', release, true);
-    window.removeEventListener('pointercancel', release, true);
-    pressed = false;
-    window.setTimeout(() => {
-      const run = held;
-      held = null;
-      run?.();
-    }, 0);
-  };
-  target.addEventListener('pointerdown', () => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const flush = (): void => {
     if (pressed) return;
+    const run = held;
+    held = null;
+    run?.();
+  };
+  const release = (): void => {
+    pressed = false;
+    clearTimeout(timer);
+    window.removeEventListener('pointerup', onUp, true);
+    window.removeEventListener('pointercancel', end, true);
+    window.removeEventListener('click', onClick, true);
+  };
+  const end = (): void => { release(); flush(); };
+  const onUp = (): void => { clearTimeout(timer); timer = setTimeout(end, CLICK_WAIT_MS); };
+  // The control's own handler runs first, and may rebuild the list itself.
+  const onClick = (): void => { release(); setTimeout(flush, 0); };
+
+  target.addEventListener('pointerdown', () => {
+    if (pressed) release();
     pressed = true;
-    window.addEventListener('pointerup', release, true);
-    window.addEventListener('pointercancel', release, true);
+    timer = setTimeout(end, LONGEST_HOLD_MS);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', end, true);
+    window.addEventListener('click', onClick, true);
   });
   return {
     run(rebuild) {

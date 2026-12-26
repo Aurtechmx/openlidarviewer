@@ -190,7 +190,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - A saved session and its data credits keep a remote scan's URL without its user name, password, query string and fragment, built-in catalog addresses included, so a key or token in the URL is not written to the file. An S3 `versionId` of letters, digits, `.`, `_` and `-` stays. Reading a session drops the query from each address in it.
 - Flow Pulse drainage lines, traced paths and catchments, and the Terrain Access map and route, are drawn in 3D centred on the DTM cells they were computed from, the same placement as the contours drawn over that terrain.
 - Session work that waits for a scan that is not open is stored for recovery once. After a reload it is offered as session work, and Discard this work deletes it.
-- A click on Workbench, Analyse this area or a profile chart in the measurement list is kept when the list changes while the button is held down.
+- A click on a row in the measurement list, the annotation list or the Results list is kept when the list changes while the button is held down.
 - Closing a scan releases the analysis result that the Analyse panel's map tiles held.
 - Closing a large LAS or LAZ while its preview is on screen stops the index build. The scan does not come back, and the partly built index is deleted.
 - On a scan whose heights are in US survey feet, an imperial Height measurement reads in US survey feet, labelled "US ft", on screen and in the scan report.

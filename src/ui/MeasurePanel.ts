@@ -94,7 +94,7 @@ import {
   type MeasureSceneContext,
 } from '../render/measure/measureConfidence';
 import { SAVE_SESSION_HINT, actionTitle } from './actionDescriptors';
-import { holdWhilePressed } from './pressHold';
+import { createPressGuard, type PressGuard } from './pressGuard';
 // B7/B8 (v0.4.5) — sampler-control defaults + bounds, read from the sampler
 // module so the inputs, the controller clamp and the tests share one rule.
 import {
@@ -377,7 +377,7 @@ export class MeasurePanel {
   readonly element: HTMLElement;
   private readonly _cb: MeasurePanelCallbacks;
   private readonly _list: HTMLElement;
-  private readonly _listPressed: () => boolean;
+  private readonly _listPress: PressGuard;
   /** Chain mode state — owned by the panel. */
   private _chainOn = false;
   /** Set of measurement ids checked in chain mode. */
@@ -426,7 +426,7 @@ export class MeasurePanel {
   constructor(callbacks: MeasurePanelCallbacks) {
     this._cb = callbacks;
     this._list = el('div', { className: 'olv-mp-list' });
-    this._listPressed = holdWhilePressed(this._list, () => this._renderList());
+    this._listPress = createPressGuard(this._list);
     this._chainBar = this._buildChainBar();
     this._chainResult = this._chainBar.querySelector('.olv-mp-chain-result') as HTMLElement;
 
@@ -1405,8 +1405,8 @@ export class MeasurePanel {
   }
 
   /** Internal — rebuild the list DOM from `_summaries`. */
-  private _renderList(): void {
-    if (this._listPressed()) return; // drawn when the press ends
+  private _renderList(): void { this._listPress.run(() => this._drawList()); }
+  private _drawList(): void {
     // Drop any live station-hover highlight BEFORE the old chart/table nodes are
     // replaced: their `mouseleave` will never fire once detached, so without
     // this an in-flight hover would leave a scene dot lit indefinitely. The
