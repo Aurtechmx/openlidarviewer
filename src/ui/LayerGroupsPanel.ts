@@ -29,7 +29,8 @@
  * ungrouped path is a plain list of rows and not a degraded version of this one.
  */
 
-import { el, iconButton } from './dom';
+import { el, iconButton, keepFocus, placeChildren } from './dom';
+import { createPressGuard, type PressGuard } from './pressGuard';
 import {
   LayerGroupStore,
   groupVisibilityIntent,
@@ -81,6 +82,7 @@ function defaultGroupName(existing: number): string {
 export class LayerGroupsPanel {
   private readonly _store = new LayerGroupStore();
   private readonly _rows: HTMLElement;
+  private readonly _press: PressGuard;
   private readonly _deps: LayerGroupsPanelDeps;
   /** Group headers by group id, so a header can be re-read without a rebuild. */
   private readonly _headers = new Map<string, GroupHeader>();
@@ -102,6 +104,7 @@ export class LayerGroupsPanel {
    */
   constructor(rows: HTMLElement, deps: LayerGroupsPanelDeps) {
     this._rows = rows;
+    this._press = createPressGuard(rows);
     this._deps = deps;
   }
 
@@ -139,23 +142,26 @@ export class LayerGroupsPanel {
    * caught up with the membership record yet.
    */
   render(): void {
+    this._press.run(() => keepFocus(this._rows, () => this._draw()));
+  }
+
+  private _draw(): void {
     const ids = this._deps.layerIds();
     this._store.reconcile(ids);
     this._adoptWaiting(ids);
     this._headers.clear();
-    const frame = document.createDocumentFragment();
+    const placed: HTMLElement[] = [];
     for (const node of this._store.tree(ids)) {
       if (node.kind === 'layer') {
         const row = this._deps.rowFor(node.layerId);
-        if (row) frame.append(row);
+        if (row) placed.push(row);
         continue;
       }
-      frame.append(this._renderGroup(node.group, node.memberIds, ids));
+      placed.push(this._renderGroup(node.group, node.memberIds, ids));
     }
-    // The rows are MOVED into the fragment above, so replaceChildren re-mounts
-    // the very same elements. Rebuilding them instead would drop the CRS flags,
+    // The very same rows are placed again. Rebuilding them instead would drop the CRS flags,
     // lock state and listeners the Inspector put on each one.
-    this._rows.replaceChildren(frame);
+    placeChildren(this._rows, placed);
   }
 
   /**

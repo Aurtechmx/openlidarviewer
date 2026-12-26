@@ -1,6 +1,6 @@
 import { chunkFailureText, clearChunkFailure, countChunkFailure } from '../app/staleChunkReload';
 import { chunkFailureNote } from './chunkFailureNote';
-import { el, iconButton, formatCount } from './dom';
+import { el, iconButton, formatCount, placeChildren } from './dom';
 import { createComparePairPicker, createCompareDifference, beginCompareRun, CompareRunGuard, type ComparePairPicker, type CompareDifferenceDeps, type CompareChoice, type CompareRunStart } from '../app/comparePair';
 import {
   renderStreamingDetail,
@@ -1778,7 +1778,7 @@ export class Inspector {
       this._groups.render();
       return;
     }
-    this._layers.replaceChildren(...this._layerRows.values());
+    placeChildren(this._layers, [...this._layerRows.values()]);
   }
 
   /** Mark the isolated (soloed) layer's button as active; `null` clears all. */
