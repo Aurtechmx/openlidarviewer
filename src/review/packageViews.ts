@@ -16,6 +16,7 @@ import type { InspectionSession, SavedView } from '../io/session';
 import type { Annotation } from '../render/annotate/types';
 import { frameLayer, recordBase, shiftClip, shiftSavedView, streamedBesideLayers } from '../io/sessionFrame';
 import { summaryRecordOf } from '../app/sessionViewFrame';
+import { compareCodeUnits } from '../canonicalHash';
 import { REVIEW_TITLE_MAX, type ReviewFinding, type ReviewView } from './packageManifest';
 
 /**
@@ -214,7 +215,7 @@ export function planPackageViews(
   const listed = out.map((v) => {
     const scans = scansOf.get(v.id);
     if (!scans) return v;
-    return { ...v, sourceIds: [...allSourceIds.filter((id) => scans.has(id)), ...[...scans].filter((id) => !allSourceIds.includes(id)).sort()] };
+    return { ...v, sourceIds: [...allSourceIds.filter((id) => scans.has(id)), ...[...scans].filter((id) => !allSourceIds.includes(id)).sort(compareCodeUnits)] };
   });
   return { session: { ...session, views }, views: listed, findings: result, withoutView, viewsLeftOut };
 }
