@@ -1678,7 +1678,13 @@ function replacedHeldWork(before: HeldSessionWork | null, held: HeldSessionWork 
   const items = [...(before?.measurements ?? []), ...(before?.annotations ?? [])].filter((x) => !placed.has(x.id) && ![...(held?.measurements ?? []), ...(held?.annotations ?? [])].some((h) => h.id === x.id));
   const file = (id: string | undefined, of: HeldSessionWork | null): string => of?.layers.find((l) => l.layerId === id)?.sourceName ?? '';
   const kept = [...(held?.views ?? []).map((v) => ({ v, file: file(v.layerId, held) })), ...placedViews.map((v) => ({ v, file: null }))];
-  const views = (before?.views ?? []).filter((v) => !kept.some((k) => (k.file === null || k.file === file(v.layerId, before)) && coversHeldView({ ...k.v, layerId: v.layerId }, v)));
+  // A view held again is read by the ids of its own file: the same scan file is the same record, for the camera and for the clip box.
+  const asIn = (k: HeldView, v: HeldView): HeldView => {
+    const [mine, theirs] = [k.view.clipLayerId, v.view.clipLayerId];
+    const oneBox = mine !== undefined && theirs !== undefined && file(mine, held) !== '' && file(mine, held) === file(theirs, before);
+    return { layerId: v.layerId, view: oneBox ? { ...k.view, clipLayerId: theirs } : k.view };
+  };
+  const views = (before?.views ?? []).filter((v) => !kept.some((k) => (k.file === null || k.file === file(v.layerId, before)) && coversHeldView(asIn(k.v, v), v)));
   const names = [...items.map((x) => file(x.owner?.layerId, before)), ...views.map((v) => file(v.layerId, before))].filter((n) => n !== '');
   return { count: items.length + views.length, names: [...new Set(names)] };
 }
@@ -1710,16 +1716,20 @@ export const PAGE_HELD_WORK: HeldWorkSlot = { get: heldSessionWork, set: holdSes
 
 /**
  * Put the views held for `records` back in the saved-view list, moved to the
- * open scans `scanOf` gives. Returns how many, and the views still held.
+ * open scans `scanOf` gives. Returns how many it added to the list, and the
+ * views still held. A view the list already has is not added or counted.
  */
 export function restoreHeldViews(deps: SessionIoDeps, held: HeldSessionWork, records: readonly SessionLayerRecord[], scanOf: (id: string) => OpenScan | null): { readonly count: number; readonly rest: readonly HeldView[] } {
   const all = held.views ?? [];
   const mine = deps.currentViews ? placeHeldViews(held, records, scanOf) : [];
   if (!deps.currentViews || mine.length === 0) return { count: 0, rest: all };
-  deps.bookmarks.restore(withSavedViews(deps.currentViews(), mine.map((m) => m.placed)));
+  const before = deps.currentViews();
+  const after = withSavedViews(before, mine.map((m) => m.placed));
+  deps.bookmarks.restore(after);
   deps.setInspectorViews(deps.bookmarks.names());
+  // A placed view is in the list: added to it, or the same as a view already there. Only the added ones are counted.
   const taken = new Set(mine.map((m) => m.view));
-  return { count: mine.length, rest: all.filter((v) => !taken.has(v)) };
+  return { count: after.length - before.length, rest: all.filter((v) => !taken.has(v)) };
 }
 
 /** An open scan: the origin it is drawn from, and the record its saved views keep. */
@@ -1753,7 +1763,8 @@ export function openScanOf(deps: SessionIoDeps, held: HeldSessionWork, mapping: 
 
 /** What a restore of held work says it placed. Work placed on a streamed large file did not come from a session. */
 export function restoredSentence(from: readonly SessionLayerRecord[], n: { readonly measurements: number; readonly annotations: number; readonly views: number }, onto: string): string {
-  if (from.every((r) => isPreviewRecord(r.layerId))) return `Put back ${countedWork(n.measurements, n.annotations, n.views)} on ${onto}.`;
+  const work = countedWork(n.measurements, n.annotations, n.views);
+  if (from.every((r) => isPreviewRecord(r.layerId))) return work ? `Put back ${work} on ${onto}.` : `The saved views kept for ${onto} are already in the list.`;
   return `Restored ${plural(n.measurements, 'measurement')} and ${plural(n.annotations, 'annotation')} from the session onto ${onto}.`
     + (n.views > 0 ? ` ${plural(n.views, 'saved view')} ${n.views === 1 ? 'was' : 'were'} restored too.` : '');
 }

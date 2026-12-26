@@ -320,10 +320,16 @@ describe('colorLegend.intensityExtent', () => {
     expect(buildColorLegend(host(state)).intensityExtent()).toEqual({ min: 7, max: 900 });
   });
 
+  it('static with a streamed scan also open: the range is marked a sample', () => {
+    // The streamed scan can hold values outside the whole scans' range.
+    const state = { ...staticCloud('intensity'), streaming: streamingState('intensity', true).streaming };
+    expect(buildColorLegend(host(state)).intensityExtent()).toEqual({ min: 7, max: 900, sample: true });
+  });
+
   it('streaming: min/max over the resident intensity buffers', () => {
     const state = streamingState('intensity', true);
     state.residentIntensityBuffers = [new Uint16Array([12, 40]), new Uint16Array([5, 900])];
-    expect(buildColorLegend(host(state)).intensityExtent()).toEqual({ min: 5, max: 900 });
+    expect(buildColorLegend(host(state)).intensityExtent()).toEqual({ min: 5, max: 900, sample: true });
   });
 
   it('streaming with no resident intensity yields null', () => {

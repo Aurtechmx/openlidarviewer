@@ -75,10 +75,10 @@ describe('map sheet dialog without a granted permit', () => {
     p._contourPdfPermit = null;
     const d = openDialog(p);
     d.prepared.value = 'Field crew 7';
-    await settle();
     // No page can be made, so the preview says why and Export stays off.
-    const said = d.body.findByClass('olv-sp-loading')[0]!.textContent;
-    expect(said).toMatch(/map sheet withheld/i);
+    const line = (): string => d.body.findByClass('olv-sp-loading')[0]!.textContent ?? '';
+    await vi.waitFor(() => expect(line()).toMatch(/map sheet withheld/i), { timeout: 15_000 });
+    const said = line();
     expect(said).toMatch(/Contour Studio/);
     // …and beside Export, where a phone's Settings tab shows it too.
     expect(d.errLine.style.display).not.toBe('none');

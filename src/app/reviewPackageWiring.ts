@@ -277,11 +277,23 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
       // The markers of the ticked findings, numbered as in the packaged session.
       const ticked = new Set(choices.findings.map((f) => f.id));
       const annotations = session.annotations.filter((a) => ticked.has(a.id)).map((a) => a.id);
-      const take = () => withoutSceneMarks(() => shell.viewer.snapshot({ annotations, measurements: true, colorbar: true }).catch(() => null));
-      const { value: png, leftOut } = await (choices.leaveOutFlightPath ? withoutFlightPath(take) : take());
-      notes.push(...leftOut);
-      const jpeg = png ? await imageThumbnail(png, 1600) : null;
-      if (jpeg) overview = await bytesOf(jpeg);
+      // A picture that cannot be made is left out and reported, and the package is still made.
+      try {
+        const take = () => withoutSceneMarks(() => shell.viewer.snapshot({ annotations, measurements: true, colorbar: true }));
+        const { value: png, leftOut } = await (choices.leaveOutFlightPath ? withoutFlightPath(take) : take());
+        const jpeg = png ? await imageThumbnail(png, 1600) : null;
+        if (jpeg) {
+          overview = await bytesOf(jpeg);
+          notes.push(...leftOut);
+        }
+      } catch (e) {
+        console.warn('[review package] the picture of the current view could not be made', e);
+        overview = null;
+      }
+      if (!overview) {
+        notes.push('The picture of the current view is left out: it could not be made.');
+        shell.toast('The picture of the current view could not be made. The package has no picture.');
+      }
     }
     const measurements = new Map<string, ReviewMeasurement>();
     for (const f of choices.findings) {

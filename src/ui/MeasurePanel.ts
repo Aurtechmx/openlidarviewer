@@ -12,6 +12,7 @@ import type { ProfileExportContext } from './profilePdfInput';
 import { sourceRecordText } from '../model/sourceRecord';
 import { classifyLoadError, reportChunkFailure } from '../app/staleChunkReload';
 import { el, focusIfLost } from './dom';
+import { redrawKeepingFocus } from './redrawKeepingFocus';
 import { readingValue, savedDot } from './measureRowParts';
 import { openResultFocus } from './ResultFocus';
 import { spreadsheetCsvBlob, triggerDownload } from '../io/download';
@@ -94,7 +95,7 @@ import {
   type MeasureSceneContext,
 } from '../render/measure/measureConfidence';
 import { SAVE_SESSION_HINT, actionTitle } from './actionDescriptors';
-import { holdWhilePressed } from './pressHold';
+import { createPressGuard, type PressGuard } from './pressGuard';
 // B7/B8 (v0.4.5) — sampler-control defaults + bounds, read from the sampler
 // module so the inputs, the controller clamp and the tests share one rule.
 import {
@@ -377,7 +378,7 @@ export class MeasurePanel {
   readonly element: HTMLElement;
   private readonly _cb: MeasurePanelCallbacks;
   private readonly _list: HTMLElement;
-  private readonly _listPressed: () => boolean;
+  private readonly _listPress: PressGuard;
   /** Chain mode state — owned by the panel. */
   private _chainOn = false;
   /** Set of measurement ids checked in chain mode. */
@@ -426,7 +427,7 @@ export class MeasurePanel {
   constructor(callbacks: MeasurePanelCallbacks) {
     this._cb = callbacks;
     this._list = el('div', { className: 'olv-mp-list' });
-    this._listPressed = holdWhilePressed(this._list, () => this._renderList());
+    this._listPress = createPressGuard(this._list);
     this._chainBar = this._buildChainBar();
     this._chainResult = this._chainBar.querySelector('.olv-mp-chain-result') as HTMLElement;
 
@@ -1405,8 +1406,8 @@ export class MeasurePanel {
   }
 
   /** Internal — rebuild the list DOM from `_summaries`. */
-  private _renderList(): void {
-    if (this._listPressed()) return; // drawn when the press ends
+  private _renderList(): void { this._listPress.run(() => this._drawList()); }
+  private _drawList(): void {
     // Drop any live station-hover highlight BEFORE the old chart/table nodes are
     // replaced: their `mouseleave` will never fire once detached, so without
     // this an in-flight hover would leave a scene dot lit indefinitely. The
@@ -1421,17 +1422,7 @@ export class MeasurePanel {
       );
       return;
     }
-    // A redraw keeps focus on the same control: the rows are rebuilt, so the
-    // focused chart is found again by its focus key.
-    const active = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-    const focused = active && typeof this._list.contains === 'function' && this._list.contains(active)
-      ? active.dataset?.focusKey
-      : undefined;
-    this._list.replaceChildren(...this._summaries.map((s) => this._row(s)));
-    if (focused) {
-      const again = [...this._list.querySelectorAll<HTMLElement>('[data-focus-key]')].find((e) => e.dataset?.focusKey === focused);
-      again?.focus({ preventScroll: true });
-    }
+    redrawKeepingFocus(this._list, () => this._list.replaceChildren(...this._summaries.map((s) => this._row(s))));
   }
 
   private _row(s: MeasurementSummary): HTMLElement {
@@ -1443,7 +1434,9 @@ export class MeasurePanel {
       ariaLabel: 'Measurement name',
     });
     name.value = s.name;
-    let committed = s.name; // a rename does not rebuild the row, so s.name goes stale
+    name.defaultValue = name.value; // the saved name as the field shows it, for a redraw to tell typed text by
+    name.dataset.focusKey = `name:${s.id}`; // text being typed is kept over a redraw
+    let committed = s.name; // a rename does not rebuild the row; it writes s.name for the next redraw
 
     // Each figure with its unit is one unbroken part, so a narrow panel wraps
     // the value between figures and never inside one.
@@ -1460,7 +1453,7 @@ export class MeasurePanel {
     });
     del.addEventListener('click', () => this._cb.onDelete(s.id));
     const named: [HTMLElement, string][] = [[del, 'Delete']]; // buttons whose label carries the name
-    name.addEventListener('change', () => { const next = name.value.trim(); name.value = next || committed; if (!next) return; committed = next; for (const [b, verb] of named) b.setAttribute('aria-label', `${verb} ${next}`); del.title = `Delete ${next}`; this._cb.onRename(s.id, next); });
+    name.addEventListener('change', () => { const next = name.value.trim(); name.value = next || committed; if (!next) return; committed = name.defaultValue = s.name = next; for (const [b, verb] of named) b.setAttribute('aria-label', `${verb} ${next}`); del.title = `Delete ${next}`; this._cb.onRename(s.id, next); });
 
     // Chain mode adds a leading checkbox so the user can mark which
     // measurements feed the aggregate. Owned by the panel — the

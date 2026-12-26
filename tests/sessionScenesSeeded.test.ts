@@ -159,7 +159,7 @@ async function run(seed: number): Promise<string[]> {
     const at: V3 = [file[0] + 10 + random() * 200, file[1] + 10 + random() * 200, file[2] + 1 + random() * 3];
     const p = sub(at, stream?.renderOrigin ?? layerBase(id!));
     const truth = { scan: stream?.name ?? nameOf(id!), at };
-    if (camera) { a.viewer.pose = { target: p, position: add(p, [500 + ++looks, 1, 1]) }; onScene.camera = truth; }
+    if (camera) { a.viewer.applyCameraPose({ target: p, position: add(p, [500 + ++looks, 1, 1]) }); onScene.camera = truth; }
     if (clip) { a.viewer.setClip({ box: { min: p, max: add(p, [9, 9, 3]) }, mode: 'keep-inside', enabled: true }); onScene.clip = truth; }
   };
   /** Where the camera and the clip box of a file are. */
@@ -689,7 +689,7 @@ async function run(seed: number): Promise<string[]> {
 
 const [start, count] = (process.env.SESSION_SEEDS ?? '1:25').split(':').map(Number) as [number, number];
 /** Run by default too: a view held for a sample drawn from another origin, a view restored before its scan opens, and a camera on a closed layer that shares a frame or on a file open as a stream. */
-const MORE = process.env.SESSION_SEEDS ? [] : [254, 294, 349];
+const MORE = process.env.SESSION_SEEDS ? [] : [254, 294, 349, 351, 364, 392, 407, 432];
 
 describe('seeded sequences of opening, saving and importing', () => {
   it.each([...Array.from({ length: count }, (_, i) => start + i), ...MORE])('seed %i keeps every item on its scan or says why not', async (seed) => {

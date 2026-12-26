@@ -320,7 +320,7 @@ describe('screen exports and display reads of a streamed COPC honour the mask', 
     });
     // Point 399 is missing (399 % 9 === 3), so the top is point 398; the
     // stored 60000 under each missing flag never reaches the extent.
-    expect(legend.intensityExtent()).toEqual({ min: 100, max: 498 });
+    expect(legend.intensityExtent()).toEqual({ min: 100, max: 498, sample: true });
   });
 });
 

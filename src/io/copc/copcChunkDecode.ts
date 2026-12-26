@@ -424,6 +424,45 @@ export function decodeRecords(
 }
 
 /**
+ * The decode metadata of one node, from the parsed LAS header. The streamed
+ * display and a read of the file both build on it, so a node is decoded under
+ * the same record layout, coordinate bridge and validity fields on either path.
+ */
+export function nodeDecodeMeta(
+  header: Pick<ChunkDecodeMetadata, 'pointDataRecordFormat' | 'pointRecordLength' | 'scale' | 'offset'>,
+  record: { readonly pointCount: number; readonly byteSize: number },
+  renderOrigin: readonly [number, number, number],
+  validity?: ValidityColumns | null,
+): ChunkDecodeMetadata {
+  return {
+    pointDataRecordFormat: header.pointDataRecordFormat,
+    pointRecordLength: header.pointRecordLength,
+    pointCount: record.pointCount,
+    compressedBytes: record.byteSize,
+    scale: header.scale,
+    offset: header.offset,
+    renderOrigin: [renderOrigin[0], renderOrigin[1], renderOrigin[2]],
+    // The node's missing-sample mask is read from these fields.
+    ...(validity ? { validity } : {}),
+  };
+}
+
+/**
+ * Take the `notFlag` bits out of a chunk's missing-sample mask, in place: a
+ * field that holds a value that is not a flag marks no sample as missing. The
+ * mask is dropped when no bit is left. Returns the bits the mask still uses.
+ */
+export function withdrawValidityBits(chunk: DecodedChunk, notFlag: number): number {
+  const mask = chunk.attributeInvalid;
+  if (!mask) return 0;
+  const keep = ~notFlag & 0xff;
+  let bits = 0;
+  for (let i = 0; i < mask.length; i++) bits |= (mask[i] &= keep);
+  if (bits === 0) delete chunk.attributeInvalid;
+  return bits;
+}
+
+/**
  * The bits whose validity field holds a value that is not a flag in any of
  * the `meta.pointCount` records of `raw`, read under each field's own scale,
  * offset and no-data value. 0 when the file declares no validity field. A

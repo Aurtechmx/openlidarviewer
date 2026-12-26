@@ -24,6 +24,7 @@ import { fingerprintParts } from '../sourceFingerprint';
 import { readExtraBytesRecord } from '../lasExtraBytes';
 import { readClassLookupRecord, type ClassLookupEntry } from '../lasClassLookup';
 import { minimumRecordLength } from '../../lasSemantics';
+import { minLazChunkBytes } from '../validateCount';
 import type { UnreadRecord } from '../sourceSpectral';
 import type {
   CopcMetadata,
@@ -288,22 +289,46 @@ export class CopcSource {
     return parseHierarchyPage(buffer, this._cube, this._metadata.info.spacing);
   }
 
-  /** Whether a node's byte range can be read: a positive size within the limit, inside the file. */
+  /**
+   * Whether a node's byte range can be read: a positive size within the limit,
+   * inside the point data of the file, and no smaller than a chunk of the
+   * file's format can be. It says nothing about whether the bytes decode.
+   */
   canReadNode(node: StreamingNodeRecord): boolean {
-    return this._nodeRangeFault(node) === null;
+    return this.nodeRangeFault(node) === null;
   }
 
   /**
    * Why a node's byte range cannot be read, or null. A hierarchy entry can be
-   * well-formed in isolation yet point outside the file; the range source would
-   * clamp the read and hand the decoder a short (or empty) buffer.
+   * well-formed in isolation yet point outside the point data: into the header
+   * and its records, where the bytes are not a chunk, or past the end of the
+   * file, where the range source would clamp the read and hand the decoder a
+   * short (or empty) buffer. The offset and the size are safe integers, and
+   * each comparison subtracts from the larger side, so none can overflow.
    */
-  private _nodeRangeFault(node: StreamingNodeRecord): string | null {
+  nodeRangeFault(node: StreamingNodeRecord): string | null {
     const { byteOffset, byteSize } = node;
     if (!Number.isSafeInteger(byteOffset) || !Number.isSafeInteger(byteSize) || byteOffset < 0 || byteSize <= 0) {
       return `COPC hierarchy entry for node ${node.id} has no valid byte range.`;
     }
-    if (byteOffset > this._size - byteSize) {
+    const { pointDataOffset, lazCompressed, pointDataRecordFormat, pointRecordLength } = this._metadata.header;
+    if (pointDataOffset !== undefined && byteOffset < pointDataOffset) {
+      return (
+        `COPC hierarchy entry for node ${node.id} (offset ${byteOffset}, ` +
+        `${byteSize} bytes) starts before the point data (offset ${pointDataOffset}): ` +
+        `the bytes there are not point data.`
+      );
+    }
+    // The header's compression bit is the proof that a chunk is LASzip's; without it no least size is known.
+    const leastBytes = lazCompressed && node.pointCount > 0 ? minLazChunkBytes(pointDataRecordFormat, pointRecordLength) : 0;
+    if (byteSize < leastBytes) {
+      return (
+        `COPC hierarchy entry for node ${node.id} declares ${node.pointCount} points in ${byteSize} bytes, ` +
+        `and any chunk of this format has at least ${leastBytes}.`
+      );
+    }
+    // A source that states no finite length is not checked against one.
+    if (Number.isFinite(this._size) && byteOffset > this._size - byteSize) {
       return (
         `COPC hierarchy entry for node ${node.id} (offset ${byteOffset}, ` +
         `${byteSize} bytes) points past the end of the file (${this._size} bytes): ` +
@@ -321,7 +346,7 @@ export class CopcSource {
 
   /** Read a node's compressed LAZ chunk bytes in a single partial read. */
   async readNodeChunk(node: StreamingNodeRecord, signal?: AbortSignal): Promise<ArrayBuffer> {
-    const fault = this._nodeRangeFault(node);
+    const fault = this.nodeRangeFault(node);
     if (fault !== null) throw new LoadError('malformed-file', fault);
     return this._range.readRange(node.byteOffset, node.byteSize, signal);
   }

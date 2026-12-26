@@ -177,6 +177,9 @@ function parseMeasurement(m: unknown): ReviewMeasurement | null {
   if (!Array.isArray(caveats) || caveats.length > 20 || !caveats.every((c) => typeof c === 'string' && c.length <= 1000)) return null;
   return { label: m.label, value: m.value as number | null, unit: m.unit, ...(m.sigma !== undefined ? { sigma: m.sigma as number } : {}), caveats: caveats as string[] };
 }
+/** Most UTF-16 units in the title of a finding or of a view. */
+export const REVIEW_TITLE_MAX = 300;
+
 const str = (v: unknown, max = TEXT_MAX): v is string => typeof v === 'string' && v.length <= max;
 const strArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => str(x));
 
@@ -351,7 +354,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
   const viewIds = new Set<string>();
   if (!Array.isArray(raw.views)) fail('The view list is missing.');
   else for (const v of raw.views) {
-    if (!isObj(v) || !str(v.id, 100) || !str(v.title, 300) || !strArr(v.sourceIds)) {
+    if (!isObj(v) || !str(v.id, 100) || !str(v.title, REVIEW_TITLE_MAX) || !strArr(v.sourceIds)) {
       fail('A saved view record is incomplete.');
       continue;
     }
@@ -375,7 +378,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
   const findingIds = new Set<string>();
   if (!Array.isArray(raw.findings)) fail('The finding list is missing.');
   else for (const f of raw.findings) {
-    if (!isObj(f) || !str(f.id, 100) || !str(f.title, 300)) {
+    if (!isObj(f) || !str(f.id, 100) || !str(f.title, REVIEW_TITLE_MAX)) {
       fail('A finding record is incomplete.');
       continue;
     }

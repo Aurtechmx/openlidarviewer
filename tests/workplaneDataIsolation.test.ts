@@ -76,6 +76,7 @@ describe('the reference plane cannot reach a data path', () => {
       'src/app/workspace/workspaceRouter.ts': 'DOM',
       'src/app/workspace/modeHome.ts': 'DOM',
       'src/ui/toolLauncher.ts': 'DOM: launcher row order',
+      'src/ui/dom.ts': 'DOM: order of the rows of a list',
       'src/ui/export/exportRail.ts': 'DOM: the mark and the line of a rail stop',
       'src/app/sessionLog/sessionLogRecorder.ts': 'DOM',
       'src/io/esriPrj.ts': 'WKT parse tree',

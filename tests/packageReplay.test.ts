@@ -35,9 +35,10 @@ beforeAll(async () => {
   inputs = await offer().inputs();
 }, 120_000);
 
-const packageInput = (replay: ReplayInputs | null = inputs, sha256: string | null = null): ReviewPackageInput => ({
+/** `listed` adds what the package's own list states of the scan: its point count, or the identity of a stream. */
+const packageInput = (replay: ReplayInputs | null = inputs, sha256: string | null = null, listed: object = {}): ReviewPackageInput => ({
   title: 'Stockpile', createdAt: '2026-12-24T10:00:00.000Z', generator: { app: 'OpenLiDARViewer', version: '0.7.3', commit: 'abc1234' }, project: {},
-  files: replay ? replay.files : [], scans: [], sources: [{ id: 'L1', name: 's.copc.laz', sha256, ...(sha256 ? {} : { sha256Note: 'not computed' }) }], views: [], findings: [],
+  files: replay ? replay.files : [], scans: [], sources: [{ id: 'L1', name: 's.copc.laz', sha256, ...(sha256 ? {} : { sha256Note: 'not computed' }), ...listed }], views: [], findings: [],
   ...(replay ? { replay: replay.entry } : {}),
 });
 
@@ -133,6 +134,57 @@ describe('a terrain computed from its package', { timeout: 120_000 }, () => {
     const own = edited(editReceipt((x) => { x.source.sha256 = 'a'.repeat(64); x.source.sha256Note = null; }));
     expect(why(await replayed(packageInput(own, 'b'.repeat(64)), { compute: never }))).toMatch(/another scan file/);
     expect((await replayed(packageInput(own, 'a'.repeat(64)))).kind).toBe('done');
+  });
+
+  /** What the package's list states of a scan opened from an address. */
+  const stream = (headFingerprint: string | null = scene.cloud.source.sourceDigest) => ({ remote: { address: 'https://example.com/s.copc.laz', headFingerprint } });
+
+  it('matches when the package lists the fingerprint and point count the receipt states', async () => {
+    expect(scene.receipt.source.headFingerprint).toMatch(/\S/);
+    const listed = { ...stream(), pointCount: scene.receipt.source.pointCount };
+    expect(await replayed(packageInput(inputs, null, listed))).toMatchObject({ kind: 'done', same: true });
+  });
+
+  it.each([
+    ['another point count for the scan than the package lists', {}, { pointCount: 1 }, /^The receipt and the package state different point counts for the scan file: [\d,]+ and 1\.$/],
+    ['another fingerprint of the scan than the package lists', {}, stream('f'.repeat(64)), /^The receipt names another scan file than the package does: their fingerprints differ\.$/],
+    ['more points inside and in the margin than the scan file holds', editReceipt((x) => { x.source.pointCount = x.counts.selected; }), {}, /its points inside and in the margin are more than its scan file holds/],
+    ['points and no node read', editReceipt((x) => { x.read.nodesRead = x.read.nodesRequired = 0; }), {}, /it counts points and no node read/],
+    ['a height range its points lie outside', editReceipt((x) => { x.area.heightRange = [100_000, 100_001]; }), {}, /^The included points are not those of the receipt: point 1 lies outside its height range\.$/],
+  ] as Array<[string, Edit, object, RegExp]>)('is not computed when the receipt states %s', async (_what, edit, listed, message) => {
+    expect(why(await replayed(packageInput(edited(edit), null, listed), { compute: never }))).toMatch(message);
+  });
+
+  it('leaves a fingerprint or point count that one side does not state uncompared', async () => {
+    const bare = edited(editReceipt((x) => { x.source.headFingerprint = null; }));
+    expect(await replayed(packageInput(bare, null, stream('f'.repeat(64))))).toMatchObject({ kind: 'done', same: true });
+    const r = await replayed(packageInput());
+    expect(r).toMatchObject({ kind: 'done', same: true });
+    expect(r.kind === 'done' && r.notChecked.join(' ')).toMatch(/facts of the scan \(fingerprint, .*points in the scan file/);
+  });
+
+  it('takes a receipt with a height range when every included point lies in it, and stops at the first that does not', async () => {
+    const clipped = await makeScene({ clip: [20.5, 26] });
+    const dtm = { ...clipped.dtm };
+    recordAreaRun(dtm, clipped.run, async () => clipped.read);
+    const own = await replayInputsOffer({ dtm, execution: clipped.execution }, { id: 'L1', headFingerprint: clipped.cloud.source.sourceDigest, sha256: null, sha256Note: 'not computed' }, 'OpenLiDARViewer test')!.inputs();
+    const [low, high] = clipped.receipt.area.heightRange!;
+    expect(clipped.read.xyz.length).toBeGreaterThan(0);
+    expect(await replayed(packageInput(own))).toMatchObject({ kind: 'done', same: true });
+
+    // The highest included height, in source coordinates.
+    let top = -Infinity;
+    for (let i = 2; i < clipped.read.xyz.length; i += 3) top = Math.max(top, clipped.read.xyz[i]!);
+    top += clipped.receipt.frame.renderOrigin[2];
+    expect(top).toBeGreaterThan(low);
+    expect(top).toBeLessThanOrEqual(high);
+    const narrowed: ReplayInputs = {
+      entry: own.entry,
+      files: own.files.map((f) => (f.path === REPLAY_PATHS.receipt
+        ? { ...f, bytes: editReceipt((x) => { x.area.heightRange = [low, (low + top) / 2]; }).receipt!(f.bytes.slice()) }
+        : f)),
+    };
+    expect(why(await replayed(packageInput(narrowed), { compute: never }))).toMatch(/lies outside its height range/);
   });
 
   it('is not computed from a file that changed after the package was made', async () => {

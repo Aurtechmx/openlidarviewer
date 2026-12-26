@@ -10,7 +10,7 @@ vi.mock('../src/render/FlightPathOverlay', () => ({
 vi.mock('../src/lazyChunks', () => ({ registerFlightPathReplacer: () => {} }));
 vi.mock('../src/ui/flightPathDialog', () => ({ openFlightPathDialog: () => {} }));
 
-import { restoreFlightPathFromSession, removeFlightPath } from '../src/app/flightPathWiring';
+import { flightPathForSession, restoreFlightPathFromSession, removeFlightPath } from '../src/app/flightPathWiring';
 
 function shell(toast: (m: string) => void) {
   return {
@@ -31,6 +31,14 @@ describe('a flight path restored from a session', () => {
     const line = restoreFlightPathFromSession(shell(toast), data);
     expect(toast).not.toHaveBeenCalled();
     expect(line).toBe('survey.csv: 2 positions in 1 part, drawn in file order.');
+  });
+
+  it('names the line to check, and saves it again', () => {
+    placement.result = { ok: true, verts: new Float32Array(6), apart: false };
+    const check = { lines: 1, line: 3, first: '1', next: '629.90' };
+    const line = restoreFlightPathFromSession(shell(vi.fn()), { ...data, check });
+    expect(line).toContain('Line 3 has 1,629.90, read as 1 and then 629.90.');
+    expect(flightPathForSession()?.check).toEqual(check);
   });
 
   it('says why it was not drawn', () => {

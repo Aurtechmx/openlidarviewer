@@ -6,7 +6,7 @@
 import { el, focusIfLost } from './dom';
 import { openModal, type ModalHandle } from './Modal';
 import { createPagedRows } from './pagedRows';
-import { CHECKPOINT_ROLES, guessCheckpointColumns, isPastHeader, mapCheckpointRows, maybeSplitNumbers, pastHeaderFix, readCheckpointTable, REQUIRED_CHECKPOINT_ROLES as REQUIRED, sharedCheckpointColumns as sharedColumns, type CheckpointMapping, type CheckpointRole, type CheckpointRow, type CheckpointTable } from '../validation/checkpointCsv';
+import { CHECKPOINT_ROLES, guessCheckpointColumns, isPastHeader, mapCheckpointRows, maybeSplitNumbers, pastHeaderFix, readCheckpointTable, splitNumberNote, splitNumbers, REQUIRED_CHECKPOINT_ROLES as REQUIRED, sharedCheckpointColumns as sharedColumns, type CheckpointMapping, type CheckpointRole, type CheckpointRow, type CheckpointTable } from '../validation/checkpointCsv';
 import type { CheckpointUsage, ReferenceUncertaintyMeaning, AccuracyStats, CheckpointRefusal } from '../validation/checkpointAccuracy';
 import { CHECKPOINT_MIN_SAMPLE, differenceText, fixedText, isTolerance, resultsCsvDecimals, type CheckpointComparison, type CheckpointSample, type CheckpointSummary } from '../validation/checkpointTerrain';
 import { lineList } from '../io/delimitedText';
@@ -213,13 +213,8 @@ export function columnNotes(table: CheckpointTable, mapping: CheckpointMapping):
     const which = past.length === 1 ? `Line ${past[0]} is not read: it has` : `${n(past.length)} lines are not read (lines ${lineList(past)}): they have`;
     notes.push(`${which} more fields than the header names. ${pastHeaderFix(table)}`);
   }
-  const split = maybeSplitNumbers(table, mapping);
-  const [pair] = split;
-  if (pair) {
-    const { line, first, next } = pair;
-    const which = split.length === 1 ? `Line ${line} has ${first},${next}` : `${n(split.length)} lines have a pair such as ${first},${next} on line ${line}`;
-    notes.push(`${which}, read as ${first} and then ${next}. If that is one number, write it with no comma inside, such as 100.75 or 1250.5.`);
-  }
+  const split = splitNumberNote(splitNumbers(maybeSplitNumbers(table, mapping)));
+  if (split) notes.push(split);
   return notes.join(' ');
 }
 

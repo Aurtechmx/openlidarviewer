@@ -21,7 +21,7 @@ import type {
   Box6,
   StreamingNodeRecord,
 } from '../../io/copc/copcTypes';
-import type { ChunkDecodeMetadata } from '../../io/copc/copcChunkDecode';
+import { nodeDecodeMeta, type ChunkDecodeMetadata } from '../../io/copc/copcChunkDecode';
 import type { OlvClassOrigin } from '../../io/olvDeclaration';
 import { recordValidityColumns } from '../../io/lasDecodeShared';
 import { GPS_TIME_VALID_FIELD, INTENSITY_VALID_FIELD, RGB_VALID_FIELD, ValidityEvidence, type ValidityColumns } from '../../io/lasExtraBytes';
@@ -336,21 +336,21 @@ export class StreamingPointCloud implements StreamingSource {
    * the same shape from its own metadata layout.
    */
   decodeMeta(record: StreamingNodeRecord): ChunkDecodeMetadata {
-    const header = this.metadata.header;
     return {
-      pointDataRecordFormat: header.pointDataRecordFormat,
-      pointRecordLength: header.pointRecordLength,
-      pointCount: record.pointCount,
-      compressedBytes: record.byteSize,
-      scale: header.scale,
-      offset: header.offset,
-      renderOrigin: this.renderOrigin,
+      ...nodeDecodeMeta(this.metadata.header, record, this.renderOrigin, this._validity),
       // File-level RGB bit-depth: 16-bit once any chunk proved it
       // (noteDecodedRgbDepth), else undefined so the chunk decides.
       rgbEightBit: this._rgbEightBit,
-      // The node's missing-sample mask is read from these fields.
-      ...(this._validity ? { validity: this._validity } : {}),
     };
+  }
+
+  /**
+   * The validity fields a node is decoded with: the declared ones, less any a
+   * decoded node showed not to hold flags. A read of the file decodes with the
+   * same fields, so both mark the same samples as missing.
+   */
+  get decodeValidity(): ValidityColumns | null {
+    return this._validity;
   }
 
   /**

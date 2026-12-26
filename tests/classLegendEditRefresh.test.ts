@@ -18,7 +18,7 @@
  *      the user's own edit is no reason to un-hide classes they hid.
  */
 
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, afterEach, beforeAll, vi } from 'vitest';
 import { ClassLegendPanel } from '../src/ui/ClassLegendPanel';
 import { FakeEl, installFakeDom, byClass } from './support/measurePanelDom';
 import { noteClassificationEdited } from '../src/app/classLegendRefresh';
@@ -127,20 +127,19 @@ describe('Classes legend on a streaming scan', () => {
 });
 
 describe('Classes legend while nodes arrive', () => {
+  afterEach(() => { vi.useRealTimers(); });
   const pressable = (): { panel: ClassLegendPanel; list: FakeEl; flush: () => void; up: () => void } => {
     const handlers = new Map<string, (e: unknown) => void>();
-    const timers: (() => void)[] = [];
+    vi.useFakeTimers();
     const g = globalThis as unknown as { window: unknown };
     g.window = {
       addEventListener: (t: string, h: (e: unknown) => void) => handlers.set(t, h),
       removeEventListener: (t: string) => handlers.delete(t),
-      setTimeout: (f: () => void) => { timers.push(f); return 1; },
-      clearTimeout: () => {},
     };
     const panel = new ClassLegendPanel();
     panel.setClasses(new Map([[1, 10], [2, 20]]));
     const list = byClass(panel.element as unknown as FakeEl, 'olv-cl-list')!;
-    return { panel, list, up: () => handlers.get('pointerup')?.({}), flush: () => { for (const t of timers.splice(0)) t(); } };
+    return { panel, list, up: () => handlers.get('pointerup')?.({}), flush: () => { vi.runAllTimers(); } };
   };
 
   it('updates counts in the same rows, so a press and focus survive', () => {

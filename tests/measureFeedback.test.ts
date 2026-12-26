@@ -49,6 +49,21 @@ describe('renaming a measurement row', () => {
     expect(row.querySelectorAll('.olv-mp-copy')[0]!.getAttribute('aria-label')).toBe('Copy Kerb');
   });
 
+  it('a redraw that is not an update shows the new name', () => {
+    const panel = new MeasurePanel({ onDelete: () => {}, onRename: () => {}, onExport: () => {}, onImport: () => {}, getUnitSystem: () => 'metric' });
+    const root = panel.element as unknown as FakeEl;
+    panel.update([{ id: 'a', kind: 'distance', name: 'Distance 1', value: '4 m' }] as MeasurementSummary[]);
+    const input = root.querySelectorAll('.olv-mp-name')[0]! as unknown as FakeEl & { value: string };
+    input.value = 'Kerb';
+    input.dispatchEvent({ type: 'change' });
+    // Chain redraws the list from the rows the panel holds.
+    root.querySelectorAll('button').find((b) => b.textContent === 'Chain')!.dispatchEvent({ type: 'click' });
+    const again = root.querySelectorAll('.olv-mp-name')[0]! as unknown as FakeEl & { value: string };
+    expect(again).not.toBe(input);
+    expect(again.value).toBe('Kerb');
+    expect(root.querySelectorAll('.olv-mp-del')[0]!.getAttribute('aria-label')).toBe('Delete Kerb');
+  });
+
   it('a charted profile is removed by Clear profile alone, and a rename follows it', () => {
     const onDelete = vi.fn();
     const panel = new MeasurePanel({ onDelete, onRename: () => {}, onExport: () => {}, onImport: () => {}, getUnitSystem: () => 'metric' });

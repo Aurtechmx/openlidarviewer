@@ -550,11 +550,16 @@ export function listedView({ name, camera, scan, clipScans, importedFrom, ...sta
   return { name, pose: camera, state: buildViewState(state), ...(scan !== undefined ? { scan } : {}), ...(clipScans && state.clip ? { clipScans } : {}), ...(importedFrom ? { importedFrom } : {}) };
 }
 
+/** The scan the clip box of a view is on: its own first one, which is the one a session keeps, else the scan of the camera. */
+const boxScansOf = (v: { readonly scan?: SessionLayerRecord | null; readonly clipScans?: readonly SessionLayerRecord[] }): string =>
+  (v.clipScans ?? (v.scan ? [v.scan] : []))[0]?.layerId ?? '';
+
 /**
  * The saved-view list with `views` added after it. A name already in the list
  * gets a number. A view already listed on the same scan, with the same name
- * (numbered or not), camera, lens, projection and display state, is not added
- * again: the listed one gains what only the other states, and stands for it
+ * (or that name with the number a list adds, as in "Slope (2)"), camera, lens,
+ * projection, display state and scan of the clip box, is not added again: the
+ * listed one gains what only the other states, and stands for it
  * (`importedFrom`).
  */
 export function withSavedViews<V extends ListedView>(list: readonly V[], views: readonly PlacedView[]): Array<V | ListedView> {
@@ -568,7 +573,13 @@ export function withSavedViews<V extends ListedView>(list: readonly V[], views: 
   const next = new Map<string, number>();
   for (const view of views) {
     const { name, camera, scan } = view;
-    const copies = (scan && listed.get(spot(scan, camera)) || []).filter((i) => { const v = out[i]!; return (v.name === name || v.name.startsWith(`${name} (`)) && sameViewStyle({ ...v.state, camera: v.pose }, view); });
+    const copies = (scan && listed.get(spot(scan, camera)) || []).filter((i) => {
+      const v = out[i]!;
+      const numbered = v.name.startsWith(`${name} (`) && /^\d+\)$/.test(v.name.slice(name.length + 2));
+      // Two clip boxes on different scans are two views, whatever their numbers.
+      const oneBox = !v.state?.clip || !view.clip || boxScansOf(v) === boxScansOf(view);
+      return (v.name === name || numbered) && oneBox && sameViewStyle({ ...v.state, camera: v.pose }, view);
+    });
     if (copies.length > 0) {
       const lacks = copies.map((i) => styleMissing(out[i]!.state ?? {}, view));
       const whole = lacks.indexOf(null);
