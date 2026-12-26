@@ -195,8 +195,8 @@ notices are included below.
 | meshoptimizer | 1.3.0 | 1.3.0 | MIT | https://github.com/zeux/meshoptimizer |
 | rollup-plugin-visualizer | ^7.3.0 | 7.3.0 | MIT | https://github.com/btd/rollup-plugin-visualizer |
 | @vitest/coverage-v8 | ^5.1.2 | 5.1.2 | MIT | https://github.com/vitest-dev/vitest |
-| @stryker-mutator/core | ^10.1.1 | 10.1.1 | Apache-2.0 | https://github.com/stryker-mutator/stryker-js |
-| @stryker-mutator/vitest-runner | ^10.1.1 | 10.1.1 | Apache-2.0 | https://github.com/stryker-mutator/stryker-js |
+| @stryker-mutator/core | ^10.2.0 | 10.2.0 | Apache-2.0 | https://github.com/stryker-mutator/stryker-js |
+| @stryker-mutator/vitest-runner | ^10.2.0 | 10.2.0 | Apache-2.0 | https://github.com/stryker-mutator/stryker-js |
 | @loaders.gl/las | ^4.5.5 | 4.5.5 | MIT | https://github.com/visgl/loaders.gl |
 | @axe-core/playwright | 4.14.1 | 4.14.1 | MPL-2.0 | https://github.com/dequelabs/axe-core-npm |
 

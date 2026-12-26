@@ -15,9 +15,12 @@ const addDistance = (page: Page) => page.evaluate(() => {
 
 async function pressOn(page: Page, selector: string): Promise<void> {
   const target = page.locator(selector).first();
-  await target.scrollIntoViewIfNeeded();
-  const box = (await target.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // The list is redrawn when a profile's figures arrive, which can take the row away while it is measured.
+  await expect(async () => {
+    await target.scrollIntoViewIfNeeded({ timeout: 1_000 });
+    const box = (await target.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  }).toPass({ timeout: 15_000 });
   await page.mouse.down();
 }
 
