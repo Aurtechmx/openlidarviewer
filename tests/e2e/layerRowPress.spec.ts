@@ -5,11 +5,15 @@ import { dropDenseGridPly, dropTinyPly, showWorkspaceMode } from './helpers';
 const rows = (page: Page) => page.locator('.olv-layer');
 const shown = (page: Page) => rows(page).first().locator('input[type="checkbox"]');
 
+/** The point count line of the first scan; it changes once the second scan has its row. */
+const firstDetail = new WeakMap<Page, string>();
+
 async function oneScan(page: Page): Promise<void> {
   await page.goto('/?test=1');
   await dropTinyPly(page);
   await expect(rows(page)).toHaveCount(1, { timeout: 20_000 });
   await showWorkspaceMode(page, 'data');
+  firstDetail.set(page, (await page.locator('.olv-detail-text').textContent()) ?? '');
 }
 
 async function groupTheScan(page: Page): Promise<void> {
@@ -21,6 +25,8 @@ async function groupTheScan(page: Page): Promise<void> {
 /** The list is drawn after a release, so the second scan is read from the app. */
 async function secondScanOpen(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => (window as unknown as { __OLV_TEST_API__: { activeScan: () => { activeName: string | null } } }).__OLV_TEST_API__.activeScan().activeName), { timeout: 20_000 }).not.toContain('tiny');
+  // The scan is active before its row exists; the point count line is written after the row.
+  await expect(page.locator('.olv-detail-text')).not.toHaveText(firstDetail.get(page) ?? '', { timeout: 20_000 });
 }
 
 async function press(page: Page): Promise<void> {

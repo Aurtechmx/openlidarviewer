@@ -105,3 +105,28 @@ test('a new measurement name stays when a panel button redraws the list', async 
   await expect(page.locator('.olv-mp-row input[type="checkbox"]').first()).toBeVisible();
   await expect(name).toHaveValue('North bank');
 });
+
+test('a name saved with Enter stays when the list redraws with its field still focused', async ({ page }) => {
+  await placeProfile(page, dropDenseGridUtmLas);
+  const name = page.locator('.olv-mp-name').first();
+  // The chart is the last thing the profile brings; no later update refreshes the list.
+  await expect(page.locator('.olv-mp-chart-wrap')).toBeVisible();
+  await name.fill('North bank');
+  await name.press('Enter');
+  // A button that takes no focus when pressed, as in Safari, leaves the field focused.
+  await page.locator('.olv-measure-panel, .olv-mp').getByRole('button', { name: /chain/i }).first().evaluate((b) => (b as HTMLElement).click());
+  await expect(page.locator('.olv-mp-row input[type="checkbox"]').first()).toBeVisible();
+  await expect(name).toHaveValue('North bank');
+});
+
+test('a name saved by leaving its field stays when the same press redraws the list', async ({ page }) => {
+  await placeProfile(page, dropDenseGridUtmLas);
+  const name = page.locator('.olv-mp-name').first();
+  await expect(page.locator('.olv-mp-chart-wrap')).toBeVisible();
+  await name.fill('North bank');
+  // No Enter: the press on Chain leaves the field, which saves the name, and its click redraws the list.
+  await page.locator('.olv-measure-panel, .olv-mp').getByRole('button', { name: /chain/i }).first().click();
+  await expect(page.locator('.olv-mp-row input[type="checkbox"]').first()).toBeVisible();
+  await expect(name).toHaveValue('North bank');
+  await expect(page.locator('.olv-mp-row').first().locator('.olv-mp-copy')).toHaveAttribute('aria-label', 'Copy North bank');
+});
