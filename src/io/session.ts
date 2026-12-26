@@ -2588,7 +2588,7 @@ function splitCheckFrom(v: unknown): Pick<SessionFlightPath, 'check'> {
   const { lines, line, first, next } = v;
   const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 1;
   if (!whole(lines) || !whole(line) || typeof first !== 'string' || typeof next !== 'string') return {};
-  return first.length <= 40 && next.length <= 200 && mayBeOneNumber(first, next) ? { check: { lines, line, first, next } } : {};
+  return first.length <= 40 && mayBeOneNumber(first, next) ? { check: { lines, line, first, next: next.slice(0, 40) } } : {};
 }
 
 /** Parse the optional self-describing scan-summary block. */

@@ -1433,7 +1433,7 @@ export class MeasurePanel {
       title: 'Type to rename this measurement',
       ariaLabel: 'Measurement name',
     });
-    name.value = s.name;
+    name.value = name.defaultValue = s.name; // defaultValue: the saved name, for a redraw to tell typed text by
     name.dataset.focusKey = `name:${s.id}`; // text being typed is kept over a redraw
     let committed = s.name; // a rename does not rebuild the row, so s.name goes stale
 
@@ -1452,7 +1452,7 @@ export class MeasurePanel {
     });
     del.addEventListener('click', () => this._cb.onDelete(s.id));
     const named: [HTMLElement, string][] = [[del, 'Delete']]; // buttons whose label carries the name
-    name.addEventListener('change', () => { const next = name.value.trim(); name.value = next || committed; if (!next) return; committed = next; for (const [b, verb] of named) b.setAttribute('aria-label', `${verb} ${next}`); del.title = `Delete ${next}`; this._cb.onRename(s.id, next); });
+    name.addEventListener('change', () => { const next = name.value.trim(); name.value = next || committed; if (!next) return; committed = name.defaultValue = next; for (const [b, verb] of named) b.setAttribute('aria-label', `${verb} ${next}`); del.title = `Delete ${next}`; this._cb.onRename(s.id, next); });
 
     // Chain mode adds a leading checkbox so the user can mark which
     // measurements feed the aggregate. Owned by the panel — the

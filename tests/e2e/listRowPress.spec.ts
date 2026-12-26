@@ -85,6 +85,17 @@ test('a measurement name being typed is kept when the list is redrawn', async ({
   await expect(name).toHaveValue('North bank');
 });
 
+test('Enter saves a measurement name carried over a redraw', async ({ page }) => {
+  await placeProfile(page, dropDenseGridUtmLas);
+  const name = page.locator('.olv-mp-name').first();
+  await name.fill('North');
+  await addDistance(page);
+  await expect(name).toHaveValue('North');
+  await name.press('Enter');
+  // The row's buttons are named after the saved name.
+  await expect(page.locator('.olv-mp-row').first().locator('.olv-mp-copy')).toHaveAttribute('aria-label', 'Copy North');
+});
+
 test('a new measurement name stays when a panel button redraws the list', async ({ page }) => {
   await placeProfile(page, dropDenseGridUtmLas);
   const name = page.locator('.olv-mp-name').first();
