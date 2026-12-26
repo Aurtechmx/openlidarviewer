@@ -205,12 +205,16 @@ export function maybeSplitNumbers(table: CheckpointTable, mapping: CheckpointMap
   });
 }
 
-/** What to check on the lines `maybeSplitNumbers` found, or ''. */
-export function splitNumberNote(split: readonly SplitNumber[]): string {
-  const [pair] = split;
-  if (!pair) return '';
-  const { line, first, next } = pair;
-  const which = split.length === 1 ? `Line ${line} has ${first},${next}` : `${split.length.toLocaleString('en-US')} lines have a pair such as ${first},${next} on line ${line}`;
+/** The first of the lines `maybeSplitNumbers` found, and how many there are. */
+export interface SplitNumbers extends SplitNumber { readonly lines: number }
+
+export const splitNumbers = (split: readonly SplitNumber[]): SplitNumbers | undefined => split[0] && { ...split[0], lines: split.length };
+
+/** What to check on those lines, or ''. */
+export function splitNumberNote(split: SplitNumbers | undefined): string {
+  if (!split) return '';
+  const { line, first, next, lines } = split;
+  const which = lines === 1 ? `Line ${line} has ${first},${next}` : `${lines.toLocaleString('en-US')} lines have a pair such as ${first},${next} on line ${line}`;
   return `${which}, read as ${first} and then ${next}. If that is one number, write it with no comma inside, such as 100.75 or 1250.5.`;
 }
 

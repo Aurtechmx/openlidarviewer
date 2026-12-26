@@ -5,6 +5,7 @@
  * It registers with `lazyChunks.ts` so the terrain runner's scan-close and
  * CRS-change teardown places the path again, or hides it with the reason.
  */
+import { splitNumberNote } from '../validation/checkpointCsv';
 import type { Viewer } from '../render/Viewer';
 import type { CrsService } from '../geo/CrsService';
 import { registerFlightPathReplacer } from '../lazyChunks';
@@ -57,7 +58,7 @@ function place(shell: FlightPathShell, h: Held): string {
   if (h.path.skipped > 0) {
     parts.push(`${count(h.path.skipped)} ${h.path.skipped === 1 ? 'row was' : 'rows were'} skipped (line ${h.path.skippedLines.join(', ')}${h.path.skipped > h.path.skippedLines.length ? ', …' : ''}), with an X, Y or Z that cannot be read or more fields than the header names. The path breaks there.`);
   }
-  if (h.path.check) parts.push(h.path.check);
+  if (h.path.check) parts.push(splitNumberNote(h.path.check));
   if (p.apart) parts.push('The path lies outside the scan’s extent; check that it uses the scan’s coordinate system.');
   h.status = parts.join(' ');
   return h.status;
@@ -119,6 +120,7 @@ export function flightPathForSession(): SessionFlightPath | null {
     runs: held.path.runs.map((r) => Array.from(r)),
     skipped: held.path.skipped,
     skippedLines: [...held.path.skippedLines],
+    ...(held.path.check ? { check: held.path.check } : {}),
   };
 }
 
@@ -126,7 +128,7 @@ export function flightPathForSession(): SessionFlightPath | null {
 function flightPathFromSession(data: SessionFlightPath): FlightPath {
   const runs = data.runs.map((r) => Float64Array.from(r));
   const points = runs.reduce((n, r) => n + r.length / 3, 0);
-  return { runs, points, skipped: data.skipped, skippedLines: data.skippedLines, bounds: boundsOfRuns(runs) };
+  return { runs, points, skipped: data.skipped, skippedLines: data.skippedLines, ...(data.check ? { check: data.check } : {}), bounds: boundsOfRuns(runs) };
 }
 
 /** Draw the flight path a session saved, over whichever scan `shell` names. Returns its status line, which the restore notice carries. */

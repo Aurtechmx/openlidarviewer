@@ -146,6 +146,8 @@ export class LayerGroupsPanel {
   }
 
   private _draw(): void {
+    // A name being typed is taken out first: removing its field would save it half typed.
+    const typing = [...this._headers].flatMap(([id, h]) => { const t = h.takeRename(); return t ? [{ id, ...t }] : []; });
     const ids = this._deps.layerIds();
     this._store.reconcile(ids);
     this._adoptWaiting(ids);
@@ -162,6 +164,7 @@ export class LayerGroupsPanel {
     // The very same rows are placed again. Rebuilding them instead would drop the CRS flags,
     // lock state and listeners the Inspector put on each one.
     placeChildren(this._rows, placed);
+    for (const t of typing) this._headers.get(t.id)?.beginRename(t);
   }
 
   /**
@@ -337,20 +340,24 @@ export class LayerGroupsPanel {
       onToggleVisible: () => {
         const live = this._store.get(group.id);
         if (!live) return;
-        const state = groupVisibilityIntent(live, this._visibilityMap(allIds));
+        // Read at the click: a scan may have opened since the list was drawn.
+        const ids = this._deps.layerIds();
+        const state = groupVisibilityIntent(live, this._visibilityMap(ids));
         if (state === 'empty') return;
         // Mixed resolves to "show everything": the click that follows a partly
         // shown group is the one that brings the rest back, and a second click
         // then hides the lot.
         const target = state !== 'all';
         this._applyVisibility(
-          this._store.liveMembersOf(group.id, allIds).map((id) => [id, target] as const),
+          this._store.liveMembersOf(group.id, ids).map((id) => [id, target] as const),
         );
       },
       onSolo: () => {
         const live = this._store.get(group.id);
         if (!live) return;
-        const plan = soloGroupIntent(live, allIds);
+        // Read at the click: a scan may have opened since the list was drawn.
+        const ids = this._deps.layerIds();
+        const plan = soloGroupIntent(live, ids);
         // Null means the group has no loaded member; isolating it would blank
         // the viewport with nothing on screen to explain why. The control is
         // disabled in that state, so this is the belt to that brace.
@@ -433,6 +440,9 @@ export class LayerGroupsPanel {
   }
 }
 
+/** A group name being typed, with its selection. */
+interface TypedName { readonly value: string; readonly from: number; readonly to: number }
+
 /** What a header reports back to the panel. */
 interface GroupHeaderActions {
   onFold: (collapsed: boolean) => void;
@@ -461,6 +471,7 @@ class GroupHeader {
   private readonly _solo: HTMLButtonElement;
   private readonly _actions: GroupHeaderActions;
   private _label: string;
+  private _takeRename: (() => TypedName) | null = null;
 
   constructor(group: LayerGroup, actions: GroupHeaderActions) {
     this._actions = actions;
@@ -535,17 +546,23 @@ class GroupHeader {
     ]);
   }
 
-  /** Swap the label for an input and commit on Enter or blur. */
-  beginRename(): void {
+  /** End a rename under way without saving it, and return what is typed so far. */
+  takeRename(): TypedName | null {
+    return this._takeRename?.() ?? null;
+  }
+
+  /** Swap the label for an input and commit on Enter or blur. `typed` carries on a rename the redraw took out. */
+  beginRename(typed?: TypedName): void {
     if (this.element.querySelector('.olv-group-rename-input')) return;
     const input = el('input', { className: 'olv-group-rename-input' }) as HTMLInputElement;
     input.type = 'text';
-    input.value = this._label;
+    input.value = typed?.value ?? this._label;
     input.setAttribute('aria-label', `Group name for ${this._label}`);
     let settled = false;
     const finish = (commit: boolean): void => {
       if (settled) return;
       settled = true;
+      this._takeRename = null;
       const accepted = commit && this._actions.onRename(input.value);
       // A refused (blank) name leaves the group exactly as it was; the label
       // comes back rather than the row turning nameless.
@@ -560,8 +577,14 @@ class GroupHeader {
     });
     input.addEventListener('blur', () => finish(true));
     this._name.replaceWith(input);
+    this._takeRename = () => {
+      settled = true;
+      this._takeRename = null;
+      return { value: input.value, from: input.selectionStart ?? input.value.length, to: input.selectionEnd ?? input.value.length };
+    };
     input.focus();
-    input.select();
+    if (typed) input.setSelectionRange(typed.from, typed.to);
+    else input.select();
   }
 
   setSelected(selected: boolean): void {

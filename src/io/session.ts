@@ -14,6 +14,7 @@
  * imports, `Measurement` / `Annotation` and friends, are themselves pure.)
  */
 
+import { mayBeOneNumber } from './delimitedText';
 import { parseFileRead } from './sessionFileRead';
 import { canonicalSource } from '../model/sourceCredit';
 import { parseSessionCredits, type SessionSourceCredit } from './sessionCredits';
@@ -301,6 +302,8 @@ export interface SessionFlightPath {
   skipped: number;
   /** The first lines (counting from 1) that were skipped, at most five. */
   skippedLines: readonly number[];
+  /** How many lines may hold one number with a comma inside, and the first of them with its two values as written. */
+  check?: { readonly lines: number; readonly line: number; readonly first: string; readonly next: string };
 }
 
 /**
@@ -2575,7 +2578,17 @@ function sanitizeSessionFlightPath(v: unknown): SessionFlightPath | null {
     runs,
     skipped,
     skippedLines,
+    ...splitCheckFrom(v.check),
   };
+}
+
+/** The lines to check of a saved flight path, kept only when the two values can be one number, as in the file. */
+function splitCheckFrom(v: unknown): Pick<SessionFlightPath, 'check'> {
+  if (!isRecord(v)) return {};
+  const { lines, line, first, next } = v;
+  const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 1;
+  if (!whole(lines) || !whole(line) || typeof first !== 'string' || typeof next !== 'string') return {};
+  return first.length <= 40 && next.length <= 200 && mayBeOneNumber(first, next) ? { check: { lines, line, first, next } } : {};
 }
 
 /** Parse the optional self-describing scan-summary block. */

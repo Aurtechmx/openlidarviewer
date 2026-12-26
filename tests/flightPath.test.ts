@@ -1,3 +1,4 @@
+import { splitNumberNote } from '../src/validation/checkpointCsv';
 import { describe, it, expect } from 'vitest';
 import { readFlightPath, type FlightPath } from '../src/io/flightPathCsv';
 import { placeFlightPath } from '../src/app/flightPathPlacement';
@@ -58,7 +59,7 @@ describe('reading a flight path', () => {
     const rows = 'x,y,z,speed\n1628.40,9.60,206.90,5\n1,629.90,9.65,207.00\n1631.10,9.70,207.10,5\n';
     const p = ok(rows);
     expect(p.points).toBe(3);
-    expect(p.check).toBe('Line 3 has 1,629.90, read as 1 and then 629.90. If that is one number, write it with no comma inside, such as 100.75 or 1250.5.');
+    expect(splitNumberNote(p.check)).toBe('Line 3 has 1,629.90, read as 1 and then 629.90. If that is one number, write it with no comma inside, such as 100.75 or 1250.5.');
   });
 
   it.each([

@@ -6,7 +6,7 @@
 import { el, focusIfLost } from './dom';
 import { openModal, type ModalHandle } from './Modal';
 import { createPagedRows } from './pagedRows';
-import { CHECKPOINT_ROLES, guessCheckpointColumns, isPastHeader, mapCheckpointRows, maybeSplitNumbers, pastHeaderFix, readCheckpointTable, splitNumberNote, REQUIRED_CHECKPOINT_ROLES as REQUIRED, sharedCheckpointColumns as sharedColumns, type CheckpointMapping, type CheckpointRole, type CheckpointRow, type CheckpointTable } from '../validation/checkpointCsv';
+import { CHECKPOINT_ROLES, guessCheckpointColumns, isPastHeader, mapCheckpointRows, maybeSplitNumbers, pastHeaderFix, readCheckpointTable, splitNumberNote, splitNumbers, REQUIRED_CHECKPOINT_ROLES as REQUIRED, sharedCheckpointColumns as sharedColumns, type CheckpointMapping, type CheckpointRole, type CheckpointRow, type CheckpointTable } from '../validation/checkpointCsv';
 import type { CheckpointUsage, ReferenceUncertaintyMeaning, AccuracyStats, CheckpointRefusal } from '../validation/checkpointAccuracy';
 import { CHECKPOINT_MIN_SAMPLE, differenceText, fixedText, isTolerance, resultsCsvDecimals, type CheckpointComparison, type CheckpointSample, type CheckpointSummary } from '../validation/checkpointTerrain';
 import { lineList } from '../io/delimitedText';
@@ -213,7 +213,7 @@ export function columnNotes(table: CheckpointTable, mapping: CheckpointMapping):
     const which = past.length === 1 ? `Line ${past[0]} is not read: it has` : `${n(past.length)} lines are not read (lines ${lineList(past)}): they have`;
     notes.push(`${which} more fields than the header names. ${pastHeaderFix(table)}`);
   }
-  const split = splitNumberNote(maybeSplitNumbers(table, mapping));
+  const split = splitNumberNote(splitNumbers(maybeSplitNumbers(table, mapping)));
   if (split) notes.push(split);
   return notes.join(' ');
 }

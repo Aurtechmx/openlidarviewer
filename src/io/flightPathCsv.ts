@@ -13,7 +13,7 @@
  *
  * Pure data: no DOM, no I/O.
  */
-import { columnNamed, isPastHeader, maybeSplitNumbers, pastHeaderFix, readDelimitedTable, splitNumberNote } from '../validation/checkpointCsv';
+import { columnNamed, isPastHeader, maybeSplitNumbers, pastHeaderFix, readDelimitedTable, splitNumbers, type SplitNumbers } from '../validation/checkpointCsv';
 import { lineList } from './delimitedText';
 
 /** Most rows read from one file. */
@@ -36,7 +36,7 @@ export interface FlightPath {
   /** The first lines (counting from 1) that were skipped, at most five. */
   readonly skippedLines: readonly number[];
   /** The lines to check: two of their values may be one number with a comma inside. Absent when there are none. */
-  readonly check?: string;
+  readonly check?: SplitNumbers;
   /** World bounds of the drawn positions: [minX, minY, minZ, maxX, maxY, maxZ]. */
   readonly bounds: readonly [number, number, number, number, number, number];
 }
@@ -99,6 +99,6 @@ export function readFlightPath(text: string): FlightPath | { readonly refusal: s
     const why = past.length > 0 ? ` ${past.length.toLocaleString('en-US')} ${one ? 'row has' : 'rows have'} more fields than the header names (line${one ? '' : 's'} ${lineList(past)}). ${pastHeaderFix(table)}` : '';
     return { refusal: `The file has no two consecutive rows with readable X, Y and Z, so there is no path to draw.${why}` };
   }
-  const check = splitNumberNote(maybeSplitNumbers(table, { x: xi, y: yi, z: zi }, true));
+  const check = splitNumbers(maybeSplitNumbers(table, { x: xi, y: yi, z: zi }, true));
   return { runs, points, skipped, skippedLines, ...(check ? { check } : {}), bounds: b as unknown as FlightPath['bounds'] };
 }
