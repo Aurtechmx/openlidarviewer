@@ -96,12 +96,21 @@ test('Show only this group hides a scan that opened during the click', async ({ 
   await groupTheScan(page);
   const solo = page.locator('.olv-group-solo');
   await solo.scrollIntoViewIfNeeded();
-  const box = (await solo.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const centre = async () => { const b = (await solo.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  const pressedAt = await centre();
+  await page.mouse.move(pressedAt.x, pressedAt.y);
+  await solo.evaluate((b) => b.addEventListener('click', () => b.setAttribute('data-clicked', ''), { once: true }));
   await page.mouse.down();
   await dropDenseGridPly(page);
   await secondScanOpen(page);
+  // The second scan makes the panel long enough to scroll, and a scrollbar that
+  // takes room moves this 16 px button sideways. The release follows the button.
+  const releasedAt = await centre();
+  await page.mouse.move(releasedAt.x, releasedAt.y);
+  const under = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className ?? null, releasedAt);
+  expect(under, `the button moved by ${releasedAt.x - pressedAt.x}, ${releasedAt.y - pressedAt.y} px`).toBe('olv-group-solo');
   await page.mouse.up();
+  await expect(solo, 'the release is a click on the button that was pressed').toHaveAttribute('data-clicked', '');
   await expect(rows(page)).toHaveCount(2);
   await expect(page.locator('.olv-group-members .olv-layer input[type="checkbox"]')).toBeChecked();
   await expect(page.locator('.olv-layers > .olv-layer input[type="checkbox"]')).not.toBeChecked();
