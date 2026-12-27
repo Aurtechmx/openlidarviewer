@@ -118,6 +118,12 @@ test('Show only this group hides a scan that opened during the click', async ({ 
     expect(await under(released), 'the release is on the button').toBe(true);
   }).toPass({ timeout: 5_000 });
   console.log(`[show only button] moved ${(released.x - pressed.x).toFixed(1)}, ${(released.y - pressed.y).toFixed(1)} px during the press; width ${pressed.width.toFixed(1)} px; scrollbar room ${pressed.bar} to ${released.bar} px; panel scrolls ${pressed.scrolls} to ${released.scrolls}`);
+  // The second scan makes the list overflow. The panel holds its scrollbar's
+  // width before that, so the button stays put.
+  expect([pressed.scrolls, released.scrolls], 'the list fits, then overflows').toEqual([false, true]);
+  expect(pressed.bar, 'the button is inside the scrolling panel').toBeGreaterThanOrEqual(0);
+  expect(Math.abs(released.x - pressed.x), 'the button does not move sideways during the press').toBeLessThan(1);
+  expect(released.bar, 'the panel holds the same scrollbar room before and after').toBe(pressed.bar);
   await page.mouse.up();
   await expect(solo, 'the release is a click on the button that was pressed').toHaveAttribute('data-clicked', '');
   await expect(rows(page)).toHaveCount(2);
