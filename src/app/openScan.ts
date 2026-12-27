@@ -24,7 +24,7 @@ import { classCountSampleOf, legendProvenance } from './classLegendRefresh';
 import { sourcePositions } from '../model/pointFrames';
 import { isReviewPackageFile, isSessionFile, isTileIndexFile } from '../io/sessionFile';
 import { scanFactsFromStatic } from './sessionScanFacts';
-import { offerSessionAwaitingScan, readSessionEdits, sessionRestoreOvertaken, sessionRestoreSince, sessionWorkWaits, takePendingSessionRestore } from './pendingSessionRestore';
+import { offerSessionAwaitingScan, pendingSessionWaits, readSessionEdits, sessionRestoreOvertaken, sessionRestoreSince, sessionWorkWaits, takePendingSessionRestore } from './pendingSessionRestore';
 import { noteOpeningMode } from './viewLayerColors';
 import { applyImportedCredits } from '../io/sessionCredits';
 import { adoptMemoryCopy } from './memoryCopies';
@@ -879,6 +879,15 @@ export async function attachStaticCloud(
   try { deps.crsCoordinator.refreshCrsForStaticCloud(result.cloud); }
   catch (err) { if (deps.debug) console.warn('[crs] refreshCrsForStaticCloud threw', err); }
 
+  // Only a fresh project resets saved work; an additive open keeps the layer
+  // that is still on screen. tests/additiveOpenKeepsWork.test.ts pins this.
+  // A session imported before any scan was open is applied again after the
+  // pause, matched and rebased onto this scan, so its restored work is not cleared.
+  // The reset runs before the pause below, in the task that put the scan in
+  // the scene: a key pressed while the scan appears is handled in that pause,
+  // and a view it saves belongs to this scan.
+  const freshProject = shouldResetSavedWork(viewer.clouds().length);
+  if (freshProject && !pendingSessionWaits()) { deps.bookmarks.clear(); viewer.annotate.reset(); }
   deps.dropZone.setProgress(formatProgress({ stage: 'rendering' }), undefined, { stage: 'rendering', steps: LOAD_STAGES });
   // Second paint yield, same reason as the one above the GPU attach: framing
   // and the first colour pass are synchronous, so "Rendering" needs a frame
@@ -931,15 +940,11 @@ export async function attachStaticCloud(
   if (deps.isPhone()) deps.navBar.flashTouchHint();
   else deps.navBar.flashFirstUseHint();
 
-  // Only a fresh project resets saved work; an additive open keeps the layer
-  // that is still on screen. tests/additiveOpenKeepsWork.test.ts pins this.
-  // A session imported before any scan was open is applied again below,
-  // matched and rebased onto this scan, so its restored work is not cleared.
+  // The waiting session stays marked through the pause above, so a session save
+  // made in it is refused like one made before the scan was opened.
   const pendingSession = takePendingSessionRestore();
   // Its place in the order of session imports, so one the user makes meanwhile wins.
   const reapplySince = sessionRestoreSince();
-  const freshProject = shouldResetSavedWork(viewer.clouds().length);
-  if (freshProject && !pendingSession) { deps.bookmarks.clear(); viewer.annotate.reset(); }
   // Placed once the layer has its place in the project frame. A waiting session
   // clears the scene while it is applied, so the work follows it.
   const placePreviewWork = (): void => {

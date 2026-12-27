@@ -29,7 +29,7 @@ import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { openScan, type OpenScanDeps } from '../src/app/openScan';
 import type { ReplaceRequest } from '../src/app/discardGuard';
 import type { DiscardableWork } from '../src/app/closeScanGuard';
-import { clearPendingSessionRestore, holdSessionWork, keepSessionForItsScan, markPendingSessionRestore, replaceWaitingSessions } from '../src/app/pendingSessionRestore';
+import { clearPendingSessionRestore, holdSessionWork, keepSessionForItsScan, markPendingSessionRestore, pendingSessionWaits, replaceWaitingSessions } from '../src/app/pendingSessionRestore';
 import * as THREE from 'three/webgpu';
 import { Viewer } from '../src/render/Viewer';
 import type { Inspector } from '../src/ui/Inspector';
@@ -317,6 +317,42 @@ describe('the attach yields between its status lines', () => {
     expect(h.at(RENDERING)).toBeGreaterThan(-1);
     expect(h.at('queued-after-rendering')).toBeGreaterThan(h.at(RENDERING));
     expect(h.at('queued-after-rendering')).toBeLessThan(h.at('progress:cleared'));
+  });
+
+  it('resets the saved work of a fresh project before that second pause', async () => {
+    // A key pressed while the scan appears is handled in the pause after
+    // "Rendering". The reset is done by then, or it clears the view that key saved.
+    let clearsWhenTheKeyRan = -1;
+    const h = harness({
+      onProgressLine: (line) => {
+        if (line === 'Rendering…') setTimeout(() => { clearsWhenTheKeyRan = h.calls.bookmarksClear.mock.calls.length; }, 0);
+      },
+    });
+
+    await openScan(fakeFile(), h.deps);
+
+    expect(clearsWhenTheKeyRan).toBe(1);
+    expect(h.calls.bookmarksClear).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a waiting session marked through that second pause', async () => {
+    // A session save is refused while an imported session waits for its scan.
+    // The pause is part of that wait: the session is applied after it.
+    let waitedInThePause: boolean | null = null;
+    const h = harness({
+      onProgressLine: (line) => {
+        if (line === 'Rendering…') setTimeout(() => { waitedInThePause = pendingSessionWaits(); }, 0);
+      },
+    });
+    markPendingSessionRestore(fakeFile('s.olvsession'));
+    try {
+      await openScan(fakeFile(), h.deps);
+      expect(waitedInThePause).toBe(true);
+      expect(pendingSessionWaits()).toBe(false);
+      expect(h.calls.bookmarksClear).not.toHaveBeenCalled();
+    } finally {
+      clearPendingSessionRestore();
+    }
   });
 
   it('forwards the loader stages to the drop zone as they arrive', async () => {
