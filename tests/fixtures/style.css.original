@@ -5862,7 +5862,12 @@ body:has(.olv-anno-editor:not(.olv-hidden)) .olv-toast.olv-recovery-notice { dis
 .olv-ws-body {
   flex: 1 1 auto;
   min-height: 0;
-  overflow-y: auto;
+  /* `scroll`, not `auto`: WebKit holds the styled scrollbar's width only while
+     the bar exists, and `scrollbar-gutter` does not hold it there. With the bar
+     always present the content keeps one width, so a row's controls stay in
+     place when a scan is added and the list first overflows. The track is
+     transparent, so a list that fits shows nothing. */
+  overflow-y: scroll;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   /* Scroll anchoring makes this body oscillate by a pixel in WebKit on Linux. */

@@ -4,8 +4,9 @@
  * How wide the workspace rail's reserved scrollbar gutter actually is, as a
  * CSS custom property.
  *
- * `.olv-ws-body` scrolls with `scrollbar-gutter: stable`, so the space for a
- * scrollbar is reserved whether or not one is showing. How much space that is
+ * `.olv-ws-body` scrolls with `overflow-y: scroll` and `scrollbar-gutter:
+ * stable`, so the space for a scrollbar is reserved whether or not the content
+ * overflows, in every engine. How much space that is
  * depends on the platform rather than on this stylesheet: a classic scrollbar
  * takes the styled nine pixels permanently, and an overlay scrollbar takes
  * none.

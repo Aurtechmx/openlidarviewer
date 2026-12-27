@@ -137,6 +137,24 @@ describe('the stylesheet consumes it', () => {
     expect(css).toContain(`calc(var(--space-xl) - var(${GUTTER_PROPERTY}, 0px))`);
   });
 
+  it('keeps the scrollbar on the body whether or not it overflows, so the width the probe reads is always held', async () => {
+    // The probe reads the width with a bar showing. WebKit holds a styled bar's
+    // width only while the bar exists, so a body on `auto` is that much wider
+    // until its content overflows, and the row controls shift when it does.
+    const css = await read('../src/styles/73-desktop-workspace.css');
+    const rule = /^\.olv-ws-body \{[^}]*\}/m.exec(css)?.[0] ?? '';
+    expect(rule).toMatch(/overflow-y:\s*scroll;/);
+    expect(rule).toMatch(/scrollbar-gutter:\s*stable;/);
+    // No other rule for the body, in any sheet, sets a different overflow.
+    const sheet = (await read('./fixtures/style.css.original')).replace(/\/\*[\s\S]*?\*\//g, '');
+    const values: string[] = [];
+    for (const [, selector, body] of sheet.matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+      if (!/\.olv-ws-body(?![\w-])(?!::)/.test(selector)) continue;
+      for (const [, value] of body.matchAll(/(?:^|[;\s])overflow(?:-y)?:\s*([a-z]+)/g)) values.push(value);
+    }
+    expect(values).toEqual(['scroll']);
+  });
+
   it('keeps the handle on the card edge, which is the rail edge', async () => {
     const css = await read('../src/styles/72-panel-rails.css');
     expect(css).toMatch(/left:\s*calc\(14px \+ var\(--olv-rail-width\) - 1px\);/);

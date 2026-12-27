@@ -247,6 +247,28 @@ test.describe('keyboard', () => {
     await expect(page.locator('.olv-view-row')).toHaveCount(1);
   });
 
+  test('a view saved while the scan is still opening is kept', async ({ page }) => {
+    await page.goto('/?test=1');
+    // V on each change to the page, until a view is saved: that is as soon as the scan is in the scene.
+    await page.evaluate(() => {
+      const w = window as unknown as { savedWhileOpening?: boolean };
+      const watch = new MutationObserver(() => {
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', code: 'KeyV', bubbles: true }));
+        watch.takeRecords();
+        if (!document.querySelector('.olv-view-row')) return;
+        w.savedWhileOpening = !document.body.classList.contains('olv-has-scan');
+        watch.disconnect();
+      });
+      watch.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+    });
+    await dropTerrainAccessUtmLas(page);
+    await expect(page.locator('body')).toHaveClass(/olv-has-scan/, { timeout: 30_000 });
+    const early = await page.evaluate(() => (window as unknown as { savedWhileOpening?: boolean }).savedWhileOpening);
+    expect(early, 'the view was saved before the load ended').toBe(true);
+    await page.waitForTimeout(300);
+    await expect(page.locator('.olv-view-row')).toHaveCount(1);
+  });
+
   test('the palette runs the row it shows after a filter, and an exact title comes first', async ({ page }) => {
     await openScan(page);
     await page.keyboard.press(`${MOD}+k`);
