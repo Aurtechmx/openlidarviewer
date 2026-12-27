@@ -34,6 +34,7 @@ import {
 } from '../render/annotate/issueWorkflow';
 import { SEVERITY_GLYPH, severityAriaLabel, severityText } from './issueSeverityStyle';
 import { announcePolite } from './politeAnnounce';
+import { createPressGuard, type PressGuard } from './pressGuard';
 
 /** How the annotation list is ordered. */
 export type AnnotationSort = 'created' | 'updated' | 'type' | 'title';
@@ -116,6 +117,7 @@ export class AnnotationPanel {
 
   private readonly _cb: AnnotationPanelCallbacks;
   private readonly _list: HTMLElement;
+  private readonly _listPress: PressGuard;
   private readonly _summary: HTMLElement;
   private readonly _clearBtn: HTMLButtonElement;
   private readonly _search: HTMLInputElement;
@@ -142,6 +144,7 @@ export class AnnotationPanel {
   constructor(callbacks: AnnotationPanelCallbacks) {
     this._cb = callbacks;
     this._list = el('div', { className: 'olv-ap-list' });
+    this._listPress = createPressGuard(this._list);
     // Compact grouping summary: total · category breakdown · areas. A status
     // region so a screen reader hears the count change as annotations are added.
     this._summary = el('div', { className: 'olv-ap-summary olv-hidden' });
@@ -286,9 +289,11 @@ export class AnnotationPanel {
    * position they were just at instead of losing their place in the page.
    */
   private _render(): void {
-    const focusKey = this._captureListFocus();
-    this._renderList();
-    this._restoreListFocus(focusKey);
+    this._listPress.run(() => {
+      const focusKey = this._captureListFocus();
+      this._renderList();
+      this._restoreListFocus(focusKey);
+    });
   }
 
   /** The `data-focus-key` of the currently focused control inside the list,

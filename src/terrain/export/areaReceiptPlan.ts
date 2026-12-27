@@ -133,6 +133,11 @@ function contradiction(r: AreaReceipt): string | null {
   if (counts.sentToEstimator !== counts.selected - counts.withheldExcluded) return 'its point counts do not add up';
   // A partial read can come of a file whose own point total is wrong.
   if ((r.read.status === 'complete' && counts.selected > r.source.pointCount) || counts.groundEligible > counts.sentToEstimator || counts.acceptedGround > counts.groundEligible) return 'its point counts do not add up';
+  // A point is inside the outline or in its margin, never both, so a whole read gives no more of them than the file holds.
+  if (r.read.status === 'complete' && counts.selected + counts.marginPoints > r.source.pointCount) return 'its points inside and in the margin are more than its scan file holds';
+  // Every counted point comes of a node that was read, and only needed nodes are read.
+  if (r.read.nodesRead > r.read.nodesRequired) return 'it reads more nodes than it needs';
+  if (r.read.nodesRead < 1 && counts.selected + counts.marginPoints > 0) return 'it counts points and no node read';
   if (result.measuredCells + result.filledCells > grid.cols * grid.rows) return 'it counts more cells than its grid holds';
   return null;
 }

@@ -27,6 +27,7 @@
 
 import './resultsWorkbench.css';
 import { RELOAD_ADVICE } from '../../io/loadErrors';
+import { createPressGuard } from '../../ui/pressGuard';
 import { shelfRowName } from './resultRowName';
 import {
   RESULT_TYPE_LABELS,
@@ -354,14 +355,16 @@ export function createResultsShelf(deps: ResultsShelfDeps): ResultsShelf {
     }
   });
 
-  const off = deps.index.subscribe(render);
+  const panelPress = createPressGuard(panel);
+  const redraw = (): void => panelPress.run(render);
+  const off = deps.index.subscribe(redraw);
   render();
 
   return {
     element: root,
     setExpanded,
     isExpanded: () => expanded,
-    sync() { if (drawnFor() !== renderedFor) render(); },
+    sync() { if (drawnFor() !== renderedFor) redraw(); },
     focusResult(id) {
       const e = deps.index.entries().find((x) => x.id === id);
       if (!e) return false;

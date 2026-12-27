@@ -58,6 +58,37 @@ export function replayMemoryProblem(points: number, { grid, margin }: AreaReceip
 const pointChecks = (receipt: AreaReceipt, points: ReplayPoints): ReplayCheck[] =>
   inputChecks(receipt, { ...points, insideUsed: points.inside.reduce((n, v) => n + v, 0) });
 
+/**
+ * What the receipt and the package's list of scans both state of the scan file
+ * and state differently, or null. A value one of them leaves out is not
+ * compared: the scan itself is not here to settle it.
+ */
+function sourceDifference(stated: AreaReceipt['source'], listed: ReviewManifest['sources'][number] | undefined): string | null {
+  const differ = <T>(a: T | null | undefined, b: T | null | undefined): boolean => a != null && b != null && a !== b;
+  if (!listed) return null;
+  if (differ(listed.sha256, stated.sha256)) return 'The receipt names another scan file than the package does: their SHA-256 values differ.';
+  if (differ(listed.remote?.headFingerprint, stated.headFingerprint)) return 'The receipt names another scan file than the package does: their fingerprints differ.';
+  // Both are the total the file's header states.
+  if (differ(listed.pointCount, stated.pointCount)) {
+    return `The receipt and the package state different point counts for the scan file: ${stated.pointCount.toLocaleString('en-US')} and ${listed.pointCount!.toLocaleString('en-US')}.`;
+  }
+  return null;
+}
+
+/**
+ * The first included point outside the receipt's height range, counted from 1,
+ * or 0. The read keeps a point, inside the area or in its margin, by this
+ * comparison of its height relative to the receipt's origin; the bounds are
+ * rounded as the stored heights are, so a kept point is never outside them.
+ */
+function outsideHeightRange({ area, frame }: AreaReceipt, xyz: Float32Array): number {
+  if (!area.heightRange) return 0;
+  const low = Math.fround(area.heightRange[0] - frame.renderOrigin[2]);
+  const high = Math.fround(area.heightRange[1] - frame.renderOrigin[2]);
+  for (let i = 2; i < xyz.length; i += 3) if (!(xyz[i]! >= low && xyz[i]! <= high)) return (i + 1) / 3;
+  return 0;
+}
+
 export async function replayPackagedTerrain({ manifest, read, signal, compute = inTerrainWorker }: PackagedReplayInput): Promise<PackagedReplay> {
   const stopped = (message: string): PackagedReplay => ({ kind: 'stopped', message });
   const { replay } = manifest;
@@ -74,8 +105,8 @@ export async function replayPackagedTerrain({ manifest, read, signal, compute = 
     const receipt = parseAreaReceipt(new TextDecoder().decode(await file(replay.receipt)));
     const problem = receiptPlanProblem(receipt);
     if (problem) return stopped(problem.detail);
-    const listed = manifest.sources.find((s) => s.id === replay.sourceId)?.sha256;
-    if (listed && receipt.source.sha256 && listed !== receipt.source.sha256) return stopped('The receipt names another scan file than the package does: their SHA-256 values differ.');
+    const other = sourceDifference(receipt.source, manifest.sources.find((s) => s.id === replay.sourceId));
+    if (other) return stopped(other);
     const memory = replayMemoryProblem(replay.rows, receipt);
     if (memory) return stopped(memory);
     if (signal.aborted) return { kind: 'cancelled' };
@@ -85,6 +116,8 @@ export async function replayPackagedTerrain({ manifest, read, signal, compute = 
     const before = pointChecks(receipt, points);
     const differ = before.filter((c) => !c.same).map((c) => c.name);
     if (differ.length > 0) return stopped(`The included points are not those of the receipt. Different: ${differ.join(', ')}.`);
+    const outside = outsideHeightRange(receipt, points.xyz);
+    if (outside > 0) return stopped(`The included points are not those of the receipt: point ${outside.toLocaleString('en-US')} lies outside its height range.`);
     if (signal.aborted) return { kind: 'cancelled' };
 
     const { dtm, execution } = await compute(points.xyz, replayParams(receipt, points, receipt.selection.edgeTolerance), signal);

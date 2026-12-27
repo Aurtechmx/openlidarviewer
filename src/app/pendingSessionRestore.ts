@@ -352,11 +352,16 @@ export function countedWork(measurements: number, annotations: number, views: nu
   return inWords(parts);
 }
 
-/** The same view held twice: one name, but for the number a list adds to a name in use, one record, one camera to within a micrometre, one display state. */
+/**
+ * The same view held twice: one name, but for the number a list adds to a name in use, one record, one camera to within a micrometre, one display state.
+ * Two clip boxes are on one record too: the one each names, else the record of its camera.
+ */
 export function sameHeldView(a: HeldView, b: HeldView): boolean {
   const name = (v: HeldView): string => v.view.name.replace(/ \(\d+\)$/, '');
   const near = (p: readonly number[], q: readonly number[]): boolean => p.every((v, i) => Math.abs(v - q[i]!) < 1e-6);
-  return a.layerId === b.layerId && name(a) === name(b) && near(a.view.camera.position, b.view.camera.position) && near(a.view.camera.target, b.view.camera.target) && sameViewStyle(a.view, b.view);
+  const boxOn = (v: HeldView): string => v.view.clipLayerId ?? v.layerId;
+  const oneBox = !a.view.clip || !b.view.clip || boxOn(a) === boxOn(b);
+  return a.layerId === b.layerId && name(a) === name(b) && oneBox && near(a.view.camera.position, b.view.camera.position) && near(a.view.camera.target, b.view.camera.target) && sameViewStyle(a.view, b.view);
 }
 
 /** Whether `a` is the same view as `b` and states all that `b` does. */

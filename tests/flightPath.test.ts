@@ -1,3 +1,4 @@
+import { splitNumberNote } from '../src/validation/checkpointCsv';
 import { describe, it, expect } from 'vitest';
 import { readFlightPath, type FlightPath } from '../src/io/flightPathCsv';
 import { placeFlightPath } from '../src/app/flightPathPlacement';
@@ -52,6 +53,22 @@ describe('reading a flight path', () => {
     for (const h of ['easting,northing,altitude', 'x,y,ellipsoid_height']) {
       expect(ok(`${h},1,2,3\n500000,4100000,100,0,0,0\n500010,4100000,100,0,0,0\n`).points).toBe(2);
     }
+  });
+
+  it('names a row as wide as the header that may hold a number with a comma inside', () => {
+    const rows = 'x,y,z,speed\n1628.40,9.60,206.90,5\n1,629.90,9.65,207.00\n1631.10,9.70,207.10,5\n';
+    const p = ok(rows);
+    expect(p.points).toBe(3);
+    expect(splitNumberNote(p.check)).toBe('Line 3 has 1,629.90, read as 1 and then 629.90. If that is one number, write it with no comma inside, such as 100.75 or 1250.5.');
+  });
+
+  it.each([
+    ['whole heights beside whole speeds', 'x,y,z,speed\n10.5,20.5,120,35\n11.5,21.5,121,36\n12.5,22.5,122,37\n'],
+    ['whole X values beside Y values of three digits', 'x,y,z,speed\n5,120.5,30.5,12\n6,121.5,30.6,12\n7,122.5,30.7,12\n'],
+    ['a file with X, Y and Z only', 'x,y,z\n5,120.5,30.5\n6.5,121.5,30.6\n7.5,122.5,30.7\n'],
+    ['a file split by semicolons', 'x;y;z;speed\n1.5;629.90;9.65;207\n1;629.90;9.65;207\n2.5;630.1;9.7;207\n'],
+  ])('has nothing to check in %s', (_what, text) => {
+    expect(ok(text)).not.toHaveProperty('check');
   });
 
   it('refuses a file without X, Y and Z columns', () => {

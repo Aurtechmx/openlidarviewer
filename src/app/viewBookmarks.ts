@@ -41,6 +41,9 @@ export interface ViewBookmarksService {
 /** The record of the open layer with this stable id, or with none given that of the scan a view made here is of (`StoredView.scan`). */
 export type ScanResolver = (layerId?: string) => SessionLayerRecord | null | undefined;
 
+/** The highest number in a restored `View N` name that the name counter continues from. */
+const MAX_SEED = 999_999;
+
 export function createViewBookmarks(context: AppContext): ViewBookmarksService {
   const state = context.viewBookmarks;
   let resolveScan: ScanResolver = () => undefined;
@@ -50,8 +53,15 @@ export function createViewBookmarks(context: AppContext): ViewBookmarksService {
       // rename a view TO `View 7`, or a restored session can carry one, and a
       // bare counter would hand out that name a second time.
       const taken = new Set(state.savedViews.map((v) => v.name));
-      let name = `View ${++state.viewCounter}`;
-      while (taken.has(name)) name = `View ${++state.viewCounter}`;
+      // At the largest safe integer adding one gives the same number, so the
+      // count starts over there. Each name tried is a different one, and the
+      // list is finite, so a free name is found.
+      const next = (): string => {
+        if (!(state.viewCounter >= 0 && state.viewCounter < Number.MAX_SAFE_INTEGER)) state.viewCounter = 0;
+        return `View ${++state.viewCounter}`;
+      };
+      let name = next();
+      while (taken.has(name)) name = next();
       const current = resolveScan();
       // The camera and the clip box are each on the scan named for it, else on the current one.
       const { scan = current, clipScans = current ? [current] : [], ...rest } = view;
@@ -85,11 +95,14 @@ export function createViewBookmarks(context: AppContext): ViewBookmarksService {
       // Seed from the highest `View N` present, NOT the count. A restored set of
       // ["View 3", "North"] has length 2, so counting would regenerate "View 3"
       // and collide with the view already sitting in the list. Non-matching
-      // names (renamed views) simply do not raise the floor.
+      // names (renamed views) simply do not raise the floor. A longer number
+      // is a label such as a date or a time stamp: it stays as written and
+      // does not seed the counter.
       let highest = 0;
       for (const v of state.savedViews) {
         const m = /^View (\d+)$/.exec(v.name);
-        if (m) highest = Math.max(highest, Number(m[1]));
+        const n = m ? Number(m[1]) : 0;
+        if (n <= MAX_SEED) highest = Math.max(highest, n);
       }
       state.viewCounter = highest;
     },

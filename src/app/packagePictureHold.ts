@@ -25,19 +25,49 @@ export function ownSceneMarks(o: MarkOwner): () => void {
 
 export const marksHeldBack = (): boolean => holds > 0;
 
-const redrawAll = (): void => { for (const o of owners) o.redraw(); };
+/** Call every redraw, the ones after a failing one too. Returns what was thrown, in order. */
+function redrawEach(redraws: Iterable<() => void>): unknown[] {
+  const thrown: unknown[] = [];
+  for (const redraw of redraws) {
+    try {
+      redraw();
+    } catch (e) {
+      thrown.push(e);
+    }
+  }
+  return thrown;
+}
+
+/**
+ * Run `take` between `raise` and `lower`, with a redraw after each. `lower` and
+ * its redraw run once on every path, so a redraw or a capture that throws does
+ * not leave the scene held back. `take` does not run when the first redraw
+ * throws. The first error thrown is the one rethrown.
+ */
+async function held<T>(raise: () => void, lower: () => void, redraw: () => unknown[], take: () => Promise<T>): Promise<T> {
+  raise();
+  const thrown = redraw();
+  let value: T | undefined;
+  if (thrown.length === 0) {
+    try {
+      value = await take();
+    } catch (e) {
+      thrown.push(e);
+    }
+  }
+  lower();
+  thrown.push(...redraw());
+  if (thrown.length > 0) throw thrown[0];
+  return value as T;
+}
+
+const redrawAll = (): unknown[] => redrawEach([...owners].map((o) => () => o.redraw()));
 
 /** Run `take` with none of these marks in the scene. `leftOut` has a note for each kind that was shown. */
 export async function withoutSceneMarks<T>(take: () => Promise<T>): Promise<{ readonly value: T; readonly leftOut: readonly string[] }> {
   const leftOut = [...owners].filter((o) => o.shown()).map((o) => o.note);
-  holds++;
-  redrawAll();
-  try {
-    return { value: await take(), leftOut };
-  } finally {
-    holds--;
-    redrawAll();
-  }
+  const value = await held(() => { holds++; }, () => { holds--; }, redrawAll, take);
+  return { value, leftOut };
 }
 
 let pathHolds = 0;
@@ -52,12 +82,5 @@ export const flightPathHeldBack = (): boolean => pathHolds > 0;
 
 /** Run `take` with no flight path in the scene. */
 export async function withoutFlightPath<T>(take: () => Promise<T>): Promise<T> {
-  pathHolds++;
-  redrawPath();
-  try {
-    return await take();
-  } finally {
-    pathHolds--;
-    redrawPath();
-  }
+  return held(() => { pathHolds++; }, () => { pathHolds--; }, () => redrawEach([redrawPath]), take);
 }

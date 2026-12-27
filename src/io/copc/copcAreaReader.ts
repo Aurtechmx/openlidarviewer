@@ -42,7 +42,7 @@ import type { CopcSource } from './CopcSource';
 import { overlappingNodes, overlapText, strayNodeText, strayPageText, type HierarchyPage } from './copcHierarchy';
 import type { ChildPageRef, StreamingNodeRecord, VoxelKey } from './copcTypes';
 import { inSubtree, keyId, nodeBounds } from './voxelKey';
-import type { ChunkDecoder, DecodedChunk } from './copcChunkDecode';
+import { nodeDecodeMeta, withdrawValidityBits, type ChunkDecoder, type DecodedChunk } from './copcChunkDecode';
 import type { ValidityColumns } from '../lasExtraBytes';
 import { areaEdgeTolerance, type AreaEdgeIndexes, type AreaRecordFilter } from './copcAreaFilter';
 import { boxReachesRing, ringBox } from '../../model/planRing';
@@ -297,7 +297,7 @@ interface NodeReadPlan {
   readonly pointSemantics?: boolean;
   /** Also decode the stored 16-bit RGB, NIR and Extra Bytes. */
   readonly storedValues?: boolean;
-  /** The validity fields whose not-a-flag values each node reports over all its records. */
+  /** The validity fields each node's missing-sample mask is read from, and whose not-a-flag values it reports over all its records. */
   readonly validity?: ValidityColumns | null;
 }
 
@@ -324,17 +324,10 @@ async function readNodesInOrder(
     try {
       const bytesIn = await source.readNodeChunk(node, inner.signal);
       const chunk = await decoder.decode(bytesIn, {
-        pointDataRecordFormat: header.pointDataRecordFormat,
-        pointRecordLength: header.pointRecordLength,
-        pointCount: node.pointCount,
-        compressedBytes: node.byteSize,
-        scale: header.scale,
-        offset: header.offset,
-        renderOrigin: [renderOrigin[0], renderOrigin[1], renderOrigin[2]],
+        ...nodeDecodeMeta(header, node, renderOrigin, plan.validity),
         area: plan.filter(node),
         ...(plan.pointSemantics ? { pointSemantics: true } : {}),
         ...(plan.storedValues ? { storedValues: true } : {}),
-        ...(plan.validity ? { validity: plan.validity } : {}),
       }, inner.signal);
       return { node, chunk };
     } catch (error) {
@@ -651,7 +644,7 @@ function keepChunk(c: DecodedChunk, keep: Uint32Array): DecodedChunk {
   const k = <T extends Channel>(a: T | undefined): T | undefined => keepChannel(a, keep, n);
   const out: DecodedChunk = { pointCount: keep.length, positions: k(renderLocalPositions(c))! };
   const fields = ['intensity', 'classification', 'classificationFlags', 'returnNumber', 'returnCount', 'scanAngle', 'userData',
-    'scannerChannel', 'scanDirection', 'edgeOfFlightLine', 'gpsTime', 'pointSourceId', 'rgb', 'rgb16', 'nir', 'extraBytes'] as const;
+    'scannerChannel', 'scanDirection', 'edgeOfFlightLine', 'gpsTime', 'pointSourceId', 'rgb', 'rgb16', 'nir', 'extraBytes', 'attributeInvalid'] as const;
   for (const f of fields) {
     const v = k(c[f] as Channel | undefined);
     if (v) (out as unknown as Record<string, Channel>)[f] = v;
@@ -771,6 +764,11 @@ interface CorridorReadOptions {
   readonly onProgress?: (p: AreaReadProgress) => void;
   /** Ceiling override (tests). */
   readonly maxCandidatePoints?: number;
+  /**
+   * The validity fields the display decodes this file with. When given, each
+   * kept return carries its missing-sample flags, read as the display reads them.
+   */
+  readonly validity?: ValidityColumns | null;
 }
 
 export interface CorridorReadResult {
@@ -789,6 +787,8 @@ export interface CorridorReadResult {
   /** Why returns may be missing; empty when the read is complete. */
   readonly problems: readonly string[];
   readonly complete: boolean;
+  /** Every node decoded, with the validity bits that are not flags in it; the evidence a later read or export builds on. */
+  readonly seen: readonly BoxNodeSeen[];
 }
 
 /**
@@ -823,10 +823,13 @@ export async function readCopcCorridor(opts: CorridorReadOptions): Promise<Corri
   let withheld = 0;
   let kept = 0;
   let nodesRead = 0;
+  const seen: BoxNodeSeen[] = [];
   await readNodesInOrder(nodes, {
-    source, decoder, signal, renderOrigin, problems,
+    source, decoder, signal, renderOrigin, problems, validity: opts.validity,
     filter: (node) => ({ ring, origin, edgeTolerance, margin: 0, nodeBox: planBox(node.key) }),
   }, (node, chunk) => {
+    // A node whose count disagrees with the hierarchy is not counted as seen whole.
+    seen.push({ id: node.id, pointCount: chunk.area?.tested === node.pointCount ? node.pointCount : 0, validityNotFlag: chunk.validityNotFlag ?? 0 });
     const flags = chunk.classificationFlags;
     if (!flags || !chunk.classification) {
       problems.push(`node ${node.id} was decoded without its classes and flags`);
@@ -861,6 +864,10 @@ export async function readCopcCorridor(opts: CorridorReadOptions): Promise<Corri
   if (opts.rgbEightBit?.() === false || out.some((n) => n.chunk.rgbEightBit === false)) {
     for (const { chunk } of out) if (chunk.rgbEightBit === true) chunk.rgb?.fill(0);
   }
+  // A field that is not a flag in one node of the read is not one in the others.
+  let notFlag = 0;
+  for (const s of seen) notFlag |= s.validityNotFlag;
+  if (notFlag !== 0) for (const { chunk } of out) withdrawValidityBits(chunk, notFlag);
   const list = problems.list();
-  return { nodes: out, tested, inCorridor, withheld, kept, nodesRequired: nodes.length, nodesRead, problems: list, complete: list.length === 0 };
+  return { nodes: out, tested, inCorridor, withheld, kept, nodesRequired: nodes.length, nodesRead, problems: list, complete: list.length === 0, seen };
 }

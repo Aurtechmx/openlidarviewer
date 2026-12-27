@@ -803,9 +803,10 @@ describe('making a review package', () => {
     await createReviewPackage(r.shell);
 
     expect(r.busy).toEqual(['Making the review package…', null]);
-    expect(r.toasts).toEqual(['The report was made without these sections: Profiles.']);
+    expect(r.toasts).toEqual(['The report was made without these sections: Profiles.', 'The picture of the current view could not be made. The package has no picture.']);
     const p = lastPanel();
     expect(p.opts.mode).toBe('preview');
+    expect(p.opts.notes).toContain('The picture of the current view is left out: it could not be made.');
     const m = p.opts.manifest;
     expect(m.title).toBe('East pier / spring');
     expect(m.project).toEqual({ Site: 'Harbour' });
@@ -814,7 +815,7 @@ describe('making a review package', () => {
     expect(m.comparison).toMatchObject({ beforeSourceId: 'L1', afterSourceId: 'L2' });
     expect(p.opts.comparison?.before.acquired).toBe('2026-03-01');
     expect(m.sources.map((s) => s.id)).toEqual(['L1', 'L2', 'S9']);
-    // No image decoder here, so the overview is left out rather than failing the package.
+    // No image decoder here, so the overview is left out and reported, and the package is made.
     expect(m.artifacts.some((a) => a.path === 'views/overview.jpg')).toBe(false);
     expect(downloads).toEqual([]);
 

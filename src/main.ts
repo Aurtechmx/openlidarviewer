@@ -125,7 +125,7 @@ import { deviceCaps } from './render/deviceProfile';
 // `startEmbedBridge` is only wired in `?embed=1` mode.
 // Lazy-loaded so the bridge code never enters the bundle for the typical
 // non-iframe page load (the dominant traffic pattern).
-import { encodeShareState, decodeShareState } from './io/shareState';
+import { encodeShareState, decodeShareState, shareCamera, shareLinkNotice } from './io/shareState';
 import type { ShareState } from './io/shareState';
 // The diagnostics runtime (DebugOverlay + streamingBenchmark + the
 // instrumented range source) loads only when `?debug=1` or `?benchmark=1`
@@ -3026,11 +3026,11 @@ function applyView(index: number): void { navWiring.restoreCamera(() => viewStat
  * True when the clipboard took the link; every entry (dock, palette) gets the toast.
  */
 async function copyShareLink(): Promise<boolean> {
-  const state: ShareState = {
-    camera: viewer.getCameraState(),
-    pointSize: viewer.pointSize,
-    pointSizeMode: viewer.pointSizeMode,
-  };
+  // The camera is written from the file origin of the active scan, where that scan is drawn from when the recipient opens it first.
+  const on = scans.activeCloud(), at = on && scans.activeId ? sessionIoDeps.layerOrigin?.(runtime.layerIdentity.stableIdFor(scans.activeId) ?? '') : null;
+  const several = viewer.clouds().length + (viewer.streamingCloud ? 1 : 0) > 1, pose = viewer.getCameraState();
+  const camera = on && at ? shareCamera(pose, { sceneOrigin: at, sourceOrigin: on.sourceOrigin }) : several ? null : pose; // one scan, no frame read: the scene is that scan's own
+  const state: ShareState = { ...(camera ? { camera } : {}), pointSize: viewer.pointSize, pointSizeMode: viewer.pointSizeMode };
   if (currentColorMode) state.colorMode = currentColorMode;
   const selected = viewer.annotate.selectedId;
   if (selected) state.selectedAnnotation = selected;
@@ -3039,7 +3039,7 @@ async function copyShareLink(): Promise<boolean> {
   const link = `${window.location.origin}${window.location.pathname}#s=${encoded}`;
   try {
     await navigator.clipboard.writeText(link);
-    showLassoToast('View link copied. It restores the camera and colour settings on the same scan file.');
+    showLassoToast(shareLinkNotice(!!camera, on && several ? on.name : null));
     return true;
   } catch {
     // Clipboard unavailable (e.g. an insecure context) — leave the state in

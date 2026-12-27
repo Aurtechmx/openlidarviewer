@@ -1,15 +1,21 @@
 /**
- * pressHold.test.ts: a redraw waits for the end of a press, runs once, and is
+ * pressGuard.test.ts: a redraw waits for the end of a press, runs once, and is
  * never lost, however the press ends.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { holdWhilePressed } from '../src/ui/pressHold';
+import { createPressGuard, type PressGuard } from '../src/ui/pressGuard';
 
-describe('holdWhilePressed', () => {
+describe('createPressGuard', () => {
   let target: EventTarget;
   let page: EventTarget;
   let redraw: ReturnType<typeof vi.fn<() => void>>;
-  let held: () => boolean;
+  let guard: PressGuard;
+  /** Ask for a redraw; true when it was held back. */
+  const held = (): boolean => {
+    const before = redraw.mock.calls.length;
+    guard.run(redraw);
+    return redraw.mock.calls.length === before;
+  };
   const press = () => target.dispatchEvent(new Event('pointerdown'));
   const send = (type: string) => page.dispatchEvent(new Event(type));
 
@@ -19,14 +25,14 @@ describe('holdWhilePressed', () => {
     page = new EventTarget();
     vi.stubGlobal('window', page);
     redraw = vi.fn<() => void>();
-    held = holdWhilePressed(target as HTMLElement, redraw);
+    guard = createPressGuard(target);
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-  it('holds nothing when no control is pressed', () => {
+  it('redraws at once when no control is pressed', () => {
     expect(held()).toBe(false);
     vi.runAllTimers();
-    expect(redraw).not.toHaveBeenCalled();
+    expect(redraw).toHaveBeenCalledTimes(1);
   });
 
   it('redraws once after the click', () => {
@@ -47,7 +53,7 @@ describe('holdWhilePressed', () => {
     send('click');
     expect(held()).toBe(false);
     vi.runAllTimers();
-    expect(redraw).not.toHaveBeenCalled();
+    expect(redraw).toHaveBeenCalledTimes(1);
   });
 
   it('waits for a click that comes a moment after the release', () => {
@@ -71,6 +77,23 @@ describe('holdWhilePressed', () => {
       expect(redraw).toHaveBeenCalledTimes(1);
       expect(held()).toBe(false);
     });
+
+  it('runs only the latest redraw, and none once it is dropped', () => {
+    const first = vi.fn();
+    press();
+    guard.run(first);
+    guard.run(redraw);
+    send('click');
+    vi.runAllTimers();
+    expect(first).not.toHaveBeenCalled();
+    expect(redraw).toHaveBeenCalledTimes(1);
+    press();
+    guard.run(redraw);
+    guard.cancel();
+    send('click');
+    vi.runAllTimers();
+    expect(redraw).toHaveBeenCalledTimes(1);
+  });
 
   it('keeps a waiting redraw through a second press', () => {
     press();

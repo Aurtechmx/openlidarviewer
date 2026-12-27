@@ -7,6 +7,7 @@
  */
 import { renderLocalPositions } from '../model/pointFrames';
 import { AreaRefusedError, readCopcCorridor, type CorridorReadResult } from '../io/copc/copcAreaReader';
+import { withdrawValidityBits } from '../io/copc/copcChunkDecode';
 import { formatByteSize } from '../io/formatByteSize';
 import { buildProfileFrame } from '../render/measure/profileGeometry';
 import { createProfileHitScratch, profileCorridorAccepts, PROFILE_HIT_CHAINAGE } from '../render/measure/profileCorridor';
@@ -130,7 +131,7 @@ export async function readProfileFromFile(ports: FileReadPorts, r: FileReadReque
   };
   hierarchy();
   const key = readKey(ports, r.id);
-  const current = (): boolean => returns.streamed?.()?.cloud === cloud && readKey(ports, r.id) === key;
+  const sameScene = (): boolean => returns.streamed?.()?.cloud === cloud && readKey(ports, r.id) === key;
 
   const hit = createProfileHitScratch();
   const bandSq = halfWidth * halfWidth;
@@ -147,6 +148,7 @@ export async function readProfileFromFile(ports: FileReadPorts, r: FileReadReque
       onWithheld: () => { if (withheldAt.length < MAX_HELD_RETURNS) withheldAt.push(hit[PROFILE_HIT_CHAINAGE]!); },
       maxKept: r.maxKept ?? MAX_HELD_RETURNS,
       rgbEightBit: () => cloud.rgbEightBit,
+      validity: cloud.decodeValidity,
       onCost: (c) => {
         if (c.nodes > (r.maxNodes ?? MAX_HELD_NODES)) refuse(FILE_READ_REASONS.nodes);
         r.onStatus?.(`Reading ${count(c.nodes)} nodes from the file: ${count(c.points)} records, ${formatByteSize(c.bytes)}.`);
@@ -163,8 +165,16 @@ export async function readProfileFromFile(ports: FileReadPorts, r: FileReadReque
     throw error;
   }
   if (r.signal.aborted) return null;
+  // What the nodes read showed about the validity fields counts for the whole
+  // source, as a node decoded for the display does. A field any node of the
+  // source showed not to hold flags masks nothing here either.
+  for (const node of read.seen) cloud.validityEvidence.noteNode(node.id, node.pointCount, node.validityNotFlag);
+  let maskedBy = 0;
+  for (const { chunk } of read.nodes) maskedBy |= withdrawValidityBits(chunk, cloud.validityNotFlagBits);
   if (!read.complete) return refuse(`Not read: not every return in this corridor could be read from the file (${read.problems[0]}).`);
   hierarchy();
+  // A field these returns are masked by that later shows a value that is not a flag ends the read.
+  const current = (): boolean => sameScene() && (cloud.validityNotFlagBits & maskedBy) === 0;
   if (!current()) return refuse(FILE_READ_REASONS.changed);
   if (read.kept === 0) return refuse(read.withheld > 0 ? FILE_READ_REASONS.withheld : FILE_READ_REASONS.empty);
   return {

@@ -26,6 +26,24 @@ describe('session flight path', () => {
     expect(parseSession(text).flightPath).toEqual(path);
   });
 
+  it('keeps the line to check, and drops one that is not two numbers', () => {
+    const check = { lines: 2, line: 3, first: '1', next: '629.90' };
+    const text = serializeSession({ ...base(), flightPath: { ...path, check } });
+    expect(parseSession(text).flightPath?.check).toEqual(check);
+    const unit = { lines: 1, line: 3, first: '100', next: '75 m' };
+    expect(parseSession(serializeSession({ ...base(), flightPath: { ...path, check: unit } })).flightPath?.check).toEqual(unit);
+    const long = { ...check, next: `75 ${'m'.repeat(200)}` };
+    expect(parseSession(serializeSession({ ...base(), flightPath: { ...path, check: long } })).flightPath?.check?.next).toHaveLength(40);
+    const bad = [{ first: 'Call this number' }, { next: '' }, { next: 'Call this number' }, { line: 0 }, { line: 1.5 }, { lines: '2' }, { first: '1'.repeat(40) }];
+    for (const change of bad) {
+      const doc = JSON.parse(text);
+      Object.assign(doc.flightPath.check, change);
+      const read = parseSession(JSON.stringify(doc)).flightPath;
+      expect(read?.runs).toEqual(path.runs);
+      expect(read?.check).toBeUndefined();
+    }
+  });
+
   it('an older session without the field loads with none, and writes none', () => {
     const text = serializeSession(base());
     expect(JSON.parse(text).flightPath).toBeUndefined();

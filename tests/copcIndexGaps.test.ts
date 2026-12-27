@@ -419,7 +419,7 @@ describe('a clip export and an editable copy of a file whose index has a gap', (
     // The root node's bytes start 100 bytes before the end of the file.
     new DataView(buffer).setBigUint64(Number(new DataView(buffer).getBigUint64(375 + 54 + 40, true)) + 16, BigInt(buffer.byteLength - 100), true);
     const { crop, copy } = await ask(buffer);
-    expect('refusal' in crop && crop.refusal).toMatch(/^Part of the file inside the clip box .*the file appears truncated\.$/);
+    expect('refusal' in crop && crop.refusal).toMatch(/^The list of nodes in this file is incomplete or contradicts itself, .*nothing was written: COPC hierarchy entry for node 0-0-0-0 .*the file appears truncated\.$/);
     expect('refusal' in copy && copy.refusal).toMatch(/the file appears truncated\. The open scan is unchanged\.$/);
   });
 
@@ -438,6 +438,7 @@ describe('the reason an index is not whole', () => {
     const octree = new StreamingOctree({
       rootPage: { nodes: rootPoints > 0 ? [rootNode(rootPoints)] : [], childPages, emptyKeys: [], errors: [] },
       metadata: { header: { pointCount: 0 }, info: { rootHierOffset: 1 } },
+      nodeRangeFault: () => null,
       loadChildPage: async (ref: ChildPageRef) => {
         const a = answer(ref.pageOffset);
         if (a instanceof Error) throw a;

@@ -31,7 +31,7 @@ import { projectedWktCodes, wktForEpsg } from '../src/io/epsgWkt';
 import { comparisonIssues, compareWithReference, type CurrentGrid } from '../src/terrain/change/referenceComparison';
 import { readAsciiGrid } from '../src/io/asciiGridRead';
 
-const HAVE = requireGdalTools(['gdalinfo', 'gdalsrsinfo', 'gdallocationinfo', 'projinfo', 'python3 osgeo.gdal + numpy']);
+const HAVE = requireGdalTools(['gdalinfo', 'gdalsrsinfo', 'projinfo', 'python3 osgeo.gdal + numpy']);
 const PACKAGES = buildNyPackages();
 const dir = mkdtempSync(join(tmpdir(), 'olv-dem-gdal-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -191,9 +191,34 @@ describe.skipIf(!HAVE)('GDAL reads the surfaces written without noise', () => {
       });
       const file = join(dir, `noise-${surfacePolicy}.zip`);
       writeFileSync(file, buildZip(entries));
-      return Object.fromEntries(['dsm.tif', 'dsm.asc', 'chm.tif', 'chm.asc'].map((n) => [n, [[10.75, 10.75], [2.75, 2.75], [15.75, 15.75]].map(([x, y]) => {
-        const out = execFileSync('gdallocationinfo', ['-geoloc', '-valonly', `/vsizip/${file}/p-${n}`, String(500000 + x!), String(4000000 + y!)], { encoding: 'utf8' });
-        return Number(out.trim());
+      // Read each cell's raw value with its mask, so a masked cell and a
+      // measured zero stay apart whatever a command-line tool prints for them.
+      const raw = execFileSync(GDAL_PYTHON, ['-I', '-c', `
+from osgeo import gdal
+from math import floor
+import json, sys
+gdal.UseExceptions()
+result = {}
+for name in ('dsm.tif', 'dsm.asc', 'chm.tif', 'chm.asc'):
+    d = gdal.Open('/vsizip/' + sys.argv[1] + '/p-' + name)
+    b = d.GetRasterBand(1)
+    inv = gdal.InvGeoTransform(d.GetGeoTransform())
+    cells = []
+    for delta in (10.75, 2.75, 15.75):
+        i, j = map(floor, gdal.ApplyGeoTransform(inv, 500000 + delta, 4000000 + delta))
+        if not (0 <= i < d.RasterXSize and 0 <= j < d.RasterYSize):
+            raise ValueError('Sample outside raster')
+        value = float(b.ReadAsArray(i, j, 1, 1)[0, 0])
+        mask = int(b.GetMaskBand().ReadAsArray(i, j, 1, 1)[0, 0])
+        cells.append([value, b.GetNoDataValue(), mask])
+    result[name] = cells
+print(json.dumps(result, allow_nan=False))
+`, file], { encoding: 'utf8', env: gdalPythonEnv() });
+      const samples = JSON.parse(raw) as Record<string, [number, number | null, number][]>;
+      return Object.fromEntries(Object.entries(samples).map(([name, cells]) => [name, cells.map(([value, noData, mask]) => {
+        expect(noData).toBe(-9999);
+        expect(mask === 0).toBe(value === noData);
+        return value;
       })]));
     };
     const free = [[110, 107, -9999], [3, 0, -9999]];

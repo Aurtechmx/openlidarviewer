@@ -268,3 +268,24 @@ export function politeStatus<T extends HTMLElement>(node: T): T {
 export function focusIfLost(e: HTMLElement): void {
   if (!document.activeElement || document.activeElement === document.body) e.focus();
 }
+
+/**
+ * Make `nodes` the children of `parent`, moving only those out of place: a node
+ * taken out and put back loses the click under way on it, and the focus.
+ */
+export function placeChildren(parent: HTMLElement, nodes: readonly HTMLElement[]): void {
+  const wanted = new Set<Element>(nodes);
+  for (const child of Array.from(parent.children)) if (!wanted.has(child)) child.remove();
+  nodes.forEach((node, i) => {
+    const there = parent.children[i] ?? null;
+    if (there !== node) parent.insertBefore(node, there);
+  });
+}
+
+/** Run `draw`, then put focus back on the control inside `root` that had it, if it is still there. */
+export function keepFocus(root: HTMLElement, draw: () => void): void {
+  const active = document.activeElement as HTMLElement | null;
+  const focused = active && root.contains(active) ? active : null;
+  draw();
+  if (focused && document.activeElement !== focused && root.contains(focused)) focused.focus({ preventScroll: true });
+}

@@ -141,6 +141,8 @@ export function parseCopcMetadata(headSlice: ArrayBuffer): CopcMetadata {
     crs,
     gpsTimeType: (globalEncoding & GLOBAL_ENCODING_GPS_STANDARD) !== 0 ? 'adjusted-standard' : 'week',
     syntheticReturnNumbers: (globalEncoding & GLOBAL_ENCODING_SYNTHETIC_RETURNS) !== 0,
+    pointDataOffset: view.getUint32(96, true),
+    lazCompressed: (view.getUint8(104) & 0x80) !== 0,
   };
 
   // --- COPC info VLR payload -------------------------------------------------
