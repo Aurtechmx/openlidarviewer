@@ -19,7 +19,7 @@ Tools marked preview or experimental are labelled so because their scope or test
 
 - Create review package, on the Export tab or in the command palette, writes one `.olvreview` file with the saved session, the findings you tick, the saved view each one opens, and optional extras: the scan report, a picture, the scan files, image layers, a two-scan comparison and summaries of the analyses.
 - Open review package, or a dropped `.olvreview` file, shows the report, findings and comparison before any scan is opened, and never changes the package.
-- Each file is checked against its recorded SHA-256; one that does not match is listed and not shown. An included scan is checked when you open it. A scan recorded with a whole-file SHA-256 opens only when it matches. One recorded without it opens unchecked, and the panel says so.
+- Each file is checked against its recorded SHA-256; one that does not match is listed and not shown. An included scan is checked when you open it. A scan recorded with a whole-file SHA-256 opens only when it matches. A copy of a scan recorded without it opens unchecked, and the panel says so. A remote scan is opened from its address and checked by the fingerprint of its head and root page and by its ETag, when the package holds them.
 - Terrain replay inputs, off until ticked, hold the points and receipt of an area analysis, up to 2,000,000 points. The recipient computes the terrain again with no scan open and sees whether it matches. The option puts point coordinates in the package.
 - A package is not encrypted. The session in it carries the scan file names and every measurement a session can hold. It also carries the job details, client name included, and the flight path, unless you untick them. The scan report lists every annotation on the active scan, ticked or not. What travels and what is left out is in the [usage guide](../usage.md#review-packages).
 
@@ -30,8 +30,8 @@ Tools marked preview or experimental are labelled so because their scope or test
 ### GeoTIFF images under the scan
 
 - Open or drop a `.tif` file to draw it on the scan's ground plane, in 3D and in Plan view, up to four at once. Each has Show, Opacity, Fit and Remove in the Layers section.
-- An image in another coordinate system is reprojected with nearest-neighbour resampling, which moves each pixel by up to half a pixel. One that cannot be placed opens on its own with the reason.
-- A large tiled image in the scan's coordinate system is drawn in windows: only the tiles in view are read. Any other large image is shown from its largest overview that fits.
+- An image in another coordinate system is reprojected with nearest-neighbour resampling, which moves each pixel by up to half a pixel. The layer info names the datum transformation applied and its published accuracy. An image that cannot be placed opens on its own with the reason.
+- A large tiled image in the scan's coordinate system is drawn in windows: only the tiles in view are read. Any other large image is shown from its largest overview that fits, and is refused when it has none.
 - Open remote image layer (preview) opens a GeoTIFF from an https address and requests only the parts in view. The image must be in the scan's coordinate system. The address is not saved.
 - The layouts that are read are in [supported-formats.md](../supported-formats.md#geotiff-image-layer).
 
@@ -95,24 +95,30 @@ Tools marked preview or experimental are labelled so because their scope or test
 ## Figures and refusals that differ from v0.7.2
 
 - A LAS exported by v0.7.2 from a scan whose WKT gives one of ten vertical CRSs carries another datum's code in its GeoTIFF keys: EPSG:5740 and 7707 were written as 5701; 5786, 8357 and 9650 as 5705; 9245, 20034 and 20035 as 6647; 10918 as 5703; 10919 as 6360. LAS 1.2 holds no other vertical code. In LAS 1.4 the WKT record is right and the keys contradict it. Export these files again.
+- With several scans open, a measurement, a volume, a profile and a lasso volume are worked out from the scan they are on, and the scans in one frame with it, in the units of that scan. v0.7.2 could take the points or the units of another open scan: beside a streamed scan in US survey feet, a 20.100 m line on a loaded scan read 6.1264 m. Measure again where scans in different coordinate systems were open together.
+- A height, slope, profile, box, volume or angle picked across two scans whose heights are not in one frame gives no figure and says why. v0.7.2 read a height between two returns 150 m apart as 0.0 cm.
 - The net grade of a profile in the Survey Summary and Technical Report is taken from the first to the last sampled station with ground. v0.7.2 left out the ground under a gap, so a line across a building could read -2.00% where it falls 4.88%. Export reports with such profiles again.
+- A source EPSG typed for Reproject in the Export tab is used. v0.7.2 used the code of the scan whatever was typed, so check the files made with a typed source code.
+- KML, GeoJSON, Scan area, the survey search and Reproject refuse a scan whose points cannot be in the UTM zone of its EPSG code, and one whose file states another unit than that code. v0.7.2 placed such a scan wrongly without a warning. True north is not stated for such a scan either.
 - Reproject is refused for an EPSG code that OLV has no projection definition for, State Plane codes included. v0.7.2 wrote a scan with a declared height unit in its source coordinates, with a warning.
-- When a scan's unit contradicts its EPSG code, such as EPSG:2229 with a unit key of metres, LAS 1.4 and the difference raster are refused. The XYZ, ASC, DEM, Flow Pulse and Terrain Access exports are written without a `.prj`, and the reason is stated.
-- A scan in World Mercator (EPSG:3395), PDC Mercator (EPSG:3832) or Mercator 41 (EPSG:3994) gives no ground lengths, areas, slopes or volumes, and terrain analysis and Compare elevation refuse it. v0.7.2 gave grid figures as ground figures: at 60° N a World Mercator length read about twice the ground length. Any other Mercator grid, the Caspian Sea grid (EPSG:3388) included, is measured only where its scale at the scan is within 1% of true scale. Reproject an EPSG:3395 scan to a local system such as UTM on the Export tab, and the other two with PROJ, GDAL or PDAL, then measure again.
+- When a scan holds no WKT and its unit contradicts its EPSG code, such as EPSG:2229 with a unit key of metres, LAS 1.4 and the difference raster are refused. The XYZ, ASC, DEM, Flow Pulse and Terrain Access exports are written without a `.prj`, and the reason is stated. A WKT in the file is still written, with its own unit.
+- A scan in World Mercator (EPSG:3395), PDC Mercator (EPSG:3832) or Mercator 41 (EPSG:3994) gives no ground lengths, areas, slopes or volumes, and terrain analysis and Compare elevation refuse it. v0.7.2 gave grid figures as ground figures: at 60° N a World Mercator length read about twice the ground length. Any other Mercator grid, the Caspian Sea grid (EPSG:3388) included, is measured only where its scale at the scan is within 1% of true scale. A GeoTIFF that names its Mercator conversion by code alone is measured as it is. Reproject an EPSG:3395 scan to a local system such as UTM on the Export tab, and the other two with PROJ, GDAL or PDAL, then measure again.
 - On a Web Mercator scan the dataset story, the capture card, the Profile Workbench and the space report give no plan figures in metres. v0.7.2 gave grid metres there. Web Mercator named only in Esri's spelling, with no EPSG code, is refused in the same way.
-- A measured figure that a file's own 32-bit coordinates leave uncertain by more than 10 mm is withheld with the reason. A file that stores projected coordinates as 32-bit floats, as some PLY, PCD, E57, PNTS and glTF files do, gives no horizontal or 3D distance. Heights stay available.
+- A measured figure that a file's own 32-bit coordinates leave uncertain by more than 10 mm is withheld with the reason. On a file that stores projected coordinates as 32-bit floats, as some PLY, PCD, E57, PNTS and glTF files do, horizontal and 3D distances are withheld when the coordinates pass 131,072 m, unless the line runs along a finely stored axis. Heights stay available.
 - A terrain surface from a file whose 32-bit coordinates are stored in steps over 10 mm is graded Preview at best, and its exports are marked exploratory. v0.7.2 did not check that step.
 - A point list of four or more columns with no usable header, whose first column is a whole number that counts up by 1 from 0 or 1, is read with that column as a point id and x, y and z from the next three. A list with colour in columns 4 to 6 only is read as x, y, z and colour. A load warning says which, and a first line that names the columns settles it. v0.7.2 read x from the first column.
 - A scan whose WKT gives the vertical system after the horizontal one, `PROJCS[...],VERTCS[...]`, has its heights read in the vertical system's own unit. v0.7.2 read them in the horizontal unit, so metre heights on a US survey foot grid came out 0.3048 times their value.
 - Compare elevation grids heights above a height shared by both scans, so the same change gives the same classes and volumes at any elevation, and a change equal to the level of detection counts as unchanged (`olv.change.dtm-difference@5`). Compare the two scans again before setting a new result beside a saved one.
 - Compare elevation matches vertical datums by EPSG code. It refuses two scans whose codes name different references, a scan whose vertical name and code disagree, depth codes, and two different geoid models on one datum. A datum it cannot confirm gives no figures.
-- A saved session or review package keeps a remote scan's URL without its user name, password, query string and fragment, so a key or token there is not written to the file. A scan behind a signed or keyed URL must be opened from its full URL again.
+- A saved session or review package keeps a remote scan's URL without its user name, password, fragment and query string, except an S3 `versionId`, so a key or token there is not written to the file. A scan behind a signed or keyed URL must be opened from its full URL again.
 - Generalized contour lines do not cross each other or themselves where the traced lines do not, so some are simplified less than the style sets, and the export states how many.
 - `angle_deg` in measurement exports is rounded to three decimals, and Flow Pulse draws a cell whose estimated peak flow is exactly the 1 L/s line threshold.
 - The public dataset list holds three COPC datasets. Channel Islands, San Francisco, Boulder and north Front Range, and Grand Canyon National Park are not in it. An EPT dataset opens from Open from URL.
 - A reopened LAS, LAZ, XYZ, ASC, PLY or OBJ export that states a 32-bit source step is limited by that step, as its source was.
 - Volumes take out the curvature of the surface inside each grid cell, where a plain median reads a cap high and a bowl low. With a known base the ± band is a 68% interval for independent height noise and curvature inside a cell. With the fitted base of the lasso and polygon tools it is a diagnostic.
-- Measurement snapping and picks never use a Withheld point. Auto-classify, the health check, and volumes on a scan reduced for display leave Withheld points out.
+- Measurement snapping and picks never use a Withheld point. Auto-classify leaves them out of its ground surface and gives them a class like any other point. The Duplicate Points and Stray Outliers rows of the health check, and volumes on a scan reduced for display, leave them out.
+- Terrain analysis, volumes, profiles and measurement picks leave out the Withheld points of a LAS or LAZ streamed from disk. v0.7.2 read them as ordinary points and gave their count as unknown, so check the figures of such a file that has Withheld points.
+- A LAS or LAZ streamed from disk shows an intensity, colour or GPS time marked as not measured as missing, where v0.7.2 showed the stored value, usually 0, and keeps the dark parts of 16-bit colour dark. Its index is built again the first time the file opens.
 
 ## Changes you may notice
 
@@ -134,7 +140,7 @@ Tools marked preview or experimental are labelled so because their scope or test
 - The public dataset catalogue adds "Ljubljana: GURS CLSS (2023)", Ljubljana's city centre.
 - When the browser draws without the graphics card, a notice says that large scans will be slow and where to turn on hardware acceleration.
 - A tab left open across a new deploy offers a reload that first says what it would discard.
-- Closing or replacing a scan clears its measurements with no Undo.
+- Close scan, and replacing the open scan, clear the measurements with no Undo. A scan removed from the Layers list while other loaded scans stay open leaves its measurements in the list. When the last loaded scan is removed beside a streamed one, its work is kept for the file, and a message says so.
 
 ## Fixes
 
@@ -142,7 +148,7 @@ These are the faults of v0.7.2 most likely to have affected a result or lost wor
 
 - Point files that v0.7.2 misread are refused or read as written: a point list whose column order or coordinate system changes part-way, an ASCII PLY with the wrong number of values on a line, ASCII PCD values such as `6ft`, and OBJ records separated by tabs.
 - A line of a comma-separated point list whose values a comma inside a number may have moved to the wrong columns is skipped and listed. v0.7.2 read it from the left, so a height written `100,75` came out as 100.
-- A LAZ, COPC or EPT file of a very regular surface opens however strongly it is compressed. v0.7.2 refused one whose points took less than a fiftieth of their full size.
+- A LAZ, COPC or EPT file of a very regular surface opens however strongly it is compressed, unless the decoded points of a LAZ would fill more than 4.8 GB of memory. v0.7.2 refused one whose points took less than a fiftieth of their full size.
 - The contour SVG and PNG print the contour interval in the unit of the heights. v0.7.2 used the unit of the map, so check a sheet made from a scan whose map and heights are in different units.
 - Longitude and latitude in a text list with no column names keep 7 decimals in point exports. v0.7.2 wrote 3, which moves a point by up to 79 m.
 - The height GeoTIFF in the complete contour ZIP states no unit when the height unit is not known. v0.7.2 stated metres.
@@ -158,6 +164,8 @@ These are the faults of v0.7.2 most likely to have affected a result or lost wor
 - Measurements, annotations and views placed on the preview of a large LAS or LAZ stay with the file when the index completes, when a sample opens in its place, and when you cancel.
 - Edits made to an opened session while it waits for its scan are kept when a loaded scan opens. OLV asks before a large LAS or LAZ, or another session, replaces them. The session is applied even if its file was moved or changed after it was opened.
 - Work on a LAS or LAZ streamed beside another scan is saved at its own survey coordinates.
+- The work of a loaded scan that is removed beside a streamed one comes back at its survey position when its file opens again. v0.7.2 could save it as work of the streamed scan or of the next file, at a wrong place, or drop it with no message.
+- A stored copy that you restore from the recovery notice is deleted once the session on the page is stored. v0.7.2 deleted it first, so the work was lost when the page closed in between.
 - A volume reopened on a scan with another unit keeps its outline, and its cut, fill and net are withheld with the reason.
 - An edit of a profile's corridor width, percentile or sample count is kept when the list is redrawn before it is applied.
 - Batch conversion works on a page served over plain HTTP, and its file list is locked while a conversion runs.
@@ -168,10 +176,10 @@ These are the faults of v0.7.2 most likely to have affected a result or lost wor
 ## Known limits
 
 - Repeat analysis, Check a receipt, Analyse by boundary, Read from the file and Open editable copy need a COPC scan. On EPT and 3D Tiles they are refused or not offered.
-- A GeoTIFF is not reprojected when either coordinate system has no definition in OLV, or when OLV carries no transformation for the pair of datums.
+- A GeoTIFF is not reprojected when either coordinate system has no definition in OLV, when OLV carries no transformation for the pair of datums, or when it does not know the datum of one of them, as for CH1903+ / LV95 (EPSG:2056) and S-JTSK / Krovak East North (EPSG:5514).
 - A review package is limited to 4 GiB; leave the scans out and send them separately for larger work.
 - Attachment bytes are not stored in a session file; a reopened session lists them as not held.
 - A LAZ of point format 6, 7 or 8 needs a reader with LASzip 1.4 support.
-- Ground points need a local LAS or LAZ file with class 2 ground returns and a projected coordinate system in a known linear unit.
+- Ground points need a local LAS or LAZ file with class 2 ground returns that names a projected coordinate system in a known linear unit. A system set in the Inspector is not used.
 
 [KNOWN_LIMITATIONS_v0.7.3-alpha.1.md](KNOWN_LIMITATIONS_v0.7.3-alpha.1.md) lists the limits of this build, and the dated history is in [CHANGELOG.md](../../CHANGELOG.md).

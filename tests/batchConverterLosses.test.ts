@@ -123,6 +123,38 @@ describe('the list before a run', () => {
     expect(text(bc, 'olv-loss-open')).toBe('Known once the file is read: Fields of this file.');
   });
 
+  it('leaves a list opened or closed by hand as it is when the lists are drawn again', async () => {
+    const open = (bc: Converter): boolean[] => all(bc, 'olv-loss-file').map((d) => 'open' in d.attrs);
+    const bc = await converter('LAS 1.2', nirLas('a.las'));
+    expect(open(bc)).toEqual([true]);
+    await pick(bc, nirLas('b.las'));
+    expect(open(bc)).toEqual([false, false]);
+    all(bc, 'olv-loss-file')[1].setAttribute('open', '');
+    format(bc, 'XYZ');
+    expect(open(bc)).toEqual([false, true]);
+    await pick(bc, nirLas('c.las'));
+    expect(open(bc)).toEqual([false, true, false]);
+    delete all(bc, 'olv-loss-file')[1].attrs.open;
+    format(bc, 'LAS 1.2');
+    expect(open(bc)).toEqual([false, false, false]);
+  });
+
+  it('keeps the header of a list that is held down until its click is over', async () => {
+    const bc = await converter('LAS 1.2', nirLas('a.las'));
+    const page = new EventTarget();
+    vi.stubGlobal('window', page);
+    try {
+      const list = all(bc, 'olv-loss-file')[0];
+      all(bc, 'olv-loss-lists')[0].fire('pointerdown');
+      format(bc, 'XYZ');
+      expect(all(bc, 'olv-loss-file')[0]).toBe(list);
+      page.dispatchEvent(new Event('click'));
+      await settle();
+      expect(all(bc, 'olv-loss-file')[0]).not.toBe(list);
+      expect(text(bc, 'olv-loss-row')).toContain('Classes not written');
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('gives the reason the check cannot start', async () => {
     const bc = await converter('XYZ');
     const check = all(bc, 'olv-loss-check')[0];

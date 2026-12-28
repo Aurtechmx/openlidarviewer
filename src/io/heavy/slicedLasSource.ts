@@ -20,6 +20,7 @@ import { openSlicedLas, type SlicedLasOptions } from './slicedLasReader';
 import type { PointSource, SourceHeader } from './oocIndexer';
 import {
   packTileRecord,
+  TileMarks,
   tileRecordBytes,
   tileSchemaForHeader,
   type TileSchema,
@@ -35,6 +36,10 @@ export interface SlicedLasSource {
   /** `false` when the file physically holds fewer points than it declares. */
   readonly complete: boolean;
   readonly origin: [number, number, number];
+  /** What the batches read so far show of the marks in the records; settled after a whole pass. */
+  readonly marks: TileMarks;
+  /** Set when the header bounds were not trusted. */
+  readonly originWarning?: string;
 }
 
 /**
@@ -49,6 +54,7 @@ export async function openSlicedLasSource(
   const ctx = decodeContext(opened.header, opened.origin);
   const schema = tileSchemaForHeader(opened.header.pointFormat, ctx);
   const recordBytes = tileRecordBytes(schema);
+  const marks = new TileMarks(opened.header.olvDeclaration);
 
   // Header bounds that do not enclose the data cannot stand in for the bounds
   // pass; the indexer measures instead.
@@ -61,6 +67,7 @@ export async function openSlicedLasSource(
     async *batches(signal) {
       for await (const batch of opened.batches()) {
         signal?.throwIfAborted();
+        marks.note(batch.raw);
         const records = new Uint8Array(batch.count * recordBytes);
         const view = new DataView(records.buffer);
         for (let i = 0; i < batch.count; i++) {
@@ -79,6 +86,8 @@ export async function openSlicedLasSource(
     declaredPointCount: opened.declaredPointCount,
     complete: opened.complete,
     origin: opened.origin,
+    marks,
+    originWarning: opened.originWarning,
   };
 }
 

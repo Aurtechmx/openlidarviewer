@@ -245,6 +245,32 @@ describe('ExportPanel: the default format can succeed', () => {
     expect(p._format).toBe('las');
   });
 
+  it('leaves LAS 1.2 selected when the check rules LAS 1.4 out while its button is held down', async () => {
+    const page = new EventTarget();
+    vi.stubGlobal('window', page);
+    try {
+      const p = await makePanel(UTM13N);
+      pillOf(p.element, 'Assign EPSG').click();
+      await p.whenLas14Checked();
+      const las14 = pillOf(p.element, 'LAS 1.4');
+      (p.element.findByClass('olv-bc-input')[0] as FakeEl).enter('6247');
+      p.element.fire('pointerdown');
+      await p.whenLas14Checked();
+      // The button that was pressed is still the one on the panel.
+      expect(pillOf(p.element, 'LAS 1.4')).toBe(las14);
+      page.dispatchEvent(new Event('pointerup'));
+      page.dispatchEvent(new Event('click'));
+      las14.click();
+      expect(p._format).toBe('las');
+      await new Promise((r) => { setTimeout(r, 0); });
+      expect(pillOf(p.element, 'LAS 1.2').attrs['aria-pressed']).toBe('true');
+      expect(pillOf(p.element, 'LAS 1.4').disabled).toBe(true);
+      expect(pillOf(p.element, 'LAS 1.4').attrs['aria-pressed']).toBe('false');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('offers a different format for a scan without a CRS', async () => {
     const p = await makePanel(null);
     expect(p._format).toBe('las');

@@ -256,6 +256,13 @@ test('the Inspect tool announces its Copy outcome through the shared live region
     }, { timeout: 10_000 })
     .toBe(true);
   await expect(copyBtn).toHaveText('Copy');
+  // "Copied" stays for 1.8 s, less than a loaded machine may take to look, so
+  // each text the button takes is kept.
+  await copyBtn.evaluate((el) => {
+    const seen: string[] = [];
+    (window as unknown as { __copyTexts: string[] }).__copyTexts = seen;
+    new MutationObserver(() => seen.push(el.textContent ?? '')).observe(el, { childList: true, characterData: true, subtree: true });
+  });
 
   await copyBtn.click();
 
@@ -266,9 +273,7 @@ test('the Inspect tool announces its Copy outcome through the shared live region
     timeout: 5_000,
   });
   const announced = await liveRegionText(page);
-  if (announced === 'Point info copied') {
-    await expect(copyBtn).toHaveText('Copied');
-  } else {
-    await expect(copyBtn).toHaveText('Copy');
-  }
+  const texts = await page.evaluate(() => (window as unknown as { __copyTexts: string[] }).__copyTexts);
+  expect(texts.includes('Copied'), `${announced}: ${texts.join(', ')}`).toBe(announced === 'Point info copied');
+  await expect(copyBtn).toHaveText('Copy', { timeout: 10_000 });
 });

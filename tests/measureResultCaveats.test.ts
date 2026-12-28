@@ -107,6 +107,23 @@ describe('result card and Copy carry the panel\'s scene caveats', () => {
     expect(m.caveat!.match(/unit unverified/g)).toHaveLength(1);
   });
 
+  it('a measurement whose scan is not open takes no fact of the open scene', () => {
+    const gone = { unitUnverified: true, scanNotOpen: true, trust: undefined };
+    const line = { id: 'd1', kind: 'distance', name: 'Distance 1', value: '100 (unit unverified)', ...gone } as MeasurementSummary;
+    const up = height({ value: 'not available: no up axis; owner layer not open, or more than one open layer matches it', ...gone });
+    for (const s of [line, up]) {
+      const root = panelFor(s, BORROWED);
+      const context = root.querySelectorAll('.olv-mp-confidence')[0];
+      expect(context.textContent).toBe('Viewer measurement · approximate');
+      expect(context.title).toContain('unit unverified (source units, not metres); shared datum unresolved');
+      expect(root.querySelectorAll('.olv-mp-vunit-note')).toHaveLength(0);
+      const m = buildResultModel(s, BORROWED);
+      expect(m.caveat).toContain('shared datum unresolved');
+      expect(m.caveat!.match(/unit unverified/g)).toHaveLength(1);
+      expect(m.copyText).not.toContain(VERTICAL_UNIT_BORROWED_NOTE);
+    }
+  });
+
   it('a layer set in incomparable frames is stated', () => {
     const m = buildResultModel(height(), { ...KNOWN, layers: 'incomparable' });
     expect(m.caveat).toContain('incomparable frames');

@@ -11,8 +11,10 @@
 
 import proj4 from 'proj4';
 
-import { utmConverter, decodeUtmEpsg } from '../geo/UtmConverter';
+import { utmConverter, decodeUtmEpsg, placeNearestZoneMiddle, utmPlaceFailure } from '../geo/UtmConverter';
 import { epsgToProj4, epsgDatumFamily, datumShiftCaveat, type DatumFamily } from '../convert/epsg';
+import { ownCodeUnitConflict, statedUnitOf } from '../convert/epsgUnitConflict';
+import { exportUnderCode } from '../convert/sourceInEffect';
 import { applyWgs84Transformation, geographicBaseEpsg, GRID_SHIFTS, selectWgs84Transformation, WGS84_TRANSFORMATIONS, type Wgs84Transformation } from '../geo/datumToWgs84';
 import { DATUM_LABEL, NULL_SHIFT_SIZE, driftSentence, gridShiftNote, nullTransformationSize, transformationClause } from '../geo/datumNotes';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
@@ -174,6 +176,34 @@ export function declaredLocalFrameName(resolved: ResolvedCrs | null): string | n
 const NEEDS_TRANSFORM =
   'Longitude and latitude export needs a datum transformation that OLV does not apply yet.';
 const REPROJECT_ELSEWHERE = 'Reproject the scan to WGS 84 with PROJ, GDAL or PDAL, then open the result.';
+
+/**
+ * The refusal of a projected scan whose stated unit is not that of its code. Its
+ * numbers can be in range of the zone in either unit, 3.28 times apart, so the
+ * range does not show which one holds, and the way out depends on which is
+ * right. For the code it is the export that states the unit of the code. The
+ * definitions held here are in metres and degrees only: points in feet need a
+ * reprojection elsewhere, and a code in feet is refused for its missing
+ * definition unless the file gives metres. The Inspector lists some systems in
+ * metres and no State Plane zone, so it can lack the one needed.
+ */
+function unitRefusal(resolved: ResolvedCrs): string | null {
+  const { epsg } = resolved;
+  const conflict = ownCodeUnitConflict(resolved);
+  if (conflict === null || epsg == null) return null;
+  const held = epsgToProj4(epsg) !== null;
+  const inMetres = statedUnitOf(resolved).unit === 'metre';
+  if (!held && !inMetres) return null;
+  const elsewhere = REPROJECT_ELSEWHERE.replace(/^R/, 'r');
+  return `${conflict} If the code is right, export with ${exportUnderCode(resolved, epsg)}${held ? ' and open that file.' : `, ${elsewhere.replace('the scan', 'that file')}`} If the unit is right, ${
+    inMetres ? 'set the coordinate system the points are in, in the Inspector. If it is not listed there, reproject the scan from that system with PROJ, GDAL or PDAL.' : elsewhere}`;
+}
+
+/** Whether a refusal is the one of {@link unitRefusal}: the source gives another unit than its EPSG code. */
+export function isUnitRefusal(reason: string): boolean {
+  return /^EPSG:\d+ is defined in .+, but the source gives its coordinates in /.test(reason);
+}
+
 const REPROJECT_NAD27 =
   'Reproject in OLV applies no NAD27 shift. Reproject the scan to WGS 84 with PROJ, GDAL or PDAL '
   + 'using the NADCON or NTv2 grids, then open the result.';
@@ -241,6 +271,7 @@ function transformationAt(
   lon: number,
   lat: number,
   gateCaveat: string | null,
+  where = 'at the scan origin',
 ): { readonly select: (lon: number, lat: number) => Wgs84Transformation | null; readonly caveat: string | null } {
   const family = epsg != null ? epsgDatumFamily(epsg) : null;
   if (!family || family === 'WGS84') return { select: () => null, caveat: gateCaveat };
@@ -264,7 +295,7 @@ function transformationAt(
   return {
     select,
     caveat: `Approximate positions (up to ${widest} m): the source CRS is on ${DATUM_LABEL[family]}. No EPSG transformation `
-      + `to WGS 84 applies at the scan origin, so positions there are unchanged. ${driftSentence(family)} A point inside `
+      + `to WGS 84 applies ${where}, so positions there are unchanged. ${driftSentence(family)} A point inside `
       + `the area of use of ${list} is moved by that geocentric translation.`,
   };
 }
@@ -344,11 +375,54 @@ function projectedMapper(raw: RawLonLat, originLon: number, what: string, caveat
   return withCaveat(map, caveat, continuous);
 }
 
+/** Where the points to export lie, in the local frame the mapper reads. */
+export interface DataExtent { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number }
+
+/** Where the measured points lie, in the frame they are stored in; null when there are none. */
+export function extentOf(measurements: readonly { readonly points: readonly (readonly number[])[] }[]): DataExtent | null {
+  let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const { points } of measurements) {
+    for (const [x, y] of points) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  return minX <= maxX && minY <= maxY ? { minX, minY, maxX, maxY } : null;
+}
+
+/** Where a note on the transformation holds, for a scan judged by its extent. */
+const WHERE_IT_LIES = 'where the scan lies';
+
+/**
+ * The middle of an extent in degrees, within `limit` of 0 where it reaches it.
+ * One wider than `limit` crosses the antimeridian or holds a stray point, and
+ * is taken at its lower edge.
+ */
+function middleOnEarth(lo: number, hi: number, limit: number): number {
+  if (lo > limit) return lo;
+  if (hi < -limit) return hi;
+  const from = Math.max(lo, -limit);
+  return hi - lo > limit ? from : (from + Math.min(hi, limit)) / 2;
+}
+
+/** An extent in the frame that lies `by` further along. */
+export function movedExtent(e: DataExtent | null | undefined, by: readonly number[] | null): DataExtent | null {
+  const [dx, dy] = by ?? [0, 0];
+  return e ? { minX: e.minX + dx, minY: e.minY + dy, maxX: e.maxX + dx, maxY: e.maxY + dy } : null;
+}
+
 /**
  * The LOCAL render-space → [lon, lat, sourceZ] mapper for the resolved CRS,
  * or the reason there is none (unknown/local CRS, a projected CRS the
- * converter does not handle, or a datum that would need a transformation OLV
- * does not apply).
+ * converter does not handle, a datum that would need a transformation OLV does
+ * not apply, or coordinates that cannot be in the UTM zone of the CRS).
+ *
+ * The last is read from the origin and `extent`. The origin alone does not
+ * settle it: the origin of a LAS whose first record is 0 0 0 can be 0,0, and the
+ * origin of a COPC is the centre of its cube. The scan is refused when no
+ * place in the extent can be in the zone either.
  *
  * The one-shot probe proves the ORIGIN converts, which gates the export
  * button; a point far enough from the origin can still leave the grid, so the
@@ -359,23 +433,29 @@ function projectedMapper(raw: RawLonLat, originLon: number, what: string, caveat
 export function resolveLocalToLonLat(
   resolved: ResolvedCrs | null,
   origin: readonly number[],
+  extent: DataExtent | null = null,
 ): LonLatMapperResult {
   const noFrame = localOrUnknownRefusal(resolved);
   if (noFrame || !resolved) return { ok: false, reason: noFrame ?? LONLAT_NO_CRS };
   const ox = origin[0] ?? 0;
   const oy = origin[1] ?? 0;
   const oz = origin[2] ?? 0;
+  const lies = movedExtent(extent, [ox, oy]);
   if (resolved.kind === 'geographic') {
     // A geographic CRS is passed through with no arithmetic, so the datum is
     // the whole question.
     const gate = datumNote(resolved.epsg);
     if (!gate.ok) return gate;
+    // The origin of a COPC or EPT is the centre of a cube as wide as the relief
+    // in metres, which in degrees is far from the points or past the pole.
+    const x = lies ? middleOnEarth(lies.minX, lies.maxX, 180) : ox;
+    const y = lies ? middleOnEarth(lies.minY, lies.maxY, 90) : oy;
     try {
-      checkedLonLat(ox, oy, 'The scan origin');
+      checkedLonLat(x, y, lies ? 'The scan' : 'The scan origin');
     } catch (e) {
       return { ok: false, reason: (e as Error).message };
     }
-    const { select, caveat } = transformationAt(resolved.epsg, ox, oy, gate.caveat);
+    const { select, caveat } = transformationAt(resolved.epsg, x, y, gate.caveat, lies ? WHERE_IT_LIES : undefined);
     const map = withCaveat((p) => {
       const lon = p[0] + ox;
       const lat = p[1] + oy;
@@ -392,6 +472,8 @@ export function resolveLocalToLonLat(
     // null shift (61.7 m off PROJ in UTM zone 12), and the UTM fast path does
     // not decode it.
     if (family === 'NAD27') return { ok: false, reason: lonLatDatumRefusal(resolved.epsg) };
+    const unit = unitRefusal(resolved);
+    if (unit) return { ok: false, reason: unit };
     // The same note as the geographic path. A grid whose proj4 definition
     // holds a datum shift (OSGB36, CH1903+, S-JTSK) takes the note of that
     // shift on the general path below.
@@ -416,7 +498,7 @@ export function resolveLocalToLonLat(
       }, probe.value.lon, `EPSG:${resolved.epsg} point`, caveat);
       return { ok: true, map, datumCaveat: caveat };
     }
-    // General path: any projected CRS with a proj4 definition (national grids
+    // General path, which also takes a UTM scan whose origin is outside its zone: any projected CRS with a proj4 definition (national grids
     // like S-JTSK/Krovák, Lambert, Albers). It DECLINES — never approximates —
     // when no definition exists, so the export stays gated rather than writing
     // an easting into a KML <coordinates> element as if it were a longitude.
@@ -436,16 +518,29 @@ export function resolveLocalToLonLat(
     // null shift, so this gives longitude and latitude on the source datum;
     // the transformation is applied after it.
     const projToLonLat = proj4(def, WGS84_LONLAT);
-    let originLon = Number.NaN;
-    let originLat = Number.NaN;
-    try {
-      const o = projToLonLat.forward([ox, oy]);
-      if (Number.isFinite(o[1])) [originLon, originLat] = o;
-    } catch {
-      originLon = Number.NaN;
+    const placeOf = (x: number, y: number): readonly [number, number] => {
+      try {
+        const q = projToLonLat.forward([x, y]);
+        return [q[0], q[1]];
+      } catch {
+        return [Number.NaN, Number.NaN];
+      }
+    };
+    // The UTM codes the converter does not read (NAD83(2011), ETRS89, GDA94,
+    // GDA2020) take its rule for what can be a place in a zone.
+    const zone = /^\+proj=utm .*\+zone=(\d+)/.exec(def)?.[1];
+    const outsideZone = (x: number, y: number, lon: number, lat: number): string | null =>
+      (zone ? utmPlaceFailure(x, y, Number(zone), { lon, lat })?.reason ?? null : null);
+    let [originLon, originLat] = placeOf(ox, oy);
+    const refusal = outsideZone(ox, oy, originLon, originLat);
+    if (refusal) {
+      if (!lies) return { ok: false, reason: refusal };
+      const [x, y] = placeNearestZoneMiddle(lies);
+      [originLon, originLat] = placeOf(x, y);
+      if (outsideZone(x, y, originLon, originLat)) return { ok: false, reason: refusal };
     }
-    if (!Number.isFinite(originLon)) return { ok: false, reason: LONLAT_UNSUPPORTED_CRS };
-    const at = transformationAt(resolved.epsg, originLon, originLat, gateCaveat);
+    if (!Number.isFinite(originLon) || !Number.isFinite(originLat)) return { ok: false, reason: LONLAT_UNSUPPORTED_CRS };
+    const at = transformationAt(resolved.epsg, originLon, originLat, gateCaveat, refusal ? WHERE_IT_LIES : undefined);
     const select = at.select;
     const shift = resolved.epsg != null && Object.hasOwn(GRID_SHIFTS, resolved.epsg) ? GRID_SHIFTS[resolved.epsg] : undefined;
     const caveat = shift ? gridShiftNote(shift, originLon, originLat) : at.caveat;
@@ -463,6 +558,8 @@ export function resolveLocalToLonLat(
           `EPSG:${resolved.epsg} reprojected to a non-finite lon/lat`,
         );
       }
+      const outside = outsideZone(p[0] + ox, p[1] + oy, out[0], out[1]);
+      if (outside) throw new LonLatConversionError(outside);
       return toWgs84(select, [out[0], out[1], p[2] + oz]);
     }, originLon, `EPSG:${resolved.epsg} point`, caveat);
     return { ok: true, map, datumCaveat: caveat, ...(shift ? { gridShift: true as const } : {}) };
@@ -473,8 +570,8 @@ export function resolveLocalToLonLat(
 /**
  * The CRS and datum gates of {@link resolveLocalToLonLat} without an origin:
  * the refusal a scan in this CRS gets whatever its position, or null when the
- * CRS itself converts. A projected CRS that converts can still be refused for
- * an origin outside its grid; only the full resolver checks that.
+ * CRS itself converts. A UTM code that converts can still be refused for
+ * coordinates that cannot be in its zone; only the full resolver checks that.
  */
 export function lonLatCrsRefusal(resolved: ResolvedCrs | null): string | null {
   const noFrame = localOrUnknownRefusal(resolved);
@@ -486,6 +583,8 @@ export function lonLatCrsRefusal(resolved: ResolvedCrs | null): string | null {
   if (resolved.kind !== 'projected') return LONLAT_UNSUPPORTED_CRS;
   const family = resolved.epsg != null ? epsgDatumFamily(resolved.epsg) : null;
   if (family === 'NAD27') return lonLatDatumRefusal(resolved.epsg);
+  const unit = unitRefusal(resolved);
+  if (unit) return unit;
   if (resolved.epsg != null && decodeUtmEpsg(resolved.epsg)) return null;
   const def = resolved.epsg != null ? epsgToProj4(resolved.epsg) : null;
   if (!def) return LONLAT_UNSUPPORTED_CRS;
@@ -513,27 +612,34 @@ export function makeLocalToLonLat(
  * `sharedFrame` (the origin is withheld because the layers disagree) it
  * carries the shared-frame refusal; with `anchorNotAnalysed` (the active scan
  * is not the scan read), the refusal whose step fits where the scan analysed
- * is now (`anchorStep`).
+ * is now (`anchorStep`). `extent` is where the scan's points lie, and
+ * `scanOrigin` the origin it has when open on its own.
  */
 export function lonLatMapContext(
   resolved: ResolvedCrs | null,
   origin: readonly number[] | null,
-  opts: { readonly sharedFrame?: boolean; readonly anchorNotAnalysed?: boolean; readonly anchorStep?: AnchorStep | null } = {},
+  opts: {
+    readonly sharedFrame?: boolean; readonly anchorNotAnalysed?: boolean; readonly anchorStep?: AnchorStep | null;
+    readonly extent?: DataExtent | null; readonly scanOrigin?: readonly number[] | null;
+  } = {},
 ): {
   localToLonLat?: LocalToLonLatSourceZ;
   worldToLonLat?: LocalToLonLatSourceZ;
   lonLatRefusal?: string;
 } {
   // The origin is withheld when the scan shares a project frame with other
-  // loaded scans. A CRS that would be refused on its own gives that reason
-  // (opening the scan alone would not help); only a CRS that converts is
-  // refused for the shared frame.
+  // loaded scans. A scan that would be refused on its own gives that reason
+  // (opening it alone would not help); only a scan that converts is refused
+  // for the shared frame.
   // The active scan's CRS says nothing about another scan's surface.
   if (opts.anchorNotAnalysed) return { lonLatRefusal: ANCHOR_STEP_REFUSAL[opts.anchorStep ?? 'run'] };
-  if (opts.sharedFrame && resolved) return { lonLatRefusal: lonLatCrsRefusal(resolved) ?? LONLAT_SHARED_FRAME };
+  if (opts.sharedFrame && resolved) {
+    const own = opts.scanOrigin ? resolveLocalToLonLat(resolved, opts.scanOrigin, opts.extent) : null;
+    return { lonLatRefusal: (own ? (own.ok ? null : own.reason) : lonLatCrsRefusal(resolved)) ?? LONLAT_SHARED_FRAME };
+  }
   if (!origin || !resolved) return {};
   const o: [number, number, number] = [origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0];
-  const r = resolveLocalToLonLat(resolved, o);
+  const r = resolveLocalToLonLat(resolved, o, opts.extent);
   if (!r.ok) return { lonLatRefusal: r.reason };
   const local = r.map;
   const shift = (p: readonly [number, number, number]): [number, number, number] => [p[0] - o[0], p[1] - o[1], p[2] - o[2]];

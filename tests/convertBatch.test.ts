@@ -13,7 +13,12 @@ import {
   type BatchLossRun,
   type DecodeFn,
 } from '../src/convert/convertRunner';
+import { crsFromGeoTiff, crsFromWkt, type CrsInfo } from '../src/io/crs';
 import { PointCloud } from '../src/model/PointCloud';
+import { geoKeyPayload } from './helpers/crsTestKit';
+
+/** A grid with a name and no EPSG code. */
+const SITE_GRID_WKT = 'PROJCS["Site grid 7",GEOGCS["NAD83(2011)",DATUM["NAD83_National_Spatial_Reference_System_2011",SPHEROID["GRS 1980",6378137,298.257222101]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",-93],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],PARAMETER["false_northing",0],UNIT["metre",1]]';
 
 const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
 const u32 = (b: Uint8Array, o: number): number =>
@@ -196,6 +201,36 @@ describe('runBatch', () => {
     expect(results[0].report.ok).toBe(false);
     expect(results[0].report.log[0].message).toMatch(/read error/);
     expect(results[1].report.ok).toBe(true);
+  });
+});
+
+describe('the coordinate system in the row of a batch file', () => {
+  const run = (crs: Record<string, CrsInfo>, options: Parameters<typeof runBatch>[1]) => runBatch(
+    Object.keys(crs).map((name) => ({ name, sizeBytes: 8, bytes: async () => new ArrayBuffer(8) })), options,
+    async (_buf, name) => new PointCloud({ positions: Float32Array.from([0, 0, 0, 1, 1, 1]), origin: [500000, 4000000, 100], sourceFormat: 'las', name, metadata: { crs: crs[name] } }),
+  );
+  const keys = (...list: [number, number][]): CrsInfo => crsFromGeoTiff(geoKeyPayload(list), null, null);
+
+  it('refuses a reprojection of the file whose stated unit is not the unit of its code, and moves the others', async () => {
+    const [feet, metres] = await run({
+      'feet.las': keys([1024, 1], [3072, 32615], [3076, 9003], [4099, 9003]), 'metres.las': keys([1024, 1], [3072, 32615], [3076, 9001], [4099, 9001]),
+    }, { format: 'xyz', crsMode: 'reproject', targetEpsg: 4326 });
+    expect(feet.file).toBeNull();
+    expect(feet.report.ok).toBe(false);
+    expect(feet.report.log.at(-1)).toMatchObject({ level: 'error', message: expect.stringContaining('EPSG:32615 is defined in metres, but the source gives its coordinates in US survey feet.') });
+    expect(metres.report).toMatchObject({ ok: true, crsNote: 'reprojected EPSG:32615 \u2192 EPSG:4326' });
+  });
+
+  it('keeps the source code field as a fallback: the code of the file is the one used', async () => {
+    const [own, none] = await run({ 'own.las': keys([1024, 1], [3072, 32610], [3076, 9001], [4099, 9001]), 'none.las': keys([1024, 1], [3076, 9001], [4099, 9001]) }, { format: 'xyz', crsMode: 'reproject', sourceEpsg: 32611, targetEpsg: 4326 });
+    expect(own.report.crsNote).toBe('reprojected EPSG:32610 \u2192 EPSG:4326');
+    expect(none.report.crsNote).toBe('reprojected EPSG:32611 \u2192 EPSG:4326');
+  });
+
+  it('names a system known by name', async () => {
+    const [row] = await run({ 'site.las': crsFromWkt(SITE_GRID_WKT) }, { format: 'xyz' });
+    expect(row.report).toMatchObject({ ok: true, crsNote: 'kept Site grid 7, no EPSG code (coordinates unchanged)' });
+    expect(new TextDecoder().decode(row.file!.bytes)).toContain('# crs: Site grid 7\n');
   });
 });
 

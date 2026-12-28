@@ -4,25 +4,31 @@ import { geomFixtures, dropBytes } from './geomFixtures';
 import { firePaletteAction, openToolPage } from './helpers';
 import { isBenignPageError } from './pageErrors';
 import { noteRow, placeNote, savedNotes } from './placeNote';
+import { openReducedLas } from './reducedLas';
 import { openReviewPackage } from '../../src/review/openPackage';
 
 /**
  * A review package made from a scan with one finding opens in a fresh page:
  * the panel lists the finding, the included scan is checked and opened from
  * the package, and the finding is back at the survey position it was placed.
- * The same holds on a page served over plain HTTP, where the browser offers no
- * digest of its own.
+ * The same holds for a large LAS streamed from disk, and on a page served over
+ * plain HTTP, where the browser offers no digest of its own.
  */
 
 const TITLE = 'Pit edge';
 
-async function sendAndOpen(page: Page, browser: Browser, options: BrowserContextOptions, url: string): Promise<void> {
-  const errors: string[] = [];
-  const watch = (p: Page): void => { p.on('pageerror', (e) => { if (!isBenignPageError(String(e))) errors.push(String(e)); }); };
-  watch(page);
+/** Opens a small LAS as a layer. */
+async function openLayer(page: Page, url: string): Promise<void> {
   await page.goto(url);
   await dropBytes(page, (await geomFixtures()).geomA, 'geom-a.las');
   await expect(page.locator('.olv-layer')).toHaveCount(1, { timeout: 60_000 });
+}
+
+async function sendAndOpen(page: Page, browser: Browser, options: BrowserContextOptions, url: string, openScan = openLayer): Promise<void> {
+  const errors: string[] = [];
+  const watch = (p: Page): void => { p.on('pageerror', (e) => { if (!isBenignPageError(String(e))) errors.push(String(e)); }); };
+  watch(page);
+  await openScan(page, url);
   await placeNote(page, TITLE);
   const placed = await savedNotes(page);
   expect(placed).toHaveLength(1);
@@ -67,6 +73,20 @@ test('a review package opened in a fresh page opens its scan and restores the fi
   test.setTimeout(150_000);
   const { baseURL, storageState, viewport } = info.project.use;
   await sendAndOpen(page, browser, { baseURL, storageState, viewport }, '/?test=1');
+});
+
+test('a large LAS with a long file name, streamed from disk, is packaged with the finding on it', async ({ page, browser }, info) => {
+  test.setTimeout(240_000);
+  const { baseURL, storageState, viewport } = info.project.use;
+  await sendAndOpen(page, browser, { baseURL, storageState, viewport }, '/?test=1', async (p) => {
+    // The page is told it has almost no device memory, so the file takes the route of a large one.
+    await openReducedLas(p, 120_000, 0.001, 'harbour-survey-2026-block-07-tile-0394-0399-classified.las');
+    const hasOpfs = await p.evaluate(() => navigator.storage?.getDirectory?.().then(() => true, () => false) ?? false);
+    test.skip(!hasOpfs, 'this browser gives the page no private file storage for the stream index');
+    await expect(p.locator('.olv-ws-tab[data-mode="output"], .olv-msheet-tab[data-tab="output"]').filter({ visible: true }).first()).toBeVisible({ timeout: 90_000 });
+    await expect(p.locator('.olv-toast-text')).toBeHidden({ timeout: 90_000 });
+    await expect(p.locator('.olv-layer')).toHaveCount(0);
+  });
 });
 
 test('a review package is made, checked and opened on a page served over plain HTTP', async ({ baseURL }, info) => {

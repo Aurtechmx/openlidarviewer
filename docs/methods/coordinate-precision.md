@@ -31,9 +31,12 @@ of degrees for geographic ones.
 
 The space the GPU operates in. Each cloud gets an integer `origin`
 (`Math.floor(min)`), which is subtracted from every coordinate while still in
-Float64; only the small residual is narrowed to Float32. The residual stays
-within roughly `[0, size_of_cloud]`, so for a 10 km × 10 km × 1 km scan,
-the largest residual is 10,000 m: well within Float32's sub-mm sweet spot.
+Float64; only the small residual is narrowed to Float32. On an axis where rows 0
+0 0 make the minimum exactly zero and most points lie at 16,384 or more, the
+origin is the floor of the lowest of those points (`src/io/sanitizeCloud.ts`),
+so only the rows 0 0 0 have a large residual. Otherwise the residual stays
+within roughly `[0, size_of_cloud]`, so for a 10 km × 10 km × 1 km scan, the
+largest residual is 10,000 m: well within Float32's sub-mm sweet spot.
 
 - Storage: Float32Array buffers on the GPU.
 - Origin: kept as a Float64 `[number, number, number]` tuple on the
@@ -180,14 +183,15 @@ magnitude the local-origin strategy leaves:
 reach_a = max(|min_a − origin_a|, |max_a − origin_a|)
 ```
 
-Both local-origin strategies are covered. A single cloud is
-recentred on `computeOrigin(min)` (`io/coordinateBridge.ts`), so its reach is
-its own extent. A layer in a shared project frame (`geo/ProjectSpatialFrame.ts`)
-is recentred on the project anchor, so its reach is its distance from that
-anchor plus its own extent. A streaming COPC or EPT source is recentred on the
-floored octree-cube centre, so its residuals straddle zero and its reach is read
-from `dataBounds()`, the tight data extent, never from `localBounds()`, the
-octree root cube.
+Both local-origin strategies are covered. A single cloud is recentred on
+`computeOrigin(min)` (`io/coordinateBridge.ts`), or on the lowest of its far
+points when rows 0 0 0 make a minimum exactly zero (`io/sanitizeCloud.ts`), so
+its reach is at most its own extent. A layer in a shared project frame
+(`geo/ProjectSpatialFrame.ts`) is recentred on the project anchor, so its reach
+is its distance from that anchor plus its own extent. A streaming COPC or EPT
+source is recentred on the floored octree-cube centre, so its residuals straddle
+zero and its reach is read from `dataBounds()`, the tight data extent, never
+from `localBounds()`, the octree root cube.
 
 The worst-case resolution on an axis is the Float32 spacing at that reach:
 

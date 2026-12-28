@@ -247,6 +247,8 @@ export function createInspectorCardRefreshers(
   resolvedCrs?: () => SpatialContext | null,
   /** Whether the terrain result on screen is out of date. Omitted: never. */
   terrainRunStale?: () => boolean,
+  /** The open stream's own CRS unit frame, for its Provenance card. Omitted: `resolvedCrs`. */
+  streamCrs: (() => SpatialContext | null) | undefined = resolvedCrs,
 ): InspectorCardRefreshers {
   // The last summary pushed by the STREAMING refresher. Nulled by the static
   // refresher so a streamed-scan summary can never be merged onto a later
@@ -289,8 +291,8 @@ export function createInspectorCardRefreshers(
   });
 
   /**
-   * The capture signals' unit authority, or `undefined` when this factory was
-   * built without a resolved frame.
+   * The capture signals' unit authority under `frame`, or `undefined` when this
+   * factory was built without a resolved frame.
    *
    * `undefined` is NOT a metric claim — the signal builder then reads the
    * cloud's declared CRS and still fails closed when that states no unit. It
@@ -298,20 +300,20 @@ export function createInspectorCardRefreshers(
    * service, which is the contract documented on `resolvedCrs` above. Production
    * always supplies one, so production is always authoritative.
    */
-  function captureUnitAuthority(): { readonly metresPerUnit: number | null } | undefined {
-    if (!resolvedCrs) return undefined;
-    return { metresPerUnit: captureMetresPerUnit(resolvedCrs()) };
+  function captureUnitAuthority(frame = resolvedCrs): { readonly metresPerUnit: number | null } | undefined {
+    if (!frame) return undefined;
+    return { metresPerUnit: captureMetresPerUnit(frame()) };
   }
 
-  // The scan the capture signals were read from, and how to read them again.
-  // Weak, so a closed scan's cloud is not kept alive here.
-  let capture: { readonly cloud: WeakRef<object>; readonly read: (cloud: never) => ScanSignals } | null = null;
+  // The scans the capture signals were read from, the loaded one and a stream
+  // opened beside it (`null`), and how to read them again. Weak, so a closed
+  // scan's cloud is not kept alive here.
+  const captures = new Map<string | null, { readonly cloud: WeakRef<object>; readonly read: (cloud: never) => ScanSignals }>();
 
   // An open reads the card before it publishes the CRS of its scan, so each
   // frame change reads the signals again.
   function refreshProvenanceForFrame(source: object): void {
-    if (!capture || capture.cloud.deref() !== source) return;
-    captureProvenance.setSignals(capture.read(source as never));
+    for (const [layerId, { cloud, read }] of captures) if (cloud.deref() === source) captureProvenance.setSignals(read(source as never), layerId);
   }
 
   function refreshProvenance(
@@ -323,7 +325,8 @@ export function createInspectorCardRefreshers(
   ): void {
     // The RESOLVED frame decides whether metric signals may exist at all.
     const read = (c: never): ScanSignals => signalsForStaticCloud(c, captureUnitAuthority());
-    capture = { cloud: new WeakRef(cloud), read };
+    captures.clear();
+    captures.set(layerId, { cloud: new WeakRef(cloud), read });
     captureProvenance.setScan({ layerId, signals: read(cloud as never) });
   }
 
@@ -333,10 +336,10 @@ export function createInspectorCardRefreshers(
     // unset rather than deriving one from an invented number.
     readonly sourcePointCount?: number | null;
   }): void {
-    // A streaming open closes the static layers, so the streaming source is the
-    // whole scene and carries no static layer id.
-    const read = (c: never): ScanSignals => signalsForStreamingCloud(c, captureUnitAuthority());
-    capture = { cloud: new WeakRef(cloud), read };
+    // A stream carries no static layer id. One read from disk can be open beside
+    // loaded scans, so its unit is its own CRS's, not the active scan's.
+    const read = (c: never): ScanSignals => signalsForStreamingCloud(c, captureUnitAuthority(streamCrs));
+    captures.set(null, { cloud: new WeakRef(cloud), read });
     captureProvenance.setScan({ layerId: null, signals: read(cloud as never) });
   }
 

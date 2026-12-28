@@ -112,8 +112,8 @@ describe('undo after a vertex move', () => {
     (m as unknown as { _handlePointerDown(e: unknown): void })._handlePointerDown({
       target: { dataset: { mid: 'd', vi: '1' } }, preventDefault: () => {}, clientX: 10, clientY: 10,
     });
+    m.setPicker(() => ({ point: [9, 9, 9], layer: undefined }) as never);
     for (const fn of listeners.get('pointermove') ?? []) fn({ clientX: 60, clientY: 60, pointerType: 'mouse' });
-    m.getMeasurements()[0]!.points[1] = [9, 9, 9];
     for (const fn of [...(listeners.get('pointerup') ?? [])]) fn({ clientX: 60, clientY: 60, pointerType: 'mouse' });
     expect(m.dragging).toBe(false);
     expect(m.getMeasurements()[0]!.points[1]).toEqual([9, 9, 9]);

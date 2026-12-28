@@ -486,11 +486,12 @@ export interface VolumeUnitFactors {
 }
 
 /**
- * The factors a volume on `frame` is read with, or null when its picks span
- * layers whose frames cannot be combined (no single factor applies).
+ * The factors a volume on `frame` is read with, or null when there are none:
+ * its picks span layers whose frames cannot be combined, or the layer's unit
+ * is unknown and its factor of 1 only draws it.
  */
 export function volumeUnitFactorsOf(frame: MeasureUnitFrame): VolumeUnitFactors | null {
-  if (frame.crossFrameRefusal) return null;
+  if (frame.crossFrameRefusal || frame.heightRefusal || !frame.crsKnown) return null;
   const vertical = frame.verticalUnitToMetres ?? frame.unitToMetres;
   if (!(frame.unitToMetres > 0) || !(vertical > 0)) return null;
   return { horizontal: frame.unitToMetres, vertical };
@@ -508,22 +509,26 @@ const metres = (f: number): string => `${Number(f.toPrecision(7))} m`;
 
 /**
  * `rec` restored onto a layer read with `live`: withheld with the reason when
- * a stored factor differs from the layer's, otherwise unchanged. A record
- * with no stored factor is unchanged.
+ * a stored factor differs from the layer's, otherwise as saved. The stored
+ * factors are dropped once compared, so no record is compared twice, and one
+ * restored while the layer's unit is unknown is compared when it is known. A
+ * record with no stored factor is unchanged.
  */
 export function unitCheckedVolumeRecord(rec: VolumeRecord, live: VolumeUnitFactors): VolumeRecord {
-  const h = factorDiffers(rec.horizontalUnitToMetres, live.horizontal);
-  const v = factorDiffers(rec.verticalUnitToMetres, live.vertical);
-  if (!h && !v) return rec;
+  const { horizontalUnitToMetres: savedH, verticalUnitToMetres: savedV, ...compared } = rec;
+  if (savedH === undefined && savedV === undefined) return rec;
+  const h = factorDiffers(savedH, live.horizontal);
+  const v = factorDiffers(savedV, live.vertical);
+  if (!h && !v) return compared;
   let reason: string;
   if (h && v) {
-    reason = `saved horizontal and vertical units (${metres(rec.horizontalUnitToMetres!)} and ${metres(rec.verticalUnitToMetres!)} per unit) ` +
+    reason = `saved horizontal and vertical units (${metres(savedH!)} and ${metres(savedV!)} per unit) ` +
       `do not match this layer's (${metres(live.horizontal)} and ${metres(live.vertical)} per unit), so the volume needs recomputing`;
   } else {
     const which = h ? 'horizontal' : 'vertical';
-    const saved = h ? rec.horizontalUnitToMetres! : rec.verticalUnitToMetres!;
+    const saved = h ? savedH! : savedV!;
     const current = h ? live.horizontal : live.vertical;
     reason = `saved ${which} unit (${metres(saved)} per unit) does not match this layer's (${metres(current)} per unit), so the volume needs recomputing`;
   }
-  return withheldVolumeRecord(rec, reason);
+  return withheldVolumeRecord(compared, reason);
 }

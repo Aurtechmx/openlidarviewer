@@ -1,8 +1,8 @@
 # Reproducibility: OpenLiDARViewer 0.7.3-alpha.1
 
 **This is a development cut on the way to v0.7.3.** It has no tag, no DOI
-and no publication date. It starts as a copy of the v0.7.2 document and
-carries the live figures of the tree; the published record of v0.7.2 is
+and no publication date. Its figures follow the current source; the
+published record of v0.7.2 is
 [REPRODUCIBILITY_v0.7.2.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/REPRODUCIBILITY_v0.7.2.md) and does not change.
 
 ## Baseline
@@ -32,8 +32,9 @@ lockfile. Since v0.7.2:
 
 - Runtime: las-laz-js 0.26.1 is new; draco3d is 1.5.9 and
   @fontsource/jetbrains-mono 5.3.1.
-- Development: meshoptimizer 1.3.0 is new; @playwright/test is 1.66.1, vite
-  8.4.4 (6.4.6 under vitepress), typescript 7.1.2, rolldown 1.5.1 and semver 7.8.6.
+- Development: meshoptimizer 1.3.0 is new; @playwright/test is 1.66.1,
+  @stryker-mutator/core and @stryker-mutator/vitest-runner 10.2.0, vite 8.4.4
+  (6.4.6 under vitepress), typescript 7.1.2, rolldown 1.5.1 and semver 7.8.6.
 
 ## Evidence identity
 

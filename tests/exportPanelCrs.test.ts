@@ -315,14 +315,16 @@ void makePanel;
 
 describe('ExportPanel: the converter .prj is downloaded as returned (the keep-mode rule is tested in asciiExportPrj)', () => {
   async function runExport(opts: {
-    getResolvedSourceCrs?: () => { wkt?: string; epsg?: number } | null;
+    getResolvedSourceCrs?: () => { name: string; wkt?: string; epsg?: number } | null;
     prj?: string;
+    /** Runs right after the click, while the export is under way. */
+    afterClick?: () => void;
   }): Promise<typeof rec> {
     rec.downloads.length = 0;
     rec.convertResolvedCrs.length = 0;
     rec.prj = opts.prj;
     const { ExportPanel } = await import('../src/ui/ExportPanel');
-    const cloud = { name: 'scan', pointCount: 1, metadata: { crs: { wkt: 'WKT-A' } } };
+    const cloud = { name: 'scan', pointCount: 1, metadata: { crs: { name: 'A', wkt: 'WKT-A' } } };
     const panel = new ExportPanel({
       getCloud: () => cloud as never,
       hasFullSource: () => false,
@@ -335,13 +337,15 @@ describe('ExportPanel: the converter .prj is downloaded as returned (the keep-mo
     const p = panel as unknown as { _format: string; _crsMode: string; _export(): Promise<void> };
     p._format = 'xyz';
     p._crsMode = 'keep';
-    await p._export();
+    const written = p._export();
+    opts.afterClick?.();
+    await written;
     return rec;
   }
   const prj = (r: typeof rec) => r.downloads.find((d) => d.name.endsWith('.prj'));
 
   it('downloads file.prj beside the data, named from the data file', async () => {
-    const r = await runExport({ getResolvedSourceCrs: () => ({ wkt: 'WKT-B' }), prj: 'WKT-B' });
+    const r = await runExport({ getResolvedSourceCrs: () => ({ name: 'B', wkt: 'WKT-B' }), prj: 'WKT-B' });
     expect(prj(r)?.name).toBe('scan.prj');
     expect(prj(r)?.text).toBe('WKT-B');
   });
@@ -352,9 +356,9 @@ describe('ExportPanel: the converter .prj is downloaded as returned (the keep-mo
     expect(r.downloads.some((d) => d.text.includes('WKT-A'))).toBe(false);
   });
 
-  it('passes the resolver value to the converter once, at request time', async () => {
-    let n = 0;
-    const r = await runExport({ getResolvedSourceCrs: () => (n++ === 0 ? { wkt: 'WKT-B' } : { wkt: 'WKT-C' }), prj: 'WKT-B' });
+  it('passes the resolver value of the click to the converter, whatever it is set to while the export runs', async () => {
+    let current = { name: 'B', wkt: 'WKT-B' };
+    const r = await runExport({ getResolvedSourceCrs: () => current, prj: 'WKT-B', afterClick: () => { current = { name: 'C', wkt: 'WKT-C' }; } });
     expect((r.convertResolvedCrs[0] as { wkt?: string })?.wkt).toBe('WKT-B');
     expect(r.downloads.some((d) => d.text.includes('WKT-C'))).toBe(false);
   });

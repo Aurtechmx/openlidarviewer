@@ -159,8 +159,12 @@ describe('decodedChunkBytes', () => {
       gpsTime: new Float64Array(n),
       rgb: new Uint8Array(n * 3),
       pointSourceId: new Uint16Array(n),
+      classificationFlags: new Uint8Array(n),
+      attributeInvalid: new Uint8Array(n),
     };
     const actual =
+      chunk.classificationFlags.byteLength +
+      chunk.attributeInvalid.byteLength +
       chunk.positions.byteLength +
       chunk.intensity.byteLength +
       chunk.classification.byteLength +

@@ -126,8 +126,9 @@ a known distance first.
 Compass, hillshade, sun shading and aspect azimuths are measured from grid north. The view cube, Sun shading and the Relief (hillshade) tile state the
 angle to true north at the scan centre, and a distance bearing gives its bearing
 from true north beside the grid one. A geographic, local or unknown CRS, a Y-up
-scan, or a projected CRS with neither a projection definition in OLV nor a WKT
-whose projection OLV reads gets no figure, with the reason.
+scan, a projected CRS with neither a projection definition in OLV nor a WKT
+whose projection OLV reads, a unit in the file that contradicts the EPSG code,
+or a place that cannot be in the UTM zone gets no figure, with the reason.
 
 ### Storage history
 
@@ -145,8 +146,10 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 
 ## What this release does not do
 
-- An image is not reprojected when either CRS has no definition in OLV, or
-  when OLV carries no transformation for the datum pair: NAD27 or CGCS2000
+- An image is not reprojected when either CRS has no definition in OLV, when
+  OLV does not know its datum, as for CH1903+ / LV95 (EPSG:2056) and S-JTSK /
+  Krovak East North (EPSG:5514), or when OLV carries no transformation for the
+  datum pair: NAD27 or CGCS2000
   against another datum, NAD83 against NAD83(2011), and NAD83, NAD83(2011) or
   GDA94 against a datum other than WGS 84 (or GDA2020 for GDA94). Against
   WGS 84 most of the transformations are null, so the datum difference, about
@@ -154,7 +157,8 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
   is not applied.
 - Only one streamed source is open at a time. A COPC, EPT or 3D Tiles source
   closes the static layers. A large local LAS or LAZ streamed from disk keeps
-  them.
+  them. It is drawn from its own origin, not placed against them, and a terrain
+  run does not read it.
 - Check a receipt, Repeat analysis, Analyse by boundary, Read from the file and
   Open editable copy work on a COPC scan. Analyse by boundary also needs it to
   be in a WGS 84 UTM zone. On EPT and 3D Tiles they are refused
@@ -183,9 +187,10 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 - Classic sheets, the scan report, any report not listed under Language in
   [usage.md](../usage.md#sheet-options), every data file and the app itself are
   in English.
-- macOS, Android and ChromeOS browsers, and real touch devices, are not tested.
+- The automated tests do not cover macOS, Android or ChromeOS browsers, or real
+  touch devices.
 
 ## Source code
 
-`src/main.ts` is 3,689 lines and `src/render/Viewer.ts` is 5,431, as recorded
+`src/main.ts` is 3,688 lines and `src/render/Viewer.ts` is 5,427, as recorded
 in `docs/validation/monolith-size-baseline.json`.

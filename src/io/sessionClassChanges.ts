@@ -14,7 +14,8 @@
  * source file's SHA-256, the loaded point count, how the scan was loaded (in
  * full or as a display sample, with the sampling step and the file's counts)
  * and a checksum of the loaded positions. A restore applies it only when all
- * of these match the open scan.
+ * of these match the open scan, with one exception for the checksum
+ * ({@link LiveClassTarget.zeroBelowOrigin}).
  *
  * A session file is untrusted input. `parseSessionClassChanges` checks shape
  * and size without decoding; `decodeClassCodes` checks every run before the
@@ -448,6 +449,13 @@ export interface LiveClassTarget {
   readonly confirmed: boolean;
   /** Whether the open scan carries classes. */
   readonly hasClasses: boolean;
+  /**
+   * A row at zero lies below the scan's origin, which the reader takes from the
+   * other points (`sanitizeCloud.ts`). A session of version 0.7.2 states the
+   * checksum of the same points about zero, so for a full load of the same file
+   * another checksum is no mismatch.
+   */
+  readonly zeroBelowOrigin?: boolean;
 }
 
 /**
@@ -470,7 +478,9 @@ export function classChangeMismatch(entry: SessionClassChange, live: LiveClassTa
   if (a.stride !== b.stride || a.decoded !== b.decoded || a.declared !== b.declared) {
     return a.sampled ? 'they were made on a different display sample of the file' : 'the file was read differently when they were made';
   }
-  if (a.pointsCheck !== b.pointsCheck) return 'the loaded points differ from the ones they were made on';
+  // Two full loads of one file hold the same records in the same order, about whichever origin.
+  const sameRecords = live.zeroBelowOrigin && !a.sampled && entry.sha256 && live.sha256;
+  if (a.pointsCheck !== b.pointsCheck && !sameRecords) return 'the loaded points differ from the ones they were made on';
   if (entry.state === 'source' && !live.hasClasses) return 'the open scan has no classes of its own to edit';
   return null;
 }

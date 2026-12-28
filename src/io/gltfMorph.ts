@@ -23,13 +23,16 @@ export interface GltfAccessor {
   normalized?: boolean;
 }
 
+/** Value `i` of an accessor as a number. */
+export type ReadValue = (i: number) => number;
+
 /** Weighted deltas for one primitive under one node; only targets with a nonzero weight. */
 export interface PrimitiveMorph {
   weights: number[];
   /** POSITION deltas per active target, xyz per vertex, or null when that target moves no positions. */
-  positionDeltas: (ArrayLike<number> | null)[];
+  positionDeltas: (ReadValue | null)[];
   /** NORMAL deltas per active target, or null. */
-  normalDeltas: (ArrayLike<number> | null)[];
+  normalDeltas: (ReadValue | null)[];
 }
 
 const RE_EXPORT = ' Export it again with the shape applied, or as a PLY or OBJ file.';
@@ -50,25 +53,28 @@ function weightList(raw: unknown): number[] | undefined {
 }
 
 /**
- * The accessor's values as numbers. A normalized integer accessor (allowed for
- * positions, normals and morph targets by KHR_mesh_quantization) is decoded
- * with the glTF formulas, max(c / 127, -1) for a signed byte and
- * max(c / 32767, -1) for a signed short; any other accessor is returned as stored.
+ * Reads the accessor's values as numbers. A normalized integer accessor
+ * (allowed for positions, normals and morph targets by KHR_mesh_quantization)
+ * is decoded with the glTF formulas, max(c / 127, -1) for a signed byte and
+ * max(c / 32767, -1) for a signed short; any other accessor is read as stored.
+ *
+ * Each value is decoded as it is read and none is kept. Any number of
+ * primitives may name a few vertices each of one accessor, so a decoded copy
+ * per primitive would take memory that neither the file's size nor the vertex
+ * limit bounds.
  */
-export function accessorNumbers(acc: GltfAccessor): ArrayLike<number> {
+export function accessorReader(acc: GltfAccessor): ReadValue {
   const v = acc.value;
-  if (!acc.normalized || v instanceof Float32Array) return v;
-  const out = new Float64Array(v.length);
-  if (v instanceof Int8Array) for (let i = 0; i < v.length; i++) out[i] = Math.max(v[i] / 127, -1);
-  else if (v instanceof Uint8Array) for (let i = 0; i < v.length; i++) out[i] = v[i] / 255;
-  else if (v instanceof Int16Array) for (let i = 0; i < v.length; i++) out[i] = Math.max(v[i] / 32767, -1);
-  else if (v instanceof Uint16Array) for (let i = 0; i < v.length; i++) out[i] = v[i] / 65535;
-  else refuse('This glTF stores vertex data in a number type the format does not allow.');
-  return out;
+  if (!acc.normalized || v instanceof Float32Array) return (i) => v[i];
+  if (v instanceof Int8Array) return (i) => Math.max(v[i] / 127, -1);
+  if (v instanceof Uint8Array) return (i) => v[i] / 255;
+  if (v instanceof Int16Array) return (i) => Math.max(v[i] / 32767, -1);
+  if (v instanceof Uint16Array) return (i) => v[i] / 65535;
+  return refuse('This glTF stores vertex data in a number type the format does not allow.');
 }
 
 /** One target attribute's deltas, checked to hold one xyz per base vertex. */
-function targetDeltas(index: unknown, accessors: readonly GltfAccessor[] | undefined, sourceCount: number): ArrayLike<number> {
+function targetDeltas(index: unknown, accessors: readonly GltfAccessor[] | undefined, sourceCount: number): ReadValue {
   const acc = typeof index === 'number' ? accessors?.[index] : undefined;
   if (!acc?.value) refuse('This glTF has a morph target that names no readable data, so its shape cannot be worked out.');
   const count = acc.count ?? Math.floor(acc.value.length / 3);
@@ -78,7 +84,7 @@ function targetDeltas(index: unknown, accessors: readonly GltfAccessor[] | undef
         'so its shape cannot be worked out.',
     );
   }
-  return accessorNumbers(acc);
+  return accessorReader(acc);
 }
 
 /**
@@ -130,36 +136,37 @@ export function addPositionDeltas(morph: PrimitiveMorph, s: number, p: [number, 
     const d = morph.positionDeltas[k];
     if (!d) continue;
     const w = morph.weights[k];
-    p[0] += w * d[s * 3];
-    p[1] += w * d[s * 3 + 1];
-    p[2] += w * d[s * 3 + 2];
+    p[0] += w * d(s * 3);
+    p[1] += w * d(s * 3 + 1);
+    p[2] += w * d(s * 3 + 2);
   }
 }
 
 /**
  * The base normals with the weighted NORMAL deltas added, `stride` values per
  * vertex in `base`, packed xyz out and normalised, as glTF asks; the base
- * itself when no active target moves normals.
+ * itself when no active target moves normals. `read` gives the `values` as numbers.
  */
 export function morphedNormals(
-  morph: PrimitiveMorph | null, base: ArrayLike<number>, sourceCount: number, stride: number,
-): { values: ArrayLike<number>; stride: number } {
-  if (!morph || morph.normalDeltas.every((d) => d === null) || base.length < sourceCount * stride) return { values: base, stride };
+  morph: PrimitiveMorph | null, base: GltfAccessor, sourceCount: number, stride: number,
+): { values: ArrayLike<number>; read: ReadValue; stride: number } {
+  const read = accessorReader(base);
+  if (!morph || morph.normalDeltas.every((d) => d === null) || base.value.length < sourceCount * stride) return { values: base.value, read, stride };
   const out = new Float64Array(sourceCount * 3);
   for (let s = 0; s < sourceCount; s++) {
-    let x = base[s * stride], y = base[s * stride + 1], z = base[s * stride + 2];
+    let x = read(s * stride), y = read(s * stride + 1), z = read(s * stride + 2);
     for (let k = 0; k < morph.weights.length; k++) {
       const d = morph.normalDeltas[k];
       if (!d) continue;
       const w = morph.weights[k];
-      x += w * d[s * 3];
-      y += w * d[s * 3 + 1];
-      z += w * d[s * 3 + 2];
+      x += w * d(s * 3);
+      y += w * d(s * 3 + 1);
+      z += w * d(s * 3 + 2);
     }
     const len = Math.hypot(x, y, z);
     out[s * 3] = x / len;
     out[s * 3 + 1] = y / len;
     out[s * 3 + 2] = z / len;
   }
-  return { values: out, stride: 3 };
+  return { values: out, read: (i) => out[i], stride: 3 };
 }

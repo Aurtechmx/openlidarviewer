@@ -101,6 +101,19 @@ describe('assembleReviewPackage', () => {
     ]);
   });
 
+  it('says of a scan opened from an address with no fingerprint, as a 3D Tiles tileset, that nothing can confirm its data', async () => {
+    const { input } = await setup();
+    const address = 'https://example.org/quay/tileset.json';
+    const notesOf = async (remote: AssembleInput['sources'][number]['remote']) =>
+      (await assembleReviewPackage({ ...input, sources: [input.sources[0]!, { id: 'L-south', name: 'tileset.json', sha256: null, file: null, remote }] })).notes.filter((n) => n.startsWith('tileset.json'));
+    expect(await notesOf({ address })).toEqual([
+      'tileset.json is not included: it was not opened from a local file, so the package refers to its address. Nothing in the package can confirm that a scan opened from that address is the same data.',
+    ]);
+    expect(await notesOf({ address, addressPartial: true })).toEqual([
+      'tileset.json is not included: it was not opened from a local file, so the package refers to its address without the query string or sign-in. Nothing in the package can confirm that a scan opened from that address is the same data.',
+    ]);
+  });
+
   it('leaves unchosen findings out of the packaged session', async () => {
     const { input } = await setup();
     const { input: pkgIn } = await assembleReviewPackage({ ...input, findings: [{ id: 'a1', choice: { kind: 'snapshot' } }] });

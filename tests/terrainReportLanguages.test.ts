@@ -352,7 +352,7 @@ function wholeWords(drawn: readonly Drawn[], source: readonly string[]): void {
   for (const t of drawn) for (const w of t.text.split(/\s+/)) if (w !== '' && w !== '-' && !/^[0-9a-f]{16,}$/.test(w)) expect(words.has(w), `${w} in: ${t.text}`).toBe(true);
 }
 
-const LONGEST = ['full', 'limited', 'resident', 'trusted', 'transform', 'geographic', 'scopedOutside', 'noCrs', 'unresolvedZ', 'blockedEmpty', 'gatePreview', 'intelHigh', 'upAxis y detected', 'area drawnParts', 'area clipBoxParts'];
+const LONGEST = ['full', 'limited', 'resident', 'trusted', 'transform', 'geographic', 'scopedOutside', 'noCrs', 'unresolvedZ', 'blockedEmpty', 'gatePreview', 'intelHigh', 'upAxis y detected', 'unitConflict', 'area drawnParts', 'area clipBoxParts'];
 const CHROME: TerrainReportKey[] = ['hWarnings', 'noWarnings', 'hImprove', 'hDefinitions', 'hProvenance', 'continued'];
 describe.each(['classic', 'light', 'dark'] as const)('%s pages', (style) => {
   it.each(LOCALES.filter((l) => l.numberStyle === languageInfo(l.lang).numberStyle))('$lang: the terrain report fits, in whole words, with nothing overprinted', async (locale) => {

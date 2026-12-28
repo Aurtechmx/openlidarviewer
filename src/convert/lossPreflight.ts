@@ -43,6 +43,8 @@ export interface PreflightTarget {
   readonly crsMode: CrsMode;
   /** Whether the source and target codes of a reprojection differ; absent while one of them is not known. */
   readonly movesPoints?: boolean;
+  /** A source code typed for a reprojection stands in the place of the scan's own. */
+  readonly replacesCrs?: boolean;
 }
 
 /** A list of losses with the points it is about; null when the count is not known. */
@@ -64,6 +66,7 @@ function withOpen(details: readonly LossDetail[], more: readonly LossDetail[]): 
 /** What the coordinate system choice adds. `hasCrs`: the source may state one. */
 function crsDetails(target: PreflightTarget, points: number | null, hasCrs: boolean): LossDetail[] {
   const out: LossDetail[] = [];
+  if (target.replacesCrs === true) out.push(lossDetail(null, { fieldCode: 'crs.replaced', kind: 'reinterpreted', count: 1, countBasis: 'file', remedy: 'keep-crs' }));
   if (target.crsMode === 'assign') out.push(pending('crs.replaced', 'reinterpreted', { countBasis: 'file', remedy: 'keep-crs' }));
   if (target.crsMode === 'reproject' && target.movesPoints !== false) {
     const settled = target.movesPoints === true;

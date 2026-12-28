@@ -13,6 +13,7 @@ import { PDFDocument, PDFFont, PDFName, PDFPage, type PDFString } from 'pdf-lib'
 import { buildContourSheetPdf } from '../src/render/measure/mapSheetStyled';
 import { mapSheetEvidenceLine, mapSheetEvidenceNote, purposeAppendixContent, readinessNote, type MapSheetInput } from '../src/render/measure/mapSheetPdf';
 import { MAP_SHEET_TEXT, type MapSheetKey } from '../src/i18n/deliverables/mapSheet';
+import { TRUE_NORTH_TEXT } from '../src/i18n/deliverables/trueNorth';
 import { EXPORT_LANGUAGES } from '../src/i18n/languages';
 import { templateParams } from '../src/i18n/message';
 import { mapSheetWords } from '../src/export/localizeMapSheet';
@@ -195,6 +196,9 @@ describe('the document', () => {
 
 /** A grid bearing with its true bearing and the angle between the norths: east, west and none. */
 const TRUE_NORTH_VALUES = [1.29, -1.29, 0].map((c) => `40.090 m · ${formatFramedBearing(0, 'grid', c)}`);
+/** A grid bearing with the reason it has no true bearing. */
+const TRUE_NORTH_GAPS = ['unit', 'zone'] as const;
+const TRUE_NORTH_GAP_VALUES = TRUE_NORTH_GAPS.map((gap) => `40.090 m · ${formatFramedBearing(0, 'grid', gap)}`);
 /** Every form of the up axis line. */
 const UP_AXIS_LINES = UP_AXES.map((upAxis) => `Up axis: ${upAxisLine({ analysedPointCount: 1, declaredPointCount: 1, coverage: 'full', loadStride: null, upAxis })}`);
 
@@ -202,8 +206,18 @@ describe('the bearings and the up axis', () => {
   for (const locale of FOREIGN) it(`${locale.lang} has no English word`, () => {
     const w = mapSheetWords(locale);
     for (const v of TRUE_NORTH_VALUES) expect(w.value(v), v).not.toMatch(/true|\bfrom\b|\bof\b|\bgrid\b/);
+    for (const v of TRUE_NORTH_GAP_VALUES) expect(w.value(v), v).not.toMatch(/true|unknown|disagree|outside|\bgrid\b/);
     for (const v of UP_AXIS_LINES) expect(w.translate(v), v).not.toMatch(/\bfrom\b|\bmetadata\b|\bspecification|\bsystem\b|layout|rotated|detected/);
   });
+  for (const [column, locale] of [ENGLISH, ...FOREIGN].entries()) it(`${locale.lang} prints why there is no angle of true north under the scale block, clear of the other texts`, async () => {
+    for (const gap of TRUE_NORTH_GAPS) for (const orientation of ['landscape', 'portrait'] as const) {
+      const { ts, missed } = await drawn(mapInput({ ...MAP_STATES.ready, trueNorth: { convergenceDeg: Number.NaN, gap }, orientation, locale }));
+      expect(missed).toEqual([]);
+      expect(ts.map((t) => t.text).join(' ')).toContain(TRUE_NORTH_TEXT[gap === 'unit' ? 'trueNorthUnit' : 'trueNorthZone'][column]);
+      expect(ts.some((t) => t.text === MAP_SHEET_TEXT.northGrid[column])).toBe(true);
+      expect(overlaps(ts)).toEqual([]);
+    }
+  }, 240_000);
   it('German and Spanish name true north as the north arrow does', () => {
     const [east, west, same] = TRUE_NORTH_VALUES;
     const de = mapSheetWords({ lang: 'de', numberStyle: 'comma' }), es = mapSheetWords({ lang: 'es', numberStyle: 'point' });
@@ -285,7 +299,7 @@ describe('the sentences other modules write', () => {
     ...[0.3, 40, 4000].flatMap((v) => (['metric', 'imperial'] as const).flatMap((u) => [formatLength(v, u), formatArea(v * 1000, u), formatVolume(v, u), formatProfileHeadline(v, -1, 3, u), formatBoxHeadline(v, 2, 1, 4, u)])),
     formatBoxHeadline(3, 2, Number.NaN, Number.NaN, 'metric'), formatBoxHeadline(3, 2, 1, Number.NaN, 'metric'), formatBoxHeadline(3, 2, 1, 6, 'metric', formatUnitUnverified, formatUnitUnverified),
     formatArmAngle(Number.NaN), `${formatGrade(Number.POSITIVE_INFINITY)} · 90.0°`, `3 m · ${formatFramedBearing(42, 'grid')}`, `3 m · ${formatFramedBearing(42, 'local')}`,
-    ...TRUE_NORTH_VALUES,
+    ...TRUE_NORTH_VALUES, ...TRUE_NORTH_GAP_VALUES,
     `${formatUnitUnverified(12.5)} footprint · cut/fill —`,
     ...reasons.flatMap((gridAuthorityReason) => [`3 m² · ${volumeWithheldClause(volume({ gridAuthorityReason }))}`, ...volumeCaveatClauses(volume({ gridAuthority: 'preview', gridAuthorityReason }))]),
     volumeWithheldClause(volume({})), ...volumeCaveatClauses(volume({ interpolatedFraction: 0.1, gridAuthority: 'preview' })),

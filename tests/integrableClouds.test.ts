@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { integrableClouds, integrableEntries, isIntegrable, streamingMayCombine, sourceClassifiesGround, gatherReadsLayer } from '../src/render/integrableClouds';
+import { awaitsPlace, integrableClouds, integrableEntries, isIntegrable, streamingMayCombine, sourceClassifiesGround, gatherReadsLayer, workClouds } from '../src/render/integrableClouds';
 
 const entry = (visible: boolean, locked?: boolean) => ({
   mesh: { visible },
@@ -372,5 +372,33 @@ describe('gatherReadsLayer (whether the routing gather reads a report scan)', ()
       const unmounted = new Map<string, C>([['a', layer(true, 'verified')], ['b', { ...layer(false, 'verified'), mounted: false }]]);
       expect(gatherReadsLayer(unmounted, 'b', null, () => true)).toBe(false);
     });
+  });
+});
+
+describe('awaitsPlace (a layer added beside others that is not placed yet)', () => {
+  it('ends when the layer is judged, and leaves out a layer that opened alone', () => {
+    const mesh = { visible: true };
+    expect(awaitsPlace({ mesh, mounted: false })).toBe(true);
+    expect(awaitsPlace({ mesh, mounted: false, compatibility: 'unknown' })).toBe(false);
+    expect(awaitsPlace({ mesh })).toBe(false);
+  });
+});
+
+describe('workClouds (what a figure of work on named scans is worked out from)', () => {
+  const layer = (id: string, compatibility: 'verified' | 'incompatible' = 'verified') => ({ id, mesh: { visible: true }, compatibility, mounted: compatibility === 'verified' });
+  const read = (open: ReturnType<typeof layer>[], on: string[], stream: { id: string } | null = null) => workClouds(open, on, (l) => l.id, stream);
+  const NOTHING = { clouds: [], stream: false, refusal: null };
+
+  it('reads nothing for a scan that is not open, beside others or named with one that is', () => {
+    const open = [layer('a'), layer('b')];
+    expect(read(open, ['gone'])).toEqual(NOTHING);
+    expect(read(open, ['a', 'gone'])).toEqual(NOTHING);
+    expect(read([layer('a', 'incompatible'), layer('b')], ['a', 'gone'])).toEqual(NOTHING);
+    expect(read(open, ['gone'], { id: 'stream' })).toEqual(NOTHING);
+  });
+
+  it('reads nothing for an id that two open scans carry', () => {
+    expect(read([layer('a'), layer('a'), layer('b')], ['a'])).toEqual(NOTHING);
+    expect(read([layer('a', 'incompatible'), layer('a', 'incompatible')], ['a'])).toEqual(NOTHING);
   });
 });

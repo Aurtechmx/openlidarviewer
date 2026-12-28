@@ -11,6 +11,8 @@
 import type { CrsInfo, CrsLinearUnit } from '../io/crs';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import { spatialContextFrom, type SpatialContext } from '../geo/SpatialContext';
+import { isLocalFrame, statedXY, statesCrs, statesUnit } from './crsStatement';
+import type { StatedHorizontalUnit } from './epsgUnitConflict';
 import { assumedHeightScaleOf, planLasVertical, type LasVerticalPlan } from './lasVerticalIdentity';
 import type { CrsMode } from './types';
 
@@ -23,6 +25,8 @@ export interface LasOutputUnitsInput {
   readonly outEpsg: number | null;
   /** Whether the output coordinates are degrees. */
   readonly geographic: boolean;
+  /** Whether the columns of the source are named longitude and latitude. */
+  readonly lonLat?: boolean;
 }
 
 export interface LasOutputUnits {
@@ -30,10 +34,11 @@ export interface LasOutputUnits {
   /** ProjLinearUnits code of the output coordinates, or null when none is stated. */
   readonly linearUnitCode: number | null;
   /**
-   * The unit the source states for coordinates written unmoved in its own CRS,
-   * 'unknown' when it is withheld; null when no such statement applies.
+   * What is stated of the output coordinates besides their code. For
+   * coordinates written unmoved in the CRS of the source it is what the source
+   * states; for any other output it is that they are degrees, or null.
    */
-  readonly statedUnit: CrsLinearUnit | null;
+  readonly stated: StatedHorizontalUnit | null;
   /** A valid source unit that is not metre, foot or US survey foot, kept in the output. */
   readonly byFactorUnit: boolean;
   readonly vertical: LasVerticalPlan;
@@ -49,9 +54,29 @@ export function linearUnitGeoKeyCode(unit: CrsLinearUnit): number | null {
   }
 }
 
+/**
+ * Whether LAS 1.2 can record the unit and the heights of a source that gives no
+ * EPSG code. Such a record names no system: a reader takes x and y for lengths
+ * on the ground and z for heights. That holds for a projected grid in ground
+ * lengths, and for a source that states its heights only. Degrees, a geocentric
+ * system, a Mercator grid off true scale at the scan, a system whose type is
+ * not known and a vertical axis that points down are not measured here, and
+ * their copy would be, so they get no record. A local frame is no coordinate
+ * system.
+ */
+export function unitsHoldWithoutCode(
+  sourceCrs: LasOutputUnitsInput['sourceCrs'],
+  context: SpatialContext,
+  /** Whether x and y are degrees, by the source CRS or by the names of the columns. */
+  degrees: boolean,
+): boolean {
+  return sourceCrs != null && statesCrs(sourceCrs) && !isLocalFrame(sourceCrs) && !degrees && !context.horizontalMetricRefused && !context.verticalAxisDown
+    && (context.metricClaimsPermitted || !statesUnit(sourceCrs));
+}
+
 /** Decide the unit facts of a LAS export. */
 export function lasOutputUnits(input: LasOutputUnitsInput): LasOutputUnits {
-  const { mode, sourceCrs, reprojectApplied, outEpsg, geographic } = input;
+  const { mode, sourceCrs, reprojectApplied, outEpsg, geographic, lonLat } = input;
   const context = spatialContextFrom(sourceCrs);
   const inSourceCrs = sourceCrs != null && (mode === 'keep' || (mode === 'reproject' && !reprojectApplied));
   // Linear unit: kept files carry the source unit; output that was ACTUALLY
@@ -65,7 +90,7 @@ export function lasOutputUnits(input: LasOutputUnitsInput): LasOutputUnits {
   return {
     context,
     linearUnitCode,
-    statedUnit: inSourceCrs ? context.linearUnit : null,
+    stated: inSourceCrs ? statedXY(sourceCrs, lonLat) : geographic ? { geographic } : null,
     byFactorUnit: inSourceCrs && context.linearUnit === 'unknown' && context.linearUnitKnown,
     vertical: planLasVertical(context, sourceCrs != null, mode, assumedHeightScaleOf(outEpsg, geographic)),
   };

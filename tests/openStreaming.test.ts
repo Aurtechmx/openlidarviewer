@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { primeDevFlags, resetDevFlagsForTest } from '../src/perf/devFlags';
 import {
   isEptUrl,
@@ -14,6 +14,8 @@ import {
   activateCommittedStreamingCloud,
   type OpenStreamingDeps,
 } from '../src/app/openStreaming';
+import { RETIRED_SCAN_OWNER } from '../src/app/measurementOwnership';
+import { sceneIsWhole } from '../src/app/sceneWhole';
 import type { Viewer } from '../src/render/Viewer';
 import type { RangeSource } from '../src/io/range/RangeSource';
 import { RangeReadError } from '../src/io/range/RangeSource';
@@ -21,7 +23,9 @@ import { EptTimeoutError } from '../src/io/ept/eptTransport';
 import { LoadCancelledError } from '../src/io/loadFile';
 import { ArrayBufferRangeSource } from '../src/io/range/ArrayBufferRangeSource';
 import { StreamingPointCloud } from '../src/render/streaming/StreamingPointCloud';
+import { streamedAnnotationGeoref } from '../src/render/annotate/pickGeoref';
 import { buildSyntheticCopc } from './fixtures/copc/synthCopc';
+import { installFakeDom, uninstallFakeDom, type FakeEl } from './support/measurePanelDom';
 
 const SRC_ROOT = join(import.meta.dirname, '..');
 
@@ -944,6 +948,54 @@ describe('handleRemoteEpt: the code of the binary decode worker', () => {
   });
 });
 
+describe('a streamed open leaves the scene as it is while it reads', () => {
+  it('says so while a COPC file is read, and not while it attaches', async () => {
+    const { deps, calls } = makeCopcDeps({ priorStreamingCloud: true });
+    const whole: Array<[string, boolean]> = [];
+    const open = calls.openSpy.getMockImplementation()!;
+    calls.openSpy.mockImplementation(async () => { whole.push(['read', sceneIsWhole()]); return open(); });
+    calls.attachStreamingCloud.mockImplementation(async () => { whole.push(['attach', sceneIsWhole()]); });
+    await openStreamingCopc({ kind: () => 'local-file' } as unknown as RangeSource, 'scan.copc.laz', new AbortController().signal, deps);
+    expect(whole).toEqual([['read', true], ['attach', false]]);
+  });
+
+  it('takes that back when the read of a COPC file fails', async () => {
+    const { deps } = makeCopcDeps({ openRejects: true, priorStreamingCloud: true });
+    await openStreamingCopc({ kind: () => 'local-file' } as unknown as RangeSource, 'scan.copc.laz', new AbortController().signal, deps).catch(() => {});
+    expect(sceneIsWhole()).toBe(false);
+  });
+
+  it('says so while the manifest and the first tiles of an EPT dataset arrive, and not while it attaches', async () => {
+    const whole: Array<[string, boolean]> = [];
+    const manifest = new ReadableStream<Uint8Array>({
+      pull(c) { whole.push(['body', sceneIsWhole()]); c.enqueue(new TextEncoder().encode('{}')); c.close(); },
+    }, { highWaterMark: 0 });
+    vi.stubGlobal('fetch', vi.fn(async () => { whole.push(['request', sceneIsWhole()]); return new Response(manifest); }));
+    const { deps, calls } = makeCopcDeps({ priorStreamingCloud: true });
+    calls.attachStreamingCloud.mockImplementation(async () => { whole.push(['attach', sceneIsWhole()]); });
+    const cloud = {
+      kind: 'ept' as const, name: 'site', dataType: 'binary', sourcePointCount: 10,
+      availableColorModes: () => [], defaultColorMode: () => 'elevation', maxDepth: () => 1,
+      octree: { nodes: () => [] as unknown[] }, crs: () => null,
+    };
+    try {
+      await handleRemoteEpt('https://example.com/ept.json', undefined, {
+        ...deps,
+        loadEpt: (async () => ({
+          validateRemoteEptUrl: (url: string) => ({ ok: true, url }),
+          describeRemoteEptError: () => 'EPT error',
+          parseEptMetadata: () => ({ isEpt: true, metadata: { bounds: { conforming: [0, 0, 0, 1, 1, 1] }, dataType: 'binary', schema: [], span: 128 } }),
+          EptStreamingPointCloud: { open: async () => { whole.push(['tiles', sceneIsWhole()]); return cloud; } },
+          EptChunkDecoder: class {}, EptTimeoutError, eptUrlSearch: () => '', createEptTransport: () => ({}),
+        })) as unknown as OpenStreamingDeps['loadEpt'],
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(whole).toEqual([['request', true], ['body', true], ['tiles', true], ['attach', false]]);
+  });
+});
+
 describe('a COPC with no readable data never reaches the open scene', () => {
   const damaged = () => buildSyntheticCopc({ corrupt: 'bad-hierarchy-entry' }).buffer;
   const signal = () => new AbortController().signal;
@@ -1097,5 +1149,127 @@ describe('handleRemoteEpt: a refused dataset leaves the open stream as it was', 
     const { calls, close } = await openEpt({ cancelReplace: true, priorStreamingCloud: true });
     expect(calls.attachStreamingCloud).not.toHaveBeenCalled();
     expect(close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('openStreamingCopc: the note card open on the scan that is replaced', () => {
+  beforeAll(() => {
+    installFakeDom({ ns: true, textarea: true, noResizeObserver: true });
+    const g = globalThis as unknown as Record<string, unknown>;
+    (g.document as Record<string, unknown>).querySelector = () => null;
+    g.window = { innerWidth: 1280, innerHeight: 800 };
+  });
+  afterAll(() => {
+    uninstallFakeDom();
+    delete (globalThis as { window?: unknown }).window;
+  });
+
+  type V3 = [number, number, number];
+  const AT = { x: 12.5, y: -3.25, z: 4 };
+  const SITE: V3 = [500000, 4100000, 200];
+  const NEXT: V3 = [612000, 3950000, 40];
+
+  /** The real annotation tool over the COPC open. `answer` is that of the replace question, when one is asked. */
+  async function page(answer: 'none' | 'replace' = 'none') {
+    const { AnnotationController } = await import('../src/render/annotate/AnnotationController');
+    const annotate = new AnnotationController();
+    await annotate.ensureEditor();
+    const { deps, calls } = makeCopcDeps();
+    const base = (await calls.openSpy())!;
+    let stream: { name: string; renderOrigin: V3 } | null = null;
+    let whileItOpens = (): void => {};
+    const viewer = {
+      ...deps.getViewer(), annotate, clouds: () => [], getCloud: () => undefined,
+      measure: { reset: vi.fn(), claimUnowned: vi.fn(), getMeasurements: () => [], removeMeasurement: vi.fn() },
+      get streamingCloud() { return stream; },
+      get hasStreamingCloud() { return stream !== null; },
+      attachStreamingCloud: async (s: unknown) => { whileItOpens(); stream = s as typeof stream; },
+    } as unknown as Viewer;
+    const card = annotate.editorElement as unknown as FakeEl;
+    return {
+      annotate,
+      /** Open a COPC over the scan on screen. `run` runs after the question and before the new scan is attached. */
+      open: async (name: string, renderOrigin: V3, run = (): void => {}): Promise<void> => {
+        whileItOpens = run;
+        calls.openSpy.mockResolvedValueOnce({ ...base, name, renderOrigin } as never);
+        await openStreamingCopc({ kind: () => 'local-file' } as unknown as RangeSource, name, new AbortController().signal,
+          { ...deps, getViewer: () => viewer, replaceGuard: async () => answer });
+      },
+      pick: (): void => annotate.beginDraft(AT, 0, 0, undefined, streamedAnnotationGeoref(AT, stream)),
+      type: (text: string): void => {
+        const title = card.querySelectorAll('.olv-anno-editor-title')[0]!;
+        title.value = text;
+        title.dispatchEvent({ type: 'input' });
+      },
+      save: (): void => card.querySelectorAll('.olv-anno-editor-save')[0]!.click(),
+      hint: (): string => (annotate.hint as unknown as FakeEl).textContent,
+    };
+  }
+  const NOT_SAVED = 'The scan this point was picked on was closed, so the annotation was not saved';
+
+  it('saves no note on the second COPC for a point picked on the first', async () => {
+    const p = await page();
+    await p.open('site.copc.laz', SITE);
+    p.pick();
+    await p.open('next.copc.laz', NEXT);
+    p.save();
+    expect(p.annotate.getAnnotations()).toEqual([]);
+    expect(p.hint()).toContain(NOT_SAVED);
+  });
+
+  it('saves a note picked on the COPC that is open', async () => {
+    const p = await page();
+    await p.open('site.copc.laz', SITE);
+    await p.open('next.copc.laz', NEXT);
+    p.pick();
+    p.save();
+    expect(p.annotate.getAnnotations()).toHaveLength(1);
+    expect(p.annotate.getAnnotations()[0]).toMatchObject({ layerId: 'next.copc.laz', localPosition: AT, worldPosition: { x: 612012.5, y: 3949996.75, z: 44 } });
+  });
+
+  it('keeps the card with what was typed in it after the question, and says why it is not saved', async () => {
+    const p = await page('replace');
+    await p.open('site.copc.laz', SITE);
+    p.pick();
+    p.save();
+    await p.open('next.copc.laz', NEXT, () => { p.pick(); p.type('Crack in the kerb'); });
+    expect(p.annotate.getAnnotations()).toEqual([]);
+    expect(p.annotate.hasUnsavedEdit).toBe(true);
+    p.save();
+    expect(p.annotate.getAnnotations()).toEqual([]);
+    expect(p.hint()).toContain(NOT_SAVED);
+  });
+
+  it('a note that Undo brings back after the swap belongs to the replaced scan', async () => {
+    const p = await page();
+    await p.open('site.copc.laz', SITE);
+    p.pick();
+    p.save();
+    p.annotate.remove(p.annotate.getAnnotations()[0]!.id);
+    await p.open('next.copc.laz', NEXT);
+    p.annotate.undo();
+    expect(p.annotate.getAnnotations().map((n) => [n.layerId, n.owner?.layerId])).toEqual([['site.copc.laz', RETIRED_SCAN_OWNER]]);
+  });
+
+  it('a note kept from the replaced scan belongs to that scan after an edit', async () => {
+    const p = await page();
+    await p.open('site.copc.laz', SITE);
+    await p.open('next.copc.laz', NEXT, () => { p.pick(); p.save(); });
+    const note = p.annotate.getAnnotations()[0]!;
+    p.annotate.beginEdit(note.id, 0, 0);
+    p.type('Crack in the kerb');
+    p.save();
+    const { updatedAt: _updated, ...rest } = note;
+    expect(p.annotate.getAnnotations()).toHaveLength(1);
+    expect(p.annotate.getAnnotations()[0]).toMatchObject({ ...rest, title: 'Crack in the kerb', owner: { layerId: RETIRED_SCAN_OWNER } });
+  });
+
+  it('closes a card whose text the question named', async () => {
+    const p = await page('replace');
+    await p.open('site.copc.laz', SITE);
+    p.pick();
+    p.type('Crack in the kerb');
+    await p.open('next.copc.laz', NEXT);
+    expect(p.annotate.isEditing).toBe(false);
   });
 });

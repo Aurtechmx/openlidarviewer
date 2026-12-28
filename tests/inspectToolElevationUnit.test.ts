@@ -87,3 +87,28 @@ describe('InspectTool elevation-row unit', () => {
     }
   });
 });
+
+describe('InspectTool latitude and longitude of a projected scan', () => {
+  /** The rows of the card for a return at 448407.216, 2438445.787 in EPSG:26904, 159.5 W 22.05 N. */
+  const rowsFor = (crs: ResolvedCrs): Record<string, string> => {
+    const tool = new InspectTool({} as unknown as THREE.PerspectiveCamera, new FakeEl('canvas') as unknown as HTMLCanvasElement, { onExit: vi.fn() });
+    const info = makePointInfo({ layer: 'coast.las', index: 0, local: [448_407.216, 2_438_445.787, 12], origin: [0, 0, 0], distance: 0, intensity: null, classification: null, rgb: null });
+    tool.setCoordinateContext({ crs });
+    (tool as unknown as { _fillCard(i: unknown): void })._fillCard(info);
+    return Object.fromEntries((tool.card as unknown as FakeEl).querySelectorAll('.olv-inspect-row').map((row: FakeEl) =>
+      [row.querySelector('.olv-inspect-row-label')?.textContent ?? '', row.querySelector('.olv-inspect-row-value')?.textContent ?? '']));
+  };
+  const nad83: ResolvedCrs = { kind: 'projected', name: 'NAD83 / UTM zone 4N', epsg: 26904, linearUnit: 'metre', linearUnitToMetres: 1, source: 'las-vlr', confidence: 'high', userConfirmed: false };
+
+  it('gives them for a scan in the unit of its code', () => {
+    const rows = rowsFor(nad83);
+    expect(Number.parseFloat(rows.Latitude!)).toBeCloseTo(22.05, 6);
+    expect(Number.parseFloat(rows.Longitude!)).toBeCloseTo(-159.5, 6);
+  });
+
+  it('gives none for a scan whose stated unit is not that of its code', () => {
+    for (const crs of [{ ...nad83, linearUnit: 'us-survey-foot', linearUnitToMetres: 1200 / 3937 }, { ...nad83, linearUnit: 'unknown', projLinearUnitsKey: 'us-survey-foot' }] as ResolvedCrs[]) {
+      expect(Object.keys(rowsFor(crs))).not.toContain('Latitude');
+    }
+  });
+});

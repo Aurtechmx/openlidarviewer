@@ -118,6 +118,48 @@ describe('the colour mode of each layer', () => {
     expect(['s1', 's2', 's3'].map((id) => b.viewer.colorModeOf(id))).toEqual(['rgb', mode, 'elevation']);
   });
 
+  it('goes on the active copy of two open copies of one file, from a session file and from its view', async () => {
+    const page1 = await savedPage();
+    const mode = page1.viewer.colorModeOf('s2');
+    const doc = saved(page1);
+    reset();
+    const b = await page(ORTHO, CLASSED);
+    // The second copy is active once it is open.
+    await b.openStatic({ ...CLASSED, id: 's3' });
+    giveChannels(b);
+    const ids = ['s1', 's2', 's3'];
+    const elevation = (): void => { for (const id of ids) b.viewer.setColorMode(id, 'elevation'); };
+    elevation();
+    await imported(b, doc);
+    expect(b.active()).toBe('s3');
+    expect(ids.map((id) => b.viewer.colorModeOf(id))).toEqual(['rgb', 'elevation', mode]);
+    // A view read from the file stays on the copy it was matched to, whichever is active.
+    for (const active of ['s3', 's2', 's1']) {
+      b.deps.scans.setActive(active);
+      elevation();
+      b.restoreView(0);
+      await settled();
+      expect(ids.map((id) => b.viewer.colorModeOf(id)), active).toEqual(['rgb', 'elevation', mode]);
+    }
+    expect(b.toasts.join(' ')).not.toContain('was not restored');
+  });
+
+  it.each([['active copy', 's3', ['elevation', 'classification']], ['copy opened first, with neither active,', 's1', ['classification', 'elevation']]] as const)(
+    'goes on the %s of two opened after the import, when its view is opened', async (_which, active, expected) => {
+      const doc = saved(await savedPage());
+      reset();
+      const b = await imported(await page(ORTHO), doc);
+      await b.openStatic(CLASSED);
+      await b.openStatic({ ...CLASSED, id: 's3' });
+      b.deps.scans.setActive(active);
+      for (const id of giveChannels(b).clouds.keys()) b.viewer.setColorMode(id, 'elevation');
+      b.toasts.length = 0;
+      b.restoreView(0);
+      await settled();
+      expect(['s2', 's3'].map((id) => b.viewer.colorModeOf(id))).toEqual(expected);
+      expect([b.viewer.colorModeOf('s1'), b.toasts]).toEqual(['rgb', []]);
+    });
+
   it('is not guessed when two open scans match one layer and nothing shows they are one file', async () => {
     const doc = saved(await savedPage());
     const b = await page(ORTHO, CLASSED, { ...CLASSED, id: 's3' });

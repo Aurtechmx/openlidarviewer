@@ -66,6 +66,11 @@ export function transformationClause(t: Wgs84Transformation): string {
     : `${head}a null transformation with a published accuracy of ${t.accuracyMetres} m, so the longitude and latitude are unchanged`;
 }
 
+/** The shift's name, code, method, published accuracy and the area that accuracy holds in. */
+export function gridShiftClause(s: GridShift): string {
+  return `${s.name} (EPSG:${s.epsg}), a ${s.method} with a published accuracy of ${s.accuracyMetres} m in ${s.areaName}`;
+}
+
 /**
  * The export note for a grid whose own definition shifts it to WGS 84: the
  * EPSG transformation, its published accuracy and where that accuracy holds.
@@ -76,8 +81,7 @@ export function gridShiftNote(s: GridShift, lon: number, lat: number): string {
   const inside = inArea(s.area, lon, lat);
   const shared = inside && s.neighbour && inArea(s.neighbour.area, lon, lat) ? s.neighbour.areaName : null;
   const size = inside && !shared ? ` (about ${s.accuracyMetres} m)` : '';
-  return `Approximate positions${size}: the source CRS is on ${s.datum}. Datum transformation applied: ${s.name} (EPSG:${s.epsg}), `
-    + `a ${s.method} with a published accuracy of ${s.accuracyMetres} m in ${s.areaName}.`
+  return `Approximate positions${size}: the source CRS is on ${s.datum}. Datum transformation applied: ${gridShiftClause(s)}.`
     + (shared ? ` In ${shared} the accuracy of this shift is not known.` : '')
     + (inside ? '' : ' The scan origin is outside that area, so the accuracy of its positions is not known.');
 }

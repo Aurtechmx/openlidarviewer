@@ -334,9 +334,10 @@ export interface VolumeRecord {
   equalAreaBaseOffset?: number;
   /**
    * Metres per horizontal unit of the layer the record was saved on, written
-   * by the session writer. A restore onto a layer with another factor
-   * withholds the figures (`unitCheckedVolumeRecord`). Absent on a record
-   * saved without it, which is restored as saved.
+   * by the session writer when that unit is known. A restore onto a layer with
+   * another factor withholds the figures, and the comparison drops this field
+   * (`unitCheckedVolumeRecord`). Absent on a record saved without it, which is
+   * restored as saved.
    */
   horizontalUnitToMetres?: number;
   /** Metres per vertical unit of the layer the record was saved on; see `horizontalUnitToMetres`. */
@@ -628,11 +629,38 @@ export function reductionExportFields(w: VolumeWithheldCounts): Record<string, s
  */
 export const CROSS_FRAME_MEASUREMENT = 'Not available: the picked scans have no verified common horizontal coordinate system.';
 
+/** What work picked across several scans prints when one of them is not open. */
+export const PICKED_SCAN_NOT_OPEN = 'Not available: a scan this was picked on is not open. Open it again.';
+
+/** What a figure that reads a height prints when its scans share a map grid and no height frame. */
+export const HEIGHTS_NOT_IN_ONE_FRAME = 'Not available: the points are on scans whose heights are not in one frame. Measure on one scan.';
+
+/** Why an outline that stands upright between such scans has no area: its area is read on the map. */
+export const NO_MAP_AREA_HEIGHTS_APART = 'The outline has no area on the map, and the points are on scans whose heights are not in one frame. Measure on one scan.';
+
 export interface MeasureUnitFrame {
   /** A proven horizontal frame, null when unresolved; omitted by legacy providers. */
   readonly horizontalIdentity?: string | null;
+  /**
+   * The vertical datum the layer's heights are in, null or absent when it names
+   * none. {@link pickedUnitFrame} compares it and leaves it out of the frame it
+   * returns.
+   */
+  readonly verticalIdentity?: string | null;
   /** The points belong to different layers whose horizontal frames cannot be combined. */
   readonly crossFrameRefusal?: boolean;
+  /**
+   * Where the layer's render zero sits in its CRS: file origin less placement
+   * offset. Layers with one base are placed in one frame. {@link pickedUnitFrame}
+   * compares it and leaves it out of the frame it returns. Absent: not known.
+   */
+  readonly base?: Vec3;
+  /**
+   * The points belong to different layers that share a map grid and no height
+   * frame: the sentence a figure that reads a height prints. A length or an
+   * area is then read on the map plane.
+   */
+  readonly heightRefusal?: string;
   readonly unitToMetres: number;
   /** Up-axis factor; null rides the horizontal one. */
   readonly verticalUnitToMetres: number | null;
@@ -647,6 +675,8 @@ export interface MeasureUnitFrame {
    * reads Z is withheld; `verticalUnitToMetres` is then only a drawing factor.
    */
   readonly verticalUnitInvalid: boolean;
+  /** The file declares no vertical unit and its heights are read in the horizontal one. Absent: they are not. */
+  readonly verticalUnitBorrowed?: boolean;
   readonly crsKnown: boolean;
   readonly geographic: boolean;
   readonly verticalRefused: boolean;
@@ -656,6 +686,8 @@ export interface MeasureUnitFrame {
   readonly projectedEpsg?: number;
   /** The CRS's WKT, when `projected`; true north is read from it when OLV holds no definition for the code. */
   readonly projectedWkt?: string;
+  /** How the unit the file states contradicts that code (`ownCodeUnitConflict`), when it does; true north is then not given. */
+  readonly projectedUnitConflict?: string;
   /**
    * The surface the layer's heights are measured from, resolved from its
    * vertical datum (`verticalReferenceFromDatum`). Absent: unknown. Recorded
@@ -688,8 +720,14 @@ export function upAxisRefusesKind(kind: MeasurementKind): boolean {
   return kind === 'height' || kind === 'slope' || kind === 'profile' || kind === 'box' || kind === 'volume';
 }
 
-/** Why a cross-layer figure of `kind` is withheld: an up-dependent one names the up conflict first. */
+/** Kinds with no figure while the points share no height frame: the up-dependent ones, and an angle between two arms in space. */
+export function heightsRefuseKind(kind: MeasurementKind): boolean {
+  return upAxisRefusesKind(kind) || kind === 'angle';
+}
+
+/** Why a cross-layer figure of `kind` is withheld: a layer that is not open comes first, and an up-dependent figure names the up conflict. */
 export function crossFrameRefusalText(kind: MeasurementKind, upRefusal: string | null): string {
+  if (upRefusal === UNRESOLVED_UNIT_FRAME.upRefusal) return PICKED_SCAN_NOT_OPEN;
   return upRefusal === UP_AXIS_CONFLICT && upAxisRefusesKind(kind) ? UP_AXIS_CONFLICT : CROSS_FRAME_MEASUREMENT;
 }
 
@@ -720,6 +758,15 @@ export const UNRESOLVED_UNIT_FRAME: MeasureUnitFrame = Object.freeze({
   projected: false,
 });
 
+/**
+ * Whether `f` is the frame of work whose scan is not open, or that several open
+ * layers carry. The scene's origin and points are another scan's, so such work
+ * takes no height and no sample from them.
+ */
+export function ownerNotOpen(f: MeasureUnitFrame | null): boolean {
+  return f !== null && f.upRefusal === UNRESOLVED_UNIT_FRAME.upRefusal;
+}
+
 /** Whether two unit frames convert every readout identically. */
 export function sameUnitFrame(a: MeasureUnitFrame, b: MeasureUnitFrame): boolean {
   return a.unitToMetres === b.unitToMetres &&
@@ -729,17 +776,51 @@ export function sameUnitFrame(a: MeasureUnitFrame, b: MeasureUnitFrame): boolean
     a.verticalRefused === b.verticalRefused && a.projected === b.projected;
 }
 
-/** Combine the frames of one measurement's picks. The caller supplies at least one frame. */
-export function pickedUnitFrame(own: readonly MeasureUnitFrame[], hasDistinctLayers: boolean, worldUp: Vec3): MeasureUnitFrame {
-  if (hasDistinctLayers && own.some((f) => f.horizontalIdentity !== undefined)) {
-    const identity = own[0]!.horizontalIdentity;
-    if (!identity || !own.every((f) => f.horizontalIdentity === identity)) {
-      // Layers that also disagree on up keep that reason for up-dependent figures.
-      const upConflict = !own.every((f) => sameUp(f.up ?? worldUp, own[0]!.up ?? worldUp));
-      return { ...UNRESOLVED_UNIT_FRAME, up: worldUp, upRefusal: CROSS_FRAME_MEASUREMENT, crossFrameRefusal: true, ...(upConflict ? { upConflict } : {}) };
-    }
+/** Two layer bases further apart than this along an axis are two places. The exports compare with the same tolerance. */
+const BASE_TOLERANCE = 1e-6;
+
+/**
+ * Whether layers of one measurement share no frame. `cross`: their horizontal
+ * systems differ, or they place one point at two places on the map. `heights`:
+ * they differ along their up axis alone, or name different vertical datums (or
+ * only some name one), whose distance is not known. Null: one frame, or a
+ * caller that supplies no identity and no base. With no up axis in common any
+ * difference is `cross`.
+ */
+function layersApart(own: readonly MeasureUnitFrame[], worldUp: Vec3): 'cross' | 'heights' | null {
+  const first = own[0]!;
+  const identity = first.horizontalIdentity;
+  if (own.some((f) => f.horizontalIdentity !== undefined) && (!identity || !own.every((f) => f.horizontalIdentity === identity))) return 'cross';
+  const up = first.up ?? worldUp;
+  const oneUp = own.every((f) => !f.upRefusal && sameUp(f.up ?? worldUp, up));
+  let heights = own.some((f) => (f.verticalIdentity ?? null) !== (first.verticalIdentity ?? null));
+  if (heights && !oneUp) return 'cross';
+  for (const { base } of own) {
+    if (!base || !first.base) continue;
+    const d = [base[0] - first.base[0], base[1] - first.base[1], base[2] - first.base[2]];
+    const along = oneUp ? d[0]! * up[0] + d[1]! * up[1] + d[2]! * up[2] : 0;
+    if (d.some((c, i) => Math.abs(c - along * up[i]!) > BASE_TOLERANCE)) return 'cross';
+    if (Math.abs(along) > BASE_TOLERANCE) heights = true;
   }
-  const same = own.every((f) => sameUnitFrame(f, own[0]!)) ? own[0]! : UNRESOLVED_UNIT_FRAME;
+  return heights ? 'heights' : null;
+}
+
+/** Combine the frames of one measurement's picks. The caller supplies at least one frame. */
+export function pickedUnitFrame(picked: readonly MeasureUnitFrame[], hasDistinctLayers: boolean, worldUp: Vec3): MeasureUnitFrame {
+  // A layer that is not open is the first reason: its frame is unknown.
+  if (hasDistinctLayers && picked.some(ownerNotOpen)) return { ...UNRESOLVED_UNIT_FRAME, up: worldUp, crossFrameRefusal: true };
+  const apart = hasDistinctLayers ? layersApart(picked, worldUp) : null;
+  if (apart === 'cross') {
+    // Layers that also disagree on up keep that reason for up-dependent figures.
+    const upConflict = !picked.every((f) => sameUp(f.up ?? worldUp, picked[0]!.up ?? worldUp));
+    return { ...UNRESOLVED_UNIT_FRAME, up: worldUp, upRefusal: CROSS_FRAME_MEASUREMENT, crossFrameRefusal: true, ...(upConflict ? { upConflict } : {}) };
+  }
+  // Without a common height frame no height is read, so the layers' vertical units do not have to agree.
+  const own = apart === 'heights'
+    ? picked.map((f) => ({ ...f, verticalUnitToMetres: null, verticalUnitKnown: false, verticalUnitInvalid: false, verticalRefused: false }))
+    : picked;
+  const { base: _base, verticalIdentity: _datum, ...first } = own[0]!;
+  const same: MeasureUnitFrame = own.every((f) => sameUnitFrame(f, first)) ? first : UNRESOLVED_UNIT_FRAME;
   // A reference holds across picks only when every layer names the same one.
   const { verticalReference: ref0, ...sameRest } = same;
   const refUnits: MeasureUnitFrame = ref0 !== undefined && own.every((f) => f.verticalReference === ref0) ? same : sameRest;
@@ -756,5 +837,8 @@ export function pickedUnitFrame(own: readonly MeasureUnitFrame[], hasDistinctLay
   if (!ups.every((u) => sameUp(u, ups[0]!))) return { ...units, up: worldUp, upConflict: true };
   const upRefusal = own.find((f) => f.upRefusal)?.upRefusal;
   const { upRefusal: _drop, ...rest } = units;
-  return { ...rest, up: ups[0]!, upConflict: false, ...(upRefusal ? { upRefusal } : {}) };
+  return {
+    ...rest, up: ups[0]!, upConflict: false, ...(upRefusal ? { upRefusal } : {}),
+    ...(apart === 'heights' ? { heightRefusal: HEIGHTS_NOT_IN_ONE_FRAME } : {}),
+  };
 }

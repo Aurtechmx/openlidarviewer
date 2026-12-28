@@ -109,14 +109,17 @@ describe('a vertex drag over a held read', () => {
     expect(JSON.stringify(r.m().profileChart)).toBe(chart);
   });
 
-  it('reads the chart along the restored line when it was read along the dragged one', async () => {
+  it('reads a chart that is read again meanwhile along the line from before the drag', async () => {
     const { r } = await held();
-    const chart = JSON.stringify(r.m().profileChart);
+    const chart = JSON.stringify(r.m().profileChart), read = r.m().profileProvenance, to = [r.b[0] - 6, r.b[1], r.b[2]];
     drag(r);
     r.measure.resampleProfilesInPlace();
-    expect(JSON.stringify(r.m().profileChart)).not.toBe(chart);
+    expect(r.m().profileProvenance).not.toBe(read);
+    expect(JSON.stringify(r.m().profileChart)).toBe(chart);
+    expect(r.m().points[1]).toEqual(to);
     r.measure.cancelDrag();
     expect(JSON.stringify(r.m().profileChart)).toBe(chart);
+    expect(r.m().points[1]).toEqual(r.b);
   });
 });
 

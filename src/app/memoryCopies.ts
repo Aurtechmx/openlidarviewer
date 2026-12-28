@@ -82,13 +82,13 @@ export function packageCopyLine(name: string, fits = true): string {
 }
 
 /** For each source of a review package that was an unsaved copy, what the review panel says of it while its file is not in the package. */
-export function packageCopyTexts(session: CopySession, sources: readonly { readonly id: string; readonly name: string }[], mode: 'preview' | 'review'): Map<string, string> {
+export function packageCopyTexts(session: CopySession, sources: readonly { readonly id: string; readonly name: string; readonly sha256: string | null }[], mode: 'preview' | 'review'): Map<string, string> {
   const copies = unsavedCopiesOf(session);
   const out = new Map<string, string>();
   for (const s of sources) {
     const copy = copies.find((c) => c.layerId === s.id) ?? copies.find((c) => c.layerId === undefined && c.fileName === s.name);
     if (copy) out.set(s.id, mode === 'preview'
-      ? 'This scan exists only in memory, so the recipient has no copy of it. Tick Scan files when you make the package, or use Save copy and send that file.'
+      ? `This scan exists only in memory, so the recipient has no copy of it. ${s.sha256 ? 'Tick Scan files when you make the package, or use' : 'Use'} Save copy and send that file.`
       : `When the package was made, this scan was a copy of a clip of ${copy.unsavedCopyOf} held only in memory. Ask the sender for the file. Or open ${copy.unsavedCopyOf}, make an editable copy with the same clip box${boundsText(copy.unsavedCopyBox)}, then restore the findings.`);
   }
   return out;

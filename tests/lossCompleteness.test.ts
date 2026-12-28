@@ -40,9 +40,9 @@ const wkt = (text: string): RawRecord => ({ userId: 'LASF_Projection', recordId:
 const LOCAL_GRID = geoKeys([[1024, 1], [3072, 32767], [3073, 'NY Local Grid ftUS'], [3076, 9003], [4096, 6360], [4099, 9003]]);
 const DATUM_NAME = geoKeys([[1024, 1], [3072, 32612], [3076, 9001], [4097, 'Local mean sea level 1956'], [4099, 9001]]);
 
-const read = (vlrs: readonly RawRecord[], version: '1.2' | '1.4' = '1.2', angles = [0, 0]): Promise<PointCloud> =>
+const read = (vlrs: readonly RawRecord[], version: '1.2' | '1.4' = '1.2', angles = [0, 0], offset: readonly [number, number, number] = [0, 0, 0]): Promise<PointCloud> =>
   decodeFull(buildLas({
-    version, pdrf: version === '1.4' ? 6 : 3, points: angles.map((angle) => ({ cls: 2, angle })), vlrs, ...(version === '1.4' ? { globalEncoding: 0x11 } : { globalEncoding: 1 }),
+    offset, version, pdrf: version === '1.4' ? 6 : 3, points: angles.map((angle) => ({ cls: 2, angle })), vlrs, ...(version === '1.4' ? { globalEncoding: 0x11 } : { globalEncoding: 1 }),
   }).slice().buffer as ArrayBuffer, 's.las');
 /** Every "Allow" box is ticked, so only the list and strict mode decide. */
 const ALL = {
@@ -57,11 +57,15 @@ describe('a source CRS known only from GeoKeys', () => {
   it('is listed as not recorded in LAS 1.2, with a warning, and stops a strict write', async () => {
     const cloud = await read(LOCAL_GRID);
     expect(cloud.metadata?.crs).toMatchObject({ name: 'NY Local Grid ftUS', linearUnit: 'us-survey-foot', verticalEpsg: 6360 });
-    const { report } = convert(cloud, { format: 'las' });
+    const { file, report } = convert(cloud, { format: 'las' });
     expect(report.ok, JSON.stringify(report.log)).toBe(true);
     expect(find(report.losses, 'crs.record.omitted')).toMatchObject({ kind: 'dropped', reversible: false, certainty: 'known', remedy: 'keep-source' });
     // The source is a LAS 1.2 file, so the limit is the output's own.
-    expect(warnings(report.log)).toContain('The LAS 1.2 output records a coordinate system by its EPSG code only, and the source gives none: the file is written without a coordinate system.');
+    expect(warnings(report.log)).toContain(
+      'The LAS 1.2 output records a coordinate system by its EPSG code only, and the source gives none: the file states x and y in US survey feet, heights in US survey feet and the vertical CRS EPSG:6360, and no coordinate system.',
+    );
+    const again = await decodeFull(file!.bytes.slice().buffer as ArrayBuffer, 's.las');
+    expect(again.metadata?.crs).toMatchObject({ name: 'Unknown CRS', linearUnit: 'us-survey-foot', verticalEpsg: 6360, verticalLinearUnit: 'us-survey-foot' });
     expect(convert(cloud, { format: 'las' }, true)).toMatchObject({ file: null, report: { withheld: expect.arrayContaining([expect.objectContaining({ fieldCode: 'crs.record.omitted' })]) } });
   });
 
@@ -183,7 +187,7 @@ describe('a source system without a code that a typed code stands in for', () =>
   const typed = (format: ConvertFormat, targetEpsg: number): ConvertOptions => ({ format, crsMode: 'reproject', sourceEpsg: 32612, targetEpsg });
 
   it('is listed as replaced, whether or not the points move', async () => {
-    const cloud = await read(geoKeys([[1024, 1], [3072, 32767], [3073, 'Site calibrated grid'], [3076, 9001]]));
+    const cloud = await read(geoKeys([[1024, 1], [3072, 32767], [3073, 'Site calibrated grid'], [3076, 9001]]), '1.2', [0, 0], [500000, 4000000, 0]);
     for (const format of [...LAS, ...ASCII]) for (const target of [32612, 32613]) {
       const { report } = convert(cloud, typed(format, target));
       expect(report.ok, JSON.stringify(report.log)).toBe(true);
@@ -198,6 +202,23 @@ describe('a source system without a code that a typed code stands in for', () =>
     const cloud = small({ metadata: { crs: { source: 'geotiff', name: 'Unknown CRS', linearUnit: 'unknown', linearUnitToMetres: 1, isGeographic: false, verticalLinearUnit: 'metre', verticalUnitToMetres: 1 } as never } });
     expect(find(convert(cloud, typed('las', 32612)).report.losses, 'crs.assigned')).toMatchObject({ reversible: true });
     expect(codes(convert(cloud, typed('las', 32613)).report.losses).filter((c) => c.startsWith('crs'))).toEqual([]);
+  });
+});
+
+describe('a source code typed over the code of the scan', () => {
+  it('is listed once as a replacement under its own event, and stops a strict write', () => {
+    const cloud = small({ origin: [500000, 4000000, 0], metadata: { crs: UTM } });
+    for (const format of [...LAS, ...ASCII]) for (const target of [32611, 32613]) {
+      const opts: ConvertOptions = { format, crsMode: 'reproject', sourceEpsg: 32611, sourceEpsgReplaces: true, targetEpsg: target };
+      const { report } = convert(cloud, opts);
+      expect(report.ok, JSON.stringify(report.log)).toBe(true);
+      expect(codes(report.losses).filter((c) => c.startsWith('event.') || c === 'crs.replaced' || c === 'crs.assigned'), `${format} ${target}`).toEqual(['crs.replaced']);
+      expect(find(report.losses, 'crs.replaced'), `${format} ${target}`).toMatchObject({ eventId: 'crs-source-replaced', reversible: false, remedy: 'keep-crs', countBasis: 'file' });
+      expect(crsBlocks(cloud, opts), `${format} ${target}`).toContain('crs.replaced');
+    }
+    // The code of the scan itself replaces nothing.
+    const own = convert(cloud, { format: 'las', crsMode: 'reproject', sourceEpsg: 32612, sourceEpsgReplaces: true, targetEpsg: 32613 });
+    expect(codes(own.report.losses)).not.toContain('crs.replaced');
   });
 });
 

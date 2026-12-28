@@ -154,18 +154,49 @@ test('a streamed COPC scan exports Site KML', async ({ page }) => {
   }
 });
 
-test('a mesh with no CRS is refused; once a CRS is chosen its X, Y, Z are easting, northing, height', async ({ page }) => {
+/** Choose the UTM zone 13N system for the open scan in the Inspector. */
+async function chooseUtm13N(page: Page): Promise<void> {
+  await showWorkspaceMode(page, 'data');
+  const select = page.locator('.olv-crs-select').first();
+  if (!(await select.isVisible())) await page.locator('summary', { hasText: 'Coordinate system' }).first().click();
+  await select.selectOption('32613');
+}
+
+test('a mesh with no CRS is refused, and one near 0,0 stays refused under a UTM code', async ({ page }) => {
   await dropHillsPly(page);
   await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
   let site = await siteKmlButton(page);
   await expect(site).toBeDisabled();
   // The disabled button says why on hover.
   await expect(site).toHaveAttribute('title', /KML needs a georeferenced scan/);
-  await showWorkspaceMode(page, 'data');
-  await page.locator('summary', { hasText: 'Coordinate system' }).first().click();
-  await page.locator('.olv-crs-select').first().selectOption('32613');
+  await chooseUtm13N(page);
+  site = await siteKmlButton(page);
+  await expect(site).toHaveAttribute('title', /both are within 20 km of 0/, { timeout: 20_000 });
+  await expect(site).toBeDisabled();
+});
+
+test('once a CRS is chosen for a mesh its X, Y, Z are easting, northing, height', async ({ page }) => {
+  const rows: string[] = [];
+  for (let i = 0; i < 40; i++) {
+    for (let j = 0; j < 40; j++) rows.push(`${480000 + i} ${4400000 + j} ${(1600 + 5 * Math.sin(i / 6) + j / 10).toFixed(3)}`);
+  }
+  const header = `ply\nformat ascii 1.0\nelement vertex ${rows.length}\nproperty double x\nproperty double y\nproperty double z\nend_header\n`;
+  await dropBytes(page, new TextEncoder().encode(`${header}${rows.join('\n')}\n`), 'zone13.ply');
+  await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
+  await expect(await siteKmlButton(page)).toBeDisabled();
+  await chooseUtm13N(page);
+  await expect(await siteKmlButton(page)).toBeEnabled({ timeout: 20_000 });
   // The rule terrain, measurement and conversion share: a PLY under a CRS is
   // Z-up, so the footprint is read off X/Y like any survey.
-  site = await siteKmlButton(page);
-  await expect(site).toBeEnabled({ timeout: 20_000 });
+  const kml = await downloadSiteKml(page);
+  const ring = kml.match(/<name>Scan bounding rectangle<\/name>[\s\S]*?<coordinates>([^<]+)<\/coordinates>/);
+  expect(ring).not.toBeNull();
+  for (const pair of ring![1]!.trim().split(/\s+/)) {
+    const [lon, lat] = pair.split(',').map(Number);
+    const [e, n] = proj4(UTM13N).forward([lon!, lat!]);
+    expect(e!).toBeGreaterThan(479_990);
+    expect(e!).toBeLessThan(480_050);
+    expect(n!).toBeGreaterThan(4_399_990);
+    expect(n!).toBeLessThan(4_400_050);
+  }
 });

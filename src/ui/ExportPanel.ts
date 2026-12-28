@@ -12,6 +12,7 @@
  */
 
 import { cloudFileOf } from '../io/sourceFiles';
+import { cloudFitsDegrees, streamFitsDegrees, type StreamExtent } from '../io/possibleDegrees';
 import { RELOAD_ADVICE } from '../io/loadErrors';
 import { showBusyScan } from './busyScan';
 
@@ -25,6 +26,8 @@ const SOURCE_REREAD_NOTE = 'This export reads the source file again for its stor
 import type { ExportHealth } from '../intelligence/scanStory';
 import type { FullReadPurpose } from '../convert/confirmFullExport';
 import { calmHealthRows, renderExportHealthPanel } from './scanStoryViews';
+import { keepFocus } from './keepFocus';
+import { createPressGuard, type PressGuard } from './pressGuard';
 import { el, optInRow } from './dom';
 import { buildExportRail, type ExportRail } from './export/exportRail';
 import { chunkFailureText, chunkReloadAction, classifyLoadError, clearChunkFailure, countChunkFailure, OFFLINE_CHUNK_MESSAGE } from '../app/staleChunkReload';
@@ -51,6 +54,7 @@ import { inheritSource } from '../model/sourceCredit';
 import { countNoDataTime, GPS_TIME_VALID_FIELD } from '../io/lasExtraBytes';
 import { gzipConvertedFile, gzipAvailable } from '../convert/gzip';
 import { epsgFieldProblem, geocentricReprojectProblem, parseEpsgField, unresolvedReprojectProblem } from '../convert/epsg';
+import { reprojectUnitProblem, sourceInEffect, typedCodeReplaces, type SourceInEffect } from '../convert/sourceInEffect';
 import { buildExportSummary, CLIP_NOT_COUNTED, displaySampleOf, displaySampleStatus, type ClassificationProvenance, type ExportSummaryInput } from '../export/exportSummary';
 import { CLASS_ORIGIN_UNKNOWN_NOTE, CLASSES_EDITED_IN_VIEWER_LABEL, CLEARED_CLASS_NOTE } from '../export/clearedClassNote';
 import { crsHorizontalPhrase, crsOriginOf, declaredCrsOrigin } from '../science/crsOrigin';
@@ -75,7 +79,7 @@ import {
 } from '../export/fullResClassGuard';
 import { needsNativeChannels, withNativeChannels, NATIVE_CHANNELS_MISMATCH } from '../convert/nativeChannels';
 import { acquisitionForTarget, acquisitionNotHeld, acquisitionNotReadEvent, streamedAcquisition, type AcquisitionField, type AcquisitionSource } from '../convert/acquisitionFields';
-import { statesCrs } from '../convert/crsStatement';
+import { ownName, statesCrs, uncodedSystem, type SourceCrs } from '../convert/crsStatement';
 import { recordsNotReadLines, RGB_DEPTH_UNKNOWN_LOSS, spectralLosses, spectralLossSentence, SPECTRAL_LOSS_OPT_IN, storedChannelsHeld, type StoredColumns, validityUnconfirmedPanelLine, validityUnconfirmedShown } from '../convert/spectralLoss';
 import { streamedSpectral, type SourceSpectral } from '../io/sourceSpectral';
 import { truncationOf, type Truncation } from '../io/truncation';
@@ -155,6 +159,16 @@ export interface ExportCloudSummary {
   truncation?: Truncation | null;
   /** The step of 32-bit source coordinates. */
   sourceFloat32?: SourceFloat32Step;
+  /** What the columns and the values of the active scan say of degrees, for the source of an export. */
+  xyDegrees?: XyDegrees;
+}
+
+/** Whether x and y of a scan are degrees, as far as its columns and values tell. */
+export interface XyDegrees {
+  /** The columns of the file are named longitude and latitude. */
+  readonly named: boolean;
+  /** Most points fit longitude and latitude (`mostlyDegrees`). A function: the points are read only when a CRS record needs it. */
+  readonly fit: () => boolean;
 }
 
 /** What a stream crop gives the panel: the cropped cloud with its scope and basis lines, or why nothing is written. */
@@ -171,7 +185,7 @@ export type StreamCropOutcome =
  */
 export function exportClassFacts(
   cloud: PointCloud,
-): Pick<ExportCloudSummary, 'classProvenance' | 'classOriginUnknown' | 'classEditedInViewer' | 'classification' | 'columns' | 'spectral' | 'acquisitionNotHeld' | 'truncation' | 'sourceFloat32'> {
+): Pick<ExportCloudSummary, 'classProvenance' | 'classOriginUnknown' | 'classEditedInViewer' | 'classification' | 'columns' | 'spectral' | 'acquisitionNotHeld' | 'truncation' | 'sourceFloat32' | 'xyDegrees'> {
   return {
     classProvenance: cloud.classificationProvenance,
     ...(cloud.classificationProvenance === 'source' && cloud.classMark.originUnknown === true ? { classOriginUnknown: true } : {}),
@@ -182,13 +196,23 @@ export function exportClassFacts(
     acquisitionNotHeld: acquisitionNotHeld(cloud),
     truncation: truncationOf(cloud),
     sourceFloat32: cloud.metadata?.sourceFloat32,
+    xyDegrees: { named: cloud.metadata?.horizontalUnit?.unit === 'degree', fit: () => cloudFitsDegrees(cloud) },
   };
 }
 
 /** What a streamed source holds that its display sample does not, for the export summary. */
-export function streamedExportFacts(source: Parameters<typeof streamedSpectral>[0] & { readonly sourceFloat32?: SourceFloat32Step }): Pick<ExportCloudSummary, 'spectral' | 'acquisitionNotHeld' | 'acquisitionSource' | 'sourceFloat32'> {
+export function streamedExportFacts(source: Parameters<typeof streamedSpectral>[0] & { readonly sourceFloat32?: SourceFloat32Step } & StreamExtent): Pick<ExportCloudSummary, 'spectral' | 'acquisitionNotHeld' | 'acquisitionSource' | 'sourceFloat32' | 'xyDegrees'> {
   const acquisitionSource = streamedAcquisition(source);
-  return { spectral: streamedSpectral(source), acquisitionNotHeld: acquisitionNotHeld({ metadata: acquisitionSource }), acquisitionSource, sourceFloat32: source.sourceFloat32 };
+  return {
+    spectral: streamedSpectral(source), acquisitionNotHeld: acquisitionNotHeld({ metadata: acquisitionSource }), acquisitionSource, sourceFloat32: source.sourceFloat32,
+    // A stream has no named columns, and its extent stands for its points.
+    xyDegrees: { named: false, fit: () => streamFitsDegrees(source) },
+  };
+}
+
+/** What a typed source code belongs to: the scan in view. The preview of a large LAS or LAZ and its finished index hold one File and are one scan. */
+export function typedCodeScan(activeId: string | null, stream: { readonly id: string } | null | undefined): unknown {
+  return stream && stream.id === activeId ? cloudFileOf(stream) ?? activeId : activeId;
 }
 
 const missingCounts = new WeakMap<PointCloud, { intensity: number; colour: number; time: number; timeUnknown: number }>();
@@ -371,6 +395,8 @@ export interface ExportPanelCallbacks {
    * omitted the panel cannot make that comparison and exports as before.
    */
   getActiveScanId?: () => string | null;
+  /** What a typed source code belongs to (`typedCodeScan`). Absent: the active scan id. */
+  typedCodeScan?: () => unknown;
   /**
    * Whether a streaming scan is attached but has no resident points to export
    * yet. Lets the gate say "still streaming in" instead of the misleading
@@ -551,9 +577,15 @@ export class ExportPanel {
   /** True while LAS 1.2 stands in for a LAS 1.4 default; a pill click clears it. */
   private _formatAutoSwitched = false;
   private readonly _las14 = createLas14Check((block) => this._applyLas14(block));
+  /** A redraw asked for while a control of the panel is held down waits for its click. */
+  private readonly _press: PressGuard;
   private _crsMode: CrsMode = 'keep';
   private _targetEpsg = '';
   private _sourceEpsg = '';
+  /** The scan `_sourceEpsg` was typed for. */
+  private _sourceEpsgFor: unknown = null;
+  /** What the source line and field were drawn for. */
+  private _crsExtraOf: { readonly scan: unknown; readonly known: string | null } = { scan: null, known: null };
   private _fullRes = false;
   /** A streamed scan is open (`setStreamingMode`): its clip has no kept count. */
   private _streaming = false;
@@ -609,6 +641,8 @@ export class ExportPanel {
   /** The last fetch attempt failed — surfaced once, then cleared on retry. */
   private _wrapPreviewFailed = false;
   private _busy = false;
+  /** The scan the status line and its notes are about (`typedCodeScan`). */
+  private _statusOf: unknown = null;
   /** The active clip box keeps no points: Export stays off until it keeps some. */
   private _clipEmpty = false;
   /**
@@ -630,6 +664,7 @@ export class ExportPanel {
   constructor(callbacks: ExportPanelCallbacks) {
     this._cb = callbacks;
     this.element = el('section', { className: 'olv-export-panel' });
+    this._press = createPressGuard(this.element);
 
     const title = el('div', {
       className: 'olv-panel-title olv-panel-title-ico',
@@ -760,7 +795,7 @@ export class ExportPanel {
     this._renderClassRow();
     this._renderSummary();
     this._renderProducts();
-    subscribeClipScope(() => { this._renderHealth(); this._renderFullResRow(); this._renderSummary(); });
+    subscribeClipScope(() => this._redrawPart(() => { this._renderHealth(); this._renderFullResRow(); this._renderSummary(); }));
   }
 
   setVisible(on: boolean): void {
@@ -797,7 +832,7 @@ export class ExportPanel {
   private _lossKey(): string {
     const keep = this._crsMode === 'keep';
     return JSON.stringify([
-      this._optInKey(), this._crsMode, keep ? null : parseEpsg(this._targetEpsg), this._crsMode === 'reproject' ? parseEpsg(this._sourceEpsg) : null,
+      this._optInKey(), this._crsMode, keep ? null : parseEpsg(this._targetEpsg), this._crsMode === 'reproject' ? parseEpsg(this._typedSource()) : null,
       this._fullRes && this._fullAvailable(), this._includeClass, this._rotateYUp, this._compression, this._cb.hasClassEdits?.() ?? false, clipOn() && (this._cb.getActiveClip?.() ?? null),
       this._cb.classRevision?.() ?? null,
     ]);
@@ -840,8 +875,7 @@ export class ExportPanel {
     const rereads = otherPoints || (this._rereadsSource(this._cb.hasFullSource() ? this._cb.getCloud() : null, this._format) && !skips);
     const resolver = this._cb.getResolvedSourceCrs;
     const target = parseEpsg(this._targetEpsg);
-    // The converter takes the scan's own code before the typed one.
-    const source = (resolver ? resolver() : this._cb.getCloud()?.metadata?.crs)?.epsg ?? parseEpsg(this._sourceEpsg);
+    const source = this._source();
     return {
       facts: {
         pointCount: info.pointCount, hasRgb: info.hasRgb, hasClassification: info.classProvenance !== 'none',
@@ -852,7 +886,8 @@ export class ExportPanel {
       },
       request: {
         format: this._format, crsMode: this._crsMode, includeClassification: this._includeClass, rereads, otherPoints,
-        ...(source != null && target != null ? { movesPoints: source !== target } : {}),
+        ...(source.epsg !== null && target != null ? { movesPoints: source.epsg !== target } : {}),
+        ...(typedCodeReplaces(source) ? { replacesCrs: true } : {}),
         countsOpen: otherPoints || info.columns === undefined || clipOn() !== null,
         sample: !otherPoints && this._cb.isReduced() ? { held: info.pointCount, source: this._sourceCount() } : null,
       },
@@ -1038,7 +1073,7 @@ export class ExportPanel {
       this._summaryTimer = null;
       this._renderSummary();
       const health = this._currentHealth();
-      if (healthKey(health) !== this._healthKey) this._renderHealth(health);
+      if (healthKey(health) !== this._healthKey) this._redrawPart(() => this._renderHealth(health));
     }, 600);
   }
 
@@ -1048,17 +1083,28 @@ export class ExportPanel {
    * once the run is complete and the Terrain products row reads that basis.
    */
   refreshHealth(): void {
-    this._renderHealth();
+    this._redrawPart(() => this._renderHealth());
   }
 
   /** Re-evaluate the full-resolution availability for the active cloud. */
   refresh(): void {
+    this._press.run(() => this._redraw());
+  }
+
+  private _redraw(): void {
+    this._dropOtherScanStatus();
+    this._renderFormatPills();
     this._renderHealth();
     this._renderFullResRow();
     this._renderCompressRow();
     this._renderClassRow();
     this._renderSummary();
     this._renderProducts();
+  }
+
+  /** Draw `part` now, or the whole panel after the click when a control of it is held down. */
+  private _redrawPart(part: () => void): void {
+    this._press.run(part, () => this._redraw());
   }
 
   /**
@@ -1071,6 +1117,7 @@ export class ExportPanel {
    * untouched either way.
    */
   setCrsKnown(known: boolean, localFrameName: string | null = null): void {
+    this._dropOtherScanStatus();
     this._crsKnown = known;
     this._localFrameName = known ? null : localFrameName;
     if (!known && this._crsMode !== 'keep') {
@@ -1079,11 +1126,13 @@ export class ExportPanel {
       this._crsMode = 'keep';
       this._renderCrsPills();
       this._renderCrsExtra();
+    } else if (this._crsMode === 'reproject' && (this._crsExtraOf.scan !== this._typedCodeScan() || this._crsExtraOf.known !== this._knownSourceCrs())) {
+      // The source line and field are about the scan and its CRS. With neither changed the fields stay, and so does the one being typed in.
+      this._renderCrsExtra();
     }
     this._renderCrsStep();
     this._syncLas14();
-    this._renderCompressRow();
-    this._renderSummary();
+    this._redrawPart(() => { this._renderCompressRow(); this._renderSummary(); });
   }
 
   /**
@@ -1093,15 +1142,14 @@ export class ExportPanel {
    */
   private _syncLas14(): void {
     const mode = this._crsKnown ? this._crsMode : 'keep';
-    const resolved = this._cb.getResolvedSourceCrs
-      ? this._cb.getResolvedSourceCrs()
-      : this._cb.getCloud()?.metadata?.crs;
+    const source = this._source();
     const request = {
       mode,
-      sourceEpsg: resolved?.epsg ?? null,
-      sourceWkt: resolved?.wkt ?? null,
+      sourceEpsg: source.epsg,
+      sourceWkt: source.crs?.wkt ?? null,
       targetEpsg: parseEpsg(this._targetEpsg),
-      sourceCrs: resolved ?? null,
+      sourceCrs: source.crs,
+      lonLat: this._xyDegrees()?.named === true,
     };
     const outEpsg = mode === 'keep' ? request.sourceEpsg : request.targetEpsg;
     this._las14.run(mode !== 'keep' && outEpsg == null ? null : request);
@@ -1112,10 +1160,7 @@ export class ExportPanel {
     const next = formatAfterLas14Block(this._format, block, this._formatAutoSwitched);
     this._dropNotesFor(next.format);
     ({ format: this._format, autoSwitched: this._formatAutoSwitched } = next);
-    this._renderFormatPills();
-    this._renderCompressRow();
-    this._renderClassRow();
-    this._renderSummary();
+    this.refresh();
   }
 
   /** Settles when the latest LAS 1.4 availability check has been applied. */
@@ -1142,7 +1187,7 @@ export class ExportPanel {
 
   private _syncCrsLocalNote(): void {
     const unread = this._cb.summaryInfo?.()?.spectral?.recordsNotRead?.includes('crs') === true;
-    this._crsLocalNote.textContent = crsLocalNoteText(this._rotateYUp, this._localFrameName, unread);
+    this._crsLocalNote.textContent = crsLocalNoteText(this._rotateYUp, this._localFrameName, unread, this._crsKnown ? null : this._source().own);
   }
 
   /**
@@ -1152,6 +1197,10 @@ export class ExportPanel {
    * re-read) and only useful when the loaded view is actually reduced.
    */
   private _renderFullResRow(): void {
+    keepFocus(this._fullResRow, () => this._drawFullResRow());
+  }
+
+  private _drawFullResRow(): void {
     const crop = this._streamCropAvailable();
     const available = this._cb.hasFullSource() || crop;
     const reduced = this._cb.isReduced();
@@ -1204,6 +1253,10 @@ export class ExportPanel {
    * `CompressionStream`.
    */
   private _renderCompressRow(): void {
+    keepFocus(this._compressRow, () => this._drawCompressRow());
+  }
+
+  private _drawCompressRow(): void {
     this._compressRow.replaceChildren();
     const isLas = this._format === 'las' || this._format === 'las14';
     if (!isLas || (this._compression === 'gzip' && !gzipAvailable())) this._compression = 'none';
@@ -1271,6 +1324,10 @@ export class ExportPanel {
    * file rather than ship a guess as if it were a producer classification.
    */
   private _renderClassRow(): void {
+    keepFocus(this._classRow, () => this._drawClassRow());
+  }
+
+  private _drawClassRow(): void {
     this._classRow.replaceChildren();
     const provenance = this._classProvenance();
     if (provenance === 'none') {
@@ -1418,6 +1475,12 @@ export class ExportPanel {
     // An active clip limits what either export writes: the loaded points it
     // keeps, or (at full resolution) about its share of the source's points.
     const clip = clipScope();
+    // A CRS that is neither projected nor geographic has no name in `info`, one with no name has a placeholder there, and LAS 1.2 holds an EPSG code only.
+    const own = this._crsMode === 'keep' ? this._source().own : null;
+    const uncoded = own !== null && own.epsg == null;
+    const system = uncoded ? uncodedSystem(own) : null;
+    const unusable = system === 'not-identified' || system === 'set-unusable';
+    const unnamed = uncoded && typeof system === 'object' && system !== null && ownName(own) === null ? system.name : null;
     const input: ExportSummaryInput = {
       pointCount: clip ? clip.kept : info.pointCount,
       clip,
@@ -1427,8 +1490,10 @@ export class ExportPanel {
       hasRgb: info.hasRgb,
       hasGpsTime: info.hasGpsTime,
       crsMode: this._crsMode,
-      crsLabel: info.crsName,
-      localFrameName: this._localFrameName,
+      crsLabel: unusable ? null : unnamed ?? info.crsName ?? (own && isGeocentric(own) ? own.name : null),
+      localFrameName: system === 'none' ? null : this._localFrameName,
+      crsUncoded: uncoded,
+      crsUnusable: unusable,
       targetEpsg: parseEpsg(this._targetEpsg),
       hasWkt: info.hasWkt,
       classification: this._classProvenance(),
@@ -1450,7 +1515,7 @@ export class ExportPanel {
         ? null
         : acquisitionNotReadEvent(acquisitionForTarget(info.acquisitionNotHeld ?? [], this._format), info.pointCount, info.acquisitionSource)?.message ?? null,
       sourceStep: info.sourceFloat32
-        ? sourceStepLine(info.sourceFloat32, this._cb.getResolvedSourceCrs ? this._cb.getResolvedSourceCrs() : this._cb.getCloud()?.metadata?.crs)?.text ?? null
+        ? sourceStepLine(info.sourceFloat32, this._source().crs)?.text ?? null
         : null,
     };
     const s = buildExportSummary(input);
@@ -1557,14 +1622,11 @@ export class ExportPanel {
    * no product callbacks.
    */
   /**
-   * Re-render the products. The signing block is moved back in, not rebuilt,
-   * and a control in it that had keyboard focus gets it back.
+   * Re-render the products. The signing block is moved back in, not rebuilt.
+   * A control of the list that had keyboard focus gets it back.
    */
   private _renderProducts(): void {
-    const active = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-    const keep = active && this._signing?.contains(active) ? active : null;
-    this._renderProductList();
-    if (keep?.isConnected && document.activeElement !== keep) keep.focus?.({ preventScroll: true });
+    keepFocus(this._products, () => this._renderProductList(), '.olv-export-product-group');
   }
 
   private _renderProductList(): void {
@@ -1795,8 +1857,7 @@ export class ExportPanel {
   setTerrainExports(t: TerrainExportsLane | null): void {
     this._terrainExports = t;
     // The health block's terrain row reads the same run.
-    this._renderHealth();
-    this._renderProducts();
+    this._redrawPart(() => { this._renderHealth(); this._renderProducts(); });
   }
 
   /**
@@ -2066,6 +2127,10 @@ export class ExportPanel {
   }
 
   private _renderFormatPills(): void {
+    keepFocus(this._formatRow, () => this._drawFormatPills());
+  }
+
+  private _drawFormatPills(): void {
     this._formatRow.replaceChildren();
     (Object.keys(CONVERT_FORMATS) as ConvertFormat[]).forEach((fmt) => {
       const spec = CONVERT_FORMATS[fmt];
@@ -2082,6 +2147,8 @@ export class ExportPanel {
         pill.setAttribute('aria-describedby', 'olv-export-las14-note');
       } else {
         pill.addEventListener('click', () => {
+          // The check may have ruled LAS 1.4 out while the button was held down; the redraw that waits gives the reason.
+          if (fmt === 'las14' && this._las14Block != null) return;
           this._dropNotesFor(fmt);
           this._format = fmt;
           this._formatAutoSwitched = false;
@@ -2101,6 +2168,10 @@ export class ExportPanel {
   }
 
   private _renderCrsPills(): void {
+    keepFocus(this._crsRow, () => this._drawCrsPills());
+  }
+
+  private _drawCrsPills(): void {
     this._crsRow.replaceChildren();
     const modes: { mode: CrsMode; label: string; tip: string }[] = [
       { mode: 'keep', label: 'Keep', tip: 'Write the file with its existing CRS unchanged.' },
@@ -2132,15 +2203,49 @@ export class ExportPanel {
     if (this._crsMode === 'reproject') {
       // A scan with a known CRS states it; the field is there only to override it.
       const known = this._knownSourceCrs();
-      if (known) this._crsExtra.append(el('p', { className: 'olv-export-crs-source', text: `Source: ${known}.` }));
-      this._crsExtra.append(this._field(known ? 'Override source EPSG (optional)' : 'Source EPSG (optional)', this._sourceEpsg, (v) => { this._sourceEpsg = v; this._renderSummary(); }));
+      this._crsExtraOf = { scan: this._typedCodeScan(), known };
+      const line = known ? el('p', { className: 'olv-export-crs-source', text: this._sourceText(known) }) : null;
+      if (line) this._crsExtra.append(line);
+      this._crsExtra.append(this._field(known ? 'Override source EPSG (optional)' : 'Source EPSG (optional)', this._typedSource(), (v) => {
+        this._sourceEpsg = v;
+        this._sourceEpsgFor = this._typedCodeScan();
+        if (line && known) line.textContent = this._sourceText(known);
+        this._syncLas14();
+        this._renderSummary();
+      }));
     }
     this._crsExtra.append(this._field('Target EPSG', this._targetEpsg, (v) => { this._targetEpsg = v; this._syncLas14(); this._renderSummary(); }));
   }
 
+  /** The text of the source field. It is about the scan it was typed for, so another scan starts with an empty field. */
+  private _typedSource(): string {
+    return this._sourceEpsgFor === this._typedCodeScan() ? this._sourceEpsg : '';
+  }
+
+  private _typedCodeScan(): unknown {
+    return (this._cb.typedCodeScan ?? this._cb.getActiveScanId)?.() ?? null;
+  }
+
+  /** The system the source coordinates are read in, as the export passes it to the converter: in Reproject a typed code replaces the scan's own. */
+  private _source(): SourceInEffect {
+    const own = this._cb.getResolvedSourceCrs ? this._cb.getResolvedSourceCrs() : this._cb.getCloud()?.metadata?.crs;
+    return sourceInEffect(own, this._crsMode === 'reproject' ? parseEpsg(this._typedSource()) : null, true, () => this._xyDegrees()?.fit() ?? true);
+  }
+
+  /** What the active scan says of degrees; absent for a stream whose extent is not known. */
+  private _xyDegrees(): XyDegrees | undefined {
+    return (this._cb.summaryInfo ? this._cb.summaryInfo() : cloudToSummary(this._cb.getCloud()))?.xyDegrees;
+  }
+
+  /** The source line, for a scan whose own CRS reads `known`. */
+  private _sourceText(known: string): string {
+    const { epsg, replaced } = this._source();
+    return replaced === null ? `Source: ${known}.` : `Source: EPSG:${epsg} as typed, in place of ${known}.`;
+  }
+
   /** The scan's own CRS and where it came from, or null when it has no EPSG code. */
   private _knownSourceCrs(): string | null {
-    const r = this._cb.getResolvedSourceCrs ? this._cb.getResolvedSourceCrs() : this._cb.getCloud()?.metadata?.crs ?? null;
+    const r = this._source().own;
     if (!r || r.epsg == null) return null;
     const origin = 'confidence' in r ? crsOriginOf(r) : crsOriginOf(declaredCrsOrigin(r));
     return crsHorizontalPhrase(origin);
@@ -2165,11 +2270,12 @@ export class ExportPanel {
     if (this._crsMode === 'keep') return null;
     const target = epsgFieldProblem(this._targetEpsg, 'target');
     if (target || this._crsMode === 'assign') return target;
-    // The converter takes the scan's own code before the typed one.
-    const resolved = this._cb.getResolvedSourceCrs ? this._cb.getResolvedSourceCrs() : this._cb.getCloud()?.metadata?.crs;
-    return epsgFieldProblem(this._sourceEpsg, 'source') ??
-      geocentricReprojectProblem(this._sourceEpsg, this._targetEpsg) ??
-      unresolvedReprojectProblem(resolved?.epsg ?? parseEpsg(this._sourceEpsg), parseEpsg(this._targetEpsg));
+    const source = this._source();
+    const to = parseEpsg(this._targetEpsg);
+    return epsgFieldProblem(this._typedSource(), 'source') ??
+      geocentricReprojectProblem(String(source.epsg ?? ''), this._targetEpsg) ??
+      unresolvedReprojectProblem(source.epsg, to) ??
+      reprojectUnitProblem(source, to, this._xyDegrees()?.named === true);
   }
 
   private _field(label: string, value: string, onInput: (v: string) => void): HTMLElement {
@@ -2183,7 +2289,13 @@ export class ExportPanel {
     return wrap;
   }
 
+  /** The outcome of an export or a check is about one scan: with another in view, the idle line stands. */
+  private _dropOtherScanStatus(): void {
+    if (!this._busy && this._statusOf !== this._typedCodeScan()) this._setStatus(STATUS_IDLE);
+  }
+
   private _setStatus(text: string, level: 'info' | 'warn' | 'error' = 'info'): void {
+    this._statusOf = this._typedCodeScan();
     this._status.textContent = text;
     this._status.className = `olv-export-status is-${level}`;
     // The warning list and the refusal belong to one outcome; a new status replaces them.
@@ -2334,7 +2446,7 @@ export class ExportPanel {
     // passed produced exactly the file that gate exists to refuse.
     const format = this._format;
     const crsMode = this._crsMode;
-    const sourceEpsg = parseEpsg(this._sourceEpsg);
+    const sourceEpsg = crsMode === 'reproject' ? parseEpsg(this._typedSource()) : null;
     const includeClass = this._includeClass;
     // A tick given for another request is cleared before it is read.
     const now = this._lossNow();
@@ -2463,6 +2575,8 @@ export class ExportPanel {
         crsMode,
         targetEpsg: target,
         sourceEpsg,
+        // The field is an override: a code typed over the scan's own takes its place.
+        sourceEpsgReplaces: true,
         // Resolved source CRS (override applied) is authoritative — the file's
         // declared metadata.crs is provenance only, so a rejected/local override
         // never tags or reprojects the output (blocker #2D). undefined when the
@@ -2599,11 +2713,29 @@ function streamCropSummary(mode: 'keep-inside' | 'keep-outside' | null, format: 
   return [`Format: ${format}`, 'Every point inside the clip box, counted as it is read from the file', 'Point basis: full file, clipped'];
 }
 
-/** The note shown in place of the CRS step for a scan with no CRS. */
-export function crsLocalNoteText(rotateYUp: boolean, localFrameName: string | null = null, recordsNotRead = false): string {
-  const lead = localFrameName
+const isGeocentric = (crs: SourceCrs): boolean => ('kind' in crs ? crs.kind === 'geocentric' : crs.geocentric === true);
+
+/** What is true of a CRS that is neither projected nor geographic; null for a scan with no CRS record. */
+function otherCrsLead(crs: SourceCrs | null): string | null {
+  if (crs && isGeocentric(crs)) {
+    const named = crs.epsg != null || ownName(crs) !== null ? `, ${crs.name},` : '';
+    return `The CRS of this scan${named} is geocentric: X, Y and Z are measured from the Earth's centre.`;
+  }
+  const system = uncodedSystem(crs);
+  if (typeof system === 'object') return `The file records ${system.name.startsWith('unnamed') ? 'an' : 'the'} ${system.name}, with no tie to the Earth.`;
+  switch (system) {
+    case 'set-local': return 'This scan is set to local coordinates in the Inspector.';
+    case 'set-unusable': return `The CRS set in the Inspector cannot be used: ${crs?.name}.`;
+    case 'not-identified': return 'The file has a CRS record, and no horizontal CRS could be identified in it.';
+    default: return null;
+  }
+}
+
+/** The note shown in place of the CRS step for a scan whose CRS is neither projected nor geographic. `crs`: its record, which says more than `localFrameName`. */
+export function crsLocalNoteText(rotateYUp: boolean, localFrameName: string | null = null, recordsNotRead = false, crs: SourceCrs | null = null): string {
+  const lead = otherCrsLead(crs) ?? (localFrameName && !crs
     ? `The file records the local frame ${localFrameName}, with no tie to the Earth.`
-    : recordsNotRead ? 'No CRS was found in the header records that could be read.' : 'No CRS recorded in the file.';
+    : recordsNotRead ? 'No CRS was found in the header records that could be read.' : 'No CRS recorded in the file.');
   return rotateYUp
     ? `${lead} The Y-up model is rotated to Z-up as requested below; the file and the report record the rotation.`
     : `${lead} The export applies no shift and no reprojection.`;

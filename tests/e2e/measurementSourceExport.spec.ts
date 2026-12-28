@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { showWorkspaceMode, waitForLoadIdle } from './helpers';
+import { measurementDownload, showWorkspaceMode, waitForLoadIdle } from './helpers';
 import { dropBytes, geomFixtures } from './geomFixtures';
 import { utm13LonLat } from '../helpers/geoJsonLonLat';
 
@@ -53,7 +53,7 @@ async function exportFile(page: Page, label: 'GeoJSON' | 'CSV'): Promise<{ name:
   const head = panel.locator('.olv-export-products-head');
   if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
   const btn = panel.locator('.olv-export-product-actions button', { hasText: new RegExp(`^${label}$`) });
-  const wait = page.waitForEvent('download');
+  const wait = measurementDownload(page);
   await btn.click();
   const d = await wait;
   return { name: d.suggestedFilename(), text: readFileSync((await d.path())!, 'utf8') };

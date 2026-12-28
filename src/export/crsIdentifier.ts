@@ -33,11 +33,21 @@ export function epsgFromCrsLabel(label: string | null | undefined): number | nul
 }
 
 /**
- * An OGC URN (`urn:ogc:def:crs:EPSG::26913`) for a CRS label, or null when no
- * code can be recovered. Callers that must emit something may fall back to the
- * raw label; callers writing a machine-read CRS member should omit it instead.
+ * The EPSG code of a named CRS: `epsg`, the code its resolver gave, else the
+ * one the label names. The name of a system set in the Inspector carries no
+ * code. Null without a label: a frame with no CRS has no code to state.
  */
-export function crsUrn(label: string | null | undefined): string | null {
-  const code = epsgFromCrsLabel(label);
+export function crsEpsg(label: string | null | undefined, epsg: number | null | undefined): number | null {
+  return label ? epsg ?? epsgFromCrsLabel(label) : null;
+}
+
+/**
+ * An OGC URN (`urn:ogc:def:crs:EPSG::26913`) for a named CRS and its code (see
+ * {@link crsEpsg}), or null when it has none. Callers that must emit something
+ * may fall back to the raw label; callers writing a machine-read CRS member
+ * should omit it instead.
+ */
+export function crsUrn(label: string | null | undefined, epsg?: number | null): string | null {
+  const code = crsEpsg(label, epsg);
   return code === null ? null : `urn:ogc:def:crs:EPSG::${code}`;
 }

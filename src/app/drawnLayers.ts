@@ -39,6 +39,8 @@ export interface DrawnLayers {
    * `empty` is true when no scan of any kind is open.
    */
   follow(layers: readonly DrawnLayer[], stream: SessionLayerRecord | null, empty: boolean): MovedLayer[];
+  /** The record of a layer or a stream met since a scan was first open, by its id, and the origin it was last drawn from. */
+  at(recordId: string): { readonly record: SessionLayerRecord; readonly origin: Vec3 } | undefined;
 }
 
 export function createDrawnLayers(): DrawnLayers {
@@ -48,6 +50,7 @@ export function createDrawnLayers(): DrawnLayers {
   const last = new Map<string, { readonly record: SessionLayerRecord; readonly origin: Vec3 }>();
 
   return {
+    at: (recordId) => last.get(recordId),
     follow(layers, streamed, empty) {
       if (empty) last.clear();
       // The fingerprint of a stream arrives after the stream.

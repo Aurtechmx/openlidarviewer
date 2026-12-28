@@ -155,7 +155,7 @@ export async function openSlicedLas(
     // bounded sub-ranges of at most MAX_BATCH_SOURCE_BYTES; the returned `count`
     // points are unchanged, and nothing beyond the returned batch is materialised.
     const raw = allocRawPoints(count, hasGps, hasColor, ctx.extended, {
-      pointSemantics: options.pointSemantics,
+      pointSemantics: options.pointSemantics, validity: ctx.validity,
     });
     const maxPerRead = maxPointsForRecordLength(recordLength, MAX_BATCH_SOURCE_BYTES);
     for (let done = 0; done < count; done += maxPerRead) {

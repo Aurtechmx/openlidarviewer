@@ -72,6 +72,14 @@ describe('FeatureExtractionService — extraction', () => {
 });
 
 describe('FeatureExtractionService — unit honesty', () => {
+  it('gives the side of the cells the area counts, in metres only when the unit is KNOWN', () => {
+    const inFeet = extractBuildingCandidates(block(), { ...GRID, cellSizeSource: 2 }, FOOT)[0];
+    expect(inFeet.cellSizeSource).toBe(2);
+    expect(inFeet.cellSizeM).toBeCloseTo(0.6096, 12);
+    expect(inFeet.areaSource).toBe(inFeet.cellCount * 4);
+    expect(extractBuildingCandidates(block(), GRID, unknownUnit())[0].cellSizeM).toBeNull();
+  });
+
   it('an UNKNOWN unit yields no metric claim at all, never a metres guess', () => {
     const b = extractBuildingCandidates(block(), GRID, unknownUnit())[0];
     expect(b.areaSource).toBeGreaterThan(0); // the source measure still stands
@@ -196,6 +204,8 @@ describe('FeatureExtractionService — the traced ring', () => {
         ring: c.ring,
         areaSource: c.areaSource,
         areaM2: c.areaM2,
+        cellSizeSource: c.cellSizeSource,
+        cellSizeM: c.cellSizeM,
         centroidX: c.centroid[0],
         centroidY: c.centroid[1],
         id: c.id,

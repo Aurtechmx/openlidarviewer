@@ -336,6 +336,8 @@ export interface DemReadmeOptions {
    * source states. Omitted or null prints no line.
    */
   readonly prjWithheld?: string | null;
+  /** True when the .prj files hold the source's own WKT. Default false. */
+  readonly prjFromSource?: boolean;
   /**
    * True when the GeoTIFFs carry no CRS key but each raster's .prj holds the
    * CRS: a GIS reading the GeoTIFF alone finds none. Default false.
@@ -648,6 +650,8 @@ export function buildDemReadme(opts: DemReadmeOptions): string {
     return { measured, interp, total };
   })();
   const pct = (n: number): string => (cov.total ? `${Math.round((100 * n) / cov.total)}%` : '—');
+  // The rasters hold a code whose unit is not the one the source states.
+  const unitConflict = opts.placed === false || opts.unstoredEpsg ? null : p.crsOrigin.unitConflict ?? opts.prjWithheld;
   // Horizontal cell/bounds unit: degrees for a geographic frame, else the
   // resolved projected linear unit (m, or ft on a foot CRS) — the grid's
   // cellSizeM is stored in SOURCE units, so a foot CRS must read "ft" not "m".
@@ -755,8 +759,8 @@ export function buildDemReadme(opts: DemReadmeOptions): string {
         : opts.sourceCoordinates
           ? ['  Frame          scan source coordinates; no CRS resolved; rasters carry no CRS']
           : []),
-    ...(opts.prjWithheld
-      ? labelledReadmeLines('.prj', `Not written. ${opts.prjWithheld} The GeoTIFFs record the code alone, and GIS software reads their coordinates in the unit of the code. Confirm the unit of the source before use.`)
+    ...(unitConflict
+      ? labelledReadmeLines(opts.prjWithheld ? '.prj' : 'GeoTIFF CRS', `${opts.prjWithheld ? 'Not written. ' : ''}${unitConflict} The GeoTIFFs record the code alone, and GIS software reads their coordinates in the unit of the code. ${opts.prjFromSource ? 'The .prj files state the unit of the source.' : 'Confirm the unit of the source before use.'}`)
       : []),
     // GDAL's GeoTIFF driver does not read a .prj beside a .tif, and the
     // evidence raster has no .prj of its own: the CHM's holds the horizontal CRS.
@@ -1202,6 +1206,7 @@ export function assembleDemPackage(
     verticalGeoKeys,
     unstoredEpsg: unstorableEpsg ? { epsg, inPrj: horizontalWkt != null || !!options.wkt } : null,
     prjWithheld: fromCode.conflict,
+    prjFromSource: options.wkt != null,
     crsInPrjOnly: placed && !isGeoTiffEpsgCode(epsg) && horizontalWkt != null,
     noData: packageNoData,
     surfaceDigestInput: {

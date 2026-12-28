@@ -18,6 +18,7 @@
  */
 import proj4 from 'proj4';
 import { epsgToProj4 } from '../../convert/epsg';
+import { utmPlaceFailure } from '../../geo/UtmConverter';
 import { polarOrKrovakDefinition } from './polarKrovakWkt';
 import { isSouthWestCode, wktGridAxes } from './wktGridAxes';
 
@@ -57,6 +58,41 @@ export function trueNorthFromGridDeg(
 }
 
 /**
+ * Why no angle is given for a point the projection has one at. `unit`: the unit
+ * the file states and its EPSG code contradict each other. `zone`: the point
+ * cannot be in the UTM zone of the CRS.
+ */
+export type TrueNorthGap = 'unit' | 'zone';
+
+/** True north on a map sheet. */
+export interface SheetTrueNorth {
+  /** The angle from grid north, clockwise positive; NaN with a `gap`. */
+  readonly convergenceDeg: number;
+  /** Why no angle is given. */
+  readonly gap?: TrueNorthGap;
+}
+
+/**
+ * True north at a point of a scan, as its bearings, the compass and the sheets
+ * state it: {@link trueNorthFromGridDeg}, or why none is given. `unitConflict`
+ * is what `ownCodeUnitConflict` says of the scan's CRS record.
+ */
+export function trueNorthAt(
+  epsg: number | null | undefined, x: number, y: number, wkt?: string | null, unitConflict?: string | null,
+): number | TrueNorthGap | null {
+  if (unitConflict) return 'unit';
+  return isOutsideZone(converterFor(epsg, wkt), x, y) ? 'zone' : trueNorthFromGridDeg(epsg, x, y, wkt);
+}
+
+/** Whether the projection is a UTM zone and the point cannot be in it. */
+function isOutsideZone(conv: Converter | null, x: number, y: number): boolean {
+  if (conv?.utmZone === undefined || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+  let place = [Number.NaN, Number.NaN];
+  try { place = conv.inverse([x, y]); } catch { /* a point that does not convert is in no zone */ }
+  return utmPlaceFailure(x, y, conv.utmZone, { lon: place[0]!, lat: place[1]! }) !== null;
+}
+
+/**
  * Whether OLV can work the projection of `epsg` (or, without a definition for
  * it, of `wkt`). A geographic CRS has none.
  */
@@ -78,6 +114,8 @@ interface Converter {
   inverse(p: [number, number]): number[];
   /** Set on a converter read from WKT: how far, in CRS units, a point may move on inverse then forward. */
   readonly roundTripTolerance?: number;
+  /** The UTM zone, when the projection is one in metres. */
+  readonly utmZone?: number;
 }
 
 /**
@@ -142,7 +180,13 @@ function converterFromDef(def: string): Converter | null {
   // Longitude and latitude on the projection's own datum: the same datum
   // parameters on both sides, so no shift to WGS 84 moves the meridian.
   const datum = def.match(/\+(?:datum|ellps|towgs84|nadgrids|a|b|rf|R)=\S+/g) ?? [];
-  try { return proj4(`+proj=longlat ${datum.join(' ')} +no_defs`, def); } catch { return null; }
+  const zone = /^\+proj=utm .*\+zone=(\d+)/.exec(def)?.[1];
+  try {
+    const conv = proj4(`+proj=longlat ${datum.join(' ')} +no_defs`, def);
+    return zone ? { forward: (p) => conv.forward(p), inverse: (p) => conv.inverse(p), utmZone: Number(zone) } : conv;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -162,13 +206,24 @@ interface WktProjection {
   readonly projName?: string;
   readonly names?: readonly string[];
   readonly to_meter?: number;
-  /** Latitude of origin, radians. */
+  /** Latitude of origin and central meridian, radians. */
   readonly lat0?: number;
+  readonly long0?: number;
+  /** Scale at the central meridian, and false easting in metres. */
+  readonly k0?: number;
+  readonly x0?: number;
   forward(p: { x: number; y: number }): { x: number; y: number } | null | undefined;
   inverse(p: { x: number; y: number }): { x: number; y: number } | null | undefined;
 }
 
 const DEG = Math.PI / 180;
+
+/** The UTM zone whose parameters a transverse Mercator in metres has, or undefined. */
+function utmZoneOf(p: WktProjection): number | undefined {
+  const zone = ((p.long0 ?? Number.NaN) / DEG + 183) / 6;
+  const isUtm = (p.names ?? []).includes('tmerc') && (p.to_meter ?? 1) === 1 && p.k0 === 0.9996 && p.x0 === 500000 && p.lat0 === 0;
+  return isUtm && Math.abs(zone - Math.round(zone)) < 1e-6 ? Math.round(zone) : undefined;
+}
 
 /** `southWest` when the EPSG code beside the WKT names a grid whose axes point south and west. */
 function converterFromWkt(wkt: string, southWest: boolean): Converter | null {
@@ -207,6 +262,7 @@ function converterFromWkt(wkt: string, southWest: boolean): Converter | null {
       return r ? [r.x / k, r.y / k] : [NaN, NaN];
     },
     roundTripTolerance: 0.01,
+    utmZone: utmZoneOf(p),
   };
 }
 

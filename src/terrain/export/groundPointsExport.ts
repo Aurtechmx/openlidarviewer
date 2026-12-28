@@ -12,7 +12,10 @@
  */
 import { decodeContext, normalizeClassificationFlagsByte } from '../../io/lasDecodeShared';
 import type { LasHeader } from '../../io/lasHeader';
+import { withoutBaseCode } from '../../convert/baseCode';
+import { ownCodeUnitConflict } from '../../convert/epsgUnitConflict';
 import { isGeocentricEpsg, type CrsInfo } from '../../io/crs';
+import type { ResolvedCrs } from '../../geo/CoordinateTypes';
 import { GEOCENTRIC_ADVICE, GEOCENTRIC_REASON, mercatorGridOfCrs } from '../../geo/CrsValidation';
 import { readLasFileHeader, walkLasRecords, type LasRecordPart } from '../../io/lasRecordWalk';
 import { buildZip } from '../../convert/zipStore';
@@ -139,6 +142,19 @@ export function groundCrsRefusal(crs: CrsInfo): string | null {
   return null;
 }
 
+/** A horizontal system as the files name it: its EPSG code, else its name. */
+const systemName = (crs: Pick<CrsInfo, 'epsg' | 'name'>): string => (crs.epsg !== undefined ? `EPSG:${crs.epsg}` : crs.name);
+
+/**
+ * That the scan is set to another system in the Inspector than the one its file
+ * holds, as a sentence, or null. The selection and the files use the file's.
+ */
+export function otherSystemNote(file: CrsInfo, inEffect: ResolvedCrs): string | null {
+  const own = withoutBaseCode(file);
+  if (inEffect.source !== 'user-override' || (inEffect.epsg !== undefined && inEffect.epsg === own.epsg)) return null;
+  return `This export uses the system of the file, ${systemName(own)}, not ${systemName(inEffect)}, which is set for the scan in the Inspector.`;
+}
+
 /** Why a file cannot give a ground selection, as a sentence for the user. */
 export class GroundSelectionRefusal extends Error {
   constructor(message: string) {
@@ -187,7 +203,7 @@ export async function selectGroundPoints(req: GroundSelectionRequest): Promise<G
 
   // Pass 1: counts, the eligible extent, and the header checks.
   const { header } = await readLasFileHeader(req.file);
-  const crs = header.crs;
+  const crs = header.crs && withoutBaseCode(header.crs);
   if (!crs) throw new GroundSelectionRefusal('The file names no coordinate reference system, so a grid spacing has no known unit.');
   const crsRefusal = groundCrsRefusal(crs);
   if (crsRefusal !== null) throw new GroundSelectionRefusal(crsRefusal);
@@ -280,6 +296,8 @@ export interface GroundPointsOutputInput {
   readonly sourceSha256: string | null;
   readonly sourceSha256Note?: string;
   readonly footprint?: Footprint;
+  /** {@link otherSystemNote}, listed among the limitations. */
+  readonly crsNote?: string | null;
   readonly createdAt: string;
   readonly software: { readonly app: string; readonly version: string; readonly commit: string };
   /** Attribution and redistribution terms, when the author supplies them. */
@@ -365,7 +383,7 @@ export async function buildGroundPointsOutput(o: GroundPointsOutputInput): Promi
       offset: [...h.offset],
     },
     coordinateReference: {
-      horizontal: s.crs.epsg !== undefined ? `EPSG:${s.crs.epsg}` : s.crs.name,
+      horizontal: systemName(s.crs),
       horizontalName: s.crs.name,
       ...(s.crs.epsg === undefined && s.crs.wkt ? { horizontalWkt: s.crs.wkt } : {}),
       horizontalUnit: unit,
@@ -403,6 +421,8 @@ export async function buildGroundPointsOutput(o: GroundPointsOutputInput): Promi
     limitations: [
       'Each row is one observed return. An empty cell holds no selected return; a surface interpolated across empty cells adds an assumption.',
       'Ground classification is taken from the source file as recorded and was not checked here.',
+      ...(o.crsNote ? [o.crsNote] : []),
+      ...((conflict) => (conflict ? [conflict] : []))(ownCodeUnitConflict(s.crs)),
       ...(grid === null ? [] : [`${grid} grid units are not ground metres, so the cell size is in source units and is not a ground distance.`]),
       ...(s.crs.verticalDatum === undefined && s.crs.verticalEpsg === undefined ? ['The vertical datum is not recorded in the source file.'] : []),
     ],

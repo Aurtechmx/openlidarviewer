@@ -25,7 +25,7 @@
  * from the central meridian (3.0 m at 27 E, 79.6 N in zone 33).
  *
  * Validation: tests/utmKrugerAccuracy.test.ts compares both directions with
- * proj4's utm over the whole accepted easting range (100 000 to 900 000 m)
+ * proj4's utm over the whole accepted easting range (-500 000 to 1 500 000 m)
  * and the UTM latitudes, to under 1 mm; the unit tests also pin values from
  * the NOAA NGS coordinate-conversion tool for half a dozen locations.
  *
@@ -69,62 +69,92 @@ const FALSE_EASTING = 500000;
 const FALSE_NORTHING_SOUTH = 10000000;
 
 /**
- * The UTM grid's valid coordinate range, metres. A zone spans 6° of longitude
- * (about 667 km at the equator) about a false easting of 500 000, so real
- * eastings sit inside 100 000–900 000; northings run pole to pole once the
- * southern false northing is applied.
+ * Where a grid coordinate under a UTM code can be, metres. A zone is 6° of
+ * longitude wide, about 667 km at the equator, but whole countries keep their
+ * data in one zone past its edges: Italy in zone 32N reaches easting
+ * 1,309,760, Ecuador in zone 17S 1,124,061, and Norway in zone 33N runs from
+ * -33,184 to 1,097,470. The range is 1,000 km either side of the central
+ * meridian, over which the series stays within 1 mm of proj4.
  */
-const MIN_EASTING = 100000;
-const MAX_EASTING = 900000;
-// Northings get a ~100 km overlap either side of the nominal span. A survey
-// straddling the equator keeps ONE zone/hemisphere code for the whole tile, so
-// a southern (327xx) northing legitimately passes 10 000 000 and a northern
-// (326xx) one goes negative. Hard bounds at 0 and 10 000 000 refused real data
-// from Ecuador, Colombia, Kenya and Indonesia.
-const NORTHING_OVERLAP = 100000;
+const MIN_EASTING = -500000;
+const MAX_EASTING = 1500000;
+/**
+ * A country on the equator keeps one hemisphere's code as well: Kenya in zone
+ * 37N has northings down to -520,000, and in zone 37S up to 10,553,000.
+ */
+const NORTHING_OVERLAP = 1000000;
 const MIN_NORTHING = -NORTHING_OVERLAP;
 const MAX_NORTHING = 10000000 + NORTHING_OVERLAP;
+/**
+ * Two coordinates both this close to 0 are a site grid or degrees, metres.
+ * Kisumu in Kenya, kept in zone 37N, is at easting 27,950 and northing -11,328.
+ */
+const NEAR_ZERO = 20000;
+/**
+ * Farthest a place is taken to be from the central meridian of its zone,
+ * degrees. Greenland keeps its data in zone 24N out to 34° from the meridian;
+ * beyond 90° the grid runs over the pole to the other side of the Earth.
+ */
+const MAX_FROM_MERIDIAN = 45;
 
 /**
- * Refuse a grid coordinate the converter cannot honestly interpret.
+ * Refuse a grid coordinate that cannot be a place in its UTM zone. `place` is
+ * what it converts to.
  *
  * The series maths returns a confident lat/lon for ANY pair of numbers: easting
- * 5 000 000 in zone 12N used to resolve to lat 27.677 / lon -66.801 — a point in
- * the Atlantic — with `ok: true`, and the KML export wrote a placemark there.
- * `out-of-bounds` has been in the {@link ConversionFailure} contract since the
- * interface was written and nothing had ever emitted it.
+ * 5 000 000 in zone 12N resolves to a point in the Atlantic, and the KML export
+ * wrote a placemark there.
  *
  * This catches GROSS implausibility: garbage, a unit confusion (feet read as
- * metres), or geographic degrees handed in as projected metres — the shape a
- * lat/lon cloud takes when its CRS is overridden to a UTM code. It cannot catch
- * an adjacent-zone mislabel, because an easting valid in one zone is valid in
- * every zone: a true zone-12 point at easting 500 000 labelled zone 13 stays in
- * range and still resolves about 500 km east. Detecting that needs a second
- * signal — a catalog EPSG, or a declared geographic bounding box — rather than
- * a range test, and none is available on a plain LAS.
+ * metres), a site grid near 0,0, or geographic degrees handed in as projected
+ * metres, as in a lat/lon cloud whose CRS is overridden to a UTM code. It
+ * cannot catch an adjacent-zone mislabel, because an easting valid in one zone
+ * is valid in every zone: a true zone-12 point at easting 500 000 labelled zone
+ * 13 stays in range and still resolves about 500 km east. Detecting that needs
+ * a second signal, such as a catalog EPSG or a declared geographic bounding box,
+ * and a plain LAS has none.
  */
-function utmRangeFailure(easting: number, northing: number): ConversionFailure | null {
-  if (easting < MIN_EASTING || easting > MAX_EASTING) {
-    return {
-      ok: false,
-      code: 'out-of-bounds',
-      reason:
-        `Easting ${easting} is outside the UTM grid range ` +
-        `(${MIN_EASTING}–${MAX_EASTING} m), so this scan's coordinates don't ` +
-        `match the declared UTM zone.`,
-    };
+export function utmPlaceFailure(
+  easting: number,
+  northing: number,
+  zone: number,
+  place: { readonly lon: number; readonly lat: number },
+): ConversionFailure | null {
+  const shown = (metres: number): number => Math.round(metres * 1000) / 1000;
+  const outside = (what: string, why: string): ConversionFailure => ({
+    ok: false,
+    code: 'out-of-bounds',
+    reason: `${what} is outside the UTM grid range${why}, so these coordinates don't match the declared UTM zone.`,
+  });
+  if (!(easting >= MIN_EASTING && easting <= MAX_EASTING)) {
+    return outside(`Easting ${shown(easting)}`, ` (${MIN_EASTING} to ${MAX_EASTING} m)`);
   }
-  if (northing < MIN_NORTHING || northing > MAX_NORTHING) {
-    return {
-      ok: false,
-      code: 'out-of-bounds',
-      reason:
-        `Northing ${northing} is outside the UTM grid range ` +
-        `(${MIN_NORTHING}–${MAX_NORTHING} m), so this scan's coordinates don't ` +
-        `match the declared UTM zone.`,
-    };
+  if (!(northing >= MIN_NORTHING && northing <= MAX_NORTHING)) {
+    return outside(`Northing ${shown(northing)}`, ` (${MIN_NORTHING} to ${MAX_NORTHING} m)`);
+  }
+  const both = `Easting ${shown(easting)}, northing ${shown(northing)}`;
+  if (Math.abs(easting) < NEAR_ZERO && Math.abs(northing) < NEAR_ZERO) {
+    return outside(both, `: both are within ${NEAR_ZERO / 1000} km of 0, as in a site grid or in degrees`);
+  }
+  if (!(place.lat >= UTM_MIN_LAT && place.lat <= UTM_MAX_LAT)) {
+    return outside(both, `: it converts to latitude ${place.lat.toFixed(4)}, and UTM covers ${-UTM_MIN_LAT}° S to ${UTM_MAX_LAT}° N`);
+  }
+  const from = ((place.lon - (zone * 6 - 183) + 540) % 360 + 360) % 360 - 180;
+  if (!(Math.abs(from) <= MAX_FROM_MERIDIAN)) {
+    return outside(both, `: it converts to longitude ${place.lon.toFixed(2)}, latitude ${place.lat.toFixed(2)}, too far from the zone`);
   }
   return null;
+}
+
+/**
+ * The place in an extent nearest the middle of a zone, 45 degrees from the
+ * equator. It decides for the extent: a stray point, such as a row of zeros,
+ * widens an extent without moving this place out of the zone.
+ */
+export function placeNearestZoneMiddle(
+  extent: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number },
+): readonly [number, number] {
+  return [Math.min(Math.max(500_000, extent.minX), extent.maxX), Math.min(Math.max(5_000_000, extent.minY), extent.maxY)];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -289,10 +319,9 @@ function utmToGeographic(
   const tauPrime = Math.sin(xiPrime) / Math.hypot(sinhEta, cosXi);
   const lambda = Math.atan2(sinhEta, cosXi);
   const phi = Math.atan(geodeticTan(tauPrime));
-  return {
-    lat: (phi * 180) / Math.PI,
-    lon: ((centralMeridianRad(zone) + lambda) * 180) / Math.PI,
-  };
+  const lon = ((centralMeridianRad(zone) + lambda) * 180) / Math.PI;
+  // Zones 1 and 60 reach across 180 degrees.
+  return { lat: (phi * 180) / Math.PI, lon: lon > 180 ? lon - 360 : lon < -180 ? lon + 360 : lon };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -413,17 +442,17 @@ export const utmConverter: CoordinateConverter = {
     if (isSupportedUtm(from) && isWgs84LatLon(to)) {
       const fromEpsg = decodeUtmEpsg(from.epsg as number);
       if (!fromEpsg) return unsupportedPairFailure(from, to);
-      // Same gate as `toGeographic` — this is the path the Inspector reads, so
-      // leaving it open would still surface a confident lat/lon for a
-      // coordinate the converter cannot interpret.
-      const range = utmRangeFailure(point.x, point.y);
-      if (range) return range;
       const { lat, lon } = utmToGeographic(
         point.x,
         point.y,
         fromEpsg.zone,
         fromEpsg.hemisphere,
       );
+      // Same gate as `toGeographic`. The Inspector reads this path, and without
+      // the gate it would show a lat/lon for a coordinate the converter cannot
+      // interpret.
+      const failure = utmPlaceFailure(point.x, point.y, fromEpsg.zone, { lon, lat });
+      if (failure) return failure;
       return {
         ok: true,
         value: { x: lon, y: lat, z: point.z },
@@ -470,14 +499,14 @@ export const utmConverter: CoordinateConverter = {
         reason: `EPSG:${from.epsg} is not a supported UTM zone.`,
       };
     }
-    const range = utmRangeFailure(point.x, point.y);
-    if (range) return range;
     const { lat, lon } = utmToGeographic(
       point.x,
       point.y,
       epsgInfo.zone,
       epsgInfo.hemisphere,
     );
+    const failure = utmPlaceFailure(point.x, point.y, epsgInfo.zone, { lon, lat });
+    if (failure) return failure;
     return {
       ok: true,
       value: { lat, lon, elevation: point.z },

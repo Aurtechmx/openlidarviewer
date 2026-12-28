@@ -27,24 +27,59 @@ export function isInAppBrowser(userAgent: string): boolean {
 export const IN_APP_DOWNLOAD_NOTICE =
   "This page is open inside another app's browser, which may not save downloads. Open it in Safari or Chrome to export.";
 
+/** The app's message line: the text it shows or showed last, whether it is on screen, and whether it waits behind another card. */
+export interface MessageLine {
+  readonly text: string;
+  readonly visible: boolean;
+  readonly waiting?: boolean;
+}
+
+/** How often the notice looks for a message in its place, and for how many looks at one on screen. */
+const CHECK_MS = 1500;
+const CHECKS = 20;
+/** How often the notice looks for its turn while it waits behind another card. */
+const TURN_CHECK_MS = 250;
+
 /**
  * Returns a function to call on each download. The first call in an in-app
- * browser passes the notice to `show`. When `stillShown` reports, a moment
- * later, that another message has replaced it, the next download shows it
- * again; once it has stayed on screen, later calls do nothing.
+ * browser passes the notice to `show`, or, when a message is on screen or waits
+ * for its turn on the line, once that message has gone. A message that takes
+ * its place, as the one of the export does, is left to be read; the notice is
+ * shown again after it. When other messages are on screen for half a minute,
+ * the next download starts again. Once the notice has stayed on screen from one
+ * look to the next, later calls do nothing.
  */
 export function inAppDownloadNotice(
   userAgent: () => string,
   show: (message: string) => void,
-  stillShown?: () => boolean,
-  later: (fn: () => void) => void = (fn) => { setTimeout(fn, 1500); },
+  line?: () => MessageLine | null,
+  later: (fn: () => void, ms: number) => void = (fn, ms) => { setTimeout(fn, ms); },
 ): () => void {
   let done = false;
   return () => {
     if (done) return;
     done = true;
     if (!isInAppBrowser(userAgent())) return;
-    show(IN_APP_DOWNLOAD_NOTICE);
-    if (stillShown) later(() => { if (!stillShown()) done = false; });
+    const held = line?.();
+    if (!held?.visible && !held?.waiting) show(IN_APP_DOWNLOAD_NOTICE);
+    if (!line) return;
+    let left = CHECKS;
+    const check = (): void => {
+      const now = line();
+      if (!now) return;
+      if (now.text === IN_APP_DOWNLOAD_NOTICE) {
+        if (!now.waiting) return;
+      } else if (now.visible) {
+        if (--left <= 0) { done = false; return; }
+      } else if (!now.waiting) show(IN_APP_DOWNLOAD_NOTICE);
+      next();
+    };
+    // The time to the next look starts when the notice has its turn on screen.
+    const next = (ms = CHECK_MS): void => {
+      const now = line();
+      if (now?.waiting && now.text === IN_APP_DOWNLOAD_NOTICE) later(() => next(CHECK_MS - TURN_CHECK_MS), TURN_CHECK_MS);
+      else later(check, ms);
+    };
+    next();
   };
 }

@@ -23,14 +23,14 @@ from the tree and fails when a cell drifts.
 |---|---|---:|---|
 | Core numerics | `src/process`, `src/numeric.ts`, `src/units` | ~4.6k | Compensated sums, Welford, unit types. No dependencies. |
 | Model | `src/model` | ~5.7k | `PointCloud`, layer model. Plain data. |
-| Geo | `src/geo` | ~9.2k | CRS math, `ProjectSpatialFrame`, transforms. |
+| Geo | `src/geo` | ~9.3k | CRS math, `ProjectSpatialFrame`, transforms. |
 | Science domain | `src/terrain`, `src/validation`, `src/analysis`, `src/science` | ~70k | Ground filtering, DTM, contours, derivatives, hold-out RMSE, evidence model. UI-free by lint. |
 | I/O | `src/io` | ~72k | Format loaders (LAS/LAZ/PLY/PCD/PTX/E57/…), COPC + EPT streaming sources, range transports, session. |
-| Render | `src/render` | ~100k | three.js/WebGPU scene, streaming scheduler, measurement tools, colour modes. |
-| Export / report | `src/export`, `src/report`, `src/convert` | ~35k | Studio exporters, PDF/report builders, batch conversion. |
-| Application services | `src/app` | ~61k | Composition root and the services that own shared state. |
-| UI | `src/ui` | ~66k | Panels, Inspector, Studio surfaces, onboarding. |
-| Shell | `src/main.ts` | 3,689 | Wiring. |
+| Render | `src/render` | ~101k | three.js/WebGPU scene, streaming scheduler, measurement tools, colour modes. |
+| Export / report | `src/export`, `src/report`, `src/convert` | ~36k | Studio exporters, PDF/report builders, batch conversion. |
+| Application services | `src/app` | ~63k | Composition root and the services that own shared state. |
+| UI | `src/ui` | ~67k | Panels, Inspector, Studio surfaces, onboarding. |
+| Shell | `src/main.ts` | 3,688 | Wiring. |
 
 ## Composition root
 
@@ -145,13 +145,13 @@ public data shapes in `src/render/viewerTypes.ts`.
   `applyPolygonReclassify`) is extracted and tested. What remains on the
   Viewer is a thin GPU-upload wrapper.
 
-`src/main.ts` (3,689): `buildActionRegistry` is a thin assembler in `src/app/actionDefinitions.ts` over
+`src/main.ts` (3,688): `buildActionRegistry` is a thin assembler in `src/app/actionDefinitions.ts` over
 seven contributors in `src/app/actions/` (camera, view, tools, analysis, export,
 workflow, help), each taking only the collaborators its actions use; the shell
 builds the registry on the first palette, sheet or Dataset Story use from a lazy
 chunk. No block with a Node-test payoff is listed for the shell.
 
-`src/render/Viewer.ts` (5,431): its largest block is the constructor. Spans are
+`src/render/Viewer.ts` (5,427): its largest block is the constructor. Spans are
 read from the TypeScript symbol graph.
 
 | Block | Lines |

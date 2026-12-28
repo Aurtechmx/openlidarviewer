@@ -185,9 +185,10 @@ function fieldNames(prototype: readonly E57Field[]): { bare: Set<string>; local:
  *
  * The attribute decisions mirror `loadE57` field for field: colour, intensity
  * and classification resolve by BARE prototype name, normals by LOCAL name
- * (they ride the `nor:` surface-normals extension), and an attribute counts
- * only when EVERY mergeable scan provides it. A divergence here would size the
- * estimate for arrays the merge never allocates, or miss ones it does.
+ * (they ride the `nor:` surface-normals extension). Colour, intensity and
+ * classification count when ANY mergeable scan provides them, normals only when
+ * EVERY one does. A divergence here would size the estimate for arrays the
+ * merge never allocates, or miss ones it does.
  */
 export function summariseE57Scans(
   scans: readonly E57Scan[],
@@ -218,16 +219,15 @@ export function summariseE57Scans(
     }
   }
 
-  const everyBare = (field: string): boolean =>
-    mergeable.length > 0 && mergeable.every((n) => n.bare.has(field));
-  const everyLocal = (field: string): boolean =>
-    mergeable.length > 0 && mergeable.every((n) => n.local.has(field));
+  const anyBare = (...fields: string[]): boolean =>
+    mergeable.some((n) => fields.every((field) => n.bare.has(field)));
 
   const attributes: PointAttributes = {
-    hasColor: everyBare('colorRed') && everyBare('colorGreen') && everyBare('colorBlue'),
-    hasIntensity: everyBare('intensity'),
-    hasClassification: everyBare('classification'),
-    hasNormals: everyLocal('normalX') && everyLocal('normalY') && everyLocal('normalZ'),
+    hasColor: anyBare('colorRed', 'colorGreen', 'colorBlue'),
+    hasIntensity: anyBare('intensity'),
+    hasClassification: anyBare('classification'),
+    hasNormals:
+      mergeable.length > 0 && mergeable.every((n) => ['normalX', 'normalY', 'normalZ'].every((axis) => n.local.has(axis))),
   };
 
   return {

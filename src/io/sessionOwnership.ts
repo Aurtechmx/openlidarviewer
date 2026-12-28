@@ -23,7 +23,7 @@
 
 import type { InspectionSession, SessionLayerGroup } from './session';
 import { isPreviewRecord } from './previewRecord';
-import { frameAnchorLayerId, frameLayer, recordBase, shiftAnnotation, shiftMeasurement, type SessionLayerRecord, type SessionLayerSource, type SessionProjectFrame } from './sessionFrame';
+import { frameAnchorLayerId, frameLayer, recordBase, recordedAtZero, sameKey, shiftAnnotation, shiftMeasurement, type SessionLayerRecord, type SessionLayerSource, type SessionProjectFrame } from './sessionFrame';
 import { fingerprintKey, nameAndCount } from '../model/layerFingerprintKey';
 import { sessionContentsDiffer } from './sourceFingerprint';
 import { sourceLocalOwnership, type WorkOwnership } from '../model/workOwnership';
@@ -189,13 +189,14 @@ function originsAgree(a: Vec3 | null, b: Vec3): boolean {
 
 /**
  * Whether an open layer sits in a saved layer's frame: the same file origin,
- * vertical axis and declared EPSG, and no sampled content that differs. The
- * file name is not part of it.
+ * or a record of it at zero ({@link recordedAtZero}), the same vertical axis and
+ * declared EPSG, and no sampled content that differs. The file name is not part
+ * of it.
  */
 function sameFrame(rec: SessionLayerSource, l: LiveLayerEvidence): boolean {
   const epsg = rec.crs?.epsg;
   return !sessionContentsDiffer(rec.contentFingerprint, l.contentFingerprint)
-    && originsAgree(l.sourceOrigin, rec.sourceOrigin)
+    && (originsAgree(l.sourceOrigin, rec.sourceOrigin) || recordedAtZero(rec, l, l.fingerprint))
     && l.upAxis === rec.upAxis
     && (epsg == null || l.epsg == null || l.epsg === epsg);
 }
@@ -216,12 +217,12 @@ export function layersNeedingDigest(
 /**
  * Map each layer a session's project frame records onto the open layers.
  *
- * A saved layer is the open layer whose source fingerprint key is identical,
- * whose file origin is the same and whose vertical axis and declared EPSG
- * agree. Anything weaker is not identity: a file name is shared by unrelated
- * captures, so a key without content facts never matches. Several open layers
- * matching one record, or one open layer matched by several records, is
- * ambiguous, and its work is bound to none of them.
+ * A saved layer is the open layer whose source fingerprint key is identical
+ * ({@link sameKey}), whose file origin is the same, or recorded at zero, and
+ * whose vertical axis and declared EPSG agree. Anything weaker is not identity:
+ * a file name is shared by unrelated captures, so a key without content facts
+ * never matches. Several open layers matching one record, or one open layer
+ * matched by several records, is ambiguous, and its work is bound to none of them.
  *
  * Open copies of one file are the exception. They have the same whole-file
  * SHA-256, or the same sampled content fingerprint, so the work has one place
@@ -259,7 +260,7 @@ export function mapSessionLayers(
   const records = frame.layers.filter((r) => !isPreviewRecord(r.layerId));
   for (const rec of records) {
     candidates.set(rec.layerId, keyHasContentFacts(rec.sourceFingerprint)
-      ? live.filter((l) => l.fingerprint === rec.sourceFingerprint && sameFrame(rec, l))
+      ? live.filter((l) => sameKey(rec, l, l.fingerprint) && sameFrame(rec, l))
       : []);
   }
   // A record no key matched: the one open layer with its whole-file digest and frame.
@@ -351,16 +352,17 @@ function streamedRecordMatch(rec: SessionLayerSource, live: readonly LiveLayerEv
 /**
  * The session with each record of a streamed file that maps to an open sample
  * restated at the sample's file origin, and the work local to that record moved
- * by the difference, so its survey coordinates stay. When another record of the
- * file maps to that layer too, both are stated in the frame of that record: the
- * work of both is then read through one layer id.
+ * by the difference, so its survey coordinates stay. The same is done with a
+ * record at zero of an open layer ({@link recordedAtZero}). When another record
+ * of the file maps to that layer too, both are stated in the frame of that
+ * record: the work of both is then read through one layer id.
  */
 export function alignStreamRecords(session: InspectionSession, mapping: SessionLayerMapping, live: readonly LiveLayerEvidence[]): InspectionSession {
   const moves = new Map<string, { readonly source: Vec3; readonly project: Vec3; readonly record: SessionLayerRecord }>();
   const layers = session.projectFrame?.layers ?? [];
   const minus = (a: readonly number[], b: readonly number[]): Vec3 => [a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!];
   for (const r of layers) {
-    const m = isPreviewRecord(r.layerId) ? mapping.byId.get(r.layerId) : undefined;
+    const m = mapping.byId.get(r.layerId);
     const to = m?.kind === 'resolved' ? live.find((l) => l.layerId === m.liveId)?.sourceOrigin : null;
     if (!to || m?.kind !== 'resolved') continue;
     const twin = layers.find((l) => {
@@ -380,7 +382,7 @@ export function alignStreamRecords(session: InspectionSession, mapping: SessionL
   return {
     ...session,
     projectFrame: { ...session.projectFrame!, layers: layers.map((l) => moves.get(l.layerId)?.record ?? l) },
-    measurements: session.measurements.map((m) => { const d = moveOf(m); return d ? shiftMeasurement(m, d, 'z') : m; }),
+    measurements: session.measurements.map((m) => { const d = moveOf(m); return d ? shiftMeasurement(m, d, moves.get(m.owner!.layerId!)!.record.upAxis === 'y' ? 'y' : 'z') : m; }),
     annotations: session.annotations.map((a) => { const d = moveOf(a); return d ? shiftAnnotation(a, d) : a; }),
   };
 }

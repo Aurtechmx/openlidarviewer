@@ -26,6 +26,8 @@ import {
   E57_CONSUMED_FIELDS,
 } from '../src/io/e57/preflight';
 import { parseE57Header } from '../src/io/e57/header';
+import { loadE57 } from '../src/io/loadE57';
+import { buildE57 } from './helpers/e57Writer';
 import type { E57Scan, E57Field } from '../src/io/e57/schema';
 
 const HEAD_SLICE_BYTES = 16384;
@@ -186,12 +188,38 @@ const XYZ = ['cartesianX', 'cartesianY', 'cartesianZ'];
 const RGB = ['colorRed', 'colorGreen', 'colorBlue'];
 
 describe('summariseE57Scans', () => {
-  it('an attribute counts only when every mergeable scan carries it', () => {
+  it('colour, intensity and classes count when any merged scan carries them, normals only when all do', () => {
+    const NORMALS = ['nor:normalX', 'nor:normalY', 'nor:normalZ'];
     const pre = summariseE57Scans([
-      scan('a', 100, [...XYZ, ...RGB]),
-      scan('b', 100, XYZ),
+      scan('rich', 100, [...XYZ, ...RGB, 'intensity', 'classification', ...NORMALS]),
+      scan('bare', 100, XYZ),
+    ]);
+    expect(pre.attributes).toEqual({ hasColor: true, hasIntensity: true, hasClassification: true, hasNormals: false });
+  });
+
+  it('colour needs its three channels in one scan', () => {
+    const pre = summariseE57Scans([
+      scan('red and green', 100, [...XYZ, 'colorRed', 'colorGreen']),
+      scan('blue', 100, [...XYZ, 'colorBlue']),
     ]);
     expect(pre.attributes.hasColor).toBe(false);
+  });
+
+  it('states the channels the loader keeps for scans that differ', async () => {
+    const xyz = (from: number) =>
+      XYZ.map((name, k) => ({ name, type: 'float' as const, values: [from + k, from + k + 1, from + k + 2] }));
+    const extra = ['intensity', 'classification', ...RGB].map((name, k) => ({
+      name, type: 'integer' as const, minimum: 0, maximum: 255, values: [1 + k, 2 + k, 3 + k],
+    }));
+    const file = buildE57({ scans: [{ name: 'rich', fields: [...xyz(0), ...extra] }, { name: 'bare', fields: xyz(5) }] });
+    const cloud = await loadE57(file.slice(0));
+    expect(preflightE57(file).attributes).toEqual({
+      hasColor: cloud.colors !== undefined,
+      hasIntensity: cloud.intensity !== undefined,
+      hasClassification: cloud.classification !== undefined,
+      hasNormals: cloud.normals !== undefined,
+    });
+    expect(cloud.colors).toBeDefined();
   });
 
   it('a skipped scan cannot veto an attribute the merged scans all carry', () => {

@@ -181,6 +181,36 @@ describe('Draw clipping box: footprint, hint, and the tool after', () => {
     expect(t.state.on).toBe(true);
   });
 
+  it('a refresh of an empty list keeps the draw, as when the units are switched before the first box', async () => {
+    const t = await make({ vertical: scan });
+    t.flow.drawClippingBox();
+    t.flow.onMeasurementsChanged();
+    expect(t.log.footprint).toEqual([true]);
+    expect(t.panel.hints.at(-1)).toBe('Click one corner of the box');
+    t.complete(summary({ id: 'b1', kind: 'box' }), box('b1', [1, 1, 3.5], [5, 6, 8.2]));
+    t.btn('Isolate this box').click();
+    expect(t.log.adopted[0].box.max[2]).toBeGreaterThan(20);
+  });
+
+  it.each([['alone', false], ['beside another measurement', true]])('Undo of the drawn box, %s, keeps the draw for the box that follows', async (_where, beside) => {
+    const t = await make({ vertical: scan });
+    if (beside) t.complete(summary({ id: 'm1' }));
+    t.flow.drawClippingBox();
+    t.complete(summary({ id: 'b1', kind: 'box' }), box('b1', [1, 1, 3.5], [2, 2, 3.6]));
+    // Undo takes the second corner back: the box leaves the list and is a draft again.
+    t.state.sums = t.state.sums.filter((s) => s.id !== 'b1');
+    t.state.ms = [];
+    t.flow.onMeasurementsChanged();
+    expect(t.flow.card.shownId).toBeNull();
+    expect(t.log.footprint).toEqual([true]);
+    expect(t.panel.hints.at(-1)).toBe('Click one corner of the box');
+    t.complete(summary({ id: 'b1', kind: 'box' }), box('b1', [1, 1, 3.5], [5, 6, 8.2]));
+    t.btn('Isolate this box').click();
+    expect(t.log.adopted[0].box.min.slice(0, 2)).toEqual([1, 1]);
+    expect(t.log.adopted[0].box.max[2]).toBeGreaterThan(20);
+    expect(t.log.stops).toBe(1);
+  });
+
   it('leaving the Clip page mid-draw ends the draw, so the next box keeps its height', async () => {
     const t = await make();
     t.flow.drawClippingBox();

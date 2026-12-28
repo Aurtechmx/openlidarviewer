@@ -293,13 +293,13 @@ describe('cursor readout and point card', () => {
 });
 
 describe('KML', () => {
-  async function site(crs: ResolvedCrs): Promise<string> {
+  async function site(crs: ResolvedCrs, origin = [1201319, 8357182, 0]): Promise<string> {
     const { exportSiteKml } = await import('../src/app/kmlActions');
     const { loadKmlExport } = await import('../src/lazyChunks');
     const files: string[] = [];
     const ctx = ctxOf(crs);
     await exportSiteKml({
-      hasViewer: () => true, geo: () => ({ origin: [1201319, 8357182, 0], crsName: crs.name, name: 'site.laz' }),
+      hasViewer: () => true, geo: () => ({ origin, crsName: crs.name, name: 'site.laz' }),
       crsCurrent: () => crs, upAxis: () => 'z', annotations: () => [], viewpoints: () => [], worldUp: () => [0, 0, 1],
       measurements: () => [
         { id: 'h', kind: 'height', name: 'Mast', visible: true, points: [[0, 0, 0], [0, 0, 7]] },
@@ -321,7 +321,8 @@ describe('KML', () => {
   });
 
   it('a local survey grid reads in metres', async () => {
-    const kml = await site({ ...UTM, verticalUnitToMetres: 1 });
+    // The same place in zone 32N coordinates.
+    const kml = await site({ ...UTM, verticalUnitToMetres: 1 }, [600_503, 6_631_421, 0]);
     expect(kml).toContain('Units: m.');
     expect(kml).toContain('vertical_m=7');
   });

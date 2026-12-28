@@ -22,6 +22,9 @@ import type { GlobalPoints } from '../src/convert/globalPoints';
 import { rememberCloudFile } from '../src/io/sourceFiles';
 import { readZipDirectory, readZipEntry } from '../src/io/zipRead';
 import type { PointCloud } from '../src/model/PointCloud';
+import { decodeFull } from '../src/convert/decodeFull';
+import { CrsService, datasetIdentity } from '../src/geo/CrsService';
+import { memoryPort } from './helpers/crsTestKit';
 
 beforeEach(() => {
   dialogs.length = 0;
@@ -52,7 +55,7 @@ function cloudWith(file: File | null): PointCloud {
 
 function shellFor(cloud: PointCloud | null, over: Partial<GroundPointsShell> = {}) {
   const toasts: string[] = [];
-  const shell: GroundPointsShell = { activeCloud: () => cloud, stableIdFor: () => 'L1', toast: (m) => toasts.push(m), ...over };
+  const shell: GroundPointsShell = { activeCloud: () => cloud, stableIdFor: () => 'L1', crsService: new CrsService(memoryPort()), toast: (m) => toasts.push(m), ...over };
   return { shell, toasts };
 }
 
@@ -185,5 +188,82 @@ describe('ground points export: dialog and download', () => {
     const dir = await readZipDirectory(blob);
     const meta = new TextDecoder().decode(await readZipEntry(blob, dir.find((e) => e.name.endsWith('metadata.json'))!));
     expect(meta).toContain('not computed');
+  });
+});
+
+describe('ground points export: a system set in the Inspector for the scan', () => {
+  type Choice = Parameters<CrsService['setOverride']>[0]['override'];
+  const UTM: Choice = { epsg: 32612, kind: 'projected' };
+  const UTAH: WriteLasOptions = { ...METRIC, epsg: 3566, linearUnitCode: 9003 };
+  const NO_SYSTEM = 'The file names no coordinate reference system, so a grid spacing has no known unit.';
+  const noteOf = (own: string, set: string): string => `This export uses the system of the file, ${own}, not ${set}, which is set for the scan in the Inspector.`;
+
+  /** The file opened as a scan, with `choice` made in the Inspector. */
+  async function scanWith(file: File, choice?: Choice) {
+    const cloud = await decodeFull(await file.arrayBuffer(), file.name);
+    rememberCloudFile(cloud, file);
+    const crsService = new CrsService(memoryPort());
+    const detected = cloud.metadata?.crs ?? undefined;
+    crsService.resolveForScan({ name: cloud.name, detected, source: 'las-vlr', identity: datasetIdentity(cloud) });
+    if (choice) crsService.setOverride({ override: choice, detected, source: 'las-vlr' });
+    return shellFor(cloud, { crsService });
+  }
+
+  /** What the dialog says of the system, and the files that Save writes at 5 units. */
+  async function packageOf(file: File, choice?: Choice) {
+    const { shell, toasts } = await scanWith(file, choice);
+    await exportGroundPoints(shell);
+    expect(toasts).toEqual([]);
+    const d = lastDialog();
+    await d.save(await d.preview({ spacing: 5 }, new AbortController().signal, () => {}), { frame: 'survey' });
+    const blob = downloads.at(-1)!.blob;
+    const dir = await readZipDirectory(blob);
+    const read = async (name: string) => new TextDecoder().decode(await readZipEntry(blob, dir.find((e) => e.name === name)!));
+    const { createdAt: _at, ...metadata } = JSON.parse(await read('metadata.json')) as Record<string, unknown> & { limitations: string[] };
+    return { note: d.crsNote ?? null, csv: await read('ground-points.csv'), readme: await read('README.md'), metadata };
+  }
+
+  it('names both systems in the dialog, README.md and metadata.json, and writes the rows and the system of the file', async () => {
+    const plain = await packageOf(lasFile('utah.las', UTAH));
+    const set = await packageOf(lasFile('utah.las', UTAH), UTM);
+    const note = noteOf('EPSG:3566', 'EPSG:32612');
+    expect(set.note).toBe(`${note} To use another projected system, export the scan as LAS in that system and open the result.`);
+    expect(set.metadata.limitations).toContain(note);
+    expect(set.readme.split('\n')).toContain(`- ${note}`);
+    // The note is the only difference to the export with nothing set.
+    expect(set.csv).toBe(plain.csv);
+    expect(set.readme.replace(`- ${note}\n`, '')).toBe(plain.readme);
+    expect({ ...set.metadata, limitations: set.metadata.limitations.filter((l) => l !== note) }).toEqual(plain.metadata);
+    expect(plain.metadata.coordinateReference).toMatchObject({ horizontal: 'EPSG:3566', horizontalUnit: 'US survey foot' });
+  });
+
+  it('says nothing when nothing is set, when the code of the file is confirmed, and after Use detected', async () => {
+    const plain = await packageOf(lasFile('utah.las', UTAH));
+    expect(plain.note).toBeNull();
+    expect(JSON.stringify(plain)).not.toContain('Inspector');
+    for (const choice of [{ epsg: 3566, kind: 'projected' }, { epsg: null, kind: 'detected' }] as const) {
+      expect(await packageOf(lasFile('utah.las', UTAH), choice), choice.kind).toEqual(plain);
+    }
+  });
+
+  it('names a system without a code, and local coordinates, by name', async () => {
+    const wkt = wktForEpsg(26912)!.replace(/PROJCS\["[^"]*"/, 'PROJCS["Site grid 7"').replace(/,AUTHORITY\["EPSG","\d+"\]\]$/, ']');
+    const own = new File([writeLas14(points(), { ...METRIC, epsg: null, wkt }) as Uint8Array<ArrayBuffer>], 'site.las');
+    expect((await packageOf(own, UTM)).metadata.limitations).toContain(noteOf('Site grid 7', 'EPSG:32612'));
+    expect((await packageOf(lasFile('utah.las', UTAH), { epsg: null, kind: 'local' })).metadata.limitations).toContain(noteOf('EPSG:3566', 'Local coordinates (no CRS)'));
+  });
+
+  // A file written in degrees is refused as well, so the advice asks for a projected system.
+  it.each([UTM, { epsg: 4326, kind: 'geographic' }] as const)('says that the system set in the Inspector is not used when the file names none: %o', async (choice) => {
+    const { shell, toasts } = await scanWith(lasFile('nocrs.las', { ...METRIC, epsg: null, linearUnitCode: null }), choice);
+    await exportGroundPoints(shell);
+    expect(toasts).toEqual([`The file names no coordinate reference system, and this export does not use EPSG:${choice.epsg}, which is set in the Inspector, so a grid spacing has no known unit. To give the file a system, export the scan as LAS in a projected system and open the result.`]);
+    expect(dialogs).toHaveLength(0);
+  });
+
+  it.each([undefined, { epsg: null, kind: 'local' }, { epsg: null, kind: 'detected' }] as const)('keeps the plain refusal when no system is set: %o', async (choice) => {
+    const { shell, toasts } = await scanWith(lasFile('nocrs.las', { ...METRIC, epsg: null, linearUnitCode: null }), choice);
+    await exportGroundPoints(shell);
+    expect(toasts).toEqual([NO_SYSTEM]);
   });
 });

@@ -214,6 +214,13 @@ describe('palette and shortcut routes while Plan View is on', () => {
     expect(orthoChip.at(-1)).toBe(false);
   });
 
+  it('a saved view that was not used leaves plan mode as it is', async () => {
+    const { wiring, planStates, orthoChip } = await inPlan();
+    const before = [planStates.length, orthoChip.length];
+    wiring.restoreCamera(() => false);
+    expect([planStates.length, orthoChip.length]).toEqual(before);
+  });
+
   it('routes before Plan View was ever used load nothing and still move the camera', () => {
     const { wiring, calls, planStates } = setup();
     wiring.showStandardView('front');

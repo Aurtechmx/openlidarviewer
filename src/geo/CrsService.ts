@@ -475,7 +475,7 @@ export interface ResolveForScanInput {
  * including `source` and `userConfirmed`, is a different frame: the metric
  * claims a frame permits depend on them.
  */
-function sameResolvedCrs(a: ResolvedCrs, b: ResolvedCrs): boolean {
+export function sameResolvedCrs(a: ResolvedCrs, b: ResolvedCrs): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const k of keys) {
     const va = (a as unknown as Record<string, unknown>)[k];
@@ -604,7 +604,11 @@ export class CrsService {
     this._port = port;
   }
 
-  /** The current ResolvedCrs, or `null` when no scan is open. */
+  /**
+   * The current ResolvedCrs, or `null` when no scan is open. It is the active
+   * loaded scan's while one is open, and a stream's when the stream is the
+   * whole scene (see `crsCoordinator.refreshCrsForStreamingCloud`).
+   */
   current(): ResolvedCrs | null {
     return this._current;
   }
@@ -628,6 +632,14 @@ export class CrsService {
   context(): SpatialContext {
     this._context ??= spatialContextFrom(this._current);
     return this._context;
+  }
+
+  /**
+   * The context of a CRS resolved for another scan ({@link resolveFor}). Built
+   * on every call, so a caller that reads it often keeps it.
+   */
+  contextOf(resolved: ResolvedCrs): SpatialContext {
+    return spatialContextFrom(resolved);
   }
 
   /** The dataset key the active scan resolves against, or `undefined`. */
@@ -804,6 +816,11 @@ export class CrsService {
      * stays. Absent: the active scan.
      */
     readonly target?: { readonly name: string } & NonNullable<Parameters<typeof datasetIdentity>[0]>;
+    /**
+     * The target is streamed. Beside the active loaded scan its CRS places no
+     * loaded scan, so the listeners are told and the revision stays.
+     */
+    readonly streamed?: boolean;
   }): ResolvedCrs | null {
     if (!this._currentDatasetKey) return null;
     const own = args.target ? datasetIdentity(args.target) : this._currentIdentity;
@@ -811,7 +828,7 @@ export class CrsService {
     const active = !args.target || (own?.layer ? own.layer === this._currentIdentity?.layer : !this._currentIdentity?.layer && key === this._currentDatasetKey);
     const identity = active ? this._currentIdentity : own;
     const publish = (resolved: ResolvedCrs): ResolvedCrs => {
-      if (active) this._setCurrent(resolved); else this.noteLayerFramesChanged();
+      if (active) this._setCurrent(resolved); else if (args.streamed) this.announce(); else this.noteLayerFramesChanged();
       return resolved;
     };
     // A code that is not a whole number in the EPSG range names no CRS. Nothing
@@ -1080,6 +1097,16 @@ export class CrsService {
    */
   noteLayerFramesChanged(): void {
     this._crsRevision += 1;
+    this.announce();
+  }
+
+  /**
+   * Tell the listeners again, with the current CRS and the revision as they
+   * are: a large file streamed beside the loaded scans opened, closed or got
+   * another CRS. What is shown about it is read again, and nothing computed
+   * under the current CRS goes out of date.
+   */
+  announce(): void {
     for (const fn of this._listeners) {
       try { fn(this._current); } catch { /* as in _setCurrent */ }
     }
@@ -1332,6 +1359,8 @@ export class CrsService {
         ...(keyContradicts
           ? { linearUnitNote: unitKeyContradictionNote('ProjLinearUnitsGeoKey (3076) in the file', unitKey, override.epsg, tableUnit.linearUnit) }
           : {}),
+        ...(unitKey !== undefined ? { projLinearUnitsKey: unitKey } : {}),
+        ...(unitKey !== undefined && detected?.projLinearUnitsKeyMetres ? { projLinearUnitsKeyMetres: detected.projLinearUnitsKeyMetres } : {}),
         // The file's own WKT and datum describe the kind it got wrong, so
         // neither is carried; `_resolveDatum` fills the registry datum.
         source: 'user-override',
@@ -1373,6 +1402,8 @@ export class CrsService {
       linearUnitToMetres: unit.linearUnitToMetres,
       ...(confirmsDetected && detected.linearUnitByFactor ? { linearUnitByFactor: true as const } : {}),
       ...(confirmsDetected && detected.linearUnitNote ? { linearUnitNote: detected.linearUnitNote } : {}),
+      ...(confirmsDetected && detected.projLinearUnitsKey ? { projLinearUnitsKey: detected.projLinearUnitsKey } : {}),
+      ...(confirmsDetected && detected.projLinearUnitsKeyMetres ? { projLinearUnitsKeyMetres: detected.projLinearUnitsKeyMetres } : {}),
       ...(confirmsDetected && detected.mercatorScale ? { mercatorScale: detected.mercatorScale } : {}),
       // Horizontal datum: borrow the detector's WKT datum only when it described
       // this exact EPSG (so an override to a DIFFERENT EPSG drops the now-wrong

@@ -11,6 +11,7 @@ import { profileSheetExtras } from '../src/app/profileSheetExtras';
 import { trueNorthFromGridDeg } from '../src/export/sheetKit/trueNorth';
 import type { ProfileChartSample } from '../src/render/measure/types';
 import { profileInput as input } from './helpers/profileOrientationInput';
+import { TRUE_NORTH_TEXT } from '../src/i18n/deliverables/trueNorth';
 import { drawnBoxes, type DrawnBox } from './helpers/pdfDrawnBoxes';
 import { TRUE_NORTH_2227_DEG, WKT1_2227 } from './helpers/wkt2227';
 
@@ -41,10 +42,15 @@ describe('true north on the profile sheet plan strip', () => {
     pt: ['N quadr.', 'N verdadeiro 2.55° a oeste do N quadr.', 'Planta'], fr: ['N quadr.', "N vrai 2.55° à l'ouest du N quadr.", 'Plan'],
     de: ['Gitter-N', 'Geogr. N 2.55° westlich von Gitter-N', 'Lageplan'],
   } as const;
+  /** The angle, and in its place the longer of the two reasons for none. */
+  const PLATES = Object.entries(NAMES).flatMap(([lang, [grid, north, strip]], i) => [
+    [lang, 'the angle', [grid, north, strip], { trueNorthDeg: -2.55 }],
+    [lang, 'the reason for none', [grid, TRUE_NORTH_TEXT.trueNorthUnit[i]!, strip], { trueNorthDeg: null, trueNorthGap: 'unit' }],
+  ] as const);
   for (const paper of ['a3', 'tabloid'] as const) for (const orientation of ['landscape', 'portrait'] as const) {
-    it.each(Object.entries(NAMES))(`keeps the plate behind both names clear of the end marker and the strip name, ${paper} ${orientation}, %s`, async (lang, [grid, north, strip]) => {
+    it.each(PLATES)(`keeps the plate behind both names clear of the end marker and the strip name, ${paper} ${orientation}, %s, %s`, async (lang, _what, [grid, north, strip], given) => {
       const base = input();
-      const extras = { ...base.extras!, plan: { ...base.extras!.plan!, trueNorthDeg: -2.55 } };
+      const extras = { ...base.extras!, plan: { ...base.extras!.plan!, ...given } };
       const circles: Array<{ x: number; top: number }> = [];
       const draw = PDFPage.prototype.drawCircle;
       const spy = vi.spyOn(PDFPage.prototype, 'drawCircle').mockImplementation(function (this: PDFPage, o?: { x?: number; y?: number; size?: number }) {

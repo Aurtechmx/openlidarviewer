@@ -55,6 +55,10 @@ export interface BuildingCandidate extends CandidateBase {
   /** The same area in m², or null when the source unit is not known. */
   readonly areaM2: number | null;
   readonly cellCount: number;
+  /** Side of the grid cells the area counts, in the SOURCE unit. */
+  readonly cellSizeSource: number;
+  /** The same side in metres, or null when the source unit is not known. */
+  readonly cellSizeM: number | null;
   /**
    * The traced outer boundary, in the source frame the points arrived in (first
    * vertex not repeated). This is what a reviewer SEES and what a GeoJSON export
@@ -129,6 +133,8 @@ export function extractBuildingCandidates(
       // once would under-report by the unit factor.
       areaM2: unit.known ? areaSource * unit.metresPerUnit * unit.metresPerUnit : null,
       cellCount: f.cellCount,
+      cellSizeSource: grid.cellSizeSource,
+      cellSizeM: unit.known ? grid.cellSizeSource * unit.metresPerUnit : null,
       ring: f.ring,
       centroid: [f.centroidX, f.centroidY],
       bounds: [f.minX, f.minY, f.maxX, f.maxY],

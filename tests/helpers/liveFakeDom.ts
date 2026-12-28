@@ -94,6 +94,7 @@ export class FakeEl {
   }
   private _matches(sel: string): boolean {
     if (sel.startsWith('.')) return this._classes.has(sel.slice(1));
+    if (/^[a-z]+$/.test(sel)) return this.tagName === sel;
     const attr = /^\[([^=\]]+)="([^"]+)"\]$/.exec(sel);
     if (attr) return this.attrs[attr[1]] === attr[2];
     return false;
@@ -103,7 +104,7 @@ export class FakeEl {
     if (sel !== 'button:not([disabled])') return this.find((e) => e !== this && e._matches(sel)) ?? null;
     return this.find((e) => e !== this && e.tagName === 'button' && !e.disabled) ?? null;
   }
-  /** Minimal `querySelectorAll`: `.class` or `[attr="v"]`, descendants only. */
+  /** Minimal `querySelectorAll`: `tag`, `.class` or `[attr="v"]`, descendants only. */
   querySelectorAll(sel: string): FakeEl[] {
     return this.findAll((e) => e !== this && e._matches(sel));
   }

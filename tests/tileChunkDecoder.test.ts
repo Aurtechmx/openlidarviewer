@@ -96,7 +96,7 @@ describe('TileChunkDecoder', () => {
     expect(dc.rgbEightBit).toBe(true);
   });
 
-  it('zero-fills gps and omits rgb for a bare tile', async () => {
+  it('omits gps and rgb for a bare tile', async () => {
     const n = 64;
     const schema: TileSchema = { hasGps: false, hasRgb: false };
     const raw = rawCloud(n, schema);
@@ -108,7 +108,7 @@ describe('TileChunkDecoder', () => {
 
     expect(dc.pointCount).toBe(n);
     expect(dc.positions).toEqual(raw.positions);
-    expect(dc.gpsTime).toEqual(new Float64Array(n)); // required field, zero-filled
+    expect(dc.gpsTime).toBeUndefined();
     expect(dc.rgb).toBeUndefined();
     expect(dc.rgbEightBit).toBeUndefined();
   });

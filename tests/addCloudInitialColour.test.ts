@@ -110,6 +110,27 @@ describe('addCloud colours once, in the recommended mode', () => {
     expect(Buffer.compare(bytes(clouds.get(idP)!.colorAttr.array), bytes(own))).toBe(0);
   });
 
+  it('with the project-wide height scale on, a second scan takes the shared window once it is placed', () => {
+    const { v, clouds } = viewer();
+    Object.assign(v, { _projectSharedElevation: true, _refreshMeasureDatum: () => {}, requestFrame: () => {} });
+    const [a, b] = [3, 8].map((seed) => { const c = cloud('bare', seed); return { c, id: v.addCloud(c) }; }) as [{ c: PointCloud; id: string }, { c: PointCloud; id: string }];
+    const coloured = (s: { c: PointCloud; id: string }, range?: { min: number; max: number }): boolean => {
+      const want = toFloatColors(colorForMode('elevation', s.c, { heightPercentileTrim: 5, upAxis: 2, ...(range ? { elevationRangeOverride: { min: range.min - 30, max: range.max - 30 } } : {}) }));
+      return Buffer.compare(bytes(clouds.get(s.id)!.colorAttr.array), bytes(want)) === 0;
+    };
+    // Not placed yet: each scan has its own window, and none is coloured a second time.
+    expect(v.projectSharedElevationRange()).toBeNull();
+    expect([coloured(a), coloured(b)]).toEqual([true, true]);
+    expect([a, b].map(({ id }) => clouds.get(id)!.colorAttr.needsUpdate)).toEqual([false, false]);
+    // What the layer service does when it places the scan.
+    v.setCloudMounted(b.id, true);
+    v.setCloudCompatibility(b.id, 'verified');
+    v.refreshProjectSharedElevation();
+    const shared = v.projectSharedElevationRange()!;
+    expect([coloured(a, shared), coloured(b, shared)]).toEqual([true, true]);
+    expect(coloured(a) && coloured(b)).toBe(false);
+  });
+
   it('a scan opened after the height trim changed is coloured with that trim', () => {
     const c = cloud('bare');
     const { v, clouds } = viewer();

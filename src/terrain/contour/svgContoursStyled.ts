@@ -26,6 +26,7 @@ import { MAP_TARGET_PX, commentText, niceRound, titleLines, trueNorthLine, xmlEs
 import { scaleBarSpan, svgSheetLayout } from './svgSheetLayout';
 import { cssColor, type SheetTokens } from '../../export/sheetKit/tokens';
 import { styledContourStroke, type SpotHeight } from '../../export/sheetKit/contourSheetModel';
+import type { SheetTrueNorth } from '../../export/sheetKit/trueNorth';
 
 /** The relief and footprint drawn under the contours, in the SVG's export frame. */
 export interface SvgSheetRelief {
@@ -48,10 +49,11 @@ interface SvgStyledParams {
   /** Value added to spot heights so they read in the label frame (the vertical origin). */
   readonly spotHeightOffset?: number;
   /**
-   * True north at the map centre, clockwise from grid north. Printed under the
-   * north arrow; absent or null on a local frame or a CRS with no projection here.
+   * True north at the map centre, clockwise from grid north, or why it is not
+   * given. Printed under the north arrow; absent or null on a local frame or a
+   * CRS with no projection here.
    */
-  readonly trueNorth?: { readonly convergenceDeg: number } | null;
+  readonly trueNorth?: SheetTrueNorth | null;
 }
 
 const SANS = "font-family=\"Figtree, 'Helvetica Neue', Arial, sans-serif\"";

@@ -13,7 +13,10 @@ import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openRemoteTileset, tilesetDisplayName, TilesetRefusal } from '../src/app/openTilesetLayer';
+import { sceneIsWhole } from '../src/app/sceneWhole';
 import { sourceAddressIsPartial, sourceAddressOf } from '../src/model/sourceCredit';
+import { sessionImportOrigins } from '../src/app/projectFrame';
+import { STREAMED_SOURCE_NOTE } from '../src/science/exportDigestRecord';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -167,6 +170,19 @@ describe('the open path', () => {
     expect(sourceAddressIsPartial(clouds[0]!)).toBe(true);
   });
 
+  it('is identified by its address without the query, and by no hash or fingerprint', async () => {
+    const t = deps();
+    await withTransport(DOC, () => openRemoteTileset('https://host.example/d/tileset.json?key=SECRET9', undefined, t.d as never));
+    const [stream] = t.attached.mock.calls[0] as unknown as [{ readonly name: string }];
+    const { sourceIdentity } = sessionImportOrigins({
+      frame: () => null, activeId: () => null, viewerIds: () => [], stableIdFor: () => null, cloud: () => null, placement: () => null, fallback: () => [0, 0, 0],
+      streaming: () => stream, progress: () => ({ operation: 0, setProgress: () => {}, setCancelHandler: () => {} }),
+    });
+    expect(await sourceIdentity!.digest(null)).toEqual({
+      sha256: null, note: STREAMED_SOURCE_NOTE, name: 'tileset.json', remote: { address: 'https://host.example/d/tileset.json', addressPartial: true },
+    });
+  });
+
   it('retires the static layers only after the attach has committed', async () => {
     const t = deps();
     await withTransport(DOC, () =>
@@ -180,6 +196,25 @@ describe('the open path', () => {
       'clearing first means a throw from the attach leaves the previous scene ' +
         'destroyed with no replacement',
     ).toBe(true);
+  });
+
+  it('leaves the scene as it is while the documents are read, and says so until it attaches', async () => {
+    const t = deps();
+    const whole: Array<[string, boolean]> = [];
+    t.attached.mockImplementation(async () => { whole.push(['attach', sceneIsWhole()]); });
+    const outer = JSON.stringify({ ...JSON.parse(DOC), root: { ...JSON.parse(DOC).root, content: { uri: 'part/tileset.json' } } });
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: unknown) => {
+      const { pathname } = new URL(String(input));
+      whole.push([pathname, sceneIsWhole()]);
+      return new Response(pathname.includes('/part/') ? DOC : outer, { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch;
+    try {
+      await openRemoteTileset('https://host.example/d/tileset.json', undefined, t.d as never);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(whole).toEqual([['/d/tileset.json', true], ['/d/part/tileset.json', true], ['attach', false]]);
   });
 
   it('publishes provenance only after the commit', async () => {

@@ -67,6 +67,23 @@ describe('the lazily loaded annotation editor', () => {
     expect(parent.children).toEqual([card]);
   });
 
+  it('saves the edit card asked for after the card of a new note, both before the chunk is in, when its scan goes away', async () => {
+    const c = await controller();
+    const { createAnnotation } = await import('../src/render/annotate/types');
+    const saved = createAnnotation({ title: 'Saved', type: 'note', localPosition: { x: 0, y: 0, z: 0 } });
+    const closed = {};
+    c.loadAnnotations([saved]);
+    c.setLayerPresence((scan) => scan !== closed);
+    c.beginDraft({ x: 1, y: 2, z: 3 }, 0, 0, undefined, { worldPosition: { x: 1, y: 2, z: 3 }, layerId: 'closed.las', pickedCloud: closed });
+    c.beginEdit(saved.id, 0, 0);
+    await vi.waitFor(() => expect(c.isEditing).toBe(true));
+    const title = (c.editorElement as unknown as FakeEl).querySelectorAll('.olv-anno-editor-title')[0]!;
+    title.value = 'Changed';
+    title.dispatchEvent({ type: 'input' });
+    c.settleCard(() => true);
+    expect([c.isEditing, c.getAnnotations().map((a) => a.title)]).toEqual([false, ['Changed']]);
+  });
+
   it('warms the chunk when the tool is switched on, so the next open is synchronous', async () => {
     const c = await controller();
     c.setActive(true);

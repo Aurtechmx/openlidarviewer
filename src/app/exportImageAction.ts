@@ -79,6 +79,13 @@ const MODE_LABEL: Record<string, string> = {
   contour: 'contour map',
 };
 
+/** The scan an image is named after: the streamed one its card describes, else the active scan while it is shown, else the first that is. */
+function picturedName(viewer: Viewer, activeId: string | null): string | undefined {
+  if (viewer.streamingCloud) return viewer.streamingCloud.name;
+  const id = activeId && !viewer.isCloudVisible(activeId) ? viewer.clouds().find((other) => viewer.isCloudVisible(other)) ?? activeId : activeId;
+  return id ? viewer.getCloud(id)?.name : undefined;
+}
+
 /** The image exports running and waiting; settles once the last one does. */
 let imageExports: Promise<void> | null = null;
 
@@ -93,8 +100,7 @@ export function exportImageAction(mode: ExportMode, deps: ExportImageActionDeps)
   // the new scan while the filename and class-scope stamp below describe this
   // one. Captured here, compared before anything is written.
   const requestedTarget = deps.scans.activeExportTargetId();
-  const staticId = deps.scans.activeId;
-  const sourceName = staticId ? viewer.getCloud(staticId)?.name : viewer.streamingCloud?.name;
+  const sourceName = picturedName(viewer, deps.scans.activeId);
   const base = sourceName ? deps.baseName(sourceName) : 'openlidarviewer';
   const run = (): Promise<void> => renderAndSave(mode, viewer, base, requestedTarget, deps, progress);
   if (imageExports) deps.notify?.(`Waiting to export the ${MODE_LABEL[mode] ?? mode}: it starts when the image export under way ends.`);

@@ -797,6 +797,11 @@ export class ClassLegendPanel {
     return this._hasChannel;
   }
 
+  /** The loaded scan the legend was filled for, by id; undefined for a stream, and with no scan open. */
+  layerShown(): string | undefined {
+    return this._scan;
+  }
+
   /**
    * Present class codes (count > 0), ascending — the public view of the
    * legend's class roster. Used to derive a `ClassScope` for exported /

@@ -45,7 +45,7 @@ The panel proposes a line through the selected cell, across the shorter side of 
 
 ## Saved findings
 
-**Save as finding** adds a note at the selected cell with the current view, the scan, the text in the Note box and the figures of the group. The Note box starts empty for a group, and its figures are kept apart from the text. The session keeps the figures with the note: grid ID, group key, selected cell, bounds, reason, level counts, measured and interpolated counts, largest residual with its unit, whether sensitivity was included, the points the analysis read, and the method.
+**Save as finding** adds a note at the selected cell with the current view, the scan, the text in the Note box and the figures of the group. When the run left the active scan out because it was hidden or locked, the note and a profile drawn here are recorded on the first open scan it read. The Note box starts empty for a group, and its figures are kept apart from the text. The session keeps the figures with the note: grid ID, group key, selected cell, bounds, reason, level counts, measured and interpolated counts, largest residual with its unit, whether sensitivity was included, the points the analysis read, and the method.
 
 Typed text that is not saved stays with its cells while others are looked at and when sensitivity is included. When the terrain result changes, or the scan is closed or replaced, the panel shows the text for copying; with no such text it closes with the scan. On a phone the panel folds to a bar at the foot of the screen, by itself when another side panel opens. Close and Escape ask before they drop it.
 

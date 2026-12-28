@@ -6,7 +6,7 @@
  * index build is the hook: each test places work while the preview is up, then
  * lets the build finish, run out of storage, fail or be cancelled.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkOwnership } from '../src/model/workOwnership';
 import { FakeEl, installFakeDom } from './support/measurePanelDom';
 import { lasBytes, makeDeps } from './support/heavyLasFakes';
@@ -16,19 +16,24 @@ vi.mock('../src/app/openLocalHeavyLas', async (importActual) => {
   return withFakeStorage(await importActual<typeof import('../src/app/openLocalHeavyLas')>());
 });
 
-import { openScan } from '../src/app/openScan';
+import { openScan, sceneIsWhole } from '../src/app/openScan';
+import { openScanSummaries, serializeForRecovery } from '../src/app/sessionSnapshot';
+import { startRecovery } from '../src/app/recovery/recoveryController';
+import { heldWorkItemIds, LONGEST_WAIT_MS, type RecoveryEntry } from '../src/app/recovery/recoveryJournal';
+import { heldWorkRecovery } from '../src/app/heldWorkRecoveryDeps';
 import type { StoredView } from '../src/app/appContext';
 import { importSession as runImport } from '../src/app/sessionIo';
 import { restoreStoredHeldWork, storedHeldWorkMatchesOpen } from '../src/app/heldWorkRestore';
 import { heldWorkFromSession, heldWorkToJson } from '../src/app/heldWorkDoc';
 import { withSavedViews } from '../src/io/sessionFrame';
-import { heldSessionWork, holdSessionWork, markPendingSessionRestore } from '../src/app/pendingSessionRestore';
+import { heldSessionWork, holdSessionWork, markPendingSessionRestore, pendingSessionWaits, watchHeldSessionWork } from '../src/app/pendingSessionRestore';
 import { annotationsOwnedByActive, measurementsOwnedByActive, ownershipViewOf } from '../src/app/measurementOwnership';
 import * as sessionModule from '../src/io/session';
 import { fingerprintKey } from '../src/model/layerFingerprintKey';
 import type { Annotation } from '../src/render/annotate/types';
 import type { Measurement } from '../src/render/measure/types';
 import type { ViewStateBundle } from '../src/io/viewState';
+import type { ClipBox } from '../src/render/clip/clipBox';
 import type { PreviewCloudSource } from '../src/io/heavy/OlvTileSource';
 import {
   add, app, BYTES, expectPlaced, heavy, KEPT, N, NAME, OTHER, P1, P2, pickMarks, place, quota, REF, reset, savedAt, SECOND, sessionFile, settled, sub, useSessionScenes, viewsAt,
@@ -227,7 +232,7 @@ describe('the build is cancelled or fails', () => {
     expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['m']);
     expect(a.views()).toEqual([]);
     expect(heldSessionWork()?.views).toHaveLength(1);
-    expect(a.toasts).toEqual([KEPT]);
+    expect(a.toasts).toEqual(['big.las is drawn from its own origin, not placed against other.las.', KEPT]);
   });
 
   it('Close scan while the preview is up holds nothing', async () => {
@@ -289,7 +294,7 @@ describe('the index completes over the preview', () => {
     expect(annotationsOwnedByActive(a.work.annotate.getAnnotations(), view).own).toEqual([]);
 
     const doc = a.save();
-    expect(a.toasts).toEqual([]);
+    expect(a.toasts).toEqual(['big.las is drawn from its own origin, not placed against other.las.']);
     expect(savedAt(doc, 'm')).toEqual([P1, P2]);
     expect(savedAt(doc, 'm2')).toEqual([P1, P2]);
     expect(savedAt(doc, 'a')).toEqual([P1]);
@@ -391,7 +396,7 @@ describe('which work is the preview\'s', () => {
         return end(a);
       });
       if (a.sampled() === 0) {
-        expect(a.toasts).toEqual([KEPT]);
+        expect(a.toasts).toEqual(['big.las is drawn from its own origin, not placed against other.las.', KEPT]);
         expect(heldSessionWork()?.views).toHaveLength(1);
         return;
       }
@@ -720,6 +725,312 @@ describe('the stored copy of held work', () => {
     expect(await storedHeldWorkMatchesOpen(json, b.io)).toBe(true);
     expect(await restoreStoredHeldWork(json, b.io)).toEqual({ placed: 1, rest: null });
     expect(b.views().map((v) => v.pose.target)).toEqual([[1, 2, 3]]);
+  });
+});
+
+describe('the recovery journal while a file opens', () => {
+  const JOURNAL = 'olv:recovery:journal';
+  /** What the browser keeps from one page to the next. */
+  let disk: Map<string, string>;
+  let ended: AbortController | null = null;
+  beforeEach(() => {
+    disk = new Map();
+    vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 2 });
+  });
+  afterEach(() => {
+    ended?.abort();
+    watchHeldSessionWork(null);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const entries = (): RecoveryEntry[] => JSON.parse(disk.get(JOURNAL) ?? '[]') as RecoveryEntry[];
+  /** Each stored entry: the scan it names, and the measurements and notes in it. */
+  const stored = (): string[] =>
+    entries().map((e) => `${e.fileName}${e.heldWork ? ' (held)' : ''}: ${heldWorkItemIds(e.json).filter((id) => !id.startsWith('[')).join(' ')}`).sort();
+
+  /** A page of the app over {@link disk}, with the recovery journal bound as `main.ts` binds it. The page before it is gone. */
+  async function page(statics: StaticLayer[] = [], opts: AppOptions = {}) {
+    ended?.abort();
+    ended = new AbortController();
+    reset();
+    const listeners = new Map<string, Array<() => void>>();
+    const addEventListener = (type: string, fn: () => void): void => { listeners.set(type, [...(listeners.get(type) ?? []), fn]); };
+    const fire = (type: string): void => { for (const fn of listeners.get(type) ?? []) fn(); };
+    let visibilityState = 'visible';
+    vi.stubGlobal('window', { requestIdleCallback: () => 1, addEventListener, removeEventListener: () => {} });
+    vi.stubGlobal('document', { body: new FakeEl('body'), createElement: (tag: string) => new FakeEl(tag), addEventListener, get visibilityState() { return visibilityState; } });
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => disk.get(k) ?? null, setItem: (k: string, v: string) => { disk.set(k, v); }, removeItem: (k: string) => { disk.delete(k); },
+    });
+    const a = await app(opts);
+    const { setLoading } = a.deps;
+    let loading = false;
+    const host = new FakeEl('div');
+    const told: string[] = [];
+    const recovery = startRecovery({
+      lifetime: { signal: ended.signal, register: () => () => {} } as never,
+      isLoading: () => loading && !sceneIsWhole(),
+      heldWork: heldWorkRecovery(a.io),
+      restore: (json) => runImport(new File([json], 'recovery.olvsession'), { keepFlightPath: true }, a.io),
+      openSources: () => Promise.resolve(openScanSummaries(a.viewer as never)),
+      notKept: (message) => { told.push(message); },
+      host: host as unknown as HTMLElement,
+      serialize: async () => ((a.clouds.size > 0 || a.viewer.streamingCloud) && !pendingSessionWaits()
+        ? serializeForRecovery(sessionModule, { ...a.saveDeps(true), captureViewState: a.capture, onWithheld: undefined })
+        : null),
+    });
+    Object.assign(a.deps, { setLoading: (on: boolean) => { loading = on; setLoading(on); }, revealAnalysePanel: () => { recovery.onSourceLoaded(); } });
+    Object.assign(a.streaming, { revealAnalysePanel: () => { recovery.onSourceLoaded(); } });
+    Object.assign(a.io, { onRestored: () => { recovery.onWorkRestored(); } });
+    await settled();
+    for (const s of statics) await a.openStatic(s);
+    if (statics.length > 0) a.deps.scans.setActive(statics[0]!.id);
+    await settled();
+    const buttons = (): FakeEl[] => host.querySelectorAll('button');
+    return {
+      a, recovery, told,
+      /** An interaction, then the longest time its work waits to be stored. */
+      async edit(): Promise<void> { fire('pointerup'); await vi.advanceTimersByTimeAsync(LONGEST_WAIT_MS + 100); },
+      /** An interaction, then the page is hidden at once. */
+      async editAndHide(): Promise<void> {
+        fire('pointerup');
+        visibilityState = 'hidden';
+        fire('visibilitychange');
+        visibilityState = 'visible';
+        for (let i = 0; i < 40; i++) await Promise.resolve();
+      },
+      notice: (): string => host.children.at(-1)?.children[0]?.textContent ?? '',
+      async click(label: string): Promise<void> {
+        buttons().find((b) => b.textContent === label)!.click();
+        await settled();
+      },
+      /** The page dies here: nothing it does from this point is stored. */
+      crash: (): void => { ended!.abort(); },
+    };
+  }
+  type Page = Awaited<ReturnType<typeof page>>;
+
+  /** A measurement on the static layer, recorded as a pick on it is. */
+  const onOther = (a: App, id: string): void => {
+    a.work.measure.getMeasurements().push({ id, kind: 'distance', name: id, closed: false, points: [[1, 2, 3], [4, 5, 6]], ...pickMarks(a, a.clouds.get(OTHER.id)) } as unknown as Measurement);
+  };
+  const ids = (p: Page): string[] => p.a.work.measure.getMeasurements().map((m) => m.id);
+
+  it('holds work placed on the open scan during the build, and offers it after a reload', async () => {
+    const p = await page([OTHER]);
+    onOther(p.a, 'before');
+    await p.edit();
+    expect(stored()).toEqual(['other.las: before']);
+    await p.a.open(async () => {
+      onOther(p.a, 'during');
+      await p.edit();
+      p.crash();
+      p.a.cancel();
+    });
+    expect(stored()).toEqual(['other.las: before during']);
+
+    const q = await page();
+    expect(q.notice()).toMatch(/^Unsaved work found: 2 measurements on other\.las/);
+    await q.a.openStatic(OTHER);
+    await settled();
+    expect(q.notice()).toMatch(/^This file matches your unsaved work: 2 measurements on other\.las/);
+    await q.click('Restore previous work');
+    expect(ids(q)).toEqual(['before', 'during']);
+  });
+
+  it('holds work placed on the preview, and offers it when the file opens after a reload', async () => {
+    const p = await page();
+    await p.a.open(async (o) => {
+      place(p.a, o);
+      await p.edit();
+      p.crash();
+      p.a.cancel();
+    });
+    expect(stored()).toEqual(['big.las (held): m a']);
+
+    const q = await page();
+    expect(q.notice()).toMatch(/^Session work is waiting for its scan: 1 measurement, 1 annotation, 1 saved view on big\.las/);
+    await q.a.open(() => {});
+    expect(q.notice()).toMatch(/^This scan matches session work kept for it: 1 measurement, 1 annotation, 1 saved view on big\.las/);
+    await q.click('Restore previous work');
+    expectPlaced(q.a, q.a.sceneOrigin(), '', false);
+    expect(viewsAt(q.a, q.a.sceneOrigin())).toEqual([[P1, P2]]);
+  });
+
+  it('holds the work of both scans when the page is hidden during the build, and offers each on its scan', async () => {
+    const p = await page([OTHER]);
+    await p.a.open(async (o) => {
+      onOther(p.a, 'during');
+      place(p.a, o);
+      await p.editAndHide();
+      p.crash();
+      p.a.cancel();
+    });
+    expect(stored()).toEqual(['big.las (held): m a', 'other.las: during']);
+
+    const q = await page([OTHER]);
+    expect(q.notice()).toMatch(/^This file matches your unsaved work: 1 measurement on other\.las/);
+    await q.click('Restore previous work');
+    expect(ids(q)).toEqual(['during']);
+    await q.a.open(() => {});
+    expect(q.notice()).toMatch(/^This scan matches session work kept for it: 1 measurement, 1 annotation, 1 saved view on big\.las/);
+    await q.click('Restore previous work');
+    expect(ids(q)).toEqual(['during', 'm']);
+  });
+
+  /** What is stored for the open scan. */
+  const ofOther = (): Doc => sessionModule.parseSession(entries().find((e) => e.fileName === OTHER.name)!.json);
+  const boxAt = (x: number): ClipBox => ({ box: { min: [x, 0, 0], max: [x + 5, 5, 5] }, mode: 'keep-inside', enabled: true });
+  const poseAt = (x: number): { target: V3; position: V3 } => ({ target: [x, 2, 3], position: [x + 3, 5, 6] });
+
+  it('names the open scan in its entry as with no preview up, and leaves out what is set on the preview', async () => {
+    const p = await page([OTHER]);
+    const { a } = p;
+    a.shown.modes.set(OTHER.id, 'elevation');
+    onOther(a, 'before');
+    a.viewer.applyCameraPose(poseAt(1));
+    a.saveView();
+    await p.edit();
+    const alone = ofOther();
+    expect([alone.colorMode, alone.camera?.target, alone.views.map((v) => v.name)]).toEqual(['elevation', [1, 2, 3], ['View 1']]);
+
+    let beside: Doc | null = null;
+    let copy: ReturnType<typeof heldSessionWork> = null;
+    let listed: string[] = [];
+    await a.open(async (o) => {
+      place(a, o);
+      a.shown.stream = 'intensity';
+      a.viewer.applyCameraPose(poseAt(70));
+      a.viewer.setClip(boxAt(70));
+      a.saveView();
+      await p.edit();
+      beside = ofOther();
+      listed = stored();
+      copy = heldWorkFromSession(sessionModule.parseSession(entries().find((e) => e.heldWork)!.json));
+    });
+    expect(listed).toEqual(['big.las (held): m a', 'other.las: before']);
+    expect(copy!.views!.map((v) => v.view.name)).toEqual(['View 2', 'View 3']);
+    expect(alone.scanSummary?.fileName).toBe(OTHER.name);
+    expect(beside!.camera).toBeUndefined();
+    expect(beside!.display?.layers).toEqual(alone.display?.layers);
+    // Everything else, the summary of the scan and the absent clip box with it, is as before the preview.
+    expect({ ...beside!, display: undefined }).toEqual({ ...alone, camera: undefined, display: undefined });
+  });
+
+  it('reads no session from a preview alone, and the session of the scan once it is open', async () => {
+    const a = await app();
+    const read = (): string | null => serializeForRecovery(sessionModule, a.saveDeps(true));
+    let alone: string | null | undefined;
+    await a.open((o) => { place(a, o); alone = read(); });
+    expect(alone).toBeNull();
+    expect(sessionModule.parseSession(read()!)).toEqual(a.save(true));
+  });
+
+  it('keeps the camera and the clip box in the entry of the open scan while they are on it', async () => {
+    const p = await page([OTHER]);
+    const { a } = p;
+    const id = a.identity.stableIdFor(OTHER.id)!;
+    onOther(a, 'before');
+    let beside: Doc | null = null;
+    await a.open(async () => {
+      a.layerService.placeCamera(() => { a.viewer.applyCameraPose(poseAt(8)); }, [id]);
+      a.layerService.placeScene(() => { a.viewer.setClip(boxAt(8)); }, [id]);
+      await p.edit();
+      beside = ofOther();
+    });
+    expect([beside!.camera?.target, beside!.clip?.box.min]).toEqual([[8, 2, 3], [8, 0, 0]]);
+  });
+
+  it('stores nothing while the preview or the finished scan attaches, and the work of that time after it', async () => {
+    const p = await page([OTHER]);
+    const attach = p.a.viewer.attachStreamingCloud;
+    const seen: string[][] = [];
+    p.a.viewer.attachStreamingCloud = async (s: unknown) => {
+      await attach(s);
+      onOther(p.a, `attach${seen.length + 1}`);
+      await p.edit();
+      await p.editAndHide();
+      seen.push(stored());
+    };
+    await p.a.open(async () => { await p.edit(); });
+    expect(seen).toEqual([[], ['other.las: attach1']]);
+    await p.edit();
+    expect(stored()).toEqual(['big.las: attach1 attach2']);
+  });
+
+  it('drops the entry of the open scan and the copy of the preview work once the entry of the finished scan holds them', async () => {
+    const p = await page([OTHER]);
+    let attached: string[] = [];
+    await p.a.open(async (o) => {
+      onOther(p.a, 'during');
+      place(p.a, o);
+      await p.edit();
+    }, BYTES, NAME, { digestSource: async () => { attached = stored(); return null; } });
+    expect(attached).toEqual(['big.las (held): m a', 'other.las: during']);
+    await p.edit();
+    expect(stored()).toEqual(['big.las: during m a']);
+  });
+
+  it('keeps the entry of a stream that the finished scan replaces, with the work of the build', async () => {
+    const p = await page();
+    await p.a.open(() => {});
+    place(p.a, p.a.sceneOrigin(), '1');
+    await p.edit();
+    await p.a.open(async (o) => { place(p.a, o, '2'); await p.edit(); }, SECOND, 'second.las');
+    await p.edit();
+    expect(stored()).toEqual(['big.las: m1 m2 a1 a2']);
+  });
+
+  it('goes on after a cancelled build, with one held copy of the preview work beside the entry of the open scan', async () => {
+    const p = await page([OTHER]);
+    await p.a.open(async (o) => { place(p.a, o); await p.edit(); p.a.cancel(); });
+    expect(stored()).toEqual(['big.las (held): m a']);
+    onOther(p.a, 'after');
+    await p.edit();
+    expect(stored()).toEqual(['big.las (held): m a', 'other.las: after m a']);
+  });
+
+  it('drops the copy of the preview work when that work is deleted', async () => {
+    const p = await page();
+    const seen: string[][] = [];
+    await p.a.open(async (o) => {
+      place(p.a, o);
+      await p.edit();
+      seen.push(stored());
+      p.a.work.measure.reset();
+      p.a.work.annotate.reset();
+      p.a.bookmarks.clear();
+      await p.edit();
+      seen.push(stored());
+    });
+    expect(seen).toEqual([['big.las (held): m a'], []]);
+  });
+
+  it('holds work placed on the open scan while another file is read', async () => {
+    const p = await page([OTHER]);
+    const { loadLocalSource } = p.a.deps;
+    let seen: string[] = [];
+    p.a.deps.loadLocalSource = async (...args) => {
+      onOther(p.a, 'during');
+      await p.edit();
+      seen = stored();
+      return loadLocalSource(...args);
+    };
+    await p.a.openStatic({ id: 's2', name: 'next.las', origin: OTHER.origin });
+    expect(seen).toEqual(['other.las: during']);
+  });
+
+  it('holds work placed on the finished scan while its file is hashed', async () => {
+    const p = await page();
+    let seen: string[] = [];
+    await p.a.open(() => {}, BYTES, NAME, { digestSource: async () => {
+      place(p.a, p.a.sceneOrigin());
+      await p.edit();
+      seen = stored();
+      return null;
+    } });
+    expect(seen).toEqual(['big.las: m a']);
   });
 });
 
@@ -1267,7 +1578,7 @@ describe('the tools open on the preview', () => {
     await a.open((o) => { for (const p of RING) measure.addPoint(sub(p, o), a.viewer.streamingCloud); measure.finishCurrent(); a.cancel(); });
     expect(measure.getMeasurements()).toEqual([]);
     expect(heldSessionWork()?.measurements.map((m) => m.kind)).toEqual(['volume']);
-    expect(a.toasts[0]).toMatch(/^1 measurement placed on the preview/);
+    expect(a.toasts.at(-1)).toMatch(/^1 measurement placed on the preview/);
   });
 
   it('beside two static layers, a volume drawn on the preview goes to the sample at its survey coordinates', async () => {
@@ -1400,6 +1711,31 @@ describe('the tools open on the preview', () => {
     Object.assign(a.viewer.streamingCloud!, { crs: () => utm });
     measure.refreshUnitFrames();
     expect(rows()[0]).toContain('Not available: the picked scans have no verified common horizontal coordinate system');
+  });
+
+  it('a distance kept from the COPC that the LAS replaces reads in no unit of the LAS', async () => {
+    const { bindMeasureUnitFrames } = await import('../src/app/measureLayerUnits');
+    const { activateCommittedStreamingCloud } = await import('../src/app/openStreaming');
+    const { a, measure } = await measuring('distance', []);
+    const foot = { source: 'wkt', name: 'NAD83 / Colorado North (ftUS)', epsg: 2231, linearUnit: 'us-survey-foot', linearUnitToMetres: 1200 / 3937, isGeographic: false, verticalUnitToMetres: 1200 / 3937 };
+    const copc = {
+      id: 'streaming:site', kind: 'copc', name: 'site.copc.laz', renderOrigin: [3120000, 1780000, 5200] as V3, sourcePointCount: 5_000_000,
+      dataBounds: () => [0, 0, 0, 100, 100, 20], crs: () => foot, availableColorModes: () => [],
+    };
+    const units = bindMeasureUnitFrames(measure, {
+      activeId: a.active, clouds: () => a.viewer.clouds(), cloud: (id) => a.clouds.get(id), stableIdFor: a.identity.stableIdFor, crs: a.crsService,
+      streaming: () => a.viewer.streamingCloud as never,
+    });
+    const crs = (name: string, detected: unknown): void => { a.crsService.resolveForScan({ name, detected: detected as never, source: 'las-vlr' }); units.onCrsChange(); };
+    const line = (): void => { measure.addPoint([0, 0, 0], a.viewer.streamingCloud); measure.addPoint([100, 0, 0], a.viewer.streamingCloud); };
+    const rows = (): string[] => measure.getSummaries().map((r) => r.value);
+    await a.viewer.attachStreamingCloud(copc);
+    activateCommittedStreamingCloud(copc as never, a.streaming);
+    crs(copc.name, foot);
+    await a.open(() => { line(); expect(rows()).toEqual([expect.stringMatching(/^30\.48\d* m/)]); });
+    crs(NAME, { source: 'wkt', name: 'WGS 84 / UTM zone 32N', epsg: 32632, linearUnit: 'metre', linearUnitToMetres: 1, isGeographic: false, verticalUnitToMetres: 1 });
+    line();
+    expect(rows()).toEqual(['100 (unit unverified)', expect.stringMatching(/^100\.0+ m/)]);
   });
 });
 

@@ -123,6 +123,14 @@ describe('drawnSearchAreas', () => {
     expect(refusal({ crsCurrent: () => crs(26712, 'NAD27 / UTM zone 12N') })).toMatch(/NAD27/);
   });
 
+  test('gives the grid range as the reason when the coordinates are not in the declared UTM zone', () => {
+    const at = (x: number, y: number): Parameters<typeof deps>[0] => ({ geo: () => ({ name: 'site.laz', origin: [x, y, 0], crsName: null }) as never });
+    // A site frame near 0, with EPSG:32613 in the header: no area has a place.
+    expect(refusal(at(0, 0))).toMatch(/^Easting 0, northing 0 is outside the UTM grid range/);
+    // The scan is in the grid and one corner of the area is past its edge.
+    expect(refusal(at(1_499_900, 4_400_000))).toMatch(/^Pad cannot be searched for\. Easting 1500100 is outside the UTM grid range/);
+  });
+
   test('refuses an outline that crosses itself, by name', () => {
     const bow = area('Bow', [[0, 0, 0], [200, 200, 0], [200, 0, 0], [0, 150, 0]]);
     expect(refusal({ measurements: () => [bow] })).toBe('Bow cannot be searched for: an outline crosses or touches itself.');

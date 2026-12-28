@@ -46,8 +46,14 @@ test('LAZ is opt-in for LAS outputs and Convert requires an input', async ({ pag
   await expect(dialog.locator('.olv-bc-convert')).toBeDisabled();
   await expect(dialog.locator('.olv-bc-hint.is-blocked')).toContainText(/add at least one file/i);
 
-  // Reproject reveals a target-EPSG field.
-  await dialog.locator('.olv-bc-pill', { hasText: 'Reproject' }).click();
+  // Reproject reveals a target-EPSG field, and a choice made with the keyboard keeps the focus.
+  for (const name of ['XYZ', 'Reproject']) {
+    const pill = dialog.locator('.olv-bc-pill', { hasText: name });
+    await pill.focus();
+    await page.keyboard.press('Enter');
+    await expect(pill).toHaveClass(/is-active/);
+    await expect(pill).toBeFocused();
+  }
   await expect(dialog.locator('.olv-bc-input')).toHaveCount(2); // source + target
 });
 

@@ -6,27 +6,33 @@
  * Download button. Nothing is written until the author downloads it.
  *
  * Open: the package's files are checked against their recorded SHA-256 and
- * shown at once. A scan opens only after its whole-file SHA-256 matches the
- * package; the packaged session is then restored through the session loader,
- * which keeps its own source checks.
+ * shown at once. A scan whose whole-file SHA-256 the package records opens only
+ * from a file that matches it; the packaged session is then restored through
+ * the session loader, which keeps its own source checks. A copy of a scan
+ * recorded without one opens unchecked, and the panel says so.
  */
 import type { Viewer } from '../render/Viewer';
 import type { StreamingPointCloud } from '../render/streaming/StreamingPointCloud';
 import type { SessionSourceDeps } from './projectFrame';
 import { sha256Hex, type HeldDifference } from './comparePair';
 import type { ReportFinding } from '../render/measure/reportManifest';
-import type { ReviewMeasurement } from '../review/packageManifest';
+import type { Measurement } from '../render/measure/types';
+import { REVIEW_TITLE_FIELD_MAX, type ReviewMeasurement } from '../review/packageManifest';
+import { shortened } from '../review/packageViews';
+import { findingSourceId } from '../review/findingSource';
 import { assembleReviewPackage, IMAGE_LAYER_PACKAGE_MAX_BYTES, type AssembleSource, type ReplayInputs } from '../review/assemblePackage';
 import { buildReviewPackage, formatOneCopy } from '../review/buildPackage';
 import { readAnalysisRecord, type AnalysisRecord } from '../review/analysisRecords';
 import { openReviewPackage, ReviewPackageError, type OpenedReviewPackage } from '../review/openPackage';
 import { buildComparisonSection, parseComparisonSummary, type ComparisonSummary } from '../review/packageComparison';
 import { parseSession } from '../io/session';
-import { sessionHoldings, type SessionHoldings } from '../review/packageContents';
+import { sessionHoldings, uncheckedCopyText, type SessionHoldings } from '../review/packageContents';
 import { heldViewLayers } from '../io/sessionFrame';
+import { streamRecordOf } from '../io/previewRecord';
 import { cloudFileOf, markSourceDigestSettled } from '../io/sourceFiles';
 import { archiveNameOf } from '../io/archiveSource';
 import { packageCopyLine, packageCopyTexts, unsavedCopyParent } from './memoryCopies';
+import { ownerIdsOf } from './measurementOwnership';
 import { wholeFileSha256, onDigestProgress } from '../export/exportDigests';
 import { triggerDownload } from '../io/download';
 import { imageThumbnail } from '../model/annotationAttachments';
@@ -42,21 +48,27 @@ import { terrainFindingOffers } from './terrainFindingRecord';
 import { heldZoneSummary } from './heldZoneSummary';
 import { zoneSummaryOffer } from './zoneSummaryRecord';
 import { showSidePanel } from './sidePanelRoom';
-import { heldSessionWork, keepSessionFiles, sessionAwaitsScan } from './pendingSessionRestore';
-import { loadAreaReceiptCheck, loadPackageReplay, loadReplayInputsOffer } from '../lazyChunks';
+import { heldSessionWork } from './pendingSessionRestore';
+import { whenSessionApplied } from './sessionApplied';
+import { loadAreaReceiptCheck, loadMeasurementExportActions, loadPackageReplay, loadReplayInputsOffer } from '../lazyChunks';
 import { chunkFailureText, classifyLoadError } from './staleChunkReload';
 import type { AnalyseContoursResult } from '../terrain/contour/analyseContours';
 
+/** The module that works out a measured figure. */
+type FigureModule = Awaited<ReturnType<typeof loadMeasurementExportActions>>;
+
 export interface ReviewShell {
   readonly viewer: Viewer;
+  /** Viewer ID of the scan the report describes: the active one, or a stream on screen by itself. */
+  readonly activeScanId?: () => string | null;
   readonly stableIdFor: (viewerId: string) => string | null;
   readonly sourceIdentity?: SessionSourceDeps;
   /** The active session as .olvsession JSON, or why it cannot be saved. `leftOut` gets one sentence for each thing the session could not hold. */
   readonly sessionJson: (leftOut: (sentence: string) => void) => Promise<string | { readonly refused: string }>;
-  /** The scan report as a PDF, handed to `deliver`; the sections that failed. */
-  readonly report: (deliver: (blob: Blob, fileName: string) => void) => Promise<readonly string[]>;
-  /** One measurement's figure as the report states it, or none. */
-  readonly measurementFigure: (measurementId: string) => Promise<readonly ReportFinding[]>;
+  /** The scan report as a PDF, handed to `deliver` with the scan it describes; the sections that failed. */
+  readonly report: (deliver: (blob: Blob, fileName: string, scan?: object) => void) => Promise<readonly string[]>;
+  /** One measurement's figure as the report states it, or none. The measurement is read in this call, with the loaded module. */
+  readonly measurementFigure: (measurementId: string, refuse: (why: string) => void, actions: FigureModule) => Promise<readonly ReportFinding[]>;
   readonly heldComparison: () => HeldDifference | null;
   /** The terrain result on screen, or null. */
   readonly terrainResult?: () => AnalyseContoursResult | null;
@@ -112,12 +124,22 @@ function viewNotOpened(title: string, file: File | null, index: number): string 
   return `The saved view “${title}” was not opened. ${why}`;
 }
 
+/**
+ * The package's ID of the open stream. The stream of a large LAS or LAZ goes
+ * by its layer record, which the notes and measurements on it name. Its viewer
+ * ID holds the file name and can be longer than a package allows.
+ */
+const streamSourceId = (shell: ReviewShell, stream: { readonly id: string }): string =>
+  streamRecordOf(stream)?.layerId ?? shell.stableIdFor(stream.id) ?? stream.id;
+
 /** Every open scan as a package source. */
 async function sourcesOf(shell: ReviewShell): Promise<AssembleSource[]> {
   const out: AssembleSource[] = [];
   const v = shell.viewer;
   const streamed = v.streamingCloud ?? null;
   const ids = [...v.clouds()];
+  // Asked for first: with null the digest is that of the stream open at the call.
+  const streamedDigest = streamed ? await shell.sourceIdentity?.digest(null).catch(() => null) : null;
   for (const id of ids) {
     const cloud = v.getCloud(id);
     if (!cloud) continue;
@@ -136,11 +158,11 @@ async function sourcesOf(shell: ReviewShell): Promise<AssembleSource[]> {
     });
   }
   if (streamed) {
-    const stable = shell.stableIdFor(streamed.id) ?? streamed.id;
-    const d = await shell.sourceIdentity?.digest(null).catch(() => null);
+    const id = streamSourceId(shell, streamed);
+    const d = streamedDigest;
     out.push({
-      id: stable,
-      name: streamed.name ?? stable,
+      id,
+      name: streamed.name ?? id,
       sha256: sha256Hex(d?.sha256),
       ...(d && !d.sha256 && d.note ? { sha256Note: d.note } : {}),
       ...(d?.remote ? { remote: d.remote } : {}),
@@ -153,6 +175,19 @@ async function sourcesOf(shell: ReviewShell): Promise<AssembleSource[]> {
   return out;
 }
 
+/**
+ * Why an open scan cannot go in the package, or null when it can. When the
+ * package cannot confirm its data, this also says how the recipient opens it.
+ * Of a scan held only `inMemory` the recipient has no copy but the one sent.
+ */
+function notIncluded(s: AssembleSource, inMemory: boolean): string | null {
+  if (s.file) return s.sha256 ? null : `No whole-file SHA-256 (${s.sha256Note ?? 'not computed'}). ${uncheckedCopyText(inMemory ? 'the file you send' : undefined)}`;
+  const r = s.remote;
+  if (!r || r.headFingerprint) return 'Not opened from a local file.';
+  const full = r.addressPartial ? ', and needs the full URL from you, because the package leaves out its query string or sign-in' : '';
+  return `Not opened from a local file. The recipient opens it from ${r.address}${full}. Nothing in the package can confirm that it is the same data.`;
+}
+
 function toMeasurement(f: ReportFinding | undefined): ReviewMeasurement | null {
   if (!f) return null;
   return {
@@ -162,6 +197,23 @@ function toMeasurement(f: ReportFinding | undefined): ReviewMeasurement | null {
     ...(f.sigma !== undefined && Number.isFinite(f.sigma) && f.sigma >= 0 ? { sigma: f.sigma } : {}),
     caveats: (f.caveats ?? []).slice(0, 20).map((c) => c.slice(0, 1000)),
   };
+}
+
+/** The measured figure of a finding, or why it has none. */
+type Figure = { readonly value: ReviewMeasurement } | { readonly why: string };
+type SessionFinding = ReturnType<typeof parseSession>['annotations'][number];
+
+/** The figures of the findings with a linked measurement, by finding. The measurements are all read in this call, before its first wait. */
+async function figuresOf(shell: ReviewShell, actions: FigureModule | null, findings: readonly SessionFinding[]): Promise<Map<string, Figure>> {
+  const figures = new Map<string, Figure>();
+  await Promise.all(findings.map(async ({ id, linkedMeasurementId }) => {
+    if (!linkedMeasurementId) return;
+    let why = 'it could not be read';
+    const read = actions ? await shell.measurementFigure(linkedMeasurementId, (reason) => { why = reason; }, actions).catch(() => []) : [];
+    const value = toMeasurement(read[0]);
+    figures.set(id, value ? { value } : { why });
+  }));
+  return figures;
 }
 
 const bytesOf = async (b: Blob): Promise<Uint8Array> => new Uint8Array(await b.arrayBuffer());
@@ -182,20 +234,50 @@ async function areaReplayOffer(shell: ReviewShell, sources: readonly AssembleSou
 }
 
 const TERRAIN_CHANGED = 'the terrain on screen changed';
+const SCAN_CHANGED = 'a scan was opened, closed or made active while the package was being made';
+const PICTURE = 'picture of the current view';
+
+/** The message of an error, with the first problems of a package that is not valid. */
+const packageErrorText = (e: unknown): string =>
+  e instanceof ReviewPackageError ? [e.message, ...e.problems.slice(0, 5)].join(' ') : e instanceof Error ? e.message : String(e);
 
 /** What a read of the replay points gave: the inputs, or why there are none. */
 type ReplayRead = { readonly inputs: ReplayInputs } | { readonly why: string };
 
-/** Create: choose, build, preview. */
+/** The scans a linked measurement was made on, as a caveat; null when that is the scan of its finding. */
+function measuredElsewhere(m: Measurement | undefined, findingScan: string | null, nameOf: (id: string) => string): string | null {
+  const ids = [...new Set(m ? ownerIdsOf(m) : [])];
+  return ids.length === 0 || (ids.length === 1 && ids[0] === findingScan) ? null : `Measured on ${ids.map(nameOf).join(' and ')}.`;
+}
+
+let preparing = false;
+
+/** Create: choose, build, preview. One package at a time: hashing a large file before the dialog opens can take a while. */
 export async function createReviewPackage(shell: ReviewShell): Promise<void> {
+  if (preparing) {
+    shell.toast('A review package is being prepared.');
+    return;
+  }
+  preparing = true;
+  try {
+    await makeReviewPackage(shell);
+  } finally {
+    preparing = false;
+  }
+}
+
+async function makeReviewPackage(shell: ReviewShell): Promise<void> {
   const sessionLeftOut: string[] = [];
+  // Loaded before the session is read, so that no wait lies between the session and the figures.
+  const actions = await loadMeasurementExportActions().catch(() => null);
   const json = await shell.sessionJson((sentence) => { sessionLeftOut.push(sentence); });
   if (typeof json !== 'string') {
     shell.toast(json.refused);
     return;
   }
   const session = parseSession(json);
-  const sources = await sourcesOf(shell);
+  // Read with the session: a measurement can be edited at every wait from here on, and the package states it as its session holds it.
+  const [figures, sources] = await Promise.all([figuresOf(shell, actions, session.annotations), sourcesOf(shell)]);
   const held = shell.heldComparison();
   const heldPair = held?.comparison && held.before.stableId && held.after.stableId ? held : null;
   const nameOf = (stable: string | null): string => sources.find((s) => s.id === stable)?.name ?? stable ?? '';
@@ -206,9 +288,25 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
   const heldCheckpoints = heldCheckpointComparison();
   /** The package's ID of a scan open in the viewer, or null when it is not one of the sources. */
   const sourceIdOf = (layerId: string | null): string | null => {
-    const stable = layerId ? shell.stableIdFor(layerId) ?? layerId : null;
-    return sources.find((s) => s.id === stable)?.id ?? null;
+    if (!layerId) return null;
+    const stream = shell.viewer.streamingCloud;
+    const id = stream?.id === layerId ? streamSourceId(shell, stream) : shell.stableIdFor(layerId) ?? layerId;
+    return sources.find((s) => s.id === id)?.id ?? null;
   };
+  // The dialog does not hold back a scan that was loading when it opened.
+  const activeSource = (): string | null => sourceIdOf(shell.activeScanId?.() ?? null);
+  const reported = activeSource();
+  /** The package's IDs of the scans that are open, null for one it does not list. */
+  const openSources = (): (string | null)[] => [...shell.viewer.clouds(), ...(shell.viewer.streamingCloud ? [shell.viewer.streamingCloud.id] : [])].map(sourceIdOf);
+  /** Whether a scan was opened or made active. A report made after that can be of another scan. */
+  const scanChanged = (): boolean => activeSource() !== reported || openSources().includes(null);
+  /** The same, or a scan of the package was closed. A picture taken after that does not show the scans of the package. */
+  const sceneChanged = (): boolean => {
+    const open = openSources();
+    return scanChanged() || sources.some((s) => !open.includes(s.id));
+  };
+  /** The scan a report made at this moment describes, as `generateReportPdf` picks it. */
+  const scanToReport = (): object | null => shell.viewer.getCloud(shell.activeScanId?.() ?? '') ?? shell.viewer.streamingCloud;
   const checkpoints = heldCheckpoints ? checkpointSummaryOffer(heldCheckpoints, sourceIdOf(heldCheckpoints.layerId)) : null;
   const heldZone = heldZoneSummary();
   const zone = heldZone ? zoneSummaryOffer(heldZone, sourceIdOf(heldZone.layerId)) : null;
@@ -239,7 +337,7 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
     ...(replayOffer ? { replayInputs: { unavailable: replayOffer.unavailable, rows: replayOffer.rows, bytes: replayOffer.bytes, lines: replayOffer.lines, read: readReplay } } : {}),
     ...(remoteImages.length > 0 ? { remoteImages } : {}),
     ...(heldImages.length > 0 ? { imageLayers: heldImages.map((h) => ({ name: h.file.name, bytes: h.file.size })) } : {}),
-    title: sources[0]?.name ? `Review of ${sources[0].name}` : 'Review package',
+    title: sources[0]?.name ? shortened(`Review of ${sources[0].name}`, REVIEW_TITLE_FIELD_MAX) : 'Review package',
     findings: session.annotations.map((a) => ({ id: a.id, title: a.title, hasCamera: !!a.cameraState, ...(a.note ? { hasNote: true } : {}), ...(a.attachments?.length ? { attachments: { count: a.attachments.length, bytes: a.attachments.reduce((n, x) => n + x.bytes, 0) } } : {}), ...(terrainFindings.has(a.id) ? { terrainRecord: terrainFindings.get(a.id)! } : {}) })),
     viewNames: session.views.map((v) => v.name),
     sessionHolds: sessionHoldings(session),
@@ -248,7 +346,7 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
       name: s.name,
       bytes: s.file?.size ?? null,
       ...(inMemory.has(s.id) ? { note: packageCopyLine(s.name, !!s.file && !!s.sha256) } : {}),
-      unavailable: !s.file ? 'Not opened from a local file.' : !s.sha256 ? `No whole-file SHA-256 (${s.sha256Note ?? 'not computed'}).` : null,
+      unavailable: notIncluded(s, inMemory.has(s.id)),
     })),
     ...(heldPair
       ? {
@@ -264,24 +362,51 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
   shell.setBusy('Making the review package…');
   try {
     const notes: string[] = [...sessionLeftOut];
+    /** Notes that `what` is left out because the open scans or the active scan changed. Returns the sentences for a message. */
+    const leaveOut = (...what: string[]): string[] => {
+      const lines = what.map((w) => `The ${w} is left out: ${SCAN_CHANGED}.`);
+      notes.push(...lines);
+      return lines;
+    };
+    const say = (lines: readonly string[]): void => { if (lines.length > 0) shell.toast(lines.join(' ')); };
     let report: { name: string; bytes: Uint8Array } | null = null;
-    if (choices.includeReport) {
-      let pdf: { blob: Blob; name: string } | null = null;
-      const failed = await shell.report((blob, name) => { pdf = { blob, name }; });
-      const got = pdf as { blob: Blob; name: string } | null;
-      if (got) report = { name: got.name, bytes: await bytesOf(got.blob) };
-      if (failed.length > 0) shell.toast(`The report was made without these sections: ${failed.join(', ')}.`);
+    // The report reads the active scan and the picture shows what is on screen. A scan can open, close or become active at each wait.
+    const reportWanted = choices.includeReport && !scanChanged();
+    let pictureWanted = choices.includeOverview && !sceneChanged();
+    say(leaveOut(...(choices.includeReport && !reportWanted ? ['scan report'] : []), ...(choices.includeOverview && !pictureWanted ? [PICTURE] : [])));
+    if (reportWanted) {
+      const asked = scanToReport();
+      let pdf: { blob: Blob; name: string; scan?: object } | null = null;
+      // With its scan closed the report can fail. It is then left out, and the package is still made.
+      const failed = await shell.report((blob, name, scan) => { pdf = { blob, name, scan }; }).catch((e: unknown) => {
+        if (scanToReport() === asked) throw e;
+        return [];
+      });
+      const got = pdf as { blob: Blob; name: string; scan?: object } | null;
+      const lines: string[] = [];
+      if (got ? got.scan && got.scan !== asked : scanToReport() !== asked) lines.push(...leaveOut('scan report'));
+      else {
+        if (got) report = { name: got.name, bytes: await bytesOf(got.blob) };
+        if (failed.length > 0) lines.push(`The report was made without these sections: ${failed.join(', ')}.`);
+      }
+      if (pictureWanted && sceneChanged()) {
+        lines.push(...leaveOut(PICTURE));
+        pictureWanted = false;
+      }
+      say(lines);
     }
     let overview: Uint8Array | null = null;
-    if (choices.includeOverview) {
+    if (pictureWanted) {
       // The markers of the ticked findings, numbered as in the packaged session.
       const ticked = new Set(choices.findings.map((f) => f.id));
       const annotations = session.annotations.filter((a) => ticked.has(a.id)).map((a) => a.id);
+      let changedMeanwhile = false;
       // A picture that cannot be made is left out and reported, and the package is still made.
       try {
         const take = () => withoutSceneMarks(() => shell.viewer.snapshot({ annotations, measurements: true, colorbar: true }));
         const { value: png, leftOut } = await (choices.leaveOutFlightPath ? withoutFlightPath(take) : take());
-        const jpeg = png ? await imageThumbnail(png, 1600) : null;
+        changedMeanwhile = sceneChanged();
+        const jpeg = png && !changedMeanwhile ? await imageThumbnail(png, 1600) : null;
         if (jpeg) {
           overview = await bytesOf(jpeg);
           notes.push(...leftOut);
@@ -290,7 +415,8 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
         console.warn('[review package] the picture of the current view could not be made', e);
         overview = null;
       }
-      if (!overview) {
+      if (changedMeanwhile) say(leaveOut(PICTURE));
+      else if (!overview) {
         notes.push('The picture of the current view is left out: it could not be made.');
         shell.toast('The picture of the current view could not be made. The package has no picture.');
       }
@@ -298,9 +424,15 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
     const measurements = new Map<string, ReviewMeasurement>();
     for (const f of choices.findings) {
       const a = session.annotations.find((x) => x.id === f.id);
-      if (!a?.linkedMeasurementId) continue;
-      const m = toMeasurement((await shell.measurementFigure(a.linkedMeasurementId).catch(() => []))[0]);
-      if (m) measurements.set(f.id, m);
+      const figure = figures.get(f.id);
+      if (!a || !figure) continue;
+      if ('why' in figure) {
+        notes.push(`“${a.title}” has no measured figure: ${figure.why}.`);
+        continue;
+      }
+      const m = figure.value;
+      const elsewhere = measuredElsewhere(session.measurements.find((x) => x.id === a.linkedMeasurementId), findingSourceId(a, sources.map((s) => s.id)), nameOf);
+      measurements.set(f.id, elsewhere ? { ...m, caveats: [elsewhere.slice(0, 1000), ...m.caveats].slice(0, 20) } : m);
     }
     let comparison: Parameters<typeof assembleReviewPackage>[0]['comparison'];
     if (choices.includeComparison && heldPair?.comparison) {
@@ -323,6 +455,7 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
       const tooLarge = h.file.size > IMAGE_LAYER_PACKAGE_MAX_BYTES;
       if (tooLarge || choices.includeImageLayer) imageLayers.push({ name: h.file.name, bytes: tooLarge ? null : await bytesOf(h.file), opacity: h.opacity });
     }
+    for (const name of remoteImages) notes.push(`The image layer ${name} is left out: it was opened from a web address.`);
     const analysis: AnalysisRecord[] = [];
     if (choices.checkpointSummary && checkpoints) {
       if (heldCheckpointComparison() === heldCheckpoints) analysis.push(checkpoints.record(choices.checkpointSummary.stratumNames));
@@ -383,7 +516,7 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
         : {}),
     });
   } catch (e) {
-    shell.toast(`The review package could not be made: ${e instanceof Error ? e.message : String(e)}`);
+    shell.toast(`The review package could not be made: ${packageErrorText(e)}`);
   } finally {
     shell.setBusy(null);
   }
@@ -395,8 +528,7 @@ export async function openReviewPackageFile(file: File, shell: ReviewShell): Pro
   try {
     opened = await openReviewPackage(file, file.name);
   } catch (e) {
-    const msg = e instanceof ReviewPackageError ? [e.message, ...e.problems.slice(0, 5)].join(' ') : `This file cannot be opened as a review package: ${e instanceof Error ? e.message : String(e)}`;
-    shell.toast(msg);
+    shell.toast(e instanceof ReviewPackageError ? packageErrorText(e) : `This file cannot be opened as a review package: ${packageErrorText(e)}`);
     return;
   }
   await showPanel(shell, opened, 'review', [], {});
@@ -508,14 +640,14 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     if (abort.signal.aborted) return;
     view?.setRestore('restoring');
     sessionFile ??= new File([bytes as BlobPart], `${fileStem(m.title)}.olvsession`, { type: 'application/json' });
-    const ok = await shell.importSession(sessionFile).catch(() => false);
-    // From here the findings are in the viewer, so their attachments are stored even if this panel closes.
-    const waits = !ok && sessionAwaitsScan(sessionFile);
-    if (!ok && !waits) {
-      if (abort.signal.aborted) return;
-      view?.setRestore('failed', 'The findings were not restored. The message on screen says why.');
-      return;
-    }
+    const session = sessionFile;
+    if (await shell.importSession(session).catch(() => false)) return findingsRestored(bytes);
+    // Apply anyway in its message, or the opening of its own scan, can still apply it.
+    whenSessionApplied(session, () => void findingsRestored(bytes));
+    if (!abort.signal.aborted) view?.setRestore('failed', 'The findings were not restored. The message on screen says why.');
+  };
+  /** The findings are in the viewer: their attachments are stored, even if this panel has closed, and the panel says so. */
+  const findingsRestored = async (bytes: Uint8Array): Promise<void> => {
     // Attachment bytes travel in the package, not in the session.
     let session: ReturnType<typeof parseSession> | null = null;
     try {
@@ -524,34 +656,42 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
       session = null;
     }
     const store = shell.viewer.annotate.attachments;
-    const files: Array<() => void> = [];
     for (const a of session?.annotations ?? []) {
       for (const ref of a.attachments ?? []) {
         const art = m.artifacts.find((x) => x.type === 'attachment' && x.sha256 === ref.sha256);
         const b = art ? await read(art.path) : null;
         if (!b) continue;
-        files.push(() => {
-          try {
-            store.put(ref, new Blob([b as BlobPart], { type: ref.mediaType }));
-          } catch {
-            // An attachment whose recorded size or type disagrees stays unavailable; the finding still restores.
-          }
-        });
+        try {
+          store.put(ref, new Blob([b as BlobPart], { type: ref.mediaType }));
+        } catch {
+          // An attachment whose recorded size or type disagrees stays unavailable; the finding still restores.
+        }
       }
     }
-    const putFiles = (): void => { for (const put of files) put(); };
-    if (waits && sessionAwaitsScan(sessionFile)) {
-      // Refused on the open scan and kept for its own: the files go in with the findings.
-      keepSessionFiles(sessionFile, putFiles);
-      if (!abort.signal.aborted) view?.setRestore('failed', 'The findings were not restored. The message on screen says why.');
-      return;
-    }
-    putFiles();
     restored = true;
     if (abort.signal.aborted) return;
     view?.setRestore('restored');
     // A scan opened outside this panel, or a remote one, gets the image with the findings.
     if (shell.viewer.streamingCloud || shell.viewer.clouds().length > 0) await showImageLayer();
+  };
+
+  const openScans = (): object[] => [shell.viewer.streamingCloud, ...shell.viewer.clouds().map((id) => shell.viewer.getCloud(id))].filter((c) => !!c);
+  /**
+   * Load `file`. Null once a scan of it is open, else the end of a sentence
+   * that says it did not open. The loader shows its own errors and returns, so
+   * the answer is read from the scans that are open. An unchecked file can be
+   * an archive, and the scan read out of it holds its own File: then a scan
+   * that was not open before counts too.
+   */
+  const load = async (file: File, unchecked: boolean): Promise<string | null> => {
+    const before = new Set(openScans());
+    try {
+      await shell.handleFile(file);
+    } catch (e) {
+      return `did not open: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    const opened = openScans().some((c) => cloudFileOf(c) === file || (unchecked && !before.has(c)));
+    return opened ? null : 'did not open. The message on screen says why, unless the load was cancelled.';
   };
 
   const checkAndOpen = async (sourceId: string, file: File): Promise<void> => {
@@ -560,9 +700,11 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     const want = sha256Hex(s.sha256);
     if (abort.signal.aborted) return;
     if (!want) {
-      await shell.handleFile(file);
-      if (restored && (shell.viewer.streamingCloud || shell.viewer.clouds().length > 0)) await showImageLayer();
-      view?.setSource(sourceId, { kind: 'unchecked', reason: `the package records no whole-file SHA-256 for ${s.name}.` });
+      view?.setSource(sourceId, { kind: 'opening' });
+      const why = await load(file, true);
+      if (abort.signal.aborted) return;
+      view?.setSource(sourceId, why === null ? { kind: 'unchecked', reason: `the package records no whole-file SHA-256 for ${s.name}.` } : { kind: 'failed', message: `The file ${why}` });
+      if (why === null && restored) await showImageLayer();
       return;
     }
     view?.setSource(sourceId, { kind: 'checking', fraction: 0 });
@@ -587,21 +729,11 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
       return;
     }
     view?.setSource(sourceId, { kind: 'opening' });
-    try {
-      markSourceDigestSettled(file, want);
-      await shell.handleFile(file);
-    } catch (e) {
-      view?.setSource(sourceId, { kind: 'failed', message: `The file matches the package but did not open: ${e instanceof Error ? e.message : String(e)}` });
-      return;
-    }
+    markSourceDigestSettled(file, want);
+    const why = await load(file, false);
     if (abort.signal.aborted) return;
-    const streamed = shell.viewer.streamingCloud;
-    const opened = (!!streamed && cloudFileOf(streamed) === file) || shell.viewer.clouds().some((id) => {
-      const c = shell.viewer.getCloud(id);
-      return !!c && cloudFileOf(c) === file;
-    });
-    if (!opened) {
-      view?.setSource(sourceId, { kind: 'failed', message: 'The file matches the package but did not open. The message on screen says why.' });
+    if (why !== null) {
+      view?.setSource(sourceId, { kind: 'failed', message: `The file matches the package but ${why}` });
       return;
     }
     view?.setSource(sourceId, { kind: 'same' });

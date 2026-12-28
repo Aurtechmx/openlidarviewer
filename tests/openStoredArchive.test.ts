@@ -20,7 +20,7 @@ vi.mock('../src/app/openLocalHeavyLas', async (actual) => ({
   }),
 }));
 
-import { openScan, type OpenScanDeps } from '../src/app/openScan';
+import { openScan, sceneIsWhole, type OpenScanDeps } from '../src/app/openScan';
 import { archiveNameOf } from '../src/io/archiveSource';
 import { answerUnpack, type UnpackMessage, type UnpackReply } from '../src/io/scanUnpack';
 import { rememberCloudFile } from '../src/io/sourceFiles';
@@ -110,6 +110,20 @@ describe('openScan with an archive past the in-memory limit', () => {
     disposeStreamingSession({ scheduler: { stop() {} }, renderer: { dispose() {} }, cloud } as unknown as StreamingSession);
     await settled();
     expect(fake.topLevel()).toEqual([]);
+  });
+
+  it('leaves the scene as it is while it unpacks, and says so until the scan opens', async () => {
+    for (const file of [await zipFile(), new File([await gzipBytes(las) as BlobPart], 'site.las.gz')]) {
+      const whole: boolean[] = [];
+      let opening: boolean | null = null;
+      heavyAttach = () => { opening = sceneIsWhole(); };
+      const { deps, setStageProgress } = makeDeps();
+      setStageProgress.mockImplementation(() => { whole.push(sceneIsWhole()); });
+      await openScan(file, deps);
+      expect(whole.length, file.name).toBeGreaterThan(0);
+      expect(whole.every(Boolean), file.name).toBe(true);
+      expect(opening, file.name).toBe(false);
+    }
   });
 
   it('deletes the stored scan when nothing was opened from it', async () => {

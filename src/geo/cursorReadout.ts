@@ -21,10 +21,11 @@
  *
  * THE RULES, each enforced in one place here:
  *
- *   1. The ACTIVE resolved CRS is the only CRS read. A file's declared CRS is
- *      provenance; once the user has resolved to something else — another EPSG,
- *      Local coordinates, or nothing at all — the declaration is not a fallback
- *      to reach for when the resolved frame turns out to be less informative.
+ *   1. The resolved CRS of the scan being read is the only CRS read. A file's
+ *      declared CRS is provenance; once the user has resolved to something else
+ *      (another EPSG, Local coordinates, or nothing at all) the declaration is
+ *      not a fallback to reach for when the resolved frame turns out to be less
+ *      informative.
  *      {@link activeReadoutCrs} is the whole of that decision.
  *   2. Units come from the context. An unresolved linear unit is stated as
  *      source units and carries no suffix; no source-unit magnitude is ever
@@ -58,13 +59,13 @@ import { mercatorGridOfContext, spatialContextFrom } from './SpatialContext';
  * `declared` is what the source file said. It is carried here so a caller can
  * pass what it already holds without pre-filtering, and so the rule that the
  * readout ignores it is expressed in code rather than in a convention.
- * `active` is the CRS the session resolved to — `CrsService.current()` — after
- * any user override, including an explicit choice of Local coordinates.
+ * `active` is the CRS the session resolved for the scan being read, after any
+ * user override, including an explicit choice of Local coordinates.
  */
 export interface CursorCrsSelection {
   /** The CRS the file declared. Provenance only; never read for the readout. */
   readonly declared?: ResolvedCrs;
-  /** The active resolved CRS. `undefined` when no scan is open. */
+  /** The resolved CRS of the scan being read. `undefined` when no scan is open. */
   readonly active?: ResolvedCrs;
 }
 

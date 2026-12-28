@@ -38,6 +38,7 @@ import { describeSampleBasis, describeSampleCaveat, formatCount } from '../rende
 import { groundComparisonCsv, groundComparisonText, type GroundComparison } from '../render/measure/groundComparisonDisplay';
 import { profileCsvRefusal, profileExportFileName, safeFileStem } from '../render/measure/profileSummary';
 import { resolveProfileVerticalReference } from '../render/measure/profileVerticalReference';
+import { ownerIdsOf } from './measurementOwnership';
 import { pauser } from './pagePause';
 import { describeFileRead } from '../science/profileFileRead';
 import { strongEtagOf } from '../io/remoteSourceIdentity';
@@ -96,7 +97,8 @@ export interface ProfileReturnsPorts {
     readonly stableIdFor: (viewerId: string) => string | null;
   } | null;
   classificationEpoch(viewerId: string): number;
-  returnReaders(): (kind: ProfileReadKind, id: string) => ProfileReturnReader;
+  /** The readers for a profile drawn on the layers `on` (`profileSeam.returnReaders`). */
+  returnReaders(on?: readonly string[]): (kind: ProfileReadKind, id: string) => ProfileReturnReader;
   crs(): ResolvedCrs | null;
   metresPerUnit(): number | null;
   /** The open streamed scan, or null. Absent reads as null. */
@@ -249,7 +251,7 @@ function settled(ports: ProfileReturnsPorts, id: string, section: ProfileSection
   if (section.points.count === 0) return refuse('Not exported: no returns fell inside this corridor.');
   // Copies: the line the frame check passed, whatever the measurement does later.
   const line: [[number, number, number], [number, number, number]] = [[a[0], a[1], a[2]], [b[0], b[1], b[2]]];
-  return { summary, frame, context, line };
+  return { summary, frame, context, line, on: ownerIdsOf(m) };
 }
 
 /** The base name of the two files and the ZIP. */
@@ -313,7 +315,7 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
   const { id, snapshot: snap } = r;
   const { section, filter, indices } = r.plot;
   const points = section.points;
-  const { summary, frame, context, line } = settled(ports, id, section, snap);
+  const { summary, frame, context, line, on } = settled(ports, id, section, snap);
   const generatedAt = (r.now?.() ?? new Date()).toISOString();
   const crs = ports.crs();
   const origin = snap.origin;
@@ -329,7 +331,7 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
   const digestOf = r.digestOf ?? ((cloud: PointCloud) => sourceDigestOf({ key: cloud, streamed: false }));
   const streamId = section.streamingSourceId ?? 'streaming';
 
-  const readers = ports.returnReaders();
+  const readers = ports.returnReaders(on);
   const digests = new Map<string, SourceDigest>();
   await Promise.all(refs.filter((s) => s.kind === 'static').map(async (s) => {
     const cloud = snap.clouds.get(s.id);

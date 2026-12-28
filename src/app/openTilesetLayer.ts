@@ -66,6 +66,7 @@ import {
   type OpenStreamingDeps,
   type StreamingReportInput,
 } from './openStreaming';
+import { whileSceneWhole } from './sceneWhole';
 
 /**
  * A refusal this reader raised on purpose, as opposed to a transport or decode
@@ -206,7 +207,7 @@ export async function openRemoteTileset(
     const transport = createTilesetTransport({
       maxTileBytes: pntsDeviceTransportCap(deps.isPhone()),
     });
-    const json = await transport.fetchTilesetJson(url, controller.signal);
+    const json = await whileSceneWhole(() => transport.fetchTilesetJson(url, controller.signal));
     let tileset;
     try {
       // Expand before parsing. `parseTileset` refuses an implicit document by
@@ -214,23 +215,25 @@ export async function openRemoteTileset(
       // one first; every existing refusal then applies to the result. A
       // document that declares no implicit tiling comes back untouched, so this
       // is safe to run unconditionally and costs an explicit tileset nothing.
-      const expanded = await expandImplicitTileset(JSON.parse(json) as object, {
-        entryUrl: url,
-        fetchSubtreeBytes: (subtreeUrl, signal) =>
-          transport.fetchSubtreeBytes(subtreeUrl, signal),
-        signal: controller.signal,
-      });
-      // A tile whose content is another tileset.json is followed here: the
-      // referenced document (implicit and external references expanded in turn)
-      // is spliced in as a child so every leaf reachable across the set becomes
-      // a servable node, rather than an unserved `.json` that refuses the open.
-      const linked = await expandExternalTilesets(expanded, {
-        entryUrl: url,
-        fetchTilesetJson: (tilesetUrl, signal) =>
-          transport.fetchTilesetJson(tilesetUrl, signal),
-        fetchSubtreeBytes: (subtreeUrl, signal) =>
-          transport.fetchSubtreeBytes(subtreeUrl, signal),
-        signal: controller.signal,
+      const linked = await whileSceneWhole(async () => {
+        const expanded = await expandImplicitTileset(JSON.parse(json) as object, {
+          entryUrl: url,
+          fetchSubtreeBytes: (subtreeUrl, signal) =>
+            transport.fetchSubtreeBytes(subtreeUrl, signal),
+          signal: controller.signal,
+        });
+        // A tile whose content is another tileset.json is followed here: the
+        // referenced document (implicit and external references expanded in turn)
+        // is spliced in as a child so every leaf reachable across the set becomes
+        // a servable node, rather than an unserved `.json` that refuses the open.
+        return expandExternalTilesets(expanded, {
+          entryUrl: url,
+          fetchTilesetJson: (tilesetUrl, signal) =>
+            transport.fetchTilesetJson(tilesetUrl, signal),
+          fetchSubtreeBytes: (subtreeUrl, signal) =>
+            transport.fetchSubtreeBytes(subtreeUrl, signal),
+          signal: controller.signal,
+        });
       });
       tileset = parseTileset(linked);
     } catch (err) {

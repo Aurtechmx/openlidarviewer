@@ -230,8 +230,8 @@ describe('utmConverter — toGeographic', () => {
    * converter interface was written; nothing had ever emitted it.
    *
    * SCOPE, deliberately stated: this catches GROSS implausibility — garbage,
-   * unit confusion (feet read as metres), and geographic coordinates fed in as
-   * projected ones. It CANNOT catch an adjacent-zone mislabel, because a valid
+   * unit confusion (feet read as metres), a site grid near 0,0 and geographic
+   * coordinates fed in as projected ones. It CANNOT catch an adjacent-zone mislabel, because a valid
    * easting is valid in every zone: a true zone-12 point at easting 500,000
    * labelled zone 13 stays in range and still resolves ~500 km east. Detecting
    * that needs a second signal (a catalog EPSG, a declared geographic bbox),
@@ -251,10 +251,117 @@ describe('utmConverter — toGeographic', () => {
       }
     });
 
-    it('refuses an easting below the zone minimum', () => {
-      const r = utmConverter.toGeographic({ x: 50_000, y: 4_500_000, z: 0 }, utm(12));
+    it('refuses an easting more than 1,000 km from the central meridian, either way', () => {
+      for (const x of [-500_001, 1_500_001]) {
+        const r = utmConverter.toGeographic({ x, y: 4_500_000, z: 0 }, utm(12));
+        expect(r.ok, String(x)).toBe(false);
+        if (!r.ok) expect(r.code).toBe('out-of-bounds');
+      }
+    });
+
+    // PROJ 9.8.1, cs2cs from each code to EPSG:4326. Whole countries keep their
+    // data in one zone and one hemisphere's code, past the zone's own edges.
+    it.each([
+      ['Otranto, Italy, in zone 32N', 32632, 1_309_760, 4_487_910, 18.499998616, 40.150003259],
+      ['Vardo, Norway, in zone 33N', 32633, 1_097_470, 7_886_843, 31.100006665, 70.36999702],
+      ['Bergen, Norway, in zone 33N', 32633, -33_184, 6_735_343, 5.299991416, 60.400000776],
+      ['Mahon, Spain, in zone 30N', 32630, 1_124_333, 4_442_247, 4.299996887, 39.900004562],
+      ['Nuevo Rocafuerte, Ecuador, in zone 17S', 32717, 1_124_061, 9_897_821, -75.399996269, -0.920003616],
+    ] as const)('places %s', (_place, epsg, x, y, lon, lat) => {
+      const from = { ...utm(12), epsg };
+      const r = utmConverter.toGeographic({ x, y, z: 7 }, from);
+      expect(r.ok).toBe(true);
+      if (!r.ok) return;
+      expect(r.value.lon).toBeCloseTo(lon, 8);
+      expect(r.value.lat).toBeCloseTo(lat, 8);
+      expect(utmConverter.convertPoint({ x, y, z: 7 }, from, WGS84_LATLON)).toMatchObject({ ok: true, value: { x: r.value.lon, y: r.value.lat, z: 7 } });
+    });
+
+    it.each([
+      ['Kisoro, Uganda, south of the equator in zone 36N', 32636, 131_565, -141_717, 29.69, -1.28],
+      ['Mombasa, Kenya, in zone 37N', 32637, 574_371, -447_685, 39.67, -4.05],
+      ['Moyale, Kenya, north of the equator in zone 37S', 32737, 505_553, 10_389_071, 39.05, 3.52],
+      ['San Lorenzo, Ecuador, in zone 17S', 32717, 740_351, 10_142_686, -78.84, 1.29],
+      ['Qaanaaq, Greenland, in zone 24N', 32624, -201_428, 8_784_564, -69.23, 77.47],
+    ] as const)('places %s', (_place, epsg, x, y, lon, lat) => {
+      const r = utmConverter.toGeographic({ x, y, z: 0 }, { ...utm(12), epsg });
+      expect(r.ok).toBe(true);
+      if (!r.ok) return;
+      // The grid values are cs2cs output in whole metres, under 0.00004 degrees at 77.47 N.
+      expect(Math.abs(r.value.lon - lon)).toBeLessThan(0.00004);
+      expect(Math.abs(r.value.lat - lat)).toBeLessThan(0.00001);
+    });
+
+    // Data near the equator kept in the next zone: easting and northing are both small.
+    it.each([
+      ['Kisumu, Kenya, in zone 37N', 32637, 27_950, -11_328, 34.761695811, -0.102205803],
+      ['Kakamega, Kenya, in zone 37N', 32637, 26_861, 31_333, 34.751891502, 0.282695391],
+      ['Eldoret, Kenya, in zone 37N', 32637, 84_643, 56_967, 35.269797429, 0.514298982],
+      ['Kericho, Kenya, in zone 37N', 32637, 85_772, -40_984, 35.279994211, -0.370008548],
+      ['Bangkinang, Indonesia, in zone 48N', 32648, 57_889, 37_671, 101.029992356, 0.33999799],
+    ] as const)('places %s', (_place, epsg, x, y, lon, lat) => {
+      const r = utmConverter.toGeographic({ x, y, z: 0 }, { ...utm(12), epsg });
+      expect(r.ok ? '' : r.reason).toBe('');
+      if (!r.ok) return;
+      expect(r.value.lon).toBeCloseTo(lon, 8);
+      expect(r.value.lat).toBeCloseTo(lat, 8);
+    });
+
+    // Zones 1 and 60 meet at 180 degrees, and data kept in one of them runs across it.
+    it.each([
+      ['Suva, Fiji, in zone 1S', 32701, 17_235, 7_988_335, 178.439998866, -18.140001486],
+      ['Lakeba, Fiji, in zone 60S', 32760, 944_390, 7_980_375, -178.800007372, -18.220001065],
+      ['Provideniya, Russia, in zone 60N', 32660, 969_249, 7_180_024, -173.230016246, 64.419998592],
+      ['the Aleutian Islands west of 180, in NAD83 zone 1N', 26901, 100_000, 5_800_000, 177.144089502, 52.204850296],
+      ['Taveuni, Fiji, just west of 180', 32760, 819_651.69, 8_134_611.66, 179.999499997, -16.850000013],
+      ['Taveuni, Fiji, just east of 180', 32760, 819_758.34, 8_134_610.04, -179.999500003, -16.850000012],
+    ] as const)('places %s with a longitude inside -180 to 180', (_place, epsg, x, y, lon, lat) => {
+      const from = { ...utm(12), epsg };
+      const r = utmConverter.toGeographic({ x, y, z: 0 }, from);
+      expect(r.ok ? '' : r.reason).toBe('');
+      if (!r.ok) return;
+      expect(r.value.lon).toBeCloseTo(lon, 8);
+      expect(r.value.lat).toBeCloseTo(lat, 8);
+      expect(utmConverter.convertPoint({ x, y, z: 0 }, from, WGS84_LATLON)).toMatchObject({ ok: true, value: { x: r.value.lon, y: r.value.lat } });
+    });
+
+    it('refuses a site grid near 0,0, in either hemisphere', () => {
+      for (const [x, y, crs] of [[0, 0, utm(12)], [5_000, 5_000, utm(33)], [10_000, 10_000, utm(33)], [-250, 19_999, utm(33)], [0, 0, utm(33, 'S')]] as const) {
+        const r = utmConverter.toGeographic({ x, y, z: 0 }, crs);
+        expect(r.ok, `${x},${y}`).toBe(false);
+        if (!r.ok) {
+          expect(r.code).toBe('out-of-bounds');
+          expect(r.reason).toBe(`Easting ${x}, northing ${y} is outside the UTM grid range: both are within 20 km of 0, as in a site grid or in degrees, so these coordinates don't match the declared UTM zone.`);
+        }
+      }
+    });
+
+    it('refuses foot coordinates that land far from the zone', () => {
+      // Naples, Florida, in US survey feet under the metre code: 21.8 W, 80.9 N.
+      const r = utmConverter.toGeographic({ x: 1_378_000, y: 9_472_000, z: 0 }, utm(17));
       expect(r.ok).toBe(false);
-      if (!r.ok) expect(r.code).toBe('out-of-bounds');
+      if (!r.ok) {
+        expect(r.code).toBe('out-of-bounds');
+        expect(r.reason).toBe("Easting 1378000, northing 9472000 is outside the UTM grid range: it converts to longitude -21.82, latitude 80.86, too far from the zone, so these coordinates don't match the declared UTM zone.");
+      }
+      // Houston, Texas, in feet: past the pole.
+      expect(utmConverter.toGeographic({ x: 1_443_566, y: 10_784_000, z: 0 }, utm(14)).ok).toBe(false);
+    });
+
+    // PROJ 9.8.1: 80.021629 S, 81.060881 S and 84.106651 N, each on the central meridian of the zone.
+    it.each([
+      ['58S', utm(58, 'S'), 1_116_000, '-80.0216'],
+      ['33S', utm(33, 'S'), 1_000_000, '-81.0609'],
+      ['33N', utm(33), 9_340_000, '84.1067'],
+    ] as const)('gives the latitude as the reason for a place outside 80 S to 84 N on the central meridian of zone %s', (_zone, crs, northing, latitude) => {
+      const r = utmConverter.toGeographic({ x: 500_000, y: northing, z: 0 }, crs);
+      expect(r).toEqual({
+        ok: false,
+        code: 'out-of-bounds',
+        reason: `Easting 500000, northing ${northing} is outside the UTM grid range: it converts to latitude ${latitude}, and UTM covers 80° S to 84° N, so these coordinates don't match the declared UTM zone.`,
+      });
+      // One kilometre inside the same limit.
+      expect(utmConverter.toGeographic({ x: 500_000, y: northing > 5_000_000 ? 9_327_000 : 1_119_500, z: 0 }, crs).ok).toBe(true);
     });
 
     it('refuses a northing beyond the pole', () => {
@@ -304,13 +411,17 @@ describe('utmConverter — toGeographic', () => {
     });
 
     it('still refuses a northing far past the overlap allowance', () => {
-      expect(utmConverter.toGeographic({ x: 500_000, y: 12_000_000, z: 0 }, utm(12)).ok).toBe(false);
-      expect(utmConverter.toGeographic({ x: 500_000, y: -500_000, z: 0 }, utm(12)).ok).toBe(false);
+      expect(utmConverter.toGeographic({ x: 500_000, y: 11_000_001, z: 0 }, utm(12, 'S')).ok).toBe(false);
+      expect(utmConverter.toGeographic({ x: 500_000, y: -1_000_001, z: 0 }, utm(12)).ok).toBe(false);
     });
 
     it('accepts the range boundaries themselves', () => {
-      expect(utmConverter.toGeographic({ x: 100_000, y: 0, z: 0 }, utm(12)).ok).toBe(true);
-      expect(utmConverter.toGeographic({ x: 900_000, y: 10_000_000, z: 0 }, utm(12)).ok).toBe(true);
+      for (const x of [-500_000, 1_500_000]) for (const y of [-1_000_000, 0, 7_000_000]) expect(utmConverter.toGeographic({ x, y, z: 0 }, utm(12)).ok, `${x},${y}`).toBe(true);
+      expect(utmConverter.toGeographic({ x: 500_000, y: 11_000_000, z: 0 }, utm(12, 'S')).ok).toBe(true);
+      // UTM ends at 84 N, about northing 9,328,000, and at 80 S.
+      expect(utmConverter.toGeographic({ x: 500_000, y: 9_300_000, z: 0 }, utm(12)).ok).toBe(true);
+      expect(utmConverter.toGeographic({ x: 500_000, y: 9_400_000, z: 0 }, utm(12)).ok).toBe(false);
+      expect(utmConverter.toGeographic({ x: 500_000, y: 1_100_000, z: 0 }, utm(12, 'S')).ok).toBe(false);
     });
   });
 

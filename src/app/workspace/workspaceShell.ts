@@ -35,6 +35,7 @@ import { createRailIntent, createWorkspaceRouter, type WorkspacePage, type Works
 import { createAnalyseWorkspace, type AnalyseHostPanel, type AnalysePage, type AnalyseStudio } from './analyseWorkspace';
 import { createDataHome } from './dataHome';
 import { mountStateStrip, type StateStripCrs } from '../stateStrip/stateStripMount';
+import { classSharesNote } from '../streamBesideText';
 import { mountResultsShelf, type ResultsShelfSources, type ShelfExportPanel, type ShelfTerrainPanel } from '../results/resultsShelfMount';
 import { bindFullFile } from '../fullFileActions';
 import { mountLocationBar } from '../../ui/locationBar';
@@ -103,8 +104,10 @@ export interface WorkspaceShellDeps {
   results?: ResultsShelfSources;
   /** Why a terrain run would read nothing (every open scan hidden or locked); null when a scan is shown and unlocked. */
   noShownScanReason?: () => string | null;
-  /** The CRS service the state strip reads. Absent: no strip. */
+  /** The CRS service: the active scan's, for the session log. Absent: no strip. */
   crsService?: StateStripCrs;
+  /** The CRS of the scan the state strip names: the open stream's own beside a loaded scan. Omitted: the service's. */
+  stripCrs?: StateStripCrs;
 }
 
 export interface WorkspaceShell {
@@ -302,7 +305,7 @@ export function mountWorkspaceShell(d: WorkspaceShellDeps): WorkspaceShell {
     hasScan: d.hasScan,
     classRows: () => d.classLegend.classSummary(),
     classesSampled: () => d.classLegend.isSampled(),
-    classShareNote: d.classLegend.shareNote ? () => d.classLegend.shareNote?.() ?? null : undefined,
+    classShareNote: d.classLegend.shareNote ? () => classSharesNote(d.classLegend.shareNote?.() ?? null, d.inspector.sourceName?.(), d.results?.viewer.streamingCloud?.name) : undefined,
     classesProvenance: () => d.classLegend.classesProvenance?.() ?? 'source',
     classesHandEdited: () => d.classLegend.classesHandEdited?.() ?? false,
     classesFrameStale: () => d.classLegend.classesFrameStale?.() ?? false,
@@ -459,7 +462,7 @@ export function mountWorkspaceShell(d: WorkspaceShellDeps): WorkspaceShell {
   // phone. It reads the owners through its providers and only navigates.
   const results = d.results;
   const strip = d.crsService && results ? mountStateStrip({
-    crs: d.crsService,
+    crs: d.stripCrs ?? d.crsService,
     streamingName: () => results.viewer.streamingCloud?.name,
     activeCloudName: () => results.scans.activeCloud?.()?.name,
     onActiveChange: (fn) => results.scans.onActiveChange(fn),

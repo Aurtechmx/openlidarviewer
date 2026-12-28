@@ -81,6 +81,26 @@ test('Clip page: Draw clipping box → Isolate this box → chip → Keep inside
   await expect(page.locator('.olv-mp-row')).toHaveCount(1);
 });
 
+test('Undo of a clipping box corner, and a unit switch, keep the box that follows as the clip', async ({ page }) => {
+  await openScan(page);
+  await openToolPage(page, 'Clip box');
+  await page.locator('.olv-clip-panel .olv-clip-draw').click();
+  await expect(page.locator('.olv-mkind-active')).toContainText('Box');
+  await page.locator('.olv-units-toggle').click();
+  await placeBox(page);
+  const card = page.locator('.olv-result-card');
+  const isolate = card.getByRole('button', { name: /Isolate this box/ });
+  await expect(isolate).toBeVisible({ timeout: 10_000 });
+
+  await page.locator('.olv-measure-undo').click();
+  await expect(card).toBeHidden();
+  await page.evaluate(() => (window as unknown as { __OLV_TEST_API__: Api }).__OLV_TEST_API__.placeMeasurementPoint({ x: -3, y: 2, z: -3 }));
+  await expect(isolate).toBeVisible({ timeout: 10_000 });
+  await isolate.click();
+  // Both corners are at one height (Y in this scan), so only a clip at the scan's full height keeps these points.
+  await expect(page.locator('.olv-ss-clip')).toHaveText(/^Clipped: [1-9][\d,]* of 3,600 points · Showing inside box$/);
+});
+
 test('Result card: a finished measurement keeps its result beside the viewport', async ({ page }) => {
   await openScan(page);
   await openToolPage(page, 'Measure');

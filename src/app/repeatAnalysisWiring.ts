@@ -53,6 +53,11 @@ const SCOPE: Record<AnalysisRunRecord['identityScope'], string> = {
   'not-established': 'Scan identity was not established.',
 };
 
+/** What a run established about the scan. One that ends at the whole-file hash says so of a receipt that records it. */
+const scopeText = (scope: AnalysisRunRecord['identityScope'], hashRecorded: boolean): string => (scope === 'head-and-root' && hashRecorded
+  ? 'Scan identity: the header and first node list match the receipt. The SHA-256 of the whole file, which the receipt records, was not confirmed.'
+  : SCOPE[scope]);
+
 /** What the receipt states, what the read costs and what a match would cover. */
 export function receiptFacts({ receipt, sha256, scan: { cloud }, cost, heightUnitDeclared }: BoundReceipt): RepeatPlanView['facts'] {
   const { area, grid, margin, counts, frame, units, source } = receipt;
@@ -214,7 +219,7 @@ export function createRepeatSession(shell: RepeatShell, hashFile: RecipeHost['ha
         steps: record.steps,
         message: record.stop ? `${record.stop.detail}${causeText}` : `The repeat matches the receipt: ${record.checks.length} of ${record.checks.length} checks are the same. Use this terrain puts it on the Analyse panel.`,
         checks: record.checks,
-        scope: SCOPE[record.identityScope],
+        scope: scopeText(record.identityScope, plan.bound.receipt.source.sha256 !== null),
         comparison: comparison && comparisonView(comparison),
         // The heading above the comparison says the same.
         notes: record.warnings.filter((w) => w !== REFUSAL_SUMMARY),

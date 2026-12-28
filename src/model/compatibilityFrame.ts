@@ -13,7 +13,7 @@
  * never treated as a frame identity on its own.
  */
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
-import { horizontalKey, sharedKeyIsUnproven, type CompatibilityInput } from './layerCompatibility';
+import { horizontalKey, sharedKeyIsUnproven, verticalReferenceKey, type CompatibilityInput } from './layerCompatibility';
 import { crsDefinitionKey } from '../io/crs';
 
 /** Classifier facts without the layer id. */
@@ -44,4 +44,9 @@ export function compatibilityFrameOf(crs: ResolvedCrs | null | undefined): Compa
 export function measurementHorizontalIdentity(crs: ResolvedCrs | null | undefined): string | null {
   const key = horizontalKey({ id: '', ...compatibilityFrameOf(crs) });
   return key !== null && !sharedKeyIsUnproven(key) ? key : null;
+}
+
+/** The vertical datum heights on `crs` are in, as the layer list compares it; null when it names none. */
+export function measurementVerticalIdentity(crs: ResolvedCrs | null | undefined): string | null {
+  return verticalReferenceKey({ id: '', ...compatibilityFrameOf(crs) });
 }

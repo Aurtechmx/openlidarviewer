@@ -20,8 +20,9 @@ import { singleLine } from '../export/safeText';
 import { StringLineSink, Utf8ChunkSink, type LineSink } from '../io/textChunks';
 import { horizontalUnitComment, verticalUnitComment } from '../io/textVerticalUnit';
 import { metresPerLinearUnit } from '../io/crs';
-import { localUnitOf } from './crsStatement';
-import type { LocalLinearUnit } from '../geo/CrsOverrideStore';
+import { localUnitOf, ownName, type SourceCrs } from './crsStatement';
+import { ownCodeUnitConflict } from './epsgUnitConflict';
+import { isLocalLinearUnit, type LocalLinearUnit } from '../geo/CrsOverrideStore';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import { spatialContextFrom, verticalMetresPerUnit } from '../geo/SpatialContext';
 import { knownVerticalCrs } from '../geo/height';
@@ -85,7 +86,7 @@ function horizontalComment(epsg: number | null | undefined, unit: LocalLinearUni
 export type XyzCrs = {
   readonly epsg?: number | null;
   readonly crsName?: string | null;
-  /** The unit of x and y in a local frame. Not written beside a code. */
+  /** The unit of x and y in a local frame, or under a code that is not written. Not written beside a code. */
   readonly localUnit?: LocalLinearUnit | null;
   readonly verticalEpsg?: number | null;
   /** Metres per unit of the heights when the source declares their unit; see {@link AscOptions.verticalUnitToMetres}. */
@@ -113,13 +114,27 @@ export function xyzCrsHeaderLines(crs: XyzCrs): string[] {
 }
 
 /**
+ * What a header states of x and y in another unit than that of their code, or
+ * null when the two agree. A reader takes the values in the unit of a code it
+ * finds, so the header gives the name of the system, or the code and both units
+ * in words, and no code to take. The unit goes on its own line when the scan is
+ * measured in it: one that only a unit key gives is withheld there and here.
+ */
+export function headerWithoutCode(crs: SourceCrs | null | undefined): Pick<XyzCrs, 'epsg' | 'crsName' | 'localUnit'> | null {
+  const conflict = ownCodeUnitConflict(crs);
+  if (crs == null || conflict === null) return null;
+  return { epsg: null, crsName: ownName(crs) ?? conflict.replace(/\.$/, ''), localUnit: isLocalLinearUnit(crs.linearUnit) ? crs.linearUnit : null };
+}
+
+/**
  * The {@link XyzCrs} for a source CRS whose coordinates are written as they
  * are. The vertical code is written only when the code's own unit is the unit
  * the heights are in, and only beside a horizontal code. The height unit line
  * is written only when the source declares the unit: a unit borrowed from the
  * horizontal one stays unwritten, so the reopened file says it is assumed. A
  * CRS that is unknown or local with no name gives `none recorded`, with the unit
- * of a local frame on its own line.
+ * of a local frame on its own line. {@link headerWithoutCode} says when a code
+ * is left out.
  */
 export function xyzCrsOf(crs: ResolvedCrs | null | undefined): XyzCrs {
   if (!crs) return { epsg: null, crsName: null };
@@ -132,7 +147,7 @@ export function xyzCrsOf(crs: ResolvedCrs | null | undefined): XyzCrs {
   const zUnit = verticalMetresPerUnit(ctx, 'horizontal-when-known');
   const verticalEpsg = vCode != null && vCodeUnit !== undefined && zUnit !== undefined && Math.abs(vCodeUnit - zUnit) < 1e-12 ? vCode : null;
   const verticalUnitToMetres = ctx.verticalScaleState === 'invalid' ? Number.NaN : verticalMetresPerUnit(ctx, 'none') ?? null;
-  return { epsg, crsName, localUnit: localUnitOf(crs), verticalEpsg, verticalUnitToMetres };
+  return { epsg, crsName, localUnit: localUnitOf(crs), verticalEpsg, verticalUnitToMetres, ...headerWithoutCode(crs) };
 }
 
 /** Emit the XYZ file, one line at a time, to `sink`. The single place its rows are formatted. */

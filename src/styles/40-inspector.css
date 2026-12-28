@@ -145,6 +145,9 @@
 .olv-layer input { accent-color: var(--accent); }
 /* The image layer row sits below the scan rows: name, size and frame, then opacity, Fit and Remove. */
 .olv-image-layers:empty { display: none; }
+/* A streamed scan has no row: the section shows for image layers and for loaded scans kept beside the stream. */
+.olv-layers-streamed:not(:has(.olv-layer, .olv-image-layer)) { display: none; }
+.olv-layers-streamed:not(:has(.olv-layer)) > :not(.olv-section-label, .olv-image-layers) { display: none; }
 .olv-image-layer { display: flex; flex-direction: column; gap: var(--space-xs); margin-top: var(--space-sm); }
 .olv-image-layer input { accent-color: var(--accent); }
 .olv-image-layer-head { display: flex; align-items: center; gap: var(--space-md); }

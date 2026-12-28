@@ -47,6 +47,7 @@ import { decodeLazChunkLocal, type LazChunkJob } from './decodeLazChunked';
 import type { PointSource, PositionBatch, SourceHeader } from './oocIndexer';
 import {
   packTileRecord,
+  TileMarks,
   tileRecordBytes,
   tileSchemaForHeader,
   type TileSchema,
@@ -181,6 +182,10 @@ export interface ChunkedLazSource {
   readonly pointCount: number;
   readonly origin: [number, number, number];
   readonly header: LasHeader;
+  /** What the chunks read so far show of the marks in the records; settled after a whole pass. */
+  readonly marks: TileMarks;
+  /** Set when the header bounds were not trusted. */
+  readonly originWarning?: string;
 }
 
 /**
@@ -224,6 +229,7 @@ export async function openChunkedLazSource(
   const ctx = decodeContext(header, origin);
   const schema = tileSchemaForHeader(header.pointFormat, ctx);
   const recordBytes = tileRecordBytes(schema);
+  const marks = new TileMarks(header.olvDeclaration);
   const chunks = table.chunks;
   const window = Math.max(1, Math.floor(options.chunkWindow ?? DEFAULT_CHUNK_WINDOW));
 
@@ -280,14 +286,14 @@ export async function openChunkedLazSource(
         const span = await range.readRange(spanStart, spanLength, signal);
         for (const c of windowChunks) {
           signal?.throwIfAborted();
-          yield decodeChunkBatch(lazPerf, span, spanStart, header, ctx, schema, recordBytes, c);
+          yield decodeChunkBatch(lazPerf, span, spanStart, header, ctx, schema, recordBytes, c, marks);
         }
         start = end;
       }
     },
   };
 
-  return { source, schema, recordBytes, pointCount: header.pointCount, origin, header };
+  return { source, schema, recordBytes, pointCount: header.pointCount, origin, header, marks, originWarning: choice.warning };
 }
 
 /** Decode one chunk out of the already-read window span into a packed batch. */
@@ -300,6 +306,7 @@ function decodeChunkBatch(
   schema: TileSchema,
   recordBytes: number,
   c: LazChunkRange,
+  marks: TileMarks,
 ): PositionBatch {
   // Defense in depth behind the table-read cap: never decode a chunk whose
   // records exceed the decoded-byte budget. readLazChunkTable already refuses
@@ -345,6 +352,7 @@ function decodeChunkBatch(
   // Narrow colours per chunk, exactly as the LAS sliced reader finalizes per
   // batch, so `packTileRecord` sees `raw.colors` rather than the 16-bit staging.
   finalizeRawColors(raw);
+  marks.note(raw);
   const records = new Uint8Array(c.pointCount * recordBytes);
   const view = new DataView(records.buffer);
   for (let i = 0; i < c.pointCount; i++) {

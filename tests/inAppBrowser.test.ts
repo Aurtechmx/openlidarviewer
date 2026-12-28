@@ -4,6 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { isInAppBrowser, inAppDownloadNotice, IN_APP_DOWNLOAD_NOTICE } from '../src/app/inAppBrowser';
+import { FakeEl } from './support/measurePanelDom';
 
 const IN_APP: Record<string, string> = {
   'Facebook iOS': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/441.0.0.23.105;FBBV/536431413;FBDV/iPhone14,5;FBMD/iPhone;FBSN/iOS;FBSV/17.1;FBSS/3;FBID/phone;FBLC/en_US;FBOP/5;FBRV/0]',
@@ -124,23 +125,205 @@ describe('triggerDownload and the in-app notice', () => {
 describe('inAppDownloadNotice when another message replaces it', () => {
   const ua = () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 350.0.0';
 
-  it('shows again on the next download', () => {
-    const show = vi.fn();
-    const checks: Array<() => void> = [];
-    const note = inAppDownloadNotice(ua, show, () => false, (fn) => checks.push(fn));
-    note();
-    checks.forEach((fn) => fn());
-    note();
-    expect(show).toHaveBeenCalledTimes(2);
+  /** The app's one message line, with the checks run by hand. */
+  function scene() {
+    const line = { text: '', visible: false };
+    const show = vi.fn((message: string) => { line.text = message; line.visible = true; });
+    let check: (() => void) | null = null;
+    const note = inAppDownloadNotice(ua, show, () => line, (fn) => { check = fn; });
+    return {
+      line, show, note,
+      /** Runs the waiting check; false when none waits. */
+      tick(): boolean { const fn = check; check = null; fn?.(); return fn !== null; },
+    };
+  }
+
+  it('shows again once the message that took its place has gone', () => {
+    const s = scene();
+    s.note();
+    s.line.text = 'Session saved.';
+    s.tick();
+    expect(s.show).toHaveBeenCalledTimes(1);
+    s.line.visible = false;
+    s.tick();
+    expect(s.show).toHaveBeenCalledTimes(2);
+    expect(s.line.text).toBe(IN_APP_DOWNLOAD_NOTICE);
+    s.tick();
+    expect(s.tick()).toBe(false);
+    s.note();
+    expect(s.show).toHaveBeenCalledTimes(2);
   });
 
   it('stays quiet once it stayed on screen', () => {
-    const show = vi.fn();
-    const checks: Array<() => void> = [];
-    const note = inAppDownloadNotice(ua, show, () => true, (fn) => checks.push(fn));
-    note();
-    checks.forEach((fn) => fn());
-    note();
-    expect(show).toHaveBeenCalledTimes(1);
+    const s = scene();
+    s.note();
+    s.tick();
+    s.note();
+    expect(s.show).toHaveBeenCalledTimes(1);
+    expect(s.tick()).toBe(false);
+  });
+
+  it('waits for the next download when other messages stay for half a minute', () => {
+    const s = scene();
+    s.note();
+    s.line.text = 'Session saved.';
+    let checks = 0;
+    while (s.tick()) checks++;
+    expect(checks).toBe(20);
+    expect(s.show).toHaveBeenCalledTimes(1);
+    s.note();
+    // The message is still on screen, so the notice waits for it again.
+    expect(s.show).toHaveBeenCalledTimes(1);
+    s.line.visible = false;
+    s.tick();
+    expect(s.show).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves a message that is on screen at the download, and follows it', () => {
+    const s = scene();
+    s.line.text = 'The file could not be read.';
+    s.line.visible = true;
+    s.note();
+    s.tick();
+    expect(s.show).not.toHaveBeenCalled();
+    s.line.visible = false;
+    s.tick();
+    expect(s.show).toHaveBeenCalledTimes(1);
+    s.tick();
+    expect(s.tick()).toBe(false);
+  });
+});
+
+describe('the notice on the message line of the app', () => {
+  beforeEach(() => { vi.resetModules(); vi.useFakeTimers(); });
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+  /** The app's own download, message line and card lane, in a page on the phone layout or off it. */
+  async function page(phone: boolean) {
+    const body = new FakeEl('body');
+    vi.stubGlobal('navigator', { userAgent: IN_APP['Instagram iOS'] });
+    vi.stubGlobal('matchMedia', () => ({ matches: phone }));
+    vi.stubGlobal('document', {
+      createElement: (tag: string) => (tag === 'a' ? { href: '', download: '', click: () => {}, remove: () => {} } : new FakeEl(tag)),
+      querySelector: (sel: string) => (sel === '.olv-lasso-toast' ? body.children[0] ?? null : null),
+      querySelectorAll: () => [],
+      activeElement: null,
+      body: Object.assign(body, { appendChild: () => {} }),
+    });
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:fake');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const { triggerDownload } = await import('../src/io/download');
+    const { appToast } = await import('../src/ui/panelChrome');
+    const { appTransientLane } = await import('../src/ui/transientLane');
+    const card = new FakeEl('div') as unknown as HTMLElement;
+    /** What was on screen, in order, each with its time in seconds. */
+    const seen: Array<[string, number]> = [];
+    const pass = (seconds: number): void => {
+      for (let i = 0; i < seconds * 10; i++) {
+        const line = body.children[0];
+        const text = line?.classList.contains('olv-visible') && !line.classList.contains('olv-lane-wait') ? line.children[0]!.textContent : '';
+        const last = seen.at(-1);
+        if (last?.[0] === text) last[1] = Math.round(last[1] * 10 + 1) / 10;
+        else seen.push([text, 0.1]);
+        vi.advanceTimersByTime(100);
+      }
+    };
+    return {
+      pass, download: () => triggerDownload(new Blob(['a']), 'a.txt'), say: (m: string) => appToast().show(m),
+      openCard: () => appTransientLane().claim(card, undefined, { first: true }), closeCard: () => appTransientLane().release(card),
+      /** The messages that were on screen, in order. */
+      shown: () => seen.filter(([text]) => text !== '').map(([text, t]) => [text === IN_APP_DOWNLOAD_NOTICE ? 'notice' : text, t]),
+    };
+  }
+
+  it('shows once the card in front has closed, after a message that took its place while both waited', async () => {
+    const p = await page(true);
+    p.openCard();
+    p.pass(2);
+    p.download();
+    p.pass(8);
+    p.say('Exported scan.las.');
+    p.pass(15);
+    expect(p.shown()).toEqual([]);
+    p.closeCard();
+    p.pass(60);
+    expect(p.shown()).toEqual([['Exported scan.las.', 6], ['notice', 6]]);
+    p.download();
+    p.pass(60);
+    expect(p.shown()).toHaveLength(2);
+  });
+
+  it('is not shown again after it waited longer than half a minute for its turn', async () => {
+    const p = await page(true);
+    p.openCard();
+    p.download();
+    p.pass(90);
+    expect(p.shown()).toEqual([]);
+    p.closeCard();
+    p.pass(60);
+    expect(p.shown()).toEqual([['notice', 6]]);
+    p.download();
+    p.pass(60);
+    expect(p.shown()).toEqual([['notice', 6]]);
+  });
+
+  it('leaves a message that waits for its turn at the download, and follows it', async () => {
+    const p = await page(true);
+    p.openCard();
+    p.say('The file could not be read.');
+    p.pass(2);
+    p.download();
+    p.pass(40);
+    p.closeCard();
+    p.pass(60);
+    expect(p.shown()).toEqual([['The file could not be read.', 6], ['notice', 6]]);
+  });
+
+  it.each([['on the phone layout', true], ['off it', false]])('leaves a message that is on screen at the download, and follows it, %s', async (_where, phone) => {
+    const p = await page(phone);
+    p.say('The file could not be read.');
+    p.pass(2);
+    p.download();
+    p.pass(60);
+    expect(p.shown()).toEqual([['The file could not be read.', 6], ['notice', 6]]);
+    p.download();
+    p.pass(60);
+    expect(p.shown()).toHaveLength(2);
+  });
+
+  it('comes back after a message that replaced it while a card in front of it was open', async () => {
+    const p = await page(true);
+    p.download();
+    p.pass(1);
+    p.openCard();
+    // The notice looks for its place at 1.5 seconds, behind the card.
+    p.pass(10);
+    p.say('The file could not be read.');
+    p.pass(2);
+    p.closeCard();
+    p.pass(60);
+    expect(p.shown()).toEqual([['notice', 1], ['The file could not be read.', 6], ['notice', 6]]);
+  });
+
+  it('comes back when a message replaces it right after its turn came', async () => {
+    const p = await page(true);
+    p.openCard();
+    p.download();
+    p.pass(5);
+    p.closeCard();
+    p.pass(0.5);
+    p.say('The file could not be read.');
+    p.pass(60);
+    expect(p.shown()).toEqual([['notice', 0.5], ['The file could not be read.', 6], ['notice', 6]]);
+  });
+
+  it('shows at once off the phone layout, and again after a message that replaced it', async () => {
+    const p = await page(false);
+    p.openCard();
+    p.download();
+    p.pass(1);
+    p.say('Exported scan.las.');
+    p.pass(60);
+    expect(p.shown()).toEqual([['notice', 1], ['Exported scan.las.', 6], ['notice', 6]]);
   });
 });

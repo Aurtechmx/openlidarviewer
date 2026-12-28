@@ -62,7 +62,7 @@ describe('removing a layer only warns when it closes the scan', () => {
       inspectorSrc.indexOf("const crs = el('span'"),
     );
     expect(handler).not.toBe('');
-    expect(handler).toContain('removalClosesScan(this._layerRows.size, this._streaming)');
+    expect(handler).toContain('removalClosesScan(this._layerRows.size, this._cb.streamStays?.())');
     expect(handler).toContain('openConfirm(');
     // The confirm has to name what is actually lost. A dialog that says only
     // "are you sure" would pass a shape check and tell the user nothing.
@@ -155,12 +155,16 @@ describe('the attach phase yields so its status lines can paint', () => {
     // Once the cloud is in the scene nothing below rolls it back, so an abort
     // after that point would abandon a half-revealed scan: no layer row to
     // remove it by, no Close in the dock, no way out but a reload. The control
-    // goes away at the boundary instead, and no abort check follows it.
+    // goes away at the boundary instead, and no abort check follows it. The one
+    // throw past it is for a scan Close scan has already taken out of the scene.
     const retireAt = lineOfAfter('deps.dropZone.setCancelHandler(null);', addAt);
     expect(retireAt).toBeGreaterThan(addAt);
     expect(retireAt).toBeLessThan(renderingAt);
-    const afterCommit = lines.slice(addAt, clearAt).join('\n');
-    expect(afterCommit).not.toContain('throw new LoadCancelledError()');
+    const afterCommit = lines.slice(addAt, clearAt);
+    expect(afterCommit.join('\n')).not.toContain('.aborted');
+    for (const l of afterCommit.filter((line) => line.includes('throw '))) {
+      expect(l.trim()).toBe('if (!viewer.clouds().includes(id)) throw new LoadCancelledError();');
+    }
   });
 
   it('uses setTimeout rather than requestAnimationFrame for the yield', () => {

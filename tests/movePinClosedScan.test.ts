@@ -2,6 +2,7 @@
  * movePinClosedScan.test.ts: a pin moved while the scan of its note is closed
  * belongs to the scan the new point was picked on, so a session keeps it and it
  * stays at its survey position when that scan is drawn from another origin.
+ * A card open on a streamed scan that a large LAS replaces is on a closed scan.
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -10,10 +11,11 @@ vi.mock('../src/app/openLocalHeavyLas', async (importActual) => {
   return withFakeStorage(await importActual<typeof import('../src/app/openLocalHeavyLas')>());
 });
 
+import { activateCommittedStreamingCloud } from '../src/app/openStreaming';
 import type { AnnotationController } from '../src/render/annotate/AnnotationController';
 import type { AnnotationGeoref } from '../src/render/annotate/pickGeoref';
 import { installFakeDom, type FakeEl } from './support/measurePanelDom';
-import { add, app, savedAt, sub, useSessionScenes, type App, type StaticLayer, type V3 } from './support/sessionScenes';
+import { NAME, add, app, savedAt, sub, useSessionScenes, type App, type StaticLayer, type V3 } from './support/sessionScenes';
 
 useSessionScenes();
 beforeAll(() => { Object.assign((globalThis as unknown as { window: object }).window, { innerWidth: 1280, innerHeight: 800 }); });
@@ -107,16 +109,48 @@ describe('Move pin while the scan of the note is closed', () => {
     expect(annotate.get(n)!.owner?.layerId).toBe(a.identity.stableIdFor('a2'));
   });
 
-  it('keeps the note in a session of the streamed scan, when that is the one open', async () => {
-    const t = await real([A]);
+  it('keeps the note in a session of the streamed scan, also once that is the only one open', async () => {
+    const t = await real([A, B]);
     await t.a.open(() => {});
     const n = note(t, 'a', ON_A);
     t.a.removeStatic('a');
-    t.a.toasts.length = 0;
     movePin(t, n, 'stream', ON_STREAM);
+    t.a.removeStatic('b');
+    t.a.toasts.length = 0;
     const doc = t.a.save();
     expect(t.a.toasts).toEqual([]);
     expect(doc.annotations.map((x) => x.id)).toEqual([n]);
     near(savedAt(doc, n)[0]!, ON_STREAM);
+  });
+});
+
+describe('a note card left open while a large LAS is indexed', () => {
+  const COPC_AT: V3 = [500000, 4100000, 200];
+  const copc = {
+    id: 'streaming:site', kind: 'copc', name: 'site.copc.laz', renderOrigin: COPC_AT, sourcePointCount: 5_000_000,
+    dataBounds: () => [0, 0, 0, 100, 100, 20], crs: () => ({ name: 'WGS 84 / UTM zone 13N', epsg: 32613, linearUnit: 'metre' }), availableColorModes: () => [],
+  };
+  const hint = ({ annotate }: Tools): string => (annotate.hint as unknown as FakeEl).textContent;
+
+  it('is not saved on the LAS when its point was picked on the COPC the LAS replaced', async () => {
+    const t = await real([]);
+    await t.a.viewer.attachStreamingCloud(copc);
+    activateCommittedStreamingCloud(copc as never, t.a.streaming);
+    await t.a.open(() => { click(t, 'stream', add(COPC_AT, [12.5, 40, 3])); });
+    expect(t.a.viewer.streamingCloud).toMatchObject({ name: NAME });
+    press(t, 'save');
+    expect(t.annotate.getAnnotations()).toEqual([]);
+    expect(hint(t)).toContain('The scan this point was picked on was closed, so the annotation was not saved');
+  });
+
+  it('is saved when its point was picked on the preview of that LAS', async () => {
+    const t = await real([A]);
+    t.a.removeStatic('a');
+    await t.a.open(() => { click(t, 'stream', ON_STREAM); });
+    expect(t.annotate.isEditing).toBe(true);
+    press(t, 'save');
+    expect(t.annotate.getAnnotations()).toHaveLength(1);
+    const { x, y, z } = t.annotate.getAnnotations()[0]!.localPosition;
+    near(add([x, y, z], t.a.viewer.streamingCloud!.renderOrigin), ON_STREAM);
   });
 });

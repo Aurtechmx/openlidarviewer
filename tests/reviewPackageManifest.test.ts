@@ -6,6 +6,8 @@ import { describe, it, expect } from 'vitest';
 import { parseReviewManifest, REVIEW_PACKAGE_VERSION } from '../src/review/packageManifest';
 import type { ZipDirEntry } from '../src/io/zipRead';
 import { compareRemote } from '../src/io/remoteSourceIdentity';
+import { canonicalSource } from '../src/model/sourceCredit';
+import { MAX_REMOTE_COPC_URL_LENGTH } from '../src/io/range/RangeSource';
 
 const H = (c: string) => c.repeat(64);
 
@@ -57,6 +59,48 @@ describe('parseReviewManifest', () => {
     expect(read({ ...remote, addressPartial: true })).toEqual({ ...remote, addressPartial: true });
     expect(read({ ...remote, addressPartial: 'yes' })).toEqual(remote);
     expect(read(remote)).toEqual(remote);
+  });
+
+  describe('the record of a remote scan', () => {
+    const TILES = 'https://h.test/t/tileset.json';
+    /** What is read of the record, or the problems the package is refused for. */
+    const read = (remote: unknown) => {
+      const m = base();
+      m.sources = [{ id: 's1', name: 'tileset.json', sha256: null, sha256Note: 'not available for streamed sources', remote }];
+      const r = parseReviewManifest(JSON.parse(JSON.stringify(m)), baseDir());
+      return r.ok ? r.manifest.sources[0]!.remote : r.problems;
+    };
+
+    it('keeps the address of a scan that has no fingerprint, as a 3D Tiles tileset has none', () => {
+      expect(read({ address: TILES })).toEqual({ address: TILES });
+      expect(read({ address: TILES, addressPartial: true })).toEqual({ address: TILES, addressPartial: true });
+      expect(read({ address: `${TILES}?key=SECRET9` })).toEqual({ address: TILES, addressPartial: true });
+      // An ETag is compared only beside a fingerprint, so one that stands by itself is not kept.
+      expect(read({ address: TILES, etag: '"e1"' })).toEqual({ address: TILES });
+    });
+
+    it.each([
+      'javascript:alert(1)//https://h.test/tileset.json', 'file:///data/tileset.json', 'data:application/json,{}', 'blob:https://h.test/1', 'ftp://h.test/tileset.json', 'h.test/tileset.json', '', 7, null,
+    ])('refuses an address that is not http or https: %s', (address) => {
+      const refused = ['Source "tileset.json" has no valid web address.'];
+      expect(read({ address, headFingerprint: 'copc:v1:abc', etag: '"e1"' })).toEqual(refused);
+      expect(read({ address })).toEqual(refused);
+      expect(read(address)).toEqual(refused);
+    });
+
+    it('keeps the longest address a scan can be opened from, as it is written, and refuses a longer one', () => {
+      // Each of these characters is written as three bytes of three characters.
+      const folder = '測'.repeat(MAX_REMOTE_COPC_URL_LENGTH - 'https://h.test/'.length - '/tileset.json'.length);
+      const opened = `https://h.test/${folder}/tileset.json`;
+      expect(opened).toHaveLength(MAX_REMOTE_COPC_URL_LENGTH);
+      const address = canonicalSource(opened);
+      expect(read({ address })).toEqual({ address });
+      expect(read({ address: `https://h.test/${'a'.repeat(9 * MAX_REMOTE_COPC_URL_LENGTH)}` })).toEqual(['Source "tileset.json" has no valid web address.']);
+    });
+
+    it.each([['no text', ''], ['a number', 7], ['an object', {}], ['2,001 characters', 'f'.repeat(2001)]])('refuses a fingerprint of %s', (_what, headFingerprint) => {
+      expect(read({ address: TILES, headFingerprint })).toEqual(['Source "tileset.json" has no valid fingerprint.']);
+    });
   });
 
   it('accepts a complete minimal package', () => {
@@ -190,6 +234,18 @@ describe('parseReviewManifest', () => {
     expect(parseReviewManifest(m, baseDir()).ok).toBe(false);
     (m.sources as Record<string, unknown>[])[0]!.sha256Note = 'streamed from a URL';
     expect(parseReviewManifest(m, baseDir()).ok).toBe(true);
+  });
+
+  it('refuses an included scan with no SHA-256, since an included scan is checked when it opens', () => {
+    const m = base();
+    const path = 'sources/scan.laz';
+    (m.artifacts as unknown[]).push({ path, type: 'source', mediaType: 'application/octet-stream', bytes: 4096, sha256: H('a') });
+    const read = (hash: object) => {
+      m.sources = [{ id: 's1', name: 'scan.laz', path, ...hash }];
+      return parseReviewManifest(m, [...baseDir(), ...dir({ [path]: 4096 })]);
+    };
+    expect(read({ sha256: H('a') }).ok).toBe(true);
+    expect(read({ sha256: null, sha256Note: 'not computed' })).toEqual({ ok: false, problems: [`The included scan "${path}" has no whole-file SHA-256.`] });
   });
 
   it('rejects malformed digests and duplicate ids', () => {

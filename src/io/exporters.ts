@@ -69,8 +69,10 @@ import { sourceStepLine } from './sourceCoordinateStep';
 import { exportSelection, inheritedSelectionLine, inheritedSelectionOf, inheritedSelectionText, selectionCountFields, SELECTION_COLUMNS, subsetLine, xyzSelectionLine } from './olvSelection';
 import { pointBasisOfCloud } from '../export/exportProvenanceLines';
 import { xyzCrsHeaderLines, xyzCrsOf, type XyzCrs } from '../convert/writeAscii';
+import { withoutBaseCode } from '../convert/baseCode';
 import { statesHorizontal, type SourceCrs } from '../convert/crsStatement';
-import { canBeDegrees, mayHoldDegrees } from './possibleDegrees';
+import { degreesByCode } from '../convert/outputCrsKind';
+import { canBeDegrees, cloudFitsDegrees, mayHoldDegrees } from './possibleDegrees';
 import { verticalUnitComment } from './textVerticalUnit';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 
@@ -162,15 +164,15 @@ function omittedPointsLine(omitted: number): string {
  * in both cases (heights are linear units even in a geographic CRS).
  */
 function horizontalCoordFormatter(cloud: PointCloud, resolvedIsGeographic: boolean | undefined, crs: SourceCrs | null | undefined): (v: number) => string {
-  // With no system and no unit stated, values that fit degrees keep 7 decimals too.
+  // With no system and no unit stated, or only a code that is no projected CRS, values that fit degrees keep 7 decimals too.
   const source = crs === undefined ? cloud.metadata?.crs : crs;
-  const fine = geographicOutput(cloud, resolvedIsGeographic)
-    || (mayHoldDegrees(cloud.sourceFormat) && !statesHorizontal(source) && canBeDegrees(cloud.pointCount, (i, out) => { cloud.worldXYZ(i, out as [number, number, number]); }));
+  const fine = geographicOutput(cloud, resolvedIsGeographic, crs)
+    || (mayHoldDegrees(cloud.sourceFormat) && (!statesHorizontal(source) || degreesByCode(source) === 'open') && canBeDegrees(cloud.pointCount, (i, out) => { cloud.worldXYZ(i, out as [number, number, number]); }));
   return fine ? (v) => v.toFixed(7) : coord;
 }
 
 /** True when x and y are written as degrees: see {@link horizontalCoordFormatter}. */
-function geographicOutput(cloud: PointCloud, resolvedIsGeographic?: boolean): boolean {
+function geographicOutput(cloud: PointCloud, resolvedIsGeographic: boolean | undefined, crs: SourceCrs | null | undefined): boolean {
   // The RESOLVED active CRS decides lat/lon precision when the caller supplies it
   // (a user override to a geographic CRS must write 7 dp, not the projected 3 dp),
   // falling back to the file's declared CRS only for a pure caller that wires none.
@@ -178,8 +180,12 @@ function geographicOutput(cloud: PointCloud, resolvedIsGeographic?: boolean): bo
   // a declared `isGeographic: true`.
   // Longitude and latitude columns in a source with no CRS are degrees too: the
   // unit is known while the CRS is not, and more decimals lose nothing.
+  // So is a geographic code in the projected key over values that fit degrees,
+  // which leaves the flag false. A flag given with no record says all there is to say.
+  const source = crs ?? (resolvedIsGeographic === undefined ? cloud.metadata?.crs : null);
   return (resolvedIsGeographic ?? cloud.metadata?.crs?.isGeographic === true)
-    || cloud.metadata?.horizontalUnit?.unit === 'degree';
+    || cloud.metadata?.horizontalUnit?.unit === 'degree'
+    || (degreesByCode(source) === 'stated' && cloudFitsDegrees(cloud));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -434,7 +440,7 @@ function emitXyz(sink: LineSink, cloud: PointCloud, delimiter: string, resolvedI
   ];
   // A CSV carries no CRS code, so degrees are named `lon` and `lat`: the
   // reader then records them as degrees and the next export keeps 7 decimals.
-  const csvAxes = geographicOutput(cloud, resolvedIsGeographic) ? ['lon', 'lat'] : ['x', 'y'];
+  const csvAxes = geographicOutput(cloud, resolvedIsGeographic, digests?.sourceCrs) ? ['lon', 'lat'] : ['x', 'y'];
   const csvColumns = [
     ...csvAxes,
     ...columns.slice(2),
@@ -797,6 +803,14 @@ export function pointCsvProvenance(
   return lines.map((l) => asciiFold(singleLine(l))).join('\n') + '\n';
 }
 
+/** The CRS of the coordinates for the origin line and the XYZ header, without a code that only names the base of a projection. */
+function coordinateCrs(cloud: PointCloud, given: (CrsOriginInput & Partial<ResolvedCrs>) | null | undefined) {
+  // A bare CRS origin (no resolved kind) states its code and name only.
+  if (!given || !('kind' in given)) return { origin: given, header: given?.epsg != null ? { epsg: given.epsg } : xyzCrsOf(null) };
+  const origin = withoutBaseCode(given as ResolvedCrs, () => cloudFitsDegrees(cloud));
+  return { origin, header: xyzCrsOf(origin) };
+}
+
 /**
  * The Export panel's point-cloud file, as bytes: resolves the source-file
  * digest (hashed off the main thread) and the CRS origin for the provenance
@@ -814,10 +828,8 @@ export async function exportCloudBytesWithDigests(
   scope?: PointExportScope,
   handEdited?: boolean,
 ): Promise<Uint8Array> {
-  // A bare CRS origin (no resolved kind) states its code and name only.
-  const g = geo.crs;
-  const crs = g && 'kind' in g ? xyzCrsOf(g as ResolvedCrs) : g?.epsg != null ? { epsg: g.epsg } : xyzCrsOf(null);
-  return exportCloudBytes(cloud, format, resolvedIsGeographic, await pointExportDigests(geo), undefined, scope, crs, handEdited);
+  const { origin, header } = coordinateCrs(cloud, geo.crs);
+  return exportCloudBytes(cloud, format, resolvedIsGeographic, await pointExportDigests({ ...geo, crs: origin }), undefined, scope, header, handEdited);
 }
 
 /** {@link pointCsvProvenance} with the source digest and CRS origin resolved as {@link exportCloudBytesWithDigests} does. */
@@ -827,7 +839,6 @@ export async function pointCsvProvenanceWithDigests(
   scope?: PointExportScope,
   handEdited?: boolean,
 ): Promise<string> {
-  const g = geo.crs;
-  const crs = g && 'kind' in g ? xyzCrsOf(g as ResolvedCrs) : g?.epsg != null ? { epsg: g.epsg } : xyzCrsOf(null);
-  return pointCsvProvenance(cloud, await pointExportDigests(geo), scope, crs, handEdited);
+  const { origin, header } = coordinateCrs(cloud, geo.crs);
+  return pointCsvProvenance(cloud, await pointExportDigests({ ...geo, crs: origin }), scope, header, handEdited);
 }

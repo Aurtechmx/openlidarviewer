@@ -51,3 +51,17 @@ test('opening the witness reveals the canvas + provenance rows', async ({ page }
   await expect(labels.nth(2)).toHaveText('Display');
   await expect(labels.nth(3)).toHaveText('Coverage');
 });
+
+test('the witness stays open when the card is filled for another pick', async ({ page }) => {
+  await loadSampleAndPick(page);
+  const witness = page.locator('.olv-witness-details');
+  await expect(witness).toBeVisible({ timeout: 10_000 });
+  await witness.locator('summary').click();
+  await expect(witness.locator('.olv-witness-canvas')).toBeVisible();
+  await witness.evaluate((el) => el.setAttribute('data-first', ''));
+
+  const at = await framedScanCentre(page);
+  await page.mouse.click(at.x, at.y);
+  await expect(page.locator('.olv-witness-details[data-first]')).toHaveCount(0);
+  await expect(witness.locator('.olv-witness-canvas')).toBeVisible();
+});

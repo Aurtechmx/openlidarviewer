@@ -1,6 +1,12 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { assignScanCrs, dropDenseGridPly, showWorkspaceMode } from './helpers';
+import { fileURLToPath } from 'node:url';
+import { PDFDocument } from 'pdf-lib';
+import { assignScanCrs, dropDenseGridPly, dropTerrainAccessUtmLas, showWorkspaceMode } from './helpers';
+import { dropBytes, geomFixtures } from './geomFixtures';
+import { loadLas } from '../../src/io/loadLas';
+import { readZipDirectory, readZipEntry } from '../../src/io/zipRead';
 import { buildSourceLas, parseLasRecords, spreadRecords } from '../helpers/sourceLasQuantisation';
 
 /**
@@ -59,6 +65,102 @@ test('after a scan loads, the Export panel offers formats and exports a file', a
 
   // Status confirms the export and reports points.
   await expect(panel.locator('.olv-export-status')).toContainText(/points|Exported/i);
+});
+
+test('a choice made with the keyboard keeps the focus on the button that was pressed', async ({ page }) => {
+  const panel = await openExportPanel(page, dropDenseGridPly, true);
+  for (const [name, key] of [['LAS 1.2', 'Enter'], ['LAZ (.laz)', 'Space'], ['Reproject', 'Enter'], ['Keep', 'Space'], ['XYZ', 'Enter']] as const) {
+    const pill = panel.locator('.olv-bc-pill').getByText(name, { exact: true }).first();
+    await pill.focus();
+    await page.keyboard.press(key);
+    await expect(pill).toHaveAttribute('aria-pressed', 'true');
+    await expect(pill).toBeFocused();
+  }
+});
+
+// The build gives the readers this constant; the test runs them from source.
+(globalThis as Record<string, unknown>).__OLV_DEV_FLAGS__ ??= false;
+
+/** Each point of a LAS or LAZ file in millimetres, sorted, so two files compare whatever their record order. */
+async function pointsOf(bytes: Uint8Array, kind: 'las' | 'laz'): Promise<string[]> {
+  const cloud = await loadLas(new Uint8Array(bytes).buffer, kind, `site.${kind}`, 1);
+  return Array.from({ length: cloud.pointCount }, (_, i) => cloud.worldXYZ(i).map((v) => Math.round(v * 1000)).join(' ')).sort();
+}
+
+test('an export compressed as LAZ holds every point of the scan', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { geomA } = await geomFixtures();
+  const panel = await openExportPanel(page, (p) => dropBytes(p, geomA, 'site.las'));
+  const laz = panel.locator('.olv-export-fullres', { hasText: 'Compression' }).locator('.olv-bc-pill', { hasText: 'LAZ (.laz)' });
+  await laz.click();
+  await expect(laz).toHaveAttribute('aria-pressed', 'true');
+  const [download] = await Promise.all([page.waitForEvent('download'), panel.locator('.olv-bc-convert').click()]);
+  expect(download.suggestedFilename()).toMatch(/\.laz$/);
+  const written = readFileSync((await download.path())!);
+  expect(written.length).toBeLessThan(geomA.length / 2);
+  const source = await pointsOf(geomA, 'las');
+  expect(source).toHaveLength(30_351);
+  expect(await pointsOf(written, 'laz')).toEqual(source);
+});
+
+test('Ground points (CSV) writes one ground return of the file per grid cell', async ({ page }) => {
+  test.setTimeout(90_000);
+  const panel = await openExportPanel(page, dropTerrainAccessUtmLas);
+  await panel.getByRole('button', { name: 'Ground points (CSV)' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Ground points' });
+  await expect(dialog.getByRole('button', { name: 'Save ZIP' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Preview selection' }).click();
+  await expect(dialog.locator('.olv-ground-summary')).toContainText('Ground (class 2): 900.', { timeout: 30_000 });
+  await expect(dialog.locator('.olv-ground-summary')).toContainText('Spacing: 2 m.');
+  const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Save ZIP' }).click()]);
+  expect(download.suggestedFilename()).toBe('terrain-access-utm-ground-points.zip');
+  await expect(dialog).toHaveCount(0);
+
+  const zip = new Blob([new Uint8Array(readFileSync((await download.path())!))]);
+  const files = new Map<string, Uint8Array>();
+  for (const e of await readZipDirectory(zip)) files.set(e.name, await readZipEntry(zip, e));
+  expect([...files.keys()].sort()).toEqual(['README.md', 'ground-points.csv', 'metadata.json']);
+  const csv = files.get('ground-points.csv')!;
+  const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
+  const source = readFileSync(fileURLToPath(new URL('../fixtures/terrain-access-utm.las', import.meta.url)));
+  const about = JSON.parse(new TextDecoder().decode(files.get('metadata.json')));
+  expect(about.csv.sha256).toBe(sha(csv));
+  expect(about.source.sha256).toBe(sha(source));
+  expect(about.selection.spacing.value).toBe(2);
+
+  const [head, ...lines] = new TextDecoder().decode(csv).trimEnd().split('\n');
+  expect(head).toBe('x,y,z');
+  const rows = lines.map((l) => l.split(',').map(Number));
+  const [ox, oy] = about.selection.gridOrigin.survey.map(Number);
+  const cell = (x: number, y: number): string => `${Math.floor((x - ox) / 2 + 1e-6)} ${Math.floor((y - oy) / 2 + 1e-6)}`;
+  const inFile = await pointsOf(source, 'las');
+  const occupied = new Set(inFile.map((p) => { const [x, y] = p.split(' ').map((v) => Number(v) / 1000); return cell(x!, y!); }));
+  // One row in each occupied cell, and every row is a point of the file.
+  expect(new Set(rows.map(([x, y]) => cell(x!, y!)))).toEqual(occupied);
+  expect(rows).toHaveLength(occupied.size);
+  const known = new Set(inFile);
+  expect(rows.filter((row) => !known.has(row.map((v) => Math.round(v * 1000)).join(' ')))).toEqual([]);
+});
+
+test('the scan report is written on the paper and orientation chosen beside its button', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openExportPanel(page, dropTerrainAccessUtmLas);
+  const button = page.getByRole('button', { name: 'Scan report (PDF)', exact: true });
+  if (!(await button.isVisible())) await page.locator('summary', { hasText: 'PDF report' }).click();
+  await expect(button).toBeEnabled({ timeout: 20_000 });
+  for (const [paper, orientation, width, height] of [['a3', 'landscape', 1190.55, 841.89], ['letter', 'portrait', 612, 792]] as const) {
+    await page.getByRole('combobox', { name: 'PDF report paper size' }).selectOption(paper);
+    await page.getByRole('combobox', { name: 'PDF report orientation' }).selectOption(orientation);
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), button.click()]);
+    const pdf = await PDFDocument.load(readFileSync((await download.path())!));
+    expect(pdf.getPageCount()).toBeGreaterThan(0);
+    for (const p of pdf.getPages()) {
+      const size = p.getSize();
+      expect(Math.abs(size.width - width), `${paper} width`).toBeLessThan(1);
+      expect(Math.abs(size.height - height), `${paper} height`).toBeLessThan(1);
+    }
+    await expect(button).toBeEnabled({ timeout: 20_000 });
+  }
 });
 
 test('a scan with no CRS cannot select LAS 1.4 and states why', async ({ page }) => {

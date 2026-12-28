@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { dropTinyPly, reloadSettled, closeScanFromDock } from './helpers';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -190,6 +190,23 @@ test('?debug=1 shows the performance overlay and fills in load telemetry', async
   await expect(overlay).toContainText('total', { timeout: 10_000 });
 });
 
+/** The dock buttons that a part of the performance overlay takes clicks from. */
+const coveredByOverlay = (page: Page) => page.evaluate(() => {
+  const overlay = document.querySelector('.olv-debug')!;
+  return [...document.querySelectorAll<HTMLElement>('.olv-dock .olv-tool')]
+    .filter((b) => b.offsetWidth > 0)
+    .filter((b) => {
+      const r = b.getBoundingClientRect();
+      const hit = [0.1, 0.5, 0.9].map((f) => document.elementFromPoint(r.left + r.width * f, r.top + r.height / 2));
+      return hit.some((e) => !!e && overlay.contains(e));
+    })
+    .map((b) => b.getAttribute('aria-label') ?? b.textContent);
+});
+
+/** The space between the overlay and the dock below it, in px. */
+const overlayGap = (page: Page) => page.evaluate(() =>
+  document.querySelector('.olv-dock')!.getBoundingClientRect().top - document.querySelector('.olv-debug')!.getBoundingClientRect().bottom);
+
 // Wider buttons stand in for the wider fonts of other systems, which bring the dock closer to the overlay.
 for (const width of [1440, 1280, 1120]) {
   test(`the performance overlay leaves every dock button clickable at ${width} px`, async ({ page }) => {
@@ -199,20 +216,12 @@ for (const width of [1440, 1280, 1120]) {
     await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
     await expect(page.locator('.olv-debug')).toContainText('total', { timeout: 10_000 });
     await page.locator('.olv-dock .olv-tool').evaluateAll((all) => { for (const b of all) (b as HTMLElement).style.paddingInline = '16px'; });
-    const covered = await page.evaluate(() => {
-      const overlay = document.querySelector('.olv-debug')!;
-      return [...document.querySelectorAll<HTMLElement>('.olv-dock .olv-tool')]
-        .filter((b) => b.offsetWidth > 0)
-        .filter((b) => {
-          const r = b.getBoundingClientRect();
-          const hit = [0.1, 0.5, 0.9].map((f) => document.elementFromPoint(r.left + r.width * f, r.top + r.height / 2));
-          return hit.some((e) => !!e && overlay.contains(e));
-        })
-        .map((b) => b.getAttribute('aria-label') ?? b.textContent);
-    });
-    expect(covered).toEqual([]);
-    const gap = await page.evaluate(() => document.querySelector('.olv-dock')!.getBoundingClientRect().top - document.querySelector('.olv-debug')!.getBoundingClientRect().bottom);
-    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(await coveredByOverlay(page)).toEqual([]);
+    expect(await overlayGap(page)).toBeGreaterThanOrEqual(0);
+    // The same before the height of the dock has been measured (panelChrome.ts).
+    await page.evaluate(() => document.documentElement.style.removeProperty('--olv-dock-clear'));
+    expect(await coveredByOverlay(page)).toEqual([]);
+    expect(await overlayGap(page)).toBeGreaterThanOrEqual(0);
   });
 }
 

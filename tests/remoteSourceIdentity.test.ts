@@ -1,11 +1,12 @@
 /**
  * A remote stream on session restore: restored without asking only when the
  * address, head fingerprint and a strong ETag all match; otherwise asked, with
- * the reason naming what was compared.
+ * the reason naming what was compared. A stream without a fingerprint is
+ * identified by its address and never confirmed.
  */
 import { describe, expect, it } from 'vitest';
 import { checkSource } from '../src/io/sessionSourceIdentity';
-import { REMOTE_SAME_BASIS } from '../src/io/remoteSourceIdentity';
+import { REMOTE_SAME_BASIS, remoteIdentity, type RemoteIdentity } from '../src/io/remoteSourceIdentity';
 import { parseSession, serializeSession } from '../src/io/session';
 import { STREAMED_SOURCE_NOTE } from '../src/science/exportDigestRecord';
 
@@ -46,5 +47,32 @@ describe('remote stream identity', () => {
     expect(s.scanSummary?.strongEtag).toBe('"e1"');
     const weak = parseSession(serializeSession({ ...base, scanSummary: { ...summary, sourceAddress: URL_A, strongEtag: 'W/"e1"' } }));
     expect(weak.scanSummary?.strongEtag).toBeUndefined();
+  });
+});
+
+describe('a remote stream with no fingerprint, as a 3D Tiles tileset is', () => {
+  const address = 'https://data.example.org/harbour/tileset.json';
+
+  it('is identified by its address alone', () => {
+    expect(remoteIdentity(address, null, null)).toEqual({ address });
+    expect(remoteIdentity(address, undefined, null, true)).toEqual({ address, addressPartial: true });
+    // An ETag covers only the document it came with, so it is kept beside a fingerprint and not by itself.
+    expect(remoteIdentity(address, null, '"e1"')).toEqual({ address });
+    expect(remoteIdentity(null, null, null)).toBeNull();
+  });
+
+  it('is never confirmed as the same source, not even with one address and one ETag', () => {
+    const bare: RemoteIdentity = { address, etag: '"e1"' };
+    const full: RemoteIdentity = { ...bare, headFingerprint: 'copc:v1:abc' };
+    const empty: RemoteIdentity = { ...bare, headFingerprint: '' };
+    const unrecorded = 'the address matches, but the session records no fingerprint to compare';
+    const missing = 'the address matches, but the open stream has no fingerprint to compare';
+    const verdicts = ([[bare, bare], [bare, full], [empty, empty], [full, bare], [full, empty]] as const).map(([of, remote]) => {
+      const c = checkSource(null, { name: 'tileset.json', remote: of }, { sha256: null, note: STREAMED_SOURCE_NOTE, name: 'tileset.json', remote });
+      return [c.verdict, c.reason];
+    });
+    expect(verdicts).toEqual([
+      ['unconfirmed', unrecorded], ['unconfirmed', unrecorded], ['unconfirmed', unrecorded], ['unconfirmed', missing], ['unconfirmed', missing],
+    ]);
   });
 });

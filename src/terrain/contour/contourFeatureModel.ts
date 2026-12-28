@@ -216,6 +216,8 @@ export function contourEvidence(grade: ContourDisplayGrade): ContourEvidence {
 export interface ContourFeatureModel {
   readonly features: ContourFeature[];
   readonly crs: string | null;
+  /** EPSG code of `crs` from its resolver; null or absent when it gave none. */
+  readonly horizontalEpsg?: number | null;
   readonly verticalDatum: string | null;
   /**
    * Metres per unit of the SOURCE vertical axis. Feature `value`s are in that
@@ -342,6 +344,8 @@ export function modelVerticalReference(model: ContourFeatureModel): VerticalRefe
 /** Options for {@link buildFeatureModel}. */
 export interface FeatureModelParams {
   readonly crs: string | null;
+  /** EPSG code of `crs` from its resolver. */
+  readonly horizontalEpsg?: number | null;
   /** Name of the local frame the scan declares when `crs` is null. */
   readonly localFrameName?: string | null;
   readonly verticalDatum?: string | null;
@@ -488,6 +492,7 @@ export function buildFeatureModel(
   return {
     features,
     crs: params.crs,
+    horizontalEpsg: params.horizontalEpsg ?? null,
     verticalDatum: params.verticalDatum ?? null,
     verticalUnitToMetres: params.verticalUnitToMetres ?? null,
     verticalReference:

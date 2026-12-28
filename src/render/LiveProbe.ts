@@ -40,12 +40,12 @@ export class LiveProbe {
   private _lastClient: { x: number; y: number } | null = null;
 
   /**
-   * @param crs the active scan's resolved CRS, read per update so the readout
-   *   carries the same axis units as the inspector's World rows.
+   * @param crs the resolved CRS of the scan a point is on, read per update so
+   *   the readout carries the same axis units as the inspector's World rows.
    */
-  private readonly crs: () => ResolvedCrs | undefined;
+  private readonly crs: (info: PointInfo) => ResolvedCrs | undefined;
 
-  constructor(crs: () => ResolvedCrs | undefined = () => undefined) {
+  constructor(crs: (info: PointInfo) => ResolvedCrs | undefined = () => undefined) {
     this.crs = crs;
     this._coords = el('div', { className: 'olv-probe-coords' });
     this._attr = el('div', { className: 'olv-probe-attr' });
@@ -84,7 +84,7 @@ export class LiveProbe {
    */
   activeProbeForExport(): { info: PointInfo; client: { x: number; y: number }; labels: WorldCoordLabels } | null {
     if (!this._active || !this._lastInfo || !this._lastClient) return null;
-    return { info: this._lastInfo, client: { ...this._lastClient }, labels: worldCoordLabels(this.crs()) };
+    return { info: this._lastInfo, client: { ...this._lastClient }, labels: worldCoordLabels(this.crs(this._lastInfo)) };
   }
 
   /**
@@ -104,7 +104,7 @@ export class LiveProbe {
     this._lastInfo = info;
     this._lastClient = { x: clientX, y: clientY };
     // Named axes on one line, the datum-aware height on the next, as the Inspect card labels them.
-    const [plan, height] = probeCoordText(info, this.crs());
+    const [plan, height] = probeCoordText(info, this.crs(info));
     this._coords.replaceChildren(el('div', { text: plan }), el('div', { text: height }));
     const attrs: string[] = [];
     if (info.classification !== null) attrs.push(classificationText(info));

@@ -20,7 +20,7 @@ describe('Copy view link in the palette', () => {
   it('is unavailable with the dock tooltip while the dock has it off', () => {
     let blocked = true;
     const action = shareAction(() => blocked);
-    expect(action.unavailable).toBe('View links work for scans opened from a file.');
+    expect(action.unavailable).toBe('View links work for a scan loaded whole, not for a streamed one.');
     blocked = false;
     expect(action.unavailable).toBeUndefined();
   });
@@ -42,6 +42,6 @@ describe('running Copy view link while the dock has it off', () => {
     }).find((a) => a.id === 'tool.share')!;
     action.run();
     expect(copyShareLink).not.toHaveBeenCalled();
-    expect(toasts).toEqual(['View links work for scans opened from a file.']);
+    expect(toasts).toEqual(['View links work for a scan loaded whole, not for a streamed one.']);
   });
 });

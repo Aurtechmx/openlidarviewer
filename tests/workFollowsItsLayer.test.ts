@@ -284,9 +284,11 @@ describe('a coordinate system the session carries for one of several scans', () 
     a.closeScan();
     const b = await app({ statics: streamed ? [C] : [B, C] });
     if (streamed) await b.open(() => {});
-    const before = b.crsService.current();
+    // The other scan: the streamed one, or the active layer.
+    const other = (): unknown => (streamed ? b.streamCrs : b.crsService).current();
+    const before = other();
     expect(await load(b, doc), b.toasts.join(' | ')).toBe(true);
-    expect(b.crsService.current()).toEqual(before);
+    expect(other()).toEqual(before);
     const c = b.viewer.clouds().map((id) => b.clouds.get(id)!).find((x) => x.name === C.name)!;
     expect(b.crsService.resolveFor({ name: c.name, detected: undefined, source: 'las-vlr', identity: datasetIdentity(c) }).epsg).toBe(32633);
     expectMeasured(b, C.name, M);

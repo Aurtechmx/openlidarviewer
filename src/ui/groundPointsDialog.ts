@@ -16,6 +16,8 @@ export interface GroundPointsDialogInput {
   /** Horizontal unit symbol of the file's CRS, e.g. "m". */
   readonly unitLabel: string;
   readonly ladder: readonly number[];
+  /** That another system is set for the scan than the one the export uses, or null. */
+  readonly crsNote: string | null;
   readonly preview: (
     req: { readonly spacing?: number; readonly budget?: number; readonly footprint?: Footprint },
     signal: AbortSignal,
@@ -163,6 +165,7 @@ export function openGroundPointsDialog(d: GroundPointsDialogInput): void {
 
   const body = el('div', { className: 'olv-review-dialog' }, [
     el('div', { className: 'olv-review-dialog-note', text: `Source: ${d.sourceName}. Ground returns as classified in the file (class 2); withheld and synthetic returns are left out. Each occupied grid cell keeps the return nearest its centre.` }),
+    ...(d.crsNote ? [el('div', { className: 'olv-review-dialog-note', text: d.crsNote })] : []),
     el('h3', { text: 'Selection' }),
     byGrid.row,
     field('Spacing', spacing),

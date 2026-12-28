@@ -287,6 +287,29 @@ describe('footprintCrsRefusal', () => {
   it('names the Inspector so the refusal is actionable', () => {
     expect(footprintCrsRefusal(null)).toMatch(/inspector/i);
   });
+
+  const LOW: ResolvedCrs = { ...utm12, epsg: undefined, wkt: undefined, confidence: 'low', userConfirmed: false };
+
+  it.each([
+    ['its name', { name: 'Site grid 7' }],
+    ['its name and definition', { name: 'Site grid 7', wkt: 'PROJCS["Site grid 7"]' }],
+    ['its definition alone', { name: 'unnamed', wkt: 'PROJCS["unnamed"]' }],
+  ])('a system given by %s and no code: no choice in the Inspector confirms it, so the reason gives the way out', (_what, given) => {
+    expect(footprintCrsRefusal({ ...LOW, ...given })).toBe(
+      "This scan's coordinate system is given without an EPSG code, so its outline cannot be placed on a map. "
+      + 'Set the coordinate system the points are in, in the Inspector. '
+      + 'If it is not listed there, reproject the scan to WGS 84 with PROJ, GDAL or PDAL, then open the result.',
+    );
+  });
+
+  it.each([
+    ['a detection with a code', { name: 'WGS 84 / UTM zone 12N (EPSG:32612)', epsg: 32612 }],
+    ['a record that identifies no system', { name: 'Unknown CRS' }],
+  ])('%s keeps the request to confirm it', (_what, given) => {
+    expect(footprintCrsRefusal({ ...LOW, ...given })).toBe(
+      'The coordinate system was detected with low confidence. Confirm it in the Inspector before exporting an outline that places this scan on a map.',
+    );
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -332,9 +355,9 @@ describe('footprintLonLatRing', () => {
 
   it('REFUSES when a corner leaves the projection grid', () => {
     // The origin converts, so the mapper exists; this corner's absolute easting
-    // is 900001, off the UTM grid. Emitting raw metres as degrees is the bug
+    // is 1500001, off the UTM grid. Emitting raw metres as degrees is the bug
     // this guards.
-    const far = footprintRectangleRing({ minX: 0, minY: 0, maxX: 400_001, maxY: 800 });
+    const far = footprintRectangleRing({ minX: 0, minY: 0, maxX: 1_000_001, maxY: 800 });
     expect(() => footprintLonLatRing(far, mapper)).toThrow(ScanFootprintError);
   });
 });
@@ -380,7 +403,9 @@ describe('the antimeridian', () => {
     const refusal = footprintAntimeridianRefusal(footprintRectangleRing(crossing));
     expect(refusal).toMatch(/antimeridian/i);
     expect(refusal).toMatch(/180/);
-    expect(refusal).toMatch(/split|reproject/i);
+    expect(refusal).toMatch(/clip box/);
+    // The outline is in longitude and latitude whatever the source system is.
+    expect(refusal).not.toMatch(/reproject/i);
   });
 
   it('does not clamp, wrap or otherwise repair the coordinates', () => {

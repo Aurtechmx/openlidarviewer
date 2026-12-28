@@ -111,6 +111,7 @@ import type { PointCloud } from '../model/PointCloud';
 import type { MapSheetChoices, MapSheetEnv, MapSheetMade } from './mapSheetBuild';
 import { openSheetPreviewDialog, pendingLine, sameBytes, type SheetBuild } from './sheetPreview';
 import type { SheetMeasurement } from '../export/sheetKit/sheetMeasurement';
+import type { RecordUnit } from '../convert/epsgUnitConflict';
 /** ExportPanel's TerrainLaneKind, restated to keep the edge out; a type test keeps them equal. */
 export type TerrainLaneKind = 'dem' | 'contours' | 'contours-png';
 import type { SheetSize, SheetOrientationChoice, MapSheetPurpose } from '../render/measure/mapSheetPdf';
@@ -339,7 +340,7 @@ export interface AnalysePanelCallbacks {
     verticalUnitToMetres?: number | null;
     /** False when that unit is read from the horizontal one. The DXF is then 2D. */
     verticalUnitDeclared?: boolean;
-    crs?: import('../science/crsOrigin').CrsOriginInput | null; // resolved CRS, for the CRS-origin record
+    crs?: (import('../science/crsOrigin').CrsOriginInput & Partial<RecordUnit>) | null; // resolved CRS, for the CRS-origin record and the unit the file states
     /**
      * The RAW scene up-axis of the loaded scan — the gather's own `sourceUpAxis`
      * — so the map sheet can rotate an annotation's local position into the same
@@ -1318,7 +1319,7 @@ export class AnalysePanel {
    * it is still fresh, and the scene up-axis its grid is drawn in. Read only;
    * for the Results shelf, which lists results without exporting them.
    */
-  resultRef(): { readonly result: AnalyseContoursResult; readonly scanId: string | null; readonly sources: readonly string[] | null; readonly fresh: boolean; readonly filename: string | null; readonly sceneUpAxis: 'z' | 'y' | null; readonly worldOrigin: { readonly x: number; readonly y: number } | null; readonly wkt?: string | null } | null {
+  resultRef(): { readonly result: AnalyseContoursResult; readonly scanId: string | null; readonly sources: readonly string[] | null; readonly fresh: boolean; readonly filename: string | null; readonly sceneUpAxis: 'z' | 'y' | null; readonly worldOrigin: { readonly x: number; readonly y: number } | null; readonly wkt?: string | null; readonly crs?: (Partial<RecordUnit> & { readonly epsg?: number }) | null } | null {
     if (!this._result) return null;
     return {
       result: this._result,
@@ -1329,6 +1330,7 @@ export class AnalysePanel {
       sceneUpAxis: this._cb.getMapContext?.()?.sceneUpAxis ?? null,
       worldOrigin: this._cb.getMapContext?.()?.worldOrigin ?? null,
       wkt: this._cb.getMapContext?.()?.wkt ?? null,
+      crs: this._cb.getMapContext?.()?.crs ?? null,
     };
   }
 
@@ -2666,7 +2668,7 @@ export class AnalysePanel {
       const svgLike = fmt === 'svg' || fmt === 'png';
       const svgSheet = svgLike ? await (await loadSvgSheet()).buildSvgSheet(sheetStyle(), result.dtm) : null;
       // True north under the arrow, by the map sheet's rule.
-      const trueNorth = svgLike && result.dtm ? (await loadSheetInputs()).sheetTrueNorth(result.dtm, result.model.bbox, worldOrigin, mapCtx?.sceneUpAxis ?? 'z', mapCtx?.wkt ?? null) : null;
+      const trueNorth = svgLike && result.dtm ? (await loadSheetInputs()).sheetTrueNorth(result.dtm, result.model.bbox, worldOrigin, mapCtx?.sceneUpAxis ?? 'z', mapCtx?.wkt ?? null, mapCtx?.crs) : null;
       const file = serializeContours(result.model, svgLike ? 'svg' : fmt, {
           svgSheet,
           trueNorth,

@@ -131,6 +131,12 @@ export interface MeasurementExportContext {
    */
   readonly supportOf?: (m: Measurement) => { readonly grade: string; readonly caption: string } | null;
   /**
+   * Why a volume has no cut and fill, or a profile no chart, when the scans it
+   * was drawn on are the reason, as its row says it. Written in the CSV's
+   * `evidence` cell and as `volume_withheld` or `chart_withheld` of the GeoJSON.
+   */
+  readonly unreadOf?: (m: Measurement) => string | undefined;
+  /**
    * Build, source, CRS, interpretation level and data basis for the file.
    * Written as a `provenance` foreign member of the GeoJSON FeatureCollection
    * (RFC 7946 section 6.1). The CSV has no metadata slot and does not carry it.
@@ -1448,13 +1454,14 @@ function unresolvedProps(m: Measurement, ctx: MeasurementExportContext, steps: A
 }
 
 /** The `area_withheld` property for a record whose ring establishes no area. */
-function areaNoteProp(m: Measurement, ctx: MeasurementExportContext): { area_withheld?: string; angle_withheld?: string; volume_withheld?: string; volume_preview?: string; source_record?: string } {
+function areaNoteProp(m: Measurement, ctx: MeasurementExportContext): { area_withheld?: string; angle_withheld?: string; volume_withheld?: string; chart_withheld?: string; volume_preview?: string; source_record?: string } {
   const note = areaWithheldNote(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres)
     ?? footprintWithheldNote(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres);
   const angle = angleWithheldNote(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres);
-  const box = boxVolumeWithheldNote(m, ctx.up) ?? volumeFiguresWithheldNote(m);
+  const unread = ctx.unreadOf?.(m);
+  const box = boxVolumeWithheldNote(m, ctx.up) ?? volumeFiguresWithheldNote(m) ?? (m.kind === 'volume' ? unread : undefined);
   const preview = volumePreviewNote(m);
-  return { ...(note ? { area_withheld: note } : {}), ...(angle ? { angle_withheld: angle } : {}), ...(box ? { volume_withheld: box } : {}), ...(preview ? { volume_preview: preview } : {}), ...(m.sourceRecord ? { source_record: sourceRecordText(m.sourceRecord) } : {}) };
+  return { ...(note ? { area_withheld: note } : {}), ...(angle ? { angle_withheld: angle } : {}), ...(box ? { volume_withheld: box } : {}), ...(m.kind === 'profile' && unread ? { chart_withheld: unread } : {}), ...(preview ? { volume_preview: preview } : {}), ...(m.sourceRecord ? { source_record: sourceRecordText(m.sourceRecord) } : {}) };
 }
 
 /**
@@ -1835,7 +1842,7 @@ export function measurementsToCsv(
       ?? footprintWithheldNote(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres)
       ?? angleWithheldNote(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres)
       ?? boxVolumeWithheldNote(m, ctx.up);
-    const vNote = volumeFiguresWithheldNote(m) ?? volumePreviewNote(m);
+    const vNote = volumeFiguresWithheldNote(m) ?? volumePreviewNote(m) ?? ctx.unreadOf?.(m);
     const noted = [withGeo, note, vNote].filter(Boolean).join('; ');
     const withNote = m.sourceRecord ? `${noted}; ${sourceRecordText(m.sourceRecord)}` : noted;
     const unresolved = unresolvedNote(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres, ctx.positionSteps?.(m) ?? null, unitsKnown);

@@ -106,8 +106,9 @@
      the title bar is interactive (the collapse toggle). */
   position: absolute; top: auto; left: auto; right: 14px;
   /* Above the dock, whose height panelChrome.ts measures: on a system with wide
-     fonts the dock reaches this corner, where Copy metrics JSON would cover Close scan. */
-  bottom: max(14px, var(--olv-dock-clear, 14px));
+     fonts the dock reaches this corner, where Copy metrics JSON would cover Close scan.
+     Until it is measured, 80px clears the dock, as for the left rail (72-panel-rails.css). */
+  bottom: max(14px, var(--olv-dock-clear, 80px));
   z-index: var(--z-raised);
   max-width: 320px; max-height: 60vh; overflow-y: auto;
   background: var(--ui-surface-10-14-26-a-0p92);

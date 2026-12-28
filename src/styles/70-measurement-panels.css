@@ -555,7 +555,8 @@ body:has(.olv-empty:not(.olv-hidden)) :is(.olv-flow-lane, .olv-measure-svg, .olv
 .olv-review-dialog-check { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--text-sm); }
 .olv-review-panel [hidden], .olv-review-dialog [hidden], .olv-anno-attach-list[hidden] { display: none; }
 .olv-review-dialog-finding { display: flex; flex-direction: column; gap: var(--space-xs); padding: var(--space-xs) 0; }
-.olv-review-dialog-note { font-size: var(--text-xs); color: var(--text-dim); }
+/* A web address has no space to break at. */
+.olv-review-dialog-note { font-size: var(--text-xs); color: var(--text-dim); overflow-wrap: break-word; }
 @media (max-width: 767px) {
   .olv-review-panel { top: auto; left: var(--space-sm); right: var(--space-sm); bottom: var(--space-sm); width: auto; max-height: 75vh; }
 }

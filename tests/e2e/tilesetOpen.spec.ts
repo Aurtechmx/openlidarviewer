@@ -6,6 +6,7 @@ import {
   type TilesetScene,
 } from '../fixtures/tileset3d';
 import { openAnalysePage } from './helpers';
+import { placeNote } from './placeNote';
 
 /**
  * 3D Tiles end-to-end: a `tileset.json` URL opens, streams and becomes a scan.
@@ -224,6 +225,16 @@ test.describe('3D Tiles — opening a tileset from a URL', () => {
     // would have surfaced.
     await rail.locator('.olv-ws-tab', { hasText: 'Data' }).click();
     await expect(page.locator('.olv-class-panel')).toBeHidden();
+  });
+
+  test('says that a note on a tileset is not kept for recovery', async ({ page }) => {
+    test.setTimeout(90_000);
+    const scene = boxTileset();
+    await serveTilesets(page, scene);
+    await openTilesetUrl(page, scene);
+    await expectAttached(page);
+    await placeNote(page, 'On the tileset');
+    await expect(page.locator('.olv-lasso-toast.olv-visible')).toContainText('Work on this page is not being saved for recovery: ', { timeout: 20_000 });
   });
 
   test('publishes a Scan Report for the tileset, and says up was never established', async ({

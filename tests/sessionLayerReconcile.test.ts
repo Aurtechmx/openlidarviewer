@@ -127,8 +127,8 @@ class Page {
       hasStreamingCloud: false,
       streamingCloud: null,
       getCloud: (id: string) => cloudAt(Number(id.slice(6))),
-      measure: { loadMeasurements: (m: Measurement[]) => { this.measurements = m; }, getMeasurements: () => this.measurements },
-      annotate: { loadAnnotations: (a: Annotation[]) => { this.annotations = a; }, getAnnotations: () => this.annotations },
+      measure: { loadMeasurements: (m: Measurement[]) => { this.measurements = m; }, loadKeepingDraft: (m: Measurement[]) => { this.measurements = m; }, getMeasurements: () => this.measurements },
+      annotate: { loadAnnotations: (a: Annotation[]) => { this.annotations = a; }, loadKeepingCard: (a: Annotation[]) => { this.annotations = a; }, getAnnotations: () => this.annotations },
     };
     const module: SessionModule = { parseSession, rebaseSessionGeometry, matchSessionToScan, detectSessionSpatialConflict, sessionScanOrigin };
     return {
@@ -834,6 +834,46 @@ describe('the whole-file source check on several scans', () => {
     asked.confirm.mockImplementation(async () => { markSessionWorkPlaced(); return true; });
     expect(await restoreHeldSessionWork(asked.deps, a)).toBe(0);
     expect(p.annotations.find((n) => n.id === 'nA')).toBeUndefined();
+  });
+
+  describe('when every file matches, so nothing is asked, and the page changes while the files are read', () => {
+    /** A page where A has just opened with its work held, and `during` runs as A's file is read for the source check. */
+    const readingA = async (during: (p: Page, a: string) => void) => {
+      const saved = withRecords(threeScanSave());
+      const p = new Page([B, D]);
+      expect(await run(saved, checked(p, { [p.ids[0]!]: DIGEST.b }, false).deps)).toBe(true);
+      const a = p.open(A);
+      const { deps, digest, confirm } = checked(p, { [a]: DIGEST.a, [p.ids[0]!]: DIGEST.b }, false);
+      let reads = 0;
+      digest.mockImplementation(async (id) => {
+        // A's file is read twice: to match the layer, then for the source check.
+        if (id === a && ++reads === 2) during(p, a);
+        return { sha256: id === a ? DIGEST.a : DIGEST.b, note: '' };
+      });
+      const restored = await restoreHeldSessionWork(deps, a);
+      expect(reads).toBeGreaterThanOrEqual(2);
+      expect(confirm).not.toHaveBeenCalled();
+      return { p, restored };
+    };
+
+    it('places the work where the scan is, when another scan opened meanwhile moves the project origin', async () => {
+      const { p, restored } = await readingA((page) => { page.open({ ...D, name: 'late.las', so: [498_000, 3_998_000, 10] }); });
+      expect(restored).toBe(2);
+      expect(p.world().mA).toEqual(ON_A);
+    });
+
+    it('places nothing when the scan was closed meanwhile, and the work stays held', async () => {
+      const { p, restored } = await readingA((page) => { page.scans.pop(); page.ids.pop(); });
+      expect(restored).toBe(0);
+      expect(p.measurements.map((m) => m.id)).toEqual(['mB']);
+      expect(heldSessionWork()?.annotations.map((n) => n.id)).toEqual(['nA']);
+    });
+
+    it('places nothing when a session import placed its work meanwhile', async () => {
+      const { p, restored } = await readingA(() => { markSessionWorkPlaced(); });
+      expect(restored).toBe(0);
+      expect(p.annotations.find((n) => n.id === 'nA')).toBeUndefined();
+    });
   });
 });
 

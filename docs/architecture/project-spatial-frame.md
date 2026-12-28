@@ -10,14 +10,16 @@ session.
 
 Each cloud picks an integer origin `floor(min)` over its own points and
 subtracts it in Float64 before narrowing to Float32 (see
-[coordinate-precision.md](../coordinate-precision.md)). This is correct within
-one scan, since both endpoints of a measurement share the origin. Without a
-frame above the individual clouds, however, two georeferenced clouds with
-different source origins are each recentred about their own `floor(min)` and
-appear overlaid near local zero even when they lie in different places.
-Compare Studio, change detection, multi-layer derived products, cross-layer
-measurement and picking, shared clipping, project cameras and project
-reopening all require a single frame in which every layer is expressed.
+[coordinate-precision.md](../coordinate-precision.md)). On an axis where rows 0
+0 0 make the minimum exactly zero and most points lie at 16,384 or more, it is
+the floor of the lowest of those points. This is correct within one scan, since
+both endpoints of a measurement share the origin. Without a frame above the
+individual clouds, however, two georeferenced clouds with different source
+origins are each recentred about their own `floor(min)` and appear overlaid near
+local zero even when they lie in different places. Compare Studio, change
+detection, multi-layer derived products, cross-layer measurement and picking,
+shared clipping, project cameras and project reopening all require a single
+frame in which every layer is expressed.
 
 ## The model
 

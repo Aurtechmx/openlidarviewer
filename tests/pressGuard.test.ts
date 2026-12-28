@@ -56,6 +56,33 @@ describe('createPressGuard', () => {
     expect(redraw).toHaveBeenCalledTimes(1);
   });
 
+  it('draws a part alone when no control is pressed, and the whole after a press', () => {
+    const part = vi.fn<() => void>();
+    guard.run(part, redraw);
+    expect(part).toHaveBeenCalledTimes(1);
+    expect(redraw).not.toHaveBeenCalled();
+    press();
+    guard.run(part, redraw);
+    send('pointerup');
+    send('click');
+    vi.runAllTimers();
+    expect(part).toHaveBeenCalledTimes(1);
+    expect(redraw).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws the whole when the click asks for a part while a redraw waits', () => {
+    const part = vi.fn<() => void>();
+    press();
+    held();
+    send('pointerup');
+    send('click');
+    guard.run(part, redraw);
+    expect(part).not.toHaveBeenCalled();
+    expect(redraw).toHaveBeenCalledTimes(1);
+    vi.runAllTimers();
+    expect(redraw).toHaveBeenCalledTimes(1);
+  });
+
   it('waits for a click that comes a moment after the release', () => {
     press();
     held();

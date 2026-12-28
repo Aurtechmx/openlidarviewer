@@ -11,6 +11,7 @@ import { openModal } from './Modal';
 import { savedViewLabels, type FindingViewChoice } from '../review/packageViews';
 import { alsoHolds, fileSize, listed, positionsText, type SessionHoldings } from '../review/packageContents';
 import { IMAGE_LAYER_PACKAGE_MAX_BYTES } from '../review/assemblePackage';
+import { REVIEW_TITLE_FIELD_MAX } from '../review/packageManifest';
 
 export interface DialogFinding {
   readonly id: string;
@@ -66,7 +67,7 @@ export interface DialogReplayInputs {
 export interface DialogScan {
   readonly name: string;
   readonly bytes: number | null;
-  /** Why the scan cannot be included, or null when it can. */
+  /** Why the scan cannot be included, and what the recipient opens when the package cannot confirm its data; null when it can be included. */
   readonly unavailable: string | null;
   /** What the author has to know of the scan, whether it can be included or not. */
   readonly note?: string;
@@ -155,7 +156,7 @@ function textField(label: string, value: string, placeholder = ''): { row: HTMLE
   const input = el('input', { type: 'text', ariaLabel: label });
   input.value = value;
   input.placeholder = placeholder;
-  input.maxLength = 200;
+  input.maxLength = REVIEW_TITLE_FIELD_MAX;
   return { row: el('label', { className: 'olv-review-dialog-field' }, [el('span', { text: label }), input]), input };
 }
 
@@ -282,7 +283,7 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
     const scans = check(
       included.length === 0 ? 'Scan files (none can be included)' : `Scan files (${included.length}, ${fileSize(total)})`,
       false,
-      'Without scan files the recipient opens their own copy, which is checked against the package',
+      included.length === 0 ? 'No open scan can be included in the package' : 'Without these files the recipient needs their own copies, which are checked against the package',
     );
     scans.box.disabled = included.length === 0;
     const heldImages = d.imageLayers ?? [];

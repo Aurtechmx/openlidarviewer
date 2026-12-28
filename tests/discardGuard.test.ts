@@ -6,7 +6,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { requestReplace, wouldLoseWork, workAtRisk, type ReplaceGuardDeps } from '../src/app/discardGuard';
 import type { DiscardableWork } from '../src/app/closeScanGuard';
-import { guardReplacedWork, settleReplacedWork } from '../src/app/openStreaming';
+import { guardReplacedWork, preparedWorkMessage, settleReplacedWork } from '../src/app/openStreaming';
+import { createViewBookmarks } from '../src/app/viewBookmarks';
+import type { AppContext, StoredView } from '../src/app/appContext';
 import { LoadCancelledError } from '../src/io/loadFile';
 import { measurementsOwnedByActive, partitionSessionWork, RETIRED_SCAN_OWNER, type OwnershipView } from '../src/app/measurementOwnership';
 import { exportMeasurementIntegrityReport, exportMeasurementsFile, type MeasurementExportActionDeps } from '../src/app/measurementExportActions';
@@ -166,10 +168,22 @@ describe('requestReplace', () => {
     await requestReplace({ kind, name: 'a' }, none.deps);
     expect(none.confirm.mock.calls[0]![0].message).not.toContain('Attached files');
   });
+  it.each(['scan', 'import'] as const)('says how many items a session cannot hold, before and after a Replace (%s)', async (kind) => {
+    const { deps, confirm, notify } = guardDeps(some({ annotations: 1, withoutScan: 2 }));
+    confirm.mockResolvedValue('confirm');
+    await requestReplace({ kind, name: 'a' }, deps);
+    expect(confirm.mock.calls[0]![0].message).toContain('\n2 items are on a scan that is not open. The session file does not hold them.');
+    expect(notify).toHaveBeenCalledWith('The replaced work is kept for recovery in this browser, without 2 items on a scan that is not open.');
+    const both = guardDeps(some({ annotations: 1, attachedFiles: 1, withoutScan: 1 }));
+    both.confirm.mockResolvedValue('confirm');
+    await requestReplace({ kind, name: 'a' }, both.deps);
+    expect(both.confirm.mock.calls[0]![0].message).toContain('\n1 item is on a scan that is not open. The session file does not hold it.');
+    expect(both.notify).toHaveBeenCalledWith('The replaced work is kept for recovery in this browser, without its attached files and 1 item on a scan that is not open.');
+  });
   it('counts the attached files of the stream alone when the layers beside it stay open', async () => {
     const { staticWorkScope } = await import('../src/app/heavyReplace');
     const on = (id: string, layerId: string, files: number) => ({ id, owner: { layerId, frame: 'project' }, attachments: Array.from({ length: files }, () => ({})) });
-    const notes = [on('a', 'layer', 3), on('b', 'stream', 2)];
+    const notes = [on('a', 'layer', 3), on('b', 'preview-1', 2)];
     const viewer = { measure: { getMeasurements: () => [] }, annotate: { getAnnotations: () => notes, attachments: { has: () => true } } };
     const scoped = staticWorkScope(viewer as never, ['layer'])(some({ attachedFiles: 5 }));
     expect(scoped).toMatchObject({ annotations: 1, attachedFiles: 2 });
@@ -243,7 +257,7 @@ describe('a streamed scan that replaces the open scene', () => {
     expect(retire).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps them when the viewer was empty, so a session clip imported before its scan survives', async () => {
+  it('retires nothing when the viewer was empty', async () => {
     const v = { ...fakeViewer([]), clouds: () => [], hasStreamingCloud: false };
     const retire = vi.fn();
     const decision = await guardReplacedWork({ getViewer: () => v as never }, 'first.copc.laz');
@@ -302,6 +316,78 @@ describe('work placed while a streamed scan prepares', () => {
     expect(v.measurements.map((m) => m.id)).toEqual(['later']);
     expect(partitionSessionWork(v.measurements, streamView).keep).toHaveLength(0);
     expect(showToast).toHaveBeenCalledWith(expect.stringContaining('1 measurement placed while big.copc.laz was opening'));
+  });
+
+  /** A stream on screen with the app's list of saved views, and the answer to the question. */
+  function savingViews(outcome: 'replace' | 'none', scene: object = { clouds: () => [], hasStreamingCloud: true }) {
+    const v = listingViewer([]);
+    const bookmarks = createViewBookmarks({ viewBookmarks: { savedViews: [], viewCounter: 0 } } as unknown as AppContext);
+    const save = (): void => { bookmarks.add({ pose: { position: [150, 150, 60], target: [50, 50, 10] } } as unknown as StoredView); };
+    const showToast = vi.fn(), refreshViewsUI = vi.fn();
+    const deps = { getViewer: () => Object.assign(v, scene) as never, replaceGuard: async () => outcome, bookmarks, refreshViewsUI, showToast };
+    return { v, bookmarks, save, showToast, refreshViewsUI, deps };
+  }
+
+  it('a view saved after Replace was chosen goes with the replaced scan, and the notice says so', async () => {
+    const t = savingViews('replace');
+    t.save();
+    const decision = await guardReplacedWork(t.deps, 'big.copc.laz');
+    t.save();
+    settleReplacedWork(t.deps, decision);
+    expect(t.bookmarks.names()).toEqual([]);
+    expect(t.showToast.mock.calls).toEqual([['1 view saved while big.copc.laz was opening belongs to the replaced scan and is removed.']]);
+  });
+
+  it('with nothing asked, a view saved afterwards goes with the replaced scan too, and the notice says so', async () => {
+    const t = savingViews('none');
+    const decision = await guardReplacedWork(t.deps, 'big.copc.laz');
+    t.save();
+    settleReplacedWork(t.deps, decision);
+    expect(t.bookmarks.names()).toEqual([]);
+    expect(t.refreshViewsUI).toHaveBeenCalled();
+    expect(t.showToast.mock.calls).toEqual([['1 view saved while big.copc.laz was opening belongs to the replaced scan and is removed.']]);
+  });
+
+  it('counts the views beside the work that is kept', async () => {
+    const t = savingViews('replace');
+    const decision = await guardReplacedWork(t.deps, 'big.copc.laz');
+    t.v.measurements.push({ id: 'later' });
+    t.save(); t.save();
+    settleReplacedWork(t.deps, decision);
+    expect(t.v.measurements).toEqual([{ id: 'later', owner: { layerId: RETIRED_SCAN_OWNER, frame: 'project' } }]);
+    expect(t.bookmarks.names()).toEqual([]);
+    expect(t.showToast.mock.calls).toEqual([['1 measurement placed while big.copc.laz was opening was taken on the replaced scan. It is kept, but left out of sessions and exports of big.copc.laz. Delete it if not needed. 2 views saved in that time belong to the replaced scan and are removed.']]);
+  });
+
+  it('the views the question named go without a notice, renamed since or not', async () => {
+    const t = savingViews('replace');
+    t.save();
+    const decision = await guardReplacedWork(t.deps, 'big.copc.laz');
+    t.bookmarks.rename(0, 'North scarp');
+    settleReplacedWork(t.deps, decision);
+    expect(t.bookmarks.names()).toEqual([]);
+    expect(t.showToast).not.toHaveBeenCalled();
+  });
+
+  it('a view restored while no scan is open stays, since no scan is replaced', async () => {
+    const t = savingViews('none', { clouds: () => [], hasStreamingCloud: false });
+    const decision = await guardReplacedWork(t.deps, 'big.copc.laz');
+    t.save();
+    settleReplacedWork(t.deps, decision);
+    expect(t.bookmarks.names()).toEqual(['View 1']);
+    expect(t.showToast).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [1, 0, 0, '1 measurement placed while a.laz was opening was taken on the replaced scan. It is kept, but left out of sessions and exports of a.laz. Delete it if not needed.'],
+    [0, 2, 0, '2 annotations placed while a.laz was opening were taken on the replaced scan. They are kept, but left out of sessions and exports of a.laz. Delete them if not needed.'],
+    [0, 0, 1, '1 view saved while a.laz was opening belongs to the replaced scan and is removed.'],
+    [0, 0, 2, '2 views saved while a.laz was opening belong to the replaced scan and are removed.'],
+    [1, 0, 1, '1 measurement placed while a.laz was opening was taken on the replaced scan. It is kept, but left out of sessions and exports of a.laz. Delete it if not needed. 1 view saved in that time belongs to the replaced scan and is removed.'],
+    [0, 1, 2, '1 annotation placed while a.laz was opening was taken on the replaced scan. It is kept, but left out of sessions and exports of a.laz. Delete it if not needed. 2 views saved in that time belong to the replaced scan and are removed.'],
+    [2, 1, 1, '2 measurements and 1 annotation placed while a.laz was opening were taken on the replaced scan. They are kept, but left out of sessions and exports of a.laz. Delete them if not needed. 1 view saved in that time belongs to the replaced scan and is removed.'],
+  ])('the notice for %i measurements, %i annotations and %i views', (m, n, views, text) => {
+    expect(preparedWorkMessage(m, n, 'a.laz', views)).toBe(text);
   });
 
   it('says nothing when no work was placed while the scan prepared', async () => {

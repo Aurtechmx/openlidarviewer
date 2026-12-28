@@ -66,7 +66,6 @@ import { profileSampleCovered } from '../render/measure/civilProfileStats';
 // its unit in BOTH systems (B9 — it used to print a hardcoded "m" even in
 // imperial mode).
 import {
-  DATUM_CONFLICT_MEASURE_NOTICE,
   formatAngle,
   formatArea,
   formatGrade,
@@ -74,6 +73,8 @@ import {
   formatLengthInBandOf,
   formatUnitUnverified,
   feetPerMetre,
+  localHeightsNotice,
+  SCAN_NOT_OPEN_SAMPLER_NOTE,
   unitLabel as unitLabelOf,
   type DisplayUnits,
   type FootKind,
@@ -89,6 +90,7 @@ import { PROFILE_BASIS_NOTE, SLANT_NOTE, breakdownParts } from './measureBreakdo
 import {
   confidenceForKind,
   confidenceText,
+  sceneFactsFor,
   summaryUsesHeight,
   UNRESOLVED_SCENE_CONTEXT,
   VERTICAL_UNIT_BORROWED_NOTE,
@@ -996,7 +998,6 @@ export class MeasurePanel {
     if (!s.profileChart || s.profileChart.length < 2) return;
     const samples = s.profileChart;
     const system = this._displayUnits(s);
-    const datumKnown = s.profileDatumKnown !== false;
     const reference = this._verticalReference(s);
     const scaleKnown = this._profileScaleKnown(s);
     const vex = scaleKnown ? readProfileVex() : 0;
@@ -1067,11 +1068,8 @@ export class MeasurePanel {
         }
         const read = fileReadNote(s);
         if (read) container.append(el('div', { className: 'olv-mp-chart-caveat', text: read }));
-        if (!datumKnown) {
-          container.append(
-            el('div', { className: 'olv-mp-chart-caveat', text: DATUM_CONFLICT_MEASURE_NOTICE }),
-          );
-        }
+        const local = localHeightsNotice(s);
+        if (local) container.append(el('div', { className: 'olv-mp-chart-caveat', text: local }));
 
         // Export actions reuse the panel's own builders (CSV → buildProfileCsv,
         // PDF → the scaled sheet), so the focus view is a place to work.
@@ -1119,6 +1117,7 @@ export class MeasurePanel {
     const caption =
       `Corridor ±${corrM != null ? formatLength(corrM, system, s.profileFoot) : 'auto'} · ` +
       `p${pct} of corridor · ${nSamples} samples`;
+    if (s.scanNotOpen) return el('div', { className: 'olv-mp-breakdown olv-mp-sampler-caption', text: caption, title: SCAN_NOT_OPEN_SAMPLER_NOTE });
 
     const unitLabel = system === 'unverified' ? 'units' : unitLabelOf(system, s.profileFoot);
     const ftPerM = feetPerMetre(s.profileFoot);
@@ -1568,7 +1567,8 @@ export class MeasurePanel {
     // endpoints) with the SCENE's frame facts — datum resolved, layer set
     // proven, vertical reference known — derived by the pure policy module.
     // The label is always visible; the reason rides on the tooltip.
-    const conf = confidenceForKind(s.kind, this._confidenceScene ?? UNRESOLVED_SCENE_CONTEXT);
+    const scene = sceneFactsFor(s, this._confidenceScene ?? UNRESOLVED_SCENE_CONTEXT);
+    const conf = confidenceForKind(s.kind, scene);
     const confLine = el('div', {
       className: `olv-mp-confidence olv-mp-confidence-${conf.level}`,
       text: conf.label,
@@ -1597,7 +1597,7 @@ export class MeasurePanel {
     // A rise, slant, grade, height or volume on a file with no vertical unit
     // borrows the horizontal one; say so beside the figures, as the reference
     // plane does.
-    const vunitNote = this._confidenceScene?.verticalUnitBorrowed && summaryUsesHeight(s)
+    const vunitNote = scene.verticalUnitBorrowed && summaryUsesHeight(s)
       ? el('div', { className: 'olv-mp-chart-caveat olv-mp-vunit-note', text: VERTICAL_UNIT_BORROWED_NOTE })
       : null;
     const breakdownEls = [breakdownLine, vunitNote].filter((e): e is HTMLDivElement => e !== null);
@@ -1618,6 +1618,7 @@ export class MeasurePanel {
     }
 
     if (s.profileChartWithheld) breakdownEls.push(el('div', { className: 'olv-mp-chart-caveat', text: s.profileChartWithheld }));
+    else if (s.unread) breakdownEls.push(el('div', { className: 'olv-mp-chart-caveat', text: s.unread }));
     // Profile-only: render a compact height-vs-distance chart strip
     // beneath the headline row. The chart is a single inline SVG, no
     // external libraries — keeps the Measurements panel a leaf module.
@@ -1798,7 +1799,6 @@ export class MeasurePanel {
       // Description-list semantics so a screen reader pairs each label with
       // its value (the chart itself stays decorative/aria-hidden).
       const summary = computeProfileSummary(s.profileChart);
-      const datumKnown = s.profileDatumKnown !== false;
       const reference = this._verticalReference(s);
       const summaryList = el('dl', {
         className: 'olv-mp-profile-summary',
@@ -1915,14 +1915,8 @@ export class MeasurePanel {
       // A chart of local heights looks exactly like a chart of elevations, so
       // the only thing standing between the reader and a wrong number is this
       // line. Same slot and voice as the resident-node caveat above.
-      if (!datumKnown) {
-        children.push(
-          el('div', {
-            className: 'olv-mp-chart-caveat',
-            text: DATUM_CONFLICT_MEASURE_NOTICE,
-          }),
-        );
-      }
+      const local = localHeightsNotice(s);
+      if (local) children.push(el('div', { className: 'olv-mp-chart-caveat', text: local }));
       // "Clear profile" under the chart is the row's one way to remove it: a
       // labelled button in the destructive rose vocabulary, in place of the
       // small `×` the other rows carry. Same controller delete callback.

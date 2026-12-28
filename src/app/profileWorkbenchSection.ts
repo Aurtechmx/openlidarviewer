@@ -144,6 +144,7 @@ import type {
   ProfileSectionRequest,
   ProfileSectionResult,
 } from '../render/measure/profileSectionSeam';
+import type { WorkRefusal } from '../render/integrableClouds';
 import type { Vec3 } from '../render/measure/types';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import { spatialContextFrom } from '../geo/SpatialContext';
@@ -675,9 +676,18 @@ export async function exportProfileSectionImagePng(
  * reported nothing when the plot could not be drawn would leave the reader
  * with an empty panel and no reason for it.
  */
-/** The status of a section with no returns: scans left out are the cause when there are any. */
-export function emptySectionStatus(leftOut: number | undefined): string {
-  if (!leftOut) return 'No returns fell inside this corridor.';
+/**
+ * The status of a section with no returns. `unread` is why the scans the
+ * profile was drawn on were not read, or null when they were. For a profile
+ * that names none, scans left out are the cause when there are any.
+ */
+export function emptySectionStatus(leftOut: number | undefined, unread?: WorkRefusal | null): string {
+  switch (unread) {
+    case 'hidden': return 'No returns to show: a scan this profile was drawn on is hidden. Show it in Data to section it.';
+    case 'locked': return 'No returns to show: a scan this profile was drawn on is locked. Unlock it in Data to section it.';
+    case 'no-shared-frame': return 'No returns to show: this profile is on scans whose heights are not in one frame. Draw it on one scan to section it.';
+  }
+  if (!leftOut || unread === null) return 'No returns fell inside this corridor.';
   return `No returns to show: ${leftOut} visible scan${leftOut === 1 ? ' was' : 's were'} left out, with no proven shared vertical datum. Hide all but one to section it.`;
 }
 
@@ -833,7 +843,7 @@ export function prepareWorkbenchSection(options: ComposeSectionOptions): Workben
 
   const status =
     section.points.count === 0
-      ? emptySectionStatus(section.leftOutScans)
+      ? emptySectionStatus(section.leftOutScans, section.unread)
       : indices.length < section.points.count
         ? `Showing ${formatCount(indices.length)} of ${formatCount(section.points.count)} returns.`
         : `Showing ${formatCount(section.points.count)} returns.`;
@@ -928,11 +938,12 @@ interface ProfileVerticalScale {
 export interface WorkbenchSectionScene {
   /** A fresh terrain analysis of the scan a measurement was taken on, or null. */
   terrain?(id: string): ProfileTerrainRef | null;
-  /** The measurement's render-space endpoints and corridor, or null. */
+  /** The measurement's render-space endpoints, corridor and the stable ids of the layers it was drawn on, or null. */
   profile(id: string): {
     a: Vec3;
     b: Vec3;
     corridorWidth: number | null;
+    on?: readonly string[];
   } | null;
   /**
    * The corridor walk, yielding the count examined so far.
@@ -946,8 +957,8 @@ export interface WorkbenchSectionScene {
   ): Generator<number, ProfileSectionResult | null, void>;
   /** The profile's stations as last sampled. Absent offers no station picks. */
   stations?(id: string): ProfileStationSeries | null;
-  /** Changes when a scan is shown, hidden, opened or closed (`profileSeam.sourcesKey`). */
-  sourcesKey?(): string;
+  /** Changes when a scan is shown, hidden, opened or closed (`profileSeam.sourcesKey`, for work drawn on `on`). */
+  sourcesKey?(on?: readonly string[]): string;
   /** Whether a scan the section read is hidden (`profileSeam.sourceHidden`). Absent reads as shown. */
   sourceHidden?(id: string): boolean;
   /** Whether Read from the file can read this corridor. Absent reads as no. */
@@ -973,7 +984,7 @@ export interface WorkbenchSectionScene {
    * mark is placed in 3D, because there is nothing to route the identity
    * through.
    */
-  locateReturn?(ref: ProfileReturnRef, out: Float64Array): ProfileReturnLocation;
+  locateReturn?(ref: ProfileReturnRef, out: Float64Array, on?: readonly string[]): ProfileReturnLocation;
   /** Place or clear the 3D mark. Absent ⇒ the link is 2D only. */
   markLinkedReturn?(marker: (ProfileLinkMarker & { readonly size: number }) | null): void;
   /**
@@ -1125,6 +1136,7 @@ export function presentWorkbenchSection(
     a: profile.a,
     b: profile.b,
     corridorWidth: profile.corridorWidth,
+    ...(profile.on ? { on: profile.on } : {}),
     chunkSize: SECTION_CHUNK_SIZE,
     signal,
     ...(handle.stations && scene.stations ? { stationReads: true } : {}),
@@ -1179,6 +1191,7 @@ export function presentWorkbenchSection(
       section,
       handle,
       scene,
+      on: () => scene.profile(id)?.on,
       unitToMetres: metres,
       heightUnit: verticalUnit.axis,
       // The foot the profile's station table uses, decided by the height unit.
@@ -1212,7 +1225,7 @@ export function presentWorkbenchSection(
       section, panel, line: profile!,
       lineNow: () => scene.profile(id),
       series: () => series(id),
-      sourcesKey: () => scene.sourcesKey?.() ?? '',
+      sourcesKey: () => scene.sourcesKey?.(scene.profile(id)?.on) ?? '',
       hiddenScans: () => statics.filter((s) => scene.sourceHidden?.(s.id)).map((s) => s.name ?? s.id),
       fileReadOffered: () => streamed && scene.fileReadOffered?.() === true,
       units: () => {
@@ -1358,6 +1371,8 @@ export interface SectionPointLinkOptions {
     setReadout?(text: string | null): void;
   };
   readonly scene: WorkbenchSectionScene;
+  /** The stable ids of the layers the profile is drawn on, read at each lookup. Absent: it names none. */
+  readonly on?: () => readonly string[] | undefined;
   /** Metres per section unit, or null when the frame cannot state one. */
   readonly unitToMetres: number | null;
   /** Unit of the raw heights, for the readout. */
@@ -1480,6 +1495,7 @@ export function attachSectionPointLink(
     locateReturn(
       { kind: identity.kind, id: identity.sourceId, pointIndex: identity.pointIndex },
       out,
+      options.on?.(),
     );
   // The card's rows add the scene origin, the shift the plotted heights took;
   // the marker keeps the render-space position it is drawn at.

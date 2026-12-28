@@ -15,6 +15,7 @@
  */
 import { RUN_BASIS_TEXT } from './runBasis';
 import { SUPPORT_CAPTION_TEXT } from './supportCaptions';
+import { TRUE_NORTH_TEXT } from './trueNorth';
 
 type Row = readonly [en: string, es: string, pt: string, fr: string, de: string];
 const rows = <K extends string>(r: Record<K, Row>): Readonly<Record<K, Row>> => r;
@@ -82,6 +83,7 @@ export const MAP_SHEET_TEXT = rows({
   northWest: ['{n}° W of grid N', '{n}° al oeste del N cuadr.', '{n}° a oeste do N quadr.', "{n}° à l'ouest du N quadr.", '{n}° westlich von Gitter-N'],
   northLocal: ['Local grid up', 'Arriba: cuadrícula local', 'Acima: grade local', 'Haut : grille locale', 'Oben: lokales Gitter'],
   northUnknown: ['true north unknown', 'norte verdadero desconocido', 'norte verdadeiro desconhecido', 'nord vrai inconnu', 'geogr. Nord unbekannt'],
+  ...TRUE_NORTH_TEXT,
 
   // ── data block ─────────────────────────────────────────────────────────
   data: ['Data', 'Datos', 'Dados', 'Données', 'Daten'],
@@ -201,6 +203,8 @@ export const MAP_SHEET_TEXT = rows({
   sNone: ['Not graded', 'Sin calificar', 'Sem classificação', 'Non évalué', 'Nicht bewertet'],
   ...SUPPORT_CAPTION_TEXT,
   noteStreamed: ['Sampled from the streamed points loaded so far; may change as more load.', 'Muestreado de los puntos transmitidos cargados hasta ahora; puede cambiar al cargar más.', 'Amostrado dos pontos de streaming carregados até agora; pode mudar ao carregar mais.', "Échantillonné sur les points du flux chargés jusqu'ici ; peut changer à mesure que d'autres se chargent.", 'Aus den bisher geladenen Streaming-Punkten abgetastet; kann sich mit weiteren Punkten ändern.'],
+  noteScanHidden: ['No cut and fill: a scan this volume is drawn on was hidden. Show it in Data, then draw the volume again.', 'Sin corte ni relleno: un escaneo sobre el que se trazó este volumen estaba oculto. Muéstrelo en Data y trace el volumen de nuevo.', 'Sem corte nem aterro: uma varredura sobre a qual este volume foi traçado estava oculta. Mostre-a em Data e trace o volume de novo.', "Pas de déblai ni de remblai : un scan sur lequel ce volume est tracé était masqué. Affichez-le dans Data, puis tracez à nouveau le volume.", 'Kein Ab- und Auftrag: Ein Scan, auf dem dieses Volumen gezeichnet ist, war ausgeblendet. Blenden Sie ihn unter Data ein und zeichnen Sie das Volumen neu.'],
+  noteScanLocked: ['No cut and fill: a scan this volume is drawn on was locked. Unlock it in Data, then draw the volume again.', 'Sin corte ni relleno: un escaneo sobre el que se trazó este volumen estaba bloqueado. Desbloquéelo en Data y trace el volumen de nuevo.', 'Sem corte nem aterro: uma varredura sobre a qual este volume foi traçado estava bloqueada. Desbloqueie-a em Data e trace o volume de novo.', "Pas de déblai ni de remblai : un scan sur lequel ce volume est tracé était verrouillé. Déverrouillez-le dans Data, puis tracez à nouveau le volume.", 'Kein Ab- und Auftrag: Ein Scan, auf dem dieses Volumen gezeichnet ist, war gesperrt. Entsperren Sie ihn unter Data und zeichnen Sie das Volumen neu.'],
   noteUnit: ['Unit unverified: the scan has no resolved linear unit.', 'Unidad no verificada: el escaneo no tiene una unidad lineal resuelta.', 'Unidade não verificada: a varredura não tem unidade linear resolvida.', "Unité non vérifiée : l'unité linéaire du scan n'est pas établie.", 'Einheit ungeprüft: Der Scan hat keine festgelegte Längeneinheit.'],
   noteBase: ["Base level {n} (median of the outline's vertex heights)", 'Nivel base {n} (mediana de las alturas de los vértices del contorno)', 'Nível de base {n} (mediana das alturas dos vértices do contorno)', 'Niveau de base {n} (médiane des hauteurs des sommets du contour)', 'Basishöhe {n} (Median der Höhen der Umrissecken)'],
   noteBaseLocal: ["Base level {n}, local (median of the outline's vertex heights)", 'Nivel base {n}, local (mediana de las alturas de los vértices del contorno)', 'Nível de base {n}, local (mediana das alturas dos vértices do contorno)', 'Niveau de base {n}, local (médiane des hauteurs des sommets du contour)', 'Basishöhe {n}, lokal (Median der Höhen der Umrissecken)'],
@@ -217,6 +221,8 @@ export const MAP_SHEET_TEXT = rows({
   vTrueNorthEast: ['true N {n}° E of grid', 'N verdadero {n}° al este del N cuadr.', 'N verdadeiro {n}° a leste do N quadr.', "N vrai {n}° à l'est du N quadr.", 'Geogr. N {n}° östlich von Gitter-N'],
   vTrueNorthWest: ['true N {n}° W of grid', 'N verdadero {n}° al oeste del N cuadr.', 'N verdadeiro {n}° a oeste do N quadr.', "N vrai {n}° à l'ouest du N quadr.", 'Geogr. N {n}° westlich von Gitter-N'],
   vTrueNorthSame: ['true N {n}° from grid', 'N verdadero a {n}° del N cuadr.', 'N verdadeiro a {n}° do N quadr.', 'N vrai à {n}° du N quadr.', 'Geogr. N {n}° von Gitter-N'],
+  vTrueNorthUnit: ['true N unknown: unit and EPSG code disagree', 'N verdadero desconocido: la unidad y el código EPSG no coinciden', 'N verdadeiro desconhecido: a unidade e o código EPSG não coincidem', "N vrai inconnu : l'unité et le code EPSG ne concordent pas", 'Geogr. N unbekannt: Einheit und EPSG-Code widersprechen sich'],
+  vTrueNorthZone: ['true N unknown: outside the UTM zone', 'N verdadero desconocido: fuera de la zona UTM', 'N verdadeiro desconhecido: fora do fuso UTM', 'N vrai inconnu : hors du fuseau UTM', 'Geogr. N unbekannt: außerhalb der UTM-Zone'],
   vLocalBearing: ['{n} (local axes)', '{n} (ejes locales)', '{n} (eixos locais)', '{n} (axes locaux)', '{n} (lokale Achsen)'],
   vVertical: ['vertical', 'vertical', 'vertical', 'verticale', 'senkrecht'],
   vAngleUndefined: ['undefined (zero-length arm)', 'indefinido (lado de longitud cero)', 'indefinido (lado de comprimento zero)', 'indéfini (côté de longueur nulle)', 'undefiniert (Schenkel der Länge null)'],

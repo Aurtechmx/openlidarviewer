@@ -74,7 +74,8 @@ export function setStreamMode(viewer: LayerColorViewer, mode: ColorMode): void {
   if (stream?.availableColorModes().some((m) => m === mode)) viewer.setStreamingColorMode(mode);
 }
 
-export function createViewLayerColors(getViewer: () => LayerColorViewer, deps: LayerColorDeps, onRestored: () => void): ViewLayerColors {
+/** `activeId` gives the viewer id of the active layer. */
+export function createViewLayerColors(getViewer: () => LayerColorViewer, deps: LayerColorDeps, onRestored: () => void, activeId: () => string | null): ViewLayerColors {
   let turn = 0;
   const streamOf = (v: LayerColorViewer): SessionLayerRecord | null => openStreamScan(v.streamingCloud as StreamingSource | null);
 
@@ -122,7 +123,10 @@ export function createViewLayerColors(getViewer: () => LayerColorViewer, deps: L
         const now = getViewer();
         if (now.clouds().length === 0 && !now.streamingCloud) return;
         const open = streamOf(now);
-        const found = m.matchViewLayers(left.map((l) => l.source), deps.liveLayers().filter((l) => !taken.has(l.layerId)), open && !taken.has(open.layerId) ? open : null);
+        // Of the open copies of one file the first in the list is matched, so the active layer goes first.
+        const active = deps.identity.recordFor?.(activeId() ?? '')?.layerId;
+        const live = deps.liveLayers().filter((l) => !taken.has(l.layerId)).sort((a, b) => Number(b.layerId === active) - Number(a.layerId === active));
+        const found = m.matchViewLayers(left.map((l) => l.source), live, open && !taken.has(open.layerId) ? open : null);
         left.forEach(({ colorMode }, i) => {
           const at = found[i];
           const id = at ? idOf(at) : undefined;

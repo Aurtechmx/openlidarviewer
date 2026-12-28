@@ -38,6 +38,10 @@ export interface FootprintFeatureInput {
    * value, so the metric property is omitted entirely when it is not known.
    */
   readonly areaM2: number | null;
+  /** Side of the grid cells the area counts, in the source frame's own unit. */
+  readonly cellSizeSource: number;
+  /** The same side in metres, or null when the source's linear unit is not known. */
+  readonly cellSizeM: number | null;
   readonly centroidX: number;
   readonly centroidY: number;
   /** Optional stable id for the footprint. */
@@ -110,8 +114,11 @@ export function footprintsToGeoJson(
           areaSource: round(f.areaSource, 3),
           // Present only when the linear unit is known. See FootprintFeatureInput.
           ...(f.areaM2 == null ? {} : { areaM2: round(f.areaM2, 3) }),
-          centroidX: round(f.centroidX, 3),
-          centroidY: round(f.centroidY, 3),
+          cellSizeSource: round(f.cellSizeSource, 6),
+          ...(f.cellSizeM == null ? {} : { cellSizeM: round(f.cellSizeM, 6) }),
+          // Degrees, written with the digits of the ring.
+          centroidX: f.centroidX,
+          centroidY: f.centroidY,
           // Honesty: what this feature actually is.
           source: 'derived',
           featureType: 'building-footprint-candidate',
@@ -126,11 +133,13 @@ export function footprintsToGeoJson(
       // were EXTRACTED in, before reprojection.
       ...(options.sourceCrsLabel ? { extractedFromCrs: options.sourceCrsLabel } : {}),
       product: 'building-footprint-candidates',
-      note: options.datumCaveat
-        ? 'Derived footprint candidates from classified building points; not surveyed outlines. '
-          + 'Coordinates are longitude/latitude from a source datum other than WGS 84, so they are approximate; '
-          + 'datumCaveat names the datum transformation applied, if any, and by how much.'
-        : 'Derived footprint candidates from classified building points; not surveyed outlines. Coordinates are WGS 84 longitude/latitude per RFC 7946.',
+      note: 'Derived footprint candidates from classified building points; not surveyed outlines. '
+        + 'An area counts whole grid cells, so it can be far from the true area when a footprint is only a few cells wide; '
+        + 'cellSizeSource is the side of a cell in source units and cellSizeM, where the unit is known, in metres. '
+        + (options.datumCaveat
+          ? 'Coordinates are longitude/latitude from a source datum other than WGS 84, so they are approximate; '
+            + 'datumCaveat names the datum transformation applied, if any, and by how much.'
+          : 'Coordinates are WGS 84 longitude/latitude per RFC 7946.'),
       ...(options.datumCaveat ? { datumCaveat: options.datumCaveat } : {}),
       ...(options.withheld && typeof options.withheld.withheldExcluded === 'number' && options.withheld.withheldExcluded > 0
         ? { withheld: { ...options.withheld } }

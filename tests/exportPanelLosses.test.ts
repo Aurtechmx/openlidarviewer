@@ -281,6 +281,49 @@ describe('losses that depend on the values of a loaded scan', () => {
     expect(text(root, 'olv-export-notes')).toContain('Name the source gives its coordinate system not written');
   });
 
+  it('lists what a source code typed over the code of the scan changes, and writes the file on the first request', async () => {
+    const crs = { source: 'las-vlr', kind: 'projected', name: 'WGS 84 / UTM zone 12N (EPSG:32612)', epsg: 32612, linearUnit: 'metre', linearUnitToMetres: 1 };
+    const root = await shown(small({ origin: [500000, 4000000, 0] }), { getResolvedSourceCrs: () => crs });
+    pickFormat(root, 'LAS 1.2');
+    pickFormat(root, 'Reproject');
+    const type = (label: string, code: string): void => {
+      const input = root.findByClass('olv-bc-field').find((f) => f.textContent.startsWith(label))!.findByClass('olv-bc-input')[0];
+      input.value = code;
+      input.fire('input');
+    };
+    type('Target EPSG', '32612');
+    expect(text(root, 'olv-loss')).not.toContain('Coordinates computed in the target CRS');
+    type('Override source EPSG', '32611');
+    expect(text(root, 'olv-loss-row')).toContain('Coordinates computed in the target CRS · 3 points');
+    expect(text(root, 'olv-loss-row')).toContain('Source coordinate system replaced by the EPSG code given · whole file');
+    await pressExport(root);
+    expect(rec.downloads, exportStatus(root).textContent).toHaveLength(1);
+    type('Override source EPSG', '32612');
+    expect(text(root, 'olv-loss')).not.toContain('Coordinates computed in the target CRS');
+    expect(text(root, 'olv-loss')).not.toContain('Source coordinate system replaced');
+  });
+
+  it('lists a source code typed in the place of a base code or a named system, and none for a scan that states neither', async () => {
+    const grid = { source: 'las-vlr', kind: 'projected', linearUnit: 'metre', linearUnitToMetres: 1, verticalLinearUnit: 'metre', verticalUnitToMetres: 1 };
+    for (const [crs, listed] of [
+      [{ ...grid, name: 'EPSG:4269', epsg: 4269 }, true], [{ ...grid, name: 'County grid' }, true], [{ ...grid, name: 'Unknown CRS' }, false],
+    ] as const) {
+      const root = await shown(small({ origin: [500000, 4000000, 0] }), { getResolvedSourceCrs: () => crs });
+      pickFormat(root, 'LAS 1.2');
+      pickFormat(root, 'Reproject');
+      const field = (label: string): FakeEl => root.findByClass('olv-bc-field').find((f) => f.textContent.includes(label))!.findByClass('olv-bc-input')[0];
+      const type = (label: string, code: string): void => { const input = field(label); input.value = code; input.fire('input'); };
+      type('Target EPSG', '4326');
+      const REPLACED = 'Source coordinate system replaced by the EPSG code given · whole file';
+      expect(text(root, 'olv-loss-row'), crs.name).not.toContain(REPLACED);
+      type('ource EPSG', '32612');
+      expect(text(root, 'olv-loss-row').includes(REPLACED), crs.name).toBe(listed);
+      await pressExport(root);
+      expect(rec.downloads.length, exportStatus(root).textContent).toBeGreaterThan(0);
+      expect(text(root, 'olv-loss-row').includes('Source coordinate system replaced'), `${crs.name} after the export`).toBe(listed);
+    }
+  });
+
   it('shows no reduced copy row and no loss for a scan that holds its 16-bit RGB and measured intensity', async () => {
     const held = small({
       sourceFormat: 'ply', colors: new Uint8Array(9).fill(9), rgb16: new Uint16Array(9).fill(4000), intensity: Uint16Array.of(1, 2, 3), sourceIntensity: Float64Array.of(0.5, 1.5, 2.5),

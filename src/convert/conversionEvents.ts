@@ -108,14 +108,14 @@ export function notableEntries(report: Pick<ConvertReport, 'log' | 'events'>): L
   return report.log.filter((l) => l.level !== 'info' || translated.has(l.message));
 }
 
-/** "Exported with 2 warnings", or "" when nothing is notable. */
+/** "1 error, 2 warnings and 1 translation", or "" when nothing is notable. */
 export function warningSummary(entries: readonly LogEntry[]): string {
-  const warnings = entries.filter((e) => e.level === 'warn').length;
-  const notes = entries.length - warnings;
-  const parts: string[] = [];
-  if (warnings > 0) parts.push(`${warnings} warning${warnings === 1 ? '' : 's'}`);
-  if (notes > 0) parts.push(`${notes} translation${notes === 1 ? '' : 's'}`);
-  return parts.join(' and ');
+  const levels = [['error', 'error'], ['warn', 'warning'], ['info', 'translation']] as const;
+  const parts = levels.flatMap(([level, word]) => {
+    const n = entries.filter((e) => e.level === level).length;
+    return n > 0 ? [`${n} ${word}${n === 1 ? '' : 's'}`] : [];
+  });
+  return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
 }
 
 /*

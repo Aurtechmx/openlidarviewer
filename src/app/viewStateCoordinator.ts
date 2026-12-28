@@ -28,7 +28,10 @@ import {
 } from '../io/viewState';
 
 import type { StoredView } from './appContext';
-import type { SceneScans } from './sceneFollow';
+import { recordBase, type SessionLayerRecord } from '../io/sessionFrame';
+import type { Viewer } from '../render/Viewer';
+import { drawnFrom, type SceneScans } from './sceneFollow';
+import { openStreamScan } from './sessionViewFrame';
 import type { ViewBookmarksService } from './viewBookmarks';
 import type { RenderingState } from '../ui/Inspector';
 import { labelOverlayCap } from '../render/measure/labelOverlayCap';
@@ -160,8 +163,8 @@ export interface ViewStateCoordinator {
   saveCurrentView(): void;
   /** Push the saved-view names to whichever panel is currently shown. */
   refreshViewsUi(): void;
-  /** Glide the camera to a saved view — and (v7) restore its display state. */
-  applyView(index: number): void;
+  /** Glide the camera to a saved view and (v7) restore its display state. False when nothing moved. */
+  applyView(index: number): boolean;
 }
 
 /** Build the view-state coordinator bound to the live shell services. */
@@ -169,7 +172,7 @@ export function createViewStateCoordinator(
   deps: ViewStateCoordinatorDeps,
 ): ViewStateCoordinator {
   const sunShading = deps.sunShading ?? sunShadingSession;
-  const layerColors = deps.layers ? createViewLayerColors(() => deps.getViewer(), deps.layers, () => deps.onColorModeRestored?.()) : null;
+  const layerColors = deps.layers ? createViewLayerColors(() => deps.getViewer(), deps.layers, () => deps.onColorModeRestored?.(), () => deps.getActiveScanId()) : null;
 
   /** What is clear on screen, and the colour mode of each layer. None with no scan open. */
   function displayNow(clip: ClipBox | null): ViewDisplay | undefined {
@@ -260,6 +263,27 @@ export function createViewStateCoordinator(
 
   /** The scans of a saved view. */
   const scansOf = (v: StoredView): SceneScans => ({ camera: v.scan, clip: v.clipScans ?? (v.scan ? [v.scan] : null) });
+
+  /**
+   * The files of a saved view that are not open, when no open scan is drawn from
+   * the ground origin its numbers are local to: here they are another place. The
+   * view of a closed layer keeps its place beside the layers of its own frame.
+   * With no scan open there are none: the view follows its scan when that opens.
+   */
+  function filesToOpen(v: StoredView): string[] {
+    if (!deps.layers) return [];
+    const viewer = deps.getViewer() as unknown as Pick<Viewer, 'clouds' | 'getCloud' | 'layerProjectOffset' | 'streamingCloud'>;
+    const { identity } = deps.layers, stream = viewer.streamingCloud;
+    const open = [
+      ...viewer.clouds().map((id) => ({ id: identity.recordFor?.(id)?.layerId, at: drawnFrom(viewer, id) })),
+      ...(stream ? [{ id: openStreamScan(stream)?.layerId, at: stream.renderOrigin }] : []),
+    ];
+    if (open.length === 0) return [];
+    const { camera, clip } = scansOf(v);
+    const missing = [camera, ...(v.state?.clip ? clip ?? [] : [])].filter((r): r is SessionLayerRecord => !!r && !open.some(({ id, at }) =>
+      id === r.layerId || (at !== null && [0, r.upAxis === 'y' ? 2 : 1].every((k) => Math.abs(at[k]! - recordBase(r)[k]!) < 1e-6))));
+    return [...new Set(missing.map((r) => `“${r.sourceName}”`))];
+  }
 
   function applyBundle(vs: ViewStateBundle): void {
     const viewer = deps.getViewer();
@@ -398,21 +422,28 @@ export function createViewStateCoordinator(
     },
 
     /** Glide the camera to a saved view — and (v7) restore its display state. */
-    applyView(index: number): void {
+    applyView(index: number): boolean {
       const view = deps.bookmarks.get(index);
-      if (!view) return;
+      if (!view) return false;
+      const files = filesToOpen(view);
+      if (files.length > 0) {
+        const [is, them] = files.length === 1 ? ['is', 'that file'] : ['are', 'those files'];
+        deps.layers!.showToast(`The saved view “${view.name}” was made on ${files.join(' and ')}, which ${is} not open. Open ${them} to go to the view.`);
+        return false;
+      }
       if (!view.state) {
         // A pre-v7 (camera-only) view keeps its exact old behaviour: glide the
         // pose and touch nothing else — not even the FOV, which the richer
         // applyCameraState path would reset to the default.
         onScans(scansOf(view), { camera: view.pose }, () => deps.getViewer().applyCameraPose(view.pose));
-        return;
+        return true;
       }
       // Full restore through the one apply path; the pose rides as the bundle's
       // camera so the orchestrator applies it LAST.
       const { state } = view;
       const vs = { ...state, camera: view.pose };
       onScans(scansOf(view), vs, () => applyBundle(vs));
+      return true;
     },
   };
 }

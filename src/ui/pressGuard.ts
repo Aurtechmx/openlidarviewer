@@ -4,8 +4,11 @@
  * that began in the list is under way and runs the latest one after the click.
  */
 export interface PressGuard {
-  /** Run now, or after the press ends. A later call replaces a held one. */
-  run(rebuild: () => void): void;
+  /**
+   * Run now, or after the press ends. A later call replaces a held one, so a
+   * caller that rebuilds a part passes the whole rebuild as `afterPress`.
+   */
+  run(rebuild: () => void, afterPress?: () => void): void;
   /** Drop a held rebuild; a rebuild the caller ran itself made it stale. */
   cancel(): void;
 }
@@ -47,10 +50,12 @@ export function createPressGuard(target: EventTarget): PressGuard {
     window.addEventListener('click', onClick, true);
   });
   return {
-    run(rebuild) {
-      if (pressed) { held = rebuild; return; }
+    run(rebuild, afterPress = rebuild) {
+      if (pressed) { held = afterPress; return; }
+      // A held rebuild is dropped only for one that covers it.
+      const next = held ? afterPress : rebuild;
       held = null;
-      rebuild();
+      next();
     },
     cancel() { held = null; },
   };

@@ -83,12 +83,12 @@ describe('main.ts wiring', () => {
   const src = readFileSync('src/main.ts', 'utf8');
   it('takes the origin and the lon/lat refusal from the anchor check on the layers the held result read', () => {
     expect(src).toContain('const anchor = terrainExportAnchor(viewer, cloud, terrainRunReads(analysePanel?.currentResult()));');
-    expect(src).toContain("anchor.placed ? (cloud ? terrainExportOrigin(cloud.origin, viewer.layerProjectOffset(scans.activeId ?? '')) : streaming?.renderOrigin) : undefined");
-    expect(src).toContain('lonLatMapContext(cur ?? null, origin ?? null, anchor),');
+    expect(src).toContain("const place = terrainExportPlace(anchor, cloud, streaming, viewer.layerProjectOffset(scans.activeId ?? ''), kmlDeps.scanExtent()?.extent), origin = place.origin;");
+    expect(src).toContain('lonLatMapContext(cur ?? null, origin ?? null, { ...anchor, ...place }),');
   });
   it('leaves recording the layers each run read to the runner, which takes them at the gather', () => {
     expect(src).not.toContain('recordTerrainRunReads(');
-    expect(src).toContain('runCrsRefusal: () => terrainBlockReason(viewer, scans.activeCloud(), crsService)'); // a run reading a scan in another CRS is refused
+    expect(src).toContain('runCrsRefusal: () => terrainBlockReason(viewer, scans.activeCloud(), crsService)'); // a run reading a scan in another CRS than the active scan is refused
     expect(src).toContain('terrainExportAnchor(viewer, scans.activeCloud(), terrainRunReads(analysePanel?.currentResult())).analysedName');
   });
   it('names terrain exports and the sheet title after the scan read', () => {

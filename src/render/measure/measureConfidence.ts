@@ -22,7 +22,7 @@
  */
 
 import type { LayerCompatibility } from '../../model/layerCompatibility';
-import type { MeasurementKind } from './types';
+import type { MeasurementKind, MeasureUnitFrame } from './types';
 
 /**
  * How the mounted layer set relates to the project frame, collapsed to the
@@ -82,6 +82,28 @@ export const UNRESOLVED_SCENE_CONTEXT: MeasureSceneContext = {
   layers: 'single',
   verticalReferenceKnown: false,
 };
+
+/** The facts of a {@link MeasureSceneContext} that belong to the units of a scan, not to the scene. */
+export type MeasureUnitFacts = Required<Pick<MeasureSceneContext, 'verticalReferenceKnown' | 'unitVerified' | 'verticalUnitBorrowed'>>;
+
+/** The unit facts of work picked on the scans with these frames. What one of them lacks, the work lacks. */
+export function unitFactsOf(frames: readonly MeasureUnitFrame[]): MeasureUnitFacts {
+  return {
+    unitVerified: frames.every((f) => f.crsKnown || (f.geographic && f.verticalUnitKnown)),
+    verticalReferenceKnown: frames.every((f) => (f.verticalReference ?? 'unknown') !== 'unknown'),
+    verticalUnitBorrowed: frames.some((f) => f.verticalUnitBorrowed === true),
+  };
+}
+
+/**
+ * The scene facts one measurement is graded against. The open scene proves
+ * nothing about a measurement whose scan is not open, and the unit facts of
+ * one that names its scans are theirs, whichever scan is active.
+ */
+export function sceneFactsFor(s: { readonly scanNotOpen?: boolean; readonly unitFacts?: MeasureUnitFacts }, scene: MeasureSceneContext): MeasureSceneContext {
+  if (s.scanNotOpen) return { ...UNRESOLVED_SCENE_CONTEXT, unitVerified: false };
+  return s.unitFacts ? { ...scene, ...s.unitFacts } : scene;
+}
 
 /** A measurement's context state — verified / approximate / unavailable. */
 export type MeasureConfidence =

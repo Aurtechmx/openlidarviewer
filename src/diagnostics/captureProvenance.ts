@@ -27,8 +27,10 @@
  *   - `setScan` records the scan's signals AND the layer they were read from,
  *     and drops the previous scan's verdict and override so neither leaks
  *     across a load;
- *   - `ownedBy` answers whether the stored scan is a given layer, and `clearIf`
- *     drops the store when that layer goes. Static layers are additive
+ *   - a stream opened beside a loaded scan takes the panel, and the loaded
+ *     scan's entry is kept beside it for the report of that scan;
+ *   - `ownedBy` answers whether an entry is held for a given layer, and `clearIf`
+ *     drops the entry when that layer goes. Static layers are additive
  *     (`app/openScan.ts`) and the newest open becomes the active scan, so the
  *     store can describe a layer that is hidden or no longer in the scene. A
  *     scene-scoped surface asks `ownedBy` before it states the verdict;
@@ -76,35 +78,43 @@ export interface CaptureProvenanceScan {
   readonly signals: ScanSignals;
 }
 
-/** The shared capture-type verdict for the active scan. */
+/**
+ * The shared capture-type verdict for the active scan. The calls that take a
+ * `layerId` answer for the scan shown without it. With it they answer for that
+ * scan (`null`: the stream), and for a loaded scan with no entry beside a
+ * stream they answer nothing.
+ */
 export interface CaptureProvenanceStore {
   /**
-   * Record the scan now loaded, or `null` for none. Resets the shape verdict
-   * and any user override, which describe the scan being replaced.
+   * Record the scan shown, or `null` for none. Resets the shape verdict
+   * and any user override, which describe the scan being replaced. A stream
+   * (`layerId: null`) leaves the entry of the loaded scan in place.
    */
   setScan(scan: CaptureProvenanceScan | null): void;
   /**
-   * Replace the stored scan's signals, read again under a new frame. The shape
+   * Replace the scan's signals, read again under a new frame. The shape
    * verdict and the user's pick stay. Does nothing when no scan is stored.
    */
-  setSignals(signals: ScanSignals): void;
+  setSignals(signals: ScanSignals, layerId?: string | null): void;
   /**
-   * Whether the stored scan is `layerId` (`null` for the streaming source).
+   * Whether an entry is held for `layerId` (`null` for the streaming source).
    * False whenever no scan is stored, so an empty store owns nothing.
    */
   ownedBy(layerId: string | null): boolean;
-  /** Drop the scan, the verdict and the override when `layerId` owns them. */
+  /** Drop the scan, the verdict and the override of `layerId`. */
   clearIf(layerId: string): void;
+  /** The stream has closed: the entry held beside it is shown again when it is that of `layerId`, the active loaded scan. */
+  streamClosed(layerId: string | null): void;
   /** Record the shape router's latest verdict for the active scan. */
-  setVerdict(verdict: SpaceKind | null): void;
+  setVerdict(verdict: SpaceKind | null, layerId?: string | null): void;
   /** The shape router's latest verdict for the active scan. */
-  verdict(): SpaceKind | null;
-  /** Record the user's capture-type pick, or `null` to return to the classifier. */
+  verdict(layerId?: string | null): SpaceKind | null;
+  /** Record the user's capture-type pick for the scan shown, or `null` to return to the classifier. */
   setOverride(type: CaptureType | null): void;
   /** The user's capture-type pick, or `null` when the classifier decides. */
   override(): CaptureType | null;
   /** The verdict every surface states, or `null` when no scan is loaded. */
-  fingerprint(): ProvenanceFingerprint | null;
+  fingerprint(layerId?: string | null): ProvenanceFingerprint | null;
   /**
    * Run `fn` with each new verdict, replacing any previous listener. One slot:
    * the Inspector is the only surface that has to be pushed to, because the
@@ -121,24 +131,40 @@ function key(f: ProvenanceFingerprint | null): string {
   return `${f.captureType}|${f.confidence}|${f.label}|${f.signals.join(' ')}`;
 }
 
+/** What the store holds for one scan. */
+interface Entry {
+  scan: CaptureProvenanceScan | null;
+  verdict: SpaceKind | null;
+  override: CaptureType | null;
+}
+
+const entryOf = (scan: CaptureProvenanceScan | null): Entry => ({ scan, verdict: null, override: null });
+
 /** An isolated store. The application uses the shared {@link captureProvenance}. */
 export function createCaptureProvenance(): CaptureProvenanceStore {
-  let scan: CaptureProvenanceScan | null = null;
-  let verdict: SpaceKind | null = null;
-  let override: CaptureType | null = null;
+  let shown = entryOf(null);
+  // The loaded scan's entry while a stream opened beside it is shown.
+  let kept: Entry | null = null;
   let listener: ((f: ProvenanceFingerprint | null) => void) | null = null;
   let lastKey = '';
 
-  function fingerprint(): ProvenanceFingerprint | null {
-    if (override) return fingerprintFor(override);
-    if (!scan) return null;
-    return classify({ ...scan.signals, isNonTerrain: isNonTerrainVerdict(verdict) });
+  /** The entry that answers for `layerId`; the one shown when none is named. */
+  function entry(layerId?: string | null): Entry | null {
+    if (layerId == null) return shown;
+    if (kept?.scan?.layerId === layerId) return kept;
+    return shown.scan?.layerId === null ? null : shown;
+  }
+
+  function fingerprint(layerId?: string | null): ProvenanceFingerprint | null {
+    const e = entry(layerId);
+    if (e?.override) return fingerprintFor(e.override);
+    if (!e?.scan) return null;
+    return classify({ ...e.scan.signals, isNonTerrain: isNonTerrainVerdict(e.verdict) });
   }
 
   function clearAll(): void {
-    scan = null;
-    verdict = null;
-    override = null;
+    shown = entryOf(null);
+    kept = null;
     // Unconditional, unlike the mutators: closing a scan restores the panel's
     // placeholder even when the store was already empty, and resetting
     // `lastKey` lets the next scan notify from a clean slate.
@@ -156,30 +182,40 @@ export function createCaptureProvenance(): CaptureProvenanceStore {
 
   return {
     setScan(next) {
-      scan = next;
-      verdict = null;
-      override = null;
+      if (next?.layerId !== null) kept = null;
+      else if (shown.scan && shown.scan.layerId !== null) kept = shown;
+      shown = entryOf(next);
       notify();
     },
-    setSignals(signals) {
-      if (scan === null) return;
-      scan = { layerId: scan.layerId, signals };
+    setSignals(signals, layerId) {
+      const e = entry(layerId);
+      if (!e?.scan) return;
+      e.scan = { layerId: e.scan.layerId, signals };
       notify();
     },
-    ownedBy: (layerId) => scan !== null && scan.layerId === layerId,
+    ownedBy: (layerId) => [shown, kept].some((e) => !!e?.scan && e.scan.layerId === layerId),
     clearIf(layerId) {
-      if (scan !== null && scan.layerId === layerId) clearAll();
+      if (kept?.scan?.layerId === layerId) kept = null;
+      else if (shown.scan?.layerId === layerId) clearAll();
     },
-    setVerdict(next) {
-      verdict = next;
+    streamClosed(layerId) {
+      const beside = kept;
+      kept = null;
+      if (!beside || beside.scan?.layerId !== layerId) return;
+      shown = beside;
       notify();
     },
-    verdict: () => verdict,
+    setVerdict(next, layerId) {
+      const e = entry(layerId);
+      if (e) e.verdict = next;
+      notify();
+    },
+    verdict: (layerId) => entry(layerId)?.verdict ?? null,
     setOverride(type) {
-      override = type;
+      shown.override = type;
       notify();
     },
-    override: () => override,
+    override: () => shown.override,
     fingerprint,
     onChange(fn) {
       listener = fn;

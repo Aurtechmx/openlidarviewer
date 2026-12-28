@@ -54,8 +54,11 @@ describe('terrain run with no gatherable scan', () => {
   it('keeps the frame reason when several scans are shown and unlocked', () => {
     expect(statusFor(['a', 'b'], false)).toEqual([UNPROVEN_FRAME_REASON]);
   });
-  it('says nothing of hidden layers while a stream is open', () => {
-    expect(statusFor(['b'], true, () => false, true)).toEqual(['Load a scan first, then run terrain analysis.']);
+  it('names the state of a loaded scan beside a stream as it does with that scan alone', () => {
+    expect(statusFor(['b'], true, () => false, true)).toEqual(['The open scan is hidden and locked out of picking. Show and unlock it in Data, then run terrain analysis.']);
+  });
+  it('says nothing of hidden layers while a stream is open alone', () => {
+    expect(statusFor([], false, () => true, true)).toEqual(['Load a scan first, then run terrain analysis.']);
   });
   it('still asks for a scan when none is open', () => {
     expect(statusFor([], false)).toEqual(['Load a scan first, then run terrain analysis.']);

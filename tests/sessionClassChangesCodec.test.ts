@@ -233,6 +233,14 @@ describe('matching class data to the open scan', () => {
   it('refuses the same counts over different loaded points', () => {
     expect(classChangeMismatch(e, { ...live, basis: { ...e.basis, pointsCheck: 'bbbbbbbbbbbbbbbb' } })).toMatch(/loaded points differ/);
   });
+  it('accepts other positions of the same records only for a full load of the same file with a row at zero below its origin', () => {
+    const full = { ...e, basis: { ...e.basis, sampled: false, stride: 1, decoded: 3, declared: 3 } };
+    const open = { ...live, basis: { ...full.basis, pointsCheck: 'bbbbbbbbbbbbbbbb' }, zeroBelowOrigin: true };
+    expect(classChangeMismatch(full, open)).toBeNull();
+    expect(classChangeMismatch(full, { ...open, zeroBelowOrigin: false })).toMatch(/loaded points differ/);
+    expect(classChangeMismatch(full, { ...open, sha256: null, confirmed: true })).toMatch(/loaded points differ/);
+    expect(classChangeMismatch(e, { ...open, basis: { ...e.basis, pointsCheck: 'bbbbbbbbbbbbbbbb' } })).toMatch(/loaded points differ/);
+  });
   it('refuses hand-edited file classes on a scan that has no classes', () => {
     expect(classChangeMismatch(e, { ...live, hasClasses: false })).toMatch(/no classes/);
   });

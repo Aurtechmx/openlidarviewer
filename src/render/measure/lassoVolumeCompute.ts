@@ -414,9 +414,12 @@ export interface LassoVolumeComputeInput {
  * Why a lasso found fewer than three points: a filter or the clip box hid
  * them, only Withheld or noise points were inside, the visible-surface basis
  * left the rest out as hidden behind nearer surfaces, the points inside are
- * on a locked layer, or there were simply too few. The toast for each is `lassoEmptyReasonText` (LassoVolumeTool.ts).
+ * on a locked layer, or there were simply too few. `lassoShortfall`
+ * (integrableClouds.ts) adds two for layers in different frames: none was read
+ * (`no-shared-frame`), or a shown one was not (`left-out`). The toast for each
+ * is `lassoEmptyReasonText` (LassoVolumeTool.ts).
  */
-export type LassoEmptyReason = 'hidden' | 'withheld-or-noise' | 'occluded' | 'locked' | 'too-few';
+export type LassoEmptyReason = 'hidden' | 'withheld-or-noise' | 'occluded' | 'locked' | 'no-shared-frame' | 'left-out' | 'too-few';
 
 /** What the occlusion decision did, for the caller to state alongside the figure. */
 export interface LassoSelectionBasisReport {

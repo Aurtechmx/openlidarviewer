@@ -10,6 +10,9 @@
 //    no word, while Measure or another tool was active.
 //  - A Workflow look applied to a streamed scan leaving Custom lit, or the old
 //    Colour chip lit on the streaming panel.
+//  - The recovery journal waiting for the whole time a file opens, so the work
+//    placed while a large LAS or LAZ is indexed is in no stored entry.
+//  - An offer of saved work left on screen for a file that was removed.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -34,8 +37,32 @@ describe('closing the scan', () => {
     }
   });
 
+  it('says that a lasso result that waits for Save goes with the scan, before the tools are cleared', () => {
+    const reset = body('resetToEmptyState');
+    const said = reset.indexOf('if (lassoArming.clearPending()) showLassoToast(clearedLasso());');
+    expect(said).toBeGreaterThan(-1);
+    expect(reset.indexOf('retireSceneState();')).toBeGreaterThan(said);
+  });
+
   it('counts an annotation card with unsaved changes as work the close would lose', () => {
     expect(body('discardableWork')).toContain('draft: viewerReady && viewer.annotate.hasUnsavedEdit');
+  });
+});
+
+describe('the recovery journal', () => {
+  it('waits for an open file only while the scene is not whole, and stores a session without the preview', () => {
+    const start = main.indexOf('recovery = m.startRecovery({');
+    expect(start).toBeGreaterThan(-1);
+    const binding = main.slice(start, main.indexOf('}, () => {});', start));
+    expect(binding).toContain('isLoading: () => loading && !sceneIsWhole(),');
+    expect(binding).toContain('.serializeForRecovery({');
+  });
+
+  it('is told that a layer was removed, and whether a scan is still open, once the scene is as it stays', () => {
+    const remove = body('removeCloud');
+    const told = remove.indexOf('recovery?.onSourceRemoved(viewer.clouds().length > 0 || viewer.hasStreamingCloud);');
+    expect(told).toBeGreaterThan(-1);
+    for (const step of ['viewer.removeCloud(id);', 'activateLayer(next)', 'resetToEmptyState();', 'refreshStreamSurfaces(']) expect(remove.lastIndexOf(step)).toBeLessThan(told);
   });
 });
 

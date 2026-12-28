@@ -24,7 +24,8 @@
  * -Infinity — and subtracting that origin would turn every surviving point into
  * NaN. Filtering first means the origin is derived only from points that are
  * actually going to be drawn, which is also the only origin that honestly
- * describes the cloud the viewer ends up holding.
+ * describes the cloud the viewer ends up holding. Rows 0 0 0 beside points far
+ * from zero are drawn and do not set it ({@link originPastZero}).
  *
  * Scope: the FILE-LOADING path only. Streaming (COPC / EPT) node buffers are
  * accounted per node and must not silently lose points here; `voxelDownsample`
@@ -33,6 +34,7 @@
  * Pure — no DOM, no three.js — so it runs inside the parse worker.
  */
 
+import { PRECISION_GRADE_THRESHOLDS_M } from '../geo/inMemoryPrecision';
 import type { CloudMetadata } from '../model/PointCloud';
 import { computeOrigin, recenter } from './coordinateBridge';
 import { LoadError } from './loadErrors';
@@ -157,7 +159,7 @@ export interface SanitizeOptions {
 export interface SanitizedCloud<A extends CloudAttributes> {
   /** Interleaved xyz in local coordinates, survivors only. */
   positions: Float32Array;
-  /** The floored-min origin of the SURVIVING points. */
+  /** The floored-min origin of the SURVIVING points, or {@link originPastZero} on an axis whose minimum is zero. */
   origin: [number, number, number];
   /** The same attributes, filtered by the same index set. */
   attributes: A;
@@ -308,6 +310,37 @@ function compactValidRecords<C extends Coordinates, A extends CloudAttributes>(
 }
 
 /**
+ * The distance from zero at which the step of a Float32, 2^(e - 23) from 2^e on,
+ * is coarser than {@link PRECISION_GRADE_THRESHOLDS_M}.fine: 16,384.
+ */
+const FAR_OUT = 2 ** (Math.floor(Math.log2(PRECISION_GRADE_THRESHOLDS_M.fine)) + 24);
+
+/**
+ * The origin of an axis whose lowest coordinate is exactly zero, or undefined
+ * to keep zero. Rows 0 0 0 beside points at projected coordinates make zero the
+ * lowest, and about it Float32 holds those points with a coarse step. When most
+ * points lie {@link FAR_OUT} or further, the rows 0 0 0 left aside, the origin is
+ * the lowest of them, floored: the same wherever the rows stand and however many
+ * there are. It is rounded to a Float32, so a zero is held as exactly zero.
+ * `lasDataOrigin.ts` has the same limit for a header minimum of zero.
+ */
+function originPastZero(coords: Float64Array, axis: number): number | undefined {
+  let lowest = Infinity;
+  let far = 0;
+  let near = 0;
+  for (let i = 0; i < coords.length; i += 3) {
+    const v = coords[i + axis];
+    if (v >= FAR_OUT) {
+      far++;
+      if (v < lowest) lowest = v;
+    } else if (coords[i] !== 0 || coords[i + 1] !== 0 || coords[i + 2] !== 0) {
+      near++;
+    }
+  }
+  return far > near ? Math.fround(Math.floor(lowest)) : undefined;
+}
+
+/**
  * Exclude unplaceable points from a cloud staged in global (float64)
  * coordinates, then recentre the survivors about their own floored-min origin.
  *
@@ -342,6 +375,7 @@ export function sanitizeAndRecenter<A extends CloudAttributes>(
     if (valid.coords[i + 2] < min[2]) min[2] = valid.coords[i + 2];
   }
   const origin = computeOrigin(min);
+  for (let a = 0; a < 3; a++) if (min[a] === 0) origin[a] = originPastZero(valid.coords, a) ?? origin[a];
 
   const total = global.length / 3;
   return {

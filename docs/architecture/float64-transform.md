@@ -48,7 +48,7 @@ Source-frame consumers read `sourceOrigin`. The other classes:
 | Picking (`nearestPointAlongRay`) | project | the ray is transformed into the layer's source frame, picked, and the hit transformed back; the points are not moved |
 | Terrain gather, lasso, profiles, volumes | project | combined estimators iterate per layer and add the layer's translation when writing into the shared grid or accumulator |
 | Camera framing / orbit clamp (`_visibleBoundingBox`) | project | each layer's cached bounds are translated by its transform before merging |
-| Measurement datum (`_refreshMeasureDatum`) | project | unanimity over `sourceOrigin + transform` |
+| Measurement datum (`_refreshMeasureDatum`) | project | unanimity over `sourceOrigin - sourceToProject` of the open layers and the `renderOrigin` of a stream; layers read from different file origins count only when each is `verified` |
 | `exportGeoContext` (measurements, inspect context, session rebase) | source | reads `sourceOrigin`; measurement geometry is captured in layer-local coordinates, which are source-local |
 | crsCoordinator inspector descriptor | source | the descriptor carries `sourceOrigin` |
 | Sessions | source | geometry is stored layer-local plus origin, and the recorded origin is `sourceOrigin` (equal to the old value, so old sessions stay valid) |

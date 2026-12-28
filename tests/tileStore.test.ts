@@ -18,6 +18,7 @@ import {
   buildTileStore,
   parseHierarchy,
   parseTileManifest,
+  TILE_STORE_SCHEMA_VERSION,
   TileStoreReader,
 } from '../src/io/heavy/tileStore';
 
@@ -124,8 +125,23 @@ describe('tile store', () => {
     expect(bad).toBe(0);
   });
 
+  it('keeps which marks hold and what to say of the header, and refuses either when damaged', async () => {
+    const { index, schema, origin } = await buildIndex(500);
+    const told = buildTileStore(index, { ...schema, marks: 13 }, origin, { declaredPointCount: 500, complete: true, loadWarning: 'a warning' });
+    const back = parseTileManifest(JSON.parse(told.manifestJson));
+    expect([back.schema.marks, back.loadWarning]).toEqual([13, 'a warning']);
+    expect(parseTileManifest(validManifest()).loadWarning).toBeUndefined();
+    for (const marks of [16, -1, 0.5, '1', undefined]) {
+      expect(() => parseTileManifest({ ...validManifest(), schema: { hasGps: true, hasRgb: true, marks } })).toThrow(/schema\.marks/);
+    }
+    expect(() => parseTileManifest({ ...validManifest(), loadWarning: 5 })).toThrow(/loadWarning/);
+  });
+
   it('fails closed on a corrupt manifest or hierarchy', () => {
-    expect(() => parseTileManifest({ schemaVersion: 1, recordBytes: 30 })).toThrow();
+    // Version 2 records have no classification flags and no marks, at the same length.
+    for (const schemaVersion of [1, 2]) {
+      expect(() => parseTileManifest({ ...validManifest(), schemaVersion })).toThrow(/schema version/);
+    }
     expect(() => parseTileManifest({ ...validManifest(), recordBytes: 19 })).toThrow(/does not match/);
     const { origin: _dropped, ...noOrigin } = validManifest() as { origin: unknown };
     expect(() => parseTileManifest(noOrigin)).toThrow(/origin/);
@@ -211,10 +227,10 @@ describe('tile store', () => {
 
 function validManifest(): Record<string, unknown> {
   return {
-    schemaVersion: 2,
+    schemaVersion: TILE_STORE_SCHEMA_VERSION,
     pointCount: 10,
     recordBytes: 30,
-    schema: { hasGps: true, hasRgb: true },
+    schema: { hasGps: true, hasRgb: true, marks: 0 },
     origin: [0, 0, 0],
     bounds: { min: [0, 0, 0], max: [1, 1, 1] },
     root: { min: [0, 0, 0], size: 1 },

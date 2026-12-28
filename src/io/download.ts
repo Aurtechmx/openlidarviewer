@@ -19,8 +19,9 @@ import { ownedExactBuffer } from './range/boundedRead';
 export const DOWNLOAD_URL_LIFETIME_MS = 60_000;
 import { safeEntryName } from '../export/safeText';
 import { spreadsheetCsvBlob } from './spreadsheetCsv';
-import { inAppDownloadNotice, IN_APP_DOWNLOAD_NOTICE } from '../app/inAppBrowser';
+import { inAppDownloadNotice } from '../app/inAppBrowser';
 import { appToast } from '../ui/panelChrome';
+import { WAIT_CLASS } from '../ui/transientLane';
 
 export { spreadsheetCsvBlob } from './spreadsheetCsv';
 
@@ -28,9 +29,15 @@ export { spreadsheetCsvBlob } from './spreadsheetCsv';
 const noteInAppDownload = inAppDownloadNotice(
   () => (typeof navigator === 'undefined' ? '' : navigator.userAgent ?? ''),
   (message) => appToast().show(message),
-  () =>
-    typeof document !== 'undefined' &&
-    (document.querySelector('.olv-lasso-toast-msg')?.textContent ?? '') === IN_APP_DOWNLOAD_NOTICE,
+  () => {
+    const toast = globalThis.document?.querySelector?.('.olv-lasso-toast');
+    const waiting = !!toast?.classList.contains(WAIT_CLASS);
+    return toast ? {
+      text: toast.querySelector('.olv-lasso-toast-msg')?.textContent ?? '',
+      visible: toast.classList.contains('olv-visible') && !waiting,
+      waiting,
+    } : null;
+  },
 );
 
 /** Trigger a browser download of `blob` as `filename`, deferring the URL revoke. */

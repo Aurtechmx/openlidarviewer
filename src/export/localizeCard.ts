@@ -17,7 +17,7 @@ import type { ScanReportData, ScanReportRow } from './ScanReportRenderer';
 const ENGLISH = STUDIO_CARD_TEXT.en;
 
 /** Rows whose values are names or encodings, never reformatted as numbers. */
-const VERBATIM_ROWS = new Set(['CRS', 'Capture', 'Class filter', 'Encoding', 'Mode', 'Palette', 'Overlay']);
+const VERBATIM_ROWS = new Set(['Also shown', 'CRS', 'Capture', 'Class filter', 'Encoding', 'Mode', 'Palette', 'Overlay']);
 
 
 /** A matcher for an English template: `{name}` parts become captures. */
@@ -76,6 +76,7 @@ function captureType(cat: CardCatalog, text: string): string {
 function value(cat: CardCatalog, rowLabel: string, text: string): string {
   // A CRS is a name; only the app's own placeholders are words.
   if (rowLabel === 'CRS') return /^Unknown( CRS)?$/.test(text) ? exact(cat, text) ?? text : text;
+  if (rowLabel === 'Also shown') return text;
   const hit = exact(cat, text);
   if (hit !== null) return hit;
   let m = match('displaySample', text);

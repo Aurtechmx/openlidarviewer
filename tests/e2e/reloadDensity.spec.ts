@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Page } from '@playwright/test';
 import { openReducedLas } from './reducedLas';
 
 /**
@@ -6,6 +6,16 @@ import { openReducedLas } from './reducedLas';
  * at a raised budget. Layer Health reports the new resident count, and a
  * measurement placed before the reload is still there after it.
  */
+
+/**
+ * The file runs in a browser of its own. After it a software renderer needs
+ * about half a minute to clear its queue, and a page opened in the same browser
+ * gets no frames until then. A worker fixture that no other file has gives the
+ * file its own worker, and the browser closes with it.
+ */
+const test = base.extend<object, { ownBrowser: void }>({
+  ownBrowser: [async ({}, use) => { await use(); }, { scope: 'worker', auto: true }],
+});
 
 /** The Loading row's value, e.g. "display sample: 2,000,000 of 2,400,000 declared points resident". */
 async function loadingRow(page: Page): Promise<string> {

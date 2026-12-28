@@ -11,15 +11,26 @@
  * moved by hand, until it is put on another place or another layer is made
  * active. A clip box that is resized stays on its scan while that scan is open;
  * one drawn, adopted or fitted is on the current scan. The scan and its origin
- * are kept, also while the scan is closed. When the scan is drawn from another
+ * are kept, also while the scan is closed, so a session names the scan the
+ * camera and the clip box were left on. When the scan is drawn from another
  * origin, or its file opens again, the camera and the clip box are moved by the
  * difference. Another scan that moves leaves them where they are. On several
  * scans they move when all of those move alike; else they stay, and a message
  * says so for the clip box.
+ *
+ * A clip box whose scan left while a scan of another frame stays would cut that
+ * one at a wrong place, so {@link SceneFollow.release} takes it out of the scene
+ * and holds it. It is put back when its file opens again. So is one on the
+ * preview of a large file that ends with nothing else open. A box set while no
+ * scan is open, or by a view of a session that waits for its scan, leaves the
+ * scene with that session; any other box on an open scan stays then
+ * ({@link SceneFollow.keep}).
  */
 import type { Viewer } from '../render/Viewer';
 import type { BoxBounds } from '../render/measure/geometry';
-import { recordBase, type SessionLayerRecord } from '../io/sessionFrame';
+import { recordBase, shiftClip, type SessionLayerRecord } from '../io/sessionFrame';
+import type { ClipBox } from '../render/clip/clipBox';
+import { heldSessionClip, holdSessionClip, pendingSessionWaits } from './pendingSessionRestore';
 import { openLayerRecord, openStreamScan, sameSource } from './sessionViewFrame';
 
 type Vec3 = readonly [number, number, number];
@@ -40,20 +51,37 @@ interface Held {
   on: readonly Scan[];
 }
 
+/** A scan that closed: the origin it was last drawn from, and its record placed there, null when it has no proven identity. */
+export interface ClosedScan {
+  readonly at: Vec3;
+  readonly record: SessionLayerRecord | null;
+}
+
 /**
  * The scans the camera and the clip box are on. Null for a layer with no proven
  * identity; absent when that scan is not open, has no record, or none is known.
+ * `closed` has the scan of a clip box, or of a camera that was put on it, when
+ * all scans it is on are closed.
  */
 export interface SceneScans {
   readonly camera?: SessionLayerRecord | null;
   readonly clip?: readonly SessionLayerRecord[] | null;
+  readonly closed?: { readonly camera?: ClosedScan; readonly clip?: ClosedScan };
 }
 
 export interface SceneFollowDeps {
   readonly identity: Parameters<typeof openLayerRecord>[1];
   readonly activeId: () => string | null;
-  /** The clip box as its panel holds it, which keeps the bounds while the clip is off. `placed` counts the boxes set anew; a resize is none. */
-  readonly clipPanel?: { readonly box: BoxBounds; readonly placed: number; moveBy(d: Vec3): void };
+  /**
+   * The clip box as its panel holds it, which keeps the bounds while the clip is
+   * off. `placed` counts the boxes set anew; a resize is none. `turnedOff` is a
+   * box the user set, while the clip is off. `release` forgets the box and fits
+   * a new one, and `setState` shows one that is in the viewer.
+   */
+  readonly clipPanel?: {
+    readonly box: BoxBounds; readonly placed: number; moveBy(d: Vec3): void;
+    readonly turnedOff?: ClipBox | null; release?(): void; setState?(clip: ClipBox): void;
+  };
   /** Says that a clip box with corners on several scans did not move with one of them. */
   readonly showToast?: (message: string) => void;
 }
@@ -79,14 +107,32 @@ export interface SceneFollow {
    * among them the camera is on the current one.
    */
   aim(viewer: Viewer, set: () => void, ids: readonly string[]): void;
-  /** The scans the camera and the clip box are on. */
+  /** The scans the camera and the clip box are on, open or closed. */
   scans(viewer: Viewer): SceneScans;
+  /**
+   * Take a clip box the user set out of the scene when no scan it is on is open,
+   * and hold it for its file. Returns what to tell the user, or null when the
+   * box stays or there is none. With no scan open, one of a session that waits is not held.
+   */
+  release(viewer: Viewer): string | null;
+  /**
+   * Called before the work of a waiting session is cleared from the scene.
+   * Returns what puts the clip box back after that, or null when there is none
+   * on an open scan or it is of that session.
+   */
+  keep(viewer: Viewer): (() => void) | null;
   /** Every scan is closed: the camera and the clip box are on none. */
   forget(): void;
 }
 
 const minus = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const alike = (a: readonly number[], b: readonly number[]): boolean => a.every((c, k) => Math.abs(c - b[k]!) < 1e-6);
+
+/** The record of a scan, placed at the scene origin it is drawn from. */
+const placedAt = (r: SessionLayerRecord, at: Vec3): SessionLayerRecord => ({ ...r, sourceToProject: minus(r.sourceOrigin, at) });
+
+/** The origin of a scan that is not known. */
+const NOWHERE: Vec3 = [0, 0, 0];
 
 /** The scene origin an open layer is drawn from, or null when it is not open. */
 export function drawnFrom(viewer: Pick<Viewer, 'getCloud' | 'layerProjectOffset'>, id: string): Vec3 | null {
@@ -114,12 +160,18 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
   let current: Scan | null = null;
   /** The camera was put on the scan it is on, so moving it by hand leaves it there. */
   let held = false;
+  /** The scan of the camera was given with it, and not taken to be the current one. */
+  let aimed = false;
   /** `Viewer.cameraPlaced` when last read. */
   let placed = 0;
   /** `clipPanel.placed` when last read. */
   let boxPlaced = 0;
+  /** The clip box was set while no scan was open, or by a view of a session that waits for its scan. */
+  let onNone = false;
   /** The open scans met with their record. A file that opens again is a scan not met yet. */
   let met = new Set<string>();
+  /** The scans that were open at the last call. */
+  let wasOpen = new Set<string>();
 
   const openScans = (viewer: Viewer): { readonly scans: Scan[]; readonly now: Scan | null } => {
     const scans: Scan[] = [];
@@ -150,10 +202,34 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
   };
 
   /** A scan that is not known, so that nothing on it is moved. */
-  const unknown = (id: string): Scan => ({ id: `closed ${id}`, at: [0, 0, 0], record: null });
+  const unknown = (id: string): Scan => ({ id: `closed ${id}`, at: NOWHERE, record: null });
+
+  /** The box the user set, on or off. */
+  const ownBox = (viewer: Viewer): ClipBox | null => viewer.getClip() ?? clipPanel?.turnedOff ?? null;
+
+  /** Put `box` in the scene, on the scans `on`. */
+  const show = (viewer: Viewer, box: ClipBox, on: readonly Scan[]): void => {
+    viewer.setClip(box);
+    clipPanel?.setState?.(box);
+    clip.on = on;
+    clip.seen = clip.read(viewer);
+    boxPlaced = clipPanel?.placed ?? 0;
+    onNone = false;
+  };
+
+  /** Put a held box in the scene when its file has opened, unless another box is set. */
+  const putBack = (viewer: Viewer, scans: readonly Scan[]): void => {
+    const kept = heldSessionClip();
+    if (!(kept?.fromScene || kept?.onOpen) || ownBox(viewer)) return;
+    const scan = scans.find((s) => s.record && !met.has(s.id) && (s.record.layerId === kept.on.layerId || sameSource(s.record, kept.on)));
+    if (!scan) return;
+    holdSessionClip(null);
+    show(viewer, shiftClip(kept.clip, minus(recordBase(kept.on), scan.at)), [scan]);
+  };
 
   const follow = (viewer: Viewer, on: { readonly camera?: readonly Scan[]; readonly clip?: readonly Scan[] } = {}): void => {
     const { scans, now } = openScans(viewer);
+    putBack(viewer, scans);
     const setOn = current ?? now;
     if (viewer.cameraPlaced !== placed) held = false;
     const boxAnew = !!clipPanel && clipPanel.placed !== boxPlaced;
@@ -161,9 +237,13 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
     for (const [h, given] of [[camera, on.camera], [clip, on.clip]] as const) {
       const value = h.read(viewer);
       if (!value) { h.seen = null; h.on = []; continue; }
-      const stays = (h === camera ? held : resized) && h.on.some((was) => continued(was, scans) !== undefined);
+      // A scan that closed since the last call was still open when the camera or the box was moved by hand.
+      const stays = (h === camera ? held : resized) && h.on.some((was) => wasOpen.has(was.id) || continued(was, scans) !== undefined);
+      const anew = !given?.length && (h.on.length === 0 || !h.seen || (h === clip && boxAnew) || (!stays && !alike(value, h.seen)));
       if (given?.length) h.on = given;
-      else if (h.on.length === 0 || !h.seen || (h === clip && boxAnew) || (!stays && !alike(value, h.seen))) h.on = setOn ? [setOn] : [];
+      else if (anew) h.on = setOn ? [setOn] : [];
+      if (h === camera && (given?.length || anew)) aimed = !anew;
+      if (h === clip && (given?.length || boxAnew || !h.seen || !alike(value, h.seen))) onNone = scans.length + wasOpen.size === 0 && ownBox(viewer) !== null;
       h.seen = value;
       const moves: Vec3[] = [];
       const moved: string[] = [];
@@ -193,6 +273,7 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
     boxPlaced = clipPanel?.placed ?? 0;
     current = now;
     met = new Set(scans.filter((s) => s.record).map((s) => s.id));
+    wasOpen = new Set(scans.map((s) => s.id));
     for (const s of scans) if (s.record) known.set(s.record.layerId, s);
   };
 
@@ -205,6 +286,8 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
         ...('camera' in on ? { camera: given(on.camera ? [on.camera] : []) } : {}),
         ...('clip' in on ? { clip: given(on.clip ?? []) } : {}),
       });
+      // A view that names no scan is of the session that waits: the views of an open scan name it.
+      if ('clip' in on && !on.clip?.length && pendingSessionWaits()) onNone = ownBox(viewer) !== null;
     },
     place(viewer, set, layerIds) {
       follow(viewer);
@@ -231,19 +314,48 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
       const [cam] = open(camera);
       const box = open(clip);
       const records = box.flatMap((s) => s.record ?? []);
+      const closed = (h: Held): ClosedScan | undefined => {
+        const was = open(h).length > 0 ? undefined : h.on.find((s) => s.at !== NOWHERE);
+        return was && { at: was.at, record: was.record && placedAt(was.record, was.at) };
+      };
+      const [cameraWas, clipWas] = [aimed ? closed(camera) : undefined, closed(clip)];
       return {
         ...(cam && (cam.record || cam.id !== streamId) ? { camera: cam.record } : {}),
         ...(records.length > 0 ? { clip: records } : box.some((s) => s.id !== streamId) ? { clip: null } : {}),
+        ...(cameraWas || clipWas ? { closed: { ...(cameraWas ? { camera: cameraWas } : {}), ...(clipWas ? { clip: clipWas } : {}) } } : {}),
       };
+    },
+    release(viewer) {
+      follow(viewer);
+      const box = ownBox(viewer), [was] = clip.on, { scans } = openScans(viewer);
+      if (!box || !was || (onNone && scans.length === 0) || clip.on.some((s) => continued(s, scans) !== undefined)) return null;
+      const { record, at } = was, before = heldSessionClip();
+      if (record) holdSessionClip({ clip: box, on: placedAt(record, at), fromScene: true });
+      viewer.setClip(null);
+      clipPanel?.release?.();
+      clip.on = [];
+      return record ? keptBox(record.sourceName, before?.on.sourceName) : CLEARED_BOX;
+    },
+    keep(viewer) {
+      follow(viewer);
+      const { on } = clip, { scans } = openScans(viewer);
+      const box = onNone || !on.some((s) => continued(s, scans)) ? null : ownBox(viewer);
+      return box && (() => show(viewer, box, on));
     },
     forget() {
       current = null;
-      held = false;
+      held = onNone = false;
       camera.on = clip.on = [];
       known.clear();
     },
   };
 }
+
+/** Said when the clip box of `name` was taken out of the scene and is held for that file, in the place of one held for `before`. */
+const keptBox = (name: string, before?: string): string =>
+  `The clip box on “${name}” is kept${!before ? '' : before === name ? ' in place of an earlier one' : ` in place of the one on “${before}”`}. It comes back when the file opens again, unless another box is set.`;
+/** Said when it was on a scan with no proven identity, so no record can hold it. */
+const CLEARED_BOX = 'The clip box was on a scan that is not open, so it was cleared. Draw it again.';
 
 /** Said when a clip box stays because only some of the scans its corners are on moved. */
 export function splitBoxNotice(names: readonly string[]): string {

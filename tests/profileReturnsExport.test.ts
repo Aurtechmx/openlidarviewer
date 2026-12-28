@@ -92,7 +92,8 @@ function rig(opts: { name?: string; nodes?: ProfileSeamResidentNode[]; points?: 
 
   const read = (during?: () => void) => {
     const before = beginReturnsSection(ports, 'p1');
-    const raw = seam.section({ a: [0, 0, 0], b: [10, 0, 0], corridorWidth: 1 })!;
+    const [a, b] = state.measurements[0]!.points as [number, number, number][];
+    const raw = seam.section({ a: a!, b: b!, corridorWidth: 1 })!;
     during?.();
     const section = sectionOnDatum(raw, state.datum);
     const plotOf = (rawFilter?: Parameters<typeof prepareWorkbenchSection>[0]['rawFilter'], indices?: Uint32Array) =>
@@ -169,6 +170,27 @@ describe('profile returns export: the files', () => {
     expect(receipt.record.provenance).toMatchObject({ software: 'OpenLiDARViewer', sourceSha256: 'ab'.repeat(32), crs: 'EPSG:26913 x' });
     expect(receipt.record.streamedPoints).toBeNull();
     expect(saved!.message).toContain('10 returns');
+  });
+
+  it('saves the file coordinates of a placed scan left open alone', async () => {
+    // Read from (501000, 4500000, 250) and drawn in the frame of a removed scan at (500000, 4500000, 100).
+    const placement = { sourceOrigin: [501000, 4500000, 250], sourceToProject: [1000, 0, 150], projectToSource: [-1000, 0, -150] };
+    const entry = { cloud: { sourceOrigin: placement.sourceOrigin }, placement, compatibility: 'verified' };
+    const { Viewer } = await import('../src/render/Viewer');
+    const r = rig();
+    Object.assign(r.layer, { placement, compatibility: 'verified' });
+    r.state.measurements[0]!.points = [[1000, 0, 150], [1010, 0, 150]];
+    // The origin the viewer gives the measure tools for that one scan.
+    (Viewer.prototype as unknown as { _refreshMeasureDatum(): void })._refreshMeasureDatum.call({
+      _clouds: new Map([['b', entry]]), _streaming: null, _worldUp: { x: 0, y: 0, z: 1 },
+      _measure: { invalidateSnap: () => {}, setContext: (c: { origin: [number, number, number] }) => { r.state.origin = c.origin; r.state.datum = c.origin[2]; } },
+    } as never);
+    const { saved, files } = await r.run();
+    const csv = [...(await unzip(files[0]!.blob)).values()][0]!;
+    expect(cells(csv, 'x').slice(0, 2)).toEqual(['501000', '501001']);
+    expect(cells(csv, 'z').slice(0, 2)).toEqual(['251', '251.25']);
+    expect(cells(csv, 'height').slice(0, 2)).toEqual(['251.000', '251.250']);
+    expect(saved!.receipt.endpoints.a).toEqual([501000, 4500000, 250]);
   });
 
   it('writes every return whatever the display filter and thinning draw, and states them', async () => {

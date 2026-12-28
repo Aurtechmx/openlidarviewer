@@ -113,7 +113,8 @@ export interface VertexSupport {
   onReducedSample: boolean;
 }
 
-interface ReadyLayer {
+/** An offered layer with its grid. */
+export interface ReadyLayer {
   readonly id: string;
   readonly index: PointSnapIndex;
   readonly offset: Vec3;
@@ -222,16 +223,22 @@ export class ProjectSnapIndex {
     return point.distance <= geometry.distance + POINT_PREFERENCE_MARGIN ? point : geometry;
   }
 
-  /**
-   * Support under one vertex: whether it sits on a real return (within half a
-   * nominal point spacing) and how many returns lie within four spacings. A
-   * layer's spacing is its own grid cell size, so each layer is judged on its
-   * own density; the counts add. A layer with no usable cell size (one point,
-   * no extent) keeps the single-layer behaviour when it is the only layer, and
-   * otherwise contributes only when the vertex sits on its point.
-   */
-  support(p: Vec3): VertexSupport {
+  /** The offered layers whose id `only` holds, or every offered layer without it. */
+  supporting(only: ReadonlySet<string> | null = null): readonly ReadyLayer[] {
     const layers = this._ready();
+    return only ? layers.filter((layer) => only.has(layer.id)) : layers;
+  }
+
+  /**
+   * Support under one vertex by the points of `layers`: whether it sits on a
+   * real return (within half a nominal point spacing) and how many returns lie
+   * within four spacings. A layer's spacing is its own grid cell size, so each
+   * layer is judged on its own density; the counts add. A layer with no usable
+   * cell size (one point, no extent) keeps the single-layer behaviour when it
+   * is the only layer, and otherwise contributes only when the vertex sits on
+   * its point.
+   */
+  support(p: Vec3, layers: readonly ReadyLayer[] = this._ready()): VertexSupport {
     let snapped = false;
     let onWhole = false;
     let within = 0;

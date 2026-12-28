@@ -5,14 +5,14 @@
 
 export interface AccessorSpec {
   values: number[];
-  /** 5120 byte, 5121 unsigned byte, 5122 short, 5123 unsigned short, 5126 float. */
-  componentType: 5120 | 5121 | 5122 | 5123 | 5126;
-  type: 'VEC3' | 'VEC4';
+  /** 5120 byte, 5121 unsigned byte, 5122 short, 5123 unsigned short, 5125 unsigned int (indices), 5126 float. */
+  componentType: 5120 | 5121 | 5122 | 5123 | 5125 | 5126;
+  type: 'SCALAR' | 'VEC3' | 'VEC4';
   normalized?: boolean;
 }
 
-const BYTES: Record<number, number> = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5126: 4 };
-const COMPONENTS = { VEC3: 3, VEC4: 4 } as const;
+const BYTES: Record<number, number> = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
+const COMPONENTS = { SCALAR: 1, VEC3: 3, VEC4: 4 } as const;
 
 export class GltfBuilder {
   private readonly chunks: Uint8Array[] = [];
@@ -37,6 +37,7 @@ export class GltfBuilder {
           case 5121: view.setUint8(at, v); break;
           case 5122: view.setInt16(at, v, true); break;
           case 5123: view.setUint16(at, v, true); break;
+          case 5125: view.setUint32(at, v, true); break;
           case 5126: view.setFloat32(at, v, true); break;
         }
       }

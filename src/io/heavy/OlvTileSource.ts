@@ -49,6 +49,7 @@ import type { CrsInfo } from '../crs';
 import { withMercatorScale } from '../../geo/mercatorScale';
 import type { OlvClassOrigin } from '../olvDeclaration';
 import { largestInBox, statedFloat32Step, type StatedStep } from '../statedSourceStep';
+import { truncationText } from '../truncation';
 import type { SourceFloat32Step } from '../../model/PointCloud';
 import type { NodeCounts } from '../../render/streaming/StreamingNodeStore';
 import { StreamingNodeStore } from '../../render/streaming/StreamingNodeStore';
@@ -312,6 +313,14 @@ export class OlvTileSource implements StreamingSource {
 
   get sourcePointCount(): number {
     return this._store.manifest.pointCount;
+  }
+
+  /** What the Scan Report says of the file's header and of points it is short of, as for the file loaded whole. */
+  get loadWarnings(): readonly string[] {
+    const { loadWarning } = this._store.manifest;
+    const short = this.declaredPointCount > this.sourcePointCount
+      ? [truncationText({ read: this.sourcePointCount, declared: this.declaredPointCount })] : [];
+    return [...(loadWarning ? [loadWarning] : []), ...short];
   }
 
   /** The point count the source header declared. Above {@link sourcePointCount}

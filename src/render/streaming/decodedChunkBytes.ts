@@ -50,6 +50,8 @@ export function decodedChunkBytes(decoded: DecodedChunk): number {
     channelBytes(decoded.gpsTime, 1) +
     channelBytes(decoded.rgb, 3) +
     channelBytes(decoded.normals, 3) +
-    channelBytes(decoded.pointSourceId, 1);
+    channelBytes(decoded.pointSourceId, 1) +
+    channelBytes(decoded.classificationFlags, 1) +
+    channelBytes(decoded.attributeInvalid, 1);
   return n * perPoint;
 }

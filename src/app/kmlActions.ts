@@ -11,8 +11,8 @@
  *
  * They differ in what they claim, which is why they gate differently:
  *
- *   - The SITE file publishes annotations, measurements and saved views, so it
- *     needs at least one of those to carry.
+ *   - The SITE file publishes annotations, measurements, saved views and the
+ *     scan outline, so it needs at least one of those that it can place.
  *   - The SCAN AREA file publishes only the outline of the capture, so it needs
  *     nothing placed. It does need a coordinate system the user has confirmed,
  *     because a polygon in lon/lat is a claim about where on Earth the scan is;
@@ -48,10 +48,13 @@ import type { GeoExportContext } from './reportExport';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import { mercatorGridOfCrs } from '../geo/CrsValidation';
 import { groundMetresPermitted, spatialContextFrom, type SpatialUpAxis } from '../geo/SpatialContext';
+import type { SessionLayerRecord } from '../io/sessionFrame';
 import type { Annotation } from '../render/annotate/types';
 import type { Measurement, Vec3 } from '../render/measure/types';
 import type { loadKmlExport } from '../lazyChunks';
+import type { StoredView } from './appContext';
 import { annotationsOwnedByActive, measurementsOwnedByActive, type OwnershipView } from './measurementOwnership';
+import { sameSource, viewCamera, type OpenScans } from './sessionViewFrame';
 
 /** Whether a product can be exported right now, and why not when it cannot. */
 export interface KmlActionStatus {
@@ -101,8 +104,8 @@ export interface KmlActionDeps {
   readonly sceneOffset?: () => readonly [number, number, number] | null;
   /** The active static cloud and the open streamed source, read for the step their files store coordinates at. */
   readonly sourceScan?: () => Parameters<typeof float32SourceOf>;
-  /** Saved camera views, in LOCAL render space. */
-  readonly viewpoints: () => readonly KmlViewpoint[];
+  /** Saved camera views, in LOCAL render space, and those made on another scan ({@link siteViewpoints}). */
+  readonly viewpoints: () => readonly (KmlViewpoint | ViewElsewhere)[];
   /** World up vector for the measurement metrics. */
   readonly worldUp: () => Vec3;
   /** Render-units to metres for the measurement metrics. */
@@ -147,6 +150,8 @@ export interface KmlActionDeps {
   readonly downloadText: (filename: string, text: string) => void;
   /** Surface a refusal to the user. */
   readonly setError: (message: string) => void;
+  /** Says what a site file that was written leaves out. */
+  readonly notify?: (message: string) => void;
   /** Lazily import the KML serialiser. */
   readonly loadKmlExport: typeof loadKmlExport;
 }
@@ -183,16 +188,20 @@ export function georefKnown(resolved: ResolvedCrs | null): {
 }
 
 /**
- * The scan's bounding rectangle in lon/lat for the site file, or null when the
- * extent is unknown, the frame is not Z-up, or a corner leaves the projection.
+ * The scan's bounding rectangle in lon/lat for the site file. The error with the
+ * reason when it has no place there: the frame is not Z-up, it covers no area, a
+ * corner leaves the projection, or it crosses 180 degrees. Null when the extent
+ * is unknown.
  */
-function siteOutlineFor(deps: KmlActionDeps, toLonLat: LocalToLonLatSourceZ): KmlSiteOutline | null {
+function siteOutlineFor(deps: KmlActionDeps, toLonLat: LocalToLonLatSourceZ): KmlSiteOutline | ScanFootprintError | null {
   const reading = deps.scanExtent();
-  if (!reading || footprintUpAxisRefusal(reading.upAxis)) return null;
+  if (!reading) return null;
+  const axisRefusal = footprintUpAxisRefusal(reading.upAxis);
+  if (axisRefusal) return new ScanFootprintError(axisRefusal, 'the up axis of the scan is not known to be Z');
   try {
     return { ring: footprintLonLatRing(footprintRectangleRing(reading.extent), toLonLat), basis: reading.basis };
   } catch (err) {
-    if (err instanceof ScanFootprintError) return null;
+    if (err instanceof ScanFootprintError) return err;
     throw err;
   }
 }
@@ -219,22 +228,63 @@ export function measurementInSceneFrame(m: Measurement, d: readonly [number, num
   return { ...m, points: m.points.map((p): Vec3 => [p[0] + d[0], p[1] + d[1], p[2] + d[2]]) };
 }
 
+/** A saved view the site file leaves out: the scan it was made on, and whether that one is open too, streamed beside the layer. */
+export interface ViewElsewhere {
+  readonly scan: SessionLayerRecord;
+  readonly open: boolean;
+}
+
+const isPlaced = (v: KmlViewpoint | ViewElsewhere): v is KmlViewpoint => 'position' in v;
+
+/**
+ * The saved views for the site file, each with its camera where its scan is
+ * drawn. The file is placed by the open static layer, or by the streamed scan
+ * when no layer is open. A view made on another scan is given as that scan, also
+ * when it is streamed beside the layer from an origin of its own. A view that
+ * records no scan keeps its camera.
+ */
+export function siteViewpoints(views: readonly StoredView[], viewer: OpenScans, identity: Parameters<typeof viewCamera>[2]): (KmlViewpoint | ViewElsewhere)[] {
+  const layers = viewer.clouds();
+  const placing: OpenScans = {
+    clouds: () => layers, getCloud: (id) => viewer.getCloud(id), layerProjectOffset: (id) => viewer.layerProjectOffset?.(id) ?? null,
+    streamingCloud: layers.length > 0 ? null : viewer.streamingCloud,
+  };
+  return views.map((v) => {
+    const camera = viewCamera(v, placing, identity);
+    return camera ? { name: v.name, position: camera.position, target: camera.target } : { scan: v.scan!, open: viewCamera(v, viewer, identity) !== null };
+  });
+}
+
+/** What the site file says of the saved views it leaves out, or null with none. The records of one file are one scan. */
+function viewsLeftOut(views: readonly ViewElsewhere[]): string | null {
+  const n = views.length;
+  if (n === 0) return null;
+  const scans: SessionLayerRecord[] = [];
+  for (const { scan } of views) if (!scans.some((s) => s.layerId === scan.layerId || sameSource(s, scan))) scans.push(scan);
+  const why = scans.length === 1 ? `made on another scan; open that scan alone to export ${n === 1 ? 'it' : 'them'}`
+    : `made on ${views.some((v) => v.open) ? 'other scans' : 'scans that are not open'}; open each one alone to export its views`;
+  return `${n} saved view${n === 1 ? '' : 's'} left out of the KML: ${why}.`;
+}
+
 /** The one-open-scan rule, read at the button and again at the click. */
 const ONE_SCAN = 'Site KML needs one open scan.';
 
 /**
  * Why the site file would have nothing placed in it, or null when it has
  * content. Content is what the file places: a measurement or an annotation the
- * active scan owns, a saved view, or the scan outline. Withheld work only adds
- * a note that it was withheld, so it does not count.
+ * active scan owns, a saved view made on it, or the scan outline. Withheld work
+ * only adds a note that it was withheld, so it does not count. Nor does an
+ * `outline` with no place; its reason is given when there is nothing else.
  */
-function siteContentRefusal(deps: KmlActionDeps): string | null {
-  if (deps.scanExtent() !== null || deps.viewpoints().length > 0) return null;
+function siteContentRefusal(deps: KmlActionDeps, outline: ReturnType<typeof siteOutlineFor> = null): string | null {
+  const noPlace = outline instanceof ScanFootprintError ? outline.message : null;
+  if ((deps.scanExtent() !== null && !noPlace) || deps.viewpoints().some(isPlaced)) return null;
   const view = deps.measurementOwnership ? deps.measurementOwnership() : { layers: [], activeViewerId: null };
   const measurements = deps.measurements();
   const annotations = deps.annotations();
   if (measurementsOwnedByActive(measurements, view).own.length > 0) return null;
   if (annotationsOwnedByActive(annotations, view).own.length > 0) return null;
+  if (noPlace) return noPlace;
   return measurements.length + annotations.length > 0
     ? 'Nothing on this scan to place: its measurements and annotations belong to scans that are not active, and it has no measured extent yet.'
     : 'The scan has no measured extent to place yet.';
@@ -259,25 +309,28 @@ export function siteKmlStatus(deps: KmlActionDeps): KmlActionStatus {
       reason: 'KML needs a georeferenced scan (it places features on a lat/lon map).',
     };
   }
+  // A known CRS is not enough: the placement also assumes X/Y is the ground
+  // plane. The footprint export has always refused a Y-up scan for this reason;
+  // the site KML converts the same way and must refuse on the same ground. It
+  // comes first: the mapper would read a height as a northing.
+  const axisRefusal = lonLatUpAxisRefusal(deps.upAxis());
+  if (axisRefusal) return { ready: false, reason: axisRefusal };
   // The mapper's own refusal: an unsupported CRS, or a datum (NAD27 and the
   // others it will not treat as WGS 84) that needs a transformation OLV does
   // not apply yet.
-  const mapper = resolveLocalToLonLat(resolved, geo.origin);
+  const mapper = resolveLocalToLonLat(resolved, geo.origin, deps.scanExtent()?.extent);
   if (!mapper.ok) return { ready: false, reason: mapper.reason };
-  // A known CRS is not enough: the placement also assumes X/Y is the ground
-  // plane. The footprint export has always refused a Y-up scan for this reason;
-  // the site KML converts the same way and must refuse on the same ground.
-  const axisRefusal = lonLatUpAxisRefusal(deps.upAxis());
-  if (axisRefusal) return { ready: false, reason: axisRefusal };
-  return { ready: true, reason: '' };
+  // An extent counted as content above; whether it has a place takes the mapper.
+  const unplaced = siteContentRefusal(deps, siteOutlineFor(deps, mapper.map));
+  return { ready: unplaced === null, reason: unplaced ?? '' };
 }
 
-/** Write the site KML: annotations, measurements and saved views. */
+/** Write the site KML: annotations, measurements, saved views and the scan outline. */
 export async function exportSiteKml(deps: KmlActionDeps): Promise<void> {
   if (!deps.hasViewer()) return;
   const geo = deps.geo();
   const crs = deps.crsCurrent();
-  const mapper = resolveLocalToLonLat(crs, geo.origin);
+  const mapper = resolveLocalToLonLat(crs, geo.origin, deps.scanExtent()?.extent);
   if (!mapper.ok) {
     // Gated by siteKmlStatus; the CRS can still change before the click.
     deps.setError(`KML export stopped. ${mapper.reason}`);
@@ -295,9 +348,12 @@ export async function exportSiteKml(deps: KmlActionDeps): Promise<void> {
     deps.setError(axisRefusal);
     return;
   }
+  // The outline is placed through the same mapper as every feature. The extent
+  // is in the file's own frame, so it takes the unshifted one.
+  const outline = siteOutlineFor(deps, mapper.map);
   // The scan count and the content are re-checked for the same reason: a scan
   // opened, or work moved off this scan, after the button enabled.
-  const refusal = (deps.layerCount?.() ?? 1) > 1 ? ONE_SCAN : siteContentRefusal(deps);
+  const refusal = (deps.layerCount?.() ?? 1) > 1 ? ONE_SCAN : siteContentRefusal(deps, outline);
   if (refusal) {
     deps.setError(`KML export stopped. ${refusal}`);
     return;
@@ -316,6 +372,7 @@ export async function exportSiteKml(deps: KmlActionDeps): Promise<void> {
   // one whose owner cannot be resolved is withheld rather than placed at the
   // active scan's lon/lat for coordinates it never had there.
   const notes = annotationsOwnedByActive(deps.annotations(), view);
+  const views = deps.viewpoints();
   // Deep copies: the controllers hand out their live arrays and objects, so a
   // note added or a vertex dragged during the import would otherwise reach it.
   // The step is read from each measurement as its scan holds it, before the
@@ -329,9 +386,11 @@ export async function exportSiteKml(deps: KmlActionDeps): Promise<void> {
     measurements: owned.own.map((m) => measurementInSceneFrame(structuredClone(m), d)),
     withheldMeasurements: owned.withheld,
     withheldAnnotations: notes.withheld,
+    withheldViews: viewsLeftOut(views.filter((v): v is ViewElsewhere => !isPlaced(v))),
+    withheldOutline: outline instanceof ScanFootprintError ? `Scan outline left out of the KML: ${outline.brief}.` : null,
     // Saved views become <LookAt> placemarks in the same LOCAL render frame as
     // the measurements, so the injected transform places them correctly.
-    viewpoints: deps.viewpoints(),
+    viewpoints: views.filter(isPlaced),
     crsName: geo.crsName ?? crs?.name ?? null,
     // The label follows the RESOLVED frame rather than asserting metres. A
     // projected frame with a known unit converts; a local or unknown-unit scan
@@ -361,12 +420,7 @@ export async function exportSiteKml(deps: KmlActionDeps): Promise<void> {
     verticalScaleInvalid: spatialContextFrom(crs).verticalScaleState === 'invalid',
     toLonLat,
     notSurveyGradeNote: NOT_SURVEY_GRADE,
-    // The scan's outline, placed through the same mapper as every feature. The
-    // footprint gate is the one the scan-area export applies: a Y-up extent's
-    // X/Y rectangle is not a ground outline, so it is left out rather than
-    // drawn wrong; a conversion failure likewise omits the outline. The extent
-    // is in the file's own frame, so it takes the unshifted mapper.
-    siteOutline: siteOutlineFor(deps, mapper.map),
+    siteOutline: outline instanceof ScanFootprintError ? null : outline,
     provenance: {
       generatedAt: new Date().toISOString(),
       source: geo.name ? deps.baseName(geo.name) : null,
@@ -397,6 +451,8 @@ export async function exportSiteKml(deps: KmlActionDeps): Promise<void> {
     throw err;
   }
   deps.downloadText(`${stem}.kml`, text);
+  const leftOut = [input.withheldMeasurements, input.withheldAnnotations, input.withheldViews, input.withheldOutline].filter(Boolean).join(' ');
+  if (leftOut) deps.notify?.(leftOut);
 }
 
 /**
@@ -412,17 +468,18 @@ export function scanFootprintStatus(deps: KmlActionDeps): KmlActionStatus {
   if (geo.name === null) return { ready: false, reason: 'Open a scan first.' };
   const refusal = footprintCrsRefusal(deps.crsCurrent());
   if (refusal) return { ready: false, reason: refusal };
-  const mapper = resolveLocalToLonLat(deps.crsCurrent(), geo.origin);
-  if (!mapper.ok) return { ready: false, reason: mapper.reason };
   const reading = deps.scanExtent();
+  // The frame the extent was measured in, checked at the button for the same
+  // reason the CRS is: a disabled control that states the real obstacle is
+  // better than an enabled one that fails at the click. It comes before the
+  // mapper, which would read a height as a northing.
+  const axisRefusal = reading && footprintUpAxisRefusal(reading.upAxis);
+  if (axisRefusal) return { ready: false, reason: axisRefusal };
+  const mapper = resolveLocalToLonLat(deps.crsCurrent(), geo.origin, reading?.extent);
+  if (!mapper.ok) return { ready: false, reason: mapper.reason };
   if (!reading) {
     return { ready: false, reason: 'The scan has no measured extent to outline yet.' };
   }
-  // The frame the extent was measured in, checked at the button for the same
-  // reason the CRS is: a disabled control that states the real obstacle is
-  // better than an enabled one that fails at the click.
-  const axisRefusal = footprintUpAxisRefusal(reading.upAxis);
-  if (axisRefusal) return { ready: false, reason: axisRefusal };
   return { ready: true, reason: '' };
 }
 
@@ -471,7 +528,7 @@ export async function exportScanFootprintKml(deps: KmlActionDeps): Promise<void>
     const localRing = hullPositions
       ? footprintConvexHullRing(hullPositions)
       : footprintRectangleRing(reading.extent);
-    const mapper = resolveLocalToLonLat(crs, geo.origin);
+    const mapper = resolveLocalToLonLat(crs, geo.origin, reading.extent);
     if (!mapper.ok) throw new ScanFootprintError(mapper.reason);
     const toLonLat = mapper.map;
     text = buildFootprintKml({

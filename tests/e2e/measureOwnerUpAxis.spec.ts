@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { geomFixtures, dropBytes } from './geomFixtures';
-import { dropTinyPly, openToolPage, showWorkspaceMode } from './helpers';
+import { dropTinyPly, measurementDownload, openToolPage, showWorkspaceMode } from './helpers';
 import { pdfText } from './pdfText';
 
 /**
@@ -41,7 +41,7 @@ async function csvColumn(page: Page, column: string): Promise<number[]> {
   if (await p.evaluate((e) => e.classList.contains('olv-collapsed'))) await p.locator('.olv-panel-head').click();
   const h = p.locator('.olv-export-products-head');
   if ((await h.getAttribute('aria-expanded')) === 'false') await h.click();
-  const w = page.waitForEvent('download');
+  const w = measurementDownload(page);
   await p.locator('.olv-export-product-actions button', { hasText: /^CSV$/ }).click();
   const text = readFileSync((await (await w).path())!, 'utf8');
   const [head, ...rows] = text.trim().split(/\r?\n/);
@@ -304,7 +304,7 @@ async function csvCells(page: Page, column: string): Promise<string[]> {
   if (await p.evaluate((e) => e.classList.contains('olv-collapsed'))) await p.locator('.olv-panel-head').click();
   const h = p.locator('.olv-export-products-head');
   if ((await h.getAttribute('aria-expanded')) === 'false') await h.click();
-  const w = page.waitForEvent('download');
+  const w = measurementDownload(page);
   await p.locator('.olv-export-product-actions button', { hasText: /^CSV$/ }).click();
   const text = readFileSync((await (await w).path())!, 'utf8');
   const [head, ...rows] = text.trim().split(/\r?\n/);

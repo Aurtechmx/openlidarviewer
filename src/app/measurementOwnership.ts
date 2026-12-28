@@ -50,8 +50,10 @@ export interface OwnershipView {
 /** Why a measurement does not belong to the scan an output describes. */
 export type OwnershipVerdict =
   | { readonly kind: 'own' }
-  /** Taken on another open scan (or across it and this one). */
+  /** Taken on another open scan. */
   | { readonly kind: 'other'; readonly names: readonly string[]; readonly stream?: boolean }
+  /** Picked across several open scans, all of them named: it is on no one scan, whichever is active. */
+  | { readonly kind: 'across'; readonly names: readonly string[]; readonly stream?: boolean }
   /** Names a scan that is not open. */
   | { readonly kind: 'closed' }
   /** Names a scan more than one open layer carries. */
@@ -84,11 +86,16 @@ export function ownershipOf(m: OwnedItem, view: OwnershipView): OwnershipVerdict
   const matches = ids.map((id) => view.layers.filter((l) => l.stableId === id));
   if (matches.some((x) => x.length === 0)) return { kind: 'closed' };
   if (matches.some((x) => x.length > 1)) return { kind: 'ambiguous' };
-  const owners = matches.map((x) => x[0]!);
+  const owners = [...new Set(matches.map((x) => x[0]!))];
   if (statics.length === 0) return { kind: 'own' };
-  if (view.activeViewerId !== null && owners.every((l) => l.viewerId === view.activeViewerId)) return { kind: 'own' };
-  const names = [...new Set(owners.filter((l) => l.viewerId !== view.activeViewerId).map((l) => l.name))];
-  return { kind: 'other', names: names.sort((a, b) => a.localeCompare(b)), ...(owners.some((l) => l.stream) ? { stream: true } : {}) };
+  if (owners.length === 1 && owners[0]!.viewerId === view.activeViewerId) return { kind: 'own' };
+  const names = owners.map((l) => l.name).sort((a, b) => a.localeCompare(b));
+  return { kind: owners.length > 1 ? 'across' : 'other', names, ...(owners.some((l) => l.stream) ? { stream: true } : {}) };
+}
+
+/** How many of `items` are on a scan that is not open while another is. No session holds them. */
+export function itemsOnClosedScans(items: readonly OwnedItem[], view: OwnershipView): number {
+  return view.layers.length === 0 ? 0 : items.filter((i) => ownershipOf(i, view).kind === 'closed').length;
 }
 
 /** The measurements an output for the active scan may hold, and the sentence for the rest. */
@@ -101,6 +108,13 @@ export interface OwnedMeasurements<M extends OwnedItem> {
 }
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+/** `a.las, b.las and c.las`. Scans that share a file name are counted, after the others: `b.las and 2 scans named a.las`. */
+function listed(names: readonly string[]): string {
+  const times = new Map<string, number>();
+  for (const name of names) times.set(name, (times.get(name) ?? 0) + 1);
+  const parts = [...times].sort(([, a], [, b]) => a - b).map(([name, n]) => (n > 1 ? `${n} scans named ${name}` : name));
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts.join();
+}
 
 /** How the withheld sentence names the work: its noun and the verb for making it. */
 interface WorkNoun {
@@ -112,19 +126,21 @@ interface WorkNoun {
 const MEASUREMENT: WorkNoun = { one: 'measurement', many: 'measurements', made: 'taken' };
 const ANNOTATION: WorkNoun = { one: 'annotation', many: 'annotations', made: 'placed' };
 
-function workOwnedByActive<T extends OwnedItem>(items: readonly T[], view: OwnershipView, noun: WorkNoun): OwnedMeasurements<T> {
+function workOwnedByActive<T extends OwnedItem>(items: readonly T[], view: OwnershipView, noun: WorkNoun, fileFormats?: () => readonly string[]): OwnedMeasurements<T> {
   const own: T[] = [];
   const other = new Map<string, number>();
   const onStream = new Map<string, number>();
+  const across = new Map<string, number>();
+  const acrossStream = new Map<string, number>();
   let closed = 0;
   let ambiguous = 0;
   let unrecorded = 0;
   for (const m of items) {
     const v = ownershipOf(m, view);
     if (v.kind === 'own') own.push(m);
-    else if (v.kind === 'other') {
-      const key = v.names.join(', ');
-      const group = v.stream ? onStream : other;
+    else if (v.kind === 'other' || v.kind === 'across') {
+      const key = listed(v.names);
+      const group = v.kind === 'across' ? (v.stream ? acrossStream : across) : v.stream ? onStream : other;
       group.set(key, (group.get(key) ?? 0) + 1);
     } else if (v.kind === 'closed') closed++;
     else if (v.kind === 'ambiguous') ambiguous++;
@@ -136,14 +152,20 @@ function workOwnedByActive<T extends OwnedItem>(items: readonly T[], view: Owner
   const counted: Array<[number, string]> = [];
   for (const [names, n] of other) counted.push([n, `${noun.made} on ${names}; make that scan active to report ${n === 1 ? 'it' : 'them'} in its own units and frame`]);
   for (const [names, n] of onStream) counted.push([n, `${noun.made} on ${names}, which is streamed beside other scans; close the other scans to report ${n === 1 ? 'it' : 'them'} in its own units and frame`]);
+  for (const [names, n] of acrossStream) counted.push([n, `picked across ${names}, which are not placed in one frame; measure on one scan`]);
   if (closed > 0) counted.push([closed, `${noun.made} on a scan that is no longer open, so the units and frame cannot be resolved`]);
   if (ambiguous > 0) counted.push([ambiguous, 'naming a scan that more than one open scan matches']);
   if (unrecorded > 0) counted.push([unrecorded, `with no record of the scan they were ${noun.made} on while several scans are open`]);
+  // Work across scans comes last, so the files that can hold it are named right after it.
+  const spans = [...across];
+  spans.forEach(([names, n], i) => counted.push([n, `picked across ${names}${i === spans.length - 1 ? '; a report covers one scan' : ''}`]));
+  const formats = spans.length > 0 ? fileFormats?.() ?? [] : [];
+  const held = spans.reduce((sum, [, n]) => sum + n, 0) === 1 ? 'it' : 'them';
   const parts = counted.length === 1 ? [counted[0]![1]] : counted.map(([n, why]) => `${n} ${why}`);
   return {
     own,
     withheldCount,
-    withheld: `${plural(withheldCount, noun.one, noun.many)} withheld: ${parts.join('; ')}.`,
+    withheld: `${plural(withheldCount, noun.one, noun.many)} withheld: ${parts.join('; ')}.${formats.length > 0 ? ` Export ${held} as ${formats.join(' or ')}.` : ''}`,
   };
 }
 
@@ -154,8 +176,10 @@ function workOwnedByActive<T extends OwnedItem>(items: readonly T[], view: Owner
 export function measurementsOwnedByActive<M extends Measurement>(
   measurements: readonly M[],
   view: OwnershipView,
+  /** The measurement files that can hold the placed measurements, named for work picked across scans. */
+  fileFormats?: () => readonly string[],
 ): OwnedMeasurements<M> {
-  return workOwnedByActive(measurements, view, MEASUREMENT);
+  return workOwnedByActive(measurements, view, MEASUREMENT, fileFormats);
 }
 
 /**
@@ -190,6 +214,18 @@ export function ownershipViewOf(
 }
 
 /**
+ * Whether the scan a point was picked on is open: a static layer or the stream
+ * on screen. The preview of a large LAS or LAZ and its finished index are two
+ * sources of one scan, which one record names.
+ */
+export function pickedScanIsOpen(viewer: { clouds(): readonly string[]; getCloud(id: string): unknown; readonly streamingCloud?: unknown }, picked: unknown): boolean {
+  const stream = viewer.streamingCloud;
+  if (picked === stream) return true;
+  const record = streamRecordOf(picked)?.layerId;
+  return record !== undefined ? record === streamRecordOf(stream)?.layerId : viewer.clouds().some((id) => viewer.getCloud(id) === picked);
+}
+
+/**
  * Split saved work into what a session of the active scan may hold and what it
  * must leave out. Work whose scan is no longer open, or that more than one open
  * layer claims, has no frame to be written in, so it is left out and counted.
@@ -206,10 +242,29 @@ export function partitionSessionWork<T extends OwnedItem>(
   return { keep, leftOut: items.length - keep.length };
 }
 
+/**
+ * The record id of the scan `picked`, a layer or the stream; with none given, of
+ * the one scan that is open. Null when it has none, or when several are open.
+ */
+export function pickedScanId(
+  viewer: { clouds(): readonly string[]; getCloud(id: string): unknown; readonly streamingCloud?: unknown },
+  stableIdFor: (viewerId: string) => string | null,
+  picked?: unknown,
+): string | null {
+  const ids = viewer.clouds();
+  const stream = viewer.streamingCloud;
+  const sole = ids.length === 0 ? stream : ids.length === 1 && !stream ? viewer.getCloud(ids[0]!) : null;
+  const scan = picked ?? sole;
+  const id = scan ? ids.find((i) => viewer.getCloud(i) === scan) : undefined;
+  return streamRecordOf(scan)?.layerId ?? (id !== undefined ? stableIdFor(id) : null);
+}
+
 /** Work whose owner and pick record can be renamed in place. */
 export interface RelabelableWork {
   owner?: { readonly layerId?: string; readonly frame: 'source-local' | 'project'; readonly inferred?: boolean };
   pickLayers?: string[];
+  /** The scans each point of a shape being drawn is on (`render/measure/openShape.ts`). */
+  pointScans?: Array<{ readonly ids: readonly string[]; readonly named: boolean }>;
   /** A profile's record of the sources it was sampled from. */
   profileProvenance?: { readonly sources: ReadonlyArray<{ readonly layerId: string }> };
 }
@@ -234,6 +289,10 @@ export function relabelWorkLayer(items: readonly RelabelableWork[], from: string
       item.pickLayers = [...new Set(next)];
       changed = true;
     }
+    if (item.pointScans?.some((s) => s.ids.includes(from))) {
+      item.pointScans = item.pointScans.map((s) => ({ ...s, ids: [...new Set(s.ids.map((id) => (id === from ? to : id)))] }));
+      changed = true;
+    }
     const prov = item.profileProvenance;
     if (prov?.sources.some((s) => s.layerId === from)) {
       item.profileProvenance = { ...prov, sources: prov.sources.map((s) => (s.layerId === from ? { ...s, layerId: to } : s)) };
@@ -254,18 +313,18 @@ export function relabelWorkLayer(items: readonly RelabelableWork[], from: string
  */
 export function handOverLayerWork(
   identity: { handOver(from: string, to: string): { readonly kept: string; readonly released: string } | null },
-  /** `heldWork` is the work an undo brings back. */
+  /** `heldWork` is the shape being drawn and the work an undo brings back. */
   stores: { readonly measure: { getMeasurements(): RelabelableWork[]; heldWork?(): RelabelableWork[] }; readonly annotate: { getAnnotations(): RelabelableWork[]; heldWork?(): RelabelableWork[] } } | null | undefined,
   fromViewerId: string,
   toViewerId: string,
   rows?: { handOverLayer(from: string, to: string, stableId: string | null): void } | null,
   views: readonly StoredView[] = [],
-  /** Runs once the identity is handed over, before work made on the replacement takes the kept id. */
-  moveWork?: () => void,
+  /** Runs once the identity is handed over, before work made on the replacement (`released`) takes the kept id. */
+  moveWork?: (ids: { readonly kept: string; readonly released: string }) => void,
 ): boolean {
   const ids = identity.handOver(fromViewerId, toViewerId);
   if (!ids) return false;
-  moveWork?.();
+  moveWork?.(ids);
   // The Layers panel keys groups and cached stable ids by viewer id.
   rows?.handOverLayer(fromViewerId, toViewerId, ids.kept);
   for (const v of views) {

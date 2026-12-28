@@ -18,6 +18,7 @@ import { announcePolite, el, optIn, optInRow } from './dom';
 import { buildTrack, trackDot } from './litTrack';
 import { converterSteps, fileStateAfter, FILE_STATE_WORD, type BatchFileState, type ConverterBlock } from './batchTrack';
 import { withoutFolders } from './DropZone';
+import { keepFocus } from './keepFocus';
 import { wireDialogA11y, focusableIn, type DialogA11yHandle } from './Modal';
 import { downloadBytes } from '../io/download';
 import { formatByteSize as formatBytes } from '../io/formatByteSize';
@@ -559,6 +560,10 @@ export class BatchConverter {
 
   // ── format + CRS controls ────────────────────────────────────────────────
   private _renderFormatPills(): void {
+    keepFocus(this._formatRow, () => this._drawFormatPills());
+  }
+
+  private _drawFormatPills(): void {
     this._formatRow.replaceChildren();
     (Object.keys(CONVERT_FORMATS) as ConvertFormat[]).forEach((fmt) => {
       const spec = CONVERT_FORMATS[fmt];
@@ -624,6 +629,10 @@ export class BatchConverter {
   }
 
   private _renderCrsPills(): void {
+    keepFocus(this._crsRow, () => this._drawCrsPills());
+  }
+
+  private _drawCrsPills(): void {
     this._crsRow.replaceChildren();
     const modes: { mode: CrsMode; label: string; title: string }[] = [
       { mode: 'keep', label: 'Keep', title: 'Leave coordinates and any CRS tag as they are' },

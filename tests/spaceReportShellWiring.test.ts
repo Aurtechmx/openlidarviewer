@@ -73,3 +73,47 @@ describe('main.ts wires the space report geometry port', () => {
     expect(main).toMatch(/scans\.onActiveChange\(\(\) => \{[^}]*routeCoordinator\.remeasureForClip\(\);/);
   });
 });
+
+/**
+ * A large LAS streamed from disk can be open beside loaded scans. The route is
+ * about the active loaded scan then: the stream's points, colours and progress
+ * do not reach it. The stream alone is routed as it fills in.
+ */
+describe('main.ts routes the active loaded scan beside a stream', () => {
+  const run = (expr: string, scene: { active: object | null; resident?: number; modes?: string[]; stream?: boolean }): unknown =>
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    (new Function('viewer', 'scans', `return ${expr};`)(
+      { residentPointTotal: () => scene.resident, streamingCloud: scene.stream === false ? null : { availableColorModes: () => scene.modes ?? [] } },
+      { activeCloud: () => scene.active },
+    ) as () => unknown)();
+  const total = /residentPointTotal: (\(\) => .+),\n/.exec(geometry)![1]!, rgb = /hasRgb: (\(\) => \{[\s\S]+?\n    \}),/.exec(geometry)![1]!;
+
+  it('the growth of the stream is not growth of the loaded scan', () => {
+    const active = { pointCount: 400 };
+    expect([1_000, 90_000].map((resident) => run(total, { active, resident }))).toEqual([400, 400]);
+    expect([1_000, 90_000].map((resident) => run(total, { active: null, resident }))).toEqual([1_000, 90_000]);
+  });
+
+  it('counts every loaded scan while no stream is open', () => {
+    expect(run(total, { active: { pointCount: 400 }, resident: 1_000, stream: false })).toBe(1_000);
+  });
+
+  it('the report of the loaded scan states its own colours', () => {
+    const coloured = { colors: new Uint8Array(3) }, plain = { colors: null };
+    expect(run(rgb, { active: coloured, modes: [] })).toBe(true);
+    expect(run(rgb, { active: plain, modes: ['rgb'] })).toBe(false);
+    expect(run(rgb, { active: null, modes: ['rgb'] })).toBe(true);
+  });
+
+  it('opening a stream beside it leaves its route and the pick of its type, and the settled view of the stream does not route it', () => {
+    expect(main).toContain('if (settled || !scans.activeCloud()) routeCoordinator.beginScan(settled);');
+    expect(main).toContain("if (diag.readinessPhase === 'settled' && !scans.activeCloud()) {");
+    expect(main).toContain('get: () => captureProvenance.verdict(scans.activeId),');
+    expect(main).toContain('set: (v) => captureProvenance.setVerdict(v, scans.activeId),');
+  });
+
+  it('removing the last loaded scan starts the route of the stream, after its coordinate system and its card', () => {
+    const last = main.slice(main.indexOf('refreshStreamSurfaces({'), main.indexOf('\n', main.indexOf('refreshStreamSurfaces({')));
+    expect(last).toMatch(/\}, sc\); routeCoordinator\.beginScan\(false\); \} \/\/ /);
+  });
+});

@@ -82,10 +82,10 @@ async function turnForwardAndBack(
 
   await dialog.getByRole('button', { name: 'Next page' }).click();
   await drawn(2);
-  const two = await pictureOf(canvas);
+  const two = await steadyPicture(canvas);
   await dialog.getByRole('button', { name: 'Previous page' }).click();
   await drawn(1);
-  const oneAgain = await pictureOf(canvas);
+  const oneAgain = await steadyPicture(canvas);
 
   expect(strongDifferences(oneAgain, one)).toBeLessThan(SAME_PAGE);
   expect(strongDifferences(two, one)).toBeGreaterThan(100 * SAME_PAGE);

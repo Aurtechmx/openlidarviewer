@@ -25,9 +25,8 @@ import type {
   RevealNavBar,
 } from '../ui/streamingScanReveal';
 import type { LoadError } from '../io/loadErrors';
-import type { ReplaceOutcome } from './discardGuard';
 import type { Viewer } from '../render/Viewer';
-import type { OpenStreamingDeps } from './openStreaming';
+import type { OpenStreamingDeps, ReplaceDecision } from './openStreaming';
 import type { StoredView } from './appContext';
 import type { HeldPreviewWork } from './previewWork';
 
@@ -160,7 +159,8 @@ export type HeavyOpenResult =
    * so the caller opens the file as a sample read by ranges: a stratified stride
    * of all its records, loaded as an ordinary scan whose source count is the
    * file's. `verdict` is the storage reading behind it, null when there is no
-   * storage at all; `replaced` is the replace answer when the open already asked.
+   * storage at all; `replaced` is the replace answer when the open already asked,
+   * with the work that answer covers.
    * `notice` words the sample for the user once the loader knows how many points
    * it holds, and how many records it decoded before thinning them for display.
    * `previewWork` is the work placed on a preview that came down, held until the
@@ -169,7 +169,7 @@ export type HeavyOpenResult =
   | {
       readonly status: 'sample';
       readonly verdict: StoragePreflightVerdict | null;
-      readonly replaced?: ReplaceOutcome;
+      readonly replaced?: ReplaceDecision | null;
       readonly notice: (shownPoints: number, declaredPoints: number | null, decodedPoints?: number) => string;
       readonly previewWork?: HeldPreviewWork | null;
     }

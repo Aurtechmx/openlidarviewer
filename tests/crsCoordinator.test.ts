@@ -365,8 +365,8 @@ describe('handleCrsOverride — one resolver owns the resolved units', () => {
     expect(h.port.entries.size).toBe(0);
   });
 
-  it("refreshes through the streaming cloud when one is open, not the static cloud", () => {
-    const h = harness({ activeId: 'cloud-1' });
+  it('refreshes through the streaming cloud when it is the whole scene', () => {
+    const h = harness();
     const cloud = {
       name: 'remote/scan.copc.laz',
       kind: 'copc' as const,
@@ -375,10 +375,6 @@ describe('handleCrsOverride — one resolver owns the resolved units', () => {
       ...STREAM_FACTS,
     };
     h.viewer.streamingCloud = cloud;
-    h.viewer.getCloud.mockReturnValue({
-      name: 'site/other.laz',
-      metadata: { crs: STATE_PLANE_FEET },
-    });
     h.coordinator.refreshCrsForStreamingCloud(cloud);
     h.setInspectCoordinateContext.mockClear();
     h.coordinator.handleCrsOverride({ epsg: 26912, kind: 'projected' });
@@ -386,8 +382,25 @@ describe('handleCrsOverride — one resolver owns the resolved units', () => {
     const arg = h.setInspectCoordinateContext.mock.calls.at(-1)?.[0];
     expect(arg.origin).toEqual([10, 20, 30]);
     expect(h.service.current()?.epsg).toBe(26912);
-    // The static cloud's foot CRS must not have leaked into the resolution.
-    expect(h.service.current()?.linearUnit).not.toBe('us-survey-foot');
+  });
+
+  it('refreshes through the active loaded scan while a stream is open beside it', () => {
+    const h = harness({ activeId: 'cloud-1' });
+    const layer = { name: 'site/other.laz', metadata: { crs: STATE_PLANE_FEET }, ...FACTS };
+    h.viewer.getCloud.mockReturnValue(layer);
+    h.coordinator.refreshCrsForStaticCloud(layer);
+    const stream = { name: 'local/huge.las', kind: 'tiles' as const, renderOrigin: [10, 20, 30] as const, crs: () => UTM12N, ...STREAM_FACTS };
+    h.viewer.streamingCloud = stream;
+    h.coordinator.refreshCrsForStreamingCloud(stream);
+    h.setInspectCoordinateContext.mockClear();
+    h.coordinator.handleCrsOverride({ epsg: 26912, kind: 'projected' });
+
+    expect(h.setInspectCoordinateContext.mock.calls.at(-1)?.[0].origin).toEqual(FACTS.sourceOrigin);
+    expect(h.service.current()?.epsg).toBe(26912);
+    // The stream's metres must not have leaked into what the scan goes back to.
+    h.coordinator.handleCrsOverride({ epsg: null, kind: 'detected' });
+    expect(h.service.current()?.linearUnit).toBe('us-survey-foot');
+    expect([...h.port.entries.keys()]).toEqual([]);
   });
 });
 

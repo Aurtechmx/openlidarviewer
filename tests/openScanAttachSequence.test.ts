@@ -144,7 +144,7 @@ function harness(opts: HarnessOptions = {}) {
     ready: Promise.resolve(),
     hasStreamingCloud: false,
     addCloud: calls.addCloud,
-    clouds: () => [cloud],
+    clouds: () => ['cloud-1'],
     measure: { setLayerResolver: () => {}, claimUnowned: () => {}, getMeasurements: () => [], removeMeasurement: () => null },
     annotate: { reset: calls.annotateClear, resetHistory: () => {}, getAnnotations: () => [], remove: () => {}, claimUnowned: () => {}, setLayerResolver: () => {}, setLayerPresence: () => {} },
     setCoverageGrid: () => {},
@@ -397,6 +397,26 @@ describe('a Cancel dispatched inside the attach gap', () => {
     expect(h.calls.setLoading).toHaveBeenLastCalledWith(false);
   });
 
+  it('ends quietly when the scan is closed in the pause after "Rendering"', async () => {
+    // Close scan is live while a second scan opens. A click on it in this pause
+    // takes the new cloud down with the rest, so there is nothing to reveal.
+    const h = harness({
+      onProgressLine: (line) => {
+        if (line === 'Rendering…') setTimeout(() => { (h.deps.getViewer() as unknown as { clouds: () => string[] }).clouds = () => []; }, 0);
+      },
+    });
+
+    await openScan(fakeFile(), h.deps);
+
+    expect(h.at('addCloud')).toBeGreaterThan(-1);
+    expect(h.at('reveal')).toBe(-1);
+    expect(h.calls.frameAll).not.toHaveBeenCalled();
+    expect(h.calls.revealAnalysePanel).not.toHaveBeenCalled();
+    expect(h.calls.setError).not.toHaveBeenCalled();
+    expect(h.trace.at(-1)).toBe('progress:cleared');
+    expect(h.calls.setLoading).toHaveBeenLastCalledWith(false);
+  });
+
   it('retires the Cancel control once the cloud is in the scene', async () => {
     // The defect: the control stayed armed through the second yield, offering
     // an abort that would abandon a half-revealed scan.
@@ -550,9 +570,8 @@ describe('what the completed attach leaves behind', () => {
   });
 
   it('retires the clip box and filters when the waiting session is refused on this scan', async () => {
-    // The session was imported on an empty viewer, so its clip box and point
-    // filters were applied unchanged. A refused match clears its measurements,
-    // annotations and views; the box and filters belong to the same session.
+    // A refused match clears the measurements, annotations and views the
+    // session restored. A box or filter it put in the scene goes with them.
     const h = harness();
     const retireSceneState = vi.fn();
     const viewer = h.deps.getViewer() as unknown as { measure: { reset?: () => void } };
@@ -1125,7 +1144,7 @@ describe('a static open over a stream sizes navigation for the new scan alone', 
 // stream goes, so only its work is at risk: the question counts that work and
 // Replace removes only what the question counted. Saved views stay.
 describe('a static open over a stream with static layers open', () => {
-  type Item = { id: string; owner?: { layerId: string; frame: 'project' } };
+  type Item = { id: string; owner?: { layerId: string; frame: 'project' | 'source-local' }; pickLayers?: string[] };
   function streamScene(h: ReturnType<typeof harness>, statics: string[]) {
     const measurements: Item[] = [];
     const annotations: Item[] = [];
@@ -1157,8 +1176,9 @@ describe('a static open over a stream with static layers open', () => {
   it('asks only about the stream work, and Replace keeps the static work and saved views', async () => {
     const h = harness();
     const t = streamScene(h, ['s1']);
-    t.measurements.push({ id: 'm-static', owner: { layerId: 'stable-s1', frame: 'project' } }, { id: 'm-stream' });
-    t.annotations.push({ id: 'a-static', owner: { layerId: 'stable-s1', frame: 'project' } }, { id: 'a-stream' });
+    // Beside a static layer, a pick on the stream names the stream's record.
+    t.measurements.push({ id: 'm-static', owner: { layerId: 'stable-s1', frame: 'project' } }, { id: 'm-stream', pickLayers: ['preview-1'] });
+    t.annotations.push({ id: 'a-static', owner: { layerId: 'stable-s1', frame: 'project' } }, { id: 'a-stream', owner: { layerId: 'preview-1', frame: 'source-local' } });
 
     await openScan(fakeFile(), t.deps);
 

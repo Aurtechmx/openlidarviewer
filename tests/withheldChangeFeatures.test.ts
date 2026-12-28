@@ -199,4 +199,4 @@ describe('feature extraction leaves Withheld points out', () => {
 // above the scans' shared height origin (198 m here); gridding absolute heights
 // gives differences within 2.4e-7 m of these, one Float32 step.
 const ASC_HASH = '4ab07a25b40f4dbf6251a0fea6c0155a2cfebcdcb5abf06e1fdf42fb8892b195';
-const GEOJSON_HASH = 'bbcbfa03824957ac67597fc964f79570ab041eab9ef793d414179e47d3db47a4';
+const GEOJSON_HASH = '07eea4a9e85c15df5e8a06b986f0663f64216b0a2240a20ae758106f49aac7c9';

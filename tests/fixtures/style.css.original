@@ -1775,6 +1775,9 @@ button:disabled { cursor: not-allowed; }
 .olv-layer input { accent-color: var(--accent); }
 /* The image layer row sits below the scan rows: name, size and frame, then opacity, Fit and Remove. */
 .olv-image-layers:empty { display: none; }
+/* A streamed scan has no row: the section shows for image layers and for loaded scans kept beside the stream. */
+.olv-layers-streamed:not(:has(.olv-layer, .olv-image-layer)) { display: none; }
+.olv-layers-streamed:not(:has(.olv-layer)) > :not(.olv-section-label, .olv-image-layers) { display: none; }
 .olv-image-layer { display: flex; flex-direction: column; gap: var(--space-xs); margin-top: var(--space-sm); }
 .olv-image-layer input { accent-color: var(--accent); }
 .olv-image-layer-head { display: flex; align-items: center; gap: var(--space-md); }
@@ -2478,8 +2481,9 @@ body:has(:not(.olv-hidden, .olv-bc-hidden) > [aria-modal="true"]) .olv-lasso-toa
      the title bar is interactive (the collapse toggle). */
   position: absolute; top: auto; left: auto; right: 14px;
   /* Above the dock, whose height panelChrome.ts measures: on a system with wide
-     fonts the dock reaches this corner, where Copy metrics JSON would cover Close scan. */
-  bottom: max(14px, var(--olv-dock-clear, 14px));
+     fonts the dock reaches this corner, where Copy metrics JSON would cover Close scan.
+     Until it is measured, 80px clears the dock, as for the left rail (72-panel-rails.css). */
+  bottom: max(14px, var(--olv-dock-clear, 80px));
   z-index: var(--z-raised);
   max-width: 320px; max-height: 60vh; overflow-y: auto;
   background: var(--ui-surface-10-14-26-a-0p92);
@@ -5269,7 +5273,8 @@ body:has(.olv-empty:not(.olv-hidden)) :is(.olv-flow-lane, .olv-measure-svg, .olv
 .olv-review-dialog-check { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--text-sm); }
 .olv-review-panel [hidden], .olv-review-dialog [hidden], .olv-anno-attach-list[hidden] { display: none; }
 .olv-review-dialog-finding { display: flex; flex-direction: column; gap: var(--space-xs); padding: var(--space-xs) 0; }
-.olv-review-dialog-note { font-size: var(--text-xs); color: var(--text-dim); }
+/* A web address has no space to break at. */
+.olv-review-dialog-note { font-size: var(--text-xs); color: var(--text-dim); overflow-wrap: break-word; }
 @media (max-width: 767px) {
   .olv-review-panel { top: auto; left: var(--space-sm); right: var(--space-sm); bottom: var(--space-sm); width: auto; max-height: 75vh; }
 }

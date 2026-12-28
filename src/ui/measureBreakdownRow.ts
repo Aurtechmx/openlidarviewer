@@ -46,6 +46,8 @@ export interface BreakdownSource {
   readonly kind: string;
   readonly lineMetrics?: LineBreakdown;
   readonly areaMetrics?: AreaBreakdown;
+  /** Set in place of the two above when the points are on scans whose heights share no frame. */
+  readonly mapMetrics?: { readonly runM: number } | { readonly areaM2: number; readonly vertexCount: number };
   /** The foot imperial figures read in; absent is the international foot. */
   readonly lengthFoot?: FootKind;
 }
@@ -77,6 +79,11 @@ const MIXED_UNITS_NOTE =
 const PLANE_AREA_NOTE =
   'Plane is the area of the ring’s own best-fit plane, not a terrain surface: ' +
   'nothing is draped over the ground between the vertices.';
+
+/** Said on a line or a ring whose points share no height frame. */
+const MAP_ONLY_NOTE =
+  'The points are on scans whose heights are not in one frame, so only the figure on the map is given. ' +
+  'Measure on one scan for its heights.';
 
 /**
  * Compose the breakdown line for `s`, or null when the measurement has none.
@@ -122,6 +129,14 @@ export function breakdownParts(
       text: parts.join(' · '),
       title: area.mixedUnits ? `${PLANE_AREA_NOTE} ${MIXED_UNITS_NOTE}` : PLANE_AREA_NOTE,
     };
+  }
+
+  const map = s.mapMetrics;
+  if (map) {
+    const text = 'runM' in map
+      ? `Run ${fmt.formatLength(map.runM, system, s.lengthFoot)}`
+      : `Horizontal ${fmt.formatArea(map.areaM2, system, s.lengthFoot)} · ${map.vertexCount} vertices`;
+    return { text, title: MAP_ONLY_NOTE };
   }
 
   return null;

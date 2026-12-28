@@ -10,9 +10,9 @@
  * reads the hover's display-rounded world coordinates (exactly what a corner
  * readout shows), reconstructs the readout input with a zero origin (the values
  * are already world-frame), and renders the honest banner from {@link cursorReadout}:
- * the active CRS, real units, the frame-status badge, and lat/lon only when the
- * host supplies a conversion. Nothing here resolves a CRS or converts a
- * coordinate itself.
+ * the CRS and up axis of the scan the point is on, real units, the frame-status
+ * badge, and lat/lon only when the host supplies a conversion. Nothing here
+ * resolves a CRS or converts a coordinate itself.
  */
 
 import { buildCoordinateHud } from '../ui/coordinateHud';
@@ -24,9 +24,9 @@ import type { SpatialUpAxis } from '../geo/SpatialContext';
 export interface CoordinateHudDeps {
   /** Mount the HUD element into the scene overlay. */
   readonly mount: (element: HTMLElement) => void;
-  /** The active resolved CRS, or undefined when no scan is open. */
+  /** The active resolved CRS, for a point that carries no frame of its own. */
   readonly activeCrs: () => ResolvedCrs | undefined;
-  /** The scene up-axis, for the elevation-axis naming (`'unknown'` names none). */
+  /** The scene up-axis for such a point, for the elevation-axis naming (`'unknown'` names none). */
   readonly upAxis: () => SpatialUpAxis;
 }
 
@@ -56,6 +56,7 @@ export function wireCoordinateHud(deps: CoordinateHudDeps): (info: PointInfo | n
       classification: info.classification,
       rgb: info.rgb,
     };
-    hud.update(cursorReadout({ crs: { active: deps.activeCrs() }, point, upAxis: deps.upAxis() }));
+    const { frame } = info;
+    hud.update(cursorReadout({ crs: { active: frame ? frame.crs : deps.activeCrs() }, point, upAxis: frame?.upAxis ?? deps.upAxis() }));
   };
 }

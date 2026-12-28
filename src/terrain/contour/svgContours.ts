@@ -36,7 +36,8 @@ import { NOT_SURVEY_GRADE_NOTE } from '../export/exportNotes';
 import { verticalUnitSymbol } from '../../units/units';
 import { formatScaleTick } from './mapSheetLayout';
 import { scaleBarSpan, svgSheetLayout } from './svgSheetLayout';
-import { formatTrueNorthFromGrid } from '../../render/measure/format';
+import { trueNorthLines } from '../../render/measure/format';
+import type { SheetTrueNorth } from '../../export/sheetKit/trueNorth';
 
 /** Options for {@link svgContours}. */
 export interface SvgContourParams {
@@ -65,10 +66,11 @@ export interface SvgContourParams {
    */
   readonly unitLabel?: string;
   /**
-   * True north at the map centre, clockwise from grid north. Printed under the
-   * north arrow; absent or null on a local frame or a CRS with no projection here.
+   * True north at the map centre, clockwise from grid north, or why it is not
+   * given. Printed under the north arrow; absent or null on a local frame or a
+   * CRS with no projection here.
    */
-  readonly trueNorth?: { readonly convergenceDeg: number } | null;
+  readonly trueNorth?: SheetTrueNorth | null;
 }
 
 /** Target pixel size for the map panel's longer dimension. */
@@ -163,15 +165,14 @@ function northArrow(cx: number, top: number, stroke: string): string {
 }
 
 /**
- * The angle of true north from grid north, under the arrow, or nothing when it
- * is not known. A `halo` colour outlines it, as the contour labels are, so a
- * line under it does not cross the figures.
+ * The angle of true north from grid north, under the arrow, or why it is not
+ * given, on two lines; nothing with neither. A `halo` colour outlines it, as
+ * the contour labels are, so a line under it does not cross the figures.
  */
-export function trueNorthLine(right: number, y: number, fill: string, trueNorth: { readonly convergenceDeg: number } | null | undefined, attrs = 'font-family="sans-serif"', halo = '#ffffff'): string {
-  const text = formatTrueNorthFromGrid(trueNorth?.convergenceDeg);
-  return text
-    ? `<text x="${right.toFixed(1)}" y="${y.toFixed(1)}" font-size="8" text-anchor="end" fill="${fill}" paint-order="stroke" stroke="${halo}" stroke-width="2.4" ${attrs}>${xmlEscape(text)}</text>`
-    : '';
+export function trueNorthLine(right: number, y: number, fill: string, trueNorth: SheetTrueNorth | null | undefined, attrs = 'font-family="sans-serif"', halo = '#ffffff'): string {
+  return trueNorthLines(trueNorth)
+    .map((line, i) => `<text x="${right.toFixed(1)}" y="${(y + i * 10).toFixed(1)}" font-size="8" text-anchor="end" fill="${fill}" paint-order="stroke" stroke="${halo}" stroke-width="2.4" ${attrs}>${xmlEscape(line)}</text>`)
+    .join('');
 }
 
 /** Legend rows: one line sample per line kind + index weight, drawn as the map draws them. */

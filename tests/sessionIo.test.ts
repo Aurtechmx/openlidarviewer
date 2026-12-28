@@ -8,6 +8,7 @@ import {
   type SessionModule,
   type StaticScanCloud,
 } from '../src/app/sessionIo';
+import { whenSessionApplied } from '../src/app/sessionApplied';
 import {
   serializeSession,
   parseSession,
@@ -488,9 +489,13 @@ describe('importSession: scan-identity gate against a loaded cloud', () => {
     const confirm = calls.showToast.mock.calls.find((c) => c[1]?.label === 'Apply anyway');
     expect(confirm).toBeTruthy();
 
-    // The confirmation re-runs the same restore with the check skipped.
+    // The confirmation re-runs the same restore with the check skipped, and
+    // whoever asked for the first one is told once the work is in the scene.
+    const told = vi.fn(() => expect(calls.loadMeasurements).toHaveBeenCalledTimes(1));
+    whenSessionApplied(file, told);
     await importSession(file, { skipScanConfirm: true }, deps);
     expect(calls.loadMeasurements).toHaveBeenCalledTimes(1);
+    expect(told).toHaveBeenCalledTimes(1);
     expect(calls.showToast).toHaveBeenCalledWith(
       expect.stringContaining('Applied despite an unverified scan match'),
     );

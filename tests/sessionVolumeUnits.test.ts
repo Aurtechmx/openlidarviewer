@@ -52,6 +52,7 @@ async function controller(unitToMetres: number, verticalUnitToMetres?: number): 
   measure.setContext({ worldUp: [0, 0, 1], origin: null });
   measure.setUnitToMetres(unitToMetres);
   if (verticalUnitToMetres !== undefined) measure.setVerticalUnitToMetres(verticalUnitToMetres);
+  measure.setCrsKnown(true);
   return measure;
 }
 
@@ -112,5 +113,37 @@ describe('volume unit factors in a session', () => {
     const m = await reopen(old, US_SURVEY_FOOT);
     expect(m.volume!.gridAuthority).not.toBe('withheld');
     expect(m.volume!).toMatchObject({ fill: 40, cut: 10, net: 30 });
+  });
+
+  it('a volume saved while the unit was unknown carries no factors and keeps its figures under a CRS chosen later', async () => {
+    const json = saveUnder([volume()], { ...frame(1), crsKnown: false });
+    expect(parseSession(json).measurements[0]!.volume!.horizontalUnitToMetres).toBeUndefined();
+    expect((await reopen(json, US_SURVEY_FOOT)).volume!).toMatchObject({ fill: 40, cut: 10, net: 30 });
+  });
+
+  it('a volume restored onto a layer of unknown unit is compared once, when the unit is known', async () => {
+    const file = parseSession(saveUnder([volume()], frame(US_SURVEY_FOOT)));
+    for (const [chosen, reason] of [
+      [US_SURVEY_FOOT, undefined],
+      [1, "saved horizontal and vertical units (0.3048006 m and 0.3048006 m per unit) do not match this layer's (1 m and 1 m per unit), so the volume needs recomputing"],
+    ] as const) {
+      const measure = await controller(1);
+      measure.setCrsKnown(false);
+      measure.loadMeasurements(structuredClone(file.measurements));
+      measure.recutDerived();
+      const record = () => measure.getMeasurements()[0]!.volume!;
+      expect(record()).toMatchObject({ fill: 40, cut: 10, net: 30 });
+      // Saved again before a CRS is chosen, it still says which units its figures were made in.
+      expect(record().horizontalUnitToMetres).toBe(US_SURVEY_FOOT);
+      measure.setUnitToMetres(chosen);
+      measure.setCrsKnown(true);
+      measure.refreshUnitFrames();
+      expect(record().gridAuthorityReason).toBe(reason);
+      // A CRS replaced after that converts the figures on screen, as for a volume drawn here.
+      const settled = structuredClone(record());
+      measure.setUnitToMetres(0.3048);
+      measure.refreshUnitFrames();
+      expect(record()).toEqual(settled);
+    }
   });
 });

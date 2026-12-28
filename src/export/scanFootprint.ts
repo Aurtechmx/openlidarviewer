@@ -53,9 +53,17 @@ export type FootprintRing = readonly (readonly [number, number])[];
 /**
  * Raised when a footprint cannot be produced honestly: a degenerate extent, an
  * unusable coordinate system, or a corner that leaves the projection's domain.
- * The caller surfaces `message` to the user and writes no file.
+ * The caller surfaces `message` to the user and writes no file. A file that
+ * holds other work is written without the outline and says why with `brief`,
+ * the reason as the end of a sentence.
  */
-export class ScanFootprintError extends Error {}
+export class ScanFootprintError extends Error {
+  readonly brief: string;
+  constructor(message: string, brief = message) {
+    super(message);
+    this.brief = brief;
+  }
+}
 
 /**
  * The structural CRS facts the gate reads. Kept minimal (and structural) so a
@@ -68,6 +76,8 @@ export interface FootprintCrs {
   readonly userConfirmed: boolean;
   /** The name of the local frame the file declares (LOCAL_CS), if any. */
   readonly localFrameName?: string;
+  readonly epsg?: number;
+  readonly name?: string;
 }
 
 /** Where the caller read the extent, stated inside the file. */
@@ -96,6 +106,9 @@ export type FootprintShape = 'bounding rectangle' | 'point-cloud outline';
  *      coordinates." about exactly this state; a published polygon is the
  *      strongest form of using converted coordinates, so it waits for the
  *      confirmation instead of shipping a guess.
+ *      A system the file gives without an EPSG code has low confidence too. The
+ *      Inspector lists systems by their code, so no choice there confirms it,
+ *      and its reason asks for a listed system or a reprojection.
  *
  * A medium- or high-confidence projected / geographic CRS passes, which is the
  * same bar the site KML export applies.
@@ -118,6 +131,12 @@ export function footprintCrsRefusal(crs: FootprintCrs | null | undefined): strin
       + 'guess. Set the coordinate system in the Inspector, then export again.';
   }
   if (crs.confidence === 'low' && !crs.userConfirmed) {
+    // "Unknown CRS" is the reader's name for a record that identifies no system.
+    if (crs.epsg == null && crs.name !== undefined && !/^Unknown CRS\b/i.test(crs.name)) {
+      return "This scan's coordinate system is given without an EPSG code, so its outline cannot be placed on a map. "
+        + 'Set the coordinate system the points are in, in the Inspector. If it is not listed there, '
+        + 'reproject the scan to WGS 84 with PROJ, GDAL or PDAL, then open the result.';
+    }
     return 'The coordinate system was detected with low confidence. Confirm it in the Inspector '
       + 'before exporting an outline that places this scan on a map.';
   }
@@ -209,11 +228,13 @@ export function footprintRectangleRing(extent: FootprintExtent): FootprintRing {
   if (![minX, minY, maxX, maxY].every(Number.isFinite)) {
     throw new ScanFootprintError(
       'The scan extent contains a value that is not a number, so no outline can be drawn from it.',
+      'the scan extent contains a value that is not a number',
     );
   }
   if (maxX <= minX || maxY <= minY) {
     throw new ScanFootprintError(
       'The scan covers no area on the horizontal plane, so it has no outline to export.',
+      'the scan covers no area on the horizontal plane',
     );
   }
   return [
@@ -383,7 +404,8 @@ function monotoneChainRing(points: Point[]): FootprintRing {
  * is either the scan's own bounding rectangle placed on Earth or nothing at
  * all, and a silently invented pair of polygons is a worse trade than a refusal
  * the user can act on. A wide but non-crossing scan is unaffected — 150° of
- * honest longitude passes.
+ * honest longitude passes. The ring is in longitude and latitude whatever the
+ * system of the source, so a reprojected copy of the scan is refused too.
  */
 export function footprintAntimeridianRefusal(ring: FootprintRing): string | null {
   if (ring.length === 0) return null;
@@ -395,11 +417,13 @@ export function footprintAntimeridianRefusal(ring: FootprintRing): string | null
   }
   const span = maxLon - minLon;
   if (span <= 180) return null;
-  return `The scan crosses the ±180° antimeridian: its corners run from ${minLon}° to ${maxLon}° `
+  // Five decimals of a degree are about a metre.
+  const deg = (lon: number): number => Number(lon.toFixed(5));
+  return `The scan crosses the ±180° antimeridian: its corners run from ${deg(minLon)}° to ${deg(maxLon)}° `
     + 'longitude, so a single rectangle drawn between them wraps the long way round the Earth and '
-    + 'outlines almost the whole world instead of the scan. No outline is written. Split the scan '
-    + 'at the antimeridian and export each side, or reproject it to a coordinate system that does '
-    + 'not straddle ±180°.';
+    + 'outlines almost the whole world instead of the scan. No outline is written. For an outline '
+    + 'of each side, keep the points on one side of 180° with the clip box, export them, open that '
+    + 'file and export its scan area; then do the same for the other side.';
 }
 
 /**
@@ -439,6 +463,7 @@ export function footprintLonLatRing(
       if (err instanceof LonLatConversionError) {
         throw new ScanFootprintError(
           `A corner of the scan could not be placed in longitude and latitude. ${err.message}`,
+          'a corner of the scan could not be placed in longitude and latitude',
         );
       }
       throw err;
@@ -446,6 +471,6 @@ export function footprintLonLatRing(
     return [lonLat[0], lonLat[1]] as const;
   });
   const wrapped = footprintAntimeridianRefusal(lonLatRing);
-  if (wrapped) throw new ScanFootprintError(wrapped);
+  if (wrapped) throw new ScanFootprintError(wrapped, 'the scan crosses 180 degrees of longitude');
   return lonLatRing;
 }

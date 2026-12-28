@@ -65,6 +65,20 @@ describe('a scan held only in memory in the package dialog', () => {
   });
 });
 
+describe('the scan files box in the package dialog', () => {
+  it('says that a copy is checked only of the scans it can include', () => {
+    const titleOf = (scans: ReviewPackageDialogInput['scans']): string =>
+      open({ scans }).body.find((e) => /^Scan files/.test(e.attrs['aria-label'] ?? ''))!.parent!.title;
+    const pier = { name: 'pier.laz', bytes: 4096, unavailable: null };
+    const yard = { name: 'yard.laz', bytes: 4096, unavailable: 'No whole-file SHA-256 (not computed: the hash was cancelled).' };
+    const checked = 'Without these files the recipient needs their own copies, which are checked against the package';
+    expect(titleOf([pier])).toBe(checked);
+    expect(titleOf([pier, yard])).toBe(checked);
+    expect(titleOf([yard])).toBe('No open scan can be included in the package');
+    expect(titleOf([])).toBe('No open scan can be included in the package');
+  });
+});
+
 describe('saved views in the package dialog', () => {
   it('states what the saved session carries', () => {
     const d = open();

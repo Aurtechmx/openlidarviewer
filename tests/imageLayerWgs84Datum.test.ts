@@ -3,7 +3,8 @@
  * EPSG transformations to WGS 84 by the transformation PROJ selects at each
  * point, lands where PROJ 9.8.1 puts it, names the transformations and their
  * published accuracy in the layer note, and is refused when part of a NAD83
- * image lies outside every area of use.
+ * image lies outside every area of use. An image on British National Grid is
+ * moved by the shift in the grid's own definition, and the note names it.
  *
  * Reference values are the committed PROJ answers in
  * validation/external-oracles/datum-wgs84/references/datum-to-wgs84.json
@@ -196,6 +197,58 @@ describe('reprojectImage between a datum and WGS 84, against PROJ', () => {
   it('names the inverse for a WGS 84 image on a GDA94 scan', async () => {
     const out = await run(codedAt(334368, 6250948), 32756, 28356);
     expect(out.note).toMatch(/datum transformation between GDA94 and WGS 84: inverse of GDA94 to WGS 84 \(1\) \(EPSG:1150\), a null transformation with a published accuracy of 3 m/);
+  });
+});
+
+/**
+ * British National Grid positions on UTM zone 30N, from PROJ 9.8.1 with
+ * PROJ_NETWORK=OFF: `cs2cs -f %.4f EPSG:27700 EPSG:32630`. EPSG:25830 gives the
+ * same positions to 0.1 mm.
+ */
+const BNG_TO_UTM30: readonly (readonly [number, number, number, number])[] = [
+  [530000, 180000, 699292.6820, 5709783.2103],
+  [258000, 665000, 420492.0313, 6190917.5197],
+  [170000, 40000, 341242.5156, 5564927.3341],
+];
+const BNG_SHIFT = 'OSGB36 to WGS 84 (6) (EPSG:1314), a 7-parameter Helmert shift with a published accuracy of 2 m in Great Britain and the Isle of Man';
+
+describe('reprojectImage between British National Grid and WGS 84 or ETRS89', () => {
+  const intro = (from: number, to: number) => `reprojected from EPSG:${from} to EPSG:${to}; nearest-neighbour resampling moves each pixel by up to half a pixel; `;
+
+  it('puts the image where PROJ puts it and names the shift, its accuracy and where that holds', async () => {
+    for (const [e, n, x, y] of BNG_TO_UTM30) {
+      const out = await run(codedAt(e, n), 27700, 32630);
+      expect(pixelAt(out.image, x, y), `${e} ${n}`).toEqual([20, 20, 7, 255]);
+      expect(out.note).toBe(`${intro(27700, 32630)}datum transformation between OSGB36 and WGS 84: ${BNG_SHIFT}; approximate positions (about 2 m)`);
+    }
+  });
+
+  it('names the inverse for a WGS 84 image on a British National Grid scan', async () => {
+    for (const [e, n, x, y] of BNG_TO_UTM30) {
+      const out = await run(codedAt(x, y), 32630, 27700);
+      expect(pixelAt(out.image, e, n), `${e} ${n}`).toEqual([20, 20, 7, 255]);
+      expect(out.note).toBe(`${intro(32630, 27700)}datum transformation between OSGB36 and WGS 84: inverse of ${BNG_SHIFT}; approximate positions (about 2 m)`);
+    }
+  });
+
+  it('says that ETRS89 is treated as identical to WGS 84', async () => {
+    const [e, n, x, y] = BNG_TO_UTM30[0]!;
+    const there = await run(codedAt(e, n), 27700, 25830);
+    expect(pixelAt(there.image, x, y)).toEqual([20, 20, 7, 255]);
+    expect(there.note).toBe(`${intro(27700, 25830)}datum transformation between OSGB36 and WGS 84: ${BNG_SHIFT}; ETRS89 is treated as identical to WGS 84; approximate positions (about 2 m)`);
+    const back = await run(codedAt(x, y), 25830, 27700);
+    expect(pixelAt(back.image, e, n)).toEqual([20, 20, 7, 255]);
+    expect(back.note).toContain(`inverse of ${BNG_SHIFT}; ETRS89 is treated as identical to WGS 84; approximate positions (about 2 m)`);
+  });
+
+  it('gives no size where the image lies outside the area the shift is published for', async () => {
+    // Paris, from the same PROJ run: EPSG:27700 (718989.2530, -106433.9718).
+    const wholly = await run(codedAt(718989.253, -106433.9718), 27700, 32630);
+    expect(wholly.note).toBe(`${intro(27700, 32630)}datum transformation between OSGB36 and WGS 84: ${BNG_SHIFT}; the image lies outside that area, so the accuracy of its positions is not known`);
+    // The area ends at 1.92 E: an image across that meridian off Lowestoft.
+    const [e, n] = onPlane(epsgToProj4(27700)!, 1.92, 52.5);
+    const partly = await run(codedAt(e, n), 27700, 32631);
+    expect(partly.note).toBe(`${intro(27700, 32631)}datum transformation between OSGB36 and WGS 84: ${BNG_SHIFT}; approximate positions (about 2 m); part of the image lies outside that area, where the accuracy of its positions is not known`);
   });
 });
 

@@ -93,8 +93,10 @@ export class AnnotationController {
   private _editor: AnnotationEditor | null = null;
   // The annotation the open card is editing; null for a new-annotation draft.
   private _editingId: string | null = null;
-  /** The layer the open new-annotation card was picked on. */
-  private _draftOwner: WorkOwnership | undefined;
+  /** The number of the card opened last. */
+  private _cardNo = 0;
+  /** The point the open new-annotation card was picked on, the view at the click, its scan, and the layer that is. */
+  private _draft: { local: Vec3Object; cameraState?: SavedCameraState; georef?: AnnotationGeoref; owner?: WorkOwnership } | null = null;
   private _editorLoad: Promise<AnnotationEditor> | null = null;
   private readonly _editorSlot: HTMLElement = el('div', { className: 'olv-hidden' });
   /** Bytes of attached files, by SHA-256, for this document. Cleared on reset, except those {@link heldAttachments} names. */
@@ -189,10 +191,16 @@ export class AnnotationController {
     return this._editor?.hasUnsavedChanges === true;
   }
 
+  /** The number of the open card while {@link hasUnsavedEdit}, else null: each card has its own. */
+  get unsavedCard(): number | null {
+    return this.hasUnsavedEdit ? this._cardNo : null;
+  }
+
   /** Close the card without asking: what it was for (the scan, the session) is going away. */
   closeEditor(): void {
     this._editor?.close();
     this._editingId = null;
+    this._draft = null;
   }
 
   /** Close the card if it is editing `id` (any annotation when `id` is null). */
@@ -314,7 +322,9 @@ export class AnnotationController {
   ): void {
     this._setHint('Fill in the annotation, then Save');
     this._editingId = null;
-    this._draftOwner = this._pickedOwner(georef);
+    this._cardNo++;
+    const draft = { local, cameraState, georef, owner: this.pickedOwner(georef) };
+    this._draft = draft;
     this._withEditor((editor) => editor.open({
       x: screenX,
       y: screenY,
@@ -323,11 +333,14 @@ export class AnnotationController {
       measurements: this._measurements(),
       attachments: this._attachmentSource([]),
       onSave: (fields) => {
-        if (georef?.pickedCloud !== undefined && this._isLoaded && !this._isLoaded(georef.pickedCloud)) {
+        this._draft = null;
+        // As `moveDraft` left them.
+        const { local, cameraState, georef } = draft;
+        if (this._pickedScanClosed(georef)) {
           this._setHint('The scan this point was picked on was closed, so the annotation was not saved');
           return;
         }
-        const picked = this._pickedOwner(georef);
+        const picked = this.pickedOwner(georef);
         const created = this.add({
           // Untitled: named after its category and the marker number it is about to get.
           title: fields.title.trim() || defaultAnnotationTitle(fields.type, this._annotations.length + 1),
@@ -354,6 +367,7 @@ export class AnnotationController {
         this._setHint(this._savedHint(this._annotations.indexOf(created) + 1));
       },
       onCancel: () => {
+        this._draft = null;
         this._setHint(this._armedHint());
       },
     }));
@@ -393,23 +407,51 @@ export class AnnotationController {
   }
 
   /** The owner a pick gives: the static layer or the stream it landed on, when that has an id. */
-  private _pickedOwner(georef: AnnotationGeoref | undefined): WorkOwnership | undefined {
-    const picked = georef?.pickedCloud ?? georef?.pickedStream;
+  pickedOwner(on: Pick<AnnotationGeoref, 'pickedCloud' | 'pickedStream'> | undefined): WorkOwnership | undefined {
+    const picked = on?.pickedCloud ?? on?.pickedStream;
     const layerId = picked !== undefined ? this._layerOf?.(picked) : null;
-    return layerId ? { layerId, frame: georef?.pickedStream !== undefined ? 'source-local' : 'project' } : undefined;
+    return layerId ? { layerId, frame: on?.pickedStream !== undefined ? 'source-local' : 'project' } : undefined;
+  }
+
+  /** The layer id of the note in the card, or of the point a new note was picked on; null when none is recorded. */
+  get cardLayer(): string | null {
+    return (this._editingId === null ? this._draft?.owner : this.get(this._editingId)?.owner)?.layerId ?? null;
+  }
+
+  /** The layer or the stream the point of the open new-note card was picked on; undefined when no such card is open. */
+  get draftScan(): unknown {
+    return this._draft?.georef?.pickedCloud ?? this._draft?.georef?.pickedStream;
+  }
+
+  /**
+   * The scan of the open new-note card goes on as `on`: its copy at another
+   * density, or its file opened again. The card stays open, and Save makes the
+   * note there. `by` is how far the scan moved in the scene.
+   */
+  moveDraft(on: Pick<AnnotationGeoref, 'pickedCloud' | 'pickedStream'>, by: readonly [number, number, number]): void {
+    const draft = this._draft;
+    if (!draft?.georef) return;
+    const { local: p, cameraState: c } = draft;
+    const moved = (v: readonly [number, number, number]): [number, number, number] => [v[0] + by[0], v[1] + by[1], v[2] + by[2]];
+    draft.local = { x: p.x + by[0], y: p.y + by[1], z: p.z + by[2] };
+    if (c) draft.cameraState = { ...c, position: moved(c.position), target: moved(c.target) };
+    draft.georef = { ...draft.georef, pickedCloud: undefined, pickedStream: undefined, ...on };
+    draft.owner = this.pickedOwner(on);
   }
 
   /**
    * The scan the open card's note sits on is going away. When `isOn` says the
    * card is on that scan, it is saved if anything in it was typed or picked,
-   * and closed either way. `isOn` is given the layer id of the note, or of the
-   * point a new note was picked on, null when none is recorded. True when a
-   * file still being read into the card was left out.
+   * and closed either way. A new note with text whose scan is closed already
+   * cannot be saved: its card stays open, and its Save says why. `isOn` is given
+   * the layer id of the note, or of the point a new note was picked on, null
+   * when none is recorded. True when a file still being read into the card was
+   * left out.
    */
   settleCard(isOn: (layerId: string | null) => boolean): boolean {
     if (!this._editor?.isOpen) return false;
-    const on = this._editingId === null ? this._draftOwner : this.get(this._editingId)?.owner;
-    if (!isOn(on?.layerId ?? null)) return false;
+    if (!isOn(this.cardLayer)) return false;
+    if (this._editor.hasUnsavedChanges && this._pickedScanClosed(this._draft?.georef)) return false;
     const leftOut = this._editor.hasUnsavedChanges && this._editor.saveOpen();
     this.closeEditor();
     return leftOut;
@@ -421,11 +463,17 @@ export class AnnotationController {
   }
 
   /**
-   * Report whether a picked cloud is still open. A note whose scan was closed
-   * while its editor was open is not saved, so it never lands on another scan.
+   * Report whether a picked cloud or stream is still open. A note whose scan was
+   * closed while its editor was open is not saved, so it never lands on another scan.
    */
   setLayerPresence(isLoaded: ((layer: unknown) => boolean) | null): void {
     this._isLoaded = isLoaded;
+  }
+
+  /** The layer or the stream this point was picked on is not open. */
+  private _pickedScanClosed(georef: AnnotationGeoref | undefined): boolean {
+    const picked = georef?.pickedCloud ?? georef?.pickedStream;
+    return picked !== undefined && this._isLoaded !== null && !this._isLoaded(picked);
   }
 
   /** Give every annotation without an owner this one, those an undo or redo brings back included. */
@@ -453,7 +501,8 @@ export class AnnotationController {
     this._redoStack = this._redoStack.map(all);
     const list = all(this._annotations);
     if (list.every((a, i) => a === this._annotations[i])) return;
-    this.closeEditor();
+    // The card of a new note has no note in the list yet, so it stays open.
+    if (this._editingId !== null) this.closeEditor();
     this._annotations = list;
     this._selectedId = null;
     this._sync();
@@ -492,7 +541,7 @@ export class AnnotationController {
     this._editor?.setMovePending(false);
     const i = this._annotations.findIndex((a) => a.id === id);
     if (i < 0) return;
-    if (georef?.pickedCloud !== undefined && this._isLoaded && !this._isLoaded(georef.pickedCloud)) {
+    if (this._pickedScanClosed(georef)) {
       this._setHint('The scan this point was picked on was closed, so the pin was not moved');
       return;
     }
@@ -509,7 +558,7 @@ export class AnnotationController {
     }
     // Owned like a new note: the layer it was picked on, else the active one,
     // else none, as on a scan that is open alone.
-    const owner = this._pickedOwner(georef) ?? this._ownerProvider?.();
+    const owner = this.pickedOwner(georef) ?? this._ownerProvider?.();
     if (owner) next.owner = owner;
     else delete next.owner;
     const [from, to] = was.owner?.layerId && next.owner?.layerId ? [was.owner.layerId, next.owner.layerId] : [was.layerId, next.layerId];
@@ -542,6 +591,8 @@ export class AnnotationController {
     const a = this.get(id);
     if (!a) return;
     this._editingId = id;
+    this._draft = null;
+    this._cardNo++;
     this._movingId = null;
     this._withEditor((editor) => editor.open({
       x: screenX,
@@ -687,9 +738,15 @@ export class AnnotationController {
   /** Replace every annotation — used when importing a session. */
   loadAnnotations(list: Annotation[]): void {
     this.closeEditor(); // the card was for the document being replaced
-    this._annotations = list.slice();
     this._selectedId = null;
-    // Importing a session is a fresh document — the undo history starts over.
+    this.loadKeepingCard(list);
+  }
+
+  /** Replace the list as {@link loadAnnotations} does, and leave the open card and the selection of a note in it as they are. */
+  loadKeepingCard(list: Annotation[]): void {
+    this._annotations = list.slice();
+    if (this._selectedId !== null && !this.get(this._selectedId)) this._selectedId = null;
+    // The undo history starts over with the list.
     this._undoStack = [];
     this._redoStack = [];
     this._sync();

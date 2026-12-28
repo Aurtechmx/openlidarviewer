@@ -40,12 +40,14 @@ import { compatibilityFrameOf } from '../model/compatibilityFrame';
 import type { CrsInfo } from '../io/crs';
 import { datasetIdentity, type DatasetIdentity } from '../geo/CrsService';
 import type { AppContext } from './appContext';
-import { createDrawnLayers, type DrawnLayer, type MovedLayer } from './drawnLayers';
+import { createDrawnLayers, type DrawnLayer, type DrawnLayers, type MovedLayer } from './drawnLayers';
 import { createSceneFollow, type SceneFollowDeps, type SceneScans } from './sceneFollow';
 import { openLayerRecord, openStreamScan } from './sessionViewFrame';
 import { ownerIdsOf } from './measurementOwnership';
 import { streamRecordOf } from '../io/previewRecord';
 export { handOverLayer, moveLayerWork } from './layerWorkMove';
+export { clearedLasso, layerLeaves } from './layerLeaves';
+export { lassoFrame, lassoSaveTarget, type LassoScans, type LassoSource } from './lassoVolumeScan';
 import { sceneOriginFor, type ProjectFrameService, type ProjectFrameLayer } from './projectFrame';
 import { truncationNote } from '../io/truncation';
 
@@ -104,17 +106,27 @@ export interface LayerService {
   buildLayerInfos(): LayerInfo[];
   /**
    * Push the model's effective visibility (intent + solo) to viewer + Inspector,
-   * then re-seed the intensity filter from the scans now shown.
+   * grade the work of the scans it shows, then re-seed the intensity filter from
+   * the shown scans.
    */
   applyVisibility(): void;
+  /**
+   * A scan was shown: grade the measurements that have no grade, such as one
+   * graded while its scan was hidden, once their scans are all shown and
+   * unlocked. A grade that is there stays, also while its scan is hidden.
+   */
+  gradeShown(): void;
   /**
    * Re-seed the Inspector's intensity filter from the visible static layers.
    * The filter is one window over every layer, so its extent follows the set
    * of shown layers. A stream-only scene is left to its own one-time seed.
    */
   refreshIntensityExtent(): void;
-  /** Recompute cross-layer CRS mismatches, compare availability, and the compass. */
-  refreshCrsFlags(): void;
+  /**
+   * Recompute cross-layer CRS mismatches, compare availability, and the compass.
+   * `note` is shown in one message with the notices of the frame pass.
+   */
+  refreshCrsFlags(note?: string | null): void;
   /** Record a layer's explicit show/hide intent, then re-apply visibility. */
   setVisible(id: string, visible: boolean): void;
   /** Toggle solo isolation for a layer, then re-apply visibility. */
@@ -145,6 +157,12 @@ export interface LayerService {
   focusPick(scan: unknown, set: () => void): void;
   /** The scans the camera and the clip box are on. */
   sceneScans(): SceneScans;
+  /** Take out a clip box whose scans have all left the scene, and hold it for its file. Returns what to tell the user, or null. */
+  releaseClip(): string | null;
+  /** Called before the work of a waiting session is cleared from the scene. Returns what puts the clip box back, or null when there is none or it goes with that work. */
+  keepClip(): (() => void) | null;
+  /** The record of a layer that was open, by its id, and the origin it was last drawn from. */
+  lastDrawn: DrawnLayers['at'];
 }
 
 /**
@@ -376,10 +394,31 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
   function applyVisibility(): void {
     const viewer = getViewer();
     const eff = resolveVisibility(buildLayerInfos(), layers.solo);
+    const shows = !!viewer.measure && [...eff].some(([id, on]) => on && !viewer.isCloudVisible(id));
     for (const [id, on] of eff) viewer.setCloudVisible(id, on);
+    if (shows) gradeShown();
     getInspector().setLayerSolo(layers.solo);
     refreshIntensityExtent();
     deps.onVisibilityApplied?.();
+  }
+
+  function gradeShown(): void {
+    const viewer = getViewer(), measure = viewer.measure;
+    const read = viewer.clouds().filter((id) => viewer.isCloudVisible(id) && !viewer.isCloudLocked(id)).map((id) => viewer.getCloud(id));
+    const ids = new Set(read.map((cloud) => viewer.layerSourceId?.(cloud) ?? cloud?.name));
+    // What an Undo puts back is graded too. A shape still being drawn has no `trust` field.
+    const work = [...measure.getMeasurements(), ...measure.heldWork().filter((m) => 'trust' in m)];
+    const kept = work.filter((m) => m.trust || !ownerIdsOf(m).every((id) => ids.has(id))).map((m) => [m, m.trust] as const);
+    // Beside a streamed scan no measurement has a grade.
+    if (kept.length === work.length || viewer.streamingCloud) return;
+    const { scanUnplaced } = measure;
+    measure.holdChange(() => {
+      // The refresh grades all work, so what is kept is put back before it is told.
+      // It works out no withheld chart or volume while a scan is not in its place.
+      measure.scanUnplaced = () => true;
+      try { measure.refreshUnitFrames(false); } finally { measure.scanUnplaced = scanUnplaced; }
+      for (const [m, trust] of kept) m.trust = trust;
+    });
   }
 
   function refreshIntensityExtent(): void {
@@ -415,7 +454,8 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
   let healthMod: typeof import('./layerHealth') | null = null;
   let healthLoading = false;
 
-  function syncProjectFrame(infos: readonly LayerInfo[]): void {
+  /** Place `infos` in the project frame. True when one of them is new or its verdict differs from the last pass. */
+  function syncProjectFrame(infos: readonly LayerInfo[], note?: string | null): boolean {
     const viewer = getViewer();
     // Compatibility is an explicit four-state fact per layer, not the absence
     // of a detected mismatch. That inversion is the point: the previous rule
@@ -448,6 +488,7 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
       }
     }
     priorJudgement = nextPrior;
+    const placed = inputs.some(({ id }) => lastCompatibility.get(id) !== compat.get(id));
     lastCompatibility = compat;
     const stateOf = (id: string): LayerCompatibility => compat.get(id) ?? 'unknown';
     const layers: ProjectFrameLayer[] = [];
@@ -565,14 +606,18 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
     }
     const empty = infos.length === 0 && !viewer.hasStreamingCloud && !deps.isOpening?.();
     // One message at a time is on screen, so the notices of a pass are one.
-    notices = [];
+    notices = note ? [note] : [];
     const moved = drawnLayers.follow(drawn, streamRecordOf(viewer.streamingCloud), empty);
     if (moved.length > 0) deps.onLayersMoved?.(moved, say);
     if (empty) sceneFollow?.forget();
     else followScene();
+    // With no loaded layer left beside a stream, the clip box on the last one leaves as its other work does.
+    const kept = infos.length === 0 && viewer.hasStreamingCloud ? releaseClip() : null;
+    if (kept) notices.push(kept);
     const text = notices.join(' ');
     notices = null;
     if (text) deps.showToast?.(text);
+    return placed;
   }
 
   /** The messages of the frame pass that is running. */
@@ -610,12 +655,23 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
     const viewer = getViewer() as Viewer | null;
     return viewer ? sceneFollow?.scans(viewer) ?? {} : {};
   }
+  function releaseClip(): string | null {
+    const viewer = getViewer() as Viewer | null;
+    return viewer ? sceneFollow?.release(viewer) ?? null : null;
+  }
+  function keepClip(): (() => void) | null {
+    const viewer = getViewer() as Viewer | null;
+    return viewer ? sceneFollow?.keep(viewer) ?? null : null;
+  }
   scans?.onActiveChange(() => followScene());
 
-  function refreshCrsFlags(): void {
+  function refreshCrsFlags(note?: string | null): void {
     const infos = buildLayerInfos();
     const m = detectCrsMismatch(infos);
-    syncProjectFrame(infos);
+    // A grade and a figure read the points of the scans in one frame where they
+    // are drawn, so the work is gone over again once a scan has got its place.
+    // The line in the measure bar stays.
+    if (syncProjectFrame(infos, note)) getViewer().measure?.refreshUnitFrames?.(false);
     const inspector = getInspector();
     // The compatibility map rides along so the panel can say WHY a layer is
     // out of the combined results, instead of it just quietly not being there.
@@ -725,7 +781,7 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
   }
 
   const placementOf = (id: string) => lastPlacement.get(id) ?? null;
-  return { buildLayerInfos, applyVisibility, refreshIntensityExtent, refreshCrsFlags, setVisible, toggleSolo, soloOnly, placementOf, followScene, placeScene, placeCamera, jumpToNote, focusPick, sceneScans };
+  return { buildLayerInfos, applyVisibility, gradeShown, refreshIntensityExtent, refreshCrsFlags, setVisible, toggleSolo, soloOnly, placementOf, followScene, placeScene, placeCamera, jumpToNote, focusPick, sceneScans, releaseClip, keepClip, lastDrawn: drawnLayers.at };
 }
 
 /** The declared vertical linear-unit name, or null when the CRS carries none. */

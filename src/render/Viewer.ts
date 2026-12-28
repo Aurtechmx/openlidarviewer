@@ -55,7 +55,6 @@ import { buildExportAdapter, figureViewContextOf, serialJobs } from './exportAda
 import type { ExportAdapterCloud, ExportCloudCrs } from './exportAdapter';
 import { imageExportModeAvailability, type ExportModeAvailability } from './exportModeAvailability';
 import { buildColorLegend, type ColorLegend, type IntensityExtent, type ResidentIntensity } from './colorLegend';
-import { resolveSceneOrigin } from '../io/coordinateBridge';
 import type { ClassVisibility } from './class/classVisibility';
 import { INTENSITY_VALID_ATTRIBUTE, ShownPointsMemo, buildPointFilterAccept, elevWindowFieldsFor } from './pointFilterAccept';
 import { PHI_CONJUGATE } from './streaming/fadeDither';
@@ -134,7 +133,7 @@ import {
 } from './measure/profileSectionSeam';
 import { gatherVolumeBuffers, samplePolygonVolume, cloudReduction, CUT_FILL_VOLUME_METHOD } from './measure/polygonVolumeSample';
 import {
-  integrableClouds, sharedDatumRefusal, integrableEntries, streamingMayCombine, gatherReadsLayer,
+  awaitsPlace, integrableClouds, sharedDatumRefusal, lassoReads, lassoShortfall, streamingMayCombine, streamIdOf, supportLayers, gatherReadsLayer, workClouds, workRefusalText, type LassoReads, type WorkFigure,
 } from './integrableClouds';
 import type { LayerCompatibility } from '../model/layerCompatibility';
 import { gatherTerrainScene, type TerrainGather } from './terrainGather';
@@ -185,6 +184,7 @@ import {
   accumulatorOffset,
   rayOriginToLayer,
   placePoint, anchoredOnReadLayers,
+  sharedDrawnOrigin, type DrawnLayerEntry,
 } from './layerPlacement';
 import type { LayerSpatialTransform } from '../geo/ProjectSpatialFrame';
 import {
@@ -792,8 +792,6 @@ export class Viewer {
   private _toolPaused = false;
   private _measureListeners: MeasureListeners = {};
   private _inspectListeners: InspectListeners = {};
-  /** True when the inspect frame's horizontal axes are lon/lat degrees. */
-  private _inspectGeographicHorizontal = false;
   private _annotateListeners: AnnotateListeners = {};
   private _probeListeners: ProbeListeners = {};
   /** Last pointer position over the canvas, in NDC, for the measure preview. */
@@ -898,7 +896,7 @@ export class Viewer {
     // Picking tools — while one is active, a canvas click picks a point.
     this._canvas = canvas;
     this._measure = new MeasureController({ onExit: () => this.setMeasureMode(false) });
-    this._measure.setSnapLayers(() => this._clouds, () => !!this._streaming);
+    this._measure.setSnapLayers(() => this._clouds, () => !!this._streaming, (on) => supportLayers(this._clouds, on, (e) => this.layerSourceId?.(e.cloud) ?? e.cloud.name));
     this._measure.setPicker((ndcX, ndcY, options) => { // the point under the cursor and whether it is Withheld; with skipWithheld, the nearest one that is not
       const skip = options?.skipWithheld === true, hit = this._pickDetailed(ndcX, ndcY, false, skip), st = hit ? null : this._pickStreamingDetailed(ndcX, ndcY, skip), p = hit?.point ?? st?.point;
       return p ? { point: [p.x, p.y, p.z], layer: hit?.cloud ?? (st ? this.streamingCloud : undefined), withheld: hit ? pickIsWithheld(hit.cloud.classificationFlags, hit.index) : pickIsWithheld(st?.decoded.classificationFlags, st?.index) } : null;
@@ -942,24 +940,21 @@ export class Viewer {
       // The configured world up, not a hardcoded [0,0,1]: a Y-up phone scan
       // gets cut along the wrong axis otherwise.
       worldUp: (): Vec3 => this._measure.worldUp, // the scene's, or the measurement's own layer's while it samples
-      streamingCoverage: () => this._streamingCoverage(), streamingPointFormat: () => this._streaming?.cloud.pointFormat, streamingSourceId: () => (this._streaming ? `${STREAMING_SOURCE_ID}:${this._streaming.cloud.name}` : STREAMING_SOURCE_ID),
+      streamingCoverage: () => this._streamingCoverage(), streamingPointFormat: () => this._streaming?.cloud.pointFormat, streamingSourceId: () => (this._streaming ? `${STREAMING_SOURCE_ID}:${this._streaming.cloud.name}` : STREAMING_SOURCE_ID), streamingLayerId: () => streamIdOf(this._streaming?.cloud),
     });
-    this._measure.setProfileSampler((a, b, opts) => this.profileSeam.sampleSeries(a, b, opts)); this._measure.profileChartRefusal = () => sharedDatumRefusal(this._clouds.values()); this._measure.heldFileRead = () => this.profileSeam.fileRead()?.record ?? null;
-    // Volume sampler: visible, unlocked clouds plus resident streaming nodes,
-    // with their flags and classes so Withheld and noise points stay out.
-    // `up` is the measurement's own layer up, matching `autoReferenceZ` (v0.4.4 B1).
-    this._measure.setVolumeSampler(
-      (polygon, referenceZ, up: Vec3 = this._measure.worldUp): { record: VolumeRecord; residentOnly: boolean } | null => {
-        const { buffers, total, streamingPoints, reductions } = gatherVolumeBuffers(
-          integrableClouds(this._clouds.values()),
-          (n) => (this._streamingMayCombine(n) ? [...this._streamingPickData.values()].map((e) => e.decoded) : []),
-          cloudReduction,
-        );
-        if (total === 0) return null;
-        // Resident-only whenever streaming bytes were in the walk.
-        return { record: samplePolygonVolume(buffers, total, polygon, referenceZ, up, reductions), residentOnly: streamingPoints > 0 };
-      },
-    );
+    this._measure.setProfileSampler((a, b, opts) => this.profileSeam.sampleSeries(a, b, opts)); this._measure.profileChartRefusal = (on, apart) => this._workRefusal('profile', on, apart); this._measure.volumeRefusal = (on, apart) => this._workRefusal('volume', on, apart); this._measure.scanUnplaced = () => [...this._clouds.values()].some(awaitsPlace); this._measure.heldFileRead = () => this.profileSeam.fileRead()?.record ?? null;
+    // Volume sampler: the clouds work on the layers `on` reads, or the resident
+    // streaming nodes, with their flags and classes so Withheld and noise points
+    // stay out. `up` is the measurement's own layer up, matching `autoReferenceZ` (v0.4.4 B1).
+    this._measure.setVolumeSampler((polygon, referenceZ, up: Vec3 = this._measure.worldUp, on): { record: VolumeRecord; residentOnly: boolean } | null => {
+      const reads = this._workReads(on);
+      const { buffers, total, streamingPoints, reductions } = gatherVolumeBuffers(
+        reads.clouds, (n) => (reads.stream && this._streamingMayCombine(n) ? [...this._streamingPickData.values()].map((e) => e.decoded) : []), cloudReduction,
+      );
+      if (total === 0) return null;
+      // Resident-only whenever streaming bytes were in the walk.
+      return { record: samplePolygonVolume(buffers, total, polygon, referenceZ, up, reductions), residentOnly: streamingPoints > 0 };
+    });
     this._inspect = new InspectTool(() => this._activeCamera(), canvas, {
       onExit: () => this.setInspectMode(false), onMoveView: (on) => this.setToolPaused(on), // touch has no Space to hold
     });
@@ -985,7 +980,7 @@ export class Viewer {
     this._annotate.setMeasurementSource(() =>
       this._measure.getMeasurements().map((m) => ({ id: m.id, name: m.name })),
     );
-    this._probe = new LiveProbe(() => this._inspect.coordinateCrs());
+    this._probe = new LiveProbe((info) => this._inspect.frameOf(info).crs);
 
     // ── leak-free listener wiring. Every listener is
     //    stored as a bound reference and removed in `dispose()`, so a
@@ -1176,11 +1171,11 @@ export class Viewer {
     const { mesh, material, colorAttr } = this._meshForCloud(cloud, mode);
     this._scene.add(mesh);
 
-    this._clouds.set(id, { cloud, mesh, material, colorAttr, mode });
+    // Beside other layers a new one is out of the frame they share until the layer service has placed it,
+    // which then recolours by the shared elevation window as well.
+    this._clouds.set(id, { cloud, mesh, material, colorAttr, mode, ...(this._clouds.size > 0 ? { mounted: false } : {}) });
     // Publish the acquisition grid this layer carries, keyed by the renderer's own id.
     this._organized.register(id, cloud);
-    // A new frame-sharing cloud changes the shared elevation window when on.
-    this.refreshProjectSharedElevation();
     this._configureForClouds();
     // A first cloud can arrive already in a scalar default mode (elevation
     // on a colourless scan) without any setColorMode call — the legend must
@@ -1192,7 +1187,7 @@ export class Viewer {
   /** A cloud's point mesh coloured by `mode`; the layer and the preview share it. */
   private _meshForCloud(cloud: PointCloud, mode: ColorMode): PointMeshHandle {
     // The options a mode switch uses (trim, coverage grid, up axis from the layer's resolved frame); a
-    // shared elevation window is folded in by addCloud's refresh. Classification and intensity are the
+    // shared elevation window is folded in once the layer is placed. Classification and intensity are the
     // cloud's own, already in lockstep with its positions, so every attribute aligns per point.
     return this.buildPointMesh(
       cloud.positions,
@@ -1411,22 +1406,17 @@ export class Viewer {
    * clouds that disagree yield no datum whichever arrived first, and removing
    * the odd one out restores it.
    *
-   * `resolveSceneOrigin` is the same unanimity rule the georeference seam
-   * applies before emitting a world file — an absolute elevation is the same
-   * kind of claim about the same frame, so it answers to the same gate.
+   * A cloud supports the origin it is DRAWN from, its placement included, since
+   * picks and samples are local to that one. A new placement or verdict asks
+   * again for that reason. A stream is never placed.
    */
   private _refreshMeasureDatum(): void {
     this._measure.invalidateSnap();
-    const origins: Array<readonly number[] | null> = [];
-    if (this._streaming) origins.push(this._streaming.cloud.renderOrigin ?? null);
-    // SOURCE origins (float64-transform.md step 2): equal to live origins
-    // today; unanimity still refuses unreferenced/foreign layers. Mounted
-    // layers resolve via sourceOrigin + transform at the contract's step 3.
-    for (const { cloud } of this._clouds.values()) origins.push(cloud.sourceOrigin ?? null);
-    const origin = resolveSceneOrigin(origins);
+    const layers: DrawnLayerEntry[] = [...this._clouds.values()];
+    if (this._streaming) layers.push({ cloud: { sourceOrigin: this._streaming.cloud.renderOrigin } });
     this._measure.setContext({
       worldUp: [this._worldUp.x, this._worldUp.y, this._worldUp.z],
-      origin: origin ? [origin[0], origin[1], origin[2]] : null,
+      origin: sharedDrawnOrigin(layers),
     });
   }
 
@@ -1482,11 +1472,13 @@ export class Viewer {
   /**
    * Record what a layer has proven about the project frame. Combined estimators (terrain, profile, cut/fill volume,
    * lasso) read this and refuse anything not `verified`: points from an unproven frame do not mean what their neighbours do.
+   * The measure datum depends on it too, so a changed verdict asks for that again.
    */
   setCloudCompatibility(id: string, compatibility: LayerCompatibility): void {
     const entry = this._clouds.get(id);
     if (!entry || entry.compatibility === compatibility) return;
     entry.compatibility = compatibility;
+    this._refreshMeasureDatum();
     this.requestFrame();
   }
 
@@ -1531,6 +1523,10 @@ export class Viewer {
     // one, so no resident node is ever in the project frame and this is `false`.
     return streamingMayCombine(staticCount, this._streamingCompatibility(), false);
   }
+  /** The scans a figure of work drawn on the layers `on` reads, by the ids the profile seam records them under. */
+  private _workReads(on: readonly string[] = []) { return workClouds(this._clouds.values(), on, (e) => this.layerSourceId?.(e.cloud) ?? e.cloud.name, this._streaming && { id: streamIdOf(this._streaming.cloud) }); }
+  private _workRefusal(figure: WorkFigure, on: readonly string[], apart?: boolean): string | null { return on.length === 0 ? sharedDatumRefusal(this._clouds.values(), figure) : workRefusalText(figure, this._workReads(on).refusal, apart); }
+  /** What a lasso drawn while layer `activeId` is active reads of the open scans. */ lassoReads(activeId: string | null): LassoReads<CloudEntry> { return lassoReads(this._clouds, activeId, !!this._streaming); }
 
   /** Whether a streaming COPC cloud is currently open. */
   get hasStreamingCloud(): boolean { return this._streaming !== null; }
@@ -1720,6 +1716,8 @@ export class Viewer {
   removeCloud(id: string): void {
     const entry = this._clouds.get(id);
     if (!entry) return;
+    // Read while the layer is listed: measurements name their layer by this id.
+    const layerId = this.layerSourceId?.(entry.cloud);
     this._scene.remove(entry.mesh);
     entry.mesh.geometry.dispose();
     entry.material.dispose();
@@ -1736,6 +1734,7 @@ export class Viewer {
     // Same reason as the streaming detach: the scene's datum is whatever the
     // REMAINING clouds agree on. Navigation up returns to a survivor's.
     this.alignUpToLayer(this._upAuthority === id ? null : this._upAuthority, true);
+    if (layerId) this._measure.layerClosed(layerId);
     this._nav.setHasCloud(navigationAvailable(this._clouds.size, this._streaming !== null));
     // A removed layer shrinks the shared elevation window when on.
     this.refreshProjectSharedElevation();
@@ -1760,14 +1759,14 @@ export class Viewer {
 
   /** Why the last terrain gather declined a frame it could not settle, for the runner to show; null otherwise. */
   terrainGatherDecline: string | null = null;
-  /** Gather the terrain-analysis positions buffer (`terrainGather.ts`) over this scene. */
+  /** Gather the terrain-analysis positions buffer (`terrainGather.ts`) over this scene: the loaded scans, or a stream open alone. A run beside loaded scans takes its coordinate system and origin from the active one. */
   gatherTerrainPositions(maxPoints = 300_000): TerrainGather | null {
     this.terrainGatherDecline = null;
     return gatherTerrainScene({
       clouds: this._clouds,
       classEpoch: (id) => this._classEpochs.current(id),
       crsOf: (cloud) => this._exportCrsResolver?.(cloud).resolved ?? cloud.metadata?.crs,
-      streamingMayCombine: (staticCount) => this._streamingMayCombine(staticCount),
+      streamingMayCombine: (staticCount) => this._clouds.size === 0 && this._streamingMayCombine(staticCount),
       residentNodes: () => this._streamingPickData.values(),
       streamingSource: () => this._streaming?.cloud,
       hasStreaming: () => !!this._streaming,
@@ -1869,7 +1868,7 @@ export class Viewer {
   }
 
   /** Whether a cloud is currently locked out of picking. */ isCloudLocked(id: string): boolean { return this._clouds.get(id)?.locked === true; }
-  /** Whether the terrain and routing gather reads this layer; with `shown`, once it is shown and unlocked and the others drawn as `shown` says. */ gatherReads(id: string, shown?: (k: string) => boolean): boolean { return gatherReadsLayer(this._clouds, id, this._streaming ? { id: this._streaming.cloud.id, joins: (n) => this._streamingMayCombine(n) } : null, shown); }
+  /** Whether the terrain and routing gather reads this layer; with `shown`, once it is shown and unlocked and the others drawn as `shown` says. */ gatherReads(id: string, shown?: (k: string) => boolean): boolean { return gatherReadsLayer(this._clouds, id, this._streaming ? { id: this._streaming.cloud.id, joins: (n) => this._clouds.size === 0 && this._streamingMayCombine(n) } : null, shown); }
 
   // ─────────────────────────────────────────────────────────────────────────
   // Colour mode & point size
@@ -3191,10 +3190,9 @@ export class Viewer {
     /** `verticalUnitToMetres`; defaults to `lin`. A compound CRS needs both factors. */
     vert: number = lin,
     basis: LassoSelectionBasis = 'through-surfaces', onEmpty?: (reason: LassoEmptyReason) => void,
+    activeId: string | null = null, // the active scan, which the lasso is work on (`lassoReads`)
   ): LassoVolumeReturn | null {
-    const canvas = this._canvas;
-    if (!canvas) return null;
-    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const w = this._canvas?.clientWidth ?? 0, h = this._canvas?.clientHeight ?? 0;
     if (w === 0 || h === 0) return null;
     // The camera's matrices are the only three.js the walk needs, and the
     // projector takes them as plain arrays, so it is testable without WebGL.
@@ -3207,7 +3205,7 @@ export class Viewer {
       h,
     );
 
-    const integrable = integrableEntries(this._clouds);
+    const reads = this.lassoReads(activeId), integrable = reads.layers;
     const out = computeLassoVolumeWalk({
       host: {
         project, unprojectToHeight: makeLassoUnprojector(cam.matrixWorld.elements, cam.projectionMatrixInverse.elements, w, h, [this._worldUp.x, this._worldUp.y, this._worldUp.z]),
@@ -3226,7 +3224,7 @@ export class Viewer {
       },
       lasso: lasso as ReadonlyArray<{ x: number; y: number }>,
       referencePercentile: percentile,
-      basis, onEmpty,
+      basis, onEmpty: (why) => onEmpty?.(lassoShortfall(reads, why)),
     });
     if (!out) return null;
 
@@ -3393,21 +3391,19 @@ export class Viewer {
   }
 
   /**
-   * Push the active scan's origin + CRS into the point-inspector so it
-   * can compute World (origin-relative) and Lat/Lon (CRS-projected)
-   * coordinate rows in addition to Local X/Y/Z. Delegates to the
-   * InspectTool via a thin pass-through so main.ts doesn't have to
-   * reach into Viewer internals.
+   * Push the active scan's origin + CRS into the point-inspector, which closes
+   * its card when they change. Delegates to the InspectTool via a thin
+   * pass-through so main.ts doesn't have to reach into Viewer internals.
    */
   setInspectCoordinateContext(
     ctx: import('./InspectTool').CoordinateContext,
   ): void {
-    // Remember whether the horizontal frame is degrees: `_infoForHit` rounds
-    // coordinates before anything reads them, and 3 decimals is millimetres in
-    // metres but ~111 m in degrees — the inspector's UTM derivation, clipboard
-    // and JSON all inherited that loss for lat/lon scans.
-    this._inspectGeographicHorizontal = ctx.crs?.kind === 'geographic';
     this._inspect.setCoordinateContext(ctx);
+  }
+
+  /** Set where the origin, CRS and up axis of a picked point's scan are read. */
+  setPickFrames(frames: import('./InspectTool').PickFrames): void {
+    this._inspect.setPickFrames(frames);
   }
 
   /**
@@ -5164,9 +5160,9 @@ export class Viewer {
     index: number;
     point: THREE.Vector3;
   }): PointInfo {
+    const layerId = this._organized.layerIdOf(hit.cloud), frame = this._inspect.frameOf({ layerId });
     return staticPickInfo(hit.cloud, hit.index, {
-      geographicHorizontal: this._inspectGeographicHorizontal,
-      layerId: this._organized.layerIdOf(hit.cloud),
+      geographicHorizontal: frame.crs?.kind === 'geographic', frame, layerId,
       distance: this._camera.position.distanceTo(hit.point),
     });
   }
@@ -5178,9 +5174,9 @@ export class Viewer {
     point: THREE.Vector3;
     streamingRefining: boolean;
   }): PointInfo {
-    const { point } = hit;
+    const { point } = hit, frame = this._inspect.frameOf({});
     return streamingPickInfo(hit.decoded, hit.index, [point.x, point.y, point.z], hit.streamingRefining, {
-      geographicHorizontal: this._inspectGeographicHorizontal,
+      geographicHorizontal: frame.crs?.kind === 'geographic', frame,
       source: this._streaming?.cloud,
       distance: this._camera.position.distanceTo(point),
     });

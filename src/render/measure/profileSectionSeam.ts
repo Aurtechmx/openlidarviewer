@@ -7,9 +7,9 @@
  * corridor to one height per station; the section keeps the returns
  * themselves. They have to agree about which layers contributed, or a chart
  * and the points behind it describe different scenes. Both are served here
- * from a single eligibility decision — {@link integrableClouds}, the same
- * predicate the picker and the volume walk use — so there is no second rule
- * to drift from.
+ * from a single eligibility decision, {@link workClouds} over the layers the
+ * profile was drawn on. The volume walk uses it too, so there is no second
+ * rule to drift from.
  *
  * The host is reached only through {@link ProfileSectionSeamDeps}, a set of
  * accessor functions closing over whatever holds the layers and the resident
@@ -66,7 +66,7 @@ import {
   type ResidentNodeRef,
   type StreamingCoverage,
 } from './profileSectionSnapshot';
-import { integrableClouds, type IntegrableEntry } from '../integrableClouds';
+import { integrableClouds, workClouds, type IntegrableEntry, type WorkReads, type WorkRefusal } from '../integrableClouds';
 import { accumulatorOffset } from '../layerPlacement';
 import type { LayerSpatialTransform } from '../../geo/ProjectSpatialFrame';
 import type { ProfileChartSample, Vec3 } from './types';
@@ -173,6 +173,8 @@ export interface ProfileSectionSeamDeps {
   streamingCoverage: () => StreamingCoverage | null;
   /** What the open streaming source is recorded as. Absent = {@link STREAMING_SOURCE_ID}. */
   streamingSourceId?: () => string;
+  /** The layer id work drawn on the open streaming source names, or null when it names none. */
+  streamingLayerId?: () => string | null;
   /** The point data record format the streamed source declares (COPC), or undefined (EPT). */
   streamingPointFormat?: () => number | undefined;
 }
@@ -220,6 +222,8 @@ export interface ProfileSeriesOptions {
   sampleCount?: number | null;
   /** Read the loaded points although the corridor is held from the file. */
   loadedOnly?: boolean;
+  /** The stable ids of the layers the profile was drawn on. Absent or empty: it names none. */
+  on?: readonly string[];
 }
 
 /**
@@ -287,8 +291,10 @@ export interface ProfileSectionResult {
    * empty read.
    */
   readonly classificationOnEverySource: boolean;
-  /** Visible, unlocked scans the merge rule kept out of this section. */
+  /** Visible, unlocked scans kept out of this section. */
   readonly leftOutScans?: number;
+  /** For a profile that names its scans: why none of them was read, or null when they were. */
+  readonly unread?: WorkRefusal | null;
   /** Null when the streaming source's node count is not known. */
   readonly streamingComplete: boolean | null;
   readonly sources: readonly ProfileSectionSourceRef[];
@@ -326,6 +332,8 @@ export interface ProfileSectionRequest {
   readonly independent?: boolean;
   /** Also hold what each station is made from ({@link ProfileSectionResult.stationReads}). */
   readonly stationReads?: boolean;
+  /** The stable ids of the layers the profile was drawn on. Absent or empty: it names none. */
+  readonly on?: readonly string[];
 }
 
 /** The seam a host wires its measure controller and section workbench to. */
@@ -352,8 +360,8 @@ export interface ProfileSectionSeam {
    * extraction can never replace the section the user is actually looking at.
    */
   sectionChunks(req: ProfileSectionRequest): Generator<number, ProfileSectionResult | null, void>;
-  /** The sources a section would read, as one key: it changes when a layer is shown, hidden, opened or closed. */
-  sourcesKey(): string;
+  /** The sources a section of work drawn on `on` would read, as one key: it changes when a layer is shown, hidden, opened or closed. */
+  sourcesKey(on?: readonly string[]): string;
   /** Whether the open layer a section recorded under `id` is hidden. */
   sourceHidden(id: string): boolean;
   /** {@link sectionChunks} run to completion. */
@@ -371,15 +379,16 @@ export interface ProfileSectionSeam {
    * `evicted` is reserved for a streaming node that is no longer resident, the
    * one way a source routinely disappears under a section that is still on
    * screen. Everything else that yields no coordinate is `unavailable`. A
-   * missing source is never reported as `linked`.
+   * missing source is never reported as `linked`. `on` is the layers the
+   * section's profile was drawn on.
    */
-  locateReturn(ref: ProfileReturnRef, out: Float64Array): ProfileReturnLocation;
+  locateReturn(ref: ProfileReturnRef, out: Float64Array, on?: readonly string[]): ProfileReturnLocation;
   /**
    * One walk of the scene, then a reader per source: the bulk form of
    * {@link locateReturn}, for a caller reading many returns of each source.
    * The buffers and placements are held for as long as the lookup is.
    */
-  returnReaders(): (kind: ProfileReadKind, id: string) => ProfileReturnReader;
+  returnReaders(on?: readonly string[]): (kind: ProfileReadKind, id: string) => ProfileReturnReader;
   /** Hold a corridor read from the file; it replaces the one held before. */
   holdFileRead(held: HeldFileRead): void;
   /** Let the held read go. Its profile reads the loaded points again. */
@@ -464,6 +473,8 @@ interface ResidentSource {
 interface SceneWalk {
   readonly statics: readonly StaticSource[];
   readonly residents: readonly ResidentSource[];
+  /** Whether the open stream is part of the read, whatever nodes of it are loaded. */
+  readonly streamed: boolean;
   /** Set when `residents` are the returns of a held read of the file. */
   readonly held?: HeldFileRead;
 }
@@ -492,27 +503,33 @@ function sameCorridor(h: HeldFileRead, a: Vec3, b: Vec3, up: Vec3, halfWidth: nu
     && len > 0 && dot / len >= 1 - 1e-12 && Math.abs(halfWidth - h.halfWidth) <= h.halfWidth * 1e-9;
 }
 
+/** What a profile drawn on the layers `on` reads. A stream is open when it may be read with no static layer. */
+function readsFor(deps: ProfileSectionSeamDeps, on: readonly string[]): WorkReads<ProfileSeamLayer> {
+  return workClouds(deps.layers(), on, (l) => l.id, deps.streamingMayCombine(0) ? { id: deps.streamingLayerId?.() ?? null } : null);
+}
+
 /**
- * The eligible sources, in a fixed order.
+ * The eligible sources of a profile drawn on the layers `on`, in a fixed order.
  *
- * Static layers come from {@link integrableClouds}, so a hidden or locked
+ * Static layers come from {@link workClouds}, so a hidden or locked
  * layer stays off a section the way it is off the screen and an unmounted
  * layer cannot contribute coordinates that mean somewhere else. Resident
  * nodes join only on the terms a static layer would have to meet, and are
  * ordered by {@link orderResidentNodes} so the result does not depend on the
  * order the network happened to deliver them in.
  */
-function walkScene(deps: ProfileSectionSeamDeps): SceneWalk {
+function walkScene(deps: ProfileSectionSeamDeps, on: readonly string[]): SceneWalk {
   const statics: StaticSource[] = [];
-  for (const layer of integrableClouds(deps.layers())) {
+  const reads = readsFor(deps, on);
+  for (const layer of reads.clouds) {
     const pos = layer.positions;
     if (pos && pos.length > 0) statics.push({ layer, pos });
   }
   // The stream is judged against the static layers the walk has ALREADY
   // accepted, so it can never get in on terms a static cloud would be
   // refused on.
-  if (!deps.streamingMayCombine(statics.length)) return { statics, residents: [] };
-  return { statics, residents: orderedNodes(Array.from(deps.residentNodes(), (node) => ({ node, pos: node.positions }))) };
+  if (!reads.stream || !deps.streamingMayCombine(statics.length)) return { statics, residents: [], streamed: false };
+  return { statics, residents: orderedNodes(Array.from(deps.residentNodes(), (node) => ({ node, pos: node.positions }))), streamed: true };
 }
 
 /** Layer id the provenance record files every resident streaming node under. */
@@ -590,10 +607,10 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
     return holding?.held ?? null;
   }
 
-  /** What a request for this corridor reads: the held returns when they are the same corridor, else the scene. */
-  function walkFor(a: Vec3, b: Vec3, up: Vec3, halfWidth: number): SceneWalk {
+  /** What a request for this corridor reads: the held returns when they are the same corridor and the work reads the stream, else the scene. */
+  function walkFor(a: Vec3, b: Vec3, up: Vec3, halfWidth: number, on: readonly string[]): SceneWalk {
     const held = fileRead();
-    return held && sameCorridor(held, a, b, up, halfWidth) ? holding!.walk : walkScene(deps);
+    return held && sameCorridor(held, a, b, up, halfWidth) && readsFor(deps, on).stream ? holding!.walk : walkScene(deps, on);
   }
 
   function fullyResident(): boolean {
@@ -630,7 +647,8 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
     // the 25th percentile and 64 bins. The values used are passed back, so the
     // measurement record and the PDF and CSV provenance print them.
     const askedWidth = opts?.corridorWidth ?? autoCorridorWidth(a, b, up);
-    const { statics, residents, held } = opts?.loadedOnly ? walkScene(deps) : walkFor(a, b, up, askedWidth);
+    const on = opts?.on ?? [];
+    const { statics, residents, held } = opts?.loadedOnly ? walkScene(deps, on) : walkFor(a, b, up, askedWidth, on);
     const corridorWidth = held?.halfWidth ?? askedWidth;
     // Provenance slot per buffer: one per static layer, and one shared slot
     // for every resident node of the streaming source.
@@ -752,7 +770,10 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
       req.corridorWidth,
       AUTO_CORRIDOR_FRACTION,
     );
-    const { statics, residents, held } = walkFor(req.a, req.b, up, askedBand);
+    const on = req.on ?? [];
+    const reads = readsFor(deps, on);
+    const leftOutScans = [...deps.layers()].filter((l) => l.mesh.visible && !l.locked).length - reads.clouds.length;
+    const { statics, residents, held } = walkFor(req.a, req.b, up, askedBand, on);
     const band = held?.halfWidth ?? askedBand;
     const sources: ProfileSectionSourceView[] = [];
     const refs: ProfileSectionSourceRef[] = [];
@@ -817,7 +838,8 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
           : describeSectionScope(scope, complete),
       ...(reduction ? { reduction } : {}),
       classificationOnEverySource: sources.length > 0 && classifiedSources === sources.length,
-      leftOutScans: [...deps.layers()].filter((l) => l.mesh.visible && !l.locked).length - integrableClouds(deps.layers()).length,
+      leftOutScans,
+      ...(on.length > 0 ? { unread: reads.refusal } : {}),
       streamingComplete: complete,
       sources: refs,
       ...(residents.length > 0 ? { streamingSourceId: deps.streamingSourceId?.() ?? STREAMING_SOURCE_ID } : {}),
@@ -837,9 +859,11 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
     };
   }
 
-  function sourcesKey(): string {
-    const ids = integrableClouds(deps.layers()).map((l) => l.id);
-    return JSON.stringify([ids, deps.streamingMayCombine(ids.length)]);
+  function sourcesKey(on: readonly string[] = []): string {
+    const reads = readsFor(deps, on);
+    const ids = reads.clouds.map((l) => l.id);
+    const stream = reads.stream && deps.streamingMayCombine(ids.length);
+    return JSON.stringify(on.length > 0 ? [ids, stream, on, reads.refusal] : [ids, stream]);
   }
 
   /**
@@ -847,7 +871,7 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
    *
    * Reads the SAME accessors an extraction reads, so a return the section
    * accepted and a marker placed on it can never come from different scenes.
-   * Static layers go through {@link integrableClouds}, the seam's one
+   * Static layers go through {@link workClouds}, the seam's one
    * eligibility rule: a layer hidden since the section was taken is off the
    * screen, and a marker on it would point into a scan the user cannot see.
    *
@@ -855,20 +879,19 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
    * buffer's contents. A key no resident node carries is `evicted`; a key that
    * is still resident but holds no coordinate at that index is `unavailable`.
    */
-  function locateReturn(ref: ProfileReturnRef, out: Float64Array): ProfileReturnLocation {
-    const reader = returnReaders()(ref.kind, ref.id);
+  function locateReturn(ref: ProfileReturnRef, out: Float64Array, on?: readonly string[]): ProfileReturnLocation {
+    const reader = returnReaders(on)(ref.kind, ref.id);
     if (typeof reader === 'string') return reader;
     return reader(ref.pointIndex, out) ? 'linked' : 'unavailable';
   }
 
-  function returnReaders(): (kind: ProfileReadKind, id: string) => ProfileReturnReader {
+  function returnReaders(on: readonly string[] = []): (kind: ProfileReadKind, id: string) => ProfileReturnReader {
     // The SAME walk an extraction runs, so a return the section accepted and a
     // marker placed on it can never come from different scenes. Static layers
-    // come through `integrableClouds`: a layer hidden since the section was
+    // come through `workClouds`: a layer hidden since the section was
     // taken is off the screen, and a marker on it would point into a scan the
     // user cannot see.
-    const { statics, residents } = walkScene(deps);
-    const combined = deps.streamingMayCombine(statics.length);
+    const { statics, residents, streamed } = walkScene(deps, on);
     const layers = new Map<string, StaticSource>();
     for (const source of statics) if (!layers.has(source.layer.id)) layers.set(source.layer.id, source);
     const nodes = new Map<string, ResidentSource>();
@@ -898,7 +921,7 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
         // A stream the host is not combining is not an eviction: the node may
         // well still be loaded, and saying it was evicted would name the wrong
         // reason for the missing mark.
-        return combined ? 'evicted' : 'unavailable';
+        return streamed ? 'evicted' : 'unavailable';
       }
       const source = layers.get(id);
       return source ? reader(source.pos, source.layer.placement) : 'unavailable';
@@ -921,7 +944,7 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
     returnReaders,
     fileRead,
     holdFileRead(held) {
-      holding = { held, walk: { statics: [], residents: orderedNodes(held.nodes.map((node) => ({ node, pos: renderLocalPositions(node) }))), held } };
+      holding = { held, walk: { statics: [], residents: orderedNodes(held.nodes.map((node) => ({ node, pos: renderLocalPositions(node) }))), streamed: true, held } };
     },
     dropFileRead() {
       holding = null;

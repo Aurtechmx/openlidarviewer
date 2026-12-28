@@ -12,6 +12,7 @@ import type { MapSheetInput, MapSheetPurpose, SheetOrientationChoice, SheetSize 
 import type { ContourExportPermit } from '../export/contourExportPermit';
 import type { AnalyseContoursResult } from '../terrain/contour/analyseContours';
 import type { AnalysedBasis } from '../terrain/export/analysedBasis';
+import type { RecordUnit } from '../convert/epsgUnitConflict';
 import type { ExportDigests } from '../science/exportDigestRecord';
 import { loadExportProvenance, loadMapSheetPdf, loadSheetInputs } from '../lazyChunks';
 import { permitStamp } from '../export/permitStamp';
@@ -54,6 +55,8 @@ export interface MapSheetEnv {
     readonly verticalUnitToMetres?: number | null;
     /** The resolved CRS's WKT; true north is read from it when OLV holds no definition for the code. */
     readonly wkt?: string | null;
+    /** The resolved CRS, for the unit the file states beside its code. */
+    readonly crs?: (Partial<RecordUnit> & { readonly epsg?: number }) | null;
   } | undefined;
   readonly basename: () => string | undefined;
   readonly analysedBasis: AnalysedBasis | null;
@@ -115,7 +118,7 @@ export async function mapSheetInput(
   const { exportLocale } = await loadMapSheetPdf();
   // The styled sheets draw the analysed grid under the contours. Every style
   // draws a true-north arrow on a projected Z-up scan.
-  const { relief, trueNorth } = (await loadSheetInputs()).styledSheetInputs(opts.style, result.dtm, result.model.bbox, opts.worldOrigin, sceneUpAxis, mapCtx?.wkt ?? null);
+  const { relief, trueNorth } = (await loadSheetInputs()).styledSheetInputs(opts.style, result.dtm, result.model.bbox, opts.worldOrigin, sceneUpAxis, mapCtx?.wkt ?? null, mapCtx?.crs);
   const { buildExportProvenance, contourArtifactClaims, notPlacedProvenance } = await loadExportProvenance();
   // The unified provenance, from the SAME result the sheet plots.
   const built = buildExportProvenance(result, {

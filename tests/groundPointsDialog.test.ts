@@ -1,9 +1,15 @@
 /**
- * groundPointsDialog.test.ts: footprint fields and the selection summary.
+ * groundPointsDialog.test.ts: footprint fields, the selection summary and the
+ * note on the coordinate system.
  */
-import { describe, it, expect } from 'vitest';
-import { footprintOf, selectionSummary } from '../src/ui/groundPointsDialog';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { FakeEl } from './helpers/liveFakeDom';
+import { footprintOf, openGroundPointsDialog, selectionSummary } from '../src/ui/groundPointsDialog';
 import type { GroundSelection } from '../src/terrain/export/groundPointsExport';
+
+const opened = vi.hoisted(() => [] as { body: unknown }[]);
+vi.mock('../src/ui/Modal', () => ({ openModal: (o: { body: unknown }) => { opened.push(o); return { element: null, close: () => {} }; } }));
+afterEach(() => { vi.unstubAllGlobals(); opened.length = 0; });
 
 describe('ground points dialog', () => {
   it('reads all four footprint fields, none, or refuses a partial or inverted rectangle', () => {
@@ -26,5 +32,19 @@ describe('ground points dialog', () => {
     expect(lines[1]).toBe('Ground (class 2): 375,000. Withheld: 12. Synthetic: 3. Outside the footprint: 0.');
     expect(lines).toContain('Occupied cells by spacing: 1 m: 48,959; 2 m: 14,072.');
     expect(lines.at(-1)).toBe('Spacing: 2 m. Rows to write: 14,072, one source return per occupied cell.');
+  });
+
+  it('shows the note on the coordinate system under the source, and no element without one', () => {
+    vi.stubGlobal('document', { createElement: (tag: string) => new FakeEl(tag) });
+    vi.stubGlobal('HTMLInputElement', class {});
+    vi.stubGlobal('HTMLAnchorElement', class {});
+    const notesOf = (crsNote: string | null): string[] => {
+      openGroundPointsDialog({ sourceName: 'utah.las', unitLabel: 'US ft', ladder: [1, 2], crsNote, preview: async () => ({}) as GroundSelection, save: async () => {} });
+      return (opened.at(-1)!.body as FakeEl).children.filter((e) => e.hasClass('olv-review-dialog-note')).map((e) => e.ownText);
+    };
+    const plain = notesOf(null);
+    expect(plain[0]).toMatch(/^Source: utah\.las\. /);
+    const note = 'This export uses the system of the file.';
+    expect(notesOf(note)).toEqual([plain[0], note, ...plain.slice(1)]);
   });
 });

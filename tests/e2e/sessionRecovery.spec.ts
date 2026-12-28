@@ -53,6 +53,26 @@ const journal = (page: Page): Promise<Array<[string, number]>> =>
       }),
   );
 
+/** The camera and the SHA-256 of the scan file in the newest saved copy; null while there is none. */
+const savedCopy = (page: Page): Promise<{ position: number[] | null; sha256: string | null } | null> =>
+  page.evaluate(
+    () =>
+      new Promise<{ position: number[] | null; sha256: string | null } | null>((resolve) => {
+        const open = indexedDB.open('olv-recovery', 1);
+        open.onsuccess = () => {
+          const get = open.result.transaction('entries', 'readonly').objectStore('entries').getAll();
+          get.onsuccess = () => {
+            const newest = (get.result as Array<{ savedAt: number; json: string }>).sort((a, b) => b.savedAt - a.savedAt)[0];
+            open.result.close();
+            if (!newest) return resolve(null);
+            const doc = JSON.parse(newest.json) as { camera?: { position: number[] }; scanSummary?: { sha256?: string } };
+            resolve({ position: doc.camera?.position ?? null, sha256: doc.scanSummary?.sha256 ?? null });
+          };
+        };
+        open.onerror = () => resolve(null);
+      }),
+  );
+
 /** The count of measurements of each entry, smallest first. */
 const savedCounts = async (page: Page): Promise<number[]> => (await journal(page)).map(([, n]) => n).sort((a, b) => a - b);
 
@@ -65,7 +85,7 @@ async function openTiny(page: Page): Promise<void> {
   await page.waitForTimeout(800);
 }
 
-/** Open tiny.ply, place one distance, move the camera, and wait for the journal write. */
+/** Open tiny.ply, place one distance, move the camera, and wait until the saved copy holds all of it. */
 async function journalWork(page: Page): Promise<Pose> {
   await gotoSettled(page, '/?test=1');
   await openTiny(page);
@@ -89,7 +109,6 @@ async function journalWork(page: Page): Promise<Pose> {
   // Any interaction re-arms the debounce; the last one is the wheel above.
   await page.mouse.wheel(0, 1);
   await expect.poll(() => journal(page), { timeout: 15_000 }).toEqual([['tiny.ply', 1]]);
-  // Wait for the camera to settle before reading the pose the journal holds.
   let last = await cameraPose(page);
   await expect
     .poll(async () => {
@@ -99,6 +118,14 @@ async function journalWork(page: Page): Promise<Pose> {
       return moved;
     }, { timeout: 10_000, intervals: [250] })
     .toBeLessThan(1e-6);
+  // An earlier write can hold the work with the camera before the zoom, or
+  // without the SHA-256 of the file, and a restore asks before it uses that one.
+  await expect
+    .poll(async () => {
+      const copy = await savedCopy(page);
+      return copy?.sha256 != null && copy.position?.every((v, i) => Math.abs(v - last.position[i]) < 1e-6) === true;
+    }, { timeout: 15_000 })
+    .toBe(true);
   return last;
 }
 

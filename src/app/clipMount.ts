@@ -60,9 +60,9 @@ export interface ClipMount {
   readonly clipFlow: ClipFlow;
 }
 
-/** What the clip's count depends on, cheap to read every frame: the layers, their visibility, size and placement. */
-export function clipDataKey(v: Pick<Viewer, 'clouds' | 'isCloudVisible' | 'getCloud' | 'layerProjectOffset'>, activeId: string | null): string {
-  return `${activeId ?? ''}#${v.clouds().map((id) => `${id}:${v.isCloudVisible(id) ? 1 : 0}:${v.getCloud(id)?.pointCount ?? 0}:${v.layerProjectOffset(id)?.join(',') ?? ''}`).join('|')}`;
+/** What the clip's count and the line on its frame depend on, cheap to read every frame: the layers, their visibility, size and placement, and the scan streamed beside them. */
+export function clipDataKey(v: Pick<Viewer, 'clouds' | 'isCloudVisible' | 'getCloud' | 'layerProjectOffset' | 'streamingCloud'>, activeId: string | null): string {
+  return `${v.streamingCloud?.name ?? ''}#${activeId ?? ''}#${v.clouds().map((id) => `${id}:${v.isCloudVisible(id) ? 1 : 0}:${v.getCloud(id)?.pointCount ?? 0}:${v.layerProjectOffset(id)?.join(',') ?? ''}`).join('|')}`;
 }
 
 /** The Clip page's count for the active scan, over the visible scans. Null when there is no static scan to count. */
@@ -88,7 +88,7 @@ export function clipCountFor(v: Viewer | null, activeId: string | null): ClipKep
  * one is drawn). `onFrame` runs on every drawn frame. Returns a stop function.
  */
 export function watchClipData(
-  v: Pick<Viewer, 'clouds' | 'isCloudVisible' | 'getCloud' | 'layerProjectOffset' | 'onDrawnFrame'>,
+  v: Pick<Viewer, 'clouds' | 'isCloudVisible' | 'getCloud' | 'layerProjectOffset' | 'streamingCloud' | 'onDrawnFrame'>,
   activeId: () => string | null,
   onActiveChange: ((fn: () => void) => () => void) | undefined,
   changed: () => void,
@@ -169,6 +169,12 @@ export function mountClip(d: ClipMountDeps): ClipMount {
       const l = worldCoordLabels(d.crs.current() ?? undefined);
       return [l.xUnit.trim(), l.yUnit.trim(), l.zUnit.trim()];
     },
+    // Both are the active scan's, which is named while another open scan is drawn from its own origin.
+    frameOf: () => {
+      const v = live(), id = d.activeId();
+      if (!v || !id || v.clouds().length + (v.streamingCloud ? 1 : 0) < 2 || v.lassoReads(id).oneFrame) return null;
+      return v.getCloud(id)?.name ?? null;
+    },
     // The same axis names and datum-aware height label as the Inspect card's World group.
     origin: () => {
       if (!d.sceneOrigin || !d.activeId()) return null;
@@ -176,6 +182,8 @@ export function mountClip(d: ClipMountDeps): ClipMount {
       return { value: d.sceneOrigin(), labels: { ...worldCoordLabels(crs), z: heightRowLabel(crs) } };
     },
   });
+  // A clip that a session puts in the scene is counted again too when the data under it changes.
+  clipPanel.subscribe(() => { const v = live(); if (v) watch(v); });
   let flow: ClipFlow | null = null;
   const clipFlow = createClipFlowFromShell({
     ...d,

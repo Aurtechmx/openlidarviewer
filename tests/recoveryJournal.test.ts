@@ -7,6 +7,8 @@ import {
   entryMatchesSource,
   heldKey,
   fingerprintKey,
+  hasAllWorkOf,
+  holdsOtherState,
   liveKeyOf,
   LOCAL_STORAGE_MAX_BYTES,
   LONGEST_WAIT_MS,
@@ -23,6 +25,7 @@ import {
 } from '../src/app/recovery/recoveryJournal';
 import { matchSessionToScan, serializeSession, type SessionScanSummary } from '../src/io/session';
 import { RECOVERY_OFF_KEY, recoveryEnabled, recoveryStatus, setRecoveryEnabled, setRecoveryStatus } from '../src/app/recovery/recoveryStatus';
+import { fakeIdb } from './support/fakeIdb';
 
 const summary: SessionScanSummary = { fileName: 'tiny.ply', sourcePoints: 10, width: 2, depth: 3, height: 1 };
 
@@ -104,6 +107,33 @@ describe('entryMatchesSource', () => {
     const partial = () => ({ verdict: 'partial' as const, reasons: [] });
     expect(entryMatchesSource(e, { ...summary }, partial)).toBe(false);
   });
+
+  /** One file read as a sample: the points it holds span less than those of the whole file. */
+  const sample: SessionScanSummary = { ...summary, epsg: 32613, contentFingerprint: `olvsrc1-file:${'a'.repeat(64)}` };
+  const whole: SessionScanSummary = { ...sample, width: 9, depth: 8, height: 4 };
+  const over = (s: SessionScanSummary): RecoveryEntry => ({ ...e, key: fingerprintKey(s)!, summary: s });
+  it('matches one file read as a sample and as a whole, whatever its extents and the case of its name', () => {
+    expect(fingerprintKey(sample)).not.toBe(fingerprintKey(whole));
+    expect(matchSessionToScan(sample, whole).verdict).toBe('conflict');
+    expect(entryMatchesSource(over(sample), whole, matchSessionToScan)).toBe(true);
+    expect(entryMatchesSource(over(whole), { ...sample, fileName: 'TINY.PLY' }, matchSessionToScan)).toBe(true);
+    // One hash of the whole file is no evidence against it.
+    expect(entryMatchesSource(over({ ...sample, sha256: 'b'.repeat(64) }), whole, matchSessionToScan)).toBe(true);
+  });
+  it.each<[string, Partial<SessionScanSummary>]>([
+    ['another sampled content', { contentFingerprint: `olvsrc1-file:${'b'.repeat(64)}` }],
+    ['no sampled content', { contentFingerprint: undefined }],
+    ['another name', { fileName: 'copy.ply' }],
+    ['another number of points in the file', { sourcePoints: 11 }],
+    ['no number of points in the file', { sourcePoints: undefined }],
+    ['another EPSG code', { epsg: 32614 }],
+    ['no EPSG code', { epsg: undefined }],
+    ['another SHA-256 of the whole file', { sha256: 'c'.repeat(64) }],
+  ])('refuses other extents with %s', (_what, other) => {
+    const known = { ...sample, sha256: 'b'.repeat(64) };
+    expect(entryMatchesSource(over(known), { ...known, width: 9 }, matchSessionToScan)).toBe(true);
+    expect(entryMatchesSource(over(known), { ...known, width: 9, ...other }, matchSessionToScan)).toBe(false);
+  });
 });
 
 describe('buildEntry', () => {
@@ -143,6 +173,59 @@ describe('buildEntry', () => {
     expect(buildEntry(session({ scanSummary: undefined }), 0)).toEqual({ skip: 'no-source' });
     expect(buildEntry(session({ measurements: 0 }), 0)).toEqual({ skip: 'no-work' });
     expect(buildEntry('not json', 0)).toEqual({ skip: 'unreadable' });
+  });
+});
+
+describe('two stored documents that hold the same work', () => {
+  /** other.las in the frame of this document: its file starts at 399000, 5199000, 10. */
+  const other = (layerId: string, sourceToProject: number[]): object => ({ layerId, sourceName: 'other.las', sourceOrigin: [399000, 5199000, 10], sourceToProject });
+  const camera = (x: number, y: number, z: number) => ({ position: [x + 5, y, z + 20], target: [x, y, z] });
+  const item = { id: 'm', name: 'wall', owner: { layerId: 'l1', frame: 'source-local' }, points: [[10, 20, 4], [13, 24, 4]] };
+  const note = { id: 'n', title: 'Pit', owner: { layerId: 'l1', frame: 'source-local' }, localPosition: { x: 10, y: 20, z: 4 } };
+  /** Work held for other.las: each place is local to that file. */
+  const waiting = (over: object = {}): string => JSON.stringify({
+    origin: [399000, 5199000, 10], projectFrame: { projectOrigin: [399000, 5199000, 10], layers: [other('l1', [0, 0, 0])] },
+    measurements: [item], annotations: [note], views: [{ name: 'V', layerId: 'l1', camera: camera(10, 20, 4) }], ...over,
+  });
+  /** The same work in the session of a page with third.las open too: a view, and work in the project frame, are local to that of third.las. */
+  const session2 = (over: object = {}): string => JSON.stringify({
+    scanSummary: { fileName: 'third.las' }, origin: [401200, 5198500, 30],
+    projectFrame: { projectOrigin: [401200, 5198500, 30], layers: [{ layerId: 'x3', sourceName: 'third.las', sourceOrigin: [401200, 5198500, 30], sourceToProject: [0, 0, 0] }, other('x1', [-2200, 500, -20])] },
+    measurements: [{ ...item, owner: { layerId: 'x1', frame: 'project' }, points: [[-2190, 520, -16], [-2187, 524, -16]], trust: { grade: 'green' } }],
+    annotations: [{ ...note, owner: { layerId: 'x1', frame: 'source-local' } }], views: [{ name: 'V', layerId: 'x1', camera: camera(-2190, 520, -16) }], ...over,
+  });
+  /** The same work in the session of a page with that file streamed beside third.las. A view of the stream names no layer. */
+  const streamed = session2({ scanSummary: { fileName: 'other.las', streamOrigin: [399000, 5199000, 10] }, views: [{ name: 'V', camera: camera(10, 20, 4) }] });
+
+  it('each has all the work of the other, and no other state of it, in whatever frame it states the places', () => {
+    for (const [a, b] of [[waiting(), session2()], [waiting(), streamed], [session2(), streamed]] as const) {
+      expect([hasAllWorkOf(a, b), hasAllWorkOf(b, a), holdsOtherState(a, b), holdsOtherState(b, a)]).toEqual([true, true, false, false]);
+    }
+  });
+
+  it.each<[string, object]>([
+    ['a measurement', { measurements: [item, { ...item, id: 'k' }] }], ['a note', { annotations: [note, { ...note, id: 'n2' }] }],
+    ['a saved view', { views: [{ name: 'V', layerId: 'l1', camera: camera(10, 20, 4) }, { name: 'W', layerId: 'l1', camera: camera(10, 20, 4) }] }],
+    ['a view of that name with another camera', { views: [{ name: 'V', layerId: 'l1', camera: camera(10, 21, 4) }] }],
+  ])('one that lacks %s does not have all the work of the other', (_what, more) => {
+    expect([hasAllWorkOf(session2(), waiting(more)), hasAllWorkOf(waiting(more), waiting(more))]).toEqual([false, true]);
+  });
+
+  it.each([['V (2)', true], ['V (12)', true], ['V 2', false], ['V (b)', false]])('a view listed as "%s" is the view V, with a number the list added: %s', (name, same) => {
+    const listed = waiting({ views: [{ name, layerId: 'l1', camera: camera(10, 20, 4) }] });
+    expect([hasAllWorkOf(listed, session2()), hasAllWorkOf(session2(), listed)]).toEqual([same, false]);
+  });
+
+  it.each<[string, object]>([
+    ['a name', { measurements: [{ ...item, name: 'west wall' }] }], ['a point', { measurements: [{ ...item, points: [[10, 20, 4], [13, 24, 4.001]] }] }],
+    ['a point more', { measurements: [{ ...item, points: [...item.points, [1, 2, 3]] }] }], ['the text of a note', { annotations: [{ ...note, note: 'cracked' }] }],
+    ['the place of a note', { annotations: [{ ...note, localPosition: { x: 10, y: 20, z: 5 } }] }],
+  ])('one with another state of an item differs by %s', (_what, over) => {
+    expect([holdsOtherState(waiting(over), session2()), holdsOtherState(session2(), waiting(over)), hasAllWorkOf(waiting(over), session2())]).toEqual([true, true, true]);
+  });
+
+  it('a document that cannot be read has no work and counts as another state', () => {
+    expect([hasAllWorkOf('{', waiting()), hasAllWorkOf(waiting(), '{'), holdsOtherState('{', waiting())]).toEqual([false, false, true]);
   });
 });
 
@@ -355,58 +438,6 @@ describe('newestMatch', () => {
   });
 });
 
-/**
- * A minimal IndexedDB: one object store keyed by `key`. As in a browser,
- * transactions run one at a time in the order they were opened, and one ends
- * when a task passes in which it has nothing left to do. `refuse` is the error
- * its commit fails with, if any; `asked` lists the requests and explicit commits.
- */
-function fakeIdb(opts: { refuse?: Error | null; asked?: string[] } = {}): IDBFactory {
-  let rows = new Map<string, RecoveryEntry>();
-  let turn: Promise<void> = Promise.resolve();
-  const request = <T>(after: Promise<unknown>, run: () => T, then?: () => void) => {
-    const r = { result: undefined as T | undefined, error: null, onsuccess: null as null | (() => void), onerror: null, onupgradeneeded: null };
-    void after.then(() => { r.result = run(); r.onsuccess?.(); then?.(); });
-    return r;
-  };
-  const transaction = () => {
-    const mine = turn;
-    let end!: () => void;
-    turn = new Promise((resolve) => { end = resolve; });
-    let left = 0;
-    let ended = false;
-    let before: Map<string, RecoveryEntry> | null = null;
-    const t = { error: null as Error | null, oncomplete: null as null | (() => void), onabort: null as null | (() => void), commit: () => { opts.asked?.push('commit'); }, objectStore: () => objectStore };
-    const finish = (): void => {
-      if (left > 0 || ended) return;
-      ended = true;
-      if (opts.refuse && before) {
-        rows = before;
-        t.error = opts.refuse;
-        t.onabort?.();
-      } else t.oncomplete?.();
-      end();
-    };
-    const ask = <T>(name: string, run: () => T) => {
-      if (ended) throw new Error('TransactionInactiveError');
-      left += 1;
-      opts.asked?.push(name);
-      return request(mine, () => { before ??= new Map(rows); return run(); }, () => { left -= 1; setTimeout(finish, 0); });
-    };
-    const objectStore = {
-      getAll: () => ask('getAll', () => [...rows.values()]),
-      get: (k: string) => ask('get', () => rows.get(k)),
-      put: (e: RecoveryEntry) => ask('put', () => { rows.set(e.key, e); }),
-      delete: (k: string) => ask('delete', () => { rows.delete(k); }),
-      clear: () => ask('clear', () => { rows.clear(); }),
-    };
-    void mine.then(() => setTimeout(finish, 0));
-    return t;
-  };
-  const db = { objectStoreNames: { contains: () => true }, transaction };
-  return { open: () => request(Promise.resolve(), () => db) } as unknown as IDBFactory;
-}
-
 describe('IndexedDB store with several tabs', () => {
   const keysOf = async (store: { list(): Promise<RecoveryEntry[]> }): Promise<string[]> => (await store.list()).map((e) => e.key).sort();
 
@@ -440,6 +471,70 @@ describe('IndexedDB store with several tabs', () => {
     // The count is back within the cap, and the entry that waits to be restored is still there.
     expect(await keysOf(store)).toEqual(['k0', 'k2', 'k3', 'k4', 'last']);
     await expect(store.put(entry('one-more', 60), ['k0', 'k2', 'k3', 'k4', 'last'], true)).rejects.toThrow('held-full');
+  });
+
+  it('drops what a page that is going away may drop in the step that stores its entry, without reading first', async () => {
+    const asked: string[] = [];
+    const store = await openIndexedDbStore(fakeIdb({ asked }));
+    for (let i = 0; i < MAX_ENTRIES; i++) await store.put(entry(`k${i}`, i));
+    // Stored last, it is still the oldest that may go.
+    await store.put(entry('k1', 1));
+    asked.length = 0;
+    await store.put(entry('last', 50), ['k0', 'k2', 'k3'], true, ['k1', 'k4', 'last']);
+    expect(asked).toEqual(['put', 'delete', 'commit']);
+    expect(await keysOf(store)).toEqual(['k0', 'k2', 'k3', 'k4', 'last']);
+  });
+
+  it('counts the entries that are there when a page is going away, not the keys it is asked to keep', async () => {
+    const store = await openIndexedDbStore(fakeIdb());
+    const keep = ['k0', 'k1', 'k2', 'k3', 'k4'];
+    for (const [i, k] of keep.entries()) await store.put(entry(k, i));
+    await expect(store.put(entry('last', 50), keep, true)).rejects.toMatchObject({ message: 'held-full', kept: ['k4', 'k3', 'k2', 'k1', 'k0'] });
+    await store.remove('k1');
+    await store.put(entry('last', 50), keep, true);
+    expect(await keysOf(store)).toEqual(['k0', 'k2', 'k3', 'k4', 'last']);
+    await store.clear();
+    for (const [i, k] of [...keep, 'k5'].entries()) await store.put(entry(k, i));
+    // k0 gave its place up to k5.
+    await store.put(entry('k5', 50), ['k0', 'k1', 'k2', 'k3', 'k4'], true);
+    expect(await keysOf(store)).toEqual(['k1', 'k2', 'k3', 'k4', 'k5']);
+  });
+
+  it('reads the entries when a page that is going away last saw every place taken: another tab can have freed one', async () => {
+    const asked: string[] = [];
+    const idb = fakeIdb({ asked });
+    const [page, tab] = [await openIndexedDbStore(idb), await openIndexedDbStore(idb)];
+    const keep = ['k0', 'k1', 'k2', 'k3', 'k4'];
+    for (const [i, k] of keep.entries()) await page.put(entry(k, i));
+    await tab.remove('k1');
+    asked.length = 0;
+    await page.put(entry('last', 50), keep, true);
+    expect(asked).toEqual(['getAll', 'put']);
+    expect(await keysOf(page)).toEqual(['k0', 'k2', 'k3', 'k4', 'last']);
+  });
+
+  it('counts an entry a page that is going away has just sent, before it is stored', async () => {
+    const store = await openIndexedDbStore(fakeIdb());
+    const keep = ['k0', 'k1', 'k2', 'k3'];
+    for (const [i, k] of keep.entries()) await store.put(entry(k, i));
+    const first = store.put(entry('first', 50), keep, true);
+    const second = store.put(entry('second', 51), [...keep, 'first'], true);
+    await first;
+    await expect(second).rejects.toThrow('held-full');
+    expect(await keysOf(store)).toEqual(['first', ...keep]);
+  });
+
+  it('goes on counting what a refused entry was to replace', async () => {
+    const opts: { refuse: Error | null } = { refuse: null };
+    const store = await openIndexedDbStore(fakeIdb(opts));
+    const keep = ['k0', 'k1', 'k2', 'k3'];
+    for (const [i, k] of [...keep, 'own'].entries()) await store.put(entry(k, i));
+    opts.refuse = Object.assign(new Error('quota'), { name: 'QuotaExceededError' });
+    await expect(store.put(entry('last', 50), keep, true, ['own'])).rejects.toThrow('quota');
+    opts.refuse = null;
+    // Nothing reads the entries in between.
+    await store.put(entry('last', 50), keep, true, ['own']);
+    expect(await keysOf(store)).toEqual([...keep, 'last']);
   });
 });
 
@@ -481,7 +576,8 @@ describe('eviction keeps entries waiting to be restored', () => {
     await store.put(entry('free', 2, part));
     await store.put(entry('new', 3, part), ['held']);
     expect((await store.list()).map((e) => e.key)).toEqual(['new', 'held']);
-    await expect(store.put(entry('big', 4, 'x'.repeat(Math.floor(LOCAL_STORAGE_MAX_BYTES * 0.3))), ['held', 'new'])).rejects.toThrow('held-full');
+    // Three places are free: the size is what refuses it.
+    await expect(store.put(entry('big', 4, 'x'.repeat(Math.floor(LOCAL_STORAGE_MAX_BYTES * 0.3))), ['held', 'new'])).rejects.toThrow('too-large-for-localstorage');
     expect((await store.list()).map((e) => e.key)).toEqual(['new', 'held']);
   });
 });

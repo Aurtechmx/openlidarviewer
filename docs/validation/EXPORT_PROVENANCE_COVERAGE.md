@@ -107,7 +107,9 @@ not bound in the manifest.
 
 `crsOrigin` is copied from the resolved CRS: the source token (`las-vlr`,
 `las-evlr`, `user-override`, ...), name, EPSG, vertical datum and the source
-that declared it. Each field reads `unknown` when no CRS was resolved.
+that declared it. Each field reads `unknown` when no CRS was resolved. A field
+`unitConflict` is present only when the unit in the file contradicts the EPSG
+code, and names both units.
 
 ### Source and analysis-input digests (H)
 

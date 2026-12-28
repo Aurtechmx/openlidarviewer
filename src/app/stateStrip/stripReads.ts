@@ -35,11 +35,11 @@ export interface StripLiveReads {
   streamingName(): string | null | undefined;
   /** `ScanService.activeCloud()?.name`. */
   activeCloudName(): string | null | undefined;
-  /** `CrsService.context()`. */
+  /** The spatial context of the scan named above, the stream's own when it is the stream. */
   spatialContext(): SpatialContext;
-  /** `CrsService.current()`. */
+  /** That scan's resolved CRS. */
   resolvedCrs(): ResolvedCrs | null;
-  /** Process Studio's facts for the active scan. */
+  /** Process Studio's facts for the active scan: the loaded one while a stream is open beside it. */
   scanFacts(): ScanFacts | null;
   /** The Analyse home's last published rows. */
   analysisRows(): readonly Pick<AnalysisRow, 'id' | 'status'>[];
@@ -85,7 +85,7 @@ export function readStrip(r: StripLiveReads): StripSnapshot | null {
     dataset,
     horizontal: context ? horizontalCrsProvider(context, resolved) : null,
     vertical: context ? verticalReferenceProvider(context) : null,
-    basis: safely(() => layerBasisProvider(r.scanFacts()), null),
+    basis: safely(() => layerBasisProvider(r.scanFacts(), dataset.source === 'streaming-source'), null),
     clip: safely(() => r.clip?.() ?? null, null),
     clipOn: safely(() => r.clipOn?.() ?? null, null),
     processing: safely(() => processingProvider(r.tasks()), null),

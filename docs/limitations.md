@@ -5,7 +5,7 @@ OpenLiDARViewer is a viewer for inspecting and documenting point clouds. It does
 ## Files and memory
 
 - Large files are limited by browser memory and GPU performance. A cloud above the point budget loads at reduced density and says so in the status toast.
-- Streaming. COPC and EPT, local or on a CORS-enabled host, stream progressively. A very large uncompressed LAS, or a chunked LAZ, is indexed into browser storage and streamed the same way. That index is a cache the browser may clear, and when storage is too small an evenly spread sample of the file opens instead, labelled as a sample. One streamed source is open at a time.
+- Streaming. A COPC file, local or on a CORS-enabled host, and an EPT dataset on a CORS-enabled host stream progressively. A very large uncompressed LAS, or a chunked LAZ, is indexed into browser storage and streamed the same way. That index is a cache the browser may clear, and an index made by v0.7.2 or earlier is built again. When storage is too small an evenly spread sample of the file opens instead, labelled as a sample. One streamed source is open at a time.
 - LAZ speed is bounded by the decoder. Fast load lowers the memory peak of a large LAZ but does not make it proportionally faster.
 - E57 covers common terrestrial-scanner files (Cartesian or spherical coordinates with colour, intensity, classification, normals and return numbers). A file of about 900 MB or more is refused; convert it to LAS, LAZ or COPC. A scan with no complete coordinate triple is skipped with a warning. Uncommon schema features may not load.
 - Meshes. OBJ and glTF are shown as their vertices; faces and materials are not drawn. A glTF must be GLB or self-contained. A Draco-compressed glTF opens with the decoded positions, which are quantised by the compression; a meshopt-compressed glTF opens with the positions its streams decode to. Positions stored as integers (KHR_mesh_quantization) or rounded by the meshopt EXPONENTIAL filter are no finer than their stored step, which the Project ready card and the scan report state.
@@ -14,7 +14,7 @@ OpenLiDARViewer is a viewer for inspecting and documenting point clouds. It does
 
 ## Measurement and terrain
 
-- Measurement is for visual inspection and is not survey-grade. Measurements are kept in this browser's recovery journal, while recovery is on, for up to seven days, and offered again when the same scan reopens (see [Work held for a scan that is not open](#work-held-for-a-scan-that-is-not-open)). Save session writes the only copy that moves to another browser or device.
+- Measurement is for visual inspection and is not survey-grade. Measurements are kept in this browser's recovery journal, while recovery is on, for up to seven days, and offered again when the same scan reopens (see [Work held for a scan that is not open](#work-held-for-a-scan-that-is-not-open)). Work on 3D Tiles is not kept for recovery, because a tileset states no point count to recognise it by; Save session keeps it. Save session writes the only copy that moves to another browser or device.
 - Terrain products (DTM, DSM, canopy height, slope, hillshade, contours, DEM export) carry a Good, Preview, Limited or Blocked verdict. Confidence is a data-quality estimate, not a survey certification. Treat results as deliverable-ready only when the verdict is Good, and validate Preview and Limited results independently. See [terrain-intelligence.md](terrain-intelligence.md) and [validation/terrain-validation-matrix.md](validation/terrain-validation-matrix.md).
 - Volumes are area-weighted per cell. With a known base the ± band is a 68% interval for independent height noise and curvature inside a cell. With the fitted base of the lasso and polygon tools it is a diagnostic, not a confidence interval.
 - Noise and Withheld points. Epoch change and the volume tools leave out ASPRS noise classes 7 and 18 and Withheld points, and state the counts. A voxel-reduced cloud keeps them in centroids of their own, and the counts are of those centroids. A volume saved by an earlier version on a voxel-reduced cloud was measured without either exclusion and says so when restored. The DSM and canopy height keep returns classed as noise, because the DSM is the highest return per cell. The Analyse panel gives the maximum height without them when they change an above-ground height, the colours of the canopy tile end at that maximum when it is lower, and the DEM package can leave them out. Neither can tell noise apart on a scan with no classes or with classes 0 and 1 only.
@@ -27,7 +27,7 @@ The viewer reads the CRS, vertical datum and units from the file and uses them f
 
 Terrain analysis on Web Mercator data (such as USGS EPT) is scaled for latitude and refused when the scan is too large for one scale to hold; load a smaller area or reproject to a local projected CRS. Terrain analysis refuses World Mercator (EPSG:3395), PDC Mercator (EPSG:3832), Mercator 41 (EPSG:3994) and any other Mercator grid more than 1% off true scale at the scan; reproject them. Scans beyond ±89° latitude, depth-down vertical references and geocentric CRS are refused.
 
-Point reprojection happens only on export. It changes X and Y to a chosen EPSG code, leaves Z and its vertical reference unchanged, and refuses NAD27 and codes OLV has no projection definition for. Measurement, terrain analysis and epoch comparison work in the source coordinates, and a comparison across different datums is blocked.
+Point reprojection happens only on export. It changes X and Y to a chosen EPSG code, leaves Z and its vertical reference unchanged, and refuses NAD27, codes OLV has no projection definition for, a source whose stated unit contradicts its EPSG code, and a scan most of whose points cannot be in the UTM zone, or in the degree range, of the source code. Measurement, terrain analysis and epoch comparison work in the source coordinates, and a comparison across different datums is blocked.
 
 ## Display
 
@@ -299,7 +299,9 @@ defines is reprojected onto the scan's CRS with nearest-neighbour resampling,
 which moves each pixel by up to half a pixel, up to 16,777,216 output pixels
 and 8192 pixels a side. Between GDA94 and GDA2020 it applies EPSG:8048, the
 conformal 7-parameter Helmert with a stated accuracy of 0.01 m, without the
-distortion model. Between WGS 84 and a datum in the table under
+distortion model. Between British National Grid and WGS 84 or ETRS89 it applies
+the Helmert shift EPSG:1314, and the layer info names it with its published
+accuracy, 2 m in Great Britain and the Isle of Man. Between WGS 84 and a datum in the table under
 [Longitude and latitude exports](#longitude-and-latitude-exports) it applies,
 at each point, the EPSG transformation PROJ 9.8.1 selects there or its
 inverse, and the layer info names each one with its published accuracy. The
@@ -311,8 +313,9 @@ area of use of every NAD83 to WGS 84 transformation, as in Puerto Rico, is
 refused; for the other datums the layer info says where no transformation
 applies. It is refused with the reason when it needs a datum transformation OLV
 does not carry (NAD27 or CGCS2000 against another datum; NAD83 against NAD83(2011); NAD83, NAD83(2011) or GDA94
-against any datum other than WGS 84 and, for GDA94, GDA2020) or when the
-transform fails. Up to four image layers are
+against any datum other than WGS 84 and, for GDA94, GDA2020), when OLV does not
+know the datum of one of them, as for CH1903+ / LV95 (EPSG:2056) and S-JTSK /
+Krovak East North (EPSG:5514), or when the transform fails. Up to four image layers are
 shown at once. Each is drawn whole up to 33,554,432 pixels and 8192 pixels a
 side, or in windows when the file is tiled and in the scan's CRS, or comes from
 a web address. Together they hold at most 67,108,864 decoded pixels, reprojected
@@ -438,35 +441,39 @@ the international foot.
 
 The compass, hillshade, sun shading and aspect azimuths, the profile sheet plan
 strip and the contour SVG and PNG arrow are relative to grid north, up to about
-3° from true north in a standard UTM zone and about 6° in the widened zones. The
-view cube's north face, the Sun from control and the Relief (hillshade) tile
-state where true north lies from grid north at the scan centre, as in "True
-north is 1.29° west of grid north at the scan centre." The contour SVG and PNG
-and the profile sheet plan strip print the true-north angle, and the
+3° from true north in a standard UTM zone and about 6° in the widened zones.
+The view cube's north face, the Sun from control and the Relief (hillshade)
+tile state where true north lies from grid north at the scan centre, as in
+"True north is 1.29° west of grid north at the scan centre." The contour SVG
+and PNG and the profile sheet plan strip print the true-north angle, and the
 Measurements bearing gives the bearing from true north beside the grid bearing,
 as in "042° grid · 043° true · true N 1.29° W of grid". All of these need a
 projected CRS with a projection definition in OLV, or a WKT whose projection
-OLV reads, and a Z-up scan (the Measurements bearing reads a WKT only when the
-CRS also has an EPSG code); otherwise
-the panels say why no figure is given, a local frame's bearing reads "(local
-axes)" and a geographic CRS shows no bearing. The angle is worked out from the
-projection at that point and agrees with PROJ to 0.001° at UTM zone centres and
-edges, the widened zones 32V and 33X, British National Grid, Lambert-93, NZTM
-and Conus Albers (EPSG:5070 and 6350). For a CRS with no definition in OLV the
-projection is read from its WKT for transverse Mercator, Lambert conformal
-conic, oblique stereographic, Hotine oblique Mercator, Lambert azimuthal equal
-area, Albers equal area, Cassini-Soldner, Mercator, polar stereographic
-(variants A and B) and Krovak East North. It agrees with PROJ 9.8.1 to
-0.000001° for EPSG:2227 in US survey feet (WKT1 and WKT2), for WKT2 of NZTM,
-Stereo70, CH1903+ / LV95, LAEA Europe and Australian Albers, and for WKT1 (GDAL
-and ESRI) and WKT2 of EPSG:3413, 3031, 3995, 3976, 5041, 5042, 32661, 32761 and
-5514. On a polar grid the angle is the longitude from the central meridian, so
-it reaches 180°. Within 0.1° of a pole no angle is given: it turns by degrees
-over a short way, and at the pole it has no value. A scan's X is taken as
-easting and its Y as northing, whatever axis order the WKT states. No angle is
-given when the WKT states axes in other directions, such as south and west, or
-for EPSG:8044 and 8045, whose axes point south and west, when the WKT states
-none. Polar grids whose axes both point away from the pole keep their angle.
+OLV reads, a Z-up scan, a unit in the file that agrees with the EPSG code, and
+a place that can be in the UTM zone of the CRS (the Measurements bearing reads
+a WKT only when the CRS also has an EPSG code); otherwise the panels say why no
+figure is given, a local frame's bearing reads "(local axes)" and a geographic
+CRS shows no bearing. When the unit or the zone is the reason, the bearing, the
+map sheet, the contour SVG and PNG and the profile sheet give it in place of
+the angle, as in "042° grid · true N unknown: unit and EPSG code disagree". The
+angle is worked out from the projection at that point and agrees with PROJ to
+0.001° at UTM zone centres and edges, the widened zones 32V and 33X, British
+National Grid, Lambert-93, NZTM and Conus Albers (EPSG:5070 and 6350). For a
+CRS with no definition in OLV the projection is read from its WKT for
+transverse Mercator, Lambert conformal conic, oblique stereographic, Hotine
+oblique Mercator, Lambert azimuthal equal area, Albers equal area,
+Cassini-Soldner, Mercator, polar stereographic (variants A and B) and Krovak
+East North. It agrees with PROJ 9.8.1 to 0.000001° for EPSG:2227 in US survey
+feet (WKT1 and WKT2), for WKT2 of NZTM, Stereo70, CH1903+ / LV95, LAEA Europe
+and Australian Albers, and for WKT1 (GDAL and ESRI) and WKT2 of EPSG:3413,
+3031, 3995, 3976, 5041, 5042, 32661, 32761 and 5514. On a polar grid the angle
+is the longitude from the central meridian, so it reaches 180°. Within 0.1° of
+a pole no angle is given: it turns by degrees over a short way, and at the pole
+it has no value. A scan's X is taken as easting and its Y as northing, whatever
+axis order the WKT states. No angle is given when the WKT states axes in other
+directions, such as south and west, or for EPSG:8044 and 8045, whose axes point
+south and west, when the WKT states none. Polar grids whose axes both point
+away from the pole keep their angle.
 
 Krovak in its south and west orientated form (EPSG:5513), polar stereographic variant C,
 modified Krovak and south-orientated transverse Mercator are not read from WKT,
@@ -478,7 +485,7 @@ beside a standard parallel.
 
 KML and GeoJSON exports apply the EPSG transformation to WGS 84 (EPSG:4326)
 that PROJ 9.8.1 selects at each point, and the KML description and the
-GeoJSON metadata name the one at the scan origin with its published accuracy:
+GeoJSON metadata name the one where the scan lies with its published accuracy:
 
 | Source datum | Transformation | Accuracy |
 |---|---|---|
@@ -498,7 +505,7 @@ unchanged and differ from WGS 84 by about 1 to 2 m for NAD83 and, at epoch
 2026.75, about 0.9 m for ETRS89, 0.4 m for GDA2020, 2.0 m for GDA94 and 1 m
 for NZGD2000, growing every year. None is time-dependent. PROJ picks the
 operation by its area of use and accuracy; a point outside every area of use
-is not transformed. When no transformation applies at the scan origin, the
+is not transformed. When no transformation applies where the scan lies, the
 note says so and, for NAD83, names the geocentric translations that apply
 elsewhere. The results agree with
 PROJ 9.8.1 `cs2cs` to 1 mm at 35 geographic and 16 projected test points
@@ -521,9 +528,14 @@ positions and says that the accuracy in Slovakia is not known. OLV carries no
 OSTN15 or other grid file, so it cannot give the higher accuracy those files
 allow.
 
-NAD27, unlisted datums and projected CRS with no datum are refused;
-without grids NAD27 would be tens of metres wrong (34.6 m at 100 W, 40 N).
-Reproject it with PROJ, GDAL or PDAL using NADCON or NTv2 grids.
+NAD27, unlisted datums and projected CRS with no datum are refused; without
+grids NAD27 would be tens of metres wrong (34.6 m at 100 W, 40 N). Reproject it
+with PROJ, GDAL or PDAL using NADCON or NTv2 grids. A scan that cannot be in
+the UTM zone it declares, such as a site grid near 0,0, is refused as well, and
+so is one whose file states another unit than its EPSG code, such as feet or
+yards under a code in metres or metres under a code in feet. A zone number that
+is wrong by one is not detected, nor are foot coordinates that stay in the
+range of the zone in a file that does not state its unit.
 
 The contour GeoJSON and the measurement GeoJSON and KML split a line that
 crosses the 180° meridian into parts at ±180°, with the end points there
@@ -550,6 +562,9 @@ encircles or passes through a pole where the conversion to longitude and
 latitude does not keep one orientation along it; or spans 360° of longitude
 without encircling a pole. A measurement that
 collapses to one position when rounded is also written with no geometry.
+
+The outline of a scan that crosses 180° is not split. The site KML leaves it out
+and says so, and the scan area export is refused.
 
 OLV has no geoid model. The measurement GeoJSON writes 3D positions only for
 WGS 84 ellipsoidal heights in metres (EPSG:4979). The site KML writes absolute
@@ -597,9 +612,17 @@ report's Draw precision bound row is a diagnostic for one camera view; see
 Measurements on scans with different frames are refused together, and nothing
 is converted; export one scan's measurements at a time, with that scan active.
 A measurement whose scan or frame cannot be resolved is withheld. The PDF report
-and saved findings cover the active scan only, the integrity report refuses
-measurements from two scans, and the site KML needs one scan open. The source
-digest is written only when one scan owns every measurement in the file.
+and saved findings cover the active scan only, also beside a streamed scan, and
+leave out a measurement picked across two scans. The integrity report refuses
+measurements from two scans. The site KML needs one scan open, or one
+loaded scan beside a streamed one, and leaves out measurements, annotations and
+saved views made on another; a message counts them. The source digest is written
+only when one scan owns every measurement in the file.
+
+A volume or a profile reads the scan it is drawn on and the shown, unlocked scans
+in one frame with it. When there is none, or its points are on scans in different
+frames, it has no cut and fill or no chart. Its row says why, except when all
+open scans are in one frame and every one is hidden or locked.
 
 A geographic frame refuses lengths, areas, grades and volumes, and a
 depth-positive-down frame also refuses heights.
@@ -643,8 +666,9 @@ surface term does not cover the shift of the cell medians. A volume saved by an 
 measured without noise or Withheld filtering and says so when restored; draw it
 again to apply both. A restored volume
 withholds its figures when they are inconsistent or the scan's units differ from
-the saved ones; draw it again. A volume saved without its units is restored as
-saved.
+the saved ones; draw it again. A volume saved without its units, or while the
+scan's unit was unknown, is restored as saved. On a scan whose unit is unknown
+the units are compared once you choose a CRS.
 
 #### Density, coverage, labels and decimals
 
@@ -667,13 +691,14 @@ stray return can still set it. On a streamed scan it sets nothing; pick a point
 or type the elevation.
 Far lines in a low view fade out, and the grid stops at 100 major lines either
 side of the centre. The plane is not drawn when the open layers share no datum,
-including a mounted multi-tile project, and it is kept only in a saved session.
+such as tiles with one horizontal CRS and no vertical datum, and it is kept only
+in a saved session.
 
 #### Reload at higher density
 
 Reload at higher density clears the layer's saved findings, and it stops if
-those change while the file decodes. Measurements and annotations are carried
-over.
+those change while the file decodes. Measurements, annotations, the shape being
+drawn and the open card of a new annotation are carried over.
 
 ### Terrain and change
 
@@ -836,7 +861,9 @@ It swaps nothing and changes no figure. Only Adjusted Standard GPS Time gives a
 date: GPS Week Time holds no week number, so a scan that stores it, or has no
 GPS time, is not checked and the result says why. Times that are not finite,
 flagged invalid or exactly 0 are skipped, and a scan whose times all lie within
-one week of 0 is read as week time. The LAS header's file creation date is not
+one week of 0 is read as week time. Times that give dates before 1980 or
+in the future, as milliseconds and GPS seconds without the 1e9 offset do, are
+not used. The LAS header's file creation date is not
 used. GPS time is converted to UTC with the leap-second table through
 2017-01-01. Above 262,144 usable times per scan, the dates and medians come
 from an even sample of them.
@@ -895,7 +922,7 @@ From LandXML only the points in `CgPoints` are read. Surfaces, breaklines, align
 
 #### Report series
 
-A report series holds up to 50 items of the active scan, and the last zone summary only. Maps need a current terrain result and are not made on Web Mercator. Pictures show the points loaded and the layers on screen, have no scale and carry no accuracy figure. A saved view gives its camera, not its display settings. Attached files are not printed. The Classic style is not offered. Characters the PDF font does not have, such as Cyrillic or Chinese, are printed as "?", and the page and the dialog say so.
+A report series holds up to 50 items of the active scan, and the last zone summary only. Maps need a current terrain result of that scan and are not made on Web Mercator. Pictures show the points loaded and the layers on screen, have no scale and carry no accuracy figure. A saved view gives its camera, not its display settings. Attached files are not printed. The Classic style is not offered. Characters the PDF font does not have, such as Cyrillic or Chinese, are printed as "?", and the page and the dialog say so.
 
 #### Report digests and signatures
 
@@ -1032,13 +1059,14 @@ exactly only under the Node version in `.nvmrc`.
 
 #### Ground points export
 
-The export reads only a scan opened from a local LAS or LAZ file in a projected
-CRS with a known horizontal unit, and takes its class 2 returns as given. Each
-row is one observed return; a cell with no eligible return has no row, and
-nothing is interpolated. The row count describes output size only, not terrain
-accuracy. One export keeps at most 10,000,000 rows. A vertical datum the file
-does not record is written as `unknown`. See
-[ground-points.md](methods/ground-points.md).
+The export reads only a scan opened from a local LAS or LAZ file that names a
+projected CRS with a known horizontal unit, and takes its class 2 returns as
+given. It uses the CRS named in the file, not one set in the Inspector; when the
+two differ, the dialog and the files say so. Each row is one observed return; a
+cell with no eligible return has no row, and nothing is interpolated. The row
+count describes output size only, not terrain accuracy. One export keeps at most
+10,000,000 rows. A vertical datum the file does not record is written as
+`unknown`. See [ground-points.md](methods/ground-points.md).
 
 ### Sessions and review packages
 
@@ -1056,49 +1084,93 @@ into several sessions. An analysis history above 4 MB is left out of the file.
 #### Class changes in a session
 
 Class changes are restored only onto the same file loaded the same way: the same
-SHA-256, point count, load basis and loaded positions. A display sample on a
-device with another point budget loads other points, so nothing is applied.
-Class data is limited to 32 MiB per session; past that, the largest scans'
-class data is left out (export those scans as LAS). Class changes for a file
-that is not open are held in this page only. A full-resolution export refuses
-while the classes differ from the file. OLV 0.7.1 and earlier ignore saved
-class changes. The matching rules are in [usage.md](usage.md#session-files).
+SHA-256, point count, load basis and loaded positions. The positions are not
+compared on a full load of a file with rows 0 0 0 beside points at projected
+coordinates, which v0.7.2 held about zero. A display sample on a device with
+another point budget loads other points, so nothing is applied. Class data is
+limited to 32 MiB per session; past that, the largest scans' class data is left
+out (export those scans as LAS). Class changes for a file that is not open are
+held in this page only. A full-resolution export refuses while the classes
+differ from the file. OLV 0.7.1 and earlier ignore saved class changes. The
+matching rules are in [usage.md](usage.md#session-files).
 
 #### Work held for a scan that is not open
 
-Work for a scan that is not open is held until it opens. After a reload it is
-offered again only while recovery is on and the copy fits the journal (4 MB, or
-512 KB in the local storage fallback). Copies expire after seven days.
-Closing every scan keeps held work.
-The journal has room for five copies in all. When five wait to be restored or
-belong to other tabs, new work is not kept, and a message says so. A copy leaves out the flight path and
-names it. The last few seconds before a crash or reload may be missing. The offer closes when the page already
-holds everything in the copy. When the copy also has the record of a terrain
+Work for a scan that is not open is held until it opens. When the last loaded
+scan is removed while a streamed scan, or the preview of a large LAS or LAZ,
+stays open, the measurements, annotations and saved views on it are held too,
+with those on loaded scans removed before it, and a message names the files.
+When one of several loaded scans is removed, its work stays in the lists.
+Sessions and recovery copies leave it out until its file is open again, and the
+question before it is replaced or closed says how many items that is. Work on a
+scan whose file could not be identified is not held: it stays listed and is left
+out of sessions. After a reload it is offered again only while recovery is
+on and the copy fits the journal (4 MB, or 512 KB in the local storage
+fallback). Copies expire after seven days. Work on 3D Tiles is not kept for
+recovery, and a message says so; Save session keeps it. Closing every scan keeps
+held work. The journal has room for five copies in all. They hold work that
+waits to be restored, work of other tabs, work held for scans that are not open,
+and work on the open scans. Work that finds no place is not kept, and a message
+says so. In local storage the copies share 512 KB; work that does not fit beside
+the copies that have to stay is not kept, and the message says that it is too
+large for the storage of the browser. A copy leaves out the flight path and
+names it. A clip box held for a scan that is not open is stored only while a
+loaded scan is open. The last few seconds before a crash or reload may be
+missing. With one scan open, the offer closes when the page already holds
+everything in the copy. An offer of work kept for a scan that was not open
+closes when nothing in it is left to place on an open scan. When the scan an
+offer is for is removed, the notice asks to open its file again, or offers saved
+work that matches a scan that stays open. Several copies for one scan are
+offered one after another, the newest first, each once until another scan opens.
+Work that waited for the scan is offered after the work saved on it, unless it
+holds a later state of the same item. With several scans open, an older copy of
+work that is already on the page can be among them; restoring it asks before it
+replaces the work on the page. When the copy also has the record of a terrain
 analysis that the page does not have, the offer stays until you restore or
 discard it; the analysis itself has to be run again. The offer after a reload
-names the scans that measurements, annotations and views are on. It is matched to
-the scan the session was saved on, so open that one last. Work naming two scans needs
-both open. Work that two open scans match stays held when nothing shows that
-they are copies of one file.
+names the scans that measurements, annotations and views are on. It is matched
+to the scan the session was saved on, so open that one last. Work naming two
+scans needs both open. Work that two open scans match stays held when nothing
+shows that they are copies of one file.
+
+A measurement that stays in the list after its scan is closed or replaced reads
+in source units marked unit unverified. Its heights, grades, boxes and volumes
+are withheld with the reason, its profile chart shows local heights, it has no
+support grade, and it is not sampled again on the points of another scan. A
+measurement picked on several scans gives no figure while one of them is not
+open.
 
 Measurements, annotations and saved views placed on the preview of a large LAS
 or LAZ are held for that file when its index does not complete, and closing
-every scan keeps them. When the same file opens, they are placed after you
-confirm it is the same file; if you decline, they stay held. The recovery
-journal keeps the saved views with the other held work. It leaves the views out
-when the entry would pass its size limit, and the recovery notice says how many.
-Undo does not bring back a
-measurement deleted on the preview once the preview has ended. Save session
-leaves held work out, and says so, while the open scan has no recorded identity,
-as with a streamed scan alone.
+every scan keeps them. A shape still being drawn on the preview is finished
+and held with them when it has enough points, all on the preview; otherwise it
+is cleared, and a message says so. When the same file opens, they are placed after you confirm it
+is the same file; if you decline, they stay held. The recovery journal keeps
+the saved views with the other held work. It leaves the views out when the
+entry would pass its size limit, and the recovery notice says how many. While
+the index is built, the journal stores the work on the preview in a copy of its
+own, which takes one of the five places, and offers it when the same file opens
+after a reload. That copy leaves out the camera and the clip box set on the
+preview, a shape still being drawn, an open annotation card, and a measurement
+with points on both the preview and another scan. Nothing is stored while a
+scan is being put in the scene or while a question about the open waits for an
+answer; work from that time is stored after it. Undo does not bring back a
+measurement deleted on the preview once a cancel, a failed index or a sample
+has ended the preview, nor work that is held for a removed scan. Save session
+leaves held work out while the open scan has no recorded identity, as with a
+streamed scan alone, and a message says so and names the file to open.
 
-Beside a static layer, work picked on a LAS or LAZ streamed from disk belongs to
-the streamed scan. A session keeps it. Measurement exports and reports leave it
-out until the other scans are closed. The two scans are not placed in one frame,
-so a measurement with points on both states no figure, and a saved session
-leaves it out and says so. Importing that session with only the streamed scan
-open places the streamed scan's work. The other scan's work and saved views are
-held for it, and its coordinate system and view are not applied.
+Beside a static layer, work picked on a LAS or LAZ streamed from disk belongs
+to the streamed scan. A session keeps it. Measurement exports and reports leave
+it out until the other scans are closed. The active loaded scan keeps its own
+coordinate system and units in its measurements, lasso volumes, terrain runs,
+point files and reports. The state strip, the colour bar and the full-cloud
+check use those of the streamed scan. A terrain run reads the loaded scans
+only. The two scans are not placed in one frame, so a measurement with points
+on both states no figure, and a saved session leaves it out and says so.
+Importing that session with only the streamed scan open places the streamed
+scan's work. The other scan's work and saved views are held for it, and its
+coordinate system and view are not applied.
 
 The camera and the clip box each belong to the scan they were set on: the
 streamed scan if one is open at the time, else the active layer. A camera moved
@@ -1109,34 +1181,52 @@ zoom, until you make another layer active, frame the scans, choose a standard
 view, or go to an item or a point of another scan. A clip box you resize, with
 its handles or its bounds, stays on its scan while that scan is open. Fit to
 scan puts it on the current scan, and so does the first resize after its own
-scan is closed. The box fitted when a scan opens goes on the scan that is
-current when you first turn it on or resize it. A clip box made from a box
-measurement belongs to the scan its corners were picked on. With corners on two
-scans it moves only when both move alike; else it stays, and a message says so.
-A saved view keeps the scan of its camera and the scan of its clip box, and so
-does a session file. A view made on a COPC or EPT records that scan by its name,
-point count and content fingerprint. A view made on 3D Tiles records none,
-because a tileset states no point count and has no content fingerprint. When
-either scan is closed at the time of the save, the current scan is recorded for
-it. A file keeps only the first scan of a clip box with corners on two. A clip
-box you set and turned off is kept in the session file and not in a saved view.
-A session saved by OLV 0.7.2 or earlier has no record of such a box. An
-annotation whose pin is moved to a point of another scan belongs to that scan,
-and so does the camera view saved with it. When that scan is then drawn from
-another origin, the view moves with it. A new annotation placed on that scan
-saves its own view. When the pin is moved while the scan of the annotation is
-closed, the annotation belongs to the scan of the new point, and Undo gives it
-back to the closed scan.
+scan is removed beside other loaded scans. When the last loaded scan is removed
+beside a streamed one, a streamed scan is replaced beside a loaded one, or a
+preview ends before its file is open, a clip box you set on the scan that leaves
+is taken out and held for its file, and a message says so. It comes back when
+that file opens again, unless another box is set. One box is held; a later one
+takes its place, and the message says so. The box fitted when a scan opens goes
+on the scan that is current when you first turn it on or resize it. A clip box
+made from a box measurement belongs to the scan its corners were picked on. With
+corners on two scans it moves only when both move alike; else it stays, and a
+message says so. A saved view keeps the scan of its camera and the scan of its
+clip box, and so does a session file. A view made on a COPC or EPT records that
+scan by its name, point count and content fingerprint. A view made on 3D Tiles
+records none, because a tileset states no point count and has no content
+fingerprint. A view saved while either scan is closed records the current scan
+for it. A session file records the closed scan for the clip box, and for a
+camera that went to a place on it. When that scan could not be identified, both
+are left out, and a message says so for the clip box; with no streamed scan open
+they stay when the active layer is drawn from the same origin. A file keeps only
+the first scan of a clip box with corners on two. A clip box you set and turned
+off is kept in the session file and not in a saved view. A session saved by OLV
+0.7.2 or earlier has no record of such a box. An annotation whose pin is moved
+to a point of another scan belongs to that scan, and so does the camera view
+saved with it. When that scan is then drawn from another origin, the view moves
+with it. A new annotation placed on that scan saves its own view. When the pin
+is moved while the scan of the annotation is closed, the annotation belongs to
+the scan of the new point, and Undo gives it back to the closed scan.
 
 The camera and the clip box of a file that records no scan for them belong to
-the scan its summary names, which is the streamed scan if one was open. What
-belongs to a scan that is not open is not applied, and the import names the
-scan. A saved session keeps the clip box of a layer that is not open, on or off.
-A session holds one clip box: when the open scan has its own, that one is
-written, and a notice says the other is left out. The coordinate system, the
-filters, the reference plane and the flight path belong to the summary's scan. A
-view waits until the scan of its camera and the scan of its clip box are both open. A view of a closed layer is left out of
-a saved session, with a notice, when the layers that remain cannot place it.
+the scan its summary names, which is the streamed scan if one was open. A camera
+or clip box on a scan that is not open is applied when an open layer shares the
+frame of that scan; otherwise it is not applied, and the import names the scan.
+A saved session keeps the clip box of a scan that is not open, on or off, also
+one held when its scan left, and a camera that went to a place on such a scan.
+With a streamed scan alone both are left out, and a message says so for the clip
+box, unless they are on a removed layer of the streamed file. A session holds
+one clip box: when the open scan has its own, that one is written, and a notice
+says the other is left out. The coordinate system and the filters belong to the
+summary's scan. The reference plane and the flight path belong to the loaded
+scan that was active, or to the streamed scan when it was open alone. A
+coordinate system set by hand on any other open scan is left out of the file,
+and the message about the save names that scan. A view waits until the scan of
+its camera and the scan of its clip box are both open. Going to a listed view of
+a scan that is not open moves nothing when no open scan is drawn from the same
+origin, and a message names the file to open. A view of a closed layer is left
+out of a saved session, with a notice, when the layers that remain cannot place
+it.
 
 A session is matched to its own scan among the open ones, whether that scan is
 active or beside a streamed one. When only another file of that name is open, the
@@ -1144,8 +1234,13 @@ import says so and the session waits. One session waits at a time, and the impor
 that replaces it names it.
 
 Importing a session replaces work an earlier import left waiting for a scan,
-after asking. The import says how many items it replaced. Importing the same file again brings
-back items deleted since the first import.
+after asking. The import says how many items it replaced. A shape being drawn
+stays open. It is cleared, with a message, when the coordinate system of the
+session moves the scans it has points on apart. Work that was placed on a
+preview or on a removed scan stays held, except a measurement or annotation the
+file holds in another state, such as a note retitled since the save: the import
+asks before it replaces that one too. Importing the same file again brings back
+items deleted since the first import.
 
 A session saved by OLV 0.7.2 or earlier does not record the scan of a view. Its
 views, camera and clip box are read as those of the scan its summary names, or
@@ -1179,12 +1274,13 @@ comes back, and the question counts it.
 
 A streamed scan is matched to held work by name, point count (within 0.5%) and
 extent (within 1%), which does not prove it is the same file, so you are asked
-first unless the browser holds the file and its SHA-256 matches. Work placed on a
-preview is also matched by name, declared point count and a fingerprint of the
-start and end of the file, because the finished scan of a truncated file, or of
-one with no usable header bounds, states another count or extent. 3D Tiles are
-not checked, and LAS or LAZ streamed from disk is checked only against work
-placed on its preview or, beside a static layer, on the streamed scan.
+first unless the browser holds the file and its SHA-256 matches. Work placed on
+a preview is also matched by name, declared point count and a fingerprint of
+the start and end of the file, because the finished scan of a truncated file,
+or of one with no usable header bounds, states another count or extent. 3D
+Tiles are not checked, and LAS or LAZ streamed from disk is checked only
+against work placed on the same file: on its preview, on the file loaded as a
+layer, or, beside a static layer, on the streamed scan.
 
 #### Coordinate system in a session
 
@@ -1196,17 +1292,21 @@ projected CRS over a file that declares a geographic one, or the reverse, is not
 applied; any other conflict of CRS, unit or up axis refuses the whole session.
 
 A coordinate system picked for a layer, or carried by a session, can change where
-that layer is drawn among the others. Its measurements, annotations and saved
-views keep their survey positions and move with it. A measurement with points on
-that layer and on another does not move; a message counts them.
+that layer is drawn among the others. Its measurements, annotations, saved views
+and a shape being drawn on it keep their survey positions and move with it. A
+measurement with points on that layer and on another does not move; a message
+counts them. A shape being drawn on layers that moved apart is cleared, with a
+message.
 
 #### Review packages and attachments
 
 A package over 4 GiB is refused; leave the scans out and send them separately.
-Only scans opened from a local file with a whole-file SHA-256 are included, and
-a scan recorded without one opens without a hash check. Unheld or mismatched
-attachments, a comparison whose scans are not both in the package, and an image
-layer over 512 MiB are left out and listed in the preview.
+Only scans opened from a local file with a whole-file SHA-256 are included. A
+copy of a scan recorded without one cannot be checked and opens as it is. A 3D
+Tiles tileset is recorded by its address only, so nothing in the package can
+confirm that it is the same data. Unheld or mismatched attachments, a comparison
+whose scans are not both in the package, and an image layer over 512 MiB are
+left out and listed in the preview.
 
 Terrain replay inputs are offered only for a complete analysis of an area, and
 hold at most 2,000,000 points, margin included. They put point coordinates in
@@ -1219,7 +1319,8 @@ the inputs were changed.
 
 Attachments are PNG, JPEG, WebP or PDF, up to 50 MiB each and 20 per
 annotation. Their bytes are held only while the scan is open or its work is held
-after a preview, and a session file keeps only their name, type, size and SHA-256. See
+after a preview, or after the last loaded scan was removed beside a streamed
+one, and a session file keeps only their name, type, size and SHA-256. See
 [usage.md](usage.md#review-packages).
 
 ### Browsers and hosting
@@ -1228,7 +1329,9 @@ after a preview, and a session file keeps only their name, type, size and SHA-25
 
 The app runs in Safari 16.4 (iOS and iPadOS 16.4), Chrome and Edge 98, and
 Firefox 114 or later, with the full layout from Chrome 111 and Firefox 121.
-macOS, Android and ChromeOS browsers, and real touch devices, are not tested.
+The automated tests run on Linux in Chromium, Firefox and WebKit, with a start-up
+test in Chromium on Windows. They do not cover macOS, Android or ChromeOS
+browsers, or real touch devices.
 
 - The point budget is the same on a software renderer, so large scans run
   slowly. A browser that masks the renderer name gives no notice.
@@ -1251,9 +1354,10 @@ macOS, Android and ChromeOS browsers, and real touch devices, are not tested.
 
 The viewer starts in a frame only when the parent is on its own origin or on the
 build-time `OLV_EMBED_ORIGINS` list, empty by default. Firefox does not report
-framing origins, so there a viewer framed by an unlisted site starts in full and
-only its message bridge ignores that site. Hosts that can send headers should
-also set `frame-ancestors`. A `load-file` message is capped at 256 MiB; see
+framing origins. In a build with origins on that list, a viewer framed by an
+unlisted site therefore starts in full there, and only its message bridge
+ignores that site; with an empty list it does not start. Hosts that can send
+headers should also set `frame-ancestors`. A `load-file` message is capped at 256 MiB; see
 [usage.md](usage.md#embedding-origin-and-security).
 
 ## Not in scope

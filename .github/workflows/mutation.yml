@@ -173,11 +173,20 @@ jobs:
           # record and two open records are visible as two pull requests.
           BRANCH="evidence/mutation-${GITHUB_RUN_ID}"
           git push origin "HEAD:refs/heads/${BRANCH}"
-          gh pr create \
+          if OUT="$(gh pr create \
             --base "${GITHUB_REF_NAME}" \
             --head "${BRANCH}" \
             --title "Record mutation score ${SCORE}" \
-            --body "Written by run ${GITHUB_RUN_ID} of the mutation workflow. The record names the commit it was measured at, so merging it onto a newer tip changes nothing it asserts."
+            --body "Written by run ${GITHUB_RUN_ID} of the mutation workflow. The record names the commit it was measured at, so merging it onto a newer tip changes nothing it asserts." 2>&1)"; then
+            echo "${OUT}"
+            exit 0
+          fi
+          echo "${OUT}"
+          # Where the repository does not let GitHub Actions open pull requests,
+          # the record stays on its branch and the warning has the link to open
+          # one by hand. Any other failure fails the run.
+          [[ "${OUT}" == *'not permitted to create or approve pull requests'* ]] || exit 1
+          echo "::warning title=Mutation record without a pull request::Score ${SCORE} is on branch ${BRANCH}. Open its pull request at ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/pull/new/${BRANCH}"
 
   # Sends the core score to the Stryker dashboard for the README badge. Only
   # from the default branch, because the report is filed as version "main".

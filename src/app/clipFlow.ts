@@ -194,6 +194,12 @@ export function createClipFlow(deps: ClipFlowDeps): ClipFlow {
     card.hide();
   }
 
+  /** The card's measurement left the list, or the list is empty. A clipping box being drawn goes on: Undo takes a corner back to place it again. */
+  const clearCard = (): void => {
+    drawnId = null;
+    card.hide();
+  };
+
   const latest = (): MeasurementSummary | null => {
     const all = deps.summaries();
     return all.length ? all[all.length - 1] : null;
@@ -220,7 +226,7 @@ export function createClipFlow(deps: ClipFlowDeps): ClipFlow {
       const grewByOne = all.length === lastCount + 1;
       lastCount = all.length;
       const s = latest();
-      if (!s) { lastId = null; footprints.clear(); dismissCard(); return; }
+      if (!s) { lastId = null; footprints.clear(); clearCard(); paintHint(); return; }
       if (grewByOne && s.id !== lastId) {
         lastId = s.id;
         if (s.kind === 'box' && (drawIntent || deps.lookingDown?.() === true)) footprints.add(s.id);
@@ -234,7 +240,7 @@ export function createClipFlow(deps: ClipFlowDeps): ClipFlow {
       lastId = s.id;
       // Edited or renamed in place: keep the card on the same figure as the list.
       if (card.shownId === s.id) card.show(buildResultModel(s, deps.scene()), s.kind === 'box' ? clipLabel() : 'Use as clipping region', s.kind === 'box' && drawIntent);
-      else if (card.shownId !== null && !all.some((x) => x.id === card.shownId)) dismissCard();
+      else if (card.shownId !== null && !all.some((x) => x.id === card.shownId)) clearCard();
       paintHint();
     },
     dismissCard,

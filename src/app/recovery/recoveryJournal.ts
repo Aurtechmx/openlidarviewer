@@ -7,7 +7,8 @@
  * (file name, source point count, extents, EPSG), so the journal adds no
  * second identity scheme: recovery offers a restore only when the reopened
  * source produces the same key AND `matchSessionToScan` calls it a strong
- * match.
+ * match, or when the two are one file read at another density
+ * (`sameScanFile`), whose extents differ.
  *
  * Each page visit writes its own live entry for a source, under
  * {@link liveKeyOf}, so tabs on the same scan do not write over each other.
@@ -21,6 +22,8 @@
  */
 import { settle } from '../settle';
 import { canonicalJson } from '../../canonicalHash';
+import { listedAs, recordBase, type SessionLayerRecord } from '../../io/sessionFrame';
+import { sameScanFile } from '../../io/sourceFingerprint';
 import type { InspectionSession, ScanMatch, SessionScanSummary } from '../../io/session';
 import type { ViewDisplay } from '../../io/viewDisplay';
 
@@ -100,9 +103,12 @@ export interface RecoveryStore {
   readonly backend: 'indexeddb' | 'localstorage';
   /**
    * Store an entry and evict past the caps. Entries whose keys are in `keep`
-   * are never evicted; when they and the new entry do not fit, the put
-   * rejects with `held-full` and changes nothing. With `leaving` the page is
-   * going away: the entry is sent whole and at once, and the next put evicts.
+   * are never evicted; when they take every place, the put rejects with
+   * `held-full`, and when they leave too little space, with a size refusal
+   * ({@link isSizeRefusal}). Either changes nothing. With `leaving` the page is
+   * going away: the entry is sent whole and at once, by the entries this page
+   * last saw, and drops only what `spare` names. When those leave it no place,
+   * the entries are read first.
    */
   put(entry: RecoveryEntry, keep?: readonly string[], leaving?: boolean, spare?: readonly string[]): Promise<void>;
   /** Delete an entry. With `savedAt`, only the version saved then: another tab may have stored newer work under the key. */
@@ -116,14 +122,17 @@ export interface RecoveryStore {
  * The entries to keep after storing `entry` over `rest` (newest first): the new
  * entry and every kept key first, then the newest others while the count and
  * byte caps allow. With `spare`, only those keys may be dropped: any other entry
- * may be the only copy another tab has. Throws `held-full` when the kept entries alone do not fit.
+ * may be the only copy another tab has. Throws `held-full`, with the keys of the
+ * kept entries, when they take every place, and a size refusal when the new one
+ * does not fit beside them.
  */
 export function evict(entry: RecoveryEntry, rest: readonly RecoveryEntry[], keep: readonly string[] = [], maxBytes = Infinity, spare?: readonly string[]): RecoveryEntry[] {
   const others = rest.filter((e) => e.key !== entry.key);
   const held = others.filter((e) => keep.includes(e.key) || spare?.includes(e.key) === false);
+  if (held.length >= MAX_ENTRIES) throw Object.assign(new Error('held-full'), { kept: held.map((e) => e.key) });
   const kept = [entry, ...held];
   let total = kept.reduce((n, e) => n + e.json.length, 0);
-  if (kept.length > MAX_ENTRIES || total > maxBytes) throw new Error('held-full');
+  if (total > maxBytes) throw new Error('too-large-for-localstorage');
   for (const e of others) {
     if (kept.length >= MAX_ENTRIES) break;
     if (held.includes(e) || total + e.json.length > maxBytes) continue;
@@ -143,6 +152,15 @@ export function fingerprintKey(s: Partial<SessionScanSummary> | undefined): stri
   if (!s || typeof s.fileName !== 'string' || s.fileName === '') return null;
   if (![s.width, s.depth, s.height].every((x) => Number.isFinite(x))) return null;
   return [s.fileName.toLowerCase(), s.sourcePoints ?? '', fmt(s.width), fmt(s.depth), fmt(s.height), s.epsg ?? ''].join('|');
+}
+
+/**
+ * Whether two summaries name one source: the same {@link fingerprintKey}, or
+ * one file read at another density. A summary with no key names none.
+ */
+export function sameSource(a: SessionScanSummary, b: SessionScanSummary): boolean {
+  const key = fingerprintKey(a);
+  return key !== null && (key === fingerprintKey(b) || sameScanFile(a, b));
 }
 
 /** A new id for a page visit. `getRandomValues` also works on a page served over plain HTTP. */
@@ -211,6 +229,52 @@ export function heldWorkItemIds(json: string): string[] {
   }
 }
 
+/** A stored document as its coordinates are read. One of held work states no scan. */
+interface FramedDoc<T> {
+  readonly scanSummary?: { readonly streamOrigin?: readonly number[] };
+  readonly origin?: readonly number[];
+  readonly projectFrame?: { readonly projectOrigin: readonly number[]; readonly layers: readonly SessionLayerRecord[] };
+  readonly measurements?: readonly T[];
+  readonly annotations?: readonly T[];
+  readonly views?: ReadonlyArray<{ readonly name: string; readonly layerId?: string; readonly camera: { readonly position: readonly number[]; readonly target: readonly number[] } }>;
+}
+
+/** Two places closer than this on each axis are one place: a move from one frame to another rounds the last digits. */
+const ONE_PLACE = 1e-8;
+const samePlace = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((c, i) => Math.abs(c - b[i]!) <= ONE_PLACE);
+
+/** Where the coordinates of an item or a view on the layer `id` start, in survey coordinates: with `own`, at the origin of that layer's file. */
+function baseIn(doc: FramedDoc<unknown>, id: string | undefined, own: boolean): readonly number[] {
+  const on = doc.projectFrame?.layers.find((l) => l.layerId === id);
+  return (!on ? doc.projectFrame?.projectOrigin ?? doc.origin : own ? on.sourceOrigin : recordBase(on)) ?? [0, 0, 0];
+}
+
+/**
+ * Whether the stored document `json` has every measurement, annotation and
+ * saved view of the document `of`. A view has no id: its name, with or without
+ * the number the list adds, and its camera in survey coordinates stand for it,
+ * since each document states it in a frame of its own. A document that cannot be
+ * read has nothing.
+ */
+export function hasAllWorkOf(json: string, of: string): boolean {
+  const read = (text: string): { readonly ids: ReadonlySet<unknown>; readonly views: ReadonlyArray<{ readonly name: string; readonly at: readonly number[] }> } => {
+    const doc = JSON.parse(text) as FramedDoc<{ readonly id?: unknown }>;
+    const views = (doc.views ?? []).map(({ name, layerId, camera }) => {
+      // A view of a streamed scan names no layer. Beside other scans the summary states the origin of the stream.
+      const base = (layerId ? undefined : doc.scanSummary?.streamOrigin) ?? baseIn(doc, layerId, !doc.scanSummary);
+      return { name, at: [camera.position, camera.target].flatMap((p) => p.map((c, k) => c + base[k]!)) };
+    });
+    return { ids: new Set([...(doc.measurements ?? []), ...(doc.annotations ?? [])].map((x) => x.id)), views };
+  };
+  try {
+    const [all, some] = [read(json), read(of)];
+    return [...some.ids].every((id) => all.ids.has(id))
+      && some.views.every((v) => all.views.some((x) => listedAs(x.name, v.name) && samePlace(x.at, v.at)));
+  } catch {
+    return false;
+  }
+}
+
 /** A held-work document without its views and the scans only they name, with their count, or null when it has no views or nothing else. */
 function withoutViews(json: string): { json: string; views: number } | null {
   type Item = { owner?: { layerId?: string }; pickLayers?: string[] };
@@ -265,21 +329,33 @@ export function buildHeldWorkEntry(json: string, now: number, key = `held-work#$
 /**
  * Whether a journal entry may be restored onto the source that is open now.
  * Both the key and the full scan match must agree; anything short of a strong
- * match is a refusal.
+ * match is a refusal. One file read at another density is the exception: the
+ * match compares extents and the position of the lowest point, which a sample
+ * moves, so its verdict says nothing there.
  */
 export function entryMatchesSource(
   entry: RecoveryEntry,
   loaded: SessionScanSummary | undefined,
   match: (summary: SessionScanSummary, loaded: SessionScanSummary) => ScanMatch,
 ): boolean {
-  if (entry.heldWork) return false;
-  const key = fingerprintKey(loaded);
-  if (!loaded || key === null || key !== fingerprintKey(entry.summary)) return false;
-  return match(entry.summary, loaded).verdict === 'strong';
+  if (entry.heldWork || !loaded || !sameSource(entry.summary, loaded)) return false;
+  return sameScanFile(entry.summary, loaded) || match(entry.summary, loaded).verdict === 'strong';
 }
 
-/** Fields that say who wrote the file, over which scan, and where the live camera was: none of them is saved work. */
-const NOT_WORK: ReadonlySet<string> = new Set(['app', 'kind', 'version', 'software', 'scanSummary', 'camera', 'layerId', 'layerName']);
+/** Fields that say who wrote the file, over which scan and up axis, and where the live camera was: none of them is saved work. */
+const NOT_WORK: ReadonlySet<string> = new Set(['app', 'kind', 'version', 'software', 'scanSummary', 'upFrame', 'camera', 'layerId', 'layerName']);
+
+/**
+ * Fields of an item that the app writes on its own: the record of its source
+ * and its survey position, which a restore adds, and the grade and the figures
+ * read from the points under it. The corridor width and percentile of a
+ * profile are settings, and are not among them.
+ */
+const REWRITTEN: ReadonlySet<string> = new Set([
+  'sourceRecord', 'worldPosition', 'trust', 'profileProvenance', 'profileChart', 'profileChartResidentOnly', 'profileWithheld', 'profileMethod',
+  'profileCoverageNote', 'profileFileRead', 'volume', 'volumeResidentOnly', 'derivedUpAxis', 'derivedWithheld',
+]);
+const asMade = (item: object): Record<string, unknown> => Object.fromEntries(Object.entries(item).filter(([k]) => !REWRITTEN.has(k)));
 
 /**
  * Whether reading kept a stored value. An item or field the parser skipped, as
@@ -298,7 +374,8 @@ function wasRead(stored: unknown, read: unknown): boolean {
  * Whether the page's session (`page`) already holds everything in a saved copy
  * (`saved`) of the same source: each measurement, annotation and saved view
  * unchanged, and every other field the copy sets, the live camera aside. Layer
- * ids are minted per page, so an item's owner is not compared, and a session
+ * ids are minted per page, so an item's owner is not compared, nor is what the
+ * app writes on an item itself ({@link REWRITTEN}), and a session
  * that records a project frame (several scans) never counts as held. A session
  * that cannot be read is not held either, nor is one with a part that cannot.
  */
@@ -319,7 +396,7 @@ export function pageHolds(page: string, saved: string, parse: (json: string) => 
     const v = d as ViewDisplay | undefined;
     return v?.layers ? { ...v, layers: v.layers.map(({ source: s, colorMode }) => [s.contentFingerprint ?? s.sourceFingerprint, colorMode]) } : v ?? null;
   };
-  const item = ({ owner: _owner, pickLayers: _picks, display: d, ...rest }: Record<string, unknown>): string => canonicalJson({ ...rest, display: display(d) });
+  const item = ({ owner: _owner, pickLayers: _picks, display: d, ...rest }: Record<string, unknown>): string => canonicalJson({ ...asMade(rest), display: display(d) });
   const lists = ['measurements', 'annotations', 'views'] as const;
   for (const list of lists) {
     const here = new Set((open[list] as unknown as Record<string, unknown>[]).map(item));
@@ -330,6 +407,41 @@ export function pageHolds(page: string, saved: string, parse: (json: string) => 
     return canonicalJson(k === 'display' ? display(v ?? undefined) : v);
   };
   return Object.keys(copy).every((k) => NOT_WORK.has(k) || (lists as readonly string[]).includes(k) || field(copy, k) === field(open, k));
+}
+
+/**
+ * The ids of the items two stored documents hold in two states: a measurement
+ * or an annotation with the same id that was renamed, moved or edited in between.
+ * Each document states places in its own frame, so they are compared in survey
+ * coordinates, and what {@link pageHolds} leaves out of an item is left out
+ * here too. Throws when a document cannot be read.
+ */
+export function itemsInOtherState(a: string, b: string): unknown[] {
+  type Item = { id?: unknown; owner?: { layerId?: string; frame?: string }; points?: number[][]; localPosition?: { x: number; y: number; z: number } };
+  const itemsOf = (json: string): Map<unknown, { readonly text: string; readonly at: readonly number[] }> => {
+    const doc = JSON.parse(json) as FramedDoc<Item>;
+    return new Map([...(doc.measurements ?? []), ...(doc.annotations ?? [])].map((x) => {
+      const { id, owner, points = [], localPosition: p, pickLayers: _picks, cameraState: _camera, ...rest } = x as Item & Record<string, unknown>;
+      const base = baseIn(doc, owner?.layerId, owner?.frame !== 'project');
+      // An open line is written with and without its flag, and an absent note is an empty one.
+      const text = canonicalJson(Object.fromEntries(Object.entries(asMade(rest)).filter(([, v]) => v !== false && v !== '' && v !== null)));
+      return [id, { text, at: [...points, ...(p ? [[p.x, p.y, p.z]] : [])].flatMap((q) => q.map((c, k) => c + base[k]!)) }];
+    }));
+  };
+  const was = itemsOf(b);
+  return [...itemsOf(a)].filter(([id, x]) => {
+    const y = was.get(id);
+    return !!y && (x.text !== y.text || !samePlace(x.at, y.at));
+  }).map(([id]) => id);
+}
+
+/** Whether two stored documents hold one item in two states. A document that cannot be read counts as another state. */
+export function holdsOtherState(a: string, b: string): boolean {
+  try {
+    return itemsInOtherState(a, b).length > 0;
+  } catch {
+    return true;
+  }
 }
 
 interface DebounceTimers {
@@ -473,7 +585,14 @@ export async function openIndexedDbStore(idb: IDBFactory): Promise<RecoveryStore
     if (!open.result.objectStoreNames.contains(STORE)) open.result.createObjectStore(STORE, { keyPath: 'key' });
   };
   const db = await req(open);
-  const all = async (s: IDBObjectStore): Promise<RecoveryEntry[]> => ((await req(s.getAll())) as unknown[]).filter(isEntry).sort(newestFirst);
+  // The entries as this page last read or changed them, newest first and without their text. A put that cannot wait for a read goes by them.
+  let seen: readonly RecoveryEntry[] = [];
+  const see = (rows: readonly RecoveryEntry[]): void => { seen = rows.map((e) => ({ ...e, json: '' })).sort(newestFirst); };
+  const all = async (s: IDBObjectStore): Promise<RecoveryEntry[]> => {
+    const rows = ((await req(s.getAll())) as unknown[]).filter(isEntry).sort(newestFirst);
+    see(rows);
+    return rows;
+  };
   /** One change to the store. It is one transaction, so no other tab can change the entries between its steps, and it is done once that has committed. */
   const change = async (steps: (s: IDBObjectStore, t: IDBTransaction) => Promise<unknown>): Promise<void> => {
     const t = db.transaction(STORE, 'readwrite');
@@ -488,22 +607,32 @@ export async function openIndexedDbStore(idb: IDBFactory): Promise<RecoveryStore
   };
   return {
     backend: 'indexeddb',
-    put: (entry, keep = [], leaving = false, spare) => change(async (s, t) => {
-      if (leaving) {
-        if (keep.filter((k) => k !== entry.key).length >= MAX_ENTRIES) throw new Error('held-full');
-        const sent = req(s.put(entry));
-        t.commit?.();
-        return sent;
-      }
-      const before = await all(s);
-      const kept = evict(entry, before, keep, Infinity, spare).map((e) => e.key);
-      return Promise.all([req(s.put(entry)), ...before.filter((e) => !kept.includes(e.key)).map((old) => req(s.delete(old.key)))]);
-    }),
+    put: async (entry, keep = [], leaving = false, spare) => {
+      let gone: readonly RecoveryEntry[] = [];
+      await change(async (s, t) => {
+        // Another tab can have freed a place since the entries were last seen.
+        const atOnce = leaving && seen.filter((e) => e.key !== entry.key && keep.includes(e.key)).length < MAX_ENTRIES;
+        const before = atOnce ? seen : await all(s);
+        const counted = atOnce ? before.filter((e) => keep.includes(e.key) || spare?.includes(e.key)) : before;
+        const kept = evict(entry, counted, keep, Infinity, spare).map((e) => e.key);
+        gone = counted.filter((e) => !kept.includes(e.key));
+        // A page that is going away sends its next put before this one has committed, and that one counts this entry.
+        see([entry, ...before.filter((e) => e.key !== entry.key && !gone.includes(e))]);
+        const sent = [req(s.put(entry)), ...gone.map((old) => req(s.delete(old.key)))];
+        if (atOnce) t.commit?.();
+        return Promise.all(sent);
+      }).catch((err: unknown) => {
+        // Refused, it replaced nothing.
+        see([...seen, ...gone]);
+        throw err;
+      });
+    },
     remove: (key, savedAt) => change(async (s) => {
       if (savedAt !== undefined && ((await req(s.get(key))) as RecoveryEntry | undefined)?.savedAt !== savedAt) return undefined;
+      see(seen.filter((e) => e.key !== key));
       return req(s.delete(key));
     }),
-    clear: () => change((s) => req(s.clear())),
+    clear: () => change((s) => { see([]); return req(s.clear()); }),
     list: async () => (await all(db.transaction(STORE, 'readonly').objectStore(STORE))).slice(0, MAX_ENTRIES),
   };
 }

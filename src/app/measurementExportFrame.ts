@@ -17,10 +17,13 @@
 
 import type { GeoExportContext } from './reportExport';
 import type { PointCloud } from '../model/PointCloud';
+import { ownCodeUnitConflict } from '../convert/epsgUnitConflict';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import type { CrsService } from '../geo/CrsService';
 import { datasetIdentity } from '../geo/CrsService';
+import { describeVerticalReference } from '../geo/frameCompatibility';
 import { layerUpFrameOf } from './layerUpFrames';
+import { heightsBorrowUnit } from './measureConfidenceContext';
 import { measurementHorizontalIdentity } from '../model/compatibilityFrame';
 import { spatialUpAxisOf } from '../geo/frame/layerUpFrame';
 import { geoContextForCloud } from './reportExport';
@@ -66,6 +69,8 @@ export interface ExportFrame {
   readonly horizontalIdentityKnown: boolean;
   /** Short label for a refusal sentence: the EPSG code, else the CRS name. */
   readonly label: string;
+  /** The vertical datum the scan declares, or `not declared`, for a refusal sentence. */
+  readonly verticalDatum: string;
 }
 
 /**
@@ -95,21 +100,25 @@ export function frameScalars(ctx: SpatialContext): Pick<ExportFrame, 'unitToMetr
  * exported value of one measurement use one factor. `crsKnown` is the linear
  * unit alone, with a usable factor (the trust grade's scale signal); the grade
  * applies the geographic refusal separately. `wkt` is the resolved CRS's WKT, carried
- * beside the projected EPSG code for true north.
+ * beside the projected EPSG code for true north, and `crs` the resolved record,
+ * for the unit the file states beside that code.
  */
-export function measureUnitFrameOf(ctx: SpatialContext, wkt?: string | null): MeasureUnitFrame {
+export function measureUnitFrameOf(ctx: SpatialContext, wkt?: string | null, crs?: Parameters<typeof ownCodeUnitConflict>[0]): MeasureUnitFrame {
   const s = frameScalars(ctx);
+  const unitConflict = ownCodeUnitConflict(crs);
   return {
     unitToMetres: s.unitToMetres,
     verticalUnitToMetres: s.verticalUnitToMetres,
     verticalUnitKnown: verticalMetresPerUnit(ctx, 'none') !== undefined,
     verticalUnitInvalid: s.verticalScaleInvalid,
+    ...(heightsBorrowUnit(ctx) ? { verticalUnitBorrowed: true } : {}),
     crsKnown: ctx.linearUnitKnown && Number.isFinite(ctx.linearUnitToMetres) && ctx.linearUnitToMetres > 0,
     geographic: s.geographic,
     verticalRefused: s.verticalRefused,
     projected: ctx.kind === 'projected' && ctx.epsg != null,
     ...(ctx.kind === 'projected' && ctx.epsg != null ? { projectedEpsg: ctx.epsg } : {}),
     ...(ctx.kind === 'projected' && ctx.epsg != null && typeof wkt === 'string' && wkt.trim() !== '' ? { projectedWkt: wkt } : {}),
+    ...(ctx.kind === 'projected' && ctx.epsg != null && unitConflict ? { projectedUnitConflict: unitConflict } : {}),
     // The surface heights are measured from, as the datum resolves it; a
     // profile records it. Unknown stays unstated, the frame's absent value.
     ...(ctx.verticalReference !== 'unknown' ? { verticalReference: ctx.verticalReference } : {}),
@@ -132,7 +141,9 @@ export function exportFrameOf(geo: GeoExportContext, ctx: SpatialContext, upAxis
   ]);
   const label = ctx.epsg != null ? `EPSG:${ctx.epsg}` : geo.crsName ?? 'no CRS';
   const horizontalIdentityKnown = horizontalId !== null;
-  return { geo, ...scalars, upAxis, classificationEpoch, key, horizontalIdentityKnown, label };
+  // Without the geoid model, which the key does not compare.
+  const verticalDatum = describeVerticalReference({ verticalDatum: ctx.verticalDatum, verticalEpsg: ctx.verticalEpsg });
+  return { geo, ...scalars, upAxis, classificationEpoch, key, horizontalIdentityKnown, label, verticalDatum };
 }
 
 /** The slice of the app the per-scan frame reads. */
@@ -184,16 +195,21 @@ export interface OwnerRef {
   readonly name: string;
 }
 
-/** `EPSG:32612`, or the label plus the unit/axis detail when two frames share a label. */
+/** The units and up-axis of a frame, for a refusal sentence. */
+const unitDetail = (f: ExportFrame): string =>
+  `, ${f.unitToMetres} m/unit, vertical ${f.verticalScaleInvalid ? 'unit unreadable' : `${f.verticalUnitToMetres} m/unit`}, ${f.upAxis}-up`;
+
+/**
+ * `EPSG:32612`, or the label plus a detail when two frames share a label: the
+ * vertical datum when it differs, and the units and up-axis unless the datum
+ * alone tells the frames apart.
+ */
 function describeFrames(groups: readonly { frame: ExportFrame; names: readonly string[] }[]): string[] {
-  const seen = new Map<string, number>();
-  for (const g of groups) seen.set(g.frame.label, (seen.get(g.frame.label) ?? 0) + 1);
-  return groups.map((g) => {
-    const f = g.frame;
-    const detail = (seen.get(f.label) ?? 0) > 1
-      ? `, ${f.unitToMetres} m/unit, vertical ${f.verticalScaleInvalid ? 'unit unreadable' : `${f.verticalUnitToMetres} m/unit`}, ${f.upAxis}-up`
-      : '';
-    return `${g.names.join(', ')} (${f.label}${detail})`;
+  return groups.map(({ frame: f, names }) => {
+    const alike = groups.filter((g) => g.frame.label === f.label).map((g) => g.frame);
+    const datum = alike.some((o) => o.verticalDatum !== f.verticalDatum);
+    const units = alike.length > 1 && (!datum || alike.some((o) => unitDetail(o) !== unitDetail(f)));
+    return `${names.join(', ')} (${f.label}${units ? unitDetail(f) : ''}${datum ? `, vertical datum ${f.verticalDatum}` : ''})`;
   });
 }
 

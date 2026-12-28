@@ -20,8 +20,8 @@ import type { MapSheetInput, MapSheetPurpose } from '../render/measure/mapSheetP
 import type { ReportSeriesInput, ReportSeriesMade, SeriesEntry, SeriesFinding, SeriesPicture, SeriesScan, SeriesView } from '../render/measure/mapSheetSeriesPdf';
 import type { InspectionSession } from '../io/session';
 import type { Box } from '../terrain/contour/mapSheetLayout';
-import { recordBase } from '../io/sessionFrame';
 import { triggerDownload } from '../io/download';
+import { scanFitsDegrees } from '../io/possibleDegrees';
 import { permitContextFor, resolveContourExportPermit } from '../export/contourExportPermit';
 import { exportLocale } from '../i18n/exportLocale';
 import { loadContourStudioMount, loadMapSheetBuild, loadReportSeriesPdf } from '../lazyChunks';
@@ -40,7 +40,7 @@ import { heldZoneSummary, type HeldZoneSummary } from './heldZoneSummary';
 import { annotationsOwnedByActive, ownershipViewOf } from './measurementOwnership';
 import { effectiveCrsName } from './reportExport';
 import { runPaced } from './pagePause';
-import { openLayerRecord, openStreamScan, sameSource } from './sessionViewFrame';
+import { viewCamera, type openLayerRecord } from './sessionViewFrame';
 import { sheetAnnotations, sheetMeasurements } from './sheetMeasurements';
 
 export interface ReportSeriesShell {
@@ -76,18 +76,6 @@ function pointsOf(viewer: Viewer, id: string): SeriesScan['points'] {
   if (cloud) return { loaded: cloud.pointCount, declared: cloud.declaredPointCount ?? null };
   const s = viewer.streamingCloud;
   return { loaded: s?.residentPointCount ?? 0, declared: s?.sourcePointCount ?? null };
-}
-
-/** A saved view's camera on the scan as it is placed, or null when its scan is not open. */
-export function viewCamera(view: Pick<StoredView, 'pose' | 'scan'>, viewer: Viewer, identity: ReportSeriesShell['identity']): SavedCameraState | null {
-  const r = view.scan;
-  if (!r) return view.pose;
-  const open = [...viewer.clouds().map((id) => openLayerRecord(viewer, identity, id)), openStreamScan(viewer.streamingCloud)].filter((x) => x !== null);
-  const found = open.find((x) => x.layerId === r.layerId) ?? open.find((x) => sameSource(x, r));
-  if (!found) return null;
-  const was = recordBase(r), is = recordBase(found);
-  const at = (p: readonly number[]): [number, number, number] => [p[0]! + was[0] - is[0], p[1]! + was[1] - is[1], p[2]! + was[2] - is[2]];
-  return { ...view.pose, position: at(view.pose.position), target: at(view.pose.target) };
 }
 
 /** The terrain maps in plan can be drawn from, or why there is none. */
@@ -297,7 +285,7 @@ export async function openReportSeries(shell: ReportSeriesShell): Promise<void> 
   const flat = horizontalUnitLabel({ isGeographic: ctx.isGeographic, linearUnit: ctx.linearUnitKnown ? ctx.linearUnit : null });
   const scan = (): SeriesScan => ({
     name: cloud?.name ?? stream?.name ?? '',
-    crs: effectiveCrsName(resolved) ?? null,
+    crs: effectiveCrsName(resolved, () => scanFitsDegrees(cloud, stream)) ?? null,
     verticalDatum: ctx.verticalDatum ?? null,
     // A file can state degrees while its coordinate system is not known.
     geographic: ctx.isGeographic || cloud?.metadata?.horizontalUnit?.unit === 'degree',

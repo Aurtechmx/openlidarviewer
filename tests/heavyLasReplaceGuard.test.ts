@@ -17,7 +17,7 @@ import { OlvTileSource, PreviewCloudSource } from '../src/io/heavy/OlvTileSource
 import { requestReplace, type ReplaceRequest } from '../src/app/discardGuard';
 import type { ConfirmChoice, ConfirmOptions } from '../src/ui/Modal';
 import { partitionSessionWork, RETIRED_SCAN_OWNER } from '../src/app/measurementOwnership';
-import type { HeavyLasBridgeEnv } from '../src/app/heavyLasTypes';
+import type { HeavyLasBridgeDeps, HeavyLasBridgeEnv } from '../src/app/heavyLasTypes';
 import type { OpenStreamingDeps } from '../src/app/openStreaming';
 import { fakeOpfs } from './support/fakeOpfs';
 import { counting, lasBytes, makeDeps, makeEnv, spyFile, type FakeWorkItem } from './support/heavyLasFakes';
@@ -49,7 +49,8 @@ function setup(opts: Setup = {}) {
   const { deps, viewer, s } = makeDeps({ hasStreamingCloud: opts.stream ?? false });
   const statics = opts.statics ?? [];
   viewer.clouds = () => statics;
-  const withStable = { ...deps, stableLayerId: (id: string) => (statics.includes(id) ? `stable-${id}` : null) };
+  viewer.getCloud = (id: string) => (statics.includes(id) ? { name: `${id}.las` } : undefined);
+  const withStable: HeavyLasBridgeDeps = { ...deps, stableLayerId: (id: string) => (statics.includes(id) ? `stable-${id}` : null) };
   const ctl = new AbortController();
 
   // The open scan's work: one unowned measurement and annotation, and two saved views.
@@ -90,7 +91,7 @@ function setup(opts: Setup = {}) {
   env.runIndex = runIndex;
   const file = spyFile(`heavy.${format}`, format === 'las' ? 999_999_999 : buffer.byteLength);
   const open = () => openLocalHeavyLas(file, ctl.signal, withStable, env);
-  return { open, viewer, s, streaming, ctl, env, runIndex, confirm, saveSession, measurements, annotations, requests, views: () => views };
+  return { open, deps: withStable, viewer, s, streaming, ctl, env, runIndex, confirm, saveSession, measurements, annotations, requests, views: () => views };
 }
 
 /** Nothing was swapped or cleared: the stream and every piece of work stand. */
@@ -271,35 +272,12 @@ describe('heavy open over static layers only', () => {
     expect(t.annotations[0]!.owner).toEqual({ layerId: 'stable-s1', frame: 'project' });
   });
 
-  it('says so when the stream publishes a coordinate system the open scan did not have', async () => {
-    // The static layer stays the active scan while the stream's CRS becomes the
-    // published one, so the layer's measurements read in the stream's units.
+  it('hands the preview and then the finished scan to the CRS coordinator, which keeps the system of the open scan', async () => {
+    // What the open scan reads then: `tests/crsBesideStream.test.ts`.
     const t = setup({ statics: ['s1'], answer: 'confirm' });
-    const feet = { name: 'NAD83 / Texas Central (ftUS)', epsg: 2277, linearUnit: 'us-foot' };
-    const metres = { name: 'WGS 84 / UTM zone 14N', epsg: 32614, linearUnit: 'metre' };
-    let published: typeof feet | null = feet;
-    const streaming = t.streaming as unknown as { resolvedCrs?: () => typeof feet | null; showToast: ReturnType<typeof vi.fn>; crsCoordinator: { refreshCrsForStreamingCloud: ReturnType<typeof vi.fn> } };
-    streaming.resolvedCrs = () => published;
-    streaming.showToast = vi.fn();
-    streaming.crsCoordinator.refreshCrsForStreamingCloud.mockImplementation(() => { published = metres; });
-
-    const result = await t.open();
-
-    expect(result.status).toBe('attached');
-    expect(streaming.showToast).toHaveBeenCalledTimes(1);
-    expect(streaming.showToast.mock.calls[0]![0]).toMatch(/EPSG:32614.*EPSG:2277|EPSG:2277.*EPSG:32614/);
-  });
-
-  it('says nothing when the stream shares the open scan\'s coordinate system', async () => {
-    const t = setup({ statics: ['s1'], answer: 'confirm' });
-    const metres = { name: 'WGS 84 / UTM zone 14N', epsg: 32614, linearUnit: 'metre' };
-    const streaming = t.streaming as unknown as { resolvedCrs?: () => typeof metres | null; showToast: ReturnType<typeof vi.fn> };
-    streaming.resolvedCrs = () => metres;
-    streaming.showToast = vi.fn();
-
-    await t.open();
-
-    expect(streaming.showToast).not.toHaveBeenCalled();
+    const { refreshCrsForStreamingCloud } = (t.streaming as unknown as { crsCoordinator: { refreshCrsForStreamingCloud: ReturnType<typeof vi.fn> } }).crsCoordinator;
+    expect((await t.open()).status).toBe('attached');
+    expect(refreshCrsForStreamingCloud.mock.calls.map(([c]) => c.constructor)).toEqual([PreviewCloudSource, OlvTileSource]);
   });
 
   it('over an empty viewer the preview promotes without a question or a clear', async () => {
@@ -313,9 +291,60 @@ describe('heavy open over static layers only', () => {
   });
 });
 
+describe('where a streamed scan is drawn is said once, when it opens beside loaded scans', () => {
+  /** What the open says, and what stands on the page when the index build begins. */
+  async function said(opts: Setup, more: { readonly fail?: true; readonly putBack?: true; readonly onStream?: true } = {}) {
+    const t = setup(opts);
+    if (more.onStream) t.measurements[0]!.pickLayers = ['preview-1'];
+    const showToast = vi.mocked(t.streaming.showToast), all = (): string[] => showToast.mock.calls.map(([m]) => m);
+    const build = t.env.runIndex;
+    let atBuild: string[] = [];
+    t.env.runIndex = async (req) => { atBuild = all(); if (more.fail) throw new Error('no index'); return build(req); };
+    if (more.putBack) t.deps.streamOpened = () => { showToast('Put back 1 measurement.'); };
+    const { status } = await t.open();
+    return { status, atBuild, all: all() };
+  }
+  const ONE = 'heavy.las is drawn from its own origin, not placed against s1.las.';
+
+  it('beside one scan, with the preview', async () => {
+    expect(await said({ statics: ['s1'] })).toEqual({ status: 'attached', atBuild: [ONE], all: [ONE] });
+  });
+
+  it('beside several scans', async () => {
+    const text = 'heavy.las is drawn from its own origin, not placed against the loaded scans.';
+    expect(await said({ statics: ['s1', 's2'] })).toEqual({ status: 'attached', atBuild: [text], all: [text] });
+  });
+
+  it('not for a scan that opens alone', async () => {
+    expect(await said({})).toEqual({ status: 'attached', atBuild: [], all: [] });
+    expect(await said({ stream: true, answer: 'confirm' })).toEqual({ status: 'attached', atBuild: [], all: [] });
+  });
+
+  it('once the finished scan is up when it takes the place of another streamed scan, which has no preview', async () => {
+    expect(await said({ stream: true, statics: ['s1'], answer: 'confirm' })).toEqual({ status: 'attached', atBuild: [], all: [ONE] });
+  });
+
+  it('not after Replace was chosen: the page says then that the replaced work is kept', async () => {
+    expect(await said({ stream: true, statics: ['s1'], answer: 'confirm' }, { onStream: true })).toEqual({ status: 'attached', atBuild: [], all: [] });
+  });
+
+  it('not when nothing was opened', async () => {
+    expect(await said({ stream: true, statics: ['s1'], answer: 'cancel' }, { onStream: true })).toEqual({ status: 'cancelled', atBuild: [], all: [] });
+    expect(await said({ stream: true, statics: ['s1'], answer: 'confirm' }, { fail: true })).toEqual({ status: 'failed', atBuild: [], all: [] });
+  });
+
+  it('before what is said about work, since the next message takes its place', async () => {
+    expect((await said({ statics: ['s1'] }, { putBack: true })).all).toEqual([ONE, 'Put back 1 measurement.', 'Put back 1 measurement.']);
+    expect((await said({ stream: true, statics: ['s1'], answer: 'confirm' }, { putBack: true })).all).toEqual([ONE, 'Put back 1 measurement.']);
+  });
+});
+
 describe('heavy open over a stream with static layers open', () => {
   it('names only the stream work, and Replace keeps the static work and saved views', async () => {
     const t = setup({ stream: true, statics: ['s1'], answer: 'confirm' });
+    // Beside a static layer, a pick on the stream names the stream's record.
+    t.measurements[0]!.pickLayers = ['preview-1'];
+    t.annotations[0]!.owner = { layerId: 'preview-1', frame: 'source-local' };
     t.measurements.push({ id: 'm-static', owner: { layerId: 'stable-s1', frame: 'project' } });
     const result = await t.open();
     expect(result.status).toBe('attached');

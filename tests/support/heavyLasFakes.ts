@@ -53,7 +53,7 @@ export function counting(inner: RangeSource): RangeSource {
 /** One saved item as the work stores hold it. */
 export interface FakeWorkItem {
   id: string;
-  owner?: { layerId: string; frame: 'project' };
+  owner?: { layerId: string; frame: 'project' | 'source-local' };
   pickLayers?: string[];
 }
 
@@ -85,8 +85,15 @@ export function fakeWork() {
       claimUnowned: m.claimUnowned,
       getMeasurements: () => m.items,
       loadMeasurements: vi.fn(m.load),
+      loadKeepingDraft: vi.fn(m.load),
       setLayerResolver: vi.fn(),
       removeMeasurement: vi.fn((id: string) => { m.removeOne(id); return null; }),
+      // No shape is drawn in this stand-in.
+      drafting: false,
+      draftLayers: [] as string[],
+      claimDraft: vi.fn(),
+      putVertexBack: vi.fn(),
+      forgetShapes: vi.fn(() => false),
     },
     annotate: {
       clear: a.clear,
@@ -146,7 +153,7 @@ export function fakeStreaming(viewer: ReturnType<typeof fakeViewer>) {
   const classLegendPanel = {
     setClasses: vi.fn(),
     hide: vi.fn(),
-    getVisibility: () => ({ isFiltered: () => false }),
+    getVisibility: () => ({ isFiltered: () => false, hiddenCodes: () => [] }),
   };
   let lastReport: StreamingReportInput | null = null;
   const runStreamingModules = vi.fn(() => reportRows);
@@ -180,6 +187,7 @@ export function fakeStreaming(viewer: ReturnType<typeof fakeViewer>) {
     runStreamingModules,
     setLastStreamingReportCloud,
     resetStreamState,
+    showToast: vi.fn(),
   } as unknown as OpenStreamingDeps;
   return {
     streaming,

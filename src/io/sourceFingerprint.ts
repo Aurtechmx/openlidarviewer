@@ -46,6 +46,30 @@ export function sessionContentsDiffer(saved: string | undefined, live: string | 
   return !!saved && !!live && saved !== live && saved.split(':', 1)[0] === live.split(':', 1)[0];
 }
 
+/** What the record of a scan states about the file it was read from. */
+export interface ScanFileFacts {
+  readonly fileName?: string;
+  readonly contentFingerprint?: string;
+  /** The number of points in the file. */
+  readonly sourcePoints?: number;
+  readonly epsg?: number;
+  readonly sha256?: string;
+}
+
+/**
+ * Whether two scans are one file, whatever density each was read at: the same
+ * sampled content, file name, number of points in the file and EPSG code, and
+ * no two whole-file SHA-256 that differ. Extents are not compared, since a
+ * sample leaves out points at the edge of the scan.
+ */
+export function sameScanFile(a: ScanFileFacts, b: ScanFileFacts): boolean {
+  return !!a.contentFingerprint && a.contentFingerprint === b.contentFingerprint
+    && !!a.fileName && a.fileName.toLowerCase() === b.fileName?.toLowerCase()
+    && Number.isFinite(a.sourcePoints) && a.sourcePoints === b.sourcePoints
+    && (a.epsg ?? null) === (b.epsg ?? null)
+    && !(a.sha256 && b.sha256 && a.sha256.toLowerCase() !== b.sha256.toLowerCase());
+}
+
 /**
  * Most bytes hashed from any one part. A part's size is declared by the source
  * (a COPC root hierarchy page, an EPT root document), so an unbounded part

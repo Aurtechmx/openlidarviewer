@@ -186,7 +186,8 @@ export function toGeoJSON(
   // failing. When no code can be recovered the member is omitted, which makes a
   // reader ask instead of quietly assuming. The measurement exporter already
   // works this way; this writer kept a pass-through that defeated it.
-  const urn = model.crs ? sharedCrsUrn(model.crs) : null;
+  // The code of the resolver is read first, the label only without one.
+  const urn = sharedCrsUrn(model.crs, model.horizontalEpsg);
   if (urn) {
     obj.crs = { type: 'name', properties: { name: urn } };
   }
