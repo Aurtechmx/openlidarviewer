@@ -27,7 +27,7 @@
 import { parse } from '@loaders.gl/core';
 import { PLYLoader } from '@loaders.gl/ply';
 import { LOCAL_ONLY_LOADER_OPTIONS } from './loaderConfig';
-import { PointCloud } from '../model/PointCloud';
+import { ATTR_COLOUR_INVALID, PointCloud } from '../model/PointCloud';
 import type { SourceSpectral } from './sourceSpectral';
 import type { CloudMetadata } from '../model/PointCloud';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
@@ -578,6 +578,8 @@ function preciseVertices(
 /** Colours re-read from a PLY whose red/green/blue are wider than a byte. */
 interface WideColours {
   readonly colors: Uint8Array;
+  /** 1 where a stored channel is NaN or infinite. */
+  readonly invalid?: Uint8Array;
   /** The stored 16-bit integers, when they hold more than the 8-bit colours. */
   readonly rgb16?: Uint16Array;
   /** What the 8-bit colours do not hold, or undefined when they hold it all. */
@@ -632,17 +634,20 @@ function wideColours(
   }
   const out = new Uint8Array(pointCount * 3);
   let exact = true;
+  let invalid: Uint8Array | undefined;
   for (let i = 0; i < pointCount; i++) {
     for (let c = 0; c < 3; c++) {
+      if (!Number.isFinite(raw[i * 3 + c])) (invalid ??= new Uint8Array(pointCount))[i] = 1;
       out[i * 3 + c] = colourByte(raw[i * 3 + c], types[c]);
       if (exact && !byteExact(raw[i * 3 + c], types[c])) exact = false;
     }
   }
-  if (exact) return { colors: out };
+  const gaps = invalid ? { invalid } : {};
+  if (exact) return { colors: out, ...gaps };
   const sixteen = types.every((t) => !isFloatType(t) && fixedPropertySize(t) === 2);
   if (!sixteen) {
     const stored = types.some(isFloatType) ? 'floating-point' : `${Math.max(...types.map((t) => (fixedPropertySize(t) ?? 1) * 8))}-bit`;
-    return { colors: out, spectral: { rgb: 'full', rgbStored: stored } };
+    return { colors: out, ...gaps, spectral: { rgb: 'full', rgbStored: stored } };
   }
   const rgb16 = new Uint16Array(pointCount * 3);
   for (let i = 0; i < pointCount; i++) {
@@ -721,6 +726,12 @@ export async function loadPly(buffer: ArrayBuffer, name = 'cloud.ply'): Promise<
   const fieldValues = wanted.length > 0 ? readVertexColumns(input.buffer, input.bodyOffset, layout, pointCount, wanted) : null;
   const fields = plyFieldChannels(props, cols, fieldValues, pointCount);
 
+  let attributeInvalid = fields.attributeInvalid;
+  if (wide?.invalid) {
+    attributeInvalid ??= new Uint8Array(pointCount);
+    for (let i = 0; i < pointCount; i++) if (wide.invalid[i]) attributeInvalid[i] |= ATTR_COLOUR_INVALID;
+  }
+
   const clean = sanitizeAndRecenter(
     global,
     {
@@ -730,7 +741,7 @@ export async function loadPly(buffer: ArrayBuffer, name = 'cloud.ply'): Promise<
       intensity: fields.intensity,
       sourceIntensity: fields.sourceIntensity,
       classification: fields.classification,
-      attributeInvalid: fields.attributeInvalid,
+      attributeInvalid,
     },
     { witness: fields.extraBytes !== undefined },
   );

@@ -239,7 +239,8 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - A LAS or LAZ streamed from disk without GPS time (point formats 0 and 2) states none, where Inspect and the profile CSV gave 0. A dark part of a file with 16-bit colour stays dark.
 - The Scan Report of a LAS or LAZ streamed from disk says when the header bounds do not describe the points, when a LAS is cut short, and when the file states a coarse coordinate step.
 - The index of a large LAS or LAZ made by v0.7.2 or earlier is built again the first time the file opens, since it lacks the point flags. The old index is removed first, unless another tab has it open or the browser has no Web Locks.
-- The memory estimate for an E57 file counts colour, intensity and classes that only some of its scans carry, and also point time, returns, 16-bit colour and validity marks. v0.7.2 left these out, so its estimate was too low.
+- The memory estimate for an E57 file counts colour, intensity and classes that only some of its scans carry, and also point time, returns, 16-bit colour, the measured intensity kept beside the 16-bit one, and validity marks. v0.7.2 left these out, so its estimate was too low.
+- An E57 colour or intensity that is NaN or infinite, and such a colour in a PLY file, is marked invalid and left blank in CSV. The point is kept. v0.7.2 wrote 0 or 65535.
 - Intensity normalised for display stays named so when a LAS, LAZ or ASC file from OpenLiDARViewer is opened again and exported, LAS and ASC files of v0.7.0 to v0.7.2 included. v0.7.2 took these values for measured intensity.
 - An ASC export does not call the measured intensity of an E57 scan normalised.
 - A terrain export states the coordinate system in use when it was started. v0.7.2 could state that of a scan made active meanwhile.
@@ -261,6 +262,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - The restore message names a session measurement of a kind this version does not read, and counts two or more.
 - Recovery saves your work about a second after you pause, at least every 5 seconds while you work, and while a file is opening, also on the preview of a large LAS or LAZ. v0.7.2 waited for a pause of 3 seconds and saved nothing until the file was open.
 - Two tabs with the same scan open each keep their own work for recovery. In v0.7.2 the later save replaced the work of the other tab.
+- Work put back in one tab does not remove or replace a recovery copy that another tab has changed since.
 - When the browser cannot keep work for recovery, a message gives the reason, such as all 5 places in use or work too large for the browser's storage, and offers Save session. Copies stored earlier stay.
 - When a loaded scan is removed beside a streamed one, its work stays stored for recovery. When no place is left, a message names the file to open before you save the session.
 - A scan opens when the browser blocks site data. In v0.7.2 no file opened.

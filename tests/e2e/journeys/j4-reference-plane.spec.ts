@@ -38,7 +38,7 @@ async function exportXyz(page: Page): Promise<string> {
   await expect(panel).toBeVisible({ timeout: 20_000 });
   if (await panel.evaluate((el) => el.classList.contains('olv-collapsed'))) await panel.locator('.olv-panel-head').click();
   await panel.locator('.olv-bc-pill', { hasText: 'XYZ' }).click();
-  const dl = page.waitForEvent('download');
+  const dl = page.waitForEvent('download', (d) => /\.xyz$/i.test(d.suggestedFilename()));
   await panel.locator('.olv-bc-convert').click();
   const { bytes } = await downloadBytes(await dl);
   // The header carries a timestamp-free provenance block; hash the whole file.

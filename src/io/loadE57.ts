@@ -782,8 +782,8 @@ function loadE57Sync(
   const returnNumber = hasReturns ? new Uint8Array(total) : undefined;
   const returnCount = hasReturns ? new Uint8Array(total) : undefined;
   // Per-point validity bits for the colour / intensity this cloud keeps, built
-  // only when a merged scan carries a flag column for a kept channel and
-  // dropped again below if no point turned out to be flagged.
+  // here for flag columns, or at the first value that is NaN or infinite, and
+  // dropped again below if no point needed it.
   const wantsMask =
     timeMode === 'gps' ||
     colourGap.length > 0 ||
@@ -791,7 +791,7 @@ function loadE57Sync(
     scans.some(
       (s) => (colors !== undefined && s.columns.isColorInvalid) || (intensity !== undefined && s.columns.isIntensityInvalid),
     );
-  const attributeInvalid = wantsMask ? new Uint8Array(total) : undefined;
+  let attributeInvalid = wantsMask ? new Uint8Array(total) : undefined;
   let anyInvalid = false;
   // Adjusted standard GPS time ('gps') or seconds since the scan start
   // ('mixed', 'offset'), float64 throughout. Carried through sanitation in the
@@ -902,13 +902,15 @@ function loadE57Sync(
       }
       grid?.place(i, w);
       if (gapBits !== 0 && attributeInvalid) attributeInvalid[w] |= gapBits;
-      if (colourFlags && colourFlags[i] !== 0) {
+      // NaN and infinity would be stored as 0 or 65535.
+      if ((colourFlags && colourFlags[i] !== 0) || (colors && col.colorRed && col.colorGreen && col.colorBlue &&
+          (!Number.isFinite(col.colorRed[i]) || !Number.isFinite(col.colorGreen[i]) || !Number.isFinite(col.colorBlue[i])))) {
         colourFlagged++;
-        if (attributeInvalid) attributeInvalid[w] |= ATTR_COLOUR_INVALID;
+        (attributeInvalid ??= new Uint8Array(total))[w] |= ATTR_COLOUR_INVALID;
       }
-      if (intensityFlags && intensityFlags[i] !== 0) {
+      if ((intensityFlags && intensityFlags[i] !== 0) || (intensity && col.intensity && !Number.isFinite(col.intensity[i]))) {
         intensityFlagged++;
-        if (attributeInvalid) attributeInvalid[w] |= ATTR_INTENSITY_INVALID;
+        (attributeInvalid ??= new Uint8Array(total))[w] |= ATTR_INTENSITY_INVALID;
       }
       if (scanNumber) scanNumber[w] = scanOrdinal;
       if (timeColumn) {
@@ -1009,8 +1011,8 @@ function loadE57Sync(
         ...(intensityFlagged > 0 ? [`${intensityFlagged.toLocaleString('en-US')} point(s) with invalid intensity`] : []),
       ];
       warnings.push(
-        `Scan "${scan.name}" flags ${parts.join(' and ')}. Their positions are kept; ` +
-          `the flagged values are masked: not shown, left out of statistics, and exported as empty or nan ` +
+        `Scan "${scan.name}" has ${parts.join(' and ')}. Their positions are kept; ` +
+          `the invalid values are masked: not shown, left out of statistics, and exported as empty or nan ` +
           `(or the attribute is omitted where the format has no null).`,
       );
     }

@@ -19,7 +19,7 @@ vi.mock('../src/app/recovery/recoveryJournal', async (importOriginal) => {
 });
 
 import { startRecovery, type HeldWorkRecovery, type RecoveryHandle } from '../src/app/recovery/recoveryController';
-import { buildEntry, buildHeldWorkEntry, DEBOUNCE_MS, evict, heldWorkItemIds, LOCAL_STORAGE_MAX_BYTES, MAX_ENTRY_BYTES, entryMatchesSource, fingerprintKey } from '../src/app/recovery/recoveryJournal';
+import { buildEntry, buildHeldWorkEntry, createLocalStore, DEBOUNCE_MS, evict, heldWorkItemIds, LOCAL_STORAGE_MAX_BYTES, MAX_ENTRY_BYTES, entryMatchesSource, fingerprintKey } from '../src/app/recovery/recoveryJournal';
 import { recoveryStatus, setRecoveryEnabled } from '../src/app/recovery/recoveryStatus';
 import { clearPendingSessionRestore, heldSessionWork, holdSessionWork, watchHeldSessionWork } from '../src/app/pendingSessionRestore';
 import { factsOfFingerprintKey, fingerprintKey as layerKey, legacyFingerprintKey } from '../src/model/layerFingerprintKey';
@@ -598,7 +598,9 @@ describe('a new copy of held work replaces the stored one', () => {
   });
 
   it('takes the place of a copy whose work it has when all places are taken', async () => {
-    const s = fakeStore(Array.from({ length: 5 }, (_, i) => bootEntry(['m' + i], Date.now() - 60_000 - i)));
+    // Reading the clock on each iteration can give two fixtures the same key.
+    const base = Date.now() - 60_000;
+    const s = fakeStore(Array.from({ length: 5 }, (_, i) => bootEntry(['m' + i], base - i)));
     const app = await start(s.store);
     await app.hold(heldDoc(['m0', 'extra']));
     expect(s.held().map((e) => e.measurements)).toEqual([2, 1, 1, 1, 1]);
@@ -658,5 +660,99 @@ describe('a new copy of held work replaces the stored one', () => {
     expect(s.held().map((e) => [e.measurements, e.viewsLeftOut])).toEqual([[1, 1]]);
     expect(await app.handle.snapshotNow(true)).toBe(false);
     expect(s.held()).toHaveLength(1);
+  });
+});
+
+describe('Replace snapshots and partial restores across visits', () => {
+  it('keeps both open sessions when two tabs replace work on the same scan at the same clock tick', async () => {
+    const store = createLocalStore(localStorage);
+    const a = await start(store, { serialize: () => liveSession(1) });
+    const b = await start(store, { serialize: () => liveSession(2) });
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    try {
+      expect(await a.handle.snapshotNow()).toBe(true);
+      expect(await b.handle.snapshotNow()).toBe(true);
+      expect((await store.list()).map((e) => e.measurements).sort()).toEqual([1, 2]);
+    } finally { now.mockRestore(); }
+  });
+
+  it('keeps the separate held copy but reports incomplete recovery when serialization fails', async () => {
+    const store = createLocalStore(localStorage);
+    const app = await start(store, { serialize: () => { throw new Error('serialize failed'); } });
+    await app.hold(heldDoc(['m1']));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(await app.handle.snapshotNow(true)).toBe(false);
+      await app.hold(null);
+      expect((await store.list()).map((e) => e.json)).toEqual([heldDoc(['m1'])]);
+    } finally { warn.mockRestore(); }
+  });
+
+  it('leaves a newer copy alone when the last part of an earlier restore is written', async () => {
+    const write = heldWrites();
+    const store = createLocalStore(localStorage);
+    const first = bootEntry(['m1', 'm2']);
+    await store.put(first);
+    const app = await start(store, { serialize: () => liveSession(1) });
+    app.side.matches = true;
+    app.side.outcome = { placed: 1, rest: heldDoc(['m2'], ['c.las']) };
+    app.handle.onSourceLoaded();
+    await drain();
+    await app.click('Restore previous work');
+    const newer = { ...bootEntry(['m1', 'm2', 'm3'], Date.now()), key: first.key };
+    await store.put(newer);
+    await write();
+    expect((await store.list()).find((e) => e.key === first.key)?.json).toBe(newer.json);
+  });
+
+  it('removes the first copy once every part is restored, also when storing the rest was refused', async () => {
+    const write = heldWrites();
+    const local = createLocalStore(localStorage);
+    let refuse = false;
+    const store: RecoveryStore = { ...local, put: (...a) => (refuse && a[4] ? Promise.reject(new Error('quota')) : local.put(...a)) };
+    const first = bootEntry(['m1', 'm2']);
+    await store.put(first);
+    const app = await start(store, { serialize: () => liveSession(1) });
+    app.side.matches = true;
+    app.side.outcome = { placed: 1, rest: heldDoc(['m2'], ['c.las']) };
+    app.handle.onSourceLoaded();
+    await drain();
+    await app.click('Restore previous work');
+    refuse = true;
+    await write();
+    expect((await store.list()).find((e) => e.key === first.key)?.json).toBe(first.json);
+    app.side.outcome = { placed: 1, rest: null };
+    app.handle.onSourceLoaded();
+    await drain();
+    await app.click('Restore previous work');
+    await write();
+    expect((await store.list()).find((e) => e.key === first.key)).toBeUndefined();
+  });
+
+  it('keeps one copy when the stored one lacks its views and the work changed since', async () => {
+    const local = createLocalStore(localStorage);
+    let refuse = false;
+    const store: RecoveryStore = { ...local, put: (...a) => (refuse ? Promise.reject(Object.assign(new Error('quota'), { name: 'QuotaExceededError' })) : local.put(...a)) };
+    const withViews = (ids: string[]): string => JSON.stringify({ ...JSON.parse(heldDoc(ids)), views: [{ name: 'x'.repeat(LOCAL_STORAGE_MAX_BYTES) }] });
+    const app = await start(store);
+    await app.hold(withViews(['m1']));
+    expect((await store.list()).map((e) => [e.measurements, e.viewsLeftOut])).toEqual([[1, 1]]);
+    refuse = true;
+    await app.hold(withViews(['m1', 'm2']));
+    refuse = false;
+    expect(await app.handle.snapshotNow(true)).toBe(false);
+    expect((await store.list()).map((e) => [e.measurements, e.viewsLeftOut])).toEqual([[2, 1]]);
+  });
+
+  it('rechecks the held document when a different tab has stored only a remainder under its key', async () => {
+    const store = createLocalStore(localStorage);
+    const app = await start(store);
+    await app.hold(heldDoc(['m1', 'm2']));
+    const [original] = await store.list();
+    await store.put({ ...bootEntry(['m2'], original!.savedAt), key: original!.key });
+    expect(await app.handle.snapshotNow(true)).toBe(true);
+    const rows = await store.list();
+    expect(rows.find((e) => e.key === original!.key)?.json).toBe(heldDoc(['m2']));
+    expect(rows.find((e) => e.key !== original!.key)?.json).toBe(heldDoc(['m1', 'm2']));
   });
 });

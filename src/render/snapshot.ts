@@ -74,6 +74,8 @@ export interface SnapshotOptions {
    * view can never disagree.
    */
   colorbar?: boolean;
+  /** Called in the same task that reads the measurements and annotations for the picture. */
+  onOverlays?: () => void;
 }
 
 /**
@@ -438,6 +440,7 @@ export async function captureSnapshot(
   // annotation markers, matching the live stacking order; the inspector
   // marker sits on top so the picked point is always identifiable.
   const layers: string[] = [];
+  options?.onOverlays?.();
   if (plan.wantMeasurements) {
     layers.push(host.measurementsOverlaySVG());
   }

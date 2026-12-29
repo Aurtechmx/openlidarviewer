@@ -449,6 +449,25 @@ describe('IndexedDB store with several tabs', () => {
     expect(await keysOf(a)).toEqual(['a', 'b', 'k0', 'k1', 'k2']);
   });
 
+  it('writes a partial restore only over the version it read, including equal timestamps', async () => {
+    const idb = fakeIdb();
+    const [a, b] = [await openIndexedDbStore(idb), await openIndexedDbStore(idb)];
+    const initial = entry('k', 1, '{"n":2}');
+    const changed = entry('k', 1, '{"n":3}');
+    const rest = entry('k', 1, '{"n":1}');
+    await a.put(initial);
+    await b.put(changed);
+    await a.put(rest, [], false, [], initial);
+    expect(await b.list()).toEqual([changed]);
+    await a.remove('k', initial.savedAt, initial.json);
+    expect(await b.list()).toEqual([changed]);
+    await a.put(rest, [], false, [], changed);
+    expect(await b.list()).toEqual([rest]);
+    await b.clear();
+    await a.put(rest, [], false, [], rest);
+    expect(await b.list()).toEqual([]);
+  });
+
   it('stores nothing and says why when the browser refuses the commit', async () => {
     const opts = { refuse: null as Error | null };
     const store = await openIndexedDbStore(fakeIdb(opts));

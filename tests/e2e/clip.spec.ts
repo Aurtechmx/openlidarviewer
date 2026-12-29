@@ -35,7 +35,7 @@ test('an active clip is stated on the strip, in Export and in the written file',
   await expect(exp.locator('.olv-export-summary')).toContainText(`${keptCount} points`);
 
   await exp.locator('.olv-bc-pill', { hasText: 'XYZ' }).click();
-  const downloadPromise = page.waitForEvent('download');
+  const downloadPromise = page.waitForEvent('download', (d) => /\.xyz$/i.test(d.suggestedFilename()));
   await exp.locator('.olv-bc-convert').click();
   const path = await (await downloadPromise).path();
   expect(readFileSync(path!, 'utf8')).toContain(`# ${scope}\n`);

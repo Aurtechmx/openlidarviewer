@@ -105,7 +105,7 @@ test('P2: XYZ export carries the CRS, every point, and no classification claim',
   const panel = await j.step('open Export', () => exportPanel(page));
   const out = await j.step('export XYZ', async () => {
     await panel.locator('.olv-bc-pill', { hasText: 'XYZ' }).click();
-    const dl = page.waitForEvent('download');
+    const dl = page.waitForEvent('download', (d) => /\.xyz$/i.test(d.suggestedFilename()));
     await panel.locator('.olv-bc-convert').click();
     return downloadBytes(await dl);
   });

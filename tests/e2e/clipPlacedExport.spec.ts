@@ -92,7 +92,7 @@ test('a clip over a placed tile exports the points it shows', async ({ page }) =
   await expect(exp).toBeVisible({ timeout: 20_000 });
   if (await exp.evaluate((el) => el.classList.contains('olv-collapsed'))) await exp.locator('.olv-panel-head').click();
   await exp.locator('.olv-bc-pill', { hasText: 'XYZ' }).click();
-  const downloadPromise = page.waitForEvent('download');
+  const downloadPromise = page.waitForEvent('download', (d) => /\.xyz$/i.test(d.suggestedFilename()));
   await exp.locator('.olv-bc-convert').click();
   const path = await (await downloadPromise).path();
   const rows = readFileSync(path!, 'utf8').split('\n')

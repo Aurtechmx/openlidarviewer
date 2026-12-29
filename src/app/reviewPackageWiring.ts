@@ -69,7 +69,7 @@ export interface ReviewShell {
   /** The active session as .olvsession JSON, or why it cannot be saved. `leftOut` gets one sentence for each thing the session could not hold. */
   readonly sessionJson: (leftOut: (sentence: string) => void) => Promise<string | { readonly refused: string }>;
   /** The scan report as a PDF, handed to `deliver` with the scan it describes; the sections that failed. */
-  readonly report: (deliver: (blob: Blob, fileName: string, scan?: object) => void) => Promise<readonly string[]>;
+  readonly report: (deliver: (blob: Blob, fileName: string, scan?: object) => void, onCapture?: () => void) => Promise<readonly string[]>;
   /** One measurement's figure as the report states it, or none. The measurement is read in this call, with the loaded module. */
   readonly measurementFigure: (measurementId: string, refuse: (why: string) => void, actions: FigureModule) => Promise<readonly ReportFinding[]>;
   readonly heldComparison: () => HeldDifference | null;
@@ -241,6 +241,7 @@ const WORK_CHANGED = 'measurements or annotations changed while the package was 
 const FIGURES_CHANGED = 'the coordinate system, or the units, figures or support grades of the measurements changed while the package was being made';
 const SCAN_CHANGED = 'a scan was opened, closed or made active while the package was being made';
 const PICTURE = 'picture of the current view';
+const REPORT = 'scan report';
 
 /** The message of an error, with the first problems of a package that is not valid. */
 const packageErrorText = (e: unknown): string =>
@@ -407,12 +408,17 @@ async function makeReviewPackage(shell: ReviewShell): Promise<void> {
   shell.setBusy('Making the review package…');
   try {
     const notes: string[] = [...sessionLeftOut];
+    // What had changed when the report or the picture read the work. An edit can be undone before either is finished.
+    const seenChange = new Map<string, string>();
+    const noteChange = (what: string): void => {
+      const change = workChange();
+      if (change !== null) seenChange.set(what, change);
+    };
     /** Notes that `what` is left out because the open scans or the active scan changed. Returns the sentences for a message. */
     const leaveOut = (...what: string[]): string[] => {
       // A scan that opens or closes can move or remove work, so the scan is the reason given first.
-      const change = workChange();
-      const reason = change === null || sceneChanged() ? SCAN_CHANGED : change;
-      const lines = what.map((w) => `The ${w} is left out: ${reason}.`);
+      const reason = (w: string): string => (sceneChanged() ? null : seenChange.get(w) ?? workChange()) ?? SCAN_CHANGED;
+      const lines = what.map((w) => `The ${w} is left out: ${reason(w)}.`);
       notes.push(...lines);
       return lines;
     };
@@ -422,18 +428,18 @@ async function makeReviewPackage(shell: ReviewShell): Promise<void> {
     const workChanged = (choices.includeReport || choices.includeOverview) && workChange() !== null;
     const reportWanted = choices.includeReport && !workChanged && !scanChanged();
     let pictureWanted = choices.includeOverview && !workChanged && !sceneChanged();
-    say(leaveOut(...(choices.includeReport && !reportWanted ? ['scan report'] : []), ...(choices.includeOverview && !pictureWanted ? [PICTURE] : [])));
+    say(leaveOut(...(choices.includeReport && !reportWanted ? [REPORT] : []), ...(choices.includeOverview && !pictureWanted ? [PICTURE] : [])));
     if (reportWanted) {
       const asked = scanToReport();
       let pdf: { blob: Blob; name: string; scan?: object } | null = null;
       // With its scan closed the report can fail. It is then left out, and the package is still made.
-      const failed = await shell.report((blob, name, scan) => { pdf = { blob, name, scan }; }).catch((e: unknown) => {
+      const failed = await shell.report((blob, name, scan) => { pdf = { blob, name, scan }; }, () => noteChange(REPORT)).catch((e: unknown) => {
         if (scanToReport() === asked) throw e;
         return [];
       });
       const got = pdf as { blob: Blob; name: string; scan?: object } | null;
       const lines: string[] = [];
-      if (workChange() !== null || (got ? got.scan && got.scan !== asked : scanToReport() !== asked)) lines.push(...leaveOut('scan report'));
+      if (seenChange.has(REPORT) || workChange() !== null || (got ? got.scan && got.scan !== asked : scanToReport() !== asked)) lines.push(...leaveOut(REPORT));
       else {
         if (got) report = { name: got.name, bytes: await bytesOf(got.blob) };
         if (failed.length > 0) lines.push(`The report was made without these sections: ${failed.join(', ')}.`);
@@ -452,9 +458,9 @@ async function makeReviewPackage(shell: ReviewShell): Promise<void> {
       let changedMeanwhile = false;
       // A picture that cannot be made is left out and reported, and the package is still made.
       try {
-        const take = () => withoutSceneMarks(() => shell.viewer.snapshot({ annotations, measurements: true, colorbar: true }));
+        const take = () => withoutSceneMarks(() => shell.viewer.snapshot({ annotations, measurements: true, colorbar: true, onOverlays: () => noteChange(PICTURE) }));
         const { value: png, leftOut } = await (choices.leaveOutFlightPath ? withoutFlightPath(take) : take());
-        changedMeanwhile = sceneChanged() || workChange() !== null;
+        changedMeanwhile = seenChange.has(PICTURE) || sceneChanged() || workChange() !== null;
         const jpeg = png && !changedMeanwhile ? await imageThumbnail(png, 1600) : null;
         if (jpeg) {
           overview = await bytesOf(jpeg);

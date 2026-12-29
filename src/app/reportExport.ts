@@ -442,9 +442,12 @@ export async function generateReportPdf(
   deps: ReportExportDeps,
   /** Where the PDF goes, with the scan it describes; a download by default. */
   deliver: (blob: Blob, fileName: string, scan: object) => void = triggerDownload,
+  /** Called in the same task that copies the measurements and annotations. */
+  onCapture?: () => void,
 ): Promise<readonly string[]> {
   // the report flow needs the Viewer state; ensure it's loaded.
   await deps.viewerReady;
+  onCapture?.();
   const viewer = deps.getViewer();
   // ONE request, captured from here to the engine load below with no await in
   // between: the source, its frame and metadata, the capture fingerprint, the

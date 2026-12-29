@@ -359,11 +359,21 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   const retired = new Map<RecoveryEntry, readonly SessionScanSummary[]>();
   /** Whether a restore put work from the stored copy of `e` on the page, and no stored session holds that work yet. */
   const inTransit = (e: RecoveryEntry): boolean => [...retired.keys()].some((r) => r !== e && r.key === e.key);
+  // For an entry the store does not hold yet, the copy it holds in its place.
+  const firstPart = new WeakMap<RecoveryEntry, RecoveryEntry>();
   /** Bring the stored copy of a restored entry in line with `saved`: what still waits of it, or nothing. */
   const settleCopy = async (s: RecoveryStore, e: RecoveryEntry): Promise<void> => {
-    if (inTransit(e)) return;
+    const expected = firstPart.get(e) ?? e;
+    const waiting = [...retired.keys()].find((r) => r !== e && r.key === e.key);
+    if (waiting) {
+      firstPart.set(waiting, expected);
+      return;
+    }
     const rest = saved.find((x) => x.key === e.key);
-    await (rest ? s.put(rest, keepKeys(), false, spareKeys()) : s.remove(e.key, e.savedAt)).catch(() => {});
+    await (rest ? s.put(rest, keepKeys(), false, spareKeys(), expected) : s.remove(e.key, expected.savedAt, expected.json)).catch(() => {
+      // Refused, the store still holds the earlier copy.
+      if (rest) firstPart.set(rest, expected);
+    });
   };
   // A source finished opening. The store may still be opening.
   let sourceOpen = false;
@@ -1085,7 +1095,9 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     async snapshotNow(withHeld = false) {
       const s = store;
       if (!s || off || !recoveryEnabled()) return false;
-      const json = await snapshot();
+      // A session that cannot be written is not kept. Null without a failure means there is none.
+      let failed = false;
+      const json = await deps.serialize().catch((err: unknown) => { failed = true; return snapshotFailed(err); });
       if (off || !recoveryEnabled()) return false;
       const built = json ? buildEntry(json, Date.now()) : null;
       const noSession = !json || !built || ('skip' in built && notStored(json, built.skip) === null);
@@ -1097,17 +1109,22 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       // Held work the session does not carry, as with no scan open, is kept through its own copy.
       const apart = withHeld && heldWorkJson !== null && !(json && hasAllWorkOf(json, heldWorkJson));
       /** Whether each part kept so far is stored in full, as it is. */
-      let whole = true;
+      let whole = !failed && !(built && 'skip' in built && built.skip === 'unreadable');
       if (apart) {
         await queue;
         const stored = async (): Promise<RecoveryEntry | undefined> => (await s.list().catch(() => [])).find((e) => e.key === heldWorkKey);
         let copy = await stored();
-        // Refused before, or removed by another tab: it is sent once more.
-        if (!copy || !heldIsStored()) {
+        // Refused before, or removed by another tab, it is sent once more. A partial restore in
+        // another tab leaves only the rest of it, under the same key and time.
+        const complete = (row: RecoveryEntry | undefined): boolean =>
+          !!row && !row.viewsLeftOut && heldIsStored() && row.json === heldWorkJson;
+        if (!complete(copy) && !(copy?.viewsLeftOut && heldIsStored())) {
+          // Another tab changed the stored copy. It stays, and this page's gets its own key.
+          if (copy && !copy.viewsLeftOut && copy.json !== heldWorkStored) heldWorkKey = null;
           await syncHeldWork();
           copy = await stored();
         }
-        whole = !!copy && !copy.viewsLeftOut && heldIsStored();
+        whole = whole && complete(copy);
         // A copy of an earlier state is set aside too. Otherwise the next held work is written over it.
         if (copy) {
           setAside(copy);
@@ -1130,7 +1147,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       if ((apart || onPreview) && noSession) return whole;
       if (!built || 'skip' in built) return false;
       // Under its held key, so live writes for this source go on beside it.
-      const entry: RecoveryEntry = { ...built.entry, ...pathLeftOut(), key: heldKey(built.entry) };
+      const entry: RecoveryEntry = { ...built.entry, ...pathLeftOut(), key: `${heldKey(built.entry)}-${visit}-${++heldCopies}` };
       if (held(entry.key)) return false;
       try {
         await s.put(entry, keepKeys(), false, spareKeys());

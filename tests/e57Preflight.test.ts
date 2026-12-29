@@ -27,6 +27,8 @@ import {
 } from '../src/io/e57/preflight';
 import { e57BytesPerRecord, planE57Decode } from '../src/io/loadPlan';
 import { parseE57Header } from '../src/io/e57/header';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID } from '../src/model/PointCloud';
+import { toCsv } from '../src/io/exporters';
 import { loadE57 } from '../src/io/loadE57';
 import { buildE57 } from './helpers/e57Writer';
 import type { E57Scan, E57Field } from '../src/io/e57/schema';
@@ -68,6 +70,8 @@ describe('E57 preflight — committed fixtures', () => {
       hasIntensity: true,
       hasClassification: false,
       hasNormals: false,
+      hasAttributeMask: true,
+      e57OtherBytes: 8, // ScaledInteger intensity can require a measured copy.
     });
   });
 
@@ -195,7 +199,7 @@ describe('summariseE57Scans', () => {
       scan('rich', 100, [...XYZ, ...RGB, 'intensity', 'classification', ...NORMALS]),
       scan('bare', 100, XYZ),
     ]);
-    expect(pre.attributes).toEqual({ hasColor: true, hasIntensity: true, hasClassification: true, hasNormals: false, hasAttributeMask: true });
+    expect(pre.attributes).toEqual({ hasColor: true, hasIntensity: true, hasClassification: true, hasNormals: false, hasAttributeMask: true, e57OtherBytes: 8 });
   });
 
   it('colour needs its three channels in one scan', () => {
@@ -230,13 +234,13 @@ describe('summariseE57Scans', () => {
       scan('bare', 7_500_000, XYZ),
     ]);
     expect(pre.attributes).toMatchObject({ hasColor: true, hasIntensity: true, hasClassification: true });
-    // 44 column bytes on average + 36 XYZ + RGB, intensity, class and mask.
-    expect(e57BytesPerRecord(pre.decodeBytesPerRecord, pre.attributes)).toBe(87);
+    // 44 column bytes on average + 36 XYZ + RGB, both intensity arrays, class and mask.
+    expect(e57BytesPerRecord(pre.decodeBytesPerRecord, pre.attributes)).toBe(95);
     const plan = planE57Decode({
       sourceCount: pre.recordCount, fileBytes: 270_000_000, deviceMemoryGB: 8, isMobile: false,
       attributes: pre.attributes, decodeBytesPerRecord: pre.decodeBytesPerRecord,
     });
-    expect(plan.fullDecodeEstimateBytes).toBe(2_045_000_000);
+    expect(plan.fullDecodeEstimateBytes).toBe(2_165_000_000);
     expect(plan.mode).toBe('stride');
     expect(plan.stride).toBe(2);
     expect(plan.memoryEstimateBytes).toBeLessThanOrEqual(plan.ceilingBytes);
@@ -357,6 +361,58 @@ describe('E57 additional merge buffers', () => {
     const pre = summariseE57Scans(scans);
     return e57BytesPerRecord(pre.decodeBytesPerRecord, pre.attributes);
   };
+  it('masks non-finite values with no flag before they can become valid numbers in CSV', async () => {
+    const file = buildE57({ scans: [{ name: 'nonfinite', fields: [
+      ...XYZ.map((name) => ({ name, type: 'float' as const, values: [1, 2, 3] })),
+      { name: 'colorRed', type: 'float', values: [10, NaN, 30] },
+      { name: 'colorGreen', type: 'float', values: [10, 20, 30] },
+      { name: 'colorBlue', type: 'float', values: [10, 20, 30] },
+      { name: 'intensity', type: 'float', values: [NaN, 10, Infinity] },
+    ] }] });
+    expect(preflightE57(file).attributes.hasAttributeMask).toBe(true);
+    const cloud = await loadE57(file, 'nonfinite.e57');
+    expect(Array.from(cloud.attributeInvalid!)).toEqual([ATTR_INTENSITY_INVALID, ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID]);
+    const rows = toCsv(cloud).trim().split('\n').slice(1).map((row) => row.split(',').slice(3));
+    expect(rows).toEqual([['10', '10', '10', ''], ['', '', '', '10'], ['30', '30', '30', '']]);
+  });
+
+  it('reserves a measured intensity column across the entire merge if any scan can lose precision', async () => {
+    const xyz = (from: number) =>
+      XYZ.map((name, k) => ({ name, type: 'float' as const, values: [from + k, from + k + 1, from + k + 2] }));
+    const file = buildE57({ scans: [
+      { name: 'fractional', fields: [...xyz(0), { name: 'intensity', type: 'float', values: [10, 10.25, 12] }] },
+      { name: 'bare', fields: xyz(5) },
+    ] });
+    const pre = preflightE57(file);
+    const cloud = await loadE57(file);
+    expect(cloud.sourceIntensity!.byteLength).toBe(8 * pre.recordCount);
+    const held = cloud.intensity!.byteLength + cloud.attributeInvalid!.byteLength + cloud.sourceIntensity!.byteLength;
+    expect(e57BytesPerRecord(pre.decodeBytesPerRecord, pre.attributes)).toBe(
+      pre.decodeBytesPerRecord + 36 + held / pre.recordCount,
+    );
+  });
+
+  it('skips the reserve for exact integers but includes ranges that may clamp or merge', () => {
+    const a = scan('integer', 3, XYZ);
+    a.prototype.push({ name: 'intensity', type: 'integer', minimum: 0, maximum: 255 });
+    expect(cost([a])).toBe(32 + 36 + 2);
+    expect(cost([{ ...a, intensityLimits: { minimum: 0, maximum: 100 } }])).toBe(32 + 36 + 2 + 8);
+    expect(cost([{ ...a, intensityLimits: { minimum: 0, maximum: 100000 } }])).toBe(32 + 36 + 2 + 8);
+  });
+
+  it('strides when the possible measured intensity copy crosses the memory ceiling', () => {
+    const a = scan('fractional', 17_000_000, [...XYZ, 'intensity']);
+    a.prototype.forEach((f) => { f.floatBytes = 4; });
+    const pre = summariseE57Scans([a]);
+    const plan = planE57Decode({
+      sourceCount: pre.recordCount, fileBytes: 280_000_000, deviceMemoryGB: 8, isMobile: false,
+      attributes: pre.attributes, decodeBytesPerRecord: pre.decodeBytesPerRecord,
+    });
+    expect(plan.fullDecodeEstimateBytes).toBe(2_103_000_000);
+    expect(plan.mode).toBe('stride');
+    expect(plan.stride).toBe(2);
+  });
+
   it('budgets both absolute times and stored offsets for mixed stations before admitting a load', () => {
     const pre = summariseE57Scans([timed(1_200_000_000), timed()]);
     const plan = planE57Decode({
@@ -379,7 +435,8 @@ describe('E57 additional merge buffers', () => {
     expect(cost([a, scan('b', 3, XYZ)])).toBe(32 + 36);
   });
   it('includes the temporary 16-bit RGB buffer only for a wide range', () => {
-    const a = scan('wide', 3, [...XYZ, ...RGB]);
+    const a = scan('wide', 3, XYZ);
+    for (const name of RGB) a.prototype.push({ name, type: 'integer', minimum: 0, maximum: 65535 });
     const narrow = { minimum: 0, maximum: 255 };
     const limits = { red: narrow, green: narrow, blue: narrow };
     expect(cost([{ ...a, colorLimits: limits }])).toBe(48 + 36 + 3);

@@ -210,6 +210,26 @@ describe('captureSnapshot — fast path', () => {
     }
   });
 
+  it('calls onOverlays in the task that reads the measurements and annotations', async () => {
+    const g = globalThis as unknown as { document?: unknown };
+    const prev = g.document;
+    const ctx = { drawImage: () => {}, save: () => {}, restore: () => {}, fillRect: () => {} };
+    g.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx, toBlob: (cb: BlobCallback) => cb(new Blob(['copy'])) }) };
+    const order: string[] = [];
+    const h = host({
+      renderFrame: () => { order.push('frame'); queueMicrotask(() => order.push('later')); },
+      measurementsOverlaySVG: () => { order.push('measurements'); return '<svg/>'; },
+      annotationsOverlaySVG: () => { order.push('annotations'); return '<svg/>'; },
+    });
+    try {
+      await captureSnapshot(h, { measurements: true, annotations: true, onOverlays: () => { order.push('hook'); } });
+    } finally {
+      g.document = prev;
+    }
+    const at = order.indexOf('hook');
+    expect(order.slice(at - 1, at + 3)).toEqual(['frame', 'hook', 'measurements', 'annotations']);
+  });
+
   it('does not touch any overlay accessor or the colorbar on the fast path', async () => {
     const h = host();
     await captureSnapshot(h);

@@ -182,6 +182,24 @@ function fieldNames(prototype: readonly E57Field[]): { bare: Set<string>; local:
 }
 
 /**
+ * Whether `loadE57` can need a float64 copy of the measured intensity of `scan`.
+ * It never does for integers declared within 0 to 65535 with limits equal to
+ * that range: each value gets its own 16-bit value. Narrower limits can clamp,
+ * wider ones can merge values, and fractions can round.
+ */
+function mayKeepMeasuredIntensity(scan: E57Scan): boolean {
+  const field = scan.prototype.find((f) => f.name === 'intensity');
+  if (!field) return false;
+  const { minimum, maximum } = field;
+  if (field.type !== 'integer' || minimum === undefined || maximum === undefined ||
+      !Number.isInteger(minimum) || !Number.isInteger(maximum) || minimum < 0 || maximum > 65535 || maximum < minimum) {
+    return true;
+  }
+  const limits = scan.intensityLimits;
+  return !!limits && (minimum !== limits.minimum || maximum !== limits.maximum);
+}
+
+/**
  * Summarise the declared scans into the facts a load plan needs.
  *
  * The attribute decisions mirror `loadE57` field for field: colour, intensity
@@ -227,10 +245,13 @@ export function summariseE57Scans(
   const hasColor = mergeable.some(rgb);
   const hasIntensity = mergeable.some((n) => has(n, 'intensity'));
   const time = e57TimeMode(mergeable.map((n) => ({ hasTime: has(n, 'timeStamp'), acquisitionStart: n.scan.acquisitionStart })));
-  // One validity byte per point, shared by colour, intensity and time.
+  // One validity byte per point, shared by colour, intensity and time. A
+  // channel that is not integer can hold NaN or infinity without a flag column.
+  const mayBeNonFinite = (n: Mergeable, ...fields: string[]): boolean =>
+    n.scan.prototype.some((f) => f.type !== 'integer' && fields.includes(f.name));
   const hasAttributeMask = time === 'gps' || time === 'mixed' || mergeable.some((n) =>
-    (hasColor && (!rgb(n) || has(n, 'isColorInvalid'))) ||
-    (hasIntensity && (!has(n, 'intensity') || has(n, 'isIntensityInvalid'))));
+    (hasColor && (!rgb(n) || has(n, 'isColorInvalid') || mayBeNonFinite(n, 'colorRed', 'colorGreen', 'colorBlue'))) ||
+    (hasIntensity && (!has(n, 'intensity') || has(n, 'isIntensityInvalid') || mayBeNonFinite(n, 'intensity'))));
   // Offsets keep the scan number of each point and are written to an 8-byte
   // field while they are still held; 'mixed' adds absolute GPS time.
   const offsets = time === 'mixed' || time === 'offset';
@@ -239,7 +260,9 @@ export function summariseE57Scans(
   // Colour is also held at 16 bits when a declared range is wider than a byte.
   const wideColor = hasColor && mergeable.some(({ scan: { colorLimits: c } }) =>
     !!c && [c.red, c.green, c.blue].some((r) => r.maximum - r.minimum > 255));
-  const otherBytes = timeBytes + (hasReturns ? 2 : 0) + (wideColor ? 6 : 0);
+  // One scan that needs the copy makes it as long as the whole merged cloud.
+  const measuredBytes = mergeable.some((n) => mayKeepMeasuredIntensity(n.scan)) ? Float64Array.BYTES_PER_ELEMENT : 0;
+  const otherBytes = timeBytes + (hasReturns ? 2 : 0) + (wideColor ? 6 : 0) + measuredBytes;
   const attributes: PointAttributes = {
     hasColor,
     hasIntensity,

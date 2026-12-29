@@ -56,7 +56,7 @@ test('after a scan loads, the Export panel offers formats and exports a file', a
   // cannot be compressed, so the Compression row goes.
   await panel.locator('.olv-bc-pill', { hasText: 'XYZ' }).click();
   await expect(compress).toBeHidden();
-  const downloadPromise = page.waitForEvent('download');
+  const downloadPromise = page.waitForEvent('download', (d) => /\.xyz$/i.test(d.suggestedFilename()));
   // The converter's own Export button (the deliverables moved here from the
   // Inspector also carry `.olv-export-btn`, so target the converter class).
   await panel.locator('.olv-bc-convert').click();

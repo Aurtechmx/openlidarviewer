@@ -199,7 +199,7 @@ test.describe('quick-format export honours the clip box', () => {
 
     const exp = await exportPanel(page);
     await quickSection(exp);
-    const w = page.waitForEvent('download');
+    const w = page.waitForEvent('download', (d) => /\.xyz$/i.test(d.suggestedFilename()));
     await exp.locator('.olv-export-btn', { hasText: /^XYZ$/ }).click();
     await hold.requested;
     await openClip(page);

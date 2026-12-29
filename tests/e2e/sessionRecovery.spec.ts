@@ -282,6 +282,47 @@ test('two tabs on one scan each keep their work, and both are offered', async ({
   await expect.poll(() => measurementCount(page)).toBe(1);
 });
 
+test('a restore in one tab leaves the copy that another tab has changed', async ({ page, context }) => {
+  await journalWork(page);
+  await reloadSettled(page);
+  await openTiny(page);
+  await page.locator('.olv-recovery-notice').getByRole('button', { name: 'Restore previous work' }).first().click();
+  await expect.poll(() => measurementCount(page)).toBe(1);
+
+  // The other tab leaves other work under the same key and time, as a restore of a part of it does.
+  const other = await context.newPage();
+  await gotoSettled(other, '/?test=1');
+  const changed = await other.evaluate(() => new Promise<string>((resolve, reject) => {
+    const open = indexedDB.open('olv-recovery', 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction('entries', 'readwrite');
+      const store = tx.objectStore('entries');
+      const all = store.getAll();
+      let key = '';
+      all.onsuccess = () => {
+        const [row] = all.result as Array<{ key: string; json: string }>;
+        key = row!.key;
+        store.put({ ...row, json: JSON.stringify({ ...JSON.parse(row!.json), otherTab: true }) });
+      };
+      tx.oncomplete = () => { open.result.close(); resolve(key); };
+    };
+  }));
+
+  await interact(page);
+  // The restored work gets a copy of its own, after which the old one is settled.
+  await expect.poll(() => savedCounts(page), { timeout: 15_000 }).toEqual([1, 1]);
+  await page.waitForTimeout(2_000);
+  const kept = await other.evaluate((key) => new Promise<string | null>((resolve) => {
+    const open = indexedDB.open('olv-recovery', 1);
+    open.onsuccess = () => {
+      const get = open.result.transaction('entries', 'readonly').objectStore('entries').get(key);
+      get.onsuccess = () => { open.result.close(); resolve((get.result as { json: string } | undefined)?.json ?? null); };
+    };
+  }), changed);
+  expect(kept).toContain('"otherTab":true');
+});
+
 test('a file opens when the browser blocks site data, and a message offers to save the session', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));

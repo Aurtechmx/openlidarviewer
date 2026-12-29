@@ -108,11 +108,12 @@ export interface RecoveryStore {
    * ({@link isSizeRefusal}); either changes nothing. With `leaving` the entry
    * is sent at once: its place is worked out from the entries this page last
    * saw, and it drops only what `spare` names. With no place left that way, the
-   * store is read first.
+   * store is read first. With `expected`, it is stored only while the store
+   * still holds that copy: another tab may have stored newer work under the key.
    */
-  put(entry: RecoveryEntry, keep?: readonly string[], leaving?: boolean, spare?: readonly string[]): Promise<void>;
-  /** Delete an entry. With `savedAt`, only the version saved then: another tab may have stored newer work under the key. */
-  remove(key: string, savedAt?: number): Promise<void>;
+  put(entry: RecoveryEntry, keep?: readonly string[], leaving?: boolean, spare?: readonly string[], expected?: RecoveryEntry): Promise<void>;
+  /** Delete an entry. With `savedAt` or `expectedJson`, only that version: another tab may have stored newer work under the key. */
+  remove(key: string, savedAt?: number, expectedJson?: string): Promise<void>;
   clear(): Promise<void>;
   /** All entries, newest first. */
   list(): Promise<RecoveryEntry[]>;
@@ -499,6 +500,10 @@ function isEntry(x: unknown): x is RecoveryEntry {
 
 const newestFirst = (a: RecoveryEntry, b: RecoveryEntry): number => b.savedAt - a.savedAt;
 
+/** Whether the store still holds the copy `expected`, unchanged. */
+const stillStored = (rows: readonly RecoveryEntry[], expected: RecoveryEntry): boolean =>
+  rows.some((e) => e.key === expected.key && e.savedAt === expected.savedAt && e.json === expected.json);
+
 /** The localStorage fallback: one JSON array under one key. */
 export function createLocalStore(storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, key = 'olv:recovery:journal'): RecoveryStore {
   const read = (): RecoveryEntry[] => {
@@ -517,11 +522,14 @@ export function createLocalStore(storage: Pick<Storage, 'getItem' | 'setItem' | 
   };
   return {
     backend: 'localstorage',
-    put: (entry, keep, _leaving, spare) => settle(() => {
+    put: (entry, keep, _leaving, spare, expected) => settle(() => {
       if (entry.json.length > LOCAL_STORAGE_MAX_BYTES) throw new Error('too-large-for-localstorage');
-      write(evict(entry, read(), keep, LOCAL_STORAGE_MAX_BYTES, spare));
+      const before = read();
+      if (expected && !stillStored(before, expected)) return;
+      write(evict(entry, before, keep, LOCAL_STORAGE_MAX_BYTES, spare));
     }),
-    remove: (k, savedAt) => settle(() => write(read().filter((e) => e.key !== k || (savedAt !== undefined && e.savedAt !== savedAt)))),
+    remove: (k, savedAt, expectedJson) => settle(() => write(read().filter((e) =>
+      e.key !== k || (savedAt !== undefined && e.savedAt !== savedAt) || (expectedJson !== undefined && e.json !== expectedJson)))),
     clear: () => settle(() => storage.removeItem(key)),
     list: () => settle(read),
   };
@@ -604,12 +612,13 @@ export async function openIndexedDbStore(idb: IDBFactory): Promise<RecoveryStore
   };
   return {
     backend: 'indexeddb',
-    put: async (entry, keep = [], leaving = false, spare) => {
+    put: async (entry, keep = [], leaving = false, spare, expected) => {
       let gone: readonly RecoveryEntry[] = [];
       await change(async (s, t) => {
         // Another tab can have freed a place since the entries were last seen.
-        const atOnce = leaving && seen.filter((e) => e.key !== entry.key && keep.includes(e.key)).length < MAX_ENTRIES;
+        const atOnce = leaving && !expected && seen.filter((e) => e.key !== entry.key && keep.includes(e.key)).length < MAX_ENTRIES;
         const before = atOnce ? seen : await all(s);
+        if (expected && !stillStored(before, expected)) return;
         const counted = atOnce ? before.filter((e) => keep.includes(e.key) || spare?.includes(e.key)) : before;
         const kept = evict(entry, counted, keep, Infinity, spare).map((e) => e.key);
         gone = counted.filter((e) => !kept.includes(e.key));
@@ -624,8 +633,11 @@ export async function openIndexedDbStore(idb: IDBFactory): Promise<RecoveryStore
         throw err;
       });
     },
-    remove: (key, savedAt) => change(async (s) => {
-      if (savedAt !== undefined && ((await req(s.get(key))) as RecoveryEntry | undefined)?.savedAt !== savedAt) return undefined;
+    remove: (key, savedAt, expectedJson) => change(async (s) => {
+      if (savedAt !== undefined || expectedJson !== undefined) {
+        const row = (await req(s.get(key))) as RecoveryEntry | undefined;
+        if ((savedAt !== undefined && row?.savedAt !== savedAt) || (expectedJson !== undefined && row?.json !== expectedJson)) return undefined;
+      }
       see(seen.filter((e) => e.key !== key));
       return req(s.delete(key));
     }),

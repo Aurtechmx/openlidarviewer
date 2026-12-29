@@ -4,6 +4,8 @@ import { parse } from '@loaders.gl/core';
 import { PLYLoader } from '@loaders.gl/ply';
 import { loadPly } from '../src/io/loadPly';
 import { LoadError } from '../src/io/loadErrors';
+import { toCsv } from '../src/io/exporters';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID } from '../src/model/PointCloud';
 import { LOCAL_ONLY_LOADER_OPTIONS } from '../src/io/loaderConfig';
 import { sanitizeAndRecenter } from '../src/io/sanitizeCloud';
 
@@ -509,5 +511,24 @@ describe('loadPly: ASCII records must match the header line by line', () => {
       'element face 1\nproperty list uchar int vertex_indices\nend_header\n' +
       '0 0 0\n1 0 0\n0 1 0\n3 0 1\n';
     await expect(loadPly(buf(text))).rejects.toThrow(/face record 1 has 3 values; its properties need 4/);
+  });
+});
+
+describe('PLY colour that is not a number', () => {
+  it('is marked invalid and left blank in CSV, beside an invalid intensity', async () => {
+    const text =
+      'ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\n' +
+      'property float red\nproperty float green\nproperty float blue\nproperty float intensity\nend_header\n' +
+      '1 1 1 1 1 1 nan\n2 2 2 nan 0.2 0.2 10\n3 3 3 0 inf 0 inf\n';
+    const cloud = await loadPly(new TextEncoder().encode(text).buffer as ArrayBuffer);
+    expect([...cloud.attributeInvalid!]).toEqual([ATTR_INTENSITY_INVALID, ATTR_COLOUR_INVALID, ATTR_COLOUR_INVALID | ATTR_INTENSITY_INVALID]);
+    expect(toCsv(cloud).trim().split('\n').slice(1).map((r) => r.split(',').slice(3))).toEqual([['255', '255', '255', ''], ['', '', '', '10'], ['', '', '', '']]);
+  });
+
+  it('adds no marks to a file whose colours are all numbers', async () => {
+    const text =
+      'ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\n' +
+      'property float red\nproperty float green\nproperty float blue\nend_header\n1 1 1 0.5 0.2 0.2\n';
+    expect((await loadPly(new TextEncoder().encode(text).buffer as ArrayBuffer)).attributeInvalid).toBeUndefined();
   });
 });
