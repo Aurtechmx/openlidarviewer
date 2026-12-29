@@ -44,7 +44,7 @@ const journal = (page: Page): Promise<Array<[string, number]>> =>
         open.onsuccess = () => {
           const get = open.result.transaction('entries', 'readonly').objectStore('entries').getAll();
           get.onsuccess = () => {
-            const rows = (get.result as Array<{ fileName: string; measurements: number }>).map((e) => [e.fileName, e.measurements] as [string, number]);
+            const rows = (get.result as Array<{ fileName?: string; measurements: number }>).flatMap((e) => (e.fileName ? [[e.fileName, e.measurements] as [string, number]] : []));
             open.result.close();
             resolve(rows);
           };
@@ -62,7 +62,7 @@ const savedCopy = (page: Page): Promise<{ position: number[] | null; sha256: str
         open.onsuccess = () => {
           const get = open.result.transaction('entries', 'readonly').objectStore('entries').getAll();
           get.onsuccess = () => {
-            const newest = (get.result as Array<{ savedAt: number; json: string }>).sort((a, b) => b.savedAt - a.savedAt)[0];
+            const newest = (get.result as Array<{ savedAt: number; json?: string }>).filter((e): e is { savedAt: number; json: string } => !!e.json).sort((a, b) => b.savedAt - a.savedAt)[0];
             open.result.close();
             if (!newest) return resolve(null);
             const doc = JSON.parse(newest.json) as { camera?: { position: number[] }; scanSummary?: { sha256?: string } };
@@ -328,6 +328,37 @@ test('a restore in one tab leaves the copy that another tab has changed', async 
   }), changed);
   expect(kept).toContain('"otherTab":true');
 });
+
+for (const edit of [true, false]) {
+  test(`all saved work deleted in one tab is not saved again by another tab ${edit ? 'with new work' : 'after a key press'}`, async ({ page, context }) => {
+    await gotoSettled(page, '/?test=1');
+    await dropTinyPly(page);
+    await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
+    await startMeasuring(page);
+    await placeDistance(page);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => journal(page), { timeout: 20_000 }).toEqual([['tiny.ply', 1]]);
+    const other = await context.newPage();
+    await gotoSettled(other, '/?test=1');
+    const notice = other.locator('.olv-recovery-notice');
+    const clear = notice.getByRole('button', { name: 'Clear all saved work', exact: true });
+    await expect(clear).toBeVisible({ timeout: 15_000 });
+    await clear.focus();
+    await page.waitForTimeout(1_200);
+    if (edit) {
+      await startMeasuring(page);
+      await placeDistance(page);
+      await page.keyboard.press('Escape');
+    } else await page.keyboard.press('Shift');
+    await clear.press('Enter');
+    await expect(notice).toContainText('Recovery data in this browser was deleted.');
+    await other.waitForTimeout(4_200);
+    expect(await journal(other)).toEqual([]);
+    // The next interaction in the first tab saves its work.
+    await page.keyboard.press('Shift');
+    await expect.poll(() => journal(other), { timeout: 15_000 }).toEqual([['tiny.ply', edit ? 2 : 1]]);
+  });
+}
 
 test('a file opens when the browser blocks site data, and a message offers to save the session', async ({ page }) => {
   const errors: string[] = [];

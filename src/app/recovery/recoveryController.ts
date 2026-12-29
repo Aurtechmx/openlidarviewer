@@ -44,6 +44,9 @@
  * Tiles scan, cannot be recognised when it opens again. Its work is not stored,
  * and a message says so.
  *
+ * A deletion of all saved work reaches every tab: what another tab was about to
+ * write is dropped, and it saves again from its next interaction on.
+ *
  * A write refused for its size or the storage quota is skipped and noted;
  * other storage failures turn the journal off and record why for Copy
  * diagnostics. The first time work cannot be kept, a message says so and why.
@@ -255,7 +258,16 @@ export function keepLoaded<T>(load: () => Promise<T>): () => Promise<T> {
 }
 
 let activeHandle: RecoveryHandle | null = null;
+let activeInDatabase = (): boolean => false;
 let activeWipe: (() => Promise<void> | undefined) | null = null;
+
+/** Tells the other tabs that all saved work was deleted. Absent in a browser that blocks it: they find out when they next use the store. */
+const openTabs = (): BroadcastChannel | undefined => reach(() => new BroadcastChannel('olv-recovery'));
+const tellTabs = (): void => {
+  const tabs = openTabs();
+  tabs?.postMessage('cleared');
+  tabs?.close();
+};
 
 export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   let store: RecoveryStore | null = null;
@@ -572,8 +584,8 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     offerNext();
   };
 
-  /** Delete the whole journal now, without waiting on queued writes. */
-  const wipe = (): Promise<void> | undefined => {
+  /** Drop what this page was about to write or offer, because the whole journal is deleted. */
+  const forget = (): void => {
     invalidate();
     lastWipe = generation;
     keyBeforeWipe = true;
@@ -585,10 +597,22 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     cleared = true;
     heldWorkKey = null;
     previewKey = previewIds = null;
-    // A fallback copy that did not migrate to IndexedDB is deleted with the rest.
-    removeLocalFallback(browserStores().localStorage);
-    return store?.clear();
   };
+
+  /** Delete the whole journal now, without waiting on queued writes. Rejects when a part of it may be left. */
+  const wipe = (): Promise<void> | undefined => {
+    forget();
+    // A fallback copy that did not migrate to IndexedDB is deleted with the rest.
+    const gone = removeLocalFallback(browserStores().localStorage);
+    const done = store?.clear().then(tellTabs, (err: unknown) => { disable('clear-failed'); throw err; });
+    return gone ? done : (done ?? Promise.resolve()).then(() => { throw new Error('fallback-left'); });
+  };
+
+  const notCleared = (): void =>
+    showNotice('Some recovery data could not be deleted.', [
+      ['Try again', clearAll, CLEAR_TIP, 'risk'],
+      ['Close', hideNotice, 'Close this notice.'],
+    ]);
 
   const clearAll = (): void => {
     void (wipe() ?? Promise.resolve()).then(() => {
@@ -596,7 +620,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       showNotice('Recovery data in this browser was deleted.', []);
       const shown = notice;
       setTimeout(() => { if (notice === shown) hideNotice(); }, 4000);
-    }, () => disable('clear-failed'));
+    }, notCleared);
   };
 
   // The two delete actions differ in scope, so each label names it.
@@ -607,7 +631,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
 
   const turnOff = (): void => {
     setRecoveryEnabled(false);
-    void wipe()?.catch(() => {});
+    void wipe()?.catch(notCleared);
     disable('user');
   };
 
@@ -713,11 +737,12 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     if (heldWorkKey === null) heldWorkStored = null;
     // Set before the put, so a write that does not wait for it stores the next copy in its place.
     heldWorkKey = built.entry.key;
+    const gen = generation;
     try {
       await s.put(built.entry, [...keepKeys().filter((k) => !sameKeys.includes(k)), ...(own ?? besideHeld(json))], leaving, [...spareKeys(), ...sameKeys]);
       heldWorkStored = json;
     } catch (err) {
-      return putFailed(s, err);
+      return gen < lastWipe ? undefined : putFailed(s, err);
     }
     for (const e of [...same, ...retired.keys()]) for (const id of heldWorkItemIds(e.json)) takenOver.add(id);
     if (same.length > 0) {
@@ -751,12 +776,13 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     }
     // Set before the put, so a clear removes a copy that is still being sent.
     previewKey = built.entry.key;
+    const gen = generation;
     try {
       await s.put(built.entry, [...keepKeys(), ...(liveKey ? [liveKey] : [])], leaving, spareKeys());
       if (previewKey === built.entry.key) previewIds = heldWorkItemIds(json);
       return built.entry;
     } catch (err) {
-      tellNotKept(putFailed(s, err));
+      if (gen >= lastWipe) tellNotKept(putFailed(s, err));
       return null;
     }
   };
@@ -949,7 +975,8 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     debounce.flush();
     leaving = false;
   };
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushLast(); }, opts);
+  const checkCleared = (): void => { void store?.checkCleared?.().catch(() => {}); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushLast(); else checkCleared(); }, opts);
   window.addEventListener('pagehide', flushLast, opts);
   // A copy stored before the source file's hash was known is stored again with it, so a restore can confirm the file.
   const offDigest = onSourceDigestSettled(() => { if (written.size > 0 && !off) debounce.schedule(); });
@@ -964,6 +991,12 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       .then(async (s) => {
         if (!s) return disable('storage-unavailable');
         store = s;
+        s.onCleared?.(forget);
+        const tabs = s.checkCleared && openTabs();
+        if (tabs) {
+          tabs.onmessage = checkCleared;
+          deps.lifetime.register(() => tabs.close(), 'session recovery tabs');
+        }
         setRecoveryStatus(`on:${s.backend}`);
         // A clear asked for while the store was opening had nothing to delete yet.
         if (cleared) return void s.clear().catch(() => {});
@@ -1212,6 +1245,8 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     },
   };
   activeWipe = wipe;
+  // Its deletion is recorded in the store. A second one would read as another tab's.
+  activeInDatabase = () => store?.backend === 'indexeddb';
   return activeHandle;
 }
 
@@ -1224,8 +1259,10 @@ export async function clearRecoveryJournal(): Promise<void> {
   activeHandle?.clear();
   await activeWipe?.()?.catch(() => { failed = true; });
   const stores = browserStores();
-  removeLocalFallback(stores.localStorage);
-  const store = await openRecoveryStore(stores).catch(() => null);
-  await store?.clear().catch(() => { failed = true; });
+  if (!removeLocalFallback(stores.localStorage)) failed = true;
+  if (failed || !activeInDatabase()) {
+    const store = await openRecoveryStore(stores).catch(() => null);
+    await store?.clear().then(tellTabs, () => { failed = true; });
+  }
   if (failed) throw new Error('recovery-clear-failed');
 }

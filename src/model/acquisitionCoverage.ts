@@ -73,7 +73,7 @@ export type RecordPosition = (record: number) => readonly [number, number, numbe
 
 export interface AcquisitionCoverageOptions {
   readonly recordPosition: RecordPosition;
-  /** Default `'z'`. */
+  /** The axis the angles are about for a pose that declares no scanner axes. Default `'z'`. */
   readonly upAxis?: UpAxis;
   /**
    * A fallback pose for a frame that carries none of its own.
@@ -87,12 +87,24 @@ export interface AcquisitionCoverageOptions {
   readonly poseForFrame?: (frame: OrganizedRangeFrame) => AcquisitionPose | undefined;
 }
 
+type Axes = readonly (readonly [number, number, number])[];
+
+/** The axes a scanner sweeps about, from its declared pose. */
+export interface SensorAxes {
+  /** The scanner's X, Y and Z axes in the file's coordinates. */
+  readonly toWorld: Axes;
+  /** The inverse, by row. */
+  readonly toSensor: Axes;
+}
+
 /** One setup's fitted angular extent, ready to answer queries. */
-interface SetupCoverage {
+export interface SetupCoverage {
   readonly frame: OrganizedRangeFrame;
-  readonly originH1: number;
-  readonly originH2: number;
-  readonly originV: number;
+  readonly origin: readonly [number, number, number];
+  /** The axis the polar angle is measured from: the scanner's own Z when its axes are declared. */
+  readonly upAxis: UpAxis;
+  /** The scanner's axes when the pose declares them. The angles are then about these. */
+  readonly sensorAxes?: SensorAxes;
   /** Azimuth of column 0, and radians per column. */
   readonly azimuth0: number;
   readonly azimuthStep: number;
@@ -155,6 +167,96 @@ function fitLine(
   return { intercept, slope };
 }
 
+const dot = (a: readonly number[], b: readonly number[]): number => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
+const cross = (a: readonly number[], b: readonly number[]): [number, number, number] =>
+  [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!];
+
+/**
+ * The scanner axes a pose declares, as a transform (PTX) or a quaternion (E57).
+ * A grid's rows and columns are even steps about these axes, so on a tilted
+ * scanner they are not even about the vertical. Undefined for a pose with neither.
+ */
+function sensorAxesOf(pose: AcquisitionPose): SensorAxes | undefined {
+  let m: Axes;
+  if (pose.transform) {
+    m = pose.transform.slice(0, 3).map((r) => [r[0]!, r[1]!, r[2]!] as const);
+  } else if (pose.rotation) {
+    const { w, x, y, z } = pose.rotation;
+    m = [
+      [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)],
+      [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)],
+      [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)],
+    ];
+  } else return undefined;
+  const [a, b, c] = m as [Axes[0], Axes[1], Axes[2]];
+  const det = dot(a, cross(b, c));
+  if (!Number.isFinite(det) || det === 0) return undefined;
+  return { toWorld: m, toSensor: [cross(b, c), cross(c, a), cross(a, b)].map((r) => [r[0] / det, r[1] / det, r[2] / det] as const) };
+}
+
+/** The angles of an offset from the scanner, and its length, about the axes of a setup. Null at the scanner itself. */
+function anglesOf(dx: number, dy: number, dz: number, axes: SensorAxes | undefined, upAxis: UpAxis): { azimuth: number; polar: number } | null {
+  const d = [dx, dy, dz];
+  const q = axes ? project(dot(axes.toSensor[0]!, d), dot(axes.toSensor[1]!, d), dot(axes.toSensor[2]!, d), upAxis) : project(dx, dy, dz, upAxis);
+  const len = Math.hypot(q.h1, q.h2, q.v);
+  if (!(len > 0) || !Number.isFinite(len)) return null;
+  return { azimuth: Math.atan2(q.h2, q.h1), polar: Math.acos(Math.min(1, Math.max(-1, q.v / len))) };
+}
+
+/** Write into `out` the unit direction, in the file's coordinates, that the fit of `setup` gives a cell. */
+export function writeCellDirection(
+  setup: Pick<SetupCoverage, 'azimuth0' | 'azimuthStep' | 'polar0' | 'polarStep' | 'sensorAxes'> & { readonly upAxis?: UpAxis },
+  row: number, column: number, out: { x: number; y: number; z: number },
+): void {
+  const azimuth = setup.azimuth0 + setup.azimuthStep * column;
+  const polar = setup.polar0 + setup.polarStep * row;
+  const h1 = Math.sin(polar) * Math.cos(azimuth);
+  const h2 = Math.sin(polar) * Math.sin(azimuth);
+  const v = Math.cos(polar);
+  out.x = h1;
+  out.y = setup.upAxis === 'y' ? v : h2;
+  out.z = setup.upAxis === 'y' ? h2 : v;
+  if (!setup.sensorAxes) return;
+  const { x, y, z } = out;
+  const [ax, ay, az] = setup.sensorAxes.toWorld as [Axes[0], Axes[1], Axes[2]];
+  out.x = x * ax[0] + y * ay[0] + z * az[0];
+  out.y = x * ax[1] + y * ay[1] + z * az[1];
+  out.z = x * ax[2] + y * ay[2] + z * az[2];
+  const len = Math.sqrt(out.x * out.x + out.y * out.y + out.z * out.z);
+  out.x /= len;
+  out.y /= len;
+  out.z /= len;
+}
+
+/**
+ * How far the fitted directions are from the measured ones: the root mean
+ * square angle, in radians, over the cells with a return. A grid that is not
+ * even in angle, such as that of a camera, has a large one.
+ */
+export function fitError(setup: SetupCoverage, recordPosition: RecordPosition): number {
+  const { frame, origin } = setup;
+  const f = { x: 0, y: 0, z: 0 };
+  let sum = 0;
+  let n = 0;
+  for (let row = 0; row < frame.height; row++) {
+    for (let column = 0; column < frame.width; column++) {
+      const idx = cellIndexOf(row, column, frame.width);
+      if (frame.cellState[idx] !== CellState.VALID_RETURN || frame.cellToRecord[idx]! < 0) continue;
+      const p = recordPosition(frame.cellToRecord[idx]!);
+      if (!p) continue;
+      const d = [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]];
+      const len = Math.hypot(d[0]!, d[1]!, d[2]!);
+      if (!(len > 0) || !Number.isFinite(len)) continue;
+      writeCellDirection(setup, row, column, f);
+      const c = cross([f.x, f.y, f.z], d);
+      const angle = Math.atan2(Math.hypot(c[0], c[1], c[2]), dot([f.x, f.y, f.z], d));
+      sum += angle * angle;
+      n++;
+    }
+  }
+  return n > 0 ? Math.sqrt(sum / n) : Infinity;
+}
+
 /** Fit one frame's angular extent from the cells it actually decoded. */
 function fitFrame(
   frame: OrganizedRangeFrame,
@@ -170,12 +272,11 @@ function fitFrame(
   // already cost this project three oversized allocations.
   if (frame.cellState.length !== width * height) return null;
 
-  const upAxis = options.upAxis ?? 'z';
-  const [ox, oy, oz] = pose.worldTranslation;
-  const origin = project(ox, oy, oz, upAxis);
-  if (!Number.isFinite(origin.h1) || !Number.isFinite(origin.h2) || !Number.isFinite(origin.v)) {
-    return null;
-  }
+  const origin = pose.worldTranslation;
+  if (!origin.every(Number.isFinite)) return null;
+  // The grid of an organized PCD is that of a camera image, with no sweep axis to turn it to.
+  const sensorAxes = frame.sourceKind === 'pcd-organized' ? undefined : sensorAxesOf(pose);
+  const upAxis = sensorAxes ? 'z' : options.upAxis ?? 'z';
 
   // Sized from the grid the buffer proves, one accumulator per column and row.
   const colCos = new Float64Array(width);
@@ -192,17 +293,12 @@ function fitFrame(
       if (record < 0) continue;
       const p = options.recordPosition(record);
       if (!p) continue;
-      const q = project(p[0], p[1], p[2], upAxis);
-      const dh1 = q.h1 - origin.h1;
-      const dh2 = q.h2 - origin.h2;
-      const dv = q.v - origin.v;
-      const len = Math.hypot(dh1, dh2, dv);
-      if (!(len > 0) || !Number.isFinite(len)) continue;
-      const azimuth = Math.atan2(dh2, dh1);
-      colCos[column] += Math.cos(azimuth);
-      colSin[column] += Math.sin(azimuth);
+      const at = anglesOf(p[0] - origin[0], p[1] - origin[1], p[2] - origin[2], sensorAxes, upAxis);
+      if (!at) continue;
+      colCos[column] += Math.cos(at.azimuth);
+      colSin[column] += Math.sin(at.azimuth);
       colN[column]!++;
-      rowPolar[row] += Math.acos(Math.min(1, Math.max(-1, dv / len)));
+      rowPolar[row] += at.polar;
       rowN[row]!++;
     }
   }
@@ -239,9 +335,9 @@ function fitFrame(
 
   return {
     frame,
-    originH1: origin.h1,
-    originH2: origin.h2,
-    originV: origin.v,
+    origin,
+    upAxis,
+    ...(sensorAxes ? { sensorAxes } : {}),
     azimuth0: azimuthFit.intercept,
     azimuthStep: azimuthFit.slope,
     polar0: polarFit.intercept,
@@ -276,25 +372,19 @@ function verdictForSetup(
   x: number,
   y: number,
   z: number,
-  upAxis: UpAxis,
 ): CoverageVerdict {
-  const q = project(x, y, z, upAxis);
-  const dh1 = q.h1 - setup.originH1;
-  const dh2 = q.h2 - setup.originH2;
-  const dv = q.v - setup.originV;
-  const len = Math.hypot(dh1, dh2, dv);
+  const at = anglesOf(x - setup.origin[0], y - setup.origin[1], z - setup.origin[2], setup.sensorAxes, setup.upAxis);
   // A position AT the setup origin has no direction, so this setup cannot say.
-  if (!(len > 0) || !Number.isFinite(len)) return 'indeterminate';
+  if (!at) return 'indeterminate';
 
   const frame = setup.frame;
-  const polar = Math.acos(Math.min(1, Math.max(-1, dv / len)));
-  const row = Math.round((polar - setup.polar0) / setup.polarStep);
+  const row = Math.round((at.polar - setup.polar0) / setup.polarStep);
   if (!Number.isFinite(row) || row < 0 || row >= frame.height) return 'uninterrogated';
 
   // Bring the queried azimuth onto the same branch the fit lives on before
   // inverting it, using the grid's own centre column as the reference.
   const centre = setup.azimuth0 + setup.azimuthStep * ((frame.width - 1) / 2);
-  let azimuth = Math.atan2(dh2, dh1);
+  let azimuth = at.azimuth;
   azimuth += 2 * Math.PI * Math.round((centre - azimuth) / (2 * Math.PI));
   const column = Math.round((azimuth - setup.azimuth0) / setup.azimuthStep);
   if (!Number.isFinite(column) || column < 0 || column >= frame.width) return 'uninterrogated';
@@ -310,6 +400,8 @@ function verdictForSetup(
  * Otherwise an indeterminate setup outranks a uninterrogated one: a setup that
  * could not be fitted has not shown that nobody looked.
  *
+ * The angles are about the axes the index was fitted with.
+ *
  * Remember the two limits stated at the top of this file: the answer is ray
  * coverage, not surface absence, and occlusion is not modelled.
  */
@@ -318,15 +410,16 @@ export function coverageAtWorldPoint(
   x: number,
   y: number,
   z: number,
-  upAxis: UpAxis = 'z',
 ): CoverageVerdict {
   if (!index) return 'indeterminate';
   let sawUninterrogated = false;
+  let unsure = index.unfittedFrames > 0;
   for (const setup of index.setups) {
-    const verdict = verdictForSetup(setup, x, y, z, upAxis);
+    const verdict = verdictForSetup(setup, x, y, z);
     if (verdict === 'interrogated') return 'interrogated';
     if (verdict === 'uninterrogated') sawUninterrogated = true;
+    else unsure = true;
   }
-  if (index.unfittedFrames > 0) return 'indeterminate';
+  if (unsure) return 'indeterminate';
   return sawUninterrogated ? 'uninterrogated' : 'indeterminate';
 }

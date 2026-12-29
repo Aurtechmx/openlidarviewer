@@ -12,7 +12,7 @@
  * to P - sourceOrigin + layerOffset, the same sum the scan's points take. The
  * subtraction runs in float64 before anything becomes float32.
  */
-import type { CrsInfo } from '../io/crs';
+import { isGeocentricEpsg, type CrsInfo } from '../io/crs';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import { resolvedFromCrsInfo } from '../geo/CoordinateTypes';
 import { measurementHorizontalIdentity } from '../model/compatibilityFrame';
@@ -52,6 +52,7 @@ export function placeImage(transform: Affine | null, width: number, height: numb
   if (imageKey === null) return { ok: false, reason: 'The image coordinate reference system could not be identified.' };
   if (scanKey === null) return { ok: false, reason: 'The scan has no identified coordinate reference system to match the image against.' };
   if (scan.upAxis !== 'z') return { ok: false, reason: 'The scan is not Z-up, so a map image cannot lie on its ground plane.' };
+  if (scan.crs?.kind === 'geocentric' || imageCrs.geocentric || isGeocentricEpsg(imageCrs.epsg)) return { ok: false, reason: 'A geocentric coordinate reference system has no map plane, so the image is not placed.' };
   if (imageKey !== scanKey) return { ok: false, reason: `The image is in ${imageCrs.name} and the scan in ${scan.crs?.name ?? 'another frame'}.`, crsDiffers: true };
   if (imageCrs.isGeographic) return { ok: false, reason: 'The image is in geographic coordinates (degrees); OLV places images in a projected frame only.' };
   return placeAffine(transform, width, height, scan);
@@ -137,8 +138,9 @@ function nad83Label(base: number | null): string {
 
 /** Image pixel (column, row), corner-based, under a scene XY point, or null outside the image. */
 export function scenePointToPixel(transform: Affine, scan: Pick<ScanFrame, 'sourceOrigin' | 'layerOffset'>, x: number, y: number, width: number, height: number): [number, number] | null {
-  const mx = x - scan.layerOffset[0] + scan.sourceOrigin[0] - transform.c;
-  const my = y - scan.layerOffset[1] + scan.sourceOrigin[1] - transform.f;
+  // The large coordinates cancel first, so the small ones keep their digits.
+  const mx = x - scan.layerOffset[0] + (scan.sourceOrigin[0] - transform.c);
+  const my = y - scan.layerOffset[1] + (scan.sourceOrigin[1] - transform.f);
   const det = transform.a * transform.e - transform.b * transform.d;
   const col = (transform.e * mx - transform.b * my) / det;
   const row = (-transform.d * mx + transform.a * my) / det;

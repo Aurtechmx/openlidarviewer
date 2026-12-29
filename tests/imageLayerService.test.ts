@@ -197,6 +197,14 @@ describe('image layer service', () => {
     expect(rows).toHaveLength(0);
   });
 
+  it('previews an image in the geocentric frame of the scan, and draws nothing', async () => {
+    frame = { ...frame!, crs: resolvedFromCrsInfo({ source: 'epsg', name: 'EPSG:4978', epsg: 4978, linearUnit: 'metre', linearUnitToMetres: 1, isGeographic: false, geocentric: true } as unknown as CrsInfo, 'las-vlr') };
+    const s = service();
+    await s.open(tinyGeoTiff(4978) as File);
+    expect(overlay.show).not.toHaveBeenCalled();
+    expect(JSON.stringify(previews)).toContain('no map plane');
+  });
+
   it('removes the layer and its row, and refuses a file that is not a GeoTIFF', async () => {
     const s = service();
     await s.open(tinyGeoTiff(32612) as File);

@@ -6,6 +6,8 @@
 import type { ObservatoryCloudInput } from './observatoryFromCloud';
 import type { ObservatoryRunnerDeps } from './observatoryRunner';
 import type { CrsOriginInput } from '../science/crsOrigin';
+import type { Viewer } from '../render/Viewer';
+import { drawnFrom } from './sceneFollow';
 import { groundMetresPermitted, mercatorGridOfContext, type SpatialContext } from '../geo/SpatialContext';
 
 /** The file name's last path segment: a run record never carries a directory. */
@@ -23,6 +25,9 @@ export interface ObservatoryLiveScans {
   activeCloud(): (ObservatoryCloudInput & { readonly name?: string }) | null;
   readonly activeId: string | null;
 }
+
+/** The open layers and where each is drawn. */
+export type ObservatoryScene = Pick<Viewer, 'getCloud' | 'layerProjectOffset'>;
 
 export interface ObservatoryLiveCrs {
   crsRevision(): number;
@@ -51,8 +56,10 @@ export function observatoryLiveDeps(
   buildTag: string,
   /** The voxel edge chosen in the panel, in source units; omitted, null, zero, negative or non-finite all leave the runner's own default in place. */
   getVoxelEdge?: () => number | null,
+  scene?: () => ObservatoryScene,
 ): ObservatoryRunnerDeps {
   return {
+    ...(scene ? { sceneOriginOf: (id: string) => drawnFrom(scene(), id) } : {}),
     getActiveCloud: () => scans.activeCloud(),
     getDatasetId: () => scans.activeId,
     getCrsRevision: () => crs.crsRevision(),

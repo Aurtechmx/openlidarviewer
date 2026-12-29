@@ -22,6 +22,7 @@ import {
   openRecoveryStore,
   openIndexedDbStore,
   type RecoveryEntry,
+  type RecoveryStore,
 } from '../src/app/recovery/recoveryJournal';
 import { matchSessionToScan, serializeSession, type SessionScanSummary } from '../src/io/session';
 import { RECOVERY_OFF_KEY, recoveryEnabled, recoveryStatus, setRecoveryEnabled, setRecoveryStatus } from '../src/app/recovery/recoveryStatus';
@@ -435,6 +436,89 @@ describe('newestMatch', () => {
     expect(newestMatch([a], [{ ...summary }], now - 2 + MAX_ENTRY_AGE_MS + 1, matchSessionToScan)).toBeNull();
     const partial = () => ({ verdict: 'partial' as const, reasons: [] });
     expect(newestMatch([a], [{ ...summary }], now, partial)).toBeNull();
+  });
+});
+
+describe('All saved work deleted in one of two tabs', () => {
+  const pages: ReadonlyArray<readonly [string, () => Promise<readonly [RecoveryStore, RecoveryStore]>]> = [
+    ['IndexedDB', async () => { const idb = fakeIdb(); return [await openIndexedDbStore(idb), await openIndexedDbStore(idb)]; }],
+    ['localStorage', async () => { const s = new MemStorage(); return [createLocalStore(s), createLocalStore(s)]; }],
+  ];
+
+  it.each(pages)('%s: a put of the other tab stores nothing, says why once, and the next one is stored', async (_name, open) => {
+    const [a, b] = await open();
+    await a.list();
+    await b.list();
+    const told = vi.fn();
+    a.onCleared!(told);
+    await a.put(entry('old', 1));
+    await b.clear();
+    await expect(a.put(entry('old', 2))).rejects.toMatchObject({ name: 'ClearedElsewhere' });
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(await b.list()).toEqual([]);
+    await a.put(entry('new', 3));
+    expect((await b.list()).map((e) => e.key)).toEqual(['new']);
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(pages)('%s: the tab that deleted goes on writing, and is not told of its own deletion', async (_name, open) => {
+    const [a] = await open();
+    await a.list();
+    const told = vi.fn();
+    a.onCleared!(told);
+    const before = a.put(entry('before', 1));
+    const clear = a.clear();
+    const after = a.put(entry('after', 2));
+    await Promise.all([before, clear, after]);
+    await a.checkCleared!();
+    expect((await a.list()).map((e) => e.key)).toEqual(['after']);
+    expect(told).not.toHaveBeenCalled();
+  });
+
+  it('an entry sent by a page that was going away is not read, and leaves the store', async () => {
+    const idb = fakeIdb();
+    const [a, b] = [await openIndexedDbStore(idb), await openIndexedDbStore(idb)];
+    await a.clear();
+    await b.list();
+    await a.clear();
+    await b.put(entry('late', Date.now() + 1000), [], true);
+    expect(await a.list()).toEqual([]);
+    await a.put(entry('new', 5));
+    expect((await (await openIndexedDbStore(idb)).list()).map((e) => e.key)).toEqual(['new']);
+  });
+
+  it('checkCleared finds the deletion without a write', async () => {
+    const idb = fakeIdb();
+    const [a, b] = [await openIndexedDbStore(idb), await openIndexedDbStore(idb)];
+    await a.list();
+    const told = vi.fn();
+    a.onCleared!(told);
+    await a.checkCleared!();
+    expect(told).not.toHaveBeenCalled();
+    await b.clear();
+    await a.checkCleared!();
+    await a.checkCleared!();
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+
+  it('entries of v0.7.2, which name no deletion, go by their time', async () => {
+    const idb = fakeIdb();
+    const [old, now] = [await openIndexedDbStore(idb), await openIndexedDbStore(idb)];
+    await now.clear();
+    await old.put(entry('earlier', 1), [], true);
+    await old.put(entry('later', Date.now() + 1000), [], true);
+    expect((await now.list()).map((e) => e.key)).toEqual(['later']);
+  });
+
+  it('a localStorage copy left by a deletion is not moved into the database', async () => {
+    const idb = fakeIdb();
+    const storage = new MemStorage();
+    const store = await openIndexedDbStore(idb);
+    await store.clear();
+    storage.setItem('olv:recovery:journal', JSON.stringify([entry('left', 1), entry('kept', Date.now() + 1000)]));
+    const next = (await openRecoveryStore({ indexedDB: idb, localStorage: storage }))!;
+    expect((await next.list()).map((e) => e.key)).toEqual(['kept']);
+    expect(storage.getItem('olv:recovery:journal')).toBeNull();
   });
 });
 

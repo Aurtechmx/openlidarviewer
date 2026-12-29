@@ -723,7 +723,7 @@ describe('the localStorage fallback copy is deleted with the rest of the journal
 
     expect(s.log).toContain('clear');
     expect(s.entries.size).toBe(0);
-    expect(storage.size).toBe(0);
+    expect(storage.has('olv:recovery:journal')).toBe(false);
     expect(app.noticeText()).toBe('Recovery data in this browser was deleted.');
   });
 });
@@ -769,7 +769,7 @@ describe('Clear recovery data with no recovery session running', () => {
 
     expect(s.log).toEqual(['clear']);
     expect(s.entries.size).toBe(0);
-    expect(storage.size).toBe(0);
+    expect(storage.has(FALLBACK_KEY)).toBe(false);
   });
 });
 
@@ -2088,5 +2088,68 @@ describe('work saved before a clear stays deleted', () => {
     for (const fn of windowListeners.get('pagehide') ?? []) fn();
     await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
     expect([...s.entries.values()]).toEqual([]);
+  });
+});
+
+describe('A deletion that leaves something behind', () => {
+  it('says so and offers to try again when the localStorage copy stays', async () => {
+    const key = 'olv:recovery:journal';
+    const s = fakeStore([entryFor(session(2, OTHER))]);
+    storage.set(key, JSON.stringify([entryFor(session(3, OTHER))]));
+    const app = await start(s.store);
+    const removeItem = localStorage.removeItem;
+    localStorage.removeItem = (k: string) => {
+      if (k === key) throw new Error('refused');
+      storage.delete(k);
+    };
+    await app.click('Clear all saved work');
+    expect(s.entries.size).toBe(0);
+    expect(app.noticeText()).toBe('Some recovery data could not be deleted.');
+    localStorage.removeItem = removeItem;
+    await app.click('Try again');
+    expect(storage.has(key)).toBe(false);
+    expect(app.noticeText()).toBe('Recovery data in this browser was deleted.');
+  });
+
+  it('rejects the Clear recovery data command', async () => {
+    storage.set('olv:recovery:journal', '[]');
+    await start(fakeStore().store);
+    localStorage.removeItem = () => { throw new Error('refused'); };
+    await expect(clearRecoveryJournal()).rejects.toThrow('recovery-clear-failed');
+  });
+});
+
+describe('All saved work deleted in another tab', () => {
+  it('drops the write that was waiting, and saves again after the next interaction', async () => {
+    const s = fakeStore();
+    let tell: () => void = () => {};
+    const app = await start({ ...s.store, onCleared: (fn) => { tell = fn; } });
+    await app.editAndHide();
+    expect(app.snapshots).toHaveLength(1);
+    tell();
+    app.snapshots[0]!.resolve(session(2, OTHER));
+    await drain();
+    expect(s.log).toEqual([]);
+    await app.editAndHide();
+    app.snapshots[1]!.resolve(session(2, OTHER));
+    await drain();
+    expect(s.log).toEqual([`put ${OTHER.fileName} 2`]);
+  });
+
+  it('closes the offer and keeps recovery on when a put finds the deletion', async () => {
+    const s = fakeStore([entryFor(session(2, OTHER))]);
+    let tell: () => void = () => {};
+    const app = await start({
+      ...s.store,
+      put: async () => { tell(); throw Object.assign(new Error('cleared-elsewhere'), { name: 'ClearedElsewhere' }); },
+      onCleared: (fn) => { tell = fn; },
+    });
+    expect(app.noticeText()).toContain('Unsaved work found');
+    await app.editAndHide();
+    app.snapshots[0]!.resolve(session(1, OTHER));
+    await drain();
+    expect(app.noticeText()).toBe('');
+    expect(app.messages).toEqual([]);
+    expect(recoveryStatus()).toBe('on:indexeddb');
   });
 });

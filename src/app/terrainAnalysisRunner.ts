@@ -17,6 +17,7 @@
 // `viewer` and the `activeId` selection — are read through getters so the
 // runner always sees current values without a top-level `viewer.*` dereference
 // in main.ts.
+import type { ScientificReceipt } from '../science/scientificReceipt';
 import type { Viewer } from '../render/Viewer';
 import type { ComputeCoreAsyncFn } from '../terrain/contour/terrainCoreCache';
 import { ProcessService } from '../process/ProcessService';
@@ -516,7 +517,7 @@ export interface TerrainAnalysisRunner {
   /**
    * End the Flow Pulse run, the Terrain Access route, the checkpoint review
    * and the contour layers: their Results entries go and their 3D layers are
-   * released. For a change
+   * released, with the Observatory's result. For a change
    * that leaves the held terrain result out of date for good, such as a
    * coordinate system change.
    */
@@ -533,7 +534,7 @@ export interface TerrainAnalysisRunner {
   clipKey(): string;
   /** What the Terrain page says, and offers, about the clip now on; null when none is. */
   clipNote(): TerrainClipNote | null;
-  /** End the contour layer of a scan that is no longer open, and its controls. Call after a single scan is removed. */
+  /** End the contour layer of a scan that is no longer open, its controls, and the Observatory result of a layer that closed or moved. Call after a single scan is removed. */
   releaseClosedScanLayers(): void;
   /**
    * The layers' frames changed (a digest settled, failed or was confirmed, or
@@ -750,6 +751,9 @@ export function createTerrainAnalysisRunner(
   // so the signal (held, current) moves whenever the hold should.
   let heldContour: string | null = null;
   let heldContourOn = false;
+  // The scan whose contour layer is on its way to the scene, or null once
+  // something that ends its layer came first.
+  let landingContours: string | null = null;
   /** The scan whose contour layer the held result's state hides, or null. */
   function contourHoldScan(): string | null {
     const panel = getAnalysePanel();
@@ -808,6 +812,7 @@ export function createTerrainAnalysisRunner(
   /** Drop the contour layers and the panel's Contours in 3D controls. */
   function releaseContourLayers(): void {
     heldContour = null;
+    landingContours = null;
     if (!contourLayers) return;
     contourLayers.clearAll();
     getAnalysePanel()?.setContourLayerControls(null);
@@ -889,6 +894,7 @@ export function createTerrainAnalysisRunner(
     upAxis: 'z' | 'y',
   ): Promise<void> {
     if (!scanId) return;
+    landingContours = scanId;
     try {
       // No lines were drawn, so there is no layer to list or draw. An earlier
       // run's contours for this scan go too, or the list would show stale lines.
@@ -946,17 +952,15 @@ export function createTerrainAnalysisRunner(
       // timestamp below is therefore a display field of the receipt, not an
       // input to its identity. A receipt failure must not cost the user their
       // layer, so it degrades to no digest rather than throwing.
-      let receiptDigest: string | null = null;
+      let receipt: ScientificReceipt | null = null;
       try {
         const { buildDerivedLayerReceipt } = await loadDerivedLayerReceipt();
-        receiptDigest = buildDerivedLayerReceipt({
-          result,
-          generatedAt: new Date(),
-        }).digest;
+        receipt = buildDerivedLayerReceipt({ result, generatedAt: new Date() });
       } catch (err) {
         console.warn('OpenLiDARViewer: contour layer receipt not built.', err);
       }
-      if (landed !== result) return;
+      if (landed !== result || landingContours !== scanId) return;
+      landingContours = null;
       // The record carries the user's choice into the new run, not the hold.
       releaseContourHold();
       contourLayers.show({
@@ -980,7 +984,8 @@ export function createTerrainAnalysisRunner(
         // the layer rather than only with an export. Built through the same
         // provenance path the exported files use, so a layer and a file can
         // never disagree about the same run.
-        provenanceDigest: receiptDigest,
+        provenanceDigest: receipt?.digest ?? null,
+        evidenceExploratory: receipt?.evidenceGrade !== 'validated',
       });
       // Hand the panel a live view of the layer. Every handler returns what the
       // service ACTUALLY applied, so a control re-reads the record rather than
@@ -1686,6 +1691,8 @@ export function createTerrainAnalysisRunner(
     invalidateCheckpointReview();
     // The contours were drawn from the same result, so they end with the runs.
     releaseContourLayers();
+    // The Observatory's overlay and runner: a no-op before its chunk ever loads.
+    invalidateObservatoryOverlay();
   }
 
   function abortAndClearCache(opts?: { readonly keepResult?: boolean; readonly editedScan?: string }): void {
@@ -1712,6 +1719,7 @@ export function createTerrainAnalysisRunner(
       if (opts.editedScan) {
         contourLayers?.removeForScan(opts.editedScan);
         if (heldContour === opts.editedScan) heldContour = null;
+        if (landingContours === opts.editedScan) landingContours = null;
       }
       return;
     }
@@ -1725,9 +1733,6 @@ export function createTerrainAnalysisRunner(
     // classes stale, a class edit on a scan the held result read) end the
     // lab runs built on that result.
     endLabRuns();
-    // The Observatory's own shadow-voxel overlay and runner
-    // (`src/app/observatoryRunner.ts`), a no-op before its chunk ever loads.
-    invalidateObservatoryOverlay();
     replaceImageLayer();
     replaceFlightPath();
     // Same set of events end the relevance of any on-screen contour layer:
@@ -1786,7 +1791,11 @@ export function createTerrainAnalysisRunner(
     subscribeDerivedLayers: (fn) => { derivedListeners.add(fn); return () => { derivedListeners.delete(fn); }; },
     clipKey: clipKeyNow,
     clipNote: () => terrainClipNote(getViewer()),
-    releaseClosedScanLayers: restateContourHold,
+    releaseClosedScanLayers: () => {
+      if (landingContours !== null && !scanIsOpen(landingContours)) landingContours = null;
+      restateContourHold();
+      invalidateObservatoryOverlay(true);
+    },
     refreshRunRefusal,
   };
 }

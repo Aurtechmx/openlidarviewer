@@ -42,7 +42,7 @@ import { residentPositionsDigest } from './residentPositionsDigest';
 import type { AcquisitionStation, AcquisitionStationSet } from '../model/AcquisitionStations';
 import { buildGriddedNoReturnRays, buildUnstructuredSourceRays } from '../observation/rays';
 import { CellState, type OrganizedRangeFrame, type OrganizedRangeSet } from '../model/OrganizedRange';
-import { buildAcquisitionCoverage } from '../model/acquisitionCoverage';
+import { buildAcquisitionCoverage, fitError } from '../model/acquisitionCoverage';
 import {
   domainGrid,
   packVoxelKey,
@@ -199,6 +199,8 @@ function planOverField(
 export interface ObservatoryNoReturnEvidence {
   readonly rayCount: number;
   readonly stationCount: number;
+  /** No-return cells of the file that gave no ray, because their directions could not be worked out. Absent for none. */
+  readonly withheldCount?: number;
 }
 
 /** The station whose record range holds the grid's first valid record, or -1. */
@@ -213,8 +215,10 @@ function stationIndexForFrame(frame: OrganizedRangeFrame, stations: readonly Acq
 
 /**
  * One `NaN`-range ray per NO_RETURN cell of every grid that can be tied to a
- * declared station and fitted. A grid whose record identity is unavailable,
- * that no station holds, or that cannot be fitted adds nothing.
+ * declared station and fitted. The cells of a grid whose record identity is
+ * unavailable, that no station holds, that cannot be fitted, or whose fit is
+ * off by more than half a voxel at the far side of the domain are counted as
+ * withheld.
  */
 function noReturnEntries(
   cloud: ObservatoryCloudInput,
@@ -222,30 +226,51 @@ function noReturnEntries(
   positions: Float32Array,
   tauAbs: number,
   tauRel: number,
+  domain: ObservationDomain,
+  voxelEdge: number,
 ): { readonly entries: RayPartitionChunkEntry[]; readonly evidence: ObservatoryNoReturnEvidence } {
   const entries: RayPartitionChunkEntry[] = [];
   const fromStations = new Set<number>();
   let rayCount = 0;
+  let withheld = 0;
   const [ox, oy, oz] = cloud.sourceOrigin;
   const recordPosition = (r: number): readonly [number, number, number] | null =>
     r * 3 + 2 < positions.length ? [positions[r * 3]! + ox, positions[r * 3 + 1]! + oy, positions[r * 3 + 2]! + oz] : null;
   for (const frame of cloud.organizedRange?.frames ?? []) {
-    if (frame.linkage.kind === 'unavailable' || !frame.cellState.includes(CellState.NO_RETURN)) continue;
-    const sourceIndex = stationIndexForFrame(frame, stations);
-    if (sourceIndex < 0) continue;
-    const pose = stations[sourceIndex]!.pose;
-    const setup = buildAcquisitionCoverage(
+    const cells = frame.cellState.reduce((n, state) => n + (state === CellState.NO_RETURN ? 1 : 0), 0);
+    if (cells === 0) continue;
+    const sourceIndex = frame.linkage.kind === 'unavailable' ? -1 : stationIndexForFrame(frame, stations);
+    const pose = stations[sourceIndex]?.pose;
+    const setup = pose && buildAcquisitionCoverage(
       { kind: 'organized-range', frames: [frame], organization: 'organized-grid' },
       { recordPosition, poseForFrame: () => pose },
     )?.setups[0];
-    if (!setup) continue;
+    // A direction that is off by `fitError` misses by that times the distance.
+    const reach = pose ? Math.hypot(...[0, 1, 2].map((a) => Math.max(Math.abs(domain.min[a]! - pose.worldTranslation[a]!), Math.abs(domain.max[a]! - pose.worldTranslation[a]!)))) : 0;
+    if (!setup || !(fitError(setup, recordPosition) * reach <= voxelEdge / 2)) {
+      withheld += cells;
+      continue;
+    }
     for (const chunk of buildGriddedNoReturnRays(frame, sourceIndex, setup)) {
       entries.push({ sourceIndex, chunk, tauAbs, tauRel });
       rayCount += chunk.originIndex.length;
       fromStations.add(sourceIndex);
     }
   }
-  return { entries, evidence: { rayCount, stationCount: fromStations.size } };
+  return { entries, evidence: { rayCount, stationCount: fromStations.size, ...(withheld > 0 ? { withheldCount: withheld } : {}) } };
+}
+
+/** The run record's line on no-return evidence. */
+function noReturnLimitation({ rayCount, stationCount, withheldCount = 0 }: ObservatoryNoReturnEvidence): string {
+  const why = 'because their directions could not be worked out from the grid';
+  if (rayCount > 0) {
+    return `no-return evidence: ${rayCount} no-return ray(s) from ${stationCount} station grid(s) in the file; `
+      + 'no maximum range is read, so each counts no-return along its direction to the domain edge and marks no voxel empty'
+      + (withheldCount > 0 ? `; ${withheldCount} more no-return cell(s) are not counted, ${why}` : '');
+  }
+  return withheldCount > 0
+    ? `no-return evidence: ${withheldCount} no-return cell(s) in the file are not counted, ${why}`
+    : 'no-return evidence: not in the file, so directions fired with no return are not counted';
 }
 
 export type ObservatoryRunOutcome =
@@ -318,7 +343,7 @@ export function runObservatoryOverCloud(
   });
 
   // After every resident entry, so each source's tau in the field digest is unchanged.
-  const noReturn = noReturnEntries(cloud, stationList, positions, tauAbs, tauRel);
+  const noReturn = noReturnEntries(cloud, stationList, positions, tauAbs, tauRel, domain, options.voxelEdge);
   entries.push(...noReturn.entries);
 
   const ledgerResult = runObservationLedger(
@@ -362,10 +387,7 @@ export function runObservatoryOverCloud(
     rejectionRatio: ledgerResult.rejectionRatio,
     limitations: [
       'resident-only basis: hit and pass rays are built from resident points',
-      noReturn.evidence.rayCount > 0
-        ? `no-return evidence: ${noReturn.evidence.rayCount} no-return ray(s) from ${noReturn.evidence.stationCount} station grid(s) in the file; `
-          + 'no maximum range is read, so each counts no-return along its direction to the domain edge and marks no voxel empty'
-        : 'no-return evidence: not in the file, so directions fired with no return are not counted',
+      noReturnLimitation(noReturn.evidence),
       'every station\'s angular domain is treated as unbounded (no declared angular extent is tested)',
     ],
     processingManifestHead: null,

@@ -186,7 +186,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - On a streamed scan, the Scan QA report, the exports of a full-resolution crop and the `.provenance.txt` of a measurement CSV state derived, cleared, hand-edited or unknown-origin classes as the file records them.
 - Flow Pulse and Terrain Access run on the page, with Cancel and the same results, when no background worker is available.
 - Measurement snaps and picks land on the nearest point that is not Withheld. Where there is none under the cursor, no point is placed or moved and the hint says so. Withheld points do not count toward a support grade.
-- Observatory counts no-return cells of structured E57 and PTX grids, and direction-only E57 records (invalid state 1), as fired directions with no return. The panel states how many came from the file.
+- Observatory counts no-return cells of structured E57 and PTX grids, and direction-only E57 records (invalid state 1), as fired directions with no return. The panel states how many came from the file, and how many are not counted because the grid is not even in angle or too small to give one.
 - The health check's Duplicate Points and Stray Outliers rows and the Process Studio spacing probe leave Withheld points out and state how many.
 - Measurement GeoJSON and KML split a line, area or volume that crosses the 180° meridian into parts at ±180°. The measured values are unchanged.
 - In measurement GeoJSON and KML, an area whose boundary encircles a pole is written as a polygon that covers the pole, and the `geometry_note` says which edges are added. A boundary that winds round a pole more than once, or passes through both poles, gets no geometry and a reason ([limitations.md](docs/limitations.md#longitude-and-latitude-exports)).
@@ -269,7 +269,12 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - Two tabs with the same scan open each keep their own work for recovery. In v0.7.2 the later save replaced the work of the other tab.
 - A file opens with WebGL 2 when the browser leaves the WebGPU adapter request unanswered for 10 seconds. v0.7.2 stayed at "Opening".
 - Work put back in one tab does not remove or replace a recovery copy that another tab has changed since.
-- Clear all saved work and Clear recovery data leave nothing stored until your next click, key press or scroll. A save that was waiting or under way is dropped.
+- Clear all saved work and Clear recovery data leave nothing stored until your next click, key press or scroll. A save that was waiting or under way is dropped, in every open tab. When some of the data cannot be deleted, a message says so and offers Try again.
+- The scan report describes the scan that was open when it was started, with the sheet style, paper and orientation set then. Started from the command palette, it could describe a scan opened while the report engine was loading.
+- An image in the scan report keeps its shape. A tall one was squashed. An image that cannot be read is named as a missing section.
+- An Observatory result is drawn where its own scan is, also while another scan is active. It ends when that scan is closed or moved, or when its coordinate system changes.
+- Contour lines are not added to the scene when the classes are edited or the scan is closed while they are being prepared.
+- The range workbench names the scanner setup of the record picked on the scan. The angles it works out for a tilted scanner, or for a scan at large survey coordinates, follow the scanner's own axes and the coordinates of the file.
 - When the browser cannot keep work for recovery, a message gives the reason, such as all 5 places in use or work too large for the browser's storage, and offers Save session. Copies stored earlier stay.
 - When a loaded scan is removed beside a streamed one, its work stays stored for recovery. When no place is left, a message names the file to open before you save the session.
 - A scan opens when the browser blocks site data. In v0.7.2 no file opened.
