@@ -55,7 +55,7 @@ async function importBeforeScan(page: Page, saved: Saved): Promise<void> {
   }, JSON.stringify(session));
   await waitForLoadIdle(page);
   await page.dispatchEvent('body', 'drop', { dataTransfer: dt });
-  await expect(page.getByText(/[Ss]ession/).first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/^Session (restored|read)/).first()).toBeVisible({ timeout: 20_000 });
 }
 
 async function plyText(page: Page, bytes: Uint8Array, layers = 1): Promise<string> {

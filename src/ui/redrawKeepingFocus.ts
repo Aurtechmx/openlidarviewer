@@ -1,9 +1,9 @@
 /**
  * redrawKeepingFocus.ts: redraw a list whose rows are built again, and put the
  * focus back on the control with the same `data-focus-key`, or on the button of
- * the same name in the same row. Text being typed in a field comes back too,
- * with its selection, and is saved on Enter or when the field is left. A field
- * counts as typed in when its value differs from `defaultValue`.
+ * the same name in the same row. A field keeps its selection. Text being typed
+ * in it comes back too, and is saved on Enter or when the field is left. A
+ * field counts as typed in when its value differs from `defaultValue`.
  */
 
 /** Identifies a button by the measurement of its row and its own name. A redraw changes neither. */
@@ -25,7 +25,8 @@ export function redrawKeepingFocus(list: HTMLElement, draw: () => void): void {
     return;
   }
   const typed = active.tagName === 'INPUT' ? (active as HTMLInputElement) : null;
-  const text = typed && typed.value !== typed.defaultValue ? { value: typed.value, from: typed.selectionStart, to: typed.selectionEnd } : null;
+  const selected = typed && typed.selectionStart !== null ? ([typed.selectionStart, typed.selectionEnd] as const) : null;
+  const text = typed && typed.value !== typed.defaultValue ? typed.value : null;
   // Taking the field out leaves it, which would save the text half typed.
   const hold = (e: Event): void => e.stopImmediatePropagation();
   list.addEventListener('change', hold, true);
@@ -33,10 +34,10 @@ export function redrawKeepingFocus(list: HTMLElement, draw: () => void): void {
   const again = [...list.querySelectorAll<HTMLElement>('[data-focus-key]')].find((e) => e.dataset?.focusKey === key);
   if (!again) return;
   again.focus({ preventScroll: true });
-  if (!text) return;
   const field = again as HTMLInputElement;
-  field.value = text.value;
-  field.setSelectionRange(text.from, text.to);
+  if (text !== null) field.value = text;
+  if (selected) field.setSelectionRange(...selected);
+  if (text === null) return;
   // A value set by a script fires no change event of its own, on Enter or when the field is left.
   const save = (e: Event): void => {
     const key = e as KeyboardEvent;

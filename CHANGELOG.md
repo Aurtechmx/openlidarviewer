@@ -164,7 +164,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - The notice after a streamed scan replaces all open scans counts the views saved while it was opening, which are removed.
 - Measurements and notes on a streamed scan are kept when a large LAS or LAZ opened over it opens as a sample. Sessions and exports of the new scan leave them out.
 - Draw clipping box still makes a clip when the units are switched or a corner is undone while you draw.
-- A click on a row of the measurement, annotation, Results or scan list is kept when the list changes during the click. A name being typed, and an edit of a profile's corridor width, percentile or sample count, are kept when the list is redrawn.
+- A click on a row of the measurement, annotation, Results or scan list is kept when the list changes during the click. A name being typed or selected, and an edit of a profile's corridor width, percentile or sample count, are kept when the list is redrawn.
 - Keyboard focus stays on the measurement buttons, the scan rows and the choices in the Export tab and Batch convert when they are redrawn.
 - A press on a button of the Export tab is kept when the panel is redrawn. A press on LAS 1.2 could leave LAS 1.4 selected.
 - The Photometric witness section of the Inspect card stays open when another point is picked.

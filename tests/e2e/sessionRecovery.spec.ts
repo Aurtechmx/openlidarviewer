@@ -118,6 +118,8 @@ async function journalWork(page: Page): Promise<Pose> {
       return moved;
     }, { timeout: 10_000, intervals: [250] })
     .toBeLessThan(1e-6);
+  // A write can come before the camera stops, and nothing asks for another then.
+  await interact(page);
   // An earlier write can hold the work with the camera before the zoom, or
   // without the SHA-256 of the file, and a restore asks before it uses that one.
   await expect
@@ -195,6 +197,9 @@ test('reopening a different file offers no restore', async ({ page }) => {
 
 test('an entry older than seven days is deleted and not offered; Clear removes the offer', async ({ page }) => {
   await journalWork(page);
+  // An open app page can save its work again and renew the entry, so the entry is aged from a page without the app.
+  await page.route('**/no-app', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>no app</title>' }));
+  await gotoSettled(page, '/no-app');
   // Age the saved entry past the seven-day limit.
   await page.evaluate(
     () =>
@@ -210,7 +215,7 @@ test('an entry older than seven days is deleted and not offered; Clear removes t
         };
       }),
   );
-  await reloadSettled(page);
+  await gotoSettled(page, '/?test=1');
   await expect.poll(() => journal(page), { timeout: 10_000 }).toEqual([]);
   await expect(page.locator('.olv-recovery-notice')).toHaveCount(0);
 
@@ -286,8 +291,8 @@ test('a restore in one tab leaves the copy that another tab has changed', async 
   await journalWork(page);
   await reloadSettled(page);
   await openTiny(page);
-  await page.locator('.olv-recovery-notice').getByRole('button', { name: 'Restore previous work' }).first().click();
-  await expect.poll(() => measurementCount(page)).toBe(1);
+  const restore = page.locator('.olv-recovery-notice').getByRole('button', { name: 'Restore previous work' }).first();
+  await expect(restore).toBeVisible();
 
   // The other tab leaves other work under the same key and time, as a restore of a part of it does.
   const other = await context.newPage();
@@ -309,7 +314,8 @@ test('a restore in one tab leaves the copy that another tab has changed', async 
     };
   }));
 
-  await interact(page);
+  await restore.click();
+  await expect.poll(() => measurementCount(page)).toBe(1);
   // The restored work gets a copy of its own, after which the old one is settled.
   await expect.poll(() => savedCounts(page), { timeout: 15_000 }).toEqual([1, 1]);
   await page.waitForTimeout(2_000);

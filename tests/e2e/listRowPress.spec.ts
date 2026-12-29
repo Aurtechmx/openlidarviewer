@@ -158,6 +158,18 @@ test('a measurement name being typed is kept when the list is redrawn', async ({
   await expect(name).toHaveValue('North bank');
 });
 
+test('a selected measurement name is replaced by typing after the list is redrawn', async ({ page }) => {
+  await placeProfile(page, dropDenseGridUtmLas);
+  await expect(page.locator('.olv-mp-chart-wrap')).toBeVisible();
+  const name = page.locator('.olv-mp-name').first();
+  await name.selectText();
+  await addDistance(page);
+  await expect(page.locator('.olv-mp-row')).toHaveCount(2);
+  await expect(name).toBeFocused();
+  await page.keyboard.type('North');
+  await expect(name).toHaveValue('North');
+});
+
 test('Enter saves a measurement name carried over a redraw', async ({ page }) => {
   await placeProfile(page, dropDenseGridUtmLas);
   const name = page.locator('.olv-mp-name').first();

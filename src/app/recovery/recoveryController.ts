@@ -357,6 +357,8 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   // Entries whose work a restore put on the page, each with its scans. They are
   // settled once a later live write reads the page with those scans open.
   const retired = new Map<RecoveryEntry, readonly SessionScanSummary[]>();
+  /** Note that the page holds the work of `e`, whose scans are `on`. The write asked for here settles its stored copy. */
+  const retire = (e: RecoveryEntry, on: readonly SessionScanSummary[]): void => { retired.set(e, on); again(); };
   /** Whether a restore put work from the stored copy of `e` on the page, and no stored session holds that work yet. */
   const inTransit = (e: RecoveryEntry): boolean => [...retired.keys()].some((r) => r !== e && r.key === e.key);
   // For an entry the store does not hold yet, the copy it holds in its place.
@@ -550,7 +552,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       const scans = covered.some((e) => e.heldWork) ? await openScans(openSummary) : [];
       if (outdated()) return;
       saved = saved.filter((e) => !covered.includes(e));
-      for (const e of covered) retired.set(e, e.heldWork ? scans : [e.summary]);
+      for (const e of covered) retire(e, e.heldWork ? scans : [e.summary]);
     }
     if (!pending) offerNext();
   };
@@ -1026,7 +1028,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     if (applied !== true) return offerRestore(e);
     pending = null;
     // A Replace stores the open work beside its live entry: one document under two keys is one copy.
-    for (const x of [e, ...saved]) if (x.json === e.json) retired.set(x, [x.summary]);
+    for (const x of [e, ...saved]) if (x.json === e.json) retire(x, [x.summary]);
     saved = saved.filter((x) => !retired.has(x));
     await lookAgain(true);
   };
@@ -1059,7 +1061,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
         const left = out.rest === null ? null : buildHeldWorkEntry(out.rest, e.savedAt, e.key);
         const kept = left && 'entry' in left ? { ...(e.viewsLeftOut ? { viewsLeftOut: e.viewsLeftOut } : {}), ...left.entry } : null;
         saved = saved.flatMap((x) => (x === e ? (kept ? [kept] : []) : [x]));
-        retired.set(e, scans);
+        retire(e, scans);
       }
       // The page's own held work may have changed with it.
       heldChanged();

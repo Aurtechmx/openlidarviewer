@@ -298,6 +298,20 @@ describe('held session work found after a page reload', () => {
     expect([s.entries.size, s.held(), app.text()]).toEqual([1, [], '']);
   });
 
+  it('removes the copy after a restore that ends when no write is waiting', async () => {
+    const write = heldWrites();
+    const s = fakeStore([bootEntry(['m1'])]);
+    const app = await start(s.store, { serialize: () => liveSession(1) });
+    app.side.matches = true;
+    app.handle.onSourceLoaded();
+    await drain();
+    await write();
+    expect(s.held()).toHaveLength(1);
+    await app.click('Restore previous work');
+    await write();
+    expect(s.held()).toEqual([]);
+  });
+
   it('says the open scan is another one and keeps the copy', async () => {
     const s = fakeStore([bootEntry(['m1'])]);
     const app = await start(s.store);

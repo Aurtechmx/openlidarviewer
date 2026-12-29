@@ -68,6 +68,17 @@ describe('a redraw of a list with a focused name field', () => {
     expect(next.changes).toEqual(['North']);
   });
 
+  it('keeps the selection in a field that is not changed yet, and saves nothing', () => {
+    const old = field('Profile 1');
+    old.selectionEnd = 9;
+    const l = open(old);
+    const next = field('Profile 1');
+    redrawKeepingFocus(l as never, () => l.show(next));
+    expect([next.focused, next.value, next.selectionStart, next.selectionEnd]).toEqual([true, 'Profile 1', 0, 9]);
+    next.fire('blur');
+    expect(next.changes).toEqual([]);
+  });
+
   it('saves carried text when the field is left', () => {
     const old = field('Profile 1');
     old.value = 'North';
