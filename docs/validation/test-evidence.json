@@ -5,11 +5,11 @@
   "releaseChannel": "development",
   "releaseAuthoritative": false,
   "tag": null,
-  "commit": "fc7ce85a74d0094c5ef009a1e9a230cf63db447d",
+  "commit": "1b086cbcc11443c8ba119be6002438316044242a",
   "source": "git",
   "identityFrom": "git",
   "repository": null,
-  "generatedAt": "2026-12-27T02:46:36.437Z",
+  "generatedAt": "2026-12-29T01:17:48.694Z",
   "nodeVersion": "v22.18.0",
   "npmVersion": "10.9.3",
   "platform": "darwin-arm64",
@@ -19,72 +19,72 @@
   "workflowSha": null,
   "gateExit": 0,
   "gateLog": "release/gate.log",
-  "gateLogSha256": "63a9380b76c772a0503af3b4ce018884af1ef9ba7f410a12b5b7ab3643cdff6f",
+  "gateLogSha256": "d7126ed1d8c9203e079a5d76ac6b7747ee8b5ea37057685673bc6c2370b56e6e",
   "stages": {
     "mutation": "not-executed"
   },
   "mutation": {
-    "score": 98.32,
+    "score": 92.01,
     "break": 75,
     "mutants": {
-      "killed": 313,
-      "timeout": 39,
-      "survived": 5,
-      "noCoverage": 1,
+      "killed": 348,
+      "timeout": 9,
+      "survived": 31,
+      "noCoverage": 0,
       "ignored": 0,
       "errors": 0,
-      "detected": 352,
-      "undetected": 6,
-      "scored": 358
+      "detected": 357,
+      "undetected": 31,
+      "scored": 388
     },
     "mutate": [
       "src/process/numerics.ts",
       "src/terrain/quantile.ts",
       "src/terrain/ground/terrainDerivatives.ts"
     ],
-    "measuredAtCommit": "a537e7dc47059b55aef39ee02479a359e4ca8ca0",
-    "measuredAt": "2026-08-01T13:52:35.385Z",
+    "measuredAtCommit": "c6f70b35d69c38e09b7f020aafb2837f3a8962db",
+    "measuredAt": "2026-12-28T13:12:31.759Z",
     "coversReleaseCommit": false,
     "ranInThisGate": false,
     "workflow": "Mutation",
-    "workflowRunId": "30697202511",
-    "workflowRunUrl": "https://github.com/Aurtechmx/openlidarviewer/actions/runs/30697202511",
-    "nodeVersion": "v22.17.1",
+    "workflowRunId": "52297815167",
+    "workflowRunUrl": "https://github.com/Aurtechmx/openlidarviewer/actions/runs/52297815167",
+    "nodeVersion": "v22.18.0",
     "note": "Measured at a different commit; this figure does not cover the release commit."
   },
   "buckets": {
     "unit": {
-      "passed": 26854,
+      "passed": 29227,
       "skipped": 50,
       "runs": 3
     },
     "export": {
-      "passed": 2369,
+      "passed": 2456,
       "skipped": 0,
       "runs": 1
     },
     "terrain": {
-      "passed": 7747,
+      "passed": 7846,
       "skipped": 3,
       "runs": 2
     },
     "ui": {
-      "passed": 2599,
+      "passed": 2670,
       "skipped": 1,
       "runs": 1
     },
     "slow": {
-      "passed": 2460,
+      "passed": 2489,
       "skipped": 7,
       "runs": 2
     }
   },
   "total": {
-    "passed": 42029,
+    "passed": 44688,
     "skipped": 61
   },
   "bundle": {
-    "liveEntryKiB": 504,
+    "liveEntryKiB": 516,
     "ceilingKiB": 795
   },
   "packageLockSha256": "5b0dfa081dfc4de16c1d9a8cda1ef50af590c7d690d5bbaa45f21cc8b8531723",
