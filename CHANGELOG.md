@@ -262,6 +262,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - The restore message names a session measurement of a kind this version does not read, and counts two or more.
 - Recovery saves your work about a second after you pause, at least every 5 seconds while you work, and while a file is opening, also on the preview of a large LAS or LAZ. v0.7.2 waited for a pause of 3 seconds and saved nothing until the file was open.
 - Two tabs with the same scan open each keep their own work for recovery. In v0.7.2 the later save replaced the work of the other tab.
+- A file opens with WebGL 2 when the browser leaves the WebGPU adapter request unanswered for 10 seconds. v0.7.2 stayed at "Opening".
 - Work put back in one tab does not remove or replace a recovery copy that another tab has changed since.
 - When the browser cannot keep work for recovery, a message gives the reason, such as all 5 places in use or work too large for the browser's storage, and offers Save session. Copies stored earlier stay.
 - When a loaded scan is removed beside a streamed one, its work stays stored for recovery. When no place is left, a message names the file to open before you save the session.
