@@ -133,6 +133,30 @@ describe('acquisitionOrder', () => {
     expect(readScanTime({ gpsTime: t, metadata: { gpsTimeType: 'adjusted-standard' } })).toEqual({ ok: false, gap: 'week-like' });
   });
 
+  it.each([
+    ['milliseconds', (t: number) => t * 1e3], ['microseconds', (t: number) => t * 1e6], ['nanoseconds', (t: number) => t * 1e9], ['a time before 1980', (t: number) => t - 2e9],
+    ['GPS seconds without the 1e9 offset', (t: number) => t + 1e9], ['Unix seconds', (t: number) => t + 1e9 + Date.UTC(1980, 0, 6) / 1000 - 18],
+  ])('does not date times held in %s under the standard flag', (_unit, held) => {
+      const seconds = timed('2023-02-14T09:00:00Z', '2023-02-14T15:00:00Z');
+      const scan = { ...seconds, gpsTime: seconds.gpsTime!.map(held) };
+      expect(readScanTime(scan)).toEqual({ ok: false, gap: 'out-of-range' });
+      const o = acquisitionOrder(scan, seconds);
+      expect(o.status).toBe('not-checked');
+      expect(acquisitionOrderLines(o)).toEqual([
+        'After scan recorded 2023-02-14 UTC (from the GPS time of its points).',
+        'Survey order not checked: the before scan holds GPS times that give dates before 1980 or after today.',
+      ]);
+    });
+
+  it('dates a scan recorded today, and none recorded later than the day after', () => {
+    const now = Date.UTC(2026, 11, 27, 12);
+    const at = (from: string, to: string) => readScanTime(timed(from, to), now);
+    expect(at('2026-12-27T08:00:00Z', '2026-12-27T11:00:00Z')).toMatchObject({ ok: true, span: { firstDay: '2026-12-27', lastDay: '2026-12-27' } });
+    // The clock of the computer can be behind by some hours.
+    expect(at('2026-12-27T13:00:00Z', '2026-12-28T11:00:00Z').ok).toBe(true);
+    expect(at('2026-12-29T08:00:00Z', '2026-12-29T11:00:00Z')).toEqual({ ok: false, gap: 'out-of-range' });
+  });
+
   it('says the range covers the loaded points of a streamed or truncated scan', () => {
     const streamed = timed('2023-02-14T09:00:00Z', '2023-02-14T15:00:00Z');
     markStreamedCloud(streamed);

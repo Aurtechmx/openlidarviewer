@@ -67,6 +67,8 @@ export interface ClipPanelCallbacks {
   onOutline?: (box: BoxBounds | null, active: boolean, pageOpen: boolean) => void;
   /** The scene frame's unit per axis: 'm', 'ft', '°', or '' when unknown. */
   units?: () => readonly [string, string, string];
+  /** The scan that `units` and `origin` belong to, while another open scan is drawn from an origin of its own; null when all share one. */
+  frameOf?: () => string | null;
   /** The scene origin in the CRS's own axes, or null when there is none to name. */
   origin?: () => { readonly value: readonly [number, number, number]; readonly labels: OriginLabels } | null;
   /** − and + buttons beside each bound (default: on a touch screen, which has no arrow keys or wheel). */
@@ -798,10 +800,11 @@ export class ClipPanel {
   /** The frame and unit the bounds are in, and how the fields step. */
   private _paintFrame(): void {
     const units = this._units();
-    const text = frameText(units);
+    const scan = this._frameScan();
+    const text = frameText(units, scan);
     if (this._frame.textContent !== text) this._frame.textContent = text;
     const o = this._originOf();
-    const line = o ? originText(o.value, o.labels) : '';
+    const line = o ? originText(o.value, o.labels, scan) : '';
     if (this._origin.textContent !== line) this._origin.textContent = line;
     this._origin.classList.toggle('olv-hidden', line === '');
     // The fields' precision follows the unit: a CRS assigned since they were
@@ -820,6 +823,14 @@ export class ClipPanel {
       return this._cb.units?.() ?? ['', '', ''];
     } catch {
       return ['', '', ''];
+    }
+  }
+
+  private _frameScan(): string | null {
+    try {
+      return this._cb.frameOf?.() ?? null;
+    } catch {
+      return null;
     }
   }
 
@@ -1020,11 +1031,12 @@ function stepText(unit: string): string {
 /**
  * The line under the frame text: the scene origin in the CRS's own axes, so a
  * local bound can be read as a world coordinate. Empty when there is no shift.
+ * `scan` names the scan it holds for when others are drawn from other origins.
  */
-export function originText(origin: readonly [number, number, number] | null, l: OriginLabels): string {
+export function originText(origin: readonly [number, number, number] | null, l: OriginLabels, scan: string | null = null): string {
   if (!origin || origin.every((v) => v === 0) || !origin.every(Number.isFinite)) return '';
   const v = (x: number, unit: string): string => `${fmt(x, unit.trim() === '°' ? 7 : 3)}${unit}`;
-  return `Scene origin: ${l.x} ${v(origin[0], l.xUnit)}, ${l.y} ${v(origin[1], l.yUnit)}, ${l.z} ${v(origin[2], l.zUnit)}. Add it to a bound to read the world coordinate.`;
+  return `Scene origin${scan ? ` of ${scan}` : ''}: ${l.x} ${v(origin[0], l.xUnit)}, ${l.y} ${v(origin[1], l.yUnit)}, ${l.z} ${v(origin[2], l.zUnit)}. Add it to a bound to read the world coordinate${scan ? ` in ${scan}` : ''}.`;
 }
 
 /** The fine arrow step for an axis unit: 0.1 of a linear unit, about 0.1 m in degrees. */
@@ -1035,16 +1047,18 @@ function stepFor(unit: string): number {
 /**
  * The line above the fields: which frame the bounds are in, in which unit,
  * and how they step. The frame is the scene's local one, the frame of the
- * Inspect card's Local X, Y, Z (three decimals there too).
+ * Inspect card's Local X, Y, Z (three decimals there too). `scan` as in
+ * {@link originText}.
  */
-export function frameText(u: readonly [string, string, string]): string {
+export function frameText(u: readonly [string, string, string], scan: string | null = null): string {
   const name = (x: string): string => (x === '°' ? '°' : x ? ` ${x}` : ' scene units');
   const fine = (x: string): string => (x === '°' ? '0.000001°' : `0.1${name(x)}`);
   const coarse = (x: string): string => (x === '°' ? '0.00001°' : `1${name(x)}`);
   const same = u[0] === u[1] && u[1] === u[2];
   const unit = same ? (u[0] === '°' ? 'degrees' : u[0] || 'scene units') : u.map((x) => x || 'scene units').join(', ');
   const step = same ? `${fine(u[0])}, Shift ${coarse(u[0])}` : `${fine(u[0])} across and ${fine(u[2])} up, Shift ten times that`;
-  return `Bounds in local scene coordinates (${unit}). Arrow keys step ${step}. Typed values apply on Enter.`;
+  const of = scan && u.some(Boolean) ? `, the ${same ? 'unit' : 'units'} of ${scan}` : '';
+  return `Bounds in local scene coordinates (${unit}${of}). Arrow keys step ${step}. Typed values apply on Enter.`;
 }
 
 function roundTo(v: number, decimals: number): number {

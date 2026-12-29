@@ -523,7 +523,9 @@ export function sheetBlocks(
 
   // ── scale and north ──────────────────────────────────────────────────────
   const georef = isGeoreferenced(input);
-  const north: NorthSpec = !georef ? { kind: 'local' } : input.trueNorth ? { kind: 'true', convergenceDeg: input.trueNorth.convergenceDeg } : { kind: 'grid' };
+  const gap = georef ? input.trueNorth?.gap : undefined;
+  const north: NorthSpec = !georef ? { kind: 'local' } : input.trueNorth && !gap ? { kind: 'true', convergenceDeg: input.trueNorth.convergenceDeg } : { kind: 'grid' };
+  const northLines = (w: number, k: number): string[] => (gap ? wrapSheetText(words.say(gap === 'unit' ? 'trueNorthUnit' : 'trueNorthZone'), f.sans, SHEET_TYPE.note * k, w, f) : []);
   const northWords = {
     grid: words.say('northGrid'), true: words.say('northTrue'), localUp: words.say('northLocal'), unknown: words.say('northUnknown'),
     angle: (n: string, east: boolean): string => words.say(east ? 'northEast' : 'northWest', { n }),
@@ -535,7 +537,7 @@ export function sheetBlocks(
     : [sheetTextWidth(northWords[north.kind], f.sansBold, SHEET_TYPE.legend, f)]));
   blocks.push({
     id: 'scale',
-    height: (w, k) => SL(words.say('scale'), w, k) + 44 * k + SHEET_TYPE.tick * 1.6 * k,
+    height: (w, k) => SL(words.say('scale'), w, k) + 44 * k + SHEET_TYPE.tick * 1.6 * k + northLines(w, k).length * noteStep(k),
     draw: (page, x, y, w, k) => {
       const cy = heading(page, words.say('scale'), x, y, w, k);
       let by = cy;
@@ -549,6 +551,7 @@ export function sheetBlocks(
       sheetText(page, ratio, x, by - 4 * k, { font: f.mono, size: SHEET_TYPE.tick, color: t.dim }, f);
       sheetText(page, words.say('interval', { u_v: words.translate(ctx.facts.interval) }), x, by - 4 * k - SHEET_TYPE.tick * 1.6 * k, { font: f.sans, size: SHEET_TYPE.tick, color: t.dim }, f);
       drawNorthArrow(page, north, x + w - 34, cy - 16 * k, t, f, words.translated ? { ...northWords, right: x + w } : undefined);
+      northLines(w, k).forEach((ln, i) => sheetText(page, ln, x, by - 4 * k - SHEET_TYPE.tick * 1.6 * k - (i + 1) * noteStep(k), { font: f.sans, size: SHEET_TYPE.note * k, color: t.dim }, f));
     },
   });
 

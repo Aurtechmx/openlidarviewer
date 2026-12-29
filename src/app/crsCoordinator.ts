@@ -10,6 +10,7 @@
 // `viewer` (lazy, null until its chunk resolves), the `viewerReady` flag, and
 // the `activeId` selection — are read through getters so the coordinator always
 // sees current values without a top-level `viewer.*` dereference in main.ts.
+import type { PointCloud } from '../model/PointCloud';
 import type { Viewer } from '../render/Viewer';
 import { datasetIdentity, resolveLayerCrs, type OverrideSuggestion } from '../geo/CrsService';
 import type { CrsInfo } from '../io/crs';
@@ -25,24 +26,8 @@ import { increment as recordUsage } from '../diagnostics/usageCounters';
 import { cloudFileOf, onSourceDigestSettled } from '../io/sourceFiles';
 import { retrySourceDigest } from './sourceDigestPrefetch';
 import type { StreamingSourceKind } from '../render/streaming/StreamingSource';
-
-/**
- * Where a streaming cloud's CRS came from. A tile store carries no projection of
- * its own: whatever it reports was read from the source file's LAS VLRs during
- * the out-of-core build, so it is recorded as that, not as a manifest CRS.
- */
-export function crsSourceForKind(kind: StreamingSourceKind): CrsSource {
-  switch (kind) {
-    case 'ept':
-      return 'ept-srs';
-    case 'tiles':
-      return 'las-vlr';
-    case '3dtiles':
-      return 'tileset-region';
-    case 'copc':
-      return 'copc-meta';
-  }
-}
+import { crsSourceForKind, streamCrsOf } from './exportCrsResolver';
+export { besideStreamLine } from './streamBesideText';
 
 export interface CrsCoordinatorDeps {
   /** The centralised CRS service that owns the active scan's resolved CRS. */
@@ -92,8 +77,9 @@ export interface CrsCoordinatorDeps {
    * opener passed it to `refreshCrsForStaticCloud` / `refreshCrsForStreamingCloud`.
    * A summary computed from that cloud under the old frame recomputes; one built
    * from another scan sees it is not its own. Not called when the scan closes.
-   * One handler per summary, each run on its own: a handler that throws does
-   * not stop the rest.
+   * Also called, with the stream, when a stream beside the loaded scans gets
+   * another CRS, which is no new revision. One handler per summary; one that
+   * throws does not stop the rest.
    */
   onFrameChange?: ReadonlyArray<(source: object) => void>;
 }
@@ -145,7 +131,11 @@ export interface CrsCoordinator {
     /** Content fingerprint taken at open. */
     readonly sourceDigest?: string | null;
   }): void;
-  /** Refresh the Inspector's CRS section after a streaming-cloud open. */
+  /**
+   * Refresh the Inspector's CRS section after a streaming-cloud open. Beside a
+   * loaded scan the current CRS stays that scan's, and the subscribers are told
+   * once, so what is shown about the stream reads its own CRS (`streamCrsOf`).
+   */
   refreshCrsForStreamingCloud(cloud: {
     readonly name: string;
     readonly kind: StreamingSourceKind;
@@ -161,7 +151,14 @@ export interface CrsCoordinator {
     /** The header records that could not be read (`CopcSource.recordsNotRead`). */
     readonly recordsNotRead?: readonly UnreadRecord[];
   }): void;
-  /** Handle a user CRS override picked from the Inspector. */
+  /**
+   * Tell the subscribers once. Call when the stream beside the loaded scans
+   * closes, or when a loaded scan beside it closes while another stays active.
+   * Does nothing when no such stream was open, or when all these scans are
+   * closed.
+   */
+  streamSceneChanged(): void;
+  /** Handle a user CRS override picked from the Inspector: it goes to the active loaded scan, else to the stream. */
   handleCrsOverride(override: {
     epsg: number | null;
     kind: 'projected' | 'geographic' | 'local' | 'detected';
@@ -179,6 +176,8 @@ export interface CrsCoordinator {
   /** Compute `cloud`'s file checksum again after it failed. */
   retryIdentity(cloud: object): void;
 }
+
+type StreamedCloud = Parameters<CrsCoordinator['refreshCrsForStreamingCloud']>[0];
 
 /**
  * Build the CRS coordinator. Behaviour is identical to the original top-level
@@ -201,6 +200,15 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
   let currentStatic: Parameters<typeof resolveStatic>[0] | null = null;
   /** The streamed cloud last resolved (a local COPC file can carry a stored correction too). */
   let currentStreaming: Parameters<typeof resolveStreaming>[0] | null = null;
+  /** The stream open beside a loaded scan, with its own CRS as its readers were last told of it. */
+  let beside: { readonly stream: StreamedCloud; readonly frame: string } | null = null;
+  const besideOf = (stream: StreamedCloud): NonNullable<typeof beside> => ({ stream, frame: JSON.stringify(streamCrsOf(crsService, stream)) });
+
+  /** The active loaded scan, which the service describes while there is one; null when none is open. */
+  function loadedScan(): PointCloud | null {
+    const id = isViewerReady() ? getActiveId() : null;
+    return id ? getViewer().getCloud(id) ?? null : null;
+  }
 
   /**
    * Each open static layer's resolved frame as last judged, plus whether a
@@ -212,27 +220,32 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
     const state = crsService.correctionPending(cloud) ? 'pending|' : crsService.correctionUnverified(cloud) ? 'unverified|' : '';
     return `${state}${JSON.stringify(resolveLayerCrs(crsService, cloud))}`;
   }
-  /** Record every open layer's frame; true when any differs from the last record. */
-  function rejudgeLayers(): boolean {
+  /** Record every open layer's frame, except of those read from `except`; true when any differs from the last record. */
+  function rejudgeLayers(except?: File): boolean {
     if (!isViewerReady()) return false;
     const viewer = getViewer() as Partial<Pick<Viewer, 'clouds' | 'getCloud'>> | null;
     if (typeof viewer?.clouds !== 'function' || typeof viewer.getCloud !== 'function') return false;
     let changed = false;
     for (const id of viewer.clouds()) {
       const cloud = viewer.getCloud(id);
-      if (!cloud) continue;
+      if (!cloud || (except && cloudFileOf(cloud) === except)) continue;
       const key = layerFrameKey(cloud);
       if (judged.get(cloud) !== key) { changed = changed || judged.has(cloud); judged.set(cloud, key); }
     }
     return changed;
   }
   const layerFramesChanged = deps.onLayerFramesChanged ?? deps.onOverrideApplied;
+  const streamFiles = new WeakSet<File>();
 
   // A source digest that settles (or fails) writes or deletes any override
   // waiting for it, lets the active local scan pick up the override stored for
   // exactly these bytes, and re-judges every open layer: a stored correction
   // for a layer that is not active changes which layers share a frame too.
-  onSourceDigestSettled(() => {
+  onSourceDigestSettled((file) => {
+    // A session may have set a CRS for a loaded scan since the last check.
+    // Record that first, so it is not taken for a change made by the checksum
+    // of a streamed file.
+    if (streamFiles.has(file)) rejudgeLayers(file);
     crsService.flushPendingOverrides();
     let changed = false;
     overriding = true;
@@ -252,6 +265,8 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
     } finally {
       releaseHeldFrameChange();
     }
+    // The file of a stream beside the loaded scans is identified the same way.
+    if (beside && besideOf(beside.stream).frame !== beside.frame) { crsService.announce(); followStream(); }
     publishIdentityCheck();
   });
 
@@ -298,8 +313,7 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
       runFrameHandlers();
     }
   }
-  function runFrameHandlers(): void {
-    const source = currentSource;
+  function runFrameHandlers(source: object | null = currentSource): void {
     if (!source || !crsService.current()) return;
     for (const handler of onFrameChange) {
       try {
@@ -309,9 +323,17 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
       }
     }
   }
+  /** Hand on a CRS change of the stream beside the loaded scans, which makes no new revision. */
+  function followStream(): void {
+    const now = beside && besideOf(beside.stream);
+    if (!beside || !now || now.frame === beside.frame) return;
+    beside = now;
+    runFrameHandlers(now.stream);
+  }
   if (onFrameChange.length > 0) {
     let seen = crsService.crsRevision();
     crsService.subscribe((resolved) => {
+      followStream();
       const rev = crsService.crsRevision();
       if (rev === seen) return;
       seen = rev;
@@ -390,12 +412,26 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
     afterRefresh();
   }
 
-  function refreshCrsForStreamingCloud(cloud: Parameters<CrsCoordinator['refreshCrsForStreamingCloud']>[0]): void {
+  function refreshCrsForStreamingCloud(cloud: StreamedCloud): void {
+    const file = cloudFileOf(cloud);
+    if (file) streamFiles.add(file);
+    if (loadedScan()) {
+      beside = besideOf(cloud);
+      crsService.announce();
+      return;
+    }
+    beside = null;
     currentSource = cloud;
     currentStreaming = cloud;
     currentStatic = null;
     resolveStreaming(cloud);
     afterRefresh();
+  }
+
+  function streamSceneChanged(): void {
+    if (!beside) return;
+    if (!getViewer().streamingCloud) beside = null;
+    if (loadedScan()) crsService.announce();
   }
 
   /**
@@ -509,18 +545,12 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
     // coordinator used to write the store directly with its own copy of that
     // logic — the same split that once let two resolvers disagree about the
     // same scan's units.
-    const vw = getViewer();
-    const act = getActiveId();
-    const sc = vw.streamingCloud;
-    let detected: CrsInfo | undefined;
-    if (sc) {
-      detected = sc.crs() ?? undefined;
-    } else if (act) {
-      detected = vw.getCloud(act)?.metadata?.crs ?? undefined;
-    } else {
-      detected = undefined;
-    }
-    const source: CrsSource = sc ? crsSourceForKind(sc.kind) : 'las-vlr';
+    // It goes to the scan the card describes: the active loaded scan, else the
+    // stream.
+    const staticCloud = loadedScan();
+    const streamingCloud = staticCloud ? null : getViewer().streamingCloud;
+    const detected: CrsInfo | undefined = (staticCloud ? staticCloud.metadata?.crs : streamingCloud?.crs()) ?? undefined;
+    const source: CrsSource = streamingCloud ? crsSourceForKind(streamingCloud.kind) : 'las-vlr';
     crsService.setOverride({ override, detected, source });
     // setOverride drops any pending suggestion; the refresh below re-publishes
     // only when it resolves another. Clear the notice now in case it does not.
@@ -530,11 +560,6 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
     if (override.kind !== 'detected') {
       recordUsage('scan-open', `crs-override:${override.epsg ?? 'local'}`);
     }
-    // Re-run resolution and refresh — uses whichever cloud is currently active.
-    const viewer = getViewer();
-    const activeId = getActiveId();
-    const staticCloud = activeId ? viewer.getCloud(activeId) : undefined;
-    const streamingCloud = viewer.streamingCloud;
     if (streamingCloud) {
       resolveStreaming(
         streamingCloud as {
@@ -556,6 +581,7 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
     currentSource = null;
     currentStatic = null;
     currentStreaming = null;
+    beside = null;
     deps.showSuggestion?.(null, { apply: () => {}, dismiss: () => {} });
     deps.showIdentityCheck?.(null, { retry: () => {}, confirm: () => {} });
   }
@@ -570,6 +596,7 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
   return {
     refreshCrsForStaticCloud,
     refreshCrsForStreamingCloud,
+    streamSceneChanged,
     handleCrsOverride,
     clearDatasetKey,
     forgetLayer,

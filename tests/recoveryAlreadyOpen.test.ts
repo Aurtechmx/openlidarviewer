@@ -55,6 +55,40 @@ describe('pageHolds: whether the page has everything in a saved copy', () => {
     expect(holds(page, doc(over))).toBe(false);
   });
 
+  it('does not compare the record of the source, which a restore adds to an item', () => {
+    const record = { basis: 'unconfirmed', fileName: 'site.las' };
+    const [m, a] = [{ ...distance('m1'), sourceRecord: record }, { ...note('a1'), sourceRecord: record }] as unknown as [Doc['measurements'][number], Doc['annotations'][number]];
+    expect(holds(doc({ measurements: [m], annotations: [a] }), doc({ annotations: [note('a1')] }))).toBe(true);
+    expect(holds(doc({ annotations: [note('a1')] }), doc({ measurements: [m], annotations: [a] }))).toBe(true);
+  });
+
+  const trust = (grade: string) => ({ grade, caption: grade, reasons: [], presentable: true });
+  const profile = (over: object) => ({ ...distance('m1'), kind: 'profile', profileCorridorWidth: 0.5, ...over }) as unknown as Doc['measurements'][number];
+  const volume = (over: object) => ({ ...distance('m1'), kind: 'volume', points: [[0, 0, 0], [1, 0, 0], [1, 1, 0]], ...over }) as unknown as Doc['measurements'][number];
+  const chart = (...heights: number[]) => heights.map((height, distance) => ({ distance, height }));
+  it.each<[string, Doc['measurements'][number], Doc['measurements'][number]]>([
+    ['the grade', distance('m1'), { ...distance('m1'), trust: trust('green') } as never],
+    ['the chart of a profile', profile({ profileChart: chart(1, 2) }), profile({ profileChart: chart(1, 3, 4), profileChartResidentOnly: true, profileMethod: 'v2', profileCoverageNote: 'Truncated' })],
+    ['a chart withheld on another up axis', profile({ derivedUpAxis: 'z', derivedWithheld: 'Profile chart withheld' }), profile({ derivedUpAxis: 'z', profileChart: chart(1, 2) })],
+    ['cut and fill withheld on another up axis', volume({ derivedUpAxis: 'z', derivedWithheld: 'Cut and fill withheld' }), volume({ derivedUpAxis: 'z', volumeResidentOnly: true, volume: { fill: 4, cut: 1, net: 3, referenceZ: 2, footprintArea: 0.5, pointsInPolygon: 90, densityNative: 180, confidence: 'high' } })],
+  ])('does not compare %s, which the app works out from the points again', (_what, one, other) => {
+    expect(holds(doc({ measurements: [one] }), doc({ measurements: [other] }))).toBe(true);
+    expect(holds(doc({ measurements: [other] }), doc({ measurements: [one] }))).toBe(true);
+  });
+
+  it('compares the corridor a user set for a profile', () => {
+    expect(holds(doc({ measurements: [profile({})] }), doc({ measurements: [profile({ profileCorridorWidth: 2 })] }))).toBe(false);
+  });
+
+  it('does not compare the survey position of a note, which a restore adds to one without it', () => {
+    const placed = { ...note('a1'), worldPosition: { x: 1, y: 2, z: 3 } } as unknown as Doc['annotations'][number];
+    expect(holds(doc({ annotations: [placed] }), doc({ annotations: [note('a1')] }))).toBe(true);
+  });
+
+  it('does not compare the up frame of the active layer, which a streamed scan does not state', () => {
+    expect(holds(doc(), doc({ upFrame: { axis: 'z', basis: 'specification' } }))).toBe(true);
+  });
+
   it('holds an open line, which the app writes as closed: false and reads back without the flag', () => {
     const open = doc({ measurements: [{ ...distance('m1'), closed: false }] });
     expect(open).toMatch(/"closed": ?false/);

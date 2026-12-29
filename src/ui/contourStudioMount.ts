@@ -37,7 +37,7 @@ import type { ContourExportFrameFacts } from '../export/contourExportPermit';
 import { knownUnit, unknownUnit } from '../units/units';
 import type { AnalyseContoursResult } from '../terrain/contour/analyseContours';
 import { NO_CONTOUR_LINES } from '../terrain/contour/contourCopy';
-import { isAnchorNotAnalysedRefusal, LONLAT_LOCAL_FRAME, LONLAT_NO_CRS, LONLAT_SHARED_FRAME } from '../export/lonLatMapper';
+import { isAnchorNotAnalysedRefusal, isUnitRefusal, LONLAT_LOCAL_FRAME, LONLAT_NO_CRS, LONLAT_SHARED_FRAME } from '../export/lonLatMapper';
 
 export type { LaunchFrameContext };
 export type { ContourStudioExportProduct };
@@ -105,7 +105,8 @@ export function contourStudioRefusals(
   // shared project frame, or with another scan analysed, the source-frame file is not in the scan's CRS.
   if (reason === LONLAT_NO_CRS || reason === LONLAT_SHARED_FRAME || isAnchorNotAnalysedRefusal(reason)) return { geojson: sentence };
   if (reason === LONLAT_LOCAL_FRAME) return { geojson: `${sentence} Complete (ZIP) holds the contours as GeoJSON in the scan's local frame.` };
-  return { geojson: `${sentence} Complete (ZIP) holds the contours as GeoJSON in the source CRS.` };
+  // With another unit than its code the scan's CRS is in doubt, and that file names no code.
+  return { geojson: `${sentence} Complete (ZIP) holds the contours as GeoJSON in the ${isUnitRefusal(reason) ? 'coordinates of the source' : 'source CRS'}.` };
 }
 
 /**

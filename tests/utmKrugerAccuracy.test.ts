@@ -1,7 +1,8 @@
 /**
  * The vendored UTM converter against proj4's utm (the extended transverse
- * Mercator), in both directions, over everything the converter accepts:
- * eastings 100 000 to 900 000 m at any UTM latitude. The truncated Snyder
+ * Mercator), in both directions: over eastings 100 000 to 900 000 m at any UTM
+ * latitude, and over the whole range it accepts, 1 000 km either side of the
+ * central meridian. The truncated Snyder
  * series used before was 0.195 m off at 23 E, 77.8 N, 3.0 m at 27 E, 79.6 N
  * and 53.6 m at 33 E, 80.1 N (Svalbard in zone 33), and 1.9 km at the
  * zone edge near 84 N.
@@ -48,6 +49,23 @@ describe('UTM inverse matches proj4 utm to under 1 mm', () => {
         }
       }
       expect(n).toBeGreaterThan(90);
+      expect(worst).toBeLessThan(0.001);
+    });
+  }
+
+  for (const [zone, south] of [[33, false], [17, true]] as const) {
+    it(`zone ${zone}${south ? 'S' : 'N'} to 1 000 km from the central meridian`, () => {
+      const inv = proj4(`+proj=utm +zone=${zone}${south ? ' +south' : ''} +datum=WGS84 +units=m +no_defs`, WGS84);
+      let worst = 0;
+      for (const northing of south ? [2500000, 5000000, 8000000, 10000000, 11000000] : [-1000000, 200000, 3000000, 6000000, 8000000]) {
+        for (let easting = -500000; easting <= 1500000; easting += 100000) {
+          const r = utmConverter.toGeographic({ x: easting, y: northing, z: 0 }, crs((south ? 32700 : 32600) + zone));
+          expect(r.ok, `${easting},${northing}`).toBe(true);
+          if (!r.ok) continue;
+          const [lon, lat] = inv.forward([easting, northing]);
+          worst = Math.max(worst, groundM(r.value.lon, r.value.lat, lon, lat));
+        }
+      }
       expect(worst).toBeLessThan(0.001);
     });
   }

@@ -16,7 +16,9 @@ import { crc32, zipStoreParts, ZIP_MAX_TOTAL_BYTES } from '../convert/zipStore';
 import { unsafeEntryName } from '../export/safeText';
 import { sha256OfBytes } from '../io/heavy/sha256OfBytes';
 import {
+  REVIEW_MANIFEST_MAX_BYTES,
   REVIEW_MANIFEST_PATH,
+  reviewSelectionProblem,
   REVIEW_PACKAGE_BASE_VERSION,
   REVIEW_PACKAGE_FORMAT,
   REVIEW_PACKAGE_VERSION,
@@ -94,6 +96,9 @@ export async function buildReviewPackage(
   input: ReviewPackageInput,
   opts: BuildOptions = {},
 ): Promise<{ readonly manifest: ReviewManifest; readonly blob: Blob }> {
+  const analysis = input.analysisRecords ?? [];
+  const problem = reviewSelectionProblem(input.findings, analysis.length);
+  if (problem) throw new Error(problem);
   const paths = new Set<string>();
   for (const p of [...input.files.map((f) => f.path), ...input.scans.map((s) => s.path)]) {
     const unsafe = unsafeEntryName(p);
@@ -104,7 +109,6 @@ export async function buildReviewPackage(
   for (const il of input.imageLayers ?? []) {
     if (!input.files.some((f) => f.path === il.path && f.type === 'image')) throw new Error(`The image layer ${il.name} has no packaged file.`);
   }
-  const analysis = input.analysisRecords ?? [];
   const analysisFiles = new Set(input.files.filter((f) => f.type === 'analysis').map((f) => f.path));
   for (const r of analysis) if (!analysisFiles.delete(r.path)) throw new Error(`The analysis record ${r.id} has no packaged file.`);
   const [unlisted] = analysisFiles;
@@ -133,20 +137,7 @@ export async function buildReviewPackage(
     entries.push({ name: f.path, size: f.bytes.length, crc: () => crc, parts: [f.bytes as Uint8Array<ArrayBuffer>] });
   }
 
-  const scanTotal = input.scans.reduce((n, s) => n + s.file.size, 0);
-  let read = 0;
-  for (const s of input.scans) {
-    const crc = await crcOfBlob(
-      s.file,
-      (n) => {
-        read += n;
-        opts.onProgress?.(scanTotal > 0 ? read / scanTotal : 1);
-      },
-      opts.signal,
-    );
-    artifacts.push({ path: s.path, type: 'source', mediaType: 'application/octet-stream', bytes: s.file.size, sha256: s.sha256 });
-    entries.push({ name: s.path, size: s.file.size, crc: () => crc, parts: [s.file] });
-  }
+  for (const s of input.scans) artifacts.push({ path: s.path, type: 'source', mediaType: 'application/octet-stream', bytes: s.file.size, sha256: s.sha256 });
 
   const scanPath = new Map(input.scans.map((s) => [s.sourceId, s.path]));
   const sessionFile = input.files.find((f) => f.type === 'session');
@@ -169,6 +160,22 @@ export async function buildReviewPackage(
     artifacts,
   };
   const json = new TextEncoder().encode(JSON.stringify(manifest, null, 2) + '\n');
+  if (json.byteLength > REVIEW_MANIFEST_MAX_BYTES) throw new Error('The review manifest exceeds 4 MiB. Select fewer findings or shorten their notes.');
+
+  // The scans can be several GB, so they are read after the manifest is known to fit.
+  const scanTotal = input.scans.reduce((n, s) => n + s.file.size, 0);
+  let read = 0;
+  for (const s of input.scans) {
+    const crc = await crcOfBlob(
+      s.file,
+      (n) => {
+        read += n;
+        opts.onProgress?.(scanTotal > 0 ? read / scanTotal : 1);
+      },
+      opts.signal,
+    );
+    entries.push({ name: s.path, size: s.file.size, crc: () => crc, parts: [s.file] });
+  }
   const manifestCrc = crc32(json);
   const total = entries.reduce((n, e) => n + e.size + 76 + 2 * e.name.length, json.length + 22);
   if (total > ZIP_MAX_TOTAL_BYTES) throw new Error('The package would be over 4 GiB. Leave the scans out and send them separately.');

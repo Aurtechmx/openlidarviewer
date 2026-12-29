@@ -163,6 +163,10 @@ export interface KmlExportInput {
   readonly withheldMeasurements?: string | null;
   /** Why annotations were left out, on the same ownership terms as measurements. */
   readonly withheldAnnotations?: string | null;
+  /** How many saved views were left out, and why. */
+  readonly withheldViews?: string | null;
+  /** Why the scan outline was left out. */
+  readonly withheldOutline?: string | null;
 }
 
 /**
@@ -855,6 +859,8 @@ export function buildKml(input: KmlExportInput, digests?: ExportDigests): string
     input.toLonLat.datumCaveat ?? '',
     input.withheldMeasurements ?? '',
     input.withheldAnnotations ?? '',
+    input.withheldViews ?? '',
+    input.withheldOutline ?? '',
     input.notSurveyGradeNote,
     ...(input.provenance ? [lightProvenanceLine(lightProvenance(input.provenance))] : []),
   ]);

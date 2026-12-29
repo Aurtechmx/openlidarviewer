@@ -12,6 +12,7 @@
  * surfaces. The imperial branch and the angle / grade formatters live here too.
  */
 
+import type { SheetTrueNorth, TrueNorthGap } from '../../export/sheetKit/trueNorth';
 import { DISPLAY_SIG_FIGS, formatVolumeNumber, reducedSampleClause, type UnitSystem, type VolumeRecord } from './types';
 import { noiseExcludedClause } from '../../terrain/ground/classificationFilter';
 import { equalAreaBaseClause, interpolatedSharePercent, outsideSharePercent } from './volumeSupportRules';
@@ -82,6 +83,23 @@ export const DATUM_CONFLICT_MEASURE_NOTICE =
   'vertical datum describes this scene. Height differences, grades and ' +
   'gain/loss are unaffected; absolute values are not elevations. Load the ' +
   'clouds one at a time to read true elevations.';
+
+/** Under the chart of a profile whose scan is not open: no open scan gives its heights an origin or a unit. */
+export const SCAN_NOT_OPEN_PROFILE_NOTICE =
+  'Local heights, not elevations: the scan this profile was measured on is ' +
+  'not open, or more than one open layer matches it, so its origin height and ' +
+  'its units are not known here.';
+
+/** On the sampling line of such a profile, which has no controls. */
+export const SCAN_NOT_OPEN_SAMPLER_NOTE =
+  'This profile cannot be sampled again: the scan it was measured on is not ' +
+  'open, or more than one open layer matches it.';
+
+/** Why the heights of a profile chart are local, or null when they are source elevations. */
+export function localHeightsNotice(s: { readonly scanNotOpen?: boolean; readonly profileDatumKnown?: boolean }): string | null {
+  if (s.scanNotOpen) return SCAN_NOT_OPEN_PROFILE_NOTICE;
+  return s.profileDatumKnown === false ? DATUM_CONFLICT_MEASURE_NOTICE : null;
+}
 
 const SQFT_PER_ACRE = 43_560;
 const FEET_PER_MILE = 5_280;
@@ -283,16 +301,28 @@ export function formatBearing(azimuthDeg: number): string {
  */
 export type BearingFrame = 'grid' | 'local' | 'none';
 
+/** Why no angle of true north is given, e.g. "true N unknown: outside the UTM zone". */
+const TRUE_NORTH_GAP: Readonly<Record<TrueNorthGap, string>> = {
+  unit: 'true N unknown: unit and EPSG code disagree',
+  zone: 'true N unknown: outside the UTM zone',
+};
+
 /**
- * Where true north lies from grid north, e.g. "true N 1.29° W of grid".
- * `convergenceDeg` is clockwise positive (east of grid north), as
- * `trueNorthFromGridDeg` returns it. Null without a finite angle.
+ * Where true north lies from grid north, e.g. "true N 1.29° W of grid", or why
+ * that is not known. `north` is the angle, clockwise positive (east of grid
+ * north), or the reason, as `trueNorthAt` returns them. Null without either.
  */
-export function formatTrueNorthFromGrid(convergenceDeg: number | null | undefined): string | null {
-  if (convergenceDeg == null || !Number.isFinite(convergenceDeg)) return null;
-  const deg = Math.abs(convergenceDeg).toFixed(2);
+export function formatTrueNorthFromGrid(north: number | TrueNorthGap | null | undefined): string | null {
+  if (typeof north === 'string') return TRUE_NORTH_GAP[north];
+  if (north == null || !Number.isFinite(north)) return null;
+  const deg = Math.abs(north).toFixed(2);
   if (deg === '0.00') return 'true N 0.00° from grid';
-  return `true N ${deg}° ${convergenceDeg > 0 ? 'E' : 'W'} of grid`;
+  return `true N ${deg}° ${north > 0 ? 'E' : 'W'} of grid`;
+}
+
+/** The same for a map's true north, in lines to set under its north arrow: a reason has a line of its own. */
+export function trueNorthLines(north: SheetTrueNorth | null | undefined): string[] {
+  return formatTrueNorthFromGrid(north?.gap ?? north?.convergenceDeg)?.split(/(?<=:) /) ?? [];
 }
 
 /**
@@ -310,16 +340,17 @@ export function trueBearingFromGrid(gridDeg: number, convergenceDeg: number): nu
  * A bearing with the reference it is measured from, e.g. "042° grid" or
  * "042° (local axes)". A grid bearing given the convergence at the segment
  * also gives the bearing from true north and where true north lies:
- * "042° grid · 043° true · true N 1.29° W of grid". Null when there is no
- * honest bearing to show (a vertical segment, or a geographic CRS).
+ * "042° grid · 043° true · true N 1.29° W of grid". Given the reason for no
+ * convergence it states that. Null when there is no honest bearing to show (a
+ * vertical segment, or a geographic CRS).
  */
-export function formatFramedBearing(azimuthDeg: number, frame: BearingFrame, convergenceDeg: number | null = null): string | null {
+export function formatFramedBearing(azimuthDeg: number, frame: BearingFrame, convergence: number | TrueNorthGap | null = null): string | null {
   if (frame === 'none' || !Number.isFinite(azimuthDeg)) return null;
   const b = formatBearing(azimuthDeg);
   if (frame !== 'grid') return `${b} (local axes)`;
-  const trueNorth = formatTrueNorthFromGrid(convergenceDeg);
-  if (!trueNorth || convergenceDeg == null) return `${b} grid`;
-  return `${b} grid · ${formatBearing(trueBearingFromGrid(azimuthDeg, convergenceDeg))} true · ${trueNorth}`;
+  const trueNorth = formatTrueNorthFromGrid(convergence);
+  if (!trueNorth) return `${b} grid`;
+  return `${b} grid · ${typeof convergence === 'number' ? `${formatBearing(trueBearingFromGrid(azimuthDeg, convergence))} true · ` : ''}${trueNorth}`;
 }
 
 /**

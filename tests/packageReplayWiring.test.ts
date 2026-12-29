@@ -63,7 +63,7 @@ function author(over: Partial<ReviewShell> = {}, reread: (signal?: AbortSignal) 
   const seen = { reads: 0, toasts: [] as string[], result: { dtm, execution: scene.execution, drawnArea: true } as unknown };
   recordAreaRun(dtm, scene.run, (signal) => { seen.reads++; return reread(signal); });
   const shell = {
-    viewer: sceneViewer(scene.cloud), stableIdFor: () => 'S1', sessionJson: async () => session(), heldComparison: () => null,
+    viewer: Object.assign(sceneViewer(scene.cloud), { getCloud: () => undefined }), stableIdFor: () => 'S1', sessionJson: async () => session(), heldComparison: () => null,
     measurementFigure: async () => [], report: async () => [], terrainResult: () => seen.result,
     toast: (t: string) => seen.toasts.push(t), setBusy: () => {}, ...over,
   } as unknown as ReviewShell;

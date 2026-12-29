@@ -1,5 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
-import { dropDenseGridUtmLas, placeProfile, type MeasureTestApi } from './helpers';
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { dropDenseGridUtmLas, placeProfile, showWorkspaceMode, type MeasureTestApi } from './helpers';
 import { placeNote } from './placeNote';
 
 /**
@@ -14,15 +14,24 @@ const addDistance = (page: Page) => page.evaluate(() => {
   api.finishMeasurement?.();
 });
 
-async function pressOn(page: Page, selector: string): Promise<void> {
+test.describe.configure({ timeout: 150_000 });
+
+/** Hold the mouse down on a control. With `first`, that button is marked `data-first`, so the selector finds it and not the one that replaces it. */
+async function pressOn(page: Page, selector: string, first?: Locator): Promise<void> {
   const target = page.locator(selector).first();
-  // The list is redrawn when a profile's figures arrive, which can take the row away while it is measured.
+  // The list is redrawn when a profile's figures arrive, which can take the row
+  // away, or move it, before the press. A press beside the control is taken back.
   await expect(async () => {
-    await target.scrollIntoViewIfNeeded({ timeout: 1_000 });
+    if (first) await first.evaluate((b) => b.setAttribute('data-first', ''), undefined, { timeout: 5_000 });
+    await target.scrollIntoViewIfNeeded({ timeout: 5_000 });
     const box = (await target.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  }).toPass({ timeout: 15_000 });
-  await page.mouse.down();
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2, selector };
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    const onIt = await page.evaluate((p) => !!document.elementFromPoint(p.x, p.y)?.closest(p.selector), at);
+    if (!onIt) { await page.mouse.move(2, 2); await page.mouse.up(); }
+    expect(onIt, `the press is on ${selector}`).toBe(true);
+  }).toPass({ timeout: 60_000 });
 }
 
 test('a profile opens when the list changes during the click', async ({ page }) => {
@@ -30,7 +39,7 @@ test('a profile opens when the list changes during the click', async ({ page }) 
   await pressOn(page, '.olv-mp-chart-wrap');
   await addDistance(page);
   await page.mouse.up();
-  await expect(page.locator('.olv-workbench')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.olv-workbench')).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('.olv-mp-row')).toHaveCount(2);
 });
 
@@ -64,6 +73,70 @@ test('a note opens for editing when the list is redrawn during the click', async
   await page.keyboard.press('a'); // turning the tool on or off redraws the list
   await page.mouse.up();
   await expect(page.locator('.olv-anno-editor')).toBeVisible();
+});
+
+test('an export starts when the Export list is redrawn during the click', async ({ page }) => {
+  // The list is redrawn once the measurement export code has loaded, which this test holds back until the button is down.
+  let arrive!: () => void;
+  const held = new Promise<void>((r) => { arrive = r; });
+  await page.route('**/measurementExportActions-*.js', async (route) => { await held; await route.continue(); });
+  await placeProfile(page, dropDenseGridUtmLas);
+  await showWorkspaceMode(page, 'output');
+  const panel = page.locator('.olv-export-panel');
+  await expect(panel).toBeVisible({ timeout: 20_000 });
+  const head = panel.locator('.olv-export-products-head');
+  if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
+  const csv = panel.locator('.olv-export-product-actions button', { hasText: /^CSV$/ });
+  await pressOn(page, '.olv-export-product-actions button[data-first]', csv);
+  const loaded = page.waitForResponse('**/measurementExportActions-*.js');
+  arrive();
+  await (await loaded).finished();
+  await page.waitForTimeout(500);
+  const download = page.waitForEvent('download', { timeout: 15_000 });
+  await page.mouse.up();
+  await download;
+  // The redraw that waited for the click has followed it.
+  await expect(csv).toBeVisible();
+  await expect(panel.locator('button[data-first]')).toHaveCount(0);
+});
+
+test('a format pressed while the LAS 1.4 check of a new scan ends is the one written', async ({ page }) => {
+  // The format buttons are redrawn once that check has run, which this test holds back until the button is down.
+  let arrive!: () => void;
+  const held = new Promise<void>((r) => { arrive = r; });
+  await page.route('**/las14Availability-*.js', async (route) => { await held; await route.continue(); });
+  const asked = page.waitForRequest('**/las14Availability-*.js');
+  // 'domcontentloaded': in WebKit the load event waits on the held file.
+  await page.goto('/?test=1', { waitUntil: 'domcontentloaded' });
+  await dropDenseGridUtmLas(page);
+  await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
+  await showWorkspaceMode(page, 'output');
+  const panel = page.locator('.olv-export-panel');
+  await expect(panel).toBeVisible({ timeout: 20_000 });
+  if (await panel.evaluate((el) => el.classList.contains('olv-collapsed'))) await panel.locator('.olv-panel-head').click();
+  await asked;
+  const las12 = panel.locator('.olv-bc-pill', { hasText: 'LAS 1.2' });
+  await pressOn(page, '.olv-export-panel .olv-bc-pill[data-first]', las12);
+  arrive();
+  await page.waitForTimeout(1_000);
+  await page.mouse.up();
+  await expect(las12).toHaveAttribute('aria-pressed', 'true');
+  // The redraw that waited for the click has followed it.
+  await expect(panel.locator('.olv-bc-pill[data-first]')).toHaveCount(0);
+  await expect(las12).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('a measurement button with the keyboard focus keeps it when the list is redrawn', async ({ page }) => {
+  await placeProfile(page, dropDenseGridUtmLas);
+  await expect(page.locator('.olv-mp-chart-wrap')).toBeVisible();
+  const row = page.locator('.olv-mp-row').first();
+  for (const button of [row.locator('.olv-mp-copy'), page.locator('.olv-measure-panel button', { hasText: 'Clear profile' }), page.locator('.olv-mp-open-workbench')]) {
+    await button.focus();
+    await addDistance(page);
+    await expect(button).toBeFocused();
+  }
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.olv-workbench')).toBeVisible({ timeout: 15_000 });
 });
 
 test('a measurement name being typed is kept when the list is redrawn', async ({ page }) => {

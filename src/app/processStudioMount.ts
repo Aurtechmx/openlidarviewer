@@ -54,6 +54,7 @@ import { truncationOf } from '../io/truncation';
 import { classCodesAutoTrustGround } from '../terrain/ground/groundTrust';
 import { producerClassesEditedInViewer } from '../export/fullResClassGuard';
 import { autoClassifyRefusal, fillUnclassifiedRefusal } from '../render/class/classifyOffer';
+import { classCountsOf, legendProvenance } from './classLegendRefresh';
 
 /** LAS standard classification code the panel keys building on. */
 const CLASS_BUILDING = 6;
@@ -70,7 +71,8 @@ export interface LiveScanAccessors {
    * 3D Tiles tileset states no total (its per-tile figures are decode-admission
    * estimates, so summing them would report a measurement that does not exist),
    * and reading that absence as "no scan" hid a scan that is drawn, pickable
-   * and measurable from the capability model.
+   * and measurable from the capability model. False while a loaded scan is
+   * active beside the stream: that scan is the one described.
    */
   hasStreamingSource(): boolean;
   /**
@@ -692,24 +694,36 @@ function companionSignals(shell: ProcessStudioShell): readonly RawScanSignals[] 
 
 /**
  * Create the Process Studio and its tool preflight from the live shell — the
- * one call the composition root makes.
+ * one call the composition root makes. It describes the scan of the CRS
+ * service, which terrain runs and class actions read too: the active loaded
+ * scan while one is open, else the stream.
  */
 export function createProcessStudioFromShell(shell: ProcessStudioShell): MountedProcessStudio {
+  // A stream open beside the scan has the class legend, so the scan's classes
+  // are read from the scan itself.
+  const legend = (): ProcessStudioShell['classLegend'] => {
+    const cloud = shell.getViewer().streamingCloud ? shell.getActiveCloud() : null;
+    return cloud ? {
+      presentCodes: () => [...classCountsOf(cloud.classification ?? []).keys()].sort((a, b) => a - b),
+      classificationIsDerived: () => cloud.classificationProvenance === 'derived',
+      classesProvenance: () => legendProvenance(cloud) ?? 'source',
+    } : shell.classLegend;
+  };
   const accessors: LiveScanAccessors = {
-    hasStreamingSource: () => shell.getViewer().streamingCloud != null,
+    hasStreamingSource: () => !shell.getActiveCloud() && shell.getViewer().streamingCloud != null,
     getStreamingPointCount: () => shell.getViewer().streamingCloud?.sourcePointCount ?? null,
     getActivePointCount: () => shell.getActiveCloud()?.pointCount ?? null,
     getActiveLoadStride: () => shell.getActiveCloud()?.loadStride ?? null,
     // Resolved CRS (override applied), not raw metadata — Studio agrees with the Inspector (C7).
     getResolvedCrs: () => shell.crsService.current(),
-    getPresentClassCodes: () => shell.classLegend.presentCodes(),
+    getPresentClassCodes: () => legend().presentCodes(),
     getStreamingHasClassChannel: () => shell.getViewer().streamingCloud?.availableColorModes?.().includes('classification'),
-    getClassificationDerived: () => shell.classLegend.classificationIsDerived(),
+    getClassificationDerived: () => legend().classificationIsDerived(),
     getClassificationCleared: () => shell.getActiveCloud()?.classificationProvenance === 'cleared',
     getClassificationOriginUnknown: () => shell.getActiveCloud()?.classificationProvenance === 'source' && shell.getActiveCloud()?.classMark?.originUnknown === true,
     getClassificationHandEdited: () => producerClassesEditedInViewer(shell.getActiveCloud()),
     getClassificationFilled: () => {
-      const p = shell.classLegend.classesProvenance?.();
+      const p = legend().classesProvenance?.();
       return p === 'filled' || p === 'filledEdited' ? p : null;
     },
     // The class actions' own gates on the cloud they would run on, so a step

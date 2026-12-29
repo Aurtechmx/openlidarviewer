@@ -10,13 +10,14 @@ import { buildMapSheetPdf, type MapSheetInput } from '../src/render/measure/mapS
 import { buildContourSheetPdf, measurementLetter } from '../src/render/measure/mapSheetStyled';
 import { annotationsOptionState, measurementsOptionState } from '../src/render/measure/mapSheetExportOptions';
 import { supportWord, type SheetMeasurement } from '../src/export/sheetKit/sheetMeasurement';
-import type { OwnershipView } from '../src/app/measurementOwnership';
-import { sheetAnnotations, sheetMeasurements } from '../src/app/sheetMeasurements';
+import { ownershipOf, type OwnershipView } from '../src/app/measurementOwnership';
+import { resultWorkViews, sheetAnnotations, sheetMeasurements } from '../src/app/sheetMeasurements';
 import { measurementsToCsv, measurementsToGeoJSON, type MeasurementExportContext } from '../src/export/measurementExport';
 import type { Measurement, Vec3 } from '../src/render/measure/types';
 import type { ContourFeatureModel } from '../src/terrain/contour/contourFeatureModel';
 import type { Annotation } from '../src/render/annotate/types';
 import { IDENTITY_LONLAT } from './helpers/geoJsonLonLat';
+import { setStreamRecord } from '../src/io/previewRecord';
 
 const loadFont = async (n: string): Promise<Uint8Array> => new Uint8Array(await readFile(join(process.cwd(), 'src', 'export', 'sheetKit', 'fonts', n)));
 
@@ -188,6 +189,32 @@ describe('sheetMeasurements', () => {
     expect(sheetAnnotations(viewer([], notes), both).map((a) => a.id)).toEqual(['A1', 'A2']);
     expect(annotationsOptionState(sheetAnnotations(viewer([], [notes[0]!]), both).length).disabled).toBe(true);
     expect(sheetAnnotations(viewer([], [note('free')]), L1)).toHaveLength(1);
+  });
+
+  it('offers the work on the scans a terrain run read when it left the active scan out', async () => {
+    const work = [m('on A', 'A', ['A']), m('on B', 'A', ['B']), m('on C', 'A', ['C']), m('on the stream', 'A', ['S'])];
+    const notes = [{ ...ANN[0]!, id: 'note on B', owner: { layerId: 'B', frame: 'project' } } as Annotation];
+    const stream = { id: 'stream-1', name: 'S.las' };
+    setStreamRecord(stream, { layerId: 'S', sourceName: 'S.las' } as never);
+    const scene = { ...(viewer(work, notes) as object), clouds: () => ['a', 'b', 'c'], getCloud: (id: string) => ({ name: `${id}.las` }), streamingCloud: stream } as never;
+    const stableIdFor = (id: string): string => id.toUpperCase();
+    // The result is bound to a. In turn, the run read a and b, read b and c while a was hidden, read only the stream, and did not record what it read.
+    for (const [sources, on] of [[['a', 'b'], ['on A']], [['b', 'c'], ['on A', 'on B', 'on C']], [[], ['on A', 'on the stream']], [null, ['on A']]] as const) {
+      const views = resultWorkViews(scene, stableIdFor, { scanId: 'a', sources });
+      expect(views.flatMap((v) => sheetMeasurements(scene, v)).map((x) => x.name), String(sources)).toEqual(on);
+      expect(work.filter((x) => views.some((v) => ownershipOf(x, v).kind === 'own')).map((x) => x.name), String(sources)).toEqual(on);
+      expect(views.flatMap((v) => sheetAnnotations(scene, v)).map((x) => x.id), String(sources)).toEqual((on as readonly string[]).includes('on B') ? ['note on B'] : []);
+    }
+    // A streamed scan alone: its own id is the scan of the result.
+    expect(resultWorkViews({ clouds: () => [], getCloud: () => undefined, streamingCloud: stream } as never, stableIdFor, { scanId: 'stream-1', sources: [] }).map((v) => v.activeViewerId)).toEqual(['stream-1']);
+    // The sheet and the terrain under a profile ask with the scans of the held result.
+    const main = await readFile(join(process.cwd(), 'src', 'main.ts'), 'utf8');
+    const views = 'resultWorkViews(viewer, runtime.layerIdentity.stableIdFor, ';
+    for (const line of [
+      `getAnnotations: (scanId) => ${views}analysePanel?.resultRef() ?? { scanId, sources: null }).flatMap((v) => sheetAnnotations(viewer, v))`,
+      `getSheetMeasurements: (scanId) => ${views}analysePanel?.resultRef() ?? { scanId, sources: null }).flatMap((v) => sheetMeasurements(viewer, v))`,
+      `!!r.scanId && ${views}r).some((v) => ownershipOf(m, v).kind === 'own')`,
+    ]) expect(main).toContain(line);
   });
 });
 

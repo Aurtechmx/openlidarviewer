@@ -8,7 +8,7 @@ import { writeLas14 } from '../src/convert/writeLas';
 import type { GlobalPoints } from '../src/convert/globalPoints';
 import { parseLasHeader } from '../src/io/lasHeader';
 import { olvDeclarationLine, type OlvClassOrigin } from '../src/io/olvDeclaration';
-import { MAX_DECLARATION_BLOCK_BYTES, readStreamedClassOrigin } from '../src/io/streamedClassOrigin';
+import { MAX_DECLARATION_BLOCK_BYTES, readStreamedDeclaration } from '../src/io/streamedClassOrigin';
 
 const METHOD = 'olv.class.derived-heuristic@3';
 
@@ -39,7 +39,9 @@ function olvLas(origin: OlvClassOrigin | null, n = 8, pad = 0): ArrayBuffer {
 
 const reader = (buffer: ArrayBuffer) => vi.fn(async (offset: number, length: number) => buffer.slice(offset, offset + length));
 
-describe('readStreamedClassOrigin', () => {
+const readStreamedClassOrigin = async (...args: Parameters<typeof readStreamedDeclaration>) => (await readStreamedDeclaration(...args)).classOrigin;
+
+describe('the class origin of a streamed file', () => {
   for (const k of KINDS) {
     it(`reads codes ${k.name} as a whole-file load reads them`, async () => {
       const file = olvLas(k.origin);
@@ -84,3 +86,20 @@ describe('readStreamedClassOrigin', () => {
   });
 });
 
+describe('the intensity of a streamed file', () => {
+  it('is normalised when the declaration says so, read with the class origin in one read of the block', async () => {
+    const line = olvDeclarationLine({ classOrigin: { state: 'cleared' }, intensityNormalised: true })!;
+    const bytes = writeLas14(points(8), { provenance: ['x'.repeat(20_000), line] });
+    const file = bytes.slice().buffer as ArrayBuffer;
+    const read = reader(file);
+    expect(await readStreamedDeclaration(read, file.byteLength, file.slice(0, 16_384))).toEqual({ classOrigin: { state: 'cleared' }, intensityNormalised: true });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not said to be normalised without a declaration, or when the block is not read', async () => {
+    const file = olvLas(null);
+    expect((await readStreamedDeclaration(reader(file), file.byteLength)).intensityNormalised).toBe(false);
+    const failing = vi.fn(async (): Promise<ArrayBuffer> => { throw new Error('read failed'); });
+    expect(await readStreamedDeclaration(failing, file.byteLength)).toEqual({ classOrigin: undefined, intensityNormalised: false });
+  });
+});

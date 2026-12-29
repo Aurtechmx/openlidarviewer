@@ -15,6 +15,7 @@ import { mergeDetails, STRICT_LOSS_OPT_IN, type LossBasis } from '../convert/los
 import { LOSS_COUNT_NOTE, LOSS_REPORT_FILENAME, LOSS_REPORT_OPT_IN } from '../convert/lossReport';
 import { countText, lossLabel, LOSS_KIND_WORD, LOSS_NOT_ASSESSED, remedyText } from '../convert/lossText';
 import { el, optIn, politeStatus } from './dom';
+import { createPressGuard } from './pressGuard';
 
 /** The block's title. */
 export const LOSS_SECTION_TITLE = 'Information loss (preview)';
@@ -126,8 +127,14 @@ export class LossPreflight {
   private _strict = false;
   private _save = false;
   private _shown = '';
+  /** The lists on screen, each with the state it was drawn in. */
+  private _drawn: { readonly name: string; readonly box: HTMLElement; readonly open: boolean }[] = [];
+  /** Lists opened or closed by hand, by file name. */
+  private readonly _chosen = new Map<string, boolean>();
   private readonly _boxes: readonly HTMLInputElement[];
   private readonly _lists = el('div', { className: 'olv-loss-lists' });
+  /** A tile or a file header can bring new lists while a list's header is pressed. */
+  private readonly _press = createPressGuard(this._lists);
   private readonly _check: HTMLButtonElement;
   private readonly _reason = el('span', { className: 'olv-loss-reason olv-export-fullres-hint' });
   private readonly _status = politeStatus(el('p', { className: 'olv-loss-status' }));
@@ -155,12 +162,22 @@ export class LossPreflight {
   /** Save the companion list beside the output. */
   get save(): boolean { return this._save; }
 
-  /** Draw the lists; the same lists again redraw nothing, so an opened one stays open. */
+  /** Draw the lists; the same lists again redraw nothing. One opened or closed by hand stays so. */
   show(lists: readonly LossFileList[]): void {
     const key = JSON.stringify(lists);
     if (key === this._shown) return;
     this._shown = key;
-    this._lists.replaceChildren(...lists.map((l) => lossFileList(l, lists.length === 1)));
+    this._press.run(() => this._draw(lists));
+  }
+
+  private _draw(lists: readonly LossFileList[]): void {
+    for (const d of this._drawn) if ((d.box.getAttribute('open') !== null) !== d.open) this._chosen.set(d.name, !d.open);
+    const drawn = lists.map((l) => {
+      const open = this._chosen.get(l.name) ?? lists.length === 1;
+      return { name: l.name, box: lossFileList(l, open), open: open && l.problem === undefined };
+    });
+    this._drawn = drawn;
+    this._lists.replaceChildren(...drawn.map((d) => d.box));
   }
 
   /** Lock the block during a run, or give the reason the check cannot start. */

@@ -76,6 +76,19 @@ describe('exported footprint coordinates are WGS 84 lon/lat', () => {
     expect(lat).toBeLessThan(36);
   });
 
+  it('gives the centre in the middle of the ring', () => {
+    const toLonLat = makeLocalToLonLat(
+      { kind: 'projected', epsg: 32633, name: 'WGS 84 / UTM zone 33N' } as never,
+      [523000, 3642000, 0],
+    )!;
+    const gj = acceptedFootprintGeoJson([localSquare('a')], review, 'EPSG:32633', toLonLat)!;
+    const [a, , c] = (gj.features[0].geometry as { coordinates: number[][][] }).coordinates[0];
+    const { centroidX, centroidY } = gj.features[0].properties as { centroidX: number; centroidY: number };
+    // Eight decimals of a degree are a millimetre.
+    expect(centroidX).toBeCloseTo((a[0] + c[0]) / 2, 8);
+    expect(centroidY).toBeCloseTo((a[1] + c[1]) / 2, 8);
+  });
+
   it('carries no `crs` member, which RFC 7946 removed', () => {
     const toLonLat = makeLocalToLonLat(
       { kind: 'projected', epsg: 32633, name: 'UTM 33N' } as never, [523000, 3642000, 0],

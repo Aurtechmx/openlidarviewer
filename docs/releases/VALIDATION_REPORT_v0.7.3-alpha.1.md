@@ -1,8 +1,8 @@
 # Validation report: OpenLiDARViewer v0.7.3-alpha.1
 
 **This is a development cut on the way to v0.7.3.** It has no tag, no DOI
-and no publication date. It starts as a copy of the v0.7.2 document and
-carries the live figures of the tree; the published record of v0.7.2 is
+and no publication date. Its figures follow the current source; the
+published record of v0.7.2 is
 [VALIDATION_REPORT_v0.7.2.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/VALIDATION_REPORT_v0.7.2.md) and does not change.
 
 ## Baseline
@@ -65,8 +65,10 @@ New in this build:
   supplied, not a survey accuracy class.
 - Review packages check each file against its recorded SHA-256, an included scan
   when it is opened, and open a scan recorded with a
-  SHA-256 only after it matches the package. A scan recorded without one opens
-  unchecked, and the panel says so. Changed, missing and unreadable
+  SHA-256 only after it matches the package. A copy of a scan recorded without
+  one opens unchecked, and the panel says so. A remote scan is checked by the
+  fingerprint of its head and root page and by its ETag, when the package holds
+  them. Changed, missing and unreadable
   files are covered by unit tests, including a round trip from creating a
   package to reopening it.
 
@@ -123,11 +125,11 @@ figures are in [cross-implementation.md](../validation/cross-implementation.md).
   result.
 - Review packages, attachments, the image layer and the comparison section are
   covered by unit tests. Browser tests cover a package created and opened in a
-  fresh page, over plain HTTP as well, its saved views and clip box, checkpoint
-  results and terrain replay in a package, and GeoTIFF images dropped on a scan,
-  drawn in windows and opened from a web address. Attachments and the comparison
-  section have no browser test, and the comparison section was not exercised on
-  a real survey from two dates.
+  fresh page, over plain HTTP as well, its saved views and clip box, an
+  attachment of a finding, checkpoint results and terrain replay in a package,
+  and GeoTIFF images dropped on a scan, drawn in windows and opened from a web
+  address. The comparison section has no browser test and was not exercised on a
+  real survey from two dates.
 - Read from the file was checked on one large scan, a USGS COPC tile of
   18.8 million points: the 163,801 returns of a 565 m profile match a separate
   count of the whole file with laspy. It was not tried on a scan from a remote
@@ -142,8 +144,9 @@ figures are in [cross-implementation.md](../validation/cross-implementation.md).
 - Registration has no user-facing tool and is not validated.
 - Analyses on a sampled or partly resident source were not validated against the
   full file.
-- On Windows, CI runs the type check, lints, a third of the unit tests and a
-  startup test in Chromium, not the full browser suite. Physical phones and
+- On Windows, CI runs the type check, lints, a third of the largest unit test
+  group (about a fifth of the unit test files) and a startup test in Chromium,
+  not the full browser suite. Physical phones and
   tablets were not part of this build's checks. Speed and memory figures come
   from one machine and do not apply to other hardware.
 

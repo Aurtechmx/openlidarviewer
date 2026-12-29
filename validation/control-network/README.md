@@ -18,8 +18,8 @@ multi-layer mount cannot place them). The targets are the bridge:
 
 - `src/geo/tiePointRegister.ts`: `registerTiePoints(src, dst)`, a from-scratch
   rigid (rotation + translation, no scale) solver by Horn's quaternion method.
-  It is the least-squares optimum for any number of correspondences ≥ 3 and can
-  never return a reflection.
+  It is the least-squares optimum for any number of correspondences ≥ 3, half
+  turns included, and can never return a reflection.
 - `tests/tiePointRegister.test.ts`: committed unit test: recovers a known
   transform to sub-micron on 10 m-scale points, refuses a reflection, reports a
   residual at the injected noise level. No external data; runs in CI.

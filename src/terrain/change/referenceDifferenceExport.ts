@@ -9,7 +9,7 @@
  *
  * Pure: no DOM, no I/O.
  */
-import { epsgUnitConflict } from '../../convert/epsgUnitConflict';
+import { definitionConflict } from '../../convert/epsgUnitConflict';
 import { buildZip } from '../../convert/zipStore';
 import { describeVerticalReference } from '../../geo/frameCompatibility';
 import type { SpatialContext } from '../../geo/SpatialContext';
@@ -43,7 +43,7 @@ export interface ReferenceDifferenceExport {
 
 /** What places the raster, or why nothing can. */
 function placement({ context: c, crsWkt }: ReferenceDifferenceExport['terrain']): { readonly epsg: number | null; readonly prj: string | null; readonly refusal: string | null } {
-  const conflict = epsgUnitConflict(c.epsg ?? null, { unit: c.linearUnit });
+  const conflict = definitionConflict(c.epsg ?? null, { unit: c.linearUnit, geographic: c.isGeographic });
   const epsg = conflict === null && isGeoTiffEpsgCode(c.epsg) ? c.epsg : null;
   const prj = rasterHorizontalWkt(crsWkt?.trim() || (conflict === null ? wktForEpsg(c.epsg) : null));
   const refusal = epsg === null && prj === null ? `No definition can be written for ${c.crsName}, so the raster could not be placed.${conflict ? ` ${conflict}` : ''}` : null;

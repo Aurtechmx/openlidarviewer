@@ -41,6 +41,7 @@ import {
   verifiedEntry,
   upsertEntry,
   touchEntry,
+  outdatedStoreNames,
   removeByStoreName,
   selectEvictions,
   cacheGeneration,
@@ -76,12 +77,14 @@ import { LocalFileRangeSource } from '../io/range/LocalFileRangeSource';
 import type { RangeSource } from '../io/range/RangeSource';
 import { LoadError } from '../io/loadErrors';
 import { resolveLasCrsFromRange, type CrsInfo } from '../io/crs';
-import { readStreamedClassOrigin, readStreamedStatedSteps } from '../io/streamedClassOrigin';
+import { readStreamedDeclaration, readStreamedStatedSteps, type StreamedDeclaration } from '../io/streamedClassOrigin';
 import type { StatedStep } from '../io/statedSourceStep';
-import type { OlvClassOrigin } from '../io/olvDeclaration';
 import { LoadCancelledError } from '../io/loadFile';
-import { askEditsSince, askHeavyReplace, settleHeavyReplace, type HeavyReplacePlan, streamFrameNotice } from './heavyReplace';
+import { askEditsSince, askHeavyReplace, settleHeavyReplace, type HeavyReplacePlan } from './heavyReplace';
 import { followPreviewWork, recordStream, type HeldPreviewWork, type PreviewWork, type StreamFile } from './previewWork';
+import { whileSceneWhole } from './sceneWhole';
+import { ownOriginNotice } from './streamBesideText';
+import { PREVIEW_RECORD } from '../io/previewRecord';
 import type {
   HeavyLasBridgeDeps,
   HeavyLasBridgeEnv,
@@ -99,6 +102,9 @@ const BUILD_MEMORY_BUDGET_BYTES = 128 * 1024 * 1024;
  * A live store (one another tab holds open) is never evicted, whatever its age.
  */
 export const OOC_CACHE_BUDGET_BYTES = 2 * 1024 ** 3;
+
+/** How long an open waits for the removal of outdated stores. The removal goes on after it. */
+const OUTDATED_WAIT_MS = 5_000;
 
 /**
  * Fingerprint the file before any decode, so a persisted index can be looked up
@@ -220,7 +226,7 @@ async function reopenFromCache(
   storeName: string,
   file: File,
   crs: CrsInfo | null,
-  classOrigin: OlvClassOrigin | null | undefined,
+  declared: StreamedDeclaration,
   statedSteps: readonly StatedStep[],
 ): Promise<{ source: OlvTileSource; decoder: TileChunkDecoder } | null> {
   // RESIDENCY IS TAKEN FIRST, before the directory is even looked up. Taken
@@ -265,7 +271,7 @@ async function reopenFromCache(
     id: `ooc-${storeName}`,
     name: file.name,
     crs,
-    classOrigin,
+    ...declared,
     statedSteps,
     store: reader,
     tiles: tileBytesReader(spill),
@@ -296,7 +302,7 @@ async function tryReopen(
   signal: AbortSignal,
   locks: ReturnType<typeof resolveLockManager>,
   crs: CrsInfo | null,
-  classOrigin: OlvClassOrigin | null | undefined,
+  declared: StreamedDeclaration,
   statedSteps: readonly StatedStep[],
   replace: HeavyReplacePlan,
   streamFile: Omit<StreamFile, 'contentFingerprint'>,
@@ -307,7 +313,7 @@ async function tryReopen(
   // windows) is not returned, so a stale source can never receive a hit.
   const entry = verifiedEntry(map, generation, sourceContentSha256);
   if (!entry) return null;
-  const opened = await reopenFromCache(root, entry.storeName, file, crs, classOrigin, statedSteps);
+  const opened = await reopenFromCache(root, entry.storeName, file, crs, declared, statedSteps);
   if (!opened) {
     // The map named a store that is no longer usable; drop the stale entry so a
     // later open does not keep chasing it, then build fresh.
@@ -327,7 +333,39 @@ async function tryReopen(
   await mutateCacheMap(locks, root, (current) =>
     touchEntry(current, sourceContentSha256, generation, Date.now()),
   ).catch(() => {});
+  // An outdated store that another tab read when this one was built.
+  void removeOutdatedStores(root, generation, locks, signal).catch(() => {});
   return { status: 'attached', source: opened.source, decoder: opened.decoder };
+}
+
+/**
+ * Remove the stores of another version of the index format, so their space
+ * counts as free when the storage for this build is checked. A store another
+ * tab reads stays, and so does every store where the browser has no Web Locks.
+ * Best effort: a failure leaves the store for a later open. Returns at once on
+ * a cancel, and after {@link OUTDATED_WAIT_MS} while another tab holds the map.
+ */
+async function removeOutdatedStores(
+  root: OpfsDirHandle,
+  generation: string,
+  locks: ReturnType<typeof resolveLockManager>,
+  signal: AbortSignal,
+): Promise<void> {
+  if (!locks || outdatedStoreNames(await readCacheMap(root), generation).length === 0) return;
+  const removed = mutateCacheMap(locks, root, async (current) => {
+    let map = current;
+    for (const name of outdatedStoreNames(current, generation)) {
+      if (await removeStoreIfIdle(locks, name, (n) => removeOpfsStore(root, n))) map = removeByStoreName(map, name);
+    }
+    return map;
+  }).catch(() => {});
+  if (signal.aborted) return;
+  await new Promise<void>((done) => {
+    const limit = setTimeout(done, OUTDATED_WAIT_MS);
+    const end = (): void => { clearTimeout(limit); done(); };
+    signal.addEventListener('abort', end, { once: true });
+    void removed.then(end);
+  });
 }
 
 /**
@@ -406,7 +444,7 @@ async function recordAndEvict(
  */
 function openSampleInstead(name: string, verdict: StoragePreflightVerdict | null, replace?: HeavyReplacePlan, ranOut = false, previewWork: HeldPreviewWork | null = null): HeavyOpenResult {
   const notice = (shown: number, declared: number | null, decoded?: number): string => storageSampleNotice(verdict, name, shown, declared, ranOut, decoded);
-  return replace ? { status: 'sample', verdict, replaced: replace.outcome, notice, previewWork } : { status: 'sample', verdict, notice };
+  return replace ? { status: 'sample', verdict, replaced: replace.decision, notice, previewWork } : { status: 'sample', verdict, notice };
 }
 
 /** Whether a build fault is the browser refusing storage. */
@@ -489,9 +527,10 @@ export async function executeHeavyLasBuild(
     (offset, length) => crsRange.readRange(offset, length, signal),
     facts.fileBytes,
   );
-  // Nor does it keep the declaration of how the class codes arose: read from
-  // the file's header and VLR block (`io/streamedClassOrigin.ts`).
-  const classOrigin = await readStreamedClassOrigin((offset, length) => crsRange.readRange(offset, length, signal), facts.fileBytes);
+  // Nor does it keep the declaration of how the class codes arose and of a
+  // normalised intensity: read from the file's header and VLR block
+  // (`io/streamedClassOrigin.ts`).
+  const declared = await readStreamedDeclaration((offset, length) => crsRange.readRange(offset, length, signal), facts.fileBytes);
   // The step of its source's coordinates that such a file states is read there too.
   const statedSteps = await readStreamedStatedSteps((offset, length) => crsRange.readRange(offset, length, signal), facts.fileBytes);
   if (signal.aborted) return { status: 'cancelled' };
@@ -514,7 +553,7 @@ export async function executeHeavyLasBuild(
   let digestMemo: string | null | undefined;
   const sourceDigest = async (): Promise<string | null> => {
     if (digestMemo === undefined) {
-      digestMemo = await digestSource(file, facts.fileBytes, signal);
+      digestMemo = await whileSceneWhole(() => digestSource(file, facts.fileBytes, signal));
     }
     return digestMemo;
   };
@@ -527,7 +566,7 @@ export async function executeHeavyLasBuild(
       const digest = await sourceDigest();
       if (signal.aborted) return { status: 'cancelled' };
       if (digest) {
-        const reopened = await tryReopen(root, generation, digest, file, deps, signal, resolveLockManager(), crs, classOrigin, statedSteps, replace, streamFile);
+        const reopened = await tryReopen(root, generation, digest, file, deps, signal, resolveLockManager(), crs, declared, statedSteps, replace, streamFile);
         if (reopened) return reopened;
       }
     }
@@ -547,6 +586,9 @@ export async function executeHeavyLasBuild(
       await sweepPromotedOrphans(root, { referenced, live, locks: resolveLockManager(), debug: deps.debug });
     })().catch(() => {});
   }
+
+  await removeOutdatedStores(root, generation, resolveLockManager(), signal);
+  if (signal.aborted) return { status: 'cancelled' };
 
   // The disk guard. Sized from the declared point count and the record schema,
   // it refuses BEFORE any byte is written when the tile cache would not fit, or
@@ -585,14 +627,16 @@ export async function executeHeavyLasBuild(
     await deps.viewerReady;
     const sample = deps.getViewer().hasStreamingCloud
       ? null
-      : await buildPreviewSample(openRange(file), facts, { signal });
+      : await whileSceneWhole(() => buildPreviewSample(openRange(file), facts, { signal }));
     if (sample && !signal.aborted) {
       const contentFingerprint = (await deps.sourceDigest?.catch(() => null)) ?? null;
       const previewSource = new PreviewCloudSource({
-        id: `preview-${storeName}`,
+        id: `${PREVIEW_RECORD}${storeName}`,
         name: file.name,
         crs,
         statedSteps,
+        intensityNormalised: declared.intensityNormalised,
+        intensityInSourceField: declared.intensityInSourceField,
         declaredPointCount: facts.declaredPointCount,
         sourceDigest: contentFingerprint,
         sample,
@@ -608,10 +652,10 @@ export async function executeHeavyLasBuild(
       previewWork = followPreviewWork(previewSource, recordStream(previewSource, { ...streamFile, contentFingerprint }), deps);
       await attachStreamingScan(previewSource, previewDecoder, deps, signal);
       previewAttached = true;
+      sayOwnOrigin(file.name, deps);
       deps.streamOpened?.();
-      // The CRS is the file's declaration, not a result of the sample. Beside
-      // static layers the CRS shown stays the active layer's until the commit.
-      if (deps.getViewer().clouds().length === 0) publishStreamingCrs(previewSource, deps.streaming);
+      // The CRS is the file's declaration, not a result of the sample.
+      publishStreamingCrs(previewSource, deps.streaming);
       deps.setPhase(PREVIEW_PHASE_LABEL);
     }
   } catch (err) {
@@ -630,14 +674,14 @@ export async function executeHeavyLasBuild(
     const phaseFor = (phase: LocalOocPhase): string =>
       previewAttached ? PREVIEW_PHASE_LABEL : PHASE_LABELS[phase];
     deps.setPhase(phaseFor('indexing'));
-    const built = await runIndex({
+    const built = await whileSceneWhole(() => runIndex({
       file,
       storeName,
       kind: facts.format,
       memoryBudgetBytes: BUILD_MEMORY_BUDGET_BYTES,
       onPhase: (phase) => deps.setPhase(phaseFor(phase)),
       signal,
-    });
+    }));
     building = false;
     // The worker has already PROMOTED the store by the time it resolves, so an
     // abort here is not free: the promoted store is on disk and nothing owns it
@@ -667,7 +711,7 @@ export async function executeHeavyLasBuild(
       id: `ooc-${built.storeName}`,
       name: file.name,
       crs,
-      classOrigin,
+      ...declared,
       statedSteps,
       store: reader,
       tiles: tileBytesReader(spill),
@@ -776,6 +820,16 @@ function teardownPreview(previewAttached: boolean, work: PreviewWork | null, dep
 }
 
 /**
+ * Beside loaded scans, say where the streamed scan `name` is drawn. Call it
+ * before anything is said about kept work: a later message takes the place of
+ * this one.
+ */
+function sayOwnOrigin(name: string, deps: HeavyLasBridgeDeps): void {
+  const notice = ownOriginNotice(deps.getViewer(), name);
+  if (notice) deps.streaming.showToast(notice);
+}
+
+/**
  * Attach a built tile source through the shared streaming path, then reveal the
  * scan chrome COPC, EPT and 3D Tiles all reveal (PR #648's helper), so an
  * out-of-core scan opens with the same dock, nav bar and inspector a streamed
@@ -791,29 +845,32 @@ async function attachHeavyStream(
   preview: PreviewWork | null = null,
 ): Promise<void> {
   await askEditsSince(deps, source.name, signal);
+  // The stream the question was about can have been closed since, with its work.
+  // What is in the scene then was not placed on it.
+  const plan = preview || deps.getViewer().hasStreamingCloud !== true ? { ...replace, replacingStream: false } : replace;
   await attachStreamingScan(source, decoder, deps, signal);
+  // After a confirmed Replace, the message that the replaced work is kept stays on screen.
+  if (!preview && !(plan.replacingStream && plan.outcome === 'replace')) sayOwnOrigin(source.name, deps);
   // Work placed on the stream beside a static layer names its record from here.
   recordStream(source, { ...streamFile, contentFingerprint: null });
   // The attach has committed: drop the previous stream's state, as the COPC,
   // EPT and 3D Tiles opens do. Static layers stay open on this path. Only now
   // is the replaced work cleared or stamped as the retired scan's.
   deps.streaming.resetStreamState();
-  const claim = (): void => settleHeavyReplace(deps, replace);
-  const placeAgain = preview ? preview.settle(source.renderOrigin, claim) : claim();
+  // Only one message is on screen at a time, so everything the commit reports goes into one.
+  const said: string[] = [];
+  const claim = (): void => { const text = settleHeavyReplace(deps, plan); if (text) said.push(text); };
+  const placeAgain = preview ? preview.settle(source.renderOrigin, claim, (text) => said.push(text)) : claim();
   // Already settled: the open started it from the file's head and tail.
   source.sourceDigest = (await deps.sourceDigest?.catch(() => null)) ?? null;
   recordStream(source, { ...streamFile, contentFingerprint: source.sourceDigest });
-  // Beside static layers the reveal publishes the stream's CRS while a static
-  // layer stays the active scan, so that layer's measurements read in the
-  // stream's frame. Until the frames are kept apart, say so when they differ.
-  const before = replace.staticCount > 0 ? (deps.streaming.resolvedCrs?.() ?? null) : null;
   revealHeavyStreamingSurfaces(source, deps.streaming);
   placeAgain?.();
   deps.streamOpened?.();
-  if (replace.staticCount > 0) {
-    const notice = streamFrameNotice(before, deps.streaming.resolvedCrs?.() ?? null);
-    if (notice) deps.streaming.showToast(notice);
-  }
+  // Take out a clip box left from the replaced stream. The new stream has its full record here, so a box held for its file is already back.
+  const box = deps.streaming.releaseClip?.();
+  if (box) said.push(box);
+  if (said.length > 0) deps.streaming.showToast(said.join(' '));
 }
 
 /**
@@ -895,7 +952,10 @@ function revealHeavyStreamingSurfaces(source: OlvTileSource, s: OpenStreamingDep
   s.streamingPanel.setColorModes([...source.availableColorModes()], source.defaultColorMode());
   s.streamingPanel.setQuality(s.getStreamingQuality());
   s.streamingPanel.setPhase('Streaming coarse geometry…');
+  // The class mask is one for the whole scene: beside loaded scans a hidden class stays hidden.
+  const hidden = viewer.clouds().length > 0 ? s.classLegendPanel.getVisibility().hiddenCodes() : [];
   resetClassificationUi(s);
+  if (hidden.length > 0) s.classLegendPanel.applyFilter(hidden);
   enterStreamingInspectorMode(s, viewer.availableImageExportModes());
 
   publishStreamingDetail(s.inspector, source, s.debug);
@@ -906,6 +966,8 @@ function revealHeavyStreamingSurfaces(source: OlvTileSource, s: OpenStreamingDep
     maxDepth: () => source.maxDepth(),
     octree: { nodes: () => source.octree.nodes() },
     crs: () => source.crs(),
+    sourceFloat32: source.sourceFloat32,
+    loadWarnings: source.loadWarnings,
   };
   s.setLastStreamingReportCloud(reportCloud);
   try {
@@ -920,7 +982,7 @@ function revealHeavyStreamingSurfaces(source: OlvTileSource, s: OpenStreamingDep
   s.revealAnalysePanel(source.name, false);
   s.streamingPanel.show();
 
-  // Saved views are cleared only by a confirmed Replace (settleHeavyReplace).
+  // Saved views are cleared only with a replaced stream that was the whole scene (settleHeavyReplace).
   try {
     s.refreshViewsUI();
   } catch (err) {

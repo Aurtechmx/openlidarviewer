@@ -1,21 +1,23 @@
 /**
  * reviewFindingTitleLength.test.ts: a package whose finding has a long title
- * reopens, and a title the package format cannot hold is refused by name.
+ * or note reopens, and one the package format cannot hold is refused by name.
+ * A long file name is shortened where a package lists it.
  */
 import { describe, it, expect } from 'vitest';
-import { assembleReviewPackage } from '../src/review/assemblePackage';
+import { assembleReviewPackage, type AssembleInput } from '../src/review/assemblePackage';
 import { buildReviewPackage } from '../src/review/buildPackage';
 import { openReviewPackage } from '../src/review/openPackage';
-import { REVIEW_TITLE_MAX } from '../src/review/packageManifest';
+import { REVIEW_NAME_MAX, REVIEW_NOTE_MAX, REVIEW_TITLE_MAX } from '../src/review/packageManifest';
 import { parseSession, serializeSession, type InspectionSession } from '../src/io/session';
 import type { FindingViewChoice } from '../src/review/packageViews';
 
 const camera = { position: [1, 0, 10], target: [1, 0, 0] };
 
-function assemble(titles: readonly string[], choice: FindingViewChoice = { kind: 'snapshot' }, viewName = 'Overview') {
+function assemble(titles: readonly string[], choice: FindingViewChoice = { kind: 'snapshot' }, viewName = 'Overview', more: { note?: string; files?: Partial<AssembleInput> } = {}) {
   const annotations = titles.map((title, i) => ({
     id: `note-${i + 1}`, title, type: 'issue', createdAt: 1, updatedAt: 1,
     localPosition: { x: 1, y: 2, z: 3 }, cameraState: camera, owner: { layerId: 'L1', frame: 'source-local' },
+    ...(more.note === undefined ? {} : { note: more.note }),
   }));
   const sessionJson = serializeSession({ upAxis: 'z', origin: [0, 0, 0], unitSystem: 'metric', views: [{ name: viewName, camera }], measurements: [], annotations } as unknown as Omit<InspectionSession, 'app' | 'kind' | 'version'>);
   return assembleReviewPackage({
@@ -24,6 +26,7 @@ function assemble(titles: readonly string[], choice: FindingViewChoice = { kind:
     sources: [{ id: 'L1', name: 'scan.laz', sha256: null, sha256Note: 'not computed', file: null }],
     includeScans: false, overview: null, report: null, attachmentBlob: () => undefined,
     findings: annotations.map((a) => ({ id: a.id, choice })),
+    ...more.files,
   });
 }
 
@@ -99,5 +102,38 @@ describe('a finding title near the 300 characters a package holds', () => {
     await expect(assemble(['Spall', title])).rejects.toThrow(
       `The finding “Crack at pier 2 ${'z'.repeat(24)}…” has a title of ${length} characters, and a review package holds at most 300. Shorten the title, or untick the finding.`,
     );
+  });
+});
+
+describe('a finding note near the 4,000 characters a package holds', () => {
+  it('is kept whole at 4,000 characters', async () => {
+    const note = 'n'.repeat(REVIEW_NOTE_MAX);
+    const { input } = await assemble(['Crack'], undefined, undefined, { note });
+    const { manifest } = await openReviewPackage((await buildReviewPackage(input)).blob);
+    expect(REVIEW_NOTE_MAX).toBe(4000);
+    expect(manifest.findings[0]!.note).toBe(note);
+  });
+
+  it.each([[4001, '4,001'], [1_000_000, '1,000,000']])('is refused at %i characters before writing, with the finding named', async (length, written) => {
+    await expect(assemble(['Crack at pier 2'], undefined, undefined, { note: 'n'.repeat(length) })).rejects.toThrow(
+      `The finding “Crack at pier 2” has a note of ${written} characters, and a review package holds at most 4,000. Shorten the note, or untick the finding.`,
+    );
+  });
+});
+
+describe('a file name longer than the 200 characters a package lists', () => {
+  it('is shortened in the file list and kept as the name of the image layer', async () => {
+    const name = `${'o'.repeat(251)}.tif`;
+    const { input } = await assemble(['Crack'], undefined, undefined, {
+      files: {
+        imageLayers: [{ name, bytes: new Uint8Array([0x49, 0x49, 42, 0]), opacity: 1 }],
+        report: { name: `${'r'.repeat(251)}-field.pdf`, bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]) },
+      },
+    });
+    const { manifest } = await openReviewPackage((await buildReviewPackage(input)).blob);
+    const listed = (type: string) => manifest.artifacts.find((a) => a.type === type)!.name;
+    expect(listed('image')).toBe(`${'o'.repeat(REVIEW_NAME_MAX - 1)}…`);
+    expect(listed('report')).toBe(`${'r'.repeat(REVIEW_NAME_MAX - 1)}…`);
+    expect(manifest.imageLayers![0]!.name).toBe(name);
   });
 });

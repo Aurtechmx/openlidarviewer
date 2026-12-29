@@ -14,7 +14,7 @@ import { activateCommittedStreamingCloud } from '../src/app/openStreaming';
 import { openScan } from '../src/app/openScan';
 import { heldSessionWork, holdSessionWork } from '../src/app/pendingSessionRestore';
 import { importSession as runImport } from '../src/app/sessionIo';
-import { NAME, add, app, sessionFile, settled, useSessionScenes, type App, type V3 } from './support/sessionScenes';
+import { NAME, SECOND, add, app, sessionFile, settled, useSessionScenes, type App, type V3 } from './support/sessionScenes';
 
 useSessionScenes();
 
@@ -58,14 +58,33 @@ describe('a view saved on a streamed scan', () => {
     expect(a.views()[0]).not.toHaveProperty('scan');
   });
 
-  it('is left out of a session of a scan opened after it, and the save says why', async () => {
+  it.each([
+    ['Replace was chosen', 'replace' as const],
+    ['nothing was asked', 'none' as const],
+  ])('goes with that scan when a large LAS replaces it after %s, and a message says so', async (_why, answer) => {
     const a = await streamed();
+    Object.assign(a.streaming, { replaceGuard: async () => answer });
     await a.open(() => { saveViewAt(a, [10, 10, 1]); });
     expect(a.viewer.streamingCloud).toMatchObject({ name: NAME });
+    expect(a.toasts).toContain(`1 view saved while ${NAME} was opening belongs to the replaced scan and is removed.`);
+    expect(a.views()).toEqual([]);
+    expect(a.listed.views).toEqual([]);
+    expect(a.save().views).toEqual([]);
+  });
+
+  it('stays when its scan is replaced beside a layer; with the new scan alone it is held, and a save leaves it out and says why', async () => {
+    const a = await app({ statics: [{ id: 'roof', name: 'roof.las', origin: AT }] });
+    await a.open(() => {});
+    saveViewAt(a, [10, 10, 1]);
+    await a.open(() => {}, SECOND, 'second.las');
     expect(a.views()).toHaveLength(1);
+    a.removeStatic('roof');
+    expect(a.viewer.streamingCloud).toMatchObject({ name: 'second.las' });
+    expect([a.views(), a.listed.views]).toEqual([[], []]);
+    expect(a.toasts.at(-1)).toMatch(new RegExp(`^1 saved view on “${NAME}” is kept\\. `));
     a.toasts.length = 0;
     expect(a.save().views).toEqual([]);
-    expect(a.toasts.join(' ')).toContain('1 saved view left out of the session: made on “site.copc.laz”, which is not open.');
+    expect(a.toasts.join(' ')).toContain(`1 item waiting for its scan left out of the session: no open scan has a proven identity to record it against. Open “${NAME}”, then save the session again.`);
   });
 });
 

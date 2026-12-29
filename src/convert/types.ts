@@ -76,10 +76,16 @@ export interface ConvertOptions {
   /** CRS handling. Defaults to `keep`. */
   readonly crsMode?: CrsMode;
   /**
-   * Source EPSG. Used for `reproject` when there is no resolved or detected CRS
-   * (a genuinely code-less scan the user tags by hand). Ignored for `keep`.
+   * Source EPSG typed for a `reproject`. It is read for a scan with no resolved
+   * or detected code, and for one that has a code only with
+   * {@link sourceEpsgReplaces}. Ignored for `keep` and `assign`.
    */
   readonly sourceEpsg?: number | null;
+  /**
+   * True when `sourceEpsg` stands in the place of the scan's own code, as in
+   * the Export panel. Absent, it is a fallback, as in the batch converter.
+   */
+  readonly sourceEpsgReplaces?: boolean;
   /**
    * The RESOLVED source CRS from the CRS authority (CrsService), honouring any
    * user override. When provided it is authoritative: `cloud.metadata.crs` is
@@ -261,6 +267,8 @@ export interface ConvertReport {
   readonly pointCount: number;
   /** The CRS handling actually applied, described for the log. */
   readonly crsNote: string;
+  /** The EPSG code the source coordinates were read in: null when the source has none, absent when it was not read. */
+  readonly sourceEpsg?: number | null;
   /** Per-conversion log lines. */
   readonly log: ReadonlyArray<LogEntry>;
   /**

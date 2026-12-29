@@ -53,6 +53,22 @@ function open(over: Partial<ReviewPackageDialogInput> = {}) {
   };
 }
 
+describe('the review package dialog selection limits', () => {
+  it('keeps the selection open to correct an overlong imported ID without losing other findings', async () => {
+    const d = open({ findings: [
+      { id: 'a'.repeat(101), title: 'Crack', hasCamera: true },
+      { id: 'b'.repeat(100), title: 'Spall', hasCamera: true },
+    ] });
+    void d.create();
+    const footer = h.modals.at(-1)!.footer as FakeEl;
+    expect(footer.find((e) => e.attrs.role === 'status')!.textContent).toMatch(/Crack.*100/);
+    d.byLabel('Include Crack').checked = false;
+    d.body.fire('change');
+    expect(footer.find((e) => e.attrs.role === 'status')!.textContent).toBe('');
+    expect((await d.create())!.findings.map((f) => f.id)).toEqual(['b'.repeat(100)]);
+  });
+});
+
 describe('a scan held only in memory in the package dialog', () => {
   const notes = (scan: Partial<ReviewPackageDialogInput['scans'][number]>): string[] =>
     open({ scans: [{ name: 'pier-clip.las', bytes: 10, unavailable: null, ...scan }] }).body.findAll((e) => e.className === 'olv-review-dialog-note').map((e) => e.textContent);
@@ -62,6 +78,20 @@ describe('a scan held only in memory in the package dialog', () => {
     const both = notes({ note: 'Only in memory.', unavailable: 'No whole-file SHA-256 (stopped).' });
     expect(both).toEqual(expect.arrayContaining(['Only in memory.', 'pier-clip.las: No whole-file SHA-256 (stopped).']));
     expect(notes({}).join(' ')).not.toContain('pier-clip.las');
+  });
+});
+
+describe('the scan files box in the package dialog', () => {
+  it('says that a copy is checked only of the scans it can include', () => {
+    const titleOf = (scans: ReviewPackageDialogInput['scans']): string =>
+      open({ scans }).body.find((e) => /^Scan files/.test(e.attrs['aria-label'] ?? ''))!.parent!.title;
+    const pier = { name: 'pier.laz', bytes: 4096, unavailable: null };
+    const yard = { name: 'yard.laz', bytes: 4096, unavailable: 'No whole-file SHA-256 (not computed: the hash was cancelled).' };
+    const checked = 'Without these files the recipient needs their own copies, which are checked against the package';
+    expect(titleOf([pier])).toBe(checked);
+    expect(titleOf([pier, yard])).toBe(checked);
+    expect(titleOf([yard])).toBe('No open scan can be included in the package');
+    expect(titleOf([])).toBe('No open scan can be included in the package');
   });
 });
 

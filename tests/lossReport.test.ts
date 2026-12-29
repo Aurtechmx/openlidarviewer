@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { convertCloud } from '../src/convert/convertCloud';
 import { decodeFull } from '../src/convert/decodeFull';
 import { lossReportFile, lossReportJson, LOSS_COUNT_NOTE, type LossReport } from '../src/convert/lossReport';
+import { crsFromEpsg } from '../src/io/crs';
 import { PointCloud } from '../src/model/PointCloud';
 import type { ConvertOptions } from '../src/convert/types';
 import { buildSpectralLas, spectralGrid } from './helpers/spectralLas';
@@ -74,6 +75,39 @@ describe('the saved loss list', () => {
     expect(f.entries.find((e) => e.fieldCode === 'spectral.nir.dropped')!.approval).toBe('not-allowed');
     expect(f.withheldFor).toContainEqual({ code: 'loss.strict', fieldCode: 'spectral.nir.dropped', after: cloud.pointCount });
     expect(f.message).toContain('was not written');
+  });
+
+  describe('the source code', () => {
+    /** Two points in UTM zone 12 north, in a file that states that code. */
+    const zone12 = (epsg: number | null = 32612): PointCloud => new PointCloud({
+      positions: Float32Array.of(0, 0, 0, 1, 1, 1), origin: [500_000, 4_000_000, 100], sourceFormat: 'las', name: 'z.las',
+      metadata: epsg === null ? {} : { crs: crsFromEpsg(epsg, { isGeographic: false }) },
+    });
+    const target = (cloud: PointCloud, options: ConvertOptions) => {
+      const { out, json } = saved(cloud, options);
+      return { written: out.file !== null, ...json.files[0].target };
+    };
+
+    it.each([
+      ['the code of the file, when a code typed for files without one stands beside it', 32612, { crsMode: 'reproject', sourceEpsg: 32611, targetEpsg: 32613 }, 32612, 32613],
+      ['the code of the file, when none is typed', 32612, { crsMode: 'reproject', targetEpsg: 32613 }, 32612, 32613],
+      ['the typed code of a file that has none', null, { crsMode: 'reproject', sourceEpsg: 32612, targetEpsg: 32613 }, 32612, 32613],
+      ['the typed code that replaces the one of the scan', 32611, { crsMode: 'reproject', sourceEpsg: 32612, sourceEpsgReplaces: true, targetEpsg: 32613 }, 32612, 32613],
+      ['the code of the file under Assign', 32612, { crsMode: 'assign', sourceEpsg: 32611, targetEpsg: 32613 }, 32612, 32613],
+      ['the code of the file under Keep, and no target', 32612, { crsMode: 'keep', sourceEpsg: 32611, targetEpsg: 32613 }, 32612, null],
+      ['no code for a kept file that has none', null, { crsMode: 'keep', sourceEpsg: 32611 }, null, null],
+    ] as const)('is %s', (_what, own, request, source, to) => {
+      expect(target(zone12(own), { format: 'las', ...request })).toMatchObject({ written: true, sourceEpsg: source, targetEpsg: to });
+    });
+
+    it('is stated for a refused file too, and is empty for one that was not read', () => {
+      expect(target(zone12(), { format: 'las', crsMode: 'reproject', sourceEpsg: 32611, targetEpsg: 4978 })).toMatchObject({ written: false, sourceEpsg: 32612, targetEpsg: 4978 });
+      const unread = lossReportFile({
+        report: { source: 'bad.las', ok: false, pointCount: 0, crsNote: '', log: [{ level: 'error', message: 'Not a LAS file.' }] },
+        options: { format: 'las', crsMode: 'reproject', targetEpsg: 32613 }, compression: 'none', sha256: null, scope: 'x', sourcePoints: null, file: null,
+      });
+      expect(unread.target).toMatchObject({ sourceEpsg: null, targetEpsg: 32613 });
+    });
   });
 
   it('says the list is not complete when the conversion ended before it had one', () => {

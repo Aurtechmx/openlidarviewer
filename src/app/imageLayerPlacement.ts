@@ -85,7 +85,9 @@ export type ReprojectionPlan = { readonly ok: true; readonly from: number; reado
  * - GDA94 against GDA2020, by EPSG:8048 (`gdaHelmert.ts`);
  * - WGS 84 against a datum with an EPSG transformation to WGS 84 in
  *   `datumToWgs84.ts` (NAD83, NAD83(2011), ETRS89, Slovenia 1996, GDA94,
- *   GDA2020, NZGD2000, RGF93), by the transformation PROJ selects at each point.
+ *   GDA2020, NZGD2000, RGF93), by the transformation PROJ selects at each point;
+ * - British National Grid (OSGB36) against WGS 84, or a datum defined here as
+ *   identical to it such as ETRS89, by EPSG:1314, which its definition holds.
  * Refused: NAD27 against any other datum (no grids); NAD83 against
  * NAD83(2011); NAD83, NAD83(2011) and GDA94 against any datum other than their
  * own, WGS 84 and, for GDA94, GDA2020. NAD83 and GDA94 are defined here as null

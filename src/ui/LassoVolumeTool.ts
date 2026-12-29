@@ -419,8 +419,8 @@ export interface LassoArmingDeps {
   viewer(): { setLassoMode(on: boolean): void; clearSelectionHighlight(): void } | null;
   /** Mirror the tool's state on the measure dock's lasso button. */
   syncButton(): void;
-  /** Drop the lasso result waiting on the toast's Save. */
-  clearPending(): void;
+  /** Drop the lasso result waiting on the toast's Save; with `gone`, only one it holds for. True when one was dropped. */
+  clearPending(gone?: (waiting: LassoPendingSave) => boolean): boolean | void;
 }
 
 /** The lasso result waiting on the toast's Save. */
@@ -430,6 +430,8 @@ export interface LassoPendingSave {
   readonly selectedCount: number;
   /** Streamed points went into the figure, so the saved volume carries the resident-only note. */
   readonly residentOnly: boolean;
+  /** Viewer ids of the loaded layers with points in the figure. */
+  readonly layers: readonly string[];
 }
 
 /** Stage a lasso result for Save, or null when its footprint cannot be saved. */
@@ -438,11 +440,12 @@ export function lassoPendingSave(
     readonly polygon3D: ReadonlyArray<[number, number, number]>;
     readonly selectedCount: number;
     readonly stockpileInputs: { readonly options: { readonly streamingContributed?: boolean } };
+    readonly selectionByCloudId?: ReadonlyMap<string, unknown>;
   },
   volume: VolumeRecord,
 ): LassoPendingSave | null {
   if (out.polygon3D.length < 3) return null;
-  return { polygon: out.polygon3D, volume, selectedCount: out.selectedCount, residentOnly: out.stockpileInputs.options.streamingContributed === true };
+  return { polygon: out.polygon3D, volume, selectedCount: out.selectedCount, residentOnly: out.stockpileInputs.options.streamingContributed === true, layers: [...(out.selectionByCloudId?.keys() ?? [])] };
 }
 
 /** What the lasso result toast is built from. */
@@ -519,6 +522,8 @@ export function lassoEmptyReasonText(reason: LassoEmptyReason): string {
     case 'withheld-or-noise': return 'Only Withheld or noise points were inside the shape, and a volume leaves those out.';
     case 'occluded': return 'Points behind nearer surfaces were left out. Set the lasso selection basis to all depths to include them.';
     case 'locked': return 'The points inside the shape are on a locked scan, which a volume leaves out. Unlock it with the lock button on its row in Data.';
+    case 'no-shared-frame': return 'No volume: the visible scans are not in one frame. In Data, click the scan to measure, then draw the shape again.';
+    case 'left-out': return 'Fewer than 3 points of the measured scan inside the shape. To measure another visible scan, click it in Data, then draw the shape again.';
     default: return 'Fewer than 3 points inside the shape. Draw a larger shape around the points.';
   }
 }

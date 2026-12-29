@@ -22,6 +22,7 @@ import {
 import { contourStudioRefusals } from '../src/ui/contourStudioMount';
 import { lonLatRefusedFor } from '../src/ui/AnalysePanel';
 import { geoJsonLonLat } from '../src/app/measurementExportActions';
+import { exportScanFootprintKml, exportSiteKml, scanFootprintStatus, siteKmlStatus, type KmlActionDeps } from '../src/app/kmlActions';
 
 function memoryPort(): CrsOverridePort {
   const m = new Map<string, unknown>();
@@ -115,13 +116,21 @@ describe('Shared project frame', () => {
     expect(lonLatMapContext(crs, null, { sharedFrame: true })).toEqual({ lonLatRefusal: LONLAT_UNSUPPORTED_CRS });
   });
 
+  it('a code in feet with no definition gives the unit conflict and the way out when its file states metres', () => {
+    const crs = { kind: 'projected', name: 'NAD83 / California zone 5 (ftUS)', epsg: 2229, linearUnit: 'unknown', projLinearUnitsKey: 'metre', source: 'las-vlr', confidence: 'high', userConfirmed: false } as never;
+    const reason = 'EPSG:2229 is defined in US survey feet, but the source gives its coordinates in metres. '
+      + 'If the code is right, export with Keep as LAS 1.2, reproject that file to WGS 84 with PROJ, GDAL or PDAL, then open the result. If the unit is right, use the Inspector to set the coordinate system the points are in. If it is not listed there, reproject the scan from that system with PROJ, GDAL or PDAL.';
+    expect(resolveLocalToLonLat(crs, ORIGIN)).toEqual({ ok: false, reason });
+    expect(lonLatMapContext(crs, null, { sharedFrame: true })).toEqual({ lonLatRefusal: reason });
+  });
+
   it('a scan with no coordinate system in a shared frame still says it has none', () => {
     const crs = new CrsService(memoryPort()).resolveForScan({ name: 'a.ply', detected: undefined, source: 'las-vlr' });
     expect(lonLatMapContext(crs, null, { sharedFrame: true })).toEqual({ lonLatRefusal: LONLAT_NO_CRS });
   });
 
   it('the map context passes the shared frame when the layers disagree on the origin', () => {
-    expect(readFileSync('src/main.ts', 'utf8')).toContain('lonLatMapContext(cur ?? null, origin ?? null, anchor),');
+    expect(readFileSync('src/main.ts', 'utf8')).toContain('lonLatMapContext(cur ?? null, origin ?? null, { ...anchor, ...place }),');
   });
 
   it('a single-origin scan with no origin yet stays empty', () => {
@@ -135,5 +144,91 @@ describe('Unsupported declared CRS', () => {
     const crs = { kind: 'geocentric', name: 'WGS 84 geocentric', epsg: 4978, linearUnit: 'metre', linearUnitToMetres: 1, source: 'las-vlr', confidence: 'high', userConfirmed: false } as never;
     expect(resolveLocalToLonLat(crs, ORIGIN)).toEqual({ ok: false, reason: LONLAT_UNSUPPORTED_CRS });
     expect(studioTitle(crs)).toBe(`${LONLAT_UNSUPPORTED_CRS} Complete (ZIP) holds the contours as GeoJSON in the source CRS.`);
+  });
+});
+
+describe('Coordinates outside the grid of the declared UTM zone', () => {
+  // The header names EPSG:32612 and the points are in a site frame near 0,0.
+  const SITE = [0, 0, 0] as const;
+  const crs = new CrsService(memoryPort()).resolveForScan({
+    name: 'pad.las',
+    detected: { source: 'geotiff', name: 'WGS 84 / UTM zone 12N', epsg: 32612, linearUnit: 'metre', linearUnitToMetres: 1, isGeographic: false },
+    source: 'las-vlr',
+  });
+  const placed = resolveLocalToLonLat(crs, SITE);
+  const reason = placed.ok ? `placed at ${placed.map([0, 0, 0]).join(', ')}` : placed.reason;
+
+  it('the contour GeoJSON is withheld with the reason and the pointer to the source CRS', () => {
+    expect(reason).toMatch(/^Easting 0, northing 0 is outside the UTM grid range/);
+    expect(lonLatMapContext(crs, SITE)).toEqual({ lonLatRefusal: reason });
+    expect(contourStudioRefusals(withLines, lonLatRefusedFor(lonLatMapContext(crs, SITE))).geojson)
+      .toBe(`${reason} Complete (ZIP) holds the contours as GeoJSON in the source CRS.`);
+  });
+
+  it('the measurement GeoJSON is refused with the reason', () => {
+    const m = geoJsonLonLat({ origin: SITE, crsName: crs.name, name: 'pad.las', crs }, 'z');
+    expect('refused' in m ? m.refused : 'not refused').toContain('GeoJSON export refused. Easting 0, northing 0 is outside the UTM grid range');
+  });
+
+  it('the site KML and scan area buttons are withheld with the reason, and a click writes nothing', async () => {
+    const files: string[] = [];
+    const errors: string[] = [];
+    const deps = {
+      hasViewer: () => true,
+      geo: () => ({ origin: SITE, crsName: crs.name, name: 'pad.las' }),
+      crsCurrent: () => crs,
+      upAxis: () => 'z',
+      annotations: () => [],
+      measurements: () => [],
+      viewpoints: () => [],
+      worldUp: () => [0, 0, 1],
+      unitToMetres: () => 1,
+      scanExtent: () => ({ extent: { minX: 0, minY: 0, maxX: 80, maxY: 60 }, basis: 'the file header', upAxis: 'z' }),
+      scanHullPositions: () => null,
+      baseName: (n: string) => n.replace(/\.[^.]+$/, ''),
+      downloadText: (name: string) => { files.push(name); },
+      setError: (m: string) => { errors.push(m); },
+      loadKmlExport: () => import('../src/export/kmlExport'),
+    } as unknown as KmlActionDeps;
+    expect(siteKmlStatus(deps)).toEqual({ ready: false, reason: expect.stringMatching(/^Easting 0, northing 0 is outside the UTM grid range/) });
+    expect(scanFootprintStatus(deps)).toEqual({ ready: false, reason });
+    await exportSiteKml(deps);
+    await exportScanFootprintKml(deps);
+    expect(files).toEqual([]);
+    expect(errors).toEqual([`KML export stopped. ${reason}`, `Scan area export stopped. ${reason}`]);
+  });
+});
+
+describe('A system given without an EPSG code', () => {
+  const SITE_GRID = 'PROJCS["Site grid 7",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",-111],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],PARAMETER["false_northing",0],UNIT["metre",1]]';
+
+  it('the scan area names what is missing and the way out, and is written once a system is set', async () => {
+    const svc = new CrsService(memoryPort());
+    const detected = crsFromWkt(SITE_GRID);
+    svc.resolveForScan({ name: 'site.las', detected, source: 'las-vlr' });
+    expect(svc.current()).toMatchObject({ kind: 'projected', name: 'Site grid 7', confidence: 'low' });
+    const files: string[] = [];
+    const errors: string[] = [];
+    const deps = {
+      hasViewer: () => true,
+      geo: () => ({ origin: [457632, 4483374, 1500], crsName: svc.current()!.name, name: 'site.las' }),
+      crsCurrent: () => svc.current(),
+      scanExtent: () => ({ extent: { minX: 0, minY: 0, maxX: 80, maxY: 60 }, basis: 'the resident points', upAxis: 'z' }),
+      scanHullPositions: () => null,
+      baseName: (n: string) => n.replace(/\.[^.]+$/, ''),
+      downloadText: (name: string) => { files.push(name); },
+      setError: (m: string) => { errors.push(m); },
+      loadKmlExport: () => import('../src/export/kmlExport'),
+    } as unknown as KmlActionDeps;
+    const reason = "This scan's coordinate system is given without an EPSG code, so its outline cannot be placed on a map. "
+      + 'Use the Inspector to set the coordinate system the points are in. If it is not listed there, reproject the scan to WGS 84 with PROJ, GDAL or PDAL, then open the result.';
+    expect(scanFootprintStatus(deps)).toEqual({ ready: false, reason });
+    await exportScanFootprintKml(deps);
+    expect([files, errors]).toEqual([[], [`Scan area export stopped. ${reason}`]]);
+
+    svc.setOverride({ override: { epsg: 32612, kind: 'projected' }, detected, source: 'las-vlr' });
+    expect(scanFootprintStatus(deps)).toEqual({ ready: true, reason: '' });
+    await exportScanFootprintKml(deps);
+    expect([files, errors.length]).toEqual([['site-scan-area.kml'], 1]);
   });
 });

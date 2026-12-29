@@ -9,6 +9,7 @@
 import type { DeclaredSpatialFacts, ScanFacts, ScanMatch, SessionScanSummary } from '../io/session';
 import type { CrsInfo } from '../io/crs';
 import { knownSourceSha256 } from '../io/sourceFiles';
+import { sameScanFile } from '../io/sourceFingerprint';
 import type { PointCloud } from '../model/PointCloud';
 import type { Viewer } from '../render/Viewer';
 import { declaredSpatialFromStatic, declaredSpatialFromStreaming, scanFactsFromStatic, scanFactsFromStreaming } from './sessionScanFacts';
@@ -20,7 +21,7 @@ export interface OpenScan {
   readonly viewerId: string | null;
   /** Its stable layer id; null for the streamed scan and for a layer with no proven identity. */
   readonly layerId: string | null;
-  /** Whether it is what the active-scan services describe: the streamed scan while one is open, else the active layer. */
+  /** Whether it is the scan tried first: the streamed scan while one is open, else the active layer. */
   readonly primary: boolean;
   readonly facts: ScanFacts;
   readonly declared: DeclaredSpatialFacts;
@@ -38,15 +39,20 @@ export interface MatchedScan {
 }
 
 /**
- * A partial match raised to a strong one when the open scan is the same file
- * read at another density: its extents differ, and its name, point count,
- * origin and sampled content are the saved ones.
+ * A match raised to a strong one when the open scan is the same file read at
+ * another density: its name, point count and sampled content are the saved
+ * ones. With the saved EPSG code too (`sameScanFile`) its extents and its
+ * origin can differ by any amount, since a sample can lack the lowest point an
+ * origin is taken from, and the import moves the work by the difference.
+ * Without it the extents have to agree loosely and the origin has to be the
+ * saved one. `drawnFrom` is the origin the open scan is drawn from, which the
+ * facts of a streamed scan do not state.
  */
-export function sameFileMatch(match: ScanMatch, summary: SessionScanSummary | undefined, facts: ScanFacts, origin: readonly [number, number, number] | null | undefined): ScanMatch {
-  const same = match.verdict === 'partial' && !!summary?.contentFingerprint && summary.contentFingerprint === facts.contentFingerprint
-    && summary.fileName === facts.fileName && summary.sourcePoints === facts.sourcePoints
-    && !!origin && !!facts.origin && origin.every((c, i) => c === facts.origin![i]);
-  return same ? { ...match, verdict: 'strong' } : match;
+export function sameFileMatch(match: ScanMatch, summary: SessionScanSummary | undefined, facts: ScanFacts, origin: readonly [number, number, number] | null | undefined, drawnFrom: readonly number[] | undefined = facts.origin): ScanMatch {
+  if (!summary || !origin || !drawnFrom) return match;
+  const near = match.verdict === 'partial' && !!summary.contentFingerprint && summary.contentFingerprint === facts.contentFingerprint
+    && summary.fileName === facts.fileName && summary.sourcePoints === facts.sourcePoints && origin.every((c, i) => c === drawnFrom[i]);
+  return near || sameScanFile(summary, facts) ? { ...match, verdict: 'strong' } : match;
 }
 
 export interface OpenScanDeps {

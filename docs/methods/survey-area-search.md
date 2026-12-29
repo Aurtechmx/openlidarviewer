@@ -7,7 +7,7 @@ A tile that meets the area is a tile whose stated outline does. It is not a chec
 ## The area
 
 - A GeoJSON file with one polygon, read under the rules of [Analyse by boundary](boundary-summary.md#the-boundary-file): one ring, no holes, longitude and latitude on WGS 84.
-- An area measured and closed on the open scan. Its vertices go through the conversion the KML export uses, so the scan needs a coordinate system that conversion supports, height as its third axis, and to be the only scan open. The conversion's note on datum and accuracy is shown with the area. An edge drawn straight on the grid is halved until each piece is at most 1 km long and its middle is within 0.01 m of the straight line in longitude and latitude, at most 16 times. An outline that needs more than 4,096 vertices is refused.
+- An area measured and closed on the open scan. Its vertices go through the conversion the KML export uses, so the scan needs a coordinate system that conversion supports, height as its third axis, and to be the only scan open. The conversion's note on datum and accuracy is shown with the area. An area with a corner that cannot be in the scan's UTM zone is refused with the reason. An edge drawn straight on the grid is halved until each piece is at most 1 km long and its middle is within 0.01 m of the straight line in longitude and latitude, at most 16 times. An outline that needs more than 4,096 vertices is refused.
 
 A drawn area is a copy of its drawing. When a corner moves, the drawing is deleted or reopened, another scan is opened, or the scan closes or gets another coordinate system or place, the area is dropped with its list and any running search, and the section says so. **Use a drawn area** reads it again.
 

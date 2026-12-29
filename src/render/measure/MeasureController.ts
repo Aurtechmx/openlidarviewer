@@ -12,7 +12,7 @@
  * the pure, unit-tested `geometry.ts` / `format.ts`.
  */
 
-import { areaRingVerdictCached } from './areaValidity';
+import { areaRingVerdictCached, type AreaRingVerdict } from './areaValidity';
 import { listenToDragPointer } from './dragPointer';
 import type * as THREE from 'three/webgpu';
 import { el, politeStatus } from '../../ui/dom';
@@ -33,12 +33,14 @@ import type {
   UnitSystem,
   VolumeRecord,
 } from './types';
-import { checkedVolumeRecord, unitCheckedVolumeRecord, volumeUnitFactorsOf, crossFrameRefusalText, volumeFootprintPlanVerdict, GEOGRAPHIC_NOT_AVAILABLE, MIN_POINTS, UP_AXIS_CONFLICT, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE, frameRefusalText, isFull, pickedUnitFrame, upAxisRefusesKind, type MeasureUnitFrame } from './types';
+import { checkedVolumeRecord, unitCheckedVolumeRecord, volumeUnitFactorsOf, crossFrameRefusalText, volumeFootprintPlanVerdict, GEOGRAPHIC_NOT_AVAILABLE, MIN_POINTS, UP_AXIS_CONFLICT, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE, frameRefusalText, heightsRefuseKind, isFull, NO_MAP_AREA_HEIGHTS_APART, ownerNotOpen, pickedUnitFrame, upAxisRefusesKind, type MeasureUnitFrame } from './types';
 import type { WorkOwnership } from '../../model/workOwnership';
 import type { ProfileFileRead } from '../../science/profileFileRead';
 import type { ProfileProvenance, ProfileProvenanceInput, ProfileUnitContext } from './profileProvenance';
 import { stampProfileSample, profileUnitContextOf } from './profileSampleStamp';
 import { clearProfileSample, LoadedSamples } from './profileLoadedSample';
+import { addShapePoint, claimShapePoints, reopenedShape, scansByPoint, setPointScans, shapeAsItIs, shapeBeforeSave, takeShapePoint, type OpenShape } from './openShape';
+import { boxCornerScans, nameScans, SavedPointScans, type PointScans } from './pointScans';
 import type { WithheldReadCounts } from '../../science/withheldCounts';
 import {
   distance,
@@ -62,8 +64,9 @@ import { resizeBoxByCorner, BOX_CORNER_INDICES, type BoxCornerIndex } from './bo
 import { areaBreakdown, lineBreakdown } from './measureBreakdown';
 import type { AreaBreakdown, LineBreakdown } from './measureBreakdown';
 import type { SnapResult, Segments } from './snap';
-import { ProjectSnapIndex, eligibleSnapLayers, measurementSnapEdges, snapWorldRadius, type SnapLayerEntry } from './projectSnap';
+import { ProjectSnapIndex, eligibleSnapLayers, measurementSnapEdges, snapWorldRadius, type ProjectSnapResult, type ReadyLayer, type SnapLayerEntry } from './projectSnap';
 import { gradeMeasurement, type MeasurementTrust } from './measurementTrust';
+import { unitFactsOf, type MeasureUnitFacts } from './measureConfidence';
 import {
   formatLengthRender,
   formatLengthsInSharedUnit,
@@ -112,6 +115,7 @@ import { autoReferenceZ } from './volume';
 import { MeasureOverlay, supportWord } from './MeasureOverlay';
 import { TOUCH_SLOP_PX, closeRadiusPx, snapRadiusPx } from '../touchTapGate';
 import type { VerticalReference } from '../../geo/height';
+import type { TrueNorthGap } from '../../export/sheetKit/trueNorth';
 import type {
   OverlayModel,
   OverlayVertex,
@@ -125,12 +129,19 @@ const CLICK_SLOP_PX = 4;
 /** The open-ended kinds: they take any number of vertices and close on the first one. */
 const firstVertexKind = (k: MeasurementKind): boolean => k === 'area' || k === 'volume' || k === 'polyline' || k === 'profile';
 
+/**
+ * Why a profile has no chart, or a volume no cut and fill. `frames`: the scans it was drawn on are the reason.
+ * `apart`: the reason was noted while those scans were drawn from different origins, so its points do not lie
+ * together once the scans share a frame.
+ */
+interface UnreadNote { readonly text: string; readonly frames?: true; readonly apart?: true }
+
 /** Whether two box corners sit at one height along `up`, so the box has no volume. */
 /** A deleted measurement and where it sat, for an Undo. */
 export interface RemovedMeasurement {
   readonly measurement: Measurement;
   readonly index: number;
-  readonly chartWithheld?: string; // why a profile has no chart, for an Undo to bring back
+  readonly chartWithheld?: UnreadNote; // why it has no chart or no cut and fill, for an Undo to bring back
 }
 
 /** Touch devices say "Tap" rather than "Click" in the instruction hint. */
@@ -322,6 +333,8 @@ export interface ProfileSamplerOptions {
   sampleCount?: number | null;
   /** Read the loaded points although the corridor is held from the file. */
   loadedOnly?: boolean;
+  /** The stable ids of the layers the profile was drawn on; empty when it names none. */
+  on?: readonly string[];
 }
 
 /**
@@ -345,6 +358,9 @@ export interface PickedPoint {
   /** The picked point is marked Withheld. */
   readonly withheld?: boolean;
 }
+
+/** True north from grid at a point of a projected EPSG code, or why it is not given (`trueNorthAt`). */
+type TrueNorthResolver = (epsg: number, x: number, y: number, wkt?: string | null, unitConflict?: string | null) => number | TrueNorthGap | null;
 
 /** Where a pick places a point: the picked point and, when a snap found a target from it, that target. */
 interface PickPlacement {
@@ -371,6 +387,10 @@ export interface MeasurementSummary {
   sourceRecord?: Measurement['sourceRecord'];
   /** True when the horizontal unit is unknown, so no value may be read as metres. */
   unitUnverified?: boolean;
+  /** True when the scan this was measured on is not open (`ownerNotOpen`): the facts of the open scene are not its own. */
+  scanNotOpen?: boolean;
+  /** The unit facts of the scan(s) this was picked on, for the notes beside it. Absent when it names none: the active scan's apply. */
+  unitFacts?: MeasureUnitFacts;
   /**
    * The per-measurement honesty grade (red/yellow/green + reasons + refusal
    * flag). The Measurements panel renders it as a trust dot, a "why?" detail,
@@ -460,7 +480,13 @@ export interface MeasurementSummary {
    * terrain surface; a consumer that labels it "surface area" overclaims.
    */
   areaMetrics?: AreaBreakdown;
+  /**
+   * In place of `lineMetrics` and `areaMetrics` when the points are on scans
+   * whose heights share no frame: the length or the area on the map plane alone.
+   */
+  mapMetrics?: { readonly runM: number } | { readonly areaM2: number; readonly vertexCount: number };
   volumeResidentOnly?: boolean;
+  unread?: string; // why a volume has no cut and fill or a profile no chart, when the scans it was drawn on are the reason
   /**
    * Volume only — the base level cut and fill are measured against, as the
    * row's clause naming its rule: "Base level 412.35 m (median of the
@@ -517,6 +543,8 @@ export class MeasureController {
   private _hoverPick: PickPlacement | null = null;
   /** Stable layer id of a picked cloud, or null for a single-layer scene. */
   private _layerOf: ((layer: unknown) => string | null) | null = null;
+  /** Like `_layerOf`, but it also gives an id while one scan is open, and the id of that scan when no cloud is given. */
+  private _scanOf: ((layer?: unknown) => string | null) | null = null;
   /**
    * Profile sampler — injected by the Viewer once a cloud is attached.
    * The controller calls this when a Profile measurement commits, and
@@ -559,6 +587,7 @@ export class MeasureController {
         polygon: ReadonlyArray<Vec3>,
         referenceZ: number,
         up?: Vec3,
+        on?: readonly string[],
       ) => VolumeRecord | { record: VolumeRecord; residentOnly: boolean } | null)
     | null = null;
   /**
@@ -572,16 +601,18 @@ export class MeasureController {
   private _ownerProvider: (() => WorkOwnership | undefined) | null = null;
   /** The handle being dragged: a measurement id and vertex index. */
   // `x`/`y` are where the press began; `moved` turns true past the drag slop,
-  // and only then does the press edit the vertex. A press released inside the
-  // slop is a click on the vertex, which places a point there.
-  /** `start` and `layers` are the dragged measurement's points and pick layers as they were, for a cancelled drag. */
-  private _drag: { id: string; vi: number; x: number; y: number; moved: boolean; start: Vec3[]; layers: string[] | undefined; before: Measurement; withheld: string | undefined } | null = null;
+  // and only then does the press edit the vertex, once a point is under the
+  // pointer (`placed`). A press released inside the slop is a click on the
+  // vertex, which places a point there.
+  /** `before` is the dragged measurement as it is without the drag, with the scans of its points, for a cancelled drag and for Undo (`_withoutDrag` keeps it so). */
+  private _drag: { id: string; vi: number; x: number; y: number; moved: boolean; placed?: boolean; before: OpenShape; withheld: UnreadNote | undefined } | null = null;
   /**
    * The one step Undo takes back once nothing is drafted: the measurement just
-   * saved, the last vertex move (the record as it was), or the draft the first
-   * Esc cleared. Any other edit, a delete or leaving the tool clears it.
+   * saved (as the shape to go on with), the last vertex move (the record as it
+   * was), or the draft the first Esc cleared. Any other edit, a delete or
+   * leaving the tool clears it.
    */
-  private _undoSlot: { readonly id: string; readonly saved?: true; readonly before?: Measurement; readonly withheld?: string; readonly dropped?: Measurement } | null = null;
+  private _undoSlot: { readonly id: string; readonly saved?: OpenShape; readonly before?: Measurement; readonly withheld?: UnreadNote; readonly dropped?: OpenShape } | null = null;
   /** The id of a saved measurement reopened by Undo: saving it again keeps its name. */
   private _reopenedId: string | null = null;
   /** Detaches the drag's window listeners (see `listenToDragPointer`). */
@@ -603,7 +634,9 @@ export class MeasureController {
   /** Completed measurements. */
   private _measurements: Measurement[] = [];
   /** The measurement currently being placed, if any. */
-  private _draft: Measurement | null = null;
+  private _draft: OpenShape | null = null;
+  /** The scans the points of the saved ones are on. */
+  private readonly _savedScans = new SavedPointScans();
   /**
    * The one profile-station dot currently highlighted, as a pure
    * `{ measurement id, dot index }` pair — never a DOM reference. Set by the
@@ -646,6 +679,10 @@ export class MeasureController {
    */
   private _upRefusalText: string | null = null;
   private _crossFrameRefusal = false;
+  /** While `_inFrameOf` holds work on scans whose heights share no frame: what a figure that reads a height prints. Lengths and areas then read on the map plane. */
+  private _heightRefusal: string | null = null;
+  /** While `_inFrameOf` holds work whose scan is not open (`ownerNotOpen`): the scene gives it no origin. */
+  private _scanNotOpen = false;
   private _units: UnitSystem = 'metric';
   /**
    * Render-units → metres factor from the scan's CRS (B2, v0.4.5). Render
@@ -690,6 +727,10 @@ export class MeasureController {
   private static readonly SNAP_RADIUS_PX = snapRadiusPx(COARSE_POINTER);
   private _snapMode: SnapMode = 'off';
   private readonly _snap = new ProjectSnapIndex((task) => { setTimeout(task, 0); });
+  /** The snap layers whose points support work on the given layers, set with them by {@link setSnapLayers}. */
+  private _supporting: ((on: readonly string[]) => ReadonlySet<string> | null) | null = null;
+  /** The open layers by viewer id, which a snap names its layer by. */
+  private _snapLayers: () => Iterable<readonly [string, SnapLayerEntry]> = () => [];
   private _lastSnap: SnapResult | null = null;
   // Whether the active scan has a known CRS with real-world units. Separate from
   // `_unitToMetres` (which is 1 for a metric CRS AND a CRS-less cloud).
@@ -715,11 +756,14 @@ export class MeasureController {
   private _projectedEpsg: number | null = null;
   /** The projected CRS's WKT, or null; true north is read from it when OLV holds no definition for the code. */
   private _projectedWkt: string | null = null;
+  /** How the unit the file states contradicts that code, or null; true north is then not given. */
+  private _projectedUnitConflict: string | null = null;
   /**
    * True north from grid at a CRS point of a projected EPSG code (with the
-   * CRS's WKT when there is one), degrees east positive; null: none stated.
+   * CRS's WKT when there is one), degrees east positive, or why none is given
+   * (`trueNorthAt`); null: none stated.
    */
-  private _trueNorthAt: ((epsg: number, x: number, y: number, wkt?: string | null) => number | null) | null = null;
+  private _trueNorthAt: TrueNorthResolver | null = null;
   /**
    * The CRS offset of a measurement's points, from the layers they were picked
    * on: null when those layers place it differently, undefined when it records
@@ -904,8 +948,12 @@ export class MeasureController {
 
   /** Whether a measurement is open for editing (at least one point placed). */
   get drafting(): boolean { return this._draft !== null; }
+  /** The shape being drawn. A caller that puts work of another scan in the list hands it to {@link loadMeasurements}. */
+  get openShape(): OpenShape | null { return this._draft; }
   /** Points placed in the open draft (0 with none), for the active-tool pill. */
   get draftPointCount(): number { return this._draft?.points.length ?? 0; }
+  /** The scans the open draft has points on, by layer id: empty with no draft, or when it names none. */
+  get draftLayers(): readonly string[] { return this._draft ? this._pickIds(this._draft) : []; }
 
   /** Set while a clipping box is drawn: the clip keeps its footprint at the scan's full height (clipFlow.ts). */
   boxFootprint = false;
@@ -1018,7 +1066,7 @@ export class MeasureController {
   restampVerticalReferences(): void {
     for (const m of this._measurements) {
       const record = m.profileProvenance;
-      if (!record || (this._pickIds(m).length > 0 && !this._ownUnitFrame(m))) continue;
+      if (!record || this._isScanClosed(m) || (this._pickIds(m).length > 0 && !this._ownUnitFrame(m))) continue;
       const now = this._inFrameOf(m, () => this._verticalReference);
       if (record.units.verticalReference !== now) {
         m.profileProvenance = { ...record, units: { ...record.units, verticalReference: now } };
@@ -1050,9 +1098,11 @@ export class MeasureController {
    * (`toMetricFrame`, as `measurementMetrics` uses) divided by the horizontal
    * factor, so a figure computed here and formatted through `_fmtLen` /
    * `_fmtArea` equals the exported one. The identity (same array) whenever
-   * the two units agree, which is every single-unit CRS.
+   * the two units agree, which is every single-unit CRS. Without a common
+   * height frame the up component is dropped: the points on the map plane.
    */
   private _iso(pts: readonly Vec3[]): Vec3[] {
+    if (this._heightRefusal !== null) return pts.map((p) => toMetricFrame(p, this._worldUp, 1, 0));
     if (!this._verticalUnitMismatch()) return pts as Vec3[];
     const k = this._effVertical() / this._unitToMetres;
     return pts.map((p) => toMetricFrame(p, this._worldUp, 1, k));
@@ -1098,18 +1148,20 @@ export class MeasureController {
   }
 
   /** Flag the active scan's CRS as projected with an EPSG code (see the field doc). */
-  setProjectedCrs(projected: boolean, epsg: number | null = null, wkt: string | null = null): void {
+  setProjectedCrs(projected: boolean, epsg: number | null = null, wkt: string | null = null, unitConflict: string | null = null): void {
     const code = projected ? epsg : null;
     const text = code !== null ? wkt : null;
-    if (projected === this._projectedCrs && code === this._projectedEpsg && text === this._projectedWkt) return;
+    const conflict = code !== null ? unitConflict : null;
+    if (projected === this._projectedCrs && code === this._projectedEpsg && text === this._projectedWkt && conflict === this._projectedUnitConflict) return;
     this._projectedCrs = projected;
     this._projectedEpsg = code;
     this._projectedWkt = text;
+    this._projectedUnitConflict = conflict;
     this._emitChange();
   }
 
   /** Set how true north is worked out for a grid bearing; null states none. */
-  setTrueNorthResolver(fn: ((epsg: number, x: number, y: number, wkt?: string | null) => number | null) | null): void {
+  setTrueNorthResolver(fn: TrueNorthResolver | null): void {
     if (fn === this._trueNorthAt) return;
     this._trueNorthAt = fn;
     this._emitChange();
@@ -1169,11 +1221,14 @@ export class MeasureController {
     this.refreshUnitFrames();
   }
 
-  /** Re-read every measurement's unit frame: re-grade and re-emit. */
-  refreshUnitFrames(): void {
-    this._rederiveMovedUp();
-    for (const m of this._measurements) m.trust = this._gradeMeasurement(m);
-    this._updateHint();
+  /** Re-read every measurement's unit frame: re-grade and re-emit. Without `hint` the line on screen stays, such as what an Undo did. */
+  refreshUnitFrames(hint = true): void {
+    this._withoutDrag(() => {
+      this._rederiveMovedUp();
+      this._withholdUnitChangedVolumes();
+      for (const m of this._gradedWork()) m.trust = this._gradeMeasurement(m);
+    });
+    if (hint) this._updateHint();
     this._emitChange();
   }
 
@@ -1190,6 +1245,7 @@ export class MeasureController {
       projected: this._projectedCrs,
       ...(this._projectedEpsg !== null ? { projectedEpsg: this._projectedEpsg } : {}),
       ...(this._projectedEpsg !== null && this._projectedWkt !== null ? { projectedWkt: this._projectedWkt } : {}),
+      ...(this._projectedUnitConflict !== null ? { projectedUnitConflict: this._projectedUnitConflict } : {}),
       verticalReference: this._verticalReference,
       up: this._worldUp,
     };
@@ -1200,16 +1256,33 @@ export class MeasureController {
     return m.pickLayers && m.pickLayers.length > 0 ? m.pickLayers : m.owner?.layerId ? [m.owner.layerId] : [];
   }
 
-  /** The frame of the layer(s) `m` was taken on, or null to use the active scan's. */
-  private _ownUnitFrame(m: Measurement): MeasureUnitFrame | null {
+  /** The frame of each layer `m` was taken on, or null to use the active scan's. */
+  private _ownFrames(m: Measurement): MeasureUnitFrame[] | null {
     const resolve = this._unitResolver;
     if (!resolve) return null;
-    const ids = this._pickIds(m);
-    const frames = ids.map((id) => resolve(id));
+    const frames = this._pickIds(m).map((id) => resolve(id));
     if (frames.every((f) => f === null)) return null;
     const active = this._activeUnitFrame();
-    const own = frames.map((f) => f ?? active);
-    return pickedUnitFrame(own, new Set(ids).size > 1, this._worldUp);
+    return frames.map((f) => f ?? active);
+  }
+
+  /** The one frame `m` is read in, combined from {@link _ownFrames}, or null to use the active scan's. */
+  private _ownUnitFrame(m: Measurement): MeasureUnitFrame | null {
+    const own = this._ownFrames(m);
+    return own && pickedUnitFrame(own, new Set(this._pickIds(m)).size > 1, this._worldUp);
+  }
+
+  /** The unit facts of the scans `m` was picked on. A row that reads no height does not report a borrowed vertical unit. */
+  private _unitFacts(m: Measurement): Pick<MeasurementSummary, 'unitFacts'> {
+    const own = this._ownFrames(m);
+    if (!own) return {};
+    const facts = unitFactsOf(own);
+    return { unitFacts: this._crossFrameRefusal || this._heightRefusal !== null ? { ...facts, verticalUnitBorrowed: false } : facts };
+  }
+
+  /** Whether the open scans hold no points and no frame of `m` (`ownerNotOpen`). */
+  private _isScanClosed(m: Measurement): boolean {
+    return ownerNotOpen(this._ownUnitFrame(m));
   }
 
   /**
@@ -1242,8 +1315,10 @@ export class MeasureController {
       // Up and the datum it reduces the origin along travel with the frame.
       this._worldUp = f.up ?? saved.up!;
       this._crossFrameRefusal = f.crossFrameRefusal === true;
+      this._heightRefusal = f.heightRefusal ?? null;
       this._upRefusalText = f.upConflict === true ? UP_AXIS_CONFLICT : f.upRefusal ?? null;
-      this._originUp = f === saved || !this._origin ? savedOriginUp : elevationDatumOffset(this._origin, this._worldUp);
+      this._scanNotOpen = ownerNotOpen(f);
+      this._originUp = this._scanNotOpen ? null : f === saved || !this._origin ? savedOriginUp : elevationDatumOffset(this._origin, this._worldUp);
       this._unitToMetres = f.unitToMetres;
       this._verticalUnitToMetres = f.verticalUnitToMetres;
       this._verticalUnitKnown = f.verticalUnitKnown;
@@ -1254,6 +1329,7 @@ export class MeasureController {
       this._projectedCrs = f.projected;
       this._projectedEpsg = f.projected ? f.projectedEpsg ?? null : null;
       this._projectedWkt = this._projectedEpsg !== null ? f.projectedWkt ?? null : null;
+      this._projectedUnitConflict = this._projectedEpsg !== null ? f.projectedUnitConflict ?? null : null;
       this._verticalReference = f.verticalReference ?? 'unknown';
     };
     set(own);
@@ -1271,19 +1347,32 @@ export class MeasureController {
     return this._measurements;
   }
 
-  /** Replace all measurements — used when importing a session. */
-  loadMeasurements(measurements: Measurement[]): void {
-    this._removed.clear(); this._chartWithheld.clear(); this._undoSlot = null;
+  /**
+   * Replace all measurements, as when a session opens. This clears the shape being
+   * drawn, what an Undo brings back and the reasons for withheld charts. With `open`
+   * (the shape being drawn, or null), work of another scan joins the list: `open`
+   * stays the shape being drawn, and the rest is kept.
+   */
+  loadMeasurements(measurements: Measurement[], open?: OpenShape | null): void {
+    if (open === undefined) { this._removed.clear(); this._undoSlot = null; this._dropNotes(measurements); }
+    const held = this._drag ? this._byId(this._drag.id) : undefined;
     this._measurements = measurements;
     // Default names count on from the loaded ones ("Lasso volume N" shares the Volume count).
     for (const m of measurements) {
       const hit = /^(.*) (\d+)$/.exec(m.name ?? '');
       if (hit && (hit[1] === KIND_LABEL[m.kind] || (m.kind === 'volume' && hit[1] === 'Lasso volume'))) this._counters[m.kind] = Math.max(this._counters[m.kind], Number(hit[2]));
     }
-    this._draft = null;
-    this._endDrag();
+    this._draft = open ?? null;
+    // A vertex stays held while the measurement it is on is the same record.
+    if (!held || this._byId(held.id) !== held) this._endDrag();
     this._updateHint();
     this._emitChange();
+  }
+
+  /** Drop the reasons for withheld charts. Work that comes without a figure because of the frames of its scans keeps that reason. */
+  private _dropNotes(measurements: readonly Measurement[]): void {
+    const bare = new Set(measurements.filter((m) => !(m.volume ?? m.profileChart)).map((m) => m.id));
+    for (const [id, note] of this._chartWithheld) if (!note.frames || !bare.has(id)) this._chartWithheld.delete(id);
   }
 
   /** Compact per-measurement summaries for the Measurements panel. */
@@ -1301,19 +1390,26 @@ export class MeasureController {
 
   private _summaryOf(m: Measurement): MeasurementSummary {
     if (this._crossFrameRefusal) {
-      return { id: m.id, kind: m.kind, name: m.name, value: crossFrameRefusalText(m.kind, this._upRefusalText) };
+      return { id: m.id, kind: m.kind, name: m.name, value: crossFrameRefusalText(m.kind, this._upRefusalText), ...(this._scanNotOpen ? { scanNotOpen: true } : {}), ...this._unitFacts(m) };
     }
     const f = this._unitToMetres;
     // The row, its breakdown and the overlay obey one refusal: a frame whose axes are not ground
     // distances prints the reason, and a figure withheld on the position step leaves no breakdown.
-    const refusal = this._upRefusalText !== null && upAxisRefusesKind(m.kind) ? this._upRefusalText : this._frameRefusal(m.kind);
+    const refusal = this._refusalOf(m);
+    // A chart or a volume stored with such work was read as if the heights were in one frame, so it is not shown either.
+    if (refusal !== null && refusal === this._heightRefusal) return { id: m.id, kind: m.kind, name: m.name, value: refusal, ...this._unitFacts(m) };
     const metricsOk = refusal === null && this._upRefusalText === null && this._unresolved(m).length === 0;
+    // When the headline is a refusal, it already gives the reason from the frames, so that reason is not repeated.
+    const note = this._chartWithheld.get(m.id), unread = note?.frames && refusal !== null ? undefined : note?.text;
+    const spaceOk = metricsOk && this._heightRefusal === null; // figures that read a height
     return {
       id: m.id,
       kind: m.kind,
       name: m.name,
       value: refusal ?? this._headlineText(m),
       ...(this._unitUnverified() || (m.kind === 'height' && this._heightUnverified()) ? { unitUnverified: true } : {}),
+      ...(this._scanNotOpen ? { scanNotOpen: true } : {}),
+      ...this._unitFacts(m),
       // An unreadable vertical unit has no metres for the chart's elevations.
       profileChart: m.profileChart && !this._verticalUnitInvalid && this._unresolved(m).length === 0
         ? scaleProfileSamples(m.profileChart, f, this._originUp, this._effVertical())
@@ -1322,7 +1418,7 @@ export class MeasureController {
       ...(m.kind === 'profile' ? { profileFoot: this._foot() } : {}),
       ...(this._lengthFoot() === 'us' ? { lengthFoot: 'us' as const } : {}),
       profileChartResidentOnly: m.profileChartResidentOnly,
-      profileChartWithheld: m.profileChart ? undefined : this._chartWithheld.get(m.id),
+      profileChartWithheld: m.kind === 'profile' && !m.profileChart ? unread : undefined,
       profileCorridorWidthM:
         m.profileCorridorWidth != null ? m.profileCorridorWidth * f : undefined,
       profileGroundPercentile: m.profileGroundPercentile,
@@ -1342,19 +1438,29 @@ export class MeasureController {
       // headline uses: horizontal quantities by `f`, the rise by the up-axis
       // factor. No geometry is recomputed here.
       lineMetrics:
-        m.kind === 'distance' && m.points.length >= 2 && metricsOk
+        m.kind === 'distance' && m.points.length >= 2 && spaceOk
           ? lineBreakdown(m.points[0], m.points[1], this._worldUp, f, this._effVertical())
           : undefined,
       areaMetrics:
-        m.kind === 'area' && m.points.length >= 3 && areaRingVerdictCached(m.points).ok && metricsOk
+        m.kind === 'area' && m.points.length >= 3 && areaRingVerdictCached(m.points).ok && spaceOk
           ? areaBreakdown(m.points, this._worldUp, f, this._effVertical())
           : undefined,
+      ...(metricsOk && !spaceOk ? this._mapMetrics(m) : {}),
       ...(m.kind === 'profile' && m.points.length >= 2 && metricsOk && !this._unitUnverified() ? { profilePickedRiseM: ((q) => profileMetrics(q[0], q[1], this._worldUp).verticalDrop * f)(this._iso([m.points[0], m.points[1]])) } : {}),
       ...(m.kind === 'profile' && m.points.length >= 2 && metricsOk ? { profileNote: this._profileNote(m) } : {}),
       volumeResidentOnly: m.volumeResidentOnly,
+      ...(note?.frames && unread && !(m.volume ?? m.profileChart) ? { unread } : {}),
       volumeBaseLevel: this._volumeBaseLevel(m), volumeEqualAreaBase: this._volumeBaseLevel(m, true),
       trust: m.trust, sourceRecord: m.sourceRecord,
     };
+  }
+
+  /** The figure under a distance or an area whose points share no height frame: its run, or its area, on the map plane. */
+  private _mapMetrics(m: Measurement): Pick<MeasurementSummary, 'mapMetrics'> {
+    const q = this._iso(m.points), f = this._unitToMetres;
+    if (m.kind === 'distance' && q.length >= 2) return { mapMetrics: { runM: distance(q[0], q[1]) * f } };
+    if (m.kind === 'area' && q.length >= 3 && this._ringVerdict(m.points).ok) return { mapMetrics: { areaM2: polygonAreaHorizontal(q, this._worldUp) * f * f, vertexCount: q.length } };
+    return {};
   }
 
   /** The line under a profile headline, from the same isotropic points and factor as the headline. */
@@ -1365,10 +1471,10 @@ export class MeasureController {
     return formatProfileHeadlineNote(pm.length3d * f, pm.verticalDrop * f, pm.lengthHorizontal * f, this._units, this._unitUnverified() ? formatUnitUnverified : undefined, this._foot());
   }
 
-  /** The volume's base level as an elevation, through the datum offset the profile rows use; local without a datum. With `equalArea`, the equal-area base when the record states one. */
+  /** The volume's base level as an elevation, through the datum offset the profile rows use; local without a datum, absent when its scan is not open. With `equalArea`, the equal-area base when the record states one. */
   private _volumeBaseLevel(m: Measurement, equalArea = false): string | undefined {
     const v = m.volume;
-    if (m.kind !== 'volume' || !v || !Number.isFinite(v.referenceZ) || this._verticalRefused || this._verticalUnitInvalid) return undefined;
+    if (m.kind !== 'volume' || !v || !Number.isFinite(v.referenceZ) || this._verticalRefused || this._verticalUnitInvalid || this._scanNotOpen) return undefined;
     const level = (v.referenceZ + (this._originUp ?? 0)) * this._effVertical();
     const fmt = (n: number): string => (this._unitUnverified() || this._heightUnverified() ? formatUnitUnverified(n) : formatElevation(n, this._units, this._foot()));
     if (equalArea) {
@@ -1539,13 +1645,24 @@ export class MeasureController {
    * sample count. Null/absent fields reset to the defaults (auto corridor,
    * p25, 64 bins). Inputs are clamped to the shared bounds, never rejected.
    * Returns true when the measurement was re-sampled and a change emitted;
-   * false when the id is unknown / not a profile / no sampler is wired —
-   * the panel leaves the row untouched in that case.
+   * false when the id is unknown / not a profile / no sampler is wired / its
+   * scan is not open. The panel leaves the row untouched in that case.
    */
   resampleProfile(id: string, params: ProfileResampleParams): boolean {
+    if (!this._withoutDrag(() => this._resampleWith(id, params))) return false;
+    // Store the applied parameters (metre-space, before the clamp, which runs at
+    // every use) as the preference for new profiles (`_sampleProfile` reads them).
+    // A Reset stores the all-null record, which means the defaults.
+    storageSet(PROFILE_SAMPLER_DEFAULTS_KEY, encodeSamplerParams(params));
+    this._forgetMoveUndo();
+    this._emitChange();
+    return true;
+  }
+
+  private _resampleWith(id: string, params: ProfileResampleParams): boolean {
     if (!this._profileSampler) return false;
     const m = this._measurements.find((x) => x.id === id);
-    if (m?.kind !== 'profile' || m.points.length < 2) return false;
+    if (m?.kind !== 'profile' || m.points.length < 2 || this._isScanClosed(m)) return false;
     // Clamp in METRES (the user's input space), then convert to render units
     // through the same B2 factor the summary boundary applies forward — the
     // exact inverse, so what the user typed is what the sampler walks. The
@@ -1553,26 +1670,18 @@ export class MeasureController {
     const opts = profileSampleParams(params, m.points[0], m.points[1], this.upFor(m), this.unitFrameOf(m));
     const sampler = this._profileSampler, was = this.profileCorridorOf(m) ?? 0;
     try {
-      const result = this._inFrameOf(m, () => sampler(m.points[0], m.points[1], opts));
+      const result = this._inFrameOf(m, () => sampler(m.points[0], m.points[1], { ...opts, on: this._pickIds(m) }));
       if (!result) return false;
       stampProfileSample(m, result, this._inFrameOf(m, () => this._profileUnits()));
       if (Math.abs((m.profileCorridorWidth ?? was) - was) > was * 1e-9) delete m.profileFileRead; // read for another width
       this._noteDerivedUp(m);
       this._refreshLoaded(m);
+      return true;
     } catch {
       // Sampler errors must not poison the existing measurement — the row
       // keeps its previous chart and the panel stays consistent.
       return false;
     }
-    // Persist the applied parameters (metre-space, pre-clamp — the clamp
-    // re-runs at every use) so they survive a reload and become the standing
-    // preference for the NEXT profile drawn (`_commitDraft` reads them). A
-    // Reset persists the all-null record, which decodes back to "no
-    // preference" — future commits return to the true defaults.
-    storageSet(PROFILE_SAMPLER_DEFAULTS_KEY, encodeSamplerParams(params));
-    this._forgetMoveUndo();
-    this._emitChange();
-    return true;
   }
 
   /**
@@ -1583,24 +1692,26 @@ export class MeasureController {
    */
   resampleProfilesInPlace(): void {
     let changed = false;
-    for (const m of this._measurements) {
-      changed = this._resampleInPlace(m) || changed;
-      this._refreshLoaded(m);
-    }
+    this._withoutDrag(() => {
+      for (const m of this._measurements) {
+        changed = this._resampleInPlace(m) || changed;
+        this._refreshLoaded(m);
+      }
+    });
     if (changed) { this._forgetMoveUndo(); this._emitChange(); }
   }
 
   profileCorridorOf(m: Measurement): number | null { return m.profileCorridorWidth ?? profileSampleParams(null, m.points[0], m.points[1], this.upFor(m), this.unitFrameOf(m)).corridorWidth; } // the recorded width, or the automatic corridor of a profile with none
-  /** Re-sample one profile with the parameters it was last sampled with; true when it was. */
+  /** Re-sample one profile with the parameters it was last sampled with; true when it was. One whose scan is not open keeps its chart. */
   private _resampleInPlace(m: Measurement, loadedOnly = false): boolean {
     const sampler = this._profileSampler;
-    if (!sampler || m.kind !== 'profile' || m.points.length < 2) return false;
+    if (!sampler || m.kind !== 'profile' || m.points.length < 2 || this._isScanClosed(m)) return false;
     // A chart withheld for a moved axis is re-cut with the default sample count.
     if (!m.profileChart && m.derivedWithheld === undefined) return false;
     try {
       const result = this._inFrameOf(m, () => sampler(m.points[0], m.points[1], {
         corridorWidth: this.profileCorridorOf(m), groundPercentile: m.profileGroundPercentile ?? null,
-        sampleCount: m.profileChart?.length ?? null, loadedOnly,
+        sampleCount: m.profileChart?.length ?? null, loadedOnly, on: this._pickIds(m),
       }));
       if (!result) return false;
       stampProfileSample(m, result, this._inFrameOf(m, () => this._profileUnits()));
@@ -1629,14 +1740,25 @@ export class MeasureController {
     return this._loadedSamples.restore(read, m) || this._resampleInPlace(m, true);
   }
 
+  /** The list as a session keeps it: a measurement whose vertex is held is as it was before the drag. */
+  settledMeasurements(): Measurement[] {
+    const drag = this._drag;
+    return drag ? this._measurements.map((m) => (m.id === drag.id ? drag.before : m)) : this._measurements;
+  }
+
   /** The points of `m`, or where they were before a vertex drag that is still open. */
-  settledPoints(m: Measurement): readonly Vec3[] { return this._drag?.id === m.id ? this._drag.start : m.points; }
+  settledPoints(m: Measurement): readonly Vec3[] { return this._drag?.id === m.id ? this._drag.before.points : m.points; }
 
   /** Draw profile `id` from the read `read`, which the seam holds. False, with the profile as it was, when it cannot be. */
   readProfileAgain(id: string, read: ProfileFileRead): boolean {
-    const i = this._measurements.findIndex((x) => x.id === id);
-    const m = this._measurements[i];
-    if (!m) return false;
+    const m = this._measurements.find((x) => x.id === id);
+    if (!m || !this._withoutDrag(() => this._drawFromRead(m, read))) return false;
+    this._forgetMoveUndo();
+    this._emitChange();
+    return true;
+  }
+
+  private _drawFromRead(m: Measurement, read: ProfileFileRead): boolean {
     const next = { ...m };
     if (!this._resampleInPlace(next) || next.profileProvenance?.fileRead !== read) return false;
     this._loadedSamples.keep(read, m);
@@ -1644,8 +1766,6 @@ export class MeasureController {
     delete m.profileFileRead;
     m.trust = this._gradeMeasurement(m);
     this._chartWithheld.delete(m.id);
-    this._forgetMoveUndo();
-    this._emitChange();
     return true;
   }
 
@@ -1658,19 +1778,20 @@ export class MeasureController {
     const stale = this._measurements.filter((m) => m.profileProvenance?.fileRead);
     if (stale.length === 0) return false;
     const held = this.heldFileRead?.() ?? null;
-    let changed = false;
-    for (const m of stale) {
-      const read = m.profileProvenance!.fileRead!;
-      if (read === held) continue;
-      changed = true;
-      if (!this._toLoaded(m, read)) {
-        clearProfileSample(m);
-        this._chartWithheld.set(m.id, 'Profile chart withheld: the corridor read from the file was let go and no loaded points can be read along this line.');
+    const gone = stale.filter((m) => m.profileProvenance!.fileRead !== held);
+    if (gone.length === 0) return false;
+    this._withoutDrag(() => {
+      for (const m of gone) {
+        const read = m.profileProvenance!.fileRead!;
+        if (!this._toLoaded(m, read)) {
+          clearProfileSample(m);
+          this._chartWithheld.set(m.id, { text: 'Profile chart withheld: no loaded points can be read along this line.' });
+        }
+        m.profileFileRead = read;
+        m.trust = this._gradeMeasurement(m);
       }
-      m.profileFileRead = read;
-      m.trust = this._gradeMeasurement(m);
-    }
-    return changed;
+    });
+    return true;
   }
 
   /** `m` as a file keeps it: the loaded points in place of a corridor read from the file, with that read as history. */
@@ -1705,22 +1826,37 @@ export class MeasureController {
    * a changed axis.
    */
   recutDerived(): { readonly recut: number; readonly withheld: number } {
-    const r = this._rederiveMovedUp();
-    this._withholdUnitChangedVolumes();
-    for (const m of this._measurements) m.trust = this._gradeMeasurement(m);
+    const r = this._withoutDrag(() => {
+      const recut = this._rederiveMovedUp();
+      this._withholdUnitChangedVolumes();
+      for (const m of this._measurements) m.trust = this._gradeMeasurement(m);
+      return recut;
+    });
     this._forgetMoveUndo();
     this._emitChange();
     return r;
   }
 
-  private _rederiveMovedUp(): { recut: number; withheld: number } {
+  /** Read `m`, which an Undo put back, in the frame its scan has now: that frame can have changed while `m` was out of the list. */
+  private _readAgain(m: Measurement): void {
+    const { volume, profileChart, derivedWithheld } = m;
+    this._rederiveMovedUp([m]);
+    this._withholdUnitChangedVolumes([m]);
+    // Without new figures the grade stays, also when the scan is hidden and cannot be asked for one.
+    if (m.volume !== volume || m.profileChart !== profileChart || m.derivedWithheld !== derivedWithheld) m.trust = this._gradeMeasurement(m);
+  }
+
+  private _rederiveMovedUp(work: readonly Measurement[] = this._measurements): { recut: number; withheld: number } {
     let recut = 0;
     let withheld = 0;
-    for (const m of this._measurements) {
-      if (m.kind !== 'profile' && m.kind !== 'volume') continue;
+    // What is withheld is cut again once every scan is in its place; the refresh after that comes here too.
+    const unplaced = this.scanUnplaced?.() === true;
+    for (const m of work) {
+      if ((m.kind !== 'profile' && m.kind !== 'volume') || this._isScanClosed(m)) continue;
+      if (!unplaced) this._askUnread(m);
       const now = axisOfUp(this.upFor(m));
       const was = m.derivedUpAxis;
-      if (now === null || (m.derivedWithheld === undefined && (was === undefined || was === now))) continue;
+      if (now === null || (m.derivedWithheld === undefined ? was === undefined || was === now : unplaced)) continue;
       if (m.kind === 'profile' ? this._resampleInPlace(m) : this._resampleVolume(m)) {
         recut++;
         continue;
@@ -1741,12 +1877,29 @@ export class MeasureController {
   }
 
   /**
+   * Check whether the scans `m` is on are the reason it has no figure, when no
+   * other reason is known. When they were the reason and allow the figure again, it
+   * is computed, if its points still lie on them as they were picked. Work that
+   * names no scan keeps the reason noted when it was drawn.
+   */
+  private _askUnread(m: Measurement): void {
+    const note = this._chartWithheld.get(m.id);
+    if (m.volume || m.profileChart || m.derivedWithheld !== undefined || (note && !note.frames) || this._pickIds(m).length === 0) return;
+    this._noteUnread(m);
+    if (!note || this._chartWithheld.has(m.id)) return;
+    this._sampleProfile(m);
+    this._sampleVolume(m);
+    this._noteDerivedUp(m);
+  }
+
+  /**
    * Withhold the figures of every volume record saved under unit factors that
    * differ from its layer's (`unitCheckedVolumeRecord`). A record with no
-   * stored factors, or on picks with no single frame, is left as it is.
+   * stored factors, on picks with no single frame, or on a layer whose unit is
+   * unknown, is left as it is.
    */
-  private _withholdUnitChangedVolumes(): void {
-    for (const m of this._measurements) {
+  private _withholdUnitChangedVolumes(work: readonly Measurement[] = this._measurements): void {
+    for (const m of work) {
       if (m.kind !== 'volume' || !m.volume) continue;
       const units = volumeUnitFactorsOf(this.unitFrameOf(m));
       if (units) m.volume = unitCheckedVolumeRecord(m.volume, units);
@@ -1780,6 +1933,7 @@ export class MeasureController {
           polygon: ReadonlyArray<Vec3>,
           referenceZ: number,
           up?: Vec3,
+          on?: readonly string[],
         ) =>
           | VolumeRecord
           | { record: VolumeRecord; residentOnly: boolean }
@@ -1797,24 +1951,49 @@ export class MeasureController {
     this._ownerProvider = provider;
   }
 
-  /** The measurements an Undo brings back: the deleted ones, and the one a vertex move or a cleared draft left. */
+  /** The list, and the work an Undo puts back into it, so that work has the same grade as if it were in the list. */
+  private _gradedWork(): Measurement[] {
+    const dragged = this._drag?.id === this._draft?.id ? null : this._drag?.before;
+    return [...this._measurements, ...this._removed, ...[this._undoSlot?.before, dragged].filter((m) => !!m)];
+  }
+
+  /** The work that is not in the list: the shape being drawn, the deleted measurements, what the kept Undo step brings back, and a measurement whose vertex is being dragged, as it was before the drag. */
   heldWork(): Measurement[] {
-    const { before, dropped } = this._undoSlot ?? {};
-    return [...this._removed, ...(before ? [before] : []), ...(dropped ? [dropped] : [])];
+    return [...new Set([...this._openShapes(), ...this._removed, ...[this._undoSlot?.before, this._drag?.before].filter((m) => !!m)])];
+  }
+
+  /** The shape being drawn, that shape as it was before a drag of its vertex, and the shape the kept Undo step opens again. */
+  private _openShapes(): OpenShape[] {
+    const dragged = this._drag?.id === this._draft?.id ? this._drag?.before : null;
+    return [this._draft, dragged, this._undoSlot?.saved, this._undoSlot?.dropped].filter((m) => !!m);
   }
 
   /**
    * Layers are drawn from another origin. `list` holds the measurements at
-   * their new places, or is null when none moved. The work an Undo brings back
-   * that `moved` names is dropped, since it is held at the old place; the rest
-   * can still be brought back.
+   * their new places, or is null when none moved. The shape being drawn stays
+   * open: `place` returns it as it is when its scans stay, returns it at its new
+   * place when they moved, or returns null to clear it. `place` is also called,
+   * with `undo` true, for the shape that an Undo of a save opens again. Other work
+   * an Undo brings back is dropped when `moved` names it, since it is held at the
+   * old place; the rest can still be brought back. When a preview is taken down,
+   * its work leaves the list in the same way, with `moved` naming it.
    */
-  layersMoved(list: Measurement[] | null, moved: (m: Measurement) => boolean): void {
+  layersMoved(list: Measurement[] | null, moved: (m: Measurement) => boolean, place: (open: OpenShape, undo: boolean) => OpenShape | null = (open) => open): void {
     const kept = [...this._removed].filter((m) => !moved(m));
     const slot = this._undoSlot;
-    if (list) this.loadMeasurements(list);
+    const saved = slot?.saved && place(slot.saved, true);
+    const open = this._draft;
+    let next = open && place(open, false);
+    // A vertex being dragged is put back first, so every point is where it was picked.
+    if (open && next !== open && this._drag?.id === open.id) { this.cancelDrag(); next = place(open, false); }
+    // The point under the pointer was read at the old place; the next pointer move reads it again.
+    this._hoverPick = null;
+    this.setCursor(null);
+    // The reason for a withheld chart was found before the move.
+    if (list) { this._dropNotes(list); this.loadMeasurements(list, next); }
+    else if (next !== open) { this._draft = next; this._updateHint(); }
     this._removed = new Set(kept);
-    this._undoSlot = [slot?.before, slot?.dropped].some((m) => m && moved(m)) ? null : slot;
+    this._undoSlot = saved === null || [slot?.before, slot?.dropped].some((m) => m && moved(m)) ? null : slot && { ...slot, saved };
     this._updateFinishBtnVisibility();
   }
 
@@ -1828,10 +2007,52 @@ export class MeasureController {
     const owner: WorkOwnership = { layerId, frame: 'project' };
     // Every point placed while one layer was open was picked on that layer.
     // Work that names another layer as its owner stays that layer's.
-    for (const m of [...this._measurements, ...(this._draft ? [this._draft] : []), ...this.heldWork()]) {
+    for (const m of [...this._measurements, ...this.heldWork()]) {
       if (!m.owner) m.owner = owner;
       if (!m.pickLayers && m.owner.layerId === layerId) m.pickLayers = [layerId];
     }
+    for (const m of this._openShapes()) claimShapePoints(m, layerId);
+  }
+
+  /** Name `layerId` on an open draft that names no scan. The next point can be on another scan, and then the draft names both. */
+  claimDraft(layerId: string): void {
+    const d = this._draft;
+    if (d && this._pickIds(d).length === 0) claimShapePoints(d, layerId);
+  }
+
+  /**
+   * A scan left the scene. The open draft is dropped when `gone` holds for the
+   * scans it has points on, and so is the Undo step that would open such a
+   * shape again. True when an open draft was dropped.
+   */
+  forgetShapes(gone: (layerIds: readonly string[]) => boolean): boolean {
+    const slot = this._undoSlot;
+    const again = slot?.dropped ?? slot?.saved;
+    const stale = again !== undefined && gone(this._pickIds(again));
+    if (stale) this._undoSlot = null;
+    const draft = this._draft, open = draft !== null && gone(this._pickIds(draft));
+    if (open) {
+      this._draft = null;
+      if (this._drag?.id === draft.id) this._endDrag(); // a vertex of other work stays with the pointer
+    }
+    if (stale || open) this._updateHint();
+    return open;
+  }
+
+  /** Replace the list as {@link loadMeasurements} does, and keep the open draft. */
+  loadKeepingDraft(measurements: Measurement[]): void {
+    this.loadMeasurements(measurements, this._draft);
+  }
+
+  /**
+   * Static layer `layerId` closed. The work on it has no grade, and its rows
+   * are painted again: they read as work whose scan is not open, also when the
+   * scene's datum stays the same.
+   */
+  layerClosed(layerId: string): void {
+    const on = this._gradedWork().filter((m) => this._pickIds(m).includes(layerId));
+    for (const m of on) m.trust = this._gradeMeasurement(m);
+    if (on.length > 0) this._emitChange();
   }
 
   /** The owner to stamp on a freshly created measurement, when one is provided. */
@@ -1846,6 +2067,7 @@ export class MeasureController {
 
   /** Delete a measurement by id; the result restores it through {@link restoreMeasurement}. */
   removeMeasurement(id: string): RemovedMeasurement | null {
+    if (this._drag?.id === id) this.cancelDrag(); // an Undo brings it back as it was before the drag
     const index = this._measurements.findIndex((m) => m.id === id);
     if (index < 0) return null;
     const [measurement] = this._measurements.splice(index, 1); const chartWithheld = this._chartWithheld.get(id); this._chartWithheld.delete(id); this._undoSlot = null;
@@ -1863,6 +2085,7 @@ export class MeasureController {
   restoreMeasurement(r: RemovedMeasurement): boolean {
     if (!this._removed.delete(r.measurement)) return false;
     this._measurements.splice(Math.min(r.index, this._measurements.length), 0, r.measurement); if (r.chartWithheld) this._chartWithheld.set(r.measurement.id, r.chartWithheld); this._undoSlot = null;
+    this._readAgain(r.measurement);
     this._updateHint();
     this._emitChange();
     return true;
@@ -1907,7 +2130,7 @@ export class MeasureController {
     const s = this._draw.project(first, cam, canvas.clientWidth, canvas.clientHeight);
     if (Math.hypot(x - s.x, y - s.y) > CLOSE_RADIUS_PX) return false;
     // A polyline closed on its start keeps the closing side as its last segment.
-    if (this._draft?.kind === 'polyline' && this._draft.points.length >= 3) this._draft.points.push(first);
+    if (this._draft?.kind === 'polyline' && this._draft.points.length >= 3) addShapePoint(this._draft, first, scansByPoint(this._draft)[0]!);
     this.finishCurrent();
     return true;
   }
@@ -1934,8 +2157,7 @@ export class MeasureController {
     this._draft ??= this._newDraft();
     this._undoSlot = null;
     this._lastSnap = { kind: 'endpoint', position: [p[0], p[1], p[2]], distance: 0 };
-    this._draft.points.push([p[0], p[1], p[2]]);
-    if (m) this._noteSourceOf(this._draft, m);
+    addShapePoint(this._draft, p, this._scansOfWork(m ? [m] : []));
     if (isFull(this._draft)) this._commitDraft();
     this._updateHint();
   }
@@ -1964,6 +2186,10 @@ export class MeasureController {
     readonly residentOnly?: boolean;
     /** The streamed source a resident-only figure was made from; recorded as a pick on it. */
     readonly stream?: unknown;
+    /** The loaded scan the figure was made from; the volume is recorded on it, whichever scan is active. */
+    readonly layer?: unknown;
+    /** The up axis the figure was cut along. Default: the scene's. */
+    readonly up?: Vec3 | undefined;
     /** Display name override. Default: "Lasso volume N". */
     readonly name?: string;
   }): string | null {
@@ -1978,12 +2204,16 @@ export class MeasureController {
       closed: true,
       volume: input.volume,
     };
+    const loaded = input.residentOnly ? undefined : input.layer ?? undefined;
     if (input.residentOnly) { m.volumeResidentOnly = true; this._notePick(m, input.stream ?? undefined); }
-    // Same source-local ownership a hand-drawn volume gets (see `_commitDraft`).
-    const owner = this._newOwner();
-    if (owner) m.owner = owner;
+    else this._notePick(m, loaded);
+    // Same source-local ownership a hand-drawn volume gets (see `_commitDraft`),
+    // on the loaded scan it was made from. One with no id leaves it unowned.
+    const owner = this._newOwner(), on = m.pickLayers?.[0];
+    if (owner && !loaded) m.owner = owner;
+    else if (owner && on) m.owner = { ...owner, layerId: on };
     // A lasso figure is cut along the scene's up axis, whichever layer it is on.
-    const axis = axisOfUp(this._worldUp);
+    const axis = axisOfUp(input.up ?? this._worldUp);
     if (axis) m.derivedUpAxis = axis;
     this._measurements.push(m);
     this._updateHint();
@@ -1993,12 +2223,12 @@ export class MeasureController {
 
   /**
    * Why a lasso volume over `points` states no figure at its scan's position step, in the words its saved row uses, or null.
-   * `stream` is the streamed source the figure was made from, recorded as a pick as the saved row records it.
+   * `layer` is the scan the figure was made from, loaded or streamed, recorded as a pick as the saved row records it.
    */
-  lassoUnresolved(points: ReadonlyArray<Vec3>, volume: VolumeRecord, stream?: unknown): string | null {
+  lassoUnresolved(points: ReadonlyArray<Vec3>, volume: VolumeRecord, layer?: unknown): string | null {
     const owner = this._newOwner();
     const m: Measurement = { id: '', kind: 'volume', name: '', points: [...points], volume, ...(owner ? { owner } : {}) };
-    this._notePick(m, stream ?? undefined);
+    this._notePick(m, layer ?? undefined);
     return this._unresolvedHeadline(m);
   }
 
@@ -2025,7 +2255,7 @@ export class MeasureController {
     // why), and it stays visible briefly after the mode ends.
     let refusal: string | null = null;
     if (!on && this._draft?.kind === 'area' && this._draft.points.length >= MIN_POINTS.area) {
-      const v = areaRingVerdictCached(this._draft.points);
+      const v = this._draftRingVerdict(this._draft);
       if (!v.ok) refusal = `Area polygon not saved. ${v.text}`;
     }
     const n = this._draft?.points.length ?? 0;
@@ -2066,7 +2296,7 @@ export class MeasureController {
     const pts = `${d?.points.length} point${d?.points.length === 1 ? '' : 's'}`;
     let note = d ? `${KIND_LABEL[d.kind]} draft (${pts}) discarded.` : '';
     if (d && firstVertexKind(d.kind) && d.points.length >= MIN_POINTS[d.kind]) {
-      const v = d.kind === 'area' ? areaRingVerdictCached(d.points) : null;
+      const v = d.kind === 'area' ? this._draftRingVerdict(d) : null;
       if (v && !v.ok) note = `Area polygon not saved. ${v.text}`;
       else {
         if (v) d.closed = true;
@@ -2133,26 +2363,44 @@ export class MeasureController {
   /**
    * Resolve a picked cloud to its stable layer id. The id is recorded on the
    * measurement so its export places each point through the layer it was
-   * picked on, not the active one.
+   * picked on, not the active one. `resolve` gives none while one scan is open;
+   * `scanOf` gives it in every scene, and that of the one open scan when no
+   * cloud is given. The shape being drawn keeps it for each point.
    */
-  setLayerResolver(resolve: ((layer: unknown) => string | null) | null): void {
+  setLayerResolver(resolve: ((layer: unknown) => string | null) | null, scanOf: ((layer?: unknown) => string | null) | null = null): void {
     this._layerOf = resolve;
+    this._scanOf = scanOf;
   }
 
+  /** Name the scan `layer` as the one all points of `m` are on. None is named while one scan is open. */
   private _notePick(m: Measurement, layer: unknown): void {
-    const id = layer !== undefined && this._layerOf ? this._layerOf(layer) : null;
-    if (!id) return;
-    if (!m.pickLayers) m.pickLayers = [id];
-    else if (!m.pickLayers.includes(id)) m.pickLayers.push(id);
+    const { ids, named } = this._scansOfPick(layer);
+    if (named) m.pickLayers = [...ids];
   }
 
-  /** Record the scans `src`'s points were picked on (or its owner's) on `m`. */
-  private _noteSourceOf(m: Measurement, src: Measurement): void {
-    const ids = src.pickLayers && src.pickLayers.length > 0 ? src.pickLayers : src.owner?.layerId ? [src.owner.layerId] : [];
-    for (const id of ids) {
-      if (!m.pickLayers) m.pickLayers = [id];
-      else if (!m.pickLayers.includes(id)) m.pickLayers.push(id);
-    }
+  /** The scans each point of `m` is on, saved or being drawn. */
+  private _scansByPoint(m: Measurement): PointScans[] {
+    return m === this._draft ? scansByPoint(m) : this._savedScans.of(m);
+  }
+
+  /** Record the scans of each point of `m`, and update the scans `m` names. */
+  private _setPointScans(m: Measurement, scans: PointScans[]): void {
+    if (m === this._draft) { setPointScans(m, scans); return; }
+    nameScans(m, scans);
+    this._savedScans.keep(m, scans);
+  }
+
+  /** The scan a point picked on `layer` is on. */
+  private _scansOfPick(layer?: unknown): PointScans {
+    const named = layer !== undefined ? this._layerOf?.(layer) : null;
+    const id = named ?? this._scanOf?.(layer);
+    return { ids: id ? [id] : [], named: !!named };
+  }
+
+  /** The scans of a point taken from the measurements `from`. A measurement that names no scan is on the one that is open. */
+  private _scansOfWork(from: readonly Measurement[]): PointScans {
+    const ids = from.map((m) => this._pickIds(m));
+    return { ids: [...new Set(ids.flatMap((own) => (own.length > 0 ? own : this._scansOfPick().ids)))], named: ids.some((own) => own.length > 0) };
   }
 
   /** Committed measurements with a vertex or segment through `p`. */
@@ -2196,25 +2444,36 @@ export class MeasureController {
     this._lastSnap = snap;
     this._undoSlot = null;
     this._kindChosen = true;
-    this._draft.points.push([placed[0], placed[1], placed[2]]);
     // A snap onto measurement geometry takes its point from the measurements
     // under it, so it records their scans rather than the cloud clicked.
     const sources = snap && snap.kind !== 'point' ? this._measurementsAt(placed) : [];
-    if (sources.length > 0) for (const src of sources) this._noteSourceOf(this._draft, src);
-    else this._notePick(this._draft, layer);
+    addShapePoint(this._draft, placed, sources.length > 0 ? this._scansOfWork(sources) : this._scansOfPick(this._cloudAt(snap, point, layer)));
     if (isFull(this._draft)) this._commitDraft();
     this._updateHint();
+  }
+
+  /** The cloud a click at `point` places its point on: the one clicked, or the one whose return the snap moved it to. */
+  private _cloudAt(snap: SnapResult | null, point: Vec3, clicked: unknown): unknown {
+    if (snap?.kind !== 'point' || sameVec(snap.position, point)) return clicked;
+    const { layerId } = snap as Partial<ProjectSnapResult>;
+    for (const [id, entry] of this._snapLayers()) if (id === layerId) return entry.cloud;
+    return clicked;
   }
 
   /**
    * Where the snap layers come from: every visible, unlocked static layer with
    * its placement offset (none for a streaming scan, which has no resident
    * array, so snapping stays off). Pulled lazily after {@link invalidateSnap}.
+   * `supporting` names, of the ids in `entries`, the layers whose points support
+   * work picked on the given stable ids; null, or without it, all of them.
    */
   setSnapLayers(
     entries: () => Iterable<readonly [string, SnapLayerEntry]>,
     streaming: () => boolean,
+    supporting: ((on: readonly string[]) => ReadonlySet<string> | null) | null = null,
   ): void {
+    this._supporting = supporting;
+    this._snapLayers = entries;
     this._snap.setProvider(() => eligibleSnapLayers(entries(), streaming()));
   }
 
@@ -2314,7 +2573,7 @@ export class MeasureController {
     if (this._draft.kind === 'area') {
       // A ring that establishes no area is not committed; the draft stays
       // open so a vertex can be moved or removed.
-      const v = areaRingVerdictCached(this._draft.points);
+      const v = this._draftRingVerdict(this._draft);
       if (!v.ok) {
         this._setHintText(`${v.text} Undo a vertex or adjust it, then finish.`);
         return;
@@ -2350,7 +2609,7 @@ export class MeasureController {
    */
   undoLastPoint(): void {
     if (this._draft) {
-      this._draft.points.pop();
+      takeShapePoint(this._draft);
       if (this._draft.points.length === 0) this._draft = null;
       this._updateHint();
       return;
@@ -2366,20 +2625,19 @@ export class MeasureController {
       // The record as it was before the move, its derived figures and grade included.
       for (const k of Object.keys(m)) if (!(k in slot.before)) delete (m as unknown as Record<string, unknown>)[k];
       Object.assign(m, slot.before);
+      this._savedScans.keep(m, this._savedScans.of(slot.before));
       if (slot.withheld) this._chartWithheld.set(m.id, slot.withheld); else this._chartWithheld.delete(m.id);
+      this._readAgain(m);
       this._emitChange();
       this._updateHint();
       note = `Vertex move undone. ${this._hintEl.textContent ?? ''}`;
     } else if (m && slot?.saved) {
       this._measurements = this._measurements.filter((x) => x !== m);
       this._chartWithheld.delete(m.id);
-      // A fixed-count kind saved itself on its last point, which goes; a shape
-      // saved by Finish comes back whole (a polyline closed on its start loses the repeated start).
-      const pts = m.points.map((p): Vec3 => [p[0], p[1], p[2]]);
-      const loop = m.kind === 'polyline' && pts.length >= 4 && pts[0].every((c, i) => c === pts[pts.length - 1][i]);
-      if (isFull(m) || loop) pts.pop();
       this._reopenedId = m.id;
-      this._reopen({ id: m.id, kind: m.kind, name: m.name, points: pts, closed: false, ...(m.pickLayers ? { pickLayers: m.pickLayers.slice() } : {}), ...(m.owner ? { owner: m.owner } : {}) });
+      const open = reopenedShape(slot.saved, m);
+      if (this._drag?.id === m.id) this._drag.before = shapeAsItIs(open); // a vertex still held is one of the shape that opens
+      this._reopen(open);
       this._emitChange();
       note = `${m.name} reopened. ${this._hintEl.textContent ?? ''}`;
     }
@@ -2388,7 +2646,7 @@ export class MeasureController {
   }
 
   /** Make `d` the open draft, switching to its kind when another is chosen. */
-  private _reopen(d: Measurement): void {
+  private _reopen(d: OpenShape): void {
     this._draft = d;
     if (d.kind !== this._kind) {
       this._kind = d.kind;
@@ -2412,14 +2670,28 @@ export class MeasureController {
     return true;
   }
 
-  profileChartRefusal: (() => string | null) | null = null; // set by the viewer
-  private readonly _chartWithheld = new Map<string, string>();
+  /** Why a profile or a volume drawn on the layers `on` reads no points, when those layers are the reason; `apart` as in {@link UnreadNote}. Set by the viewer. */
+  profileChartRefusal: ((on: readonly string[], apart?: boolean) => string | null) | null = null;
+  volumeRefusal: ((on: readonly string[], apart?: boolean) => string | null) | null = null;
+  /** Whether a scan that was added beside others is not in its place yet. Set by the viewer. */
+  scanUnplaced: (() => boolean) | null = null;
+  private readonly _chartWithheld = new Map<string, UnreadNote>();
+  /** Note why `m` has no chart or no cut and fill: its scans when they are the reason, else `other`. */
+  private _noteUnread(m: Measurement, other?: string): void {
+    const on = this._pickIds(m), was = this._chartWithheld.get(m.id);
+    const why = (m.kind === 'volume' ? this.volumeRefusal : this.profileChartRefusal)?.(on, was?.apart);
+    const apart = was?.apart || this._worldBaseOf?.(m) === null;
+    if (why) this._chartWithheld.set(m.id, { text: why, frames: true, ...(apart ? { apart: true } : {}) });
+    else if (other) this._chartWithheld.set(m.id, { text: other });
+    else this._chartWithheld.delete(m.id);
+  }
   onNotice: ((text: string) => void) | null = null; // set by the panel mount
   /** Called after Clear with every removed measurement, for an Undo. Set by the panel mount. */
   onClearAll: ((removed: RemovedMeasurement[]) => void) | null = null;
 
   /** The Clear button: remove every measurement at once; {@link onClearAll} receives them for an Undo. */
   clear(): void {
+    this.cancelDrag();
     const removed = this._measurements; const withheld = new Map(this._chartWithheld);
     this.reset();
     this._removed = new Set(removed);
@@ -2464,7 +2736,7 @@ export class MeasureController {
 
   // ── internals ──────────────────────────────────────────────────────────────
 
-  private _newDraft(): Measurement {
+  private _newDraft(): OpenShape {
     return {
       id: freshId(),
       kind: this._kind,
@@ -2481,71 +2753,88 @@ export class MeasureController {
     // An angle with a zero-length arm has no defined value; like a refused Area
     // ring it is not committed. The coincident point is dropped so the draft
     // stays open for a different third point.
-    if (m.kind === 'angle' && !Number.isFinite(this._inFrameOf(m, () => angleAtVertex(...(this._iso(m.points) as [Vec3, Vec3, Vec3]))))) {
-      m.points.pop();
+    if (m.kind === 'angle' && !Number.isFinite(angleAtVertex(...(m.points as [Vec3, Vec3, Vec3])))) {
+      takeShapePoint(m);
       this._setHintText(`Angle not saved. ${ANGLE_UNDEFINED_READOUT}: a point coincides with the vertex. Pick a different point.`);
       return;
     }
     // Two points in one place measure nothing; keep the draft open for a second point.
     const [p0, p1] = m.points;
     if (m.points.length === 2 && p0[0] === p1[0] && p0[1] === p1[1] && p0[2] === p1[2]) {
-      m.points.pop();
+      takeShapePoint(m);
       this._setHintText(`${KIND_LABEL[m.kind]} not saved: both points are in one place. Pick a different second point.`);
       return;
     }
-    // Profile-only: stamp a sampled chart onto the record. The sampler may fail
-    // (no cloud, streaming still warming up); null leaves the scalar metrics row.
-    if (m.kind === 'profile' && this._profileSampler && m.points.length >= 2) {
-      try {
-        // Persisted sampler preferences apply to every new profile, through the
-        // resample path's clamp. A missing or malformed record means the defaults.
-        const stored = decodeSamplerParams(storageGet(PROFILE_SAMPLER_DEFAULTS_KEY));
-        const opts = profileSampleParams(stored, m.points[0], m.points[1], this.upFor(m), this.unitFrameOf(m));
-        // In the owner's frame: the profile is cut along its layer's own up.
-        const sampler = this._profileSampler;
-        const result = this._inFrameOf(m, () => sampler(m.points[0], m.points[1], opts));
-        if (result) stampProfileSample(m, result, this._inFrameOf(m, () => this._profileUnits()));
-        else { const why = this.profileChartRefusal?.(); if (why) this._chartWithheld.set(m.id, why); }
-      } catch {
-        // Sampler errors must not poison the measurement; the scalar
-        // metrics still display correctly without the chart.
-      }
-    }
+    // Record which layer this measurement belongs to, by stable id, in that
+    // layer's source-local frame. Undefined for a single-layer scene, so the
+    // pre-identity byte shape is preserved exactly (see LayerIdentityService).
+    // Set first: the samplers and the grade read the layers the work is on.
+    const owner = this._newOwner();
+    if (owner && !m.owner) m.owner = owner;
+    this._sampleProfile(m);
     this._sampleVolume(m);
     // The up these derived results were cut along; a later change of the
     // layer's resolved frame (a CRS assigned, replaced or cleared) re-cuts.
     this._noteDerivedUp(m);
     m.trust = this._gradeMeasurement(m);
-    // Record which layer this measurement belongs to, by stable id, in that
-    // layer's source-local frame. Undefined for a single-layer scene, so the
-    // pre-identity byte shape is preserved exactly (see LayerIdentityService).
-    const owner = this._newOwner();
-    if (owner && !m.owner) m.owner = owner;
     if (m.kind === 'box' && this.boxFootprint) m.clipRegion = true;
     if (this._reopenedId !== m.id) m.name = `${KIND_LABEL[m.kind]} ${++this._counters[m.kind]}`; // a reopened one keeps its name
     this._reopenedId = null;
+    this._undoSlot = { id: m.id, saved: shapeBeforeSave(m) };
+    this._savedScans.keep(m, scansByPoint(m));
+    delete m.pointScans;
     this._measurements.push(m);
     this._draft = null;
-    this._undoSlot = { id: m.id, saved: true };
     this._emitChange();
+  }
+
+  /**
+   * Profile-only: stamp a sampled chart onto the record. The sampler may fail
+   * (no cloud, streaming still warming up); null leaves the scalar metrics row,
+   * and the reason when the scans it was drawn on give one.
+   */
+  private _sampleProfile(m: Measurement): void {
+    if (m.kind === 'profile' && this._profileSampler && m.points.length >= 2 && !this._isScanClosed(m)) {
+      try {
+        // Persisted sampler preferences apply to every new profile, through the
+        // resample path's clamp. A missing or malformed record means the defaults.
+        // A profile that had a chart keeps the corridor it recorded.
+        const stored = decodeSamplerParams(storageGet(PROFILE_SAMPLER_DEFAULTS_KEY));
+        const opts = m.profileCorridorWidth === undefined
+          ? profileSampleParams(stored, m.points[0], m.points[1], this.upFor(m), this.unitFrameOf(m))
+          : { corridorWidth: m.profileCorridorWidth, groundPercentile: m.profileGroundPercentile ?? null, sampleCount: null };
+        // In the owner's frame: the profile is cut along its layer's own up.
+        const sampler = this._profileSampler;
+        const result = this._inFrameOf(m, () => sampler(m.points[0], m.points[1], { ...opts, on: this._pickIds(m) }));
+        if (result) stampProfileSample(m, result, this._inFrameOf(m, () => this._profileUnits()));
+        else this._noteUnread(m);
+      } catch {
+        // Sampler errors must not poison the measurement; the scalar
+        // metrics still display correctly without the chart.
+      }
+    }
   }
 
   /**
    * Volume-only: sample cut/fill against the loaded cloud, using the
    * polygon's auto-reference Z (median of vertex heights), along the
    * measurement's own up. The sampler is allowed to fail; a null result
-   * leaves `m.volume` unset and the panel shows the polygon area + "—" cut/fill.
+   * leaves `m.volume` unset and the panel shows the polygon area without cut
+   * and fill, and the reason when the scans it was drawn on give one.
    */
   private _sampleVolume(m: Measurement): void {
     if (
       m.kind === 'volume' &&
       this._volumeSampler &&
-      m.points.length >= MIN_POINTS.volume
+      m.points.length >= MIN_POINTS.volume &&
+      !this._isScanClosed(m)
     ) {
       try {
         const up = this.upFor(m);
-        const result = this._volumeSampler(m.points, autoReferenceZ(m.points, up), up);
-        if (result) {
+        const result = this._volumeSampler(m.points, autoReferenceZ(m.points, up), up, this._pickIds(m));
+        if (!result) this._noteUnread(m);
+        else {
+          this._chartWithheld.delete(m.id);
           // Normalise legacy (raw VolumeRecord) and current
           // ({record, residentOnly}) sampler return shapes. The detection
           // looks for the `record` field on the result, which exists only
@@ -2566,19 +2855,22 @@ export class MeasureController {
 
   /**
    * Stamp the per-measurement honesty grade from the support under each
-   * endpoint. Only graded when a snap index exists (no cloud → no grade). The
+   * endpoint. Only graded when a snap index exists (no cloud → no grade) and
+   * its own scan is open. That scan's points support it, and those of the
+   * scans in one frame with it; another scan's points support nothing. The
    * trust radius is a few nominal point spacings (the index's cell size ≈ one
    * point per cell), so a dense neighbourhood reads as well-supported and a
    * void reads as unsupported.
    */
   private _gradeMeasurement(m: Measurement): MeasurementTrust | undefined {
-    if (!this._snap.available) return undefined;
-    return this._inFrameOf(m, () => this._gradeInFrame(m));
+    if (!this._snap.available || this._isScanClosed(m)) return undefined;
+    const layers = this._snap.supporting(this._supporting?.(this._pickIds(m)) ?? null);
+    return layers.length === 0 ? undefined : this._inFrameOf(m, () => this._gradeInFrame(m, layers));
   }
 
-  private _gradeInFrame(m: Measurement): MeasurementTrust {
+  private _gradeInFrame(m: Measurement, layers: readonly ReadyLayer[]): MeasurementTrust {
     const snap = this._snap;
-    const vertices = m.points.map((p) => snap.support(p));
+    const vertices = m.points.map((p) => snap.support(p, layers));
     return gradeMeasurement({
       vertices,
       crsKnown: this._crsKnown,
@@ -2663,8 +2955,7 @@ export class MeasureController {
     const m = this._byId(mid);
     if (!m) return;
     e.preventDefault();
-    const start = m.points.map((p): Vec3 => [p[0], p[1], p[2]]);
-    this._drag = { id: mid, vi: Number(viAttr), x: e.clientX, y: e.clientY, moved: false, start, layers: m.pickLayers?.slice(), before: { ...m, points: start.map((p): Vec3 => [p[0], p[1], p[2]]), pickLayers: m.pickLayers?.slice() }, withheld: this._chartWithheld.get(mid) };
+    this._drag = { id: mid, vi: Number(viAttr), x: e.clientX, y: e.clientY, moved: false, before: this._asItIs(m), withheld: this._chartWithheld.get(mid) };
     this._tapSlop = e.pointerType === 'touch' ? TOUCH_SLOP_PX : CLICK_SLOP_PX;
     this._dragRect = this._draw.element.getBoundingClientRect();
     this._cursor = null;
@@ -2677,10 +2968,59 @@ export class MeasureController {
     const drag = this._drag;
     if (!drag) return false;
     const m = this._byId(drag.id);
-    if (m && drag.moved) { drag.start.forEach((p, i) => { m.points[i] = [p[0], p[1], p[2]]; }); m.pickLayers = drag.layers?.slice(); } // a scan the drag passed over is not one the points came from
-    if (m && m.kind === 'profile' && m.profileChart !== drag.before.profileChart) this._resampleInPlace(m); // read along the dragged line meanwhile
+    if (m && drag.moved) this._putBack(m, drag.before);
     this._endDrag();
     return true;
+  }
+
+  /** `m` as it is, with the scans of its points, kept while a vertex of it is held. */
+  private _asItIs(m: Measurement): OpenShape {
+    const before = shapeAsItIs(m);
+    this._savedScans.keep(before, this._scansByPoint(m));
+    return before;
+  }
+
+  /**
+   * Run `read`, which computes figures of the list again, with a held vertex of a saved measurement put back where
+   * it was before the drag. Until the vertex is released the figures are those of that outline, so the two match
+   * when the drag is cancelled or undone, or work leaves the list during it.
+   */
+  private _withoutDrag<T>(read: () => T): T {
+    const drag = this._drag, m = drag ? this._measurements.find((x) => x.id === drag.id) : undefined;
+    if (!drag || !m) return read();
+    const at = m.points.map((p): Vec3 => [p[0], p[1], p[2]]), on = this._scansByPoint(m);
+    this._putBack(m, drag.before);
+    const out = read();
+    drag.before = this._asItIs(m);
+    drag.withheld = this._chartWithheld.get(m.id);
+    at.forEach((p, i) => { m.points[i] = p; });
+    this._setPointScans(m, on);
+    return out;
+  }
+
+  /** Put the points of `m`, and the scans they are on, back as in `before`: a scan the drag passed over is not one the points came from. */
+  private _putBack(m: Measurement, before: OpenShape): void {
+    before.points.forEach((p, i) => { m.points[i] = [p[0], p[1], p[2]]; });
+    this._setPointScans(m, this._scansBefore(m, before));
+  }
+
+  /** The scans each point of the dragged `m` was on, as `before` has them. */
+  private _scansBefore(m: Measurement, before: OpenShape): PointScans[] {
+    return m === this._draft ? scansByPoint(before) : this._savedScans.of(before);
+  }
+
+  /**
+   * Work that `moved` names is about to follow its scan to another origin, or to
+   * leave the list. A vertex of it that is held goes back first, so each point
+   * follows its own scan and the figures belong to the outline.
+   */
+  putVertexBack(moved: (m: Measurement) => boolean): void {
+    const drag = this._drag;
+    const m = drag ? this._byId(drag.id) : undefined;
+    if (!drag || !m || !(moved(m) || moved(drag.before))) return;
+    if (m === this._draft) this.cancelDrag();
+    // A saved one is graded again at its new place when the moved list is loaded; one that stays goes on with the pointer.
+    else this._putBack(m, drag.before);
   }
 
   /** Track the drag pointer; the actual re-pick is coalesced into `render`. */
@@ -2712,27 +3052,34 @@ export class MeasureController {
     const point = picked.point;
     const m = this._byId(drag.id);
     if (!m) return;
-    this._notePick(m, picked.layer);
+    drag.placed = true;
+    // Where the scan of the pick is not known, the point may be on any the measurement named.
+    const pick = this._scansOfPick(picked.layer), names = drag.before.pickLayers;
+    const on = pick.ids.length === 0 && names ? { ids: names, named: true } : pick;
     if (m.kind === 'box' && m.points.length >= 2 && drag.vi >= 0 && drag.vi <= 7) {
       // A box handle names a wireframe corner, not a stored point. Resizing
       // keeps the diagonally opposite corner fixed and re-normalises, so the
       // stored pair stays a valid min/max diagonal and every derived figure
       // (dimensions, volume, surface area) recomputes from the edited box on
       // the next model build.
+      const up = this.upFor(drag.before); // the handles were numbered along it
       const next = resizeBoxByCorner(
-        boxFromCorners(drag.start[0], drag.start[1]), // the box as the drag found it: a crossed anchor has re-normalised the live one
+        boxFromCorners(drag.before.points[0], drag.before.points[1]), // the box as the drag found it: a crossed anchor has re-normalised the live one
         drag.vi as BoxCornerIndex,
         [point[0], point[1], point[2]],
-        this.upFor(m),
+        up,
       );
       m.points[0] = [next.min[0], next.min[1], next.min[2]];
       m.points[1] = [next.max[0], next.max[1], next.max[2]];
+      this._setPointScans(m, boxCornerScans(drag.before.points, this._scansBefore(m, drag.before), drag.vi as BoxCornerIndex, point, on, up));
       return;
     }
     if (drag.vi < m.points.length) {
       m.points[drag.vi] = [point[0], point[1], point[2]];
-      const last = drag.start.length - 1, s0 = drag.start[0], sl = drag.start[last]; // a polyline closed on its start stores it twice: both handles move together
-      if (m.kind === 'polyline' && last >= 3 && (drag.vi === 0 || drag.vi === last) && s0.every((c, i) => c === sl[i])) m.points[drag.vi === 0 ? last : 0] = [point[0], point[1], point[2]];
+      const start = drag.before.points, last = start.length - 1, s0 = start[0], sl = start[last]; // a polyline closed on its start stores it twice: both handles move together
+      const twin = m.kind === 'polyline' && last >= 3 && (drag.vi === 0 || drag.vi === last) && s0.every((c, i) => c === sl[i]) ? last - drag.vi : drag.vi;
+      m.points[twin] = [point[0], point[1], point[2]];
+      this._setPointScans(m, this._scansByPoint(m).map((s, i) => (i === drag.vi || i === twin ? on : s)));
     }
   }
 
@@ -2760,25 +3107,29 @@ export class MeasureController {
     }
     // A moved draft vertex changes only the running figures in the hint.
     if (draft) { this._updateHint(); return; }
-    // A dragged endpoint changes the support under it — re-grade so the trust
-    // badge can't keep claiming "well supported" after a vertex moved into a void.
     const m = this._measurements.find((x) => x.id === draggedId);
-    if (m && e) this._rederiveEdited(m); // a cancel has put the points back
-    if (m) m.trust = this._gradeMeasurement(m);
-    if (m && e) this._undoSlot = { id: m.id, before: drag.before, withheld: drag.withheld };
+    if (m && e && drag.placed) {
+      this._rederiveEdited(m);
+      // A dragged endpoint changes the support under it, so the trust is graded again.
+      m.trust = this._gradeMeasurement(m);
+      this._undoSlot = { id: m.id, before: drag.before, withheld: drag.withheld };
+    } else if (m && m.trust !== drag.before.trust) m.trust = this._gradeMeasurement(m); // the grade was given while the vertex was held elsewhere, and the vertex is back in place
     this._emitChange();
   }
 
   /** Re-cut a profile chart or volume after its outline was edited; withhold it with the reason when that fails. */
   private _rederiveEdited(m: Measurement): void {
+    // Once the points are on one scan, it does not matter that they were on scans drawn apart.
+    const note = this._chartWithheld.get(m.id);
+    if (note?.apart && new Set(this._pickIds(m)).size < 2) this._chartWithheld.set(m.id, { text: note.text, frames: true });
     if (m.kind === 'profile') {
       delete m.profileFileRead;
       const before = m.profileChart;
-      if (!before) return;
+      if (!before) { this._askUnread(m); return; }
       if (this._resampleInPlace(m) && m.profileChart !== before) { this._chartWithheld.delete(m.id); return; }
       m.profileChart = undefined;
       m.profileChartResidentOnly = undefined;
-      this._chartWithheld.set(m.id, this.profileChartRefusal?.() ?? 'Profile chart withheld: an endpoint moved and the section could not be read again here. Resample the profile.');
+      this._noteUnread(m, 'Profile chart withheld: an endpoint moved and the section could not be read again here. Resample the profile.');
     } else if (m.kind === 'volume') {
       const had = m.volume !== undefined || m.derivedWithheld !== undefined;
       if (this._resampleVolume(m) || !had) return;
@@ -2799,10 +3150,21 @@ export class MeasureController {
    * own caveat): the factor is an inert 1, so values print in source units
    * marked unverified rather than as metres.
    */
-  /** The frame refusal for `kind` in the current frame (see `frameRefusalText`). */
-  private _frameRefusal(kind: MeasurementKind): string | null {
+  /** The frame refusal for `kind` in the current frame (see `frameRefusalText`); with `m`, for that measurement. */
+  private _frameRefusal(kind: MeasurementKind, m?: Measurement): string | null {
     if (this._crossFrameRefusal) return crossFrameRefusalText(kind, this._upRefusalText);
+    if (this._heightRefusal !== null && heightsRefuseKind(kind) && !(m && this._isClipBox(m))) return this._heightRefusal;
     return frameRefusalText(kind, this._geographicCrs, this._verticalRefused, this._verticalUnitInvalid);
+  }
+
+  /** Why `m` has no figure in the current frame, or null. A row, its label and its breakdown read this one answer. */
+  private _refusalOf(m: Measurement): string | null {
+    return !this._crossFrameRefusal && this._upRefusalText !== null && upAxisRefusesKind(m.kind) ? this._upRefusalText : this._frameRefusal(m.kind, m);
+  }
+
+  /** A box that is or becomes a clip region: it prints its two sides on the map and no height. */
+  private _isClipBox(m: Measurement): boolean {
+    return m.kind === 'box' && (m.clipRegion === true || (this.boxFootprint && !this._measurements.includes(m)));
   }
 
   private _unitUnverified(): boolean {
@@ -2819,8 +3181,13 @@ export class MeasureController {
   }
 
   private _fmtLen(renderUnits: number): string {
-    if (this._unitUnverified()) return formatUnitUnverified(renderUnits);
-    return formatLengthRender(renderUnits, this._unitToMetres, this._units, this._lengthFoot());
+    const text = this._unitUnverified() ? formatUnitUnverified(renderUnits) : formatLengthRender(renderUnits, this._unitToMetres, this._units, this._lengthFoot());
+    return `${text}${this._mapWord()}`;
+  }
+
+  /** The word after a length or an area read on the map plane because the points share no height frame. */
+  private _mapWord(): string {
+    return this._heightRefusal !== null ? ' horizontal' : '';
   }
 
   /**
@@ -2883,20 +3250,36 @@ export class MeasureController {
     return formatVolume(renderUnitsCu * f * f * this._effVertical(), this._units, this._lengthFoot());
   }
 
+  /** Whether `ring` establishes an area, judged on the map plane while its points share no height frame. */
+  private _ringVerdict(ring: Vec3[]): AreaRingVerdict {
+    const drawn = areaRingVerdictCached(ring);
+    if (this._heightRefusal === null) return drawn;
+    const map = areaRingVerdictCached(this._iso(ring));
+    // A fault the outline has in space too keeps its own reason.
+    return map.ok || (!drawn.ok && drawn.reason === map.reason) ? map : { ...map, text: NO_MAP_AREA_HEIGHTS_APART };
+  }
+
+  /** The same verdict on the outline being drawn, in the frame of its picks. */
+  private _draftRingVerdict(d: Measurement): AreaRingVerdict {
+    return this._inFrameOf(d, () => this._ringVerdict(d.points));
+  }
+
   /** Formatted area when the ring establishes one, otherwise the stated reason. */
   private _areaFmt(ring: Vec3[], area: () => number): string {
-    const v = areaRingVerdictCached(ring);
+    const v = this._ringVerdict(ring);
     return v.ok ? this._fmtArea(area()) : `no area: ${v.text}`;
   }
 
   private _fmtArea(renderUnitsSq: number): string {
-    if (this._unitUnverified()) return formatUnitUnverified(renderUnitsSq);
-    return formatAreaRender(renderUnitsSq, this._unitToMetres, this._units, this._lengthFoot());
+    const text = this._unitUnverified() ? formatUnitUnverified(renderUnitsSq) : formatAreaRender(renderUnitsSq, this._unitToMetres, this._units, this._lengthFoot());
+    return `${text}${this._mapWord()}`;
   }
 
   /** The headline value string for a measurement, shown in the panel. */
-  /** The figures of `m` withheld on its scan's position step, in its own frame. */ private _unresolved(m: Measurement): string[] { return unresolvedKeysFor(m, this._positionSteps?.(m) ?? null, this.upFor(m), this._ownUnitFrame(m) ?? this._activeUnitFrame()); }
-  private _unresolvedHeadline(m: Measurement): string | null { return unresolvedHeadlineFor(m, this._positionSteps?.(m) ?? null, this.upFor(m), this._ownUnitFrame(m) ?? this._activeUnitFrame()); }
+  /** The figures of `m` withheld on its scan's position step, in its own frame. */ private _unresolved(m: Measurement): string[] { return unresolvedKeysFor(this._asRead(m), this._positionSteps?.(m) ?? null, this.upFor(m), this._ownUnitFrame(m) ?? this._activeUnitFrame()); }
+  private _unresolvedHeadline(m: Measurement): string | null { return unresolvedHeadlineFor(this._asRead(m), this._positionSteps?.(m) ?? null, this.upFor(m), this._ownUnitFrame(m) ?? this._activeUnitFrame()); }
+  /** `m` with the points its figures are read from: on the map plane while they share no height frame. */
+  private _asRead(m: Measurement): Measurement { return this._heightRefusal !== null ? { ...m, points: this._iso(m.points) } : m; }
   private _headlineText(m: Measurement): string {
     if (this._crossFrameRefusal) return crossFrameRefusalText(m.kind, this._upRefusalText);
     const p = m.points;
@@ -2904,6 +3287,7 @@ export class MeasureController {
     // on the isotropic points, so a compound CRS reads what the export writes.
     const q = this._iso(p);
     if (this._upRefusalText !== null && upAxisRefusesKind(m.kind)) return this._upRefusalText;
+    if (this._heightRefusal !== null && this._frameRefusal(m.kind, m) === this._heightRefusal) return this._heightRefusal;
     const unresolved = this._unresolvedHeadline(m); if (unresolved !== null) return unresolved;
     switch (m.kind) {
       case 'distance': {
@@ -2924,12 +3308,12 @@ export class MeasureController {
           : this._projectedCrs && zUp ? 'grid' : 'local';
         // A grid bearing states true north at the segment's midpoint, from
         // the CRS's projection and the offset of the layers it was picked on
-        // (the scene origin when it records none); with either unknown it
-        // stays grid only.
+        // (the scene origin when it records none), or why it is not given;
+        // with either unknown it stays grid only.
         const base = this._worldBaseOf?.(m);
         const o = base === undefined ? this._origin : base, at = this._trueNorthAt;
         const convergence = frame === 'grid' && o && at && this._projectedEpsg !== null
-          ? at(this._projectedEpsg, (p[0][0] + p[1][0]) / 2 + o[0], (p[0][1] + p[1][1]) / 2 + o[1], this._projectedWkt)
+          ? at(this._projectedEpsg, (p[0][0] + p[1][0]) / 2 + o[0], (p[0][1] + p[1][1]) / 2 + o[1], this._projectedWkt, this._projectedUnitConflict)
           : null;
         const bearing = formatFramedBearing(az, frame, convergence);
         return bearing ? `${len} · ${bearing}` : len;
@@ -2965,7 +3349,7 @@ export class MeasureController {
       }
       case 'box': {
         if (p.length < 2) return '—';
-        const clip = m.clipRegion === true || (this.boxFootprint && !this._measurements.includes(m));
+        const clip = this._isClipBox(m);
         const mb = boxMetrics(boxFromCorners(p[0], p[1]), this._worldUp);
         return formatBoxHeadline(
           // Horizontal axes ×f, the up axis (height) ×vertical factor, volume
@@ -3129,6 +3513,13 @@ export class MeasureController {
     return stationsAlongLine({ a, b, up, intervalM: horizontal / 7 }).slice(1, -1);
   }
 
+  /** The open shape with the scan under the cursor among its picks, so its live label reads as it will after a click there. */
+  private _asClicked(d: Measurement): Measurement {
+    const over = this._hoverPick, raw = this._cursorRaw;
+    const id = over && raw && sameVec(over.point, raw) ? this._layerOf?.(over.layer) : null;
+    return !id || d.pickLayers?.includes(id) ? d : { ...d, pickLayers: [...(d.pickLayers ?? []), id] };
+  }
+
   private _buildModel(): OverlayModel {
     const vertices: OverlayVertex[] = [];
     const edges: OverlayEdge[] = [];
@@ -3149,7 +3540,7 @@ export class MeasureController {
     const d = this._draft;
     if (d) {
       const from = labels.length;
-      this._inFrameOf(d, () => {
+      this._inFrameOf(this._asClicked(d), () => {
         this._appendDraft(d, vertices, edges, polygons, labels);
         this._refuseGeographicLabels(d, labels, from);
       });
@@ -3172,7 +3563,7 @@ export class MeasureController {
    * Returns whether the headline was replaced by a refusal.
    */
   private _refuseGeographicLabels(m: Measurement, labels: OverlayLabel[], from: number): boolean {
-    const refusal = this._upRefusalText !== null && upAxisRefusesKind(m.kind) ? this._upRefusalText : this._frameRefusal(m.kind);
+    const refusal = this._refusalOf(m);
     if (labels.length <= from) return refusal !== null;
     if (refusal === null) {
       if (!this._geographicCrs) return false;
@@ -3242,10 +3633,9 @@ export class MeasureController {
         E.push({ a: pts[i], b: pts[(i + 1) % pts.length], style: 'solid' });
       }
       P.push({ points: pts });
-      const ok = areaRingVerdictCached(pts).ok;
-      const text = ok
-        ? `${this._fmtArea(polygonAreaPlanar(this._iso(pts)))} plane · ${this._fmtArea(polygonAreaHorizontal(pts, this._worldUp))} map`
-        : 'no area';
+      const text = !this._ringVerdict(pts).ok ? 'no area'
+        : this._heightRefusal !== null ? this._fmtArea(polygonAreaHorizontal(pts, this._worldUp))
+        : `${this._fmtArea(polygonAreaPlanar(this._iso(pts)))} plane · ${this._fmtArea(polygonAreaHorizontal(pts, this._worldUp))} map`;
       L.push({ anchor: centroid(pts), text, primary: true });
       return;
     }

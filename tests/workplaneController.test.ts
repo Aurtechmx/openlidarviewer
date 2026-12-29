@@ -284,7 +284,7 @@ describe('image exports never carry the plane', () => {
   it('exportImageAction renders inside withoutReferencePlane', async () => {
     const { exportImageAction } = await import('../src/app/exportImageAction');
     const order: string[] = [];
-    const viewer = { getCloud: () => ({ name: 'scan.las' }), streamingCloud: null, exportImage: async () => { order.push('render'); return { blob: new Blob(['x']) }; } };
+    const viewer = { getCloud: () => ({ name: 'scan.las' }), isCloudVisible: () => true, streamingCloud: null, exportImage: async () => { order.push('render'); return { blob: new Blob(['x']) }; } };
     await exportImageAction('height-map', {
       getViewer: () => viewer as never,
       getProgress: () => ({ setProgress: () => {}, setError: () => {} }),

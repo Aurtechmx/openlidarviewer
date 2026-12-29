@@ -47,14 +47,16 @@ export class TileChunkDecoder implements ChunkDecoder {
         positions: tile.positions,
         intensity: tile.intensity,
         classification: tile.classification,
+        classificationFlags: tile.classificationFlags,
         returnNumber: tile.returnNumber,
         returnCount: tile.returnCount,
-        gpsTime: tile.gpsTime,
+        gpsTime: tile.gpsTime ?? undefined,
         pointSourceId: tile.pointSourceId,
         rgb: tile.rgb ?? undefined,
         // Tile RGB was narrowed to 8-bit by finalizeRawColors at build time, so it
         // copies verbatim; undefined when the tile carries no colour.
         rgbEightBit: this.schema.hasRgb ? true : undefined,
+        ...(tile.attributeInvalid ? { attributeInvalid: tile.attributeInvalid } : {}),
       });
     });
   }

@@ -43,6 +43,41 @@ async function withRecords(): Promise<ReviewPackageInput> {
   return { ...p, files: [...p.files, ...made.map((m) => m.file)], analysisRecords: made.map((m) => m.entry) };
 }
 
+describe('review package writer and reader limits', () => {
+  it('opens 500 analysis records and rejects 501 before reading any included scan', async () => {
+    const base = await plain();
+    const records = Array.from({ length: 501 }, (_, i) => analysisRecordFile({ ...zoneRecord(), id: `zone-${i}` }));
+    const make = (n: number): ReviewPackageInput => ({
+      ...base,
+      files: [...base.files, ...records.slice(0, n).map((m) => m.file)],
+      analysisRecords: records.slice(0, n).map((m) => m.entry),
+    });
+    const good = await buildReviewPackage(make(500));
+    expect((await openReviewPackage(good.blob)).manifest.analysisRecords).toHaveLength(500);
+    let read = false;
+    await expect(buildReviewPackage(make(501), { onProgress: () => { read = true; } })).rejects.toThrow('500');
+    expect(read).toBe(false);
+  });
+
+  it('preserves a 100-character finding ID and rejects 101 before reading any included scan', async () => {
+    const base = await plain();
+    const make = (n: number): ReviewPackageInput => ({ ...base, findings: [{ ...base.findings[0]!, id: 'a'.repeat(n) }] });
+    const good = await buildReviewPackage(make(100));
+    expect((await openReviewPackage(good.blob)).manifest.findings[0]!.id).toBe('a'.repeat(100));
+    let read = false;
+    await expect(buildReviewPackage(make(101), { onProgress: () => { read = true; } })).rejects.toThrow('100');
+    expect(read).toBe(false);
+  });
+
+  it('caps the manifest in encoded bytes before reading any included scan, even when each note fits', async () => {
+    const base = await plain();
+    const findings = Array.from({ length: 400 }, (_, i) => ({ ...base.findings[0]!, id: `ann-${i}`, note: '測'.repeat(4000) }));
+    let read = false;
+    await expect(buildReviewPackage({ ...base, findings }, { onProgress: () => { read = true; } })).rejects.toThrow('4 MiB');
+    expect(read).toBe(false);
+  });
+});
+
 describe('building with analysis records', () => {
   it('writes format 1 with the same bytes when there is none', async () => {
     const a = await buildReviewPackage(await plain());

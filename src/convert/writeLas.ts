@@ -46,8 +46,7 @@ import { compoundWkt, isUsableWkt, wktForEpsg } from '../io/epsgWkt';
 import { extraBytesRecordForRecords } from '../io/lasExtraBytes';
 import { CLASS_LOOKUP_RECORD_ID, encodeClassLookup, type ClassLookupEntry } from '../io/lasClassLookup';
 import { epsgCrsKind, isGeoTiffEpsgCode } from './epsg';
-import { definitionForStatedUnit } from './epsgUnitConflict';
-import type { CrsLinearUnit } from '../io/crs';
+import { definitionForStatedUnit, type StatedHorizontalUnit } from './epsgUnitConflict';
 
 const HEADER_SIZE = 227; // LAS 1.2 public header block
 const HEADER_SIZE_14 = 375; // LAS 1.4 public header block (R15)
@@ -77,6 +76,12 @@ export interface WriteLasOptions {
   readonly epsg?: number | null;
   /** Whether the EPSG is a geographic (lat/lon) CRS — picks model type + scale. */
   readonly isGeographic?: boolean;
+  /**
+   * With no EPSG code to write, record the unit and the heights all the same,
+   * under the GeoTIFF value for a user-defined system. The caller sets it for a
+   * source that they describe on their own (`unitsHoldWithoutCode`).
+   */
+  readonly systemWithoutCode?: boolean;
   /**
    * GeoTIFF linear-unit code for a projected CRS (9001 metre, 9002 foot,
    * 9003 US survey foot). Written as ProjLinearUnitsGeoKey so a reader knows
@@ -166,11 +171,11 @@ export interface WriteLas14Options extends WriteLasOptions {
    */
   readonly wkt?: string | null;
   /**
-   * The unit the source states for these coordinates, when they are written
-   * unmoved in its own CRS; 'unknown' when it states none that can be used. A
-   * WKT is built from `epsg` only when the code is defined in that unit.
+   * What is stated of these coordinates besides their code: degrees or a unit,
+   * 'unknown' when the source states none that can be used. A WKT is built from
+   * `epsg` only when the code is defined in that unit.
    */
-  readonly statedUnit?: CrsLinearUnit | null;
+  readonly stated?: StatedHorizontalUnit | null;
   /**
    * Set global-encoding bit 3: the return numbers written were generated. The
    * caller decides from the source's own declaration or from the step that
@@ -221,7 +226,7 @@ export function writtenVertical(opts: WriteLasOptions): { code: number | null; u
 }
 
 const UNIT_LABEL: Record<number, string> = { 9001: 'metres', 9002: 'feet', 9003: 'US survey feet' };
-const unitLabel = (code: number | null): string => (code != null ? UNIT_LABEL[code] ?? `unit ${code}` : 'an unknown unit');
+export const unitLabel = (code: number | null): string => (code != null ? UNIT_LABEL[code] ?? `unit ${code}` : 'an unknown unit');
 
 /** The GeoTIFF unit code of the horizontal axes, 'degree' for a geographic CRS, or null when not known. */
 function horizontalUnit(opts: WriteLasOptions, epsg: number | null): number | 'degree' | null {
@@ -278,7 +283,7 @@ export function planLas14Crs(opts: WriteLas14Options): Las14CrsPlan {
   // character, and the record stores them as UTF-8.
   const source = usable ? (opts.wkt as string).trim() : null;
   if (source != null && COMPOUND_ROOT.test(source)) return fit(source, 'source', true);
-  const { wkt: stored, conflict } = definitionForStatedUnit(wktForEpsg(epsg), epsg, { unit: opts.statedUnit, geographic: opts.isGeographic });
+  const { wkt: stored, conflict } = definitionForStatedUnit(wktForEpsg(epsg), epsg, opts.stated ?? {});
   const horizontal = source ?? stored;
   if (horizontal == null) {
     if (conflict != null) {
@@ -491,9 +496,9 @@ function buildVerticalGeoKeys(opts: WriteLasOptions): Array<[number, number]> {
   // A vertical unit declared without a vertical CRS is still the unit of the
   // Z values; dropping it would leave a reader to borrow the horizontal unit.
   if (!isGeoTiffEpsgCode(v)) return unit != null ? [[4099, unit]] : [];
-  // Readers (PDAL, GDAL) take the Z unit from the VerticalCSType code and
-  // ignore VerticalUnits, so the code written is the one in the unit of the
-  // Z values: 5703 with US survey feet is written as 6360.
+  // Beside a coded system, readers (PDAL, GDAL) take the Z unit from the
+  // VerticalCSType code and ignore VerticalUnits, so the code written is the one
+  // in the unit of the Z values: 5703 with US survey feet is written as 6360.
   const res = resolveVerticalGeoKeys(v, unit, { allowDepth: true });
   switch (res.status) {
     case 'written':
@@ -511,14 +516,26 @@ function buildVerticalGeoKeys(opts: WriteLasOptions): Array<[number, number]> {
   }
 }
 
+/** The GeoTIFF value of a model type or a projected system that no code defines. */
+const USER_DEFINED = 32767;
+const METRE = 9001;
+
 function buildGeoKeys(opts: WriteLasOptions, geo: boolean): Array<[number, number]> {
-  const hasCrs = isGeoTiffEpsgCode(opts.epsg);
   const geoKeys: Array<[number, number]> = [];
-  if (hasCrs) {
+  if (isGeoTiffEpsgCode(opts.epsg)) {
     geoKeys.push(
       [1024, geo ? 2 : 1], // GTModelType: geographic / projected
-      [geo ? 2048 : 3072, opts.epsg as number], // Geographic/ProjectedCSType
+      [geo ? 2048 : 3072, opts.epsg], // Geographic/ProjectedCSType
     );
+  } else if (opts.systemWithoutCode === true && !geo) {
+    // Without a code, PDAL and GDAL read x and y as metres under the projected
+    // model type, whatever 3076 states, and they read the vertical code (4096).
+    // Under the user-defined model type they read 3076 and 4099 as written, and
+    // they do not read 4096.
+    if (opts.linearUnitCode === METRE) geoKeys.push([1024, 1], [3072, USER_DEFINED]);
+    else geoKeys.push([1024, USER_DEFINED]);
+  }
+  if (geoKeys.length > 0) {
     if (!geo && opts.linearUnitCode != null && opts.linearUnitCode > 0) {
       geoKeys.push([3076, opts.linearUnitCode]); // ProjLinearUnits (metre/foot/US ft)
     }
@@ -529,7 +546,8 @@ function buildGeoKeys(opts: WriteLasOptions, geo: boolean): Array<[number, numbe
     // Unknown ⇒ omit the key rather than guess.
     geoKeys.push(...buildVerticalGeoKeys(opts));
   }
-  return geoKeys;
+  // With neither a unit nor heights the user-defined model type says nothing.
+  return geoKeys.length > 1 ? geoKeys : [];
 }
 
 /** Write a GeoKeyDirectory VLR (header + payload) starting at byte `p`. */

@@ -15,7 +15,7 @@ import { ContourExportAdapter, type ContourExportHost } from '../src/ui/contourE
 import { POLITE_REGION_SELECTOR } from '../src/ui/politeAnnounce';
 import type { ContourExportIntent } from '../src/terrain/contourStudio/contourExportIntent';
 import type { ContourExportFrameFacts } from '../src/export/contourExportPermit';
-import { lonLatDatumRefusal } from '../src/export/lonLatMapper';
+import { lonLatDatumRefusal, lonLatMapContext } from '../src/export/lonLatMapper';
 
 const REASON = lonLatDatumRefusal(26712);
 
@@ -42,6 +42,25 @@ describe('serializeContours carries the mapper refusal', () => {
     expect(err).toBeInstanceOf(GeoJsonFrameError);
     expect((err as Error).message).toContain(REASON);
     expect((err as Error).name).toBe('GeoJsonFrameError');
+  });
+});
+
+describe('a contour that runs past the UTM grid', () => {
+  it('throws a GeoJsonFrameError whose message is the grid reason', () => {
+    // The scan origin is in zone 12N and the line ends at easting 1,500,100 m.
+    const { worldToLonLat } = lonLatMapContext(
+      { kind: 'projected', name: 'WGS 84 / UTM zone 12N', epsg: 32612, linearUnit: 'metre', linearUnitToMetres: 1, source: 'las-vlr', confidence: 'high', userConfirmed: false },
+      [1_499_900, 4_400_000, 0],
+    );
+    const past = { ...model, crs: 'EPSG:32612', features: [{ ...model.features[0], coordinates: [[0, 0], [200, 50]] }] } as unknown as ContourFeatureModel;
+    let err: unknown;
+    try {
+      serializeContours(past, 'geojson', { worldOrigin: { x: 1_499_900, y: 4_400_000, z: 0 }, toLonLat: worldToLonLat });
+    } catch (e) {
+      err = e;
+    }
+    expect((err as Error).message).toMatch(/^Easting 1500100 is outside the UTM grid range/);
+    expect(err).toBeInstanceOf(GeoJsonFrameError);
   });
 });
 

@@ -359,7 +359,7 @@ describe('Copy view link', () => {
     dock.setShareEnabled(false);
     expect(button.disabled).toBe(true);
     expect(dock.isEnabled('tool.share')).toBe(false);
-    expect(button.title).toBe('View links work for scans opened from a file.');
+    expect(button.title).toBe('View links work for a scan loaded whole, not for a streamed one.');
     dock.setShareEnabled(true);
     expect(button.disabled).toBe(false);
     expect(dock.isEnabled('tool.share')).toBe(true);

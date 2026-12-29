@@ -25,6 +25,7 @@ import { depagePages } from './depage';
 import { parseXml } from './xml';
 import { readE57Document } from './schema';
 import type { E57Field, E57Scan } from './schema';
+import { e57TimeMode } from './pointTime';
 import type { PointAttributes } from '../loadPlan';
 import { E57_COLUMN_BYTES } from '../loadPlan';
 import {
@@ -185,15 +186,18 @@ function fieldNames(prototype: readonly E57Field[]): { bare: Set<string>; local:
  *
  * The attribute decisions mirror `loadE57` field for field: colour, intensity
  * and classification resolve by BARE prototype name, normals by LOCAL name
- * (they ride the `nor:` surface-normals extension), and an attribute counts
- * only when EVERY mergeable scan provides it. A divergence here would size the
- * estimate for arrays the merge never allocates, or miss ones it does.
+ * (they ride the `nor:` surface-normals extension). Colour, intensity and
+ * classification count when ANY mergeable scan provides them, normals and
+ * returns only when EVERY one does. The merged arrays span every point, those of
+ * a scan without the channel too. A divergence here would size the estimate for
+ * arrays the merge never allocates, or miss ones it does.
  */
 export function summariseE57Scans(
   scans: readonly E57Scan[],
   fileBytes: number = Number.POSITIVE_INFINITY,
 ): E57Preflight {
-  const mergeable: { bare: Set<string>; local: Set<string> }[] = [];
+  type Mergeable = { bare: Set<string>; local: Set<string>; scan: E57Scan };
+  const mergeable: Mergeable[] = [];
   let recordCount = 0;
   let skippedRecordCount = 0;
   let columnBytes = 0;
@@ -211,23 +215,39 @@ export function summariseE57Scans(
     // A scan whose pose is refused is skipped by the loader, exactly as one
     // without Cartesian or spherical coordinates is.
     if (!scan.poseRefused && e57CoordinateKind(names.bare) !== null) {
-      mergeable.push(names);
+      mergeable.push({ ...names, scan });
       recordCount += scan.recordCount;
     } else {
       skippedRecordCount += scan.recordCount;
     }
   }
 
-  const everyBare = (field: string): boolean =>
-    mergeable.length > 0 && mergeable.every((n) => n.bare.has(field));
-  const everyLocal = (field: string): boolean =>
-    mergeable.length > 0 && mergeable.every((n) => n.local.has(field));
-
+  const has = (n: Mergeable, ...fields: string[]): boolean => fields.every((field) => n.bare.has(field));
+  const rgb = (n: Mergeable): boolean => has(n, 'colorRed', 'colorGreen', 'colorBlue');
+  const hasColor = mergeable.some(rgb);
+  const hasIntensity = mergeable.some((n) => has(n, 'intensity'));
+  const time = e57TimeMode(mergeable.map((n) => ({ hasTime: has(n, 'timeStamp'), acquisitionStart: n.scan.acquisitionStart })));
+  // One validity byte per point, shared by colour, intensity and time.
+  const hasAttributeMask = time === 'gps' || time === 'mixed' || mergeable.some((n) =>
+    (hasColor && (!rgb(n) || has(n, 'isColorInvalid'))) ||
+    (hasIntensity && (!has(n, 'intensity') || has(n, 'isIntensityInvalid'))));
+  // Offsets keep the scan number of each point and are written to an 8-byte
+  // field while they are still held; 'mixed' adds absolute GPS time.
+  const offsets = time === 'mixed' || time === 'offset';
+  const timeBytes = (time ? 8 : 0) + (offsets ? 2 + 8 : 0) + (time === 'mixed' ? 8 : 0);
+  const hasReturns = mergeable.length > 0 && mergeable.every((n) => has(n, 'returnIndex', 'returnCount'));
+  // Colour is also held at 16 bits when a declared range is wider than a byte.
+  const wideColor = hasColor && mergeable.some(({ scan: { colorLimits: c } }) =>
+    !!c && [c.red, c.green, c.blue].some((r) => r.maximum - r.minimum > 255));
+  const otherBytes = timeBytes + (hasReturns ? 2 : 0) + (wideColor ? 6 : 0);
   const attributes: PointAttributes = {
-    hasColor: everyBare('colorRed') && everyBare('colorGreen') && everyBare('colorBlue'),
-    hasIntensity: everyBare('intensity'),
-    hasClassification: everyBare('classification'),
-    hasNormals: everyLocal('normalX') && everyLocal('normalY') && everyLocal('normalZ'),
+    hasColor,
+    hasIntensity,
+    hasClassification: mergeable.some((n) => has(n, 'classification')),
+    hasNormals:
+      mergeable.length > 0 && mergeable.every((n) => ['normalX', 'normalY', 'normalZ'].every((axis) => n.local.has(axis))),
+    ...(hasAttributeMask ? { hasAttributeMask: true } : {}),
+    ...(otherBytes > 0 ? { e57OtherBytes: otherBytes } : {}),
   };
 
   return {

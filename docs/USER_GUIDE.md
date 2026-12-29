@@ -54,7 +54,7 @@ When a scan lands, a one-line summary offers the most useful next step as one bu
 
 - A scan bigger than your device can draw is thinned for display, by keeping every Nth point or one point per small cube, and the viewer says which. The point count you see is then a display sample, and measurements and analysis say so.
 - An eligible local LAZ opens progressively, with a preview within moments and the full cloud filled in behind it.
-- A local file too heavy for memory is indexed into private browser storage and streamed from disk. It replaces an open stream and keeps the static layers.
+- A local file too heavy for memory is indexed into private browser storage and streamed from disk. It replaces an open stream and keeps the static layers. Beside them it is drawn from its own origin in its own coordinate system, and the active loaded scan stays active.
 - A file beyond what the browser can hold is refused before it is read, with the reason.
 
 The state strip shows the basis: Full dataset, Currently loaded points, Sampled, or Partial for a truncated file. On a display sample two links appear beside it:
@@ -136,7 +136,7 @@ Use Colour by in the right rail to change what the points show:
 | GPS time | when each point was captured, which shows the flight or setup pattern |
 | Coverage and Confidence | how much to trust the ground surface, after a terrain run |
 
-With Height chosen, the Sun shading slider (Off by default) lights slopes as if from a low sun, so ditches, banks and tracks show. Sun from sets the direction, clockwise from the scan's north axis, and Sun height sets how high the sun stands. The line under Sun from states where true north lies from that axis at the scan centre. Shading changes the display only, and the legend and exported colourbar say when it is on. It stays off on a streamed scan and on one in degrees. A saved session keeps the three settings.
+With Height chosen, the Sun shading slider (Off by default) lights slopes as if from a low sun, so ditches, banks and tracks show. Sun from sets the direction, clockwise from the scan's north axis, and Sun height sets how high the sun stands. The line under Sun from states where true north lies from that axis at the scan centre, or why no figure is given. Shading changes the display only, and the legend and exported colourbar say when it is on. It stays off on a streamed scan and on one in degrees. A saved session keeps the three settings.
 
 Point size and eye-dome lighting, which adds depth cues, are in the right rail; see [usage.md](usage.md#rendering). The Reference plane section (or the `B` key) draws a grid at an elevation you set, as a visual reference only. It is not measured terrain; see [usage.md](usage.md#reference-plane).
 
@@ -175,7 +175,7 @@ Fit to scan resets the box. The clip leaves the scan unchanged, but terrain anal
 
 Backspace or `Ctrl/Cmd-Z` removes the last point; Esc clears an open shape, and a second Esc leaves Measure. Drag a vertex to move it. The snap button in the toolbar cycles off, point (the nearest real return) and geometry (also the corners and midpoints of placed measurements). The units toggle switches every readout between metric and imperial.
 
-A lasso volume measures the points inside a shape you drag on the view. It is an estimate from the point cloud, not survey-grade. For a polygon the base level is the median of the outline's vertex heights; for a lasso it is the lowest ground inside the footprint.
+A lasso volume measures the points inside a shape you drag on the view. With several scans open, it measures the active scan and those in one frame with it. It is an estimate from the point cloud, not survey-grade. For a polygon the base level is the median of the outline's vertex heights; for a lasso it is the lowest ground inside the footprint.
 
 ### Profiles
 
@@ -183,7 +183,7 @@ A profile's headline gives the 3D length, the height change and the grade betwee
 
 ### The trust badge
 
-A measurement on a fully loaded scan carries a red, yellow or green dot. It grades whether the endpoints landed on real returns and how dense the data around them is. A streaming COPC or EPT scan has no resident points to grade against, so its measurements carry no dot.
+A measurement on a fully loaded scan carries a red, yellow or green dot. It grades whether the endpoints landed on real returns and how dense the data around them is. With several scans open, it counts the points of the measurement's own scan and of the scans in one frame with it. A streaming COPC or EPT scan has no resident points to grade against, so its measurements carry no dot. A measurement whose scan is not open carries none either.
 
 | Dot | Means |
 |---|---|
@@ -364,7 +364,7 @@ Copy view link copies a link to the current view: camera, colour mode, point siz
 
 ### Recovery
 
-While recovery is on, your work is kept across a page reload. The recovery notice names the scans it needs and offers Restore previous work once they are open. It does not bring back class changes or a flight path. Work is saved about a second after you pause and at least every 5 seconds while you work, so the last few seconds before a crash or reload may be missing. If the browser cannot keep the work, a message says why and offers Save session.
+While recovery is on, your work is kept across a page reload, except work on 3D Tiles, which Save session keeps. The recovery notice names the scans it needs and offers Restore previous work once they are open. It does not bring back class changes or a flight path. Work is saved about a second after you pause and at least every 5 seconds while you work, so the last few seconds before a crash or reload may be missing. Work placed on the preview of a large LAS or LAZ is saved too. If the browser cannot keep the work, a message says why and offers Save session.
 
 ---
 
@@ -388,6 +388,7 @@ Files you open from your device are read and rendered in your browser and are no
 | A result is listed as Out of date | The clip box changed after the run. | Run terrain again, or put the clip back. |
 | Auto-classify will not run | The scan already has classes, is streaming, is in degrees, or the background worker is unavailable and the scan has more than 1,000,000 points. | Use Fill unclassified points, or Clear classes first; load the whole file; reproject; or reload the page. |
 | A KML or GeoJSON export is refused | The datum needs a shift to reach WGS 84, as NAD27 does. | Transform it with PROJ, GDAL or PDAL using the NADCON or NTv2 grids. |
+| A KML or GeoJSON export, or Reproject, says that the coordinates are outside the UTM grid range | The file declares a UTM zone and its points are in another frame, such as a site grid near 0,0 or feet, or they lie south of 80° S or north of 84° N, or a KML or GeoJSON export includes a stray point such as a row of zeros. | Use the Inspector to set the coordinate system the points are in, or remove the stray point from the file. |
 | A session opened but the scene is empty | A session holds neither the points nor the analysis. | Open the matching scan file, then run the analysis again. |
 | A huge file is slow to appear | COPC and EPT stream detail-first, and a large LAZ shows a preview first. | Look around; the view sharpens as data arrives. |
 

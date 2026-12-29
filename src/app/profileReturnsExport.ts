@@ -26,7 +26,7 @@ import { lightProvenance } from '../export/lightProvenance';
 import { safeEntryName } from '../export/safeText';
 import { exportDigests, type SourceDigest } from '../science/exportDigestRecord';
 import { triggerDownload } from '../io/download';
-import { intensityNormalisationLine, type CloudMetadata, type PointCloud } from '../model/PointCloud';
+import { holdsMeasuredIntensity, intensityNormalisationLine, writesDisplayIntensity, type CloudMetadata, type PointCloud } from '../model/PointCloud';
 import {
   CHUNK_ROWS, profileReturnsCsvChunks,
   profileReturnsReceiptJson,
@@ -38,12 +38,14 @@ import { describeSampleBasis, describeSampleCaveat, formatCount } from '../rende
 import { groundComparisonCsv, groundComparisonText, type GroundComparison } from '../render/measure/groundComparisonDisplay';
 import { profileCsvRefusal, profileExportFileName, safeFileStem } from '../render/measure/profileSummary';
 import { resolveProfileVerticalReference } from '../render/measure/profileVerticalReference';
+import { ownerIdsOf } from './measurementOwnership';
 import { pauser } from './pagePause';
 import { describeFileRead } from '../science/profileFileRead';
 import { strongEtagOf } from '../io/remoteSourceIdentity';
 
 import type { ChunkDecoder } from '../io/copc/copcChunkDecode';
 import type { StreamingSource } from '../render/streaming/StreamingSource';
+import { streamedMetadata } from '../render/streaming/residentSnapshot';
 import type { ProfileExportContext } from './profileExportSource';
 import type { WorkbenchSectionPlot } from './profileWorkbenchSection';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
@@ -75,7 +77,7 @@ export class ProfileReturnsRefusal extends Error {
 
 /** The open streamed scan, with what reads points from its source. */
 export interface StreamedScan {
-  readonly cloud: Pick<StreamingSource, 'kind' | 'name' | 'sourceDigest'>;
+  readonly cloud: Pick<StreamingSource, 'kind' | 'name' | 'sourceDigest'> & Parameters<typeof streamedMetadata>[0];
   readonly decoder: ChunkDecoder | null;
   /** Static scans open beside it. */
   readonly statics: number;
@@ -96,7 +98,8 @@ export interface ProfileReturnsPorts {
     readonly stableIdFor: (viewerId: string) => string | null;
   } | null;
   classificationEpoch(viewerId: string): number;
-  returnReaders(): (kind: ProfileReadKind, id: string) => ProfileReturnReader;
+  /** The readers for a profile drawn on the layers `on` (`profileSeam.returnReaders`). */
+  returnReaders(on?: readonly string[]): (kind: ProfileReadKind, id: string) => ProfileReturnReader;
   crs(): ResolvedCrs | null;
   metresPerUnit(): number | null;
   /** The open streamed scan, or null. Absent reads as null. */
@@ -249,7 +252,7 @@ function settled(ports: ProfileReturnsPorts, id: string, section: ProfileSection
   if (section.points.count === 0) return refuse('Not exported: no returns fell inside this corridor.');
   // Copies: the line the frame check passed, whatever the measurement does later.
   const line: [[number, number, number], [number, number, number]] = [[a[0], a[1], a[2]], [b[0], b[1], b[2]]];
-  return { summary, frame, context, line };
+  return { summary, frame, context, line, on: ownerIdsOf(m) };
 }
 
 /** The base name of the two files and the ZIP. */
@@ -289,11 +292,16 @@ interface ProfileReturnsSaved {
 /**
  * How a source's stored intensity differs from what it measured: the E57
  * per-scan normalisation, or the offset and scale a point list (PTS, PTX, a
- * text file) was given at load. Null when the stored values are the measured ones.
+ * text file) was given at load. Null when the stored values are the measured
+ * ones. `values`: the numbers kept beside the store.
  */
-function intensityStoreNote(meta: CloudMetadata | undefined): string | null {
-  const normalised = intensityNormalisationLine(meta);
-  if (normalised) return normalised;
+function intensityStoreNote(meta: CloudMetadata | undefined, values: ArrayLike<number> | undefined): string | null {
+  const kept = holdsMeasuredIntensity(meta, values);
+  if (meta?.intensityNormalisation?.rescaled) {
+    return values && !kept
+      ? 'intensity: the values as read from a source column named normalised, not measured values'
+      : intensityNormalisationLine(meta, kept);
+  }
   const f = meta?.spectral?.intensity;
   if (!f || (f.scale === 1 && !f.offset && f.rounded + f.clamped === 0)) return null;
   const steps = [
@@ -302,7 +310,7 @@ function intensityStoreNote(meta: CloudMetadata | undefined): string | null {
     ...(f.rounded > 0 ? [`${f.rounded} rounded`] : []),
     ...(f.clamped > 0 ? [`${f.clamped} clamped to 0 to 65535`] : []),
   ];
-  return `intensity: stored for display with ${steps.join(', ')}; measured values retained where the output format holds them`;
+  return `intensity: stored for display with ${steps.join(', ')}; ${kept ? 'measured values retained where the output format holds them' : 'source values not retained'}`;
 }
 
 /**
@@ -313,7 +321,7 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
   const { id, snapshot: snap } = r;
   const { section, filter, indices } = r.plot;
   const points = section.points;
-  const { summary, frame, context, line } = settled(ports, id, section, snap);
+  const { summary, frame, context, line, on } = settled(ports, id, section, snap);
   const generatedAt = (r.now?.() ?? new Date()).toISOString();
   const crs = ports.crs();
   const origin = snap.origin;
@@ -329,7 +337,7 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
   const digestOf = r.digestOf ?? ((cloud: PointCloud) => sourceDigestOf({ key: cloud, streamed: false }));
   const streamId = section.streamingSourceId ?? 'streaming';
 
-  const readers = ports.returnReaders();
+  const readers = ports.returnReaders(on);
   const digests = new Map<string, SourceDigest>();
   await Promise.all(refs.filter((s) => s.kind === 'static').map(async (s) => {
     const cloud = snap.clouds.get(s.id);
@@ -340,8 +348,11 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
     const cloud = s.kind === 'static' ? snap.clouds.get(s.id) : undefined;
     const digest = digests.get(s.id);
     const mask = cloud?.attributeInvalid;
-    const note = cloud?.intensity ? intensityStoreNote(cloud.metadata) : null;
-    const measured = cloud?.sourceIntensity;
+    const values = cloud?.sourceIntensity?.length === s.pointCount ? cloud.sourceIntensity : undefined;
+    // A streamed file's own declaration says that its intensity is a display mapping.
+    const streamMeta = s.kind !== 'static' && snap.stream ? streamedMetadata(snap.stream, null).metadata : undefined;
+    const meta = cloud?.intensity ? cloud.metadata : streamMeta;
+    const note = intensityStoreNote(meta, values);
     return {
       slot: s.slot,
       layerId: s.kind === 'static' ? s.id : streamId,
@@ -353,8 +364,8 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
       ...(s.pointFormat !== undefined ? { pointFormat: s.pointFormat } : {}),
       ...(s.kind !== 'static' ? { streamingNodeKey: s.id } : {}),
       ...(mask && mask.length === s.pointCount ? { attributeInvalid: mask } : {}),
-      ...(note ? { intensityNote: note } : {}),
-      ...(measured && measured.length === s.pointCount ? { sourceIntensity: measured } : {}),
+      ...(note ? { intensityNote: note, intensityDisplay: writesDisplayIntensity(meta, values) } : {}),
+      ...(values ? { sourceIntensity: values } : {}),
       ...(s.kind === 'static'
         ? {
             basis: {

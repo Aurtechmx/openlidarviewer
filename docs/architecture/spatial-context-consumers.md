@@ -30,10 +30,16 @@ Once, at a boundary, then passed down.
   `null`: with no scan open it is the explicit unknown frame, whose
   `metricClaimsPermitted` is `false`, so an early read fails closed rather than
   dereferencing null.
+- `CrsService.contextOf(resolved)` builds the context of a CRS resolved for
+  another scan. A large LAS or LAZ streamed beside loaded scans is read through
+  it: `streamCrsReads` (`src/app/exportCrsResolver.ts`) keeps that context until
+  the service notifies.
 - `spatialContextFrom(cloud.metadata?.crs)` is used where several scans are
   in play at once and there is no single "active" CRS: the epoch comparison
   builds one context per epoch, the streaming grade builds one for the streaming
-  source, and the LAS and report exporters build one for the cloud being written.
+  source, the LAS and report exporters build one for the cloud being written, and
+  the lasso volume builds one for the scan it reads when the live coordinate
+  system describes another scan.
 
 A leaf that calls `spatialContextFrom` while its caller already holds a context
 duplicates that context.

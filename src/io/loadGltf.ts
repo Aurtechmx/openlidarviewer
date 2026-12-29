@@ -34,7 +34,7 @@ import type { SourceFormat } from './sniffFormat';
 import { LoadError } from './loadErrors';
 import type { SourceAlphaFacts } from './sourceSpectral';
 import { DRACO_EXTENSION, planGltfDraco } from './draco/gltfDracoPlan';
-import { accessorNumbers, addPositionDeltas, morphedNormals, primitiveMorph, type GltfAccessor, type PrimitiveMorph } from './gltfMorph';
+import { accessorReader, addPositionDeltas, morphedNormals, primitiveMorph, type GltfAccessor, type PrimitiveMorph, type ReadValue } from './gltfMorph';
 import {
   instanceMatrix, instancingWarning, nodeInstances, planGltfInstancing, tooManyVertices, type InstancingPlan, type NodeInstances,
 } from './gltfInstancing';
@@ -158,8 +158,8 @@ interface NodeWalk {
 /** One mesh primitive under one node, as the walk found it. */
 interface PlacedPrimitive {
   primitive: GltfPrimitive;
-  /** The primitive's POSITION values. */
-  src: ArrayLike<number>;
+  /** Value `i` of the primitive's POSITION. */
+  position: ReadValue;
   world: Matrix4;
   /** Vertices emitted for each instance: the referenced ones. */
   vertexCount: number;
@@ -404,7 +404,7 @@ function placedFloatStep(placed: readonly PlacedPrimitive[]): SourceFloat32Step 
   for (const p of placed) {
     if (p.vertexCount === 0) continue;
     const float = p.primitive.attributes.POSITION?.value instanceof Float32Array;
-    const steps = largestFloat32Steps(float ? p.vertexCount : 0, (i, a) => p.src[(p.used ? p.used[i] : i) * 3 + a], [float, float, float]);
+    const steps = largestFloat32Steps(float ? p.vertexCount : 0, (i, a) => p.position((p.used ? p.used[i] : i) * 3 + a), [float, float, float]);
     if (p.skin) {
       for (let i = 0; float && i < p.vertexCount; i++) {
         out = coarserFloat32Step(out, placedFloat32Step(steps, skinMatrix(p.skin, p.used ? p.used[i] : i, scratch)));
@@ -470,7 +470,7 @@ function collectNode(node: GltfNode, parentWorld: Matrix4, walk: NodeWalk, depth
       const skin = skinned ? primitiveSkin(node.skin, primitive, walk.skins, sourceCount, used, DRACO_EXTENSION) : null;
       // A quantized mesh (KHR_mesh_quantization) may store normalized integer
       // positions; they are decoded before the node transform, as the format says.
-      walk.placed.push({ primitive, src: accessorNumbers(posAttr), world, vertexCount, sourceCount, used, morph, skin, instances });
+      walk.placed.push({ primitive, position: accessorReader(posAttr), world, vertexCount, sourceCount, used, morph, skin, instances });
     }
   }
 
@@ -503,7 +503,7 @@ function normalMatrix(m: readonly number[]): number[] {
  * since a partial channel would misalign with the positions.
  */
 function stagePrimitive(placed: PlacedPrimitive, out: Staging): void {
-  const { primitive, src, vertexCount, sourceCount, used, morph, skin } = placed;
+  const { primitive, position, vertexCount, sourceCount, used, morph, skin } = placed;
   // A primitive that emits no vertices is outside the vertex limit, so its
   // instances are not walked. Its normals still decide whether the channel stays.
   const copies = vertexCount > 0 ? copiesOf(placed) : 0;
@@ -544,8 +544,8 @@ function stagePrimitive(placed: PlacedPrimitive, out: Staging): void {
   const normAttr = primitive.attributes.NORMAL;
   // A quantized mesh (KHR_mesh_quantization) may store normals as normalized
   // signed bytes or shorts; they are decoded before morphing and the unit check.
-  const norm = normAttr && morphedNormals(morph, accessorNumbers(normAttr), sourceCount, normAttr.components ?? normAttr.size ?? 3);
-  const primNormals = norm ? authoredNormals(norm.values, sourceCount, norm.stride) : undefined;
+  const norm = normAttr && morphedNormals(morph, normAttr, sourceCount, normAttr.components ?? normAttr.size ?? 3);
+  const primNormals = norm ? authoredNormals(norm.values, sourceCount, norm.stride, norm.read) : undefined;
   if (primNormals) {
     // Normals transform by the inverse-transpose of the node's upper 3x3,
     // not the matrix itself: under a non-uniform scale the plain matrix
@@ -596,9 +596,9 @@ function stagePrimitive(placed: PlacedPrimitive, out: Staging): void {
       // Morph deltas first, in the mesh's own frame; then the node's world
       // transform, the instance's or the skin's blend, so multi-node scans line up.
       const s = used ? used[i] : i;
-      p[0] = src[s * 3 + 0];
-      p[1] = src[s * 3 + 1];
-      p[2] = src[s * 3 + 2];
+      p[0] = position(s * 3);
+      p[1] = position(s * 3 + 1);
+      p[2] = position(s * 3 + 2);
       if (morph) addPositionDeltas(morph, s, p);
       const [x, y, z] = p;
       const e = matrixOf(s);

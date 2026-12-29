@@ -47,6 +47,8 @@ import { layerUpFrameFromContext, upFrameRefusal } from '../geo/frame/layerUpFra
 import { increment as recordUsage } from '../diagnostics/usageCounters';
 import { captureProvenance, isNonTerrainVerdict } from '../diagnostics/captureProvenance';
 import { triggerDownload } from '../io/download';
+import { withoutBaseCode } from '../convert/baseCode';
+import { cloudFitsDegrees, scanFitsDegrees, streamFitsDegrees } from '../io/possibleDegrees';
 import { cloudFileOf } from '../io/sourceFiles';
 import { archiveNameOf } from '../io/archiveSource';
 
@@ -70,7 +72,7 @@ import { measurementRowText } from './measureResultModel';
 import { analysedBasisLine, type AnalysedBasis } from '../terrain/export/analysedBasis';
 
 /** Re-exported so the shell wires report and KML ownership from one import. */
-export { ownershipOf, ownershipViewOf, handOverLayerWork, releaseOpenStreamMarks } from './measurementOwnership';
+export { itemsOnClosedScans, ownershipOf, ownershipViewOf, handOverLayerWork, releaseOpenStreamMarks } from './measurementOwnership';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Pure decisions the extraction exposes — decidable without a Viewer, the report
@@ -95,10 +97,13 @@ function archiveField(cloud: object): { sourceArchive?: string } {
  * converted under the override then carried metadata naming the old CRS would place
  * confidently in the wrong frame — worse than no label. The raw source name stays
  * available on the cloud for provenance.
+ *
+ * The geographic code of a projected record is left out when it is the base of
+ * the projection; `fitDegrees` says whether the coordinates fit degrees.
  */
-export function effectiveCrsName(crs: ResolvedCrs | null): string | undefined {
+export function effectiveCrsName(crs: ResolvedCrs | null, fitDegrees?: () => boolean): string | undefined {
   return crs && (crs.kind === 'projected' || crs.kind === 'geographic')
-    ? crs.name
+    ? withoutBaseCode(crs, fitDegrees).name
     : undefined;
 }
 
@@ -253,7 +258,7 @@ export function geoContextForCloud(c: PointCloud, crs: ResolvedCrs | null): GeoE
   const coverageNote = truncationNote(c);
   const basis = coverageNote ? 'partial' : declared != null && declared > c.pointCount ? 'sampled' : declared != null ? 'full' : null;
   return {
-    origin: c.sourceOrigin, crsName: effectiveCrsName(crs), name: c.name, crs, source: { key: c, streamed: false },
+    origin: c.sourceOrigin, crsName: effectiveCrsName(crs, () => cloudFitsDegrees(c)), name: c.name, crs, source: { key: c, streamed: false },
     interpretation: { ...sourceInterpretationOf(c.metadata?.interpretationLevel ?? null, basis), coverageNote },
   };
 }
@@ -268,7 +273,7 @@ export interface GeoExportContext {
   name: string | null;
   /** Probe interpretation level and data basis of the active scan, for export provenance. */
   interpretation?: SourceInterpretationRecord;
-  /** The resolved CRS the frame came from (`CrsService.current()`), for export provenance. */
+  /** The resolved CRS the frame came from (`ReportExportDeps.crsCurrent`), for export provenance. */
   crs?: ResolvedCrs | null;
   /** The scan the export describes, for the source-file digest. */
   source?: { readonly key: object; readonly streamed: boolean };
@@ -308,6 +313,12 @@ export interface ReportExportDeps {
    * measurement that records no scan is the active scan's.
    */
   readonly measurementOwnership?: () => OwnershipView;
+  /**
+   * Loads the measurement export and gives its reader of the files that can
+   * hold the placed measurements. The report names them for work picked across
+   * scans, which it leaves out, and names none when this is omitted or fails.
+   */
+  readonly loadMeasurementFormats?: () => Promise<() => readonly string[]>;
   /**
    * The current terrain analysis result, or null when none is on screen or it
    * is stale. Its figures fill the Technical Report's Terrain analysis section.
@@ -362,7 +373,6 @@ export function exportGeoContext(deps: ReportExportDeps): GeoExportContext {
   // to CrsService on commit (blocker 2). Source A, when wanted, belongs only in a
   // field explicitly labelled source-declared, never in the active CRS label.
   const crs = deps.crsCurrent();
-  const crsName = effectiveCrsName(crs);
   if (deps.scans.activeId) {
     const c = viewer.getCloud(deps.scans.activeId);
     // SOURCE frame (float64-transform.md step 2): sessions save + import here.
@@ -370,7 +380,7 @@ export function exportGeoContext(deps: ReportExportDeps): GeoExportContext {
   }
   const sc = viewer.streamingCloud;
   if (sc) {
-    return { origin: sc.renderOrigin, crsName, name: sc.name, crs, source: { key: sc, streamed: true }, interpretation: sourceInterpretationOf(undefined, 'resident-only') };
+    return { origin: sc.renderOrigin, crsName: effectiveCrsName(crs, () => streamFitsDegrees(sc)), name: sc.name, crs, source: { key: sc, streamed: true }, interpretation: sourceInterpretationOf(undefined, 'resident-only') };
   }
   return { origin: [0, 0, 0], crsName: undefined, name: null };
 }
@@ -430,8 +440,8 @@ export function classificationShare(cloud: {
 export async function generateReportPdf(
   templateId: string,
   deps: ReportExportDeps,
-  /** Where the PDF goes; a download by default. */
-  deliver: (blob: Blob, fileName: string) => void = triggerDownload,
+  /** Where the PDF goes, with the scan it describes; a download by default. */
+  deliver: (blob: Blob, fileName: string, scan: object) => void = triggerDownload,
 ): Promise<readonly string[]> {
   // the report flow needs the Viewer state; ensure it's loaded.
   await deps.viewerReady;
@@ -441,9 +451,12 @@ export async function generateReportPdf(
   // owned measurements and annotations (deep-copied) and the units. Loading the
   // engine, hashing the source and rendering all yield, and another scan can
   // open or become active meanwhile; nothing after the first await reads the
-  // live app, so the PDF describes the scan that was active at the click.
-  const streamingCloud = viewer.streamingCloud;
+  // live app, so the PDF describes the scan that was active at the click, or
+  // the stream when no scan is loaded in full. The one exception is the list of
+  // files that can hold work picked across scans. A stream beside the active
+  // scan is left out.
   const staticCloud = deps.scans.activeCloud() ?? undefined;
+  const streamingCloud = staticCloud ? null : viewer.streamingCloud;
   if (!streamingCloud && !staticCloud) {
     throw new Error('Load a scan first.');
   }
@@ -451,14 +464,14 @@ export async function generateReportPdf(
   // Build the MetadataInputs the composer + dataset-summary section need.
   //
   // CRS authority: the report's spatial context, unit gate and stamped CRS row
-  // all read the RESOLVED active CRS (the same `crsService.current()` every
-  // conversion, export and validation gate uses), never the file's declared
+  // all read the RESOLVED active CRS (the same `crsService.current()` the
+  // measurement exports and the site KML use), never the file's declared
   // metadata. A user CRS/unit override is thereby honoured in the PDF, and a
   // scan resolved to Local / no-CRS states local/unknown honestly rather than
   // resurrecting the rejected source CRS. `effectiveCrsName` keeps the stamped
   // label to a frame that actually names coordinates (projected/geographic).
   const activeCrs = deps.crsCurrent();
-  const activeCrsLabel = effectiveCrsName(activeCrs);
+  const activeCrsLabel = effectiveCrsName(activeCrs, () => scanFitsDegrees(streamingCloud ? null : staticCloud, streamingCloud));
   const crsRows = crsMetadataRows(activeCrs, activeCrsLabel);
   // The producer's classes, edited by hand in the viewer, are not stated as the producer's.
   const classesEditedInViewer = producerClassesEditedInViewer(staticCloud);
@@ -584,9 +597,11 @@ export async function generateReportPdf(
   //
   // Wrapped because a throw must not sink the whole PDF. The section renders
   // "No provenance fingerprint available" when the fingerprint is undefined.
+  // A stream open beside loaded scans has its own entry in the store, so the
+  // active scan's is asked for by id.
   let provenanceFp: ReportProvenanceFingerprint | undefined;
   try {
-    const f = captureProvenance.fingerprint();
+    const f = captureProvenance.fingerprint(staticCloud ? deps.scans.activeId : null);
     if (f) {
       provenanceFp = {
         label: f.label,
@@ -637,10 +652,11 @@ export async function generateReportPdf(
   // no vertical to print any figure along; it is withheld with the reason.
   const ownership = deps.measurementOwnership ? deps.measurementOwnership() : { layers: [], activeViewerId: deps.scans.activeId ?? null };
   const notes = annotationsOwnedByActive(viewer.annotate.getAnnotations(), ownership);
-  const owned = withholdUnresolvedUp(measurementsOwnedByActive(
-    viewer.measure.getMeasurements(),
-    ownership,
-  ), (m) => viewer.measure.unitFrameOf?.(m).upRefusal);
+  const placed = viewer.measure.getMeasurements().map((m) => ({ ...m }));
+  const upRefusals = new Map(placed.map((m) => [m.id, viewer.measure.unitFrameOf?.(m).upRefusal]));
+  const ownedBy = (fileFormats?: () => readonly string[]) =>
+    withholdUnresolvedUp(measurementsOwnedByActive(placed, ownership, fileFormats), (m) => upRefusals.get(m.id));
+  const owned = ownedBy();
   // The Technical Report's terrain section, from the analysis on screen (static scans only).
   const terrain = staticCloud ? deps.terrainResult?.() ?? null : null;
   const captured = {
@@ -648,7 +664,9 @@ export async function generateReportPdf(
     ...(terrain && staticCloud ? { terrainSummaryFacts: terrainSummaryFacts(terrain, staticCloud, deps.terrainAnalysedBasis?.()) } : {}),
     subtitle: metadata.fileName,
     visuals: [],          // user-pre-rendered Studio exports
-    annotations: notes.own.map((a) => structuredClone(a)),
+    // Labelled with the system the report states for the scan. A note stores
+    // the system name its scan had when the note was placed.
+    annotations: notes.own.map((a) => ({ ...structuredClone(a), crs: activeCrsLabel })),
     annotationsWithheld: notes.withheld,
     measurements: owned.own.map((m) => structuredClone(m)),
     measurementsWithheld: owned.withheld,
@@ -690,7 +708,13 @@ export async function generateReportPdf(
     sourceMetadata: staticCloud?.metadata?.sourceMetadata,
   };
 
-  const report = await deps.loadReportEngine();
+  // The measurement export knows which files can hold work picked across scans,
+  // and is loaded for such work alone. None is named once a scan of the capture
+  // is closed.
+  const across = placed.some((m) => (m.pickLayers?.length ?? 0) > 1);
+  const [report, fileFormats] = await Promise.all([deps.loadReportEngine(), across ? deps.loadMeasurementFormats?.().catch(() => undefined) : undefined]);
+  const measurementsWithheld = fileFormats && ownership.layers.every((l) => l.stream || viewer.getCloud(l.viewerId))
+    ? ownedBy(fileFormats).withheld : owned.withheld;
   metadata = { ...metadata, digests: await report.resolveExportDigests(digestSource, activeCrs) };
   // Derive the cover title from the actual template so each template
   // produces a distinct, recognisable PDF. The user-reported bug — "all
@@ -713,7 +737,7 @@ export async function generateReportPdf(
   // The scan report follows the session's sheet style: Light and Dark take the sheet themes, Classic its own.
   const style = sheetStyle();
   const branding = style === 'classic' ? undefined : { theme: style === 'dark' ? 'sheet-dark' as const : 'sheet-light' as const };
-  const composed = report.composeReportInputs({ ...captured, ...(branding ? { branding } : {}), templateId: validatedTemplateId, title: coverTitle, metadata });
+  const composed = report.composeReportInputs({ ...captured, measurementsWithheld, ...(branding ? { branding } : {}), templateId: validatedTemplateId, title: coverTitle, metadata });
   // Letter portrait unless landscape, A4 or A3 was picked beside the template.
   const inputs = {
     ...composed,
@@ -725,7 +749,7 @@ export async function generateReportPdf(
   // The download filename now mirrors the template choice so the
   // user's Downloads folder distinguishes a Survey Summary from an
   // Engineering Inspection at a glance.
-  deliver(result.blob, `${exportFileStem}-${validatedTemplateId}.pdf`);
+  deliver(result.blob, `${exportFileStem}-${validatedTemplateId}.pdf`, digestSource.key);
   // Per-section render failures are caught by the engine's isolation pass and
   // surfaced as a `failedSections` list: the PDF still ships but misses those
   // sections. The caller warns once its progress toast is gone.

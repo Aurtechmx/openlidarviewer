@@ -79,9 +79,10 @@ export function sampledRecordIndex(b: number, step: number, count: number, seed 
 
 /**
  * The full set of record indices a stratified stride-decode keeps, in
- * ascending order — one per bucket. Pure; used by the tests and as the
- * reference definition of the sampling. (The decoders compute the same
- * indices on the fly via `pickInBucket`, so they never materialise this.)
+ * ascending order, one per bucket. Pure; the reference definition of the
+ * sampling, and the sample of {@link checkSampleIndices}. (The decoders compute
+ * the same indices on the fly via `pickInBucket`, so they never materialise
+ * this.)
  */
 export function stratifiedSampleIndices(
   count: number,
@@ -94,4 +95,17 @@ export function stratifiedSampleIndices(
   const out: number[] = [];
   for (let b = 0; b < total; b++) out.push(pickInBucket(b, s, count, rand));
   return out;
+}
+
+/** The most points a check of the coordinates of a scan reads. */
+const CHECK_SAMPLE = 4096;
+
+/**
+ * The points that a check of the coordinates reads: every one of a small scan,
+ * else one from each of at most 4,096 equal buckets, at a seeded random place in
+ * the bucket. An organised scan repeats its rows in every column, so an even step
+ * could read the same row each time.
+ */
+export function checkSampleIndices(count: number): number[] {
+  return stratifiedSampleIndices(count, Math.ceil(count / CHECK_SAMPLE));
 }

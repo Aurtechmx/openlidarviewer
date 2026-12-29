@@ -39,6 +39,7 @@ import { CHUNK_DECODE_FORMATS, decodeLazChunkLocal } from './decodeLazChunked';
 import { getLazPerf } from '../lazDecode';
 import {
   packTileRecord,
+  TileMarks,
   tileRecordBytes,
   tileSchemaForHeader,
   type TileSchema,
@@ -146,6 +147,7 @@ async function sampleLas(
   const ctx = decodeContext(opened.header, opened.origin);
   const schema = tileSchemaForHeader(opened.header.pointFormat, ctx);
   const recordBytes = tileRecordBytes(schema);
+  const marks = new TileMarks(opened.header.olvDeclaration);
 
   // Short runs over many bands: a long run of consecutive records is a few
   // whole scanner sweeps, which shows as rings rather than an even thinning.
@@ -162,6 +164,7 @@ async function sampleLas(
     const start = Math.min(Math.floor(b * step), total - perBand);
     const count = Math.min(perBand, target - sampled);
     const batch = await opened.readBatch(start, count);
+    marks.note(batch.raw);
     chunks.push(packBatch(batch.raw, batch.count, schema, recordBytes));
     if (!opened.boundsTrusted) positions.push(batch.raw.positions.subarray(0, batch.count * 3));
     sampled += batch.count;
@@ -174,7 +177,7 @@ async function sampleLas(
   return {
     records: concat(chunks, sampled * recordBytes),
     recordBytes,
-    schema,
+    schema: { ...schema, marks: marks.held },
     pointCount: sampled,
     origin: opened.origin,
     localMin: min,
@@ -210,6 +213,7 @@ async function sampleLaz(
   const ctx = decodeContext(header, origin);
   const schema = tileSchemaForHeader(header.pointFormat, ctx);
   const recordBytes = tileRecordBytes(schema);
+  const marks = new TileMarks(header.olvDeclaration);
   const lazPerf = await getLazPerf();
 
   // Pick a spread of chunk indices across the file, so the decoded points span
@@ -261,6 +265,7 @@ async function sampleLaz(
       ctx,
     });
     finalizeRawColors(raw);
+    marks.note(raw);
     const take = Math.min(c.pointCount, share, target - sampled);
     // Spread the share across the whole chunk: a chunk is a stretch of scan
     // time, and its first records alone trace a few whole scanner sweeps.
@@ -277,7 +282,7 @@ async function sampleLaz(
   return {
     records: concat(packed, sampled * recordBytes),
     recordBytes,
-    schema,
+    schema: { ...schema, marks: marks.held },
     pointCount: sampled,
     origin,
     localMin: min,

@@ -28,7 +28,7 @@ import { loadViewCube } from '../lazyChunks';
 import { storageGet, storageSet } from './safeStorage';
 import type { CameraOrientation, CubeOrientation, CubeTarget, StandardView } from '../render/viewCubeMath';
 import type { ViewCubeHandle, ViewCubeOptions } from './viewCube';
-import type { CrsKind } from '../geo/CoordinateTypes';
+import type { NorthFrame } from '../app/scanConvergence';
 
 /** The slice of the Viewer the compass reads. */
 export interface CompassViewer {
@@ -121,11 +121,11 @@ export interface CompassControllerOptions {
   /** The Home control. Defaults to the viewer's `frameAll`. */
   onHome?: () => void;
   /**
-   * The active scan's horizontal CRS: its shape, EPSG code and WKT. With it,
+   * The active scan's horizontal CRS: its shape, code, WKT and record. With it,
    * the cube's north face states where true north lies from grid north at the
    * scan centre, or why no figure is given (app/scanConvergence.ts).
    */
-  northFrame?: () => { readonly kind: CrsKind; readonly epsg?: number | null; readonly wkt?: string | null };
+  northFrame?: () => NorthFrame;
 }
 
 export interface CompassController {

@@ -13,10 +13,10 @@
  */
 
 import { openConfirmChoice, type ConfirmChoice, type ConfirmOptions } from '../ui/Modal';
-import { describeDiscardableWork, hasDiscardableWork, type DiscardableWork } from './closeScanGuard';
+import { describeDiscardableWork, hasDiscardableWork, onClosedScan, withoutScanLine, type DiscardableWork } from './closeScanGuard';
 import { ATTACHED_FILES_NOTE } from './attachedFiles';
 import { memoryCopyLine } from './memoryCopies';
-import { keepClassEditsLine } from './classEditLayers';
+import { joinLayerNames, keepClassEditsLine } from './classEditLayers';
 import type { HeldLoss } from './pendingSessionRestore';
 import { classChangesLeftOutLine, classChangesLeftOutOfLastSave } from './session/classChanges';
 
@@ -38,7 +38,7 @@ export interface ReplaceRequest {
   readonly editsOnly?: boolean;
   /** The import takes the place of this session, which waits for its scan with edits. The question is about it alone, whatever is in the viewer. */
   readonly waiting?: string;
-  /** Work of an earlier session, waiting for scans that are not open, that the import leaves out. */
+  /** Work waiting for scans that are not open that the import leaves out or holds in another state. */
   readonly held?: HeldLoss | null;
   /** With `held`: no scan is open, so a session cannot carry that work. */
   readonly noScan?: boolean;
@@ -102,7 +102,7 @@ function waitingSessionQuestion(req: ReplaceRequest, what: string): ConfirmOptio
   };
 }
 
-/** The held work an import leaves out, as one phrase. */
+/** The held work an import replaces, as one phrase. */
 function describeHeld(h: HeldLoss): string {
   const what = describeDiscardableWork({ ...h, classEdits: false, results: 0 });
   return h.names.length > 0 ? `${what} waiting for ${h.names.map((n) => `“${n}”`).join(' and ')}` : `${what} waiting for a scan that is not open`;
@@ -135,7 +135,8 @@ export function requestReplace(req: ReplaceRequest, deps: ReplaceGuardDeps): Pro
     const keep = async (): Promise<void> => {
       let kept = false;
       try { kept = (await deps.snapshot?.(!!req.held)) === true; } catch { kept = false; }
-      if (kept) deps.notify?.(`The replaced work is kept for recovery in this browser${work.attachedFiles ? ', without its attached files' : ''}.`);
+      const without = joinLayerNames([work.attachedFiles ? 'its attached files' : '', work.classEdits ? 'its class edits' : '', work.draft ? 'the unsaved annotation edit' : '', work.withoutScan ? onClosedScan(work.withoutScan) : ''].filter(Boolean));
+      if (kept) deps.notify?.(`The replaced work is kept for recovery in this browser${without && `, without ${without}`}.`);
     };
     if (req.noSave && inScene) {
       const q = waitingSessionQuestion(req, describeDiscardableWork(work));
@@ -155,6 +156,7 @@ export function requestReplace(req: ReplaceRequest, deps: ReplaceGuardDeps): Pro
     if (!save) lines.push('This cannot be undone from the viewer.');
     else if (!work.classEdits) lines.push('Save the current session first to keep it.');
     else if (counted) lines.push('Save the current session first to keep the measurements, annotations and views.');
+    if (save && work.withoutScan) lines.push(withoutScanLine(work.withoutScan));
     if (save && work.attachedFiles) lines.push(ATTACHED_FILES_NOTE);
     if (work.classEdits) lines.push(keepClassEditsLine(work.classEditLayers ?? []));
     if (work.memoryCopy && req.kind === 'scan') lines.push(memoryCopyLine(work.memoryCopy));

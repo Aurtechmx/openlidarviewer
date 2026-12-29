@@ -20,8 +20,9 @@
 import { LoadCancelledError } from '../io/loadFile';
 import type { DiscardableWork } from './closeScanGuard';
 import type { ReplaceOutcome } from './discardGuard';
+import { clearedLasso, clearedShape, holdListedViews } from './layerLeaves';
 import { RETIRED_SCAN_OWNER, ownerIdsOf, type OwnedItem } from './measurementOwnership';
-import { guardReplacedWork, settleReplacedWork, type ReplaceDecision } from './openStreaming';
+import { cardSince, clearedCard, guardReplacedWork, preparedWorkMessage, settleReplacedWork, type OpenStreamingDeps, type ReplaceDecision } from './openStreaming';
 import type { HeavyLasBridgeDeps } from './heavyLasTypes';
 import { heldFileCount } from './attachedFiles';
 import type { AttachmentRef, AttachmentStore } from '../model/annotationAttachments';
@@ -42,15 +43,26 @@ export interface HeavyReplacePlan {
   readonly staticCount: number;
 }
 
-/** Work owned by one of the static layers that stay open. */
-function ownedByStatic(item: OwnedItem, staticOwners: readonly string[]): boolean {
-  return ownerIdsOf(item).some((id) => staticOwners.includes(id));
+/**
+ * Whether the work naming `ids` goes with a stream beside static layers: it is
+ * on that stream, or on a scan replaced before. Every pick beside a static
+ * layer names its scan, so work that names none is not on the stream.
+ */
+function onStream(ids: readonly string[], staticOwners: readonly string[]): boolean {
+  return ids.some((id) => isPreviewRecord(id) || id === RETIRED_SCAN_OWNER) && !ids.some((id) => staticOwners.includes(id));
 }
 
 /** The stores a replace reads and prunes. */
 export interface ReplaceWorkStores {
-  measure: { getMeasurements(): readonly (OwnedItem & { id: string })[]; removeMeasurement(id: string): unknown; claimUnowned(owner: string): void };
-  annotate: { readonly attachments?: Pick<AttachmentStore, 'has'>; getAnnotations(): readonly (OwnedItem & { id: string; readonly attachments?: readonly AttachmentRef[] })[]; remove(id: string): void; claimUnowned(owner: string): void; resetHistory(): void };
+  measure: {
+    getMeasurements(): readonly (OwnedItem & { id: string })[]; removeMeasurement(id: string): unknown; claimUnowned(owner: string): void;
+    heldWork?(): readonly OwnedItem[]; forgetShapes?(gone: (layerIds: readonly string[]) => boolean): boolean;
+  };
+  annotate: {
+    readonly attachments?: Pick<AttachmentStore, 'has'>; readonly cardLayer?: string | null; readonly unsavedCard?: number | null;
+    getAnnotations(): readonly (OwnedItem & { id: string; readonly attachments?: readonly AttachmentRef[] })[]; remove(id: string): void; claimUnowned(owner: string): void; resetHistory(): void;
+    heldWork?(): readonly OwnedItem[];
+  };
 }
 
 /** The stable ids of the open static layers that stay open through a replace. */
@@ -60,42 +72,82 @@ export function staticOwnersOf(statics: readonly string[], stableLayerId: (id: s
 
 /**
  * Narrow the replace question to the stream's work when static layers stay
- * open: work owned by a static layer stays, and so do the saved views.
+ * open: every other measurement and annotation stays, and so do the saved
+ * views, the class edits and a card open on a static layer.
  */
 export function staticWorkScope(viewer: ReplaceWorkStores, staticOwners: readonly string[]): (work: DiscardableWork) => DiscardableWork {
   const { measure, annotate } = viewer;
-  const notes = () => annotate.getAnnotations().filter((a) => !ownedByStatic(a, staticOwners));
+  const notes = () => annotate.getAnnotations().filter((a) => onStream(ownerIdsOf(a), staticOwners));
+  const shapes = () => measure.getMeasurements().filter((m) => onStream(ownerIdsOf(m), staticOwners));
   return (work) => ({
     ...work,
-    measurements: measure.getMeasurements().filter((m) => !ownedByStatic(m, staticOwners)).length,
+    measurements: shapes().length,
     annotations: notes().length,
     views: 0,
+    ...(work.classEdits ? { classEdits: false, classEditLayers: [] } : {}),
+    ...(work.draft ? { draft: onStream(annotate.cardLayer ? [annotate.cardLayer] : [], staticOwners) } : {}),
     ...(work.attachedFiles && annotate.attachments ? { attachedFiles: heldFileCount(notes(), annotate.attachments) } : {}),
+    ...(work.withoutScan ? { withoutScan: [...shapes(), ...notes()].filter((x) => ownerIdsOf(x).includes(RETIRED_SCAN_OWNER)).length } : {}),
     // A copy open as a static layer stays open.
     ...(work.memoryCopy ? { memoryCopy: null } : {}),
   });
 }
 
 /**
- * A confirmed Replace with static layers staying open: remove only the work
- * the question named (anything placed while the file was being prepared was
- * never offered for discard), forget the annotation undo history those items
- * sat in, and stamp what is left unowned as the retired scan's.
+ * A file took the place of a stream that had static layers beside it when the
+ * question was asked. `open` holds the stable id of each of those layers still
+ * open, null for one with no identity.
+ *
+ * A confirmed Replace removes the work the question named. Work placed on the
+ * stream since is kept, marked as taken on a scan that is not open. Work that
+ * names no scan is recorded as the one static layer's, stays as it is with
+ * several, and counts as the stream's only with none left. The shape being
+ * drawn and a waiting lasso result are cleared when they have points on the
+ * stream.
+ *
+ * With no static layer left, the clip box and point filters go, and the saved
+ * views, which the question did not name, are held. Returns what to tell the
+ * user, or null.
  */
-export function removeReplacedStreamWork(
+export function settleStreamBeside(
   viewer: ReplaceWorkStores,
-  staticOwners: readonly string[],
-  seen: { measurements: ReadonlySet<string>; annotations: ReadonlySet<string> } | null,
-): void {
-  for (const m of viewer.measure.getMeasurements()) {
-    if (!ownedByStatic(m, staticOwners) && (!seen || seen.measurements.has(m.id))) viewer.measure.removeMeasurement(m.id);
+  decision: ReplaceDecision,
+  open: readonly (string | null)[],
+  scene: Pick<OpenStreamingDeps, 'bookmarks' | 'refreshViewsUI' | 'retireSceneState' | 'dropLasso'>,
+): string | null {
+  const { measure, annotate } = viewer;
+  const { seen, beside = [] } = decision, card = cardSince(annotate, seen);
+  const replaced = (x: OwnedItem): boolean => {
+    const ids = ownerIdsOf(x);
+    return onStream(ids, beside) || (ids.length === 0 && open.length === 0);
+  };
+  // Copies: removing an item changes the list the store returns.
+  const taken = measure.getMeasurements().filter(replaced), notes = annotate.getAnnotations().filter(replaced);
+  if (decision.outcome === 'replace') {
+    for (const m of taken) if (!seen || seen.measurements.has(m.id)) measure.removeMeasurement(m.id);
+    for (const a of notes) if (!seen || seen.annotations.has(a.id)) annotate.remove(a.id);
+    annotate.resetHistory();
   }
-  for (const a of viewer.annotate.getAnnotations()) {
-    if (!ownedByStatic(a, staticOwners) && (!seen || seen.annotations.has(a.id))) viewer.annotate.remove(a.id);
+  const laterM = seen ? taken.filter((m) => !seen.measurements.has(m.id)).length : 0;
+  const laterA = seen ? notes.filter((a) => !seen.annotations.has(a.id)).length : 0;
+  // A pick on the stream names it and can have no owner. The claim below is for work on the layer alone.
+  for (const x of [...taken, ...notes, ...(measure.heldWork?.() ?? []), ...(annotate.heldWork?.() ?? [])]) {
+    if (!x.owner && replaced(x)) x.owner = { layerId: RETIRED_SCAN_OWNER, frame: 'project' };
   }
-  viewer.annotate.resetHistory();
-  viewer.measure.claimUnowned(RETIRED_SCAN_OWNER);
-  viewer.annotate.claimUnowned(RETIRED_SCAN_OWNER);
+  const sole = open.length === 1 ? open[0] : null;
+  if (sole) { measure.claimUnowned(sole); annotate.claimUnowned(sole); }
+  const said = [
+    ...(laterM + laterA > 0 ? [preparedWorkMessage(laterM, laterA, decision.name)] : []),
+    ...(measure.forgetShapes?.((ids) => (ids.length > 0 ? ids.some((id) => !open.includes(id)) : open.length === 0)) ? [clearedShape()] : []),
+    ...(scene.dropLasso?.() ? [clearedLasso()] : []),
+    ...clearedCard(annotate, card),
+  ];
+  if (open.length === 0) {
+    const views = holdListedViews(scene);
+    if (views) said.push(views);
+    scene.retireSceneState?.();
+  }
+  return said.length > 0 ? said.join(' ') : null;
 }
 
 /**
@@ -122,10 +174,11 @@ export async function askHeavyReplace(deps: HeavyLasBridgeDeps, name: string): P
       {
         replaceGuard: deps.streaming.replaceGuard && ((req) => deps.streaming.replaceGuard!({ ...req, ...(scope ? { scope } : {}) })),
         getViewer: deps.streaming.getViewer,
+        bookmarks: deps.streaming.bookmarks,
       },
       name,
     );
-    return { replacingStream, outcome: decision.outcome, decision, staticOwners, staticCount: statics.length };
+    return { replacingStream, outcome: decision.outcome, decision: statics.length > 0 ? { ...decision, beside: staticOwners } : decision, staticOwners, staticCount: statics.length };
   } catch (err) {
     if (err instanceof LoadCancelledError) return null;
     throw err;
@@ -158,60 +211,30 @@ export async function askEditsSince(deps: HeavyLasBridgeDeps, name: string, sign
 /**
  * After the new source committed. Replacing a stream: a confirmed Replace
  * clears the work the question named; anything else keeps it, stamped as the
- * retired scan's so a saved session never writes it under the new file. Over
+ * retired scan's so a saved session never writes it under the new file. The
+ * views saved on that stream go with it when it was the whole scene. Over
  * static layers: their work and saved views stay; work taken while one static
  * layer was the whole scene is recorded as that layer's.
+ *
+ * Returns what to tell the user about a stream replaced beside static layers,
+ * or null.
  */
-export function settleHeavyReplace(deps: HeavyLasBridgeDeps, plan: HeavyReplacePlan): void {
+export function settleHeavyReplace(deps: HeavyLasBridgeDeps, plan: HeavyReplacePlan): string | null {
   const viewer = deps.getViewer();
+  // A static layer can have been removed since the question.
+  const open = viewer.clouds().map((id) => deps.stableLayerId?.(id) ?? null);
   if (!plan.replacingStream) {
     noteUncoveredSessionEdits();
-    const sole = plan.staticCount === 1 ? plan.staticOwners[0] : undefined;
+    const sole = plan.staticCount === 1 && open.length === 1 ? plan.staticOwners[0] : undefined;
     if (sole) {
       viewer.measure.claimUnowned(sole);
       viewer.annotate.claimUnowned(sole);
     }
-    return;
+    return null;
   }
-  if (plan.staticCount === 0) {
+  if (!plan.decision?.beside) {
     settleReplacedWork(deps.streaming, plan.decision ?? { outcome: plan.outcome, name: '', seen: null, replacesScene: true });
-    return;
+    return null;
   }
-  if (plan.outcome === 'replace') {
-    removeReplacedStreamWork(viewer, plan.staticOwners, plan.decision?.seen ?? null);
-    return;
-  }
-  viewer.measure.claimUnowned(RETIRED_SCAN_OWNER);
-  viewer.annotate.claimUnowned(RETIRED_SCAN_OWNER);
-}
-
-/** The part of a resolved CRS the frame notice compares and names. */
-export interface FrameSummary {
-  readonly name: string;
-  readonly epsg?: number;
-  readonly linearUnit: string;
-}
-
-function frameLabel(f: FrameSummary | null): string {
-  if (f === null) return 'no CRS';
-  if (f.epsg != null) return `EPSG:${f.epsg}`;
-  return f.name;
-}
-
-/**
- * A stream opened beside a static layer publishes its coordinate system while
- * the static layer stays the active scan, so that layer's measurements, report
- * and exports read in the stream's frame. Until the frames are kept apart, the
- * user is told when they differ. `before` is the published CRS before the
- * stream committed, `after` the one it published; null is a scan with no CRS.
- */
-export function streamFrameNotice(before: FrameSummary | null, after: FrameSummary | null): string | null {
-  if (before === null && after === null) return null;
-  if (before !== null && after !== null) {
-    const same = before.epsg != null || after.epsg != null
-      ? before.epsg === after.epsg
-      : before.name === after.name && before.linearUnit === after.linearUnit;
-    if (same) return null;
-  }
-  return `The streamed scan's coordinate system (${frameLabel(after)}) differs from the open scan's (${frameLabel(before)}). Measurements on the earlier scan now read in the stream's units; check them before use.`;
+  return settleStreamBeside(viewer, plan.decision, open, deps.streaming);
 }

@@ -27,7 +27,7 @@
  */
 
 import { chooseNoData, assertNoDataClear } from '../export/demNoData';
-import { epsgUnitConflict } from '../../convert/epsgUnitConflict';
+import { definitionConflict, ownCodeUnitConflict, type RecordUnit } from '../../convert/epsgUnitConflict';
 import { wktForEpsg } from '../../io/epsgWkt';
 import { linearUnitLabel, rasterHorizontalWkt, type CrsLinearUnit } from '../../io/crs';
 import type { EpochPointCounts } from './compareEpochs';
@@ -132,7 +132,7 @@ export function changeToEsriAscii(input: ChangeRasterInput): string {
  * origin and cell size; for both scans, the vertical fields name the datum and
  * unit their source heights were declared in (never written to the .prj).
  */
-export interface ChangeRasterCrs {
+export interface ChangeRasterCrs extends Partial<RecordUnit> {
   readonly kind: 'projected' | 'geographic' | 'geocentric' | 'local' | 'unknown';
   readonly name: string;
   readonly epsg?: number;
@@ -265,7 +265,7 @@ export function changeRasterSidecars(input: ChangeRasterSidecarInput): ChangeRas
     const own = crs.wkt?.trim();
     // A definition built from the code states the code's unit, so it is used
     // only where the scan's coordinates are in that unit.
-    const conflict = own ? null : epsgUnitConflict(crs.epsg ?? null, { unit: crs.linearUnit });
+    const conflict = own ? null : definitionConflict(crs.epsg ?? null, { unit: crs.linearUnit, geographic: crs.kind === 'geographic' });
     if (conflict) {
       throw new ChangeRasterRefusal(`Difference raster not written: ${conflict} A .prj for the code would misplace the grid.`);
     }
@@ -283,11 +283,13 @@ export function changeRasterSidecars(input: ChangeRasterSidecarInput): ChangeRas
     }
   }
   const after = input.afterCrs ?? crs;
+  const unitConflict = ownCodeUnitConflict(crs);
   const metadata = [
     'Change raster metadata',
     `Horizontal CRS: ${crs.kind === 'local' ? 'local coordinates (no CRS)' : crs.name}`,
     `EPSG: ${crs.epsg ?? 'not declared'}`,
     `Horizontal CRS kind: ${crs.kind}`,
+    ...(unitConflict ? [`Unit: ${unitConflict} The .prj states the unit of the source.`] : []),
     `Cell value unit: ${input.valueUnit}`,
     input.verticalCorrection
       ? 'Cell values: signed height difference with the stable-ground offset removed, not a height on any vertical datum'

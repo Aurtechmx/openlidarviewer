@@ -26,7 +26,7 @@ import { layerUpFrameOf, type LayerFrameCrs } from './layerUpFrames';
 import type { LayerUpFrame } from '../geo/frame/layerUpFrame';
 import type { PointCloud } from '../model/PointCloud';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
-import type { AnchorStep } from '../export/lonLatMapper';
+import { movedExtent, type AnchorStep, type DataExtent } from '../export/lonLatMapper';
 import type { CrsService } from '../geo/CrsService';
 import { layerIdentityRefusal, resolveLayers, type LayerFrameService } from './layerFrames';
 import {
@@ -664,6 +664,21 @@ function anchorStepFor(viewer: TerrainAnchorViewer, runIds: readonly string[], a
 export function terrainExportOrigin(origin: readonly number[], offset: readonly number[] | null): [number, number, number] {
   const d = offset ?? [0, 0, 0];
   return [origin[0] - d[0], origin[1] - d[1], origin[2] - d[2]];
+}
+
+/**
+ * The origin and extent of the active scan, static or streamed, in the frame
+ * of the surface. `origin` is there only when `anchor` lets it place the export.
+ */
+export function terrainExportPlace(
+  anchor: { readonly placed: boolean },
+  cloud: { readonly origin: readonly number[] } | null | undefined,
+  streaming: { readonly renderOrigin: readonly [number, number, number] } | null | undefined,
+  offset: readonly number[] | null,
+  extent: DataExtent | null | undefined,
+): { scanOrigin?: readonly [number, number, number]; origin?: readonly [number, number, number]; extent: DataExtent | null } {
+  const scanOrigin = cloud ? terrainExportOrigin(cloud.origin, offset) : streaming?.renderOrigin;
+  return { scanOrigin, origin: anchor.placed ? scanOrigin : undefined, extent: movedExtent(extent, cloud ? offset : null) };
 }
 
 /**

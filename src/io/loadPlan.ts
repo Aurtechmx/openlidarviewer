@@ -23,6 +23,10 @@ export interface PointAttributes {
   hasIntensity: boolean;
   hasClassification: boolean;
   hasNormals: boolean;
+  /** E57: one validity byte per point, for colour, intensity and time. */
+  hasAttributeMask?: boolean;
+  /** E57: the bytes per point of the arrays for time, returns and 16-bit colour. */
+  e57OtherBytes?: number;
   /**
    * The LAS-specific inspection attributes — return number/count, point
    * source ID and GPS time. Optional because only LAS/LAZ clouds carry them.
@@ -260,6 +264,7 @@ const BYTES_COLOR = 3; // Uint8 x3
 const BYTES_INTENSITY = 2; // Uint16
 const BYTES_CLASS = 1; // Uint8
 const BYTES_NORMAL = 12; // Float32 x3
+const BYTES_VALIDITY = 1; // Uint8
 // LAS inspection extras: return number + count (Uint8 x2), point source ID
 // (Uint16) and GPS time (Float64) — 1 + 1 + 2 + 8 bytes per point.
 const BYTES_LAS_EXTRAS = 12;
@@ -393,6 +398,7 @@ function perPointBytes(a: PointAttributes): number {
     (a.hasIntensity ? BYTES_INTENSITY : 0) +
     (a.hasClassification ? BYTES_CLASS : 0) +
     (a.hasNormals ? BYTES_NORMAL : 0) +
+    (a.hasAttributeMask ? BYTES_VALIDITY : 0) +
     (a.hasLasExtras ? BYTES_LAS_EXTRAS : 0)
   );
 }
@@ -438,6 +444,7 @@ export function e57BytesPerRecord(
     Math.max(0, decodeBytesPerRecord) +
     E57_MERGE_XYZ_BYTES +
     attributeBytes +
+    (attributes.e57OtherBytes ?? 0) +
     BYTES_POSITION
   );
 }

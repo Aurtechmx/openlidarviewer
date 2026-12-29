@@ -206,6 +206,11 @@ export class StreamingPointCloud implements StreamingSource {
     return this.source.classOrigin;
   }
 
+  /** Whether the file declares its intensity normalised; see {@link CopcSource.intensityNormalised}. */
+  get intensityNormalised(): boolean {
+    return this.source.intensityNormalised;
+  }
+
   /** Content fingerprint of the bytes the open read; see {@link CopcSource.sourceDigest}. */
   get sourceDigest(): string | null {
     return this.source.sourceDigest;

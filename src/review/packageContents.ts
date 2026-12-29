@@ -49,6 +49,9 @@ export function alsoHolds(h: SessionHoldings | undefined): string {
   return parts.length > 0 ? ` It also holds ${listed(parts)}.` : '';
 }
 
+/** Told to the author about a scan whose whole-file SHA-256 the package does not record. `copy` names the file the recipient opens. */
+export const uncheckedCopyText = (copy = 'their own copy'): string => `The recipient opens ${copy}, which cannot be checked against the package and opens as it is.`;
+
 /** A caution the author reads before sharing a package. */
 export const SHARING_CAUTION = 'Anyone who has the file can read all of it. Check the notes, file names, attachments and pictures for anything private before you send it.';
 

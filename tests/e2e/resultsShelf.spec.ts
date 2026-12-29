@@ -71,9 +71,19 @@ test.describe('results shelf', () => {
   });
 
   test('E: Export opens the Export mode', async ({ page }) => {
+    // The check of the GeoJSON export arrives after the click, as on a slow
+    // connection. It draws the list again, and this scan has no coordinate
+    // system, so GeoJSON, the first button, is off after that.
+    let release = (): void => {};
+    const held = new Promise<void>((r) => { release = r; });
+    await page.route('**/measurementExportActions-*.js', async (route) => { await held; await route.continue(); });
     await openAndMeasure(page);
     await shelf(page).locator('.olv-results-toggle').click();
     await shelf(page).locator('.olv-results-export').first().click();
+    const products = page.locator('.olv-export-product-group[data-product="measurements"] .olv-export-product-btn');
+    await expect(products.filter({ hasText: 'GeoJSON' })).toBeFocused();
+    release();
+    await expect(products.filter({ hasText: 'GeoJSON' })).toBeDisabled();
     await expect(page.locator('.olv-ws-tab[data-mode="output"]')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('.olv-export-panel')).toBeVisible();
     const group = page.locator('.olv-export-product-group[data-product="measurements"]');

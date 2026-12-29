@@ -30,6 +30,7 @@ const show = (data: SessionFlightPath | null): void => {
 };
 
 let cloud: PointCloud | null = null;
+const scan = (): PointCloud => new PointCloud({ name: 'b.las', positions: Float32Array.from([0, 0, 0, 5, 5, 1]), origin: [0, 0, 0], sourceFormat: 'las', declaredPointCount: 2 } as ConstructorParameters<typeof PointCloud>[0]);
 const viewer = {
   clouds: () => (cloud ? ['b'] : []), hasStreamingCloud: false, streamingCloud: null, getCloud: () => cloud ?? undefined,
   measure: { unitSystem: 'metric', loadMeasurements: () => {}, getMeasurements: () => [] },
@@ -42,8 +43,8 @@ const io: SessionIoDeps = {
   refreshMeasurePanel: () => {}, refreshAnnotationPanel: () => {}, applyViewState: () => {}, setCrsOverride: () => null,
   showToast: () => {}, setDropError: (m) => { throw new Error(m); }, restoreFlightPath: show,
 };
-const open = (flightPath?: SessionFlightPath, opts: { reapply?: boolean } = {}): Promise<boolean> => {
-  const text = serializeSession({ upAxis: 'z', origin: [0, 0, 0], unitSystem: 'metric', views: [], measurements: [], annotations: [], ...(flightPath ? { flightPath } : {}) } as Omit<InspectionSession, 'app' | 'kind' | 'version'>);
+const open = (opts: { reapply?: boolean } = {}): Promise<boolean> => {
+  const text = serializeSession({ upAxis: 'z', origin: [0, 0, 0], unitSystem: 'metric', views: [], measurements: [], annotations: [] } as Omit<InspectionSession, 'app' | 'kind' | 'version'>);
   return importSession({ text: async () => text } as unknown as File, opts, io);
 };
 const save = (): string => serializeActiveSession(sessionModule, {
@@ -63,20 +64,33 @@ describe('a flight path and the scene it was opened over', () => {
     expect(savedPath()).toBeUndefined();
   });
 
-  it('is replaced by the path of the session that is opened', async () => {
+  it('is replaced by the path of the session that is opened, once its scan is open', async () => {
+    cloud = scan();
+    show(PATH_B);
+    const text = save();
+    const file = { text: async () => text } as unknown as File;
     show(PATH_A);
-    expect(await open(PATH_B)).toBe(true);
+    expect(await importSession(file, {}, io)).toBe(true);
+    expect(savedPath()).toBe('clientB-flight.csv');
+
+    // With no scan open the path of the session waits for its scan.
+    cloud = null;
+    show(PATH_A);
+    expect(await importSession(file, {}, io)).toBe(true);
+    expect(savedPath()).toBeUndefined();
+    cloud = scan();
+    expect(await importSession(file, { reapply: true }, io)).toBe(true);
     expect(savedPath()).toBe('clientB-flight.csv');
   });
 
   it('stays when a session that waited for its scan is applied again', async () => {
     show(PATH_A);
-    expect(await open(undefined, { reapply: true })).toBe(true);
+    expect(await open({ reapply: true })).toBe(true);
     expect(savedPath()).toBe('clientA-flight.csv');
   });
 
   it('stays when a session refused on another scan is offered to the one that opened', async () => {
-    cloud = new PointCloud({ name: 'b.las', positions: Float32Array.from([0, 0, 0, 5, 5, 1]), origin: [0, 0, 0], sourceFormat: 'las', declaredPointCount: 2 } as ConstructorParameters<typeof PointCloud>[0]);
+    cloud = scan();
     const text = save();
     const file = { text: async () => text } as unknown as File;
     show(PATH_A);
@@ -102,7 +116,7 @@ describe('a flight path and the scene it was opened over', () => {
     expect(said[0]!.text).not.toContain('clientB-flight.csv');
     expect(said[0]!.actions).toMatchObject([{ label: 'Open scan' }]);
 
-    cloud = new PointCloud({ name: 'b.las', positions: Float32Array.from([0, 0, 0, 5, 5, 1]), origin: [0, 0, 0], sourceFormat: 'las', declaredPointCount: 2 } as ConstructorParameters<typeof PointCloud>[0]);
+    cloud = scan();
     said.length = 0;
     expect(await importSession(file, { skipScanConfirm: true }, shell)).toBe(true);
     expect(said).toHaveLength(1);

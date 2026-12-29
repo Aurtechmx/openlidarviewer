@@ -12,6 +12,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { StreamingPointCloud } from '../src/render/streaming/StreamingPointCloud';
+import { buildResidentSnapshot, streamedMetadata } from '../src/render/streaming/residentSnapshot';
 import { ArrayBufferRangeSource } from '../src/io/range/ArrayBufferRangeSource';
 import type { RangeSource } from '../src/io/range/RangeSource';
 import { readStreamCrop, readStreamFileCrop, type StreamCrop } from '../src/app/streamCropExport';
@@ -36,6 +37,7 @@ const N = 24;
 const REC = 30; // PDRF 6
 const CLASSES = [2, 6, 1, 5];
 
+const text = (u: Uint8Array): string => new TextDecoder().decode(u);
 const ab = (u: Uint8Array): ArrayBuffer => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
 
 interface Case {
@@ -127,6 +129,10 @@ async function streamFor(origin: OlvClassOrigin | null | undefined): Promise<Str
 async function copcCrop(origin: OlvClassOrigin | null | undefined): Promise<StreamCrop> {
   const cloud = await streamFor(origin);
   expect(cloud.classOrigin).toEqual(origin);
+  return cropOf(cloud);
+}
+
+async function cropOf(cloud: StreamingPointCloud): Promise<StreamCrop> {
   const o = cloud.renderOrigin;
   const clip: ClipBox = {
     box: { min: [500 - o[0] - 1, 500 - o[1] - 1, 50 - o[2] - 1], max: [500 + N - o[0] + 1, 504 - o[1] + 1, 53 - o[2] + 1] },
@@ -233,4 +239,27 @@ describe('a LAS crop streamed from disk states the class origin a static export 
       expect(got.csv).toBe(c.csv);
     });
   }
+});
+
+describe('a streamed COPC that declares its intensity normalised', () => {
+  const open = () => StreamingPointCloud.open(new ArrayBufferRangeSource(copcWith(olvDeclarationLine({ intensityNormalised: true })!, 'OpenLiDARViewer')), 'scan.copc.laz');
+  const column = (c: PointCloud): string | undefined => toCsv(c).split('\n')[0]!.split(',').find((n) => n.startsWith('intensity'));
+
+  it('names it so in the exports of a crop, as a whole-file load does', async () => {
+    const { cloud } = await cropOf(await open());
+    expect(cloud.metadata?.intensityNormalisation).toEqual({ rescaled: true, scans: [] });
+    expect(column(cloud)).toBe('intensity_normalised');
+    const back = await loadLas(ab(convertCloud(cloud, { format: 'las14' }).file!.bytes), 'las', 'out.las');
+    expect(back.metadata?.intensityNormalisation).toEqual(cloud.metadata?.intensityNormalisation);
+  });
+
+  it('names it so in the exports of the loaded points', async () => {
+    const cloud = await open();
+    const decoded = (await cropOf(cloud)).cloud;
+    const chunk = { pointCount: N, positions: decoded.positions, intensity: decoded.intensity!, classification: decoded.classification! };
+    const snapshot = buildResidentSnapshot([chunk as never], { origin: cloud.renderOrigin, name: cloud.name, sourceFormat: 'laz', ...streamedMetadata(cloud, null) })!;
+    expect(column(snapshot)).toBe('intensity_normalised');
+    const las = text(convertCloud(snapshot, { format: 'las', allowSpectralLoss: true }).file!.bytes);
+    expect(las).toContain('intensity=normalised');
+  });
 });

@@ -16,7 +16,11 @@ import {
   datumShiftCaveat,
   GEOCENTRIC_REPROJECT_REFUSAL,
   isGeocentricProj4,
+  isGeographicProj4,
 } from './epsg';
+import { utmPlaceFailure } from '../geo/UtmConverter';
+import { mostlyDegrees } from '../io/possibleDegrees';
+import { checkSampleIndices } from '../io/strideSample';
 import {
   buildTransformProvenance,
   type TransformCrsHints,
@@ -44,6 +48,66 @@ export interface ReprojectResult {
    * operation that was attempted. Never affects a returned coordinate.
    */
   readonly provenance: TransformProvenance;
+}
+
+/**
+ * Why most points cannot be in the UTM zone of `def`, or null. Points outside
+ * the zone are grouped by reason, ignoring the numbers in it. The largest group
+ * gives the answer, in the words for its first point.
+ */
+function zoneProblem(g: GlobalPoints, def: string, zone: number): string | null {
+  const place = proj4(def, '+proj=longlat +datum=WGS84 +no_defs');
+  const reasons = new Map<string, { points: number; readonly words: string }>();
+  let finite = 0;
+  let outside = 0;
+  for (const i of checkSampleIndices(g.count)) {
+    const x = g.x[i]!, y = g.y[i]!;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    finite++;
+    const [lon, lat] = place.forward([x, y]);
+    const failure = utmPlaceFailure(x, y, zone, { lon: lon!, lat: lat! });
+    if (failure === null) continue;
+    outside++;
+    const kind = failure.reason.replace(/-?\d+(?:\.\d+)?/g, '');
+    const same = reasons.get(kind);
+    if (same) same.points++;
+    else reasons.set(kind, { points: 1, words: failure.reason });
+  }
+  if (outside * 2 <= finite) return null;
+  return [...reasons.values()].reduce((most, r) => (r.points > most.points ? r : most), { points: 0, words: '' }).words;
+}
+
+/** The range of the finite values, as "0 to 500010". */
+function rangeText(values: Float64Array): string {
+  let min = Infinity, max = -Infinity;
+  for (const v of values) {
+    if (!Number.isFinite(v)) continue;
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  return [min, max].map((v) => Math.round(v * 1000) / 1000).join(' to ');
+}
+
+/**
+ * The refusal for points that cannot be where the source code puts them, or
+ * null: a UTM zone most of them cannot be in, or a code in degrees over values
+ * that are mostly not longitude and latitude. Most points decide, so a stray
+ * one, such as a row of zeros, neither stops a scan nor lets one through.
+ * `own`: the code is the scan's, not one typed for the export.
+ */
+export function reprojectPlaceProblem(g: GlobalPoints, srcEpsg: number, own: boolean): string | null {
+  const def = epsgToProj4(srcEpsg);
+  if (!def || g.count === 0) return null;
+  const zone = /^\+proj=utm .*\+zone=(\d+)/.exec(def)?.[1];
+  let reason: string | null = null;
+  if (zone) {
+    reason = zoneProblem(g, def, Number(zone));
+  } else if (isGeographicProj4(def) && !mostlyDegrees(g.count, (i, out) => { out[0] = g.x[i]!; out[1] = g.y[i]!; })) {
+    reason = `x ${rangeText(g.x)} and y ${rangeText(g.y)} are not longitude and latitude, and EPSG:${srcEpsg} is in degrees.`;
+  }
+  return reason && `Reproject refused: ${reason} ${own
+    ? 'Use the Inspector to set the coordinate system the points are in, and reproject in the Export tab.'
+    : 'Give the EPSG code of the system the points are in.'}`;
 }
 
 /**

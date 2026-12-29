@@ -11,6 +11,10 @@
  * `?file=B` on one host and path) share one stored address, so for them the
  * fingerprint and the ETag alone tell the files apart.
  *
+ * A stream with no fingerprint, such as a 3D Tiles tileset, is recorded by its
+ * address alone. One address can serve other data later, so that record is
+ * never taken as sameness.
+ *
  * Pure apart from a WeakMap keyed on the open stream.
  */
 
@@ -19,9 +23,9 @@ export interface RemoteIdentity {
   readonly address: string;
   /** Set when the address leaves out a query string or sign-in the stream was opened with. Not compared. */
   readonly addressPartial?: true;
-  /** Fingerprint of the head and root hierarchy page, as `sourceDigest`. */
-  readonly headFingerprint: string;
-  /** Strong ETag at open, verbatim. */
+  /** Fingerprint of the head and root hierarchy page, as `sourceDigest`. Absent when the stream has none. */
+  readonly headFingerprint?: string;
+  /** Strong ETag at open, verbatim. Kept beside a fingerprint only. */
   readonly etag?: string;
 }
 
@@ -36,10 +40,10 @@ export function strongEtagOf(stream: object): string | null {
   return etags.get(stream) ?? null;
 }
 
-/** The identity of an open stream, or null without an address or fingerprint. */
+/** The identity of an open stream, or null without an address. */
 export function remoteIdentity(address: string | null, headFingerprint: string | null | undefined, etag: string | null, addressPartial = false): RemoteIdentity | null {
-  if (!address || !headFingerprint) return null;
-  return { address, ...(addressPartial ? { addressPartial: true as const } : {}), headFingerprint, ...(etag ? { etag } : {}) };
+  if (!address) return null;
+  return { address, ...(addressPartial ? { addressPartial: true as const } : {}), ...(headFingerprint ? { headFingerprint, ...(etag ? { etag } : {}) } : {}) };
 }
 
 /** What was compared and what differed, for the restore and its dialog. */
@@ -55,6 +59,9 @@ export const REMOTE_SAME_BASIS =
 export function compareRemote(saved: RemoteIdentity | undefined, open: RemoteIdentity | null | undefined): RemoteComparison | null {
   if (!saved || !open) return null;
   if (saved.address !== open.address) return { same: false, basis: 'the stream address differs from the one the session records' };
+  if (!saved.headFingerprint || !open.headFingerprint) {
+    return { same: false, basis: `the address matches, but ${saved.headFingerprint ? 'the open stream has' : 'the session records'} no fingerprint to compare` };
+  }
   if (saved.headFingerprint !== open.headFingerprint) {
     return { same: false, basis: 'the header and root hierarchy fingerprint differs from the one the session records' };
   }

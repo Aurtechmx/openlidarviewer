@@ -11,7 +11,7 @@
  */
 
 import { float32SourceOf, positionStepsResolver } from './measurementPositionSteps';
-import type { Measurement, MeasureUnitFrame, Vec3 } from '../render/measure/types';
+import { UNRESOLVED_UNIT_FRAME, type Measurement, type MeasureUnitFrame, type Vec3 } from '../render/measure/types';
 import type { GeoJsonLonLat, MeasurementExportContext } from '../export/measurementExport';
 import { spatialContextFrom, type SpatialUpAxis } from '../geo/SpatialContext';
 import type { ReportFinding } from '../render/measure/reportManifest';
@@ -22,7 +22,7 @@ import { measurementsOwnedByActive, ownershipOf, partitionSessionWork, streamLay
 
 import { activeScanBasisOf, type ActiveScanBasis } from './measurementScanHooks';
 import { appToast } from '../ui/panelChrome';
-import { resolveLocalToLonLat, LonLatConversionError } from '../export/lonLatMapper';
+import { extentOf, resolveLocalToLonLat, LonLatConversionError, type DataExtent } from '../export/lonLatMapper';
 import { lonLatUpAxisRefusal } from '../export/scanFootprint';
 import { resolveVerticalEpsg } from '../geo/height';
 import { geographicHeightAxis } from '../io/crs';
@@ -45,10 +45,10 @@ export interface MeasureExportView {
    * resolved up (`app/layerUpFrames.ts`), not the scene's. Absent: `worldUp`.
    */
   upFor?(m: Measurement): Vec3;
-  /** A measurement's own unit frame; read for its up refusal (a layer with no resolved up axis). */
-  unitFrameOf?(m: Measurement): Pick<MeasureUnitFrame, 'upRefusal'>;
-  /** The panel's summaries; read for each measurement's support grade and its caption. */
-  getSummaries?(): ReadonlyArray<{ readonly id: string; readonly trust?: { readonly grade: string; readonly caption: string } }>;
+  /** A measurement's own unit frame; read for its up refusal (a layer with no resolved up axis) and for the figure of a package finding. */
+  unitFrameOf?(m: Measurement): MeasureUnitFrame;
+  /** The panel's summaries; read for each measurement's support grade and its caption, and for why its scans gave it no figure. */
+  getSummaries?(): ReadonlyArray<{ readonly id: string; readonly trust?: { readonly grade: string; readonly caption: string }; readonly unread?: string }>;
   readonly unitToMetres: number;
   readonly verticalUnitToMetres: number;
   /** True when the scan's linear scale is known — drives the M1 units caveat. */
@@ -263,6 +263,8 @@ interface MeasureSnapshot {
    * carries the support columns, so its schema does not depend on the grades.
    */
   readonly supportOf: ReadonlyMap<string, { readonly grade: string; readonly caption: string }> | null;
+  /** Why its scans gave a measurement no cut and fill or no chart, as its row says it. Absent when no row gives a reason. */
+  readonly unreadOf?: (m: Measurement) => string | undefined;
   readonly worldUp: Vec3;
   /** Each measurement's own layer up, by id, read with the rest. */
   readonly upOf: ReadonlyMap<string, Vec3>;
@@ -293,9 +295,11 @@ function snapshotMeasure(measure: MeasureExportView): MeasureSnapshot {
   const summaries = measure.getSummaries?.();
   const supportOf = summaries ? new Map<string, { grade: string; caption: string }>() : null;
   for (const s of summaries ?? []) if (s.trust) supportOf?.set(s.id, { grade: s.trust.grade, caption: s.trust.caption });
+  const unread = new Map((summaries ?? []).flatMap((s) => (s.unread ? [[s.id, s.unread] as const] : [])));
   return {
     measurements,
     supportOf,
+    unreadOf: unread.size > 0 ? (m) => unread.get(m.id) : undefined,
     worldUp: [w[0], w[1], w[2]],
     upOf,
     upRefusalOf,
@@ -316,7 +320,7 @@ function snapshotMeasure(measure: MeasureExportView): MeasureSnapshot {
 function sharedUp(measurements: readonly Measurement[], snap: MeasureSnapshot): Vec3 | { refused: string } {
   // A layer with no resolved up axis has no vertical to write any figure along.
   const unresolved = measurements.map((m) => snap.upRefusalOf.get(m.id)).find((r) => r !== undefined);
-  if (unresolved) return { refused: `Not exported: ${unresolved.replace(/^not available: /, '')}` };
+  if (unresolved) return { refused: `Not exported: ${unresolved.replace(/^not available: /i, '')}` };
   const ups = measurements.map((m) => snap.upOf.get(m.id) ?? snap.worldUp);
   const first = ups[0] ?? snap.worldUp;
   if (ups.every((u) => u[0] === first[0] && u[1] === first[1] && u[2] === first[2])) return first;
@@ -353,15 +357,18 @@ function exportableMeasurements(
 ): { kept: Measurement[]; withheld: string | null } | { kept: null } {
   const view = ownershipViewFor(deps);
   // Beside a static layer the stream is in a frame of its own, which these files cannot hold.
-  const onStream = (m: Measurement): boolean => { const v = ownershipOf(m, view); return v.kind === 'other' && v.stream === true; };
-  const keep = partitionSessionWork(measurements, view).keep.filter((m) => !onStream(m));
+  const onStream = (m: Measurement): 'other' | 'across' | null => { const v = ownershipOf(m, view); return (v.kind === 'other' || v.kind === 'across') && v.stream === true ? v.kind : null; };
+  const keep = partitionSessionWork(measurements, view).keep.filter((m) => onStream(m) === null);
   if (keep.length === measurements.length) return { kept: keep, withheld: null };
   const left = measurements.filter((m) => !keep.includes(m));
   if (keep.length > 0) return { kept: keep, withheld: measurementsOwnedByActive(left, view).withheld };
   const shared = left.filter((m) => ownershipOf(m, view).kind === 'ambiguous').length;
-  const streamed = left.filter(onStream).length;
+  const streamed = left.filter((m) => onStream(m) === 'other').length;
+  const split = left.filter((m) => onStream(m) === 'across').length;
   if (streamed > 0) {
     deps.refuse?.(`Not exported: ${streamed} ${streamed === 1 ? 'measurement was' : 'measurements were'} taken on a scan streamed beside other scans. Close the other scans, then export again.`);
+  } else if (split > 0) {
+    deps.refuse?.(`Not exported: ${split} ${split === 1 ? 'measurement was' : 'measurements were'} picked across scans that are not placed in one frame. Delete ${split === 1 ? 'it' : 'them'} or measure on one scan, then export again.`);
   } else if (shared > 0) {
     deps.refuse?.(`Not exported: ${shared} ${shared === 1 ? 'measurement names' : 'measurements name'} a scan that more than one open scan matches. Close all but one of those scans, then export again.`);
   } else {
@@ -455,10 +462,17 @@ export function measurementGeoJsonStatus(deps: MeasurementExportActionDeps): { r
   if (snap.measurements.length === 0) return ready;
   const frame = measurementFileFrame(snap, { ...deps, refuse: undefined });
   if (!frame || 'refused' in frame) return ready;
-  const mapper = resolveLocalToLonLat(frame.geo.crs ?? null, frame.geo.origin);
-  if (!mapper.ok) return { ready: false, reason: mapper.reason };
   const axis = lonLatUpAxisRefusal(frame.upAxis);
-  return axis ? { ready: false, reason: axis } : ready;
+  if (axis) return { ready: false, reason: axis };
+  const mapper = resolveLocalToLonLat(frame.geo.crs ?? null, frame.geo.origin, extentOf(frame.measurements));
+  return mapper.ok ? ready : { ready: false, reason: mapper.reason };
+}
+
+/** The files the placed measurements can be exported to, by the steps the export runs. None when it would refuse. */
+export function measurementFileFormats(deps: MeasurementExportActionDeps): readonly string[] {
+  const frame = measurementFileFrame(snapshotMeasure(deps.measure), { ...deps, refuse: undefined });
+  if (!frame || 'refused' in frame) return [];
+  return measurementGeoJsonStatus(deps).ready ? ['CSV', 'GeoJSON'] : ['CSV'];
 }
 
 /** Export the placed measurements as an open GeoJSON or CSV file. */
@@ -481,7 +495,7 @@ export async function exportMeasurementsFile(
   const generatedAt = deps.now();
   let lonLat: GeoJsonLonLat | undefined;
   if (format === 'geojson') {
-    const placed = geoJsonLonLat(geo, frame.upAxis);
+    const placed = geoJsonLonLat(geo, frame.upAxis, extentOf(measurements));
     if ('refused' in placed) {
       deps.refuse?.(placed.refused);
       return;
@@ -540,6 +554,7 @@ export async function exportMeasurementsFile(
     unitsVerified: owned ? owned.unitsVerified : snap.unitsVerified,
     lonLat,
     supportOf: snap.supportOf ? ((map) => (m: Measurement) => map.get(m.id) ?? null)(snap.supportOf) : undefined,
+    unreadOf: snap.unreadOf,
     provenance: {
       generatedAt,
       source: stems.length > 0 ? stems.join('+') : null,
@@ -589,12 +604,14 @@ export async function exportMeasurementsFile(
 export function geoJsonLonLat(
   geo: GeoExportContext,
   upAxis: SpatialUpAxis,
+  extent: DataExtent | null = null,
 ): { lonLat: GeoJsonLonLat } | { refused: string } {
   const crs = geo.crs ?? null;
-  const mapper = resolveLocalToLonLat(crs, geo.origin);
-  if (!mapper.ok) return { refused: `GeoJSON export refused. ${mapper.reason} ${GEOJSON_CSV_HINT}` };
+  // The axis first: with a height in Y the mapper would read it as a northing.
   const axis = lonLatUpAxisRefusal(upAxis);
   if (axis) return { refused: `GeoJSON export refused. ${axis} ${GEOJSON_CSV_HINT}` };
+  const mapper = resolveLocalToLonLat(crs, geo.origin, extent);
+  if (!mapper.ok) return { refused: `GeoJSON export refused. ${mapper.reason} ${GEOJSON_CSV_HINT}` };
   // A grid shifted to WGS 84 by its own definition keeps the heights that
   // already are above the WGS 84 ellipsoid; the caveat states the horizontal shift.
   const policy = geoJsonHeightPolicy(crs, mapper.gridShift ? null : mapper.datumCaveat);
@@ -822,6 +839,7 @@ export async function exportMeasurementIntegrityReport(
   // The digest describes one source file; with several owning scans in one frame it is omitted.
   const digests = await resolveExportDigests(geo.source, geo.crs);
   const scanName = geo.name ? deps.baseName(geo.name) : 'scan';
+  const unread: [unreadOf?: MeasureSnapshot['unreadOf']] = snap.unreadOf ? [snap.unreadOf] : [];
   const f = integrityReportFile(
     ms,
     worldUp,
@@ -841,6 +859,7 @@ export async function exportMeasurementIntegrityReport(
     verticalRefused,
     verticalScaleInvalid,
     stepsOver(deps),
+    ...unread,
   );
   const out = await textToWrite(f.text, deps, signReportText);
   if (out === null) return;
@@ -862,16 +881,12 @@ export async function exportMeasurementIntegrityReport(
  */
 export async function collectMeasurementFindings(
   deps: MeasurementExportActionDeps,
-  /** Only this measurement, with no refusal notices: one figure for one review package finding. */
-  only?: string,
 ): Promise<readonly ReportFinding[]> {
   // Read at one instant, before the lazy import.
   const snap = snapshotMeasure(deps.measure);
-  const measured = only === undefined ? snap.measurements : snap.measurements.filter((m) => m.id === only);
-  if (measured.length === 0) return [];
-  const refuse = only === undefined ? deps.refuse : undefined;
-  const { own, withheld } = measurementsOwnedByActive(measured, ownershipViewFor(deps));
-  if (withheld) refuse?.(`Not added as findings: ${withheld}`);
+  if (snap.measurements.length === 0) return [];
+  const { own, withheld } = measurementsOwnedByActive(snap.measurements, ownershipViewFor(deps), () => measurementFileFormats(deps));
+  if (withheld) deps.refuse?.(`Not added as findings: ${withheld}`);
   if (own.length === 0) return [];
   // The active scan's frame, from the canonical context when the app supplies
   // it, else the live measure view (fed from the same context).
@@ -884,11 +899,41 @@ export async function collectMeasurementFindings(
   const unitsVerified = frame ? frame.unitsVerified : snap.unitsVerified;
   const up = sharedUp(own, snap);
   if ('refused' in up) {
-    refuse?.(`Not added as findings: ${up.refused.replace(/^Not exported: /, '')}`);
+    deps.refuse?.(`Not added as findings: ${up.refused.replace(/^Not exported: /, '')}`);
     return [];
   }
   const { measurementsToFindings } = await deps.loadMeasurementReport();
-  return measurementsToFindings(own, up, unitToMetres, verticalUnitToMetres, { positionSteps: stepsOver(deps), geographic, unitsVerified, verticalRefused, verticalScaleInvalid });
+  return measurementsToFindings(own, up, unitToMetres, verticalUnitToMetres, { positionSteps: stepsOver(deps), geographic, unitsVerified, verticalRefused, verticalScaleInvalid, unreadOf: snap.unreadOf });
+}
+
+/**
+ * The figure of one measurement for a finding of a review package, in the units
+ * of the scan it was taken on, as in the panel. Empty when it cannot be stated,
+ * with the reason through `refuse`.
+ */
+export async function measurementFigure(
+  deps: MeasurementExportActionDeps,
+  id: string,
+  refuse: (why: string) => void,
+): Promise<readonly ReportFinding[]> {
+  const none = (why: string): readonly ReportFinding[] => { refuse(why); return []; };
+  // Read at one instant, before the lazy import.
+  const snap = snapshotMeasure(deps.measure);
+  const m = snap.measurements.find((x) => x.id === id);
+  if (!m) return none('its measurement is not in the scene');
+  const owner = ownershipOf(m, ownershipViewFor(deps)).kind;
+  if (owner === 'closed') return none('its measurement was taken on a scan that is not open');
+  if (owner === 'ambiguous') return none('its measurement names a scan that more than one open scan matches');
+  if (owner === 'unrecorded') return none('its measurement records no scan, and several are open');
+  const up = sharedUp([m], snap);
+  if ('refused' in up) return none(up.refused.replace(/^Not exported: /, '').replace(/\.$/, ''));
+  const u = deps.measure.unitFrameOf?.(m) ?? UNRESOLVED_UNIT_FRAME;
+  if (u.heightRefusal) return none('its points are on scans whose heights are not in one frame');
+  const positionSteps = stepsOver(deps);
+  const { measurementsToFindings } = await deps.loadMeasurementReport();
+  return measurementsToFindings([m], up, u.unitToMetres, u.verticalUnitToMetres ?? undefined, {
+    positionSteps, geographic: u.geographic, unitsVerified: u.crsKnown && !u.geographic, verticalRefused: u.verticalRefused, verticalScaleInvalid: u.verticalUnitInvalid, unreadOf: snap.unreadOf,
+  });
 }
 
 /**

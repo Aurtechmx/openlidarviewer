@@ -11,12 +11,14 @@
  * the render entry points — so nothing here imports `Viewer`, and the adapter is
  * constructible from a plain object in a unit test.
  *
- * Every accessor answers streaming-first, then folds the static clouds: a scan
- * is either one streaming source or a set of loaded files, and the streaming
- * source carries authoritative header metadata where a static set has to be
- * reconciled. Where that reconciliation can't produce one honest answer (clouds
- * disagreeing about their world origin), the adapter returns null rather than
- * picking a frame — see `georefContext`. Part of the v0.6 decomposition (see
+ * Every accessor answers streaming-first, then folds the static clouds: the
+ * streaming source carries authoritative header metadata where a static set has
+ * to be reconciled. Where that reconciliation can't produce one honest answer
+ * (clouds disagreeing about their world origin), the adapter returns null rather
+ * than picking a frame — see `georefContext`. A large LAS or LAZ can be streamed
+ * beside loaded layers, each drawn from its own origin: the card's figures are
+ * then those of the streamed scan, `alsoShown` names the layers drawn with it,
+ * and the frame is judged over all of them. Part of the v0.6 decomposition (see
  * `docs/architecture/architecture-map.md`).
  */
 
@@ -29,14 +31,14 @@ import type { ColorMode } from './colorModes';
 import type { PointCloud } from '../model/PointCloud';
 import type { StreamingSource } from './streaming/StreamingSource';
 import type { LayerSpatialTransform } from '../geo/ProjectSpatialFrame';
-import { placeAabb } from './layerPlacement';
+import { mergePlacedBounds } from './layerPlacement';
 import type { ExportSceneAdapter, FigureViewContext, ExportColorModeSnapshot, FigureProvenanceSource, FigureClassification, FigureClipSummary, ExportGeorefContext, ExportGroundFrame } from '../export/types';
 import { classesChangedInApp } from '../model/PointCloud';
 import { streamedClassFacts } from '../io/olvDeclaration';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import { extentFrameVerdict, type ExtentFrameVerdict } from '../analysis/streamingExtentRows';
-import { linearUnitLabel } from '../io/crs';
-import { epsgUnitConflict } from '../convert/epsgUnitConflict';
+import { linearUnitLabel, type CrsInfo } from '../io/crs';
+import { definitionConflict } from '../convert/epsgUnitConflict';
 // The shared capture verdict for `captureLabel`. It surfaces capture-type plus
 // confidence into every exported image's scan-report card, from the same store
 // the Inspector card and the PDF report read.
@@ -184,15 +186,14 @@ function sameOrigin(a: number, b: number): boolean {
 }
 
 /**
- * The georeference CRS derived from a cloud's DECLARED metadata — the fallback
+ * The georeference CRS derived from a source's DECLARED metadata — the fallback
  * when no resolver is wired. EPSG when declared, else the display name, mirroring
  * `layerCompatibility.horizontalKey`; the WKT is the file's own. Source-declared
  * provenance, so it does not honour a user override (that is what a wired
  * `resolveCloudCrs` is for) — but it never resurrects a rejected CRS on its own,
  * because with a resolver wired this helper is not consulted.
  */
-function metadataCrsKeyWkt(cloud: PointCloud): ExportCloudCrs {
-  const detected = cloud.metadata?.crs;
+function declaredCrsKeyWkt(detected: CrsInfo | null | undefined): ExportCloudCrs {
   const key =
     detected?.epsg != null && Number.isFinite(detected.epsg)
       ? `epsg:${detected.epsg}`
@@ -224,6 +225,10 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
   // it did not contribute (pass-7 #4/#6/#7).
   const visibleEntries = (): ExportAdapterCloud[] =>
     [...host.clouds().values()].filter((c) => c.visible);
+  /** The loaded layers in the picture of a streamed scan. */
+  const besideStream = (): ExportAdapterCloud[] => (host.streaming() ? visibleEntries() : []);
+  const firstAndCount = (entries: readonly ExportAdapterCloud[]): string =>
+    entries.length === 1 ? entries[0]!.cloud.name : `${entries[0]!.cloud.name} + ${entries.length - 1} more`;
   // The scan reports' frame verdict per rendered source, from the RESOLVED CRS
   // when a resolver is wired (override applied), else the declared one.
   const sceneVerdicts = (): ExtentFrameVerdict[] => {
@@ -298,11 +303,10 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
       }
     },
     excludeUnsupported(mode: ColorMode): readonly string[] {
-      // Streaming is a single source; its own availability gate decides whether
-      // the export runs at all. Only the multi-layer STATIC path can mix a
-      // supported layer with one that lacks the channel and would otherwise
-      // render in its stale colour under a scientific title (pass-7 #3).
-      if (host.streaming()) return [];
+      // A streamed source has no switch of its own: its availability gate
+      // decides whether the export runs at all. A static layer that lacks the
+      // channel would render in its stale colour under a scientific title,
+      // beside a supported layer or a stream.
       const hidden: string[] = [];
       for (const [id, c] of host.clouds()) {
         if (!c.visible || staticLayerSupportsMode(c.cloud, mode)) continue;
@@ -441,9 +445,11 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
       // about one of them. Naming the count alongside it keeps the name useful
       // for identification while saying the figures cover more.
       const visible = visibleEntries();
-      if (visible.length === 0) return 'scan';
-      const first = visible[0]!.cloud.name;
-      return visible.length === 1 ? first : `${first} + ${visible.length - 1} more`;
+      return visible.length === 0 ? 'scan' : firstAndCount(visible);
+    },
+    alsoShown(): string | null {
+      const beside = besideStream();
+      return beside.length === 0 ? null : firstAndCount(beside);
     },
     sourceCredits(): string[] {
       const streaming = host.streaming();
@@ -490,6 +496,7 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
     provenanceSource(): FigureProvenanceSource | null {
       const streaming = host.streaming();
       if (streaming) {
+        if (besideStream().length > 0) return null;
         return { source: { key: streaming.cloud, streamed: true }, crs: host.resolvedActiveCrs?.().resolved ?? null };
       }
       const visible = visibleEntries();
@@ -499,11 +506,11 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
     },
     classificationProvenance(): FigureClassification | null {
       // A stream is not edited here, and its codes arose as its file declares.
-      // Several visible static sources have no single set of codes to
-      // describe, mirroring provenanceSource's own single-source rule.
+      // Several visible sources have no single set of codes to describe,
+      // mirroring provenanceSource's own single-source rule.
       const streaming = host.streaming();
-      const visible = streaming ? [] : visibleEntries();
-      if (!streaming && visible.length !== 1) return null;
+      const visible = visibleEntries();
+      if (visible.length !== (streaming ? 0 : 1)) return null;
       const cloud: ReturnType<typeof streamedClassFacts> = streaming ? streamedClassFacts(streaming.cloud.classOrigin) : visible[0]!.cloud;
       if (cloud.classificationProvenance === 'none') return null;
       const originUnknown = cloud.classificationProvenance === 'source' && cloud.classMark?.originUnknown === true;
@@ -546,7 +553,7 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
       // and is skipped — a local scan reports no CRS, not the rejected one. Falls
       // back to declared metadata only when no resolver is wired (pure tests).
       for (const { cloud } of visibleEntries()) {
-        const rc = host.resolveCloudCrs ? host.resolveCloudCrs(cloud) : metadataCrsKeyWkt(cloud);
+        const rc = host.resolveCloudCrs ? host.resolveCloudCrs(cloud) : declaredCrsKeyWkt(cloud.metadata?.crs);
         if (rc.name) {
           return { name: rc.name, unit: rc.unit ?? 'units', epsg: rc.epsg ?? undefined };
         }
@@ -632,54 +639,26 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
     },
     ...(host.elevationUnitLabel ? { verticalUnitLabel: host.elevationUnitLabel } : {}),
     localBoundsAabb(): readonly [number, number, number, number, number, number] | null {
-      // Streaming first — it has authoritative bounds from the COPC header.
-      const streaming = host.streaming();
-      if (streaming) {
-        return streaming.cloud.localBounds();
-      }
       // Fold every VISIBLE static cloud's bounds into a combined AABB, each
       // shifted by its Float64 placement so a mounted layer contributes the
       // extent it actually RENDERS at (pass-7 #5). Reading raw cloud.bounds()
       // framed the top-down export camera on the unplaced source-local box, so
-      // a layer mounted +1000 away was cropped out of its own export.
-      let minX = Infinity, minY = Infinity, minZ = Infinity;
-      let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-      let any = false;
-      for (const { cloud, placement } of visibleEntries()) {
-        const bb = placeAabb(cloud.bounds(), placement);
-        any = true;
-        if (bb.min[0] < minX) minX = bb.min[0];
-        if (bb.min[1] < minY) minY = bb.min[1];
-        if (bb.min[2] < minZ) minZ = bb.min[2];
-        if (bb.max[0] > maxX) maxX = bb.max[0];
-        if (bb.max[1] > maxY) maxY = bb.max[1];
-        if (bb.max[2] > maxZ) maxZ = bb.max[2];
-      }
-      return any ? [minX, minY, minZ, maxX, maxY, maxZ] : null;
+      // a layer mounted +1000 away was cropped out of its own export. A stream
+      // adds the box of its header.
+      return mergePlacedBounds(
+        visibleEntries().map(({ cloud, placement }) => ({ bounds: cloud.bounds(), placement })),
+        host.streaming()?.cloud.localBounds(),
+      );
     },
     georefContext(): ExportGeorefContext | null {
       // Mirrors main.ts's `getMapContext` (the contour/DEM seam): the
       // streaming cloud's recentre offset lives on `renderOrigin` and its
       // CRS on `crs()`; static clouds carry both on the cloud record.
-      const streaming = host.streaming();
-      if (streaming) {
-        const origin = streaming.cloud.renderOrigin;
-        // The RESOLVED active WKT (override applied) drives the streaming `.prj` /
-        // world file, so a rejected/Local CRS never lands a false frame on the
-        // ortho (C10, now for streaming too). Falls back to the source WKT only
-        // when no resolver is wired (pure-adapter tests).
-        const rc = host.resolvedActiveCrs?.();
-        const wkt = rc ? rc.wkt : (streaming.cloud.crs()?.wkt ?? null);
-        return {
-          worldOrigin: origin ? { x: origin[0], y: origin[1] } : null,
-          wkt,
-          ...crsWithoutWkt(rc ?? { wkt, epsg: null, name: null }),
-        };
-      }
-      // Static path: only assert a single, unambiguous frame. With several
-      // clouds loaded the per-cloud origins can differ — a world file in
-      // one cloud's frame would silently misplace the others, so we only
-      // georeference when every loaded cloud shares the SAME origin AND the
+      //
+      // Only assert a single, unambiguous frame. With several sources
+      // drawn the origins can differ — a world file in one source's
+      // frame would silently misplace the others, so we only
+      // georeference when every drawn source shares the SAME origin AND the
       // SAME declared CRS. Sharing an origin is not sharing a coordinate
       // system: two layers on the same local grid but declaring different
       // EPSG codes would otherwise pass, and the ortho's .prj would stamp the
@@ -690,17 +669,22 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
       let wkt: string | null = null;
       let noWkt: ReturnType<typeof crsWithoutWkt> = {};
       let crsKey: string | null = null;
-      let any = false;
-      for (const { cloud, placement } of visibleEntries()) {
-        any = true;
-        const o = cloud.sourceOrigin;
+      const drawn: { readonly origin: ArrayLike<number> | null | undefined; readonly placement: LayerSpatialTransform | null; readonly crs: () => ExportCloudCrs }[] =
+        visibleEntries().map(({ cloud, placement }) => ({
+          origin: cloud.sourceOrigin, placement,
+          crs: () => (host.resolveCloudCrs ? host.resolveCloudCrs(cloud) : declaredCrsKeyWkt(cloud.metadata?.crs)),
+        }));
+      const streamed = host.streaming()?.cloud;
+      if (streamed) drawn.unshift({ origin: streamed.renderOrigin, placement: null, crs: () => host.resolvedActiveCrs?.() ?? declaredCrsKeyWkt(streamed.crs()) });
+      for (const { origin: o, placement, crs } of drawn) {
         if (!o) return null;
         // localBoundsAabb() frames each layer at bounds + sourceToProject, in
         // the project frame, whose world origin is sourceOrigin minus
         // sourceToProject (the rule heightOrigin() uses). A mounted layer's own
-        // sourceOrigin would put the world file off by its placement.
-        const ox = o[0] - (placement?.sourceToProject[0] ?? 0);
-        const oy = o[1] - (placement?.sourceToProject[1] ?? 0);
+        // sourceOrigin would put the world file off by its placement. A stream
+        // is drawn from its own origin.
+        const ox = o[0]! - (placement?.sourceToProject[0] ?? 0);
+        const oy = o[1]! - (placement?.sourceToProject[1] ?? 0);
         if (worldOrigin === null) {
           worldOrigin = { x: ox, y: oy };
         } else if (!sameOrigin(worldOrigin.x, ox) || !sameOrigin(worldOrigin.y, oy)) {
@@ -719,9 +703,7 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
         // being falsely flagged as a conflict. When no resolver is wired (the
         // pure-adapter tests) we fall back to the file's declared metadata — the
         // same source-declared provenance as before.
-        const rc = host.resolveCloudCrs
-          ? host.resolveCloudCrs(cloud)
-          : metadataCrsKeyWkt(cloud);
+        const rc = crs();
         const conflictKey = rc.key ?? LOCAL_CRS_SENTINEL;
         if (crsKey === null) crsKey = conflictKey;
         else if (crsKey !== conflictKey) return null; // conflicting CRS — not georeferenceable
@@ -729,9 +711,9 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
         // The layers share one CRS key, so one code. A layer that states a unit
         // the code is not defined in is the one the placement is judged by.
         const own = crsWithoutWkt(rc);
-        if (!noWkt.code || (own.code && epsgUnitConflict(own.code.epsg, own.code))) noWkt = own;
+        if (!noWkt.code || (own.code && definitionConflict(own.code.epsg, own.code))) noWkt = own;
       }
-      return any ? { worldOrigin, wkt, ...(wkt?.trim() ? {} : noWkt) } : null;
+      return drawn.length > 0 ? { worldOrigin, wkt, ...(wkt?.trim() ? {} : noWkt) } : null;
     },
     async framedTopDownSnapshot(options: { widthPx?: number }): Promise<{
       blob: Blob;

@@ -27,6 +27,7 @@ export interface StateStripCrs {
 }
 
 export interface StateStripMountDeps {
+  /** The CRS of the scan the strip names, the open stream first (`streamCrsReads`). */
   readonly crs: StateStripCrs;
   readonly streamingName: () => string | null | undefined;
   readonly activeCloudName: () => string | null | undefined;

@@ -153,6 +153,55 @@ describe('measurement export uses the owning scan frame', () => {
     expect(w.refusals[0]).toMatch(/a\.las \(EPSG:32612, 1 m\/unit.*c\.las \(EPSG:32612, 0\.3048 m\/unit/);
   });
 
+  describe('when only what the heights are measured from differs', () => {
+    const on = (file: string, vertical: Partial<CrsInfo>): Scan => ({ id: file, stable: `layer-${file}`, file, crs: { ...UTM12, verticalLinearUnit: 'metre', verticalUnitToMetres: 1, ...vertical } });
+    const EGM96 = { verticalDatum: 'EGM96 height', verticalEpsg: 5773 }, NAVD88 = { verticalDatum: 'NAVD88' };
+    const refusal = async (scans: readonly Scan[], act: (d: MeasurementExportActionDeps) => Promise<void> = (d) => exportMeasurementsFile('csv', d)): Promise<string> => {
+      const w = world(scans, scans[0]!.id);
+      await act(w.make(scans.map((s, i) => w.dist(`m${i}`, s))));
+      expect([w.files, w.reportCalls]).toEqual([[], []]);
+      expect(w.refusals).toHaveLength(1);
+      return w.refusals[0]!;
+    };
+
+    it.each([
+      ['csv', (d: MeasurementExportActionDeps) => exportMeasurementsFile('csv', d)],
+      ['geojson', (d: MeasurementExportActionDeps) => exportMeasurementsFile('geojson', d)],
+      ['the integrity report', exportMeasurementIntegrityReport],
+    ] as const)('the refusal of %s names the vertical datum of each scan', async (_name, act) => {
+      expect(await refusal([on('a.las', EGM96), on('b.las', NAVD88)], act)).toBe(
+        'Not exported: measurements on a.las (EPSG:32612, vertical datum EGM96 height (EPSG:5773)) and b.las (EPSG:32612, vertical datum NAVD88) use different coordinate frames; export one scan\'s measurements at a time.',
+      );
+    });
+
+    it('says which scan declares none', async () => {
+      expect(await refusal([on('a.las', NAVD88), on('b.las', {}), on('c.las', NAVD88)])).toBe(
+        'Not exported: measurements on a.las, c.las (EPSG:32612, vertical datum NAVD88) and b.las (EPSG:32612, vertical datum not declared) use different coordinate frames; export one scan\'s measurements at a time.',
+      );
+    });
+
+    it('names no geoid model: the frames do not compare it, so scans of one frame can have two', async () => {
+      expect(await refusal([on('a.las', { ...NAVD88, verticalGeoid: 'GEOID18' }), on('b.las', EGM96), on('c.las', { ...NAVD88, verticalGeoid: 'GEOID12B' })])).toBe(
+        'Not exported: measurements on a.las, c.las (EPSG:32612, vertical datum NAVD88) and b.las (EPSG:32612, vertical datum EGM96 height (EPSG:5773)) use different coordinate frames; export one scan\'s measurements at a time.',
+      );
+    });
+
+    it('names it beside the units when both differ', async () => {
+      const text = await refusal([on('a.las', NAVD88), on('b.las', { ...EGM96, linearUnit: 'foot', linearUnitToMetres: 0.3048 })]);
+      expect(text).toContain('a.las (EPSG:32612, 1 m/unit, vertical 1 m/unit, z-up, vertical datum NAVD88)');
+      expect(text).toContain('b.las (EPSG:32612, 0.3048 m/unit, vertical 1 m/unit, z-up, vertical datum EGM96 height (EPSG:5773))');
+    });
+
+    it('is not named when it is the same, or when the systems have different codes', async () => {
+      expect(await refusal([on('a.las', NAVD88), on('b.las', { ...NAVD88, linearUnit: 'foot', linearUnitToMetres: 0.3048 })])).toBe(
+        'Not exported: measurements on a.las (EPSG:32612, 1 m/unit, vertical 1 m/unit, z-up) and b.las (EPSG:32612, 0.3048 m/unit, vertical 1 m/unit, z-up) use different coordinate frames; export one scan\'s measurements at a time.',
+      );
+      expect(await refusal([on('a.las', NAVD88), { ...on('b.las', EGM96), crs: { ...UTM13, ...EGM96 } }])).toBe(
+        'Not exported: measurements on a.las (EPSG:32612) and b.las (EPSG:32613) use different coordinate frames; export one scan\'s measurements at a time.',
+      );
+    });
+  });
+
   it('still exports measurements from several scans that share one frame', async () => {
     const A2: Scan = { id: 'a2', stable: 'layer-a2', file: 'a2.las', crs: UTM12 };
     const w = world([A, A2, B], 'b');

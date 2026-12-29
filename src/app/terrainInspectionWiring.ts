@@ -66,6 +66,8 @@ export interface InspectedPanel {
   readonly currentAnalysedBasis: () => AnalysedBasis | null;
   readonly currentResultForProvenance: () => AnalyseContoursResult | null;
   readonly currentResult: () => AnalyseContoursResult | null;
+  /** `sources`: the loaded scans the run read, none for a streamed scan; null when not recorded. */
+  readonly resultRef: () => { readonly sources: readonly string[] | null } | null;
   readonly subscribeResult: (fn: () => void) => () => void;
 }
 
@@ -75,7 +77,7 @@ export interface InspectionViewer {
   getCloud(id: string): unknown;
   readonly streamingCloud: unknown;
   readonly measure: Pick<MeasureController, 'active' | 'draftPointCount' | 'kind' | 'snapMode' | 'setActive' | 'setKind' | 'setSnapMode' | 'addPoint' | 'getMeasurements' | 'removeMeasurement' | 'getSummaries'>;
-  readonly annotate: Pick<AnnotationController, 'add' | 'getAnnotations' | 'subscribe'>;
+  readonly annotate: Pick<AnnotationController, 'add' | 'getAnnotations' | 'pickedOwner' | 'subscribe'>;
 }
 
 export interface TerrainInspectionShell {
@@ -181,6 +183,18 @@ function inspect(shell: TerrainInspectionShell, panel: InspectedPanel, input: In
   let savedNote: { readonly id: string; readonly text: string } | null = null;
 
   const isCurrent = (): boolean => !closed && panel.currentResultForProvenance() === input.result;
+
+  /**
+   * The scan a profile and a note made here are recorded on when the run left
+   * out the active scan, `input.layerId`: the first open scan it read, or the
+   * stream when it read no loaded scan. Undefined when it read the active scan.
+   */
+  function otherScanRead(): { readonly name?: string } | undefined {
+    const sources = panel.resultRef()?.sources;
+    if (!sources || sources.includes(input.layerId ?? '')) return undefined;
+    const read = sources.length > 0 ? sources.map((id) => shell.viewer.getCloud(id)).find(Boolean) : loaded() ? shell.viewer.streamingCloud : undefined;
+    return (read ?? undefined) as { readonly name?: string } | undefined;
+  }
 
   const source = (): InspectionSource => ({
     dtm,
@@ -288,7 +302,7 @@ function inspect(shell: TerrainInspectionShell, panel: InspectedPanel, input: In
     if (m.draftPointCount > 0) return 'Finish or cancel the measurement in progress first.';
     const before = new Set(m.getMeasurements().map((x) => x.id));
     const was = { active: m.active, kind: m.kind, snap: m.snapMode };
-    const layer = (input.layerId ? shell.viewer.getCloud(input.layerId) : null) ?? shell.viewer.streamingCloud ?? undefined;
+    const layer = otherScanRead() ?? (input.layerId ? shell.viewer.getCloud(input.layerId) : null) ?? shell.viewer.streamingCloud ?? undefined;
     const anchorHeight = heightAt(selection.anchor, 0);
     try {
       if (!was.active) m.setActive(true);
@@ -321,15 +335,16 @@ function inspect(shell: TerrainInspectionShell, panel: InspectedPanel, input: In
     const point = ([x, y, z]: readonly [number, number, number]): Vec3Object => ({ x, y, z });
     const finding = selection.finding();
     const text = [note.trim(), selection.noteEnd].filter(Boolean).join('\n\n');
-    const made = shell.viewer.annotate.add({
+    const { annotate, streamingCloud: stream } = shell.viewer, other = otherScanRead(), file = other?.name ?? input.filename;
+    const made = annotate.add({
       title: selection.title,
       note: text,
       type: 'note',
       localPosition: point(scene),
-      ...(origin ? { worldPosition: point(surveyPosition(scene, origin, upAxis)), ...(input.filename ? { layerId: input.filename } : {}), ...(input.crsName ? { crs: input.crsName } : {}) } : {}),
+      ...(origin ? { worldPosition: point(surveyPosition(scene, origin, upAxis)), ...(file ? { layerId: file } : {}), ...(input.crsName ? { crs: input.crsName } : {}) } : {}),
       cameraState: shell.viewer.getCameraState(),
       ...(finding ? { terrainFinding: finding } : {}),
-    });
+    }, other === undefined ? undefined : annotate.pickedOwner(other === stream ? { pickedStream: other } : { pickedCloud: other }));
     noteTyped('');
     savedNote = { id: made.id, text: note };
     return { saved: true, text: `Saved as the note "${made.title}".` };

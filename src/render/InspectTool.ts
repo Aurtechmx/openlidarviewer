@@ -17,6 +17,7 @@ import { clamp } from '../numeric';
 import { Camera, Vector3 } from 'three/webgpu';
 import { el, announcePolite, politeStatus, copyToClipboard } from '../ui/dom';
 import {
+  type PointFrame,
   type PointInfo,
   classificationText,
   intensityText,
@@ -36,6 +37,7 @@ import {
 import { heightReferenceNote } from '../geo/height';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import { decodeUtmEpsg, latLonToUtm, utmLatitudeFailure, utmConverter } from '../geo/UtmConverter';
+import { ownCodeUnitConflict } from '../convert/epsgUnitConflict';
 import { buildPatchView } from './patchView';
 import { sourcePositions, renderLocalPositions, type DecodedChunkPositions } from '../model/pointFrames';
 import type { PointCloud } from '../model/PointCloud';
@@ -49,7 +51,7 @@ import { FIELDS_CLOSED, FIELDS_FAILED, FIELDS_PENDING, pointFieldRows } from './
  *
  *   - `origin` is the world-space shift the loader applied to recentre
  *     positions (Float32 precision savings). World coord = local + origin.
- *   - `crs` is the resolved CRS for the active scan. Drives whether
+ *   - `crs` is the resolved CRS of the scan. Drives whether
  *     lat / lon rows appear and which converter handles them.
  *
  * Both are `undefined` until a scan loads.
@@ -57,6 +59,14 @@ import { FIELDS_CLOSED, FIELDS_FAILED, FIELDS_PENDING, pointFieldRows } from './
 export interface CoordinateContext {
   readonly origin?: readonly [number, number, number];
   readonly crs?: ResolvedCrs;
+}
+
+/** Where the frame of a point's scan is read. The app supplies it, since it resolves the CRS of each scan. */
+export interface PickFrames {
+  /** The frame of the loaded layer with this viewer id, or of the streamed scan for undefined. Undefined when it is not open. */
+  of(layerId: string | undefined): PointFrame | undefined;
+  /** Call `fn` whenever the CRS of a scan can have changed. */
+  onChange(fn: () => void): void;
 }
 
 /** Raw buffers for the photometric witness, and the picked point's index in them. */
@@ -251,6 +261,8 @@ export class InspectTool {
   private _moving = false;
   /** Whether the Render-local disclosure was left open, so the next pick keeps it. */
   private _localOpen = false;
+  /** Whether the witness section was left open; the card is filled again on each pick. */
+  private _witnessOpen = false;
   private readonly _onKey = (e: KeyboardEvent): void => { this.copyKey(e); };
 
   private _active = false;
@@ -271,8 +283,10 @@ export class InspectTool {
    * filter changes, so a point copied while filtering is self-describing.
    */
   private _classScopeStamp = '';
-  /** Cloud origin + CRS — drives World and Lat/Lon rows. */
+  /** The active scan's origin + CRS: the frame of a point whose own scan gives none. */
   private _coordContext: CoordinateContext = {};
+  /** Where the frame of a point's scan is read, once the app has set it. */
+  private _frames: PickFrames | null = null;
   /**
    * Patch-view provider — injected by the Viewer once a scan is attached.
    * Given a cloud layer + a point index inside that layer, returns the
@@ -352,28 +366,49 @@ export class InspectTool {
   }
 
   /**
-   * Set the active scan's origin + CRS. Used by the inspector's card to
-   * compute World (origin-relative) and Lat / Lon (CRS-projected) rows
-   * in addition to the always-shown Local X/Y/Z. Called by main.ts
-   * after every scan-load and every CRS override.
+   * Set where the frame of a point's scan is read. The card's World, Lat / Lon
+   * and Local rows are in that frame, whichever scan is active. The card closes
+   * when the scan of its point gets another CRS.
+   */
+  setPickFrames(frames: PickFrames): void {
+    this._frames = frames;
+    frames.onChange(() => {
+      const held = this._selected?.info;
+      const frame = held && frames.of(held.layerId);
+      if (frame && !sameCoordinateContext(held.frame ?? this._coordContext, frame)) this._dropPoint();
+    });
+  }
+
+  /** The frame a point is read in: that of the scan it is on, else the active scan's. */
+  frameOf(info: Pick<PointInfo, 'layerId' | 'frame'>): PointFrame {
+    return this._frames?.of(info.layerId) ?? info.frame ?? this._coordContext;
+  }
+
+  /**
+   * Set the active scan's origin + CRS, the frame of a point whose own scan
+   * gives none. Called by main.ts after every scan-load and every CRS override.
    */
   setCoordinateContext(ctx: CoordinateContext): void {
     const changed = !sameCoordinateContext(this._coordContext, ctx);
     this._coordContext = ctx;
     if (!this._selected) return;
     if (changed) {
-      // The stored point was rounded and framed for the old CRS and origin
-      // (a CRS override, or another layer made active). Relabelling it under
-      // the new frame would show wrong values, so ask for a new pick instead.
-      this._selected = null;
-      this._readFields(undefined);
-      this.card.classList.add('olv-hidden');
-      if (this._active) this._setHint(START_HINT);
-      this.render();
+      // Another CRS or another active layer needs a new pick. The held point was
+      // rounded for the old frame, so relabelling it would show wrong values.
+      this._dropPoint();
       return;
     }
     // Same frame sent again: repaint so the card stays current.
     this._fillCard(this._selected.info);
+  }
+
+  /** Clear the held point: the card closes and the hint asks for a point. */
+  private _dropPoint(): void {
+    this._selected = null;
+    this._readFields(undefined);
+    this.card.classList.add('olv-hidden');
+    if (this._active) this._setHint(START_HINT);
+    this.render();
   }
 
   /**
@@ -557,18 +592,13 @@ export class InspectTool {
     if (!this._selected) return null;
     const p = this._project(this._selected.world);
     if (!p.visible) return null;
-    const crs = this._coordContext.crs;
+    const { crs } = this.frameOf(this._selected.info);
     return {
       info: this._selected.info,
       screen: { x: p.x, y: p.y },
       labels: worldCoordLabels(crs),
       distanceText: cameraDistanceText(this._selected.info.distance, crs),
     };
-  }
-
-  /** The active scan's resolved CRS, as last set through `setCoordinateContext`. */
-  coordinateCrs(): ResolvedCrs | undefined {
-    return this._coordContext.crs;
   }
 
   /** Free DOM references. */
@@ -603,8 +633,9 @@ export class InspectTool {
     // render-buffer) values are `info − origin`. v0.4.3 added the origin a
     // second time here, doubling every easting/northing and feeding the
     // doubled values into the geographic projection below.
-    const split = splitPointCoords(info, this._coordContext.origin);
-    const worldLabels = worldCoordLabels(this._coordContext.crs);
+    const { origin, crs } = this.frameOf(info);
+    const split = splitPointCoords(info, origin);
+    const worldLabels = worldCoordLabels(crs);
     // Geographic eastings/northings are degrees, not metres — use the
     // CRS-aware unit suffix so a lon/lat scan never reads "-122.4 m".
     // The world position is what the card is opened for: it sits in a well,
@@ -620,10 +651,10 @@ export class InspectTool {
     // "Height (datum unknown)" instead of "Elevation" (which would assert a
     // sea-level datum the file never carried). The displayed value and unit
     // suffix are unchanged — this only stops the label implying a reference.
-    const height = pointHeight(split.world.z, this._coordContext.crs);
+    const height = pointHeight(split.world.z, crs);
     coords.append(
       infoRow(
-        heightRowLabel(this._coordContext.crs),
+        heightRowLabel(crs),
         `${split.world.z}${worldLabels.zUnit}`,
         heightReferenceNote(height.reference),
       ),
@@ -638,7 +669,7 @@ export class InspectTool {
       // World group — so it must carry the same CRS-aware unit suffix, not a
       // hardcoded "m" that reads "152.400 m" beside World's "500.00 ft".
       // Degrees keep seven decimals, as the World group does.
-      const xy = this._coordContext.crs?.kind === 'geographic' ? 7 : 3;
+      const xy = crs?.kind === 'geographic' ? 7 : 3;
       const details = document.createElement('details');
       details.className = 'olv-inspect-local';
       details.open = this._localOpen;
@@ -659,11 +690,10 @@ export class InspectTool {
     // ── UTM grid — derived from the geographic position regardless of
     //              the source CRS, so an analyst always has a UTM
     //              reading on hand for tie-ins to other surveys.
-    const crs = this._coordContext.crs;
     let lat: number | undefined;
     let lon: number | undefined;
     let elev: number | undefined;
-    if (crs && utmConverter.canConvert(crs, WGS84_GEOGRAPHIC) === true) {
+    if (crs && utmConverter.canConvert(crs, WGS84_GEOGRAPHIC) === true && ownCodeUnitConflict(crs) === null) {
       // Source is a projected UTM zone — convert the WORLD position
       // (info.x/y/z, already origin-restored) to WGS-84 lat/lon for the
       // Geographic row, then derive a fresh UTM zone from that lat/lon
@@ -737,7 +767,7 @@ export class InspectTool {
     // ── Existing attribute rows ────────────────────────────────────────────
     rows.push(
       coordGroupHeader('Attributes'),
-      infoRow('Distance', cameraDistanceText(info.distance, this._coordContext.crs)),
+      infoRow('Distance', cameraDistanceText(info.distance, crs)),
       infoRow('Intensity', intensityText(info)),
       infoRow('Classification', classificationText(info)),
       infoRow('RGB', rgbText(info)),
@@ -843,6 +873,8 @@ export class InspectTool {
     ]);
     const details = document.createElement('details');
     details.className = 'olv-witness-details';
+    details.open = this._witnessOpen;
+    details.addEventListener('toggle', () => { this._witnessOpen = details.open; });
     details.append(summary, grid);
     return details;
   }
@@ -855,7 +887,7 @@ export class InspectTool {
   private async _copy(): Promise<void> {
     if (!this._selected) return;
     const ok = await copyToClipboard(
-      pointInfoCopyText(this._selected.info, this._classScopeStamp, { crs: this._coordContext.crs }, this._fields === 'reading' ? FIELDS_PENDING : this._fields),
+      pointInfoCopyText(this._selected.info, this._classScopeStamp, { crs: this.frameOf(this._selected.info).crs }, this._fields === 'reading' ? FIELDS_PENDING : this._fields),
     );
     const message = ok ? 'Point info copied' : 'Copy failed: try again';
     this._copyNote.textContent = message;

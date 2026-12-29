@@ -734,7 +734,8 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
       'longitude and latitude on the projection\'s own datum, the meridian through it is projected ' +
       '0.00005 degrees of latitude either side, and the grid direction of that step is true north. ' +
       'Stated at the scan centre for the compass, hillshade and sun shading azimuths, and at a segment ' +
-      'for a measured bearing. No figure for a geographic, local or unknown CRS or a Y-up scan.',
+      'for a measured bearing. No figure for a geographic, local or unknown CRS, a Y-up scan, a unit ' +
+      'that contradicts the EPSG code, or a point that cannot be in the UTM zone.',
     citation:
       'Internal composition (central difference of the forward projection, proj4js definitions); ' +
       'checked against PROJ 9.8.1 meridian convergence (proj -V).',

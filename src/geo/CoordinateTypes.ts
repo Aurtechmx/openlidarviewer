@@ -186,6 +186,10 @@ export interface ResolvedCrs {
   readonly linearUnitByFactor?: true;
   /** See `CrsInfo.linearUnitNote`: why the horizontal unit reads as it does, or why it is withheld. */
   readonly linearUnitNote?: string;
+  /** See `CrsInfo.projLinearUnitsKey`: the unit key of the file, for the code the file gives. */
+  readonly projLinearUnitsKey?: CrsLinearUnit;
+  /** See `CrsInfo.projLinearUnitsKeyMetres`: the size of that unit when it is neither metres nor feet. */
+  readonly projLinearUnitsKeyMetres?: number;
   /** See `CrsInfo.mercatorScale`: the scale of a Mercator grid at the scan. */
   readonly mercatorScale?: MercatorScaleVerdict;
   /** With source `format-specification`: the format whose specification gives the metres. */
@@ -357,6 +361,8 @@ export function resolvedFromCrsInfo(
     linearUnitToMetres: info.linearUnitToMetres,
     ...(info.linearUnitByFactor ? { linearUnitByFactor: true as const } : {}),
     ...(info.linearUnitNote ? { linearUnitNote: info.linearUnitNote } : {}),
+    ...(info.projLinearUnitsKey ? { projLinearUnitsKey: info.projLinearUnitsKey } : {}),
+    ...(info.projLinearUnitsKeyMetres ? { projLinearUnitsKeyMetres: info.projLinearUnitsKeyMetres } : {}),
     ...(info.mercatorScale ? { mercatorScale: info.mercatorScale } : {}),
     // A LAS CRS read from an EVLR is labelled as such, not as a header VLR,
     // and a catalogue assertion as the catalogue's, not the file's. An E57

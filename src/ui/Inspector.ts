@@ -135,6 +135,10 @@ export interface InspectorCallbacks {
   onPointSize: (size: number) => void;
   onToggleVisible: (id: string, visible: boolean) => void;
   onRemove: (id: string) => void;
+  /** Whether a streamed scan or a preview is on screen, which stays when the last layer is removed. */
+  streamStays?: () => boolean;
+  /** Whether an annotation card with unsaved changes is open. It closes with the scan. */
+  unsavedCard?: () => boolean;
   /** When a layer's classes differ from its file: how to keep them before it is removed. Null otherwise. */
   removalClassEditsLine?: (id: string) => string | null;
   /** Isolate a layer (show only it); calling again on the active layer clears isolate. */
@@ -792,6 +796,8 @@ export class Inspector {
   /** The active layer's file could not be identified: Retry checksum / Confirm header CRS. */
   private readonly _crsIdentity = el('div', { className: 'olv-crs-warning olv-crs-identity olv-hidden' });
   private _crsIdentityHandlers: { readonly retry: () => void; readonly confirm: () => void } | undefined;
+  /** Which loaded scan the card describes, and where a scan streamed beside it is drawn. */
+  private readonly _crsBeside = el('div', { className: 'olv-crs-warning-soft olv-crs-beside olv-hidden' });
   /** Caller registers this to react to user CRS overrides. */
   private _onCrsOverride: ((override: CrsOverride) => void) | null = null;
   /** The lazy `renderCrs` chunk, once loaded — see `_renderProvenanceFn`. */
@@ -818,8 +824,6 @@ export class Inspector {
   private readonly _layerRows = new Map<string, HTMLElement>();
   /** The active scan's id, marked on its row (see `setActiveLayer`). */
   private _activeLayer: string | null = null;
-  /** A streaming scan is open, so removing the last static layer does not close the scan. */
-  private _streaming = false;
   /** Per-layer facts the group panel reads: display name and stable identity. */
   private readonly _layerFacts = new Map<string, { name: string; stableId: string | null }>();
   /**
@@ -1512,7 +1516,7 @@ export class Inspector {
     this._crsSuggestion.setAttribute('aria-live', 'polite');
     this._crsIdentity.setAttribute('role', 'status');
     this._crsIdentity.setAttribute('aria-live', 'polite');
-    this._crsSection = collapsibleSection('Coordinate system', el('div', { className: 'olv-crs-wrap' }, [this._crsIdentity, this._crsSuggestion, this._crsBody]));
+    this._crsSection = collapsibleSection('Coordinate system', el('div', { className: 'olv-crs-wrap' }, [this._crsIdentity, this._crsSuggestion, this._crsBeside, this._crsBody]));
     // Task frequency order: appearance (Rendering holds the navigation
     // group), filters, saved views, then the scan facts.
     this.element = el('aside', { className: 'olv-inspector' }, [
@@ -1680,7 +1684,7 @@ export class Inspector {
         // states the rest. Class edits live only in the layer's buffer, so
         // removing an edited layer asks too. Any other removal that leaves a
         // layer behind is not destructive and stays one click.
-        const closes = removalClosesScan(this._layerRows.size, this._streaming);
+        const closes = removalClosesScan(this._layerRows.size, this._cb.streamStays?.());
         const keepEdits = this._cb.removalClassEditsLine?.(id) ?? null;
         const edited = keepEdits !== null;
         if (!closes && !edited) {
@@ -1690,6 +1694,7 @@ export class Inspector {
         const lines = closes
           ? [`Removing ${name} closes the scan.`, 'Placed measurements, saved views and annotations are cleared. Measurements cannot be restored.']
           : [`Removing ${name} discards its class edits.`];
+        if (closes && this._cb.unsavedCard?.()) lines.push('The unsaved annotation edit is discarded.');
         if (keepEdits) lines.push(keepEdits);
         void openConfirm({
           title: closes ? 'Close this scan?' : `Remove ${name}?`,
@@ -2001,9 +2006,10 @@ export class Inspector {
   /**
    * Streaming-mode toggle.
    *
-   * When `true`, hides the static-cloud-only sections (Layers, Color by). Their
-   * streaming-equivalents — color modes, quality control, resident-points
-   * stats — live in the StreamingPanel; the Inspector retains Detail,
+   * When `true`, hides Color by, and Layers while it has no row: a streamed
+   * scan has none, but an image layer and a loaded scan kept beside the stream
+   * do. The streaming equivalents (color modes, quality control, resident-points
+   * stats) live in the StreamingPanel; the Inspector retains Detail,
    * Provenance, Coordinate system, Scan report and Saved views, which all work
    * uniformly against a streaming source.
    *
@@ -2015,10 +2021,9 @@ export class Inspector {
    * StreamingPanel in this mode to avoid overlap).
    */
   setStreamingMode(streaming: boolean): void {
-    this._streaming = streaming;
-    const hidden = streaming ? 'none' : '';
-    this._layersSection.style.display = hidden;
-    this._colorBySection.style.display = hidden;
+    // The stylesheet hides the section while it has no row to show.
+    this._layersSection.classList.toggle('olv-layers-streamed', streaming);
+    this._colorBySection.style.display = streaming ? 'none' : '';
     // The Render-quality section (point size, point-size mode, EDL,
     // antialiasing) stays visible while streaming. Each control applies to the
     // resident streaming node materials and every newly-decoded node inherits
@@ -2835,6 +2840,12 @@ export class Inspector {
       renderCrs(this._crsBody, resolved, (o) => this._onCrsOverride?.(o), saved, recordsNotRead);
       this._deliverDeferredCrsFocus();
     });
+  }
+
+  /** Show (or, with null, hide) the line above the card about a scan streamed beside the loaded scans. */
+  setCrsBeside(text: string | null): void {
+    this._crsBeside.textContent = text ?? '';
+    this._crsBeside.classList.toggle('olv-hidden', text === null);
   }
 
   /**

@@ -146,6 +146,8 @@ export const SCAN_STATES: Record<string, ReportState> = {
   lasMixedUnits: feet(1, 'NAVD88 height', 5703),
   lasFeet: scan('EPSG:2992', 'NAVD88 height (ft)', { linearUnit: 'foot', verticalUnitToMetres: 0.3048 }, { dtm: { cellUnitToMetres: 0.3048 } }),
   lasGeographic: scan('WGS 84', null, { linearUnit: 'unknown', isGeographic: true, analysedBasis: { ...readAll, upAxis: { up: 'z', basis: 'crs' } }, digests: { sourceSha256: 'a1'.repeat(32), sourceSha256Note: null, crsOrigin: crsOriginOf({ source: 'las-vlr', name: 'WGS 84', epsg: 4326 }) } }, { dtm: { cellSizeM: 1e-5, cellUnitToMetres: null } }),
+  /** Feet under a code in metres: the CRS origin row names both units. */
+  unitConflict: scan('NAD83(2011) / UTM zone 16N', null, { linearUnit: 'us-survey-foot', verticalUnitToMetres: null, digests: { sourceSha256: 'a1'.repeat(32), sourceSha256Note: null, crsOrigin: crsOriginOf({ source: 'las-vlr', name: 'NAD83(2011) / UTM zone 16N', epsg: 6345, linearUnit: 'us-survey-foot', linearUnitToMetres: US_FT }) } }, { dtm: { cellSizeM: 3, cellUnitToMetres: US_FT } }),
   localCoordinates: scan(null, null, { linearUnit: 'unknown', verticalUnitToMetres: null, notPlaced: true, digests: { sourceSha256: 'a1'.repeat(32), sourceSha256Note: null, crsOrigin: crsOriginOf(null) } }, { horizontalScaleResolved: false, verticalScaleResolved: false }),
   notPlaced: metres({ notPlaced: true }),
   streamed: metres({ analysedBasis: { ...readAll, analysedPointCount: 5000, declaredPointCount: 90_000, coverage: 'resident-only' }, digests: { sourceSha256: null, sourceSha256Note: STREAMED_SOURCE_NOTE, crsOrigin: utm } }, { dtm: { coverageMode: 'resident-only' }, quality: { coverageMode: 'resident-only' } }),

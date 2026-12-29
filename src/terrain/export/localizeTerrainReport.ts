@@ -53,8 +53,9 @@ const OWN_CRS_NAMES: Readonly<Record<string, 'CRS_noneKnown' | 'CRS_local' | 'CR
 
 /**
  * The CRS origin row, rebuilt from the record's fields in the export language
- * with the same parts as crsSourceSentence: the CRS, where it came from, and
- * the vertical datum. Names, codes and catalogue labels are copied.
+ * with the same parts as crsSourceSentence: the CRS, where it came from, the
+ * vertical datum, and the two units of a code the source contradicts. Names,
+ * codes and catalogue labels are copied.
  */
 export function localizedCrsOrigin(o: CrsOriginRecord, w: ReportWords): string {
   const lang = w.locale.lang;
@@ -78,7 +79,15 @@ export function localizedCrsOrigin(o: CrsOriginRecord, w: ReportWords): string {
       : o.verticalSource === 'unknown' ? w.say('CRS_notRecorded') : from(o.verticalSource);
     vertical = w.say('X_crsVerticalFrom', { u_d: verticalDatumNamed(o.verticalDatum), u_f: source });
   }
-  return w.say('X_crsOrigin', { u_h: horizontal, u_v: vertical });
+  const line = w.say('X_crsOrigin', { u_h: horizontal, u_v: vertical });
+  if (!o.unitConflict) return line;
+  const said = /^(\S+) is defined in (.+), but the source gives its coordinates in (.+)\.$/.exec(o.unitConflict);
+  if (!said) throw new Untranslated(o.unitConflict);
+  const unit = (text: string): string => {
+    const metres = /^a unit of (\S+) m$/.exec(text)?.[1];
+    return metres === undefined ? need(w.word('CU', text), text) : w.say('CU_factor', { n: metres });
+  };
+  return w.say('X_crsUnits', { u_o: line, c_code: said[1]!, u_a: unit(said[2]!), u_b: unit(said[3]!) });
 }
 
 function scopedEvidence(p: ExportProvenance, text: string, w: ReportWords): string {

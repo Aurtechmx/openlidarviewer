@@ -7,7 +7,7 @@
  * product nobody asked for. The terrain lane's arrival also re-renders the
  * export-health block, so its "Terrain products" row follows the run.
  */
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { FakeEl, installLiveFakeDom } from './helpers/liveFakeDom';
 import { buildExportHealth } from '../src/intelligence/scanStory';
 
@@ -54,6 +54,80 @@ describe('Export panel product selection', () => {
     scan = 'a';
     p.refresh();
     expect(marked(root)).toEqual([]);
+  });
+});
+
+describe('Export panel keyboard focus over a redraw', () => {
+  let focused: FakeEl | null = null;
+  const focus = FakeEl.prototype.focus;
+  beforeAll(() => {
+    FakeEl.prototype.focus = function (this: FakeEl) { focused = this; };
+    // The page's focus: a control that has left the page holds none.
+    Object.defineProperty(document, 'activeElement', { configurable: true, get: () => focused });
+  });
+  afterAll(() => {
+    FakeEl.prototype.focus = focus;
+    Reflect.deleteProperty(document, 'activeElement');
+  });
+  /** A panel with one measurement, whose GeoJSON export is ready until `refuse` is called. */
+  const measured = async () => {
+    let status = { ready: true, reason: '' };
+    const { p, root } = await panel({
+      exportMeasurements: () => {}, measurementCount: () => 1, measurementGeoJsonStatus: () => status,
+      exportKml: () => {}, runAction: () => {},
+    });
+    const held = (): string | null => (focused && root.contains(focused) ? focused.textContent : null);
+    return { p, root, held, refuse: () => { status = { ready: false, reason: 'Needs a georeferenced scan.' }; } };
+  };
+
+  it('stays in the group the Results list opened when its first product turns out to be unavailable', async () => {
+    const { p, held, refuse } = await measured();
+    expect(p.select('measurements')).toBe(true);
+    expect(held()).toBe('GeoJSON');
+    refuse();
+    p.refresh();
+    expect(held()).toBe('CSV');
+  });
+
+  it('stays on the button that has it', async () => {
+    const { p, root, held } = await measured();
+    for (const text of ['CSV', 'Save session', 'Products ▾']) {
+      root.find((e) => e.tagName === 'button' && e.textContent === text)!.focus();
+      p.refresh();
+      expect(held()).toBe(text);
+    }
+  });
+
+  it('stays on the format, compression and coordinate system choice that was pressed', async () => {
+    const { root, held } = await measured();
+    for (const text of ['LAS 1.2', 'LAZ (.laz)', 'LAS 1.4', 'XYZ', 'Assign EPSG', 'Reproject', 'Keep']) {
+      const pill = root.find((e) => e.tagName === 'button' && e.textContent === text)!;
+      pill.focus();
+      pill.fire('click');
+      expect(held()).toBe(text);
+    }
+  });
+
+  it('stays on a tick box that is drawn again', async () => {
+    const summary = { name: 'a.las', pointCount: 1, classProvenance: 'file', classification: undefined };
+    const { p, root } = await panel({ summaryInfo: () => summary, hasFullSource: () => true, isReduced: () => true });
+    p.refresh();
+    const box = (label: string): FakeEl => root.find((e) => e.tagName === 'label' && e.textContent === label)!.find((e) => e.tagName === 'input')!;
+    for (const label of ['Convert at full resolution', 'Include classification']) {
+      const before = box(label);
+      before.focus();
+      p.refresh();
+      expect(focused).toBe(box(label));
+      expect(focused).not.toBe(before);
+    }
+  });
+
+  it('is left alone when it is outside the list', async () => {
+    const { p } = await measured();
+    const outside = new FakeEl('button');
+    outside.focus();
+    p.refresh();
+    expect(focused).toBe(outside);
   });
 });
 

@@ -388,6 +388,7 @@ export function restoreClassChangesDetailed(viewer: ClassChangeViewer, block: Se
     sha256: knownSourceSha256(cloud),
     confirmed: ctx.confirmed && id === ctx.activeId,
     hasClasses: !!cloud.classification,
+    zeroBelowOrigin: cloud.sourceOrigin.some((o, k) => o > 0 && cloud.bounds().min[k] === -o),
   });
   // Class changes of the scan's own are those made since it was opened. Derived
   // or cleared codes read unchanged from the file are not: a reopen brings them back as they are.

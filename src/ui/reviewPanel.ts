@@ -4,8 +4,9 @@
  * A side panel, not a dialog, so the scan stays usable while it is open. It
  * shows the package's files before any scan is opened: the report, the
  * picture of the view, each finding with its note, figure and attachments,
- * and the comparison. Each scan is checked against the package's SHA-256
- * before its findings are placed. The author's preview uses the same panel.
+ * and the comparison. A scan whose SHA-256 the package records is checked
+ * against it before its findings are placed; the panel says when a scan cannot
+ * be checked. The author's preview uses the same panel.
  *
  * The panel never changes the package.
  */
@@ -14,13 +15,13 @@ import { readFromArchiveText } from '../io/archiveSource';
 import type { ReviewAnalysisEntry, ReviewFinding, ReviewManifest, ReviewSource } from '../review/packageManifest';
 import type { AnalysisRecord } from '../review/analysisRecords';
 import { ANALYSIS_KIND_LABEL, analysisRecordLines } from '../review/analysisText';
-import { packageContentLines, SHARING_CAUTION, type SessionHoldings } from '../review/packageContents';
+import { packageContentLines, SHARING_CAUTION, uncheckedCopyText, type SessionHoldings } from '../review/packageContents';
 import type { ComparisonSummary } from '../review/packageComparison';
 
 export type SourceStatus =
   | { readonly kind: 'idle' }
   | { readonly kind: 'checking'; readonly fraction: number }
-  /** The hash matches and the scan is loading. */
+  /** The scan is loading: its hash matches, or the package records none to check. */
   | { readonly kind: 'opening' }
   | { readonly kind: 'same' }
   | { readonly kind: 'different' }
@@ -104,21 +105,31 @@ function createdLine(m: ReviewManifest): string {
 }
 
 function basisLine(s: ReviewSource): string {
-  if (s.remote) return `Remote scan at ${s.remote.address}${s.remote.addressPartial ? ', shown without the query string or sign-in it was opened with' : ''}. OLV checks it by the fingerprint of its head and root page${s.remote.etag ? ' and its ETag' : ''}, not a whole-file SHA-256.`;
+  if (s.remote) {
+    const check = s.remote.headFingerprint
+      ? `OLV checks it by the fingerprint of its head and root page${s.remote.etag ? ' and its ETag' : ''}, not a whole-file SHA-256.`
+      : 'The package records no fingerprint of its data, so nothing in the package can confirm that it is the same data.';
+    return `Remote scan at ${s.remote.address}${s.remote.addressPartial ? ', shown without the query string or sign-in it was opened with' : ''}. ${check}`;
+  }
   if (s.sha256) return `Whole-file SHA-256 recorded: ${s.sha256.slice(0, 12)}…`;
   return `No whole-file SHA-256 recorded (${s.sha256Note ?? 'not computed'}), so a copy cannot be confirmed by hash.`;
 }
 
+/** Where the scan comes from when the package does not hold it, for the author or the recipient, and whether it is checked. */
+function sourcedLine(s: ReviewSource, preview: boolean): string {
+  if (s.remote?.addressPartial) return preview ? 'The recipient needs the full URL from you, because the package leaves out its query string or sign-in.' : 'The address shown may not open it: ask the sender for the full URL.';
+  if (s.remote) return preview ? 'The recipient opens it from its address.' : 'Open it from its address.';
+  if (s.sha256) return preview ? 'The recipient opens their own copy, which is checked against the package.' : 'Open your copy to check it against the package.';
+  return preview ? uncheckedCopyText() : 'Open your copy. It cannot be checked against the package and opens as it is.';
+}
+
 function statusLine(s: ReviewSource, st: SourceStatus, preview: boolean, unsavedCopy?: string): string {
-  if (unsavedCopy && !s.path && (preview || st.kind === 'idle')) return `Not included. ${unsavedCopy}`;
-  if (preview) return s.path ? 'Included in the package.' : s.remote ? (s.remote.addressPartial ? 'Not included. The recipient needs the full URL from you, because the package leaves out its query string or sign-in.' : 'Not included. The recipient opens it from its address.') : 'Not included. The recipient opens their own copy, which is checked against the package.';
+  if (preview || st.kind === 'idle') return s.path ? 'Included in the package.' : `Not included. ${unsavedCopy ?? sourcedLine(s, preview)}`;
   switch (st.kind) {
-    case 'idle':
-      return s.path ? 'Included in the package.' : s.remote ? (s.remote.addressPartial ? 'Not included. The address shown may not open it: ask the sender for the full URL.' : 'Not included. Open it from its address.') : 'Not included. Open your copy to check it against the package.';
     case 'checking':
       return `Checking the file… ${Math.floor(st.fraction * 100)}%`;
     case 'opening':
-      return 'Same file: the SHA-256 matches the package. Opening…';
+      return s.sha256 ? 'Same file: the SHA-256 matches the package. Opening…' : 'Opening without a hash check…';
     case 'same':
       return 'Same file: the SHA-256 matches the package. Opened.';
     case 'different':
@@ -242,7 +253,7 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
           pick.value = '';
           if (f) o.checkMyCopy(s.id, f);
         });
-        actions.append(pick, button(s.path ? 'Use my copy' : 'Open my copy', `Choose your copy of ${s.name}; it is checked against the package before it opens`, () => pick.click()));
+        actions.append(pick, button(s.path ? 'Use my copy' : 'Open my copy', `Choose your copy of ${s.name}; it ${s.sha256 ? 'is checked against the package before it opens' : 'cannot be checked against the package and opens as it is'}`, () => pick.click()));
       }
       sourceRows.set(s.id, { status: st, actions });
       return el('div', { className: 'olv-review-source' }, [

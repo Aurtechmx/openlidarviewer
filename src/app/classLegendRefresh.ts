@@ -30,6 +30,7 @@ export { editableCopyHost, openUnsavedCopy, unsavedCopySaveNote, watchEditableCo
 export { attachedFileCount, attachedFilesSaveNote } from './attachedFiles';
 import { classesHandEdited, classificationDiffersFromSource, type ClassOriginFacts } from '../export/fullResClassGuard';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
+import { sameResolvedCrs } from '../geo/CrsService';
 import { countClasses } from '../render/class/classHistogram';
 import { toClassBuffer } from '../render/class/classBuffer';
 import { classDigest, type ClassSample } from '../model/classShareBasis';
@@ -301,6 +302,11 @@ export interface FrameChangeDeps {
   readonly onResolved: (resolved: ResolvedCrs | null) => void;
   /** The full-cloud grade froze unit factors from the old frame. */
   readonly cancelFullCloudGrade: () => void;
+  /**
+   * The CRS the full-cloud grade reads: the open stream's own, which beside a
+   * loaded scan is not the current one. Omitted: the revision decides.
+   */
+  readonly gradedCrs?: () => ResolvedCrs | null;
   readonly invalidate: () => ReadonlyArray<string>;
   readonly clearTerrainCache: () => void;
   readonly noteStale: (message: string, ids: readonly string[]) => void;
@@ -344,18 +350,29 @@ export function afterClassEdit(legend: ClassLegendSurface, targetClass: number):
   return legend.revealClass(targetClass);
 }
 
+/** Tells whether the CRS that gives the full-cloud grade its units changed since the last call. */
+function gradeWatch({ crsService, gradedCrs }: FrameChangeDeps): () => boolean {
+  const read = (): ResolvedCrs | number | null => (gradedCrs ? gradedCrs() : crsService.crsRevision());
+  let last = read();
+  return () => {
+    const was = last;
+    last = read();
+    return was !== last && !(was && last && typeof was === 'object' && typeof last === 'object' && sameResolvedCrs(was, last));
+  };
+}
+
 /** Subscribe the frame-change cascade; returns nothing, the service holds it. */
 export function wireFrameChange(deps: FrameChangeDeps): void {
   let seen = deps.crsService.crsRevision();
+  const gradeMoved = gradeWatch(deps);
   deps.crsService.subscribe((resolved) => {
     deps.onResolved(resolved);
+    if (gradeMoved()) deps.cancelFullCloudGrade();
     const rev = deps.crsService.crsRevision();
     if (rev === seen) return;
     seen = rev;
-    // The space context is NOT nulled here: its crsRevision stamp already
-    // refuses a stale export with a message that says why, and nulling it
-    // turned the Report PDF and Floor plan buttons into silent no-ops.
-    deps.cancelFullCloudGrade();
+    // The space context is NOT nulled here: its crsRevision stamp refuses a
+    // stale export and says why. Without one, Report PDF and Floor plan do nothing.
     deps.endLabRuns?.(); // the revision only grows: the held result cannot be current again
     noteDerivedClassesFrameChanged({
       invalidate: deps.invalidate,
@@ -441,6 +458,14 @@ export function noteFrameChangeOnPanel(panel: StaleNoticePanel | null | undefine
   if (!panel) return;
   const run = panel.resultRef();
   panel.setStaleNotice(!run || heldRunRead(run, ids) ? message : FRESHNESS_STANDING.frame, 'frame');
+}
+
+/**
+ * Whether the legend, and the Scan report its filter scopes, describe the open
+ * stream and not a loaded scan beside it.
+ */
+export function legendOnStream(legend: { layerShown(): string | undefined }, streaming: boolean): boolean {
+  return streaming && legend.layerShown() === undefined;
 }
 
 /** The legend {@link seedStreamLegend} fills. */

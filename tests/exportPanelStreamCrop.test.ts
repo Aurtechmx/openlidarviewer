@@ -44,6 +44,7 @@ async function panelWith(
   const panel = new ExportPanel({
     getCloud: () => { snapshots++; return { pointCount: 3, sourceOrigin: [0, 0, 0], sourceFormat: 'laz', metadata: {} }; },
     summaryInfo: () => ({ pointCount: 3, hasRgb: false, hasGpsTime: false, crsName: null, hasWkt: false, classProvenance: 'source', ...(spectral ? { spectral } : {}) }),
+    getResolvedSourceCrs: () => null,
     hasFullSource: () => false,
     isReduced: () => true,
     getFullCloud: async () => null,

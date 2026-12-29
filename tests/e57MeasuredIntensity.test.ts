@@ -149,7 +149,9 @@ describe('E57 normalised intensity that merges distinct values', () => {
     expect(line).toContain('normalised to 0–65535 per scan for display');
     expect(line).toContain('measured values retained where the output format holds them');
     expect(line).toContain('"limits" declared limits 0..1');
-    expect(asc(pc)).toContain(`# ${line}`);
+    // The ASC column holds the measured values, so no line calls it normalised.
+    expect(asc(pc)).toContain('# columns: x y z intensity\n');
+    expect(asc(pc)).not.toContain('normalised');
     expectMeasuredExports(pc, 100, values, 'Measured intensity is written as 16-bit integers (normalised per scan; 4 points rounded to whole numbers)');
   });
 

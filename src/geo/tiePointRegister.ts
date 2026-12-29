@@ -53,37 +53,49 @@ function centroid(pts: readonly Vec3[]): Vec3 {
   return [x / n, y / n, z / n];
 }
 
+type Vec4 = readonly [number, number, number, number];
+
 /**
- * Largest-eigenvalue eigenvector of a symmetric 4×4, by shifted power iteration.
- * The shift `c` (a Gershgorin bound on the spectral radius) makes `N + c·I`
- * positive-definite so the iteration converges to the eigenvector of N's LARGEST
- * (most positive) eigenvalue — which is the quaternion Horn's construction wants.
- * The eigenvectors are unchanged by the shift.
+ * Largest-eigenvalue eigenvector of a symmetric 4×4, by cyclic Jacobi
+ * rotations. They need no start vector, so a half turn and two close
+ * eigenvalues come out as exactly as any other case.
  */
-function dominantEigenvector4(N: number[][]): [number, number, number, number] {
-  let c = 0;
-  for (let i = 0; i < 4; i++) {
-    let row = 0;
-    for (let j = 0; j < 4; j++) row += Math.abs(N[i][j]);
-    if (row > c) c = row;
-  }
-  const M = N.map((r, i) => r.map((v, j) => (i === j ? v + c : v)));
-  // A start vector not orthogonal to the answer; the identity quaternion biases
-  // toward a small rotation without forcing it.
-  let v: [number, number, number, number] = [1, 0, 0, 0];
-  for (let it = 0; it < 200; it++) {
-    const w: [number, number, number, number] = [0, 0, 0, 0];
+function dominantEigenvector4(N: readonly (readonly number[])[]): Vec4 {
+  const A = N.map((row) => [...row]);
+  const V = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]];
+  for (let sweep = 0; sweep < 32; sweep++) {
+    let off = 0;
+    let size = 0;
     for (let i = 0; i < 4; i++) {
-      w[i] = M[i][0] * v[0] + M[i][1] * v[1] + M[i][2] * v[2] + M[i][3] * v[3];
+      for (let j = 0; j < 4; j++) {
+        size += A[i][j] * A[i][j];
+        if (i !== j) off += A[i][j] * A[i][j];
+      }
     }
-    const len = Math.hypot(w[0], w[1], w[2], w[3]) || 1;
-    const next: [number, number, number, number] = [w[0] / len, w[1] / len, w[2] / len, w[3] / len];
-    // Converged when the direction stops moving (sign-independent).
-    const dot = Math.abs(next[0] * v[0] + next[1] * v[1] + next[2] * v[2] + next[3] * v[3]);
-    v = next;
-    if (dot > 1 - 1e-15) break;
+    if (off <= size * 1e-30) break;
+    for (let p = 0; p < 3; p++) {
+      for (let q = p + 1; q < 4; q++) {
+        if (A[p][q] === 0) continue;
+        const theta = (A[q][q] - A[p][p]) / (2 * A[p][q]);
+        const t = (theta < 0 ? -1 : 1) / (Math.abs(theta) + Math.hypot(theta, 1));
+        const c = 1 / Math.hypot(t, 1);
+        const s = t * c;
+        for (const M of [A, V]) {
+          for (let k = 0; k < 4; k++) {
+            [M[k][p], M[k][q]] = [c * M[k][p] - s * M[k][q], s * M[k][p] + c * M[k][q]];
+          }
+        }
+        for (let k = 0; k < 4; k++) {
+          [A[p][k], A[q][k]] = [c * A[p][k] - s * A[q][k], s * A[p][k] + c * A[q][k]];
+        }
+      }
+    }
   }
-  return v;
+  let top = 0;
+  for (let i = 1; i < 4; i++) if (A[i][i] > A[top][top]) top = i;
+  const v = V.map((row) => row[top]);
+  const len = Math.hypot(...v);
+  return [v[0] / len, v[1] / len, v[2] / len, v[3] / len];
 }
 
 /**

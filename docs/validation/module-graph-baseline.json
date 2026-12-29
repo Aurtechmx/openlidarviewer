@@ -156,11 +156,10 @@
       ]
     },
     "src/render/Viewer.ts": {
-      "runtime": 72,
+      "runtime": 71,
       "typeOnly": 21,
       "dynamic": 2,
       "modules": [
-        "src/io/coordinateBridge.ts",
         "src/io/sniffFormat.ts",
         "src/lazyChunks.ts",
         "src/perf/devFlags.ts",
@@ -238,7 +237,7 @@
   "watchFanOut": {
     "src/ui/AnalysePanel.ts": {
       "runtime": 34,
-      "typeOnly": 26,
+      "typeOnly": 27,
       "dynamic": 2,
       "modules": [
         "src/app/staleChunkReload.ts",
@@ -305,8 +304,8 @@
       ]
     },
     "src/render/measure/MeasureController.ts": {
-      "runtime": 22,
-      "typeOnly": 8,
+      "runtime": 25,
+      "typeOnly": 9,
       "dynamic": 0,
       "modules": [
         "src/render/measure/MeasureOverlay.ts",
@@ -316,9 +315,12 @@
         "src/render/measure/format.ts",
         "src/render/measure/geometry.ts",
         "src/render/measure/measureBreakdown.ts",
+        "src/render/measure/measureConfidence.ts",
         "src/render/measure/measureIcons.ts",
         "src/render/measure/measurementTrust.ts",
         "src/render/measure/nativeTitleStrip.ts",
+        "src/render/measure/openShape.ts",
+        "src/render/measure/pointScans.ts",
         "src/render/measure/profileGeometry.ts",
         "src/render/measure/profileLoadedSample.ts",
         "src/render/measure/profileSampleStamp.ts",
@@ -334,7 +336,7 @@
       ]
     },
     "src/ui/MeasurePanel.ts": {
-      "runtime": 23,
+      "runtime": 25,
       "typeOnly": 5,
       "dynamic": 0,
       "modules": [
@@ -359,7 +361,9 @@
         "src/ui/exportRefusalNote.ts",
         "src/ui/measureBreakdownRow.ts",
         "src/ui/measureRowParts.ts",
+        "src/ui/pressGuard.ts",
         "src/ui/profileChartStretch.ts",
+        "src/ui/redrawKeepingFocus.ts",
         "src/ui/safeStorage.ts"
       ]
     },
@@ -476,7 +480,7 @@
     "components": []
   },
   "context": {
-    "filesScanned": 1701,
+    "filesScanned": 1715,
     "inlineTypeOnlyImports": 4,
     "note": "inlineTypeOnlyImports counts declarations whose named bindings are all inline `type` specifiers. Under verbatimModuleSyntax the declaration survives as `import {} from \"x\"`, a module load with no binding, so it is counted as a runtime edge above.",
     "topFanIn": [
@@ -501,12 +505,12 @@
         "importers": 43
       },
       {
-        "file": "src/model/sourceCredit.ts",
+        "file": "src/model/PointCloud.ts",
         "importers": 43
       },
       {
-        "file": "src/model/PointCloud.ts",
-        "importers": 42
+        "file": "src/model/sourceCredit.ts",
+        "importers": 43
       },
       {
         "file": "src/export/safeText.ts",
@@ -518,11 +522,15 @@
       },
       {
         "file": "src/io/crs.ts",
-        "importers": 33
+        "importers": 35
       },
       {
         "file": "src/geo/height.ts",
         "importers": 31
+      },
+      {
+        "file": "src/geo/CoordinateTypes.ts",
+        "importers": 30
       },
       {
         "file": "src/model/pointFrames.ts",
@@ -533,12 +541,8 @@
         "importers": 29
       },
       {
-        "file": "src/geo/CoordinateTypes.ts",
-        "importers": 28
-      },
-      {
         "file": "src/io/truncation.ts",
-        "importers": 28
+        "importers": 29
       }
     ],
     "topFanInNote": "The most-imported files by distinct static importers, runtime edges only. Recorded so a review can see what the tree leans on; not enforced, because a widely imported pure module is a healthy hub and a widely imported stateful one is a defect, and this scan cannot tell them apart."

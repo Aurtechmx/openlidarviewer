@@ -19,6 +19,8 @@ import type { ClipBox } from '../render/clip/clipBox';
 import type { ConfirmChoice, ConfirmOptions } from '../ui/Modal';
 import type { PointCloud } from '../model/PointCloud';
 import type { IndexGap } from '../render/streaming/StreamingOctree';
+import { withoutBaseCode } from '../convert/baseCode';
+import { scanFitsDegrees, type StreamExtent } from '../io/possibleDegrees';
 import { memoryCeilingBytes, planLoad } from '../io/loadPlan';
 import { estimateBoxPoints } from '../io/copc/copcBoxEstimate';
 import { formatByteSize, groupInt } from '../io/formatByteSize';
@@ -28,6 +30,7 @@ import { loadConvertEngine, loadLas14Availability, loadModal } from '../lazyChun
 import { problemWords } from './indexGapReason';
 import { cropStreamOf, indexGapText, readStreamCrop, type CropStream, type CropViewer } from './streamCropExport';
 import { markMemoryCopySaved, rememberMemoryCopy } from './memoryCopies';
+import { whileSceneWhole } from './sceneWhole';
 
 /**
  * The most memory a copy may take, whatever the device reports: the low end of
@@ -139,8 +142,9 @@ type Crs = CrsInfo | ResolvedCrs | null;
 
 const sameCrs = (a: Crs, b: Crs): boolean => a === b || ((a?.epsg ?? null) === (b?.epsg ?? null) && (a?.wkt ?? null) === (b?.wkt ?? null));
 
-/** Why the copy's file cannot be written in `crs`, or null when it can. */
-async function crsRefusal(crs: Crs): Promise<string | null> {
+/** Why the copy of a clip of `stream` cannot be written in `given`, or null when it can. */
+async function crsRefusal(given: Crs, stream: object | null): Promise<string | null> {
+  const crs = given && withoutBaseCode(given, () => scanFitsDegrees(null, stream as StreamExtent | null));
   if (crs?.epsg == null && !crs?.wkt) {
     return 'An editable copy is a LAS 1.4 file, which needs the coordinate system of the scan, and this scan has none. Set it under Coordinate system and try again.';
   }
@@ -170,7 +174,7 @@ export async function buildEditableCopy(
   signal: AbortSignal,
   onProgress: (text: string) => void,
 ): Promise<EditableCopy | Refusal> {
-  const noCrs = await crsRefusal(crs);
+  const noCrs = await crsRefusal(crs, viewer.streamingCloud);
   if (noCrs) return { refusal: noCrs };
   const read = await readStreamCrop(viewer, clip, signal, onProgress, {
     maxKept,
@@ -263,7 +267,7 @@ export async function openEditableCopy(deps: EditableCopyDeps): Promise<Editable
   const plan = planEditableCopy(stream, clip, deps.device());
   if ('refusal' in plan) return refuse(plan.refusal);
   const crs = deps.crs();
-  const noCrs = await crsRefusal(crs);
+  const noCrs = await crsRefusal(crs, stream);
   if (noCrs) return refuse(noCrs);
   const confirm = deps.confirm ?? (await loadModal()).openConfirmChoice;
   if ((await confirm(question(plan, stream.name))) !== 'confirm') return 'cancelled';
@@ -277,7 +281,7 @@ export async function openEditableCopy(deps: EditableCopyDeps): Promise<Editable
   try {
     status.setOpening(`Making ${plan.name}…`);
     status.setCancelHandler(() => controller.abort());
-    copy = await buildEditableCopy(deps.viewer, clip, crs, plan.limit, controller.signal, (t) => status.setProgress(t));
+    copy = await whileSceneWhole(() => buildEditableCopy(deps.viewer, clip, crs, plan.limit, controller.signal, (t) => status.setProgress(t)));
     // The scan can be closed, or its coordinate system changed, while the file is written.
     if (!('refusal' in copy) && deps.viewer.streamingCloud !== stream) {
       copy = { refusal: 'The scan changed while the copy was made, so no copy was opened.' };

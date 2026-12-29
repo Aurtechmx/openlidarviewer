@@ -74,8 +74,9 @@ export interface NavBarWiring {
   /**
    * Run a saved-view restore, then drop Plan View without touching the camera
    * and re-read the Ortho chip: the restore set pose and projection itself.
+   * A restore that returns false moved nothing, and Plan View stays.
    */
-  readonly restoreCamera: (restore: () => void) => void;
+  readonly restoreCamera: (restore: () => unknown) => void;
   /**
    * The viewer's navigation mode changed. The bar follows it, and a change made
    * by a mode shortcut drops Plan's pending mode change.
@@ -227,7 +228,7 @@ export function createNavBarWiring(deps: NavBarWiringDeps): NavBarWiring {
       deps.capture?.({ type: 'frame-all' });
     },
     restoreCamera: (restore) => {
-      restore();
+      if (restore() === false) return;
       plan?.reset();
       syncOrthoChip();
     },

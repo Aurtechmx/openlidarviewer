@@ -114,14 +114,14 @@ describe('building-footprint GeoJSON', () => {
   it('states the approximation for a NAD83 source', () => {
     const caveat = makeLocalToLonLat(NAD83_12, ORIGIN)!.datumCaveat!;
     const gj = footprintsToGeoJson(
-      [{ ring, areaSource: 1, areaM2: null, centroidX: -111, centroidY: 40 }],
+      [{ ring, areaSource: 1, areaM2: null, cellSizeSource: 1, cellSizeM: null, centroidX: -111, centroidY: 40 }],
       { datumCaveat: caveat },
     );
     expect(gj.metadata.note).not.toMatch(/WGS 84 longitude\/latitude per RFC 7946/);
     expect(gj.metadata.datumCaveat).toMatch(/NAD83/);
   });
   it('keeps the WGS 84 note for a WGS 84 source', () => {
-    const gj = footprintsToGeoJson([{ ring, areaSource: 1, areaM2: null, centroidX: -111, centroidY: 40 }]);
+    const gj = footprintsToGeoJson([{ ring, areaSource: 1, areaM2: null, cellSizeSource: 1, cellSizeM: null, centroidX: -111, centroidY: 40 }]);
     expect(gj.metadata.note).toMatch(/WGS 84 longitude\/latitude per RFC 7946/);
     expect(gj.metadata.datumCaveat).toBeUndefined();
   });
@@ -284,7 +284,7 @@ describe('null-shift projected grids carry the family note in every file', () =>
       expect(gj.metadata.datumCaveat).toMatch(family);
 
       const fp = footprintsToGeoJson(
-        [{ ring: [{ x: 1, y: 1 }, { x: 1.001, y: 1 }, { x: 1.001, y: 1.001 }], areaSource: 1, areaM2: null, centroidX: 1, centroidY: 1 }],
+        [{ ring: [{ x: 1, y: 1 }, { x: 1.001, y: 1 }, { x: 1.001, y: 1.001 }], areaSource: 1, areaM2: null, cellSizeSource: 1, cellSizeM: null, centroidX: 1, centroidY: 1 }],
         { datumCaveat: map.datumCaveat },
       );
       expect(fp.metadata.note).not.toMatch(/WGS 84 longitude\/latitude per RFC 7946/);

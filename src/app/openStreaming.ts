@@ -33,11 +33,13 @@ import { coverSessionEdits, dropPendingSessionForStream, noteUncoveredSessionEdi
 import { applyImportedCredits } from '../io/sessionCredits';
 import { rememberStrongEtag } from '../io/remoteSourceIdentity';
 import type { ReplaceOutcome, ReplaceRequest } from './discardGuard';
-import { RETIRED_SCAN_OWNER } from './measurementOwnership';
+import { clearedLasso, clearedShape } from './layerLeaves';
+import { RETIRED_SCAN_OWNER, pickedScanIsOpen } from './measurementOwnership';
 import { describeLoadError, graphicsReady, LoadError } from '../io/loadErrors';
 import { activeEptBinaryDispatch } from '../io/ept/eptBinaryDispatch';
 import { increment as recordUsage } from '../diagnostics/usageCounters';
 import { remoteCopcName, remoteEptName } from './remoteSourceNaming';
+import { whileSceneWhole } from './sceneWhole';
 import { catalogueItemFor } from './pcCatalogueCrs';
 import { bindRemoteSource } from '../io/catalog/curatedLocations';
 
@@ -192,39 +194,73 @@ export function shouldDropCandidateOnPostCommitCancel(
 }
 
 /**
- * The answer to the replace question, and the work it covered. `seen` lists
- * the measurement and annotation ids present when the question was asked, or
- * is null when the viewer could not be read (every item then counts as seen).
+ * The answer to the replace question, and the work it covered. `seen` lists the
+ * work in the scene when it was asked, and the number of a note card with
+ * unsaved text. It is null when the viewer could not be read: every item then
+ * counts as seen.
  */
 export interface ReplaceDecision {
   readonly outcome: ReplaceOutcome;
   readonly name: string;
-  readonly seen: { readonly measurements: ReadonlySet<string>; readonly annotations: ReadonlySet<string> } | null;
+  readonly seen: { readonly measurements: ReadonlySet<string>; readonly annotations: ReadonlySet<string>; readonly views?: ReadonlySet<unknown>; readonly card?: number | null } | null;
   /** A scan was open when the question was asked, so the commit replaces it. */
   readonly replacesScene?: boolean;
+  /** Stable ids of the static layers open beside the stream when the question was asked. Absent when the stream was the whole scene. */
+  readonly beside?: readonly string[];
 }
 
 type WorkStores = {
-  measure: { getMeasurements?(): readonly { id: string }[]; removeMeasurement?(id: string): unknown };
-  annotate: { getAnnotations?(): readonly { id: string }[]; remove?(id: string): void };
+  measure: { getMeasurements?(): readonly { id: string }[]; removeMeasurement?(id: string): unknown; forgetShapes?(gone: () => boolean): boolean };
+  annotate: { getAnnotations?(): readonly { id: string }[]; remove?(id: string): void; readonly unsavedCard?: number | null };
   clouds?(): readonly string[];
   readonly hasStreamingCloud?: boolean;
 };
+
+type ListedViews = Partial<Pick<ViewBookmarksService, 'count' | 'get'>> | undefined;
+
+/** The saved views in the list. A rename changes a view in place, so the view itself is its key. */
+function listedViews(b: ListedViews): Set<unknown> {
+  return new Set(Array.from({ length: b?.count?.() ?? 0 }, (_, i) => b?.get?.(i)));
+}
+
+type Card = Pick<WorkStores['annotate'], 'unsavedCard'>;
+
+/** The number of the note card that was filled in since a replace question, or null. */
+export function cardSince(annotate: Card, seen: ReplaceDecision['seen']): number | null {
+  const card = annotate.unsavedCard ?? null;
+  return seen !== null && card !== seen.card ? card : null;
+}
+
+/** The sentence for the card `since` ({@link cardSince}) when it closed with its annotation, which the question named. */
+export function clearedCard(annotate: Card, since: number | null): string[] {
+  return since !== null && annotate.unsavedCard !== since ? ['The open annotation card was on the replaced scan, so it was not saved. Pin the note again.'] : [];
+}
+
+/** Whether the scene has a note placed since a replace question, or a note card filled in since. */
+export function noteSince(annotate: WorkStores['annotate'], seen: ReplaceDecision['seen']): boolean {
+  return seen !== null && ((annotate.getAnnotations?.() ?? []).some((a) => !seen.annotations.has(a.id)) || cardSince(annotate, seen) !== null);
+}
+
+/** The work in the scene as a replace question is asked: what its answer covers. */
+export function workInScene(viewer: unknown, bookmarks: ListedViews): ReplaceDecision['seen'] {
+  const v = viewer as WorkStores | undefined;
+  const ms = v?.measure.getMeasurements?.();
+  const as = v?.annotate.getAnnotations?.();
+  return ms && as ? { measurements: new Set(ms.map((m) => m.id)), annotations: new Set(as.map((a) => a.id)), views: listedViews(bookmarks), card: v?.annotate.unsavedCard ?? null } : null;
+}
 
 /**
  * Before a streamed scan replaces the open scene: ask whether the work on it
  * may go. Cancel throws {@link LoadCancelledError} with nothing changed.
  */
 export async function guardReplacedWork(
-  deps: Pick<OpenStreamingDeps, 'replaceGuard'> & Partial<Pick<OpenStreamingDeps, 'getViewer'>>,
+  deps: Pick<OpenStreamingDeps, 'replaceGuard'> & Partial<Pick<OpenStreamingDeps, 'getViewer' | 'bookmarks'>>,
   name: string,
   /** The content fingerprint of the scan that opens, when it is known by then. */
   fingerprint?: string | null,
 ): Promise<ReplaceDecision> {
   const v = deps.getViewer?.() as WorkStores | undefined;
-  const ms = v?.measure.getMeasurements?.();
-  const as = v?.annotate.getAnnotations?.();
-  const seen = ms && as ? { measurements: new Set(ms.map((m) => m.id)), annotations: new Set(as.map((a) => a.id)) } : null;
+  const seen = workInScene(v, deps.bookmarks);
   const replacesScene = (v?.clouds?.().length ?? 0) > 0 || v?.hasStreamingCloud === true;
   // The work of a session that waits for a copy of this scan is kept as its file has it, so only other work and edits are lost.
   const kept = pendingCopyOf(name, fingerprint) !== null;
@@ -238,32 +274,44 @@ export async function guardReplacedWork(
 /**
  * After the replacement committed.
  *
- * Work the question covered: a confirmed Replace clears it; otherwise (nothing
- * was asked) it is marked as belonging to the retired scan, so a saved session
- * never writes it under the new scan.
+ * A confirmed Replace clears the work the question covered. When nothing was
+ * asked it is marked as the retired scan's, so a saved session never writes it
+ * under the new scan. Work placed since the question was taken on the replaced
+ * scan: it is kept and marked the same way, and the user is told how many items
+ * that is.
  *
- * Work placed while the new scan was preparing was never in the question, so
- * the answer does not discard it. It was placed on the scene being replaced, so
- * it is not given to the new scan either: it is kept, marked as taken on the
- * replaced scan (sessions and exports of the new scan leave it out and say
- * so), and the user is told how many items that is.
+ * Views saved on the replaced scan are removed, asked about or not. A shape
+ * being drawn and a waiting lasso result are cleared, since their points are on
+ * the replaced scene. A scan that replaced an open one also retires that
+ * scene's clip box and point filters.
  *
- * A scan that replaced an open one also retires that scene's clip box and
- * point filters, so the new scan never draws through the old box.
+ * The card of a new note filled in since the question stays open, and its Save
+ * says why the note is not saved. The card of an annotation the question named
+ * closes with it. The message tells of such a card when it was filled in since,
+ * of views saved since, and of a cleared shape or lasso result.
+ *
+ * Returns whether a note placed since the question, or a note card filled in
+ * since, stays.
  */
 export function settleReplacedWork(
-  deps: Pick<OpenStreamingDeps, 'getViewer' | 'bookmarks' | 'refreshViewsUI'> & Partial<Pick<OpenStreamingDeps, 'showToast' | 'retireSceneState'>>,
+  deps: Pick<OpenStreamingDeps, 'getViewer' | 'bookmarks' | 'refreshViewsUI'> & Partial<Pick<OpenStreamingDeps, 'showToast' | 'retireSceneState' | 'dropLasso'>>,
   decision: ReplaceDecision,
-): void {
+): boolean {
   noteUncoveredSessionEdits();
+  const lasso = decision.replacesScene === true && deps.dropLasso?.(true) === true;
   if (decision.replacesScene) deps.retireSceneState?.();
   const v = deps.getViewer();
   const stores = v as unknown as WorkStores;
   const seen = decision.seen;
   const laterM = seen ? (stores.measure.getMeasurements?.() ?? []).filter((m) => !seen.measurements.has(m.id)).length : 0;
   const laterA = seen ? (stores.annotate.getAnnotations?.() ?? []).filter((a) => !seen.annotations.has(a.id)).length : 0;
+  const laterV = decision.replacesScene ? [...listedViews(deps.bookmarks)].filter((b) => seen?.views?.has(b) === false).length : 0;
+  const noteStays = noteSince(stores.annotate, seen), card = cardSince(stores.annotate, seen);
+  const later = laterM > 0 || noteStays;
+  const shape = stores.measure.forgetShapes?.(() => true) === true;
+  if (decision.outcome === 'replace' || laterV > 0) { deps.bookmarks.clear(); deps.refreshViewsUI(); }
   if (decision.outcome === 'replace') {
-    if (laterM + laterA === 0) {
+    if (!later) {
       v.measure.reset(); v.annotate.reset();
     } else {
       for (const id of seen!.measurements) stores.measure.removeMeasurement?.(id);
@@ -271,21 +319,23 @@ export function settleReplacedWork(
       // The removed annotations belonged to the replaced scan: no undo brings them back.
       v.annotate.resetHistory();
     }
-    deps.bookmarks.clear(); deps.refreshViewsUI();
-    if (laterM + laterA === 0) return;
   }
   v.measure.claimUnowned(RETIRED_SCAN_OWNER);
   v.annotate.claimUnowned(RETIRED_SCAN_OWNER);
-  if (laterM + laterA > 0) deps.showToast?.(preparedWorkMessage(laterM, laterA, decision.name));
+  const said = [...(laterM + laterA + laterV > 0 ? [preparedWorkMessage(laterM, laterA, decision.name, laterV)] : []), ...(shape ? [clearedShape()] : []), ...(lasso ? [clearedLasso()] : []), ...clearedCard(stores.annotate, card)];
+  if (said.length > 0) deps.showToast?.(said.join(' '));
+  return noteStays;
 }
 
-/** The notice for work placed on the replaced scene while the new scan was preparing. */
-export function preparedWorkMessage(measurements: number, annotations: number, name: string): string {
+/** The notice for work placed on the replaced scene while the new scan was preparing, and for the views saved there. */
+export function preparedWorkMessage(measurements: number, annotations: number, name: string, views = 0): string {
   const parts: string[] = [];
   if (measurements) parts.push(`${measurements} measurement${measurements === 1 ? '' : 's'}`);
   if (annotations) parts.push(`${annotations} annotation${annotations === 1 ? '' : 's'}`);
   const n = measurements + annotations;
-  return `${parts.join(' and ')} placed while ${name} was opening ${n === 1 ? 'was' : 'were'} taken on the replaced scan. ${n === 1 ? 'It is' : 'They are'} kept, but left out of sessions and exports of ${name}. Delete ${n === 1 ? 'it' : 'them'} if not needed.`;
+  const kept = `${parts.join(' and ')} placed while ${name} was opening ${n === 1 ? 'was' : 'were'} taken on the replaced scan. ${n === 1 ? 'It is' : 'They are'} kept, but left out of sessions and exports of ${name}. Delete ${n === 1 ? 'it' : 'them'} if not needed.`;
+  const gone = `${views} view${views === 1 ? '' : 's'} saved ${n > 0 ? 'in that time' : `while ${name} was opening`} ${views === 1 ? 'belongs' : 'belong'} to the replaced scan and ${views === 1 ? 'is' : 'are'} removed.`;
+  return [...(n > 0 ? [kept] : []), ...(views > 0 ? [gone] : [])].join(' ');
 }
 
 /** Publish a stream's CRS to the app. The preview of a large LAS or LAZ calls it before its index is built. */
@@ -343,6 +393,9 @@ export function activateCommittedStreamingCloud(
   deps.stage.hideEmptyState();
   // The camera and the clip box set from here on are on this scan.
   deps.followScene?.();
+  // A note picked on the scan this one replaced is not saved on it.
+  const viewer = deps.getViewer();
+  viewer.annotate?.setLayerPresence?.((scan) => pickedScanIsOpen(viewer, scan));
   // A stream that replaced a stream never passed through the panel's hide(),
   // so the old scan's details, pause state and full-cloud grade would stand on
   // the new one. The open sets its own credit and summary after this.
@@ -352,9 +405,10 @@ export function activateCommittedStreamingCloud(
   dropPendingSessionForStream(deps.showToast, () => {
     const v = deps.getViewer();
     v.measure.reset(); v.annotate.reset(); deps.bookmarks.clear(); deps.refreshViewsUI();
-    // The session was imported on an empty viewer, so its clip box and point
-    // filters were applied as saved; they go with the rest of its work.
+    // A clip box, filter or drawing set on the empty scene goes with that work. A clip box set on this scan stays.
+    const putClipBack = deps.keepClip?.();
     deps.retireSceneState?.();
+    putClipBack?.();
   }, cloud.name, (cloud as { readonly sourceDigest?: string | null }).sourceDigest);
   // A session refused on another scan is offered to this one through the same
   // match a session dropped on a stream meets, and applies only if this is its
@@ -546,6 +600,7 @@ export type StreamingReportInput = {
   readonly dracoPositionStep?: () => DracoPositionStep | undefined;
   /** The step of the source's own 32-bit float coordinates, when it stores them so. */
   readonly sourceFloat32?: SourceFloat32Step;
+  readonly loadWarnings?: readonly string[];
 };
 
 /**
@@ -616,13 +671,13 @@ export interface OpenStreamingDeps {
     StreamingPanel,
     'setPhase' | 'show' | 'setColorModes' | 'setQuality' | 'setSummary' | 'setSourceUrl'
   >;
-  classLegendPanel: Pick<ClassLegendPanel, 'setClasses' | 'hide' | 'getVisibility'>;
+  classLegendPanel: Pick<ClassLegendPanel, 'setClasses' | 'hide' | 'getVisibility' | 'applyFilter'>;
   inspectorCards: Pick<
     InspectorCardRefreshers,
     'refreshProvenanceFromStreaming' | 'refreshDatasetIntelligenceFromStreamingCloud'
   >;
   crsCoordinator: Pick<CrsCoordinator, 'refreshCrsForStreamingCloud'>;
-  bookmarks: Pick<ViewBookmarksService, 'clear'>;
+  bookmarks: Pick<ViewBookmarksService, 'clear'> & Partial<Pick<ViewBookmarksService, 'count' | 'get' | 'remove'>>;
 
   /** Phone-class device — tighter streaming budget + touch hints. */
   isPhone: () => boolean;
@@ -636,6 +691,12 @@ export interface OpenStreamingDeps {
   clearOpenStaticLayers: () => void;
   /** Drop the replaced scene's clip box and point filters. */
   retireSceneState?: () => void;
+  /** Drop the lasso result that waits for Save when streamed points went into it, or with `any` whatever is in it. True when one was dropped. */
+  dropLasso?: (any?: boolean) => boolean;
+  /** Hold a clip box whose scans have all left the scene (`LayerService.releaseClip`). */
+  releaseClip?: () => string | null;
+  /** Read the clip box before the work of a waiting session is cleared (`LayerService.keepClip`). */
+  keepClip?: () => (() => void) | null;
   /** Ask before work that the replacement would discard is lost. */
   replaceGuard?: (req: ReplaceRequest) => Promise<ReplaceOutcome>;
   /** Take the open scan as the one the camera and the clip box are set on next (`LayerService.followScene`). */
@@ -644,8 +705,6 @@ export interface OpenStreamingDeps {
   resetStreamState: () => void;
   /** A stream committed over another: abort the old grade and reset the panel's pause and grade controls. */
   resetStreamingUiForScan?: () => void;
-  /** The published CRS the measurements read in (override applied), or null for a scan with none. */
-  resolvedCrs?: () => { readonly name: string; readonly epsg?: number; readonly linearUnit: string } | null;
   /** Start the ~4 Hz streaming-status poll that drives the panel. */
   startStreamingStatusPolling: () => void;
   /** Reveal the scan-dependent chrome (dock, inspector, nav bar, `olv-has-scan`) for a streaming cloud. */
@@ -735,7 +794,7 @@ export async function openStreamingCopc(
     await chunksPromise;
 
   // Refuses a file with no readable point data, before anything open is touched.
-  const cloud = await StreamingPointCloud.open(range, displayName, signal, deps.isPhone()).catch((err: unknown) => {
+  const cloud = await whileSceneWhole(() => StreamingPointCloud.open(range, displayName, signal, deps.isPhone())).catch((err: unknown) => {
     // Only a user cancel aborts this signal, whatever shape the read threw.
     throw signal.aborted ? new LoadCancelledError() : err;
   });
@@ -965,7 +1024,7 @@ export async function handleRemoteEpt(
       // but a 3xx could send the fetch to a private address the validator never
       // saw (it does not resolve DNS or follow hops). Refuse redirects so a
       // validated public URL cannot be bounced somewhere internal.
-      manifestResponse = await fetch(safeUrl, { signal: manifestTimeout.signal, redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' });
+      manifestResponse = await whileSceneWhole(() => fetch(safeUrl, { signal: manifestTimeout.signal, redirect: 'error', credentials: 'omit', referrerPolicy: 'no-referrer' }));
     } catch (err) {
       // manifestTimeout is aborted by the 20 s timer OR, composed, by the outer
       // load-cancel. Only the timer firing with no user cancel is a timeout:
@@ -1001,12 +1060,12 @@ export async function handleRemoteEpt(
     // and is wired to the outer load-cancel so an abort after headers stops
     // promptly. BoundedReadError carries only the label 'EPT manifest', never
     // the signed URL, so a ?sig=… token cannot leak through its message.
-    const manifestBytes = await readAtMostBounded(
+    const manifestBytes = await whileSceneWhole(() => readAtMostBounded(
       manifestResponse,
       MAX_EPT_MANIFEST_BYTES,
       'EPT manifest',
       { signal: controller.signal, idleTimeoutMs: MANIFEST_TIMEOUT_MS },
-    );
+    ));
     const manifestText = new TextDecoder().decode(manifestBytes);
     const detection = parseEptMetadata(manifestText);
     if (!detection.isEpt) {
@@ -1043,7 +1102,7 @@ export async function handleRemoteEpt(
     // `describeRemoteEptError` for the user-facing classifier.
     const transport = eptUrlMod.createEptTransport();
 
-    const cloud = await EptStreamingPointCloud.open(
+    const cloud = await whileSceneWhole(() => EptStreamingPointCloud.open(
       detection.metadata,
       baseUrl,
       remoteEptName(url),
@@ -1051,7 +1110,7 @@ export async function handleRemoteEpt(
       controller.signal,
       eptSearch,
       (message: string) => deps.showToast(message),
-    );
+    ));
     bindRemoteSource(cloud, url);
     const { loadEptBinaryRoute } = eptUrlMod;
     const { decoder, replacingStatic, replaced } = await closingOnFailure(cloud, async () => {

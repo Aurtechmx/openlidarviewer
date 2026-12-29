@@ -38,6 +38,8 @@ export interface BuildOptions {
   readonly evlrs?: readonly RawRecord[];
   /** Global encoding field (bytes 6 to 7). */
   readonly globalEncoding?: number;
+  /** X, Y and Z offset (bytes 155 to 178), 0 when left out. */
+  readonly offset?: readonly [number, number, number];
 }
 
 const RECORD_LENGTH = { 0: 20, 3: 34, 6: 30 } as const;
@@ -93,9 +95,11 @@ export function buildLas(opts: BuildOptions): Uint8Array {
   else dv.setUint32(107, n, true);
   if (v14) dv.setBigUint64(247, BigInt(n), true);
   for (let k = 0; k < 3; k++) dv.setFloat64(131 + k * 8, 0.01, true);
-  // Bounding box max/min per axis: x 100, y 100, z 10 down to 0.
+  const offset = opts.offset ?? [0, 0, 0];
+  for (let k = 0; k < 3; k++) dv.setFloat64(155 + k * 8, offset[k], true);
+  // Bounding box max/min per axis: x 100, y 100, z 10 down to 0, from the offset.
   const mm = [100, 0, 100, 0, 10, 0];
-  for (let k = 0; k < 6; k++) dv.setFloat64(179 + k * 8, mm[k], true);
+  for (let k = 0; k < 6; k++) dv.setFloat64(179 + k * 8, mm[k] + offset[k >> 1], true);
   opts.points.forEach((p, i) => {
     const o = dataStart + i * recLen;
     dv.setInt32(o, 1000 + i * 100, true);

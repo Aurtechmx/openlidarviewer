@@ -45,7 +45,8 @@ export interface ClaimOptions {
 
 interface Entry { el: HTMLElement; onFront?: () => void; onBack?: () => void }
 
-const WAIT_CLASS = 'olv-lane-wait';
+/** On a card while it waits for its turn: it is in the page and not on screen. */
+export const WAIT_CLASS = 'olv-lane-wait';
 
 export function createTransientLane(active: () => boolean): TransientLane {
   const queue: Entry[] = [];

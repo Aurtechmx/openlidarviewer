@@ -12,7 +12,8 @@
  */
 
 import type { CrsInfo } from '../io/crs';
-import type { ResolvedCrs } from '../geo/CoordinateTypes';
+import { isLinearUnitKnown, type ResolvedCrs } from '../geo/CoordinateTypes';
+import { fromGeoKeys, hasText } from './crsStatement';
 import { EPSG_TABLE_VERSION, epsgCrsKind, epsgToProj4, isGeographicProj4, type EpsgCrsUnit } from './epsg';
 
 export type OutputCrsKind =
@@ -23,7 +24,8 @@ export interface OutputCrsKindInput {
   readonly mode: 'keep' | 'assign' | 'reproject';
   readonly reprojectApplied: boolean;
   readonly outEpsg: number | null;
-  readonly sourceEpsg: number | null;
+  /** The code the record of the source gives, or null when it gives none. */
+  readonly ownEpsg: number | null;
   /** The resolved source CRS, when there is one. */
   readonly sourceCrs: CrsInfo | ResolvedCrs | null | undefined;
 }
@@ -44,6 +46,33 @@ function statedGeographic(crs: CrsInfo | ResolvedCrs | null | undefined): boolea
   return crs.isGeographic;
 }
 
+/**
+ * What the code of a record that calls itself projected says of degrees.
+ *
+ *   - 'stated': the EPSG table lists the code as a geographic CRS, and the code
+ *     stands for the record: it is in ProjectedCRSGeoKey (3072), or it is all
+ *     the source gives (an E57 file). The values have to agree
+ *     (`mostlyDegrees`): the base code of a grid in metres is found there too.
+ *   - 'open': the code is not a projected CRS and does not say what x and y
+ *     are, as 4326 in GeodeticCRSGeoKey (2048) names the base of a projection.
+ *
+ * Null for a code that is projected or not in the table, and for a record with
+ * a WKT or a unit that can be used.
+ */
+export function degreesByCode(crs: CrsInfo | ResolvedCrs | null | undefined): 'stated' | 'open' | null {
+  if (crs?.epsg == null || hasText(crs.wkt) || isLinearUnitKnown(crs)) return null;
+  if ('kind' in crs ? crs.kind !== 'projected' : crs.isGeographic || crs.geocentric === true) return null;
+  const { kind } = epsgCrsKind(crs.epsg);
+  if (kind === 'projected' || kind === 'unknown') return null;
+  // The reader withholds the unit with a note when 3072 itself holds the code.
+  return kind === 'geographic' && (crs.linearUnitNote !== undefined || !fromGeoKeys(crs)) ? 'stated' : 'open';
+}
+
+/** `crs` as a geographic record. */
+export function asGeographic(crs: CrsInfo | ResolvedCrs): CrsInfo | ResolvedCrs {
+  return 'kind' in crs ? { ...crs, kind: 'geographic' } : { ...crs, isGeographic: true };
+}
+
 const KIND_PHRASE: Record<string, string> = {
   geocentric: 'a geocentric (ECEF) CRS',
   compound: 'a compound (horizontal + vertical) CRS',
@@ -53,13 +82,16 @@ const KIND_PHRASE: Record<string, string> = {
 
 /** Decide the kind of the output CRS, or refuse when it cannot be determined. */
 export function outputCrsKind(input: OutputCrsKindInput): OutputCrsKind {
-  const { mode, reprojectApplied, outEpsg, sourceEpsg, sourceCrs } = input;
-  const inSourceCrs =
-    mode === 'keep' || (mode === 'reproject' && !reprojectApplied) || (outEpsg != null && outEpsg === sourceEpsg);
-  // A CRS read from the file (WKT or GeoKeys) states its own kind; a CRS known
-  // only by a code (e.g. an override) is resolved from the code below.
-  const stated = inSourceCrs ? statedGeographic(sourceCrs) : null;
-  if (stated != null) return { ok: true, geographic: stated, unit: null };
+  const { mode, reprojectApplied, outEpsg, ownEpsg, sourceCrs } = input;
+  // A code the record does not give comes from the user.
+  const given = outEpsg !== ownEpsg;
+  // A CRS read from the file (WKT or GeoKeys) states its own kind, for its own
+  // code and for points that stay where they are. A code given for it, or a CRS
+  // known only by a code (e.g. an override), is resolved from the code below.
+  const stated = given || reprojectApplied ? null : statedGeographic(sourceCrs);
+  // A record can call itself projected and give the geographic code it is based on. When that code is assigned, the output is in degrees.
+  const assignsDegrees = mode === 'assign' && stated === false && epsgCrsKind(outEpsg).kind === 'geographic';
+  if (stated != null && !assignsDegrees) return { ok: true, geographic: stated, unit: null };
   if (outEpsg == null) return { ok: true, geographic: false, unit: null };
   if (reprojectApplied) {
     const def = epsgToProj4(outEpsg);
@@ -78,12 +110,12 @@ export function outputCrsKind(input: OutputCrsKindInput): OutputCrsKind {
         'Check the code, or export without assigning a CRS.',
     };
   }
-  if (mode === 'assign') {
+  if (mode === 'assign' || given) {
     return {
       ok: false,
       message:
-        `EPSG:${outEpsg} was not assigned: it is ${KIND_PHRASE[info.kind]}, and a point cloud export records a ` +
-        'geographic or projected horizontal CRS. Assign the horizontal CRS (for a compound CRS, its horizontal part); ' +
+        `EPSG:${outEpsg} was not ${verb}: it is ${KIND_PHRASE[info.kind]}, and a point cloud export records a ` +
+        `geographic or projected horizontal CRS. ${mode === 'assign' ? 'Assign' : 'Give'} the horizontal CRS (for a compound CRS, its horizontal part); ` +
         'a vertical datum the source declares is carried separately.',
     };
   }

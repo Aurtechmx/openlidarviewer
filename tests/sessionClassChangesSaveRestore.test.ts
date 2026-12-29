@@ -17,6 +17,7 @@ import { activeScanHasClassEdits, legendProvenance } from '../src/app/classLegen
 import { classesHandEdited } from '../src/export/fullResClassGuard';
 import { classificationOriginOfRow, classificationOriginValue, toXyzBytes } from '../src/io/exporters';
 import { convertCloud } from '../src/convert/convertCloud';
+import { decodeFull } from '../src/convert/decodeFull';
 import { markSourceDigestSettled, rememberCloudFile } from '../src/io/sourceFiles';
 import { classChangesLeftOutOfLastSave, noteClassChangeSave } from '../src/app/session/classChanges';
 import type { Viewer } from '../src/render/Viewer';
@@ -246,6 +247,27 @@ describe('opening a session with class changes', () => {
     await b.open(JSON.stringify(doc));
     expect(b.lastToast()).toMatch(/were not restored because they cover 630 points and the open scan holds 600/);
     expect(b.events).toEqual(['view']);
+  });
+
+  it('puts them back on a point list with a row 0 0 0 that was drawn from 0 0 0 when they were saved', async () => {
+    const rows = [[0, 0, 0], ...Array.from({ length: N - 1 }, (_, i) => [457632.987 + (i % 30), 4483374.791 + Math.floor(i / 30), 1500.25])];
+    const text = new TextEncoder().encode(rows.map((r) => r.join(' ')).join('\n'));
+    const read = async (origin?: [number, number, number]): Promise<PointCloud> => {
+      const c = await decodeFull(text.slice().buffer, 'a.xyz');
+      const { name, sourceFormat, decodedPointCount } = c;
+      const at = origin ? new PointCloud({ name, sourceFormat, decodedPointCount, positions: Float32Array.from(rows.flat()), origin }) : c;
+      const f = new File(['x'], 'a.xyz');
+      rememberCloudFile(at, f);
+      markSourceDigestSettled(f, SHA_A);
+      return at;
+    };
+    const derive = (a: ReturnType<typeof app>): void => { a.viewer.applyDerivedClassification('v0', Uint8Array.from({ length: N }, (_, i) => (i % 4 ? 2 : 5)), TAG); a.lasso(); };
+    const { json, codes } = savedSession(derive, await read([0, 0, 0]));
+    const b = app(await read());
+    expect(b.cloud.sourceOrigin).toEqual([457632, 4483374, 0]);
+    await b.open(json);
+    expect(b.lastToast()).toMatch(/Class changes restored on a\.xyz\./);
+    expect([...b.cloud.classification!]).toEqual([...codes]);
   });
 
   const broken: Array<[string, (layer: Record<string, unknown>) => void, RegExp]> = [

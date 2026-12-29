@@ -13,7 +13,7 @@
 
 import type { MeasurementSummary } from '../render/measure/MeasureController';
 import { UNIT_UNVERIFIED_MEASURE_NOTICE, VOLUME_ESTIMATE_NOTICE, splitBoxClipNote } from '../render/measure/format';
-import { sceneCaveatLines, type MeasureSceneContext } from '../render/measure/measureConfidence';
+import { sceneCaveatLines, sceneFactsFor, type MeasureSceneContext } from '../render/measure/measureConfidence';
 
 /** How much the headline can be trusted, in the order a reader must see it. */
 export type ResultStatus = 'ok' | 'unit-unverified' | 'not-presentable' | 'no-value';
@@ -68,7 +68,8 @@ export function buildResultModel(s: MeasurementSummary, scene: MeasureSceneConte
 
   if (hasValue) {
     // The unit notice above is already the headline; do not state it twice.
-    const facts = status === 'unit-unverified' ? { ...scene, unitVerified: true } : scene;
+    const own = sceneFactsFor(s, scene);
+    const facts = status === 'unit-unverified' ? { ...own, unitVerified: true } : own;
     const more = sceneCaveatLines(s, facts);
     if (s.kind === 'volume') more.push(VOLUME_ESTIMATE_NOTICE);
     if (more.length > 0) caveat = [caveat, ...more].filter((x): x is string => !!x).join('; ');
@@ -81,15 +82,16 @@ export function buildResultModel(s: MeasurementSummary, scene: MeasureSceneConte
   const profileNote = hasValue && s.kind === 'profile' ? s.profileNote ?? null : null;
   const note = split.note ? `${split.note[0]!.toUpperCase()}${split.note.slice(1)}` : profileNote;
   const canWorkbench = s.kind === 'profile' && (s.profileChart?.length ?? 0) >= 2;
-  const copyText = hasValue ? `${s.name}: ${measurementRowText({ ...s, value: raw })}${profileNote ? `, ${profileNote}` : ''}${caveat ? ` (${caveat})` : ''}` : null;
+  const copyText = hasValue ? `${s.name}: ${measurementRowText({ ...s, value: profileNote ? `${raw}, ${profileNote}` : raw })}${caveat ? ` (${caveat})` : ''}` : null;
   return { id: s.id, kind: s.kind, name: s.name, value, note, status, caveat, copyText, canClip: s.kind === 'box', canWorkbench };
 }
 
 /**
  * The row as the Measurements panel prints it: the headline and, for a volume,
- * the base-level clause and any equal-area base under it. The copied text and the PDF report's
- * measurement rows take this, so all three say the same thing.
+ * the base-level clause and any equal-area base under it. A volume with no cut
+ * and fill and a profile with no chart say why when their scans are the reason.
+ * The copied text and the PDF report's measurement rows use this text too.
  */
-export function measurementRowText(s: Pick<MeasurementSummary, 'value' | 'volumeBaseLevel' | 'volumeEqualAreaBase'>): string {
-  return [s.value, s.volumeBaseLevel, s.volumeEqualAreaBase].filter(Boolean).join(' · ');
+export function measurementRowText(s: Pick<MeasurementSummary, 'value' | 'unread' | 'volumeBaseLevel' | 'volumeEqualAreaBase'>): string {
+  return [s.value, s.unread, s.volumeBaseLevel, s.volumeEqualAreaBase].filter(Boolean).join(' · ');
 }

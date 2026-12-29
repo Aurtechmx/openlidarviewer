@@ -2438,11 +2438,12 @@ function parseAnnotations(v: unknown): Annotation[] {
 /**
  * A unique measurement id — `crypto.randomUUID`, else random bytes.
  *
- * Only reached for a session whose stored measurement has no id. `randomUUID`
- * needs a secure context; `getRandomValues` does not, so a viewer served over
- * plain http still mints ids that cannot collide with another tab's.
+ * Only reached for a session whose stored measurement has no id, and for a shape
+ * being drawn whose id a stored measurement has. `randomUUID` needs a secure context;
+ * `getRandomValues` does not, so a viewer served over plain http still mints ids
+ * that cannot collide with another tab's.
  */
-function freshMeasurementId(): string {
+export function freshMeasurementId(): string {
   const c = globalThis.crypto;
   if (typeof c.randomUUID === 'function') return c.randomUUID();
   const bytes = new Uint32Array(2);

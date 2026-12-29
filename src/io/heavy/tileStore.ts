@@ -17,6 +17,7 @@
  */
 import { octreeGridOf, type Cube, type OctreeGrid } from './octreeGrid';
 import {
+  ALL_MARKS,
   readTileRecord,
   tileRecordBytes,
   TileTruncationError,
@@ -25,8 +26,13 @@ import {
 } from './tileRecord';
 import type { OocIndex } from './oocIndexer';
 
-/** Bumped when the manifest or hierarchy format changes meaning. */
-export const TILE_STORE_SCHEMA_VERSION = 2;
+/**
+ * Bumped when the manifest, the hierarchy or the point record changes meaning.
+ * v3 stores each point's classification flags and the marks of its missing
+ * values. A v2 store is refused, since it marks neither Withheld points nor
+ * missing values.
+ */
+export const TILE_STORE_SCHEMA_VERSION = 3;
 
 export interface TileManifest {
   readonly schemaVersion: number;
@@ -56,6 +62,8 @@ export interface TileManifest {
   readonly root: Cube;
   readonly depth: number;
   readonly leafCount: number;
+  /** What to tell the user about the file's header, as for the file loaded whole. */
+  readonly loadWarning?: string;
 }
 
 export interface TileStoreLeaf {
@@ -75,7 +83,7 @@ export function buildTileStore(
   index: OocIndex,
   schema: TileSchema,
   origin: readonly [number, number, number],
-  provenance?: { readonly declaredPointCount: number; readonly complete: boolean },
+  provenance?: { readonly declaredPointCount: number; readonly complete: boolean; readonly loadWarning?: string },
 ): { manifest: TileManifest; manifestJson: string; hierarchy: string } {
   if (tileRecordBytes(schema) !== index.recordBytes) {
     throw new Error(
@@ -91,7 +99,7 @@ export function buildTileStore(
     declaredPointCount: provenance ? provenance.declaredPointCount : index.pointCount,
     complete: provenance ? provenance.complete : true,
     recordBytes: index.recordBytes,
-    schema: { hasGps: schema.hasGps, hasRgb: schema.hasRgb },
+    schema: { hasGps: schema.hasGps, hasRgb: schema.hasRgb, marks: schema.marks ?? 0 },
     origin: [origin[0], origin[1], origin[2]],
     bounds: {
       min: [index.bounds.min[0], index.bounds.min[1], index.bounds.min[2]],
@@ -100,6 +108,7 @@ export function buildTileStore(
     root: { min: [index.grid.root.min[0], index.grid.root.min[1], index.grid.root.min[2]], size: index.grid.root.size },
     depth: index.grid.depth,
     leafCount: index.leaves.length,
+    ...(provenance?.loadWarning ? { loadWarning: provenance.loadWarning } : {}),
   };
   const hierarchy =
     index.leaves.map((l) => `${l.key === '' ? ROOT_TOKEN : l.key} ${l.pointCount}`).join('\n') + '\n';
@@ -141,7 +150,9 @@ export function parseTileManifest(input: unknown): TileManifest {
     fail(`schema version ${JSON.stringify(m.schemaVersion)} is not ${TILE_STORE_SCHEMA_VERSION}`);
   }
   const schemaRec = asRecord(m.schema, 'schema');
-  const schema: TileSchema = { hasGps: bool(schemaRec.hasGps, 'schema.hasGps'), hasRgb: bool(schemaRec.hasRgb, 'schema.hasRgb') };
+  const marks = nonNegativeInt(schemaRec.marks, 'schema.marks');
+  if (marks > ALL_MARKS) fail(`schema.marks ${marks} is above ${ALL_MARKS}`);
+  const schema: TileSchema = { hasGps: bool(schemaRec.hasGps, 'schema.hasGps'), hasRgb: bool(schemaRec.hasRgb, 'schema.hasRgb'), marks };
   const recordBytes = nonNegativeInt(m.recordBytes, 'recordBytes');
   if (recordBytes !== tileRecordBytes(schema)) {
     fail(`recordBytes ${recordBytes} does not match the ${tileRecordBytes(schema)} the schema implies`);
@@ -173,6 +184,7 @@ export function parseTileManifest(input: unknown): TileManifest {
       fail(`bounds.min[${a}] ${bounds.min[a]} exceeds bounds.max[${a}] ${bounds.max[a]}`);
     }
   }
+  if (m.loadWarning !== undefined && typeof m.loadWarning !== 'string') fail('loadWarning must be text');
   const rootSize = finite(rootRec.size, 'root.size');
   if (rootSize <= 0) fail(`root.size must be positive, got ${rootSize}`);
   return {
@@ -187,6 +199,7 @@ export function parseTileManifest(input: unknown): TileManifest {
     root: { min: triple(rootRec.min, 'root.min'), size: rootSize },
     depth: nonNegativeInt(m.depth, 'depth'),
     leafCount: nonNegativeInt(m.leafCount, 'leafCount'),
+    ...(m.loadWarning ? { loadWarning: m.loadWarning } : {}),
   };
 }
 

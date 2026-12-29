@@ -7,17 +7,32 @@
  * were picked on, else its recorded owner. The layer that was active while it
  * was drawn does not decide. A measurement across two scans, one naming a scan
  * that is closed or that two open layers claim, and unowned work while several
- * scans are open are left off.
+ * scans are open are left off. When the run left the active scan out, the work
+ * on the scans it read is offered as well ({@link resultWorkViews}).
  */
 import type { Viewer } from '../render/Viewer';
 import type { Annotation } from '../render/annotate/types';
-import { annotationsOwnedByActive, ownershipOf, type OwnershipView } from './measurementOwnership';
+import type { HeldRunSources } from './classLegendRefresh';
+import { annotationsOwnedByActive, ownershipOf, ownershipViewOf, type OwnershipView } from './measurementOwnership';
 import { inSceneFrame, measurementInSceneFrame } from './kmlActions';
 import type { SheetMeasurement } from '../export/sheetKit/sheetMeasurement';
 
 /** Where the analysed scan is placed, for work stored in its own file frame; the sheet is drawn in the scene frame. */
 const placementOf = (viewer: Viewer, view: OwnershipView): readonly [number, number, number] | null =>
   (view.activeViewerId ? viewer.layerProjectOffset?.(view.activeViewerId) ?? null : null);
+
+/**
+ * The views of the scans whose work goes with a terrain result: the scan it is
+ * bound to and, when its run left that one out, the scans it read. A run that
+ * read no loaded scan read the stream.
+ */
+export function resultWorkViews(
+  viewer: Parameters<typeof ownershipViewOf>[0], stableIdFor: (viewerId: string) => string | null, { scanId, sources }: HeldRunSources,
+): OwnershipView[] {
+  const stream = (viewer.streamingCloud as { readonly id?: string } | null | undefined)?.id;
+  const read = sources?.length === 0 && stream ? [stream] : sources ?? [];
+  return (scanId !== null && read.includes(scanId) ? [scanId] : [scanId, ...read]).map((id) => ownershipViewOf(viewer, stableIdFor, id));
+}
 
 /** The annotations on the scan `view` describes, in panel order. */
 export function sheetAnnotations(viewer: Viewer, view: OwnershipView): readonly Annotation[] {
@@ -39,6 +54,7 @@ export function sheetMeasurements(viewer: Viewer, view: OwnershipView, only?: st
     const s = byId.get(m.id);
     if (!s || m.points.length === 0) continue;
     const notes: string[] = [];
+    if (m.kind === 'volume' && s.unread) notes.push(s.unread);
     if (s.volumeBaseLevel) notes.push(s.volumeBaseLevel);
     if (s.volumeEqualAreaBase) notes.push(s.volumeEqualAreaBase);
     if (s.volumeResidentOnly) notes.push('Sampled from the streamed points loaded so far; may change as more load.');

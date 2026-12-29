@@ -4,14 +4,16 @@
  * active then, so the session of the scan that stays does not hold it.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import type { FlightPathDialogDeps } from '../src/ui/flightPathDialog';
 import type { SessionFlightPath } from '../src/io/session';
 
 vi.mock('../src/render/FlightPathOverlay', () => ({
   FlightPathOverlay: class { show(): void {} hide(): void {} dispose(): void {} },
 }));
-vi.mock('../src/ui/flightPathDialog', () => ({ openFlightPathDialog: () => {} }));
+let dialog: FlightPathDialogDeps;
+vi.mock('../src/ui/flightPathDialog', () => ({ openFlightPathDialog: (d: FlightPathDialogDeps) => { dialog = d; } }));
 
-import { restoreFlightPathFromSession, flightPathForSession, flightPathScanRemoved, removeFlightPath } from '../src/app/flightPathWiring';
+import { openFlightPath, restoreFlightPathFromSession, flightPathForSession, flightPathScanRemoved, removeFlightPath } from '../src/app/flightPathWiring';
 
 /** A Z-up scan 100 units square with its corner at `x`, `y`. */
 const scan = (x: number, y: number) => ({ sourceFormat: 'las', sourceOrigin: [x, y, 0], bounds: () => ({ min: [0, 0, 0], max: [100, 100, 10] }) });
@@ -34,7 +36,8 @@ function scene(scans: Record<string, ReturnType<typeof scan>>, active: string | 
   toasts.length = 0;
   const remove = (id: string, next: string): void => { delete s.scans[id]; s.active = next; flightPathScanRemoved(); };
   const closeStream = (next: string | null): void => { viewer.streamingCloud = null; s.active = next; flightPathScanRemoved(); };
-  return { remove, closeStream, toasts };
+  const setActive = (id: string): void => { s.active = id; };
+  return { remove, closeStream, setActive, toasts, shell: shell as Parameters<typeof openFlightPath>[0] };
 }
 const saved = (): string | undefined => flightPathForSession()?.name;
 
@@ -85,5 +88,93 @@ describe('a flight path when one of several scans is removed', () => {
     const s = scene({ a: scan(500000, 4000000) }, 'a', stream(700000, 5000000));
     s.closeStream('a');
     expect(saved()).toBe('clientA-flight.csv');
+  });
+});
+
+describe('flight path files completing out of order', () => {
+  const csv = 'X,Y,Z\n500010,4000010,50\n500150,4000050,50\n';
+  const start = () => {
+    const s = scene({ a: scan(500000, 4000000), b: scan(700000, 5000000) }, 'a');
+    openFlightPath(s.shell);
+    let resolve!: (text: string) => void;
+    const pending = new Promise<string>((done) => { resolve = done; });
+    const ctl = new AbortController();
+    const slow = dialog.open({ name: 'slow.csv', text: () => pending } as File, ctl.signal);
+    return { s, ctl, finish: async () => { resolve(csv); await slow; } };
+  };
+
+  it('keeps the most recently selected CSV in the saved session', async () => {
+    const { finish } = start();
+    await dialog.open(new File([csv], 'new.csv'));
+    expect(saved()).toBe('new.csv');
+    await finish();
+    expect(saved()).toBe('new.csv');
+  });
+
+  it('keeps the previous path when the dialog is closed during the read', async () => {
+    const { ctl, finish } = start();
+    ctl.abort();
+    await finish();
+    expect(saved()).toBe(PATH.name);
+  });
+
+  it('does not undo Remove path', async () => {
+    const { finish } = start();
+    dialog.remove();
+    await finish();
+    expect(saved()).toBeUndefined();
+  });
+
+  it('does not carry a pending file into a different scan', async () => {
+    const { s, finish } = start();
+    s.remove('a', 'b');
+    await finish();
+    expect(saved()).toBeUndefined();
+  });
+
+  it('checks the scan itself, even when its replacement has the same ID', async () => {
+    const scans = { a: scan(500000, 4000000) };
+    const s = scene(scans, 'a');
+    openFlightPath(s.shell);
+    const reading = dialog.open(new File([csv], 'wrong.csv'));
+    scans.a = scan(700000, 5000000);
+    expect(await reading).toContain('scan changed');
+    expect(saved()).toBe(PATH.name);
+  });
+
+  it('does not overwrite a session restored during the read', async () => {
+    const { s, finish } = start();
+    restoreFlightPathFromSession(s.shell, { ...PATH, name: 'restored.csv' });
+    await finish();
+    expect(saved()).toBe('restored.csv');
+  });
+
+  it('opens a CSV chosen after a session put its path back behind the open dialog', async () => {
+    const { s } = start();
+    // As the app does it: each call makes its own shell.
+    restoreFlightPathFromSession({ ...s.shell }, { ...PATH, name: 'restored.csv' });
+    await dialog.open(new File([csv], 'after.csv'));
+    expect(saved()).toBe('after.csv');
+  });
+
+  it('says that the scan changed when the scene is replaced during the read', async () => {
+    const s = scene({ a: scan(500000, 4000000), b: scan(700000, 5000000) }, 'a');
+    openFlightPath(s.shell);
+    const reading = dialog.open(new File([csv], 'late.csv'));
+    s.remove('a', 'b');
+    removeFlightPath();
+    expect(await reading).toBe('The active scan changed. Choose the CSV again for the current scan.');
+    expect(saved()).toBeUndefined();
+  });
+
+  it('opens the CSV of the active scan when the scan of the held path is removed during the read', async () => {
+    const s = scene({ a: scan(700000, 5000000), b: scan(500000, 4000000) }, 'a');
+    openFlightPath(s.shell);
+    await dialog.open(new File(['X,Y,Z\n700010,5000010,50\n700150,5000050,50\n'], 'old.csv'));
+    s.setActive('b');
+    const reading = dialog.open(new File([csv], 'late.csv'));
+    s.remove('a', 'b');
+    await reading;
+    expect(saved()).toBe('late.csv');
   });
 });

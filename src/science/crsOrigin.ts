@@ -8,10 +8,10 @@
  * appended (`catalog-tile (swisstopo LV95)`). Every field is `'unknown'` when no CRS was
  * resolved.
  *
- * Pure data: no DOM and no I/O. Its one import is the vertical CRS name table,
- * so the origin line can name a vertical datum it records by EPSG code.
+ * Pure data: no DOM and no I/O.
  */
 
+import { ownCodeUnitConflict, type RecordUnit } from '../convert/epsgUnitConflict';
 import { knownVerticalCrs } from '../geo/height';
 import type { CrsSource } from '../geo/CoordinateTypes';
 
@@ -21,10 +21,12 @@ export interface CrsOriginRecord {
   readonly epsg: string;
   readonly verticalDatum: string;
   readonly verticalSource: string;
+  /** The unit of the code and the unit the source states, as a sentence, where they are not the same. */
+  readonly unitConflict?: string;
 }
 
-/** The fields of a resolved CRS the record reads (structural, so this module stays import-free). */
-export interface CrsOriginInput {
+/** The fields of a resolved CRS the record reads (structural). */
+export interface CrsOriginInput extends Partial<RecordUnit> {
   readonly source: string;
   readonly name: string;
   readonly epsg?: number;
@@ -41,11 +43,13 @@ export interface CrsOriginInput {
  * file declared none.
  */
 export function declaredCrsOrigin(
-  crs: { readonly source: string; readonly name: string; readonly epsg?: number; readonly verticalEpsg?: number; readonly verticalDatum?: string } | null | undefined,
+  crs: ({ readonly source: string; readonly name: string; readonly epsg?: number; readonly verticalEpsg?: number; readonly verticalDatum?: string } & Partial<RecordUnit>) | null | undefined,
 ): CrsOriginInput | null {
   // Local metres a format specification states is not a CRS the file declared.
   if (!crs || crs.source === 'format-specification') return null;
+  const { linearUnit, linearUnitToMetres, linearUnitByFactor, projLinearUnitsKey, projLinearUnitsKeyMetres } = crs;
   return {
+    linearUnit, linearUnitToMetres, linearUnitByFactor, projLinearUnitsKey, projLinearUnitsKeyMetres,
     // A unit the column names or a point list header state is named as such, not as a CRS record.
     source: crs.source === 'column-names' || crs.source === 'text-header' ? crs.source : `file-${crs.source}`,
     name: crs.name,
@@ -60,12 +64,14 @@ export function crsOriginOf(resolved: CrsOriginInput | null | undefined): CrsOri
   if (!resolved) return { source: u, name: u, epsg: u, verticalDatum: u, verticalSource: u };
   const vertical = resolved.verticalEpsg != null ? `EPSG:${resolved.verticalEpsg}` : resolved.verticalDatum;
   const source = resolved.assertedBy ? `${resolved.source} (${resolved.assertedBy})` : resolved.source;
+  const unitConflict = ownCodeUnitConflict(resolved);
   return {
     source,
     name: resolved.name,
     epsg: resolved.epsg != null ? `EPSG:${resolved.epsg}` : u,
     verticalDatum: vertical ?? u,
     verticalSource: vertical ? source : u,
+    ...(unitConflict ? { unitConflict } : {}),
   };
 }
 
@@ -147,14 +153,15 @@ export function verticalDatumNamed(verticalDatum: string): string {
 /**
  * Where an export's CRS came from, as one plain sentence without a key:
  * "CH1903+ / LV95 (EPSG:2056) from the catalogue entry (swisstopo LV95), not
- * the file; vertical datum LN02 height (EPSG:5728) from the same entry".
+ * the file; vertical datum LN02 height (EPSG:5728) from the same entry". A
+ * code in another unit than the coordinates is followed by both units.
  *
  * The one wording every writer that prints a CRS source uses; `crsOriginLine`
  * adds the "CRS origin:" key. The record's fields stay as they are for the
  * machine-readable copies (JSON, PNG keywords).
  */
 export function crsSourceSentence(o: CrsOriginRecord): string {
-  return `${crsHorizontalPhrase(o)}; ${crsOriginVerticalPhrase(o)}`;
+  return `${crsHorizontalPhrase(o)}; ${crsOriginVerticalPhrase(o)}${o.unitConflict ? `; ${o.unitConflict.replace(/\.$/, '')}` : ''}`;
 }
 
 /** The horizontal half of {@link crsSourceSentence}: "CH1903+ / LV95 (EPSG:2056) from the catalogue entry (swisstopo LV95), not the file". */

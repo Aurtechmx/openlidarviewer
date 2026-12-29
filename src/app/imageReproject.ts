@@ -8,8 +8,8 @@
  * pixel moves by up to half a pixel. Output pixels that fall outside the image
  * stay transparent. Rows are done in bounded slices, yielding to the page
  * between slices. The point transform is the converter's proj4 definition for
- * each EPSG code, with a datum leg run on longitude and latitude between the
- * two projections for two kinds of pair:
+ * each EPSG code. A datum leg is run on longitude and latitude between the two
+ * projections for two kinds of pair:
  * - GDA94 and GDA2020: EPSG:8048 (see `gdaHelmert.ts`).
  * - WGS 84 and a datum with EPSG transformations to WGS 84 (see
  *   `datumToWgs84.ts`): at each point the transformation PROJ selects there,
@@ -18,20 +18,25 @@
  *   translation (NAD83), as no shift is known there. For a datum whose
  *   transformations are all null, longitude and latitude are unchanged
  *   everywhere and the note says where none applies.
- * No other datum shift is added here.
+ * British National Grid needs no leg here: proj4 applies the shift from OSGB36
+ * to WGS 84, EPSG:1314 (`GRID_SHIFTS`), from its definition, and the note names
+ * it. No other datum shift is applied.
  */
 import proj4 from 'proj4';
 import { epsgDatumFamily, epsgToProj4, type DatumFamily } from '../convert/epsg';
 import { gda2020ToGda94, gda94ToGda2020 } from '../geo/gdaHelmert';
 import {
+  GRID_SHIFTS,
   WGS84_TRANSFORMATIONS,
   applyWgs84Transformation,
   geographicBaseEpsg,
+  inArea,
   invertWgs84Transformation,
   selectWgs84Transformation,
+  type GridShift,
   type Wgs84Transformation,
 } from '../geo/datumToWgs84';
-import { DATUM_LABEL, driftSentence, nullTransformationSize, transformationClause } from '../geo/datumNotes';
+import { DATUM_LABEL, driftSentence, gridShiftClause, nullTransformationSize, transformationClause } from '../geo/datumNotes';
 import type { Affine, DecodedImage } from '../io/geotiffRead';
 
 /** Most output pixels a reprojection draws. */
@@ -63,6 +68,18 @@ interface PointTransform {
   readonly datumNote: string | null;
   /** Set when the datum leg is a transformation to WGS 84. */
   readonly wgs84?: Wgs84Leg;
+  /** Set when a side's own definition shifts it to WGS 84. */
+  readonly gridShift?: GridShiftLeg;
+}
+
+interface GridShiftLeg {
+  readonly shift: GridShift;
+  /** Datum family of the other side. */
+  readonly other: DatumFamily;
+  /** True when the grid is the scan's, so the inverse of the shift applies. */
+  readonly inverse: boolean;
+  /** WGS 84 longitude and latitude of an image point (image CRS coordinates). */
+  readonly lonLat: (p: Xy) => Xy;
 }
 
 interface Wgs84Leg {
@@ -177,6 +194,19 @@ function wgs84Note(leg: Wgs84Leg, used: readonly Wgs84Transformation[], outside:
   return parts.join('; ');
 }
 
+/**
+ * The layer note for a grid whose own definition shifts it to WGS 84. The
+ * accuracy is given only for the part of the image inside the shift's area.
+ */
+function gridShiftLayerNote(leg: GridShiftLeg, samples: number, outside: number): string {
+  const parts = [`datum transformation between ${leg.shift.datum} and WGS 84: ${leg.inverse ? 'inverse of ' : ''}${gridShiftClause(leg.shift)}`];
+  if (leg.other !== 'WGS84') parts.push(`${DATUM_LABEL[leg.other]} is treated as identical to WGS 84`);
+  if (outside < samples) parts.push(`approximate positions (about ${leg.shift.accuracyMetres} m)`);
+  if (outside === samples) parts.push('the image lies outside that area, so the accuracy of its positions is not known');
+  else if (outside > 0) parts.push('part of the image lies outside that area, where the accuracy of its positions is not known');
+  return parts.join('; ');
+}
+
 /** The point transform from EPSG `from` to `to`, or null when either has no definition. */
 function pointTransform(from: number, to: number): PointTransform | null {
   const fromDef = epsgToProj4(from);
@@ -199,7 +229,13 @@ function pointTransform(from: number, to: number): PointTransform | null {
     };
   }
   const conv = proj4(fromDef, toDef);
-  return { forward: (p) => conv.forward(p) as Xy, inverse: (p) => conv.inverse(p) as Xy, datumNote: null };
+  const plain: PointTransform = { forward: (p) => conv.forward(p) as Xy, inverse: (p) => conv.inverse(p) as Xy, datumNote: null };
+  const inverse = GRID_SHIFTS[from] === undefined;
+  const shift = GRID_SHIFTS[inverse ? to : from];
+  const other = inverse ? a : b;
+  if (!shift || other === null || a === b) return plain;
+  const down = proj4(fromDef, WGS84_LONLAT);
+  return { ...plain, gridShift: { shift, other, inverse, lonLat: (p) => down.forward(p) as Xy } };
 }
 
 /** Reproject `image` from EPSG `from` to EPSG `to`; null when the request went stale. */
@@ -222,22 +258,25 @@ export async function reprojectImage(image: DecodedImage, from: number, to: numb
   const { width: w, height: h } = image;
   const ring: [number, number][] = [];
   const edges: [number, number, number, number][] = [[0, 0, w, 0], [w, 0, w, h], [w, h, 0, h], [0, h, 0, 0]];
-  // For a WGS 84 leg, the transformation selected at each sample and at the centre.
+  // For a WGS 84 leg, the transformation selected at each sample and at the
+  // centre; for a grid with its own shift, whether they lie in the shift's area.
   const leg = conv.wgs84;
+  const grid = conv.gridShift;
   const hit = new Set<Wgs84Transformation>();
   let samples = 0;
   let outsideSamples = 0;
   const select = (sx: number, sy: number): void => {
-    if (!leg) return;
-    let op: Wgs84Transformation | null = null;
+    if (!leg && !grid) return;
+    let inside = false;
     try {
-      op = leg.at([sx, sy]);
+      const op = leg?.at([sx, sy]);
+      if (op) hit.add(op);
+      inside = grid ? inArea(grid.shift.area, ...grid.lonLat([sx, sy])) : Boolean(op);
     } catch {
-      op = null;
+      inside = false;
     }
     samples++;
-    if (op) hit.add(op);
-    else outsideSamples++;
+    if (!inside) outsideSamples++;
   };
   select(t.a * (w / 2) + t.b * (h / 2) + t.c, t.d * (w / 2) + t.e * (h / 2) + t.f);
   for (const [c0, r0, c1, r1] of edges) {
@@ -262,6 +301,7 @@ export async function reprojectImage(image: DecodedImage, from: number, to: numb
     }
     datumNote = wgs84Note(leg, leg.operations.filter((o) => hit.has(o)), outsideSamples > 0);
   }
+  if (grid) datumNote = gridShiftLayerNote(grid, samples, outsideSamples);
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, twiceArea = 0;
   ring.forEach(([x, y], i) => {
     const [nx, ny] = ring[(i + 1) % ring.length]!;

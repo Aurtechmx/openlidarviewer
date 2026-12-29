@@ -11,6 +11,7 @@ import { openModal } from './Modal';
 import { savedViewLabels, type FindingViewChoice } from '../review/packageViews';
 import { alsoHolds, fileSize, listed, positionsText, type SessionHoldings } from '../review/packageContents';
 import { IMAGE_LAYER_PACKAGE_MAX_BYTES } from '../review/assemblePackage';
+import { REVIEW_TITLE_FIELD_MAX, reviewSelectionProblem } from '../review/packageManifest';
 
 export interface DialogFinding {
   readonly id: string;
@@ -66,7 +67,7 @@ export interface DialogReplayInputs {
 export interface DialogScan {
   readonly name: string;
   readonly bytes: number | null;
-  /** Why the scan cannot be included, or null when it can. */
+  /** Why the scan cannot be included, and what the recipient opens when the package cannot confirm its data; null when it can be included. */
   readonly unavailable: string | null;
   /** What the author has to know of the scan, whether it can be included or not. */
   readonly note?: string;
@@ -155,7 +156,7 @@ function textField(label: string, value: string, placeholder = ''): { row: HTMLE
   const input = el('input', { type: 'text', ariaLabel: label });
   input.value = value;
   input.placeholder = placeholder;
-  input.maxLength = 200;
+  input.maxLength = REVIEW_TITLE_FIELD_MAX;
   return { row: el('label', { className: 'olv-review-dialog-field' }, [el('span', { text: label }), input]), input };
 }
 
@@ -282,7 +283,7 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
     const scans = check(
       included.length === 0 ? 'Scan files (none can be included)' : `Scan files (${included.length}, ${fileSize(total)})`,
       false,
-      'Without scan files the recipient opens their own copy, which is checked against the package',
+      included.length === 0 ? 'No open scan can be included in the package' : 'Without these files the recipient needs their own copies, which are checked against the package',
     );
     scans.box.disabled = included.length === 0;
     const heldImages = d.imageLayers ?? [];
@@ -442,6 +443,8 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
       replayHolds,
       el('div', { className: 'olv-review-dialog-note', text: 'Anyone who has the package can read all of it. Check the notes, file names, attachments and pictures for anything private.' }),
     ]);
+    // A change of the choices can settle what the last press reported.
+    body.addEventListener('change', () => { if (!reading) readStatus.textContent = ''; });
     const handle = openModal({
       title: 'Create review package',
       body,
@@ -474,12 +477,11 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
       const details: Record<string, string> = {};
       if (project.input.value.trim()) details.Project = project.input.value.trim();
       if (author.input.value.trim()) details['Prepared by'] = author.input.value.trim();
+      const selected = rows.filter((r) => r.box.checked);
       const choices: ReviewPackageChoices = {
         title: t,
         project: details,
-        findings: rows
-          .filter((r) => r.box.checked)
-          .map((r) => ({ id: r.f.id, choice: r.select.value === SNAPSHOT ? { kind: 'snapshot' as const } : { kind: 'existing' as const, viewName: d.viewNames[Number(r.select.value)]!, viewIndex: Number(r.select.value) }, ...(r.terrain.wanted() ? { terrainRecord: true as const } : {}) })),
+        findings: selected.map((r) => ({ id: r.f.id, choice: r.select.value === SNAPSHOT ? { kind: 'snapshot' as const } : { kind: 'existing' as const, viewName: d.viewNames[Number(r.select.value)]!, viewIndex: Number(r.select.value) }, ...(r.terrain.wanted() ? { terrainRecord: true as const } : {}) })),
         includeReport: report.box.checked,
         includeOverview: overview.box.checked,
         includeScans: scans.box.checked && !scans.box.disabled,
@@ -493,6 +495,12 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
         ...(wantsReplay() ? { replayInputs: true as const } : {}),
         acquired: { before: dateOf(beforeDate.input), after: dateOf(afterDate.input) },
       };
+      const records = choices.findings.filter((f) => f.terrainRecord).length + (choices.checkpointSummary ? 1 : 0) + (choices.zoneSummary ? 1 : 0);
+      const problem = reviewSelectionProblem(selected.map((r) => r.f), records);
+      if (problem) {
+        readStatus.textContent = problem;
+        return;
+      }
       const finish = (): void => {
         done(choices);
         handle.close();

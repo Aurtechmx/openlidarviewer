@@ -5,9 +5,8 @@
 //  - A streamed first open leaving the session waiting, so a later additive
 //    static open took it and dropped it without applying.
 //  - A streamed open dropping the session without telling the user.
-//  - A streamed open dropping the session but keeping the clip box and point
-//    filters it had applied to the empty viewer, so the new scan drew through
-//    a box saved over another scan.
+//  - A streamed open dropping the session but keeping a clip box or point
+//    filter of the empty scene.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -63,7 +62,7 @@ describe('a streamed open while a session waits', () => {
     expect(cleared.annotate).toHaveBeenCalledTimes(1);
     expect(cleared.bookmarks).toHaveBeenCalledTimes(1);
     expect(cleared.views).toHaveBeenCalledTimes(1);
-    // The session's clip box and filters were applied to an empty viewer; they go with its work.
+    // A clip box or filter of the empty scene goes with the session's work.
     expect(cleared.retire).toHaveBeenCalledTimes(1);
   });
 

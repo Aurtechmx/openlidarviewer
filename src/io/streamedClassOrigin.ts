@@ -1,14 +1,15 @@
 /**
  * streamedClassOrigin.ts: how the class codes of a streamed LAS, LAZ or COPC
- * file arose, from the declaration OpenLiDARViewer writes into its own LAS
- * files (`olvDeclaration.ts`).
+ * file arose, and whether its intensity is a display mapping, from the
+ * declaration OpenLiDARViewer writes into its own LAS files
+ * (`olvDeclaration.ts`).
  *
  * The declaration sits in the VLR block between the public header and the
  * point records. A streaming source reads only the head of the file, so the
  * block is read from the bytes the source already holds and, for a file whose
  * System Identifier names OpenLiDARViewer and whose block runs past them, by
- * one bounded range read of the block. The answer follows the rules of a
- * whole-file load:
+ * one bounded range read of the block. The class origin follows the rules of
+ * a whole-file load:
  *
  *   - the declared origin, when the file states one;
  *   - null when the file holds no declared origin (another writer's file, or
@@ -22,6 +23,8 @@
  * Pure: no DOM; bytes arrive through the injected reader.
  */
 import { OLV_SYSTEM_IDENTIFIER, readOlvDeclaration, readOlvProvenanceText, type OlvClassOrigin } from './olvDeclaration';
+import { readExtraBytesRecord } from './lasExtraBytes';
+import { extraBytesFieldNames } from './sourceSpectral';
 import { statedSteps, type StatedStep } from './statedSourceStep';
 
 /** Reads `length` bytes at `offset` of the file. */
@@ -78,18 +81,32 @@ async function readOlvHead(read: ByteRangeReader, fileBytes: number, head?: Arra
   return { block, headerSize, vlrCount };
 }
 
+/** What a streamed file declares about its classes and its intensity. */
+export interface StreamedDeclaration {
+  /** See the module note for null and undefined. */
+  readonly classOrigin: OlvClassOrigin | null | undefined;
+  /** The intensity is a display mapping, not measured; false when nothing says so or the block was not read. */
+  readonly intensityNormalised: boolean;
+  /** A normalised intensity whose measured values are in the Extra Bytes field source_intensity. */
+  readonly intensityInSourceField?: boolean;
+}
+
 /**
- * The class origin a streamed file declares: see the module note for null and
- * undefined. `head` is the start of the file the caller already read, when it
- * holds one; otherwise the public header is read first.
+ * The declaration of a streamed file. `head` is the start of the file the
+ * caller already read, when it holds one; otherwise the public header is read
+ * first.
  */
-export async function readStreamedClassOrigin(
-  read: ByteRangeReader,
-  fileBytes: number,
-  head?: ArrayBuffer,
-): Promise<OlvClassOrigin | null | undefined> {
+export async function readStreamedDeclaration(read: ByteRangeReader, fileBytes: number, head?: ArrayBuffer): Promise<StreamedDeclaration> {
   const olv = await readOlvHead(read, fileBytes, head);
-  return olv ? readOlvDeclaration(olv.block, olv.headerSize, olv.vlrCount, OLV_SYSTEM_IDENTIFIER)?.classOrigin ?? null : olv;
+  const declared = olv ? readOlvDeclaration(olv.block, olv.headerSize, olv.vlrCount, OLV_SYSTEM_IDENTIFIER) : null;
+  const intensityNormalised = declared?.intensityNormalised === true;
+  return {
+    classOrigin: olv ? declared?.classOrigin ?? null : olv,
+    intensityNormalised,
+    ...(olv && intensityNormalised && extraBytesFieldNames(readExtraBytesRecord(olv.block, olv.headerSize, olv.vlrCount)).includes('source_intensity')
+      ? { intensityInSourceField: true }
+      : {}),
+  };
 }
 
 /** What a streamed file states about the step of its source's coordinates; empty when it states nothing or was not read. */

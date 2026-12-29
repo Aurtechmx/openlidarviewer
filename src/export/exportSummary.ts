@@ -45,6 +45,10 @@ export interface ExportSummaryInput {
   readonly crsLabel?: string | null;
   /** Name of the local frame the file declares (LOCAL_CS), when it has no CRS label. */
   readonly localFrameName?: string | null;
+  /** The CRS or frame named above has no EPSG code, so LAS 1.2 does not hold it. */
+  readonly crsUncoded?: boolean;
+  /** The file has a CRS record, or the Inspector a CRS, that gives no horizontal CRS to write. */
+  readonly crsUnusable?: boolean;
   /** Target EPSG for assign/reproject. */
   readonly targetEpsg?: number | null;
   /** True when a real OGC WKT is available (LAS 1.4 `keep` prefers it). */
@@ -183,9 +187,11 @@ function crsLineFor(i: ExportSummaryInput): string {
     case 'reproject':
       return epsg ? `CRS: reproject to ${epsg}` : 'CRS: reproject (no target chosen)';
     case 'keep':
-    default:
-      if (i.crsLabel) return `CRS: ${i.crsLabel}, kept`;
-      return i.localFrameName ? `CRS: local frame ${i.localFrameName}, kept` : 'CRS: none (local coordinates)';
+    default: {
+      const named = i.crsLabel || (i.localFrameName ? `local frame ${i.localFrameName}` : null);
+      if (!named) return i.crsUnusable ? 'CRS: none (no usable horizontal CRS)' : 'CRS: none (local coordinates)';
+      return `CRS: ${named}, ${i.crsUncoded && i.format === 'las' ? 'not written (LAS 1.2 records a CRS by EPSG code only)' : 'kept'}`;
+    }
   }
 }
 

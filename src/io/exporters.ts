@@ -60,7 +60,7 @@ import { exportDigestLines, type ExportDigests } from '../science/exportDigestRe
 import { CLASS_ORIGIN_UNKNOWN_TEXT, CLEARED_CLASS_NOTE } from '../export/clearedClassNote';
 import { asciiFold, singleLine } from '../export/safeText';
 import type { PointCloud, SourceMetadata, DeclaredMetadataField } from '../model/PointCloud';
-import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, countAttributeInvalid, intensityNormalisationLine } from '../model/PointCloud';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, countAttributeInvalid, intensityNormalisationLine, writesDisplayIntensity } from '../model/PointCloud';
 import { spectralLosses } from '../convert/spectralLoss';
 import { sourcePositions } from '../model/pointFrames';
 import { StringLineSink, Utf8ChunkSink, type LineSink } from './textChunks';
@@ -69,8 +69,10 @@ import { sourceStepLine } from './sourceCoordinateStep';
 import { exportSelection, inheritedSelectionLine, inheritedSelectionOf, inheritedSelectionText, selectionCountFields, SELECTION_COLUMNS, subsetLine, xyzSelectionLine } from './olvSelection';
 import { pointBasisOfCloud } from '../export/exportProvenanceLines';
 import { xyzCrsHeaderLines, xyzCrsOf, type XyzCrs } from '../convert/writeAscii';
+import { withoutBaseCode } from '../convert/baseCode';
 import { statesHorizontal, type SourceCrs } from '../convert/crsStatement';
-import { canBeDegrees, mayHoldDegrees } from './possibleDegrees';
+import { degreesByCode } from '../convert/outputCrsKind';
+import { canBeDegrees, cloudFitsDegrees, mayHoldDegrees } from './possibleDegrees';
 import { verticalUnitComment } from './textVerticalUnit';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 
@@ -162,15 +164,15 @@ function omittedPointsLine(omitted: number): string {
  * in both cases (heights are linear units even in a geographic CRS).
  */
 function horizontalCoordFormatter(cloud: PointCloud, resolvedIsGeographic: boolean | undefined, crs: SourceCrs | null | undefined): (v: number) => string {
-  // With no system and no unit stated, values that fit degrees keep 7 decimals too.
+  // With no system and no unit stated, or only a code that is no projected CRS, values that fit degrees keep 7 decimals too.
   const source = crs === undefined ? cloud.metadata?.crs : crs;
-  const fine = geographicOutput(cloud, resolvedIsGeographic)
-    || (mayHoldDegrees(cloud.sourceFormat) && !statesHorizontal(source) && canBeDegrees(cloud.pointCount, (i, out) => { cloud.worldXYZ(i, out as [number, number, number]); }));
+  const fine = geographicOutput(cloud, resolvedIsGeographic, crs)
+    || (mayHoldDegrees(cloud.sourceFormat) && (!statesHorizontal(source) || degreesByCode(source) === 'open') && canBeDegrees(cloud.pointCount, (i, out) => { cloud.worldXYZ(i, out as [number, number, number]); }));
   return fine ? (v) => v.toFixed(7) : coord;
 }
 
 /** True when x and y are written as degrees: see {@link horizontalCoordFormatter}. */
-function geographicOutput(cloud: PointCloud, resolvedIsGeographic?: boolean): boolean {
+function geographicOutput(cloud: PointCloud, resolvedIsGeographic: boolean | undefined, crs: SourceCrs | null | undefined): boolean {
   // The RESOLVED active CRS decides lat/lon precision when the caller supplies it
   // (a user override to a geographic CRS must write 7 dp, not the projected 3 dp),
   // falling back to the file's declared CRS only for a pure caller that wires none.
@@ -178,8 +180,13 @@ function geographicOutput(cloud: PointCloud, resolvedIsGeographic?: boolean): bo
   // a declared `isGeographic: true`.
   // Longitude and latitude columns in a source with no CRS are degrees too: the
   // unit is known while the CRS is not, and more decimals lose nothing.
+  // A geographic code in the projected key over values that fit degrees also means
+  // degrees, although the flag is then false. When a flag is given with no record,
+  // the CRS record of the file is not read.
+  const source = crs ?? (resolvedIsGeographic === undefined ? cloud.metadata?.crs : null);
   return (resolvedIsGeographic ?? cloud.metadata?.crs?.isGeographic === true)
-    || cloud.metadata?.horizontalUnit?.unit === 'degree';
+    || cloud.metadata?.horizontalUnit?.unit === 'degree'
+    || (degreesByCode(source) === 'stated' && cloudFitsDegrees(cloud));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -390,10 +397,10 @@ function emitXyz(sink: LineSink, cloud: PointCloud, delimiter: string, resolvedI
   // column rather than writing values from the wrong points.
   const intensity =
     cloud.intensity?.length === n ? cloud.intensity : undefined;
-  const intensityNote = intensity ? intensityNormalisationLine(cloud.metadata) : null;
   // The measured intensity, when the 16-bit store changes a value; written
   // in place of the store.
   const measured = intensity && cloud.sourceIntensity?.length === n ? cloud.sourceIntensity : undefined;
+  const intensityNote = intensity && writesDisplayIntensity(cloud.metadata, measured) ? intensityNormalisationLine(cloud.metadata, false) : null;
   const classification =
     cloud.classification?.length === n
       ? cloud.classification
@@ -426,15 +433,15 @@ function emitXyz(sink: LineSink, cloud: PointCloud, delimiter: string, resolvedI
     'y',
     'z',
     ...(colors ? ['r', 'g', 'b'] : []),
-    // An E57 intensity rescaled at load is named as normalised: it is a
-    // display mapping onto 0–65535, not the source value.
+    // An intensity rescaled at load is named as normalised: it is a display
+    // mapping onto 0–65535, not the source value.
     // The measured values, when written, are not the mapping.
-    ...(intensity ? [intensityNote && !measured ? 'intensity_normalised' : 'intensity'] : []),
+    ...(intensity ? [intensityNote ? 'intensity_normalised' : 'intensity'] : []),
     ...(classification ? ['classification'] : []),
   ];
   // A CSV carries no CRS code, so degrees are named `lon` and `lat`: the
   // reader then records them as degrees and the next export keeps 7 decimals.
-  const csvAxes = geographicOutput(cloud, resolvedIsGeographic) ? ['lon', 'lat'] : ['x', 'y'];
+  const csvAxes = geographicOutput(cloud, resolvedIsGeographic, digests?.sourceCrs) ? ['lon', 'lat'] : ['x', 'y'];
   const csvColumns = [
     ...csvAxes,
     ...columns.slice(2),
@@ -520,9 +527,9 @@ export function toXyzBytes(cloud: PointCloud, delimiter = ' ', resolvedIsGeograp
 /**
  * Serialise to plain-text XYZ (or CSV when `delimiter` is `,`).
  * Columns: `x y z`, then — each only when the cloud carries the channel —
- * `r g b` (0–255), `intensity` (the 16-bit store, 0–65535; unit-range float
- * sources are rescaled ×65535 at load; `intensity_normalised` when it is a
- * display mapping) and `classification` (raw ASPRS code). An XYZ gets `#`
+ * `r g b` (0–255), `intensity` (the measured value where it is held, else the
+ * 16-bit store; `intensity_normalised` when that store is a display mapping, as
+ * for a 0 to 1 range scaled ×65535) and `classification` (raw ASPRS code). An XYZ gets `#`
  * comment lines (provenance, channel notes, `# columns: …`) only when there
  * is something to say, and the CRS header when the caller passes `crs`.
  * Importers, ours included, skip `#` comment lines by long-standing XYZ
@@ -797,6 +804,14 @@ export function pointCsvProvenance(
   return lines.map((l) => asciiFold(singleLine(l))).join('\n') + '\n';
 }
 
+/** The CRS of the coordinates for the origin line and the XYZ header, without a code that only names the base of a projection. */
+function coordinateCrs(cloud: PointCloud, given: (CrsOriginInput & Partial<ResolvedCrs>) | null | undefined) {
+  // A bare CRS origin (no resolved kind) states its code and name only.
+  if (!given || !('kind' in given)) return { origin: given, header: given?.epsg != null ? { epsg: given.epsg } : xyzCrsOf(null) };
+  const origin = withoutBaseCode(given as ResolvedCrs, () => cloudFitsDegrees(cloud));
+  return { origin, header: xyzCrsOf(origin) };
+}
+
 /**
  * The Export panel's point-cloud file, as bytes: resolves the source-file
  * digest (hashed off the main thread) and the CRS origin for the provenance
@@ -814,10 +829,8 @@ export async function exportCloudBytesWithDigests(
   scope?: PointExportScope,
   handEdited?: boolean,
 ): Promise<Uint8Array> {
-  // A bare CRS origin (no resolved kind) states its code and name only.
-  const g = geo.crs;
-  const crs = g && 'kind' in g ? xyzCrsOf(g as ResolvedCrs) : g?.epsg != null ? { epsg: g.epsg } : xyzCrsOf(null);
-  return exportCloudBytes(cloud, format, resolvedIsGeographic, await pointExportDigests(geo), undefined, scope, crs, handEdited);
+  const { origin, header } = coordinateCrs(cloud, geo.crs);
+  return exportCloudBytes(cloud, format, resolvedIsGeographic, await pointExportDigests({ ...geo, crs: origin }), undefined, scope, header, handEdited);
 }
 
 /** {@link pointCsvProvenance} with the source digest and CRS origin resolved as {@link exportCloudBytesWithDigests} does. */
@@ -827,7 +840,6 @@ export async function pointCsvProvenanceWithDigests(
   scope?: PointExportScope,
   handEdited?: boolean,
 ): Promise<string> {
-  const g = geo.crs;
-  const crs = g && 'kind' in g ? xyzCrsOf(g as ResolvedCrs) : g?.epsg != null ? { epsg: g.epsg } : xyzCrsOf(null);
-  return pointCsvProvenance(cloud, await pointExportDigests(geo), scope, crs, handEdited);
+  const { origin, header } = coordinateCrs(cloud, geo.crs);
+  return pointCsvProvenance(cloud, await pointExportDigests({ ...geo, crs: origin }), scope, header, handEdited);
 }

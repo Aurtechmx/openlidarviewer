@@ -301,7 +301,7 @@ describe('a view held for a layer and for a preview of its file', () => {
 });
 
 describe('a shape being drawn on another scan when a removed layer opens again', () => {
-  it.each<[string, boolean, number]>([['goes on when that layer has no work', false, 0], ['is finished before the work moves', true, 1]])('%s', async (_what, worked, finished) => {
+  it.each<[string, boolean]>([['when that layer has no work', false], ['when the work on that layer moves', true]])('goes on %s', async (_what, worked) => {
     const a = await app({ statics: [A, B] });
     a.deps.scans.setActive('b');
     a.pickCrs(32633);
@@ -311,7 +311,7 @@ describe('a shape being drawn on another scan when a removed layer opens again',
     Object.assign(a.work.measure, { drafting: true, finishCurrent: finish });
     await a.openStatic({ ...B, id: 'b2' });
     expect(drawnFrom(a, B.name)).toEqual(B.origin);
-    expect(finish).toHaveBeenCalledTimes(finished);
+    expect(finish).not.toHaveBeenCalled();
   });
 });
 
@@ -342,7 +342,7 @@ describe('a file opened as an even sample beside another layer, removed, and ope
     await a.open(() => { expectWork(a, NAME, at); });
     expect(drawnFrom(a, NAME)).not.toEqual(A.origin);
     expectWork(a, NAME, at);
-    expect(a.toasts).toEqual([]);
+    expect(a.toasts).toEqual(['big.las is drawn from its own origin, so it is not lined up with a.las.']);
   });
 
   it('holds its work when the index is cancelled, and puts it back when the file opens', async () => {

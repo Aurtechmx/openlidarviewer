@@ -16,7 +16,7 @@ import { triggerDownload } from '../src/io/download';
 function deps(exportImage: () => Promise<unknown>) {
   const progress = { setProgress: vi.fn(), setError: vi.fn() };
   const d = {
-    getViewer: () => ({ exportImage, getCloud: () => ({ name: 'site.las' }), streamingCloud: null }),
+    getViewer: () => ({ exportImage, getCloud: () => ({ name: 'site.las' }), isCloudVisible: () => true, streamingCloud: null }),
     getProgress: () => progress,
     scans: { activeExportTargetId: () => 'a', activeId: 'a' },
     baseName: (n: string) => n.replace(/\.[^.]+$/, ''),

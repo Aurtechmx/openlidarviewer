@@ -12,9 +12,12 @@ import { compoundWkt, wktForEpsg } from '../io/epsgWkt';
 import { isLinearUnitKnown } from '../geo/CoordinateTypes';
 import { getCrsEntry } from '../geo/CrsRegistry';
 import { saysMoreThanCode, verticalReferenceFromDatum } from '../geo/height';
-import { hasText, localUnitOf, ownName, statesUnit, type SourceCrs } from './crsStatement';
+import { hasText, isGeographicRecord, localUnitOf, ownName, statesUnit, type SourceCrs } from './crsStatement';
 import { epsgCrsKind, epsgLabel, isGeographicEpsg } from './epsg';
-import { epsgUnitConflict } from './epsgUnitConflict';
+import { epsgUnitConflict, statedUnitOf } from './epsgUnitConflict';
+
+/** Whether the source states the unit of its horizontal axes: one the scan is measured in, or the size its unit key gives. */
+const givesUnit = (crs: SourceCrs): boolean => isLinearUnitKnown(crs) || crs.projLinearUnitsKeyMetres !== undefined;
 
 /**
  * Whether the assigned code `epsg` stands in the place of a system that says
@@ -25,16 +28,17 @@ export function assignReplaces(crs: SourceCrs | null | undefined, sourceEpsg: nu
   if (sourceEpsg != null) return sourceEpsg !== epsg;
   if (crs == null) return false;
   if (hasText(crs.wkt) || ownName(crs) !== null) return true;
-  return isLinearUnitKnown(crs) && (isGeographicEpsg(epsg) || epsgUnitConflict(epsg, { unit: crs.linearUnit }) !== null);
+  return givesUnit(crs) && (isGeographicEpsg(epsg) || epsgUnitConflict(epsg, statedUnitOf(crs)) !== null);
 }
 
 /**
  * Why the unit the source states for its horizontal axes cannot be read from
  * the code `epsg`, or null when it can or when the source states none.
  */
-export function unitBesideCode(crs: SourceCrs, epsg: number, geographic: boolean): string | null {
-  const stated = geographic || isLinearUnitKnown(crs) || crs.linearUnitNote !== undefined;
-  return stated ? epsgUnitConflict(epsg, { unit: crs.linearUnit, geographic }) : null;
+export function unitBesideCode(crs: SourceCrs, epsg: number): string | null {
+  const geographic = isGeographicRecord(crs);
+  const stated = geographic || givesUnit(crs) || crs.linearUnitNote !== undefined;
+  return stated ? epsgUnitConflict(epsg, { ...statedUnitOf(crs), geographic }) : null;
 }
 
 /** Words of a citation that do not tell one system from another. */

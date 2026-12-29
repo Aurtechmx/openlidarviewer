@@ -638,7 +638,7 @@ describe('export adapter: classification provenance facts', () => {
 
     const streaming = buildExportAdapter(
       host({
-        clouds: () => new Map([['a', cloud({ classificationProvenance: 'derived', classMark: {} })]]),
+        clouds: () => new Map([['a', cloud({ classificationProvenance: 'derived', classMark: {}, visible: false })]]),
         streaming: () => ({ cloud: { availableColorModes: () => ['classification'], classOrigin: null } } as never),
       }),
     );

@@ -6,9 +6,11 @@
  * load gives.
  */
 import { describe, it, expect, vi } from 'vitest';
+import { convertCloud } from '../src/convert/convertCloud';
 import { writeLas14 } from '../src/convert/writeLas';
 import type { GlobalPoints } from '../src/convert/globalPoints';
 import { olvDeclarationLine, type OlvClassOrigin } from '../src/io/olvDeclaration';
+import { loadXyz } from '../src/io/loadXyz';
 import { CopcSource } from '../src/io/copc/CopcSource';
 import { ArrayBufferRangeSource } from '../src/io/range/ArrayBufferRangeSource';
 import { buildSyntheticCopc } from './fixtures/copc/synthCopc';
@@ -19,6 +21,7 @@ import { generateReportPdf, type ReportExportDeps } from '../src/app/reportExpor
 import type { Viewer } from '../src/render/Viewer';
 import { openLocalHeavyLas } from '../src/app/openLocalHeavyLas';
 import { counting, makeDeps, makeEnv, spyFile } from './support/heavyLasFakes';
+import { fakeOpfs } from './support/fakeOpfs';
 import { stubDownloadGlobals } from './helpers/downloadGlobalsStub';
 
 stubDownloadGlobals('blob:streamed-class-origin-test');
@@ -105,6 +108,28 @@ describe('class origin on an out-of-core LAS', () => {
     const source = attach.mock.calls.at(-1)![0] as { kind: string; classOrigin?: unknown };
     expect(source.kind).toBe('tiles');
     expect(source.classOrigin).toEqual({ state: 'cleared' });
+  }, 60_000);
+});
+
+describe('a normalised intensity on an out-of-core LAS', () => {
+  it('is carried onto the preview, the built index and the index opened again', async () => {
+    const cloud = await loadXyz(new TextEncoder().encode(`x y z intensity\n${Array.from({ length: 200_000 }, (_, i) => `${i % 500} ${Math.floor(i / 500)} ${i % 7} ${(i % 4) / 4}`).join('\n')}\n`).buffer as ArrayBuffer, 'unit.txt');
+    const bytes = convertCloud(cloud, { format: 'las14' }).file!.bytes;
+    const range = counting(new ArrayBufferRangeSource(bytes.slice().buffer as ArrayBuffer));
+    const opfs = fakeOpfs({ syncAccess: true, fileMove: true });
+    const attachedBy = async () => {
+      const { deps } = makeDeps();
+      const result = await openLocalHeavyLas(spyFile('heavy.las', 999_999_999), new AbortController().signal, deps, makeEnv(range, opfs));
+      expect(result.status).toBe('attached');
+      const attach = (deps.getViewer() as unknown as { attachStreamingCloud: { mock: { calls: unknown[][] } } }).attachStreamingCloud;
+      return attach.mock.calls.map((c) => {
+        const s = c[0] as { intensityNormalised?: boolean; intensityInSourceField?: boolean };
+        return [s.intensityNormalised, s.intensityInSourceField];
+      });
+    };
+    expect(await attachedBy()).toEqual([[true, true], [true, true]]);
+    // The stored index opens without a preview.
+    expect(await attachedBy()).toEqual([[true, true]]);
   }, 60_000);
 });
 

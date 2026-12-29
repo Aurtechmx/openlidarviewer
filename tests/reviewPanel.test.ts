@@ -138,6 +138,50 @@ describe('review panel', () => {
     expect(findContaining(preview.root, 'The recipient needs the full URL from you')).toBeTruthy();
   });
 
+  it('gives the address of a scan with no fingerprint, says that nothing confirms its data, and offers no file picker', async () => {
+    const rowOf = async (mode: 'preview' | 'review', partial: object = {}) => {
+      const remote = { address: 'https://h.test/quay/tileset.json', ...partial };
+      const { root } = await make({ mode, m: manifest({ sources: [{ id: 'L1', name: 'tileset.json', sha256: null, sha256Note: 'not available for streamed sources', remote }] }) });
+      const row = root.querySelector('.olv-review-source')!;
+      expect([...row.querySelectorAll('input'), ...row.querySelectorAll('button')]).toEqual([]);
+      return [row.querySelector('.olv-review-basis')!.textContent, row.querySelector('.olv-review-status')!.textContent];
+    };
+    const unconfirmed = 'The package records no fingerprint of its data, so nothing in the package can confirm that it is the same data.';
+    const whole = `Remote scan at https://h.test/quay/tileset.json. ${unconfirmed}`;
+    const partial = `Remote scan at https://h.test/quay/tileset.json, shown without the query string or sign-in it was opened with. ${unconfirmed}`;
+    expect(await rowOf('review')).toEqual([whole, 'Not included. Open it from its address.']);
+    expect(await rowOf('preview')).toEqual([whole, 'Not included. The recipient opens it from its address.']);
+    expect(await rowOf('review', { addressPartial: true })).toEqual([partial, 'Not included. The address shown may not open it: ask the sender for the full URL.']);
+    expect(await rowOf('preview', { addressPartial: true })).toEqual([partial, 'Not included. The recipient needs the full URL from you, because the package leaves out its query string or sign-in.']);
+  });
+
+  it.each([
+    {
+      recorded: 'a whole-file SHA-256', source: { sha256: sha('a') },
+      idle: 'Not included. Open your copy to check it against the package.',
+      title: 'Choose your copy of north.laz; it is checked against the package before it opens',
+      opening: 'Same file: the SHA-256 matches the package. Opening…',
+      preview: 'Not included. The recipient opens their own copy, which is checked against the package.',
+    },
+    {
+      recorded: 'no whole-file SHA-256', source: { sha256: null, sha256Note: 'not computed: the hash was cancelled' },
+      idle: 'Not included. Open your copy. It cannot be checked against the package and opens as it is.',
+      title: 'Choose your copy of north.laz; it cannot be checked against the package and opens as it is',
+      opening: 'Opening without a hash check…',
+      preview: 'Not included. The recipient opens their own copy, which cannot be checked against the package and opens as it is.',
+    },
+  ])('says whether a copy is checked by what the package records: $recorded', async ({ source, idle, title, opening, preview }) => {
+    const m = manifest({ sources: [{ id: 'L1', name: 'north.laz', ...source }] });
+    const { p, root, button } = await make({ m });
+    const status = (el: FakeEl): string => el.querySelector('.olv-review-status')!.textContent;
+    expect(status(root)).toBe(idle);
+    expect(button('Open my copy')!.title).toBe(title);
+    p.setSource('L1', { kind: 'opening' });
+    expect(status(root)).toBe(opening);
+    expect(button('Open my copy')!.disabled).toBe(true);
+    expect(status((await make({ mode: 'preview', m })).root)).toBe(preview);
+  });
+
   it('names a changed file and does not offer it', async () => {
     const { root, button } = await make({ failed: [{ path: 'attachments/photo.png', message: '"attachments/photo.png" does not match its recorded SHA-256.' }] });
     expect(findContaining(root, '2 of 3 files match their recorded SHA-256')).toBeTruthy();

@@ -38,6 +38,9 @@ export interface StageTrack {
   readonly steps: readonly string[];
 }
 
+/** The part of the toast used by a task that can run while a file is opening. */
+export type TaskToast = Pick<DropZone, 'operation' | 'setProgress' | 'setCancelHandler' | 'setError'>;
+
 /** One multi-file drop being opened in turn. */
 interface DropQueue {
   /** Files in the drop. */
@@ -110,6 +113,18 @@ export class DropZone {
   /** Visually-hidden assertive live region — mirrors error text. */
   private readonly _srAlert: HTMLElement;
   private _onCancel: (() => void) | null = null;
+  /** Cancels a task; while it is set, the Cancel control belongs to the task. */
+  private _onTaskCancel: (() => void) | null = null;
+  /** Draws the open in progress at the stage it has reached; null when there is none. */
+  private _open: (() => void) | null = null;
+  /** True while the message of a task covers the open, whose updates are then kept and not drawn. */
+  private _covered = false;
+  /**
+   * The toast for a task that can run beside an open: an export, a report, the
+   * check of a source file. When the task is done, or its message has been
+   * read, an open still in progress is drawn again, with its Cancel.
+   */
+  readonly task: TaskToast = this._taskToast();
   /**
    * Handle of the error auto-hide timeout. Tracked so a new toast state can
    * cancel it: without this, an error shown just before a retry's progress
@@ -175,7 +190,7 @@ export class DropZone {
     });
     this._cancel.type = 'button';
     this._cancel.classList.add('olv-hidden');
-    this._cancel.addEventListener('click', () => this._onCancel?.());
+    this._cancel.addEventListener('click', () => (this._onTaskCancel ?? this._onCancel)?.());
 
     this._cancelRest = el('button', {
       className: 'olv-toast-cancel olv-hidden',
@@ -370,9 +385,9 @@ export class DropZone {
   /** Show "Opening 2 of 3 —" and the right Cancel controls for the queue state. */
   private _syncCancel(): void {
     const q = this._queue;
-    const active = this._onCancel !== null;
+    const active = !this._covered && (this._onTaskCancel ?? this._onCancel) !== null;
     const left = this.remainingFiles;
-    const multi = q !== null && left > 0;
+    const multi = q !== null && left > 0 && this._onTaskCancel === null;
     this._cancel.classList.toggle('olv-hidden', !active);
     this._cancel.textContent = multi ? 'Cancel this file' : 'Cancel';
     this._cancel.setAttribute('aria-label', multi ? 'Cancel loading this file' : 'Cancel loading');
@@ -388,6 +403,7 @@ export class DropZone {
 
   /** Cancel a pending error auto-hide so it cannot hide a newer toast state. */
   private _clearHideTimer(): void {
+    this._cover(false);
     this._copy.classList.add('olv-hidden');
     this._dismiss.classList.add('olv-hidden');
     this._logBtn.classList.add('olv-hidden');
@@ -430,8 +446,9 @@ export class DropZone {
     this._armErrorHide();
   }
 
-  /** Take the error off screen, with its controls and announcement. */
+  /** Take the error off screen, with its controls and announcement. An open under it is drawn again. */
   private _hideError(): void {
+    if (this._backToOpen()) return;
     this._clearHideTimer();
     this.toast.classList.add('olv-hidden');
     this._srAlert.textContent = '';
@@ -458,25 +475,28 @@ export class DropZone {
     this._token++;
     // A new load starts from the short trail.
     this._scan.reset();
-    this.toast.classList.remove('olv-toast-error');
-    this.toast.classList.remove('is-finishing');
-    this.toast.classList.add('is-opening', 'is-busy');
-    this._drawTrack(null, -1);
-    this._setBar(undefined);
     if (fileName) {
       this._name = fileName;
       this._file.textContent = fileName;
       this._file.title = fileName;
       this._facts.textContent = CHECKING_FILE;
-      this._context.classList.remove('olv-hidden');
+      this._syncContext();
     }
     this._syncCancel();
-    // The name is already on the context line; the progress line says what is
-    // happening. The polite region names the file once, here.
-    this._text.textContent = fileName ? 'Opening…' : text;
-    this._announce(text);
-    this._srAlert.textContent = '';
-    this.toast.classList.remove('olv-hidden');
+    this._open = () => {
+      this.toast.classList.remove('olv-toast-error');
+      this.toast.classList.remove('is-finishing');
+      this.toast.classList.add('is-opening', 'is-busy');
+      this._drawTrack(null, -1);
+      this._setBar(undefined);
+      // The name is already on the context line; the progress line says what is
+      // happening. The polite region names the file.
+      this._text.textContent = fileName ? 'Opening…' : text;
+      this._announce(text);
+      this._srAlert.textContent = '';
+      this.toast.classList.remove('olv-hidden');
+    };
+    this._open();
   }
 
   /**
@@ -490,7 +510,7 @@ export class DropZone {
     this._facts.textContent = context.facts.length > 0 ? context.facts.join(' · ') : CHECKING_FILE;
     const note = context.note ?? '';
     this._note.textContent = note;
-    this._note.classList.toggle('olv-hidden', note === '');
+    this._syncContext();
     const said = context.announce ?? context.facts.join(', ');
     const spoken = [said, note].filter(Boolean).join('. ');
     if (spoken) this._announce(spoken);
@@ -505,11 +525,60 @@ export class DropZone {
       this._hide();
       return;
     }
+    this._open = () => this.setProgress(text, fraction, track);
+    if (!this._covered) this._showLine(text, fraction, true, track);
+  }
+
+  /** Draw a progress line in place of a paced one. */
+  private _showLine(text: string, fraction: number | undefined, trail: boolean, track?: StageTrack): void {
     this._throttle.cancel();
     this._stage = null;
     this._showStage(track?.stage, track?.steps);
-    this._render(text, fraction, true);
+    this._render(text, fraction, trail);
     this._announce(text);
+  }
+
+  private _taskToast(): TaskToast {
+    // A message ends the tasks that drew before it, so none draws over it. The open goes on.
+    let messages = 0;
+    const operation = (): number => this._op + messages;
+    return {
+      get operation() { return operation(); },
+      setProgress: (text, fraction, track) => {
+        // While a file is opening, the trail shows the progress of that open, so a task does not change it.
+        if (text !== null) this._showLine(text, fraction, this._open === null, track);
+        else if (!this._backToOpen()) this._hide();
+      },
+      setCancelHandler: (handler) => {
+        this._onTaskCancel = handler;
+        this._syncCancel();
+      },
+      setError: (text, report) => {
+        if (!this._open) return this.setError(text, report);
+        messages++;
+        this._onTaskCancel = null;
+        this._throttle.cancel();
+        this._showError(text, report);
+        this._cover(true);
+      },
+    };
+  }
+
+  /** Draw the open in progress at the stage it has reached. False when there is none. */
+  private _backToOpen(): boolean {
+    if (!this._open) return false;
+    this._clearHideTimer();
+    this._stage = null;
+    this._open();
+    return true;
+  }
+
+  /** Put a task's message over the open, or take it off: the file line and Cancel follow. */
+  private _cover(on: boolean): void {
+    if (this._covered === on) return;
+    this._covered = on;
+    this._syncContext();
+    this._syncCancel();
   }
 
   /**
@@ -520,6 +589,8 @@ export class DropZone {
    */
   setStageProgress(text: string, fraction: number | undefined, options: StageOptions): void {
     if (options.op !== undefined && options.op !== this._op) return;
+    this._open = () => this.setStageProgress(text, fraction, options);
+    if (this._covered) return;
     const op = this._op;
     const changed = options.stage !== this._stage;
     const f = fraction === undefined || !Number.isFinite(fraction) ? undefined : clamp01(fraction);
@@ -629,19 +700,18 @@ export class DropZone {
 
   /** Start a new operation: drop held updates and any earlier context. */
   private _beginOperation(): void {
-    this._op++;
-    this._throttle.cancel();
-    this._stage = null;
-    this._quarter = 0;
+    this._endOperation();
     this._clearContext();
   }
 
-  /** End the operation: later updates for it are dropped. */
+  /** End the operation: later updates for it are dropped, and a task does not bring it back. */
   private _endOperation(): void {
     this._op++;
     this._throttle.cancel();
     this._stage = null;
     this._quarter = 0;
+    this._open = null;
+    this._onTaskCancel = null;
   }
 
   /** Empty the context line and the warning. */
@@ -650,15 +720,21 @@ export class DropZone {
     this._file.textContent = '';
     this._file.title = '';
     this._facts.textContent = '';
-    this._context.classList.add('olv-hidden');
     this._note.textContent = '';
-    this._note.classList.add('olv-hidden');
+    this._syncContext();
+  }
+
+  /** The context line and the warning show while there is something in them and no task's message covers the open. */
+  private _syncContext(): void {
+    this._context.classList.toggle('olv-hidden', this._covered || this._name === '');
+    this._note.classList.toggle('olv-hidden', this._covered || this._note.textContent === '');
   }
 
   /** Hide the toast and end any open. */
   private _hide(): void {
     this._clearHideTimer();
     this._endOperation();
+    this._syncCancel();
     this._token++;
     this.toast.classList.remove('is-opening', 'is-busy', 'is-finishing');
     this._scan.reset();
@@ -727,11 +803,13 @@ export class DropZone {
    * how it will be loaded — before the decode begins. Each entry is one line.
    */
   setPreload(lines: string[]): void {
-    this._clearHideTimer();
     if (lines.length === 0) {
       this.setProgress(null);
       return;
     }
+    this._open = () => this.setPreload(lines);
+    if (this._covered) return;
+    this._clearHideTimer();
     this.toast.classList.remove('olv-toast-error', 'is-opening', 'is-finishing');
     this.toast.classList.add('is-busy');
     this._drawTrack(null, -1);
@@ -760,18 +838,22 @@ export class DropZone {
    * is cleared and a late update from it is dropped.
    */
   setError(text: string, report?: string): void {
-    this._clearHideTimer();
     this._endOperation();
     this._clearContext();
-    this._token++;
     this._scan.reset();
+    this._onCancel = null;
+    this._syncCancel();
+    this._showError(text, report);
+  }
+
+  private _showError(text: string, report?: string): void {
+    this._clearHideTimer();
+    this._token++;
     if (report) {
       this._report = report;
       this._copy.textContent = 'Copy report';
       this._copy.classList.remove('olv-hidden');
     }
-    this._onCancel = null;
-    this._syncCancel();
     this._setBar(undefined);
     this._clearMeter();
     this._drawTrack(null, -1);

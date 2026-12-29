@@ -36,7 +36,8 @@ import type { AnalysedBasis } from '../terrain/export/analysedBasis';
 import { supportAlong, supportBasis } from '../terrain/surface/groundSupport';
 import { annotationToMapXY } from '../render/measure/annotationMapProjection';
 import { sheetReliefFromDtm } from '../export/sheetKit/contourSheetModel';
-import { trueNorthFromGridDeg } from '../export/sheetKit/trueNorth';
+import { trueNorthAt } from '../export/sheetKit/trueNorth';
+import { ownCodeUnitConflict } from '../convert/epsgUnitConflict';
 
 /** Most returns put on a sheet; a denser corridor is thinned evenly. */
 const MAX_SHEET_RETURNS = 400_000;
@@ -49,6 +50,8 @@ export interface ProfileTerrainRef {
   readonly worldOrigin?: { readonly x: number; readonly y: number } | null;
   /** The resolved CRS's WKT; true north is read from it when OLV holds no definition for the code. */
   readonly horizontalWkt?: string | null;
+  /** The resolved CRS, for the unit the file states beside its code. */
+  readonly crs?: Parameters<typeof ownCodeUnitConflict>[0];
   /** What the analysis read of the scan; absent or null when not recorded. */
   readonly basis?: AnalysedBasis | null;
 }
@@ -271,7 +274,7 @@ export async function profileSheetExtras(
   const half = summary.profileCorridorWidthM != null ? summary.profileCorridorWidthM / frame.f : null;
   // Cut along the profile's own up axis, as its samples were, not the active layer's.
   // Independent, so this read and the workbench's section never cancel each other.
-  const walk = viewer.profileSeam.sectionChunks({ a: m.points[0]!, b: m.points[1]!, corridorWidth: half, up: unit.up ?? null, independent: true });
+  const walk = viewer.profileSeam.sectionChunks({ a: m.points[0]!, b: m.points[1]!, corridorWidth: half, up: unit.up ?? null, independent: true, on: ownerIdsOf(m) });
   let step = walk.next();
   while (!step.done) {
     await nextTick();
@@ -324,6 +327,10 @@ export async function profileSheetExtras(
   const a = annotationToMapXY(xyz(m.points[0]!), up), b = annotationToMapXY(xyz(m.points[1]!), up);
   const indexCrossings = contourCrossings([a.x, a.y], [b.x, b.y], t.model.features)
     .map((c) => ({ chainage: c.along * frame.f, height: (c.value + frame.datum) * frame.vf }));
+  // True north at the line's midpoint, by the map sheet's rule: a placed Z-up scan on a CRS with a projection definition or a readable WKT.
+  const north = terrain.worldOrigin && up === 'z'
+    ? trueNorthAt(t.dtm.horizontalEpsg ?? null, (a.x + b.x) / 2 + terrain.worldOrigin.x, (a.y + b.y) / 2 + terrain.worldOrigin.y, terrain.horizontalWkt, ownCodeUnitConflict(terrain.crs))
+    : null;
   return {
     returns,
     returnsNote,
@@ -331,10 +338,8 @@ export async function profileSheetExtras(
     plan: {
       relief: sheetReliefFromDtm(t.dtm),
       a: [a.x, a.y], b: [b.x, b.y], unitToMetres: frame.f, corridorM: summary.profileCorridorWidthM ?? null, contours: t.model,
-      // True north at the line's midpoint, by the map sheet's rule: a placed Z-up scan on a CRS with a projection definition or a readable WKT.
-      trueNorthDeg: terrain.worldOrigin && up === 'z'
-        ? trueNorthFromGridDeg(t.dtm.horizontalEpsg ?? null, (a.x + b.x) / 2 + terrain.worldOrigin.x, (a.y + b.y) / 2 + terrain.worldOrigin.y, terrain.horizontalWkt ?? null)
-        : null,
+      trueNorthDeg: typeof north === 'number' ? north : null,
+      trueNorthGap: typeof north === 'string' ? north : null,
     },
     indexCrossings,
     support: supportAlong(t.dtm, [a.x, a.y], [b.x, b.y]).map((q) => ({ ...q, partial: supportBasis(t.dtm) !== 'full' })),

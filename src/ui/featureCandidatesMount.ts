@@ -41,7 +41,7 @@ import { footprintsToGeoJson } from '../features/footprintGeoJson';
 import { describeWithheldRead, type WithheldReadCounts } from '../science/withheldCounts';
 import { methodRef, methodTag } from '../science/methodRegistry';
 import { triggerDownload } from '../io/download';
-import type { LocalToLonLatSourceZ } from '../export/lonLatMapper';
+import { LonLatConversionError, type LocalToLonLatSourceZ } from '../export/lonLatMapper';
 import { lonLatUpAxisRefusal } from '../export/scanFootprint';
 import type { SpatialUpAxis } from '../geo/SpatialContext';
 import { spatialUpAxisOf, upFrameRefusal, type LayerUpFrame } from '../geo/frame/layerUpFrame';
@@ -311,13 +311,19 @@ function renderBuildingSection(
     section.append(el('p', { className: 'olv-feature-empty', text: 'No footprint candidates. Building extraction found nothing to review.' }));
     return section;
   }
+  section.append(
+    el('p', {
+      className: 'olv-feature-note',
+      text: 'The area counts whole grid cells, so it can be far from the true area when a region is only a few cells wide.',
+    }),
+  );
   for (const b of buildings) {
     const row = el('div', { className: 'olv-feature-row' });
     row.append(el('div', { className: 'olv-feature-id', text: b.id }));
     row.append(
       el('div', {
         className: 'olv-feature-measure',
-        text: `Area ${measureText(b.areaSource, b.areaM2, 'm²')} · ${b.cellCount} cells`,
+        text: `Area ${measureText(b.areaSource, b.areaM2, 'm²')} in ${b.cellCount} ${b.cellCount === 1 ? 'cell' : 'cells'} of ${measureText(b.cellSizeSource, b.cellSizeM, 'm')}`,
       }),
     );
     row.append(statusChips(b.id, review, row));
@@ -353,11 +359,21 @@ export function acceptedFootprintGeoJson(
     const [lon, lat] = toLonLat([x, y, 0]);
     return { x: lon, y: lat };
   };
+  const ringOf = (b: BuildingCandidate): { x: number; y: number }[] => {
+    const ring = b.ring.map((p) => ll(p.x, p.y));
+    const lons = ring.map((p) => p.x);
+    if (Math.max(...lons) - Math.min(...lons) > 180) {
+      throw new LonLatConversionError(`Footprint ${b.id} crosses the 180° meridian (the date line), and this export does not split a footprint there.`);
+    }
+    return ring;
+  };
   return footprintsToGeoJson(
     accepted.map((b) => ({
-      ring: b.ring.map((p) => ll(p.x, p.y)),
+      ring: ringOf(b),
       areaSource: b.areaSource,
       areaM2: b.areaM2,
+      cellSizeSource: b.cellSizeSource,
+      cellSizeM: b.cellSizeM,
       // The centroid travels with the ring, in the same frame as the ring.
       centroidX: ll(b.centroid[0], b.centroid[1]).x,
       centroidY: ll(b.centroid[0], b.centroid[1]).y,
@@ -409,7 +425,15 @@ function buildFootprintExport(
           + 'in WGS 84. Assign or correct the CRS, then export.';
       return;
     }
-    const geojson = acceptedFootprintGeoJson(buildings, review, crsLabel, toLonLat, withheld);
+    let geojson: ReturnType<typeof acceptedFootprintGeoJson>;
+    try {
+      geojson = acceptedFootprintGeoJson(buildings, review, crsLabel, toLonLat, withheld);
+    } catch (e) {
+      // A corner outside the grid of the scan's zone has no longitude and latitude.
+      if (!(e instanceof LonLatConversionError)) throw e;
+      status.textContent = `Not exported. ${e.message}`;
+      return;
+    }
     if (!geojson) {
       status.textContent = 'No accepted footprints to export: accept at least one candidate first.';
       return;

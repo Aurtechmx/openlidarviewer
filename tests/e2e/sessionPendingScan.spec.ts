@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { dropDenseGridUtmLas, dropTinyPly, gotoSettled, openToolPage, reloadSettled, showWorkspaceMode, type MeasureTestApi, waitForLoadIdle } from './helpers';
+import { dropBytes } from './geomFixtures';
+import { dropDenseGridUtmLas, dropTinyPly, gotoSettled, openClipAdvanced, openToolPage, reloadSettled, showWorkspaceMode, type MeasureTestApi, waitForLoadIdle } from './helpers';
+import { lasGrid } from './largeLas';
 
 /**
  * A session imported on an empty viewer keeps its annotations and views when
@@ -113,4 +115,53 @@ test('the Clip panel stays on screen when a waiting session is refused on the sc
   await openToolPage(page, 'Clip box');
   await expect(page.locator('.olv-clip-panel')).toBeVisible();
   await expect(page.locator('.olv-clip-panel')).toContainText('Clipping is off.');
+});
+
+test('a waiting session shows its clip box on the scan it was set on, and not on its other scan', async ({ page }) => {
+  test.setTimeout(180_000);
+  await gotoSettled(page, '/?test=1');
+  const files = { 'other.las': await lasGrid(30, 500_020), 'first.las': await lasGrid(30) };
+  const row = (name: string) => page.locator('.olv-layers-section .olv-layer', { hasText: name });
+  const open = async (name: keyof typeof files): Promise<void> => {
+    await waitForLoadIdle(page);
+    await dropBytes(page, files[name], name);
+    await expect(row(name)).toHaveCount(1, { timeout: 40_000 });
+    await waitForLoadIdle(page);
+  };
+  const clipLine = page.locator('.olv-ss-clip');
+  await open('other.las');
+  await open('first.las');
+  // The box of the Clip page, cut to the western half of the scan that is active.
+  await openToolPage(page, 'Clip box');
+  const panel = page.locator('.olv-clip-panel');
+  await panel.locator('label', { hasText: 'Clip the scan to this box' }).click();
+  await openClipAdvanced(panel);
+  const xMax = panel.locator('input.olv-clip-num').nth(1);
+  await xMax.fill('-16.3');
+  await xMax.press('Enter');
+  await expect(clipLine).toHaveText('Clipped: 450 of 900 points · Showing inside box');
+  const file = JSON.stringify(await saveSession(page));
+
+  const importAlone = async (): Promise<void> => {
+    await reloadSettled(page);
+    await expect(page.locator('.olv-empty')).toBeVisible();
+    await waitForLoadIdle(page);
+    const dt = await page.evaluateHandle((t) => {
+      const d = new DataTransfer();
+      d.items.add(new File([t], 'two.olvsession'));
+      return d;
+    }, file);
+    await page.dispatchEvent('body', 'drop', { dataTransfer: dt });
+    await expect(page.locator('.olv-lasso-toast-msg')).toContainText('Session restored. Open or drop “first.las”', { timeout: 30_000 });
+  };
+  await importAlone();
+  await open('other.las');
+  await expect(page.locator('.olv-lasso-toast-msg')).toContainText('Its clip box is that of “first.las”, so it was not applied.', { timeout: 30_000 });
+  await openToolPage(page, 'Clip box');
+  await expect(panel).toContainText('Clipping is off.');
+  await expect(clipLine).toBeHidden();
+
+  await importAlone();
+  await open('first.las');
+  await expect(clipLine).toHaveText('Clipped: 450 of 900 points · Showing inside box', { timeout: 30_000 });
 });

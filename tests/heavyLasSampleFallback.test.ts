@@ -53,7 +53,7 @@ describe('heavy open: sample fallback', () => {
     if (result.status === 'sample') {
       expect(result.verdict?.outcome).toBe('insufficient-storage');
       // Nothing was on screen, so nothing was asked.
-      expect(result.replaced).toBe('none');
+      expect(result.replaced).toBeNull();
       const notice = result.notice(2_000_000, 210_887_303);
       expect(notice).toBe(storageSampleNotice(result.verdict, 'big.las', 2_000_000, 210_887_303));
       expect(notice).toMatch(/^Opened an even sample of 2.0 million of the 210.9 million points in big\.las\./);

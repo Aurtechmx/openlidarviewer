@@ -234,6 +234,19 @@ describe('a run from the dialog', { timeout: 60_000 }, () => {
     expect(JSON.parse(saved[0]!.text)).toMatchObject({ stop: { code: 'artifact.mismatch' }, steps: [{ state: 'failed' }, { state: 'not-run' }] });
   });
 
+  it('says the whole-file hash the receipt records was not confirmed when the run ends there', async () => {
+    const d = await open();
+    const other = structuredClone(whole.receipt) as unknown as { source: { sha256: string } };
+    other.source.sha256 = 'b'.repeat(64);
+    await d.choose('Recipe', 'a.json', recipeFile(AREA_STEP));
+    await d.choose('Area receipt', 'r.json', areaReceiptBytes(other as never));
+    await d.press('Run repeat');
+    await d.ended();
+    expect(d.status()).toBe('This file is not the source the receipt was made from: the SHA-256 of the whole file differs.');
+    expect(d.text()).toContain('Scan identity: the header and first node list match the receipt. The SHA-256 of the whole file, which the receipt records, was not confirmed.');
+    expect(d.text()).not.toContain('records no hash');
+  });
+
   it('drops the held run when a file or a checkpoint column changes', async () => {
     const d = await ready();
     await d.press('Run repeat');

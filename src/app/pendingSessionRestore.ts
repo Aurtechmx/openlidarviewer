@@ -125,11 +125,6 @@ export function putSessionFiles(file: File): void {
   filesOf.get(file)?.();
 }
 
-/** Keep what puts the bytes of attached files back until the waiting session of `file` is applied. */
-export function keepSessionFiles(file: File, putBack: () => void): void {
-  filesOf.set(file, putBack);
-}
-
 /** The session of `file` was applied: a later import reads the file as it is. */
 export function forgetSessionEdits(file: File): void {
   editsOf.delete(file);
@@ -255,6 +250,22 @@ export function watchHeldSessionWork(fn: ((work: HeldSessionWork | null) => void
   if (fn && held) fn(held);
 }
 
+/** Reads the work on the preview of a large file (`previewWork.ts`), while one is on screen. */
+let previewReader: (() => HeldSessionWork | null) | null = null;
+
+/** Set what reads the work on the preview; null once it is held or on the scan that replaced the preview. */
+export function readPreviewWorkWith(read: (() => HeldSessionWork | null) | null): void {
+  previewReader = read;
+}
+
+/**
+ * The work on the preview, in the form it is held in when the preview goes.
+ * Null when nothing is on it; undefined when no preview is on screen.
+ */
+export function previewWorkOnScreen(): HeldSessionWork | null | undefined {
+  return previewReader?.();
+}
+
 /**
  * Class changes of a restored session whose scan is not open. They ride with
  * the held work: not applied to anything, written back by the next session
@@ -293,16 +304,20 @@ export function heldSessionColours(): readonly ViewLayerColor[] {
   return heldColours;
 }
 
-/** The clip box of a restored session whose layer is not open, local to the base of that layer's record. */
+/** The clip box of a scan that is not open, local to the base of that scan's record: one of a restored session, or one that was in the scene. */
 export interface HeldClip {
   readonly clip: ClipBox;
   readonly on: SessionLayerRecord;
+  /** It was in the scene when its scan left it. It is put back when the file opens again (`sceneFollow.ts`). */
+  readonly fromScene?: boolean;
+  /** Its session was imported with no scan open and is not applied again. It is put in the scene when the file opens. */
+  readonly onOpen?: boolean;
 }
 
 /** It is written back by a session save, and replaced by the next import. */
 let heldClip: HeldClip | null = null;
 
-/** Record (or with null, forget) the clip box an import could not place. */
+/** Record (or with null, forget) the clip box of a scan that is not open. */
 export function holdSessionClip(clip: HeldClip | null): void {
   heldClip = clip;
 }
@@ -322,12 +337,12 @@ export function holdSessionWork(work: HeldSessionWork | null): void {
   setHeld(work && work.measurements.length + work.annotations.length + (work.views?.length ?? 0) > 0 ? work : null);
 }
 
-/**
- * The held work that was placed on the preview of a large file
- * (`previewWork.ts`), or null. An import and a closed scan both leave it held.
- */
-function previewHeldWork(placed?: ReadonlySet<string>, placedViews: readonly HeldView[] = []): HeldSessionWork | null {
-  const layers = held?.layers.filter((l) => isPreviewRecord(l.layerId)) ?? [];
+/** Whether the work on a held record was in the scene, on a preview (`previewWork.ts`) or a removed layer (`layerLeaves.ts`). */
+const wasInScene = (id: string): boolean => isPreviewRecord(id) || held?.fromScene?.includes(id) === true;
+
+/** The held work that was in the scene, or null. No session file is known to have it, so imports and closed scans leave it held. */
+function sceneHeldWork(placed?: ReadonlySet<string>, placedViews: readonly HeldView[] = []): HeldSessionWork | null {
+  const layers = held?.layers.filter((l) => wasInScene(l.layerId)) ?? [];
   if (!held || layers.length === 0) return null;
   const mine = (x: { readonly id: string; readonly owner?: { readonly layerId?: string } }): boolean =>
     !placed?.has(x.id) && layers.some((l) => l.layerId === x.owner?.layerId);
@@ -373,21 +388,29 @@ export function coversHeldView(a: HeldView, b: HeldView): boolean {
 const sameBytes = (a: SessionLayerRecord, b: SessionLayerRecord): boolean =>
   !!a.contentFingerprint && a.contentFingerprint === b.contentFingerprint && a.sourceName === b.sourceName;
 
-/** `base` with work placed on a preview added, each kept in its own frame. A view held for two records of one file is held once, with all that either states, and stands for both (`importedFrom`). */
+/**
+ * A held view, stated once for each record of its files: first as it is, then
+ * for each record in `others` that `same` matches to the file of a record in
+ * `own` that the view names. Its clip box may be on another scan than its camera.
+ */
+export function heldViewOnEach(v: HeldView, own: readonly SessionLayerRecord[], others: readonly SessionLayerRecord[], same: (a: SessionLayerRecord, b: SessionLayerRecord) => boolean): HeldView[] {
+  /** The record and the others of its file, each with the move from the origin of the first to its own. */
+  const recordsOf = (id: string | undefined) => own.filter((l) => l.layerId === id).flatMap((r) => [r, ...others.filter((l) => same(l, r))]
+    .map((l) => ({ layerId: l.layerId, by: r.sourceOrigin.map((c, k) => c - l.sourceOrigin[k]!) as [number, number, number] })));
+  const boxes = recordsOf(v.view.clipLayerId);
+  return [v, ...recordsOf(v.layerId).flatMap((on) => (boxes.length > 0 ? boxes : [null]).map((box): HeldView => ({
+    layerId: on.layerId, view: { ...shiftSavedView(v.view, on.by, box?.by), ...(box ? { clipLayerId: box.layerId } : {}) },
+  }))).slice(1)];
+}
+
+/** `base` with work placed on a preview or on a removed layer added, each in its own frame. A view held for two records of one file is held once, with all that either states (`importedFrom`). */
 export function joinPreviewWork(base: HeldSessionWork | null, preview: HeldSessionWork | null): HeldSessionWork | null {
   if (!base || !preview) return base ?? preview;
   const add = <T extends { readonly id: string }>(have: readonly T[], more: readonly T[]): T[] => [...have, ...more.filter((x) => !have.some((h) => h.id === x.id))];
   const have = base.views ?? [];
-  /** The view as each record of its file states it, local to the origin of that record. */
-  const statedOn = (v: HeldView): HeldView[] => {
-    const r = preview.layers.find((l) => l.layerId === v.layerId);
-    if (!r) return [v];
-    const [x, y, z] = r.sourceOrigin;
-    return [v, ...base.layers.filter((l) => sameBytes(l, r)).map(({ layerId, sourceOrigin: o }) => ({ layerId, view: shiftSavedView(v.view, [x - o[0], y - o[1], z - o[2]]) }))];
-  };
   const views = [...have];
   for (const v of preview.views ?? []) {
-    const copies = statedOn(v).flatMap((s) => have.flatMap((_, i) => (sameHeldView(views[i]!, s) ? [{ s, i }] : [])));
+    const copies = heldViewOnEach(v, preview.layers, base.layers, sameBytes).flatMap((s) => have.flatMap((_, i) => (sameHeldView(views[i]!, s) ? [{ s, i }] : [])));
     if (copies.length === 0) { views.push(v); continue; }
     const { s, i } = copies.find((c) => coversHeldView(views[c.i]!, c.s)) ?? copies[0]!;
     const { view } = views[i]!;
@@ -403,17 +426,18 @@ export function joinPreviewWork(base: HeldSessionWork | null, preview: HeldSessi
     measurements: add(base.measurements, preview.measurements),
     annotations: add(base.annotations, preview.annotations),
     ...(views.length > 0 ? { views } : {}),
+    ...(base.fromScene || preview.fromScene ? { fromScene: [...(base.fromScene ?? []), ...(preview.fromScene ?? [])] } : {}),
   };
 }
 
 /**
  * Record the work an import could not place, or null when it placed all of it.
- * It replaces what an earlier import held. Work placed on a preview stays held,
- * except the items `placed` names and the views in `placedViews`, which this
- * import put in the scene.
+ * It replaces what an earlier import held. Work that was in the scene stays
+ * held, except the items `placed` names and the views in `placedViews`, which
+ * this import put there.
  */
 export function holdImportedSessionWork(work: HeldSessionWork | null, placed: ReadonlySet<string>, placedViews: readonly HeldView[] = []): void {
-  holdSessionWork(joinPreviewWork(work, previewHeldWork(placed, placedViews)));
+  holdSessionWork(joinPreviewWork(work, sceneHeldWork(placed, placedViews)));
 }
 
 /** The work an import could not place, or null. */
@@ -442,7 +466,7 @@ export function takePendingSessionRestore(): File | null {
   return file;
 }
 
-/** What an import would leave out of the work held for scans that are not open. */
+/** What an import would take out of the work held for scans that are not open. */
 export interface HeldLoss {
   readonly measurements: number;
   readonly annotations: number;
@@ -453,14 +477,16 @@ export interface HeldLoss {
 
 /**
  * The held work a session with these items would replace, or null when it
- * brings all of it back. Work placed on a preview stays held through an import.
+ * brings all of it back. An item the session holds in another state (`changed`)
+ * is replaced. Other work that was in the scene stays held.
  */
-export function heldWorkReplacedBy(next: { readonly measurements: readonly { readonly id: string }[]; readonly annotations: readonly { readonly id: string }[]; readonly views: readonly HeldView['view'][] }): HeldLoss | null {
+export function heldWorkReplacedBy(next: { readonly measurements: readonly { readonly id: string }[]; readonly annotations: readonly { readonly id: string }[]; readonly views: readonly HeldView['view'][] }, changed?: ReadonlySet<unknown>): HeldLoss | null {
   if (!held) return null;
   const ids = new Set([...next.measurements, ...next.annotations].map((x) => x.id));
-  const goes = (id: string | undefined): boolean => id === undefined || !isPreviewRecord(id);
-  const measurements = held.measurements.filter((m) => !ids.has(m.id) && goes(m.owner?.layerId));
-  const annotations = held.annotations.filter((a) => !ids.has(a.id) && goes(a.owner?.layerId));
+  const goes = (id: string | undefined): boolean => id === undefined || !wasInScene(id);
+  const replaced = (x: { readonly id: string; readonly owner?: { readonly layerId?: string } }): boolean => (ids.has(x.id) ? changed?.has(x.id) === true : goes(x.owner?.layerId));
+  const measurements = held.measurements.filter(replaced);
+  const annotations = held.annotations.filter(replaced);
   const views = (held.views ?? []).filter((v) => !next.views.some((n) => sameHeldView({ view: n, layerId: n.layerId ?? v.layerId }, v)) && goes(v.layerId));
   if (measurements.length + annotations.length + views.length === 0) return null;
   const on = new Set([...[...measurements, ...annotations].map((x) => x.owner?.layerId), ...views.map((v) => v.layerId)]);
@@ -474,14 +500,14 @@ export function heldWorkReplacedBy(next: { readonly measurements: readonly { rea
  * Forget the waiting session and any Created layers preference not yet
  * applied: the scene was reset or closed, so they belonged to a scan that is
  * gone. With `keepHeld`, what waits for a scan that is not open stays held,
- * since it was never on the scan that closed; without it only work placed on a
- * preview does. A session waiting for its own scan is kept either way.
+ * since it was never on the scan that closed; without it only work that was in
+ * the scene does. A session waiting for its own scan is kept either way.
  */
 export function clearPendingSessionRestore(keepHeld = false): void {
   pending = null;
   overlayRegistry.restore(null);
   if (keepHeld) return;
-  holdSessionWork(previewHeldWork());
+  holdSessionWork(sceneHeldWork());
   heldClasses = [];
   heldColours = [];
   heldClip = null;

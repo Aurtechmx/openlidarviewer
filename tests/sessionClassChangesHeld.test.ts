@@ -81,8 +81,8 @@ function app(initial: Array<[string, PointCloud]> = []) {
       return true;
     },
     resetClassHistory: (id: string) => { history.delete(id); },
-    measure: { unitSystem: 'metric', getMeasurements: () => measurements, loadMeasurements: (m: Measurement[]) => { measurements = m; }, clear: () => { measurements = []; } },
-    annotate: { getAnnotations: () => [], loadAnnotations: () => {}, reset: () => {} },
+    measure: { unitSystem: 'metric', getMeasurements: () => measurements, loadMeasurements: (m: Measurement[]) => { measurements = m; }, loadKeepingDraft: (m: Measurement[]) => { measurements = m; }, clear: () => { measurements = []; } },
+    annotate: { getAnnotations: () => [], loadAnnotations: () => {}, loadKeepingCard: () => {}, reset: () => {} },
   };
   const showToast = vi.fn();
   const setDropError = vi.fn();

@@ -16,13 +16,19 @@ export interface GroundPointsDialogInput {
   /** Horizontal unit symbol of the file's CRS, e.g. "m". */
   readonly unitLabel: string;
   readonly ladder: readonly number[];
+  /** A note that the scan is set to another system than the one the export uses, or null. */
+  readonly crsNote: string | null;
   readonly preview: (
     req: { readonly spacing?: number; readonly budget?: number; readonly footprint?: Footprint },
     signal: AbortSignal,
     progress: (pass: number, fraction: number) => void,
   ) => Promise<GroundSelection>;
-  readonly save: (selection: GroundSelection, opts: { readonly frame: CoordinateFrame; readonly attribution?: string; readonly license?: string; readonly footprint?: Footprint }) => Promise<void>;
+  readonly save: (selection: GroundSelection, opts: { readonly signal?: AbortSignal; readonly frame: CoordinateFrame; readonly attribution?: string; readonly license?: string; readonly footprint?: Footprint }) => Promise<void>;
+  /** The dialog was closed while the ZIP was being made. */
+  readonly notSaved: () => void;
 }
+
+const SAVE_STOPPED = 'The save was stopped, since its settings changed.';
 
 const n = (v: number): string => v.toLocaleString('en-US');
 
@@ -96,13 +102,25 @@ export function openGroundPointsDialog(d: GroundPointsDialogInput): void {
   let selectionFootprint: Footprint | undefined;
   let run: AbortController | null = null;
 
-  const clear = (): void => {
+  const saving = (): boolean => selection !== null && run !== null;
+  const cancelRun = (): void => {
     run?.abort();
     run = null;
+  };
+  const cancelSave = (): void => {
+    if (!saving()) return;
+    cancelRun();
+    saveBtn.disabled = false;
+    status.textContent = `${SAVE_STOPPED} Save again to use them.`;
+  };
+  const clear = (): void => {
+    // A select sends two events for one choice and a text field one for each character, so the message stays.
+    const stopped = saving() || status.textContent?.startsWith(SAVE_STOPPED);
+    cancelRun();
     selection = null;
     saveBtn.disabled = true;
     summary.replaceChildren();
-    status.textContent = '';
+    status.textContent = stopped ? `${SAVE_STOPPED} Preview the selection again.` : '';
     previewBtn.disabled = false;
   };
   const syncMode = (): void => {
@@ -114,6 +132,8 @@ export function openGroundPointsDialog(d: GroundPointsDialogInput): void {
   byBudget.input.addEventListener('change', syncMode);
   for (const i of [spacing, budget, ...fp]) i.addEventListener('input', clear);
   spacing.addEventListener('change', clear);
+  for (const i of [local.input, survey.input]) i.addEventListener('change', cancelSave);
+  for (const i of [attribution, license]) i.addEventListener('input', cancelSave);
 
   previewBtn.addEventListener('click', () => {
     const foot = footprintOf(fp.map((i) => i.value));
@@ -163,6 +183,7 @@ export function openGroundPointsDialog(d: GroundPointsDialogInput): void {
 
   const body = el('div', { className: 'olv-review-dialog' }, [
     el('div', { className: 'olv-review-dialog-note', text: `Source: ${d.sourceName}. Ground returns as classified in the file (class 2); withheld and synthetic returns are left out. Each occupied grid cell keeps the return nearest its centre.` }),
+    ...(d.crsNote ? [el('div', { className: 'olv-review-dialog-note', text: d.crsNote })] : []),
     el('h3', { text: 'Selection' }),
     byGrid.row,
     field('Spacing', spacing),
@@ -185,19 +206,28 @@ export function openGroundPointsDialog(d: GroundPointsDialogInput): void {
     title: 'Ground points',
     body,
     footer: el('div', { className: 'olv-modal-actions' }, [cancel, saveBtn]),
-    onClose: () => run?.abort(),
+    onClose: () => { if (saving()) d.notSaved(); cancelRun(); },
   });
   cancel.addEventListener('click', () => handle.close());
   saveBtn.addEventListener('click', () => {
-    if (!selection) return;
+    if (!selection || run) return;
+    const ctl = new AbortController();
+    run = ctl;
+    status.textContent = 'Preparing ZIP…';
     saveBtn.disabled = true;
     const a = attribution.value.trim();
     const l = license.value.trim();
     void d
-      .save(selection, { frame: local.input.checked ? 'local' : 'survey', ...(a ? { attribution: a } : {}), ...(l ? { license: l } : {}), ...(selectionFootprint ? { footprint: selectionFootprint } : {}) })
+      .save(selection, { signal: ctl.signal, frame: local.input.checked ? 'local' : 'survey', ...(a ? { attribution: a } : {}), ...(l ? { license: l } : {}), ...(selectionFootprint ? { footprint: selectionFootprint } : {}) })
       .then(
-        () => handle.close(),
+        () => {
+          if (run !== ctl) return;
+          run = null;
+          handle.close();
+        },
         (e: unknown) => {
+          if (run !== ctl) return;
+          run = null;
           saveBtn.disabled = false;
           status.textContent = `The files could not be written: ${e instanceof Error ? e.message : String(e)}`;
         },

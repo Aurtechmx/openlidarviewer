@@ -9,8 +9,10 @@ import { reprojectGlobal } from '../src/convert/reproject';
 import { cloudToGlobal } from '../src/convert/globalPoints';
 import { convertCloud } from '../src/convert/convertCloud';
 import { lazFileName } from '../src/convert/lazFileName';
-import type { CrsInfo } from '../src/io/crs';
-import type { ResolvedCrs } from '../src/geo/CoordinateTypes';
+import { crsFromEpsg, crsFromGeoTiff, crsFromWkt, type CrsInfo } from '../src/io/crs';
+import { formatSpecificationCrs, type ResolvedCrs } from '../src/geo/CoordinateTypes';
+import { CrsService } from '../src/geo/CrsService';
+import { geoKeyPayload, memoryPort } from './helpers/crsTestKit';
 
 /** The point lines of an XYZ / ASC file, without its `#` provenance comments. */
 function dataLines(bytes: Uint8Array): string[] {
@@ -199,6 +201,79 @@ describe('convertCloud — resolved source CRS wins over declared metadata', () 
     expect(r.file).toBeNull();
     expect(r.report.ok).toBe(false);
     expect(r.report.log.some((l) => /source CRS/i.test(l.message))).toBe(true);
+  });
+});
+
+describe('convertCloud: the status of a kept scan with no EPSG code', () => {
+  const GEOGCS = 'GEOGCS["NAD83(2011)",DATUM["NAD83_National_Spatial_Reference_System_2011",SPHEROID["GRS 1980",6378137,298.257222101]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]]';
+  const SITE = `PROJCS["Site grid 7",${GEOGCS},PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",-93],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],PARAMETER["false_northing",0],UNIT["metre",1]]`;
+  const FRAME = 'LOCAL_CS["Plant north",LOCAL_DATUM["Plant north",32767],UNIT["metre",1],AXIS["X",EAST],AXIS["Y",NORTH]]';
+  const ECEF = 'GEOCCS["ITRF2014",DATUM["International_Terrestrial_Reference_Frame_2014",SPHEROID["GRS 1980",6378137,298.257222101]],PRIMEM["Greenwich",0],UNIT["metre",1],AXIS["Geocentric X",OTHER],AXIS["Geocentric Y",OTHER],AXIS["Geocentric Z",NORTH]]';
+  const HEIGHTS_ONLY = 'VERT_CS["NAVD88 height",VERT_DATUM["North American Vertical Datum 1988",2005],UNIT["metre",1],AXIS["Up",UP]]';
+  /** The status of a kept scan, from the record of the file and from the CRS the app resolves for it. */
+  const statusOf = (crs: CrsInfo | undefined, format: 'xyz' | 'asc' | 'las' | 'las14' = 'xyz', override?: Parameters<CrsService['setOverride']>[0]['override']): string[] => {
+    const svc = new CrsService(memoryPort());
+    svc.resolveForScan({ name: 'survey.las', detected: crs, source: 'las-vlr' });
+    if (override) svc.setOverride({ override, detected: crs, source: 'las-vlr' });
+    const requests = override ? [{ resolvedSourceCrs: svc.current() }] : [{}, { resolvedSourceCrs: svc.current() }];
+    return [...new Set(requests.map((r) => {
+      const { report } = convertCloud(utmCloud(crs ?? null), { format, ...r });
+      expect(report.ok, JSON.stringify(report.log)).toBe(true);
+      return report.crsNote;
+    }))];
+  };
+
+  it('names a system the file gives by name, and says so where LAS 1.2 cannot hold it', () => {
+    for (const format of ['xyz', 'asc', 'las14'] as const) expect(statusOf(crsFromWkt(SITE), format), format).toEqual(['kept Site grid 7, no EPSG code (coordinates unchanged)']);
+    expect(statusOf(crsFromWkt(SITE), 'las')).toEqual(['Site grid 7 not written, LAS 1.2 records a CRS by EPSG code only (coordinates unchanged)']);
+    const text = new TextDecoder().decode(convertCloud(utmCloud(crsFromWkt(SITE)), { format: 'xyz' }).file!.bytes);
+    expect(text).toContain('# crs: Site grid 7\n');
+  });
+
+  it('names a system the GeoKeys give by a citation, and says so where LAS holds no name', () => {
+    // 3073 points to 12 characters of the ASCII record.
+    const keys = new Uint8Array(new Uint16Array([1, 1, 0, 3, 1024, 0, 1, 1, 3073, 34737, 12, 0, 3076, 0, 1, 9001]).buffer);
+    const crs = crsFromGeoTiff(keys, new TextEncoder().encode('Site grid 7|'), null);
+    expect(crs.name).toBe('Site grid 7');
+    expect(statusOf(crs)).toEqual(['kept Site grid 7, no EPSG code (coordinates unchanged)']);
+    expect(statusOf(crs, 'las')).toEqual(['Site grid 7 not written, LAS 1.2 records a CRS by EPSG code only (coordinates unchanged)']);
+    expect(statusOf(crs, 'las14')).toEqual(['Site grid 7 not written, LAS 1.4 records a CRS as WKT only (coordinates unchanged)']);
+  });
+
+  it('says that a kept WKT gives its system no name', () => {
+    expect(statusOf(crsFromWkt(SITE.replace('Site grid 7', 'unknown')))).toEqual(['kept unnamed CRS, no EPSG code (coordinates unchanged)']);
+    expect(statusOf(crsFromWkt(GEOGCS))).toEqual(['kept NAD83(2011), no EPSG code (coordinates unchanged)']);
+  });
+
+  it('names a local frame of the file', () => {
+    expect(statusOf(crsFromWkt(FRAME))).toEqual(['kept local frame Plant north, no EPSG code (coordinates unchanged)']);
+    expect(statusOf(crsFromWkt(FRAME), 'las')).toEqual(['local frame Plant north not written, LAS 1.2 records a CRS by EPSG code only (coordinates unchanged)']);
+  });
+
+  it('names a geocentric system', () => {
+    expect(statusOf(crsFromWkt(ECEF))).toEqual(['kept geocentric CRS ITRF2014, no EPSG code (coordinates unchanged)']);
+    expect(statusOf(crsFromEpsg(4978))).toEqual(['kept EPSG:4978']);
+  });
+
+  it('says that a CRS record names no system, where the file has one', () => {
+    expect(statusOf(crsFromWkt(HEIGHTS_ONLY))).toEqual(["no horizontal CRS identified in the file's CRS record (coordinates unchanged)"]);
+    const unitOnly = crsFromGeoTiff(geoKeyPayload([[1024, 1], [3076, 9001]]), null, null);
+    expect(statusOf(unitOnly)).toEqual(["no horizontal CRS identified in the file's CRS record (coordinates unchanged)"]);
+  });
+
+  it('names local coordinates chosen in the Inspector over a CRS of the file', () => {
+    for (const localUnit of [undefined, 'metre'] as const) {
+      expect(statusOf(crsFromEpsg(32611), 'xyz', { epsg: null, kind: 'local', ...(localUnit ? { localUnit } : {}) })).toEqual(['local coordinates set in the Inspector, no CRS written (coordinates unchanged)']);
+    }
+  });
+
+  it('names a CRS chosen in the Inspector that cannot be used', () => {
+    expect(statusOf(crsFromEpsg(4269), 'xyz', { epsg: 4269, kind: 'projected' })).toEqual(['the CRS set in the Inspector cannot be used: EPSG:4269 (the code is a geographic CRS, not projected) (coordinates unchanged)']);
+  });
+
+  it('says no CRS recorded only for a file that records none', () => {
+    expect(statusOf(undefined)).toEqual(['no CRS recorded (coordinates unchanged)']);
+    expect(statusOf(formatSpecificationCrs('E57'))).toEqual(['no CRS recorded (coordinates unchanged)']);
   });
 });
 

@@ -1725,6 +1725,7 @@ export function contoursFromCore(
       style: { levels: [], warnings: [] },
       model: buildFeatureModel([], [], {
         crs,
+        horizontalEpsg: dtm.horizontalEpsg,
         localFrameName: dtm.localFrameName,
         verticalDatum,
         verticalUnitToMetres,
@@ -1794,6 +1795,7 @@ export function contoursFromCore(
 
   const model = buildFeatureModel(stitched, style.levels, {
     crs,
+    horizontalEpsg: dtm.horizontalEpsg,
     localFrameName: dtm.localFrameName,
     verticalDatum,
     verticalUnitToMetres,

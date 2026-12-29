@@ -1,35 +1,35 @@
 {
   "files": {
     "src/main.ts": {
-      "lines": 3689,
+      "lines": 3688,
       "goal": 2500
     },
     "src/render/Viewer.ts": {
-      "lines": 5431,
+      "lines": 5427,
       "goal": 2000
     }
   },
   "watch": {
     "src/ui/AnalysePanel.ts": {
-      "lines": 3804
+      "lines": 3806
     },
     "src/ui/Inspector.ts": {
-      "lines": 3028
+      "lines": 3050
     },
     "src/render/measure/MeasureController.ts": {
-      "lines": 3611
+      "lines": 4001
     },
     "src/ui/MeasurePanel.ts": {
-      "lines": 2594
+      "lines": 2582
     },
     "src/render/measure/profilePdf.ts": {
       "lines": 2223
     },
     "src/render/streaming/StreamingScheduler.ts": {
-      "lines": 1998
+      "lines": 1999
     },
     "src/terrain/contour/analyseContours.ts": {
-      "lines": 1884
+      "lines": 1886
     }
   }
 }

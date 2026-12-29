@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { registerTiePoints, applyRigid, type Vec3 } from '../src/geo/tiePointRegister';
+import { tiePointGeometryOf } from '../src/geo/tiePointGeometry';
+import { rigidSolve } from '../src/registration/rigidSolve';
 
 /** A row-major rotation from a unit quaternion [w,x,y,z]. */
 function rotFromQuat(w: number, x: number, y: number, z: number): number[] {
@@ -54,6 +56,45 @@ describe('registerTiePoints (Horn absolute orientation)', () => {
       const m = applyRigid(tf, SRC[i]);
       for (let a = 0; a < 3; a++) expect(m[a]).toBeCloseTo(dst[i][a], 5);
     }
+  });
+
+  it.each([
+    ['x', [1, 0, 0]],
+    ['y', [0, 1, 0]],
+    ['z', [0, 0, 1]],
+    ['a tilted axis', [2 / 3, -1 / 3, 2 / 3]],
+  ] as const)('recovers a half turn about %s', (_, axis) => {
+    const t: Vec3 = [5, 2, 1];
+    for (const degrees of [180, 179.9999999, -180]) {
+      const half = (degrees * Math.PI) / 360;
+      const s = Math.sin(half);
+      const R = rotFromQuat(Math.cos(half), axis[0] * s, axis[1] * s, axis[2] * s);
+      const tf = registerTiePoints(SRC, SRC.map((p) => apply(R, t, p)));
+      expect(tf.rmsResidual).toBeLessThan(1e-5);
+      for (let i = 0; i < 9; i++) expect(tf.rotation[i]).toBeCloseTo(R[i], 5);
+    }
+  });
+
+  it('fits within a micrometre of the other rigid solver on noisy sets of three to ten points', () => {
+    let seed = 7;
+    const random = (): number => (seed = (1664525 * seed + 1013904223) >>> 0) / 2 ** 32;
+    let widest = 0;
+    let fits = 0;
+    for (let k = 0; k < 400; k++) {
+      const q = [0, 1, 2, 3].map(() => random() - 0.5);
+      const [w, x, y, z] = q.map((v) => v / Math.hypot(...q));
+      const R = rotFromQuat(w, x, y, z);
+      const src = Array.from({ length: 3 + (k % 8) }, (): Vec3 => [random() * 40, random() * 40, random() * 10]);
+      const dst = src.map((p): Vec3 => {
+        const [a, b, c] = apply(R, [5, 2, 1], p);
+        return [a + random() * 0.02, b + random() * 0.02, c + random() * 0.02];
+      });
+      if (tiePointGeometryOf(src).defect || tiePointGeometryOf(dst).defect) continue;
+      fits++;
+      widest = Math.max(widest, Math.abs(registerTiePoints(src, dst).rmsResidual - rigidSolve(src, dst).rmse));
+    }
+    expect(fits).toBeGreaterThan(300);
+    expect(widest).toBeLessThan(1e-6);
   });
 
   it('never returns a reflection (proper rotation, det = +1)', () => {

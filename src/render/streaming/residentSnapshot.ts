@@ -67,11 +67,11 @@ export interface ResidentSnapshotOptions {
 /**
  * The metadata a snapshot carries: the CRS, what the display colours cannot
  * hold, the acquisition fields the source has, the step of 32-bit source
- * coordinates, and for a COPC source the GPS
+ * coordinates, an intensity the file declares normalised, and for a COPC source the GPS
  * time convention and synthetic-return declaration its LAS header makes.
  */
 export function streamedMetadata(
-  cloud: Parameters<typeof streamedSpectral>[0] & Pick<StreamingSource, 'sourceFloat32'>,
+  cloud: Parameters<typeof streamedSpectral>[0] & Pick<StreamingSource, 'sourceFloat32' | 'intensityNormalised' | 'intensityInSourceField'>,
   crs: CrsInfo | null,
 ): Pick<ResidentSnapshotOptions, 'metadata'> {
   const spectral = streamedSpectral(cloud);
@@ -83,6 +83,7 @@ export function streamedMetadata(
     ...(spectral ? { spectral } : {}),
     ...streamedAcquisition(cloud),
     ...(cloud.sourceFloat32 ? { sourceFloat32: cloud.sourceFloat32 } : {}),
+    ...(cloud.intensityNormalised ? { intensityNormalisation: { rescaled: true, scans: [], ...(cloud.intensityInSourceField ? { inSourceField: true as const } : {}) } } : {}),
     ...(header?.gpsTimeType ? { gpsTimeType: header.gpsTimeType } : {}),
     ...(header?.syntheticReturnNumbers ? { syntheticReturnNumbers: true as const } : {}),
   };

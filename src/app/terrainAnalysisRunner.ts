@@ -49,6 +49,9 @@ export type TerrainCrsFacts = Pick<CrsService, 'current' | 'context' | 'crsRevis
 // from, plus the named vertical-fallback policy that replaces the local
 // `verticalUnitToMetres ?? linearUnitToMetres` chains.
 import { elevationWorkflowRefusal, verticalMetresPerUnit, type SpatialContext } from '../geo/SpatialContext';
+import { withoutBaseCode } from '../convert/baseCode';
+import { isGeographicEpsg } from '../convert/epsg';
+import { mostlyDegrees } from '../io/possibleDegrees';
 import { declaredLocalFrameName } from '../export/lonLatMapper';
 import { runGroundIsProducer } from '../terrain/ground/terrainExecution';
 import { analysedBasisOf, readScansOf, withUpAxis, areaBasisLine, clipBasisText, areaIncompleteText, WITHHELD_RECOVERY_STATUS, type AnalysedArea, type AnalysedBasis } from '../terrain/export/analysedBasis';
@@ -131,14 +134,13 @@ import { chunkFailureText, classifyLoadError, OFFLINE_CHUNK_MESSAGE } from './st
  * re-plan nothing.
  */
 /**
- * Why the gather read nothing when scans are open but none is both shown and
- * unlocked (the gather skips hidden and locked layers); null otherwise. An
- * open stream is not in the layer list, so it says nothing then. The Analyse
- * home's Terrain row states it too (`AnalysisStatusInput.noShownScanReason`).
+ * Why the gather read nothing when loaded scans are open but none is both shown
+ * and unlocked; null otherwise. The gather reads a stream only when it is open
+ * alone.
  */
-export function noShownScanReason(viewer: Pick<Viewer, 'clouds' | 'hasStreamingCloud' | 'isCloudVisible' | 'isCloudLocked'>): string | null {
+export function noShownScanReason(viewer: Pick<Viewer, 'clouds' | 'isCloudVisible' | 'isCloudLocked'>): string | null {
   const ids = viewer.clouds();
-  if (ids.length === 0 || viewer.hasStreamingCloud) return null;
+  if (ids.length === 0) return null;
   if (ids.some((id) => viewer.isCloudVisible(id) && !viewer.isCloudLocked(id))) return null;
   if (ids.length > 1) {
     return 'Every open scan is hidden or locked out of picking. Show and unlock one in Data, then run terrain analysis.';
@@ -169,7 +171,7 @@ export function terrainBlockReason(
   const shownClouds = shown.map((id) => viewer.getCloud(id)).filter((c): c is PointCloud => c !== undefined);
   const identity = layerIdentityRefusal(crs, shownClouds, 'run terrain analysis again');
   if (identity) return identity;
-  if (shown.length > 1 && !viewer.hasStreamingCloud && !shown.some((id) => viewer.gatherReads(id))) {
+  if (shown.length > 1 && !shown.some((id) => viewer.gatherReads(id))) {
     return unprovenFrameReasonFor(shown.map((id) => viewer.cloudCompatibility?.(id)));
   }
   return terrainRunCrsRefusal(viewer, active, crs);
@@ -295,7 +297,14 @@ export function deriveCoreParams(
       && Number.isFinite(minY) && Number.isFinite(maxY)
       ? originY + (minY + maxY) / 2
       : null;
-  const crsName = ctx.kind === 'projected' || ctx.kind === 'geographic' ? ctx.crsName : null;
+  // A geographic code in a projected record can be the base of its projection:
+  // the products of a grid in metres then carry the name and no code.
+  const inQuestion = ctx.kind === 'projected' && ctx.epsg != null && isGeographicEpsg(ctx.epsg) ? crsService.current() : null;
+  const system = inQuestion && withoutBaseCode(inQuestion, () => {
+    const north = getWorldOriginY?.() ?? 0;
+    return mostlyDegrees(n, (i, out) => { out[1] = north + positions[i * 3 + 1]; });
+  });
+  const crsName = ctx.kind === 'projected' || ctx.kind === 'geographic' ? system?.name ?? ctx.crsName : null;
   // Stride honesty: the gather caps huge clouds (≤ 300 k points), so per-cell
   // densities — and the USGS QL graded from them — must be scaled back up by
   // scan-points-per-analysed-point or a stride-50 gather reads 50× too sparse.
@@ -311,7 +320,7 @@ export function deriveCoreParams(
     localFrameName: crsName == null ? declaredLocalFrameName(crsService.current()) : null,
     // Numeric codes travel beside the label so no export ever recovers a code
     // from display prose again.
-    horizontalEpsg: ctx.epsg ?? null,
+    horizontalEpsg: (system ?? ctx).epsg ?? null,
     verticalEpsg: ctx.verticalEpsg ?? null,
     isGeographic,
     latitudeDeg,

@@ -386,7 +386,10 @@ export function buildScanReport(
   colorMode?: ColorMode,
 ): ScanReportData {
   const aabb = adapter.localBoundsAabb();
-  const rows: ScanReportRow[] = [...baseReportRows(adapter, aabb), ...extraRows];
+  const beside = adapter.alsoShown?.() ?? null;
+  const rows: ScanReportRow[] = [
+    ...(beside ? [{ label: 'Also shown', value: beside }] : []), ...baseReportRows(adapter, aabb), ...extraRows,
+  ];
   const colourNote =
     colorMode !== undefined ? (adapter.colorProvenanceNote?.(colorMode) ?? null) : null;
   if (colourNote) {

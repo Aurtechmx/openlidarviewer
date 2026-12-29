@@ -52,7 +52,9 @@ export interface LossReportFile {
     readonly format: string;
     readonly compression: LasCompression;
     readonly crsMode: string;
+    /** The code the source coordinates were read in; null when the file has none, or was not read. */
     readonly sourceEpsg: number | null;
+    /** The code of the request; null when the source system is kept. */
     readonly targetEpsg: number | null;
     readonly axisHandling: string;
     readonly asciiDecimals: number | null;
@@ -88,7 +90,7 @@ export const LOSS_COUNT_NOTE = 'Counts are per field. One point can be counted i
 
 export interface LossReportInput {
   readonly report: ConvertReport;
-  readonly options: Pick<ConvertOptions, 'format' | 'crsMode' | 'sourceEpsg' | 'targetEpsg' | 'axisHandling' | 'asciiPrecision' | 'omitClassification' | 'lossPolicy' | ApprovalFlag>;
+  readonly options: Pick<ConvertOptions, 'format' | 'crsMode' | 'targetEpsg' | 'axisHandling' | 'asciiPrecision' | 'omitClassification' | 'lossPolicy' | ApprovalFlag>;
   readonly compression: LasCompression;
   readonly sha256: string | null;
   /** Which points of the source the request covers, in words. */
@@ -105,6 +107,7 @@ function sourceName(name: string): string {
 
 export function lossReportFile(input: LossReportInput): LossReportFile {
   const { report, options, file } = input;
+  const crsMode = options.crsMode ?? 'keep';
   const las = options.format === 'las' || options.format === 'las14';
   const approvals = Object.fromEntries(FLAGS.map((f) => [f, options[f] === true])) as Record<ApprovalFlag, boolean>;
   const error = report.log.findLast((l) => l.level === 'error')?.message ?? null;
@@ -119,9 +122,9 @@ export function lossReportFile(input: LossReportInput): LossReportFile {
     target: {
       format: CONVERT_FORMATS[options.format].label,
       compression: las ? input.compression : 'none',
-      crsMode: options.crsMode ?? 'keep',
-      sourceEpsg: options.sourceEpsg ?? null,
-      targetEpsg: options.targetEpsg ?? null,
+      crsMode,
+      sourceEpsg: report.sourceEpsg ?? null,
+      targetEpsg: crsMode === 'keep' ? null : options.targetEpsg ?? null,
       axisHandling: options.axisHandling ?? 'preserve',
       asciiDecimals: las ? null : options.asciiPrecision ?? 3,
       classification: options.omitClassification === true ? 'left out' : 'as held',

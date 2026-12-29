@@ -423,7 +423,8 @@ describe('profile returns CSV: what a live source can do to a row', () => {
       { ...MIXED_SOURCES[0]!, intensityNote: 'intensity: normalised' }, MIXED_SOURCES[1]!,
     ]));
     const { header, body } = rowsOf(csv);
-    expect(col(header, body, 'intensity')).toEqual(['', '', '']);
+    // Every value is a display value, so there is no empty intensity column.
+    expect(header).not.toContain('intensity');
     expect(col(header, body, 'intensity_display')).toEqual(['0', '7', '']);
     expect(receipt.sources[0]!.intensityNote).toBe('intensity: normalised');
   });

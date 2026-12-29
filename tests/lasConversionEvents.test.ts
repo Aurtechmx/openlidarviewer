@@ -250,6 +250,11 @@ describe('what the panels list', () => {
     expect(warningSummary(entries)).toBe('4 warnings');
     const up = convertCloud(await decode(buildLas({ version: '1.2', pdrf: 3, points: [{ cls: 8 }, { cls: 19 }] })), { format: 'las14' });
     expect(warningSummary(notableEntries(up.report))).toBe('1 warning and 1 translation');
+    // A refusal is an error, not something the conversion translated.
+    const refused = convertCloud(await decode(buildLas({ version: '1.2', pdrf: 3, points: [{ cls: 8 }] })), { format: 'xyz', crsMode: 'reproject', targetEpsg: 4326 });
+    expect(refused.file).toBeNull();
+    expect(warningSummary(notableEntries(refused.report))).toBe('1 error');
+    expect(warningSummary([{ level: 'warn', message: 'a' }, { level: 'error', message: 'b' }, { level: 'info', message: 'c' }])).toBe('1 error, 1 warning and 1 translation');
   });
 });
 

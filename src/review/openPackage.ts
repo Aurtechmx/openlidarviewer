@@ -12,10 +12,7 @@
  */
 import { readZipDirectory, readZipEntry, zipEntryBlob, ZipReadError, type ZipDirEntry } from '../io/zipRead';
 import { sha256OfBytes } from '../io/heavy/sha256OfBytes';
-import { parseReviewManifest, REVIEW_MANIFEST_PATH, type ReviewArtifact, type ReviewManifest } from './packageManifest';
-
-/** Largest manifest read. */
-const MANIFEST_MAX_BYTES = 4 * 1024 * 1024;
+import { parseReviewManifest, REVIEW_MANIFEST_MAX_BYTES, REVIEW_MANIFEST_PATH, type ReviewArtifact, type ReviewManifest } from './packageManifest';
 
 export class ReviewPackageError extends Error {
   readonly problems: readonly string[];
@@ -49,7 +46,7 @@ export async function openReviewPackage(file: Blob, fileName = 'review.olvreview
   }
   const manifestEntry = dir.find((e) => e.name === REVIEW_MANIFEST_PATH);
   if (!manifestEntry) throw new ReviewPackageError('This ZIP is not an OLV review package: it has no review.json.');
-  if (manifestEntry.size > MANIFEST_MAX_BYTES) throw new ReviewPackageError('The package manifest is too large.');
+  if (manifestEntry.size > REVIEW_MANIFEST_MAX_BYTES) throw new ReviewPackageError('The package manifest is too large.');
   let raw: unknown;
   try {
     raw = JSON.parse(new TextDecoder().decode(await readZipEntry(file, manifestEntry)));

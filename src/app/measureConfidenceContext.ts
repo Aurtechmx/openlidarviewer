@@ -7,6 +7,18 @@
 import { verticalReferenceFromDatum } from '../geo/height';
 import type { MeasureSceneContext } from '../render/measure/measureConfidence';
 
+/**
+ * Whether heights are read in the horizontal unit, as verticalMetresPerUnit's
+ * 'horizontal-when-known' policy does: no vertical unit declared, a known
+ * horizontal unit, and a frame that is not geographic. With an unreadable
+ * declared unit the heights are withheld.
+ */
+export function heightsBorrowUnit(
+  spatial: { readonly verticalUnitToMetres?: number; readonly verticalScaleState?: 'valid' | 'absent' | 'invalid'; readonly linearUnitKnown: boolean; readonly isGeographic: boolean },
+): boolean {
+  return spatial.verticalUnitToMetres === undefined && spatial.verticalScaleState !== 'invalid' && spatial.linearUnitKnown && !spatial.isGeographic;
+}
+
 export function buildMeasureConfidenceContext(
   viewer: {
     /** The measure controller; datumResolved = the shared datum held. */
@@ -49,10 +61,6 @@ export function buildMeasureConfidenceContext(
     // only when the file declares a valid vertical unit.
     unitVerified: viewer.measure.crsKnown !== false ||
       (!!viewer.measure.geographicCrs && spatial != null && spatial.verticalUnitToMetres !== undefined && spatial.verticalScaleKnown !== false),
-    // Heights borrow the horizontal unit exactly when verticalMetresPerUnit's
-    // 'horizontal-when-known' policy does: no vertical unit declared, a known
-    // horizontal unit, and a projected (not geographic) frame.
-    // An unreadable declared unit is not borrowed: its heights are withheld.
-    verticalUnitBorrowed: spatial != null && spatial.verticalUnitToMetres === undefined && spatial.verticalScaleState !== 'invalid' && spatial.linearUnitKnown && !spatial.isGeographic,
+    verticalUnitBorrowed: spatial != null && heightsBorrowUnit(spatial),
   };
 }

@@ -10,7 +10,7 @@
  * height, so no colour-mode click is needed.
  */
 import { test, expect, type Page } from '@playwright/test';
-import { dropHillsPly } from './helpers';
+import { closeProjectCard, dropHillsPly } from './helpers';
 
 async function openLegend(page: Page) {
   await page.goto('/');
@@ -86,6 +86,7 @@ test.describe('elevation legend on a phone', () => {
 
   test('the card opens collapsed, and expanded it fits the screen and the ramp spans it', async ({ page }) => {
     const legend = await openLegend(page);
+    await closeProjectCard(page);
     // On a phone the legend opens as its one-line range so it does not cover
     // the scan; the expand button shows the ramp.
     const toggle = legend.locator('.olv-colorbar-toggle');

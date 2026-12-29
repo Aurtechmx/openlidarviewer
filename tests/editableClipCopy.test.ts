@@ -17,14 +17,16 @@ import { bindSource, sourceAddressOf, sourceCreditsOf, type SourceCredit } from 
 import type { PointCloud } from '../src/model/PointCloud';
 import type { ClipBox } from '../src/render/clip/clipBox';
 import type { ConfirmOptions } from '../src/ui/Modal';
-import { crsFromEpsg } from '../src/io/crs';
+import { crsFromEpsg, crsFromGeoTiff } from '../src/io/crs';
 import {
   EDITABLE_COPY_CEILING_BYTES, buildEditableCopy, editableCopyBytes, editableCopyLimit, editableCopyName, openEditableCopy, planEditableCopy,
   type CopyDevice, type EditableCopyDeps,
 } from '../src/app/editableClipCopy';
 import { adoptMemoryCopy, markMemoryCopySaved, memoryCopyOf, unsavedCopyField } from '../src/app/memoryCopies';
+import { sceneIsWhole } from '../src/app/sceneWhole';
 import { rawChunkDecoder } from './fixtures/copc/stockpileCopc';
 import { OFFSET, SCALE, SCENE_NAME, SCENE_POINTS, openScene, sceneAttributes, sceneBox, sceneCopc, sceneRecords } from './fixtures/copc/editableCopyScene';
+import { geoKeyPayload } from './helpers/crsTestKit';
 
 const CREDIT: SourceCredit = {
   requiredCredit: 'Test survey data.', provider: 'Test provider', survey: 'Test survey', tile: null, period: '2024',
@@ -235,6 +237,17 @@ describe('the file of an editable copy', () => {
     const out = await buildEditableCopy(viewerOf(), CLIP(), null, 1e6, never, () => { throw new Error('read'); });
     expect(out).toEqual({ refusal: 'An editable copy is a LAS 1.4 file, which needs the coordinate system of the scan, and this scan has none. Set it under Coordinate system and try again.' });
   });
+
+  it.each([
+    ['with a unit of metres', [[1024, 1], [2048, 4269], [3076, 9001]]],
+    ['with no unit', [[1024, 1], [2048, 4269], [3072, 32767]]],
+    ['repeated in the projected key', [[1024, 1], [3072, 4269]]],
+  ] as const)('refuses a scan in metres whose only code is the base of its projection, %s', async (_what, keys) => {
+    const crs = crsFromGeoTiff(geoKeyPayload(keys), null, null);
+    expect(crs.epsg).toBe(4269);
+    const out = await buildEditableCopy(viewerOf(), CLIP(), crs, 1e6, never, () => { throw new Error('read'); });
+    expect(out).toEqual({ refusal: 'An editable copy is a LAS 1.4 file, which needs the coordinate system of the scan, and this scan has none. Set it under Coordinate system and try again.' });
+  });
 });
 
 describe('opening an editable copy', () => {
@@ -291,6 +304,17 @@ describe('opening an editable copy', () => {
     s.toasts[0]!.action!.onClick();
     expect(s.saved.map((f) => f.name)).toEqual(['survey-clip.las']);
     expect(memoryCopyOf(copy)).toEqual({ of: SCENE_NAME, saved: true, exported: false });
+  });
+
+  it('leaves the scene as it is while it reads the points, and says so until the copy opens', async () => {
+    const whole: Array<[string, boolean]> = [];
+    const s = shell();
+    await openEditableCopy({
+      ...s.deps,
+      status: { ...s.deps.status, setProgress: (t) => { if (t !== null) whole.push(['read', sceneIsWhole()]); s.deps.status.setProgress(t); } },
+      openFile: async (file) => { whole.push(['open', sceneIsWhole()]); await s.deps.openFile(file); },
+    });
+    expect([...new Set(whole.map(String))]).toEqual(['read,true', 'open,false']);
   });
 
   it('gives the copy the credit of the scan it came from, and not its address', async () => {

@@ -15,8 +15,9 @@
  * the archive's directory before anything else is read; sizes and digests
  * are checked per file when each is read.
  */
-import type { RemoteIdentity } from '../io/remoteSourceIdentity';
-import { canonicalSource, canonicalSourceIsPartial } from '../model/sourceCredit';
+import { remoteIdentity, type RemoteIdentity } from '../io/remoteSourceIdentity';
+import { canonicalSource, canonicalSourceIsPartial, isWebAddress } from '../model/sourceCredit';
+import { MAX_REMOTE_COPC_URL_LENGTH } from '../io/range/RangeSource';
 import { displayEntryName, unsafeEntryName } from '../export/safeText';
 import type { ZipDirEntry } from '../io/zipRead';
 import { schemaProblem, type ClosedSchema } from '../process/closedSchema';
@@ -40,6 +41,16 @@ export type ReviewArtifactType = (typeof ARTIFACT_TYPES_V2)[number];
 export const ANALYSIS_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const ANALYSIS_RECORD_MAX_BYTES = 1024 * 1024;
 const ANALYSIS_RECORDS_MAX = 500;
+const FINDING_ID_MAX = 100;
+export const REVIEW_MANIFEST_MAX_BYTES = 4 * 1024 * 1024;
+
+/** Check the author's choices before reading any scan, leaving all IDs intact. */
+export function reviewSelectionProblem(findings: readonly { readonly id: string; readonly title: string }[], recordCount: number): string | null {
+  const long = findings.find((f) => f.id.length > FINDING_ID_MAX);
+  if (long) return `“${long.title.slice(0, 80)}” has an ID longer than ${FINDING_ID_MAX} characters. Untick this finding or save the session instead.`;
+  if (recordCount > ANALYSIS_RECORDS_MAX) return `You selected ${recordCount} analysis records. Select at most ${ANALYSIS_RECORDS_MAX}, including checkpoint and zone summaries.`;
+  return null;
+}
 
 export interface ReviewArtifact {
   /** Path inside the archive. */
@@ -63,6 +74,7 @@ export interface ReviewSource {
   /** Identity of a remote stream, when the source was opened from a URL. */
   readonly remote?: RemoteIdentity;
   readonly pointCount?: number;
+  /** The EPSG code the file declares. A system set in the app is in the session and the report. */
   readonly crs?: string;
   /** Path of the scan inside the archive, when the author included it. */
   readonly path?: string;
@@ -165,9 +177,10 @@ export type ManifestResult = { readonly ok: true; readonly manifest: ReviewManif
 const SHA256 = /^[0-9a-f]{64}$/;
 const PROJECT_KEYS = 20;
 const TEXT_MAX = 2000;
+/** Longest address kept of a remote scan. A URL can be opened up to its own limit, and the kept form writes one character as up to nine (`%E6%B8%AC`). */
+const REMOTE_ADDRESS_MAX = 9 * MAX_REMOTE_COPC_URL_LENGTH;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const NOTE_MAX = 4000;
 
 function parseMeasurement(m: unknown): ReviewMeasurement | null {
   if (!isObj(m) || typeof m.label !== 'string' || m.label.length > 300 || typeof m.unit !== 'string' || m.unit.length > 40) return null;
@@ -179,6 +192,12 @@ function parseMeasurement(m: unknown): ReviewMeasurement | null {
 }
 /** Most UTF-16 units in the title of a finding or of a view. */
 export const REVIEW_TITLE_MAX = 300;
+/** The most characters the package dialog takes for a title. */
+export const REVIEW_TITLE_FIELD_MAX = 200;
+/** Most UTF-16 units in the note of a finding. */
+export const REVIEW_NOTE_MAX = 4000;
+/** Most UTF-16 units in the display name of a packaged file. */
+export const REVIEW_NAME_MAX = 200;
 
 const str = (v: unknown, max = TEXT_MAX): v is string => typeof v === 'string' && v.length <= max;
 const strArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => str(x));
@@ -192,10 +211,17 @@ const ANALYSIS_ENTRY: ClosedSchema = {
     version: { type: 'number', integer: true, min: 1 },
     sourceId: { type: 'text', max: 100 },
     viewId: { type: 'text', max: 100 },
-    findingId: { type: 'text', max: 100 },
+    findingId: { type: 'text', max: FINDING_ID_MAX },
     path: { type: 'text', max: 500 },
   },
 };
+
+/** The record of a remote scan, or what is not valid in it. The fingerprint is absent when the scan has none, as with a 3D Tiles tileset. */
+function parseRemote(r: unknown): RemoteIdentity | string {
+  if (!isObj(r) || !str(r.address, REMOTE_ADDRESS_MAX) || !isWebAddress(r.address)) return 'web address';
+  if (r.headFingerprint !== undefined && (!str(r.headFingerprint) || r.headFingerprint === '')) return 'fingerprint';
+  return remoteIdentity(canonicalSource(r.address), r.headFingerprint, str(r.etag) ? r.etag : null, r.addressPartial === true || canonicalSourceIsPartial(r.address))!;
+}
 
 /** The analysis entries of a version 2 manifest, each checked against the artifacts, scans, views and findings it names. */
 function parseAnalysisEntries(
@@ -253,7 +279,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
   if (raw.version < 1) return { ok: false, problems: ['The package format version is not valid.'] };
   const artifactTypes: readonly string[] = raw.version === REVIEW_PACKAGE_BASE_VERSION ? ARTIFACT_TYPES_V1 : ARTIFACT_TYPES_V2;
 
-  if (!str(raw.title, 300)) fail('The package title is missing.');
+  if (!str(raw.title, 300)) fail('The package title is missing or longer than 300 characters.');
   if (!str(raw.createdAt, 40) || Number.isNaN(Date.parse(raw.createdAt))) fail('The creation time is missing or not a date.');
   const gen = raw.generator;
   if (!isObj(gen) || !str(gen.app, 100) || !str(gen.version, 40) || !str(gen.commit, 64)) fail('The generator record is missing.');
@@ -293,14 +319,14 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
     // file fails on its own.
     if (!member) fail(`"${a.path}" is listed but missing from the package.`);
     else if (a.type === 'source' && member.method !== 0) fail(`The scan "${a.path}" must be stored uncompressed in the package.`);
-    if (a.name !== undefined && !str(a.name, 200)) fail(`"${a.path}" has an invalid display name.`);
+    if (a.name !== undefined && !str(a.name, REVIEW_NAME_MAX)) fail(`"${a.path}" has an invalid display name.`);
     artifacts.push({
       path: a.path,
       type: a.type as ReviewArtifactType,
       mediaType: a.mediaType,
       bytes: a.bytes,
       sha256: a.sha256,
-      ...(str(a.name, 200) ? { name: a.name } : {}),
+      ...(str(a.name, REVIEW_NAME_MAX) ? { name: a.name } : {}),
     });
   }
   for (const name of members.keys()) {
@@ -333,16 +359,15 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
     sourceIds.add(s.id);
     if (s.sha256 !== null && !SHA256.test(s.sha256)) fail(`Source "${s.name}" has no valid SHA-256.`);
     if (s.sha256 === null && !str(s.sha256Note)) fail(`Source "${s.name}" has no SHA-256 and no reason for it.`);
-    if (s.path !== undefined) needs(s.path, 'source', `Source "${s.name}"`);
-    const remote: RemoteIdentity | undefined = isObj(s.remote) && str(s.remote.address) && str(s.remote.headFingerprint)
-      ? { address: canonicalSource(s.remote.address), ...(s.remote.addressPartial === true || canonicalSourceIsPartial(s.remote.address) ? { addressPartial: true as const } : {}), headFingerprint: s.remote.headFingerprint, ...(str(s.remote.etag) && s.remote.etag !== '' ? { etag: s.remote.etag } : {}) }
-      : undefined;
+    if (s.path !== undefined && needs(s.path, 'source', `Source "${s.name}"`) && s.sha256 === null) fail(`The included scan "${s.path}" has no whole-file SHA-256.`);
+    const remote = s.remote === undefined ? undefined : parseRemote(s.remote);
+    if (typeof remote === 'string') fail(`Source "${s.name}" has no valid ${remote}.`);
     sources.push({
       id: s.id,
       name: s.name,
       sha256: s.sha256,
       ...(str(s.sha256Note) ? { sha256Note: s.sha256Note } : {}),
-      ...(remote ? { remote } : {}),
+      ...(typeof remote === 'object' ? { remote } : {}),
       ...(typeof s.pointCount === 'number' && Number.isFinite(s.pointCount) ? { pointCount: s.pointCount } : {}),
       ...(str(s.crs, 200) ? { crs: s.crs } : {}),
       ...(str(s.path, 500) ? { path: s.path } : {}),
@@ -378,7 +403,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
   const findingIds = new Set<string>();
   if (!Array.isArray(raw.findings)) fail('The finding list is missing.');
   else for (const f of raw.findings) {
-    if (!isObj(f) || !str(f.id, 100) || !str(f.title, REVIEW_TITLE_MAX)) {
+    if (!isObj(f) || !str(f.id, FINDING_ID_MAX) || !str(f.title, REVIEW_TITLE_MAX)) {
       fail('A finding record is incomplete.');
       continue;
     }
@@ -390,7 +415,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
     const attachments = f.attachments === undefined ? [] : f.attachments;
     if (!strArr(attachments)) fail(`Finding "${f.title}" has an invalid attachment list.`);
     else for (const a of attachments) needs(a, 'attachment', `Attachment "${a}" of finding "${f.title}"`);
-    if (f.note !== undefined && !str(f.note, NOTE_MAX)) fail(`Finding "${f.title}" has an invalid note.`);
+    if (f.note !== undefined && !str(f.note, REVIEW_NOTE_MAX)) fail(`Finding "${f.title}" has an invalid note.`);
     const leftOut = f.attachmentsLeftOut;
     const leftOutOk = Array.isArray(leftOut) && leftOut.length <= 20 && leftOut.every((n) => str(n, 300));
     if (leftOut !== undefined && !leftOutOk) fail(`Finding "${f.title}" has an invalid list of attachments left out.`);
@@ -399,7 +424,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
     findings.push({
       id: f.id,
       title: f.title,
-      ...(str(f.note, NOTE_MAX) ? { note: f.note } : {}),
+      ...(str(f.note, REVIEW_NOTE_MAX) ? { note: f.note } : {}),
       ...(measurement ? { measurement } : {}),
       ...(str(f.sourceId, 100) ? { sourceId: f.sourceId } : {}),
       ...(str(f.viewId, 100) ? { viewId: f.viewId } : {}),

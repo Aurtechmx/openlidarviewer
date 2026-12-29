@@ -188,6 +188,8 @@ export interface StreamingReportCloud {
   readonly dracoPositionStep?: () => DracoPositionStep | undefined;
   /** The step of the source's own 32-bit float coordinates, when it stores them so. */
   readonly sourceFloat32?: SourceFloat32Step;
+  /** What the open worked around in the file, as `metadata.loadWarnings` of a loaded scan. */
+  readonly loadWarnings?: readonly string[];
 }
 
 /**
@@ -298,6 +300,7 @@ export function runStreamingModules(cloud: StreamingReportCloud, ctx: SpatialCon
   // the static Scan Report uses, so the same file is never described two ways
   // depending on how it was opened.
   rows.push(...streamingProvenanceRows(cloud.metadata));
+  for (const value of cloud.loadWarnings ?? []) rows.push({ label: 'Load Warning', value, status: 'warn' });
 
   return rows;
 }

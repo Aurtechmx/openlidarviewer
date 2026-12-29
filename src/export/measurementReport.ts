@@ -149,6 +149,8 @@ export interface FindingsFrame {
    * figure below it is withheld with the reason; absent: none is.
    */
   readonly positionSteps?: (m: Measurement) => AxisSteps | null;
+  /** Why the scans a volume or a profile was drawn on gave it no cut and fill or no chart; a caveat of its finding. */
+  readonly unreadOf?: (m: Measurement) => string | undefined;
 }
 
 /** A metre unit label, renamed to source units when the scale is unconfirmed. */
@@ -326,7 +328,8 @@ export function measurementsToFindings(
       }
       return;
     }
-    push(unresolved ? { label, value, unit, caveats: [unresolved] } : { label, value, unit });
+    const caveats = [unresolved, frame.unreadOf?.(m)].filter((c): c is string => !!c);
+    push(caveats.length > 0 ? { label, value, unit, caveats } : { label, value, unit });
   });
   return findings;
 }
@@ -386,6 +389,8 @@ export function integrityReportFile(
   verticalScaleInvalid: boolean = false,
   /** The step each measurement's positions are held at; see {@link FindingsFrame}. */
   positionSteps?: (m: Measurement) => AxisSteps | null,
+  /** Why a volume or a profile was not read; see {@link FindingsFrame}. */
+  unreadOf?: (m: Measurement) => string | undefined,
 ): IntegrityReportFile {
   const gate = exportGate(claimId);
   // A product the register disables entirely never leaves — not even as an
@@ -402,7 +407,7 @@ export function integrityReportFile(
     software,
     notes: reportNotes(unitsVerified, crsName, geographic, verticalRefused, verticalScaleInvalid),
     digests,
-  }, verticalToMetres, undefined, { geographic, unitsVerified, verticalRefused, verticalScaleInvalid, positionSteps });
+  }, verticalToMetres, undefined, { geographic, unitsVerified, verticalRefused, verticalScaleInvalid, positionSteps, unreadOf });
   return {
     filename: `${datasetId}-report.json`,
     text: JSON.stringify(manifest, null, 2),

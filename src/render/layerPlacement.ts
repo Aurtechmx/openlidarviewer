@@ -13,6 +13,8 @@
  * they compose with.
  */
 import type { LayerSpatialTransform } from '../geo/ProjectSpatialFrame';
+import { resolveSceneOrigin } from '../io/coordinateBridge';
+import type { LayerCompatibility } from '../model/layerCompatibility';
 
 type Vec3 = readonly [number, number, number];
 export interface Aabb {
@@ -87,6 +89,41 @@ export function accumulatorOffset(
   t: LayerSpatialTransform | null | undefined,
 ): Vec3 {
   return isIdentityPlacement(t) ? ZERO : t!.sourceToProject;
+}
+
+/** A layer as the scene's origin reads it. */
+export interface DrawnLayerEntry {
+  readonly cloud: { readonly sourceOrigin?: Vec3 | null };
+  readonly placement?: LayerSpatialTransform | null;
+  readonly compatibility?: LayerCompatibility;
+}
+
+/**
+ * The origin a layer is drawn, picked and sampled from: its file origin less
+ * its placement. A scene point of the layer plus this is its file coordinate.
+ * Loaders floor file origins and the project origin is floored too, so the
+ * subtraction is exact and layers in one frame give equal values.
+ */
+export function drawnOriginOf({ cloud, placement }: DrawnLayerEntry): [number, number, number] | null {
+  const o = cloud.sourceOrigin;
+  const d = accumulatorOffset(placement);
+  return o ? [o[0] - d[0], o[1] - d[1], o[2] - d[2]] : null;
+}
+
+/**
+ * The one origin every layer is drawn from, or null when they share none.
+ *
+ * Layers read from one file origin share it as they are. Layers read from
+ * different ones share an origin only when each is `verified`, the verdict
+ * that places a layer on x, y and z. A layer placed in x and y alone keeps its
+ * own height origin, and equal ones do not make a shared height reference. A
+ * stream, or a layer with no verdict yet, is not in the project frame.
+ */
+export function sharedDrawnOrigin(layers: readonly DrawnLayerEntry[]): [number, number, number] | null {
+  const oneFileOrigin = resolveSceneOrigin(layers.map((l) => l.cloud.sourceOrigin)) !== null;
+  return oneFileOrigin || layers.every((l) => l.compatibility === 'verified')
+    ? resolveSceneOrigin(layers.map(drawnOriginOf))
+    : null;
 }
 
 /**

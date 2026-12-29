@@ -15,7 +15,7 @@ import { parseSession, sessionReopenProblem } from '../io/session';
 import type { AttachmentRef } from '../model/annotationAttachments';
 import type { RemoteIdentity } from '../io/remoteSourceIdentity';
 import { dropTerrainFindings, type PackageFile, type PackageScan, type ReviewPackageInput } from './buildPackage';
-import { REVIEW_TITLE_MAX, type ReviewAnalysisEntry, type ReviewComparison, type ReviewManifest, type ReviewMeasurement, type ReviewView } from './packageManifest';
+import { REVIEW_NAME_MAX, REVIEW_NOTE_MAX, REVIEW_TITLE_MAX, type ReviewAnalysisEntry, type ReviewComparison, type ReviewManifest, type ReviewMeasurement, type ReviewView } from './packageManifest';
 import { findingSourceId } from './findingSource';
 import { planAttachmentFiles, attachmentSlug } from './packageAttachments';
 import { planPackageViews, shortened, type FindingViewChoice } from './packageViews';
@@ -32,7 +32,7 @@ export interface ReplayInputs {
 }
 
 export interface AssembleSource {
-  /** The scan's stable layer id; annotations name their scan by it. */
+  /** The scan's stable layer id, or the record id of a large LAS or LAZ streamed from disk; annotations name their scan by it. */
   readonly id: string;
   readonly name: string;
   readonly sha256: string | null;
@@ -130,6 +130,10 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
     if (ann.title.length > REVIEW_TITLE_MAX) {
       throw new Error(`The finding “${shortened(ann.title, FINDING_NAMED_CHARS + 1)}” has a title of ${ann.title.length} characters, and a review package holds at most ${REVIEW_TITLE_MAX}. Shorten the title, or untick the finding.`);
     }
+    const noteChars = ann.note?.length ?? 0;
+    if (noteChars > REVIEW_NOTE_MAX) {
+      throw new Error(`The finding “${shortened(ann.title, FINDING_NAMED_CHARS + 1)}” has a note of ${noteChars.toLocaleString('en-US')} characters, and a review package holds at most ${REVIEW_NOTE_MAX.toLocaleString('en-US')}. Shorten the note, or untick the finding.`);
+    }
     return ann;
   });
 
@@ -187,7 +191,7 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
   const files: PackageFile[] = [
     { path: PACKAGED_SESSION_PATH, type: 'session', mediaType: 'application/json', bytes: new TextEncoder().encode(sessionText) },
   ];
-  if (a.report) files.push({ path: `report/${attachmentSlug(a.report.name.replace(/\.pdf$/i, ''))}.pdf`, type: 'report', mediaType: 'application/pdf', bytes: a.report.bytes, name: a.report.name });
+  if (a.report) files.push({ path: `report/${attachmentSlug(a.report.name.replace(/\.pdf$/i, ''))}.pdf`, type: 'report', mediaType: 'application/pdf', bytes: a.report.bytes, name: shortened(a.report.name, REVIEW_NAME_MAX) });
   const views: ReviewView[] = [...planned.views];
   if (a.overview) {
     files.push({ path: OVERVIEW_PATH, type: 'thumbnail', mediaType: 'image/jpeg', bytes: a.overview });
@@ -215,7 +219,7 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
     const stem = `image/${attachmentSlug(il.name.replace(/\.tiff?$/i, ''))}`;
     let path = `${stem}.tif`;
     for (let n = 2; imageLayers.some((x) => x.path === path); n++) path = `${stem}-${n}.tif`;
-    files.push({ path, type: 'image', mediaType: 'image/tiff', bytes: il.bytes, name: il.name });
+    files.push({ path, type: 'image', mediaType: 'image/tiff', bytes: il.bytes, name: shortened(il.name, REVIEW_NAME_MAX) });
     imageLayers.push({ path, name: il.name, opacity: Math.min(1, Math.max(0, il.opacity)) });
   }
 
@@ -251,8 +255,11 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
   }));
   if (a.includeScans) {
     for (const s of a.sources) {
-      if (!s.file) notes.push(`${s.name} is not included: it was not opened from a local file${s.remote ? `, so the package refers to its address${s.remote.addressPartial ? ' without the query string or sign-in' : ''}` : ''}.`);
-      else if (!s.sha256) notes.push(`${s.name} is not included: it has no whole-file SHA-256 (${s.sha256Note ?? 'not computed'}).`);
+      if (!s.file) {
+        const address = s.remote ? `, so the package refers to its address${s.remote.addressPartial ? ' without the query string or sign-in' : ''}` : '';
+        const unconfirmed = s.remote && !s.remote.headFingerprint ? ' Nothing in the package can confirm that a scan opened from that address is the same data.' : '';
+        notes.push(`${s.name} is not included: it was not opened from a local file${address}.${unconfirmed}`);
+      } else if (!s.sha256) notes.push(`${s.name} is not included: it has no whole-file SHA-256 (${s.sha256Note ?? 'not computed'}).`);
       else scans.push({ sourceId: s.id, path: scanPath(s.name, taken), file: s.file, sha256: s.sha256 });
     }
   }

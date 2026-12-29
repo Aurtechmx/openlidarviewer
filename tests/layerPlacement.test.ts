@@ -15,6 +15,7 @@ import {
   mergePlacedBounds,
   placeBufferInto,
   contributorsShareOneOrigin,
+  sharedDrawnOrigin,
 } from '../src/render/layerPlacement';
 import {
   createProjectFrame,
@@ -181,5 +182,33 @@ describe('contributorsShareOneOrigin', () => {
     expect(contributorsShareOneOrigin([
       { placement: { sourceOrigin: O, sourceToProject: [0, 0, 0], projectToSource: [0, 0, 0] }, cloud: { sourceOrigin: O } },
     ])).toBe(true);
+  });
+});
+
+describe('sharedDrawnOrigin', () => {
+  const P: [number, number, number] = [516_000, 4_644_000, 70];
+  const far: [number, number, number] = [516_100, 4_644_050, 71];
+  const anchor = { cloud: { sourceOrigin: P }, placement: IDENTITY, compatibility: 'verified' as const };
+  const placed = { cloud: { sourceOrigin: far }, placement: OFFSET, compatibility: 'verified' as const };
+
+  it('is the project origin for layers placed in one frame, and for one of them alone', () => {
+    expect(sharedDrawnOrigin([anchor, placed])).toEqual(P);
+    expect(sharedDrawnOrigin([placed])).toEqual(P);
+  });
+
+  it('is the file origin of layers read from the same one, whatever their verdicts', () => {
+    expect(sharedDrawnOrigin([{ cloud: { sourceOrigin: far } }, { cloud: { sourceOrigin: [...far] }, compatibility: 'horizontal-only' }])).toEqual(far);
+  });
+
+  it('is null when a layer read from another origin is not verified, even where the numbers agree', () => {
+    for (const compatibility of ['horizontal-only', 'unknown', 'incompatible', undefined] as const) {
+      expect(sharedDrawnOrigin([anchor, { ...placed, compatibility }])).toBeNull();
+      expect(sharedDrawnOrigin([placed, { cloud: { sourceOrigin: P }, compatibility }])).toBeNull();
+    }
+  });
+
+  it('is null for no layer, and for a layer with no origin', () => {
+    expect(sharedDrawnOrigin([])).toBeNull();
+    expect(sharedDrawnOrigin([anchor, { cloud: { sourceOrigin: null }, compatibility: 'verified' }])).toBeNull();
   });
 });

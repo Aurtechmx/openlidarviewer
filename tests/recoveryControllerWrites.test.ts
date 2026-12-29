@@ -29,7 +29,7 @@ vi.mock('../src/app/recovery/recoveryJournal', async (importOriginal) => {
 });
 
 import { clearRecoveryJournal, keepLoaded, startRecovery, type RecoveryHandle } from '../src/app/recovery/recoveryController';
-import { buildEntry, DEBOUNCE_MS, fingerprintKey, LONGEST_WAIT_MS } from '../src/app/recovery/recoveryJournal';
+import { buildEntry, DEBOUNCE_MS, evict, fingerprintKey, LONGEST_WAIT_MS, MAX_ENTRIES, MAX_ENTRY_BYTES } from '../src/app/recovery/recoveryJournal';
 import { recoveryStatus, setRecoveryEnabled } from '../src/app/recovery/recoveryStatus';
 
 interface Deferred<T> {
@@ -279,8 +279,9 @@ describe('several open scans, a flight path and held work', () => {
     const s = fakeStore([entryFor(session(5, { ...OTHER, fileName: 'earlier.las' }))]);
     const app = await start(s.store);
     for (const [i, scan] of [undefined, OTHER].entries()) {
+      // The first scan has an item the second lacks, so both copies stay.
       await app.editAndHide();
-      app.snapshots.at(-1)!.resolve(scan ? session(i + 1, scan) : session(i + 1));
+      app.snapshots.at(-1)!.resolve(scan ? session(2 - i, scan) : session(2 - i));
       await drain();
     }
     expect([...s.entries.values()].map((e) => e.fileName).sort()).toEqual(['earlier.las', 'other.las', 'site.las']);
@@ -1253,6 +1254,41 @@ describe('work on a file whose earlier work is held is still journaled', () => {
     expect(s.live('site.las')?.measurements).toBe(2);
   });
 
+  /** A page with one saved copy of site.las restored. `reading` runs once the restore is asked for and not yet done. */
+  async function restored(reading: (app: Awaited<ReturnType<typeof start>>) => Promise<void> = async () => {}) {
+    const saved = entryFor(session(2));
+    const s = fakeStore([saved]);
+    const app = await start(s.store);
+    app.handle.onSourceLoaded();
+    app.snapshots[0].resolve(session(0));
+    await drain();
+    await app.click('Restore previous work');
+    await reading(app);
+    app.restores[0].resolve(true);
+    await drain();
+    return { saved, s, app };
+  }
+
+  it('a write that read the page before a restore leaves the restored copy stored', async () => {
+    let read: { resolve(json: string): void } | undefined;
+    const { saved, s, app } = await restored(async (page) => { await page.editAndHide(); read = page.snapshots.at(-1); });
+    read!.resolve(session(1));
+    await drain();
+    expect([s.entries.get(saved.key), s.live('site.las')?.measurements]).toEqual([saved, 1]);
+    await app.editAndHide();
+    app.snapshots.at(-1)!.resolve(session(2));
+    await drain();
+    expect([...s.entries.values()]).toEqual([s.live('site.las')]);
+  });
+
+  it('restored work that is deleted from the page leaves no copy to offer again', async () => {
+    const { s, app } = await restored();
+    await app.editAndHide();
+    app.snapshots.at(-1)!.resolve(session(0));
+    await drain();
+    expect(s.entries.size).toBe(0);
+  });
+
   it('work after a Replace snapshot is journaled, and the snapshot is kept', async () => {
     const s = fakeStore();
     const app = await start(s.store);
@@ -1550,6 +1586,24 @@ describe('when a write starts', () => {
     await drain();
     expect(app.snapshots).toHaveLength(3);
   });
+
+  it('as the page is hidden, for a session that leaves held work out, without waiting for its copy', async () => {
+    const waits = JSON.stringify({ measurements: [{ id: 'h1' }], annotations: [], views: [], projectFrame: { layers: [{ layerId: 'B', sourceName: 'b.las' }] } });
+    const s = fakeStore();
+    const put = s.store.put.bind(s.store);
+    s.store.put = () => Promise.reject(new Error('held-full'));
+    const app = await start(s.store, { heldWork: { watch: (fn) => { fn(waits); }, matchesOpen: async () => false, restore: async () => ({ placed: 0, rest: null }) } });
+    s.store.put = put;
+    const sent = s.holdPuts();
+    await app.editAndHide();
+    app.snapshots[0].resolve(session(1));
+    await drain();
+    expect(s.log).toEqual(['put b.las 1', 'put site.las 1']);
+    sent.resolve();
+    await drain();
+    expect([...s.entries.values()].map((e) => e.fileName).sort()).toEqual(['b.las', 'site.las']);
+    expect(app.messages).toEqual([]);
+  });
 });
 
 describe('work that is not kept is reported to the user', () => {
@@ -1611,6 +1665,40 @@ describe('work that is not kept is reported to the user', () => {
     }
   });
 
+  /** The session of a tileset, which has no scan summary: a tileset states no number of points. */
+  const onTileset = (measurements: number): string => JSON.stringify({ measurements: Array.from({ length: measurements }, (_, i) => ({ id: `m${i}` })) });
+  const writeOnTileset = async (app: Awaited<ReturnType<typeof start>>, measurements: number): Promise<void> => {
+    await app.editAndHide();
+    app.snapshots.at(-1)?.resolve(onTileset(measurements));
+    await drain();
+  };
+
+  it('work on a scan that cannot be recognised when it opens again, once, while there is some', async () => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    await writeOnTileset(app, 0);
+    expect([app.messages, recoveryStatus()]).toEqual([[], 'on:indexeddb']);
+    await writeOnTileset(app, 1);
+    await writeOnTileset(app, 2);
+    expect(app.messages).toEqual(['Work on this page is not being saved for recovery: this scan cannot be recognised when it opens again. Save the session to keep the work.']);
+    expect([s.log, recoveryStatus()]).toEqual([[], 'on:indexeddb:skipped-no-source']);
+    // A Replace over it does not count as kept, and work on another scan is stored.
+    const kept = app.handle.snapshotNow();
+    app.snapshots.at(-1)!.resolve(onTileset(2));
+    expect(await kept).toBe(false);
+    await twoWrites(app);
+    expect([app.messages.length, recoveryStatus(), s.live('site.las')?.measurements]).toEqual([1, 'on:indexeddb', 2]);
+  });
+
+  it('blocked storage is told for work on such a scan too', async () => {
+    const app = await start(null);
+    await writeOnTileset(app, 0);
+    expect(app.messages).toEqual([]);
+    await writeOnTileset(app, 1);
+    await writeOnTileset(app, 2);
+    expect(app.messages).toEqual(['Work on this page is not being saved for recovery: this browser does not let the page store data. Save the session to keep the work.']);
+  });
+
   it('nothing is said after the user turned recovery off', async () => {
     setRecoveryEnabled(false);
     const app = await start(fakeStore().store);
@@ -1623,6 +1711,263 @@ describe('work that is not kept is reported to the user', () => {
     const app = await start(fakeStore().store);
     await twoWrites(app);
     expect(app.messages).toEqual([]);
+  });
+});
+
+describe('work on the preview of a file that is opening', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  /** The work on the preview of big.las as a session document: the measurements `ids`. */
+  const onBig = (...ids: string[]): string => JSON.stringify({
+    measurements: ids.map((id) => ({ id })), annotations: [], views: [], projectFrame: { layers: [{ layerId: 'preview-1', sourceName: 'big.las' }] },
+  });
+  const NOT_SAVED = 'Work on this page is not being saved for recovery: ';
+
+  /** A page with a preview up, over a store that refuses what the IndexedDB store refuses. `waiting` places hold work of earlier visits. */
+  async function previewing(waiting = 0) {
+    const s = fakeStore(Array.from({ length: waiting }, (_, i) => entryFor(session(1, { ...SITE, fileName: `s${i}.las` }))));
+    const put = s.store.put.bind(s.store);
+    const at = { refuse: null as Error | null, work: null as string | null | undefined, hold: (_json: string | null): void => {} };
+    s.store.put = async (e, keep = [], leaving = false, spare) => {
+      if (at.refuse) throw at.refuse;
+      if (leaving) {
+        if (keep.filter((k) => k !== e.key).length >= MAX_ENTRIES) throw new Error('held-full');
+        return put(e);
+      }
+      const kept = evict(e, [...s.entries.values()], keep, Infinity, spare);
+      await put(e);
+      for (const k of s.entries.keys()) if (!kept.some((x) => x.key === k)) s.entries.delete(k);
+    };
+    const app = await start(s.store, {
+      heldWork: { watch: (fn) => { at.hold = fn; }, preview: () => at.work, matchesOpen: async () => false, restore: async () => ({ placed: 0, rest: null }) },
+    });
+    /** Answer the session being read: `n` measurements on the open scan, or no session for a preview alone. */
+    const answer = async (n: number | null): Promise<void> => {
+      app.snapshots.at(-1)!.resolve(n === null ? null : session(n));
+      await drain();
+    };
+    return {
+      s, at, app,
+      async write(n: number | null): Promise<void> { app.edit(); vi.advanceTimersByTime(DEBOUNCE_MS); await drain(); await answer(n); },
+      async hide(n: number | null): Promise<void> { await app.editAndHide(); await answer(n); },
+      stored: (): string[] => [...s.entries.values()].map((e) => `${e.fileName} ${e.measurements}`).filter((e) => !/^s\d/.test(e)).sort(),
+    };
+  }
+
+  it('is stored beside the work of the open scan, and alone when no other scan is open', async () => {
+    const beside = await previewing();
+    beside.at.work = onBig('a');
+    await beside.write(2);
+    expect(beside.stored()).toEqual(['big.las 1', 'site.las 2']);
+    const alone = await previewing();
+    alone.at.work = onBig('a');
+    await alone.write(null);
+    alone.at.work = onBig('a', 'b');
+    await alone.write(null);
+    expect(alone.stored()).toEqual(['big.las 2']);
+    expect([...beside.app.messages, ...alone.app.messages]).toEqual([]);
+  });
+
+  it('is not stored while the scene changes, and is after it', async () => {
+    const p = await previewing();
+    p.at.work = onBig('a');
+    p.app.setLoading(true);
+    await p.app.editAndHide();
+    expect(p.app.snapshots).toHaveLength(0);
+    expect(p.stored()).toEqual([]);
+    p.app.setLoading(false);
+    vi.advanceTimersByTime(DEBOUNCE_MS);
+    await drain();
+    p.app.snapshots[0]!.resolve(null);
+    await drain();
+    expect(p.stored()).toEqual(['big.las 1']);
+  });
+
+  it('is sent as the page is hidden, before the session is read', async () => {
+    const p = await previewing();
+    p.at.work = onBig('a');
+    await p.app.editAndHide();
+    expect(p.stored()).toEqual(['big.las 1']);
+    p.app.snapshots.at(-1)!.resolve(session(1));
+    await drain();
+    expect(p.stored()).toEqual(['big.las 1', 'site.las 1']);
+  });
+
+  it('that no place is left for is reported, and the work of the open scan is stored', async () => {
+    const p = await previewing(MAX_ENTRIES - 1);
+    await p.write(1);
+    p.at.work = onBig('a');
+    await p.write(2);
+    // Four hold earlier work and one the work of the open scan.
+    expect(p.app.messages).toEqual([`${NOT_SAVED}all 5 places are in use. Save the session to keep the work, or run Clear recovery data.`]);
+    await p.write(3);
+    expect(p.stored()).toEqual(['site.las 3']);
+    await p.hide(4);
+    expect(p.stored()).toEqual(['site.las 4']);
+    expect(p.app.messages).toHaveLength(1);
+  });
+
+  it('that is too large to store is reported, and the smaller copy before it stays', async () => {
+    const p = await previewing();
+    p.at.work = onBig('a');
+    await p.write(1);
+    p.at.work = onBig('x'.repeat(MAX_ENTRY_BYTES));
+    await p.write(2);
+    expect(p.app.messages).toEqual([`${NOT_SAVED}it is too large for the storage of this browser. Save the session to keep the work.`]);
+    expect(p.stored()).toEqual(['big.las 1', 'site.las 2']);
+  });
+
+  it('beside it, refused work of a closed file is reported: Save session needs that file open while the preview is up', async () => {
+    for (const [up, why] of [[true, 'Open other.las, then save the session to keep the work.'], [false, 'Save the session to keep the work.']] as const) {
+      const p = await previewing();
+      p.at.work = up ? null : undefined;
+      p.at.refuse = Object.assign(new Error('quota'), { name: 'QuotaExceededError' });
+      p.at.hold(onBig('a').replace('big.las', 'other.las'));
+      await drain();
+      await p.write(null);
+      expect(p.app.messages).toEqual([`${NOT_SAVED}the storage of this browser is full. ${why}`]);
+    }
+  });
+
+  it('is reported with blocked storage, also when no other scan is open', async () => {
+    let work: string | null = null;
+    const app = await start(null, { heldWork: { watch: () => {}, preview: () => work, matchesOpen: async () => false, restore: async () => ({ placed: 0, rest: null }) } });
+    const hide = async (): Promise<void> => { await app.editAndHide(); app.snapshots.at(-1)!.resolve(null); await drain(); };
+    await hide();
+    expect(app.messages).toEqual([]);
+    work = onBig('a');
+    await hide();
+    expect(app.messages).toEqual([`${NOT_SAVED}this browser does not let the page store data. Save the session to keep the work.`]);
+  });
+
+  it('loses its copy when it is deleted, also as the page is hidden', async () => {
+    for (const how of ['write', 'hide'] as const) {
+      const p = await previewing();
+      p.at.work = onBig('a');
+      await p.write(null);
+      expect(p.stored(), how).toEqual(['big.las 1']);
+      p.at.work = null;
+      await p[how](null);
+      expect(p.stored(), how).toEqual([]);
+    }
+  });
+
+  it('keeps its copy until the entry of the finished scan is stored', async () => {
+    for (const reported of [true, false]) {
+      const p = await previewing();
+      p.at.work = onBig('m0');
+      await p.write(null);
+      p.at.work = undefined;
+      if (reported) p.app.handle.onSourceLoaded();
+      p.at.refuse = Object.assign(new Error('quota'), { name: 'QuotaExceededError' });
+      await p.write(1);
+      expect(p.stored()).toEqual(['big.las 1']);
+      p.at.refuse = null;
+      const failing = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      p.app.edit();
+      vi.advanceTimersByTime(DEBOUNCE_MS);
+      await drain();
+      p.app.snapshots.at(-1)!.reject(new Error('the module did not load'));
+      await drain();
+      expect(failing).toHaveBeenCalledTimes(1);
+      failing.mockRestore();
+      expect(p.stored()).toEqual(['big.las 1']);
+      await p.write(1);
+      expect(p.stored()).toEqual(['site.las 1']);
+    }
+  });
+
+  it('loses its copy with nothing left on the page to store, and keeps it while an open scan gives no session', async () => {
+    for (const open of [false, true]) {
+      const p = await previewing();
+      p.at.work = onBig('a');
+      await p.write(null);
+      p.at.work = undefined;
+      // While an imported session waits for its own scan, no session is read of the one that is open.
+      if (open) p.app.handle.onSourceLoaded();
+      await p.write(null);
+      expect(p.stored(), String(open)).toEqual(open ? ['big.las 1'] : []);
+    }
+  });
+
+  it('gives its place to the entry of the finished scan when no other is left', async () => {
+    const p = await previewing(MAX_ENTRIES - 1);
+    p.at.work = onBig('m0');
+    await p.write(null);
+    expect(p.stored()).toEqual(['big.las 1']);
+    p.at.work = undefined;
+    p.app.handle.onSourceLoaded();
+    await p.write(1);
+    expect(p.stored()).toEqual(['site.las 1']);
+    expect(p.app.messages).toEqual([]);
+  });
+
+  it('keeps its copy until the copy of held work holds it, when the build ends with no scan', async () => {
+    const p = await previewing();
+    p.at.work = onBig('a');
+    await p.write(1);
+    const [first] = [...p.s.entries.values()].filter((e) => e.heldWork);
+    p.at.work = undefined;
+    p.at.refuse = Object.assign(new Error('quota'), { name: 'QuotaExceededError' });
+    p.at.hold(onBig('a'));
+    await drain();
+    expect([...p.s.entries.values()].filter((e) => e.heldWork)).toEqual([first]);
+    p.at.refuse = null;
+    await p.write(2);
+    expect(p.stored()).toEqual(['big.las 1', 'site.las 2']);
+  });
+
+  it('goes when every scan is closed, also while its copy is being sent', async () => {
+    const p = await previewing();
+    p.at.work = onBig('a');
+    await p.write(null);
+    expect(p.stored()).toEqual(['big.las 1']);
+    p.at.work = onBig('a', 'b');
+    const sending = p.s.holdPuts();
+    await p.app.editAndHide();
+    p.at.work = undefined;
+    p.app.handle.clear();
+    sending.resolve();
+    await drain();
+    expect(p.s.entries.size).toBe(0);
+  });
+
+  it('is kept before what is on the page is replaced, with the work of the open scan', async () => {
+    const p = await previewing();
+    p.at.work = onBig('a');
+    const both = p.app.handle.snapshotNow();
+    p.app.snapshots.at(-1)!.resolve(session(1));
+    expect(await both).toBe(true);
+    expect(p.stored()).toEqual(['big.las 1', 'site.las 1']);
+    // Later writes leave the two alone.
+    p.at.work = null;
+    await p.write(0);
+    expect(p.stored()).toEqual(['big.las 1', 'site.las 1']);
+
+    const alone = await previewing();
+    alone.at.work = onBig('a');
+    const one = alone.app.handle.snapshotNow();
+    alone.app.snapshots.at(-1)!.resolve(null);
+    expect(await one).toBe(true);
+    expect(alone.stored()).toEqual(['big.las 1']);
+    alone.at.refuse = new Error('held-full');
+    const refused = alone.app.handle.snapshotNow();
+    alone.app.snapshots.at(-1)!.resolve(null);
+    expect(await refused).toBe(false);
+  });
+
+  it('that no place is left for does not stop the work of the open scan from being kept at a replace', async () => {
+    const p = await previewing(MAX_ENTRIES - 1);
+    await p.write(1);
+    p.at.work = onBig('a');
+    const replaced = p.app.handle.snapshotNow();
+    p.app.snapshots.at(-1)!.resolve(session(3));
+    expect(await replaced).toBe(false);
+    expect(p.stored()).toEqual(['site.las 3']);
+    // Later writes leave it alone.
+    await p.write(7);
+    expect(p.stored()).toEqual(['site.las 3']);
   });
 });
 

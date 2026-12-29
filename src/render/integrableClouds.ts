@@ -17,6 +17,8 @@ import {
   type LayerCompatibility,
 } from '../model/layerCompatibility';
 import { classOriginOf, producerClassesIntact, type ClassOrigin, type ClassOriginFacts } from '../model/PointCloud';
+import { streamRecordOf } from '../io/previewRecord';
+import type { LassoEmptyReason } from './measure/lassoVolumeCompute';
 
 export interface IntegrableEntry {
   /** The mesh that draws this cloud; `visible` mirrors the layer toggle. */
@@ -75,9 +77,17 @@ export function integrableClouds<T extends IntegrableEntry>(entries: Iterable<T>
     if (entry.mesh.visible && !entry.locked) available.push(entry);
   }
   if (available.length <= 1) return available;
-  return available.filter(
-    (e) => participatesInSharedAnalysis(e.compatibility ?? 'verified') && e.mounted !== false,
-  );
+  return available.filter(sharesFrame);
+}
+
+/** Whether a layer has proven the frame the layers share and is placed in it. */
+export function sharesFrame(entry: IntegrableEntry): boolean {
+  return participatesInSharedAnalysis(entry.compatibility ?? 'verified') && entry.mounted !== false;
+}
+
+/** Whether a layer that was added beside others still waits for its place: it is out of the frame and nothing has judged it. */
+export function awaitsPlace(entry: IntegrableEntry): boolean {
+  return entry.mounted === false && entry.compatibility === undefined;
 }
 
 /** Whether several layers are shown and none may be combined, so a gather over them is empty by that rule. */
@@ -86,12 +96,108 @@ export function noLayerCombines<T extends IntegrableEntry>(entries: Iterable<T>)
   return all.filter((e) => e.mesh.visible && !e.locked).length > 1 && integrableClouds(all).length === 0;
 }
 
-/** Why a profile has no chart when several scans are shown and none can be merged; null otherwise. */
-export function sharedDatumRefusal<T extends IntegrableEntry>(entries: Iterable<T>): string | null {
+/** The figures worked out from the points under a line or an outline, and how their refusals start. */
+export type WorkFigure = 'profile' | 'volume';
+const NO_FIGURE: Readonly<Record<WorkFigure, string>> = { profile: 'No chart', volume: 'No cut and fill' };
+
+/** Why a figure that names no scan is empty when several scans are shown and none can be merged; null otherwise. */
+export function sharedDatumRefusal<T extends IntegrableEntry>(entries: Iterable<T>, figure: WorkFigure = 'profile'): string | null {
+  if (!noLayerCombines(entries)) return null;
+  return `${NO_FIGURE[figure]}: the visible scans have no proven shared vertical datum. Hide all but one, then draw the ${figure} again.`;
+}
+
+/** Why nothing is read for work that names its scans: one of them is hidden or locked, or they are not in one frame. */
+export type WorkRefusal = 'hidden' | 'locked' | 'no-shared-frame';
+
+/** What a figure of one piece of work is worked out from. */
+export interface WorkReads<T> {
+  /** The static layers to read. */
+  readonly clouds: T[];
+  /** Whether the open stream may be read; {@link streamingMayCombine} then decides beside `clouds`. */
+  readonly stream: boolean;
+  /** Why nothing is read, or null when something is or the frames are not the reason. */
+  readonly refusal: WorkRefusal | null;
+}
+
+/** The id that work drawn on the open stream records, or null: a COPC or EPT has none. */
+export const streamIdOf = (stream: unknown): string | null => streamRecordOf(stream)?.layerId ?? null;
+
+/**
+ * The clouds read for a figure drawn on the layers `on`. `idOf` gives the stable
+ * id of a layer; `stream` is the open stream with its id, null when none is open.
+ * No work can name a stream that has no id.
+ *
+ * Work that names no layer reads what {@link integrableClouds} gives. Work on
+ * layers that all share the frame reads the same, without any layer outside it.
+ * Work on one layer outside the frame reads that layer alone, in its own
+ * frame. The points of several layers that do not all share the frame are not
+ * joined. A stream is never placed in the frame, so it is read alone for its
+ * own work and is left out of the work of a static layer.
+ */
+export function workClouds<T extends IntegrableEntry>(
+  entries: Iterable<T>,
+  on: readonly string[],
+  idOf: (entry: T) => string | null,
+  stream: { readonly id: string | null } | null = null,
+): WorkReads<T> {
   const all = [...entries];
-  const shown = all.filter((e) => e.mesh.visible && !e.locked);
-  if (shown.length < 2 || integrableClouds(all).length > 0) return null;
-  return 'No chart: the visible scans have no proven shared vertical datum. Hide all but one, then draw the profile again.';
+  if (on.length === 0) return { clouds: integrableClouds(all), stream: true, refusal: null };
+  const nothing = (refusal: WorkRefusal | null): WorkReads<T> => ({ clouds: [], stream: false, refusal });
+  const names = new Set(on);
+  if (stream?.id != null && names.has(stream.id)) return names.size === 1 ? { clouds: [], stream: true, refusal: null } : nothing('no-shared-frame');
+  const own: T[] = [];
+  for (const name of names) {
+    const open = all.filter((e) => idOf(e) === name);
+    if (open.length !== 1) return nothing(null); // a scan that is not open, or an id two layers carry
+    own.push(open[0]!);
+  }
+  const shut = own.find((e) => !e.mesh.visible || e.locked);
+  const why = shut ? (shut.mesh.visible ? 'locked' : 'hidden') : null;
+  if (own.every(sharesFrame)) {
+    const clouds = integrableClouds(all).filter(sharesFrame);
+    // With every layer in one frame and no stream, the frames are not the reason for an empty read.
+    return clouds.length > 0 || (!stream && all.every(sharesFrame)) ? { clouds, stream: false, refusal: null } : nothing(why);
+  }
+  if (own.length > 1) return nothing('no-shared-frame');
+  return why ? nothing(why) : { clouds: own, stream: false, refusal: null };
+}
+
+/**
+ * The ids of the layers whose points support work drawn on the layers `on`:
+ * those layers and, when they all share the frame, every other layer that
+ * does. Null for work that names no layer, which every layer supports.
+ * `idOf` gives the stable id of a layer.
+ */
+export function supportLayers<E extends IntegrableEntry>(
+  clouds: ReadonlyMap<string, E>,
+  on: readonly string[],
+  idOf: (entry: E) => string | null,
+): ReadonlySet<string> | null {
+  if (on.length === 0) return null;
+  const own: string[] = [], shared: string[] = [];
+  let placed = true;
+  for (const [id, entry] of clouds) {
+    const name = idOf(entry), inFrame = sharesFrame(entry);
+    if (inFrame) shared.push(id);
+    if (name === null || !on.includes(name)) continue;
+    own.push(id);
+    placed &&= inFrame;
+  }
+  return new Set(placed && own.length > 0 ? shared : own);
+}
+
+/**
+ * The sentence a figure keeps for a {@link WorkRefusal} it was drawn or edited
+ * under; null without one. `apart` marks work drawn across scans that were not
+ * in one frame: once they are, its points do not lie on them as they were picked.
+ */
+export function workRefusalText(figure: WorkFigure, refusal: WorkRefusal | null, apart = false): string | null {
+  switch (refusal) {
+    case 'hidden': return `${NO_FIGURE[figure]}: a scan this ${figure} is drawn on was hidden. Show it in Data, then draw the ${figure} again.`;
+    case 'locked': return `${NO_FIGURE[figure]}: a scan this ${figure} is drawn on was locked. Unlock it in Data, then draw the ${figure} again.`;
+    case 'no-shared-frame': return `${NO_FIGURE[figure]}: its points are on scans whose heights are not in one frame. Draw the ${figure} on one scan.`;
+    case null: return apart ? `${NO_FIGURE[figure]}: its scans were not in one frame when it was drawn. Draw the ${figure} again.` : null;
+  }
 }
 
 /**
@@ -301,6 +407,52 @@ export function integrableEntries<E extends IntegrableEntry>(
   const ids = new Map<E, string>();
   for (const [id, entry] of clouds) ids.set(entry, id);
   return integrableClouds(clouds.values()).map((e) => [ids.get(e)!, e] as const);
+}
+
+/** What a lasso reads of the open scans. */
+export interface LassoReads<E> {
+  /** The `[id, entry]` pairs of the static layers read, in map order. */
+  readonly layers: Array<readonly [string, E]>;
+  /** Whether the open stream is read; it is when no static layer is. */
+  readonly stream: boolean;
+  /** The kind of a shown scan that is not read: a static layer if there is one, else the stream. Null when every shown scan is read. */
+  readonly leftOut: 'layer' | 'stream' | null;
+  /** Whether every open scan shares the frame. A stream is never placed in it. */
+  readonly oneFrame: boolean;
+}
+
+/**
+ * What a lasso reads when it is drawn while layer `activeId` is active. The lasso
+ * belongs to the active scan: when that one is shown, unlocked and outside the frame
+ * the layers share, it is read alone, in its own frame. Otherwise the layers of
+ * {@link integrableEntries} are read, or with none of them the open stream.
+ */
+export function lassoReads<E extends IntegrableEntry>(
+  clouds: ReadonlyMap<string, E>,
+  activeId: string | null,
+  streaming: boolean,
+): LassoReads<E> {
+  const active = activeId === null ? undefined : clouds.get(activeId);
+  const alone = active !== undefined && active.mesh.visible && !active.locked && !sharesFrame(active);
+  const layers: Array<readonly [string, E]> = alone ? [[activeId!, active]] : integrableEntries(clouds);
+  const all = [...clouds.values()];
+  const shown = all.filter((e) => e.mesh.visible && !e.locked).length;
+  const stream = streaming && layers.length === 0;
+  return {
+    layers, stream,
+    leftOut: shown > layers.length ? 'layer' : streaming && !stream ? 'stream' : null,
+    oneFrame: !streaming && all.every(sharesFrame),
+  };
+}
+
+/**
+ * Why a lasso found too few points: `why` as the walk over `reads` gives it,
+ * or, when there were too few, that a shown layer was left out for its frame.
+ * The lasso may have been drawn over that layer.
+ */
+export function lassoShortfall(reads: LassoReads<unknown>, why: LassoEmptyReason): LassoEmptyReason {
+  if (why !== 'too-few' || reads.leftOut !== 'layer') return why;
+  return reads.layers.length > 0 || reads.stream ? 'left-out' : 'no-shared-frame';
 }
 
 /**

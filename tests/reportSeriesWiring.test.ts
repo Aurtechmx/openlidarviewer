@@ -27,7 +27,8 @@ import { computeTerrainCore, contoursFromCore } from '../src/terrain/contour/ana
 import { defaultContourShapeStyle } from '../src/terrain/contour/contourShapeStyle';
 import { seriesLayout } from '../src/render/measure/mapSheetSeriesPdf';
 import { holdZoneSummary, type HeldZoneSummary } from '../src/app/heldZoneSummary';
-import { openReportSeries, plannedCameras, seriesBudget, viewCamera, ZONE_ITEM_ID, type ReportSeriesShell } from '../src/app/reportSeriesWiring';
+import { openReportSeries, plannedCameras, seriesBudget, ZONE_ITEM_ID, type ReportSeriesShell } from '../src/app/reportSeriesWiring';
+import { viewCamera } from '../src/app/sessionViewFrame';
 import type { ReportSeriesDialogDeps, SeriesBuildHooks, SeriesChoices } from '../src/ui/reportSeriesDialog';
 import { textsOf, picture, ZONE } from './helpers/reportSeriesStates';
 

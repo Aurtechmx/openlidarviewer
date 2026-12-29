@@ -190,9 +190,9 @@ function unknownHeightRefusal(
 ): string | null {
   if (mode === 'keep' || sourceAssumed !== undefined || targetAssumed === undefined) return null;
   return (
-    'Height unit not established: the source declares no vertical unit and its horizontal unit is not a length, so the unit of its heights is unknown. ' +
+    'The unit of the source heights is unknown: the source declares no vertical unit, and no horizontal unit that is a length. ' +
     `In the output CRS a reader would take them as ${targetAssumed} m per unit. Nothing was written. ` +
-    'Set the vertical unit of the source CRS and export again, or export with Keep.'
+    'Export with Keep, or add a vertical unit to the source file and open it again.'
   );
 }
 

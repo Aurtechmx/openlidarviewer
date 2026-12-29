@@ -6,11 +6,12 @@
  * same way a measurement records the layer each point was picked on. A pick
  * that names no cloud (a streamed scan) keeps the active-layer owner, and a
  * single open scan still records no owner at all. A note whose scan is closed
- * before Save is not saved, so it never lands on another scan.
+ * before Save is not saved, so it never lands on another scan. A streamed scan
+ * that another one replaces is closed in the same way.
  */
 
 import { describe, it, expect, beforeAll } from 'vitest';
-import { annotationGeorefFor } from '../src/render/annotate/pickGeoref';
+import { annotationGeorefFor, streamedAnnotationGeoref } from '../src/render/annotate/pickGeoref';
 import { createLayerIdentityService } from '../src/app/layerIdentityService';
 import type { LayerFingerprint } from '../src/model/layerIdentity';
 import { installFakeDom, type FakeEl } from './support/measurePanelDom';
@@ -101,4 +102,60 @@ describe('the owner of a new note', () => {
       expect(h.c.getAnnotations()).toEqual([]);
     });
   }
+});
+
+describe('a card left open while one streamed scan replaces another', () => {
+  const site = { name: 'site.copc.laz', renderOrigin: [500000, 4100000, 200] as const };
+  const next = { name: 'next.copc.laz', renderOrigin: [612000, 3950000, 40] as const };
+  const at = { x: 12.5, y: -3.25, z: 4 };
+  type Scan = typeof site | typeof next;
+
+  /** `site` open alone, and the controller told which scan is open. */
+  async function streamed() {
+    const { AnnotationController } = await import('../src/render/annotate/AnnotationController');
+    const c = new AnnotationController();
+    await c.ensureEditor();
+    let open: Scan = site;
+    c.setLayerPresence((scan) => scan === open);
+    const card = c.editorElement as unknown as FakeEl;
+    return {
+      c,
+      pick: (scan: Scan): void => c.beginDraft(at, 0, 0, undefined, streamedAnnotationGeoref(at, scan, 'WGS 84 / UTM zone 13N')),
+      press: (button: 'save' | 'move'): void => card.querySelectorAll(`.olv-anno-editor-${button}`)[0]!.click(),
+      replace: (): void => { open = next; },
+      hint: (): string => (c.hint as unknown as FakeEl).textContent,
+    };
+  }
+
+  it('saves no note on the new scan, and says why', async () => {
+    const h = await streamed();
+    h.pick(site);
+    h.replace();
+    h.press('save');
+    expect(h.c.getAnnotations()).toEqual([]);
+    expect(h.hint()).toContain('The scan this point was picked on was closed, so the annotation was not saved');
+  });
+
+  it('saves a note picked on the scan that is open', async () => {
+    const h = await streamed();
+    h.replace();
+    h.pick(next);
+    h.press('save');
+    expect(h.c.getAnnotations()).toHaveLength(1);
+    expect(h.c.getAnnotations()[0]).toMatchObject({ layerId: 'next.copc.laz', localPosition: at, worldPosition: { x: 612012.5, y: 3949996.75, z: 44 } });
+  });
+
+  it('leaves a pin where it is when the new spot was picked on the replaced scan', async () => {
+    const h = await streamed();
+    h.replace();
+    h.pick(next);
+    h.press('save');
+    const [note] = h.c.getAnnotations();
+    h.c.setActive(true);
+    h.c.beginEdit(note!.id, 0, 0);
+    h.press('move');
+    h.pick(site);
+    expect(h.c.getAnnotations()).toEqual([note]);
+    expect(h.hint()).toContain('The scan this point was picked on was closed, so the pin was not moved');
+  });
 });

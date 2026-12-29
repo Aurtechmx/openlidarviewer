@@ -193,6 +193,14 @@ export function removeByStoreName(map: OocCacheMap, storeName: string): OocCache
   return { version: map.version, entries: map.entries.filter((e) => e.storeName !== storeName) };
 }
 
+/**
+ * The stores of another generation than `generation`. A build reads only its
+ * own, so these can be removed.
+ */
+export function outdatedStoreNames(map: OocCacheMap, generation: string): string[] {
+  return map.entries.filter((e) => e.generation !== generation).map((e) => e.storeName);
+}
+
 export interface EvictionBudget {
   /** Total tile bytes the retained stores may occupy. */
   readonly budgetBytes: number;

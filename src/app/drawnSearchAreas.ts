@@ -14,7 +14,7 @@
  *
  * Pure of the DOM. Nothing is sent anywhere.
  */
-import { LonLatConversionError, resolveLocalToLonLat, type LocalToLonLatSourceZ } from '../export/lonLatMapper';
+import { extentOf, LonLatConversionError, movedExtent, resolveLocalToLonLat, type LocalToLonLatSourceZ } from '../export/lonLatMapper';
 import { surveyArea, type AreaRefusal, type SurveyArea } from '../io/catalog/surveyAreaSearch';
 import { measurementInSceneFrame, type KmlActionDeps } from './kmlActions';
 import { measurementsOwnedByActive } from './measurementOwnership';
@@ -47,6 +47,9 @@ class OutlineError extends LonLatConversionError {
   }
 }
 
+/** A difference of longitudes, the short way across 180 degrees. */
+const turn = (d: number): number => (((d % 360) + 540) % 360) - 180;
+
 /** The outline through `map`, with vertices added where a straight edge bends. */
 export function convertOutline(points: readonly Vertex[], map: (p: Vertex) => readonly number[]): Array<readonly [number, number]> {
   const out: Array<readonly [number, number]> = [];
@@ -60,7 +63,8 @@ export function convertOutline(points: readonly Vertex[], map: (p: Vertex) => re
     const pm = place(m);
     const kx = M_PER_DEG * Math.cos((pm[1] * Math.PI) / 180);
     const metres = (dLon: number, dLat: number): number => Math.hypot(dLon * kx, dLat * M_PER_DEG);
-    if (metres(pb[0] - pa[0], pb[1] - pa[1]) <= MAX_PIECE_M && metres(pm[0] - (pa[0] + pb[0]) / 2, pm[1] - (pa[1] + pb[1]) / 2) <= MAX_DEVIATION_M) return;
+    const across = turn(pb[0] - pa[0]);
+    if (metres(across, pb[1] - pa[1]) <= MAX_PIECE_M && metres(turn(pm[0] - pa[0]) - across / 2, pm[1] - (pa[1] + pb[1]) / 2) <= MAX_DEVIATION_M) return;
     if (depth >= MAX_HALVINGS) throw new OutlineError('geometry.invalid', 'One of its edges bends too far in longitude and latitude. Draw a smaller area.');
     between(a, m, pa, pm, depth + 1);
     add(pm);
@@ -103,11 +107,12 @@ export function drawnSearchAreas(d: DrawnAreaDeps): DrawnAreas {
   if (areas.length === 0) return none('area.missing', `This scan has no closed area. ${DRAW_FIRST}`);
   if ((d.layerCount?.() ?? 1) > 1) return none('source.ambiguous', 'Several scans are open, so an area\'s place on the map is not known for certain. Close the others first.');
   if (d.upAxis() !== 'z') return none('frame.unsupported', 'This scan is not known to be stored with height as its third axis, so its areas have no known place on the map.');
-  const mapper = resolveLocalToLonLat(d.crsCurrent(), geo.origin);
-  if (!mapper.ok) return none('frame.unsupported', mapper.reason);
-  const { own, withheld } = measurementsOwnedByActive(areas, d.measurementOwnership?.() ?? { layers: [], activeViewerId: null });
   const offset = d.sceneOffset?.() ?? null;
   const [ox, oy, oz] = offset ?? [0, 0, 0];
+  const extent = movedExtent(extentOf(areas.map((m) => measurementInSceneFrame(m, offset))), [-ox, -oy]);
+  const mapper = resolveLocalToLonLat(d.crsCurrent(), geo.origin, extent);
+  if (!mapper.ok) return none('frame.unsupported', mapper.reason);
+  const { own, withheld } = measurementsOwnedByActive(areas, d.measurementOwnership?.() ?? { layers: [], activeViewerId: null });
   const toLonLat: (p: Vertex) => ReturnType<LocalToLonLatSourceZ> = (p) => mapper.map([p[0] - ox, p[1] - oy, p[2] - oz]);
   const placed = placement(d);
   const made = new Map<SurveyArea, { readonly id: string; readonly drawing: string }>();

@@ -17,6 +17,7 @@ import { createAnnotation, type Annotation, type NewAnnotation } from '../src/re
 import { inspectionFrame } from '../src/render/terrainInspectionGeometry';
 import type { AnalyseContoursResult } from '../src/terrain/contour/analyseContours';
 import { serializeSession, type InspectionSession } from '../src/io/session';
+import type { WorkOwnership } from '../src/model/workOwnership';
 import { assembleReviewPackage } from '../src/review/assemblePackage';
 import { buildReviewPackage } from '../src/review/buildPackage';
 import { recordDtmRebuild } from '../src/terrain/ground/cellConfidence';
@@ -73,7 +74,7 @@ function app(over: Partial<InspectedTerrain> = {}, result: AnalyseContoursResult
   const objects: unknown[] = [];
   const overlayHost = { add: (o: unknown) => { objects.push(o); }, remove: (o: unknown) => { objects.splice(objects.indexOf(o), 1); }, requestFrame: () => {} };
   const listeners = new Set<() => void>();
-  const state = { held: result as AnalyseContoursResult | null, fresh: true };
+  const state = { held: result as AnalyseContoursResult | null, fresh: true, sources: ['cloud_1'] as readonly string[] | null };
   const terrain = (): InspectedTerrain | null => state.held && state.fresh ? {
     result: state.held, isGeographic: false, worldOriginX: 500_000, worldOriginY: 4_000_000, worldOriginZ: 200, crsName: 'EPSG:32616', linearUnit: 'metre',
     resolvedUnitToMetres: 1, verticalUnitToMetres: 1, layerId: 'cloud_1', filename: 'hill.laz', sceneUpAxis: 'z', overlayHost: overlayHost as never, ...over,
@@ -84,6 +85,7 @@ function app(over: Partial<InspectedTerrain> = {}, result: AnalyseContoursResult
     currentAnalysedBasis: () => ({ analysedPointCount: 900, declaredPointCount: 5000, coverage: 'resident-only', loadStride: null }),
     currentResultForProvenance: () => (state.fresh ? state.held : null),
     currentResult: () => state.held,
+    resultRef: () => (state.held ? { sources: state.sources } : null),
     subscribeResult: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
   };
   const notes: Annotation[] = [];
@@ -91,15 +93,16 @@ function app(over: Partial<InspectedTerrain> = {}, result: AnalyseContoursResult
   const noteChange = (next: readonly Annotation[]) => { notes.splice(0, notes.length, ...next); for (const fn of [...noteListeners]) fn(); };
   const profiles: Array<{ id: string; name: string; kind: string; points: number[][]; profileChart?: Array<{ distance: number; height: number; count: number }> }> = [];
   const chart = { stations: [3, 0, 4] as readonly number[] | null };
+  const drawnOn: unknown[] = [];
   let draft: number[][] = [];
   const measure = {
     active: false, draftPointCount: 0, kind: 'distance', snapMode: 'point',
     setActive(on: boolean) { measure.active = on; },
     setKind(k: string) { measure.kind = k; },
     setSnapMode(s: string) { measure.snapMode = s; },
-    addPoint(p: number[]) {
+    addPoint(p: number[], layer?: unknown) {
       if (!measure.active || measure.snapMode !== 'off' || measure.kind !== 'profile') throw new Error('not ready to draw');
-      draft.push(p);
+      draft.push(p); drawnOn.push(layer);
       if (draft.length < 2) return;
       profiles.push({ id: `m${profiles.length}`, name: `Profile ${profiles.length + 1}`, kind: 'profile', points: draft, ...(chart.stations ? { profileChart: chart.stations.map((count, k) => ({ distance: k, height: count ? 1 : NaN, count })) } : {}) });
       draft = [];
@@ -116,7 +119,7 @@ function app(over: Partial<InspectedTerrain> = {}, result: AnalyseContoursResult
       frameExtent: (a: readonly number[], b: readonly number[]) => frames.push([a, b]),
       getCameraState: () => ({ position: [0, 0, 9], target: [0, 0, 0] }),
       getCloud: () => ({}), streamingCloud: null, measure,
-      annotate: { add: (n: NewAnnotation) => { const a = createAnnotation(n); noteChange([...notes, a]); return a; }, getAnnotations: () => notes, subscribe: (fn: () => void) => { noteListeners.add(fn); return () => { noteListeners.delete(fn); }; } },
+      annotate: { pickedOwner: (on: unknown) => on, add: (n: NewAnnotation, owner?: WorkOwnership) => { const a: Annotation = { ...createAnnotation(n), ...(owner ? { owner } : {}) }; noteChange([...notes, a]); return a; }, getAnnotations: () => notes, subscribe: (fn: () => void) => { noteListeners.add(fn); return () => { noteListeners.delete(fn); }; } },
     },
     toast: (m: string) => toasts.push(m),
     openClipBox: vi.fn(),
@@ -138,7 +141,7 @@ function app(over: Partial<InspectedTerrain> = {}, result: AnalyseContoursResult
     heading: (tag: string): string[] => ui.root.findAll((e) => e.tagName === tag).map((e) => e.ownText),
   };
   return {
-    shell, state, panel, objects, notes, noteChange, noteListeners, profiles, measure, chart, frames, toasts, ui, listeners, aside, result,
+    shell, state, panel, objects, notes, noteChange, noteListeners, profiles, drawnOn, measure, chart, frames, toasts, ui, listeners, aside, result,
     change: (next: AnalyseContoursResult | null) => { state.held = next; for (const fn of [...listeners]) fn(); },
     open: async () => { await openTerrainInspection(shell); await settle(); },
   };
@@ -411,6 +414,30 @@ describe('the selected group', () => {
     a.ui.button('Draw profile').fire('click');
     expect(a.ui.root.textContent).toContain('Columns run from 0 to 13 and rows from 0 to 9.');
     expect(a.profiles).toHaveLength(2);
+  });
+
+  it('records the profile and the finding on a scan the terrain was read from', async () => {
+    const stream = { name: 'stream.las' }, active = { name: 'hill.laz' }, tile = { name: 'tile.laz' };
+    const open = new Map([['cloud_1', active], ['cloud_3', tile], ['cloud_4', { name: 'last.laz' }]]);
+    // The active scan, the loaded scans the run read, the scan the profile is drawn on, and the pick that owns the note. cloud_2 is closed.
+    const RUNS = [
+      ['cloud_1', ['cloud_1', 'cloud_3'], active, 'active scan'], ['cloud_1', null, active, 'active scan'], ['stream-1', [], stream, 'active scan'],
+      ['cloud_1', ['cloud_3', 'cloud_4'], tile, { pickedCloud: tile }], ['cloud_1', ['cloud_2', 'cloud_3'], tile, { pickedCloud: tile }],
+      ['cloud_1', [], stream, { pickedStream: stream }], ['stream-1', ['cloud_3'], tile, { pickedCloud: tile }],
+    ] as const;
+    for (const [layerId, sources, on, owner] of RUNS) {
+      const a = app({ layerId });
+      Object.assign(a.shell.viewer, { getCloud: (id: string) => open.get(id), streamingCloud: stream });
+      a.state.sources = sources;
+      await a.open();
+      pick(a, 'Low support');
+      a.ui.button('Draw profile').fire('click');
+      a.ui.button('Save as finding').fire('click');
+      // A note saved without an owner gets the active scan's. Its file name is that of the terrain, hill.laz here, or of the scan that owns it.
+      const owners = a.notes.map((n) => [n.owner ?? 'active scan', n.layerId]);
+      expect([a.drawnOn, owners], `${layerId}, read ${String(sources)}`).toEqual([[on, on], [[owner, owner === 'active scan' ? 'hill.laz' : on.name]]]);
+      closeTerrainInspection();
+    }
   });
 
   it('keeps no profile where the points give none, and does not disturb a measurement in progress', async () => {

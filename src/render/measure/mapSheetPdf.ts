@@ -35,6 +35,7 @@ import {
 } from '../../terrain/contour/contourFeatureModel';
 import type { Annotation, AnnotationType } from '../annotate/types';
 import { buildAnnotationReport, type AnnotationReportRow } from './annotationReportTable';
+import { trueNorthLines } from './format';
 import {
   projectAnnotationToPage,
   type SceneUpAxis,
@@ -65,6 +66,7 @@ import type { SheetBackground, SheetStyle } from '../../export/sheetKit/tokens';
 import { noteFit } from '../../export/sheetKit/primitives';
 import type { SheetReliefInput } from '../../export/sheetKit/contourSheetModel';
 import type { SheetMeasurement } from '../../export/sheetKit/sheetMeasurement';
+import type { SheetTrueNorth } from '../../export/sheetKit/trueNorth';
 import type { ExportLocale } from '../../i18n/exportLocale';
 
 /**
@@ -236,10 +238,11 @@ export interface MapSheetInput {
   readonly relief?: SheetReliefInput | null;
   /**
    * True north at the map centre, as an angle from grid north, clockwise
-   * positive. When absent a georeferenced styled sheet draws a grid-north
-   * arrow. Left null for a Y-up scan, whose +Y is not grid north (sheetInputs.ts).
+   * positive, or why it is not given. When absent a georeferenced styled sheet
+   * draws a grid-north arrow; with a reason it prints that too. Left null for a
+   * Y-up scan, whose +Y is not grid north (sheetInputs.ts).
    */
-  readonly trueNorth?: { readonly convergenceDeg: number } | null;
+  readonly trueNorth?: SheetTrueNorth | null;
   /**
    * Measurements to draw on a Light or Dark sheet, numbered, with a table in
    * the side panel giving each one's figure and support grade as the Measure
@@ -939,18 +942,19 @@ function drawMap(
   if (georef) {
     // Page-up is the grid's +Y axis. With the angle of true north at the map
     // centre the arrow is turned by it (clockwise positive) and labelled
-    // "True N" with that angle; without it the arrow points up and says "Grid N".
+    // "True N" with that angle; without it the arrow points up and says "Grid N",
+    // with the reason under it when one is given.
     const conv = input.trueNorth && Number.isFinite(input.trueNorth.convergenceDeg)
       ? input.trueNorth.convergenceDeg
       : null;
     const labelSize = 7;
     const captionSize = 5.5;
     const northLabel = conv == null ? 'Grid N' : 'True N';
-    const caption = conv == null ? '' : safe(`${Math.abs(conv).toFixed(2)}\u00b0 ${conv >= 0 ? 'E' : 'W'} of grid N`);
-    const boxW = conv == null ? 30 : Math.max(30, font.widthOfTextAtSize(caption, captionSize) + 8);
+    const captions = conv == null ? trueNorthLines(input.trueNorth).map(safe) : [safe(`${Math.abs(conv).toFixed(2)}\u00b0 ${conv >= 0 ? 'E' : 'W'} of grid N`)];
+    const boxW = Math.max(30, ...captions.map((c) => font.widthOfTextAtSize(c, captionSize) + 8));
     const nx = frame.x + frame.w - 7 - boxW / 2;
     const ny = frame.y + frame.h - 30;
-    const boxH = conv == null ? 40 : 48;
+    const boxH = 40 + (captions.length > 0 ? 8 : 0) + (captions.length > 1 ? 7 : 0);
     page.drawRectangle({ x: nx - boxW / 2, y: ny + 18 - boxH, width: boxW, height: boxH, color: WHITE, opacity: 0.82 });
     // Arrow points relative to (nx, ny), turned about (nx, ny + 4) when true north is known.
     const a = (-(conv ?? 0) * Math.PI) / 180;
@@ -963,9 +967,9 @@ function drawMap(
       x: 0, y: PH, color: INK, borderColor: INK, borderWidth: 0.5,
     });
     page.drawText(northLabel, { x: nx - bold.widthOfTextAtSize(northLabel, labelSize) / 2, y: ny - 18, size: labelSize, font: bold, color: INK });
-    if (conv != null) {
-      page.drawText(caption, { x: nx - font.widthOfTextAtSize(caption, captionSize) / 2, y: ny - 26, size: captionSize, font, color: DIM });
-    }
+    captions.forEach((c, i) => {
+      page.drawText(c, { x: nx - font.widthOfTextAtSize(c, captionSize) / 2, y: ny - 26 - i * 7, size: captionSize, font, color: DIM });
+    });
   } else {
     // Ungeoreferenced: the sheet's +Y IS up (pageY maps world +Y to page +Y),
     // but that is a LOCAL grid axis, not a compass bearing. State it explicitly

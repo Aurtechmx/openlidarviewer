@@ -234,7 +234,11 @@ async function run(seed: number): Promise<string[]> {
     const v = list[i]!;
     const t = truth.get(viewKey(v.pose.target, v.pose.position));
     if (!t || t.unsaid || !v.scan || !v.state?.clip) return null;
-    a.restoreView(i);
+    // With other scans open, a view on a scan that is not open moves nothing, and a message names that scan.
+    if (a.restoreView(i) === false) {
+      if ([t.scan, (t.box ?? t).scan].every((n) => openNames().includes(n))) flag(`the view on ${t.scan} is refused, and its scans are open`);
+      return `no view on ${t.scan}`;
+    }
     onScene = { camera: { scan: t.scan, at: t.at }, clip: t.box ?? { scan: t.scan, at: t.at } };
     return `restore the view on ${t.scan}`;
   };
@@ -688,8 +692,8 @@ async function run(seed: number): Promise<string[]> {
 }
 
 const [start, count] = (process.env.SESSION_SEEDS ?? '1:25').split(':').map(Number) as [number, number];
-/** Run by default too: a view held for a sample drawn from another origin, a view restored before its scan opens, and a camera on a closed layer that shares a frame or on a file open as a stream. */
-const MORE = process.env.SESSION_SEEDS ? [] : [254, 294, 349, 351, 364, 392, 407, 432];
+/** Seeds that also run by default. They cover a view held for a sample drawn from another origin, a view restored before its scan opens or beside another scan, a camera on a closed layer or on a streamed file, and a view whose clip box is on another scan. */
+const MORE = process.env.SESSION_SEEDS ? [] : [67, 97, 254, 294, 349, 351, 364, 374, 382, 392, 407, 432];
 
 describe('seeded sequences of opening, saving and importing', () => {
   it.each([...Array.from({ length: count }, (_, i) => start + i), ...MORE])('seed %i keeps every item on its scan or says why not', async (seed) => {

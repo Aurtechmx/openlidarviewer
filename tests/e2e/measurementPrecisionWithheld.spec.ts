@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { isBenignPageError } from './pageErrors';
-import { showWorkspaceMode, waitForLoadIdle } from './helpers';
+import { measurementDownload, showWorkspaceMode, waitForLoadIdle } from './helpers';
 import { dropBytes } from './geomFixtures';
 
 /**
@@ -51,7 +51,7 @@ async function exportCsv(page: Page): Promise<string> {
   if (await panel.evaluate((el) => el.classList.contains('olv-collapsed'))) await panel.locator('.olv-panel-head').click();
   const head = panel.locator('.olv-export-products-head');
   if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
-  const wait = page.waitForEvent('download');
+  const wait = measurementDownload(page);
   await panel.locator('.olv-export-product-actions button', { hasText: /^CSV$/ }).click();
   return readFileSync((await (await wait).path())!, 'utf8');
 }

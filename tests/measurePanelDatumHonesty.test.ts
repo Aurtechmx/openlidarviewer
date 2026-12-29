@@ -68,6 +68,8 @@ interface Scene {
   verticalDatum?: string | null;
   /** The measurement's own provenance record, when it has one. */
   provenance?: ProfileProvenance;
+  /** The scan the profile was measured on is not open. */
+  scanNotOpen?: boolean;
 }
 
 function summary(scene: Scene): MeasurementSummary {
@@ -79,6 +81,7 @@ function summary(scene: Scene): MeasurementSummary {
     profileChart: CHART,
     profileDatumKnown: scene.datumKnown ?? true,
     profileProvenance: scene.provenance,
+    ...(scene.scanNotOpen ? { scanNotOpen: true, unitUnverified: true } : {}),
   };
 }
 
@@ -89,6 +92,7 @@ function mount(scene: Scene): FakeEl {
     onRename: () => {},
     onExport: () => {},
     onImport: () => {},
+    onProfileResample: () => {},
     getUnitSystem: () => 'metric',
     getProfileExportContext: () => ({
       crs: 'EPSG:32613 — WGS 84 / UTM zone 13N',
@@ -193,5 +197,32 @@ describe('MeasurePanel — the focus view carries the same headings as the dock'
     expect(summaryLabels(focusView(scene), 'olv-rf-stat-label')).toEqual(
       summaryLabels(mount(scene), 'olv-mp-summary-label'),
     );
+  });
+});
+
+describe('MeasurePanel: a profile whose scan is not open', () => {
+  const GONE: Scene = { datumKnown: false, scanNotOpen: true };
+  const caveats = (scope: FakeEl): string[] => scope.querySelectorAll('.olv-mp-chart-caveat').map((d) => d.textContent);
+
+  it('says on both surfaces that its heights are local because its scan is not open', () => {
+    for (const scope of [mount(GONE), focusView(GONE)]) {
+      expect(heightColumn(scope)).toMatch(/^Height \(local frame\)/);
+      expect(caveats(scope)).toEqual(['Local heights, not elevations: the scan this profile was measured on is not open, or more than one open layer matches it, so its origin height and its units are not known here.']);
+    }
+  });
+
+  it('conflicting origins of open scans keep their own reason', () => {
+    for (const scope of [mount({ datumKnown: false }), focusView({ datumKnown: false })]) {
+      expect(caveats(scope)).toEqual([expect.stringMatching(/^Local heights, not elevations: conflicting cloud origins/)]);
+    }
+  });
+
+  it('states how its chart was sampled and offers no control to sample it again', () => {
+    const text = (scope: FakeEl): string => scope.querySelectorAll('.olv-mp-sampler-caption').map((d) => d.textContent).join();
+    expect(mount({}).querySelectorAll('.olv-mp-sampler-input')).toHaveLength(3);
+    const gone = mount(GONE);
+    expect(gone.querySelectorAll('.olv-mp-sampler-input')).toHaveLength(0);
+    expect(text(gone)).toBe('Corridor ±auto · p25 of corridor · 3 samples');
+    expect(gone.querySelectorAll('.olv-mp-sampler-caption')[0]!.title).toBe('This profile cannot be sampled again: the scan it was measured on is not open, or more than one open layer matches it.');
   });
 });

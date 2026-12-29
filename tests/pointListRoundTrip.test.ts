@@ -268,7 +268,7 @@ describe('classification and named intensity come back from a point list', () =>
       for (const next of ['csv', 'xyz'] as const) {
         const t = text((await quick(back, next)).bytes);
         expect(t).toMatch(next === 'csv' ? /^x,y,z,intensity_normalised\n/ : /# columns: x y z intensity_normalised/);
-        if (next === 'xyz') expect(t).toContain('# intensity: normalised to 0-65535 per scan for display, not calibrated reflectance');
+        if (next === 'xyz') expect(t).toContain('# intensity: normalised, scaled or shifted for display, not calibrated reflectance');
       }
     }
   });

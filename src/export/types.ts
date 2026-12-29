@@ -277,6 +277,8 @@ export interface ExportSceneAdapter {
   }): Promise<Blob>;
   /** Display name of the loaded scan(s) — used in the scan-report card. */
   sourceName(): string;
+  /** The loaded scans drawn beside the streamed one the card describes, or null. Optional: adapters without it add no row. */
+  alsoShown?(): string | null;
   /** Credits the visible sources' publishers ask for. */
   sourceCredits?(): string[];
   /**

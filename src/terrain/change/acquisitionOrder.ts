@@ -19,7 +19,9 @@
  * point's GPS time is flagged invalid, or when it is exactly 0, the value
  * writers leave in the field when no time was logged. When every remaining
  * time lies within one week of 0, the file most likely holds GPS week time
- * under the standard flag, and the order is not checked.
+ * under the standard flag, and the order is not checked. Nor is it when the
+ * times give a date before the GPS epoch or in the future: they are in another
+ * unit, count from another start (as Unix time does) or are not times.
  *
  * Bounds. The dates stated are the UTC calendar days of the 0.1 % and 99.9 %
  * quantiles of the point times, not the minimum and maximum: one stray
@@ -48,6 +50,8 @@ const WEEK_S = 604800;
 const DAY_S = 86400;
 /** The GPS epoch, 1980-01-06T00:00:00 UTC, in Unix milliseconds. */
 const GPS_EPOCH_MS = Date.UTC(1980, 0, 6);
+/** The latest Adjusted Standard GPS Time read as a date: a day after `nowMs`, since the clock of the computer can be behind. */
+const latestS = (nowMs: number): number => (nowMs - GPS_EPOCH_MS) / 1000 + DAY_S - ADJUSTED_STANDARD_OFFSET_S;
 /** Most point times sorted per scan. */
 export const SAMPLE_CAP = 262144;
 
@@ -88,7 +92,7 @@ export interface TimedLayer {
 }
 
 /** Why a scan's recording dates could not be read. */
-export type ScanTimeGap = 'none' | 'week' | 'undeclared' | 'empty' | 'week-like';
+export type ScanTimeGap = 'none' | 'week' | 'undeclared' | 'empty' | 'week-like' | 'out-of-range';
 
 /** A scan's recording dates, as UTC calendar days. */
 export interface ScanTimeSpan {
@@ -102,8 +106,8 @@ export interface ScanTimeSpan {
 
 export type ScanTime = { readonly ok: true; readonly span: ScanTimeSpan } | { readonly ok: false; readonly gap: ScanTimeGap };
 
-/** A scan's recording dates from its point times, or why there are none. */
-export function readScanTime(layer: TimedLayer): ScanTime {
+/** A scan's recording dates from its point times, or why there are none. `nowMs`: the current time, Unix milliseconds. */
+export function readScanTime(layer: TimedLayer, nowMs = Date.now()): ScanTime {
   const t = layer.gpsTime;
   if (!t || t.length === 0) return { ok: false, gap: 'none' };
   const type = layer.metadata?.gpsTimeType;
@@ -127,6 +131,7 @@ export function readScanTime(layer: TimedLayer): ScanTime {
   // Nearest ranks, rounded outward: one value or a few give their own bounds.
   const lo = sample[Math.floor(0.001 * (sample.length - 1))]!, hi = sample[Math.ceil(0.999 * (sample.length - 1))]!;
   if (lo >= 0 && hi <= WEEK_S) return { ok: false, gap: 'week-like' };
+  if (lo < -ADJUSTED_STANDARD_OFFSET_S || hi > latestS(nowMs)) return { ok: false, gap: 'out-of-range' };
   const mid = (sample.length - 1) / 2;
   const medianS = (sample[Math.floor(mid)]! + sample[Math.ceil(mid)]!) / 2;
   const loadedOnly = isStreamedCloud(layer) || layer.metadata?.truncation !== undefined;
@@ -160,6 +165,7 @@ const GAP_TEXT: Record<ScanTimeGap, string> = {
   undeclared: 'does not declare how its GPS time is stored',
   empty: 'has no valid GPS time',
   'week-like': 'holds times that read as GPS week time, which carries no date',
+  'out-of-range': 'holds GPS times that give dates before 1980 or after today',
 };
 
 /** The warning shown when the Before scan was recorded after the After scan. */

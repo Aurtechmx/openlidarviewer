@@ -12,14 +12,15 @@
  * session's summary names, which is the streamed one while it is open.
  */
 import type { InspectionSession } from '../io/session';
-import { recordBase, shiftAnnotation, streamedBesideLayers, type SessionLayerRecord, type SessionLayerSource } from '../io/sessionFrame';
-import type { Annotation } from '../render/annotate/types';
+import { recordBase, sameOrigin, shiftAnnotation, streamedBesideLayers, type SessionLayerRecord, type SessionLayerSource } from '../io/sessionFrame';
+import type { Annotation, SavedCameraState } from '../render/annotate/types';
 import { PREVIEW_RECORD, isPreviewRecord, streamRecordOf } from '../io/previewRecord';
 import { scanFactsFromStreaming } from './sessionScanFacts';
 import { knownSha256Field } from '../io/sourceFiles';
 import { isZUpFormat, type SourceFormat } from '../io/sniffFormat';
 import { factsOfFingerprintKey, fingerprintKey, nameAndCount } from '../model/layerFingerprintKey';
 import type { StreamingSource } from '../render/streaming/StreamingSource';
+import type { StoredView } from './appContext';
 
 type Vec3 = readonly [number, number, number];
 
@@ -47,6 +48,17 @@ export function isSummaryScan(session: InspectionSession, r: SessionLayerSource)
 export function summaryRecordOf(session: InspectionSession): SessionLayerRecord | undefined {
   const streamed = streamedBesideLayers(session);
   return session.projectFrame?.layers.find((r) => isPreviewRecord(r.layerId) === streamed && isSummaryScan(session, r));
+}
+
+/**
+ * The records of the loaded scan that was active when a file was saved beside a
+ * streamed one, and of the scans drawn from one origin with it. The up frame,
+ * the reference plane and the flight path of such a file are this scan's. Empty
+ * when the file has no record of it, null for any other file.
+ */
+export function activeLoadedRecords(session: InspectionSession): readonly SessionLayerRecord[] | null {
+  if (!streamedBesideLayers(session)) return null;
+  return (session.projectFrame?.layers ?? []).filter((r) => !isPreviewRecord(r.layerId) && sameOrigin(recordBase(r), session.origin));
 }
 
 /**
@@ -163,6 +175,24 @@ export function openStreamScan(stream: StreamingSource | null | undefined): Sess
 /** Whether two records are proven to be of one file: its name, its declared point count and its sampled content. */
 export function sameSource(a: SessionLayerSource, b: SessionLayerSource): boolean {
   return !!a.contentFingerprint && a.contentFingerprint === b.contentFingerprint && nameAndCount(a.sourceFingerprint) === nameAndCount(b.sourceFingerprint);
+}
+
+/** What {@link viewCamera} reads from the running app. */
+export interface OpenScans extends OpenLayers {
+  clouds(): readonly string[];
+  readonly streamingCloud: StreamingSource | null;
+}
+
+/** A saved view's camera on the scan as it is placed, or null when its scan is not open. */
+export function viewCamera(view: Pick<StoredView, 'pose' | 'scan'>, viewer: OpenScans, identity: Parameters<typeof openLayerRecord>[1]): SavedCameraState | null {
+  const r = view.scan;
+  if (!r) return view.pose;
+  const open = [...viewer.clouds().map((id) => openLayerRecord(viewer, identity, id)), openStreamScan(viewer.streamingCloud)].filter((x) => x !== null);
+  const found = open.find((x) => x.layerId === r.layerId) ?? open.find((x) => sameSource(x, r));
+  if (!found) return null;
+  const was = recordBase(r), is = recordBase(found);
+  const at = (p: readonly number[]): [number, number, number] => [p[0]! + was[0] - is[0], p[1]! + was[1] - is[1], p[2]! + was[2] - is[2]];
+  return { ...view.pose, position: at(view.pose.position), target: at(view.pose.target) };
 }
 
 /** Whether two records are of one file: its name, and its sampled content or else its declared point count. */

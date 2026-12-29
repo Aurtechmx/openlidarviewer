@@ -21,18 +21,19 @@
  *     two paths, out of its own slot, so it never replaces work this page
  *     holds.
  */
-import { layerFirst, offerHeldColours, plural, openScanOf, placeHeldViews, restoreHeldSessionWork, restoreHeldViews, restoredSentence, PAGE_HELD_WORK, type HeldWorkSlot, type OpenScan, type SessionIoDeps, type SessionModule } from './sessionIo';
+import { idsInScene, layerFirst, offerHeldColours, plural, openScanOf, placeHeldViews, restoreHeldSessionWork, restoreHeldViews, restoredSentence, stillHeld, PAGE_HELD_WORK, type HeldWorkSlot, type OpenScan, type SessionIoDeps, type SessionModule } from './sessionIo';
 import { scanFactsFromStreaming, type StreamingScanSource } from './sessionScanFacts';
 import { askForSessionRestore, heldSessionWork, holdSessionWork, sessionRestoreOvertaken, sessionRestoreSince } from './pendingSessionRestore';
 import { heldWorkFromSession, heldWorkToJson } from './heldWorkDoc';
 import { sessionUpAxisNote } from './sessionUpAxisNote';
 import { loadSessionOwnership, loadSessionSourceGate } from '../lazyChunks';
 import { checkFor, checkSource } from '../io/sessionSourceIdentity';
-import { heldViewLayers, recordBase, shiftAnnotation, shiftMeasurement, type HeldSessionWork, type SessionLayerRecord } from '../io/sessionFrame';
+import { heldViewLayers, recordBase, shiftAnnotation, shiftMeasurement, withSavedViews, type HeldSessionWork, type PlacedView, type SessionLayerRecord } from '../io/sessionFrame';
 import { isPreviewRecord, streamRecordOf } from '../io/previewRecord';
 import { openStreamScan } from './sessionViewFrame';
 import { ownByStream } from './measurementOwnership';
 import { factsOfFingerprintKey } from '../model/layerFingerprintKey';
+import type { StoredView } from './appContext';
 import type { SessionScanSummary } from '../io/session';
 import type { Measurement } from '../render/measure/types';
 import type { Annotation } from '../render/annotate/types';
@@ -78,7 +79,7 @@ export function streamRecordsFor(
   const file = streamRecordOf(stream);
   const reach = Math.max(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
   const sameFile = (r: SessionLayerRecord): boolean => !!file?.contentFingerprint && file.contentFingerprint === r.contentFingerprint
-    && nameAndCount(file.sourceFingerprint) === nameAndCount(r.sourceFingerprint) && (isPreviewRecord(r.layerId) || (r.upAxis === 'z' && held.upAxis === 'z'));
+    && nameAndCount(file.sourceFingerprint) === nameAndCount(r.sourceFingerprint) && (isPreviewRecord(r.layerId) || r.upAxis === 'z');
   const fits = held.layers.filter((r) => {
     const saved = factsOfFingerprintKey(r.sourceFingerprint);
     const placedOnStream = isPreviewRecord(r.layerId);
@@ -105,7 +106,7 @@ export function streamRecordsFor(
  * a stream is; beside static layers it names the stream's record. Unless
  * the whole-file SHA-256 of a local stream equals the recorded one, the source
  * question is asked first and each item keeps a record of its original source. Returns how many items
- * were placed; the rest stay held.
+ * were placed; the rest stay held, except an item on an open scan that the scene has already.
  */
 export async function restoreHeldWorkOntoStream(deps: SessionIoDeps, slot: HeldWorkSlot = PAGE_HELD_WORK): Promise<number> {
   if (slot === PAGE_HELD_WORK) await offerHeldColours(deps, null);
@@ -127,7 +128,7 @@ export async function restoreHeldWorkOntoStream(deps: SessionIoDeps, slot: HeldW
   const [record] = records;
   if (!record) return 0;
   const recordOf = (id: string | undefined): SessionLayerRecord | undefined => records.find((r) => r.layerId === id);
-  const taken = new Set([...viewer.measure.getMeasurements().map((m) => m.id), ...viewer.annotate.getAnnotations().map((a) => a.id)]);
+  const taken = idsInScene(viewer);
   const onStream = (x: Measurement | Annotation): boolean => {
     const names = namedLayers(x);
     return !taken.has(x.id) && names.length > 0 && names.every((id) => recordOf(id));
@@ -152,7 +153,10 @@ export async function restoreHeldWorkOntoStream(deps: SessionIoDeps, slot: HeldW
   const scanOf = (id: string): OpenScan | null => (recordOf(id) ? { origin, scan: openStreamScan(viewer.streamingCloud) ?? undefined } : openScanOf(deps, held, mapping, id));
   const heldViews = placeHeldViews(held, records, scanOf).length;
   const restored = measurements.length + annotations.length + heldViews;
-  if (restored === 0) return 0;
+  if (restored === 0) {
+    slot.set(stillHeld(deps, held));
+    return 0;
+  }
   const checks = [checkSource(null, { name: record.sourceName, sha256: records.every((r) => r.sha256 === record.sha256) ? record.sha256 : undefined }, await identity.digest(null))];
   if (!current()) return 0;
   const items = [...measurements, ...annotations].filter((x) => checkFor(x, checks) !== null);
@@ -168,21 +172,20 @@ export async function restoreHeldWorkOntoStream(deps: SessionIoDeps, slot: HeldW
   }
   if (own) ownByStream([...measurements, ...annotations], own.layerId);
   let recut = { recut: 0, withheld: 0 };
+  // A shape being drawn and a note card open on another scan go on.
   if (measurements.length > 0) {
-    viewer.measure.loadMeasurements([...viewer.measure.getMeasurements(), ...measurements]);
+    viewer.measure.loadKeepingDraft([...viewer.measure.getMeasurements(), ...measurements]);
     recut = viewer.measure.recutDerived?.() ?? recut;
   }
-  if (annotations.length > 0) viewer.annotate.loadAnnotations([...viewer.annotate.getAnnotations(), ...annotations]);
-  const done = new Set([...measurements.map((m) => m.id), ...annotations.map((a) => a.id)]);
-  const rest = { measurements: held.measurements.filter((m) => !done.has(m.id)), annotations: held.annotations.filter((a) => !done.has(a.id)) };
+  if (annotations.length > 0) viewer.annotate.loadKeepingCard([...viewer.annotate.getAnnotations(), ...annotations]);
   const views = restoreHeldViews(deps, held, records, scanOf);
-  const named = new Set([...[...rest.measurements, ...rest.annotations].flatMap(namedLayers), ...views.rest.flatMap(heldViewLayers)]);
-  slot.set({ ...held, layers: held.layers.filter((l) => named.has(l.layerId)), ...rest, views: views.rest.length > 0 ? views.rest : undefined });
+  const rest = stillHeld(deps, held, views.rest);
+  slot.set(rest);
   deps.refreshMeasurePanel();
   deps.refreshAnnotationPanel();
   const left = rest.measurements.length + rest.annotations.length + views.rest.length;
   deps.showToast(
-    restoredSentence(records, { measurements: measurements.length, annotations: annotations.length, views: views.count }, `the streamed scan “${record.sourceName || stream.name}”`)
+    restoredSentence(records, { measurements: measurements.length, annotations: annotations.length, views: views.count }, `the streamed scan “${record.sourceName || stream.name}”`, held.fromScene)
       + (items.length > 0 ? ' Its source is not confirmed as the same file, so each item records its original source.' : '')
       + (left > 0 ? ` ${plural(left, 'item')} ${left === 1 ? 'is' : 'are'} still waiting for another scan.` : '')
       + sessionUpAxisNote({ recorded: undefined, formatAxis: 'z', live: null, recut }),
@@ -201,44 +204,63 @@ async function storedHeldWork(json: string, deps: SessionIoDeps): Promise<HeldSe
 
 const STREAM = Symbol('stream');
 
-/** The open scans this held work could be placed on now: static layer ids, and the stream. */
-async function targetsOf(held: HeldSessionWork, deps: SessionIoDeps): Promise<Array<string | typeof STREAM>> {
-  await deps.viewerReady;
-  const viewer = deps.getViewer();
-  const out: Array<string | typeof STREAM> = [];
-  const live = layerFirst(deps.liveLayers?.() ?? [], deps.getActiveLayerId());
-  if (live.length > 0) {
-    const own = await loadSessionOwnership();
-    const mapping = own.mapSessionLayers({ projectOrigin: held.projectOrigin, layers: held.layers }, live);
-    const liveOf = (id: string): string | null => {
-      const m = mapping.byId.get(id);
-      return m?.kind === 'resolved' ? m.liveId : null;
-    };
-    // An item is placed only when every layer it names is open, so a scan counts only for such an item.
-    for (const x of [...held.measurements, ...held.annotations]) {
-      const ids = namedLayers(x).map(liveOf);
-      if (ids.length === 0 || ids.includes(null)) continue;
-      for (const id of ids) if (id && !out.includes(id)) out.push(id);
-    }
-    for (const v of held.views ?? []) {
-      // A clip box or a camera on a streamed scan is placed through that stream.
-      if (heldViewLayers(v).some((id) => !liveOf(id) && !(isPreviewRecord(id) && v.view.clipLayerId))) continue;
-      for (const id of heldViewLayers(v).map(liveOf)) if (id && !out.includes(id)) out.push(id);
-    }
-  }
-  const stream = viewer.streamingCloud as Stream | null;
-  const own = viewer.clouds().length > 0 ? streamRecordOf(stream) : null;
-  if (stream && (viewer.clouds().length === 0 || own) && deps.sourceIdentity) {
-    const { matchSessionToScan } = await deps.loadSession();
-    if (streamRecordsFor(held, stream, own?.sourceOrigin ?? deps.exportOrigin(), matchSessionToScan).length > 0) out.push(STREAM);
-  }
-  return out;
+/** Whether the saved-view list lacks `view`, or a part of its display state. */
+function listLacks(list: readonly StoredView[], view: PlacedView): boolean {
+  const after = withSavedViews(list, [view]);
+  return after.length > list.length || list.some((v, i) => v.state !== after[i]!.state);
 }
 
-/** Whether a stored copy of held work names a scan that is open now. */
-export async function storedHeldWorkMatchesOpen(json: string, deps: SessionIoDeps): Promise<boolean> {
+/** How many items and views held work has. */
+const sizeOf = (work: HeldSessionWork): number => work.measurements.length + work.annotations.length + (work.views?.length ?? 0);
+
+/**
+ * The open scans this held work could be placed on: static layer ids, and the
+ * stream. What the scene or the view list already has is not placed again.
+ * `rest` is the held work that a session saved from the scene would not
+ * contain.
+ */
+async function targetsOf(held: HeldSessionWork, deps: SessionIoDeps): Promise<{ readonly targets: ReadonlySet<string | typeof STREAM>; readonly rest: HeldSessionWork }> {
+  await deps.viewerReady;
+  const viewer = deps.getViewer();
+  const live = layerFirst(deps.liveLayers?.() ?? [], deps.getActiveLayerId());
+  const mapping = live.length > 0 ? (await loadSessionOwnership()).mapSessionLayers({ projectOrigin: held.projectOrigin, layers: held.layers }, live) : null;
+  const liveOf = (id: string): string | null => {
+    const m = mapping?.byId.get(id);
+    return m?.kind === 'resolved' ? m.liveId : null;
+  };
+  const stream = viewer.streamingCloud as Stream | null;
+  const own = viewer.clouds().length > 0 ? streamRecordOf(stream) : null;
+  const o = own?.sourceOrigin ?? deps.exportOrigin();
+  const origin: Vec3 = [o[0], o[1], o[2]];
+  const records = stream && (viewer.clouds().length === 0 || own) && deps.sourceIdentity
+    ? streamRecordsFor(held, stream, origin, (await deps.loadSession()).matchSessionToScan)
+    : [];
+  const onStream = (id: string): boolean => records.some((r) => r.layerId === id);
+  const here = idsInScene(viewer);
+  const items = [...held.measurements, ...held.annotations].filter((x) => !here.has(x.id)).map(namedLayers);
+  const list = deps.currentViews?.() ?? [];
+  const scanOf = (id: string): OpenScan | null => (onStream(id) ? { origin, scan: openStreamScan(viewer.streamingCloud) ?? undefined } : openScanOf(deps, held, mapping, id));
+  const views = placeHeldViews(held, held.layers, scanOf);
+  const listed = new Set(views.filter((v) => !listLacks(list, v.placed)).map((v) => v.view));
+  const lacking = views.filter((v) => !listed.has(v.view)).flatMap((v) => heldViewLayers(v.view));
+  // An item is placed only when every layer it names is open, so a scan counts only for such an item.
+  const layers = [...items.filter((ids) => ids.every(liveOf)).flat(), ...lacking].map(liveOf).filter((id): id is string => id !== null);
+  const streamed = items.some((ids) => ids.length > 0 && ids.every(onStream)) || lacking.some(onStream);
+  return {
+    targets: new Set<string | typeof STREAM>(streamed ? [...layers, STREAM] : layers),
+    rest: stillHeld(deps, held, (held.views ?? []).filter((v) => !listed.has(v))),
+  };
+}
+
+/**
+ * Whether a stored copy of held work has something to place on an open scan, or
+ * `'on-page'` when all of its items and views are on the page.
+ */
+export async function storedHeldWorkMatchesOpen(json: string, deps: SessionIoDeps): Promise<boolean | 'on-page'> {
   const held = await storedHeldWork(json, deps);
-  return !!held && (await targetsOf(held, deps)).length > 0;
+  if (!held) return false;
+  const { targets, rest } = await targetsOf(held, deps);
+  return targets.size > 0 || (sizeOf(rest) === 0 && 'on-page');
 }
 
 /**
@@ -253,10 +275,10 @@ export async function restoreStoredHeldWork(json: string, deps: SessionIoDeps): 
   if (!work) return { placed: 0, rest: json };
   const slot: HeldWorkSlot = {
     get: () => work,
-    set: (next) => { work = next && next.measurements.length + next.annotations.length + (next.views?.length ?? 0) > 0 ? next : null; },
+    set: (next) => { work = next && sizeOf(next) > 0 ? next : null; },
   };
   let placed = 0;
-  for (const target of await targetsOf(work, deps)) {
+  for (const target of (await targetsOf(work, deps)).targets) {
     if (!work) break;
     placed += target === STREAM ? await restoreHeldWorkOntoStream(deps, slot) : await restoreHeldSessionWork(deps, target, slot);
   }
@@ -264,6 +286,10 @@ export async function restoreStoredHeldWork(json: string, deps: SessionIoDeps): 
     deps.showToast('No session work was placed on the open scan. It stays saved in this browser.');
     return { placed, rest: json };
   }
+  // What was placed is on the page, so it leaves the page's held work too.
+  const mine = heldSessionWork();
+  const waits = mine && (await targetsOf(mine, deps)).rest;
+  if (waits && heldSessionWork() === mine) holdSessionWork(waits);
   if (work && !heldSessionWork()) {
     holdSessionWork(work);
     work = null;

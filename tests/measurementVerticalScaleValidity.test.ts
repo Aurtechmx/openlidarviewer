@@ -31,7 +31,7 @@ import { buildMeasurementRows } from '../src/report/ReportMeasurementSection';
 import { aggregate } from '../src/render/measure/measurementChains';
 import { gradeMeasurement } from '../src/render/measure/measurementTrust';
 import { profileCsvRefusal } from '../src/render/measure/profileSummary';
-import { VERTICAL_SCALE_NOT_AVAILABLE, type Measurement } from '../src/render/measure/types';
+import { HEIGHTS_NOT_IN_ONE_FRAME, VERTICAL_SCALE_NOT_AVAILABLE, type Measurement } from '../src/render/measure/types';
 import { PointCloud } from '../src/model/PointCloud';
 import type { CrsInfo } from '../src/io/crs';
 import { installFakeDom } from './support/measurePanelDom';
@@ -271,7 +271,17 @@ describe('another layer\'s frame never authorises a height', () => {
   it('a measurement spanning both layers is not given either frame', async () => {
     const w = await world([A, B], 'a');
     w.measure.loadMeasurements([m('both', 'height', [[0, 0, 0], [0, 0, 100]], 'layer-a', { pickLayers: ['layer-a', 'layer-b'] })]);
-    // Neither layer's metre scale applies, so the figure is the stored 100 units, labelled as such.
+    // The layers name two vertical datums, so the stored 100 units are no height difference: the row and the CSV both refuse it.
+    await exportMeasurementsFile('csv', w.deps());
+    expect(w.files).toEqual([]);
+    expect(w.refusals[0]).toContain('use different coordinate frames');
+    expect(w.measure.getSummaries()[0]!.value).toBe(HEIGHTS_NOT_IN_ONE_FRAME);
+  });
+
+  it('a measurement spanning two layers with one datum and two units is not given either frame', async () => {
+    const w = await world([A, { id: 'b', stable: 'layer-b', file: 'yard.las', crs: YARD }], 'a');
+    w.measure.loadMeasurements([m('both', 'height', [[0, 0, 0], [0, 0, 100]], 'layer-a', { pickLayers: ['layer-a', 'layer-b'] })]);
+    // Neither layer's scale applies, so the figure is the stored 100 units, labelled as such.
     expect(w.measure.getSummaries()[0]!.value).toBe('100 (unit unverified)');
   });
 });

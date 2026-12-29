@@ -47,9 +47,9 @@ export function recenter(coords: Float64Array, origin: [number, number, number])
 /**
  * The one origin a scene can honestly claim, or `null` when it has none.
  *
- * Every cloud is recentred on its OWN `computeOrigin(min)`, and nothing
- * re-places a mesh by an origin delta afterwards — so two files whose origins
- * differ are already drawn in frames that do not line up. There is then no
+ * Every cloud is recentred on its OWN `computeOrigin(min)`. The origins to pass
+ * are the ones the clouds are DRAWN from: that one, less the placement of a
+ * layer in the project frame (`drawnOriginOf`). When they differ there is no
  * single answer to "what world coordinate is local zero", and picking one
  * cloud's (the newest, the first, the streaming one) would hand its frame to
  * points that were never in it. Unanimity is the only defensible assertion:

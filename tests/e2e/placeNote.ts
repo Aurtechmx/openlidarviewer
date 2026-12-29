@@ -29,11 +29,9 @@ export async function placeNote(page: Page, title: string): Promise<void> {
 export const noteRow = (page: Page, title: string) =>
   page.locator('.olv-anno-panel .olv-ap-row', { has: page.locator('.olv-ap-name', { hasText: title }) });
 
-/** Each note of the session that Save session writes, as title and survey position to the millimetre. */
-export async function savedNotes(page: Page): Promise<Array<[string, number[]]>> {
-  const download = page.waitForEvent('download');
-  await firePaletteAction(page, 'save session', 'Save session');
-  const s = JSON.parse(readFileSync((await (await download).path())!, 'utf8')) as {
+/** Each note of a session document, as title and survey position to the millimetre. */
+export function notesOf(json: string): Array<[string, number[]]> {
+  const s = JSON.parse(json) as {
     origin: number[];
     projectFrame?: { layers: Array<{ layerId: string; sourceOrigin: number[] }> };
     annotations: Array<{ title: string; owner?: { layerId?: string; frame?: string }; localPosition: { x: number; y: number; z: number } }>;
@@ -44,4 +42,11 @@ export async function savedNotes(page: Page): Promise<Array<[string, number[]]>>
     const from = own?.sourceOrigin ?? s.origin;
     return [a.title, [a.localPosition.x, a.localPosition.y, a.localPosition.z].map((c, k) => Math.round((c + from[k]!) * 1e3) / 1e3)];
   });
+}
+
+/** Each note of the session that Save session writes. */
+export async function savedNotes(page: Page): Promise<Array<[string, number[]]>> {
+  const download = page.waitForEvent('download');
+  await firePaletteAction(page, 'save session', 'Save session');
+  return notesOf(readFileSync((await (await download).path())!, 'utf8'));
 }

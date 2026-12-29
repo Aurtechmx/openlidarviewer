@@ -22,14 +22,16 @@ import { importSession as runImport, restoreHeldSessionWork, type SessionIoDeps 
 import { restoreHeldWorkOntoStream } from '../../src/app/heldWorkRestore';
 import { heldSessionClip, heldSessionColours, heldSessionWork, holdSessionWork, clearPendingSessionRestore, pendingSessionWaits, replaceWaitingSessions } from '../../src/app/pendingSessionRestore';
 import { createProjectFrameService, projectFrameInputFrom, sceneOriginFor, sessionImportOrigins } from '../../src/app/projectFrame';
-import { createLayerService } from '../../src/app/LayerService';
+import { clearedLasso, createLayerService, layerLeaves } from '../../src/app/LayerService';
+import type { SceneFollowDeps } from '../../src/app/sceneFollow';
 import { handOverLayer, moveLayerWork } from '../../src/app/layerWorkMove';
-import { CrsService, type CrsOverridePort } from '../../src/geo/CrsService';
+import { CrsService, resolveLayerCrs, type CrsOverridePort } from '../../src/geo/CrsService';
 import type { CrsOverride } from '../../src/geo/CrsOverrideStore';
 import { createCrsCoordinator } from '../../src/app/crsCoordinator';
+import { streamCrsReads } from '../../src/app/exportCrsResolver';
 import { cloudFileOf, markSourceDigestSettled, rememberCloudFile } from '../../src/io/sourceFiles';
 import type { CrsInfo } from '../../src/io/crs';
-import { serializeActiveSession } from '../../src/app/sessionSnapshot';
+import { serializeActiveSession, type SessionSnapshotDeps } from '../../src/app/sessionSnapshot';
 import * as sessionModule from '../../src/io/session';
 import { loadHeldWorkRestore, loadSessionOwnership, loadSessionSourceGate } from '../../src/lazyChunks';
 import { AttachmentStore, type AttachmentRef } from '../../src/model/annotationAttachments';
@@ -42,7 +44,9 @@ import type { Measurement } from '../../src/render/measure/types';
 import type { ViewStateBundle } from '../../src/io/viewState';
 import type { ClipBox } from '../../src/render/clip/clipBox';
 import type { ColorMode } from '../../src/render/colorModes';
+import type { LassoArmingDeps } from '../../src/ui/LassoVolumeTool';
 import type { LoadResult } from '../../src/io/loadFile';
+import type { SourceFormat } from '../../src/io/sniffFormat';
 import { ownershipViewOf, releaseOpenStreamMarks } from '../../src/app/measurementOwnership';
 
 /** The storage the next open runs in. */
@@ -104,13 +108,13 @@ export function stores() {
     attachments,
     heldAttachments: null as (() => readonly AttachmentRef[]) | null,
     getAnnotations: () => annotations,
-    loadAnnotations: (list: Annotation[]) => { annotations = [...list]; },
+    loadAnnotations: (list: Annotation[]) => { annotations = [...list]; }, loadKeepingCard: (list: Annotation[]) => { annotations = [...list]; },
     reset: () => { attachments.retainOnly(annotate.heldAttachments?.() ?? []); annotations = []; },
     resetHistory: () => {},
     remove: (id: string) => { annotations = annotations.filter((a) => a.id !== id); },
     claimUnowned: (id: string) => claim(annotations, id, false),
     setLayerResolver: (f: typeof noteLayerOf) => { noteLayerOf = f; }, setLayerPresence: () => {}, setOwnerProvider: (f: typeof ownerOf) => { ownerOf = f; },
-    settleCard: () => false, forgetHistoryOf: () => {},
+    settleCard: () => false, forgetHistoryOf: () => {}, heldWork: (): Annotation[] => [],
     moveAnnotations: (move: (a: Annotation) => Annotation) => { annotations = annotations.map(move); },
     layerOf: (c: unknown) => noteLayerOf?.(c) ?? null,
   };
@@ -119,13 +123,14 @@ export function stores() {
     unitSystem: 'metric' as const,
     unitFrameOf: () => null,
     getMeasurements: () => measurements,
-    loadMeasurements: (list: Measurement[]) => { measurements = list; },
-    layersMoved: (list: Measurement[] | null) => { if (list) measurements = list; },
+    loadMeasurements: (list: Measurement[]) => { measurements = list; }, loadKeepingDraft: (list: Measurement[]) => { measurements = list; },
+    putVertexBack: () => {}, layersMoved: (list: Measurement[] | null) => { if (list) measurements = list; },
     reset: () => { measurements = []; },
     removeMeasurement: (id: string) => { measurements = measurements.filter((m) => m.id !== id); return null; },
     claimUnowned: (id: string) => claim(measurements, id, true),
     setLayerResolver: (f: typeof layerOf) => { layerOf = f; }, setOwnerProvider: (f: typeof ownerOf) => { ownerOf = f; },
-    drafting: false, finishCurrent: () => {},
+    // No shape is drawn in this stand-in, and it keeps no undo steps.
+    drafting: false, draftLayers: [] as string[], finishCurrent: () => {}, claimDraft: () => {}, forgetShapes: () => false, heldWork: (): Measurement[] => [],
     layerOf: (c: unknown) => layerOf?.(c) ?? null,
   };
   return { measure, annotate, ownerOf: () => ownerOf?.() };
@@ -146,8 +151,8 @@ const CRS_OF: Record<LayerCrs, CrsInfo | null> = {
   none: null,
 };
 
-/** `bytes`: the content of the file, when it is not the one its name and origin give. */
-export interface StaticLayer { id: string; name: string; origin: V3; crs?: LayerCrs; bytes?: ArrayBuffer }
+/** `bytes`: the content of the file, when it is not the one its name and origin give. `format`: LAS when absent. */
+export interface StaticLayer { id: string; name: string; origin: V3; crs?: LayerCrs; bytes?: ArrayBuffer; format?: SourceFormat }
 
 /** The content of the file of a layer: one file for one name and origin, another for any other. */
 export function fileBytes(s: Pick<StaticLayer, 'name' | 'origin'>): ArrayBuffer {
@@ -185,6 +190,10 @@ export interface AppOptions {
   /** The real controllers, where the test drives them. */
   annotate?: AnnotationController;
   measure?: MeasureController;
+  /** Drops the lasso result that waits for Save. */
+  clearLasso?: LassoArmingDeps['clearPending'];
+  /** The Clip panel, where the test drives it. */
+  clipPanel?: SceneFollowDeps['clipPanel'] & ViewStateCoordinatorDeps['clipPanel'];
 }
 
 /** The app with the static layers of `opts` opened as files, the first one active. */
@@ -203,11 +212,13 @@ export function makeApp(opts: AppOptions) {
   const clouds = new Map<string, PointCloud>();
   let stream: { renderOrigin: V3; close?(): Promise<void> } | null = null;
   // `dense`: read at a higher density, so the extent of the points is larger.
-  const cloudOf = (name: string, origin: V3, crs: LayerCrs = 'shared', dense = false): PointCloud => ({
-    name, pointCount: dense ? 9000 : 1000, declaredPointCount: N, sourceFormat: 'las', sourceOrigin: origin, origin, rebaseQuantum: () => ({ horizontal: 0, vertical: 0 }),
+  const cloudOf = (name: string, origin: V3, crs: LayerCrs = 'shared', dense = false, format: SourceFormat = 'las'): PointCloud => ({
+    name, pointCount: dense ? 9000 : 1000, declaredPointCount: N, sourceFormat: format, sourceOrigin: origin, origin, rebaseQuantum: () => ({ horizontal: 0, vertical: 0 }),
     metadata: { crs: CRS_OF[crs] }, bounds: () => ({ min: [0.5, 0.5, 0], max: dense ? [290.25, 440.5, 4.875] : [290, 440, 4.8] }), attributes: {},
   } as unknown as PointCloud);
   let clip: ClipBox | null = null;
+  /** The clip box goes with the scene, as `retireSceneState` in main.ts does it. */
+  const retireClip = (): void => { clip = null; opts.clipPanel?.setVisible(false); };
   /** The colour mode of each layer and of the stream, the hidden classes and the filter windows on screen. */
   const shown = { modes: new Map<string, ColorMode>(), stream: 'rgb' as ColorMode, hidden: [] as number[], elevation: null as [number, number] | null, intensity: null as [number, number] | null };
   /** Where the layer service placed each layer in the project frame. */
@@ -271,10 +282,11 @@ export function makeApp(opts: AppOptions) {
   const projectFrame = createProjectFrameService(context);
   const quiet = new Proxy({}, { get: () => () => {} });
   const crsService = new CrsService(opts.picks ?? pickStore());
+  const streamCrs = streamCrsReads(crsService, () => (activeId ? stream : null) as never);
   const layerService = createLayerService({
     getViewer: () => viewer as never, getInspector: () => quiet as never, context, refreshCompass: () => {}, projectFrame, identity,
     onLayersMoved: (moved, say) => moveLayerWork(moved, { viewer: viewer as never, identity, views: views(), showToast: say }), scans,
-    isOpening: () => loading || pendingSessionWaits(), showToast: (m) => { toasts.push(m); },
+    isOpening: () => loading || pendingSessionWaits(), showToast: (m) => { toasts.push(m); }, clipPanel: opts.clipPanel,
     resolveCrs: (name, detected, identity) => crsService.resolveFor({ name, detected: detected ?? undefined, source: 'las-vlr', identity }),
   });
   const crsCoordinator = createCrsCoordinator({
@@ -291,7 +303,7 @@ export function makeApp(opts: AppOptions) {
   const listed = { views: [] as string[] };
   const viewStates = createViewStateCoordinator({
     getViewer: () => viewer as never, inspector: quiet as never, bookmarks, hasScan: () => clouds.size > 0 || stream !== null, getActiveScanId: () => activeId,
-    classLegend: { getVisibility: () => ({ hiddenCodes: () => shown.hidden }), applyFilter: (codes) => { shown.hidden = [...codes]; } }, clipPanel: { setVisible: () => {}, setState: () => {}, clear: () => {} },
+    classLegend: { getVisibility: () => ({ hiddenCodes: () => shown.hidden }), applyFilter: (codes) => { shown.hidden = [...codes]; } }, clipPanel: opts.clipPanel ?? { setVisible: () => {}, setState: () => {}, clear: () => {} },
     layers: { identity, liveLayers: () => io.liveLayers?.() ?? [], showToast: (m) => { toasts.push(m); } },
     getPointFilters: () => shown, onElevationFilterRestored: (w) => { shown.elevation = w; }, onIntensityFilterRestored: (w) => { shown.intensity = w; },
     followScene: (on) => layerService.followScene(on), sceneScans: () => layerService.sceneScans(), sunShading: { settings: () => null, restore: () => {} },
@@ -318,7 +330,7 @@ export function makeApp(opts: AppOptions) {
     getActiveCloud: () => (activeId ? clouds.get(activeId) ?? null : null),
     ...sessionImportOrigins({
       frame, activeId: () => activeId, viewerIds: () => [...clouds.keys()], stableIdFor: identity.stableIdFor,
-      cloud: (v) => clouds.get(v), placement, fallback: sceneOrigin, record: identity.recordFor,
+      cloud: (v) => clouds.get(v), placement, fallback: sceneOrigin, record: identity.recordFor, crs: crsService,
     }),
     sourceIdentity: { digest: () => Promise.resolve({ sha256: null, note: 'not available' }), hashForSave: () => Promise.resolve(null), confirm },
     bookmarks, currentViews: views, setInspectorViews: (n: string[]) => { listed.views = n; },
@@ -328,11 +340,11 @@ export function makeApp(opts: AppOptions) {
       viewStates.apply(s, layerId, clipLayerId);
     },
     restoreLayerColors: viewStates.restoreLayerColors,
-    refreshLayerFrames: () => layerService.refreshCrsFlags(), retireSceneState: () => { clip = null; }, setCrsOverride: (args: Parameters<CrsService['setOverride']>[0]) => crsService.setOverride(args), currentCrs: () => crsService.current(), showToast: (m: string) => { toasts.push(m); }, setDropError: (m: string) => { errors.push(m); },
+    refreshLayerFrames: () => layerService.refreshCrsFlags(), retireSceneState: retireClip, keepClip: () => layerService.keepClip(), setCrsOverride: (args: Parameters<CrsService['setOverride']>[0]) => crsService.setOverride(args), currentCrs: () => crsService.current(), streamCrs: () => streamCrs.current(), showToast: (m: string) => { toasts.push(m); }, setDropError: (m: string) => { errors.push(m); },
   } as unknown as SessionIoDeps;
   Object.assign(s.streaming, {
     crsCoordinator, bookmarks, showToast: (m: string) => { toasts.push(m); }, refreshViewsUI: () => { listed.views = bookmarks.names(); },
-    restoreHeldWork: () => restoreHeldWorkOntoStream(io), followScene: () => layerService.followScene(),
+    restoreHeldWork: () => restoreHeldWorkOntoStream(io), followScene: () => layerService.followScene(), releaseClip: () => layerService.releaseClip(), keepClip: () => layerService.keepClip(),
   });
   let sampled = 0;
   const deps = {
@@ -346,13 +358,13 @@ export function makeApp(opts: AppOptions) {
       setCancelHandler: (f: (() => void) | null) => { cancel = f ?? cancel; }, setError: (m: string) => { errors.push(m); },
     },
     loadLocalSource: (s: { name?: string }): Promise<LoadResult> => {
-      if (opening) return Promise.resolve({ cloud: cloudOf(opening.name, opening.origin, opening.crs, opening.dense), originalPointCount: 1000, downsampled: false });
+      if (opening) return Promise.resolve({ cloud: cloudOf(opening.name, opening.origin, opening.crs, opening.dense, opening.format), originalPointCount: 1000, downsampled: false });
       sampled++;
       opts.duringSample?.();
       if (opts.loadError) return Promise.reject(opts.loadError);
       return Promise.resolve({ cloud: cloudOf(s.name ?? NAME, opts.sampleOrigin ?? previewOrigin, opts.sampleCrs), originalPointCount: N, downsampled: true });
     },
-    closeStreaming: () => { detach(); layerService.followScene(); },
+    closeStreaming: () => { detach(); layerService.followScene(); crsCoordinator.streamSceneChanged(); },
     // An open makes its layer active before the layer has a record, and reads its coordinate system later.
     scans: { setActive: (id: string) => { if (identity.recordFor(id)) activate(id); else select(id); }, get activeId() { return activeId; } },
     layerIdentity: identity,
@@ -370,9 +382,9 @@ export function makeApp(opts: AppOptions) {
   } as unknown as OpenScanDeps;
 
   let previewOrigin: V3 = [0, 0, 0];
-  /** Open the file; `during` runs while the preview is up, then the build goes on or throws what it returns. */
-  const open = async (during: (o: V3) => Error | void | Promise<Error | void>, bytes = BYTES, fname = NAME): Promise<void> => {
-    const env = makeEnv(new ArrayBufferRangeSource(bytes));
+  /** Open the file; `during` runs while the preview is up, then the build goes on or throws what it returns. `more` is set on the storage the open runs in. */
+  const open = async (during: (o: V3) => Error | void | Promise<Error | void>, bytes = BYTES, fname = NAME, more: Partial<HeavyLasBridgeEnv> = {}): Promise<void> => {
+    const env = { ...makeEnv(new ArrayBufferRangeSource(bytes)), ...more };
     const build = env.runIndex;
     env.runIndex = async (req) => {
       previewOrigin = [...stream!.renderOrigin];
@@ -386,28 +398,37 @@ export function makeApp(opts: AppOptions) {
     // Restores that the open does not wait for.
     for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
   };
-  /** Save the session. `onScreen` saves the camera and the clip box on screen, else those of {@link live}. */
-  const save = (onScreen = false): ReturnType<typeof sessionModule.parseSession> => sessionModule.parseSession(serializeActiveSession(sessionModule, {
+  /** What a save reads. `onScreen` saves the camera and the clip box on screen, else those of {@link live}. */
+  const saveDeps = (onScreen = false): SessionSnapshotDeps => ({
     getViewer: () => viewer as never, activeCloud: () => (activeId ? clouds.get(activeId)! : null), analysedResult: () => null, verticalUnitToMetres: () => null,
-    captureViewState: () => { if (!onScreen) return live.state; const { camera, clip: box } = viewStates.capture(); return { camera, clip: box }; }, ...(onScreen ? { sceneScans: () => layerService.sceneScans() } : {}), savedViews: views, origin: sceneOrigin, crs: () => crsService.current(), layerGroups: () => [],
+    captureViewState: () => { if (!onScreen) return live.state; const { camera, clip: box } = viewStates.capture(); return { camera, clip: box }; }, ...(onScreen ? { sceneScans: () => layerService.sceneScans() } : {}), savedViews: views, origin: sceneOrigin, crs: () => crsService.current(), streamCrs: () => streamCrs.current(), layerCrs: (c) => resolveLayerCrs(crsService, c), layerGroups: () => [],
     ownershipView: () => ownershipViewOf(viewer, identity.stableIdFor, activeId), heldWork: heldSessionWork, heldColours: heldSessionColours, heldClip: heldSessionClip, appVersion: 'test',
     onWithheld: (m) => { toasts.push(`withheld: ${m}`); },
     projectFrame: (force) => projectFrameInputFrom({ frame: frame(), layerIds: [...clouds.keys()], cloud: (id) => clouds.get(id), record: identity.recordFor, placement }, force),
-  }));
+  });
+  /** Save the session. */
+  const save = (onScreen = false): ReturnType<typeof sessionModule.parseSession> => sessionModule.parseSession(serializeActiveSession(sessionModule, saveDeps(onScreen)));
+  /** The steps of `removeCloud` in main.ts that apply here, in the same order. */
   const removeStatic = (id: string): void => {
+    const left = layerLeaves(viewer as never, id, { identity, lastDrawn: layerService.lastDrawn, bookmarks, refreshViewsUI: () => { listed.views = bookmarks.names(); }, clearLasso: opts.clearLasso });
     crsCoordinator.forgetLayer(clouds.get(id));
     clouds.delete(id);
     placements.delete(id);
-    if (activeId === id) { const next = [...clouds.keys()][0]; if (next) activate(next); else select(null); }
-    layerService.refreshCrsFlags();
-    if (clouds.size === 0) releaseOpenStreamMarks(viewer as never);
+    const [next] = clouds.keys();
+    if (activeId === id && next) activate(next); else { if (activeId === id) select(null); crsCoordinator.streamSceneChanged(); }
+    layerService.refreshCrsFlags(left);
+    if (clouds.size === 0) { releaseOpenStreamMarks(viewer as never); if (stream) crsCoordinator.refreshCrsForStreamingCloud(stream as never); }
   };
-  /** Read the layer again at a higher density, as the Export panel does. `during` runs while both copies are open. */
-  const reload = async (id: string, during?: (copy: string) => void): Promise<string> => {
+  /**
+   * Read the layer again at a higher density, as the Export panel does. `during` runs while both copies are open.
+   * The origin of the copy is `by` away, as that of an XYZ or PLY read at another density can be.
+   */
+  const reload = async (id: string, during?: (copy: string) => void, by: V3 = [0, 0, 0]): Promise<string> => {
     const c = clouds.get(id)!;
     const crs = (Object.keys(CRS_OF) as LayerCrs[]).find((k) => CRS_OF[k] === (c.metadata?.crs ?? null))!;
     const copy = `${id}+`;
-    await openStatic({ id: copy, name: c.name, origin: [...c.sourceOrigin] as V3, crs, dense: true });
+    const from = [...c.sourceOrigin] as V3;
+    await openStatic({ id: copy, name: c.name, origin: add(from, by), crs, dense: true, bytes: fileBytes({ name: c.name, origin: from }) });
     during?.(copy);
     if (!handOverLayer({ viewer: viewer as never, identity, views: views(), showToast: (m) => { toasts.push(m); } }, id, copy)) throw new Error('the reload was refused');
     removeStatic(id);
@@ -426,10 +447,13 @@ export function makeApp(opts: AppOptions) {
     goToNote: (id: string) => layerService.jumpToNote(id), layerService,
     shown, capture: () => viewStates.capture(),
     saveView: () => viewStates.saveCurrentView(), restoreView: (i: number) => viewStates.applyView(i), useBox, refreshFrames: () => layerService.refreshCrsFlags(),
-    crsService, removeStatic, reload, open, openStatic, save, live, viewer, work, clouds, bookmarks, views, toasts, errors, listed, identity, confirm, io, deps, streaming: s.streaming,
-    cancel: () => cancel?.(), active: () => activeId, sampled: () => sampled, sceneOrigin, closeScan: () => {
-      // What Close scan does once its question is answered.
-      detach(); clouds.clear(); placements.clear(); layerService.refreshCrsFlags(); clip = null; select(null); work.measure.reset(); work.annotate.reset(); bookmarks.clear(); clearPendingSessionRestore();
+    crsService, crsCoordinator, streamCrs, removeStatic, reload, open, openStatic, save, saveDeps, live, viewer, work, clouds, bookmarks, views, toasts, errors, listed, identity, confirm, io, deps, streaming: s.streaming,
+    cancel: () => cancel?.(), active: () => activeId, sampled: () => sampled, sceneOrigin,
+    /** What Close scan does once its question is answered. main.ts passes `keepHeld` true. */
+    closeScan: (keepHeld = false) => {
+      detach(); clouds.clear(); placements.clear(); layerService.refreshCrsFlags();
+      if (opts.clearLasso?.()) toasts.push(clearedLasso());
+      retireClip(); select(null); work.measure.reset(); work.annotate.reset(); bookmarks.clear(); clearPendingSessionRestore(keepHeld);
     },
   };
 }

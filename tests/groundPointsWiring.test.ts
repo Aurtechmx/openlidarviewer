@@ -5,12 +5,19 @@
  * replaced with recorders. The tests check which scans are refused and why,
  * what the dialog offers, and the ZIP that Save downloads.
  */
+import { createHash } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { GroundPointsDialogInput } from '../src/ui/groundPointsDialog';
 
 const dialogs = vi.hoisted(() => [] as unknown[]);
 vi.mock('../src/ui/groundPointsDialog', () => ({ openGroundPointsDialog: (d: unknown) => { dialogs.push(d); } }));
 const downloads = vi.hoisted(() => [] as Array<{ blob: Blob; name: string }>);
+/** Set to stand in for the file hash. */
+const hashing = vi.hoisted(() => ({ instead: null as null | typeof import('../src/export/exportDigests').sourceDigestOf }));
+vi.mock('../src/export/exportDigests', async (original) => {
+  const real = await original<typeof import('../src/export/exportDigests')>();
+  return { ...real, sourceDigestOf: (...a: Parameters<typeof real.sourceDigestOf>) => (hashing.instead ?? real.sourceDigestOf)(...a) };
+});
 vi.mock('../src/io/download', () => ({ triggerDownload: (blob: Blob, name: string) => downloads.push({ blob, name }) }));
 
 import { exportGroundPoints, type GroundPointsShell } from '../src/app/groundPointsWiring';
@@ -22,10 +29,14 @@ import type { GlobalPoints } from '../src/convert/globalPoints';
 import { rememberCloudFile } from '../src/io/sourceFiles';
 import { readZipDirectory, readZipEntry } from '../src/io/zipRead';
 import type { PointCloud } from '../src/model/PointCloud';
+import { decodeFull } from '../src/convert/decodeFull';
+import { CrsService, datasetIdentity } from '../src/geo/CrsService';
+import { memoryPort } from './helpers/crsTestKit';
 
 beforeEach(() => {
   dialogs.length = 0;
   downloads.length = 0;
+  hashing.instead = null;
 });
 
 /** A 20 m square: ground on a 1 m lattice, with a few vegetation returns. */
@@ -40,6 +51,8 @@ function points(): GlobalPoints {
 
 const METRIC: WriteLasOptions = { epsg: 32612, linearUnitCode: 9001, quantisation: { scale: [0.01, 0.01, 0.01], offset: [500000, 4100000, 0] } };
 
+const sha256Of = async (file: File): Promise<string> => createHash('sha256').update(new Uint8Array(await file.arrayBuffer())).digest('hex');
+
 function lasFile(name: string, opts: WriteLasOptions): File {
   return new File([writeLas(points(), opts) as Uint8Array<ArrayBuffer>], name);
 }
@@ -52,7 +65,7 @@ function cloudWith(file: File | null): PointCloud {
 
 function shellFor(cloud: PointCloud | null, over: Partial<GroundPointsShell> = {}) {
   const toasts: string[] = [];
-  const shell: GroundPointsShell = { activeCloud: () => cloud, stableIdFor: () => 'L1', toast: (m) => toasts.push(m), ...over };
+  const shell: GroundPointsShell = { activeCloud: () => cloud, crsService: new CrsService(memoryPort()), toast: (m) => toasts.push(m), ...over };
   return { shell, toasts };
 }
 
@@ -149,10 +162,8 @@ describe('ground points export: dialog and download', () => {
   });
 
   it('previews ground returns from the file with progress, then downloads the ZIP with the source SHA-256', async () => {
-    const sha = 'ab'.repeat(32);
-    const { shell } = shellFor(cloudWith(lasFile('quarry.las', METRIC)), {
-      sourceIdentity: { digest: async () => ({ sha256: `sha256:${sha}` }) } as unknown as GroundPointsShell['sourceIdentity'],
-    });
+    const file = lasFile('quarry.las', METRIC);
+    const { shell } = shellFor(cloudWith(file));
     await exportGroundPoints(shell);
     const fractions: number[] = [];
     const sel = await lastDialog().preview({ spacing: 5 }, new AbortController().signal, (_pass, f) => fractions.push(f));
@@ -168,16 +179,15 @@ describe('ground points export: dialog and download', () => {
     const dir = await readZipDirectory(blob);
     const meta = JSON.parse(new TextDecoder().decode(await readZipEntry(blob, dir.find((e) => e.name.endsWith('metadata.json'))!)));
     const text = JSON.stringify(meta);
-    expect(text).toContain(sha);
+    expect(text).toContain(await sha256Of(file));
     expect(text).toContain('quarry.las');
     expect(text).toContain('Test survey');
     expect(text).toContain('4100020');
   });
 
   it('records why the source SHA-256 is missing when the digest is unavailable', async () => {
-    const { shell } = shellFor(cloudWith(lasFile('quarry.las', METRIC)), {
-      sourceIdentity: { digest: async () => { throw new Error('hash worker gone'); } } as unknown as GroundPointsShell['sourceIdentity'],
-    });
+    hashing.instead = async () => { throw new Error('hash worker gone'); };
+    const { shell } = shellFor(cloudWith(lasFile('quarry.las', METRIC)));
     await exportGroundPoints(shell);
     const sel = await lastDialog().preview({ spacing: 10 }, new AbortController().signal, () => {});
     await lastDialog().save(sel, { frame: 'survey' });
@@ -185,5 +195,127 @@ describe('ground points export: dialog and download', () => {
     const dir = await readZipDirectory(blob);
     const meta = new TextDecoder().decode(await readZipEntry(blob, dir.find((e) => e.name.endsWith('metadata.json'))!));
     expect(meta).toContain('not computed');
+  });
+});
+
+describe('ground points export: a system set in the Inspector for the scan', () => {
+  type Choice = Parameters<CrsService['setOverride']>[0]['override'];
+  const UTM: Choice = { epsg: 32612, kind: 'projected' };
+  const UTAH: WriteLasOptions = { ...METRIC, epsg: 3566, linearUnitCode: 9003 };
+  const NO_SYSTEM = 'The file names no coordinate reference system, so a grid spacing has no known unit.';
+  const noteOf = (own: string, set: string): string => `This export uses the system of the file, ${own}, not ${set}, which is set for the scan in the Inspector.`;
+
+  /** The file opened as a scan, with `choice` made in the Inspector. */
+  async function scanWith(file: File, choice?: Choice) {
+    const cloud = await decodeFull(await file.arrayBuffer(), file.name);
+    rememberCloudFile(cloud, file);
+    const crsService = new CrsService(memoryPort());
+    const detected = cloud.metadata?.crs ?? undefined;
+    crsService.resolveForScan({ name: cloud.name, detected, source: 'las-vlr', identity: datasetIdentity(cloud) });
+    if (choice) crsService.setOverride({ override: choice, detected, source: 'las-vlr' });
+    return shellFor(cloud, { crsService });
+  }
+
+  /** What the dialog says of the system, and the files that Save writes at 5 units. */
+  async function packageOf(file: File, choice?: Choice) {
+    const { shell, toasts } = await scanWith(file, choice);
+    await exportGroundPoints(shell);
+    expect(toasts).toEqual([]);
+    const d = lastDialog();
+    await d.save(await d.preview({ spacing: 5 }, new AbortController().signal, () => {}), { frame: 'survey' });
+    const blob = downloads.at(-1)!.blob;
+    const dir = await readZipDirectory(blob);
+    const read = async (name: string) => new TextDecoder().decode(await readZipEntry(blob, dir.find((e) => e.name === name)!));
+    const { createdAt: _at, ...metadata } = JSON.parse(await read('metadata.json')) as Record<string, unknown> & { limitations: string[] };
+    return { note: d.crsNote ?? null, csv: await read('ground-points.csv'), readme: await read('README.md'), metadata };
+  }
+
+  it('names both systems in the dialog, README.md and metadata.json, and writes the rows and the system of the file', async () => {
+    const plain = await packageOf(lasFile('utah.las', UTAH));
+    const set = await packageOf(lasFile('utah.las', UTAH), UTM);
+    const note = noteOf('EPSG:3566', 'EPSG:32612');
+    expect(set.note).toBe(`${note} To use another projected system, export the scan as LAS in that system and open the result.`);
+    expect(set.metadata.limitations).toContain(note);
+    expect(set.readme.split('\n')).toContain(`- ${note}`);
+    // The note is the only difference to the export with nothing set.
+    expect(set.csv).toBe(plain.csv);
+    expect(set.readme.replace(`- ${note}\n`, '')).toBe(plain.readme);
+    expect({ ...set.metadata, limitations: set.metadata.limitations.filter((l) => l !== note) }).toEqual(plain.metadata);
+    expect(plain.metadata.coordinateReference).toMatchObject({ horizontal: 'EPSG:3566', horizontalUnit: 'US survey foot' });
+  });
+
+  it('says nothing when nothing is set, when the code of the file is confirmed, and after Use detected', async () => {
+    const plain = await packageOf(lasFile('utah.las', UTAH));
+    expect(plain.note).toBeNull();
+    expect(JSON.stringify(plain)).not.toContain('Inspector');
+    for (const choice of [{ epsg: 3566, kind: 'projected' }, { epsg: null, kind: 'detected' }] as const) {
+      expect(await packageOf(lasFile('utah.las', UTAH), choice), choice.kind).toEqual(plain);
+    }
+  });
+
+  it('names a system without a code, and local coordinates, by name', async () => {
+    const wkt = wktForEpsg(26912)!.replace(/PROJCS\["[^"]*"/, 'PROJCS["Site grid 7"').replace(/,AUTHORITY\["EPSG","\d+"\]\]$/, ']');
+    const own = new File([writeLas14(points(), { ...METRIC, epsg: null, wkt }) as Uint8Array<ArrayBuffer>], 'site.las');
+    expect((await packageOf(own, UTM)).metadata.limitations).toContain(noteOf('Site grid 7', 'EPSG:32612'));
+    expect((await packageOf(lasFile('utah.las', UTAH), { epsg: null, kind: 'local' })).metadata.limitations).toContain(noteOf('EPSG:3566', 'Local coordinates (no CRS)'));
+  });
+
+  // A file written in degrees is refused as well, so the advice asks for a projected system.
+  it.each([UTM, { epsg: 4326, kind: 'geographic' }] as const)('says that the system set in the Inspector is not used when the file names none: %o', async (choice) => {
+    const { shell, toasts } = await scanWith(lasFile('nocrs.las', { ...METRIC, epsg: null, linearUnitCode: null }), choice);
+    await exportGroundPoints(shell);
+    expect(toasts).toEqual([`The file names no coordinate reference system, so a grid spacing has no known unit. This export does not use EPSG:${choice.epsg}, which is set in the Inspector. To give the file a system, export the scan as LAS in a projected system and open the result.`]);
+    expect(dialogs).toHaveLength(0);
+  });
+
+  it.each([undefined, { epsg: null, kind: 'local' }, { epsg: null, kind: 'detected' }] as const)('keeps the plain refusal when no system is set: %o', async (choice) => {
+    const { shell, toasts } = await scanWith(lasFile('nocrs.las', { ...METRIC, epsg: null, linearUnitCode: null }), choice);
+    await exportGroundPoints(shell);
+    expect(toasts).toEqual([NO_SYSTEM]);
+  });
+});
+
+describe('ground points export: the scan changes or the dialog closes while it is saved', () => {
+  const preview = () => lastDialog().preview({ spacing: 5 }, new AbortController().signal, () => {});
+
+  it('stops the hash and downloads nothing when it is cancelled', async () => {
+    let told: AbortSignal | undefined;
+    hashing.instead = (_ref, _digest, signal) => new Promise((done) => {
+      told = signal;
+      signal!.addEventListener('abort', () => done({ sha256: null, note: 'cancelled' }));
+    });
+    const { shell } = shellFor(cloudWith(lasFile('quarry.las', METRIC)));
+    await exportGroundPoints(shell);
+    const selection = await preview();
+    const ctl = new AbortController();
+    const writing = lastDialog().save(selection, { frame: 'survey', signal: ctl.signal });
+    expect(told?.aborted).toBe(false);
+    ctl.abort();
+    await writing;
+    expect(downloads).toHaveLength(0);
+  });
+
+  it('says that the ground points were not saved when the dialog closes first', async () => {
+    const { shell, toasts } = shellFor(cloudWith(lasFile('quarry.las', METRIC)));
+    await exportGroundPoints(shell);
+    expect(toasts).toEqual([]);
+    lastDialog().notSaved();
+    expect(toasts).toEqual(['The ground points of quarry.las were not saved: the dialog was closed while the ZIP was being made.']);
+  });
+
+  it('states the hash of the file it read after another scan became active', async () => {
+    const [read, other] = [lasFile('quarry.las', METRIC), lasFile('other.las', { ...METRIC, epsg: 32613 })];
+    expect(await sha256Of(read)).not.toBe(await sha256Of(other));
+    let active = cloudWith(read);
+    const { shell } = shellFor(active, { activeCloud: () => active });
+    await exportGroundPoints(shell);
+    const selection = await preview();
+    active = cloudWith(other);
+    await lastDialog().save(selection, { frame: 'survey' });
+    const { blob, name } = downloads.at(-1)!;
+    expect(name).toBe('quarry-ground-points.zip');
+    const entry = (await readZipDirectory(blob)).find((e) => e.name === 'metadata.json')!;
+    const meta = JSON.parse(new TextDecoder().decode(await readZipEntry(blob, entry))) as { source: { sha256: string } };
+    expect(meta.source.sha256).toBe(await sha256Of(read));
   });
 });

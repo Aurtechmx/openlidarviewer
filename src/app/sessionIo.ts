@@ -83,6 +83,8 @@ import {
   heldSessionClassChanges,
   heldSessionColours,
   heldSessionWork,
+  heldSessionClip,
+  heldViewOnEach,
   holdSessionClassChanges,
   holdSessionClip,
   holdSessionColours,
@@ -103,7 +105,10 @@ import {
   waitingSessionText,
   type SessionEdits,
 } from './pendingSessionRestore';
+import { sessionApplied } from './sessionApplied';
 import { followWaitingWork } from './waitingWorkEdits';
+import { heldWorkToJson } from './heldWorkDoc';
+import { itemsInOtherState } from './recovery/recoveryJournal';
 import type { SavedView } from '../io/session';
 import type { ClipBox } from '../render/clip/clipBox';
 import type { ReplaceOutcome, ReplaceRequest } from './discardGuard';
@@ -119,9 +124,10 @@ import { classFrameKey, restoreClassChangesDetailed } from './session/classChang
 import { isPreviewRecord, streamRecordOf } from '../io/previewRecord';
 import { matchedScanOf, sameFileMatch, type MatchedScan } from './sessionMatchedScan';
 import { factsOfFingerprintKey } from '../model/layerFingerprintKey';
-import { isSummaryScan, olderStreamWork, openStreamScan, sameFile, sceneShiftOf, summaryRecordOf, type DrawnScan } from './sessionViewFrame';
-import { ownByStream } from './measurementOwnership';
-import { heldViewLayers, listedView, recordBase, shiftAnnotation, shiftClip, shiftMeasurement, shiftSavedView, streamedBesideLayers, withSavedViews, type HeldSessionWork, type HeldView, type PlacedView, type SessionLayerRecord } from '../io/sessionFrame';
+import { activeLoadedRecords, isSummaryScan, olderStreamWork, openStreamScan, sameFile, sceneShiftOf, summaryRecordOf, type DrawnScan } from './sessionViewFrame';
+import { ownByStream, ownerIdsOf } from './measurementOwnership';
+import { clearedShape } from './layerLeaves';
+import { heldViewLayers, listedView, recordBase, sameOrigin, shiftAnnotation, shiftClip, shiftMeasurement, shiftSavedView, streamedBesideLayers, withSavedViews, type HeldSessionWork, type HeldView, type PlacedView, type SessionLayerRecord } from '../io/sessionFrame';
 
 // Re-exported so `sessionIo`'s public API is unchanged — `openScan.ts` reads
 // `scanFactsFromStatic` off `./sessionScanFacts` directly (the hot scan-open path
@@ -168,6 +174,8 @@ export interface SessionModule {
     claims: SessionSpatialClaims,
     declared: DeclaredSpatialFacts,
   ) => SessionSpatialVerdict;
+  /** An id no other measurement has. */
+  freshMeasurementId?: () => string;
 }
 
 /**
@@ -245,12 +253,16 @@ export interface SessionIoDeps {
   refreshLayerFrames?: () => void;
   /** Take the clip box and the point filters of a waiting session out of the scene with its work. */
   retireSceneState?: () => void;
+  /** Read the clip box before that. The result puts back one set on an open scan (`LayerService.keepClip`). */
+  keepClip?: () => (() => void) | null;
   /**
    * The active scan's CRS before the restore (`crsService.current()`). The
    * notice says when the restore changed it. Absent: the scan's own declared
    * CRS stands in for it when the record is complete.
    */
   currentCrs?: () => ResolvedCrs | null;
+  /** The open stream's own CRS, which is not the active scan's beside a loaded one. Absent: {@link currentCrs}. */
+  streamCrs?: () => ResolvedCrs | null;
   /** The classifier's facts about the frame in force (`crsService.context()`), for the class restore notice. */
   classifierFrame?: () => ClassifierFrame | null;
   /**
@@ -418,6 +430,22 @@ export function sameSessionWork(
   return open.views.every((v, i) => !v.state && v.name === file.views[i]!.name && JSON.stringify(v.pose) === JSON.stringify(file.views[i]!.camera));
 }
 
+/**
+ * The ids of the held items that `session` holds in another state, as before a
+ * rename. The held work is read as a file is, so equal items compare equal.
+ * Held work that cannot be read counts as another state.
+ */
+function heldInOtherState(session: InspectionSession, parse: SessionModule['parseSession']): ReadonlySet<unknown> {
+  const held = heldSessionWork();
+  if (!held) return new Set();
+  const itemsOf = ({ origin, projectFrame, measurements, annotations }: InspectionSession): string => JSON.stringify({ origin, projectFrame, measurements, annotations });
+  try {
+    return new Set(itemsInOtherState(itemsOf(parse(heldWorkToJson(held))), itemsOf(session)));
+  } catch {
+    return new Set([...held.measurements, ...held.annotations].map((x) => x.id));
+  }
+}
+
 /** The longest CRS name the restore notice prints; a session is untrusted input. */
 const CRS_NOTICE_NAME_MAX = 80;
 
@@ -432,7 +460,7 @@ const CRS_UNIT_WORDS: Readonly<Record<string, string>> = {
  * service resolved and its unit, whether or not it has an EPSG code. A local
  * choice with a declared unit says so; one without says no unit.
  */
-export function appliedCrsSentence(crs: ResolvedCrs): string {
+export function appliedCrsSentence(crs: ResolvedCrs, scan = 'this scan'): string {
   const raw = (crs.name ?? '').replace(/\s+/g, ' ').trim();
   const name = raw.length > CRS_NOTICE_NAME_MAX ? `${raw.slice(0, CRS_NOTICE_NAME_MAX - 1)}…` : raw;
   const unit = CRS_UNIT_WORDS[crs.linearUnit] ?? 'linear unit not declared';
@@ -443,7 +471,7 @@ export function appliedCrsSentence(crs: ResolvedCrs): string {
     : crs.kind === 'local'
     ? `${name || 'Local coordinates'} (no EPSG code; ${unit})`
     : `${name || (crs.epsg != null ? `EPSG:${crs.epsg}` : 'an unnamed coordinate system')}${crs.epsg != null && !name.includes(String(crs.epsg)) ? ` [EPSG:${crs.epsg}]` : ''} (${unit})`;
-  return `This session set the coordinate system to ${label}. It applies to this scan for now and is not saved on this device.`;
+  return `This session set the coordinate system to ${label}. It applies to ${scan} for now and is not saved on this device.`;
 }
 
 /**
@@ -613,7 +641,7 @@ export async function importSession(
     // no GPU backend is needed — just a non-null instance).
     await deps.viewerReady;
     const viewer = deps.getViewer();
-    const { parseSession, rebaseSessionGeometry, matchSessionToScan, detectSessionSpatialConflict, sessionScanOrigin } =
+    const { parseSession, rebaseSessionGeometry, matchSessionToScan, detectSessionSpatialConflict, sessionScanOrigin, freshMeasurementId } =
       await deps.loadSession();
     // The text of a session that waits was read at its import; the file can be moved or changed since.
     text = (waited ? waitingSessionText(file) : undefined) ?? await file.text();
@@ -665,7 +693,8 @@ export async function importSession(
     scanSwapped = targetChanged;
     const want = session.scanSummary?.fileName;
     const savedOrigin = sessionScanOrigin?.(session);
-    const judge = (facts: ScanFacts): ScanMatch => sameFileMatch(matchSessionToScan(session.scanSummary, facts, savedOrigin), session.scanSummary, facts, savedOrigin);
+    const judge = (facts: ScanFacts): ScanMatch =>
+      sameFileMatch(matchSessionToScan(session.scanSummary, facts, savedOrigin), session.scanSummary, facts, savedOrigin, facts.origin ?? viewer.streamingCloud?.renderOrigin);
     // The saved layer ids are this file's page's ids, not this page's. Each
     // layer the file's project frame records is matched to an open layer on its
     // source evidence (fingerprint, file origin, axis, EPSG) before anything is
@@ -676,7 +705,9 @@ export async function importSession(
     // placed was put there by the user since, and is kept beside it.
     const clearedForReapply = !!(opts.reapply && haveCloud && deps.sourceIdentity);
     if (clearedForReapply && !opts.again) {
-      viewer.measure.reset();
+      // A shape begun while the file is read has its points on the open scan.
+      if (viewer.measure.drafting) viewer.measure.loadKeepingDraft([]);
+      else viewer.measure.reset();
       // Not a reset, which drops the bytes of attached files.
       viewer.annotate.loadAnnotations([]);
     }
@@ -727,6 +758,7 @@ export async function importSession(
     // match asks the user to confirm before anything is applied.
     let scanMatch: ScanMatch | undefined;
     let sourceChecks: readonly SourceCheck[] = [];
+    const streamedSummary = streamedBesideLayers(session);
     const summaryRecord = summaryRecordOf(session);
     const summaryLayer = (summaryRecord && frameMapping?.byId.get(summaryRecord.layerId)) ?? null;
     const matched = haveCloud
@@ -803,8 +835,10 @@ export async function importSession(
       // "Apply anyway" path overrides identity CONFIDENCE only; a spatial-frame
       // conflict is a harder, different failure and is never waved through.)
       const declaredSpatial = on?.declared ?? {};
+      // The session states the axis of its active layer. The scan its summary
+      // names beside layers is a LAS or LAZ streamed from disk, so Z-up.
       const claimed = detectSessionSpatialConflict(
-        sessionSpatialClaimsOf(session),
+        sessionSpatialClaimsOf(streamedSummary ? { ...session, upAxis: 'z' } : session),
         declaredSpatial,
       );
       // The coordinate system is that of the summary's scan. While that scan is not open it is not applied, so it conflicts with nothing.
@@ -874,7 +908,6 @@ export async function importSession(
       held = part.held;
       waiting = part.missing;
     }
-    const streamedSummary = streamedBesideLayers(session);
     // The scan the summary names, as it is drawn here: the open stream, or the layer it maps to.
     const streamAt = openStreamRecord?.sourceOrigin ?? deps.exportOrigin();
     const drawnId = summaryLayer?.kind === 'resolved' ? summaryLayer.liveId : scanVerified ? anchorId : null;
@@ -927,45 +960,51 @@ export async function importSession(
       const move = (to: readonly [number, number, number] | null | undefined): SavedView => (from && to ? shiftSavedView(view, between(from, to)) : view);
       const m = r && mapping?.byId.get(r.layerId);
       const at = m?.kind === 'resolved' ? deps.layerOrigin?.(m.liveId) : null;
+      /** The view as it is held for a scan of that record, with its clip box recorded on the scan the box is on. */
+      const heldFor = (l: SessionLayerRecord): HeldView => ({ layerId: l.layerId, view: { ...move(l.sourceOrigin), ...(box && clip ? { clip: shiftClip(clip, between(recordBase(box), box.sourceOrigin)), clipLayerId: box.layerId } : {}) } });
       if (haveCloud && box && !boxTo && r) {
         // A view waits until each scan it is on is open.
-        waitingViews.push({ layerId: r.layerId, view: { ...move(r.sourceOrigin), clip: shiftClip(clip!, between(recordBase(box), box.sourceOrigin)), clipLayerId: box.layerId } });
+        waitingViews.push(heldFor(r));
       } else if (r && at && m?.kind === 'resolved') {
         list({ ...move(at), scan: layerScan(m.liveId) });
         placedViews.push({ layerId: r.layerId, view: move(r.sourceOrigin) });
       } else if (drawn && (!own || (own === summaryRecord && m?.kind !== 'ambiguous' && drawn.scene !== streamAt))) {
         list({ ...shiftSavedView(view, between(from ?? drawn.file, drawn.scene)), scan: drawn.scene === streamAt ? streamScan : layerScan(drawnId) });
         if (r) placedViews.push({ layerId: r.layerId, view: move(r.sourceOrigin) });
-      } else if (r && (haveCloud || isPreviewRecord(r.layerId))) {
-        const boxed = box && clip ? { clip: shiftClip(clip, between(recordBase(box), box.sourceOrigin)), clipLayerId: box.layerId } : {};
-        waitingViews.push({ layerId: r.layerId, view: { ...move(r.sourceOrigin), ...boxed } });
-      }
+      } else if (r && (haveCloud || isPreviewRecord(r.layerId))) waitingViews.push(heldFor(r));
       else if (haveCloud && streamedSummary) viewsLost++;
       else {
         list(haveCloud ? { ...move(anchorAt()), scan: viewer.streamingCloud && !on?.cloud ? streamScan : layerScan(anchorId) } : { ...view, scan: r });
-        // Saved during a preview whose work is held: the view is that one, so it is not held beside its copy here.
-        const preview = haveCloud || r ? undefined : heldSessionWork()?.layers.find((l) => isPreviewRecord(l.layerId) && isSummaryScan(session, l));
-        if (preview) placedViews.push({ layerId: preview.layerId, view: move(preview.sourceOrigin) });
+        // The view may be held for its scan already: it is not held beside its copy here.
+        if (!haveCloud) placedViews.push(...(r ? [r] : (heldSessionWork()?.layers ?? []).filter((l) => isSummaryScan(session, l))).map(heldFor));
       }
     }
     // A view placed from one record of a file is not held for another record of it.
-    for (const p of [...placedViews]) {
-      const r = recordById.get(p.layerId);
-      for (const l of r ? heldSessionWork()?.layers ?? [] : []) if (l.layerId !== p.layerId && isPreviewRecord(l.layerId) && sameFile(l, r!)) placedViews.push({ layerId: l.layerId, view: shiftSavedView(p.view, between(r!.sourceOrigin, l.sourceOrigin)) });
-    }
+    placedViews.push(...placedViews.flatMap((p) => heldViewOnEach(p, frameLayers, heldSessionWork()?.layers ?? [], sameFile).slice(1)));
     const viewsWait = waitingViews.length > 0;
     // The coordinate system and the filters are the summary's scan's too.
     const summaryAway = haveCloud && !drawn && (streamedSummary || !!summaryRecord);
+    // The up axis, the reference plane and the flight path are drawn and read over the active loaded scan, else over the streamed one.
+    // They are restored only when the file recorded them for that scan.
+    const setUpOn = activeLoadedRecords(session);
+    const isActiveLayer = (r: SessionLayerRecord): boolean => { const m = mapping?.byId.get(r.layerId); return m?.kind === 'resolved' && m.liveId === deps.getActiveLayerId(); };
+    const overActive = setUpOn
+      ? viewer.clouds().length > 0 && (setUpOn.length > 0 ? setUpOn.some(isActiveLayer) : sameOrigin(session.origin, deps.exportOrigin()))
+      : !summaryAway && !(on && !on.cloud && viewer.clouds().length > 0);
     // The camera and the clip box each belong to the scan recorded for them, else to the summary's.
-    // One on a closed layer that shares the frame of the summary's scan has the same place on that scan.
+    // When that scan is a closed layer, the summary's scan or an open layer in the same frame gives the same place.
     const placeOf = (id: string | undefined): ScenePlace | { readonly away: string } | null => {
       const r = haveCloud && id ? recordById.get(id) : undefined;
       if (!r) return null;
-      const m = mapping?.byId.get(r.layerId);
-      if (m?.kind === 'resolved' && deps.layerOrigin?.(m.liveId)) return { liveId: m.liveId, from: recordBase(r) };
-      if (openStreamRecord && sameFile(r, openStreamRecord)) return { liveId: null, from: recordBase(r) };
-      const shared = summaryRecord && !summaryAway && !streamedSummary && between(recordBase(r), recordBase(summaryRecord)).every((c) => c === 0);
-      return shared ? null : { away: r.sourceName };
+      const from = recordBase(r);
+      const onLayer = (l: SessionLayerRecord): ScenePlace | null => { const m = mapping?.byId.get(l.layerId); return m?.kind === 'resolved' && deps.layerOrigin?.(m.liveId) ? { liveId: m.liveId, from } : null; };
+      const own = onLayer(r);
+      if (own) return own;
+      if (openStreamRecord && sameFile(r, openStreamRecord)) return { liveId: null, from };
+      const shared = summaryRecord && !summaryAway && !streamedSummary && between(from, recordBase(summaryRecord)).every((c) => c === 0);
+      if (shared) return null;
+      const near = isPreviewRecord(r.layerId) ? undefined : frameLayers.find((l) => !isPreviewRecord(l.layerId) && sameOrigin(recordBase(l), from) && onLayer(l));
+      return (near && onLayer(near)) ?? { away: r.sourceName };
     };
     const cameraPlace = session.camera ? placeOf(session.cameraLayerId) : null;
     const clipPlace = session.clip ? placeOf(session.clipLayerId) : null;
@@ -1040,12 +1079,18 @@ export async function importSession(
           : x.owner!.frame === 'project' ? deps.layerOrigin?.(id) : null;
         return own ?? anchorAt();
       };
+      // A layer can have another up axis than the active layer of the session.
+      const axisOf = (x: Annotation | Measurement): 'y' | 'z' => {
+        const axis = live?.find((l) => l.layerId === x.owner?.layerId)?.upAxis;
+        return axis === 'y' || axis === 'z' ? axis : session.upAxis;
+      };
+      const axes = new Set(unconfirmed.map(axisOf));
       const identity = deps.sourceIdentity;
       if (!opts.skipScanConfirm && questionOpenElsewhere()) {
         deps.showToast(QUESTION_OPEN);
         return false;
       }
-      const ok = opts.skipScanConfirm || await ask(() => identity.confirm({ checks: sourceChecks, items: unconfirmed, originOf, upAxis: session.upAxis }));
+      const ok = opts.skipScanConfirm || await ask(() => identity.confirm({ checks: sourceChecks, items: unconfirmed, originOf, upAxis: axes.size === 1 ? [...axes][0]! : session.upAxis }));
       if (ok === null || overtaken()) return false;
       if (!ok) {
         if (offer) return keepForItsScan();
@@ -1056,8 +1101,8 @@ export async function importSession(
       if (overtaken()) return false;
       geo = {
         ...geo,
-        measurements: labelWork(geo.measurements, sourceChecks, originOf, session.upAxis),
-        annotations: labelWork(geo.annotations, sourceChecks, originOf, session.upAxis),
+        measurements: geo.measurements.flatMap((m) => labelWork([m], sourceChecks, originOf, axisOf(m))),
+        annotations: geo.annotations.flatMap((a) => labelWork([a], sourceChecks, originOf, axisOf(a))),
       };
     }
     // The scan could have been swapped in under us since we matched (this import
@@ -1096,11 +1141,12 @@ export async function importSession(
         name: file.name,
         // The work in the scene is that of a session waiting for its scan.
         ...(!haveCloud && pendingSessionWaits() ? { noSave: true } : {}),
-        identical: sameSessionWork(
+        // The text in an open note card is in neither.
+        identical: !viewer.annotate.hasUnsavedEdit && sameSessionWork(
           { measurements: viewer.measure.getMeasurements(), annotations: viewer.annotate.getAnnotations(), views: deps.currentViews?.() ?? [] },
           geo,
         ),
-        held: heldWorkReplacedBy(session),
+        held: heldWorkReplacedBy(session, heldInOtherState(session, parseSession)),
         // A save with a streamed scan alone leaves held work out, as one with no scan does.
         ...(viewer.clouds().length > 0 ? {} : { noScan: true }),
       }));
@@ -1168,14 +1214,13 @@ export async function importSession(
         override: { epsg: sessionCrs.epsg ?? null, kind: sessionCrs.kind, ...(localUnit ? { localUnit } : {}) },
         detected: on?.crs,
         source: 'user-override' as const,
-        ...(several && of ? { target: of } : {}),
+        ...(several && of ? { target: of, ...(on?.cloud ? {} : { streamed: true }) } : {}),
       };
       const declared = on?.declared ?? {};
       // The action applies the session's CRS the way an Inspector pick does.
       const applySessionCrs = (): void => {
-        const open = on?.cloud ? viewer.clouds().some((id) => viewer.getCloud(id) === on.cloud) && (several || deps.getActiveScanId() === targetId)
-          : viewer.streamingCloud === targetStreamingCloud && deps.getActiveScanId() === targetId;
-        if (!open) return;
+        const open = on?.cloud ? viewer.clouds().some((id) => viewer.getCloud(id) === on.cloud) : viewer.streamingCloud === targetStreamingCloud;
+        if (!open || !(several || deps.getActiveScanId() === targetId)) return;
         deps.setCrsOverride({ ...override, persist: true });
         deps.refreshLayerFrames?.();
       };
@@ -1193,8 +1238,8 @@ export async function importSession(
       // names this, and nothing is claimed when nothing was applied (null).
       // The CRS in use before the restore, so the notice can say whether the
       // restore changed it.
-      const before = deps.currentCrs && on?.primary !== false
-        ? deps.currentCrs()
+      const inUse = on && !on.cloud ? deps.streamCrs ?? deps.currentCrs : !on || on.viewerId === targetId ? deps.currentCrs : undefined;
+      const before = inUse ? inUse()
         : typeof override.detected?.isGeographic === 'boolean' ? resolvedFromCrsInfo(override.detected, 'las-vlr') : undefined;
       const appliedCrs = kindConflict ? null : deps.setCrsOverride({ ...override, persist: false });
       crsApplied = appliedCrs !== null;
@@ -1218,8 +1263,9 @@ export async function importSession(
       // The file's declaration decides only when that CRS is not known.
       const unchanged = before !== undefined && appliedCrs ? sameActiveCrs(before, appliedCrs) : sameAsFile;
       if (!unchanged && appliedCrs) {
-        // Only for the scan it was applied to.
-        crsNotice = { text: ` ${appliedCrsSentence(appliedCrs)}`, action: { label: 'Keep', onClick: applySessionCrs } };
+        // Only for the scan it was applied to, which is named when a loaded and a streamed scan are open.
+        const named = viewer.streamingCloud && viewer.clouds().length > 0 ? on?.facts.fileName : undefined;
+        crsNotice = { text: ` ${appliedCrsSentence(appliedCrs, named)}`, action: { label: 'Keep', onClick: applySessionCrs } };
       }
       // A local unit the session names but could not restore is said, not dropped in silence.
       const droppedUnit = sessionCrs.kind === 'local' && !localUnit ? CRS_UNIT_WORDS[sessionCrs.linearUnit] : undefined;
@@ -1293,11 +1339,15 @@ export async function importSession(
     const placedSince = <T extends { id: string }>(list: () => readonly T[]): T[] => (clearedForReapply ? list().filter((x) => !placedIds.has(x.id)) : []);
     const drawnMeasurements = placedSince(() => viewer.measure.getMeasurements());
     const drawnAnnotations = placedSince(() => viewer.annotate.getAnnotations());
-    viewer.measure.loadMeasurements([...ownedMeasurements, ...drawnMeasurements]);
+    const listed = [...ownedMeasurements, ...drawnMeasurements];
+    const open = viewer.measure.openShape;
+    viewer.measure.loadMeasurements(listed);
+    // The shape being drawn goes on. It gets another id when it is a measurement of the file that Undo opened again.
+    if (open) viewer.measure.loadMeasurements(listed, session.measurements.some((m) => m.id === open.id) ? { ...open, id: freshMeasurementId!() } : open);
     // Profiles and volumes cut along an up axis the reopened layer no longer
     // resolves to are re-cut along its frame, or withheld with the reason.
     const recut = viewer.measure.recutDerived?.() ?? { recut: 0, withheld: 0 };
-    const axisNote = sessionUpAxisNote({ recorded: session.upFrame, formatAxis: session.upAxis, live: haveCloud && !otherScan && !summaryAway && on?.primary !== false ? deps.activeUpFrame?.() ?? null : null, recut });
+    const axisNote = sessionUpAxisNote({ recorded: session.upFrame, formatAxis: session.upAxis, live: haveCloud && !otherScan && overActive && (setUpOn || !on?.cloud || on.viewerId === targetId) ? deps.activeUpFrame?.() ?? null : null, recut });
     if (waited) putSessionFiles(file);
     viewer.annotate.loadAnnotations([...ownedAnnotations, ...drawnAnnotations]);
     applied = true;
@@ -1351,6 +1401,8 @@ export async function importSession(
     // scan; the next fresh open applies this file again onto that scan.
     // A file that holds work on a streamed large file alone is all held already.
     const allHeld = streamRecords.length > 0 && session.projectFrame!.layers.length === streamRecords.length && work.measurements.length + work.annotations.length + listedViews.length === 0;
+    // The clip box, reference plane and flight path of a file that is applied again wait for that: the scan that opens may be another.
+    const appliedAgain = !haveCloud && !allHeld;
     let restoredViews: readonly StoredView[] = [];
     const copies = unsavedCopiesOf(session);
     const otherViews = (): StoredView[] => (deps.currentViews?.() ?? []).filter((v) => !restoredViews.includes(v));
@@ -1378,7 +1430,9 @@ export async function importSession(
         if (notes.length > 0) viewer.annotate.resetHistory();
         deps.bookmarks.restore(otherViews());
         deps.setInspectorViews(deps.bookmarks.names());
+        const putClipBack = deps.keepClip?.();
         deps.retireSceneState?.();
+        putClipBack?.();
         deps.refreshMeasurePanel();
         deps.refreshAnnotationPanel();
       },
@@ -1405,13 +1459,14 @@ export async function importSession(
     if (groups) deps.restoreLayerGroups(groups.groups);
     else if (work.layerGroups) deps.restoreLayerGroups(work.layerGroups);
     // A view setting, additive within v8: absent leaves the plane as it is.
-    if (session.referencePlane && !otherScan && !summaryAway) deps.restoreReferencePlane?.(session.referencePlane);
+    if (session.referencePlane && !otherScan && overActive && !appliedAgain) deps.restoreReferencePlane?.(session.referencePlane);
     // The flight path shown at export time, additive within v8: absent leaves
     // the view with no path, except on an automatic restore, where a path held
-    // now was opened after the user's import. Drawn against whichever scan is
-    // open once the lazily-loaded flight path module resolves.
-    const flightPathDrawn = (session.flightPath || (!automatic && !opts.keepFlightPath)) && !otherScan && !summaryAway
-      ? Promise.resolve(deps.restoreFlightPath?.(session.flightPath ?? null)).catch(() => `The flight path “${session.flightPath?.name}” was not restored: part of the viewer could not be loaded.`)
+    // now was opened after the user's import. Drawn against the active scan
+    // once the lazily-loaded flight path module resolves.
+    const flightPath = appliedAgain ? undefined : session.flightPath;
+    const flightPathDrawn = (flightPath || (!automatic && !opts.keepFlightPath)) && !otherScan && overActive
+      ? Promise.resolve(deps.restoreFlightPath?.(flightPath ?? null)).catch(() => `The flight path “${session.flightPath?.name}” was not restored: part of the viewer could not be loaded.`)
       : null;
     // The job's fields, additive within v8. The session's own job, or none: a
     // sheet must not carry the client of the work that was open before.
@@ -1455,9 +1510,13 @@ export async function importSession(
     // The coordinate system can place the layers elsewhere in the scene. The
     // work in the scene moves with them; the camera and the clip box of the
     // file are moved here, before they are shown.
+    let shapeNote = '';
     if (crsApplied && deps.refreshLayerFrames) {
       const from = drawnId ? deps.layerOrigin?.(drawnId) : null;
+      const drawing = viewer.measure.drafting;
       deps.refreshLayerFrames();
+      // Said here again: the final toast takes the place of the one that says it.
+      if (drawing && !viewer.measure.drafting) shapeNote = ` ${clearedShape('scans that moved apart')}`;
       const to = drawnId ? deps.layerOrigin?.(drawnId) : null;
       if (from && to && !(viewer.streamingCloud && drawn?.scene === streamAt)) {
         const d = between(from, to);
@@ -1480,18 +1539,20 @@ export async function importSession(
       render: session.render,
       colorMode: session.colorMode,
       ...(summaryAway ? {} : { classFilter: session.classFilter, pointFilters: session.pointFilters }),
-      clip: geo.clip,
+      clip: haveCloud ? geo.clip : undefined,
       camera: geo.camera,
       display: display && summaryAway ? { ...display, cleared: [] } : display,
     }, cameraPlace && 'liveId' in cameraPlace ? cameraPlace.liveId : summaryLayerId, clipPlace && 'liveId' in clipPlace ? clipPlace.liveId : summaryLayerId);
     // The rest of a session that waits for its scan is applied again, colours and all.
     if (!otherScan) holdSessionColours((haveCloud || allHeld) && session.display?.layers ? session.display.layers.filter((l) => !shown || shown.missing.includes(l.source)) : []);
 
-    // The clip box of a layer that is not open is written back by the next save.
-    const clipOn = !haveCloud || !session.clip ? undefined
-      : clipPlace && 'away' in clipPlace ? recordById.get(session.clipLayerId!) : !clipPlace && summaryAway ? summaryRecord : undefined;
-    const clipFrom = clipOn && !clipPlace && streamedSummary ? session.scanSummary?.streamOrigin : undefined;
-    if (!otherScan) holdSessionClip(clipOn ? { clip: clipFrom ? shiftClip(session.clip!, between(clipFrom, recordBase(clipOn))) : session.clip!, on: live?.some((l) => l.layerId === clipOn.layerId) ? { ...clipOn, layerId: `${clipOn.layerId}~unmatched` } : clipOn } : null);
+    // The clip box of a layer that is not open is written back by the next save. One that left the scene with its scan stays held when the session has none.
+    // With no scan open, the box of a file that is not applied again is put in the scene when its scan opens.
+    const clipRecord = session.clipLayerId ? recordById.get(session.clipLayerId) : undefined;
+    const clipOn = !session.clip || appliedAgain ? undefined
+      : clipPlace && 'away' in clipPlace ? clipRecord : !haveCloud ? clipRecord ?? summaryRecord : !clipPlace && summaryAway ? summaryRecord : undefined;
+    const clipFrom = clipOn && clipOn !== clipRecord && streamedSummary ? session.scanSummary?.streamOrigin : undefined;
+    if (!otherScan && (clipOn || !heldSessionClip()?.fromScene)) holdSessionClip(clipOn ? { clip: clipFrom ? shiftClip(session.clip!, between(clipFrom, recordBase(clipOn))) : session.clip!, on: live?.some((l) => l.layerId === clipOn.layerId) ? { ...clipOn, layerId: `${clipOn.layerId}~unmatched` } : clipOn, ...(haveCloud ? {} : { onOpen: true }) } : null);
 
     // Honest disclosure: the session carries the saved analysis, not the scan
     // itself (a point cloud can't travel in the file). If its scan isn't
@@ -1532,22 +1593,28 @@ export async function importSession(
     const replacedNote = replacedSession(tookPlaceOf) + (replaced.count > 0 ? ` ${plural(replaced.count, 'item')} of an earlier session${replaced.names.length > 0 ? `, waiting for ${inWords(replaced.names.map((n) => `“${n}”`))},` : ''} ${replaced.count === 1 ? 'was' : 'were'} left out: this session replaced ${replaced.count === 1 ? 'it' : 'them'}.` : '');
     const waitingFor = unmatchedNames({ measurements: held.measurements.filter((x) => !onRecord(x)), annotations: held.annotations.filter((x) => !onRecord(x)) }, work.projectFrame, mapping, 'missing', waitingViews.filter((v) => !viewOnStream(v)).flatMap(heldViewLayers)).filter((n) => !openNames.has(n.slice(1, -1)));
     const wantFile = want;
-    const otherScanNote = otherScan && wantFile ? ` Its view and coordinate system are those of “${wantFile}”, so they were not applied.` : '';
+    // The reference plane and the flight path that were left out, and which of them belong to the summary's scan, as its view does.
+    const drawnParts = haveCloud && (otherScan || !overActive) ? [session.referencePlane && 'reference plane', session.flightPath && 'flight path'].filter((x): x is string => !!x) : [];
+    const drawnWithSummary = !setUpOn && (summaryAway || (otherScan && wantFile)) ? drawnParts : [];
+    const otherScanNote = otherScan && wantFile ? ` Its ${inWords(['view', 'coordinate system', ...drawnWithSummary])} are those of “${wantFile}”, so they were not applied.` : '';
     const summaryParts = summaryAway ? [
       session.camera && !cameraPlace && 'camera', session.clip && !clipPlace && 'clip box',
       session.crs?.userConfirmed === true && session.crs.source === 'user-override' && 'coordinate system',
-      (session.classFilter?.length || session.pointFilters) && 'filters', session.referencePlane && 'reference plane', session.flightPath && 'flight path',
+      (session.classFilter?.length || session.pointFilters) && 'filters', ...drawnWithSummary,
     ].filter((x): x is string => !!x) : [];
     // A sample of the streamed file may be drawn from another origin, so an older file cannot be read through it.
     const again = openNames.has(session.scanSummary?.fileName)
       ? 'The open layer of that name does not show it. Open the full file, then import the session again.' : 'Open it, then import the session again.';
     const oneOf = summaryParts.length === 1 && summaryParts[0] !== 'filters';
     const notApplied = (parts: readonly string[], file: string, one = parts.length === 1): string =>
-      (parts.length > 0 && !otherScan ? ` Its ${inWords(parts)} ${one ? 'is that' : 'are those'} of “${file}”, so ${one ? 'it was' : 'they were'} not applied.` : '');
+      (parts.length > 0 ? ` Its ${inWords(parts)} ${one ? 'is that' : 'are those'} of “${file}”, so ${one ? 'it was' : 'they were'} not applied.` : '');
     // The camera and the clip box by the scan each is on, when that scan is not open.
     const awayOn = new Map<string, string[]>();
     for (const [place, part] of [[cameraPlace, 'camera'], [clipPlace, 'clip box']] as const) if (place && 'away' in place) awayOn.set(place.away, [...awayOn.get(place.away) ?? [], part]);
-    const cameraNote = notApplied(summaryParts, session.scanSummary?.fileName ?? '', oneOf) + [...awayOn].map(([file, parts]) => notApplied(parts, file)).join('')
+    const setUpFile = setUpOn ? setUpOn[0]?.sourceName : session.scanSummary?.fileName;
+    const drawnNote = drawnWithSummary.length > 0 || drawnParts.length === 0 ? '' : setUpFile !== undefined ? notApplied(drawnParts, setUpFile)
+      : ` Its ${inWords(drawnParts)} ${drawnParts.length === 1 ? 'was' : 'were'} not applied: the session does not record the scan ${drawnParts.length === 1 ? 'it is' : 'they are'} on.`;
+    const cameraNote = (otherScan ? '' : notApplied(summaryParts, session.scanSummary?.fileName ?? '', oneOf) + [...awayOn].map(([file, parts]) => notApplied(parts, file)).join('')) + drawnNote
       + (boxesLost > 0 ? ` The clip ${boxesLost === 1 ? 'box of 1 saved view was' : `boxes of ${boxesLost} saved views were`} not restored: ${boxesLost === 1 ? 'its scan is' : 'their scans are'} not open.` : '');
     const lost = viewsLost + (older?.closed ?? 0);
     const unsure = older ? older.unsure.measurements + older.unsure.annotations : 0;
@@ -1648,12 +1715,12 @@ export async function importSession(
       const actions = [crsNotice?.action, pick].filter((a): a is ToastAction => a !== undefined);
       deps.showToast(`${base}${unsavedCopyNotes(session)}${crsNote}${replacedNote}${loadNote}${manifestSuffix}`, actions.length > 0 ? actions : undefined);
     } else if (lead) {
-      const text = `${lead}${crsNote}${frameNote}${axisNote}${refusedNote}${loadNote}${classNote}${flightPathNote}${appliedNote}${manifestSuffix}`;
+      const text = `${lead}${crsNote}${frameNote}${axisNote}${refusedNote}${loadNote}${classNote}${flightPathNote}${appliedNote}${shapeNote}${manifestSuffix}`;
       if (crsNotice) deps.showToast(text, crsNotice.action); else deps.showToast(text);
     } else {
       const text =
         (restored === 0 && streamWaits > 0 ? 'Session read.' : `Session restored: ${restored} item${restored === 1 ? '' : 's'} (measurements, annotations, views).`) +
-        `${crsNote}${frameNote}${axisNote}${refusedNote}${loadNote}${classNote}${flightPathNote}${appliedNote}${manifestSuffix}`;
+        `${crsNote}${frameNote}${axisNote}${refusedNote}${loadNote}${classNote}${flightPathNote}${appliedNote}${shapeNote}${manifestSuffix}`;
       if (crsNotice) deps.showToast(text, crsNotice.action); else deps.showToast(text);
     }
   } catch (err) {
@@ -1666,7 +1733,7 @@ export async function importSession(
   }
   // Its question waits for the user's imports to finish, so it is asked after this one has.
   if (applied && placeOnStream) await (await loadHeldWorkRestore()).restoreHeldWorkOntoStream(deps);
-  if (applied) deps.onRestored?.();
+  if (applied) { deps.onRestored?.(); sessionApplied(file); }
   return applied;
 }
 
@@ -1713,6 +1780,25 @@ export interface HeldWorkSlot {
 
 /** The held work of this page (`pendingSessionRestore.ts`). */
 export const PAGE_HELD_WORK: HeldWorkSlot = { get: heldSessionWork, set: holdSessionWork };
+
+/** The ids of the measurements and annotations in the scene, or of those `of` keeps. */
+export const idsInScene = (viewer: Pick<Viewer, 'measure' | 'annotate'>, of: (x: Measurement | Annotation) => boolean = () => true): ReadonlySet<string> =>
+  new Set([...viewer.measure.getMeasurements(), ...viewer.annotate.getAnnotations()].filter(of).map((x) => x.id));
+
+/**
+ * `held` without what a session writes from the scene, and with `views` as its
+ * views. An item in the scene on a scan that is not open is not written, so its
+ * held copy stays. Returns `held` itself when nothing goes.
+ */
+export function stillHeld(deps: SessionIoDeps, held: HeldSessionWork, views: readonly HeldView[] = held.views ?? []): HeldSessionWork {
+  const viewer = deps.getViewer();
+  const open = new Set([...(deps.liveLayers?.() ?? []).map((l) => l.layerId), streamRecordOf(viewer.streamingCloud)?.layerId]);
+  const here = idsInScene(viewer, (x) => ownerIdsOf(x).every((id) => open.has(id)));
+  const rest = { measurements: held.measurements.filter((m) => !here.has(m.id)), annotations: held.annotations.filter((a) => !here.has(a.id)) };
+  if (rest.measurements.length === held.measurements.length && rest.annotations.length === held.annotations.length && views.length === (held.views?.length ?? 0)) return held;
+  const named = new Set([...heldLayerIds(rest), ...views.flatMap(heldViewLayers)]);
+  return { ...held, layers: held.layers.filter((l) => named.has(l.layerId)), ...rest, views: views.length > 0 ? views : undefined };
+}
 
 /**
  * Put the views held for `records` back in the saved-view list, moved to the
@@ -1761,10 +1847,10 @@ export function openScanOf(deps: SessionIoDeps, held: HeldSessionWork, mapping: 
   return r && stream && isPreviewRecord(id) && sameFile(r, stream) ? { origin: stream.sourceOrigin, scan: stream } : null;
 }
 
-/** What a restore of held work says it placed. Work placed on a streamed large file did not come from a session. */
-export function restoredSentence(from: readonly SessionLayerRecord[], n: { readonly measurements: number; readonly annotations: number; readonly views: number }, onto: string): string {
+/** What a restore of held work says it placed. Work from a streamed large file or a removed layer (`fromScene`) did not come from a session. */
+export function restoredSentence(from: readonly SessionLayerRecord[], n: { readonly measurements: number; readonly annotations: number; readonly views: number }, onto: string, fromScene: readonly string[] = []): string {
   const work = countedWork(n.measurements, n.annotations, n.views);
-  if (from.every((r) => isPreviewRecord(r.layerId))) return work ? `Put back ${work} on ${onto}.` : `The saved views kept for ${onto} are already in the list.`;
+  if (from.every((r) => isPreviewRecord(r.layerId) || fromScene.includes(r.layerId))) return work ? `Put back ${work} on ${onto}.` : `The saved views kept for ${onto} are already in the list.`;
   return `Restored ${plural(n.measurements, 'measurement')} and ${plural(n.annotations, 'annotation')} from the session onto ${onto}.`
     + (n.views > 0 ? ` ${plural(n.views, 'saved view')} ${n.views === 1 ? 'was' : 'were'} restored too.` : '');
 }
@@ -1841,8 +1927,9 @@ export async function offerHeldColours(deps: SessionIoDeps, openedLayerId: strin
  * fingerprint, file origin, axis and EPSG), and an item is restored only when
  * every layer it names maps to an open layer and one of them is the opened
  * one. Restored items are rebased and restated exactly as the import places
- * them, and leave the held store; the rest stay held, to be written back by
- * the next save. Returns how many items were restored.
+ * them, and leave the held store with every item on an open scan that the
+ * scene has already; the rest stay held, to be written back by the next save.
+ * Returns how many items were restored.
  */
 export async function restoreHeldSessionWork(deps: SessionIoDeps, openedLayerId: string | null, slot: HeldWorkSlot = PAGE_HELD_WORK): Promise<number> {
   // Class changes held for a scan ride with the held work, and are offered to
@@ -1883,7 +1970,7 @@ export async function restoreHeldSessionWork(deps: SessionIoDeps, openedLayerId:
   }
   const part = own.partitionHeldWork(work, unresolved);
   // Only work on the scan that has just opened, and never over an item already in the scene.
-  const takenIds = new Set([...viewer.measure.getMeasurements().map((m) => m.id), ...viewer.annotate.getAnnotations().map((a) => a.id)]);
+  const takenIds = idsInScene(viewer);
   const onOpened = (x: { id: string; owner?: WorkOwnership; pickLayers?: readonly string[] }): boolean =>
     !takenIds.has(x.id) && (x.owner?.layerId === openedLayerId || (x.pickLayers ?? []).includes(openedLayerId));
   const framesNow = (): string => JSON.stringify([deps.exportOrigin(), (deps.liveLayers?.() ?? []).map((l) => deps.layerOrigin?.(l.layerId) ?? null)]);
@@ -1912,9 +1999,17 @@ export async function restoreHeldSessionWork(deps: SessionIoDeps, openedLayerId:
   const scanOf = (id: string): OpenScan | null => openScanOf(deps, held, mapping, id);
   const heldViews = placeHeldViews(held, targets, scanOf).length;
   const restored = placed.measurements.length + placed.annotations.length + heldViews;
-  if (restored === 0) return 0;
+  if (restored === 0) {
+    slot.set(stillHeld(deps, held));
+    return 0;
+  }
   if (deps.sourceIdentity) {
+    // Overtaken by an import, or the scan closed, while a file was read or a question was open: the work stays held.
+    const movedOn = (): boolean => sessionRestoreOvertaken(since) || slot.get() !== held || !deps.liveLayers?.().some((l) => l.layerId === openedLayerId);
     const checks = await frameChecks(held.layers, mapping, deps.sourceIdentity);
+    if (movedOn()) return 0;
+    // A scan opened meanwhile can move the project origin the work was rebased onto.
+    if (framesNow() !== movedAgainst) return await restoreHeldSessionWork(deps, openedLayerId, slot);
     const items = [...placed.measurements, ...placed.annotations].filter((x) => checkFor(x, checks) !== null);
     if (items.length > 0) {
       const originOf = (x: Annotation | Measurement): readonly [number, number, number] =>
@@ -1922,8 +2017,7 @@ export async function restoreHeldSessionWork(deps: SessionIoDeps, openedLayerId:
       const identity = deps.sourceIdentity;
       // Asked as an automatic restore's question, so a user import waits for it rather than asking over it.
       const ok = await askForSessionRestore(since, () => identity.confirm({ checks, items, originOf, upAxis: held.upAxis }));
-      // Declined, overtaken, or the scene moved on meanwhile: the work stays held.
-      if (!ok || sessionRestoreOvertaken(since) || slot.get() !== held || !deps.liveLayers().some((l) => l.layerId === openedLayerId)) return 0;
+      if (!ok || movedOn()) return 0;
       const { labelWork } = await loadSessionSourceGate();
       // A coordinate system picked meanwhile can place a layer elsewhere in the scene.
       if (slot.get() !== held) return 0;
@@ -1936,22 +2030,21 @@ export async function restoreHeldSessionWork(deps: SessionIoDeps, openedLayerId:
     }
   }
   let recut = { recut: 0, withheld: 0 };
+  // A shape being drawn and a note card open on another scan go on.
   if (placed.measurements.length > 0) {
-    viewer.measure.loadMeasurements([...viewer.measure.getMeasurements(), ...placed.measurements]);
+    viewer.measure.loadKeepingDraft([...viewer.measure.getMeasurements(), ...placed.measurements]);
     recut = viewer.measure.recutDerived?.() ?? recut;
   }
-  if (placed.annotations.length > 0) viewer.annotate.loadAnnotations([...viewer.annotate.getAnnotations(), ...placed.annotations]);
+  if (placed.annotations.length > 0) viewer.annotate.loadKeepingCard([...viewer.annotate.getAnnotations(), ...placed.annotations]);
   // The rest stay held exactly as they were, with the records they name.
-  const done = new Set([...placed.measurements.map((m) => m.id), ...placed.annotations.map((a) => a.id)]);
-  const rest = { measurements: held.measurements.filter((m) => !done.has(m.id)), annotations: held.annotations.filter((a) => !done.has(a.id)) };
   const views = restoreHeldViews(deps, held, targets, scanOf);
-  const named = new Set([...heldLayerIds(rest), ...views.rest.flatMap(heldViewLayers)]);
-  slot.set({ ...held, layers: held.layers.filter((l) => named.has(l.layerId)), ...rest, views: views.rest.length > 0 ? views.rest : undefined });
+  const rest = stillHeld(deps, held, views.rest);
+  slot.set(rest);
   deps.refreshMeasurePanel();
   deps.refreshAnnotationPanel();
   const left = rest.measurements.length + rest.annotations.length + views.rest.length;
   deps.showToast(
-    restoredSentence(targets, { measurements: placed.measurements.length, annotations: placed.annotations.length, views: views.count }, `“${target.sourceName || 'the opened scan'}”`)
+    restoredSentence(targets, { measurements: placed.measurements.length, annotations: placed.annotations.length, views: views.count }, `“${target.sourceName || 'the opened scan'}”`, held.fromScene)
       + (left > 0 ? ` ${plural(left, 'item')} ${left === 1 ? 'is' : 'are'} still waiting for another scan.` : '')
       + sessionUpAxisNote({ recorded: undefined, formatAxis: held.upAxis, live: null, recut }),
   );

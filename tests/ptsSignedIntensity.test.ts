@@ -6,9 +6,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import { loadPts } from '../src/io/loadPts';
+import { loadLas } from '../src/io/loadLas';
+import { toCsv } from '../src/io/exporters';
+import { voxelDownsample } from '../src/process/voxelDownsample';
 import { convertCloud } from '../src/convert/convertCloud';
 import { SPECTRAL_LOSS_OPT_IN } from '../src/convert/spectralLoss';
-import type { PointCloud } from '../src/model/PointCloud';
+import { intensityNormalisationLine, type PointCloud } from '../src/model/PointCloud';
 import { bytesOf } from './helpers/scannerTextInputs';
 import { readLas14 } from './helpers/las14Fields';
 
@@ -106,6 +109,21 @@ describe('signed PTS intensity keeps its measured values', () => {
       expect(new Set(sources.map((m) => m.get(x))).size).toBe(1);
     }
     expect(shared.map((x) => ascs[0].get(x))).toEqual(['-100', '0', '100', '400']);
+  });
+
+  it('a shifted store is named normalised in a CSV of a thinned scan and in a LAS opened again', async () => {
+    const pc = await load(pts(FOUR));
+    const column = (c: PointCloud): string => toCsv(c).split('\n')[0]!.split(',')[3]!;
+    expect(column(pc)).toBe('intensity');
+    expect(column(voxelDownsample(pc, 0.5))).toBe('intensity_normalised');
+    const { file } = convertCloud(pc, { format: 'las14' });
+    expect(text(file!.bytes)).toContain('intensity: shifted by +100 for display, not the measured values; ');
+    const back = await loadLas(file!.bytes.slice().buffer as ArrayBuffer, 'las', 'scan.las');
+    expect(column(back)).toBe('intensity_normalised');
+    // The file does not say which mapping it was, so no range or per-scan step is stated.
+    expect(intensityNormalisationLine(back.metadata)).toBe(
+      'intensity: normalised, scaled or shifted for display, not calibrated reflectance; measured values are in the Extra Bytes field source_intensity of the source LAS (mapping not read from the source file)',
+    );
   });
 
   it('the display store still starts at 0 for the colour ramp', async () => {

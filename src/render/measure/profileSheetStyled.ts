@@ -16,6 +16,7 @@ import { rgb, setCharacterSpacing, type PDFDocument, type PDFFont, type PDFImage
 import { encodePng } from '../../export/sheetKit/png';
 import { stripSheetRaster, type SheetReliefInput } from '../../export/sheetKit/contourSheetModel';
 import type { SheetFonts } from '../../export/sheetKit/fonts';
+import type { TrueNorthGap } from '../../export/sheetKit/trueNorth';
 import { clipPolyline, drawPaper, noteFit, pdfColor, sheetText, sheetTextRight, sheetTextWidth, wrapSheetText, wrapWithin } from '../../export/sheetKit/primitives';
 import type { SheetRgb } from '../../export/sheetKit/tokens';
 import type { ProfileWords } from '../../export/localizeProfile';
@@ -61,8 +62,10 @@ interface ProfileSheetPlan {
   readonly corridorM?: number | null;
   /** The analysed contours, drawn over the relief. */
   readonly contours?: ContourFeatureModel | null;
-  /** True north at the line's midpoint, degrees from grid north, clockwise positive. Null when the CRS has no projection definition. */
+  /** True north at the line's midpoint, degrees from grid north, clockwise positive. Null when the CRS has no projection definition, or with a `trueNorthGap`. */
   readonly trueNorthDeg?: number | null;
+  /** Why no angle is given at a point where the projection has one. */
+  readonly trueNorthGap?: TrueNorthGap | null;
 }
 
 /** The returns behind one station, and the height the sampler kept for them. */
@@ -1111,9 +1114,10 @@ async function drawPlanStrip(
   const ang = Math.atan2(perp[1], dir[1]);
   const cx = box.x + box.w - EDGE_GAP - 12, cy = yTop - 18;
   const names = [s.words.say('gridNorth')];
-  // True north at the line's midpoint, on a second line under that name.
+  // True north at the line's midpoint, or why it is not given, on a second line under that name.
   const tnDeg = plan.trueNorthDeg;
-  if (tnDeg != null && Number.isFinite(tnDeg)) names.push(s.words.say(tnDeg >= 0 ? 'trueNorthEast' : 'trueNorthWest', { n: Math.abs(tnDeg).toFixed(2) }));
+  if (plan.trueNorthGap) names.push(s.words.say(plan.trueNorthGap === 'unit' ? 'trueNorthUnit' : 'trueNorthZone'));
+  else if (tnDeg != null && Number.isFinite(tnDeg)) names.push(s.words.say(tnDeg >= 0 ? 'trueNorthEast' : 'trueNorthWest', { n: Math.abs(tnDeg).toFixed(2) }));
   const plateW = Math.max(...names.map((n) => sheetTextWidth(n, f.sans, T.small, f))) + 6 + 24 + 3;
   page.drawRectangle({ x: cx + 12 - plateW, y: yTop - 33, width: plateW, height: 30, color: pdfColor(t.paper), opacity: 0.9 });
   const R = (a: number, r: number): string => `${(cx + Math.cos(ang + a) * r).toFixed(2)} ${(PH - (cy + Math.sin(ang + a) * r)).toFixed(2)}`;

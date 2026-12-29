@@ -17,10 +17,12 @@ import {
 } from './contourFeatureModel';
 import type { ContourLabel } from './labelPlacement';
 import { geojsonString, geojsonStringWgs84, GeoJsonFrameError, type ToLonLat } from './geojsonContours';
-import { epsgFromCrsLabel } from '../../export/crsIdentifier';
+import { crsEpsg } from '../../export/crsIdentifier';
+import { LonLatConversionError } from '../../export/lonLatMapper';
 import { svgContours } from './svgContours';
 import { svgContoursStyled, type SvgSheetRelief } from './svgContoursStyled';
 import type { SheetTokens } from '../../export/sheetKit/tokens';
+import type { SheetTrueNorth } from '../../export/sheetKit/trueNorth';
 import { dxfContours, dxfUnits, type DxfLinearUnit } from './dxfContours';
 import { notPlacedProvenance, type ExportProvenance } from '../export/exportProvenance';
 import { triggerDownload } from '../../io/download';
@@ -106,8 +108,8 @@ export function serializeContours(
      * keeps the Classic SVG. Other formats ignore it.
      */
     svgSheet?: { readonly tokens: SheetTokens; readonly relief?: SvgSheetRelief | null } | null;
-    /** True north at the map centre, for the SVG. Ignored without a world origin. */
-    trueNorth?: { readonly convergenceDeg: number } | null;
+    /** True north at the map centre, or why it is not given, for the SVG. Ignored without a world origin. */
+    trueNorth?: SheetTrueNorth | null;
   } = {},
 ): ContourFile {
   const basename = opts.basename ?? 'contours';
@@ -165,11 +167,21 @@ export function serializeContours(
               + 'available for this CRS. Export the native-frame GeoJSON instead.',
         );
       }
-      content = geojsonStringWgs84(exportModel, opts.toLonLat, true, provenance);
+      try {
+        content = geojsonStringWgs84(exportModel, opts.toLonLat, true, provenance);
+      } catch (e) {
+        // A line that runs past the grid of the scan's zone: the file is
+        // refused with the reason, and a retry would give the same answer.
+        throw e instanceof LonLatConversionError ? new GeoJsonFrameError(e.message) : e;
+      }
       break;
-    case 'geojson-native':
+    case 'geojson-native': {
+      // A reader takes the coordinates in the unit of the code the crs member names.
+      const conflict = exportModel.crs != null ? provenance?.crsOrigin.unitConflict : undefined;
+      if (conflict) exportModel = { ...exportModel, crs: null, warnings: [...exportModel.warnings, `No crs member is written: ${conflict}`] };
       content = geojsonString(exportModel, true, provenance);
       break;
+    }
     case 'svg':
       if (opts.svgSheet) {
         const r = opts.svgSheet.relief ?? null;
@@ -218,7 +230,7 @@ export function serializeContours(
   // The native file must be distinguishable at a glance from the RFC one —
   // two files with the same extension in one folder is how the wrong frame
   // gets loaded.
-  const code = format === 'geojson-native' ? epsgFromCrsLabel(exportModel.crs ?? '') : null;
+  const code = format === 'geojson-native' ? crsEpsg(exportModel.crs, exportModel.horizontalEpsg) : null;
   let stem = basename;
   if (format === 'geojson-native') {
     const epsgSuffix = code ? `-EPSG${code}` : '';

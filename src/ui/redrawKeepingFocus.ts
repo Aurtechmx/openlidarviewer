@@ -1,13 +1,29 @@
 /**
  * redrawKeepingFocus.ts: redraw a list whose rows are built again, and put the
- * focus back on the control with the same `data-focus-key`. Text being typed in
- * it comes back too, with its selection, and is saved on Enter or when the field
- * is left. A field counts as typed in when its value differs from `defaultValue`.
+ * focus back on the control with the same `data-focus-key`, or on the button of
+ * the same name in the same row. Text being typed in a field comes back too,
+ * with its selection, and is saved on Enter or when the field is left. A field
+ * counts as typed in when its value differs from `defaultValue`.
  */
+
+/** Identifies a button by the measurement of its row and its own name. A redraw changes neither. */
+function nameInRow(list: HTMLElement, button: HTMLElement): string {
+  let row: HTMLElement | null = button;
+  while (row && row.parentElement !== list) row = row.parentElement;
+  const id = (row?.matches('[data-measurement-id]') ? row : row?.querySelector('[data-measurement-id]'))?.getAttribute('data-measurement-id');
+  return `${id ?? ''}\n${button.getAttribute('aria-label') ?? button.textContent}`;
+}
+
 export function redrawKeepingFocus(list: HTMLElement, draw: () => void): void {
   const active = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-  const key = active && typeof list.contains === 'function' && list.contains(active) ? active.dataset?.focusKey : undefined;
-  if (!active || !key) { draw(); return; }
+  const held = active && typeof list.contains === 'function' && list.contains(active) ? active : null;
+  const key = held?.dataset?.focusKey;
+  if (!active || !key) {
+    const button = held?.tagName === 'BUTTON' ? nameInRow(list, held) : null;
+    draw();
+    if (button) [...list.querySelectorAll<HTMLButtonElement>('button')].find((b) => !b.disabled && nameInRow(list, b) === button)?.focus({ preventScroll: true });
+    return;
+  }
   const typed = active.tagName === 'INPUT' ? (active as HTMLInputElement) : null;
   const text = typed && typed.value !== typed.defaultValue ? { value: typed.value, from: typed.selectionStart, to: typed.selectionEnd } : null;
   // Taking the field out leaves it, which would save the text half typed.

@@ -197,7 +197,8 @@ describe('heavy open — preview-first attach and swap', () => {
     expect(sameDataset(onPreview, onFull)).toBe(true);
   });
 
-  it('leaves the CRS of an open static layer in place until the index completes', async () => {
+  it('hands on the preview, then the finished scan, beside an open static layer too', async () => {
+    // The CRS of the static layer stays the current one: `tests/crsBesideStream.test.ts`.
     const buffer = lasBytes(400_000);
     const { file } = spyFile('heavy.las', buffer.byteLength);
     const { deps, attached } = makeDeps();
@@ -207,7 +208,7 @@ describe('heavy open — preview-first attach and swap', () => {
     const { env } = makeEnv({ range: new ArrayBufferRangeSource(buffer) });
     await openLocalHeavyLas(file, new AbortController().signal, deps, env);
     expect(attached[0]).toBeInstanceOf(PreviewCloudSource);
-    expect(published.mock.calls.map((c) => c[0])).toEqual([attached[1]]);
+    expect(published.mock.calls.map((c) => c[0])).toEqual([attached[0], attached[1]]);
   });
 
   it('samples across the whole file with bounded reads, never the whole file', async () => {

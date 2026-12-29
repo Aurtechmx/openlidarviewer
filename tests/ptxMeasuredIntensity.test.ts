@@ -6,6 +6,9 @@
  */
 import { describe, expect, it } from 'vitest';
 import { loadPtx } from '../src/io/loadPtx';
+import { loadLas } from '../src/io/loadLas';
+import { toCsv } from '../src/io/exporters';
+import { downsampleToBudget } from '../src/process/voxelDownsample';
 import { convertCloud } from '../src/convert/convertCloud';
 import { SPECTRAL_LOSS_OPT_IN } from '../src/convert/spectralLoss';
 import type { PointCloud } from '../src/model/PointCloud';
@@ -127,5 +130,25 @@ describe('PTX intensity the store holds is unchanged', () => {
     const legacy = convertCloud(pc, { format: 'las' });
     expect(legacy.report.ok, JSON.stringify(legacy.report.log)).toBe(true);
     expect(legacyIntensity(legacy.file!.bytes)).toEqual([0, 17, 2047, 4000]);
+  });
+});
+
+describe('a 0 to 1 PTX intensity shown scaled is named as such', () => {
+  const rows = [[10, 0.25], [11, 0.75], [12, 1], [12.001, 1]] as const;
+  const column = (csv: string): string => csv.split('\n')[0]!.split(',')[3]!;
+
+  it('in the CSV of a scan thinned to the point budget', async () => {
+    const pc = await ptx(rows);
+    expect(column(toCsv(pc))).toBe('intensity');
+    const thinned = downsampleToBudget(pc, 3);
+    expect(thinned.pointCount).toBe(3);
+    expect(column(toCsv(thinned))).toBe('intensity_normalised');
+  });
+
+  it('in a LAS 1.4 opened again', async () => {
+    const { file } = convertCloud(await ptx(rows), { format: 'las14' });
+    const back = await loadLas(file!.bytes.slice().buffer as ArrayBuffer, 'las', 'scan.las');
+    expect(column(toCsv(back))).toBe('intensity_normalised');
+    expect(text(convertCloud(back, { format: 'las14', allowSpectralLoss: true }).file!.bytes)).toContain('measured values are in the Extra Bytes field source_intensity of the source LAS');
   });
 });

@@ -20,8 +20,9 @@ import { singleLine } from '../export/safeText';
 import { StringLineSink, Utf8ChunkSink, type LineSink } from '../io/textChunks';
 import { horizontalUnitComment, verticalUnitComment } from '../io/textVerticalUnit';
 import { metresPerLinearUnit } from '../io/crs';
-import { localUnitOf } from './crsStatement';
-import type { LocalLinearUnit } from '../geo/CrsOverrideStore';
+import { localUnitOf, ownName, type SourceCrs } from './crsStatement';
+import { ownCodeUnitConflict } from './epsgUnitConflict';
+import { isLocalLinearUnit, type LocalLinearUnit } from '../geo/CrsOverrideStore';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import { spatialContextFrom, verticalMetresPerUnit } from '../geo/SpatialContext';
 import { knownVerticalCrs } from '../geo/height';
@@ -85,7 +86,7 @@ function horizontalComment(epsg: number | null | undefined, unit: LocalLinearUni
 export type XyzCrs = {
   readonly epsg?: number | null;
   readonly crsName?: string | null;
-  /** The unit of x and y in a local frame. Not written beside a code. */
+  /** The unit of x and y in a local frame, or under a code that is not written. Not written beside a code. */
   readonly localUnit?: LocalLinearUnit | null;
   readonly verticalEpsg?: number | null;
   /** Metres per unit of the heights when the source declares their unit; see {@link AscOptions.verticalUnitToMetres}. */
@@ -113,13 +114,28 @@ export function xyzCrsHeaderLines(crs: XyzCrs): string[] {
 }
 
 /**
+ * What the header states when x and y are in another unit than their code, or
+ * null when the two agree. A reader takes the values in the unit of any code it
+ * finds, so the header holds no code in a form it would read. It gives the name
+ * of the system or, without a name, the code and both units in words. The unit
+ * has its own line when the scan is measured in it. A unit that only a unit key
+ * gives is not used for measurements and gets no line here.
+ */
+export function headerWithoutCode(crs: SourceCrs | null | undefined): Pick<XyzCrs, 'epsg' | 'crsName' | 'localUnit'> | null {
+  const conflict = ownCodeUnitConflict(crs);
+  if (crs == null || conflict === null) return null;
+  return { epsg: null, crsName: ownName(crs) ?? conflict.replace(/\.$/, ''), localUnit: isLocalLinearUnit(crs.linearUnit) ? crs.linearUnit : null };
+}
+
+/**
  * The {@link XyzCrs} for a source CRS whose coordinates are written as they
  * are. The vertical code is written only when the code's own unit is the unit
  * the heights are in, and only beside a horizontal code. The height unit line
  * is written only when the source declares the unit: a unit borrowed from the
  * horizontal one stays unwritten, so the reopened file says it is assumed. A
  * CRS that is unknown or local with no name gives `none recorded`, with the unit
- * of a local frame on its own line.
+ * of a local frame on its own line. {@link headerWithoutCode} says when a code
+ * is left out.
  */
 export function xyzCrsOf(crs: ResolvedCrs | null | undefined): XyzCrs {
   if (!crs) return { epsg: null, crsName: null };
@@ -132,7 +148,7 @@ export function xyzCrsOf(crs: ResolvedCrs | null | undefined): XyzCrs {
   const zUnit = verticalMetresPerUnit(ctx, 'horizontal-when-known');
   const verticalEpsg = vCode != null && vCodeUnit !== undefined && zUnit !== undefined && Math.abs(vCodeUnit - zUnit) < 1e-12 ? vCode : null;
   const verticalUnitToMetres = ctx.verticalScaleState === 'invalid' ? Number.NaN : verticalMetresPerUnit(ctx, 'none') ?? null;
-  return { epsg, crsName, localUnit: localUnitOf(crs), verticalEpsg, verticalUnitToMetres };
+  return { epsg, crsName, localUnit: localUnitOf(crs), verticalEpsg, verticalUnitToMetres, ...headerWithoutCode(crs) };
 }
 
 /** Emit the XYZ file, one line at a time, to `sink`. The single place its rows are formatted. */
@@ -204,6 +220,8 @@ export function writeXyzBytes(
 }
 
 export interface AscOptions {
+  /** The intensity written is a display mapping, not a measurement. */
+  normalisedIntensity?: boolean;
   precision?: number;
   crsName?: string | null;
   epsg?: number | null;
@@ -251,12 +269,13 @@ function emitAsc(sink: LineSink, g: GlobalPoints, opts: AscOptions): void {
   const datumComment = datumTransformComment(opts.datumNote);
   if (datumComment) sink.line(datumComment);
   for (const l of opts.provenance ?? []) sink.line(`# ${singleLine(l)}`);
-  sink.line(`# columns: ${opts.degreeAxes ? 'lon lat' : 'x y'} z${hasI ? ' intensity' : ''}`);
 
   const it = g.intensity;
   // The measured values, when the 16-bit store changes one; written in the
   // shortest form that reads back as the same number.
   const measured = it && g.sourceIntensity && g.sourceIntensity.length >= g.count ? g.sourceIntensity : undefined;
+  const field = opts.normalisedIntensity ? ' intensity_normalised' : ' intensity';
+  sink.line(`# columns: ${opts.degreeAxes ? 'lon lat' : 'x y'} z${hasI ? field : ''}`);
   for (let i = 0; i < g.count; i++) {
     const base = `${fmt(g.x[i], h)} ${fmt(g.y[i], h)} ${fmt(g.z[i], precision)}`;
     if (!it) {

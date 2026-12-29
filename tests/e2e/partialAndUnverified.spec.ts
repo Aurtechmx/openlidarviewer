@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { railChromeSettled, showWorkspaceMode } from './helpers';
+import { measurementDownload, railChromeSettled, showWorkspaceMode } from './helpers';
 import { dropBytes, geomFixtures } from './geomFixtures';
 
 /**
@@ -32,7 +32,7 @@ async function exportFile(page: Page, label: 'GeoJSON' | 'CSV'): Promise<string>
   if (await panel.evaluate((el) => el.classList.contains('olv-collapsed'))) await panel.locator('.olv-panel-head').click();
   const head = panel.locator('.olv-export-products-head');
   if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
-  const wait = page.waitForEvent('download');
+  const wait = measurementDownload(page);
   await panel.locator('.olv-export-product-actions button', { hasText: new RegExp(`^${label}$`) }).click();
   return readFileSync((await (await wait).path())!, 'utf8');
 }

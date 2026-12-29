@@ -99,6 +99,11 @@ export function canonicalSourceIsPartial(address: string): boolean {
   return u.search !== '' && new URL(canonicalSource(address)).search !== u.search;
 }
 
+/** Whether an address is an http or https URL. */
+export function isWebAddress(address: string): boolean {
+  try { return /^https?:$/.test(new URL(address).protocol); } catch { return false; }
+}
+
 const JOIN = ' | ';
 
 /**
@@ -188,7 +193,7 @@ function text(v: unknown): string | null {
 
 function webUrl(v: unknown): string | null {
   const t = text(v);
-  try { return t && /^https?:$/.test(new URL(t).protocol) ? t : null; } catch { return null; }
+  return t && isWebAddress(t) ? t : null;
 }
 
 /** A credit read back from a file, or null when it is not one. */

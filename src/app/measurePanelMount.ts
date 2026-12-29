@@ -17,7 +17,7 @@
  * module is safe to statically import from the shell: only the TYPE is eager.
  */
 
-export { sheetAnnotations, sheetMeasurements } from './sheetMeasurements';
+export { resultWorkViews, sheetAnnotations, sheetMeasurements } from './sheetMeasurements';
 import { RELOAD_ADVICE } from '../io/loadErrors';
 import type { ProfileTerrainRef } from './profileSheetExtras';
 import { aggregate as aggregateMeasurements } from '../render/measure/measurementChains';
@@ -167,7 +167,7 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
       streamingCloud: () => v.streamingCloud,
       cloud: (vid) => src?.cloud(vid),
       stableIdFor: (vid) => src?.stableIdFor(vid) ?? null,
-      activeCrs: () => deps.crsService.current() ?? null,
+      activeCrs: () => deps.crsService.current(),
       crsOf: (c) => deps.crsService.resolveFor({ name: c.name, detected: c.metadata?.crs ?? undefined, source: 'las-vlr', identity: datasetIdentity(c) }),
       activeName: () => deps.getScanBaseName?.() ?? null,
     };
@@ -211,7 +211,7 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
         const m = measure.getMeasurements().find((x) => x.id === id);
         const a = m?.points[0];
         const b = m?.points[1];
-        return m && a && b ? { a, b, corridorWidth: measure.profileCorridorOf(m) } : null;
+        return m && a && b ? { a, b, corridorWidth: measure.profileCorridorOf(m), on: ownerIdsOf(m) } : null;
       },
       terrain: (id) => {
         const m = deps.getViewer().measure.getMeasurements().find((x) => x.id === id);
@@ -225,7 +225,7 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
         const m = deps.getViewer().measure.getMeasurements().find((x) => x.id === id);
         return m?.profileChart ? { samples: m.profileChart, percentile: m.profileGroundPercentile ?? null } : null;
       },
-      sourcesKey: () => deps.getViewer().profileSeam.sourcesKey(),
+      sourcesKey: (on) => deps.getViewer().profileSeam.sourcesKey(on),
       sourceHidden: (id) => deps.getViewer().profileSeam.sourceHidden(id),
       metresPerUnit: () => profileMetresPerUnit(deps.crsService.context()),
       unitSystem: () => deps.getViewer().measure.unitSystem,
@@ -234,7 +234,7 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
       // The scene NOW, for a section that is a snapshot. A return is followed
       // back by the identity it was recorded under, never by matching
       // coordinates, so the seam is asked for one specific source point.
-      locateReturn: (ref, out) => deps.getViewer().profileSeam.locateReturn(ref, out),
+      locateReturn: (ref, out, on) => deps.getViewer().profileSeam.locateReturn(ref, out, on),
       crs: () => deps.crsService.current() ?? undefined,
       heightDatum: () => deps.getViewer().measure.elevationDatum,
       sceneOrigin: () => deps.getViewer().measure.sceneOrigin,
@@ -287,8 +287,8 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
           source: (id) => profileSource(id, true, 'export'),
           layers: () => layerSource,
           classificationEpoch: (viewerId) => deps.getViewer().classificationEpoch(viewerId),
-          returnReaders: () => deps.getViewer().profileSeam.returnReaders(),
-          crs: () => deps.crsService.current() ?? null,
+          returnReaders: (on) => deps.getViewer().profileSeam.returnReaders(on),
+          crs: () => deps.crsService.current(),
           metresPerUnit: () => profileMetresPerUnit(deps.crsService.context()),
           streamed: () => {
             const v = deps.getViewer();

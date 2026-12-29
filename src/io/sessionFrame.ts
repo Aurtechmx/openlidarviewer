@@ -554,6 +554,10 @@ export function listedView({ name, camera, scan, clipScans, importedFrom, ...sta
 const boxScansOf = (v: { readonly scan?: SessionLayerRecord | null; readonly clipScans?: readonly SessionLayerRecord[] }): string =>
   (v.clipScans ?? (v.scan ? [v.scan] : []))[0]?.layerId ?? '';
 
+/** Whether the view in the list under the name `listed` can be the view `name`: a name that is taken gets a number, as in "Slope (2)". */
+export const listedAs = (listed: string, name: string): boolean =>
+  listed === name || (listed.startsWith(`${name} (`) && /^\d+\)$/.test(listed.slice(name.length + 2)));
+
 /**
  * The saved-view list with `views` added after it. A name already in the list
  * gets a number. A view already listed on the same scan, with the same name
@@ -575,10 +579,9 @@ export function withSavedViews<V extends ListedView>(list: readonly V[], views: 
     const { name, camera, scan } = view;
     const copies = (scan && listed.get(spot(scan, camera)) || []).filter((i) => {
       const v = out[i]!;
-      const numbered = v.name.startsWith(`${name} (`) && /^\d+\)$/.test(v.name.slice(name.length + 2));
       // Two clip boxes on different scans are two views, whatever their numbers.
       const oneBox = !v.state?.clip || !view.clip || boxScansOf(v) === boxScansOf(view);
-      return (v.name === name || numbered) && oneBox && sameViewStyle({ ...v.state, camera: v.pose }, view);
+      return listedAs(v.name, name) && oneBox && sameViewStyle({ ...v.state, camera: v.pose }, view);
     });
     if (copies.length > 0) {
       const lacks = copies.map((i) => styleMissing(out[i]!.state ?? {}, view));
@@ -623,6 +626,8 @@ export interface HeldSessionWork {
   readonly annotations: readonly Annotation[];
   /** Views saved on a scan that is not open. Absent when there are none. */
   readonly views?: readonly HeldView[];
+  /** The ids of records with work that was taken out of the scene when their layer was removed. */
+  readonly fromScene?: readonly string[];
 }
 
 /**
@@ -646,7 +651,30 @@ const sameSampledFile = (a: SessionLayerRecord, b: SessionLayerRecord): boolean 
   isPreviewRecord(a.layerId) === isPreviewRecord(b.layerId) && !!a.contentFingerprint && a.contentFingerprint === b.contentFingerprint
   && nameAndCount(a.sourceFingerprint) === nameAndCount(b.sourceFingerprint);
 
-const sameOrigin = (a: Vec3, b: Vec3): boolean => [0, 1, 2].every((k) => Math.abs(a[k]! - b[k]!) <= 1e-6);
+export const sameOrigin = (a: Vec3, b: Vec3): boolean => [0, 1, 2].every((k) => Math.abs(a[k]! - b[k]!) <= 1e-6);
+
+/**
+ * Whether the origin in a record differs from the origin of a layer only on axes
+ * where the record states 0. A session of version 0.7.2 or earlier states 0 for a
+ * point list with rows 0 0 0; the reader takes the origin from the other points
+ * (`sanitizeCloud.ts`). The sampled content has to be the same. A record without
+ * sampled content, as in version 0.7.0, is compared by key: `key`, the layer's,
+ * is written about 0, where the extents are Float32 coordinates, and has to equal
+ * the key of the record.
+ */
+export function recordedAtZero(rec: SessionLayerSource, l: { readonly contentFingerprint?: string; readonly sourceOrigin: Vec3 | null }, key: string): boolean {
+  const [from, at] = [l.sourceOrigin, rec.sourceOrigin];
+  if (!from?.every((v, k) => at[k] === 0 || Math.abs(v - at[k]!) <= 1e-6)) return false;
+  if (rec.contentFingerprint) return rec.contentFingerprint === l.contentFingerprint;
+  const parts = key.split('\0');
+  from.forEach((v, k) => { if (at[k] === 0 && v !== 0) parts[3 + k] = Math.fround(Number(parts[3 + k])).toFixed(6); });
+  parts[9] = at.map((c) => c.toFixed(3)).join(',');
+  return parts.join('\0') === rec.sourceFingerprint;
+}
+
+/** Whether a record has the key of a layer or, when it states no sampled content, that key written about 0 ({@link recordedAtZero}). */
+export const sameKey = (rec: SessionLayerSource, l: Parameters<typeof recordedAtZero>[1], key: string): boolean =>
+  key === rec.sourceFingerprint || (!rec.contentFingerprint && recordedAtZero(rec, l, key));
 
 /**
  * Write held work into the frame being saved.
@@ -656,8 +684,8 @@ const sameOrigin = (a: Vec3, b: Vec3): boolean => [0, 1, 2].every((k) => Math.ab
  * and its work is moved by exactly the change of the origin it is local to, so
  * every world coordinate is unchanged. When one layer of the new frame carries
  * the same source (fingerprint, origin and axis, or the same file read at another
- * density), the held work is that layer's and is written under its id, with no
- * second record. The layer
+ * density, its record at zero included), the held work is that layer's and is
+ * written under its id, with no second record. The layer
  * with the record's own id is taken before another copy of the file.
  */
 export function carryHeldSessionWork(
@@ -673,7 +701,7 @@ export function carryHeldSessionWork(
   const newRec = new Map<string, SessionLayerRecord>();
   for (const r of held.layers) {
     // Work on another revision keeps its own record, so a later restore still asks.
-    const alike = frame.layers.filter((l) => (l.sourceFingerprint === r.sourceFingerprint ? !sessionContentsDiffer(l.contentFingerprint, r.contentFingerprint) : sameSampledFile(l, r)) && sameOrigin(l.sourceOrigin, r.sourceOrigin) && l.upAxis === r.upAxis);
+    const alike = frame.layers.filter((l) => (sameKey(r, l, l.sourceFingerprint) ? !sessionContentsDiffer(l.contentFingerprint, r.contentFingerprint) : sameSampledFile(l, r)) && (sameOrigin(l.sourceOrigin, r.sourceOrigin) || recordedAtZero(r, l, l.sourceFingerprint)) && l.upAxis === r.upAxis);
     const byDigest = alike.filter((l) => l.sha256 === r.sha256);
     const same = alike.find((l) => l.layerId === r.layerId && (!l.sha256 || !r.sha256 || l.sha256 === r.sha256)) ?? (byDigest.length === 1 ? byDigest[0] : undefined);
     if (same) {

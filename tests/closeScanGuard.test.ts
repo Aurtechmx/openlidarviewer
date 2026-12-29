@@ -59,6 +59,12 @@ describe('close scan guard', () => {
     expect(none.confirm.mock.calls[0]![0].message).not.toContain('Attached files');
   });
 
+  it('says how many items the session file cannot hold', async () => {
+    const t = setup({ measurements: 3, withoutScan: 2 });
+    await t.guard();
+    expect(t.confirm.mock.calls[0]![0].message).toBe('Closing the scan discards 3 measurements.\nSave the session first to keep your measurements, annotations and views.\n2 items are on a scan that is not open. The session file does not hold them.');
+  });
+
   it('asks the caller once more after the prompt, and keeps the scan when it says no', async () => {
     const order: string[] = [];
     const t = setup({ measurements: 1 }, 'confirm');

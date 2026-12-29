@@ -125,6 +125,7 @@ import type { ProgressUpdate } from './loadProgress';
 import { largestCoordinates, isStatedStepLine, statedFloat32Step, statedSteps } from './statedSourceStep';
 import { mixedSelection, readXyzSelectionLine, repeatedRows, selectionRows, type InheritedSelection, type SelectionRows } from './olvSelection';
 import { CLASS_ORIGIN_UNKNOWN_NOTE } from '../export/clearedClassNote';
+import { legacyNormalisedIntensity } from './olvDeclaration';
 import { filledCount, holdsSplitNumber, lineList, LISTED_LINES, semicolonSeparated, splitCsv, splitTabs, splitWhitespace, unquote } from './delimitedText';
 import { ColumnKinds, widerOf, type ReadColumns, type RowWidth } from './wideRecords';
 
@@ -206,22 +207,24 @@ const COLUMN_ALIASES: Readonly<Record<string, keyof ColumnMap>> = {
   intensity: 'intensity',
   // OLV names a display-normalised intensity so; it is read as intensity and
   // stays marked normalised (see `normalisedIntensityName`).
-  intensity_normalised: 'intensity', intensity_normalized: 'intensity',
+  intensity_normalised: 'intensity', intensity_normalized: 'intensity', intensity_display: 'intensity',
   classification: 'classification', classification_origin: 'classOrigin',
 };
 
 /** Intensity column names that mark the values as a display mapping, not measured. */
-const NORMALISED_INTENSITY_NAMES: ReadonlySet<string> = new Set(['intensity_normalised', 'intensity_normalized']);
+const NORMALISED_INTENSITY_NAMES: ReadonlySet<string> = new Set(['intensity_normalised', 'intensity_normalized', 'intensity_display']);
 
 /**
- * Rank of an axis name: lower wins. An exact x, y or z beats an alias, and
+ * Rank of a column name: lower wins. An exact x, y or z beats an alias, and
  * easting/northing beat lon/lat, so `lat,lon,easting,northing` reads metres.
  * The single letters e, n and h come last: they are read only where no longer
- * name claims the axis.
+ * name claims the axis. `intensity_display` is read where the file has no
+ * other intensity column.
  */
 const AXIS_RANK: Readonly<Record<string, number>> = {
   x: 0, y: 0, z: 0, easting: 1, northing: 1, lon: 2, longitude: 2, long: 2, lng: 2, lat: 2, latitude: 2,
   e: 3, n: 3, h: 3,
+  intensity_display: 2,
 };
 
 /**
@@ -628,6 +631,8 @@ function localUnitNamed(line: string): number | undefined {
   const unit = LOCAL_UNITS.find((u) => LOCAL_UNIT_NAMES[u] === name);
   return unit && metresPerLinearUnit(unit);
 }
+/** The header lines of an OLV point list that tell how its intensity was written (see `legacyNormalisedIntensity`). */
+const INTENSITY_COMMENT = /^#\s*(?:intensity|Conversion event spectral-reduced):/;
 const VERTICAL_CRS_COMMENT = /^#\s*vertical-crs:\s*EPSG:(\d{1,6})\s*$/;
 const COLUMNS_COMMENT = /^#\s*columns:\s*(\S.*)$/i;
 /** A `//`, `%` or `;` comment marker, as CloudCompare, MATLAB and some survey tools write before column names. */
@@ -940,6 +945,7 @@ function loadXyzSync(
   // Comments before the first content line, where OLV writes its header.
   let leadingComments = true;
   let olvHeader = false;
+  const intensityComments: string[] = [];
   let crsEpsg: number | null = null;
   let crsSeen = false;
   let verticalEpsg: number | null = null;
@@ -1031,8 +1037,16 @@ function loadXyzSync(
   const unitText = (toMetres: number, assumed: boolean): string =>
     `${Number.isNaN(toMetres) ? 'a unit that cannot be read' : `${toMetres} m per unit`}${assumed ? ' (assumed)' : ''}`;
   const checkLaterPartReference = (line: string, n: number): void => {
-    if (OLV_HEADER.test(line)) { laterHeader = { crs: false, vertical: false, unit: false, horizontal: false }; return; }
+    if (OLV_HEADER.test(line)) {
+      laterHeader = { crs: false, vertical: false, unit: false, horizontal: false };
+      openIntensity = { comments: [], noteLine: n, columnLine: null };
+      return;
+    }
     if (!laterHeader) return;
+    if (openIntensity && INTENSITY_COMMENT.test(line)) {
+      if (openIntensity.comments.length === 0) openIntensity.noteLine = n;
+      openIntensity.comments.push(line);
+    }
     const crsM = CRS_COMMENT.exec(line);
     if (crsM && !laterHeader.crs) {
       laterHeader.crs = true;
@@ -1068,6 +1082,21 @@ function loadXyzSync(
         refuseLaterPart(n, 'height unit', unitText(unit, assumed), unitText(first, verticalUnitAssumed), 'height references');
       }
     }
+  };
+  // Whether the intensity column named in `names`, under a header with `comments`, holds a display mapping.
+  const intensityMapped = (names: readonly string[], comments: readonly string[]): boolean =>
+    columnMeaning(columns!, names).normalised || legacyNormalisedIntensity(comments.join('\n'), true);
+  // The intensity lines of an OLV part appended after rows of data, compared at its first record.
+  let openIntensity: { comments: string[]; noteLine: number; columnLine: number | null } | null = null;
+  const checkLaterIntensity = (): void => {
+    const later = openIntensity!;
+    openIntensity = null;
+    if (later.columnLine === null || !declaredNames || !columns || columns.intensity < 0) return;
+    const first = intensityMapped(declaredNames, intensityComments);
+    const second = intensityMapped(declaredNames, later.comments);
+    if (first === second) return;
+    const show = (mapped: boolean): string => (mapped ? 'as normalised for display' : 'as measured');
+    refuseLaterPart(second ? later.noteLine : later.columnLine, 'intensity', show(second), `it ${show(first)}`, 'kinds of intensity');
   };
   // A `# columns:` line or a header row after rows of data is checked against
   // the columns in force: the rows after it are read with those columns.
@@ -1171,6 +1200,7 @@ function loadXyzSync(
         if (laterCols) {
           const names = joinBracketedUnits(columnsList(laterCols[1]!).split(/[\s,]+/).filter((t) => t.length > 0).map(unquote));
           checkLaterColumns(names, n, names.join(' '));
+          if (openIntensity && (declaredColumns(names)?.intensity ?? -1) >= 0) openIntensity.columnLine = n;
           holdTo(names, names.length);
         } else if (!DIRECTIVE_COMMENT.test(line)) {
           const text = line.replace(/^#+\s*/, '');
@@ -1188,6 +1218,7 @@ function loadXyzSync(
       noteComment(DIRECTIVE_COMMENT.test(line) ? null : line.replace(/^#+\s*/, ''), n);
       if (leadingComments && OLV_HEADER.test(line)) olvHeader = true;
       if (olvHeader) noteStep(line);
+      if (olvHeader && INTENSITY_COMMENT.test(line)) intensityComments.push(line);
       // The first of each, as the writer puts them right after its product
       // line; a later provenance line may name the source CRS.
       const crsM = CRS_COMMENT.exec(line);
@@ -1500,6 +1531,7 @@ function loadXyzSync(
     seenData = true;
     if (openPart) { laterParts.push(openPart.selection); partRows.push(0); openPart = null; pendingForeign = null; }
     if (openNotes) { laterNotes.push(openNotes); openNotes = null; }
+    if (openIntensity) checkLaterIntensity();
     if (pendingForeign !== null) {
       foreignCount++;
       if (foreignLines.length < LISTED_LINES) foreignLines.push(pendingForeign);
@@ -1731,8 +1763,7 @@ function loadXyzSync(
   }
   if (classification && originUnknown) classWarnings.push(CLASS_ORIGIN_UNKNOWN_NOTE);
   // An intensity named as normalised is a display mapping, not a measurement.
-  const intensityName = cols && cols.intensity >= 0 && declaredNames ? (declaredNames as string[])[cols.intensity]!.trim().toLowerCase() : '';
-  const normalisedIntensity = NORMALISED_INTENSITY_NAMES.has(intensityName);
+  const normalisedIntensity = cols !== null && cols.intensity >= 0 && intensityMapped(declaredNames ?? [], intensityComments);
 
   // The mask only when a point has a missing value in a channel that is kept.
   const kept = (colors ? ATTR_COLOUR_INVALID : 0) | (intensity ? ATTR_INTENSITY_INVALID : 0);
@@ -1770,7 +1801,7 @@ function loadXyzSync(
       intensityFacts.clamped > 0 ? `${intensityFacts.clamped.toLocaleString('en-US')} clamped to 0 to 65535` : '',
       intensityFacts.rounded > 0 ? `${intensityFacts.rounded.toLocaleString('en-US')} rounded` : '',
     ].filter(Boolean);
-    warnings.push(`Some intensity values are not whole numbers from 0 to 65535 (${parts.join('; ')}). The display uses the 16-bit values; ASC and LAS 1.4 exports write the measured values.`);
+    warnings.push(`Some intensity values are not whole numbers from 0 to 65535 (${parts.join('; ')}). The display uses the 16-bit values; ASC and LAS 1.4 exports write the ${normalisedIntensity ? 'values as read' : 'measured values'}.`);
   }
 
   // The line reader already refuses a non-numeric x/y/z, so this is the shared

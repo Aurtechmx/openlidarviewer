@@ -28,6 +28,7 @@ function harness(opts: { swapTo?: string | null; streaming?: boolean } = {}) {
   };
   const viewer = {
     getCloud: (id: string) => ({ name: `${id}.laz` }),
+    isCloudVisible: () => true,
     streamingCloud: opts.streaming ? { name: 'stream-a.copc.laz' } : null,
     exportImage: vi.fn(async () => {
       // The Studio chunk resolves a turn later. The user opens another scan.

@@ -37,6 +37,8 @@ interface Held {
 }
 
 let held: Held | null = null;
+// A pending CSV must never replace a newer path, a restored session, or a removal.
+let readVersion = 0;
 let shellRef: FlightPathShell | null = null;
 
 const count = (n: number): string => n.toLocaleString('en-US');
@@ -66,9 +68,16 @@ function place(shell: FlightPathShell, h: Held): string {
 
 ownFlightPath(() => { if (held && shellRef) place(shellRef, held); });
 
-export function removeFlightPath(): void {
+/** Take the held path off the view. A CSV that is being read still opens. */
+function dropHeld(): void {
   held?.overlay.dispose();
   held = null;
+}
+
+/** Take the held path off the view, and leave out a CSV that is being read. */
+export function removeFlightPath(): void {
+  readVersion++;
+  dropHeld();
 }
 
 /**
@@ -92,7 +101,7 @@ export function flightPathScanRemoved(): void {
     return;
   }
   shellRef.toast(`${held.name}: the flight path was removed with the scan it was opened over.`);
-  removeFlightPath();
+  dropHeld();
 }
 
 /** The world bounds of `runs`, recomputed rather than carried, since a session need not store them. */
@@ -143,13 +152,26 @@ export function restoreFlightPathFromSession(shell: FlightPathShell, data: Sessi
   return place(shell, h);
 }
 
-async function openFile(shell: FlightPathShell, file: File): Promise<string> {
+async function openFile(shell: FlightPathShell, file: File, signal?: AbortSignal): Promise<string> {
+  const version = ++readVersion;
+  const id = shell.activeScanId();
+  const target = () => (id ? shell.viewer.getCloud(id) : null) ?? shell.viewer.streamingCloud;
+  const initial = target();
+  /** The status when this file must not be opened, else null. */
+  const stopped = (): string | null => {
+    const status = held?.status ?? 'No flight path shown.';
+    if (signal?.aborted) return status;
+    if (shell.activeScanId() !== id || target() !== initial) return 'The active scan changed. Choose the CSV again for the current scan.';
+    return version === readVersion ? null : status;
+  };
   let text: string;
   try {
     text = await file.text();
   } catch {
-    return `${file.name}: the file could not be read.`;
+    return stopped() ?? `${file.name}: the file could not be read.`;
   }
+  const stop = stopped();
+  if (stop !== null) return stop;
   const path = readFlightPath(text);
   if ('refusal' in path) return `${file.name}: ${path.refusal}`;
   removeFlightPath();
@@ -165,8 +187,9 @@ export function openFlightPath(shell: FlightPathShell): void {
   }
   shellRef = shell;
   openFlightPathDialog({
-    open: (f) => openFile(shell, f),
+    open: (f, signal) => openFile(shell, f, signal),
     current: () => held?.status ?? null,
     remove: removeFlightPath,
+    notOpened: (name) => shell.toast(`${name} was not opened: the dialog was closed while the file was read.`),
   });
 }

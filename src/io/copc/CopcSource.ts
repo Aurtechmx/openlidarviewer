@@ -15,7 +15,7 @@ import type { RangeSource, RangeSourceKind } from '../range/RangeSource';
 import { LoadError } from '../loadErrors';
 import { detectCopc } from './copcDetect';
 import { parseCopcMetadata } from './copcHeader';
-import { MAX_DECLARATION_BLOCK_BYTES, readStreamedClassOrigin } from '../streamedClassOrigin';
+import { MAX_DECLARATION_BLOCK_BYTES, readStreamedDeclaration, type StreamedDeclaration } from '../streamedClassOrigin';
 import type { OlvClassOrigin } from '../olvDeclaration';
 import { parseCrsFromVlrs, readLasCrsLocation, resolveLasCrs } from '../crs';
 import { parseHierarchyPage, MAX_COPC_NODE_BYTES } from './copcHierarchy';
@@ -107,6 +107,8 @@ export class CopcSource {
   readonly classLookup: readonly ClassLookupEntry[] | null;
   /** How the class codes arose, as the file declares it (`io/streamedClassOrigin.ts`). */
   readonly classOrigin: OlvClassOrigin | null | undefined;
+  /** The file declares its intensity a display mapping, not measured. */
+  readonly intensityNormalised: boolean;
   /**
    * The header records that could not be read: those not found in a VLR block
    * that was not read whole, `crs` for every such block, since a record that
@@ -124,7 +126,7 @@ export class CopcSource {
     sourceDigest: string | null,
     extraBytesRecord: Uint8Array | null = null,
     classLookup: readonly ClassLookupEntry[] | null = null,
-    classOrigin: OlvClassOrigin | null | undefined = undefined,
+    declared: StreamedDeclaration = { classOrigin: undefined, intensityNormalised: false },
     recordsNotRead: readonly UnreadRecord[] = [],
   ) {
     this._range = range;
@@ -135,7 +137,8 @@ export class CopcSource {
     this.sourceDigest = sourceDigest;
     this.extraBytesRecord = extraBytesRecord;
     this.classLookup = classLookup;
-    this.classOrigin = classOrigin;
+    this.classOrigin = declared.classOrigin;
+    this.intensityNormalised = declared.intensityNormalised;
     this.recordsNotRead = recordsNotRead;
   }
 
@@ -224,7 +227,7 @@ export class CopcSource {
     const headView = new DataView(head);
     const extraBytesRecord = readExtraBytesRecord(block, headView.getUint16(94, true), headView.getUint32(100, true));
     const classLookup = readClassLookupRecord(block, headView.getUint16(94, true), headView.getUint32(100, true));
-    const classOrigin = await readStreamedClassOrigin((offset, length) => range.readRange(offset, length, signal), size, block);
+    const declared = await readStreamedDeclaration((offset, length) => range.readRange(offset, length, signal), size, block);
     // Only a record with bytes past its format's own fields has Extra Bytes to name.
     const { pointDataRecordFormat, pointRecordLength } = metadata.header;
     const hasExtraBytes = pointRecordLength > (minimumRecordLength(pointDataRecordFormat) ?? pointRecordLength);
@@ -234,7 +237,7 @@ export class CopcSource {
       ...(!whole && classLookup.entries === null && !classLookup.unreadable ? ['class-descriptions' as const] : []),
       ...(classLookup.unreadable ? ['class-record' as const] : []),
     ];
-    return new CopcSource(range, metadata, cube, rootPage, size, sourceDigest, extraBytesRecord, classLookup.entries, classOrigin, recordsNotRead);
+    return new CopcSource(range, metadata, cube, rootPage, size, sourceDigest, extraBytesRecord, classLookup.entries, declared, recordsNotRead);
   }
 
   /** The local file this was opened from, or null for a remote one. */

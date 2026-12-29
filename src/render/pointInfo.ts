@@ -17,7 +17,7 @@ import {
   heightLabel,
   makeHeight,
 } from '../geo/height';
-import { mercatorGridOfContext, spatialContextFrom } from '../geo/SpatialContext';
+import { mercatorGridOfContext, spatialContextFrom, type SpatialUpAxis } from '../geo/SpatialContext';
 import { UNIT_FACTORS } from '../units/units';
 
 /**
@@ -253,6 +253,13 @@ export function classificationLabel(code: number, pdrf?: number): string {
     : classificationName(code, pdrf);
 }
 
+/** What a scan's points are read in: the origin it is drawn from, its resolved CRS and its up axis. */
+export interface PointFrame {
+  readonly origin?: readonly [number, number, number];
+  readonly crs?: ResolvedCrs;
+  readonly upAxis?: SpatialUpAxis;
+}
+
 /** A picked point's data — coordinates already rounded for display. */
 export interface PointInfo {
   /** Source layer / file name. */
@@ -276,6 +283,8 @@ export interface PointInfo {
    * id, and a consumer that has none must refuse the link rather than guess.
    */
   layerId?: string;
+  /** The frame of the scan the point is on, as the pick found it. Absent on a record made outside the Viewer. */
+  frame?: PointFrame;
   /** Point index within the cloud's buffer. */
   index: number;
   /**
@@ -325,6 +334,8 @@ export interface RawPointInfo {
   layer: string;
   /** See {@link PointInfo.layerId}. Null and undefined both mean "no id". */
   layerId?: string | null;
+  /** See {@link PointInfo.frame}. */
+  frame?: PointFrame;
   index: number;
   /** Local (recentred) coordinates straight from the render buffer. */
   local: [number, number, number];
@@ -408,6 +419,7 @@ export function makePointInfo(raw: RawPointInfo): PointInfo {
   // Carried only when the renderer supplied one, so a picked point either has a
   // real layer id or has none — never an empty string a caller could key on.
   if (raw.layerId) info.layerId = raw.layerId;
+  if (raw.frame) info.frame = raw.frame;
   return info;
 }
 

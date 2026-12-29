@@ -14,7 +14,7 @@
  *   empty-state copy changes.
  */
 
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Download } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -122,9 +122,12 @@ export async function backToModeHome(page: Page, mode: string): Promise<void> {
 export async function openToolPage(page: Page, title: 'Measure' | 'Annotate' | 'Clip box'): Promise<void> {
   await showWorkspaceMode(page, 'work');
   const heading = page.locator('#olv-ws-mode-work .olv-ws-task-title');
-  if ((await heading.isVisible()) && (await heading.textContent()) === title) return;
-  await backToModeHome(page, 'work');
-  await page.locator('.olv-tool-launcher .olv-tl-row', { hasText: title }).click();
+  // Tools shows its remembered page once that page has content, which can hide the launcher at any moment.
+  await expect(async () => {
+    if ((await heading.isVisible()) && (await heading.textContent({ timeout: 2_000 })) === title) return;
+    await backToModeHome(page, 'work');
+    await page.locator('.olv-tool-launcher .olv-tl-row', { hasText: title }).click({ timeout: 5_000 });
+  }).toPass({ timeout: 60_000 });
 }
 
 const TOOL_PAGES: Record<string, 'Measure' | 'Annotate' | 'Clip box'> = {
@@ -553,6 +556,10 @@ export function denseGridPlyBytes(): Uint8Array {
   return new TextEncoder().encode(text);
 }
 
+/** The measurement file an export saves. A CSV comes with a provenance note, and the two can arrive in either order. */
+export const measurementDownload = (page: Page): Promise<Download> =>
+  page.waitForEvent('download', (d) => !d.suggestedFilename().endsWith('.provenance.txt'));
+
 /**
  * Drop a denser synthesised PLY — a 60×60 grid of 3 600 points across a small
  * 3D surface (sinusoidal Z) so the framing puts the cloud in an orbit-friendly
@@ -812,6 +819,17 @@ export async function dropDenseGridUtmLas(page: Page, opts: { name?: string; dz?
 }
 
 /**
+ * Wait for the Project card and close it. On a phone the colour legend steps
+ * aside while the card is up (7 s when it is left alone).
+ */
+export async function closeProjectCard(page: Page): Promise<void> {
+  const card = page.locator('.olv-project-card.olv-visible');
+  await expect(card).toBeVisible({ timeout: 15_000 });
+  await card.locator('.olv-pc-dismiss').evaluate((e) => (e as HTMLElement).click());
+  await expect(card).toHaveCount(0);
+}
+
+/**
  * On the phone layout the scan-ready toast takes its turn in the transient
  * lane (src/ui/transientLane.ts) after the Project card and the touch hint.
  * Wait for the card, close it, then close the hint until the toast is the card
@@ -819,10 +837,7 @@ export async function dropDenseGridUtmLas(page: Page, opts: { name?: string; dz?
  * goes in front of whatever is showing, so nothing here depends on timing.
  */
 export async function bringPhoneToastForward(page: Page): Promise<void> {
-  const card = page.locator('.olv-project-card.olv-visible');
-  await expect(card).toBeVisible({ timeout: 15_000 });
-  await card.locator('.olv-pc-dismiss').evaluate((e) => (e as HTMLElement).click());
-  await expect(card).toHaveCount(0);
+  await closeProjectCard(page);
   const toast = page.locator('.olv-lasso-toast.olv-visible:not(.olv-lane-wait)');
   const hint = page.locator('.olv-touch-hint.olv-visible:not(.olv-lane-wait) .olv-touch-hint-x');
   await expect.poll(async () => {

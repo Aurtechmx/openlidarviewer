@@ -40,6 +40,8 @@ export interface Las14Request {
    * Absent when it is not known, which leaves the unit checks to the export.
    */
   readonly sourceCrs?: CrsInfo | ResolvedCrs | null;
+  /** Whether the columns of the source are named longitude and latitude. */
+  readonly lonLat?: boolean;
 }
 
 export type Las14Availability =
@@ -64,14 +66,14 @@ function canReproject(r: Las14Request): boolean {
 function unitOptions(r: Las14Request, epsg: number | null): Partial<WriteLas14Options> | null {
   if (r.sourceCrs === undefined) return null;
   const reprojectApplied = r.mode === 'reproject' && canReproject(r);
-  const kind = outputCrsKind({ mode: r.mode, reprojectApplied, outEpsg: epsg, sourceEpsg: r.sourceEpsg, sourceCrs: r.sourceCrs });
+  const kind = outputCrsKind({ mode: r.mode, reprojectApplied, outEpsg: epsg, ownEpsg: r.sourceCrs?.epsg ?? null, sourceCrs: r.sourceCrs });
   if (!kind.ok) return null;
-  const units = lasOutputUnits({ mode: r.mode, sourceCrs: r.sourceCrs, reprojectApplied, outEpsg: epsg, geographic: kind.geographic });
+  const units = lasOutputUnits({ mode: r.mode, sourceCrs: r.sourceCrs, reprojectApplied, outEpsg: epsg, geographic: kind.geographic, lonLat: r.lonLat });
   if (!units.vertical.ok) return null;
   return {
     isGeographic: kind.geographic,
     linearUnitCode: units.linearUnitCode,
-    statedUnit: units.statedUnit,
+    stated: units.stated,
     verticalEpsg: units.vertical.verticalEpsg,
     verticalUnitCode: units.vertical.unitCode,
   };

@@ -227,13 +227,17 @@ describe('a view of a layer that is closed', () => {
     }
   });
 
-  it('is left out, with its scan named, when a streamed scan is the only one open', async () => {
+  it('is held and left out, with its scan named, when a streamed scan is the only one open', async () => {
     const a = await app({ statics: [THIRD] });
     saveView(a, THIRD.name, T, T_EYE);
     await a.open(() => {});
     a.removeStatic(THIRD.id);
+    expect(a.views()).toEqual([]);
     expect(a.save().views).toEqual([]);
-    expect(a.toasts.at(-1)).toBe('withheld: 1 saved view left out of the session: made on “third.las”, which is not open. Open it, then save the session again.');
+    expect(a.toasts.at(-1)).toBe('withheld: 1 item waiting for its scan left out of the session: no open scan has a proven identity to record it against. Open “third.las”, then save the session again.');
+    await a.openStatic({ ...THIRD, id: 'again' });
+    await settled();
+    expectView(a, 0, THIRD.name, T, T_EYE);
   });
 });
 

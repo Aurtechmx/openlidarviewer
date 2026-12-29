@@ -20,7 +20,7 @@ The main features of OpenLiDARViewer, by area. The [usage guide](usage.md) descr
 <summary><b>Streaming</b></summary>
 
 - A COPC `.copc.laz` file, on disk or hosted at a URL, opens through progressive, octree-based, view-dependent streaming with worker-based decoding and bounded memory, never a full-file load. A remote scan opens from the start screen's Open from URL field or a shareable `?copc=<url>` deep link; the deep link asks for confirmation naming the host before anything is requested
-- EPT (Entwine Point Tile) streaming: local and remote, `binary` and `laszip` tiles
+- EPT (Entwine Point Tile) streaming by URL, `binary` and `laszip` tiles
 - 3D Tiles / `.pnts`: a single `.pnts` tile opens as a point cloud. It opens with its colour, placed in its own coordinates
 - 3D Tiles / `tileset.json`: a 3D Tiles 1.0 or 1.1 point-cloud (PNTS) tileset streams from a URL like COPC and EPT, including implicit tiling, external child tilesets and both refinement modes. Draco-compressed point tiles stream and state their position quantisation step; mesh content is refused. See [`docs/supported-formats.md`](supported-formats.md) for the supported subset
 - A curated catalog of three checked public COPC datasets
@@ -166,7 +166,7 @@ For large datasets, stream COPC (`.copc.laz`) or EPT (`ept.json`), which load pr
 <details>
 <summary><b>Format matrix and compatibility notes</b></summary>
 
-OLV reads phone and mobile scan exports (PLY, OBJ, GLB/GLTF; `USDZ` needs conversion first), terrestrial laser-scanner data (E57, PTX, PTS), georeferenced drone LiDAR (LAS/LAZ) and PCD in all three encodings. E57 support is a tested subset; no conformance to ASTM E2807 is claimed. Large COPC and EPT datasets stream progressively from disk or a URL with bounded memory.
+OLV reads phone and mobile scan exports (PLY, OBJ, GLB/GLTF; `USDZ` needs conversion first), terrestrial laser-scanner data (E57, PTX, PTS), georeferenced drone LiDAR (LAS/LAZ) and PCD in all three encodings. E57 support is a tested subset; no conformance to ASTM E2807 is claimed. Large COPC datasets stream progressively from disk or a URL, and EPT datasets from a URL, with bounded memory.
 
 Format support depends on the device (browser memory, GPU capacity) and on the data: its size, how it was preprocessed, and how complete OLV's reader for that format is. The per-format detail, including scanner and app compatibility, is the format matrix in [`docs/supported-formats.md`](supported-formats.md).
 </details>
@@ -243,7 +243,7 @@ Each step is covered in more detail in the [user guide](USER_GUIDE.md).
 
 Each assumes a single drag-and-drop or URL open, with everything happening locally in the browser.
 
-- Large streaming dataset review. Open COPC (`.copc.laz`) or EPT (`ept.json`), local file or remote URL. Navigate at interactive frame rates against datasets far larger than browser memory; only what the view needs is loaded.
+- Large streaming dataset review. Open COPC (`.copc.laz`) from a local file or a URL, or EPT (`ept.json`) from a URL. Navigate at interactive frame rates against datasets far larger than browser memory; only what the view needs is loaded.
 - Inspection reporting. Annotate defects and points of interest, measure distances / areas / slopes / angles / profiles, then export a multi-page PDF report (cover, dataset summary, embedded image exports, annotations, measurements, technical notes). There are three templates, and each takes optional branding with a logo and accent colour.
 - Terrain analysis. Run the terrain analysis on drone LiDAR for a graded bare-earth DTM, then make contours and a map sheet in Contour Studio, trace drainage with Flow Pulse, or screen a route with Terrain Access. Cross-section profiles report 3D length, horizontal distance, vertical drop, and grade across any two picked points.
 - Classification QA. Export classification maps, toggle the colour mode to highlight specific classes, place annotations on misclassified regions, and save the working state to an `.olvsession` file to reopen later.

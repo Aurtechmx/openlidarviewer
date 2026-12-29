@@ -104,9 +104,10 @@ export async function buildTileStoreFromLas(
     forceSlowPath: options.forceSlowPath,
     signal: options.signal,
   });
-  const { manifestJson, hierarchy } = buildTileStore(index, las.schema, las.origin, {
+  const { manifestJson, hierarchy } = buildTileStore(index, { ...las.schema, marks: las.marks.held }, las.origin, {
     declaredPointCount: las.declaredPointCount,
     complete: las.complete,
+    loadWarning: las.originWarning,
   });
 
   if (options.sink) {
@@ -148,7 +149,11 @@ export async function buildTileStoreFromLaz(
     forceSlowPath: options.forceSlowPath,
     signal: options.signal,
   });
-  const { manifestJson, hierarchy } = buildTileStore(index, laz.schema, laz.origin);
+  const { manifestJson, hierarchy } = buildTileStore(index, { ...laz.schema, marks: laz.marks.held }, laz.origin, {
+    declaredPointCount: index.pointCount,
+    complete: true,
+    loadWarning: laz.originWarning,
+  });
 
   if (options.sink) {
     await options.sink.write(TILE_MANIFEST_NAME, manifestJson);

@@ -5,8 +5,8 @@
  * static layer's point by index, or a streaming node's point by its index in
  * the decoded chunk. A channel is read only when the source carries it, and a
  * value the attribute-invalid flags mark as missing shows no row. The Viewer
- * supplies what only the view knows: the camera distance, the layer id and
- * whether the horizontal frame is in degrees.
+ * supplies what only the view knows: the camera distance, the layer id, the
+ * frame of the scan and whether its horizontal axes are in degrees.
  *
  * The Inspect click can also ask for the point's Extra Bytes fields, which the
  * display load does not hold. The request reads nothing until it is run.
@@ -16,13 +16,15 @@ import { measuredTimeAt, type PointCloud } from '../model/PointCloud';
 import type { ChunkDecoder, DecodedChunk } from '../io/copc/copcChunkDecode';
 import type { PointFieldsAnswer, PointFieldsRequest } from '../io/lasScalarFields';
 import { loadPointFieldRead } from '../lazyChunks';
-import { makePointInfo, type PointInfo } from './pointInfo';
+import { makePointInfo, type PointFrame, type PointInfo } from './pointInfo';
 import type { StreamingPointCloud } from './streaming/StreamingPointCloud';
 
 /** What the view adds to a static layer's pick. */
 export interface StaticPickContext {
   /** True when the horizontal frame is in degrees, so the coordinates keep more decimals. */
   readonly geographicHorizontal: boolean;
+  /** The frame of the layer, carried on the record for the readouts. */
+  readonly frame?: PointFrame;
   readonly layerId: string | undefined;
   /** Camera distance to the placed pick. */
   readonly distance: number;
@@ -31,6 +33,8 @@ export interface StaticPickContext {
 /** What the view adds to a streaming node's pick. */
 export interface StreamingPickContext {
   readonly geographicHorizontal: boolean;
+  /** The frame of the streamed scan, carried on the record for the readouts. */
+  readonly frame?: PointFrame;
   /** The open streaming source, or undefined when none is attached. */
   readonly source: { readonly name: string; readonly pointFormat?: number; readonly renderOrigin: [number, number, number] } | undefined;
   readonly distance: number;
@@ -45,7 +49,7 @@ export function staticPickInfo(cloud: PointCloud, index: number, ctx: StaticPick
   return makePointInfo({
     geographicHorizontal: ctx.geographicHorizontal,
     layer: cloud.name, pointFormat: cloud.metadata?.pointFormat,
-    layerId: ctx.layerId,
+    layerId: ctx.layerId, frame: ctx.frame,
     index,
     // The placed pick would double-count the origin for a non-anchor mounted
     // layer. `worldXYZ` folds each cloud's own source origin.
@@ -87,7 +91,7 @@ export function streamingPickInfo(
   return makePointInfo({
     geographicHorizontal: ctx.geographicHorizontal,
     layer: cloud ? cloud.name : 'COPC', pointFormat: cloud?.pointFormat,
-    index,
+    frame: ctx.frame, index,
     local,
     origin,
     distance: ctx.distance,

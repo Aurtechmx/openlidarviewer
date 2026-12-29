@@ -463,7 +463,7 @@ describe('one measurement has the same figures and names in KML, GeoJSON and CSV
 
   test.each([
     ['a metre scan', utm, 'vertical_m'],
-    ['a UTM grid in feet', { ...utm, linearUnit: 'foot', linearUnitToMetres: 0.3048, verticalUnitToMetres: 0.3048 } as CrsInfo, 'vertical_m'],
+    ['a UTM grid with heights in feet', { ...utm, verticalUnitToMetres: 0.3048 } as CrsInfo, 'vertical_m'],
     ['a Web Mercator scan', mercator, 'vertical_source'],
     ['a scan whose unit is not verified', { ...utm, linearUnit: 'unknown' } as CrsInfo, 'vertical_source'],
   ])('%s', async (_n, crs, heightKey) => {

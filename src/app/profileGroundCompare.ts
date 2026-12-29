@@ -220,7 +220,7 @@ function inputsNow(ports: ProfileReturnsPorts, r: GroundCompareInputs): InputsNo
   // The refusal above has already turned away a missing scan and one without classes.
   const codes = cloud?.classification;
   if (!ref || !cloud || !codes) return { why: 'closed', unit };
-  const read = ports.returnReaders()('static', ref.id);
+  const read = ports.returnReaders(m ? ownerIdsOf(m) : [])('static', ref.id);
   if (typeof read === 'string') return { why: 'closed', unit };
   // The first and last return, where the section recorded them: a scan placed elsewhere since is not the one it read.
   const p = new Float64Array(3);

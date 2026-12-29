@@ -8,14 +8,13 @@
  * never mutates its input. Each input is the object the app already owns:
  *
  *   • dataset name      ← the streaming source's name, else the active static
- *                          cloud's (`ScanService.activeCloud()`), with the same
- *                          precedence `signalsFromLive` applies (a mounted
- *                          streaming source is the active scan)
- *   • horizontal CRS    ← `CrsService.context()` (a `SpatialContext`) and
- *                          `CrsService.current()` for the resolution source
+ *                          cloud's (`ScanService.activeCloud()`)
+ *   • horizontal CRS    ← the `SpatialContext` and the resolved CRS of the scan
+ *                          so named (`streamCrsReads`)
  *   • vertical reference← the same `SpatialContext`
  *   • layer basis       ← `ScanFacts.coverage`, as `deriveScanFacts` settles it
- *                          from `signalsFromLive`
+ *                          from `signalsFromLive`; the points loaded so far for
+ *                          a stream
  *   • processing         ← the task-activity store (`taskActivity.ts`)
  *   • review and blocked← the Analyse home's `analysisRows` statuses (as
  *                          published to `analysisRowsFeed.ts`) and the results
@@ -172,10 +171,15 @@ const COVERAGE_STATE: Readonly<Record<Coverage, SciState>> = {
   partial: 'review',
 };
 
-/** The active layer's basis (full, resident-only or sampled), or null with no scan. */
-export function layerBasisProvider(facts: ScanFacts | null): StripFact<Coverage> | null {
+/**
+ * The basis (full, resident-only or sampled) of the scan the strip names, or
+ * null with no scan. The facts are the active loaded scan's while one is open;
+ * a stream named in its place (`streamed`) holds the points loaded so far.
+ */
+export function layerBasisProvider(facts: ScanFacts | null, streamed = false): StripFact<Coverage> | null {
   if (!facts) return null;
-  return { value: facts.coverage, source: 'scan-facts', validity: COVERAGE_STATE[facts.coverage] };
+  const coverage = streamed ? 'resident-only' : facts.coverage;
+  return { value: coverage, source: 'scan-facts', validity: COVERAGE_STATE[coverage] };
 }
 
 // ── Open review and blocked states ──────────────────────────────────────────

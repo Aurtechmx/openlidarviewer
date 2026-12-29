@@ -169,7 +169,7 @@ interface GatheredDeliverable {
   readonly dxfTwoDReason: string | null;
   /** True when no world origin was given: every file is at project-frame offsets with no CRS. */
   readonly localFrame: boolean;
-  /** True when the native GeoJSON carries a crs member (the CRS has an EPSG code). */
+  /** True when the native GeoJSON carries a crs member (the CRS has an EPSG code in the unit of the coordinates). */
   readonly nativeCrsMember: boolean;
   /** Metres per height unit the scan claims, or null when none is known. */
   readonly verticalFactor: number | null;
@@ -434,7 +434,7 @@ function gatherDeliverable(
   }
 
   return { basename, provenance, isAnalytical, hasContours, dtm, horizontalUnit, verticalUnit, supportPct, bytes, geojsonOmission, geojsonCaveat, dxfTwoDReason, localFrame,
-    nativeCrsMember: !localFrame && crsUrn(model?.crs) != null,
+    nativeCrsMember: !localFrame && !provenance.crsOrigin.unitConflict && crsUrn(model?.crs, model?.horizontalEpsg) != null,
     verticalFactor: resolvedVerticalFactor(result, opts.verticalUnitToMetres) };
 }
 
@@ -450,6 +450,9 @@ function analysisOf(p: ExportProvenance): PackageAnalysis {
 /** Assemble the package manifest for a gathered deliverable. `pdf` flips when
  *  the multipage Contour Studio PDF is included (async path only). */
 function manifestFor(g: GatheredDeliverable, opts: DeliverableBuildOptions, pdf: boolean) {
+  const unitConflict = g.provenance.crsOrigin.unitConflict;
+  const rasterNote = unitConflict && !g.localFrame
+    ? `${unitConflict} The GeoTIFF records the code alone, and GIS software reads its coordinates in the unit of the code. Confirm the unit of the source before use.` : null;
   return buildContourPackageManifest({
     projectName: g.basename,
     decision: opts.decision,
@@ -483,10 +486,11 @@ function manifestFor(g: GatheredDeliverable, opts: DeliverableBuildOptions, pdf:
     },
     // The native GeoJSON of a scan with no CRS or a declared local frame is in
     // the file's own coordinates, not a projected CRS.
-    ...((d) => (d ? { descriptions: { 'contours-native-geojson': d } } : {}))(nativeGeojsonDesc(g.localFrame, g.provenance.crsKnown, opts.lonLatRefusal, g.nativeCrsMember, opts.isGeographic === true)),
+    ...((d) => (d ? { descriptions: { 'contours-native-geojson': d } } : {}))(nativeGeojsonDesc(g.localFrame, g.provenance.crsKnown, opts.lonLatRefusal, g.nativeCrsMember, opts.isGeographic === true, unitConflict)),
     descriptionNotes: {
       ...(g.geojsonCaveat ? { [g.isAnalytical ? 'contours-analytical-geojson' : 'contours-cartographic-geojson']: g.geojsonCaveat } : {}),
       ...(g.dxfTwoDReason ? { 'contours-cartographic-dxf': `2D: ${g.dxfTwoDReason}, so no elevation is written to Z. Elevations are in the labels.` } : {}),
+      ...(rasterNote ? { 'dtm-raster': rasterNote, 'support-raster': rasterNote } : {}),
     },
     provenance: {
       crs: g.provenance.horizontalCrs,
@@ -617,12 +621,14 @@ export const NATIVE_GEOJSON_LOCAL_FRAME_DESC =
 /**
  * The README description of the native GeoJSON when the default (the scan's
  * own projected CRS) is not true, or null to keep it. A package in a shared
- * project frame has its own local-frame description.
+ * project frame has its own local-frame description. `unitConflict` names the
+ * unit of the code and the unit the source states, where they are not the same.
  */
 export function nativeGeojsonDesc(
-  localFrame: boolean, crsKnown: boolean, lonLatRefusal: string | undefined, crsMemberWritten = true, geographic = false,
+  localFrame: boolean, crsKnown: boolean, lonLatRefusal: string | undefined, crsMemberWritten = true, geographic = false, unitConflict?: string,
 ): string | null {
   if (localFrame) return null;
+  if (unitConflict) return `The same lines in the coordinates of the source. No crs member is written: ${unitConflict} Not RFC 7946.`;
   if (lonLatRefusal === LONLAT_LOCAL_FRAME) return NATIVE_GEOJSON_LOCAL_FRAME_DESC;
   if (lonLatRefusal === LONLAT_NO_CRS || (!crsKnown && lonLatRefusal === undefined)) return NATIVE_GEOJSON_NO_CRS_DESC;
   // Another refusal (a CRS the app cannot resolve) does not mean the scan has none.

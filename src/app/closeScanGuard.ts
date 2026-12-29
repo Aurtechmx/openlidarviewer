@@ -39,6 +39,8 @@ export interface DiscardableWork {
   readonly memoryCopy?: string | null;
   /** Files attached to the counted annotations whose bytes are held. The session file does not hold them. */
   readonly attachedFiles?: number;
+  /** How many of the counted measurements and annotations are on a scan that is not open. No session holds them. */
+  readonly withoutScan?: number;
 }
 
 export interface CloseScanGuardDeps {
@@ -56,6 +58,12 @@ export interface CloseScanGuardDeps {
 }
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+/** `2 items on a scan that is not open`. */
+export const onClosedScan = (n: number): string => `${plural(n, 'item')} on a scan that is not open`;
+/** The line of a question that offers to save a session, for work the session leaves out. */
+export const withoutScanLine = (n: number): string =>
+  `${plural(n, 'item is', 'items are')} on a scan that is not open. The session file does not hold ${n === 1 ? 'it' : 'them'}.`;
 
 /** Whether any kind of discardable work exists. */
 export function hasDiscardableWork(w: DiscardableWork): boolean {
@@ -97,6 +105,7 @@ export function createCloseScanGuard(deps: CloseScanGuardDeps): (still?: () => P
     const save = storable ? deps.saveSession : undefined;
     const lines = [`Closing the scan discards ${describeDiscardableWork(work)}.`];
     if (counted) lines.push(save ? 'Save the session first to keep your measurements, annotations and views.' : 'This cannot be undone.');
+    if (save && work.withoutScan) lines.push(withoutScanLine(work.withoutScan));
     if (save && work.attachedFiles) lines.push(ATTACHED_FILES_NOTE);
     if (work.classEdits) lines.push(keepClassEditsLine(work.classEditLayers ?? []));
     if (work.results > 0 && !storable) lines.push('Computed results can be recomputed by running the analysis again.');

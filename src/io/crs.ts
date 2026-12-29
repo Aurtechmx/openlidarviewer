@@ -42,7 +42,7 @@ import { epsgCrsKind } from '../convert/epsg';
 import { isVerticalReferenceCode, knownVerticalCrs, nameContradictsCode, resolveVerticalEpsg, sameDatumVariantInUnit, saysMoreThanCode, verticalCodeOfName, verticalDatumFamily, verticalReferenceFromDatum } from '../geo/height';
 import { geoidModelIn } from '../geo/verticalNames';
 import type { MercatorDefinition, MercatorScaleVerdict } from '../geo/mercatorScale';
-import { mercatorOfGeoKeys, type GeoKeyEntry } from './geoKeyMercator';
+import { geoKeyDouble, mercatorOfGeoKeys, type GeoKeyEntry } from './geoKeyMercator';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -56,6 +56,28 @@ const GEOTIFF_LINEAR_UNITS: Readonly<Record<number, CrsLinearUnit>> = {
   9001: 'metre',
   9002: 'foot',
   9003: 'us-survey-foot',
+};
+
+/** Metres in the other EPSG units of length, by code, to ten digits: they name a unit and convert no coordinate. */
+const EPSG_LENGTHS: Readonly<Record<number, number>> = {
+  // Millimetre, centimetre, kilometre and German legal metre.
+  1025: 0.001, 1033: 0.01, 9036: 1000, 9031: 1.0000135965,
+  // Fathom, nautical mile, statute mile, yard, chain and link.
+  9014: 1.8288, 9030: 1852, 9093: 1609.344, 9096: 0.9144, 9097: 20.1168, 9098: 0.201168,
+  // US survey chain, link and mile.
+  9033: 20.11684023, 9034: 0.2011684023, 9035: 1609.347219,
+  // Clarke's foot, yard, chain and link, and the Gold Coast foot.
+  9005: 0.3047972654, 9037: 0.9143917962, 9038: 20.11661952, 9039: 0.2011661952, 9094: 0.3047997102,
+  // British yard, foot, chain and link of Sears 1922, and the same truncated.
+  9040: 0.9143984146, 9041: 0.3047994715, 9042: 20.11676512, 9043: 0.2011676512,
+  9099: 0.914398, 9300: 0.3047993333, 9301: 20.116756, 9302: 0.20116756,
+  // The same of Benoit 1895 A and B, and the British foot of 1865 and 1936.
+  9050: 0.9143992, 9051: 0.3047997333, 9052: 20.1167824, 9053: 0.201167824,
+  9060: 0.9143992043, 9061: 0.3047997348, 9062: 20.11678249, 9063: 0.2011678249,
+  9070: 0.3048008333, 9095: 0.3048007491,
+  // Indian foot and yard, and those of 1937, 1962 and 1975.
+  9080: 0.3047995102, 9081: 0.30479841, 9082: 0.3047996, 9083: 0.3047995,
+  9084: 0.9143985307, 9085: 0.91439523, 9086: 0.9143988, 9087: 0.9143985,
 };
 
 /** What we extract from the VLRs. All fields optional — a header may carry one and not others. */
@@ -93,12 +115,18 @@ export interface CrsInfo {
   readonly linearUnitNote?: string;
   /**
    * The unit GeoTIFF ProjLinearUnitsGeoKey (3076) declares, as the file states
-   * it ('unknown' for a unit code other than 9001, 9002 or 9003); absent when
-   * the file has no 3076. Kept apart from `linearUnit`, and from
+   * it ('unknown' for one that is not metres, feet or US survey feet); absent
+   * when the file has no 3076. Kept apart from `linearUnit`, and from
    * GeogLinearUnitsGeoKey (2052), so a CRS chosen for the file's code can be
    * checked against the unit key the file carries.
    */
   readonly projLinearUnitsKey?: CrsLinearUnit;
+  /**
+   * Metres in the unit of that key when it is another length than those three:
+   * by its EPSG code, or by the size a unit of the file's own has in
+   * ProjLinearUnitSizeGeoKey (3077). Absent when the key gives no size.
+   */
+  readonly projLinearUnitsKeyMetres?: number;
   /**
    * Set when the file declares no CRS and its format specification gives the
    * unit: local coordinates in metres (see `formatSpecificationCrs`). Not a
@@ -317,6 +345,7 @@ const GEOKEY_GEOGRAPHIC_LINEAR_UNITS = 2052;  // linear units of a geographic CR
 const GEOKEY_PROJECTED_CRS = 3072;       // EPSG of a projected CRS
 const GEOKEY_PROJECTED_CITATION = 3073;  // ASCII citation
 const GEOKEY_PROJ_LINEAR_UNITS = 3076;   // linear units of a projected CRS
+const GEOKEY_PROJ_LINEAR_UNIT_SIZE = 3077;  // metres in a user-defined unit of a projected CRS
 const GEOKEY_VERTICAL_CRS = 4096;        // EPSG of the vertical (height) CRS
 const GEOKEY_VERTICAL_CITATION = 4097;   // ASCII citation for the vertical CRS
 const GEOKEY_VERTICAL_UNITS = 4099;      // linear units of the vertical CRS
@@ -1610,7 +1639,7 @@ export function crsFromGeoTiff(
     ...(linearUnitNote ? { linearUnitNote } : {}),
     ...(mercator !== undefined ? { mercatorScale: 'unchecked' as const } : {}),
     ...(mercator ? { geoKeyMercator: mercator } : {}),
-    ...(projLinearUnitCode !== undefined ? { projLinearUnitsKey: GEOTIFF_LINEAR_UNITS[projLinearUnitCode] ?? 'unknown' } : {}),
+    ...(projLinearUnitCode !== undefined ? projUnitKey(projLinearUnitCode, geoKeyDouble(entries, geoDoubleBytes, GEOKEY_PROJ_LINEAR_UNIT_SIZE)) : {}),
     isGeographic,
     verticalEpsg,
     verticalDatum,
@@ -1620,6 +1649,14 @@ export function crsFromGeoTiff(
     ...(namesDepth(vCite) ? { verticalAxisDown: true } : {}),
     ...(geocentric ? { geocentric: true } : {}),
   };
+}
+
+/** The unit of ProjLinearUnitsGeoKey (3076), by name or by size. `ownSize` is the size of a unit the file defines itself (32767). */
+function projUnitKey(code: number, ownSize: number | undefined): Pick<CrsInfo, 'projLinearUnitsKey' | 'projLinearUnitsKeyMetres'> {
+  const metres = code === 32767 ? ownSize : EPSG_LENGTHS[code];
+  const size = metres !== undefined && Number.isFinite(metres) && metres > 0 ? metres : undefined;
+  const named = GEOTIFF_LINEAR_UNITS[code] ?? (size && namedUnitForFactor(size));
+  return named ? { projLinearUnitsKey: named } : { projLinearUnitsKey: 'unknown', ...(size ? { projLinearUnitsKeyMetres: size } : {}) };
 }
 
 /** A named linear unit as a unit note names it. */

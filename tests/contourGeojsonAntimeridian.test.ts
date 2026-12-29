@@ -10,7 +10,7 @@ import { describe, it, expect } from 'vitest';
 import { serializeContours } from '../src/terrain/contour/contourDownload';
 import { splitAtAntimeridian } from '../src/geo/antimeridian';
 import type { ContourFeatureModel } from '../src/terrain/contour/contourFeatureModel';
-import { lonLatMapContext, resolveLocalToLonLat, LonLatConversionError } from '../src/export/lonLatMapper';
+import { lonLatMapContext, resolveLocalToLonLat } from '../src/export/lonLatMapper';
 import type { ResolvedCrs } from '../src/geo/CoordinateTypes';
 
 const zone60s: ResolvedCrs = {
@@ -53,13 +53,16 @@ function exportGeojson(coords: number[][]) {
 }
 
 describe('lon/lat mapper keeps the checked contract and adds a continuous twin', () => {
-  it('the checked call still refuses a point past 180; the continuous call returns it', () => {
+  it('the checked call gives a longitude inside -180 to 180; the continuous call runs on past 180', () => {
     const r = resolveLocalToLonLat(zone60s, ORIGIN);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     const east: [number, number, number] = [50000, 0, 0];
-    expect(() => r.map(east)).toThrow(LonLatConversionError);
+    const checked = r.map(east);
+    expect(checked[0]).toBeGreaterThan(-180);
+    expect(checked[0]).toBeLessThan(-179);
     const c = r.map.continuous?.(east);
+    expect(c?.[0]).toBeCloseTo(checked[0] + 360, 9);
     expect(c?.[0]).toBeGreaterThan(180);
     expect(c?.[0]).toBeLessThan(181);
   });

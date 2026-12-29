@@ -69,12 +69,13 @@ describe('map-context converters are frame-specific', () => {
   });
 
   it('the two converters are NOT interchangeable, so the names must stay distinct', () => {
-    // Each rejects the other's input on this UTM site: the local converter
-    // double-adds the origin, the world converter cancels it away. One name
-    // serving both callers was a defect waiting to happen.
-    const worldPoint: readonly [number, number, number] = [ORIGIN[0] + 10, ORIGIN[1] + 10, 0];
-    expect(() => c.local(worldPoint)).toThrow(/outside the UTM grid range/);
-    expect(() => c.world([10, 10, 0])).toThrow(/outside the UTM grid range/);
+    // Given the other's input on a southern UTM site, each converter leaves the
+    // grid range: the local one adds the origin twice, and the world one cancels
+    // it.
+    const origin = [320000, 5900000, 0] as const;
+    const south = mapContextConverters({ ...UTM33, name: 'WGS 84 / UTM zone 55S', epsg: 32755 }, origin)!;
+    expect(() => south.local([origin[0] + 10, origin[1] + 10, 0])).toThrow(/outside the UTM grid range/);
+    expect(() => south.world([10, 10, 0])).toThrow(/outside the UTM grid range/);
   });
 });
 

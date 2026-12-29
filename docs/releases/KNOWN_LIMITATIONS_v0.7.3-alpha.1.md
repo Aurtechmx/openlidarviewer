@@ -6,7 +6,7 @@ published record of v0.7.2 is
 [KNOWN_LIMITATIONS_v0.7.2.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/KNOWN_LIMITATIONS_v0.7.2.md) and does not change.
 
 This page lists what the measured values do not show and what this release
-does not do. Every cap, refusal and format rule, with its reason, is in
+does not do. Every cap, refusal and format rule is in
 [limitations.md](../limitations.md#detailed-limits); the refusals and caps of
 each file format are in
 [supported-formats.md](../supported-formats.md#format-limits-and-refusals).
@@ -15,8 +15,7 @@ each file format are in
 
 ### Ground from the ground filter
 
-The ground filter tests each return against an opened surface that cuts through
-convex ground, so ground on curves is rejected: on a synthetic rolling scene it
+The ground filter rejects ground on curves: on a synthetic rolling scene it
 kept 69.0% of the ground. Its figures come from synthetic scenes, not survey
 data, so a terrain run whose ground came from the filter is graded Preview, not
 Good; runs on the producer's class 2 keep Good. The figures and a comparison
@@ -31,29 +30,24 @@ a height and roughness heuristic. Its result is not survey-grade.
 
 The hold-out RMSE describes a surface rebuilt from the training returns on the
 delivered grid, not the delivered cells themselves. The measured-cell
-reliability interval is a diagnostic: a Wilson interval set at a nominal 95%,
-computed at the effective sample size of the spatially correlated hold-out
-residuals. On synthetic scenes it held the true share in 350 of 600
-held-out trials (58%)
-and 476 of 500 development trials (95%). Variation in residual scale across a
-whole scan does not show within one scan, so the interval is narrower than
-nominal. The protocol and results are in
+reliability interval is a diagnostic: a Wilson interval set at a nominal 95%. On
+synthetic scenes it held the true share in 350 of 600 held-out trials (58%) and
+476 of 500 development trials (95%), so it is narrower than nominal. The
+protocol and results are in
 [holdout-interval-coverage-protocol.json](../validation/holdout-interval-coverage-protocol.json)
 and `docs/validation/evidence/holdout-interval-coverage-*.json`.
 
 ### Volumes
 
-A step inside one cell can shift the volume either way, high or low, by up to
-one cell width times the step along its length, and points clustered on one side
-of a sloping cell shift the median. Each cell
-height takes out the local curvature of the surface, which a plain median
-reads high on a cap and low in a bowl. With a known base the ± band is a 68%
-interval for independent height noise and curvature inside a cell: it covered
-the true volume in 1,203 of 1,800 held-out synthetic trials (66.8%) against a
-nominal 68.3%, inside the frozen acceptance range, and in 123 to 150 of 200 on
-each of nine surfaces. It leaves out spatially correlated noise and steps or
-creases inside a cell, and its base-height term is a heuristic, so with the
-fitted base of the lasso and polygon tools it is a diagnostic. See
+A step inside one cell can shift the volume high or low by up to one cell width
+times the step along its length, and points clustered on one side of a sloping
+cell shift its median height. With a known base the ± band is a 68% interval for
+independent height noise and curvature inside a cell: it covered the true volume
+in 1,203 of 1,800 held-out synthetic trials (66.8%) against a nominal 68.3%, and
+in 123 to 150 of 200 on each of nine surfaces. It leaves out spatially
+correlated noise and steps or creases inside a cell, and its base-height term is
+a heuristic, so with the fitted base of the lasso and polygon tools it is a
+diagnostic. See
 [volume-band-curvature-results.json](../validation/volume-band-curvature-results.json).
 
 ### Change detection
@@ -62,16 +56,12 @@ The app has no general registration tool. Epochs in the same horizontal CRS are
 compared as supplied, so misregistration shows as change. No vertical offset
 between epochs is removed unless the user asks, so by default a datum
 difference or sensor bias shows as change everywhere. A comparison run with a
-Keep-inside clip box on states the median, NMAD and mean difference over the
-cells in the box, ground the user marks stable, and gives no figures below 30
-cells measured in both epochs. With 30 or more cells, Remove the stable-ground
-offset (off by default) subtracts that median from every compared cell and
-recomputes the classes and totals from the corrected grid; the result, the
-difference metadata and a review package state the offset and the number of
-stable cells. The correction rests on the user's claim that the ground in the
-box did not change, which the app does not test. The level of detection keeps
-its own terms: the NMAD over the box is not an independent estimate of
-registration uncertainty and is not used as one.
+Keep-inside clip box over ground the user marks stable gives the median, NMAD
+and mean difference there when at least 30 cells are measured in both epochs.
+Remove the stable-ground offset (off by default) subtracts that median from
+every compared cell and computes the classes and totals again. The app does not
+test whether that ground is stable, and its NMAD does not enter the level of
+detection.
 
 The level of detection follows Wheaton et al. (2010) and is a lower bound,
 because registration uncertainty is not measured. Each epoch term is a hold-out
@@ -118,16 +108,20 @@ LV95 and S-JTSK / Krovak East North take one fixed shift at every point. The
 export names it with its published accuracy, 1 or 2 m in the country it is made
 for; elsewhere the accuracy is not known. OLV has no geoid model.
 
-A Mercator grid other than the ones made for one area is measured only where its
-scale at the scan is within 1% of true scale. A GeoTIFF that names its Mercator
-conversion by code alone is not recognised and is measured as it is, so compare
-a known distance first.
+Measure gives no lengths, areas or volumes on Web Mercator, World Mercator
+(EPSG:3395), PDC Mercator (EPSG:3832) and Mercator 41 (EPSG:3994). Mercator
+grids made for one area, such as EPSG:3000 to 3002, are measured. Any other, the
+Caspian Sea grid (EPSG:3388) included, is measured only where its scale at the
+scan is within 1% of true scale. A GeoTIFF that names its Mercator conversion by
+code alone is not recognised and is measured as it is, so compare a known
+distance first.
 
 Compass, hillshade, sun shading and aspect azimuths are measured from grid north. The view cube, Sun shading and the Relief (hillshade) tile state the
 angle to true north at the scan centre, and a distance bearing gives its bearing
 from true north beside the grid one. A geographic, local or unknown CRS, a Y-up
-scan, or a projected CRS with neither a projection definition in OLV nor a WKT
-whose projection OLV reads gets no figure, with the reason.
+scan, a projected CRS with neither a projection definition in OLV nor a WKT
+whose projection OLV reads, a unit in the file that contradicts the EPSG code,
+or a place that cannot be in the UTM zone gets no figure, with the reason.
 
 ### Storage history
 
@@ -145,8 +139,10 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 
 ## What this release does not do
 
-- An image is not reprojected when either CRS has no definition in OLV, or
-  when OLV carries no transformation for the datum pair: NAD27 or CGCS2000
+- An image is not reprojected when either CRS has no definition in OLV, when
+  OLV does not know its datum, as for CH1903+ / LV95 (EPSG:2056) and S-JTSK /
+  Krovak East North (EPSG:5514), or when OLV carries no transformation for the
+  datum pair: NAD27 or CGCS2000
   against another datum, NAD83 against NAD83(2011), and NAD83, NAD83(2011) or
   GDA94 against a datum other than WGS 84 (or GDA2020 for GDA94). Against
   WGS 84 most of the transformations are null, so the datum difference, about
@@ -154,7 +150,7 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
   is not applied.
 - Only one streamed source is open at a time. A COPC, EPT or 3D Tiles source
   closes the static layers. A large local LAS or LAZ streamed from disk keeps
-  them.
+  them, but is not lined up with them, and a terrain run does not read it.
 - Check a receipt, Repeat analysis, Analyse by boundary, Read from the file and
   Open editable copy work on a COPC scan. Analyse by boundary also needs it to
   be in a WGS 84 UTM zone. On EPT and 3D Tiles they are refused
@@ -168,13 +164,9 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
   does not by itself show that the inputs were changed.
 - An image layer opened from a web address must be in the scan's coordinate
   system, and is not saved in a session or a review package.
-- An area or volume is written with no geometry in the GeoJSON and KML
-  exports when its boundary winds round a pole more than once, passes through
-  a pole more than once or through both poles, or passes through one pole
-  while it encircles the other, or when the conversion to longitude and
-  latitude does not keep one orientation along it at a pole. An edge through a
-  pole is found only in polar azimuthal frames; in other frames it is written
-  straight in longitude and latitude.
+- Some areas and volumes whose boundary passes through or winds round a pole are
+  written with no geometry in the GeoJSON and KML exports. The cases are in
+  [limitations.md](../limitations.md#longitude-and-latitude-exports).
 - Flow Pulse and Terrain Access have not been benchmarked on a phone or
   tablet.
 - Observatory is a preview. No-return evidence comes only from structured
@@ -183,9 +175,10 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 - Classic sheets, the scan report, any report not listed under Language in
   [usage.md](../usage.md#sheet-options), every data file and the app itself are
   in English.
-- macOS, Android and ChromeOS browsers, and real touch devices, are not tested.
+- The automated tests do not cover macOS, Android or ChromeOS browsers, or real
+  touch devices.
 
 ## Source code
 
-`src/main.ts` is 3,689 lines and `src/render/Viewer.ts` is 5,431, as recorded
+`src/main.ts` is 3,688 lines and `src/render/Viewer.ts` is 5,427, as recorded
 in `docs/validation/monolith-size-baseline.json`.

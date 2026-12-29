@@ -14,6 +14,7 @@
  * - `class-method`: the classifier's `methodRegistry` id@version, derived only.
  * - `class-filled`: `yes` when a gap fill kept the producer classes.
  * - `class-edited`: `yes` when points were reclassified by hand in the viewer.
+ * - `intensity=normalised`: the native intensity stores display values.
  * - `gps-time=measured`: the GPS time field holds measured instants even where
  *   it stores 0 (Adjusted Standard GPS Time of exactly 1e9 GPS seconds).
  * - `validity-not-flag`: the validity Extra Bytes fields (`intensity_valid`,
@@ -90,6 +91,8 @@ export interface OlvDeclaration {
   readonly classOrigin?: OlvClassOrigin;
   /** The GPS time field holds measured instants, zero values included. */
   readonly gpsTimeMeasured?: boolean;
+  /** The native intensity is a display mapping rather than a source measurement. */
+  readonly intensityNormalised?: boolean;
   /** Validity fields the source showed not to be flags (`validity-not-flag`). */
   readonly validityNotFlag?: readonly string[];
   /** Validity fields not settled as flags for the source (`validity-unconfirmed`). */
@@ -127,6 +130,7 @@ export function olvDeclarationLine(d: OlvDeclaration): string | null {
     if (c.state === 'derived' && c.filled) parts.push('class-filled=yes');
     if (c.edited) parts.push('class-edited=yes');
   }
+  if (d.intensityNormalised) parts.push('intensity=normalised');
   if (d.gpsTimeMeasured) parts.push('gps-time=measured');
   parts.push(...validityMeaningParts(d));
   // --- Selection history keys (sel-*) ---
@@ -152,12 +156,13 @@ export function parseOlvDeclaration(text: string): OlvDeclaration | null {
       ...(fields.get('class-edited') === 'yes' ? { edited: true } : {}),
     }
     : undefined;
+  const intensityNormalised = fields.get('intensity') === 'normalised';
   const gpsTimeMeasured = fields.get('gps-time') === 'measured';
   const validity = validityMeaningOf(fields);
   // --- Selection history keys (sel-*) ---
   const selection = selectionFromRecord((k) => fields.get(`${SEL}${k}`));
-  if (!classOrigin && !gpsTimeMeasured && !validity.validityNotFlag && !validity.validityUnconfirmed && !validity.validityRenamed && !selection) return null;
-  return { ...(classOrigin ? { classOrigin } : {}), ...(unknown ? { classOriginNote: CLASS_ORIGIN_UNKNOWN_NOTE } : {}), ...(gpsTimeMeasured ? { gpsTimeMeasured: true } : {}), ...validity, ...(selection ? { selection } : {}) };
+  if (!classOrigin && !intensityNormalised && !gpsTimeMeasured && !validity.validityNotFlag && !validity.validityUnconfirmed && !validity.validityRenamed && !selection) return null;
+  return { ...(intensityNormalised ? { intensityNormalised: true } : {}), ...(classOrigin ? { classOrigin } : {}), ...(unknown ? { classOriginNote: CLASS_ORIGIN_UNKNOWN_NOTE } : {}), ...(gpsTimeMeasured ? { gpsTimeMeasured: true } : {}), ...validity, ...(selection ? { selection } : {}) };
 }
 
 /** The prefix of the selection history keys. */
@@ -194,6 +199,27 @@ export function legacyClassOrigin(text: string): Pick<OlvDeclaration, 'classOrig
   const changed = lines.some((l) => LEGACY_CHANGED.test(l) || (l.startsWith('Classes:') && l.includes('derived by the viewer')));
   return changed ? { classOrigin: { state: 'source', originUnknown: true }, classOriginNote: LEGACY_UNCERTAIN } : null;
 }
+
+/** The line that versions 0.7.0 to 0.7.2 wrote beside an intensity normalised for display, with no key for it. */
+const LEGACY_NORMALISED = /^#? ?intensity: normalised to 0\D{1,3}65535 per scan for display/m;
+
+/**
+ * What an ASC of those versions says when its column holds no measured values:
+ * none were retained, the source column was itself named normalised, or a
+ * reduced copy with 16-bit intensity was allowed.
+ */
+const LEGACY_UNMEASURED = /source values not retained|\(per-scan mapping not stated in the source file\)|^#? ?Conversion event spectral-reduced: .*easured intensity is written as 16-bit integers/m;
+
+/** What a 16-bit copy of a measured intensity says in those versions when its values were scaled or shifted to fit. */
+const LEGACY_SCALED = /^#? ?Conversion event spectral-reduced: .*easured intensity is written as 16-bit integers \([^)]*\b(?:scaled|shifted)\b/m;
+
+/**
+ * Whether the provenance prose of an OLV file says that its native intensity
+ * is a display mapping. In `points`, the whole header of an ASC, the column
+ * holds the measured values unless the header says otherwise.
+ */
+export const legacyNormalisedIntensity = (text: string, points = false): boolean =>
+  LEGACY_SCALED.test(text) || (LEGACY_NORMALISED.test(text) && (!points || LEGACY_UNMEASURED.test(text)));
 
 // --- Validity field meaning (validity-not-flag, validity-unconfirmed) ---
 
@@ -257,10 +283,10 @@ const TEXT_AREA_RECORD_ID = 3;
 export function readOlvDeclaration(buffer: ArrayBuffer, headerSize: number, vlrCount: number, systemIdentifier: string): OlvDeclaration | null {
   const text = readOlvProvenanceText(buffer, headerSize, vlrCount, systemIdentifier);
   if (text === null) return null;
-  const declared = parseOlvDeclaration(text);
+  const v1 = parseOlvDeclaration(text);
   // No v1 line: an earlier build's file, read from its prose.
-  if (declared === null && !text.includes(OLV_DECLARATION_PREFIX)) return legacyClassOrigin(text);
-  return declared;
+  const declared = v1 === null && !text.includes(OLV_DECLARATION_PREFIX) ? legacyClassOrigin(text) : v1;
+  return legacyNormalisedIntensity(text) ? { ...declared, intensityNormalised: true } : declared;
 }
 
 /** The provenance text of a LAS file OpenLiDARViewer wrote, or null when there is none in the bytes given. */

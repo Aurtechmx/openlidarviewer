@@ -31,6 +31,14 @@ const WGS84 = { a: 6378137, rf: 298.257223563 };
 const real = (e: GeoKeyEntry | undefined): number | undefined =>
   e && e.tag === 0 && e.value > 0 && e.value !== 32767 ? e.value : undefined;
 
+/** The number key `id` holds in the double parameters: undefined when the key is absent, NaN when it cannot be read. */
+export function geoKeyDouble(keys: ReadonlyMap<number, GeoKeyEntry>, doubles: Uint8Array | null, id: number): number | undefined {
+  const e = keys.get(id);
+  if (!e) return undefined;
+  if (e.tag !== TAG_DOUBLE_PARAMS || e.count < 1 || !doubles || (e.value + 1) * 8 > doubles.byteLength) return NaN;
+  return new DataView(doubles.buffer, doubles.byteOffset, doubles.byteLength).getFloat64(e.value * 8, true);
+}
+
 /** The Mercator the keys state, null when it is one whose scale cannot be read, undefined when it is not one. `unitToMetres` is the unit of the grid. */
 export function mercatorOfGeoKeys(
   keys: ReadonlyMap<number, GeoKeyEntry>,
@@ -38,14 +46,7 @@ export function mercatorOfGeoKeys(
   unitToMetres: number,
 ): MercatorDefinition | null | undefined {
   if (real(keys.get(PROJ_COORD_TRANS)) !== CT_MERCATOR) return undefined;
-  const view = doubles && new DataView(doubles.buffer, doubles.byteOffset, doubles.byteLength);
-  /** Undefined when the key is absent, NaN when it cannot be read. */
-  const num = (id: number): number | undefined => {
-    const e = keys.get(id);
-    if (!e) return undefined;
-    if (e.tag !== TAG_DOUBLE_PARAMS || e.count < 1 || !view || (e.value + 1) * 8 > view.byteLength) return NaN;
-    return view.getFloat64(e.value * 8, true);
-  };
+  const num = (id: number): number | undefined => geoKeyDouble(keys, doubles, id);
   if (OTHER_ORIGINS.some((id) => (num(id) ?? 0) !== 0)) return null;
   const [linear, angular] = [real(keys.get(LINEAR_UNITS)), real(keys.get(ANGULAR_UNITS))];
   if ((linear !== undefined && linear !== 9001) || (angular !== undefined && angular !== 9102)) return null;
