@@ -1678,7 +1678,7 @@ export class Inspector {
         // Removing the LAST layer does more than remove a layer: `removeCloud`
         // in main.ts falls through to `resetToEmptyState`, which clears placed
         // measurements, saved views and annotations. Measurements do not
-        // survive that — `MeasureController.reset()` takes no snapshot, so
+        // survive that: `MeasureController.reset()` takes no snapshot, so
         // there is no undo, unlike the annotation clear beside it. The
         // tooltip promises only a removal from the scene, so the confirm
         // states the rest. Class edits live only in the layer's buffer, so

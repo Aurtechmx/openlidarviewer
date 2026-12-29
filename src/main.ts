@@ -1241,7 +1241,7 @@ function buildCurrentStoryInputs(): ScanStoryInputs {
     cloud: scans.activeCloud(),
     streaming: viewer.streamingCloud,
     // Null-safe: the panel is lazy-mounted, so a story built before the first scan
-    // (or before its chunk resolves) simply has no analysis facts yet.
+    // (or before its chunk resolves) has no analysis facts yet.
     facts: () => analysePanel?.storyFacts() ?? null,
     datasetIntelligence: () => inspector.datasetIntelligence,
     crs: () => crsService.current(),
@@ -3442,7 +3442,7 @@ streamingUi.onTick(({ cloud, scheduler, counts, diagnostics: diag }) => {
       residentAtDepth: (depth) => hasResidentAtDepth(cloud, depth),
     });
   }
-  // Benchmark sampling — only when collecting (`app/streamingTelemetry.ts`).
+  // Benchmark sampling, only when collecting (`app/streamingTelemetry.ts`).
   if (streamingBenchmark) {
     coarseStableFired = recordBenchmarkTick(streamingBenchmark, { cloud, scheduler, counts, uploadedAttributes: viewer.streamingUploadedAttributes, coarseStableFired });
   }

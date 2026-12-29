@@ -42,8 +42,8 @@ export interface ChunkPrewarm {
 /**
  * Best-effort "is the user on a metered / data-saving connection?" check.
  * Returns false when the Network Information API is unavailable (Safari /
- * Firefox) so capable connections still benefit. Used to gate the heavy
- * Viewer (three.js) idle pre-warm off cellular budgets.
+ * Firefox). Keeps the idle pre-warm of the Viewer (three.js) off metered
+ * connections.
  */
 function isDataSaver(): boolean {
   try {
@@ -83,12 +83,9 @@ export function createChunkPrewarm(deps: ChunkPrewarmDeps): ChunkPrewarm {
   }
 
   /**
-   * pre-warm the Studio chunk after a cloud finishes loading. The
-   * fetch + parse happens in the background while the user is exploring the
-   * scene, so the first Image-export click immediately runs the export
-   * instead of waiting on the chunk. Idempotent — the dynamic import is
-   * cached after the first call, so re-firing is free. The Save session
-   * chunks follow at idle time.
+   * Pre-warm the Studio chunk after a cloud finishes loading, so the first
+   * Image export does not wait for it. The import is cached after the first
+   * call. The Save session chunks follow at idle time.
    */
   async function exportStudio(): Promise<void> {
     sessionSave();
@@ -104,13 +101,9 @@ export function createChunkPrewarm(deps: ChunkPrewarmDeps): ChunkPrewarm {
   }
 
   /**
-   * Immediate pre-warm for a known-imminent open. Triggered when the
-   * curated-dataset dropdown changes — the user has signalled intent,
-   * we have think-time before the explicit Open click, so fire every
-   * chunk that the streaming path will need behind the user's
-   * decision-making instead of waiting for the click. URL-pattern
-   * dispatch keeps the EPT-only and COPC-only chunks separated;
-   * the chunks are idempotent, so re-firing on click is free.
+   * Pre-warm for an open that is about to happen: runs when the choice in the
+   * curated-dataset dropdown changes, before the Open click. The URL pattern
+   * decides between the EPT and the COPC chunks.
    */
   function forUrl(url: string): void {
     // Force the idle-time pre-warm to fire immediately rather than
@@ -138,9 +131,8 @@ export function createChunkPrewarm(deps: ChunkPrewarmDeps): ChunkPrewarm {
    * file-drop runs the parser without waiting ~200-500 ms for the lazy
    * `loadLas` + `loadStreamingPointCloud` + `loadCopcWorkerClient` chunks
    * to download and parse. The chunks ARE the COPC streaming pipeline plus
-   * the static LAS/LAZ reader — together they cover ~85% of the formats
-   * users open. Other format loaders (PCD, PTX, PTS, GLTF) stay strictly
-   * lazy because their on-disk frequency is low. Safe from both the idle
+   * the static LAS/LAZ reader. Other format loaders (PCD, PTX, PTS, GLTF) stay
+   * lazy. Safe from both the idle
    * scheduler and drag-intent.
    */
   function loaders(): void {
@@ -155,7 +147,7 @@ export function createChunkPrewarm(deps: ChunkPrewarmDeps): ChunkPrewarm {
       .catch(() => { /* swallow — actual COPC open retries */ });
     // Static LAS/LAZ loader (the "drop a non-COPC LAZ" path).
     void loadLasLoader().catch(() => { /* swallow */ }); void preloadStreamingReport().catch(() => { /* swallow: the report call retries */ }); void loadStoreJanitor().then((m) => m.runStartupOocJanitor()).catch(() => { /* swallow — the next start retries */ });
-    // The Viewer chunk pulls in three.js / WebGPU (~800 KB) — warm it too, skipping under Save-Data / 2G-3G.
+    // The Viewer chunk pulls in three.js / WebGPU (~800 KB). Warm it too, except under Save-Data / 2G-3G.
     if (!isDataSaver()) {
       void deps.ensureViewer().catch(() => { /* swallow — open() retries */ }); deps.warmParseWorker(); // and the shared parse worker's script
     }

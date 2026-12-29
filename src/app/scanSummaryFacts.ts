@@ -39,14 +39,14 @@ export interface ScanStorySources {
 /**
  * Gather the facts the fitness-for-use synthesis ({@link buildScanStory} /
  * {@link buildExportHealth}) reduces, from whatever the active scan already
- * exposes. Defensive throughout: any missing piece simply yields a thinner —
- * but never wrong — story, so the card/health surfaces work pre-analysis too.
+ * exposes. A missing piece leaves its part of the story out, so the card and
+ * the health section also work before an analysis.
  */
 export function gatherScanStoryInputs(src: ScanStorySources): ScanStoryInputs {
   const { cloud, streaming } = src;
   let facts: StoryFacts | null = null;
   // Null-safe: the panel is lazy-mounted, so a story built before the first scan
-  // (or before its chunk resolves) simply has no analysis facts yet.
+  // (or before its chunk resolves) has no analysis facts yet.
   try { facts = src.facts(); } catch { /* not analysed */ }
   let di: DatasetIntelligence | null = null;
   try { di = src.datasetIntelligence(); } catch { /* no intelligence yet */ }
@@ -54,9 +54,8 @@ export function gatherScanStoryInputs(src: ScanStorySources): ScanStoryInputs {
   let pointCount: number | undefined;
   let areaM2: number | undefined;
   // Footprint area in m², but only when the CRS's linear unit is known.
-  // `footprintAreaM2` fails closed on an unknown unit — which would report a raw
-  // span² as metres — so the Story / Health omit the area rather than claim a
-  // wrong one; a foot-CRS scan otherwise reads ~10.76x too large.
+  // `footprintAreaM2` gives nothing on an unknown unit, and the Story / Health
+  // omit the area: a raw span² in feet read as metres is ~10.76x too large.
   const areaCrs = src.crs();
   // The resolved CRS is the FALLBACK for georef; when this scan was analysed, the
   // authoritative quality.crsKnown / quality.datumKnown from storyFacts wins, so
@@ -77,16 +76,16 @@ export function gatherScanStoryInputs(src: ScanStorySources): ScanStoryInputs {
       ({ crsKnown: metaCrsKnown, datumKnown: metaDatumKnown } = georefKnown(areaCrs));
       classification = storyClassification(cloud);
     } else if (streaming) {
-      // Tight data AABB, not the octree cube — the cube overstates footprint
-      // area (and understates density) for a partial-footprint scan.
+      // Tight data AABB: the octree cube overstates the footprint area (and
+      // understates density) of a partial-footprint scan.
       const lb = streaming.dataBounds();
       areaM2 = footprintAreaM2(lb[3] - lb[0], lb[4] - lb[1], areaCrs);
       pointCount = streaming.sourcePointCount ?? undefined;
       // The resolved CRS carries the streamed source's own declaration (COPC
       // VLRs / EPT srs), its vertical datum included, or the user's override.
       ({ crsKnown: metaCrsKnown, datumKnown: metaDatumKnown } = georefKnown(areaCrs));
-      // Don't claim producer classification a streaming scan may not carry —
-      // read the actual availability instead of hardcoding 'source'.
+      // A streaming scan may carry no producer classification, so read whether
+      // it does.
       classification = streaming.availableColorModes().includes('classification') ? 'source' : 'none';
     }
   } catch { /* a partial story is fine */ }

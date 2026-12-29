@@ -13,9 +13,8 @@
  *
  * Every accessor answers streaming-first, then folds the static clouds: the
  * streaming source carries authoritative header metadata where a static set has
- * to be reconciled. Where that reconciliation can't produce one honest answer
- * (clouds disagreeing about their world origin), the adapter returns null rather
- * than picking a frame — see `georefContext`. A large LAS or LAZ can be streamed
+ * to be reconciled. Where the clouds disagree about their world origin, the
+ * adapter returns null rather than picking a frame; see `georefContext`. A large LAS or LAZ can be streamed
  * beside loaded layers, each drawn from its own origin: the card's figures are
  * then those of the streamed scan, `alsoShown` names the layers drawn with it,
  * and the frame is judged over all of them. Part of the v0.6 decomposition (see
@@ -186,7 +185,7 @@ function sameOrigin(a: number, b: number): boolean {
 }
 
 /**
- * The georeference CRS derived from a source's DECLARED metadata — the fallback
+ * The georeference CRS derived from a source's DECLARED metadata, the fallback
  * when no resolver is wired. EPSG when declared, else the display name, mirroring
  * `layerCompatibility.horizontalKey`; the WKT is the file's own. Source-declared
  * provenance, so it does not honour a user override (that is what a wired
@@ -656,9 +655,9 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
       // CRS on `crs()`; static clouds carry both on the cloud record.
       //
       // Only assert a single, unambiguous frame. With several sources
-      // drawn the origins can differ — a world file in one source's
-      // frame would silently misplace the others, so we only
-      // georeference when every drawn source shares the SAME origin AND the
+      // drawn the origins can differ, and a world file in one source's
+      // frame would misplace the others, so the image is
+      // georeferenced only when every drawn source shares the SAME origin AND the
       // SAME declared CRS. Sharing an origin is not sharing a coordinate
       // system: two layers on the same local grid but declaring different
       // EPSG codes would otherwise pass, and the ortho's .prj would stamp the

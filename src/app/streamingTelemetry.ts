@@ -27,8 +27,8 @@ type UploadedChannels = { classification: boolean; intensity: boolean };
  * cadence) for the brief window between idle and refinement.
  *
  * The cloud's structural type is inlined here so this helper stays
- * decoupled from the concrete `StreamingSource` import — the actual
- * runtime shape is the COPC + EPT octree's shared `nodes()` surface.
+ * decoupled from the concrete `StreamingSource` import. At run time it is
+ * the `nodes()` that the COPC and EPT octrees share.
  */
 export function hasResidentAtDepth(
   cloud: {
@@ -85,8 +85,8 @@ export function streamingDebugSampleOf(
       };
     }
     // Metered-commit backlog. Left absent in the default immediate mode, where
-    // no upload queue runs and the driver never records a pass — so the overlay
-    // shows this line only once metering is actually committing.
+    // no upload queue runs and the driver never records a pass, so the overlay
+    // shows this line only once metering commits.
     const up = streamingBenchmark.uploadCounters();
     if (up.committedPerFrame.count > 0 || up.pendingNodes > 0) {
       sample.commitPending = up.pendingNodes;
@@ -127,13 +127,11 @@ export function recordBenchmarkTick(streamingBenchmark: StreamingBenchmark, tick
   );
   streamingBenchmark.recordResidentBytes(estimateGpuBytes(cloud.residentPointCount, tick.uploadedAttributes));
   // Coarse stable: the first poll at which the scheduler has settled
-  // AND the resident set has meaningful coverage — i.e. spans at
-  // least one refinement level beyond the root. On a slow link the
-  // scheduler often reaches steady state at depth 0 (root only)
-  // before the user moves; firing then would report "coarse stable
-  // = first scheduler idle" instead of "first usable view", and
-  // every benchmark across machines would look identical because
-  // the depth-0 root takes roughly the same time everywhere.
+  // AND the resident set spans at least one refinement level
+  // beyond the root. On a slow link the scheduler often settles at depth 0
+  // (root only) before the user moves; firing then would time the first
+  // scheduler idle and not the first usable view, and the root takes
+  // roughly the same time on every machine.
   //
   // The guard caps at the deepest depth the hierarchy actually
   // exposes: large datasets must reach depth 2 before the marker

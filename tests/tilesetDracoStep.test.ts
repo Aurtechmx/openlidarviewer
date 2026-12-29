@@ -1,5 +1,5 @@
 /**
- * tilesetDracoStep.test.ts — a streamed tileset with Draco-compressed tiles
+ * tilesetDracoStep.test.ts: a streamed tileset with Draco-compressed tiles
  * states its position quantisation step.
  *
  * Draco stores positions on a quantisation grid. A static Draco file states

@@ -1137,7 +1137,7 @@ export async function handleRemoteEpt(
       // attachStreamingCloud disposes any prior STREAMING session only after it
       // has built the new one, so there is no closeStreaming() here: it would
       // leave a blank viewer when the new cloud cannot be attached. Static layers are
-      // cleared only after the attach succeeds (pass-7 A).
+      // cleared only after the attach succeeds.
       if (controller.signal.aborted) throw new LoadCancelledError();
       // Whether this replaces STATIC layers, captured before the commit so the
       // post-attach cancel handling knows which scene the user still has.

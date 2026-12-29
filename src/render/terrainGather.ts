@@ -33,7 +33,7 @@ export type TerrainGather = {
    * True unless some contributing SOURCE file classifies points as ground.
    * The review panel keys its ground-source label off this, so ground the
    * viewer worked out for itself is never presented as a producer's survey
-   * classification — including when the file carries a classification array
+   * classification, also when the file carries a classification array
    * that classifies nothing (all class 0, "created, never classified").
    */
   groundIsDerived: boolean;
@@ -48,12 +48,12 @@ export type TerrainGather = {
    * `'z'` when every contributing source is z-up BY SPEC (LAS/LAZ/XYZ/E57/…
    * statics, COPC/EPT streams) so scan-shape detection can skip its up-axis
    * guess; `undefined` when any phone-scan format (PLY/OBJ/glTF) contributes
-   * and the frame is genuinely ambiguous. v0.4.5 — see scanShape.ts header.
+   * and the frame is ambiguous. See the scanShape.ts header.
    */
   verticalAxisHint?: 'z';
   /**
    * The frame the SOURCE was in, before normalisation. The caller needs it to
-   * rotate the recentre origin the same way — terrain reads the origin's
+   * rotate the recentre origin the same way: terrain reads the origin's
    * second component as a northing, so an origin left in the source frame
    * would georeference a correctly-rotated surface to the wrong place.
    */
@@ -94,9 +94,8 @@ export interface TerrainGatherScene {
  * loaded static clouds plus resident streaming nodes, for terrain
  * analysis, only the points an active clip box keeps. Optionally strided down to at most `maxPoints` so a
  * multi-million-point cloud can be analysed synchronously without
- * freezing the UI; the stride is honest because the resulting coverage
- * and confidence reflect exactly the points passed in. Returns null
- * when nothing is loaded. v0.4.0.
+ * freezing the UI; coverage and confidence are worked out from the points
+ * passed in. Returns null when nothing is loaded.
  */
 export function gatherTerrainScene(scene: TerrainGatherScene, maxPoints: number): TerrainGather | null {
   // Track each buffer's classification alongside it (when the cloud carries
@@ -146,24 +145,19 @@ export function gatherTerrainScene(scene: TerrainGatherScene, maxPoints: number)
 
   // Subsample deterministically: static clouds keep their stable Map order and
   // streaming nodes are ordered by octree key, so the same resident set yields
-  // the same points regardless of decode/network arrival timing — the exported
+  // the same points regardless of decode/network arrival timing: the exported
   // grade and contour geometry must not drift run-to-run. Striding happens
   // inside so a multi-million-point cloud is never copied whole.
   const sampled = sampleStridedTerrain(staticBuffers, streamingBuffers, totalPoints, maxPoints, anyClass, { clip: scene.clip(), onClipEmpty: (cause) => { scene.decline(clipDeclineReason(cause, clipLayersLeftOut(scene.clouds.values(), staticBuffers.length, scene.hasStreaming() && !streamOk))); } });
   if (!sampled) return null;
   const { clipGround, ...sample } = sampled;
-  // `residentOnly` means a PARTIAL stream — only some octree nodes are
-  // resident, so the surface assessment must stay a "Preview". Previously
-  // this was hard-wired true for ANY streaming scan, so a fully-streamed COPC
-  // could NEVER earn a real grade. Now it reflects actual coverage: once every
-  // known octree node is resident (the working set spans the whole cloud), the
-  // sample is spatially complete and the analysis reports full coverage. A
-  // stride is still applied (`sampled`), but that's a representative subsample
-  // of the WHOLE extent, not a partial one.
+  // `residentOnly` means a PARTIAL stream: only some octree nodes are
+  // resident, so the surface assessment stays a "Preview". Once every known
+  // node is resident the sample spans the whole cloud and the analysis reports
+  // full coverage. A stride (`sampled`) still covers the whole extent.
   // A partial stream reports resident-only whether or not a static cloud sits
   // beside it: the static half being complete does not complete the streaming
-  // half. It clears only once every known octree node is resident,
-  // i.e. the working set spans the whole cloud.
+  // half.
   const residentOnly = streamingPoints > 0 && !scene.fullyResident();
   // Normalise the buffer into the canonical Z-up survey frame BEFORE anything
   // reads it: nine modules under `src/terrain` index positions as X/Y
@@ -185,8 +179,7 @@ export function gatherTerrainScene(scene: TerrainGatherScene, maxPoints: number)
     totalPoints,
     sourceUpAxis: frame.up,
     upAxisBasis: frame.basis,
-    // Always 'z': the buffer above is canonical now, so scan-shape detection
-    // has nothing left to guess at.
+    // Always 'z': the buffer above is in the canonical frame.
     verticalAxisHint: 'z',
   };
 }
