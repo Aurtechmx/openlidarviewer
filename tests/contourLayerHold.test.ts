@@ -8,7 +8,8 @@
  * current. The Results row uses the same test. While held, the controls and a
  * saved session carry the user's choice, and the controls say why the lines
  * are not drawn. With two analysed scans there is one contour layer, the one
- * drawn, so every control and row addresses it.
+ * drawn, so every control and row addresses it. A layer whose receipt is still
+ * loading when its scan is edited or closed is not drawn.
  *
  * The runs go through the real runner; the panel's freshness and the Analyse
  * workspace's surface signal are modelled as the app computes them.
@@ -27,6 +28,18 @@ import type { Viewer } from '../src/render/Viewer';
 import type { AnalysePanel } from '../src/ui/AnalysePanel';
 import type { CrsService } from '../src/geo/CrsService';
 import { spatialContextFrom } from '../src/geo/SpatialContext';
+import type { ScientificReceipt } from '../src/science/scientificReceipt';
+
+/** Holds the receipt of a contour layer back while `on`. */
+const receipts = vi.hoisted(() => ({ on: false, asked: false, resume: () => {}, last: null as ScientificReceipt | null }));
+vi.mock('../src/lazyChunks', async (original) => ({
+  ...(await original<typeof import('../src/lazyChunks')>()),
+  loadDerivedLayerReceipt: async () => {
+    if (receipts.on) await new Promise<void>((resolve) => { receipts.resume = resolve; receipts.asked = true; });
+    const real = await import('../src/science/derivedLayerReceipt');
+    return { ...real, buildDerivedLayerReceipt: (args: Parameters<typeof real.buildDerivedLayerReceipt>[0]) => (receipts.last = real.buildDerivedLayerReceipt(args)) };
+  },
+}));
 
 vi.mock('../src/ui/DerivedLayersList', () => ({
   createDerivedLayersList: () => ({ element: {} }),
@@ -44,9 +57,9 @@ async function analysed() {
   const positions = plane();
   // What the panel's freshness reads: the active scan, the scan the result ran
   // on, and the clip now against the clip the run read.
-  const s = { active: 'scan-a', analysed: 'scan-a', clipNow: 'off', clipRun: 'off', result: {} as object, open: ['scan-a', 'scan-b'] };
+  const s = { edited: false, active: 'scan-a', analysed: 'scan-a', clipNow: 'off', clipRun: 'off', result: {} as object, open: ['scan-a', 'scan-b'] };
   const foreign = (): boolean => s.active !== s.analysed;
-  const stale = (): boolean => !foreign() && s.clipNow !== s.clipRun;
+  const stale = (): boolean => !foreign() && (s.edited || s.clipNow !== s.clipRun);
   const controls: (ContourLayerControls | null)[] = [];
   const viewer = {
     gatherTerrainPositions: () => ({
@@ -85,7 +98,10 @@ async function analysed() {
   };
   // The Analyse workspace's signal: the held grid, and the same grid while it is current.
   announceTerrainSurfaces(() => ({ held: s.result, current: foreign() || stale() ? null : s.result }));
-  await run();
+  if (receipts.on) {
+    await runner.run(0.05);
+    await vi.waitFor(() => expect(receipts.asked).toBe(true), { timeout: 20_000 });
+  } else await run();
   /** Change the state, then tell the readers, as the workspace does. */
   const step = (patch: Partial<typeof s>): void => { Object.assign(s, patch); restateLabRuns(); };
   const terrain: TerrainReader = { resultRef: panel.resultRef, subscribeResult: () => () => {} } as unknown as TerrainReader;
@@ -100,7 +116,7 @@ describe('the contour layer while its terrain result is not current', { timeout:
     resetResultSignalsForTest();
     warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
-  afterEach(() => warnSpy.mockRestore());
+  afterEach(() => { warnSpy.mockRestore(); Object.assign(receipts, { on: false, asked: false, last: null }); });
 
   it('is hidden while another scan is active, and the Contours row agrees', async () => {
     const { runner, step, rows } = await analysed();
@@ -231,5 +247,31 @@ describe('the contour layer while its terrain result is not current', { timeout:
     expect(controls.at(-1)!.onVisible(true)).toBe(true);
     expect(layers.layerFor('scan-b')!.visible).toBe(true);
     expect(entry()!.get()).toBe(true);
+  });
+
+  it.each(['classes edited', 'every scan closed', 'the scan closed', 'no change'])('while its receipt loads: %s', async (event) => {
+    receipts.on = true;
+    const { runner, controls, s } = await analysed();
+    if (event === 'classes edited') {
+      runner.abortAndClearCache({ editedScan: 'scan-a', keepResult: false });
+      s.edited = true;
+    } else if (event === 'every scan closed') {
+      s.open = [];
+      runner.abortAndClearCache();
+    } else if (event === 'the scan closed') {
+      Object.assign(s, { open: ['scan-b'], active: 'scan-b' });
+      runner.releaseClosedScanLayers();
+    }
+    receipts.resume();
+    await vi.waitFor(() => expect(receipts.last).not.toBeNull(), { timeout: 10_000 });
+    await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
+    const layer = runner.getContourLayers()?.layerFor('scan-a');
+    if (event === 'no change') {
+      expect(layer?.provenanceDigest).toBe(receipts.last!.digest);
+      expect(layer?.evidenceExploratory).toBe(receipts.last!.evidenceGrade === 'exploratory');
+    } else {
+      expect(layer).toBeUndefined();
+      expect(controls.at(-1) ?? null).toBeNull();
+    }
   });
 });
