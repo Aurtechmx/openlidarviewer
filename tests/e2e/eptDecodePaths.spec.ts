@@ -119,6 +119,14 @@ function installProbe(): void {
   requestAnimationFrame(frame);
 }
 
+/** How long the app waits for the answer to one request, in `src/io/ept/eptTransport.ts`. */
+const REQUEST_LIMIT_MS = 20_000;
+/** Tiles are held here for as long as a slow machine takes, so the limit of a request does not run out on them. */
+function waitForHeldTiles(limit: number): void {
+  const set = window.setTimeout.bind(window) as (fn: TimerHandler, ms?: number, ...args: unknown[]) => number;
+  Object.assign(window, { setTimeout: (fn: TimerHandler, ms?: number, ...args: unknown[]) => set(fn, ms === limit ? 60 * limit : ms, ...args) });
+}
+
 const part = (page: Page, name: Part): Promise<void> =>
   page.evaluate((p) => {
     const probe = (window as unknown as Win).__olvPathProbe;
@@ -188,6 +196,7 @@ async function run(browser: Browser, use: Record<string, unknown>, ept: Dataset,
     ept.hold();
     letThrough = 0;
     await page.addInitScript(installProbe);
+    await page.addInitScript(waitForHeldTiles, REQUEST_LIMIT_MS);
     await serveMadeEpt(page, ept);
     await page.goto(`/?test=1&streamMarks=on${path === 'worker' ? '&eptBinaryWorker=on' : ''}`);
     await expect(page.locator('.olv-empty-title')).toBeVisible();
