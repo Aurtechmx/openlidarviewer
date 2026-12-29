@@ -25,7 +25,7 @@ import { GLTF_COMPONENT_BYTES, GLTF_TYPE_COMPONENTS } from './gltfComponents';
 import { GLTFLoader, postProcessGLTF } from '@loaders.gl/gltf';
 import { LOCAL_ONLY_LOADER_OPTIONS } from './loaderConfig';
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { PointCloud, type CloudMetadata, type DracoPositionStep, type SourceFloat32Step, type StoredPositionStep } from '../model/PointCloud';
+import { ATTR_COLOUR_INVALID, PointCloud, type CloudMetadata, type DracoPositionStep, type SourceFloat32Step, type StoredPositionStep } from '../model/PointCloud';
 import { formatSpecificationCrs } from '../geo/CoordinateTypes';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
 import { coarserFloat32Step, largestFloat32Steps, placedFloat32Step } from './sourceFloat32';
@@ -218,6 +218,8 @@ interface Staging {
   xyz: Float64Array;
   /** sRGB colour bytes, rgb per vertex. */
   rgb: Uint8Array | null;
+  /** ATTR_COLOUR_INVALID for each vertex whose COLOR_0 is not a number; null while there is none. */
+  invalid: Uint8Array | null;
   /** Unit normals, xyz per vertex. */
   nrm: Float32Array | null;
   /** The normal channel was dropped because a transform leaves a normal no direction. */
@@ -614,6 +616,9 @@ function stagePrimitive(placed: PlacedPrimitive, out: Staging): void {
           rgb[o] = Math.round(255 * linearToSrgb(colAttr.value[s * colSize + 0] * colScale));
           rgb[o + 1] = Math.round(255 * linearToSrgb(colAttr.value[s * colSize + 1] * colScale));
           rgb[o + 2] = Math.round(255 * linearToSrgb(colAttr.value[s * colSize + 2] * colScale));
+          if (!Number.isFinite(colAttr.value[s * colSize] + colAttr.value[s * colSize + 1] + colAttr.value[s * colSize + 2])) {
+            (out.invalid ??= new Uint8Array(rgb.length / 3))[base + i] = ATTR_COLOUR_INVALID;
+          }
         } else {
           // Pad with opaque white so the colour buffer stays aligned even
           // when only some primitives carry COLOR_0.
@@ -1226,6 +1231,7 @@ export async function loadGltf(
   const out: Staging = {
     xyz: new Float64Array(total * 3),
     rgb: walk.placed.some((p) => p.vertexCount > 0 && p.primitive.attributes.COLOR_0) ? new Uint8Array(total * 3) : null,
+    invalid: null,
     nrm: walk.placed.every((p) => p.primitive.attributes.NORMAL) ? new Float32Array(total * 3) : null,
     normalsFlattened: false,
     at: 0,
@@ -1246,6 +1252,7 @@ export async function loadGltf(
   const clean = sanitizeAndRecenter(out.xyz, {
     colors: out.rgb ?? undefined,
     normals: out.nrm ?? undefined,
+    attributeInvalid: out.invalid ?? undefined,
   });
 
   // A standalone glTF declares no CRS, and glTF 2.0 states "The units for all
@@ -1283,6 +1290,7 @@ export async function loadGltf(
     positions: clean.positions,
     colors: clean.attributes.colors,
     normals: clean.attributes.normals,
+    ...(clean.attributes.attributeInvalid ? { attributeInvalid: clean.attributes.attributeInvalid } : {}),
     origin: clean.origin,
     sourceFormat: sourceFormat as SourceFormat,
     name,

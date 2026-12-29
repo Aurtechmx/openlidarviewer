@@ -163,7 +163,11 @@ function pointColours(colours: Float64Array | null, order: ArrayLike<number>): {
     // vertex 0 to 255. A fraction is never read as a byte.
     const fraction = colours[v * 3]! <= 1 && colours[v * 3 + 1]! <= 1 && colours[v * 3 + 2]! <= 1;
     const scale = fraction ? 255 : 1;
-    for (let a = 0; a < 3; a++) colors[i * 3 + a] = Math.max(0, Math.min(255, Math.round(colours[v * 3 + a]! * scale)));
+    for (let a = 0; a < 3; a++) {
+      const byte = Math.round(colours[v * 3 + a]! * scale);
+      if (byte >= 0 && byte <= 255) colors[i * 3 + a] = byte;
+      else (invalid ??= new Uint8Array(n))[i] = ATTR_COLOUR_INVALID;
+    }
   }
   return { colors, ...(invalid ? { invalid } : {}) };
 }

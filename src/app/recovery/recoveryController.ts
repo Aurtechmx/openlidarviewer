@@ -389,6 +389,11 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   // Clear, Turn off, closing a source and loading one each move this on. A
   // write reads it before it serializes and stores nothing once it has moved.
   let generation = 0;
+  // The generation of the last deletion of the whole journal. A write asked for
+  // before it is dropped, waiting or retried, and is not asked for again.
+  let lastWipe = -1;
+  // The release of the key that chose the deletion is not new work.
+  let keyBeforeWipe = false;
   // Writes run one at a time in the order they were asked for, so a slow
   // snapshot taken earlier cannot land after a later write. Clears skip the
   // queue: a write still serializing sees the generation move and stores
@@ -396,7 +401,8 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   // before the clear and then deleted by it.
   let queue: Promise<void> = Promise.resolve();
   const enqueue = (op: () => Promise<unknown> | undefined): void => {
-    queue = queue.then(op).then(() => {}, () => {});
+    const gen = generation;
+    queue = queue.then(() => gen < lastWipe ? undefined : op()).then(() => {}, () => {});
   };
 
   // Why the journal went off by itself, until the user is told, which waits for work on the page.
@@ -569,6 +575,13 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   /** Delete the whole journal now, without waiting on queued writes. */
   const wipe = (): Promise<void> | undefined => {
     invalidate();
+    lastWipe = generation;
+    keyBeforeWipe = true;
+    debounce.cancel();
+    liveKey = null;
+    written.clear();
+    retired.clear();
+    aside.clear();
     cleared = true;
     heldWorkKey = null;
     previewKey = previewIds = null;
@@ -615,7 +628,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   const stale = (gen: number): boolean =>
     gen !== generation || off || !recoveryEnabled() || deps.isLoading() || deps.lifetime.signal.aborted;
   /** Ask again for a write that was not made. */
-  const again = (): void => { if (!off && !deps.lifetime.signal.aborted) debounce.schedule(); };
+  const again = (gen = generation): void => { if (gen >= lastWipe && !off && !deps.lifetime.signal.aborted) debounce.schedule(); };
 
   /**
    * The session JSON, or null when it could not be taken. A failure leaves a
@@ -720,7 +733,10 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     return null;
   };
   /** Bring that copy in line after a change. When it is refused, the next write tries again (`holdApart`). */
-  const heldChanged = (): void => enqueue(async () => { if (await syncHeldWork()) again(); });
+  const heldChanged = (): void => enqueue(async () => {
+    const gen = generation;
+    if (await syncHeldWork()) again(gen);
+  });
   deps.heldWork?.watch((json) => {
     heldWorkJson = json;
     heldChanged();
@@ -752,7 +768,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
    */
   const copyPreviewWork = async (gen: number, leaving: boolean, stored = false): Promise<void> => {
     const s = store;
-    if (!s || stale(gen)) return again();
+    if (!s || stale(gen)) return again(gen);
     const json = deps.heldWork?.preview?.();
     if (json) {
       await putPreviewCopy(s, json, leaving);
@@ -838,7 +854,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     const s = store;
     // Nothing is written while the store opens or a file changes the scene, nor
     // from an outdated snapshot. The write is asked for again.
-    const later = (): boolean => { again(); return false; };
+    const later = (): boolean => { again(gen); return false; };
     if (!s || stale(gen)) return later();
     const seen = imports;
     const before = [...retired];
@@ -888,10 +904,10 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       written.set(live.key, live);
       // A page that is going away asks to keep the other entries only while there can be a place for them.
       const first = leaving && new Set([...keepKeys(), ...others]).size >= MAX_ENTRIES ? [] : others;
-      await put(first).catch((err: unknown) => { if (first.length === 0) throw err; return put([]); });
+      await put(first).catch((err: unknown) => { if (first.length === 0 || gen < lastWipe) throw err; return put([]); });
       setRecoveryStatus(`on:${s.backend}`);
     } catch (err) {
-      tellNotKept(putFailed(s, err));
+      if (gen >= lastWipe) tellNotKept(putFailed(s, err));
       return false;
     }
     const open = await openScans(summary);
@@ -924,8 +940,9 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     enqueue(() => write(last));
   }, DEBOUNCE_MS, LONGEST_WAIT_MS);
   const opts = { capture: true, passive: true, signal: deps.lifetime.signal } as const;
+  window.addEventListener('keydown', (e) => { if (!e.repeat) keyBeforeWipe = false; }, opts);
   for (const type of ['pointerup', 'wheel', 'keyup', 'change', 'input']) {
-    window.addEventListener(type, () => { if (!off || untold) debounce.schedule(); }, opts);
+    window.addEventListener(type, () => { if ((!off || untold) && !(type === 'keyup' && keyBeforeWipe)) debounce.schedule(); }, opts);
   }
   const flushLast = (): void => {
     leaving = true;
@@ -1096,11 +1113,13 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     hasPending: () => saved.length > 0,
     async snapshotNow(withHeld = false) {
       const s = store;
-      if (!s || off || !recoveryEnabled()) return false;
+      const gen = generation;
+      const cancelled = (): boolean => gen < lastWipe || off || !recoveryEnabled() || deps.lifetime.signal.aborted;
+      if (!s || cancelled()) return false;
       // A session that cannot be written is not kept. Null without a failure means there is none.
       let failed = false;
       const json = await deps.serialize().catch((err: unknown) => { failed = true; return snapshotFailed(err); });
-      if (off || !recoveryEnabled()) return false;
+      if (cancelled()) return false;
       const built = json ? buildEntry(json, Date.now()) : null;
       const noSession = !json || !built || ('skip' in built && notStored(json, built.skip) === null);
       // Set aside by a running restore, a copy is not the next one to offer.
@@ -1114,8 +1133,10 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       let whole = !failed && !(built && 'skip' in built && built.skip === 'unreadable');
       if (apart) {
         await queue;
+        if (cancelled()) return false;
         const stored = async (): Promise<RecoveryEntry | undefined> => (await s.list().catch(() => [])).find((e) => e.key === heldWorkKey);
         let copy = await stored();
+        if (cancelled()) return false;
         // Refused before, or removed by another tab, it is sent once more. A partial restore in
         // another tab leaves only the rest of it, under the same key and time.
         const complete = (row: RecoveryEntry | undefined): boolean =>
@@ -1125,6 +1146,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
           if (copy && !copy.viewsLeftOut && copy.json !== heldWorkStored) heldWorkKey = null;
           await syncHeldWork();
           copy = await stored();
+          if (cancelled()) return false;
         }
         whole = whole && complete(copy);
         // A copy of an earlier state is set aside too. Otherwise the next held work is written over it.
@@ -1137,8 +1159,10 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       const onPreview = !!deps.heldWork?.preview?.();
       if (onPreview) {
         await queue;
+        if (cancelled()) return false;
         const work = deps.heldWork?.preview?.();
         const copy = work && await putPreviewCopy(s, work, false);
+        if (cancelled()) return false;
         if (!copy || copy.viewsLeftOut) whole = false;
         // Refused, it does not stop the work of the open scan from being kept.
         if (copy) {
@@ -1156,6 +1180,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       } catch {
         return false;
       }
+      if (cancelled()) return false;
       // Held from now on: later writes never replace it, and reopening the file offers it back.
       setAside(entry);
       if (restoring) return whole;

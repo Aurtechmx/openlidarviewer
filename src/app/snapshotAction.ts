@@ -10,9 +10,8 @@
  *
  * A reference plane that is on screen is part of the view, so it is in the
  * pixels, and the provenance says so in an `olv:reference-plane` chunk. The
- * scope stamp, the view context and that note are read as soon as the capture
- * resolves, before any further await, so a later change to the view cannot
- * reach them; a change during the capture itself is not guarded.
+ * scope stamp, the view context and that note are read in the task that renders
+ * the picture, so a change to the view while the PNG is encoded cannot reach them.
  */
 
 import { shortCredit } from '../model/sourceCredit';
@@ -22,7 +21,7 @@ import { triggerDownload } from '../io/download';
 
 /** The viewer surface a snapshot uses. `Viewer` satisfies it structurally. */
 export interface SnapshotViewer {
-  snapshot(options: { annotations: boolean; measurements: boolean; colorbar: boolean }): Promise<Blob>;
+  snapshot(options: { annotations: boolean; measurements: boolean; colorbar: boolean; onOverlays?: () => void }): Promise<Blob>;
   readonly annotate: { getAnnotations(): readonly unknown[] };
   readonly measure: { getMeasurements(): readonly unknown[] };
   figureViewContext(): FigureViewContext;
@@ -55,6 +54,9 @@ export function snapshotFileName(baseName: string | null | undefined, now: Date)
 
 export async function saveSnapshot(deps: SnapshotActionDeps): Promise<void> {
   const { viewer } = deps;
+  /** What the stamp says of the view. */
+  const describe = () => ({ scope: deps.classScopeStamp(), figureView: { ...viewer.figureViewContext(), referencePlane: deps.referencePlaneNote() } });
+  let atFrame: ReturnType<typeof describe> | null = null;
   try {
     const blob = await viewer.snapshot({
       annotations: viewer.annotate.getAnnotations().length > 0,
@@ -62,9 +64,10 @@ export async function saveSnapshot(deps: SnapshotActionDeps): Promise<void> {
       // The labelled colorbar for a continuous scalar mode, so exported colours
       // read back to values and units. Self-gating in the Viewer.
       colorbar: true,
+      // The classes can change while the PNG is encoded.
+      onOverlays: () => { atFrame = describe(); },
     });
-    const scope = deps.classScopeStamp();
-    const figureView = { ...viewer.figureViewContext(), referencePlane: deps.referencePlaneNote() };
+    const { scope, figureView } = atFrame ?? describe();
     // With an empty stamp (nothing hidden) the helper returns the input Blob unchanged.
     let stamped = await (await loadScanReportRenderer()).composeClassScopeBannerOntoBlob(blob, scope, (figureView.sourceCredits ?? []).map(shortCredit));
     // The stamping code lives in the lazy Studio chunk. A chunk-load or stamping

@@ -322,6 +322,18 @@ async function makeReviewPackage(shell: ReviewShell): Promise<void> {
   const reportedId = shell.activeScanId?.() ?? null;
   const originalStream = shell.viewer.streamingCloud;
   const workChange = workWatch(shell);
+  // The session holds the class codes and the terrain result of this moment. The
+  // report reads those of the active scan, the picture those of every scan.
+  const terrain = shell.terrainResult?.() ?? null;
+  const codeChanges = (id: string): number => shell.viewer.classCodeChanges?.(id) ?? 0;
+  const stableKey = (id: string): string => shell.stableIdFor(id) ?? id;
+  const classEdits = new Map(shell.viewer.clouds().map((id) => [stableKey(id), codeChanges(id)] as const));
+  const changeFor = (what: string): string | null => {
+    const changed = shell.viewer.clouds().some((id) =>
+      (what === PICTURE || id === reportedId) && codeChanges(id) !== (classEdits.get(stableKey(id)) ?? 0));
+    if (changed) return 'the classification changed while the package was being made';
+    return (shell.terrainResult?.() ?? null) !== terrain ? `${TERRAIN_CHANGED} while the package was being made` : workChange();
+  };
   // Read with the session, as the package states it: a measurement can be edited at every wait from here on.
   const [figures, sources] = await Promise.all([figuresOf(shell, actions, session.annotations), sourcesOf(shell)]);
   const held = shell.heldComparison();
@@ -411,13 +423,13 @@ async function makeReviewPackage(shell: ReviewShell): Promise<void> {
     // What had changed when the report or the picture read the work. An edit can be undone before either is finished.
     const seenChange = new Map<string, string>();
     const noteChange = (what: string): void => {
-      const change = workChange();
+      const change = changeFor(what);
       if (change !== null) seenChange.set(what, change);
     };
     /** Notes that `what` is left out because the open scans or the active scan changed. Returns the sentences for a message. */
     const leaveOut = (...what: string[]): string[] => {
       // A scan that opens or closes can move or remove work, so the scan is the reason given first.
-      const reason = (w: string): string => (sceneChanged() ? null : seenChange.get(w) ?? workChange()) ?? SCAN_CHANGED;
+      const reason = (w: string): string => (sceneChanged() ? null : seenChange.get(w) ?? changeFor(w)) ?? SCAN_CHANGED;
       const lines = what.map((w) => `The ${w} is left out: ${reason(w)}.`);
       notes.push(...lines);
       return lines;
@@ -425,9 +437,8 @@ async function makeReviewPackage(shell: ReviewShell): Promise<void> {
     const say = (lines: readonly string[]): void => { if (lines.length > 0) shell.toast(lines.join(' ')); };
     let report: { name: string; bytes: Uint8Array } | null = null;
     // A scan can open, close or become active at each wait.
-    const workChanged = (choices.includeReport || choices.includeOverview) && workChange() !== null;
-    const reportWanted = choices.includeReport && !workChanged && !scanChanged();
-    let pictureWanted = choices.includeOverview && !workChanged && !sceneChanged();
+    const reportWanted = choices.includeReport && !changeFor(REPORT) && !scanChanged();
+    let pictureWanted = choices.includeOverview && !changeFor(PICTURE) && !sceneChanged();
     say(leaveOut(...(choices.includeReport && !reportWanted ? [REPORT] : []), ...(choices.includeOverview && !pictureWanted ? [PICTURE] : [])));
     if (reportWanted) {
       const asked = scanToReport();
@@ -439,12 +450,12 @@ async function makeReviewPackage(shell: ReviewShell): Promise<void> {
       });
       const got = pdf as { blob: Blob; name: string; scan?: object } | null;
       const lines: string[] = [];
-      if (seenChange.has(REPORT) || workChange() !== null || (got ? got.scan && got.scan !== asked : scanToReport() !== asked)) lines.push(...leaveOut(REPORT));
+      if (seenChange.has(REPORT) || changeFor(REPORT) !== null || (got ? got.scan && got.scan !== asked : scanToReport() !== asked)) lines.push(...leaveOut(REPORT));
       else {
         if (got) report = { name: got.name, bytes: await bytesOf(got.blob) };
         if (failed.length > 0) lines.push(`The report was made without these sections: ${failed.join(', ')}.`);
       }
-      if (pictureWanted && (sceneChanged() || workChange() !== null)) {
+      if (pictureWanted && (sceneChanged() || changeFor(PICTURE) !== null)) {
         lines.push(...leaveOut(PICTURE));
         pictureWanted = false;
       }
@@ -460,7 +471,7 @@ async function makeReviewPackage(shell: ReviewShell): Promise<void> {
       try {
         const take = () => withoutSceneMarks(() => shell.viewer.snapshot({ annotations, measurements: true, colorbar: true, onOverlays: () => noteChange(PICTURE) }));
         const { value: png, leftOut } = await (choices.leaveOutFlightPath ? withoutFlightPath(take) : take());
-        changedMeanwhile = seenChange.has(PICTURE) || sceneChanged() || workChange() !== null;
+        changedMeanwhile = seenChange.has(PICTURE) || sceneChanged() || changeFor(PICTURE) !== null;
         const jpeg = png && !changedMeanwhile ? await imageThumbnail(png, 1600) : null;
         if (jpeg) {
           overview = await bytesOf(jpeg);

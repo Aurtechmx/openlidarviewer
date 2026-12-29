@@ -241,9 +241,12 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - The index of a large LAS or LAZ made by v0.7.2 or earlier is built again the first time the file opens, since it lacks the point flags. The old index is removed first, unless another tab has it open or the browser has no Web Locks.
 - The memory estimate for an E57 file counts colour, intensity and classes that only some of its scans carry, and also point time, returns, 16-bit colour, the measured intensity kept beside the 16-bit one, and validity marks. v0.7.2 left these out, so its estimate was too low.
 - An E57 colour or intensity that is NaN or infinite, and such a colour in a PLY file, is marked invalid and left blank in CSV. The point is kept. v0.7.2 wrote 0 or 65535.
+- A colour in an ASCII PLY or PCD file that its type does not hold, such as `nan`, `-1` or `300` for an 8-bit colour, is marked unavailable and left blank in CSV. So is a colour outside 0 to 255 in a CSV, XYZ, PTS, PTX or OBJ file, and a glTF vertex colour that is not a number.
+- An E57 classification with a value that is not a whole number from 0 to 255, and E57 return numbers with an index that is not below its count, are left out of the cloud. A load warning names the scan and the record, and exports are marked as a reduced copy.
 - Intensity normalised for display stays named so when a LAS, LAZ or ASC file from OpenLiDARViewer is opened again and exported, LAS and ASC files of v0.7.0 to v0.7.2 included. v0.7.2 took these values for measured intensity.
 - An ASC export does not call the measured intensity of an E57 scan normalised.
 - A terrain export states the coordinate system in use when it was started. v0.7.2 could state that of a scan made active meanwhile.
+- An XYZ or CSV export says that classes were edited by hand when an edit comes in before the file is written. The class note on a saved view image describes the classes in the picture.
 - Work placed on the preview of a large LAS or LAZ, an open note and a shape with enough points included, stays with the file when the preview ends. After a cancelled or failed index build it is held until the same file opens, and Save session writes it with no scan open.
 - Work picked on a LAS or LAZ streamed beside another scan belongs to the streamed scan, and a session writes it at its own survey coordinates. Measurement exports and reports leave it out, with the reason, until the other scans are closed.
 - A session saved on the sample of a large LAS or LAZ can be imported on the finished scan, and later exports, reports and sessions include its work.
@@ -264,6 +267,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - Two tabs with the same scan open each keep their own work for recovery. In v0.7.2 the later save replaced the work of the other tab.
 - A file opens with WebGL 2 when the browser leaves the WebGPU adapter request unanswered for 10 seconds. v0.7.2 stayed at "Opening".
 - Work put back in one tab does not remove or replace a recovery copy that another tab has changed since.
+- Clear all saved work and Clear recovery data leave nothing stored until your next click, key press or scroll. A save that was waiting or under way is dropped.
 - When the browser cannot keep work for recovery, a message gives the reason, such as all 5 places in use or work too large for the browser's storage, and offers Save session. Copies stored earlier stay.
 - When a loaded scan is removed beside a streamed one, its work stays stored for recovery. When no place is left, a message names the file to open before you save the session.
 - A scan opens when the browser blocks site data. In v0.7.2 no file opened.

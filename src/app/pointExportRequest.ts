@@ -214,7 +214,7 @@ export function emptySelectionRefusal(filters: readonly string[], withClip: bool
   return `${listed(filters).replace(/^t/, 'T')} ${s} every point of this scan, so there is nothing to export. Change or reset the filters and export again.`;
 }
 
-/** Write a captured request: load the writer, hash the source, serialise. Reads nothing live. */
+/** Write a captured request: load the writer, hash the source, serialise. */
 export async function writePointExport(
   request: PointExportRequest,
   io: {
@@ -224,12 +224,14 @@ export async function writePointExport(
 ): Promise<void> {
   const m = await io.loadExporters();
   const r = request;
-  const bytes = await m.exportCloudBytesWithDigests(r.cloud, r.format, r.isGeographic, { source: r.digestSource, crs: r.crs }, r.scope, r.handEdited);
+  // The whole scan is written from its own codes, a selection from a copy made at the click.
+  const handEdited = (): boolean => (r.cloud === r.source ? handEditedOf(r.source) : r.handEdited);
+  const bytes = await m.exportCloudBytesWithDigests(r.cloud, r.format, r.isGeographic, { source: r.digestSource, crs: r.crs }, r.scope, handEdited);
   const name = m.pointExportFileName(r.base, r.cloud, r.format, r.scope);
   io.download(name, bytes, 'text/plain');
   noteMemoryCopyExport(r.source, r.cloud.pointCount);
   if (r.format === 'csv') {
-    const sidecar = await m.pointCsvProvenanceWithDigests(r.cloud, { source: r.digestSource, crs: r.crs }, r.scope, r.handEdited);
+    const sidecar = await m.pointCsvProvenanceWithDigests(r.cloud, { source: r.digestSource, crs: r.crs }, r.scope, handEdited);
     io.download(`${name.replace(/\.csv$/, '')}.provenance.txt`, new TextEncoder().encode(sidecar), 'text/plain');
   }
 }

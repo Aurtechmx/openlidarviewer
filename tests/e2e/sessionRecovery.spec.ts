@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { dropBytes } from './geomFixtures';
-import { dropDenseGridPly, dropTinyPly, gotoSettled, openToolPage, reloadSettled } from './helpers';
+import { dropDenseGridPly, dropTinyLas, dropTinyPly, gotoSettled, openToolPage, reloadSettled } from './helpers';
 
 // Each case journals work, reloads and reopens, some twice; that needs more
 // than the default 30 s on a loaded machine.
@@ -368,6 +368,36 @@ test('full storage brings a message that offers to save the session', async ({ p
   await expect(toast).toContainText('the storage of this browser is full');
   await expect(toast.getByRole('button', { name: 'Save session' })).toBeVisible();
 });
+
+for (const way of ['a click', 'the Enter key', 'the command palette'] as const) {
+  test(`work deleted with ${way} is not saved again until the next interaction`, async ({ page }) => {
+    await journalWork(page);
+    await reloadSettled(page);
+    await dropTinyLas(page);
+    await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
+    await startMeasuring(page);
+    await placeDistance(page);
+    await placeDistance(page);
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await journal(page)).length, { timeout: 20_000 }).toBe(2);
+    const notice = page.locator('.olv-recovery-notice');
+    const clear = notice.getByRole('button', { name: 'Clear all saved work', exact: true });
+    if (way === 'a click') await clear.click();
+    else if (way === 'the Enter key') await clear.press('Enter', { delay: 80 });
+    else {
+      await page.keyboard.press('ControlOrMeta+KeyK');
+      await page.locator('.olv-palette-input').fill('Clear recovery data');
+      await expect(page.locator('.olv-palette-row').first()).toContainText('Clear recovery data');
+      await page.locator('.olv-palette-input').press('Enter', { delay: 80 });
+    }
+    await expect.poll(() => journal(page), { timeout: 5_000 }).toEqual([]);
+    // Longer than the quiet period and the idle wait before a write.
+    await page.waitForTimeout(3_500);
+    expect(await journal(page)).toEqual([]);
+    await page.keyboard.press('Shift');
+    await expect.poll(() => journal(page), { timeout: 15_000 }).toEqual([['tiny.las', 2]]);
+  });
+}
 
 test('on a phone the offer for the open scan is in front at once', async ({ page }) => {
   await journalWork(page);

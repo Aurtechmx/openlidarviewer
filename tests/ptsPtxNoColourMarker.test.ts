@@ -86,7 +86,7 @@ describe('PTX colour 0,0,0 is no colour', () => {
     const pc = await loadPtx(bytesOf(ptxBlock(10, '17 83 201') + ptxBlock(11, '0 0 0') + ptxBlock(12)), 'scan.ptx');
     expect(flagged(pc)).toHaveLength(2);
     expect(pc.metadata?.loadWarnings).toEqual(expect.arrayContaining([
-      '1 point has no colour columns, so its colour is marked unavailable.',
+      '1 point has no colour columns or a colour that is not a number, so its colour is marked unavailable.',
       '1 point has colour 0,0,0, which PTX reserves for no colour, so its colour is marked unavailable.',
     ]));
   });

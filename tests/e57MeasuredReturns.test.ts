@@ -129,3 +129,47 @@ describe('E57 measured returns', () => {
     expect(cloud.metadata?.spectral?.channelGaps).toEqual([{ channel: 'return numbers', measured: 24, without: 24 }]);
   });
 });
+
+describe('E57 class and return values that are not a class or a return', () => {
+  const fields = pulseScan(1, false, 3).fields.slice(0, 3);
+  const open = (...extra: E57FieldSpec[]): Promise<PointCloud> =>
+    loadE57(buildE57({ scans: [{ name: 'pier', fields: [...fields, ...extra] }], coordinateMetadata: UTM_12N }), 'pier.e57');
+  const classes = (values: number[]): E57FieldSpec => ({ name: 'classification', type: 'float', values });
+
+  it.each([1.5, 2.25, NaN, -1, 300])('leaves the classification out for the value %s and keeps the points', async (bad) => {
+    const cloud = await open(classes([1, bad, 9]));
+    expect(cloud.pointCount).toBe(3);
+    expect(cloud.classification).toBeUndefined();
+    expect(cloud.metadata?.loadWarnings?.join(' ')).toContain('classification');
+    expect(cloud.metadata?.spectral?.fieldsNotKept).toEqual(['classification']);
+    expect(convertCloud(cloud, { format: 'las14' }).report.ok).toBe(false);
+    expect(convertCloud(cloud, { format: 'las14', allowSpectralLoss: true }).report.ok).toBe(true);
+  });
+
+  it('reads whole classes stored as floats', async () => {
+    const cloud = await open(classes([0, 2, 255]));
+    expect(Array.from(cloud.classification!)).toEqual([0, 2, 255]);
+  });
+
+  it('leaves the return numbers out for the second and third return of a one-return pulse', async () => {
+    const cloud = await open(
+      { name: 'returnIndex', type: 'integer', minimum: 0, maximum: 3, values: [0, 1, 2] },
+      { name: 'returnCount', type: 'integer', minimum: 0, maximum: 3, values: [1, 1, 1] },
+      classes([2, 2, 2]),
+    );
+    expect(cloud.pointCount).toBe(3);
+    expect(Array.from(cloud.classification!)).toEqual([2, 2, 2]);
+    expect(cloud.returnNumber).toBeUndefined();
+    expect(cloud.returnCount).toBeUndefined();
+    expect(cloud.metadata?.spectral?.fieldsNotKept).toEqual(['returnIndex', 'returnCount']);
+    for (const format of ['las', 'las14'] as const) {
+      expect(convertCloud(cloud, { format }).report.ok).toBe(false);
+      const { file, report } = convertCloud(cloud, { format, allowSpectralLoss: true });
+      expect(report.ok).toBe(true);
+      const bytes = file!.bytes as Uint8Array;
+      const back = await loadLas(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, 'las', 'pier.las');
+      expect(histogram(back)).toEqual({ '1/1': 3 });
+      if (format === 'las14') expect(back.metadata?.syntheticReturnNumbers).toBe(true);
+    }
+  });
+});

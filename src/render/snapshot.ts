@@ -74,7 +74,7 @@ export interface SnapshotOptions {
    * view can never disagree.
    */
   colorbar?: boolean;
-  /** Called in the same task that reads the measurements and annotations for the picture. */
+  /** Called in the task that renders the picture and reads the measurements and annotations for it. */
   onOverlays?: () => void;
 }
 
@@ -426,6 +426,7 @@ export async function captureSnapshot(
   // Fast path: no overlays + no upscale + no scale bar — return the
   // GL canvas untouched at native resolution.
   if (fastPathEligible(plan, activeBar)) {
+    options?.onOverlays?.();
     return renderedBlob(gl, () => host.renderFrame(), host.background());
   }
 

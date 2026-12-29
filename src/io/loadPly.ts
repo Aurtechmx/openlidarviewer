@@ -202,8 +202,12 @@ function assertPlyCountsPlausible(buffer: ArrayBuffer): void {
  * is not a whole number, a missing record or a line past the last declared
  * record is refused, naming the element and record. Binary bodies are not
  * checked here.
+ *
+ * Returns 1 for each vertex with a colour that its integer type does not hold
+ * ("nan", a fraction, a negative value, one above the range), or undefined when
+ * there is none. PLYLoader wraps such a value into a byte.
  */
-function assertAsciiPlyRecords(buffer: ArrayBuffer): void {
+function assertAsciiPlyRecords(buffer: ArrayBuffer): Uint8Array | undefined {
   const header = locatePlyHeader(buffer);
   if (!header) return;
   const layout = plyLayout(header.text);
@@ -220,18 +224,20 @@ function assertAsciiPlyRecords(buffer: ArrayBuffer): void {
     }
     return null;
   };
+  let badColour: Uint8Array | undefined;
   let last: PlyElement | undefined;
   for (const el of layout.elements) {
     if (!(el.count > 0)) continue;
     last = el;
+    const colourMax = el.properties.map((p) => (el.name === 'vertex' ? integerColourMax(p) : 0));
     for (let r = 1; r <= el.count; r++) {
       const tokens = nextLine();
       if (tokens === null) {
         return fail(`the header declares ${el.count} ${el.name} records, but the body ends after record ${r - 1}.`);
       }
       let need = 0;
-      for (const p of el.properties) {
-        if (p.list) {
+      for (let k = 0; k < el.properties.length; k++) {
+        if (el.properties[k].list) {
           if (need >= tokens.length) {
             need++;
             break;
@@ -240,6 +246,12 @@ function assertAsciiPlyRecords(buffer: ArrayBuffer): void {
           if (len === null) return fail(`${el.name} record ${r} has a list length "${tokens[need]}" that is not a whole number.`);
           need += 1 + len;
         } else {
+          const max = colourMax[k];
+          if (max > 0 && need < tokens.length) {
+            const v = Number(tokens[need]);
+            // PLYLoader reads the leading digits alone, so 1e2 would be 1.
+            if (!(v >= 0 && v <= max) || v !== parseInt(tokens[need], 10)) (badColour ??= new Uint8Array(el.count))[r - 1] = 1;
+          }
           need++;
         }
       }
@@ -252,6 +264,14 @@ function assertAsciiPlyRecords(buffer: ArrayBuffer): void {
     const what = last ? `${last.count} ${last.name} records` : 'no records';
     fail(`the header declares ${what}, but the body holds more lines.`);
   }
+  return badColour;
+}
+
+/** The largest value of an integer red, green or blue property, a signed type read as its unsigned one. 0 for any other property. */
+function integerColourMax(p: PlyProperty): number {
+  if (p.list || isFloatType(p.type) || (p.name !== 'red' && p.name !== 'green' && p.name !== 'blue')) return 0;
+  const size = fixedPropertySize(p.type);
+  return size === null ? 0 : 2 ** (8 * size) - 1;
 }
 
 /** One declared PLY property: a scalar, or a list with its count and item types. */
@@ -664,7 +684,7 @@ function wideColours(
  */
 export async function loadPly(buffer: ArrayBuffer, name = 'cloud.ply'): Promise<PointCloud> {
   assertPlyCountsPlausible(buffer);
-  assertAsciiPlyRecords(buffer);
+  const badColour = assertAsciiPlyRecords(buffer);
   const input = plyParseInput(buffer);
   const mesh = await parse(input.buffer, PLYLoader, LOCAL_ONLY_LOADER_OPTIONS).catch((err: unknown) => {
     if (err instanceof LoadError) throw err;
@@ -727,9 +747,9 @@ export async function loadPly(buffer: ArrayBuffer, name = 'cloud.ply'): Promise<
   const fields = plyFieldChannels(props, cols, fieldValues, pointCount);
 
   let attributeInvalid = fields.attributeInvalid;
-  if (wide?.invalid) {
+  if (colors && (wide?.invalid || badColour)) {
     attributeInvalid ??= new Uint8Array(pointCount);
-    for (let i = 0; i < pointCount; i++) if (wide.invalid[i]) attributeInvalid[i] |= ATTR_COLOUR_INVALID;
+    for (let i = 0; i < pointCount; i++) if (wide?.invalid?.[i] || badColour?.[i]) attributeInvalid[i] |= ATTR_COLOUR_INVALID;
   }
 
   const clean = sanitizeAndRecenter(

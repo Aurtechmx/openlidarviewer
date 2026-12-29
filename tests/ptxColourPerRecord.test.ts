@@ -20,7 +20,7 @@ async function rows(name: string): Promise<string[]> {
   return new TextDecoder().decode(file!.bytes).trim().split('\n').filter((l) => !l.startsWith('#')).sort();
 }
 
-const NO_COLOUR_WARNING = '1 point has no colour columns, so its colour is marked unavailable.';
+const NO_COLOUR_WARNING = '1 point has no colour columns or a colour that is not a number, so its colour is marked unavailable.';
 
 describe('PTX colour by record', () => {
   it('uncoloured block first: the coloured point keeps its RGB', async () => {

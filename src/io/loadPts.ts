@@ -235,12 +235,25 @@ function loadPtsSync(
       );
     }
     colors = new Uint8Array(count * 3);
+    let beyondByte = 0;
     for (let k = 0; k < count * 3; k++) {
       const v = Math.round(normalized ? rgb[k] * 255 : rgb[k]);
-      colors[k] = Math.max(0, Math.min(255, v));
+      if (v >= 0 && v <= 255) colors[k] = v;
+      else {
+        const p = Math.floor(k / 3);
+        attributeInvalid ??= new Uint8Array(count);
+        if (attributeInvalid[p] === 0) beyondByte++;
+        attributeInvalid[p] = ATTR_COLOUR_INVALID;
+      }
+    }
+    if (beyondByte > 0) {
+      colourNotes.push(
+        `${beyondByte.toLocaleString('en-US')} point${beyondByte === 1 ? ' has' : 's have'} a colour outside 0 to 255, ` +
+          `so ${beyondByte === 1 ? 'its' : 'their'} colour is marked unavailable.`,
+      );
     }
     if (noColourCount > 0) {
-      attributeInvalid = new Uint8Array(count);
+      attributeInvalid ??= new Uint8Array(count);
       for (const p of noColour) attributeInvalid[p] = ATTR_COLOUR_INVALID;
       colourNotes.push(
         `${noColourCount.toLocaleString('en-US')} point${noColourCount === 1 ? ' has' : 's have'} colour 0,0,0, ` +

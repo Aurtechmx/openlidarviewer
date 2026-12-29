@@ -532,3 +532,14 @@ describe('PLY colour that is not a number', () => {
     expect((await loadPly(new TextEncoder().encode(text).buffer as ArrayBuffer)).attributeInvalid).toBeUndefined();
   });
 });
+
+describe('ASCII PLY colours that their integer type does not hold', () => {
+  it.each(['uchar', 'ushort'])('are marked unavailable for %s, and the points are kept', async (type) => {
+    const text = 'ply\nformat ascii 1.0\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\n' +
+      ['red', 'green', 'blue'].map((n) => 'property ' + type + ' ' + n + '\n').join('') +
+      'end_header\n0 0 0 nan 32 100\n1 1 1 1 -1 1\n2 2 2 0 0 ' + (type === 'uchar' ? 256 : 65536) + '\n3 3 3 0 0 0\n';
+    const cloud = await loadPly(new TextEncoder().encode(text).buffer as ArrayBuffer);
+    const csv = toCsv(cloud).trim().split('\n').slice(1).map((row) => row.split(',').slice(3));
+    expect(csv).toEqual([['', '', ''], ['', '', ''], ['', '', ''], ['0', '0', '0']]);
+  });
+});

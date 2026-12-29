@@ -145,7 +145,7 @@ class FakeElement {
   remove(): void { this.removed = true; }
 }
 
-type Listener = () => void;
+type Listener = (e?: { repeat: boolean }) => void;
 let windowListeners: Map<string, Listener[]>;
 let documentListeners: Map<string, Listener[]>;
 let visibility: 'visible' | 'hidden';
@@ -214,6 +214,10 @@ async function start(store: RecoveryStore | null | Promise<RecoveryStore>, more:
     /** An interaction: the write starts after the quiet period. */
     edit(): void {
       for (const fn of windowListeners.get('pointerup') ?? []) fn();
+    },
+    /** A key event on the page. */
+    key(type: 'keydown' | 'keyup', repeat = false): void {
+      for (const fn of windowListeners.get(type) ?? []) fn({ repeat });
     },
     /** An interaction followed by the tab going to the background: the write starts now. */
     async editAndHide(): Promise<void> {
@@ -1979,5 +1983,110 @@ describe('keepLoaded', () => {
     const first = await get();
     expect(await get()).toBe(first);
     expect(load).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('work saved before a clear stays deleted', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('a Replace snapshot that is still being read stores nothing', async () => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    const saving = app.handle.snapshotNow();
+    await clearRecoveryJournal();
+    app.snapshots[0].resolve(session(2));
+    const kept = await saving;
+    expect([...s.entries.values()]).toEqual([]);
+    expect(kept).toBe(false);
+    expect(app.handle.hasPending()).toBe(false);
+  });
+
+  it('a Replace write that ends after the clear offers nothing', async () => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    const put = s.holdPuts();
+    const saving = app.handle.snapshotNow();
+    app.snapshots[0].resolve(session(2));
+    await drain();
+    expect(s.log).toEqual(['put site.las 2']);
+    const clearing = clearRecoveryJournal();
+    put.resolve();
+    await clearing;
+    expect(await saving).toBe(false);
+    expect(app.handle.hasPending()).toBe(false);
+    expect(s.entries.size).toBe(0);
+  });
+
+  it('the pointerup of the click stores nothing, and the next interaction does', async () => {
+    vi.useFakeTimers();
+    const s = fakeStore([entryFor(session(1, OTHER))]);
+    const app = await start(s.store, { serialize: async () => session(2) });
+    app.handle.onSourceLoaded();
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    expect(s.live('site.las')?.measurements).toBe(2);
+    app.edit(); // the pointerup comes before the click
+    await app.click('Clear all saved work');
+    expect(s.entries.size).toBe(0);
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    expect([...s.entries.values()]).toEqual([]);
+    await app.editAndHide();
+    expect(s.live('site.las')?.measurements).toBe(2);
+  });
+
+  it('a write that waits in the queue does not run', async () => {
+    vi.useFakeTimers();
+    const s = fakeStore();
+    const app = await start(s.store);
+    await app.editAndHide();
+    await app.editAndHide();
+    await clearRecoveryJournal();
+    app.snapshots[0].resolve(session(2));
+    await drain();
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    expect(app.snapshots).toHaveLength(1);
+  });
+
+  it('a write under way asks for no further one', async () => {
+    vi.useFakeTimers();
+    const s = fakeStore();
+    const app = await start(s.store);
+    await app.editAndHide();
+    await clearRecoveryJournal();
+    app.snapshots[0].resolve(session(2));
+    await drain();
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    expect(app.snapshots).toHaveLength(1);
+  });
+
+  it.each(['notice', 'command'])('the release of the Enter key on the %s stores nothing, and the next key does', async (from) => {
+    vi.useFakeTimers();
+    const s = fakeStore([entryFor(session(1, OTHER))]);
+    const app = await start(s.store, { serialize: async () => session(2) });
+    app.handle.onSourceLoaded();
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    app.key('keydown');
+    if (from === 'notice') await app.click('Clear all saved work');
+    else await clearRecoveryJournal();
+    app.key('keydown', true); // the key is held down
+    app.key('keyup');
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    expect([...s.entries.values()]).toEqual([]);
+    app.key('keydown');
+    app.key('keyup');
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    expect(s.live('site.las')?.measurements).toBe(2);
+  });
+
+  it('leaving the page after the clear stores nothing', async () => {
+    vi.useFakeTimers();
+    const s = fakeStore();
+    const app = await start(s.store, { serialize: async () => session(2) });
+    app.edit();
+    await clearRecoveryJournal();
+    visibility = 'hidden';
+    for (const fn of documentListeners.get('visibilitychange') ?? []) fn();
+    for (const fn of windowListeners.get('pagehide') ?? []) fn();
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    expect([...s.entries.values()]).toEqual([]);
   });
 });

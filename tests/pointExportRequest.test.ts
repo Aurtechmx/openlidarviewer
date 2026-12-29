@@ -184,6 +184,26 @@ describe('quick point export request', () => {
     expect(downloads).toEqual(['a.obj']);
   });
 
+  it.each(['xyz', 'csv'] as const)('states a class edit made while the %s writer loads, and not for a clipped copy', async (format) => {
+    const write = async (clip: ClipBox | null): Promise<string> => {
+      const classification = new Uint8Array(6).fill(2);
+      const cloud = new PointCloud({ positions: Float32Array.from({ length: 18 }, (_, i) => (i % 3 === 0 ? i / 3 : 0)), origin: [0, 0, 0], sourceFormat: 'las', name: 'a.las', classification });
+      const { state, deps } = liveApp(cloud, UTM);
+      state.clip = clip;
+      const { io, release, downloads } = heldIo();
+      const done = runPointExport(format, deps, io);
+      cloud.classification![1] = 6;
+      cloud.classHandEdits = true;
+      release();
+      await done;
+      return downloads.map((d) => d.text).join('\n');
+    };
+    const whole = await write(null);
+    const clipped = await write(clipX(-1, 3));
+    expect(whole).toMatch(/hand|edited/i);
+    expect(clipped).not.toMatch(/hand|edited/i);
+  });
+
   it('hands back a promise that settles a failed write through the export toast', async () => {
     const a = row('a.las', 2, [0, 0, 0], 'x');
     const { deps } = liveApp(a.cloud, UTM);
