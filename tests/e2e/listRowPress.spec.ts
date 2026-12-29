@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { dropDenseGridUtmLas, placeProfile, showWorkspaceMode, type MeasureTestApi } from './helpers';
 import { placeNote } from './placeNote';
 
@@ -14,11 +14,15 @@ const addDistance = (page: Page) => page.evaluate(() => {
   api.finishMeasurement?.();
 });
 
-async function pressOn(page: Page, selector: string): Promise<void> {
+test.describe.configure({ timeout: 150_000 });
+
+/** Hold the mouse down on a control. With `first`, that button is marked `data-first`, so the selector finds it and not the one that replaces it. */
+async function pressOn(page: Page, selector: string, first?: Locator): Promise<void> {
   const target = page.locator(selector).first();
   // The list is redrawn when a profile's figures arrive, which can take the row
   // away, or move it, before the press. A press beside the control is taken back.
   await expect(async () => {
+    if (first) await first.evaluate((b) => b.setAttribute('data-first', ''), undefined, { timeout: 5_000 });
     await target.scrollIntoViewIfNeeded({ timeout: 5_000 });
     const box = (await target.boundingBox())!;
     const at = { x: box.x + box.width / 2, y: box.y + box.height / 2, selector };
@@ -83,8 +87,7 @@ test('an export starts when the Export list is redrawn during the click', async 
   const head = panel.locator('.olv-export-products-head');
   if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
   const csv = panel.locator('.olv-export-product-actions button', { hasText: /^CSV$/ });
-  await csv.evaluate((b) => b.setAttribute('data-first', ''));
-  await pressOn(page, '.olv-export-product-actions button[data-first]');
+  await pressOn(page, '.olv-export-product-actions button[data-first]', csv);
   const loaded = page.waitForResponse('**/measurementExportActions-*.js');
   arrive();
   await (await loaded).finished();
@@ -113,8 +116,7 @@ test('a format pressed while the LAS 1.4 check of a new scan ends is the one wri
   if (await panel.evaluate((el) => el.classList.contains('olv-collapsed'))) await panel.locator('.olv-panel-head').click();
   await asked;
   const las12 = panel.locator('.olv-bc-pill', { hasText: 'LAS 1.2' });
-  await las12.evaluate((b) => b.setAttribute('data-first', ''));
-  await pressOn(page, '.olv-export-panel .olv-bc-pill[data-first]');
+  await pressOn(page, '.olv-export-panel .olv-bc-pill[data-first]', las12);
   arrive();
   await page.waitForTimeout(1_000);
   await page.mouse.up();

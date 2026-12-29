@@ -44,6 +44,17 @@ export async function littleMemory(page: Page): Promise<void> {
   await page.addInitScript(() => { Object.defineProperty(navigator, 'deviceMemory', { value: 0.001, configurable: true }); });
 }
 
+/** WebGL leaves large sets of points undrawn. Drawn by the processor, a million points take 15 s or more a frame. For tests that do not read the picture. */
+export async function skipPointDraws(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const gl = WebGL2RenderingContext.prototype;
+    const arrays = gl.drawArraysInstanced;
+    const elements = gl.drawElementsInstanced;
+    gl.drawArraysInstanced = function (mode, first, count, instances) { if (instances < 1_000) arrays.call(this, mode, first, count, instances); };
+    gl.drawElementsInstanced = function (mode, count, type, offset, instances) { if (instances < 1_000) elements.call(this, mode, count, type, offset, instances); };
+  });
+}
+
 /** The first index build of the tab waits until its open is cancelled, so the preview stays on screen. */
 export async function holdFirstIndexBuild(page: Page): Promise<void> {
   await page.addInitScript(() => {

@@ -93,6 +93,24 @@ async function turnForwardAndBack(
   expect(strongDifferences(turned, one)).toBeLessThan(SAME_PAGE);
 }
 
+test('the line under the page keeps its height when its text arrives, so the page is drawn once', async ({ page }) => {
+  test.setTimeout(120_000);
+  await profileOnScan(page);
+  await page.locator('.olv-mp-profile-pdf', { hasText: 'Export PDF' }).first().click();
+  const status = page.locator('.olv-pe [role="dialog"] .olv-pdfp-status').first();
+  await expect(status).toHaveText('This is the file Export saves.', { timeout: 30_000 });
+  const [filled, empty] = await status.evaluate((e) => {
+    const height = (): number => e.getBoundingClientRect().height;
+    const text = e.textContent;
+    const before = height();
+    e.textContent = '';
+    const after = height();
+    e.textContent = text;
+    return [before, after];
+  });
+  expect(empty).toBe(filled);
+});
+
 /** Page Down, then Page Up `delay` ms later, on the preview. */
 function pageDownThenUp(delay: number): (view: Locator) => Promise<void> {
   return (view) => view.evaluate(async (e, ms) => {

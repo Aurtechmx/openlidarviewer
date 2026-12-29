@@ -123,6 +123,8 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
+  // CI runners draw with the processor, and tests that take 5 s with a graphics card take up to 30 s there.
+  timeout: process.env.CI ? 90_000 : 30_000,
   // `list` for readable console output; in CI also emit an `html` report so the
   // on-first-retry trace + failure screenshot are bundled into playwright-report/
   // and uploadable (the advisory browser jobs are continue-on-error, so their

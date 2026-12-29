@@ -6,7 +6,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { dropBytes } from './geomFixtures';
 import { openToolPage, showWorkspaceMode, suppressOnboardingTour } from './helpers';
-import { hasFileStorage, holdFirstIndexBuild, lasGrid, lasScatter, littleMemory } from './largeLas';
+import { hasFileStorage, holdFirstIndexBuild, lasGrid, lasScatter, littleMemory, skipPointDraws } from './largeLas';
 import { isBenignPageError } from './pageErrors';
 import { noteRow, placeNote, savedNotes } from './placeNote';
 
@@ -82,6 +82,7 @@ const journal = (page: Page): Promise<string[]> =>
 test('a note on the sample of a large LAS is offered back when the file opens in full after a reload', async ({ page }) => {
   test.setTimeout(480_000);
   await littleMemory(page);
+  await skipPointDraws(page);
   // The browser reports too little storage for the index until the reload.
   await page.addInitScript(() => {
     if (sessionStorage.getItem('olv-test-storage-free') !== null) return;

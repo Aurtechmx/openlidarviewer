@@ -122,9 +122,12 @@ export async function backToModeHome(page: Page, mode: string): Promise<void> {
 export async function openToolPage(page: Page, title: 'Measure' | 'Annotate' | 'Clip box'): Promise<void> {
   await showWorkspaceMode(page, 'work');
   const heading = page.locator('#olv-ws-mode-work .olv-ws-task-title');
-  if ((await heading.isVisible()) && (await heading.textContent()) === title) return;
-  await backToModeHome(page, 'work');
-  await page.locator('.olv-tool-launcher .olv-tl-row', { hasText: title }).click();
+  // Tools shows its remembered page once that page has content, which can hide the launcher at any moment.
+  await expect(async () => {
+    if ((await heading.isVisible()) && (await heading.textContent({ timeout: 2_000 })) === title) return;
+    await backToModeHome(page, 'work');
+    await page.locator('.olv-tool-launcher .olv-tl-row', { hasText: title }).click({ timeout: 5_000 });
+  }).toPass({ timeout: 60_000 });
 }
 
 const TOOL_PAGES: Record<string, 'Measure' | 'Annotate' | 'Clip box'> = {
