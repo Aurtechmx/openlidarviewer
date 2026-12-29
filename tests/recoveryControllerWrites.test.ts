@@ -215,8 +215,8 @@ async function start(store: RecoveryStore | null | Promise<RecoveryStore>, more:
     edit(): void {
       for (const fn of windowListeners.get('pointerup') ?? []) fn();
     },
-    /** A key event on the page. */
-    key(type: 'keydown' | 'keyup', repeat = false): void {
+    /** A key, pointer or field event on the page. */
+    key(type: 'keydown' | 'keyup' | 'pointerdown' | 'input' | 'change', repeat = false): void {
       for (const fn of windowListeners.get(type) ?? []) fn({ repeat });
     },
     /** An interaction followed by the tab going to the background: the write starts now. */
@@ -2073,6 +2073,23 @@ describe('work saved before a clear stays deleted', () => {
     expect([...s.entries.values()]).toEqual([]);
     app.key('keydown');
     app.key('keyup');
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    expect(s.live('site.las')?.measurements).toBe(2);
+  });
+
+  it.each(['keydown', 'pointerdown', 'input'] as const)('the change event of the field the command was typed in stores nothing, and one after a %s does', async (next) => {
+    vi.useFakeTimers();
+    const s = fakeStore();
+    const app = await start(s.store, { serialize: async () => session(2) });
+    app.handle.onSourceLoaded();
+    app.key('keydown');
+    await clearRecoveryJournal();
+    app.key('change');
+    app.key('keyup');
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    expect([...s.entries.values()]).toEqual([]);
+    app.key(next);
+    app.key('change');
     await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
     expect(s.live('site.las')?.measurements).toBe(2);
   });

@@ -314,7 +314,8 @@ test('a restore in one tab leaves the copy that another tab has changed', async 
     };
   }));
 
-  await restore.click();
+  // By key: a click waits for frames, which a tab behind another one may not draw.
+  await restore.press('Enter');
   await expect.poll(() => measurementCount(page)).toBe(1);
   // The restored work gets a copy of its own, after which the old one is settled.
   await expect.poll(() => savedCounts(page), { timeout: 15_000 }).toEqual([1, 1]);
@@ -346,7 +347,7 @@ for (const edit of [true, false]) {
     await clear.focus();
     await page.waitForTimeout(1_200);
     if (edit) {
-      await startMeasuring(page);
+      await page.locator('.olv-tool', { hasText: 'Measure' }).press('Enter');
       await placeDistance(page);
       await page.keyboard.press('Escape');
     } else await page.keyboard.press('Shift');
@@ -400,7 +401,7 @@ test('full storage brings a message that offers to save the session', async ({ p
   await expect(toast.getByRole('button', { name: 'Save session' })).toBeVisible();
 });
 
-for (const way of ['a click', 'Enter', 'Space', 'Shift+Enter', 'the command palette'] as const) {
+for (const way of ['a click', 'Enter', 'Space', 'Shift+Enter', 'the command palette', 'a click in the command palette'] as const) {
   test(`work deleted with ${way} is not saved again until the next interaction`, async ({ page }) => {
     await journalWork(page);
     await reloadSettled(page);
@@ -414,12 +415,13 @@ for (const way of ['a click', 'Enter', 'Space', 'Shift+Enter', 'the command pale
     const notice = page.locator('.olv-recovery-notice');
     const clear = notice.getByRole('button', { name: 'Clear all saved work', exact: true });
     if (way === 'a click') await clear.click();
-    else if (way !== 'the command palette') await clear.press(way, { delay: 80 });
+    else if (!way.endsWith('the command palette')) await clear.press(way, { delay: 80 });
     else {
       await page.keyboard.press('ControlOrMeta+KeyK');
       await page.locator('.olv-palette-input').fill('Clear recovery data');
       await expect(page.locator('.olv-palette-row').first()).toContainText('Clear recovery data');
-      await page.locator('.olv-palette-input').press('Enter', { delay: 80 });
+      if (way === 'the command palette') await page.locator('.olv-palette-input').press('Enter', { delay: 80 });
+      else await page.locator('.olv-palette-row').first().click();
     }
     await expect.poll(() => journal(page), { timeout: 5_000 }).toEqual([]);
     // Longer than the quiet period and the idle wait before a write.

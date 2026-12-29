@@ -404,8 +404,9 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   // The generation of the last deletion of the whole journal. A write asked for
   // before it is dropped, waiting or retried, and is not asked for again.
   let lastWipe = -1;
-  // The release of the key that chose the deletion is not new work.
-  let keyBeforeWipe = false;
+  // The end of the gesture that chose the deletion is not new work: the release
+  // of its key, and the change event of the field it was typed in.
+  let endOfWipe = false;
   // Writes run one at a time in the order they were asked for, so a slow
   // snapshot taken earlier cannot land after a later write. Clears skip the
   // queue: a write still serializing sees the generation move and stores
@@ -588,7 +589,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   const forget = (): void => {
     invalidate();
     lastWipe = generation;
-    keyBeforeWipe = true;
+    endOfWipe = true;
     debounce.cancel();
     liveKey = null;
     written.clear();
@@ -966,9 +967,11 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     enqueue(() => write(last));
   }, DEBOUNCE_MS, LONGEST_WAIT_MS);
   const opts = { capture: true, passive: true, signal: deps.lifetime.signal } as const;
-  window.addEventListener('keydown', (e) => { if (!e.repeat) keyBeforeWipe = false; }, opts);
+  for (const type of ['keydown', 'pointerdown', 'input']) {
+    window.addEventListener(type, (e) => { if (!(e as KeyboardEvent).repeat) endOfWipe = false; }, opts);
+  }
   for (const type of ['pointerup', 'wheel', 'keyup', 'change', 'input']) {
-    window.addEventListener(type, () => { if ((!off || untold) && !(type === 'keyup' && keyBeforeWipe)) debounce.schedule(); }, opts);
+    window.addEventListener(type, () => { if ((!off || untold) && !(endOfWipe && (type === 'keyup' || type === 'change'))) debounce.schedule(); }, opts);
   }
   const flushLast = (): void => {
     leaving = true;
