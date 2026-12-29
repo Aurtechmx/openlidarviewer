@@ -369,7 +369,7 @@ test('full storage brings a message that offers to save the session', async ({ p
   await expect(toast.getByRole('button', { name: 'Save session' })).toBeVisible();
 });
 
-for (const way of ['a click', 'the Enter key', 'the command palette'] as const) {
+for (const way of ['a click', 'Enter', 'Space', 'Shift+Enter', 'the command palette'] as const) {
   test(`work deleted with ${way} is not saved again until the next interaction`, async ({ page }) => {
     await journalWork(page);
     await reloadSettled(page);
@@ -383,7 +383,7 @@ for (const way of ['a click', 'the Enter key', 'the command palette'] as const) 
     const notice = page.locator('.olv-recovery-notice');
     const clear = notice.getByRole('button', { name: 'Clear all saved work', exact: true });
     if (way === 'a click') await clear.click();
-    else if (way === 'the Enter key') await clear.press('Enter', { delay: 80 });
+    else if (way !== 'the command palette') await clear.press(way, { delay: 80 });
     else {
       await page.keyboard.press('ControlOrMeta+KeyK');
       await page.locator('.olv-palette-input').fill('Clear recovery data');

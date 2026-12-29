@@ -259,3 +259,13 @@ describe('float colour is a byte only to its declared precision', () => {
     expect(exact.metadata?.spectral).toBeUndefined();
   });
 });
+
+it('an ASCII class that is NaN or infinite is not written as 0 to the LAS 1.4 Extra Bytes', async () => {
+  const props = [...XYZ, { type: 'int', name: 'classification' }];
+  const rows = [2, NaN, 0, Infinity, -Infinity].map((v, i) => [...xyz(i), v]);
+  const pc = await loadPly(plyBytes(props, rows, 'ascii'));
+  expect(pc.classification).toBeUndefined();
+  const { file, report } = write(pc, 'las14');
+  expect(report.ok, JSON.stringify(report.log)).toBe(true);
+  expect(readLas14(file!.bytes).fields.get('classification')).toEqual([2, NaN, 0, Infinity, -Infinity]);
+});

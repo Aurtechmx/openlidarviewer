@@ -657,7 +657,9 @@ function wideColours(
   let invalid: Uint8Array | undefined;
   for (let i = 0; i < pointCount; i++) {
     for (let c = 0; c < 3; c++) {
-      if (!Number.isFinite(raw[i * 3 + c])) (invalid ??= new Uint8Array(pointCount))[i] = 1;
+      // A negative integer is no colour. All-`char` colours never come here: their bits are read as 0 to 255.
+      const v = raw[i * 3 + c];
+      if (!Number.isFinite(v) || (v < 0 && !isFloatType(types[c]))) (invalid ??= new Uint8Array(pointCount))[i] = 1;
       out[i * 3 + c] = colourByte(raw[i * 3 + c], types[c]);
       if (exact && !byteExact(raw[i * 3 + c], types[c])) exact = false;
     }
@@ -673,7 +675,7 @@ function wideColours(
   for (let i = 0; i < pointCount; i++) {
     for (let c = 0; c < 3; c++) rgb16[i * 3 + c] = Math.min(65535, Math.max(0, raw[i * 3 + c]));
   }
-  return { colors: out, rgb16, spectral: { rgb: 'full' } };
+  return { colors: out, rgb16, ...gaps, spectral: { rgb: 'full' } };
 }
 
 /**

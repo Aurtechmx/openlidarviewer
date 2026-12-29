@@ -543,3 +543,34 @@ describe('ASCII PLY colours that their integer type does not hold', () => {
     expect(csv).toEqual([['', '', ''], ['', '', ''], ['', '', ''], ['0', '0', '0']]);
   });
 });
+
+describe('PLY colours stored as signed integers', () => {
+  const load = (type: string, size: number, reds: number[], bigEndian = false): Promise<Awaited<ReturnType<typeof loadPly>>> => {
+    const head = new TextEncoder().encode(`ply\nformat binary_${bigEndian ? 'big' : 'little'}_endian 1.0\nelement vertex ${reds.length}\nproperty float x\nproperty float y\nproperty float z\n${['red', 'green', 'blue'].map((n) => `property ${type} ${n}\n`).join('')}end_header\n`);
+    const stride = 12 + 3 * size;
+    const bytes = new Uint8Array(head.length + reds.length * stride);
+    bytes.set(head);
+    const view = new DataView(bytes.buffer, head.length);
+    reds.forEach((r, i) => {
+      if (size === 1) view.setInt8(i * stride + 12, r);
+      else if (size === 2) view.setInt16(i * stride + 12, r, !bigEndian);
+      else view.setInt32(i * stride + 12, r, !bigEndian);
+    });
+    return loadPly(bytes.buffer);
+  };
+  const reds = (cloud: Awaited<ReturnType<typeof loadPly>>): string[] => toCsv(cloud).trim().split('\n').slice(1).map((r) => r.split(',')[3]!);
+
+  it.each([['short', 2, false], ['short', 2, true], ['int', 4, false]] as const)('a negative %s (%i bytes, big endian %s) is marked unavailable and 0 is black', async (type, size, big) => {
+    expect(reds(await load(type, size, [-1, 0, -300], big))).toEqual(['', '0', '']);
+  });
+
+  it('a char is read as its 8 bits, as programs write 0 to 255 into it', async () => {
+    expect(reds(await load('char', 1, [-56, 0, 100]))).toEqual(['200', '0', '100']);
+  });
+
+  it('ASCII notations that an integer reader cuts short are marked unavailable', async () => {
+    const text = 'ply\nformat ascii 1.0\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n' +
+      ['1e2', '0xff', '0b11', '+012'].map((r, i) => `${i} 0 0 ${r} 9 11\n`).join('');
+    expect(reds(await loadPly(new TextEncoder().encode(text).buffer as ArrayBuffer))).toEqual(['', '', '', '12']);
+  });
+});

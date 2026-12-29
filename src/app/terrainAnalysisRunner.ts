@@ -1154,7 +1154,7 @@ export function createTerrainAnalysisRunner(
       }
     }
     const { getOrComputeCoreAsync } = await loadTerrainCoreCache();
-    return { core: await getOrComputeCoreAsync(positions, coreParams, compute), recovered: false };
+    return { core: await getOrComputeCoreAsync(positions, coreParams, compute, signal), recovered: false };
   }
 
   // Whether the last result to land came from a drawn area. Outlives its core:

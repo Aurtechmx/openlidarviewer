@@ -32,6 +32,73 @@ afterEach(() => {
 });
 
 describe('terrain core cache with a persistent tier', () => {
+  it.each(['resolved', 'rejected'])('keeps a newer same-key job when the cleared job %s', async (end) => {
+    const positions = cloud(91);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const old = getOrComputeCoreAsync(positions, PARAMS, async () => {
+      await gate;
+      if (end === 'rejected') throw new Error('old job aborted');
+      return fakeCore('old');
+    });
+    clearTerrainCoreCache();
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const fresh = getOrComputeCoreAsync(positions, PARAMS, async () => {
+      await pending;
+      return fakeCore('fresh');
+    });
+    release();
+    if (end === 'rejected') await expect(old).rejects.toThrow('old job aborted');
+    else await old;
+    const duplicate = vi.fn(async () => fakeCore('duplicate'));
+    const joined = getOrComputeCoreAsync(positions, PARAMS, duplicate);
+    finish();
+    expect(await joined).toBe(await fresh);
+    expect(duplicate).not.toHaveBeenCalled();
+  });
+
+  it('starts again for a caller whose shared job is cancelled after it joined', async () => {
+    const positions = cloud(94);
+    const first = new AbortController();
+    let stop!: (err: Error) => void;
+    const old = getOrComputeCoreAsync(positions, PARAMS, () => new Promise((_, reject) => { stop = reject; }), first.signal);
+    const joined = getOrComputeCoreAsync(positions, PARAMS, async () => fakeCore('own'), new AbortController().signal);
+    await Promise.resolve();
+    first.abort();
+    stop(new DOMException('aborted', 'AbortError'));
+    await expect(old).rejects.toThrow('aborted');
+    expect(await joined).toEqual(fakeCore('own'));
+  });
+
+  it('passes on the error of a shared job that failed without being cancelled', async () => {
+    const positions = cloud(95);
+    const compute = vi.fn(async () => { throw new Error('no memory'); });
+    const both = [1, 2].map(() => getOrComputeCoreAsync(positions, PARAMS, compute, new AbortController().signal));
+    for (const r of await Promise.allSettled(both)) expect(r).toMatchObject({ status: 'rejected', reason: new Error('no memory') });
+    expect(compute).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not persist a superseded result or publish a late miss', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const persist = vi.fn(async () => true);
+    setTerrainCorePersistence({
+      lookup: async () => { await gate; return { miss: 'not-found' }; },
+      persist,
+    });
+    const old = getOrComputeCoreAsync(cloud(92), PARAMS, async () => fakeCore('old'));
+    clearTerrainCoreCache();
+    setTerrainCorePersistence({ lookup: async () => ({ core: fakeCore('fresh') }), persist });
+    await getOrComputeCoreAsync(cloud(93), PARAMS, async () => fakeCore('unused'));
+    release();
+    expect(await old).toEqual(fakeCore('old'));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(persist).not.toHaveBeenCalled();
+    expect(lastTerrainCoreSource()).toBe('restored');
+    expect(lastTerrainCorePersistenceMiss()).toBeNull();
+  });
+
   it('restores from the tier instead of computing', async () => {
     const lookup = vi.fn(async () => ({ core: fakeCore('restored') }));
     const persist = vi.fn(async () => true);
