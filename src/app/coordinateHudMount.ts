@@ -11,8 +11,7 @@
  * readout shows), reconstructs the readout input with a zero origin (the values
  * are already world-frame), and renders the honest banner from {@link cursorReadout}:
  * the CRS and up axis of the scan the point is on, real units, the frame-status
- * badge, and lat/lon only when the host supplies a conversion. Nothing here
- * resolves a CRS or converts a coordinate itself.
+ * badge, and lat/lon only when the host supplies a conversion.
  */
 
 import { buildCoordinateHud } from '../ui/coordinateHud';

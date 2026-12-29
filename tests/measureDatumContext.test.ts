@@ -164,9 +164,9 @@ function tile(name: string, min: Vec3, crs: object = UTM33): Tile {
 
 /**
  * The viewer, layer service, project frame, unit frames and measure controller
- * of the app over real point clouds. What needs a GPU or a page is a stub, so
- * layers are added, placed, classified and removed by the shipped code, in the
- * order `app/openScan.ts` and `main.ts` call it.
+ * of the app over real point clouds. What needs a GPU or a page is a stub.
+ * Layers are added, placed, classified and removed in the order
+ * `app/openScan.ts` and `main.ts` do it.
  */
 async function openScene() {
   const { Viewer: RealViewer } = await import('../src/render/Viewer');
@@ -298,7 +298,7 @@ describe('the measure origin is where scene zero lies in the frame the layers ar
     expect(scene.measure.sceneOrigin).toEqual(A_MIN);
   });
 
-  it('a profile chart and a volume base level on a placed scan read true elevations after the scan the frame sits on is removed', async () => {
+  it('a profile and a volume on a placed scan read true elevations after the scan the frame sits on is removed', async () => {
     const scene = await openScene();
     const b = tile('b.las', B_MIN);
     const aId = scene.open(tile('a.las', A_MIN));
@@ -346,7 +346,7 @@ describe('the measure origin is where scene zero lies in the frame the layers ar
     expect(scene.drawn(bId, 0)).toEqual([1000.25, 0.5, 0.25]);
     expect(scene.measure.sceneOrigin).toBeNull();
     expect(shown(scene)).toMatchObject({ elevations: [0.25, 12.75, 5.5], datumKnown: false, base: baseOf('0.25 m, local') });
-    // One scan left: the step the notice under a local chart names, and it gives true elevations.
+    // With one scan left, as the notice under a local chart advises, the elevations are true.
     scene.remove(aId);
     expect(scene.readAll(bId)).toEqual(b.file);
     expect(shown(scene)).toMatchObject({ elevations: elevationsOf(b), datumKnown: true });
@@ -399,7 +399,7 @@ describe('the measure origin is where scene zero lies in the frame the layers ar
 
 describe('the heights of work on a removed layer', () => {
   const NOT_OPEN = expect.stringMatching(/^not available: no up axis; owner layer not open/);
-  /** The chart keeps the heights of its own scan as local ones, and no origin of an open scan makes elevations of them. */
+  /** The chart keeps the heights of its own scan as local ones, and the origin of an open scan is not used to turn them into elevations. */
   const LOCAL = { headline: NOT_OPEN, elevations: [0.25, 12.75, 5.5], datumKnown: false, base: undefined };
 
   it.each([
@@ -457,7 +457,7 @@ describe('the heights of work on a removed layer', () => {
     }
   });
 
-  it('the rows are painted again when a scan that is not active is removed and the datum stays the same', async () => {
+  it('the rows are painted again when an inactive scan is removed and the datum stays the same', async () => {
     const scene = await openScene();
     const aId = scene.open(tile('a.las', A_MIN));
     scene.open(tile('b.las', B_MIN));

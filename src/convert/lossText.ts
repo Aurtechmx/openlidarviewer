@@ -23,7 +23,7 @@ const LABELS: Readonly<Record<string, string>> = {
   'extra-bytes.validity-unconfirmed': 'Missing-sample flags not confirmed',
   'intensity.omitted': 'Intensity not written',
   'intensity.measured.reduced': 'Measured intensity written as whole numbers 0 to 65535',
-  'intensity.measured.extra-bytes': 'Measured intensity kept in an extra bytes field',
+  'intensity.measured.extra-bytes': 'Intensity values kept in an extra bytes field',
   'intensity.missing-marker': 'Missing intensity written as 0 with no marker',
   'intensity.missing.extra-bytes': 'Missing intensity marked in an extra bytes field',
   'intensity.missing.overwritten': 'Stored intensity of samples marked missing replaced',

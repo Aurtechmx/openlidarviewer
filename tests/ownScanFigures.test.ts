@@ -75,7 +75,7 @@ describe('a scan beside another in another coordinate system', () => {
     expect(Math.max(...heightsOf(m))).toBeCloseTo(4.75, 2);
   });
 
-  it('keeps both when the other scan is opened after the line and the outline are drawn, and when the profile is resampled', () => {
+  it('keeps both when the other scan opens after they are drawn, and when the profile is resampled', () => {
     const { s, p, volume, profile } = pileAlone();
     const chart = profile.profileChart;
     s.open(survey());
@@ -382,7 +382,7 @@ describe('the reason work has no figure', () => {
     expect(row(s, line)).toContain(HIDDEN.profile);
   });
 
-  it('goes with the frames, and the figure is worked out from every scan it is on', () => {
+  it('goes once the scans share one frame, and the figure is worked out from every scan it is on', () => {
     const s = ownScanScene();
     // Both files start at one corner, so neither is drawn at another place once they share the frame.
     const a = s.open(gridScan('a.las', AT.utm33, UTM33)), b = s.open(gridScan('b.las', AT.utm33, UTM31, { slope: 0.5 }));
@@ -445,7 +445,7 @@ describe('the reason work has no figure', () => {
     expect(says(s)).toEqual([undefined, undefined]);
   });
 
-  it('leaves the figures that were read alone, and a volume withheld after an edit is counted when it is cut again', () => {
+  it('keeps the figures that were read, and a volume withheld after an edit is counted when it is cut again', () => {
     const s = ownScanScene();
     s.open(survey());
     const p = s.open(pile());
@@ -465,7 +465,7 @@ describe('the reason work has no figure', () => {
     expect(says(s)).toEqual([undefined, undefined, undefined]);
   });
 
-  it('goes with a list that brings the figure', () => {
+  it('goes when a loaded list brings the figure', () => {
     const s = ownScanScene();
     s.open(survey());
     const p = s.open(pile());
@@ -492,7 +492,7 @@ describe('the reason work has no figure', () => {
     expect(says(s)).toEqual([undefined]);
   });
 
-  it('goes with the corridor the profile had when it was edited while its scan was hidden', () => {
+  it('goes once its scan is shown, and a profile edited while it was hidden keeps its corridor', () => {
     const s = ownScanScene();
     s.open(survey());
     const p = s.open(pile());
@@ -710,7 +710,7 @@ describe('scenes with one frame', () => {
     expect(row(s, hidden)).not.toContain('No cut and fill');
   });
 
-  it('a chart withheld because an endpoint moved while the one open scan was hidden says so in the row alone', async () => {
+  it('a chart withheld because an endpoint moved on a hidden scan says so in the row alone', async () => {
     const s = ownScanScene();
     const a = s.open(gridScan('a.las', AT.utm33, UTM33));
     const m = s.draw(a, 'profile', GRID_LINE);
@@ -723,7 +723,7 @@ describe('scenes with one frame', () => {
     for (const format of ['csv', 'geojson', 'json'] as const) expect((await s.file(format)).text, format).not.toMatch(/withheld: an endpoint|chart_withheld|No chart/);
   });
 
-  it('a chart withheld because an endpoint moved stays so until the profile is resampled, and a list loaded from a file does not take the sentence over', () => {
+  it('a chart withheld because an endpoint moved stays so until a resample, and a loaded list drops the sentence', () => {
     const s = ownScanScene();
     const a = s.open(gridScan('a.las', AT.utm33, UTM33));
     const m = s.draw(a, 'profile', GRID_LINE);

@@ -117,7 +117,7 @@ test('the Clip panel stays on screen when a waiting session is refused on the sc
   await expect(page.locator('.olv-clip-panel')).toContainText('Clipping is off.');
 });
 
-test('a waiting session shows its clip box on the scan it was set on, and not on the other scan of the session', async ({ page }) => {
+test('a waiting session shows its clip box on the scan it was set on, and not on its other scan', async ({ page }) => {
   test.setTimeout(180_000);
   await gotoSettled(page, '/?test=1');
   const files = { 'other.las': await lasGrid(30, 500_020), 'first.las': await lasGrid(30) };

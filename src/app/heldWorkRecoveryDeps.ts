@@ -2,9 +2,8 @@
  * heldWorkRecoveryDeps.ts: binds held session work to the recovery journal
  * and to a streamed open, for the shell.
  *
- * Eager and small: it reports the page's held work, and the work on a preview,
- * as a session document and loads `heldWorkRestore.ts` only when a stored copy
- * is matched or restored, or a stream opens while work is held.
+ * Eager and small: `heldWorkRestore.ts` loads only when a stored copy is
+ * matched or restored, or a stream opens while work is held.
  */
 import { loadHeldWorkRestore } from '../lazyChunks';
 import { heldWorkToJson } from './heldWorkDoc';

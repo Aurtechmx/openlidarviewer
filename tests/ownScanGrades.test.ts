@@ -99,7 +99,7 @@ describe('the support grade in one shared frame', () => {
     expect(colours(s)).toEqual(['green']);
   });
 
-  it('stays while the own scan is hidden or locked, when an Undo puts the work back and when another scan closes', () => {
+  it('stays while its scan is hidden or locked, after an Undo and when another scan closes', () => {
     for (const shut of ['show', 'lock'] as const) {
       const s = ownScanScene();
       const a = s.open(tile());
@@ -127,11 +127,11 @@ describe('the support grade in one shared frame', () => {
   it('is after an Undo the grade the work would have in the list', () => {
     const s = ownScanScene();
     let a = s.open(tile());
-    // b.las goes on past the corner of a.las the distances start in.
+    // b.las extends past the corner of a.las where the distances start.
     const b = s.open(gridScan('b.las', [499_990, 4_499_990, 100], UTM33));
     s.draw(a, 'distance', [CORNER, MIDDLE]);
     const m = s.draw(a, 'distance', [CORNER, MIDDLE]);
-    /** Delete `m` and move its point, each with an Undo after `meanwhile`, and give the grade beside that of the distance left alone. */
+    /** Delete `m` and undo that, then move its first point and undo that, with `meanwhile` run before each Undo. Returns the colours of both distances. */
     const undone = (meanwhile: () => void = () => {}): unknown[] => {
       const removed = s.measure.removeMeasurement(m.id)!;
       meanwhile();
@@ -383,7 +383,7 @@ describe('the support grade of work that was graded while its scan was hidden', 
     expect(grades(s)).toEqual(drawn);
   });
 
-  it('comes alone: no chart and no volume is worked out, on the shown scan or on one that stays hidden', () => {
+  it('comes alone: no chart and no volume is worked out, on a shown or a hidden scan', () => {
     const s = ownScanScene();
     const a = s.open(tile());
     // The same ground surveyed again, in one frame with a.las.

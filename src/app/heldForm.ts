@@ -1,13 +1,12 @@
 /**
- * heldForm.ts: the work on a scan that leaves the scene, in the form it is held in.
+ * heldForm.ts: work on a scan that leaves the scene, in the form it is held in.
  *
  * Held work (`pendingSessionRestore.ts`) is work whose scan is not open. Each
  * item names the record of its scan and is local to the origin of that scan's
- * file, so it can be placed where it was once the file opens again. The work on
- * the preview of a large LAS or LAZ takes this form when the preview ends
- * (`previewWork.ts`), and the work on a loaded layer when that layer is removed
- * (`layerLeaves.ts`). Every move is a float64 shift, so the survey coordinates
- * stay.
+ * file, so it can go back to its place once the file opens again. Work on a
+ * preview is held when the preview ends (`previewWork.ts`), and work on a
+ * loaded layer when the layer is removed (`layerLeaves.ts`). Every move is a
+ * float64 shift, so survey coordinates stay.
  */
 import type { SavedView } from '../io/session';
 import { recordBase, shiftAnnotation, shiftMeasurement, shiftSavedView, type HeldSessionWork, type HeldView, type SessionLayerRecord } from '../io/sessionFrame';
@@ -40,11 +39,12 @@ const between = (from: Vec3, to: Vec3): Vec3 => [from[0] - to[0], from[1] - to[1
 export const savedForm = (v: StoredView): SavedView => ({ name: v.name, camera: v.pose, ...(v.state ?? {}), ...(v.importedFrom ? { importedFrom: v.importedFrom } : {}) });
 
 /**
- * `work` in the form it is held in, or null when there is none. Changes nothing.
+ * `work` in the form it is held in, or null when there is none. Changes
+ * nothing.
  *
- * `scans` holds each scan the work is on, by the id the work names it with.
- * Work that names no scan is on the one under `''`. A record is held with no
- * placement, since the work under it is local to the origin of its file.
+ * `scans` holds each scan by the id the work names it with, and under `''` the
+ * one of work that names none. A record is held with no placement, since its
+ * work is local to the origin of its file.
  */
 export function heldForm({ measurements, annotations, views }: LeavingWork, scans: ReadonlyMap<string, LeavingScan>): HeldSessionWork | null {
   if (measurements.length + annotations.length + views.length === 0) return null;
@@ -56,7 +56,7 @@ export function heldForm({ measurements, annotations, views }: LeavingWork, scan
   const placeOf = (x: Measurement | Annotation) => {
     const ids = [...new Set(ownerIdsOf(x))];
     const on = (ids.length > 0 ? ids : ['']).map((id) => scans.get(id)!);
-    // Work on several scans stays when one of them is drawn from another origin, so it is local to the origin of one that closed before.
+    // Work on several scans is not moved when one of them is drawn from another origin, so its coordinates are local to the origin of a scan that closed earlier.
     const { record, origin } = on.find((s) => s !== scans.get('')) ?? on[0]!;
     const owner: WorkOwnership = { layerId: use(record), frame: 'source-local' };
     return { d: between(origin, record.sourceOrigin), up: record.upAxis === 'y' ? 'y' as const : 'z' as const, owner, named: on.map((s) => use(s.record)) };
@@ -68,7 +68,7 @@ export function heldForm({ measurements, annotations, views }: LeavingWork, scan
       const axis = m.derivedUpAxis ?? up;
       return {
         ...shiftMeasurement(rest, d, axis),
-        // The axis its heights run along, so a record joined to work of another up axis is still moved along its own.
+        // The axis its heights run along, by which it is moved when joined to work of another up axis.
         ...(m.profileChart || m.volume ? { derivedUpAxis: axis } : {}),
         owner,
         ...(named.length > 1 ? { pickLayers: named } : {}),

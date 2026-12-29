@@ -400,7 +400,7 @@ export const scanReport: AnalysisModule = {
         cloud.intensity === undefined
           ? 'No'
           : (cloud.metadata?.intensityNormalisation?.rescaled
-            ? 'Yes (normalised to 0–65535 for display, not calibrated reflectance)'
+            ? `Yes (${cloud.metadata.intensityNormalisation.scans.length > 0 ? 'normalised to 0–65535' : 'normalised, scaled or shifted'} for display, not calibrated reflectance)`
             : 'Yes') + maskedNote(cloud, ATTR_INTENSITY_INVALID),
       ),
     );

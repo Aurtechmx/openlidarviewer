@@ -319,9 +319,9 @@ const FAR_OUT = 2 ** (Math.floor(Math.log2(PRECISION_GRADE_THRESHOLDS_M.fine)) +
  * The origin of an axis whose lowest coordinate is exactly zero, or undefined
  * to keep zero. Rows 0 0 0 beside points at projected coordinates make zero the
  * lowest, and about it Float32 holds those points with a coarse step. When most
- * points lie {@link FAR_OUT} or further, the rows 0 0 0 left aside, the origin is
- * the lowest of them, floored: the same wherever the rows stand and however many
- * there are. It is rounded to a Float32, so a zero is held as exactly zero.
+ * points, not counting those rows, lie at {@link FAR_OUT} or more, the origin is
+ * the lowest of them, floored. The place and number of the rows do not change it.
+ * It is rounded to a Float32, so a zero is held as exactly zero.
  * `lasDataOrigin.ts` has the same limit for a header minimum of zero.
  */
 function originPastZero(coords: Float64Array, axis: number): number | undefined {

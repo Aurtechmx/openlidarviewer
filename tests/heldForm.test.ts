@@ -1,9 +1,8 @@
 /**
  * heldForm.test.ts: the form in which work is held for a scan that is not open,
- * and the scene origin of a layer that closed. What these tests would catch: an
- * item, a height or a clip box that is not at its survey position once its
- * record and the origin of its file place it again, and an item on several
- * scans that is read through the wrong one.
+ * and the scene origin of a layer that closed. The record and the origin of its
+ * file put an item, a height and a clip box back at the survey position. An item
+ * on several scans is read through the one its form is local to.
  */
 import { describe, expect, it } from 'vitest';
 import { createDrawnLayers } from '../src/app/drawnLayers';

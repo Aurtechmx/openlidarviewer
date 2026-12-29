@@ -3,8 +3,7 @@
  * 180° meridian. One ring in longitude and latitude cannot outline it, in any
  * coordinate system of the source, so no file is written and the message says
  * how to get one for each side: the clip box, an export of the points in it and
- * the scan area of that file. The test does these steps with the real clip,
- * converter, reader and CRS service.
+ * the scan area of that file.
  */
 import { describe, expect, it } from 'vitest';
 import { exportScanFootprintKml, type KmlActionDeps } from '../src/app/kmlActions';

@@ -817,8 +817,9 @@ export class CrsService {
      */
     readonly target?: { readonly name: string } & NonNullable<Parameters<typeof datasetIdentity>[0]>;
     /**
-     * The target is streamed. Beside the active loaded scan its CRS places no
-     * loaded scan, so the listeners are told and the revision stays.
+     * True when the target is a stream. With a loaded scan active, the CRS of the
+     * stream places no loaded scan, so the listeners are told and the revision
+     * stays.
      */
     readonly streamed?: boolean;
   }): ResolvedCrs | null {
@@ -1101,10 +1102,9 @@ export class CrsService {
   }
 
   /**
-   * Tell the listeners again, with the current CRS and the revision as they
-   * are: a large file streamed beside the loaded scans opened, closed or got
-   * another CRS. What is shown about it is read again, and nothing computed
-   * under the current CRS goes out of date.
+   * Tell the listeners again, with the CRS and the revision unchanged, when a
+   * large file streamed beside the loaded scans opens, closes or gets another
+   * CRS. Nothing computed under the current CRS goes out of date.
    */
   announce(): void {
     for (const fn of this._listeners) {

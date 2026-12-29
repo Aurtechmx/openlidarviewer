@@ -1,16 +1,14 @@
 /**
  * openCardFollowsScan.test.ts: the card of a new note is open while the scan
  * its point was picked on is read again at another density, or while its file
- * opens again. What these tests would catch:
+ * opens again.
  *
- *  - A card whose Save is refused, because the copy took the place of the layer
- *    it was picked on.
- *  - A card that closes, and its text with it, because the file of its scan
- *    opened again.
- *  - A note, or the camera view saved with it, at another survey place when the
- *    scan that takes the place is drawn from another origin.
- *  - A card on another scan that is closed or moved with that scan.
- *  - A card whose text is lost with nothing said.
+ *  - The card stays open with its text, and Save places the note on the scan
+ *    that is open.
+ *  - The note, and the camera view saved with it, keep their survey position
+ *    when that scan is drawn from another origin.
+ *  - A card on another scan stays as it is.
+ *  - A message is shown when the text of a card is lost.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -138,7 +136,7 @@ async function streamed(where: string): Promise<WorkScene> {
 }
 
 describe('the card of a new note when the file of its scan opens again', () => {
-  it.each(AGAIN)('%s, the open ends with %s: the card stays open and Save makes the note on the scan that is open', async (where, end) => {
+  it.each(AGAIN)('%s, the open ends with %s: the card stays open and Save places the note on the open scan', async (where, end) => {
     const s = await streamed(where);
     await s.a.open(() => { s.card('stream', ON_BIG, 'Typed'); return ENDS[end](); });
     expect([s.cardOpen(), s.annotate.hasUnsavedEdit, s.work()]).toEqual([true, true, {}]);
@@ -239,7 +237,7 @@ describe('the card of an annotation that the replace question named', () => {
   const NEXT = { 'another file': [SECOND, 'second.las'], 'the same file': [BYTES, NAME] } as const;
   const WAYS = ['beside another layer', 'alone'].flatMap((where) => (Object.keys(NEXT) as (keyof typeof NEXT)[]).flatMap((next) => (Object.keys(ENDS) as End[]).map((end) => [next, where, end] as const)));
 
-  it.each(WAYS)('is filled in while %s opens %s, which ends with %s: the user is told that it was not saved', async (next, where, end) => {
+  it.each(WAYS)('is filled in while %s opens %s, which ends with %s: a message says it was not saved', async (next, where, end) => {
     const s = await streamed(where);
     const id = s.note('stream', ON_BIG, 'Named'), [bytes, file] = NEXT[next];
     await s.a.open(() => { edit(s, id); return ENDS[end](); }, bytes, file);
@@ -247,7 +245,7 @@ describe('the card of an annotation that the replace question named', () => {
     expect(s.said().at(-1)).toContain(CARD_LOST);
   });
 
-  it.each(['copc', 'ept', 'tileset'] as const)('is filled in while a %s opens in its place: the user is told that it was not saved', async (kind) => {
+  it.each(['copc', 'ept', 'tileset'] as const)('is filled in while a %s opens in its place: a message says it was not saved', async (kind) => {
     const s = await workScene([OTHER]);
     const id = s.note(OTHER.id, ON_OTHER, 'Named'), open = streamedOpens(s)[kind];
     const viewer = s.a.viewer as unknown as { attachStreamingCloud(...x: unknown[]): Promise<unknown> };

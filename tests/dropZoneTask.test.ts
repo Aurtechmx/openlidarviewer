@@ -1,9 +1,8 @@
 /**
- * dropZoneTask.test.ts: an export, a report or the check of a source file takes
- * the load toast while another file is being opened. When it is done, or its
- * message has been read, the toast shows the open again at the stage it has
- * reached, with its file line and a Cancel that stops it. An open that has
- * ended does not come back.
+ * dropZoneTask.test.ts: an export, a report or a source file check takes the
+ * load toast while another file opens. When it is done, or its message has been
+ * read, the toast shows the open again at its current stage, with its file line
+ * and a Cancel that stops it. An open that has ended does not come back.
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -180,7 +179,7 @@ describe('while the index of a large file is built', () => {
     expect(t.stop.signal.aborted).toBe(true);
   });
 
-  it('a message stands while the check of a source file goes on, and the index then has its own Cancel', async () => {
+  it('a message stands during the check of a source file, and the index then has its own Cancel', async () => {
     const t = indexing();
     const key = {};
     const file = new File(['abcd'], 'metres.las');
@@ -386,7 +385,7 @@ describe('the open of a large file', () => {
 
 describe('main.ts', () => {
   const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
-  it('hands the toast of a task to the exports, the report, the package, the picture of the view and the source check', () => {
+  it('hands the toast of a task to the exports, the report, the package, the view picture and the source check', () => {
     for (const use of [
       'download: downloadFileBytes, progress: dropZone.task }',
       'getProgress: () => dropZone.task,',

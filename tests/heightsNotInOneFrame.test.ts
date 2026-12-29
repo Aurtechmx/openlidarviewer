@@ -5,11 +5,11 @@
  * are placed beside each other in x and y, and each keeps its own height
  * origin. a.las starts at 100 m and b.las at 250 m, so a return at the foot of
  * each is drawn at one height while the files put them 150 m apart. Lengths and
- * areas on the map hold. A height, a slope, a profile, a box, a volume and an
- * angle do not, and say so with the reason the CSV and the GeoJSON give.
+ * areas on the map hold. Every figure that reads a height is withheld, with the
+ * reason the CSV and the GeoJSON give.
  *
- * Two datums are apart by an unknown amount also when both tiles start in the
- * same whole metre, so the names of the datums decide there.
+ * Two datums are an unknown amount apart, so tiles that name two are treated
+ * the same way when both start in one whole metre.
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/ui/ResultFocus', () => ({ openResultFocus: () => {} }));

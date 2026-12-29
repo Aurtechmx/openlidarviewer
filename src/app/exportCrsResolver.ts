@@ -111,11 +111,10 @@ export interface StreamingCrsSource extends DatasetIdentityFacts {
 }
 
 /**
- * The frame a picked point reads in: the origin the scan it is on is drawn
- * from, and the resolved CRS and up axis of that scan, a loaded layer or the
- * open stream. `crs.current()` is the frame of one scan only, so it is not read
- * here. A CRS is resolved once and kept until the service reports a change,
- * since each resolution reads the stored systems and a hover asks every frame.
+ * The frame a picked point reads in: the draw origin, resolved CRS and up axis
+ * of the scan it is on. `crs.current()` describes one scan only, so it is not
+ * read here. Each CRS is kept until the service reports a change, since a hover
+ * asks every frame.
  */
 export function makePickFrames(
   viewer: Pick<Viewer, 'getCloud' | 'layerProjectOffset' | 'streamingCloud'>,
@@ -147,9 +146,9 @@ export function makePickFrames(
 }
 
 /**
- * Where a streaming cloud's CRS came from. A tile store carries no projection of
- * its own: whatever it reports was read from the source file's LAS VLRs during
- * the out-of-core build, so it is recorded as that, not as a manifest CRS.
+ * Where a streaming cloud's CRS came from. A tile store reports what the LAS
+ * VLRs of its source file stated when it was built, so its CRS is recorded as
+ * theirs.
  */
 export function crsSourceForKind(kind: StreamingSourceKind): CrsSource {
   switch (kind) {
@@ -165,9 +164,9 @@ export function crsSourceForKind(kind: StreamingSourceKind): CrsSource {
 }
 
 /**
- * The open stream's own resolved CRS: its header CRS, or the override stored for
- * it. Never the service's current one, which is the active loaded scan's while
- * one is open. A stream declaring no CRS and carrying no override is unknown.
+ * The open stream's own resolved CRS: the override stored for it, else its
+ * header CRS, else unknown. The service's current CRS is the active loaded
+ * scan's while one is open.
  */
 export function streamCrsOf(crs: Pick<CrsService, 'resolveFor'>, s: StreamingCrsSource): ResolvedCrs {
   return crs.resolveFor({
@@ -180,11 +179,9 @@ export function streamCrsOf(crs: Pick<CrsService, 'resolveFor'>, s: StreamingCrs
 export type StreamCrsReads = Pick<CrsService, 'current' | 'context' | 'subscribe'>;
 
 /**
- * The CRS service as a reader about the open stream sees it: the stream's own
- * CRS while `beside` gives one that is open beside a loaded scan, else the
- * service's, which is the stream's when it is the whole scene. The stream's CRS
- * is kept until the service notifies, so a reader may ask on every tick. Make
- * it before the subscribers that read it, since they are told in that order.
+ * The CRS service for a reader about the open stream: the stream's own CRS
+ * while `beside` gives a stream open beside a loaded scan, else the service's.
+ * Make it before the subscribers that read it, since they are told in order.
  */
 export function streamCrsReads(crs: StreamCrsReads & Pick<CrsService, 'resolveFor' | 'contextOf'>, beside: () => StreamingCrsSource | null): StreamCrsReads {
   let kept: { readonly of: StreamingCrsSource; readonly crs: ResolvedCrs; readonly context: ReturnType<CrsService['contextOf']> } | null = null;

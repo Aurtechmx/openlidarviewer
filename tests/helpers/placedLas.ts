@@ -35,7 +35,7 @@ export function placedLas(points: readonly Place3[], record: LasRecord, step = 0
   for (let k = 0; k < 3; k++) {
     const scale = k < 2 ? step : 0.001;
     const at = points.map((p) => p[k]!);
-    const [low, high] = [at.reduce((a, b) => Math.min(a, b)), at.reduce((a, b) => Math.max(a, b))];
+    const [low, high] = [at.reduce((a, b) => Math.min(a, b), Infinity), at.reduce((a, b) => Math.max(a, b), -Infinity)];
     const offset = Math.floor(low);
     view.setFloat64(131 + k * 8, scale, true);
     view.setFloat64(155 + k * 8, offset, true);

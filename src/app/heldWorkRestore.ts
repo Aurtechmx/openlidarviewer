@@ -214,10 +214,10 @@ function listLacks(list: readonly StoredView[], view: PlacedView): boolean {
 const sizeOf = (work: HeldSessionWork): number => work.measurements.length + work.annotations.length + (work.views?.length ?? 0);
 
 /**
- * The open scans this held work could be placed on: static layer ids, and
- * the stream. An item the scene has already, or a view the list has already,
- * is not placed again. `rest` is what a session of the page does not hold from
- * the scene.
+ * The open scans this held work could be placed on: static layer ids, and the
+ * stream. What the scene or the view list already has is not placed again.
+ * `rest` is the held work that a session saved from the scene would not
+ * contain.
  */
 async function targetsOf(held: HeldSessionWork, deps: SessionIoDeps): Promise<{ readonly targets: ReadonlySet<string | typeof STREAM>; readonly rest: HeldSessionWork }> {
   await deps.viewerReady;
@@ -286,7 +286,7 @@ export async function restoreStoredHeldWork(json: string, deps: SessionIoDeps): 
     deps.showToast('No session work was placed on the open scan. It stays saved in this browser.');
     return { placed, rest: json };
   }
-  // What was placed is on the page, so it does not stay in the held work of the page either.
+  // What was placed is on the page, so it leaves the page's held work too.
   const mine = heldSessionWork();
   const waits = mine && (await targetsOf(mine, deps)).rest;
   if (waits && heldSessionWork() === mine) holdSessionWork(waits);

@@ -1,9 +1,8 @@
 /**
  * contourSourceCrsInspector.test.ts: the contours in the source CRS of a scan
  * whose coordinate system is set in the Inspector. The name of such a system
- * carries no code, so the crs member, the name of the file and the README line
- * take the code the system has. The scans are read from LAS bytes, resolved by
- * the CRS service and exported by the Analyse panel.
+ * carries no code, so the crs member, the file name and the README line take
+ * the code the system has.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContourExportPermit } from '../src/export/contourExportPermit';

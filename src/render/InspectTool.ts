@@ -393,9 +393,8 @@ export class InspectTool {
     this._coordContext = ctx;
     if (!this._selected) return;
     if (changed) {
-      // Another CRS, or another layer made active, asks for a new pick. A point
-      // read in this frame was rounded for the old one, and relabelling it would
-      // show wrong values.
+      // Another CRS or another active layer needs a new pick. The held point was
+      // rounded for the old frame, so relabelling it would show wrong values.
       this._dropPoint();
       return;
     }

@@ -40,7 +40,7 @@ export interface LayerWorkMoveDeps {
   readonly identity: Parameters<typeof openLayerRecord>[1];
   readonly views: readonly StoredView[];
   readonly showToast: (message: string) => void;
-  /** In a hand-over: the record id that work made on the replacement names until then. That scan is open and stays. */
+  /** In a hand-over: the record id named by work made on the replacement before it. That scan stays open. */
   readonly copy?: string;
 }
 
@@ -132,7 +132,7 @@ export function moveLayerWork(moved: readonly MovedLayer[], deps: LayerWorkMoveD
   };
   measure.putVertexBack(displaced);
 
-  // Notes that move close the open card, on whichever scan it is. The card of a new note goes on with a scan that is read or opened again.
+  // Moving notes closes the open card on any scan. The card of a new note goes on with a scan that is read or opened again.
   const notes = annotate.getAnnotations().some((a) => isOn(a) || noteLayer(a) !== undefined);
   const goesOn = cardGoesOn(deps, (was) => { const m = by.get(was); return m?.again || deps.copy !== undefined ? m : undefined; });
   if (!goesOn) annotate.settleCard((id) => notes || (id === null ? sole !== undefined && by.has(sole) : by.has(id)));
@@ -148,10 +148,11 @@ export function moveLayerWork(moved: readonly MovedLayer[], deps: LayerWorkMoveD
   /** Where the points of a shape that is cleared were; empty while it goes on. */
   let cleared = '';
   /**
-   * The shape being drawn where its scans are drawn: the same record when they
-   * stay, null when they moved apart or one is not open. With `undo`, the shape
-   * an Undo opens again: each point goes with its own scan, or stays when that
-   * is not open, and it is null when one point is on scans that moved apart.
+   * The shape being drawn, moved to where its scans are drawn. The same record
+   * when they did not move; null when they moved apart or one is not open. With
+   * `undo`, it is the shape an Undo opens again: a point stays when its scan is
+   * not open, and the result is null only when one point is on scans that moved
+   * apart.
    */
   const placed = (open: OpenShape, undo: boolean): OpenShape | null => {
     const scans = scansByPoint(open);
@@ -167,7 +168,7 @@ export function moveLayerWork(moved: readonly MovedLayer[], deps: LayerWorkMoveD
     return rename({ ...owned(open, id), points: open.points.map((p, i) => plus(p, shifts[i]![0] ?? NOT_MOVED)) });
   };
   measure.layersMoved(changed ? measurements : null, displaced, placed);
-  // One message at a time is on screen, so what is said of the shape and of the work that stays is one.
+  // Only one message is on screen at a time, so it covers both the shape and the work that stays.
   const said = cleared ? [`The shape being drawn had points ${cleared}, so it was cleared. Draw it again.`] : [];
   annotate.moveAnnotations((a) => {
     const id = noteLayer(a) ?? layerOf(ownerIdsOf(a));

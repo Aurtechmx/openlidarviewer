@@ -678,8 +678,8 @@ export async function exportProfileSectionImagePng(
  */
 /**
  * The status of a section with no returns. `unread` is why the scans the
- * profile was drawn on were not read, or null when they were. For a profile
- * that names none, scans left out are the cause when there are any.
+ * profile was drawn on were not read, or null when they were. It is absent for
+ * a profile that names no scan: scans left out, if any, are then the cause.
  */
 export function emptySectionStatus(leftOut: number | undefined, unread?: WorkRefusal | null): string {
   switch (unread) {

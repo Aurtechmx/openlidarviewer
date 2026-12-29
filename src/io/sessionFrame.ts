@@ -654,13 +654,13 @@ const sameSampledFile = (a: SessionLayerRecord, b: SessionLayerRecord): boolean 
 export const sameOrigin = (a: Vec3, b: Vec3): boolean => [0, 1, 2].every((k) => Math.abs(a[k]! - b[k]!) <= 1e-6);
 
 /**
- * Whether a record states the origin 0 for the file of a layer on each axis
- * where the two origins differ. A session of version 0.7.2 or earlier states it
- * for a point list with rows 0 0 0, which the reader draws from its other points
- * (`sanitizeCloud.ts`). The sampled content has to be the same. A record can
- * state none, as in version 0.7.0: then `key`, the one of the layer, has to be
- * the key of the record once it is written about 0, where the extents are Float32
- * coordinates.
+ * Whether the origin in a record differs from the origin of a layer only on axes
+ * where the record states 0. A session of version 0.7.2 or earlier states 0 for a
+ * point list with rows 0 0 0; the reader takes the origin from the other points
+ * (`sanitizeCloud.ts`). The sampled content has to be the same. A record without
+ * sampled content, as in version 0.7.0, is compared by key: `key`, the layer's,
+ * is written about 0, where the extents are Float32 coordinates, and has to equal
+ * the key of the record.
  */
 export function recordedAtZero(rec: SessionLayerSource, l: { readonly contentFingerprint?: string; readonly sourceOrigin: Vec3 | null }, key: string): boolean {
   const [from, at] = [l.sourceOrigin, rec.sourceOrigin];
@@ -672,7 +672,7 @@ export function recordedAtZero(rec: SessionLayerSource, l: { readonly contentFin
   return parts.join('\0') === rec.sourceFingerprint;
 }
 
-/** Whether a record has the key of a layer, or without a sampled content that key about 0 ({@link recordedAtZero}). */
+/** Whether a record has the key of a layer or, when it states no sampled content, that key written about 0 ({@link recordedAtZero}). */
 export const sameKey = (rec: SessionLayerSource, l: Parameters<typeof recordedAtZero>[1], key: string): boolean =>
   key === rec.sourceFingerprint || (!rec.contentFingerprint && recordedAtZero(rec, l, key));
 

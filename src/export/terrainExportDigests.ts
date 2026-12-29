@@ -28,7 +28,9 @@ export async function terrainExportDigests(host: TerrainDigestHost, result: obje
   const id = host.getActiveScanId?.() ?? null;
   const cloud = id ? host.getFeatureCloud?.(id) ?? null : null;
   const credits = analysisCredits(result, cloud);
-  return exportDigests(await analysisSourceDigest(result, cloud, abort.signal), host.getMapContext?.()?.crs ?? null, undefined, credits);
+  // Read before the hash is awaited: another scan or CRS can be active after it.
+  const crs = host.getMapContext?.()?.crs ?? null;
+  return exportDigests(await analysisSourceDigest(result, cloud, abort.signal), crs, undefined, credits);
 }
 
 /** Give `copy`, made from the terrain result `from`, the inputs recorded on `from`, so its exports name the same source files. */

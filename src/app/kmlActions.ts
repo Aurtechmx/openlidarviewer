@@ -188,10 +188,8 @@ export function georefKnown(resolved: ResolvedCrs | null): {
 }
 
 /**
- * The scan's bounding rectangle in lon/lat for the site file. The error with the
- * reason when it has no place there: the frame is not Z-up, it covers no area, a
- * corner leaves the projection, or it crosses 180 degrees. Null when the extent
- * is unknown.
+ * The scan's bounding rectangle in lon/lat for the site file. An error with the
+ * reason when it cannot be placed there, null when the extent is unknown.
  */
 function siteOutlineFor(deps: KmlActionDeps, toLonLat: LocalToLonLatSourceZ): KmlSiteOutline | ScanFootprintError | null {
   const reading = deps.scanExtent();
@@ -237,11 +235,9 @@ export interface ViewElsewhere {
 const isPlaced = (v: KmlViewpoint | ViewElsewhere): v is KmlViewpoint => 'position' in v;
 
 /**
- * The saved views for the site file, each with its camera where its scan is
- * drawn. The file is placed by the open static layer, or by the streamed scan
- * when no layer is open. A view made on another scan is given as that scan, also
- * when it is streamed beside the layer from an origin of its own. A view that
- * records no scan keeps its camera.
+ * The saved views for the site file, which is placed by the open static layer,
+ * else by the streamed scan. A view made on another scan is given as that scan.
+ * A view that records no scan keeps its camera.
  */
 export function siteViewpoints(views: readonly StoredView[], viewer: OpenScans, identity: Parameters<typeof viewCamera>[2]): (KmlViewpoint | ViewElsewhere)[] {
   const layers = viewer.clouds();
@@ -271,10 +267,10 @@ const ONE_SCAN = 'Site KML needs one open scan.';
 
 /**
  * Why the site file would have nothing placed in it, or null when it has
- * content. Content is what the file places: a measurement or an annotation the
- * active scan owns, a saved view made on it, or the scan outline. Withheld work
- * only adds a note that it was withheld, so it does not count. Nor does an
- * `outline` with no place; its reason is given when there is nothing else.
+ * content: a measurement or an annotation the active scan owns, a saved view
+ * made on it, or an outline that can be placed. Withheld work only adds a note,
+ * so it does not count. The reason an `outline` has no place is given when
+ * there is nothing else.
  */
 function siteContentRefusal(deps: KmlActionDeps, outline: ReturnType<typeof siteOutlineFor> = null): string | null {
   const noPlace = outline instanceof ScanFootprintError ? outline.message : null;
@@ -315,12 +311,11 @@ export function siteKmlStatus(deps: KmlActionDeps): KmlActionStatus {
   // comes first: the mapper would read a height as a northing.
   const axisRefusal = lonLatUpAxisRefusal(deps.upAxis());
   if (axisRefusal) return { ready: false, reason: axisRefusal };
-  // The mapper's own refusal: an unsupported CRS, or a datum (NAD27 and the
-  // others it will not treat as WGS 84) that needs a transformation OLV does
-  // not apply yet.
+  // The mapper's own refusal: an unsupported CRS, or a datum such as NAD27 that
+  // needs a transformation OLV does not apply.
   const mapper = resolveLocalToLonLat(resolved, geo.origin, deps.scanExtent()?.extent);
   if (!mapper.ok) return { ready: false, reason: mapper.reason };
-  // An extent counted as content above; whether it has a place takes the mapper.
+  // The extent counted as content above, but only the mapper can tell whether it can be placed.
   const unplaced = siteContentRefusal(deps, siteOutlineFor(deps, mapper.map));
   return { ready: unplaced === null, reason: unplaced ?? '' };
 }
@@ -348,8 +343,8 @@ export async function exportSiteKml(deps: KmlActionDeps): Promise<void> {
     deps.setError(axisRefusal);
     return;
   }
-  // The outline is placed through the same mapper as every feature. The extent
-  // is in the file's own frame, so it takes the unshifted one.
+  // The outline takes the unshifted mapper: the extent is in the file's own
+  // frame.
   const outline = siteOutlineFor(deps, mapper.map);
   // The scan count and the content are re-checked for the same reason: a scan
   // opened, or work moved off this scan, after the button enabled.

@@ -278,7 +278,7 @@ describe('the writers of a scan whose coordinates are no degrees and whose recor
     return Array.from({ length: view.getUint16(281 + 6, true) }, (_, k) => [view.getUint16(289 + k * 8, true), view.getUint16(295 + k * 8, true)]);
   };
 
-  it('keeps the unit, the height unit and the vertical CRS in LAS 1.2 under the code for a user-defined system', () => {
+  it('keeps the unit, the height unit and the vertical CRS in LAS 1.2 under the user-defined code', () => {
     const feet = read([[1024, 1], [2048, 4269], [3076, 9003], [4096, 6360], [4099, 9003]]);
     const { file, report } = convert(feet, 'las');
     expect(keysOf(file!.bytes)).toEqual([[1024, 32767], [3076, 9003], [4096, 6360], [4099, 9003]]);
@@ -340,7 +340,7 @@ describe('the writers of a scan whose coordinates are no degrees and whose recor
     const BASE = 'EPSG:4269, the geographic CRS the source gives as the base of its projection, is replaced by';
     for (const [more, message] of [
       [{ crsMode: 'assign', targetEpsg: 26911 }, `${BASE} NAD83 / UTM zone 11N without moving points.`],
-      [{ crsMode: 'reproject', sourceEpsg: 26911, targetEpsg: 4326 }, `${BASE} the source code given, NAD83 / UTM zone 11N.`],
+      [{ crsMode: 'reproject', sourceEpsg: 26911, targetEpsg: 4326 }, `${BASE} the source EPSG code given, NAD83 / UTM zone 11N.`],
     ] as const) {
       const { report } = convert(crs, 'las', { ...more, lossPolicy: {} });
       expect(report.ok, JSON.stringify(report.log)).toBe(true);

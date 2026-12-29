@@ -3,10 +3,9 @@
  * placed against it (an image layer, a flight path).
  *
  * A loaded scan gives its own resolved CRS, source origin and placement
- * offset, also beside a streamed one. A streamed scan (COPC, EPT, an indexed
- * LAS or LAZ, 3D Tiles) is the active scan when it is open alone, so its CRS is
- * the CRS service's current one; its points are drawn relative to the render
- * origin, with no placement offset.
+ * offset, also beside a streamed one. A streamed scan is active only when it is
+ * open alone: its CRS is the CRS service's current one, and its points are
+ * relative to the render origin, with no placement offset.
  */
 import type { Viewer } from '../render/Viewer';
 import { resolveLayerCrs, type CrsService } from '../geo/CrsService';

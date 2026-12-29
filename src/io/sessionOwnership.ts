@@ -354,8 +354,8 @@ function streamedRecordMatch(rec: SessionLayerSource, live: readonly LiveLayerEv
  * restated at the sample's file origin, and the work local to that record moved
  * by the difference, so its survey coordinates stay. The same is done with a
  * record at zero of an open layer ({@link recordedAtZero}). When another record
- * of the file maps to that layer too, both are stated in the frame of that
- * record: the work of both is then read through one layer id.
+ * of the file, not a preview, maps to the same layer, both are stated in the frame
+ * of that other record, so the work of both is read through one layer id.
  */
 export function alignStreamRecords(session: InspectionSession, mapping: SessionLayerMapping, live: readonly LiveLayerEvidence[]): InspectionSession {
   const moves = new Map<string, { readonly source: Vec3; readonly project: Vec3; readonly record: SessionLayerRecord }>();

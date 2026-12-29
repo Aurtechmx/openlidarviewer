@@ -56,13 +56,11 @@ export function linearUnitGeoKeyCode(unit: CrsLinearUnit): number | null {
 
 /**
  * Whether LAS 1.2 can record the unit and the heights of a source that gives no
- * EPSG code. Such a record names no system: a reader takes x and y for lengths
+ * EPSG code. Such a record names no system, so a reader takes x and y for lengths
  * on the ground and z for heights. That holds for a projected grid in ground
- * lengths, and for a source that states its heights only. Degrees, a geocentric
- * system, a Mercator grid off true scale at the scan, a system whose type is
- * not known and a vertical axis that points down are not measured here, and
- * their copy would be, so they get no record. A local frame is no coordinate
- * system.
+ * lengths and for a source that states only its heights. No record is written for
+ * degrees, a geocentric system, a Mercator grid off true scale at the scan, a
+ * system of unknown type, a vertical axis that points down or a local frame.
  */
 export function unitsHoldWithoutCode(
   sourceCrs: LasOutputUnitsInput['sourceCrs'],

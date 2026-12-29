@@ -2,8 +2,8 @@
  * placeCheck.test.ts: whether the points can be where a code puts them is
  * judged by at most 4,096 of them. An organised scan repeats its rows in every
  * column, and rows without a return are 0 0 0, so a sample at an even step can
- * read one row only. The refusal of a reprojection gives the reason that most
- * of the points outside have.
+ * read one row only. When a reprojection is refused, the reason given is the
+ * one that holds for most of the points outside the zone.
  */
 import { describe, expect, it } from 'vitest';
 import { convertCloud } from '../src/convert/convertCloud';
@@ -39,13 +39,13 @@ const placesOf = async (bytes: Uint8Array): Promise<[number, number, number][]> 
   return Array.from({ length: copy.pointCount }, (_, i) => { const p: [number, number, number] = [0, 0, 0]; copy.worldXYZ(i, p); return p; });
 };
 
-/** Columns, rows, and the rows that hold the other kind of point: the ones an even step of the sample reads. */
+/** Columns, rows, and the rows filled with the other kind of point. A sample taken at an even step reads only from these rows. */
 const LAYOUTS: readonly (readonly [number, number, readonly number[]])[] = [
   [4096, 8, [0]], [4096, 16, [0, 1, 2, 3]], [8192, 10, [0, 1]], [2048, 16, [0, 8]],
 ];
 
 describe('an organised scan with some rows of 0 0 0', () => {
-  it.each(LAYOUTS)('%i columns of %i rows: the rows %j without a return do not stop a scan that is in its zone', async (columns, rows, empty) => {
+  it.each(LAYOUTS)('%i columns of %i rows: the rows %j without a return do not stop a scan in its zone', async (columns, rows, empty) => {
     const points = organised(columns, rows, (row, column) => (empty.includes(row) ? NO_RETURN : inZone(row, column)));
     const { file, report } = moveTo(await open(points, UTM), 4326);
     expect(refusalOf(report)).toBeNull();
@@ -56,7 +56,7 @@ describe('an organised scan with some rows of 0 0 0', () => {
     expect(places[first]![1]).toBeCloseTo(40.5, 4);
   });
 
-  it.each(LAYOUTS)('%i columns of %i rows: the rows %j that fit the zone do not let a scan through that is not in it', async (columns, rows, fitting) => {
+  it.each(LAYOUTS)('%i columns of %i rows: the rows %j that fit the zone do not let a scan outside it through', async (columns, rows, fitting) => {
     for (const other of [() => NO_RETURN, inFeet]) {
       const { file, report } = moveTo(await open(organised(columns, rows, (row, column) => (fitting.includes(row) ? inZone(row, column) : other(row, column))), UTM), 4326);
       expect(file).toBeNull();
@@ -66,7 +66,7 @@ describe('an organised scan with some rows of 0 0 0', () => {
 
   it.each(LAYOUTS)('%i columns of %i rows: the rows %j of zeros do not make metres longitude and latitude', async (columns, rows, empty) => {
     const metres = await open(organised(columns, rows, (row, column) => (empty.includes(row) ? NO_RETURN : inZone(row, column))), CODE_IN_THE_WRONG_KEY);
-    // The code is the base of a projection the record does not name: the copy does not give it to the coordinates.
+    // The code is only the base of a projection that the record does not name, so the copy states no code for the coordinates.
     const kept = convertCloud(metres, { format: 'las', crsMode: 'keep', allowSpectralLoss: true }).file!;
     expect(geoKeysOf(kept.bytes)).toEqual([[1024, 32767], [4099, 9001]]);
     // As the code of the coordinates it is refused.
@@ -119,7 +119,7 @@ describe('the points a check reads', () => {
 describe('the reason of the refusal', () => {
   const reasonOf = async (points: readonly Place3[]): Promise<string | null> => refusalOf(moveTo(await open(points, UTM), 4326).report);
   const row = (n: number, x: number, y: number): Place3[] => Array.from({ length: n }, (_, i): Place3 => [x + i, y, 10]);
-  const REST = "so these coordinates don't match the declared UTM zone. Set the coordinate system the points are in, in the Inspector, and reproject in the Export tab.";
+  const REST = "so these coordinates don't match the declared UTM zone. Use the Inspector to set the coordinate system the points are in, and reproject in the Export tab.";
   const EASTING = `Reproject refused: Easting 2000000 is outside the UTM grid range (-500000 to 1500000 m), ${REST}`;
   const NORTHING = `Reproject refused: Northing 12000000 is outside the UTM grid range (-1000000 to 11000000 m), ${REST}`;
   it('is the one most points outside have, wherever a stray row stands', async () => {

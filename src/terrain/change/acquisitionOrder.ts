@@ -20,9 +20,8 @@
  * writers leave in the field when no time was logged. When every remaining
  * time lies within one week of 0, the file most likely holds GPS week time
  * under the standard flag, and the order is not checked. Nor is it when the
- * times give a date before the GPS epoch or in the future: they are held in
- * another unit (milliseconds, microseconds), count from another start (GPS
- * seconds without the 1e9 offset, Unix time) or are not times.
+ * times give a date before the GPS epoch or in the future: they are in another
+ * unit, count from another start (as Unix time does) or are not times.
  *
  * Bounds. The dates stated are the UTC calendar days of the 0.1 % and 99.9 %
  * quantiles of the point times, not the minimum and maximum: one stray

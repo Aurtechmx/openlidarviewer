@@ -2,15 +2,13 @@
  * clipBoxWhileSessionWaits.test.ts: a clip box the user set, while a session
  * that was imported with no scan open waits for its scan. When another scan
  * opens, the work of that session leaves the scene and the box of the user
- * stays. What these tests would catch:
+ * stays.
  *
- *  - A clip box held for a removed layer that is put back when its file opens,
- *    and is then cleared with the session that waits for another scan.
- *  - A clip box drawn on the preview of a large file that is cleared when the
- *    file is indexed or opens as a sample, or that is lost without a message
- *    when the open ends before that.
- *  - A clip box of a saved view of that session that stays, and cuts a scan it
- *    was not made on.
+ *  - A box held for a removed layer is back when its file opens.
+ *  - A box drawn on the preview of a large file stays when the file is indexed
+ *    or opens as a sample. When the open ends before that, the box is kept for
+ *    the file and a message says so.
+ *  - A box of a saved view of that session leaves with it.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -125,7 +123,7 @@ describe.each([null, ...SESSIONS])('a clip box on the preview of a large file, s
   });
 
   for (const end of ['cancel', 'fail'] as const) {
-    it.each(['indexed', 'a sample'] as const)(`is kept for its file when the open ends with ${end}, and is back when the file opens again: %s`, async (as) => {
+    it.each(['indexed', 'a sample'] as const)(`is kept when the open ends with ${end}, and is back when the file opens again: %s`, async (as) => {
       const s = await start();
       await s.a.open(() => { s.clip('stream', ON_BIG); if (end === 'cancel') s.a.cancel(); return end === 'fail' ? new Error('decode') : undefined; }, BYTES, NAME);
       expect([s.clipBox(), s.heldClip(), s.said()]).toEqual([null, BIG_BOX, [BOX_KEPT(NAME)]]);

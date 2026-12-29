@@ -8,9 +8,7 @@
  * appended (`catalog-tile (swisstopo LV95)`). Every field is `'unknown'` when no CRS was
  * resolved.
  *
- * Pure data: no DOM and no I/O. It imports the vertical CRS name table, so the
- * origin line can name a vertical datum it records by EPSG code, and the check
- * of a code against the unit its source states.
+ * Pure data: no DOM and no I/O.
  */
 
 import { ownCodeUnitConflict, type RecordUnit } from '../convert/epsgUnitConflict';

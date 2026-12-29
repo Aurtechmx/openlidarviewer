@@ -165,7 +165,7 @@ describe('the other outputs that cover one scan', () => {
     expect(said).toEqual([`Not added as findings: ${ACROSS} Export it as CSV or GeoJSON.`]);
   });
 
-  it('work across a scan and a stream has its own reason in the report, the KML and the CSV, and no file to export it in', async () => {
+  it('work across a scan and a stream has its own reason in the report, KML and CSV, and no file to export it in', async () => {
     const s = openMixedScene();
     const a = s.open(gridTile('a.las', [500_000, 4_500_000, 100], UTM33));
     s.stream(UTM33);

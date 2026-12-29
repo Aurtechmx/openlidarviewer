@@ -22,7 +22,7 @@ const NOT_A_NAME = /^(unknown( crs\b.*)?|crs unknown|unnamed|local coordinates\b
 
 export const hasText = (s: string | null | undefined): s is string => s != null && s.trim() !== '';
 
-/** The sources of a record that GeoKeys or a WKT of a LAS file can stand behind. */
+/** The sources whose record can come from the GeoKeys or the WKT of a LAS file. */
 const LAS_RECORD_SOURCES: ReadonlySet<string> = new Set(['geotiff', 'las-vlr', 'las-evlr', 'copc-meta']);
 
 /** Whether GeoKeys gave a record that has no WKT; every other source gives its code on its own. */
@@ -69,9 +69,8 @@ export function statesUnit(crs: SourceCrs): boolean {
 }
 
 /**
- * Whether anything says what the horizontal axes are: a code, a WKT that gives a horizontal system, a name, a unit, a local
- * frame, a geographic or geocentric system or the rule of the format. A projected system with none of these comes from a CRS
- * record that names no horizontal system.
+ * Whether anything says what the horizontal axes are. A projected system with no code, WKT, name, unit or format rule
+ * comes from a CRS record that names no horizontal system.
  */
 export function statesHorizontal(crs: SourceCrs | null | undefined): boolean {
   if (crs == null) return false;
@@ -89,8 +88,8 @@ const VERTICAL_ROOT = /^\s*VERT/i;
 /**
  * What the source states of x and y, whatever code is given for them: degrees,
  * or the unit of a length, 'unknown' when it is withheld or cannot be read. A
- * record that holds heights only states nothing of them (`unit` null), and
- * `lonLat`, columns named longitude and latitude, then says that they are
+ * record that holds only heights says nothing about x and y (`unit` null).
+ * `lonLat`, for columns named longitude and latitude, then says that they are
  * degrees.
  */
 export function statedXY(crs: SourceCrs, lonLat = false): StatedHorizontalUnit {

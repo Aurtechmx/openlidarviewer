@@ -864,6 +864,7 @@ function withValidityMeaning(metadata: CloudMetadata | undefined, v: ValidityMea
 function withDeclaredHistory(metadata: CloudMetadata | undefined, d: OlvDeclaration | undefined, classes: boolean): CloudMetadata | undefined {
   let m = metadata;
   if (d?.classOriginNote && classes) m = withLoadWarning(m, d.classOriginNote);
+  if (d?.intensityNormalised) m = { ...m, intensityNormalisation: { rescaled: true, scans: [] } };
   if (d?.selection) m = { ...m, inheritedSelection: d.selection };
   if (d?.validityRenamed) m = { ...m, spectral: { ...m?.spectral, validityRenamed: d.validityRenamed } };
   return m;

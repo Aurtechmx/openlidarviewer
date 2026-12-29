@@ -53,6 +53,22 @@ function open(over: Partial<ReviewPackageDialogInput> = {}) {
   };
 }
 
+describe('the review package dialog selection limits', () => {
+  it('keeps the selection open to correct an overlong imported ID without losing other findings', async () => {
+    const d = open({ findings: [
+      { id: 'a'.repeat(101), title: 'Crack', hasCamera: true },
+      { id: 'b'.repeat(100), title: 'Spall', hasCamera: true },
+    ] });
+    void d.create();
+    const footer = h.modals.at(-1)!.footer as FakeEl;
+    expect(footer.find((e) => e.attrs.role === 'status')!.textContent).toMatch(/Crack.*100/);
+    d.byLabel('Include Crack').checked = false;
+    d.body.fire('change');
+    expect(footer.find((e) => e.attrs.role === 'status')!.textContent).toBe('');
+    expect((await d.create())!.findings.map((f) => f.id)).toEqual(['b'.repeat(100)]);
+  });
+});
+
 describe('a scan held only in memory in the package dialog', () => {
   const notes = (scan: Partial<ReviewPackageDialogInput['scans'][number]>): string[] =>
     open({ scans: [{ name: 'pier-clip.las', bytes: 10, unavailable: null, ...scan }] }).body.findAll((e) => e.className === 'olv-review-dialog-note').map((e) => e.textContent);

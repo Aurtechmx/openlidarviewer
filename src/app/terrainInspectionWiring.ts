@@ -185,10 +185,9 @@ function inspect(shell: TerrainInspectionShell, panel: InspectedPanel, input: In
   const isCurrent = (): boolean => !closed && panel.currentResultForProvenance() === input.result;
 
   /**
-   * The scan a profile and a note made here are recorded on when the run left out
-   * `input.layerId`, the active scan, because it was hidden, locked or not
-   * combined: the first open scan it read, or the stream when it read no loaded
-   * scan. Undefined when it read the active scan.
+   * The scan a profile and a note made here are recorded on when the run left
+   * out the active scan, `input.layerId`: the first open scan it read, or the
+   * stream when it read no loaded scan. Undefined when it read the active scan.
    */
   function otherScanRead(): { readonly name?: string } | undefined {
     const sources = panel.resultRef()?.sources;

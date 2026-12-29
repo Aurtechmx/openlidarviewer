@@ -69,24 +69,25 @@ const FALSE_EASTING = 500000;
 const FALSE_NORTHING_SOUTH = 10000000;
 
 /**
- * Where a grid coordinate under a UTM code can be, metres. A zone is 6° of
- * longitude wide, about 667 km at the equator, but whole countries keep their
- * data in one zone past its edges: Italy in zone 32N reaches easting
- * 1,309,760, Ecuador in zone 17S 1,124,061, and Norway in zone 33N runs from
- * -33,184 to 1,097,470. The range is 1,000 km either side of the central
- * meridian, over which the series stays within 1 mm of proj4.
+ * Where a grid coordinate under a UTM code can be, metres: 1,000 km either side
+ * of the central meridian, over which the series stays within 1 mm of proj4. A
+ * zone is about 667 km wide at the equator, but countries keep their data in one
+ * zone past its edges: Italy in zone 32N reaches easting 1,309,760, and Norway in
+ * zone 33N runs from -33,184 to 1,097,470.
  */
 const MIN_EASTING = -500000;
 const MAX_EASTING = 1500000;
 /**
- * A country on the equator keeps one hemisphere's code as well: Kenya in zone
- * 37N has northings down to -520,000, and in zone 37S up to 10,553,000.
+ * A country on the equator also keeps all its data under the code of one
+ * hemisphere: Kenya has northings down to -520,000 in zone 37N, and up to
+ * 10,553,000 in zone 37S.
  */
 const NORTHING_OVERLAP = 1000000;
 const MIN_NORTHING = -NORTHING_OVERLAP;
 const MAX_NORTHING = 10000000 + NORTHING_OVERLAP;
 /**
- * Two coordinates both this close to 0 are a site grid or degrees, metres.
+ * Distance from 0, in metres. An easting and a northing both this close to 0 are
+ * taken as a site grid or as degrees.
  * Kisumu in Kenya, kept in zone 37N, is at easting 27,950 and northing -11,328.
  */
 const NEAR_ZERO = 20000;
@@ -102,17 +103,14 @@ const MAX_FROM_MERIDIAN = 45;
  * what it converts to.
  *
  * The series maths returns a confident lat/lon for ANY pair of numbers: easting
- * 5 000 000 in zone 12N resolves to a point in the Atlantic, and the KML export
- * wrote a placemark there.
+ * 5 000 000 in zone 12N resolves to a point in the Atlantic.
  *
  * This catches GROSS implausibility: garbage, a unit confusion (feet read as
  * metres), a site grid near 0,0, or geographic degrees handed in as projected
  * metres, as in a lat/lon cloud whose CRS is overridden to a UTM code. It
  * cannot catch an adjacent-zone mislabel, because an easting valid in one zone
- * is valid in every zone: a true zone-12 point at easting 500 000 labelled zone
- * 13 stays in range and still resolves about 500 km east. Detecting that needs
- * a second signal, such as a catalog EPSG or a declared geographic bounding box,
- * and a plain LAS has none.
+ * is valid in every zone: a zone-12 point at easting 500 000 labelled zone 13
+ * resolves about 500 km east.
  */
 export function utmPlaceFailure(
   easting: number,
@@ -448,9 +446,7 @@ export const utmConverter: CoordinateConverter = {
         fromEpsg.zone,
         fromEpsg.hemisphere,
       );
-      // Same gate as `toGeographic`. The Inspector reads this path, and without
-      // the gate it would show a lat/lon for a coordinate the converter cannot
-      // interpret.
+      // Same gate as `toGeographic`: the Inspector reads this path.
       const failure = utmPlaceFailure(point.x, point.y, fromEpsg.zone, { lon, lat });
       if (failure) return failure;
       return {

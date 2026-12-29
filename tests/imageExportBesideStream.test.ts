@@ -4,8 +4,8 @@
  * The image exports of the Export tab while a large LAS or LAZ is streamed
  * beside loaded scans. Each scan is drawn from its own origin, so one world
  * file can place the picture only when all that is drawn shares an origin and
- * a coordinate system. The scans are open in the shipped viewer; the GPU is a
- * stand-in that keeps the camera of the framed render.
+ * a coordinate system. The GPU is a stand-in that keeps the camera of the
+ * framed render.
  */
 import * as THREE from 'three/webgpu';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';

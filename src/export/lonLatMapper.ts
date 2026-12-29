@@ -178,14 +178,12 @@ const NEEDS_TRANSFORM =
 const REPROJECT_ELSEWHERE = 'Reproject the scan to WGS 84 with PROJ, GDAL or PDAL, then open the result.';
 
 /**
- * The refusal of a projected scan whose stated unit is not that of its code. Its
- * numbers can be in range of the zone in either unit, 3.28 times apart, so the
- * range does not show which one holds, and the way out depends on which is
- * right. For the code it is the export that states the unit of the code. The
- * definitions held here are in metres and degrees only: points in feet need a
- * reprojection elsewhere, and a code in feet is refused for its missing
- * definition unless the file gives metres. The Inspector lists some systems in
- * metres and no State Plane zone, so it can lack the one needed.
+ * The refusal of a projected scan whose stated unit is not that of its code. The
+ * numbers can be in range of the zone in either unit, so it gives a next step for
+ * each. The definitions held here are in metres and degrees only, so points in
+ * feet have to be reprojected elsewhere, and a code in feet is refused for its
+ * missing definition unless the file gives metres. The Inspector lists some
+ * systems in metres and no State Plane zone, so it can lack the one needed.
  */
 function unitRefusal(resolved: ResolvedCrs): string | null {
   const { epsg } = resolved;
@@ -196,7 +194,7 @@ function unitRefusal(resolved: ResolvedCrs): string | null {
   if (!held && !inMetres) return null;
   const elsewhere = REPROJECT_ELSEWHERE.replace(/^R/, 'r');
   return `${conflict} If the code is right, export with ${exportUnderCode(resolved, epsg)}${held ? ' and open that file.' : `, ${elsewhere.replace('the scan', 'that file')}`} If the unit is right, ${
-    inMetres ? 'set the coordinate system the points are in, in the Inspector. If it is not listed there, reproject the scan from that system with PROJ, GDAL or PDAL.' : elsewhere}`;
+    inMetres ? 'use the Inspector to set the coordinate system the points are in. If it is not listed there, reproject the scan from that system with PROJ, GDAL or PDAL.' : elsewhere}`;
 }
 
 /** Whether a refusal is the one of {@link unitRefusal}: the source gives another unit than its EPSG code. */
@@ -396,9 +394,10 @@ export function extentOf(measurements: readonly { readonly points: readonly (rea
 const WHERE_IT_LIES = 'where the scan lies';
 
 /**
- * The middle of an extent in degrees, within `limit` of 0 where it reaches it.
- * One wider than `limit` crosses the antimeridian or holds a stray point, and
- * is taken at its lower edge.
+ * The middle of the part of an extent, in degrees, that lies within `limit` of
+ * 0. An extent wider than `limit` crosses the antimeridian or holds a stray
+ * point, so the lower edge of that part is used. An extent wholly outside gives
+ * the edge nearest 0.
  */
 function middleOnEarth(lo: number, hi: number, limit: number): number {
   if (lo > limit) return lo;
@@ -407,7 +406,7 @@ function middleOnEarth(lo: number, hi: number, limit: number): number {
   return hi - lo > limit ? from : (from + Math.min(hi, limit)) / 2;
 }
 
-/** An extent in the frame that lies `by` further along. */
+/** The extent moved by `by`, or null without an extent. */
 export function movedExtent(e: DataExtent | null | undefined, by: readonly number[] | null): DataExtent | null {
   const [dx, dy] = by ?? [0, 0];
   return e ? { minX: e.minX + dx, minY: e.minY + dy, maxX: e.maxX + dx, maxY: e.maxY + dy } : null;

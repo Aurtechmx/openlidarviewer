@@ -294,10 +294,10 @@ describe('footprintCrsRefusal', () => {
     ['its name', { name: 'Site grid 7' }],
     ['its name and definition', { name: 'Site grid 7', wkt: 'PROJCS["Site grid 7"]' }],
     ['its definition alone', { name: 'unnamed', wkt: 'PROJCS["unnamed"]' }],
-  ])('a system given by %s and no code: no choice in the Inspector confirms it, so the reason gives the way out', (_what, given) => {
+  ])('a system given by %s and no code: the Inspector cannot confirm it, so the reason gives the way out', (_what, given) => {
     expect(footprintCrsRefusal({ ...LOW, ...given })).toBe(
       "This scan's coordinate system is given without an EPSG code, so its outline cannot be placed on a map. "
-      + 'Set the coordinate system the points are in, in the Inspector. '
+      + 'Use the Inspector to set the coordinate system the points are in. '
       + 'If it is not listed there, reproject the scan to WGS 84 with PROJ, GDAL or PDAL, then open the result.',
     );
   });
@@ -355,8 +355,7 @@ describe('footprintLonLatRing', () => {
 
   it('REFUSES when a corner leaves the projection grid', () => {
     // The origin converts, so the mapper exists; this corner's absolute easting
-    // is 1500001, off the UTM grid. Emitting raw metres as degrees is the bug
-    // this guards.
+    // is 1500001, off the UTM grid.
     const far = footprintRectangleRing({ minX: 0, minY: 0, maxX: 1_000_001, maxY: 800 });
     expect(() => footprintLonLatRing(far, mapper)).toThrow(ScanFootprintError);
   });

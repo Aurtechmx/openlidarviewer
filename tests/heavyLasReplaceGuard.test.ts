@@ -304,14 +304,14 @@ describe('where a streamed scan is drawn is said once, when it opens beside load
     const { status } = await t.open();
     return { status, atBuild, all: all() };
   }
-  const ONE = 'heavy.las is drawn from its own origin, not placed against s1.las.';
+  const ONE = 'heavy.las is drawn from its own origin, so it is not lined up with s1.las.';
 
   it('beside one scan, with the preview', async () => {
     expect(await said({ statics: ['s1'] })).toEqual({ status: 'attached', atBuild: [ONE], all: [ONE] });
   });
 
   it('beside several scans', async () => {
-    const text = 'heavy.las is drawn from its own origin, not placed against the loaded scans.';
+    const text = 'heavy.las is drawn from its own origin, so it is not lined up with the loaded scans.';
     expect(await said({ statics: ['s1', 's2'] })).toEqual({ status: 'attached', atBuild: [text], all: [text] });
   });
 
@@ -320,7 +320,7 @@ describe('where a streamed scan is drawn is said once, when it opens beside load
     expect(await said({ stream: true, answer: 'confirm' })).toEqual({ status: 'attached', atBuild: [], all: [] });
   });
 
-  it('once the finished scan is up when it takes the place of another streamed scan, which has no preview', async () => {
+  it('after the finished scan is up when it replaces another streamed scan, because that open shows no preview', async () => {
     expect(await said({ stream: true, statics: ['s1'], answer: 'confirm' })).toEqual({ status: 'attached', atBuild: [], all: [ONE] });
   });
 

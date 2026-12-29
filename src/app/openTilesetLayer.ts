@@ -222,10 +222,10 @@ export async function openRemoteTileset(
             transport.fetchSubtreeBytes(subtreeUrl, signal),
           signal: controller.signal,
         });
-        // A tile whose content is another tileset.json is followed here: the
-        // referenced document (implicit and external references expanded in turn)
-        // is spliced in as a child so every leaf reachable across the set becomes
-        // a servable node, rather than an unserved `.json` that refuses the open.
+        // A tile whose content is another tileset.json: that document, with its
+        // own implicit and external references expanded, is added as a child,
+        // so every leaf of the set can be served. An unserved `.json` would
+        // refuse the open.
         return expandExternalTilesets(expanded, {
           entryUrl: url,
           fetchTilesetJson: (tilesetUrl, signal) =>

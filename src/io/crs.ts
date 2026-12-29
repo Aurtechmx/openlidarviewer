@@ -1651,7 +1651,7 @@ export function crsFromGeoTiff(
   };
 }
 
-/** The unit of ProjLinearUnitsGeoKey (3076): named, or by its size, which `ownSize` is for a unit of the file's own (32767). */
+/** The unit of ProjLinearUnitsGeoKey (3076), by name or by size. `ownSize` is the size of a unit the file defines itself (32767). */
 function projUnitKey(code: number, ownSize: number | undefined): Pick<CrsInfo, 'projLinearUnitsKey' | 'projLinearUnitsKeyMetres'> {
   const metres = code === 32767 ? ownSize : EPSG_LENGTHS[code];
   const size = metres !== undefined && Number.isFinite(metres) && metres > 0 ? metres : undefined;

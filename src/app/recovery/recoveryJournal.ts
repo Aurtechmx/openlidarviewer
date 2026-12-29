@@ -103,12 +103,12 @@ export interface RecoveryStore {
   readonly backend: 'indexeddb' | 'localstorage';
   /**
    * Store an entry and evict past the caps. Entries whose keys are in `keep`
-   * are never evicted; when they take every place, the put rejects with
+   * are never evicted. When they take every place the put rejects with
    * `held-full`, and when they leave too little space, with a size refusal
-   * ({@link isSizeRefusal}). Either changes nothing. With `leaving` the page is
-   * going away: the entry is sent whole and at once, by the entries this page
-   * last saw, and drops only what `spare` names. When those leave it no place,
-   * the entries are read first.
+   * ({@link isSizeRefusal}); either changes nothing. With `leaving` the entry
+   * is sent at once: its place is worked out from the entries this page last
+   * saw, and it drops only what `spare` names. With no place left that way, the
+   * store is read first.
    */
   put(entry: RecoveryEntry, keep?: readonly string[], leaving?: boolean, spare?: readonly string[]): Promise<void>;
   /** Delete an entry. With `savedAt`, only the version saved then: another tab may have stored newer work under the key. */
@@ -122,9 +122,9 @@ export interface RecoveryStore {
  * The entries to keep after storing `entry` over `rest` (newest first): the new
  * entry and every kept key first, then the newest others while the count and
  * byte caps allow. With `spare`, only those keys may be dropped: any other entry
- * may be the only copy another tab has. Throws `held-full`, with the keys of the
- * kept entries, when they take every place, and a size refusal when the new one
- * does not fit beside them.
+ * may be the only copy another tab has. Throws `held-full`, with the keys of
+ * the kept entries, or a size refusal when the new one does not fit beside
+ * them.
  */
 export function evict(entry: RecoveryEntry, rest: readonly RecoveryEntry[], keep: readonly string[] = [], maxBytes = Infinity, spare?: readonly string[]): RecoveryEntry[] {
   const others = rest.filter((e) => e.key !== entry.key);
@@ -229,7 +229,7 @@ export function heldWorkItemIds(json: string): string[] {
   }
 }
 
-/** A stored document as its coordinates are read. One of held work states no scan. */
+/** The parts of a stored document that its coordinates are read from. A document of held work states no scan. */
 interface FramedDoc<T> {
   readonly scanSummary?: { readonly streamOrigin?: readonly number[] };
   readonly origin?: readonly number[];
@@ -239,7 +239,7 @@ interface FramedDoc<T> {
   readonly views?: ReadonlyArray<{ readonly name: string; readonly layerId?: string; readonly camera: { readonly position: readonly number[]; readonly target: readonly number[] } }>;
 }
 
-/** Two places closer than this on each axis are one place: a move from one frame to another rounds the last digits. */
+/** Places closer than this on each axis are one place: moving between frames rounds the last digits. */
 const ONE_PLACE = 1e-8;
 const samePlace = (a: readonly number[], b: readonly number[]): boolean => a.length === b.length && a.every((c, i) => Math.abs(c - b[i]!) <= ONE_PLACE);
 
@@ -251,10 +251,9 @@ function baseIn(doc: FramedDoc<unknown>, id: string | undefined, own: boolean): 
 
 /**
  * Whether the stored document `json` has every measurement, annotation and
- * saved view of the document `of`. A view has no id: its name, with or without
- * the number the list adds, and its camera in survey coordinates stand for it,
- * since each document states it in a frame of its own. A document that cannot be
- * read has nothing.
+ * saved view of the document `of`. A view has no id, so its name, with or
+ * without the number the list adds, and its camera in survey coordinates stand
+ * for it. A document that cannot be read has nothing.
  */
 export function hasAllWorkOf(json: string, of: string): boolean {
   const read = (text: string): { readonly ids: ReadonlySet<unknown>; readonly views: ReadonlyArray<{ readonly name: string; readonly at: readonly number[] }> } => {
@@ -330,8 +329,7 @@ export function buildHeldWorkEntry(json: string, now: number, key = `held-work#$
  * Whether a journal entry may be restored onto the source that is open now.
  * Both the key and the full scan match must agree; anything short of a strong
  * match is a refusal. One file read at another density is the exception: the
- * match compares extents and the position of the lowest point, which a sample
- * moves, so its verdict says nothing there.
+ * match compares extents and the lowest point, which a sample moves.
  */
 export function entryMatchesSource(
   entry: RecoveryEntry,
@@ -342,7 +340,7 @@ export function entryMatchesSource(
   return sameScanFile(entry.summary, loaded) || match(entry.summary, loaded).verdict === 'strong';
 }
 
-/** Fields that say who wrote the file, over which scan and up axis, and where the live camera was: none of them is saved work. */
+/** Fields that are not saved work: who wrote the file, over which scan and up axis, and where the live camera was. */
 const NOT_WORK: ReadonlySet<string> = new Set(['app', 'kind', 'version', 'software', 'scanSummary', 'upFrame', 'camera', 'layerId', 'layerName']);
 
 /**
@@ -375,9 +373,9 @@ function wasRead(stored: unknown, read: unknown): boolean {
  * (`saved`) of the same source: each measurement, annotation and saved view
  * unchanged, and every other field the copy sets, the live camera aside. Layer
  * ids are minted per page, so an item's owner is not compared, nor is what the
- * app writes on an item itself ({@link REWRITTEN}), and a session
- * that records a project frame (several scans) never counts as held. A session
- * that cannot be read is not held either, nor is one with a part that cannot.
+ * app writes on an item itself ({@link REWRITTEN}). A session that records a
+ * project frame (several scans) never counts as held, nor does one that cannot
+ * be read, in whole or in part.
  */
 export function pageHolds(page: string, saved: string, parse: (json: string) => InspectionSession): boolean {
   let open: InspectionSession;
@@ -411,10 +409,9 @@ export function pageHolds(page: string, saved: string, parse: (json: string) => 
 
 /**
  * The ids of the items two stored documents hold in two states: a measurement
- * or an annotation with the same id that was renamed, moved or edited in between.
- * Each document states places in its own frame, so they are compared in survey
- * coordinates, and what {@link pageHolds} leaves out of an item is left out
- * here too. Throws when a document cannot be read.
+ * or an annotation with the same id that was renamed, moved or edited in
+ * between. They are compared in survey coordinates, leaving out what
+ * {@link pageHolds} leaves out. Throws when a document cannot be read.
  */
 export function itemsInOtherState(a: string, b: string): unknown[] {
   type Item = { id?: unknown; owner?: { layerId?: string; frame?: string }; points?: number[][]; localPosition?: { x: number; y: number; z: number } };
@@ -423,7 +420,7 @@ export function itemsInOtherState(a: string, b: string): unknown[] {
     return new Map([...(doc.measurements ?? []), ...(doc.annotations ?? [])].map((x) => {
       const { id, owner, points = [], localPosition: p, pickLayers: _picks, cameraState: _camera, ...rest } = x as Item & Record<string, unknown>;
       const base = baseIn(doc, owner?.layerId, owner?.frame !== 'project');
-      // An open line is written with and without its flag, and an absent note is an empty one.
+      // The same open line may be written with or without its flag, and an absent note means an empty one.
       const text = canonicalJson(Object.fromEntries(Object.entries(asMade(rest)).filter(([, v]) => v !== false && v !== '' && v !== null)));
       return [id, { text, at: [...points, ...(p ? [[p.x, p.y, p.z]] : [])].flatMap((q) => q.map((c, k) => c + base[k]!)) }];
     }));

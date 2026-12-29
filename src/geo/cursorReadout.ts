@@ -22,10 +22,8 @@
  * THE RULES, each enforced in one place here:
  *
  *   1. The resolved CRS of the scan being read is the only CRS read. A file's
- *      declared CRS is provenance; once the user has resolved to something else
- *      (another EPSG, Local coordinates, or nothing at all) the declaration is
- *      not a fallback to reach for when the resolved frame turns out to be less
- *      informative.
+ *      declared CRS is provenance, and no fallback when the user resolved to
+ *      another EPSG, Local coordinates or nothing.
  *      {@link activeReadoutCrs} is the whole of that decision.
  *   2. Units come from the context. An unresolved linear unit is stated as
  *      source units and carries no suffix; no source-unit magnitude is ever

@@ -58,7 +58,7 @@ export function trueNorthFromGridDeg(
 }
 
 /**
- * Why no angle is given for a point the projection has one at. `unit`: the unit
+ * Why no angle is given at a point where the projection has one. `unit`: the unit
  * the file states and its EPSG code contradict each other. `zone`: the point
  * cannot be in the UTM zone of the CRS.
  */
@@ -221,7 +221,7 @@ const DEG = Math.PI / 180;
 /** The UTM zone whose parameters a transverse Mercator in metres has, or undefined. */
 function utmZoneOf(p: WktProjection): number | undefined {
   const zone = ((p.long0 ?? Number.NaN) / DEG + 183) / 6;
-  const isUtm = (p.names ?? []).includes('tmerc') && (p.to_meter ?? 1) === 1 && p.k0 === 0.9996 && p.x0 === 500000 && p.lat0 === 0;
+  const isUtm = (p.names ?? []).includes('tmerc') && (p.to_meter ?? 1) === 1 && p.k0 === 0.9996 && p.x0 === 500000 && p.lat0 === 0; // NOSONAR S1244: the numbers a UTM zone is defined with, as the WKT writes them
   return isUtm && Math.abs(zone - Math.round(zone)) < 1e-6 ? Math.round(zone) : undefined;
 }
 

@@ -1,8 +1,7 @@
 /**
  * las12RecordWithoutCode.test.ts: the coordinate record of a LAS 1.2 file
  * written from a source that gives no EPSG code. The record names no system, so
- * a reader takes x and y for lengths on the ground and z for heights. Each
- * source is opened from bytes, exported, and the file is opened again: the copy
+ * a reader takes x and y for lengths on the ground and z for heights. The file
  * states no length and no height that the source withholds, and no other unit.
  * The units are also read with PDAL when `pdal` is on PATH; those cases are
  * reported as skipped otherwise.

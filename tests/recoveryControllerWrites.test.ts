@@ -1587,7 +1587,7 @@ describe('when a write starts', () => {
     expect(app.snapshots).toHaveLength(3);
   });
 
-  it('as the page is hidden, for a session that leaves held work out, without waiting for the copy of that work', async () => {
+  it('as the page is hidden, for a session that leaves held work out, without waiting for its copy', async () => {
     const waits = JSON.stringify({ measurements: [{ id: 'h1' }], annotations: [], views: [], projectFrame: { layers: [{ layerId: 'B', sourceName: 'b.las' }] } });
     const s = fakeStore();
     const put = s.store.put.bind(s.store);
@@ -1818,7 +1818,7 @@ describe('work on the preview of a file that is opening', () => {
     expect(p.stored()).toEqual(['big.las 1', 'site.las 2']);
   });
 
-  it('beside it, refused work of a file that is not open is reported with that file, which Save session needs open until the preview is down', async () => {
+  it('beside it, refused work of a closed file is reported: Save session needs that file open while the preview is up', async () => {
     for (const [up, why] of [[true, 'Open other.las, then save the session to keep the work.'], [false, 'Save the session to keep the work.']] as const) {
       const p = await previewing();
       p.at.work = up ? null : undefined;
@@ -1955,6 +1955,19 @@ describe('work on the preview of a file that is opening', () => {
     const refused = alone.app.handle.snapshotNow();
     alone.app.snapshots.at(-1)!.resolve(null);
     expect(await refused).toBe(false);
+  });
+
+  it('that no place is left for does not stop the work of the open scan from being kept at a replace', async () => {
+    const p = await previewing(MAX_ENTRIES - 1);
+    await p.write(1);
+    p.at.work = onBig('a');
+    const replaced = p.app.handle.snapshotNow();
+    p.app.snapshots.at(-1)!.resolve(session(3));
+    expect(await replaced).toBe(false);
+    expect(p.stored()).toEqual(['site.las 3']);
+    // Later writes leave it alone.
+    await p.write(7);
+    expect(p.stored()).toEqual(['site.las 3']);
   });
 });
 

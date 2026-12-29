@@ -15,7 +15,7 @@ type LoadedScans = Pick<Viewer, 'clouds' | 'getCloud'>;
 function ownOrigin(viewer: LoadedScans): string {
   const ids = viewer.clouds();
   const only = ids.length === 1 ? viewer.getCloud(ids[0]!)?.name : undefined;
-  return `drawn from its own origin, not placed against ${only ?? 'the loaded scans'}.`;
+  return `drawn from its own origin, so it is not lined up with ${only ?? 'the loaded scans'}.`;
 }
 
 /** Said once when the streamed scan `name` opens beside loaded scans. Null with none open. */
@@ -44,8 +44,9 @@ export function besideStreamLine(viewer: LoadedScans & Pick<Viewer, 'streamingCl
 }
 
 /**
- * The note under the class shares on the Data page, whose heading names a
- * loaded scan: shares of the points of a streamed scan name that scan.
+ * The note under the class shares on the Data page. The heading there names a
+ * loaded scan, so when the shares are of a streamed scan's points the note
+ * names the streamed scan.
  */
 export function classSharesNote(note: string | null, heading: string | undefined, streamed: string | undefined): string | null {
   return heading && streamed && note === STREAMED_SHARE_NOTE ? `Classes of ${streamed}. ${note}` : note;

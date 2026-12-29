@@ -89,7 +89,7 @@ export function outputCrsKind(input: OutputCrsKindInput): OutputCrsKind {
   // code and for points that stay where they are. A code given for it, or a CRS
   // known only by a code (e.g. an override), is resolved from the code below.
   const stated = given || reprojectApplied ? null : statedGeographic(sourceCrs);
-  // A record can call itself projected beside the geographic code it is based on: assigned, that code is degrees.
+  // A record can call itself projected and give the geographic code it is based on. When that code is assigned, the output is in degrees.
   const assignsDegrees = mode === 'assign' && stated === false && epsgCrsKind(outEpsg).kind === 'geographic';
   if (stated != null && !assignsDegrees) return { ok: true, geographic: stated, unit: null };
   if (outEpsg == null) return { ok: true, geographic: false, unit: null };

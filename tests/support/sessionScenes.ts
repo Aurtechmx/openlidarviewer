@@ -408,7 +408,7 @@ export function makeApp(opts: AppOptions) {
   });
   /** Save the session. */
   const save = (onScreen = false): ReturnType<typeof sessionModule.parseSession> => sessionModule.parseSession(serializeActiveSession(sessionModule, saveDeps(onScreen)));
-  /** What `removeCloud` in main.ts does of it here, in its order. */
+  /** The steps of `removeCloud` in main.ts that apply here, in the same order. */
   const removeStatic = (id: string): void => {
     const left = layerLeaves(viewer as never, id, { identity, lastDrawn: layerService.lastDrawn, bookmarks, refreshViewsUI: () => { listed.views = bookmarks.names(); }, clearLasso: opts.clearLasso });
     crsCoordinator.forgetLayer(clouds.get(id));

@@ -53,10 +53,11 @@ export class SavedPointScans {
 }
 
 /**
- * The scans of the two corners a box is stored by once its handle `corner` is at
- * `picked`, on the scans `on`. The corner across from the handle stays. It is on
- * the scan of one of the two points `start` when it is that point, and takes
- * coordinates from both otherwise. `was` are the scans of `start`.
+ * The scans of the two corners that store a box, once its handle `corner` is at
+ * `picked`, a point on the scans `on`. The corner across from the handle stays. If
+ * it is one of the two points `start`, it is on the scans of that point. Otherwise
+ * it takes coordinates from both and is on the scans of both. `was` holds the
+ * scans of `start`.
  */
 export function boxCornerScans(start: readonly Vec3[], was: readonly PointScans[], corner: BoxCornerIndex, picked: Vec3, on: PointScans, up: Vec3): PointScans[] {
   const same = (a: Vec3, b: Vec3): boolean => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];

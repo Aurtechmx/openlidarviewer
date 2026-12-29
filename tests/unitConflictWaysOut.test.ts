@@ -3,9 +3,8 @@
  * definition of its EPSG code. No longitude and latitude export places it, and
  * the refusal gives a way out for each case: the code is right, or the unit is.
  * Reproject refuses such a scan too, and one whose source code is typed in
- * another unit than the file states. Each way is followed here with the reader,
- * the CRS service, the converter and the KML writer, and the scan it leads to
- * lies where PROJ 9.8.1 has the points (`cs2cs`, PROJ_NETWORK=OFF).
+ * another unit than the file states. The scan each way leads to lies where PROJ
+ * 9.8.1 has the points (`cs2cs`, PROJ_NETWORK=OFF).
  */
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -110,7 +109,7 @@ async function scanArea({ name, cloud, crs }: Scan): Promise<{ readonly status: 
 }
 
 const ELSEWHERE = 'reproject the scan to WGS 84 with PROJ, GDAL or PDAL, then open the result.';
-const IN_THE_INSPECTOR = 'set the coordinate system the points are in, in the Inspector. If it is not listed there, reproject the scan from that system with PROJ, GDAL or PDAL.';
+const IN_THE_INSPECTOR = 'use the Inspector to set the coordinate system the points are in. If it is not listed there, reproject the scan from that system with PROJ, GDAL or PDAL.';
 
 /** 93 W 42 N: E 500000.000 N 4649776.225 in EPSG:26915. */
 const IOWA = [500_000, 4_649_776.22] as const;
@@ -129,7 +128,7 @@ const refusedUnderFeet = (way: string): string =>
   'EPSG:2227 is defined in US survey feet, but the source gives its coordinates in metres. '
   + `If the code is right, export with ${way}, reproject that file to WGS 84 with PROJ, GDAL or PDAL, then open the result. If the unit is right, ${IN_THE_INSPECTOR}`;
 
-describe('the code of the file is right: points in feet under a code in feet, and a record that gives metres', () => {
+describe('the code of the file is right: points in feet, a code in feet, a record that gives metres', () => {
   // PDAL 2.10.2 reads such a file in the metres it states, at 70.47 W 41.09 N (GeoKeys) or 126.98 W 40.54 N (WKT), and the exported one at 122.4 W 37.77 N.
   it.each(METRES_UNDER_FEET)('%s: the export that the refusal names gives the same points in the unit of the code', async (_name, record, way) => {
     const first = ({ cloud: { origin, positions } }: Scan): number[] => [0, 1, 2].map((i) => Number((origin[i]! + positions[i]!).toFixed(2)));
@@ -145,7 +144,7 @@ describe('the code of the file is right: points in feet under a code in feet, an
   });
 });
 
-describe('the code of the file is right: points in metres under a code in metres, and a record that gives another unit', () => {
+describe('the code of the file is right: points in metres, a code in metres, a record that gives another unit', () => {
   const FILES: readonly (readonly [string, CrsRecord, string, string])[] = [
     ['LAS 1.2 with GeoKeys in US survey feet and no height unit', { keys: [[1024, 1], [3072, 26915], [3076, 9003]] }, 'US survey feet', 'Keep as LAS 1.2'],
     ['LAS 1.2 with GeoKeys in feet and heights in metres', { keys: [[1024, 1], [3072, 26915], [3076, 9002], [4099, 9001]] }, 'feet', 'Assign EPSG:26915'],
@@ -314,11 +313,11 @@ interface Contradicted {
   /** The windows that refuse it: the batch dialog reads a file in its own code. */
   readonly windows: readonly Window[];
   readonly gives: string;
-  /** The step for each half, and whether the second one asks for the unit of the heights as well where the target is projected. */
+  /** The step named if the code is right, the step named if the unit is right, and whether the second also asks for a vertical unit when the target is projected. */
   readonly ifCode: string;
   readonly ifUnit: string;
   readonly heights?: boolean;
-  /** The first point where the code is right and where the unit is; null where that half is no case of this file. */
+  /** The first point of the file if the code is right, and if the unit is right. Null when that case cannot occur for this file. */
   readonly code: XY | null;
   readonly unit: XY | null;
   readonly place?: XY;
@@ -422,7 +421,7 @@ const stepsOf = (refusal: string): string[] => (/ If the code is right, (.+?\.) 
 
 describe('Reproject with a source code in another unit than the file states', () => {
   describe.each(CONTRADICTED)('%s', (_name, c) => {
-    // A geographic target and a projected one: only the second gives heights with no unit one.
+    // A geographic target and a projected one. Only the projected one gives a unit to heights that have none.
     const targets = c.typed === 4326 ? [3857] : [4326, 3857];
     const runs = c.windows.flatMap((from) => targets.map((target) => [from, target] as const));
 

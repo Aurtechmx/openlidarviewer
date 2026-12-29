@@ -2,10 +2,9 @@
  * What the app says of the active loaded scan while a large streamed file is
  * open beside it.
  *
- * The coordinate system service describes the loaded scan then, so everything
- * a reader combines with it (points, classes, origin, extent, name) has to be
- * of that scan too. Each case compares the scan beside a stream with the same
- * scan alone.
+ * The coordinate system service describes the loaded scan then, so the points,
+ * classes, origin, extent and name a reader combines with it are of that scan
+ * too. Each case compares the scan beside a stream with the same scan alone.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/ui/ResultFocus', () => ({ openResultFocus: () => {} }));
@@ -225,7 +224,7 @@ describe('the capture type', () => {
     expect(captureProvenance.ownedBy(null)).toBe(true);
   });
 
-  it('is not that of a scan which left the scene when a stream took its place, once that stream closes', () => {
+  it('is not that of a scan the stream replaced, once that stream closes', () => {
     const s = openMixedScene(), card = cardOver(s);
     const a = card.open(dense('a.las', UTM33), 'object');
     card.stream(UTM31);

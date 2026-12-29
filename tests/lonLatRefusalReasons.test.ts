@@ -116,10 +116,10 @@ describe('Shared project frame', () => {
     expect(lonLatMapContext(crs, null, { sharedFrame: true })).toEqual({ lonLatRefusal: LONLAT_UNSUPPORTED_CRS });
   });
 
-  it('a code in feet with no definition gives the step for points in metres when its file states metres', () => {
+  it('a code in feet with no definition gives the unit conflict and the way out when its file states metres', () => {
     const crs = { kind: 'projected', name: 'NAD83 / California zone 5 (ftUS)', epsg: 2229, linearUnit: 'unknown', projLinearUnitsKey: 'metre', source: 'las-vlr', confidence: 'high', userConfirmed: false } as never;
     const reason = 'EPSG:2229 is defined in US survey feet, but the source gives its coordinates in metres. '
-      + 'If the code is right, export with Keep as LAS 1.2, reproject that file to WGS 84 with PROJ, GDAL or PDAL, then open the result. If the unit is right, set the coordinate system the points are in, in the Inspector. If it is not listed there, reproject the scan from that system with PROJ, GDAL or PDAL.';
+      + 'If the code is right, export with Keep as LAS 1.2, reproject that file to WGS 84 with PROJ, GDAL or PDAL, then open the result. If the unit is right, use the Inspector to set the coordinate system the points are in. If it is not listed there, reproject the scan from that system with PROJ, GDAL or PDAL.';
     expect(resolveLocalToLonLat(crs, ORIGIN)).toEqual({ ok: false, reason });
     expect(lonLatMapContext(crs, null, { sharedFrame: true })).toEqual({ lonLatRefusal: reason });
   });
@@ -202,7 +202,7 @@ describe('Coordinates outside the grid of the declared UTM zone', () => {
 describe('A system given without an EPSG code', () => {
   const SITE_GRID = 'PROJCS["Site grid 7",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",-111],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],PARAMETER["false_northing",0],UNIT["metre",1]]';
 
-  it('the scan area names what is missing and the way out, and is written once the system is set in the Inspector', async () => {
+  it('the scan area names what is missing and the way out, and is written once a system is set', async () => {
     const svc = new CrsService(memoryPort());
     const detected = crsFromWkt(SITE_GRID);
     svc.resolveForScan({ name: 'site.las', detected, source: 'las-vlr' });
@@ -221,7 +221,7 @@ describe('A system given without an EPSG code', () => {
       loadKmlExport: () => import('../src/export/kmlExport'),
     } as unknown as KmlActionDeps;
     const reason = "This scan's coordinate system is given without an EPSG code, so its outline cannot be placed on a map. "
-      + 'Set the coordinate system the points are in, in the Inspector. If it is not listed there, reproject the scan to WGS 84 with PROJ, GDAL or PDAL, then open the result.';
+      + 'Use the Inspector to set the coordinate system the points are in. If it is not listed there, reproject the scan to WGS 84 with PROJ, GDAL or PDAL, then open the result.';
     expect(scanFootprintStatus(deps)).toEqual({ ready: false, reason });
     await exportScanFootprintKml(deps);
     expect([files, errors]).toEqual([[], [`Scan area export stopped. ${reason}`]]);

@@ -74,9 +74,9 @@ export function keyUnitOf({ projLinearUnitsKey: unit, projLinearUnitsKeyMetres: 
 }
 
 /**
- * The unit a record states. One the reader withholds, because the unit key
- * disagrees with the code or gives neither metres nor feet, is the unit of the
- * key, and one that is not a named unit is stated by its metres.
+ * The unit a record states. When the reader withholds it, because the unit key
+ * disagrees with the code or gives neither metres nor feet, the unit of the key
+ * is used. A unit that is not a named one is stated by its metres.
  */
 export function statedUnitOf(crs: Partial<RecordUnit>): StatedHorizontalUnit {
   if (crs.linearUnit === 'unknown' && crs.projLinearUnitsKey !== undefined) return keyUnitOf(crs);
@@ -84,8 +84,8 @@ export function statedUnitOf(crs: Partial<RecordUnit>): StatedHorizontalUnit {
 }
 
 /**
- * The same for a record and its own code, by the unit the record states. A unit
- * that cannot be read is no conflict: the code gives one. Nor is no record.
+ * The same for a record and its own code, by the unit the record states. A
+ * missing record, or a unit that cannot be read, is no conflict.
  */
 export function ownCodeUnitConflict(crs: (Partial<RecordUnit> & { readonly epsg?: number | null }) | null | undefined): string | null {
   if (!crs) return null;

@@ -215,8 +215,8 @@ export function ownershipViewOf(
 
 /**
  * Whether the scan a point was picked on is open: a static layer or the stream
- * on screen. The preview of a large LAS or LAZ and its finished index are two
- * sources of one scan, which one record names.
+ * on screen. A large file's preview and its finished index are two sources that
+ * one record names.
  */
 export function pickedScanIsOpen(viewer: { clouds(): readonly string[]; getCloud(id: string): unknown; readonly streamingCloud?: unknown }, picked: unknown): boolean {
   const stream = viewer.streamingCloud;

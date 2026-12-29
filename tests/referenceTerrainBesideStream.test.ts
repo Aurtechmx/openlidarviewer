@@ -1,10 +1,7 @@
 /**
  * An elevation raster compared with a terrain run while a large LAS is streamed
- * from disk beside a loaded scan.
- *
- * A run beside a stream reads the loaded scans only, so its heights are in the
- * loaded scan's own coordinate system and the raster is checked against that
- * system. The stream's system never takes part.
+ * from disk beside a loaded scan. The run reads the loaded scans only, so the
+ * raster is checked against the loaded scan's own coordinate system.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 const dialogs = vi.hoisted(() => [] as unknown[]);

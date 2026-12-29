@@ -53,7 +53,7 @@ const SCOPE: Record<AnalysisRunRecord['identityScope'], string> = {
   'not-established': 'Scan identity was not established.',
 };
 
-/** What a run established about the scan. One that ends at the whole-file hash says so of a receipt that records it. */
+/** What a run established about the scan. It says when the receipt's whole-file hash was not confirmed. */
 const scopeText = (scope: AnalysisRunRecord['identityScope'], hashRecorded: boolean): string => (scope === 'head-and-root' && hashRecorded
   ? 'Scan identity: the header and first node list match the receipt. The SHA-256 of the whole file, which the receipt records, was not confirmed.'
   : SCOPE[scope]);

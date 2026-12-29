@@ -111,9 +111,8 @@ export interface LayerService {
    */
   applyVisibility(): void;
   /**
-   * A scan was shown: grade the measurements that have no grade, such as one
-   * graded while its scan was hidden, once their scans are all shown and
-   * unlocked. A grade that is there stays, also while its scan is hidden.
+   * Grade the measurements that have no grade once their scans are all shown
+   * and unlocked. A grade already given stays.
    */
   gradeShown(): void;
   /**
@@ -159,7 +158,7 @@ export interface LayerService {
   sceneScans(): SceneScans;
   /** Take out a clip box whose scans have all left the scene, and hold it for its file. Returns what to tell the user, or null. */
   releaseClip(): string | null;
-  /** Called before the work of a waiting session is cleared from the scene. Returns what puts the clip box back, or null when there is none or it goes with that work. */
+  /** Called before the work of a waiting session is cleared. Returns what puts the clip box back, or null when none is to be kept. */
   keepClip(): (() => void) | null;
   /** The record of a layer that was open, by its id, and the origin it was last drawn from. */
   lastDrawn: DrawnLayers['at'];
@@ -413,8 +412,8 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
     if (kept.length === work.length || viewer.streamingCloud) return;
     const { scanUnplaced } = measure;
     measure.holdChange(() => {
-      // The refresh grades all work, so what is kept is put back before it is told.
-      // It works out no withheld chart or volume while a scan is not in its place.
+      // The refresh grades all work, so the grades to keep are put back before the change is announced.
+      // With a scan reported as not placed yet, it works out no withheld chart or volume.
       measure.scanUnplaced = () => true;
       try { measure.refreshUnitFrames(false); } finally { measure.scanUnplaced = scanUnplaced; }
       for (const [m, trust] of kept) m.trust = trust;
@@ -611,7 +610,7 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
     if (moved.length > 0) deps.onLayersMoved?.(moved, say);
     if (empty) sceneFollow?.forget();
     else followScene();
-    // With no loaded layer left beside a stream, the clip box on the last one leaves as its other work does.
+    // Removing the last loaded layer beside a stream takes its clip box out of the scene too.
     const kept = infos.length === 0 && viewer.hasStreamingCloud ? releaseClip() : null;
     if (kept) notices.push(kept);
     const text = notices.join(' ');
@@ -668,9 +667,8 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
   function refreshCrsFlags(note?: string | null): void {
     const infos = buildLayerInfos();
     const m = detectCrsMismatch(infos);
-    // A grade and a figure read the points of the scans in one frame where they
-    // are drawn, so the work is gone over again once a scan has got its place.
-    // The line in the measure bar stays.
+    // Grades and figures are read where the scans are drawn, so they are worked
+    // out again once one is placed. The line in the measure bar stays.
     if (syncProjectFrame(infos, note)) getViewer().measure?.refreshUnitFrames?.(false);
     const inspector = getInspector();
     // The compatibility map rides along so the panel can say WHY a layer is

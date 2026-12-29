@@ -95,7 +95,7 @@ export class AnnotationController {
   private _editingId: string | null = null;
   /** The number of the card opened last. */
   private _cardNo = 0;
-  /** The point the open new-annotation card was picked on, the view at the click, its scan, and the layer that is. */
+  /** For the open new-annotation card: the point it was picked on, the view at the click, the scan of the point, and the layer of that scan. */
   private _draft: { local: Vec3Object; cameraState?: SavedCameraState; georef?: AnnotationGeoref; owner?: WorkOwnership } | null = null;
   private _editorLoad: Promise<AnnotationEditor> | null = null;
   private readonly _editorSlot: HTMLElement = el('div', { className: 'olv-hidden' });
@@ -334,7 +334,7 @@ export class AnnotationController {
       attachments: this._attachmentSource([]),
       onSave: (fields) => {
         this._draft = null;
-        // As `moveDraft` left them.
+        // Read at save time, since `moveDraft` can have changed them.
         const { local, cameraState, georef } = draft;
         if (this._pickedScanClosed(georef)) {
           this._setHint('The scan this point was picked on was closed, so the annotation was not saved');
@@ -424,9 +424,9 @@ export class AnnotationController {
   }
 
   /**
-   * The scan of the open new-note card goes on as `on`: its copy at another
-   * density, or its file opened again. The card stays open, and Save makes the
-   * note there. `by` is how far the scan moved in the scene.
+   * The scan of the open new-note card is replaced by `on`: its copy at another
+   * density, or its file opened again. The card stays open, and Save puts the
+   * note on `on`. `by` is how far the scan moved in the scene.
    */
   moveDraft(on: Pick<AnnotationGeoref, 'pickedCloud' | 'pickedStream'>, by: readonly [number, number, number]): void {
     const draft = this._draft;

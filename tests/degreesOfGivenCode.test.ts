@@ -64,7 +64,7 @@ type Request = Pick<ConvertOptions, 'crsMode' | 'sourceEpsg' | 'targetEpsg'>;
 const REQUESTS = [['Reproject with one code for source and target', 'reproject'], ['Assign', 'assign']] as const;
 const giving = (mode: 'reproject' | 'assign', code: number): Request => ({ crsMode: mode, targetEpsg: code, ...(mode === 'reproject' ? { sourceEpsg: code } : {}) });
 
-/** One export, asked as the Export tab asks for it and as the batch dialog does: both give the same bytes, .prj, warnings and refusal. */
+/** One export with the options of the Export tab and with those of the batch dialog: both give the same bytes, .prj, warnings and refusal. */
 function exported(cloud: PointCloud, format: ConvertFormat, request: Request) {
   const options = { format, ...request, allowSpectralLoss: true };
   const tab = convertCloud(cloud, { ...options, resolvedSourceCrs: inspected(cloud), sourceEpsgReplaces: true });
@@ -105,7 +105,7 @@ describe.each(UNCODED)('%s', (_name, scan, refused14) => {
     expect(copy.metadata?.crs).toMatchObject({ epsg: 32612, isGeographic: false });
   });
 
-  it('LAS 1.4 with EPSG:4326 as the source and target code holds degrees, or is refused for the unit the source gives', async () => {
+  it('LAS 1.4 with EPSG:4326 as source and target holds degrees, or is refused for the unit of the source', async () => {
     const cloud = await open(scan);
     const { file, refused } = exported(cloud, 'las14', giving('reproject', 4326));
     const source = sourceInEffect(inspected(cloud), 4326, true, () => scan.places === DEGREES);
@@ -173,7 +173,7 @@ describe('the record of the source for its own code', () => {
     }
   });
 
-  it('EPSG:32612 in a geographic record stays in degrees in every mode, and LAS 1.4 is refused for the unit of the code', async () => {
+  it('EPSG:32612 in a geographic record stays in degrees in every mode; LAS 1.4 is refused for the unit of the code', async () => {
     const said = 'EPSG:32612 is defined in metres, but the source gives its coordinates in degrees.';
     const cloud = await open(las({ keys: [[1024, 2], [3072, 32612], [4099, 9001]] }, DEGREES));
     for (const request of [{ crsMode: 'keep' }, giving('reproject', 32612), giving('assign', 32612)] as const) {
@@ -203,7 +203,7 @@ describe('the batch dialog and the Export tab', () => {
     return run.produced;
   }
 
-  it('a folder with a list in degrees and a UTM file comes out in EPSG:4326 with every point of the list in its place', async () => {
+  it('a list in degrees and a UTM file both come out in EPSG:4326, with every point of the list in its place', async () => {
     const files = [['terrain.xyz', UNCODED[0]![1]], ['utm.las', UTM_FILE]] as const;
     for (const format of ['LAS 1.2', 'LAS 1.4']) {
       const [terrain, utm] = await batch(format, files);

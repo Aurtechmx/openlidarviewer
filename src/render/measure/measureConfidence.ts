@@ -96,9 +96,9 @@ export function unitFactsOf(frames: readonly MeasureUnitFrame[]): MeasureUnitFac
 }
 
 /**
- * The scene facts one measurement is graded against. The open scene proves
- * nothing about a measurement whose scan is not open, and the unit facts of
- * one that names its scans are theirs, whichever scan is active.
+ * The scene facts one measurement is graded against. A measurement whose scan is
+ * not open takes none from the open scene. One that names its scans takes its
+ * unit facts from them, whichever scan is active.
  */
 export function sceneFactsFor(s: { readonly scanNotOpen?: boolean; readonly unitFacts?: MeasureUnitFacts }, scene: MeasureSceneContext): MeasureSceneContext {
   if (s.scanNotOpen) return { ...UNRESOLVED_SCENE_CONTEXT, unitVerified: false };

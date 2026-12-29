@@ -130,8 +130,9 @@ const CLICK_SLOP_PX = 4;
 const firstVertexKind = (k: MeasurementKind): boolean => k === 'area' || k === 'volume' || k === 'polyline' || k === 'profile';
 
 /**
- * Why a profile has no chart, or a volume no cut and fill. `frames` marks a reason that is the scans it was drawn on,
- * `apart` one noted while those scans were drawn from different origins, so its points do not lie together once they share a frame.
+ * Why a profile has no chart, or a volume no cut and fill. `frames`: the scans it was drawn on are the reason.
+ * `apart`: the reason was noted while those scans were drawn from different origins, so its points do not lie
+ * together once the scans share a frame.
  */
 interface UnreadNote { readonly text: string; readonly frames?: true; readonly apart?: true }
 
@@ -542,7 +543,7 @@ export class MeasureController {
   private _hoverPick: PickPlacement | null = null;
   /** Stable layer id of a picked cloud, or null for a single-layer scene. */
   private _layerOf: ((layer: unknown) => string | null) | null = null;
-  /** The same in every scene, and of the one open scan when no cloud is given. */
+  /** Like `_layerOf`, but it also gives an id while one scan is open, and the id of that scan when no cloud is given. */
   private _scanOf: ((layer?: unknown) => string | null) | null = null;
   /**
    * Profile sampler — injected by the Viewer once a cloud is attached.
@@ -1271,7 +1272,7 @@ export class MeasureController {
     return own && pickedUnitFrame(own, new Set(this._pickIds(m)).size > 1, this._worldUp);
   }
 
-  /** The unit facts of the scans `m` was picked on. A row that reads no height reads none in the horizontal unit. */
+  /** The unit facts of the scans `m` was picked on. A row that reads no height does not report a borrowed vertical unit. */
   private _unitFacts(m: Measurement): Pick<MeasurementSummary, 'unitFacts'> {
     const own = this._ownFrames(m);
     if (!own) return {};
@@ -1347,10 +1348,10 @@ export class MeasureController {
   }
 
   /**
-   * Replace all measurements, as when a session opens: the shape being drawn, what
-   * an Undo brings back and the reasons for withheld charts go. With `open`, the
-   * shape being drawn or null, work of another scan joins the list: `open` goes on
-   * and the rest stays.
+   * Replace all measurements, as when a session opens. This clears the shape being
+   * drawn, what an Undo brings back and the reasons for withheld charts. With `open`
+   * (the shape being drawn, or null), work of another scan joins the list: `open`
+   * stays the shape being drawn, and the rest is kept.
    */
   loadMeasurements(measurements: Measurement[], open?: OpenShape | null): void {
     if (open === undefined) { this._removed.clear(); this._undoSlot = null; this._dropNotes(measurements); }
@@ -1395,10 +1396,10 @@ export class MeasureController {
     // The row, its breakdown and the overlay obey one refusal: a frame whose axes are not ground
     // distances prints the reason, and a figure withheld on the position step leaves no breakdown.
     const refusal = this._refusalOf(m);
-    // A chart or a volume stored with such work was read along one height, so it is not shown either.
+    // A chart or a volume stored with such work was read as if the heights were in one frame, so it is not shown either.
     if (refusal !== null && refusal === this._heightRefusal) return { id: m.id, kind: m.kind, name: m.name, value: refusal, ...this._unitFacts(m) };
     const metricsOk = refusal === null && this._upRefusalText === null && this._unresolved(m).length === 0;
-    // A headline that is itself a refusal has said what the frames refuse.
+    // When the headline is a refusal, it already gives the reason from the frames, so that reason is not repeated.
     const note = this._chartWithheld.get(m.id), unread = note?.frames && refusal !== null ? undefined : note?.text;
     const spaceOk = metricsOk && this._heightRefusal === null; // figures that read a height
     return {
@@ -1649,11 +1650,9 @@ export class MeasureController {
    */
   resampleProfile(id: string, params: ProfileResampleParams): boolean {
     if (!this._withoutDrag(() => this._resampleWith(id, params))) return false;
-    // Persist the applied parameters (metre-space, pre-clamp — the clamp
-    // re-runs at every use) so they survive a reload and become the standing
-    // preference for the NEXT profile drawn (`_commitDraft` reads them). A
-    // Reset persists the all-null record, which decodes back to "no
-    // preference" — future commits return to the true defaults.
+    // Store the applied parameters (metre-space, before the clamp, which runs at
+    // every use) as the preference for new profiles (`_sampleProfile` reads them).
+    // A Reset stores the all-null record, which means the defaults.
     storageSet(PROFILE_SAMPLER_DEFAULTS_KEY, encodeSamplerParams(params));
     this._forgetMoveUndo();
     this._emitChange();
@@ -1786,7 +1785,7 @@ export class MeasureController {
         const read = m.profileProvenance!.fileRead!;
         if (!this._toLoaded(m, read)) {
           clearProfileSample(m);
-          this._chartWithheld.set(m.id, { text: 'Profile chart withheld: the corridor read from the file was let go and no loaded points can be read along this line.' });
+          this._chartWithheld.set(m.id, { text: 'Profile chart withheld: no loaded points can be read along this line.' });
         }
         m.profileFileRead = read;
         m.trust = this._gradeMeasurement(m);
@@ -1878,10 +1877,10 @@ export class MeasureController {
   }
 
   /**
-   * Ask the scans `m` is on why it has no figure, when nothing else is known to
-   * be the reason. When they were the reason and allow the figure, it is worked
-   * out where its points lie on them as they were picked. Work that names no
-   * scan keeps what it was drawn with.
+   * Check whether the scans `m` is on are the reason it has no figure, when no
+   * other reason is known. When they were the reason and allow the figure again, it
+   * is computed, if its points still lie on them as they were picked. Work that
+   * names no scan keeps the reason noted when it was drawn.
    */
   private _askUnread(m: Measurement): void {
     const note = this._chartWithheld.get(m.id);
@@ -1952,18 +1951,18 @@ export class MeasureController {
     this._ownerProvider = provider;
   }
 
-  /** The list and what an Undo puts back into it, which so has the grade it would have there. */
+  /** The list, and the work an Undo puts back into it, so that work has the same grade as if it were in the list. */
   private _gradedWork(): Measurement[] {
     const dragged = this._drag?.id === this._draft?.id ? null : this._drag?.before;
     return [...this._measurements, ...this._removed, ...[this._undoSlot?.before, dragged].filter((m) => !!m)];
   }
 
-  /** The work that is not in the list: the shape being drawn, the deleted measurements, what the kept step brings back, and a measurement whose vertex is dragged as it was. */
+  /** The work that is not in the list: the shape being drawn, the deleted measurements, what the kept Undo step brings back, and a measurement whose vertex is being dragged, as it was before the drag. */
   heldWork(): Measurement[] {
     return [...new Set([...this._openShapes(), ...this._removed, ...[this._undoSlot?.before, this._drag?.before].filter((m) => !!m)])];
   }
 
-  /** The shape being drawn, the same as it was before a drag of its vertex, and the one the kept step opens again. */
+  /** The shape being drawn, that shape as it was before a drag of its vertex, and the shape the kept Undo step opens again. */
   private _openShapes(): OpenShape[] {
     const dragged = this._drag?.id === this._draft?.id ? this._drag?.before : null;
     return [this._draft, dragged, this._undoSlot?.saved, this._undoSlot?.dropped].filter((m) => !!m);
@@ -1973,11 +1972,11 @@ export class MeasureController {
    * Layers are drawn from another origin. `list` holds the measurements at
    * their new places, or is null when none moved. The shape being drawn stays
    * open: `place` returns it as it is when its scans stay, returns it at its new
-   * place when they moved, or returns null to clear it. It places the shape an
-   * Undo of a save opens again too, with `undo` true. The other work an Undo
-   * brings back that `moved` names is dropped, since it is held at the old
-   * place; the rest can still be brought back. The work of a preview that comes
-   * down leaves the list in the same way, with `moved` naming it.
+   * place when they moved, or returns null to clear it. `place` is also called,
+   * with `undo` true, for the shape that an Undo of a save opens again. Other work
+   * an Undo brings back is dropped when `moved` names it, since it is held at the
+   * old place; the rest can still be brought back. When a preview is taken down,
+   * its work leaves the list in the same way, with `moved` naming it.
    */
   layersMoved(list: Measurement[] | null, moved: (m: Measurement) => boolean, place: (open: OpenShape, undo: boolean) => OpenShape | null = (open) => open): void {
     const kept = [...this._removed].filter((m) => !moved(m));
@@ -2384,7 +2383,7 @@ export class MeasureController {
     return m === this._draft ? scansByPoint(m) : this._savedScans.of(m);
   }
 
-  /** Give the points of `m` their scans, and name those. */
+  /** Record the scans of each point of `m`, and update the scans `m` names. */
   private _setPointScans(m: Measurement, scans: PointScans[]): void {
     if (m === this._draft) { setPointScans(m, scans); return; }
     nameScans(m, scans);
@@ -2398,7 +2397,7 @@ export class MeasureController {
     return { ids: id ? [id] : [], named: !!named };
   }
 
-  /** The scans a point taken from the measurements `from` is on. One that names no scan is on the one that is open. */
+  /** The scans of a point taken from the measurements `from`. A measurement that names no scan is on the one that is open. */
   private _scansOfWork(from: readonly Measurement[]): PointScans {
     const ids = from.map((m) => this._pickIds(m));
     return { ids: [...new Set(ids.flatMap((own) => (own.length > 0 ? own : this._scansOfPick().ids)))], named: ids.some((own) => own.length > 0) };
@@ -2982,9 +2981,9 @@ export class MeasureController {
   }
 
   /**
-   * Run `read`, which works figures of the list out again, with a held vertex of a saved measurement where it was
-   * before the drag. The figures are those of that outline until the vertex is let go, so a cancelled drag, an Undo
-   * and work that leaves the list while it is held keep an outline and the figures that belong to it.
+   * Run `read`, which computes figures of the list again, with a held vertex of a saved measurement put back where
+   * it was before the drag. Until the vertex is released the figures are those of that outline, so the two match
+   * when the drag is cancelled or undone, or work leaves the list during it.
    */
   private _withoutDrag<T>(read: () => T): T {
     const drag = this._drag, m = drag ? this._measurements.find((x) => x.id === drag.id) : undefined;
@@ -3111,11 +3110,10 @@ export class MeasureController {
     const m = this._measurements.find((x) => x.id === draggedId);
     if (m && e && drag.placed) {
       this._rederiveEdited(m);
-      // A dragged endpoint changes the support under it — re-grade so the trust
-      // badge can't keep claiming "well supported" after a vertex moved into a void.
+      // A dragged endpoint changes the support under it, so the trust is graded again.
       m.trust = this._gradeMeasurement(m);
       this._undoSlot = { id: m.id, before: drag.before, withheld: drag.withheld };
-    } else if (m && m.trust !== drag.before.trust) m.trust = this._gradeMeasurement(m); // graded while the vertex, which is back, was held elsewhere
+    } else if (m && m.trust !== drag.before.trust) m.trust = this._gradeMeasurement(m); // the grade was given while the vertex was held elsewhere, and the vertex is back in place
     this._emitChange();
   }
 
@@ -3515,7 +3513,7 @@ export class MeasureController {
     return stationsAlongLine({ a, b, up, intervalM: horizontal / 7 }).slice(1, -1);
   }
 
-  /** The open shape with the scan under the cursor among its picks, so its live label reads as a click there will. */
+  /** The open shape with the scan under the cursor among its picks, so its live label reads as it will after a click there. */
   private _asClicked(d: Measurement): Measurement {
     const over = this._hoverPick, raw = this._cursorRaw;
     const id = over && raw && sameVec(over.point, raw) ? this._layerOf?.(over.layer) : null;

@@ -119,16 +119,16 @@ export interface WorkReads<T> {
   readonly refusal: WorkRefusal | null;
 }
 
-/** The id work on the open stream names, or null: a COPC or EPT has none. */
+/** The id that work drawn on the open stream records, or null: a COPC or EPT has none. */
 export const streamIdOf = (stream: unknown): string | null => streamRecordOf(stream)?.layerId ?? null;
 
 /**
- * The clouds a figure of work drawn on the layers `on` is worked out from.
- * `idOf` gives the stable id of a layer; `stream` is the open stream with its
- * id, null when none is open. A stream with no id is named by no work.
+ * The clouds read for a figure drawn on the layers `on`. `idOf` gives the stable
+ * id of a layer; `stream` is the open stream with its id, null when none is open.
+ * No work can name a stream that has no id.
  *
- * Work that names no layer reads what {@link integrableClouds} gives, and so
- * does work on layers that all share the frame, less any layer outside it.
+ * Work that names no layer reads what {@link integrableClouds} gives. Work on
+ * layers that all share the frame reads the same, without any layer outside it.
  * Work on one layer outside the frame reads that layer alone, in its own
  * frame. The points of several layers that do not all share the frame are not
  * joined. A stream is never placed in the frame, so it is read alone for its
@@ -155,7 +155,7 @@ export function workClouds<T extends IntegrableEntry>(
   const why = shut ? (shut.mesh.visible ? 'locked' : 'hidden') : null;
   if (own.every(sharesFrame)) {
     const clouds = integrableClouds(all).filter(sharesFrame);
-    // With every layer in one frame and no stream, the frames keep nothing out.
+    // With every layer in one frame and no stream, the frames are not the reason for an empty read.
     return clouds.length > 0 || (!stream && all.every(sharesFrame)) ? { clouds, stream: false, refusal: null } : nothing(why);
   }
   if (own.length > 1) return nothing('no-shared-frame');
@@ -415,15 +415,15 @@ export interface LassoReads<E> {
   readonly layers: Array<readonly [string, E]>;
   /** Whether the open stream is read; it is when no static layer is. */
   readonly stream: boolean;
-  /** What a shown scan that is not read is: a static layer, else the stream; null when every shown scan is read. */
+  /** The kind of a shown scan that is not read: a static layer if there is one, else the stream. Null when every shown scan is read. */
   readonly leftOut: 'layer' | 'stream' | null;
   /** Whether every open scan shares the frame. A stream is never placed in it. */
   readonly oneFrame: boolean;
 }
 
 /**
- * What a lasso drawn while layer `activeId` is active reads. The lasso is work
- * on the active scan: when that one is shown, unlocked and outside the frame
+ * What a lasso reads when it is drawn while layer `activeId` is active. The lasso
+ * belongs to the active scan: when that one is shown, unlocked and outside the frame
  * the layers share, it is read alone, in its own frame. Otherwise the layers of
  * {@link integrableEntries} are read, or with none of them the open stream.
  */
@@ -447,8 +447,8 @@ export function lassoReads<E extends IntegrableEntry>(
 
 /**
  * Why a lasso found too few points: `why` as the walk over `reads` gives it,
- * or, when there were simply too few, that a shown layer was left out for its
- * frame. The shape may be drawn on that one.
+ * or, when there were too few, that a shown layer was left out for its frame.
+ * The lasso may have been drawn over that layer.
  */
 export function lassoShortfall(reads: LassoReads<unknown>, why: LassoEmptyReason): LassoEmptyReason {
   if (why !== 'too-few' || reads.leftOut !== 'layer') return why;

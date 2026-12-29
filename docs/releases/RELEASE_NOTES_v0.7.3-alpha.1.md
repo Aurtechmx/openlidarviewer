@@ -9,9 +9,9 @@ releases through v0.6.6 remain available under MIT.
 
 ## Summary
 
-v0.7.3 adds tools for checking a scan and for handing the check to another person. A review package puts a saved session, its findings and views, the scan report and other results into one file that a second person opens and verifies. New terrain tools list the cells that need a check, analyse the ground inside a boundary file, compare it with a reference raster or surveyed checkpoints, and run the analysis of an area again from the receipt saved in its DEM package. A profile can read every return from a streamed COPC file, and a clip of a streamed scan opens as a copy whose classes can be edited. GeoTIFF images are drawn under the scan, and LAS exports can be written as LAZ.
+v0.7.3 adds tools for checking a scan and for handing the check to another person. A review package puts a saved session, its findings and views, the scan report and other results into one file that a second person opens and verifies. New terrain tools list the cells that need a check, analyse the ground inside a boundary file, compare it with a reference raster or surveyed checkpoints, and repeat the analysis of an area. A profile can read every return from a streamed COPC file, and a clip of a streamed scan opens as an editable copy. GeoTIFF images are drawn under the scan, and LAS exports can be written as LAZ.
 
-Tools marked preview or experimental are labelled so because their scope or testing is limited. Some figures differ from v0.7.2; the list is [below](#figures-and-refusals-that-differ-from-v072).
+Tools marked preview or experimental have limited scope or testing. Some figures differ from v0.7.2; the list is [below](#figures-and-refusals-that-differ-from-v072).
 
 ## What's new
 
@@ -19,9 +19,9 @@ Tools marked preview or experimental are labelled so because their scope or test
 
 - Create review package, on the Export tab or in the command palette, writes one `.olvreview` file with the saved session, the findings you tick, the saved view each one opens, and optional extras: the scan report, a picture, the scan files, image layers, a two-scan comparison and summaries of the analyses.
 - Open review package, or a dropped `.olvreview` file, shows the report, findings and comparison before any scan is opened, and never changes the package.
-- Each file is checked against its recorded SHA-256; one that does not match is listed and not shown. An included scan is checked when you open it. A scan recorded with a whole-file SHA-256 opens only when it matches. A copy of a scan recorded without it opens unchecked, and the panel says so. A remote scan is opened from its address and checked by the fingerprint of its head and root page and by its ETag, when the package holds them.
+- Each file is checked against its recorded SHA-256; one that does not match is listed and not shown. A scan recorded with a whole-file SHA-256 opens only when it matches; a copy of one recorded without it opens unchecked, and the panel says so. A remote scan is checked by the fingerprint of its head and root page and by its ETag, when the package holds them.
 - Terrain replay inputs, off until ticked, hold the points and receipt of an area analysis, up to 2,000,000 points. The recipient computes the terrain again with no scan open and sees whether it matches. The option puts point coordinates in the package.
-- A package is not encrypted. The session in it carries the scan file names and every measurement a session can hold. It also carries the job details, client name included, and the flight path, unless you untick them. The scan report lists every annotation on the active scan, ticked or not. What travels and what is left out is in the [usage guide](../usage.md#review-packages).
+- A package is not encrypted. It carries the scan file names, every measurement a session can hold and, unless you untick them, the job details (client name included) and the flight path. The scan report lists every annotation on the active scan, ticked or not. See the [usage guide](../usage.md#review-packages).
 
 ### Attachments
 
@@ -45,7 +45,7 @@ Tools marked preview or experimental are labelled so because their scope or test
 
 ### Checkpoints
 
-- Compare with checkpoints reads surveyed checkpoints from a CSV file, or survey points from a LandXML 1.2 file once you confirm the coordinate system, vertical reference and units. It gives RMSE, mean, median, NMAD and the 95th percentile of the differences, from 20 independent checkpoints up. A line with more values than the header has names is listed as not read, because a comma inside a number may have moved its values to the wrong columns.
+- Compare with checkpoints reads surveyed checkpoints from a CSV file, or survey points from a LandXML 1.2 file once you confirm the coordinate system, vertical reference and units. It gives RMSE, mean, median, NMAD and the 95th percentile of the differences, from 20 independent checkpoints up. A line with more values than the header has names is listed as not read.
 - Review on scan (preview) lists every checkpoint beside the scan, largest difference first, and marks each one on it.
 - Save results CSV writes one row per checkpoint. Save CSV and summary (ZIP) adds a JSON summary.
 - The figures describe this terrain at these checkpoints and are not a survey accuracy class. The method is in [checkpoints.md](../methods/checkpoints.md).
@@ -95,30 +95,30 @@ Tools marked preview or experimental are labelled so because their scope or test
 ## Figures and refusals that differ from v0.7.2
 
 - A LAS exported by v0.7.2 from a scan whose WKT gives one of ten vertical CRSs carries another datum's code in its GeoTIFF keys: EPSG:5740 and 7707 were written as 5701; 5786, 8357 and 9650 as 5705; 9245, 20034 and 20035 as 6647; 10918 as 5703; 10919 as 6360. LAS 1.2 holds no other vertical code. In LAS 1.4 the WKT record is right and the keys contradict it. Export these files again.
-- With several scans open, a measurement, a volume, a profile and a lasso volume are worked out from the scan they are on, and the scans in one frame with it, in the units of that scan. v0.7.2 could take the points or the units of another open scan: beside a streamed scan in US survey feet, a 20.100 m line on a loaded scan read 6.1264 m. Measure again where scans in different coordinate systems were open together.
+- With several scans open, a measurement, volume or profile is worked out from its own scan and the scans in one frame with it, in the units of its scan. v0.7.2 could take the points or the units of another open scan: beside a streamed scan in US survey feet, a 20.100 m line on a loaded scan read 6.1264 m. Measure again where scans in different coordinate systems were open together.
 - A height, slope, profile, box, volume or angle picked across two scans whose heights are not in one frame gives no figure and says why. v0.7.2 read a height between two returns 150 m apart as 0.0 cm.
 - The net grade of a profile in the Survey Summary and Technical Report is taken from the first to the last sampled station with ground. v0.7.2 left out the ground under a gap, so a line across a building could read -2.00% where it falls 4.88%. Export reports with such profiles again.
-- A source EPSG typed for Reproject in the Export tab is used. v0.7.2 used the code of the scan whatever was typed, so check the files made with a typed source code.
+- A source EPSG typed for Reproject in the Export tab is used. v0.7.2 used the code of the scan whatever was typed, so check the files made with a typed source EPSG code.
 - KML, GeoJSON, Scan area, the survey search and Reproject refuse a scan whose points cannot be in the UTM zone of its EPSG code, and one whose file states another unit than that code. v0.7.2 placed such a scan wrongly without a warning. True north is not stated for such a scan either.
 - Reproject is refused for an EPSG code that OLV has no projection definition for, State Plane codes included. v0.7.2 wrote a scan with a declared height unit in its source coordinates, with a warning.
 - When a scan holds no WKT and its unit contradicts its EPSG code, such as EPSG:2229 with a unit key of metres, LAS 1.4 and the difference raster are refused. The XYZ, ASC, DEM, Flow Pulse and Terrain Access exports are written without a `.prj`, and the reason is stated. A WKT in the file is still written, with its own unit.
-- A scan in World Mercator (EPSG:3395), PDC Mercator (EPSG:3832) or Mercator 41 (EPSG:3994) gives no ground lengths, areas, slopes or volumes, and terrain analysis and Compare elevation refuse it. v0.7.2 gave grid figures as ground figures: at 60° N a World Mercator length read about twice the ground length. Any other Mercator grid, the Caspian Sea grid (EPSG:3388) included, is measured only where its scale at the scan is within 1% of true scale. A GeoTIFF that names its Mercator conversion by code alone is measured as it is. Reproject an EPSG:3395 scan to a local system such as UTM on the Export tab, and the other two with PROJ, GDAL or PDAL, then measure again.
+- A scan in World Mercator (EPSG:3395), PDC Mercator (EPSG:3832) or Mercator 41 (EPSG:3994) gives no ground lengths, areas, slopes or volumes, and terrain analysis and Compare elevation refuse it. v0.7.2 gave grid figures as ground figures: at 60° N a World Mercator length read about twice the ground length. Mercator grids made for one area, such as EPSG:3000 to 3002, are measured. Any other Mercator grid, the Caspian Sea grid (EPSG:3388) included, is measured only where its scale at the scan is within 1% of true scale. A GeoTIFF that names its Mercator conversion by code alone is measured as it is. Reproject an EPSG:3395 scan to a local system such as UTM on the Export tab, and the other two with PROJ, GDAL or PDAL, then measure again.
 - On a Web Mercator scan the dataset story, the capture card, the Profile Workbench and the space report give no plan figures in metres. v0.7.2 gave grid metres there. Web Mercator named only in Esri's spelling, with no EPSG code, is refused in the same way.
-- A measured figure that a file's own 32-bit coordinates leave uncertain by more than 10 mm is withheld with the reason. On a file that stores projected coordinates as 32-bit floats, as some PLY, PCD, E57, PNTS and glTF files do, horizontal and 3D distances are withheld when the coordinates pass 131,072 m, unless the line runs along a finely stored axis. Heights stay available.
+- A measured figure that a file's own 32-bit coordinates leave uncertain by more than 10 mm is withheld with the reason. On a file that stores projected coordinates as 32-bit floats, as some PLY, PCD, E57, PNTS and glTF files do, horizontal and 3D distances are withheld when the coordinates pass 131,072 m, unless the line runs along an axis stored in fine enough steps. Heights stay available.
 - A terrain surface from a file whose 32-bit coordinates are stored in steps over 10 mm is graded Preview at best, and its exports are marked exploratory. v0.7.2 did not check that step.
 - A point list of four or more columns with no usable header, whose first column is a whole number that counts up by 1 from 0 or 1, is read with that column as a point id and x, y and z from the next three. A list with colour in columns 4 to 6 only is read as x, y, z and colour. A load warning says which, and a first line that names the columns settles it. v0.7.2 read x from the first column.
 - A scan whose WKT gives the vertical system after the horizontal one, `PROJCS[...],VERTCS[...]`, has its heights read in the vertical system's own unit. v0.7.2 read them in the horizontal unit, so metre heights on a US survey foot grid came out 0.3048 times their value.
 - Compare elevation grids heights above a height shared by both scans, so the same change gives the same classes and volumes at any elevation, and a change equal to the level of detection counts as unchanged (`olv.change.dtm-difference@5`). Compare the two scans again before setting a new result beside a saved one.
 - Compare elevation matches vertical datums by EPSG code. It refuses two scans whose codes name different references, a scan whose vertical name and code disagree, depth codes, and two different geoid models on one datum. A datum it cannot confirm gives no figures.
 - A saved session or review package keeps a remote scan's URL without its user name, password, fragment and query string, except an S3 `versionId`, so a key or token there is not written to the file. A scan behind a signed or keyed URL must be opened from its full URL again.
-- Generalized contour lines do not cross each other or themselves where the traced lines do not, so some are simplified less than the style sets, and the export states how many.
+- Generalized contour lines do not cross where the traced lines do not. Some are therefore simplified less than the style sets, and the export states how many.
 - `angle_deg` in measurement exports is rounded to three decimals, and Flow Pulse draws a cell whose estimated peak flow is exactly the 1 L/s line threshold.
 - The public dataset list holds three COPC datasets. Channel Islands, San Francisco, Boulder and north Front Range, and Grand Canyon National Park are not in it. An EPT dataset opens from Open from URL.
 - A reopened LAS, LAZ, XYZ, ASC, PLY or OBJ export that states a 32-bit source step is limited by that step, as its source was.
-- Volumes take out the curvature of the surface inside each grid cell, where a plain median reads a cap high and a bowl low. With a known base the ± band is a 68% interval for independent height noise and curvature inside a cell. With the fitted base of the lasso and polygon tools it is a diagnostic.
-- Measurement snapping and picks never use a Withheld point. Auto-classify leaves them out of its ground surface and gives them a class like any other point. The Duplicate Points and Stray Outliers rows of the health check, and volumes on a scan reduced for display, leave them out.
+- Volumes take out the curvature of the surface inside each grid cell. v0.7.2 read a cap high and a bowl low. With a known base the ± band is a 68% interval for independent height noise and curvature inside a cell. With the fitted base of the lasso and polygon tools it is a diagnostic.
+- Withheld points are left out of measurement snapping and picks, the ground surface of Auto-classify, and the Duplicate Points and Stray Outliers rows of the health check. On a scan reduced for display, volumes, terrain analysis, profiles and comparisons leave them out too.
 - Terrain analysis, volumes, profiles and measurement picks leave out the Withheld points of a LAS or LAZ streamed from disk. v0.7.2 read them as ordinary points and gave their count as unknown, so check the figures of such a file that has Withheld points.
-- A LAS or LAZ streamed from disk shows an intensity, colour or GPS time marked as not measured as missing, where v0.7.2 showed the stored value, usually 0, and keeps the dark parts of 16-bit colour dark. Its index is built again the first time the file opens.
+- A LAS or LAZ streamed from disk shows an intensity, colour or GPS time as missing when the file flags it as not measured. v0.7.2 showed the stored value, usually 0. The dark parts of 16-bit colour stay dark. Its index is built again the first time the file opens.
 
 ## Changes you may notice
 
@@ -129,7 +129,7 @@ Tools marked preview or experimental are labelled so because their scope or test
 - On a scan in US survey feet, imperial figures read in US survey feet, labelled "US ft", on screen, in the profile exports and in the scan report. The station CSV columns end in `_usft`.
 - Contour intervals of 0.1 and 0.25 (m or ft) are available on a surface with a measured RMSE.
 - A session saved with a large LAS or LAZ streamed beside other layers opens its views and camera on that scan. In v0.7.2 they opened away from it.
-- Recovery saves steady work at least every 5 seconds. v0.7.2 waited for a pause of 3 seconds, and work done without one was lost in a crash.
+- Recovery saves steady work at least every 5 seconds. v0.7.2 saved only after a pause of 3 seconds.
 - Two tabs on one scan each keep their own work for recovery. In v0.7.2 the later save replaced the other.
 - Closing a scan keeps session work that waits for another scan. v0.7.2 dropped it without a message.
 - A scan opens when the browser blocks site data. In v0.7.2 no file opened.
@@ -140,7 +140,7 @@ Tools marked preview or experimental are labelled so because their scope or test
 - The public dataset catalogue adds "Ljubljana: GURS CLSS (2023)", Ljubljana's city centre.
 - When the browser draws without the graphics card, a notice says that large scans will be slow and where to turn on hardware acceleration.
 - A tab left open across a new deploy offers a reload that first says what it would discard.
-- Close scan, and replacing the open scan, clear the measurements with no Undo. A scan removed from the Layers list while other loaded scans stay open leaves its measurements in the list. When the last loaded scan is removed beside a streamed one, its work is kept for the file, and a message says so.
+- Close scan, and replacing the open scan, clear the measurements with no Undo. A scan removed from the Layers list while other loaded scans stay open leaves its measurements in the list. When the last loaded scan is removed beside a streamed one, its work is kept for the file.
 
 ## Fixes
 
@@ -160,14 +160,13 @@ These are the faults of v0.7.2 most likely to have affected a result or lost wor
 - The coordinate system, Extra Bytes and class descriptions of a COPC file are read when they lie past its first 16 KiB. A class description record of a non-standard size is not read as class names.
 - A 3D Tiles set that keeps nested `tileset.json` files in subfolders loads its tiles from those folders. v0.7.2 refused such a set or loaded none of the nested tiles.
 - Points whose GPS time or intensity the file flags as missing are drawn grey and do not move the colour range.
-- A scan reduced for display keeps its Withheld flags, and terrain analysis, profiles and comparisons leave those points out.
 - Measurements, annotations and views placed on the preview of a large LAS or LAZ stay with the file when the index completes, when a sample opens in its place, and when you cancel.
 - Edits made to an opened session while it waits for its scan are kept when a loaded scan opens. OLV asks before a large LAS or LAZ, or another session, replaces them. The session is applied even if its file was moved or changed after it was opened.
 - Work on a LAS or LAZ streamed beside another scan is saved at its own survey coordinates.
-- The work of a loaded scan that is removed beside a streamed one comes back at its survey position when its file opens again. v0.7.2 could save it as work of the streamed scan or of the next file, at a wrong place, or drop it with no message.
+- The work of a loaded scan that is removed beside a streamed one comes back at its survey position when its file opens again. v0.7.2 could save it under another file, at a wrong place, or drop it with no message.
 - A stored copy that you restore from the recovery notice is deleted once the session on the page is stored. v0.7.2 deleted it first, so the work was lost when the page closed in between.
 - A volume reopened on a scan with another unit keeps its outline, and its cut, fill and net are withheld with the reason.
-- An edit of a profile's corridor width, percentile or sample count is kept when the list is redrawn before it is applied.
+- An edit of a profile's corridor width, percentile or sample count is kept when the list is redrawn.
 - Batch conversion works on a page served over plain HTTP, and its file list is locked while a conversion runs.
 - Files saved from a streamed scan name each channel they leave out.
 - Closing a large LAS or LAZ while its preview is on screen stops the index build.

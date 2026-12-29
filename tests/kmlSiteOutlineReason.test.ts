@@ -71,7 +71,7 @@ describe.each(SCANS)('the site KML of a scan with %s', (_, open, reason, brief) 
     expect(kml.refused).toEqual([]);
   });
 
-  it('is off with the reason when the only saved view was made on another scan, and names both beside a note', async () => {
+  it('is off with the reason when the only view is of another scan, and names both beside a note', async () => {
     const s = scanScene();
     const a = s.open(gridScan('zone31.las', [400_000, 4_600_000, 80], UTM31));
     s.saveView([5, 5, 60], [5, 5, 2]);

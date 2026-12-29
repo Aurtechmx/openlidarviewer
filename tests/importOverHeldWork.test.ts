@@ -1,14 +1,9 @@
 /**
- * importOverHeldWork.test.ts: a session that holds another state of work that
- * waits for a scan that is not open, as a file saved before a note was
- * retitled. What these tests would catch:
- *
- *  - An import that replaces the newer state of a held note or measurement
- *    with the older one of its file, and asks and says nothing.
- *  - A question about work the file holds in the same state, whatever scans the
- *    file was saved with.
- *  - A declined question that still changes the held work, or a replaced state
- *    that is not in the recovery journal.
+ * importOverHeldWork.test.ts: a session is imported that holds another state of
+ * work that waits for a scan that is not open. The import asks before it
+ * replaces the held state, and the replaced state is kept in the recovery
+ * journal. It asks nothing when both states are the same, and a declined
+ * question changes nothing.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 

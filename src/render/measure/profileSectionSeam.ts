@@ -8,8 +8,7 @@
  * themselves. They have to agree about which layers contributed, or a chart
  * and the points behind it describe different scenes. Both are served here
  * from a single eligibility decision, {@link workClouds} over the layers the
- * profile was drawn on. The volume walk uses it too, so there is no second
- * rule to drift from.
+ * profile was drawn on. The volume walk uses it too.
  *
  * The host is reached only through {@link ProfileSectionSeamDeps}, a set of
  * accessor functions closing over whatever holds the layers and the resident
@@ -173,7 +172,7 @@ export interface ProfileSectionSeamDeps {
   streamingCoverage: () => StreamingCoverage | null;
   /** What the open streaming source is recorded as. Absent = {@link STREAMING_SOURCE_ID}. */
   streamingSourceId?: () => string;
-  /** The layer id work drawn on the open streaming source names, or null when it names none. */
+  /** The layer id that work drawn on the open streaming source records, or null when it records none. */
   streamingLayerId?: () => string | null;
   /** The point data record format the streamed source declares (COPC), or undefined (EPT). */
   streamingPointFormat?: () => number | undefined;
@@ -503,7 +502,7 @@ function sameCorridor(h: HeldFileRead, a: Vec3, b: Vec3, up: Vec3, halfWidth: nu
     && len > 0 && dot / len >= 1 - 1e-12 && Math.abs(halfWidth - h.halfWidth) <= h.halfWidth * 1e-9;
 }
 
-/** What a profile drawn on the layers `on` reads. A stream is open when it may be read with no static layer. */
+/** What a profile drawn on the layers `on` reads. The open stream is passed on only when it may be read with no static layer. */
 function readsFor(deps: ProfileSectionSeamDeps, on: readonly string[]): WorkReads<ProfileSeamLayer> {
   return workClouds(deps.layers(), on, (l) => l.id, deps.streamingMayCombine(0) ? { id: deps.streamingLayerId?.() ?? null } : null);
 }

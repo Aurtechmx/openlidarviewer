@@ -67,7 +67,7 @@ describe('the lazily loaded annotation editor', () => {
     expect(parent.children).toEqual([card]);
   });
 
-  it('saves the edit card asked for after the card of a new note, both before the chunk is in, when its scan goes away', async () => {
+  it('saves the edit card asked for after a new note card, before the chunk is in, when its scan goes away', async () => {
     const c = await controller();
     const { createAnnotation } = await import('../src/render/annotate/types');
     const saved = createAnnotation({ title: 'Saved', type: 'note', localPosition: { x: 0, y: 0, z: 0 } });

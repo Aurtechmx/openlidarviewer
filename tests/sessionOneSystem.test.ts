@@ -13,7 +13,7 @@ vi.mock('../src/app/openLocalHeavyLas', async (importActual) => {
   const { withFakeStorage } = await import('./support/sessionScenes');
   return withFakeStorage(await importActual<typeof import('../src/app/openLocalHeavyLas')>());
 });
-// An open computes the checksum of its file two seconds later, and each one is told to every page of this file. Here it settles when a test says so.
+// Opening a scan starts the checksum of its file two seconds later, and the result reaches every page made in this test file. Here a checksum settles only when a test calls `checksum`.
 vi.mock('../src/app/sourceDigestPrefetch', async (importActual) => ({ ...(await importActual<typeof import('../src/app/sourceDigestPrefetch')>()), prefetchDigestWhenIdle: () => {} }));
 
 import { importSession } from '../src/app/sessionIo';
@@ -41,8 +41,8 @@ async function page(set: readonly StaticLayer[], active: StaticLayer, streamed =
   s.toasts.length = 0;
   return s;
 }
-const one = (name: string, of: string): string => `withheld: The coordinate system set for “${name}” left out of the session: a session holds one, and it is read as that of “${of}”.`;
-const several = (names: string, of: string): string => `withheld: The coordinate systems set for ${names} left out of the session: a session holds one, and it is read as that of “${of}”.`;
+const one = (name: string, of: string): string => `withheld: The coordinate system set for “${name}” left out of the session: a session holds the coordinate system of one scan, “${of}”.`;
+const several = (names: string, of: string): string => `withheld: The coordinate systems set for ${names} left out of the session: a session holds the coordinate system of one scan, “${of}”.`;
 
 describe('a system set by hand for a scan the summary of a saved session does not name', () => {
   it.each([

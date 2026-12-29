@@ -2439,7 +2439,7 @@ function parseAnnotations(v: unknown): Annotation[] {
  * A unique measurement id — `crypto.randomUUID`, else random bytes.
  *
  * Only reached for a session whose stored measurement has no id, and for a shape
- * being drawn that has the id of one. `randomUUID` needs a secure context;
+ * being drawn whose id a stored measurement has. `randomUUID` needs a secure context;
  * `getRandomValues` does not, so a viewer served over plain http still mints ids
  * that cannot collide with another tab's.
  */

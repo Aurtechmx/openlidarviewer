@@ -105,7 +105,7 @@ describe('main.ts routes the active loaded scan beside a stream', () => {
     expect(run(rgb, { active: null, modes: ['rgb'] })).toBe(true);
   });
 
-  it('opening a stream beside it leaves its route and the pick of its type, and the settled view of the stream does not route it', () => {
+  it('a stream opened beside it does not change its route or type pick, also when the stream view settles', () => {
     expect(main).toContain('if (settled || !scans.activeCloud()) routeCoordinator.beginScan(settled);');
     expect(main).toContain("if (diag.readinessPhase === 'settled' && !scans.activeCloud()) {");
     expect(main).toContain('get: () => captureProvenance.verdict(scans.activeId),');

@@ -109,7 +109,7 @@ export async function workScene(statics: StaticLayer[] = [], opts: WorkSceneOpti
     saveSession: async () => { saves.push(a.save(true)); return true; },
     notify: (m) => { a.toasts.push(m); },
   });
-  // The scene closed or was replaced: what `retireSceneState` in main.ts clears of it here.
+  // The steps of `retireSceneState` in main.ts that apply here, for a scene that closed or was replaced.
   const retireSceneState = (): void => { panel.setVisible(false); clearLasso(); };
   for (const d of [a.streaming, a.deps]) Object.assign(d, { replaceGuard, retireSceneState, revealAnalysePanel: revealClip });
   Object.assign(a.io, { confirmReplace: replaceGuard });
@@ -289,7 +289,7 @@ export async function workScene(statics: StaticLayer[] = [], opts: WorkSceneOpti
     })),
     /** The measurement called `name`. */
     find: (name: string): Measurement | undefined => measure.getMeasurements().find((m) => m.name === name),
-    /** Messages shown since the last call. The sentence on where a streamed scan is drawn is left out: `tests/heavyLasReplaceGuard.test.ts` holds it and its place before the others. */
+    /** Messages shown since the last call. The sentence on where a streamed scan is drawn is left out: `tests/heavyLasReplaceGuard.test.ts` checks it, and that it comes before the others. */
     said: (): string[] => a.toasts.splice(0).filter((m) => !m.includes(' is drawn from its own origin, ')),
   };
 }
@@ -380,7 +380,7 @@ export async function journalOf(s: WorkScene, disk: Map<string, string>) {
   return {
     /** An interaction, then the longest time its work waits to be stored. */
     async edit(): Promise<void> { s.fire('pointerup'); await vi.advanceTimersByTimeAsync(LONGEST_WAIT_MS + 100); },
-    /** The items stored for each file, by id, and the saved views by name. One that names no recorded scan is of the file its entry is of. */
+    /** The items stored for each file, by id, and the saved views by name. An item or view that names no recorded scan is listed under the file of its entry. */
     stored: (): Record<string, string[]> => {
       const out = new Map<string, Set<string>>();
       for (const e of JSON.parse(disk.get('olv:recovery:journal') ?? '[]') as RecoveryEntry[]) {
@@ -392,7 +392,7 @@ export async function journalOf(s: WorkScene, disk: Map<string, string>) {
         for (const x of [...doc.measurements, ...doc.annotations]) put(x.id, x.owner?.layerId);
         for (const v of doc.views) put(v.name, v.layerId);
       }
-      return Object.fromEntries([...out].map(([file, names]) => [file, [...names].sort()]));
+      return Object.fromEntries([...out].map(([file, names]) => [file, [...names].sort((a, b) => (a < b ? -1 : 1))]));
     },
     end: (): void => { ended.abort(); },
   };

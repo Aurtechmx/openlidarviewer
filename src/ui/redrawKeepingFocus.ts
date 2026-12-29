@@ -6,7 +6,7 @@
  * counts as typed in when its value differs from `defaultValue`.
  */
 
-/** A button by the measurement of its row and its own name, which a redraw leaves as they were. */
+/** Identifies a button by the measurement of its row and its own name. A redraw changes neither. */
 function nameInRow(list: HTMLElement, button: HTMLElement): string {
   let row: HTMLElement | null = button;
   while (row && row.parentElement !== list) row = row.parentElement;

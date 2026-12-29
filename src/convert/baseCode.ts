@@ -17,7 +17,7 @@ import { isGeographicEpsg } from './epsg';
 
 /**
  * The geographic code of a record that calls itself projected, when the unit it
- * states or its values show that the coordinates are no degrees; else null.
+ * states or its values show that the coordinates are not degrees; else null.
  * `fitDegrees` says whether the values fit longitude and latitude, and is asked
  * only when the record states no length. Without it the code stands.
  */

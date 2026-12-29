@@ -11,7 +11,7 @@ import { openModal } from './Modal';
 import { savedViewLabels, type FindingViewChoice } from '../review/packageViews';
 import { alsoHolds, fileSize, listed, positionsText, type SessionHoldings } from '../review/packageContents';
 import { IMAGE_LAYER_PACKAGE_MAX_BYTES } from '../review/assemblePackage';
-import { REVIEW_TITLE_FIELD_MAX } from '../review/packageManifest';
+import { REVIEW_TITLE_FIELD_MAX, reviewSelectionProblem } from '../review/packageManifest';
 
 export interface DialogFinding {
   readonly id: string;
@@ -443,6 +443,8 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
       replayHolds,
       el('div', { className: 'olv-review-dialog-note', text: 'Anyone who has the package can read all of it. Check the notes, file names, attachments and pictures for anything private.' }),
     ]);
+    // A change of the choices can settle what the last press reported.
+    body.addEventListener('change', () => { if (!reading) readStatus.textContent = ''; });
     const handle = openModal({
       title: 'Create review package',
       body,
@@ -475,12 +477,11 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
       const details: Record<string, string> = {};
       if (project.input.value.trim()) details.Project = project.input.value.trim();
       if (author.input.value.trim()) details['Prepared by'] = author.input.value.trim();
+      const selected = rows.filter((r) => r.box.checked);
       const choices: ReviewPackageChoices = {
         title: t,
         project: details,
-        findings: rows
-          .filter((r) => r.box.checked)
-          .map((r) => ({ id: r.f.id, choice: r.select.value === SNAPSHOT ? { kind: 'snapshot' as const } : { kind: 'existing' as const, viewName: d.viewNames[Number(r.select.value)]!, viewIndex: Number(r.select.value) }, ...(r.terrain.wanted() ? { terrainRecord: true as const } : {}) })),
+        findings: selected.map((r) => ({ id: r.f.id, choice: r.select.value === SNAPSHOT ? { kind: 'snapshot' as const } : { kind: 'existing' as const, viewName: d.viewNames[Number(r.select.value)]!, viewIndex: Number(r.select.value) }, ...(r.terrain.wanted() ? { terrainRecord: true as const } : {}) })),
         includeReport: report.box.checked,
         includeOverview: overview.box.checked,
         includeScans: scans.box.checked && !scans.box.disabled,
@@ -494,6 +495,12 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
         ...(wantsReplay() ? { replayInputs: true as const } : {}),
         acquired: { before: dateOf(beforeDate.input), after: dateOf(afterDate.input) },
       };
+      const records = choices.findings.filter((f) => f.terrainRecord).length + (choices.checkpointSummary ? 1 : 0) + (choices.zoneSummary ? 1 : 0);
+      const problem = reviewSelectionProblem(selected.map((r) => r.f), records);
+      if (problem) {
+        readStatus.textContent = problem;
+        return;
+      }
       const finish = (): void => {
         done(choices);
         handle.close();

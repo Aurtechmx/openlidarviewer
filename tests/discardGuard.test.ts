@@ -180,6 +180,25 @@ describe('requestReplace', () => {
     expect(both.confirm.mock.calls[0]![0].message).toContain('\n1 item is on a scan that is not open. The session file does not hold it.');
     expect(both.notify).toHaveBeenCalledWith('The replaced work is kept for recovery in this browser, without its attached files and 1 item on a scan that is not open.');
   });
+  it('says that class edits and an open annotation edit are not kept for recovery', async () => {
+    const deps = guardDeps(some({ classEdits: true, classEditLayers: ['site.las'] }));
+    deps.confirm.mockResolvedValue('confirm');
+    await requestReplace({ kind: 'scan', name: 'a' }, deps.deps);
+    expect(deps.notify.mock.calls).toEqual([['The replaced work is kept for recovery in this browser, without its class edits.']]);
+    const all = guardDeps(some({ annotations: 1, attachedFiles: 1, classEdits: true, withoutScan: 2 }));
+    all.confirm.mockResolvedValue('confirm');
+    await requestReplace({ kind: 'scan', name: 'a' }, all.deps);
+    expect(all.notify.mock.calls).toEqual([['The replaced work is kept for recovery in this browser, without its attached files, its class edits and 2 items on a scan that is not open.']]);
+    const draft = guardDeps(some({ annotations: 1, draft: true }));
+    draft.confirm.mockResolvedValue('confirm');
+    await requestReplace({ kind: 'scan', name: 'a' }, draft.deps);
+    expect(draft.notify.mock.calls).toEqual([['The replaced work is kept for recovery in this browser, without the unsaved annotation edit.']]);
+    // An import leaves the class edits on the scan.
+    const imported = guardDeps(some({ classEdits: true }));
+    imported.confirm.mockResolvedValue('confirm');
+    await requestReplace({ kind: 'import', name: 'a' }, imported.deps);
+    expect(imported.notify.mock.calls).toEqual([['The replaced work is kept for recovery in this browser.']]);
+  });
   it('counts the attached files of the stream alone when the layers beside it stay open', async () => {
     const { staticWorkScope } = await import('../src/app/heavyReplace');
     const on = (id: string, layerId: string, files: number) => ({ id, owner: { layerId, frame: 'project' }, attachments: Array.from({ length: files }, () => ({})) });

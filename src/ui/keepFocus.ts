@@ -10,9 +10,9 @@ const textOf = (e: Element): string | null => (e.tagName.toLowerCase() === 'inpu
 
 /**
  * Run `draw`, which may replace controls inside `root`, then give the focus
- * back to the control that had it. In the blocks `group` selects, each named by
- * its first child, a control that cannot be pressed after the draw passes the
- * focus to the first one of its block that can.
+ * back to the control that had it. `group` selects blocks, each named by its
+ * first child. When the control cannot be pressed after the draw, the focus goes
+ * to the first control in its block that can.
  */
 export function keepFocus(root: HTMLElement, draw: () => void, group?: string): void {
   const active = typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null);

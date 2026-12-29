@@ -2,7 +2,7 @@
  * unitConflictReasonPlaces.test.ts: every button and message that says why a
  * scan has no longitude and latitude gives the whole reason for a scan whose
  * file states another unit than the definition of its EPSG code, and writes no
- * file. The scans are read from LAS bytes and resolved by the CRS service.
+ * file.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { drawnSearchAreas } from '../src/app/drawnSearchAreas';
@@ -84,7 +84,7 @@ const ELSEWHERE = 'reproject the scan to WGS 84 with PROJ, GDAL or PDAL, then op
 const FEET = (way: string): string =>
   `EPSG:26910 is defined in metres, but the source gives its coordinates in US survey feet. If the code is right, export with ${way} and open that file. If the unit is right, ${ELSEWHERE}`;
 const METRES = (way: string): string =>
-  `EPSG:2227 is defined in US survey feet, but the source gives its coordinates in metres. If the code is right, export with ${way}, reproject that file to WGS 84 with PROJ, GDAL or PDAL, then open the result. If the unit is right, set the coordinate system the points are in, in the Inspector. If it is not listed there, reproject the scan from that system with PROJ, GDAL or PDAL.`;
+  `EPSG:2227 is defined in US survey feet, but the source gives its coordinates in metres. If the code is right, export with ${way}, reproject that file to WGS 84 with PROJ, GDAL or PDAL, then open the result. If the unit is right, use the Inspector to set the coordinate system the points are in. If it is not listed there, reproject the scan from that system with PROJ, GDAL or PDAL.`;
 
 const CONFLICTS: readonly (readonly [string, CrsRecord, XY, string])[] = [
   ['a LAS 1.2 with GeoKeys in feet under a code in metres', { keys: [[1024, 1], [3072, 26910], [3076, 9003]] }, SF_FT, FEET('Keep as LAS 1.2')],

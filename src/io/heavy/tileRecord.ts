@@ -65,11 +65,12 @@ function marksOf(raw: RawPoints, i: number): number {
  * Which marks hold for a file, known once all its batches are noted. The rules
  * are those of a file loaded whole:
  *
- *  - A validity field with one value that is not a flag anywhere in the file is
- *    not a validity field, and neither is one the file declares not to be or
- *    not to be settled.
- *  - A file with one channel above 255 holds 16-bit colour. A batch without one
- *    was read as 8-bit, and its colours are then all below 1 of 255.
+ *  - A field is not read as a validity field when any of its values in the file
+ *    is not a flag, or when the file declares that it is not one or that this is
+ *    not settled.
+ *  - A file with any channel value above 255 holds 16-bit colour. A batch with no
+ *    such value was read as 8-bit, and its colours are then all below 1 on the
+ *    0 to 255 scale.
  */
 export class TileMarks {
   private _notFlag: number;

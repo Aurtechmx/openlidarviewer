@@ -5,12 +5,19 @@
  * replaced with recorders. The tests check which scans are refused and why,
  * what the dialog offers, and the ZIP that Save downloads.
  */
+import { createHash } from 'node:crypto';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { GroundPointsDialogInput } from '../src/ui/groundPointsDialog';
 
 const dialogs = vi.hoisted(() => [] as unknown[]);
 vi.mock('../src/ui/groundPointsDialog', () => ({ openGroundPointsDialog: (d: unknown) => { dialogs.push(d); } }));
 const downloads = vi.hoisted(() => [] as Array<{ blob: Blob; name: string }>);
+/** Set to stand in for the file hash. */
+const hashing = vi.hoisted(() => ({ instead: null as null | typeof import('../src/export/exportDigests').sourceDigestOf }));
+vi.mock('../src/export/exportDigests', async (original) => {
+  const real = await original<typeof import('../src/export/exportDigests')>();
+  return { ...real, sourceDigestOf: (...a: Parameters<typeof real.sourceDigestOf>) => (hashing.instead ?? real.sourceDigestOf)(...a) };
+});
 vi.mock('../src/io/download', () => ({ triggerDownload: (blob: Blob, name: string) => downloads.push({ blob, name }) }));
 
 import { exportGroundPoints, type GroundPointsShell } from '../src/app/groundPointsWiring';
@@ -29,6 +36,7 @@ import { memoryPort } from './helpers/crsTestKit';
 beforeEach(() => {
   dialogs.length = 0;
   downloads.length = 0;
+  hashing.instead = null;
 });
 
 /** A 20 m square: ground on a 1 m lattice, with a few vegetation returns. */
@@ -43,6 +51,8 @@ function points(): GlobalPoints {
 
 const METRIC: WriteLasOptions = { epsg: 32612, linearUnitCode: 9001, quantisation: { scale: [0.01, 0.01, 0.01], offset: [500000, 4100000, 0] } };
 
+const sha256Of = async (file: File): Promise<string> => createHash('sha256').update(new Uint8Array(await file.arrayBuffer())).digest('hex');
+
 function lasFile(name: string, opts: WriteLasOptions): File {
   return new File([writeLas(points(), opts) as Uint8Array<ArrayBuffer>], name);
 }
@@ -55,7 +65,7 @@ function cloudWith(file: File | null): PointCloud {
 
 function shellFor(cloud: PointCloud | null, over: Partial<GroundPointsShell> = {}) {
   const toasts: string[] = [];
-  const shell: GroundPointsShell = { activeCloud: () => cloud, stableIdFor: () => 'L1', crsService: new CrsService(memoryPort()), toast: (m) => toasts.push(m), ...over };
+  const shell: GroundPointsShell = { activeCloud: () => cloud, crsService: new CrsService(memoryPort()), toast: (m) => toasts.push(m), ...over };
   return { shell, toasts };
 }
 
@@ -152,10 +162,8 @@ describe('ground points export: dialog and download', () => {
   });
 
   it('previews ground returns from the file with progress, then downloads the ZIP with the source SHA-256', async () => {
-    const sha = 'ab'.repeat(32);
-    const { shell } = shellFor(cloudWith(lasFile('quarry.las', METRIC)), {
-      sourceIdentity: { digest: async () => ({ sha256: `sha256:${sha}` }) } as unknown as GroundPointsShell['sourceIdentity'],
-    });
+    const file = lasFile('quarry.las', METRIC);
+    const { shell } = shellFor(cloudWith(file));
     await exportGroundPoints(shell);
     const fractions: number[] = [];
     const sel = await lastDialog().preview({ spacing: 5 }, new AbortController().signal, (_pass, f) => fractions.push(f));
@@ -171,16 +179,15 @@ describe('ground points export: dialog and download', () => {
     const dir = await readZipDirectory(blob);
     const meta = JSON.parse(new TextDecoder().decode(await readZipEntry(blob, dir.find((e) => e.name.endsWith('metadata.json'))!)));
     const text = JSON.stringify(meta);
-    expect(text).toContain(sha);
+    expect(text).toContain(await sha256Of(file));
     expect(text).toContain('quarry.las');
     expect(text).toContain('Test survey');
     expect(text).toContain('4100020');
   });
 
   it('records why the source SHA-256 is missing when the digest is unavailable', async () => {
-    const { shell } = shellFor(cloudWith(lasFile('quarry.las', METRIC)), {
-      sourceIdentity: { digest: async () => { throw new Error('hash worker gone'); } } as unknown as GroundPointsShell['sourceIdentity'],
-    });
+    hashing.instead = async () => { throw new Error('hash worker gone'); };
+    const { shell } = shellFor(cloudWith(lasFile('quarry.las', METRIC)));
     await exportGroundPoints(shell);
     const sel = await lastDialog().preview({ spacing: 10 }, new AbortController().signal, () => {});
     await lastDialog().save(sel, { frame: 'survey' });
@@ -257,7 +264,7 @@ describe('ground points export: a system set in the Inspector for the scan', () 
   it.each([UTM, { epsg: 4326, kind: 'geographic' }] as const)('says that the system set in the Inspector is not used when the file names none: %o', async (choice) => {
     const { shell, toasts } = await scanWith(lasFile('nocrs.las', { ...METRIC, epsg: null, linearUnitCode: null }), choice);
     await exportGroundPoints(shell);
-    expect(toasts).toEqual([`The file names no coordinate reference system, and this export does not use EPSG:${choice.epsg}, which is set in the Inspector, so a grid spacing has no known unit. To give the file a system, export the scan as LAS in a projected system and open the result.`]);
+    expect(toasts).toEqual([`The file names no coordinate reference system, so a grid spacing has no known unit. This export does not use EPSG:${choice.epsg}, which is set in the Inspector. To give the file a system, export the scan as LAS in a projected system and open the result.`]);
     expect(dialogs).toHaveLength(0);
   });
 
@@ -265,5 +272,50 @@ describe('ground points export: a system set in the Inspector for the scan', () 
     const { shell, toasts } = await scanWith(lasFile('nocrs.las', { ...METRIC, epsg: null, linearUnitCode: null }), choice);
     await exportGroundPoints(shell);
     expect(toasts).toEqual([NO_SYSTEM]);
+  });
+});
+
+describe('ground points export: the scan changes or the dialog closes while it is saved', () => {
+  const preview = () => lastDialog().preview({ spacing: 5 }, new AbortController().signal, () => {});
+
+  it('stops the hash and downloads nothing when it is cancelled', async () => {
+    let told: AbortSignal | undefined;
+    hashing.instead = (_ref, _digest, signal) => new Promise((done) => {
+      told = signal;
+      signal!.addEventListener('abort', () => done({ sha256: null, note: 'cancelled' }));
+    });
+    const { shell } = shellFor(cloudWith(lasFile('quarry.las', METRIC)));
+    await exportGroundPoints(shell);
+    const selection = await preview();
+    const ctl = new AbortController();
+    const writing = lastDialog().save(selection, { frame: 'survey', signal: ctl.signal });
+    expect(told?.aborted).toBe(false);
+    ctl.abort();
+    await writing;
+    expect(downloads).toHaveLength(0);
+  });
+
+  it('says that the ground points were not saved when the dialog closes first', async () => {
+    const { shell, toasts } = shellFor(cloudWith(lasFile('quarry.las', METRIC)));
+    await exportGroundPoints(shell);
+    expect(toasts).toEqual([]);
+    lastDialog().notSaved();
+    expect(toasts).toEqual(['The ground points of quarry.las were not saved: the dialog was closed while the ZIP was being made.']);
+  });
+
+  it('states the hash of the file it read after another scan became active', async () => {
+    const [read, other] = [lasFile('quarry.las', METRIC), lasFile('other.las', { ...METRIC, epsg: 32613 })];
+    expect(await sha256Of(read)).not.toBe(await sha256Of(other));
+    let active = cloudWith(read);
+    const { shell } = shellFor(active, { activeCloud: () => active });
+    await exportGroundPoints(shell);
+    const selection = await preview();
+    active = cloudWith(other);
+    await lastDialog().save(selection, { frame: 'survey' });
+    const { blob, name } = downloads.at(-1)!;
+    expect(name).toBe('quarry-ground-points.zip');
+    const entry = (await readZipDirectory(blob)).find((e) => e.name === 'metadata.json')!;
+    const meta = JSON.parse(new TextDecoder().decode(await readZipEntry(blob, entry))) as { source: { sha256: string } };
+    expect(meta.source.sha256).toBe(await sha256Of(read));
   });
 });

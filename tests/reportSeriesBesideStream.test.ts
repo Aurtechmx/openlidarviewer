@@ -96,7 +96,7 @@ describe('a report series on a loaded scan beside a stream', { timeout: 60_000 }
     expect(seen.displays).toEqual(['camera']);
   });
 
-  it('has no map in plan after a run with the scan hidden: the run is refused, and the stream is not read', async () => {
+  it('has no map in plan with the scan hidden: the run is refused, and the stream is not read', async () => {
     const p: number[] = [];
     for (let i = 0; i <= 40; i++) for (let j = 0; j <= 40; j++) p.push(i / 2, j / 2, i / 8);
     const { s, a } = scan(UTM33);

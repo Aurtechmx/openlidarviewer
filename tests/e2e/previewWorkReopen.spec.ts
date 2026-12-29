@@ -8,10 +8,7 @@ import { noteRow, notesOf, placeNote, savedNotes } from './placeNote';
 /**
  * A note placed on the preview of a large LAS is kept when the open is
  * cancelled, and when the page is reloaded while the index is built. It is back
- * at its survey position once the file is opened again and confirmed. The page is
- * told it has almost no device memory, so a small file takes the route of a large
- * one, and the first index build of the tab waits until the open is cancelled,
- * so the preview stays on screen.
+ * at its survey position once the file is opened again and confirmed.
  */
 
 const TITLE = 'Placed on the preview';

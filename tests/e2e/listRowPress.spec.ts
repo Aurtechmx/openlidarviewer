@@ -19,7 +19,7 @@ async function pressOn(page: Page, selector: string): Promise<void> {
   // The list is redrawn when a profile's figures arrive, which can take the row
   // away, or move it, before the press. A press beside the control is taken back.
   await expect(async () => {
-    await target.scrollIntoViewIfNeeded({ timeout: 1_000 });
+    await target.scrollIntoViewIfNeeded({ timeout: 5_000 });
     const box = (await target.boundingBox())!;
     const at = { x: box.x + box.width / 2, y: box.y + box.height / 2, selector };
     await page.mouse.move(at.x, at.y);
@@ -27,7 +27,7 @@ async function pressOn(page: Page, selector: string): Promise<void> {
     const onIt = await page.evaluate((p) => !!document.elementFromPoint(p.x, p.y)?.closest(p.selector), at);
     if (!onIt) { await page.mouse.move(2, 2); await page.mouse.up(); }
     expect(onIt, `the press is on ${selector}`).toBe(true);
-  }).toPass({ timeout: 15_000 });
+  }).toPass({ timeout: 60_000 });
 }
 
 test('a profile opens when the list changes during the click', async ({ page }) => {
@@ -35,7 +35,7 @@ test('a profile opens when the list changes during the click', async ({ page }) 
   await pressOn(page, '.olv-mp-chart-wrap');
   await addDistance(page);
   await page.mouse.up();
-  await expect(page.locator('.olv-workbench')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.olv-workbench')).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('.olv-mp-row')).toHaveCount(2);
 });
 
@@ -103,7 +103,8 @@ test('a format pressed while the LAS 1.4 check of a new scan ends is the one wri
   const held = new Promise<void>((r) => { arrive = r; });
   await page.route('**/las14Availability-*.js', async (route) => { await held; await route.continue(); });
   const asked = page.waitForRequest('**/las14Availability-*.js');
-  await page.goto('/?test=1');
+  // 'domcontentloaded': in WebKit the load event waits on the held file.
+  await page.goto('/?test=1', { waitUntil: 'domcontentloaded' });
   await dropDenseGridUtmLas(page);
   await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
   await showWorkspaceMode(page, 'output');

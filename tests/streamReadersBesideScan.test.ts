@@ -176,7 +176,7 @@ describe('a running full-cloud grade of the stream', () => {
     s.remove(a);
     after['the last scan removed'] = grade.cancelled();
     expect(Object.entries(after).filter(([, cancelled]) => cancelled)).toEqual([]);
-    // Its own system is what it is measured in.
+    // The grade is measured in the stream's own system, so a change of that system cancels it.
     s.setCrs(32635);
     expect(grade.cancelled()).toBe(true);
   });
@@ -270,8 +270,8 @@ describe('a measurement on the stream', () => {
 });
 
 /**
- * The composition root gives each of these readers the stream's own reads. The
- * file is one line per call, so its lines are what a change would undo.
+ * main.ts gives each of these readers the stream's own reads. It writes each
+ * call on one line, so the test looks for those lines.
  */
 describe('the wiring in main.ts', () => {
   const main = readFileSync(join(process.cwd(), 'src/main.ts'), 'utf8');

@@ -1,10 +1,8 @@
 /**
  * openShapeFollowsLayer.test.ts: a shape being drawn stays open while layers
- * move, and its points move with the layer they were picked on.
- *
- * The scans, the coordinate systems, the layer placement and the Measure tool
- * are the app's own; only the volume sampler is a recorder, so a test sees when
- * a ring is sampled and where it is then.
+ * move, and its points move with the layer they were picked on. The volume
+ * sampler is a recorder, so a test sees when a ring is sampled and where it is
+ * then.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { moveLayerWork } from '../src/app/layerWorkMove';

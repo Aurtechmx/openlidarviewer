@@ -1,11 +1,10 @@
 /**
- * A large LAS streamed from disk opens beside the scans that are open.
+ * A large LAS streamed from disk beside scans loaded in full.
  *
- * A scan loaded in full stays the active one, and the coordinate system service
- * describes it. The work of that scan keeps its units and its place in every
- * row, label, export and report, a system set by hand included. Work on the
- * stream reads in the stream's own frame, and the report is about one scan: the
- * active one, or the stream when it is the only scan open.
+ * The active loaded scan stays active, and its work keeps its units and its
+ * place in every row, label, export and report. Work on the stream reads in the
+ * stream's own frame. The report is about the active scan, or about the stream
+ * when it is the only scan open.
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -17,7 +16,7 @@ import type { Annotation } from '../src/render/annotate/types';
 import type { Measurement } from '../src/render/measure/types';
 import { at, COLORADO_FEET, csvRows, gridTile, installPage, openMixedScene, US_FOOT, UTM31, UTM33, type MixedScene } from './support/mixedScene';
 
-/** What the stream declares, by what it would do to the work of a scan in EPSG:32633. */
+/** What the stream declares beside a scan in EPSG:32633. */
 const STREAMS: readonly (readonly [string, CrsInfo | undefined])[] = [
   ['US survey feet', COLORADO_FEET],
   ['another UTM zone', UTM31],
@@ -46,7 +45,7 @@ function draw(s: MixedScene, id: string): Record<'distance' | 'height' | 'slope'
 }
 
 type Written = { files: { name: string; text: string }[]; said: string[] };
-/** What a reader sees of the work on the screen, and every file it is written to, without the random ids and the time of the export. */
+/** The work as shown on screen and in every file, without random ids and export times. */
 async function output(s: MixedScene): Promise<{ rows: string[]; labels: unknown; cards: unknown; csv: Written; geojson: Written; kml: Written }> {
   const cards = s.measure.getSummaries().map((m) => s.card(m.id));
   const out = { rows: s.rows(), labels: s.labels(), cards, csv: await s.csv(), geojson: await s.geojson(), kml: await s.kml() };
@@ -71,7 +70,7 @@ describe('the work of the active scan while a stream is open beside it', () => {
     expect(figures(s)).toEqual(alone);
   });
 
-  // A stream in the scan's own system is the measure: the support badge goes with any stream.
+  // The support badge depends on whether a stream is open, so the comparison is with a stream in the scan's own system.
   it.each(STREAMS)('reads and is written as beside a stream in its own system: the stream declares %s', async (_, crs) => {
     const { s } = surveyed();
     s.stream(crs);

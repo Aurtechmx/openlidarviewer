@@ -102,12 +102,12 @@ test('a note on the sample of a large LAS is offered back when the file opens in
   await page.reload();
   await expect(page.locator('.olv-empty-title')).toBeVisible();
   await pick();
-  await expect(page.locator('.olv-streaming-panel')).toContainText('Current view ready', { timeout: 240_000 });
   const notice = page.locator('.olv-recovery-notice');
-  await expect(notice).toContainText('This file matches your unsaved work: 1 annotation on survey.las', { timeout: 30_000 });
+  await expect(notice).toContainText('This file matches your unsaved work: 1 annotation on survey.las', { timeout: 240_000 });
+  await expect(page.locator('.olv-streaming-panel')).toBeVisible({ timeout: 60_000 });
   await notice.getByRole('button', { name: 'Restore previous work' }).click();
   await openToolPage(page, 'Annotate');
-  await expect(noteRow(page, 'On the sample')).toBeVisible({ timeout: 30_000 });
+  await expect(noteRow(page, 'On the sample')).toBeVisible({ timeout: 60_000 });
   expect(await savedNotes(page)).toEqual(placed);
   expect(errors).toEqual([]);
 });

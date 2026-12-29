@@ -5,12 +5,11 @@
  * It is the scan's own, except in a reprojection with a typed source code. The
  * code stands in for a scan that has none, and replaces the scan's own when the
  * request says so. What the scan states of its horizontal system (name, WKT,
- * datum, epoch, unit) then describes another one and is not carried over. Its
- * heights are, since no mode moves Z.
+ * datum, epoch, unit) is then dropped. What it states of its heights is kept,
+ * since no mode moves Z.
  *
- * The converter and the Export panel both ask here, so the panel checks the
- * code the converter uses. Pure: no DOM, no I/O. The panel loads it at start,
- * so it holds no WKT tables.
+ * The converter and the Export panel both use it. Pure: no DOM, no I/O. The
+ * panel loads it at start, so it holds no WKT tables.
  */
 
 import { crsFromEpsg, type CrsInfo } from '../io/crs';
@@ -82,7 +81,7 @@ export function baseCodeReason(baseCode: number, own: SourceCrs | null): string 
   return (degreeCodeConflict(baseCode, own ? unitOf(own) : { unit: 'unknown' }) ?? '').replace(/\.$/, '');
 }
 
-/** The unit a file states apart from the one its code implies: in a record that calls itself geographic, a unit key, a WKT, or beside no code. */
+/** The unit a file states separately from the one its code implies: by calling itself geographic, by a unit key, in a WKT, or with no code at all. */
 function unitBesideOwnCode(crs: SourceCrs): StatedHorizontalUnit | null {
   if (isGeographicRecord(crs)) return hasText(crs.wkt) || fromGeoKeys(crs) ? { geographic: true } : null;
   if (crs.projLinearUnitsKey !== undefined) return keyUnitOf(crs);
@@ -96,11 +95,11 @@ const KEEP = 'Keep as LAS 1.2';
 
 /**
  * The export that writes the coordinates of `own` as they are, in a file that
- * states the unit of `epsg` for them: Assign, or Keep as LAS 1.2 for heights
- * whose unit neither the record nor its horizontal unit gives, since Assign has
- * no unit to write for those. Heights in a unit that LAS has no code for need
- * the header of a text file. So does the code of a record that calls itself
- * geographic beside it: LAS 1.2 repeats that kind.
+ * states the unit of `epsg` for them. Usually that is Assign. It is Keep as
+ * LAS 1.2 when neither the record nor its horizontal unit gives the unit of the
+ * heights, since Assign has no unit to write for them. It is Assign as XYZ, with
+ * a text header, when LAS has no code for the unit of the heights, or when `own`
+ * has this code and calls itself geographic: LAS 1.2 repeats that kind.
  */
 export function exportUnderCode(own: SourceCrs | null, epsg: number): string {
   const assign = `Assign EPSG:${epsg}`;
@@ -113,11 +112,11 @@ export function exportUnderCode(own: SourceCrs | null, epsg: number): string {
 
 /**
  * How to reproject the coordinates of `own` when `epsg` is right for them. Keep
- * writes the record of the file again, so it is a way only for a projected
- * record of that code. Any other record needs the code in the Inspector, which
- * lists some of the systems held here. That is no way for a code in degrees,
- * since heights with no unit take that of x and y, nor for the code of the file
- * beside a unit key, which stays in effect.
+ * writes the record of the file again, so it works only for a projected record
+ * of that code. Any other record needs the code set in the Inspector, which
+ * lists some of the systems held here. The Inspector does not help for a code in
+ * degrees, since heights with no unit take the unit of x and y, or for the
+ * file's own code beside a unit key, since that key stays in effect.
  */
 function stepUnderCode(own: SourceCrs | null, epsg: number): string {
   const way = exportUnderCode(own, epsg);
@@ -130,18 +129,19 @@ function stepUnderCode(own: SourceCrs | null, epsg: number): string {
 
 /**
  * The refusal for a reprojection whose source code is defined in another unit
- * than the coordinates, or null. A projected code of the scan is held to the
- * unit of its record. Any other code is held to what the file states apart from
- * its own code: the unit a code implies goes with that code. `lonLat`: the
- * columns of the file are named longitude and latitude, which holds whoever
- * gives the code. With one code for source and target nothing moves.
+ * than the coordinates, or null. The scan's own projected code is compared with
+ * the unit of its record. Any other code is compared with the unit the file
+ * states separately from its own code, since a unit implied by a code belongs to
+ * that code. `lonLat`: the columns of the file are named longitude and latitude,
+ * so the coordinates are degrees whichever code is given. With the same code for
+ * source and target nothing moves, and there is no refusal.
  */
 export function reprojectUnitProblem({ epsg, own, ownDegrees }: SourceInEffect, targetEpsg: number | null, lonLat = false): string | null {
   if (epsg === null || epsg === targetEpsg) return null;
   const isOwn = own !== null && own.epsg === epsg;
   const stated = lonLat ? { geographic: true } : isOwn && !isGeographicEpsg(epsg) ? unitOf(own) : own && unitBesideOwnCode(own);
   if (!stated) return null;
-  // Degrees given by the code and the values stand whatever unit key is beside them.
+  // When the code and the values both give degrees, a unit key beside them does not change that.
   const conflict = epsgUnitConflict(epsg, stated) ?? (ownDegrees ? null : degreeCodeConflict(epsg, stated));
   if (conflict === null) return null;
   const unit = stated.geographic ? 'degrees' : stated.unit === 'metre' ? 'metres' : null;
@@ -156,8 +156,8 @@ export function reprojectUnitProblem({ epsg, own, ownDegrees }: SourceInEffect, 
 }
 
 /**
- * That a code set in the Inspector is defined in another unit than the file
- * states for its coordinates, as a warning, or null. The code stands: setting
+ * A warning that a code set in the Inspector is defined in another unit than the
+ * file states for its coordinates, or null. The code stands: setting
  * it is the way to correct a wrong record. `file`: the record of the file.
  */
 export function inspectorUnitWarning(inEffect: SourceCrs | null | undefined, file: SourceCrs | null | undefined): string | null {

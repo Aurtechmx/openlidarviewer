@@ -85,7 +85,7 @@ describe('a saved view in the site KML', () => {
     expect(await siteKml(s)).toMatchObject({ views: { 'View 1': PLACE }, said: [] });
   });
 
-  it('made on a scan placed beside another keeps its place when that scan is alone, also after it was opened again', async () => {
+  it('made on a scan placed beside another keeps its place when that scan is alone, also when opened again', async () => {
     const s = scanScene();
     const a = s.open(first());
     const b = s.open(tile());
@@ -121,7 +121,7 @@ describe('a saved view in the site KML', () => {
     expect(await siteKml(s)).toMatchObject({ views: { 'View 1': PLACE }, said: [] });
   });
 
-  it('made on a scan streamed beside the open one is left out, and is placed once the stream is alone', async () => {
+  it('made on a scan streamed beside the open one is left out until the stream is alone', async () => {
     const s = scanScene();
     const a = s.open(first());
     s.saveView(EYE, TARGET);
@@ -139,7 +139,7 @@ describe('a saved view in the site KML', () => {
     expect(alone.said).toEqual([LEFT_OUT]);
   });
 
-  it('that is left out is no content of its own', async () => {
+  it('that is left out does not count as content of the file', async () => {
     const s = scanScene();
     const a = s.open(first());
     s.saveView(EYE, TARGET);
@@ -175,7 +175,7 @@ describe('saved views of several scans in the site KML', () => {
     expect([Object.keys(last.views), last.views['View 2'], last.said]).toEqual([['View 2', 'View 3'], TILE_PLACE, [LEFT_OUT]]);
   });
 
-  it('are not said to be on scans that are not open when one of those is streamed beside the layer', async () => {
+  it('are not said to be on closed scans when one of those is streamed beside the layer', async () => {
     const s = scanScene();
     const a = s.open(zone31());
     s.saveView(EYE, TARGET);
@@ -199,7 +199,7 @@ describe('saved views of several scans in the site KML', () => {
 });
 
 describe('a note in the site KML', () => {
-  it('on a scan that was removed is left out as a view is, and the file and the message say so', async () => {
+  it('on a removed scan is left out as a view is, and the file and the message say so', async () => {
     const s = scanScene();
     const a = s.open(first());
     s.annotate.add({ title: 'Crack', type: 'issue', localPosition: { x: 10, y: 10, z: 2 } });
@@ -216,7 +216,7 @@ describe('a note in the site KML', () => {
     expect(kml.said).toEqual([`${withheld} ${LEFT_OUT}`]);
   });
 
-  it('on a scan placed beside another keeps its place when that scan is alone, also after it was opened again', async () => {
+  it('on a scan placed beside another keeps its place when that scan is alone, also when opened again', async () => {
     const s = scanScene();
     const a = s.open(first());
     const b = s.open(tile());

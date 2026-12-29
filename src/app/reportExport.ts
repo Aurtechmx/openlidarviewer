@@ -316,7 +316,7 @@ export interface ReportExportDeps {
   /**
    * Loads the measurement export and gives its reader of the files that can
    * hold the placed measurements. The report names them for work picked across
-   * scans, which it leaves out; it names none when this is omitted or fails.
+   * scans, which it leaves out, and names none when this is omitted or fails.
    */
   readonly loadMeasurementFormats?: () => Promise<() => readonly string[]>;
   /**
@@ -451,10 +451,10 @@ export async function generateReportPdf(
   // owned measurements and annotations (deep-copied) and the units. Loading the
   // engine, hashing the source and rendering all yield, and another scan can
   // open or become active meanwhile; nothing after the first await reads the
-  // live app, so the PDF describes the scan that was active at the click. The
-  // files that can hold work picked across scans are the one exception.
-  // The report is about one scan: the active one, or the stream when no scan is
-  // loaded in full. A stream open beside the active scan is left out.
+  // live app, so the PDF describes the scan that was active at the click, or
+  // the stream when no scan is loaded in full. The one exception is the list of
+  // files that can hold work picked across scans. A stream beside the active
+  // scan is left out.
   const staticCloud = deps.scans.activeCloud() ?? undefined;
   const streamingCloud = staticCloud ? null : viewer.streamingCloud;
   if (!streamingCloud && !staticCloud) {
@@ -597,8 +597,8 @@ export async function generateReportPdf(
   //
   // Wrapped because a throw must not sink the whole PDF. The section renders
   // "No provenance fingerprint available" when the fingerprint is undefined.
-  // A stream open beside loaded scans has an entry of its own in the store, so
-  // the active scan's is asked for by its id.
+  // A stream open beside loaded scans has its own entry in the store, so the
+  // active scan's is asked for by id.
   let provenanceFp: ReportProvenanceFingerprint | undefined;
   try {
     const f = captureProvenance.fingerprint(staticCloud ? deps.scans.activeId : null);
@@ -664,8 +664,8 @@ export async function generateReportPdf(
     ...(terrain && staticCloud ? { terrainSummaryFacts: terrainSummaryFacts(terrain, staticCloud, deps.terrainAnalysedBasis?.()) } : {}),
     subtitle: metadata.fileName,
     visuals: [],          // user-pre-rendered Studio exports
-    // Labelled with the system the report states for the scan. The name stored
-    // with a note is the one its scan had when the note was placed.
+    // Labelled with the system the report states for the scan. A note stores
+    // the system name its scan had when the note was placed.
     annotations: notes.own.map((a) => ({ ...structuredClone(a), crs: activeCrsLabel })),
     annotationsWithheld: notes.withheld,
     measurements: owned.own.map((m) => structuredClone(m)),
@@ -708,9 +708,9 @@ export async function generateReportPdf(
     sourceMetadata: staticCloud?.metadata?.sourceMetadata,
   };
 
-  // Work picked across scans is left out with the files that can hold it. The
-  // measurement export knows them and is loaded for such work alone. None is
-  // named once a scan of the capture is closed.
+  // The measurement export knows which files can hold work picked across scans,
+  // and is loaded for such work alone. None is named once a scan of the capture
+  // is closed.
   const across = placed.some((m) => (m.pickLayers?.length ?? 0) > 1);
   const [report, fileFormats] = await Promise.all([deps.loadReportEngine(), across ? deps.loadMeasurementFormats?.().catch(() => undefined) : undefined]);
   const measurementsWithheld = fileFormats && ownership.layers.every((l) => l.stream || viewer.getCloud(l.viewerId))

@@ -2,9 +2,9 @@
  * The coordinate system a report prints beside the position of a note.
  *
  * A note is stored with the name its scan's system had when it was placed, and
- * the user can set another system for the scan after that. The report is written
- * in one system, the one it states for the scan, so every position in it carries
- * that name. The stored note keeps its own.
+ * the user can set another system after that. The report states one system for
+ * the scan, and every position in it carries that name. The stored note keeps
+ * its own.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PDFPage } from 'pdf-lib';

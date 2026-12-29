@@ -92,7 +92,7 @@ describe('the unit notes of a row are those of the scan it was measured on', () 
     expect(h.context).toContain(REFERENCE);
   });
 
-  it('heights are said to be read in the horizontal unit on the scan that declares no vertical one, and on no other', () => {
+  it('only the scan that declares no vertical unit is said to have its heights read in the horizontal unit', () => {
     expect(heightBeside(METRES, UTM33_FLAT).heightUnit).toBeNull();
     expect(heightBeside(METRES, UTM33_FLAT).copied).not.toContain(VERTICAL_UNIT_BORROWED_NOTE);
     expect(heightBeside(UTM33_FLAT, METRES).heightUnit).toBe(VERTICAL_UNIT_BORROWED_NOTE);

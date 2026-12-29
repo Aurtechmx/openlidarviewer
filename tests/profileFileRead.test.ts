@@ -198,7 +198,7 @@ describe('letting a held read go', () => {
     r.seam.dropFileRead();
     r.measure.settleFileReads();
     expect(r.m().profileChart).toBeUndefined();
-    expect(r.measure.getSummaries()[0]!.profileChartWithheld).toMatch(/read from the file was let go/);
+    expect(r.measure.getSummaries()[0]!.profileChartWithheld).toMatch(/no loaded points can be read along this line/);
   });
 
   it('is saved as loaded points with the read as history, and reopens that way', async () => {

@@ -13,10 +13,10 @@
  * and places it on the sample. While the preview is on screen the recovery
  * journal reads the work in that same form (`readPreviewWorkWith`).
  *
- * A shape being drawn with all its points on the preview is finished when it
- * has enough of them, and then follows the file as the other work does. Any
- * other shape with a point on the preview is cleared, and so is a lasso result
- * that waits for Save with points of the preview in it. The user is told.
+ * A shape drawn wholly on the preview is finished when it has enough points,
+ * and follows the file with the other work. Any other shape with a point on the
+ * preview is cleared, and so is a waiting lasso result with points of the
+ * preview. The user is told.
  *
  * Every move between origins is a float64 shift, so the survey coordinates stay.
  */
@@ -161,9 +161,9 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
     if (work.annotations.length > 0) annotate.loadKeepingCard([...annotate.getAnnotations(), ...work.annotations]);
   };
   /**
-   * Save and close the card that is open on the preview. With notes to take out
-   * of the scene, a card on another scan is saved and closed too. True when a
-   * file still being attached was left out.
+   * Save and close the card that is open on the preview, and one on another
+   * scan when notes leave the scene. True when a file still being attached was
+   * left out.
    */
   const settleCard = (): boolean => {
     const onPreview = (id: string | null): boolean => (id === null ? startedAlone : id === own.layerId);
@@ -186,7 +186,7 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
     return (name) => [...(shape ? [clearedShape(name)] : []), ...(lasso ? [clearedLasso(name)] : [])];
   };
 
-  /** The work in the form it is held in, under the record held work of the same file has, else under its own; null when there is none. Changes nothing. */
+  /** The work on the preview in the form it is held in, or null with none. It goes under the record that held work of the same file has, else under its own. */
   const asHeld = (work = mine(), views = viewsOnIt()): HeldSessionWork | null => {
     const known = heldSessionWork()?.layers.find((l) => isPreviewRecord(l.layerId) && l.sourceFingerprint === own.sourceFingerprint && l.contentFingerprint === own.contentFingerprint);
     const on = { record: known ?? own, origin: own.sourceOrigin };
@@ -285,7 +285,7 @@ export function followPreviewWork(source: Pick<StreamingSource, 'name' | 'render
     if (!stays) { for (const text of settleOpenShapes(true)('the preview')) say?.(text); settleCard(); }
     const work = mine();
     const open = measure.openShape;
-    // The shape being drawn on the preview goes on on the finished source.
+    // A shape being drawn on the preview continues on the finished source.
     const drawn = open && isMine(open) ? open : undefined;
     const alone = viewer.clouds().length === 0;
     claim();

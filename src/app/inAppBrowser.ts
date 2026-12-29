@@ -34,7 +34,7 @@ export interface MessageLine {
   readonly waiting?: boolean;
 }
 
-/** How often the notice looks for a message in its place, and for how many looks at one on screen. */
+/** How often the notice checks whether another message took its place, and how many checks it waits through while one is on screen. */
 const CHECK_MS = 1500;
 const CHECKS = 20;
 /** How often the notice looks for its turn while it waits behind another card. */
@@ -42,12 +42,11 @@ const TURN_CHECK_MS = 250;
 
 /**
  * Returns a function to call on each download. The first call in an in-app
- * browser passes the notice to `show`, or, when a message is on screen or waits
- * for its turn on the line, once that message has gone. A message that takes
- * its place, as the one of the export does, is left to be read; the notice is
- * shown again after it. When other messages are on screen for half a minute,
- * the next download starts again. Once the notice has stayed on screen from one
- * look to the next, later calls do nothing.
+ * browser passes the notice to `show`, once any message on screen or waiting
+ * for its turn has gone. When another message takes its place, the notice is
+ * shown again after it. It gives up when other messages stay on screen for half
+ * a minute, and the next download tries again. Once it has stayed on screen
+ * from one check to the next, later calls do nothing.
  */
 export function inAppDownloadNotice(
   userAgent: () => string,

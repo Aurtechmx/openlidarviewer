@@ -125,7 +125,7 @@ describe('the camera and the clip box on a sample of the streamed file', () => {
 /** other.las is removed while third.las stays, so its camera and its clip box stay in the scene. */
 describe('the camera and the clip box on a layer that is removed beside another one', () => {
   const NOT_APPLIED = 'Its camera and clip box are those of “other.las”, so they were not applied.';
-  const BOX_LEFT_OUT = 'withheld: The clip box left out of the session: it is on a scan that is not open and has no proven identity. Draw it again, then save the session again.';
+  const BOX_LEFT_OUT = 'withheld: The clip box left out of the session: it is on a scan that is not open and could not be identified. Draw it again, then save the session again.';
   /** The scene after the camera went to a saved view of other.las, a clip box was drawn on it, `last` was done, and it was removed. */
   async function removed(scans: Page, crs?: LayerCrs, last?: (s: WorkScene) => void): Promise<WorkScene> {
     const s = await page(scans, crs);
@@ -156,7 +156,7 @@ describe('the camera and the clip box on a layer that is removed beside another 
   const seen = (s: WorkScene): unknown => [camera(s), s.clipBox()];
   const at = (file: string): string[] => [spot(file, ON_OTHER), spot(file, ON_OTHER)];
 
-  it.each(['third + other + stream', 'other + third + stream'] as const)('beside a stream (%s) are read at their place by a page with that layer or with one drawn from the same origin', async (scans) => {
+  it.each(['third + other + stream', 'other + third + stream'] as const)('beside a stream (%s) are read at their place by a page with that layer or one of the same origin', async (scans) => {
     const s = await removed(scans);
     const doc = s.a.save(true);
     expect(aboutThem(s)).toEqual([]);
@@ -172,18 +172,18 @@ describe('the camera and the clip box on a layer that is removed beside another 
     s.a.viewer.pose = { target: add(pose.target, [1, 2, 0]), position: add(pose.position, [3, -2, 1]) };
     s.a.viewer.setClip({ ...c, box: { min: add(c.box.min, [0, 0, -2]), max: c.box.max } });
   };
-  it.each([['third + other + stream', undefined], ['third + other + stream', 'other'], ['third + other', 'other']] as const)('are those of that layer when the camera is moved and the box resized by hand just before it is removed (%s, %s)', async (scans, crs) => {
+  it.each([['third + other + stream', undefined], ['third + other + stream', 'other'], ['third + other', 'other']] as const)('are those of that layer when both are changed by hand right before it is removed (%s, %s)', async (scans, crs) => {
     const doc = (await removed(scans, crs, byHand)).a.save(true);
     expect(await readBack(doc, ['third + other', 'other'], seen, crs)).toEqual(everywhere(['third + other', 'other'], [spot('other.las', add(ON_OTHER, [1, 2, 0])), spot('other.las', add(ON_OTHER, [0, 0, -2]))]));
   });
 
-  it('the box is held for that layer when it is resized by hand just before the last loaded layer beside a stream is removed', async () => {
+  it('the box is held for that layer when resized by hand right before the last loaded layer beside a stream is removed', async () => {
     const s = await removed('other + stream', undefined, byHand);
     expect([s.clipBox(), s.heldClip()]).toEqual([null, spot('other.las', add(ON_OTHER, [0, 0, -2]))]);
     expect(s.a.save(true).camera).toBeUndefined();
   });
 
-  it('beside a stream are not applied on a page with the stream alone, which says so and keeps the clip box', async () => {
+  it('beside a stream are not applied with the stream alone: the page says so and keeps the clip box', async () => {
     const doc = (await removed('third + other + stream')).a.save(true);
     expect(await readBack(doc, ['stream'], (s) => [s.clipBox(), s.heldClip(), s.said().join(' ').includes(NOT_APPLIED), s.a.live.applied?.camera]))
       .toEqual({ stream: [null, spot('other.las', ON_OTHER), true, undefined] });
@@ -210,7 +210,7 @@ describe('the camera and the clip box on a layer that is removed beside another 
     expect(await readBack(doc, ['third', 'other + third', 'third + other'], seen)).toEqual(everywhere(['third', 'other + third', 'third + other'], at('third.las')));
   });
 
-  it.each(['flat', 'other', 'none'] as const)('with no stream, on a layer drawn from another origin (%s), are read at their place with that layer and wait for it otherwise', async (crs) => {
+  it.each(['flat', 'other', 'none'] as const)('with no stream, on a layer of another origin (%s), are read at their place with that layer or wait for it', async (crs) => {
     const s = await removed('third + other', crs);
     const doc = s.a.save(true);
     expect(aboutThem(s)).toEqual([]);
@@ -219,14 +219,14 @@ describe('the camera and the clip box on a layer that is removed beside another 
       .toEqual({ third: [null, spot('other.las', ON_OTHER), true, undefined] });
   });
 
-  it('with no stream, on a layer with no proven identity, are left out when it was drawn from another origin, and a sentence names the clip box', async () => {
+  it('with no stream, on a layer of no proven identity and another origin, are left out; a sentence names the clip box', async () => {
     const s = await removedUnknown('other', false);
     const doc = s.a.save(true);
     expect([doc.camera, doc.clip]).toEqual([undefined, undefined]);
     expect(aboutThem(s)).toEqual([BOX_LEFT_OUT]);
   });
 
-  it('with no stream, on a layer with no proven identity, keep the numbers of the frame they share with the layer that stays', async () => {
+  it('with no stream, on a layer of no proven identity, keep the numbers of the frame shared with the layer that stays', async () => {
     const s = await removedUnknown(undefined, false);
     const doc = s.a.save(true);
     expect(aboutThem(s)).toEqual([]);

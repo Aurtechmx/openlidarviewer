@@ -42,9 +42,9 @@ function fakeStore(initial: RecoveryEntry[] = []) {
   const entries = new Map(initial.map((e) => [e.key, e]));
   const store: RecoveryStore = {
     backend: 'indexeddb',
-    async put(e, keep) {
+    async put(e, keep, _leaving, spare) {
       // The caps of the real stores: kept keys are never evicted.
-      const kept = evict(e, [...entries.values()].sort((a, b) => b.savedAt - a.savedAt), keep);
+      const kept = evict(e, [...entries.values()].sort((a, b) => b.savedAt - a.savedAt), keep, Infinity, spare);
       entries.clear();
       for (const k of kept) entries.set(k.key, k);
     },
@@ -131,7 +131,7 @@ async function start(store: RecoveryStore, opts: { serialize?: () => string | nu
   };
 }
 
-/** Take the timers of the journal in hand. The function returned lets the write that waits go out. */
+/** Fake the journal's timers. The returned function lets the pending write run. */
 function heldWrites(): () => Promise<void> {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   return async () => { vi.advanceTimersByTime(DEBOUNCE_MS); await drain(); };
@@ -277,7 +277,7 @@ describe('held session work found after a page reload', () => {
     expect(app.text()).toBe('');
   });
 
-  it('is offered, not placed, when a scan it names opens; the restore click places it, and the copy goes once the page is stored', async () => {
+  it('is offered when a scan it names opens; the restore click places it, and the copy goes once the page is stored', async () => {
     const write = heldWrites();
     const entry = bootEntry(['m1']);
     const s = fakeStore([entry]);
@@ -428,7 +428,7 @@ describe('held session work found after a page reload', () => {
 
   it.each([
     ['as the copy has it', WALL, 0], ['in another state', RENAMED, 1], ['but left out of its session', { id: 'm2', name: 'm2' }, 1],
-  ] as const)('work that is all on the page %s is not offered, nor said to wait, and goes only when the session holds it', async (_what, item, left) => {
+  ] as const)('work that is all on the page %s is not offered or said to wait, and goes only when the session holds it', async (_what, item, left) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
     try {
       const s = fakeStore([heldOf([WALL])]);
@@ -457,7 +457,7 @@ describe('held session work found after a page reload', () => {
     expect([app.text(), app.side.restored.length, s.held().length]).toEqual(['', 1, 1]);
   });
 
-  it('an offer closes once an import leaves nothing of it to place, and what is said of work for another scan stays', async () => {
+  it('an offer closes once an import leaves nothing to place, and the message on work for another scan stays', async () => {
     const s = fakeStore([heldOf([WALL])]);
     const app = await start(s.store, { serialize: () => sessionOf([RENAMED]) });
     const imported = async (): Promise<void> => { app.handle.onWorkRestored(); await drain(); };
@@ -475,7 +475,7 @@ describe('held session work found after a page reload', () => {
     expect(app.text()).toContain('Session work was not placed: 1 measurement on b.las');
   });
 
-  it('a copy with an item the page holds in another state is kept whole after a restore of the rest', async () => {
+  it('a copy with an item the page holds in another state is kept whole after a partial restore', async () => {
     const copy = heldOf([WALL, { id: 'k', name: 'k' }]);
     const s = fakeStore([copy]);
     let page = [RENAMED];
@@ -546,5 +546,117 @@ describe('reading the facts back out of a layer fingerprint key', () => {
     expect(factsOfFingerprintKey(legacyFingerprintKey({ fileName: 'a.las' }))).toEqual({ fileName: 'a.las' });
     expect(factsOfFingerprintKey('a.las')).toBeNull();
     expect(factsOfFingerprintKey('')).toBeNull();
+  });
+});
+
+describe('a new copy of held work replaces the stored one', () => {
+  const full = async (): Promise<never> => { throw Object.assign(new Error('quota'), { name: 'QuotaExceededError' }); };
+
+  it('keeps the previous visit’s copy on disk and pending when storing the larger copy fails', async () => {
+    const old = bootEntry(['m1']);
+    const s = fakeStore([old]);
+    const app = await start({ ...s.store, put: full });
+    await app.hold(heldDoc(['m1', 'm2']));
+    expect(s.held()).toEqual([old]);
+    expect(app.handle.hasPending()).toBe(true);
+    expect(recoveryStatus()).toBe('on:indexeddb:skipped-quota');
+  });
+
+  it('says at Replace that the work is not kept when the store has only an earlier, smaller copy', async () => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    await app.hold(heldDoc(['m1']));
+    const block = vi.spyOn(s.store, 'put').mockImplementation(full);
+    await app.hold(heldDoc(['m1', 'm2']));
+    expect(await app.handle.snapshotNow(true)).toBe(false);
+    expect(s.held().map((e) => e.measurements)).toEqual([1]);
+    block.mockRestore();
+    await app.hold(heldDoc(['m1', 'm2']));
+    expect(await app.handle.snapshotNow(true)).toBe(true);
+    expect(s.held().map((e) => e.measurements)).toEqual([2]);
+  });
+
+  it('says at Replace that the work is not kept when an edit of the same items was refused', async () => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    await app.hold(heldDoc(['m1']));
+    vi.spyOn(s.store, 'put').mockImplementation(full);
+    await app.hold(JSON.stringify({ ...JSON.parse(heldDoc(['m1'])), measurements: [{ id: 'm1', name: 'changed' }] }));
+    expect(await app.handle.snapshotNow(true)).toBe(false);
+  });
+
+  it('leaves the held work of another tab stored when both save in the same millisecond', async () => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    const peer = await start(s.store);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    try {
+      await app.hold(heldDoc(['m1']));
+      await peer.hold(heldDoc(['m2']));
+      expect(s.held().flatMap((e) => heldWorkItemIds(e.json)).sort()).toEqual(['m1', 'm2']);
+    } finally { now.mockRestore(); }
+  });
+
+  it('takes the place of a copy whose work it has when all places are taken', async () => {
+    const s = fakeStore(Array.from({ length: 5 }, (_, i) => bootEntry(['m' + i], Date.now() - 60_000 - i)));
+    const app = await start(s.store);
+    await app.hold(heldDoc(['m0', 'extra']));
+    expect(s.held().map((e) => e.measurements)).toEqual([2, 1, 1, 1, 1]);
+  });
+
+  it('leaves the earlier copy stored when the new one is over the size cap', async () => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    const first = heldDoc(['m1']);
+    await app.hold(first);
+    const update = JSON.parse(heldDoc(['m1', 'm2']));
+    update.measurements[1].note = 'x'.repeat(MAX_ENTRY_BYTES + 1);
+    await app.hold(JSON.stringify(update));
+    expect(s.held().map((e) => e.json)).toEqual([first]);
+    expect(recoveryStatus()).toBe('on:indexeddb:skipped-too-large');
+    expect(await app.handle.snapshotNow(true)).toBe(false);
+  });
+
+  it.each(['another scan’s work is held next', 'nothing is held next'])('sets the earlier copy aside at Replace after a refused write, so it stays stored when %s', async (next) => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    await app.hold(heldDoc(['m1']));
+    const block = vi.spyOn(s.store, 'put').mockImplementation(full);
+    await app.hold(heldDoc(['m1', 'm2']));
+    expect(await app.handle.snapshotNow(true)).toBe(false);
+    block.mockRestore();
+    await app.hold(next.startsWith('another') ? heldDoc(['n1']) : null);
+    expect(s.held().flatMap((e) => heldWorkItemIds(e.json)).sort()).toEqual(next.startsWith('another') ? ['m1', 'n1'] : ['m1']);
+    expect(app.handle.hasPending()).toBe(true);
+  });
+
+  it('stores a refused copy at Replace when there is room again', async () => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    await app.hold(heldDoc(['m1']));
+    vi.spyOn(s.store, 'put').mockImplementationOnce(full);
+    await app.hold(heldDoc(['m1', 'm2']));
+    expect(s.held().map((e) => e.measurements)).toEqual([1]);
+    expect(await app.handle.snapshotNow(true)).toBe(true);
+    expect(s.held().map((e) => e.measurements)).toEqual([2]);
+  });
+
+  it('stores the work on the open scan at Replace when the held work is over the size cap', async () => {
+    const s = fakeStore();
+    const app = await start(s.store, { serialize: () => liveSession(2) });
+    app.handle.onSourceLoaded();
+    await app.hold(heldDoc(['x'.repeat(MAX_ENTRY_BYTES + 1)]));
+    expect(await app.handle.snapshotNow(true)).toBe(false);
+    expect([...s.entries.values()].map((e) => [e.heldWork ?? false, e.measurements])).toEqual([[false, 2]]);
+  });
+
+  it('says at Replace that the work is not kept in full when its views were left out', async () => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    const doc = JSON.parse(heldDoc(['m1'])) as Record<string, unknown>;
+    await app.hold(JSON.stringify({ ...doc, views: [{ name: 'v'.repeat(MAX_ENTRY_BYTES + 1), camera: { position: [1, 2, 3], target: [4, 5, 6] } }] }));
+    expect(s.held().map((e) => [e.measurements, e.viewsLeftOut])).toEqual([[1, 1]]);
+    expect(await app.handle.snapshotNow(true)).toBe(false);
+    expect(s.held()).toHaveLength(1);
   });
 });

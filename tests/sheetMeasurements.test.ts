@@ -198,7 +198,7 @@ describe('sheetMeasurements', () => {
     setStreamRecord(stream, { layerId: 'S', sourceName: 'S.las' } as never);
     const scene = { ...(viewer(work, notes) as object), clouds: () => ['a', 'b', 'c'], getCloud: (id: string) => ({ name: `${id}.las` }), streamingCloud: stream } as never;
     const stableIdFor = (id: string): string => id.toUpperCase();
-    // The result is bound to a. The run read it, others while it was hidden, only the stream, or did not record what it read.
+    // The result is bound to a. In turn, the run read a and b, read b and c while a was hidden, read only the stream, and did not record what it read.
     for (const [sources, on] of [[['a', 'b'], ['on A']], [['b', 'c'], ['on A', 'on B', 'on C']], [[], ['on A', 'on the stream']], [null, ['on A']]] as const) {
       const views = resultWorkViews(scene, stableIdFor, { scanId: 'a', sources });
       expect(views.flatMap((v) => sheetMeasurements(scene, v)).map((x) => x.name), String(sources)).toEqual(on);

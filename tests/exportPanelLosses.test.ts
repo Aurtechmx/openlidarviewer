@@ -281,7 +281,7 @@ describe('losses that depend on the values of a loaded scan', () => {
     expect(text(root, 'olv-export-notes')).toContain('Name the source gives its coordinate system not written');
   });
 
-  it('lists what a source code typed over the code of the scan changes, and writes the file on the first request', async () => {
+  it('lists what a source code typed over that of the scan changes, and writes on the first request', async () => {
     const crs = { source: 'las-vlr', kind: 'projected', name: 'WGS 84 / UTM zone 12N (EPSG:32612)', epsg: 32612, linearUnit: 'metre', linearUnitToMetres: 1 };
     const root = await shown(small({ origin: [500000, 4000000, 0] }), { getResolvedSourceCrs: () => crs });
     pickFormat(root, 'LAS 1.2');
@@ -303,7 +303,7 @@ describe('losses that depend on the values of a loaded scan', () => {
     expect(text(root, 'olv-loss')).not.toContain('Source coordinate system replaced');
   });
 
-  it('lists a source code typed in the place of a base code or a named system, and none for a scan that states neither', async () => {
+  it('lists a source code typed over a base code or a named system, and none for a scan with neither', async () => {
     const grid = { source: 'las-vlr', kind: 'projected', linearUnit: 'metre', linearUnitToMetres: 1, verticalLinearUnit: 'metre', verticalUnitToMetres: 1 };
     for (const [crs, listed] of [
       [{ ...grid, name: 'EPSG:4269', epsg: 4269 }, true], [{ ...grid, name: 'County grid' }, true], [{ ...grid, name: 'Unknown CRS' }, false],
@@ -333,7 +333,7 @@ describe('losses that depend on the values of a loaded scan', () => {
     pickFormat(root, 'LAS 1.4');
     const row = root.findByClass('olv-export-fullres').find((r) => r.textContent.includes(REDUCED))!;
     expect(row.classList.contains('olv-hidden')).toBe(true);
-    expect(text(root, 'olv-loss-row')).toBe('Translated Measured intensity kept in an extra bytes field · 3 points Can be undone from the written file.');
+    expect(text(root, 'olv-loss-row')).toBe('Translated Intensity values kept in an extra bytes field · 3 points Can be undone from the written file.');
   });
 
   it('lists surface normals with their count', async () => {

@@ -6,6 +6,7 @@
  * marker, make every export a reduced copy that names the loss.
  */
 import { describe, it, expect } from 'vitest';
+import { preflightE57 } from '../src/io/e57/preflight';
 import { loadE57 } from '../src/io/loadE57';
 import { convertCloud } from '../src/convert/convertCloud';
 import { SPECTRAL_LOSS_OPT_IN, spectralLosses } from '../src/convert/spectralLoss';
@@ -141,6 +142,17 @@ describe('E57 stations with different channels', () => {
     describe(order, () => {
       const [m0, m1] = measuredRange(order);
       const isMeasured = (i: number): boolean => i >= m0 && i < m1;
+
+      it('the XML plan and the actual merged buffers agree on retained channels', async () => {
+        const input = mixedE57(order);
+        const plan = preflightE57(input);
+        const cloud = await loadE57(input);
+        expect(plan.attributes).toMatchObject({
+          hasColor: !!cloud.colors, hasIntensity: !!cloud.intensity,
+          hasClassification: !!cloud.classification, hasNormals: !!cloud.normals,
+          hasAttributeMask: !!cloud.attributeInvalid,
+        });
+      });
 
       it('the cloud keeps intensity and colour for the measured station and marks the rest missing', async () => {
         const alone = await loadE57(measuredE57(), 'measured.e57');

@@ -32,7 +32,7 @@ export async function siteKml(s: ScanScene, over: Partial<kmlActions.KmlActionDe
     dropZone: { task: { setError: (m: string) => { refused.push(m); } } }, showLassoToast: (m: string) => { said.push(m); },
   };
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
-  const wired = new Function(...Object.keys(scope), `return ${WIRING};`)(...Object.values(scope)) as kmlActions.KmlActionDeps;
+  const wired = new Function(...Object.keys(scope), `return ${WIRING};`)(...Object.values(scope)) as kmlActions.KmlActionDeps; // NOSONAR S1523: the text is src/main.ts of this repository
   const deps = { ...wired, ...over };
   const status = kmlActions.siteKmlStatus(deps);
   if (status.ready || anyway) await kmlActions.exportSiteKml(deps);

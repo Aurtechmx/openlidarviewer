@@ -247,6 +247,10 @@ export interface StreamingSource {
    * on a whole-file load. Absent or undefined when the source could not read it.
    */
   readonly classOrigin?: OlvClassOrigin | null;
+  /** True when that declaration says that the intensity is a display mapping, not measured. */
+  readonly intensityNormalised?: boolean;
+  /** The measured values of a normalised intensity are in the file's Extra Bytes field source_intensity. */
+  readonly intensityInSourceField?: boolean;
   /** Points currently uploaded to the GPU. */
   readonly residentPointCount: number;
 

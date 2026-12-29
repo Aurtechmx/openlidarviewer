@@ -287,7 +287,7 @@ describe('work kept from a streamed scan that another scan replaced', () => {
   }
   const OPEN_SCENE = { datumResolved: true, layers: 'single', verticalReferenceKnown: true, unitVerified: true } as const;
 
-  it('a 100 ft line reads 100 in no unit beside a metre scan, in its row, on the overlay and in the copied text', async () => {
+  it('a 100 ft line reads 100 with no unit beside a metre scan: in its row, on the overlay and copied', async () => {
     const { measure, replace } = await onSite([line('a')]);
     expect(measure.getSummaries()[0]!.value).toMatch(/^30\.48\d* m/);
     replace();
@@ -327,7 +327,7 @@ describe('work kept from a streamed scan that another scan replaced', () => {
     expect(chainUnitFrame([measure.unitFrameOf(a!), measure.unitFrameOf(b!)])).toHaveProperty('refusal');
   });
 
-  it('a profile is not cut again from the points of the open scan, and keeps the height reference it recorded', async () => {
+  it('a profile is not cut again from the open scan, and keeps the height reference it recorded', async () => {
     const { measure, replace } = await onSite([profile()]);
     replace();
     const read: Measurement['points'][] = [];

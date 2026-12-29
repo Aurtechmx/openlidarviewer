@@ -135,9 +135,9 @@ test.describe('a loaded scan with a large file streamed beside it', () => {
       const alone = { system: await system(page), xyz: await reprojected(page), contours: await contours(page) };
       expect(alone.system).toEqual({ data: `first.las / LAS, ${nameOf(13)}`, card: codeOf(13), line: null });
 
-      await openLarge(page, await lasGrid(240, t.at[0], t.at[1], t.system), 'large.las is drawn from its own origin, not placed against first.las.');
+      await openLarge(page, await lasGrid(240, t.at[0], t.at[1], t.system), 'large.las is drawn from its own origin, so it is not lined up with first.las.');
       const strip = page.locator('.olv-state-strip');
-      const line = `Coordinate system of first.las. large.las is streamed in ${t.name} and drawn from its own origin, not placed against first.las. ${OPEN_ALONE}`;
+      const line = `Coordinate system of first.las. large.las is streamed in ${t.name} and drawn from its own origin, so it is not lined up with first.las. ${OPEN_ALONE}`;
       expect.soft(await system(page)).toEqual({ ...alone.system, line });
       await expect.soft(strip).toContainText(`${t.name} · ${t.unit}`);
       await expect.soft(page.locator('.olv-colorbar-range')).toHaveText(t.bar);
@@ -166,7 +166,7 @@ test.describe('a loaded scan with a large file streamed beside it', () => {
       await expect.soft(strip).toContainText(`${t.name} · ${t.unit}`);
       expect.soft((await reprojected(page)).first).toBe('-111.0000000 36.1447181 100.000');
       expect.soft((await savedSession(page)).crs?.epsg).toBe(t.system.epsg);
-      await expect.soft(toast(page)).toContainText('The coordinate system set for “first.las” left out of the session: a session holds one, and it is read as that of “large.las”.');
+      await expect.soft(toast(page)).toContainText('The coordinate system set for “first.las” left out of the session: a session holds the coordinate system of one scan, “large.las”.');
       await setSystem(page, '__detected__');
       expect.soft(await system(page)).toEqual({ ...alone.system, line });
 
@@ -184,9 +184,9 @@ test.describe('a loaded scan with a large file streamed beside it', () => {
     const errors = await start(page);
     await openLoaded(page, await lasGrid(60, 510_000, 4_010_000, utm(12)), 'second.las');
     await openLoaded(page, await lasGrid(60, 500_000, 4_000_000, utm(13)), 'first.las');
-    await openLarge(page, await lasGrid(240, 600_000, 4_020_000, utm(14)), 'large.las is drawn from its own origin, not placed against the loaded scans.');
+    await openLarge(page, await lasGrid(240, 600_000, 4_020_000, utm(14)), 'large.las is drawn from its own origin, so it is not lined up with the loaded scans.');
     const line = (name: string): string =>
-      `Coordinate system of ${name}. large.las is streamed in ${nameOf(14)} and drawn from its own origin, not placed against the loaded scans. ${OPEN_ALONE}`;
+      `Coordinate system of ${name}. large.las is streamed in ${nameOf(14)} and drawn from its own origin, so it is not lined up with the loaded scans. ${OPEN_ALONE}`;
     const SCANS = {
       'first.las': { zone: 13, first: '-105.0000000 36.1447181 100.000', last: '-104.9998360 36.1448511 102.950' },
       'second.las': { zone: 12, first: '-110.8887154 36.2348229 100.000', last: '-110.8885511 36.2349558 102.950' },

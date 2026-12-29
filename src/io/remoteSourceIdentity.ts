@@ -11,8 +11,8 @@
  * `?file=B` on one host and path) share one stored address, so for them the
  * fingerprint and the ETag alone tell the files apart.
  *
- * A stream with no fingerprint, as a 3D Tiles tileset has none, is recorded by
- * its address alone. One address can serve other data later, so that record is
+ * A stream with no fingerprint, such as a 3D Tiles tileset, is recorded by its
+ * address alone. One address can serve other data later, so that record is
  * never taken as sameness.
  *
  * Pure apart from a WeakMap keyed on the open stream.

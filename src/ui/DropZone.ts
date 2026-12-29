@@ -38,7 +38,7 @@ export interface StageTrack {
   readonly steps: readonly string[];
 }
 
-/** The toast as a task beside an open uses it. */
+/** The part of the toast used by a task that can run while a file is opening. */
 export type TaskToast = Pick<DropZone, 'operation' | 'setProgress' | 'setCancelHandler' | 'setError'>;
 
 /** One multi-file drop being opened in turn. */
@@ -545,7 +545,7 @@ export class DropZone {
     return {
       get operation() { return operation(); },
       setProgress: (text, fraction, track) => {
-        // The trail stays with the open, whose share it is.
+        // While a file is opening, the trail shows the progress of that open, so a task does not change it.
         if (text !== null) this._showLine(text, fraction, this._open === null, track);
         else if (!this._backToOpen()) this._hide();
       },

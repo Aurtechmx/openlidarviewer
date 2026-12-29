@@ -232,7 +232,7 @@ describe('the build is cancelled or fails', () => {
     expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['m']);
     expect(a.views()).toEqual([]);
     expect(heldSessionWork()?.views).toHaveLength(1);
-    expect(a.toasts).toEqual(['big.las is drawn from its own origin, not placed against other.las.', KEPT]);
+    expect(a.toasts).toEqual(['big.las is drawn from its own origin, so it is not lined up with other.las.', KEPT]);
   });
 
   it('Close scan while the preview is up holds nothing', async () => {
@@ -294,7 +294,7 @@ describe('the index completes over the preview', () => {
     expect(annotationsOwnedByActive(a.work.annotate.getAnnotations(), view).own).toEqual([]);
 
     const doc = a.save();
-    expect(a.toasts).toEqual(['big.las is drawn from its own origin, not placed against other.las.']);
+    expect(a.toasts).toEqual(['big.las is drawn from its own origin, so it is not lined up with other.las.']);
     expect(savedAt(doc, 'm')).toEqual([P1, P2]);
     expect(savedAt(doc, 'm2')).toEqual([P1, P2]);
     expect(savedAt(doc, 'a')).toEqual([P1]);
@@ -396,7 +396,7 @@ describe('which work is the preview\'s', () => {
         return end(a);
       });
       if (a.sampled() === 0) {
-        expect(a.toasts).toEqual(['big.las is drawn from its own origin, not placed against other.las.', KEPT]);
+        expect(a.toasts).toEqual(['big.las is drawn from its own origin, so it is not lined up with other.las.', KEPT]);
         expect(heldSessionWork()?.views).toHaveLength(1);
         return;
       }
@@ -959,7 +959,7 @@ describe('the recovery journal while a file opens', () => {
     expect(stored()).toEqual(['big.las: attach1 attach2']);
   });
 
-  it('drops the entry of the open scan and the copy of the preview work once the entry of the finished scan holds them', async () => {
+  it('drops the open scan entry and the preview copy once the entry of the finished scan holds both', async () => {
     const p = await page([OTHER]);
     let attached: string[] = [];
     await p.a.open(async (o) => {
@@ -982,7 +982,7 @@ describe('the recovery journal while a file opens', () => {
     expect(stored()).toEqual(['big.las: m1 m2 a1 a2']);
   });
 
-  it('goes on after a cancelled build, with one held copy of the preview work beside the entry of the open scan', async () => {
+  it('goes on after a cancelled build, with one held copy of the preview work beside the open scan entry', async () => {
     const p = await page([OTHER]);
     await p.a.open(async (o) => { place(p.a, o); await p.edit(); p.a.cancel(); });
     expect(stored()).toEqual(['big.las (held): m a']);

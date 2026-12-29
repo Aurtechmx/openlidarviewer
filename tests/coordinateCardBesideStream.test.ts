@@ -1,13 +1,12 @@
 /**
  * The Coordinate system card with a large file streamed beside loaded scans.
  *
- * The card describes the active loaded scan. One line above it names that scan
- * and says which system the streamed scan is in and where it is drawn. The
- * line follows a press on another row, a system set by hand and the streamed
- * scan's own system, and is gone when either kind of scan is open alone.
+ * The card describes the active loaded scan. One line above it names that scan,
+ * the system of the streamed scan and where that one is drawn. The line follows
+ * a press on another row and a change of the streamed scan or its system. It is
+ * gone when either kind is open alone.
  *
- * The subscriber is run from the text of main.ts, over the real panel, the
- * real coordinator and the real CRS service.
+ * The subscriber is run from the text of main.ts.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -69,7 +68,7 @@ describe('the line of the Coordinate system card beside a streamed scan', () => 
     c.s.open(tile('a.las', loaded));
     expect(c.line()).toBeNull();
     c.s.stream(streamed);
-    expect(c.line()).toBe(`Coordinate system of a.las. stream.las ${system} drawn from its own origin, not placed against a.las. ${OPEN_ALONE}`);
+    expect(c.line()).toBe(`Coordinate system of a.las. stream.las ${system} drawn from its own origin, so it is not lined up with a.las. ${OPEN_ALONE}`);
     expect(await c.code()).toBe(code);
   });
 
@@ -77,7 +76,7 @@ describe('the line of the Coordinate system card beside a streamed scan', () => 
     const c = card();
     const a = c.s.open(tile('a.las', UTM33)), b = c.s.open(tile('b.las', COLORADO_FEET, 3_000_000));
     c.s.stream(UTM31);
-    const rest = `stream.las is streamed in WGS 84 / UTM zone 31N (EPSG:32631) and drawn from its own origin, not placed against the loaded scans. ${OPEN_ALONE}`;
+    const rest = `stream.las is streamed in WGS 84 / UTM zone 31N (EPSG:32631) and drawn from its own origin, so it is not lined up with the loaded scans. ${OPEN_ALONE}`;
     expect(c.line()).toBe(`Coordinate system of b.las. ${rest}`);
     c.s.activate(a);
     expect(c.line()).toBe(`Coordinate system of a.las. ${rest}`);
@@ -87,7 +86,7 @@ describe('the line of the Coordinate system card beside a streamed scan', () => 
     expect(c.line()).toBe(`Coordinate system of a.las. ${rest.replace('the loaded scans', 'a.las')}`);
   });
 
-  it('names the scan of the pressed row when the loaded scans share one system, which is no change of it', () => {
+  it('names the scan of the pressed row when the loaded scans share one system, and keeps the revision', () => {
     const c = card();
     const a = c.s.open(tile('a.las', UTM33)), b = c.s.open(tile('b.las', UTM33, 500_010));
     c.s.stream(UTM31);
@@ -99,7 +98,7 @@ describe('the line of the Coordinate system card beside a streamed scan', () => 
     expect(c.s.crs.crsRevision()).toBe(revision);
   });
 
-  it('stays through a system set by hand for the loaded scan, which is not the streamed scan’s', async () => {
+  it('stays the same when a system is set by hand for the loaded scan', async () => {
     const c = card();
     c.s.open(tile('a.las', UTM33));
     c.s.stream(UTM31);
@@ -160,7 +159,7 @@ describe('what the page says when a streamed scan opens', () => {
     const { ownOriginNotice } = streamBesideText;
     const viewer = (...names: string[]) => ({ clouds: () => names, getCloud: (id: string) => ({ name: id }) }) as unknown as Parameters<typeof ownOriginNotice>[0];
     expect(ownOriginNotice(viewer(), 'large.las')).toBeNull();
-    expect(ownOriginNotice(viewer('first.las'), 'large.las')).toBe('large.las is drawn from its own origin, not placed against first.las.');
-    expect(ownOriginNotice(viewer('first.las', 'second.las'), 'large.las')).toBe('large.las is drawn from its own origin, not placed against the loaded scans.');
+    expect(ownOriginNotice(viewer('first.las'), 'large.las')).toBe('large.las is drawn from its own origin, so it is not lined up with first.las.');
+    expect(ownOriginNotice(viewer('first.las', 'second.las'), 'large.las')).toBe('large.las is drawn from its own origin, so it is not lined up with the loaded scans.');
   });
 });

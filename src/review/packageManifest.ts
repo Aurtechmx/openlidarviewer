@@ -41,6 +41,16 @@ export type ReviewArtifactType = (typeof ARTIFACT_TYPES_V2)[number];
 export const ANALYSIS_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const ANALYSIS_RECORD_MAX_BYTES = 1024 * 1024;
 const ANALYSIS_RECORDS_MAX = 500;
+const FINDING_ID_MAX = 100;
+export const REVIEW_MANIFEST_MAX_BYTES = 4 * 1024 * 1024;
+
+/** Check the author's choices before reading any scan, leaving all IDs intact. */
+export function reviewSelectionProblem(findings: readonly { readonly id: string; readonly title: string }[], recordCount: number): string | null {
+  const long = findings.find((f) => f.id.length > FINDING_ID_MAX);
+  if (long) return `“${long.title.slice(0, 80)}” has an ID longer than ${FINDING_ID_MAX} characters. Untick this finding or save the session instead.`;
+  if (recordCount > ANALYSIS_RECORDS_MAX) return `You selected ${recordCount} analysis records. Select at most ${ANALYSIS_RECORDS_MAX}, including checkpoint and zone summaries.`;
+  return null;
+}
 
 export interface ReviewArtifact {
   /** Path inside the archive. */
@@ -201,12 +211,12 @@ const ANALYSIS_ENTRY: ClosedSchema = {
     version: { type: 'number', integer: true, min: 1 },
     sourceId: { type: 'text', max: 100 },
     viewId: { type: 'text', max: 100 },
-    findingId: { type: 'text', max: 100 },
+    findingId: { type: 'text', max: FINDING_ID_MAX },
     path: { type: 'text', max: 500 },
   },
 };
 
-/** The record of a remote scan, or what is not valid in it. The fingerprint is absent when the scan has none, as a 3D Tiles tileset. */
+/** The record of a remote scan, or what is not valid in it. The fingerprint is absent when the scan has none, as with a 3D Tiles tileset. */
 function parseRemote(r: unknown): RemoteIdentity | string {
   if (!isObj(r) || !str(r.address, REMOTE_ADDRESS_MAX) || !isWebAddress(r.address)) return 'web address';
   if (r.headFingerprint !== undefined && (!str(r.headFingerprint) || r.headFingerprint === '')) return 'fingerprint';
@@ -393,7 +403,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
   const findingIds = new Set<string>();
   if (!Array.isArray(raw.findings)) fail('The finding list is missing.');
   else for (const f of raw.findings) {
-    if (!isObj(f) || !str(f.id, 100) || !str(f.title, REVIEW_TITLE_MAX)) {
+    if (!isObj(f) || !str(f.id, FINDING_ID_MAX) || !str(f.title, REVIEW_TITLE_MAX)) {
       fail('A finding record is incomplete.');
       continue;
     }

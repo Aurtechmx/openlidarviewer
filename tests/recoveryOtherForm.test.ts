@@ -1,10 +1,8 @@
 /**
  * recoveryOtherForm.test.ts: a large LAS opens as a sample while the browser
  * has no room for its index, and in full once it has. Work saved for recovery
- * on one form is offered on the other, at its place.
- *
- * The two forms state other extents: a sample leaves out most of the points at
- * the edge of the scan. The bytes are written and decoded by the app's own code.
+ * on one form is offered on the other, at its place. The two forms state other
+ * extents: a sample leaves out most of the points at the edge of the scan.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -55,7 +53,7 @@ describe('work saved for recovery on a file that opens in its other form', () =>
     expect(r.stored()).toEqual([`${FILE}: m a View 1`]);
   });
 
-  it('work of three visits in turn on the two forms is offered newest first, each once, and the last one stays', async () => {
+  it('work of three visits on the two forms is offered newest first, each once, and the last one stays', async () => {
     const b = browser();
     for (const [i, form] of (['a sample', 'a full scan', 'a sample'] as const).entries()) {
       const p = await openAs(b, form, PLAIN);

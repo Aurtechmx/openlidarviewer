@@ -816,9 +816,8 @@ export async function dropDenseGridUtmLas(page: Page, opts: { name?: string; dz?
 }
 
 /**
- * Wait for the Project card and close it. It is raised after the load settles,
- * and on a phone the colour legend steps aside while it is up (7 s when it is
- * left alone).
+ * Wait for the Project card and close it. On a phone the colour legend steps
+ * aside while the card is up (7 s when it is left alone).
  */
 export async function closeProjectCard(page: Page): Promise<void> {
   const card = page.locator('.olv-project-card.olv-visible');

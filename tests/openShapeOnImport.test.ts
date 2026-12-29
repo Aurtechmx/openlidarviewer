@@ -1,15 +1,12 @@
 /**
  * openShapeOnImport.test.ts: a shape is being drawn while a session is
- * imported, or while a session that waited is applied to the scan it waited
- * for. The import replaces the saved measurements and leaves the scans where
- * they are, so the shape goes on. What these tests would catch:
+ * imported, or while a session that waited is applied to its scan. The import
+ * replaces the saved measurements, and the shape goes on at its place.
  *
- *  - A shape that is gone, with nothing said and nothing for Undo to bring back.
- *  - A shape at another place on its scan, or on another scan.
- *  - Two measurements with one id, when the file holds the measurement that Undo
- *    opened again.
- *  - A shape that was cleared because the coordinate system of the session moved
- *    its scans apart, with a message that does not say so.
+ *  - When the file holds the measurement that Undo opened again, the two are
+ *    saved as separate measurements.
+ *  - When the coordinate system of the session moves the scans of the shape
+ *    apart, the shape is cleared and the message says so.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -150,7 +147,7 @@ describe('a polyline being drawn when the session sets the coordinate system of 
     expect(saved(s, OTHER.id)).toEqual({ 'Distance 1': [add(ON_OTHER, [2, 30, 0]), add(ON_OTHER, [7, 30, 0])] });
   });
 
-  it('is cleared when it has a point on the other scan too, and the message of the import says so', async () => {
+  it('is cleared when it has a point on the other scan too, and the import message says so', async () => {
     const file = await withCrs();
     const s = await workScene(LAYERS);
     s.begin(OTHER.id, path(ON_OTHER));
@@ -172,7 +169,7 @@ describe('a polyline being drawn when a session that waited reaches its scan', (
     return sessionFile(s.a.save(true));
   };
 
-  it.each([true, false])('drawn on that scan while the question about its source is open: it goes on when the answer is %s', async (answer) => {
+  it.each([true, false])('drawn on that scan while its source question is open: it goes on when the answer is %s', async (answer) => {
     const file = await sessionOf(add(ON_OTHER, [2, 30, 0]), OTHER);
     const s = await workScene([]);
     await load(s, file);
@@ -187,7 +184,7 @@ describe('a polyline being drawn when a session that waited reaches its scan', (
     expect(saved(s, OTHER.id)['Polyline 1']).toEqual(line);
   });
 
-  it.each([true, false])('begun on that scan while the file of the session is still read: it goes on when the answer to its source question is %s', async (answer) => {
+  it.each([true, false])('begun on that scan while the session file is read: it goes on when the answer to its source question is %s', async (answer) => {
     const file = await sessionOf(add(ON_OTHER, [2, 30, 0]), OTHER);
     const s = await workScene([]);
     await load(s, file);

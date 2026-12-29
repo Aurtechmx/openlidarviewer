@@ -3,9 +3,7 @@
  * only a geographic code names the base of its projection. No output states
  * that code, or a definition made from it, for coordinates in metres.
  *
- * The converter's own files are in geoKeyNonProjectedCode.test.ts. Here: the
- * terrain products, the labels of the exports, the quick exports, the placed
- * image, the ground points, the difference rasters, and LAS 1.4.
+ * The converter's own files are in geoKeyNonProjectedCode.test.ts.
  */
 import { describe, expect, it } from 'vitest';
 import { codeOrName, makeExportCrsResolver, makeStreamingCrsResolver, resolvedExportCrs, viewedExportCrs } from '../src/app/exportCrsResolver';

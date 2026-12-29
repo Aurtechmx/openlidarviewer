@@ -350,7 +350,7 @@ export function afterClassEdit(legend: ClassLegendSurface, targetClass: number):
   return legend.revealClass(targetClass);
 }
 
-/** Tells whether what the full-cloud grade reads its units from changed since the last call. */
+/** Tells whether the CRS that gives the full-cloud grade its units changed since the last call. */
 function gradeWatch({ crsService, gradedCrs }: FrameChangeDeps): () => boolean {
   const read = (): ResolvedCrs | number | null => (gradedCrs ? gradedCrs() : crsService.crsRevision());
   let last = read();
@@ -461,9 +461,8 @@ export function noteFrameChangeOnPanel(panel: StaleNoticePanel | null | undefine
 }
 
 /**
- * Whether the legend, and the Scan report its filter scopes, are the open
- * stream's. Beside loaded scans both describe the one whose row was pressed or
- * whose classes were computed since the stream opened.
+ * Whether the legend, and the Scan report its filter scopes, describe the open
+ * stream and not a loaded scan beside it.
  */
 export function legendOnStream(legend: { layerShown(): string | undefined }, streaming: boolean): boolean {
   return streaming && legend.layerShown() === undefined;

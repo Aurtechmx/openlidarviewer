@@ -305,8 +305,8 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
     excludeUnsupported(mode: ColorMode): readonly string[] {
       // A streamed source has no switch of its own: its availability gate
       // decides whether the export runs at all. A static layer that lacks the
-      // channel would render in its stale colour under a scientific title
-      // (pass-7 #3), beside a supported layer or a stream.
+      // channel would render in its stale colour under a scientific title,
+      // beside a supported layer or a stream.
       const hidden: string[] = [];
       for (const [id, c] of host.clouds()) {
         if (!c.visible || staticLayerSupportsMode(c.cloud, mode)) continue;

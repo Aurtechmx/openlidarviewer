@@ -223,7 +223,7 @@ describe('makeLocalToLonLat — vertical passthrough is explicit', () => {
   });
 });
 
-/** A place in range of the zone in metres can be another place when the numbers are feet, so the range alone does not catch it. */
+/** Coordinates in feet can fall inside the range of the zone in metres and give another place, so the range check alone does not catch them. */
 describe('a scan in feet under a code in metres', () => {
   // Kauai, 159.5 W 22.05 N in zone 4N: 448407.2 m E, 2438445.8 m N (PROJ 9.8.1), given in US survey feet.
   const FEET: [number, number, number] = [1_471_149.3, 8_000_134.3, 0];
@@ -241,7 +241,7 @@ describe('a scan in feet under a code in metres', () => {
     expect(makeLocalToLonLat(crs, FEET)).toBeNull();
   });
 
-  it('is refused in the same words once the code of the file is set in the Inspector, and placed under another code in metres', () => {
+  it('is refused in the same words with its own code set in the Inspector, and placed under another in metres', () => {
     const detected = crsFromGeoTiff(geoKeyPayload([[1024, 1], [3072, 26904], [3076, 9003]]), null, null);
     const service = new CrsService(memoryPort());
     const refusal = lonLatCrsRefusal(service.resolveForScan({ name: 'kauai.las', detected, source: 'las-vlr' }));

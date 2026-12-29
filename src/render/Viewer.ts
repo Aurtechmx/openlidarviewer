@@ -943,9 +943,9 @@ export class Viewer {
       streamingCoverage: () => this._streamingCoverage(), streamingPointFormat: () => this._streaming?.cloud.pointFormat, streamingSourceId: () => (this._streaming ? `${STREAMING_SOURCE_ID}:${this._streaming.cloud.name}` : STREAMING_SOURCE_ID), streamingLayerId: () => streamIdOf(this._streaming?.cloud),
     });
     this._measure.setProfileSampler((a, b, opts) => this.profileSeam.sampleSeries(a, b, opts)); this._measure.profileChartRefusal = (on, apart) => this._workRefusal('profile', on, apart); this._measure.volumeRefusal = (on, apart) => this._workRefusal('volume', on, apart); this._measure.scanUnplaced = () => [...this._clouds.values()].some(awaitsPlace); this._measure.heldFileRead = () => this.profileSeam.fileRead()?.record ?? null;
-    // Volume sampler: the clouds work on the layers `on` reads, or the resident
-    // streaming nodes, with their flags and classes so Withheld and noise points
-    // stay out. `up` is the measurement's own layer up, matching `autoReferenceZ` (v0.4.4 B1).
+    // Volume sampler: it reads the clouds for work drawn on the layers `on`, or the
+    // resident streaming nodes, with their flags and classes so Withheld and noise
+    // points stay out. `up` is the measurement's own layer up, matching `autoReferenceZ`.
     this._measure.setVolumeSampler((polygon, referenceZ, up: Vec3 = this._measure.worldUp, on): { record: VolumeRecord; residentOnly: boolean } | null => {
       const reads = this._workReads(on);
       const { buffers, total, streamingPoints, reductions } = gatherVolumeBuffers(
@@ -1171,8 +1171,8 @@ export class Viewer {
     const { mesh, material, colorAttr } = this._meshForCloud(cloud, mode);
     this._scene.add(mesh);
 
-    // Beside other layers a new one is out of the frame they share until the layer service has placed it,
-    // which then recolours by the shared elevation window as well.
+    // A layer added beside others is outside the frame they share until the layer service has placed it.
+    // The service then also recolours it by the shared elevation window.
     this._clouds.set(id, { cloud, mesh, material, colorAttr, mode, ...(this._clouds.size > 0 ? { mounted: false } : {}) });
     // Publish the acquisition grid this layer carries, keyed by the renderer's own id.
     this._organized.register(id, cloud);
@@ -1523,10 +1523,10 @@ export class Viewer {
     // one, so no resident node is ever in the project frame and this is `false`.
     return streamingMayCombine(staticCount, this._streamingCompatibility(), false);
   }
-  /** The scans a figure of work drawn on the layers `on` reads, by the ids the profile seam records them under. */
+  /** The scans read for a figure drawn on the layers `on`, by the ids the profile seam records them under. */
   private _workReads(on: readonly string[] = []) { return workClouds(this._clouds.values(), on, (e) => this.layerSourceId?.(e.cloud) ?? e.cloud.name, this._streaming && { id: streamIdOf(this._streaming.cloud) }); }
   private _workRefusal(figure: WorkFigure, on: readonly string[], apart?: boolean): string | null { return on.length === 0 ? sharedDatumRefusal(this._clouds.values(), figure) : workRefusalText(figure, this._workReads(on).refusal, apart); }
-  /** What a lasso drawn while layer `activeId` is active reads of the open scans. */ lassoReads(activeId: string | null): LassoReads<CloudEntry> { return lassoReads(this._clouds, activeId, !!this._streaming); }
+  /** Which open scans a lasso reads when it is drawn while layer `activeId` is active. */ lassoReads(activeId: string | null): LassoReads<CloudEntry> { return lassoReads(this._clouds, activeId, !!this._streaming); }
 
   /** Whether a streaming COPC cloud is currently open. */
   get hasStreamingCloud(): boolean { return this._streaming !== null; }
@@ -3190,7 +3190,7 @@ export class Viewer {
     /** `verticalUnitToMetres`; defaults to `lin`. A compound CRS needs both factors. */
     vert: number = lin,
     basis: LassoSelectionBasis = 'through-surfaces', onEmpty?: (reason: LassoEmptyReason) => void,
-    activeId: string | null = null, // the active scan, which the lasso is work on (`lassoReads`)
+    activeId: string | null = null, // the active scan, which the lasso belongs to (`lassoReads`)
   ): LassoVolumeReturn | null {
     const w = this._canvas?.clientWidth ?? 0, h = this._canvas?.clientHeight ?? 0;
     if (w === 0 || h === 0) return null;

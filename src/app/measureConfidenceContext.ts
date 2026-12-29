@@ -8,10 +8,10 @@ import { verticalReferenceFromDatum } from '../geo/height';
 import type { MeasureSceneContext } from '../render/measure/measureConfidence';
 
 /**
- * Whether heights are read in the horizontal unit, exactly when
- * verticalMetresPerUnit's 'horizontal-when-known' policy does: no vertical unit
- * declared, a known horizontal unit, and a projected (not geographic) frame.
- * An unreadable declared unit is not borrowed: its heights are withheld.
+ * Whether heights are read in the horizontal unit, as verticalMetresPerUnit's
+ * 'horizontal-when-known' policy does: no vertical unit declared, a known
+ * horizontal unit, and a frame that is not geographic. With an unreadable
+ * declared unit the heights are withheld.
  */
 export function heightsBorrowUnit(
   spatial: { readonly verticalUnitToMetres?: number; readonly verticalScaleState?: 'valid' | 'absent' | 'invalid'; readonly linearUnitKnown: boolean; readonly isGeographic: boolean },

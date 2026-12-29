@@ -2,9 +2,9 @@
  * A terrain run while a large LAS is streamed from disk beside a loaded scan.
  *
  * The run reads the loaded scans that are shown and unlocked, and the stream
- * only when it is open alone. Its cell, its figures and the units it states are
- * in the coordinate system of what it read. So are the exports of its surface,
- * and the terrain section of the report on the scan.
+ * only when it is open alone. Its cell, figures and units, the exports of its
+ * surface and the terrain section of the report are in the coordinate system of
+ * what it read.
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/ui/ResultFocus', () => ({ openResultFocus: () => {} }));

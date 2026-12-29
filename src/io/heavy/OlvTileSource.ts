@@ -262,6 +262,10 @@ export interface OlvTileSourceOptions {
    * caller reads it from the file; absent when it was not read.
    */
   readonly classOrigin?: OlvClassOrigin | null;
+  /** The source file declares its intensity a display mapping, not measured. */
+  readonly intensityNormalised?: boolean;
+  /** See {@link StreamingSource.intensityInSourceField}. */
+  readonly intensityInSourceField?: boolean;
   /** Release whatever backs {@link tiles} — an OPFS directory, a file handle. */
   readonly close?: () => Promise<void>;
 }
@@ -287,6 +291,9 @@ export class OlvTileSource implements StreamingSource {
   sourceDigest: string | null = null;
   /** How the class codes arose; see {@link OlvTileSourceOptions.classOrigin}. */
   readonly classOrigin: OlvClassOrigin | null | undefined;
+  /** See {@link OlvTileSourceOptions.intensityNormalised}. */
+  readonly intensityNormalised: boolean;
+  readonly intensityInSourceField: boolean;
 
   private readonly _store: TileStoreReader;
   private readonly _tiles: TileBytesReader;
@@ -304,6 +311,8 @@ export class OlvTileSource implements StreamingSource {
     this._crs = options.crs ? withMercatorScale(options.crs, bounds.min[1] + origin[1], bounds.max[1] + origin[1]) : null;
     this.sourceFloat32 = statedFloat32Step(options.statedSteps ?? [], options.crs, largestInBox(bounds.min, bounds.max, origin));
     this.classOrigin = options.classOrigin;
+    this.intensityNormalised = options.intensityNormalised === true;
+    this.intensityInSourceField = options.intensityInSourceField === true;
     this._close = options.close;
     const o = options.store.manifest.origin;
     this.renderOrigin = [o[0], o[1], o[2]];
@@ -315,7 +324,7 @@ export class OlvTileSource implements StreamingSource {
     return this._store.manifest.pointCount;
   }
 
-  /** What the Scan Report says of the file's header and of points it is short of, as for the file loaded whole. */
+  /** What the Scan Report says about the file's header and about missing points, the same as for the file loaded whole. */
   get loadWarnings(): readonly string[] {
     const { loadWarning } = this._store.manifest;
     const short = this.declaredPointCount > this.sourcePointCount
@@ -509,6 +518,10 @@ export interface PreviewCloudSourceOptions {
   readonly crs?: CrsInfo | null;
   /** What the file states about the step of its source's coordinates (`streamedClassOrigin.ts`). */
   readonly statedSteps?: readonly StatedStep[];
+  /** See {@link OlvTileSourceOptions.intensityNormalised}. */
+  readonly intensityNormalised?: boolean;
+  /** See {@link StreamingSource.intensityInSourceField}. */
+  readonly intensityInSourceField?: boolean;
   /** The file's own point total and content fingerprint, which a remembered CRS correction is matched on. */
   readonly declaredPointCount?: number;
   readonly sourceDigest?: string | null;
@@ -528,6 +541,9 @@ export class PreviewCloudSource implements StreamingSource {
   readonly octree: PreviewOctree;
   readonly sourceDeclaredPointCount?: number;
   readonly sourceDigest: string | null;
+  /** See {@link OlvTileSourceOptions.intensityNormalised}. */
+  readonly intensityNormalised: boolean;
+  readonly intensityInSourceField: boolean;
 
   private readonly _sample: PreviewSample;
   /** The step the file states about its source's coordinates; its own are scaled integers. */
@@ -546,6 +562,8 @@ export class PreviewCloudSource implements StreamingSource {
     this.sourceFloat32 = statedFloat32Step(options.statedSteps ?? [], options.crs, largestInBox(lo, hi, origin));
     this.sourceDeclaredPointCount = options.declaredPointCount;
     this.sourceDigest = options.sourceDigest ?? null;
+    this.intensityNormalised = options.intensityNormalised === true;
+    this.intensityInSourceField = options.intensityInSourceField === true;
     const o = options.sample.origin;
     this.renderOrigin = [o[0], o[1], o[2]];
     this.frame = createTranslatedFrame(this.renderOrigin);

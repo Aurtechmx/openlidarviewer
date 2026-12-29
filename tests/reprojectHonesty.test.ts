@@ -299,7 +299,7 @@ describe('convertCloud: a source code typed over the code of the scan', () => {
   const at: [number, number, number] = [500000, 4000000, 100];
   const typed = (crs: CrsInfo, sourceEpsg: number, targetEpsg: number, extra: Partial<ConvertOptions> = {}): ReturnType<typeof convertCloud> =>
     convertCloud(cloudWith(crs, at), { format: 'xyz', crsMode: 'reproject', sourceEpsg, sourceEpsgReplaces: true, targetEpsg, ...extra });
-  const REPLACED = "The source code typed for this export, EPSG:32611, takes the place of EPSG:32610, the code of this scan. The coordinates are read in WGS 84 / UTM zone 11N.";
+  const REPLACED = "The source EPSG code typed for this export, EPSG:32611, replaces EPSG:32610, the code of this scan.";
 
   it('moves the points from the typed code', () => {
     // Easting 500000 is the central meridian: 123 W in zone 10 and 117 W in zone 11.
@@ -313,7 +313,7 @@ describe('convertCloud: a source code typed over the code of the scan', () => {
   it('says in the log, the status and the file that the code of the scan is replaced', () => {
     for (const format of ['xyz', 'asc', 'las', 'las14'] as const) {
       const { file, report } = typed(scanOf(32610), 32611, 4326, { format });
-      expect(report.crsNote, format).toBe("reprojected EPSG:32611 \u2192 EPSG:4326 (source code typed in place of the scan's EPSG:32610)");
+      expect(report.crsNote, format).toBe("reprojected EPSG:32611 \u2192 EPSG:4326 (source EPSG code typed in place of the scan's EPSG:32610)");
       expect(report.log, format).toContainEqual({ level: 'warn', message: REPLACED });
       expect(textOf(file), format).toContain(`Conversion event crs-source-replaced: ${REPLACED}`);
     }
@@ -352,7 +352,7 @@ describe('convertCloud: a source code typed over the code of the scan', () => {
   it('stands in the file when the target is the typed code and nothing moves', () => {
     const { file, report } = typed(scanOf(32610), 32611, 32611, { format: 'las' });
     expect(geoKeysOf(file!.bytes).get(3072)).toBe(32611);
-    expect(report.crsNote).toMatch(/^reproject skipped: .*\(source code typed in place of the scan's EPSG:32610\)$/);
+    expect(report.crsNote).toMatch(/^reproject skipped: .*\(source EPSG code typed in place of the scan's EPSG:32610\)$/);
     expect(report.log).toContainEqual({ level: 'warn', message: REPLACED });
   });
 
@@ -411,8 +411,8 @@ describe('convertCloud: a source code typed for a scan whose record gives none f
 
   it('records in the file, the log and the list what the typed code stands in for', () => {
     for (const [crs, what] of [
-      [BASE, 'EPSG:4269, the geographic CRS the source gives as the base of its projection, is replaced by the source code given, NAD83 / UTM zone 13N.'],
-      [NAMED, "The file's own coordinate system (County grid) is replaced by the source code given, NAD83 / UTM zone 13N."],
+      [BASE, 'EPSG:4269, the geographic CRS the source gives as the base of its projection, is replaced by the source EPSG code given, NAD83 / UTM zone 13N.'],
+      [NAMED, "The file's own coordinate system (County grid) is replaced by the source EPSG code given, NAD83 / UTM zone 13N."],
     ] as const) {
       for (const format of ['xyz', 'asc', 'las', 'las14'] as const) {
         const { file, report } = typed(crs, format);
@@ -420,7 +420,7 @@ describe('convertCloud: a source code typed for a scan whose record gives none f
         expect(textOf(file), format).toContain(`Conversion event crs-source-replaced: ${what}`);
       }
     }
-    expect(typed(BASE, 'las').report.crsNote).toContain("(source code typed in place of the scan's EPSG:4269)");
+    expect(typed(BASE, 'las').report.crsNote).toContain("(source EPSG code typed in place of the scan's EPSG:4269)");
     expect(textOf(typed(null, 'xyz').file)).not.toContain('crs-source-replaced');
   });
 });
@@ -453,7 +453,7 @@ describe('convertCloud: a reprojection of coordinates in another unit than the s
     expect(errorOf(move(crsFromWkt(wkt('UNIT["kilometre",1000]')), 4326))).toContain('EPSG:32615 is defined in metres, but the source gives its coordinates in a unit of 1000 m.');
   });
 
-  it('is refused for a unit key that gives another length than metres or feet, and for one that cannot be read', () => {
+  it('is refused for a unit key of another length than metres or feet, and for an unreadable one', () => {
     for (const [unit, why] of [[9095, 'EPSG:32615 is defined in metres, but the source gives its coordinates in a unit of 0.3048007491 m.'], [9999, 'the source does not confirm that unit']] as const) {
       const r = move(crsFromGeoTiff(geoKeyPayload([[1024, 1], [3072, 32615], [3076, unit], [4099, 9001]]), null, null), 4326);
       expect(r.file).toBeNull();
@@ -586,7 +586,7 @@ describe('convertCloud: a reprojection of points that cannot be where the source
       const r = move(epsg, [1000, 2000, 100], target, { format });
       expect(r.file, `${format} ${target}`).toBeNull();
       expect(errorOf(r), `${format} ${target}`).toMatch(
-        /^Reproject refused: Easting 1000, northing 2000 is outside the UTM grid range: both are within 20 km of 0, as in a site grid or in degrees, so these coordinates don't match the declared UTM zone\. Set the coordinate system the points are in, in the Inspector, and reproject in the Export tab\.$/,
+        /^Reproject refused: Easting 1000, northing 2000 is outside the UTM grid range: both are within 20 km of 0, as in a site grid or in degrees, so these coordinates don't match the declared UTM zone\. Use the Inspector to set the coordinate system the points are in, and reproject in the Export tab\.$/,
       );
     }
   });
@@ -598,7 +598,7 @@ describe('convertCloud: a reprojection of points that cannot be where the source
   it('is refused for metres under a longitude and latitude code', () => {
     const r = move(4326, [500_000, 4_000_000, 0], 32611);
     expect(r.file).toBeNull();
-    expect(errorOf(r)).toMatch(/^Reproject refused: x 500000 to 500030 and y 4000000 to 4000040 are not longitude and latitude, and EPSG:4326 is in degrees\. Set the coordinate system the points are in, in the Inspector/);
+    expect(errorOf(r)).toMatch(/^Reproject refused: x 500000 to 500030 and y 4000000 to 4000040 are not longitude and latitude, and EPSG:4326 is in degrees\. Use the Inspector to set the coordinate system the points are in/);
     const svc = new CrsService(memoryPort());
     svc.resolveForScan({ name: 'survey.las', detected: recordOf(4326), source: 'las-vlr' });
     svc.setOverride({ override: { epsg: 32611, kind: 'projected' }, detected: recordOf(4326), source: 'las-vlr' });

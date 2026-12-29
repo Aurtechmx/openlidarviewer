@@ -2,10 +2,8 @@
  * The support badge of a measurement when a scan is placed after it was taken.
  *
  * A badge counts the returns around the points where the scans are drawn. A
- * scan that is opened, opened again or given another coordinate system is
- * placed once its system is known, and the badge is that of the placed scene:
- * its colour and its reasons do not say that a frame is missing which the
- * figure beside it is read in.
+ * scan is placed once its system is known, and the badge, its colour and its
+ * reasons are then those of the placed scene.
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/ui/ResultFocus', () => ({ openResultFocus: () => {} }));

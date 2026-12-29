@@ -18,9 +18,9 @@
  *   translation (NAD83), as no shift is known there. For a datum whose
  *   transformations are all null, longitude and latitude are unchanged
  *   everywhere and the note says where none applies.
- * British National Grid needs no leg here: its proj4 definition holds the shift
- * from OSGB36 to WGS 84, EPSG:1314 (`GRID_SHIFTS`), which proj4 applies at every
- * point, and the note names it. No other datum shift is applied.
+ * British National Grid needs no leg here: proj4 applies the shift from OSGB36
+ * to WGS 84, EPSG:1314 (`GRID_SHIFTS`), from its definition, and the note names
+ * it. No other datum shift is applied.
  */
 import proj4 from 'proj4';
 import { epsgDatumFamily, epsgToProj4, type DatumFamily } from '../convert/epsg';

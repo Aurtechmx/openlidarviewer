@@ -149,6 +149,8 @@ export interface CropStream {
     readonly classLookup?: readonly ClassLookupEntry[] | null;
     /** How the class codes arose, as the file declares it (`io/streamedClassOrigin.ts`). */
     readonly classOrigin: OlvClassOrigin | null | undefined;
+    /** The file declares its intensity a display mapping. */
+    readonly intensityNormalised?: boolean;
     /** The header records that could not be read. */
     readonly recordsNotRead?: SourceSpectral['recordsNotRead'];
   };
@@ -307,6 +309,7 @@ export function cropCloudOf(read: BoxReadResult, stream: CropStream): PointCloud
     ...(crs ? { crs } : {}),
     ...(spectral ? { spectral } : {}),
     ...(classLookup ? { classLookup } : {}),
+    ...(stream.source.intensityNormalised ? { intensityNormalisation: { rescaled: true, scans: [] } } : {}),
     ...(header.gpsTimeType ? { gpsTimeType: header.gpsTimeType } : {}),
     ...(header.syntheticReturnNumbers ? { syntheticReturnNumbers: true as const } : {}),
     sourceQuantisation: {

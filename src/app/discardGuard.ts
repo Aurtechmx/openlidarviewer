@@ -16,7 +16,7 @@ import { openConfirmChoice, type ConfirmChoice, type ConfirmOptions } from '../u
 import { describeDiscardableWork, hasDiscardableWork, onClosedScan, withoutScanLine, type DiscardableWork } from './closeScanGuard';
 import { ATTACHED_FILES_NOTE } from './attachedFiles';
 import { memoryCopyLine } from './memoryCopies';
-import { keepClassEditsLine } from './classEditLayers';
+import { joinLayerNames, keepClassEditsLine } from './classEditLayers';
 import type { HeldLoss } from './pendingSessionRestore';
 import { classChangesLeftOutLine, classChangesLeftOutOfLastSave } from './session/classChanges';
 
@@ -135,7 +135,7 @@ export function requestReplace(req: ReplaceRequest, deps: ReplaceGuardDeps): Pro
     const keep = async (): Promise<void> => {
       let kept = false;
       try { kept = (await deps.snapshot?.(!!req.held)) === true; } catch { kept = false; }
-      const without = [work.attachedFiles ? 'its attached files' : '', work.withoutScan ? onClosedScan(work.withoutScan) : ''].filter(Boolean).join(' and ');
+      const without = joinLayerNames([work.attachedFiles ? 'its attached files' : '', work.classEdits ? 'its class edits' : '', work.draft ? 'the unsaved annotation edit' : '', work.withoutScan ? onClosedScan(work.withoutScan) : ''].filter(Boolean));
       if (kept) deps.notify?.(`The replaced work is kept for recovery in this browser${without && `, without ${without}`}.`);
     };
     if (req.noSave && inScene) {

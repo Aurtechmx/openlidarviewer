@@ -8,7 +8,7 @@ import { dropBytes, geomFixtures } from './geomFixtures';
  *
  * The After scan is the Before scan 0.12 m higher everywhere, with the floor
  * of its pit 0.30 m lower still. The box lies away from the pit, so the check
- * finds the 0.12 m, and removing it leaves the change in the pit alone.
+ * finds the 0.12 m, and removing it leaves only the change in the pit.
  */
 
 const RAISE = 0.12;
@@ -67,7 +67,7 @@ async function difference(page: Page): Promise<Array<[number, number, number]>> 
 
 const middle = (v: number[]): number => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)]!;
 
-test('the offset over stable ground is measured, removed on request and leaves the change', async ({ page }) => {
+test('the offset over stable ground is measured, and removing it on request leaves the change in the pit', async ({ page }) => {
   test.setTimeout(180_000);
   const { geomAVert } = await geomFixtures();
   await page.goto('/?test=1');

@@ -29,8 +29,8 @@ import type { OocIndex } from './oocIndexer';
 /**
  * Bumped when the manifest, the hierarchy or the point record changes meaning.
  * v3 stores each point's classification flags and the marks of its missing
- * values. A v2 store has neither, so a tool reading it could not leave Withheld
- * points out, and took a value the file does not measure for a measured one.
+ * values. A v2 store is refused, since it marks neither Withheld points nor
+ * missing values.
  */
 export const TILE_STORE_SCHEMA_VERSION = 3;
 

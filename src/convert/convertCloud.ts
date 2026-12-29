@@ -21,7 +21,7 @@ import { olvDeclarationLine } from '../io/olvDeclaration';
 import { countNoDataTime, noDataTimeAt, validityColumns } from '../io/lasExtraBytes';
 import { holdsPointTime } from '../io/sourceSpectral';
 import type { CrsInfo } from '../io/crs';
-import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID, countAttributeInvalid, intensityNormalisationLine } from '../model/PointCloud';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID, countAttributeInvalid, holdsMeasuredIntensity, intensityNormalisationLine, writesDisplayIntensity } from '../model/PointCloud';
 import { planAxisHandling, rotateYUpToZUp, yUpRotationEvent } from './axisHandling';
 import { cloudToGlobal, type GlobalPoints } from './globalPoints';
 import { acquisitionMissing, acquisitionNotHeld, acquisitionNotReadEvent } from './acquisitionFields';
@@ -97,7 +97,7 @@ import {
 import { hasText, localUnitOf, ownName, statedXY, statesCrs, statesHorizontal, statesUnit, uncodedSystem, type SourceCrs } from './crsStatement';
 import { assignReplaces, definitionOfCodes, heightsNotStated, nameBesideCode, unitBesideCode, unitBesideName, verticalCodeReplaced, wktReplaced, type WrittenHeights } from './crsRecord';
 import { lossBlockMessage, lossBlocks } from './lossPolicy';
-import { GPS_TIME_VALID_FIELD, INTENSITY_VALID_FIELD, RGB_VALID_FIELD, SOURCE_INTENSITY_FIELD, extraBytesNames, withIntensityExtraBytes, type RenamedField } from './intensityExtraBytes';
+import { GPS_TIME_VALID_FIELD, INTENSITY_VALID_FIELD, NORMALISED_INTENSITY_FIELD, RGB_VALID_FIELD, extraBytesNames, withIntensityExtraBytes, type RenamedField } from './intensityExtraBytes';
 
 /** The most Extra Bytes a LAS 1.4 point record of format 8 (38 bytes) can carry. */
 const MAX_EXTRA_BYTES_14 = 0xffff - 38;
@@ -254,13 +254,11 @@ export function convertCloud(
 
   function run(): { file: ConvertedFile | null; report: ConvertReport } {
   const mode = opts.crsMode ?? 'keep';
-  // The resolved source CRS (CrsService), when the caller gives one, is the
-  // authority: it holds the choice of the user, and `cloud.metadata.crs` is what
-  // the file declares. With a resolved value the metadata is not read, so a
-  // rejected or local override cannot bring the declared CRS back into the output
-  // tag or a reprojection. `undefined` means that no resolver is in play (pure
-  // callers, the batch converter, tests), and the metadata is read.
-  // The typed source code belongs to Reproject. Keep and Assign ignore it.
+  // The resolved source CRS (CrsService) holds the choice of the user. When the
+  // caller gives one, it is used in place of `cloud.metadata.crs`, which is what the
+  // file declares, so a declared CRS that the user rejected reaches neither the
+  // output tag nor a reprojection. `undefined` means that no resolver is in play,
+  // and the metadata is read. Only Reproject uses the typed source code.
   const source = sourceInEffect(
     opts.resolvedSourceCrs !== undefined ? opts.resolvedSourceCrs : cloud.metadata?.crs,
     mode === 'reproject' ? opts.sourceEpsg : null, opts.sourceEpsgReplaces === true, () => cloudFitsDegrees(cloud),
@@ -276,7 +274,9 @@ export function convertCloud(
     : typedSource ? { ...opts.digests, crsOrigin: { ...opts.digests.crsOrigin, source: 'user-override', name: epsgLabel(sourceEpsg), epsg: `EPSG:${sourceEpsg}`, unitConflict: undefined } }
       : baseCode !== null ? { ...opts.digests, crsOrigin: { ...opts.digests.crsOrigin, name: source.own?.name ?? 'unknown', epsg: 'unknown' } }
         : opts.digests;
-  const intensityLine = cloud.intensity ? intensityNormalisationLine(cloud.metadata) : null;
+  // ASC holds the measured values in place of the mapping, so it has nothing to qualify.
+  const measured = holdsMeasuredIntensity(cloud.metadata, cloud.sourceIntensity);
+  const intensityLine = cloud.intensity && !(measured && opts.format === 'asc') ? intensityNormalisationLine(cloud.metadata, measured) : null;
   const lines = [
     ...(digests ? exportDigestLines(digests) : []),
     ...pointBasisFor(cloud, opts),
@@ -488,12 +488,12 @@ export function convertCloud(
     }
     crsReplaced = source.replaced !== null || baseCode !== null || (sourceCrs?.epsg == null && assignReplaces(sourceCrs, null, sourceEpsg));
     const scanCode = source.replaced ?? baseCode;
-    if (scanCode !== null) crsNote += ` (source code typed in place of the scan's EPSG:${scanCode})`;
+    if (scanCode !== null) crsNote += ` (source EPSG code typed in place of the scan's EPSG:${scanCode})`;
     if (crsReplaced) {
       record({
         id: 'crs-source-replaced', kind: 'reinterpreted', level: 'warn', points: g.count, acknowledged: true,
-        message: source.replaced === null ? `${replacedBy(sourceCrs, baseCode)} the source code given, ${epsgLabel(sourceEpsg)}.`
-          : `The source code typed for this export, EPSG:${sourceEpsg}, takes the place of EPSG:${source.replaced}, the code of this scan. The coordinates are read in ${epsgLabel(sourceEpsg)}.`,
+        message: source.replaced === null ? `${replacedBy(sourceCrs, baseCode)} the source EPSG code given, ${epsgLabel(sourceEpsg)}.`
+          : `The source EPSG code typed for this export, EPSG:${sourceEpsg}, replaces EPSG:${source.replaced}, the code of this scan.`,
       });
     }
   }
@@ -652,7 +652,7 @@ export function convertCloud(
   // x and y the source names as longitude and latitude, with no CRS to say so:
   // degrees for the decimals and the LAS scale only. No CRS or datum is written.
   const degreesWithoutCrs = !geo && outEpsg == null && !reprojectApplied && lonLat;
-  // x and y nothing describes, or only a code that is no projected CRS, with values that fit degrees: 0.001 could be 111 m, so the finer step is kept.
+  // Nothing describes x and y, or only a code that is not a projected CRS, and the values fit degrees. A step of 0.001 could then be 111 m, so the finer step is kept.
   const openCode = mode !== 'assign' && outEpsg != null && degreesByCode(sourceCrs) === 'open';
   const possibleDegrees = !geo && !degreesWithoutCrs && (openCode || outEpsg == null) && !reprojectApplied && mayHoldDegrees(cloud.sourceFormat)
     && (openCode || !statesHorizontal(sourceCrs)) && canBeDegrees(g.count, (i, out) => { out[0] = g.x[i]!; out[1] = g.y[i]!; });
@@ -716,7 +716,7 @@ export function convertCloud(
     if (vertical.warning) log.push({ level: 'warn', message: vertical.warning });
     const heightUnitAssumed = srcCtx.verticalUnitToMetres === undefined && srcCtx.verticalLinearUnit === undefined;
     const verticalKeys = writtenVertical({ verticalEpsg: vertical.verticalEpsg, verticalUnitCode: vertical.unitCode });
-    // Without an EPSG code LAS 1.2 keeps the unit and the heights, where they hold on their own.
+    // Without an EPSG code, LAS 1.2 states the unit and the heights only where they are valid without a coordinate system.
     const systemWithoutCode = outEpsg == null && unitsHoldWithoutCode(sourceCrs, srcCtx, angularXY)
       && (linearUnitCode !== null || verticalKeys.code !== null || verticalKeys.unit !== null);
     if (opts.format === 'las') {
@@ -889,17 +889,17 @@ export function convertCloud(
       }
       // Intensity the 16-bit field does not hold exactly, and the samples the
       // source marks missing, go in Extra Bytes fields beside it.
-      const kept = withIntensityExtraBytes(g);
+      const kept = withIntensityExtraBytes(g, !holdsMeasuredIntensity(cloud.metadata, g.sourceIntensity));
       if (kept.points !== g) {
         const width = kept.points.extraBytes!.length / g.count;
         if (width > MAX_EXTRA_BYTES_14) {
           return fail(`LAS 1.4 was not written: the intensity and colour fields would make ${width} extra bytes per point, more than a LAS 1.4 record holds. Export as ASC to keep the intensity.`, crsNote);
         }
         g = kept.points;
-        if (kept.measured) {
+        if (kept.intensityField) {
           record({
             id: 'intensity-measured', kind: 'translated', level: 'info', points: g.count, acknowledged: false,
-            message: `The intensity field holds 16-bit integers; the measured intensity of every point is kept in the Extra Bytes field ${SOURCE_INTENSITY_FIELD} (double).`,
+            message: `The intensity field holds 16-bit integers; ${kept.intensityField === NORMALISED_INTENSITY_FIELD ? 'the normalised values as read are' : 'the measured intensity of every point is'} kept in the Extra Bytes field ${kept.intensityField} (double).`,
           });
         }
         if (kept.missing > 0) {
@@ -1132,7 +1132,7 @@ export function convertCloud(
     const crsName = sourceCrs?.source === 'default-assumption' ? null : sourceCrs?.name ?? null;
     bytes =
       opts.format === 'asc'
-        ? writeAscBytes(g, { precision: opts.asciiPrecision, epsg: outEpsg, verticalEpsg, verticalUnitToMetres, verticalUnitAssumed, crsName, localUnit: localUnitOf(sourceCrs), ...uncoded, geographic: angularXY || possibleDegrees, degreeAxes: degreesWithoutCrs, datumNote, provenance: asciiProvenance })
+        ? writeAscBytes(g, { normalisedIntensity: writesDisplayIntensity(cloud.metadata, g.sourceIntensity), precision: opts.asciiPrecision, epsg: outEpsg, verticalEpsg, verticalUnitToMetres, verticalUnitAssumed, crsName, localUnit: localUnitOf(sourceCrs), ...uncoded, geographic: angularXY || possibleDegrees, degreeAxes: degreesWithoutCrs, datumNote, provenance: asciiProvenance })
         : writeXyzBytes(g, opts.asciiPrecision ?? 3, angularXY || possibleDegrees, datumNote, asciiProvenance, { epsg: outEpsg, verticalEpsg, verticalUnitToMetres, verticalUnitAssumed, crsName, localUnit: localUnitOf(sourceCrs), ...uncoded, degreeAxes: degreesWithoutCrs });
   }
 
@@ -1184,7 +1184,7 @@ function inWords(parts: readonly string[]): string {
   return parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
 }
 
-/** What a code given for a source with none takes the place of, up to the name of the code: its system, the base code of its projection, or its unit. */
+/** The start of a sentence, up to the name of the code, that says what a code given for a source with none replaces: the source's system, the base code of its projection, or its unit. */
 function replacedBy(crs: SourceCrs | null, baseCode: number | null): string {
   if (crs !== null && (hasText(crs.wkt) || ownName(crs) !== null)) return `The file's own coordinate system (${crs.name}) is replaced by`;
   return baseCode === null ? 'The horizontal unit the source states is replaced by that of'
@@ -1267,6 +1267,9 @@ function lasDeclarationLines(cloud: PointCloud, g: GlobalPoints, opts: ConvertOp
     ...(withClasses
       ? { classOrigin: { state: prov, method: cloud.derivedMethod, filled: cloud.classMark.filled === true, edited: cloud.classMark.edited === true || handEdited, originUnknown: prov === 'source' && cloud.classMark.originUnknown === true } }
       : {}),
+    // The LAS intensity field holds the display store even when Extra Bytes
+    // preserve a separate copy of the measured values.
+    intensityNormalised: g.intensity != null && writesDisplayIntensity(cloud.metadata),
     gpsTimeMeasured: cloud.metadata?.spectral?.pointTime === true && g.gpsTime !== undefined
       && !holdsPointTime(g.gpsTime.subarray(0, g.count), g.attributeInvalid?.subarray(0, g.count), ATTR_TIME_INVALID)
       && writesMeasuredZeroTime(cloud, g, opts, fromMask),

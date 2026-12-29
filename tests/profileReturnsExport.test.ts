@@ -18,6 +18,12 @@ import { GEOGRAPHIC_CRS_MEASURE_NOTICE } from '../src/render/measure/format';
 import { buildZip, crc32, zipStoreParts } from '../src/convert/zipStore';
 import { ATTR_TIME_INVALID, type PointCloud } from '../src/model/PointCloud';
 import { loadPts } from '../src/io/loadPts';
+import { loadPtx } from '../src/io/loadPtx';
+import { loadXyz } from '../src/io/loadXyz';
+import { loadE57 } from '../src/io/loadE57';
+import { voxelDownsample } from '../src/process/voxelDownsample';
+import { buildE57 } from './helpers/e57Writer';
+import { ptxGridBlock } from './helpers/scannerTextInputs';
 import { cloudToGlobal } from '../src/convert/globalPoints';
 import { writeAsc } from '../src/convert/writeAscii';
 import { ProfileSectionBuilder } from '../src/render/measure/profileSectionBuilder';
@@ -388,6 +394,78 @@ describe('profile returns export: values as the source measured them', () => {
       expect(asc).toEqual(triple);
     });
   }
+});
+
+describe('profile returns export: intensity that is not measured', () => {
+  /** The CSV and the first source's intensity note of a returns export of `r`. */
+  const exported = async (r: ReturnType<typeof rig>) => {
+    const { saved, files } = await r.run();
+    const csv = [...(await unzip(files[0]!.blob)).values()][0]!;
+    return { csv, note: saved!.receipt.sources[0]!.intensityNote ?? null };
+  };
+  const textCloud = (s: string): ArrayBuffer => new TextEncoder().encode(s).buffer as ArrayBuffer;
+
+  it('writes the values of a column named normalised as intensity_display, as read', async () => {
+    const source = await loadXyz(textCloud('x y z intensity_normalised\n0 0 1 0\n5 0 1 0.1\n10 0 1 0.5\n'), 'unit.txt');
+    const { csv, note } = await exported(rig({ source }));
+    expect(csv.split('\n')[0]!.split(',')).not.toContain('intensity');
+    expect(cells(csv, 'intensity_display')).toEqual(['0', '0.1', '0.5']);
+    const back = await loadXyz(textCloud(csv), 'returns.csv');
+    expect(Array.from(back.sourceIntensity!)).toEqual([0, 0.1, 0.5]);
+    expect(back.attributeInvalid).toBeUndefined();
+    expect(back.metadata?.intensityNormalisation?.rescaled).toBe(true);
+    expect(note).toBe('intensity: the values as read from a source column named normalised, not measured values');
+  });
+
+  it('says that an E57 thinned at load holds no measured values', async () => {
+    const field = (name: string, values: number[]) => ({ name, type: 'float', precision: 'double', values }) as const;
+    const loaded = await loadE57(buildE57({ scans: [{
+      name: 's', intensityLimits: [0, 255],
+      fields: [field('cartesianX', [0, 5, 10]), field('cartesianY', [2, 2, 2]), field('cartesianZ', [3, 3, 3]), field('intensity', [0, 10, 300])],
+    }] }), 's.e57');
+    expect((await exported(rig({ source: loaded }))).note).toContain('measured values retained where the output format holds them');
+    const source = voxelDownsample(loaded, 0.5);
+    expect(source.sourceIntensity).toBeUndefined();
+    const { csv, note } = await exported(rig({ source }));
+    expect(csv.split('\n')[0]).toContain('intensity_display');
+    expect(note).toContain('normalised to 0\u201365535 per scan for display');
+    expect(note).toContain('source values not retained');
+    expect(note).not.toContain('measured values retained');
+  });
+
+  it('puts a thinned 0 to 1 range in intensity_display, and a range that is only rounded in intensity', async () => {
+    const load = async (values: readonly number[]) => voxelDownsample(
+      await loadPtx(textCloud(ptxGridBlock(values.length, values.map((v, i) => `${i * 5} 2 3 ${v}`))), 'scan.ptx'), 0.5,
+    );
+    const unit = await exported(rig({ source: await load([0.25, 0.5, 1]) }));
+    expect(unit.csv.split('\n')[0]!.split(',')).not.toContain('intensity');
+    expect(cells(unit.csv, 'intensity_display')).toEqual(['16384', '32768', '65535']);
+    expect(unit.note).toMatch(/scaled by 65535.*; source values not retained$/);
+    const raw = await exported(rig({ source: await load([1.25, 300, 70000]) }));
+    expect(raw.csv.split('\n')[0]).not.toContain('intensity_display');
+    expect(cells(raw.csv, 'intensity')).toEqual(['1', '300', '65535']);
+    expect(raw.note).toMatch(/1 rounded, 1 clamped to 0 to 65535; source values not retained$/);
+  });
+
+  it('puts streamed points of a file that declares its intensity normalised in intensity_display', async () => {
+    const nodes = [{ key: '1-0-0-0', positions: new Float32Array([5, 0, 2]), channels: { intensity: Uint16Array.of(1000) } }] as unknown as ProfileSeamResidentNode[];
+    const streamedNote = async (intensityNormalised: boolean, intensityInSourceField = false) => {
+      const r = rig({ nodes });
+      const stream = { kind: 'tiles', name: 'big.las', intensityNormalised, intensityInSourceField };
+      (r.ports as { streamed?: unknown }).streamed = () => ({ cloud: stream, decoder: null, statics: 1 });
+      const { saved, files } = await r.run();
+      const csv = [...(await unzip(files[0]!.blob)).values()][0]!;
+      return { csv, note: saved!.receipt.sources.at(-1)!.intensityNote ?? null };
+    };
+    const mapped = await streamedNote(true);
+    expect(cells(mapped.csv, 'intensity_display').at(-1)).toBe('1000');
+    expect(mapped.note).toBe('intensity: normalised, scaled or shifted for display, not calibrated reflectance; source values not retained (mapping not read from the source file)');
+    const kept = await streamedNote(true, true);
+    expect(kept.note).toContain('; measured values are in the Extra Bytes field source_intensity of the source LAS (');
+    const plain = await streamedNote(false);
+    expect(cells(plain.csv, 'intensity').at(-1)).toBe('1000');
+    expect(plain.note).toBeNull();
+  });
 });
 
 /** A one-source section whose GPS times are `times`, with `mask` as the source's validity mask. */

@@ -78,7 +78,7 @@ describe('a session of two scans, imported with no scan open', () => {
     expect(b.path.mock.calls.filter(([p]) => p !== null)).toEqual([]);
   });
 
-  it('leaves the other scan as it is, says what was not applied, and keeps the clip box for its scan in the next save', async () => {
+  it('leaves the other scan as it is, says what was not applied, and saves the clip box for its scan', async () => {
     const b = await page();
     await load(b, await twoScans());
     await b.openStatic(OTHER);
@@ -115,7 +115,7 @@ describe('a session of two scans, imported with no scan open', () => {
   });
 });
 
-it('a session imported with no scan open takes out the flight path that was open, also when it has none', async () => {
+it('a session imported with no scan open removes the open flight path, also when it has none', async () => {
   const a = await page([FIRST]);
   const doc = a.save();
   reset();

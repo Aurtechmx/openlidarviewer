@@ -1,12 +1,9 @@
 /**
  * openShapeThroughListChanges.test.ts: work of another scan joins the list of
  * measurements, or leaves it, while a shape is being drawn. It joins when the
- * scan it waits for opens. It leaves when the index of a large file is not
- * built, so its preview goes. The shape being drawn goes on, a corner that is
- * held stays with the pointer, and Undo still takes back what it did.
- *
- * `openScan`, the build of a large file, the session import and the Measure tool
- * are the app's own.
+ * scan it waits for opens. It leaves with the preview of a large file whose
+ * index is not built. The shape goes on, a corner that is held stays with the
+ * pointer, and Undo still takes back what it did.
  */
 import { describe, expect, it, vi } from 'vitest';
 
@@ -270,7 +267,7 @@ describe('Undo', () => {
     expect(s.measure.getMeasurements()[0]).toBe(line);
   });
 
-  it('puts a deleted measurement on a.las back once the preview beside it is gone, and none that was on the preview', async () => {
+  it('puts a deleted measurement on a.las back once the preview is gone, and none that was on the preview', async () => {
     const s = await scene([A]);
     let onA: RemovedMeasurement | null = null, onPreview: RemovedMeasurement | null = null;
     await s.a.open(() => {
@@ -300,7 +297,7 @@ describe('a shape being drawn on the preview of a large file', () => {
     expect(list.map((m) => [m.kind, m.points.map((p) => add(p, s.from(sample)))])).toEqual([['distance', ON_BIG.slice(0, 2)], ['polyline', ON_BIG]]);
   });
 
-  it.each([false, true])('goes on on the finished scan when the session that waited is cleared, with a distance on the preview: %s', async (measured) => {
+  it.each([false, true])('continues on the finished scan when the session that waited is cleared, with a distance on the preview: %s', async (measured) => {
     const s = await scene([]);
     markPendingSessionRestore(new File(['{}'], 'waiting.olvsession'));
     await s.a.open(() => { if (measured) distance(s, ON_BIG); s.measure.setKind('polyline'); s.click(ON_BIG); });

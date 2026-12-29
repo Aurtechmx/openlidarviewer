@@ -31,12 +31,12 @@ of degrees for geographic ones.
 
 The space the GPU operates in. Each cloud gets an integer `origin`
 (`Math.floor(min)`), which is subtracted from every coordinate while still in
-Float64; only the small residual is narrowed to Float32. On an axis where rows 0
-0 0 make the minimum exactly zero and most points lie at 16,384 or more, the
-origin is the floor of the lowest of those points (`src/io/sanitizeCloud.ts`),
-so only the rows 0 0 0 have a large residual. Otherwise the residual stays
+Float64; only the small residual is narrowed to Float32. On an axis where
+rows of `0 0 0` make the minimum exactly zero and most other points lie at
+16,384 or more, the origin is the floor of the lowest point at 16,384 or more
+(`src/io/sanitizeCloud.ts`), so only the `0 0 0` rows have a large residual. Otherwise the residual stays
 within roughly `[0, size_of_cloud]`, so for a 10 km × 10 km × 1 km scan, the
-largest residual is 10,000 m: well within Float32's sub-mm sweet spot.
+largest residual is 10,000 m, where a Float32 step is under 1 mm.
 
 - Storage: Float32Array buffers on the GPU.
 - Origin: kept as a Float64 `[number, number, number]` tuple on the

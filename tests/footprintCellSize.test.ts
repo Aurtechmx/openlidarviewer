@@ -1,8 +1,7 @@
 /**
  * footprintCellSize.test.ts: the area of a building footprint candidate counts
  * whole grid cells. The line of a candidate and the accepted GeoJSON state the
- * side of a cell beside it. The scans are read from LAS bytes, resolved by the
- * CRS service and shown by the surface the Analyse panel mounts.
+ * side of a cell beside it.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lonLatMapContext } from '../src/export/lonLatMapper';

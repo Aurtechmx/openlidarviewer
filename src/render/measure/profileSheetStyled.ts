@@ -64,7 +64,7 @@ interface ProfileSheetPlan {
   readonly contours?: ContourFeatureModel | null;
   /** True north at the line's midpoint, degrees from grid north, clockwise positive. Null when the CRS has no projection definition, or with a `trueNorthGap`. */
   readonly trueNorthDeg?: number | null;
-  /** Why no angle is given at a point the projection has one at. */
+  /** Why no angle is given at a point where the projection has one. */
   readonly trueNorthGap?: TrueNorthGap | null;
 }
 

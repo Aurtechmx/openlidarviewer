@@ -77,9 +77,8 @@ import { LocalFileRangeSource } from '../io/range/LocalFileRangeSource';
 import type { RangeSource } from '../io/range/RangeSource';
 import { LoadError } from '../io/loadErrors';
 import { resolveLasCrsFromRange, type CrsInfo } from '../io/crs';
-import { readStreamedClassOrigin, readStreamedStatedSteps } from '../io/streamedClassOrigin';
+import { readStreamedDeclaration, readStreamedStatedSteps, type StreamedDeclaration } from '../io/streamedClassOrigin';
 import type { StatedStep } from '../io/statedSourceStep';
-import type { OlvClassOrigin } from '../io/olvDeclaration';
 import { LoadCancelledError } from '../io/loadFile';
 import { askEditsSince, askHeavyReplace, settleHeavyReplace, type HeavyReplacePlan } from './heavyReplace';
 import { followPreviewWork, recordStream, type HeldPreviewWork, type PreviewWork, type StreamFile } from './previewWork';
@@ -227,7 +226,7 @@ async function reopenFromCache(
   storeName: string,
   file: File,
   crs: CrsInfo | null,
-  classOrigin: OlvClassOrigin | null | undefined,
+  declared: StreamedDeclaration,
   statedSteps: readonly StatedStep[],
 ): Promise<{ source: OlvTileSource; decoder: TileChunkDecoder } | null> {
   // RESIDENCY IS TAKEN FIRST, before the directory is even looked up. Taken
@@ -272,7 +271,7 @@ async function reopenFromCache(
     id: `ooc-${storeName}`,
     name: file.name,
     crs,
-    classOrigin,
+    ...declared,
     statedSteps,
     store: reader,
     tiles: tileBytesReader(spill),
@@ -303,7 +302,7 @@ async function tryReopen(
   signal: AbortSignal,
   locks: ReturnType<typeof resolveLockManager>,
   crs: CrsInfo | null,
-  classOrigin: OlvClassOrigin | null | undefined,
+  declared: StreamedDeclaration,
   statedSteps: readonly StatedStep[],
   replace: HeavyReplacePlan,
   streamFile: Omit<StreamFile, 'contentFingerprint'>,
@@ -314,7 +313,7 @@ async function tryReopen(
   // windows) is not returned, so a stale source can never receive a hit.
   const entry = verifiedEntry(map, generation, sourceContentSha256);
   if (!entry) return null;
-  const opened = await reopenFromCache(root, entry.storeName, file, crs, classOrigin, statedSteps);
+  const opened = await reopenFromCache(root, entry.storeName, file, crs, declared, statedSteps);
   if (!opened) {
     // The map named a store that is no longer usable; drop the stale entry so a
     // later open does not keep chasing it, then build fresh.
@@ -528,9 +527,10 @@ export async function executeHeavyLasBuild(
     (offset, length) => crsRange.readRange(offset, length, signal),
     facts.fileBytes,
   );
-  // Nor does it keep the declaration of how the class codes arose: read from
-  // the file's header and VLR block (`io/streamedClassOrigin.ts`).
-  const classOrigin = await readStreamedClassOrigin((offset, length) => crsRange.readRange(offset, length, signal), facts.fileBytes);
+  // Nor does it keep the declaration of how the class codes arose and of a
+  // normalised intensity: read from the file's header and VLR block
+  // (`io/streamedClassOrigin.ts`).
+  const declared = await readStreamedDeclaration((offset, length) => crsRange.readRange(offset, length, signal), facts.fileBytes);
   // The step of its source's coordinates that such a file states is read there too.
   const statedSteps = await readStreamedStatedSteps((offset, length) => crsRange.readRange(offset, length, signal), facts.fileBytes);
   if (signal.aborted) return { status: 'cancelled' };
@@ -566,7 +566,7 @@ export async function executeHeavyLasBuild(
       const digest = await sourceDigest();
       if (signal.aborted) return { status: 'cancelled' };
       if (digest) {
-        const reopened = await tryReopen(root, generation, digest, file, deps, signal, resolveLockManager(), crs, classOrigin, statedSteps, replace, streamFile);
+        const reopened = await tryReopen(root, generation, digest, file, deps, signal, resolveLockManager(), crs, declared, statedSteps, replace, streamFile);
         if (reopened) return reopened;
       }
     }
@@ -635,6 +635,8 @@ export async function executeHeavyLasBuild(
         name: file.name,
         crs,
         statedSteps,
+        intensityNormalised: declared.intensityNormalised,
+        intensityInSourceField: declared.intensityInSourceField,
         declaredPointCount: facts.declaredPointCount,
         sourceDigest: contentFingerprint,
         sample,
@@ -709,7 +711,7 @@ export async function executeHeavyLasBuild(
       id: `ooc-${built.storeName}`,
       name: file.name,
       crs,
-      classOrigin,
+      ...declared,
       statedSteps,
       store: reader,
       tiles: tileBytesReader(spill),
@@ -818,9 +820,9 @@ function teardownPreview(previewAttached: boolean, work: PreviewWork | null, dep
 }
 
 /**
- * Beside loaded scans, say where the streamed scan `name` is drawn. Called
- * right after it is on screen: a later message takes the place of this one, so
- * what is said about kept work stays readable.
+ * Beside loaded scans, say where the streamed scan `name` is drawn. Call it
+ * before anything is said about kept work: a later message takes the place of
+ * this one.
  */
 function sayOwnOrigin(name: string, deps: HeavyLasBridgeDeps): void {
   const notice = ownOriginNotice(deps.getViewer(), name);
@@ -847,7 +849,7 @@ async function attachHeavyStream(
   // What is in the scene then was not placed on it.
   const plan = preview || deps.getViewer().hasStreamingCloud !== true ? { ...replace, replacingStream: false } : replace;
   await attachStreamingScan(source, decoder, deps, signal);
-  // After a confirmed Replace the page says that the replaced work is kept, and that stays on screen.
+  // After a confirmed Replace, the message that the replaced work is kept stays on screen.
   if (!preview && !(plan.replacingStream && plan.outcome === 'replace')) sayOwnOrigin(source.name, deps);
   // Work placed on the stream beside a static layer names its record from here.
   recordStream(source, { ...streamFile, contentFingerprint: null });
@@ -855,7 +857,7 @@ async function attachHeavyStream(
   // EPT and 3D Tiles opens do. Static layers stay open on this path. Only now
   // is the replaced work cleared or stamped as the retired scan's.
   deps.streaming.resetStreamState();
-  // One message at a time is on screen, so what the commit has to say is one.
+  // Only one message is on screen at a time, so everything the commit reports goes into one.
   const said: string[] = [];
   const claim = (): void => { const text = settleHeavyReplace(deps, plan); if (text) said.push(text); };
   const placeAgain = preview ? preview.settle(source.renderOrigin, claim, (text) => said.push(text)) : claim();
@@ -865,7 +867,7 @@ async function attachHeavyStream(
   revealHeavyStreamingSurfaces(source, deps.streaming);
   placeAgain?.();
   deps.streamOpened?.();
-  // A clip box on the stream that was replaced beside a static layer. The new stream has its full record here, so a box held for its file is back first.
+  // Take out a clip box left from the replaced stream. The new stream has its full record here, so a box held for its file is already back.
   const box = deps.streaming.releaseClip?.();
   if (box) said.push(box);
   if (said.length > 0) deps.streaming.showToast(said.join(' '));

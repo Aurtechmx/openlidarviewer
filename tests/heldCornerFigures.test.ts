@@ -2,16 +2,13 @@
  * heldCornerFigures.test.ts: the figures of a volume and a profile when
  * something else happens while one of their corners is held.
  *
- * The outline and its cut and fill, or its chart, always belong together: they
- * are those of the corners it has, or those from before the drag. A shape that
- * is cleared on another scan leaves the corner with the pointer. A corner goes
- * back to where it was when its own scan is drawn from another origin, and when
- * its measurement is deleted. A profile that had no chart because its ends were
- * on two scans gets one when both are on one. A corner that is let go where no
- * point is, or put back with Esc, has changed nothing.
- *
- * The scans, the coordinate systems, the samplers and the Measure tool are the
- * app's own (`support/ownScanScene.ts`).
+ * The outline and its figures always belong together: they are those of the
+ * corners it has, or those from before the drag. A shape that is cleared on
+ * another scan leaves the corner with the pointer. A corner goes back to where
+ * it was when its own scan is drawn from another origin, and when its
+ * measurement is deleted. A profile gets a chart once both ends are on one scan.
+ * A corner that is let go where no point is, or put back with Esc, changes
+ * nothing.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { computeOrigin, recenter } from '../src/io/coordinateBridge';
@@ -137,7 +134,7 @@ function waitingForItsPlace(s: OwnScanScene, scan: () => PointCloud): string {
   return s.open(scan(), { settled: false });
 }
 
-describe.each(KINDS)('a corner of a %s is held while its scan takes a stored system and is drawn at another place', (kind) => {
+describe.each(KINDS)('a corner of a %s is held while a stored system moves its scan', (kind) => {
   it.each([
     ['a LAS', () => pileScan('b.las', B)],
     ['a PLY, whose up axis changes with it', () => plyScan('b.ply', B)],
@@ -221,7 +218,7 @@ describe.each(KINDS)('the figures of a %s are worked out again while one of its 
 });
 
 describe('a profile between two scans whose heights are not in one frame', () => {
-  it('gets its chart when the end on the other scan is moved onto the first, and loses it again with Undo', () => {
+  it('gets its chart when its end on the other scan moves onto the first, and loses it with Undo', () => {
     const s = ownScanScene();
     const a = s.open(pileScan('a.las', [...AT.utm33], UTM33)), b = s.open(gridScan('b.las', [...AT.colorado], COLORADO_FEET));
     s.activate(a);
@@ -271,7 +268,7 @@ describe.each([...KINDS, 'distance'] as const)('a corner of a %s that does not c
   /** Take a scan from the ones a figure or a grade can be read from. */
   const WAYS = [['open', none], ['hidden', (s: OwnScanScene, a: string) => s.show(a, false)], ['locked', (s: OwnScanScene, a: string) => s.lock(a, true)]] as const;
 
-  it.each(WAYS)('has the figures and the grade it had when it is let go where no point is, with its scan %s', (_how, shut) => {
+  it.each(WAYS)('keeps its figures and its grade when let go where no point is, with its scan %s', (_how, shut) => {
     const { s, a, m, stated, first } = onTile();
     shut(s, a);
     hold(s, m, 1, a, null);

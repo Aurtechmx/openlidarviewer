@@ -2,10 +2,8 @@
  * heldCornerScans.test.ts: a corner of a shape is held while something else
  * happens to its scans. Each point stays on the scan it was picked on: when Undo
  * opens the shape again, when a second scan opens, when a scan is drawn from
- * another origin, and when the corner is let go on another scan.
- *
- * The scans, the coordinate systems, the layer placement and the Measure tool
- * are the app's own. "Esc" is what the drag's own Escape listener calls.
+ * another origin, and when the corner is let go on another scan. "Esc" is what
+ * the drag's own Escape listener calls.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { handOverLayer } from '../src/app/layerWorkMove';
@@ -258,7 +256,7 @@ describe('a scan is drawn from another origin while a corner is held', () => {
     expect(held).toMatchObject({ trust: { grade: 'green' }, value: expect.stringMatching(/^10\.050 m/), said: [] });
   });
 
-  it('puts the corner of a saved distance on the scan that stays back, and goes on where the pointer is', () => {
+  it('puts back the corner of a saved distance on the scan that stays, and goes on at the pointer', () => {
     const { s, a, b } = pair();
     s.tool('distance');
     s.click(a, [0, at(20, 0)]);

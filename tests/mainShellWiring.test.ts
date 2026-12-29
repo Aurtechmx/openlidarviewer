@@ -10,8 +10,8 @@
 //    no word, while Measure or another tool was active.
 //  - A Workflow look applied to a streamed scan leaving Custom lit, or the old
 //    Colour chip lit on the streaming panel.
-//  - The recovery journal waiting for the whole time a file opens, so the work
-//    placed while a large LAS or LAZ is indexed is in no stored entry.
+//  - The recovery journal waiting for the whole time a file opens, so work
+//    placed while a large LAS or LAZ is indexed is not stored.
 //  - An offer of saved work left on screen for a file that was removed.
 
 import { readFileSync } from 'node:fs';
@@ -58,7 +58,7 @@ describe('the recovery journal', () => {
     expect(binding).toContain('.serializeForRecovery({');
   });
 
-  it('is told that a layer was removed, and whether a scan is still open, once the scene is as it stays', () => {
+  it('is told last that a layer was removed, and whether a scan is still open', () => {
     const remove = body('removeCloud');
     const told = remove.indexOf('recovery?.onSourceRemoved(viewer.clouds().length > 0 || viewer.hasStreamingCloud);');
     expect(told).toBeGreaterThan(-1);

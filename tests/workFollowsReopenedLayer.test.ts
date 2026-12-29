@@ -342,7 +342,7 @@ describe('a file opened as an even sample beside another layer, removed, and ope
     await a.open(() => { expectWork(a, NAME, at); });
     expect(drawnFrom(a, NAME)).not.toEqual(A.origin);
     expectWork(a, NAME, at);
-    expect(a.toasts).toEqual(['big.las is drawn from its own origin, not placed against a.las.']);
+    expect(a.toasts).toEqual(['big.las is drawn from its own origin, so it is not lined up with a.las.']);
   });
 
   it('holds its work when the index is cancelled, and puts it back when the file opens', async () => {

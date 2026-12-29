@@ -4,8 +4,7 @@
  * ProjLinearUnitSizeGeoKey (3077). The unit is held to the EPSG code of the
  * scan, so no longitude and latitude is given for yards read as metres, and
  * Reproject refuses the same scan in the same words. A key that gives no size
- * leaves the unit to the code. The scans are read from LAS bytes and resolved
- * by the CRS service.
+ * leaves the unit to the code.
  */
 import { describe, expect, it } from 'vitest';
 import { convertCloud } from '../src/convert/convertCloud';
@@ -70,7 +69,7 @@ describe('a unit key that gives another length than metres or feet', () => {
   });
 
   it.each([
-    ['1 m', own(1, 2227), SF_M, 'EPSG:2227 is defined in US survey feet, but the source gives its coordinates in metres.', 'If the unit is right, set the coordinate system the points are in, in the Inspector.'],
+    ['1 m', own(1, 2227), SF_M, 'EPSG:2227 is defined in US survey feet, but the source gives its coordinates in metres.', 'If the unit is right, use the Inspector to set the coordinate system the points are in.'],
     ['a US survey foot', own(1200 / 3937), SF_2227, 'EPSG:26910 is defined in metres, but the source gives its coordinates in US survey feet.', 'If the unit is right, reproject the scan'],
   ] as const)('a size of %s is that unit by name', async (_name, record, at, conflict, way) => {
     const text = String(placed(await opened(record, at)));

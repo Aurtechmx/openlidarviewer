@@ -211,7 +211,7 @@ describe('the coordinate system in the row of a batch file', () => {
   );
   const keys = (...list: [number, number][]): CrsInfo => crsFromGeoTiff(geoKeyPayload(list), null, null);
 
-  it('refuses a reprojection of the file whose stated unit is not the unit of its code, and moves the others', async () => {
+  it('refuses to reproject the file whose stated unit is not that of its code, and moves the others', async () => {
     const [feet, metres] = await run({
       'feet.las': keys([1024, 1], [3072, 32615], [3076, 9003], [4099, 9003]), 'metres.las': keys([1024, 1], [3072, 32615], [3076, 9001], [4099, 9001]),
     }, { format: 'xyz', crsMode: 'reproject', targetEpsg: 4326 });

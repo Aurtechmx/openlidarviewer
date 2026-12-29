@@ -2,9 +2,6 @@
  * pointCardScanCrs.test.ts: the Point card, its copied text, the probe and the
  * corner readout give a point in the coordinate system, the unit and the origin
  * of the scan it is on, whichever scan is active.
- *
- * The scans are open in the app's own viewer. A click and a hover run the ray,
- * the pick over the drawn points, the point record and the readouts.
  */
 import { readFileSync } from 'node:fs';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';

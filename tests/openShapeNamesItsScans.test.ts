@@ -1,11 +1,8 @@
 /**
  * openShapeNamesItsScans.test.ts: a shape being drawn names the scans of the
- * points it has, so a point that is taken back or dragged away takes its scan
- * with it, and Undo opens a saved shape again with its points where their scans
- * are drawn.
- *
- * The scans, the coordinate systems, the layer placement and the Measure tool
- * are the app's own.
+ * points it has. A point that is taken back or dragged away takes its scan with
+ * it, and Undo opens a saved shape again with its points where their scans are
+ * drawn.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { handOverLayer } from '../src/app/layerWorkMove';
@@ -202,7 +199,7 @@ describe('a click that a snap moves', () => {
     expect(s.toasts).toEqual([]);
   });
 
-  it.each(['a', 'b'] as const)('nowhere names %s.las when it was clicked, though the other scan has a return there too', (on) => {
+  it.each(['a', 'b'] as const)('names %s.las when the snap leaves it in place, though the other scan has a return there too', (on) => {
     const scene = pair();
     const { s, a, b } = scene;
     expect(s.drawn(a, at(5, 5))).toEqual(s.drawn(b, at(5, 5)));
@@ -277,7 +274,7 @@ describe('Undo of a saved measurement after a scan it is on moved', () => {
   });
 });
 
-describe('a shape that goes on on the one scan left', () => {
+describe('a shape that continues on the one scan left', () => {
   /** Two points on b.las, which is removed, then one on a.las. */
   function crossed(): Pair & { readonly removed: string } {
     const { s, a, b } = pair();
@@ -476,7 +473,7 @@ describe('a shape begun on the copy of a layer that is read again at another den
     expect(s.toasts).toEqual([APART]);
   });
 
-  it('is cleared with the message on a measurement that stays, since a second message takes the place of the first', () => {
+  it('is cleared, and one message covers it and a measurement that stays, since a second message replaces the first', () => {
     const { s, a, b, copy, handOver } = copied(true);
     s.tool('distance');
     s.click(a, [0]);
@@ -494,7 +491,7 @@ describe('a shape begun on the copy of a layer that is read again at another den
 describe('two scans that openScan opened', () => {
   useSessionScenes();
 
-  it('are known to the points of a shape: the one begun on the first is finished when that scan is removed, and the next is begun on the second', async () => {
+  it('give a shape its scan: it is finished when that scan is removed, and the next click begins one on the second', async () => {
     installFakeDom({ ns: true, textarea: true });
     (globalThis as unknown as { document: { body: object } }).document.body = { classList: { add: () => {}, remove: () => {} } };
     const measure = new MeasureController({ onExit: () => {} } as unknown as ConstructorParameters<typeof MeasureController>[0]);

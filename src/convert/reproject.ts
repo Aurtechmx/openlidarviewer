@@ -51,9 +51,9 @@ export interface ReprojectResult {
 }
 
 /**
- * Why most points cannot be in the UTM zone of `def`, or null. Of the reasons
- * found, it is the one most points outside have, in the words for the first of
- * those. Reasons that differ in their numbers only are the same reason.
+ * Why most points cannot be in the UTM zone of `def`, or null. Points outside
+ * the zone are grouped by reason, ignoring the numbers in it. The largest group
+ * gives the answer, in the words for its first point.
  */
 function zoneProblem(g: GlobalPoints, def: string, zone: number): string | null {
   const place = proj4(def, '+proj=longlat +datum=WGS84 +no_defs');
@@ -74,7 +74,7 @@ function zoneProblem(g: GlobalPoints, def: string, zone: number): string | null 
     else reasons.set(kind, { points: 1, words: failure.reason });
   }
   if (outside * 2 <= finite) return null;
-  return [...reasons.values()].reduce((most, r) => (r.points > most.points ? r : most)).words;
+  return [...reasons.values()].reduce((most, r) => (r.points > most.points ? r : most), { points: 0, words: '' }).words;
 }
 
 /** The range of the finite values, as "0 to 500010". */
@@ -106,7 +106,7 @@ export function reprojectPlaceProblem(g: GlobalPoints, srcEpsg: number, own: boo
     reason = `x ${rangeText(g.x)} and y ${rangeText(g.y)} are not longitude and latitude, and EPSG:${srcEpsg} is in degrees.`;
   }
   return reason && `Reproject refused: ${reason} ${own
-    ? 'Set the coordinate system the points are in, in the Inspector, and reproject in the Export tab.'
+    ? 'Use the Inspector to set the coordinate system the points are in, and reproject in the Export tab.'
     : 'Give the EPSG code of the system the points are in.'}`;
 }
 

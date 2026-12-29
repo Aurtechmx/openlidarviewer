@@ -1,11 +1,9 @@
 /**
  * The scans a measurement names are the scans its points are on.
  *
- * A point is placed on b.las by mistake and taken back, or a vertex is dragged
- * over b.las, or from it, onto a.las. The points left are all on a.las, so the
- * measurement names a.las alone and reads as one drawn there: with its heights
- * where the two scans share no height frame, with a figure where they are in
- * two map grids, and in the report on a.las where they share one frame.
+ * When a point on b.las is taken back, or a vertex is dragged from b.las onto
+ * a.las, the points left are all on a.las. The measurement names a.las alone
+ * and reads as one drawn there, in its heights, its figure and the report.
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/ui/ResultFocus', () => ({ openResultFocus: () => {} }));
@@ -180,7 +178,7 @@ describe('a vertex moved between two scans', () => {
     expect([last().pickLayers, s.value(m.id)]).toEqual([[A, B], HEIGHTS]);
   });
 
-  it('a measurement from a session names no scan for each point: it keeps both until every point is placed again', () => {
+  it('a session measurement names no scan per point: it keeps both until every point is placed again', () => {
     const { s, a, b, last } = tiles();
     s.measure.loadMeasurements([{ id: 'h', name: 'Height 1', kind: 'height', points: [s.drawn(a, P[0]!), s.drawn(b, P[1]!)], pickLayers: [A, B] } as unknown as Measurement]);
     s.measure.setActive(true);

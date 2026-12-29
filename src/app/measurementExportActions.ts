@@ -263,7 +263,7 @@ interface MeasureSnapshot {
    * carries the support columns, so its schema does not depend on the grades.
    */
   readonly supportOf: ReadonlyMap<string, { readonly grade: string; readonly caption: string }> | null;
-  /** Why the scans a measurement was drawn on gave it no cut and fill or no chart, as its row says it. Absent when no row gives a reason. */
+  /** Why its scans gave a measurement no cut and fill or no chart, as its row says it. Absent when no row gives a reason. */
   readonly unreadOf?: (m: Measurement) => string | undefined;
   readonly worldUp: Vec3;
   /** Each measurement's own layer up, by id, read with the rest. */
@@ -468,7 +468,7 @@ export function measurementGeoJsonStatus(deps: MeasurementExportActionDeps): { r
   return mapper.ok ? ready : { ready: false, reason: mapper.reason };
 }
 
-/** The files the placed measurements can be exported to, by the steps the export runs at click time. None when it would refuse. */
+/** The files the placed measurements can be exported to, by the steps the export runs. None when it would refuse. */
 export function measurementFileFormats(deps: MeasurementExportActionDeps): readonly string[] {
   const frame = measurementFileFrame(snapshotMeasure(deps.measure), { ...deps, refuse: undefined });
   if (!frame || 'refused' in frame) return [];
@@ -908,8 +908,8 @@ export async function collectMeasurementFindings(
 
 /**
  * The figure of one measurement for a finding of a review package, in the units
- * the panel reads it in: those of the scan it was taken on, whichever scan is
- * active. Empty when it cannot be stated, with the reason through `refuse`.
+ * of the scan it was taken on, as in the panel. Empty when it cannot be stated,
+ * with the reason through `refuse`.
  */
 export async function measurementFigure(
   deps: MeasurementExportActionDeps,

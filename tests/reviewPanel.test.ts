@@ -138,7 +138,7 @@ describe('review panel', () => {
     expect(findContaining(preview.root, 'The recipient needs the full URL from you')).toBeTruthy();
   });
 
-  it('gives the address of a scan with no fingerprint, as a 3D Tiles tileset, says that nothing confirms its data, and offers no file picker', async () => {
+  it('gives the address of a scan with no fingerprint, says that nothing confirms its data, and offers no file picker', async () => {
     const rowOf = async (mode: 'preview' | 'review', partial: object = {}) => {
       const remote = { address: 'https://h.test/quay/tileset.json', ...partial };
       const { root } = await make({ mode, m: manifest({ sources: [{ id: 'L1', name: 'tileset.json', sha256: null, sha256Note: 'not available for streamed sources', remote }] }) });

@@ -5,8 +5,8 @@
  * bookkeeping, the layer service, the CRS service, the unit frames, the measure
  * controller, the Measurements panel and the exports. The GPU, the camera and a
  * streamed file are stand-ins. The wiring follows `src/main.ts` and
- * `src/app/measurePanelMount.ts`; `tests/activeScanBesideStream.test.ts` holds
- * the two to it.
+ * `src/app/measurePanelMount.ts`; `tests/activeScanBesideStream.test.ts` checks
+ * that wiring in both files.
  *
  * A test file that draws rows needs
  * `vi.mock('../src/ui/ResultFocus', () => ({ openResultFocus: () => {} }))`.
@@ -262,7 +262,7 @@ export function openMixedScene() {
     stored,
     /** The system a reader of the stream takes. */
     streamCrs,
-    /** The scan each change of a frame was handed on for. */
+    /** The scan each frame change was reported for. */
     frameChanges,
     /** Process Studio over the scene, reading the classes `classLegend` shows. */
     studio: (classLegend: ProcessStudioShell['classLegend']) => createProcessStudioFromShell({
@@ -270,7 +270,7 @@ export function openMixedScene() {
       crsService: crs, classLegend, resolveLayerCrs: (name, detected, identity) => crs.resolveFor({ name, detected: detected ?? undefined, source: 'las-vlr', identity }),
       soloLayer: none, classifyScan: none, focusCrs: none, focusLayers: none, addDataset: none,
     }),
-    /** What the point inspector places a pick by when the scan of the pick gives no frame. */
+    /** The context the point inspector uses to place a pick whose scan gives no frame. */
     inspectContext: () => (inspect as unknown as { readonly _coordContext: CoordinateContext })._coordContext,
     /** Open a scan. It becomes the active one; the work of a scan that was open alone is stamped as its own. */
     open(cloud: PointCloud): string {

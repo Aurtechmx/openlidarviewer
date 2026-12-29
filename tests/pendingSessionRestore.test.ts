@@ -6,8 +6,7 @@
 //    static open took it and dropped it without applying.
 //  - A streamed open dropping the session without telling the user.
 //  - A streamed open dropping the session but keeping a clip box or point
-//    filter of the empty scene, so the new scan drew through a box that is not
-//    its own.
+//    filter of the empty scene.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

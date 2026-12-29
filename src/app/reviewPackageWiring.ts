@@ -34,6 +34,7 @@ import { archiveNameOf } from '../io/archiveSource';
 import { packageCopyLine, packageCopyTexts, unsavedCopyParent } from './memoryCopies';
 import { ownerIdsOf } from './measurementOwnership';
 import { wholeFileSha256, onDigestProgress } from '../export/exportDigests';
+import { supportVerdict } from '../export/supportVerdict';
 import { triggerDownload } from '../io/download';
 import { imageThumbnail } from '../model/annotationAttachments';
 import { openReviewPackageDialog } from '../ui/reviewPackageDialog';
@@ -62,6 +63,8 @@ export interface ReviewShell {
   /** Viewer ID of the scan the report describes: the active one, or a stream on screen by itself. */
   readonly activeScanId?: () => string | null;
   readonly stableIdFor: (viewerId: string) => string | null;
+  /** The coordinate system in effect for the active scan. */
+  readonly crsCurrent?: () => object | null;
   readonly sourceIdentity?: SessionSourceDeps;
   /** The active session as .olvsession JSON, or why it cannot be saved. `leftOut` gets one sentence for each thing the session could not hold. */
   readonly sessionJson: (leftOut: (sentence: string) => void) => Promise<string | { readonly refused: string }>;
@@ -125,9 +128,9 @@ function viewNotOpened(title: string, file: File | null, index: number): string 
 }
 
 /**
- * The package's ID of the open stream. The stream of a large LAS or LAZ goes
- * by its layer record, which the notes and measurements on it name. Its viewer
- * ID holds the file name and can be longer than a package allows.
+ * The package's ID of the open stream. A large LAS or LAZ goes by its layer
+ * record, which its notes and measurements name: its viewer ID holds the file
+ * name and can be longer than a package allows.
  */
 const streamSourceId = (shell: ReviewShell, stream: { readonly id: string }): string =>
   streamRecordOf(stream)?.layerId ?? shell.stableIdFor(stream.id) ?? stream.id;
@@ -234,6 +237,8 @@ async function areaReplayOffer(shell: ReviewShell, sources: readonly AssembleSou
 }
 
 const TERRAIN_CHANGED = 'the terrain on screen changed';
+const WORK_CHANGED = 'measurements or annotations changed while the package was being made';
+const FIGURES_CHANGED = 'the coordinate system, or the units, figures or support grades of the measurements changed while the package was being made';
 const SCAN_CHANGED = 'a scan was opened, closed or made active while the package was being made';
 const PICTURE = 'picture of the current view';
 
@@ -252,7 +257,7 @@ function measuredElsewhere(m: Measurement | undefined, findingScan: string | nul
 
 let preparing = false;
 
-/** Create: choose, build, preview. One package at a time: hashing a large file before the dialog opens can take a while. */
+/** One package at a time: hashing a large file before the dialog opens can take a while. */
 export async function createReviewPackage(shell: ReviewShell): Promise<void> {
   if (preparing) {
     shell.toast('A review package is being prepared.');
@@ -266,6 +271,39 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
   }
 }
 
+/** What the app itself records on work: its grade, its scan and what a figure was read from. */
+const RECORDED = ['trust', 'owner', 'pickLayers', 'profileProvenance', 'profileChartResidentOnly', 'volumeResidentOnly'];
+/** The figures the app reads from the points. */
+const FIGURES = ['profileChart', 'profileWithheld', 'profileMethod', 'profileCoverageNote', 'profileFileRead', 'volume', 'derivedUpAxis', 'derivedWithheld'];
+
+/**
+ * Tells why the work in the scene changed since this call, or null while it is
+ * the same. Compared by value, since a vertex is moved in place.
+ */
+function workWatch(shell: ReviewShell): () => string | null {
+  const { viewer } = shell;
+  const without = (keys: readonly string[]): string => JSON.stringify(
+    [viewer.measure?.getMeasurements?.(), viewer.annotate?.getAnnotations?.()],
+    (key, value: unknown) => (keys.includes(key) ? undefined : value),
+  );
+  const edits = (): string => without([...RECORDED, ...FIGURES]);
+  const figures = (): string => {
+    const m = viewer.measure;
+    return without(RECORDED) + JSON.stringify([shell.crsCurrent?.(), m?.unitSystem, m?.unitToMetres, m?.verticalUnitToMetres, m?.crsKnown, m?.geographicCrs, m?.verticalRefused, m?.verticalUnitInvalid]);
+  };
+  // The report and the findings print the grade and caption of each measurement, not the reasons behind them.
+  const support = (): Map<string, string | null> => new Map((viewer.measure?.getMeasurements?.() ?? []).map((m) => [m.id, supportVerdict(m)]));
+  const graded = support();
+  /** Whether a measurement has another grade. Work of a closed scan loses its grade, and the report leaves it out. */
+  const regraded = (): boolean => {
+    const open = new Set([...viewer.clouds(), ...(viewer.streamingCloud ? [viewer.streamingCloud.id] : [])].flatMap((id) => [id, shell.stableIdFor(id) ?? id]));
+    const at = support();
+    return (viewer.measure?.getMeasurements?.() ?? []).some((m) => at.get(m.id) !== graded.get(m.id) && ownerIdsOf(m).every((id) => open.has(id)));
+  };
+  const [work, read] = [edits(), figures()];
+  return () => (edits() !== work ? WORK_CHANGED : figures() !== read || regraded() ? FIGURES_CHANGED : null);
+}
+
 async function makeReviewPackage(shell: ReviewShell): Promise<void> {
   const sessionLeftOut: string[] = [];
   // Loaded before the session is read, so that no wait lies between the session and the figures.
@@ -276,7 +314,14 @@ async function makeReviewPackage(shell: ReviewShell): Promise<void> {
     return;
   }
   const session = parseSession(json);
-  // Read with the session: a measurement can be edited at every wait from here on, and the package states it as its session holds it.
+  // The dialog, the report and the picture must all describe the same work.
+  // Stable layer IDs can survive a reload, so also retain the actual cloud.
+  const scanToReport = (): object | null => shell.viewer.getCloud(shell.activeScanId?.() ?? '') ?? shell.viewer.streamingCloud;
+  const reportedScan = scanToReport();
+  const reportedId = shell.activeScanId?.() ?? null;
+  const originalStream = shell.viewer.streamingCloud;
+  const workChange = workWatch(shell);
+  // Read with the session, as the package states it: a measurement can be edited at every wait from here on.
   const [figures, sources] = await Promise.all([figuresOf(shell, actions, session.annotations), sourcesOf(shell)]);
   const held = shell.heldComparison();
   const heldPair = held?.comparison && held.before.stableId && held.after.stableId ? held : null;
@@ -295,18 +340,18 @@ async function makeReviewPackage(shell: ReviewShell): Promise<void> {
   };
   // The dialog does not hold back a scan that was loading when it opened.
   const activeSource = (): string | null => sourceIdOf(shell.activeScanId?.() ?? null);
-  const reported = activeSource();
+  const reported = sourceIdOf(reportedId);
   /** The package's IDs of the scans that are open, null for one it does not list. */
   const openSources = (): (string | null)[] => [...shell.viewer.clouds(), ...(shell.viewer.streamingCloud ? [shell.viewer.streamingCloud.id] : [])].map(sourceIdOf);
   /** Whether a scan was opened or made active. A report made after that can be of another scan. */
-  const scanChanged = (): boolean => activeSource() !== reported || openSources().includes(null);
-  /** The same, or a scan of the package was closed. A picture taken after that does not show the scans of the package. */
+  const scanChanged = (): boolean => activeSource() !== reported || openSources().includes(null)
+    || (!!reportedId && scanToReport() !== reportedScan)
+    || (!!shell.viewer.streamingCloud && originalStream !== shell.viewer.streamingCloud);
+  /** The same, or a scan of the package was closed, which a picture would then not show. */
   const sceneChanged = (): boolean => {
     const open = openSources();
     return scanChanged() || sources.some((s) => !open.includes(s.id));
   };
-  /** The scan a report made at this moment describes, as `generateReportPdf` picks it. */
-  const scanToReport = (): object | null => shell.viewer.getCloud(shell.activeScanId?.() ?? '') ?? shell.viewer.streamingCloud;
   const checkpoints = heldCheckpoints ? checkpointSummaryOffer(heldCheckpoints, sourceIdOf(heldCheckpoints.layerId)) : null;
   const heldZone = heldZoneSummary();
   const zone = heldZone ? zoneSummaryOffer(heldZone, sourceIdOf(heldZone.layerId)) : null;
@@ -364,15 +409,19 @@ async function makeReviewPackage(shell: ReviewShell): Promise<void> {
     const notes: string[] = [...sessionLeftOut];
     /** Notes that `what` is left out because the open scans or the active scan changed. Returns the sentences for a message. */
     const leaveOut = (...what: string[]): string[] => {
-      const lines = what.map((w) => `The ${w} is left out: ${SCAN_CHANGED}.`);
+      // A scan that opens or closes can move or remove work, so the scan is the reason given first.
+      const change = workChange();
+      const reason = change === null || sceneChanged() ? SCAN_CHANGED : change;
+      const lines = what.map((w) => `The ${w} is left out: ${reason}.`);
       notes.push(...lines);
       return lines;
     };
     const say = (lines: readonly string[]): void => { if (lines.length > 0) shell.toast(lines.join(' ')); };
     let report: { name: string; bytes: Uint8Array } | null = null;
-    // The report reads the active scan and the picture shows what is on screen. A scan can open, close or become active at each wait.
-    const reportWanted = choices.includeReport && !scanChanged();
-    let pictureWanted = choices.includeOverview && !sceneChanged();
+    // A scan can open, close or become active at each wait.
+    const workChanged = (choices.includeReport || choices.includeOverview) && workChange() !== null;
+    const reportWanted = choices.includeReport && !workChanged && !scanChanged();
+    let pictureWanted = choices.includeOverview && !workChanged && !sceneChanged();
     say(leaveOut(...(choices.includeReport && !reportWanted ? ['scan report'] : []), ...(choices.includeOverview && !pictureWanted ? [PICTURE] : [])));
     if (reportWanted) {
       const asked = scanToReport();
@@ -384,12 +433,12 @@ async function makeReviewPackage(shell: ReviewShell): Promise<void> {
       });
       const got = pdf as { blob: Blob; name: string; scan?: object } | null;
       const lines: string[] = [];
-      if (got ? got.scan && got.scan !== asked : scanToReport() !== asked) lines.push(...leaveOut('scan report'));
+      if (workChange() !== null || (got ? got.scan && got.scan !== asked : scanToReport() !== asked)) lines.push(...leaveOut('scan report'));
       else {
         if (got) report = { name: got.name, bytes: await bytesOf(got.blob) };
         if (failed.length > 0) lines.push(`The report was made without these sections: ${failed.join(', ')}.`);
       }
-      if (pictureWanted && sceneChanged()) {
+      if (pictureWanted && (sceneChanged() || workChange() !== null)) {
         lines.push(...leaveOut(PICTURE));
         pictureWanted = false;
       }
@@ -405,7 +454,7 @@ async function makeReviewPackage(shell: ReviewShell): Promise<void> {
       try {
         const take = () => withoutSceneMarks(() => shell.viewer.snapshot({ annotations, measurements: true, colorbar: true }));
         const { value: png, leftOut } = await (choices.leaveOutFlightPath ? withoutFlightPath(take) : take());
-        changedMeanwhile = sceneChanged();
+        changedMeanwhile = sceneChanged() || workChange() !== null;
         const jpeg = png && !changedMeanwhile ? await imageThumbnail(png, 1600) : null;
         if (jpeg) {
           overview = await bytesOf(jpeg);
@@ -642,7 +691,7 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     sessionFile ??= new File([bytes as BlobPart], `${fileStem(m.title)}.olvsession`, { type: 'application/json' });
     const session = sessionFile;
     if (await shell.importSession(session).catch(() => false)) return findingsRestored(bytes);
-    // Apply anyway in its message, or the opening of its own scan, can still apply it.
+    // The session can still be applied later, by Apply anyway in its message or when its own scan opens.
     whenSessionApplied(session, () => void findingsRestored(bytes));
     if (!abort.signal.aborted) view?.setRestore('failed', 'The findings were not restored. The message on screen says why.');
   };
@@ -679,9 +728,9 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
   /**
    * Load `file`. Null once a scan of it is open, else the end of a sentence
    * that says it did not open. The loader shows its own errors and returns, so
-   * the answer is read from the scans that are open. An unchecked file can be
-   * an archive, and the scan read out of it holds its own File: then a scan
-   * that was not open before counts too.
+   * the answer is read from the open scans. An unchecked file can be an archive
+   * whose scan holds its own File, so then a scan that was not open before
+   * counts too.
    */
   const load = async (file: File, unchecked: boolean): Promise<string | null> => {
     const before = new Set(openScans());

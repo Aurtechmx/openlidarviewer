@@ -45,9 +45,8 @@ export interface HeavyReplacePlan {
 
 /**
  * Whether the work naming `ids` goes with a stream beside static layers: it is
- * on that stream, or on a scan that was replaced before. Beside a static layer
- * every pick names its scan, so work that names no scan is not on the stream,
- * and neither is that of a static layer that was removed.
+ * on that stream, or on a scan replaced before. Every pick beside a static
+ * layer names its scan, so work that names none is not on the stream.
  */
 function onStream(ids: readonly string[], staticOwners: readonly string[]): boolean {
   return ids.some((id) => isPreviewRecord(id) || id === RETIRED_SCAN_OWNER) && !ids.some((id) => staticOwners.includes(id));
@@ -96,23 +95,19 @@ export function staticWorkScope(viewer: ReplaceWorkStores, staticOwners: readonl
 
 /**
  * A file took the place of a stream that had static layers beside it when the
- * question was asked. `open` holds the stable id of each of those layers that
- * is still open, null for one with no identity.
+ * question was asked. `open` holds the stable id of each of those layers still
+ * open, null for one with no identity.
  *
- * A confirmed Replace removes the work the question named, with the annotation
- * undo history it sat in. The card of an annotation that goes closes with it, and
- * what is returned says so when it was filled in since the question. Work placed
- * on the stream while the file was being prepared was not in the question: it is
- * kept, marked as taken on a scan that is not open. Work that names no scan is
- * not the stream's: it is recorded as the one static layer's, stays as it is with
- * several, and was taken on the stream only when none is left. The shape being
- * drawn is cleared when it has a point on the stream, and the lasso result that
- * waits for Save when streamed points went into it.
+ * A confirmed Replace removes the work the question named. Work placed on the
+ * stream since is kept, marked as taken on a scan that is not open. Work that
+ * names no scan is recorded as the one static layer's, stays as it is with
+ * several, and counts as the stream's only with none left. The shape being
+ * drawn and a waiting lasso result are cleared when they have points on the
+ * stream.
  *
- * With no static layer left the whole scene is replaced: its clip box and point
- * filters go, and the saved views, which the question did not name, are held.
- *
- * Returns what to tell the user of this, or null.
+ * With no static layer left, the clip box and point filters go, and the saved
+ * views, which the question did not name, are held. Returns what to tell the
+ * user, or null.
  */
 export function settleStreamBeside(
   viewer: ReplaceWorkStores,

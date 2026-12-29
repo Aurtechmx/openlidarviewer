@@ -134,7 +134,7 @@ export function footprintCrsRefusal(crs: FootprintCrs | null | undefined): strin
     // "Unknown CRS" is the reader's name for a record that identifies no system.
     if (crs.epsg == null && crs.name !== undefined && !/^Unknown CRS\b/i.test(crs.name)) {
       return "This scan's coordinate system is given without an EPSG code, so its outline cannot be placed on a map. "
-        + 'Set the coordinate system the points are in, in the Inspector. If it is not listed there, '
+        + 'Use the Inspector to set the coordinate system the points are in. If it is not listed there, '
         + 'reproject the scan to WGS 84 with PROJ, GDAL or PDAL, then open the result.';
     }
     return 'The coordinate system was detected with low confidence. Confirm it in the Inspector '
@@ -420,8 +420,8 @@ export function footprintAntimeridianRefusal(ring: FootprintRing): string | null
   // Five decimals of a degree are about a metre.
   const deg = (lon: number): number => Number(lon.toFixed(5));
   return `The scan crosses the ±180° antimeridian: its corners run from ${deg(minLon)}° to ${deg(maxLon)}° `
-    + 'longitude, so a single rectangle drawn between them wraps the long way round the Earth and '
-    + 'outlines almost the whole world instead of the scan. No outline is written. For an outline '
+    + 'longitude, and one rectangle between them would outline almost the whole world. '
+    + 'No outline is written. For an outline '
     + 'of each side, keep the points on one side of 180° with the clip box, export them, open that '
     + 'file and export its scan area; then do the same for the other side.';
 }

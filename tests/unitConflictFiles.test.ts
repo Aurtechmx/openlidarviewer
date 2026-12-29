@@ -3,9 +3,7 @@
  * them, for a scan whose file states another unit than the definition of its
  * EPSG code. A reader that places the numbers by the code puts them elsewhere,
  * so the contours in the source CRS carry no crs member and no code in their
- * name, and every file that names the code names both units beside it. The
- * scans are read from LAS bytes, resolved by the CRS service and exported by
- * the Analyse panel, the point exports, the converter and the ground points.
+ * name, and every file that names the code names both units beside it.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { convertCloud } from '../src/convert/convertCloud';
@@ -77,7 +75,7 @@ interface NativeContours {
 const readmeLine = (zip: Uint8Array, file: string): string => textOf(zip, 'site_README.txt').split('\n').find((l) => l.startsWith(`  ${file}: `))!;
 
 describe('contours in the source CRS of a scan whose unit is not that of its code', () => {
-  it.each(CONFLICTS)('%s: no crs member and no code in the name, both units in the metadata, the coordinates as they are', async (_name, record) => {
+  it.each(CONFLICTS)('%s: no crs member, no code in the name, both units in the metadata, unchanged coordinates', async (_name, record) => {
     const file = await contours(await opened(record, SF_FT), 'geojson-native');
     expect(file.name).toBe('site-native.geojson');
     const json = JSON.parse(file.text) as NativeContours;
@@ -240,7 +238,7 @@ describe('the text header of the points, which a reader takes the CRS from', () 
     ['a WKT of EPSG:2227 in metres that gives no name', { wkt: WKT1_2227.replace(/^PROJCS\["[^"]*"/, 'PROJCS["unnamed"').replace(/UNIT\["US survey foot".*?\]\]/, METRE) }, [words('metres'), 'horizontal-unit: EPSG:9001 metre']],
   ];
 
-  it.each(UNNAMED)('%s: a system without a name is given by its code and both units in words, and the reopened file is not placed by it', async (_name, record, lines) => {
+  it.each(UNNAMED)('%s: a system without a name is given by its code and both units in words, and does not place the reopened file', async (_name, record, lines) => {
     const scan = await opened(record, SF_2227);
     for (const [name, bytes] of await pointFiles(scan)) {
       expect(stated(new TextDecoder().decode(bytes)), name).toEqual(lines);

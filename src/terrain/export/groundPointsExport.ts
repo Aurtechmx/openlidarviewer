@@ -146,8 +146,8 @@ export function groundCrsRefusal(crs: CrsInfo): string | null {
 const systemName = (crs: Pick<CrsInfo, 'epsg' | 'name'>): string => (crs.epsg !== undefined ? `EPSG:${crs.epsg}` : crs.name);
 
 /**
- * That the scan is set to another system in the Inspector than the one its file
- * holds, as a sentence, or null. The selection and the files use the file's.
+ * A sentence saying that the Inspector sets the scan to another system than the
+ * one its file holds, or null. The selection and the files use the file's.
  */
 export function otherSystemNote(file: CrsInfo, inEffect: ResolvedCrs): string | null {
   const own = withoutBaseCode(file);

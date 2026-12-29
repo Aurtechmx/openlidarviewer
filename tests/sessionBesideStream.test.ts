@@ -17,7 +17,7 @@ vi.mock('../src/render/FlightPathOverlay', () => ({
   FlightPathOverlay: class { show(): void {} hide(): void {} dispose(): void {} },
 }));
 vi.mock('../src/ui/flightPathDialog', () => ({ openFlightPathDialog: () => {} }));
-// An open computes the checksum of its file two seconds later, and each one is told to every page of this file. Here it settles when a test says so.
+// Opening a scan starts the checksum of its file two seconds later, and the result reaches every page made in this test file. Here a checksum settles only when a test calls `checksum`.
 vi.mock('../src/app/sourceDigestPrefetch', async (importActual) => ({ ...(await importActual<typeof import('../src/app/sourceDigestPrefetch')>()), prefetchDigestWhenIdle: () => {} }));
 
 import { flightPathForSession, removeFlightPath, restoreFlightPathFromSession } from '../src/app/flightPathWiring';
@@ -168,7 +168,7 @@ describe('a session saved beside a streamed scan', () => {
     s.pickCrs(32632);
     expect(s.ofScan()).toMatchObject(BY_HAND);
     expect(s.save().crs).toEqual(own);
-    expect(s.toasts).toEqual([`withheld: The coordinate system set for “${scan.name}” left out of the session: a session holds one, and it is read as that of “${NAME}”.`]);
+    expect(s.toasts).toEqual([`withheld: The coordinate system set for “${scan.name}” left out of the session: a session holds the coordinate system of one scan, “${NAME}”.`]);
     s.toasts.length = 0;
     s.pickCrs(null, 'detected');
     s.save();
@@ -289,7 +289,7 @@ describe('a session imported beside a streamed scan', () => {
     expect(next.ofScan()).toMatchObject({ epsg: 32633, userConfirmed: false });
   });
 
-  it('says of the up axis what it says with the loaded scan alone, and nothing for a file of the streamed scan', async () => {
+  it('says of the up axis what it says with the loaded scan alone, and nothing for a session of the streamed scan', async () => {
     const doc = (await page([PLY])).save();
     const alone = await page([PLY]);
     alone.pickCrs(32633);
@@ -404,7 +404,7 @@ describe('the reference plane and the flight path of a session', () => {
     expect([s.plane(), s.path()]).toEqual([PLANE, PATH_A.name]);
   });
 
-  it('of a file with no record of the loaded scan go on one drawn from the same place, else the message says the file does not name it', async () => {
+  it('of a file that does not name the loaded scan go on one at the same place, else the message says so', async () => {
     const whole = (await setUp([A])).save();
     const { streamOrigin: _origin, ...summary } = whole.scanSummary!;
     const doc = { ...whole, scanSummary: summary, projectFrame: undefined } as Doc;

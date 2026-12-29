@@ -1,24 +1,20 @@
 /**
  * scanLeavesScene.test.ts: a scan leaves the scene, by the × of its row, by
  * Close scan, or because another file takes its place, and the work on it stays
- * its own. What these tests would catch:
+ * its own.
  *
- *  - Work of a removed layer that is saved as work of the stream that stays, or
- *    of the file that opens next, that is drawn on that file at a wrong place,
- *    or that is dropped without a message.
- *  - A question that counts work of a loaded layer as work on the stream that
- *    is replaced, and a Replace that deletes it.
- *  - A Replace that keeps every other measurement it said it discards.
- *  - A shape being drawn that goes on with points of the next scan, and a lasso
- *    result that waits for Save and is saved as work of the next scan.
- *  - A saved view of a closed scan that puts the camera at its old numbers in
- *    the scene of another scan.
- *  - A clip box that cuts another scan than the one it was set on, or that is
- *    dropped without a message.
- *  - Work of a removed layer that an import replaces while a message says that
- *    all of the replaced work is kept.
- *  - A shape or a note card that is open on a scan that stays, and is lost when
- *    work of another scan is taken out or placed again.
+ *  - Work of a removed layer stays work of its own file. It is not saved or
+ *    drawn as work of another scan, and it is not dropped, or replaced by an
+ *    import, without a message.
+ *  - The question before a stream is replaced counts the work on the stream
+ *    alone, and Replace removes that work alone.
+ *  - A shape being drawn and a lasso result that waits for Save do not pass to
+ *    the next scan.
+ *  - A saved view of a closed scan does not put the camera at its old numbers
+ *    in the scene of another scan.
+ *  - A clip box cuts only the scan it was set on, and is not dropped without a
+ *    message.
+ *  - A shape or a note card that is open on a scan that stays is kept.
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -79,7 +75,7 @@ const REPLACE = {
     const load = s.a.deps.loadLocalSource;
     s.a.deps.loadLocalSource = async (...x: Parameters<typeof load>) => { const r = await load(...x); await settled(); return r; };
     s.a.deps.setLoading(true);
-    // Work placed while the file is read, after the question: attachStaticCloud asks, so it is placed from the answer on.
+    // Work placed while the file is read has to follow the question that attachStaticCloud asks, so `during` runs as soon as the answer is read.
     const { answer } = s;
     const choice = answer.choice;
     Object.defineProperty(answer, 'choice', { configurable: true, get: () => { queueMicrotask(during); return choice; } });
@@ -398,7 +394,7 @@ describe('the only loaded layer is removed beside a streamed scan', () => {
     expect(s.said()).toContain('withheld: 4 items waiting for their scans left out of the session: no open scan has a proven identity to record them against. Open “other.las”, then save the session again.');
   });
 
-  it('a session saved beside the preview of the file the work waits for does not ask to open that file', async () => {
+  it('a session saved beside the preview of the awaited file does not ask to open that file', async () => {
     const s = await workScene();
     await s.a.open(() => { s.distance('stream', ON_BIG); s.a.cancel(); }, BYTES, NAME);
     s.said();
@@ -525,7 +521,7 @@ describe('the only loaded layer is removed beside a streamed scan', () => {
       const at = { 'Distance 1': spot('other.las', ON_OTHER), Crack: spot('other.las', ON_OTHER), 'Distance 2': spot('third.las', ON_THIRD) };
       const seen = { North: spot('other.las', ON_OTHER), East: spot('third.las', ON_THIRD) };
       expect([s.work(), s.views()]).toEqual([{}, {}]);
-      // The two layers are drawn from one origin only in one frame, and a distance from one to the other has its place only there.
+      // The two layers share an origin only when they share a frame, and only then does a distance between them have a place.
       const { 'Distance 3': across, ...rest } = s.held();
       expect(rest).toEqual({ ...at, ...seen });
       if (crs === 'shared') expect(across).toBe(spot('other.las + third.las', ON_OTHER));
@@ -585,7 +581,7 @@ describe('a file replaces the stream beside a loaded layer', () => {
   const OWN = { 'Distance 1': 'other.las', 'Lasso volume 1': 'other.las', 'Low confidence': 'other.las' };
   const AT_HOME = Object.fromEntries(Object.keys(OWN).map((k) => [k, spot('other.las', ON_OTHER)]));
 
-  it.each(REPLACES)('by %s: nothing is on the stream, so nothing is asked, and the work of the layer stays its own', async (way) => {
+  it.each(REPLACES)('by %s: nothing is on the stream, so nothing is asked, and the layer keeps its work', async (way) => {
     const s = await streamed([OTHER]);
     place(s);
     await REPLACE[way](s);
@@ -605,7 +601,7 @@ describe('a file replaces the stream beside a loaded layer', () => {
     expect(s.saved()).toEqual(AT_HOME);
   });
 
-  it.each(REPLACES)('by %s: work on the stream that names it is kept as work of a closed scan when nothing was asked', async (way) => {
+  it.each(REPLACES)('by %s: work that names the stream is kept as work of a closed scan when nothing was asked', async (way) => {
     const s = await streamed([OTHER]);
     // With no question to answer, as in a page with no guard, the work on the stream stays in the list.
     for (const d of [s.a.streaming, s.a.deps]) Object.assign(d, { replaceGuard: undefined });
@@ -817,7 +813,7 @@ describe('the loaded layer is removed while the next file replaces the stream', 
     await expectBack(s);
   });
 
-  it.each(REPLACES)('by %s: the views of the stream wait for its file, and a note placed on it since the question stays', async (way) => {
+  it.each(REPLACES)('by %s: the views of the stream wait for its file, and a note placed since the question stays', async (way) => {
     const s = await streamed([OTHER]);
     placeOnOther(s);
     s.distance('stream', ON_BIG);
@@ -913,7 +909,7 @@ describe('a listed view of a scan that is not open', () => {
     return s;
   };
 
-  it('is used while no scan is open, and the camera and the clip box are at its place when its file opens', async () => {
+  it('is used while no scan is open, and camera and clip box are at its place when its file opens', async () => {
     const s = await sessionFirst();
     s.goTo('North');
     expect(s.said()).toEqual([]);
@@ -1002,7 +998,7 @@ describe('the clip box of a scan that leaves while others stay', () => {
     expect([s.clipBox(), s.savedClip(), s.heldClip()]).toEqual([OTHER_BOX, OTHER_BOX, null]);
   });
 
-  it('on the only loaded layer is named in one message with the other work when the layer is removed beside a preview', async () => {
+  it('on the only loaded layer shares one message with the other work when that layer leaves beside a preview', async () => {
     const s = await workScene([OTHER]);
     s.distance(OTHER.id, ON_OTHER);
     s.clip(OTHER.id, ON_OTHER);
@@ -1117,7 +1113,7 @@ describe('the clip box of a scan that leaves while others stay', () => {
     expect([s.clipBox(), s.heldClip(), s.said()]).toEqual([null, null, []]);
   });
 
-  it('goes with a preview that was the whole scene, so the next scan is not drawn through it, and is kept for its file', async () => {
+  it('goes with a preview that was the whole scene, does not cut the next scan, and is kept for its file', async () => {
     const s = await workScene([], { loadError: new Error('read') });
     await s.a.open(() => { s.clip('stream', ON_BIG); return quota(); }, BYTES, NAME);
     expect(s.said()).toEqual([BOX_KEPT(NAME)]);
@@ -1129,7 +1125,7 @@ describe('the clip box of a scan that leaves while others stay', () => {
 });
 
 describe('the messages of a replace that come together', () => {
-  it.each(REPLACES)('beside a loaded layer, by %s: the work placed since the question and a cleared shape are named in one message', async (way) => {
+  it.each(REPLACES)('beside a loaded layer, by %s: one message names the work placed since the question and a cleared shape', async (way) => {
     const s = await streamed([OTHER]);
     s.distance('stream', ON_BIG);
     await REPLACE[way](s, () => { s.distance('stream', ON_BIG); s.begin('stream', [ON_BIG]); });
@@ -1240,7 +1236,7 @@ describe('a shape being drawn on the preview of a large LAS', () => {
     expect(s.measure.drafting).toBe(false);
   });
 
-  it.each(['cancel', 'fail', 'sample', 'finish'] as const)('beside a loaded layer, Undo brings back a measurement deleted on the layer, and one deleted on the preview only while its scan stays, on %s', async (end) => {
+  it.each(['cancel', 'fail', 'sample', 'finish'] as const)('beside a loaded layer, Undo restores a measurement deleted on the layer, and one deleted on the preview only while its scan stays, on %s', async (end) => {
     const s = await workScene([OTHER]);
     const remove = (on: On, at: V3) => s.measure.removeMeasurement(s.distance(on, at))!;
     const onLayer = remove(OTHER.id, ON_OTHER);
@@ -1470,7 +1466,7 @@ describe('the work of a removed layer when the stream that stayed is replaced', 
       await expectKept(s, n, way);
     });
 
-    it.each(each)(`${n} loaded, by %s, after Save session first: the session holds the work on the stream, and the rest stays`, async (way) => {
+    it.each(each)(`${n} loaded, by %s, after Save session first: the session holds the stream work, and the rest stays`, async (way) => {
       const s = await removed(n, { choice: 'alternate' });
       await WAYS[way](s);
       expect(s.saved(s.saves[0])).toEqual({ 'Distance 2': spot(NAME, ON_BIG), Kerb: spot(NAME, ON_BIG) });

@@ -1,8 +1,7 @@
 /**
  * inspectorLayerRemove.test.ts: the × of a layer row asks before the last scan
- * is closed, and only then. What these tests would catch: a question that says
- * the measurements are cleared while a streamed scan, or the preview of one
- * whose index is being built, stays open and nothing is cleared.
+ * is closed. While a streamed scan or the preview of one stays open, nothing is
+ * said about clearing the measurements.
  */
 import { readFileSync } from 'node:fs';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,7 +38,7 @@ function panel(layers: readonly string[], scene: { stream: boolean }, more: Part
 }
 
 describe('the × of the last loaded layer', () => {
-  it('asks nothing while the preview of a large LAS is on screen: the scan stays and its work is kept', async () => {
+  it('asks nothing while the preview of a large LAS is on screen: the scan and its work stay', async () => {
     // The panel is set to its streaming layout only when the index is finished.
     const { x } = panel(['a'], { stream: true });
     await x('a');
@@ -47,7 +46,7 @@ describe('the × of the last loaded layer', () => {
     expect(removed).toEqual(['a']);
   });
 
-  it('asks before the scan is closed when no stream is open, also in a panel left in its streaming layout', async () => {
+  it('asks before the scan is closed when no stream is open, also in the streaming layout', async () => {
     for (const layout of [false, true]) {
       asked.length = 0;
       const { inspector, x } = panel(['a'], { stream: false });

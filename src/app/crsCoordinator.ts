@@ -77,9 +77,9 @@ export interface CrsCoordinatorDeps {
    * opener passed it to `refreshCrsForStaticCloud` / `refreshCrsForStreamingCloud`.
    * A summary computed from that cloud under the old frame recomputes; one built
    * from another scan sees it is not its own. Not called when the scan closes.
-   * Called too, with the stream, when a stream beside the loaded scans gets
-   * another CRS, which is no new revision. One handler per summary, each run on
-   * its own: a handler that throws does not stop the rest.
+   * Also called, with the stream, when a stream beside the loaded scans gets
+   * another CRS, which is no new revision. One handler per summary; one that
+   * throws does not stop the rest.
    */
   onFrameChange?: ReadonlyArray<(source: object) => void>;
 }
@@ -132,11 +132,9 @@ export interface CrsCoordinator {
     readonly sourceDigest?: string | null;
   }): void;
   /**
-   * Refresh the Inspector's CRS section after a streaming-cloud open. The
-   * service describes the active loaded scan while one is open, and a stream
-   * only when it is the whole scene: beside a loaded scan nothing current
-   * changes, and the subscribers are told once, so that what is shown about the
-   * stream reads its own CRS (`streamCrsOf`).
+   * Refresh the Inspector's CRS section after a streaming-cloud open. Beside a
+   * loaded scan the current CRS stays that scan's, and the subscribers are told
+   * once, so what is shown about the stream reads its own CRS (`streamCrsOf`).
    */
   refreshCrsForStreamingCloud(cloud: {
     readonly name: string;
@@ -154,9 +152,10 @@ export interface CrsCoordinator {
     readonly recordsNotRead?: readonly UnreadRecord[];
   }): void;
   /**
-   * The stream beside the loaded scans closed, or a loaded scan beside it did
-   * while another stays active: the subscribers are told once. Nothing when no
-   * stream was open beside a loaded scan, or none of these is open any more.
+   * Tell the subscribers once. Call when the stream beside the loaded scans
+   * closes, or when a loaded scan beside it closes while another stays active.
+   * Does nothing when no such stream was open, or when all these scans are
+   * closed.
    */
   streamSceneChanged(): void;
   /** Handle a user CRS override picked from the Inspector: it goes to the active loaded scan, else to the stream. */
@@ -178,7 +177,6 @@ export interface CrsCoordinator {
   retryIdentity(cloud: object): void;
 }
 
-/** A streamed cloud as {@link CrsCoordinator.refreshCrsForStreamingCloud} takes it. */
 type StreamedCloud = Parameters<CrsCoordinator['refreshCrsForStreamingCloud']>[0];
 
 /**
@@ -237,7 +235,6 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
     return changed;
   }
   const layerFramesChanged = deps.onLayerFramesChanged ?? deps.onOverrideApplied;
-  /** The files of the scans streamed so far. */
   const streamFiles = new WeakSet<File>();
 
   // A source digest that settles (or fails) writes or deletes any override
@@ -245,9 +242,9 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
   // exactly these bytes, and re-judges every open layer: a stored correction
   // for a layer that is not active changes which layers share a frame too.
   onSourceDigestSettled((file) => {
-    // The checksum of a streamed file says nothing of a loaded scan. A system a
-    // session set for one since it was last judged is recorded first, so it is
-    // not taken for a change this checksum made.
+    // A session may have set a CRS for a loaded scan since the last check.
+    // Record that first, so it is not taken for a change made by the checksum
+    // of a streamed file.
     if (streamFiles.has(file)) rejudgeLayers(file);
     crsService.flushPendingOverrides();
     let changed = false;
@@ -326,11 +323,7 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
       }
     }
   }
-  /**
-   * Hand on a change of the CRS of the stream beside the loaded scans. What is
-   * shown about the stream reads it from the stream, so the revision says
-   * nothing of it.
-   */
+  /** Hand on a CRS change of the stream beside the loaded scans, which makes no new revision. */
   function followStream(): void {
     const now = beside && besideOf(beside.stream);
     if (!beside || !now || now.frame === beside.frame) return;
@@ -567,7 +560,6 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
     if (override.kind !== 'detected') {
       recordUsage('scan-open', `crs-override:${override.epsg ?? 'local'}`);
     }
-    // Re-run resolution and refresh for the same scan.
     if (streamingCloud) {
       resolveStreaming(
         streamingCloud as {

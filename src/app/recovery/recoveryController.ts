@@ -8,11 +8,10 @@
  * the notice offers "Restore previous work" only if that source matches the
  * entry's fingerprint, and says the file differs otherwise. The journal keeps
  * several sources; the newest entry for the reopened one is offered, then the
- * next, each at most once until another scan opens. Restoring goes
- * through the normal session import, which checks the match again. A copy the
- * import's question sets aside stays stored and waits for the next visit, or
- * for a scan to open. When a scan is removed, the notice on screen is brought in
- * line with the scans that stay.
+ * next, each at most once until another scan opens. Restoring goes through the
+ * normal session import, which checks the match again. A copy that its question
+ * sets aside waits for the next visit, or for a scan to open. The notice on
+ * screen follows the scans that stay when one is removed.
  *
  * Each page visit writes its live entries under keys of its own, so neither
  * saved work waiting to be restored, nor work kept before a Replace, nor the
@@ -24,28 +23,26 @@
  * removed when it is placed or forgotten. A copy found on boot is offered
  * through the same notice: it names the scans it waits for, and once one of
  * them is open it offers the restore, which runs the session code's own match
- * and source check. It is never placed without that click. What was placed
+ * and source check. It is never placed without that click, and what was placed
  * leaves the stored copy once the session of the page is stored with it. When
- * all places are taken, a copy of an earlier visit whose items are all in this
- * page's held work, in another state, gives its place up to newer work. So
- * does an entry of this visit, to the copy of held work that has all of its work,
- * in one step of the store. While that copy is refused, each write of a session
- * that leaves the work out tries again.
+ * all places are taken, newer work replaces an earlier visit's copy whose items
+ * are all in this page's held work, in another state. The copy of held work
+ * replaces an entry of this visit when it has all of that entry's work. While
+ * it is refused, each write of a session that leaves that work out tries again.
  *
  * While a file opens, writes go on during the steps that leave the scene as it
  * is (`sceneWhole.ts`) and wait during the others. The work on the preview of a
- * large LAS or LAZ is stored in the same form as held work, under a key of its
- * own, and removed once the entry of the scan that replaces the preview, or the
- * copy of held work, holds it.
+ * large LAS or LAZ is stored under a key of its own, until the entry of the
+ * scan that replaces the preview, or the copy of held work, holds it.
  *
  * Saved work the page already holds in full (a review package or a session file
  * brought it back) is not offered, and an offer on screen closes. Its copy
  * stays stored until this visit's live entry holds the same work. A copy that
  * holds another state of an item on the page stays stored.
  *
- * A scan that does not state its name, its extents and its number of points, as
- * a 3D Tiles scan, cannot be told from another when it opens again, so its work
- * is not stored, and a message says so.
+ * A scan that does not state its name, extents and number of points, as a 3D
+ * Tiles scan, cannot be recognised when it opens again. Its work is not stored,
+ * and a message says so.
  *
  * A write refused for its size or the storage quota is skipped and noted;
  * other storage failures turn the journal off and record why for Copy
@@ -289,6 +286,9 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   let heldWorkJson: string | null = null;
   let heldWorkKey: string | null = null;
   let heldWorkStored: string | null = null;
+  // The time alone would give two tabs that store in one millisecond the same key.
+  let heldCopies = 0;
+  const newHeldKey = (): string => `held-work#${visit}-${++heldCopies}`;
   // The items of earlier visits this page took over. Those it holds go on waiting in its own copy.
   const takenOver = new Set<string>();
   /** Whether the copy of held work is stored as the page holds it. */
@@ -296,9 +296,9 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   let otherStates: { readonly json: string; readonly of: readonly RecoveryEntry[]; readonly found: readonly RecoveryEntry[] } | null = null;
   /**
    * The copies of earlier visits whose items are all in this page's held work,
-   * in another state. They stay stored while there is room, and the oldest gives
-   * its place up to newer work. A copy set aside in this visit is of work that
-   * was replaced, and keeps its place.
+   * in another state. With no room left the oldest gives its place up to newer
+   * work. A copy set aside in this visit holds replaced work and keeps its
+   * place.
    */
   const olderStates = (): readonly RecoveryEntry[] => {
     const json = heldWorkJson;
@@ -335,7 +335,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   /** What the session code says of a copy of held work; null when it cannot say. */
   const heldMatch = async (e: RecoveryEntry): Promise<boolean | 'on-page' | null> =>
     deps.heldWork ? await deps.heldWork.matchesOpen(e.json).catch(() => null) : false;
-  /** The same as `onPage` for a copy of held work too, whose scans the session code matches. */
+  /** Like `onPage`, and also for a copy of held work, whose scans are matched by the session code. */
   const isHere = async (e: RecoveryEntry): Promise<boolean> => (e.heldWork ? (await heldMatch(e)) === 'on-page' : onPage(e));
   /**
    * The copies of earlier visits that the page holds in full, `json` being its
@@ -354,10 +354,10 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   let imports = 0;
   // Entries saved before this belong to an earlier visit.
   const startedAt = Date.now();
-  // Restored entries, and others whose work a restore put on the page, each with its scans. They are
-  // settled once a live write reads the page after that, with those scans open.
+  // Entries whose work a restore put on the page, each with its scans. They are
+  // settled once a later live write reads the page with those scans open.
   const retired = new Map<RecoveryEntry, readonly SessionScanSummary[]>();
-  /** Whether a restore put work of the stored copy of `e` on the page that no stored session holds yet. */
+  /** Whether a restore put work from the stored copy of `e` on the page, and no stored session holds that work yet. */
   const inTransit = (e: RecoveryEntry): boolean => [...retired.keys()].some((r) => r !== e && r.key === e.key);
   /** Bring the stored copy of a restored entry in line with `saved`: what still waits of it, or nothing. */
   const settleCopy = async (s: RecoveryStore, e: RecoveryEntry): Promise<void> => {
@@ -391,7 +391,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   let untold: NotKept | null = null;
   // Each reason is told once in a visit. `heldOn` names the scans that Save session needs open to write held work.
   const told = new Set<NotKept>();
-  // Whether the last put refused for want of a place found work of this page or of another tab in one.
+  // Whether work of this page or another tab was in one of the places when the last put was refused as full.
   let inUse = false;
   const tellNotKept = (why: NotKept, heldOn?: string): void => {
     if (told.has(why)) return;
@@ -638,7 +638,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   };
 
   /** A held-work document as an entry under `key`, within the size the store takes. */
-  const heldEntry = (s: RecoveryStore, json: string, key: string | undefined): ReturnType<typeof buildHeldWorkEntry> =>
+  const heldEntry = (s: RecoveryStore, json: string, key: string): ReturnType<typeof buildHeldWorkEntry> =>
     buildHeldWorkEntry(json, Date.now(), key, s.backend === 'localstorage' && json.length > LOCAL_STORAGE_MAX_BYTES ? LOCAL_STORAGE_MAX_BYTES : undefined);
 
   const dropPreviewCopy = async (s: RecoveryStore): Promise<void> => {
@@ -652,12 +652,12 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     [...written.values()].filter((e) => !hasAllWorkOf(json, e.json) || holdsOtherState(e.json, json)).map((e) => e.key);
 
   /**
-   * Bring the stored copy of this page's held session work in line with what
-   * the page holds now: stored when it changed, removed when none is held.
-   * With no place left it takes that of an entry of this visit, in one step of
-   * the store, unless the entry is in `own`: by default those with other work.
-   * Nothing is stored while recovery is off. Resolves null when the two agree,
-   * and with the reason when the copy was refused.
+   * Bring the stored copy of this page's held session work in line with the
+   * page: stored when it changed, removed when none is held. With no place left
+   * it takes that of an entry of this visit, in one step of the store. Entries
+   * in `own`, by default those with other work, keep theirs. Nothing is stored
+   * while recovery is off. Resolves null when the two agree, or the reason for
+   * a refusal.
    */
   const syncHeldWork = async (leaving = false, own?: readonly string[]): Promise<NotKept | null | undefined> => {
     const s = store;
@@ -676,10 +676,13 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     const ids = new Set(heldWorkItemIds(json));
     const same = saved.filter((e) => heldWithin(e, ids) && !holdsOtherState(e.json, json));
     const sameKeys = same.map((e) => e.key);
-    const built = heldEntry(s, json, heldWorkKey ?? undefined);
+    const built = heldEntry(s, json, heldWorkKey ?? newHeldKey());
     if ('skip' in built) {
-      await dropCopy();
-      return built.skip === 'too-large' ? skipped(s, 'skipped-too-large') : undefined;
+      const tooLarge = built.skip === 'too-large';
+      // An earlier state of the same work stays stored when the present one is too large.
+      const before = tooLarge && heldWorkKey !== null && heldWorkStored !== null && heldWorkItemIds(heldWorkStored).some((id) => ids.has(id));
+      if (!before) await dropCopy();
+      return tooLarge ? skipped(s, 'skipped-too-large') : undefined;
     }
     // A copy under a new key has nothing stored.
     if (heldWorkKey === null) heldWorkStored = null;
@@ -713,7 +716,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
 
   /** Store the work on a preview, `json`, under its own key. Resolves with the entry, or null when it was refused, which the user is told. */
   const putPreviewCopy = async (s: RecoveryStore, json: string, leaving: boolean): Promise<RecoveryEntry | null> => {
-    const built = heldEntry(s, json, previewKey ?? `held-work#${Date.now()}-preview`);
+    const built = heldEntry(s, json, previewKey ?? `${newHeldKey()}-preview`);
     if ('skip' in built) {
       if (built.skip === 'too-large') tellNotKept(skipped(s, 'skipped-too-large'));
       return null;
@@ -731,10 +734,9 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   };
 
   /**
-   * Bring the stored copy of the work on a preview in line with the page. When
-   * the preview comes down, its work is held or on the scan that takes its
-   * place: the copy goes once the copy of held work holds it, or once nothing on
-   * the page is left to store (`stored`).
+   * Bring the stored copy of the work on a preview in line with the page. Once
+   * the preview is down, the copy goes when the copy of held work holds its
+   * work, or when nothing on the page is left to store (`stored`).
    */
   const copyPreviewWork = async (gen: number, leaving: boolean, stored = false): Promise<void> => {
     const s = store;
@@ -774,9 +776,10 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     skip === 'too-large' ? 'skipped-too-large' : skip === 'no-source' && heldWorkItemIds(json).length > 0 && !onlyHeldWork(json) ? 'skipped-no-source' : null;
 
   /**
-   * Store the held work that the session `json` leaves out, as with a streamed
-   * scan alone, before the entry of that session changes: it may have the only
-   * copy. That entry gives its place up when the page has no other work.
+   * Store the held work that the session `json` leaves out, for example when only
+   * a streamed scan is open. This comes before the entry of that session changes,
+   * because that entry may have the only copy. The entry gives up its place when
+   * the page has no other work.
    * Resolves false when the copy is refused, which the user is told unless
    * another entry has the work.
    */
@@ -792,7 +795,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     const has = (e: RecoveryEntry): boolean => hasAllWorkOf(e.json, work) && !holdsOtherState(e.json, work);
     if (saved.some(has)) return true;
     const source = json && heldWorkItemIds(json).length > 0 ? summaryOf(json) : undefined;
-    // Written over by this session, so what it has of the held work goes.
+    // This session writes over its own entry, so the held work in that entry goes.
     const own = source && liveKeyFor(source);
     const why = await syncHeldWork(leaving, json ? (own ? [own] : []) : undefined);
     if (why) {
@@ -812,7 +815,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     if (!recoveryEnabled()) disable('user');
     if (untold) return tellIfWork(untold);
     const gen = generation;
-    // A page that is going away may not get to a second put, so both are sent before either is waited for.
+    // A page that is going away may not get to a second put, so both are sent at once.
     const copy = leaving ? copyPreviewWork(gen, true) : null;
     const stored = await writeSession(gen, leaving);
     await (copy ?? copyPreviewWork(gen, false, stored));
@@ -822,7 +825,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   const writeSession = async (gen: number, leaving: boolean): Promise<boolean> => {
     const s = store;
     // Nothing is written while the store opens or a file changes the scene, nor
-    // from a snapshot that went out of date. The write is asked for again.
+    // from an outdated snapshot. The write is asked for again.
     const later = (): boolean => { again(); return false; };
     if (!s || stale(gen)) return later();
     const seen = imports;
@@ -831,7 +834,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     const json = await deps.serialize().catch((err: unknown) => { failed = true; return snapshotFailed(err); });
     if (stale(gen)) return later();
     const holding = holdApart(s, json, leaving);
-    // A page that is going away may not get to a second put, so its session is sent without waiting for that one.
+    // A page that is going away sends its session without waiting for the held copy.
     if (!leaving) await holding;
     // Serializing waits on lazy imports. Everything from this check to the
     // store call below runs in one task, so nothing can change in between.
@@ -871,7 +874,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     try {
       liveKey = live.key;
       written.set(live.key, live);
-      // A page that is going away may not get to a second put, so it asks for those only while there can be a place for them.
+      // A page that is going away asks to keep the other entries only while there can be a place for them.
       const first = leaving && new Set([...keepKeys(), ...others]).size >= MAX_ENTRIES ? [] : others;
       await put(first).catch((err: unknown) => { if (first.length === 0) throw err; return put([]); });
       setRecoveryStatus(`on:${s.backend}`);
@@ -889,7 +892,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       await s.remove(e.key).catch(() => {});
     }
     await dropRetired(open);
-    // So can a copy from an earlier visit whose work the live entry holds.
+    // A copy from an earlier visit whose work the live entry holds can go too.
     // An import since the snapshot means `json` is not what the page holds.
     const behind = (): boolean => stale(gen) || seen !== imports;
     if (behind()) return true;
@@ -1020,10 +1023,10 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
 
   /**
    * Restore held session work read on boot. What it placed leaves the stored
-   * copy once the session of the page is stored; what still waits for another
-   * scan stays in it, or moves to this page's own held work, which is stored
-   * under its own key. An item the scene has already is not placed again; when
-   * the copy has another state of it, the copy stays as it is.
+   * copy once the session of the page is stored. What waits for another scan
+   * stays in it, or moves to this page's own held work. An item the scene has
+   * already is not placed again; when the copy has another state of it, the
+   * copy stays as it is.
    */
   const restoreHeldEntry = async (e: RecoveryEntry): Promise<void> => {
     const held = deps.heldWork;
@@ -1093,12 +1096,23 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       };
       // Held work the session does not carry, as with no scan open, is kept through its own copy.
       const apart = withHeld && heldWorkJson !== null && !(json && hasAllWorkOf(json, heldWorkJson));
+      /** Whether each part kept so far is stored in full, as it is. */
+      let whole = true;
       if (apart) {
         await queue;
-        const copy = heldWorkKey && (await s.list().catch(() => [])).find((e) => e.key === heldWorkKey);
-        if (!copy) return false;
-        setAside(copy);
-        heldWorkKey = null;
+        const stored = async (): Promise<RecoveryEntry | undefined> => (await s.list().catch(() => [])).find((e) => e.key === heldWorkKey);
+        let copy = await stored();
+        // Refused before, or removed by another tab: it is sent once more.
+        if (!copy || !heldIsStored()) {
+          await syncHeldWork();
+          copy = await stored();
+        }
+        whole = !!copy && !copy.viewsLeftOut && heldIsStored();
+        // A copy of an earlier state is set aside too. Otherwise the next held work is written over it.
+        if (copy) {
+          setAside(copy);
+          heldWorkKey = null;
+        }
       }
       // So is the work on a preview, which the session leaves out.
       const onPreview = !!deps.heldWork?.preview?.();
@@ -1106,11 +1120,14 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
         await queue;
         const work = deps.heldWork?.preview?.();
         const copy = work && await putPreviewCopy(s, work, false);
-        if (!copy) return false;
-        setAside(copy);
-        previewKey = previewIds = null;
+        if (!copy || copy.viewsLeftOut) whole = false;
+        // Refused, it does not stop the work of the open scan from being kept.
+        if (copy) {
+          setAside(copy);
+          previewKey = previewIds = null;
+        }
       }
-      if ((apart || onPreview) && noSession) return true;
+      if ((apart || onPreview) && noSession) return whole;
       if (!built || 'skip' in built) return false;
       // Under its held key, so live writes for this source go on beside it.
       const entry: RecoveryEntry = { ...built.entry, ...pathLeftOut(), key: heldKey(built.entry) };
@@ -1122,10 +1139,10 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       }
       // Held from now on: later writes never replace it, and reopening the file offers it back.
       setAside(entry);
-      if (restoring) return true;
+      if (restoring) return whole;
       pending = entry;
       if (sourceOpen) matchSource();
-      return true;
+      return whole;
     },
     clear() {
       sourceOpen = false;

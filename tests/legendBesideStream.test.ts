@@ -1,15 +1,13 @@
 /**
- * The Classes legend and the Scan report with a large streamed file open
- * beside loaded scans.
+ * The Classes legend and the Scan report with a large streamed file beside
+ * loaded scans.
  *
  * Each of them describes one scan: the stream once it opens, a loaded scan
- * after a press on its row or a classify run on it. The classes of the
- * stream's nodes reach the legend only while it describes the stream, and a
- * class edit of a loaded scan only while it describes that scan. The report
- * follows the legend, whose filter scopes it.
+ * after a press on its row or a classify run on it. The legend takes
+ * classes only from the scan it describes. The report follows the legend, whose
+ * filter scopes it.
  *
- * The hooks are run from the text of main.ts, over the real panel, the real
- * tally of the stream and the real refresh of a pressed row.
+ * The hooks are run from the text of main.ts.
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';

@@ -106,9 +106,14 @@ export interface ProfileReturnsSource {
   /** Set when the stored intensity was rescaled at load, and how. */
   readonly intensityNote?: string | null;
   /**
-   * The source's measured intensity by its own point index
+   * The intensity written is a display mapping, not measured. Absent: it is
+   * one when the source has a note and no {@link sourceIntensity}.
+   */
+  readonly intensityDisplay?: boolean;
+  /**
+   * The source's intensity as read, by its own point index
    * (`PointCloud.sourceIntensity`), kept when the display store changed it.
-   * Written in place of the display value; NaN is a missing value.
+   * Written in place of the stored value; NaN is a missing value.
    */
   readonly sourceIntensity?: ArrayLike<number>;
   /**
@@ -359,17 +364,23 @@ export function* profileReturnsCsvChunks(
   const hasStreamingKey = options.sources.some((s) => s.streamingNodeKey !== undefined);
   const hasIntensity = points.intensity !== undefined;
   // `intensity` holds the value as the source measured it: its kept measured
-  // value, or the stored value where the load did not change it. A source
-  // whose values were rescaled for display and not kept writes its stored
-  // value under `intensity_display` instead, and its receipt intensityNote
-  // states the scale, so every row says which it holds.
-  const displayOnly = (src: ProfileReturnsSource | null | undefined): boolean => !!src?.intensityNote && src.sourceIntensity === undefined;
+  // value, or the stored value where the load only rounded or clamped it. A
+  // source whose values are a display mapping writes them under
+  // `intensity_display`, and its receipt intensityNote states the mapping, so
+  // every row says which it holds.
+  const displayOnly = (src: ProfileReturnsSource | null | undefined): boolean =>
+    src?.intensityDisplay ?? (!!src?.intensityNote && src.sourceIntensity === undefined);
   let hasDisplayIntensity = false;
+  let hasMeasuredIntensity = false;
   if (hasIntensity) {
-    for (let i = 0; i < n && !hasDisplayIntensity; i++) {
-      if (profileSectionHas(points, i, 'intensity') && displayOnly(bySlot.get(points.sourceSlot[i]!)?.src)) hasDisplayIntensity = true;
+    for (let i = 0; i < n && !(hasDisplayIntensity && hasMeasuredIntensity); i++) {
+      if (!profileSectionHas(points, i, 'intensity')) continue;
+      if (displayOnly(bySlot.get(points.sourceSlot[i]!)?.src)) hasDisplayIntensity = true;
+      else hasMeasuredIntensity = true;
     }
   }
+  // With display values alone there is no `intensity` column, which would be empty on every row.
+  const writesIntensity = hasIntensity && (hasMeasuredIntensity || !hasDisplayIntensity);
   const hasClassification = points.classification !== undefined;
   const hasClassSource = hasClassification && [...bySlot.values()].some((r) => r.classSource !== '');
   const hasReturnNumber = points.returnNumber !== undefined;
@@ -388,7 +399,7 @@ export function* profileReturnsCsvChunks(
     'source_point_index',
     ...(hasStreamingKey ? ['streaming_node_key'] : []),
     ...(hasXyz ? ['x', 'y', 'z'] : []),
-    ...(hasIntensity ? ['intensity'] : []),
+    ...(writesIntensity ? ['intensity'] : []),
     ...(hasDisplayIntensity ? ['intensity_display'] : []),
     ...(hasClassification ? ['classification', 'classification_label'] : []),
     ...(hasClassSource ? ['classification_source'] : []),
@@ -451,10 +462,11 @@ export function* profileReturnsCsvChunks(
     const invalid = mask && idx < mask.length ? mask[idx]! : 0;
     if (hasIntensity) {
       const present = profileSectionHas(points, i, 'intensity') && (invalid & ATTR_INTENSITY_INVALID) === 0;
-      const measured = src?.sourceIntensity;
+      const values = src?.sourceIntensity;
       const display = displayOnly(src);
-      row.push(!present || display ? '' : measured && idx < measured.length ? csvExact(measured[idx]!) : csvInt(points.intensity![i]!));
-      if (hasDisplayIntensity) row.push(present && display ? csvInt(points.intensity![i]!) : '');
+      const cell = !present ? '' : values && idx < values.length ? csvExact(values[idx]!) : csvInt(points.intensity![i]!);
+      if (writesIntensity) row.push(display ? '' : cell);
+      if (hasDisplayIntensity) row.push(display ? cell : '');
     }
 
     if (hasClassification) {

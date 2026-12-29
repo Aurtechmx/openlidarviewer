@@ -384,7 +384,7 @@ describe('awaitsPlace (a layer added beside others that is not placed yet)', () 
   });
 });
 
-describe('workClouds (what a figure of work on named scans is worked out from)', () => {
+describe('workClouds (the clouds that are read for the figures of work on named scans)', () => {
   const layer = (id: string, compatibility: 'verified' | 'incompatible' = 'verified') => ({ id, mesh: { visible: true }, compatibility, mounted: compatibility === 'verified' });
   const read = (open: ReturnType<typeof layer>[], on: string[], stream: { id: string } | null = null) => workClouds(open, on, (l) => l.id, stream);
   const NOTHING = { clouds: [], stream: false, refusal: null };

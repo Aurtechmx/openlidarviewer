@@ -1,8 +1,6 @@
 /**
  * recoveryOffers.test.ts: which saved work the recovery notice offers in one
- * visit, in which order, and what stays stored after each restore. Every page
- * runs the app's own open, save, import, held-work and recovery code over one
- * browser's storage.
+ * visit, in which order, and what stays stored after each restore.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -222,7 +220,7 @@ describe('work on a scan, and a second scan opened beside it', () => {
     return p;
   }
 
-  it.each([['a loaded LAS', THIRD_ALONE], ['a large LAS', LARGE]] as const)('is stored once with its saved view after %s opens, and what is deleted then is not offered at the next visit', async (_kind, second) => {
+  it.each([['a loaded LAS', THIRD_ALONE], ['a large LAS', LARGE]] as const)('is stored once with its saved view after %s opens, and what is deleted then is not offered again', async (_kind, second) => {
     const b = browser();
     const p = await onOne(b);
     await second.open(p);
@@ -268,7 +266,7 @@ describe('session work kept for a scan, and the same work in the copy of that sc
   const saved = (v: Visit): string[] => { const d = v.a.save(true); return [...d.measurements, ...d.annotations].map((x) => x.id); };
   const WAITS = 'still waiting for another scan';
 
-  /** `m`, and a view with `view`, placed while big.las indexed, other.las open beside it with `beside`, and the page closed as soon as that ended. */
+  /** Place `m`, and a saved view if `view`, while big.las is being indexed, with other.las open beside it if `beside`. The page closes as soon as the index is done. */
   async function closedAfterTheIndex(b: Browser, beside: boolean, view: boolean): Promise<void> {
     const p = await visit(b, { hashes: true, answer: () => 'confirm' });
     if (beside) await openLayer(p);
@@ -300,10 +298,10 @@ describe('session work kept for a scan, and the same work in the copy of that sc
   });
 
   /**
-   * Leave two copies of work on other.las in the browser: `m`, `n` and a view as
-   * stored with other.las open alone, and newer work kept for other.las. The
-   * second is the same work after `more`, from a session file of other.las and
-   * third.las that was imported with third.las open alone.
+   * Leave two copies of work on other.las in the browser. The first is `m`, `n`
+   * and a view, stored with other.las open alone. The second is newer and held
+   * for other.las: the same work after `more`, imported from a session file of
+   * other.las and third.las with third.las open alone.
    */
   async function twoCopies(b: Browser, more: (p: Visit) => void = () => {}): Promise<void> {
     const place = async (v: Visit): Promise<void> => {
@@ -401,7 +399,7 @@ describe('session work kept for a scan, and the same work in the copy of that sc
     expect(r.ids()).toEqual(left);
   });
 
-  it('an offer of more work puts back each item it names that the page lacks, one deleted while it was on screen too', async () => {
+  it('an offer of more work puts back each named item the page lacks, also one deleted while it was shown', async () => {
     const b = browser();
     await twoCopies(b, (p) => measure(p.a, 'k', [399020, 5199030, 14], {}, OTHER.id));
     const q = await pageOn(b, LOADED);
@@ -416,7 +414,7 @@ describe('session work kept for a scan, and the same work in the copy of that sc
     expect(count(q.a.toasts, WAITS)).toBe(0);
   });
 
-  it('a copy whose items are all on the page is offered for a saved view the page lacks, and adds that view alone', async () => {
+  it('a copy whose items are all on the page is offered for a missing saved view, and adds that alone', async () => {
     const b = browser();
     await twoCopies(b, (p) => {
       p.a.deps.scans.setActive(OTHER.id);
@@ -460,7 +458,7 @@ describe('session work kept for a scan, and the same work in the copy of that sc
     expect([saved(q), q.a.save(true).views.map((v) => v.name)]).toEqual([['m', 'k'], ['View 1']]);
   });
 
-  it('an item on a scan that was closed again stays held beside what a copy puts back, until that scan opens', async () => {
+  it('an item of a scan closed again stays held beside what a copy puts back, until that scan opens', async () => {
     const all = [OTHER, THIRD, FOURTH];
     const [both, one] = [await sessionOver(all, [['m', OTHER], ['x', THIRD]]), await sessionOver(all, [['m', OTHER]])];
     const b = browser();
@@ -598,7 +596,7 @@ describe('a layer is removed while a notice about saved work is on screen', () =
     return visit(b, { ...YES, statics });
   }
 
-  it('an offer for its file says that the file is to be opened, and is made again once it is', async () => {
+  it('an offer for its file says to open that file, and is made again once it is open', async () => {
     const v = await next(THIRD, OTHER);
     expect(v.notice()).toMatch(/^This file matches your unsaved work: 1 measurement on other\.las, saved /);
     v.a.removeStatic(OTHER.id);

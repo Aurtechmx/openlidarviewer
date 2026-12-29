@@ -528,9 +528,10 @@ function buildGeoKeys(opts: WriteLasOptions, geo: boolean): Array<[number, numbe
       [geo ? 2048 : 3072, opts.epsg], // Geographic/ProjectedCSType
     );
   } else if (opts.systemWithoutCode === true && !geo) {
-    // With no code PDAL and GDAL take x and y for metres under the projected
-    // model type, whatever 3076 states, and read the vertical code. Under the
-    // user-defined one they read 3076 and 4099 as they stand, and no 4096.
+    // Without a code, PDAL and GDAL read x and y as metres under the projected
+    // model type, whatever 3076 states, and they read the vertical code (4096).
+    // Under the user-defined model type they read 3076 and 4099 as written, and
+    // they do not read 4096.
     if (opts.linearUnitCode === METRE) geoKeys.push([1024, 1], [3072, USER_DEFINED]);
     else geoKeys.push([1024, USER_DEFINED]);
   }

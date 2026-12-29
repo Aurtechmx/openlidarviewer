@@ -57,7 +57,7 @@ export interface SessionSnapshotDeps {
   crs(): ResolvedCrs | null | undefined;
   /** The open stream's own resolved CRS, for a file whose summary names the stream. Absent: {@link crs}. */
   streamCrs?(): ResolvedCrs | null | undefined;
-  /** A loaded scan's own resolved CRS, active or not. Absent: none set by hand is reported as left out. */
+  /** A loaded scan's own resolved CRS, active or not. Absent: a CRS set by hand is not reported as left out. */
   layerCrs?(cloud: PointCloud): ResolvedCrs;
   layerGroups(): SessionLayerGroup[];
   /** The reference plane's settings, or undefined when it was never used. */
@@ -244,7 +244,7 @@ function sayCrsLeftOut(named: { readonly name: string }, viewer: Viewer, deps: S
   const left = viewer.clouds().flatMap((id) => viewer.getCloud(id) ?? []).filter((c) => c !== named && crsOf(c).source === 'user-override');
   if (left.length === 0) return;
   const names = [...new Set(left.map((c) => `“${c.name}”`))];
-  deps.onWithheld(`The coordinate system${left.length === 1 ? '' : 's'} set for ${inWords(names)} left out of the session: a session holds one, and it is read as that of “${named.name}”.`);
+  deps.onWithheld(`The coordinate system${left.length === 1 ? '' : 's'} set for ${inWords(names)} left out of the session: a session holds the coordinate system of one scan, “${named.name}”.`);
 }
 
 /** Said when Save session leaves out an analysis history above the reader's 4 MB cap. */
@@ -269,7 +269,7 @@ export function serializeActiveSession(
 
   // v3 fields capture the full working state; optional fields are emitted only when meaningful.
   const streamingCloud = viewer.streamingCloud;
-  /** The scan an analysis is of: beside a stream it reads the loaded scans. */
+  /** The name of the scan an analysis reads: the loaded scan, also beside a stream. */
   const exportFileName = cloud?.name ?? streamingCloud?.name ?? null;
 
   let scanSummary: SessionScanSummary | undefined;
@@ -351,19 +351,19 @@ export function serializeActiveSession(
   const statics = view?.layers.filter((l) => !l.stream) ?? [];
   const activeId = statics.find((l) => l.viewerId === view!.activeViewerId)?.stableId;
   const openStream = openStreamScan(streamingCloud);
-  // Any reading of the streamed file, or the stream before it was opened again, is the scan the summary names: what is on it is moved to the open stream.
+  // A record of the streamed file counts as the scan the summary names, at any density and from before a reopen: what is on it is moved to the open stream.
   const ofStream = (r: SessionLayerRecord | null | undefined): boolean => !!r && !!openStream && sameFile(r, openStream);
   // The view of any other scan than the open stream or the one open layer is written with a record.
   const elsewhere = (r: SessionLayerRecord | null | undefined): boolean => !!r && !ofStream(r) && (!!streamingCloud || r.layerId !== activeId);
   const o = deps.origin();
   // The scans the camera and the clip box on screen are on. A file keeps one scan for a box with corners on two.
   const onScreen = deps.sceneScans?.();
-  // Of a closed scan drawn from the origin of the active layer, the numbers are those of that layer.
+  // A camera or a clip box on a closed scan drawn from the active layer's origin has the same coordinates on that layer.
   const apartFromActive = (was: ClosedScan | undefined): ClosedScan | null => (was && (streamingCloud || !sameOrigin(was.at, o)) ? was : null);
   const [cameraWas, clipWas] = [apartFromActive(onScreen?.closed?.camera), apartFromActive(viewState.clip && onScreen?.closed?.clip)];
   const cameraOn = cameraWas ? cameraWas.record : onScreen?.camera;
   const clipOn = clipWas ? clipWas.record : viewState.clip && onScreen?.clip?.[0];
-  // The box of a layer that is not open goes back into the file when the scene has none that can, moved with its record.
+  // When the scene has no clip box that can be written, the held box of a layer that is not open is written, moved with its record.
   const heldClip = deps.heldClip?.() ?? null;
   const keptClip = viewState.clip && !(clipWas && !clipOn) ? null : heldClip;
   const apart = saved.some((v) => elsewhere(v.scan) || !!v.clipScans?.length) || elsewhere(cameraOn) || elsewhere(clipOn) || !!keptClip;
@@ -428,9 +428,9 @@ export function serializeActiveSession(
     }
   }
   /**
-   * Record a closed scan in its own frame, so a reader does not put what is on
-   * it on an open layer. A layer that was drawn from the project origin (`at`)
-   * is recorded in the frame it shares with the open ones.
+   * Record a closed scan in its own frame, so a reader does not put its work on
+   * an open layer. A layer drawn from the project origin (`at`) is recorded in
+   * the frame it shares with the open ones.
    */
   const recordClosed = (r: SessionLayerRecord, at?: readonly [number, number, number]): void => {
     if (!projectFrame || projectFrame.layers.some((l) => l.layerId === r.layerId || sameFile(l, r))) return;
@@ -465,7 +465,7 @@ export function serializeActiveSession(
     const [from, at] = [recordBase(r), recordBase(to)];
     return [from[0] - at[0], from[1] - at[1], from[2] - at[2]];
   };
-  /** The record what is on the scan `r` is written with. Null for the active layer, and when the file has no frame to hold one. */
+  /** The record for writing what is on the scan `r`. Null for the active layer, and when the file has no frame to hold a record. */
   const writtenWith = (r: SessionLayerRecord | null | undefined): SessionLayerRecord | null => (!r ? null : ofStream(r) ? openStream : elsewhere(r) && projectFrame ? recorded(r) : null);
   const unplaced: string[] = [];
   let noIdentity = false;
@@ -501,11 +501,11 @@ export function serializeActiveSession(
   const cameraRecord = writtenWith(cameraOn);
   const clipSource = clipOn ?? keptClip?.on ?? null;
   const clipRecord = keptClip && projectFrame ? recorded(keptClip.on) : writtenWith(clipSource);
-  // The numbers of a closed scan the file has no record of are those of no scan it names.
+  // When the file has no record of a closed scan, coordinates on that scan fit no scan the file names, so they are left out.
   const camera = cameraWas && !cameraRecord ? undefined : viewState.camera;
   const clipBox = keptClip ? (clipRecord ? keptClip.clip : undefined) : clipWas && !clipRecord ? undefined : viewState.clip;
   const noRecord = (name: string): string => `The clip box of “${name}” left out of the session: the file has no record of its scan to write it with.`;
-  if (clipWas && !clipOn) deps.onWithheld?.('The clip box left out of the session: it is on a scan that is not open and has no proven identity. Draw it again, then save the session again.');
+  if (clipWas && !clipOn) deps.onWithheld?.('The clip box left out of the session: it is on a scan that is not open and could not be identified. Draw it again, then save the session again.');
   else if (clipWas && !clipRecord) deps.onWithheld?.(noRecord(clipOn!.sourceName));
   if (heldClip && clipBox !== heldClip.clip) {
     deps.onWithheld?.(clipBox ? `The clip box of “${heldClip.on.sourceName}” left out of the session: a session holds one clip box, and the open scan has its own.` : noRecord(heldClip.on.sourceName));
@@ -565,9 +565,8 @@ export function serializeActiveSession(
     // serializer omits it when undefined so no-analysis sessions keep their
     // byte-shape.
     processingManifest,
-    // The RESOLVED CRS (detection + any user override) of the scan the summary
-    // names, so the choice round-trips and a re-open does not silently
-    // re-prompt or revert to the file's declared CRS (C4).
+    // The resolved CRS (detection and any user override) of the scan the
+    // summary names, so a re-open keeps the user's choice.
     crs: crs ?? undefined,
     layerGroups,
     referencePlane: deps.referencePlane?.(),
@@ -613,12 +612,11 @@ export function serializePackagedSession(modules: SessionWriterModules, deps: Se
 /**
  * The session for the recovery journal, or null when there is none to store.
  *
- * The preview of a large LAS or LAZ stands in for its scan while the index is
- * built. It states the points and the extent of a sample, so an entry named
- * after it matches no scan once the file is open. While one is up, the session
- * is that of the loaded layers alone, as it is with no preview: what is on the
- * preview is left out, and the journal stores it in a copy of its own
- * (`previewWorkOnScreen`). With the preview alone there is no session.
+ * While the preview of a large LAS or LAZ is up, this is the session of the
+ * loaded layers alone, and with the preview alone there is none. The preview
+ * states the points and extent of a sample, so an entry named after it would
+ * match no scan once the file is open. The journal stores the work on it in a
+ * copy of its own (`previewWorkOnScreen`).
  */
 export function serializeForRecovery(modules: SessionWriterModules, deps: SessionSnapshotDeps): string | null {
   const viewer = deps.getViewer();
@@ -630,7 +628,7 @@ export function serializeForRecovery(modules: SessionWriterModules, deps: Sessio
   const elsewhere = (on: readonly SessionLayerRecord[] | null | undefined): readonly SessionLayerRecord[] => (on ?? []).filter((r) => !onPreview(r));
   const view = deps.ownershipView?.();
   const { camera: cameraOn, clip: clipOn, closed } = deps.sceneScans?.() ?? {};
-  // A box with a corner on a loaded layer is that layer's too, and all of a scene has one set of numbers.
+  // A box with a corner on a loaded layer belongs to that layer too; a scene has one set of coordinates.
   const clipStays = !clipOn?.length || elsewhere(clipOn).length > 0;
   return serializeActiveSession(modules, {
     ...deps,

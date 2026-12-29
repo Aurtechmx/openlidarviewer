@@ -1,12 +1,9 @@
 /**
  * zeroRowSession.test.ts: a session of several scans that records a point list
  * with a row 0 0 0 at the origin 0 0 0, as versions 0.7.1 and 0.7.2 write it,
- * restored on the same file.
- *
- * The reader draws such a file from its other points (`zeroRowOrigin.test.ts`),
- * so the record and the open layer state two origins for one file. What these
- * tests would catch: work that is held as work of another file, or that is
- * placed off by the difference of the two origins.
+ * restored on the same file. The reader draws such a file from its other points
+ * (`zeroRowOrigin.test.ts`), so the record and the open layer state two origins
+ * for one file. The work goes back to its place on that file.
  */
 import { describe, expect, it, vi } from 'vitest';
 
@@ -134,7 +131,7 @@ describe('a session that records a point list with a row 0 0 0 at the origin 0 0
     expect(placesOf(s.a.save(true))).toEqual(PLACES);
   });
 
-  it('writes the held work with that of the open file after a declined question, so the next session has all of it', async () => {
+  it('writes the held work with that of the open file after a declined question, for the next session to read', async () => {
     const was = await page(['zero.xyz', 'plain.xyz'], true);
     work(was);
     const s = await page(['plain.xyz']);

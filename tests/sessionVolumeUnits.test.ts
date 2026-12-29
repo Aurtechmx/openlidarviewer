@@ -115,7 +115,7 @@ describe('volume unit factors in a session', () => {
     expect(m.volume!).toMatchObject({ fill: 40, cut: 10, net: 30 });
   });
 
-  it('a volume saved while the unit was unknown carries no factors and keeps its figures under a CRS chosen later', async () => {
+  it('a volume saved with an unknown unit carries no factors and keeps its figures under a later CRS', async () => {
     const json = saveUnder([volume()], { ...frame(1), crsKnown: false });
     expect(parseSession(json).measurements[0]!.volume!.horizontalUnitToMetres).toBeUndefined();
     expect((await reopen(json, US_SURVEY_FOOT)).volume!).toMatchObject({ fill: 40, cut: 10, net: 30 });

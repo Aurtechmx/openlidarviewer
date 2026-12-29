@@ -223,7 +223,7 @@ export class ProjectSnapIndex {
     return point.distance <= geometry.distance + POINT_PREFERENCE_MARGIN ? point : geometry;
   }
 
-  /** The offered layers whose id `only` holds, or every offered layer without it. */
+  /** The offered layers whose id is in `only`, or every offered layer when `only` is not given. */
   supporting(only: ReadonlySet<string> | null = null): readonly ReadyLayer[] {
     const layers = this._ready();
     return only ? layers.filter((layer) => only.has(layer.id)) : layers;

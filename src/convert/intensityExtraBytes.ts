@@ -4,7 +4,8 @@
  *
  * - `source_intensity` (double): the measured intensity, when the 16-bit
  *   store changes a value (a negative, a value above 65535, a fraction). NaN
- *   where the sample is missing.
+ *   where the sample is missing. Values of a source column that is itself
+ *   named normalised go in `intensity_normalised` in the same way.
  * - `intensity_valid` (unsigned char): 1 where the intensity is a
  *   measurement, 0 where the source marks it missing. The intensity field
  *   holds 0 for a missing sample, and this field is what tells that 0 apart
@@ -46,6 +47,7 @@ const TYPE_U8 = 1;
 const TYPE_F64 = 10;
 
 export const SOURCE_INTENSITY_FIELD = 'source_intensity';
+export const NORMALISED_INTENSITY_FIELD = 'intensity_normalised';
 
 interface Field {
   readonly name: string;
@@ -156,8 +158,8 @@ function plainDescriptors(record: Uint8Array, names: readonly string[]): Uint8Ar
 /** What {@link withIntensityExtraBytes} added, for the conversion record. */
 export interface IntensityExtraBytes {
   readonly points: GlobalPoints;
-  /** `source_intensity` was added. */
-  readonly measured: boolean;
+  /** The field added for the values the 16-bit intensity does not hold: `source_intensity` or `intensity_normalised`. */
+  readonly intensityField: string | null;
   /** Points whose intensity is missing; `intensity_valid` was added or rewritten when above 0. */
   readonly missing: number;
   /** Points whose colour is missing; `rgb_valid` was added or rewritten when above 0. */
@@ -178,8 +180,9 @@ export interface IntensityExtraBytes {
 /**
  * `g` with the intensity and colour Extra Bytes fields it needs appended (or,
  * for a validity field it already carries, written in place), or `g` itself when the intensity and RGB fields hold every value exactly.
+ * `normalised`: the kept intensity values are those of a column named normalised, not measurements.
  */
-export function withIntensityExtraBytes(g: GlobalPoints): IntensityExtraBytes {
+export function withIntensityExtraBytes(g: GlobalPoints, normalised = false): IntensityExtraBytes {
   const n = g.count;
   const mask = g.attributeInvalid;
   let missing = 0;
@@ -207,8 +210,8 @@ export function withIntensityExtraBytes(g: GlobalPoints): IntensityExtraBytes {
   const fields: Field[] = [];
   if (measured && measured.length >= n) {
     fields.push({
-      name: SOURCE_INTENSITY_FIELD,
-      description: 'intensity as measured',
+      name: normalised ? NORMALISED_INTENSITY_FIELD : SOURCE_INTENSITY_FIELD,
+      description: normalised ? 'normalised values as read' : 'intensity as measured',
       dataType: TYPE_F64,
       width: 8,
       write: (dv, at, i) => dv.setFloat64(at, mask && (mask[i] & ATTR_INTENSITY_INVALID) !== 0 ? NaN : measured[i], true),
@@ -261,7 +264,7 @@ export function withIntensityExtraBytes(g: GlobalPoints): IntensityExtraBytes {
     rewriteIf(rgbAt, g.colors, ATTR_COLOUR_INVALID, RGB_VALID_FIELD, columns?.codes?.rgb);
     rewriteIf(timeAt, g.gpsTime, ATTR_TIME_INVALID, GPS_TIME_VALID_FIELD, columns?.codes?.time);
   }
-  if (fields.length === 0 && rewrite.length === 0) return { points: g, measured: false, missing: 0, colourMissing: 0, timeMissing: 0, fromMask: [], renamed: [] };
+  if (fields.length === 0 && rewrite.length === 0) return { points: g, intensityField: null, missing: 0, colourMissing: 0, timeMissing: 0, fromMask: [], renamed: [] };
   // A field whose stored codes cannot hold a changed flag is written again as plain 0 and 1.
   for (const r of rewrite) {
     if (r.plain) continue;
@@ -291,7 +294,7 @@ export function withIntensityExtraBytes(g: GlobalPoints): IntensityExtraBytes {
     for (let i = 0; i < n; i++) put(extraBytes, i * oldWidth, i);
     return {
       points: { ...g, extraBytes, ...(extraBytesRecord ? { extraBytesRecord } : {}) },
-      measured: false,
+      intensityField: null,
       missing,
       colourMissing,
       timeMissing,
@@ -340,7 +343,7 @@ export function withIntensityExtraBytes(g: GlobalPoints): IntensityExtraBytes {
   }
   return {
     points: { ...g, extraBytes, extraBytesRecord: record },
-    measured: fields.some((f) => f.name === SOURCE_INTENSITY_FIELD),
+    intensityField: fields.find((f) => f.name === SOURCE_INTENSITY_FIELD || f.name === NORMALISED_INTENSITY_FIELD)?.name ?? null,
     missing,
     colourMissing,
     timeMissing,

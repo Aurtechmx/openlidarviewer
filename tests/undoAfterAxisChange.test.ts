@@ -3,9 +3,9 @@
  *
  * A file with no coordinate system is read with Y up. Once a projected system
  * is set by hand, Z is up and every volume and profile in the list is cut again
- * along Z. A corner move that is taken back after that, and a deleted or
- * cleared measurement that is put back, give the figures the same points give
- * when they are drawn now.
+ * along Z. After that, a corner move that is undone, and a deleted or cleared
+ * measurement that is put back, give the same figures as a new measurement on
+ * the same points.
  */
 import * as THREE from 'three/webgpu';
 import { beforeAll, describe, expect, it } from 'vitest';

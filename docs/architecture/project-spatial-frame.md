@@ -10,9 +10,9 @@ session.
 
 Each cloud picks an integer origin `floor(min)` over its own points and
 subtracts it in Float64 before narrowing to Float32 (see
-[coordinate-precision.md](../coordinate-precision.md)). On an axis where rows 0
-0 0 make the minimum exactly zero and most points lie at 16,384 or more, it is
-the floor of the lowest of those points. This is correct within one scan, since
+[coordinate-precision.md](../coordinate-precision.md)). On an axis where
+rows of `0 0 0` make the minimum exactly zero and most other points lie at
+16,384 or more, the origin is the floor of the lowest point at 16,384 or more. This is correct within one scan, since
 both endpoints of a measurement share the origin. Without a frame above the
 individual clouds, however, two georeferenced clouds with different source
 origins are each recentred about their own `floor(min)` and appear overlaid near

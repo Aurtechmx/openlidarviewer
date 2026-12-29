@@ -149,10 +149,10 @@ point count.
 
 Chunked LAZ is built through `openChunkedLazSource`; a preview sample is shown
 while the index builds, and a built index is reused across sessions (see
-Risks). An index of another format version is not reused: it is removed before
-the storage check, and the file is indexed again. While a tab has it open it
-stays until a later open of a file streamed from disk; in a browser without Web
-Locks it stays. An open waits at most five seconds for the removal. Multi-GB
+Risks). An index written in another format version is removed before the storage check,
+and the file is indexed again. An old index that a tab still has open stays
+until a later open of a file streamed from disk. A browser without Web Locks
+keeps every old index. An open waits at most five seconds for the removal. Multi-GB
 loads have not been measured in the browser. The worker message boundary, real
 OPFS and real streaming attach run only in the browser; Node coverage stops at
 the fake interfaces.

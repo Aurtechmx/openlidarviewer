@@ -135,9 +135,8 @@ import { chunkFailureText, classifyLoadError, OFFLINE_CHUNK_MESSAGE } from './st
  */
 /**
  * Why the gather read nothing when loaded scans are open but none is both shown
- * and unlocked (the gather skips hidden and locked layers, and reads a stream
- * only when it is open alone); null otherwise. The Analyse home's Terrain row
- * states it too (`AnalysisStatusInput.noShownScanReason`).
+ * and unlocked; null otherwise. The gather reads a stream only when it is open
+ * alone.
  */
 export function noShownScanReason(viewer: Pick<Viewer, 'clouds' | 'isCloudVisible' | 'isCloudLocked'>): string | null {
   const ids = viewer.clouds();

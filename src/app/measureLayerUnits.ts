@@ -74,8 +74,8 @@ export function bindMeasureUnitFrames(measure: MeasureController, src: LayerUnit
     const stream = src.streaming?.();
     const streamId = streamRecordOf(stream)?.layerId ?? '';
     // A streamed scan with no static layer open: its own work records no layer,
-    // or the record of the stream, and reads in the live frame. Work that names
-    // another scan is of one that is not open, such as the scan it replaced.
+    // or the stream's record, and reads in the live frame. Work that names
+    // another scan is of one that is not open.
     if (ids.length === 0) return stream && layerId !== streamId ? UNRESOLVED_UNIT_FRAME : null;
     // Layer ids are bound after a load resolves, so the binding is part of the key.
     const key = `${src.activeId() ?? ''}|${ids.map((id) => `${id}=${src.stableIdFor(id) ?? ''}`).join(',')}|${streamId}`;
@@ -120,7 +120,7 @@ export function bindMeasureUnitFrames(measure: MeasureController, src: LayerUnit
   measure.setUnitResolver((layerId) => {
     const f = resolve(layerId);
     // With a second scan open the frame carries where the layer is placed, read
-    // live and not memoised: a layer can be placed without the layer set changing.
+    // live: placing a layer does not change the layer set.
     if (!f || !src.projectOffset || src.clouds().length + (src.streaming?.() ? 1 : 0) < 2) return f;
     const base = layerBase(layerId, src);
     return base ? { ...f, base } : f;

@@ -182,9 +182,8 @@ jobs:
             exit 0
           fi
           echo "${OUT}"
-          # Where the repository does not let GitHub Actions open pull requests,
-          # the record stays on its branch and the warning has the link to open
-          # one by hand. Any other failure fails the run.
+          # When GitHub Actions may not open pull requests here, the warning gives
+          # the link to open one by hand. Any other failure fails the run.
           [[ "${OUT}" == *'not permitted to create or approve pull requests'* ]] || exit 1
           echo "::warning title=Mutation record without a pull request::Score ${SCORE} is on branch ${BRANCH}. Open its pull request at ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/pull/new/${BRANCH}"
 

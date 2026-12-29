@@ -2,8 +2,6 @@
  * recoveryTileset.test.ts: work on a 3D Tiles tileset and the recovery journal.
  * A tileset states no number of points, so nothing tells it from another one
  * when it opens again: its work is not kept for recovery, and the page says so.
- * Every page runs the app's own open, save, import and recovery code over one
- * browser's storage.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 

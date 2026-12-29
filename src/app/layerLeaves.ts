@@ -2,20 +2,17 @@
  * layerLeaves.ts: the work in the scene when a loaded layer is removed.
  *
  * When the last loaded layer is removed and a streamed scan or a preview stays,
- * the work on that layer leaves the scene and is held for its file
- * (`pendingSessionRestore.ts`), and so is work left in the scene by scans that
- * closed before. It is not drawn or saved as work of the scan that stays, Save
- * session writes it under its own scan, and it is placed again when its file
- * opens. The user is told what is kept. Work that names the scan that stays too
- * is not held. Work of a layer with no proven identity has no record to be held
- * under: it stays listed as work whose scan is not open. Beside another loaded
- * layer, the work of the removed one stays listed under its name.
+ * the work on that layer and on scans closed before leaves the scene and is
+ * held for its file (`pendingSessionRestore.ts`). Save session writes it under
+ * its own scan, it is placed again when its file opens, and the user is told
+ * what is kept. Work stays listed when it also names the scan that stays, when
+ * its layer has no proven identity and so no record to hold it under, or when
+ * another loaded layer is open.
  *
- * The shape being drawn and the lasso result that waits for Save are in no
- * list. A shape whose points are all on the layer is finished while the points
- * are loaded, when it has enough of them, and goes with the other work. Any
- * other shape or lasso result with points on the layer is cleared, and a
- * sentence says so.
+ * The shape being drawn and a waiting lasso result are in no list. A shape with
+ * all its points on the layer is finished while the points are loaded, when it
+ * has enough of them, and goes with the other work. Any other shape or lasso
+ * result with points on the layer is cleared, and the user is told.
  */
 import type { Viewer } from '../render/Viewer';
 import type { LassoArmingDeps } from '../ui/LassoVolumeTool';
@@ -54,9 +51,10 @@ const scansOfViews = (bookmarks: ListedViews['bookmarks']): [string, LeavingScan
   .flatMap((scan) => (scan ? [[scan.layerId, { record: scan, origin: recordBase(scan) }]] : []));
 
 /**
- * The scans whose work is held when `id`, the last loaded layer, is removed, by
- * the id their work names: the layer, which work that names no scan is on too
- * (''), and every closed scan that work in the scene names.
+ * The scans whose work is held when `id`, the last loaded layer, is removed,
+ * keyed by the id their work names. They are the layer itself, also under ''
+ * for work that names no scan, and every closed scan that work in the scene
+ * names.
  */
 function leavingScans(viewer: Scene, id: string, { identity, lastDrawn, bookmarks }: LayerLeavesDeps): Map<string, LeavingScan> {
   const { measure, annotate } = viewer;
@@ -105,7 +103,7 @@ function holdWorkOn(scene: Pick<Scene, 'measure' | 'annotate'> | null, scans: Re
 /**
  * Hold the saved views of the scans that were open, once another scan has taken
  * the place of the last one. Returns what is kept, or null. A view of a layer
- * with no proven identity has no record to be held under and stays listed.
+ * with no proven identity stays listed.
  */
 export function holdListedViews({ bookmarks, refreshViewsUI }: { readonly bookmarks: Partial<ListedViews['bookmarks']>; refreshViewsUI(): void }): string | null {
   if (!bookmarks.count?.()) return null;

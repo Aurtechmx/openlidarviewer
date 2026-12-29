@@ -265,10 +265,10 @@ export function createViewStateCoordinator(
   const scansOf = (v: StoredView): SceneScans => ({ camera: v.scan, clip: v.clipScans ?? (v.scan ? [v.scan] : null) });
 
   /**
-   * The files of a saved view that are not open, when no open scan is drawn from
-   * the ground origin its numbers are local to: here they are another place. The
-   * view of a closed layer keeps its place beside the layers of its own frame.
-   * With no scan open there are none: the view follows its scan when that opens.
+   * The files of a saved view that are not open. A file is listed only when no
+   * open scan is drawn from the ground origin the view's numbers are local to,
+   * since the view would then show another place. With no scan open there are
+   * none: the view follows its scan when that opens.
    */
   function filesToOpen(v: StoredView): string[] {
     if (!deps.layers) return [];

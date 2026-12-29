@@ -212,7 +212,8 @@ jobs:
       contents: read
     needs: verify
     # Bound a hung bucket so it fails fast instead of burning the default 360 min.
-    timeout-minutes: 20
+    # Installing GDAL from a slow package mirror can take 18 minutes.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       # The large buckets are sub-sharded so no single vitest process runs the
@@ -677,7 +678,7 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: read
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -754,7 +755,10 @@ jobs:
       # matrix already runs every shard; it is that the bucket runner spawns
       # vitest at all. On Windows `node_modules/.bin/vitest` is an sh script
       # with no PE header, so the shard used to die before a single test ran.
+      # It can run past 480 seconds, the default limit of the bucket runner.
       - name: Unit test bucket (shard 1/3)
+        env:
+          OLV_SHARD_TIMEOUT_MS: '1200000'
         run: npm run test:unit -- --shard=1/3 --reporter=dot
 
       - name: Upload Playwright report on failure

@@ -53,9 +53,8 @@ export function summaryRecordOf(session: InspectionSession): SessionLayerRecord 
 /**
  * The records of the loaded scan that was active when a file was saved beside a
  * streamed one, and of the scans drawn from one origin with it. The up frame,
- * the reference plane and the flight path of such a file are this scan's, not
- * those of the streamed scan its summary names. Empty when the file has no
- * record of it, null for any other file.
+ * the reference plane and the flight path of such a file are this scan's. Empty
+ * when the file has no record of it, null for any other file.
  */
 export function activeLoadedRecords(session: InspectionSession): readonly SessionLayerRecord[] | null {
   if (!streamedBesideLayers(session)) return null;

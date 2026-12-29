@@ -67,7 +67,7 @@ export interface ClipPanelCallbacks {
   onOutline?: (box: BoxBounds | null, active: boolean, pageOpen: boolean) => void;
   /** The scene frame's unit per axis: 'm', 'ft', '°', or '' when unknown. */
   units?: () => readonly [string, string, string];
-  /** The scan `units` and `origin` are of, while another open scan is drawn from an origin of its own; null when all share one. */
+  /** The scan that `units` and `origin` belong to, while another open scan is drawn from an origin of its own; null when all share one. */
   frameOf?: () => string | null;
   /** The scene origin in the CRS's own axes, or null when there is none to name. */
   origin?: () => { readonly value: readonly [number, number, number]; readonly labels: OriginLabels } | null;

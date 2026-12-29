@@ -5,8 +5,7 @@
  * Measurements row, on the compass, beside "Sun from", under the relief tile,
  * and on the map sheet, the contour SVG and PNG and the profile sheet. A scan
  * whose unit and code agree gets the angle PROJ 9.8.1 gives (`proj -V`,
- * PROJ_NETWORK=OFF). The scans are read from LAS bytes and resolved by the CRS
- * service.
+ * PROJ_NETWORK=OFF).
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';

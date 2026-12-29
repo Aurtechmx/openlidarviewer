@@ -194,11 +194,10 @@ export function shouldDropCandidateOnPostCommitCancel(
 }
 
 /**
- * The answer to the replace question, and the work it covered. `seen` lists
- * the measurement and annotation ids and the saved views present when the
- * question was asked, with the number of the note card that then held unsaved
- * text. It is null when the viewer could not be read (every item then counts
- * as seen).
+ * The answer to the replace question, and the work it covered. `seen` lists the
+ * work in the scene when it was asked, and the number of a note card with
+ * unsaved text. It is null when the viewer could not be read: every item then
+ * counts as seen.
  */
 export interface ReplaceDecision {
   readonly outcome: ReplaceOutcome;
@@ -275,26 +274,21 @@ export async function guardReplacedWork(
 /**
  * After the replacement committed.
  *
- * Work the question covered: a confirmed Replace clears it; otherwise (nothing
- * was asked) it is marked as belonging to the retired scan, so a saved session
- * never writes it under the new scan.
+ * A confirmed Replace clears the work the question covered. When nothing was
+ * asked it is marked as the retired scan's, so a saved session never writes it
+ * under the new scan. Work placed since the question was taken on the replaced
+ * scan: it is kept and marked the same way, and the user is told how many items
+ * that is.
  *
- * Work placed while the new scan was preparing was never in the question, so
- * the answer does not discard it. It was placed on the scene being replaced, so
- * it is not given to the new scan either: it is kept, marked as taken on the
- * replaced scan (sessions and exports of the new scan leave it out and say
- * so), and the user is told how many items that is. The card of a new note
- * filled in since then stays open, and its Save says why the note is not saved.
- * The card of an annotation that the question named closes with it, and the same
- * notice says so when it was filled in since. A view saved on the replaced scan
- * cannot be used on the new one: it is removed, asked about or not, and that
- * notice counts the ones saved since the question.
+ * Views saved on the replaced scan are removed, asked about or not. A shape
+ * being drawn and a waiting lasso result are cleared, since their points are on
+ * the replaced scene. A scan that replaced an open one also retires that
+ * scene's clip box and point filters.
  *
- * A shape being drawn and a lasso result that waits for Save have their points
- * on the replaced scene: they are cleared, and the same notice says so.
- *
- * A scan that replaced an open one also retires that scene's clip box and
- * point filters, so the new scan never draws through the old box.
+ * The card of a new note filled in since the question stays open, and its Save
+ * says why the note is not saved. The card of an annotation the question named
+ * closes with it. The message tells of such a card when it was filled in since,
+ * of views saved since, and of a cleared shape or lasso result.
  *
  * Returns whether a note placed since the question, or a note card filled in
  * since, stays.

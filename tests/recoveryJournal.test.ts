@@ -112,7 +112,7 @@ describe('entryMatchesSource', () => {
   const sample: SessionScanSummary = { ...summary, epsg: 32613, contentFingerprint: `olvsrc1-file:${'a'.repeat(64)}` };
   const whole: SessionScanSummary = { ...sample, width: 9, depth: 8, height: 4 };
   const over = (s: SessionScanSummary): RecoveryEntry => ({ ...e, key: fingerprintKey(s)!, summary: s });
-  it('matches one file read as a sample and as a whole, whatever its extents and the case of its name', () => {
+  it('matches one file read as a sample and as a whole, whatever its extents and name case', () => {
     expect(fingerprintKey(sample)).not.toBe(fingerprintKey(whole));
     expect(matchSessionToScan(sample, whole).verdict).toBe('conflict');
     expect(entryMatchesSource(over(sample), whole, matchSessionToScan)).toBe(true);
@@ -187,7 +187,7 @@ describe('two stored documents that hold the same work', () => {
     origin: [399000, 5199000, 10], projectFrame: { projectOrigin: [399000, 5199000, 10], layers: [other('l1', [0, 0, 0])] },
     measurements: [item], annotations: [note], views: [{ name: 'V', layerId: 'l1', camera: camera(10, 20, 4) }], ...over,
   });
-  /** The same work in the session of a page with third.las open too: a view, and work in the project frame, are local to that of third.las. */
+  /** The same work in the session of a page with third.las open too: the view and the work in the project frame are stated from the origin of third.las. */
   const session2 = (over: object = {}): string => JSON.stringify({
     scanSummary: { fileName: 'third.las' }, origin: [401200, 5198500, 30],
     projectFrame: { projectOrigin: [401200, 5198500, 30], layers: [{ layerId: 'x3', sourceName: 'third.las', sourceOrigin: [401200, 5198500, 30], sourceToProject: [0, 0, 0] }, other('x1', [-2200, 500, -20])] },
@@ -197,7 +197,7 @@ describe('two stored documents that hold the same work', () => {
   /** The same work in the session of a page with that file streamed beside third.las. A view of the stream names no layer. */
   const streamed = session2({ scanSummary: { fileName: 'other.las', streamOrigin: [399000, 5199000, 10] }, views: [{ name: 'V', camera: camera(10, 20, 4) }] });
 
-  it('each has all the work of the other, and no other state of it, in whatever frame it states the places', () => {
+  it('each has all the work of the other in the same state, whatever frame it states the places in', () => {
     for (const [a, b] of [[waiting(), session2()], [waiting(), streamed], [session2(), streamed]] as const) {
       expect([hasAllWorkOf(a, b), hasAllWorkOf(b, a), holdsOtherState(a, b), holdsOtherState(b, a)]).toEqual([true, true, false, false]);
     }
@@ -473,7 +473,7 @@ describe('IndexedDB store with several tabs', () => {
     await expect(store.put(entry('one-more', 60), ['k0', 'k2', 'k3', 'k4', 'last'], true)).rejects.toThrow('held-full');
   });
 
-  it('drops what a page that is going away may drop in the step that stores its entry, without reading first', async () => {
+  it('drops what a leaving page may drop in the step that stores its entry, without reading first', async () => {
     const asked: string[] = [];
     const store = await openIndexedDbStore(fakeIdb({ asked }));
     for (let i = 0; i < MAX_ENTRIES; i++) await store.put(entry(`k${i}`, i));
@@ -485,7 +485,7 @@ describe('IndexedDB store with several tabs', () => {
     expect(await keysOf(store)).toEqual(['k0', 'k2', 'k3', 'k4', 'last']);
   });
 
-  it('counts the entries that are there when a page is going away, not the keys it is asked to keep', async () => {
+  it('counts the entries that are there when a page leaves, not the keys it is asked to keep', async () => {
     const store = await openIndexedDbStore(fakeIdb());
     const keep = ['k0', 'k1', 'k2', 'k3', 'k4'];
     for (const [i, k] of keep.entries()) await store.put(entry(k, i));
@@ -500,7 +500,7 @@ describe('IndexedDB store with several tabs', () => {
     expect(await keysOf(store)).toEqual(['k1', 'k2', 'k3', 'k4', 'k5']);
   });
 
-  it('reads the entries when a page that is going away last saw every place taken: another tab can have freed one', async () => {
+  it('reads the entries when a leaving page last saw every place taken: another tab can have freed one', async () => {
     const asked: string[] = [];
     const idb = fakeIdb({ asked });
     const [page, tab] = [await openIndexedDbStore(idb), await openIndexedDbStore(idb)];

@@ -60,7 +60,7 @@ import { exportDigestLines, type ExportDigests } from '../science/exportDigestRe
 import { CLASS_ORIGIN_UNKNOWN_TEXT, CLEARED_CLASS_NOTE } from '../export/clearedClassNote';
 import { asciiFold, singleLine } from '../export/safeText';
 import type { PointCloud, SourceMetadata, DeclaredMetadataField } from '../model/PointCloud';
-import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, countAttributeInvalid, intensityNormalisationLine } from '../model/PointCloud';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, countAttributeInvalid, intensityNormalisationLine, writesDisplayIntensity } from '../model/PointCloud';
 import { spectralLosses } from '../convert/spectralLoss';
 import { sourcePositions } from '../model/pointFrames';
 import { StringLineSink, Utf8ChunkSink, type LineSink } from './textChunks';
@@ -180,8 +180,9 @@ function geographicOutput(cloud: PointCloud, resolvedIsGeographic: boolean | und
   // a declared `isGeographic: true`.
   // Longitude and latitude columns in a source with no CRS are degrees too: the
   // unit is known while the CRS is not, and more decimals lose nothing.
-  // So is a geographic code in the projected key over values that fit degrees,
-  // which leaves the flag false. A flag given with no record says all there is to say.
+  // A geographic code in the projected key over values that fit degrees also means
+  // degrees, although the flag is then false. When a flag is given with no record,
+  // the CRS record of the file is not read.
   const source = crs ?? (resolvedIsGeographic === undefined ? cloud.metadata?.crs : null);
   return (resolvedIsGeographic ?? cloud.metadata?.crs?.isGeographic === true)
     || cloud.metadata?.horizontalUnit?.unit === 'degree'
@@ -396,10 +397,10 @@ function emitXyz(sink: LineSink, cloud: PointCloud, delimiter: string, resolvedI
   // column rather than writing values from the wrong points.
   const intensity =
     cloud.intensity?.length === n ? cloud.intensity : undefined;
-  const intensityNote = intensity ? intensityNormalisationLine(cloud.metadata) : null;
   // The measured intensity, when the 16-bit store changes a value; written
   // in place of the store.
   const measured = intensity && cloud.sourceIntensity?.length === n ? cloud.sourceIntensity : undefined;
+  const intensityNote = intensity && writesDisplayIntensity(cloud.metadata, measured) ? intensityNormalisationLine(cloud.metadata, false) : null;
   const classification =
     cloud.classification?.length === n
       ? cloud.classification
@@ -432,10 +433,10 @@ function emitXyz(sink: LineSink, cloud: PointCloud, delimiter: string, resolvedI
     'y',
     'z',
     ...(colors ? ['r', 'g', 'b'] : []),
-    // An E57 intensity rescaled at load is named as normalised: it is a
-    // display mapping onto 0–65535, not the source value.
+    // An intensity rescaled at load is named as normalised: it is a display
+    // mapping onto 0–65535, not the source value.
     // The measured values, when written, are not the mapping.
-    ...(intensity ? [intensityNote && !measured ? 'intensity_normalised' : 'intensity'] : []),
+    ...(intensity ? [intensityNote ? 'intensity_normalised' : 'intensity'] : []),
     ...(classification ? ['classification'] : []),
   ];
   // A CSV carries no CRS code, so degrees are named `lon` and `lat`: the
@@ -526,9 +527,9 @@ export function toXyzBytes(cloud: PointCloud, delimiter = ' ', resolvedIsGeograp
 /**
  * Serialise to plain-text XYZ (or CSV when `delimiter` is `,`).
  * Columns: `x y z`, then — each only when the cloud carries the channel —
- * `r g b` (0–255), `intensity` (the 16-bit store, 0–65535; unit-range float
- * sources are rescaled ×65535 at load; `intensity_normalised` when it is a
- * display mapping) and `classification` (raw ASPRS code). An XYZ gets `#`
+ * `r g b` (0–255), `intensity` (the measured value where it is held, else the
+ * 16-bit store; `intensity_normalised` when that store is a display mapping, as
+ * for a 0 to 1 range scaled ×65535) and `classification` (raw ASPRS code). An XYZ gets `#`
  * comment lines (provenance, channel notes, `# columns: …`) only when there
  * is something to say, and the CRS header when the caller passes `crs`.
  * Importers, ours included, skip `#` comment lines by long-standing XYZ

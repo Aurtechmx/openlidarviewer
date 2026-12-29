@@ -1,13 +1,11 @@
 /**
- * The coordinate system service with a large streamed file open beside the
- * loaded scans.
+ * The coordinate system service with a large streamed file beside loaded scans.
  *
  * The service describes the active loaded scan while one is open, and the
- * stream only when it is the whole scene. A stream that opens, closes, is
- * replaced or gets another system beside a loaded scan leaves the current
- * system, the dataset key and the revision as they are, and tells the
- * subscribers once, so that what is shown about the stream is read again.
- * Everything set on the Coordinate system card goes to the scan it describes.
+ * stream only when it is the whole scene. A change of the stream beside a
+ * loaded scan leaves the current system, the dataset key and the revision as
+ * they are, and tells the subscribers once, so they read the stream again.
+ * The Coordinate system card sets the system of the scan it describes.
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/ui/ResultFocus', () => ({ openResultFocus: () => {} }));

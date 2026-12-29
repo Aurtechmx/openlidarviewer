@@ -206,6 +206,8 @@ export interface IntensityNormalisation {
   /** True when at least one scan's values were rescaled (not only rounded and clamped). */
   readonly rescaled: boolean;
   readonly scans: readonly IntensityScanMapping[];
+  /** Of a streamed LAS: its Extra Bytes field source_intensity holds the measured values. */
+  readonly inSourceField?: true;
 }
 
 /** Scans listed by name in {@link intensityNormalisationLine} before the rest are counted. */
@@ -219,25 +221,52 @@ function describeMapping(m: IntensityScanMapping): string {
 }
 
 /**
- * One line stating that the intensity channel was normalised, for export
- * headers and provenance. Null when nothing was rescaled, so a raw-intensity
- * export stays as it was.
+ * Whether `values`, the numbers kept beside the 16-bit store, are measured
+ * intensity. The numbers of a source column that is itself named normalised
+ * (no scans listed) are not.
  */
-export function intensityNormalisationLine(meta: CloudMetadata | undefined): string | null {
+export function holdsMeasuredIntensity(meta: CloudMetadata | undefined, values: ArrayLike<number> | undefined): boolean {
   const n = meta?.intensityNormalisation;
-  if (!n || !n.rescaled) return null;
+  return values !== undefined && !(n?.rescaled === true && n.scans.length === 0);
+}
+
+/**
+ * Whether an intensity column holds a display mapping: the 16-bit store was
+ * normalised, scaled or shifted, and `values`, what the column writes in its
+ * place, are not measured. A store that is only rounded or clamped is not one.
+ */
+export function writesDisplayIntensity(meta: CloudMetadata | undefined, values?: ArrayLike<number>): boolean {
+  const f = meta?.spectral?.intensity;
+  const mapped = meta?.intensityNormalisation?.rescaled === true || (f !== undefined && (f.scale !== 1 || !!f.offset));
+  return mapped && !holdsMeasuredIntensity(meta, values);
+}
+
+/**
+ * One line stating how the intensity channel was mapped for display, for
+ * export headers and provenance. Null when the store is not a display mapping
+ * (see {@link writesDisplayIntensity}), so a raw-intensity export stays as it
+ * was. `kept`: the points hold their measured values too, which ASC, CSV and
+ * LAS 1.4 write.
+ */
+export function intensityNormalisationLine(meta: CloudMetadata | undefined, kept = meta?.spectral?.intensity !== undefined): string | null {
+  if (!writesDisplayIntensity(meta)) return null;
+  const measured = kept ? 'measured values retained where the output format holds them'
+    : meta?.intensityNormalisation?.inSourceField || meta?.spectral?.extraBytesFields?.includes('source_intensity') ? 'measured values are in the Extra Bytes field source_intensity of the source LAS'
+      : 'source values not retained';
+  const n = meta?.intensityNormalisation;
+  if (!n?.rescaled) {
+    const f = meta!.spectral!.intensity!;
+    const steps = [f.offset ? `shifted by +${f.offset}` : '', f.scale !== 1 ? `scaled ×${f.scale}` : ''].filter(Boolean).join(', then ');
+    return `intensity: ${steps} for display, not the measured values; ${measured}`;
+  }
   const listed = n.scans.slice(0, NORMALISATION_SCANS_LISTED).map(describeMapping);
   const more = n.scans.length - listed.length;
-  // Measured values kept at load are written by ASC, CSV and LAS 1.4.
-  const kept = meta?.spectral?.intensity !== undefined;
-  // No scans: a reopened point list named the column normalised but not its mapping.
-  const mapping = listed.length > 0
-    ? `${listed.join('; ')}${more > 0 ? `; ${more} more scan(s)` : ''}`
-    : 'per-scan mapping not stated in the source file';
+  // No scans: a reopened file states that its intensity is a display mapping, and not which one.
+  if (listed.length === 0) return `intensity: normalised, scaled or shifted for display, not calibrated reflectance; ${measured} (mapping not read from the source file)`;
+  const mapping = `${listed.join('; ')}${more > 0 ? `; ${more} more scan(s)` : ''}`;
   return (
     'intensity: normalised to 0–65535 per scan for display, not calibrated reflectance; ' +
-    `${kept ? 'measured values retained where the output format holds them' : 'source values not retained'} ` +
-    `(${mapping})`
+    `${measured} (${mapping})`
   );
 }
 

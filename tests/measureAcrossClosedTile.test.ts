@@ -1,12 +1,9 @@
 /**
  * measureAcrossClosedTile.test.ts: a measurement of each kind with points on two
  * tiles that are proven to share one frame, after one of the tiles is removed.
- * It says that a scan it was picked on is not open, states no figure, and has
- * its figure again when the tile opens. It does not say that the scans have no
- * common frame, which is what two open scans that share none read.
- *
- * The scans, the coordinate systems, the unit frames and the Measure tool are
- * the app's own.
+ * It states no figure and says that a scan it was picked on is not open. It does
+ * not say that the scans have no common frame, which is what two open scans
+ * that share none read. The figure is back when the tile opens again.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CROSS_FRAME_MEASUREMENT, PICKED_SCAN_NOT_OPEN, type MeasurementKind } from '../src/render/measure/types';
@@ -71,7 +68,7 @@ describe('two tiles of one frame, one of them removed', () => {
 });
 
 describe('two scans that share no frame, one of them removed', () => {
-  it('a distance across a scan with a system and one without names the systems first, then the scan that is not open', () => {
+  it('a distance across a scan with a system and one without names the systems first, then the closed scan', () => {
     const s = scanScene();
     const a = s.open(tile('a.las', 0, UTM)), b = s.open(tile('b.las', 1));
     s.tool('distance');

@@ -72,7 +72,7 @@ describe('a view saved on a streamed scan', () => {
     expect(a.save().views).toEqual([]);
   });
 
-  it('stays when its scan is replaced beside a loaded layer, and is held once the new scan is alone, whose session leaves it out and says why', async () => {
+  it('stays when its scan is replaced beside a layer; with the new scan alone it is held, and a save leaves it out and says why', async () => {
     const a = await app({ statics: [{ id: 'roof', name: 'roof.las', origin: AT }] });
     await a.open(() => {});
     saveViewAt(a, [10, 10, 1]);

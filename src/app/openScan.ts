@@ -630,9 +630,9 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
 
 /**
  * A clip box set on a preview is held for the file. A filter window set on a
- * preview that was the whole scene goes with it, so the next scan is not drawn
- * through it. A sample of the same file in the preview's place keeps both.
- * Returns what to tell the user, or null.
+ * preview that was the whole scene goes, so the next scan is not drawn through
+ * it. A sample of the same file keeps both. Returns what to tell the user, or
+ * null.
  */
 function clipOfEndedPreview(deps: OpenScanDeps): string | null {
   const viewer = deps.getViewer();
@@ -727,7 +727,7 @@ export interface AttachedCloudSource {
   readonly preview?: PreviewCloudHandle | null;
   /** The source's content fingerprint, stamped on the cloud before its CRS resolves. */
   readonly sourceDigest?: Promise<string | null>;
-  /** The answer to the replace question, and the work it covers, when the open already asked it, so it is not asked twice. */
+  /** The answer to the replace question and the work it covers, when the open already asked it. */
   readonly replaced?: ReplaceDecision | null;
   /** Work placed on the preview this cloud replaces, held until it is placed on the cloud. */
   readonly previewWork?: HeldPreviewWork | null;
@@ -829,9 +829,9 @@ export async function attachStaticCloud(
     // for the static clouds that remain.
     deps.closeStreaming();
     // A stream that was the whole scene is replaced, and its clip box and
-    // filters go with it; static layers beside it keep theirs. Work on it names
-    // no scan, and so does the work an Undo brings back: it is not the work of
-    // the scan that opens.
+    // filters go with it; static layers beside it keep theirs. Work on it, and
+    // work an Undo brings back, names no scan and is not work of the scan that
+    // opens.
     const scene = { bookmarks: deps.bookmarks, refreshViewsUI: () => deps.inspector.setViews(deps.bookmarks.names()), retireSceneState: deps.retireSceneState, dropLasso: deps.getStreamingDeps().dropLasso };
     if (replaced?.beside) {
       later = settleStreamBeside(viewer, replaced, prior.map((cloudId) => deps.layerIdentity.stableIdFor(cloudId)), scene);

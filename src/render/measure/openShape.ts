@@ -11,7 +11,7 @@ import type { Vec3 } from '../navMath';
 import { nameScans, type PointScans } from './pointScans';
 import { isFull, type Measurement } from './types';
 
-/** `pointScans` runs with `points`. */
+/** `pointScans[i]` holds the scans of `points[i]`. */
 export interface OpenShape extends Measurement {
   pointScans?: PointScans[];
 }
@@ -21,7 +21,7 @@ const NOT_KNOWN: PointScans = { ids: [], named: false };
 /** The scans of each point of `m`. */
 export const scansByPoint = (m: OpenShape): PointScans[] => m.points.map((_, i) => m.pointScans?.[i] ?? NOT_KNOWN);
 
-/** Give the points of `m` their scans, and name those. */
+/** Record the scans of each point of `m`, and update the scans `m` names. */
 export function setPointScans(m: OpenShape, scans: PointScans[]): void {
   m.pointScans = scans;
   nameScans(m, scans);
@@ -42,7 +42,7 @@ export function takeShapePoint(m: OpenShape): void {
 
 /**
  * Every point picked while one scan was open is on the scan `layerId`. A point
- * with no known scan is on it too, unless the shape is the work of another one.
+ * with no known scan is put on it too when that scan owns the shape.
  */
 export function claimShapePoints(m: OpenShape, layerId: string): void {
   const on = { ids: [layerId], named: true };

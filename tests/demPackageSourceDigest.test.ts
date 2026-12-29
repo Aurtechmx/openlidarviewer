@@ -174,6 +174,18 @@ describe('a terrain result copied in another contour style', () => {
   });
 });
 
+describe('the CRS origin of a terrain export', () => {
+  it('is that of the scan at the press, when another scan becomes active while the file is hashed', async () => {
+    let crs: { epsg: number; source: string } = { epsg: 32612, source: 'las-geokeys' };
+    const making = terrainExportDigests({ ...host, getMapContext: () => ({ crs: crs as never }) }, runOver([west]));
+    crs = { epsg: 3566, source: 'user-override' };
+    const digests = await making;
+    expect(digests.sourceSha256).toBe(WEST_SHA);
+    expect(JSON.stringify(digests.crsOrigin)).toContain('32612');
+    expect(JSON.stringify(digests.crsOrigin)).not.toContain('3566');
+  });
+});
+
 describe('DEM (ZIP) source digest', () => {
   it('names the SHA-256 and credit of the one scan the run read when another scan is active', async () => {
     const held = runOver([west]);

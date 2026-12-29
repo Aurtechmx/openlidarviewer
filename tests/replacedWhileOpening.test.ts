@@ -1,12 +1,9 @@
 /**
  * A large LAS or LAZ opened over a streamed scan asks about the work on that
- * scan at the start, and replaces the scan minutes later. What these tests
- * would catch:
- *
- *  - Work placed on the open scan after the answer, deleted with no message
- *    when the file opens as a sample because its index cannot be stored.
- *  - A view or a measurement made on the preview of the file, treated as work
- *    of a scan that was closed while the file was opening.
+ * scan at the start, and replaces the scan minutes later. When the file opens
+ * as a sample because its index cannot be stored, work placed on the open scan
+ * after the answer stays, and a message says so. A view or a measurement made
+ * on the preview is work of the new file.
  */
 import { describe, expect, it, vi } from 'vitest';
 

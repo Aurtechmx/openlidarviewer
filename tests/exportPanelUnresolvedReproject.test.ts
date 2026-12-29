@@ -88,8 +88,8 @@ describe('Export panel: a source EPSG typed over the code of the scan', () => {
     await pressExport(root);
     // Easting 500000 is 123 W in zone 10 and 117 W in zone 11.
     expect(firstX(), exportStatus(root).textContent).toBeCloseTo(-117, 6);
-    expect(exportStatus(root).textContent).toContain("reprojected EPSG:32611 \u2192 EPSG:4326 (source code typed in place of the scan's EPSG:32610)");
-    expect(root.findByClass('olv-export-notes').map((e) => e.textContent).join(' ')).toContain("The source code typed for this export, EPSG:32611, takes the place of EPSG:32610, the code of this scan.");
+    expect(exportStatus(root).textContent).toContain("reprojected EPSG:32611 \u2192 EPSG:4326 (source EPSG code typed in place of the scan's EPSG:32610)");
+    expect(root.findByClass('olv-export-notes').map((e) => e.textContent).join(' ')).toContain("The source EPSG code typed for this export, EPSG:32611, replaces EPSG:32610, the code of this scan.");
   });
 
   it('is named as the source while it is typed', async () => {
@@ -214,7 +214,7 @@ describe('Export panel: a source EPSG typed over the code of the scan', () => {
     expect(notes()).toBe('');
   });
 
-  it('keeps its field when the CRS of the same scan is set again, and draws a new one for another CRS', async () => {
+  it('keeps its field when the same CRS is set again, and draws a new one for another CRS', async () => {
     let epsg = 32610;
     const { ExportPanel } = await import('../src/ui/ExportPanel');
     const cloud = classifiedCloud([2]);

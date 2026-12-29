@@ -102,9 +102,9 @@ const CHECK_SAMPLE = 4096;
 
 /**
  * The points that a check of the coordinates reads: every one of a small scan,
- * else one from each of at most 4,096 equal buckets. An organised scan repeats
- * its rows in every column, and at an even step such a check can read the same
- * row each time.
+ * else one from each of at most 4,096 equal buckets, at a seeded random place in
+ * the bucket. An organised scan repeats its rows in every column, so an even step
+ * could read the same row each time.
  */
 export function checkSampleIndices(count: number): number[] {
   return stratifiedSampleIndices(count, Math.ceil(count / CHECK_SAMPLE));

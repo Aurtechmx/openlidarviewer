@@ -9,7 +9,8 @@ import { describe, expect, it } from 'vitest';
 import { loadE57 } from '../src/io/loadE57';
 import { loadLas } from '../src/io/loadLas';
 import { parseE57 } from '../src/io/e57/parseE57';
-import { e57FieldIsConsumedForScan } from '../src/io/e57/preflight';
+import { e57BytesPerRecord } from '../src/io/loadPlan';
+import { preflightE57, e57FieldIsConsumedForScan } from '../src/io/e57/preflight';
 import { convertCloud } from '../src/convert/convertCloud';
 import { SPECTRAL_LOSS_OPT_IN, spectralLosses } from '../src/convert/spectralLoss';
 import { exportClassFacts } from '../src/ui/ExportPanel';
@@ -265,6 +266,21 @@ describe('E57 point time without an acquisitionStart', () => {
       expect(reduced.report.ok, format).toBe(true);
       expect(text(reduced.file!.bytes), format).toContain('time_offset_s');
     }
+  });
+
+  it('reserves the mixed time buffers used by the decoded cloud and its merge scratch', async () => {
+    const bytes = buildE57({ scans: [
+      scan('a', { stamps: STAMPS, start: START_A }),
+      scan('b', { stamps: [0.25, 3], x0: 100 }),
+    ] });
+    const pre = preflightE57(bytes);
+    const pc = await loadE57(bytes, 'mixed.e57');
+    const retained = pc.gpsTime!.byteLength + pc.attributeInvalid!.byteLength + pc.pointSourceId!.byteLength + pc.extraBytes!.byteLength;
+    expect(retained).toBe(19 * pre.recordCount);
+    const mergeScratch = Float64Array.BYTES_PER_ELEMENT;
+    expect(e57BytesPerRecord(pre.decodeBytesPerRecord, pre.attributes)).toBe(
+      pre.decodeBytesPerRecord + 36 + retained / pre.recordCount + mergeScratch,
+    );
   });
 
   it('two stations, one without a start: offsets for both, GPS time only where a start is declared', async () => {

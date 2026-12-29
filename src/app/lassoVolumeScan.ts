@@ -1,15 +1,14 @@
 /**
  * lassoVolumeScan.ts
  *
- * The scan a lasso volume belongs to while other scans are open: whose
- * coordinate system converts it and decides whether a volume may be claimed,
- * what the result says when a shown scan is left out, and what a result
- * waiting for Save keeps of the scans its points came from.
+ * The scan a lasso volume belongs to while several are open: the coordinate
+ * system that converts it and allows or refuses a volume, what the result says
+ * of a shown scan that is left out, and what a result waiting for Save keeps of
+ * its scans.
  *
  * `Viewer.lassoReads` says which scans are read. The live coordinate system
- * describes the active loaded scan, or a stream that is open alone. A scan it
- * does not describe is resolved on its own, as the frame of a measurement on it
- * is (`measureLayerUnits.ts`).
+ * describes the active loaded scan, or a stream open alone. Any other scan is
+ * resolved on its own, as in `measureLayerUnits.ts`.
  */
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import type { CrsService } from '../geo/CrsService';
@@ -23,7 +22,6 @@ import { makeStreamingCrsResolver } from './exportCrsResolver';
 import { scanCrsOf } from './measurementExportFrame';
 import { drawnFrom } from './sceneFollow';
 
-/** The open scans and their coordinate systems. */
 export interface LassoScans {
   readonly viewer: Pick<Viewer, 'clouds' | 'getCloud' | 'layerProjectOffset' | 'lassoReads' | 'streamingCloud'>;
   readonly crs: Pick<CrsService, 'current' | 'validation' | 'resolveFor'>;
@@ -41,11 +39,11 @@ interface OpenScan {
 /** A scan of a result, as it was when the shape was measured. */
 interface MeasuredScan {
   readonly layer: PointCloud | StreamingSource;
-  /** Its stable id, which a reload at another density keeps, or the name of the stream, which its preview has too. */
+  /** Its stable id, which a reload at another density keeps, or the stream's name, which its preview shares. */
   readonly id: string | null;
   /** The origin its points are drawn from. */
   readonly base: readonly [number, number, number];
-  /** What its coordinate system converts by and is told apart by. */
+  /** A key for its coordinate system: its kind, unit factors and compatibility frame. */
   readonly crsKey: string;
 }
 
@@ -132,11 +130,11 @@ export function lassoFrame(s: LassoScans): LassoFrame {
 }
 
 /**
- * Where a waiting result may be saved: on `layer`, the open scan it is
- * recorded on, or nowhere when `refusal` says why. The saved figure is placed
- * and converted by its scans, so one that was closed, moved or given another
- * coordinate system since the shape was measured refuses it. A result measured
- * and saved with no other scan open follows the coordinate system of its scan.
+ * Where a waiting result may be saved: on `layer`, the open scan it is recorded
+ * on, or nowhere, with the reason in `refusal`. Saving is refused when one of
+ * its scans was closed, moved or given another coordinate system after the
+ * shape was measured. A result measured and saved with no other scan open
+ * follows the coordinate system of its scan.
  */
 export function lassoSaveTarget(s: LassoScans, held: LassoSource): { readonly layer: PointCloud | StreamingSource | undefined; readonly refusal?: string } {
   const open = openScans(s);

@@ -1,15 +1,9 @@
 /**
  * heavyLasAsLoaded.test.ts: a LAS or LAZ streamed from its index on disk
- * states for every point what the same file states when it is loaded whole.
- * What these tests would catch:
- *
- *  - A GPS time of 0 on the points of a file that has no GPS time.
- *  - An intensity, colour or GPS time the file marks as not measured, stated as
- *    a measured one, or a measured one stated as missing because a field only
- *    has the name of a validity flag.
- *  - A dark part of a 16-bit file drawn in the colours of an 8-bit one.
- *  - A header whose bounds do not hold the points, a file that is cut short, or
- *    a coarse source coordinate step, with nothing said.
+ * states for every point what the same file states when it is loaded whole: its
+ * GPS time, the values the file marks as not measured, and its colour depth.
+ * The Scan Report names header bounds that do not hold the points, a file that
+ * is cut short and a coarse source coordinate step.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openLocalHeavyLas } from '../src/app/openLocalHeavyLas';
@@ -149,7 +143,7 @@ describe('values a file marks as not measured', () => {
     expect(stated).toEqual((await loadedWhole(buffer, kind)).stated);
   });
 
-  it.each(['intensity', 'rgb', 'time'] as const)('the last record holds a 7 in the %s field: it is no flag, in any part of the file', async (field) => {
+  it.each(['intensity', 'rgb', 'time'] as const)('a 7 in the last record means the %s field is no validity flag, anywhere in the file', async (field) => {
     const buffer = bufferOf(writeLas14(partly(N)));
     new Uint8Array(buffer)[flagAt(buffer)(N - 1, field)] = 7;
     const stated = await fromIndex(buffer, 'las', 250);
@@ -252,7 +246,7 @@ describe('what the Scan Report of a file streamed from disk says of the file', (
     expect(await warningsOf(buffer, kind)).toEqual([LOAD_WARNING]);
   });
 
-  it.each(['right', 'wrong'] as const)('a LAS that is cut short, with %s bounds, is named with the points read and declared, as for the loaded file', async (bounds) => {
+  it.each(['right', 'wrong'] as const)('a LAS cut short, with %s bounds, is named with the points read and declared, as for the loaded file', async (bounds) => {
     const las = writeLas(grid(60_000));
     const cut = (bounds === 'wrong' ? wrongBounds(las) : las).slice(0, las.length - 10_000 * parseLasHeader(bufferOf(las)).pointDataRecordLength);
     const said = [...(bounds === 'wrong' ? [LOAD_WARNING] : []), 'Truncated: 50,000 of 60,000 points read'];

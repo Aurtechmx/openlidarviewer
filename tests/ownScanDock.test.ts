@@ -76,7 +76,7 @@ describe('a profile beside a scan in another coordinate system', () => {
     expect(await dock(profiled(true))).toBe(alone);
   });
 
-  /** Heights above the first: beside survey.las they are not on the datum of the scene, which only one scan has. */
+  /** Heights relative to the first one. The scene has a datum only while one scan is open, so beside survey.las the heights are not on it. */
   const rises = (heights: ArrayLike<number>): number[] => Array.from(heights, (h) => Math.round((h - heights[0]!) * 1e6) / 1e6);
 
   it('compares the ground of its own scan', async () => {

@@ -1127,7 +1127,7 @@ export class ExportPanel {
       this._renderCrsPills();
       this._renderCrsExtra();
     } else if (this._crsMode === 'reproject' && (this._crsExtraOf.scan !== this._typedCodeScan() || this._crsExtraOf.known !== this._knownSourceCrs())) {
-      // The source line and field are about the scan and its CRS. With neither changed the fields stay, and so does the one being typed in.
+      // Drawn again only when the scan or its CRS has changed, so a field being typed in is kept.
       this._renderCrsExtra();
     }
     this._renderCrsStep();
@@ -1475,7 +1475,7 @@ export class ExportPanel {
     // An active clip limits what either export writes: the loaded points it
     // keeps, or (at full resolution) about its share of the source's points.
     const clip = clipScope();
-    // A CRS that is neither projected nor geographic has no name in `info`, one with no name has a placeholder there, and LAS 1.2 holds an EPSG code only.
+    // In `info`, a CRS that is neither projected nor geographic has no name, and a CRS without a name has a placeholder. LAS 1.2 holds an EPSG code only.
     const own = this._crsMode === 'keep' ? this._source().own : null;
     const uncoded = own !== null && own.epsg == null;
     const system = uncoded ? uncodedSystem(own) : null;

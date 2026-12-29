@@ -89,9 +89,8 @@ export function buildResultModel(s: MeasurementSummary, scene: MeasureSceneConte
 /**
  * The row as the Measurements panel prints it: the headline and, for a volume,
  * the base-level clause and any equal-area base under it. A volume with no cut
- * and fill and a profile with no chart say why when the scans they were drawn
- * on are the reason. The copied text and the PDF report's measurement rows take
- * this, so all three say the same thing.
+ * and fill and a profile with no chart say why when their scans are the reason.
+ * The copied text and the PDF report's measurement rows use this text too.
  */
 export function measurementRowText(s: Pick<MeasurementSummary, 'value' | 'unread' | 'volumeBaseLevel' | 'volumeEqualAreaBase'>): string {
   return [s.value, s.unread, s.volumeBaseLevel, s.volumeEqualAreaBase].filter(Boolean).join(' · ');

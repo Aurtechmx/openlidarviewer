@@ -327,7 +327,7 @@ describe('opening a review package', () => {
       clouds.set('c1', cloud);
     };
 
-    it('is not said to be open when no scan of it is on screen, with or without a recorded SHA-256', async () => {
+    it('is not said to be open when it is not on screen, with or without a recorded SHA-256', async () => {
       // The app's loader shows its own errors and returns, for a refused file and for a cancelled load alike.
       const refused = async (): Promise<void> => undefined;
       const throws = async (): Promise<void> => { throw new Error('out of memory'); };
@@ -920,7 +920,7 @@ describe('making a review package', () => {
     expect(input.comparison).toBeUndefined();
   });
 
-  it('does not say that the recipient has a copy of a scan held only in memory, when it has no SHA-256', async () => {
+  it('does not say that the recipient has a scan held only in memory, when it has no SHA-256', async () => {
     const json = await sessionJson();
     const viewer = { ...makerViewer(), streamingCloud: null };
     const file = new File([scanBytes], 'pier.laz');

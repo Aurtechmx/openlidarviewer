@@ -244,7 +244,7 @@ describe.each(['localStorage', 'IndexedDB'] as const)('work is held for a file t
     expect(v.told).toEqual([]);
   });
 
-  it('an entry stored while another layer was active keeps its place while it has the only copy of an item', async () => {
+  it('an entry stored while another layer was active keeps its place while it alone has an item', async () => {
     const b = browser(store);
     waiting(b, 3);
     const v = await visit(b, { ...YES, statics: [THIRD, OTHER] });
@@ -283,7 +283,7 @@ describe.each(['localStorage', 'IndexedDB'] as const)('work is held for a file t
   });
 });
 
-it('as the page is hidden, the session of the open layer is sent without a read first, also when an entry with other work has to give its place up', async () => {
+it('as the page is hidden, the open layer session is sent without a read first, even if another entry gives way', async () => {
   const b = browser('IndexedDB');
   waiting(b, 4);
   const v = await visit(b, { ...YES, statics: [THIRD, OTHER] });

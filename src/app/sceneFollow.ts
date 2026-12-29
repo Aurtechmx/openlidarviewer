@@ -18,13 +18,12 @@
  * scans they move when all of those move alike; else they stay, and a message
  * says so for the clip box.
  *
- * A clip box whose scan left while a scan of another frame stays would cut that
- * one at a wrong place, so {@link SceneFollow.release} takes it out of the scene
- * and holds it. It is put back when its file opens again. So is one on the
- * preview of a large file that ends with nothing else open. A box set while no
- * scan is open, or by a view of a session that waits for its scan, leaves the
- * scene with that session; any other box on an open scan stays then
- * ({@link SceneFollow.keep}).
+ * A clip box whose scan left would cut a scan of another frame at a wrong
+ * place, so {@link SceneFollow.release} takes it out of the scene and holds it.
+ * It is put back when its file opens again. So is one on the preview of a large
+ * file that ends with nothing else open. A box set with no scan open, or by a
+ * view of a session that waits for its scan, leaves with that session; any
+ * other box on an open scan stays then ({@link SceneFollow.keep}).
  */
 import type { Viewer } from '../render/Viewer';
 import type { BoxBounds } from '../render/measure/geometry';
@@ -74,8 +73,8 @@ export interface SceneFollowDeps {
   readonly activeId: () => string | null;
   /**
    * The clip box as its panel holds it, which keeps the bounds while the clip is
-   * off. `placed` counts the boxes set anew; a resize is none. `turnedOff` is a
-   * box the user set, while the clip is off. `release` forgets the box and fits
+   * off. `placed` counts the boxes that were set; a resize does not count.
+   * `turnedOff` is the box the user set, given only while the clip is off. `release` forgets the box and fits
    * a new one, and `setState` shows one that is in the viewer.
    */
   readonly clipPanel?: {
@@ -112,13 +111,13 @@ export interface SceneFollow {
   /**
    * Take a clip box the user set out of the scene when no scan it is on is open,
    * and hold it for its file. Returns what to tell the user, or null when the
-   * box stays or there is none. With no scan open, one of a session that waits is not held.
+   * box stays or there is none. With no scan open, the box of a waiting session is not held.
    */
   release(viewer: Viewer): string | null;
   /**
    * Called before the work of a waiting session is cleared from the scene.
-   * Returns what puts the clip box back after that, or null when there is none
-   * on an open scan or it is of that session.
+   * Returns what puts the clip box back after that, or null when it is of that
+   * session or on no open scan.
    */
   keep(viewer: Viewer): (() => void) | null;
   /** Every scan is closed: the camera and the clip box are on none. */
@@ -160,7 +159,7 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
   let current: Scan | null = null;
   /** The camera was put on the scan it is on, so moving it by hand leaves it there. */
   let held = false;
-  /** The scan of the camera was given with it, and not taken to be the current one. */
+  /** The scan of the camera was given when the camera was set; it was not assumed to be the current scan. */
   let aimed = false;
   /** `Viewer.cameraPlaced` when last read. */
   let placed = 0;
@@ -286,7 +285,7 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
         ...('camera' in on ? { camera: given(on.camera ? [on.camera] : []) } : {}),
         ...('clip' in on ? { clip: given(on.clip ?? []) } : {}),
       });
-      // A view that names no scan is of the session that waits: the views of an open scan name it.
+      // A view that names no scan belongs to the waiting session: a view of an open scan names that scan.
       if ('clip' in on && !on.clip?.length && pendingSessionWaits()) onNone = ownBox(viewer) !== null;
     },
     place(viewer, set, layerIds) {
@@ -351,7 +350,7 @@ export function createSceneFollow(deps: SceneFollowDeps): SceneFollow {
   };
 }
 
-/** Said when the clip box of `name` was taken out of the scene and is held for that file, in the place of one held for `before`. */
+/** Said when the clip box of `name` was taken out of the scene and is held for that file, replacing one held for `before`. */
 const keptBox = (name: string, before?: string): string =>
   `The clip box on “${name}” is kept${!before ? '' : before === name ? ' in place of an earlier one' : ` in place of the one on “${before}”`}. It comes back when the file opens again, unless another box is set.`;
 /** Said when it was on a scan with no proven identity, so no record can hold it. */

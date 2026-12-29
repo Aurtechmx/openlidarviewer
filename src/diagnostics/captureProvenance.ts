@@ -79,10 +79,10 @@ export interface CaptureProvenanceScan {
 }
 
 /**
- * The shared capture-type verdict for the active scan. The calls that take a
- * `layerId` answer for the scan shown without it. With it they answer for that
- * scan (`null`: the stream), and for a loaded scan with no entry beside a
- * stream they answer nothing.
+ * The shared capture-type verdict for the active scan. A method called without
+ * a `layerId` answers for the scan shown. Called with one, it answers for that
+ * scan (`null`: the stream). While a stream is shown, it answers nothing for a
+ * loaded scan that has no entry.
  */
 export interface CaptureProvenanceStore {
   /**

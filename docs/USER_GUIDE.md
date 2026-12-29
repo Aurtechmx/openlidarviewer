@@ -183,7 +183,7 @@ A profile's headline gives the 3D length, the height change and the grade betwee
 
 ### The trust badge
 
-A measurement on a fully loaded scan carries a red, yellow or green dot. It grades whether the endpoints landed on real returns and how dense the data around them is. With several scans open, it counts the points of the measurement's own scan and of the scans in one frame with it. A streaming COPC or EPT scan has no resident points to grade against, so its measurements carry no dot. A measurement whose scan is not open carries none either, and one graded while its scan is hidden gets its dot when the scan is shown.
+A measurement on a fully loaded scan carries a red, yellow or green dot. It grades whether the endpoints landed on real returns and how dense the data around them is. With several scans open, it counts the points of the measurement's own scan and of the scans in one frame with it. A streaming COPC or EPT scan has no resident points to grade against, so its measurements carry no dot. A measurement whose scan is not open carries none either.
 
 | Dot | Means |
 |---|---|
@@ -364,7 +364,7 @@ Copy view link copies a link to the current view: camera, colour mode, point siz
 
 ### Recovery
 
-While recovery is on, your work is kept across a page reload, except work on 3D Tiles: a message says so, and Save session keeps it. The recovery notice names the scans it needs and offers Restore previous work once they are open. It does not bring back class changes or a flight path. Work is saved about a second after you pause and at least every 5 seconds while you work, so the last few seconds before a crash or reload may be missing. Saving goes on while another file is read or indexed. Work placed on the preview of a large LAS or LAZ is saved too, and is offered when that file is open again after a reload. If the browser cannot keep the work, a message says why and offers Save session.
+While recovery is on, your work is kept across a page reload, except work on 3D Tiles, which Save session keeps. The recovery notice names the scans it needs and offers Restore previous work once they are open. It does not bring back class changes or a flight path. Work is saved about a second after you pause and at least every 5 seconds while you work, so the last few seconds before a crash or reload may be missing. Work placed on the preview of a large LAS or LAZ is saved too. If the browser cannot keep the work, a message says why and offers Save session.
 
 ---
 
@@ -388,7 +388,7 @@ Files you open from your device are read and rendered in your browser and are no
 | A result is listed as Out of date | The clip box changed after the run. | Run terrain again, or put the clip back. |
 | Auto-classify will not run | The scan already has classes, is streaming, is in degrees, or the background worker is unavailable and the scan has more than 1,000,000 points. | Use Fill unclassified points, or Clear classes first; load the whole file; reproject; or reload the page. |
 | A KML or GeoJSON export is refused | The datum needs a shift to reach WGS 84, as NAD27 does. | Transform it with PROJ, GDAL or PDAL using the NADCON or NTv2 grids. |
-| A KML or GeoJSON export, or Reproject, says that the coordinates are outside the UTM grid range | The file declares a UTM zone and its points are in another frame, such as a site grid near 0,0 or feet, or they lie south of 80° S or north of 84° N, which UTM does not cover, or a KML or GeoJSON export includes a stray point such as a row of zeros. | Set the coordinate system the points are in, in the Inspector, or remove the stray point from the file. |
+| A KML or GeoJSON export, or Reproject, says that the coordinates are outside the UTM grid range | The file declares a UTM zone and its points are in another frame, such as a site grid near 0,0 or feet, or they lie south of 80° S or north of 84° N, or a KML or GeoJSON export includes a stray point such as a row of zeros. | Use the Inspector to set the coordinate system the points are in, or remove the stray point from the file. |
 | A session opened but the scene is empty | A session holds neither the points nor the analysis. | Open the matching scan file, then run the analysis again. |
 | A huge file is slow to appear | COPC and EPT stream detail-first, and a large LAZ shows a preview first. | Look around; the view sharpens as data arrives. |
 

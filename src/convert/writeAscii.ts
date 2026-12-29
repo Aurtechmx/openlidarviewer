@@ -114,11 +114,12 @@ export function xyzCrsHeaderLines(crs: XyzCrs): string[] {
 }
 
 /**
- * What a header states of x and y in another unit than that of their code, or
- * null when the two agree. A reader takes the values in the unit of a code it
- * finds, so the header gives the name of the system, or the code and both units
- * in words, and no code to take. The unit goes on its own line when the scan is
- * measured in it: one that only a unit key gives is withheld there and here.
+ * What the header states when x and y are in another unit than their code, or
+ * null when the two agree. A reader takes the values in the unit of any code it
+ * finds, so the header holds no code in a form it would read. It gives the name
+ * of the system or, without a name, the code and both units in words. The unit
+ * has its own line when the scan is measured in it. A unit that only a unit key
+ * gives is not used for measurements and gets no line here.
  */
 export function headerWithoutCode(crs: SourceCrs | null | undefined): Pick<XyzCrs, 'epsg' | 'crsName' | 'localUnit'> | null {
   const conflict = ownCodeUnitConflict(crs);
@@ -219,6 +220,8 @@ export function writeXyzBytes(
 }
 
 export interface AscOptions {
+  /** The intensity written is a display mapping, not a measurement. */
+  normalisedIntensity?: boolean;
   precision?: number;
   crsName?: string | null;
   epsg?: number | null;
@@ -266,12 +269,13 @@ function emitAsc(sink: LineSink, g: GlobalPoints, opts: AscOptions): void {
   const datumComment = datumTransformComment(opts.datumNote);
   if (datumComment) sink.line(datumComment);
   for (const l of opts.provenance ?? []) sink.line(`# ${singleLine(l)}`);
-  sink.line(`# columns: ${opts.degreeAxes ? 'lon lat' : 'x y'} z${hasI ? ' intensity' : ''}`);
 
   const it = g.intensity;
   // The measured values, when the 16-bit store changes one; written in the
   // shortest form that reads back as the same number.
   const measured = it && g.sourceIntensity && g.sourceIntensity.length >= g.count ? g.sourceIntensity : undefined;
+  const field = opts.normalisedIntensity ? ' intensity_normalised' : ' intensity';
+  sink.line(`# columns: ${opts.degreeAxes ? 'lon lat' : 'x y'} z${hasI ? field : ''}`);
   for (let i = 0; i < g.count; i++) {
     const base = `${fmt(g.x[i], h)} ${fmt(g.y[i], h)} ${fmt(g.z[i], precision)}`;
     if (!it) {

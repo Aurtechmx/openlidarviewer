@@ -49,7 +49,7 @@ describe('a lasso on the active scan', () => {
     expect(s.lasso(p)).toEqual({ text: beside(alone, 'pile.las'), actions: ['Save to session', 'Details', 'Measure again'] });
   });
 
-  it('reads a scan in a site grid from its own points, and refuses a volume on one with no coordinate system', () => {
+  it('reads a scan in a site grid from its own points, and refuses one with no coordinate system', () => {
     const inGrid = () => pileScan('pile.las', AT.local, { ...UTM33, epsg: undefined, name: 'Site grid' });
     const alone = aloneText(inGrid());
     const s = ownScanScene();
@@ -58,7 +58,7 @@ describe('a lasso on the active scan', () => {
     expect(s.lasso(s.open(pileScan('plain.las', AT.local))).text).toMatch(/^Volume can't be claimed in this CRS: No CRS metadata was detected for this scan\./);
   });
 
-  it('is left as it is on a scan of the shared frame, and names it beside a shown scan outside the frame', () => {
+  it('keeps its volume on a scan of the shared frame, and names that scan beside one outside the frame', () => {
     const alone = aloneText(survey());
     const s = ownScanScene();
     const a = s.open(survey());
@@ -303,7 +303,7 @@ describe('scenes with one frame', () => {
     expect(s.measure.getMeasurements()).toEqual([]);
   });
 
-  it('a volume that is refused while the active scan is hidden is refused in the words of a scan alone', () => {
+  it('a volume refused while the active scan is hidden is refused in the words of a scan alone', () => {
     const grid = { ...UTM33, epsg: 3857, name: 'WGS 84 / Pseudo-Mercator' };
     const alone = aloneText(gridScan('a.las', AT.utm33, grid));
     expect(alone).toMatch(/^Volume can't be claimed in this CRS: Web Mercator/);
@@ -332,7 +332,7 @@ describe('scenes with one frame', () => {
     expect(s.rows()[0]).toContain(VALUE);
   });
 
-  it('a volume keeps its figures when the active scan, which gave none of its points, is given another coordinate system', async () => {
+  it('a volume keeps its figures when the active scan, which gave it no points, gets another coordinate system', async () => {
     const { s, m } = overOther();
     expect(s.saveLasso()).toBe('Saved to Measurements list.');
     s.override({ epsg: 6430, kind: 'projected' });
