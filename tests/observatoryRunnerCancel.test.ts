@@ -46,6 +46,20 @@ describe('Observatory cancel', () => {
     expect(runner.getState()).toBe(held);
   });
 
+  it.each([['closed', null], ['moved', [5, 0, 0]]] as const)('does not put back a result whose layer was %s during the run', async (_what, after) => {
+    let at: readonly [number, number, number] | null = [0, 0, 0];
+    const runner = createObservatoryRunner({ ...deps, sceneOriginOf: () => at });
+    runner.run();
+    settle!(OUTCOME);
+    await Promise.resolve();
+    expect(runner.getState().phase).toBe('committed');
+    runner.run();
+    at = after;
+    runner.releaseMoved();
+    runner.cancel();
+    expect(runner.getState()).toEqual({ phase: 'idle' });
+  });
+
   it('does nothing when no run is in flight', () => {
     const runner = createObservatoryRunner(deps);
     const seen = vi.fn();

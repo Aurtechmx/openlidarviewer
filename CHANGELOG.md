@@ -96,7 +96,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - A setting in the Inspector's Rendering section (Advanced) limits the measurement labels drawn per frame, from 100 to 2,000, defaulting to 400.
 - Contour intervals of 0.1 and 0.25 (m or ft) are available on a surface with a measured RMSE, under the same vertical-error check as the coarser intervals, and are suggested when no interval of 0.5 or coarser draws lines.
 - Every GeoTIFF in the DEM (ZIP) and Complete (ZIP) packages carries the source SHA-256, the input SHA-256 and the CRS origin as GDAL metadata items (`SOURCE_SHA256`, `INPUT_SHA256`, `CRS_ORIGIN`). When the package has no source digest, the item gives the reason.
-- A running Observatory job can be stopped with Cancel, and the result shown before the run stays. The run panel has a voxel edge field, 0.05 to 10 m; an entry outside that range is set back to 0.5 m, with a message.
+- A running Observatory job can be stopped with Cancel, and the result shown before the run stays. The run panel has a voxel edge field, 0.05 to 10 m; an entry outside that range is set back to 0.5 m, with a message. On a scan that is not in metres the field is in source units.
 - Measurement, profile station and session log CSVs start with a UTF-8 byte-order mark, so spreadsheet apps read accented names and symbols such as µ and ° as written.
 - A point CSV export is followed by a `.provenance.txt` file with the source file, SHA-256, coordinate system and the selection it holds.
 - The export language picker lists Spanish (Mexico), Portuguese (Brazil), French and German by their own names.
@@ -272,7 +272,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - Clear all saved work and Clear recovery data leave nothing stored until your next click, key press or scroll. A save that was waiting or under way is dropped, in every open tab. When some of the data cannot be deleted, a message says so and offers Try again.
 - The scan report describes the scan that was open when it was started, with the sheet style, paper and orientation set then. Started from the command palette, it could describe a scan opened while the report engine was loading.
 - An image in the scan report keeps its shape. A tall one was squashed. An image that cannot be read is named as a missing section.
-- An Observatory result is drawn where its own scan is, also while another scan is active. It ends when that scan is closed or moved, or when its coordinate system changes.
+- An Observatory result is drawn where its own scan is, also while another scan is active. It ends when that scan is closed or moved, or when its coordinate system changes. Cancelling a later run does not bring it back.
 - Contour lines are not added to the scene when the classes are edited or the scan is closed while they are being prepared.
 - The range workbench names the scanner setup of the record picked on the scan. The angles it works out for a tilted scanner, or for a scan at large survey coordinates, follow the scanner's own axes and the coordinates of the file.
 - When the browser cannot keep work for recovery, a message gives the reason, such as all 5 places in use or work too large for the browser's storage, and offers Save session. Copies stored earlier stay.

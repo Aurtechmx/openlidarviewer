@@ -48,7 +48,7 @@ export interface ObservatoryPanelInput {
   readonly overlayHost: ObservatoryOverlayHost | null;
   /** WORLD → LOCAL (render) frame offset, i.e. `cloud.sourceOrigin`, so the overlay draws in the same recentred frame the scan itself renders in. */
   readonly worldToLocal: (p: readonly [number, number, number]) => readonly [number, number, number];
-  /** The voxel edge chosen before the next run, in metres; null or omitted uses the runner's own default. */
+  /** The voxel edge chosen before the next run, in source units; null or omitted uses the runner's own default. */
   readonly voxelEdge?: number | null;
   /** Told whenever the field commits a new choice (or clears back to the default). */
   readonly onVoxelEdgeChange?: (edge: number | null) => void;
@@ -56,15 +56,15 @@ export interface ObservatoryPanelInput {
   readonly metresPerUnit?: () => number | null;
 }
 
-/** The voxel-edge field's accepted range, in metres, one voxel cube's side length. */
+/** The voxel-edge field's accepted range, in the unit the field names, one voxel cube's side length. */
 export const VOXEL_EDGE_MIN_METRES = 0.05;
 export const VOXEL_EDGE_MAX_METRES = 10;
 
 /** The unit the voxel edge is named in. */
 export type VoxelEdgeUnit = 'm' | 'source units';
 
-/** Source units when the scan has no metre factor (an unknown unit or a Mercator grid). */
-export const voxelEdgeUnit = (metresPerUnit: number | null): VoxelEdgeUnit => (metresPerUnit === null ? 'source units' : 'm');
+/** The edge is a length in source units, so it is in metres only when the scan is (not feet, an unknown unit or a Mercator grid). */
+export const voxelEdgeUnit = (metresPerUnit: number | null): VoxelEdgeUnit => (metresPerUnit === 1 ? 'm' : 'source units');
 
 let fieldSeq = 0;
 
@@ -307,7 +307,7 @@ export function renderObservatoryPanel(
     readonly onExport: () => void;
     readonly onSliceLevel?: (iz: number) => void;
     readonly cancel?: () => void;
-    /** The voxel edge chosen before the next run, in metres; omitted or null shows the field empty (the default applies). */
+    /** The voxel edge chosen before the next run, in source units; omitted or null shows the field empty (the default applies). */
     readonly voxelEdge?: number | null;
     readonly onVoxelEdgeChange?: (edge: number | null) => void;
     /** The unit the voxel edge is named in; metres when omitted. */

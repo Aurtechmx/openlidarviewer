@@ -390,6 +390,8 @@ describe('Observatory', () => {
     const { voxelEdgeUnit, resolveVoxelEdgeInput } = await import('../src/ui/observatory/observatoryPanel');
     expect(voxelEdgeUnit(1)).toBe('m');
     expect(voxelEdgeUnit(null)).toBe('source units');
+    // A scan in feet: 0.5 in the field is half a foot.
+    expect(voxelEdgeUnit(0.3048)).toBe('source units');
     expect(resolveVoxelEdgeInput('0', 'source units').error).toBe('Enter a voxel edge from 0.05 to 10 source units. Using the default, 0.1 source units.'
       .replace('0.1', (await import('../src/app/observatoryRunner')).DEFAULT_VOXEL_EDGE.toString()));
   });

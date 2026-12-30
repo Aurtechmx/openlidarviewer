@@ -198,6 +198,7 @@ export function createObservatoryRunner(deps: ObservatoryRunnerDeps): Observator
     const restore = beforeRun ?? { phase: 'idle' as const };
     beforeRun = null;
     setState(restore);
+    releaseMoved(); // its layer can have been closed or moved during the run
   }
 
   // Registered once, at construction, so `terrainAnalysisRunner.ts`'s
