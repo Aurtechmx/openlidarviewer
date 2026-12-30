@@ -26,7 +26,7 @@ Orbit is the default. Drag to orbit, right-drag to pan, scroll to zoom, and doub
 | C / Ctrl | Move down |
 | Esc | Release the cursor |
 | R | Reset / re-frame the view |
-| F | Focus on the point under the cursor |
+| F | Focus on the point at the centre of the view |
 | 1 / 2 / 3 / 4 | Orbit / Walk / Fly / Pan mode |
 | G | Toggle the Pan (hand) tool from any mode |
 | H | Show or hide the navigation panel |

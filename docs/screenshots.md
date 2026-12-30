@@ -1,6 +1,6 @@
 # Screenshots
 
-Select an image to open the full resolution file. The [project overview](../README.md) shows the same images.
+Select an image to open the full resolution file. The [project overview](../README.md) shows some of the same images.
 
 The screenshots and banner use the GURS CLSS 2023 survey of Slovenia (© GURS. Surveying and
 Mapping Authority of the Republic of Slovenia, classified point cloud (CLSS),
@@ -8,8 +8,10 @@ Mapping Authority of the Republic of Slovenia, classified point cloud (CLSS),
 
 - Tile GKOT_462_101, Ljubljana's city centre. Flow Pulse and the profile ran
   on the 6.4M of 15.5M points loaded at the time.
-- Tile GKOT_433_100, a wooded valley, for the contours. They ran on the 5.2M of
-  19.1M points loaded at the time.
+- Tile GKOT_433_100, a wooded valley, for the contours, Inspect terrain and the
+  review package. The contours ran on the 5.2M of 19.1M points loaded at the
+  time, and Inspect terrain with 6.9M
+  loaded.
 
 Analyses on part of a scan are labelled as previews in the app.
 
@@ -110,3 +112,20 @@ dashed.
 [![Labelled index contours](screenshots/contour-map-detail.jpg)](screenshots/contour-map-detail.jpg)
 
 A close-up of the same map around the 650 m and 700 m index lines.
+
+## Inspect terrain on the valley
+
+[![Inspect terrain on the valley](screenshots/inspect-terrain.jpg)](screenshots/inspect-terrain.jpg)
+
+One of the 6,643 groups listed for the valley: 3,992 measured cells on a wooded
+slope, with a largest reconstruction residual of 3.636 m. The outline sits at the
+height of the terrain grid. The surface was made from 288,771 of the 19,106,425
+points, a sample of the part loaded.
+
+## A review package
+
+[![A review package](screenshots/review-package.jpg)](screenshots/review-package.jpg)
+
+The same group saved as a finding and packed for another person. The panel lists
+what the file holds and checks its four files against their recorded SHA-256. The
+scan is not included; the package holds its web address.

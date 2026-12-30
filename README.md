@@ -1,6 +1,6 @@
 # OpenLiDARViewer
 
-**[Open the viewer](https://app.openlidarviewer.org/)** · [User guide](docs/USER_GUIDE.md) · [Formats](#formats--requirements) · [Run locally](#getting-started) · [Validation](#validation--reproducibility) · [Contribute](#contributing)
+**[Open the viewer](https://app.openlidarviewer.org/)** · [Website](https://openlidarviewer.org/) · [User guide](docs/USER_GUIDE.md) · [Formats](#formats--requirements) · [Run locally](#getting-started) · [Validation](#validation--reproducibility) · [Contribute](#contributing)
 
 Inspect LiDAR scans in your browser, measure a cross-section and export terrain maps. Local files stay on your device.
 
@@ -11,51 +11,57 @@ Inspect LiDAR scans in your browser, measure a cross-section and export terrain 
 [![Latest release](https://img.shields.io/github/v/release/Aurtechmx/openlidarviewer?color=2F6BFF)](https://github.com/Aurtechmx/openlidarviewer/releases/latest)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
 
-## Open a file in the hosted app
+## Open a scan
 
-Drop a local scan into the [viewer](https://app.openlidarviewer.org/) or choose **Launch a sample**. No account or installation is required. To stream your own data, use **Open from URL** with a COPC file, `ept.json` or `tileset.json`.
-
-Start with the [user guide](docs/USER_GUIDE.md) or [browse the documentation](docs/README.md).
-
-## What it is
-
-OpenLiDARViewer opens LiDAR and point-cloud datasets straight in the browser. You inspect a scan, navigate it in 3D, change how it is coloured, measure, run terrain analysis and export the results, with no desktop GIS to set up. Files are read and rendered locally, so there is no server to upload to.
+Drop a file into the [viewer](https://app.openlidarviewer.org/), or choose **Launch a sample**. There is no account and nothing to install. To stream your own data, use **Open from URL** with a COPC file, `ept.json` or `tileset.json`. The [user guide](docs/USER_GUIDE.md) covers the first steps.
 
 OpenLiDARViewer is for viewing and checking scans. It does not edit GIS data, and its measurements are not survey-grade. Terrain and contour exports say when they are previews, for example when only part of the scan was loaded.
 
+## New in v0.7.3
+
+v0.7.3 is in development on `main`. The latest published release is v0.7.2.
+
+| | |
+|---|---|
+| ![A group of terrain cells outlined on a wooded slope, with the reason in the Inspect terrain panel](docs/screenshots/inspect-terrain.jpg) | ![A review package with its files, report and picture in the review panel](docs/screenshots/review-package.jpg) |
+| **Inspect terrain** (preview) lists the parts of a terrain surface that most need a check, and gives the reason for each. | **Review packages** put a session, its findings and the scan report in one file for another person to open and check. |
+
+- Draw GeoTIFF images on the scan's ground plane, up to four at once.
+- Compare the terrain with surveyed checkpoints from a CSV or LandXML file: RMSE, NMAD and 95th percentile.
+- Read cell counts and ground heights inside a boundary from a GeoJSON file (preview).
+- Export LAZ, and open a scan straight from a ZIP or tar archive.
+- Attach photos and PDFs to an annotation.
+- Distance, height, angle and box results agree with independent programs on the same points, within tolerances set beforehand.
+
+v0.7.3 also corrects some v0.7.2 results, such as a length on one scan while another in feet was open. Read [the list](docs/releases/RELEASE_NOTES_v0.7.3-alpha.1.md#figures-and-refusals-that-differ-from-v072) before you compare figures from both versions. All changes are in the [release notes](docs/releases/RELEASE_NOTES_v0.7.3-alpha.1.md).
+
 ## Features
 
-- Inspect point-cloud datasets in the browser, with no install and no upload.
-- Open drone LiDAR (LAS, LAZ) and terrestrial laser-scanner data (E57, PTX, PTS). Phone and mobile scan exports (PLY, OBJ, GLB/GLTF, XYZ, CSV) and Point Cloud Library (PCD) files open too.
-- Stream large COPC and EPT datasets progressively, octree node by octree node, with bounded memory and no full-file load.
-- Navigate game-style: Orbit, Walk, Fly, and Pan modes with WASD and mouse-look, plus Top / Iso / Oblique / Planar camera presets.
-- Measure distance, polyline, area, height, angle, slope, cross-section profile, and volume cut/fill, with editable points and JSON session export/import.
-- Run a confidence-aware DTM and contour pipeline: ground classification, gridded DTM with hold-out RMSE, surface models, and evidence-gated contour and DEM export.
-- Click any point to read its coordinates, intensity, classification, GPS time and colour. The scan report summarises the dataset, and findings can be annotated and composed into multi-page PDF reports.
-- Switch interface themes (Blue / Field / High contrast), drive everything from a command palette (`Cmd-K`), and work one-handed on mobile.
+| Area | What you can do |
+|---|---|
+| Open | Drone LiDAR (LAS, LAZ), laser-scanner files (E57, PTX, PTS), phone scans (PLY, OBJ, GLB, glTF), text point lists and PCD |
+| Stream | COPC, EPT and 3D Tiles datasets larger than memory, loading the parts in view |
+| Navigate | Orbit, Walk, Fly and Pan, a view cube, saved views and a top-down Plan view |
+| Measure | Distance, polyline, area, height, angle, slope, profile, box, volume and lasso volume, all editable |
+| Terrain | A ground surface with a confidence for each cell, contours, slope and hillshade, drainage with Flow Pulse and routes with Terrain Access |
+| Compare | Height change between two scans of the same place, with gain and loss volumes |
+| Classify | Show, hide and count classes, paint corrections and write them to LAS |
+| Report | Notes on the scan, PDF reports, map sheets and review packages |
 
-OpenLiDARViewer does not claim survey-grade measurement or support for every LiDAR format. See [Limitations](#limitations).
-
-The main features, by area, are in [docs/FEATURES.md](docs/FEATURES.md). How the viewer works is in [docs/ARCHITECTURE_OVERVIEW.md](docs/ARCHITECTURE_OVERVIEW.md), and common questions are in [docs/FAQ.md](docs/FAQ.md).
+[docs/FEATURES.md](docs/FEATURES.md) describes each area. [docs/ARCHITECTURE_OVERVIEW.md](docs/ARCHITECTURE_OVERVIEW.md) explains how the viewer works, and [docs/FAQ.md](docs/FAQ.md) answers common questions.
 
 ## Screenshots
 
 | | |
 |---|---|
-| ![Ljubljana city centre in its survey colours](docs/screenshots/viewer-colour.jpg) | ![Ljubljana coloured by class](docs/screenshots/classes.jpg) |
-| Ljubljana's city centre streamed from the built-in catalogue, in the colours recorded with the survey. | The same streets coloured by class, with each class's share in the Classes panel. |
-| ![Measuring a distance](docs/screenshots/measure-distance.jpg) | ![Flow Pulse on Ljubljana](docs/screenshots/flow-pulse.jpg) |
-| A 552.46 m distance measured across the Ljubljanica river. | Flow Pulse on Ljubljana's ground surface: the drainage map in the panel and the same network in 3D. |
-| ![Drainage below the castle hill](docs/screenshots/flow-pulse-3d.jpg) | ![Drainage through the streets](docs/screenshots/flow-pulse-detail.jpg) |
-| Drainage from the castle hill to the river, coloured by elevation. | A close-up of drainage following the streets. Buildings are not part of the ground surface. |
-| ![Profile Workbench across the river](docs/screenshots/profile-workbench.jpg) | ![Contours on a hillside](docs/screenshots/contours.jpg) |
-| A 715.77 m profile from the streets, across the river, to the castle hill, with every return in the strip along the line. | Contours in 3D on a wooded valley's ground surface, with bolder index lines. |
-| ![The full profile section](docs/screenshots/profile-chart.jpg) | ![Roofs and trees in the profile](docs/screenshots/profile-detail.jpg) |
-| The full section: roofs, trees, the river and the rise to the hill. | A close-up of the section between 170 m and 420 m along the line. |
-| ![Contour map of the valley](docs/screenshots/contour-map.jpg) | ![Labelled index contours](docs/screenshots/contour-map-detail.jpg) |
-| The contour map PNG from Contour Studio: hillshade, 10 m contours and labelled index lines. | A close-up of the same map. Dashed lines are not on measured ground. |
+| ![Ljubljana city centre in its survey colours](docs/screenshots/viewer-colour.jpg) | ![Measuring a distance](docs/screenshots/measure-distance.jpg) |
+| Ljubljana's city centre, streamed in the colours recorded with the survey. | A 552.46 m distance across the Ljubljanica river. |
+| ![Profile Workbench across the river](docs/screenshots/profile-workbench.jpg) | ![Drainage below the castle hill](docs/screenshots/flow-pulse-3d.jpg) |
+| A 715.77 m profile from the streets, across the river, to the castle hill. | Drainage paths below Ljubljana's castle hill, traced by Flow Pulse. |
+| ![Contours on a hillside](docs/screenshots/contours.jpg) | ![Contour map of the valley](docs/screenshots/contour-map.jpg) |
+| Contours in 3D on a wooded valley's ground surface. | The contour map PNG of the same valley. Dashed lines are not on measured ground. |
 
-All images use the GURS CLSS 2023 survey of Slovenia (© GURS. Surveying and Mapping Authority of the Republic of Slovenia, classified point cloud (CLSS), 2023, CC BY 4.0): tile GKOT_462_101 for Ljubljana and tile GKOT_433_100 for the valley contours, both streamed from the built-in catalogue. The terrain analyses ran on the part of the scan loaded at the time, so the app marks them as previews. More in [`docs/screenshots.md`](docs/screenshots.md).
+[More screenshots](docs/screenshots.md), with the settings and point counts behind each one. The images show the GURS CLSS 2023 survey of Slovenia (© GURS. Surveying and Mapping Authority of the Republic of Slovenia, classified point cloud (CLSS), 2023, CC BY 4.0), tiles GKOT_462_101 and GKOT_433_100. The terrain analyses ran on the part of the scan loaded at the time, so the app marks them as previews.
 
 ## Formats & requirements
 
@@ -103,10 +109,6 @@ The open gaps of this release, and what its measured values do not show, are in 
 
 ## Validation & reproducibility
 
-**Published software** · [Latest stable release](https://github.com/Aurtechmx/openlidarviewer/releases/latest) · [All releases and version DOIs](https://github.com/Aurtechmx/openlidarviewer/releases)
-
-**Main branch**
-
 The current release is **v0.7.3-alpha.1**, a development cut on the way to v0.7.3; the latest published release is v0.7.2 ([release notes](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/RELEASE_NOTES_v0.7.2.md), [validation report](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/VALIDATION_REPORT_v0.7.2.md), [known limitations](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/KNOWN_LIMITATIONS_v0.7.2.md)). The dated history is in [CHANGELOG.md](CHANGELOG.md), and per-release records live in [`docs/releases/`](docs/releases/).
 
 <details>
@@ -149,7 +151,7 @@ Format specifications OLV builds against (no conformance claimed): ASPRS (LAS/LA
 
 ## Citation & research collaboration
 
-OpenLiDARViewer v0.6.7 and later is licensed under AGPL-3.0-only. If you use it in published work, cite the version you ran. Its DOI is in the [release notes for that version](https://github.com/Aurtechmx/openlidarviewer/releases); the DOI badge covers all versions. GitHub reads [CITATION.cff](CITATION.cff) from the default branch, which can describe a development build, so for an unpublished build record the full commit SHA.
+If you use OpenLiDARViewer in published work, cite the version you ran. Its DOI is in the [release notes for that version](https://github.com/Aurtechmx/openlidarviewer/releases); the DOI badge covers all versions. GitHub reads [CITATION.cff](CITATION.cff) from the default branch, which can describe a development build, so for an unpublished build record the full commit SHA.
 
 Independent reproduction, surveyed-checkpoint datasets, cross-checks against reference tools and method comparisons are welcome. Open an issue or a discussion; details are in [docs/collaboration/RESEARCH_COLLABORATION.md](docs/collaboration/RESEARCH_COLLABORATION.md).
 
@@ -163,4 +165,4 @@ Files you open are processed on your device and are not uploaded, and the app ha
 
 Commercial licensing may be available separately from Aur Technologies for eligible components and use cases such as closed-source embedding, OEM redistribution, or proprietary integration. See [LICENSING.md](LICENSING.md), [COMMERCIAL-LICENSING.md](docs/governance/COMMERCIAL-LICENSING.md), and [THIRD_PARTY_NOTICES.md](docs/project/THIRD_PARTY_NOTICES.md).
 
-If you use OpenLiDARViewer in research, a [CITATION.cff](CITATION.cff) is included. Developed by Aur Technologies ([aurtech.mx](https://aurtech.mx)).
+Developed by Aur Technologies ([aurtech.mx](https://aurtech.mx)).
