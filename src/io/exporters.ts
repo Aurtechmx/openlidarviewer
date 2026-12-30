@@ -57,7 +57,7 @@ import { creditLines, sourceCreditsOf } from '../model/sourceCredit';
 import { resolveExportDigests, type ExportSourceRef } from '../export/exportDigests';
 import type { CrsOriginInput } from '../science/crsOrigin';
 import { exportDigestLines, type ExportDigests } from '../science/exportDigestRecord';
-import { CLASS_ORIGIN_UNKNOWN_TEXT, CLEARED_CLASS_NOTE } from '../export/clearedClassNote';
+import { CLASS_FRAME_REPLACED_TEXT, CLASS_ORIGIN_UNKNOWN_TEXT, CLEARED_CLASS_NOTE } from '../export/clearedClassNote';
 import { asciiFold, singleLine } from '../export/safeText';
 import type { PointCloud, SourceMetadata, DeclaredMetadataField } from '../model/PointCloud';
 import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, countAttributeInvalid, intensityNormalisationLine, writesDisplayIntensity } from '../model/PointCloud';
@@ -73,7 +73,8 @@ import { withoutBaseCode } from '../convert/baseCode';
 import { statesHorizontal, type SourceCrs } from '../convert/crsStatement';
 import { degreesByCode } from '../convert/outputCrsKind';
 import { canBeDegrees, cloudFitsDegrees, mayHoldDegrees } from './possibleDegrees';
-import { verticalUnitComment } from './textVerticalUnit';
+import { DEPTH_AXIS_LINE, verticalUnitComment } from './textVerticalUnit';
+import { isWithheld, withheldCount, withheldNotMarkedLine } from '../science/withheldPolicy';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 
 /** The export formats this module produces. */
@@ -231,11 +232,11 @@ function digestLines(digests: PointExportDigests | undefined): string[] {
   return digests ? exportDigestLines(digests) : [];
 }
 
-/** The unit of the heights, when the source declares one and no vertical code states it. PLY and OBJ have no other place for it. */
+/** The unit of the heights, when the source declares one and no vertical code states it, and whether z is a depth. PLY and OBJ have no other place for it. */
 function heightUnitLines(digests: PointExportDigests | undefined): string[] {
   const crs = digests?.sourceCrs ? xyzCrsOf(digests.sourceCrs) : null;
   const line = crs && crs.verticalEpsg == null ? verticalUnitComment(crs.verticalUnitToMetres) : null;
-  return line ? [line.slice(2)] : [];
+  return [...(line ? [line.slice(2)] : []), ...(crs?.verticalAxisDown ? [DEPTH_AXIS_LINE.slice(2)] : [])];
 }
 
 /**
@@ -290,6 +291,8 @@ function droppedChannelLines(
       ? `${ch} channel not representable in OBJ - omitted`
       : `${ch} channel not written by this exporter - omitted`,
   );
+  const withheld = target === 'xyz' ? 0 : withheldCount(cloud.classificationFlags);
+  if (withheld > 0) lines.push(withheldNotMarkedLine(withheld));
   const colourMissing = cloud.colors ? countAttributeInvalid(cloud.attributeInvalid?.length === cloud.pointCount ? cloud.attributeInvalid : undefined, ATTR_COLOUR_INVALID, cloud.pointCount) : 0;
   return [...lines, ...spectralLosses(cloud.metadata?.spectral, { colourMissing }, target).map((l) => `reduced copy of the source: ${l}`)];
 }
@@ -324,7 +327,9 @@ function colourOmittedLine(bad: number, format: string): string {
  * When points were reclassified by hand, source codes are written `edited`
  * and the other bases take a `+edited` suffix: `cleared+edited`,
  * `derived:<method>+edited`. Derived codes from Fill unclassified, where the
- * producer classes were kept, take `+filled` before any `+edited`.
+ * producer classes were kept, take `+filled` before any `+edited`. Derived
+ * codes made before the coordinate system of the scan was changed end in
+ * `+frame-replaced`.
  * Source codes of unknown origin (`ClassMark.originUnknown`: an earlier
  * build changed them without saying how) are written `unknown`, and
  * `unknown+edited` when they were also edited by hand since.
@@ -339,7 +344,7 @@ export function classificationOriginValue(cloud: PointCloud, handEdited = false)
   if (prov !== 'derived' && prov !== 'cleared') return edited ? 'edited' : 'source';
   const base = prov === 'derived' ? (cloud.derivedMethod ? `derived:${cloud.derivedMethod}` : 'derived') : 'cleared';
   const filled = prov === 'derived' && cloud.classMark.filled === true ? `${base}+filled` : base;
-  return edited ? `${filled}+edited` : filled;
+  return `${filled}${edited ? '+edited' : ''}${prov === 'derived' && cloud.derivedClassificationFrameInvalid ? '+frame-replaced' : ''}`;
 }
 
 /**
@@ -362,6 +367,9 @@ export function classificationOriginOfRow(cloud: PointCloud, handEdited = false)
 
 /** The XYZ note for derived codes from Fill unclassified. */
 const FILLED_CLASS_NOTE = '# classification: FILLED (producer classes kept; only unclassified points were derived)';
+
+/** The XYZ note for derived codes made before the coordinate system of the scan was changed. */
+const FRAME_REPLACED_CLASS_NOTE = `# classification: FRAME REPLACED (${CLASS_FRAME_REPLACED_TEXT})`;
 
 /** The XYZ note for classes edited by hand in the viewer. */
 const EDITED_CLASS_NOTE = '# classification: EDITED (points reclassified by hand in the viewer)';
@@ -406,6 +414,8 @@ function emitXyz(sink: LineSink, cloud: PointCloud, delimiter: string, resolvedI
       ? cloud.classification
       : undefined;
   const bad = invalidCounts(cloud, colors !== undefined, intensity !== undefined);
+  // Written only when a point is Withheld, so other files keep their columns.
+  const flags = cloud.classificationFlags?.length === n && withheldCount(cloud.classificationFlags) > 0 ? cloud.classificationFlags : undefined;
   const invalidNote = bad.colour + bad.intensity > 0
     ? `${invalidSummary(bad)} flagged invalid by the source: written as nan, meaning unavailable`
     : null;
@@ -438,6 +448,7 @@ function emitXyz(sink: LineSink, cloud: PointCloud, delimiter: string, resolvedI
     // The measured values, when written, are not the mapping.
     ...(intensity ? [intensityNote ? 'intensity_normalised' : 'intensity'] : []),
     ...(classification ? ['classification'] : []),
+    ...(flags ? ['withheld'] : []),
   ];
   // A CSV carries no CRS code, so degrees are named `lon` and `lat`: the
   // reader then records them as degrees and the next export keeps 7 decimals.
@@ -480,6 +491,7 @@ function emitXyz(sink: LineSink, cloud: PointCloud, delimiter: string, resolvedI
     for (const l of scopeLines(scope)) note(`# ${l}`);
     if (derivedNote) note(derivedNote);
     if (filledNote) note(filledNote);
+    if (prov === 'derived' && cloud.derivedClassificationFrameInvalid) note(FRAME_REPLACED_CLASS_NOTE);
     if (prov === 'source' && cloud.classMark.originUnknown === true) note(ORIGIN_UNKNOWN_CLASS_NOTE);
     // Hand edits: the same fact the CSV states with `edited` or `+edited`.
     if (classification && (handEdited || cloud.classMark.edited === true)) note(EDITED_CLASS_NOTE);
@@ -492,7 +504,7 @@ function emitXyz(sink: LineSink, cloud: PointCloud, delimiter: string, resolvedI
     if (history) note(`# ${xyzSelectionLine(history)}`);
     // Longitude and latitude with no code to say so: the names tell a reader they are degrees.
     const named = cloud.metadata?.horizontalUnit?.unit === 'degree' && crs?.epsg == null && !crs?.crsName;
-    if (intensity || classification || named) note(`# columns: ${(named ? ['lon', 'lat', ...columns.slice(2)] : columns).join(' ')}`);
+    if (intensity || classification || flags || named) note(`# columns: ${(named ? ['lon', 'lat', ...columns.slice(2)] : columns).join(' ')}`);
   }
 
   const w: [number, number, number] = [0, 0, 0];
@@ -510,6 +522,7 @@ function emitXyz(sink: LineSink, cloud: PointCloud, delimiter: string, resolvedI
       row.push(missing ? none : measured ? String(measured[i]) : intensity[i]);
     }
     if (classification) row.push(classification[i]);
+    if (flags) row.push(isWithheld(flags[i]!) ? 1 : 0);
     if (csv) row.push(...(rowOrigin ? [rowOrigin(i), ...csvSelectionTail] : csvTail));
     lines.push(row.join(delimiter));
   }

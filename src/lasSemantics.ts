@@ -267,7 +267,7 @@ export function encodeLegacyClassificationByte(
 /** Bit positions inside the extended Classification Flags field (Table 16). */
 const EXT_SYNTHETIC_BIT = 0x1;
 const EXT_KEY_POINT_BIT = 0x2;
-const EXT_WITHHELD_BIT = 0x4;
+export const EXT_WITHHELD_BIT = 0x4;
 const EXT_OVERLAP_BIT = 0x8;
 
 /**

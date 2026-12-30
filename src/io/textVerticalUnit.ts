@@ -27,6 +27,8 @@
  * code carries. It is a unit only, never a georeference. It is written for
  * metres, international feet and US survey feet, in the first three forms.
  *
+ * `# vertical-axis: down` says z is a depth, positive down.
+ *
  * Pure data, no DOM.
  */
 
@@ -37,6 +39,12 @@ const NAMED: ReadonlyArray<{ readonly code: number; readonly toMetres: number; r
   { code: 9002, toMetres: UNIT_FACTORS.M_PER_FT, text: 'foot (0.3048 m)' },
   { code: 9003, toMetres: UNIT_FACTORS.M_PER_US_FT, text: 'US survey foot (1200/3937 m)' },
 ];
+
+/** Says that z is a depth. Heights take no such line. */
+export const DEPTH_AXIS_LINE = '# vertical-axis: down';
+const DEPTH_AXIS = /^#\s*vertical-axis:\s*down\s*$/i;
+/** Whether a header line says that z is a depth. */
+export const isDepthAxisLine = (line: string): boolean => DEPTH_AXIS.test(line);
 
 /** Read on a line with no space at its end. */
 const LINE = /^#\s*vertical-unit:\s*(?!\s)(.*)$/;

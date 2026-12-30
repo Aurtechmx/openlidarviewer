@@ -650,7 +650,7 @@ export function buildDemReadme(opts: DemReadmeOptions): string {
     return { measured, interp, total };
   })();
   const pct = (n: number): string => (cov.total ? `${Math.round((100 * n) / cov.total)}%` : '—');
-  // The rasters hold a code whose unit is not the one the source states.
+  // The unit of the code contradicts the source.
   const unitConflict = opts.placed === false || opts.unstoredEpsg ? null : p.crsOrigin.unitConflict ?? opts.prjWithheld;
   // Horizontal cell/bounds unit: degrees for a geographic frame, else the
   // resolved projected linear unit (m, or ft on a foot CRS) — the grid's
@@ -760,7 +760,7 @@ export function buildDemReadme(opts: DemReadmeOptions): string {
           ? ['  Frame          scan source coordinates; no CRS resolved; rasters carry no CRS']
           : []),
     ...(unitConflict
-      ? labelledReadmeLines(opts.prjWithheld ? '.prj' : 'GeoTIFF CRS', `${opts.prjWithheld ? 'Not written. ' : ''}${unitConflict} The GeoTIFFs record the code alone, and GIS software reads their coordinates in the unit of the code. ${opts.prjFromSource ? 'The .prj files state the unit of the source.' : 'Confirm the unit of the source before use.'}`)
+      ? labelledReadmeLines(opts.prjWithheld ? '.prj' : 'GeoTIFF CRS', `${opts.prjWithheld ? 'Not written. ' : ''}No .tif file here carries a horizontal CRS key: ${unitConflict} ${opts.prjFromSource ? `Assign every GeoTIFF in this folder the horizontal CRS in ${basename}-chm.prj, which states the unit of the source.` : 'Confirm the unit of the source before you assign one.'}`)
       : []),
     // GDAL's GeoTIFF driver does not read a .prj beside a .tif, and the
     // evidence raster has no .prj of its own: the CHM's holds the horizontal CRS.
@@ -1049,6 +1049,9 @@ export function assembleDemPackage(
     groundIsDerived: options.groundIsDerived === true,
   });
   const metadata = provenanceGeoTiffMetadata(packageProvenance, { notPlaced: !placed });
+  // The rasters name no horizontal code when its unit contradicts the source. The README gives both units.
+  const unitConflict = placed && !unstorableEpsg ? packageProvenance.crsOrigin.unitConflict ?? fromCode.conflict : null;
+  const rasterEpsg = unitConflict ? null : epsg;
   const topMetadata = noiseFree ? [...metadata, ...noiseLeftOutMetadata(noiseFree)] : metadata;
 
   const entries: ZipEntry[] = [];
@@ -1066,7 +1069,7 @@ export function assembleDemPackage(
       },
       {
         name: `${basename}-${g.key}.tif`,
-        bytes: writeGeoTiffDroppingVerticalConflict({ ...common, epsg, isGeographic, verticalEpsg: g.verticalEpsg, verticalUnitCode: g.unitCode, verticalCitation: verticalName, metadata: g.key === 'dtm' ? metadata : topMetadata }),
+        bytes: writeGeoTiffDroppingVerticalConflict({ ...common, epsg: rasterEpsg, isGeographic, verticalEpsg: g.verticalEpsg, verticalUnitCode: g.unitCode, verticalCitation: verticalName, metadata: g.key === 'dtm' ? metadata : topMetadata }),
       },
     );
     const prj = g.key === 'chm' ? horizontalWkt : elevationWkt;
@@ -1088,7 +1091,7 @@ export function assembleDemPackage(
       xllCorner: xll,
       yllCorner: yll,
       noData: packageNoData,
-      epsg,
+      epsg: rasterEpsg,
       isGeographic,
       horizontalUnit: hUnit,
       verticalUnit: evVUnit,
@@ -1116,7 +1119,7 @@ export function assembleDemPackage(
       xllCorner: xll,
       yllCorner: yll,
       noData: packageNoData,
-      epsg,
+      epsg: rasterEpsg,
       isGeographic,
       verticalUnit: evVUnit,
       demValues: grids[0].values,
@@ -1163,7 +1166,7 @@ export function assembleDemPackage(
     const attentionGeo: AttentionGeoreference = {
       xllCorner: xll,
       yllCorner: yll,
-      epsg,
+      epsg: rasterEpsg,
       isGeographic,
       demValues: grids[0].values,
       metadata,
@@ -1217,7 +1220,7 @@ export function assembleDemPackage(
       cellSize,
       originX: xll,
       originY: yll,
-      horizontalEpsg: epsg,
+      horizontalEpsg: rasterEpsg,
       isGeographic,
       horizontalUnit: isGeographic ? 'degrees' : projectedUnitLabel(options.linearUnit),
       verticalEpsg: dtmVerticalKeys.status === 'written' ? dtmVerticalKeys.epsg : null,

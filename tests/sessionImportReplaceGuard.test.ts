@@ -30,7 +30,7 @@ function harness(open: Measurement[], choice: 'confirm' | 'alternate' | 'cancel'
   const setCrsOverride = vi.fn();
   const snapshot = vi.fn(async () => true);
   const saveSession = vi.fn(async () => true);
-  const confirm = vi.fn(async () => choice ?? 'cancel');
+  const confirm = vi.fn(async (o?: { alternateLabel?: string }) => (choice === 'alternate' && !o?.alternateLabel ? 'confirm' : choice ?? 'cancel'));
   const viewer = {
     clouds: () => [] as string[], hasStreamingCloud: false, streamingCloud: null, getCloud: () => undefined,
     measure: { loadMeasurements, getMeasurements: () => store.measurements, removeMeasurement: (id: string) => { store.measurements = store.measurements.filter((m) => m.id !== id); } },

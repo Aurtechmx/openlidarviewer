@@ -303,6 +303,7 @@ const T = {
   BitsPerSample: 258,
   Compression: 259,
   Photometric: 262,
+  FillOrder: 266,
   StripOffsets: 273,
   SamplesPerPixel: 277,
   RowsPerStrip: 278,
@@ -565,6 +566,7 @@ function noDataNumber(text: string): number | null {
 }
 
 export function checkSupported(ifd: Ifd, le: boolean): void {
+  checkBitOrder(ifd, le, 'image');
   const bits = nums(ifd, T.BitsPerSample, le) ?? [1];
   const fmt = nums(ifd, T.SampleFormat, le) ?? [1];
   const comp = num(ifd, T.Compression, le, 1);
@@ -608,6 +610,11 @@ function compressionName(comp: number): string {
   return COMPRESSION_NAMES[comp] ?? `method ${comp}`;
 }
 
+/** Bytes stored lowest bit first (FillOrder 2) would be read as other values. */
+function checkBitOrder(ifd: Ifd, le: boolean, what: 'image' | 'image mask'): void {
+  if (num(ifd, T.FillOrder, le, 1) !== 1) throw new GeoTiffError(`The ${what} stores the bits of each byte in reverse order (FillOrder 2), which OLV does not read.`);
+}
+
 function checkTileSize(ifd: Ifd, le: boolean, what: 'image' | 'image mask'): void {
   if (!ifd.get(T.TileWidth)) return;
   const tw = num(ifd, T.TileWidth, le);
@@ -617,6 +624,7 @@ function checkTileSize(ifd: Ifd, le: boolean, what: 'image' | 'image mask'): voi
 
 /** Bound what a transparency mask can allocate before any of its blocks is read. */
 function checkMask(ifd: Ifd, le: boolean): void {
+  checkBitOrder(ifd, le, 'image mask');
   const comp = num(ifd, T.Compression, le, 1);
   if (![1, 5, 8, 32773, 32946].includes(comp)) {
     throw new GeoTiffError(`The image mask uses ${compressionName(comp)} compression; OLV reads uncompressed, LZW, Deflate and PackBits masks.`);

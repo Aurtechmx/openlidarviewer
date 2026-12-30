@@ -104,7 +104,8 @@ export async function workScene(statics: StaticLayer[] = [], opts: WorkSceneOpti
   const answer = { choice: opts.choice ?? ('confirm' as ConfirmChoice) };
   const replaceGuard = (r: ReplaceRequest) => requestReplace(r, {
     work: () => ({ measurements: measure.getMeasurements().length, annotations: annotate.getAnnotations().length, views: a.bookmarks.count(), classEdits: edited.length > 0, classEditLayers: edited, results: 0, draft: annotate.hasUnsavedEdit, withoutScan: itemsOnClosedScans([...measure.getMeasurements(), ...annotate.getAnnotations()], ownershipViewOf(a.viewer as never, a.identity.stableIdFor, a.active())) }),
-    confirm: async (o) => { asked.push(o.message); return answer.choice; },
+    // The saved file is taken to have arrived; that question is not part of `asked`.
+    confirm: async (o) => { if (o.title === 'Is the session file saved?') return 'confirm'; asked.push(o.message); return answer.choice; },
     snapshot: async () => true,
     saveSession: async () => { saves.push(a.save(true)); return true; },
     notify: (m) => { a.toasts.push(m); },

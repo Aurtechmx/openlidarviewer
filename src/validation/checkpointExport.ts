@@ -498,6 +498,7 @@ export function checkpointPairProblem(csv: string, summary: CheckpointSummaryRec
   if (rows.length !== c.total) return `the CSV has ${rows.length} rows and the summary counts ${c.total}`;
   const at = Object.fromEntries(header.map((h, i) => [h, i]));
   const got = { rejected: 0, outside: 0, otherInGrid: 0, declaredInGrid: 0, returnedDeclared: 0, missingDeclared: 0, measured: 0, interpolated: 0, withinTolerance: 0, reportedRows: 0 };
+  const used: { d: number; measured: boolean }[] = [];
   for (const [i, r] of rows.entries()) {
     const cell = (name: string): string => r[at[name]!]!;
     if (r.length !== header.length || cell('schema_version') !== String(SCHEMA_VERSION)) return `row ${i} of the CSV does not have the version 2 cells`;
@@ -511,10 +512,32 @@ export function checkpointPairProblem(csv: string, summary: CheckpointSummaryRec
     if (cell('cell_height') === 'measured') got.measured++;
     else got.interpolated++;
     if (cell('within_tolerance') === 'yes') got.withinTolerance++;
-    if (cell('in_accuracy') === 'yes') got.reportedRows++;
+    if (cell('in_accuracy') === 'yes') {
+      got.reportedRows++;
+      used.push({ d: Number(cell('terrain_minus_survey_raw')), measured: cell('cell_height') === 'measured' });
+    }
   }
   for (const [name, n] of Object.entries(got) as Array<[keyof typeof got, number]>) {
     if (c[name] !== null && c[name] !== n) return `${name} is ${n} in the CSV and ${c[name]} in the summary`;
+  }
+  const a = summary.accuracy;
+  if (!a) return null;
+  return figureProblem(a.pooled, used.map((u) => u.d))
+    ?? (a.measuredOnly.pooled ? figureProblem(a.measuredOnly.pooled, used.filter((u) => u.measured).map((u) => u.d)) : null);
+}
+
+/** Where the pooled figures are not those of the differences `d` in the CSV, or null. */
+function figureProblem(stats: AccuracyStats, d: readonly number[]): string | null {
+  const largest = d.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  const own = {
+    n: d.length,
+    bias: d.reduce((s, v) => s + v, 0) / d.length,
+    rmse: Math.sqrt(d.reduce((s, v) => s + v * v, 0) / d.length),
+    maxAbsResidual: largest,
+  };
+  for (const [name, v] of Object.entries(own) as Array<[keyof typeof own, number]>) {
+    const said = stats[name];
+    if (said !== null && !(Math.abs(said - v) <= 1e-9 * Math.max(1, largest))) return `${name} is ${v} from the rows of the CSV and ${said} in the summary`;
   }
   return null;
 }

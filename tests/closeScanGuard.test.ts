@@ -98,13 +98,38 @@ describe('close scan guard', () => {
     expect(t.close).toHaveBeenCalledTimes(1);
   });
 
-  it('saves the session, then closes, on the alternate choice', async () => {
+  it('saves the session, asks whether the file arrived, then closes', async () => {
     const order: string[] = [];
     const t = setup({ measurements: 1 }, 'alternate');
+    t.confirm.mockImplementationOnce(async () => 'alternate').mockImplementationOnce(async (o) => { order.push(o.title); return 'confirm'; });
     t.saveSession.mockImplementation(async () => { order.push('save'); return true; });
     t.close.mockImplementation(() => { order.push('close'); });
     expect(await t.guard()).toBe(true);
-    expect(order).toEqual(['save', 'close']);
+    expect(order).toEqual(['save', 'Is the session file saved?', 'close']);
+    const asked = t.confirm.mock.calls[1]![0];
+    expect([asked.confirmLabel, asked.cancelLabel, asked.alternateLabel]).toEqual(['Close scan', 'Keep scan open', undefined]);
+    expect(asked.message).toBe('Check your downloads for the session file before the scan closes.\nOpenLiDARViewer cannot tell whether the browser saved it.');
+  });
+
+  it('keeps the scan when the user says the file did not arrive', async () => {
+    const t = setup({ measurements: 1 }, 'alternate');
+    t.confirm.mockImplementationOnce(async () => 'alternate').mockImplementationOnce(async () => 'cancel');
+    const still = vi.fn(async () => true);
+    expect(await t.guard(still)).toBe(false);
+    expect(t.saveSession).toHaveBeenCalledTimes(1);
+    expect(still).not.toHaveBeenCalled();
+    expect(t.close).not.toHaveBeenCalled();
+    expect(t.onSaveFailed).not.toHaveBeenCalled();
+  });
+
+  it('asks first when the only work is a shape being drawn, and offers no save, as the session does not hold it', async () => {
+    const t = setup({ openShape: true });
+    expect(await t.guard()).toBe(false);
+    expect(t.confirm.mock.calls[0]![0].message).toBe('Closing the scan discards an unfinished measurement.\nThis cannot be undone.');
+    expect(t.confirm.mock.calls[0]![0].alternateLabel).toBeUndefined();
+    const both = setup({ measurements: 1, openShape: true });
+    await both.guard();
+    expect(both.confirm.mock.calls[0]![0].message).toBe('Closing the scan discards 1 measurement, an unfinished measurement.\nSave the session first to keep your measurements, annotations and views.\nThe session file does not hold the unfinished measurement.');
   });
 
   it('keeps the scan open and says so when the save throws', async () => {

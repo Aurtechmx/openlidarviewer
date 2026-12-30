@@ -82,6 +82,10 @@ test('Save session first stores the class edits of the layer that is not active,
   const saved = JSON.parse(readFileSync((await download.path())!, 'utf8')) as { classChanges?: { layers: Array<{ fileName: string; state: string; points: number }> } };
   expect(saved.classChanges?.layers.map((l) => l.fileName)).toEqual(['dense-grid.ply']);
   expect(saved.classChanges?.layers[0]?.state).toBe('derived');
+  // The scan stays until the download is confirmed.
+  await expect(confirmDialog(page)).toContainText('Is the session file saved?');
+  await expect(page.locator('.olv-layer')).toHaveCount(2);
+  await confirmDialog(page).getByRole('button', { name: 'Close scan', exact: true }).click();
   await expect(page.locator('.olv-layer')).toHaveCount(0, { timeout: 10_000 });
 });
 
@@ -123,4 +127,41 @@ test('removing one layer asks about that layer only', async ({ page }) => {
   await expect(page.locator('.olv-layer')).toHaveCount(1, { timeout: 10_000 });
   await expect(confirmDialog(page)).toHaveCount(0);
   expect(await seam(page).states()).toEqual([a]);
+});
+
+test.describe('a browser that does not store the session file', () => {
+  test.use({ acceptDownloads: false });
+
+  test('Save session first, then Keep scan open, leaves the scan and its class edits', async ({ page }) => {
+    const a = await editedAThenCleanB(page);
+    await page.locator('.olv-tool-close').click();
+    await expect(confirmDialog(page)).toBeVisible({ timeout: 10_000 });
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('.olv-modal .olv-confirm-alternate').click(),
+    ]);
+    expect(await download.failure()).toBeTruthy();
+    await expect(confirmDialog(page)).toContainText('Is the session file saved?');
+    await confirmDialog(page).getByRole('button', { name: 'Keep scan open' }).click();
+    await expectUnchanged(page, a);
+  });
+});
+
+test('Close scan asks about a measurement that is still being drawn', async ({ page }) => {
+  await page.goto('/?test=1');
+  await dropDenseGridPly(page);
+  await expect(page.locator('.olv-layer')).toHaveCount(1, { timeout: 20_000 });
+  await page.locator('.olv-tool', { hasText: 'Measure' }).click();
+  await page.locator('.olv-mkind', { hasText: /^Area$/ }).click();
+  const place = (n: number) => page.evaluate((k) => {
+    const api = (window as unknown as { __OLV_TEST_API__: { placeMeasurementPoint: (p: { x: number; y: number; z: number }) => void } }).__OLV_TEST_API__;
+    for (let i = 0; i < k; i++) api.placeMeasurementPoint({ x: Math.cos(i), y: Math.sin(i), z: 0 });
+  }, n);
+  await place(5);
+  await expect(page.locator('.olv-ati')).toContainText('5 points');
+  await page.locator('.olv-tool-close').click();
+  await expect(confirmDialog(page)).toContainText('Closing the scan discards an unfinished measurement.');
+  await cancelButton(page).click();
+  await expect(page.locator('.olv-layer')).toHaveCount(1);
+  await expect(page.locator('.olv-ati')).toContainText('5 points');
 });

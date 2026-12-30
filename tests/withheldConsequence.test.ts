@@ -178,7 +178,8 @@ describe('where the policy is applied', () => {
     // and the Process Studio spacing probe (tests/processStudioSpacingWithheld.test.ts)
     // leave them out too, and so does the measurement snap index (snap.ts,
     // tests/snapWithheld.test.ts) and the measurement pick
-    // (streamingPickSelection.ts, tests/measurePickWithheld.test.ts). Another importer is a new product applying it,
+    // (streamingPickSelection.ts, tests/measurePickWithheld.test.ts). The two text writers read the policy
+    // to mark the points, not to leave them out (tests/pointTextFacts.test.ts). Another importer is a new product applying it,
     // which needs its own before-and-after.
     const SRC = join(FIXTURES, '..', '..', 'src');
     const importers: string[] = [];
@@ -199,7 +200,9 @@ describe('where the policy is applied', () => {
       'src/app/inspectorCardRefreshers.ts',
       'src/app/processStudioMount.ts',
       'src/app/profileGroundCompare.ts',
+      'src/convert/writeAscii.ts',
       'src/io/copc/copcAreaReader.ts',
+      'src/io/exporters.ts',
       'src/render/class/deriveClassification.ts',
       'src/render/measure/lassoVolumeCompute.ts',
       'src/render/measure/profileSampler.ts',

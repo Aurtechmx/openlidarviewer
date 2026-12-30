@@ -85,6 +85,14 @@ export function unitBesideName(crs: SourceCrs | null | undefined): boolean {
 export interface WrittenHeights {
   readonly code: number | null | undefined;
   readonly wkt?: string | null;
+  /** The output has a line of its own that says z is a depth. */
+  readonly axisDown?: boolean;
+}
+
+/** Whether z of the source is a depth and `code`, the vertical code written, does not say so. */
+export function statesDepthAxis(crs: { readonly verticalAxisDown?: boolean; readonly verticalEpsg?: number | null } | null | undefined, code: number | null | undefined): boolean {
+  if (verticalReferenceFromDatum({ verticalEpsg: code ?? undefined }) === 'depth') return false;
+  return crs?.verticalAxisDown === true || verticalReferenceFromDatum({ verticalEpsg: crs?.verticalEpsg ?? undefined }) === 'depth';
 }
 
 /**
@@ -103,7 +111,7 @@ export function heightsNotStated(crs: SourceCrs | null | undefined, written: Wri
   if (hasText(name) && held?.verticalDatum !== name && (code === undefined || saysMoreThanCode(name, code))) out.push(`the vertical datum name "${name}"`);
   if (hasText(geoid) && held?.verticalGeoid !== geoid) out.push(`the geoid model ${geoid}`);
   if (hasText(conflict) && held?.verticalReferenceConflict !== conflict) out.push(`a vertical name and code that disagree (${conflict})`);
-  if (crs.verticalAxisDown === true && held?.verticalAxisDown !== true && verticalReferenceFromDatum({ verticalEpsg: code }) !== 'depth') out.push('the depth axis');
+  if (crs.verticalAxisDown === true && written.axisDown !== true && held?.verticalAxisDown !== true && verticalReferenceFromDatum({ verticalEpsg: code }) !== 'depth') out.push('the depth axis');
   return out;
 }
 

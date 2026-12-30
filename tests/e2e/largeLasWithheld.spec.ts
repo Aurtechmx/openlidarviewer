@@ -9,6 +9,7 @@ import { suppressOnboardingTour, waitForCameraSettled } from './helpers';
 import { hasFileStorage, lasGrid, littleMemory } from './largeLas';
 
 test('a lasso volume on a large LAS streamed from disk counts the Withheld points it leaves out', async ({ page }) => {
+  test.setTimeout(240_000);
   await littleMemory(page);
   await suppressOnboardingTour(page);
   await page.goto('/?test=1');

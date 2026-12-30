@@ -273,7 +273,6 @@ export function openCheckpointDialog(d: CheckpointDialogInput): (from: HTMLEleme
     chosen: () => {
       file.value = '';
       forgetTable();
-      meaning.value = 'unknown';
       syncCompare();
     },
     changed: () => {
@@ -339,6 +338,8 @@ export function openCheckpointDialog(d: CheckpointDialogInput): (from: HTMLEleme
     mapBox.replaceChildren();
     mapNote.textContent = '';
     usageDefault.value = '';
+    // Chosen for one file only.
+    meaning.value = 'unknown';
     clearResults();
     compareBtn.disabled = true;
   };
@@ -348,7 +349,6 @@ export function openCheckpointDialog(d: CheckpointDialogInput): (from: HTMLEleme
     const gen = generation;
     const f = file.files?.[0];
     if (survey) {
-      if (survey.loaded()) meaning.value = 'unknown';
       survey.clear();
       syncCompare();
     }

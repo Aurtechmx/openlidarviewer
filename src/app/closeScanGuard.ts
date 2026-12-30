@@ -31,6 +31,8 @@ export interface DiscardableWork {
   readonly results: number;
   /** An annotation card with unsaved changes is open. The session file does not hold it. */
   readonly draft?: boolean;
+  /** A shape of two or more points is being drawn. The session file does not hold it. */
+  readonly openShape?: boolean;
   /**
    * File name of an open copy that exists only in memory. The session file
    * holds no points, so the question says how to keep them. A copy with no
@@ -67,7 +69,7 @@ export const withoutScanLine = (n: number): string =>
 
 /** Whether any kind of discardable work exists. */
 export function hasDiscardableWork(w: DiscardableWork): boolean {
-  return w.measurements > 0 || w.annotations > 0 || w.views > 0 || w.classEdits || w.results > 0 || w.draft === true;
+  return w.measurements > 0 || w.annotations > 0 || w.views > 0 || w.classEdits || w.results > 0 || w.draft === true || w.openShape === true;
 }
 
 /** One line naming what closing discards. */
@@ -79,7 +81,30 @@ export function describeDiscardableWork(w: DiscardableWork): string {
   if (w.classEdits) parts.push(describeClassEdits(w.classEditLayers ?? []));
   if (w.results) parts.push(plural(w.results, 'computed result'));
   if (w.draft) parts.push('an unsaved annotation edit');
+  if (w.openShape) parts.push('an unfinished measurement');
   return parts.join(', ');
+}
+
+/** The line of a question that offers to save a session, for a shape still being drawn. */
+export const OPEN_SHAPE_LINE = 'The session file does not hold the unfinished measurement.';
+
+/**
+ * Asked after a session file went to the browser and before the work it holds
+ * is removed. A page gets no event when a download is stored, denied or
+ * cancelled. Resolves true to go on.
+ */
+export async function confirmFileSaved(
+  confirm: (opts: ConfirmOptions) => Promise<ConfirmChoice>, before: string, goOn: string, stay: string,
+): Promise<boolean> {
+  return (await confirm({
+    title: 'Is the session file saved?',
+    message: `Check your downloads for the session file before ${before}.\nOpenLiDARViewer cannot tell whether the browser saved it.`,
+    confirmLabel: goOn,
+    confirmTip: 'The file is in your downloads.',
+    cancelLabel: stay,
+    cancelTip: 'The work stays open.',
+    risk: true,
+  })) === 'confirm';
 }
 
 /**
@@ -106,6 +131,7 @@ export function createCloseScanGuard(deps: CloseScanGuardDeps): (still?: () => P
     const lines = [`Closing the scan discards ${describeDiscardableWork(work)}.`];
     if (counted) lines.push(save ? 'Save the session first to keep your measurements, annotations and views.' : 'This cannot be undone.');
     if (save && work.withoutScan) lines.push(withoutScanLine(work.withoutScan));
+    if (save && work.openShape) lines.push(OPEN_SHAPE_LINE);
     if (save && work.attachedFiles) lines.push(ATTACHED_FILES_NOTE);
     if (work.classEdits) lines.push(keepClassEditsLine(work.classEditLayers ?? []));
     if (work.results > 0 && !storable) lines.push('Computed results can be recomputed by running the analysis again.');
@@ -132,6 +158,7 @@ export function createCloseScanGuard(deps: CloseScanGuardDeps): (still?: () => P
       // The save was meant to keep the class changes; when it could not hold them, nothing closes.
       const leftOut = work.classEdits ? classChangesLeftOutOfLastSave() : [];
       if (leftOut.length > 0) { deps.notify?.(classChangesLeftOutLine(leftOut)); return false; }
+      if (!(await confirmFileSaved(confirm, 'the scan closes', 'Close scan', 'Keep scan open'))) return false;
     }
     return close();
   };

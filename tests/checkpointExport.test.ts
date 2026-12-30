@@ -155,6 +155,22 @@ describe('summary.json', () => {
 });
 
 describe('checks before the download', () => {
+  it('refuses the summary of another comparison with the same counts', () => {
+    const near = compare();
+    const far = compare(fixtureRows().map((r) => ({ ...r, z: r.z + 0.125 })));
+    expect(summary(far).counts).toEqual(summary(near).counts);
+    expect(() => checkpointResultsZip(near, summary(near))).not.toThrow();
+    expect(() => checkpointResultsZip(near, summary(far))).toThrow(/bias is -?[\d.e-]+ from the rows of the CSV and -?[\d.e-]+ in the summary/);
+    // The figure over measured cells alone is held to its own rows.
+    const other = JSON.parse(JSON.stringify(fullCheckpointRecord().payload)) as CheckpointSummaryRecord;
+    expect(other.accuracy!.measuredOnly.pooled).not.toBeNull();
+    const own = JSON.parse(JSON.stringify(summary(near))) as { accuracy: { measuredOnly: { pooled: { rmse: number } | null } } };
+    if (own.accuracy.measuredOnly.pooled) {
+      own.accuracy.measuredOnly.pooled.rmse += 0.01;
+      expect(checkpointPairProblem(checkpointV2Csv(near), own as unknown as CheckpointSummaryRecord)).toMatch(/^rmse is /);
+    }
+  });
+
   type Mutable = { -readonly [K in Exclude<keyof CheckpointSummaryRecord, 'counts'>]: CheckpointSummaryRecord[K] } & { counts: Record<string, number | null> };
   const changed = (edit: (s: Mutable) => void): unknown => {
     const s = JSON.parse(JSON.stringify(summary()));

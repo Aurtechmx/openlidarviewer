@@ -95,6 +95,7 @@ describe('source geometry stays byte-identical', () => {
       'derivedClassificationFrameInvalid',
       'derivedMethod',
       'detachClassification',
+      'markClassFrameReplaced',
       'markClassOriginUnknown',
       'markClassesEdited',
       'markDerivedClassificationFrameInvalid',
@@ -116,6 +117,7 @@ describe('source geometry stays byte-identical', () => {
     void c.classificationFlags;
     void c.classificationIsDerived;
     void c.classificationProvenance;
+    c.markClassFrameReplaced();
     c.markClassOriginUnknown();
     void c.sourceClassOriginUnknown;
     c.setClassificationState('cleared');

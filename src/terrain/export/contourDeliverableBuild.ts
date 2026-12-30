@@ -286,7 +286,8 @@ function gatherDeliverable(
   }
 
   if (dtm != null) {
-    const horizontalEpsg = localFrame ? null : (dtm.horizontalEpsg ?? parseEpsg(dtm.crs));
+    // No code when its unit contradicts the source.
+    const horizontalEpsg = localFrame || provenance.crsOrigin.unitConflict ? null : (dtm.horizontalEpsg ?? parseEpsg(dtm.crs));
     // Source digest, input digest and CRS origin, as Provenance.json states them.
     const metadata = provenanceGeoTiffMetadata(provenance, { notPlaced: localFrame });
     const ox = opts.worldOrigin?.x ?? 0;
@@ -452,7 +453,7 @@ function analysisOf(p: ExportProvenance): PackageAnalysis {
 function manifestFor(g: GatheredDeliverable, opts: DeliverableBuildOptions, pdf: boolean) {
   const unitConflict = g.provenance.crsOrigin.unitConflict;
   const rasterNote = unitConflict && !g.localFrame
-    ? `${unitConflict} The GeoTIFF records the code alone, and GIS software reads its coordinates in the unit of the code. Confirm the unit of the source before use.` : null;
+    ? `No horizontal CRS key is written: ${unitConflict} Confirm the unit of the source before you assign one.` : null;
   return buildContourPackageManifest({
     projectName: g.basename,
     decision: opts.decision,

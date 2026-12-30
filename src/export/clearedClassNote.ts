@@ -16,6 +16,9 @@ export const CLEARED_CLASS_NOTE = 'source classes cleared in viewer; class 1 unl
  */
 export const CLASS_ORIGIN_UNKNOWN_TEXT = "changed in an earlier OpenLiDARViewer build, or the file's record of it could not be read; not known to be the producer's classes";
 
+/** The wording for derived codes made before the coordinate system of the scan was changed. Terrain does not read them. */
+export const CLASS_FRAME_REPLACED_TEXT = 'derived before the coordinate system of the scan was changed; terrain does not read them until the scan is classified again';
+
 /**
  * The wording for the producer's classes after hand edits in the viewer (this
  * session, or an earlier one the file records): no longer the producer's

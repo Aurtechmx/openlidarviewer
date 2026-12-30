@@ -501,11 +501,11 @@
         "importers": 59
       },
       {
-        "file": "src/geo/SpatialContext.ts",
-        "importers": 43
+        "file": "src/model/PointCloud.ts",
+        "importers": 44
       },
       {
-        "file": "src/model/PointCloud.ts",
+        "file": "src/geo/SpatialContext.ts",
         "importers": 43
       },
       {

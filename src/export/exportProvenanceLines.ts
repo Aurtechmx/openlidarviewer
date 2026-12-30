@@ -14,7 +14,7 @@
  */
 
 import { singleLine } from './safeText';
-import { CLASS_ORIGIN_UNKNOWN_TEXT, CLEARED_CLASS_NOTE } from './clearedClassNote';
+import { CLASS_FRAME_REPLACED_TEXT, CLASS_ORIGIN_UNKNOWN_TEXT, CLEARED_CLASS_NOTE } from './clearedClassNote';
 import { BUILD_IDENTITY, treeMarker, type BuildIdentity } from '../build/buildIdentity';
 import { classificationDiffersFromSource } from './fullResClassGuard';
 import { pointBasisLine } from './exportSummary';
@@ -58,6 +58,8 @@ export interface DerivedClassFacts {
   readonly method?: string;
   /** Fill unclassified: the producer classes were kept, only the gaps derived. */
   readonly filled?: boolean;
+  /** The codes were derived before the coordinate system of the scan was changed. */
+  readonly frameReplaced?: boolean;
 }
 
 /**
@@ -69,7 +71,7 @@ export interface DerivedClassFacts {
 export function derivedClassLine(f: DerivedClassFacts, omitted = false): string | null {
   if (!omitted && f.provenance === 'cleared') return `Classes: ${CLEARED_CLASS_NOTE}.`;
   if (omitted || f.provenance !== 'derived') return null;
-  const by = `derived by the viewer (heuristic${f.method ? `, ${singleLine(f.method)}` : ''}), not survey-grade. Validate before use.`;
+  const by = `derived by the viewer (heuristic${f.method ? `, ${singleLine(f.method)}` : ''}), not survey-grade. Validate before use.${f.frameReplaced ? ` The codes are ${CLASS_FRAME_REPLACED_TEXT}.` : ''}`;
   return f.filled ? `Classes: producer classes kept; unclassified points ${by}` : `Classes: ${by}`;
 }
 
