@@ -5,6 +5,7 @@
  * so the contours in the source CRS carry no crs member and no code in their
  * name, and every file that names the code names both units beside it.
  */
+import { readGeoTiffInfo } from '../src/io/geotiffRead';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { convertCloud } from '../src/convert/convertCloud';
 import { runBatch } from '../src/convert/convertRunner';
@@ -74,6 +75,13 @@ interface NativeContours {
 /** The README line of one file in the package. */
 const readmeLine = (zip: Uint8Array, file: string): string => textOf(zip, 'site_README.txt').split('\n').find((l) => l.startsWith(`  ${file}: `))!;
 
+/** The raster names no horizontal code, and stands at the coordinates of the source. */
+const expectNoCode = async (zip: Uint8Array, name: string): Promise<void> => {
+  const info = await readGeoTiffInfo(new Blob([extractEntry(zip, name)! as BlobPart]));
+  expect(info.crs?.epsg ?? null, name).toBeNull();
+  expect(Math.abs(info.transform!.c - SF_FT[0]), name).toBeLessThan(100);
+};
+
 describe('contours in the source CRS of a scan whose unit is not that of its code', () => {
   it.each(CONFLICTS)('%s: no crs member, no code in the name, both units in the metadata, unchanged coordinates', async (_name, record) => {
     const file = await contours(await opened(record, SF_FT), 'geojson-native');
@@ -108,7 +116,8 @@ describe('contours in the source CRS of a scan whose unit is not that of its cod
       `  site_Contours_SourceCRS.geojson: The same lines in the coordinates of the source. No crs member is written: ${BOTH_UNITS}. Not RFC 7946.`,
     );
     for (const raster of ['site_DTM.tif', 'site_Support.tif']) {
-      expect(readmeLine(zip, raster)).toContain(` ${BOTH_UNITS}. The GeoTIFF records the code alone, and GIS software reads its coordinates in the unit of the code. Confirm the unit of the source before use.`);
+      expect(readmeLine(zip, raster)).toContain(` No horizontal CRS key is written: ${BOTH_UNITS}. Confirm the unit of the source before you assign one.`);
+      await expectNoCode(zip, raster);
       expect(new TextDecoder('latin1').decode(extractEntry(zip, raster)!)).toContain(BOTH_UNITS);
     }
     expect(textOf(zip, 'site_Provenance.json')).toContain(BOTH_UNITS);
@@ -120,6 +129,7 @@ describe('contours in the source CRS of a scan whose unit is not that of its cod
     expect(file.name).toBe('site-native-EPSG26910.geojson');
     expect((JSON.parse(file.text) as NativeContours).crs!.properties.name).toBe('urn:ogc:def:crs:EPSG::26910');
     const zip = (await packaged(scan)).bytes;
+    expect((await readGeoTiffInfo(new Blob([extractEntry(zip, 'site_DTM.tif')! as BlobPart]))).crs?.epsg).toBe(26910);
     expect(jsonOf<NativeContours>(zip, 'site_Contours_SourceCRS.geojson').crs!.properties.name).toBe('urn:ogc:def:crs:EPSG::26910');
     expect(readmeLine(zip, 'site_Contours_SourceCRS.geojson')).toContain('declared with the pre-RFC crs member');
     for (const text of [file.text, textOf(zip, 'site_README.txt'), textOf(zip, 'site_Provenance.json'), (await dem(scan)).text]) {
@@ -151,12 +161,19 @@ describe('every other file that names the code beside coordinates of the source 
   });
 
   it.each([
-    [...CONFLICTS[0]!, 'GeoTIFF CRS', 'The .prj files state the unit of the source.'],
-    [...CONFLICTS[1]!, '.prj', 'Confirm the unit of the source before use.'],
+    [...CONFLICTS[0]!, 'GeoTIFF CRS', 'Assign every GeoTIFF in this folder the horizontal CRS in site-chm.prj, which states the unit of the source.'],
+    [...CONFLICTS[1]!, '.prj', 'Confirm the unit of the source before you assign one.'],
   ] as const)('%s: DEM (ZIP)', async (_name, record, label, end) => {
-    const readme = textOf((await dem(await opened(record, SF_FT))).bytes, 'site-README.txt').replace(/\n {17}/g, ' ');
+    const zip = (await dem(await opened(record, SF_FT))).bytes;
+    const readme = textOf(zip, 'site-README.txt').replace(/\n {17}/g, ' ');
     const line = readme.split('\n').find((l) => l.startsWith(`  ${label} `)) ?? '';
-    expect(line).toContain(`${BOTH_UNITS}. The GeoTIFFs record the code alone, and GIS software reads their coordinates in the unit of the code. ${end}`);
+    expect(line).toContain(`No .tif file here carries a horizontal CRS key: ${BOTH_UNITS}. ${end}`);
+    for (const raster of ['site-dtm.tif', 'site-dsm.tif', 'site-chm.tif']) await expectNoCode(zip, raster);
+    // Six bands, which the image reader does not open: the ProjectedCSType entry is looked for in the bytes.
+    const entry = String.fromCharCode(0x00, 0x0c, 0, 0, 1, 0, 26910 & 0xff, 26910 >> 8);
+    const latin = (name: string, from: Uint8Array): boolean => new TextDecoder('latin1').decode(extractEntry(from, name)!).includes(entry);
+    expect(latin('site_evidence.tif', zip)).toBe(false);
+    expect(latin('site_evidence.tif', (await dem(await opened(AGREES[0]![1], SF_FT))).bytes)).toBe(true);
   }, 60_000);
 
   it.each(CONFLICTS)('%s: point XYZ, and the text beside a point CSV and a measurement CSV', async (_name, record) => {

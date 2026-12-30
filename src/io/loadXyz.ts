@@ -96,7 +96,8 @@
  * comment in a file OLV exported (opened by `# OpenLiDARViewer ASC export` or
  * `# OpenLiDARViewer XYZ export`) gives the horizontal CRS, and a
  * `# vertical-crs: EPSG:<code>` comment the vertical one, and a
- * `# vertical-unit:` comment the declared unit of the heights, datum or not
+ * `# vertical-unit:` comment the declared unit of the heights, datum or not,
+ * and a `# vertical-axis: down` comment that z is a depth
  * (see `textVerticalUnit.ts`). With no code, a `# horizontal-unit:` comment, or
  * a `# crs:` comment that is the name OLV gives local coordinates in metres or
  * feet, gives the unit of x and y and no georeference. Coordinates may be
@@ -116,7 +117,7 @@ import { columnNamesCrs, isLinearUnitKnown, unitColumnsWords } from '../geo/Coor
 import { LOCAL_UNIT_NAMES, type LocalLinearUnit } from '../geo/CrsOverrideStore';
 import { knownVerticalCrs } from '../geo/height';
 import { UNIT_FACTORS } from '../units/units';
-import { readHorizontalUnitComment, readVerticalUnitComment, verticalUnitCommentAssumed } from './textVerticalUnit';
+import { isDepthAxisLine, readHorizontalUnitComment, readVerticalUnitComment, verticalUnitCommentAssumed } from './textVerticalUnit';
 import { LoadError } from './loadErrors';
 import { pcdIntensityStore } from './pcdIntensity';
 import type { SourceIntensityFacts } from './sourceSpectral';
@@ -125,6 +126,7 @@ import type { ProgressUpdate } from './loadProgress';
 import { largestCoordinates, isStatedStepLine, statedFloat32Step, statedSteps } from './statedSourceStep';
 import { mixedSelection, readXyzSelectionLine, repeatedRows, selectionRows, type InheritedSelection, type SelectionRows } from './olvSelection';
 import { CLASS_ORIGIN_UNKNOWN_NOTE } from '../export/clearedClassNote';
+import { EXT_WITHHELD_BIT } from '../lasSemantics';
 import { legacyNormalisedIntensity } from './olvDeclaration';
 import { filledCount, holdsSplitNumber, lineList, LISTED_LINES, semicolonSeparated, splitCsv, splitTabs, splitWhitespace, unquote } from './delimitedText';
 import { ColumnKinds, widerOf, type ReadColumns, type RowWidth } from './wideRecords';
@@ -192,6 +194,8 @@ interface ColumnMap {
   classification: number;
   /** OLV's CSV `classification_origin` column: source, edited, cleared or derived:<method>, the last two with an optional `+edited`. */
   classOrigin: number;
+  /** The `withheld` column of an OLV XYZ or CSV: 1 for a Withheld point, else 0. */
+  withheld: number;
 }
 
 /**
@@ -208,7 +212,7 @@ const COLUMN_ALIASES: Readonly<Record<string, keyof ColumnMap>> = {
   // OLV names a display-normalised intensity so; it is read as intensity and
   // stays marked normalised (see `normalisedIntensityName`).
   intensity_normalised: 'intensity', intensity_normalized: 'intensity', intensity_display: 'intensity',
-  classification: 'classification', classification_origin: 'classOrigin',
+  classification: 'classification', classification_origin: 'classOrigin', withheld: 'withheld',
 };
 
 /** Intensity column names that mark the values as a display mapping, not measured. */
@@ -233,7 +237,7 @@ const AXIS_RANK: Readonly<Record<string, number>> = {
  * then chosen as a pair by {@link namedColumns}.
  */
 function rankedColumns(names: readonly string[]): ColumnMap {
-  const m: ColumnMap = { x: -1, y: -1, z: -1, r: -1, g: -1, b: -1, intensity: -1, classification: -1, classOrigin: -1 };
+  const m: ColumnMap = { x: -1, y: -1, z: -1, r: -1, g: -1, b: -1, intensity: -1, classification: -1, classOrigin: -1, withheld: -1 };
   const rank: Partial<Record<keyof ColumnMap, number>> = {};
   names.forEach((raw, i) => {
     const name = raw.trim().toLowerCase();
@@ -711,22 +715,25 @@ const EDITED_CLASS_COMMENT = /^#\s*classification:\s*EDITED\b/;
 const FILLED_CLASS_COMMENT = /^#\s*classification:\s*FILLED\b/;
 /** OLV's XYZ note for source codes of unknown origin (changed in OpenLiDARViewer, not known how). */
 const ORIGIN_UNKNOWN_CLASS_COMMENT = /^#\s*classification:\s*ORIGIN UNKNOWN\b/;
+/** OLV's XYZ note for derived codes made before the coordinate system of the scan was changed. */
+const FRAME_REPLACED_CLASS_COMMENT = /^#\s*classification:\s*FRAME REPLACED\b/;
 /**
  * A `classification_origin` value: `source`, `edited`, `cleared`, `derived` or
  * `derived:<method>`, where `cleared` and `derived` may end in `+edited`.
  * `derived` may also take `+filled` (before any `+edited`): Fill unclassified
- * kept the producer classes and derived only the gaps. `unknown` (or
+ * kept the producer classes and derived only the gaps. It may end in
+ * `+frame-replaced`: derived before the coordinate system changed. `unknown` (or
  * `unknown+edited`) is for codes of unknown origin: never read as source.
  */
-const CLASS_ORIGIN_VALUE = /^(?:(edited)|(unknown)(\+edited)?|(source|cleared|derived)(?::(\S+?))?(\+filled)?(\+edited)?)$/i;
+const CLASS_ORIGIN_VALUE = /^(?:(edited)|(unknown)(\+edited)?|(source|cleared|derived)(?::(\S+?))?(\+filled)?(\+edited)?(\+frame-replaced)?)$/i;
 
 /** Where reopened classes came from, as the file states it, and whether they were edited by hand. */
-interface ClassOrigin { readonly state: 'source' | 'cleared' | 'derived'; readonly method?: string; readonly filled?: boolean; readonly edited?: boolean; readonly originUnknown?: boolean }
+interface ClassOrigin { readonly state: 'source' | 'cleared' | 'derived'; readonly method?: string; readonly filled?: boolean; readonly edited?: boolean; readonly originUnknown?: boolean; readonly frameReplaced?: boolean }
 
 /** The class notes one part of an XYZ states: the file, or a part appended after rows of data. */
-interface PartNotes { stated: ClassOrigin | null; edited: boolean; filled: boolean; unknown: boolean; noted: boolean }
+interface PartNotes { stated: ClassOrigin | null; edited: boolean; filled: boolean; unknown: boolean; replaced: boolean; noted: boolean }
 
-const emptyNotes = (): PartNotes => ({ stated: null, edited: false, filled: false, unknown: false, noted: false });
+const emptyNotes = (): PartNotes => ({ stated: null, edited: false, filled: false, unknown: false, replaced: false, noted: false });
 
 /** Read one comment line into a part's class notes; true when it is a class note. */
 function readClassNote(line: string, p: PartNotes): boolean {
@@ -736,6 +743,7 @@ function readClassNote(line: string, p: PartNotes): boolean {
   else if (EDITED_CLASS_COMMENT.test(line)) p.edited = true;
   else if (FILLED_CLASS_COMMENT.test(line)) p.filled = true;
   else if (ORIGIN_UNKNOWN_CLASS_COMMENT.test(line)) p.unknown = true;
+  else if (FRAME_REPLACED_CLASS_COMMENT.test(line)) p.replaced = true;
   else return false;
   p.noted = true;
   return true;
@@ -752,7 +760,7 @@ const isClassNote = (line: string): boolean => readClassNote(line, emptyNotes())
 function partOrigin(p: PartNotes): ClassOrigin {
   if (p.unknown) return { state: 'source', originUnknown: true, ...(p.edited ? { edited: true } : {}) };
   const base: ClassOrigin = p.stated ?? { state: 'source' };
-  return { ...base, ...(base.state === 'derived' && p.filled ? { filled: true } : {}), ...(p.edited ? { edited: true } : {}) };
+  return { ...base, ...(base.state === 'derived' && p.filled ? { filled: true } : {}), ...(p.edited ? { edited: true } : {}), ...(base.state === 'derived' && p.replaced ? { frameReplaced: true } : {}) };
 }
 
 /**
@@ -772,6 +780,7 @@ function combinePartOrigins(parts: readonly ClassOrigin[]): { origin: ClassOrigi
     ...(pick.originUnknown ? { originUnknown: true } : {}),
     ...(words.length === 1 && pick.filled ? { filled: true } : {}),
     ...(edited ? { edited: true } : {}),
+    ...(parts.some((o) => o.frameReplaced) ? { frameReplaced: true } : {}),
   };
   return { origin, mixed: words.length > 1 ? words : null };
 }
@@ -785,8 +794,8 @@ function classOriginOf(value: string): ClassOrigin | null {
   // A `source` base takes no `+edited`: that file writes `edited`.
   const state = m[4]!.toLowerCase() as ClassOrigin['state'];
   if (state === 'source' && (m[5] || m[6] || m[7])) return null;
-  if (state !== 'derived' && m[6]) return null;
-  return { state, ...(m[5] ? { method: m[5] } : {}), ...(m[6] ? { filled: true } : {}), ...(m[7] ? { edited: true } : {}) };
+  if (state !== 'derived' && (m[6] || m[8])) return null;
+  return { state, ...(m[5] ? { method: m[5] } : {}), ...(m[6] ? { filled: true } : {}), ...(m[7] ? { edited: true } : {}), ...(m[8] ? { frameReplaced: true } : {}) };
 }
 
 /** Written by OLV's XYZ export: colour values are whole 0-255 numbers. */
@@ -951,6 +960,7 @@ function loadXyzSync(
   let verticalEpsg: number | null = null;
   let verticalUnit: number | undefined;
   let verticalUnitAssumed = false;
+  let depthAxis = false;
   // Metres per unit of local x and y: by the name in the crs line, and by the horizontal-unit line.
   let namedLocalUnit: number | undefined;
   let horizontalUnit: number | undefined;
@@ -977,6 +987,9 @@ function loadXyzSync(
   let colourBeyondByte = 0;
   let missingIntensity = 0;
   const classes: number[] = [];
+  // The flag byte of each row, from the `withheld` column, and the first line where it is not 0 or 1.
+  const withheldMarks: number[] = [];
+  let badWithheld: number | null = null;
   let missingClass = 0;
   // The first value that is not a whole number from 0 to 255: the column is then not read as classification.
   let badClass: { line: number; value: string } | null = null;
@@ -1027,6 +1040,14 @@ function loadXyzSync(
   // first part's are: the first of each under its product line. The file is
   // refused when one differs from the value the first part declared.
   let laterHeader: { crs: boolean; vertical: boolean; unit: boolean; horizontal: boolean } | null = null;
+  // The vertical axis of an OLV part appended after rows of data, compared at its first record.
+  let openAxis: { line: number; down: boolean } | null = null;
+  const checkLaterAxis = (): void => {
+    const { line, down } = openAxis!;
+    openAxis = null;
+    const word = (d: boolean): string => (d ? 'down (depths)' : 'up (heights)');
+    if (down !== depthAxis) refuseLaterPart(line, 'vertical axis', word(down), word(depthAxis), 'height references');
+  };
   const refuseLaterPart = (n: number, what: string, later: string, first: string, kind: string): never => {
     throw new LoadError(
       'malformed-file',
@@ -1040,10 +1061,12 @@ function loadXyzSync(
   const checkLaterPartReference = (line: string, n: number): void => {
     if (OLV_HEADER.test(line)) {
       laterHeader = { crs: false, vertical: false, unit: false, horizontal: false };
+      openAxis = { line: n, down: false };
       openIntensity = { comments: [], noteLine: n, columnLine: null };
       return;
     }
     if (!laterHeader) return;
+    if (openAxis && isDepthAxisLine(line)) openAxis = { line: n, down: true };
     if (openIntensity && INTENSITY_COMMENT.test(line)) {
       if (openIntensity.comments.length === 0) openIntensity.noteLine = n;
       openIntensity.comments.push(line);
@@ -1256,6 +1279,7 @@ function loadXyzSync(
       else if (EDITED_CLASS_COMMENT.test(line)) commentEdited = true;
       else if (FILLED_CLASS_COMMENT.test(line)) commentFilled = true;
       else if (ORIGIN_UNKNOWN_CLASS_COMMENT.test(line)) commentUnknown = true;
+      if (olvHeader && isDepthAxisLine(line)) depthAxis = true;
       if (olvHeader && xyzSelection === null) xyzSelection = readXyzSelectionLine(line);
       if (BYTE_COLOUR_COMMENT.test(line)) byteColour = true;
       else if (UNIT_COLOUR_COMMENT.test(line)) unitColour = true;
@@ -1483,8 +1507,8 @@ function loadXyzSync(
       const beyond = (sep === '\t' ? raw.split('\t').length : tok.length) - width.raw;
       // A value under an unnamed last column of the header may be the end of a split number.
       const extra = width.of === 'the header' ? filled - width.filled : Math.min(filled - width.filled, beyond);
-      const { x, y, z, r, g, b, intensity, classification } = columns!;
-      readColumns ??= { coordinates: [x, y, z], others: [r, g, b, intensity, classification] };
+      const { x, y, z, r, g, b, intensity, classification, withheld } = columns!;
+      readColumns ??= { coordinates: [x, y, z], others: [r, g, b, intensity, classification, withheld] };
       if (sep === ',' && kinds.mayBeCut(tok, readColumns, width.filled, extra)) {
         noteWide(split, n, width);
         // It stands for one row of a point id, which counts on behind it.
@@ -1505,7 +1529,7 @@ function loadXyzSync(
       // each one column on after a point id.
       const at = leadingId ? 1 : 0;
       const colour = tok.length >= at + 6 && [3, 4, 5].every((i) => isMissing(tok[at + i]) || Number.isFinite(num(tok[at + i])));
-      columns = { x: at, y: at + 1, z: at + 2, r: colour ? at + 3 : -1, g: colour ? at + 4 : -1, b: colour ? at + 5 : -1, intensity: -1, classification: -1, classOrigin: -1 };
+      columns = { x: at, y: at + 1, z: at + 2, r: colour ? at + 3 : -1, g: colour ? at + 4 : -1, b: colour ? at + 5 : -1, intensity: -1, classification: -1, classOrigin: -1, withheld: -1 };
       // This row's x, y and z were read from columns 1 to 3 before the columns were set.
       if (leadingId) [x, y, z] = [num(tok[1]), num(tok[2]), num(tok[3])];
       else if (!seenData) idRun = { next: NaN, rows: 0, notByte: 0, notUnit: 0 };
@@ -1533,6 +1557,7 @@ function loadXyzSync(
     if (openPart) { laterParts.push(openPart.selection); partRows.push(0); openPart = null; pendingForeign = null; }
     if (openNotes) { laterNotes.push(openNotes); openNotes = null; }
     if (openIntensity) checkLaterIntensity();
+    if (openAxis) checkLaterAxis();
     if (pendingForeign !== null) {
       foreignCount++;
       if (foreignLines.length < LISTED_LINES) foreignLines.push(pendingForeign);
@@ -1587,6 +1612,11 @@ function loadXyzSync(
         }
       }
     }
+    if (c.withheld >= 0) {
+      const v = num(tok[c.withheld]);
+      if (v !== 0 && v !== 1) badWithheld ??= n;
+      withheldMarks.push(v === 1 ? EXT_WITHHELD_BIT : 0);
+    }
     if (c.classOrigin >= 0) {
       const f = tok[c.classOrigin];
       if (!isMissing(f) && !columnOrigins.has(f!)) {
@@ -1632,7 +1662,7 @@ function loadXyzSync(
   const countedX = counted && colourFrom(3) && !colourFrom(4);
   if (counted && !countedX) {
     xs.length = 0; ys.length = 0; zs.length = 0;
-    rgb.length = 0; intensities.length = 0; invalid.length = 0; classes.length = 0;
+    rgb.length = 0; intensities.length = 0; invalid.length = 0; classes.length = 0; withheldMarks.length = 0;
     return loadXyzSync(buffer, name, onProgress, true);
   }
 
@@ -1725,6 +1755,11 @@ function loadXyzSync(
     }
   }
   classes.length = 0;
+  // A value other than 0 or 1 leaves the column unread.
+  const withheldLine = badWithheld as number | null;
+  const classificationFlags = cols && cols.withheld >= 0 && withheldLine === null ? Uint8Array.from(withheldMarks) : undefined;
+  withheldMarks.length = 0;
+  if (withheldLine !== null) classWarnings.push(`The withheld column was not read: line ${withheldLine} holds a value that is not 0 or 1. No point is marked Withheld.`);
   // The origin the file states: derived wins over cleared over source, so mixed rows never read as source.
   // An XYZ of appended parts states an origin per part (`combinePartOrigins`).
   const appended = laterNotes.length > 0 && columnOrigins.size === 0
@@ -1818,10 +1853,10 @@ function loadXyzSync(
   // The line reader already refuses a non-numeric x/y/z, so this is the shared
   // policy standing behind it rather than a second filter: it computes the
   // floored-min origin the survivors deserve and recentres in float64.
-  const clean = sanitizeAndRecenter(global, { colors, intensity, sourceIntensity, classification, attributeInvalid });
+  const clean = sanitizeAndRecenter(global, { colors, intensity, sourceIntensity, classification, classificationFlags, attributeInvalid });
 
   let metadata: CloudMetadata | undefined = textHeaderCrs({
-    epsg: crsEpsg, verticalEpsg, verticalUnit, assumed: verticalUnitAssumed, localUnit: statedLocalUnit(crsEpsg, namedLocalUnit, horizontalUnit),
+    epsg: crsEpsg, verticalEpsg, verticalUnit, assumed: verticalUnitAssumed, depthAxis, localUnit: statedLocalUnit(crsEpsg, namedLocalUnit, horizontalUnit),
   });
   if (Number.isNaN(horizontalUnit)) warnings.push('The horizontal-unit line was not read: it does not name metres, international feet or US survey feet.');
   // The unit on its own line wins, as in a LAS file. The writers never state two that differ.
@@ -1871,6 +1906,7 @@ function loadXyzSync(
     intensity: clean.attributes.intensity,
     sourceIntensity: clean.attributes.sourceIntensity,
     classification: clean.attributes.classification,
+    classificationFlags: clean.attributes.classificationFlags,
     attributeInvalid: clean.attributes.attributeInvalid,
     origin: clean.origin,
     sourceFormat: 'xyz',
@@ -1881,6 +1917,8 @@ function loadXyzSync(
   // Classes read from the point list are the file's own. The file may say
   // they were cleared or derived in OLV, or edited by hand there, and that is kept.
   if (cloud.classification && origin && origin.state !== 'source') cloud.setClassificationState(origin.state, origin.method, undefined, filled ? { filled: true } : undefined);
+  // Codes derived before a change of coordinate system stay out of terrain.
+  if (cloud.classificationIsDerived && (origins.some((o) => o.frameReplaced) || (!appended && firstNotes.replaced))) cloud.markClassFrameReplaced();
   if (cloud.classification && edited) cloud.markClassesEdited();
   if (cloud.classification && originUnknown) cloud.markClassOriginUnknown();
   return cloud;
@@ -1960,10 +1998,11 @@ function textHeaderCrs(h: {
   readonly localUnit: LocalLinearUnit | undefined;
   readonly verticalUnit: number | undefined;
   readonly assumed: boolean;
+  readonly depthAxis: boolean;
 }): CloudMetadata | undefined {
-  const { epsg, verticalEpsg, localUnit, verticalUnit, assumed } = h;
+  const { epsg, verticalEpsg, localUnit, verticalUnit, assumed, depthAxis } = h;
   const known = epsg != null && epsg > 0;
-  if (!known && !localUnit && verticalUnit === undefined) return undefined;
+  if (!known && !localUnit && verticalUnit === undefined && !depthAxis) return undefined;
   const base: CrsInfo = known
     ? crsFromEpsg(epsg, { isGeographic: isGeographicEpsg(epsg), ...(verticalEpsg != null ? { verticalEpsg } : {}) })
     : localUnit ? localTextCrs(localUnit, verticalEpsg) : { source: 'text-header', name: 'Unknown CRS', linearUnit: 'unknown', linearUnitToMetres: 1, isGeographic: false, horizontalUnresolved: true };
@@ -1973,6 +2012,7 @@ function textHeaderCrs(h: {
     // Kept as a note: the unit was assumed from the horizontal unit of the
     // file this one was converted from, not declared there.
     ...(verticalUnit !== undefined && assumed ? { verticalUnitNote: 'Height unit assumed from the horizontal unit of the file this was converted from; that file declared none.' } : {}),
+    ...(depthAxis ? { verticalAxisDown: true } : {}),
     textHeader: true,
   };
   return { crs };

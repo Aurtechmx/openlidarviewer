@@ -441,7 +441,7 @@ describe('Save session first with more measurements than the reader opens', () =
         work: () => ({ measurements: n, annotations: 0, views: 0, classEdits: false, results: 0 }),
         close: closed,
         notify,
-        confirm: async () => 'alternate',
+        confirm: async (o) => (o.alternateLabel ? 'alternate' : 'confirm'),
         saveSession: () => writeScanScopedExport({
           requestedScanId: 'v0', activeScanId: () => 'v0', refuse: () => {},
           load: async () => ({}), serialize: () => a.save(), write: (text) => { written.push(text); },

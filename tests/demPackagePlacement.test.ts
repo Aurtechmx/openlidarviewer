@@ -82,7 +82,7 @@ describe('DEM package placement', () => {
     const refused = buildDemPackage(result(), { ...DEM_PKG_OPTS, basename: 'site', wkt: null, linearUnit: crs.linearUnit });
     for (const name of names) expect(extractEntry(refused, name), name).toBeNull();
     const readme = text(refused, 'site-README.txt').replace(/\s+/g, ' ');
-    expect(readme).toContain('.prj Not written. EPSG:2229 is defined in US survey feet, but the source does not confirm that unit');
+    expect(readme).toContain('.prj Not written. No .tif file here carries a horizontal CRS key: EPSG:2229 is defined in US survey feet, but the source does not confirm that unit');
     // The same code in its own unit, and a source WKT, are written.
     const agreed = buildDemPackage(result(), { ...DEM_PKG_OPTS, basename: 'site', linearUnit: 'us-survey-foot' });
     expect(text(agreed, 'site-chm.prj')).toBe(wktForEpsg(2229));

@@ -172,6 +172,10 @@ export function readablePickAccept(
   return accept ? (index) => readable(index) && accept(index) : readable;
 }
 
+/** The line of a file that holds Withheld points and has no field to mark them. */
+export const withheldNotMarkedLine = (n: number): string =>
+  `${n.toLocaleString('en-US')} Withheld point${n === 1 ? ' is' : 's are'} written without the flag: the format has no field for it`;
+
 /**
  * How many of a run of points a context would leave out.
  *

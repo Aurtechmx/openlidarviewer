@@ -64,7 +64,8 @@ function setup(opts: Setup = {}) {
 
   const confirm = vi.fn(async (_o: ConfirmOptions): Promise<ConfirmChoice> => {
     opts.duringDialog?.(ctl);
-    return opts.answer ?? 'cancel';
+    // The question whether the saved file arrived has no save of its own.
+    return opts.answer === 'alternate' && !_o.alternateLabel ? 'confirm' : opts.answer ?? 'cancel';
   });
   const saveSession = vi.fn(async () => true);
   const requests: ReplaceRequest[] = [];
@@ -150,6 +151,7 @@ describe.each<Format>(['las', 'laz'])('heavy %s open over an open stream', (form
   it('Save session, then replace saves before the build and clears after the commit', async () => {
     const t = setup({ format, stream: true, answer: 'alternate' });
     const result = await t.open();
+    expect(t.confirm).toHaveBeenCalledTimes(2);
     expect(result.status).toBe('attached');
     expect(t.saveSession).toHaveBeenCalledTimes(1);
     expect(t.saveSession.mock.invocationCallOrder[0]!).toBeLessThan(t.runIndex.mock.invocationCallOrder[0]!);

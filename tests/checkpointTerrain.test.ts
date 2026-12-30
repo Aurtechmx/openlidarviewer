@@ -677,3 +677,27 @@ describe('one comparison and its sets of rows', () => {
     expect(c.summary.toleranceDispute).toBeNull();
   });
 });
+
+describe('rows with no ID at one place', () => {
+  const line = (n: number, end: string): string => Array.from({ length: n }, (_, i) => `${i + 10.5},20.5,${end}`).join('\n');
+  const rowsOf = (text: string): CheckpointRow[] => { const t = table(text); return mapCheckpointRows(t, guessCheckpointColumns(t.header), null); };
+  const strip: CheckpointGrid = { z: new Float32Array(20).fill(100), coverage: new Uint8Array(20).fill(2), cols: 20, rows: 1, cellSizeM: 1, originH1: 10, originH2: 20 };
+  const accuracy = (rows: readonly CheckpointRow[]) => compareCheckpoints(strip, { x: 0, y: 0, z: 0 }, rows, null, 'unknown').summary.accuracy;
+
+  it('takes the ID of the row at the same X and Y: a named one first, else the first with no ID', () => {
+    expect(rowsOf('id,x,y,z,usage\n,1,2,3,independent\n,1.0,2,4,independent\nA,5,6,7,independent\n,5,6,7,control\n,8,6,7,control\nB,1,9,7,independent').map((r) => r.id))
+      .toEqual(['line 2', 'line 2', 'A', 'A', 'line 6', 'B']);
+    // Two named rows at one place keep their names, and a row with no place keeps its line.
+    expect(rowsOf('id,x,y,z,usage\nA,1,2,3,independent\nB,1,2,3,independent\n,x,2,3,independent\n,x,2,3,independent').map((r) => r.id)).toEqual(['A', 'B', 'line 4', 'line 5']);
+  });
+
+  it('twenty copies of one row are one place, and give no accuracy figure', () => {
+    expect(accuracy(rowsOf(`x,y,z,usage\n${'10.5,20.5,100,independent\n'.repeat(20)}`))).toMatchObject({ status: 'refused', reason: 'duplicate-id' });
+    expect(accuracy(rowsOf(`x,y,z,usage\n${line(20, '100,independent')}`)).status).toBe('reported');
+  });
+
+  it('a control row at the place of an independent one is seen, as with an ID', () => {
+    expect(accuracy(rowsOf(`x,y,z,usage\n${line(20, '100,independent')}\n10.5,20.5,100,control`))).toMatchObject({ status: 'refused', reason: 'leakage' });
+    expect(accuracy(rowsOf(`x,y,z,usage\n${line(20, '100,independent')}\n10.6,20.5,100,control`)).status).toBe('reported');
+  });
+});

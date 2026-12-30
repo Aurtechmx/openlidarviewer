@@ -774,6 +774,23 @@ describe('checkpoint dialog: survey points from a LandXML file', () => {
     expect(ui.compared.at(-1)![0]!.sigma).toBe(0.01);
   });
 
+  it('does not carry the meaning of the uncertainty from one CSV to the next, with or without a survey file option', async () => {
+    for (const ui of [open(), openSurvey()]) {
+      const meaning = ui.byLabel('Meaning of the reference uncertainty');
+      const give = async (name: string) => {
+        const csv = deferred();
+        ui.choose(name, csv);
+        csv.resolve('id,x,y,z,usage,sigma\nA1,5,5,0,independent,0.05\n');
+        await flush();
+      };
+      await give('first.csv');
+      meaning.value = 'standard-deviation';
+      meaning.fire('change');
+      await give('second.csv');
+      expect(meaning.value).toBe('unknown');
+    }
+  });
+
   it('does not carry the meaning of the uncertainty from one file to the next', async () => {
     const ui = openSurvey();
     const meaning = ui.byLabel('Meaning of the reference uncertainty');

@@ -54,12 +54,12 @@ describe('requestReplace', () => {
   const held = { measurements: 1, annotations: 2, views: 0, names: ['b.las'] };
   it('keeps a copy of waiting work that the saved file cannot hold', async () => {
     const stream = guardDeps(some());
-    stream.confirm.mockResolvedValue('alternate');
+    stream.confirm.mockResolvedValueOnce('alternate').mockResolvedValue('confirm');
     expect(await requestReplace({ kind: 'import', name: 'n', held, noScan: true }, stream.deps)).toBe('replace');
     expect(stream.saveSession).toHaveBeenCalledOnce();
     expect(stream.snapshot).toHaveBeenCalledWith(true);
     const scan = guardDeps(some());
-    scan.confirm.mockResolvedValue('alternate');
+    scan.confirm.mockResolvedValueOnce('alternate').mockResolvedValue('confirm');
     await requestReplace({ kind: 'import', name: 'n', held }, scan.deps);
     expect(scan.snapshot).not.toHaveBeenCalled();
   });
@@ -119,10 +119,29 @@ describe('requestReplace', () => {
   it('Save runs the session save first and only then answers replace', async () => {
     const order: string[] = [];
     const { deps, confirm } = guardDeps(some(), { saveSession: async () => { order.push('save'); return true; } });
-    confirm.mockResolvedValue('alternate');
+    confirm.mockResolvedValueOnce('alternate').mockImplementationOnce(async () => { order.push('asked'); return 'confirm'; });
     const out = await requestReplace({ kind: 'import', name: 'a' }, deps);
     order.push(out);
-    expect(order).toEqual(['save', 'replace']);
+    expect(order).toEqual(['save', 'asked', 'replace']);
+  });
+  it('replaces nothing when the user says the saved file did not arrive', async () => {
+    for (const kind of ['scan', 'import'] as const) {
+      const { deps, confirm, saveSession, snapshot } = guardDeps(some());
+      confirm.mockResolvedValueOnce('alternate').mockResolvedValueOnce('cancel');
+      expect(await requestReplace({ kind, name: 'a' }, deps)).toBe('cancel');
+      expect(saveSession).toHaveBeenCalledOnce();
+      expect(snapshot).not.toHaveBeenCalled();
+      expect(confirm.mock.calls[1]![0]).toMatchObject({ title: 'Is the session file saved?', confirmLabel: 'Replace', cancelLabel: 'Keep current work' });
+    }
+  });
+  it('counts a shape being drawn for a scan, which clears it, and not for an import, which keeps it', async () => {
+    expect(wouldLoseWork({ ...none, openShape: true }, { kind: 'scan', name: 'a' })).toBe(true);
+    expect(wouldLoseWork({ ...none, openShape: true }, { kind: 'import', name: 'a' })).toBe(false);
+    const { deps, confirm, notify } = guardDeps(some({ openShape: true }));
+    confirm.mockResolvedValue('confirm');
+    await requestReplace({ kind: 'scan', name: 'a' }, deps);
+    expect(confirm.mock.calls[0]![0].message).toContain('The session file does not hold the unfinished measurement.');
+    expect(notify).toHaveBeenCalledWith('The replaced work is kept for recovery in this browser, without the unfinished measurement.');
   });
   it('a failed save cancels and says so', async () => {
     const { deps, confirm, notify } = guardDeps(some(), { saveSession: async () => false });
@@ -206,6 +225,11 @@ describe('requestReplace', () => {
     const viewer = { measure: { getMeasurements: () => [] }, annotate: { getAnnotations: () => notes, attachments: { has: () => true } } };
     const scoped = staticWorkScope(viewer as never, ['layer'])(some({ attachedFiles: 5 }));
     expect(scoped).toMatchObject({ annotations: 1, attachedFiles: 2 });
+  });
+  it('counts the shape being drawn when it is on the stream, and not when it is on a layer that stays open', async () => {
+    const { staticWorkScope } = await import('../src/app/heavyReplace');
+    const scoped = (draftLayers: string[]) => staticWorkScope({ measure: { getMeasurements: () => [], draftLayers }, annotate: { getAnnotations: () => [] } } as never, ['layer'])(some({ openShape: true })).openShape;
+    expect([scoped(['preview-1']), scoped(['layer']), scoped(['preview-1', 'layer'])]).toEqual([true, false, false]);
   });
   it('a second request while the dialog is open is refused instead of stacking', async () => {
     let release: (v: 'confirm') => void = () => {};

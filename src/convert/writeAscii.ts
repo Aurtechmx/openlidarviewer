@@ -18,9 +18,11 @@ import type { GlobalPoints } from './globalPoints';
 import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID } from '../model/PointCloud';
 import { singleLine } from '../export/safeText';
 import { StringLineSink, Utf8ChunkSink, type LineSink } from '../io/textChunks';
-import { horizontalUnitComment, verticalUnitComment } from '../io/textVerticalUnit';
+import { DEPTH_AXIS_LINE, horizontalUnitComment, verticalUnitComment } from '../io/textVerticalUnit';
 import { metresPerLinearUnit } from '../io/crs';
 import { localUnitOf, ownName, type SourceCrs } from './crsStatement';
+import { statesDepthAxis } from './crsRecord';
+import { isWithheld, withheldCount } from '../science/withheldPolicy';
 import { ownCodeUnitConflict } from './epsgUnitConflict';
 import { isLocalLinearUnit, type LocalLinearUnit } from '../geo/CrsOverrideStore';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
@@ -93,14 +95,16 @@ export type XyzCrs = {
   readonly verticalUnitToMetres?: number | null;
   /** True when that unit was assumed from the source horizontal unit, not declared. */
   readonly verticalUnitAssumed?: boolean;
+  /** True when z is a depth, positive down: the `# vertical-axis: down` line says so. */
+  readonly verticalAxisDown?: boolean;
   /** True when x and y are longitude and latitude and no code says so: the `# columns:` line names them. */
   readonly degreeAxes?: boolean;
 };
 
 /**
  * The machine-readable header of an OLV XYZ file: the product line, the
- * `# crs:` line, and the `# horizontal-unit:`, `# vertical-crs:` and
- * `# vertical-unit:` lines when known. `loadXyz` reads the CRS back only under the product line.
+ * `# crs:` line, and the `# horizontal-unit:`, `# vertical-crs:`,
+ * `# vertical-unit:` and `# vertical-axis:` lines when known. `loadXyz` reads the CRS back only under the product line.
  */
 export function xyzCrsHeaderLines(crs: XyzCrs): string[] {
   const lines = ['# OpenLiDARViewer XYZ export', crsComment(crs.epsg, crs.crsName)];
@@ -110,6 +114,7 @@ export function xyzCrsHeaderLines(crs: XyzCrs): string[] {
   if (vertical) lines.push(vertical);
   const unit = verticalUnitComment(crs.verticalUnitToMetres, crs.verticalUnitAssumed === true);
   if (unit) lines.push(unit);
+  if (crs.verticalAxisDown) lines.push(DEPTH_AXIS_LINE);
   return lines;
 }
 
@@ -148,10 +153,16 @@ export function xyzCrsOf(crs: ResolvedCrs | null | undefined): XyzCrs {
   const zUnit = verticalMetresPerUnit(ctx, 'horizontal-when-known');
   const verticalEpsg = vCode != null && vCodeUnit !== undefined && zUnit !== undefined && Math.abs(vCodeUnit - zUnit) < 1e-12 ? vCode : null;
   const verticalUnitToMetres = ctx.verticalScaleState === 'invalid' ? Number.NaN : verticalMetresPerUnit(ctx, 'none') ?? null;
-  return { epsg, crsName, localUnit: localUnitOf(crs), verticalEpsg, verticalUnitToMetres, ...headerWithoutCode(crs) };
+  return { epsg, crsName, localUnit: localUnitOf(crs), verticalEpsg, verticalUnitToMetres, ...(statesDepthAxis(crs, verticalEpsg) ? { verticalAxisDown: true } : {}), ...headerWithoutCode(crs) };
 }
 
 /** Emit the XYZ file, one line at a time, to `sink`. The single place its rows are formatted. */
+/** The flags of the points when one of them is Withheld, which the `withheld` column then marks 1 and the others 0. */
+function withheldFlags(g: GlobalPoints): ArrayLike<number> | null {
+  const flags = g.classificationFlags;
+  return flags && flags.length >= g.count && withheldCount(flags.subarray(0, g.count)) > 0 ? flags : null;
+}
+
 function emitXyz(
   sink: LineSink,
   g: GlobalPoints,
@@ -169,17 +180,19 @@ function emitXyz(
   // Colour is written as whole 0-255 values. Saying so keeps a file whose
   // values are all 0 or 1 from being read back as 0-1 colour.
   if (c) sink.line('# colour: 0-255');
-  if (crs?.degreeAxes) sink.line(`# columns: lon lat z${c ? ' r g b' : ''}`);
+  const flags = withheldFlags(g);
+  if (crs?.degreeAxes || flags) sink.line(`# columns: ${crs?.degreeAxes ? 'lon lat' : 'x y'} z${c ? ' r g b' : ''}${flags ? ' withheld' : ''}`);
   const h = horizontalPrecision(precision, geographic);
   for (let i = 0; i < g.count; i++) {
     const base = `${fmt(g.x[i], h)} ${fmt(g.y[i], h)} ${fmt(g.z[i], precision)}`;
+    const mark = flags ? ` ${isWithheld(flags[i]!) ? 1 : 0}` : '';
     if (c) {
       // A colour the source flags invalid is unavailable, not a measured value.
       sink.line(g.attributeInvalid && (g.attributeInvalid[i] & ATTR_COLOUR_INVALID) !== 0
-        ? `${base} nan nan nan`
-        : `${base} ${c[i * 3]} ${c[i * 3 + 1]} ${c[i * 3 + 2]}`);
+        ? `${base} nan nan nan${mark}`
+        : `${base} ${c[i * 3]} ${c[i * 3 + 1]} ${c[i * 3 + 2]}${mark}`);
     } else {
-      sink.line(base);
+      sink.line(base + mark);
     }
   }
 }
@@ -238,6 +251,8 @@ export interface AscOptions {
   verticalUnitToMetres?: number | null;
   /** True when that unit was assumed from the source horizontal unit, not declared. */
   verticalUnitAssumed?: boolean;
+  /** See {@link XyzCrs.verticalAxisDown}. */
+  verticalAxisDown?: boolean;
   /** True when the output frame is geographic (lon/lat degrees). */
   geographic?: boolean;
   /**
@@ -266,6 +281,7 @@ function emitAsc(sink: LineSink, g: GlobalPoints, opts: AscOptions): void {
   if (verticalComment) sink.line(verticalComment);
   const unitComment = verticalUnitComment(opts.verticalUnitToMetres, opts.verticalUnitAssumed === true);
   if (unitComment) sink.line(unitComment);
+  if (opts.verticalAxisDown) sink.line(DEPTH_AXIS_LINE);
   const datumComment = datumTransformComment(opts.datumNote);
   if (datumComment) sink.line(datumComment);
   for (const l of opts.provenance ?? []) sink.line(`# ${singleLine(l)}`);
@@ -274,16 +290,18 @@ function emitAsc(sink: LineSink, g: GlobalPoints, opts: AscOptions): void {
   // The measured values, when the 16-bit store changes one; written in the
   // shortest form that reads back as the same number.
   const measured = it && g.sourceIntensity && g.sourceIntensity.length >= g.count ? g.sourceIntensity : undefined;
+  const flags = withheldFlags(g);
   const field = opts.normalisedIntensity ? ' intensity_normalised' : ' intensity';
-  sink.line(`# columns: ${opts.degreeAxes ? 'lon lat' : 'x y'} z${hasI ? field : ''}`);
+  sink.line(`# columns: ${opts.degreeAxes ? 'lon lat' : 'x y'} z${hasI ? field : ''}${flags ? ' withheld' : ''}`);
   for (let i = 0; i < g.count; i++) {
     const base = `${fmt(g.x[i], h)} ${fmt(g.y[i], h)} ${fmt(g.z[i], precision)}`;
+    const mark = flags ? ` ${isWithheld(flags[i]!) ? 1 : 0}` : '';
     if (!it) {
-      sink.line(base);
+      sink.line(base + mark);
       continue;
     }
     const missing = (g.attributeInvalid && (g.attributeInvalid[i] & ATTR_INTENSITY_INVALID) !== 0) || (measured && !Number.isFinite(measured[i]));
-    sink.line(`${base} ${missing ? 'nan' : measured ? String(measured[i]) : it[i]}`);
+    sink.line(`${base} ${missing ? 'nan' : measured ? String(measured[i]) : it[i]}${mark}`);
   }
 }
 

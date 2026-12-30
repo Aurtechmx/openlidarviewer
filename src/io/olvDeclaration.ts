@@ -44,7 +44,7 @@
  *
  * Pure: no DOM, no I/O.
  */
-import type { ClassificationState, ClassMark, ClassState } from '../model/PointCloud';
+import { REPLACED_FRAME, type ClassificationState, type ClassMark, type ClassState } from '../model/PointCloud';
 import { CLASS_ORIGIN_UNKNOWN_NOTE } from '../export/clearedClassNote';
 import { recordFields, selectionFromRecord, selectionRecordFields, type InheritedSelection } from './olvSelection';
 
@@ -61,6 +61,8 @@ export interface OlvClassOrigin {
   readonly edited?: boolean;
   /** Source codes of unknown origin (`class-origin=unknown`); state is `source`. */
   readonly originUnknown?: boolean;
+  /** Derived codes made before the coordinate system of the scan was changed (`class-frame=replaced`). */
+  readonly frameReplaced?: boolean;
 }
 
 /**
@@ -69,7 +71,7 @@ export interface OlvClassOrigin {
  */
 export function classMarkOf(o: OlvClassOrigin): ClassMark {
   return {
-    state: o.state, frame: 0,
+    state: o.state, frame: o.state === 'derived' && o.frameReplaced ? REPLACED_FRAME : 0,
     ...(o.method ? { method: o.method } : {}),
     ...(o.filled ? { filled: true } : {}),
     ...(o.edited ? { edited: true } : {}),
@@ -129,6 +131,7 @@ export function olvDeclarationLine(d: OlvDeclaration): string | null {
     if (c.state === 'derived' && c.method && METHOD.test(c.method)) parts.push(`class-method=${c.method}`);
     if (c.state === 'derived' && c.filled) parts.push('class-filled=yes');
     if (c.edited) parts.push('class-edited=yes');
+    if (c.state === 'derived' && c.frameReplaced) parts.push('class-frame=replaced');
   }
   if (d.intensityNormalised) parts.push('intensity=normalised');
   if (d.gpsTimeMeasured) parts.push('gps-time=measured');
@@ -154,6 +157,7 @@ export function parseOlvDeclaration(text: string): OlvDeclaration | null {
       ...(state === 'derived' && method !== undefined && METHOD.test(method) ? { method } : {}),
       ...(state === 'derived' && fields.get('class-filled') === 'yes' ? { filled: true } : {}),
       ...(fields.get('class-edited') === 'yes' ? { edited: true } : {}),
+      ...(state === 'derived' && fields.get('class-frame') === 'replaced' ? { frameReplaced: true } : {}),
     }
     : undefined;
   const intensityNormalised = fields.get('intensity') === 'normalised';

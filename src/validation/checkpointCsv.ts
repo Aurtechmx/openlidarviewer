@@ -232,14 +232,18 @@ const number = (f: string | undefined): number => (f === undefined || f.trim() =
  * when no usage column is mapped; null leaves every checkpoint without a usage.
  */
 export function mapCheckpointRows(table: CheckpointTable, mapping: CheckpointMapping, defaultUsage: CheckpointUsage | null): CheckpointRow[] {
-  return table.rows.map(({ line, fields }) => {
+  // A row with no ID at the X and Y of another row is the same place, so it takes that row's ID.
+  const unnamed = new Set<number>();
+  const rows = table.rows.map(({ line, fields }): CheckpointRow => {
     const past = isPastHeader(table, fields);
     const at = (role: CheckpointRole) => (mapping[role] === undefined ? undefined : fields[mapping[role]!]);
     const x = number(at('x'));
     const y = number(at('y'));
     const z = number(at('z'));
     // A field too many shifts the columns after it, never the first one.
-    const id = (past && mapping.id !== 0 ? '' : at('id') ?? '').trim() || `line ${line}`;
+    const stated = (past && mapping.id !== 0 ? '' : at('id') ?? '').trim();
+    if (!stated) unnamed.add(line);
+    const id = stated || `line ${line}`;
     const usageText = mapping.usage === undefined ? (defaultUsage ?? 'not stated') : (at('usage') ?? '').trim();
     const usage = mapping.usage === undefined ? defaultUsage : readUsage(usageText);
     if (past) {
@@ -255,4 +259,10 @@ export function mapCheckpointRows(table: CheckpointTable, mapping: CheckpointMap
     else if (sigma !== null && !(Number.isFinite(sigma) && sigma >= 0)) problem = 'The reference uncertainty is not a number of zero or more.';
     return { line, id, x, y, z, usage, usageText, stratum, sigma, problem };
   });
+  const idAt = new Map<string, string>();
+  const place = (r: CheckpointRow): string => `${r.x},${r.y}`;
+  for (const named of [true, false]) {
+    for (const r of rows) if (unnamed.has(r.line) !== named && Number.isFinite(r.x) && Number.isFinite(r.y) && !idAt.has(place(r))) idAt.set(place(r), r.id);
+  }
+  return rows.map((r) => (unnamed.has(r.line) ? { ...r, id: idAt.get(place(r)) ?? r.id } : r));
 }

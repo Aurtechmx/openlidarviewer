@@ -7,13 +7,13 @@
  * session over measurements, annotations or saved views, both ask here.
  *
  * It reuses the close-scan guard's work counts and the shared confirm dialog.
- * Save runs the session save first, Replace keeps a recovery snapshot and then
+ * Save runs the session save first and then asks whether the file arrived, Replace keeps a recovery snapshot and then
  * lets the caller discard, Cancel changes nothing. With no work at risk it asks
  * nothing and answers `none`.
  */
 
 import { openConfirmChoice, type ConfirmChoice, type ConfirmOptions } from '../ui/Modal';
-import { describeDiscardableWork, hasDiscardableWork, onClosedScan, withoutScanLine, type DiscardableWork } from './closeScanGuard';
+import { confirmFileSaved, describeDiscardableWork, hasDiscardableWork, onClosedScan, OPEN_SHAPE_LINE, withoutScanLine, type DiscardableWork } from './closeScanGuard';
 import { ATTACHED_FILES_NOTE } from './attachedFiles';
 import { memoryCopyLine } from './memoryCopies';
 import { joinLayerNames, keepClassEditsLine } from './classEditLayers';
@@ -61,12 +61,12 @@ export interface ReplaceGuardDeps {
 
 /**
  * The work an action would discard. An import replaces measurements,
- * annotations and saved views only; it leaves class edits, computed results
- * and the recovery journal alone.
+ * annotations and saved views only; it leaves class edits, computed results,
+ * the shape being drawn and the recovery journal alone.
  */
 export function workAtRisk(work: DiscardableWork, kind: ReplaceRequest['kind']): DiscardableWork {
   if (kind === 'scan') return { ...work, results: 0 };
-  return { ...work, classEdits: false, results: 0 };
+  return { ...work, classEdits: false, results: 0, ...(work.openShape ? { openShape: false } : {}) };
 }
 
 /** Whether the request would discard anything. */
@@ -135,7 +135,7 @@ export function requestReplace(req: ReplaceRequest, deps: ReplaceGuardDeps): Pro
     const keep = async (): Promise<void> => {
       let kept = false;
       try { kept = (await deps.snapshot?.(!!req.held)) === true; } catch { kept = false; }
-      const without = joinLayerNames([work.attachedFiles ? 'its attached files' : '', work.classEdits ? 'its class edits' : '', work.draft ? 'the unsaved annotation edit' : '', work.withoutScan ? onClosedScan(work.withoutScan) : ''].filter(Boolean));
+      const without = joinLayerNames([work.attachedFiles ? 'its attached files' : '', work.classEdits ? 'its class edits' : '', work.draft ? 'the unsaved annotation edit' : '', work.openShape ? 'the unfinished measurement' : '', work.withoutScan ? onClosedScan(work.withoutScan) : ''].filter(Boolean));
       if (kept) deps.notify?.(`The replaced work is kept for recovery in this browser${without && `, without ${without}`}.`);
     };
     if (req.noSave && inScene) {
@@ -157,6 +157,7 @@ export function requestReplace(req: ReplaceRequest, deps: ReplaceGuardDeps): Pro
     else if (!work.classEdits) lines.push('Save the current session first to keep it.');
     else if (counted) lines.push('Save the current session first to keep the measurements, annotations and views.');
     if (save && work.withoutScan) lines.push(withoutScanLine(work.withoutScan));
+    if (save && work.openShape) lines.push(OPEN_SHAPE_LINE);
     if (save && work.attachedFiles) lines.push(ATTACHED_FILES_NOTE);
     if (work.classEdits) lines.push(keepClassEditsLine(work.classEditLayers ?? []));
     if (work.memoryCopy && req.kind === 'scan') lines.push(memoryCopyLine(work.memoryCopy));
@@ -184,6 +185,7 @@ export function requestReplace(req: ReplaceRequest, deps: ReplaceGuardDeps): Pro
         deps.notify?.(classChangesLeftOutLine(leftOut));
         return 'cancel';
       }
+      if (!(await confirmFileSaved(deps.confirm ?? openConfirmChoice, 'the current work is replaced', 'Replace', 'Keep current work'))) return 'cancel';
       // The saved file holds no work that waits for a scan that is not open.
       if (req.held && req.noScan) await keep();
       return 'replace';

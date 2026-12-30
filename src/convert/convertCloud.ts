@@ -95,7 +95,7 @@ import {
   channelGapDetails, lossDetail, lossLedger, notIncludedDetails, notReadDetails, omittedClassesRemedy, sourceColumnDetails, spectralDetails, unwrittenDescriptions, type LossDetail, type LossRemedy,
 } from './lossDetails';
 import { hasText, localUnitOf, ownName, statedXY, statesCrs, statesHorizontal, statesUnit, uncodedSystem, type SourceCrs } from './crsStatement';
-import { assignReplaces, definitionOfCodes, heightsNotStated, nameBesideCode, unitBesideCode, unitBesideName, verticalCodeReplaced, wktReplaced, type WrittenHeights } from './crsRecord';
+import { assignReplaces, definitionOfCodes, heightsNotStated, nameBesideCode, statesDepthAxis, unitBesideCode, unitBesideName, verticalCodeReplaced, wktReplaced, type WrittenHeights } from './crsRecord';
 import { lossBlockMessage, lossBlocks } from './lossPolicy';
 import { GPS_TIME_VALID_FIELD, INTENSITY_VALID_FIELD, NORMALISED_INTENSITY_FIELD, RGB_VALID_FIELD, extraBytesNames, withIntensityExtraBytes, type RenamedField } from './intensityExtraBytes';
 
@@ -294,7 +294,7 @@ export function convertCloud(
       validityUnconfirmedLine(f, opts.format === 'las14' && cloud.extraBytes !== undefined && cloud.extraBytesRecord !== undefined)),
     ...recordsNotReadLines(cloud.metadata?.spectral, (opts.format === 'las' || opts.format === 'las14') && opts.omitClassification !== true),
     // Derived codes say so, with the method, in every file that carries them.
-    ...[derivedClassLine({ provenance: cloud.classificationProvenance, method: cloud.derivedMethod, filled: cloud.classMark.filled }, opts.omitClassification === true),
+    ...[derivedClassLine({ provenance: cloud.classificationProvenance, method: cloud.derivedMethod, filled: cloud.classMark.filled, frameReplaced: cloud.derivedClassificationFrameInvalid }, opts.omitClassification === true),
       unknownClassOriginLine(cloud.classificationProvenance === 'source' && cloud.classMark.originUnknown === true, opts.omitClassification === true)].filter((l): l is string => l !== null),
   ];
   // The source's own 32-bit step, in the source CRS: the LAS scale and the decimals written say nothing of it.
@@ -1101,6 +1101,7 @@ export function convertCloud(
     if (!textVertical.ok) return fail(textVertical.message, crsNote);
     const verticalUnitToMetres = textVertical.toMetres;
     const verticalUnitAssumed = textVertical.assumed;
+    const verticalAxisDown = statesDepthAxis(sourceCrs, verticalEpsg);
     // The .prj beside a kept file is the source WKT, which can hold the unit and the heights itself.
     const keptWkt = mode === 'keep' && Boolean(sourceCrs?.wkt);
     const inSourceCrs = mode === 'keep' || (mode === 'reproject' && !reprojectApplied);
@@ -1113,7 +1114,7 @@ export function convertCloud(
       }
     }
     const sidecarStates = mode === 'keep' && isCompoundSourceWkt(sourceCrs?.wkt);
-    noteHeights({ code: verticalEpsg, wkt: sidecarStates ? sourceCrs?.wkt : null }, { other: verticalUnitAssumed && !sidecarStates, assumed: verticalUnitAssumed });
+    noteHeights({ code: verticalEpsg, wkt: sidecarStates ? sourceCrs?.wkt : null, axisDown: verticalAxisDown }, { other: verticalUnitAssumed && !sidecarStates, assumed: verticalUnitAssumed });
     if (outEpsg != null && !keptWkt && !uncoded) noteDefinition(textSidecar().prj ?? null, verticalEpsg ?? null);
     ledger?.add(...descriptionDetails(cloud, opts, false, []));
     if (ledger) {
@@ -1132,8 +1133,8 @@ export function convertCloud(
     const crsName = sourceCrs?.source === 'default-assumption' ? null : sourceCrs?.name ?? null;
     bytes =
       opts.format === 'asc'
-        ? writeAscBytes(g, { normalisedIntensity: writesDisplayIntensity(cloud.metadata, g.sourceIntensity), precision: opts.asciiPrecision, epsg: outEpsg, verticalEpsg, verticalUnitToMetres, verticalUnitAssumed, crsName, localUnit: localUnitOf(sourceCrs), ...uncoded, geographic: angularXY || possibleDegrees, degreeAxes: degreesWithoutCrs, datumNote, provenance: asciiProvenance })
-        : writeXyzBytes(g, opts.asciiPrecision ?? 3, angularXY || possibleDegrees, datumNote, asciiProvenance, { epsg: outEpsg, verticalEpsg, verticalUnitToMetres, verticalUnitAssumed, crsName, localUnit: localUnitOf(sourceCrs), ...uncoded, degreeAxes: degreesWithoutCrs });
+        ? writeAscBytes(g, { normalisedIntensity: writesDisplayIntensity(cloud.metadata, g.sourceIntensity), precision: opts.asciiPrecision, epsg: outEpsg, verticalEpsg, verticalUnitToMetres, verticalUnitAssumed, verticalAxisDown, crsName, localUnit: localUnitOf(sourceCrs), ...uncoded, geographic: angularXY || possibleDegrees, degreeAxes: degreesWithoutCrs, datumNote, provenance: asciiProvenance })
+        : writeXyzBytes(g, opts.asciiPrecision ?? 3, angularXY || possibleDegrees, datumNote, asciiProvenance, { epsg: outEpsg, verticalEpsg, verticalUnitToMetres, verticalUnitAssumed, verticalAxisDown, crsName, localUnit: localUnitOf(sourceCrs), ...uncoded, degreeAxes: degreesWithoutCrs });
   }
 
   log.push({ level: 'info', message: `Wrote ${g.count.toLocaleString('en-US')} points as ${spec.label}.` });
@@ -1265,7 +1266,7 @@ function lasDeclarationLines(cloud: PointCloud, g: GlobalPoints, opts: ConvertOp
   const handEdited = opts.classesHandEdited ?? (prov === 'source' && opts.classesEdited === true);
   const line = olvDeclarationLine({
     ...(withClasses
-      ? { classOrigin: { state: prov, method: cloud.derivedMethod, filled: cloud.classMark.filled === true, edited: cloud.classMark.edited === true || handEdited, originUnknown: prov === 'source' && cloud.classMark.originUnknown === true } }
+      ? { classOrigin: { state: prov, method: cloud.derivedMethod, filled: cloud.classMark.filled === true, frameReplaced: cloud.derivedClassificationFrameInvalid, edited: cloud.classMark.edited === true || handEdited, originUnknown: prov === 'source' && cloud.classMark.originUnknown === true } }
       : {}),
     // The LAS intensity field holds the display store even when Extra Bytes
     // preserve a separate copy of the measured values.

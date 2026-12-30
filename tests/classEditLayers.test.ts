@@ -143,7 +143,7 @@ describe('guards see edits on a layer that is not active', () => {
     const notify = vi.fn();
     const work = () => ({ ...NO_WORK, ...staticClassEditWork(v) });
     const saveSession = vi.fn(async () => { noteClassChangeSave({ stored: [], tooLarge: ['a.las'] }); return true; });
-    const guard = createCloseScanGuard({ work, close, saveSession, notify, confirm: async () => 'alternate' });
+    const guard = createCloseScanGuard({ work, close, saveSession, notify, confirm: async (o) => (o.alternateLabel ? 'alternate' : 'confirm') });
     expect(await guard()).toBe(false);
     expect(close).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(expect.stringMatching(/saved without the class changes on a\.las.*still open.*export a\.las as LAS/));

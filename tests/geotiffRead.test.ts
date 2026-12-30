@@ -4,6 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { decodeGeoTiff, lzwDecode, packBitsDecode, pixelToMap, readGeoTiffInfo, GeoTiffError, type DecodeOptions, type TileImageDecoder } from '../src/io/geotiffRead';
+import { elevationTiff } from './helpers/elevationTiff';
 import { jpegOfSize, webpOfSize } from './helpers/plainTiff';
 
 // ── A small TIFF writer for tests ───────────────────────────────────────────
@@ -751,6 +752,30 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
     const eight = await build();
     patchEntries(eight, 1, (t) => t === 258, { value: 8 });
     await expect(decode(eight)).rejects.toThrow(/1-bit/);
+  });
+
+  it('refuses an image or a mask whose bytes hold their bits in reverse order, and reads one that states the usual order', async () => {
+    const rows = [[103, 104], [101, 102]];
+    const open = (order: number, on: 'image' | 'mask') => {
+      const bytes = elevationTiff({
+        rows, type: 'uint8', mask: [[1, 1], [1, 0]],
+        ...(on === 'image' ? { fields: [[266, 3, Uint8Array.of(order, 0), 1]] } : {}),
+      });
+      // The mask directory has no such field, so its compression entry, which states the default, is turned into one.
+      if (on === 'mask') {
+        patchEntries(bytes, 1, (t) => t === 259, { value: order });
+        const v = new DataView(bytes.buffer);
+        const first = v.getUint32(4, true);
+        const second = v.getUint32(first + 2 + v.getUint16(first, true) * 12, true);
+        for (let at = second + 2; at < second + 2 + v.getUint16(second, true) * 12; at += 12) if (v.getUint16(at, true) === 259) v.setUint16(at, 266, true);
+      }
+      const blob = new Blob([bytes]);
+      return readGeoTiffInfo(blob).then((info) => decodeGeoTiff(blob, info));
+    };
+    await expect(open(2, 'image')).rejects.toThrow('The image stores the bits of each byte in reverse order (FillOrder 2), which OLV does not read.');
+    await expect(open(2, 'mask')).rejects.toThrow('The image mask stores the bits of each byte in reverse order (FillOrder 2), which OLV does not read.');
+    await expect(open(1, 'image')).resolves.toBeDefined();
+    await expect(open(1, 'mask')).resolves.toBeDefined();
   });
 
   describe('hidden pixels', () => {

@@ -55,6 +55,7 @@ function onStream(ids: readonly string[], staticOwners: readonly string[]): bool
 /** The stores a replace reads and prunes. */
 export interface ReplaceWorkStores {
   measure: {
+    readonly draftLayers?: readonly string[];
     getMeasurements(): readonly (OwnedItem & { id: string })[]; removeMeasurement(id: string): unknown; claimUnowned(owner: string): void;
     heldWork?(): readonly OwnedItem[]; forgetShapes?(gone: (layerIds: readonly string[]) => boolean): boolean;
   };
@@ -86,6 +87,7 @@ export function staticWorkScope(viewer: ReplaceWorkStores, staticOwners: readonl
     views: 0,
     ...(work.classEdits ? { classEdits: false, classEditLayers: [] } : {}),
     ...(work.draft ? { draft: onStream(annotate.cardLayer ? [annotate.cardLayer] : [], staticOwners) } : {}),
+    ...(work.openShape ? { openShape: onStream(measure.draftLayers ?? [], staticOwners) } : {}),
     ...(work.attachedFiles && annotate.attachments ? { attachedFiles: heldFileCount(notes(), annotate.attachments) } : {}),
     ...(work.withoutScan ? { withoutScan: [...shapes(), ...notes()].filter((x) => ownerIdsOf(x).includes(RETIRED_SCAN_OWNER)).length } : {}),
     // A copy open as a static layer stays open.

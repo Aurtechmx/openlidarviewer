@@ -74,6 +74,9 @@ export interface ClassMark {
   readonly originUnknown?: boolean;
 }
 
+/** The {@link ClassMark.frame} of derived codes whose file says the frame they were made in was replaced: no frame count equals it. */
+export const REPLACED_FRAME = -1;
+
 /** The cloud facts the hand-edit rules read (a {@link PointCloud} has them all). */
 export interface ClassOriginFacts {
   readonly classificationProvenance?: string;
@@ -843,7 +846,7 @@ export class PointCloud {
     this.sourceIntensity = options.sourceIntensity;
     this._classification = options.classification;
     this._classificationFlags = options.classificationFlags;
-    if (options.classMark && options.classification) this._classMark = { ...options.classMark, frame: 0 };
+    if (options.classMark && options.classification) this._classMark = { ...options.classMark, frame: options.classMark.frame === REPLACED_FRAME ? REPLACED_FRAME : 0 };
     this.normals = options.normals;
     this.returnNumber = options.returnNumber;
     this.returnCount = options.returnCount;
@@ -977,6 +980,11 @@ export class PointCloud {
   /** Mark the live codes as edited by hand before they were read (see {@link ClassMark.edited}). */
   markClassesEdited(): void {
     this._classMark = { ...this._classMark, edited: true };
+  }
+
+  /** Mark the live derived codes as made in a frame replaced before they were read (see {@link REPLACED_FRAME}). */
+  markClassFrameReplaced(): void {
+    if (this._classMark.state === 'derived') this._classMark = { ...this._classMark, frame: REPLACED_FRAME };
   }
 
   /** Mark the live source codes as of unknown origin (see {@link ClassMark.originUnknown}). */
