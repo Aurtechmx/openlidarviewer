@@ -250,7 +250,7 @@
   },
   "overrides": {
     "@stryker-mutator/core": {
-      "minimatch": "^11.0.10"
+      "minimatch": "^11.0.31"
     },
     "minimatch@3": {
       "brace-expansion": "^1.1.21"
