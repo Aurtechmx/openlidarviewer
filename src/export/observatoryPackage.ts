@@ -47,7 +47,7 @@ import { observationInputDigest } from '../observation/runRecord';
 import { INPUT_NOT_RECORDED_NOTE, SOURCE_NOT_SUPPLIED_NOTE, sourceSha256Text } from '../science/exportDigestRecord';
 import { buildZip, type ZipEntry } from '../convert/zipStore';
 import { sourceInterpretationLines, sourceInterpretationOf } from '../science/sourceInterpretation';
-import { crsOriginLine, crsOriginOf, type CrsOriginInput } from '../science/crsOrigin';
+import { crsOriginLine, crsOriginOf, horizontalStatement, passportVerticalDatum, type CrsOriginInput } from '../science/crsOrigin';
 import { buildSha256Manifest, sha256Hex } from '../terrain/export/sha256';
 import { buildProcessingManifest, type ManifestParamValue, type ProcessingOpInput } from '../science/processingManifest';
 import { buildScientificAnalysisRecord } from '../science/scientificAnalysisRecord';
@@ -80,7 +80,6 @@ export interface ObservatoryPackageOptions {
    * the run record.
    */
   readonly interpretationLevel?: string | null;
-  readonly crsName?: string | null;
   /** The resolved CRS at run time, recorded as where the CRS came from; omitted when the caller did not read it. */
   readonly crs?: CrsOriginInput | null;
   readonly sourceSha256?: string | null;
@@ -566,14 +565,15 @@ export function buildObservatoryPackage(
   const manifest = buildProcessingManifest({ build: softwareVersion, source: record.source.filename, ops, sourceInterpretation });
   entries.push({ name: `${basename}/processing-manifest.json`, bytes: new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`) });
 
-  const readme = readmeText(record, { basename, generationDateIso, build, sourceCredits: options.sourceCredits, softwareVersion, crsName: options.crsName ?? null, sourceInterpretation, sourceSha256: options.sourceSha256 ?? null, sourceSha256Note: options.sourceSha256 ? null : (options.sourceSha256Note ?? SOURCE_NOT_SUPPLIED_NOTE) });
+  const horizontal = horizontalStatement(options.crs);
+  const readme = readmeText(record, { basename, generationDateIso, build, sourceCredits: options.sourceCredits, softwareVersion, crsName: horizontal?.name ?? null, sourceInterpretation, sourceSha256: options.sourceSha256 ?? null, sourceSha256Note: options.sourceSha256 ? null : (options.sourceSha256Note ?? SOURCE_NOT_SUPPLIED_NOTE) });
   entries.push({ name: `${basename}/README.md`, bytes: new TextEncoder().encode(readme) });
 
   const fieldBinEntry = entries.find((e) => e.name === `${basename}/field.bin`)!;
   const analysis = buildScientificAnalysisRecord({
     kind: 'observation-evidence-ledger',
     source: record.source.filename,
-    crs: { horizontal: options.crsName ?? 'not recorded', horizontalKnown: options.crsName != null, verticalDatum: 'unknown', verticalDatumKnown: false },
+    crs: { horizontal: horizontal?.name ?? 'not recorded', horizontalKnown: horizontal?.known ?? false, ...passportVerticalDatum(sourceInterpretation.crsOrigin) },
     methodIds: record.methods.map((m) => registeredTag(m).split('@')[0]!),
     evidenceExploratory: true,
     summary: { fieldDigest: record.fieldDigest, ...record.stateCounts },

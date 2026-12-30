@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { loadLas } from '../src/io/loadLas';
 import { resolvedFromCrsInfo, type ResolvedCrs } from '../src/geo/CoordinateTypes';
 import { sourceInterpretationOf } from '../src/science/sourceInterpretation';
-import { crsOriginOf } from '../src/science/crsOrigin';
+import { crsOriginOf, horizontalStatement } from '../src/science/crsOrigin';
 import { buildProcessingManifest, verifyProcessingManifest, type ProcessingManifest } from '../src/science/processingManifest';
 import { exportGeoContext, type ReportExportDeps } from '../src/app/reportExport';
 import { measurementsToGeoJSON } from '../src/export/measurementExport';
@@ -109,5 +109,21 @@ describe('CRS origin in export provenance', () => {
     expect(op?.params).toMatchObject({ crsOrigin: { source: 'las-evlr' } });
     expect(textOf(known, 'o/README.md')).toContain("CRS origin: NAD83(2011) / UTM zone 15N (EPSG:6344) from the extended georeference record in the file (LAS EVLR)");
     expect(textOf(zipOf(null), 'o/README.md')).toContain('CRS origin: unknown');
+    // The README's CRS row and the passport name the same system as the origin line.
+    const crsRowOf = (zip: Uint8Array) => /^ {2}CRS {12}(.*)$/m.exec(textOf(zip, 'o/README.md'))?.[1];
+    const passportCrs = (zip: Uint8Array) => jsonOf<{ analysis: { crs: { horizontal: string; verticalDatum: string } } }>(zip, 'o/scientific-passport.json').analysis.crs;
+    expect(crsRowOf(known)).toBe('NAD83(2011) / UTM zone 15N (EPSG:6344)');
+    expect(passportCrs(known).horizontal).toBe('NAD83(2011) / UTM zone 15N (EPSG:6344)');
+    expect(textOf(known, 'o/README.md')).toContain(`vertical datum ${passportCrs(known).verticalDatum} from`);
+    expect(crsRowOf(zipOf(null))).toBe('not recorded by this package');
+    expect(passportCrs(zipOf(null))).toMatchObject({ horizontal: 'not recorded', verticalDatum: 'unknown' });
+  });
+
+  it('local coordinates and a source that gives only a unit are named, not called a known system', () => {
+    const local = { source: 'format-specification', name: 'Local coordinates (metres)', kind: 'local' } as const;
+    expect(horizontalStatement(local)).toEqual({ name: 'Local coordinates (metres)', known: false });
+    expect(horizontalStatement({ source: 'column-names', name: 'Metres' })).toMatchObject({ known: false });
+    expect(horizontalStatement({ source: 'text-header', name: 'UTM 15N', epsg: 6344 })).toMatchObject({ known: true });
+    expect(horizontalStatement(null)).toBeNull();
   });
 });

@@ -273,6 +273,9 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - The scan report describes the scan that was open when it was started, with the sheet style, paper and orientation set then. Started from the command palette, it could describe a scan opened while the report engine was loading.
 - An image in the scan report keeps its shape. A tall one was squashed. An image that cannot be read is named as a missing section.
 - An Observatory result is drawn where its own scan is, also while another scan is active. It ends when that scan is closed or moved, or when its coordinate system changes. Cancelling a later run does not bring it back.
+- Observatory gives no area in square metres when the heights are in another unit than X and Y. The panel and the package state the reason. v0.7.2 gave an area as if all three axes shared the horizontal unit.
+- The README and passport of an Observatory package name the coordinate system and vertical datum of the scan. v0.7.2 wrote that neither was recorded.
+- The Survey Review summary in Contour Studio says that exploratory files are exported with their label and do not suit the purpose. The row read "not for this purpose".
 - Contour lines are not added to the scene when the classes are edited or the scan is closed while they are being prepared.
 - The range workbench names the scanner setup of the record picked on the scan. The angles it works out for a tilted scanner, or for a scan at large survey coordinates, follow the scanner's own axes and the coordinates of the file.
 - When the browser cannot keep work for recovery, a message gives the reason, such as all 5 places in use or work too large for the browser's storage, and offers Save session. Copies stored earlier stay.

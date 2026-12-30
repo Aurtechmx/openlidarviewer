@@ -143,7 +143,7 @@ export function purposeDefaults(purpose: ContourStudioPurpose): PurposeDefaults 
           geojson: true,
           dxf: false,
           completePackage: false,
-          // Strict path: a survey review should not ship exploratory output.
+          // Exploratory output does not suit a survey review; the summary says so.
           allowExploratory: false,
         },
       };

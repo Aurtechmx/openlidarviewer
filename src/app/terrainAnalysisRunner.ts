@@ -517,8 +517,8 @@ export interface TerrainAnalysisRunner {
   /**
    * End the Flow Pulse run, the Terrain Access route, the checkpoint review
    * and the contour layers: their Results entries go and their 3D layers are
-   * released, with the Observatory's result. For a change
-   * that leaves the held terrain result out of date for good, such as a
+   * released, with the Observatory's result. The image layers and the flight
+   * path are placed again in the frame that applies. For a change that leaves the held terrain result out of date for good, such as a
    * coordinate system change.
    */
   endLabRuns(): void;
@@ -1693,6 +1693,9 @@ export function createTerrainAnalysisRunner(
     releaseContourLayers();
     // The Observatory's overlay and runner: a no-op before its chunk ever loads.
     invalidateObservatoryOverlay();
+    // Drawn against the active scan's frame, so both are placed again or hidden with the reason.
+    replaceImageLayer();
+    replaceFlightPath();
   }
 
   function abortAndClearCache(opts?: { readonly keepResult?: boolean; readonly editedScan?: string }): void {
@@ -1733,8 +1736,6 @@ export function createTerrainAnalysisRunner(
     // classes stale, a class edit on a scan the held result read) end the
     // lab runs built on that result.
     endLabRuns();
-    replaceImageLayer();
-    replaceFlightPath();
     // Same set of events end the relevance of any on-screen contour layer:
     // its scan closed, its CRS changed, or the classification of a scan the
     // held result read was edited. `contourLayers` lives in this closure (it
