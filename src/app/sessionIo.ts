@@ -1491,8 +1491,15 @@ export async function importSession(
     // rest of the session for the reapply.
     // Changes for a scan that is not open are held, like the rest of the work
     // on it: offered to each scan that opens and written back by the next save.
+    // Without a file hash, an entry fits only the scan the summary names, and only when that name is unique in the file.
+    // A scan saved alone has a layer id and no frame.
+    const uniqueSummary = session.projectFrame?.layers.filter((l) => isSummaryScan(session, l)).length === 1;
     const classes = haveCloud
-      ? restoreClassChangesDetailed(viewer, session.classChanges, { activeId: on ? on.viewerId : viewer.streamingCloud ? null : targetId, confirmed: scanVerified, frame: classFrameKey(deps.currentCrs?.() ?? null), classifierFrame: deps.classifierFrame?.() ?? null, stableIdFor: deps.layerStableId, placedOn: workPlacedOn })
+      ? restoreClassChangesDetailed(viewer, session.classChanges, { activeId: on ? on.viewerId : viewer.streamingCloud ? null : targetId, confirmed: scanVerified,
+        confirmedEntry: (entry) => entry.fileName === session.scanSummary?.fileName && (session.projectFrame
+          ? uniqueSummary && !!summaryRecord && (entry.layerId === summaryRecord.layerId || (!entry.layerId && session.projectFrame.layers.length === 1))
+          : session.classChanges!.layers.filter((e) => e.fileName === entry.fileName).length === 1),
+        frame: classFrameKey(deps.currentCrs?.() ?? null), classifierFrame: deps.classifierFrame?.() ?? null, stableIdFor: deps.layerStableId, placedOn: workPlacedOn })
       : { note: '', unopened: [] };
     holdSessionClassChanges(classes.unopened);
     const classNote = classes.note;

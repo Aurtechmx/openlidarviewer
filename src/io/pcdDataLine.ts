@@ -82,3 +82,23 @@ export function pcdLoaderInput(buffer: ArrayBuffer, tokenEnd: number, bodyOffset
   if (!ascii) for (let i = 0; i < tokenEnd; i++) if (out[i] > 0x7f) out[i] = 0x3f;
   return out.buffer;
 }
+
+/**
+ * The file with the padding inside its FIELDS, SIZE, TYPE and COUNT lines
+ * reduced to single spaces. Some exporters align these columns, and PCDLoader
+ * counts each extra space as a field. The points are not touched.
+ */
+export function pcdFieldSpacing(buffer: ArrayBuffer): ArrayBuffer {
+  const { bodyOffset, ending } = pcdDataLine(buffer);
+  if (ending === 'none') return buffer;
+  const bytes = new Uint8Array(buffer);
+  const header = new TextDecoder('latin1').decode(bytes.subarray(0, bodyOffset));
+  const aligned = header.replace(/^(FIELDS|SIZE|TYPE|COUNT) ([^\r\n]*)/gim,
+    (_, key: string, values: string) => key + ' ' + values.replace(/[ \t]+/g, ' ').replace(/^ | $/g, ''));
+  if (aligned === header) return buffer;
+  const result = new Uint8Array(aligned.length + bytes.length - bodyOffset);
+  // One byte per header character, as in pcdLoaderInput.
+  for (let i = 0; i < aligned.length; i++) result[i] = aligned.charCodeAt(i) <= 127 ? aligned.charCodeAt(i) : 63;
+  result.set(bytes.subarray(bodyOffset), aligned.length);
+  return result.buffer;
+}

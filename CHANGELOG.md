@@ -6,6 +6,10 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 ### Added
 
+- Level buttons in the Space panel. When an interior has more than one level, each gets a button that closes the clip box on it. The figures, the space report and the floor plan then cover that level alone, and the exported files are named after it. All levels puts back the earlier clip.
+- The Space panel gives the ceiling height of a room scanned a few degrees off level from planes fitted to its floor and ceiling, with their perpendicular spacing, tilt and support. It needs a known unit and one level.
+- PCD scanner fields such as ring, time and reflectivity are kept when the file opens and written as Extra Bytes by a LAS 1.4 export. A load warning names the fields that are not kept.
+- `.xyzi`, `.xyzrgb`, `.xyzirgb` and `.xyzrgbi` files open, with columns in the order the extension gives. MCAP and ROS bag recordings are refused with the step to take first.
 - LAZ export. LAS 1.4 and LAS 1.2 exports, and the batch converter's LAS outputs, can be written as `.laz` with the same points, header fields and CRS records, for point formats 0 to 3 and 6 to 8, extra bytes included. The compressor is las-laz-js 0.26.1 (MIT and Apache-2.0).
 - Show flight path, in the command palette, draws a path from a CSV file (X, Y, Z, optional segment) over a loaded or streamed scan, breaking at unreadable rows and segment changes. It flags a path that lies off the scan. A session or review package keeps the path, up to 1,000,000 positions, and draws it again.
 - Review packages. Create review package, on the Export tab or in the command palette, writes an `.olvreview` file: a ZIP with the session, the ticked findings and a `review.json` that lists each file with its SHA-256. The scan report (PDF) and a picture of the view are ticked by default; scan files are not. You see the package before you download it.
@@ -122,6 +126,8 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - XYZ and ASC exports of depths with no EPSG code state `# vertical-axis: down`, so the reopened file reads as depths. v0.7.2 reopened them as heights.
 - Classes derived before the coordinate system of a scan was changed stay out of terrain analysis after an XYZ, CSV or LAS export is opened again. v0.7.2 used them.
 - The GeoTIFFs of a DEM or contour package carry no horizontal EPSG code when the unit in the file contradicts it, and the README names both units. GIS software read coordinates in US survey feet as metres.
+- A PCD file whose header pads its field columns with extra spaces opens.
+- A session holding classes for several scans and no file hash sets them only on the scan each entry names, and derived classes saved under another coordinate system are not taken as current.
 - An interior scan with more than one level gets no ceiling height or enclosed volume, in the panel and in the space report, and a note says to clip to one level. v0.7.2 measured from the lowest floor to the highest ceiling: 5.71 m and 639 m³ for two rooms of 3.0 m and 2.5 m that hold 436 m³.
 - A COPC file with no readable point data, or with zero points, is refused with the reason, and the open scan stays.
 - Save View works when a restored view is named with a very large number, such as "View 20240131093000000". v0.7.2 did not finish the save.
