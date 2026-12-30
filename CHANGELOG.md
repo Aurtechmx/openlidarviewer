@@ -122,6 +122,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - XYZ and ASC exports of depths with no EPSG code state `# vertical-axis: down`, so the reopened file reads as depths. v0.7.2 reopened them as heights.
 - Classes derived before the coordinate system of a scan was changed stay out of terrain analysis after an XYZ, CSV or LAS export is opened again. v0.7.2 used them.
 - The GeoTIFFs of a DEM or contour package carry no horizontal EPSG code when the unit in the file contradicts it, and the README names both units. GIS software read coordinates in US survey feet as metres.
+- An interior scan with more than one level gets no ceiling height or enclosed volume, in the panel and in the space report, and a note says to clip to one level. v0.7.2 measured from the lowest floor to the highest ceiling: 5.71 m and 639 m³ for two rooms of 3.0 m and 2.5 m that hold 436 m³.
 - A COPC file with no readable point data, or with zero points, is refused with the reason, and the open scan stays.
 - Save View works when a restored view is named with a very large number, such as "View 20240131093000000". v0.7.2 did not finish the save.
 - With several scans open, Copy view link writes the camera from the origin of the active scan's file, and the message names that scan. v0.7.2 used the scene origin, so the link opened beside a placed scan.

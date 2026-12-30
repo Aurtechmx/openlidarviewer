@@ -139,6 +139,7 @@ const EN = {
     'to {scaled} of the {loaded} loaded points: the ones not marked Withheld ' +
     '(uniform-stride assumption). Dimensions and footprint are measured on the same subset, so they can read slightly short of the full extent. The loaded sample is what the viewer holds, ' +
     'which may itself be a subset of the file.',
+  noteMultipleLevels: 'More than one level was detected (for example storeys, a mezzanine, stair landings or high racks), so no single ceiling height or volume is given. Put a clip box around one level, or around an area with a clear view from floor to ceiling.',
   noteCeilingApproximate: 'Ceilings are often sparsely captured: ceiling height and enclosed volume are approximate.',
   noteCeilingMissing: 'No clear ceiling captured yet: height and volume are unavailable until the top surface is scanned.',
   noteWallsEstimate: 'Wall and plane figures are pragmatic estimates, not a certified survey.',
@@ -287,6 +288,7 @@ const ES: Catalog = {
     + '{loaded} puntos cargados: los que no están marcados como Withheld '
     + '(suponiendo un submuestreo de paso uniforme, uno de cada n puntos). Las dimensiones y el área ocupada se miden en el mismo subconjunto, así que pueden quedar algo por debajo de la extensión completa. La muestra cargada es lo que tiene '
     + 'el visor, y puede ser a su vez un subconjunto del archivo.',
+  noteMultipleLevels: 'Se detectó más de un nivel (por ejemplo plantas, un entrepiso, descansos de escalera o estanterías altas), así que no se da una única altura de piso a techo ni un volumen. Coloca una caja de recorte alrededor de un nivel, o de una zona sin nada entre el piso y el techo.',
   noteCeilingApproximate: 'Los techos suelen capturarse con pocos puntos: la altura de piso a techo y el volumen encerrado son aproximados.',
   noteCeilingMissing: 'Aún no se ha capturado un techo bien definido: la altura y el volumen no estarán disponibles hasta escanear la superficie superior.',
   noteWallsEstimate: 'Las cifras de muros y superficies planas son estimaciones prácticas, no un levantamiento certificado.',
@@ -433,6 +435,7 @@ const PT: Catalog = {
     + '{loaded} pontos carregados: os que não estão marcados como Withheld '
     + '(supondo subamostragem de passo uniforme, um a cada n pontos). As dimensões e a área ocupada são medidas no mesmo subconjunto, por isso podem ficar um pouco abaixo da extensão completa. A amostra carregada é o que '
     + 'o visualizador tem, e pode ela mesma ser um subconjunto do arquivo.',
+  noteMultipleLevels: 'Foi detectado mais de um nível (por exemplo pavimentos, um mezanino, patamares de escada ou prateleiras altas), por isso não é dado um único pé-direito nem um volume. Coloque uma caixa de recorte em volta de um nível, ou de uma área sem nada entre o piso e o teto.',
   noteCeilingApproximate: 'Tetos costumam ser capturados com poucos pontos: o pé-direito e o volume fechado são aproximados.',
   noteCeilingMissing: 'Ainda não há um teto bem definido capturado: altura e volume ficam indisponíveis até a superfície superior ser escaneada.',
   noteWallsEstimate: 'Os valores de paredes e planos são estimativas práticas, não um levantamento certificado.',
@@ -579,6 +582,7 @@ const FR: Catalog = {
     + "{loaded} points chargés : ceux qui ne sont pas marqués Withheld "
     + "(hypothèse d'un pas régulier). Les dimensions et l'emprise sont mesurées sur ce même sous-ensemble, et peuvent donc être un peu inférieures à l'étendue complète. L'échantillon chargé est "
     + "ce que contient la visionneuse, et peut lui-même n'être qu'une partie du fichier.",
+  noteMultipleLevels: "Plusieurs niveaux détectés (par exemple étages, mezzanine, paliers d'escalier ou rayonnages hauts) : aucune hauteur sous plafond ni aucun volume unique n'est donné. Placez une boîte de découpe autour d'un niveau, ou d'une zone dégagée du sol au plafond.",
   noteCeilingApproximate: 'Les plafonds sont souvent peu captés : la hauteur sous plafond et le volume englobé sont approximatifs.',
   noteCeilingMissing: "Aucun plafond net n'est encore capté : hauteur et volume restent indisponibles tant que la surface supérieure n'est pas scannée.",
   noteWallsEstimate: 'Les valeurs des murs et des surfaces planes sont des estimations pratiques, pas un levé certifié.',
@@ -725,6 +729,7 @@ const DE: Catalog = {
     + '{loaded} geladenen Punkte hochgerechnet: die nicht als Withheld markierten '
     + '(Annahme gleichmäßiger Ausdünnung). Abmessungen und Grundfläche werden an derselben Teilmenge gemessen und können daher etwas kürzer ausfallen als die volle Ausdehnung. Die geladene Stichprobe ist das, was der Viewer hält, '
     + 'und kann selbst eine Teilmenge der Datei sein.',
+  noteMultipleLevels: 'Mehr als eine Ebene erkannt (zum Beispiel Geschosse, eine Zwischenebene, Treppenpodeste oder hohe Regale), daher werden keine einzelne Raumhöhe und kein Volumen angegeben. Legen Sie eine Schnittbox um eine Ebene oder um einen Bereich, der vom Boden bis zur Decke frei ist.',
   noteCeilingApproximate: 'Decken werden oft nur spärlich erfasst: Raumhöhe und umschlossenes Volumen sind Näherungswerte.',
   noteCeilingMissing: 'Noch keine klare Decke erfasst: Höhe und Volumen sind erst verfügbar, wenn die obere Fläche gescannt ist.',
   noteWallsEstimate: 'Werte für Wände und ebene Flächen sind pragmatische Schätzungen, keine zertifizierte Vermessung.',

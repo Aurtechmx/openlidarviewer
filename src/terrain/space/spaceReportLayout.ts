@@ -512,6 +512,7 @@ export function noteText(n: SpaceNote, w: ReportWords): string {
         : w.t(n.clipped ? 'noteDensityScaledClip' : 'noteDensityScaledWithheld', {
           measured: w.i0(n.measured), scaled: w.i0(n.scaled), loaded: w.i0(n.loaded),
         });
+    case 'multiple-levels': return w.t('noteMultipleLevels');
     case 'ceiling-approximate': return w.t('noteCeilingApproximate');
     case 'ceiling-missing': return w.t('noteCeilingMissing');
     case 'walls-estimate': return w.t('noteWallsEstimate');

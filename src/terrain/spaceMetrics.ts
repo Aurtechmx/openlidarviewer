@@ -149,9 +149,9 @@ export interface SpaceMetrics {
   readonly dims: SpaceDims;
   /** Occupied-footprint area, m²: the plan cells any point covers (shown as "Footprint area"). */
   readonly floorAreaM2: number;
-  /** Floor→ceiling height, m — null when no clear ceiling (open object). */
+  /** Floor→ceiling height, m. Null without a clear ceiling, or when an interior has more than one level. */
   readonly ceilingHeightM: number | null;
-  /** Footprint area × ceiling height, m³; envelope fallback when no ceiling. */
+  /** Footprint area × ceiling height, m³. Only objects may fall back to a bounding envelope. */
   readonly enclosedVolumeM3: number | null;
   readonly planes: PlaneReport;
   /** Storey / level count from well-separated floor peaks (≥ ~2.2 m apart). */
@@ -200,6 +200,7 @@ export type SpaceNote =
       /** Whether a clip box limited `scaled`. */
       readonly clipped?: boolean;
     }
+  | { readonly code: 'multiple-levels' }
   | { readonly code: 'ceiling-approximate' }
   | { readonly code: 'ceiling-missing' }
   | { readonly code: 'walls-estimate' }
@@ -742,6 +743,10 @@ export function spaceMetrics(
   const storyCount =
     spaceKind === 'interior' && !ceilingPresent ? Math.min(rawStoreys, 1) : rawStoreys;
 
+  // Across levels, the lowest floor and the highest ceiling belong to no one room.
+  const multipleLevels = spaceKind === 'interior' && storyCount > 1;
+  if (multipleLevels) ceilingHeightM = null;
+
   // ── Enclosed volume (envelope) ──
   // GATED on a detected ceiling for interiors: "floor area × ceiling height"
   // is only honest when a ceiling exists. The old OBB-envelope fallback printed
@@ -792,7 +797,10 @@ export function spaceMetrics(
   }
 
   if (spaceKind === 'interior') {
-    if (ceilingPresent) {
+    if (multipleLevels) {
+      reasons.push('More than one level was detected (for example storeys, a mezzanine, stair landings or high racks), so no single ceiling height or volume is given. Put a clip box around one level, or around an area with a clear view from floor to ceiling.');
+      notes.push({ code: 'multiple-levels' });
+    } else if (ceilingPresent) {
       reasons.push('Ceilings are often sparsely captured: ceiling height and enclosed volume are approximate.');
       notes.push({ code: 'ceiling-approximate' });
     } else {

@@ -297,6 +297,8 @@ Limits. If the Figtree font cannot load, sheets use Helvetica. The profile plan 
 
 The panel and its report follow the active scan. On Auto, a scan made active that reads as another kind is routed as it reads, unless the first scan opened the terrain Analyse page; then pick its kind under "Treat scan as". A kind you chose there is kept.
 
+An interior with more than one level shows no ceiling height or enclosed volume. Levels are counted from the heights where points gather, so a mezzanine, stair landings, a dropped ceiling, hanging lights or high racks can count as one. Floors less than 2.2 m apart, as in a split-level house, count as a single level, and the height shown then spans both. To measure one level, put a Keep inside clip box around it, with the top and bottom faces inside the slabs. The panel then measures only what the box keeps.
+
 The floor plan on the space report and the Floor plan preview sheet carry "Extent of traced walls: W x D": the extent of the walls traced from the scan, along the plan's X and Y axes, not the scan's size. The report's L and W follow the footprint's own orientation, so the two pairs differ when the footprint is turned against the plan axes or walls are traced over part of the scan.
 
 ## Annotating
