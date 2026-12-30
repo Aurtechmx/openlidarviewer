@@ -284,6 +284,19 @@ describe('the claim-register lint rejects', () => {
     expect(r.problems[0].message).toContain('is not under validation/field/');
   });
 
+  it('C3. an E5 claim naming the template of a field study', () => {
+    const template = 'validation/field/studies/EXAMPLE-DTM-FIELD-CHECK.field.json';
+    const text = register(
+      claim('SLOPE-RASTER', 'E5_EXTERNALLY_VALIDATED', [
+        `    externalValidationRecords: [${template}]`,
+        SCOPED,
+      ].join('\n')),
+    );
+    const r = lint({ registerText: text, existing: [template] });
+    expect(r.ruleIds).toEqual(['C3-EXTERNAL-RECORD']);
+    expect(r.problems[0].message).toContain('is a template');
+  });
+
   it('C3. passes once the record it names exists', () => {
     const text = register(
       claim('SLOPE-RASTER', 'E6_INDEPENDENTLY_REPRODUCED', [

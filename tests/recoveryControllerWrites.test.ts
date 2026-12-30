@@ -21,11 +21,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import type { RecoveryEntry, RecoveryStore } from '../src/app/recovery/recoveryJournal';
 
-const fake = vi.hoisted(() => ({ store: null as unknown }));
+const fake = vi.hoisted(() => ({ store: null as unknown, refused: null as unknown }));
 
 vi.mock('../src/app/recovery/recoveryJournal', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/app/recovery/recoveryJournal')>();
-  return { ...actual, openRecoveryStore: async () => fake.store };
+  return { ...actual, openRecoveryStore: async (_env: unknown, refused?: (why: unknown) => void) => { if (fake.refused) refused?.(fake.refused); return fake.store; } };
 });
 
 import { clearRecoveryJournal, keepLoaded, startRecovery, type RecoveryHandle } from '../src/app/recovery/recoveryController';
@@ -174,6 +174,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  fake.refused = null;
 });
 
 /** Start the controller over `store` with a serializer and a restore the test drives. */
@@ -2169,4 +2170,56 @@ describe('All saved work deleted in another tab', () => {
     expect(app.messages).toEqual([]);
     expect(recoveryStatus()).toBe('on:indexeddb');
   });
+});
+
+describe('Restore previous work after another tab deleted all saved work', () => {
+  it('restores nothing and says why', async () => {
+    const s = fakeStore([entryFor(session(2))]);
+    let tell: () => void = () => {};
+    let gone = false;
+    const app = await start({ ...s.store, onCleared: (fn) => { tell = fn; }, checkCleared: async () => { if (gone) tell(); } });
+    app.handle.onSourceLoaded();
+    app.snapshots[0]!.resolve(session(0));
+    await drain();
+    gone = true;
+    await app.click('Restore previous work');
+    expect(app.restores).toHaveLength(0);
+    expect(app.noticeText()).toBe('This work was not restored: it was deleted in another tab.');
+    // Later work is stored as before.
+    await app.editAndHide();
+    app.snapshots.at(-1)!.resolve(session(1));
+    await drain();
+    expect(s.live('site.las')?.measurements).toBe(1);
+  });
+
+  it('restores it when nothing was deleted', async () => {
+    const app = await start({ ...fakeStore([entryFor(session(2))]).store, onCleared: () => {}, checkCleared: async () => {} });
+    app.handle.onSourceLoaded();
+    app.snapshots[0]!.resolve(session(0));
+    await drain();
+    await app.click('Restore previous work');
+    expect(app.restores).toHaveLength(1);
+  });
+});
+
+describe('a database that does not open', () => {
+  it.each([['VersionError', true], ['InvalidStateError', false]])('%s: the deletion counts as failed: %s', async (name, fails) => {
+    await start(null);
+    fake.refused = Object.assign(new Error('refused'), { name });
+    const done = clearRecoveryJournal();
+    await (fails ? expect(done).rejects.toThrow('recovery-clear-failed') : expect(done).resolves.toBeUndefined());
+  });
+});
+
+it('Turn off recovery says that a setting the browser refused holds for this page', async () => {
+  const s = fakeStore([entryFor(session(2, OTHER))]);
+  const app = await start(s.store);
+  const setItem = localStorage.setItem;
+  localStorage.setItem = () => { throw new Error('quota'); };
+  await app.click('Turn off recovery');
+  expect(s.entries.size).toBe(0);
+  expect(recoveryStatus()).toBe('off:user');
+  expect(app.noticeText()).toBe('Recovery is off on this page. This browser could not store the setting, so recovery starts again with the next page load.');
+  localStorage.setItem = setItem;
+  setRecoveryEnabled(true);
 });

@@ -136,7 +136,7 @@ export const SUITES = Object.freeze([
     script: 'benchmark:scaling',
     tiers: ['verify'],
     required: true,
-    claim: 'the measured throughput curve over the synthetic ladder, including the falling limb at 1M',
+    claim: 'the measured throughput curve over the synthetic ladder',
   },
   {
     id: 'result-verify',

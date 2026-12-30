@@ -1189,24 +1189,16 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
     ['src/simulation/terrainAccess/aStarTerrain.ts'],
     2,
   ),
-  // The seven ids below are registered EARLY, before their methods exist,
-  // under the maintainer's Observatory decision-rule approval
-  // (docs/observatory/SPEC.md §4 OB-INT-04; validation/protocols/v070-decision-rules.md).
-  // Reserving the id and version-1 now means a later phase's first commit
-  // cannot collide with a name or number someone already used informally.
-  // Every summary below says plainly whether the method has code behind it
-  // yet; none may be read as an implementation claim. Full narrative status,
-  // assumptions and the phase that will implement each one are in
+  // The seven Observatory methods. An Observatory run on an open scan uses all
+  // of them but `strength`. Assumptions, limits and status are in
   // docs/observatory/methods.md, one section per id (the OB-INT-04 test in
   // tests/observatoryMethodDocs.test.ts checks every id below has one).
   'olv.observation.rays': observationMethod(
     'olv.observation.rays',
     'Observation ray builder',
-      'The ray builder (buildGriddedSourceRays, buildUnstructuredSourceRays) is implemented and tested: one ' +
-      'ray per grid cell for a gridded source, direction from the fitted angular parameterisation ' +
-      '(acquisitionCoverage.ts), and one ray per posed unstructured record, direction normalize(hit - origin) ' +
-      'in Float64 before recentring (phase O3). It is not yet reachable from a live scene: nothing in the ' +
-      'production graph builds a ledger to traverse these rays with, which is traversal (O4).',
+      'One ray per no-return cell of a gridded source, direction from the fitted angular parameterisation ' +
+      '(acquisitionCoverage.ts), and one ray per posed record, direction normalize(hit - origin) ' +
+      'in Float64 before recentring.',
     'Internal composition (grid and posed-ray parameterisation); no single source method.',
     'src/observation/rays.ts',
   ),
@@ -1216,11 +1208,9 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
       'The 3D DDA traversal (Amanatides & Woo), the domain/voxel key packing, the declared voxel- and ' +
       'work-step budget refusals, and the chunk-partition/merge accumulation (traverseRayChunks, ' +
       'mergePartialLedgers, checkVoxelDomainBudget, estimateTraversalBudget, runObservationLedger, all in ' +
-      'src/observation/ledger.ts) are implemented and tested against F8 (the frozen Python DDA oracle), F9 ' +
+      'src/observation/ledger.ts). Tested against F8 (the frozen Python DDA oracle), F9 ' +
       '(fieldDigest identical under permuted chunk order and 1/2/5 in-process partitions) and a dedicated ' +
-      'budget-refusal test (phase O4). It is not yet reachable from a live scene: nothing in the production ' +
-      'graph wires the ray builder (O3) to this traversal, which is a coordinator (O9), and states/conflict/ ' +
-      'shadow (O5) are not built.',
+      'budget-refusal test.',
     'Amanatides & Woo (1987), 3-D DDA traversal (no DOI listed for this Eurographics paper).',
     'src/observation/ledger.ts',
   ),
@@ -1228,39 +1218,35 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
     'olv.observation.states',
     'Observation state table',
       'The pure per-voxel decision function (deriveObservationState) mapping counters to one of nine ' +
-      'observation states is implemented and tested against an independent oracle over 7,504 preregistered ' +
-      'lattice rows (phase O1). It is not yet reachable from a live scene: nothing in the production graph ' +
-      'builds an evidence ledger to call it with, which needs the ray builder and traversal (O3/O4).',
+      'observation states, tested against an independent oracle over 7,504 preregistered lattice rows.',
     'Internal composition of the state-transition rules (docs/observatory/SPEC.md §2.2-§2.4); no single source method.',
     'src/observation/stateTable.ts',
   ),
   'olv.observation.strength': observationMethod(
     'olv.observation.strength',
     'Observation strength components',
-      "Phase O6: computes sources, angularSpread, incidence, rangeFit and consistency per SURFACE voxel, each " +
+      "Computes sources, angularSpread, incidence, rangeFit and consistency per SURFACE voxel, each " +
       "independently bounded and shown only as separate components (never a hidden composite without its " +
       "weights, OB-STR-02). sources and consistency read straight off an ObservationLedgerRow; angularSpread, " +
       "incidence and rangeFit come from accumulateStrengthHitSamples, which re-walks a chunk's rays with the " +
-      "same clip/DDA/hit-window primitives the O4 ledger traversal uses. incidence's normal is the smallest-eigenvalue eigenvector " +
-      "of the resident points' covariance (fitNormalFromResidentPoints, in incidence.ts, shared with Coverage Gain) or supplied directly. Not yet wired into a run record " +
-      "or any presentation surface (O7/O9).",
+      "same clip/DDA/hit-window primitives the ledger traversal uses. incidence's normal is the smallest-eigenvalue eigenvector " +
+      "of the resident points' covariance (fitNormalFromResidentPoints, in incidence.ts, shared with Coverage Gain) or supplied directly. Not computed by a run in the app.",
     'Internal composition of the strength components (docs/observatory/SPEC.md §2.5); no single source method.',
     'src/observation/strength.ts',
   ),
   'olv.observation.shadow-frontier': observationMethod(
     'olv.observation.shadow-frontier',
     'Shadow frontier',
-      'Phase O5: computeShadowFrontier walks the 6-adjacency of a classified field, over the aggregate field or ' +
+      'computeShadowFrontier walks the 6-adjacency of a classified field, over the aggregate field or ' +
       'any isolated source, finding SURFACE/OBSERVED_EMPTY voxels next to a SHADOWED, UNADDRESSED or ' +
-      'NO_RETURN_PATH voxel. Scored against an independent Python oracle. Not yet reachable from a live scan; ' +
-      'wiring to a real ledger and scene is a coordinator (O9).',
+      'NO_RETURN_PATH voxel. Scored against an independent Python oracle.',
     'Curless & Levoy (1996), doi:10.1145/237170.237269 (line-of-sight carving; empty-vs-unseen framing).',
     'src/observation/shadowFrontier.ts',
   ),
   'olv.observation.coverage-gain': observationMethod(
     'olv.observation.coverage-gain',
     'Coverage Gain',
-      'Phase O10: candidates on a declared grid over level SURFACE voxels with a clear column to instrument ' +
+      'Candidates on a declared grid over level SURFACE voxels with a clear column to instrument ' +
       'height, capped by an even stride; planning rays at bin centres of the declared angular step walked with ' +
       'the ledger clip and DDA, stopped by SURFACE and by PARTIAL at or above p_solid; every term of ' +
       'G(c) = sum w(state) vis inc - lambda_red redundant reported per candidate, with NOT_READ weighted 0 and ' +
@@ -1273,7 +1259,7 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
   'olv.observation.station-suggestion': observationMethod(
     'olv.observation.station-suggestion',
     'Next-station suggestion',
-      'Phase O10: greedy sequential selection over Coverage Gain candidates for a declared station count. ' +
+      'Greedy sequential selection over Coverage Gain candidates for a declared station count. ' +
       'After each pick, the voxels its planning rays reach join a hypothetical covered set and every other ' +
       'candidate is re-scored against it; ties go to the lower candidate index and the pass stops when no gain ' +
       'is positive. The canonical ledger is only read, and a suggested station never becomes a source. ' +

@@ -272,6 +272,18 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - Clear all saved work and Clear recovery data leave nothing stored until your next click, key press or scroll. A save that was waiting or under way is dropped, in every open tab. When some of the data cannot be deleted, a message says so and offers Try again.
 - The scan report describes the scan that was open when it was started, with the sheet style, paper and orientation set then. Started from the command palette, it could describe a scan opened while the report engine was loading.
 - An image in the scan report keeps its shape. A tall one was squashed. An image that cannot be read is named as a missing section.
+- Deleting the work saved for recovery also holds for a tab that saves as it closes, and a save by another tab while recovery data moves to IndexedDB is kept. v0.7.2 could keep or lose that work.
+- Restore previous work restores nothing when another tab has deleted the saved work since, and says so.
+- Session recovery stays off on the page when the browser cannot store the setting, and a message says that it starts again with the next page load. In v0.7.2 it stayed on.
+- Clear recovery data reports a failure when the browser's database does not open. v0.7.2 reported success and left the work there.
+- Cancel ends an open that waits for the browser's 3D graphics. In v0.7.2 it did nothing until the graphics answered.
+- One colour outside 0 to 255 in a CSV, TXT, XYZ or PTS file does not change how the other colours are read. In v0.7.2 colours from 0 to 1 turned almost black.
+- A colour in a text PCD that is too large for a 32-bit float is marked unavailable, and negative `char` colours in a text PLY are read as in a binary one.
+- Two epochs that lie beside each other share no compared cell. v0.7.2 could report a volume where neither covered the ground of the other.
+- The level of detection comes from a hold-out on the cells of the compared surfaces. v0.7.2 laid the cells of the hold-out from each scan's own corner, so the level could differ.
+- The change summary states that a slope sampled at different places in the cells can show a change.
+- No-return directions are placed by the columns with returns that lie closest together. A grid with only a few such columns could get directions that ran the wrong way; it gives none when more than one fits.
+- An Observatory result opened from the results list is shown and never computed again on another scan.
 - An Observatory result is drawn where its own scan is, also while another scan is active. It ends when that scan is closed or moved, or when its coordinate system changes. Cancelling a later run does not bring it back.
 - Observatory gives no area in square metres when the heights are in another unit than X and Y. The panel and the package state the reason. v0.7.2 gave an area as if all three axes shared the horizontal unit.
 - The README and passport of an Observatory package name the coordinate system and vertical datum of the scan. v0.7.2 wrote that neither was recorded.

@@ -340,17 +340,17 @@ ground truth. No external data. Regenerate with a single command.
 | # | Metric | Result |
 |---|--------|--------|
 | M1 | Mean detected-vertical-change error, horizontal-only registration | ${m1.horizontalOnlyM} m |
-| M1 | Mean detected-vertical-change error, full-3D registration | ${m1.full3dM} m |
+| M1 | Mean detected-vertical-change error, registration of yaw and XYZ shift | ${m1.full3dM} m |
 | M2 | Planar alignment horizontal-recovery error (known 5 m shift) | ${m2.recoveryErrorM} m (residual ${m2.residualM} m) |
 | M3 | Stockpile model band ±1σ empirical coverage (nominal 0.68, ${m3.trials} trials; 95% Wilson interval) | ${m3.empirical1sigma} (${m3.wilson95[0]}–${m3.wilson95[1]}) |
 | M3 | Stockpile mean relative volume error | ${m3.meanRelErrorPct} % |
 | M4 | Report digest deterministic / detects a changed finding (${m4.algorithm}, unkeyed; consistency check, not authentication) | ${m4.deterministic && m4.changedFindingDetected ? 'yes / yes' : 'FAIL'} |
-| M5 | VRM median ± IQR on a constant ${m5.planeSlopeDeg}° plane (slope-independence) | ${m5.planeVrmMedian} ± ${m5.planeVrmIqr} |
-| M5 | VRM median ± IQR on the alternating rough surface (same 45° faces) | ${m5.roughVrmMedian} ± ${m5.roughVrmIqr} |
+| M5 | VRM median (interquartile range) on a constant ${m5.planeSlopeDeg}° plane (slope-independence) | ${m5.planeVrmMedian} (${m5.planeVrmIqr}) |
+| M5 | VRM median (interquartile range) on the alternating rough surface (same 45° faces) | ${m5.roughVrmMedian} (${m5.roughVrmIqr}) |
 | M5 | TPI at a synthetic ridge crest (analytic truth +5) / classified ridge | ${m5.ridgeCrestTpi} / ${m5.ridgeCrestClassIsRidge ? 'yes' : 'FAIL'} |
 
 M1 evidences the change-detection design choice on a synthetic pair with no
-shared CRS: a full-3D rigid registration absorbs a true uniform vertical change
+shared CRS: a registration of yaw and XYZ shift absorbs a true uniform vertical change
 into its z-shift (large detected-change error), while the horizontal-only
 constraint preserves it (near-zero error). Epochs that share a declared CRS are
 compared as supplied and run no fit. M3

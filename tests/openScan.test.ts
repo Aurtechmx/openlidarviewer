@@ -256,6 +256,19 @@ describe('openScan — the file router', () => {
     expect(calls.setLoading).toHaveBeenLastCalledWith(false);
   });
 
+  it('Cancel ends an open that waits for a graphics backend that never answers', async () => {
+    const { deps, calls } = makeDeps();
+    (deps.getViewer() as unknown as { ready: Promise<void> }).ready = new Promise(() => {});
+    const opening = openScan(fakeFile('scan.laz'), deps);
+    await vi.waitFor(() => expect(calls.setCancelHandler).toHaveBeenCalled());
+    const cancel = calls.setCancelHandler.mock.calls.map((c) => (c as unknown[])[0]).find((fn) => typeof fn === 'function') as () => void;
+    cancel();
+    await opening;
+    expect(calls.loadLocalSource).not.toHaveBeenCalled();
+    expect(calls.setLoading).toHaveBeenLastCalledWith(false);
+    expect(calls.setError.mock.calls.flat().join(' ')).not.toContain('3D graphics');
+  });
+
   it('routes a COPC file to the streaming pipeline, not the static loader', async () => {
     const { deps, calls } = makeDeps();
     await openScan(fakeFile('cloud.copc.laz', copcHead()), deps);

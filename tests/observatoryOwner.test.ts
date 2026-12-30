@@ -118,3 +118,25 @@ describe('a scan drawn beside another one', () => {
     expect(runner.getState().phase).toBe('idle');
   });
 });
+
+it.each(['stays', 'was closed'])('Focus computes nothing on the active scan when the scan of the result %s', async (mode) => {
+  const origins: Record<string, readonly [number, number, number]> = { a: [0, 0, 0] };
+  const compute = vi.fn(runObservatoryOverCloud);
+  const runner = getObservatoryRunner({
+    getActiveCloud: () => cloud, getDatasetId: () => 'a', getCrsRevision: () => 1, sceneOriginOf: (id) => origins[id] ?? null,
+    compute, buildOptions: () => ({ filename: null, buildTag: 'test', metresPerUnit: 1, voxelEdge: 0.5 }),
+  });
+  runner.run();
+  requestResultReopen('observatory');
+  const opened = openObservatoryRun({
+    scans: { activeCloud: () => cloud, activeId: 'b' }, showAnalyseMode: () => {}, buildTag: 'test',
+    overlayHost: () => null, crs: { crsRevision: () => 1, context: () => spatialContextFrom(null) },
+  }, true);
+  if (mode === 'was closed') {
+    delete origins.a;
+    invalidateObservatoryOverlay(true);
+  }
+  await opened;
+  expect(compute).toHaveBeenCalledTimes(1);
+  expect(runner.getState().phase).toBe(mode === 'stays' ? 'committed' : 'idle');
+});

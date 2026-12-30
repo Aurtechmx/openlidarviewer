@@ -24,7 +24,7 @@ those numbers; it needs Python 3.11 and matplotlib
 (`pip install -r validation/requirements-repro.txt`) and never changes them.
 `npm run repro` runs both.
 
-- M1: on a synthetic epoch pair with no shared CRS, a full-3D rigid fit
+- M1: on a synthetic epoch pair with no shared CRS, a fit of yaw and XYZ shift
   absorbs a uniform vertical change into its z-shift, and the horizontal-only
   fit the app applies preserves it. Epochs that share a declared CRS are
   compared as supplied and run no fit, so M1 does not cover them.

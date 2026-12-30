@@ -10,14 +10,23 @@ import { storageGet, storageRemove, storageSet } from '../../ui/safeStorage';
 /** localStorage key; the value '1' means the user turned recovery off. */
 export const RECOVERY_OFF_KEY = 'olv:recovery:off';
 
+/** Turned off on this page, with a setting the browser did not store. */
+let offUnstored = false;
+
+/** Said when recovery is off and the browser did not store the setting. */
+export const OFF_UNSTORED = 'This browser could not store the setting, so recovery starts again with the next page load.';
+
 /** Whether the journal may run. Defaults to on; an unreadable store reads as on. */
 export function recoveryEnabled(): boolean {
-  return storageGet(RECOVERY_OFF_KEY) !== '1';
+  return !offUnstored && storageGet(RECOVERY_OFF_KEY) !== '1';
 }
 
-export function setRecoveryEnabled(on: boolean): void {
+/** Turn the journal on or off. False when the browser did not store "off", which then holds for this page alone. */
+export function setRecoveryEnabled(on: boolean): boolean {
   if (on) storageRemove(RECOVERY_OFF_KEY);
   else storageSet(RECOVERY_OFF_KEY, '1');
+  offUnstored = !on && storageGet(RECOVERY_OFF_KEY) !== '1';
+  return !offUnstored;
 }
 
 let status = 'not-started';

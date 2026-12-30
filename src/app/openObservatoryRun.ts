@@ -73,7 +73,7 @@ export async function openObservatoryRun(deps: ObservatoryEntryDeps, rerun = fal
     metresPerUnit: () => observatoryMetresPerUnit(deps.crs),
     onVoxelEdgeChange: (edge) => { voxelEdgeOverride = edge; },
   });
-  // A shelf Focus shows the committed run as it is; nothing recomputes.
-  if (takeResultReopen('observatory')) rerun = false;
+  // A shelf Focus shows the committed run as it is. One that ended while the panel loaded is not computed again on the active scan.
+  if (takeResultReopen('observatory')) return;
   if (rerun || r.getState().phase !== 'committed') r.run();
 }

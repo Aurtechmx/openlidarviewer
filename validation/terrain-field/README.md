@@ -87,7 +87,7 @@ OLV grids the committed class-2 ground with the production `rasterizeDtm` (point
 |---|---|
 | N used / rejected | 101 / 3 (no classified ground) |
 | RMSE | 2.8 cm |
-| MAE | 2.3 cm |
+| MAE | 2.2 cm |
 | median \|err\| | 1.8 cm |
 | signed bias | −0.2 cm |
 | max \|err\| | 8.2 cm |

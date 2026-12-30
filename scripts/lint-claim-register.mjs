@@ -38,7 +38,8 @@
  *       must be for this claim, and must carry a status that asserts a measured
  *       outcome. `pending` and `not-executed` measured nothing; `disagree` and
  *       `invalid` measured something that does not support a claim.
- *   C3  An E5 or E6 claim fails outright unless the record it names exists.
+ *   C3  An E5 or E6 claim fails outright unless the record it names exists
+ *       and is not an EXAMPLE- template.
  *       Neither level can be produced from inside this repository: E5 needs
  *       external ground truth, E6 needs someone with no connection to this
  *       project. No claim is at either level today, which is exactly why the
@@ -318,6 +319,10 @@ export function collectRegisterProblems(ctx) {
     for (const path of records) {
       if (!path.startsWith(root)) {
         add('C3-EXTERNAL-RECORD', `Claim ${c.id} names externalValidationRecord "${path}", which is not under ${root}; a record for ${c.current} lives there so it cannot be confused with evidence generated in this tree.`);
+        continue;
+      }
+      if (/(^|\/)EXAMPLE-[^/]*$/.test(path)) {
+        add('C3-EXTERNAL-RECORD', `Claim ${c.id} names externalValidationRecord "${path}", which is a template. No study or rerun stands behind it.`);
         continue;
       }
       if (!recordExists(path)) {

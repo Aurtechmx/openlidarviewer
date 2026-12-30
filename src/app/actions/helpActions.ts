@@ -9,7 +9,7 @@ import type { TourHandle } from '../../ui/onboarding/bootTour';
 import type { ShortcutSheet } from '../../ui/ShortcutSheet';
 import { keyDisplayFor } from '../../ui/keyBindings';
 import { loadCopyDiagnostics, loadOfflineCopy, loadRecovery } from '../../lazyChunks';
-import { recoveryEnabled, setRecoveryEnabled } from '../recovery/recoveryStatus';
+import { OFF_UNSTORED, recoveryEnabled, setRecoveryEnabled } from '../recovery/recoveryStatus';
 import type { DiagnosticsViewer } from '../diagnostics/copyDiagnostics';
 
 export interface HelpActionDeps {
@@ -123,7 +123,8 @@ export function contributeHelpActions(deps: HelpActionDeps): Action[] {
         }
         void loadRecovery()
           .then((m) => m.clearRecoveryJournal())
-          .then(() => notify('Session recovery is off. Work saved for recovery in this browser was deleted.'))
+          // The deletion can have made room for a setting a full store refused.
+          .then(() => notify(`Session recovery is off. Work saved for recovery in this browser was deleted.${setRecoveryEnabled(false) ? '' : ` ${OFF_UNSTORED}`}`))
           .catch(() => notify(`Session recovery is off. Could not clear recovery data. ${RELOAD_ADVICE}`));
       },
     },

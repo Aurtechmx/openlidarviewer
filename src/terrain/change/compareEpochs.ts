@@ -98,6 +98,8 @@ interface SharedGrid {
    * compared, not which points are called ground.
    */
   readonly filterCellSizeM: number;
+  /** Whether the plan extents of the two epochs meet. */
+  readonly overlap: boolean;
 }
 
 /** The two co-registered DTMs plus the grid they share. */
@@ -238,6 +240,7 @@ function sharedGrid(before: EpochCloud, after: EpochCloud): SharedGrid | null {
     rows: Math.max(1, Math.floor((maxY - minY) / cellSizeM) + 1),
     cellSizeM,
     filterCellSizeM,
+    overlap: a.minX <= b.maxX && b.minX <= a.maxX && a.minY <= b.maxY && b.minY <= a.maxY,
   };
 }
 
@@ -338,6 +341,8 @@ function dtmOnGrid(cloud: EpochCloud, grid: SharedGrid, zOrigin: number, holdout
     (Number.isFinite(cloud.linearUnitToMetres) && (cloud.linearUnitToMetres as number) > 0);
   const report = holdoutValidateDtm(points, gf.isGround, {
     cellSizeM: grid.cellSizeM,
+    // The cells of the surface that is compared, not cells laid from this epoch's own corner.
+    grid,
     aggregation: 'median',
     verticalAxis: 'z',
     isGeographic: cloud.isGeographic ?? false,
@@ -363,6 +368,8 @@ export function buildSharedEpochDtms(
   const zOrigin = sharedHeightOrigin(before, after);
   const b = dtmOnGrid(before, grid, zOrigin, holdout);
   const a = dtmOnGrid(after, grid, zOrigin, holdout);
+  // Epochs that lie beside each other can share one row of cells, each with returns in its own part of the cell. No ground is in both.
+  if (!grid.overlap) a.dtm.coverage.fill(0);
   return {
     before: b.dtm,
     after: a.dtm,

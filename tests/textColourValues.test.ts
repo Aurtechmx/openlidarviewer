@@ -64,3 +64,39 @@ describe('the load warning', () => {
     expect(cloud.metadata?.loadWarnings).toContain(warning);
   });
 });
+
+describe('one colour that is none does not change how the others are read', () => {
+  const rows = (red: string): string[] => ['0.5 0.75 0.25', `${red} 0.2 0.4`, '0.5 0.25 1'];
+  it.each([
+    ['CSV', (r: string[]) => loadXyz(bytes(`x,y,z,r,g,b\n${r.map((c, i) => `${i},1,1,${c.replaceAll(' ', ',')}\n`).join('')}`), 'c.csv')],
+    ['CSV that states 0-1', (r: string[]) => loadXyz(bytes(`# colour: 0-1\nx,y,z,r,g,b\n${r.map((c, i) => `${i},1,1,${c.replaceAll(' ', ',')}\n`).join('')}`), 'c.csv')],
+    ['PTS', (r: string[]) => loadPts(bytes(`3\n${r.map((c, i) => `${i} 1 1 5 ${c}\n`).join('')}`), 'c.pts')],
+  ])('%s', async (_name, load) => {
+    const good = colours(await load(rows('0.4')));
+    expect(good[0]).toBe('128,191,64');
+    for (const red of ['301', '-1']) expect(colours(await load(rows(red)))).toEqual([good[0], ',,', good[2]]);
+  });
+
+  it('a file that states 0-1 has no colour for a value above 1', async () => {
+    const cloud = await loadXyz(bytes('# colour: 0-1\nx,y,z,r,g,b\n0,1,1,0.5,0.75,0.25\n1,1,1,2,0.2,0.4\n'), 'c.csv');
+    expect(colours(cloud)).toEqual(['128,191,64', ',,']);
+  });
+});
+
+it('PCD text beyond the range of a 32-bit float is no colour', async () => {
+  const at = colours(await pcd('F')(['4.2108e+06', '1e60', '4.2108e+06']));
+  expect(at[1]).toBe(',,');
+  expect(at[0]).toBe(at[2]);
+});
+
+it('a negative char colour in PLY text is the value a binary file holds in the same bits', async () => {
+  const head = new TextEncoder().encode('ply\nformat binary_little_endian 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nproperty char red\nproperty char green\nproperty char blue\nend_header\n');
+  const file = new Uint8Array(head.length + 45);
+  file.set(head);
+  const view = new DataView(file.buffer, head.length);
+  [-56, 0, 100].forEach((r, i) => { view.setFloat32(i * 15, i, true); view.setInt8(i * 15 + 12, r); view.setInt8(i * 15 + 13, 20); view.setInt8(i * 15 + 14, 30); });
+  const text = colours(await ply('char')(['-56', '0', '100']));
+  expect(text).toEqual(colours(await loadPly(file.buffer)));
+  expect(text[0]).toBe('200,20,30');
+  expect(colours(await ply('char')(['-129', '0']))[0]).toBe(',,');
+});

@@ -561,3 +561,31 @@ describe('chiSquareLower1', () => {
     expect(reportedHalfUlp(1e-7)).toBeCloseTo(5e-8, 18);
   });
 });
+
+describe('a result that E5 cannot rest on', () => {
+  const meets = (edit: (rec: Json) => void) => check((rec) => {
+    rec.status = 'meets';
+    rec.statusReason = 'within tolerance';
+    rec.checkpoints.rawPath = 'protocol.md';
+    rec.checkpoints.rawSha256 = sha256('# test protocol\n\nFrozen before fieldwork.\n');
+    rec.result = { usableCheckpoints: 50, rmse: 0.08, bias: 0.01, withinToleranceFraction: 1, maxAbsResidual: 0.12 };
+    rec.scope.supported = [{ stratum: 'open-ground', statement: 'holds on open ground' }];
+    edit(rec);
+  });
+
+  it('verifies before anything is bent', () => {
+    expect(meets(() => {}).out).toContain('verify:field-study OK');
+  });
+
+  it.each<[string, string, (rec: Json) => void]>([
+    ['F9-OPERATORS', 'a member who belongs to this project', (rec) => { rec.operators.members[0].affiliation = 'Aurtech'; }],
+    ['F9-OPERATORS', 'operators who are not independent', (rec) => { rec.operators.independent = false; }],
+    ['F16-STATUS-VS-RESULT', 'a fraction below 1 with every residual inside the tolerance', (rec) => { rec.result.withinToleranceFraction = 0.96; }],
+    ['F18-SCOPE-BROADER', 'a supported stratum without checkpoints', (rec) => { rec.checkpoints.byStratum = [{ stratum: 'dense-canopy', count: 50 }]; }],
+    ['F18-SCOPE-BROADER', 'a supported stratum whose own figures are insufficient', (rec) => { rec.result.byStratum = [{ stratum: 'open-ground', status: 'insufficient', n: 0 }]; }],
+  ])('%s rejects %s', (rule, _what, edit) => {
+    const r = meets(edit);
+    expect(r.code).toBe(1);
+    expect(rules(r.out)).toContain(rule);
+  });
+});

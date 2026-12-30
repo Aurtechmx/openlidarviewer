@@ -222,11 +222,11 @@ describe('summarizeChange', () => {
     expect(lines.some((l) => /Independent-cell model uncertainty|below the selected 1\.96σ threshold/.test(l))).toBe(true);
   });
 
-  it('flags the band as a lower bound when the co-registration error is unquantified (#3)', () => {
+  it('says that the band leaves out a co-registration error that is unquantified (#3)', () => {
     const a = grid([1, 1, 1, 1], 2, 2);
     const b = grid([2, 2, 2, 2], 2, 2);
     const lines = summarizeChange(compareDtms(a, b), { horizontalUnitToMetres: 1, registrationSigmaM: 0 });
-    expect(lines.some((l) => /lower bound/.test(l))).toBe(true);
+    expect(lines.some((l) => /so this band leaves it out/.test(l))).toBe(true);
   });
 
   it('says the band bounds nothing when no error source was supplied at all', () => {

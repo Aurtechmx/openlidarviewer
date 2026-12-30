@@ -22,7 +22,10 @@ runs in the fixture tests.
 
 Builds one ray per grid cell for a gridded source (PTX, structured E57,
 organized PCD with an origin), direction from the source's fitted angular
-parameterisation (`acquisitionCoverage.ts`). The fit is already anchored to
+parameterisation (`acquisitionCoverage.ts`). The step between columns comes from
+the columns with returns that lie closest together; when whole turns leave more
+than one step that sweeps at most a turn, the setup gives no rays. The direction
+that an E57 record stores with `cartesianInvalidState` 1 is not read. The fit is already anchored to
 the station's own origin and its own observed azimuth/polar baseline, so no
 separate rotation by the declared station pose (`AcquisitionStation.pose`,
 OB-INT-02) is applied on top of it. A `VALID_RETURN` cell gives a returned ray
