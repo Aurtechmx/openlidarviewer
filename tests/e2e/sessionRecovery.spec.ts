@@ -125,9 +125,9 @@ async function journalWork(page: Page): Promise<Pose> {
   await expect
     .poll(async () => {
       const copy = await savedCopy(page);
-      return copy?.sha256 != null && copy.position?.every((v, i) => Math.abs(v - last.position[i]) < 1e-6) === true;
+      return { checksum: copy?.sha256 != null, camera: copy?.position?.every((v, i) => Math.abs(v - last.position[i]) < 1e-6) === true };
     }, { timeout: 15_000 })
-    .toBe(true);
+    .toEqual({ checksum: true, camera: true });
   return last;
 }
 
@@ -197,9 +197,9 @@ test('reopening a different file offers no restore', async ({ page }) => {
 
 test('an entry older than seven days is deleted and not offered; Clear removes the offer', async ({ page }) => {
   await journalWork(page);
-  // An open app page can save its work again and renew the entry, so the entry is aged from a page without the app.
-  await page.route('**/no-app', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>no app</title>' }));
-  await gotoSettled(page, '/no-app');
+  // An open app page can save its work again and renew the entry, so the entry is aged from the credits page, which runs no app.
+  await gotoSettled(page, '/credits.html');
+  await expect(page.getByRole('heading', { name: 'Data sources & credits' })).toBeVisible();
   // Age the saved entry past the seven-day limit.
   await page.evaluate(
     () =>
