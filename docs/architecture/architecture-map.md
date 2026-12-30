@@ -22,7 +22,7 @@ from the tree and fails when a cell drifts.
 | Layer | Path | Size | Role |
 |---|---|---:|---|
 | Core numerics | `src/process`, `src/numeric.ts`, `src/units` | ~4.6k | Compensated sums, Welford, unit types. No dependencies. |
-| Model | `src/model` | ~5.7k | `PointCloud`, layer model. Plain data. |
+| Model | `src/model` | ~5.8k | `PointCloud`, layer model. Plain data. |
 | Geo | `src/geo` | ~9.3k | CRS math, `ProjectSpatialFrame`, transforms. |
 | Science domain | `src/terrain`, `src/validation`, `src/analysis`, `src/science` | ~70k | Ground filtering, DTM, contours, derivatives, hold-out RMSE, evidence model. UI-free by lint. |
 | I/O | `src/io` | ~73k | Format loaders (LAS/LAZ/PLY/PCD/PTX/E57/…), COPC + EPT streaming sources, range transports, session. |

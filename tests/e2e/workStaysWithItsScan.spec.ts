@@ -72,7 +72,7 @@ const journal = (page: Page): Promise<string[]> =>
           const get = open.result.transaction('entries', 'readonly').objectStore('entries').getAll();
           get.onsuccess = () => {
             open.result.close();
-            resolve((get.result as Array<{ fileName: string }>).map((e) => e.fileName));
+            resolve((get.result as Array<{ fileName?: string }>).flatMap((e) => e.fileName ?? []));
           };
         };
         open.onerror = () => resolve([]);

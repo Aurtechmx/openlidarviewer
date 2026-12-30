@@ -1,15 +1,14 @@
 /**
  * renderBackendChoice.test.ts
  *
- * The WebKit / iOS open-crash guard: `chooseRenderBackend` must route to the
- * WebGL 2 fallback whenever WebGPU cannot produce an adapter — the exact
- * condition (navigator.gpu present, requestAdapter() -> null) that makes an
- * unguarded WebGPU renderer throw "null is not an object" on WebKit while
- * working on desktop Chromium.
+ * `chooseRenderBackend` gives WebGL 2 whenever WebGPU cannot produce an adapter,
+ * as in WebKit on iOS, where `navigator.gpu` can be present while
+ * `requestAdapter()` resolves to null.
  */
 
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
+  ADAPTER_WAIT_MS,
   chooseRenderBackend,
   chooseRenderBackendForPage,
   type RenderAdapterProbe,
@@ -65,5 +64,34 @@ describe('chooseRenderBackendForPage', () => {
   it('defers to the adapter probe without the flag or with another value', async () => {
     await expect(chooseRenderBackendForPage(real, '')).resolves.toBe('webgpu');
     await expect(chooseRenderBackendForPage(real, '?backend=webgpu')).resolves.toBe('webgpu');
+  });
+});
+
+describe('an adapter request that is not answered', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('falls back to WebGL 2 after the wait', async () => {
+    vi.useFakeTimers();
+    let choice: string | null = null;
+    void chooseRenderBackend({ requestAdapter: () => new Promise(() => {}) }).then((c) => { choice = c; });
+    await vi.advanceTimersByTimeAsync(ADAPTER_WAIT_MS - 1);
+    expect(choice).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(choice).toBe('webgl2');
+  });
+
+  it('uses an adapter that comes within the wait and leaves no timer behind', async () => {
+    vi.useFakeTimers();
+    const slow = () => new Promise((resolve) => { setTimeout(() => resolve({ features: new Set() }), ADAPTER_WAIT_MS - 1); });
+    const choice = chooseRenderBackend({ requestAdapter: slow });
+    await vi.advanceTimersByTimeAsync(ADAPTER_WAIT_MS - 1);
+    await expect(choice).resolves.toBe('webgpu');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('leaves no timer behind when the request fails', async () => {
+    vi.useFakeTimers();
+    await expect(chooseRenderBackend({ requestAdapter: () => Promise.reject(new Error('blocked')) })).resolves.toBe('webgl2');
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

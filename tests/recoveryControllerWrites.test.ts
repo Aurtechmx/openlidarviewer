@@ -145,7 +145,7 @@ class FakeElement {
   remove(): void { this.removed = true; }
 }
 
-type Listener = () => void;
+type Listener = (e?: { repeat: boolean }) => void;
 let windowListeners: Map<string, Listener[]>;
 let documentListeners: Map<string, Listener[]>;
 let visibility: 'visible' | 'hidden';
@@ -214,6 +214,10 @@ async function start(store: RecoveryStore | null | Promise<RecoveryStore>, more:
     /** An interaction: the write starts after the quiet period. */
     edit(): void {
       for (const fn of windowListeners.get('pointerup') ?? []) fn();
+    },
+    /** A key, pointer or field event on the page. */
+    key(type: 'keydown' | 'keyup' | 'pointerdown' | 'input' | 'change', repeat = false): void {
+      for (const fn of windowListeners.get(type) ?? []) fn({ repeat });
     },
     /** An interaction followed by the tab going to the background: the write starts now. */
     async editAndHide(): Promise<void> {
@@ -719,7 +723,7 @@ describe('the localStorage fallback copy is deleted with the rest of the journal
 
     expect(s.log).toContain('clear');
     expect(s.entries.size).toBe(0);
-    expect(storage.size).toBe(0);
+    expect(storage.has('olv:recovery:journal')).toBe(false);
     expect(app.noticeText()).toBe('Recovery data in this browser was deleted.');
   });
 });
@@ -765,7 +769,7 @@ describe('Clear recovery data with no recovery session running', () => {
 
     expect(s.log).toEqual(['clear']);
     expect(s.entries.size).toBe(0);
-    expect(storage.size).toBe(0);
+    expect(storage.has(FALLBACK_KEY)).toBe(false);
   });
 });
 
@@ -1979,5 +1983,190 @@ describe('keepLoaded', () => {
     const first = await get();
     expect(await get()).toBe(first);
     expect(load).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('work saved before a clear stays deleted', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('a Replace snapshot that is still being read stores nothing', async () => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    const saving = app.handle.snapshotNow();
+    await clearRecoveryJournal();
+    app.snapshots[0].resolve(session(2));
+    const kept = await saving;
+    expect([...s.entries.values()]).toEqual([]);
+    expect(kept).toBe(false);
+    expect(app.handle.hasPending()).toBe(false);
+  });
+
+  it('a Replace write that ends after the clear offers nothing', async () => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    const put = s.holdPuts();
+    const saving = app.handle.snapshotNow();
+    app.snapshots[0].resolve(session(2));
+    await drain();
+    expect(s.log).toEqual(['put site.las 2']);
+    const clearing = clearRecoveryJournal();
+    put.resolve();
+    await clearing;
+    expect(await saving).toBe(false);
+    expect(app.handle.hasPending()).toBe(false);
+    expect(s.entries.size).toBe(0);
+  });
+
+  it('the pointerup of the click stores nothing, and the next interaction does', async () => {
+    vi.useFakeTimers();
+    const s = fakeStore([entryFor(session(1, OTHER))]);
+    const app = await start(s.store, { serialize: async () => session(2) });
+    app.handle.onSourceLoaded();
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    expect(s.live('site.las')?.measurements).toBe(2);
+    app.edit(); // the pointerup comes before the click
+    await app.click('Clear all saved work');
+    expect(s.entries.size).toBe(0);
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    expect([...s.entries.values()]).toEqual([]);
+    await app.editAndHide();
+    expect(s.live('site.las')?.measurements).toBe(2);
+  });
+
+  it('a write that waits in the queue does not run', async () => {
+    vi.useFakeTimers();
+    const s = fakeStore();
+    const app = await start(s.store);
+    await app.editAndHide();
+    await app.editAndHide();
+    await clearRecoveryJournal();
+    app.snapshots[0].resolve(session(2));
+    await drain();
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    expect(app.snapshots).toHaveLength(1);
+  });
+
+  it('a write under way asks for no further one', async () => {
+    vi.useFakeTimers();
+    const s = fakeStore();
+    const app = await start(s.store);
+    await app.editAndHide();
+    await clearRecoveryJournal();
+    app.snapshots[0].resolve(session(2));
+    await drain();
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    expect(app.snapshots).toHaveLength(1);
+  });
+
+  it.each(['notice', 'command'])('the release of the Enter key on the %s stores nothing, and the next key does', async (from) => {
+    vi.useFakeTimers();
+    const s = fakeStore([entryFor(session(1, OTHER))]);
+    const app = await start(s.store, { serialize: async () => session(2) });
+    app.handle.onSourceLoaded();
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    app.key('keydown');
+    if (from === 'notice') await app.click('Clear all saved work');
+    else await clearRecoveryJournal();
+    app.key('keydown', true); // the key is held down
+    app.key('keyup');
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    expect([...s.entries.values()]).toEqual([]);
+    app.key('keydown');
+    app.key('keyup');
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    expect(s.live('site.las')?.measurements).toBe(2);
+  });
+
+  it.each(['keydown', 'pointerdown', 'input'] as const)('the change event of the field the command was typed in stores nothing, and one after a %s does', async (next) => {
+    vi.useFakeTimers();
+    const s = fakeStore();
+    const app = await start(s.store, { serialize: async () => session(2) });
+    app.handle.onSourceLoaded();
+    app.key('keydown');
+    await clearRecoveryJournal();
+    app.key('change');
+    app.key('keyup');
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    expect([...s.entries.values()]).toEqual([]);
+    app.key(next);
+    app.key('change');
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    expect(s.live('site.las')?.measurements).toBe(2);
+  });
+
+  it('leaving the page after the clear stores nothing', async () => {
+    vi.useFakeTimers();
+    const s = fakeStore();
+    const app = await start(s.store, { serialize: async () => session(2) });
+    app.edit();
+    await clearRecoveryJournal();
+    visibility = 'hidden';
+    for (const fn of documentListeners.get('visibilitychange') ?? []) fn();
+    for (const fn of windowListeners.get('pagehide') ?? []) fn();
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 1);
+    expect([...s.entries.values()]).toEqual([]);
+  });
+});
+
+describe('A deletion that leaves something behind', () => {
+  it('says so and offers to try again when the localStorage copy stays', async () => {
+    const key = 'olv:recovery:journal';
+    const s = fakeStore([entryFor(session(2, OTHER))]);
+    storage.set(key, JSON.stringify([entryFor(session(3, OTHER))]));
+    const app = await start(s.store);
+    const removeItem = localStorage.removeItem;
+    localStorage.removeItem = (k: string) => {
+      if (k === key) throw new Error('refused');
+      storage.delete(k);
+    };
+    await app.click('Clear all saved work');
+    expect(s.entries.size).toBe(0);
+    expect(app.noticeText()).toBe('Some recovery data could not be deleted.');
+    localStorage.removeItem = removeItem;
+    await app.click('Try again');
+    expect(storage.has(key)).toBe(false);
+    expect(app.noticeText()).toBe('Recovery data in this browser was deleted.');
+  });
+
+  it('rejects the Clear recovery data command', async () => {
+    storage.set('olv:recovery:journal', '[]');
+    await start(fakeStore().store);
+    localStorage.removeItem = () => { throw new Error('refused'); };
+    await expect(clearRecoveryJournal()).rejects.toThrow('recovery-clear-failed');
+  });
+});
+
+describe('All saved work deleted in another tab', () => {
+  it('drops the write that was waiting, and saves again after the next interaction', async () => {
+    const s = fakeStore();
+    let tell: () => void = () => {};
+    const app = await start({ ...s.store, onCleared: (fn) => { tell = fn; } });
+    await app.editAndHide();
+    expect(app.snapshots).toHaveLength(1);
+    tell();
+    app.snapshots[0]!.resolve(session(2, OTHER));
+    await drain();
+    expect(s.log).toEqual([]);
+    await app.editAndHide();
+    app.snapshots[1]!.resolve(session(2, OTHER));
+    await drain();
+    expect(s.log).toEqual([`put ${OTHER.fileName} 2`]);
+  });
+
+  it('closes the offer and keeps recovery on when a put finds the deletion', async () => {
+    const s = fakeStore([entryFor(session(2, OTHER))]);
+    let tell: () => void = () => {};
+    const app = await start({
+      ...s.store,
+      put: async () => { tell(); throw Object.assign(new Error('cleared-elsewhere'), { name: 'ClearedElsewhere' }); },
+      onCleared: (fn) => { tell = fn; },
+    });
+    expect(app.noticeText()).toContain('Unsaved work found');
+    await app.editAndHide();
+    app.snapshots[0]!.resolve(session(1, OTHER));
+    await drain();
+    expect(app.noticeText()).toBe('');
+    expect(app.messages).toEqual([]);
+    expect(recoveryStatus()).toBe('on:indexeddb');
   });
 });

@@ -20,6 +20,9 @@ import {
   type OrganizedRangeSet,
 } from '../src/model/OrganizedRange';
 import { PointCloud } from '../src/model/PointCloud';
+import { loadPtx } from '../src/io/loadPtx';
+import { bindOrganizedRangeLink } from '../src/render/recordSelection';
+import { organizedRangeFor } from '../src/model/organizedRangeLink';
 import { buildDsm } from '../src/terrain/surface/buildDsm';
 import type { TerrainPoint } from '../src/terrain/TerrainContracts';
 import {
@@ -305,5 +308,42 @@ describe('ordinary clouds pay nothing', () => {
     const after = buildDsm(points, { grid: spec });
     expect(new Uint8Array(after.z.buffer)).toEqual(new Uint8Array(before.z.buffer));
     expect(new Uint8Array(after.coverage.buffer)).toEqual(new Uint8Array(before.coverage.buffer));
+  });
+});
+
+describe('a scan read from a file', () => {
+  const direction = (column: number, row: number, range = RANGE): Vec3 => {
+    const a = AZIMUTH_0 + AZIMUTH_STEP * column;
+    const p = POLAR_0 + POLAR_STEP * row;
+    return [range * Math.sin(p) * Math.cos(a), range * Math.sin(p) * Math.sin(a), range * Math.cos(p)];
+  };
+  const block = (at: Vec3): string => [
+    WIDTH, HEIGHT, '0 0 0', '1 0 0', '0 1 0', '0 0 1', '1 0 0 0', '0 1 0 0', '0 0 1 0', `${at.join(' ')} 1`,
+    ...Array.from({ length: WIDTH * HEIGHT }, (_, i) => `${direction(Math.floor(i / HEIGHT), i % HEIGHT).join(' ')} 0.5`),
+  ].join('\n');
+  const read = (...at: Vec3[]): Promise<PointCloud> => loadPtx(new TextEncoder().encode(at.map(block).join('\n')).buffer as ArrayBuffer);
+
+  it('gives the range workbench the angular step of a scanner at projected coordinates', async () => {
+    const cloud = await read([500000, 4100000, 250]);
+    const link = bindOrganizedRangeLink({ cloudEntries: () => new Map(), setHighlight: () => {}, clearHighlight: () => {} });
+    link.register('scan', cloud);
+    try {
+      const entry = organizedRangeFor('scan')!;
+      const index = buildAcquisitionCoverage(entry.set, { recordPosition: entry.recordPosition!, upAxis: entry.upAxis })!;
+      expect(index.setups[0]!.azimuthStep).toBeCloseTo(AZIMUTH_STEP, 5);
+      const d = direction(3, 2);
+      expect(coverageAtWorldPoint(index, 500000 + d[0], 4100000 + d[1], 250 + d[2])).toBe('interrogated');
+    } finally {
+      link.forget('scan');
+      link.dispose();
+    }
+  });
+
+  it('is unsure at one scanner when the other did not look there', async () => {
+    const cloud = await read([0, 0, 0], [100, 0, 0]);
+    const o = cloud.sourceOrigin;
+    const index = buildAcquisitionCoverage(cloud.organizedRange, { recordPosition: (r) => [cloud.positions[3 * r]! + o[0], cloud.positions[3 * r + 1]! + o[1], cloud.positions[3 * r + 2]! + o[2]] })!;
+    expect(index.setups).toHaveLength(2);
+    expect(coverageAtWorldPoint(index, 0, 0, 0)).toBe('indeterminate');
   });
 });

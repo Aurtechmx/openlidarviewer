@@ -20,6 +20,7 @@ import { showRunCard } from '../runCard';
 import { el } from '../dom';
 import type { ModalHandle } from '../Modal';
 import { openLabSurface } from '../labSurface';
+import type { ObservatoryNoReturnEvidence } from '../../app/observatoryFromCloud';
 import { DEFAULT_VOXEL_EDGE, type ObservatoryRunner, type ObservatoryRunnerState } from '../../app/observatoryRunner';
 import { originChip, basisChip, suggestedStationChip, type ObservatoryBasis } from './stateChip';
 import type { ObservationRunRecord } from '../../observation/runRecord';
@@ -141,14 +142,17 @@ function sourcesSection(record: ObservationRunRecord | null): HTMLElement {
 }
 
 /** One line on the no-return evidence a run read from the file's own acquisition grid. */
-export function noReturnEvidenceText(evidence: { readonly rayCount: number; readonly stationCount: number } | undefined): string {
-  if (!evidence || evidence.rayCount === 0) return 'No-return evidence: not in the file.';
+export function noReturnEvidenceText(evidence: ObservatoryNoReturnEvidence | undefined): string {
+  const withheld = evidence?.withheldCount ?? 0;
+  const cells = `${withheld}${evidence?.rayCount ? ' more' : ''} fired ${withheld === 1 ? 'direction' : 'directions'} with no return`;
+  const left = withheld > 0 ? `${cells} in the file ${withheld === 1 ? 'is' : 'are'} not counted, because the scan grid does not give ${withheld === 1 ? 'its angle' : 'their angles'} closely enough.` : '';
+  if (!evidence || evidence.rayCount === 0) return `No-return evidence: ${left || 'not in the file.'}`;
   const grids = evidence.stationCount === 1 ? '1 station grid' : `${evidence.stationCount} station grids`;
   return `No-return evidence: ${evidence.rayCount} fired directions with no return, from ${grids} in the file. `
-    + 'No maximum range is read from the file, so these rays mark directions only and never mark a voxel as empty.';
+    + `No maximum range is read from the file, so these rays mark directions only and never mark a voxel as empty.${left ? ` ${left}` : ''}`;
 }
 
-function evidenceSection(record: ObservationRunRecord | null, noReturn?: { readonly rayCount: number; readonly stationCount: number }): HTMLElement {
+function evidenceSection(record: ObservationRunRecord | null, noReturn?: ObservatoryNoReturnEvidence): HTMLElement {
   const body = el('div', { className: 'olv-observatory-evidence' });
   if (!record) {
     body.append(el('p', { text: 'No run yet.' }));

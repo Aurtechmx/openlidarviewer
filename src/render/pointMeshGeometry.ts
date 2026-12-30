@@ -38,7 +38,7 @@ function buildPointMaskNode(): TslNode {
 }
 
 /**
- * P13 — the GPU mirror of `gaussianSplatAlpha` (splatShader.ts). `positionGeometry.xy`
+ * The GPU mirror of `gaussianSplatAlpha` (splatShader.ts). `positionGeometry.xy`
  * is the sprite-quad coordinate in [-0.5, 0.5]², so `r = length(xy)` runs 0 at the
  * centre to 0.5 at the sprite edge; normalise to `d ∈ [0, 1]` (d = min(2r, 1)) and
  * apply the SAME windowed Gaussian the unit test pins:
@@ -46,7 +46,7 @@ function buildPointMaskNode(): TslNode {
  *   raw(d)   = exp(-k · d²)
  *   alpha(d) = (raw(d) − exp(-k)) / (1 − exp(-k))     ∈ [0, 1]
  *
- * Pinned to exactly 1 at the centre and 0 at the edge — no hard ring. `k` is the
+ * Exactly 1 at the centre and 0 at the edge, so there is no hard ring. `k` is the
  * shared `GAUSSIAN_SPLAT_SHARPNESS` constant so a screenshot and the unit test
  * agree at the same `d`.
  */
@@ -60,11 +60,11 @@ function buildGaussianAlphaNode(): TslNode {
 }
 
 /**
- * P13 — the point opacity node, switched between the existing antialiased rim
+ * The point opacity node, switched between the antialiased rim
  * mask and the Gaussian kernel by a shared uniform (`gaussianFactor` = 0 for
  * Classic/Soft/Inspection, 1 for Gaussian). Both branches are cheap and evaluate
  * per-fragment; `mix` picks between them so switching modes needs no material
- * rebuild — just a uniform write.
+ * rebuild, only a uniform write.
  */
 export function buildPointOpacityNode(gaussianFactor: TslNode): TslNode {
   return mix(buildPointMaskNode(), buildGaussianAlphaNode(), gaussianFactor);
@@ -107,17 +107,16 @@ export function buildPointGeometry(
 
   const positionAttr = new InstancedBufferAttribute(positions, 3);
   // Expose the per-instance position under a name so the size graph can read
-  // the point's elevation for the elevation filter (v0.5.6). Same buffer as
-  // `positionNode`, just a named binding — mirrors `aClass`.
+  // the point's elevation for the elevation filter. Same buffer as
+  // `positionNode`, under a name like `aClass`.
   geometry.setAttribute('aPos', positionAttr);
   const colorAttr = new InstancedBufferAttribute(toFloatColors(colorsU8), 3);
 
   // Per-point ASPRS classification, uploaded as a one-value-per-instance
   // float attribute named `aClass`. Float (not an integer attribute) keeps
-  // it portable across the WebGPU and WebGL2 backends — the size graph
+  // it portable across the WebGPU and WebGL2 backends; the size graph
   // rounds it back to an int before indexing the class-visibility mask.
-  // When the cloud has no classification channel we skip the attribute
-  // entirely; the size graph's mask lookup is guarded so such meshes stay
+  // A cloud with no classification channel gets no such attribute; the size graph's mask lookup is guarded so such meshes stay
   // fully visible regardless of the active filter.
   let classAttr: InstancedBufferAttribute | null = null;
   if (classification !== null) {
@@ -129,10 +128,9 @@ export function buildPointGeometry(
   }
 
   // Per-point intensity, uploaded as a one-value-per-instance float attribute
-  // named `aIntensity` (v0.5.6 intensity filter). Raw source units — the size
+  // named `aIntensity`, for the intensity filter. Raw source units: the size
   // graph compares against the window directly. Skipped when the cloud carries
-  // no intensity channel, so such meshes keep the prior graph and the filter
-  // stays a no-op for them. Mirrors `aClass`.
+  // no intensity channel, and the filter does nothing for such meshes. Mirrors `aClass`.
   let intenAttr: InstancedBufferAttribute | null = null;
   if (intensity !== null) {
     const intenData = new Float32Array(instanceCount);

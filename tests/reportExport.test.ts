@@ -493,10 +493,10 @@ describe('runReportExport — the export as the panel and the palette run it', (
     expect(dropZone.setError).not.toHaveBeenCalled();
   });
 
-  it('takes the engine default template when none is named', async () => {
+  it('starts the report at once when no template is named', () => {
     const { deps, generate } = runDeps();
-    await runReportExport(null, deps);
-    expect(generate).toHaveBeenCalledWith('technical-report');
+    void runReportExport(null, deps);
+    expect(generate).toHaveBeenCalledWith(null);
   });
 
   it('reports a failed render through the error toast', async () => {

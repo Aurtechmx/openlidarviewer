@@ -33,7 +33,7 @@ async function openExport(page: Page, text: string): Promise<Locator> {
 
 async function exportXyz(page: Page, panel: Locator): Promise<string> {
   await panel.locator('.olv-bc-pill', { hasText: 'XYZ' }).click();
-  const wait = page.waitForEvent('download');
+  const wait = page.waitForEvent('download', (d) => /\.xyz$/i.test(d.suggestedFilename()));
   await panel.locator('.olv-bc-convert').click();
   return readFileSync((await (await wait).path())!, 'utf8');
 }

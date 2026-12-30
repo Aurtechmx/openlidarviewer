@@ -7,7 +7,9 @@
  * fingerprint) and check every part of the composed report is still scan A's.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { generateReportPdf, type ReportExportDeps } from '../src/app/reportExport';
+import { generateReportPdf, runReportExport, type ReportExportDeps } from '../src/app/reportExport';
+import { setScanReportOrientation, setScanReportPaper } from '../src/export/scanReportOrientation';
+import { restoreSheetStyle } from '../src/export/sheetKit/sessionStyle';
 import { captureProvenance } from '../src/diagnostics/captureProvenance';
 import { resolvedFromCrsInfo, type ResolvedCrs } from '../src/geo/CoordinateTypes';
 import type { CrsInfo } from '../src/io/crs';
@@ -82,7 +84,7 @@ function harness(hold: 'engine' | 'digest') {
       return { source: { sha256: `sha-of-${(ref.key as { name: string }).name}`, note: null }, crs: c?.name ?? null };
     },
     composeReportInputs,
-    generateReport: async () => ({ blob: new Blob(['%PDF']), failedSections: [] }),
+    generateReport: vi.fn(async (_inputs: unknown) => ({ blob: new Blob(['%PDF']), failedSections: [] })),
   };
   const deps = {
     viewerReady: Promise.resolve(),
@@ -100,7 +102,7 @@ function harness(hold: 'engine' | 'digest') {
     measurementOwnership: () => ({ layers: [{ viewerId: active.id, stableId: `stable-${active.id}`, name: active.cloud.name }], activeViewerId: active.id }),
   } as unknown as ReportExportDeps;
   return {
-    deps, waiting, release, composeReportInputs, digestKeys, download,
+    deps, waiting, release, composeReportInputs, digestKeys, download, engine,
     switchTo: (s: Scene) => {
       // Scan B opens: the active scene changes and scan A's measurement list
       // is edited in place, as the live controller's array is.
@@ -147,4 +149,40 @@ describe('the PDF report is captured at the click', () => {
       expect(inputs.measurements[0].points).toEqual([[4, 2, 1], [7, 6, 1]]);
     });
   }
+});
+
+describe('a report started before the report engine is loaded', () => {
+  it.each([null, 'technical-report'])('describes the scan that was active, for template %s', async (id) => {
+    const h = harness('engine');
+    const setError = vi.fn();
+    const done = runReportExport(id, {
+      loadReportEngine: h.deps.loadReportEngine,
+      generate: (template) => generateReportPdf(template, h.deps, h.download),
+      sourceDigestReady: () => true,
+      dropZone: { setError, setProgress: vi.fn() },
+    });
+    await h.waiting;
+    h.switchTo(B);
+    h.release();
+    await done;
+    expect(setError).not.toHaveBeenCalled();
+    expect(h.download.mock.calls[0]?.[1]).toBe('scan-a-technical-report.pdf');
+    expect(h.digestKeys).toEqual([A.cloud]);
+  });
+
+  it('has the sheet style, orientation and paper that were set when it was started', async () => {
+    setScanReportOrientation('portrait');
+    setScanReportPaper('letter');
+    restoreSheetStyle('light');
+    const h = harness('digest');
+    const done = generateReportPdf('technical-report', h.deps, h.download);
+    await h.waiting;
+    setScanReportOrientation('landscape');
+    setScanReportPaper('a3');
+    restoreSheetStyle('dark');
+    h.release();
+    await done;
+    const input = h.engine.generateReport.mock.calls[0]![0] as { paper?: string; orientation?: string; branding: { theme?: string } };
+    expect([input.orientation ?? 'portrait', input.paper ?? 'letter', input.branding.theme]).toEqual(['portrait', 'letter', 'sheet-light']);
+  });
 });

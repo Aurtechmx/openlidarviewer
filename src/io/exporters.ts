@@ -819,7 +819,8 @@ function coordinateCrs(cloud: PointCloud, given: (CrsOriginInput & Partial<Resol
  * points were taken from, so a clipped `cloud` is hashed as its source file.
  * An XYZ opens with the CRS header `loadXyz` reads back (`none recorded`
  * when `geo.crs` is null or names no CRS). `handEdited` records hand class
- * edits made in the app, for the XYZ and CSV class origin.
+ * edits made in the app, for the XYZ and CSV class origin. A function is asked
+ * in the task that writes the codes, since an edit can come in while the file is hashed.
  */
 export async function exportCloudBytesWithDigests(
   cloud: PointCloud,
@@ -827,10 +828,11 @@ export async function exportCloudBytesWithDigests(
   resolvedIsGeographic: boolean,
   geo: { readonly source?: ExportSourceRef; readonly crs?: (CrsOriginInput & Partial<ResolvedCrs>) | null },
   scope?: PointExportScope,
-  handEdited?: boolean,
+  handEdited?: boolean | (() => boolean),
 ): Promise<Uint8Array> {
   const { origin, header } = coordinateCrs(cloud, geo.crs);
-  return exportCloudBytes(cloud, format, resolvedIsGeographic, await pointExportDigests({ ...geo, crs: origin }), undefined, scope, header, handEdited);
+  const digests = await pointExportDigests({ ...geo, crs: origin });
+  return exportCloudBytes(cloud, format, resolvedIsGeographic, digests, undefined, scope, header, typeof handEdited === 'function' ? handEdited() : handEdited);
 }
 
 /** {@link pointCsvProvenance} with the source digest and CRS origin resolved as {@link exportCloudBytesWithDigests} does. */
@@ -838,8 +840,9 @@ export async function pointCsvProvenanceWithDigests(
   cloud: PointCloud,
   geo: { readonly source?: ExportSourceRef; readonly crs?: (CrsOriginInput & Partial<ResolvedCrs>) | null },
   scope?: PointExportScope,
-  handEdited?: boolean,
+  handEdited?: boolean | (() => boolean),
 ): Promise<string> {
   const { origin, header } = coordinateCrs(cloud, geo.crs);
-  return pointCsvProvenance(cloud, await pointExportDigests({ ...geo, crs: origin }), scope, header, handEdited);
+  const digests = await pointExportDigests({ ...geo, crs: origin });
+  return pointCsvProvenance(cloud, digests, scope, header, typeof handEdited === 'function' ? handEdited() : handEdited);
 }

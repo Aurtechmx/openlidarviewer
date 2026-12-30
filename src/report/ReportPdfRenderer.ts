@@ -1397,14 +1397,18 @@ async function renderVisuals(
     cursor = drawBodyLine(cursor, vPlaceholder, body, ctx);
     return { page: cursor.page, y: cursor.y - 10 };
   }
+  let unread = 0;
   for (const v of inputs.visuals) {
     const embedded = await embedVisual(doc, v);
-    if (!embedded) continue;
+    if (!embedded) {
+      unread++;
+      continue;
+    }
     // Scale to fit content width, capping the height so a single visual
     // never dominates a page.
     const aspect = embedded.height / embedded.width;
-    const w = Math.min(CONTENT_WIDTH, embedded.width);
-    const h = Math.min(w * aspect, PAGE_HEIGHT - FOOTER_HEIGHT - MARGIN - 60);
+    const w = Math.min(CONTENT_WIDTH, embedded.width, (PAGE_HEIGHT - FOOTER_HEIGHT - MARGIN - 60) / aspect);
+    const h = w * aspect;
     cursor = ensureSpace(cursor, h + 30, doc, accent, theme, organisation);
     cursor.page.drawImage(embedded, {
       x: MARGIN, y: cursor.y - h,
@@ -1418,6 +1422,7 @@ async function renderVisuals(
     });
     cursor = { page: cursor.page, y: cursor.y - BODY_FONT_SIZE - 12 };
   }
+  if (unread > 0) throw new Error(`${unread} of ${inputs.visuals.length} images could not be read`);
   return cursor;
 }
 

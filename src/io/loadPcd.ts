@@ -54,7 +54,7 @@ import { pcdLabelChannel } from './pcdLabels';
 import { pcdIntensityStore, pcdLoaderIntensity } from './pcdIntensity';
 import type { SourceIntensityFacts, SourceSpectral } from './sourceSpectral';
 import { pcdDataLine, pcdLoaderInput } from './pcdDataLine';
-import { pcdAlphaWarning, readPcdRgba } from './pcdRgba';
+import { isPackedColour, pcdAlphaWarning, readPcdRgba } from './pcdRgba';
 import { truncationText, type Truncation } from './truncation';
 
 /** Round and clamp a value into the 0–255 byte range. */
@@ -511,10 +511,14 @@ function loadPcdSync(buffer: ArrayBuffer, name: string): PointCloud {
   const intensityIndex = facts && intensityAttr ? facts.fields.indexOf('intensity') : -1;
   const rereadIntensity =
     facts !== null && intensityIndex >= 0 && (facts.data === 'ascii' || pcdFieldWiderThanFloat32(facts, intensityIndex));
+  // An ascii `rgb` token that is not a packed colour (`nan`, which PCL writes
+  // for some opaque colours) gets a colour from PCDLoader all the same.
+  const rgbIndex = facts?.data === 'ascii' && geometry.getAttribute('color') ? facts.fields.indexOf('rgb') : -1;
   const wanted = [
     ...(needsPrecise ? axes : []),
     ...(labelIndex >= 0 ? [labelIndex] : []),
     ...(rereadIntensity ? [intensityIndex] : []),
+    ...(rgbIndex >= 0 ? [rgbIndex] : []),
   ];
   const unsafe: number[] = [];
   const columns = facts && wanted.length > 0 ? readPcdColumns(buffer, facts, wanted, unsafe) : null;
@@ -596,6 +600,21 @@ function loadPcdSync(buffer: ArrayBuffer, name: string): PointCloud {
   const colourWarnings: string[] = [];
   const fieldWarnings: string[] = [];
   let translucent = 0;
+  const packed = columnOf(rgbIndex);
+  if (packed && facts) {
+    let n = 0;
+    for (let i = 0; i < count; i++) {
+      if (isPackedColour(packed.values[i], facts.types[rgbIndex], facts.sizes[rgbIndex])) continue;
+      (attributeInvalid ??= new Uint8Array(count))[i] = ATTR_COLOUR_INVALID;
+      n++;
+    }
+    if (n > 0) {
+      colourWarnings.push(
+        `${n.toLocaleString('en-US')} point${n === 1 ? ' has' : 's have'} an rgb value in the PCD file that is not a packed colour, ` +
+          `so ${n === 1 ? 'its' : 'their'} colour is marked unavailable.`,
+      );
+    }
+  }
   const rgba = !colorAttr && facts ? readPcdRgba(buffer, facts, count) : null;
   if (rgba?.warning) colourWarnings.push(rgba.warning);
   if (rgba?.colors) {

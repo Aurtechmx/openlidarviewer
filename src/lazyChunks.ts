@@ -1032,16 +1032,16 @@ export const loadObservatoryPackage = () => import('./export/observatoryPackage'
  * sessions never create. The runner (`src/app/observatoryRunner.ts`)
  * registers its own disposer here the one time it is constructed.
  */
-let observatoryOverlayInvalidator: (() => void) | null = null;
+let observatoryOverlayInvalidator: ((moved: boolean) => void) | null = null;
 
 /** Called by the Observatory runner itself, once, on construction. */
-export function registerObservatoryOverlayInvalidator(fn: (() => void) | null): void {
+export function registerObservatoryOverlayInvalidator(fn: ((moved: boolean) => void) | null): void {
   observatoryOverlayInvalidator = fn;
 }
 
-/** Tear down the Observatory's overlay and reset its runner, if either ever loaded. */
-export function invalidateObservatoryOverlay(): void {
-  observatoryOverlayInvalidator?.();
+/** Tear down the Observatory's overlay and reset its runner, if either ever loaded. With `moved`, only when the layer it read was closed or is drawn from another place. */
+export function invalidateObservatoryOverlay(moved = false): void {
+  observatoryOverlayInvalidator?.(moved);
 }
 
 /**

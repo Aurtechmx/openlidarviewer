@@ -404,7 +404,10 @@ export type ComputeCoreAsyncFn = (
 // the SAME key (e.g. a re-run while the first is still computing) share one
 // compute instead of spawning two worker jobs. The entry is cleared once the
 // promise settles; only a fulfilled result is stored in the LRU.
-const inFlight = new Map<string, Promise<TerrainCore>>();
+const inFlight = new Map<string, {
+  promise: Promise<TerrainCore>;
+  owner: AbortSignal | undefined;
+}>();
 
 /** Where the last core handed out by {@link getOrComputeCoreAsync} came from. */
 export type TerrainCoreSource = 'computed' | 'memory' | 'restored';
@@ -443,23 +446,23 @@ async function restoreOrCompute(
   positions: Float32Array,
   params: TerrainCoreParams,
   compute: ComputeCoreAsyncFn,
-): Promise<{ core: TerrainCore; source: TerrainCoreSource; computeMs: number }> {
+): Promise<{ core: TerrainCore; source: TerrainCoreSource; computeMs: number; miss: string | null }> {
   const tier = persistence;
-  lastPersistenceMiss = null;
+  let miss: string | null = null;
   if (tier) {
     try {
       const found = await tier.lookup(positions, params);
-      if ('core' in found) return { core: found.core, source: 'restored', computeMs: 0 };
-      lastPersistenceMiss = found.miss;
+      if ('core' in found) return { core: found.core, source: 'restored', computeMs: 0, miss: null };
+      miss = found.miss;
     } catch {
       // The tier is an optimisation; a failure here means compute. It is still
       // named, so a diagnostic reader sees a broken tier rather than silence.
-      lastPersistenceMiss = 'lookup-failure';
+      miss = 'lookup-failure';
     }
   }
   const t0 = performance.now();
   const core = await compute(positions, params);
-  return { core, source: 'computed', computeMs: performance.now() - t0 };
+  return { core, source: 'computed', computeMs: performance.now() - t0, miss };
 }
 
 /**
@@ -470,7 +473,8 @@ async function restoreOrCompute(
  * past capacity.
  *
  * On a miss two extra guarantees hold:
- *   - Concurrent misses for the SAME key share one in-flight compute.
+ *   - Concurrent misses for the SAME key share one in-flight compute, unless
+ *     the signal of the caller that started it (`owner`) is aborted.
  *   - A rejected compute (including an aborted one) is NOT stored, so a later
  *     run recomputes rather than serving a failure.
  */
@@ -478,6 +482,7 @@ export async function getOrComputeCoreAsync(
   positions: Float32Array,
   params: TerrainCoreParams,
   compute: ComputeCoreAsyncFn,
+  owner?: AbortSignal,
 ): Promise<TerrainCore> {
   const key = coreFingerprint(positions, params);
   const hit = cache.get(key);
@@ -489,9 +494,18 @@ export async function getOrComputeCoreAsync(
     lastPersistenceMiss = null;
     return remember(hit, positions, params, compute);
   }
-  // Coalesce concurrent misses for the same key onto one compute.
+  // Coalesce concurrent misses for the same key onto one compute, except a
+  // cancelled one, which would hand its abort to this caller. A job cancelled
+  // after this caller joined it is started again.
   const existing = inFlight.get(key);
-  if (existing) return existing.then((c) => remember(c, positions, params, compute));
+  if (existing && !existing.owner?.aborted) {
+    try {
+      return remember(await existing.promise, positions, params, compute);
+    } catch (err) {
+      if (!existing.owner?.aborted || owner?.aborted) throw err;
+      return getOrComputeCoreAsync(positions, params, compute, owner);
+    }
+  }
 
   // Snapshot the cache generation BEFORE awaiting. If a clear() runs while this
   // compute is in flight (scan closed / replaced), the epoch moves and we must
@@ -499,35 +513,35 @@ export async function getOrComputeCoreAsync(
   // in the cache the clear was meant to empty, defeating the "reuse only within
   // one open scan" guarantee.
   const epoch = cacheEpoch;
+  const tier = persistence;
   const outcome = restoreOrCompute(positions, params, compute);
   const promise = outcome.then((o) => o.core);
   // The rejection reaches the awaiter below through `outcome`; this branch
   // exists for coalesced callers and must not surface as an unhandled one.
   promise.catch(() => undefined);
-  inFlight.set(key, promise);
+  inFlight.set(key, { promise, owner });
   let core: TerrainCore;
   let source: TerrainCoreSource;
   let computeMs: number;
+  let miss: string | null;
   try {
-    ({ core, source, computeMs } = await outcome);
+    ({ core, source, computeMs, miss } = await outcome);
   } finally {
-    // Always release the in-flight slot, success or failure.
-    inFlight.delete(key);
+    // A newer job can hold the slot after a clear or a cancel.
+    if (inFlight.get(key)?.promise === promise) inFlight.delete(key);
   }
+  remember(core, positions, params, compute);
+  if (epoch !== cacheEpoch || owner?.aborted) return core;
   lastSource = source;
+  lastPersistenceMiss = miss;
   // A computed core goes to the persistent tier AFTER this call has returned
   // it: the write is queued behind the current task, never awaited here.
-  const tier = persistence;
   if (tier && source === 'computed') {
     setTimeout(() => {
+      if (epoch !== cacheEpoch || tier !== persistence) return;
       void tier.persist(positions, params, core, computeMs).catch(() => undefined);
     }, 0);
   }
-  // Store only on success (a rejection threw above and never reaches here) AND
-  // only if no clear() intervened. The caller still receives the value either
-  // way — a superseded run simply isn't cached.
-  remember(core, positions, params, compute);
-  if (epoch !== cacheEpoch) return core;
   cache.set(key, core);
   while (cache.size > TERRAIN_CORE_CACHE_SIZE) {
     const oldest = cache.keys().next().value;

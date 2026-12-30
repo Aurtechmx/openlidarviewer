@@ -418,8 +418,8 @@ function assertTileLength(byteLength: number, pointCount: number, stride: number
   }
   // A tile LONGER than the schema-exact size is not a transport hiccup: trailing
   // bytes mean the hierarchy count, the schema stride, or the writer disagree
-  // about the record layout, and decoding the first N records would silently
-  // read a tile whose real shape we don't know. Require exact equality and fail
+  // about the record layout, and decoding the first N records would
+  // read a tile of unknown shape. Require exact equality and fail
   // closed (permanent) on any surplus.
   if (byteLength > expectedBytes) {
     throw permanent(

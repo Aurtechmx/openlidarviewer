@@ -97,7 +97,7 @@ interface Scene {
 }
 
 /** Makes a package of pier.laz (active) and pier-june.laz, with `change` at one wait, and reads what is in it. */
-async function make(o: { at?: Wait; onSecond?: boolean; change?: (s: Scene) => void; over?: Partial<ReviewPackageChoices>; viewer?: object; sourceIdentity?: ReviewShell['sourceIdentity'] } = {}) {
+async function make(o: { at?: Wait; duringReport?: (s: Scene) => void; duringPicture?: (s: Scene) => void; onSecond?: boolean; change?: (s: Scene) => void; over?: Partial<ReviewPackageChoices>; viewer?: object; terrain?: () => object | null; sourceIdentity?: ReviewShell['sourceIdentity'] } = {}) {
   const scene: Scene = { tool: { ...FRAME, unitSystem: 'metric' }, active: 'v1', crs: { epsg: 32633, name: 'WGS 84 / UTM zone 33N' }, clouds: new Map([['v1', scan('pier.laz')], ['v2', scan('pier-june.laz')]]), measurements: [distance('m1', 'Wall length', 12), distance('m2', 'Crack', 5)] };
   // The second measurement is on pier-june.laz.
   if (o.onSecond) Object.assign(scene.measurements[1]!, { pickLayers: ['L2'], owner: { layerId: 'L2', frame: 'source-local' } });
@@ -121,8 +121,10 @@ async function make(o: { at?: Wait; onSecond?: boolean; change?: (s: Scene) => v
     layerProjectOffset: () => null,
     annotate: { attachments: { get: () => undefined }, getAnnotations: () => annotations },
     measure: Object.assign(scene.tool, { getMeasurements: () => scene.measurements, worldUp: [0, 0, 1], geographicCrs: false, unitFrameOf: () => FRAME }),
-    snapshot: async () => {
+    snapshot: async (options?: { onOverlays?: () => void }) => {
       reach('picture');
+      options?.onOverlays?.();
+      o.duringPicture?.(scene);
       taken.push([...scene.clouds.values()].map((c) => c.name).join(', '));
       return new Blob([taken.at(-1)!], { type: 'image/png' });
     },
@@ -138,7 +140,7 @@ async function make(o: { at?: Wait; onSecond?: boolean; change?: (s: Scene) => v
     loadReportEngine: async () => ({
       DEFAULT_TEMPLATE_ID: 'technical-report', normalizeReportTemplateId: (id: string) => id, getReportTemplate: (id: string) => ({ label: id }),
       resolveExportDigests: async () => ({ source: null, crs: null }), composeReportInputs: (i: object) => i,
-      generateReport: async (i: { subtitle: string; measurements: Measurement[] }) => { reportPoints.push(...i.measurements.map((m) => m.points[1]![0])); reach('report'); return { blob: new Blob([`%PDF-1.7 of ${i.subtitle}`]), failedSections: [] }; },
+      generateReport: async (i: { subtitle: string; measurements: Measurement[] }) => { reportPoints.push(...i.measurements.map((m) => m.points[1]![0])); reach('report'); o.duringReport?.(scene); return { blob: new Blob([`%PDF-1.7 of ${i.subtitle}`]), failedSections: [] }; },
     }),
   } as unknown as ReportExportDeps;
   const figureDeps = {
@@ -155,10 +157,11 @@ async function make(o: { at?: Wait; onSecond?: boolean; change?: (s: Scene) => v
   await createReviewPackage({
     viewer: viewer as unknown as ReviewShell['viewer'], activeScanId: () => scene.active, stableIdFor, sessionJson, crsCurrent: () => scene.crs,
     // As the app does it: the report module loads, then the report captures its scan.
-    report: async (deliver) => { reach('module'); return generateReportPdf('technical-report', reportDeps, deliver); },
+    report: async (deliver, onCapture) => { reach('module'); return generateReportPdf('technical-report', reportDeps, deliver, onCapture); },
     measurementFigure: async (id, refuse, m) => (m ?? await loadMeasurementExportActions()).measurementFigure(figureDeps, id, refuse),
     heldComparison: () => null, handleFile: async () => {}, importSession: async () => true, applyView: () => {}, savedViewFrom: () => 0,
     toast: (m) => { toasts.push(m); }, setBusy: () => {}, sourceIdentity: o.sourceIdentity ?? checked,
+    ...(o.terrain ? { terrainResult: o.terrain as ReviewShell['terrainResult'] } : {}),
   });
 
   expect(reached || !o.at, `the package waits at ${o.at}`).toBe(true);
@@ -245,6 +248,37 @@ describe('the report and the picture of a review package', () => {
     }
   });
 
+  it('leaves out the report and the picture when a terrain analysis ends before them', async () => {
+    let terrain: object | null = null;
+    const r = await make({ terrain: () => terrain, at: 'dialog', change: () => { terrain = {}; } });
+    expect(r).toMatchObject({ report: null, picture: null, taken: [] });
+    expect(r.notes[0]).toBe('The scan report is left out: the terrain on screen changed while the package was being made.');
+    const result = {};
+    expect(await make({ terrain: () => result })).toMatchObject({ report: '%PDF-1.7 of pier.laz', notes: [] });
+  });
+
+  it('leaves out the report and the picture when the scan is classified before them', async () => {
+    let edits = 0;
+    const viewer = { classCodeChanges: (id: string) => id === 'v1' ? edits : 0 };
+    const r = await make({ viewer, at: 'dialog', change: (s) => {
+      Object.assign(s.clouds.get('v1')!, { classification: new Uint8Array(100).fill(1) });
+      edits++;
+    } });
+    expect(r).toMatchObject({ report: null, picture: null, taken: [] });
+    expect(r.notes.join(' ')).toContain('classification');
+  });
+
+  it('leaves out the picture alone when the other scan is classified during the report', async () => {
+    let edits = 0;
+    const viewer = { classCodeChanges: (id: string) => id === 'v2' ? edits : 0 };
+    const r = await make({ viewer, at: 'report', change: (s) => {
+      Object.assign(s.clouds.get('v2')!, { classification: new Uint8Array(100).fill(2) });
+      edits++;
+    } });
+    expect(r).toMatchObject({ report: '%PDF-1.7 of pier.laz', picture: null, taken: [] });
+    expect(r.notes.join(' ')).toContain('classification');
+  });
+
   it('leaves out the report and picture if the active scan changes while files are checked', async () => {
     const r = await make({ at: 'files', change: (s) => { s.active = 'v2'; } });
     expect(r).toMatchObject({ report: null, picture: null, taken: [], notes: [REPORT, PICTURE] });
@@ -307,6 +341,28 @@ describe('the report and the picture of a review package', () => {
     expect(r.report).toBeNull();
     expect(r.reportPoints).toEqual([]);
     expect(r.picture).toBeNull();
+  });
+
+  it('leaves out a picture taken during an edit that is undone before the picture is finished', async () => {
+    const r = await make({
+      at: 'picture',
+      change: (s) => { s.measurements[0]!.points[1] = [20, 0, 0]; },
+      duringPicture: (s) => { s.measurements[0]!.points[1] = [12, 0, 0]; },
+    });
+    expect(r.inSession).toEqual([12, 5]);
+    expect(r.report).not.toBeNull();
+    expect(r.picture).toBeNull();
+    expect(r.notes.join(' ')).toContain('The picture of the current view is left out: measurements or annotations changed');
+  });
+
+  it('leaves out a report made of an edit that is undone before the PDF is finished', async () => {
+    const r = await make({
+      at: 'module',
+      change: (s) => { s.measurements[0]!.points[1] = [20, 0, 0]; },
+      duringReport: (s) => { s.measurements[0]!.points[1] = [12, 0, 0]; },
+    });
+    expect(r).toMatchObject({ inSession: [12, 5], figures: [12, 5], reportPoints: [20, 5], report: null });
+    expect(r.notes.join(' ')).toContain('The scan report is left out: measurements or annotations changed');
   });
 
   it('fail the package when the report cannot be made of the scan that is open', async () => {

@@ -1,9 +1,8 @@
 /**
  * savedViewRename.test.ts
  *
- * Renaming a saved view rebuilt the whole list, so the Go or Delete button
- * under the pointer was replaced between mousedown and click and the click
- * was lost. A rename now updates that row in place.
+ * Renaming a saved view updates its row in place, so a click on Go or Delete
+ * that ends the rename is kept.
  */
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { Inspector, type InspectorCallbacks } from '../src/ui/Inspector';

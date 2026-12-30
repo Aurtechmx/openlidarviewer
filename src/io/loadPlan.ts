@@ -25,7 +25,7 @@ export interface PointAttributes {
   hasNormals: boolean;
   /** E57: one validity byte per point, for colour, intensity and time. */
   hasAttributeMask?: boolean;
-  /** E57: the bytes per point of the arrays for time, returns and 16-bit colour. */
+  /** E57: the bytes per point of the arrays for time, returns, 16-bit colour and possible measured intensity. */
   e57OtherBytes?: number;
   /**
    * The LAS-specific inspection attributes — return number/count, point

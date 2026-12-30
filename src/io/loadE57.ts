@@ -775,15 +775,18 @@ function loadE57Sync(
       : 'Some intensity values are not whole numbers from 0 to 65535';
     warnings.push(`${lead} (${parts}). The display uses the 16-bit values; ASC and LAS 1.4 exports write the measured values.`);
   }
-  const classification = hasClassification ? new Uint8Array(total) : undefined;
+  // Classes and returns have no code for a missing value, so one value that is
+  // not a class or a return leaves the channel out, and the loss is recorded.
+  const fieldsNotKept: string[] = [];
+  let classification = hasClassification ? new Uint8Array(total) : undefined;
   const normals = hasNormals ? new Float32Array(total * 3) : undefined;
   // Measured returns, in the LAS convention: E57 `returnIndex` counts from 0,
   // a LAS return number from 1; `returnCount` is the LAS number of returns.
-  const returnNumber = hasReturns ? new Uint8Array(total) : undefined;
-  const returnCount = hasReturns ? new Uint8Array(total) : undefined;
+  let returnNumber = hasReturns ? new Uint8Array(total) : undefined;
+  let returnCount = hasReturns ? new Uint8Array(total) : undefined;
   // Per-point validity bits for the colour / intensity this cloud keeps, built
-  // only when a merged scan carries a flag column for a kept channel and
-  // dropped again below if no point turned out to be flagged.
+  // here for flag columns, or at the first value that is NaN or infinite, and
+  // dropped again below if no point needed it.
   const wantsMask =
     timeMode === 'gps' ||
     colourGap.length > 0 ||
@@ -791,7 +794,7 @@ function loadE57Sync(
     scans.some(
       (s) => (colors !== undefined && s.columns.isColorInvalid) || (intensity !== undefined && s.columns.isIntensityInvalid),
     );
-  const attributeInvalid = wantsMask ? new Uint8Array(total) : undefined;
+  let attributeInvalid = wantsMask ? new Uint8Array(total) : undefined;
   let anyInvalid = false;
   // Adjusted standard GPS time ('gps') or seconds since the scan start
   // ('mixed', 'offset'), float64 throughout. Carried through sanitation in the
@@ -902,13 +905,15 @@ function loadE57Sync(
       }
       grid?.place(i, w);
       if (gapBits !== 0 && attributeInvalid) attributeInvalid[w] |= gapBits;
-      if (colourFlags && colourFlags[i] !== 0) {
+      // NaN and infinity would be stored as 0 or 65535.
+      if ((colourFlags && colourFlags[i] !== 0) || (colors && col.colorRed && col.colorGreen && col.colorBlue &&
+          (!Number.isFinite(col.colorRed[i]) || !Number.isFinite(col.colorGreen[i]) || !Number.isFinite(col.colorBlue[i])))) {
         colourFlagged++;
-        if (attributeInvalid) attributeInvalid[w] |= ATTR_COLOUR_INVALID;
+        (attributeInvalid ??= new Uint8Array(total))[w] |= ATTR_COLOUR_INVALID;
       }
-      if (intensityFlags && intensityFlags[i] !== 0) {
+      if ((intensityFlags && intensityFlags[i] !== 0) || (intensity && col.intensity && !Number.isFinite(col.intensity[i]))) {
         intensityFlagged++;
-        if (attributeInvalid) attributeInvalid[w] |= ATTR_INTENSITY_INVALID;
+        (attributeInvalid ??= new Uint8Array(total))[w] |= ATTR_INTENSITY_INVALID;
       }
       if (scanNumber) scanNumber[w] = scanOrdinal;
       if (timeColumn) {
@@ -975,11 +980,25 @@ function loadE57Sync(
         }
       }
       if (classification && col.classification) {
-        classification[w] = clampByte(col.classification[i]);
+        const code = col.classification[i];
+        if (Number.isInteger(code) && code >= 0 && code <= 255) classification[w] = code;
+        else {
+          classification = undefined;
+          fieldsNotKept.push('classification');
+          warnings.push(`Scan "${scan.name}" has the classification ${code} at record ${i + 1}, and a class code is a whole number from 0 to 255. The classification channel is left out of the cloud. Every export is a reduced copy that names the loss.`);
+        }
       }
       if (returnNumber && returnCount && rIndex && rCount) {
-        returnNumber[w] = clampByte(rIndex[i] + 1);
-        returnCount[w] = clampByte(rCount[i]);
+        const index = rIndex[i];
+        const count = rCount[i];
+        if (Number.isInteger(index) && Number.isInteger(count) && index >= 0 && index < count && count <= 255) {
+          returnNumber[w] = index + 1;
+          returnCount[w] = count;
+        } else {
+          returnNumber = returnCount = undefined;
+          fieldsNotKept.push('returnIndex', 'returnCount');
+          warnings.push(`Scan "${scan.name}" has returnIndex ${index} with returnCount ${count} at record ${i + 1}. A return index is a whole number from 0 to one below the count, and a count is 1 to 255. The return number channel is left out of the cloud. Every export is a reduced copy that names the loss.`);
+        }
       }
       if (normals && nX && nY && nZ) {
         let nx = nX[i];
@@ -1009,8 +1028,8 @@ function loadE57Sync(
         ...(intensityFlagged > 0 ? [`${intensityFlagged.toLocaleString('en-US')} point(s) with invalid intensity`] : []),
       ];
       warnings.push(
-        `Scan "${scan.name}" flags ${parts.join(' and ')}. Their positions are kept; ` +
-          `the flagged values are masked: not shown, left out of statistics, and exported as empty or nan ` +
+        `Scan "${scan.name}" has ${parts.join(' and ')}. Their positions are kept; ` +
+          `the invalid values are masked: not shown, left out of statistics, and exported as empty or nan ` +
           `(or the attribute is omitted where the format has no null).`,
       );
     }
@@ -1187,10 +1206,11 @@ function loadE57Sync(
     ? `${TIME_OFFSET_FIELD} (point time in seconds since each scan's start, the only time of the points whose scan declares no start)`
     : `${TIME_OFFSET_FIELD} (point time in seconds since the scan start)`;
   const spectral: SourceSpectral | undefined =
-    wideRgb || channelGaps.length > 0 || measuredFacts || gpsTime || offsetBytes
+    wideRgb || channelGaps.length > 0 || fieldsNotKept.length > 0 || measuredFacts || gpsTime || offsetBytes
       ? {
           ...(wideRgb ? { rgb: 'full' as const, ...(wideBits > 16 ? { rgbStored: `${wideBits}-bit` } : {}) } : {}),
           ...(channelGaps.length > 0 ? { channelGaps } : {}),
+          ...(fieldsNotKept.length > 0 ? { fieldsNotKept } : {}),
           ...(measuredFacts ? { intensity: measuredFacts } : {}),
           ...(gpsTime ? { pointTime: true as const } : {}),
           ...(offsetBytes ? { extraBytes: 8, extraBytesFields: [offsetMeaning] } : {}),

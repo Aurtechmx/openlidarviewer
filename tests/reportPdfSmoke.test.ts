@@ -15,15 +15,14 @@
  *     producer — survive a round-trip parse.
  *   - The MIME type and template id echo correctly.
  *
- * Visual assets are intentionally omitted from the inputs so the test
- * stays hermetic — Studio PNG capture is a DOM-bound concern, validated
- * separately in the e2e smoke spec. The cover / dataset summary /
+ * The shared inputs hold no visuals: Studio PNG capture needs a DOM and is
+ * checked in the e2e smoke spec. The last block draws small PNG bytes. The cover / dataset summary /
  * annotations / measurements / technical notes sections fully exercise
  * the renderer's text-only layout paths.
  */
 
-import { describe, it, expect } from 'vitest';
-import { PDFDocument } from 'pdf-lib';
+import { describe, it, expect, vi } from 'vitest';
+import { PDFDocument, PDFPage } from 'pdf-lib';
 import {
   REPORT_TEMPLATES,
   DEFAULT_TEMPLATE_ID,
@@ -365,5 +364,23 @@ describe('PDF report smoke render', () => {
       timeoutMs: 10_000,
     });
     expect(result.pages).toBeGreaterThan(0);
+  });
+});
+
+describe('images in the PDF report', () => {
+  const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAGQAAAPoCAAAAAANEwS2AAAAeUlEQVR4nO3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAlwGKlwABfZ5SzQAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+
+  it('keeps the shape of a tall image', async () => {
+    const draw = vi.spyOn(PDFPage.prototype, 'drawImage');
+    try {
+      await generateReport({ ...makeInputs('technical-report'), visuals: [{ blob: new Blob([png], { type: 'image/png' }), caption: 'Area', width: 100, height: 1000 }] });
+      const options = draw.mock.calls.find(([image]) => image.width === 100 && image.height === 1000)![1]!;
+      expect(options.height! / options.width!).toBeCloseTo(10, 5);
+    } finally { draw.mockRestore(); }
+  });
+
+  it('names the section of an image that cannot be read', async () => {
+    const result = await generateReport({ ...makeInputs('technical-report'), visuals: [{ blob: new Blob(['damaged'], { type: 'image/png' }), caption: 'Part', width: 10, height: 10 }] });
+    expect(result.failedSections).toContain('visuals');
   });
 });

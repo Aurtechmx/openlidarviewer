@@ -1,31 +1,17 @@
 /**
  * renderBackendChoice.ts
  *
- * One pure decision: which renderer backend to build — WebGPU or the WebGL 2
- * fallback — for a given `navigator.gpu`.
+ * Chooses the renderer backend, WebGPU or WebGL 2, for a given `navigator.gpu`.
  *
- * WHY THIS EXISTS (the iOS / WebKit open crash). `THREE.WebGPURenderer` selects
- * its backend at CONSTRUCTION: unless `forceWebGL` is set it always builds the
- * WebGPU backend and only recovers to WebGL 2 if the WebGPU `init()` THROWS.
- * The trouble is that `navigator.gpu` being *present* is not the same as WebGPU
- * being *usable*. On WebKit (Brave / Safari on iOS) `navigator.gpu` can be a
- * truthy object while `navigator.gpu.requestAdapter()` resolves to `null` — no
- * adapter. Feeding that renderer into the streaming-open path then runs the
- * whole WebGPU init dance against an engine that has no adapter, and a null
- * adapter dereferenced anywhere on that path surfaces as WebKit's
- * "null is not an object" — the exact error the field report shows, and only on
- * WebKit because desktop Chromium returns a real adapter.
+ * `THREE.WebGPURenderer` picks its backend when it is constructed. Without
+ * `forceWebGL` it builds the WebGPU one and changes to WebGL 2 only if the
+ * WebGPU `init()` throws. In WebKit on iOS `navigator.gpu` can be present while
+ * `requestAdapter()` resolves to null, and using that null adapter throws. So
+ * the adapter is requested here, before construction, and WebGL 2 is chosen
+ * when none comes back.
  *
- * So we make the choice OURSELVES, before construction: actually call
- * `requestAdapter()` and pick WebGL 2 when it yields nothing. Capable browsers
- * (a real adapter) still get WebGPU — this never disables it for them. Probing
- * is the only honest test; a presence check (`'gpu' in navigator`) is precisely
- * the check that fails on WebKit.
- *
- * Pure and DOM-free (takes the probe as an argument), so the null-adapter,
- * throwing-probe, and absent-`gpu` cases are all unit-tested in Node without a
- * real GPU. Mirrors the guard `defaultGpuBackendFactory` already applies on the
- * terrain-compute side, kept here as its own decision for the renderer.
+ * DOM-free: the probe is an argument, so each case is tested in Node.
+ * `defaultGpuBackendFactory` makes the same check for terrain compute.
  */
 
 import { adapterIsFallback, noteSoftwareRenderer } from './softwareRenderer';
@@ -38,27 +24,40 @@ export interface RenderAdapterProbe {
   requestAdapter(): Promise<unknown>;
 }
 
+/** How long an adapter request may stay unanswered. Opening a scan waits for it. */
+export const ADAPTER_WAIT_MS = 10_000;
+
+/** The adapter, or null when the browser does not answer within the wait. */
+async function adapterInTime(gpu: RenderAdapterProbe): Promise<unknown> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      gpu.requestAdapter(),
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ADAPTER_WAIT_MS); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
- * Choose the renderer backend by ACTUALLY requesting an adapter.
+ * Choose the renderer backend by requesting an adapter.
  *
- * Returns `'webgl2'` when WebGPU cannot produce an adapter — `gpu` absent, the
- * probe resolving `null`/`undefined` (WebKit's no-adapter case), or the probe
- * throwing — and `'webgpu'` only when a real adapter comes back. Never throws:
- * every failure mode collapses to the safe WebGL 2 fallback so a caller can
- * pass the result straight into `forceWebGL`. A fallback adapter is recorded
- * as a software renderer (softwareRenderer.ts).
+ * Returns `'webgpu'` only when an adapter comes back. Returns `'webgl2'` when
+ * `gpu` is absent, the request gives null or undefined, it throws, or it is not
+ * answered within `ADAPTER_WAIT_MS`. Never throws. A fallback adapter is
+ * recorded as a software renderer (softwareRenderer.ts).
  */
 export async function chooseRenderBackend(
   gpu: RenderAdapterProbe | null | undefined,
 ): Promise<RenderBackendChoice> {
   if (!gpu || typeof gpu.requestAdapter !== 'function') return 'webgl2';
   try {
-    const adapter = await gpu.requestAdapter();
+    const adapter = await adapterInTime(gpu);
     if (adapterIsFallback(adapter)) noteSoftwareRenderer();
     return adapter == null ? 'webgl2' : 'webgpu';
   } catch {
-    // A throwing `requestAdapter` (some WebKit builds, or a blocked GPU under a
-    // privacy shield) is no more usable than a null adapter — fall back.
+    // Some WebKit builds and privacy settings make `requestAdapter` throw.
     return 'webgl2';
   }
 }

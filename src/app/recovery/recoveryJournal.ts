@@ -65,6 +65,8 @@ export interface RecoveryEntry {
   readonly flightPath?: string;
   /** Files attached to the annotations. The entry holds their names and not their bytes. */
   readonly attachedFiles?: number;
+  /** The id of the last deletion of the whole journal that the page knew of when it stored the entry. */
+  readonly after?: string;
 }
 
 /** The parts of an item or a saved view that name the layers it is on. */
@@ -108,14 +110,25 @@ export interface RecoveryStore {
    * ({@link isSizeRefusal}); either changes nothing. With `leaving` the entry
    * is sent at once: its place is worked out from the entries this page last
    * saw, and it drops only what `spare` names. With no place left that way, the
-   * store is read first.
+   * store is read first. With `expected`, it is stored only while the store
+   * still holds that copy: another tab may have stored newer work under the key.
    */
-  put(entry: RecoveryEntry, keep?: readonly string[], leaving?: boolean, spare?: readonly string[]): Promise<void>;
-  /** Delete an entry. With `savedAt`, only the version saved then: another tab may have stored newer work under the key. */
-  remove(key: string, savedAt?: number): Promise<void>;
+  put(entry: RecoveryEntry, keep?: readonly string[], leaving?: boolean, spare?: readonly string[], expected?: RecoveryEntry): Promise<void>;
+  /** Delete an entry. With `savedAt` or `expectedJson`, only that version: another tab may have stored newer work under the key. */
+  remove(key: string, savedAt?: number, expectedJson?: string): Promise<void>;
+  /** Delete every entry. Another page that has the store open drops what it was about to write ({@link onCleared}). */
   clear(): Promise<void>;
   /** All entries, newest first. */
   list(): Promise<RecoveryEntry[]>;
+  /**
+   * Call `fn` when a put, a list or {@link checkCleared} finds that another page
+   * deleted the journal. A put that finds it stores nothing and rejects.
+   */
+  onCleared?(fn: () => void): void;
+  /** Look whether another page deleted the journal. */
+  checkCleared?(): Promise<void>;
+  /** When the whole journal was last deleted, as far as this page knows. */
+  clearedAt?(): number;
 }
 
 /**
@@ -499,8 +512,28 @@ function isEntry(x: unknown): x is RecoveryEntry {
 
 const newestFirst = (a: RecoveryEntry, b: RecoveryEntry): number => b.savedAt - a.savedAt;
 
+/** Whether the store still holds the copy `expected`, unchanged. */
+const stillStored = (rows: readonly RecoveryEntry[], expected: RecoveryEntry): boolean =>
+  rows.some((e) => e.key === expected.key && e.savedAt === expected.savedAt && e.json === expected.json);
+
+/** Rejection of a put that another page's deletion of the journal came before. */
+const clearedElsewhere = (): Error => Object.assign(new Error('cleared-elsewhere'), { name: 'ClearedElsewhere' });
+
+/** The localStorage key that holds the id of the last deletion. */
+const LOCAL_CLEARED_KEY = 'olv:recovery:cleared';
+
 /** The localStorage fallback: one JSON array under one key. */
 export function createLocalStore(storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, key = 'olv:recovery:journal'): RecoveryStore {
+  let known = storage.getItem(LOCAL_CLEARED_KEY);
+  let tell: () => void = () => {};
+  /** Whether another page deleted the journal since this one last looked. */
+  const wasCleared = (): boolean => {
+    const id = storage.getItem(LOCAL_CLEARED_KEY);
+    if (id === known) return false;
+    known = id;
+    tell();
+    return true;
+  };
   const read = (): RecoveryEntry[] => {
     const raw = storage.getItem(key);
     if (!raw) return [];
@@ -517,25 +550,48 @@ export function createLocalStore(storage: Pick<Storage, 'getItem' | 'setItem' | 
   };
   return {
     backend: 'localstorage',
-    put: (entry, keep, _leaving, spare) => settle(() => {
+    put: (entry, keep, _leaving, spare, expected) => settle(() => {
       if (entry.json.length > LOCAL_STORAGE_MAX_BYTES) throw new Error('too-large-for-localstorage');
-      write(evict(entry, read(), keep, LOCAL_STORAGE_MAX_BYTES, spare));
+      const late = wasCleared();
+      const before = read();
+      if (expected && !stillStored(before, expected)) return;
+      if (late) throw clearedElsewhere();
+      write(evict(entry, before, keep, LOCAL_STORAGE_MAX_BYTES, spare));
     }),
-    remove: (k, savedAt) => settle(() => write(read().filter((e) => e.key !== k || (savedAt !== undefined && e.savedAt !== savedAt)))),
-    clear: () => settle(() => storage.removeItem(key)),
-    list: () => settle(read),
+    remove: (k, savedAt, expectedJson) => settle(() => write(read().filter((e) =>
+      e.key !== k || (savedAt !== undefined && e.savedAt !== savedAt) || (expectedJson !== undefined && e.json !== expectedJson)))),
+    clear: () => settle(() => {
+      storage.removeItem(key);
+      markLocalClear(storage);
+      known = storage.getItem(LOCAL_CLEARED_KEY);
+    }),
+    list: () => settle(() => { wasCleared(); return read(); }),
+    onCleared: (fn) => { tell = fn; },
+    checkCleared: () => settle(() => { wasCleared(); }),
   };
 }
 
-/** Delete the localStorage fallback copy, wherever it was left. Never throws. */
-export function removeLocalFallback(
-  storage: Pick<Storage, 'removeItem'> | undefined,
-  key = 'olv:recovery:journal',
-): void {
+/** Record that the journal was deleted, for a page that writes to localStorage. */
+function markLocalClear(storage: Pick<Storage, 'setItem'>): void {
   try {
-    storage?.removeItem(key);
+    storage.setItem(LOCAL_CLEARED_KEY, newVisit());
   } catch {
-    // Nothing more can be done for a store that refuses the delete.
+    // Refused, as in a full store: such a page may write its open work again.
+  }
+}
+
+/** Delete the localStorage fallback copy, wherever it was left. False when it is still there or cannot be read. Never throws. */
+export function removeLocalFallback(
+  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | undefined,
+  key = 'olv:recovery:journal',
+): boolean {
+  if (!storage) return true;
+  markLocalClear(storage);
+  try {
+    storage.removeItem(key);
+    return storage.getItem(key) === null;
+  } catch {
+    return false;
   }
 }
 
@@ -568,6 +624,17 @@ export async function pruneStale(store: RecoveryStore, now: number, maxAge = MAX
 const DB_NAME = 'olv-recovery';
 const STORE = 'entries';
 
+/**
+ * The row that records the last deletion of the whole journal. It is written in
+ * the transaction of the deletion and holds no work. An entry stored by a page
+ * that did not know of that deletion is not read, and is deleted when met.
+ */
+interface Cleared { readonly key: typeof CLEARED_KEY; readonly id: string; readonly at: number }
+const CLEARED_KEY = '#cleared';
+const isCleared = (x: unknown): x is Cleared => (x as Cleared | undefined)?.key === CLEARED_KEY;
+/** Whether `e` was stored after the deletion `c`. A page of v0.7.2 writes no id, so its entries go by their time. */
+const isAfter = (e: RecoveryEntry, c: Cleared | undefined): boolean => !c || (e.after !== undefined ? e.after === c.id : e.savedAt >= c.at);
+
 function req<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     r.onsuccess = () => resolve(r.result);
@@ -585,10 +652,31 @@ export async function openIndexedDbStore(idb: IDBFactory): Promise<RecoveryStore
   // The entries as this page last read or changed them, newest first and without their text. A put that cannot wait for a read goes by them.
   let seen: readonly RecoveryEntry[] = [];
   const see = (rows: readonly RecoveryEntry[]): void => { seen = rows.map((e) => ({ ...e, json: '' })).sort(newestFirst); };
-  const all = async (s: IDBObjectStore): Promise<RecoveryEntry[]> => {
-    const rows = ((await req(s.getAll())) as unknown[]).filter(isEntry).sort(newestFirst);
+  // The last deletion this page knows of: null before the store was first read.
+  let known: Cleared | undefined | null = null;
+  let tell: () => void = () => {};
+  /** Take note of the deletion `c` found in the store by a call made when `asked` was known. True when that call came before it. */
+  const meet = (c: Cleared | undefined, asked: typeof known): boolean => {
+    if (asked !== null && c?.id === asked?.id) return false;
+    // A deletion by this page, or one met by another call, is known already.
+    if (known !== asked) return asked !== null;
+    known = c;
+    if (asked === null) return false;
+    see([]);
+    tell();
+    return true;
+  };
+  /** The entries, newest first, and whether another page deleted the journal since `asked`. */
+  const all = async (s: IDBObjectStore, asked: typeof known, drop: boolean): Promise<{ rows: RecoveryEntry[]; late: boolean; left: boolean }> => {
+    const found = (await req(s.getAll())) as unknown[];
+    const cleared = found.find(isCleared);
+    const late = meet(cleared, asked);
+    const entries = found.filter(isEntry).sort(newestFirst);
+    const rows = entries.filter((e) => isAfter(e, cleared));
+    const before = entries.filter((e) => !rows.includes(e));
+    if (drop) await Promise.all(before.map((e) => req(s.delete(e.key))));
     see(rows);
-    return rows;
+    return { rows, late, left: before.length > 0 && !drop };
   };
   /** One change to the store. It is one transaction, so no other tab can change the entries between its steps, and it is done once that has committed. */
   const change = async (steps: (s: IDBObjectStore, t: IDBTransaction) => Promise<unknown>): Promise<void> => {
@@ -604,12 +692,17 @@ export async function openIndexedDbStore(idb: IDBFactory): Promise<RecoveryStore
   };
   return {
     backend: 'indexeddb',
-    put: async (entry, keep = [], leaving = false, spare) => {
+    put: async (given, keep = [], leaving = false, spare, expected) => {
       let gone: readonly RecoveryEntry[] = [];
+      const asked = known;
+      const { after: _after, ...own } = given;
+      const entry: RecoveryEntry = asked ? { ...own, after: asked.id } : own;
       await change(async (s, t) => {
         // Another tab can have freed a place since the entries were last seen.
-        const atOnce = leaving && seen.filter((e) => e.key !== entry.key && keep.includes(e.key)).length < MAX_ENTRIES;
-        const before = atOnce ? seen : await all(s);
+        const atOnce = leaving && !expected && seen.filter((e) => e.key !== entry.key && keep.includes(e.key)).length < MAX_ENTRIES;
+        const { rows: before, late } = atOnce ? { rows: seen, late: false } : await all(s, asked, true);
+        if (expected && !stillStored(before, expected)) return;
+        if (late) throw clearedElsewhere();
         const counted = atOnce ? before.filter((e) => keep.includes(e.key) || spare?.includes(e.key)) : before;
         const kept = evict(entry, counted, keep, Infinity, spare).map((e) => e.key);
         gone = counted.filter((e) => !kept.includes(e.key));
@@ -624,13 +717,38 @@ export async function openIndexedDbStore(idb: IDBFactory): Promise<RecoveryStore
         throw err;
       });
     },
-    remove: (key, savedAt) => change(async (s) => {
-      if (savedAt !== undefined && ((await req(s.get(key))) as RecoveryEntry | undefined)?.savedAt !== savedAt) return undefined;
+    remove: (key, savedAt, expectedJson) => change(async (s) => {
+      if (savedAt !== undefined || expectedJson !== undefined) {
+        const row = (await req(s.get(key))) as RecoveryEntry | undefined;
+        if ((savedAt !== undefined && row?.savedAt !== savedAt) || (expectedJson !== undefined && row?.json !== expectedJson)) return undefined;
+      }
       see(seen.filter((e) => e.key !== key));
       return req(s.delete(key));
     }),
-    clear: () => change((s) => { see([]); return req(s.clear()); }),
-    list: async () => (await all(db.transaction(STORE, 'readonly').objectStore(STORE))).slice(0, MAX_ENTRIES),
+    clear: async () => {
+      const before = known;
+      const mine: Cleared = { key: CLEARED_KEY, id: newVisit(), at: Date.now() };
+      // Known from here on: the store applies what this page sends next after the deletion.
+      known = mine;
+      see([]);
+      await change((s) => Promise.all([req(s.clear()), req(s.put(mine))])).catch((err: unknown) => {
+        if (known === mine) known = before;
+        throw err;
+      });
+    },
+    list: async () => {
+      const asked = known;
+      let { rows, left } = await all(db.transaction(STORE, 'readonly').objectStore(STORE), asked, false);
+      if (left) await change(async (s) => { ({ rows, left } = await all(s, known, true)); });
+      return rows.slice(0, MAX_ENTRIES);
+    },
+    onCleared: (fn) => { tell = fn; },
+    checkCleared: async () => {
+      const asked = known;
+      const row: unknown = await req(db.transaction(STORE, 'readonly').objectStore(STORE).get(CLEARED_KEY));
+      meet(isCleared(row) ? row : undefined, asked);
+    },
+    clearedAt: () => known?.at ?? -Infinity,
   };
 }
 
@@ -640,7 +758,8 @@ export async function openIndexedDbStore(idb: IDBFactory): Promise<RecoveryStore
  * with a savedAt at or after its own. The rest are put oldest first, with every
  * key already in `target` and every key moved so far kept, so no existing entry
  * is evicted; the first rejection (for example `held-full`) stops the move and
- * propagates. The fallback key is then removed only if every fallback entry is
+ * propagates. An entry older than the last deletion of the journal is not
+ * moved. The fallback key is then removed only if every other fallback entry is
  * present in `target`, as itself or as a newer copy of the same key. Returns the
  * number of fallback entries confirmed present after that check.
  */
@@ -649,8 +768,9 @@ export async function migrateLocalFallback(
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>,
   key = 'olv:recovery:journal',
 ): Promise<number> {
-  const entries = (await createLocalStore(storage, key).list()).slice().reverse();
   const have = new Map((await target.list()).map((e) => [e.key, e.savedAt] as const));
+  const clearedAt = target.clearedAt?.() ?? -Infinity;
+  const entries = (await createLocalStore(storage, key).list()).filter((e) => e.savedAt >= clearedAt).reverse();
   const keep = [...have.keys()];
   for (const e of entries) {
     const present = have.get(e.key);

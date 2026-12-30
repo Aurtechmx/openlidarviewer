@@ -80,12 +80,11 @@ export function bindOrganizedRangeLink(host: OrganizedLinkHost): OrganizedLinkBr
         layerId,
         cloud.name,
         cloud.organizedRange,
-        // Local (recentred) positions: the coverage fit is translation-invariant,
-        // so no origin shift is needed. Returns null past the buffer end.
+        // In the file's coordinates, as the scanner position the fit measures from. Null past the buffer end.
         (r) => {
           const i = 3 * r;
           return i >= 0 && i + 2 < cloud.positions.length
-            ? [cloud.positions[i], cloud.positions[i + 1], cloud.positions[i + 2]]
+            ? [cloud.positions[i] + cloud.sourceOrigin[0], cloud.positions[i + 1] + cloud.sourceOrigin[1], cloud.positions[i + 2] + cloud.sourceOrigin[2]]
             : null;
         },
         // The layer's own up axis, read when the coverage fit runs so a CRS

@@ -31,6 +31,8 @@ export type ObservatoryRunnerState =
       readonly crs?: CrsOriginInput | null;
       /** The cloud the run read, for the source-file digest in export provenance. */
       readonly source?: { readonly key: object; readonly streamed: boolean };
+      /** The layer the run read, and the point of the file's coordinates that the scene draws it from. */
+      readonly drawn?: { readonly layerId: string | null; readonly origin: readonly [number, number, number] };
     }
   | { readonly phase: 'stale' }
   | { readonly phase: 'failed'; readonly message: string };
@@ -42,6 +44,8 @@ export interface ObservatoryRunnerDeps {
   readonly getActiveCloud: () => ObservatoryCloudInput | null;
   readonly getDatasetId: () => string | null;
   readonly getCrsRevision: () => number;
+  /** The point of a layer's file coordinates that is at the scene origin, or null when the layer is not open. Without it a run is placed by its cloud's own origin. */
+  readonly sceneOriginOf?: (layerId: string) => readonly [number, number, number] | null;
   /** The resolved CRS, recorded with the run for export provenance. */
   readonly getCrs?: () => CrsOriginInput | null;
   readonly buildOptions: () => Omit<ObservatoryRunOptions, 'declaredStepBudget' | 'voxelEdge'> & {
@@ -71,6 +75,8 @@ export interface ObservatoryRunner {
    * held terrain result read.
    */
   abortAndClearCache(): void;
+  /** Drop the committed result when its layer was closed or is drawn from another place. Called after a layer is removed. */
+  releaseMoved(): void;
   /**
    * Stop the run in flight: the worker job is dropped, a late result lands
    * nowhere, and the result held before the run comes back (or idle when
@@ -137,7 +143,7 @@ export function createObservatoryRunner(deps: ObservatoryRunnerDeps): Observator
 
   function commit(
     myToken: number, datasetId: string | null, crsRevision: number, outcome: ObservatoryRunOutcome,
-    late = false, interpretationLevel: string | null = null, crs?: CrsOriginInput | null, cloud?: object,
+    late = false, interpretationLevel: string | null = null, crs?: CrsOriginInput | null, cloud?: ObservatoryCloudInput,
   ): void {
     // Revalidate (Snapshot -> Await -> Revalidate -> Commit): a superseding
     // run() or abortAndClearCache() bumped `token` past `myToken`, or the
@@ -150,7 +156,10 @@ export function createObservatoryRunner(deps: ObservatoryRunnerDeps): Observator
       if (!late || myToken === token) setState({ phase: 'stale' });
       return;
     }
-    setState({ phase: 'committed', outcome, interpretationLevel, ...(crs !== undefined ? { crs } : {}), ...(cloud ? { source: { key: cloud, streamed: false } } : {}) });
+    setState({ phase: 'committed', outcome, interpretationLevel, ...(crs !== undefined ? { crs } : {}), ...(cloud ? {
+      source: { key: cloud, streamed: false },
+      drawn: { layerId: datasetId, origin: (datasetId !== null && deps.sceneOriginOf?.(datasetId)) || cloud.sourceOrigin },
+    } : {}) });
   }
 
   /** A failure for a superseded or aborted run stays quiet, like a late stale result. */
@@ -175,6 +184,13 @@ export function createObservatoryRunner(deps: ObservatoryRunnerDeps): Observator
     overlayClear?.();
   }
 
+  function releaseMoved(): void {
+    if (state.phase !== 'committed' || !state.drawn || !deps.sceneOriginOf) return;
+    const { layerId, origin } = state.drawn;
+    const at = layerId === null ? null : deps.sceneOriginOf(layerId);
+    if (!at || at.some((v, i) => v !== origin[i])) abortAndClearCache();
+  }
+
   function cancel(): void {
     if (state.phase !== 'running') return;
     cancelObservatoryJob();
@@ -189,11 +205,11 @@ export function createObservatoryRunner(deps: ObservatoryRunnerDeps): Observator
   // the same near-zero-cost seam the Flow Pulse Lab uses
   // (`registerFlowOverlayInvalidator`) — a no-op call if the panel never
   // attached an overlay this session.
-  registerObservatoryOverlayInvalidator(() => abortAndClearCache());
+  registerObservatoryOverlayInvalidator((moved) => (moved ? releaseMoved() : abortAndClearCache()));
 
   function setOverlayClear(fn: (() => void) | null): void {
     overlayClear = fn;
   }
 
-  return { run, getState, subscribe, abortAndClearCache, cancel, setOverlayClear };
+  return { run, getState, subscribe, abortAndClearCache, releaseMoved, cancel, setOverlayClear };
 }

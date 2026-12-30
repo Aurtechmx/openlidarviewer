@@ -164,7 +164,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - The notice after a streamed scan replaces all open scans counts the views saved while it was opening, which are removed.
 - Measurements and notes on a streamed scan are kept when a large LAS or LAZ opened over it opens as a sample. Sessions and exports of the new scan leave them out.
 - Draw clipping box still makes a clip when the units are switched or a corner is undone while you draw.
-- A click on a row of the measurement, annotation, Results or scan list is kept when the list changes during the click. A name being typed, and an edit of a profile's corridor width, percentile or sample count, are kept when the list is redrawn.
+- A click on a row of the measurement, annotation, Results or scan list is kept when the list changes during the click. A name being typed or selected, and an edit of a profile's corridor width, percentile or sample count, are kept when the list is redrawn.
 - Keyboard focus stays on the measurement buttons, the scan rows and the choices in the Export tab and Batch convert when they are redrawn.
 - A press on a button of the Export tab is kept when the panel is redrawn. A press on LAS 1.2 could leave LAS 1.4 selected.
 - The Photometric witness section of the Inspect card stays open when another point is picked.
@@ -186,7 +186,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - On a streamed scan, the Scan QA report, the exports of a full-resolution crop and the `.provenance.txt` of a measurement CSV state derived, cleared, hand-edited or unknown-origin classes as the file records them.
 - Flow Pulse and Terrain Access run on the page, with Cancel and the same results, when no background worker is available.
 - Measurement snaps and picks land on the nearest point that is not Withheld. Where there is none under the cursor, no point is placed or moved and the hint says so. Withheld points do not count toward a support grade.
-- Observatory counts no-return cells of structured E57 and PTX grids, and direction-only E57 records (invalid state 1), as fired directions with no return. The panel states how many came from the file.
+- Observatory counts no-return cells of structured E57 and PTX grids, and direction-only E57 records (invalid state 1), as fired directions with no return. The panel states how many came from the file, and how many are not counted because the grid is not even in angle or too small to give one.
 - The health check's Duplicate Points and Stray Outliers rows and the Process Studio spacing probe leave Withheld points out and state how many.
 - Measurement GeoJSON and KML split a line, area or volume that crosses the 180° meridian into parts at ±180°. The measured values are unchanged.
 - In measurement GeoJSON and KML, an area whose boundary encircles a pole is written as a polygon that covers the pole, and the `geometry_note` says which edges are added. A boundary that winds round a pole more than once, or passes through both poles, gets no geometry and a reason ([limitations.md](docs/limitations.md#longitude-and-latitude-exports)).
@@ -239,10 +239,16 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - A LAS or LAZ streamed from disk without GPS time (point formats 0 and 2) states none, where Inspect and the profile CSV gave 0. A dark part of a file with 16-bit colour stays dark.
 - The Scan Report of a LAS or LAZ streamed from disk says when the header bounds do not describe the points, when a LAS is cut short, and when the file states a coarse coordinate step.
 - The index of a large LAS or LAZ made by v0.7.2 or earlier is built again the first time the file opens, since it lacks the point flags. The old index is removed first, unless another tab has it open or the browser has no Web Locks.
-- The memory estimate for an E57 file counts colour, intensity and classes that only some of its scans carry, and also point time, returns, 16-bit colour and validity marks. v0.7.2 left these out, so its estimate was too low.
+- The memory estimate for an E57 file counts colour, intensity and classes that only some of its scans carry, and also point time, returns, 16-bit colour, the measured intensity kept beside the 16-bit one, and validity marks. v0.7.2 left these out, so its estimate was too low.
+- An E57 colour or intensity that is NaN or infinite, and such a colour in a PLY file, is marked invalid and left blank in CSV. The point is kept. v0.7.2 wrote 0 or 65535.
+- A colour in an ASCII PLY or PCD file that its type does not hold, such as `nan`, `-1` or `300` for an 8-bit colour, is marked unavailable and left blank in CSV. So is a negative 16-bit or 32-bit colour in a binary PLY, a colour outside 0 to 255 in a CSV, XYZ, PTS, PTX or OBJ file, and a glTF vertex colour that is not a number.
+- A PLY classification or PCD label that is NaN or infinite in an integer field is written as such to the LAS 1.4 Extra Bytes field, not as 0.
+- An E57 classification with a value that is not a whole number from 0 to 255, and E57 return numbers with an index that is not below its count, are left out of the cloud. A load warning names the scan and the record, and exports are marked as a reduced copy.
 - Intensity normalised for display stays named so when a LAS, LAZ or ASC file from OpenLiDARViewer is opened again and exported, LAS and ASC files of v0.7.0 to v0.7.2 included. v0.7.2 took these values for measured intensity.
 - An ASC export does not call the measured intensity of an E57 scan normalised.
+- A new contour interval chosen while the first terrain analysis is still looking for a stored result gives its result. The panel could stay without one.
 - A terrain export states the coordinate system in use when it was started. v0.7.2 could state that of a scan made active meanwhile.
+- An XYZ or CSV export says that classes were edited by hand when an edit comes in before the file is written. The class note on a saved view image describes the classes in the picture.
 - Work placed on the preview of a large LAS or LAZ, an open note and a shape with enough points included, stays with the file when the preview ends. After a cancelled or failed index build it is held until the same file opens, and Save session writes it with no scan open.
 - Work picked on a LAS or LAZ streamed beside another scan belongs to the streamed scan, and a session writes it at its own survey coordinates. Measurement exports and reports leave it out, with the reason, until the other scans are closed.
 - A session saved on the sample of a large LAS or LAZ can be imported on the finished scan, and later exports, reports and sessions include its work.
@@ -261,6 +267,14 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - The restore message names a session measurement of a kind this version does not read, and counts two or more.
 - Recovery saves your work about a second after you pause, at least every 5 seconds while you work, and while a file is opening, also on the preview of a large LAS or LAZ. v0.7.2 waited for a pause of 3 seconds and saved nothing until the file was open.
 - Two tabs with the same scan open each keep their own work for recovery. In v0.7.2 the later save replaced the work of the other tab.
+- A file opens with WebGL 2 when the browser leaves the WebGPU adapter request unanswered for 10 seconds. v0.7.2 stayed at "Opening".
+- Work put back in one tab does not remove or replace a recovery copy that another tab has changed since.
+- Clear all saved work and Clear recovery data leave nothing stored until your next click, key press or scroll. A save that was waiting or under way is dropped, in every open tab. When some of the data cannot be deleted, a message says so and offers Try again.
+- The scan report describes the scan that was open when it was started, with the sheet style, paper and orientation set then. Started from the command palette, it could describe a scan opened while the report engine was loading.
+- An image in the scan report keeps its shape. A tall one was squashed. An image that cannot be read is named as a missing section.
+- An Observatory result is drawn where its own scan is, also while another scan is active. It ends when that scan is closed or moved, or when its coordinate system changes.
+- Contour lines are not added to the scene when the classes are edited or the scan is closed while they are being prepared.
+- The range workbench names the scanner setup of the record picked on the scan. The angles it works out for a tilted scanner, or for a scan at large survey coordinates, follow the scanner's own axes and the coordinates of the file.
 - When the browser cannot keep work for recovery, a message gives the reason, such as all 5 places in use or work too large for the browser's storage, and offers Save session. Copies stored earlier stay.
 - When a loaded scan is removed beside a streamed one, its work stays stored for recovery. When no place is left, a message names the file to open before you save the session.
 - A scan opens when the browser blocks site data. In v0.7.2 no file opened.

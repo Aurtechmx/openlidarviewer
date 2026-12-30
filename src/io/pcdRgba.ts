@@ -58,14 +58,12 @@ export function readPcdRgba(buffer: ArrayBuffer, layout: PcdBodyLayout, count: n
   if (!column || column.length !== count) {
     return { translucent: 0, warning: `The PCD rgba field could not be read point for point, ${NOT_USED}` };
   }
-  const min = type === 'I' ? -0x80000000 : 0;
-  const max = type === 'I' ? 0x7fffffff : 0xffffffff;
   const colors = new Uint8Array(count * 3);
   let invalid: Uint8Array | undefined;
   let translucent = 0;
   for (let i = 0; i < count; i++) {
     const v = column[i];
-    if (!Number.isInteger(v) || v < min || v > max) {
+    if (!isPackedColour(v, asBits.types[fi], size)) {
       invalid ??= new Uint8Array(count);
       invalid[i] = 1;
       continue;
@@ -77,6 +75,16 @@ export function readPcdRgba(buffer: ArrayBuffer, layout: PcdBodyLayout, count: n
     if (u >>> 24 !== 0xff) translucent++;
   }
   return { colors, invalid, translucent };
+}
+
+/**
+ * True when `v`, read from a packed colour field of this PCD TYPE and SIZE, can
+ * be the 32 bits of a colour. Any finite number is a float bit pattern; an
+ * integer field of another size is not judged.
+ */
+export function isPackedColour(v: number, type: string, size: number): boolean {
+  if (type === 'F' || size !== 4) return Number.isFinite(v);
+  return Number.isInteger(v) && (type === 'I' ? v >= -0x80000000 && v <= 0x7fffffff : v >= 0 && v <= 0xffffffff);
 }
 
 /** The load warning for points whose alpha is below 255. */

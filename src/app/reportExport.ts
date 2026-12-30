@@ -438,13 +438,16 @@ export function classificationShare(cloud: {
  * the user, once the progress toast is out of the way.
  */
 export async function generateReportPdf(
-  templateId: string,
+  templateId: string | null,
   deps: ReportExportDeps,
   /** Where the PDF goes, with the scan it describes; a download by default. */
   deliver: (blob: Blob, fileName: string, scan: object) => void = triggerDownload,
+  /** Called in the same task that copies the measurements and annotations. */
+  onCapture?: () => void,
 ): Promise<readonly string[]> {
   // the report flow needs the Viewer state; ensure it's loaded.
   await deps.viewerReady;
+  onCapture?.();
   const viewer = deps.getViewer();
   // ONE request, captured from here to the engine load below with no await in
   // between: the source, its frame and metadata, the capture fingerprint, the
@@ -708,6 +711,8 @@ export async function generateReportPdf(
     sourceMetadata: staticCloud?.metadata?.sourceMetadata,
   };
 
+  const layout = { style: sheetStyle(), orientation: scanReportOrientation(), paper: scanReportPaper() };
+
   // The measurement export knows which files can hold work picked across scans,
   // and is loaded for such work alone. None is named once a scan of the capture
   // is closed.
@@ -731,18 +736,18 @@ export async function generateReportPdf(
   // an external caller keeps working; the export filename follows the
   // NORMALISED id.
   const validatedTemplateId =
-    report.normalizeReportTemplateId(templateId) ?? report.DEFAULT_TEMPLATE_ID;
+    (templateId === null ? null : report.normalizeReportTemplateId(templateId)) ?? report.DEFAULT_TEMPLATE_ID;
   const template = report.getReportTemplate(validatedTemplateId);
   const coverTitle = template?.label ?? 'Scan Report';
   // The scan report follows the session's sheet style: Light and Dark take the sheet themes, Classic its own.
-  const style = sheetStyle();
+  const { style, orientation, paper } = layout;
   const branding = style === 'classic' ? undefined : { theme: style === 'dark' ? 'sheet-dark' as const : 'sheet-light' as const };
   const composed = report.composeReportInputs({ ...captured, measurementsWithheld, ...(branding ? { branding } : {}), templateId: validatedTemplateId, title: coverTitle, metadata });
   // Letter portrait unless landscape, A4 or A3 was picked beside the template.
   const inputs = {
     ...composed,
-    ...(scanReportOrientation() === 'landscape' ? { orientation: 'landscape' as const } : {}),
-    ...(scanReportPaper() !== 'letter' ? { paper: scanReportPaper() } : {}),
+    ...(orientation === 'landscape' ? { orientation: 'landscape' as const } : {}),
+    ...(paper !== 'letter' ? { paper } : {}),
   };
 
   const result = await report.generateReport(inputs);
@@ -759,11 +764,11 @@ export async function generateReportPdf(
 /** What the report run needs from the shell beside the assembly deps. */
 export interface ReportRunDeps {
   /** The assembly above, bound to the shell's state; injected so the run is testable. */
-  readonly generate: (templateId: string) => Promise<readonly string[]>;
+  readonly generate: (templateId: string | null) => Promise<readonly string[]>;
   readonly dropZone: Pick<DropZone, 'setProgress' | 'setError'>;
   /** True when the active scan's source checksum is already known, so the toast need not say it is waiting for one. */
   readonly sourceDigestReady: () => boolean;
-  /** Lazily import the report engine, for the default template id when none is named. */
+  /** Lazily import the report engine, for the default template id the usage counter records when none is named. */
   readonly loadReportEngine: ReportExportDeps['loadReportEngine'];
 }
 
@@ -778,9 +783,9 @@ export interface ReportRunDeps {
 export async function runReportExport(templateId: string | null, deps: ReportRunDeps): Promise<void> {
   deps.dropZone.setProgress(deps.sourceDigestReady() ? 'Generating report…' : 'Generating report: checking the source file first…');
   try {
-    const id = templateId ?? (await deps.loadReportEngine()).DEFAULT_TEMPLATE_ID;
-    const failed = await deps.generate(id);
-    recordUsage('report', id);
+    // Called at once: the report is of the scan that is active now.
+    const failed = await deps.generate(templateId);
+    recordUsage('report', templateId ?? (await deps.loadReportEngine()).DEFAULT_TEMPLATE_ID);
     deps.dropZone.setProgress(null);
     if (failed.length > 0) {
       recordUsage('error', 'report:partial');

@@ -94,4 +94,26 @@ describe('a run stopped while its cached core is read', () => {
     await pending;
     expect(h.update).toHaveBeenCalledTimes(1);
   });
+
+  it('lets an interval change finish while the previous lookup is still waiting', { timeout: 30_000 }, async () => {
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    const lookup = vi.fn(async () => {
+      if (lookup.mock.calls.length === 1) await pending;
+      return { miss: 'not-found' };
+    });
+    setTerrainCorePersistence({ lookup, persist: async () => true });
+    const h = harness(smallPlane());
+    const first = h.runner.run();
+    await vi.waitFor(() => expect(lookup).toHaveBeenCalledTimes(1));
+    const newer = h.runner.run(1);
+    try {
+      // The newer run cancels the first and does its own lookup.
+      await vi.waitFor(() => expect(lookup).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    } finally {
+      release();
+      await Promise.all([first, newer]);
+    }
+    expect(h.update).toHaveBeenCalledTimes(1);
+  });
 });

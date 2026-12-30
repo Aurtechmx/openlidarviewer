@@ -59,7 +59,7 @@ export function staticPickInfo(cloud: PointCloud, index: number, ctx: StaticPick
     intensity: cloud.intensity && (flags & 2) === 0 ? cloud.intensity[index] : null,
     classification: cloud.classification ? cloud.classification[index] : null, classificationDerived: cloud.classificationIsDerived,
     rgb,
-    // inspection extras — passed only when the cloud carries them.
+    // Inspection extras, passed only when the cloud carries them.
     returnNumber: cloud.returnNumber ? cloud.returnNumber[index] : undefined,
     returnCount: cloud.returnCount ? cloud.returnCount[index] : undefined,
     pointSourceId: cloud.pointSourceId ? cloud.pointSourceId[index] : undefined,

@@ -974,6 +974,7 @@ function loadXyzSync(
   // The number of points some programs write on a line of its own above the data.
   let countLine = false;
   let missingColour = 0;
+  let colourBeyondByte = 0;
   let missingIntensity = 0;
   const classes: number[] = [];
   let missingClass = 0;
@@ -1670,8 +1671,13 @@ function loadXyzSync(
     const normalized = !byteColour && colorMax <= 1 && (unitColour || fractionalColour);
     colors = new Uint8Array(count * 3);
     for (let i = 0; i < count * 3; i++) {
-      const v = normalized ? rgb[i] * 255 : rgb[i];
-      colors[i] = Math.max(0, Math.min(255, Math.round(v)));
+      const v = Math.round(normalized ? rgb[i] * 255 : rgb[i]);
+      if (v >= 0 && v <= 255) colors[i] = v;
+      else {
+        const p = Math.floor(i / 3);
+        if ((invalid[p]! & ATTR_COLOUR_INVALID) === 0) colourBeyondByte++;
+        invalid[p]! |= ATTR_COLOUR_INVALID;
+      }
     }
   }
   // Colour now lives in the typed `colors` array; release the JS accumulator.
@@ -1768,7 +1774,7 @@ function loadXyzSync(
   // The mask only when a point has a missing value in a channel that is kept.
   const kept = (colors ? ATTR_COLOUR_INVALID : 0) | (intensity ? ATTR_INTENSITY_INVALID : 0);
   let attributeInvalid: Uint8Array | undefined;
-  if ((colors && missingColour > 0) || (intensity && missingIntensity > 0)) {
+  if ((colors && missingColour + colourBeyondByte > 0) || (intensity && missingIntensity > 0)) {
     attributeInvalid = new Uint8Array(count);
     for (let i = 0; i < count; i++) attributeInvalid[i] = invalid[i] & kept;
   }
@@ -1791,6 +1797,9 @@ function loadXyzSync(
   }
   if (colors && missingColour > 0) {
     warnings.push(`${missingColour.toLocaleString('en-US')} point${missingColour === 1 ? ' has' : 's have'} an empty or nan colour, marked unavailable.`);
+  }
+  if (colourBeyondByte > 0) {
+    warnings.push(`${colourBeyondByte.toLocaleString('en-US')} point${colourBeyondByte === 1 ? ' has' : 's have'} a colour outside 0 to 255, marked unavailable.`);
   }
   if (intensity && missingIntensity > 0) {
     warnings.push(`${missingIntensity.toLocaleString('en-US')} point${missingIntensity === 1 ? ' has' : 's have'} an empty or nan intensity, marked unavailable.`);

@@ -74,6 +74,8 @@ export interface SnapshotOptions {
    * view can never disagree.
    */
   colorbar?: boolean;
+  /** Called in the task that renders the picture and reads the measurements and annotations for it. */
+  onOverlays?: () => void;
 }
 
 /**
@@ -424,6 +426,7 @@ export async function captureSnapshot(
   // Fast path: no overlays + no upscale + no scale bar — return the
   // GL canvas untouched at native resolution.
   if (fastPathEligible(plan, activeBar)) {
+    options?.onOverlays?.();
     return renderedBlob(gl, () => host.renderFrame(), host.background());
   }
 
@@ -438,6 +441,7 @@ export async function captureSnapshot(
   // annotation markers, matching the live stacking order; the inspector
   // marker sits on top so the picked point is always identifiable.
   const layers: string[] = [];
+  options?.onOverlays?.();
   if (plan.wantMeasurements) {
     layers.push(host.measurementsOverlaySVG());
   }

@@ -214,7 +214,7 @@ describe('the first record against the line that names the columns', () => {
     expect((await load('x y z\n1.5 2.5 100 75\n')).warnings).toEqual([wide]);
     // Six fields are three split numbers, or x, y, z and a colour.
     const colour = 'Columns 4 to 6 were read as red, green and blue.';
-    expect((await load('x,y,z\n466000,25,5101000,50,312,75\n')).warnings).toEqual([named('header has', 3, 'x, y, z', 6, colour + SPLIT_HINT)]);
+    expect((await load('x,y,z\n466000,25,5101000,50,312,75\n')).warnings).toEqual([named('header has', 3, 'x, y, z', 6, colour + SPLIT_HINT), '1 point has a colour outside 0 to 255, marked unavailable.']);
     expect((await load('x,y,z\n1.5,2.5,100.5,255,0,0\n')).warnings).toEqual([named('header has', 3, 'x, y, z', 6, colour)]);
   });
 

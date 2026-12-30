@@ -16,7 +16,7 @@
 
 import type { AcquisitionStation } from '../model/AcquisitionStations';
 import { CellState, cellIndexOf, type CellStateValue, type OrganizedRangeFrame } from '../model/OrganizedRange';
-import type { UpAxis } from '../model/acquisitionCoverage';
+import { writeCellDirection, type SensorAxes, type UpAxis } from '../model/acquisitionCoverage';
 
 /**
  * One source's rays, structure-of-arrays, no per-ray JS object (OB-RAY-04):
@@ -96,17 +96,11 @@ export interface SourceRayBuild {
 }
 
 /**
- * A gridded setup's fitted angular parameterisation: the four fields of
- * `AcquisitionCoverageIndex.setups[i]` a direction actually needs
- * (`acquisitionCoverage.ts`'s `SetupCoverage`, not imported by name since it
- * is module-private, also carries the setup's own `originH1`/`originH2`/
- * `originV`, which a RAY DIRECTION has no use for — a direction is an
- * orientation, not a position).
- *
- * The direction this produces is already a WORLD-frame unit vector: the fit
- * itself is anchored to the station's own origin and its own observed
- * azimuth/polar baseline, so no separate pose-rotation step is applied on top
- * (the discrepancy this resolves is recorded in the O3 ledger entry).
+ * A gridded setup's fitted angular parameterisation: the fields of
+ * `SetupCoverage` (`acquisitionCoverage.ts`) that a ray direction needs. The
+ * direction is a unit vector in the file's coordinates: on a scanner whose pose
+ * declares its axes, the angles are about those axes and the direction is
+ * turned back by them.
  */
 export interface GriddedRayCoverage {
   /** Azimuth of column 0, radians. */
@@ -119,6 +113,8 @@ export interface GriddedRayCoverage {
   readonly polarStep: number;
   /** Default `'z'`, matching `acquisitionCoverage.ts`'s own default. */
   readonly upAxis?: UpAxis;
+  /** The scanner's axes, when its pose declares them. */
+  readonly sensorAxes?: SensorAxes;
 }
 
 /**
@@ -149,29 +145,6 @@ interface DirectionScratch {
   x: number;
   y: number;
   z: number;
-}
-
-/**
- * Writes the world-frame unit direction for one gridded ray into `out`, from
- * its fitted azimuth/polar, in the same `(h1, h2, v)` axes
- * `acquisitionCoverage.ts`'s `project()` uses, converted back to `(x, y, z)`
- * by that function's inverse. Mutates `out` instead of returning a fresh
- * array, so a caller's per-cell loop allocates nothing.
- */
-function writeDirectionFromAngles(azimuth: number, polar: number, upAxis: UpAxis, out: DirectionScratch): void {
-  const sinPolar = Math.sin(polar);
-  const h1 = sinPolar * Math.cos(azimuth);
-  const h2 = sinPolar * Math.sin(azimuth);
-  const v = Math.cos(polar);
-  if (upAxis === 'y') {
-    out.x = h1;
-    out.y = v;
-    out.z = h2;
-  } else {
-    out.x = h1;
-    out.y = h2;
-    out.z = v;
-  }
 }
 
 /**
@@ -307,7 +280,6 @@ export function buildGriddedSourceRays(
   subsampling: RaySubsampling,
   positions?: GriddedRayPositions,
 ): SourceRayBuild {
-  const upAxis: UpAxis = coverage.upAxis ?? 'z';
   const { width, height } = frame;
   const hasReturnTable = Boolean(frame.returnCellStart && frame.returnRecord);
   const stride = subsampling.kind === 'grid-stride' ? subsampling.k : null;
@@ -342,9 +314,7 @@ export function buildGriddedSourceRays(
         continue;
       }
 
-      const azimuth = coverage.azimuth0 + coverage.azimuthStep * column;
-      const polar = coverage.polar0 + coverage.polarStep * row;
-      writeDirectionFromAngles(azimuth, polar, upAxis, direction);
+      writeCellDirection(coverage, row, column, direction);
 
       if (state === CellState.NOT_DECODED) {
         notRead.push(sourceIndex, direction.x, direction.y, direction.z, Number.NaN, returnCursor);
@@ -425,13 +395,12 @@ export function buildGriddedNoReturnRays(
   sourceIndex: number,
   coverage: GriddedRayCoverage,
 ): readonly ObservationRayChunk[] {
-  const upAxis: UpAxis = coverage.upAxis ?? 'z';
   const rays = new RayChunkBuilder();
   const direction: DirectionScratch = { x: 0, y: 0, z: 0 };
   for (let row = 0; row < frame.height; row++) {
     for (let column = 0; column < frame.width; column++) {
       if (frame.cellState[cellIndexOf(row, column, frame.width)] !== CellState.NO_RETURN) continue;
-      writeDirectionFromAngles(coverage.azimuth0 + coverage.azimuthStep * column, coverage.polar0 + coverage.polarStep * row, upAxis, direction);
+      writeCellDirection(coverage, row, column, direction);
       rays.push(sourceIndex, direction.x, direction.y, direction.z, Number.NaN, 0);
     }
   }

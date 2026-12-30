@@ -170,7 +170,7 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 - Flow Pulse and Terrain Access have not been benchmarked on a phone or
   tablet.
 - Observatory is a preview. No-return evidence comes only from structured
-  scan grids, and no maximum range is read, so a no-return ray never marks
+  scan grids that are even in angle, and no maximum range is read, so a no-return ray never marks
   space as empty.
 - Classic sheets, the scan report, any report not listed under Language in
   [usage.md](../usage.md#sheet-options), every data file and the app itself are

@@ -4,6 +4,8 @@ import { parse } from '@loaders.gl/core';
 import { PLYLoader } from '@loaders.gl/ply';
 import { loadPly } from '../src/io/loadPly';
 import { LoadError } from '../src/io/loadErrors';
+import { toCsv } from '../src/io/exporters';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID } from '../src/model/PointCloud';
 import { LOCAL_ONLY_LOADER_OPTIONS } from '../src/io/loaderConfig';
 import { sanitizeAndRecenter } from '../src/io/sanitizeCloud';
 
@@ -509,5 +511,66 @@ describe('loadPly: ASCII records must match the header line by line', () => {
       'element face 1\nproperty list uchar int vertex_indices\nend_header\n' +
       '0 0 0\n1 0 0\n0 1 0\n3 0 1\n';
     await expect(loadPly(buf(text))).rejects.toThrow(/face record 1 has 3 values; its properties need 4/);
+  });
+});
+
+describe('PLY colour that is not a number', () => {
+  it('is marked invalid and left blank in CSV, beside an invalid intensity', async () => {
+    const text =
+      'ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\n' +
+      'property float red\nproperty float green\nproperty float blue\nproperty float intensity\nend_header\n' +
+      '1 1 1 1 1 1 nan\n2 2 2 nan 0.2 0.2 10\n3 3 3 0 inf 0 inf\n';
+    const cloud = await loadPly(new TextEncoder().encode(text).buffer as ArrayBuffer);
+    expect([...cloud.attributeInvalid!]).toEqual([ATTR_INTENSITY_INVALID, ATTR_COLOUR_INVALID, ATTR_COLOUR_INVALID | ATTR_INTENSITY_INVALID]);
+    expect(toCsv(cloud).trim().split('\n').slice(1).map((r) => r.split(',').slice(3))).toEqual([['255', '255', '255', ''], ['', '', '', '10'], ['', '', '', '']]);
+  });
+
+  it('adds no marks to a file whose colours are all numbers', async () => {
+    const text =
+      'ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\n' +
+      'property float red\nproperty float green\nproperty float blue\nend_header\n1 1 1 0.5 0.2 0.2\n';
+    expect((await loadPly(new TextEncoder().encode(text).buffer as ArrayBuffer)).attributeInvalid).toBeUndefined();
+  });
+});
+
+describe('ASCII PLY colours that their integer type does not hold', () => {
+  it.each(['uchar', 'ushort'])('are marked unavailable for %s, and the points are kept', async (type) => {
+    const text = 'ply\nformat ascii 1.0\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\n' +
+      ['red', 'green', 'blue'].map((n) => 'property ' + type + ' ' + n + '\n').join('') +
+      'end_header\n0 0 0 nan 32 100\n1 1 1 1 -1 1\n2 2 2 0 0 ' + (type === 'uchar' ? 256 : 65536) + '\n3 3 3 0 0 0\n';
+    const cloud = await loadPly(new TextEncoder().encode(text).buffer as ArrayBuffer);
+    const csv = toCsv(cloud).trim().split('\n').slice(1).map((row) => row.split(',').slice(3));
+    expect(csv).toEqual([['', '', ''], ['', '', ''], ['', '', ''], ['0', '0', '0']]);
+  });
+});
+
+describe('PLY colours stored as signed integers', () => {
+  const load = (type: string, size: number, reds: number[], bigEndian = false): Promise<Awaited<ReturnType<typeof loadPly>>> => {
+    const head = new TextEncoder().encode(`ply\nformat binary_${bigEndian ? 'big' : 'little'}_endian 1.0\nelement vertex ${reds.length}\nproperty float x\nproperty float y\nproperty float z\n${['red', 'green', 'blue'].map((n) => `property ${type} ${n}\n`).join('')}end_header\n`);
+    const stride = 12 + 3 * size;
+    const bytes = new Uint8Array(head.length + reds.length * stride);
+    bytes.set(head);
+    const view = new DataView(bytes.buffer, head.length);
+    reds.forEach((r, i) => {
+      if (size === 1) view.setInt8(i * stride + 12, r);
+      else if (size === 2) view.setInt16(i * stride + 12, r, !bigEndian);
+      else view.setInt32(i * stride + 12, r, !bigEndian);
+    });
+    return loadPly(bytes.buffer);
+  };
+  const reds = (cloud: Awaited<ReturnType<typeof loadPly>>): string[] => toCsv(cloud).trim().split('\n').slice(1).map((r) => r.split(',')[3]!);
+
+  it.each([['short', 2, false], ['short', 2, true], ['int', 4, false]] as const)('a negative %s (%i bytes, big endian %s) is marked unavailable and 0 is black', async (type, size, big) => {
+    expect(reds(await load(type, size, [-1, 0, -300], big))).toEqual(['', '0', '']);
+  });
+
+  it('a char is read as its 8 bits, as programs write 0 to 255 into it', async () => {
+    expect(reds(await load('char', 1, [-56, 0, 100]))).toEqual(['200', '0', '100']);
+  });
+
+  it('ASCII notations that an integer reader cuts short are marked unavailable', async () => {
+    const text = 'ply\nformat ascii 1.0\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n' +
+      ['1e2', '0xff', '0b11', '+012'].map((r, i) => `${i} 0 0 ${r} 9 11\n`).join('');
+    expect(reds(await loadPly(new TextEncoder().encode(text).buffer as ArrayBuffer))).toEqual(['', '', '', '12']);
   });
 });

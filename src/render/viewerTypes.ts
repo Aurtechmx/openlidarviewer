@@ -38,9 +38,8 @@ export interface LassoVolumeReturn {
   readonly lasso: ReadonlyArray<{ readonly x: number; readonly y: number }>;
   /**
    * Per-static-cloud selected indices, suitable for passing into
-   * {@link Viewer.setSelectionHighlight}. Streaming clouds are not
-   * highlight-addressable per index — their meshes get their own
-   * follow-up surface in a later cut.
+   * {@link Viewer.setSelectionHighlight}. Streaming clouds cannot be
+   * highlighted per index.
    */
   readonly selectionByCloudId: ReadonlyMap<string, ReadonlyArray<number>>;
   /**

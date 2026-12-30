@@ -103,6 +103,8 @@ export class RangeWorkbench {
   /** Fitted once from the whole set; null when no record positions were supplied. */
   private readonly _coverage: AcquisitionCoverageIndex | null;
   private _frameIndex = 0;
+  /** The scanner setup list, present with more than one setup. */
+  private _select: HTMLSelectElement | null = null;
   private _mode: RangeRasterMode = 'validity';
   private _plan: RasterPlan = { sourceWidth: 0, sourceHeight: 0, displayWidth: 0, displayHeight: 0 };
 
@@ -152,6 +154,7 @@ export class RangeWorkbench {
         this.refresh();
       });
       label.append(select);
+      this._select = select;
       bar.append(label);
     }
 
@@ -274,6 +277,7 @@ export class RangeWorkbench {
       if (!cell) continue;
       if (i !== this._frameIndex) {
         this._frameIndex = i;
+        if (this._select) this._select.value = String(i);
         this.refresh();
       }
       const at = displayPixelOf(this._plan, cell.row, cell.column);

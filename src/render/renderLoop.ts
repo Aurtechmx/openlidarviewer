@@ -351,8 +351,8 @@ function renderEdlSpan(host: RenderLoopHost, probe: NavProbeSink | null): void {
 
 /**
  * A lightweight rendering-performance sample, surfaced by `Viewer.frameStats`
- * for the `?debug=1` overlay. Reading it allocates only the returned object —
- * no per-frame cost — so the overlay can poll it on a throttled cadence.
+ * for the `?debug=1` overlay. Reading it allocates only the returned object and
+ * costs nothing per frame, so the overlay can poll it on a throttled cadence.
  */
 export interface FrameStats {
   /** Frames per second, derived from the rolling-average frame time. */
@@ -392,7 +392,7 @@ export interface FrameStatsInputs {
 }
 
 /**
- * Sample the current rendering performance — frame rate, draw calls, and the
+ * Sample the current rendering performance: frame rate, draw calls, and the
  * point and memory footprint. Cheap enough for the `?debug=1` overlay to poll
  * on a throttled cadence; returns zeroed counters before the first frame has
  * been timed.
@@ -404,11 +404,8 @@ export function frameStatsOf(input: FrameStatsInputs): FrameStats {
 
   let displayedPoints = 0;
   let totalPoints = 0;
-  // Per cloud, from the attributes that cloud actually uploaded. A fixed
-  // 24 B covered a position and a colour only, so a classified cloud was
-  // reported at three quarters of what it held and one with intensity too
-  // at exactly three quarters — the bug `pointAttributeLayout` was written
-  // to end, fixed on the streaming half and left standing here.
+  // Per cloud, from the attributes that cloud uploaded: a class and an intensity
+  // take memory beside the 24 B of a position and a colour.
   let gpuBytesEstimate = 0;
   for (const { cloud, mesh } of input.clouds) {
     totalPoints += cloud.pointCount;
@@ -418,9 +415,8 @@ export function frameStatsOf(input: FrameStatsInputs): FrameStats {
   }
 
   // A streaming cloud renders through its own node meshes, not the static
-  // layers, so without this fold the overlay reported 0 points
-  // while a COPC/EPT scan was clearly on screen. Resident = uploaded to
-  // the GPU right now; source = the whole remote file. The byte estimate
+  // layers, so its points are added here. Resident = uploaded to
+  // the GPU; source = the whole remote file. The byte estimate
   // uses the streaming layout's own per-point cost (estimateGpuBytes).
   if (input.streaming) {
     const resident = input.streaming.cloud.residentPointCount;
@@ -430,7 +426,7 @@ export function frameStatsOf(input: FrameStatsInputs): FrameStats {
   }
 
   // three.js names this counter `drawCalls` on the WebGPU backend and
-  // `calls` on WebGL 2 — read whichever the active backend populated.
+  // `calls` on WebGL 2; read whichever the active backend populated.
   const render = (input.renderInfo as {
     render?: { calls?: number; drawCalls?: number };
   }).render;

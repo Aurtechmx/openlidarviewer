@@ -44,6 +44,9 @@
  * Tiles scan, cannot be recognised when it opens again. Its work is not stored,
  * and a message says so.
  *
+ * A deletion of all saved work reaches every tab: what another tab was about to
+ * write is dropped, and it saves again from its next interaction on.
+ *
  * A write refused for its size or the storage quota is skipped and noted;
  * other storage failures turn the journal off and record why for Copy
  * diagnostics. The first time work cannot be kept, a message says so and why.
@@ -255,7 +258,16 @@ export function keepLoaded<T>(load: () => Promise<T>): () => Promise<T> {
 }
 
 let activeHandle: RecoveryHandle | null = null;
+let activeInDatabase = (): boolean => false;
 let activeWipe: (() => Promise<void> | undefined) | null = null;
+
+/** Tells the other tabs that all saved work was deleted. Absent in a browser that blocks it: they find out when they next use the store. */
+const openTabs = (): BroadcastChannel | undefined => reach(() => new BroadcastChannel('olv-recovery'));
+const tellTabs = (): void => {
+  const tabs = openTabs();
+  tabs?.postMessage('cleared');
+  tabs?.close();
+};
 
 export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   let store: RecoveryStore | null = null;
@@ -357,13 +369,25 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   // Entries whose work a restore put on the page, each with its scans. They are
   // settled once a later live write reads the page with those scans open.
   const retired = new Map<RecoveryEntry, readonly SessionScanSummary[]>();
+  /** Note that the page holds the work of `e`, whose scans are `on`. The write asked for here settles its stored copy. */
+  const retire = (e: RecoveryEntry, on: readonly SessionScanSummary[]): void => { retired.set(e, on); again(); };
   /** Whether a restore put work from the stored copy of `e` on the page, and no stored session holds that work yet. */
   const inTransit = (e: RecoveryEntry): boolean => [...retired.keys()].some((r) => r !== e && r.key === e.key);
+  // For an entry the store does not hold yet, the copy it holds in its place.
+  const firstPart = new WeakMap<RecoveryEntry, RecoveryEntry>();
   /** Bring the stored copy of a restored entry in line with `saved`: what still waits of it, or nothing. */
   const settleCopy = async (s: RecoveryStore, e: RecoveryEntry): Promise<void> => {
-    if (inTransit(e)) return;
+    const expected = firstPart.get(e) ?? e;
+    const waiting = [...retired.keys()].find((r) => r !== e && r.key === e.key);
+    if (waiting) {
+      firstPart.set(waiting, expected);
+      return;
+    }
     const rest = saved.find((x) => x.key === e.key);
-    await (rest ? s.put(rest, keepKeys(), false, spareKeys()) : s.remove(e.key, e.savedAt)).catch(() => {});
+    await (rest ? s.put(rest, keepKeys(), false, spareKeys(), expected) : s.remove(e.key, expected.savedAt, expected.json)).catch(() => {
+      // Refused, the store still holds the earlier copy.
+      if (rest) firstPart.set(rest, expected);
+    });
   };
   // A source finished opening. The store may still be opening.
   let sourceOpen = false;
@@ -377,6 +401,12 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   // Clear, Turn off, closing a source and loading one each move this on. A
   // write reads it before it serializes and stores nothing once it has moved.
   let generation = 0;
+  // The generation of the last deletion of the whole journal. A write asked for
+  // before it is dropped, waiting or retried, and is not asked for again.
+  let lastWipe = -1;
+  // The end of the gesture that chose the deletion is not new work: the release
+  // of its key, and the change event of the field it was typed in.
+  let endOfWipe = false;
   // Writes run one at a time in the order they were asked for, so a slow
   // snapshot taken earlier cannot land after a later write. Clears skip the
   // queue: a write still serializing sees the generation move and stores
@@ -384,7 +414,8 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   // before the clear and then deleted by it.
   let queue: Promise<void> = Promise.resolve();
   const enqueue = (op: () => Promise<unknown> | undefined): void => {
-    queue = queue.then(op).then(() => {}, () => {});
+    const gen = generation;
+    queue = queue.then(() => gen < lastWipe ? undefined : op()).then(() => {}, () => {});
   };
 
   // Why the journal went off by itself, until the user is told, which waits for work on the page.
@@ -540,7 +571,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       const scans = covered.some((e) => e.heldWork) ? await openScans(openSummary) : [];
       if (outdated()) return;
       saved = saved.filter((e) => !covered.includes(e));
-      for (const e of covered) retired.set(e, e.heldWork ? scans : [e.summary]);
+      for (const e of covered) retire(e, e.heldWork ? scans : [e.summary]);
     }
     if (!pending) offerNext();
   };
@@ -554,16 +585,35 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     offerNext();
   };
 
-  /** Delete the whole journal now, without waiting on queued writes. */
-  const wipe = (): Promise<void> | undefined => {
+  /** Drop what this page was about to write or offer, because the whole journal is deleted. */
+  const forget = (): void => {
     invalidate();
+    lastWipe = generation;
+    endOfWipe = true;
+    debounce.cancel();
+    liveKey = null;
+    written.clear();
+    retired.clear();
+    aside.clear();
     cleared = true;
     heldWorkKey = null;
     previewKey = previewIds = null;
-    // A fallback copy that did not migrate to IndexedDB is deleted with the rest.
-    removeLocalFallback(browserStores().localStorage);
-    return store?.clear();
   };
+
+  /** Delete the whole journal now, without waiting on queued writes. Rejects when a part of it may be left. */
+  const wipe = (): Promise<void> | undefined => {
+    forget();
+    // A fallback copy that did not migrate to IndexedDB is deleted with the rest.
+    const gone = removeLocalFallback(browserStores().localStorage);
+    const done = store?.clear().then(tellTabs, (err: unknown) => { disable('clear-failed'); throw err; });
+    return gone ? done : (done ?? Promise.resolve()).then(() => { throw new Error('fallback-left'); });
+  };
+
+  const notCleared = (): void =>
+    showNotice('Some recovery data could not be deleted.', [
+      ['Try again', clearAll, CLEAR_TIP, 'risk'],
+      ['Close', hideNotice, 'Close this notice.'],
+    ]);
 
   const clearAll = (): void => {
     void (wipe() ?? Promise.resolve()).then(() => {
@@ -571,7 +621,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       showNotice('Recovery data in this browser was deleted.', []);
       const shown = notice;
       setTimeout(() => { if (notice === shown) hideNotice(); }, 4000);
-    }, () => disable('clear-failed'));
+    }, notCleared);
   };
 
   // The two delete actions differ in scope, so each label names it.
@@ -582,7 +632,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
 
   const turnOff = (): void => {
     setRecoveryEnabled(false);
-    void wipe()?.catch(() => {});
+    void wipe()?.catch(notCleared);
     disable('user');
   };
 
@@ -603,7 +653,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
   const stale = (gen: number): boolean =>
     gen !== generation || off || !recoveryEnabled() || deps.isLoading() || deps.lifetime.signal.aborted;
   /** Ask again for a write that was not made. */
-  const again = (): void => { if (!off && !deps.lifetime.signal.aborted) debounce.schedule(); };
+  const again = (gen = generation): void => { if (gen >= lastWipe && !off && !deps.lifetime.signal.aborted) debounce.schedule(); };
 
   /**
    * The session JSON, or null when it could not be taken. A failure leaves a
@@ -688,11 +738,12 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     if (heldWorkKey === null) heldWorkStored = null;
     // Set before the put, so a write that does not wait for it stores the next copy in its place.
     heldWorkKey = built.entry.key;
+    const gen = generation;
     try {
       await s.put(built.entry, [...keepKeys().filter((k) => !sameKeys.includes(k)), ...(own ?? besideHeld(json))], leaving, [...spareKeys(), ...sameKeys]);
       heldWorkStored = json;
     } catch (err) {
-      return putFailed(s, err);
+      return gen < lastWipe ? undefined : putFailed(s, err);
     }
     for (const e of [...same, ...retired.keys()]) for (const id of heldWorkItemIds(e.json)) takenOver.add(id);
     if (same.length > 0) {
@@ -708,7 +759,10 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     return null;
   };
   /** Bring that copy in line after a change. When it is refused, the next write tries again (`holdApart`). */
-  const heldChanged = (): void => enqueue(async () => { if (await syncHeldWork()) again(); });
+  const heldChanged = (): void => enqueue(async () => {
+    const gen = generation;
+    if (await syncHeldWork()) again(gen);
+  });
   deps.heldWork?.watch((json) => {
     heldWorkJson = json;
     heldChanged();
@@ -723,12 +777,13 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     }
     // Set before the put, so a clear removes a copy that is still being sent.
     previewKey = built.entry.key;
+    const gen = generation;
     try {
       await s.put(built.entry, [...keepKeys(), ...(liveKey ? [liveKey] : [])], leaving, spareKeys());
       if (previewKey === built.entry.key) previewIds = heldWorkItemIds(json);
       return built.entry;
     } catch (err) {
-      tellNotKept(putFailed(s, err));
+      if (gen >= lastWipe) tellNotKept(putFailed(s, err));
       return null;
     }
   };
@@ -740,7 +795,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
    */
   const copyPreviewWork = async (gen: number, leaving: boolean, stored = false): Promise<void> => {
     const s = store;
-    if (!s || stale(gen)) return again();
+    if (!s || stale(gen)) return again(gen);
     const json = deps.heldWork?.preview?.();
     if (json) {
       await putPreviewCopy(s, json, leaving);
@@ -826,7 +881,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     const s = store;
     // Nothing is written while the store opens or a file changes the scene, nor
     // from an outdated snapshot. The write is asked for again.
-    const later = (): boolean => { again(); return false; };
+    const later = (): boolean => { again(gen); return false; };
     if (!s || stale(gen)) return later();
     const seen = imports;
     const before = [...retired];
@@ -876,10 +931,10 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       written.set(live.key, live);
       // A page that is going away asks to keep the other entries only while there can be a place for them.
       const first = leaving && new Set([...keepKeys(), ...others]).size >= MAX_ENTRIES ? [] : others;
-      await put(first).catch((err: unknown) => { if (first.length === 0) throw err; return put([]); });
+      await put(first).catch((err: unknown) => { if (first.length === 0 || gen < lastWipe) throw err; return put([]); });
       setRecoveryStatus(`on:${s.backend}`);
     } catch (err) {
-      tellNotKept(putFailed(s, err));
+      if (gen >= lastWipe) tellNotKept(putFailed(s, err));
       return false;
     }
     const open = await openScans(summary);
@@ -912,15 +967,19 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     enqueue(() => write(last));
   }, DEBOUNCE_MS, LONGEST_WAIT_MS);
   const opts = { capture: true, passive: true, signal: deps.lifetime.signal } as const;
+  for (const type of ['keydown', 'pointerdown', 'input']) {
+    window.addEventListener(type, (e) => { if (!(e as KeyboardEvent).repeat) endOfWipe = false; }, opts);
+  }
   for (const type of ['pointerup', 'wheel', 'keyup', 'change', 'input']) {
-    window.addEventListener(type, () => { if (!off || untold) debounce.schedule(); }, opts);
+    window.addEventListener(type, () => { if ((!off || untold) && !(endOfWipe && (type === 'keyup' || type === 'change'))) debounce.schedule(); }, opts);
   }
   const flushLast = (): void => {
     leaving = true;
     debounce.flush();
     leaving = false;
   };
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushLast(); }, opts);
+  const checkCleared = (): void => { void store?.checkCleared?.().catch(() => {}); };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushLast(); else checkCleared(); }, opts);
   window.addEventListener('pagehide', flushLast, opts);
   // A copy stored before the source file's hash was known is stored again with it, so a restore can confirm the file.
   const offDigest = onSourceDigestSettled(() => { if (written.size > 0 && !off) debounce.schedule(); });
@@ -935,6 +994,12 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       .then(async (s) => {
         if (!s) return disable('storage-unavailable');
         store = s;
+        s.onCleared?.(forget);
+        const tabs = s.checkCleared && openTabs();
+        if (tabs) {
+          tabs.onmessage = checkCleared;
+          deps.lifetime.register(() => tabs.close(), 'session recovery tabs');
+        }
         setRecoveryStatus(`on:${s.backend}`);
         // A clear asked for while the store was opening had nothing to delete yet.
         if (cleared) return void s.clear().catch(() => {});
@@ -1016,7 +1081,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     if (applied !== true) return offerRestore(e);
     pending = null;
     // A Replace stores the open work beside its live entry: one document under two keys is one copy.
-    for (const x of [e, ...saved]) if (x.json === e.json) retired.set(x, [x.summary]);
+    for (const x of [e, ...saved]) if (x.json === e.json) retire(x, [x.summary]);
     saved = saved.filter((x) => !retired.has(x));
     await lookAgain(true);
   };
@@ -1049,7 +1114,7 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
         const left = out.rest === null ? null : buildHeldWorkEntry(out.rest, e.savedAt, e.key);
         const kept = left && 'entry' in left ? { ...(e.viewsLeftOut ? { viewsLeftOut: e.viewsLeftOut } : {}), ...left.entry } : null;
         saved = saved.flatMap((x) => (x === e ? (kept ? [kept] : []) : [x]));
-        retired.set(e, scans);
+        retire(e, scans);
       }
       // The page's own held work may have changed with it.
       heldChanged();
@@ -1084,9 +1149,13 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     hasPending: () => saved.length > 0,
     async snapshotNow(withHeld = false) {
       const s = store;
-      if (!s || off || !recoveryEnabled()) return false;
-      const json = await snapshot();
-      if (off || !recoveryEnabled()) return false;
+      const gen = generation;
+      const cancelled = (): boolean => gen < lastWipe || off || !recoveryEnabled() || deps.lifetime.signal.aborted;
+      if (!s || cancelled()) return false;
+      // A session that cannot be written is not kept. Null without a failure means there is none.
+      let failed = false;
+      const json = await deps.serialize().catch((err: unknown) => { failed = true; return snapshotFailed(err); });
+      if (cancelled()) return false;
       const built = json ? buildEntry(json, Date.now()) : null;
       const noSession = !json || !built || ('skip' in built && notStored(json, built.skip) === null);
       // Set aside by a running restore, a copy is not the next one to offer.
@@ -1097,17 +1166,25 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       // Held work the session does not carry, as with no scan open, is kept through its own copy.
       const apart = withHeld && heldWorkJson !== null && !(json && hasAllWorkOf(json, heldWorkJson));
       /** Whether each part kept so far is stored in full, as it is. */
-      let whole = true;
+      let whole = !failed && !(built && 'skip' in built && built.skip === 'unreadable');
       if (apart) {
         await queue;
+        if (cancelled()) return false;
         const stored = async (): Promise<RecoveryEntry | undefined> => (await s.list().catch(() => [])).find((e) => e.key === heldWorkKey);
         let copy = await stored();
-        // Refused before, or removed by another tab: it is sent once more.
-        if (!copy || !heldIsStored()) {
+        if (cancelled()) return false;
+        // Refused before, or removed by another tab, it is sent once more. A partial restore in
+        // another tab leaves only the rest of it, under the same key and time.
+        const complete = (row: RecoveryEntry | undefined): boolean =>
+          !!row && !row.viewsLeftOut && heldIsStored() && row.json === heldWorkJson;
+        if (!complete(copy) && !(copy?.viewsLeftOut && heldIsStored())) {
+          // Another tab changed the stored copy. It stays, and this page's gets its own key.
+          if (copy && !copy.viewsLeftOut && copy.json !== heldWorkStored) heldWorkKey = null;
           await syncHeldWork();
           copy = await stored();
+          if (cancelled()) return false;
         }
-        whole = !!copy && !copy.viewsLeftOut && heldIsStored();
+        whole = whole && complete(copy);
         // A copy of an earlier state is set aside too. Otherwise the next held work is written over it.
         if (copy) {
           setAside(copy);
@@ -1118,8 +1195,10 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       const onPreview = !!deps.heldWork?.preview?.();
       if (onPreview) {
         await queue;
+        if (cancelled()) return false;
         const work = deps.heldWork?.preview?.();
         const copy = work && await putPreviewCopy(s, work, false);
+        if (cancelled()) return false;
         if (!copy || copy.viewsLeftOut) whole = false;
         // Refused, it does not stop the work of the open scan from being kept.
         if (copy) {
@@ -1130,13 +1209,14 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
       if ((apart || onPreview) && noSession) return whole;
       if (!built || 'skip' in built) return false;
       // Under its held key, so live writes for this source go on beside it.
-      const entry: RecoveryEntry = { ...built.entry, ...pathLeftOut(), key: heldKey(built.entry) };
+      const entry: RecoveryEntry = { ...built.entry, ...pathLeftOut(), key: `${heldKey(built.entry)}-${visit}-${++heldCopies}` };
       if (held(entry.key)) return false;
       try {
         await s.put(entry, keepKeys(), false, spareKeys());
       } catch {
         return false;
       }
+      if (cancelled()) return false;
       // Held from now on: later writes never replace it, and reopening the file offers it back.
       setAside(entry);
       if (restoring) return whole;
@@ -1168,6 +1248,8 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     },
   };
   activeWipe = wipe;
+  // Its deletion is recorded in the store. A second one would read as another tab's.
+  activeInDatabase = () => store?.backend === 'indexeddb';
   return activeHandle;
 }
 
@@ -1180,8 +1262,10 @@ export async function clearRecoveryJournal(): Promise<void> {
   activeHandle?.clear();
   await activeWipe?.()?.catch(() => { failed = true; });
   const stores = browserStores();
-  removeLocalFallback(stores.localStorage);
-  const store = await openRecoveryStore(stores).catch(() => null);
-  await store?.clear().catch(() => { failed = true; });
+  if (!removeLocalFallback(stores.localStorage)) failed = true;
+  if (failed || !activeInDatabase()) {
+    const store = await openRecoveryStore(stores).catch(() => null);
+    await store?.clear().then(tellTabs, () => { failed = true; });
+  }
   if (failed) throw new Error('recovery-clear-failed');
 }

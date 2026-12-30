@@ -32,8 +32,7 @@
  *
  * Ordering
  * ────────
- * The list opens with the showcase tile, then the other European COPC
- * tiles. A `streamUrl` is a COPC file (single `.copc.laz`) or an EPT
+ * The European COPC tiles come first. A `streamUrl` is a COPC file (single `.copc.laz`) or an EPT
  * manifest (`.../ept.json`); the streaming pipeline detects the format by
  * URL pattern.
  */
@@ -157,7 +156,7 @@ export function curatedUsageCategory(streamUrl: string): string {
 }
 
 /**
- * Shipped list, the showcase tile first. Each entry's size is in its
+ * Shipped list. Each entry's size is in its
  * label so users can pick by network budget.
  *
  * All are European national programmes from FLAI Open LiDAR Data

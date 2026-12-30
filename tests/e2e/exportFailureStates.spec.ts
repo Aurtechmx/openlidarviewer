@@ -61,7 +61,7 @@ test('a point-cloud format button disables itself for its own export and release
     }).observe(button, { attributes: true, attributeFilter: ['disabled'], attributeOldValue: true });
   });
 
-  const downloadPromise = page.waitForEvent('download');
+  const downloadPromise = page.waitForEvent('download', (d) => /\.xyz$/i.test(d.suggestedFilename()));
   await xyz.click();
   // Guards the literal rapid-double-click: disabled for its own run rather
   // than staying clickable throughout, as it did before the fix.

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { loadGltf } from '../src/io/loadGltf';
+import { ATTR_COLOUR_INVALID } from '../src/model/PointCloud';
 import { srgbToLinearScalar as srgbToLinear } from '../src/render/colorEncode';
 
 /** Linear grey ramp and its sRGB-encoded bytes (IEC 61966-2-1 OETF). */
@@ -86,6 +87,19 @@ describe('loadGltf: COLOR_0 is linear and is stored sRGB-encoded', () => {
       }
     });
   }
+});
+
+describe('loadGltf: a COLOR_0 that is not a number', () => {
+  test('is marked unavailable for its vertex, and the vertex is kept', async () => {
+    const data = Float32Array.from(LINEAR.flatMap((v) => [v, v, v]));
+    data[4] = NaN;
+    const pc = await loadGltf(
+      gltf({ POSITION: { data: positions(), componentType: 5126, type: 'VEC3' }, COLOR_0: { data, componentType: 5126, type: 'VEC3' } }, LINEAR.length),
+      'gltf',
+    );
+    expect(pc.pointCount).toBe(LINEAR.length);
+    expect(Array.from(pc.attributeInvalid!)).toEqual(LINEAR.map((_, i) => (i === 1 ? ATTR_COLOUR_INVALID : 0)));
+  });
 });
 
 describe('loadGltf: authored NORMAL', () => {

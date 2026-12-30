@@ -114,6 +114,8 @@ export async function removeOfflineCopy(notify: Notify, env: OfflineCopyEnv = de
   return new Promise<boolean>((resolve) => {
     post(env, { type: 'olv-offline-remove' }, (r) => {
       const ok = r.type === 'removed';
+      // A download that ended after the first removal set the choice again.
+      if (ok) storageRemove(offlineOptInKey());
       notify(ok ? 'Offline copy removed.' : 'Could not remove the offline copy. Try again.');
       resolve(ok);
       return true;

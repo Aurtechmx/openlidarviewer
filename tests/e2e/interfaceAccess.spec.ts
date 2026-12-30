@@ -541,7 +541,7 @@ test.describe('Export action on a desktop', () => {
       // An XYZ export from the footer still writes a file.
       await panel.locator('.olv-bc-pill', { hasText: 'XYZ' }).click();
       await expect(panel.locator('.olv-export-go-scope')).toHaveText(/^XYZ · /);
-      const download = page.waitForEvent('download');
+      const download = page.waitForEvent('download', (d) => /\.xyz$/i.test(d.suggestedFilename()));
       await panel.locator('.olv-bc-convert').click();
       expect((await download).suggestedFilename()).toMatch(/\.xyz$/);
       await expect(panel.locator('.olv-export-status')).toContainText(/points/i, { timeout: 20_000 });

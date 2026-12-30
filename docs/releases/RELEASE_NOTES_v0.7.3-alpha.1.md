@@ -70,6 +70,8 @@ Tools marked preview or experimental have limited scope or testing. Some figures
 - Draco-compressed PNTS tiles, meshopt-compressed glTF and GLB files, and glTF files with GPU instancing open.
 - A point list whose column names state metres (`easting_m`) or US survey feet (`x_usft`) opens in that unit.
 - The Inspect card lists the Extra Bytes fields of a picked LAS, LAZ or COPC point, such as amplitude or height above ground.
+- A `.las.gz`, or a compressed scan in an archive, that expands to more than 1 GiB opens from browser storage, up to 64 GiB. The stored copy is deleted when the scan closes.
+- A COPC file with many hierarchy pages opens in fewer round trips.
 
 ### Comparing two scans
 
@@ -84,7 +86,22 @@ Tools marked preview or experimental have limited scope or testing. Some figures
 - Information loss (preview) lists each field a LAS, XYZ or ASC output changes. Stop on information loss, off by default, withholds a file that would lose a value.
 - Report series (PDF, preview) makes one PDF with a page for each chosen finding and for the last zone summary, with maps to scale.
 - The scan report prints on Letter, A4 or A3, in portrait or landscape.
+- The GeoTIFFs of the DEM and Complete packages carry the SHA-256 of the source and of the input, and the origin of the coordinate system, as metadata items.
+- A PNG figure in classification colour states in a text chunk when its classes were derived, cleared or edited in the app.
+- Measurement, profile station and session log CSVs open in spreadsheet apps with accented names and symbols such as µ and ° intact.
+- XYZ and ASC exports of local coordinates state the unit of x and y, and reopen with it.
 - LAS 1.4 can be exported from the EPSG code alone for 5,230 projected coordinate systems, State Plane and national grids included.
+
+### Observatory and Flow Pulse
+
+- Observatory (preview) counts the no-return cells of a structured E57 or PTX grid as fired directions with no return. The panel states how many the file holds, and how many are not counted because the grid does not give their angles closely enough.
+- A running Observatory job can be stopped with Cancel, and the voxel edge can be set from 0.05 to 10 m.
+- Pick on the scan, in Flow Pulse, takes the start of a traced path or a catchment outlet from a click on the 3D scan.
+
+### Measurements
+
+- A lasso volume states an equal-area base when counting the footprint by area would change the fill by an estimated 5% or more. The base and the fill are unchanged.
+- A setting in the Inspector's Rendering section limits the measurement labels drawn per frame, from 100 to 2,000.
 
 ### Views, sessions and the flight path
 
@@ -138,6 +155,7 @@ Tools marked preview or experimental have limited scope or testing. Some figures
 - Search by location shows a survey date only when the catalogue states one that can be read.
 - A point CSV export is followed by a `.provenance.txt` file with the source file, SHA-256, coordinate system and selection.
 - The public dataset catalogue adds "Ljubljana: GURS CLSS (2023)", Ljubljana's city centre.
+- The first download inside another app's browser is followed by a notice that downloads may not save there and to open the page in Safari or Chrome.
 - When the browser draws without the graphics card, a notice says that large scans will be slow and where to turn on hardware acceleration.
 - A tab left open across a new deploy offers a reload that first says what it would discard.
 - Close scan, and replacing the open scan, clear the measurements with no Undo. A scan removed from the Layers list while other loaded scans stay open leaves its measurements in the list. When the last loaded scan is removed beside a streamed one, its work is kept for the file.
@@ -163,6 +181,9 @@ These are the faults of v0.7.2 most likely to have affected a result or lost wor
 - Measurements, annotations and views placed on the preview of a large LAS or LAZ stay with the file when the index completes, when a sample opens in its place, and when you cancel.
 - Edits made to an opened session while it waits for its scan are kept when a loaded scan opens. OLV asks before a large LAS or LAZ, or another session, replaces them. The session is applied even if its file was moved or changed after it was opened.
 - Work on a LAS or LAZ streamed beside another scan is saved at its own survey coordinates.
+- Clear all saved work and Clear recovery data also hold in other open tabs. In v0.7.2 a tab with a save under way could store the deleted work again.
+- The scan report started from the command palette describes the scan that was open when you started it. In v0.7.2 it could describe one opened while the report engine was loading.
+- An Observatory result is drawn at the place of the scan it was computed on, and ends when that scan is closed or its coordinate system changes.
 - The work of a loaded scan that is removed beside a streamed one comes back at its survey position when its file opens again. v0.7.2 could save it under another file, at a wrong place, or drop it with no message.
 - A stored copy that you restore from the recovery notice is deleted once the session on the page is stored. v0.7.2 deleted it first, so the work was lost when the page closed in between.
 - A volume reopened on a scan with another unit keeps its outline, and its cut, fill and net are withheld with the reason.

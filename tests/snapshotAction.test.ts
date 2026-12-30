@@ -35,11 +35,29 @@ describe('Save view snapshot', () => {
     const toast = vi.fn();
     const now = () => new Date(2026, 9, 25, 14, 3, 9);
     await saveSnapshot({ viewer: v, classScopeStamp: () => 'showing 3 of 5 classes', referencePlaneNote: () => 'Reference plane, not measured terrain. Orientation: Horizontal', onError: vi.fn(), download, toast, baseName: () => 'site-42', now });
-    expect(v.snapshot).toHaveBeenCalledWith({ annotations: false, measurements: true, colorbar: true });
+    expect(v.snapshot).toHaveBeenCalledWith({ annotations: false, measurements: true, colorbar: true, onOverlays: expect.any(Function) });
     expect(banner).toHaveBeenCalledWith(expect.any(Blob), 'showing 3 of 5 classes', []);
     expect(stamp.mock.calls[0][1]).toMatchObject({ colorMode: 'elevation', referencePlane: 'Reference plane, not measured terrain. Orientation: Horizontal' });
     expect(download).toHaveBeenCalledWith(expect.any(Blob), 'site-42-view-20261025-140309.png');
     expect(toast).toHaveBeenCalledWith('Snapshot saved as site-42-view-20261025-140309.png.');
+  });
+
+  it('stamps the view of the rendered frame when the classes change while the PNG is encoded', async () => {
+    let scope = 'classes from the file';
+    let colorMode: 'classification' | 'rgb' = 'classification';
+    const v = viewer({
+      figureViewContext: () => ({ crs: null, colorMode, camera: null, clip: null }),
+      snapshot: async (o) => {
+        o.onOverlays?.();
+        await Promise.resolve();
+        scope = 'derived classes';
+        colorMode = 'rgb';
+        return new Blob(['png']);
+      },
+    });
+    await saveSnapshot({ viewer: v, classScopeStamp: () => scope, referencePlaneNote: () => null, onError: vi.fn(), download: vi.fn() });
+    expect(banner).toHaveBeenCalledWith(expect.any(Blob), 'classes from the file', []);
+    expect(stamp.mock.calls[0][1]).toMatchObject({ colorMode: 'classification' });
   });
 
   it('names the file after the scan and the moment, and falls back to the app name', () => {

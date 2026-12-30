@@ -264,6 +264,11 @@ async function routed(policy = ON, h = holder(), onNotice?: (m: string) => void)
   return { ...t, ...h, route, decoder: new EptChunkDecoder(t.cloud, null, route) };
 }
 
+// The scheduler clock is synthetic, and the worker module loads in real time.
+const workerFinished = async (ready: () => boolean): Promise<void> => {
+  await vi.waitFor(() => expect(ready()).toBe(true), { timeout: 2_000, interval: 10 });
+};
+
 describe('a streamed tile through the worker', () => {
   it('draws the same points with one read, and holds no memory after', async () => {
     const t = await routed();
@@ -301,6 +306,7 @@ describe('a streamed tile through the worker', () => {
     expect(t.route.reservedBytes).toBe(0);
     expect(d.scheduler.cacheStats().byteSize).toBe(TILE.bytes);
     await d.run(1_000);
+    await workerFinished(() => t.cloud.counts().resident === 1);
     expect(t.workers).toHaveLength(2);
     expect(t.reads()).toBe(1);
     expect(t.cloud.counts()).toMatchObject({ resident: 1, error: 0 });
@@ -325,6 +331,7 @@ describe('a streamed tile through the worker', () => {
     bad = false;
     d.scheduler.retryFailed();
     await d.run(500);
+    await workerFinished(() => t.cloud.counts().resident === 1);
     expect(h.tries()).toBe(4);
     expect(t.reads()).toBe(1);
     expect(t.cloud.counts().resident).toBe(1);
@@ -353,6 +360,7 @@ describe('a streamed tile through the worker', () => {
     bad = false;
     d.scheduler.retryFailed();
     await d.run(500);
+    await workerFinished(() => t.cloud.counts().resident === 1);
     expect(t.cloud.counts()).toMatchObject({ resident: 1, error: 0 });
     expect(t.reads()).toBe(1);
   });
@@ -414,6 +422,7 @@ describe('a streamed tile through the worker', () => {
     const b = await routed(ON, h);
     await drive(a.cloud, a.decoder).run(250);
     await drive(b.cloud, b.decoder).run(250);
+    await workerFinished(() => (h.workers[0]?.posted.length ?? 0) >= 2);
     expect(h.workers).toHaveLength(1);
     expect(h.workers[0].posted.map((m) => m.generation)).toEqual([1, 2]);
   });
@@ -477,6 +486,7 @@ describe('a tile whose length does not match its points', () => {
     bad = false;
     d.scheduler.retryFailed();
     await d.run(500);
+    await workerFinished(() => t.cloud.counts().resident === 1);
     expect(t.reads()).toBe(2);
     expect(t.cloud.counts()).toMatchObject({ resident: 1, error: 0 });
   });

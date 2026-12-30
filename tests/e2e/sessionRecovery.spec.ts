@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
 import { dropBytes } from './geomFixtures';
-import { dropDenseGridPly, dropTinyPly, gotoSettled, openToolPage, reloadSettled } from './helpers';
+import { dropDenseGridPly, dropTinyLas, dropTinyPly, gotoSettled, openToolPage, reloadSettled } from './helpers';
 
 // Each case journals work, reloads and reopens, some twice; that needs more
 // than the default 30 s on a loaded machine.
@@ -44,7 +44,7 @@ const journal = (page: Page): Promise<Array<[string, number]>> =>
         open.onsuccess = () => {
           const get = open.result.transaction('entries', 'readonly').objectStore('entries').getAll();
           get.onsuccess = () => {
-            const rows = (get.result as Array<{ fileName: string; measurements: number }>).map((e) => [e.fileName, e.measurements] as [string, number]);
+            const rows = (get.result as Array<{ fileName?: string; measurements: number }>).flatMap((e) => (e.fileName ? [[e.fileName, e.measurements] as [string, number]] : []));
             open.result.close();
             resolve(rows);
           };
@@ -62,7 +62,7 @@ const savedCopy = (page: Page): Promise<{ position: number[] | null; sha256: str
         open.onsuccess = () => {
           const get = open.result.transaction('entries', 'readonly').objectStore('entries').getAll();
           get.onsuccess = () => {
-            const newest = (get.result as Array<{ savedAt: number; json: string }>).sort((a, b) => b.savedAt - a.savedAt)[0];
+            const newest = (get.result as Array<{ savedAt: number; json?: string }>).filter((e): e is { savedAt: number; json: string } => !!e.json).sort((a, b) => b.savedAt - a.savedAt)[0];
             open.result.close();
             if (!newest) return resolve(null);
             const doc = JSON.parse(newest.json) as { camera?: { position: number[] }; scanSummary?: { sha256?: string } };
@@ -118,14 +118,16 @@ async function journalWork(page: Page): Promise<Pose> {
       return moved;
     }, { timeout: 10_000, intervals: [250] })
     .toBeLessThan(1e-6);
+  // A write can come before the camera stops, and nothing asks for another then.
+  await interact(page);
   // An earlier write can hold the work with the camera before the zoom, or
   // without the SHA-256 of the file, and a restore asks before it uses that one.
   await expect
     .poll(async () => {
       const copy = await savedCopy(page);
-      return copy?.sha256 != null && copy.position?.every((v, i) => Math.abs(v - last.position[i]) < 1e-6) === true;
+      return { checksum: copy?.sha256 != null, camera: copy?.position?.every((v, i) => Math.abs(v - last.position[i]) < 1e-6) === true };
     }, { timeout: 15_000 })
-    .toBe(true);
+    .toEqual({ checksum: true, camera: true });
   return last;
 }
 
@@ -195,6 +197,9 @@ test('reopening a different file offers no restore', async ({ page }) => {
 
 test('an entry older than seven days is deleted and not offered; Clear removes the offer', async ({ page }) => {
   await journalWork(page);
+  // An open app page can save its work again and renew the entry, so the entry is aged from the credits page, which runs no app.
+  await gotoSettled(page, '/credits.html');
+  await expect(page.getByRole('heading', { name: 'Data sources & credits' })).toBeVisible();
   // Age the saved entry past the seven-day limit.
   await page.evaluate(
     () =>
@@ -210,7 +215,7 @@ test('an entry older than seven days is deleted and not offered; Clear removes t
         };
       }),
   );
-  await reloadSettled(page);
+  await gotoSettled(page, '/?test=1');
   await expect.poll(() => journal(page), { timeout: 10_000 }).toEqual([]);
   await expect(page.locator('.olv-recovery-notice')).toHaveCount(0);
 
@@ -282,6 +287,80 @@ test('two tabs on one scan each keep their work, and both are offered', async ({
   await expect.poll(() => measurementCount(page)).toBe(1);
 });
 
+test('a restore in one tab leaves the copy that another tab has changed', async ({ page, context }) => {
+  await journalWork(page);
+  await reloadSettled(page);
+  await openTiny(page);
+  const restore = page.locator('.olv-recovery-notice').getByRole('button', { name: 'Restore previous work' }).first();
+  await expect(restore).toBeVisible();
+
+  // The other tab leaves other work under the same key and time, as a restore of a part of it does.
+  const other = await context.newPage();
+  await gotoSettled(other, '/?test=1');
+  const changed = await other.evaluate(() => new Promise<string>((resolve, reject) => {
+    const open = indexedDB.open('olv-recovery', 1);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction('entries', 'readwrite');
+      const store = tx.objectStore('entries');
+      const all = store.getAll();
+      let key = '';
+      all.onsuccess = () => {
+        const [row] = all.result as Array<{ key: string; json: string }>;
+        key = row!.key;
+        store.put({ ...row, json: JSON.stringify({ ...JSON.parse(row!.json), otherTab: true }) });
+      };
+      tx.oncomplete = () => { open.result.close(); resolve(key); };
+    };
+  }));
+
+  // By key: a click waits for frames, which a tab behind another one may not draw.
+  await restore.press('Enter');
+  await expect.poll(() => measurementCount(page)).toBe(1);
+  // The restored work gets a copy of its own, after which the old one is settled.
+  await expect.poll(() => savedCounts(page), { timeout: 15_000 }).toEqual([1, 1]);
+  await page.waitForTimeout(2_000);
+  const kept = await other.evaluate((key) => new Promise<string | null>((resolve) => {
+    const open = indexedDB.open('olv-recovery', 1);
+    open.onsuccess = () => {
+      const get = open.result.transaction('entries', 'readonly').objectStore('entries').get(key);
+      get.onsuccess = () => { open.result.close(); resolve((get.result as { json: string } | undefined)?.json ?? null); };
+    };
+  }), changed);
+  expect(kept).toContain('"otherTab":true');
+});
+
+for (const edit of [true, false]) {
+  test(`all saved work deleted in one tab is not saved again by another tab ${edit ? 'with new work' : 'after a key press'}`, async ({ page, context }) => {
+    await gotoSettled(page, '/?test=1');
+    await dropTinyPly(page);
+    await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
+    await startMeasuring(page);
+    await placeDistance(page);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => journal(page), { timeout: 20_000 }).toEqual([['tiny.ply', 1]]);
+    const other = await context.newPage();
+    await gotoSettled(other, '/?test=1');
+    const notice = other.locator('.olv-recovery-notice');
+    const clear = notice.getByRole('button', { name: 'Clear all saved work', exact: true });
+    await expect(clear).toBeVisible({ timeout: 15_000 });
+    await clear.focus();
+    await page.waitForTimeout(1_200);
+    if (edit) {
+      await page.locator('.olv-tool', { hasText: 'Measure' }).press('Enter');
+      await placeDistance(page);
+      await page.keyboard.press('Escape');
+    } else await page.keyboard.press('Shift');
+    await clear.press('Enter');
+    await expect(notice).toContainText('Recovery data in this browser was deleted.');
+    await other.waitForTimeout(4_200);
+    expect(await journal(other)).toEqual([]);
+    // The next interaction in the first tab saves its work.
+    await page.keyboard.press('Shift');
+    await expect.poll(() => journal(other), { timeout: 15_000 }).toEqual([['tiny.ply', edit ? 2 : 1]]);
+  });
+}
+
 test('a file opens when the browser blocks site data, and a message offers to save the session', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -321,6 +400,37 @@ test('full storage brings a message that offers to save the session', async ({ p
   await expect(toast).toContainText('the storage of this browser is full');
   await expect(toast.getByRole('button', { name: 'Save session' })).toBeVisible();
 });
+
+for (const way of ['a click', 'Enter', 'Space', 'Shift+Enter', 'the command palette', 'a click in the command palette'] as const) {
+  test(`work deleted with ${way} is not saved again until the next interaction`, async ({ page }) => {
+    await journalWork(page);
+    await reloadSettled(page);
+    await dropTinyLas(page);
+    await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
+    await startMeasuring(page);
+    await placeDistance(page);
+    await placeDistance(page);
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await journal(page)).length, { timeout: 20_000 }).toBe(2);
+    const notice = page.locator('.olv-recovery-notice');
+    const clear = notice.getByRole('button', { name: 'Clear all saved work', exact: true });
+    if (way === 'a click') await clear.click();
+    else if (!way.endsWith('the command palette')) await clear.press(way, { delay: 80 });
+    else {
+      await page.keyboard.press('ControlOrMeta+KeyK');
+      await page.locator('.olv-palette-input').fill('Clear recovery data');
+      await expect(page.locator('.olv-palette-row').first()).toContainText('Clear recovery data');
+      if (way === 'the command palette') await page.locator('.olv-palette-input').press('Enter', { delay: 80 });
+      else await page.locator('.olv-palette-row').first().click();
+    }
+    await expect.poll(() => journal(page), { timeout: 5_000 }).toEqual([]);
+    // Longer than the quiet period and the idle wait before a write.
+    await page.waitForTimeout(3_500);
+    expect(await journal(page)).toEqual([]);
+    await page.keyboard.press('Shift');
+    await expect.poll(() => journal(page), { timeout: 15_000 }).toEqual([['tiny.las', 2]]);
+  });
+}
 
 test('on a phone the offer for the open scan is in front at once', async ({ page }) => {
   await journalWork(page);

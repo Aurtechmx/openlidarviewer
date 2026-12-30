@@ -33,7 +33,7 @@ const I32_MAX = 0x7fffffff;
 /**
  * The Extra Bytes type that holds every label exactly: the declared
  * signedness and width, an 8-byte integer when a value does not fit 4 bytes,
- * and a double for a float field or a fractional value.
+ * and a double for a float field or any fractional or non-finite value.
  */
 function labelDataType(labels: Float64Array, type: string, size: number): number {
   if (type === 'F') return TYPE_F64;
@@ -41,7 +41,7 @@ function labelDataType(labels: Float64Array, type: string, size: number): number
   let beyond32 = false;
   for (let i = 0; i < labels.length; i++) {
     const v = labels[i];
-    if (!Number.isFinite(v)) continue;
+    // A NaN or infinite ascii value counts too: an integer would store it as 0.
     if (!Number.isInteger(v)) return TYPE_F64;
     if (v < 0) negative = true;
     if (v > U32_MAX || v < I32_MIN) beyond32 = true;
@@ -106,8 +106,8 @@ export function pcdLabelChannel(
     if (!(v >= 0 && v <= 255 && Number.isInteger(v))) outside++;
     if (dataType === TYPE_U32) view.setUint32(i * width, v, true);
     else if (dataType === TYPE_I32) view.setInt32(i * width, v, true);
-    else if (dataType === TYPE_U64) view.setBigUint64(i * width, Number.isFinite(v) ? BigInt(v) : 0n, true);
-    else if (dataType === TYPE_I64) view.setBigInt64(i * width, Number.isFinite(v) ? BigInt(v) : 0n, true);
+    else if (dataType === TYPE_U64) view.setBigUint64(i * width, BigInt(v), true);
+    else if (dataType === TYPE_I64) view.setBigInt64(i * width, BigInt(v), true);
     else view.setFloat64(i * width, v, true);
   }
   const extraBytesRecord = new Uint8Array(DESCRIPTOR);

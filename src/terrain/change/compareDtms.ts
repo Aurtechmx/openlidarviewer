@@ -355,7 +355,7 @@ export function compareDtms(
   }
 
   // Vertical datum: same logic. A known mismatch means heights sit on different
-  // references; an unknown datum means we can't confirm they share one. Two
+  // references; an unknown datum cannot be confirmed as shared. Two
   // spellings of one datum code are one reference.
   const vertical = compareVerticalReferences(a, b);
   if (vertical === 'different') {

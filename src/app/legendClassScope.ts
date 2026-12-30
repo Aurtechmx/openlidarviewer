@@ -19,9 +19,8 @@ export type ScopeLegend = Pick<ClassLegendPanel, 'hasClasses' | 'getVisibility' 
 
 /**
  * Derive the class scope for the active static cloud from the legend's
- * visibility and the classes actually present in the cloud. Returns `fullScope`
- * when there's no classification channel or nothing is filtered — so the
- * report renders exactly as it did before class scoping existed.
+ * visibility and the classes present in the cloud. Returns `fullScope` when
+ * there is no classification channel or nothing is filtered.
  */
 export function cloudClassScope(cloud: PointCloud, legend: ScopeLegend): ClassScope {
   const cls = cloud.classification;
@@ -33,12 +32,10 @@ export function cloudClassScope(cloud: PointCloud, legend: ScopeLegend): ClassSc
 }
 
 /**
- * Derive the active class scope from the legend alone — works for both static
- * and streaming scans because it reads the legend's present-class roster
- * rather than a resident classification array (a streaming scan has none).
- * Returns `fullScope` when no classification channel exists or nothing is
- * filtered, so every export / copy path that consumes this stays
- * byte-identical to the pre-feature output when no class is hidden.
+ * Derive the active class scope from the legend's list of present classes, which
+ * a streaming scan has too (it has no resident classification array). Returns
+ * `fullScope` when there is no classification channel or nothing is filtered,
+ * so an export or copy is the same as one made without a scope.
  */
 export function legendClassScope(legend: ScopeLegend): ClassScope {
   if (!legend.hasClasses()) return fullScope();
@@ -50,10 +47,9 @@ export function legendClassScope(legend: ScopeLegend): ClassScope {
 }
 
 /**
- * The current class-scope stamp string — `''` when the view is full /
- * unfiltered. Fed to the point-inspector (copy + JSON) and the export
- * surfaces so a copied / exported artifact made while filtering is
- * self-describing.
+ * The current class-scope stamp, `''` when nothing is filtered. The point
+ * inspector (copy and JSON) and the exports write it, so what is copied or
+ * exported under a filter says so.
  */
 export function legendClassScopeStamp(legend: ScopeLegend): string {
   return scopeStamp(legendClassScope(legend), legend.nameOf);

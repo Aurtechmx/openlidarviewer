@@ -75,3 +75,11 @@ describe('placeImage', () => {
     expect(reason(placeImage(T, 10, 10, utm12(), scan({ upAxis: 'y' })))).toMatch(/not Z-up/);
   });
 });
+
+describe('scenePointToPixel at large coordinates', () => {
+  it('keeps a point on the edge of a millimetre pixel in that pixel', () => {
+    const t = { a: 0.001, b: 0, c: 500000, d: 0, e: -0.001, f: 4100000 };
+    const at = scenePointToPixel(t, { sourceOrigin: [500000, 4100000, 0], layerOffset: [0, 0, 0] }, 0.001, -0.0015, 4, 3)!;
+    expect(at.map(Math.floor)).toEqual([1, 1]);
+  });
+});

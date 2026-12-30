@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { makeAvailableOffline, removeOfflineCopy, offlineOptInKey, type OfflineCopyEnv } from '../src/app/offlineCopy';
-import { storageGet, storageRemove } from '../src/ui/safeStorage';
+import { storageGet, storageRemove, storageSet } from '../src/ui/safeStorage';
 
 function fakeController(replies: object[]) {
   const sent: unknown[] = [];
@@ -74,6 +74,16 @@ describe('offline copy actions', () => {
     expect(offlineOptInKey('/a/index.html')).toBe('olv.offline-copy@/a/');
     expect(offlineOptInKey('/b/')).not.toBe(offlineOptInKey('/a/'));
     expect(offlineOptInKey('/')).toBe('olv.offline-copy@/');
+  });
+
+  it('remove forgets the choice of a download that ended while it waited', async () => {
+    let port: MessagePort | null = null;
+    const controller = { postMessage: (_m: unknown, transfer: Transferable[]) => { port = transfer[0] as MessagePort; } };
+    const removing = removeOfflineCopy(() => {}, { controller, fetchManifest: async () => null });
+    storageSet(offlineOptInKey(), '1');
+    port!.postMessage({ type: 'removed' });
+    expect(await removing).toBe(true);
+    expect(storageGet(offlineOptInKey())).toBeNull();
   });
 
   it('remove posts the request and forgets the choice', async () => {
