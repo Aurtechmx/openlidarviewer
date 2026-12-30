@@ -79,11 +79,11 @@ export function readPcdRgba(buffer: ArrayBuffer, layout: PcdBodyLayout, count: n
 
 /**
  * True when `v`, read from a packed colour field of this PCD TYPE and SIZE, can
- * be the 32 bits of a colour. Any finite number is a float bit pattern; an
- * integer field of another size is not judged.
+ * be the 32 bits of a colour. Any finite 32-bit float is a bit pattern, so
+ * text beyond that range is none; a field of another size is not judged.
  */
 export function isPackedColour(v: number, type: string, size: number): boolean {
-  if (type === 'F' || size !== 4) return Number.isFinite(v);
+  if (type === 'F' || size !== 4) return Number.isFinite(size === 4 ? Math.fround(v) : v);
   return Number.isInteger(v) && (type === 'I' ? v >= -0x80000000 && v <= 0x7fffffff : v >= 0 && v <= 0xffffffff);
 }
 

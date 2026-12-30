@@ -48,4 +48,4 @@ Not available offline:
 - the E57 comparison, which is skipped unless the source scan, cited by DOI and SHA-256, is supplied;
 - the raw field clouds behind the terrain-field crops, which are not redistributed.
 
-GPU performance figures and the full browser end-to-end suite need a device, and field accuracy comparisons (E5) need surveyed checkpoints that no committed dataset carries, so you cannot evaluate those here.
+GPU performance figures and the full browser end-to-end suite need a device, so you cannot evaluate those here. The committed Marsh Island and Coconino checkpoints compare terrain heights with surveyed points; they were surveyed before the comparison was planned, so they give no field validation (E5).

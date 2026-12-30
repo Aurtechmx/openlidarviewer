@@ -342,7 +342,7 @@ describe('renderContourStudioWorkspace', () => {
     const c = createContourStudioController();
     const root = renderContourStudioWorkspace({ controller: c, launch: AVAILABLE }) as unknown as FakeEl;
     c.dispatch({ type: 'set-purpose', purpose: 'survey-review' });
-    // survey-review forbids exploratory output — the summary should say so.
-    expect(root.allText()).toContain('not for this purpose');
+    // Exploratory files are still written, with their label.
+    expect(root.allText()).toContain('exported with its label, not suited to this purpose');
   });
 });

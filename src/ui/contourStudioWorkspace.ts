@@ -249,7 +249,7 @@ function renderSettingsSummary(state: ContourStudioState): HTMLElement {
     ['Cartographic smoothing', state.surface.cartographicSmoothing ? 'on' : 'off'],
     ['Labels', labelsValue],
     ['Validation appendix', state.validation.appendixRequired ? 'required' : 'optional'],
-    ['Exploratory output', state.deliverable.allowExploratory ? 'allowed' : 'not for this purpose'],
+    ['Exploratory output', state.deliverable.allowExploratory ? 'allowed' : 'exported with its label, not suited to this purpose'],
   ];
   const list = el('dl', { className: 'olv-cs-summary-list' });
   for (const [k, v] of rows) {

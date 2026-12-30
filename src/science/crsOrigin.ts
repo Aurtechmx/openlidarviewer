@@ -13,7 +13,7 @@
 
 import { ownCodeUnitConflict, type RecordUnit } from '../convert/epsgUnitConflict';
 import { knownVerticalCrs } from '../geo/height';
-import type { CrsSource } from '../geo/CoordinateTypes';
+import type { CrsKind, CrsSource } from '../geo/CoordinateTypes';
 
 export interface CrsOriginRecord {
   readonly source: string;
@@ -35,6 +35,8 @@ export interface CrsOriginInput extends Partial<RecordUnit> {
   /** Geoid model the source names beside the datum; the DEM exports write it. */
   readonly verticalGeoid?: string;
   readonly assertedBy?: string;
+  /** The resolved CRS's kind; `local` and `unknown` name no known horizontal system. */
+  readonly kind?: CrsKind;
 }
 
 /**
@@ -132,6 +134,32 @@ export function crsNameAndCode(name: string, code: string): string | null {
   return n ?? c;
 }
 const crsNamed = (name: string, code: string): string => crsNameAndCode(name, code) ?? 'unknown';
+
+/** The sources that state a unit and no coordinate system. */
+const UNIT_ONLY_SOURCES: ReadonlySet<string> = new Set<CrsSource>(['format-specification', 'column-names', 'text-header', 'default-assumption']);
+
+/**
+ * The horizontal system a README and a passport state for a resolved CRS, or
+ * null when it names none. `known` is false for local coordinates and for a
+ * source that gives only a unit; a code makes it known whatever its source.
+ */
+export function horizontalStatement(crs: CrsOriginInput | null | undefined): { readonly name: string; readonly known: boolean } | null {
+  const o = crsOriginOf(crs);
+  const name = crsNameAndCode(o.name, o.epsg);
+  if (!crs || name === null) return null;
+  return { name, known: crs.epsg != null || (crs.kind !== 'local' && crs.kind !== 'unknown' && !UNIT_ONLY_SOURCES.has(crs.source)) };
+}
+
+/**
+ * The vertical datum the passport states: the one the README's CRS origin
+ * line names ("vertical datum NAVD88 (EPSG:5703)"), or 'unknown' when the
+ * record declares none, as the README then says "vertical datum not declared".
+ */
+export function passportVerticalDatum(origin: CrsOriginRecord | undefined): { verticalDatum: string; verticalDatumKnown: boolean } {
+  const datum = origin?.verticalDatum;
+  if (!datum || datum === 'unknown') return { verticalDatum: 'unknown', verticalDatumKnown: false };
+  return { verticalDatum: verticalDatumNamed(datum), verticalDatumKnown: true };
+}
 
 /** A CRS named as the source of a local-frame file, not the frame it is placed in. */
 export function sourceCrsNotPlacedText(v: string): string {

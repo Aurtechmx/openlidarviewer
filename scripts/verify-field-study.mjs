@@ -307,11 +307,14 @@ export function collectFieldProblems(ctx) {
       add('F9-OPERATORS', 'operators.independent is true but at least one member is recorded as not independent; the group flag contradicts its members.');
     }
   }
+  if (!op.independent && SCOPE_CLAIMABLE_STATUSES.has(r.status)) {
+    add('F9-OPERATORS', `status "${r.status}" with operators.independent false; ${EVIDENCE_LEVEL} needs operators independent of this project and of each other.`);
+  }
   if (op.independent) {
     if (op.count < 2) {
       add('F9-OPERATORS', `operators.independent is true with ${op.count} operator(s); one operator cannot be independent of themselves, so operator technique stays an unmeasured confound.`);
     }
-    const selfAffiliated = op.affiliations.filter((a) => SELF_AFFILIATION.test(a));
+    const selfAffiliated = [...new Set([...op.affiliations, ...op.members.map((m) => m.affiliation)])].filter((a) => SELF_AFFILIATION.test(a));
     if (selfAffiliated.length > 0) {
       add('F9-OPERATORS', `operators.independent is true but ${selfAffiliated.map((a) => JSON.stringify(a)).join(', ')} names this project; someone who built the software is not an independent operator of it.`);
     }
@@ -430,6 +433,9 @@ export function collectFieldProblems(ctx) {
     if (res.maxAbsResidual > r.metrics.toleranceAbs && res.withinToleranceFraction === 1) {
       add('F16-STATUS-VS-RESULT', `every checkpoint is reported within ±${r.metrics.toleranceAbs} ${r.metrics.toleranceUnit} while maxAbsResidual is ${res.maxAbsResidual}.`);
     }
+    if (res.maxAbsResidual + statsSlack(res.maxAbsResidual, r.metrics.toleranceAbs) < r.metrics.toleranceAbs && res.withinToleranceFraction < 1) {
+      add('F16-STATUS-VS-RESULT', `withinToleranceFraction is ${res.withinToleranceFraction} while maxAbsResidual ${res.maxAbsResidual} is inside ±${r.metrics.toleranceAbs} ${r.metrics.toleranceUnit}, so every checkpoint is within it.`);
+    }
     // An RMSE below the instrument's stated sigma is possible by chance, so it
     // is a warning. It fails only when n·RMSE²/σ² falls below the lower 1%
     // quantile of χ² with n degrees of freedom: if the reference errors alone
@@ -453,8 +459,12 @@ export function collectFieldProblems(ctx) {
       add('F18-SCOPE-BROADER', `scope.supported approves stratum "${s.stratum}", which site.strata does not declare.`);
     }
     const stratum = cp.byStratum.find((b) => b.stratum === s.stratum);
-    if (stratum && stratum.count < r.metrics.minimumStratumCheckpoints) {
-      add('F18-SCOPE-BROADER', `scope.supported approves stratum "${s.stratum}" on ${stratum.count} checkpoint(s), below the preregistered per-stratum minimum ${r.metrics.minimumStratumCheckpoints}.`);
+    if (!(stratum?.count > 0) || stratum.count < r.metrics.minimumStratumCheckpoints) {
+      add('F18-SCOPE-BROADER', `scope.supported approves stratum "${s.stratum}" on ${stratum?.count ?? 0} checkpoint(s), below the preregistered per-stratum minimum ${r.metrics.minimumStratumCheckpoints}.`);
+    }
+    const figures = r.result?.byStratum?.find((b) => b.stratum === s.stratum);
+    if (figures && (figures.status === 'insufficient' || figures.n < r.metrics.minimumStratumCheckpoints)) {
+      add('F18-SCOPE-BROADER', `scope.supported approves stratum "${s.stratum}", which result.byStratum gives as "${figures.status}" on ${figures.n} checkpoint(s).`);
     }
   }
   if (r.scope.supported.length > 0 && !SCOPE_CLAIMABLE_STATUSES.has(r.status)) {

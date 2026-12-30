@@ -43,7 +43,7 @@ dz = [r["dz"] for r in rows]
 bh = [r["biasHorizontalM"] for r in rows]
 bf = [r["biasFull3dM"] for r in rows]
 fig, ax = plt.subplots(figsize=(4.2, 3.0))
-ax.plot(dz, bf, "-o", color=OI["orange"], label="full-3D registration")
+ax.plot(dz, bf, "-o", color=OI["orange"], label="yaw and XYZ registration")
 ax.plot(dz, bh, "-s", color=OI["blue"], label="horizontal-only (yaw + x/y)")
 ax.plot(dz, dz, "--", color=OI["grey"], linewidth=1, label="y = x (change fully lost)")
 ax.set_xlabel("True uniform vertical change (m)")

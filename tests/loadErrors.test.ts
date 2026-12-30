@@ -105,3 +105,14 @@ test('a LoadError carries its category and is a real Error', () => {
   expect(e.name).toBe('LoadError');
   expect(e.message).toBe('detail');
 });
+
+test('a graphics backend that never answers lets a cancelled open go, with the reason of the cancel', async () => {
+  const never = new Promise<void>(() => {});
+  const cancel = new AbortController();
+  const waiting = graphicsReady(never, cancel.signal);
+  cancel.abort();
+  await expect(waiting).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(graphicsReady(never, cancel.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(graphicsReady(Promise.resolve(), new AbortController().signal)).resolves.toBeUndefined();
+  await expect(graphicsReady(Promise.reject(new Error('x')), new AbortController().signal)).rejects.toMatchObject({ category: 'gpu-limitation' });
+});

@@ -86,7 +86,7 @@ Rendering adds depth cues so a cloud reads as a surface.
 <details>
 <summary><b>Measurement & analysis</b></summary>
 
-Open the Measure tool, pick a kind from the toolbar, and place points directly on the scan. Nine tools are available.
+Open the Measure tool, pick a kind from the toolbar, and place points directly on the scan. Ten tools are available.
 
 | Tool | What it measures |
 |---|---|
@@ -98,7 +98,8 @@ Open the Measure tool, pick a kind from the toolbar, and place points directly o
 | Slope | Rise, run, slope angle, and grade percentage between a pair of points |
 | Profile | Cross-section between a pair of points: 3D length, horizontal distance, vertical drop, and grade |
 | Box | An axis-aligned box from two opposite corners: width, depth, height, and volume |
-| Volume | Cut and fill against a base level, from a polygon or a 3D lasso |
+| Volume | Cut and fill against a base level, inside a polygon |
+| Lasso volume | Cut and fill inside a shape drawn freehand over the view |
 
 - Every measurement is editable: drag a point, undo the last point while placing, rename, or clear. Placed measurements list in a compact panel and persist for the session. One toggle switches all readouts between metric and imperial. The set saves to a `.olvsession` file and re-imports later
 - Cross-section profile renders a height-vs-distance chart strip under the row, 280 px tall by default and resizable from 160 px to 640 px so the curve reads at deliverable size

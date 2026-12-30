@@ -63,9 +63,13 @@ every compared cell and computes the classes and totals again. The app does not
 test whether that ground is stable, and its NMAD does not enter the level of
 detection.
 
-The level of detection follows Wheaton et al. (2010) and is a lower bound,
-because registration uncertainty is not measured. Each epoch term is a hold-out
-RMSE, including the epoch's own bias, not checkpoint accuracy.
+The level of detection follows Wheaton et al. (2010) without a term for
+registration, which is not measured. Each epoch term is a hold-out
+RMSE, including the epoch's own bias, not checkpoint accuracy. A cell height is
+the median of its returns, not the height at the cell centre. On a slope, two
+surveys that sample different parts of the cells can therefore show a gain or
+loss with no change of the ground. On a 0.15 slope sampled at every 0.25 m, a
+shift of 0.19 m between the samples gives 28 mm in every cell.
 
 ### Checkpoints
 
@@ -171,7 +175,8 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
   tablet.
 - Observatory is a preview. No-return evidence comes only from structured
   scan grids that are even in angle, and no maximum range is read, so a no-return ray never marks
-  space as empty.
+  space as empty. A grid whose columns with returns fit more than one angular step gives none. A
+  direction that an E57 file stores without a range is not read.
 - Classic sheets, the scan report, any report not listed under Language in
   [usage.md](../usage.md#sheet-options), every data file and the app itself are
   in English.

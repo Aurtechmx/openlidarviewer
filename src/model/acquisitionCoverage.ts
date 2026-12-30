@@ -257,6 +257,35 @@ export function fitError(setup: SetupCoverage, recordPosition: RecordPosition): 
   return n > 0 ? Math.sqrt(sum / n) : Infinity;
 }
 
+const TURN = 2 * Math.PI;
+
+/**
+ * Radians per column, from the observed columns that lie closest together
+ * (`xs`, increasing) and their azimuths. Null with fewer than two columns, and
+ * null when whole turns between those columns leave more than one step with
+ * which the grid sweeps no more than a turn: columns 0 and 32 of 36, 40° short
+ * of a full turn apart, may lie 320° or -40° from each other.
+ */
+function columnStep(xs: readonly number[], azimuths: readonly number[], width: number): number | null {
+  let gap = Infinity;
+  for (let i = 1; i < xs.length; i++) gap = Math.min(gap, xs[i]! - xs[i - 1]!);
+  if (!Number.isFinite(gap)) return null;
+  // The mean over every such pair, as a direction, so the branch cut does not enter.
+  let c = 0;
+  let s = 0;
+  for (let i = 1; i < xs.length; i++) {
+    if (xs[i]! - xs[i - 1]! !== gap) continue;
+    c += Math.cos(azimuths[i]! - azimuths[i - 1]!);
+    s += Math.sin(azimuths[i]! - azimuths[i - 1]!);
+  }
+  const turn = Math.atan2(s, c);
+  // Neighbouring columns are less than half a turn apart.
+  if (gap === 1) return turn;
+  // Some scanners overlap the start of their sweep by a few columns.
+  const longest = 1.05 * TURN * (gap / (width - 1));
+  return Math.abs(turn + TURN) <= longest || Math.abs(turn - TURN) <= longest ? null : turn / gap;
+}
+
 /** Fit one frame's angular extent from the cells it actually decoded. */
 function fitFrame(
   frame: OrganizedRangeFrame,
@@ -309,16 +338,16 @@ function fitFrame(
   // fits the same straight line as one that does not.
   const colX: number[] = [];
   const colY: number[] = [];
-  let previous = Number.NaN;
   for (let column = 0; column < width; column++) {
     if (colN[column] === 0) continue;
-    let azimuth = Math.atan2(colSin[column]!, colCos[column]!);
-    if (Number.isFinite(previous)) {
-      azimuth += 2 * Math.PI * Math.round((previous - azimuth) / (2 * Math.PI));
-    }
-    previous = azimuth;
     colX.push(column);
-    colY.push(azimuth);
+    colY.push(Math.atan2(colSin[column]!, colCos[column]!));
+  }
+  const step = columnStep(colX, colY, width);
+  if (step === null) return null;
+  for (let i = 1; i < colX.length; i++) {
+    const expected = colY[i - 1]! + step * (colX[i]! - colX[i - 1]!);
+    colY[i]! += TURN * Math.round((expected - colY[i]!) / TURN);
   }
 
   const rowX: number[] = [];

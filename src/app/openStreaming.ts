@@ -763,7 +763,7 @@ export async function openStreamingCopc(
     deps.streamingPanel.setPhase('Loading metadata…');
     deps.streamingPanel.show();
   }
-  await graphicsReady(viewer.ready);
+  await graphicsReady(viewer.ready, signal);
   // Inspector stays visible during streaming — it carries the sections
   // that work uniformly against either source type (Scan report,
   // Provenance, Coordinate system, Image export, Report PDF). The
@@ -1072,7 +1072,7 @@ export async function handleRemoteEpt(
       throw new Error(`Not a valid EPT manifest: ${detection.reason}`);
     }
 
-    await graphicsReady(viewer.ready);
+    await graphicsReady(viewer.ready, controller.signal);
     controller.signal.throwIfAborted();
     // Over an open stream the panel is that scan's until this one commits.
     if (!hadStreamingScene) {

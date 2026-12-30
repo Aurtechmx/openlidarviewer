@@ -522,6 +522,18 @@ const clearedElsewhere = (): Error => Object.assign(new Error('cleared-elsewhere
 /** The localStorage key that holds the id of the last deletion. */
 const LOCAL_CLEARED_KEY = 'olv:recovery:cleared';
 
+/** The entries of the localStorage fallback, newest first. */
+function readLocal(storage: Pick<Storage, 'getItem'>, key: string): RecoveryEntry[] {
+  const raw = storage.getItem(key);
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter(isEntry).sort(newestFirst).slice(0, MAX_ENTRIES) : [];
+  } catch {
+    return [];
+  }
+}
+
 /** The localStorage fallback: one JSON array under one key. */
 export function createLocalStore(storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>, key = 'olv:recovery:journal'): RecoveryStore {
   let known = storage.getItem(LOCAL_CLEARED_KEY);
@@ -534,16 +546,7 @@ export function createLocalStore(storage: Pick<Storage, 'getItem' | 'setItem' | 
     tell();
     return true;
   };
-  const read = (): RecoveryEntry[] => {
-    const raw = storage.getItem(key);
-    if (!raw) return [];
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed.filter(isEntry).sort(newestFirst).slice(0, MAX_ENTRIES) : [];
-    } catch {
-      return [];
-    }
-  };
+  const read = (): RecoveryEntry[] => readLocal(storage, key);
   const write = (list: RecoveryEntry[]): void => {
     if (list.length === 0) storage.removeItem(key);
     else storage.setItem(key, JSON.stringify(list));
@@ -562,8 +565,10 @@ export function createLocalStore(storage: Pick<Storage, 'getItem' | 'setItem' | 
       e.key !== k || (savedAt !== undefined && e.savedAt !== savedAt) || (expectedJson !== undefined && e.json !== expectedJson)))),
     clear: () => settle(() => {
       storage.removeItem(key);
-      markLocalClear(storage);
+      const marked = markLocalClear(storage);
       known = storage.getItem(LOCAL_CLEARED_KEY);
+      // Unmarked, another tab stores its open work again.
+      if (!marked) throw new Error('clear-not-marked');
     }),
     list: () => settle(() => { wasCleared(); return read(); }),
     onCleared: (fn) => { tell = fn; },
@@ -571,12 +576,13 @@ export function createLocalStore(storage: Pick<Storage, 'getItem' | 'setItem' | 
   };
 }
 
-/** Record that the journal was deleted, for a page that writes to localStorage. */
-function markLocalClear(storage: Pick<Storage, 'setItem'>): void {
+/** Record that the journal was deleted, for a page that writes to localStorage. False when it is refused, as in a full store. */
+function markLocalClear(storage: Pick<Storage, 'setItem'>): boolean {
   try {
     storage.setItem(LOCAL_CLEARED_KEY, newVisit());
+    return true;
   } catch {
-    // Refused, as in a full store: such a page may write its open work again.
+    return false;
   }
 }
 
@@ -586,13 +592,16 @@ export function removeLocalFallback(
   key = 'olv:recovery:journal',
 ): boolean {
   if (!storage) return true;
-  markLocalClear(storage);
+  let gone = false;
   try {
     storage.removeItem(key);
-    return storage.getItem(key) === null;
+    gone = storage.getItem(key) === null;
   } catch {
-    return false;
+    // Reported by the result.
   }
+  // After the removal, which makes room for the mark in a full store.
+  markLocalClear(storage);
+  return gone;
 }
 
 /** Whether an entry is past {@link MAX_ENTRY_AGE_MS}. A future timestamp counts as fresh. */
@@ -632,6 +641,8 @@ const STORE = 'entries';
 interface Cleared { readonly key: typeof CLEARED_KEY; readonly id: string; readonly at: number }
 const CLEARED_KEY = '#cleared';
 const isCleared = (x: unknown): x is Cleared => (x as Cleared | undefined)?.key === CLEARED_KEY;
+/** The `after` of an entry whose page read a store with no deletion in it, so any deletion came later. */
+const NO_CLEAR = '';
 /** Whether `e` was stored after the deletion `c`. A page of v0.7.2 writes no id, so its entries go by their time. */
 const isAfter = (e: RecoveryEntry, c: Cleared | undefined): boolean => !c || (e.after !== undefined ? e.after === c.id : e.savedAt >= c.at);
 
@@ -696,7 +707,7 @@ export async function openIndexedDbStore(idb: IDBFactory): Promise<RecoveryStore
       let gone: readonly RecoveryEntry[] = [];
       const asked = known;
       const { after: _after, ...own } = given;
-      const entry: RecoveryEntry = asked ? { ...own, after: asked.id } : own;
+      const entry: RecoveryEntry = asked === null ? own : { ...own, after: asked?.id ?? NO_CLEAR };
       await change(async (s, t) => {
         // Another tab can have freed a place since the entries were last seen.
         const atOnce = leaving && !expected && seen.filter((e) => e.key !== entry.key && keep.includes(e.key)).length < MAX_ENTRIES;
@@ -759,9 +770,10 @@ export async function openIndexedDbStore(idb: IDBFactory): Promise<RecoveryStore
  * key already in `target` and every key moved so far kept, so no existing entry
  * is evicted; the first rejection (for example `held-full`) stops the move and
  * propagates. An entry older than the last deletion of the journal is not
- * moved. The fallback key is then removed only if every other fallback entry is
- * present in `target`, as itself or as a newer copy of the same key. Returns the
- * number of fallback entries confirmed present after that check.
+ * moved. The fallback key is then removed only if every other entry it holds by
+ * then, one that another tab wrote during the move included, is present in
+ * `target`, as itself or as a newer copy of the same key. Returns the number of
+ * fallback entries confirmed present after that check.
  */
 export async function migrateLocalFallback(
   target: RecoveryStore,
@@ -770,7 +782,8 @@ export async function migrateLocalFallback(
 ): Promise<number> {
   const have = new Map((await target.list()).map((e) => [e.key, e.savedAt] as const));
   const clearedAt = target.clearedAt?.() ?? -Infinity;
-  const entries = (await createLocalStore(storage, key).list()).filter((e) => e.savedAt >= clearedAt).reverse();
+  const inFallback = (): RecoveryEntry[] => readLocal(storage, key).filter((e) => e.savedAt >= clearedAt);
+  const entries = inFallback().reverse();
   const keep = [...have.keys()];
   for (const e of entries) {
     const present = have.get(e.key);
@@ -779,20 +792,21 @@ export async function migrateLocalFallback(
     if (!keep.includes(e.key)) keep.push(e.key);
   }
   const after = new Map((await target.list()).map((e) => [e.key, e.savedAt] as const));
-  const confirmed = entries.filter((e) => (after.get(e.key) ?? -Infinity) >= e.savedAt).length;
-  if (confirmed === entries.length && storage.getItem(key) !== null) storage.removeItem(key);
-  return confirmed;
+  const moved = (e: RecoveryEntry): boolean => (after.get(e.key) ?? -Infinity) >= e.savedAt;
+  if (entries.every(moved) && inFallback().every(moved) && storage.getItem(key) !== null) storage.removeItem(key);
+  return entries.filter(moved).length;
 }
 
 /**
  * Open the best available store: IndexedDB, else localStorage, else null.
  * Each candidate is probed with a read so a store that opens but cannot be
- * used (some private modes) falls through instead of failing later.
+ * used (some private modes) falls through instead of failing later. `refused`
+ * is told why an IndexedDB that is there could not be used.
  */
 export async function openRecoveryStore(env: {
   indexedDB?: IDBFactory | undefined;
   localStorage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | undefined;
-}): Promise<RecoveryStore | null> {
+}, refused?: (why: unknown) => void): Promise<RecoveryStore | null> {
   if (env.indexedDB) {
     try {
       const store = await openIndexedDbStore(env.indexedDB);
@@ -805,8 +819,9 @@ export async function openRecoveryStore(env: {
         }
       }
       return store;
-    } catch {
+    } catch (err) {
       // Fall through to localStorage.
+      refused?.(err);
     }
   }
   if (env.localStorage) {

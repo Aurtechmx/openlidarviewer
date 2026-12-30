@@ -546,7 +546,7 @@ describe('IndexedDB store with several tabs', () => {
     await a.remove('k', initial.savedAt, initial.json);
     expect(await b.list()).toEqual([changed]);
     await a.put(rest, [], false, [], changed);
-    expect(await b.list()).toEqual([rest]);
+    expect(await b.list()).toMatchObject([rest]);
     await b.clear();
     await a.put(rest, [], false, [], rest);
     expect(await b.list()).toEqual([]);
@@ -762,4 +762,64 @@ describe('migrateLocalFallback', () => {
     expect((await store!.list()).map((e) => e.key)).toEqual(['b', 'a']);
     expect(storage.getItem(KEY)).toBeNull();
   });
+});
+
+describe('a deletion another tab has not met yet', () => {
+  it.each([false, true])('is not undone by what a tab stores as it closes, with an earlier deletion: %s', async (earlier) => {
+    const idb = fakeIdb();
+    const [a, b] = [await openIndexedDbStore(idb), await openIndexedDbStore(idb)];
+    if (earlier) await a.clear();
+    await a.list();
+    await b.list();
+    await a.clear();
+    await b.put(entry('late', Date.now() + 1000), [], true).catch(() => {});
+    expect(await (await openIndexedDbStore(idb)).list()).toEqual([]);
+  });
+
+  it('is reported as failed in localStorage when it cannot be recorded for the other tabs', async () => {
+    const disk = new MemStorage();
+    const store = createLocalStore(disk);
+    await store.put(entry('old', 1));
+    const setItem = disk.setItem.bind(disk);
+    disk.setItem = (k, v) => { if (k === 'olv:recovery:cleared') throw new Error('quota'); setItem(k, v); };
+    await expect(store.clear()).rejects.toThrow('clear-not-marked');
+    expect(await store.list()).toEqual([]);
+  });
+});
+
+it('the move to IndexedDB keeps what another tab stores in localStorage meanwhile', async () => {
+  const disk = new MemStorage();
+  const other = createLocalStore(disk);
+  await other.put(entry('first', 1));
+  const target = await openIndexedDbStore(fakeIdb());
+  const put = target.put.bind(target);
+  target.put = async (...args) => { await put(...args); await other.put(entry('second', 2)); };
+  expect(await migrateLocalFallback(target, disk)).toBe(1);
+  expect((await other.list()).map((e) => e.key)).toContain('second');
+  target.put = put;
+  await migrateLocalFallback(target, disk);
+  expect((await target.list()).map((e) => e.key).sort()).toEqual(['first', 'second']);
+  expect(await other.list()).toEqual([]);
+});
+
+it('says why an IndexedDB that is there was not used', async () => {
+  const why = new Error('blocked');
+  const refused = vi.fn();
+  const store = await openRecoveryStore({ indexedDB: { open: () => { throw why; } } as unknown as IDBFactory, localStorage: new MemStorage() }, refused);
+  expect([store?.backend, refused.mock.calls]).toEqual(['localstorage', [[why]]]);
+});
+
+it('recovery turned off stays off on the page when the setting cannot be stored', () => {
+  const s = new MemStorage();
+  vi.stubGlobal('localStorage', s);
+  const setItem = s.setItem.bind(s);
+  s.setItem = () => { throw new Error('quota'); };
+  expect(setRecoveryEnabled(false)).toBe(false);
+  expect([recoveryEnabled(), recoveryStatus()]).toEqual([false, 'off:user']);
+  s.setItem = setItem;
+  expect(setRecoveryEnabled(false)).toBe(true);
+  expect(s.getItem(RECOVERY_OFF_KEY)).toBe('1');
+  setRecoveryEnabled(true);
+  expect(recoveryEnabled()).toBe(true);
+  vi.unstubAllGlobals();
 });

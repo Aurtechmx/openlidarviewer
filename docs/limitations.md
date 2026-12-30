@@ -826,9 +826,13 @@ LAS header's file creation date is not used. The leap-second table runs through
 2017-01-01. Above 262,144 usable times per scan, the dates and medians come from
 an even sample of them.
 
-The level of detection follows Wheaton et al. (2010) and is a lower bound,
-because registration uncertainty is not measured. Each epoch term is a hold-out
-RMSE, including the epoch's own bias, not checkpoint accuracy. The threshold is
+The level of detection follows Wheaton et al. (2010) without a term for
+registration, which is not measured. Each epoch term is a hold-out
+RMSE, including the epoch's own bias, not checkpoint accuracy. A cell height is
+the median of its returns, not the height at the cell centre. On a slope, two
+surveys that sample different parts of the cells can therefore show a gain or
+loss with no change of the ground. On a 0.15 slope sampled at every 0.25 m, a
+shift of 0.19 m between the samples gives 28 mm in every cell. The threshold is
 at least 0.1 m and labelled incomplete, or a fixed 0.1 m labelled "assumed, not
 measured" when no term is known. Only cells with measured ground in both epochs
 are differenced, so cells under dense vegetation can drop out. Grids that do not

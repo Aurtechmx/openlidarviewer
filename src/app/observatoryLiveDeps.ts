@@ -8,7 +8,7 @@ import type { ObservatoryRunnerDeps } from './observatoryRunner';
 import type { CrsOriginInput } from '../science/crsOrigin';
 import type { Viewer } from '../render/Viewer';
 import { drawnFrom } from './sceneFollow';
-import { groundMetresPermitted, mercatorGridOfContext, type SpatialContext } from '../geo/SpatialContext';
+import { groundMetresPermitted, mercatorGridOfContext, verticalMetresPerUnit, type SpatialContext } from '../geo/SpatialContext';
 
 /** The file name's last path segment: a run record never carries a directory. */
 function baseName(name: string | undefined): string | null {
@@ -36,10 +36,23 @@ export interface ObservatoryLiveCrs {
   current?(): CrsOriginInput | null;
 }
 
-/** Metres per source unit, or null when the unit is unknown or the frame's X and Y are not ground metres. */
+/**
+ * Why the heights rule out one metre factor for all three axes, or null when
+ * they do not. Voxels are cubes in source units, so a face has an area in
+ * square metres only when X, Y and Z share one unit. A height unit the source
+ * does not declare is taken as the unit of X and Y. The international and US
+ * survey foot differ by 2 parts per million and count as one unit.
+ */
+function heightUnitRefusal(ctx: SpatialContext): string | null {
+  const vertical = verticalMetresPerUnit(ctx, 'horizontal');
+  if (vertical === undefined) return 'the height unit could not be read';
+  return Math.abs(vertical / ctx.linearUnitToMetres - 1) > 1e-5 ? 'heights are in another unit than X and Y' : null;
+}
+
+/** Metres per source unit, or null when the unit is unknown, the frame's X and Y are not ground metres, or the heights are in another unit. */
 export function observatoryMetresPerUnit(crs: ObservatoryLiveCrs): number | null {
   const ctx = crs.context();
-  return groundMetresPermitted(ctx) ? ctx.linearUnitToMetres : null;
+  return groundMetresPermitted(ctx) && heightUnitRefusal(ctx) === null ? ctx.linearUnitToMetres : null;
 }
 
 /** Why a frame with a known unit gives no metres, for the run record; undefined when it gives them or its unit is unknown. */
@@ -47,7 +60,8 @@ export function observatoryMetresWithheld(crs: ObservatoryLiveCrs): string | und
   const ctx = crs.context();
   const grid = mercatorGridOfContext(ctx);
   if (grid !== null) return `${grid} grid units are not ground metres`;
-  return ctx.kind === 'geocentric' ? 'a geocentric frame has no ground plane' : undefined;
+  if (ctx.kind === 'geocentric') return 'a geocentric frame has no ground plane';
+  return groundMetresPermitted(ctx) ? heightUnitRefusal(ctx) ?? undefined : undefined;
 }
 
 export function observatoryLiveDeps(

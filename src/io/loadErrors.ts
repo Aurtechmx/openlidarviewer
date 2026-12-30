@@ -102,14 +102,22 @@ export const GRAPHICS_UNAVAILABLE_MESSAGE =
 /**
  * Wait for the viewer's graphics backend. A failed start becomes a user-facing
  * {@link LoadError}, so every open path's catch shows the same plain message
- * instead of reading the renderer's throw as a fault in the file.
+ * instead of reading the renderer's throw as a fault in the file. A backend
+ * that never answers leaves the wait when `signal` aborts, with its reason.
  */
-export async function graphicsReady(ready: Promise<unknown> | undefined): Promise<void> {
+export async function graphicsReady(ready: Promise<unknown> | undefined, signal?: AbortSignal): Promise<void> {
   if (!ready) return;
+  if (signal?.aborted) throw signal.reason;
+  let stop = (): void => {};
+  const cancelled = new Promise<never>((_, reject) => { stop = () => reject(signal!.reason); });
+  signal?.addEventListener('abort', stop);
   try {
-    await ready;
+    await Promise.race([ready, cancelled]);
   } catch (cause) {
+    if (signal?.aborted) throw signal.reason;
     throw new LoadError('gpu-limitation', GRAPHICS_UNAVAILABLE_MESSAGE, undefined, { cause, userFacing: true });
+  } finally {
+    signal?.removeEventListener('abort', stop);
   }
 }
 

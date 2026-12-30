@@ -22,10 +22,11 @@ vi.mock('../src/lazyChunks', () => ({
   loadRecovery: () => (chunks.fail ? Promise.reject(new Error('chunk')) : Promise.resolve({ clearRecoveryJournal: chunks.clearJournal })),
 }));
 
-const recovery = vi.hoisted(() => ({ on: true }));
+const recovery = vi.hoisted(() => ({ on: true, stored: true }));
 vi.mock('../src/app/recovery/recoveryStatus', () => ({
   recoveryEnabled: () => recovery.on,
-  setRecoveryEnabled: (on: boolean) => { recovery.on = on; },
+  setRecoveryEnabled: (on: boolean) => { recovery.on = on; return recovery.stored; },
+  OFF_UNSTORED: 'Not stored.',
 }));
 
 import { contributeHelpActions } from '../src/app/actions/helpActions';
@@ -104,6 +105,18 @@ describe('Help actions', () => {
     await settle();
     expect(a.notify.mock.calls.map((c) => c[0])).toEqual([
       'Session recovery is off. Work saved for recovery in this browser was deleted.',
+    ]);
+  });
+
+  it('turning recovery off says so when the browser did not store the setting', async () => {
+    recovery.on = true;
+    recovery.stored = false;
+    const a = actions();
+    a.run('help.session-recovery');
+    await settle();
+    recovery.stored = true;
+    expect(a.notify.mock.calls.map((c) => c[0])).toEqual([
+      'Session recovery is off. Work saved for recovery in this browser was deleted. Not stored.',
     ]);
   });
 

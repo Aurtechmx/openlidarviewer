@@ -46,7 +46,7 @@ import { definitionForStatedUnit } from '../convert/epsgUnitConflict';
 import { epsgFromCrsLabel } from '../export/crsIdentifier';
 import { safeEntryName } from './safeText';
 import { SOURCE_NOT_SUPPLIED_NOTE, sourceSha256Text, type ExportDigests } from '../science/exportDigestRecord';
-import { crsOriginLine, verticalDatumNamed, type CrsOriginRecord } from '../science/crsOrigin';
+import { crsOriginLine, passportVerticalDatum } from '../science/crsOrigin';
 import { writeAsciiGrid } from '../terrain/export/demAsciiGrid';
 import { buildZip, type ZipEntry } from '../convert/zipStore';
 import { sourceInterpretationLines, sourceInterpretationOf, type SourceInterpretationRecord } from '../science/sourceInterpretation';
@@ -977,14 +977,3 @@ export function buildFlowPulsePackage(
 
 /** SHA-256 of `bytes`, re-exported so a caller can verify a package entry without a second import. */
 export { sha256Hex };
-
-/**
- * The vertical datum the passport states: the one the README's CRS origin
- * line names ("vertical datum NAVD88 (EPSG:5703)"), or 'unknown' when the
- * record declares none, as the README then says "vertical datum not declared".
- */
-function passportVerticalDatum(origin: CrsOriginRecord | undefined): { verticalDatum: string; verticalDatumKnown: boolean } {
-  const datum = origin?.verticalDatum;
-  if (!datum || datum === 'unknown') return { verticalDatum: 'unknown', verticalDatumKnown: false };
-  return { verticalDatum: verticalDatumNamed(datum), verticalDatumKnown: true };
-}

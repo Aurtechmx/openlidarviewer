@@ -347,3 +347,34 @@ describe('a scan read from a file', () => {
     expect(coverageAtWorldPoint(index, 0, 0, 0)).toBe('indeterminate');
   });
 });
+
+describe('columns with returns far apart', () => {
+  const COLUMNS = 36;
+  /** A full-circle grid of 36 columns, 10 degrees each, with returns in `seen` alone. */
+  const fit = (seen: readonly number[]) => {
+    const states: CellStateValue[] = [];
+    const records: number[] = [];
+    const at: Vec3[] = [];
+    for (let row = 0; row < HEIGHT; row++) for (let column = 0; column < COLUMNS; column++) {
+      const hit = seen.includes(column);
+      states.push(hit ? CellState.VALID_RETURN : CellState.NO_RETURN);
+      records.push(hit ? at.length : NO_RECORD);
+      if (!hit) continue;
+      const a = (2 * Math.PI * column) / COLUMNS;
+      const p = POLAR_0 + POLAR_STEP * row;
+      at.push([Math.sin(p) * Math.cos(a) * RANGE, Math.sin(p) * Math.sin(a) * RANGE, Math.cos(p) * RANGE]);
+    }
+    const base = makeFixture('sparse', [0, 0, 0], new Map()).frame;
+    const frame = { ...base, width: COLUMNS, height: HEIGHT, cellState: Uint8Array.from(states), cellToRecord: Int32Array.from(records) } as OrganizedRangeFrame;
+    return buildAcquisitionCoverage({ kind: 'organized-range', frames: [frame], organization: 'organized-grid' }, { recordPosition: (r) => at[r] ?? null })!;
+  };
+
+  it('give no directions when a whole turn more or less fits as well', () => {
+    expect(fit([0, 32])).toMatchObject({ setups: [], unfittedFrames: 1 });
+  });
+
+  it.each([[[0, 1, 32]], [[0, 1, 2, 20, 21]], [[0, 5, 10]], [[3, 4, 34, 35]]])('are placed by the step of the closest columns: %j', (seen) => {
+    const [setup] = fit(seen).setups;
+    expect(setup!.azimuthStep).toBeCloseTo((2 * Math.PI) / COLUMNS, 6);
+  });
+});

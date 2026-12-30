@@ -400,7 +400,7 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
     await deps.viewerReady;
     // A graphics backend that cannot start is reported as that, before the
     // file is read, so a decode never runs into a renderer that is not there.
-    await graphicsReady(deps.getViewer().ready);
+    await graphicsReady(deps.getViewer().ready, controller.signal);
     recordScanOfViews(deps);
     hadStreamingOnEntry = deps.getViewer().hasStreamingCloud;
     // One read of the file's first 64 KiB serves every prefix consumer on

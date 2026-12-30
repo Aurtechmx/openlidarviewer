@@ -594,6 +594,10 @@ export function summarizeChange(comparison: EpochComparison, ctx: ChangeSummaryC
             : `Independent-cell model uncertainty: ±${formatVolumeNumber(u.sigmaM3)} m³ (1σ). Net volume is below the selected 1.96σ threshold, not distinguishable from noise.`,
         );
       }
+      lines.push(
+        'The band also leaves out where the returns sit in each cell. On a slope, two surveys that sample ' +
+          'different parts of the cells differ in height with no change of the ground.',
+      );
       if (!(ctx.registrationSigmaM && ctx.registrationSigmaM > 0)) {
         // The alignment's fit residuals are NOT used here: they measure the fit
         // (horizontal mismatch, spacing, roughness, real change), not vertical
@@ -601,7 +605,7 @@ export function summarizeChange(comparison: EpochComparison, ctx: ChangeSummaryC
         lines.push(
           'The vertical co-registration error is unquantified: it needs an independent ' +
             'assessment on stable reference areas, and alignment fit residuals are not a ' +
-            'substitute, so this band is a lower bound.',
+            'substitute, so this band leaves it out.',
         );
       } else {
         lines.push(

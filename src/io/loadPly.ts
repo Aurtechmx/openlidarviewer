@@ -230,6 +230,9 @@ function assertAsciiPlyRecords(buffer: ArrayBuffer): Uint8Array | undefined {
     if (!(el.count > 0)) continue;
     last = el;
     const colourMax = el.properties.map((p) => (el.name === 'vertex' ? integerColourMax(p) : 0));
+    // Colours that are all bytes are read by their bits, so a negative `char` is a value above 127, as in a binary file.
+    const byBits = el.properties.filter((p) => p.name === 'red' || p.name === 'green' || p.name === 'blue').every((p) => isByteType(p.type));
+    const colourMin = el.properties.map((p) => (byBits && (p.type === 'char' || p.type === 'int8') ? -128 : 0));
     for (let r = 1; r <= el.count; r++) {
       const tokens = nextLine();
       if (tokens === null) {
@@ -250,7 +253,7 @@ function assertAsciiPlyRecords(buffer: ArrayBuffer): Uint8Array | undefined {
           if (max > 0 && need < tokens.length) {
             const v = Number(tokens[need]);
             // PLYLoader reads the leading digits alone, so 1e2 would be 1.
-            if (!(v >= 0 && v <= max) || v !== parseInt(tokens[need], 10)) (badColour ??= new Uint8Array(el.count))[r - 1] = 1;
+            if (!(v >= colourMin[k] && v <= max) || v !== parseInt(tokens[need], 10)) (badColour ??= new Uint8Array(el.count))[r - 1] = 1;
           }
           need++;
         }

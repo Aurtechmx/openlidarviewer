@@ -165,7 +165,8 @@ function loadPtsSync(
         } else if (r === 0 && g === 0 && b === 0) {
           // No colour measurement: it takes no part in choosing the scale.
           noColour.push(xs.length - 1);
-        } else {
+        } else if (Math.min(r, g, b) >= 0 && Math.max(r, g, b) <= 255) {
+          // A colour outside 0 to 255 is none, so it takes no part in choosing the scale of the others.
           colorMax = Math.max(colorMax, rr, gg, bb);
           const whole = [tok[colorIndex], tok[colorIndex + 1], tok[colorIndex + 2]].every((t) => t === undefined || WHOLE.test(t));
           if (whole) wholeRecords++;
@@ -225,7 +226,7 @@ function loadPtsSync(
       : 'No point has a complete colour that is not 0,0,0 (PTS reserves 0,0,0 for no colour), so the file is read without colour.');
   } else if (hasColor) {
     const normalized = colorMax <= 1 && fractionalColour;
-    if (colorMax <= 1 && !fractionalColour) {
+    if (colorMax > 0 && colorMax <= 1 && !fractionalColour) {
       colourNotes.push('Every colour value is a whole number no higher than 1, so colour was read as 0 to 255, not as 0 to 1.');
     } else if (normalized && wholeRecords > 0) {
       colourNotes.push(

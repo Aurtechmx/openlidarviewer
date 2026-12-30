@@ -26,6 +26,7 @@ import {
 } from '../src/app/results/resultSignals';
 import { classEditEndsLabRuns, wireFrameChange, type HeldRunSources } from '../src/app/classLegendRefresh';
 import { createTerrainAnalysisRunner } from '../src/app/terrainAnalysisRunner';
+import { registerFlightPathReplacer, registerImageLayerReplacer } from '../src/lazyChunks';
 import { acquireFlowOverlay, disposePersistentFlowOverlay } from '../src/ui/fieldSimulation/flowPulseLab';
 import { acquireTerrainAccessOverlay, disposePersistentTerrainAccessOverlay } from '../src/ui/fieldSimulation/terrainAccessLab';
 import { buildFlowAccumulationBuffers, flowOverlayFrame } from '../src/render/flowOverlayGeometry';
@@ -188,6 +189,27 @@ describe('a coordinate system change', () => {
     expect(cleared).toBe(0);
     expect(listed()).toEqual([]);
     expect(host.objects).toHaveLength(0);
+  });
+
+  it('places the image layers and the flight path again on a scan with only producer classes', () => {
+    const r = runner();
+    const svc = crsService([1, 1, 2]);
+    const placed: string[] = [];
+    registerImageLayerReplacer(() => placed.push('image'));
+    registerFlightPathReplacer(() => placed.push('path'));
+    try {
+      wireFrameChange({
+        crsService: svc, onResolved: () => {}, cancelFullCloudGrade: () => {},
+        invalidate: () => [], clearTerrainCache: () => {}, noteStale: () => {}, endLabRuns: () => r.endLabRuns(),
+      });
+      svc.fire();
+      expect(placed).toEqual([]);
+      svc.fire();
+      expect(placed).toEqual(['image', 'path']);
+    } finally {
+      registerImageLayerReplacer(null);
+      registerFlightPathReplacer(null);
+    }
   });
 
   it('ends them while another scan is active too, since the held result cannot be current again', () => {

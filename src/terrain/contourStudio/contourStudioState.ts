@@ -101,7 +101,7 @@ export interface ContourDeliverableSettings {
   readonly geojson: boolean;
   readonly dxf: boolean;
   readonly completePackage: boolean;
-  /** Whether exploratory (watermarked) output may be produced for this purpose. */
+  /** Whether exploratory output suits this purpose. Advice shown in the summary: exports are written either way, with their exploratory label. */
   readonly allowExploratory: boolean;
 }
 

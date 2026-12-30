@@ -386,10 +386,25 @@ describe('Observatory', () => {
     expect(none.source).not.toHaveProperty('metresWithheld');
   });
 
+  it('heights in another unit than X and Y give no area, and the reason is stated', async () => {
+    const at = (verticalUnitToMetres: number, linearUnitToMetres = 1) => crsOf(32632, 'WGS 84 / UTM zone 32N', { linearUnitToMetres, verticalUnitToMetres });
+    const mixed = await run(at(FOOT_HEIGHT));
+    const why = 'heights are in another unit than X and Y';
+    expect(mixed.panel).toContain(`Frontier area: unresolved (${why})`);
+    expect(mixed.zip).toContain(`voxels, area withheld (${why})`);
+    expect(mixed.source).toMatchObject({ metresPerUnit: null, metresWithheld: why });
+    expect((await run(at(Number.NaN))).source).toMatchObject({ metresPerUnit: null, metresWithheld: 'the height unit could not be read' });
+    // One unit on all three axes, declared or in feet: the area stays.
+    expect((await run(at(1))).source).toMatchObject({ metresPerUnit: 1 });
+    expect((await run(at(1200 / 3937, FOOT_HEIGHT))).source).toMatchObject({ metresPerUnit: FOOT_HEIGHT });
+  });
+
   it('the field names the unit the edge is applied in', async () => {
     const { voxelEdgeUnit, resolveVoxelEdgeInput } = await import('../src/ui/observatory/observatoryPanel');
     expect(voxelEdgeUnit(1)).toBe('m');
     expect(voxelEdgeUnit(null)).toBe('source units');
+    // A scan in feet: 0.5 in the field is half a foot.
+    expect(voxelEdgeUnit(0.3048)).toBe('source units');
     expect(resolveVoxelEdgeInput('0', 'source units').error).toBe('Enter a voxel edge from 0.05 to 10 source units. Using the default, 0.1 source units.'
       .replace('0.1', (await import('../src/app/observatoryRunner')).DEFAULT_VOXEL_EDGE.toString()));
   });

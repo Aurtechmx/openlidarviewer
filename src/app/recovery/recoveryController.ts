@@ -82,7 +82,7 @@ import {
   type RecoveryStore,
 } from './recoveryJournal';
 import { onSourceDigestSettled } from '../../io/sourceFiles';
-import { recoveryEnabled, setRecoveryEnabled, setRecoveryStatus } from './recoveryStatus';
+import { OFF_UNSTORED, recoveryEnabled, setRecoveryEnabled, setRecoveryStatus } from './recoveryStatus';
 import { appTransientLane } from '../../ui/transientLane';
 import { seatClear, watchSeat } from '../../ui/hudSeat';
 
@@ -632,7 +632,10 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
 
   const turnOff = (): void => {
     setRecoveryEnabled(false);
-    void wipe()?.catch(notCleared);
+    void (wipe() ?? Promise.resolve()).then(() => {
+      // The deletion can have made room for a setting a full store refused.
+      if (!setRecoveryEnabled(false)) showNotice(`Recovery is off on this page. ${OFF_UNSTORED}`, [['Close', hideNotice, 'Close this notice.']]);
+    }, notCleared);
     disable('user');
   };
 
@@ -1070,11 +1073,24 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     }, snapshotFailed);
   };
 
+  /** Whether another tab deleted all saved work since `e` was offered. It is then not restored, and a notice says why. */
+  const deletedSince = async (e: RecoveryEntry): Promise<boolean> => {
+    if (!store?.checkCleared) return false;
+    await store.checkCleared().catch(() => {});
+    if (pending === e) return false;
+    if (!pending && !off) showNotice('This work was not restored: it was deleted in another tab.', [['Close', hideNotice, 'Close this notice.']]);
+    return true;
+  };
+
   const restoreEntry = async (e: RecoveryEntry): Promise<void> => {
     hideNotice();
     // The entry stays pending, so no write can delete it, until the import
     // reports that it applied the saved work.
     restoring = true;
+    if (await deletedSince(e)) {
+      restoring = false;
+      return;
+    }
     const applied = await deps.restore(e.json).catch(() => false);
     restoring = false;
     if (pending !== e) return;
@@ -1098,6 +1114,10 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
     if (!held) return;
     hideNotice();
     restoring = true;
+    if (await deletedSince(e)) {
+      restoring = false;
+      return;
+    }
     const out = await held.restore(e.json).catch(() => null);
     const page = out?.placed ? await snapshot() : null;
     const scans = out?.placed ? await openScans(page === null ? openSummary : summaryOf(page)) : [];
@@ -1255,7 +1275,9 @@ export function startRecovery(deps: RecoveryDeps): RecoveryHandle {
 
 /**
  * Delete every journal entry, whatever store holds them. Used by Clear recovery data and when the user turns recovery off.
- * Every clear is attempted; rejects if any of them failed.
+ * Every clear is attempted; rejects if any of them failed. A database that is there but does
+ * not open may hold work, so it counts as failed. Firefox before 115 answers InvalidStateError
+ * in a private window, where there is none.
  */
 export async function clearRecoveryJournal(): Promise<void> {
   let failed = false;
@@ -1264,7 +1286,8 @@ export async function clearRecoveryJournal(): Promise<void> {
   const stores = browserStores();
   if (!removeLocalFallback(stores.localStorage)) failed = true;
   if (failed || !activeInDatabase()) {
-    const store = await openRecoveryStore(stores).catch(() => null);
+    const refused = (why: unknown): void => { if ((why as { name?: unknown } | null)?.name !== 'InvalidStateError') failed = true; };
+    const store = await openRecoveryStore(stores, refused).catch(() => null);
     await store?.clear().then(tellTabs, () => { failed = true; });
   }
   if (failed) throw new Error('recovery-clear-failed');

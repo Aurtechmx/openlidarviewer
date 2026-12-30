@@ -60,7 +60,6 @@ describe('the reference plane cannot reach a data path', () => {
     const SCENE_READ = /\.children\b|\.raycast\s*\(|\btraverse\b|\bintersectObjects?\s*\(|\bgetObjectBy\w*\s*\(|\bgetObjectsByProperty\s*\(/;
     const REVIEWED: Record<string, string> = {
       'src/render/perf/governorWiring.ts': 'scene walker: reduces instanced point meshes only (checked below)',
-      'src/science/methodRegistry.ts': 'the word "traverse" in a method description string',
       'src/i18n/deliverables/drainageSheet.ts': 'the French word "traverse" in drainage sheet strings',
       'src/simulation/flowPulse/watershed/watershedStrings.ts': 'the French word "traverse" in watershed page strings',
       'src/render/measure/MeasureOverlay.ts': 'DOM: SVG element children',

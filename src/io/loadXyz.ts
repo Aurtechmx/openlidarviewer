@@ -1551,8 +1551,10 @@ function loadXyzSync(
       const b = num(tok[c.b]);
       if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
         rgb.push(r, g, b);
-        colorMax = Math.max(colorMax, r, g, b);
-        if (!fractionalColour && (!(Number.isInteger(r) && Number.isInteger(g) && Number.isInteger(b))
+        // A colour outside 0 to 255 is none, so it takes no part in choosing the scale of the others.
+        const inScale = Math.min(r, g, b) >= 0 && Math.max(r, g, b) <= 255;
+        if (inScale) colorMax = Math.max(colorMax, r, g, b);
+        if (inScale && !fractionalColour && (!(Number.isInteger(r) && Number.isInteger(g) && Number.isInteger(b))
           || tok[c.r]!.includes('.') || tok[c.g]!.includes('.') || tok[c.b]!.includes('.'))) fractionalColour = true;
       } else {
         rgb.push(0, 0, 0);
@@ -1665,10 +1667,10 @@ function loadXyzSync(
   const cols = columns as ColumnMap | null;
   let colors: Uint8Array | undefined;
   if (cols && cols.r >= 0) {
-    // 0–1 colour when every channel is ≤ 1 and the file says so, or some value
-    // has a fraction or a decimal point; otherwise 0–255. Whole values of only
-    // 0 and 1 are bytes, as every OLV export writes them.
-    const normalized = !byteColour && colorMax <= 1 && (unitColour || fractionalColour);
+    // 0–1 colour when two of these hold: the file says so, every channel is
+    // ≤ 1, some value has a fraction or a decimal point. Otherwise 0–255. Whole
+    // values of only 0 and 1 are bytes, as every OLV export writes them.
+    const normalized = !byteColour && (colorMax <= 1 ? unitColour || fractionalColour : unitColour && fractionalColour);
     colors = new Uint8Array(count * 3);
     for (let i = 0; i < count * 3; i++) {
       const v = Math.round(normalized ? rgb[i] * 255 : rgb[i]);
