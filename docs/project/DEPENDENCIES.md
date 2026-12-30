@@ -91,7 +91,7 @@ tooling and none reaches the deploy archive.
 | zod (under mutation-server-protocol) | 4.6.7 | memory exhaustion validating oversized constrained collections |
 | qs | 6.17.1 | `qs.stringify` denial of service; array-limit bypass and `isBuffer` denial of service |
 | brace-expansion (under minimatch 3) | 1.1.21 | CVE-2026-13149, exponential-time expansion; GHSA-mh99-v99m-4gvg, unbounded expansion |
-| minimatch (under @stryker-mutator/core) | 11.0.10 | GHSA-g3hv-75wg-m249 and GHSA-3924-r96c-gp9w, denial of service through glob pattern amplification; Stryker 10.2.0 asks for `~10.2.4` |
+| minimatch (under @stryker-mutator/core) | 11.0.31 | GHSA-g3hv-75wg-m249, GHSA-3924-r96c-gp9w and GHSA-p9q2-3w37-w9wr, denial of service through glob patterns; Stryker 10.2.0 asks for `~10.2.4` |
 | laz-perf (under @loaders.gl/las) | 0.0.7 | holds the LAS loader on the same `laz-perf` as the app, so one copy is installed |
 | rolldown | 1.5.1 | the bundler Vite builds with; Vite 8.4.4 needs `~1.5.0`, and the pin stays exact so a rolldown patch cannot change the entry chunk size without a reviewed lockfile change |
 | texture-compressor | local stub | no package in the current tree depends on it, so the override has no effect |
