@@ -108,6 +108,7 @@ A profile's headline gives the 3D length, the height change and the grade betwee
 In the Profile Workbench:
 
 1. Click a return to see its figures, or double-click it to centre the 3D view on it.
+   With a return selected, point at another one to read the distance between them: its length in the section, its length in 3D, and the parts along the line, across it and in height. The figures come from the returns themselves, so the height scale of the plot does not change them, and they follow the Measurements panel's unit system. No distance is given when a unit is unknown. You need a mouse or a pen that can hover.
 2. With the plot focused, Left and Right step through the returns by station, Shift jumps ten, Enter centres the 3D view on the selected return, and Esc clears the selection. Esc elsewhere in the panel collapses it, and Esc again closes it. In the name field, Esc cancels a rename.
 3. If the line or the corridor changes, the workbench says the section is out of date. Press Re-read section before you export its PNG or returns.
 4. Export returns saves every return the corridor accepted as a CSV and a JSON receipt in one ZIP. On a streamed scan it gives the points that were loaded when the section was read. For a corridor read from the file, the receipt also states the file's head fingerprint, and its ETag when the server sent a strong one.
