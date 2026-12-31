@@ -24,6 +24,7 @@
  *     hit-test, one readout and one presentation.
  */
 
+import { profileRulerText } from '../src/render/measure/profileRuler';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -1003,6 +1004,7 @@ function endToEnd(
     },
     scene: watched,
     unitToMetres: 1,
+    ruler: { horizontalToMetres: 1, verticalToMetres: 1 },
     devicePixelRatio: 1,
     ...(options.unitSystem ? { unitSystem: options.unitSystem } : {}),
   })!;
@@ -1065,6 +1067,26 @@ describe('the plot, end to end', () => {
     expect(rig.readouts.at(-1)).toContain(`Station ${formatStation(chainage, 'imperial')}`);
     rig.canvas.fire('click', { offsetX: p.x, offsetY: p.y });
     expect(rig.detail.at(-1)!.some((r) => r.label === 'Station' && r.value === formatStation(chainage, 'imperial'))).toBe(true);
+  });
+
+  it('gives the distance from the selected return to the one under the pointer', () => {
+    const rig = endToEnd();
+    const hover = (i: number): string | null => {
+      const p = rig.pixelOf(i);
+      rig.canvas.fire('pointermove', { offsetX: p.x, offsetY: p.y });
+      rig.frames.shift()!();
+      return rig.readouts.at(-1)!;
+    };
+    expect(hover(3)).not.toContain('From selected');
+    const first = rig.pixelOf(0);
+    rig.canvas.fire('click', { offsetX: first.x, offsetY: first.y });
+    expect(rig.readouts.at(-1)).not.toContain('From selected');
+    const points = fixtureSection().points;
+    const expected = profileRulerText(points, 0, 3, { horizontalToMetres: 1, verticalToMetres: 1 });
+    expect(expected).toContain('in 3D');
+    expect(hover(3)).toContain(`${expected} · Station`);
+    rig.link.controller.clearSelection();
+    expect(hover(3)).not.toContain('From selected');
   });
 
   it('names the class source on the card once the section has settled it', () => {

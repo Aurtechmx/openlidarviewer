@@ -76,6 +76,16 @@ function isPcdSpace(c: number): boolean {
   return c === 32 || (c >= 9 && c <= 13);
 }
 
+/** Additional scalar columns read in the same pass, without converting 64-bit
+ * identifiers through Number or inflating a compressed payload a second time. */
+export interface PcdRawColumn {
+  readonly index: number;
+  readonly bytes: Uint8Array;
+  readonly width: number;
+  readonly rows: number;
+  ascii(row: number, token: string): void;
+}
+
 /**
  * The first value of each field in `fieldIndices`, one Float64Array per field
  * with one entry per record, or `null` when the body cannot be read that way.
@@ -89,13 +99,14 @@ export function readPcdColumns(
   layout: PcdBodyLayout,
   fieldIndices: readonly number[],
   unsafe?: number[],
+  raw: readonly PcdRawColumn[] = [],
 ): Float64Array[] | null {
   const { fields, counts } = layout;
   if (counts.length !== fields.length) return null;
   if (fieldIndices.some((fi) => !(fi >= 0 && fi < fields.length))) return null;
   let out: Float64Array[] | null = null;
-  if (layout.data === 'ascii') out = readAscii(buffer, layout, fieldIndices);
-  else if (layout.data === 'binary' || layout.data === 'binary_compressed') out = readBinary(buffer, layout, fieldIndices);
+  if (layout.data === 'ascii') out = readAscii(buffer, layout, fieldIndices, raw);
+  else if (layout.data === 'binary' || layout.data === 'binary_compressed') out = readBinary(buffer, layout, fieldIndices, raw);
   if (out === null) return null;
   if (unsafe) countUnsafe(layout, fieldIndices, out, unsafe);
   return out;
@@ -141,16 +152,16 @@ const PCD_INFINITY = /^[+-]?Infinity$/;
  * number. `6ft` and `6,125` are NaN rather than 6, so the point or value is
  * treated as missing. `Infinity` spellings read as before; `nan` is NaN.
  */
-function pcdAsciiNumber(token: string): number {
+export function pcdAsciiNumber(token: string): number {
   if (PCD_DECIMAL.test(token)) return Number(token);
   if (PCD_INFINITY.test(token)) return parseFloat(token);
   return NaN;
 }
 
-function readAscii(buffer: ArrayBuffer, layout: PcdBodyLayout, fieldIndices: readonly number[]): Float64Array[] | null {
+function readAscii(buffer: ArrayBuffer, layout: PcdBodyLayout, fieldIndices: readonly number[], raw: readonly PcdRawColumn[]): Float64Array[] | null {
   const { counts } = layout;
   // Token column of a field = the COUNT widths of the fields before it.
-  const columns = fieldIndices.map((fi) => {
+  const columns = [...fieldIndices, ...raw.map((c) => c.index)].map((fi) => {
     let col = 0;
     for (let i = 0; i < fi; i++) col += counts[i];
     return col;
@@ -168,6 +179,7 @@ function readAscii(buffer: ArrayBuffer, layout: PcdBodyLayout, fieldIndices: rea
     if (end > start) rows++;
     start = end + 1;
   }
+  if (raw.some((c) => c.rows !== rows)) return null;
   const out = fieldIndices.map(() => new Float64Array(rows).fill(NaN));
   const maxCol = Math.max(...columns);
   let row = 0;
@@ -184,7 +196,10 @@ function readAscii(buffer: ArrayBuffer, layout: PcdBodyLayout, fieldIndices: rea
         while (pos < end && !isPcdSpace(body.charCodeAt(pos))) pos++;
         for (let k = 0; k < columns.length; k++) {
           // Full doubles; a token that is not wholly a number is NaN.
-          if (columns[k] === col) out[k][row] = pcdAsciiNumber(body.slice(t0, pos));
+          if (columns[k] !== col) continue;
+          const token = body.slice(t0, pos);
+          if (k < out.length) out[k][row] = pcdAsciiNumber(token);
+          else raw[k - out.length].ascii(row, token);
         }
         col++;
       }
@@ -195,7 +210,7 @@ function readAscii(buffer: ArrayBuffer, layout: PcdBodyLayout, fieldIndices: rea
   return out;
 }
 
-function readBinary(buffer: ArrayBuffer, layout: PcdBodyLayout, fieldIndices: readonly number[]): Float64Array[] | null {
+function readBinary(buffer: ArrayBuffer, layout: PcdBodyLayout, fieldIndices: readonly number[], raw: readonly PcdRawColumn[]): Float64Array[] | null {
   const { fields, sizes, types, counts } = layout;
   if (sizes.length !== fields.length || types.length !== fields.length) return null;
   const readers = fieldIndices.map((fi) => pcdScalarReader(types[fi], sizes[fi]));
@@ -210,11 +225,20 @@ function readBinary(buffer: ArrayBuffer, layout: PcdBodyLayout, fieldIndices: re
   }
   const points = layout.points;
   if (!(points > 0) || !Number.isSafeInteger(points)) return null;
+  if (raw.some((c) => c.rows !== points || sizes[c.index] !== c.width || counts[c.index] !== 1)) return null;
   const out = fieldIndices.map(() => new Float64Array(points));
 
   if (layout.data === 'binary') {
     if (layout.bodyOffset + points * rowSize > buffer.byteLength) return null;
     const view = new DataView(buffer);
+    const src = new Uint8Array(buffer);
+    for (const field of raw) {
+      const off = layout.bodyOffset + byteOffsets[field.index];
+      for (let i = 0; i < points; i++) {
+        const at = off + i * rowSize;
+        for (let b = 0; b < field.width; b++) field.bytes[i * field.width + b] = src[at + b];
+      }
+    }
     for (let k = 0; k < fieldIndices.length; k++) {
       const r = rs[k];
       const col = out[k];
@@ -235,6 +259,10 @@ function readBinary(buffer: ArrayBuffer, layout: PcdBodyLayout, fieldIndices: re
   const payload = decompressLzf(new Uint8Array(buffer, layout.bodyOffset + 8, compressedSize), decompressedSize);
   if (payload === null) return null;
   const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+  for (const field of raw) {
+    const base = points * byteOffsets[field.index];
+    field.bytes.set(payload.subarray(base, base + points * field.width));
+  }
   for (let k = 0; k < fieldIndices.length; k++) {
     const fi = fieldIndices[k];
     const r = rs[k];

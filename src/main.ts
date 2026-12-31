@@ -1906,7 +1906,7 @@ let objectContent:
 function newObjectPanel(
   Ctor: Awaited<ReturnType<typeof loadObjectPanel>>['ObjectPanel'],
 ): ObjectPanel {
-  return new Ctor({
+  return new Ctor({ levels: (space) => levelClip.choiceFor(space), onPickLevel: (i) => levelClip.pick(i, routeCoordinator.spaceExport()?.verticalUnitToMetres),
     onRunTerrainAnyway: () => {
     // "Run terrain contours anyway" is the explicit, equivalent twin of the
     // "Treat as: Terrain" override — route both through the same path so the
@@ -1944,7 +1944,7 @@ function newObjectPanel(
     const bytes = await buildSpaceReportPdf({
       space: ctx.space,
       object: ctx.object,
-      name: ctx.basename, combinedWith: ctx.combinedWith,
+      name: levelClip.nameFor(ctx.basename), combinedWith: ctx.combinedWith,
       softwareVersion: __APP_VERSION__,
       metricVersion: TERRAIN_METRIC_VERSION,
       generatedAt: new Date(),
@@ -1954,7 +1954,7 @@ function newObjectPanel(
       // system, exactly like the standalone SVG sheet below; the language is the one chosen beside the button.
       unitSystem: viewer.measure.unitSystem, locale: exportLocale(),
     }, { style: sheetStyle() });
-    if (!spaceCtxCurrent(ctx)) throw new Error(SPACE_CONTEXT_MOVED); downloadFileBytes(`${ctx.basename}-space-report.pdf`, bytes, 'application/pdf'); // the build is an await too: a CRS change during it re-measured the panel
+    if (!spaceCtxCurrent(ctx)) throw new Error(SPACE_CONTEXT_MOVED); downloadFileBytes(`${levelClip.nameFor(ctx.basename)}-space-report.pdf`, bytes, 'application/pdf'); // the build is an await too: a CRS change during it re-measured the panel
   },
   // Build + download the interior-only floor plan as a standalone SVG sheet.
   // v0.4.5: real wall-extraction pipeline (wall-band slice → density mask →
@@ -1976,8 +1976,8 @@ function newObjectPanel(
       // (defaults mirror FLOORPLAN_OPTIONS); spread last so they win.
       ...objectPanel.floorPlanOptions(),
     });
-    const svg = floorPlanSvg(plan, { title: ctx.basename, unitSystem: viewer.measure.unitSystem, linearUnit: ctx.space?.linearUnit, style: sheetStyle(), locale: exportLocale() });
-    downloadFileBytes(`${ctx.basename}-floorplan.svg`, new TextEncoder().encode(svg), 'image/svg+xml');
+    const svg = floorPlanSvg(plan, { title: levelClip.nameFor(ctx.basename), unitSystem: viewer.measure.unitSystem, linearUnit: ctx.space?.linearUnit, style: sheetStyle(), locale: exportLocale() });
+    downloadFileBytes(`${levelClip.nameFor(ctx.basename)}-floorplan.svg`, new TextEncoder().encode(svg), 'image/svg+xml');
     // Surface a one-glance confidence read in the panel. Computed here, inside
     // the already-loaded lazy floor-plan chunk, so the panel needs only the
     // plain struct (no heavy floor-plan code in its bundle).
@@ -2309,7 +2309,7 @@ exportPanel.setCrsKnown(crsIsKnown(crsService.current()), declaredLocalFrameName
 // Clip box: an axis-aligned box the viewer renders through (a GPU per-point keep test in the
 // size graph) and draws in the scene, with an exact CPU kept-count; the panel, the Box → clip flow
 // and their viewer wiring are built in clipMount.ts over the pure `clipBox` core.
-const { clipPanel, clipFlow } = mountClip({ overlay: stage.overlay, viewer: () => viewer, ready: () => viewerReady, toast: showLassoToast, workflow: workflowController, sceneOrigin: () => sessionIoDeps.exportOrigin(), handleHost: stage.overlay,
+const { clipPanel, clipFlow, levelClip } = mountClip({ overlay: stage.overlay, viewer: () => viewer, ready: () => viewerReady, toast: showLassoToast, workflow: workflowController, sceneOrigin: () => sessionIoDeps.exportOrigin(), handleHost: stage.overlay,
   placeScene: (set, ids) => layerService.placeScene(set, ids), activeId: () => scans.activeId, onActiveChange: (fn) => scans.onActiveChange(fn), activeLayerId: () => (scans.activeId ? runtime.layerIdentity.stableIdFor(scans.activeId) : null), revealScene: () => workspaceShell?.revealScene(),
   openPage: (p, o) => workspaceShell?.openToolPage(p, o), measurePanel: () => measureMount.panel, deleteMeasurement: (id) => measureMount.deleteMeasurement(id), crs: crsService, emptyView: { classes: { isFiltered: () => classLegendPanel.getVisibility().isFiltered(), showAll: () => classLegendPanel.applyFilter([]) }, ranges: { elevation: () => activeElevFilter !== null, intensity: () => activeIntenFilter !== null, clear: () => { inspector.restoreElevationFilter(null); inspector.restoreIntensityFilter(null); } }, scans: { showAll: () => { for (const id of viewer.clouds()) layerService.setVisible(id, true); } } } });
 clipPanel.subscribe(() => { analysePanel?.setClipScopeNote(terrainRunner.clipNote()); inspectorCards.refreshTerrainFreshness(); }); // every clip change, restore and scan close: the Terrain page says what a run reads and marks a result from another clip stale

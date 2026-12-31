@@ -28,6 +28,7 @@
 import { ClipPanel, type ClipKeptCount } from '../ui/ClipPanel';
 import { createClipFlowFromShell, type ClipFlow, type ClipFlowShell } from './clipFlow';
 import { canFocusClip, focusClip } from './clipFocus';
+import { createLevelClip, type LevelClip } from './levelClip';
 import { sumClipCounts } from '../render/clip/clipBox';
 import { fitMergedBounds } from '../render/clip/fitBoundsInProject';
 import { toggleTool } from './toggleTool';
@@ -58,6 +59,8 @@ export interface ClipMountDeps extends Omit<ClipFlowShell, 'clipPanel' | 'viewer
 export interface ClipMount {
   readonly clipPanel: ClipPanel;
   readonly clipFlow: ClipFlow;
+  /** The Space panel's level buttons. */
+  readonly levelClip: LevelClip;
 }
 
 /** What the clip's count and frame line depend on, as a key that is cheap to read every frame. */
@@ -184,6 +187,11 @@ export function mountClip(d: ClipMountDeps): ClipMount {
   });
   // A clip that a session sets is counted again too when the data under it changes.
   clipPanel.subscribe(() => { const v = live(); if (v) watch(v); });
+  const levelClip = createLevelClip({
+    clip: clipPanel,
+    bounds: () => fitMergedBounds(live()?.mergedVisibleBounds(true) ?? null),
+    scanKey: () => `${d.activeId() ?? ''}#${live()?.streamingCloud?.id ?? ''}@${d.crs.crsRevision()}`,
+  });
   let flow: ClipFlow | null = null;
   const clipFlow = createClipFlowFromShell({
     ...d,
@@ -201,5 +209,5 @@ export function mountClip(d: ClipMountDeps): ClipMount {
   });
   flow = clipFlow;
   clipFlow.lane.append(emptyView.notice.element);
-  return { clipPanel, clipFlow };
+  return { clipPanel, clipFlow, levelClip };
 }

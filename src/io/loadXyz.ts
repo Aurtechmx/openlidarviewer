@@ -109,6 +109,7 @@
  * bounded memory footprint.
  */
 
+import { scannerTextLayout } from './scannerLayouts';
 import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, PointCloud, type CloudMetadata } from '../model/PointCloud';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
 import { readTextLines } from './textChunkReader';
@@ -905,6 +906,8 @@ function loadXyzSync(
   let tabData = false;
   // Decided by a header or `# columns:` comment, else by the first data line.
   let columns: ColumnMap | null = null;
+  const layout = scannerTextLayout(name);
+  let layoutWidth = 0;
   // A file read by position with four or more columns: whether its first
   // column is a whole number that starts at 0 or 1 and counts up by 1 on
   // every row read so far.
@@ -1500,6 +1503,20 @@ function loadXyzSync(
           const count = countOf(n) === fields ? '' : ` and has ${countOf(n)} names where the first record has ${fields} fields`;
           headerWarnings.push(`The header (${shown(n)}) names no x, y or z column${count}. ${READ_BY_POSITION}${splitHint(countOf(n))}`);
         }
+      }
+    }
+    // A headerless .xyzi or .xyzrgb-family file declares its own order.
+    // X values that run 0, 1, 2 stay X and are not read as point numbers.
+    if (layout && !columns && !seenData) {
+      columns = rankedColumns(layout);
+      layoutWidth = layout.length;
+    }
+    if (layoutWidth) {
+      const fields = sep !== null && tok[tok.length - 1] === '' ? tok.length - 1 : tok.length;
+      if (fields !== layoutWidth) {
+        throw new LoadError('malformed-file',
+          `Line ${n} has ${fields} fields. This file extension expects ${layoutWidth} (${layout!.join(', ')}). Add a header that names the columns if their order differs.`,
+          undefined, { userFacing: true });
       }
     }
     const filled = width && tok.length > width.filled ? filledCount(tok) : 0;

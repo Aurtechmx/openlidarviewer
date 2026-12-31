@@ -4,6 +4,8 @@
  * Magic bytes are checked first (authoritative), file extension second.
  */
 
+import { recordingHeader, SCANNER_TEXT_LAYOUTS } from './scannerLayouts';
+
 /** Every format the sniffer can report, including the catch-all `unknown`. */
 export type DetectedFormat =
   | 'ply'
@@ -57,7 +59,7 @@ export const SOURCE_FORMATS_EXHAUSTIVE: _EveryFormatListed = true;
  * be counted as such; a unit test asserts each one actually sniffs to
  * `xyz`, so this list and the extension switch below cannot drift apart.
  */
-export const XYZ_ALIAS_EXTENSIONS = ['csv', 'asc', 'txt'] as const;
+export const XYZ_ALIAS_EXTENSIONS = ['csv', 'asc', 'txt', ...Object.keys(SCANNER_TEXT_LAYOUTS)] as const;
 
 /**
  * Whether a format's native coordinate frame is Z-up. Survey and scanner
@@ -193,6 +195,9 @@ export function sniffFormat(buffer: ArrayBuffer, filename: string): DetectedForm
   // as the binary format it is.
   if (magic.startsWith('pnts')) return 'pnts';
 
+  // The unknown-format path reports how to obtain a registered cloud.
+  if (recordingHeader(new Uint8Array(buffer))) return 'unknown';
+
   // PCD has no fixed magic byte, but its header is ASCII and always carries a
   // `VERSION` line and a `FIELDS` line — together a near-certain PCD signal.
   // (Binary and binary_compressed PCD still have this ASCII header prefix.)
@@ -202,7 +207,9 @@ export function sniffFormat(buffer: ArrayBuffer, filename: string): DetectedForm
   }
 
   // 2. Fall back to the file extension.
-  switch (extensionOf(filename)) {
+  const ext = extensionOf(filename);
+  if (XYZ_ALIAS_EXTENSIONS.includes(ext)) return 'xyz';
+  switch (ext) {
     case 'obj':
       return 'obj';
     case 'ply':
@@ -216,13 +223,6 @@ export function sniffFormat(buffer: ArrayBuffer, filename: string): DetectedForm
     case 'gltf':
       return 'gltf';
     case 'xyz':
-    case 'csv':
-    // `.asc` and `.txt` are plain ASCII point lists (x y z [+ extra columns]),
-    // the same shape `loadXyz` reads — it skips comment/header lines and takes
-    // the first three columns as coordinates. Routing them here lets the
-    // converter accept ASC/TXT inputs alongside XYZ/CSV.
-    case 'asc':
-    case 'txt':
       return 'xyz';
     case 'e57':
       return 'e57';

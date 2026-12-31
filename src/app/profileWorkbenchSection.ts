@@ -97,6 +97,7 @@ import {
   profileMarkerSize,
   profileReturnIdentity,
 } from '../render/measure/profilePointLink';
+import { profileRulerText, type ProfileRulerScale } from '../render/measure/profileRuler';
 import { drawProfileLinkOverlay } from '../render/measure/profileLinkOverlay2d';
 import {
   composeProfileSectionImage,
@@ -120,7 +121,7 @@ import { annotationToMapXY } from '../render/measure/annotationMapProjection';
 import type { ProfileTerrainRef } from './profileSheetExtras';
 import { triggerDownload } from '../io/download';
 import { pointVerticalReference } from '../render/pointInfo';
-import { createProfileLinkController } from './profileLinkController';
+import { createProfileLinkController, type ProfileLinkView } from './profileLinkController';
 
 import { attachStationView, type ProfileStationSeries, type StationView } from './profileStationView';
 
@@ -1193,6 +1194,7 @@ export function presentWorkbenchSection(
       scene,
       on: () => scene.profile(id)?.on,
       unitToMetres: metres,
+      ruler: { horizontalToMetres: metres, verticalToMetres: vertical.toMetres, heightAssumed: vertical.assumed },
       heightUnit: verticalUnit.axis,
       // The foot the profile's station table uses, decided by the height unit.
       foot: isUsSurveyFoot(vertical.toMetres) ? 'us' : 'intl',
@@ -1382,6 +1384,8 @@ export interface SectionPointLinkOptions {
   /** Which foot imperial stations use. Absent ⇒ the international foot. */
   readonly foot?: FootKind;
   readonly devicePixelRatio: number;
+  /** The scales a distance between two returns is stated in. Absent: none is given. */
+  readonly ruler?: ProfileRulerScale;
 }
 
 /** A live linkage, and the means to take it down. */
@@ -1574,6 +1578,13 @@ export function attachSectionPointLink(
     });
   }
 
+  /** The hover line, led by its distance from the selected return when there is one. */
+  const withRuler = (hover: ProfileLinkView | null, locked: ProfileLinkView | null): string | null => {
+    if (!hover || !locked || !options.ruler) return hover?.readout ?? null;
+    const distance = profileRulerText(points, locked.identity.sectionIndex, hover.identity.sectionIndex, { ...options.ruler, depth: reference === 'depth' }, systemOf(options.unitSystem), options.foot);
+    return distance ? `${distance} · ${hover.readout}` : hover.readout;
+  };
+
   const controller = createProfileLinkController({
     query: (x, y) => {
       const live = ensureIndex();
@@ -1610,7 +1621,7 @@ export function attachSectionPointLink(
     present: (state) => {
       // The hover line, then the locked one: a pointer that has left the plot
       // leaves the selection's own line standing rather than an empty strip.
-      handle.setReadout?.(state.hover?.readout ?? state.locked?.readout ?? null);
+      handle.setReadout?.(withRuler(state.hover, state.locked) ?? state.locked?.readout ?? null);
       // With nothing selected the list returns to the section's own figures,
       // which is what the panel showed before anything was clicked.
       handle.setDetail(

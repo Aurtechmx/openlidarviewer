@@ -281,7 +281,7 @@ export interface ClipFlowShell {
   readonly toggleMeasure: () => void;
   readonly toast: (message: string) => void;
   /** The CRS service the panel's scene facts are read from. */
-  readonly crs: Pick<CrsService, 'current' | 'context'>;
+  readonly crs: Pick<CrsService, 'current' | 'context' | 'crsRevision'>;
   /** On a phone, lower the sheet so the scene takes the corner taps. */
   readonly revealScene?: () => void;
   /** Run `set` with the clip box it sets, or the camera it frames on the clip box, on their scans (`LayerService.placeScene`). */

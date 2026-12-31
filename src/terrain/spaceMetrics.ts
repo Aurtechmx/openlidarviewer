@@ -17,7 +17,8 @@
  * cloud has no watertight interior — "enclosed volume" is floor area × ceiling
  * height, an envelope, not a solid measurement.
  *
- * Pure data, deterministic, O(sampled). No ML, no RANSAC.
+ * Pure data, deterministic, O(sampled). A bounded consensus fit can
+ * refine one pair of broad, parallel interior surfaces in a known unit.
  */
 
 import { footprintRect, type Axis } from './scanShape';
@@ -27,6 +28,8 @@ import { scalePositions } from './sourceScale';
 // through the module that already owns the unit resolution.
 export { positionsInMetres } from './sourceScale';
 import { type LinearUnitScale, UNIT_FACTORS, knownUnit, unknownUnit } from '../units/units';
+import { levelRanges, type SpaceLevel } from './space/levels';
+import { indoorPlanePair, type IndoorPlanePair } from './space/indoorPlanePair';
 import { denseFootprintBbox } from './space/floorplan/wallSlice';
 
 // Exact metre→foot factor, single-sourced from the units module.
@@ -149,9 +152,13 @@ export interface SpaceMetrics {
   readonly dims: SpaceDims;
   /** Occupied-footprint area, m²: the plan cells any point covers (shown as "Footprint area"). */
   readonly floorAreaM2: number;
-  /** Floor→ceiling height, m — null when no clear ceiling (open object). */
+  /** Floor→ceiling height, m. Null without a clear ceiling, or when an interior has more than one level. */
   readonly ceilingHeightM: number | null;
-  /** Footprint area × ceiling height, m³; envelope fallback when no ceiling. */
+  /** The levels of an interior with more than one, lowest first. */
+  readonly levels?: readonly SpaceLevel[];
+  /** Present when the ceiling height comes from a fitted floor and ceiling pair. */
+  readonly indoorPlanePair?: IndoorPlanePair;
+  /** Footprint area × ceiling height, m³. Only objects may fall back to a bounding envelope. */
   readonly enclosedVolumeM3: number | null;
   readonly planes: PlaneReport;
   /** Storey / level count from well-separated floor peaks (≥ ~2.2 m apart). */
@@ -200,6 +207,7 @@ export type SpaceNote =
       /** Whether a clip box limited `scaled`. */
       readonly clipped?: boolean;
     }
+  | { readonly code: 'multiple-levels' }
   | { readonly code: 'ceiling-approximate' }
   | { readonly code: 'ceiling-missing' }
   | { readonly code: 'walls-estimate' }
@@ -355,7 +363,7 @@ const upOffsets = (a: Axis): { v: number; h1: number; h2: number } => {
 };
 
 /**
- * Count storeys from the height histogram. A storey is a strong FLOOR peak with
+ * The floors of the storeys in the height histogram, lowest first. A storey is a strong FLOOR peak with
  * a genuine room above it AND a real floor-to-floor separation to the next one.
  *
  * Robustness rules (deterministic; tuned to avoid over-counting):
@@ -370,11 +378,11 @@ const upOffsets = (a: Axis): { v: number; h1: number; h2: number } => {
  *     single tall room's ceiling (a strong high peak with empty space below it)
  *     from being mistaken for a second floor.
  */
-function countStoreys(hist: Float64Array, binW: number, minV: number, total: number): number {
+function storeyFloors(hist: Float64Array, binW: number, minV: number, total: number): number[] {
   const B = hist.length;
   let maxC = 0;
   for (let i = 0; i < B; i++) if (hist[i] > maxC) maxC = hist[i];
-  if (maxC <= 0) return 0;
+  if (maxC <= 0) return [];
   const thresh = 0.25 * maxC;
   const peaks: Array<{ level: number; count: number }> = [];
   for (let i = 0; i < B; i++) {
@@ -403,13 +411,13 @@ function countStoreys(hist: Float64Array, binW: number, minV: number, total: num
   // (point mass) between successive counted floors.
   const MIN_ROOM_MASS = 0.02 * total; // a real room above the floor
   const MIN_INTERFACE_MASS = 0.01 * total; // a slab/ceiling separating two storeys
-  let floors = 0;
+  const floors: number[] = [];
   let prevFloorLevel = -Infinity;
   for (const p of merged) {
     const roomAbove = massBetween(p.level + 0.5, p.level + 4.0);
     if (roomAbove <= MIN_ROOM_MASS) continue; // a ceiling, not a floor — skip
-    if (floors === 0) {
-      floors = 1;
+    if (floors.length === 0) {
+      floors.push(p.level);
       prevFloorLevel = p.level;
       continue;
     }
@@ -418,11 +426,11 @@ function countStoreys(hist: Float64Array, binW: number, minV: number, total: num
     const gapOk = p.level - prevFloorLevel >= STOREY_SEP_M;
     const interfaceMass = massBetween(prevFloorLevel + 0.5, p.level - 0.5);
     if (gapOk && interfaceMass > MIN_INTERFACE_MASS) {
-      floors++;
+      floors.push(p.level);
       prevFloorLevel = p.level;
     }
   }
-  return Math.max(1, floors);
+  return floors.length > 0 ? floors : [minV];
 }
 
 export function spaceMetrics(
@@ -738,9 +746,26 @@ export function spaceMetrics(
   // surface the histogram peaks are wall / clutter mass, and the live v0.4.4
   // bug showed an open-top space reporting 3 storeys. One floor ⇒ one storey,
   // never more, until a ceiling is actually captured.
-  const rawStoreys = countStoreys(hist, binW, minV, m);
+  const floors = storeyFloors(hist, binW, minV, m);
+  const rawStoreys = floors.length;
   const storyCount =
     spaceKind === 'interior' && !ceilingPresent ? Math.min(rawStoreys, 1) : rawStoreys;
+
+  // Across levels, the lowest floor and the highest ceiling belong to no one room.
+  const multipleLevels = spaceKind === 'interior' && storyCount > 1;
+  if (multipleLevels) ceilingHeightM = null;
+  const levels = multipleLevels ? levelRanges(V, floors) : [];
+
+  // The fit's thresholds are in metres, so both scales must be known, and the
+  // sample must not be the resident part of a stream. Otherwise the peaks stand.
+  const known = (k: number | undefined): boolean => Number.isFinite(k ?? 1) && (k ?? 1) > 0;
+  const canFit = spaceKind === 'interior' && storyCount === 1 && ceilingHeightM !== null
+    && params.unitKnown === true && grid === undefined && !params.heightUnitAssumed && !params.residentOnly
+    && known(params.unitToMetres) && known(params.verticalUnitToMetres);
+  const pair = canFit ? indoorPlanePair({
+    x: H1, y: H2, z: V, minX: minH1, minY: minH2, minZ: minV, width: ex1, depth: ex2,
+  }, ceilingHeightM!) : null;
+  if (pair) ceilingHeightM = pair.upAxisHeightM;
 
   // ── Enclosed volume (envelope) ──
   // GATED on a detected ceiling for interiors: "floor area × ceiling height"
@@ -792,7 +817,10 @@ export function spaceMetrics(
   }
 
   if (spaceKind === 'interior') {
-    if (ceilingPresent) {
+    if (multipleLevels) {
+      reasons.push('More than one level was detected (for example storeys, a mezzanine, stair landings or high racks), so no single ceiling height or volume is given. Put a clip box around one level, or around an area with a clear view from floor to ceiling.');
+      notes.push({ code: 'multiple-levels' });
+    } else if (ceilingPresent) {
       reasons.push('Ceilings are often sparsely captured: ceiling height and enclosed volume are approximate.');
       notes.push({ code: 'ceiling-approximate' });
     } else {
@@ -812,6 +840,8 @@ export function spaceMetrics(
 
   return {
     spaceKind, up, dims, floorAreaM2, ceilingHeightM, enclosedVolumeM3,
+    ...(levels.length > 0 ? { levels } : {}),
+    ...(pair ? { indoorPlanePair: pair } : {}),
     planes: {
       floorPresent,
       floorAreaM2: floorPresent ? floorCells * cellArea : null,

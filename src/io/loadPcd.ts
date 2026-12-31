@@ -50,10 +50,11 @@ import {
 import type { AcquisitionStationSet } from '../model/AcquisitionStations';
 import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID } from '../model/PointCloud';
 import { pcdFieldWiderThanFloat32, readPcdColumns, type PcdBodyLayout } from './pcdColumns';
+import { pcdExtraFields, pcdFieldInventory, pcdScanColumns } from './pcdScanFields';
 import { pcdLabelChannel } from './pcdLabels';
 import { pcdIntensityStore, pcdLoaderIntensity } from './pcdIntensity';
 import type { SourceIntensityFacts, SourceSpectral } from './sourceSpectral';
-import { pcdDataLine, pcdLoaderInput } from './pcdDataLine';
+import { pcdDataLine, pcdFieldSpacing, pcdLoaderInput } from './pcdDataLine';
 import { isPackedColour, pcdAlphaWarning, readPcdRgba } from './pcdRgba';
 import { truncationText, type Truncation } from './truncation';
 
@@ -443,7 +444,8 @@ export function loadPcd(buffer: ArrayBuffer, name = 'cloud.pcd'): Promise<PointC
   return new Promise((resolve) => resolve(loadPcdSync(buffer, name)));
 }
 
-function loadPcdSync(buffer: ArrayBuffer, name: string): PointCloud {
+function loadPcdSync(input: ArrayBuffer, name: string): PointCloud {
+  const buffer = pcdFieldSpacing(input);
   let points;
   // PCDLoader.parse computes a bounding sphere internally; on a file whose x/y/z
   // carry a non-finite value, three's BufferGeometry logs "computeBoundingSphere():
@@ -521,7 +523,10 @@ function loadPcdSync(buffer: ArrayBuffer, name: string): PointCloud {
     ...(rgbIndex >= 0 ? [rgbIndex] : []),
   ];
   const unsafe: number[] = [];
-  const columns = facts && wanted.length > 0 ? readPcdColumns(buffer, facts, wanted, unsafe) : null;
+  const scanColumns = facts ? pcdScanColumns(facts, count) : [];
+  const columns = facts && (wanted.length > 0 || scanColumns.length > 0)
+    ? readPcdColumns(buffer, facts, wanted, unsafe, scanColumns)
+    : null;
   // A column is used only when it reached the same record count PCDLoader did.
   const usable = columns !== null && columns.every((c) => c.length === count) ? columns : null;
   if (needsPrecise && usable === null) {
@@ -719,17 +724,36 @@ function loadPcdSync(buffer: ArrayBuffer, name: string): PointCloud {
       ? buildPcdFrame(organization, global, facts?.viewpoint, walkedRecords)
       : undefined;
 
-  const extraBytes = labelExtra?.extraBytes;
+  const extra = pcdExtraFields(usable ? scanColumns : [], labelExtra, count);
+  const extraBytes = extra.bytes;
   const clean = sanitizeAndRecenter(
     global,
     { colors, intensity, sourceIntensity, classification, normals, attributeInvalid },
     // The witness costs an Int32Array only when something was actually
     // dropped. It is the only way a linked grid survives compaction, and how
-    // the label Extra Bytes follow the surviving points.
+    // the label and scanner fields follow the surviving points.
     { witness: (frame !== undefined && walkedRecords) || extraBytes !== undefined },
   );
   const keptExtraBytes =
-    extraBytes && labelExtra ? compactExtraBytes(extraBytes, labelExtra.width, count, clean.witness) : undefined;
+    extraBytes ? compactExtraBytes(extraBytes, extra.width, count, clean.witness) : undefined;
+
+  const held = new Set(['x', 'y', 'z']);
+  if (clean.attributes.colors) held.add(colorAttr ? 'rgb' : 'rgba');
+  if (clean.attributes.intensity) held.add('intensity');
+  if (clean.attributes.classification) held.add('label');
+  if (clean.attributes.normals) for (const axis of ['normal_x', 'normal_y', 'normal_z']) held.add(axis);
+  if (keptExtraBytes) for (const field of extra.names) held.add(field);
+  const inventory = facts ? pcdFieldInventory(facts, held) : undefined;
+  if (inventory) {
+    metadata = { ...metadata, sourceFields: inventory.fields };
+    if (inventory.notKept.length) {
+      const names = inventory.notKept.slice(0, 8).map((field) => field.slice(0, 48)).join(', ');
+      const more = inventory.notKept.length > 8 ? ' and ' + (inventory.notKept.length - 8) + ' more' : '';
+      metadata = withLoadWarning(metadata,
+        'Some PCD fields could not be kept in full (' + names + more + '). Keep the original file for these values.',
+      );
+    }
+  }
 
   // An ascii body with fewer records than its header declares is a partial
   // source. Binary bodies that fall short are refused above. Like PTX, both
@@ -809,7 +833,8 @@ function loadPcdSync(buffer: ArrayBuffer, name: string): PointCloud {
 
   // What the display channels do not hold, for the exports that name it.
   const spectralFacts: SourceSpectral = {
-    ...(keptExtraBytes && labelExtra ? { extraBytes: labelExtra.width } : {}),
+    ...(keptExtraBytes ? { extraBytes: extra.width, extraBytesFields: extra.names } : {}),
+    ...(inventory?.notKept.length ? { fieldsNotKept: inventory.notKept } : {}),
     ...(translucent > 0 ? { alpha: true as const } : {}),
     ...(intensitySpectral && clean.attributes.sourceIntensity ? { intensity: intensitySpectral } : {}),
   };
@@ -823,8 +848,8 @@ function loadPcdSync(buffer: ArrayBuffer, name: string): PointCloud {
     classification: clean.attributes.classification,
     normals: clean.attributes.normals,
     attributeInvalid: clean.attributes.attributeInvalid,
-    ...(keptExtraBytes && labelExtra?.extraBytesRecord
-      ? { extraBytes: keptExtraBytes, extraBytesRecord: labelExtra.extraBytesRecord }
+    ...(keptExtraBytes && extra.record
+      ? { extraBytes: keptExtraBytes, extraBytesRecord: extra.record }
       : {}),
     organizedRange,
     acquisitionStations,

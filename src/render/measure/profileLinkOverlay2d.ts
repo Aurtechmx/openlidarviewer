@@ -130,6 +130,17 @@ export function drawProfileLinkOverlay(
     box(ctx, frame.hover, MARK_HALF_PX);
   }
 
+  // The measured line, from the selected return to the one under the pointer.
+  if (drawable(frame.hover) && drawable(frame.locked)) {
+    ctx.globalAlpha = LOCKED_STYLE.alpha;
+    ctx.strokeStyle = LOCKED_STYLE.colour;
+    ctx.lineWidth = HOVER_STYLE.widthPx;
+    ctx.beginPath();
+    ctx.moveTo(frame.locked.x, frame.locked.y);
+    ctx.lineTo(frame.hover.x, frame.hover.y);
+    ctx.stroke();
+  }
+
   // Locked last, and heavier: the card below describes THIS return, so it has
   // to stay the stronger of the two marks while the pointer moves over others.
   if (drawable(frame.locked)) {

@@ -15,7 +15,8 @@ This page lists the formats the viewer reads and writes, and the limits of each.
 | `XYZ` | Survey / generic export | Whitespace-delimited text; optional RGB |
 | `CSV` | Survey / generic export | Comma-delimited text; optional RGB, intensity (`intensity` or `intensity_normalised`) and `classification` columns |
 | `ASC` / `TXT` | Survey / generic export | Read as XYZ |
-| `PCD` | Point Cloud Library | ASCII, binary, and binary-compressed; position, RGB, intensity, normals, labels; acquisition grid preserved when the header declares one |
+| `XYZI` / `XYZRGB` / `XYZIRGB` / `XYZRGBI` | Mobile and handheld scanner export | Read as XYZ; with no header, the columns follow the order in the extension, and a row with another number of columns is refused |
+| `PCD` | Point Cloud Library | ASCII, binary, and binary-compressed; position, RGB, intensity, normals, labels, scanner fields such as ring and time; acquisition grid preserved when the header declares one |
 | `PTX` | Terrestrial laser scanners | Multi-scan text; per-scan pose applied; scanner origin recorded; acquisition grid preserved per block |
 | `PTS` | Terrestrial laser scanners | Whitespace-delimited text; optional header count; 3/4/6/7-column layouts; chunked reading |
 | `PNTS` | 3D Tiles point tile | A single tile; magic-byte detected; `RTC_CENTER` applied; Draco-compressed tiles open with the decoded (quantised) positions and state the position quantisation step |
@@ -273,6 +274,11 @@ PCD:
 
 - Refused: invalid SIZE or COUNT entries, a binary body shorter than its POINTS, header keys not at the start of a line, and coordinates that cannot be read at full precision.
 - An ascii body with fewer rows than POINTS opens as truncated, and one with more rows opens with all of them and a warning. An ascii x, y, z, intensity or label value that is not a whole number token (`6ft`, `6,125`) is excluded with a warning; colour values are read as the PCD reader gives them. Alpha in a packed `rgba` field is not kept.
+- Scanner fields (`ring`, `time`, `timestamp`, `reflectivity`, `range`, `return_type` and similar) are kept as LAS Extra Bytes, up to 128 MiB in total, and written by a LAS 1.4 export. Their unit and clock are not interpreted. Other fields, repeated names and fields with COUNT above 1 are named in a load warning and not kept.
+
+Robot recordings:
+
+- MCAP and ROS bag files (`.mcap`, `.bag`) are recognised and refused. Process the recording into a registered point cloud first.
 
 EPT, COPC and remote URLs:
 

@@ -53,7 +53,7 @@ import {
   type ConvertOptions,
 } from '../convert/types';
 
-const ACCEPT = '.las,.laz,.xyz,.asc,.txt,.csv,.pts,.ptx,.ply,.pcd,.e57';
+const ACCEPT = '.las,.laz,.xyz,.asc,.txt,.csv,.xyzi,.xyzrgb,.xyzirgb,.xyzrgbi,.pts,.ptx,.ply,.pcd,.e57';
 
 /** The LAZ opt-in's label and hint (lazWrite.ts). */
 export const BATCH_LAZ_OPT_IN = 'Write LAZ (.laz)';

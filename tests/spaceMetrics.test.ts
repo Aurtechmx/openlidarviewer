@@ -110,6 +110,32 @@ describe('spaceMetrics: storeys & units & objects', () => {
     storey(out, 3.0); // storey 2: 3.0 → 5.8
     const m = spaceMetrics(pts(out), { upAxis: 'z', spaceKind: 'interior' });
     expect(m.storyCount).toBe(2);
+    expect(m.planes.ceilingPresent).toBe(true);
+    expect(m.ceilingHeightM).toBeNull();
+    expect(m.enclosedVolumeM3).toBeNull();
+    expect(m.notes?.some((n) => n.code === 'multiple-levels')).toBe(true);
+    expect(m.notes?.some((n) => n.code === 'ceiling-missing')).toBe(false);
+  });
+
+  it('gives a tall hall its ceiling height, and withholds it when racks fill a level of their own', () => {
+    const hall: [number, number, number][] = [];
+    const slab = (y0: number, y1: number, z: number): void => {
+      for (let x = 0; x <= 100; x++) for (let y = y0; y <= y1; y++) hall.push([x / 10, y / 10, z]);
+    };
+    slab(0, 100, 0);
+    slab(0, 100, 8);
+    for (let k = 1; k < 80; k++) {
+      for (let x = 0; x <= 100; x++) {
+        const [a, z] = [x / 10, k / 10];
+        hall.push([a, 0, z], [a, 10, z], [0, a, z], [10, a, z]);
+      }
+    }
+    const settings = { upAxis: 'z', spaceKind: 'interior' } as const;
+    expect(spaceMetrics(pts(hall), settings).ceilingHeightM).toBeCloseTo(8, 0);
+    for (let row = 0; row < 3; row++) slab(10 + row * 30, 25 + row * 30, 5);
+    const racks = spaceMetrics(pts(hall), settings);
+    expect([racks.storyCount, racks.ceilingHeightM, racks.enclosedVolumeM3]).toEqual([2, null, null]);
+    expect(racks.reasons.join(' ')).toContain('high racks');
   });
 
   it('unitKnown=false discloses an unverified-unit caveat instead of a bare metre claim', () => {

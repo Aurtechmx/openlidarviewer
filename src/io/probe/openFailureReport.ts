@@ -58,6 +58,11 @@ export function buildOpenFailureFacts(
   const explanations: string[] = [];
   if (content === 'empty') {
     explanations.push('The file is empty.');
+  } else if (sig?.kind === 'recording') {
+    explanations.push(
+      `It is a ${sig.name}. Process the recording first, then export a registered point cloud as ${OPEN_FORMATS}. ` +
+        'Keep the original recording, trajectory and calibration files together.',
+    );
   } else if (sig && sig.kind === 'capture') {
     explanations.push(
       `It is a ${sig.name}: a raw recording of network packets. Raw captures are not decoded yet. ` +

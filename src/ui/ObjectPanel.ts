@@ -14,6 +14,7 @@
  * anyway if the auto-detector got it wrong.
  */
 
+import type { LevelChoice } from '../app/levelClip';
 import {
   type ObjectMetrics,
   ANGULAR_COVERAGE_LABEL,
@@ -118,6 +119,10 @@ export interface ObjectPanelCallbacks {
    * interior scans (the button is rendered interior-only).
    */
   onExportFloorPlan?: () => Promise<void>;
+  /** The levels to offer beside a space report, and the one on screen. */
+  levels?: (space: SpaceMetrics) => LevelChoice | null;
+  /** The user picked a level, or the whole interior with null. */
+  onPickLevel?: (index: number | null) => void;
 }
 
 const m1 = (v: number): string => (Number.isFinite(v) ? v.toFixed(2) : '—');
@@ -392,6 +397,29 @@ export class ObjectPanel {
    * builder behind a busy state, and a graceful error state on failure. The
    * point-cloud format converter is unaffected (it lives in the Export panel).
    */
+  /** One button per level. Picking one clips to it, and the report is measured again. */
+  private _levelRow(choice: LevelChoice, h: ObjectUnitFormat): void {
+    const row = el('div', { className: 'olv-object-levels' });
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', 'Level shown');
+    const add = (label: string, index: number | null, title: string): void => {
+      const on = choice.active === index;
+      const btn = el('button', { className: `olv-object-dl${on ? ' is-primary' : ''}`, text: label, title }) as HTMLButtonElement;
+      btn.type = 'button';
+      btn.setAttribute('aria-pressed', String(on));
+      btn.addEventListener('click', () => { if (!on) this._cb.onPickLevel?.(index); });
+      row.append(btn);
+    };
+    add('All levels', null, 'Show and measure the whole interior.');
+    const base = choice.levels[0]?.floorM ?? 0;
+    choice.levels.forEach((level, i) => {
+      add(`Level ${i + 1}`, i, i === 0
+        ? 'Clip to this level and measure it on its own.'
+        : `Clip to this level and measure it on its own. Its floor is about ${h.len(level.floorM - base)} above Level 1.`);
+    });
+    this._body.append(row);
+  }
+
   private _exportRow(withFloorPlan: boolean): void {
     const row = el('div', { className: 'olv-object-export' });
     // Rebuilt with the body on every render; the busy state is the panel's, so
@@ -631,6 +659,12 @@ export class ObjectPanel {
     // On a Mercator grid the plan is in source units and the heights are in metres.
     const onGrid = space.groundGrid !== undefined;
     const h = onGrid ? metricFormat(footForScale(space.heightUnit)) : f;
+    const fit = space.indoorPlanePair;
+    const choice = this._cb.levels?.(space);
+    const measured = (metres: number): string => {
+      const ft = footForScale(space.heightUnit ?? space.linearUnit);
+      return `${m1(metres)} m (${m1(metres * ft.perMetre)} ${ft.label})`;
+    };
     const dimsHint = f.tripleHint(d.lengthM, d.widthM, d.heightM).replace(/:\s+$/, '');
     this._body.append(
       this._row('Dimensions (L×W×H)',
@@ -638,11 +672,20 @@ export class ObjectPanel {
         dimsHint === '' ? undefined : dimsHint),
       this._row('Footprint area', f.area(space.floorAreaM2),
         'Plan area the scanned points cover, walls and furniture included. The floor plane below is the floor alone.'),
-      this._row('Ceiling height', space.ceilingHeightM != null ? h.len(space.ceilingHeightM) : '—',
-        'Floor→ceiling gap from the height histogram peaks.'),
+      this._row('Ceiling height', fit ? measured(fit.upAxisHeightM) : space.ceilingHeightM != null ? h.len(space.ceilingHeightM) : '—',
+        fit ? 'Along the scan up axis, between fitted floor and ceiling planes.' : 'Floor→ceiling gap from the height histogram peaks.'),
       this._row('Enclosed volume', space.enclosedVolumeM3 != null ? f.vol(space.enclosedVolumeM3) : '—',
         'Footprint area × ceiling height: an envelope, not a watertight solid volume.'),
-      this._row('Storeys / levels', i0(space.storyCount)),
+      this._row('Storeys / levels', choice?.active != null ? `Level ${choice.active + 1} of ${choice.levels.length}` : i0(space.storyCount)),
+    );
+    if (choice) this._levelRow(choice, h);
+    if (fit) this._body.append(
+      this._row('Perpendicular spacing', measured(fit.separationM),
+        'Shortest distance between the fitted floor and ceiling planes.'),
+      this._row('Tilt from scan up', `${fit.tiltDeg.toFixed(1)}°`,
+        'Angle between the fitted planes and the scan up axis. It can come from a sloping room or a tilted scan.'),
+      this._row('Plane support', `${Math.round(fit.supportFraction * 100)}% · ${(fit.residualRmsM * 1000).toFixed(1)} mm RMS`,
+        'Share of the plan with floor and ceiling returns on both planes, and the spread of those returns about them. This is not survey accuracy.'),
     );
     this._body.append(el('div', { className: 'olv-object-subhead', text: 'Planes' }));
     const p = space.planes;

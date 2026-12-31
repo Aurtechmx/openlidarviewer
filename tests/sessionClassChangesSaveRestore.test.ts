@@ -3,6 +3,8 @@
  * import: stored, left out past a cap, restored, and refused on a mismatch
  * without failing the rest of the restore.
  */
+import { analysisClassification } from '../src/render/integrableClouds';
+import { fingerprintKey } from '../src/model/layerIdentity';
 import { CLASSIFIER_METHOD_TAG as TAG } from '../src/render/class/deriveClassification';
 import { describe, expect, it, vi } from 'vitest';
 import { importSession, type SessionIoDeps } from '../src/app/sessionIo';
@@ -458,4 +460,101 @@ describe('Save session first with more measurements than the reader opens', () =
       expect(result).toBe(n === 20_000);
     });
   }
+});
+
+describe('Multi-scan class provenance',()=>{
+ for(const invalid of [false,true]) it('identical derived bytes honor the saved frame state, stale='+invalid,async()=>{
+  const make=()=>{const c=makeCloud(SHA_A);c.classMark={state:'derived',frame:0,method:TAG};return c;};
+  const a=app(make());
+  if(invalid)a.cloud.markDerivedClassificationFrameInvalid();
+  expect(!!analysisClassification(a.cloud,N*3)).toBe(!invalid);
+  const json=a.save();
+  expect(!!parseSession(json).classChanges!.layers[0]!.frameStale).toBe(invalid);
+  const b=app(make());
+  expect(await b.open(json)).toBe(true);
+  const eligible=analysisClassification(b.cloud,N*3)?.length??0;
+  expect(eligible).toBe(invalid?0:N);
+ });
+ for (const haveBHash of [true,false])it('class edits on inactive B must never land on A, with B hash='+haveBHash,async()=>{
+  const a=app(makeCloud(SHA_A));
+  const bCloud=new PointCloud({name:'b.las',positions:a.cloud.positions.slice(),origin:[2000,0,0],sourceFormat:'las',declaredPointCount:N,classification:new Uint8Array(N).fill(1)});
+  if(haveBHash){const f=new File(['b'], 'b.las');rememberCloudFile(bCloud,f);markSourceDigestSettled(f,SHA_B);}
+  const b=app(bCloud);
+  b.lasso();
+  const viewer={...a.viewer,clouds:()=>['v0','v1'],getCloud:(id:string)=>id==='v0'?a.cloud:b.cloud,
+   classificationEpoch:(id:string)=>(id==='v0'?a:b).viewer.classificationEpoch('v0')};
+  const json=serializeActiveSession(sessionModule,{
+    getViewer:()=>viewer as unknown as Viewer,activeCloud:()=>a.cloud,analysedResult:()=>null,verticalUnitToMetres:()=>null,
+    captureViewState:()=>({classFilter:[5]}) as never,savedViews:()=>[],origin:()=>[0,0,0],crs:()=>null,layerGroups:()=>[],
+    ownershipView:()=>({activeViewerId:'v0',layers:[{viewerId:'v0',stableId:'layer-1',name:'a.las'},{viewerId:'v1',stableId:'layer-2',name:'b.las'}]}),
+    appVersion:'test',classChanges:true
+  });
+  const entry=parseSession(json).classChanges!.layers[0]!;
+  expect(entry.fileName).toBe('b.las');
+  expect(entry.layerId).toBe('layer-2');
+  expect(!!entry.sha256).toBe(haveBHash);
+  const onlyA=app(makeCloud(SHA_A));
+  const before=onlyA.cloud.classification!.slice();
+  expect(await onlyA.open(json)).toBe(true);
+  const changed=before.filter((x,i)=>x!==onlyA.cloud.classification![i]).length;
+  expect(changed).toBe(0);
+ });
+});
+describe('A scan saved alone with no file hash', () => {
+  it('takes its own class edits back when it has a layer id and the file has no frame', async () => {
+    const a = app(makeCloud(null));
+    a.lasso();
+    const json = serializeActiveSession(sessionModule, {
+      getViewer: () => a.viewer as unknown as Viewer, activeCloud: () => a.cloud, analysedResult: () => null, verticalUnitToMetres: () => null,
+      captureViewState: () => ({ classFilter: [5] }) as never, savedViews: () => [], origin: () => [0, 0, 0], crs: () => null, layerGroups: () => [],
+      ownershipView: () => ({ activeViewerId: 'v0', layers: [{ viewerId: 'v0', stableId: 'layer-1', name: 'a.las' }] }),
+      appVersion: 'test', classChanges: true,
+    });
+    const saved = parseSession(json);
+    expect(saved.projectFrame).toBeUndefined();
+    expect(saved.classChanges!.layers[0]).toMatchObject({ layerId: 'layer-1', fileName: 'a.las' });
+    expect(saved.classChanges!.layers[0]!.sha256).toBeUndefined();
+    const b = app(makeCloud(null));
+    expect(await b.open(json)).toBe(true);
+    expect([...b.cloud.classification!]).toEqual([...a.cloud.classification!]);
+  });
+});
+
+describe('Multi-scan class provenance with a saved project frame',()=>{
+ for(const haveBHash of [true,false])it('project fully identifies A and B, only A reopened, B digest='+haveBHash,async()=>{
+  const a=app(makeCloud(SHA_A));
+  const b=app(new PointCloud({name:'b.las',positions:a.cloud.positions.slice(),origin:[2000,0,0],sourceFormat:'las',declaredPointCount:N,classification:a.cloud.classification!.slice()}));
+  const f=new File(['b'], 'b.las');rememberCloudFile(b.cloud,f);if(haveBHash)markSourceDigestSettled(f,SHA_B);
+  b.lasso();
+  const viewer={...a.viewer,clouds:()=>['v0','v1'],getCloud:(id:string)=>id==='v0'?a.cloud:b.cloud,
+   classificationEpoch:(id:string)=>(id==='v0'?a:b).viewer.classificationEpoch('v0')};
+  const layers=[a,b].map(({cloud},idx)=>({
+     layerId:'layer-'+(idx+1),sourceFingerprint:fingerprintKey({fileName:cloud.name,sourcePoints:N,width:29,depth:19,height:4}),
+     sourceName:cloud.name,sourceOrigin:cloud.sourceOrigin,upAxis:'z' as const,placed:false,...(idx===0?{sha256:SHA_A}:haveBHash?{sha256:SHA_B}:{})
+  }));
+  const json=serializeActiveSession(sessionModule,{
+    getViewer:()=>viewer as unknown as Viewer,activeCloud:()=>a.cloud,analysedResult:()=>null,verticalUnitToMetres:()=>null,
+    captureViewState:()=>({classFilter:[5]}) as never,savedViews:()=>[],origin:()=>[0,0,0],crs:()=>null,layerGroups:()=>[],
+    ownershipView:()=>({activeViewerId:'v0',layers:[{viewerId:'v0',stableId:'layer-1',name:'a.las'},{viewerId:'v1',stableId:'layer-2',name:'b.las'}]}),
+    projectFrame:()=>({projectOrigin:[0,0,0],layers}),appVersion:'test',classChanges:true
+  });
+  const parsed=parseSession(json);
+  expect(parsed.projectFrame?.layers.length).toBe(2);
+  expect(parsed.classChanges?.layers[0]!.layerId).toBe('layer-2');
+  const onlyA=app(makeCloud(SHA_A));
+  const before=onlyA.cloud.classification!.slice();
+  const showToast=vi.fn(),setDropError=vi.fn();
+  const deps:SessionIoDeps = {
+    viewerReady: Promise.resolve(), getViewer: () => onlyA.viewer as unknown as Viewer, loadSession: async () => sessionModule, appVersion: 'test',
+    getActiveScanId: () => 'v0', getActiveLayerId: () => 'layer-1', getActiveCloud: () => onlyA.cloud, exportOrigin: () => [0, 0, 0],
+    layerStableId:()=> 'layer-1',liveLayers:()=>[{...layers[0]!,fingerprint:layers[0]!.sourceFingerprint}],
+    bookmarks: { restore: () => {}, names: () => [] }, setInspectorViews: () => {}, restoreLayerGroups: () => {},
+    refreshMeasurePanel: () => {}, refreshAnnotationPanel: () => {}, applyViewState: () => {},
+    setCrsOverride: () => null, showToast, setDropError,
+  };
+  const success=await importSession({ text: async () => json, size: json.length, name: 'a.olvsession' } as unknown as File, {}, deps);
+  const changed=before.filter((x,i)=>x!==onlyA.cloud.classification![i]).length;
+  expect(success).toBe(true);
+  expect(changed).toBe(0);
+ });
 });

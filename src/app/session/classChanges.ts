@@ -259,6 +259,8 @@ export interface ClassRestoreContext {
   readonly activeId: string | null;
   /** The import confirmed the active scan as the session's scan (a strong match, or the user's word). */
   readonly confirmed: boolean;
+  /** Limit fallback confirmation to the scan described by the session summary. */
+  readonly confirmedEntry?: (entry: SessionClassChange) => boolean;
   /** {@link classFrameKey} of the frame in force now, after the session's own was applied. */
   readonly frame: string | null;
   /** The classifier's facts about that frame, so the notice names no run that would refuse in it. */
@@ -382,11 +384,11 @@ export function restoreClassChangesDetailed(viewer: ClassChangeViewer, block: Se
   const notes: string[] = [];
   const used = new Set<string>();
   const ids = viewer.clouds();
-  const liveOf = (id: string, cloud: PointCloud): LiveClassTarget => ({
+  const liveOf = (id: string, cloud: PointCloud, entry: SessionClassChange): LiveClassTarget => ({
     points: cloud.pointCount,
     basis: classLoadBasis(cloud),
     sha256: knownSourceSha256(cloud),
-    confirmed: ctx.confirmed && id === ctx.activeId,
+    confirmed: ctx.confirmed && id === ctx.activeId && (ctx.confirmedEntry?.(entry) ?? true),
     hasClasses: !!cloud.classification,
     zeroBelowOrigin: cloud.sourceOrigin.some((o, k) => o > 0 && cloud.bounds().min[k] === -o),
   });
@@ -394,7 +396,7 @@ export function restoreClassChangesDetailed(viewer: ClassChangeViewer, block: Se
   // or cleared codes read unchanged from the file are not: a reopen brings them back as they are.
   const changedHere = (id: string): boolean => viewer.classCodeChanges(id) > 0;
   const digestOf = (id: string): string | undefined => knownSourceSha256(viewer.getCloud(id))?.toLowerCase();
-  const fitsOn = (entry: SessionClassChange, id: string): boolean => classChangeMismatch(entry, liveOf(id, viewer.getCloud(id)!)) === null;
+  const fitsOn = (entry: SessionClassChange, id: string): boolean => classChangeMismatch(entry, liveOf(id, viewer.getCloud(id)!, entry)) === null;
   // Exact matches first: an entry whose recorded layer id is an open scan with
   // its file, loaded so the entry fits, takes that scan before any entry falls
   // back to the digest. Two layers of one file hold different ids, so neither
@@ -450,7 +452,7 @@ export function restoreClassChangesDetailed(viewer: ClassChangeViewer, block: Se
     };
     if (!id || !cloud) { refuseOrWait('their scan is not open as a loaded scan'); continue; }
     if (used.has(id)) { refuse('another entry in the session already set that scan\'s classes'); continue; }
-    const mismatch = classChangeMismatch(entry, liveOf(id, cloud));
+    const mismatch = classChangeMismatch(entry, liveOf(id, cloud, entry));
     if (mismatch) { refuseOrWait(mismatch); continue; }
     let codes: Uint8Array;
     try {
@@ -463,8 +465,9 @@ export function restoreClassChangesDetailed(viewer: ClassChangeViewer, block: Se
     if (hashClassCodes(codes) !== entry.codesHash) { refuse('the class data is damaged (it does not match its own hash)'); continue; }
     const live = cloud.classification;
     const name = nameOf(cloud, id);
-    // The same classes are already there: nothing to apply.
-    if (live && cloud.classificationProvenance === entry.state && sameCodes(live, codes)) { used.add(id); restored.push(name); continue; }
+    // Identical codes do not prove the derived labels belong to the current frame.
+    const staleFrame = entry.state === 'derived' && (entry.frameStale || (entry.frame ?? null) !== ctx.frame);
+    if (live && !staleFrame && cloud.classificationProvenance === entry.state && sameCodes(live, codes)) { used.add(id); restored.push(name); continue; }
     if (live && changedHere(id)) {
       // Class changes made on the open scan since it was opened are the user's work.
       refuse('the open scan already has class changes of its own, which were kept. To take the session\'s, close and reopen the scan, then import the session again');

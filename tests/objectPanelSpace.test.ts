@@ -39,6 +39,19 @@ describe('ObjectPanel: space / object routing', () => {
     return Float32Array.from(t);
   }
 
+  it('separates height along scan up from perpendicular plane spacing', async () => {
+    const { ObjectPanel } = await import('../src/ui/ObjectPanel');
+    const { spaceMetrics } = await import('../src/terrain/spaceMetrics');
+    const space = spaceMetrics(room(), { upAxis: 'z', spaceKind: 'interior', unitKnown: true });
+    const panel = new ObjectPanel();
+    panel.showSpace({ ...space, ceilingHeightM: 3.0115, indoorPlanePair: {
+      method: 'parallel-planes-v1', separationM: 3, upAxisHeightM: 3.0115, tiltDeg: 5,
+      residualRmsM: 0.003, supportFraction: 0.8, histogramHeightM: 2.62,
+    } }, null);
+    const text = (panel.element as unknown as FakeEl).textContent;
+    for (const s of ['3.01 m', 'Perpendicular spacing', '3.00 m', '5.0°', '80% · 3.0 mm RMS']) expect(text).toContain(s);
+  });
+
   it('renders the interior room fields when spaceKind is interior', async () => {
     const { ObjectPanel } = await import('../src/ui/ObjectPanel');
     const { spaceMetrics } = await import('../src/terrain/spaceMetrics');

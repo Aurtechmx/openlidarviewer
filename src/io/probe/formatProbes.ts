@@ -37,7 +37,8 @@
  * Pure: no DOM, no File, no worker. Lazily loaded only when sniffFormat gives
  * up, so none of this is in the entry bundle.
  */
-import type { SourceFormat } from '../sniffFormat';
+import { XYZ_ALIAS_EXTENSIONS, type SourceFormat } from '../sniffFormat';
+import { recordingHeader } from '../scannerLayouts';
 
 /** Interpretation levels, strongest first. */
 export type InterpretationLevel =
@@ -242,7 +243,7 @@ function numericTable(lines: string[], skipHead: number, min: number): { rows: n
 export interface ForeignSignature {
   /** A noun (`ZIP archive`), or for kind `compressed` an adjective (`gzip-compressed`). */
   readonly name: string;
-  readonly kind: 'image' | 'archive' | 'compressed' | 'document' | 'executable' | 'database' | 'capture';
+  readonly kind: 'image' | 'archive' | 'compressed' | 'document' | 'executable' | 'database' | 'capture' | 'recording';
 }
 
 const FOREIGN: ReadonlyArray<{ bytes: number[]; at?: number; sig: ForeignSignature }> = [
@@ -282,6 +283,8 @@ const MIN_SIGNATURE_BYTES_FOR_TEXT = 4;
 
 /** The first non point cloud signature at the head of `bytes`, if any. */
 export function foreignSignature(bytes: Uint8Array): ForeignSignature | null {
+  const recording = recordingHeader(bytes);
+  if (recording) return { name: recording + ' recording', kind: 'recording' };
   const text = looksLikeText(bytes.subarray(0, 4096));
   outer: for (const f of FOREIGN) {
     if (text && f.bytes.length < MIN_SIGNATURE_BYTES_FOR_TEXT) continue;
@@ -300,7 +303,7 @@ export function provesNotPointCloud(sig: ForeignSignature | null): boolean {
 
 // ── The registry ────────────────────────────────────────────────────────────
 
-const XYZ_EXTS: readonly string[] = ['xyz', 'csv', 'asc', 'txt'];
+const XYZ_EXTS: readonly string[] = ['xyz', ...XYZ_ALIAS_EXTENSIONS];
 
 const sig = (ok: boolean, evidence: string, validated = true): Signature => (ok ? { validated, evidence } : null);
 
@@ -490,6 +493,7 @@ export function chooseFormat(inp: ProbeInput): ProbeDecision {
     .filter((r) => r.level !== 'OPAQUE')
     .sort((a, b) => compareLevels(b.level, a.level) || b.confidence - a.confidence);
   const foreign = foreignSignature(inp.bytes);
+  if (foreign?.kind === 'recording') return { decoderId: null, level: 'NOT_POINT_CLOUD', candidates: [], foreign };
   const signed = results.find((r) => r.level === 'VERIFIED' || r.level === 'COMPATIBLE');
   if (signed) return { decoderId: signed.decoderId, level: signed.level, candidates, foreign };
   if (provesNotPointCloud(foreign)) return { decoderId: null, level: 'NOT_POINT_CLOUD', candidates: [], foreign };
