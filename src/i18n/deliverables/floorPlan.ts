@@ -75,26 +75,125 @@ const EN = {
   gaps: 'Of the wall gaps, {doorways} show squared jamb evidence on both sides and read as doorways (left open); {unknown} other facing gap(s) lack that evidence: unscanned or unclassifiable, drawn as dashed lines{tail}',
   gapsShown: ' (the {shown} widest are shown).',
   gapsEnd: '.',
-
-  kindLines: 'walls fitted as straight lines',
-  orientationTurned: "Orientation: turned {deg}° from the scan's axes so the walls run square to the page. The arrow points along the scan's +Y axis, which is not checked against true north.",
-  roomsTotal: 'Rooms total {area}',
-  roomSize: '{w} × {d}',
-  legendBoth: 'Wall, both faces scanned',
-  legendOne: 'Wall, one face scanned',
-  legendWindow: 'Window',
-  legendOpen: 'Open doorway or passage',
-  legendDoor: 'Closed door or full-height glazing',
-  lineWalls: 'Walls fitted as straight lines to the points {low}–{high} m above the floor, over most furniture. Half of the wall points lie within {residual} mm of their line.',
-  lineOneFace: '{count} of {of} wall runs were scanned from one side only. They are drawn thin, behind the scanned face, and their thickness is unknown.',
-  lineOpenings: 'Openings read from the wall faces: {doors} to the floor (doors, passages or full-height glazing) and {windows} above a sill (windows). A closed door flush with its wall reads as wall.',
-  lineNoRooms: 'No room is closed on all sides by scanned walls, so the sheet gives no room areas.',
-  lineFloor: 'The floor of this plan lies {above} m above the lowest surface in the scan.',
-  lineSchedule: 'Rooms, measured between the wall faces: {list}.',
 } as const;
 
-export type FloorPlanKey = keyof typeof EN;
-type Catalog = Readonly<Record<FloorPlanKey, string>>;
+/** The words of a plan drawn from fitted walls: each text with its five languages. */
+const FITTED = {
+  kindLines: {
+    en: 'walls fitted as straight lines',
+    es: 'muros ajustados como líneas rectas',
+    pt: 'paredes ajustadas como linhas retas',
+    fr: 'murs ajustés en lignes droites',
+    de: 'Wände als gerade Linien eingepasst',
+  },
+  orientationTurned: {
+    en: "Orientation: turned {deg}° from the scan's axes so the walls run square to the page. The arrow points along the scan's +Y axis, which is not checked against true north.",
+    es: 'Orientación: girada {deg}° respecto a los ejes del escaneo para que los muros queden a escuadra con la hoja. La flecha sigue el eje +Y del escaneo, que no se comprobó contra el norte verdadero.',
+    pt: 'Orientação: girada {deg}° em relação aos eixos da varredura para que as paredes fiquem em esquadro com a folha. A seta segue o eixo +Y da varredura, não conferido com o norte verdadeiro.',
+    fr: "Orientation : tournée de {deg}° par rapport aux axes du scan pour placer les murs d'équerre avec la feuille. La flèche suit l'axe +Y du scan, non vérifié par rapport au nord géographique.",
+    de: 'Ausrichtung: um {deg}° gegen die Achsen des Scans gedreht, damit die Wände rechtwinklig zum Blatt stehen. Der Pfeil folgt der +Y-Achse des Scans, die nicht gegen geografisch Nord geprüft ist.',
+  },
+  roomsTotal: {
+    en: 'Rooms total {area}',
+    es: 'Total de cuartos {area}',
+    pt: 'Total dos ambientes {area}',
+    fr: 'Total des pièces {area}',
+    de: 'Räume gesamt {area}',
+  },
+  roomSize: {
+    en: '{w} × {d}',
+    es: '{w} × {d}',
+    pt: '{w} × {d}',
+    fr: '{w} × {d}',
+    de: '{w} × {d}',
+  },
+  legendBoth: {
+    en: 'Wall, both faces scanned',
+    es: 'Muro, dos caras escaneadas',
+    pt: 'Parede, duas faces escaneadas',
+    fr: 'Mur, deux faces scannées',
+    de: 'Wand, beide Seiten gescannt',
+  },
+  legendOne: {
+    en: 'Wall, one face scanned',
+    es: 'Muro, una cara escaneada',
+    pt: 'Parede, uma face escaneada',
+    fr: 'Mur, une face scannée',
+    de: 'Wand, eine Seite gescannt',
+  },
+  legendWindow: {
+    en: 'Window',
+    es: 'Ventana',
+    pt: 'Janela',
+    fr: 'Fenêtre',
+    de: 'Fenster',
+  },
+  legendOpen: {
+    en: 'Open doorway or passage',
+    es: 'Vano de puerta o paso abierto',
+    pt: 'Vão de porta ou passagem aberta',
+    fr: 'Baie de porte ou passage ouvert',
+    de: 'Offene Tür oder Durchgang',
+  },
+  legendDoor: {
+    en: 'Closed door or full-height glazing',
+    es: 'Puerta cerrada o ventanal de piso',
+    pt: 'Porta fechada ou vidro até o piso',
+    fr: 'Porte fermée ou vitrage toute hauteur',
+    de: 'Geschlossene Tür oder bodentiefes Glas',
+  },
+  lineWalls: {
+    en: 'Walls fitted as straight lines to the points {low}–{high} m above the floor, over most furniture. Half of the wall points lie within {residual} mm of their line.',
+    es: 'Muros ajustados como líneas rectas a los puntos de {low} a {high} m sobre el piso, por encima de casi todo el mobiliario. La mitad de los puntos de muro está a {residual} mm o menos de su línea.',
+    pt: 'Paredes ajustadas como linhas retas aos pontos de {low} a {high} m acima do piso, por cima da maior parte dos móveis. Metade dos pontos de parede fica a até {residual} mm da sua linha.',
+    fr: 'Murs ajustés en lignes droites sur les points de {low} à {high} m au-dessus du sol, plus haut que la plupart des meubles. La moitié des points de mur se trouve à {residual} mm ou moins de sa ligne.',
+    de: 'Wände als gerade Linien in die Punkte {low} bis {high} m über dem Boden eingepasst, oberhalb der meisten Möbel. Die Hälfte der Wandpunkte liegt höchstens {residual} mm von ihrer Linie entfernt.',
+  },
+  lineOneFace: {
+    en: '{count} of {of} wall runs were scanned from one side only. They are drawn thin, behind the scanned face, and their thickness is unknown.',
+    es: '{count} de {of} tramos de muro se escanearon por un solo lado. Se dibujan delgados, detrás de la cara escaneada, y su grosor se desconoce.',
+    pt: '{count} de {of} trechos de parede foram escaneados de um só lado. São desenhados finos, atrás da face escaneada, e a espessura é desconhecida.',
+    fr: "{count} portions de mur sur {of} n'ont été scannées que d'un côté. Elles sont dessinées fines, derrière la face scannée, et leur épaisseur est inconnue.",
+    de: '{count} von {of} Wandabschnitten wurden nur von einer Seite gescannt. Sie sind dünn hinter der gescannten Seite gezeichnet, ihre Dicke ist unbekannt.',
+  },
+  lineOpenings: {
+    en: 'Openings read from the wall faces: {doors} to the floor (doors, passages or full-height glazing) and {windows} above a sill (windows). A closed door flush with its wall reads as wall.',
+    es: 'Vanos leídos en las caras de los muros: {doors} hasta el piso (puertas, pasos o ventanales) y {windows} sobre un antepecho (ventanas). Una puerta cerrada al ras del muro se lee como muro.',
+    pt: 'Aberturas lidas nas faces das paredes: {doors} até o piso (portas, passagens ou vidros de altura total) e {windows} acima de um peitoril (janelas). Uma porta fechada rente à parede é lida como parede.',
+    fr: "Ouvertures lues sur les faces des murs : {doors} jusqu'au sol (portes, passages ou vitrages toute hauteur) et {windows} au-dessus d'une allège (fenêtres). Une porte fermée au nu du mur est lue comme un mur.",
+    de: 'Öffnungen aus den Wandflächen gelesen: {doors} bis zum Boden (Türen, Durchgänge oder bodentiefes Glas) und {windows} über einer Brüstung (Fenster). Eine geschlossene, wandbündige Tür wird als Wand gelesen.',
+  },
+  lineNoRooms: {
+    en: 'No room is closed on all sides by scanned walls, so the sheet gives no room areas.',
+    es: 'Ningún cuarto queda cerrado por muros escaneados en todos sus lados, así que la hoja no da áreas de cuartos.',
+    pt: 'Nenhum ambiente está fechado por paredes escaneadas em todos os lados, por isso a folha não traz áreas de ambientes.',
+    fr: "Aucune pièce n'est fermée de tous côtés par des murs scannés ; la feuille ne donne donc pas de surfaces de pièces.",
+    de: 'Kein Raum ist auf allen Seiten von gescannten Wänden umschlossen, daher nennt das Blatt keine Raumflächen.',
+  },
+  lineFloor: {
+    en: 'The floor of this plan lies {above} m above the lowest surface in the scan.',
+    es: 'El piso de este plano está {above} m por encima de la superficie más baja del escaneo.',
+    pt: 'O piso desta planta fica {above} m acima da superfície mais baixa da varredura.',
+    fr: 'Le sol de ce plan se trouve {above} m au-dessus de la surface la plus basse du scan.',
+    de: 'Der Boden dieses Plans liegt {above} m über der tiefsten Fläche im Scan.',
+  },
+  lineSchedule: {
+    en: 'Rooms, measured between the wall faces: {list}.',
+    es: 'Cuartos, medidos entre las caras de los muros: {list}.',
+    pt: 'Ambientes, medidos entre as faces das paredes: {list}.',
+    fr: 'Pièces, mesurées entre les faces des murs : {list}.',
+    de: 'Räume, zwischen den Wandflächen gemessen: {list}.',
+  },
+} as const satisfies Readonly<Record<string, Readonly<Record<ExportLanguage, string>>>>;
+
+type FittedKey = keyof typeof FITTED;
+
+function fitted(language: ExportLanguage): Readonly<Record<FittedKey, string>> {
+  return Object.fromEntries(Object.entries(FITTED).map(([key, text]) => [key, text[language]])) as Record<FittedKey, string>;
+}
+
+export type FloorPlanKey = keyof typeof EN | FittedKey;
+type Catalog = Readonly<Record<keyof typeof EN, string>>;
 
 const ES: Catalog = {
   defaultTitle: 'Vista previa del plano',
@@ -159,22 +258,6 @@ const ES: Catalog = {
   gaps: 'De los huecos en los muros, {doorways} con indicios de jambas en escuadra en ambos lados, interpretado(s) como vano(s) de puerta (se deja(n) abierto(s)); {unknown} más, entre extremos de muro enfrentados, sin esos indicios: no escaneado(s) o no clasificable(s), dibujado(s) con línea discontinua{tail}',
   gapsShown: ' (se muestran solo los más anchos: {shown}).',
   gapsEnd: '.',
-
-  kindLines: 'muros ajustados como líneas rectas',
-  orientationTurned: 'Orientación: girada {deg}° respecto a los ejes del escaneo para que los muros queden a escuadra con la hoja. La flecha sigue el eje +Y del escaneo, que no se comprobó contra el norte verdadero.',
-  roomsTotal: 'Total de cuartos {area}',
-  roomSize: '{w} × {d}',
-  legendBoth: 'Muro, dos caras escaneadas',
-  legendOne: 'Muro, una cara escaneada',
-  legendWindow: 'Ventana',
-  legendOpen: 'Vano de puerta o paso abierto',
-  legendDoor: 'Puerta cerrada o ventanal de piso',
-  lineWalls: 'Muros ajustados como líneas rectas a los puntos de {low} a {high} m sobre el piso, por encima de casi todo el mobiliario. La mitad de los puntos de muro está a {residual} mm o menos de su línea.',
-  lineOneFace: '{count} de {of} tramos de muro se escanearon por un solo lado. Se dibujan delgados, detrás de la cara escaneada, y su grosor se desconoce.',
-  lineOpenings: 'Vanos leídos en las caras de los muros: {doors} hasta el piso (puertas, pasos o ventanales) y {windows} sobre un antepecho (ventanas). Una puerta cerrada al ras del muro se lee como muro.',
-  lineNoRooms: 'Ningún cuarto queda cerrado por muros escaneados en todos sus lados, así que la hoja no da áreas de cuartos.',
-  lineFloor: 'El piso de este plano está {above} m por encima de la superficie más baja del escaneo.',
-  lineSchedule: 'Cuartos, medidos entre las caras de los muros: {list}.',
 };
 
 const PT: Catalog = {
@@ -240,22 +323,6 @@ const PT: Catalog = {
   gaps: 'Das lacunas nas paredes, {doorways} com indícios de batentes em esquadro dos dois lados, interpretada(s) como vão(s) de porta (deixada(s) aberta(s)); {unknown} a mais, entre extremidades de parede opostas, sem esses indícios: não escaneada(s) ou não classificável(is), desenhada(s) em tracejado{tail}',
   gapsShown: ' (são mostradas só as mais largas: {shown}).',
   gapsEnd: '.',
-
-  kindLines: 'paredes ajustadas como linhas retas',
-  orientationTurned: 'Orientação: girada {deg}° em relação aos eixos da varredura para que as paredes fiquem em esquadro com a folha. A seta segue o eixo +Y da varredura, não conferido com o norte verdadeiro.',
-  roomsTotal: 'Total dos ambientes {area}',
-  roomSize: '{w} × {d}',
-  legendBoth: 'Parede, duas faces escaneadas',
-  legendOne: 'Parede, uma face escaneada',
-  legendWindow: 'Janela',
-  legendOpen: 'Vão de porta ou passagem aberta',
-  legendDoor: 'Porta fechada ou vidro até o piso',
-  lineWalls: 'Paredes ajustadas como linhas retas aos pontos de {low} a {high} m acima do piso, por cima da maior parte dos móveis. Metade dos pontos de parede fica a até {residual} mm da sua linha.',
-  lineOneFace: '{count} de {of} trechos de parede foram escaneados de um só lado. São desenhados finos, atrás da face escaneada, e a espessura é desconhecida.',
-  lineOpenings: 'Aberturas lidas nas faces das paredes: {doors} até o piso (portas, passagens ou vidros de altura total) e {windows} acima de um peitoril (janelas). Uma porta fechada rente à parede é lida como parede.',
-  lineNoRooms: 'Nenhum ambiente está fechado por paredes escaneadas em todos os lados, por isso a folha não traz áreas de ambientes.',
-  lineFloor: 'O piso desta planta fica {above} m acima da superfície mais baixa da varredura.',
-  lineSchedule: 'Ambientes, medidos entre as faces das paredes: {list}.',
 };
 
 const FR: Catalog = {
@@ -321,22 +388,6 @@ const FR: Catalog = {
   gaps: "Parmi les interruptions des murs, {doorways} avec des indices de jambages d'équerre des deux côtés, interprétée(s) comme baie(s) de porte (laissée(s) ouverte(s)) ; {unknown} autre(s) interruption(s) en vis-à-vis sans ces indices : non scannée(s) ou non classable(s), dessinée(s) en tirets{tail}",
   gapsShown: ' (seules les plus larges sont montrées : {shown}).',
   gapsEnd: '.',
-
-  kindLines: 'murs ajustés en lignes droites',
-  orientationTurned: "Orientation : tournée de {deg}° par rapport aux axes du scan pour placer les murs d'équerre avec la feuille. La flèche suit l'axe +Y du scan, non vérifié par rapport au nord géographique.",
-  roomsTotal: 'Total des pièces {area}',
-  roomSize: '{w} × {d}',
-  legendBoth: 'Mur, deux faces scannées',
-  legendOne: 'Mur, une face scannée',
-  legendWindow: 'Fenêtre',
-  legendOpen: 'Baie de porte ou passage ouvert',
-  legendDoor: 'Porte fermée ou vitrage toute hauteur',
-  lineWalls: 'Murs ajustés en lignes droites sur les points de {low} à {high} m au-dessus du sol, plus haut que la plupart des meubles. La moitié des points de mur se trouve à {residual} mm ou moins de sa ligne.',
-  lineOneFace: "{count} portions de mur sur {of} n'ont été scannées que d'un côté. Elles sont dessinées fines, derrière la face scannée, et leur épaisseur est inconnue.",
-  lineOpenings: "Ouvertures lues sur les faces des murs : {doors} jusqu'au sol (portes, passages ou vitrages toute hauteur) et {windows} au-dessus d'une allège (fenêtres). Une porte fermée au nu du mur est lue comme un mur.",
-  lineNoRooms: "Aucune pièce n'est fermée de tous côtés par des murs scannés ; la feuille ne donne donc pas de surfaces de pièces.",
-  lineFloor: 'Le sol de ce plan se trouve {above} m au-dessus de la surface la plus basse du scan.',
-  lineSchedule: 'Pièces, mesurées entre les faces des murs : {list}.',
 };
 
 const DE: Catalog = {
@@ -402,22 +453,12 @@ const DE: Catalog = {
   gaps: 'Von den Wandlücken {doorways} mit Hinweisen auf rechtwinklige Laibungen auf beiden Seiten, als Türöffnung(en) gedeutet (offen gelassen); {unknown} weitere gegenüberliegende Lücke(n) ohne diese Hinweise: nicht gescannt oder nicht klassifizierbar, gestrichelt gezeichnet{tail}',
   gapsShown: ' (nur die breitesten sind dargestellt: {shown}).',
   gapsEnd: '.',
-
-  kindLines: 'Wände als gerade Linien eingepasst',
-  orientationTurned: 'Ausrichtung: um {deg}° gegen die Achsen des Scans gedreht, damit die Wände rechtwinklig zum Blatt stehen. Der Pfeil folgt der +Y-Achse des Scans, die nicht gegen geografisch Nord geprüft ist.',
-  roomsTotal: 'Räume gesamt {area}',
-  roomSize: '{w} × {d}',
-  legendBoth: 'Wand, beide Seiten gescannt',
-  legendOne: 'Wand, eine Seite gescannt',
-  legendWindow: 'Fenster',
-  legendOpen: 'Offene Tür oder Durchgang',
-  legendDoor: 'Geschlossene Tür oder bodentiefes Glas',
-  lineWalls: 'Wände als gerade Linien in die Punkte {low} bis {high} m über dem Boden eingepasst, oberhalb der meisten Möbel. Die Hälfte der Wandpunkte liegt höchstens {residual} mm von ihrer Linie entfernt.',
-  lineOneFace: '{count} von {of} Wandabschnitten wurden nur von einer Seite gescannt. Sie sind dünn hinter der gescannten Seite gezeichnet, ihre Dicke ist unbekannt.',
-  lineOpenings: 'Öffnungen aus den Wandflächen gelesen: {doors} bis zum Boden (Türen, Durchgänge oder bodentiefes Glas) und {windows} über einer Brüstung (Fenster). Eine geschlossene, wandbündige Tür wird als Wand gelesen.',
-  lineNoRooms: 'Kein Raum ist auf allen Seiten von gescannten Wänden umschlossen, daher nennt das Blatt keine Raumflächen.',
-  lineFloor: 'Der Boden dieses Plans liegt {above} m über der tiefsten Fläche im Scan.',
-  lineSchedule: 'Räume, zwischen den Wandflächen gemessen: {list}.',
 };
 
-export const FLOOR_PLAN_TEXT: Readonly<Record<ExportLanguage, Catalog>> = { en: EN, es: ES, pt: PT, fr: FR, de: DE };
+export const FLOOR_PLAN_TEXT: Readonly<Record<ExportLanguage, Readonly<Record<FloorPlanKey, string>>>> = {
+  en: { ...EN, ...fitted('en') },
+  es: { ...ES, ...fitted('es') },
+  pt: { ...PT, ...fitted('pt') },
+  fr: { ...FR, ...fitted('fr') },
+  de: { ...DE, ...fitted('de') },
+};

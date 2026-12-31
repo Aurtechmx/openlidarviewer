@@ -69,7 +69,7 @@ describe('a floor plan drawn from fitted walls', () => {
   });
 
   it('does not draw furniture as wall', () => {
-    expect(plan({ head: true, furniture: true }).wallRings.length).toBe(plan({ head: true }).wallRings.length);
+    expect(plan({ head: true, furniture: true }).wallRings).toHaveLength(plan({ head: true }).wallRings.length);
   });
 
   it('says when its floor lies above a lower surface', () => {

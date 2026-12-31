@@ -378,7 +378,8 @@ function openingSymbol(o: Pick<SheetOpening, 'kind' | 'open'>, x: number, y: num
   const ends = across
     ? `M${x.toFixed(2)} ${y.toFixed(2)} v${h.toFixed(2)} M${(x + w).toFixed(2)} ${y.toFixed(2)} v${h.toFixed(2)} `
     : `M${x.toFixed(2)} ${y.toFixed(2)} h${w.toFixed(2)} M${x.toFixed(2)} ${(y + h).toFixed(2)} h${w.toFixed(2)} `;
-  const lines = o.kind === 'window' ? line(0) + line(0.5) + line(1) : o.open ? '' : line(0.5);
+  let lines = o.open ? '' : line(0.5);
+  if (o.kind === 'window') lines = line(0) + line(0.5) + line(1);
   const pad = 0.6;
   const cut = across ? [x, y - pad, w, h + 2 * pad] : [x - pad, y, w + 2 * pad, h];
   return `<rect x="${cut[0].toFixed(2)}" y="${cut[1].toFixed(2)}" width="${cut[2].toFixed(2)}" height="${cut[3].toFixed(2)}" fill="${PAPER}"/>`
@@ -584,9 +585,11 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
   const title = escapeXml((opts.title ?? t('defaultTitle')).trim() || t('defaultTitle'));
   // Claim-accurate subtitle: "wall-graph reconstruction" only when the walls
   // really were re-extruded from the centerline graph; still a preview.
+  let kind = model.fromWallGraph ? t('kindGraph') : t('kindTrace');
+  if (fitted) kind = t('kindLines');
   parts.push(
     `<text x="${pad}" y="28" font-size="18" font-weight="bold" fill="${INK}">${title}</text>`,
-    `<text x="${pad}" y="46" font-size="11" fill="${DIM}">${escapeXml(t('subtitle', { kind: fitted ? t('kindLines') : model.fromWallGraph ? t('kindGraph') : t('kindTrace') }))}</text>`,
+    `<text x="${pad}" y="46" font-size="11" fill="${DIM}">${escapeXml(t('subtitle', { kind }))}</text>`,
   );
 
   if (model.wallRings.length === 0) {
@@ -811,11 +814,9 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
     // Floor area: from the scanned-floor presence mask (the floor-fill
     // polygon's own region) — NEVER the bbox product, which would overstate
     // an L-shaped or partially scanned interior.
-    const floorAreaTxt = roomsTotal !== null
-      ? ` · ${words.t('roomsTotal', { area: areaLabel(roomsTotal, unitSystem) })}`
-      : model.floorAreaM2 != null
-        ? words.t('floorAreaInline', { area: areaLabel(model.floorAreaM2, unitSystem) })
-        : '';
+    let floorAreaTxt = '';
+    if (roomsTotal !== null) floorAreaTxt = ` · ${words.t('roomsTotal', { area: areaLabel(roomsTotal, unitSystem) })}`;
+    else if (model.floorAreaM2 != null) floorAreaTxt = words.t('floorAreaInline', { area: areaLabel(model.floorAreaM2, unitSystem) });
     const overallLine = words.t('overall', { w: lengthLabel(model.widthM, unitSystem), d: lengthLabel(model.depthM, unitSystem) });
     // The scale bar sits at the right end of the same row. The line keeps its
     // place in the sheet and is fitted to the space left of the bar (or of the
@@ -910,11 +911,9 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
       (ratio > 0 ? words.t('scaleRatio', { ratio }) : words.t('scaleSeeBar')) +
       (sheetBarText ? words.t('scaleBar', { bar: sheetBarText }) : '');
     const dateTxt = (opts.dateText ?? new Date().toISOString().slice(0, 10)).trim();
-    const areaTxt = roomsTotal !== null
-      ? words.t('roomsTotal', { area: areaLabel(roomsTotal, unitSystem) })
-      : model.floorAreaM2 != null
-        ? words.t('floorArea', { area: areaLabel(model.floorAreaM2, unitSystem) })
-        : words.t('floorAreaNone');
+    let areaTxt = words.t('floorAreaNone');
+    if (roomsTotal !== null) areaTxt = words.t('roomsTotal', { area: areaLabel(roomsTotal, unitSystem) });
+    else if (model.floorAreaM2 != null) areaTxt = words.t('floorArea', { area: areaLabel(model.floorAreaM2, unitSystem) });
     const overallTxt = words.t('overall', { w: lengthLabel(model.widthM, unitSystem), d: lengthLabel(model.depthM, unitSystem) });
     const previewNote = words.t('previewNote', { date: dateTxt });
     // A line can run past the box (the sheet has no font metrics to wrap

@@ -344,7 +344,9 @@ function drawFloorPlan(
     page.drawRectangle(across
       ? { x: ax, y: ay - rim, width: bx - ax, height: by - ay + 2 * rim, color: WHITE }
       : { x: ax - rim, y: ay, width: bx - ax + 2 * rim, height: by - ay, color: WHITE });
-    for (const k of o.kind === 'window' ? [0, 0.5, 1] : o.open ? [] : [0.5]) {
+    let bars = o.open ? [] : [0.5];
+    if (o.kind === 'window') bars = [0, 0.5, 1];
+    for (const k of bars) {
       page.drawLine({
         start: across ? { x: ax, y: ay + (by - ay) * k } : { x: ax + (bx - ax) * k, y: ay },
         end: across ? { x: bx, y: ay + (by - ay) * k } : { x: ax + (bx - ax) * k, y: by },
@@ -414,7 +416,8 @@ function drawFloorPlan(
   page.drawText(dimsText, { x: box.x + 6, y: box.y + 6, size: dimsSize, font, color: INK });
   // Claim-accurate caption: "wall-graph reconstruction" only when the model
   // really came from the graph pass; either way still an experimental preview.
-  const caption = plan.openings ? words.t('planCaptionLines') : plan.fromWallGraph ? words.t('planCaptionGraph') : words.t('planCaptionTrace');
+  let caption = plan.fromWallGraph ? words.t('planCaptionGraph') : words.t('planCaptionTrace');
+  if (plan.openings) caption = words.t('planCaptionLines');
   // A caption longer than the box (German runs close) steps down in size
   // rather than leave the plan's frame; English fits at 7 pt as before.
   const captionText = safe(caption);

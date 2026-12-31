@@ -464,7 +464,7 @@ function topStoreyCeiling(hist: Float64Array, binW: number, minV: number, floor:
   for (let i = from; i < hist.length; i++) total += hist[i];
   let peak = lowest;
   for (let i = lowest + 1; i < hist.length; i++) if (hist[i] > hist[peak]) peak = i;
-  if (!(hist[peak] >= TOP_CEILING_SHARE * total)) return false;
+  if (peak >= hist.length || hist[peak] < TOP_CEILING_SHARE * total) return false;
   let walls = 0;
   for (let i = from; i < peak; i++) walls += hist[i];
   return hist[peak] >= 2 * (walls / (peak - from));
@@ -727,7 +727,7 @@ export function spaceMetrics(
   const floorPresent = exV > 0 && (floorPeakStrong || floorCoverage >= PLANE_COVER);
   const { floors, closeSurface } = storeyFloors(hist, binW, minV, m);
   const topCeiling = spaceKind === 'interior' && floors.length > 1
-    && topStoreyCeiling(hist, binW, minV, floors[floors.length - 1]);
+    && topStoreyCeiling(hist, binW, minV, floors.at(-1)!);
   // Interior-cell evidence gate for the ceiling: when the footprint has interior
   // cells at all, require that a meaningful share of them carry a top-band
   // return. Wall tops alone (perimeter-only top-band mass) must never read as a

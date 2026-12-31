@@ -69,18 +69,26 @@ const MIN_GROUP_M = 3;
 
 interface Line { offset: number; from: number; to: number; cells: number; residual: number }
 
-/** The band under the lowest ceiling, from heights above the floor. */
-export function highBand(h: ArrayLike<number>): { low: number; high: number } {
-  const bin = 0.05;
-  const hist = new Float64Array(80);
-  for (let i = 0; i < h.length; i++) {
-    const b = Math.floor(h[i] / bin);
-    if (b >= 20 && b < 80) hist[b]++;
+/** Height bins, in metres. */
+const HEIGHT_BIN_M = 0.05;
+
+/** How many heights fall in each of `size` bins from `base` up. */
+function heightCounts(h: Iterable<number>, base: number, size: number): Float64Array {
+  const hist = new Float64Array(size);
+  for (const value of h) {
+    const b = Math.floor((value - base) / HEIGHT_BIN_M);
+    if (b >= 0 && b < size) hist[b]++;
   }
-  const walls = [...hist.slice(24, 40)].sort((a, b) => a - b)[8];
+  return hist;
+}
+
+/** The band under the lowest ceiling, from heights above the floor. */
+export function highBand(h: Iterable<number>): { low: number; high: number } {
+  const hist = heightCounts(h, 0, 80);
+  const walls = hist.slice(24, 40).sort()[8];
   let ceiling = 2.45;
   for (let b = 40; b < 79; b++) {
-    if (hist[b] >= 2.5 * Math.max(walls, 1) && hist[b] >= hist[b + 1]) { ceiling = b * bin; break; }
+    if (hist[b] >= 2.5 * Math.max(walls, 1) && hist[b] >= hist[b + 1]) { ceiling = b * HEIGHT_BIN_M; break; }
   }
   const high = Math.min(ceiling - 0.1, 2.6);
   return { low: high - 0.4, high };
@@ -91,35 +99,25 @@ export function highBand(h: ArrayLike<number>): { low: number; high: number } {
  * ground floor of a tall building can hold too small a share of all points to
  * stand out in the whole scan, and still be a clear surface at its own height.
  */
-export function surfaceNearZero(h: ArrayLike<number>): number | null {
-  const bin = 0.05;
+export function surfaceNearZero(h: Iterable<number>): number | null {
   const base = -0.5;
-  const hist = new Float64Array(44);
-  for (let i = 0; i < h.length; i++) {
-    const b = Math.floor((h[i] - base) / bin);
-    if (b >= 0 && b < 44) hist[b]++;
-  }
-  const middle = [...hist].sort((a, b) => a - b)[22];
+  const hist = heightCounts(h, base, 44);
+  const middle = hist.slice().sort()[22];
   let top = 0;
   for (let b = 1; b < 20; b++) if (hist[b] > hist[top]) top = b;
-  return middle > 0 && hist[top] >= 2 * middle ? base + (top + 0.5) * bin : null;
+  return middle > 0 && hist[top] >= 2 * middle ? base + (top + 0.5) * HEIGHT_BIN_M : null;
 }
 
 /** A floor above outside ground, or above a lower half level, is looked for this far up. */
 const UPPER_FLOOR_M = [1, 2.2] as const;
 
 /** Heights a floor may lie at: the lowest surface, then other broad surfaces a short way above it. */
-export function floorCandidates(h: ArrayLike<number>): number[] {
-  const bin = 0.05;
-  const hist = new Float64Array(80);
-  for (let i = 0; i < h.length; i++) {
-    const b = Math.floor(h[i] / bin);
-    if (b >= 0 && b < 80) hist[b]++;
-  }
-  const middle = [...hist].sort((a, b) => a - b)[40];
+export function floorCandidates(h: Iterable<number>): number[] {
+  const hist = heightCounts(h, 0, 80);
+  const middle = hist.slice().sort()[40];
   const out = [0];
-  for (let b = Math.round(UPPER_FLOOR_M[0] / bin); b < UPPER_FLOOR_M[1] / bin; b++) {
-    if (hist[b] >= 2 * Math.max(middle, 1) && hist[b] >= hist[b - 1] && hist[b] > hist[b + 1]) out.push((b + 0.5) * bin);
+  for (let b = Math.round(UPPER_FLOOR_M[0] / HEIGHT_BIN_M); b < UPPER_FLOOR_M[1] / HEIGHT_BIN_M; b++) {
+    if (hist[b] >= 2 * Math.max(middle, 1) && hist[b] >= hist[b - 1] && hist[b] > hist[b + 1]) out.push((b + 0.5) * HEIGHT_BIN_M);
   }
   return out;
 }
@@ -150,14 +148,15 @@ export function wallDirection(x: ArrayLike<number>, y: ArrayLike<number>): numbe
   let top = coarse[best];
   const middle = [...coarse].sort((a, b) => a - b)[45];
   // Finer steps need finer bins: a 4 cm bin cannot tell a quarter of a degree on a short wall.
-  for (const [width, bin] of [[0.5, 0.04], [0.1, 0.02], [0.02, 0.01]] as const) {
+  for (const [pass, [width, bin]] of ([[0.5, 0.04], [0.1, 0.02], [0.02, 0.01]] as const).entries()) {
     const centre = best;
     let peak = -1;
     for (let k = -8; k <= 8; k++) {
       const s = score(centre + k * width, bin);
       if (s > peak) { peak = s; best = centre + k * width; }
     }
-    if (bin === 0.04) top = Math.max(top, peak);
+    // Only the first pass counts in the coarse pass's bins.
+    if (pass === 0) top = Math.max(top, peak);
   }
   return top >= 2 * middle ? (((best % 90) + 90) % 90) * (Math.PI / 180) : null;
 }
@@ -261,7 +260,7 @@ function pairLines(lines: readonly Line[], axis: 0 | 1): PlanWall[] {
       .filter((p) => p.to - p.from > 0.02)));
   };
   for (const { a, b } of pairs) {
-    for (const s of [...free.get(a)!]) for (const q of [...free.get(b)!]) {
+    for (const s of free.get(a)!) for (const q of free.get(b)!) {
       if (overlap(s, q) < 0.2) continue;
       // One face runs longer than the other round a corner.
       const near = (p: number, o: number): boolean => Math.abs(p - o) <= MAX_WALL_M + 0.15;
@@ -292,7 +291,7 @@ function dropLoose(walls: readonly PlanWall[]): PlanWall[] {
   for (const first of walls) {
     if (!left.delete(first)) continue;
     const group = [first];
-    for (let i = 0; i < group.length; i++) for (const w of left) if (touch(group[i], w)) { left.delete(w); group.push(w); }
+    for (const piece of group) for (const w of left) if (touch(piece, w)) { left.delete(w); group.push(w); }
     if (group.reduce((sum, w) => sum + w.to - w.from, 0) >= MIN_GROUP_M) kept.push(...group);
   }
   return kept;
@@ -374,20 +373,23 @@ function faceOpenings(seen: Seen, w: PlanWall, face: number, side: 1 | -1): Plan
     });
   }
   const out: PlanOpening[] = [];
-  for (let i = 0; i < steps.length; i++) {
-    if (!steps[i].gap) continue;
+  let i = 0;
+  while (i < steps.length) {
+    if (!steps[i].gap) { i++; continue; }
     let j = i;
     for (let k = i + 1; k < steps.length && k - j <= 2; k++) if (steps[k].gap) j = k;
     const run = steps.slice(i, j + 1);
     const share = (f: (t: (typeof run)[number]) => boolean): number => run.filter(f).length / run.length;
-    const from = run[0].a - STEP_M / 2; const to = run[run.length - 1].a + STEP_M / 2;
+    const from = run[0].a - STEP_M / 2; const to = run.at(-1)!.a + STEP_M / 2;
     const wide = to - from >= MIN_OPENING_M && to - from <= MAX_OPENING_M;
     if (wide && share((t) => t.head) >= 0.6 && share((t) => t.front) <= 0.3) {
       const sill = share((t) => t.sill);
-      const kind = sill >= 0.6 ? 'window' : sill <= 0.35 ? 'door' : null;
+      let kind: PlanOpening['kind'] | null = null;
+      if (sill >= 0.6) kind = 'window';
+      else if (sill <= 0.35) kind = 'door';
       if (kind) out.push({ axis: w.axis, from, to, low: w.low, high: w.high, kind, open: share((t) => t.through) >= 0.7 });
     }
-    i = j;
+    i = j + 1;
   }
   return out;
 }
@@ -428,7 +430,7 @@ function mergeOpenings(all: readonly PlanOpening[]): PlanOpening[] {
  * The walls and openings, or null when the points show no two perpendicular
  * wall directions. `h` is the height above the floor.
  */
-export function planLines(x: ArrayLike<number>, y: ArrayLike<number>, h: ArrayLike<number>): PlanLines | null {
+export function planLines(x: ArrayLike<number>, y: ArrayLike<number>, h: ArrayLike<number> & Iterable<number>): PlanLines | null {
   const band = highBand(h);
   const pick: number[] = [];
   for (let i = 0; i < h.length; i++) if (h[i] >= band.low && h[i] <= band.high) pick.push(i);
@@ -464,9 +466,10 @@ export function planLines(x: ArrayLike<number>, y: ArrayLike<number>, h: ArrayLi
   });
   const openings: PlanOpening[] = [];
   const walls = bridgeDoorways(joinEnds(placed), seen, openings);
-  openings.push(...walls.flatMap((w) => (w.bothFaces
-    ? [...faceOpenings(seen, w, w.low, -1), ...faceOpenings(seen, w, w.high, 1)]
-    : faceOpenings(seen, w, w.face, w.high === w.face ? 1 : -1))));
+  openings.push(...walls.flatMap((w) => {
+    if (w.bothFaces) return [...faceOpenings(seen, w, w.low, -1), ...faceOpenings(seen, w, w.high, 1)];
+    return faceOpenings(seen, w, w.face, w.high === w.face ? 1 : -1);
+  }));
   let on = 0;
   for (let i = 0; i < u.length; i++) {
     if (walls.some((w) => {

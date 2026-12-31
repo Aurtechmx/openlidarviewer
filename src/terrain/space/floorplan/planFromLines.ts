@@ -137,7 +137,9 @@ export function planFromLines(
   if (!best) return null;
   const { lines, floorM, wallRings, bbox, fx, fy, found } = best;
   const [x0, y0, x1, y1] = bbox;
-  const roomSegmentation = found.length > 1 ? 'rooms' : found.length === 1 ? 'open-space' : 'unsegmented';
+  let roomSegmentation: FloorPlanModel['roomSegmentation'] = 'unsegmented';
+  if (found.length === 1) roomSegmentation = 'open-space';
+  else if (found.length > 1) roomSegmentation = 'rooms';
   const both = lines.walls.filter((w) => w.bothFaces).map((w) => w.high - w.low).sort((a, b) => a - b);
   const oneFace = lines.walls.length - both.length;
   const doors = lines.openings.filter((o) => o.kind === 'door').length;
